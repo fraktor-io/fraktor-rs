@@ -155,7 +155,9 @@ impl<T: Clone + Send + 'static> Source for Wrapped<T> {
 
   fn lead_to(&self, nested: Box<dyn Any>, taken: &Arc<AtomicBool>) -> Result<Box<dyn Any>, Box<dyn Any>> {
     let inner = *nested.downcast::<Behavior<T>>()?;
-    let turn = StashTurn { inner, buffer: self.buffer.clone(), wrap: Arc::clone(&self.wrap), taken: taken.clone() };
+    // Whoever keeps the turn may be the last owner of the function.
+    let wrap = UserValue::new(Arc::clone(&self.wrap));
+    let turn = StashTurn { inner, buffer: self.buffer.clone(), wrap, taken: taken.clone() };
     Ok(Box::new(Behavior::from_extensible(Arc::new(turn))))
   }
 
@@ -170,7 +172,7 @@ impl<T: Clone + Send + 'static> Source for Wrapped<T> {
 struct StashTurn<T: 'static> {
   inner: Behavior<T>,
   buffer: StashBuffer<T>,
-  wrap: Wrap<T>,
+  wrap: UserValue<Wrap<T>>,
   taken: Arc<AtomicBool>,
 }
 

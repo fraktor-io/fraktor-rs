@@ -327,11 +327,11 @@ impl<T: 'static> StashBuffer<T> {
   where
     T: Clone + Send,
   {
-    if self.is_empty() {
-      return Ok(behavior);
-    }
     if Self::is_deferred(ctx) {
       return self.defer_unstash(ctx, behavior, number_of_messages, wrap);
+    }
+    if self.is_empty() {
+      return Ok(behavior);
     }
     let _progress = UnstashProgress::enter(self);
     let count = number_of_messages.min(self.size());
@@ -345,6 +345,9 @@ impl<T: 'static> StashBuffer<T> {
 
   /// Leaves at most `number_of_messages` messages to the effector, and returns the behavior that
   /// handles the first one.
+  ///
+  /// The unstash owns `wrap` from the beginning, so its drop fails nobody when nothing is left to the
+  /// effector either.
   fn defer_unstash(
     &self,
     ctx: &mut dyn ActorContext<T>,
@@ -356,6 +359,8 @@ impl<T: 'static> StashBuffer<T> {
     T: Clone + Send,
   {
     let size = self.size();
+    let depth = ctx.as_erased_context().map_or(0, |erased| erased.nesting_depth());
+    let unstash = EffectorUnstash::new(self.clone(), wrap, number_of_messages.min(size), size, depth);
     if size == 0 {
       return Ok(behavior);
     }
@@ -363,9 +368,8 @@ impl<T: 'static> StashBuffer<T> {
     if started.is_unhandled() {
       return Err(BehaviorProtocolError::UnhandledUnstashStart.into());
     }
-    let depth = ctx.as_erased_context().map_or(0, |erased| erased.nesting_depth());
     if let Some(scope) = ctx.effector_scope() {
-      scope.defer_unstash(EffectorUnstash::new(self.clone(), wrap, number_of_messages.min(size), size, depth));
+      scope.defer_unstash(unstash);
     }
     Ok(started)
   }

@@ -98,9 +98,10 @@ impl EffectorScope {
     self.running.as_ref().is_some_and(|running| running.refused_restart)
   }
 
-  /// Takes the unstashes that the code of the aggregate asked for, oldest first.
-  pub fn take_unstashes(&mut self) -> Vec<EffectorUnstash> {
-    self.running.as_mut().map(|running| mem::take(&mut running.unstashes.0)).unwrap_or_default()
+  /// Takes the unstashes that the code of the aggregate asked for, oldest first. Whoever takes them
+  /// still drops them one at a time.
+  pub fn take_unstashes(&mut self) -> DropOneByOne<Vec<EffectorUnstash>> {
+    self.running.as_mut().map(|running| mem::take(&mut running.unstashes)).unwrap_or_default()
   }
 
   /// Returns whether a supervisor that decided to restart may do so, and records a refusal.

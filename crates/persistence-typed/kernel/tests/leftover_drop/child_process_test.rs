@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! What a persistent actor leaves behind when it stops or restarts, if the drops of the values panic
-//! (#3933).
+//! (#3933, #3906).
 //!
 //! A second panic while the first one unwinds would abort the process. So every case runs in a child
 //! process of this binary, whose end is part of the check. Pekko leaves such values to the garbage
@@ -93,7 +93,7 @@ fn restart_by_a_command(kind: Kind) {
 /// The values of an open write, and the states before and after it.
 fn stop_during_a_write(kind: Kind) {
   let stage = Stage::new(kind, false);
-  stage.begin_write();
+  stage.begin_write(false);
   stage.notes.arm();
   stage.stop();
   assert_open_write_is_gone(&stage, kind);
@@ -102,7 +102,7 @@ fn stop_during_a_write(kind: Kind) {
 
 fn restart_during_a_write(kind: Kind) {
   let stage = Stage::new(kind, false);
-  stage.begin_write();
+  stage.begin_write(false);
   stage.notes.arm();
   stage.fail();
   assert_open_write_is_gone(&stage, kind);
@@ -219,7 +219,7 @@ fn state_sourced_restarts_during_a_write() {
 /// behind it wait on. A drop that panics must not take the place of the failure of the store.
 fn stop_during_a_backoff_after_a_write(kind: Kind) {
   let stage = Stage::new(kind, true);
-  stage.begin_write();
+  stage.begin_write(false);
   (0..2).for_each(|_| stage.keep_command());
   stage.notes.arm();
   stage.fail();
@@ -248,4 +248,148 @@ fn state_sourced_stops_during_a_backoff_after_a_write() {
 #[test]
 fn state_sourced_stops_during_a_backoff() {
   in_a_child_process("state_sourced_stops_during_a_backoff", || stop_during_a_backoff(Kind::StateSourced));
+}
+
+/// The unstashes wait for the end of the write, and go with the actor or with its incarnation
+/// (`StashManagement.scala:142-163`).
+fn stop_with_two_unstashes(kind: Kind) {
+  let stage = Stage::new(kind, false);
+  stage.begin_write(false);
+  stage.ask_for_unstashes(true);
+  assert_eq!(stage.notes.dropped(Owner::Unstash), 0, "both unstashes wait for the write");
+  stage.stop();
+  assert_eq!(stage.notes.dropped(Owner::Unstash), 2, "every unstash goes once");
+  assert_stopped(&stage, 1);
+}
+
+fn restart_with_two_unstashes(kind: Kind) {
+  let stage = Stage::new(kind, false);
+  stage.begin_write(false);
+  stage.ask_for_unstashes(true);
+  stage.fail();
+  assert_eq!(stage.notes.dropped(Owner::Unstash), 2, "every unstash goes once");
+  assert_restarted(&stage);
+}
+
+/// The unstashes belong to the incarnation, so they do not wait for the restart as the commands do.
+fn back_off_with_two_unstashes(kind: Kind) {
+  let stage = Stage::new(kind, true);
+  stage.begin_write(false);
+  stage.ask_for_unstashes(true);
+  stage.fail();
+  assert_eq!(stage.notes.dropped(Owner::Unstash), 2, "every unstash goes once");
+  assert!(!stage.waits_for_store(), "the actor waits");
+  stage.stop();
+  assert_stopped(&stage, 0);
+}
+
+/// The aggregate asks for unstashes as its message adapter fails, and leaves the signal unhandled. The
+/// actor goes on (`ActorAdapter.scala:202-215,224-231`).
+fn go_on_after_an_unhandled_signal(kind: Kind) {
+  let stage = Stage::new(kind, false);
+  stage.begin_write(false);
+  stage.ask_for_unstashes(false);
+  assert_eq!(stage.notes.dropped(Owner::Unstash), 2, "every unstash goes once");
+  assert_eq!((stage.pre_restarts(), stage.parent_told()), (0, 0), "the incarnation lives on");
+  assert!(stage.waits_for_store(), "the write is still open");
+  stage.stop();
+  assert_stopped(&stage, 1);
+}
+
+/// An unstash whose last message has gone fails nobody (`StashManagement.scala:77-105`).
+fn go_on_after_used_up_unstashes(kind: Kind) {
+  let stage = Stage::new(kind, false);
+  stage.begin_write(true);
+  assert_eq!(stage.notes.dropped(Owner::Unstash), 2, "every unstash goes once");
+  assert_eq!((stage.pre_restarts(), stage.parent_told()), (0, 0), "the incarnation lives on");
+}
+
+fn quit_with_two_unstashes(kind: Kind, clears_stash: bool) {
+  let stage = Stage::new(kind, false);
+  stage.quit(clears_stash);
+  assert_eq!(stage.notes.dropped(Owner::Unstash), 2, "every unstash goes once");
+  assert_eq!(stage.pre_restarts(), 0, "no panic fails the actor");
+  assert_stopped(&stage, 1);
+}
+
+#[test]
+fn event_sourced_stops_with_two_unstashes() {
+  in_a_child_process("event_sourced_stops_with_two_unstashes", || stop_with_two_unstashes(Kind::EventSourced));
+}
+
+#[test]
+fn event_sourced_restarts_with_two_unstashes() {
+  in_a_child_process("event_sourced_restarts_with_two_unstashes", || restart_with_two_unstashes(Kind::EventSourced));
+}
+
+#[test]
+fn event_sourced_backs_off_with_two_unstashes() {
+  in_a_child_process("event_sourced_backs_off_with_two_unstashes", || back_off_with_two_unstashes(Kind::EventSourced));
+}
+
+#[test]
+fn event_sourced_goes_on_after_an_unhandled_signal() {
+  in_a_child_process("event_sourced_goes_on_after_an_unhandled_signal", || {
+    go_on_after_an_unhandled_signal(Kind::EventSourced)
+  });
+}
+
+#[test]
+fn event_sourced_goes_on_after_used_up_unstashes() {
+  in_a_child_process("event_sourced_goes_on_after_used_up_unstashes", || {
+    go_on_after_used_up_unstashes(Kind::EventSourced)
+  });
+}
+
+#[test]
+fn event_sourced_quits_with_two_unstashes() {
+  in_a_child_process("event_sourced_quits_with_two_unstashes", || quit_with_two_unstashes(Kind::EventSourced, false));
+}
+
+#[test]
+fn event_sourced_quits_with_two_unstashes_of_a_cleared_stash() {
+  in_a_child_process("event_sourced_quits_with_two_unstashes_of_a_cleared_stash", || {
+    quit_with_two_unstashes(Kind::EventSourced, true)
+  });
+}
+
+#[test]
+fn state_sourced_stops_with_two_unstashes() {
+  in_a_child_process("state_sourced_stops_with_two_unstashes", || stop_with_two_unstashes(Kind::StateSourced));
+}
+
+#[test]
+fn state_sourced_restarts_with_two_unstashes() {
+  in_a_child_process("state_sourced_restarts_with_two_unstashes", || restart_with_two_unstashes(Kind::StateSourced));
+}
+
+#[test]
+fn state_sourced_backs_off_with_two_unstashes() {
+  in_a_child_process("state_sourced_backs_off_with_two_unstashes", || back_off_with_two_unstashes(Kind::StateSourced));
+}
+
+#[test]
+fn state_sourced_goes_on_after_an_unhandled_signal() {
+  in_a_child_process("state_sourced_goes_on_after_an_unhandled_signal", || {
+    go_on_after_an_unhandled_signal(Kind::StateSourced)
+  });
+}
+
+#[test]
+fn state_sourced_goes_on_after_used_up_unstashes() {
+  in_a_child_process("state_sourced_goes_on_after_used_up_unstashes", || {
+    go_on_after_used_up_unstashes(Kind::StateSourced)
+  });
+}
+
+#[test]
+fn state_sourced_quits_with_two_unstashes() {
+  in_a_child_process("state_sourced_quits_with_two_unstashes", || quit_with_two_unstashes(Kind::StateSourced, false));
+}
+
+#[test]
+fn state_sourced_quits_with_two_unstashes_of_a_cleared_stash() {
+  in_a_child_process("state_sourced_quits_with_two_unstashes_of_a_cleared_stash", || {
+    quit_with_two_unstashes(Kind::StateSourced, true)
+  });
 }

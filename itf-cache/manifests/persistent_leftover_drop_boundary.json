@@ -1,6 +1,16 @@
 {
   "schema_version": 1,
   "entries": {
+    "persistent_leftover_drop_boundary/eventBacksOffWithUnstashesTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/eventBacksOffWithUnstashesTest.itf.json",
+      "kind": "test",
+      "test": "eventBacksOffWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "9612d77457a7e145338b5e93785ef2ef65c980a2384689d387c35ee720566f13"
+    },
     "persistent_leftover_drop_boundary/eventHandlerFailsTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
       "trace": "itf-cache/traces/persistent_leftover_drop_boundary/eventHandlerFailsTest.itf.json",
@@ -8,8 +18,38 @@
       "test": "eventHandlerFailsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "95c86003c2b9d6b40b15d52af90a8a3c5dfc6c2c163329c2decffb078ad71e5e"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "b779cdda32a8bd3f6828999fabdcd2b6d7587319b2ef72e6960e521c07934d06"
+    },
+    "persistent_leftover_drop_boundary/eventLeavesUnstashesUnhandledTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/eventLeavesUnstashesUnhandledTest.itf.json",
+      "kind": "test",
+      "test": "eventLeavesUnstashesUnhandledTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "1725bd3aca54f10a38935649672780a1cf0cc3b6706828aa0ce5d4b229b77755"
+    },
+    "persistent_leftover_drop_boundary/eventQuitsWithClearedStashTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/eventQuitsWithClearedStashTest.itf.json",
+      "kind": "test",
+      "test": "eventQuitsWithClearedStashTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "fffa3156eac87b1b10f5d2cbbe7e2b6bedc290e316f879cbf561e02feea73870"
+    },
+    "persistent_leftover_drop_boundary/eventQuitsWithUnstashesTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/eventQuitsWithUnstashesTest.itf.json",
+      "kind": "test",
+      "test": "eventQuitsWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "db28da1248aac44eb1f7e124cefc4301be0a6e8e6723f580729314f32a72b0db"
     },
     "persistent_leftover_drop_boundary/eventRestartsAndStopsTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -18,8 +58,8 @@
       "test": "eventRestartsAndStopsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "7a3e1885ff74fd648829c427191732a12cd1bc64e0ba52972212f00602851155"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "654b4d9acdeb788b589c9db6addb12d1dd85e159a32ea922c0ad8297d74a8f89"
     },
     "persistent_leftover_drop_boundary/eventRestartsInWriteTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -28,8 +68,18 @@
       "test": "eventRestartsInWriteTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "1d52241d853bc957cdf98fd65e40ed7fd166529ff84183610919217533090de5"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "c52168f136a36942d578d420d123e7d48d36f15342e44d85f4f95a9154781533"
+    },
+    "persistent_leftover_drop_boundary/eventRestartsWithUnstashesTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/eventRestartsWithUnstashesTest.itf.json",
+      "kind": "test",
+      "test": "eventRestartsWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "1a73e649fc1bce1d685bd59b5519da88c1870ecc88cd6366ace9770ededee4c6"
     },
     "persistent_leftover_drop_boundary/eventStopsInBackoffTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -38,8 +88,8 @@
       "test": "eventStopsInBackoffTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "07d8a1e4e445dac2e9a8f5bf49a40430949832a85f4caffae8994895adbd8290"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "d01a408204ee13695e1db17c452765940077a9b19a9c20d701da3701dfb14eea"
     },
     "persistent_leftover_drop_boundary/eventStopsInWriteTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -48,8 +98,18 @@
       "test": "eventStopsInWriteTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "b39c459a34d40fa0ab037fc00db825c2d5008e176cd4687ef104d1eb0605da30"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "13259ed9c60c3e22109a3ad627c81bf4dc93d09c047928fc8089127351179a46"
+    },
+    "persistent_leftover_drop_boundary/eventStopsWithUnstashesTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/eventStopsWithUnstashesTest.itf.json",
+      "kind": "test",
+      "test": "eventStopsWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "5a0161c52e6ee4b30cc07c7d49db4abd5f8e9f5ffbe0d3a90fb7a039908d8b48"
     },
     "persistent_leftover_drop_boundary/eventWriteFailsIntoBackoffTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -58,8 +118,8 @@
       "test": "eventWriteFailsIntoBackoffTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "133740c95a3d6a94397cc176b6dc7c90f1cabd14ee19a4253e590726c6d8d5bc"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "26d2e7b234944cf693b82733385371c06d546bff8992b3243ee10e60e85e1486"
     },
     "persistent_leftover_drop_boundary/mutant/BugBackoffDropsCommands": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -68,8 +128,18 @@
       "test": "eventStopsInBackoffTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "e96dcaf25f00a7af278bdfa48fbcdb5a66bd1b421e22ea7e0ff80ea62c75d590"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "153fd5de7f9a027748b2f8b5dc562b1566a75d8378a51d1dceb75025103eabe0"
+    },
+    "persistent_leftover_drop_boundary/mutant/BugBackoffKeepsUnstashes": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/mutant/BugBackoffKeepsUnstashes.itf.json",
+      "kind": "test",
+      "test": "stateBacksOffWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "a10e565e56c06d3ef0f73a954ce363807195e8a26faa5f544c71ba84d28771e7"
     },
     "persistent_leftover_drop_boundary/mutant/BugPanicEndsRestart": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -78,8 +148,8 @@
       "test": "stateHandlerFailsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "b5f4b6b398b18c83f45755fdc084ced97f4e2f6ef66daef67736a73ffcb88be0"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "16357433ace979cbcb808083850afa6e47a4ae17f974ea03e5579a0d4fbdc09f"
     },
     "persistent_leftover_drop_boundary/mutant/BugPanicHidesFailure": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -88,8 +158,8 @@
       "test": "stateRestartsInWriteTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "6615ac0ea4457ae38acbee9637b9bd97cb934372e7b6c4baca407e64f5048a76"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "f9f5274ff9f40ab293a45adf9ac6ca457154dd6227099badf8d3027327590f33"
     },
     "persistent_leftover_drop_boundary/mutant/BugPanicIsPublished": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -98,8 +168,8 @@
       "test": "eventRestartsAndStopsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "bdc4c995d713dbe63d9c8316b6d8fab42ae34f22d934565bb987845168b418d3"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "041b395627fcedc39aa86463a19b9834d78d67608c03dc3c3ff93b4f68956044"
     },
     "persistent_leftover_drop_boundary/mutant/BugPanicLeavesEvents": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -108,8 +178,8 @@
       "test": "eventRestartsInWriteTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "7472dcb8b21b271c3a321acf5d4fe07981ea6fde97879817cc8875ee86747017"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "29f6bb5f0692e2a31d2daae2576200b7f14a76f1fa521290d495ec2b6d231d1a"
     },
     "persistent_leftover_drop_boundary/mutant/BugPanicLeavesRest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -118,8 +188,8 @@
       "test": "stateRestartsAndStopsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "81e89c81ad856e12384c299eed22a1e44eec9dd8ff145e96ce2567580c047157"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "1cb3c6a0e358c88d9b8acc4b41334632bc1fbd833abc3d3145f7f6bced092ac3"
     },
     "persistent_leftover_drop_boundary/mutant/BugPanicLeavesState": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -128,8 +198,18 @@
       "test": "stateWriteFailsIntoBackoffTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "e90a24f82c8c0206079bfcccdbafcddabf0cfa5a459b7ae949cd6fca03b98fae"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "fb15dcd64ea3cbb63beb54f622dc16f48c9e600729551e5c676cc0af3c5f06d0"
+    },
+    "persistent_leftover_drop_boundary/mutant/BugPanicLeavesUnstash": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/mutant/BugPanicLeavesUnstash.itf.json",
+      "kind": "test",
+      "test": "eventRestartsWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "1e04392654cdcb5a7d7517193a4951f417e961dc429e5b751e99a2d9e1ef40b7"
     },
     "persistent_leftover_drop_boundary/mutant/BugPanicSkipsPostStop": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -138,8 +218,8 @@
       "test": "eventStopsInWriteTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "3be9a327345523ac238b1e2d462b4d16b2a6a8de33b52e3ea258469be1eee681"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "ea01a94e19d05183bef9c96e2fdbf0d873d06679224cc8d086161ea756cc7481"
     },
     "persistent_leftover_drop_boundary/mutant/BugSecondPanicAbortsRestart": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -148,8 +228,8 @@
       "test": "eventRestartsAndStopsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "4d70456e97aff32b85819cf1ddf923dd707e72ce9bd9055aa2a61e3dce60fd01"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "2dc44424c8a44b9615d34ed76a5b931d2c1428bd91cdad5813306026eae7f905"
     },
     "persistent_leftover_drop_boundary/mutant/BugSecondPanicAbortsStop": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -158,8 +238,68 @@
       "test": "stateStopsInBackoffTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "ba2e74b3ad77aa37e5adf43e2f8588df211b377e46fe59c460b85a291c4e1fab"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "6f4a5f52435b54486903121ebcec7b473d662fd3f1398e8cec2d946561f41f31"
+    },
+    "persistent_leftover_drop_boundary/mutant/BugSecondUnstashAbortsStop": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/mutant/BugSecondUnstashAbortsStop.itf.json",
+      "kind": "test",
+      "test": "stateStopsWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "7be5db0fa9dcc1710e31cc4a577b501e8d68bdd438eefdf85f8e04524ea9c49a"
+    },
+    "persistent_leftover_drop_boundary/mutant/BugUnhandledUnstashesAbort": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/mutant/BugUnhandledUnstashesAbort.itf.json",
+      "kind": "test",
+      "test": "eventLeavesUnstashesUnhandledTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "fdfc93fca6025042c669ea1dd89797e7ef6a9e0330d9c1e96971e88d87ed2ce4"
+    },
+    "persistent_leftover_drop_boundary/mutant/BugUnstashFailsQuit": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/mutant/BugUnstashFailsQuit.itf.json",
+      "kind": "test",
+      "test": "stateQuitsWithClearedStashTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "8221591685b83a0205480df6d37c921905f27d786c89249f8d4e60c590879081"
+    },
+    "persistent_leftover_drop_boundary/mutant/BugUnstashPanicIsPublished": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/mutant/BugUnstashPanicIsPublished.itf.json",
+      "kind": "test",
+      "test": "eventStopsWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "c6ed72e31b759e9c35e08140fef7c2d9f3515dea713e297cda69d28ec8a32449"
+    },
+    "persistent_leftover_drop_boundary/mutant/BugUsedUnstashFailsActor": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/mutant/BugUsedUnstashFailsActor.itf.json",
+      "kind": "test",
+      "test": "stateRestartsWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "8d2755e4c49ffe27aeddd364be38d0be9fdbbe60e538a47bdf2f8aa07ceae609"
+    },
+    "persistent_leftover_drop_boundary/stateBacksOffWithUnstashesTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/stateBacksOffWithUnstashesTest.itf.json",
+      "kind": "test",
+      "test": "stateBacksOffWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "b1a06b0fd347dccbd1727e064fe90b4f41997ac4e1345b9aaa266c55d5e83e5d"
     },
     "persistent_leftover_drop_boundary/stateHandlerFailsTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -168,8 +308,38 @@
       "test": "stateHandlerFailsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "02877aab7283ae05ec34b449edb9a651cf29f422831d6d2d760d080bd368f7d2"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "9de3728117cb84803c8f129fed38fdcfde9ff173bad7b0f14246c18a65124560"
+    },
+    "persistent_leftover_drop_boundary/stateLeavesUnstashesUnhandledTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/stateLeavesUnstashesUnhandledTest.itf.json",
+      "kind": "test",
+      "test": "stateLeavesUnstashesUnhandledTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "81812d9cb56f8cda2a56f36bac1949d191896dcf31e13936e0bece24c33b5382"
+    },
+    "persistent_leftover_drop_boundary/stateQuitsWithClearedStashTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/stateQuitsWithClearedStashTest.itf.json",
+      "kind": "test",
+      "test": "stateQuitsWithClearedStashTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "313c33b9f21031a9b64ebae74748afc143ba1b5fda9c6d27d94a87e9dbe7511d"
+    },
+    "persistent_leftover_drop_boundary/stateQuitsWithUnstashesTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/stateQuitsWithUnstashesTest.itf.json",
+      "kind": "test",
+      "test": "stateQuitsWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "1e3da3b40ffe4b77f1760d812e1786f0aeedc25ef29cc5e1c737936e21c5f0ad"
     },
     "persistent_leftover_drop_boundary/stateRestartsAndStopsTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -178,8 +348,8 @@
       "test": "stateRestartsAndStopsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "8554b1ff62e82f679a04cb2464244ad640a6fe3243459511929695ca5eab292a"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "33b1d5293164704c080dc9397112b76533acb59b2e112a1e64f7dc25fdb61095"
     },
     "persistent_leftover_drop_boundary/stateRestartsInWriteTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -188,8 +358,18 @@
       "test": "stateRestartsInWriteTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "b8904ae2805ea13c2a260019b9e6c5a812c2ad4b43ad56120784afd5fba4f37a"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "a61c89245ba8525a37bae573f6ce600a1013ba6c4a6b9c836b32cb8a1bdbda53"
+    },
+    "persistent_leftover_drop_boundary/stateRestartsWithUnstashesTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/stateRestartsWithUnstashesTest.itf.json",
+      "kind": "test",
+      "test": "stateRestartsWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "4e901c464fcaf82a3dc149fca34bf905b15cbb34b53002cc7a7441a333c0b822"
     },
     "persistent_leftover_drop_boundary/stateStopsInBackoffTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -198,8 +378,8 @@
       "test": "stateStopsInBackoffTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "e3cdcc7e8453490a31835ff20e2b02ba9f5a961443a17271a92d83b5d125c72e"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "15ae4f07d92154cf2022671b3b1e7b52ae9319c9a831f45caf4f8ba782ad69e1"
     },
     "persistent_leftover_drop_boundary/stateStopsInWriteTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -208,8 +388,18 @@
       "test": "stateStopsInWriteTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "821a4bf30f7605a13f4a7e0f1d10e95b8e391f403fc757e23eb90a5d7fbb7ae6"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "8f0824a88ae99ea96a2b508595bb7e2ff54220dfb742e491263df6ab9b5250c9"
+    },
+    "persistent_leftover_drop_boundary/stateStopsWithUnstashesTest": {
+      "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/persistent_leftover_drop_boundary/stateStopsWithUnstashesTest.itf.json",
+      "kind": "test",
+      "test": "stateStopsWithUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "e8c0c49db75821f2ae7e088ba83c8b7e31e04a40953e9af13bd45a2884a4f91d"
     },
     "persistent_leftover_drop_boundary/stateWriteFailsIntoBackoffTest": {
       "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
@@ -218,8 +408,8 @@
       "test": "stateWriteFailsIntoBackoffTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d0ae17c683e5b1c413f9ae634b527dc4a48d7f7fd965debaca1d389a1917336e",
-      "itf_json_hash": "ec60d46b856514381efb70c42ebf5ab5c3474917d053c76e2517e04bbdaef83c"
+      "qnt_closure_hash": "0adba9f298c4b9c1bafb323a7d6471aa20704a71aa89a96070ac2a16780e47f2",
+      "itf_json_hash": "42275a5395e400147eac532ee5eb40023b26c5bb7f8061999c49531ff8580a12"
     }
   }
 }

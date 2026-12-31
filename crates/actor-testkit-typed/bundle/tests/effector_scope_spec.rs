@@ -177,3 +177,43 @@ fn should_fail_and_keep_the_message_when_its_turn_cannot_reach_the_behavior_that
   assert!(failures[0].contains("did not reach the behavior that asked for it"), "{failures:?}");
   assert!(stash.contains(&7), "the message stays in the stash");
 }
+
+/// Notes that it is gone, and panics.
+struct PanicsOnDrop(Log);
+
+impl Drop for PanicsOnDrop {
+  fn drop(&mut self) {
+    self.0.lock().expect("log").push("dropped".to_string());
+    panic!("the drop of a function panics (expected)");
+  }
+}
+
+/// Pekko leaves the function of an unstash to the garbage collector, so its drop decides nothing. That
+/// holds for an unstash that the effector never gets, too.
+#[test]
+fn should_answer_an_unstash_that_leaves_nothing_to_the_effector_although_its_function_panics_on_drop() {
+  let kit = ActorTestKit::new("NothingToUnstash");
+  let log = Log::default();
+  let notes = log.clone();
+  let actor = kit.spawn(Behaviors::receive(move |ctx: &mut dyn ActorContext<u32>, number: u32| {
+    let stash = StashBuffer::new(1);
+    *ctx.effector_scope().expect("a scope") = EffectorScope::running();
+    for (messages, behavior) in [(0, Behaviors::same()), (1, Behaviors::unhandled())] {
+      for _ in 0..messages {
+        stash.stash(number);
+      }
+      let value = PanicsOnDrop(notes.clone());
+      let outcome = stash.try_unstash(ctx, behavior, 1, move |number| {
+        let _value = &value;
+        number
+      });
+      notes.lock().expect("log").push(if outcome.is_ok() { "went on" } else { "refused" }.to_string());
+    }
+    let unstashes = mem::take(ctx.effector_scope().expect("a scope")).take_unstashes();
+    notes.lock().expect("log").push(format!("{} unstashes", unstashes.len()));
+    Behaviors::same()
+  }));
+  actor.tell(7);
+  run_until_idle(&kit);
+  assert_eq!(*log.lock().expect("log"), ["dropped", "went on", "dropped", "refused", "0 unstashes"]);
+}

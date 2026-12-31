@@ -502,7 +502,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   }
 
   /// Keeps the unstashes that the aggregate just asked for.
-  pub(crate) fn add_unstashes(&self, requests: Vec<EffectorUnstash>) {
+  pub(crate) fn add_unstashes(&self, requests: DropOneByOne<Vec<EffectorUnstash>>) {
     if requests.is_empty() {
       return;
     }
