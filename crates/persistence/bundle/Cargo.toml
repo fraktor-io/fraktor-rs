@@ -53,6 +53,11 @@ path = "tests/persistence_config_spec.rs"
 required-features = ["config"]
 
 [[test]]
+name = "overrides_drop_spec"
+path = "tests/overrides_drop_spec.rs"
+required-features = ["config"]
+
+[[test]]
 name = "event_adapters"
 path = "tests/event_adapters/main.rs"
 required-features = ["std"]

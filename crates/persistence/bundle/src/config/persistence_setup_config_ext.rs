@@ -79,7 +79,7 @@ impl PersistenceSetupConfigExt for PersistenceSetup {
       | Some(explicit) => explicit,
       | None => read_non_negative_usize(&section, "max-concurrent-recoveries")?,
     };
-    let stash_strategy = match &overrides.default_internal_stash_overflow_strategy {
+    let stash_strategy = match &overrides.default_internal_stash_overflow_strategy.0 {
       | Some(explicit) => explicit.clone(),
       | None => parse_stash_overflow_strategy(&section.get_string("internal-stash-overflow-strategy")?)?,
     };

@@ -24,6 +24,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   serialization::{Serialization, SerializerId, Serializers},
   sync::Arc,
+  UserValue,
 };
 use fraktor_persistence_domain::DurableStateRevision;
 use fraktor_persistence_port::{durable_state::DurableStateRecord, registry::ErasedDurableStateStore};
@@ -37,7 +38,8 @@ use super::DurableStateObjectError;
 /// [`DurableStateRecord`]s, and this handle, which the
 /// [`DurableStateStoreRegistry`](crate::extension::DurableStateStoreRegistry) returns, converts them.
 pub struct DurableStateStore {
-  plugin: Box<dyn ErasedDurableStateStore>,
+  /// The drop of a store of the user may panic, and an actor system drops all of its stores together.
+  plugin: UserValue<Box<dyn ErasedDurableStateStore>>,
   serialization: Arc<Serialization>,
 }
 
@@ -45,7 +47,7 @@ impl Extension for DurableStateStore {}
 
 impl DurableStateStore {
   pub(crate) const fn new(plugin: Box<dyn ErasedDurableStateStore>, serialization: Arc<Serialization>) -> Self {
-    Self { plugin, serialization }
+    Self { plugin: UserValue::new(plugin), serialization }
   }
 
   /// Returns the object of `persistence_id` and its revision, or no object after a deletion and before

@@ -114,7 +114,8 @@ pub(super) struct RuntimeState<B: PersistentActorBehavior> {
   /// Whether the message being handled is a journal response (`Eventsourced.scala:582-588`).
   pub(super) handling_journal_response: bool,
   pub(super) internal_stash_capacity: CapacityLimit,
-  pub(super) internal_stash_overflow_strategy: InternalStashOverflowStrategy,
+  /// `None` fails the actor. The drop of the response may panic, as that of the behavior may.
+  pub(super) internal_stash_overflow_strategy: DropOneByOne<Option<InternalStashOverflowStrategy>>,
   pub(super) recovery_timer: Option<Arc<dyn Cancellable>>,
   pub(super) event_seen_in_interval: bool,
   pub(super) holding_recovery_permit: bool,
@@ -145,7 +146,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       internal_stash: VecDeque::new(),
       handling_journal_response: false,
       internal_stash_capacity: CapacityLimit::Unlimited,
-      internal_stash_overflow_strategy: InternalStashOverflowStrategy::ThrowOverflowException,
+      internal_stash_overflow_strategy: DropOneByOne(None),
       recovery_timer: None,
       event_seen_in_interval: false,
       holding_recovery_permit: false,
@@ -386,18 +387,18 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
         Ok(())
       },
       | CommandDecision::Overflow | CommandDecision::Handle | CommandDecision::Discard => {
-        match &self.internal_stash_overflow_strategy {
-          | InternalStashOverflowStrategy::DiscardToDeadLetter => {
+        match &self.internal_stash_overflow_strategy.0 {
+          | Some(InternalStashOverflowStrategy::DiscardToDeadLetter) => {
             let sender = context.sender();
             let dl = DeadLetter::from_message(message, sender.clone(), context.self_ref());
             context.dead_letters().tell(dl, sender);
             Ok(())
           },
-          | InternalStashOverflowStrategy::ReplyTo(response) => {
+          | Some(InternalStashOverflowStrategy::ReplyTo(response)) => {
             context.sender().tell(response.clone(), context.self_ref());
             Ok(())
           },
-          | InternalStashOverflowStrategy::ThrowOverflowException => {
+          | Some(InternalStashOverflowStrategy::ThrowOverflowException) | None => {
             Err(StashError::from(StashOverflowError::new(bound.unwrap_or(0))).into())
           },
         }
