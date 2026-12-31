@@ -1,0 +1,18 @@
+{
+  "issue": 4018,
+  "behavior": "An ActorSystemSetup drops the setups that it lets go of one by one and keeps the panic of each drop inside, so two setups that panic as they are dropped do not end the process. That holds for a set that nobody uses, for one whose owner panics, for one that a refused system start leaves behind, and for the set of a system that is gone. A setup that another one of its type replaces, or a runtime that a runtime of another type replaces, does not fail the caller, who gets the new set. A setup that a copy of the set still holds stays. Pekko v2.0.0 keeps the setups in an immutable Map and leaves them to the garbage collector (actor/src/main/scala/org/apache/pekko/actor/setup/ActorSystemSetup.scala:64-86)",
+  "spec": "crates/actor/kernel/specs/boundary/actor_system_setup_drop_boundary.qnt",
+  "module": "actor_system_setup_drop_boundary",
+  "run": "unusedSetDropsEverySetupTest",
+  "replay": "actor-system-setup-drop",
+  "evidence": {
+    "operation": "Up to four setups whose Drop panics join a real ActorSystemSetup, two of them with a runtime. Some replace another one, a copy is taken and dropped, and the set ends unused, behind a panic of its owner, in a refused start, or with the actor system that was created with it",
+    "observation": "The types in the set and in its copy, the number of dropped setups, the panics that reach the owner, and an actor of another system that still answers all follow the model. The walks replace every type with and without a copy, and drop one and several setups at each of the four ends. The six broken models differ at their own action",
+    "pending": {
+      "quint": "Locally, quint test passes all 13 runs and the invariant holds in 20,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, actor_system_setup_drop_matches_quint_spec passes live and from the cache, at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, actor_system_setup_drop_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at cf90bae159, all 12 child processes of crates/actor/bundle/tests/actor_system_setup_drop_test.rs and the cached replay end with SIGABRT, `panic in a destructor during cleanup`. The URL of a CI job is not available for that state."
+    }
+  }
+}
