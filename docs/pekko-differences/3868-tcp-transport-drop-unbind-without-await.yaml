@@ -10,8 +10,12 @@ current_behavior: >-
   The regular async `TcpTransport::shutdown().await` path preserves Apache Pekko v2.0.0 parity
   (flushing peers, aborting streams, awaiting stream completion, and unbinding afterward). Only the
   synchronous fallback `Drop for TcpTransport` (when an owner drops a running transport without
-  calling `shutdown().await`) aborts streams and unbinds the listener immediately without awaiting
-  `shutdown-streams-timeout`, because Rust `Drop::drop` cannot `await`.
+  calling `shutdown().await`) aborts streams and requests the unbind of the listener immediately without
+  awaiting `shutdown-streams-timeout`, because Rust `Drop::drop` cannot `await`.
+  The difference is the time of the request, not the meaning of its completion. The address is released
+  once the listener has closed its socket, and no future of `unbind` completes before that (#3896).
+  `StdBoundListener` waits for the release in its own drop, unless its acceptor drops it.
+  `TokioBoundListener` cannot wait there, and its runtime releases the address when it drops the task.
   Boundary spec: `crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt`.
 issue: '#453'
 resolution_plan: >-
