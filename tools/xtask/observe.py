@@ -18,8 +18,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / ".github/tests")]
+sys.path[:0] = [str(ROOT / ".github/tests"), str(ROOT / ".github")]
 
+from crates_io_token import revoke_with_retries
 from release_switch_support import (
     REVOKE_STEP,
     UPLOAD_STEP,
@@ -68,12 +69,27 @@ OTHER_FAULTS = {
     "republishes",
     "keeps_old_token",
     "forgets_replaced_token",
+    "gets_second_token",
+    "gives_up_at_first_refusal",
 }
+
+
+def revoke_without_looking(*arguments):
+    revoke_with_retries(*arguments)
+    return True
+
+
 # The faults of crates_io_token.py: the name to replace, and what stands there instead.
 TOKEN_FAULTS = {
     "keeps_old_token": ("crates_io_token.REPLACE_AFTER", float("inf")),
     "forgets_replaced_token": ("crates_io_token.revoke_tokens", lambda *_: True),
+    "gets_second_token": ("crates_io_token.revoke_with_retries", revoke_without_looking),
+    "gives_up_at_first_refusal": ("crates_io_token.ATTEMPTS", 1),
 }
+
+
+def broken_tokens(fault):
+    return patch(*TOKEN_FAULTS[fault]) if fault in TOKEN_FAULTS else contextlib.nullcontext()
 
 
 def broken_workflow(fault):
@@ -125,7 +141,7 @@ class PublishLoop:
                 patch.object(crates, "precheck_crate", self._precheck),
                 patch.object(crates, "cargo_publish", self._upload),
                 patch.object(crates, "confirm_crate", self._confirm),
-                patch(*TOKEN_FAULTS[run.fault]) if run.fault in TOKEN_FAULTS else contextlib.nullcontext(),
+                broken_tokens(run.fault),
             ):
                 crates.publish_loop(run.manifest, SHA, "origin", 1, crates.Deadline(60), run.runtime())
             self.waiting.put("Succeeded")
@@ -175,18 +191,21 @@ class Release:
         }
         self.previous, self.version = ("0.0.9", "0.1.0") if setup["beforeOne"] else ("0.9.0", "1.0.0")
         self.tag = f"v{self.version}" if setup["matches"] else f"v{self.version[:-1]}1"
-        self.service, self.token_file = TrustedPublishingStub(), None
+        # The tokens before `first_token` are of an earlier publish job.
+        self.service, self.token_file, self.first_token = TrustedPublishingStub(), None, 0
         waiting = dict.fromkeys(("package", "publish", "confirm"), "Waiting")
-        self.view = {"sealed": False, **self.tokens(), **waiting, "release": "Undecided"}
+        self.view = {"sealed": False, **self.tokens(), "cleanup": "NoCleanup", **waiting, "release": "Undecided"}
         self.view |= {"uploaded": [], "confirmed": [], "repeated": [], "refused": []}
 
     def tokens(self):
-        """The newest token of the publish job, and how many crates.io still accepts."""
+        """The newest token of the publish job, the tokens that crates.io still accepts, and the refused revocations."""
         service, state = self.service, "NoToken"
-        for token, since in service.tokens.items():
+        accepted = list(map(service.accepts, service.tokens))
+        for token, since in list(service.tokens.items())[self.first_token :]:
             halves = int(2 * (service.now - since) / service.LIFETIME)
             state = "Revoked" if token in service.revoked else ("Fresh", "Due", "Expired")[min(halves, 2)]
-        return {"token": state, "accepted": sum(map(service.accepts, service.tokens))}
+        own, leftover = sum(accepted[self.first_token :]), sum(accepted[: self.first_token])
+        return {"token": state, "accepted": own, "leftover": leftover, "denied": service.denied}
 
     def runtime(self):
         return self.crates.Runtime(
@@ -256,7 +275,8 @@ class Release:
         self.crates.verify_crates(self.manifest, archives)
 
     def start_publish(self):
-        self.view |= {"confirm": "Waiting", "release": "Undecided"}
+        self.view |= {"confirm": "Waiting", "release": "Undecided", "cleanup": "NoCleanup"}
+        self.first_token, self.service.denied = len(self.service.tokens), 0
         if not self.starts("publish"):
             self.view["publish"] = "Skipped"
             return
@@ -268,13 +288,18 @@ class Release:
         if passed and "publish-loop" in calls:
             self.view["publish"] = "Running"
             self.token_file = Path(calls[calls.index("--token-file") + 1])
+            # Each job gets a new runner, without the files of an earlier one.
+            self.token_file.unlink(missing_ok=True)
             self.loop = PublishLoop(self.crates, self)
 
     def end_publish(self):
         self.view["publish"] = self.loop.next
         if step_runs_after(self.workflow, REVOKE_STEP, RESULTS[self.loop.next]):
             _passed, calls = self.script(REVOKE_STEP, {"python3": ""})
-            self.crates.main(calls[calls.index(".github/crates-io.py") :], self.runtime())
+            with broken_tokens(self.fault):
+                if self.crates.main(calls[calls.index(".github/crates-io.py") :], self.runtime()):
+                    self.view["publish"] = "Failed"
+            self.view["cleanup"] = "Unconfirmed" if self.token_file.exists() else "Cleaned"
 
     def run_confirm(self):
         if not self.starts("confirm"):
@@ -294,28 +319,36 @@ class Release:
         if "create" in calls:
             self.view["release"] = "Prerelease" if "--prerelease" in calls else "FullRelease"
 
-    def play(self, action):
-        jobs = {
+    def go_on(self):
+        self.loop.order("go")
+        if self.loop.next == "Failed":
+            self.end_publish()
+
+    def crash(self):
+        self.loop.order("crash")
+        self.end_publish()
+
+    def pass_time(self):
+        self.service.now += self.service.LIFETIME / 2
+
+    def refuse_revocations(self, count):
+        # Quint writes a number as `{"#bigint": "4"}`.
+        self.service.failures = [("DELETE", 500)] * int(count["#bigint"] if isinstance(count, dict) else count)
+
+    def play(self, action, **arguments):
+        actions = {
             "Package": self.package,
             "StartPublish": self.start_publish,
+            "UploadCrate": self.go_on,
+            "ConfirmCrate": self.go_on,
+            "PassTime": self.pass_time,
+            "RefuseRevocations": self.refuse_revocations,
+            "CrashPublish": self.crash,
+            "FinishPublish": self.end_publish,
             "RunConfirm": self.run_confirm,
             "CreateRelease": self.create_release,
         }
-        if action in jobs:
-            jobs[action]()
-        elif action in ("UploadCrate", "ConfirmCrate"):
-            self.loop.order("go")
-            if self.loop.next == "Failed":
-                self.end_publish()
-        elif action == "PassTime":
-            self.service.now += self.service.LIFETIME / 2
-        elif action == "CrashPublish":
-            self.loop.order("crash")
-            self.end_publish()
-        elif action == "FinishPublish":
-            self.end_publish()
-        else:
-            raise ValueError(f"unknown action {action!r}")
+        actions[action](**arguments)
         self.view |= self.tokens()
 
 
@@ -331,7 +364,7 @@ def main():
                 requests = patch("crates_io_token.http", release.service.http)
                 requests.start()
             else:
-                release.play(step["action"])
+                release.play(**step)
             print(json.dumps(release.view), file=answers, flush=True)
 
 

@@ -23,7 +23,9 @@
     "workflow-release-path-republishes-negative",
     "workflow-release-path-keeps-old-token-negative",
     "workflow-release-path-forgets-replaced-token-negative",
-    "workflow-release-path-leaves-token-negative"
+    "workflow-release-path-leaves-token-negative",
+    "workflow-release-path-gets-second-token-negative",
+    "workflow-release-path-gives-up-at-first-refusal-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "release_path_mbt",

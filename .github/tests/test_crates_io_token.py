@@ -194,22 +194,48 @@ class TokenTest(unittest.TestCase):
                 self.publish()
         self.assertEqual(self.service.tokens, {})
 
-    def test_an_unconfirmed_revocation_is_repeated_and_never_forgotten(self):
+    def test_a_refused_revocation_is_repeated_before_the_next_token(self):
         self.minutes = 15
-        self.service.failures = [("DELETE", 500)]
+        self.service.failures = [("DELETE", 500), ("DELETE", None), ("DELETE", 503)]
         self.publish()
+        self.assertEqual(self.uploaded, list(PUBLISHED_CRATES))
+        self.assertEqual((self.service.denied, self.service.most_accepted), (3, 1))
         self.assertEqual(self.service.revoked, list(self.service.tokens)[:-1])
 
-        self.service.failures = [("DELETE", None), ("DELETE", 503)]
+        self.service.failures = [("DELETE", None), ("DELETE", 500), ("DELETE", 503)]
         self.assertEqual(self.revoke(), 0)
-        self.assertEqual(self.service.revoked, list(self.service.tokens))
+        self.assertEqual((self.service.denied, self.service.accepted()), (6, 0))
         self.assertFalse(self.file.exists())
+        self.assertNotIn("::warning::", self.log.getvalue())
 
-        self.file.write_text("cio_tp_0", encoding="ascii")
-        self.service.failures = [("DELETE", 500)] * 4
+    def test_a_token_that_cannot_be_revoked_gets_no_successor(self):
+        for refusals, left in ((4, 0), (7, 0), (8, 1)):
+            with self.subTest(refusals=refusals):
+                self.doCleanups()
+                self.setUp()
+                self.minutes = 15
+                self.service.failures = [("DELETE", 500)] * refusals
+                with self.assertRaisesRegex(crates.Stop, "did not confirm that the old token is revoked"):
+                    self.publish()
+                self.assertEqual((self.service.denied, self.service.most_accepted), (4, 1))
+                self.assertEqual((self.uploaded, len(self.service.jwts)), (list(PUBLISHED_CRATES[:1]), 1))
+                self.assertEqual(self.file.read_text(encoding="ascii"), "cio_tp_0")
+
+                self.assertEqual(self.revoke(), 0)
+                self.assertEqual((self.service.denied, self.service.accepted()), (refusals, left))
+                self.assertEqual(self.file.exists(), bool(left))
+
+    def test_a_cleanup_that_crates_io_refuses_warns_and_keeps_the_release(self):
+        self.publish()
+        self.service.failures = [("DELETE", 500)] * 9
         self.assertEqual(self.revoke(), 0)
-        self.assertEqual(self.file.read_text(encoding="ascii"), "cio_tp_0")
-        self.assertIn("::warning::crates.io did not confirm a revocation (status 500)", self.log.getvalue())
+        self.assertEqual((self.service.denied, self.service.accepted()), (4, 1))
+        self.assertEqual(self.file.read_text(encoding="ascii"), list(self.service.tokens)[-1])
+        warnings = [line for line in self.log.getvalue().splitlines() if line.startswith("::warning::")]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("a crates.io token of this job is not revoked", warnings[0])
+        self.service.now += self.service.LIFETIME
+        self.assertEqual(self.service.accepted(), 0)
 
     def test_revoking_without_a_token_asks_nobody(self):
         with mock.patch("crates_io_token.http", side_effect=AssertionError):
