@@ -234,7 +234,7 @@ impl LockOwnerDriver {
   fn new(new_lock: NewLock) -> Self {
     let locks = Arc::new(Locks {
       cell: LockCell::new(new_lock(), CELL_NAME, ()),
-      monitor: ReentrantCell::new(new_lock(), MONITOR_NAME, ()),
+      monitor: ReentrantCell::by_name(new_lock(), MONITOR_NAME, ()),
     });
     let workers = CONTEXTS.iter().map(|t| ((*t).to_string(), Worker::spawn(Arc::clone(&locks)))).collect();
     let stacks = CONTEXTS.iter().map(|t| ((*t).to_string(), Vec::new())).collect();

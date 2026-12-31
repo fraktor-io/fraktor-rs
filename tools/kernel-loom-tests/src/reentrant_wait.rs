@@ -20,7 +20,7 @@ use core::mem;
 use core::time::Duration;
 use std::panic::{self, AssertUnwindSafe};
 
-use fraktor_actor_port::{sync::LockFactory, ExecutionHost, PanicPayload, WakeSignal};
+use fraktor_actor_port::{sync::LockFactory, ExecutionHost, PanicPayload, UniqueContextId, WakeSignal};
 use loom::cell::UnsafeCell;
 use loom::sync::{Condvar, Mutex};
 use loom::thread;
@@ -54,6 +54,11 @@ impl ExecutionHost for WaitingHost {
 
   fn context_id(&self) -> Option<usize> {
     CONTEXT.with(Cell::get)
+  }
+
+  fn unique_context_id(&self) -> Option<UniqueContextId> {
+    // SAFETY: each model gives its threads numbers of their own, and no other host makes proofs beside it.
+    self.context_id().map(|own| unsafe { UniqueContextId::new(own) })
   }
 
   fn random_u64(&self) -> u64 {

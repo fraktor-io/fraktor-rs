@@ -28,8 +28,10 @@
 // (`new ReentrantLock(false)`).
 //
 // One rule has no counterpart, because the JVM can tell every thread from every
-// other one: a context that the host does not name counts as another one than
-// the holder. Two of them never hold the lock together, and none enters again
+// other one: a context that the host does not vouch for
+// (`ExecutionHost::unique_context_id`) counts as another one than the holder,
+// whatever name the host gives it (`ExecutionHost::context_id`, #3866). Two of
+// them never hold the lock together, and none enters again
 // (docs/pekko-differences: 1282, 1767-no-std-reentry,
 // 2535-no-std-logging-guard-reentry).
 //
@@ -91,11 +93,11 @@
 // covers traces of any length.
 //
 // (d) Bounds, and what this model does not cover:
-//   - 3 contexts, one with a name and up to 2 levels, and two without. Three are
+//   - 3 contexts, one with a proof and up to 2 levels, and two without. Three are
 //     enough for a holder, a waiting context that goes away, and one that waits
 //     behind it. A fourth one could still be on its way with a raise for the one
 //     that went away. Such a raise (`LATE`) changes neither the lock nor the line.
-//   - A context without a name does not come again while it holds the lock: it
+//   - A context without a proof does not come again while it holds the lock: it
 //     would wait for itself, and the trace would end there.
 //   - Up to 2 shared borrows live together. The panic at `isize::MAX` is out of reach.
 //   - Between `suspend` and `resume` a context does nothing with the cell. A unit
@@ -115,7 +117,8 @@ module reentrant_lock {
   type Context = str
 
   pure val CONTEXTS = Set("A", "B", "C")
-  // The host does not name these two.
+  // The host does not vouch for these two. It may name them all the same, even as it
+  // names "A", so the lock must not go by the name.
   pure val UNNAMED = Set("B", "C")
   pure val NOBODY = ""
   // Where a raise goes whose signal nobody sleeps on any more.
@@ -493,6 +496,13 @@ module reentrant_lock {
     .then(leave("A"))
     .expect(s.holder == NOBODY and invariant)
 
+  // B comes under the name of A, which the host gives every context, and waits all the same.
+  run aNameWithoutAProofLetsNobodyInTest = init
+    .then(enter("A", false)).then(borrowShared("A")).then(enter("B", true))
+    .expect(s.doing.get("B") == "refused" and s.holder == "A" and s.depth == 1 and s.readers == 1)
+    .then(stand("B", true))
+    .expect(s.answer.get("B") == "gave up" and s.levels.get("B") == 0 and invariant)
+
   run aWaitingContextGoesOnWhenTheHolderLeavesTest = init
     .then(enter("A", false)).then(waits("B", false))
     .expect(s.doing.get("B") == "asleep")
@@ -635,6 +645,20 @@ module reentrant_lock {
   run bugEnterAgainAsAnotherIsFoundTest = init
     .then(enter("A", false)).then(bugEnterAgainAsAnother("A"))
     .expect(not(nobodyWaitsForItself(s)))
+
+  // The lock takes the host's word for who comes, and the host gives `c` the name of the
+  // holder: `c` gets in beside it.
+  action bugTrustTheName(c: Context): bool = all {
+    isOut(c),
+    s.holder != NOBODY,
+    s.holder != c,
+    s' = entered(s, c),
+    seen' = contract::enter(seen, c, 1),
+  }
+
+  run bugTrustTheNameIsFoundTest = init
+    .then(enter("A", false)).then(borrowShared("A")).then(bugTrustTheName("B"))
+    .expect(not(oneHolder(s)) and not(contractKept))
 
   // The first look and the place in line are two closed sections, and the holder
   // leaves between them.

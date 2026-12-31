@@ -69,16 +69,32 @@ type LeaveSignal = Arc<dyn WakeSignal>;
 /// up, and a context that comes along may take the free lock before it, as
 /// with Pekko's `new ReentrantLock(false)`.
 ///
-/// A context without a name (`ExecutionHost::context_id` is `None`) counts as
+/// The holder is let in again when it proves who it is
+/// (`ExecutionHost::unique_context_id`), since it may share the value with the
+/// levels further out. A lock whose value is `Sync` can also take the host's or
+/// the caller's word for it ([`by_name`](Self::by_name),
+/// [`enter_as`](Self::enter_as)): nothing checks that word, and a wrong one lets
+/// two contexts in together (#3866).
+///
+/// A context without a proof, or without a name where the word counts, is
 /// another one than the holder, whoever that is. It cannot enter again: it
 /// waits as every other context does, for itself if it holds the lock.
 pub(crate) struct ReentrantCell<T> {
   host: &'static dyn ExecutionHost,
+  identity: Identity,
   holder: LockCell<Holder>,
   name: &'static str,
   /// Borrow state of `value`: `0` unborrowed, `> 0` shared readers, `-1` exclusive writer.
   borrows: AtomicIsize,
   value: UnsafeCell<T>,
+}
+
+/// What tells the lock which context calls.
+enum Identity {
+  /// The host's proof, `ExecutionHost::unique_context_id`.
+  Proof,
+  /// The host's word, `ExecutionHost::context_id`. Only for a value that is `Sync`.
+  Word,
 }
 
 /// Who holds the lock (`Some(context)`; `Some(None)` for a context without a
@@ -136,12 +152,17 @@ fn raise(next: Option<LeaveSignal>) {
 unsafe impl<T: Send> Send for ReentrantCell<T> {}
 
 // SAFETY: a shared cell reaches the value only through `Entered::borrow` and
-// `Entered::borrow_ref`, where `borrows` enforces Rust's aliasing rules (either
-// any number of `&T` on the single holding context, or one `&mut T`). Every
-// borrow acquires with `Acquire` after the previous release with `Release`, and
-// `Entered`, `Borrowed`, and `BorrowedRef` are `!Send` and `!Sync`, so the
-// value is only ever accessed by one thread at a time, needing `T: Send` and
-// not `T: Sync`.
+// `Entered::borrow_ref`. `borrows` lets either any number of `&T` or one `&mut T`
+// live, whoever entered, and a borrow acquires what the ones before it released.
+// So a `&mut T` goes from one thread to the next, which `T: Send` allows.
+//
+// The `&T` that live together are on one thread, unless `T` is `Sync`. If it is not,
+// `by_name`, `enter_as` and `try_enter_as` do not exist, and the lock lets a caller in
+// beside the holder only for a `UniqueContextId` with the holder's number. No two living
+// contexts have one (`UniqueContextId::new`), and `Entered`, `Suspended`, `Borrowed` and
+// `BorrowedRef` are `!Send` and `!Sync`, so they end with the context that took them. The
+// word of a safe host or caller never decides (#3866). A context that suspended the lock
+// borrows from no other level of its own until it has the lock back (`Entered::suspend`).
 unsafe impl<T: Send> Sync for ReentrantCell<T> {}
 
 impl<T> ReentrantCell<T> {
@@ -151,11 +172,12 @@ impl<T> ReentrantCell<T> {
     Self::on_host(execution_host(), lock, name, value)
   }
 
-  /// A cell as [`new`](Self::new) makes, whose callers `host` names and puts
-  /// to sleep.
+  /// A cell as [`new`](Self::new) makes, whose callers `host` identifies and
+  /// puts to sleep.
   fn on_host(host: &'static dyn ExecutionHost, lock: Box<dyn RawLock>, name: &'static str, value: T) -> Self {
     Self {
       host,
+      identity: Identity::Proof,
       holder: LockCell::new(lock, name, Holder { context: None, depth: 0, waiting: Vec::new() }),
       name,
       borrows: AtomicIsize::new(0),
@@ -188,47 +210,17 @@ impl<T> ReentrantCell<T> {
     Some(self.entered(context))
   }
 
-  /// Takes the lock once more for `context`, the name that the caller's
-  /// boundary gives it, waiting while another context holds the lock.
-  ///
-  /// # Panics
-  ///
-  /// Panics when another context holds the lock and the execution host cannot
-  /// block the caller (`ExecutionHost::new_wait_signal` is `None`): the only
-  /// wait left would spin, and a waiter that preempts the holder would never
-  /// let it leave.
-  pub(crate) fn enter_as(&self, context: Option<usize>) -> Entered<'_, T> {
-    let context = OwnerRecord::named(context);
-    if let Some(entered) = self.try_enter_as(context) {
-      return entered;
-    }
-    let signal = self.host.new_wait_signal().unwrap_or_else(|| {
-      panic!(
-        "{} is held by another execution context (a caller without a name counts as one), and the execution host \
-         cannot block a caller: waiting would spin, and a waiter that preempts the holder would never let it leave",
-        self.name
-      )
-    });
-    self.wait_until_let_in(signal, 1, context);
-    self.entered(context)
-  }
-
-  /// Takes the lock once more for `context` when it is free or `context`
-  /// holds it, and returns `None` when another context holds it. `None` and
-  /// `usize::MAX` name no context, so they take only a free lock.
-  pub(crate) fn try_enter_as(&self, context: Option<usize>) -> Option<Entered<'_, T>> {
-    let context = OwnerRecord::named(context);
-    self.try_take(1, context).then(|| self.entered(context))
-  }
-
   /// Returns whether some context holds the lock.
   pub(crate) fn is_held(&self) -> bool {
     self.holder.with(|holder| holder.context.is_some())
   }
 
-  /// The name that the host gives the caller's context, if any.
+  /// The number of the caller's context, if the host tells one that counts.
   fn caller(&self) -> Option<usize> {
-    OwnerRecord::named(self.host.context_id())
+    OwnerRecord::named(match self.identity {
+      | Identity::Proof => self.host.unique_context_id().map(|proof| proof.number()),
+      | Identity::Word => self.host.context_id(),
+    })
   }
 
   /// One level that `context` has just taken.
@@ -322,6 +314,50 @@ impl<T> ReentrantCell<T> {
       holder.context = None;
       (levels, holder.next())
     })
+  }
+}
+
+/// The entries that rest on an unchecked name. Two threads that come with the same
+/// one have the value together, so it must be `Sync`.
+impl<T: Sync> ReentrantCell<T> {
+  /// A cell as [`new`](Self::new) makes, which lets its holder in again by the
+  /// name that the host gives it (`ExecutionHost::context_id`). A host may name a
+  /// context and still have no proof of it.
+  pub(crate) fn by_name(lock: Box<dyn RawLock>, name: &'static str, value: T) -> Self {
+    Self { identity: Identity::Word, ..Self::new(lock, name, value) }
+  }
+
+  /// Takes the lock once more for `context`, the name that the caller's
+  /// boundary gives it, waiting while another context holds the lock.
+  ///
+  /// # Panics
+  ///
+  /// Panics when another context holds the lock and the execution host cannot
+  /// block the caller (`ExecutionHost::new_wait_signal` is `None`): the only
+  /// wait left would spin, and a waiter that preempts the holder would never
+  /// let it leave.
+  pub(crate) fn enter_as(&self, context: Option<usize>) -> Entered<'_, T> {
+    let context = OwnerRecord::named(context);
+    if let Some(entered) = self.try_enter_as(context) {
+      return entered;
+    }
+    let signal = self.host.new_wait_signal().unwrap_or_else(|| {
+      panic!(
+        "{} is held by another execution context (a caller without a name counts as one), and the execution host \
+         cannot block a caller: waiting would spin, and a waiter that preempts the holder would never let it leave",
+        self.name
+      )
+    });
+    self.wait_until_let_in(signal, 1, context);
+    self.entered(context)
+  }
+
+  /// Takes the lock once more for `context` when it is free or `context`
+  /// holds it, and returns `None` when another context holds it. `None` and
+  /// `usize::MAX` name no context, so they take only a free lock.
+  pub(crate) fn try_enter_as(&self, context: Option<usize>) -> Option<Entered<'_, T>> {
+    let context = OwnerRecord::named(context);
+    self.try_take(1, context).then(|| self.entered(context))
   }
 }
 
@@ -433,7 +469,9 @@ impl<'a, T> Entered<'a, T> {
   }
 
   /// Frees the lock at every level, as Java's `Condition.await` does before
-  /// it waits, until [`Suspended::resume`] takes it back.
+  /// it waits, until [`Suspended::resume`] takes it back. Until then this context
+  /// must not borrow from the levels that it took further out: another one may hold
+  /// the lock.
   ///
   /// # Panics
   ///

@@ -50,7 +50,7 @@ We therefore added a reentrant lock `kernel::sync::ReentrantCell` (owner decisio
 
 - The inner `LockCell` stores only the current owner (caller context) and recursion depth. Operations inside `with` update only those two fields, preserving I16 without exception.
 - The value (the backing queue) lives in an `UnsafeCell`, borrowed by the lock holder for a single operation via `Entered::borrow`. A borrow flag panics if re-borrowed while an active borrow exists.
-- Callers are identified through `ExecutionHost::context_id` (an existing port method). The same caller increments depth and enters immediately; other callers spin until the lock is free.
+- Callers are identified through `ExecutionHost::unique_context_id`, a proof that only `unsafe` code makes. Until #3866 it was `ExecutionHost::context_id`, but any safe host can give two threads the same name there, and both would then borrow the backing queue. The same caller increments depth and enters immediately; other callers spin until the lock is free.
 - Just like `Condition.await`, waiting releases all recursion levels (`suspend`) before blocking and reacquires the same depth on wakeup (`resume`). Unwinding during a wait also restores the outer depth.
 - `unsafe` (`UnsafeCell` access and `Send`/`Sync` impls) is confined to three sites in this module, each documented with a `SAFETY` comment. No `unsafe` was added elsewhere in the kernel.
 
@@ -63,7 +63,7 @@ This design preserves the following upstream behaviors:
 Two differences from upstream remain, both recorded in `docs/pekko-differences/`:
 
 - **Reentrancy from inside a single backing-queue call.** Calling back into the same queue from inside a backing-queue method or an element's `equals` panics on the borrow flag. In upstream, mutating the queue while iterating the backing queue (`removeAll`, `retainAll`, iterator `remove`) can throw `ConcurrentModificationException` from `java.util`. Rust forbids two simultaneous mutable references to the same backing queue.
-- **Hosts that do not identify callers.** On a host whose `context_id` returns `None` (such as `NoopExecutionHost` when `std` is disabled), reentrancy cannot be recognized and a recursive call waits on itself forever. Owner decision classified this as an environment difference (2026-12-07, owner-approved; precedents #730, #737). Any `no_std` host that returns a `context_id` matches upstream.
+- **Hosts that do not identify callers.** On a host whose `unique_context_id` returns `None` (such as `NoopExecutionHost` when `std` is disabled, `EmbassyExecutionHost`, or a host that only names its contexts, #3866), reentrancy cannot be recognized and a recursive call waits on itself forever. Owner decision classified this as an environment difference (2026-12-07, owner-approved; precedents #730, #737). Any `no_std` host that returns a `unique_context_id` matches upstream.
 
 Verification: 6 tests in `reentrant_cell_test.rs` (same-caller reentrancy, borrow flag, cross-thread blocking, full-depth suspend and resume, depth restoration on unwind, unidentified context) and 2 tests in `blocking_queue_test.rs` (reentrancy from drain target, two-thread alternating operations) passed under Miri (`-Zmiri-many-seeds=0..8`) with zero undefined behavior. Loom is not used because it only explores types built on its own atomics and threads, and there is no seam to replace `LockCell`'s `RawLock` (port spin lock) and `portable_atomic` with Loom primitives.
 

@@ -56,8 +56,11 @@ mod tests;
 /// the equality of the elements, while it holds the lock. This queue guards
 /// it with the kernel's re-entrant cell (`kernel::sync::ReentrantCell`): the
 /// caller that holds the queue may call it again, as with Pekko's lock, when
-/// the host names the caller (`ExecutionHost::context_id`), and the kernel's
-/// lock inside the cell runs no code of the caller's (invariant I16). The
+/// the host proves who the caller is (`ExecutionHost::unique_context_id`), and
+/// the kernel's lock inside the cell runs no code of the caller's (invariant
+/// I16). Without the proof such a call waits for itself and never returns: a
+/// name alone (`ExecutionHost::context_id`) could be the one of two threads,
+/// which would then share a backing queue that need not be `Sync` (#3866). The
 /// backing queue is borrowed shared (`&self`) for read operations and
 /// exclusively (`&mut self`) for mutating operations, so a drain target may
 /// call the queue again and an element's equality may read the queue

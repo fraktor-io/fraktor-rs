@@ -1,0 +1,18 @@
+{
+  "issue": 3866,
+  "behavior": "A second execution context never holds the kernel's re-entrant lock beside its holder, whatever name the host gives it, as the ReentrantLock of BoundedBlockingQueue lets one thread in at a time (BoundedBlockingQueue.scala:46-66)",
+  "spec": "crates/actor/kernel/specs/impl/reentrant_lock_impl.qnt",
+  "module": "reentrant_lock",
+  "run": "aNameWithoutAProofLetsNobodyInTest",
+  "replay": "reentrant-lock",
+  "evidence": {
+    "operation": "Three threads enter, leave, suspend and borrow from one ReentrantCell in the order of the trace, on a host that gives all three the same context_id and a unique_context_id to one of them",
+    "observation": "The holder on record, the levels of each thread, the line of those that wait and the live borrows are the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 27 runs of the module; no CI run is recorded yet",
+      "reach": "Locally, the replay of the cached walks passes at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, the replay stops at the trust-the-name mutant with a depth and a holder that the cell does not have; no CI run is recorded yet",
+      "before_fix": "Locally, with ExecutionHost::context_id put back into the cell, the replay fails at step 1 of trace 1, where the model names B as the holder and the cell names A; no CI run is recorded"
+    }
+  }
+}

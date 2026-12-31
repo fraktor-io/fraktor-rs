@@ -165,7 +165,7 @@ impl EventStream {
   fn without_system(boundary: Option<Arc<dyn ShardBoundary>>, guard_lock: Box<dyn RawLock>, debug: bool) -> Self {
     let bus = EventStreamBus::new();
     let setup = Arc::new(LockCell::new(SpinLockFactory.new_lock(), "EventStream::setup", StreamSetup::new()));
-    let logging_guard = Arc::new(ReentrantCell::new(guard_lock, "the logging guard of the event stream", ()));
+    let logging_guard = Arc::new(ReentrantCell::by_name(guard_lock, "the logging guard of the event stream", ()));
     let stream = Self {
       owner: Arc::new(SetOnce::new()),
       bus,
