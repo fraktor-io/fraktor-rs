@@ -5153,6 +5153,7 @@ pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::PriorityQueue::new
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::UnboundedQueue::new(locks: &dyn LockFactory) -> Self	unbounded-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory::name(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory::with_name(&self, name: &str) -> Self	thread-names
+pub fn fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne::clear(&mut self)	leftover-drops
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::name(&self) -> &str	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::new<F>(system: WeakActorSystem, event_stream: EventStream, name: &str, debug: bool, classify: F) -> Self where F: Fn(&E) -> ActorRef + 'static	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::publish(&mut self, event: &E)	gap-actor-event
@@ -10648,6 +10649,7 @@ pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Suspend	data-value
 pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Terminate	data-value
 pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Unwatch { watchee: ActorRef, watcher: ActorRef }	data-value
 pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Watch { watchee: ActorRef, watcher: ActorRef }	data-value
+pub fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne::0: C	leftover-drops
 pub fraktor_actor_kernel::kernel::event::EventLogLevel::Debug	data-value
 pub fraktor_actor_kernel::kernel::event::EventLogLevel::Error	data-value
 pub fraktor_actor_kernel::kernel::event::EventLogLevel::Info	data-value
@@ -13326,6 +13328,7 @@ pub mod fraktor_actor_kernel::kernel::collections::wildcard_index	namespace
 pub mod fraktor_actor_kernel::kernel::dispatch	namespace
 pub mod fraktor_actor_kernel::kernel::dispatch::message_queue	namespace
 pub mod fraktor_actor_kernel::kernel::dispatch::thread_pool_builder	namespace
+pub mod fraktor_actor_kernel::kernel::drop_one_by_one	leftover-drops
 pub mod fraktor_actor_kernel::kernel::event	namespace
 pub mod fraktor_actor_kernel::kernel::execution_context	namespace
 pub mod fraktor_actor_kernel::kernel::executor	namespace
@@ -14041,6 +14044,8 @@ pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::MessagePriorit
 pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::PriorityQueue	priority-queue
 pub struct fraktor_actor_kernel::kernel::dispatch::message_queue::UnboundedQueue	unbounded-queue
 pub struct fraktor_actor_kernel::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory	thread-names
+pub struct fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne<C: Default + IntoIterator>	leftover-drops
+pub struct fraktor_actor_kernel::kernel::drop_one_by_one::OneByOne<I: Iterator>	leftover-drops
 pub struct fraktor_actor_kernel::kernel::event::ActorEventBus<E: Clone + Send + Sync + 'static>	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::DeadLetterListener	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::event::EventClass	gap-actor-event

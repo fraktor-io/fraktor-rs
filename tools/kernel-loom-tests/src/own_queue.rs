@@ -322,8 +322,8 @@ fn rest_of(consumer: Box<OwnConsumer>) -> Vec<u32> {
   numbers(consumer.into_rest())
 }
 
-fn numbers(envelopes: Vec<Envelope>) -> Vec<u32> {
-  envelopes.iter().map(number).collect()
+fn numbers(envelopes: impl IntoIterator<Item = Envelope>) -> Vec<u32> {
+  envelopes.into_iter().map(|envelope| number(&envelope)).collect()
 }
 
 /// The lists that the actor of a model writes. loom does not see their locks.

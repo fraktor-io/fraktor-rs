@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque, format, sync::Arc};
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, collections::drop_one_by_one::DropOneByOne};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
 use spin::Mutex;
 
 use crate::{

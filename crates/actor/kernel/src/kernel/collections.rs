@@ -26,7 +26,6 @@ pub mod bounded_blocking_queue;
   )
 )]
 pub(crate) mod double_linked_list;
-pub mod drop_one_by_one;
 #[cfg_attr(
   not(test),
   expect(

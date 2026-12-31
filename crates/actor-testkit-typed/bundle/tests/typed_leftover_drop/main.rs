@@ -21,20 +21,18 @@
 //! garbage collector, and no failure keeps the end of an actor from its parent there
 //! (`dungeon/FaultHandling.scala:247-276`).
 //!
-//! `replay` compares the same actor with `typed_leftover_drop_boundary.qnt`.
+//! `replay` compares the same actor with `typed_leftover_drop_boundary.qnt`, and beside it the
+//! actors of the typed kernel that keep messages of the user (`owners`).
 
+mod owners;
 mod replay;
 mod replay_trail;
 mod stage;
 
 use std::env;
 use std::process::Command;
-use std::time::Duration;
 
-use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, SupervisorStrategy};
-use fraktor_actor_typed_kernel::receptionist::ServiceKey;
-use fraktor_actor_typed_kernel::routing::Routers;
-
+use owners::{backing_off, hasty_user_of_a_group, restarting};
 use stage::{Holder, Notes, Order, Stage};
 
 const IN_CHILD: &str = "FRAKTOR_TYPED_LEFTOVER_DROP_CHILD";
@@ -96,16 +94,6 @@ fn values_in_every_container_of_one_actor() {
   });
 }
 
-/// Fails on `Ping` and keeps what comes during the backoff in the stash of its supervisor.
-fn backing_off() -> Behavior<Order> {
-  let hour = Duration::from_secs(3600);
-  let failing = Behaviors::receive_message(|order| match order {
-    | Order::Hold(_) => panic!("the actor fails (expected)"),
-    | _ => Behaviors::same(),
-  });
-  Behaviors::supervise(failing).on_failure_any(SupervisorStrategy::restart_with_backoff(hour, hour, 0.0))
-}
-
 #[test]
 fn messages_that_wait_for_a_restart() {
   in_a_child_process("messages_that_wait_for_a_restart", || {
@@ -119,23 +107,29 @@ fn messages_that_wait_for_a_restart() {
   });
 }
 
-/// Sends two messages to a new group and ends, before the group hears of its routees.
-fn hasty_user_of_a_group(notes: &Notes) -> Behavior<Order> {
-  let notes = notes.clone();
-  Behaviors::setup(move |ctx| {
-    let group = ctx.spawn(Routers::group(ServiceKey::<Order>::new("leftover")).into(), "group");
-    notes.values(Holder::Stash).into_iter().for_each(|value| group.tell(Order::Keep(value)));
-    ctx.self_ref().tell(Order::End);
-    Behaviors::receive_message(|_| Behaviors::stopped())
-  })
-}
-
 #[test]
 fn messages_that_wait_for_the_routees_of_a_group() {
   in_a_child_process("messages_that_wait_for_the_routees_of_a_group", || {
     let notes = Notes::default();
     let user = notes.clone();
-    assert_ended(&Stage::with_target(notes, move || hasty_user_of_a_group(&user)), &[Holder::Stash]);
+    assert_ended(&Stage::with_target(notes, move || hasty_user_of_a_group(&user, Holder::Stash)), &[Holder::Stash]);
+  });
+}
+
+/// The messages behind one that stops the restarted actor go to the dead letters, where the first
+/// drop panics. In Pekko nothing fails there. Its supervisor would restart the actor for a failure
+/// of `unstashAll` (`Supervision.scala:411-424`), and here the actor fails. So only the drops are
+/// checked, and the replay leaves this end out.
+#[test]
+fn messages_behind_the_stop_of_a_restarted_actor() {
+  in_a_child_process("messages_behind_the_stop_of_a_restarted_actor", || {
+    let notes = Notes::default();
+    let stage = Stage::with_target(notes.clone(), restarting);
+    [Order::Hold(Holder::Stash), Order::End].into_iter().for_each(|order| stage.parent.tell(order));
+    notes.values(Holder::Stash).into_iter().for_each(|value| stage.parent.tell(Order::Keep(value)));
+    stage.run();
+    assert_eq!(stage.dropped(Holder::Stash), 2, "every message goes once");
+    assert!(stage.others_run(), "the system goes on");
   });
 }
 

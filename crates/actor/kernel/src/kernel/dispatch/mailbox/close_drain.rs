@@ -19,9 +19,9 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::mailbox::own_queue::Seat;
 use crate::kernel::dispatch::{message_queue::MessageQueue, SystemMessage};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 

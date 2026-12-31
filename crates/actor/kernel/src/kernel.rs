@@ -22,6 +22,7 @@ pub mod collections;
 
 mod done;
 mod draw_count;
+pub mod drop_one_by_one;
 mod execution_host;
 #[cfg(not(target_has_atomic = "64"))]
 mod id_allocator;

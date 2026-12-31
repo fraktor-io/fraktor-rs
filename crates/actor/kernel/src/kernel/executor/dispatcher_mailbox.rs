@@ -41,8 +41,8 @@ use super::{
   dispatcher_execution_context::DispatcherExecutionContext,
   executor_value::{Executor, ExecutorState, SharedTables, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
 };
-use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Message;
 use crate::kernel::{
   actor::{

@@ -64,9 +64,34 @@ const DROPPED: [(Place, &str); 12] = [
   (Place::Context, "droppedContext"),
 ];
 
+/// The state of the model. Of a place in `gone` both values were dropped, and of one in
+/// `cut_short` only the first.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Model {
+  gone: BTreeSet<Place>,
+  cut_short: BTreeSet<Place>,
+  replies: usize,
+  errors: usize,
+  caller_panics: usize,
+  told: BTreeSet<Place>,
+  machines: usize,
+  callbacks_run: usize,
+  others_run: bool,
+}
+
+impl Model {
+  fn dropped(&self, place: Place) -> usize {
+    if place == Place::Answers {
+      return self.replies;
+    }
+    2 * usize::from(self.gone.contains(&place)) + usize::from(self.cut_short.contains(&place))
+  }
+}
+
 /// What the owners have shown so far.
 #[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(from = "Model")]
 struct Observed {
   dropped: BTreeMap<Place, usize>,
   errors: usize,
@@ -75,6 +100,20 @@ struct Observed {
   machines: usize,
   callbacks_run: usize,
   others_run: bool,
+}
+
+impl From<Model> for Observed {
+  fn from(model: Model) -> Self {
+    Self {
+      dropped: DROPPED.into_iter().map(|(place, _)| (place, model.dropped(place))).collect(),
+      errors: model.errors,
+      caller_panics: model.caller_panics,
+      told: model.told,
+      machines: model.machines,
+      callbacks_run: model.callbacks_run,
+      others_run: model.others_run,
+    }
+  }
 }
 
 impl Observed {
@@ -143,16 +182,17 @@ impl StageDriver {
     match action {
       | "init" => self.stage = Some(Stage::new()),
       | "hold" | "holdFirst" => {
-        let place = picked_place(step)?;
+        let place: Place = picked(step, "place")?;
         self.latest = Some(place);
         self.stage().hold(place);
       },
-      | "end" => self.end(picked_place(step)?),
+      | "end" => self.end(picked(step, "place")?),
+      | "answer" if picked::<bool>(step, "stops")? => self.end(Place::Answers),
+      | "mutantFailedStopEndsMachine" => self.end(Place::Answers),
       | "answer" | "mutantStayLeavesReply" => {
         self.stage().answer();
         self.taken.borrow_mut().insert(("answer", None));
       },
-      | "answerAndStop" | "mutantFailedStopEndsMachine" => self.end(Place::Answers),
       | "mutantPanicLeavesRest"
       | "mutantSecondPanicAborts"
       | "mutantTaskPanicReachesCaller"
@@ -170,9 +210,10 @@ impl StageDriver {
   }
 }
 
-fn picked_place(step: &dyn StepView) -> QuintResult<Place> {
-  let place = step.nondet_pick("place").ok_or_else(|| io::Error::other("missing nondet pick `place`"))?;
-  Ok(Place::deserialize(place.clone())?)
+/// What the model has picked for `name`.
+fn picked<T: for<'de> Deserialize<'de>>(step: &dyn StepView, name: &str) -> QuintResult<T> {
+  let value = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
+  Ok(T::deserialize(value.clone())?)
 }
 
 impl ReplayDriver for StageDriver {

@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Dropped;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
-use fraktor_actor_kernel::kernel::collections::drop_one_by_one::DropOneByOne;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::pattern::{AskStart, NonPositiveAskTimeoutError};

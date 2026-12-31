@@ -18,7 +18,7 @@
 
 use alloc::{collections::BTreeMap, string::String};
 
-use fraktor_actor_kernel::kernel::collections::drop_one_by_one::DropOneByOne;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
 use super::{Command, RequestNext, Settings, Waiting, WorkerStats};
 use crate::{

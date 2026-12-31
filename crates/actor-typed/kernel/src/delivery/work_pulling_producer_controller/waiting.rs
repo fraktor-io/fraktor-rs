@@ -24,7 +24,7 @@ use alloc::{
 use core::mem;
 
 use fraktor_actor_kernel::kernel::{
-  actor::supervision::ActorError, collections::drop_one_by_one::DropOneByOne, routing::TimeoutError,
+  actor::supervision::ActorError, drop_one_by_one::DropOneByOne, routing::TimeoutError,
 };
 use fraktor_actor_typed_domain::DurableQueueAttempt;
 

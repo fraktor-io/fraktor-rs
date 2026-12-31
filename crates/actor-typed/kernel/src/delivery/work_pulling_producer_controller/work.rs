@@ -24,7 +24,7 @@ use alloc::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::supervision::ActorError, collections::drop_one_by_one::DropOneByOne, routing::TimeoutError, Done,
+  actor::supervision::ActorError, drop_one_by_one::DropOneByOne, routing::TimeoutError, Done,
 };
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed_domain::{DurableQueueAttempt, WorkPullingRequest, WorkPullingRoute, WorkPullingWorker};

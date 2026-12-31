@@ -26,7 +26,6 @@ use super::manual_queue::ManualQueue;
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::WaitDrivers;
-use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
 use crate::kernel::dispatch::calling_thread::CountedTask;
 use crate::kernel::dispatch::calling_thread::Handed;
@@ -38,6 +37,7 @@ use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::dispatch::pool::{DispatcherPool, ExecutorLink, HandOverFailure, SecondRefusal, SlotRunner};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::sync::LockCell;
 use crate::kernel::sync::SetOnce;

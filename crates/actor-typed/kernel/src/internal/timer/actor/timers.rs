@@ -27,7 +27,7 @@ use core::{
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef,
   actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler},
-  collections::drop_one_by_one::DropOneByOne,
+  drop_one_by_one::DropOneByOne,
 };
 use fraktor_actor_typed_domain::timer::{TimerGeneration, TimerInterceptDecision};
 use spin::Mutex;

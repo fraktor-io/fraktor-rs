@@ -48,12 +48,16 @@ module classic_leftover_drop_rules {
     | Actors
     | Context
 
-  // fraktor-added: what the owners show outside. `answers` counts the answers of the machine.
+  // fraktor-added: what the owners show outside. Of a place in `gone` both values were dropped,
+  // and of one in `cutShort` only the first. `answers` counts the answers of the machine, and
+  // `replies` the values that went with them.
   type Contract = {
     held: Set[Place],
     ended: Set[Place],
     answers: int,
-    dropped: Place -> int,
+    gone: Set[Place],
+    cutShort: Set[Place],
+    replies: int,
     errors: int,
     callerPanics: int,
     told: Set[Place],
@@ -68,8 +72,9 @@ module classic_leftover_drop_rules {
 
   // fraktor-added: an ended owner keeps nothing, a running one drops nothing, and no value goes twice.
   pure def everyValueGoesOnce(c: Contract): bool = and {
-    c.dropped.keys().exclude(Set(Answers)).forall(p => c.dropped.get(p) == onceEnded(c, p, VALUES)),
-    c.dropped.get(Answers) == c.answers * VALUES,
+    c.gone == c.ended,
+    c.cutShort == Set(),
+    c.replies == c.answers * VALUES,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/FSM.scala:874-892
@@ -125,7 +130,9 @@ module classic_leftover_drop_boundary {
     held: Set[Place],
     ended: Set[Place],
     answers: int,
-    dropped: Place -> int,
+    gone: Set[Place],
+    cutShort: Set[Place],
+    replies: int,
     errors: int,
     callerPanics: int,
     told: Set[Place],
@@ -142,7 +149,9 @@ module classic_leftover_drop_boundary {
     held: Set(),
     ended: Set(),
     answers: 0,
-    dropped: PLACES.mapBy(_ => 0),
+    gone: Set(),
+    cutShort: Set(),
+    replies: 0,
     errors: 0,
     callerPanics: 0,
     told: Set(),
@@ -161,47 +170,45 @@ module classic_leftover_drop_boundary {
     machines: if (place == Answers) 1 else s.machines,
   }
 
-  // fraktor-added: drops each value of `place` on its own, and tells the end of its owner.
-  pure def released(s: State, place: Place): State = {
-    ...s,
-    ended: s.ended.union(Set(place)),
-    dropped: s.dropped.set(place, VALUES),
-    told: s.told.union(Set(place)),
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
-  // `Future.andThen` reports each failure to the execution context.
-  pure def repliesSent(s: State): State = { ...released(s, Replies), errors: s.errors + VALUES }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1335-1363
-  pure def callbacksDone(s: State): State = {
-    ...released(s, SystemCallbacks),
-    errors: s.errors + VALUES,
-    callbacksRun: s.callbacksRun + VALUES,
-  }
-
-  // fraktor-added: the first callback panics, and the one behind it is dropped without a run.
-  pure def callbacksCutShort(s: State): State = {
-    ...released(s, UncaughtCallbacks),
-    callerPanics: s.callerPanics + 1,
-    callbacksRun: s.callbacksRun + 1,
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Stash.scala:244-251
-  // The first refused message fails the actor. `finally` empties the stash.
-  pure def unstashed(s: State): State = { ...released(s, Stash), errors: s.errors + 1 }
-
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
-  // The other places publish nothing: a mailbox fails at a parent that has forgotten the actor
+  // `Future.andThen` reports the failure of each reply (`PipeToSupport.scala:31-36`), and the
+  // execution context that of each callback (`ActorSystem.scala:1335-1363`). The first refused
+  // message fails the actor, and `finally` empties the stash (`Stash.scala:244-251`). The other
+  // places publish nothing: a mailbox fails at a parent that has forgotten the actor
   // (`:321-323`), and Pekko only forgets watches (`DeathWatch.scala:176-179`) and tasks
   // (`LightArrayRevolverScheduler.scala:200-208`).
-  pure def ended(s: State, place: Place): State = match place {
-    | Replies => repliesSent(s)
-    | SystemCallbacks => callbacksDone(s)
-    | UncaughtCallbacks => callbacksCutShort(s)
-    | Stash => unstashed(s)
-    | Actors => { ...released(s, Actors), callerPanics: s.callerPanics + 1 }
-    | _ => released(s, place)
+  pure def errorsAtEnd(place: Place): int = match place {
+    | Replies => VALUES
+    | SystemCallbacks => VALUES
+    | Stash => 1
+    | _ => 0
+  }
+
+  // fraktor-added: without a failure catcher the first callback panics, and the one behind it is
+  // dropped without a run.
+  pure def runsAtEnd(place: Place): int = match place {
+    | SystemCallbacks => VALUES
+    | UncaughtCallbacks => 1
+    | _ => 0
+  }
+
+  // fraktor-added: nobody else can take the first panic of these two.
+  pure def callerPanicsAtEnd(place: Place): int = match place {
+    | UncaughtCallbacks => 1
+    | Actors => 1
+    | _ => 0
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+  // The owner of `place` drops each value on its own, and its end is told.
+  pure def ended(s: State, place: Place): State = {
+    ...s,
+    ended: s.ended.union(Set(place)),
+    gone: s.gone.union(Set(place)),
+    told: s.told.union(Set(place)),
+    errors: s.errors + errorsAtEnd(place),
+    callerPanics: s.callerPanics + callerPanicsAtEnd(place),
+    callbacksRun: s.callbacksRun + runsAtEnd(place),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/FSM.scala:874-892
@@ -209,7 +216,7 @@ module classic_leftover_drop_boundary {
   pure def answered(s: State): State = {
     ...s,
     answers: s.answers + 1,
-    dropped: s.dropped.setBy(Answers, old => old + VALUES),
+    replies: s.replies + VALUES,
     errors: s.errors + 1,
     machines: s.machines + 1,
   }
@@ -246,18 +253,18 @@ module classic_leftover_drop_boundary {
     endOf(place)
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/FSM.scala:886-892
-  action answer: bool = all {
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/FSM.scala:874-892
+  // The failed reply replaces the machine, whether it was about to stop or not.
+  action answerAnd(stops: bool): bool = all {
     state.held.contains(Answers),
     state.answers < MAX_ANSWERS,
     state' = answered(state),
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/FSM.scala:874-884
-  action answerAndStop: bool = all {
-    state.held.contains(Answers),
-    state.answers < MAX_ANSWERS,
-    state' = answered(state),
+  // fraktor-added: the machine answers as it stays, or as it stops.
+  action answer: bool = {
+    nondet stops = Set(true, false).oneOf()
+    answerAnd(stops)
   }
 
   // fraktor-added: stutters once an owner has ended or the machine has answered.
@@ -267,7 +274,7 @@ module classic_leftover_drop_boundary {
   }
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { hold, end, answer, answerAndStop, rest }
+  action step: bool = any { hold, end, answer, rest }
 
   // fraktor-added: the owner of one of `places` starts as the first one of the walk.
   action holdFirst(places: Set[Place]): bool = {
@@ -283,7 +290,7 @@ module classic_leftover_drop_boundary {
     nondet place = ENDING.oneOf()
     all {
       holdsOnly(state, place),
-      state' = { ...ended(state, place), dropped: state.dropped.set(place, 1) },
+      state' = { ...ended(state, place), gone: Set(), cutShort: Set(place) },
     }
   }
 
@@ -323,7 +330,7 @@ module classic_leftover_drop_boundary {
   // fraktor-added: negative control, a machine that stays drops only the reply that failed.
   action mutantStayLeavesReply: bool = all {
     holdsOnly(state, Answers),
-    state' = { ...answered(state), dropped: state.dropped.set(Answers, 1) },
+    state' = { ...answered(state), replies: 1 },
   }
 
   // fraktor-added: negative control, a machine stops although one of its last replies has failed.
@@ -388,22 +395,22 @@ module classic_leftover_drop_boundary {
   run closedSchedulerDropsEveryTaskTest = init
     .then(holdIn(Tasks))
     .then(endOf(Tasks))
-    .expect(state.dropped.get(Tasks) == VALUES and state.errors == 0 and state.callerPanics == 0)
+    .expect(state.gone == Set(Tasks) and state.errors == 0 and state.callerPanics == 0)
     .expect(state.told == Set(Tasks) and state.othersRun and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
   run everyDeferredReplyFailsOnItsOwnTest = init
     .then(holdIn(Replies))
     .then(endOf(Replies))
-    .expect(state.dropped.get(Replies) == VALUES and state.errors == VALUES and invariant)
+    .expect(state.gone == Set(Replies) and state.errors == VALUES and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:66
   run failedReplyReplacesMachineTest = init
     .then(holdIn(Answers))
-    .then(answer)
-    .expect(state.dropped.get(Answers) == VALUES and state.machines == 2 and state.errors == 1)
-    .then(answerAndStop)
-    .expect(state.dropped.get(Answers) == 2 * VALUES and state.machines == 3 and state.told == Set())
+    .then(answerAnd(false))
+    .expect(state.replies == VALUES and state.machines == 2 and state.errors == 1)
+    .then(answerAnd(true))
+    .expect(state.replies == 2 * VALUES and state.machines == 3 and state.told == Set())
     .expect(invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:215
@@ -416,7 +423,7 @@ module classic_leftover_drop_boundary {
   run uncaughtPanicReachesCallerOnceTest = init
     .then(holdIn(UncaughtCallbacks))
     .then(endOf(UncaughtCallbacks))
-    .expect(state.dropped.get(UncaughtCallbacks) == VALUES and state.callbacksRun == 1)
+    .expect(state.gone == Set(UncaughtCallbacks) and state.callbacksRun == 1)
     .expect(state.callerPanics == 1 and invariant)
 
   // fraktor-added: every owner starts and ends in one walk, so the invariant sums up all of them.
@@ -432,7 +439,7 @@ module classic_leftover_drop_boundary {
     .then(holdIn(UncaughtCallbacks)).then(endOf(UncaughtCallbacks))
     .then(holdIn(Actors)).then(endOf(Actors))
     .then(holdIn(Context)).then(endOf(Context))
-    .expect(ENDING.forall(p => state.dropped.get(p) == VALUES) and state.told == ENDING)
+    .expect(state.gone == ENDING and state.told == ENDING)
     .expect(state.errors == 5 and state.callerPanics == 2 and invariant)
 
   // fraktor-added: negative control breaks `everyValueGoesOnce`.

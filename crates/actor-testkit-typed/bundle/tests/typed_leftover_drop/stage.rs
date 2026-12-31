@@ -15,10 +15,11 @@
 // This file has been modified from the Apache Pekko original.
 
 //! A typed actor that ends while its mailbox, its stash, its message adapters and its timers
-//! hold values whose `Drop` panics (#3899). The test drives the system on its own thread.
+//! hold values whose `Drop` panics, and beside it the owners of other buffers (#3899). The test
+//! drives the system on its own thread.
 
 use std::any::Any;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -32,10 +33,12 @@ use fraktor_actor_typed_kernel::eventstream::{DeadLetter, EventStream};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use serde::Deserialize;
 
-/// The delay of a timer that never fires.
-const NEVER: Duration = Duration::from_secs(3600);
+use super::owners::Owners;
 
-/// Where the actor keeps values as it ends.
+/// The delay of a timer that never fires.
+pub(super) const NEVER: Duration = Duration::from_secs(3600);
+
+/// Where values wait. The target has the first four, and each other one has an owner of its own.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(tag = "tag")]
 pub(super) enum Holder {
@@ -43,9 +46,23 @@ pub(super) enum Holder {
   Stash,
   Adapters,
   Timers,
+  /// What a producer controller has sent and its consumer has not confirmed.
+  Unconfirmed,
+  /// What a consumer controller holds behind a delivery in flight.
+  Undelivered,
+  /// What a work pulling controller has given to a worker that has not confirmed it.
+  Assigned,
+  /// What a work pulling controller holds for want of a worker.
+  Unassigned,
+  /// What a work pulling controller waits for its durable queue to store.
+  Storing,
+  /// What a supervisor holds until the backoff is over.
+  Backoff,
+  /// What a new group router holds until it knows its routees.
+  Group,
 }
 
-/// What the drops, the log and the parent have told.
+/// What the drops, the log and the parents have told.
 #[derive(Default)]
 struct Journal {
   dropped: BTreeMap<Holder, usize>,
@@ -53,6 +70,7 @@ struct Journal {
   dead_letters: usize,
   post_stops: usize,
   parent_told: bool,
+  told: BTreeSet<Holder>,
   answers: usize,
 }
 
@@ -66,6 +84,11 @@ impl Notes {
 
   fn dropped(&self, holder: Holder) -> usize {
     self.with(|journal| journal.dropped.get(&holder).copied().unwrap_or_default())
+  }
+
+  /// The parent of the owner of `holder` got `Terminated`.
+  pub(super) fn tell_end_of(&self, holder: Holder) {
+    self.with(|journal| journal.told.insert(holder));
   }
 
   /// Two values, so that the second one panics while the first one unwinds.
@@ -141,7 +164,7 @@ fn target(notes: Notes) -> Behavior<Order> {
             }
           },
           | Order::Clear => stash.clear(),
-          | Order::Keep(_) | Order::Ping | Order::StopTarget => {},
+          | Order::Hold(_) | Order::Keep(_) | Order::Ping | Order::StopTarget => {},
           | Order::End => {
             if *fills_mailbox.lock().unwrap() {
               let own = ctx.self_ref();
@@ -191,9 +214,10 @@ fn parent(notes: Notes, target: impl Fn() -> Behavior<Order> + Send + Sync + 'st
   })
 }
 
-/// A system with the target and its parent.
+/// A system with the target and its parent, and with the owners that a walk starts.
 pub(super) struct Stage {
-  kit: ActorTestKit,
+  kit: Arc<ActorTestKit>,
+  pub(super) owners: Owners,
   /// Passes the orders on to the target.
   pub(super) parent: ActorRef<Order>,
   notes: Notes,
@@ -212,13 +236,14 @@ impl Stage {
     kit.system().classic().set_event_sink(Arc::new(notes.clone()));
     kit.system().classic().register_dead_letter_suppression::<Order>();
     let letters = notes.clone();
-    let counting = kit.spawn(Behaviors::receive_message(move |_: DeadLetter| {
-      letters.with(|journal| journal.dead_letters += 1);
+    let counting = kit.spawn(Behaviors::receive_message(move |letter: DeadLetter| {
+      letters.with(|journal| journal.dead_letters += letter.with_message(|_: &Plain| 1).unwrap_or_default());
       Behaviors::same()
     }));
     kit.system().event_stream().tell(EventStream::subscribe(counting));
     let parent = kit.spawn(parent(notes.clone(), target));
-    let stage = Self { kit, parent, notes };
+    let kit = Arc::new(kit);
+    let stage = Self { owners: Owners::new(Arc::clone(&kit), notes.clone()), kit, parent, notes };
     stage.run();
     stage
   }
@@ -253,6 +278,11 @@ impl Stage {
 
   pub(super) fn parent_is_told(&self) -> bool {
     self.notes.with(|journal| journal.parent_told)
+  }
+
+  /// The holders whose owner has come to its end, as its parent sees it.
+  pub(super) fn told(&self) -> BTreeSet<Holder> {
+    self.notes.with(|journal| journal.told.clone())
   }
 
   /// Returns whether the other actors of the system still run.

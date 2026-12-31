@@ -29,7 +29,7 @@ use portable_atomic::{AtomicU8, Ordering};
 
 use super::{Detour, SubmitFailure};
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::collections::drop_one_by_one::DropOneByOne;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 

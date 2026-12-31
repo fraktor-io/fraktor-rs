@@ -23,9 +23,9 @@ use core::mem;
 
 use crate::kernel::actor::logging::std_out::{StandardOutLogger, StdOutLogger};
 use crate::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, LogLevel, Warning};
-use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::MessageQueue;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::LockCell;

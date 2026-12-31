@@ -26,8 +26,8 @@ use super::{
   own_queue::{MailboxQueue, Seat},
   CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard,
 };
-use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::{message_queue::MessageQueue, Throughput};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_host;
 
 impl<C: MailboxCell> Mailbox<C> {

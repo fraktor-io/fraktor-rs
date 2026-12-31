@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque, sync::Arc};
 use core::fmt;
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, collections::drop_one_by_one::DropOneByOne};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
 use fraktor_actor_port::execution_host;
 use spin::{Mutex, MutexGuard};
 
