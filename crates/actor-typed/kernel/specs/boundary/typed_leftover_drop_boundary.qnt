@@ -6,7 +6,8 @@
 // messages in its mailbox and in a stash buffer, the functions of its message adapters, and the
 // messages of its timers (#3899). The actors that the typed kernel brings along keep messages of
 // the user too: the controllers of reliable delivery, the supervisor that waits to restart an
-// actor, and a group router that does not know its routees yet.
+// actor, a group router that does not know its routees yet, the scope in which an effector runs an
+// aggregate, and the guardian of a system that starts (#3906).
 //
 // Pekko leaves such values to the garbage collector. Rust drops them on the thread that ends
 // the actor, and a `Drop` of the user may panic. Every value of this model does. A container
@@ -19,7 +20,7 @@
 // forgotten the actor by then and publishes no `Error` (`FaultHandling.scala:321-323`).
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:321-323, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:93-98, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:329-340, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:417-419, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:606-628, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:330-353, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:445-468, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:282-291, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/routing/GroupRouterImpl.scala:85-104
+// impl: actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:321-323, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:93-98, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:329-340, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:417-419, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:606-628, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:330-353, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:445-468, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:282-291, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/routing/GroupRouterImpl.scala:85-104, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:77-105, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/GuardianStartupBehavior.scala:40-54, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:192-230
 // spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashBufferSpec.scala:221
 // Differences: a value may fail as it is dropped, which the garbage collector never does.
 module typed_leftover_drop_rules {
@@ -37,6 +38,10 @@ module typed_leftover_drop_rules {
   // - `Storing`: waits there for the durable queue to store it (`:445-459`).
   // - `Backoff`: waits for a restart (`Supervision.scala:282-291`).
   // - `Group`: waits for the routees of a group router (`GroupRouterImpl.scala:85-104`).
+  // - `Effector`: the unstashes that an aggregate asked its effector for, which does them one by
+  //   one (`StashManagement.scala:77-105`). The actor ends before the effector takes them.
+  // - `Guardian`: came before the start of the system (`GuardianStartupBehavior.scala:40-54`),
+  //   behind the message at which the guardian fails (`StashBufferImpl.scala:192-230`).
   type Holder =
     | Mailbox
     | Stash
@@ -49,6 +54,8 @@ module typed_leftover_drop_rules {
     | Storing
     | Backoff
     | Group
+    | Effector
+    | Guardian
 
   // fraktor-added: what the actors show outside. Of a container in `gone` both values were
   // dropped, and of one in `cutShort` only the first.
@@ -112,7 +119,7 @@ module typed_leftover_drop_boundary {
   pure val OWN: Set[Holder] = Set(Mailbox, Stash, Adapters, Timers)
 
   // fraktor-added: the containers of the other owners.
-  pure val APART: Set[Holder] = Set(Unconfirmed, Undelivered, Assigned, Unassigned, Storing, Backoff, Group)
+  pure val APART: Set[Holder] = Set(Unconfirmed, Undelivered, Assigned, Unassigned, Storing, Backoff, Group, Effector, Guardian)
 
   // fraktor-added: the target runs from the start of the model.
   type Progress = Running | Ended
@@ -405,6 +412,8 @@ module typed_leftover_drop_boundary {
     .then(startWith(Storing)).then(endOf(Storing))
     .then(startWith(Backoff)).then(endOf(Backoff))
     .then(startWith(Group)).then(endOf(Group))
+    .then(startWith(Effector)).then(endOf(Effector))
+    .then(startWith(Guardian)).then(endOf(Guardian))
     .expect(state.gone == OWN.union(APART) and state.told == APART)
     .expect(state.errors == 0 and state.deadLetters == 1 and state.postStops == 1 and invariant)
 

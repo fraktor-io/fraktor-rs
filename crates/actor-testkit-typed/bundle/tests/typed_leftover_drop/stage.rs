@@ -60,6 +60,10 @@ pub(super) enum Holder {
   Backoff,
   /// What a new group router holds until it knows its routees.
   Group,
+  /// The unstashes that wait in the scope of an effector.
+  Effector,
+  /// What a guardian holds back until its system has started.
+  Guardian,
 }
 
 /// What the drops, the log and the parents have told.
