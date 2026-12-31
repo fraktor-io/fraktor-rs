@@ -36,9 +36,9 @@ use fraktor_stream::dsl::FileIO;
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
   dsl::Source,
-  error::StreamError,
+  error::{AbruptStageTerminationError, StreamError},
   io::{FileSinkStage, IoOperationIncompleteError, IoResult, IoResultFuture},
-  operators::{FlowStage, MapStage},
+  operators::{basic_sources_sinks::NeverSource, FlowStage, MapStage},
   traversal::NotUsed,
 };
 use fraktor_stream_port::{
@@ -222,6 +222,24 @@ fn complete_with_failure_when_file_cannot_be_open() {
   let error = result.value().expect("completed").expect_err("failed");
   let incomplete = error.downcast_ref::<IoOperationIncompleteError>().expect("IOOperationIncompleteException");
   assert_eq!(incomplete.cause().downcast_ref::<PortIoError>().map(PortIoError::kind), Some(IoErrorKind::NotFound));
+}
+
+// `FileOutputStage.scala:92-97`; the upstream spec has no test of its own for the stop.
+#[test]
+fn abrupt_stop_fails_the_materialized_future() {
+  target_file(true, |f| {
+    let sink = FileIO::to_path(f).expect("UTF-8 path");
+    // No source of the probe, as it would fail the sink before the stop.
+    let (mut probe, _, future) = LinearStreamProbe::<ByteString, ByteString>::from_source_stage_to_sink(
+      &NeverSource,
+      Vec::new(),
+      &sink,
+      &Attributes::none(),
+    );
+    probe.shutdown();
+    let error = future.value().expect("completed").expect_err("an abrupt stop is no success");
+    assert!(error.downcast_ref::<AbruptStageTerminationError>().is_some(), "{error:?}");
+  });
 }
 
 struct ThreadRecordingWriteChannel {

@@ -24,7 +24,7 @@ use fraktor_stream_port::BlockingByteSourcePort;
 use crate::kernel::{
   attributes::{Attributes, DispatcherAttribute},
   dsl::Source,
-  error::{AbruptTerminationError, StreamError},
+  error::{AbruptStageTerminationError, StreamError},
   graph_ops::{GraphFragment, GraphStage},
   io::{close_port, port_call, IllegalArgumentError, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SourceStage},
@@ -32,6 +32,8 @@ use crate::kernel::{
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
   sync::Arc,
 };
+
+const LABEL: &str = "inputStreamSource";
 
 type SourceFactory = Arc<dyn Fn() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + Sync>;
 
@@ -59,8 +61,8 @@ impl InputStreamSourceStage {
       ))));
     }
     let boxed: Box<dyn Fn() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + Sync> = Box::new(factory);
-    let attributes = Attributes::name("inputStreamSource")
-      .and_attribute(DispatcherAttribute::blocking_io_or_override(&Attributes::none()));
+    let attributes =
+      Attributes::name(LABEL).and_attribute(DispatcherAttribute::blocking_io_or_override(&Attributes::none()));
     Ok(Self { factory: Arc::from(boxed), chunk_size, attributes })
   }
 
@@ -188,7 +190,7 @@ impl SourceStage for InputStreamSourceStage {
       "InputStreamSource",
     );
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
-    logic.set_label("inputStreamSource");
+    logic.set_label(LABEL);
     logic.set_attributes(&effective);
     let factory = self.factory.clone();
     let start = state.clone();
@@ -213,9 +215,7 @@ impl SourceStage for InputStreamSourceStage {
           if let Some(stream) = state.stream.take() {
             drop(close_port(stream, |stream| stream.close()));
           }
-          state.io_result.try_complete(Err(StreamError::from_error(AbruptTerminationError::new(
-            "Processor actor terminated abruptly (InputStreamSource)",
-          ))));
+          state.io_result.try_complete(Err(StreamError::from_error(AbruptStageTerminationError::new(LABEL))));
         }
         Ok(())
       })
