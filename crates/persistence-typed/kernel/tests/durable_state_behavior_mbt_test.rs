@@ -52,3 +52,8 @@ mod closure_drop {
   mod replay;
   mod stage;
 }
+
+mod test_kit_panic_drop {
+  mod replay;
+  mod stage;
+}

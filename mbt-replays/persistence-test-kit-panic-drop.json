@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence-testkit/bundle/specs/boundary/persistence_test_kit_panic_drop_boundary.qnt",
+  "source": "crates/persistence-typed/kernel/tests/test_kit_panic_drop/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-testkit",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-test-kit-panic-drop-mutants"
+  ],
+  "package": "fraktor-persistence-typed-kernel",
+  "target": "durable_state_behavior_mbt_test",
+  "job": "quint",
+  "step": "Persistence typed durable state behavior MBT",
+  "test": "test_kit_panic_drop::replay::the_calls_of_the_test_kits_follow_the_spec"
+}
