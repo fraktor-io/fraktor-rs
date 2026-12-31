@@ -9598,6 +9598,15 @@
     ],
     "scope": "Subscribe a typed group router to a receptionist service key, stash messages until the first listing, drop on empty routees or full stash, prefer local reachable routees when configured, and fall back to unreachable instances only when active and no reachable routees exist."
   },
+  "typed-interceptor-decision": {
+    "lean": [
+      "tools/lean/product/TypedInterceptor/Proofs.lean#decide_message_routing_eq_pekko",
+      "tools/lean/product/TypedInterceptor/Proofs.lean#decide_deduplicate_eq_pekko",
+      "tools/lean/product/TypedInterceptor/Proofs.lean#decide_transform_is_same_eq_pekko",
+      "tools/lean/product/TypedInterceptor/Proofs.lean#decide_transform_match_eq_pekko"
+    ],
+    "scope": "For every message class, started behavior, stack of interceptors, and pair of matchers, the decisions route, wrap, and refuse as InterceptorImpl.scala does."
+  },
   "typed-log-from-classic-code": {
     "lean": [
       "tools/lean/product/TypedLogLevel/Proofs.lean#classic_code_round_trip",

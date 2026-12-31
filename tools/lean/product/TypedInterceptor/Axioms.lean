@@ -16,3 +16,8 @@ import TypedInterceptor
 #print axioms TypedInterceptor.Proofs.decide_transform_is_same_distinct_ids
 #print axioms TypedInterceptor.Proofs.decide_transform_match_true
 #print axioms TypedInterceptor.Proofs.decide_transform_match_false
+#print axioms TypedInterceptor.Proofs.decide_message_routing_eq_pekko
+#print axioms TypedInterceptor.Proofs.decide_deduplicate_eq_pekko
+#print axioms TypedInterceptor.Proofs.wraps_again_only_without_a_same_interceptor
+#print axioms TypedInterceptor.Proofs.decide_transform_is_same_eq_pekko
+#print axioms TypedInterceptor.Proofs.decide_transform_match_eq_pekko

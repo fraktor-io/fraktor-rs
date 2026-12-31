@@ -27,6 +27,7 @@ use core::{
 };
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_typed_domain::behavior::InterceptorDecision;
 
 use crate::{
   behavior::{
@@ -35,9 +36,7 @@ use crate::{
   },
   context::{ActorContext, EffectorTurn},
   internal::{
-    adapter::actor::TypeMismatchMessage,
-    behavior::{ErasedInterceptorBehavior, InterceptorDecision},
-    context::erased::ErasedContextView,
+    adapter::actor::TypeMismatchMessage, behavior::ErasedInterceptorBehavior, context::erased::ErasedContextView,
     supervision::SupervisorSignal,
   },
 };

@@ -20,7 +20,7 @@
 /// Pure decision produced by `InterceptorBehavior` and
 /// `TransformMessagesInterceptor`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum InterceptorDecision {
+pub enum InterceptorDecision {
   /// Route the incoming message through `around_receive`.
   Intercept,
   /// Bypass `around_receive` and deliver the message directly to the nested
@@ -45,7 +45,8 @@ pub(crate) enum InterceptorDecision {
 impl InterceptorDecision {
   /// Decides whether an incoming erased message is intercepted by `around_receive`
   /// or bypasses directly to the nested behavior (`InterceptorImpl.scala:90-99`).
-  pub(crate) fn decide_message_routing(accepts_any: bool, type_matches: bool) -> Self {
+  #[must_use]
+  pub fn decide_message_routing(accepts_any: bool, type_matches: bool) -> Self {
     if accepts_any || type_matches {
       Self::Intercept
     } else {
@@ -55,7 +56,8 @@ impl InterceptorDecision {
 
   /// Decides whether `deduplicate` returns the started behavior unwrapped or
   /// re-wraps it with this interceptor (`InterceptorImpl.scala:109-125`).
-  pub(crate) fn decide_deduplicate(is_unhandled: bool, is_same: bool, is_alive: bool, duplicate_exists: bool) -> Self {
+  #[must_use]
+  pub fn decide_deduplicate(is_unhandled: bool, is_same: bool, is_alive: bool, duplicate_exists: bool) -> Self {
     if is_unhandled || is_same || !is_alive || duplicate_exists {
       Self::ReturnUnwrapped
     } else {
@@ -65,11 +67,8 @@ impl InterceptorDecision {
 
   /// Decides the result of `TransformMessagesInterceptor::is_same`
   /// (`InterceptorImpl.scala:221-232`).
-  pub(crate) fn decide_transform_is_same(
-    self_matcher_id: u64,
-    other_is_transform: bool,
-    other_matcher_id: u64,
-  ) -> Self {
+  #[must_use]
+  pub fn decide_transform_is_same(self_matcher_id: u64, other_is_transform: bool, other_matcher_id: u64) -> Self {
     if !other_is_transform {
       Self::NotTransform
     } else if self_matcher_id == other_matcher_id {
@@ -82,7 +81,8 @@ impl InterceptorDecision {
   /// Decides whether `TransformMessagesInterceptor::around_receive` forwards
   /// the transformed message or returns `Behaviors::unhandled`
   /// (`InterceptorImpl.scala:234-239`).
-  pub(crate) fn decide_transform_match(matched: bool) -> Self {
+  #[must_use]
+  pub fn decide_transform_match(matched: bool) -> Self {
     if matched {
       Self::ForwardTransformed
     } else {
