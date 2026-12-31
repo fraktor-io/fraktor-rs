@@ -7,6 +7,7 @@ use std::mem;
 use fraktor_actor_kernel::kernel::{
   actor::{
     dead_letter::DeadLetter,
+    logging::LogPublisher,
     supervision::{ActorError, FailureCause},
     Actor, ActorContext,
   },
@@ -117,8 +118,9 @@ impl Actor for GatewayActor {
     let gateway = &self.gateway;
     let listener = gateway.listener().ok_or_else(|| ActorError::message("the listener of the gateway is closed"))?;
     let system = SystemEnd::of(&context.system()).map_err(|error| ActorError::message(error.to_string()))?;
-    let server =
-      LinkServer::new(listener, gateway.mode.clone(), gateway.profile, context.self_ref().downgrade(), system);
+    let actor = context.self_ref().downgrade();
+    let log = LogPublisher::for_actor(context);
+    let server = LinkServer::new(listener, gateway.mode.clone(), gateway.profile, actor, system, log);
     self.server.spawn_on(server.run(), &gateway.executor);
     Ok(())
   }

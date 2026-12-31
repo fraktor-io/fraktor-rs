@@ -382,7 +382,8 @@ async fn a_gateway_that_stops_still_lets_a_half_closed_connection_write_its_queu
   let mut probe = Probe::start("stopped-gateway");
   let listener = Arc::new(listen());
   let mut device = connect(&listener).await;
-  let server = LinkServer::new(listener, AcceptMode::default(), LARGE, probe.actor().downgrade(), probe.system_end());
+  let actor = probe.actor().downgrade();
+  let server = LinkServer::new(listener, AcceptMode::default(), LARGE, actor, probe.system_end(), probe.log());
   let server = tokio::spawn(server.run());
   device.write_all(&encoded(&handshake())).await.expect("write");
   let mut link = opened(&mut probe).await;
@@ -578,7 +579,15 @@ async fn a_connection_that_never_greets_is_closed_after_the_connect_timeout() {
   let address = listener.local_addr().expect("address");
   let probe = Probe::start("silent-connection");
   tokio::spawn(
-    LinkServer::new(listener, AcceptMode::default(), PROFILE, ActorRef::ignore().downgrade(), probe.system_end()).run(),
+    LinkServer::new(
+      listener,
+      AcceptMode::default(),
+      PROFILE,
+      ActorRef::ignore().downgrade(),
+      probe.system_end(),
+      probe.log(),
+    )
+    .run(),
   );
 
   let start = Instant::now();

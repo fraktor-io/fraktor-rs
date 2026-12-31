@@ -1717,6 +1717,9 @@
       "tools/lean/product/EdgeSession/Proofs.lean#accept_rest_ends_with_last_step",
       "tools/lean/product/EdgeSession/Proofs.lean#accept_reports_are_bounded_by_rests"
     ],
+    "mbt": [
+      "edge-accept-failure"
+    ],
     "quint": [
       "crates/edge/adaptor-tokio/specs/interface/edge_accept_failure_contract.qnt#invariant"
     ],

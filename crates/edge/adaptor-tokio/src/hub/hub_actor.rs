@@ -15,6 +15,7 @@ use std::{
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::{ActorRef, WeakActorRef},
+    logging::LogPublisher,
     supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props, Terminated,
   },
@@ -180,6 +181,7 @@ impl Actor for HubActor {
         context.self_ref().downgrade(),
         self.hub.authenticator.clone(),
         system.clone(),
+        LogPublisher::for_actor(context),
       );
       self.servers.spawn_on(server.run(), &self.hub.executor);
     }
