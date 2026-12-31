@@ -1,0 +1,18 @@
+{
+  "issue": 3899,
+  "behavior": "The owners of the Classic runtime drop the values they still keep one by one, so two values that panic as they are dropped do not end the process: the tasks of a scheduler that closes, the replies that an actor deferred to its end, the replies of a state machine that stays or stops, the callbacks for the ends of actors and of a system, mailboxes, a returned stash, watch messages, the actors of a dropped system, and a suspended execution context. Each deferred reply and each callback for the end of a system fails on its own (Pekko v2.0.0 PipeToSupport.scala:31-36, ActorSystem.scala:1335-1363). A failed reply of a state machine replaces the machine (FSM.scala:874-892)",
+  "spec": "crates/actor/kernel/specs/boundary/classic_leftover_drop_boundary.qnt",
+  "module": "classic_leftover_drop_boundary",
+  "run": "everyOwnerDropsItsValuesTest",
+  "replay": "classic-leftover-drop",
+  "evidence": {
+    "operation": "Actors, systems and an execution context each keep two values whose Drop panics, in twelve places, and end in any order. The state machine answers with two such values up to twice, as it stays or as it stops",
+    "observation": "Every value is dropped once, the end of each owner is told, the other actors go on, the system publishes the Errors that Pekko publishes, and only a system without a failure catcher hands its first panic to the caller. The nine broken models differ at their own action, and two of them in each of eleven places",
+    "pending": {
+      "quint": "Locally, quint test passes all 15 runs and the invariant holds in 1,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, classic_leftover_drop_matches_quint_spec passes live and from the cache, at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, classic_leftover_drop_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, without the fix the twelve child processes of crates/actor/bundle/tests/leftover_drop_test.rs end with SIGABRT, `panic in a destructor during cleanup`. The URL of a CI job is not available for that state."
+    }
+  }
+}
