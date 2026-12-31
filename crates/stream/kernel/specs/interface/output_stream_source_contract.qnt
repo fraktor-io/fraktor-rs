@@ -4,15 +4,16 @@
 //
 // What the writer and the receiver of `StreamConverters.asOutputStream` see: a write takes one of
 // `MAX_BUFFER` permits, a chunk that is pushed gives it back, and `close` completes the stream behind
-// the chunks that still wait for a demand.
+// the chunks that still wait for a demand. Only a permit or the write timeout ends the wait of a writer.
+// The end of the stage does not: it gives no permit back and wakes nobody.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:37-123, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1241-1247, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1290-1310
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:37-123, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1241-1247, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1290-1310, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1342-1350, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1484-1504, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1654-1668
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala:67-225
 // Differences: none.
 //
-// One thread writes and closes, and it closes once. Time is not part of the model: a writer that waits
-// at a stage that is gone fails, however long that takes.
+// One thread writes and closes, and it closes once. The length of the write timeout is not part of the
+// model: that it has passed is a step, which the writer can take whenever it waits.
 module output_stream_source_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala:211
   pure val MAX_BUFFER = 2
@@ -30,6 +31,7 @@ module output_stream_source_contract {
   type Seen = {
     accepted: int,
     refused: int,
+    timedOut: int,
     waiting: bool,
     closeCall: CloseCall,
     received: int,
@@ -38,7 +40,7 @@ module output_stream_source_contract {
   }
 
   // fraktor-added: what they see, and the state of the stage. `sentAfterClose` counts the chunks that are on
-  // their way to the stage behind `Close`.
+  // their way to the stage behind `Close`. `queued` keeps the chunks that the end of the stage left behind.
   type State = {
     seen: Seen,
     writes: int,
@@ -55,6 +57,7 @@ module output_stream_source_contract {
   type Action =
     | Begin
     | WriterWrites
+    | WriterTimesOut
     | WriterCloses
     | StageTakesChunk
     | StageTakesClose
@@ -71,8 +74,8 @@ module output_stream_source_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53
   pure val initial: State = {
     seen: {
-      accepted: 0, refused: 0, waiting: false, closeCall: NotClosed, received: 0, lastReceived: 0,
-      receiver: Receiving,
+      accepted: 0, refused: 0, timedOut: 0, waiting: false, closeCall: NotClosed, received: 0,
+      lastReceived: 0, receiver: Receiving,
     },
     writes: 0, permits: MAX_BUFFER, sent: 0, sentAfterClose: 0, queued: 0, asked: false, closing: false, over: false,
   }
@@ -83,12 +86,17 @@ module output_stream_source_contract {
     else { ...s, permits: s.permits - 1, sentAfterClose: s.sentAfterClose + 1 }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:85-93
+  // The permit comes first, also when the stage is gone. The chunk that is refused then keeps its permit.
   pure def written(s: State): State = {
     val counted = { ...s, writes: s.writes + 1 }
-    if (s.over) { ...counted, seen: { ...s.seen, refused: s.seen.refused + 1 } }
-    else if (s.permits > 0) withChunkSent(counted)
-    else { ...counted, seen: { ...s.seen, waiting: true } }
+    if (s.permits == 0) { ...counted, seen: { ...s.seen, waiting: true } }
+    else if (s.over) { ...counted, permits: s.permits - 1, seen: { ...s.seen, refused: s.seen.refused + 1 } }
+    else withChunkSent(counted)
   }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:85-87
+  pure def gaveUp(s: State): State =
+    { ...s, seen: { ...s.seen, waiting: false, timedOut: s.seen.timedOut + 1 } }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:63
   pure def pushed(s: State): State = {
@@ -98,12 +106,13 @@ module output_stream_source_contract {
     else released
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:925-926
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1654-1668
+  // Fails what is on its way to the stage. A writer that waits for a permit waits on, and the chunks in the
+  // buffer keep their permits (`OutputStreamSourceStage` has no `postStop`).
   pure def ended(s: State, receiver: Receiver): State = { ...s,
-    over: true, sent: 0, sentAfterClose: 0, queued: 0, asked: false,
+    over: true, sent: 0, sentAfterClose: 0, asked: false,
     seen: { ...s.seen,
-      refused: s.seen.refused + s.sent + s.sentAfterClose + (if (s.seen.waiting) 1 else 0),
-      waiting: false,
+      refused: s.seen.refused + s.sent + s.sentAfterClose,
       closeCall: if (s.seen.closeCall == CloseSent) CloseFailed else s.seen.closeCall,
       receiver: receiver } }
 
@@ -134,6 +143,12 @@ module output_stream_source_contract {
   action writerWrites: bool = all {
     not(state.seen.waiting), state.writes < MAX_WRITES,
     state' = written(state), lastAction' = WriterWrites,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:85-87
+  action writerTimesOut: bool = all {
+    state.seen.waiting,
+    state' = gaveUp(state), lastAction' = WriterTimesOut,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:116-122
@@ -177,15 +192,17 @@ module output_stream_source_contract {
 
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
-    writerWrites, writerCloses, stageTakesChunk, stageTakesClose, receiverAsks, receiverLeaves, stageStops,
+    writerWrites, writerTimesOut, writerCloses, stageTakesChunk, stageTakesClose, receiverAsks, receiverLeaves,
+    stageStops,
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:48-52
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:48-63
+  // Every permit is free or belongs to a chunk that was not pushed, also when the stage is gone.
   val permitsAreConserved: bool =
-    state.over or state.permits + state.sent + state.sentAfterClose + state.queued == MAX_BUFFER
+    state.permits + state.sent + state.sentAfterClose + state.queued + state.seen.refused == MAX_BUFFER
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala:122-129
-  val writerWaitsOnlyForAPermit: bool = state.seen.waiting implies (state.permits == 0 and not(state.over))
+  val writerWaitsOnlyForAPermit: bool = state.seen.waiting implies state.permits == 0
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala:78-90
   val closeDoesNotTruncate: bool =
@@ -194,17 +211,17 @@ module output_stream_source_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1241-1247
   val acceptedChunksArriveInOrder: bool = and {
-    state.over or state.seen.accepted == state.seen.received + state.queued,
+    state.seen.accepted == state.seen.received + state.queued,
     state.seen.lastReceived == state.seen.received,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala:205-225
   val closingEndsWithTheLastChunk: bool = (state.closing and state.queued == 0) implies state.over
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:89-93
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:85-93
   val everyWriteIsAnswered: bool =
-    state.writes == state.seen.accepted + state.seen.refused + state.sent + state.sentAfterClose
-      + (if (state.seen.waiting) 1 else 0)
+    state.writes == state.seen.accepted + state.seen.refused + state.seen.timedOut + state.sent
+      + state.sentAfterClose + (if (state.seen.waiting) 1 else 0)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:116-122
   val closeIsAnswered: bool = state.over implies state.seen.closeCall != CloseSent
@@ -260,6 +277,8 @@ module output_stream_source_contract {
     .then(writerCloses).then(writerWrites).then(stageTakesClose)
     .expect(state.seen.refused == 1 and state.seen.receiver == Completed and invariant)
     .then(writerWrites).expect(state.seen.refused == 2 and invariant)
+    .then(writerWrites).expect(state.seen.refused == 2 and state.seen.waiting and invariant)
+    .then(writerTimesOut).expect(state.seen.timedOut == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala:145-159
   run writeAfterCancellationFailsTest = init
@@ -267,15 +286,32 @@ module output_stream_source_contract {
     .then(writerWrites).then(writerCloses)
     .expect(state.seen.refused == 1 and state.seen.closeCall == CloseFailed and invariant)
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala:173-188
-  run cancellationFreesTheWriterTest = init
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:85-87
+  run cancellationLeavesTheWriterWaitingTest = init
     .then(writerWrites).then(writerWrites).then(stageTakesChunk).then(writerWrites).then(receiverLeaves)
-    .expect(state.seen.accepted == 1 and state.seen.refused == 2 and not(state.seen.waiting) and invariant)
+    .expect(state.seen.accepted == 1 and state.seen.refused == 1 and state.seen.waiting and invariant)
+    .then(writerTimesOut)
+    .expect(state.seen.refused == 1 and state.seen.timedOut == 1 and not(state.seen.waiting) and invariant)
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala:190-203
-  run stopFreesTheWriterTest = init
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:85-87
+  run stopLeavesTheWriterWaitingTest = init
     .then(writerWrites).then(writerWrites).then(stageTakesChunk).then(writerWrites).then(stageStops)
-    .expect(state.seen.refused == 2 and not(state.seen.waiting) and invariant)
+    .expect(state.seen.refused == 1 and state.seen.waiting and invariant)
+    .then(writerTimesOut).expect(state.seen.timedOut == 1 and not(state.seen.waiting) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:85-87
+  run writeToAFullBufferAfterTheEndTimesOutTest = init
+    .then(writerWrites).then(writerWrites).then(stageTakesChunk).then(stageTakesChunk).then(receiverLeaves)
+    .then(writerWrites).expect(state.seen.refused == 0 and state.seen.waiting and invariant)
+    .then(writerTimesOut).then(writerWrites).then(writerTimesOut)
+    .expect(state.seen.refused == 0 and state.seen.timedOut == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:85-87
+  run writerThatGaveUpTakesNoPermitTest = init
+    .then(writerWrites).then(writerWrites).then(stageTakesChunk).then(stageTakesChunk)
+    .then(writerWrites).then(writerTimesOut).then(receiverAsks)
+    .expect(state.seen.received == 1 and state.permits == 1 and state.seen.timedOut == 1 and invariant)
+    .then(writerWrites).then(stageTakesChunk).expect(state.seen.accepted == 3 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala:190-203
   run stopDuringTheDrainTest = init

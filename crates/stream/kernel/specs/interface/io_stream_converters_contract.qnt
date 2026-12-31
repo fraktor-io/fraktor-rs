@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 // Clean-room Quint specification of the blocking stream converters: the InputStream
-// sink adapter (asInputStream), the OutputStream source adapter (asOutputStream), the
-// InputStream source (fromInputStream) and the OutputStream sink (fromOutputStream)
+// sink adapter (asInputStream), the InputStream source (fromInputStream) and the
+// OutputStream sink (fromOutputStream). The OutputStream source adapter (asOutputStream) is
+// the subject of output_stream_source_contract.qnt
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
 //
 // Written from the Pekko main code and tests only:
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:53-256
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:37-123
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:40-142
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:35-104
 //
 // Rust-specific abnormal transitions (owner 2026-12-10):
 //   (1) a chunk polled into the adapter and only partly read is acknowledged after it is consumed,
-//   (2) a stage dropped while the reader or writer still waits wakes it with an error (no hang),
+//   (2) a stage dropped while the reader still waits wakes it with an error (no hang),
 //   (3) an acknowledgement callback arriving while a pull is outstanding does not pull twice.
 module io_stream_converters {
   pure val MAX_BUFFER = 2
@@ -49,12 +49,6 @@ module io_stream_converters {
     readerResult: ReaderResult,
     failedAfterCopy: bool,
     adapterClosed: bool,
-    permits: int,
-    inFlightSends: int,
-    emitted: int,
-    writerBlocked: bool,
-    writerResult: int,
-    outStageAlive: bool,
     issCloses: int,
     issMat: int,
     issMatCompletions: int,
@@ -71,8 +65,7 @@ module io_stream_converters {
     queued: 0, marker: 0, pulled: true, pullsOutstanding: 1, detached: false, partlyRead: false,
     acksSent: 0, pendingAcks: 0, initPending: true, chunksTaken: 0, chunksDropped: 0, stageAlive: true, completionSignalled: false, readerResult: sameResult(0),
     failedAfterCopy: false,
-    adapterClosed: false, permits: MAX_BUFFER, inFlightSends: 0, emitted: 0, writerBlocked: false,
-    writerResult: 0, outStageAlive: true,
+    adapterClosed: false,
     issCloses: 0, issMat: 0, issMatCompletions: 0, issStopped: false,
     ossMat: 0, ossMatCompletions: 0, ossCloses: 0, ossStopped: false,
   }
@@ -191,41 +184,6 @@ module io_stream_converters {
             chunksDropped: st.chunksDropped + (if (st.detached) 1 else 0) },
   }
 
-  // OutputStreamSourceStage.scala:84-92 — a write takes a permit and sends to the stage
-  action writerWrite: bool = all {
-    st.outStageAlive, st.writerResult == 0, not(st.writerBlocked), st.permits > 0,
-    st' = { ...st, permits: st.permits - 1, inFlightSends: st.inFlightSends + 1 },
-  }
-
-  // OutputStreamSourceStage.scala:85-87 — without a permit the writer blocks
-  action writerBlocks: bool = all {
-    st.outStageAlive, st.writerResult == 0, not(st.writerBlocked), st.permits == 0,
-    st' = { ...st, writerBlocked: true },
-  }
-
-  // OutputStreamSourceStage.scala:62-63 — the emit releases the permit afterwards
-  action stageEmitSend: bool = all {
-    st.outStageAlive, st.inFlightSends > 0,
-    st' = { ...st, emitted: st.emitted + 1,
-            inFlightSends: if (st.writerBlocked) st.inFlightSends else st.inFlightSends - 1,
-            permits: if (st.writerBlocked) st.permits else st.permits + 1,
-            writerBlocked: false },
-  }
-
-  // OutputStreamSourceStage.scala:64-65, 116-121 — close completes the stage
-  action writerClose: bool = all {
-    st.outStageAlive, st.writerResult == 0, not(st.writerBlocked), st.inFlightSends == 0,
-    st' = { ...st, outStageAlive: false, writerResult: 1 },
-  }
-
-  // OutputStreamSourceSpec "not leave blocked threads" — Rust (2): a stopped stage fails the
-  // pending sends and wakes a blocked writer with an IOException
-  action outStageStops: bool = all {
-    st.outStageAlive,
-    st' = { ...st, outStageAlive: false, inFlightSends: 0, writerBlocked: false,
-            writerResult: if (st.writerResult == 0) 2 else st.writerResult },
-  }
-
   // InputStreamSource.scala:71-79, 115-119 — read -1 closes the stream and succeeds
   action issReadEnd: bool = all {
     not(st.issStopped),
@@ -286,11 +244,6 @@ module io_stream_converters {
     readerReadThroughFailure,
     readerAfterFailure,
     readerClose,
-    writerWrite,
-    writerBlocks,
-    stageEmitSend,
-    writerClose,
-    outStageStops,
     issReadEnd,
     issReadFails,
     issCancel,
@@ -311,11 +264,6 @@ module io_stream_converters {
     (st.readerResult.rangeRead == 3) == (st.readerResult.kernel == 1 and st.failedAfterCopy),
     (st.readerResult.stdRead == 4) == (st.readerResult.kernel == 2 and st.failedAfterCopy),
   }
-  val permitsConserved = not(st.outStageAlive) or st.permits + st.inFlightSends == MAX_BUFFER
-  // OutputStreamSourceStage.scala:63, 85 — a released permit goes to the blocked writer, so a live
-  // stage never leaves a writer blocked while a permit is free
-  val writerBlockedOnlyWithoutPermits = (st.outStageAlive and st.writerBlocked) implies st.permits == 0
-  val stoppedStageReleasesWriter = not(st.outStageAlive) implies (not(st.writerBlocked) and st.inFlightSends == 0)
 
   val resourceStreamsClosedOnce = st.issCloses <= 1 and st.ossCloses <= 1 and
     (st.issStopped implies st.issCloses == 1) and (st.ossStopped implies st.ossCloses == 1)
@@ -327,9 +275,6 @@ module io_stream_converters {
     ackOnlyAfterChunkConsumed,
     stoppedStageWakesReader,
     blockingTimeoutAfterCopy,
-    permitsConserved,
-    writerBlockedOnlyWithoutPermits,
-    stoppedStageReleasesWriter,
     resourceStreamsClosedOnce,
     firstIoResultWins,
   }
@@ -355,16 +300,6 @@ module io_stream_converters {
     st' = { ...st, stageAlive: false, pulled: false, pullsOutstanding: 0 },
   }
 
-  action bugEmitWithoutReleasingPermit: bool = all {
-    st.outStageAlive, st.inFlightSends > 0, not(st.writerBlocked),
-    st' = { ...st, inFlightSends: st.inFlightSends - 1, emitted: st.emitted + 1 },
-  }
-
-  action bugStopLeavesWriterBlocked: bool = all {
-    st.outStageAlive, st.writerBlocked,
-    st' = { ...st, outStageAlive: false },
-  }
-
   action bugCloseAcksDetachedChunk: bool = all {
     not(st.adapterClosed), st.detached,
     st' = { ...st, adapterClosed: true, stageAlive: false, completionSignalled: true, pulled: false,
@@ -375,11 +310,6 @@ module io_stream_converters {
   action bugFinishChunkWithoutAck: bool = all {
     st.detached,
     st' = { ...st, detached: false, partlyRead: false },
-  }
-
-  action bugEmitStrandsBlockedWriter: bool = all {
-    st.outStageAlive, st.inFlightSends > 0, st.writerBlocked,
-    st' = { ...st, emitted: st.emitted + 1, inFlightSends: st.inFlightSends - 1, permits: st.permits + 1 },
   }
 
   action bugCloseStreamTwice: bool = all {
@@ -501,25 +431,6 @@ module io_stream_converters {
       .then(stageOnAck)
       .expect(and { invariant, st.pulled, st.pullsOutstanding == 1, st.queued == 1 })
 
-  run outputStreamWritesAndClosesTest =
-    init
-      .then(writerWrite)
-      .then(writerWrite)
-      .then(writerBlocks)
-      .then(stageEmitSend)
-      .then(stageEmitSend)
-      .then(stageEmitSend)
-      .then(writerClose)
-      .expect(and { invariant, st.writerResult == 1, st.emitted == 3, st.permits == MAX_BUFFER })
-
-  run outputStreamStopReleasesBlockedWriterTest =
-    init
-      .then(writerWrite)
-      .then(writerWrite)
-      .then(writerBlocks)
-      .then(outStageStops)
-      .expect(and { invariant, st.writerResult == 2, not(st.writerBlocked) })
-
   // --- Negative-control runs ---
   run bugPushBeyondCapacityTest =
     init
@@ -547,20 +458,6 @@ module io_stream_converters {
       .then(bugAbruptStopWithoutMarker)
       .expect(not(stoppedStageWakesReader) and not(invariant))
 
-  run bugEmitWithoutReleasingPermitTest =
-    init
-      .then(writerWrite)
-      .then(bugEmitWithoutReleasingPermit)
-      .expect(not(permitsConserved) and not(invariant))
-
-  run bugStopLeavesWriterBlockedTest =
-    init
-      .then(writerWrite)
-      .then(writerWrite)
-      .then(writerBlocks)
-      .then(bugStopLeavesWriterBlocked)
-      .expect(not(stoppedStageReleasesWriter) and not(invariant))
-
   run bugCloseAcksDetachedChunkTest =
     init
       .then(sinkOnPush)
@@ -577,14 +474,6 @@ module io_stream_converters {
       .then(readerTakeChunk)
       .then(bugFinishChunkWithoutAck)
       .expect(not(ackOnlyAfterChunkConsumed) and not(invariant))
-
-  run bugEmitStrandsBlockedWriterTest =
-    init
-      .then(writerWrite)
-      .then(writerWrite)
-      .then(writerBlocks)
-      .then(bugEmitStrandsBlockedWriter)
-      .expect(not(writerBlockedOnlyWithoutPermits) and not(invariant))
 
   run inputStreamSourceLifecycleTest =
     init
