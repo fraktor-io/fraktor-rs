@@ -26,14 +26,14 @@ use core::{
 
 use crate::kernel::{
   error::{AbruptStageTerminationError, StreamError},
-  sync::{Arc, LockCell},
+  sync::{Arc, CloneSlot, LockCell},
 };
 
 const VALUE_TAKEN: &str = "the sink value was already taken";
 
 enum ValueSlot<T> {
   Pending,
-  Ready(Result<T, StreamError>),
+  Ready(CloneSlot<Result<T, StreamError>>),
   Taken,
 }
 
@@ -45,6 +45,10 @@ struct ValueCell<T> {
 /// Materialized outcome of a value-producing sink (`Future[T]`).
 ///
 /// Every clone observes the same outcome, and awaiting any clone wakes once the sink terminates.
+///
+/// `T::clone` and `T::drop` run outside the lock of the handle, so they may use the same handle again.
+/// While one thread clones the value, [`is_completed`](Self::is_completed) answers every thread at
+/// once, and another thread that wants the value waits for that clone.
 pub struct SinkValue<T> {
   outcome: Arc<LockCell<ValueCell<T>>>,
 }
@@ -67,7 +71,7 @@ impl<T> SinkValue<T> {
         return Vec::new();
       }
       if let Some(value) = pending.take() {
-        cell.slot = ValueSlot::Ready(value);
+        cell.slot = ValueSlot::Ready(CloneSlot::new(value));
       }
       mem::take(&mut cell.wakers)
     });
@@ -93,25 +97,28 @@ impl<T> SinkValue<T> {
   where
     T: Clone,
   {
-    self.outcome.with(|cell| match &cell.slot {
-      | ValueSlot::Ready(result) => Some(result.clone()),
+    let shared = self.outcome.with(|cell| match &mut cell.slot {
+      | ValueSlot::Ready(result) => Some(result.share()),
       | ValueSlot::Pending | ValueSlot::Taken => None,
-    })
+    });
+    shared.and_then(|cell| cell.read())
   }
 
   /// Takes the terminal outcome once the sink has completed or failed.
   ///
   /// This is the only way to read a value whose type is not `Clone`. After it, awaiting any clone
-  /// resolves to a [`StreamError`] instead of the value.
+  /// resolves to a [`StreamError`] instead of the value. A call from inside of `T::clone` gets a clone
+  /// of the value, because the outer read still has the value itself.
   #[must_use]
   pub fn take_value(&self) -> Option<Result<T, StreamError>> {
-    self.outcome.with(|cell| match cell.slot {
+    let taken = self.outcome.with(|cell| match cell.slot {
       | ValueSlot::Ready(_) => match mem::replace(&mut cell.slot, ValueSlot::Taken) {
         | ValueSlot::Ready(result) => Some(result),
         | ValueSlot::Pending | ValueSlot::Taken => None,
       },
       | ValueSlot::Pending | ValueSlot::Taken => None,
-    })
+    });
+    taken.and_then(CloneSlot::take)
   }
 }
 
@@ -122,9 +129,9 @@ impl<T: Clone> Future for SinkValue<T> {
 
   fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
     let mut fresh = Some(cx.waker().clone());
-    let ready = self.outcome.with(|cell| match &cell.slot {
-      | ValueSlot::Ready(result) => Poll::Ready(result.clone()),
-      | ValueSlot::Taken => Poll::Ready(Err(StreamError::from_message(VALUE_TAKEN))),
+    let ready = self.outcome.with(|cell| match &mut cell.slot {
+      | ValueSlot::Ready(result) => Poll::Ready(Some(result.share())),
+      | ValueSlot::Taken => Poll::Ready(None),
       | ValueSlot::Pending => {
         if let Some(waker) = fresh.take_if(|waker| !cell.wakers.iter().any(|known| known.will_wake(waker))) {
           cell.wakers.push(waker);
@@ -134,5 +141,6 @@ impl<T: Clone> Future for SinkValue<T> {
     });
     drop(fresh);
     ready
+      .map(|shared| shared.and_then(|cell| cell.read()).unwrap_or_else(|| Err(StreamError::from_message(VALUE_TAKEN))))
   }
 }
