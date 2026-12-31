@@ -1,0 +1,21 @@
+{
+  "spec": "tools/xtask/itf-cache-domain/specs/boundary/itf_cache_layout_boundary.qnt",
+  "source": "tools/xtask/tests/itf_cache_layout_mbt.rs",
+  "layer": "domain",
+  "target_crate": "itf-cache-domain",
+  "target_files": [
+    "tools/xtask/itf-cache-domain/src/layout.rs",
+    "tools/xtask/xtask/src/itf_cache/generate.rs",
+    "tools/xtask/xtask/src/itf_cache/layout_issue.rs",
+    "tools/xtask/xtask/src/itf_cache/manifest_dir.rs",
+    "tools/xtask/xtask/src/itf_cache/verify.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "itf_cache_layout_mbt",
+  "test": "ignore_empty_manifest_diverges",
+  "job": "quint",
+  "step": "ITF cache layout MBT"
+}
