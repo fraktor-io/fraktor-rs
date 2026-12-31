@@ -30,10 +30,11 @@ pub enum SystemMaterializerError {
   /// The actor system refused the [`SystemMaterializer`](super::SystemMaterializer) extension, for
   /// example because it has terminated (`SystemMaterializer.scala:65-71`).
   Extension(ExtensionError),
-  /// The guardian could not start the stream supervisor.
+  /// The caller, which attaches the stream supervisor to `/system/Materializers` itself on `no_std` and
+  /// in a system that it drives by hand, was refused.
   Supervisor(ActorCreationError),
   /// `/system/Materializers` did not answer within the creation timeout
-  /// (`SystemMaterializer.scala:80,90,111`).
+  /// (`SystemMaterializer.scala:80,90,111`), for example because it failed on the question.
   TimedOut(Duration),
   /// The question to `/system/Materializers` failed (`SystemMaterializer.scala:78,88`).
   Ask(AskError),

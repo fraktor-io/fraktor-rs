@@ -8454,7 +8454,8 @@
   },
   "stream-system-materializer-guardian": {
     "mbt": [
-      "system-materializer-guardian-contract"
+      "system-materializer-guardian-contract",
+      "stream-materializer-guardian-failure"
     ],
     "quint": [
       "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#initAuto",
@@ -8467,9 +8468,13 @@
       "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#shutdownAdditional",
       "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#stopParentActor",
       "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#terminateSystem",
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#invariant"
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#invariant",
+      "crates/stream/kernel/specs/interface/materializer_guardian_failure_contract.qnt#startSystem",
+      "crates/stream/kernel/specs/interface/materializer_guardian_failure_contract.qnt#create",
+      "crates/stream/kernel/specs/interface/materializer_guardian_failure_contract.qnt#giveUp",
+      "crates/stream/kernel/specs/interface/materializer_guardian_failure_contract.qnt#invariant"
     ],
-    "scope": "SystemMaterializer eager extension registration (SYSTEM_MATERIALIZER / SystemMaterializerId), /system/Materializers guardian parenting, additional system materializer isolation, creation by the guardian that the caller awaits where an executor runs the internal dispatcher (WeakActorSystem::dispatcher_has_executor), and context-bound StreamMaterializer lifecycle (#2787, #2845, #3022)."
+    "scope": "SystemMaterializer eager extension registration (SYSTEM_MATERIALIZER / SystemMaterializerId), /system/Materializers guardian parenting, additional system materializer isolation, creation by the guardian that the caller awaits where an executor runs the internal dispatcher (WeakActorSystem::dispatcher_has_executor), the end of the guardian after it could not start a supervisor, and context-bound StreamMaterializer lifecycle (#2787, #2845, #3022, #3864)."
   },
   "stream-take-while": {
     "lean": [

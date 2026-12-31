@@ -16,8 +16,7 @@
 
 //! The answer of the materializer guardian (`MaterializerGuardian.scala:38`).
 
-use super::{StreamMaterializer, SystemMaterializerError};
+use super::StreamMaterializer;
 
-/// The materializer that [`MaterializerGuardian`](super::MaterializerGuardian) started, or why its
-/// `StreamSupervisor` was refused.
-pub(crate) struct MaterializerStarted(pub(super) Result<StreamMaterializer, SystemMaterializerError>);
+/// The materializer that [`MaterializerGuardian`](super::MaterializerGuardian) started.
+pub(crate) struct MaterializerStarted(pub(super) StreamMaterializer);

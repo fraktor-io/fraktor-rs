@@ -18,16 +18,15 @@
 //! (`MaterializerGuardian.scala:32-85`).
 
 use fraktor_actor_kernel::kernel::{
-  actor::{supervision::ActorError, Actor, ActorContext},
+  actor::{error::ActorCreationError, supervision::ActorError, Actor, ActorContext},
   message::Message,
 };
 use portable_atomic::AtomicBool;
 
 use super::{
   MaterializerPromise, MaterializerStarted, StartMaterializer, StartMaterializerWithAttributes, StreamMaterializer,
-  SystemMaterializerError,
 };
-use crate::kernel::{attributes::Attributes, stage_actor::StreamSupervisor, sync::Arc};
+use crate::kernel::{attributes::Attributes, io::IllegalStateError, stage_actor::StreamSupervisor, sync::Arc};
 
 /// Guardian actor `/system/Materializers` that parents the default and additional system-level
 /// [`StreamSupervisor`] actors.
@@ -38,6 +37,13 @@ use crate::kernel::{attributes::Attributes, stage_actor::StreamSupervisor, sync:
 /// for each [`StartMaterializer`] or [`StartMaterializerWithAttributes`]. Elsewhere it is only
 /// their parent, and
 /// [`SystemMaterializer`](super::SystemMaterializer) attaches them.
+///
+/// A supervisor that cannot be started, for example because its dispatcher is not registered, fails
+/// the guardian, and nobody answers the question (`ActorRefProvider.scala:711-712`). `/system`
+/// restarts the guardian, which stops every supervisor below it. The new instance starts a default
+/// materializer again and fails, because the promise for it is completed already
+/// (`MaterializerGuardian.scala:62-63`), so `/system` stops the guardian
+/// (`dungeon/FaultHandling.scala:298-302`).
 pub(crate) struct MaterializerGuardian {
   default_attributes: Attributes,
   system_materializer: Option<Arc<MaterializerPromise>>,
@@ -56,7 +62,7 @@ impl MaterializerGuardian {
   fn start_materializer(
     context: &mut ActorContext<'_>,
     attributes: Attributes,
-  ) -> Result<StreamMaterializer, SystemMaterializerError> {
+  ) -> Result<StreamMaterializer, ActorCreationError> {
     let supervisor = StreamSupervisor::start_in_context(context, &attributes, Arc::new(AtomicBool::new(false)))?;
     Ok(StreamMaterializer::from_attributes(attributes).with_supervisor(&supervisor))
   }
@@ -65,7 +71,10 @@ impl MaterializerGuardian {
 impl Actor for MaterializerGuardian {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     if let Some(system_materializer) = self.system_materializer.take() {
-      system_materializer.complete(Self::start_materializer(context, self.default_attributes.clone()));
+      let started = Self::start_materializer(context, self.default_attributes.clone())?;
+      if !system_materializer.complete(Ok(started)) {
+        return Err(IllegalStateError::new("Promise already completed.").into());
+      }
     }
     Ok(())
   }
@@ -79,7 +88,7 @@ impl Actor for MaterializerGuardian {
       context.unhandled(message);
       return Ok(());
     };
-    let started = Self::start_materializer(context, attributes);
+    let started = Self::start_materializer(context, attributes)?;
     let sender = context.sender();
     context.tell(&sender, MaterializerStarted(started));
     Ok(())

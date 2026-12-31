@@ -162,7 +162,7 @@ impl SystemMaterializer {
     let answered = Arc::clone(promise);
     self.guardian.ask_with_timeout(question, Timeout::new(self.creation_timeout)).into_on_complete(move |answer| {
       answered.complete(match answer.map(Message::try_into_inner::<MaterializerStarted>) {
-        | Ok(Ok(MaterializerStarted(started))) => started,
+        | Ok(Ok(MaterializerStarted(started))) => Ok(started),
         | Ok(Err(other)) => Err(SystemMaterializerError::UnexpectedAnswer(other.payload_type_name())),
         | Err(error) => Err(SystemMaterializerError::Ask(error)),
       });
@@ -183,9 +183,10 @@ impl SystemMaterializer {
   ///
   /// # Errors
   ///
-  /// Returns [`SystemMaterializerError`] when `/system/Materializers` refuses the child supervisor or
-  /// does not answer within [`MaterializerSettings::creation_timeout`], for example after system
-  /// termination.
+  /// Returns [`SystemMaterializerError`] when `/system/Materializers` has terminated, for example with
+  /// the system, or does not answer within [`MaterializerSettings::creation_timeout`]. It never answers
+  /// when it cannot start the child supervisor, see
+  /// [`create_additional_system_materializer_with_attributes`](Self::create_additional_system_materializer_with_attributes).
   pub fn create_additional_system_materializer(&self) -> Result<StreamMaterializer, SystemMaterializerError> {
     match Self::promise_of_guardian(&self.system) {
       | Some(promise) => self.ask_guardian(StartMaterializer, &promise),
@@ -199,9 +200,17 @@ impl SystemMaterializer {
   ///
   /// # Errors
   ///
-  /// Returns [`SystemMaterializerError`] when `/system/Materializers` refuses the child supervisor,
-  /// rejects its dispatcher or mailbox configuration, or does not answer within
-  /// [`MaterializerSettings::creation_timeout`].
+  /// Returns [`SystemMaterializerError`] when `/system/Materializers` has terminated, or does not answer
+  /// within [`MaterializerSettings::creation_timeout`].
+  ///
+  /// A dispatcher that is not registered fails `/system/Materializers`, as in Pekko
+  /// (`ActorRefProvider.scala:711-712`). The caller waits for the creation timeout, and `/system` stops
+  /// the guardian. This shuts down every system materializer, the default one as well, and each later
+  /// creation fails at once. The cause is in the log.
+  ///
+  /// On `no_std` and in a system that its caller drives by hand, the caller attaches the supervisor
+  /// itself. It gets a refusal at once as [`SystemMaterializerError::Supervisor`], and the guardian
+  /// takes no part in it.
   pub fn create_additional_system_materializer_with_attributes(
     &self,
     default_attributes: Attributes,
