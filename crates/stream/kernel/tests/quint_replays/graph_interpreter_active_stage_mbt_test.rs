@@ -19,7 +19,8 @@
 //! The sink has a real stage actor, whose drains are async inputs. `Signals` puts the input boundary of an island in the
 //! place of the source, so that the signals of a publisher reach it as the boundary inputs that another island sends.
 //!
-//! The handler of the sink has a real destructor. For `Bursts` it panics, and the driver catches what leaves the call.
+//! The handler of the sink and the elements have real destructors. That of the handler panics for `Bursts`, and that of
+//! an element for `Breaks`. The driver catches what leaves the call, which is nothing.
 
 use std::{
   panic::{catch_unwind, panic_any, resume_unwind, AssertUnwindSafe},
@@ -66,7 +67,7 @@ const RUNS: &[(&str, usize)] = &[
   ("aCallbackNamesItsStageTest", 7),
   ("aFailedStageLosesItsNameTest", 5),
   ("aPanickingStageLosesItsNameTest", 3),
-  ("aPanicOutsideAHandlerReachesTheCallerTest", 5),
+  ("aPanickingElementLeavesNoNameTest", 5),
   ("aBoundarySignalLeavesTheNameTest", 8),
   ("aBoundarySignalReleasesTheNamedStageTest", 4),
   ("aDrainNamesItsStageTest", 4),
@@ -76,7 +77,7 @@ const RUNS: &[(&str, usize)] = &[
   ("aCallbackThatBurstsLeavesNoNameTest", 4),
   ("anEventThatBurstsLeavesNoNameTest", 5),
   ("aFinishThatBurstsLeavesNoNameTest", 4),
-  ("aFinishThatBurstsMissesTheBoundaryTest", 4),
+  ("aFinishThatBurstsReleasesTheBoundaryTest", 4),
   ("aCancellationThatBurstsLeavesNoNameTest", 3),
 ];
 
@@ -90,7 +91,8 @@ const MUTANTS: &[(&str, &str)] = &[
   ("mutantReleaseKeepsTheNameTest", "step 3 End.active: expected {\"tag\":\"Source\"}, got {\"tag\":\"NoStage\"}"),
   ("mutantReleaseTakesAnotherNameTest", "step 3 End.active: expected {\"tag\":\"NoStage\"}, got {\"tag\":\"Sink\"}"),
   ("mutantFinishKeepsTheNameTest", "step 3 Finish.active: expected {\"tag\":\"Source\"}, got {\"tag\":\"NoStage\"}"),
-  ("mutantBlamesTheNamedStageTest", "step 3 Execute.hasUnwound: expected false, got true"),
+  ("mutantElementPanicReachesTheCallerTest", "step 3 Execute.hasUnwound: expected true, got false"),
+  ("mutantFinishStopsAtThePanicTest", "step 3 Finish.hasUnwound: expected true, got false"),
   (
     "mutantSignalNamesTheBoundaryTest",
     "step 4 SignalNext.active: expected {\"tag\":\"Source\"}, got {\"tag\":\"Sink\"}",
@@ -168,6 +170,7 @@ struct Observation {
   source_released: bool,
   sink_released: bool,
   is_finished: bool,
+  has_burst: bool,
   has_unwound: bool,
   ran: usize,
   received: usize,
@@ -180,14 +183,32 @@ fn is_suspended<'de, D: serde::Deserializer<'de>>(event: D) -> Result<bool, D::E
 /// What the destructor of an element or of a handler panics with.
 struct DropPanic;
 
+/// Lets one destructor panic once it is armed.
+#[derive(Default)]
+struct Fuse {
+  is_armed: AtomicBool,
+  has_burst: AtomicBool,
+}
+
+impl Fuse {
+  fn arm(&self, is_armed: bool) {
+    self.is_armed.store(is_armed, SeqCst);
+  }
+
+  fn burn(&self) {
+    if self.is_armed.swap(false, SeqCst) {
+      self.has_burst.store(true, SeqCst);
+      panic_any(DropPanic);
+    }
+  }
+}
+
 /// An element whose `Drop` panics once the sink has asked for it.
-struct Element(Arc<AtomicBool>);
+struct Element(Arc<Fuse>);
 
 impl Drop for Element {
   fn drop(&mut self) {
-    if self.0.swap(false, SeqCst) {
-      panic_any(DropPanic);
-    }
+    self.0.burn();
   }
 }
 
@@ -202,7 +223,7 @@ fn catch_drop<R>(call: impl FnOnce() -> R) -> Option<R> {
 
 struct Source {
   upstream: Upstream,
-  breaks: Arc<AtomicBool>,
+  breaks: Arc<Fuse>,
 }
 
 impl OutHandler for Source {
@@ -217,18 +238,16 @@ impl OutHandler for Source {
 #[derive(Clone)]
 struct Sink {
   downstream: Downstream,
-  breaks: Arc<AtomicBool>,
-  bursts: Arc<AtomicBool>,
+  breaks: Arc<Fuse>,
+  bursts: Arc<Fuse>,
 }
 
-/// The handler of the sink. Its `Drop` panics while `bursts` is set.
+/// The handler of the sink. Its `Drop` panics while `bursts` is armed.
 struct SinkHandler(Sink);
 
 impl Drop for SinkHandler {
   fn drop(&mut self) {
-    if self.0.bursts.swap(false, SeqCst) {
-      panic_any(DropPanic);
-    }
+    self.0.bursts.burn();
   }
 }
 
@@ -251,7 +270,7 @@ impl InHandler for SinkHandler {
       },
       | Downstream::Panics => panic!("the sink panicked"),
       | Downstream::Breaks => {
-        self.0.breaks.store(true, SeqCst);
+        self.0.breaks.arm(true);
         Err(StreamError::from_message("the sink failed"))
       },
     }
@@ -324,8 +343,8 @@ struct Stages {
 struct Line {
   graph: GraphInterpreter,
   stages: Stages,
-  breaks: Arc<AtomicBool>,
-  bursts: Arc<AtomicBool>,
+  breaks: Arc<Fuse>,
+  bursts: Arc<Fuse>,
   /// A boundary has no callback that a test can reach.
   source: Option<AsyncCallback<bool>>,
   sink: AsyncCallback<bool>,
@@ -341,8 +360,8 @@ impl Line {
   fn new(upstream: Upstream, downstream: Downstream) -> Self {
     let system = ActorSystem::new("ActiveStage", Arc::new(ChannelBoundary::new()));
     let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
-    let (breaks, feed) = (Arc::new(AtomicBool::new(false)), Arc::new(Feed::default()));
-    let bursts = Arc::new(AtomicBool::new(downstream == Downstream::Bursts));
+    let (breaks, bursts, feed) = (Arc::<Fuse>::default(), Arc::<Fuse>::default(), Arc::new(Feed::default()));
+    bursts.arm(downstream == Downstream::Bursts);
     let sink = Sink { downstream, breaks: breaks.clone(), bursts: bursts.clone() };
     let (graph, stages, source, sink) = if upstream == Upstream::Signals {
       let (graph, sink) = Self::behind_a_boundary(sink, feed.clone());
@@ -450,7 +469,7 @@ impl Line {
 /// A replay can end while the sink still runs. Its handler is then dropped outside a call of the interpreter.
 impl Drop for Line {
   fn drop(&mut self) {
-    self.bursts.store(false, SeqCst);
+    self.bursts.arm(false);
   }
 }
 
@@ -505,6 +524,7 @@ impl ReplayDriver for ActiveStage {
       source_released: graph.stage(line.stages.source).is_finalized(),
       sink_released: graph.stage(line.stages.sink).is_finalized(),
       is_finished: graph.is_finished(),
+      has_burst: [&line.breaks, &line.bursts].iter().any(|fuse| fuse.has_burst.load(SeqCst)),
       has_unwound: line.has_unwound,
       ran: line.ran,
       received: line.received.load(SeqCst),

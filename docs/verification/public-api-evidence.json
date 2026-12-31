@@ -8501,7 +8501,7 @@
       "crates/stream/kernel/specs/impl/graph_interpreter_active_stage_impl.qnt#invariant",
       "crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt#invariant"
     ],
-    "scope": "What the graph interpreter does about a panic in the code of a stage: a panic without a running stage goes on, one of preStart or postStop is logged, one of an async callback fails the stage without a log, and one of a port event is logged unless a supervised function under Supervision.Stop panicked. A panic outside a handler goes on as well, although the interpreter still names the stage that ran last."
+    "scope": "What the graph interpreter does about a panic in the code of a stage: a panic without a running stage goes on, one of preStart or postStop is logged, one of an async callback fails the stage without a log, and one of a port event is logged unless a supervised function under Supervision.Stop panicked. Lean proves that a panic outside the code of a stage goes on as well, although the interpreter still names the stage that ran last. The replay of the active stage covers the one such panic that stays inside: that of a destructor at the end of a stage, which is logged."
   },
   "stream-stage-timer-cadence": {
     "lean": [
