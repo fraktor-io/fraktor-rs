@@ -211,18 +211,31 @@ fn assert_matches_the_model(mode: ReplayMode) {
   assert_eq!(cases, every.collect(), "the walks take every site with every logger and every pair of faults");
 }
 
+/// A field that differs, with its value in the model and in the system.
+type Values = (&'static str, &'static str, &'static str);
+
+/// Each mutant with the fields that differ after it. The two states agree in every other field.
+const MUTANTS: [(&str, &[Values]); 6] = [
+  ("BothPanicsAbort", &[("othersRun", "false", "true")]),
+  ("TwoFailuresAbort", &[("othersRun", "false", "true")]),
+  ("LoggerActorEndsSystem", &[("othersRun", "false", "true")]),
+  ("DropFailsActor", &[("life", r#"{"tag":"Stopped"}"#, r#"{"tag":"Running"}"#)]),
+  ("LoggerPanicIsSwallowed", &[("life", r#"{"tag":"Running"}"#, r#"{"tag":"Stopped"}"#), ("loggerFailures", "0", "1")]),
+  // One, two or three failures are raised at a site, and the model leaks one of them.
+  ("FailureLeaks", &[("dropped", "0", "1"), ("dropped", "1", "2"), ("dropped", "2", "3")]),
+];
+
 fn assert_rejects_each_mutant(mode: ReplayMode) {
-  for (mutant, fields) in [
-    ("BothPanicsAbort", &["othersRun"][..]),
-    ("TwoFailuresAbort", &["othersRun"]),
-    ("LoggerActorEndsSystem", &["othersRun"]),
-    ("DropFailsActor", &["life"]),
-    ("LoggerPanicIsSwallowed", &["life", "loggerFailures"]),
-    ("FailureLeaks", &["dropped"]),
-  ] {
+  for (mutant, expected) in MUTANTS {
     let (walks, _) = replay(mode, &format!("mutantStep{mutant}"), SAMPLES_OF_MUTANTS);
-    let divergence = (format!("mutant{mutant}"), fields.iter().map(|field| (*field).to_owned()).collect());
-    assert_eq!(walks.divergences, [divergence].into(), "only the mutant {mutant} differs, in {fields:?}");
+    let action = format!("mutant{mutant}");
+    let differences = expected
+      .iter()
+      .map(|(field, model, system)| (action.clone(), field.to_string(), model.to_string(), system.to_string()));
+    assert_eq!(walks.differences, differences.collect(), "the values in the model and in the system after {action}");
+    let fields: BTreeSet<_> = expected.iter().map(|(field, ..)| field.to_string()).collect();
+    let divergence = (action, fields.into_iter().collect());
+    assert_eq!(walks.divergences, [divergence].into(), "every walk differs at the mutant alone, in all of its fields");
   }
 }
 

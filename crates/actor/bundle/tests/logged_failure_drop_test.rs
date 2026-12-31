@@ -40,6 +40,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::event::EventStream;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
@@ -112,8 +113,16 @@ fn sole_owner_of(mut message: Message) -> Error {
   }
 }
 
-/// Publishes a failure with two more below it in a system with `loggers`, and waits until `seen`
-/// has happened. The actors run on threads of a pool, whose fatal end would end the process.
+/// Returns the event of a failure with two more below it, which holds the last handle of each.
+fn nested_failure(tell: &mpsc::Sender<&'static str>) -> Error {
+  let [outer, middle, inner] =
+    ["outer", "middle", "inner"].map(|name| ActorError::from(Brittle { name, dropped: tell.clone() }));
+  let failure = FailureCause::from(outer.with_cause(middle.with_cause(inner)));
+  Error::with_failure_cause(&failure, "test".to_owned(), 0, "a failure with two below it")
+}
+
+/// Publishes a nested failure in a system with `loggers`, and waits until `seen` has happened.
+/// The actors run on threads of a pool, whose fatal end would end the process.
 fn publish(loggers: impl FnOnce(mpsc::Sender<&'static str>) -> Vec<LoggerSpec>, seen: &[&str]) {
   let (tell, told) = mpsc::channel();
   let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
@@ -123,12 +132,7 @@ fn publish(loggers: impl FnOnce(mpsc::Sender<&'static str>) -> Vec<LoggerSpec>, 
     .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5)));
   let mut system = ActorSystem::with_setup("LoggedFailureDrop", Arc::new(ChannelBoundary::new()), setup);
 
-  let [outer, middle, inner] =
-    ["outer", "middle", "inner"].map(|name| ActorError::from(Brittle { name, dropped: tell.clone() }));
-  let failure = FailureCause::from(outer.with_cause(middle.with_cause(inner)));
-  let event = Error::with_failure_cause(&failure, "test".to_owned(), 0, "a failure with two below it");
-  drop(failure);
-  system.event_stream().publish(event);
+  system.event_stream().publish(nested_failure(&tell));
 
   let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
   let happened: Vec<_> = seen.iter().map(|_| told.recv_timeout(limit).expect("every value goes")).collect();
@@ -153,10 +157,17 @@ fn a_logger_that_drops_the_event_itself_does_not_fail() {
   });
 }
 
-/// The publisher drops the event, and its call returns.
+/// A system always has a logger, so the event goes to a stream of its own without a subscriber. The
+/// publisher drops it, and its call returns.
 #[test]
 fn an_event_that_nobody_keeps_does_not_fail_its_publisher() {
   in_a_child_process("an_event_that_nobody_keeps_does_not_fail_its_publisher", || {
-    publish(|_| Vec::new(), &["outer", "middle", "inner"]);
+    let (tell, told) = mpsc::channel();
+    let mut system = ActorSystem::new("LoggedFailureDrop", Arc::new(ChannelBoundary::new()));
+    let stream = EventStream::new(system.downgrade(), false);
+    stream.publish(nested_failure(&tell));
+    let dropped: Vec<_> = told.try_iter().collect();
+    assert_eq!(dropped, ["outer", "middle", "inner"], "every value is gone when the call returns");
+    drop(system.terminate_and_run());
   });
 }
