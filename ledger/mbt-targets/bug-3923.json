@@ -1,0 +1,18 @@
+{
+  "issue": 3923,
+  "behavior": "An operator, a hub and a boundary let go of the elements that they hold one by one. When the destructor of one panics, every other element is still released, the owner gives its last signal after them, and no two panics meet, which would abort the process (Buffers.scala:36,108-112,173,221, QueueSource.scala:71-74,191-195, ActorGraphInterpreter.scala:226-238,584-603)",
+  "spec": "crates/stream/kernel/specs/interface/stream_buffer_release_contract.qnt",
+  "module": "stream_buffer_release_contract",
+  "run": "aCancelReleasesEveryBatchedElementTest",
+  "replay": "stream-buffer-release",
+  "evidence": {
+    "operation": "Fill an owner of elements with three values of the user, then cancel it, fail it or let it overflow, where all, one or none of the three values panic in their destructors",
+    "observation": "The destructors and the receiver of the last signal write one journal. Its entries, read one per step, are every element and then the last signal, and no destructor panics while another panic unwinds",
+    "pending": {
+      "quint": "Locally, quint test passes the 17 runs, and the invariant holds in 3,000 random walks of 7 steps; no CI run is recorded yet",
+      "reach": "Locally, stream_buffer_release_follows_the_cached_runs passes at time factors 1 and 3; the live replay is left to CI, and no CI run is recorded yet",
+      "rust": "Locally, stream_buffer_release_rejects_the_cached_mutants names the step, the field and both values for the five mutants, and stream_buffer_release_rejects_an_owner_that_signals_first does so for an owner that signals before it releases; the live test is left to CI, and no CI run is recorded yet",
+      "before_fix": "Locally, on the code before the fix, aCancelReleasesEveryBatchedElementTest leaves the model at step 3 ReleasePanics.met with 1 in place of 0, and each of the 48 tests of stream_buffer_release_test has a child process that ends with SIGABRT; no CI run is recorded"
+    }
+  }
+}

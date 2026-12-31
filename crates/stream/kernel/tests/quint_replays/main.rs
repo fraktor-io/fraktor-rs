@@ -131,6 +131,7 @@ mod started_supervisor;
 mod stateful_map_concat_mbt_test;
 mod stateful_map_mbt_test;
 mod step_executor;
+mod stream_buffer_release_mbt_test;
 mod stream_buffer_release_test;
 mod stream_lock_cell_mbt_test;
 mod stream_snapshot_collection_mbt_test;
