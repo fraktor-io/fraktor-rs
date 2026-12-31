@@ -20,7 +20,7 @@
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::num::NonZeroUsize;
 
-use fraktor_stream_domain::graph_ops::GraphWiringError;
+use fraktor_stream_domain::{graph_ops::GraphWiringError, supervision::SupervisionOutcome};
 
 use super::{Flow, RunnableGraph, Sink, Source};
 use crate::kernel::{
@@ -37,6 +37,7 @@ use crate::kernel::{
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   substream::{prefix_and_tail::PrefixAndTailStage, sink::SubSink, source::SubSource},
+  supervision::SupervisionDecider,
   traversal::{Keep, NotUsed},
 };
 
@@ -349,8 +350,14 @@ struct RunSubstreamSink<In> {
 /// (`Source.scala:154-155`, `Flow.scala:809`), which starts from the defaults of the materializer and
 /// the attributes of the nested graph (`PhasedFusingActorMaterializer.scala:475-476,495`). Only
 /// `FlattenMerge` passes `enclosingAttributes` on (`StreamOfStreams.scala:229-230`).
+///
+/// The runner itself follows the enclosing supervision strategy: `runWith` is the function of a
+/// `Sink.foreach` (`Flow.scala:2732-2734`), which is a `map` (`Sink.scala:343-344`). A substream that
+/// cannot be materialized fails the runner under `Stop`, and otherwise the runner asks for the next one
+/// (`Ops.scala:68-80`).
 struct RunSubstreamHandler<In> {
   sink: Sink<In, NotUsed>,
+  decider: SupervisionDecider,
 }
 
 impl<In: Send + 'static> InHandler for RunSubstreamHandler<In> {
@@ -360,7 +367,17 @@ impl<In: Send + 'static> InHandler for RunSubstreamHandler<In> {
       .sub_fusing_materializer()
       .ok_or_else(|| StreamError::from_message("substreams need a materializer that runs their island"))?;
     let graph = Source::from_stage("subSource", sub_source).to(self.sink.clone());
-    graph.run(host.delegate())?;
+    if let Err(error) = StreamError::catching(|| graph.run(host.delegate())).and_then(|value| value) {
+      let failure = match StreamError::catching(|| self.decider.resolve_outcome(&error)) {
+        | Ok(SupervisionOutcome::FailStage) => Some(error),
+        | Ok(SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull) => None,
+        | Err(decider_panic) => Some(decider_panic),
+      };
+      if let Some(failure) = failure {
+        cx.fail_stage(failure);
+        return Ok(());
+      }
+    }
     cx.pull(IN).map_err(StreamError::from_protocol)
   }
 }
@@ -373,10 +390,12 @@ impl<In: Send + 'static> SinkStage for RunSubstreamSink<In> {
     in_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let decider = cx.inherited().supervision_decider();
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label("foreachSink");
+    logic.set_supervision_decider(decider.clone());
     logic.set_attributes(cx.inherited());
-    logic.set_in_handler(0, Box::new(RunSubstreamHandler { sink: self.sink.clone() }));
+    logic.set_in_handler(0, Box::new(RunSubstreamHandler { sink: self.sink.clone(), decider }));
     logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
     Ok((logic, NotUsed))
   }

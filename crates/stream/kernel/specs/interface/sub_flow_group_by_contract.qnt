@@ -7,10 +7,11 @@
 // `maxSubstreams`, null-key rejection (`IllegalArgumentException`), key-function failures under
 // stopping and resuming supervision, closed-substream dropping vs recreation, early cancellation,
 // and which supervision strategy an operator inside a substream sees: `mergeSubstreams` hands the
-// attributes of the enclosing graph to each substream, and `to(sink)` does not.
+// attributes of the enclosing graph to each substream, and `to(sink)` does not. What `to(sink)` does
+// with a substream whose sink cannot be materialized is up to the strategy of the enclosing graph.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2722-2751, stream/src/main/scala/org/apache/pekko/stream/scaladsl/SubFlow.scala:23-73, stream/src/main/scala/org/apache/pekko/stream/impl/SubFlowImpl.scala:21-57, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:214-231, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:385-575, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:154-155, stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:475-568
+// impl: stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2722-2751, stream/src/main/scala/org/apache/pekko/stream/scaladsl/SubFlow.scala:23-73, stream/src/main/scala/org/apache/pekko/stream/impl/SubFlowImpl.scala:21-57, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:214-231, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:385-575, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-83, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:343-344, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:154-155, stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:475-568
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:102-715
 // Differences: none.
 module sub_flow_group_by_contract {
@@ -18,10 +19,22 @@ module sub_flow_group_by_contract {
   type Mode = MergeAll | ConcatOne | SinkEach
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:398-401
-  type SubState = NotOpened | Active | Closed
+  // `Refused` is a substream whose sink could not be materialized. The stage counts it as open until
+  // its subscription timeout, which this contract leaves out.
+  type SubState = NotOpened | Active | Closed | Refused
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:470-496
-  type Phase = Open | Completed | FailedNullKey | FailedKeyError | FailedTooMany | FailedUpstream | FailedInSubstream | Cancelled
+  // In `RunnerFailed` the sink that runs the substreams has failed, and nothing asks the upstream.
+  type Phase =
+    | Open
+    | Completed
+    | FailedNullKey
+    | FailedKeyError
+    | FailedTooMany
+    | FailedUpstream
+    | FailedInSubstream
+    | RunnerFailed
+    | Cancelled
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubFlowImpl.scala:43-47
   // The supervision strategy that the attributes of the sub-flow itself name, if they name one.
@@ -54,6 +67,7 @@ module sub_flow_group_by_contract {
     | SendNullKey
     | SendKeyError
     | SendFailing0
+    | SendRefused0
     | UpstreamComplete
     | UpstreamFail
     | DownstreamCancel
@@ -66,7 +80,7 @@ module sub_flow_group_by_contract {
 
   // fraktor-added: counts substreams currently active or permanently closed against `maxSubstreams`.
   pure def usedBudget(s: State): int = {
-    val u0 = if (s.sub0 == Active or (s.sub0 == Closed and not(s.recreate))) 1 else 0
+    val u0 = if (s.sub0 == Active or s.sub0 == Refused or (s.sub0 == Closed and not(s.recreate))) 1 else 0
     val u1 = if (s.sub1 == Active or (s.sub1 == Closed and not(s.recreate))) 1 else 0
     u0 + u1
   }
@@ -128,8 +142,10 @@ module sub_flow_group_by_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:475-489
+  // The stage would hold an element for a refused substream until the subscription timeout.
   action sendKey0: bool = all {
     state.phase == Open,
+    state.sub0 != Refused,
     state.count0 < 3,
     not(state.mode == ConcatOne and state.sub1 == Active),
     if (state.sub0 == Active) {
@@ -437,9 +453,29 @@ module sub_flow_group_by_contract {
     lastAction' = SendFailing0,
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:426-431
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2732-2734
+  // An element that opens the substream of key 0 with a sink that cannot be materialized. `runWith` is
+  // the function of a `Sink.foreach`, which is a `map` (`Sink.scala:343-344`), so the strategy of the
+  // enclosing graph decides (`Ops.scala:68-80`). That of the sub-flow has no say. The upstream is not
+  // cancelled, because the stage still counts the substream as open (`StreamOfStreams.scala:430-435`).
+  action sendRefused0: bool = all {
+    state.phase == Open,
+    state.mode == SinkEach,
+    state.sub0 == NotOpened,
+    usedBudget(state) < state.maxSubstreams,
+    if (state.resuming) {
+      state' = { ...state, sub0: Refused }
+    } else {
+      state' = { ...state, sub0: Refused, phase: RunnerFailed }
+    },
+    lastAction' = SendRefused0,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:423-428
+  // With a refused substream the stage does not complete the others at once.
   action upstreamComplete: bool = all {
     state.phase == Open,
+    state.sub0 != Refused,
     state' = {
       maxSubstreams: state.maxSubstreams,
       recreate: state.recreate,
@@ -514,6 +550,7 @@ module sub_flow_group_by_contract {
     sendNullKey,
     sendKeyError,
     sendFailing0,
+    sendRefused0,
     upstreamComplete,
     upstreamFail,
     downstreamCancel,
@@ -564,6 +601,11 @@ module sub_flow_group_by_contract {
     (lastAction == SendFailing0 and state.nested != Unset)
       implies ((state.phase == Open and state.sub0 == Active) iff state.nested == Resumes)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:68-80
+  val runnerFollowsEnclosingSupervision: bool =
+    lastAction == SendRefused0
+      implies (state.phase == (if (state.resuming) Open else RunnerFailed) and not(state.upstreamCancelled))
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:102-715
   val invariant: bool = and {
     budgetRespected,
@@ -576,6 +618,7 @@ module sub_flow_group_by_contract {
     sinkEachHidesEnclosingSupervision,
     mergeCarriesEnclosingSupervision,
     nestedSupervisionWins,
+    runnerFollowsEnclosingSupervision,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:138-146
@@ -667,4 +710,14 @@ module sub_flow_group_by_contract {
   run nestedSupervisionWinsInMergeTest = begin(2, false, 0, true, MergeAll, Stops)
     .then(sendKey0).expect(state.emitted == 1 and invariant)
     .then(sendFailing0).expect(state.phase == FailedInSubstream and state.upstreamCancelled and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:68-80
+  run refusedSinkKeepsRunnerWhenResumingTest = begin(2, false, 0, true, SinkEach, Stops)
+    .then(sendRefused0).expect(state.phase == Open and state.sub0 == Refused and invariant)
+    .then(sendKey1).expect(state.count1 == 1 and state.sub1 == Active and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:68-80
+  run refusedSinkFailsRunnerWhenStoppingTest = begin(2, false, 0, false, SinkEach, Resumes)
+    .then(sendKey1).expect(state.count1 == 1 and invariant)
+    .then(sendRefused0).expect(state.phase == RunnerFailed and state.sub1 == Active and invariant)
 }

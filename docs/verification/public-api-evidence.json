@@ -7171,7 +7171,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/grouped_weighted_contract.qnt#invariant"
     ],
-    "scope": "GroupedWeightedStage refuses a minimum weight that is not positive, emits a group with the element that brings it to the minimum, and emits the lighter rest on completion. A negative weight fails the stage with an IllegalArgumentError that names the weight and the element, whatever the supervision strategy is, and the open group is lost, as it is when the upstream fails or the downstream cancels. The proofs cover every 64-bit minimum and every list of weights."
+    "scope": "GroupedWeightedStage refuses a minimum weight that is not positive, emits a group with the element that brings it to the minimum, and emits the lighter rest on completion. A negative weight fails the stage with an IllegalArgumentError that names the weight and the element, whatever the supervision strategy is, and the open group is lost, as it is when the upstream fails or the downstream cancels. The proofs cover every 64-bit minimum and every list of weights. SubFlow::grouped appends this stage with a weight of one for each element."
   },
   "stream-foreach-async-sink": {
     "mbt": [
@@ -8051,7 +8051,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt#invariant"
     ],
-    "scope": "The rate-decoupling operators driven on the real GraphInterpreter: buffer with each overflow strategy, batch and conflate, and expand, which replays its iterator while upstream is slower and keeps Pekko's pull and completion order."
+    "scope": "The rate-decoupling operators driven on the real GraphInterpreter: buffer with each overflow strategy, batch and conflate, and expand, which replays its iterator while upstream is slower and keeps Pekko's pull and completion order. SubFlow::buffer appends BufferStage to each substream."
   },
   "stream-recover-with-future": {
     "mbt": [
@@ -8474,9 +8474,10 @@
       "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#closedSubstreamCappedWithoutRecreation",
       "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#sinkEachHidesEnclosingSupervision",
       "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#mergeCarriesEnclosingSupervision",
-      "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#nestedSupervisionWins"
+      "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#nestedSupervisionWins",
+      "crates/stream/kernel/specs/interface/sub_flow_group_by_contract.qnt#runnerFollowsEnclosingSupervision"
     ],
-    "scope": "Source::group_by, Flow::group_by, PortOps::group_by (with try_group_by and group_by_optional), SubFlow transformations/attributes, the supervision strategy that an operator inside a substream sees, merge_substreams, merge_substreams_with_parallelism, concat_substreams, to(sink), GroupByStage::new with zero max_substreams, and GroupByStage::new_optional null-key IllegalArgumentError rejection."
+    "scope": "Source::group_by, Flow::group_by, PortOps::group_by (with try_group_by and group_by_optional), SubFlow::via, via_stage, map, take, named, with_attributes and add_attributes, SubFlow::async_boundary, which leaves these outcomes as they are, the supervision strategy that an operator inside a substream sees, the one that decides about a substream whose sink cannot be materialized, merge_substreams, merge_substreams_with_parallelism, concat_substreams, to(sink), GroupByStage::new with zero max_substreams, and GroupByStage::new_optional null-key IllegalArgumentError rejection."
   },
   "stream-substream-flatten-concat": {
     "mbt": [
@@ -8514,7 +8515,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt#invariant"
     ],
-    "scope": "PrefixAndTail prefix countdown, tail SubSource handoff with keepGoing and the subscription timer, CancelTermination subscription timeout, FlatMapPrefix nested flow built by the factory and materialized once on the sub-fusing materializer, early downstream cancellation deferred or eager as NestedMaterializationCancellationPolicy says, nested input and output closed independently, and the materialized value completed or failed with NeverMaterializedError or AbruptStageTerminationError."
+    "scope": "PrefixAndTail prefix countdown, tail SubSource handoff with keepGoing and the subscription timer, CancelTermination subscription timeout, FlatMapPrefix nested flow built by the factory and materialized once on the sub-fusing materializer, early downstream cancellation deferred or eager as NestedMaterializationCancellationPolicy says, nested input and output closed independently, and the materialized value completed or failed with NeverMaterializedError or AbruptStageTerminationError. SubFlow::prefix_and_tail appends PrefixAndTailStage to each substream."
   },
   "stream-supervision-recovery": {
     "mbt": [
@@ -8584,7 +8585,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/take_while_contract.qnt#invariant"
     ],
-    "scope": "takeWhile emits elements while the predicate holds and completes at the first that it refuses, which it emits only if inclusive. takeUntil is takeWhile with the negated predicate and inclusive. A failed predicate fails the stream under Stop only; Resume and Restart drop the element and ask for the next one. The replays run Flow::take_while, FlowWithContext::take_while and their fallible forms. Source and PortOps append the same stage."
+    "scope": "takeWhile emits elements while the predicate holds and completes at the first that it refuses, which it emits only if inclusive. takeUntil is takeWhile with the negated predicate and inclusive. A failed predicate fails the stream under Stop only; Resume and Restart drop the element and ask for the next one. The replays run Flow::take_while, FlowWithContext::take_while and their fallible forms. Source, PortOps and SubFlow append the same stage."
   },
   "stream-tcp-coalesce-writes": {
     "lean": [
