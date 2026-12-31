@@ -3,8 +3,9 @@
 // spec-version: 0.2.0
 //
 // Boundary between the end of a behavior of a typed actor and the drops of the values that the
-// behavior owns: its functions, its state, its interceptor, the callback of a stop, and the
-// messages that a router or a controller of reliable delivery keeps (#3915).
+// behavior owns: its functions, its state, its interceptor, the callback of a stop, the messages
+// that a router or a controller of reliable delivery keeps, what waits for the start of a guardian,
+// and the unstashes that an effector has put off (#3915).
 //
 // Pekko forgets a behavior when the actor stops, restarts or moves on to the next one, and leaves
 // the values to the garbage collector. Rust drops them on the thread of the actor, and a `Drop` of
@@ -12,19 +13,26 @@
 // first one ends the process.
 //
 // Each value is dropped by itself. The adapter publishes each panic of a behavior or a router as an
-// `Error` of the actor. The buffers of reliable delivery keep the panics inside and tell nobody. In
-// both cases a stop runs its callback and tells the parent and the watchers, and the next behavior
-// or incarnation handles messages.
+// `Error` of the actor. The buffers of reliable delivery, a starting guardian and an unstash that
+// waits keep the panics inside and tell nobody. In both cases a stop runs its callback and tells the
+// parent and the watchers, and the next behavior or incarnation handles messages.
+//
+// A guardian holds the messages back, and the behavior of the user, until its system has started. A
+// start that fails stops it. `Fail` lets the behavior of the user panic as it starts, so the messages
+// go while that panic unwinds. The parent of a guardian answers its end with the end of the system.
+//
+// An effector puts off the unstashes of its aggregate. They go with the actor, or, with `Fail`, while
+// the panic of a handler that has its turn unwinds.
 //
 // Tests in child processes cover the values that no running behavior owns: a behavior whose last
 // handle goes, an unused interception, an unused pool, and the state of a durable queue.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:168-185, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:303-339, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:344-366, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:335-355, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/InterceptorImpl.scala:51-54, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+// impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:168-185, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:303-339, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:344-366, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/GuardianStartupBehavior.scala:24-55, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:77-105, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:335-355, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/InterceptorImpl.scala:51-54, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
 // spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StopSpec.scala:43-74
 // Differences: a value may fail as it is dropped, which the garbage collector never does.
 module typed_behavior_drop_rules {
-  // fraktor-added: where a behavior keeps its values. The last seven are places of reliable delivery.
+  // fraktor-added: where a behavior keeps its values. The seven from `LoadedMessages` on are places of reliable delivery.
   type Surface =
     | Handlers
     | MutableState
@@ -39,9 +47,11 @@ module typed_behavior_drop_rules {
     | WaitingWork
     | StoringWork
     | LoadedWork
+    | StartingGuardian
+    | WaitingUnstash
 
-  // fraktor-added: how the behavior goes. `Restart` comes from the parent, `SupervisedRestart` from the supervisor of the behavior, and `Replace` from the behavior itself.
-  type Ending = Stop | Restart | SupervisedRestart | Replace
+  // fraktor-added: how the behavior goes. `Restart` comes from the parent, `SupervisedRestart` from the supervisor of the behavior, and `Replace` from the behavior itself. `Fail` is a stop, because the user's code panics while the values wait.
+  type Ending = Stop | Restart | SupervisedRestart | Replace | Fail
 
   // fraktor-added: a behavior, and the way it goes.
   type Case = { surface: Surface, ending: Ending }
@@ -63,9 +73,16 @@ module typed_behavior_drop_rules {
   pure val DELIVERIES: Set[Surface] =
     Set(LoadedMessages, UnconfirmedMessages, StashedDeliveries, WorkerMessages, WaitingWork, StoringWork, LoadedWork)
 
+  // fraktor-added: the places that keep the panics inside.
+  pure val SILENT: Set[Surface] = DELIVERIES.union(Set(StartingGuardian, WaitingUnstash))
+
+  // fraktor-added: the ways that end the actor.
+  pure val STOPS: Set[Ending] = Set(Stop, Fail)
+
   // fraktor-added: at least two values each, because a second panic during an unwind ends the process.
   pure def valuesIn(surface: Surface): int =
-    if (surface == WorkerMessages) 4
+    if (surface == StartingGuardian) 5
+    else if (Set(WorkerMessages, WaitingUnstash).contains(surface)) 4
     else if (Set(MutableState, Interceptor, WaitingMessages, UnconfirmedMessages, StashedDeliveries).contains(surface)) 3
     else 2
 
@@ -76,13 +93,13 @@ module typed_behavior_drop_rules {
   // fraktor-added: the message that a consumer controller has in flight is in no buffer.
   pure def panicsToPublish(gone: Case): int =
     if (gone.surface == StashedDeliveries) 1
-    else if (DELIVERIES.contains(gone.surface)) 0
+    else if (SILENT.contains(gone.surface)) 0
     else valuesThatGo(gone)
 
   // fraktor-added: an ended behavior keeps nothing, and no value goes twice.
   pure def nothingStaysBehind(c: Contract): bool = c.dropped == (if (c.hasEnded) valuesThatGo(c.gone) else 0)
 
-  // fraktor-added: each panic is told once, except those of a delivery buffer.
+  // fraktor-added: each panic is told once, except those of a silent place.
   pure def everyPanicIsPublished(c: Contract): bool = c.errors == (if (c.hasEnded) panicsToPublish(c.gone) else 0)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:344-366
@@ -91,12 +108,12 @@ module typed_behavior_drop_rules {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:258-266
   pure def stopIsTold(c: Contract): bool = and {
-    c.parentTold == (c.hasEnded and c.gone.ending == Stop),
+    c.parentTold == (c.hasEnded and STOPS.contains(c.gone.ending)),
     c.watcherTold == c.parentTold,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:168-185
-  pure def nextBehaviorRuns(c: Contract): bool = c.nextRuns == (c.hasEnded and c.gone.ending != Stop)
+  pure def nextBehaviorRuns(c: Contract): bool = c.nextRuns == (c.hasEnded and not(STOPS.contains(c.gone.ending)))
 
   // fraktor-added: the end of one behavior never ends the process.
   pure def systemGoesOn(c: Contract): bool = c.othersRun
@@ -123,6 +140,8 @@ module typed_behavior_drop_boundary {
     tuples(FREE, Set(Stop, Restart, SupervisedRestart, Replace))
       .union(tuples(Set(WaitingMessages, PoolFunctions), Set(Stop, Restart)))
       .union(tuples(DELIVERIES.union(Set(StopCallback)), Set(Stop)))
+      .union(tuples(Set(StartingGuardian, WaitingUnstash), STOPS))
+      .union(tuples(Set(WaitingUnstash), Set(Restart)))
       .map(((surface, ending)) => { surface: surface, ending: ending })
 
   // fraktor-added: the behaviors that publish more than one panic.
@@ -134,8 +153,14 @@ module typed_behavior_drop_boundary {
   // fraktor-added: a behavior inside an interceptor that returns another one.
   pure val INSIDE_INTERCEPTOR: Set[Case] = Set({ surface: Interceptor, ending: Replace })
 
-  // fraktor-added: the controllers of reliable delivery.
-  pure val CONTROLLERS: Set[Case] = CASES.filter(c => DELIVERIES.contains(c.surface))
+  // fraktor-added: the behaviors in a place that keeps the panics inside.
+  pure val QUIET: Set[Case] = CASES.filter(c => SILENT.contains(c.surface))
+
+  // fraktor-added: a guardian whose system is starting.
+  pure val GUARDIANS: Set[Case] = CASES.filter(c => c.surface == StartingGuardian)
+
+  // fraktor-added: an actor whose effector has put off two unstashes.
+  pure val EFFECTORS: Set[Case] = CASES.filter(c => c.surface == WaitingUnstash)
 
   // fraktor-added: how far the behavior is.
   type Progress = Unstarted | Running | Ended
@@ -201,9 +226,9 @@ module typed_behavior_drop_boundary {
   pure def finished(s: State): State = {
     ...s,
     progress: Ended,
-    parentTold: s.ending == Stop,
-    watcherTold: s.ending == Stop,
-    nextRuns: s.ending != Stop,
+    parentTold: STOPS.contains(s.ending),
+    watcherTold: STOPS.contains(s.ending),
+    nextRuns: not(STOPS.contains(s.ending)),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:303-339
@@ -278,11 +303,25 @@ module typed_behavior_drop_boundary {
     state' = { ...ended(state), dropped: valuesIn(Interceptor), errors: valuesIn(Interceptor) },
   }
 
-  // fraktor-added: negative control, the buffers of a controller tell of each panic.
+  // fraktor-added: negative control, a place that keeps the panics inside tells of each one.
   action mutantBufferTellsOfPanics: bool = all {
     state.progress == Running,
-    DELIVERIES.contains(state.surface),
+    SILENT.contains(state.surface),
     state' = { ...ended(state), errors: valuesIn(state.surface) },
+  }
+
+  // fraktor-added: negative control, the two messages that a starting guardian holds back never go.
+  action mutantGuardianKeepsEarlyMessages: bool = all {
+    state.progress == Running,
+    state.surface == StartingGuardian,
+    state' = { ...ended(state), dropped: valuesIn(StartingGuardian) - 2 },
+  }
+
+  // fraktor-added: negative control, the function of the second unstash stays behind the panic of the first one.
+  action mutantUnstashKeepsItsFunction: bool = all {
+    state.progress == Running,
+    state.surface == WaitingUnstash,
+    state' = { ...ended(state), dropped: valuesIn(WaitingUnstash) - 1 },
   }
 
   // fraktor-added: the walk that takes `mutantSecondPanicAborts`.
@@ -304,7 +343,13 @@ module typed_behavior_drop_boundary {
   action mutantStepInterceptorGoesEarly: bool = any { startWith(INSIDE_INTERCEPTOR), mutantInterceptorGoesEarly }
 
   // fraktor-added: the walk that takes `mutantBufferTellsOfPanics`.
-  action mutantStepBufferTellsOfPanics: bool = any { startWith(CONTROLLERS), mutantBufferTellsOfPanics }
+  action mutantStepBufferTellsOfPanics: bool = any { startWith(QUIET), mutantBufferTellsOfPanics }
+
+  // fraktor-added: the walk that takes `mutantGuardianKeepsEarlyMessages`.
+  action mutantStepGuardianKeepsEarlyMessages: bool = any { startWith(GUARDIANS), mutantGuardianKeepsEarlyMessages }
+
+  // fraktor-added: the walk that takes `mutantUnstashKeepsItsFunction`.
+  action mutantStepUnstashKeepsItsFunction: bool = any { startWith(EFFECTORS), mutantUnstashKeepsItsFunction }
 
   // fraktor-added: all rules of the contract hold in every reachable state.
   val contractKept: bool = contractHolds(view(state))
@@ -365,6 +410,30 @@ module typed_behavior_drop_boundary {
     .then(end)
     .expect(state.dropped == 3 and state.errors == 1 and state.parentTold and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/GuardianStartupBehavior.scala:24-55
+  run failedStartDropsTheEarlyMessagesTest = init
+    .then(startWith(Set({ surface: StartingGuardian, ending: Stop })))
+    .then(end)
+    .expect(state.dropped == 5 and state.errors == 0 and state.parentTold and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/GuardianStartupBehavior.scala:37-46
+  run guardianThatPanicsDropsTheEarlyMessagesTest = init
+    .then(startWith(Set({ surface: StartingGuardian, ending: Fail })))
+    .then(end)
+    .expect(state.dropped == 5 and state.watcherTold and state.othersRun and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:77-105
+  run restartDropsEachWaitingUnstashTest = init
+    .then(startWith(Set({ surface: WaitingUnstash, ending: Restart })))
+    .then(end)
+    .expect(state.dropped == 4 and state.errors == 0 and state.nextRuns and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:77-105
+  run turnThatPanicsDropsEachWaitingUnstashTest = init
+    .then(startWith(Set({ surface: WaitingUnstash, ending: Fail })))
+    .then(end)
+    .expect(state.dropped == 4 and state.parentTold and state.othersRun and invariant)
+
   // fraktor-added: negative control breaks `stopIsTold` and `systemGoesOn`.
   run mutantSecondPanicAbortsTest = init
     .then(startWith(Set({ surface: Handlers, ending: Stop })))
@@ -403,7 +472,19 @@ module typed_behavior_drop_boundary {
 
   // fraktor-added: negative control breaks `everyPanicIsPublished`.
   run mutantBufferTellsOfPanicsTest = init
-    .then(startWith(CONTROLLERS))
+    .then(startWith(QUIET))
     .then(mutantBufferTellsOfPanics)
     .expect(not(everyPanicIsPublished(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `nothingStaysBehind`.
+  run mutantGuardianKeepsEarlyMessagesTest = init
+    .then(startWith(GUARDIANS))
+    .then(mutantGuardianKeepsEarlyMessages)
+    .expect(not(nothingStaysBehind(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `nothingStaysBehind`.
+  run mutantUnstashKeepsItsFunctionTest = init
+    .then(startWith(EFFECTORS))
+    .then(mutantUnstashKeepsItsFunction)
+    .expect(not(nothingStaysBehind(view(state))) and not(invariant))
 }

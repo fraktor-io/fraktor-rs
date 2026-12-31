@@ -18,6 +18,7 @@
 
 use core::{mem::needs_drop, ops::Deref};
 
+use fraktor_actor_kernel::kernel::ignore_unwind;
 use fraktor_actor_port::PanicPayload;
 
 use crate::internal::UserDrop;
@@ -61,7 +62,7 @@ impl<V> Deref for UserValue<V> {
 impl<V> Drop for UserValue<V> {
   fn drop(&mut self) {
     if needs_drop::<V>() && self.0.is_some() {
-      UserDrop::release(self.0.take(), &mut UserDrop::discard);
+      ignore_unwind(|| drop(self.0.take()));
     }
   }
 }

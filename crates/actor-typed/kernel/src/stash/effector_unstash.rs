@@ -155,12 +155,7 @@ impl<T: Clone + Send + 'static> Source for Wrapped<T> {
 
   fn lead_to(&self, nested: Box<dyn Any>, taken: &Arc<AtomicBool>) -> Result<Box<dyn Any>, Box<dyn Any>> {
     let inner = *nested.downcast::<Behavior<T>>()?;
-    let turn = StashTurn {
-      inner: UserValue::new(inner),
-      buffer: self.buffer.clone(),
-      wrap: UserValue::new(Arc::clone(&self.wrap)),
-      taken: taken.clone(),
-    };
+    let turn = StashTurn { inner, buffer: self.buffer.clone(), wrap: Arc::clone(&self.wrap), taken: taken.clone() };
     Ok(Box::new(Behavior::from_extensible(Arc::new(turn))))
   }
 
@@ -173,15 +168,15 @@ impl<T: Clone + Send + 'static> Source for Wrapped<T> {
 
 /// Stands for a behavior while it handles the oldest message of a stash.
 struct StashTurn<T: 'static> {
-  inner: UserValue<Behavior<T>>,
+  inner: Behavior<T>,
   buffer: StashBuffer<T>,
-  wrap: UserValue<Wrap<T>>,
+  wrap: Wrap<T>,
   taken: Arc<AtomicBool>,
 }
 
 impl<T: Clone + Send + 'static> ExtensibleBehavior<T> for StashTurn<T> {
   fn receive(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError> {
-    ctx.try_delegate(Behavior::clone(&self.inner), message)
+    ctx.try_delegate(self.inner.clone(), message)
   }
 
   fn receive_any(

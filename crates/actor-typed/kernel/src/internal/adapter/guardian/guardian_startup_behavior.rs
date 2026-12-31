@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque, sync::Arc};
 use core::{any::Any, iter};
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
 
 use crate::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
@@ -27,7 +27,6 @@ use crate::{
   internal::{
     adapter::guardian::{GuardianStart, GuardianStopInterceptor},
     supervision::StashedInput,
-    UserValue,
   },
   stash::{StashBuffer, StashOverflowError},
 };
@@ -40,7 +39,7 @@ use crate::{
 /// whose system fails to start stops like any other actor, and the behavior of
 /// the user has seen nothing of it.
 pub(crate) struct GuardianStartupBehavior<T: 'static> {
-  guardian: UserValue<Behavior<T>>,
+  guardian: Behavior<T>,
   early: StashBuffer<StashedInput<T>>,
 }
 
@@ -51,7 +50,7 @@ impl<T: Send + 'static> GuardianStartupBehavior<T> {
   /// goes on as `guardian`.
   pub(crate) fn waiting_for_start(guardian: Behavior<T>) -> Behavior<T> {
     let early = StashBuffer::new(Self::STASH_CAPACITY);
-    Behavior::from_extensible(Arc::new(Self { guardian: UserValue::new(guardian), early }))
+    Behavior::from_extensible(Arc::new(Self { guardian, early }))
   }
 
   fn is_start(message: &T) -> bool {
@@ -69,8 +68,10 @@ impl<T: Send + 'static> GuardianStartupBehavior<T> {
   }
 
   fn start(&self, ctx: &mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError> {
-    let mut early: VecDeque<_> = iter::from_fn(|| self.early.take_head()).collect();
-    let started = Behaviors::intercept(GuardianStopInterceptor::new, Behavior::clone(&self.guardian)).start(ctx)?;
+    // The behavior of the user may panic as it starts, with these messages still here.
+    let mut early = DropOneByOne(VecDeque::new());
+    early.extend(iter::from_fn(|| self.early.take_head()));
+    let started = Behaviors::intercept(GuardianStopInterceptor::new, self.guardian.clone()).start(ctx)?;
     StashedInput::unstash_all(ctx, started, &mut early)
   }
 }
