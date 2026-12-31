@@ -128,20 +128,38 @@ def parse_retry_after(headers: object, now: datetime | None = None) -> float | N
     return val if val >= 0 else None
 
 
+def _goes_to_crates_io(name: str, publish: object) -> bool:
+    """Read `publish` of `cargo metadata`: null allows every registry, and `publish = false` is an empty list."""
+    if publish is None:
+        return True
+    if not isinstance(publish, list) or not all(isinstance(registry, str) for registry in publish):
+        raise Stop(f"invalid publish setting of {name}: {publish!r}")
+    return "crates-io" in publish
+
+
+def _library_dependencies(name: str, pkg: dict, libraries: dict[str, dict]) -> set[str]:
+    """The workspace libraries that crates.io must have before `name`: its normal and build dependencies."""
+    deps = {
+        dep["name"]
+        for dep in pkg.get("dependencies") or ()
+        if dep.get("name") in libraries and dep.get("kind") in (None, "build")
+    }
+    if name in deps:
+        raise Stop(f"dependency cycle: self-dependency on {name}")
+    return deps
+
+
 def compute_publish_order(metadata: dict) -> PublishPlan:
-    """Compute layered topological order (normal + build deps with alphabetical ties)."""
-    pkgs = library_packages(metadata, Stop)
-    deps: dict[str, set[str]] = {}
-    for name, pkg in pkgs.items():
-        pkg_deps: set[str] = set()
-        for dep in pkg.get("dependencies") or ():
-            dn, dk = dep.get("name"), dep.get("kind")
-            if dn in pkgs and dk in (None, "build"):
-                if dn == name:
-                    raise Stop(f"dependency cycle: self-dependency on {name}")
-                pkg_deps.add(dn)
-        deps[name] = pkg_deps
-    layers, placed, remaining = [], set(), set(pkgs)
+    """Order the libraries that crates.io accepts in dependency layers, with alphabetical ties."""
+    libraries = library_packages(metadata, Stop)
+    published = {name for name, pkg in libraries.items() if _goes_to_crates_io(name, pkg.get("publish"))}
+    if not published:
+        raise Stop("no workspace library is published to crates.io")
+    deps = {name: _library_dependencies(name, libraries[name], libraries) for name in published}
+    held_back = sorted(f"{name} -> {dep}" for name in published for dep in deps[name] - published)
+    if held_back:
+        raise Stop(f"published crates depend on crates with `publish = false`: {', '.join(held_back)}")
+    layers, placed, remaining = [], set(), set(published)
     while remaining:
         ready = sorted(name for name in remaining if deps[name].issubset(placed))
         if not ready:
@@ -152,12 +170,12 @@ def compute_publish_order(metadata: dict) -> PublishPlan:
     return PublishPlan(tuple(layers))
 
 
-def verify_metadata_versions(metadata: dict, version: str, plan: PublishPlan) -> None:
-    pkgs = library_packages(metadata, Stop)
+def verify_metadata_versions(metadata: dict, version: str) -> None:
+    """Every library shares the release version, also one that crates.io does not get."""
     skewed = sorted(
-        f"{name}={pkgs[name].get('version')!r}"
-        for name in plan.ordered
-        if name not in pkgs or pkgs[name].get("version") != version
+        f"{name}={pkg.get('version')!r}"
+        for name, pkg in library_packages(metadata, Stop).items()
+        if pkg.get("version") != version
     )
     if skewed:
         raise Stop(f"workspace version skew (expected {version}): {', '.join(skewed)}")

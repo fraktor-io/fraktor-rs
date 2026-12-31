@@ -15,9 +15,10 @@ from pathlib import Path
 from unittest import mock
 
 from release_test_support import (
-    ALL_CRATES,
     GITHUB,
+    HELD_BACK,
     LOOPBACK,
+    PUBLISHED_CRATES,
     REPOSITORY,
     CratesStub,
     load_crates_io,
@@ -49,7 +50,7 @@ class HardeningRegressionTest(unittest.TestCase):
         lock.write_bytes(b"# lock\n")
         crates_dir = self.dir / "package"
         crates_dir.mkdir(exist_ok=True)
-        for idx, name in enumerate(ALL_CRATES):
+        for idx, name in enumerate(PUBLISHED_CRATES):
             (crates_dir / f"{name}-{version}.crate").write_bytes(f"bytes-{idx}-{name}".encode())
         meta = workspace_metadata(version)
         manifest = crates.record_manifest(version, lock, crates_dir, self.dir / "manifest.json", meta)
@@ -57,7 +58,7 @@ class HardeningRegressionTest(unittest.TestCase):
 
     def test_retry_rejects_already_published_crate_with_checksum_mismatch(self):
         _, _, _, manifest = self._make_manifest("0.1.1")
-        self.stub.add(ALL_CRATES[0], "0.1.1", sha=SHA, checksum="f" * 64)
+        self.stub.add(PUBLISHED_CRATES[0], "0.1.1", sha=SHA, checksum="f" * 64)
         called: list[str] = []
         with mock.patch.dict(os.environ, self.env), self.assertRaises(crates.Stop):
             crates.publish_loop(
@@ -86,7 +87,7 @@ class HardeningRegressionTest(unittest.TestCase):
 
     def test_independent_api_vs_sparse_index_checksum_mismatch_aborts(self):
         _, _, _, manifest = self._make_manifest("0.1.1")
-        first = ALL_CRATES[0]
+        first = PUBLISHED_CRATES[0]
         good = manifest.crates[first]
         bad = "f" * 64
 
@@ -132,12 +133,34 @@ class HardeningRegressionTest(unittest.TestCase):
         lock.write_bytes(b"# lock\n")
         crates_dir = self.dir / "package"
         crates_dir.mkdir()
-        for name in ALL_CRATES:
+        for name in PUBLISHED_CRATES:
             (crates_dir / f"{name}-0.1.1.crate").write_bytes(b"ok")
         skewed = workspace_metadata("0.1.1", version_overrides={"fraktor-actor-port": "0.1.0"})
         with self.assertRaises(crates.Stop) as ctx:
             crates.record_manifest("0.1.1", lock, crates_dir, self.dir / "m.json", skewed)
         self.assertIn("version skew", str(ctx.exception))
+
+    def test_version_check_covers_crates_that_are_not_published(self):
+        lock, crates_dir, _, manifest = self._make_manifest("0.1.1")
+        self.assertTrue(HELD_BACK.isdisjoint(manifest.crates))
+        for held_back in sorted(HELD_BACK):
+            skewed = workspace_metadata("0.1.1", version_overrides={held_back: "0.1.0"})
+            with self.subTest(held_back):
+                with self.assertRaisesRegex(crates.Stop, f"version skew.*{held_back}"):
+                    crates.record_manifest("0.1.1", lock, crates_dir, self.dir / "m.json", skewed)
+                with self.assertRaisesRegex(crates.Stop, f"version skew.*{held_back}"):
+                    crates.verify_crates(manifest, crates_dir, skewed)
+
+    def test_a_version_published_by_hand_stops_the_loop_before_any_upload(self):
+        """`v0.4.0` went out with an API token, so crates.io has no Trusted Publishing record of it."""
+        _, _, _, manifest = self._make_manifest("0.1.1")
+        for name, digest in manifest.crates.items():
+            self.stub.add(name, "0.1.1", sha=SHA, checksum=digest, trust=False)
+        publisher = mock.Mock()
+        runtime = crates.Runtime(sleep=lambda _: None, git=lambda _r, _d: self.remote_tags, publisher=publisher)
+        with mock.patch.dict(os.environ, self.env), self.assertRaisesRegex(crates.Stop, "trust/yank"):
+            crates.publish_loop(manifest, SHA, "origin", 0.1, crates.Deadline(30), runtime)
+        publisher.assert_not_called()
 
     def test_verify_crates_rejects_missing_or_reordered_manifest_plan(self):
         _, crates_dir, meta, manifest = self._make_manifest("0.1.1")
@@ -373,7 +396,7 @@ class HardeningRegressionTest(unittest.TestCase):
         lock_a.write_bytes(b"# lock A\n")
         lock_b.write_bytes(b"# lock B\n")
         (ws_b / "Cargo.toml").write_text("", encoding="utf-8")
-        for idx, name in enumerate(ALL_CRATES):
+        for idx, name in enumerate(PUBLISHED_CRATES):
             (crates_dir / f"{name}-0.1.1.crate").write_bytes(f"bytes-{idx}-{name}".encode())
         meta_path = self.dir / "meta.json"
         meta_path.write_text(json.dumps(workspace_metadata("0.1.1")), encoding="utf-8")

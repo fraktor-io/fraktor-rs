@@ -56,7 +56,7 @@ def validate_manifest_against_workspace(manifest: Manifest, metadata: dict, lock
     plan = compute_publish_order(metadata)
     if manifest.layers != plan.layers or set(manifest.crates) != set(plan.ordered):
         raise Stop("manifest layers or crates do not match independently computed workspace plan")
-    verify_metadata_versions(metadata, manifest.version, plan)
+    verify_metadata_versions(metadata, manifest.version)
     if lockfile is not None:
         digest = hashlib.sha256(read_regular(lockfile, "Cargo.lock")).hexdigest()
         if digest != manifest.cargo_lock_sha256:
@@ -75,7 +75,7 @@ def record_manifest(version: str, lockfile: Path, crates_dir: Path, output_path:
     if not RELEASE.fullmatch(version):
         raise Stop(f"{version!r} is not a release version (X.Y.Z)")
     plan = compute_publish_order(metadata)
-    verify_metadata_versions(metadata, version, plan)
+    verify_metadata_versions(metadata, version)
     lock_sha = hashlib.sha256(read_regular(lockfile, "Cargo.lock")).hexdigest()
     if os.path.islink(crates_dir) or not crates_dir.is_dir():
         raise Stop(f"crates dir {crates_dir} is missing or a symbolic link")
