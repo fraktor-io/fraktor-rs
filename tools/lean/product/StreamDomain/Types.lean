@@ -379,20 +379,18 @@ inductive compression.zstd_finish_decision.ZstdFinishDecision where
 | Wait : compression.zstd_finish_decision.ZstdFinishDecision
 
 /-- [fraktor_stream_domain::converters::output_stream_permits::OutputStreamPermits]
-    Source: 'crates/stream/domain/src/converters/output_stream_permits.rs', lines 24:0-27:1
+    Source: 'crates/stream/domain/src/converters/output_stream_permits.rs', lines 24:0-26:1
     Visibility: public -/
 structure converters.output_stream_permits.OutputStreamPermits where
   available : Std.Usize
-  stopped : Bool
 
 /-- [fraktor_stream_domain::converters::permit_acquisition::PermitAcquisition]
-    Source: 'crates/stream/domain/src/converters/permit_acquisition.rs', lines 22:0-29:1
+    Source: 'crates/stream/domain/src/converters/permit_acquisition.rs', lines 22:0-27:1
     Visibility: public -/
 @[discriminant isize]
 inductive converters.permit_acquisition.PermitAcquisition where
 | Acquired : converters.permit_acquisition.PermitAcquisition
 | Exhausted : converters.permit_acquisition.PermitAcquisition
-| Detached : converters.permit_acquisition.PermitAcquisition
 
 /-- [fraktor_stream_domain::converters::read_request::ReadRequest]
     Source: 'crates/stream/domain/src/converters/read_request.rs', lines 21:0-28:1

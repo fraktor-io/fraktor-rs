@@ -21,10 +21,8 @@ mod adapter_to_stage_message;
 mod output_stream_adapter;
 mod output_stream_source_stage;
 mod permit_pool;
-mod stage_end;
 
 use adapter_to_stage_message::AdapterToStageMessage;
 pub use output_stream_adapter::OutputStreamAdapter;
 pub use output_stream_source_stage::OutputStreamSourceStage;
 use permit_pool::PermitPool;
-use stage_end::StageEnd;

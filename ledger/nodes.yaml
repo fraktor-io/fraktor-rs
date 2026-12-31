@@ -38319,12 +38319,15 @@ nodes:
     - test: a_blocked_write_gives_up_after_the_write_timeout
       kind: auxiliary
       reason: "#2790: a write without a permit times out (OutputStreamSourceStage.scala:85-87); no original case lets the write timeout expire."
-    - test: a_cancellation_wakes_a_blocked_writer
+    - test: a_cancellation_does_not_wake_a_blocked_writer
       kind: auxiliary
-      reason: "#2790: a writer that waits for a permit hears at once that the stage is gone (cancellationFreesTheWriterTest of output_stream_source_contract.qnt); the original case has no writer that waits."
-    - test: a_materializer_shutdown_wakes_a_blocked_writer
+      reason: "#3843: a cancellation releases no permit (OutputStreamSourceStage.scala:53-69, GraphStage.scala:1342-1350), so a write that waits for one lasts the whole write timeout; the original case has no writer that waits."
+    - test: a_materializer_shutdown_does_not_wake_a_blocked_writer
       kind: auxiliary
-      reason: "#2790: the same for a materializer that shuts down (stopFreesTheWriterTest of output_stream_source_contract.qnt); the original case has no writer that waits."
+      reason: "#3843: the same for a materializer that shuts down, because the stage has no postStop (OutputStreamSourceStage.scala:53-69); the original case has no writer that waits."
+    - test: each_write_after_the_end_uses_up_a_permit
+      kind: auxiliary
+      reason: "#3843: a write that finds the stage gone has taken a permit that does not come back (OutputStreamSourceStage.scala:84-94); no original case writes until the permits are used up."
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/io/OutputStreamSourceTest.java
   name: stream-tests:OutputStreamSourceTest

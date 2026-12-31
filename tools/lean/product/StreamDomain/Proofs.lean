@@ -73,13 +73,10 @@ Proofs about `fraktor-stream-domain` (#1884) against the Stage 1A Quint specific
 | `sink_pull_gate_no_double_pull` | `crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt` | `mayPull`, `atMostOnePullOutstanding` |
 | `read_request_valid_iff` | `crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt` | `readArgsValid` |
 | `output_stream_permits_start_with_the_whole_buffer` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `initial` (`MAX_BUFFER`), `permitsAreConserved` |
-| `output_stream_acquire_after_stop_is_detached` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `written` (`over`), `writeAfterCancellationFailsTest` |
-| `output_stream_acquire_without_permit_waits` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `written`, `writerWaitsOnlyForAPermit` |
+| `output_stream_acquire_without_permit_waits` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `written`, `writerWaitsOnlyForAPermit`, `writeToAFullBufferAfterTheEndTimesOutTest` |
 | `output_stream_acquire_takes_one_permit` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `written` / `withChunkSent`, `permitsAreConserved` |
 | `output_stream_release_gives_one_permit` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `pushed`, `permitsAreConserved` |
 | `output_stream_release_at_the_maximum_keeps_the_count` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `pushed` (beyond the bound of the model) |
-| `output_stream_release_after_stop_changes_nothing` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `permitsAreConserved` (`over`) |
-| `output_stream_stop_keeps_the_count_and_is_final` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `ended`, `everyWriteIsAnswered` |
 | `output_stream_release_undoes_acquire` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `permitsAreConserved` |
 | `crc32_update_append` | `crates/stream/kernel/specs/interface/io_inflate_contract.qnt` | `crc32Update` (`crc32KnownAnswerTest`), `corruptTrailerFails` |
 | `gzip_header_magic_checked_first` | `crates/stream/kernel/specs/interface/io_inflate_contract.qnt` | `gzipHeaderDecision`, `corruptHeaderFailsEarly` |
@@ -1359,49 +1356,42 @@ theorem read_request_valid_iff (r : ReadRequest) :
       exfalso
       scalar_tac
 
-/- Informal: a new pool holds the whole buffer, zero and `usize::MAX` included, and its stage runs
+/- Informal: a new pool holds the whole buffer, zero and `usize::MAX` included
 (`new Semaphore(maxBuffer)`, `OutputStreamSourceStage.scala:53`). -/
 theorem output_stream_permits_start_with_the_whole_buffer (n : Usize) :
-    converters.output_stream_permits.OutputStreamPermits.new n ⦃ p =>
-      p.available = n ∧ p.stopped = false ⦄ := by
+    converters.output_stream_permits.OutputStreamPermits.new n ⦃ p => p.available = n ⦄ := by
   simp [converters.output_stream_permits.OutputStreamPermits.new]
 
-/- Informal: once the stage has stopped, a writer is refused whatever number of permits is free,
-so the stop comes before both other answers. -/
-theorem output_stream_acquire_after_stop_is_detached (p : OutputStreamPermits)
-    (h : p.stopped = true) :
-    converters.output_stream_permits.OutputStreamPermits.acquire p = ok (p, .Detached) := by
-  simp [converters.output_stream_permits.OutputStreamPermits.acquire, h]
-
-/- Informal: with no free permit the writer of a running stage waits, and nothing is taken
-(`tryAcquire`, `OutputStreamSourceStage.scala:85`). -/
+/- Informal: with no free permit the writer waits, and nothing is taken. Nothing else is asked, so a
+stage that is gone changes neither this answer nor the next one (`tryAcquire`,
+`OutputStreamSourceStage.scala:85`). -/
 theorem output_stream_acquire_without_permit_waits (p : OutputStreamPermits)
-    (h : p.stopped = false) (h0 : p.available.val = 0) :
+    (h0 : p.available.val = 0) :
     converters.output_stream_permits.OutputStreamPermits.acquire p = ok (p, .Exhausted) := by
   have hz : p.available = 0#usize := by scalar_tac
-  simp [converters.output_stream_permits.OutputStreamPermits.acquire, h, hz]
+  simp [converters.output_stream_permits.OutputStreamPermits.acquire, hz]
 
-/- Informal: with a free permit the writer of a running stage gets exactly one
+/- Informal: with a free permit the writer gets exactly one
 (`tryAcquire`, `OutputStreamSourceStage.scala:85`). -/
 theorem output_stream_acquire_takes_one_permit (p : OutputStreamPermits)
-    (h : p.stopped = false) (h0 : 0 < p.available.val) :
+    (h0 : 0 < p.available.val) :
     converters.output_stream_permits.OutputStreamPermits.acquire p ⦃ r =>
-      r.2 = .Acquired ∧ r.1.available.val + 1 = p.available.val ∧ r.1.stopped = false ⦄ := by
+      r.2 = .Acquired ∧ r.1.available.val + 1 = p.available.val ⦄ := by
   unfold converters.output_stream_permits.OutputStreamPermits.acquire
   have hz : ¬ (p.available = 0#usize) := by scalar_tac
-  simp only [h, hz, Bool.false_eq_true, ↓reduceIte]
+  simp only [hz, ↓reduceIte]
   step as ⟨ i, hi ⟩
   scalar_tac
 
 /- Informal: a pushed chunk gives exactly one permit back
 (`semaphore.release()`, `OutputStreamSourceStage.scala:63`). -/
 theorem output_stream_release_gives_one_permit (p : OutputStreamPermits)
-    (h : p.stopped = false) (hm : p.available.val < Usize.max) :
+    (hm : p.available.val < Usize.max) :
     converters.output_stream_permits.OutputStreamPermits.release p ⦃ r =>
-      r.available.val = p.available.val + 1 ∧ r.stopped = false ⦄ := by
+      r.available.val = p.available.val + 1 ⦄ := by
   unfold converters.output_stream_permits.OutputStreamPermits.release
   have hne : ¬ (p.available = core.num.Usize.MAX) := by scalar_tac
-  simp only [h, hne, Bool.false_eq_true, ↓reduceIte]
+  simp only [hne, ↓reduceIte]
   step as ⟨ i, hi ⟩
   scalar_tac
 
@@ -1412,41 +1402,22 @@ theorem output_stream_release_at_the_maximum_keeps_the_count (p : OutputStreamPe
   have he : p.available = core.num.Usize.MAX := by scalar_tac
   simp [converters.output_stream_permits.OutputStreamPermits.release, he]
 
-/- Informal: a release that comes after the stop changes nothing. -/
-theorem output_stream_release_after_stop_changes_nothing (p : OutputStreamPermits)
-    (h : p.stopped = true) :
-    converters.output_stream_permits.OutputStreamPermits.release p = ok p := by
-  simp [converters.output_stream_permits.OutputStreamPermits.release, h]
-
-/- Informal: a stop keeps the count, and every later writer is refused, also after a release. -/
-theorem output_stream_stop_keeps_the_count_and_is_final (p : OutputStreamPermits) :
-    ∃ q, converters.output_stream_permits.OutputStreamPermits.stop p = ok q ∧
-      q.available = p.available ∧ q.stopped = true ∧
-      converters.output_stream_permits.OutputStreamPermits.release q = ok q ∧
-      converters.output_stream_permits.OutputStreamPermits.acquire q = ok (q, .Detached) := by
-  refine ⟨{ available := p.available, stopped := true }, rfl, rfl, rfl, ?_, ?_⟩
-  · exact output_stream_release_after_stop_changes_nothing _ rfl
-  · exact output_stream_acquire_after_stop_is_detached _ rfl
-
 /- Informal: a permit that is taken and given back leaves the pool as it was, for every pool whose
 writer got one: no permit is lost and none is made. -/
 theorem output_stream_release_undoes_acquire (p q : OutputStreamPermits)
     (h : converters.output_stream_permits.OutputStreamPermits.acquire p = ok (q, .Acquired)) :
     converters.output_stream_permits.OutputStreamPermits.release q ⦃ r => r = p ⦄ := by
-  rcases hs : p.stopped with _ | _
-  · by_cases h0 : p.available.val = 0
-    · rw [output_stream_acquire_without_permit_waits p hs h0] at h
-      simp at h
-    · have ha := output_stream_acquire_takes_one_permit p hs (by scalar_tac)
-      rw [h] at ha
-      simp only [WP.spec_ok] at ha
-      obtain ⟨_, hav, hqs⟩ := ha
-      refine WP.spec_mono (output_stream_release_gives_one_permit q hqs (by scalar_tac)) ?_
-      rintro r ⟨hrv, hrs⟩
-      have : r.available = p.available := by scalar_tac
-      cases r; cases p; simp_all
-  · rw [output_stream_acquire_after_stop_is_detached p hs] at h
+  by_cases h0 : p.available.val = 0
+  · rw [output_stream_acquire_without_permit_waits p h0] at h
     simp at h
+  · have ha := output_stream_acquire_takes_one_permit p (by scalar_tac)
+    rw [h] at ha
+    simp only [WP.spec_ok] at ha
+    obtain ⟨_, hav⟩ := ha
+    refine WP.spec_mono (output_stream_release_gives_one_permit q (by scalar_tac)) ?_
+    intro r hrv
+    have : r.available = p.available := by scalar_tac
+    cases r; cases p; simp_all
 
 -- ============================================================================
 -- Compression (`io_compression.qnt`, #1900 stage 10B-2)

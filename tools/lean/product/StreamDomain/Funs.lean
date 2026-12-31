@@ -1714,56 +1714,40 @@ def compression.zstd_parameter_bounds.ZstdParameterBounds.decompression_valid
   else ok false
 
 /-- [fraktor_stream_domain::converters::output_stream_permits::{fraktor_stream_domain::converters::output_stream_permits::OutputStreamPermits}::new]:
-    Source: 'crates/stream/domain/src/converters/output_stream_permits.rs', lines 33:2-35:3
+    Source: 'crates/stream/domain/src/converters/output_stream_permits.rs', lines 32:2-34:3
     Visibility: public -/
 def converters.output_stream_permits.OutputStreamPermits.new
   (max_buffer : Std.Usize) :
   Result converters.output_stream_permits.OutputStreamPermits
   := do
-  ok { available := max_buffer, stopped := false }
+  ok { available := max_buffer }
 
 /-- [fraktor_stream_domain::converters::output_stream_permits::{fraktor_stream_domain::converters::output_stream_permits::OutputStreamPermits}::acquire]:
-    Source: 'crates/stream/domain/src/converters/output_stream_permits.rs', lines 40:2-48:3
+    Source: 'crates/stream/domain/src/converters/output_stream_permits.rs', lines 38:2-43:3
     Visibility: public -/
 def converters.output_stream_permits.OutputStreamPermits.acquire
   (self : converters.output_stream_permits.OutputStreamPermits) :
   Result (converters.output_stream_permits.OutputStreamPermits ×
     converters.permit_acquisition.PermitAcquisition)
   := do
-  if self.stopped
-  then ok (self, converters.permit_acquisition.PermitAcquisition.Detached)
+  if self.available = 0#usize
+  then ok (self, converters.permit_acquisition.PermitAcquisition.Exhausted)
   else
-    if self.available = 0#usize
-    then ok (self, converters.permit_acquisition.PermitAcquisition.Exhausted)
-    else
-      let i ← self.available - 1#usize
-      ok ({ available := i, stopped := false },
-        converters.permit_acquisition.PermitAcquisition.Acquired)
+    let i ← self.available - 1#usize
+    ok ({ available := i },
+      converters.permit_acquisition.PermitAcquisition.Acquired)
 
 /-- [fraktor_stream_domain::converters::output_stream_permits::{fraktor_stream_domain::converters::output_stream_permits::OutputStreamPermits}::release]:
-    Source: 'crates/stream/domain/src/converters/output_stream_permits.rs', lines 53:2-58:3
+    Source: 'crates/stream/domain/src/converters/output_stream_permits.rs', lines 48:2-53:3
     Visibility: public -/
 def converters.output_stream_permits.OutputStreamPermits.release
   (self : converters.output_stream_permits.OutputStreamPermits) :
   Result converters.output_stream_permits.OutputStreamPermits
   := do
-  if self.stopped
+  if self.available = core.num.Usize.MAX
   then ok self
-  else
-    if self.available = core.num.Usize.MAX
-    then ok self
-    else
-      let i ← self.available + 1#usize
-      ok { available := i, stopped := false }
-
-/-- [fraktor_stream_domain::converters::output_stream_permits::{fraktor_stream_domain::converters::output_stream_permits::OutputStreamPermits}::stop]:
-    Source: 'crates/stream/domain/src/converters/output_stream_permits.rs', lines 62:2-64:3
-    Visibility: public -/
-def converters.output_stream_permits.OutputStreamPermits.stop
-  (self : converters.output_stream_permits.OutputStreamPermits) :
-  Result converters.output_stream_permits.OutputStreamPermits
-  := do
-  ok { self with stopped := true }
+  else let i ← self.available + 1#usize
+       ok { available := i }
 
 /-- [fraktor_stream_domain::converters::read_request::{fraktor_stream_domain::converters::read_request::ReadRequest}::new]:
     Source: 'crates/stream/domain/src/converters/read_request.rs', lines 33:2-35:3

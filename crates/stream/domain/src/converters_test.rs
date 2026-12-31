@@ -33,16 +33,6 @@ fn an_empty_pool_gives_its_first_permit_after_a_release() {
 }
 
 #[test]
-fn a_stopped_stage_gives_no_permit_and_takes_none_back() {
-  for available in [0, 1, usize::MAX] {
-    let stopped = OutputStreamPermits::new(available).stop();
-    assert_eq!(stopped.acquire(), (stopped, PermitAcquisition::Detached));
-    assert_eq!(stopped.release(), stopped);
-    assert_eq!(stopped.stop(), stopped);
-  }
-}
-
-#[test]
 fn a_release_at_the_maximum_does_not_overflow() {
   let full = OutputStreamPermits::new(usize::MAX);
   assert_eq!(full.release(), full);

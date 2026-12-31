@@ -18,48 +18,37 @@
 
 use super::PermitAcquisition;
 
-/// The free permits of the `Semaphore` that `asOutputStream`'s writer and its stage share, and
-/// whether the stage has stopped.
+/// The free permits of the `Semaphore` that `asOutputStream`'s writer and its stage share. It does not
+/// know whether the stage still runs (`OutputStreamSourceStage.scala:48-53`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OutputStreamPermits {
   available: usize,
-  stopped: bool,
 }
 
 impl OutputStreamPermits {
-  /// The permits of a running stage whose buffer holds `max_buffer` chunks
+  /// The permits of a stage whose buffer holds `max_buffer` chunks
   /// (`OutputStreamSourceStage.scala:53`).
   #[must_use]
   pub const fn new(max_buffer: usize) -> Self {
-    Self { available: max_buffer, stopped: false }
+    Self { available: max_buffer }
   }
 
-  /// Asks for one permit (`tryAcquire`, `OutputStreamSourceStage.scala:85`). A stopped stage gives
-  /// none, whatever number is free.
+  /// Asks for one permit (`tryAcquire`, `OutputStreamSourceStage.scala:85`).
   #[must_use]
   pub const fn acquire(self) -> (Self, PermitAcquisition) {
-    if self.stopped {
-      return (self, PermitAcquisition::Detached);
-    }
     if self.available == 0 {
       return (self, PermitAcquisition::Exhausted);
     }
-    (Self { available: self.available - 1, stopped: false }, PermitAcquisition::Acquired)
+    (Self { available: self.available - 1 }, PermitAcquisition::Acquired)
   }
 
   /// Gives one permit back (`semaphore.release()`, `OutputStreamSourceStage.scala:63`). The number
-  /// stays at `usize::MAX` when it is there, and does not change once the stage has stopped.
+  /// stays at `usize::MAX` when it is there.
   #[must_use]
   pub const fn release(self) -> Self {
-    if self.stopped || self.available == usize::MAX {
+    if self.available == usize::MAX {
       return self;
     }
-    Self { available: self.available + 1, stopped: false }
-  }
-
-  /// Marks the stage as stopped.
-  #[must_use]
-  pub const fn stop(self) -> Self {
-    Self { available: self.available, stopped: true }
+    Self { available: self.available + 1 }
   }
 }

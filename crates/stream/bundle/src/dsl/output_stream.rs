@@ -33,6 +33,11 @@ use fraktor_stream_kernel::kernel::{io::output_stream_source::OutputStreamAdapte
 /// Each write acquires a permit from the stage's bounded buffer (blocking up to `write_timeout`)
 /// and waits for the stage to accept the chunk (up to `write_timeout`). Closing the stream
 /// completes the stage once all previously written chunks have been emitted downstream.
+///
+/// The end of the stream, by a cancellation for example, gives no permit back. A write that has no
+/// permit then lasts the whole `write_timeout` and fails with [`TimedOut`](io::ErrorKind::TimedOut),
+/// also when it was waiting before the end. One that gets a permit fails at once with
+/// [`Other`](io::ErrorKind::Other), and uses the permit up (`OutputStreamSourceStage.scala:84-94`).
 pub struct OutputStream {
   adapter: OutputStreamAdapter,
   write_timeout: Duration,
@@ -84,12 +89,10 @@ impl OutputStream {
   fn send_data(&mut self, data: ByteString) -> io::Result<()> {
     let deadline = Instant::now().checked_add(self.write_timeout);
     let waited = StdBlockingWait::until(deadline, |cx| self.adapter.poll_send(cx, &data));
-    let feedback = match waited {
-      | Some(Ok(feedback)) => feedback,
-      | Some(Err(error)) => return Err(io::Error::other(error)),
-      | None => return Err(io::Error::new(io::ErrorKind::TimedOut, "Timed out trying to write data to stream")),
-    };
-    self.wait_feedback(feedback)
+    match waited {
+      | Some(feedback) => self.wait_feedback(feedback),
+      | None => Err(io::Error::new(io::ErrorKind::TimedOut, "Timed out trying to write data to stream")),
+    }
   }
 
   fn wait_feedback(&self, mut feedback: AsyncFeedback) -> io::Result<()> {
