@@ -40,7 +40,7 @@ mod status;
 mod waiting_run;
 
 use alloc::{boxed::Box, vec::Vec};
-use core::{hint, mem};
+use core::hint;
 
 use portable_atomic::{fence, AtomicBool, AtomicUsize, Ordering};
 
@@ -53,7 +53,6 @@ use crate::kernel::{
     pool::{DispatcherPool, ExecutorLink, LazyDispatcherExecutor, PoolAttachment, SecondRefusal},
     RunLimits, SystemMessage,
   },
-  execution_host,
   executor::children::ActorNode,
   message::Envelope,
   sync::{
@@ -65,6 +64,7 @@ use fraktor_actor_domain::executor::CallingThreadLockDecision;
 use fraktor_actor_port::supervision::FailureCatcher;
 
 pub(crate) use acquire_cell::AcquireCell;
+pub(crate) use calling_thread::ResumeGatherGuard;
 pub(crate) use cell::MailboxCell;
 pub(crate) use cell_slot::CellSlot;
 pub(crate) use close_drain::CloseDrain;
@@ -459,35 +459,6 @@ impl<C: MailboxCell> Mailbox<C> {
     Ok(Self::schedule(mailbox))
   }
 
-  /// Runs `work` inside calling-thread enqueue admission, waiting while another
-  /// thread is gathering suspended queues in [`resume`](Self::resume), while
-  /// allowing same-thread reentrant sends both from the resuming context and
-  /// from an already-admitted sender context.
-  pub(super) fn with_calling_enqueue_admission<R>(&self, work: impl FnOnce() -> R) -> R {
-    // The guard below leaves the same queue that it entered.
-    let _in_use = self.hold_queue();
-    let context = self.queue.calling_context_key();
-    if self.queue.is_calling_context_admitted(context) {
-      let _guard = CallingEnqueueGuard::enter(&self.calling_enqueues, &self.queue, context);
-      return work();
-    }
-    loop {
-      let owner = self.resume_owner.load(Ordering::Acquire);
-      if owner != usize::MAX && owner != context {
-        hint::spin_loop();
-        continue;
-      }
-      let guard = CallingEnqueueGuard::enter(&self.calling_enqueues, &self.queue, context);
-      let owner = self.resume_owner.load(Ordering::SeqCst);
-      if owner != usize::MAX && owner != context {
-        drop(guard);
-        hint::spin_loop();
-        continue;
-      }
-      return work();
-    }
-  }
-
   /// Dispatches a calling-thread mailbox on the sending thread, waiting for
   /// `ctd_lock` or any reserved in-flight calling-thread run before returning
   /// (`CallingThreadDispatcher.scala:232-246`, `:286-338`, #2613).
@@ -760,35 +731,6 @@ impl<C: MailboxCell> Mailbox<C> {
     true
   }
 
-  /// Does [`point_and_enqueue_create`](Self::point_and_enqueue_create) for a mailbox that
-  /// runs on this thread. The actor counts as started before its first run, which this
-  /// thread makes at once.
-  ///
-  /// `resume_owner` is held across `point()` + `attach()`, so another thread's send cannot
-  /// overtake gathered startup messages before this starting thread runs them
-  /// (`RepointableActorRef.scala:224-250`, `CallingThreadDispatcher.scala:183-191`,
-  /// `:279-306`, #2908).
-  fn start_on_calling_thread(mailbox: &Arc<Self>) -> bool {
-    let _start_guard = mailbox.hold_calling_start();
-    if mailbox.point() {
-      let start = UnstartOnUnwind(&mailbox.started);
-      if Self::attach(mailbox).is_some() {
-        return false;
-      }
-      mem::forget(start);
-    }
-    true
-  }
-
-  /// Keeps the sends of other threads to a calling-thread mailbox waiting while
-  /// the caller points and attaches it (`RepointableActorRef.scala:224-250`).
-  /// Other mailboxes need no guard.
-  pub(crate) fn hold_calling_start(&self) -> Option<ResumeGatherGuard<'_>> {
-    self
-      .runs_on_calling_thread()
-      .then(|| ResumeGatherGuard::enter(&self.resume_owner, self.queue.calling_context_key()))
-  }
-
   // Pekko makes the actor's cell, and with it `Create`, only now too, and then
   // replays what has waited (`RepointableActorRef.scala:112-142`, `:224-250`).
   // Nobody runs the actor yet and only its parent starts it, or the constructor
@@ -980,128 +922,7 @@ impl<C: MailboxCell> Mailbox<C> {
     self.queue.number_of_messages()
   }
 
-  /// Acquires the actor cell for a run atomically without a lock,
-  /// distinguishing a closed mailbox from an invariant I1 collision.
-  pub(crate) fn acquire_cell_for_run(&self) -> AcquireCell<Seat<C>> {
-    if self.status.is_closed() {
-      return AcquireCell::Closed;
-    }
-    self.cell.acquire()
-  }
-
-  /// Puts the actor into its slot for the first time, before anybody else
-  /// knows the mailbox, or drops it if the mailbox has closed.
-  pub(crate) fn install_cell(&self, cell: C) {
-    self.put_back_cell(Box::new(Seat::new(cell, self.queue.take_consumer())));
-  }
-
-  /// Returns the actor cell to its atomic slot. If the mailbox closed while
-  /// the cell was out, leaves the slot closed, takes what is left in the buffer
-  /// to dead letters, and hands the cell back so the caller drops it.
-  pub(crate) fn release_cell(&self, cell: Box<Seat<C>>) -> Option<Box<Seat<C>>> {
-    let mut seat = self.cell.release(cell)?;
-    self.route_rest(&mut seat);
-    Some(seat)
-  }
-
-  /// Takes what is left in the buffer beside the actor of a closed mailbox to dead
-  /// letters. The close drained the lists alone, because the actor was out: in a run, or
-  /// with somebody who borrowed it (`Mailbox.scala:354-370`).
-  fn route_rest(&self, seat: &mut Seat<C>) {
-    let rest = seat.take_consumer().map(|consumer| consumer.into_rest()).unwrap_or_default();
-    if !rest.is_empty() {
-      execution_host::ignore_unwind(|| seat.route_closed_messages(self, rest));
-    }
-  }
-
-  /// Lends the consumer in `seat` to the mailbox, where a close finds it. A mailbox that
-  /// has closed already leaves it in the seat.
-  fn lend_consumer(&self, seat: &mut Seat<C>) {
-    if let Some(unlent) = seat.take_consumer().and_then(|consumer| self.lent.release(consumer)) {
-      seat.put_consumer(unlent);
-    }
-  }
-
-  /// Takes the consumer back, unless a close has it.
-  fn take_consumer_back(&self, seat: &mut Seat<C>) {
-    if let AcquireCell::Acquired(consumer) = self.lent.acquire() {
-      seat.put_consumer(consumer);
-    }
-  }
-
-  /// Returns whether the actor is in its slot.
-  pub(crate) fn has_cell(&self) -> bool {
-    self.cell.has_cell()
-  }
-
-  /// Puts the actor back after a run, or drops it if the mailbox has closed.
-  pub(crate) fn put_back_cell(&self, cell: Box<Seat<C>>) {
-    drop(self.release_cell(cell));
-  }
-
   pub(crate) fn set_as_idle(&self) {
     self.status.set_as_idle();
-  }
-}
-
-/// Takes the mark of a start back when the start unwinds.
-struct UnstartOnUnwind<'a>(&'a AtomicBool);
-
-impl Drop for UnstartOnUnwind<'_> {
-  fn drop(&mut self) {
-    self.0.store(false, Ordering::Release);
-  }
-}
-
-/// Tracks one calling-thread sender inside `offer_classified` + `is_suspended`,
-/// recording its context so nested reentrant sends on the same thread bypass
-/// waiting on `resume_owner`.
-struct CallingEnqueueGuard<'a> {
-  counter: &'a AtomicUsize,
-  queue: &'a MailboxQueue,
-  context: usize,
-}
-
-impl<'a> CallingEnqueueGuard<'a> {
-  fn enter(counter: &'a AtomicUsize, queue: &'a MailboxQueue, context: usize) -> Self {
-    counter.fetch_add(1, Ordering::SeqCst);
-    queue.enter_calling_admission(context);
-    Self { counter, queue, context }
-  }
-}
-
-impl Drop for CallingEnqueueGuard<'_> {
-  fn drop(&mut self) {
-    self.queue.leave_calling_admission(self.context);
-    self.counter.fetch_sub(1, Ordering::Release);
-  }
-}
-
-/// Announces that `owner` is gathering suspended or starting queues in
-/// `Mailbox::resume` / `Mailbox::point_and_enqueue_create`, giving the slot up
-/// on return or unwind unless an outer guard of the same owner still holds it.
-pub(crate) struct ResumeGatherGuard<'a> {
-  slot: &'a AtomicUsize,
-  owner: usize,
-  is_nested: bool,
-}
-
-impl<'a> ResumeGatherGuard<'a> {
-  fn enter(slot: &'a AtomicUsize, owner: usize) -> Self {
-    let is_nested = slot.swap(owner, Ordering::SeqCst) == owner;
-    Self { slot, owner, is_nested }
-  }
-}
-
-impl Drop for ResumeGatherGuard<'_> {
-  fn drop(&mut self) {
-    // A run handed to another context may resume the actor while the starting
-    // context still holds the slot. Clear only an own entry, so that no guard
-    // brings back an owner that has already left. The entry of another owner stays.
-    if !self.is_nested {
-      match self.slot.compare_exchange(self.owner, usize::MAX, Ordering::SeqCst, Ordering::SeqCst) {
-        | Ok(_) | Err(_) => {},
-      }
-    }
   }
 }
