@@ -40,6 +40,18 @@ Summary of porting rules grounded in Apache Pekko v2.0.0 test specs. For detaile
 - Prefer virtual time over `port` traits instead of real-time sleeps; when real-time waits are unavoidable, apply `FRAKTOR_TEST_TIME_FACTOR`.
 - Tests must exercise production APIs rather than re-implementing behavior inside private test doubles.
 
+## New Kernel Types
+
+When a PR adds a non-test type under `crates/*/kernel/src/`, its description must answer this question for each type: **which runtime concern does the type depend on?** The runtime concerns are:
+
+- [ ] shared mutable state
+- [ ] interior mutability (`Cell`, `RefCell`, locks, atomics)
+- [ ] trait objects
+- [ ] a port for the clock, random numbers, or I/O
+- [ ] a handle of an actor or an execution host (`ActorRef`, `ActorContext`)
+
+If the type depends on none of them and carries an invariant or a pure decision, place it in `crates/<group>/domain` with Lean 4 proofs instead. See [Domain object placement](porting-and-design.md#6-module-structure-naming-boundaries-and-structural-rules) (#3844).
+
 ## Equivalence Review Criteria
 
 When reviewing ported tests and implementations against Apache Pekko v2.0.0, verify four dimensions with explicit upstream `file:line` citations (or [coding-rules.md](coding-rules.md) citations for design principles):
