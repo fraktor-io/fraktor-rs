@@ -1,0 +1,452 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! An actor on a thread pool that ends an incarnation while its timers, its stash and the
+//! failures it recorded for its children hold values whose `Drop` panics (#3871).
+//!
+//! The system does not end the process on a fatal error, so that a panic that escapes shows as
+//! an actor that nobody hears of again instead of ending the test binary.
+
+use std::any::Any;
+use std::fmt;
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
+use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::{configuration::FatalErrorSettings, ActorSystem};
+use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, Directive, FailureCause, SupervisorStrategy};
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, PoisonPill, Props, Terminated};
+use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use serde::Deserialize;
+
+use super::stuck_scheduler::CANCEL_PANIC;
+
+/// How long the test waits for the system.
+const LIMIT: Duration = Duration::from_secs(10);
+/// The delay of a timer that never fires.
+const NEVER: Duration = Duration::from_secs(3600);
+/// The name of the child that the target restarts. It stops the others.
+const RESTARTED: &str = "restarted";
+/// A second value that panics while the first one unwinds would abort the process.
+const VALUES: usize = 2;
+
+/// Where an incarnation keeps a value until it ends.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(tag = "tag")]
+pub(crate) enum Holder {
+  /// Timers that run when the incarnation ends.
+  Timers,
+  /// Timers that the last hook of the incarnation starts.
+  LateTimers,
+  Stash,
+  ChildFailures,
+  /// The message that fails the incarnation. It is one value.
+  FailedMessage,
+}
+
+/// How the incarnation ends.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(tag = "tag")]
+pub(crate) enum Ending {
+  Stop,
+  Restart,
+  /// `pre_start` fails, and the supervisor starts the actor again.
+  FailedStart,
+}
+
+#[derive(Default)]
+struct Journal {
+  entries: Mutex<Vec<String>>,
+  changed: Condvar,
+}
+
+impl Journal {
+  fn note(&self, entry: String) {
+    self.entries.lock().expect("no panic holds the journal").push(entry);
+    self.changed.notify_all();
+  }
+
+  fn count(&self, entry: &str) -> usize {
+    self.entries.lock().expect("no panic holds the journal").iter().filter(|noted| *noted == entry).count()
+  }
+
+  fn wait_for(&self, entry: &str, times: usize) {
+    let entries = self.entries.lock().expect("no panic holds the journal");
+    let limit = TestTimeFactor::from_env().dilated(LIMIT);
+    let is_missing = |entries: &mut Vec<String>| entries.iter().filter(|noted| *noted == entry).count() < times;
+    let (entries, waited) = self.changed.wait_timeout_while(entries, limit, is_missing).expect("wait for the system");
+    assert!(!waited.timed_out(), "`{entry}` did not happen {times} times; the system did {entries:?}");
+  }
+}
+
+/// Notes each `Error` that tells of a panic of the user, with the path of its source.
+impl EventSink for Journal {
+  fn publish(&self, event: &dyn LogEvent) {
+    let text = event.message().unwrap_or_default();
+    if event.level() == LogLevel::Error && text.contains("panics (expected)") {
+      self.note(format!("{}: {text}", event.log_source()));
+    }
+  }
+
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
+    self
+  }
+}
+
+/// A value of the user. Its drop panics, whoever drops it.
+struct Frail {
+  holder: Holder,
+  journal: Arc<Journal>,
+}
+
+impl Drop for Frail {
+  fn drop(&mut self) {
+    self.journal.note(format!("dropped {:?}", self.holder));
+    panic!("{}", drop_panic(self.holder));
+  }
+}
+
+impl fmt::Debug for Frail {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "a value of {:?}", self.holder)
+  }
+}
+
+impl fmt::Display for Frail {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fmt::Debug::fmt(self, f)
+  }
+}
+
+fn drop_panic(holder: Holder) -> String {
+  format!("the drop of a value of {holder:?} panics (expected)")
+}
+
+struct Hold(Holder);
+/// Fails the target, which keeps the message for its last hook.
+struct Fail(Option<Frail>);
+struct Ping;
+/// Makes a child fail twice, which goes on both times.
+struct ReplaceChildFailure;
+/// Makes a child fail with the value.
+struct FailWith(Mutex<Option<Frail>>);
+
+struct Child;
+
+impl Actor for Child {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let failure = message.downcast_ref::<FailWith>().and_then(|FailWith(value)| value.lock().unwrap().take());
+    failure.map_or(Ok(()), |value| Err(ActorError::custom(value)))
+  }
+}
+
+/// The actor whose incarnation ends. Its hooks leave the stash alone, which the default ones
+/// would put back into the mailbox (`Stash.scala:88-101`).
+struct Target {
+  ending: Ending,
+  journal: Arc<Journal>,
+  starts_late_timers: bool,
+}
+
+impl Target {
+  fn value(&self, holder: Holder) -> Frail {
+    Frail { holder, journal: Arc::clone(&self.journal) }
+  }
+
+  fn fail_child(&self, child: &ActorRef) {
+    child.tell(FailWith(Mutex::new(Some(self.value(Holder::ChildFailures)))), child.no_sender());
+  }
+
+  fn start_timers(&self, context: &mut ActorContext<'_>, holder: Holder) -> Result<(), ActorError> {
+    for number in 0..VALUES {
+      let message = Message::new(self.value(holder));
+      context.timers().start_single_timer(&format!("{holder:?}-{number}"), message, NEVER)?;
+    }
+    Ok(())
+  }
+
+  fn run_last_hook(&self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    if self.starts_late_timers {
+      self.start_timers(context, Holder::LateTimers)?;
+    }
+    self.journal.note(String::from("last hook"));
+    Ok(())
+  }
+}
+
+impl Actor for Target {
+  /// Keeps the failure of a child, as the typed adapter does (`ActorAdapter.scala:236-277`).
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    SupervisorStrategy::stopping_strategy_with_fn(
+      |_, child, cause| {
+        let directive = if child.path().name() == RESTARTED { Directive::Restart } else { Directive::Stop };
+        (directive, Some(cause.clone()))
+      },
+      |_| false,
+    )
+  }
+
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let is_first = self.journal.count("started") == 0;
+    self.journal.note(String::from("started"));
+    if is_first && self.ending == Ending::FailedStart {
+      self.start_timers(context, Holder::Timers)?;
+      return Err(ActorError::message("the start fails (expected)"));
+    }
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<Frail>() {
+      context.stash()?;
+      self.journal.note(String::from("stashed"));
+    } else if message.is::<Terminated>() {
+      self.journal.note(String::from("child ended"));
+    } else if message.is::<Ping>() {
+      self.journal.note(format!("ping after {} starts", self.journal.count("started")));
+    } else if let Some(Fail(value)) = message.downcast_ref::<Fail>() {
+      return Err(ActorError::message(format!("the target fails with {value:?} (expected)")));
+    } else if message.is::<ReplaceChildFailure>() {
+      let child = context.actor_of(Props::new(|| Child), RESTARTED).expect("a free name");
+      self.fail_child(&child);
+      self.fail_child(&child);
+    } else if let Some(Hold(holder)) = message.downcast_ref::<Hold>() {
+      match holder {
+        | Holder::Timers => self.start_timers(context, Holder::Timers)?,
+        | Holder::LateTimers => self.starts_late_timers = true,
+        | Holder::Stash => {
+          let own = context.self_ref();
+          (0..VALUES).for_each(|_| own.tell(self.value(Holder::Stash), own.no_sender()));
+        },
+        | Holder::ChildFailures => {
+          for _ in 0..VALUES {
+            let child = context.actor_of_anonymous(Props::new(|| Child));
+            context.watch(&child)?;
+            self.fail_child(&child);
+          }
+        },
+        | Holder::FailedMessage => {},
+      }
+    }
+    Ok(())
+  }
+
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.run_last_hook(context)
+  }
+
+  fn pre_restart(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    self.run_last_hook(context)
+  }
+}
+
+/// Stops or restarts the target that fails, also when its start failed, and hears of its end.
+struct Parent(Arc<Journal>, Ending);
+
+impl Actor for Parent {
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    match self.1 {
+      | Ending::Stop => SupervisorStrategy::stopping_strategy(),
+      | _ => SupervisorStrategy::one_for_one_restarting_initialization_failures(3),
+    }
+    .with_logging_enabled(false)
+  }
+
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let Self(journal, ending) = self;
+    let (journal, ending) = (Arc::clone(journal), *ending);
+    let target = context
+      .actor_of(
+        Props::new(move || Target { ending, journal: Arc::clone(&journal), starts_late_timers: false }),
+        "target",
+      )
+      .expect("a free name");
+    context.watch(&target)?;
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<Terminated>() {
+      self.0.note(String::from("parent told"));
+    }
+    Ok(())
+  }
+}
+
+/// Another actor, which watches the target and answers a ping.
+struct Watcher(Arc<Journal>, ActorRef);
+
+impl Actor for Watcher {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.watch(&self.1)?;
+    self.0.note(String::from("watching"));
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.0.note(String::from(if message.is::<Terminated>() { "watcher told" } else { "watcher answered" }));
+    Ok(())
+  }
+}
+
+/// A system with the target, whose first incarnation ends as [`Ending`] says.
+pub(crate) struct Incarnation {
+  system: ActorSystem,
+  target: ActorRef,
+  watcher: ActorRef,
+  journal: Arc<Journal>,
+  ending: Ending,
+  fails_with_a_value: bool,
+}
+
+impl Incarnation {
+  /// Starts the target, on `scheduler` or else on the default one. A failed start ends its first incarnation in this call.
+  pub(crate) fn start(ending: Ending, scheduler: Option<SchedulerSetup>) -> Self {
+    let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
+    let mut setup = ActorSystemSetup::empty()
+      .with_setup(std_dispatcher_prerequisites())
+      .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+      .with_setup(FatalErrorSettings::new(false));
+    if let Some(scheduler) = scheduler {
+      setup = setup.with_setup(scheduler);
+    }
+    let mut system = ActorSystem::with_setup("EndedIncarnation", Arc::new(ChannelBoundary::new()), setup);
+    let journal = Arc::new(Journal::default());
+    system.set_event_sink(Arc::clone(&journal) as Arc<dyn EventSink>);
+    let parent = {
+      let journal = Arc::clone(&journal);
+      let props = Props::new(move || Parent(Arc::clone(&journal), ending));
+      system.actor_of_named(props, "parent").expect("a free name")
+    };
+    journal.wait_for("started", 1);
+    let path = ActorPath::from_string(&format!("{}/target", parent.path())).expect("a valid path");
+    let target = system.resolve_actor_ref(&path);
+    let watcher = {
+      let (journal, target) = (Arc::clone(&journal), target.clone());
+      system.actor_of(Props::new(move || Watcher(Arc::clone(&journal), target.clone())))
+    };
+    journal.wait_for("watching", 1);
+    let incarnation = Self { system, target, watcher, journal, ending, fails_with_a_value: false };
+    if ending == Ending::FailedStart {
+      incarnation.await_next_incarnation();
+    }
+    incarnation
+  }
+
+  /// Gives the target two values to keep in `holder`, or lets [`end`](Self::end) fail it with one.
+  pub(crate) fn hold(&mut self, holder: Holder) {
+    if holder == Holder::FailedMessage {
+      self.fails_with_a_value = true;
+      return;
+    }
+    self.target.tell(Hold(holder), self.target.no_sender());
+    // The next message arrives behind `Hold`, and behind what it sent.
+    let kept = match holder {
+      | Holder::Stash => "stashed",
+      | Holder::ChildFailures => "child ended",
+      | _ => return,
+    };
+    self.journal.wait_for(kept, VALUES);
+  }
+
+  /// Records the failure of a child, and then another one of the same child in its place.
+  pub(crate) fn replace_child_failure(&self) {
+    self.target.tell(ReplaceChildFailure, self.target.no_sender());
+    self.journal.wait_for(&self.error_of(&drop_panic(Holder::ChildFailures)), 1);
+    self.target.tell(Ping, self.target.no_sender());
+    self.journal.wait_for("ping after 1 starts", 1);
+  }
+
+  /// Ends the incarnation, and waits until everybody who has to hear of it did.
+  pub(crate) fn end(&self) {
+    if self.ending == Ending::Stop && !self.fails_with_a_value {
+      self.target.tell(PoisonPill, self.target.no_sender());
+    } else {
+      let value =
+        self.fails_with_a_value.then(|| Frail { holder: Holder::FailedMessage, journal: Arc::clone(&self.journal) });
+      self.target.tell(Fail(value), self.target.no_sender());
+    }
+    if self.ending == Ending::Stop {
+      self.journal.wait_for("parent told", 1);
+      self.journal.wait_for("watcher told", 1);
+    } else {
+      self.await_next_incarnation();
+    }
+  }
+
+  fn await_next_incarnation(&self) {
+    self.target.tell(Ping, self.target.no_sender());
+    self.journal.wait_for("ping after 2 starts", 1);
+  }
+
+  /// Returns how many values of `holder` are gone.
+  pub(crate) fn dropped(&self, holder: Holder) -> usize {
+    self.journal.count(&format!("dropped {holder:?}"))
+  }
+
+  /// Returns how many `Error`s of the target tell of the drop of a value of `holder`.
+  pub(crate) fn errors(&self, holder: Holder) -> usize {
+    self.journal.count(&self.error_of(&drop_panic(holder)))
+  }
+
+  /// Returns how many `Error`s of the target tell of a task that could not be cancelled.
+  pub(crate) fn cancel_errors(&self) -> usize {
+    self.journal.count(&self.error_of(CANCEL_PANIC))
+  }
+
+  fn error_of(&self, panic: &str) -> String {
+    format!("{}: {panic}", self.target.path())
+  }
+
+  /// Returns how often the last hook of the incarnation ran to its end.
+  pub(crate) fn last_hooks(&self) -> usize {
+    self.journal.count("last hook")
+  }
+
+  pub(crate) fn parent_is_told(&self) -> bool {
+    self.journal.count("parent told") > 0
+  }
+
+  pub(crate) fn watcher_is_told(&self) -> bool {
+    self.journal.count("watcher told") > 0
+  }
+
+  /// Returns whether the target has a second incarnation that handles messages.
+  pub(crate) fn runs_again(&self) -> bool {
+    self.journal.count("ping after 2 starts") > 0
+  }
+
+  /// Returns whether the other actors of the system still run.
+  pub(crate) fn others_run(&self) -> bool {
+    let answers = self.journal.count("watcher answered");
+    self.watcher.tell(Ping, self.watcher.no_sender());
+    self.journal.wait_for("watcher answered", answers + 1);
+    !self.system.is_terminated()
+  }
+}

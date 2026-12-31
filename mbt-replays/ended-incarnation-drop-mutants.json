@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
+  "source": "crates/actor/bundle/tests/ended_incarnation_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "ended_incarnation_drop_mbt_test",
+  "test": "ended_incarnation_drop_rejects_each_mutant",
+  "job": "quint",
+  "step": "Ended incarnation drop MBT"
+}

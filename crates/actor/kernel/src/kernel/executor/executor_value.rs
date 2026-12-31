@@ -3534,9 +3534,8 @@ impl SharedTables {
   fn create_now(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, entry_is_new: bool) {
     let self_ref = cell.self_ref();
     let mut stack = cell.take_stack();
+    self.end_incarnation(cell, &self_ref);
     let mut local = cell.take_local_state();
-    local.reset_incarnation();
-    local.stash.clear();
     let frame = cell.enter_hook_frame();
     let dead_letters = self.dead_letters();
     let creation_failure = cell.take_creation_failure();
@@ -3564,20 +3563,20 @@ impl SharedTables {
         | Err(message) => {
           let has_catcher = self.has_failure_catcher();
           if has_catcher {
-            cell.local.reset_incarnation();
+            self.end_incarnation(cell, &self_ref);
             self.clear_receive_timeout(cell);
             cell.record_start_failure();
             let failure = Failure::of_start(self_ref, wrapper, ActorError::message(message));
             self.handle_invoke_failure(cell, mailbox, failure, &[]);
           } else {
-            cell.local.reset_incarnation();
+            self.end_incarnation(cell, &self_ref);
             panic!("{message}");
           }
         },
       },
       | HookOutcome::Failed(failure) => {
         let ActorHookFailure { message, cause_type, cause, .. } = *failure;
-        cell.local.reset_incarnation();
+        self.end_incarnation(cell, &self_ref);
         self.clear_receive_timeout(cell);
         cell.record_start_failure();
         // A catcher that keeps no payload still gives its name and its text.
@@ -4217,15 +4216,70 @@ impl SharedTables {
     // Without a catcher `post_stop` unwinds out of here, and the fields are still in the cell.
     let clearing = ClearOnExit(cell);
     let cell = &mut *clearing.0;
-    let (ran, post_stop_stack) =
-      cell.run_post_stop_hook(self, hook_sender, self.raw_failure_catcher(), Some(&self.failure_descriptions));
-    if let HookOutcome::Failed(failure) = ran {
-      let ActorHookFailure { message, cause_type, cause, .. } = *failure;
-      self.publish_cell_failure(&self_ref, cause_type, message.as_deref(), cause.map(ErrorCause::from_actor_error));
-    }
+    let (ran, post_stop_stack) = match self.end_timers(&self_ref, &mut cell.local) {
+      | HookOutcome::Completed => {
+        cell.run_post_stop_hook(self, hook_sender, self.raw_failure_catcher(), Some(&self.failure_descriptions))
+      },
+      | failed => (failed, BehaviorStack::new()),
+    };
+    self.publish_hook_failure(&self_ref, ran);
     self.clear_cell_for_termination(cell, &self_ref, post_stop_stack);
     drop(clearing);
     drop(frame);
+  }
+
+  /// Cancels the timers of `target` in `local`, and drops their messages. The last hook of an
+  /// incarnation runs only behind [`HookOutcome::Completed`].
+  ///
+  /// `Timers` cancels them in the same `try` as the hook (`Timers.scala:41-48`), so a task that
+  /// panics as it is cancelled takes the place of the hook. A message that panics as it is
+  /// dropped does not: no hook of Pekko waits for a message to be freed.
+  fn end_timers(&self, target: &ActorRef, local: &mut CellLocalState) -> HookOutcome {
+    let Some(timers) = local.timers.as_mut() else {
+      return HookOutcome::Completed;
+    };
+    let cancelled = self.run_actor_hook(|| {
+      timers.cancel_tasks();
+      Ok(())
+    });
+    self.drop_values(target, timers.take_timers());
+    cancelled
+  }
+
+  /// Ends the incarnation of `cell`, the actor `target`: cancels its timers, and drops what
+  /// it leaves behind. The garbage collector does that in Pekko, where it fails nobody. So a
+  /// panic is published, and the start or the restart goes on (#3871).
+  fn end_incarnation(&self, cell: &mut ActorCell, target: &ActorRef) {
+    let frame = cell.enter_hook_frame();
+    let cancelled = self.end_timers(target, &mut cell.local);
+    self.publish_hook_failure(target, cancelled);
+    let (child_failures, stash) = cell.local.reset_incarnation();
+    self.drop_values(target, child_failures);
+    self.drop_values(target, stash);
+    drop(frame);
+  }
+
+  /// Drops the message whose handling failed, with the incarnation of `cell` that it failed.
+  fn release_failed_message(&self, cell: &mut ActorCell, target: &ActorRef) {
+    let Some(failed) = cell.take_failed_message() else { return };
+    let frame = cell.enter_hook_frame();
+    self.drop_termination_field(target, Some(failed));
+    drop(frame);
+  }
+
+  /// Drops `values` that `target` kept, each one under the catcher on its own: a second panic
+  /// during the unwind of the first one would end the process.
+  fn drop_values<T>(&self, target: &ActorRef, values: impl IntoIterator<Item = T>) {
+    execution_host::drop_each_with(values, |value| self.drop_termination_field(target, Some(value)));
+  }
+
+  /// Publishes how a last hook, or the drop of a value, failed `target`
+  /// (`dungeon/FaultHandling.scala:254-257`).
+  fn publish_hook_failure(&self, target: &ActorRef, outcome: HookOutcome) {
+    if let HookOutcome::Failed(failure) = outcome {
+      let ActorHookFailure { message, cause_type, cause, .. } = *failure;
+      self.publish_cell_failure(target, cause_type, message.as_deref(), cause.map(ErrorCause::from_actor_error));
+    }
   }
 
   /// Drops one termination-cleared value under the system's failure catcher,
@@ -4244,10 +4298,7 @@ impl SharedTables {
       step();
       Ok(())
     });
-    if let HookOutcome::Failed(failure) = outcome {
-      let ActorHookFailure { message, cause_type, cause, .. } = *failure;
-      self.publish_cell_failure(self_ref, cause_type, message.as_deref(), cause.map(ErrorCause::from_actor_error));
-    }
+    self.publish_hook_failure(self_ref, outcome);
   }
 
   /// Drops the frames of `stack` one by one, the head first, each under the
@@ -4287,12 +4338,15 @@ impl SharedTables {
   /// panicking destructor on a catcherless host still clears every remaining
   /// field before unwinding into [`FinishTerminateCleanup`].
   ///
-  /// The failures that the actor recorded for its children, which are the
-  /// user's error values (`ActorAdapter.scala:83`), go first. When one of them
-  /// unwinds, the five fields are still in the cell for the guard of
-  /// [`run_post_stop`](Self::run_post_stop).
+  /// The timers that `post_stop` has started, and the failures that the actor
+  /// recorded for its children, which are the user's error values
+  /// (`ActorAdapter.scala:83`), go first, with the messages that the actor is
+  /// done with. When one of them unwinds, the five fields are still in the cell
+  /// for the guard of [`run_post_stop`](Self::run_post_stop).
   fn clear_cell_for_termination(&self, cell: &mut ActorCell, self_ref: &ActorRef, post_stop_stack: BehaviorStack) {
-    self.drop_termination_field(self_ref, cell.local.child_failures.take());
+    let cancelled = self.end_timers(self_ref, &mut cell.local);
+    self.publish_hook_failure(self_ref, cancelled);
+    self.drop_values(self_ref, cell.local.take_child_failures());
     self.drop_discarded_messages(self_ref, &mut cell.local);
     let (behavior, stack, props, stash, failed_message) = cell.take_termination_values();
     let mut stack = Some(stack);
@@ -4343,7 +4397,7 @@ impl SharedTables {
       },
     );
     execution_host::settle_unwind(
-      || self.drop_termination_field(self_ref, stash.take()),
+      || self.drop_values(self_ref, stash.take().into_iter().flatten()),
       || {
         execution_host::ignore_unwind(|| drop(failed_message.take()));
       },
@@ -4395,7 +4449,7 @@ impl SharedTables {
     };
     // Any stash the actor chose to keep was returned to the mailbox by
     // `post_stop_with_context` (`Stash.scala:99-101`); discard anything left.
-    drop(cell.take_stash());
+    self.drop_values(&target, cell.take_stash());
     let drain = mailbox.close();
     let runs = self.manual.take_runs_of(&mailbox);
     drop(runs);
@@ -5803,7 +5857,8 @@ impl SharedTables {
     match self.choose_decision(supervision_context, &failure, &inputs) {
       | Decision::Apply(directive, recorded_failure, strategy, all_for_one) => {
         if let Some(recorded_cause) = recorded_failure {
-          cell.local.record_child_failure(failure.child.clone(), recorded_cause);
+          let replaced = cell.local.record_child_failure(failure.child.clone(), recorded_cause);
+          self.drop_values(&self_ref, replaced);
         }
         if Self::same_watch_target(&self_ref, &self.root_guardian) && matches!(directive, Directive::Stop) {
           if Self::same_watch_target(&failure.child, &self.system_guardian)
@@ -6194,8 +6249,8 @@ impl SharedTables {
 
   /// Retries the start of `cell`, which has no instance (Pekko's `faultCreate`).
   fn fault_create(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) {
-    cell.local.reset_incarnation();
     let self_ref = cell.self_ref();
+    self.end_incarnation(cell, &self_ref);
     if self.stop_children_and_wait(&self_ref, WaitReason::Creation) {
       return;
     }
@@ -6240,18 +6295,24 @@ impl SharedTables {
     let reason = Self::restart_reason(&target, &cause);
     let mut old_stack = cell.take_stack();
     let mut local = cell.take_local_state();
-    local.cancel_all_timers();
     let frame = cell.enter_hook_frame();
     let hook_sender = cell.failed_sender().unwrap_or_else(|| self.dead_letters());
-    let failed_message = cell.failed_message();
-    let failed_current = cell.failed_current_message();
     let pre_restart_failed = if cell.is_failed_fatally() {
+      let cancelled = self.end_timers(&target, &mut local);
+      self.publish_hook_failure(&target, cancelled);
       HookOutcome::Completed
     } else {
-      let mut context =
-        ActorContext::with_current_message(&target, hook_sender, self, &mut old_stack, &mut local, failed_current);
-      let outcome = self.run_actor_hook(|| cell.pre_restart(&mut context, &reason, failed_message.as_ref()));
-      local.stash.clear();
+      let failed_message = cell.failed_message();
+      let failed_current = cell.failed_current_message();
+      let outcome = match self.end_timers(&target, &mut local) {
+        | HookOutcome::Completed => {
+          let mut context =
+            ActorContext::with_current_message(&target, hook_sender, self, &mut old_stack, &mut local, failed_current);
+          self.run_actor_hook(|| cell.pre_restart(&mut context, &reason, failed_message.as_ref()))
+        },
+        | failed => failed,
+      };
+      self.drop_values(&target, local.take_stash());
       outcome
     };
     self.drop_discarded_messages(&target, &mut local);
@@ -6283,7 +6344,7 @@ impl SharedTables {
       // (dungeon/FaultHandling.scala:105-108).
       self.publish_as_cell(event);
     }
-    cell.set_failed_message(None);
+    self.release_failed_message(cell, &target);
     if !mailbox.is_suspended() {
       // `clearActorFields` empties the behaviour stack (`ActorCell.scala:737-740`).
       self.drop_behavior_stack(&target, old_stack);
@@ -6337,9 +6398,8 @@ impl SharedTables {
     self.resume_mailbox(&target);
     cell.set_perpetrator(None);
     let old_stack = cell.take_stack();
+    self.end_incarnation(cell, &target);
     let mut local = cell.take_local_state();
-    local.reset_incarnation();
-    local.stash.clear();
     let mut stack = BehaviorStack::new();
     let frame = cell.enter_hook_frame();
     let dead_letters = self.dead_letters();
@@ -6366,7 +6426,7 @@ impl SharedTables {
           let has_catcher = self.has_failure_catcher();
           if has_catcher {
             cell.mark_failed_fatally();
-            cell.set_failed_message(None);
+            self.release_failed_message(cell, &target);
             self.drop_behavior_stack(&target, cell.take_stack());
             let failure = Failure {
               child: target.clone(),
@@ -6389,7 +6449,7 @@ impl SharedTables {
       | HookOutcome::Failed(failure) => {
         let ActorHookFailure { message, cause_type, cause: restart_cause, .. } = *failure;
         cell.mark_failed_fatally();
-        cell.set_failed_message(None);
+        self.release_failed_message(cell, &target);
         self.drop_behavior_stack(&target, cell.take_stack());
         let failure = Failure {
           child: target.clone(),

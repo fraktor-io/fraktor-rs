@@ -1,0 +1,18 @@
+{
+  "issue": 3871,
+  "behavior": "An actor that ends an incarnation drops its timers, its stash, the failures it recorded for its children and the message that failed it under the failure catcher. A value that panics as it is dropped publishes an Error of the actor. A stop still tells the parent and the watchers, and a restart or a failed start still installs the next instance (Pekko v2.0.0 Timers.scala:41-49, dungeon/FaultHandling.scala:92-118,247-276)",
+  "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
+  "module": "ended_incarnation_drop_boundary",
+  "run": "stopDropsTimersUnderCatcherTest",
+  "replay": "ended-incarnation-drop",
+  "evidence": {
+    "operation": "An actor on a ForkJoinExecutorFactory with two threads keeps two values whose Drop panics in its timers, in the timers of its last hook, in its stash, or as failures of its children, or fails with a message whose Drop panics. It stops, restarts, or fails its start. A second scheduler panics as a task is cancelled",
+    "observation": "Every value is dropped once with an Error of its own, the last hook runs unless a task fails to cancel, the parent and a watcher receive Terminated or the next instance handles messages, and the other actors go on. The nine broken models differ at their own action in the drops, the errors, the hook, the notices or the next instance",
+    "pending": {
+      "quint": "Locally, quint test passes all 13 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, ended_incarnation_drop_matches_quint_spec passes, and its walks end with every pair of an ending and a holder. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, ended_incarnation_drop_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at af0a743ae0, 11 of the 13 regression tests of ended_incarnation_drop_mbt_test end their process with SIGABRT, and the tests of the failed message and of a replaced child failure fail their assertions. The URL of a CI job is not available for that state."
+    }
+  }
+}

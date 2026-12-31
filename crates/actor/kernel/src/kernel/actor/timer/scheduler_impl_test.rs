@@ -35,6 +35,7 @@ use crate::kernel::tests::ChannelBoundary;
 
 use crate::kernel::actor::scheduler::FnSchedulerTask;
 use core::mem;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum RecordedKind {
   Once { delay: Duration },
@@ -53,11 +54,25 @@ struct RecordedSchedule {
 struct MockScheduler {
   records: Mutex<Vec<RecordedSchedule>>,
   next_error: Mutex<Option<ScheduleError>>,
+  /// Whether its tasks panic as they are cancelled.
+  is_stuck: bool,
+}
+
+struct StuckTask;
+
+impl Cancellable for StuckTask {
+  fn cancel(&self) -> bool {
+    panic!("the cancel of a task panics (expected)");
+  }
+
+  fn is_cancelled(&self) -> bool {
+    false
+  }
 }
 
 impl MockScheduler {
   fn new() -> Self {
-    Self { records: Mutex::new(Vec::new()), next_error: Mutex::new(None) }
+    Self { records: Mutex::new(Vec::new()), next_error: Mutex::new(None), is_stuck: false }
   }
 
   fn fail_next(&self, error: ScheduleError) {
@@ -78,6 +93,9 @@ impl MockScheduler {
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
     if let Some(error) = self.next_error.lock().take() {
       return Err(error);
+    }
+    if self.is_stuck {
+      return Ok(Arc::new(StuckTask));
     }
     let receiver_for_task = receiver.clone();
     let message_for_task = message.clone();
@@ -406,6 +424,58 @@ fn cancel_all_and_drop_cancel_every_active_timer() {
   assert_eq!(dropped_batch.len(), 2);
   assert!(dropped_batch[0].handle.is_cancelled());
   assert!(dropped_batch[1].handle.is_cancelled());
+}
+
+/// A message whose drop panics.
+struct Frail(Arc<Mutex<usize>>);
+
+impl Drop for Frail {
+  fn drop(&mut self) {
+    *self.0.lock() += 1;
+    panic!("the drop of a message panics (expected)");
+  }
+}
+
+/// Three timers of `mock` with a [`Frail`] message each, and how many of those are gone.
+fn frail_timers(system: &ActorSystem, mock: &Arc<MockScheduler>) -> (TimerSchedulerImpl, Arc<Mutex<usize>>) {
+  let mut timers = build_fixture(system, Arc::clone(mock), Arc::new(|_| false));
+  let drops = Arc::new(Mutex::new(0));
+  for key in ["A", "B", "C"] {
+    let message = Message::new(Frail(Arc::clone(&drops)));
+    timers.start_single_timer(key, message, Duration::from_millis(10)).expect("the scheduler takes the timer");
+  }
+  (timers, drops)
+}
+
+/// A second panic during the unwind of the first one would end the process (#3871).
+#[test]
+fn cancel_all_cancels_and_drops_every_timer_before_a_panic_goes_on() {
+  let system = ActorSystem::new("TimerFrailUnit", Arc::new(ChannelBoundary::new()));
+  let mock = Arc::new(MockScheduler::new());
+  let (mut timers, drops) = frail_timers(&system, &mock);
+
+  let unwound = catch_unwind(AssertUnwindSafe(|| timers.cancel_all()));
+
+  assert!(unwound.is_err(), "the caller hears of the panic");
+  assert_eq!(*drops.lock(), 3, "every message is dropped once");
+  assert!(mock.take_records().iter().all(|record| record.handle.is_cancelled()));
+  assert!(!timers.is_timer_active("A") && !timers.is_timer_active("B") && !timers.is_timer_active("C"));
+}
+
+/// `cancelAll` forgets the timers behind the last cancel (`TimerSchedulerImpl.scala:126-131`).
+#[test]
+fn cancel_all_keeps_the_timers_when_a_task_fails_to_cancel() {
+  let system = ActorSystem::new("TimerStuckUnit", Arc::new(ChannelBoundary::new()));
+  let mock = Arc::new(MockScheduler { is_stuck: true, ..MockScheduler::new() });
+  let (mut timers, drops) = frail_timers(&system, &mock);
+
+  let unwound = catch_unwind(AssertUnwindSafe(|| timers.cancel_all()));
+
+  assert!(unwound.is_err(), "the caller hears of the panic");
+  assert_eq!(*drops.lock(), 0, "no message is dropped during the unwind");
+  assert!(["A", "B", "C"].iter().all(|key| timers.is_timer_active(key)));
+  drop(timers);
+  assert_eq!(*drops.lock(), 3, "the drop of the scheduler keeps every panic inside");
 }
 
 #[test]

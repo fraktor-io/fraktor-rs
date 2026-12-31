@@ -26,6 +26,7 @@ use super::{
 };
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::{ScheduleError, Scheduler, TaskExecutor};
+use crate::kernel::execution_host;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
@@ -101,6 +102,20 @@ impl TimerSchedulerImpl {
         | Some(removed) => TimerInterceptOutcome::Deliver(removed.message),
         | None => TimerInterceptOutcome::Removed,
       }
+    }
+  }
+
+  /// Takes every timer out, without cancelling it.
+  pub(crate) fn take_timers(&mut self) -> impl Iterator<Item = TimerEntry> + use<> {
+    mem::take(&mut self.timers).into_values()
+  }
+
+  /// Cancels the task of every timer, and keeps the timers with the messages of the user. A task
+  /// that panics as it is cancelled leaves them all here, as in Pekko
+  /// (`TimerSchedulerImpl.scala:126-131`).
+  pub(crate) fn cancel_tasks(&self) {
+    for entry in self.timers.values() {
+      entry.task.cancel();
     }
   }
 
@@ -227,14 +242,20 @@ impl TimerScheduler for TimerSchedulerImpl {
   }
 
   fn cancel_all(&mut self) {
-    for (_, entry) in mem::take(&mut self.timers) {
-      entry.task.cancel();
-    }
+    self.cancel_tasks();
+    execution_host::drop_each(self.take_timers());
   }
 }
 
 impl Drop for TimerSchedulerImpl {
+  /// Cancels and drops the timers that nobody has taken. The scheduler may go while a panic
+  /// unwinds, so none leaves it.
   fn drop(&mut self) {
-    self.cancel_all();
+    for entry in self.take_timers() {
+      execution_host::ignore_unwind(|| {
+        entry.task.cancel();
+      });
+      execution_host::ignore_unwind(|| drop(entry));
+    }
   }
 }
