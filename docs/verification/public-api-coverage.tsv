@@ -6132,7 +6132,7 @@ pub fn fraktor_actor_typed_kernel::context::EffectorScope::has_refused_restart(&
 pub fn fraktor_actor_typed_kernel::context::EffectorScope::into_type_mismatch_error(message: Box<dyn Any + Send>) -> Result<ActorError, Box<dyn Any + Send>>	persistence-typed-effector
 pub fn fraktor_actor_typed_kernel::context::EffectorScope::running() -> Self	persistence-typed-effector
 pub fn fraktor_actor_typed_kernel::context::EffectorScope::running_allowing_restart() -> Self	persistence-typed-effector
-pub fn fraktor_actor_typed_kernel::context::EffectorScope::take_unstashes(&mut self) -> Vec<EffectorUnstash>	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::context::EffectorScope::take_unstashes(&mut self) -> DropOneByOne<Vec<EffectorUnstash>>	persistence-typed-effector
 pub fn fraktor_actor_typed_kernel::context::EffectorScope::with_current<M: Send + 'static, R>(ctx: &mut dyn ActorContext<M>, current: &Behavior<M>, body: impl FnOnce(&mut dyn ActorContext<M>) -> R) -> R	persistence-typed-effector
 pub fn fraktor_actor_typed_kernel::context::PipeToSelfRequest::into_future(self) -> Pin<Box<dyn Future<Output = PipedAdaptation<T>> + Send>>	typed-pipe-to-self
 pub fn fraktor_actor_typed_kernel::context::PipeToSelfRequest::map_target<U: 'static>(self, map: impl FnOnce(T) -> U + Send + 'static) -> PipeToSelfRequest<U>	typed-pipe-to-self
