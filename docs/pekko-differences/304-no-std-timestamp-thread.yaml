@@ -1,10 +1,21 @@
 category: Temporary (goes when no field of a log line stays empty)
-topic: 壁時計・スレッド・時間帯の無いホストでのログの時刻とスレッド名
-pekko_source: '`event/Logging.scala:742-747`、`util/Helpers.scala` の `timestamp`、`actor/ActorSystem.scala:875-880`'
-current_behavior: 事象の時刻とスレッド名は実行ホスト（`ExecutionHost::wall_clock_millis`・`current_thread_name`・`utc_offset_seconds`、fraktor-actor-port）から取る。std のホストは原典どおり epoch ミリ秒・スレッド名・OS の時間帯を返す。それらを持たない `no_std` のホストでは `None` になり、`StdOutLogger` の行の時刻とスレッド名は空になり、時間帯の無いホストでは UTC で書く。実行器の断りを系のログが出す `Uncaught error from thread [<スレッド名>]`（#2398）も、スレッド名の無いホストではかっこの中が空になる
+topic: The time and the thread of a log event on a host without a wall clock, thread names or a time zone
+pekko_source: '`event/Logging.scala:742-747`, `util/Helpers.scala:113-115` (`timestamp`), `actor/ActorSystem.scala:875-880`'
+current_behavior: >-
+  A log event takes its time and its thread from the execution host (`ExecutionHost` of fraktor-actor-port) when
+  it is made. A std host gives the epoch milliseconds, the thread name and the time zone of the system, as Pekko
+  prints them. A `no_std` host such as `EmbassyExecutionHost` has no wall clock and no thread names. The event
+  then records the host's monotonic time (`wait_time`) and execution context (`context_id`) instead. `StdOutLogger`
+  prints them as `[+<seconds>.<milliseconds>]` and `[ctx-<id>]`, and the uncaught error message is
+  `Uncaught error from thread [ctx-<id>]` (#2398, #3878).
+  `LogEvent::timestamp` and `LogEvent::thread_name` stay `None` there, and `LogEvent::uptime` and
+  `LogEvent::context_id` answer in their place. A field is still empty on a host that gives neither value: the
+  time on `WasmExecutionHost` and on an Embassy board that installs no monotonic clock, and both on the bundle's
+  stand-in host without `std`. A host without a time zone writes its wall-clock time in UTC. `TracingLogger`
+  leaves out `sourceThread` and `pekkoTimestamp` when the event has no thread name and no wall-clock time.
 issue: '#2747'
 resolution_plan: >-
-  #2747 fills the fields on `no_std`: the time since the start where there is no wall clock, a tag of the
-  execution context where a thread has no name, and functions with which a board gives both to the embassy
-  host. The owner refused on 2026-12-24 to leave the fields empty. Delete this entry then.
+  #2747 adds functions with which a board gives a wall clock (RTC) and task names to `EmbassyExecutionHost`, a
+  `defmt` / `tracing` adaptor for embedded targets, and a value for hosts with neither a monotonic clock nor a
+  context id. The owner refused on 2026-12-24 to leave the fields empty. Delete this entry then.
 status: open

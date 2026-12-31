@@ -29,7 +29,7 @@ pub type Mdc = BTreeMap<String, MdcValue>;
 mod actor_log_class;
 mod debug;
 mod error;
-mod event_origin;
+pub mod event_origin;
 mod event_sink;
 pub mod filter;
 mod info;

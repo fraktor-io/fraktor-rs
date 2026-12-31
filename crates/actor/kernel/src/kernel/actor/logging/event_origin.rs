@@ -16,36 +16,77 @@
 
 //! When and on which thread a log event was made.
 
-use alloc::string::String;
+use core::time::Duration;
 
-use fraktor_actor_port::execution_host;
+mod event_thread;
+mod event_time;
 
-/// The wall-clock time and the thread a log event records when it is made.
+pub(crate) use event_thread::context_tag;
+pub use event_thread::EventThread;
+pub(crate) use event_time::uptime_text;
+use event_time::EventTime;
+
+/// The time and the thread a log event records when it is made.
 ///
 /// Mirrors the `timestamp` (`System.currentTimeMillis`) and `thread`
 /// (`Thread.currentThread`) that `org.apache.pekko.event.Logging.LogEvent`
-/// keeps. Both come from the execution host, which has neither on a target
-/// without a clock or threads; the event then records `None`.
+/// keeps (`event/Logging.scala:742-747`). Both come from the execution host.
+/// On a target without a wall clock the event records the time of the host's
+/// monotonic clock, and on one without thread names the execution context.
+/// Each is kept apart from the value of Pekko's it stands in for. What the
+/// host cannot tell at all stays `None`.
 #[derive(Clone, Debug)]
-pub(crate) struct EventOrigin {
-  timestamp: Option<i64>,
-  thread_name: Option<String>,
+pub struct EventOrigin {
+  time: Option<EventTime>,
+  thread: Option<EventThread>,
 }
 
 impl EventOrigin {
-  /// Reads the wall clock and the caller's thread.
-  pub(crate) fn now() -> Self {
-    let host = execution_host();
-    Self { timestamp: host.wall_clock_millis(), thread_name: host.current_thread_name() }
+  /// Reads the clock and the caller's thread.
+  #[must_use]
+  pub fn now() -> Self {
+    Self { time: EventTime::now(), thread: EventThread::current() }
   }
 
-  /// Returns the milliseconds since the Unix epoch the event was made at.
-  pub(crate) fn timestamp(&self) -> Option<i64> {
-    self.timestamp
+  /// Returns the milliseconds since the Unix epoch the event was made at, or
+  /// `None` when the host has no wall clock.
+  #[must_use]
+  pub const fn timestamp(&self) -> Option<i64> {
+    match self.time {
+      | Some(EventTime::WallClock(millis)) => Some(millis),
+      | Some(EventTime::Uptime(_)) | None => None,
+    }
   }
 
-  /// Returns the name of the thread the event was made on.
-  pub(crate) fn thread_name(&self) -> Option<&str> {
-    self.thread_name.as_deref()
+  /// Returns the time of the host's monotonic clock the event was made at, or
+  /// `None` when the event has a [`timestamp`](Self::timestamp) or the host has
+  /// no clock.
+  #[must_use]
+  pub const fn uptime(&self) -> Option<Duration> {
+    match self.time {
+      | Some(EventTime::Uptime(uptime)) => Some(uptime),
+      | Some(EventTime::WallClock(_)) | None => None,
+    }
+  }
+
+  /// Returns the name of the thread the event was made on, or `None` when the
+  /// host cannot name it.
+  #[must_use]
+  pub fn thread_name(&self) -> Option<&str> {
+    match &self.thread {
+      | Some(EventThread::Named(name)) => Some(name),
+      | Some(EventThread::Context(_)) | None => None,
+    }
+  }
+
+  /// Returns the id of the execution context the event was made in, or `None`
+  /// when the event has a [`thread_name`](Self::thread_name) or the host cannot
+  /// tell contexts apart.
+  #[must_use]
+  pub const fn context_id(&self) -> Option<usize> {
+    match self.thread {
+      | Some(EventThread::Context(id)) => Some(id),
+      | Some(EventThread::Named(_)) | None => None,
+    }
   }
 }

@@ -541,6 +541,9 @@ pub const fn fraktor_actor_kernel::kernel::actor::logging::NoLogging::is_error_e
 pub const fn fraktor_actor_kernel::kernel::actor::logging::NoLogging::is_info_enabled(&self) -> bool	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::NoLogging::is_warning_enabled(&self) -> bool	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Warning::marker(&self) -> Option<&LogMarker>	gap-actor-event
+pub const fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrigin::context_id(&self) -> Option<usize>	log-event-origin
+pub const fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrigin::timestamp(&self) -> Option<i64>	log-event-origin
+pub const fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrigin::uptime(&self) -> Option<Duration>	log-event-origin
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::AlreadyCancelled::new() -> Self	gap-actor-time
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor::new() -> Self	gap-actor-time
 pub const fn fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::as_str(self) -> &'static str	actor-protocol-override
@@ -3209,6 +3212,7 @@ pub enum fraktor_actor_kernel::kernel::actor::error::StashError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason	classic-fsm-termination
 pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout	classic-fsm-timing
 pub enum fraktor_actor_kernel::kernel::actor::logging::LogLevel	gap-actor-event
+pub enum fraktor_actor_kernel::kernel::actor::logging::event_origin::EventThread	log-event-origin
 pub enum fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting	data-value
 pub enum fraktor_actor_kernel::kernel::actor::scheduler::RepeatControl	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError	gap-actor-time
@@ -4591,6 +4595,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_message(&se
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_name(&self) -> Option<&str>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_stack_trace(&self) -> Option<&(dyn Display + Send + Sync)>	std-out-logger-format
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_type_id(&self) -> Option<TypeId>	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::context_id(&self) -> Option<usize>	log-event-origin
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::level(&self) -> LogLevel	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::log_class(&self) -> i32	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::log_source(&self) -> &str	gap-actor-event
@@ -4603,6 +4608,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::message(&self) ->
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::nested_cause(&self) -> Option<&FailureCause>	std-out-logger-format
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::thread_name(&self) -> Option<&str>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::timestamp(&self) -> Option<i64>	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::uptime(&self) -> Option<Duration>	log-event-origin
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::name(&self) -> &str	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::new(name: &str) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::security() -> Self	gap-actor-event
@@ -4663,6 +4669,10 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::Warning::with_logger_name(m
 pub fn fraktor_actor_kernel::kernel::actor::logging::Warning::with_marker(mut self, marker: LogMarker) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::Warning::without_message(mut self) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::empty_mdc() -> Mdc	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrigin::now() -> Self	log-event-origin
+pub fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrigin::thread_name(&self) -> Option<&str>	log-event-origin
+pub fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventThread::current() -> Option<Self>	log-event-origin
+pub fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventThread::into_label(self) -> String	log-event-origin
 pub fn fraktor_actor_kernel::kernel::actor::logging::filter::DefaultLoggingFilter::new(event_stream: &EventStream) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_debug_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-marker
 pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_debug_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-marker
@@ -10541,6 +10551,8 @@ pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Error	gap-actor-even
 pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Info	gap-actor-event
 pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Off	gap-actor-event
 pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Warning	gap-actor-event
+pub fraktor_actor_kernel::kernel::actor::logging::event_origin::EventThread::Context(usize)	log-event-origin
+pub fraktor_actor_kernel::kernel::actor::logging::event_origin::EventThread::Named(String)	log-event-origin
 pub fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting::Finite(Duration)	data-value
 pub fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting::Infinite	data-value
 pub fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting::Undefined	data-value
@@ -13285,6 +13297,7 @@ pub mod fraktor_actor_kernel::kernel::actor::extension	namespace
 pub mod fraktor_actor_kernel::kernel::actor::fsm	namespace
 pub mod fraktor_actor_kernel::kernel::actor::fsm::logging	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging	namespace
+pub mod fraktor_actor_kernel::kernel::actor::logging::event_origin	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::filter	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::marker	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::std_out	namespace
@@ -13946,6 +13959,7 @@ pub struct fraktor_actor_kernel::kernel::actor::logging::LoggingReceive	gap-acto
 pub struct fraktor_actor_kernel::kernel::actor::logging::MdcValue	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::NoLogging	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::Warning	gap-actor-event
+pub struct fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrigin	log-event-origin
 pub struct fraktor_actor_kernel::kernel::actor::logging::filter::DefaultLoggingFilter	data-value
 pub struct fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilterSetup	data-value
 pub struct fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter	data-value

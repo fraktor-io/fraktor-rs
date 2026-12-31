@@ -21,6 +21,7 @@ use alloc::string::String;
 use alloc::string::ToString;
 use core::any::{self, Any, TypeId};
 use core::fmt;
+use core::time::Duration;
 
 use fraktor_actor_domain::event::StackTraceDecision;
 use fraktor_actor_domain::supervision::SupervisionFailureKind;
@@ -404,8 +405,16 @@ impl LogEvent for Error {
     self.origin.timestamp()
   }
 
+  fn uptime(&self) -> Option<Duration> {
+    self.origin.uptime()
+  }
+
   fn thread_name(&self) -> Option<&str> {
     self.origin.thread_name()
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    self.origin.context_id()
   }
 
   fn cause_name(&self) -> Option<&str> {

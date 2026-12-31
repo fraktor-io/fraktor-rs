@@ -43,12 +43,12 @@ use crate::kernel::{
     actor_system::configuration::{system_log_source, SYSTEM_LOG_CLASS},
     logging::{
       empty_mdc,
+      event_origin::EventThread,
       std_out::{StandardOutLogger, StdOutLogger},
       Error,
     },
   },
   dispatch::pool::SecondRefusal,
-  execution_host,
 };
 
 impl SharedTables {
@@ -92,15 +92,16 @@ impl SharedTables {
   /// error of the system through (`event/Logging.scala:1247, 2036`).
   ///
   /// Every Java thread has a name. On a host that cannot name one, such as a
-  /// target without threads, the brackets stay empty, as they do in the lines
-  /// of [`StandardOutLogger`], so the text can still be searched for.
+  /// target without threads, the brackets have the tag `ctx-<id>` of the
+  /// execution context, as they do in the lines of [`StandardOutLogger`]. They
+  /// stay empty only where the host cannot tell contexts apart either.
   pub(crate) fn report_uncaught_rejection(&self, refusal: SecondRefusal) {
     let source = system_log_source(self.root.root().address().system());
     let stream = self.inner.with(|s| s.event_stream.clone());
     if stream.is_some_and(|stream| !stream.logging_filter().is_error_enabled(None, &source)) {
       return;
     }
-    let thread = execution_host::current_thread_name().unwrap_or_default();
+    let thread = EventThread::current().map(EventThread::into_label).unwrap_or_default();
     let message = format!("Uncaught error from thread [{thread}]");
     let error = Self::rejection(refusal, source, SYSTEM_LOG_CLASS, &message);
     self.publish_event(error.clone());

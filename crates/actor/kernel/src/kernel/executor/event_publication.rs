@@ -29,7 +29,6 @@ use alloc::{
 use core::any::{self, Any};
 
 use fraktor_actor_port::{
-  execution_host,
   supervision::{FailureCatcher, RunOutcome},
   PanicPayload,
 };
@@ -39,6 +38,7 @@ use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::configuration::{system_log_source, SYSTEM_LOG_CLASS},
+    logging::event_origin::EventThread,
     logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, LogEvent, LogLevel, Warning},
     supervision::ErrorCause,
     UnhandledMessage,
@@ -61,13 +61,17 @@ const FAILED_SEND: &str = "swallowing exception during message send";
 impl SharedTables {
   /// Reports `failure`, a panic that no actor answers for, as Pekko's uncaught
   /// exception handler does: the system logs it with the name of the thread
-  /// (`ActorSystem.scala:875-880,992-994`), which is empty on a host without
-  /// one. A completed run reports nothing.
+  /// (`ActorSystem.scala:875-880,992-994`). On a host that cannot name it, the
+  /// tag of the execution context stands there ([`EventThread::into_label`]). A
+  /// completed run reports nothing.
   pub(super) fn report_uncaught_error(&self, failure: RunOutcome, catcher: &dyn FailureCatcher) {
     let RunOutcome::Failed { message, cause_type, payload } = failure else {
       return;
     };
-    let text = format!("Uncaught error from thread [{}]", execution_host().current_thread_name().unwrap_or_default());
+    let text = format!(
+      "Uncaught error from thread [{}]",
+      EventThread::current().map(EventThread::into_label).unwrap_or_default()
+    );
     let source = system_log_source(self.root.root().address().system());
     let error = Error::with_cause_and_message(String::from(cause_type), message, source, SYSTEM_LOG_CLASS, Some(&text));
     self.report_caught_failure(error, payload, catcher);

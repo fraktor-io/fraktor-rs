@@ -21,6 +21,7 @@ use alloc::string::String;
 use alloc::string::ToString;
 use core::any::TypeId;
 use core::fmt;
+use core::time::Duration;
 
 use crate::kernel::actor::logging::empty_mdc;
 use crate::kernel::actor::logging::event_origin::EventOrigin;
@@ -203,8 +204,16 @@ impl LogEvent for Warning {
     self.origin.timestamp()
   }
 
+  fn uptime(&self) -> Option<Duration> {
+    self.origin.uptime()
+  }
+
   fn thread_name(&self) -> Option<&str> {
     self.origin.thread_name()
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    self.origin.context_id()
   }
 
   fn cause_name(&self) -> Option<&str> {
