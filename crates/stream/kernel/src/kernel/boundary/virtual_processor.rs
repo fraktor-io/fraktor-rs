@@ -54,7 +54,7 @@ impl<T: Send + 'static> VirtualProcessor<T> {
 
   /// `set(Inert)`. What the processor held is dropped outside the lock.
   fn end(&self) {
-    self.state.with(ProcessorState::end).release();
+    drop(self.state.with(ProcessorState::end));
   }
 
   /// `establishSubscription` (`StreamLayout.scala:202-254`).

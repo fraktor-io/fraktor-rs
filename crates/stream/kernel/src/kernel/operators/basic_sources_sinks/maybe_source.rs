@@ -95,7 +95,7 @@ impl<T: Send + 'static> SourceStage for MaybeSource<T> {
             stage_cx.complete_stage();
           } else if !stage_cx.is_closed_out(OutletId::new(0)) {
             let previous = pending_cb.with(|slot| slot.replace(element));
-            StreamError::run_cleanup(move || previous);
+            drop(previous);
           }
         },
         | Ok(None) => {
@@ -112,7 +112,7 @@ impl<T: Send + 'static> SourceStage for MaybeSource<T> {
     let stop_pending = pending.clone();
     logic.set_post_stop(move || {
       let leftover = stop_pending.with(Option::take);
-      StreamError::run_cleanup(move || leftover);
+      drop(leftover);
       stop_promise.abort_from_post_stop(StreamError::from_error(AbruptStageTerminationError::new("maybeSource")));
     });
     logic.set_out_handler(0, Box::new(MaybeOutHandler { pending, promise: promise.clone() }));

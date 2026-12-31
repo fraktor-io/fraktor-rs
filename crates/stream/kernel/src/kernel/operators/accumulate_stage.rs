@@ -296,14 +296,13 @@ struct Accumulator<In, S, Out> {
 }
 
 impl<In, S, Out> Drop for Accumulator<In, S, Out> {
-  /// Lets go of each value of the user alone, so that no two destructors that panic meet.
+  /// A stage with a failure to pass on has closed its state. The last element goes alone, so that its destructor and
+  /// the one of the failure do not meet.
   fn drop(&mut self) {
-    StreamError::run_cleanup(|| self.close());
-    let (tail, error) = self.pending_failure.take().unzip();
-    StreamError::run_cleanup(move || tail);
-    StreamError::run_cleanup(move || error);
-    let state = self.state.take();
-    StreamError::run_cleanup(move || state);
+    drop(self.close());
+    if let Some((tail, _error)) = self.pending_failure.take() {
+      StreamError::run_cleanup(move || tail);
+    }
   }
 }
 
@@ -454,8 +453,6 @@ impl<In: Send + 'static, S: Send, Out: Send + 'static> InOutHandler for Accumula
   }
 
   fn post_stop(&mut self) -> Result<(), StreamError> {
-    let tail = self.close()?;
-    StreamError::run_cleanup(move || tail);
-    Ok(())
+    self.close().map(drop)
   }
 }

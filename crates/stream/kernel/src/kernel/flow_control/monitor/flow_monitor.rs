@@ -55,7 +55,7 @@ impl<T> FlowMonitor<T> {
         Some(mem::replace(state, FlowMonitorState::Failed(error)))
       }
     });
-    StreamError::run_cleanup(move || previous);
+    drop(previous);
   }
 }
 

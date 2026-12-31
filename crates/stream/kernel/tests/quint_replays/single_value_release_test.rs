@@ -22,49 +22,34 @@
 //! destructor runs in the handler of the stage. A panic must not take the place of the signal that
 //! comes next, and two panics that meet end the process.
 
-use std::{
-  collections::{BTreeSet, VecDeque},
-  mem,
-  sync::{Arc, Mutex},
-  time::Duration,
-};
+use std::collections::{BTreeSet, VecDeque};
 
-use fraktor_stream_kernel::kernel::{
-  async_map::ScanAsyncStage,
-  async_time::{
-    throttle::{ThrottleMode, ThrottleStage},
-    RetryFlow,
-  },
-  boundary::{Subscriber, Subscription},
-  dsl::{Flow, Sink},
-  error::StreamError,
-  flow_control::monitor::MonitorFlow,
-  graph_ops::{junction::WireTap, GraphFlow},
-  operators::{basic_sources_sinks::SinkValue, AccumulateStage, TypedFlowStage},
-  supervision::SupervisionDecider,
-  traversal::{Keep, NotUsed},
-};
+use fraktor_stream_kernel::kernel::{dsl::Sink, operators::basic_sources_sinks::SinkValue, traversal::Keep};
 
 use super::{
   brittle_value::{Brittle, Journal, Meeting, Value, PLAIN, VALUES},
   child_process,
   port_user::Act,
-  single_value_release_mbt_test::{Holder, Route},
-  single_value_stages::{failure, supervised, Signal, Stream},
+  releasing_junctions::run_wire_tap,
+  releasing_stages::{Holder, Route},
+  single_value_release_mbt_test::Signal,
+  single_value_stages::{failure, Stream},
 };
 
-/// Lets a stage of `route` go of its values, with every choice of one brittle value, with none, and
-/// with all.
+/// Lets every stage of `route` go of its values, with every choice of one brittle value, with none, and with all.
 fn lets_go(route: Route, signal: Signal) {
   let held = route.held();
   let choices = held.iter().map(|value| BTreeSet::from([*value])).chain([BTreeSet::new(), held.clone()]);
   for brittle in choices {
-    let mut holder = Holder::new(route, &brittle, Meeting::Aborts);
-    assert!(holder.stream.journal.record().released.is_empty(), "{route:?} holds its values");
-    holder.let_go();
-    assert_eq!(holder.signal(), signal, "{route:?} with {brittle:?}");
-    let record = holder.stream.journal.record();
-    assert_eq!((&record.released, &record.panicked), (&held, &brittle), "{route:?} with {brittle:?}");
+    for mut holder in Holder::all(route, &brittle, Meeting::Aborts) {
+      let case = format!("{} on {route:?} with {brittle:?}", holder.name);
+      assert!(holder.stream.journal.record().released.is_empty(), "{case} holds its values");
+      // The parent shows it when two panics end this process.
+      eprintln!("{case}");
+      assert_eq!(holder.let_go(), signal, "{case}");
+      let record = holder.stream.journal.record();
+      assert_eq!((&record.released, &record.panicked), (&held, &brittle), "{case}");
+    }
   }
 }
 
@@ -90,6 +75,14 @@ lets_go_in_a_child_process! {
   a_partition_asks_again_after_a_value_for_a_closed_outlet: PartitionToClosed, Demand;
   a_partition_asks_again_after_the_outlet_of_its_value_left: PartitionPendingLeaves, Demand;
   a_scan_passes_the_result_of_a_completed_future_on: ScanCompletes, Element;
+  a_stage_asks_again_without_its_value: AsksAgain, Demand;
+  a_stage_asks_again_after_a_failure: AsksAfterFailure, Demand;
+  a_stage_passes_a_failure_on_without_its_value: FailsWithValue, Failure;
+  a_stage_passes_a_cancellation_on_without_its_value: LeavesWithValue, Cancellation;
+  a_stage_tells_of_the_shutdown_without_its_value: StopsWithValue, AbruptEnd;
+  a_stage_passes_an_element_on_without_the_last_one: PassesOn, Element;
+  a_retry_passes_its_second_result_on: Retries, Element;
+  a_stage_lets_go_of_a_value_that_nobody_waits_for: NobodyWaits, Unheard;
 }
 
 /// A stream whose values all panic. A meeting of two panics is counted.
@@ -97,29 +90,11 @@ fn brittle_stream() -> Stream {
   Stream::new(Journal::new(VALUES, Meeting::Counted))
 }
 
-fn through<S: TypedFlowStage<In = Brittle>>(stage: S) -> Flow<Brittle, S::Out, NotUsed>
-where
-  S::Out: Send + 'static,
-{
-  Flow::from_function(|element| element).via_stage(stage)
-}
-
 /// Exactly `values` are released, and no two panics met.
 fn assert_released(stream: &Stream, values: &[Value]) {
   let record = stream.journal.record();
   let expected: BTreeSet<_> = values.iter().copied().collect();
   assert_eq!((&record.released, &record.panicked, record.met), (&expected, &expected, 0));
-}
-
-/// The first receiver got `count` elements, and its stream goes on.
-fn assert_got(stream: &Stream, count: usize) {
-  let sight = stream.receivers[0].sight();
-  assert_eq!((sight.got, sight.input_end), (count, None), "{:?}", sight.failure);
-}
-
-fn assert_completed(stream: &Stream) {
-  let sight = stream.receivers[0].sight();
-  assert_eq!(sight.input_end, Some("completed"), "{:?}", sight.failure);
 }
 
 #[test]
@@ -158,68 +133,6 @@ fn a_seq_sink_gives_a_read_collection_away_whole() {
 }
 
 #[test]
-fn a_throttle_passes_the_failure_of_its_cost_function_on() {
-  for (decider, signal) in
-    [(SupervisionDecider::stopping(), Signal::Failure), (SupervisionDecider::resuming(), Signal::Demand)]
-  {
-    let mut stream = brittle_stream();
-    let cost = |_: &Brittle| Err(failure());
-    let stage = ThrottleStage::new(1, Duration::from_secs(1), 1, cost, ThrottleMode::Shaping).expect("a rate");
-    stream.run_through(through(stage).add_attributes(supervised(decider)));
-    stream.receive(0, Act::Ask);
-    stream.send(Act::Give(1));
-    assert_eq!(stream.signal(0), signal);
-    assert_released(&stream, &[Value::First]);
-  }
-}
-
-#[test]
-fn an_enforcing_throttle_fails_with_the_rate() {
-  let mut stream = brittle_stream();
-  let stage = ThrottleStage::per_element(1, Duration::from_secs(100), 1, ThrottleMode::Enforcing).expect("a rate");
-  stream.run_through(through(stage));
-  for number in [PLAIN, 1] {
-    stream.receive(0, Act::Ask);
-    stream.send(Act::Give(number));
-  }
-  let failure = stream.receivers[0].sight().failure.as_ref().map(ToString::to_string);
-  assert_eq!(failure.as_deref(), Some("Maximum throttle throughput exceeded."));
-  assert_released(&stream, &[Value::First]);
-}
-
-/// A wire tap whose second outlet has not asked for the copy of the first value.
-fn tapped() -> Stream {
-  let mut stream = brittle_stream();
-  stream.run_fan_out(WireTap::new());
-  stream.receive(0, Act::Ask);
-  stream.send(Act::Give(1));
-  assert_released(&stream, &[]);
-  stream
-}
-
-#[test]
-fn a_wire_tap_passes_the_end_on_without_the_copy_of_its_tap() {
-  let mut stream = tapped();
-  stream.send(Act::Fail(failure()));
-  assert_eq!(stream.signal(0), Signal::Failure);
-  assert_released(&stream, &[Value::First]);
-
-  let mut stream = tapped();
-  stream.send(Act::Complete);
-  assert_completed(&stream);
-  assert_released(&stream, &[Value::First]);
-}
-
-#[test]
-fn a_wire_tap_goes_on_when_its_tap_leaves() {
-  let mut stream = tapped();
-  stream.receive(1, Act::CancelWithoutCause);
-  stream.receive(0, Act::Ask);
-  assert_eq!(stream.signal(0), Signal::Demand);
-  assert_released(&stream, &[Value::First]);
-}
-
-#[test]
 fn a_count_sink_counts_a_value_whose_destructor_panics() {
   let mut stream = brittle_stream();
   let graph = stream.source().to_mat(Sink::count(), Keep::right);
@@ -233,164 +146,14 @@ fn a_count_sink_counts_a_value_whose_destructor_panics() {
   assert_released(&stream, &VALUES);
 }
 
+/// The tap never gets the copy of the last value.
 #[test]
-fn a_monitor_forgets_the_last_value_without_a_failure() {
+fn a_wire_tap_completes_without_the_copy_of_its_tap() {
   let mut stream = brittle_stream();
-  let monitor = stream.run_through(
-    Flow::from_function(|element| element)
-      .via_mat(Flow::from_graph(GraphFlow::from_flow_stage(MonitorFlow::new())), Keep::right),
-  );
-  for number in [1, PLAIN, 2] {
-    stream.receive(0, Act::Ask);
-    stream.send(Act::Give(number));
-  }
-  assert_got(&stream, 3);
-  assert_released(&stream, &[Value::First]);
-  stream.send(Act::Complete);
-  assert_completed(&stream);
-  assert_released(&stream, &[Value::First, Value::Second]);
-  drop(monitor);
-}
-
-#[test]
-fn a_stateful_map_passes_the_cancellation_on_without_its_last_element() {
-  let mut stream = brittle_stream();
-  let journal = stream.journal.clone();
-  let close = move |()| Some(journal.value(Value::First));
-  stream.run_through(through(AccumulateStage::stateful_map(|| (), |(), element: Brittle| element, close)));
-  stream.receive(0, Act::CancelWithoutCause);
-  assert_eq!(stream.signal(0), Signal::Cancellation);
-  assert_released(&stream, &[Value::First]);
-}
-
-#[test]
-fn a_restarted_reduce_asks_again_after_its_state() {
-  let mut stream = brittle_stream();
-  let stage = AccumulateStage::try_reduce(|_: &mut Brittle, _| Err(failure()));
-  stream.run_through(through(stage).add_attributes(supervised(SupervisionDecider::restarting())));
-  stream.receive(0, Act::Ask);
-  stream.send(Act::Give(1));
-  stream.send(Act::Give(PLAIN));
-  assert_eq!(stream.signal(0), Signal::Demand);
-  assert_released(&stream, &[Value::First]);
-}
-
-#[test]
-fn a_resumed_stateful_map_asks_again_after_the_failure_of_its_function() {
-  let mut stream = brittle_stream();
-  let journal = stream.journal.clone();
-  let refuse = move |(): &mut (), _: Brittle| Err::<Brittle, _>(journal.error(Value::First));
-  let stage = AccumulateStage::try_stateful_map(|| Ok(()), refuse, |()| Ok(None));
-  stream.run_through(through(stage).add_attributes(supervised(SupervisionDecider::resuming())));
-  stream.receive(0, Act::Ask);
-  stream.send(Act::Give(PLAIN));
-  assert_eq!(stream.signal(0), Signal::Demand);
-  assert_released(&stream, &[Value::First]);
-}
-
-#[test]
-fn a_scan_passes_the_next_result_on_without_the_last_one() {
-  let mut stream = brittle_stream();
-  let zero = stream.journal.numbered(PLAIN);
-  let stage = ScanAsyncStage::new(zero, |_, element: Brittle| Ok(async move { Ok(element) }));
-  stream.run_through(through(stage));
-  stream.receive(0, Act::Ask);
-  for number in [1, PLAIN] {
-    stream.receive(0, Act::Ask);
-    stream.send(Act::Give(number));
-  }
-  assert_got(&stream, 3);
-  assert_released(&stream, &[Value::First]);
-}
-
-#[test]
-fn a_retry_flow_passes_the_result_of_a_finished_value_on() {
-  let mut stream = brittle_stream();
-  let (shortest, longest) = (Duration::from_secs(1), Duration::from_secs(1));
-  let inner = Flow::from_function(|_: Brittle| 0_u32);
-  stream.run_through(RetryFlow::with_backoff(shortest, longest, 0.0, 1, inner, |_, _| None));
-  stream.receive(0, Act::Ask);
-  stream.send(Act::Give(1));
-  assert_got(&stream, 1);
-  assert_released(&stream, &[Value::First]);
-}
-
-#[test]
-fn a_retry_flow_retries_without_the_value_before() {
-  let mut stream = brittle_stream();
-  let second = Duration::from_secs(1);
-  let journal = stream.journal.clone();
-  let retried = Arc::new(Mutex::new(false));
-  let again = move |_: &Brittle, _: &u32| {
-    let mut retried = retried.lock().expect("retried");
-    (!mem::replace(&mut *retried, true)).then(|| journal.numbered(PLAIN))
-  };
-  stream.run_through(RetryFlow::with_backoff(second, second, 0.0, 3, Flow::from_function(|_| 0_u32), again));
-  stream.receive(0, Act::Ask);
-  stream.send(Act::Give(1));
-  assert_released(&stream, &[Value::First]);
-  assert_got(&stream, 0);
-  stream.system.advance(second + Duration::from_millis(50));
-  assert_got(&stream, 1);
-}
-
-/// A subscriber of the user, whose subscription the test keeps.
-struct Leaving {
-  #[expect(dead_code, reason = "only its destructor matters")]
-  value: Brittle,
-  subscription: Arc<Mutex<Option<Arc<dyn Subscription>>>>,
-}
-
-impl Subscriber<Brittle> for Leaving {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
-    *self.subscription.lock().expect("subscription") = Some(subscription);
-    Ok(())
-  }
-
-  fn on_next(&self, _: Brittle) -> Result<(), StreamError> {
-    Ok(())
-  }
-
-  fn on_error(&self, _: StreamError) -> Result<(), StreamError> {
-    Ok(())
-  }
-
-  fn on_complete(&self) -> Result<(), StreamError> {
-    Ok(())
-  }
-}
-
-#[test]
-fn a_publisher_passes_the_cancellation_on_without_its_subscriber() {
-  let mut stream = brittle_stream();
-  let graph = stream.source().to_mat(Sink::as_publisher(false), Keep::right);
-  let publisher = stream.run(&graph);
-  let subscription = Arc::new(Mutex::new(None));
-  let subscriber = Leaving { value: stream.journal.value(Value::First), subscription: subscription.clone() };
-  publisher.subscribe(Arc::new(subscriber)).expect("subscribe");
-  stream.system.rest();
-  let subscription = subscription.lock().expect("subscription").take().expect("a subscription");
+  run_wire_tap(&mut stream);
   assert_released(&stream, &[]);
-  subscription.cancel().expect("cancel");
-  stream.system.rest();
-  assert_eq!(stream.signal(0), Signal::Cancellation);
+  stream.send(Act::Complete);
+  let sight = stream.receivers[0].sight();
+  assert_eq!(sight.input_end, Some("completed"), "{:?}", sight.failure);
   assert_released(&stream, &[Value::First]);
-}
-
-#[test]
-fn an_async_boundary_passes_the_end_on_without_its_element() {
-  for (receiver_leaves, signal) in [(true, Signal::Cancellation), (false, Signal::Failure)] {
-    let mut stream = brittle_stream();
-    let graph = stream.source().async_boundary().to(stream.sink(0));
-    stream.run(&graph);
-    stream.send(Act::Give(1));
-    assert_released(&stream, &[]);
-    if receiver_leaves {
-      stream.receive(0, Act::CancelWithoutCause);
-    } else {
-      stream.send(Act::Fail(failure()));
-    }
-    assert_eq!(stream.signal(0), signal);
-    assert_released(&stream, &[Value::First]);
-  }
 }

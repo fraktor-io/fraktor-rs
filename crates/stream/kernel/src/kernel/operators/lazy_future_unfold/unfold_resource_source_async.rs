@@ -144,7 +144,7 @@ impl<R: Send + 'static, T: Send + 'static> ResourceCore<R, T> {
       self.keep(step);
       return Ok(());
     };
-    StreamError::run_cleanup(move || step);
+    drop(step);
     match outcome {
       | Ok(Step::Created(resource)) => {
         drop(self.slots.with(|slots| slots.resource.replace(resource)));

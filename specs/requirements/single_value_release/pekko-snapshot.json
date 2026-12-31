@@ -1,14 +1,35 @@
 {
   "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
   "files": {
+    "stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala": {
+      "lines": 246
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala": {
+      "lines": 161
+    },
     "stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala": {
       "lines": 773
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala": {
+      "lines": 554
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala": {
+      "lines": 115
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala": {
+      "lines": 1082
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CountSink.scala": {
+      "lines": 66
     },
     "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala": {
       "lines": 550
     },
     "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala": {
       "lines": 2625
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala": {
+      "lines": 135
     },
     "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala": {
       "lines": 2094

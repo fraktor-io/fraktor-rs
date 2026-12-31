@@ -5,12 +5,14 @@
 // How a stage lets go of a single user value, or of the values that it collects, and what its neighbour hears next.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:244-273, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:95-130, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-585, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2487-2529, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-966
-// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala:29-53, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDetacherSpec.scala:31-38, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:195-240, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala:112-143, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala:273-316, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala:61-74
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:244-273, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:95-130, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-585, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2487-2529, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-966, stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:655-770, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CountSink.scala:44-47, stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:74-101, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:795-836, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:195-199, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2288-2347, stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:105-154, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:59-130, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1711-1727, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:231-283, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:539-602, stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:207-452, stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:143-151
+// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala:29-53, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDetacherSpec.scala:31-38, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:195-240, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala:112-143, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala:273-316, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala:61-74, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala:365-376, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala:320-371, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphWireTapSpec.scala:59-66, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMonitorSpec.scala:61-69, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala:75-86, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RetryFlowSpec.scala:171-178, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RetryFlowSpec.scala:498-514, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala:181-199, stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala:351-379
 // Differences: none.
 //
 // A stage holds one to three values until an event leaves it no use for them. Which stage and which event that is
-// depends on the route. Then the stage signals its neighbour, unless nobody waits for a signal.
+// depends on the route. Then the stage signals its neighbour, unless nobody waits for a signal. The first ten routes
+// belong to one stage each, but for `TailAndError`. Several stages take each of the others, and a replay moves all of
+// them.
 //
 // The JVM has no destructors. Pekko clears a reference, and every value behind it is gone. In Rust the release of a
 // value runs code of the user, and that may panic. Pekko releases without a condition, so such a panic changes neither
@@ -26,6 +28,7 @@ module single_value_release_contract {
   pure val ROUTES: Set[Route] = Set(
     SeqFails, SeqStops, SeqUnread, TailAndError, DetacherFails,
     PartitionRefuses, PartitionSkips, PartitionToClosed, PartitionPendingLeaves, ScanCompletes,
+    AsksAgain, AsksAfterFailure, FailsWithValue, LeavesWithValue, StopsWithValue, PassesOn, Retries, NobodyWaits,
   )
 
   // fraktor-added: the values that a stage holds.
@@ -35,7 +38,19 @@ module single_value_release_contract {
   // nobody has the result. A `statefulMap` with its last element and the failure of its upstream, whose downstream
   // cancels. A detacher whose upstream fails. A partition whose function fails and stops or resumes the stage, whose
   // element is for a closed outlet, or whose waiting element is for an outlet that cancels. A `scanAsync` whose
-  // future completes with the next result.
+  // future completes with the next result. `TailAndError` is also a `Sink.seq` with an element and a failure that
+  // nobody reads.
+  // The others have the name of what the stage does next. `AsksAgain`: a count sink that has counted its element
+  // (CountSink.scala:44-47), a wire tap whose tap leaves, a `statefulMap` or a `scanAsync` that resumes, and a
+  // `switchMap` that gets an element of a source that it has left. `AsksAfterFailure`: a throttle or a partition that
+  // resumes, and a `reduce` or a `scanAsync` that restarts. `FailsWithValue`: a throttle that stops or enforces, a wire
+  // tap or an input of an island whose upstream fails, an input that overruns, a retry whose inner flow makes a second
+  // result, an output whose subscriber throws, a virtual processor that gets an element without a demand, and an eager
+  // future sink whose inner sink has not asked for the element (Sinks.scala:712).
+  // `LeavesWithValue`: a `statefulMap`, an input or an output of an island, or a virtual processor whose downstream
+  // cancels. `StopsWithValue`: an input whose island is aborted. `PassesOn`: a monitor that sees the next element, and
+  // a retry that is done. `Retries`: a retry that tries again. `NobodyWaits`: a virtual processor whose publisher
+  // completes before a subscriber comes, and a fan-out publisher that fails when it is over.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-966
   type Route =
     | SeqFails
@@ -48,10 +63,18 @@ module single_value_release_contract {
     | PartitionToClosed
     | PartitionPendingLeaves
     | ScanCompletes
+    | AsksAgain
+    | AsksAfterFailure
+    | FailsWithValue
+    | LeavesWithValue
+    | StopsWithValue
+    | PassesOn
+    | Retries
+    | NobodyWaits
 
   // fraktor-added: what the neighbour that waits has heard: nothing, a failure, the end of a stream that was stopped, a
-  // demand, an element, or the panic of a destructor in place of one of them.
-  type Signal = Unheard | Failure | AbruptEnd | Demand | Element | Panic
+  // cancellation, a demand, an element, or the panic of a destructor in place of one of them.
+  type Signal = Unheard | Failure | AbruptEnd | Cancellation | Demand | Element | Panic
 
   // fraktor-added: the stage holds its values, lets go of them, or has signalled.
   type Phase = Open | Releasing | Over
@@ -80,22 +103,25 @@ module single_value_release_contract {
 
   // `buf` has every element, `emit` has the last element while its continuation has the failure, and a detacher and a
   // partition have one element. A `scanAsync` has the completed future with what that keeps, and the current value,
-  // which the result replaces (Ops.scala:539-543).
+  // which the result replaces (Ops.scala:539-543). Behind a failure go the element or the state, and the failure
+  // itself (Throttle.scala:79-88). A retry drops the element of the last try, the one that it has compared, and the
+  // result (RetryFlowCoordinator.scala:108-116,146-152).
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2515-2521
   pure def held(route: Route): Set[Value] =
-    if (Set(SeqFails, SeqStops, SeqUnread).contains(route)) VALUES
-    else if (Set(TailAndError, ScanCompletes).contains(route)) Set(First, Second)
+    if (Set(SeqFails, SeqStops, SeqUnread, Retries).contains(route)) VALUES
+    else if (Set(TailAndError, ScanCompletes, AsksAfterFailure).contains(route)) Set(First, Second)
     else Set(First)
 
   // `failStage` and `tryFailure` pass a failure on, `postStop` fails the result, and `pull` asks for the next element.
   // `pushAndPullOrFinish` pushes the result of a scan (Ops.scala:523-526). Nobody waits for a result that nobody has,
-  // or behind a cancellation.
+  // or behind a cancellation. The other routes have the name of their signal.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:254-267
   pure def nextSignal(route: Route): Signal =
-    if (Set(SeqFails, DetacherFails, PartitionRefuses).contains(route)) Failure
-    else if (route == SeqStops) AbruptEnd
-    else if (route == ScanCompletes) Element
-    else if (Set(SeqUnread, TailAndError).contains(route)) Unheard
+    if (Set(SeqFails, DetacherFails, PartitionRefuses, FailsWithValue).contains(route)) Failure
+    else if (Set(SeqStops, StopsWithValue).contains(route)) AbruptEnd
+    else if (route == LeavesWithValue) Cancellation
+    else if (Set(ScanCompletes, PassesOn, Retries).contains(route)) Element
+    else if (Set(SeqUnread, TailAndError, NobodyWaits).contains(route)) Unheard
     else Demand
 
   // fraktor-added: the stage holds its values.
@@ -274,6 +300,57 @@ module single_value_release_contract {
     .then(releasePanics(First)).expect(invariant)
     .then(releasePanics(Second)).expect(invariant)
     .then(finish).expect(invariant and state.seen.released == Set(First, Second) and state.seen.signal == Element)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CountSink.scala:44-47
+  run aStageAsksAgainWithoutItsValueTest = initWith(AsksAgain, Set(First))
+    .then(letGo).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(finish).expect(invariant and state.seen.signal == Demand)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala:361-370
+  run aStageAsksAgainAfterAFailureTest = initWith(AsksAfterFailure, Set(First, Second))
+    .then(letGo).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(releasePanics(Second)).expect(invariant)
+    .then(finish).expect(invariant and state.seen.released == Set(First, Second) and state.seen.signal == Demand)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala:340-349
+  run aStagePassesAFailureOnWithoutItsValueTest = initWith(FailsWithValue, Set(First))
+    .then(letGo).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(finish).expect(invariant and state.seen.signal == Failure)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:231-238
+  run aStagePassesACancellationOnWithoutItsValueTest = initWith(LeavesWithValue, Set(First))
+    .then(letGo).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(finish).expect(invariant and state.seen.signal == Cancellation)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:272-277
+  run aStageTellsOfTheShutdownWithoutItsValueTest = initWith(StopsWithValue, Set(First))
+    .then(letGo).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(finish).expect(invariant and state.seen.signal == AbruptEnd)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMonitorSpec.scala:61-69
+  run aStagePassesAnElementOnWithoutTheLastOneTest = initWith(PassesOn, Set(First))
+    .then(letGo).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(finish).expect(invariant and state.seen.signal == Element)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RetryFlowSpec.scala:171-178
+  run aRetryPassesItsSecondResultOnTest = initWith(Retries, VALUES)
+    .then(letGo).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(releasePanics(Second)).expect(invariant)
+    .then(releasePanics(Third)).expect(invariant)
+    .then(finish).expect(invariant and state.seen.released == VALUES and state.seen.signal == Element)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:299-306
+  run aStageLetsGoOfAValueThatNobodyWaitsForTest = initWith(NobodyWaits, Set(First))
+    .then(letGo).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(finish).expect(invariant and state.seen.signal == Unheard)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:953-966
   run aQuietValueGoesWithoutAPanicTest = initWith(PartitionPendingLeaves, Set())

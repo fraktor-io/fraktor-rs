@@ -10,8 +10,9 @@ Feature: Release of the user values that a stage holds
 
   @SCN-SVR-002 @EARS-SVR-002 @status:reverse-draft
   Scenario: The failure passes a destructor that panics
-    Given a detacher or a partition that holds an element whose destructor panics
-    When the upstream or the function of the partition fails
+    Given a detacher, a partition, a throttle, a wire tap, a retry, an island or a virtual processor
+    And a value whose destructor panics in it
+    When the upstream fails, the stage fails or the stream is shut down
     Then the neighbour gets that failure and not the panic
 
   @SCN-SVR-003 @EARS-SVR-003 @status:reverse-draft
@@ -25,3 +26,15 @@ Feature: Release of the user values that a stage holds
     Given a scan whose future and whose current value panic in their destructors
     When the future completes
     Then the neighbour gets the result and not the panic
+
+  @SCN-SVR-005 @EARS-SVR-005 @status:reverse-draft
+  Scenario: The next signal of every other stage passes a destructor that panics
+    Given a count sink, a throttle, a monitor, a retry, an island or another stage with a value whose destructor panics
+    When the stage goes on without the value or its downstream cancels
+    Then the neighbour gets the demand, the element or the cancellation and not the panic
+
+  @SCN-SVR-006 @EARS-SVR-006 @status:reverse-draft
+  Scenario: The caller of a stage gets no panic of a destructor
+    Given a virtual processor without a subscriber or a fan-out publisher that is over
+    When it lets go of a value whose destructor panics
+    Then its caller gets no panic
