@@ -1,0 +1,35 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/dns/tcp_frame.rs",
+    "crates/actor/domain/src/dns/tcp_frame/frame_step.rs",
+    "crates/actor/domain/src/dns/tcp_frame/length_prefix.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/DnsTcpFrame.lean",
+    "tools/lean/product/DnsTcpFrame/*"
+  ],
+  "axioms_file": "product/DnsTcpFrame/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::dns::tcp_frame::length_prefix::LengthPrefix::new,crate::dns::tcp_frame::length_prefix::LengthPrefix::of_length,crate::dns::tcp_frame::length_prefix::LengthPrefix::bytes,crate::dns::tcp_frame::length_prefix::LengthPrefix::length,crate::dns::tcp_frame::frame_step::FrameStep::after",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "DnsTcpFrame.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/DnsTcpFrame/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/DnsTcpFrame/Funs.lean"
+      }
+    ]
+  }
+}
