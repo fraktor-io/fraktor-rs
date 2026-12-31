@@ -29,7 +29,7 @@
 | `fraktor-actor-domain` | `src/dns/cache.rs`、`resolution.rs`、`exchange.rs`、`request_ids.rs`、`tcp_frame.rs` と各責務の子モジュール | `SimpleDnsCache.Cache`・期限判定、`CachePolicyIsOrdered`、候補名とフェイルオーバ、応答・TC の採否、ID の予約状態、TCP フレーム境界。型と遷移は後述。 |
 | `fraktor-actor-kernel` | `src/kernel/io/dns.rs` の `Dns`、`dns/protocol.rs` と `protocol/`、`dns/records.rs` と `records/`、`dns/extension.rs` と `extension/` | `Dns`・`DnsExt`・拡張の `Settings`、`DnsProtocol.Resolve`・`Resolved`・`RequestType`、`IpVersionSelector`、レコードの型付けとアドレス選択。 [原典 `Dns.scala:36–179`][dns-api] [原典 `dns/DnsProtocol.scala:39–126`][dns-protocol] |
 | `fraktor-actor-kernel` | `src/kernel/io/dns/cache/` の `SimpleDnsCache` と `PeriodicCacheCleanup`、`dns/provider/` の `DnsProvider` と `AsyncDnsProvider`、`dns/dispatch/` の `SimpleDnsDispatch`・`AsyncDnsDispatch` | `SimpleDnsManager` と `AsyncDnsManager` のルーティング・定期掃除・`GetCache`。型付き provider が cache と `Props` を組み立てる。 [原典 `SimpleDnsManager.scala:25–63`][simple-manager] [原典 `DnsProvider.scala:26–45`][provider] [原典 `dns/internal/AsyncDnsProvider.scala:27–30`][async-provider] [原典 `dns/internal/AsyncDnsManager.scala:39–109`][async-manager] |
-| `fraktor-actor-kernel` | `src/kernel/io/dns/resolver/` の `AsyncDnsResolver`・`DnsResolutionActor`・`ResolutionAnswer`・`RequestIdInjector`、`dns/client/` の `DnsClient`・`TcpDnsClient` と非公開の質問・応答メッセージ | 同じキーの待ち手の集約、問い合わせごとの進行、UDP バインド・TCP フォールバック、停止・再起動時の後始末。 [原典 `dns/internal/AsyncDnsResolver.scala:90–150,183–458`][resolver] [原典 `dns/internal/DnsClient.scala:35–55,61–260`][udp-client] [原典 `dns/internal/TcpDnsClient.scala:29–117`][tcp-client] |
+| `fraktor-actor-kernel` | `src/kernel/io/dns/resolver/` の `AsyncDnsResolver`・`DnsResolutionActor`・`ResolutionAnswer`・`RequestIdInjector`・`TcpDnsClient`、`dns/client/` の `DnsClient` と非公開の質問・応答メッセージ | 同じキーの待ち手の集約、問い合わせごとの進行、UDP バインド・TCP フォールバック、停止・再起動時の後始末。 [原典 `dns/internal/AsyncDnsResolver.scala:90–150,183–458`][resolver] [原典 `dns/internal/DnsClient.scala:35–55,61–260`][udp-client] [原典 `dns/internal/TcpDnsClient.scala:29–117`][tcp-client] |
 | `fraktor-actor-adaptor-std` | `src/dns/` と `src/id/random_id_generator.rs`、`src/id/enhanced_double_hash_generator.rs` | OS 設定と OS 由来の乱数・シード、std の IO を束ねる。既定の ID 生成だけを追加し、既存の 2 ポリシーと `IdGenerator` の契約を保つ。 [原典 `dns/IdGenerator.scala:55–93`][id-generator] |
 | `fraktor-actor-adaptor-tokio` | 既存の `src/time.rs`・`src/scheduler.rs`、#1756・#1757 の IO モジュール | Tokio の時刻・待機・ソケットを供給する。合成側が std の DNS 設定と ID 生成器を渡す。 |
 
@@ -81,7 +81,7 @@ Pekko の resolver 既定は `inet-address` である（`reference.conf:1202`）
 | UDP 受信 | ネームサーバの IP とポートを確認する。`ExchangeDecision` は、現在の ID と TC の有無に基づき、破棄・応答候補・TCP フォールバックを返す。非 TC は質問リストの長さと内容を照合する。名前順にそろえ、比較時は末尾ドットを許容し、型・クラスも確認する。 | `dns/internal/DnsClient.scala:159–199,223–249` [原典][udp-client]、`dns/internal/Question.scala:32–40` [原典][question] |
 | UDP の TC=1、元の質問あり | 遅延生成した `TcpDnsClient` に保存済みの問い合わせを渡す。TC が切った質問欄を照合条件に入れず、送信元と ID で選ぶ。UDP 側の保留は維持し、同じ問い合わせに来た最初の受理可能な応答・失敗・drop で確定する。TCP フォールバックの間も元の問い合わせのタイマーが進む。 | `dns/internal/DnsClient.scala:166–208,251–260` [原典][udp-client]、`dns/internal/AsyncDnsResolver.scala:273–278` [原典][resolver-id] |
 | TCP の `Idle`・`Connecting` | 最初の問い合わせで同一 IP・ポートへ `Connect`。成功時に `watch`・`Register` を行い、stash を取り出す。接続中に届く問い合わせも同じ接続を待つ。 | `dns/internal/TcpDnsClient.scala:29–57` [原典][tcp-client] |
-| TCP の `Ready` | 2 バイトのビッグエンディアン `u16` 長と問い合わせを `Write`。`TcpFrame` は分割されたヘッダー・本文を保持し、完全なフレーム一つ分を切り出す。連結データは残りを次フレームへ渡す。TCP 応答の TC は警告扱いで、再帰的なフォールバックは 0 件。 | `dns/internal/TcpDnsClient.scala:59–110` [原典][tcp-client] |
+| TCP の `Ready` | 2 バイトのビッグエンディアン `u16` 長と問い合わせを `Write`。クライアントは分割されたヘッダー・本文を保持し、`FrameStep` が完全なフレーム一つ分を見つける。連結データの残りは自分自身へ送るので、原典と同じく、すでにメールボックスにある受信が先になる。TCP 応答の TC は警告扱いで、再帰的なフォールバックは 0 件。 | `dns/internal/TcpDnsClient.scala:59–110` [原典][tcp-client] |
 | TCP の close・異常終了 | `PeerClosed` は監視を外し、次回は `Idle` から接続をやり直す。接続・書込みの拒否や、close 通知なしの `Terminated` はクライアント失敗。親は原典の失敗時バックオフ（最小 10ms、基準最大 20s、jitter 係数 0.1）で子を再起動する。classic の共通実装が使えなければ DNS の子に状態を持たせ、既存のタイマーと注入した乱数から間隔を計算する。 | `dns/internal/TcpDnsClient.scala:45–48,63–64,83–88` [原典][tcp-client]、`dns/internal/DnsClient.scala:251–260` [原典][udp-client] |
 
 UDP・TCP ともに `SUCCESS` のときだけ answer と additional を返す。原典の定義済みの非成功 RCODE は空の成功として次候補の判定へ渡る。パース不能・未定義 RCODE は型付きのワイヤエラーとし、原典がアクターの失敗にする経路は監督とタイムアウトで扱う。遅延配送の前にその時点のトークンを確定し、返信で状態を更新する直前に照合する。期限切れと `Answer` のどちらが先に処理されても、同じ待ち手への完了は一度となる。TCP は現在の接続から読めたフレームを ID で照合する。接続終了後にキューから取り出した事象には接続世代を照合する。 [原典 `dns/internal/DnsClient.scala:159–208`][udp-client] [原典 `dns/internal/TcpDnsClient.scala:59–98`][tcp-client] [原典 `dns/internal/DnsMessage.scala:38–45,66–68,142–175`][wire]
@@ -101,7 +101,7 @@ Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行
 | `crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt`。`putAnswer`・`setClock`・`cleanup`。期限ちょうどのミス、上書きと等しい期限の掃除。 | `A/simple_dns_cache_mbt_test.rs`。`SimpleDnsCache::put`・`cached`・`cleanup` と手動時計。 | 3 キー、時刻 0〜4、3 ポリシー。 | `get` の境界を `<=` にすると期限時刻で `Some`。古い索引で削除すると `sweep` 後に新しい値が消える。 |
 | `dns_resolution_contract.qnt`。`resolve`・`join`・`answer`・`timeout`・`retry_server`・`complete`。候補順、空成功と失敗の分岐、A・AAAA の合流。 | `crates/actor/bundle/tests/async_dns_resolver_mbt_test.rs`。`AsyncDnsResolver` と `DnsResolutionActor` の mailbox、クライアントの質問・タイマー・返信。 | 2 キー、各 2 待ち手、2 サーバ、追加候補 2 個、A・AAAA・SRV。 | 空成功を failover に変えると `answer` 後に次サーバへ送る。失敗時の表削除を外すと次の `resolve` で質問が 0 件。 |
 | `dns_request_ids_contract.qnt`。`draw`・`reserve`・`duplicate`・`complete`・`request_drop`・`dropped`・`drop_timeout`。予約の一意性と世代照合。 | `crates/actor/bundle/tests/support/dns_request_ids_mbt_test.rs`。`RequestIdInjector`、実際の ask・timeout・drop メッセージと制御した ID 列。 | ID 3 個、同時質問 2 個、世代 3 個、試行時間 0〜4。 | `duplicate` で即解放すると次の `reserve` が衝突 ID を再使用。`drop_timeout` で解放すると未確認 ID を再使用。 |
-| `dns_tcp_client.qnt`。`submit`・`connect`・`register`・`fragment`・`peer_closed`・`terminated`・`backoff_elapsed`。接続状態・フレーム境界・再接続。 | `K/client/dns_tcp_client_mbt_test.rs`。`TcpDnsClient` への IO イベントと、実際の Connect・Register・Write・Answer。 | 接続世代 2 個、同時 2 フレーム、本文長 1〜4、分割片 3 個。 | `fragment` で部分本文を解釈すると完全フレーム前に返信。前接続のバッファを残すと再接続後の最初の応答が崩れる。 |
+| `crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt`。`query`・`connected`・`connectFails`・`receive`・`receiveDuringAnswer`・`receiveUnreadable`・`receiveLate`・`writeFails`・`peerCloses`・`connectionTerminates`。接続状態・フレーム境界・再接続。 | `A/tcp_dns_client_mbt_test.rs`。親が監督する `TcpDnsClient` へ TCP のマネージャーと接続のイベントを送る。各ステップの後で `Connect`・`Register`・各 `Write` のバイト列・応答・失敗を比べる。 | 問い合わせの ID 3 個、待つ問い合わせ 2 個、4 片からなる応答 3 個、1〜8 片の受信。 | 4 片のうち 3 片で答えると完全フレーム前に返信。閉じた接続の片を残すと、再接続後の応答が早すぎる。 |
 | `dns_client.qnt`。`bind`・`send`・`udp_received`・`fallback`・`tcp_answer`・`drop`・`send_failed`・`stop`。照合、遅延 TCP、完了の一意性。 | `K/client/dns_client_mbt_test.rs`。`DnsClient` と TCP の子、IO の bind・受信・送信失敗、保存した元の質問。 | 2 ID、2 質問、正しい・異なる送信元、TC の有無、2 クライアント世代。 | 送信元を照合しないと `udp_received` が誤った応答を受理。完了で表から外さないと次の `tcp_answer` で再返信。 |
 | `dns_id_generator_contract.qnt`。`seed`・`draw`。EnhancedDoubleHash の固定幅の更新と結果。 | `crates/actor/adaptor-std/tests/dns_id_generator_mbt_test.rs`。walk の seed を持つ生成器が出るまで作り、実際の `RandomIdGenerator::next_id` の出力の下位 4 ビットを照合。 | 縮小した 4 ビットの更新で境界越えを探索。64 ビットの更新と 16 ビット出力は原典の固定ベクトルとも比較する。 | 更新順を逆にすると `draw` で参照列と異なる ID。 |
 | `dns_extension.qnt`。`register`・`load_named`・`route`・`get_cache`・`cleanup_due`・`stop`・`restart`。共有キャッシュの同一性と終了。 | `A/dns_extension_mbt_test.rs`。ActorSystem の拡張登録、システムアクター、`AsyncDnsDispatch` と実際のタイマー。 | マネージャー名 2 個、同じ名前で登録要求 2 件、cleanup 世代 2 個。 | 再起動ごとにキャッシュを作ると `get_cache` の同一性が崩れる。停止前のタイマーを受理すると `cleanup_due` が古い世代を掃除。 |
@@ -112,7 +112,7 @@ Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行
 
 | 観点 | 切り替える順序と期待結果 | 再生 |
 |---|---|---|
-| `in-flight` と遅延 callback | `pop`／受信後、返信前にタイムアウト・同じ ID の再使用・古い完了を発生させる。別世代の待ち手・予約を維持し、得られた返信数は各リクエストにつき最大 1。TCP フレームを受け取った後の遅い `Terminated` も接続世代で照合する。 | `dns_request_ids`・`dns_client`・`dns_tcp_client` |
+| `in-flight` と遅延 callback | `pop`／受信後、返信前にタイムアウト・同じ ID の再使用・古い完了を発生させる。別世代の待ち手・予約を維持し、得られた返信数は各リクエストにつき最大 1。TCP フレームを受け取った後の遅い `Terminated` も接続世代で照合する。 | `dns_request_ids`・`dns_client`・`tcp_dns_client_contract` |
 | キュー投入後の未実行 `Drop` | 実行前の port 操作、キューに入った timeout／cleanup、接続中のフレームを、cancel・stop・restart・panic unwind で捨てる順を再生する。ライフサイクル遷移で `CellLocalState::reset_incarnation` がセル所有状態をリセットし、DNS 側もタイマー、待ち手、保留表、フレームをその世代で片付ける。クライアントが稼働中なら未確認 ID は隔離し、クライアントごと終了した世代は外から参照できなくなる。 | `dns_request_ids`・`dns_client`・`dns_extension` |
 | callback 再入 | 完了・取消・参照解放から DNS の照会や停止を同期的に呼ぶテスト用 port を注入する。呼出しの時点で保留表とキャッシュは更新済みで、同じロックへの再入と二重返信が起きない。登録に `Arc` を渡す箇所は `Weak::upgrade().is_none()` と `Drop` 再入もテストする。 | `dns_cache`・`dns_client`・`dns_extension` |
 
@@ -128,7 +128,7 @@ Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行
 | `empty_answer_advances_only_candidate`、`failed_attempt_advances_server`、`resolution_terminal_is_final` | `dns_resolution.answer/timeout/complete`、`ResolutionCursor` の遷移と A・AAAA の合流 | 空の成功は同じサーバ内を進むか空で終わる。失敗は次サーバの先頭へ進むか最終失敗。候補・サーバは範囲内で、終端からの追加送信は 0。両方指定の成功には両方の応答が要る。 |
 | `reserved_id_is_unique`、`release_requires_matching_completion`、`draws_bounded` | `dns_request_ids.reserve/duplicate/complete/dropped`、`request_ids::RequestIds` の予約と回数計算 | 既存の予約を上書きせず、`DuplicateId`・未確認 drop で予約を空けない。同じ予約の正常完了または対応する `Dropped` だけが再利用可にする。割当て一回の draw は最大 65,536 回。 |
 | `udp_fallback_requires_live_expected_id`、`udp_answer_matches_question` | `dns_client.udp_received/fallback`、`exchange::ExchangeDecision` | フォールバックは期待する送信元・現在の ID・TC の組に限り、保存済みの質問を選ぶ。非 TC の受理は質問照合を要し、完了済みのトークンを再完了させない。 |
-| `tcp_frame_consumes_exact_length` | `dns_tcp_client.fragment`、`tcp_frame::TcpFrame` の長さ判定 | 結合された受信列でも 2 バイトの長と本文だけを消費し、末尾を次に残す。不足時の消費は 0。`u16` のエンコード・デコードの範囲は 0〜65,535。 |
+| `after_refines`・`rest_is_shorter`・`round_trip` | `tcp_dns_client_contract.qnt` の `withPieces`、`tcp_frame` の `FrameStep::after` と `LengthPrefix` | 届いたすべてのバイト列について、2 バイトの長と本文だけを消費し、末尾を次に残す。不足時の消費は 0。`u16` のエンコード・デコードの範囲は 0〜65,535 で、それより大きい長さは上位ビットを失う。 |
 
 証明を追加する Wave で対象定義と抽出依存を `tools/lean/targets/<Name>.json` に 1 ターゲット 1 ファイルで登録する（#2426）。`lean-verify.yml` は `tools/lean/targets/` を読み、抽出と証明を実行する。`tools/lean/lakefile.lean` と `.github/workflows/lean-verify.yml` は編集しない。生成物と `docs/design/quint-lean-coverage.md` を同期し、`tools/lean/scripts/build.sh lake build`、`uv run python3 scripts/check_lean_targets.py`、`uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7` で検証する（未登録の `quint-verify` 仕様は `--strict-unregistered` 指定時のみエラーとなり、既定の `--check` は表内エントリの整合と `status P` の上限を検査する）。証明の合格条件は `sorry` 0、対象定理の未検証の仮定 0。抽出が難しい場合は本番が呼ぶ純粋な遷移を小さくし、分割の前後を同じ MBT で照合する。 [fraktor `lean-verify.yml:3–8,55–66`](../../.github/workflows/lean-verify.yml#L3-L66)
 
@@ -151,7 +151,7 @@ git -C "${PEKKO_CHECKOUT:-./pekko}" show "v2.0.0:$spec_path" |
 |---|---:|---|---:|
 | [`SimpleDnsCacheSpec.scala`][cache-spec] | 2 | `crates/actor/bundle/tests/simple_dns_cache_spec.rs` | 1 |
 | [`dns/internal/AsyncDnsResolverSpec.scala`][resolver-spec] | 22 | `crates/actor/bundle/tests/async_dns_resolver_spec.rs` | 2 |
-| [`dns/internal/TcpDnsClientSpec.scala`][tcp-spec] | 8 | `client/tcp_dns_client_test.rs` | 3 |
+| [`dns/internal/TcpDnsClientSpec.scala`][tcp-spec] | 8 | `crates/actor/bundle/tests/tcp_dns_client_spec.rs` | 3 |
 | [`dns/internal/DnsClientSpec.scala`][udp-spec] | 7 | `client/dns_client_test.rs` | 4 |
 | [`dns/internal/AsyncDnsManagerSpec.scala`][manager-spec] | 2 | `async_dns_manager_spec.rs` | 6 |
 | [`dns/AsyncDnsResolverIntegrationSpec.scala`][integration-spec] | 14 | `async_dns_resolver_integration_spec.rs` | 6 |
@@ -289,7 +289,7 @@ Rust の試験プロセス内で UDP と TCP を同じ `127.0.0.1` の一時ポ�
 ### Wave 3 · DNS ワイヤ形式と TCP クライアント
 
 - [ ] Wave 1 と #1756 の IO 共通基盤・TCP 実装を前提とする。#1756 の `Connect`・`Connected`・`Register`、`Write`・`Received`、失敗と close の通知を利用できることを確認する。
-- [ ] kernel のワイヤ形式と `dns/client/tcp_dns_client.rs`、domain の `dns/tcp_frame*` を実装する。`TcpDnsClientSpec` の 8 ケース、`dns_tcp_client.qnt` の MBT、フレーム長の Lean 定理を通す。既存 `MessageSpec` と `DomainNameSpec`、圧縮ポインターの CNAME・SRV fixture も通す。
+- [x] kernel のワイヤ形式と `dns/resolver/tcp_dns_client.rs`、domain の `dns/tcp_frame*` を実装する。`TcpDnsClientSpec` の 8 ケース、`tcp_dns_client_contract.qnt` の MBT、フレーム長の Lean 定理を通す。既存 `MessageSpec` と `DomainNameSpec`、圧縮ポインターの CNAME・SRV fixture も通す。
 - [ ] 受信分割をまたいで 2 フレームを送るループバック試験を行い、一接続で 2 応答が順序どおりに届くことを確認する。
 
 ### Wave 4 · UDP クライアントと TCP フォールバック

@@ -237,6 +237,11 @@ pub const fn fraktor_actor_domain::dns::resolution::ResolutionState::after_failu
 pub const fn fraktor_actor_domain::dns::resolution::ResolutionState::start(plan: SearchPlan, servers: usize) -> Self	dns-resolution
 pub const fn fraktor_actor_domain::dns::resolution::SearchPlan::candidate(self, index: usize) -> Option<SearchCandidate>	dns-resolution
 pub const fn fraktor_actor_domain::dns::resolution::SearchPlan::new(dots: usize, ndots: i32, search_domains: usize) -> Self	dns-resolution
+pub const fn fraktor_actor_domain::dns::tcp_frame::FrameStep::after(buffered: usize, prefix: Option<LengthPrefix>) -> Self	dns-tcp-frame
+pub const fn fraktor_actor_domain::dns::tcp_frame::LengthPrefix::bytes(self) -> [u8; 2]	dns-tcp-frame
+pub const fn fraktor_actor_domain::dns::tcp_frame::LengthPrefix::length(self) -> usize	dns-tcp-frame
+pub const fn fraktor_actor_domain::dns::tcp_frame::LengthPrefix::new(high: u8, low: u8) -> Self	dns-tcp-frame
+pub const fn fraktor_actor_domain::dns::tcp_frame::LengthPrefix::of_length(length: usize) -> Self	dns-tcp-frame
 pub const fn fraktor_actor_domain::event::CauseClass::is_no_stack_trace(self) -> bool	stack-trace-decision
 pub const fn fraktor_actor_domain::event::CauseClass::name(self) -> &'static str	stack-trace-decision
 pub const fn fraktor_actor_domain::event::CauseClass::of_failure(kind: SupervisionFailureKind, payload: CausePayload) -> Option<Self>	stack-trace-decision
@@ -560,6 +565,7 @@ pub const fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessagePrior
 pub const fn fraktor_actor_kernel::kernel::io::BufferAllocationError::buffer_size(&self) -> usize	io-buffer-pool
 pub const fn fraktor_actor_kernel::kernel::io::dns::Message::flags(&self) -> MessageFlags	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::Message::id(&self) -> u16	gap-host-sync
+pub const fn fraktor_actor_kernel::kernel::io::dns::Message::new(id: u16, flags: MessageFlags, questions: Vec<Question>) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::io::dns::MessageFlags::bits(self) -> u16	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::MessageFlags::is_answer(self) -> bool	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::MessageFlags::is_authoritative_answer(self) -> bool	gap-host-sync
@@ -568,7 +574,10 @@ pub const fn fraktor_actor_kernel::kernel::io::dns::MessageFlags::is_recursion_a
 pub const fn fraktor_actor_kernel::kernel::io::dns::MessageFlags::is_recursion_desired(self) -> bool	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::MessageFlags::is_truncated(self) -> bool	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::MessageFlags::new(bits: u16) -> Self	gap-host-sync
+pub const fn fraktor_actor_kernel::kernel::io::dns::MessageFlags::query() -> Self	dns-tcp-client
+pub const fn fraktor_actor_kernel::kernel::io::dns::MessageFlags::response_code(self) -> Result<ResponseCode, WireFormatError>	dns-tcp-client
 pub const fn fraktor_actor_kernel::kernel::io::dns::Question::name(&self) -> &DomainName	gap-host-sync
+pub const fn fraktor_actor_kernel::kernel::io::dns::Question::new(name: DomainName, record_type: RecordType, record_class: RecordClass) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::io::dns::Question::record_class(&self) -> RecordClass	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::Question::record_type(&self) -> RecordType	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::RecordClass::code(self) -> u16	gap-host-sync
@@ -579,6 +588,7 @@ pub const fn fraktor_actor_kernel::kernel::io::dns::RecordType::code(self) -> u1
 pub const fn fraktor_actor_kernel::kernel::io::dns::RecordType::name(self) -> &'static str	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::new(value: u16) -> Self	dns-record-type-code
 pub const fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::value(self) -> u16	dns-record-type-code
+pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::decoded(&self) -> &DecodedRecord	dns-resource-record
 pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::name(&self) -> &DomainName	dns-resource-record
 pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::record_class_code(&self) -> RecordClassCode	dns-resource-record
 pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::record_type_code(&self) -> RecordTypeCode	dns-resource-record
@@ -598,6 +608,7 @@ pub const fn fraktor_actor_kernel::kernel::io::dns::client::DuplicateId::new(id:
 pub const fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolve::request_type(&self) -> RequestType	stored-value
 pub const fn fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord::ttl(&self) -> Ttl	stored-value
 pub const fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::effectively_forever() -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::never() -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::io::selection_handler::ChannelRegistration::key(&self) -> ChannelKey	io-selection-handler
 pub const fn fraktor_actor_kernel::kernel::io::selection_handler::Retry::retries_left(&self) -> u32	io-selection-handler
 pub const fn fraktor_actor_kernel::kernel::io::tcp::TcpSettings::with_batch_accept_limit(mut self, limit: NonZeroU32) -> Self	io-tcp-value
@@ -616,6 +627,7 @@ pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Bind::options(&sel
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Bind::with_backlog(mut self, backlog: i32) -> Self	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::CommandFailed::cause(&self) -> Option<&IoError>	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::CommandFailed::command(&self) -> &Message	io-tcp-value
+pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::CommandFailed::new(command: Message, cause: Option<IoError>) -> Self	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::local(&self) -> Option<SocketAddr>	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::options(&self) -> &SocketOptions	io-tcp-value
 pub const fn fraktor_actor_kernel::kernel::io::tcp::protocol::Connect::remote(&self) -> SocketAddr	io-tcp-value
@@ -2718,6 +2730,7 @@ pub const fraktor_actor_domain::dispatch::mailbox::QueueUseWord::RELEASED: u32	q
 pub const fraktor_actor_domain::dispatch::mailbox::QueueUseWord::USE: u32	queue-use-word
 pub const fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::IN_TABLE: u32	waiting-run
 pub const fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::WAITING: u32	waiting-run
+pub const fraktor_actor_domain::dns::tcp_frame::LengthPrefix::SIZE: usize	dns-tcp-frame
 pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::NONE: Self	calling-thread-queue-visits
 pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::SWEEP_FROM: usize	calling-thread-queue-visits
 pub const fraktor_actor_domain::io::ChannelSlot::NEW: Self	io-channel-slot
@@ -3057,6 +3070,7 @@ pub enum fraktor_actor_domain::dns::resolution::QuestionKind	dns-resolution
 pub enum fraktor_actor_domain::dns::resolution::QuestionReply	dns-resolution
 pub enum fraktor_actor_domain::dns::resolution::ResolutionState	dns-resolution
 pub enum fraktor_actor_domain::dns::resolution::SearchCandidate	dns-resolution
+pub enum fraktor_actor_domain::dns::tcp_frame::FrameStep	dns-tcp-frame
 pub enum fraktor_actor_domain::event::CauseClass	stack-trace-decision
 pub enum fraktor_actor_domain::event::CausePayload	stack-trace-decision
 pub enum fraktor_actor_domain::event::EventFilterSource	dead-letter-warning-subscription
@@ -3188,10 +3202,12 @@ pub enum fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardInde
 pub enum fraktor_actor_kernel::kernel::dispatch::DispatcherKind	gap-actor-mailbox
 pub enum fraktor_actor_kernel::kernel::dispatch::SystemMessage	data-value
 pub enum fraktor_actor_kernel::kernel::event::EventLogLevel	data-value
+pub enum fraktor_actor_kernel::kernel::io::dns::ResponseCode	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::WireFormatError	gap-host-sync
 pub enum fraktor_actor_kernel::kernel::io::dns::client::DnsQuestion	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::dns_protocol::RequestType	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord	data-value
+pub enum fraktor_actor_kernel::kernel::io::dns::resolver::TcpDnsClientError	dns-tcp-client
 pub enum fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsError	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::settings::NameserversSetting	data-value
@@ -5153,12 +5169,14 @@ pub fn fraktor_actor_kernel::kernel::io::DnsExt::resolve(&self, request: Resolve
 pub fn fraktor_actor_kernel::kernel::io::DnsExtensionId::new(cache: Arc<SimpleDnsCache>, resolver: Props) -> Self	io-udp-transfer
 pub fn fraktor_actor_kernel::kernel::io::IoExtension::manager_ref(&self) -> ActorRef	io-extension-manager
 pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::as_str(&self) -> &str	gap-host-sync
+pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::new(text: impl Into<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::parse(reader: &mut WireReader<'_>) -> Result<Self, WireFormatError>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::Message::additional_records(&self) -> &[ResourceRecord]	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::Message::answer_records(&self) -> &[ResourceRecord]	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::Message::authority_records(&self) -> &[ResourceRecord]	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::Message::parse(message: &[u8]) -> Result<Self, WireFormatError>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::Message::questions(&self) -> &[Question]	gap-host-sync
+pub fn fraktor_actor_kernel::kernel::io::dns::Message::write(&self) -> ByteString	dns-tcp-client
 pub fn fraktor_actor_kernel::kernel::io::dns::RecordType::from_code(code: u16) -> Option<Self>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::record_type(self) -> Option<RecordType>	dns-record-type-code
 pub fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::data(&self) -> &[u8]	dns-resource-record
@@ -5180,6 +5198,9 @@ pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::records(&s
 pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::socket_address(&self, port: u16) -> Option<SocketAddr>	io-udp-transfer
 pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::with_additional_records(mut self, additional_records: Vec<ResourceRecord>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::io::dns::resolver::AsyncDnsResolver::props<F>(settings: Arc<DnsSettingsValues>, cache: Arc<SimpleDnsCache>, client_factory: F, id_generator: Arc<dyn IdGenerator>) -> Props where F: Fn(&mut ActorContext<'_>, &[SocketAddr]) -> Vec<ActorRef> + Send + Sync + 'static	dns-resolution
+pub fn fraktor_actor_kernel::kernel::io::dns::resolver::TcpDnsClient::decode_length(data: &ByteString) -> Option<usize>	dns-tcp-frame
+pub fn fraktor_actor_kernel::kernel::io::dns::resolver::TcpDnsClient::encode_length(length: usize) -> ByteString	dns-tcp-frame
+pub fn fraktor_actor_kernel::kernel::io::dns::resolver::TcpDnsClient::props(tcp: ActorRef, name_server: SocketAddr, answer_recipient: ActorRef) -> Props	dns-tcp-client
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	dns-nameserver-address
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::id_generator_policy(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::nameservers(&self) -> &NameserversSetting	stored-value
@@ -9923,6 +9944,9 @@ pub fraktor_actor_domain::dns::resolution::ResolutionState::Resolved	dns-resolut
 pub fraktor_actor_domain::dns::resolution::ResolutionState::Resolving(ResolutionCursor)	dns-resolution
 pub fraktor_actor_domain::dns::resolution::SearchCandidate::Given	dns-resolution
 pub fraktor_actor_domain::dns::resolution::SearchCandidate::WithSearchDomain(usize)	dns-resolution
+pub fraktor_actor_domain::dns::tcp_frame::FrameStep::Answer	dns-tcp-frame
+pub fraktor_actor_domain::dns::tcp_frame::FrameStep::AnswerAndGoOn(usize)	dns-tcp-frame
+pub fraktor_actor_domain::dns::tcp_frame::FrameStep::WaitForMore	dns-tcp-frame
 pub fraktor_actor_domain::event::CauseClass::ActorInitialization	stack-trace-decision
 pub fraktor_actor_domain::event::CauseClass::ActorKilled	stack-trace-decision
 pub fraktor_actor_domain::event::CauseClass::AskTimeout	stack-trace-decision
@@ -10529,6 +10553,13 @@ pub fraktor_actor_kernel::kernel::event::EventLogLevel::Debug	data-value
 pub fraktor_actor_kernel::kernel::event::EventLogLevel::Error	data-value
 pub fraktor_actor_kernel::kernel::event::EventLogLevel::Info	data-value
 pub fraktor_actor_kernel::kernel::event::EventLogLevel::Warning	data-value
+pub fraktor_actor_kernel::kernel::io::dns::ResponseCode::FormatError	data-value
+pub fraktor_actor_kernel::kernel::io::dns::ResponseCode::NameError	data-value
+pub fraktor_actor_kernel::kernel::io::dns::ResponseCode::NotImplemented	data-value
+pub fraktor_actor_kernel::kernel::io::dns::ResponseCode::Refused	data-value
+pub fraktor_actor_kernel::kernel::io::dns::ResponseCode::ServerFailure	data-value
+pub fraktor_actor_kernel::kernel::io::dns::ResponseCode::Success	data-value
+pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::MappedIpv4Address	dns-resource-record
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::NameTooLong	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::NegativeTtl(i32)	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::ReservedLabelType(u8)	gap-host-sync
@@ -10536,6 +10567,7 @@ pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::TooManyCompressionPo
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::Truncated	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::UnknownRecordClass(u16)	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::UnknownRecordType(u16)	gap-host-sync
+pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::UnknownResponseCode(u16)	dns-tcp-client
 pub fraktor_actor_kernel::kernel::io::dns::client::DnsQuestion::Question4 { id: i16, name: String }	data-value
 pub fraktor_actor_kernel::kernel::io::dns::client::DnsQuestion::Question6 { id: i16, name: String }	data-value
 pub fraktor_actor_kernel::kernel::io::dns::client::DnsQuestion::Srv { id: i16, name: String }	data-value
@@ -10546,6 +10578,9 @@ pub fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord:
 pub fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord::CName { name: String, ttl: Ttl, canonical_name: String }	data-value
 pub fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord::Srv { name: String, ttl: Ttl, priority: u16, weight: u16, port: u16, target: String }	data-value
 pub fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord::Unknown { name: String, ttl: Ttl, record_type_code: RecordTypeCode, record_class_code: RecordClassCode, data: ByteString }	data-value
+pub fraktor_actor_kernel::kernel::io::dns::resolver::TcpDnsClientError::ConnectFailed { name_server: SocketAddr, cause: Option<IoError> }	dns-tcp-client
+pub fraktor_actor_kernel::kernel::io::dns::resolver::TcpDnsClientError::ConnectionTerminated	dns-tcp-client
+pub fraktor_actor_kernel::kernel::io::dns::resolver::TcpDnsClientError::WriteFailed { cause: Option<IoError> }	dns-tcp-client
 pub fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy::Forever	data-value
 pub fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy::Never	data-value
 pub fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy::Ttl(Ttl)	data-value
@@ -13098,6 +13133,7 @@ pub mod fraktor_actor_domain::dispatch::mailbox	mailbox-routing
 pub mod fraktor_actor_domain::dns	namespace
 pub mod fraktor_actor_domain::dns::request_ids	namespace
 pub mod fraktor_actor_domain::dns::resolution	namespace
+pub mod fraktor_actor_domain::dns::tcp_frame	namespace
 pub mod fraktor_actor_domain::event	namespace
 pub mod fraktor_actor_domain::executor	namespace
 pub mod fraktor_actor_domain::extension	extension-reentry
@@ -13633,6 +13669,7 @@ pub struct fraktor_actor_domain::dns::request_ids::ReservedIds	dns-request-ids
 pub struct fraktor_actor_domain::dns::resolution::AttemptReplies	dns-resolution
 pub struct fraktor_actor_domain::dns::resolution::ResolutionCursor	dns-resolution
 pub struct fraktor_actor_domain::dns::resolution::SearchPlan	dns-resolution
+pub struct fraktor_actor_domain::dns::tcp_frame::LengthPrefix	dns-tcp-frame
 pub struct fraktor_actor_domain::event::EventFilterDecision	dead-letter-warning-subscription
 pub struct fraktor_actor_domain::event::StackTraceDecision	stack-trace-decision
 pub struct fraktor_actor_domain::event::UtcTimeOfDay	gap-actor-domain
@@ -13900,6 +13937,7 @@ pub struct fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolve	data-val
 pub struct fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved	data-value
 pub struct fraktor_actor_kernel::kernel::io::dns::resolver::AsyncDnsResolver	dns-resolution
 pub struct fraktor_actor_kernel::kernel::io::dns::resolver::ResolveFailed	data-value
+pub struct fraktor_actor_kernel::kernel::io::dns::resolver::TcpDnsClient	dns-tcp-client
 pub struct fraktor_actor_kernel::kernel::io::dns::resolver::UnknownHost	data-value
 pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings	data-value
 pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig	data-value
