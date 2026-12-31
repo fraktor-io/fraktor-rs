@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "own_work_context_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/own_work_context_boundary.qnt",
+      "trace": "itf-cache/traces/own_work_context_boundary/init.itf.json",
+      "kind": "run",
+      "main": "own_work_context_boundary",
+      "init": "init",
+      "seed": "0x3952",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "087e9c11fdf188f627b6ec0f04b963ba899beca2c9111a596e269d582969d750",
+      "itf_json_hash": "d704fd3a7f5564ec7b8b5f1c4b6196f44c65f7da3a13b945cef35f1e5c4be5d7"
+    },
+    "own_work_context_boundary/mutantStepDriverRunsOthers": {
+      "spec": "crates/actor/kernel/specs/boundary/own_work_context_boundary.qnt",
+      "trace": "itf-cache/traces/own_work_context_boundary/mutantStepDriverRunsOthers.itf.json",
+      "kind": "run",
+      "main": "own_work_context_boundary",
+      "init": "init",
+      "step": "mutantStepDriverRunsOthers",
+      "seed": "0x3952",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "087e9c11fdf188f627b6ec0f04b963ba899beca2c9111a596e269d582969d750",
+      "itf_json_hash": "65cfa5ff64b66aa675f95eab1b785a5b8ef6d27182b4ae39c3d6ca7b1bff97a1"
+    },
+    "own_work_context_boundary/mutantStepFrameForgetsRunner": {
+      "spec": "crates/actor/kernel/specs/boundary/own_work_context_boundary.qnt",
+      "trace": "itf-cache/traces/own_work_context_boundary/mutantStepFrameForgetsRunner.itf.json",
+      "kind": "run",
+      "main": "own_work_context_boundary",
+      "init": "init",
+      "step": "mutantStepFrameForgetsRunner",
+      "seed": "0x3952",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "087e9c11fdf188f627b6ec0f04b963ba899beca2c9111a596e269d582969d750",
+      "itf_json_hash": "68cb61ff5d277cf7e2442d0f6a99e2a0c7218e16613fff77e7b27c745e118609"
+    },
+    "own_work_context_boundary/mutantStepOtherIsTheRunner": {
+      "spec": "crates/actor/kernel/specs/boundary/own_work_context_boundary.qnt",
+      "trace": "itf-cache/traces/own_work_context_boundary/mutantStepOtherIsTheRunner.itf.json",
+      "kind": "run",
+      "main": "own_work_context_boundary",
+      "init": "init",
+      "step": "mutantStepOtherIsTheRunner",
+      "seed": "0x3952",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "087e9c11fdf188f627b6ec0f04b963ba899beca2c9111a596e269d582969d750",
+      "itf_json_hash": "b22c6dae7239d236c1d4794500479c694be3d380cc62abaa9620d909751ee42e"
+    },
+    "own_work_context_boundary/mutantStepSystemRunsOthers": {
+      "spec": "crates/actor/kernel/specs/boundary/own_work_context_boundary.qnt",
+      "trace": "itf-cache/traces/own_work_context_boundary/mutantStepSystemRunsOthers.itf.json",
+      "kind": "run",
+      "main": "own_work_context_boundary",
+      "init": "init",
+      "step": "mutantStepSystemRunsOthers",
+      "seed": "0x3952",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "087e9c11fdf188f627b6ec0f04b963ba899beca2c9111a596e269d582969d750",
+      "itf_json_hash": "835c6d71c295760765e8dff2b46a3a954634a32df83e225e2d33de4e21d47d1f"
+    }
+  }
+}

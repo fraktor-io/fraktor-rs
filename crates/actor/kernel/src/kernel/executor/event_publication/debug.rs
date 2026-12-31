@@ -111,7 +111,8 @@ impl SharedTables {
   /// frame of the actor: a subscriber that resolves the actor's path while the
   /// event is delivered finds it alive, as Pekko's cell is while it logs.
   pub(in super::super) fn publish_auto_receive(&self, cell: &ActorCell, message: &Message, sender: &ActorRef) {
-    self.publish_auto_receive_from(|| (cell.enter_hook_frame(), cell.self_ref()), message, sender);
+    let recipient = || (cell.enter_hook_frame(self.effective_context_id()), cell.self_ref());
+    self.publish_auto_receive_from(recipient, message, sender);
   }
 
   /// Publishes the auto-received message's Debug from the actor `recipient`

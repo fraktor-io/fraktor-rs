@@ -3536,7 +3536,7 @@ impl SharedTables {
     let mut stack = cell.take_stack();
     self.end_incarnation(cell, &self_ref);
     let mut local = cell.take_local_state();
-    let frame = cell.enter_hook_frame();
+    let frame = cell.enter_hook_frame(self.effective_context_id());
     let dead_letters = self.dead_letters();
     let creation_failure = cell.take_creation_failure();
     let wrapper = creation_failure.as_ref().map_or(InitializationWrapper::Creation, CreationFailure::wrapper);
@@ -4164,7 +4164,7 @@ impl SharedTables {
     // hook ends here, #259) keeps what it recorded: its record is put back.
     let outer_refused = parent.children_hub().is_some_and(|hub| hub.swap_hook_child_creation_refused(false));
     let catcher = self.failure_catcher();
-    let frame = cell.enter_hook_frame();
+    let frame = cell.enter_hook_frame(self.effective_context_id());
     let hook_sender = cell.failed_sender().unwrap_or_else(|| self.dead_letters());
     let outcome = {
       let mut context = ActorContext::new(&parent, hook_sender, self, &mut stack, &mut local);
@@ -4212,7 +4212,7 @@ impl SharedTables {
 
     let self_ref = cell.self_ref();
     let hook_sender = sender.unwrap_or_else(|| self.dead_letters());
-    let frame = cell.enter_hook_frame();
+    let frame = cell.enter_hook_frame(self.effective_context_id());
     // Without a catcher `post_stop` unwinds out of here, and the fields are still in the cell.
     let clearing = ClearOnExit(cell);
     let cell = &mut *clearing.0;
@@ -4250,7 +4250,7 @@ impl SharedTables {
   /// it leaves behind. The garbage collector does that in Pekko, where it fails nobody. So a
   /// panic is published, and the start or the restart goes on (#3871).
   fn end_incarnation(&self, cell: &mut ActorCell, target: &ActorRef) {
-    let frame = cell.enter_hook_frame();
+    let frame = cell.enter_hook_frame(self.effective_context_id());
     let cancelled = self.end_timers(target, &mut cell.local);
     self.publish_hook_failure(target, cancelled);
     let (child_failures, stash) = cell.local.reset_incarnation();
@@ -4262,7 +4262,7 @@ impl SharedTables {
   /// Drops the message whose handling failed, with the incarnation of `cell` that it failed.
   fn release_failed_message(&self, cell: &mut ActorCell, target: &ActorRef) {
     let Some(failed) = cell.take_failed_message() else { return };
-    let frame = cell.enter_hook_frame();
+    let frame = cell.enter_hook_frame(self.effective_context_id());
     self.drop_termination_field(target, Some(failed));
     drop(frame);
   }
@@ -5235,7 +5235,7 @@ impl SharedTables {
   /// (`ActorCell.receiveSelection`, `ActorCell.scala:603-607`). An element that
   /// is no name fails the cell, as an exception out of `receiveSelection` does.
   fn invoke_selection(&self, cell: &ActorCell, selection: &ActorSelectionMessage, sender: &ActorRef) -> HookOutcome {
-    let _frame = CellFrame::enter(cell.activity());
+    let _frame = CellFrame::enter(cell.activity(), self.effective_context_id());
     let anchored = self.anchored_selection(cell.self_ref(), Vec::new());
     self.run_actor_hook(|| {
       anchored.resume(&self.tree, selection, sender.clone())?;
@@ -5247,7 +5247,7 @@ impl SharedTables {
     // Pekko's `autoReceiveMessage` answers `Identify` before the
     // behaviour sees it, and `NotInfluenceReceiveTimeout` keeps the
     // deadline as it was.
-    let _frame = CellFrame::enter(cell.activity());
+    let _frame = CellFrame::enter(cell.activity(), self.effective_context_id());
     let target = cell.self_ref();
     let identity = Message::new(ActorIdentity::from_message(identify.message_id().clone(), Some(target.clone())));
     self.run_actor_hook(|| {
@@ -6295,7 +6295,7 @@ impl SharedTables {
     let reason = Self::restart_reason(&target, &cause);
     let mut old_stack = cell.take_stack();
     let mut local = cell.take_local_state();
-    let frame = cell.enter_hook_frame();
+    let frame = cell.enter_hook_frame(self.effective_context_id());
     let hook_sender = cell.failed_sender().unwrap_or_else(|| self.dead_letters());
     let pre_restart_failed = if cell.is_failed_fatally() {
       let cancelled = self.end_timers(&target, &mut local);
@@ -6401,7 +6401,7 @@ impl SharedTables {
     self.end_incarnation(cell, &target);
     let mut local = cell.take_local_state();
     let mut stack = BehaviorStack::new();
-    let frame = cell.enter_hook_frame();
+    let frame = cell.enter_hook_frame(self.effective_context_id());
     let dead_letters = self.dead_letters();
     let reason = Self::restart_reason(&target, &cause);
     let restarted = {

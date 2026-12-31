@@ -1,0 +1,18 @@
+{
+  "issue": 3952,
+  "behavior": "A context that runs an actor finds itself inside the work of its own system whether the execution host names it, only the boundary names it, or nobody does. It never waits for its own frame, and an actor that drops its ActorSystem, or the SystemDriver that was handed it, runs no other actor before the drop returns (docs/pekko-differences/2778-drop-of-a-system.yaml). Pekko v2.0.0 knows the calling thread, and its close waits wherever it is called (ActorSystem.scala:1137-1141)",
+  "spec": "crates/actor/kernel/specs/boundary/own_work_context_boundary.qnt",
+  "module": "own_work_context_boundary",
+  "run": "runnerFindsItselfByTheBoundaryTest",
+  "replay": "own-work-context",
+  "evidence": {
+    "operation": "A thread runs an actor of a real system into receive, post_stop or the answer to an Identify and stops there. That thread and another one then ask the executor, or that thread drops the system or its driver. The host names the threads, only the boundary does, or nobody",
+    "observation": "The thread in the frame is inside its own work and does not wait, the other one is outside where it has a name, and the post_stop of another actor runs in the drop only outside a frame. The four broken models differ at their own action and in their own field",
+    "pending": {
+      "quint": "Locally, quint test passes all 8 runs and the invariant holds in 1,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, own_work_context_matches_quint_spec passes live and from the cache, at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, own_work_context_rejects_each_mutant names the action and the field of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the frame of the unmodified main branch, the replay of the model fails, and four tests of own_work_context_test.rs fail for the contexts that only the boundary names. The URL of a CI job is not available for that state."
+    }
+  }
+}
