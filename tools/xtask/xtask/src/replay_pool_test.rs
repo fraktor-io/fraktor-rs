@@ -157,11 +157,14 @@ fn each_registered_replay_is_checked_on_the_cached_shard_that_runs_it() {
 /// `crates/<group>-testkit` and `crates/<group>-query` run with those of `<group>`, whose crates
 /// they build too. The actor crates take too long for one shard, so their adaptors and typed crates
 /// have a group each, and the coordination crates run with the actor crates. The suites with a
-/// manifest of their own choose a group, and the examples, which lie outside `crates/`, run with
-/// the edge crates.
+/// manifest of their own choose a group. Of the packages outside `crates/`, the examples run with
+/// the edge crates, and `tools/stream-kernel-host-tests` runs with the stream crates.
 #[test]
 fn a_suite_names_the_group_of_its_crate() {
-  let mut groups = BTreeMap::from([("fraktor-examples".to_owned(), "edge".to_owned())]);
+  let mut groups = BTreeMap::from(
+    [("fraktor-examples", "edge"), ("stream-kernel-host-tests", "stream")]
+      .map(|(package, group)| (package.to_owned(), group.to_owned())),
+  );
   for group in fs::read_dir(Path::new(ROOT).join("crates")).unwrap().map(|entry| entry.unwrap().path()) {
     for role in fs::read_dir(&group).into_iter().flatten().map(|entry| entry.unwrap().path()) {
       let Ok(manifest) = fs::read_to_string(role.join("Cargo.toml")) else { continue };

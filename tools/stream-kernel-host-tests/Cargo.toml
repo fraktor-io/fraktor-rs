@@ -1,0 +1,24 @@
+[package]
+name = "stream-kernel-host-tests"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Runs fraktor-stream-kernel on an execution host that the test defines (#3925)."
+publish = false
+
+# A process has one execution host. The tests of `crates/stream/kernel` link next to `fraktor-actor`, which defines it,
+# so a test that needs a host of its own is here. `scripts/check_execution_host_definers.py` refuses a dependency of
+# this crate that defines the host too.
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+fraktor-actor-port = { workspace = true }
+fraktor-stream-kernel = { workspace = true }
+fraktor-testkit-itf = { workspace = true }
+quint-connect = "0.1.2"
+serde = { version = "1.0", features = ["derive"] }
