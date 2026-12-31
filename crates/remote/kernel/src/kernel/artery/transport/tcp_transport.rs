@@ -53,7 +53,8 @@ type Associations = Vec<Arc<dyn TransportAssociation>>;
 /// A bound transport over TCP or TLS.
 ///
 /// It runs the inbound streams, hands them every connection of the listener, and removes the associations that
-/// nobody uses. Its shutdown first tells the peers, then ends the streams, and frees the address last.
+/// nobody uses. Its shutdown first tells the peers, then ends the streams, and frees the address last. The drop of a
+/// transport without a shutdown tells nobody, and ends the streams and the listener.
 pub struct TcpTransport<M> {
   own: Weak<Self>,
   system: WeakActorSystem,
@@ -80,6 +81,29 @@ impl<M: Send + 'static> ConnectionAcceptor for Acceptor<M> {
     let (host, port) = &transport.bound;
     // A connection that does not start is closed, and the listener goes on.
     drop(transport.inbound.attach(transport.connections.inbound(connection, host, *port)));
+  }
+}
+
+impl<M> TcpTransport<M> {
+  fn cancel_removal(&self) {
+    if let Some(removal) = self.removal.with(Option::take) {
+      removal.cancel();
+    }
+  }
+}
+
+impl<M> Drop for TcpTransport<M> {
+  /// Ends the transport without a flush, as Pekko does when its process ends without a shutdown
+  /// (`ArteryTransport.scala:499-517`, `669-710`). Nobody waits for the streams, because a drop cannot.
+  ///
+  /// It also finishes a shutdown whose executor has given up the work. After a complete one it finds nothing left to
+  /// do.
+  fn drop(&mut self) {
+    self.switch.end_at_once();
+    self.inbound.shut_down();
+    // The call gives the address up. The future only tells when.
+    drop(self.listener.unbind());
+    self.cancel_removal();
   }
 }
 
@@ -145,12 +169,6 @@ impl<M: Send + 'static> TcpTransport<M> {
       previous.cancel();
     }
     Ok(())
-  }
-
-  fn cancel_removal(&self) {
-    if let Some(removal) = self.removal.with(Option::take) {
-      removal.cancel();
-    }
   }
 
   /// Takes back what a failed start has begun. A shutdown ends the streams and the listener itself, because its flush

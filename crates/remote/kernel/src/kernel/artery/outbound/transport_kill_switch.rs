@@ -62,6 +62,12 @@ impl TransportKillSwitch {
     self.switch.abort(StreamError::from_error(TransportShutdownError));
   }
 
+  /// Both steps in one, for a transport that goes without a flush. It may come after either of them.
+  pub(in crate::kernel::artery) fn end_at_once(&self) {
+    self.is_shutdown.store(true, Ordering::Release);
+    self.abort_streams();
+  }
+
   pub(in crate::kernel::artery) const fn switch(&self) -> &SharedKillSwitch {
     &self.switch
   }
