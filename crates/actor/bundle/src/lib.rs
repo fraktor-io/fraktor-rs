@@ -25,6 +25,11 @@ extern crate alloc;
 #[cfg(all(test, not(feature = "std")))]
 extern crate std;
 
+// Without `std` the crate names nothing of the kernel, which refers to the execution
+// host that this crate defines.
+#[cfg(not(feature = "std"))]
+extern crate fraktor_actor_kernel as _;
+
 #[cfg(feature = "std")]
 pub mod adaptor;
 

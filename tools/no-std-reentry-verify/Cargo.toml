@@ -22,21 +22,24 @@ std = ["dep:fraktor-actor-adaptor-std", "fraktor-actor-kernel/blocking-api"]
 fraktor-actor-adaptor-std = { path = "../../crates/actor/adaptor-std", optional = true }
 fraktor-actor-kernel = { path = "../../crates/actor/kernel" }
 fraktor-actor-port = { path = "../../crates/actor/port" }
-fraktor-actor-typed-kernel = { path = "../../crates/actor-typed/kernel" }
-fraktor-stream-kernel = { path = "../../crates/stream/kernel" }
 spin = { version = "0.9", default-features = false, features = ["mutex", "spin_mutex"] }
 
 [dev-dependencies]
 # The host's critical-section provider, as a board's HAL supplies one on
 # a target.
 critical-section = { version = "1.2", features = ["std"] }
+fraktor-actor-typed-kernel = { path = "../../crates/actor-typed/kernel" }
+fraktor-stream-kernel = { path = "../../crates/stream/kernel" }
 # Deserialize Quint traces for the dispatcher and typed pipe-to-self replays.
 itf = "0.4.0"
 serde = { version = "1.0", features = ["derive"] }
 
-# The Cortex-M example of naming the execution context (src/lib.rs).
+# The Cortex-M example of naming the execution context (src/lib.rs), and the kernels that only the
+# tests use on a host: the check for thumbv7em builds them too.
 [target.'cfg(all(target_arch = "arm", target_os = "none"))'.dependencies]
 cortex-m = "0.7"
+fraktor-actor-typed-kernel = { path = "../../crates/actor-typed/kernel" }
+fraktor-stream-kernel = { path = "../../crates/stream/kernel" }
 
 # Keep this crate outside the root workspace so that no crate of the
 # workspace unifies the kernel's std-only features back in.

@@ -100,7 +100,6 @@ dependencies = [
 name = "fraktor-actor"
 version = "0.3.0"
 dependencies = [
- "critical-section",
  "fraktor-actor-adaptor-embassy",
  "fraktor-actor-kernel",
  "fraktor-actor-port",

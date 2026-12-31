@@ -69,7 +69,6 @@ checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
 name = "fraktor-actor"
 version = "0.3.0"
 dependencies = [
- "critical-section",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
 ]

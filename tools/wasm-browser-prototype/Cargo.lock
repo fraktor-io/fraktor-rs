@@ -12,7 +12,6 @@ checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 name = "fraktor-actor"
 version = "0.3.0"
 dependencies = [
- "critical-section",
  "fraktor-actor-adaptor-wasm",
  "fraktor-actor-kernel",
  "fraktor-actor-port",

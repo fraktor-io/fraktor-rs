@@ -300,7 +300,6 @@ dependencies = [
  "fraktor-stream-port",
  "portable-atomic",
  "portable-atomic-util",
- "spin",
 ]
 
 [[package]]

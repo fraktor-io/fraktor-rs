@@ -20,7 +20,6 @@ forward-trace-domain = { path = "../forward-trace-domain" }
 issue-labeler-domain = { path = "../issue-labeler-domain" }
 itf-cache-domain = { path = "../itf-cache-domain" }
 lean-layer1 = { path = "../lean-layer1" }
-lean-layer1-domain = { path = "../lean-layer1-domain" }
 shlex = "2"
 tempfile = "3"
 workflows-domain = { path = "../workflows-domain" }
@@ -72,6 +71,7 @@ path = "src/bin/quint_shim.rs"
 
 [dev-dependencies]
 anyhow = "1"
+lean-layer1-domain = { path = "../lean-layer1-domain" }
 quint-connect = "=0.1.2"
 
 [[test]]

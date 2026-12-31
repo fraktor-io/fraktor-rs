@@ -29,10 +29,15 @@ test-support = []
 [dependencies]
 fraktor-actor-domain = { path = "../../crates/actor/domain" }
 fraktor-actor-port = { path = "../../crates/actor/port" }
-linkme = "=0.3.38"
-loom = "0.7"
 plain-portable-atomic = { package = "portable-atomic", version = "1", default-features = false, features = ["fallback", "critical-section"] }
 spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once", "portable_atomic"] }
+
+# Only a build with `--cfg loom` has the models.
+[target.'cfg(loom)'.dependencies]
+loom = "0.7"
+
+[target.'cfg(not(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = "")))'.dependencies]
+linkme = "=0.3.38"
 
 [target.'cfg(not(target_has_atomic = "ptr"))'.dependencies]
 portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"] }

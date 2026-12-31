@@ -19,6 +19,9 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+// The library names nothing of the bundle, whose features and dependency tree this crate verifies.
+extern crate fraktor_actor as _;
+
 use fraktor_actor_kernel::kernel::{
   actor::ActorContext, actor::actor_path::ActorPath, actor::actor_ref::ActorRef, actor::actor_system::WeakActorSystem,
 };
