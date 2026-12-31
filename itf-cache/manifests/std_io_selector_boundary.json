@@ -11,8 +11,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "897a5ca8c29d0c1b0fff3a513934142f50574260d63c688ac345adb84fc35f27",
-      "itf_json_hash": "6293b17dbaa5538b0597959c0621994d328cd3c1fec5800586d617ae7ee220d8"
+      "qnt_closure_hash": "3c1d2a7b9676a9b55d2748336949c5dc2489dbad0fad36889cfa86e67da6ac68",
+      "itf_json_hash": "dc141e7f77eac77ea1844345ccb23bff64c48d2967189de12bb4ce099bb422ec"
     },
     "std_io_selector_boundary/init": {
       "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
@@ -24,8 +24,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "897a5ca8c29d0c1b0fff3a513934142f50574260d63c688ac345adb84fc35f27",
-      "itf_json_hash": "38bc7e1e30bfac16e6861ffa2d6b4de392e6cffe72232b254a1f03ee2b7cfce4"
+      "qnt_closure_hash": "3c1d2a7b9676a9b55d2748336949c5dc2489dbad0fad36889cfa86e67da6ac68",
+      "itf_json_hash": "12044f31594316aaa74a8c460e4d66dbb985e3c4c2b77e9a4554c76afadadbe9"
     },
     "std_io_selector_boundary/mutantStepAbortGently": {
       "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
@@ -37,8 +37,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "897a5ca8c29d0c1b0fff3a513934142f50574260d63c688ac345adb84fc35f27",
-      "itf_json_hash": "626e9021a237caa0c227827fc984175805969813141200d7be956a7de96332d1"
+      "qnt_closure_hash": "3c1d2a7b9676a9b55d2748336949c5dc2489dbad0fad36889cfa86e67da6ac68",
+      "itf_json_hash": "b48f7a7811706841e3bfee9daf421941b1861e837bc8c03a9bb6435a75636fd7"
     },
     "std_io_selector_boundary/mutantStepCloseBeforeCancel": {
       "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
@@ -50,8 +50,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "897a5ca8c29d0c1b0fff3a513934142f50574260d63c688ac345adb84fc35f27",
-      "itf_json_hash": "08f5f2c47c2033560771d10e88ec1c418ffc280d0539f4e0aacd4ae9eb7d509f"
+      "qnt_closure_hash": "3c1d2a7b9676a9b55d2748336949c5dc2489dbad0fad36889cfa86e67da6ac68",
+      "itf_json_hash": "cb19f7fdec069cd912e9d416980d5bb7ff6b40fd63e5c4e3a67b4742741f2688"
     },
     "std_io_selector_boundary/mutantStepConnectTwice": {
       "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
@@ -63,8 +63,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "897a5ca8c29d0c1b0fff3a513934142f50574260d63c688ac345adb84fc35f27",
-      "itf_json_hash": "148e3a016577778a3266b52fa48bae5fb5dd4d28e79067605d662a20a5513df0"
+      "qnt_closure_hash": "3c1d2a7b9676a9b55d2748336949c5dc2489dbad0fad36889cfa86e67da6ac68",
+      "itf_json_hash": "92c074a270e39a605782c3b8034ed93ecc21be5393c4054adc5bfd9267910016"
     },
     "std_io_selector_boundary/mutantStepKeepUntaken": {
       "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
@@ -76,8 +76,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "897a5ca8c29d0c1b0fff3a513934142f50574260d63c688ac345adb84fc35f27",
-      "itf_json_hash": "ee5eea0cc24c7e8adff576fa5cd0be406dcfd0e917029cdf53055c61823ce3be"
+      "qnt_closure_hash": "3c1d2a7b9676a9b55d2748336949c5dc2489dbad0fad36889cfa86e67da6ac68",
+      "itf_json_hash": "31f01f78e40e34f309813e67a2bad41cb6c8eb7bdf7c3f8e0c8b52998f8395a2"
     },
     "std_io_selector_boundary/mutantStepKeepWaiting": {
       "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
@@ -89,8 +89,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "897a5ca8c29d0c1b0fff3a513934142f50574260d63c688ac345adb84fc35f27",
-      "itf_json_hash": "12734e85bb6d287198d4d549e52132b02ff1a6c6cf1c2f1e4a5740b9213ebaab"
+      "qnt_closure_hash": "3c1d2a7b9676a9b55d2748336949c5dc2489dbad0fad36889cfa86e67da6ac68",
+      "itf_json_hash": "a0470e2cd7a1196602c6e6d7c25c4e6b8acc9ef2dbc684579da12f57686e5a52"
     },
     "std_io_selector_boundary/mutantStepLeaveConnection": {
       "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
@@ -102,8 +102,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "897a5ca8c29d0c1b0fff3a513934142f50574260d63c688ac345adb84fc35f27",
-      "itf_json_hash": "4831c011044b554e860a4571e93be73a625b182e103ecd26f93122e3fd3da767"
+      "qnt_closure_hash": "3c1d2a7b9676a9b55d2748336949c5dc2489dbad0fad36889cfa86e67da6ac68",
+      "itf_json_hash": "83bcb64311db660165adb6f63685f54639991d3149493eff1f64ab0bb6f0ce05"
     },
     "std_io_selector_boundary/mutantStepOpenAfterEnd": {
       "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
@@ -115,8 +115,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "897a5ca8c29d0c1b0fff3a513934142f50574260d63c688ac345adb84fc35f27",
-      "itf_json_hash": "bc172e25308d1b32645e581cc014f826c1b8aeba207776afa40565ead2eda588"
+      "qnt_closure_hash": "3c1d2a7b9676a9b55d2748336949c5dc2489dbad0fad36889cfa86e67da6ac68",
+      "itf_json_hash": "26e2863b4903f9fbe09d58772b2758e387ca030c06188cf68a940f8acab9742f"
     },
     "std_io_selector_boundary/mutantStepReadAfterStop": {
       "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
@@ -128,8 +128,21 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "897a5ca8c29d0c1b0fff3a513934142f50574260d63c688ac345adb84fc35f27",
-      "itf_json_hash": "527c0b0979e79048ea368593b9a6bb581962433082ef7966c021bd2122cdc21b"
+      "qnt_closure_hash": "3c1d2a7b9676a9b55d2748336949c5dc2489dbad0fad36889cfa86e67da6ac68",
+      "itf_json_hash": "e4a002e630fdbdc0c1b7db29b118d0395553ab160e6b935ea1ec6637d30bfbfe"
+    },
+    "std_io_selector_boundary/mutantStepTellBetweenCloses": {
+      "spec": "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt",
+      "trace": "itf-cache/traces/std_io_selector_boundary/mutantStepTellBetweenCloses.itf.json",
+      "kind": "run",
+      "main": "std_io_selector_boundary",
+      "step": "mutantStepTellBetweenCloses",
+      "seed": "0x10",
+      "max_samples": 40,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "3c1d2a7b9676a9b55d2748336949c5dc2489dbad0fad36889cfa86e67da6ac68",
+      "itf_json_hash": "385574393cc1e20de6514f779982066b8c619e245d922f2529acf1746055b944"
     }
   }
 }

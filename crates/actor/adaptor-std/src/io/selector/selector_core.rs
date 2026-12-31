@@ -30,6 +30,10 @@ use super::Registration;
 use crate::io::sys::{closed_error, wake_up};
 use crate::io::tcp::StdAcceptedStream;
 
+#[cfg(all(test, unix))]
+#[path = "selector_core_test.rs"]
+mod tests;
+
 struct Inbox {
   commands: Vec<Command>,
   /// The registrations that nobody has asked to close.
@@ -48,10 +52,10 @@ impl Inbox {
     self.wake_thread();
   }
 
+  /// A wake that fails is tried again by the next command.
   fn wake_thread(&mut self) {
     if let Some(waker) = self.waker.as_ref().filter(|_| !self.is_woken) {
-      wake_up(waker);
-      self.is_woken = true;
+      self.is_woken = wake_up(waker);
     }
   }
 }
@@ -113,12 +117,16 @@ impl SelectorCore {
     }
   }
 
-  /// Asks the thread to close every socket and to end.
+  /// Asks the thread to close every socket and to end. Nothing is asked after this, so the waker goes too.
+  /// The end of a pair wakes the thread of a Unix host when the wake itself fails.
   pub fn shut_down(&self) {
     let mut inbox = self.inbox();
     inbox.is_closing = true;
     inbox.open.clear();
     inbox.wake_thread();
+    let waker = inbox.waker.take();
+    drop(inbox);
+    drop(waker);
   }
 
   /// Takes the commands, and whether the thread has to end after them.
