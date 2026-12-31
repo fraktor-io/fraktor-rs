@@ -19,7 +19,7 @@
 
 /// Pure decision produced by typed supervision on a start or runtime failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SupervisorDecision {
+pub enum SupervisorDecision {
   /// Propagate the failure to the parent (stopping this actor).
   Propagate,
   /// Return `Behavior::failed` (used when `BackoffSupervisorStrategy` exhausts
@@ -44,7 +44,8 @@ impl SupervisorDecision {
   /// For `Backoff` (`is_backoff == true`): always prepares a backoff restart;
   /// the limit is decided when a scheduled restart fails
   /// ([`decide_restart_on_failure`](Self::decide_restart_on_failure)).
-  pub(crate) fn decide_restart_on_start(
+  #[must_use]
+  pub fn decide_restart_on_start(
     is_backoff: bool,
     max_restarts: Option<u32>,
     count: u32,
@@ -67,7 +68,8 @@ impl SupervisorDecision {
 
   /// Decides how `RestartSupervisor` reacts when handling a message or signal
   /// fails (`Supervision.scala:317-355`).
-  pub(crate) fn decide_restart_on_failure(
+  #[must_use]
+  pub fn decide_restart_on_failure(
     is_backoff: bool,
     max_restarts: Option<u32>,
     count: u32,
@@ -101,7 +103,8 @@ impl SupervisorDecision {
   ///   that Rust cannot catch.
   /// - A finite limit propagates once `count >= limit`, keeping the window open (`Supervision.scala:339`).
   /// - Otherwise signals `PreRestart` and prepares a restart.
-  pub(crate) fn decide_restart_on_chained_start(max_restarts: Option<u32>, count: u32) -> Self {
+  #[must_use]
+  pub fn decide_restart_on_chained_start(max_restarts: Option<u32>, count: u32) -> Self {
     match max_restarts {
       | None => Self::Propagate,
       | Some(limit) => Self::decide_restart_on_failure(false, Some(limit), count, true),
@@ -110,7 +113,8 @@ impl SupervisorDecision {
 
   /// Updates the restart counter when preparing a restart
   /// (`Supervision.scala:357-368`).
-  pub(crate) fn update_restart_count(is_backoff: bool, count: u32, deadline_has_time_left: bool) -> u32 {
+  #[must_use]
+  pub fn update_restart_count(is_backoff: bool, count: u32, deadline_has_time_left: bool) -> u32 {
     if is_backoff || deadline_has_time_left {
       count.saturating_add(1)
     } else {
@@ -120,7 +124,8 @@ impl SupervisorDecision {
 
   /// Selects the backoff log level (`Supervision.scala:111-116`): returns
   /// `critical` once `error_count > critical_after`, otherwise `normal`.
-  pub(crate) fn select_backoff_log_level(error_count: u32, critical_after: u32, normal: u8, critical: u8) -> u8 {
+  #[must_use]
+  pub fn select_backoff_log_level(error_count: u32, critical_after: u32, normal: u8, critical: u8) -> u8 {
     if error_count > critical_after {
       critical
     } else {

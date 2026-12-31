@@ -19,7 +19,7 @@
 
 /// What a typed parent does with a child that failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ChildFailureDecision {
+pub enum ChildFailureDecision {
   /// Stop the child.
   Stop,
   /// Restart the child.
@@ -35,7 +35,8 @@ impl ChildFailureDecision {
   /// failure of a classic child restarts it, also one that `defaultDecider`
   /// does not match because it is not an `Exception`: `classicSupervisorDecider`
   /// answers `Restart` there instead of escalating (`:55-58`, `:264-265`).
-  pub(crate) const fn decide(supervised_failure: bool, typed_child: bool, default_decider_stops: bool) -> Self {
+  #[must_use]
+  pub const fn decide(supervised_failure: bool, typed_child: bool, default_decider_stops: bool) -> Self {
     if supervised_failure || typed_child || default_decider_stops {
       Self::Stop
     } else {

@@ -7,6 +7,7 @@ import TypedSupervise
 #print axioms TypedSupervise.Proofs.decide_restart_on_start_below_limit_restarts
 #print axioms TypedSupervise.Proofs.decide_restart_on_start_first_start_limit_reached_propagates
 #print axioms TypedSupervise.Proofs.decide_restart_on_start_first_start_below_limit_restarts
+#print axioms TypedSupervise.Proofs.decide_restart_on_start_expired_window_restarts
 #print axioms TypedSupervise.Proofs.decide_restart_on_failure_unlimited_restarts
 #print axioms TypedSupervise.Proofs.decide_restart_on_failure_zero_limit_restart_propagates
 #print axioms TypedSupervise.Proofs.decide_restart_on_failure_zero_limit_backoff_fails_stopped
@@ -27,3 +28,7 @@ import TypedSupervise
 #print axioms TypedSupervise.Proofs.child_failure_decide_eq_pekko
 #print axioms TypedSupervise.Proofs.child_failure_wrapped_start_failure_eq_pekko
 #print axioms TypedSupervise.Proofs.child_failure_error_restarts_classic_child
+#print axioms TypedSupervise.Proofs.decide_restart_on_start_eq_pekko
+#print axioms TypedSupervise.Proofs.decide_restart_on_failure_eq_pekko
+#print axioms TypedSupervise.Proofs.zero_limit_prepares_no_restart
+#print axioms TypedSupervise.Proofs.update_restart_count_eq_pekko

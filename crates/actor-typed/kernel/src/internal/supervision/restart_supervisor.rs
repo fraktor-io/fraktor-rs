@@ -29,6 +29,7 @@ use fraktor_actor_kernel::kernel::{
   actor::supervision::{ActorError, FailureCause},
   pattern::calculate_delay,
 };
+use fraktor_actor_typed_domain::supervision::SupervisorDecision;
 use spin::Mutex;
 
 use crate::{
@@ -38,7 +39,7 @@ use crate::{
     PreStartTarget, ReceiveTarget, RestartSupervisorStrategy, Signal, SignalTarget,
   },
   context::{ActorContext, EffectorScope},
-  internal::supervision::{FailureMatcher, RestartSupervisorError, StashedInput, SupervisorDecision, SupervisorSignal},
+  internal::supervision::{FailureMatcher, RestartSupervisorError, StashedInput, SupervisorSignal},
   logging::LogLevel,
 };
 

@@ -9358,6 +9358,13 @@
     ],
     "scope": "\u5165\u529b\u306e BehaviorTag \u304b\u3089\u9078\u3076\u6b63\u898f\u5316\u306e\u624b\u9806\u304c\u5b9a\u7fa9\u3068\u4e00\u81f4\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
+  "typed-child-failure-decision": {
+    "lean": [
+      "tools/lean/product/TypedSupervise/Proofs.lean#child_failure_decide_eq_pekko",
+      "tools/lean/product/TypedSupervise/Proofs.lean#child_failure_wrapped_start_failure_eq_pekko"
+    ],
+    "scope": "For every cause and both kinds of child, a failed child stops or restarts as ActorAdapter.supervisorStrategy decides."
+  },
   "typed-classic-adapter-ops": {
     "mbt": [
       "classic-actor-system-to-typed",
@@ -9945,6 +9952,18 @@
       "crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt#invariant"
     ],
     "scope": "Typed \u306e\u76e3\u7763\uff08Behaviors.supervise \u3068 onFailure \u306e\u9023\u306d\u66f8\u304d\uff09\u304c\u3001\u8d77\u52d5\u3068\u7a3c\u50cd\u4e2d\u306e\u5931\u6557\u3001\u578b\u306e\u9055\u3046\u30e1\u30c3\u30bb\u30fc\u30b8\u306e\u5931\u6557\u3001\u518d\u8d77\u52d5\u4e2d\u306e stash \u306e\u3042\u3075\u308c\u3067\u6368\u3066\u305f\u5165\u529b\u306e Dropped\u3001\u6301\u3061\u4e3b\u306e\u3044\u306a\u3044\u76e3\u7763\u306e signal \u3092\u3069\u3046\u6271\u3046\u304b\u3092\u3001\u76e3\u7763\u306e\u518d\u751f\u3068\u8d77\u52d5\u306e\u4e0a\u9650\u306e\u5b9a\u7406\u3067\u7167\u5408\u3059\u308b\u3002"
+  },
+  "typed-supervisor-decision": {
+    "lean": [
+      "tools/lean/product/TypedSupervise/Proofs.lean#decide_restart_on_start_eq_pekko",
+      "tools/lean/product/TypedSupervise/Proofs.lean#decide_restart_on_failure_eq_pekko",
+      "tools/lean/product/TypedSupervise/Proofs.lean#decide_restart_on_chained_start_unlimited_propagates",
+      "tools/lean/product/TypedSupervise/Proofs.lean#decide_restart_on_chained_start_some_eq",
+      "tools/lean/product/TypedSupervise/Proofs.lean#update_restart_count_eq_pekko",
+      "tools/lean/product/TypedSupervise/Proofs.lean#select_backoff_log_level_critical",
+      "tools/lean/product/TypedSupervise/Proofs.lean#select_backoff_log_level_normal"
+    ],
+    "scope": "For every limit, count, and window, a failure on start and at run time reacts as Supervision.scala does, the count goes on until u32::MAX, and the backoff log level turns critical above its threshold."
   },
   "typed-system-actor-supervision": {
     "mbt": [

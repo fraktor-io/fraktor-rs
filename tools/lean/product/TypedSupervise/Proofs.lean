@@ -1,8 +1,8 @@
 import TypedSupervise.Generated
 
 /-! Proofs of pure typed supervision decisions in
-`crates/actor-typed/kernel/src/internal/supervision/supervisor_decision.rs`
-(#2196, PR 4 of #2191).
+`crates/actor-typed/domain/src/supervision/supervisor_decision.rs`
+(#2196, #2191, #3844).
 
 Source of specification (Pekko v2.0.0 `Supervision.scala` and
 `crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt`):
@@ -31,12 +31,15 @@ Source of specification (Pekko v2.0.0 `Supervision.scala` and
   in `tools/lean/product/CappedExponentialBackoff/Proofs.lean`.)
 * `ChildFailureDecision.decide` (`child_failure_decision.rs`), the decision of
   `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:236-270`) and
-  `actor_adapter_supervision_contract.qnt` (`failWith`): see section 7. -/
+  `actor_adapter_supervision_contract.qnt` (`failWith`): see section 7.
+
+Section 8 states the restart decisions as `Supervision.scala` writes them, over
+unbounded numbers. -/
 
 namespace TypedSupervise.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_typed_kernel
-open internal.supervision.supervisor_decision
+open Aeneas Aeneas.Std Result fraktor_actor_typed_domain
+open supervision.supervisor_decision
 
 /-! ### 1. `decide_restart_on_start` -/
 
@@ -81,6 +84,11 @@ theorem decide_restart_on_start_first_start_below_limit_restarts
     (limit : Std.U32) (hBelow : ¬ (core.num.U32.saturating_add 0#u32 1#u32 >= limit)) :
     SupervisorDecision.decide_restart_on_start false (some limit) 0#u32 true = ok .PrepareRestart :=
   decide_restart_on_start_below_limit_restarts limit 0#u32 hBelow
+
+theorem decide_restart_on_start_expired_window_restarts (limit count : Std.U32) :
+    SupervisorDecision.decide_restart_on_start false (some limit) count false =
+      ok .PrepareRestart := by
+  simp [SupervisorDecision.decide_restart_on_start]
 
 /-! ### 2. `decide_restart_on_failure` -/
 
@@ -245,13 +253,13 @@ def supervisorStrategy (cause : Cause) (typedChild : Bool) : Directive :=
   else if typedChild then .stop
   else (defaultDecider cause).getD .restart
 
-def toDecision : Directive → internal.supervision.child_failure_decision.ChildFailureDecision
+def toDecision : Directive → supervision.child_failure_decision.ChildFailureDecision
   | .stop => .Stop
   | .restart => .Restart
 
 /-- The adapter decides as Pekko does, for every cause and both kinds of child. -/
 theorem child_failure_decide_eq_pekko (cause : Cause) (typedChild : Bool) :
-    internal.supervision.child_failure_decision.ChildFailureDecision.decide
+    supervision.child_failure_decision.ChildFailureDecision.decide
         (decide (cause = .typedActorFailed)) typedChild
         (decide (defaultDecider cause = some .stop)) =
       ok (toDecision (supervisorStrategy cause typedChild)) := by
@@ -262,7 +270,7 @@ theorem child_failure_decide_eq_pekko (cause : Cause) (typedChild : Bool) :
 and stops both kinds of child (`ActorAdapter.scala:262-265`,
 `FaultHandling.scala:219`). -/
 theorem child_failure_wrapped_start_failure_eq_pekko (typedChild : Bool) :
-    internal.supervision.child_failure_decision.ChildFailureDecision.decide true typedChild
+    supervision.child_failure_decision.ChildFailureDecision.decide true typedChild
         (decide (defaultDecider .initialization = some .stop)) =
       ok (toDecision (supervisorStrategy .initialization typedChild)) := by
   cases typedChild <;> rfl
@@ -271,5 +279,156 @@ theorem child_failure_wrapped_start_failure_eq_pekko (typedChild : Bool) :
 theorem child_failure_error_restarts_classic_child :
     supervisorStrategy .error false = .restart := by
   rfl
+
+/-! ### 8. The restart decisions of `Supervision.scala` -/
+
+/-- What `RestartSupervisor` does with a failure. -/
+inductive Reaction where
+  /-- `throw t` (`:308`, `:341`). -/
+  | rethrow
+  /-- `BehaviorImpl.failed(t)` (`:344`). -/
+  | failed
+  /-- `prepareRestart` (`:310`, `:313`). -/
+  | restart
+  /-- `signalRestart`, then `prepareRestart` (`:348-353`). -/
+  | signalAndRestart
+
+def toSupervisorDecision : Reaction → SupervisorDecision
+  | .rethrow => .Propagate
+  | .failed => .FailStopped
+  | .restart => .PrepareRestart
+  | .signalAndRestart => .SignalPreRestartAndPrepare
+
+/-- `maxRestarts`, where `-1` stands for no limit (`SupervisorStrategy.scala:45`, `:151`). -/
+def maxRestarts : Option Std.U32 → Int
+  | none => -1
+  | some limit => limit.val
+
+/-- `handleExceptionOnStart` (`Supervision.scala:303-314`). -/
+def handleExceptionOnStart (isBackoff : Bool) (max : Int) (restartCount : Nat) (timeLeft : Bool) :
+    Reaction :=
+  if isBackoff then .restart
+  else if max = -1 ∨ ((restartCount : Int) + 1 ≥ max ∧ timeLeft) then .rethrow
+  else .restart
+
+/-- `handleException` (`Supervision.scala:339-354`). -/
+def handleException (isBackoff : Bool) (max : Int) (restartCount : Nat) (timeLeft : Bool) :
+    Reaction :=
+  if max ≠ -1 ∧ (restartCount : Int) ≥ max ∧ timeLeft then
+    if isBackoff then .failed else .rethrow
+  else .signalAndRestart
+
+private theorem saturating_add_one_val (count : Std.U32) :
+    (core.num.U32.saturating_add count 1#u32).val = min (count.val + 1) U32.max := by
+  change (BitVec.ofNat 32 (min (UScalar.max .U32) (count.val + 1))).toNat = _
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by scalar_tac)]
+  scalar_tac
+
+/-- The first start fails as in Pekko, for every limit and every count: the
+saturating count meets a `u32` limit exactly when the unbounded one does. -/
+theorem decide_restart_on_start_eq_pekko
+    (isBackoff : Bool) (limit : Option Std.U32) (count : Std.U32) (timeLeft : Bool) :
+    SupervisorDecision.decide_restart_on_start isBackoff limit count timeLeft =
+      ok (toSupervisorDecision
+        (handleExceptionOnStart isBackoff (maxRestarts limit) count.val timeLeft)) := by
+  cases isBackoff with
+  | true =>
+    simp [SupervisorDecision.decide_restart_on_start, handleExceptionOnStart, toSupervisorDecision]
+  | false =>
+    cases limit with
+    | none =>
+      simp [SupervisorDecision.decide_restart_on_start, handleExceptionOnStart, maxRestarts,
+        toSupervisorDecision]
+    | some limit =>
+      cases timeLeft with
+      | false =>
+        have h : ¬ ((limit.val : Int) = -1) := by scalar_tac
+        simp [SupervisorDecision.decide_restart_on_start, handleExceptionOnStart, maxRestarts,
+          toSupervisorDecision, h]
+      | true =>
+        have hSat := saturating_add_one_val count
+        have hNeg : ¬ ((limit.val : Int) = -1) := by scalar_tac
+        by_cases hReached : limit.val ≤ count.val + 1
+        · have hInt : (limit.val : Int) ≤ (count.val : Int) + 1 := by scalar_tac
+          rw [decide_restart_on_start_limit_reached_propagates limit count (by scalar_tac)]
+          simp [handleExceptionOnStart, maxRestarts, toSupervisorDecision, hInt]
+        · have hInt : ¬ ((limit.val : Int) ≤ (count.val : Int) + 1) := by scalar_tac
+          rw [decide_restart_on_start_below_limit_restarts limit count (by scalar_tac)]
+          simp [handleExceptionOnStart, maxRestarts, toSupervisorDecision, hInt, hNeg]
+
+/-- A message or a signal fails as in Pekko, for every limit and every count.
+
+A limit of `0` needs no window in Rust. Pekko never sees one that has expired:
+`deadline` stays unset until the first restart is prepared (`:217-222`,
+`:434-445`), and `zero_limit_prepares_no_restart` shows that `Restart` prepares
+none. `Backoff` sets no deadline at all (`:442-443`). -/
+theorem decide_restart_on_failure_eq_pekko
+    (isBackoff : Bool) (limit : Option Std.U32) (count : Std.U32) (timeLeft : Bool) :
+    SupervisorDecision.decide_restart_on_failure isBackoff limit count timeLeft =
+      ok (toSupervisorDecision
+        (handleException isBackoff (maxRestarts limit) count.val
+          (timeLeft || decide (maxRestarts limit = 0)))) := by
+  cases limit with
+  | none =>
+    rw [decide_restart_on_failure_unlimited_restarts]
+    simp [handleException, maxRestarts, toSupervisorDecision]
+  | some limit =>
+    have hNeg : ¬ ((limit.val : Int) = -1) := by scalar_tac
+    by_cases hZero : limit = 0#u32
+    · subst hZero
+      cases isBackoff
+      · rw [decide_restart_on_failure_zero_limit_restart_propagates]
+        simp [handleException, maxRestarts, toSupervisorDecision]
+      · rw [decide_restart_on_failure_zero_limit_backoff_fails_stopped]
+        simp [handleException, maxRestarts, toSupervisorDecision]
+    · have hVal : ¬ (limit.val = 0) := fun h => hZero (UScalar.eq_of_val_eq (by simpa using h))
+      cases timeLeft with
+      | false =>
+        rw [decide_restart_on_failure_expired_window_restarts isBackoff limit count hZero]
+        simp [handleException, maxRestarts, toSupervisorDecision, hVal]
+      | true =>
+        by_cases hReached : limit.val ≤ count.val
+        · cases isBackoff
+          · rw [decide_restart_on_failure_restart_limit_reached_propagates limit count
+              (by scalar_tac)]
+            simp [handleException, maxRestarts, toSupervisorDecision, hReached, hNeg]
+          · rw [decide_restart_on_failure_backoff_limit_reached_fails_stopped limit count
+              (by scalar_tac)]
+            simp [handleException, maxRestarts, toSupervisorDecision, hReached, hNeg]
+        · rw [decide_restart_on_failure_below_limit_restarts isBackoff limit count hZero
+            (by scalar_tac)]
+          simp [handleException, maxRestarts, toSupervisorDecision, hReached]
+
+/-- `Restart` with a limit of `0` never prepares a restart while no deadline is
+set, so none is ever set. -/
+theorem zero_limit_prepares_no_restart (restartCount : Nat) :
+    handleExceptionOnStart false 0 restartCount true = .rethrow ∧
+      handleException false 0 restartCount true = .rethrow := by
+  constructor
+  · have h : (restartCount : Int) + 1 ≥ 0 := by scalar_tac
+    simp [handleExceptionOnStart, h]
+  · simp [handleException]
+
+/-- `restartCount` after `updateRestartCount` (`Supervision.scala:434-445`). -/
+def updatedRestartCount (isBackoff : Bool) (restartCount : Nat) (timeLeft : Bool) : Nat :=
+  if isBackoff then restartCount + 1
+  else if timeLeft then restartCount + 1
+  else 1
+
+/-- The count goes on as in Pekko and stops at `u32::MAX`, where a JVM `Int`
+would have become negative long before. -/
+theorem update_restart_count_eq_pekko
+    (isBackoff : Bool) (count : Std.U32) (timeLeft : Bool) :
+    ∃ r, SupervisorDecision.update_restart_count isBackoff count timeLeft = ok r ∧
+      r.val = min (updatedRestartCount isBackoff count.val timeLeft) U32.max := by
+  have hSat := saturating_add_one_val count
+  cases isBackoff
+  · cases timeLeft
+    · exact ⟨_, update_restart_count_expired_window_resets count, by
+        simp [updatedRestartCount]; scalar_tac⟩
+    · exact ⟨_, update_restart_count_active_window_increments count, by
+        simpa [updatedRestartCount] using hSat⟩
+  · exact ⟨_, update_restart_count_backoff_increments count timeLeft, by
+      simpa [updatedRestartCount] using hSat⟩
 
 end TypedSupervise.Proofs

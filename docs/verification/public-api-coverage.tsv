@@ -862,6 +862,7 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
+pub const fn fraktor_actor_typed_domain::supervision::ChildFailureDecision::decide(supervised_failure: bool, typed_child: bool, default_decider_stops: bool) -> Self	typed-child-failure-decision
 pub const fn fraktor_actor_typed_kernel::actor_system::RestartStashCapacity::get(self) -> usize	stored-value
 pub const fn fraktor_actor_typed_kernel::actor_system::RestartStashCapacity::new(capacity: usize) -> Self	data-value
 pub const fn fraktor_actor_typed_kernel::behavior::AnyBehaviorInterceptor::is_poison_pill_interceptor(&self) -> bool	stored-value
@@ -3313,6 +3314,8 @@ pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
 pub enum fraktor_actor_typed_domain::routing::HashRingUpdate	typed-pool-router
+pub enum fraktor_actor_typed_domain::supervision::ChildFailureDecision	typed-child-failure-decision
+pub enum fraktor_actor_typed_domain::supervision::SupervisorDecision	typed-supervisor-decision
 pub enum fraktor_actor_typed_kernel::behavior::PartialReceive<T: 'static>	data-value
 pub enum fraktor_actor_typed_kernel::behavior::Signal	gap-typed-runtime
 pub enum fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError	data-value
@@ -5806,6 +5809,11 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&sel
 pub fn fraktor_actor_typed_domain::routing::HashRingUpdate::between<P: PartialEq>(current: &[P], updated: &[P]) -> Self	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_actor_typed_domain::supervision::SupervisorDecision::decide_restart_on_chained_start(max_restarts: Option<u32>, count: u32) -> Self	typed-supervisor-decision
+pub fn fraktor_actor_typed_domain::supervision::SupervisorDecision::decide_restart_on_failure(is_backoff: bool, max_restarts: Option<u32>, count: u32, deadline_has_time_left: bool) -> Self	typed-supervisor-decision
+pub fn fraktor_actor_typed_domain::supervision::SupervisorDecision::decide_restart_on_start(is_backoff: bool, max_restarts: Option<u32>, count: u32, deadline_has_time_left: bool) -> Self	typed-supervisor-decision
+pub fn fraktor_actor_typed_domain::supervision::SupervisorDecision::select_backoff_log_level(error_count: u32, critical_after: u32, normal: u8, critical: u8) -> u8	typed-supervisor-decision
+pub fn fraktor_actor_typed_domain::supervision::SupervisorDecision::update_restart_count(is_backoff: bool, count: u32, deadline_has_time_left: bool) -> u32	typed-supervisor-decision
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::narrow<U: 'static>(&self) -> ActorRef<U> where T: From<U>	typed-event-stream
@@ -10985,6 +10993,12 @@ pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-g
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::HashRingUpdate::Keep	typed-pool-router
 pub fraktor_actor_typed_domain::routing::HashRingUpdate::Rebuild	typed-pool-router
+pub fraktor_actor_typed_domain::supervision::ChildFailureDecision::Restart	typed-child-failure-decision
+pub fraktor_actor_typed_domain::supervision::ChildFailureDecision::Stop	typed-child-failure-decision
+pub fraktor_actor_typed_domain::supervision::SupervisorDecision::FailStopped	typed-supervisor-decision
+pub fraktor_actor_typed_domain::supervision::SupervisorDecision::PrepareRestart	typed-supervisor-decision
+pub fraktor_actor_typed_domain::supervision::SupervisorDecision::Propagate	typed-supervisor-decision
+pub fraktor_actor_typed_domain::supervision::SupervisorDecision::SignalPreRestartAndPrepare	typed-supervisor-decision
 pub fraktor_actor_typed_kernel::behavior::PartialReceive::Handled(Behavior<T>)	data-value
 pub fraktor_actor_typed_kernel::behavior::PartialReceive::Unhandled(T)	data-value
 pub fraktor_actor_typed_kernel::behavior::Signal::ChildFailed(ChildFailed)	gap-typed-runtime
@@ -13331,6 +13345,7 @@ pub mod fraktor_actor_typed_domain::behavior	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
+pub mod fraktor_actor_typed_domain::supervision	namespace
 pub mod fraktor_actor_typed_kernel::actor_ref	namespace
 pub mod fraktor_actor_typed_kernel::actor_system	namespace
 pub mod fraktor_actor_typed_kernel::adapter	namespace
