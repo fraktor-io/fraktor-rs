@@ -19,19 +19,19 @@
 //! on `LoggingEvent::from_log_event` and `LoggingTestKit::matches`: each step
 //! logs the event that the spec picks and builds its test kit, and the
 //! converted message, the cause with its message, and the verdict must be those
-//! of the spec. An error or a warning with a real cause goes through
-//! `LogPublisher` and the event stream of an actor system.
+//! of the spec. Every event comes from the constructors of the kernel, and an error
+//! or a warning with a cause and its message goes through `LogPublisher` and the
+//! event stream of an actor system.
 
 use std::{
   fmt, io,
   sync::{Arc, Mutex},
 };
 
-use fraktor_actor_domain::event::LoggedCause;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    logging::{empty_mdc, Debug, Error, Info, LogClass, LogEvent, LogLevel, LogPublisher, Mdc, Warning},
+    logging::{empty_mdc, Debug, Error, Info, LogClass, LogEvent, LogPublisher, Warning},
   },
   event::EventClass,
   message::Message,
@@ -159,52 +159,6 @@ struct Kit {
   needle: Needle,
   pattern: PatternKind,
   custom: CustomKind,
-}
-
-/// `Error.NoCause` on an event of either level and with any message, which no
-/// constructor of the kernel makes: its errors carry it without a name.
-struct NoCauseEvent {
-  model: ModelEvent,
-  mdc: Mdc,
-}
-
-impl LogEvent for NoCauseEvent {
-  fn level(&self) -> LogLevel {
-    match self.model.level {
-      | Level::Error => LogLevel::Error,
-      | Level::Warning => LogLevel::Warning,
-      | Level::Info => LogLevel::Info,
-      | Level::Debug => LogLevel::Debug,
-    }
-  }
-
-  fn log_source(&self) -> &str {
-    SOURCE
-  }
-
-  fn log_class(&self) -> i32 {
-    0
-  }
-
-  fn message(&self) -> Option<&str> {
-    self.model.message.as_message()
-  }
-
-  fn mdc(&self) -> &Mdc {
-    &self.mdc
-  }
-
-  fn cause_name(&self) -> Option<&str> {
-    Some(self.model.cause_name.text())
-  }
-
-  fn logged_cause(&self) -> LoggedCause {
-    LoggedCause::NoCause
-  }
-
-  fn cause_message(&self) -> Option<&str> {
-    self.model.cause_message.as_message()
-  }
 }
 
 /// A real cause, whose `Debug` text is the name and whose `Display` text is the
@@ -346,12 +300,13 @@ impl LoggingEvents {
     let (source, message) = (SOURCE.to_owned(), model.message.as_message());
     let text = message.unwrap_or_default();
     match (model.cause, model.level) {
-      | (CauseKind::NoCause, _) => LoggingEvent::from_log_event(&NoCauseEvent { model, mdc: empty_mdc() }),
-      | (CauseKind::Absent, Level::Error) => constructed!(Error::new(source, 0, text), message),
+      // `Error::new` records `Error.NoCause` itself, so an error is never without a cause.
+      | (CauseKind::Absent | CauseKind::NoCause, Level::Error) => constructed!(Error::new(source, 0, text), message),
       | (CauseKind::Absent, Level::Warning) => constructed!(Warning::new(source, 0, text), message),
       | (CauseKind::Absent, Level::Info) => constructed!(Info::new(source, 0, text), message),
       | (CauseKind::Absent, Level::Debug) => constructed!(Debug::new(source, 0, text), message),
-      | (CauseKind::Real, level) => {
+      // A warning keeps `Error.NoCause` as it keeps any cause, so a cause of that name stands for it.
+      | (CauseKind::NoCause | CauseKind::Real, level) => {
         let name = model.cause_name.text();
         match (model.cause_message.as_message(), level) {
           | (Some(message), _) => self.published.log(model, RealCause { name, message }),
