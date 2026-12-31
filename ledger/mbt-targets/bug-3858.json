@@ -1,0 +1,18 @@
+{
+  "issue": 3858,
+  "behavior": "When a response cannot be read and the parent resumes the client, the client still has the data from before the chunk that it could not read, and nothing of that chunk (TcpDnsClient.scala:76-77)",
+  "spec": "crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt",
+  "module": "tcp_dns_client_contract",
+  "run": "resumedClientKeepsTheDataBeforeTheFailureTest",
+  "replay": "actor-tcp-dns-client",
+  "evidence": {
+    "operation": "Send a real TcpDnsClient the first pieces of a response, then a rest with a response code that has no name, let its parent resume it, and send the readable rest",
+    "observation": "The client fails once and gives no answer for the chunk that it cannot read. After the readable rest it gives the answer that the spec gives",
+    "pending": {
+      "quint": "Locally, quint test passes the 18 runs, and the invariant holds in 3,000 random walks of 25 steps; no CI run is recorded yet",
+      "reach": "Locally, tcp_dns_client_matches_cached_walks passes and takes receiveUnreadableResumed and writeFailsResumed, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, tcp_dns_client_rejects_each_cached_mutant names the action and both values for the 11 broken models, mutantResumeForgetsData among them; no CI run is recorded yet",
+      "before_fix": "Locally, on the code before the fix, the cached walks leave the model at receiveUnreadable.failure, the client agrees with mutantResumeForgetsData, and a_resumed_client_keeps_the_data_before_the_chunk_that_it_cannot_read gets no answer within 3 seconds; no CI run is recorded"
+    }
+  }
+}

@@ -10,11 +10,16 @@
 // A chunk of data is any number of pieces, so it may end inside a response or hold more than one.
 //
 // After each step the state shows what the client did in it. A failed client is restarted, as the default
-// strategy of its parent does. After a failure the old connection says nothing more, and a response that was
-// not answered is sent again over the next connection.
+// strategy of its parent does. Then the old connection says nothing more, and a response that was not
+// answered is sent again over the next connection.
+//
+// After a failed write and after a response that cannot be read, the parent may also resume the client. Then
+// the client keeps its connection and the pieces from before the failure. Nothing of the chunk that could not
+// be read is kept, and the name server sends the pieces that were in it again.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/io/dns/internal/TcpDnsClient.scala:29-119
+// impl: actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:373-376
 // spec: actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/TcpDnsClientSpec.scala:61-159
 // Differences: none.
 module tcp_dns_client_contract {
@@ -133,6 +138,9 @@ module tcp_dns_client_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/TcpDnsClient.scala:63-64
   pure def failed(s: State, failure: Failure): State = { ...quiet(s), phase: Idle, failure: failure }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:373-376
+  pure def resumed(s: State, failure: Failure): State = { ...quiet(s), failure: failure }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/TcpDnsClient.scala:83-85
   pure def withClose(s: State): State = { ...quiet(s), phase: Idle }
 
@@ -182,6 +190,13 @@ module tcp_dns_client_contract {
     state' = failed(state, Unreadable),
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/TcpDnsClient.scala:76-77
+  action receiveUnreadableResumed: bool = all {
+    not(Set(Idle, Connecting).contains(state.phase)),
+    keptPieces(state) <= PREFIX_PIECES,
+    state' = resumed(state, Unreadable),
+  }
+
   // fraktor-added: data that comes without a connection has no case in the original, so nothing happens.
   action receiveLate: bool = all {
     Set(Idle, Connecting).contains(state.phase),
@@ -192,6 +207,12 @@ module tcp_dns_client_contract {
   action writeFails: bool = all {
     not(Set(Idle, Connecting).contains(state.phase)),
     state' = failed(state, WriteFailed),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/TcpDnsClient.scala:63-64
+  action writeFailsResumed: bool = all {
+    not(Set(Idle, Connecting).contains(state.phase)),
+    state' = resumed(state, WriteFailed),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/TcpDnsClient.scala:83-85
@@ -214,8 +235,10 @@ module tcp_dns_client_contract {
     receive,
     receiveDuringAnswer,
     receiveUnreadable,
+    receiveUnreadableResumed,
     receiveLate,
     writeFails,
+    writeFailsResumed,
     peerCloses,
     connectionTerminates,
   }
@@ -256,6 +279,9 @@ module tcp_dns_client_contract {
   // fraktor-added: negative control, a response code without a name is taken for an error of the name server.
   action mutantUnknownCodeIsAnswered: bool =
     state' = { ...initial.asking().withData(MAX_CHUNK), answers: [{ id: 0, found: false }, answerTo(1)] }
+
+  // fraktor-added: negative control, a response that cannot be read takes the pieces before it along.
+  action mutantResumeForgetsData: bool = state' = withPieces(initial.asking().withData(1).resumed(Unreadable), 0, 3)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/TcpDnsClient.scala:37-57
   val queriesWaitForTheConnection: bool = state.phase == Connecting iff state.waiting.length() > 0
@@ -321,6 +347,15 @@ module tcp_dns_client_contract {
     .then(query).then(connected).then(receiveDuringAnswer)
     .expect(state.answers == [answerTo(0), answerTo(2), answerTo(1)] and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/TcpDnsClient.scala:76-77
+  run resumedClientKeepsTheDataBeforeTheFailureTest = init
+    .then(query).then(connected)
+    .then(state' = state.withData(1)).expect(state.answers == [] and invariant)
+    .then(receiveUnreadableResumed)
+    .expect(state.failure == Unreadable and state.answers == [] and keptPieces(state) == 1 and invariant)
+    .then(writeFailsResumed).expect(state.failure == WriteFailed and keptPieces(state) == 1 and invariant)
+    .then(state' = state.withData(3)).expect(state.answers == [answerTo(0)] and invariant)
+
   // fraktor-added: the negative control asks for a connection that Pekko does not ask for.
   run mutantEachQueryConnectsTest = init.then(mutantEachQueryConnects)
     .expect(state.connects != initial.withQuery().withQuery().connects)
@@ -360,4 +395,8 @@ module tcp_dns_client_contract {
   // fraktor-added: the negative control does not fail.
   run mutantUnknownCodeIsAnsweredTest = init.then(mutantUnknownCodeIsAnswered)
     .expect(state.failure != initial.asking().failed(Unreadable).failure)
+
+  // fraktor-added: the negative control leaves out an answer.
+  run mutantResumeForgetsDataTest = init.then(mutantResumeForgetsData)
+    .expect(state.answers != initial.asking().withData(1).resumed(Unreadable).withData(3).answers)
 }

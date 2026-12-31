@@ -22,11 +22,12 @@
 //! | `connected`, `connectFails` | the TCP manager tells the client how its `Connect` ended |
 //! | `receive`, `receiveDuringAnswer`, `receiveUnreadable`, `receiveLate` | a chunk of the responses comes |
 //! | `writeFails`, `peerCloses`, `connectionTerminates` | the connection fails, closes or stops |
+//! | `receiveUnreadableResumed`, `writeFailsResumed` | the same failure, but the parent resumes the client |
 //!
 //! Every task runs in place, so a step is over when its call returns. An actor stands for the connection and
 //! a function for the TCP manager, so no socket is opened. After each step the replay compares what the
 //! manager and the connection were asked, the answers, and how the client failed in the eyes of its parent.
-//! The negative controls are ten broken models that the client has to leave.
+//! The negative controls are eleven broken models that the client has to leave.
 
 mod support {
   mod replay_trail;
@@ -51,7 +52,7 @@ use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause, SupervisorStrategy};
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, Directive, FailureCause, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_actor_kernel::kernel::io::dns::client::Answer;
@@ -140,6 +141,8 @@ struct Notes {
   unexpected: Vec<String>,
   /// The chunk that comes while the client gives its next answer.
   during_answer: Option<ByteString>,
+  /// The parent resumes the client after its next failure.
+  resumes: bool,
 }
 
 impl Notes {
@@ -272,7 +275,8 @@ fn pieces(id: u16, readable: bool) -> [Vec<u8>; RESPONSE_PIECES] {
   [vec![high], vec![low], first_half.to_vec(), second_half.to_vec()]
 }
 
-/// The parent of the client. Its strategy is the default one, and notes each failure.
+/// The parent of the client. Its strategy notes each failure. It is the default one, but resumes the client
+/// when the step asks for that.
 struct Parent {
   client: Props,
   started: Arc<Mutex<Option<ActorRef>>>,
@@ -293,8 +297,13 @@ impl Actor for Parent {
   fn supervisor_strategy(&self) -> SupervisorStrategy {
     let notes = Arc::clone(&self.notes);
     SupervisorStrategy::default_strategy().with_decider(move |child, cause| {
-      notes.lock().unwrap().failure(cause);
-      SupervisorStrategy::default_decider(child, cause)
+      let mut notes = notes.lock().unwrap();
+      notes.failure(cause);
+      if take(&mut notes.resumes) {
+        Directive::Resume
+      } else {
+        SupervisorStrategy::default_decider(child, cause)
+      }
     })
   }
 }
@@ -369,6 +378,7 @@ impl Walk {
     let mut notes = self.notes.lock().unwrap();
     assert!(notes.unexpected.is_empty(), "{:#?}", notes.unexpected);
     assert!(notes.during_answer.is_none(), "the client gave no answer");
+    assert!(!notes.resumes, "the client did not fail");
     self.seen = take(&mut notes.seen);
   }
 
@@ -424,11 +434,24 @@ impl Walk {
   }
 
   /// Sends the rest of a response that cannot be read, together with one that can.
-  fn receive_unreadable(&mut self) {
+  fn tell_unreadable(&mut self) {
     let (response, place) = self.next_piece;
     let chunk = [pieces(response, false)[place..].concat(), pieces((response + 1) % ID_COUNT, true).concat()].concat();
     self.tell_from_connection(TcpEvent::Received(ByteString::from(chunk)));
+  }
+
+  fn receive_unreadable(&mut self) {
+    self.tell_unreadable();
     self.lose_connection();
+  }
+
+  fn receive_unreadable_resumed(&mut self) {
+    self.resume_after_the_next_failure();
+    self.tell_unreadable();
+  }
+
+  fn resume_after_the_next_failure(&mut self) {
+    self.notes.lock().unwrap().resumes = true;
   }
 
   fn receive_late(&mut self) {
@@ -436,10 +459,19 @@ impl Walk {
     self.tell(TcpEvent::Received(chunk), &self.tcp.clone());
   }
 
-  fn fail_write(&mut self) {
+  fn tell_failed_write(&mut self) {
     let write = Message::new(TcpCommand::Write(Write::new(ByteString::empty()).into()));
     self.tell_from_connection(TcpEvent::CommandFailed(CommandFailed::new(write, Some(refused()))));
+  }
+
+  fn fail_write(&mut self) {
+    self.tell_failed_write();
     self.lose_connection();
+  }
+
+  fn fail_write_resumed(&mut self) {
+    self.resume_after_the_next_failure();
+    self.tell_failed_write();
   }
 
   /// The name server closes the connection, whose actor then stops.
@@ -512,6 +544,11 @@ fn take_broken_step(action: &str) -> ReplayResult<Walk> {
     },
     | "mutantTerminationIsAClose" => walk.terminate_connection(),
     | "mutantUnknownCodeIsAnswered" => walk.receive_unreadable(),
+    | "mutantResumeForgetsData" => {
+      walk.receive(1);
+      walk.receive_unreadable_resumed();
+      walk.receive(3);
+    },
     | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
   }
   Ok(walk)
@@ -535,8 +572,10 @@ impl ReplayDriver for ClientDriver {
       | "receive" => walk.receive(pick(step, "pieces")?),
       | "receiveDuringAnswer" => walk.receive_during_answer(),
       | "receiveUnreadable" => walk.receive_unreadable(),
+      | "receiveUnreadableResumed" => walk.receive_unreadable_resumed(),
       | "receiveLate" => walk.receive_late(),
       | "writeFails" => walk.fail_write(),
+      | "writeFailsResumed" => walk.fail_write_resumed(),
       | "peerCloses" => walk.close(),
       | "connectionTerminates" => walk.terminate_connection(),
       | broken => *walk = take_broken_step(broken)?,
@@ -602,8 +641,10 @@ fn assert_matches_the_model(mode: ReplayMode) {
     "receive",
     "receiveDuringAnswer",
     "receiveUnreadable",
+    "receiveUnreadableResumed",
     "receiveLate",
     "writeFails",
+    "writeFailsResumed",
     "peerCloses",
     "connectionTerminates",
   ];
@@ -629,6 +670,7 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
       "mutantUnknownCodeIsAnswered",
       &[("answers", "[(0, false), (1, false)]", "[]"), ("failure", "None", "Unreadable")],
     ),
+    ("mutantResumeForgetsData", &[("answers", "[]", "[(0, true)]")]),
   ] {
     let (_, differences) = replay(step, (1, 1), mode);
     assert_eq!(differences, differences_after(step, found), "{step}: the action and both values");

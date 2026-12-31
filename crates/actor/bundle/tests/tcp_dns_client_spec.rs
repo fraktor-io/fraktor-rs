@@ -29,7 +29,8 @@ use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::Kill;
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, Directive, SupervisorStrategy};
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Kill, Props};
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_actor_kernel::kernel::io::dns::client::Answer;
 use fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord;
@@ -106,6 +107,29 @@ fn framed(response: &ByteString) -> ByteString {
   TcpDnsClient::encode_length(response.len()).concat(response)
 }
 
+/// A parent that resumes its client after each failure, and tells `started` which client it made.
+struct ResumingParent {
+  client: Props,
+  started: ActorRef,
+}
+
+impl Actor for ResumingParent {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let client = context.actor_of(self.client.clone(), "client")?;
+    context.tell(&self.started, client);
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: ActorMessage) -> Result<(), ActorError> {
+    context.unhandled(message);
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Resume)
+  }
+}
+
 /// A client, the probes around it, and the test actor that asks and stands for the connection.
 struct Setup {
   spec: FraktorSpec,
@@ -116,10 +140,25 @@ struct Setup {
 
 impl Setup {
   fn new() -> Self {
+    Self::with_client(|spec, client| spec.system_mut().actor_of(client))
+  }
+
+  /// The client is a child of a [`ResumingParent`].
+  fn resumed_after_each_failure() -> Self {
+    Self::with_client(|spec, client| {
+      let started = spec.test_actor();
+      spec
+        .system_mut()
+        .actor_of(Props::new(move || ResumingParent { client: client.clone(), started: started.clone() }));
+      spec.expect_msg_type()
+    })
+  }
+
+  fn with_client(start: impl FnOnce(&mut FraktorSpec, Props) -> ActorRef) -> Self {
     let mut spec = FraktorSpec::new("TcpDnsClientSpec");
     let [tcp_extension_probe, answer_probe] = [(); 2].map(|()| TestProbe::new(spec.system_mut()));
     let props = TcpDnsClient::props(tcp_extension_probe.ref_handle(), DNS_SERVER, answer_probe.ref_handle());
-    let client = spec.system_mut().actor_of(props);
+    let client = start(&mut spec, props);
     Self { spec, tcp_extension_probe, answer_probe, client }
   }
 
@@ -170,11 +209,14 @@ impl Setup {
   }
 
   fn connected_with_a_question() -> Self {
-    let mut setup = Self::new();
-    setup.ask(example_request(42));
-    setup.connect();
-    setup.expect_write(&example_request(42));
-    setup
+    Self::new().asking_a_question()
+  }
+
+  fn asking_a_question(mut self) -> Self {
+    self.ask(example_request(42));
+    self.connect();
+    self.expect_write(&example_request(42));
+    self
   }
 
   /// Tells the client `event` in the name of the test actor, and expects the client to fail once with
@@ -353,6 +395,27 @@ fn a_response_with_a_record_that_is_too_short_fails_the_client() {
   let short = encode_record("pekko.io", RecordType::A, 60, &[192, 0, 2]);
   let response = framed(&response_with_records(answer_flags(0), &[short], &[]));
   setup.expect_failure(&WireFormatError::Truncated, TcpEvent::Received(response));
+  setup.end();
+}
+
+// `TcpDnsClient.scala:76-77`: `parseResponse` throws before `context.become` puts the empty buffer in place.
+// So a resumed client still has what came before the chunk that it could not read, and nothing of that chunk.
+#[test]
+fn a_resumed_client_keeps_the_data_before_the_chunk_that_it_cannot_read() {
+  let mut setup = Setup::resumed_after_each_failure().asking_a_question();
+  let [readable, unreadable] = [0, 6].map(|code| framed(&Message::new(42, answer_flags(code), Vec::new()).write()));
+  // The length and the id, which both responses start with.
+  assert_eq!(readable.take(4), unreadable.take(4));
+  setup.receive(readable.take(4));
+
+  let resumed =
+    EventFilter::warning().with_message(&WireFormatError::UnknownResponseCode(6).to_string()).with_occurrences(1);
+  setup.spec.intercept(&resumed, |spec| {
+    setup.client.tell(TcpEvent::Received(unreadable.drop(4)), spec.test_actor());
+  });
+
+  setup.receive(readable.drop(4));
+  setup.expect_answer(42, Vec::new());
   setup.end();
 }
 
