@@ -58,7 +58,6 @@ crates/actor-typed/kernel/specs/interface/typed_children_sweep_contract.qnt  # m
 crates/actor-typed/kernel/specs/interface/typed_classic_adapter_contract.qnt  # moved from crates/actor/typed/specs/typed_classic_adapter.qnt
 crates/actor-typed/kernel/specs/interface/typed_classic_named_spawn_contract.qnt  # moved from crates/actor/typed/specs/typed_classic_named_spawn.qnt
 crates/actor-typed/kernel/specs/interface/typed_context_delegate_resolver_contract.qnt  # moved from crates/actor/typed/specs/typed_context_delegate_resolver.qnt
-crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt  # moved from crates/actor/typed/specs/typed_event_stream_forwarder.qnt
 crates/actor-typed/kernel/specs/interface/typed_event_subclass_links_contract.qnt  # moved from crates/actor/typed/specs/typed_event_subclass_links.qnt
 crates/actor-typed/kernel/specs/interface/typed_extensions_contract.qnt  # moved from crates/actor/typed/specs/typed_extensions.qnt
 crates/actor-typed/kernel/specs/interface/typed_group_router_contract.qnt  # moved from crates/actor/typed/specs/typed_group_router.qnt

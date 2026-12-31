@@ -1,285 +1,291 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
+// spec-version: 0.2.0
 //
-// The forwarder behind the typed event stream (#431), from Pekko v2.0.0:
-// - actor-typed internal/adapter/EventStreamAdapter.scala:38,41,44: `Publish`,
-//   `Subscribe` and `Unsubscribe` go to the classic stream's `publish`,
-//   `subscribe(subscriber, topic)` and `unsubscribe(subscriber)`.
-// - event/EventStream.scala:46: a subscriber of a class receives every event
-//   of that class or of a subclass, once per publication.
+// Which events reach a typed actor that subscribes to the event stream and unsubscribes from it, also
+// while another thread is publishing (#431, #3957).
 //
-// A typed actor accepts only what its typed references send, so the port
-// subscribes one bridge per typed subscriber to the kernel stream, for the
-// subscriber's lifetime. The model keeps what the adapter and the bridges
-// hold: whether a subscriber has a bridge, the bridge's mailbox (the
-// subscriptions the adapter adds, the events the stream delivers, the
-// clearing on `Unsubscribe`), the topics a bridge has taken in, and what each
-// subscriber received. One bridge keeps one order: an event published before
-// an `Unsubscribe` still reaches the subscriber, ahead of anything published
-// after a later `Subscribe`.
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:35-45, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-187, actor/src/main/scala/org/apache/pekko/event/EventStream.scala:44-54
+// spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala:36-57, actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala:136-154, actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:84-106
+// Differences: the class of an event and its superclasses are declared, not read from the JVM.
 //
-// `subscribe`, `unsubscribe` and `publish` model `EventStreamAdapter`, and
-// `bridgeStep` models `EventStreamBridge::receive`
-// (crates/actor/typed/src/eventstream/). Class 1 is a subclass of
-// class 0, as a declared link makes it.
-// The fixture's mutants clear a bridge ahead of its queued events, hand a
-// subscription to the bridge outside its mailbox, or deliver one event once
-// per matching subscription; each breaks `invariant`.
-module typed_event_stream_forwarder {
-  // Flat integer item codes for the bridge mailbox (replaces Add/Deliver/Clear sum type):
-  //   0 = Add(0), 1 = Add(1), 2 = Deliver(0), 3 = Deliver(1), 4 = Clear
-  pure val ITEM_ADD0 = 0
-  pure val ITEM_ADD1 = 1
-  pure val ITEM_DELIVER0 = 2
-  pure val ITEM_DELIVER1 = 3
-  pure val ITEM_CLEAR = 4
+// The typed stream subscribes the typed actor itself to the classic stream. A publication reads the
+// subscribers of the class of its event once, and then tells each of them. A subscriber that it has
+// picked gets the event, whatever the subscriptions are by then, and nobody else does.
+//
+// A command of the typed stream runs in the one actor of that stream, so `publish` picks and tells
+// without another command in between. Another thread publishes on the classic stream itself, as the
+// system does with a dead letter, so commands may run between `pick` and `tell`.
+//
+// CAUTION (2026-12-18, #570): Rust has no class hierarchy at run time, so the stream only knows that
+// `DeadLetter` and `Dropped` are `AllDeadLetters` because the typed stream declares it, and a
+// subscriber gets the event as the type that it subscribed to.
+// See docs/pekko-differences/570-event-stream-declare-subclass.yaml.
+module typed_event_stream_forwarder_contract {
+  // fraktor-added: two typed actors that subscribe.
+  type Who = First | Second
 
-  pure def addItem(topic: int): int = if (topic == 0) ITEM_ADD0 else ITEM_ADD1
-  pure def deliverItem(event: int): int = if (event == 0) ITEM_DELIVER0 else ITEM_DELIVER1
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:551-594
+  type Event = DeadLetter | Dropped
 
-  // Whether an event of class `event` reaches a subscriber with topic flags (t0, t1).
-  // Class 1 is a subclass of class 0, so event 1 matches both topic 0 and topic 1.
-  pure def matchCount(event: int, has0: bool, has1: bool): int =
-    if (event == 0) (if (has0) 1 else 0)
-    else (if (has0) 1 else 0) + (if (has1) 1 else 0)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:551-564
+  type Topic = AnyDeadLetter | OnlyDeadLetter
 
-  pure def reachedBy(event: int, has0: bool, has1: bool): bool =
-    if (event == 0) has0 else (has0 or has1)
+  // Whether one actor listens to `AllDeadLetters` and to `DeadLetter`, what it has received, and how many events it was picked for.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-172
+  type Subscriber = { wide: bool, narrow: bool, received: List[Event], picked: int }
 
-  // An event reaches its subscriber once, however many of its topics match.
-  pure def copies(matching: int): int = if (matching > 0) 1 else 0
+  // The event of the other thread, and whom it was picked for: `val recv`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-186
+  type Publication = Idle | Picked({ event: Event, first: bool, second: bool })
 
-  pure def appendCopies(xs: List[int], event: int, n: int): List[int] =
-    if (n >= 2) xs.append(event).append(event)
-    else if (n == 1) xs.append(event)
-    else xs
+  // fraktor-added: one record for the two subscribers and the publication of the other thread.
+  type State = { first: Subscriber, second: Subscriber, publication: Publication }
 
-  // Prefix-matching residual queue: `owed == recv ++ pend` whenever `prefixOk` holds.
-  // Checking each delivery against `pend`'s head is mathematically equivalent to
-  // `recv` being a prefix of `owed` and `recv == owed` when drained, without quantified
-  // `indices().forall` or full-list equality in Apalache SMT.
-  pure def matchesPending(pend: List[int], event: int, n: int): bool =
-    if (n <= 0) true
-    else if (n == 1) pend.length() >= 1 and pend.head() == event
-    else pend.length() >= 2 and pend[0] == event and pend[1] == event
+  // fraktor-added: the one state variable.
+  var state: State
 
-  pure def consumePending(pend: List[int], n: int): List[int] =
-    if (n <= 0) pend
-    else if (n == 1) (if (pend.length() >= 1) pend.tail() else pend)
-    else if (pend.length() >= 2) pend.tail().tail()
-    else []
-
-  // Flat per-subscriber state for subscribers 0 and 1 (replaces six `int -> ...` maps).
-  var bridged0: bool
-  var bridged1: bool
-  var mb0: List[int]
-  var mb1: List[int]
-  var k00: bool
-  var k01: bool
-  var k10: bool
-  var k11: bool
-  var t00: bool
-  var t01: bool
-  var t10: bool
-  var t11: bool
-  var pend0: List[int]
-  var pend1: List[int]
-  var prefixOk0: bool
-  var prefixOk1: bool
-  var recv0: List[int]
-  var recv1: List[int]
-
-  action init = all {
-    bridged0' = false, bridged1' = false,
-    mb0' = [], mb1' = [],
-    k00' = false, k01' = false, k10' = false, k11' = false,
-    t00' = false, t01' = false, t10' = false, t11' = false,
-    pend0' = [], pend1' = [],
-    prefixOk0' = true, prefixOk1' = true,
-    recv0' = [], recv1' = [],
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala:38-40
+  pure val initial: State = {
+    first: { wide: false, narrow: false, received: [], picked: 0 },
+    second: { wide: false, narrow: false, received: [], picked: 0 },
+    publication: Idle,
   }
 
-  // The subscription reaches the bridge through its mailbox, before the
-  // kernel delivers any later event to it.
-  action subscribe(s: int, topic: int): bool = all {
-    mb0' = if (s == 0) mb0.append(addItem(topic)) else mb0,
-    mb1' = if (s == 1) mb1.append(addItem(topic)) else mb1,
-    t00' = t00, t01' = t01, t10' = t10, t11' = t11,
-    bridged0' = if (s == 0) true else bridged0,
-    bridged1' = if (s == 1) true else bridged1,
-    k00' = if (s == 0 and topic == 0) true else k00,
-    k01' = if (s == 0 and topic == 1) true else k01,
-    k10' = if (s == 1 and topic == 0) true else k10,
-    k11' = if (s == 1 and topic == 1) true else k11,
-    pend0' = pend0, pend1' = pend1,
-    prefixOk0' = prefixOk0, prefixOk1' = prefixOk1,
-    recv0' = recv0, recv1' = recv1,
+  // A subscriber of a class gets the events of that class and of its subclasses.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventStream.scala:44-47
+  pure def listens(s: Subscriber, event: Event): bool =
+    s.wide or (s.narrow and event == DeadLetter)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-160
+  pure def subscribed(s: Subscriber, topic: Topic): Subscriber =
+    if (topic == AnyDeadLetter) { ...s, wide: true } else { ...s, narrow: true }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:170-172
+  pure def unsubscribed(s: Subscriber): Subscriber = { ...s, wide: false, narrow: false }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-185
+  pure def pickedIf(s: Subscriber, isPicked: bool): Subscriber =
+    if (isPicked) { ...s, picked: s.picked + 1 } else s
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
+  pure def toldIf(s: Subscriber, isPicked: bool, event: Event): Subscriber =
+    if (isPicked) { ...s, received: s.received.append(event) } else s
+
+  // fraktor-added: the events that the subscriber was picked for and has not been told yet.
+  pure def waiting(isPicked: bool): int = if (isPicked) 1 else 0
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala:38-40
+  action init: bool = state' = initial
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:40-42
+  action subscribeTo(who: Who, topic: Topic): bool =
+    if (who == First) state' = { ...state, first: subscribed(state.first, topic) }
+    else state' = { ...state, second: subscribed(state.second, topic) }
+
+  // fraktor-added: picks the subscriber and the class.
+  action subscribe: bool = {
+    nondet who = Set(First, Second).oneOf()
+    nondet topic = Set(AnyDeadLetter, OnlyDeadLetter).oneOf()
+    subscribeTo(who, topic)
   }
 
-  // The kernel subscriptions end at once; the bridge clears its topics after what is queued.
-  action unsubscribe(s: int): bool = all {
-    if (s == 0) bridged0 else bridged1,
-    mb0' = if (s == 0) mb0.append(ITEM_CLEAR) else mb0,
-    mb1' = if (s == 1) mb1.append(ITEM_CLEAR) else mb1,
-    bridged0' = bridged0, bridged1' = bridged1,
-    k00' = if (s == 0) false else k00,
-    k01' = if (s == 0) false else k01,
-    k10' = if (s == 1) false else k10,
-    k11' = if (s == 1) false else k11,
-    t00' = t00, t01' = t01, t10' = t10, t11' = t11,
-    pend0' = pend0, pend1' = pend1,
-    prefixOk0' = prefixOk0, prefixOk1' = prefixOk1,
-    recv0' = recv0, recv1' = recv1,
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:43-45
+  action unsubscribeOf(who: Who): bool =
+    if (who == First) state' = { ...state, first: unsubscribed(state.first) }
+    else state' = { ...state, second: unsubscribed(state.second) }
+
+  // fraktor-added: picks the subscriber.
+  action unsubscribe: bool = {
+    nondet who = Set(First, Second).oneOf()
+    unsubscribeOf(who)
   }
 
-  // The kernel queues the event once to each bridge with a reaching topic.
-  action publish(event: int): bool = {
-    val r0 = reachedBy(event, k00, k01)
-    val r1 = reachedBy(event, k10, k11)
-    val msg = deliverItem(event)
+  // `EventStream.Publish`: the actor of the typed stream picks the subscribers and tells them.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:37-39
+  action publishOf(event: Event): bool = {
+    val first = listens(state.first, event)
+    val second = listens(state.second, event)
+    state' = {
+      ...state,
+      first: toldIf(pickedIf(state.first, first), first, event),
+      second: toldIf(pickedIf(state.second, second), second, event),
+    }
+  }
+
+  // fraktor-added: picks the event.
+  action publish: bool = {
+    nondet event = Set(DeadLetter, Dropped).oneOf()
+    publishOf(event)
+  }
+
+  // The other thread reads the subscribers of the event.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:175-185
+  action pickFor(event: Event): bool = {
+    val first = listens(state.first, event)
+    val second = listens(state.second, event)
     all {
-      mb0' = if (r0) mb0.append(msg) else mb0,
-      mb1' = if (r1) mb1.append(msg) else mb1,
-      pend0' = if (r0) pend0.append(event) else pend0,
-      pend1' = if (r1) pend1.append(event) else pend1,
-      prefixOk0' = prefixOk0, prefixOk1' = prefixOk1,
-      bridged0' = bridged0, bridged1' = bridged1,
-      k00' = k00, k01' = k01, k10' = k10, k11' = k11,
-      t00' = t00, t01' = t01, t10' = t10, t11' = t11,
-      recv0' = recv0, recv1' = recv1,
+      state.publication == Idle,
+      state' = {
+        first: pickedIf(state.first, first),
+        second: pickedIf(state.second, second),
+        publication: Picked({ event: event, first: first, second: second }),
+      },
     }
   }
 
-  // The bridge of `s` takes the head of its mailbox, or waits when it is empty.
-  action bridgeStep(s: int): bool =
-    if (s == 0) {
-      if (mb0.length() == 0) all {
-        mb0' = mb0, mb1' = mb1,
-        t00' = t00, t01' = t01, t10' = t10, t11' = t11,
-        pend0' = pend0, pend1' = pend1,
-        prefixOk0' = prefixOk0, prefixOk1' = prefixOk1,
-        recv0' = recv0, recv1' = recv1,
-        bridged0' = bridged0, bridged1' = bridged1,
-        k00' = k00, k01' = k01, k10' = k10, k11' = k11,
-      } else {
-        val q = mb0.head()
-        val isDel = q == ITEM_DELIVER0 or q == ITEM_DELIVER1
-        val ev = if (q == ITEM_DELIVER0) 0 else 1
-        val n = if (isDel) copies(matchCount(ev, t00, t01)) else 0
-        all {
-          mb0' = mb0.tail(), mb1' = mb1,
-          t00' = if (q == ITEM_CLEAR) false else if (q == ITEM_ADD0) true else t00,
-          t01' = if (q == ITEM_CLEAR) false else if (q == ITEM_ADD1) true else t01,
-          t10' = t10, t11' = t11,
-          pend0' = if (isDel) consumePending(pend0, n) else pend0,
-          pend1' = pend1,
-          prefixOk0' = (prefixOk0 and (not(isDel) or matchesPending(pend0, ev, n))),
-          prefixOk1' = prefixOk1,
-          recv0' = if (isDel) appendCopies(recv0, ev, n) else recv0,
-          recv1' = recv1,
-          bridged0' = bridged0, bridged1' = bridged1,
-          k00' = k00, k01' = k01, k10' = k10, k11' = k11,
-        }
-      }
-    } else {
-      if (mb1.length() == 0) all {
-        mb0' = mb0, mb1' = mb1,
-        t00' = t00, t01' = t01, t10' = t10, t11' = t11,
-        pend0' = pend0, pend1' = pend1,
-        prefixOk0' = prefixOk0, prefixOk1' = prefixOk1,
-        recv0' = recv0, recv1' = recv1,
-        bridged0' = bridged0, bridged1' = bridged1,
-        k00' = k00, k01' = k01, k10' = k10, k11' = k11,
-      } else {
-        val q = mb1.head()
-        val isDel = q == ITEM_DELIVER0 or q == ITEM_DELIVER1
-        val ev = if (q == ITEM_DELIVER0) 0 else 1
-        val n = if (isDel) copies(matchCount(ev, t10, t11)) else 0
-        all {
-          mb0' = mb0, mb1' = mb1.tail(),
-          t00' = t00, t01' = t01,
-          t10' = if (q == ITEM_CLEAR) false else if (q == ITEM_ADD0) true else t10,
-          t11' = if (q == ITEM_CLEAR) false else if (q == ITEM_ADD1) true else t11,
-          pend0' = pend0,
-          pend1' = if (isDel) consumePending(pend1, n) else pend1,
-          prefixOk0' = prefixOk0,
-          prefixOk1' = (prefixOk1 and (not(isDel) or matchesPending(pend1, ev, n))),
-          recv0' = recv0,
-          recv1' = if (isDel) appendCopies(recv1, ev, n) else recv1,
-          bridged0' = bridged0, bridged1' = bridged1,
-          k00' = k00, k01' = k01, k10' = k10, k11' = k11,
-        }
-      }
-    }
-
-  action step = any {
-    { nondet s = Set(0, 1).oneOf()
-      nondet c = Set(0, 1).oneOf()
-      subscribe(s, c) },
-    { nondet s = Set(0, 1).oneOf()
-      unsubscribe(s) },
-    { nondet c = Set(0, 1).oneOf()
-      publish(c) },
-    { nondet s = Set(0, 1).oneOf()
-      bridgeStep(s) },
+  // fraktor-added: picks the event.
+  action pick: bool = {
+    nondet event = Set(DeadLetter, Dropped).oneOf()
+    pickFor(event)
   }
 
-  // What a subscriber received is a prefix of what it is owed: in order, once, and nothing else.
-  val receivedIsOwedPrefix: bool = prefixOk0 and prefixOk1
+  // The other thread tells those that it has read, and no one else.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:186
+  action tell: bool = match state.publication {
+    | Idle => all { false, state' = state }
+    | Picked(p) => state' = {
+        first: toldIf(state.first, p.first, p.event),
+        second: toldIf(state.second, p.second, p.event),
+        publication: Idle,
+      }
+  }
 
-  // Once a bridge has emptied its mailbox, its subscriber received everything it is owed.
-  val drainedDelivered: bool =
-    (mb0.length() == 0 implies (prefixOk0 and pend0.length() == 0)) and
-    (mb1.length() == 0 implies (prefixOk1 and pend1.length() == 0))
+  // fraktor-added: next-state relation of the model.
+  action step: bool = any { subscribe, unsubscribe, publish, pick, tell }
 
-  val invariant: bool = receivedIsOwedPrefix and drainedDelivered
+  // fraktor-added: negative control, the defect of #3957: whoever unsubscribes loses the event picked for it.
+  action mutantUnsubscribeLosesThePicked: bool = {
+    nondet loser = Set(First, Second).oneOf()
+    match state.publication {
+      | Idle => all { false, state' = state }
+      | Picked(p) =>
+        if (loser == First) all {
+          p.first,
+          state' = { ...state, first: unsubscribed(state.first), publication: Picked({ ...p, first: false }) },
+        } else all {
+          p.second,
+          state' = { ...state, second: unsubscribed(state.second), publication: Picked({ ...p, second: false }) },
+        }
+    }
+  }
 
-  run subscribeAndPublishTest =
-    init
-      .then(subscribe(0, 0))
-      .then(publish(0))
-      .then(publish(1))
-      .then(bridgeStep(0))
-      .then(bridgeStep(0))
-      .then(bridgeStep(0))
-      .expect(invariant and recv0 == [0, 1])
+  // fraktor-added: negative control, a publication that reads the subscribers again to tell them.
+  action mutantTellsTheLaterSubscribers: bool = match state.publication {
+    | Idle => all { false, state' = state }
+    | Picked(p) => all {
+        listens(state.first, p.event) != p.first or listens(state.second, p.event) != p.second,
+        state' = {
+          first: toldIf(state.first, listens(state.first, p.event), p.event),
+          second: toldIf(state.second, listens(state.second, p.event), p.event),
+          publication: Idle,
+        },
+      }
+  }
 
-  run overlappingTopicsTest =
-    init
-      .then(subscribe(0, 0))
-      .then(subscribe(0, 1))
-      .then(publish(1))
-      .then(bridgeStep(0))
-      .then(bridgeStep(0))
-      .then(bridgeStep(0))
-      .expect(invariant and recv0 == [1])
+  // fraktor-added: negative control, an actor that gets an event once for each of its subscriptions.
+  action mutantTellsPerTopic: bool = all {
+    state.first.wide and state.first.narrow,
+    state' = {
+      ...state,
+      first: toldIf(toldIf(pickedIf(state.first, true), true, DeadLetter), true, DeadLetter),
+      second: {
+        val second = listens(state.second, DeadLetter)
+        toldIf(pickedIf(state.second, second), second, DeadLetter)
+      },
+    },
+  }
 
-  run unsubscribeKeepsQueuedTest =
-    init
-      .then(subscribe(0, 0))
-      .then(subscribe(1, 1))
-      .then(publish(1))
-      .then(unsubscribe(0))
-      .then(publish(1))
-      .then(bridgeStep(0))
-      .then(bridgeStep(0))
-      .then(bridgeStep(0))
-      .then(bridgeStep(1))
-      .then(bridgeStep(1))
-      .then(bridgeStep(1))
-      .expect(invariant and recv0 == [1] and recv1 == [1, 1])
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepUnsubscribeLosesThePicked: bool = any { step, mutantUnsubscribeLosesThePicked }
 
-  run resubscribeKeepsOrderTest =
-    init
-      .then(subscribe(0, 0))
-      .then(publish(0))
-      .then(unsubscribe(0))
-      .then(subscribe(0, 0))
-      .then(publish(1))
-      .then(bridgeStep(0))
-      .then(bridgeStep(0))
-      .then(bridgeStep(0))
-      .then(bridgeStep(0))
-      .then(bridgeStep(0))
-      .expect(invariant and recv0 == [0, 1])
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepTellsTheLaterSubscribers: bool = any { step, mutantTellsTheLaterSubscribers }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepTellsPerTopic: bool = any { step, mutantTellsPerTopic }
+
+  // Who was picked is told, once for each time, and nobody else is told.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-187
+  val everyPickIsToldOnce: bool = match state.publication {
+    | Idle => and {
+        state.first.received.length() == state.first.picked,
+        state.second.received.length() == state.second.picked,
+      }
+    | Picked(p) => and {
+        state.first.received.length() + waiting(p.first) == state.first.picked,
+        state.second.received.length() + waiting(p.second) == state.second.picked,
+      }
+  }
+
+  // fraktor-added: conjunction of the observable guarantees.
+  val invariant: bool = everyPickIsToldOnce
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala:36-57
+  run unsubscribeRemovesEverySubscriptionTest = init
+    .then(subscribeTo(First, AnyDeadLetter))
+    .then(subscribeTo(First, OnlyDeadLetter))
+    .then(publishOf(DeadLetter))
+    .then(publishOf(Dropped))
+    .then(unsubscribeOf(First))
+    .then(publishOf(DeadLetter))
+    .expect(state.first.received == [DeadLetter, Dropped] and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala:136-154
+  run subscribersGetTheSubclassesTest = init
+    .then(subscribeTo(First, AnyDeadLetter))
+    .then(subscribeTo(Second, OnlyDeadLetter))
+    .then(publishOf(Dropped))
+    .then(publishOf(DeadLetter))
+    .expect(state.first.received == [Dropped, DeadLetter] and state.second.received == [DeadLetter] and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:170-187
+  run unsubscribeKeepsThePickedEventTest = init
+    .then(subscribeTo(First, AnyDeadLetter))
+    .then(pickFor(Dropped))
+    .then(unsubscribeOf(First))
+    .then(publishOf(DeadLetter))
+    .then(tell)
+    .expect(state.first.received == [Dropped] and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-187
+  run resubscribeKeepsThePickedEventTest = init
+    .then(subscribeTo(First, AnyDeadLetter))
+    .then(pickFor(Dropped))
+    .then(unsubscribeOf(First))
+    .then(subscribeTo(First, OnlyDeadLetter))
+    .then(tell)
+    .then(publishOf(DeadLetter))
+    .expect(state.first.received == [Dropped, DeadLetter] and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-187
+  run lateSubscriberMissesThePickedEventTest = init
+    .then(subscribeTo(First, OnlyDeadLetter))
+    .then(pickFor(DeadLetter))
+    .then(subscribeTo(Second, OnlyDeadLetter))
+    .then(tell)
+    .expect(state.first.received == [DeadLetter] and state.second.received == [] and invariant)
+
+  // fraktor-added: the negative control breaks the invariant.
+  run bugUnsubscribeLosesThePickedTest = init
+    .then(subscribeTo(First, OnlyDeadLetter))
+    .then(pickFor(DeadLetter))
+    .then(mutantUnsubscribeLosesThePicked)
+    .then(tell)
+    .expect(state.first.received == [] and not(everyPickIsToldOnce))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run bugTellsTheLaterSubscribersTest = init
+    .then(pickFor(DeadLetter))
+    .then(subscribeTo(First, OnlyDeadLetter))
+    .then(mutantTellsTheLaterSubscribers)
+    .expect(state.first.received == [DeadLetter] and not(everyPickIsToldOnce))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run bugTellsPerTopicTest = init
+    .then(subscribeTo(First, AnyDeadLetter))
+    .then(subscribeTo(First, OnlyDeadLetter))
+    .then(mutantTellsPerTopic)
+    .expect(state.first.received == [DeadLetter, DeadLetter] and not(everyPickIsToldOnce))
 }

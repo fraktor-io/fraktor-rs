@@ -83,7 +83,6 @@ crates/actor-typed/kernel/specs/interface/typed_delivery_only_flow_control_contr
 crates/actor-typed/kernel/specs/interface/typed_delivery_retry_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_delivery_retry_contract.qnt
 crates/actor-typed/kernel/specs/interface/typed_delivery_retry_interval_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_delivery_retry_interval_contract.qnt
 crates/actor-typed/kernel/specs/interface/typed_delivery_window_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_delivery_window_contract.qnt
-crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_event_stream_forwarder_contract.qnt
 crates/actor-typed/kernel/specs/interface/typed_event_subclass_links_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qnt
 crates/actor-typed/kernel/specs/interface/typed_extensions_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_extensions_contract.qnt
 crates/actor-typed/kernel/specs/interface/typed_group_router_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_group_router_contract.qnt
