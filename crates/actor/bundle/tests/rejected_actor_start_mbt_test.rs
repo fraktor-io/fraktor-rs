@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-path `quint-connect` MBT replay of
-//! `crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt` (#2483, #3010, #3031, #3039, #3056).
+//! `crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt` (#2483, #3010, #3031, #3039, #3056, #3873).
 
 use std::{
   cell::RefCell,
@@ -100,6 +100,13 @@ struct Rejecting {
 impl Rejecting {
   fn set(&self, reject: bool) {
     self.reject.store(reject, Ordering::SeqCst);
+  }
+
+  /// The dispatchers of a system whose [`REJECTING_DISPATCHER`] asks this switch.
+  fn dispatchers(&self) -> Dispatchers {
+    Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+      .with_executor(REJECTING_DISPATCHER, Arc::new(self.clone()), Throughput::new(5))
   }
 
   fn rejects_next(&self) -> bool {
@@ -190,6 +197,20 @@ fn record_reports(system: &mut ActorSystem) -> Arc<Mutex<Vec<(String, String)>>>
   recorded
 }
 
+/// Runs `send` on a thread of its own, once, while the dispatcher reports the first refusal:
+/// the start that was refused has not returned to the parent yet.
+fn send_during_first_refusal(system: &mut ActorSystem, send: impl FnOnce() + Send + 'static) {
+  let send = Mutex::new(Some(send));
+  let subscriber = system.function_ref("sender-during-refusal", move |_, message: Message| {
+    let is_refusal = message.downcast_ref::<Error>().is_some_and(|error| error.message() == Some(REJECTED_TWICE));
+    let send = if is_refusal { send.lock().unwrap().take() } else { None };
+    if let Some(send) = send {
+      thread::spawn(send).join().expect("the sender returns");
+    }
+  });
+  system.event_stream().subscribe(Some(subscriber), EventClass::of::<Error>());
+}
+
 fn count_rejection_reports(reports: &Arc<Mutex<Vec<(String, String)>>>) -> i64 {
   reports.lock().unwrap().iter().filter(|(src, msg)| src == DISPATCHER_SRC && msg == REJECTED_TWICE).count() as i64
 }
@@ -237,12 +258,35 @@ impl Actor for SurvivingParent {
   }
 }
 
-/// Counts what it takes.
-struct CountRoutee(Arc<AtomicUsize>);
+/// Counts what it takes, but for the flag of [`Answers`], and tells who it is.
+#[derive(Clone, Default)]
+struct CountRoutee {
+  delivered: Arc<AtomicUsize>,
+  own: Arc<Mutex<Option<ActorRef>>>,
+}
+
+impl CountRoutee {
+  /// Returns how many messages the only routee has taken. Whatever the pool has routed to it
+  /// by now is ahead of the question.
+  fn delivered(&self, system: &ActorSystem) -> i64 {
+    assert!(wait_until(|| self.own.lock().unwrap().is_some()), "the routee starts before its head");
+    let routee = self.own.lock().unwrap().clone().expect("the routee");
+    assert!(answers(&routee, system), "the routee goes on without its head");
+    self.delivered.load(Ordering::SeqCst) as i64
+  }
+}
 
 impl Actor for CountRoutee {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    self.0.fetch_add(1, Ordering::SeqCst);
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    *self.own.lock().unwrap() = Some(context.self_ref());
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<Arc<AtomicBool>>() {
+      return Answers.receive(context, message);
+    }
+    self.delivered.fetch_add(1, Ordering::SeqCst);
     Ok(())
   }
 }
@@ -288,6 +332,20 @@ impl Resizer for FailsOnHeldMessage {
     *self.head.lock().unwrap() = Some(head);
     Ok(0)
   }
+}
+
+/// A pool of one `routee` whose head is on the [`REJECTING_DISPATCHER`].
+fn pool_with_refused_head(routee: &CountRoutee) -> Props {
+  let routee = routee.clone();
+  Props::new(move || routee.clone())
+    .with_dispatcher(DEFAULT_DISPATCHER_ID)
+    .with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(REJECTING_DISPATCHER))
+}
+
+/// Attaches an actor to `parent`, which starts it in a run of its own.
+fn attach(system: &ActorSystem, parent: &ActorRef, props: Props) -> ActorRef {
+  let strategy = SupervisorStrategy::default_strategy();
+  system.downgrade().try_spawn_child(parent, props, Some("attached"), strategy).expect("attach returns ref")
 }
 
 /// Returns whether `head` still answers `GetRoutees`.
@@ -394,10 +452,7 @@ impl Harness {
     }
     let rejecting = Rejecting::default();
     rejecting.set(true);
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
-      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
-    let mut system = pooled_system(dispatchers);
+    let mut system = pooled_system(rejecting.dispatchers());
     let reports = record_reports(&mut system);
     let outcome = Arc::new(Mutex::new(None));
     let parent = system.actor_of(Props::new({
@@ -445,10 +500,7 @@ impl Harness {
     }
     let rejecting = Rejecting::default();
     rejecting.set(true);
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
-      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
-    let mut system = pooled_system(dispatchers);
+    let mut system = pooled_system(rejecting.dispatchers());
     let reports = record_reports(&mut system);
     let restarts = Arc::new(AtomicUsize::new(0));
     let parent = system.actor_of(Props::new({
@@ -553,10 +605,7 @@ impl Harness {
   fn run_router_rejected_after(&mut self, accepted: usize, kind: &'static str, expected_outcome: &'static str) {
     let rejecting = Rejecting { accepts: Arc::new(AtomicUsize::new(accepted)), ..Rejecting::default() };
     rejecting.set(true);
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
-      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
-    self.run_failing_router(kind, expected_outcome, dispatchers, || rejecting.set(false));
+    self.run_failing_router(kind, expected_outcome, rejecting.dispatchers(), || rejecting.set(false));
   }
 
   fn run_router_unmakeable(&mut self, kind: &'static str, expected_outcome: &'static str) {
@@ -774,10 +823,7 @@ impl Harness {
       }
     }
     let rejecting = Rejecting::default();
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
-      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
-    let mut system = pooled_system(dispatchers);
+    let mut system = pooled_system(rejecting.dispatchers());
     let reports = record_reports(&mut system);
     let count = Arc::new(Mutex::new(None));
     let parent = system.actor_of(Props::new({
@@ -797,10 +843,7 @@ impl Harness {
   fn run_system_actor_of_rejected(&mut self) {
     let rejecting = Rejecting::default();
     rejecting.set(true);
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
-      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
-    let mut system = pooled_system(dispatchers);
+    let mut system = pooled_system(rejecting.dispatchers());
     let reports = record_reports(&mut system);
     let _actor = system.actor_of(Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER));
     let terminated = wait_until(|| system.is_terminated());
@@ -813,37 +856,71 @@ impl Harness {
   fn run_attached_pool_head_rejected(&mut self) {
     let rejecting = Rejecting::default();
     rejecting.set(true);
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
-      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
-    let mut system = pooled_system(dispatchers);
+    let mut system = pooled_system(rejecting.dispatchers());
     let reports = record_reports(&mut system);
     let restarts = Arc::new(AtomicUsize::new(0));
     let parent = system.actor_of(Props::new({
       let restarts = Arc::clone(&restarts);
       move || SurvivingParent(Arc::clone(&restarts))
     }));
-    parent.tell("warmup", system.dead_letters());
-    let weak = system.downgrade();
-    let delivered = Arc::new(AtomicUsize::new(0));
-    let router_props = Props::new({
-      let delivered = Arc::clone(&delivered);
-      move || CountRoutee(Arc::clone(&delivered))
-    })
-    .with_dispatcher(DEFAULT_DISPATCHER_ID)
-    .with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(REJECTING_DISPATCHER));
-    let router = weak
-      .try_spawn_child(&parent, router_props, Some("attached-pool"), SupervisorStrategy::default_strategy())
-      .expect("attach returns ref");
+    let routee = CountRoutee::default();
+    let router = attach(&system, &parent, pool_with_refused_head(&routee));
     router.tell("held", system.dead_letters());
     assert!(wait_until(|| restarts.load(Ordering::SeqCst) >= 1));
     router.tell("after", system.dead_letters());
-    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(30)));
+    self.state.attached_routee_delivered = routee.delivered(&system);
+    self.state.last_error_count = count_rejection_reports(&reports);
     rejecting.set(false);
     self.state.system_alive = !system.is_terminated();
-    self.state.last_error_count = count_rejection_reports(&reports);
-    self.state.attached_routee_delivered = delivered.load(Ordering::SeqCst) as i64;
     self.state.last_outcome = String::from("attached_pool_head_rejected_no_routee_delivery");
+  }
+
+  fn run_attached_child_refused_while_sending(&mut self) {
+    let props = Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER);
+    self.run_attached_refused_while_sending(props, "attached_child_refused_while_sending");
+  }
+
+  fn run_attached_pool_head_refused_while_sending(&mut self) {
+    let routee = CountRoutee::default();
+    let props = pool_with_refused_head(&routee);
+    let system = self.run_attached_refused_while_sending(props, "attached_pool_head_refused_while_sending");
+    self.state.attached_routee_delivered = routee.delivered(&system);
+  }
+
+  /// Attaches an actor whose start is refused, and sends it a message and a system message
+  /// from another thread before the refused start has returned to the parent. The parent gets
+  /// the refusal all the same, and fails.
+  fn run_attached_refused_while_sending(&mut self, props: Props, expected_outcome: &'static str) -> ActorSystem {
+    let rejecting = Rejecting::default();
+    rejecting.set(true);
+    let mut system = pooled_system(rejecting.dispatchers());
+    let reports = record_reports(&mut system);
+    let attached: Arc<Mutex<Option<ActorRef>>> = Arc::default();
+    let sent = Arc::new(AtomicBool::new(false));
+    let nobody = system.dead_letters();
+    send_during_first_refusal(&mut system, {
+      let (attached, sent) = (Arc::clone(&attached), Arc::clone(&sent));
+      move || {
+        assert!(wait_until(|| attached.lock().unwrap().is_some()), "the caller has the reference");
+        let actor = attached.lock().unwrap().clone().expect("the attached actor");
+        actor.tell("during the refusal", nobody.clone());
+        actor.send_death_watch_notification(&nobody, false, false);
+        sent.store(true, Ordering::SeqCst);
+      }
+    });
+    let restarts = Arc::new(AtomicUsize::new(0));
+    let parent = system.actor_of(Props::new({
+      let restarts = Arc::clone(&restarts);
+      move || SurvivingParent(Arc::clone(&restarts))
+    }));
+    *attached.lock().unwrap() = Some(attach(&system, &parent, props));
+    let failed = wait_until(|| restarts.load(Ordering::SeqCst) >= 1);
+    assert!(sent.load(Ordering::SeqCst), "both messages come before the parent has the refusal");
+    self.state.last_error_count = count_rejection_reports(&reports);
+    rejecting.set(false);
+    self.state.system_alive = !system.is_terminated();
+    self.state.last_outcome = String::from(if failed { expected_outcome } else { "unexpected" });
+    system
   }
 
   fn run_attached_pool_start_fails(&mut self) {
@@ -856,35 +933,31 @@ impl Harness {
       let restarts = Arc::clone(&restarts);
       move || SurvivingParent(Arc::clone(&restarts))
     }));
-    let delivered = Arc::new(AtomicUsize::new(0));
-    let routee = Props::new({
-      let delivered = Arc::clone(&delivered);
-      move || CountRoutee(Arc::clone(&delivered))
+    let routee = CountRoutee::default();
+    let routee_props = Props::new({
+      let routee = routee.clone();
+      move || routee.clone()
     });
     let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(FirstTimeFailing(AtomicBool::new(false)));
     let strategy = SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Restart);
     let router = system
       .downgrade()
-      .try_spawn_child(&parent, routee.with_router(config), Some("attached-pool"), strategy)
+      .try_spawn_child(&parent, routee_props.with_router(config), Some("attached-pool"), strategy)
       .expect("attach returns ref");
     router.tell("before the restart", system.dead_letters());
     let _ = wait_until(|| restarts.load(Ordering::SeqCst) >= 1);
     router.tell("after the restart", system.dead_letters());
-    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(30)));
+    self.state.attached_routee_delivered = routee.delivered(&system);
     self.state.system_alive = !system.is_terminated();
     self.state.parent_restarts += restarts.load(Ordering::SeqCst) as i64;
     self.state.last_error_count = count_rejection_reports(&reports);
-    self.state.attached_routee_delivered = delivered.load(Ordering::SeqCst) as i64;
     self.state.last_outcome = String::from("attached_pool_start_failed_never_started");
   }
 
   fn run_refused_child_outlives_parent(&mut self) {
     let refusing = Rejecting::default();
     refusing.set(true);
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
-      .with_executor(REJECTING_DISPATCHER, Arc::new(refusing.clone()), Throughput::new(5));
-    let mut system = pooled_system(dispatchers);
+    let mut system = pooled_system(refusing.dispatchers());
     let reports = record_reports(&mut system);
     // `KeepsChildren` does not stop the child as it restarts.
     struct KeepsChildren;
@@ -962,6 +1035,12 @@ impl Harness {
       },
       | "spawnWhileSuspended" | "mutantSuspendedWrongErrorCount" => self.run_suspended_parent(),
       | "attachedPoolHeadRejected" | "mutantAttachedPoolRoutesHeldMessages" => self.run_attached_pool_head_rejected(),
+      | "attachedChildRefusedWhileSending" | "mutantSenderAsksForRefusedChild" => {
+        self.run_attached_child_refused_while_sending();
+      },
+      | "attachedPoolHeadRefusedWhileSending" | "mutantSenderAsksForRefusedPoolHead" => {
+        self.run_attached_pool_head_refused_while_sending();
+      },
       | "attachedPoolStartFails" | "mutantAttachedPoolStartsAgain" => self.run_attached_pool_start_fails(),
       | "refusedChildOutlivesParent" | "mutantRefusedChildReleased" => self.run_refused_child_outlives_parent(),
       | "systemActorOfRejected" | "mutantSystemActorOfStaysAlive" => self.run_system_actor_of_rejected(),
@@ -1116,6 +1195,8 @@ fn rejected_actor_start_matches_quint() {
     "spawnWhileSuspended",
     "attachedPoolHeadRejected",
     "attachedPoolStartFails",
+    "attachedChildRefusedWhileSending",
+    "attachedPoolHeadRefusedWhileSending",
     "refusedChildOutlivesParent",
     "systemActorOfRejected",
     "spawnPlainUnmakeable",
@@ -1149,6 +1230,8 @@ fn rejected_actor_start_rejects_mutants() {
     ("mutantSuspendedWrongErrorCount", vec!["lastErrorCount"]),
     ("mutantSystemActorOfStaysAlive", vec!["systemAlive"]),
     ("mutantAttachedPoolRoutesHeldMessages", vec!["attachedRouteeDelivered"]),
+    ("mutantSenderAsksForRefusedChild", vec!["lastErrorCount"]),
+    ("mutantSenderAsksForRefusedPoolHead", vec!["lastErrorCount"]),
     ("mutantAttachedPoolStartsAgain", vec!["parentRestarts", "attachedRouteeDelivered"]),
     ("mutantRefusedChildReleased", vec!["refusedChildReleased"]),
     ("mutantRefusedPoolOmitsUnregisteredError", vec!["refusedPoolRouteesAlive", "unregisteredSuperviseError"]),

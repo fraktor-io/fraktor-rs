@@ -607,6 +607,15 @@ impl<C: MailboxCell> Mailbox<C> {
   /// [`try_schedule`](Self::try_schedule) for a caller that has put its fence
   /// between what it wrote and this read already.
   pub(crate) fn try_schedule_after_fence(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
+    if !mailbox.is_started() {
+      return None;
+    }
+    Self::reserve_run(mailbox)
+  }
+
+  /// Does what [`try_schedule`](Self::try_schedule) does behind its fence, also for an
+  /// actor that has not started: its first run is the one that starts it.
+  fn reserve_run(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
     if !mailbox.has_run_to_make() {
       return None;
     }
@@ -620,6 +629,9 @@ impl<C: MailboxCell> Mailbox<C> {
     None
   }
 
+  /// Reserves the mailbox again for the run that is about to end. That may be the first
+  /// run, which can end before [`point_and_enqueue_create`](Self::point_and_enqueue_create)
+  /// has returned to the parent.
   pub(crate) fn reserve(&self) -> bool {
     self.can_be_scheduled() && self.status.set_as_scheduled()
   }
@@ -650,14 +662,21 @@ impl<C: MailboxCell> Mailbox<C> {
         self.queue.has_messages()
       }
     };
-    self.is_started()
-      && !self.status.is_scheduled()
-      && self.status.can_be_scheduled(has_normal, || self.has_system_messages())
+    !self.status.is_scheduled() && self.status.can_be_scheduled(has_normal, || self.has_system_messages())
   }
 
-  /// Returns whether the actor reference has been pointed (Pekko's `RepointableActorRef.isStarted`).
+  /// Returns whether the actor has started (Pekko's `RepointableActorRef.isStarted`). Until
+  /// then a sender only leaves its message here, as in Pekko's `UnstartedCell`.
   pub(crate) fn is_started(&self) -> bool {
     self.started.load(Ordering::Acquire)
+  }
+
+  /// Returns whether the actor has its own cell, for what an actor asks for itself. Its
+  /// first run has it before the actor counts as started: Pekko hands the mailbox of the
+  /// cell to the executor before `replaceWith` swaps the cell in
+  /// (`RepointableActorRef.scala:129-131`).
+  pub(crate) fn has_own_cell(&self) -> bool {
+    self.is_started() || self.status.is_scheduled()
   }
 
   // Observe a custom queue without holding any lock. Any in-flight or later
@@ -709,22 +728,47 @@ impl<C: MailboxCell> Mailbox<C> {
   /// already: `register` runs, `Create` goes ahead of the system messages that
   /// have waited, and the actor gets its first run.
   ///
-  /// When `register` or the executor panics here, the actor has not started, and
-  /// what has waited stays where it is: `point` replaces the `UnstartedCell` only
-  /// after `cell.start()` (`RepointableActorRef.scala:129-131`).
+  /// The actor counts as started only once its dispatcher has taken that run. Until
+  /// then only this thread hands the mailbox over, and what others send waits in it:
+  /// `point` replaces the `UnstartedCell` only after `cell.start()`
+  /// (`RepointableActorRef.scala:129-131`). So when `register` or the executor panics
+  /// here, or the executor refuses the run, the actor has never started, and no sender
+  /// has asked the executor for it (#3873).
+  ///
+  /// `hand_on` then schedules the mailbox for what has come meanwhile, as `replaceWith`
+  /// sends it on to the new cell (`RepointableActorRef.scala:224-250`). A failure there
+  /// belongs to those sends and not to the start (`dungeon/Dispatch.scala:172-179`).
   ///
   /// Returns `false` when the dispatcher's executor rejected scheduling the
   /// mailbox twice.
-  pub(crate) fn point_and_enqueue_create(mailbox: &Arc<Self>) -> bool {
+  pub(crate) fn point_and_enqueue_create(mailbox: &Arc<Self>, hand_on: impl FnOnce(&Arc<Self>)) -> bool {
     if mailbox.is_started() {
       return true;
     }
     mailbox.observer.notify_registered();
-    // Hold `resume_owner` across `point()` + `attach()` for calling-thread
-    // mailboxes so another thread's send cannot overtake gathered startup
-    // messages before this starting thread runs them
-    // (`RepointableActorRef.scala:224-250`, `CallingThreadDispatcher.scala:183-191`,
-    // `:279-306`, #2908).
+    if mailbox.runs_on_calling_thread() {
+      return Self::start_on_calling_thread(mailbox);
+    }
+    if !mailbox.put_create() {
+      return true;
+    }
+    if Self::attach(mailbox).is_some() {
+      return false;
+    }
+    mailbox.started.store(true, Ordering::Release);
+    hand_on(mailbox);
+    true
+  }
+
+  /// Does [`point_and_enqueue_create`](Self::point_and_enqueue_create) for a mailbox that
+  /// runs on this thread. The actor counts as started before its first run, which this
+  /// thread makes at once.
+  ///
+  /// `resume_owner` is held across `point()` + `attach()`, so another thread's send cannot
+  /// overtake gathered startup messages before this starting thread runs them
+  /// (`RepointableActorRef.scala:224-250`, `CallingThreadDispatcher.scala:183-191`,
+  /// `:279-306`, #2908).
+  fn start_on_calling_thread(mailbox: &Arc<Self>) -> bool {
     let _start_guard = mailbox.hold_calling_start();
     if mailbox.point() {
       let start = UnstartOnUnwind(&mailbox.started);
@@ -752,7 +796,7 @@ impl<C: MailboxCell> Mailbox<C> {
   // meanwhile. The mailbox can close under it only when the system is forced to
   // end, which drops what waits here as well.
   pub(crate) fn point(&self) -> bool {
-    if self.is_started() || self.system.put_back(EarliestFirst::one(SystemMessage::Create { failure: None })).is_err() {
+    if self.is_started() || !self.put_create() {
       return false;
     }
     if self.runs_on_calling_thread() {
@@ -769,6 +813,12 @@ impl<C: MailboxCell> Mailbox<C> {
       self.started.store(true, Ordering::Release);
     }
     true
+  }
+
+  /// Puts `Create` ahead of the system messages that wait, and returns whether the mailbox
+  /// was still open.
+  fn put_create(&self) -> bool {
+    self.system.put_back(EarliestFirst::one(SystemMessage::Create { failure: None })).is_ok()
   }
 
   /// Returns whether a system message waits for the next run (Pekko's

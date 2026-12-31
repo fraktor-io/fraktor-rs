@@ -20,6 +20,8 @@ use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
 use core::ptr;
 
+use portable_atomic::{fence, Ordering};
+
 use fraktor_actor_port::Runnable;
 
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
@@ -238,6 +240,8 @@ impl<C: MailboxCell> Mailbox<C> {
   /// run (`MessageDispatcher.attach`). Joining before `Create` is queued would
   /// let the team run it for a normal message first.
   ///
+  /// The caller starts the actor, which need not count as started yet.
+  ///
   /// Returns the refusal when the dispatcher's executor refused the ticket twice
   /// (`Dispatcher.scala:146-171`).
   pub(crate) fn attach(mailbox: &Arc<Self>) -> Option<SecondRefusal> {
@@ -248,7 +252,11 @@ impl<C: MailboxCell> Mailbox<C> {
         team.leave(mailbox);
       }
     }
-    Self::schedule(mailbox)
+    if mailbox.runs_on_calling_thread() {
+      return Self::schedule(mailbox);
+    }
+    fence(Ordering::SeqCst);
+    Self::reserve_run(mailbox).and_then(MailboxRun::hand_over)
   }
 
   /// Reserves a run for a message just put on the queue: of this mailbox, or

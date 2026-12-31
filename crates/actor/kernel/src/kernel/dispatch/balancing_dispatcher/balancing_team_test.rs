@@ -329,7 +329,7 @@ fn a_mailbox_that_has_not_started_is_not_woken() {
   assert!(bench.run_of(&waiting).is_none(), "it has no `Create` yet");
   assert_eq!(bench.member_count(), 1);
 
-  Mailbox::point_and_enqueue_create(&waiting);
+  Mailbox::point_and_enqueue_create(&waiting, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
   assert_eq!(bench.member_count(), 2);
   assert!(bench.run_of(&waiting).is_some());
 }
@@ -370,7 +370,7 @@ fn what_an_attached_member_kept_reaches_the_team_in_order() {
     )
     .is_none());
   send(&mailbox, 3);
-  Mailbox::point_and_enqueue_create(&mailbox);
+  Mailbox::point_and_enqueue_create(&mailbox, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
 
   assert_eq!(run_until_idle(bench.run_of(&mailbox).expect("its first run")), [1, 2, 3]);
 }

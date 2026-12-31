@@ -1934,7 +1934,7 @@ fn send_during_start_after_gather_preserves_sender_fifo_order() {
   });
 
   m1_sent_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("thread T sent M1 before start");
-  assert!(Mailbox::point_and_enqueue_create(&mailbox));
+  assert!(Mailbox::point_and_enqueue_create(&mailbox, |mailbox| assert!(Mailbox::schedule(mailbox).is_none())));
   sender_thread.join().unwrap();
 
   assert_eq!(*handled.lock().unwrap(), vec!["M1", "M2"], "M1 must be handled before M2 in every interleaving");

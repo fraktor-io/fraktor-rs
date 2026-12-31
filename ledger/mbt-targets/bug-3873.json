@@ -1,0 +1,18 @@
+{
+  "issue": 3873,
+  "behavior": "While the dispatcher reports that the executor refused the start of an attached actor, a message and a system message sent to that actor wait in it. The refusal is reported once, and the parent gets it",
+  "spec": "crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt",
+  "module": "rejected_actor_start_contract",
+  "run": "refusedAttachedStartIsReportedOnceTest",
+  "replay": "rejected-actor-start",
+  "evidence": {
+    "operation": "Attach an actor, and then a pool, on a dispatcher whose executor refuses every task, and send each a message and a system message from another thread while the first refusal is being reported",
+    "observation": "The dispatcher reports one refusal, the parent fails, and the routee of the pool gets nothing",
+    "pending": {
+      "quint": "Locally, quint test passes refusedAttachedStartIsReportedOnceTest and the runs of both mutants. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, rejected_actor_start_matches_quint passes in live and cache mode. The CI job URL is filled in after merge.",
+      "rust": "Locally, rejected_actor_start_rejects_mutants names the step, action and field of mutantSenderAsksForRefusedChild and mutantSenderAsksForRefusedPoolHead. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at attachedChildRefusedWhileSending (lastErrorCount) in every run."
+    }
+  }
+}

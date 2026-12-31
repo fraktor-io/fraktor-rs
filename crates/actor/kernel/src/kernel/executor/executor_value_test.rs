@@ -54,6 +54,7 @@ mod actor_value_drop_mbt_test;
 mod actor_value_drop_test;
 mod address_terminated_mbt_test;
 mod address_terminated_test;
+mod attached_start_test;
 #[cfg(all(feature = "test-support", feature = "blocking-api"))]
 mod balancing_notice_mbt_test;
 #[cfg(feature = "test-support")]
