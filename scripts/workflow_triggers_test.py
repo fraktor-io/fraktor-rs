@@ -2838,6 +2838,61 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         for name in ("windows", "id-allocator", "execution-host-link-check"):
             self.assertIn(gate, jobs[name]["if"], name)
 
+    def test_the_std_io_tests_on_windows_run_only_in_the_daily_run(self):
+        # A PR runs the windows job too, so the step holds the guard (#3861).
+        daily, hourly = "17 3 * * *", "17 0,6,9,12,15,18,21 * * *"
+        job = load("ci.yml")["jobs"]["windows"]
+        (step,) = [step for step in job["steps"] if "std_io" in str(step)]
+        events = [
+            ("pull_request", "", "", False),
+            ("merge_group", "", "", False),
+            ("push", "", "", False),
+            ("schedule", hourly, "", False),
+            ("schedule", daily, "", False),
+            *(("workflow_dispatch", "", jobs, hourly) for jobs in ("all", "windows") for hourly in (False, True)),
+        ]
+
+        def runs(condition: str, event_name: str, schedule: str, jobs: str, is_hourly: bool) -> bool:
+            github = {"event_name": event_name, "event": {"schedule": schedule}, "ref": "refs/heads/main"}
+            needs = {"pr-ci-jobs": {"outputs": {"docs-only": "false"}}}
+            inputs = {"jobs": jobs, "hourly": is_hourly}
+            condition = condition.replace("cancelled()", "false")
+            return bool(evaluate(condition, {"github": github, "inputs": inputs, "needs": needs, "vars": {}}))
+
+        def events_of(step_if: str) -> list[tuple]:
+            return [event for event in events if runs(job["if"], *event) and runs(step_if, *event)]
+
+        guard = step.get("if", "true")
+        self.assertEqual(events_of(guard), [("schedule", daily, "", False)])
+        # Negative controls: what each half of the guard keeps out.
+        without_guard = events_of("true")
+        self.assertIn(("pull_request", "", "", False), without_guard)
+        self.assertIn(("workflow_dispatch", "", "windows", False), without_guard)
+        for wrong in (
+            guard.replace(" }}", " || github.event_name == 'pull_request' }}"),
+            guard.replace(" }}", " || inputs.jobs == 'windows' }}"),
+            guard.replace(daily, hourly),
+        ):
+            with self.subTest(wrong=wrong):
+                self.assertNotEqual(events_of(wrong), [("schedule", daily, "", False)])
+
+    def test_the_std_io_tests_on_windows_fail_when_a_named_test_is_missing(self):
+        job = load("ci.yml")["jobs"]["windows"]
+        (step,) = [step for step in job["steps"] if "std_io" in str(step)]
+        self.assertEqual(step["shell"], "bash")
+        named = len(re.findall(r"^\s*std_io::", step["run"], re.M))
+        self.assertGreater(named, 0)
+        for passed, cargo_exit, expected in ((named, 0, 0), (named - 1, 0, 1), (0, 0, 1), (named, 101, 101)):
+            with self.subTest(passed=passed, cargo_exit=cargo_exit), tempfile.TemporaryDirectory() as temp:
+                cargo = Path(temp, "cargo")
+                result = f"test result: ok. {passed} passed; 0 failed; 0 ignored"
+                cargo.write_text(f"#!/bin/sh\necho '{result}'\nexit {cargo_exit}\n", encoding="utf-8")
+                cargo.chmod(0o755)
+                env = {**os.environ, "PATH": f"{temp}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": temp}
+                # GitHub starts `shell: bash` with these flags.
+                bash = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]]
+                self.assertEqual(subprocess.run(bash, env=env, capture_output=True).returncode, expected)
+
     def test_docs_ci_runs_docs_hygiene_and_enforces_it_in_gate(self):
         workflow = load("docs-ci.yml")
         jobs = workflow["jobs"]

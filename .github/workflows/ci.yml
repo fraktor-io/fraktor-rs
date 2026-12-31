@@ -2287,6 +2287,24 @@ jobs:
         run: >-
           cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy
           -p fraktor-actor -p fraktor-actor-adaptor-std --all-targets -- -D warnings
+      # The selector of `io` waits with `WSAPoll` here and is woken over a
+      # loopback socket (#3861). Its unit tests exist only on Unix, so these
+      # tests alone run that code. Only the daily run on main pays for them.
+      - name: cargo test (WSAPoll selector and its wake-up)
+        if: ${{ github.event_name == 'schedule' && github.event.schedule == '17 3 * * *' }}
+        # A selector that nobody wakes looks again after 10 seconds. With a
+        # broken wake-up the tests would still pass, but in about 4 minutes.
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          tests=(
+            std_io::tcp_transport_test::carries_bytes_and_the_end_of_each_half
+            std_io::tcp_transport_test::ends_a_refused_connect_with_a_failure
+            std_io::udp_transport_test::keeps_a_connected_socket_to_its_peer
+          )
+          cargo test --locked -p fraktor-actor-adaptor-std --test std_io_test -- --exact --test-threads=1 "${tests[@]}" | tee "${RUNNER_TEMP}/std_io_test.log"
+          # cargo test succeeds for a name that no test has.
+          grep -F "test result: ok. ${#tests[@]} passed;" "${RUNNER_TEMP}/std_io_test.log"
 
   # Judges given PRs with the bug PR MBT check of bug-pr-mbt.yml (#924), so
   # that the check can run on a branch before that workflow is on main. Only

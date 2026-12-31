@@ -53,6 +53,7 @@ mod registry_cache;
 mod sccache;
 mod structural;
 mod syn_scan;
+mod windows_std_io;
 
 pub(crate) use matrix_plan::matrix as planned_matrix;
 
@@ -429,6 +430,7 @@ fn validate(needs: Option<Value>) -> Check {
   }
   main_cadence(&ci)?;
   quint_cadence(&ci)?;
+  windows_std_io::check(&ci["jobs"]["windows"])?;
   matrix_plan::planned_matrices(&ci)?;
   heavy_dispatch::check(&ci)?;
   let mut policy = Policy {
