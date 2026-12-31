@@ -53,7 +53,7 @@ requirements:
 - id: EARS-SSC-007
   parent: SRS-SSC-003
   pattern: event_driven
-  text: ステージが止まったとき、fromInputStream と fromOutputStream は資源のストリームを1回だけ閉じなければならない。
+  text: ステージが止まったとき、fromInputStream と fromOutputStream は、最後の flush が失敗した fromOutputStream を除いて、資源のストリームを1回だけ閉じなければならない。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:102-133
@@ -73,3 +73,18 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:101-106
   - actor/src/main/scala/org/apache/pekko/util/ByteString.scala:3177-3185
+- id: EARS-SSC-010
+  parent: SRS-SSC-001
+  pattern: event_driven
+  text: 読み手が close したとき、InputStream の橋渡しはステージを完了させて上流を取り消し、途中まで読んだチャンクを知らせずに捨てなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:70-74
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:201-207
+- id: EARS-SSC-011
+  parent: SRS-SSC-003
+  pattern: unwanted
+  text: もし終わりで資源のストリームを閉じるのに失敗した場合、fromInputStream は IOResult をその失敗で終えなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:115-133

@@ -28,6 +28,10 @@ name = "decoder_materialization_mbt"
 path = "tests/decoder_materialization_mbt.rs"
 
 [[test]]
+name = "input_stream_mbt"
+path = "tests/input_stream_mbt.rs"
+
+[[test]]
 name = "output_stream_mbt"
 path = "tests/output_stream_mbt.rs"
 
