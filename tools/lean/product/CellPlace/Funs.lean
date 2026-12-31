@@ -21,8 +21,27 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_domain
 
+/-- [fraktor_actor_domain::dispatch::mailbox::cell_place::{fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}::close]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 52:2-56:3
+    Visibility: public -/
+def dispatch.mailbox.cell_place.CellPlace.close
+  (self : dispatch.mailbox.cell_place.CellPlace) :
+  Result dispatch.mailbox.cell_place.CellPlace
+  := do
+  match self with
+  | dispatch.mailbox.cell_place.CellPlace.Parked =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.Borrowed =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.Out =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.CutOff =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.Ended =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+
 /-- [fraktor_actor_domain::dispatch::mailbox::cell_place::{fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}::cut_off]:
-    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 49:2-54:3
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 61:2-66:3
     Visibility: public -/
 def dispatch.mailbox.cell_place.CellPlace.cut_off
   (self : dispatch.mailbox.cell_place.CellPlace) :
@@ -41,7 +60,7 @@ def dispatch.mailbox.cell_place.CellPlace.cut_off
     ok dispatch.mailbox.cell_place.CellPlace.Ended
 
 /-- [fraktor_actor_domain::dispatch::mailbox::cell_place::{fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}::end_run]:
-    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 59:2-65:3
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 71:2-77:3
     Visibility: public -/
 def dispatch.mailbox.cell_place.CellPlace.end_run
   (self : dispatch.mailbox.cell_place.CellPlace) :
@@ -60,7 +79,7 @@ def dispatch.mailbox.cell_place.CellPlace.end_run
     ok dispatch.mailbox.cell_place.CellPlace.Ended
 
 /-- [fraktor_actor_domain::dispatch::mailbox::cell_place::{fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}::has_ended]:
-    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 71:2-73:3
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 83:2-85:3
     Visibility: public -/
 def dispatch.mailbox.cell_place.CellPlace.has_ended
   (self : dispatch.mailbox.cell_place.CellPlace) : Result Bool := do

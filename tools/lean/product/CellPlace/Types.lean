@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_domain
 
 /-- [fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace]
-    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 32:0-43:1
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 32:0-44:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.mailbox.cell_place.CellPlace where

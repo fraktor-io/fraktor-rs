@@ -461,10 +461,13 @@
       "tools/lean/product/CellPlace/Proofs.lean#has_ended_refines",
       "tools/lean/product/CellPlace/Proofs.lean#cut_off_refines",
       "tools/lean/product/CellPlace/Proofs.lean#cut_off_again_changes_nothing",
+      "tools/lean/product/CellPlace/Proofs.lean#close_refines_a_start_that_is_given_up",
+      "tools/lean/product/CellPlace/Proofs.lean#close_refines_the_end_of_a_run",
       "tools/lean/product/CellPlace/Proofs.lean#end_run_refines",
       "tools/lean/product/CellPlace/Proofs.lean#an_open_mailbox_means_live",
       "tools/lean/product/CellPlace/Proofs.lean#a_run_that_is_cut_off_lives",
       "tools/lean/product/CellPlace/Proofs.lean#cut_off_ends_unless_a_run_has_it",
+      "tools/lean/product/CellPlace/Proofs.lean#an_end_that_is_told_ends_the_actor",
       "tools/lean/product/CellPlace/Proofs.lean#the_end_of_a_run_ends_the_actor",
       "tools/lean/product/CellPlace/Proofs.lean#an_end_is_final"
     ],
@@ -473,9 +476,10 @@
     ],
     "quint": [
       "crates/actor/kernel/specs/impl/actor_liveness_impl.qnt#isLive",
+      "crates/actor/kernel/specs/impl/actor_liveness_impl.qnt#whoIsToldFindsItEnded",
       "crates/actor/kernel/specs/impl/actor_liveness_impl.qnt#anEndIsFinal"
     ],
-    "scope": "Whether an actor has ended, once its mailbox closes (Dispatch.scala:71, FaultHandling.scala:247-276). The Lean proofs cover every place of CellPlace and every list of steps, and the actor-liveness replay asks SharedTables::is_live of real actors that a forced end cuts off at each place of a run (#3870)."
+    "scope": "Whether an actor has ended, once its mailbox closes (Dispatch.scala:71, FaultHandling.scala:247-276). The Lean proofs cover every place of CellPlace and every list of steps, and the actor-liveness replay asks SharedTables::is_live of real actors that a forced end cuts off, or whose start is given up, at each place of a run (#3870)."
   },
   "cluster-sharding-coordinator-state": {
     "lean": [

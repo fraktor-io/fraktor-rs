@@ -1,17 +1,17 @@
 {
   "issue": 3870,
-  "behavior": "An actor that a forced end cuts off in a run lives until that run lets go of it, also when the run has a message in its hand or stands between preRestart and postRestart. Once an asker has heard that it has ended, nobody hears again that it lives (Dispatch.scala:71, Mailbox.scala:199-210)",
+  "behavior": "An actor that a forced end cuts off in a run lives until that run lets go of it, also when the run has a message in its hand or stands between preRestart and postRestart. An actor whose start is given up in a run has ended at once, because its end is told. Once an asker has heard that it has ended, nobody hears again that it lives (Dispatch.scala:71, Mailbox.scala:199-210)",
   "spec": "crates/actor/kernel/specs/impl/actor_liveness_impl.qnt",
   "module": "actor_liveness_impl",
   "run": "anActorThatIsCutOffBeforeAMessageLivesUntilItReturnsTest",
   "replay": "actor-liveness",
   "evidence": {
-    "operation": "Stop a real run after the mailbox has handed out a message, and between the two hooks of a restart, call force_release from another thread, let the run go on, and ask SharedTables::is_live at each place",
-    "observation": "The answers are true, true and false in both windows. The question before the fix answers false, true and false",
+    "operation": "Stop a real run after the mailbox has handed out a message, and between the two hooks of a restart, call force_release from another thread, let the run go on, and ask SharedTables::is_live at each place. Give the start of the actor up in the same way, with abort_rejected_router_head, at each place of a run",
+    "observation": "The answers are true, true and false in both windows. The question before the fix answers false, true and false. After a start that is given up all answers are false, and the question before the fix answers true in each frame that is left",
     "pending": {
-      "quint": "Locally, quint test passes the 21 runs, and the invariant holds in 3,000 random walks of 25 steps; no CI run is recorded yet",
-      "reach": "Locally, actor_liveness_mbt passes and takes cutsOff at each place of a run, at time factors 1 and 3; no CI run is recorded yet",
-      "rust": "Locally, actor_liveness_mbt_rejects_each_mutant names the step and both values for the 14 broken models, only-a-frame-counts among them; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 27 runs, the invariant holds in 5,000 random walks of 25 steps, and one step from 400,000 random well-formed states keeps the inductive invariant; no CI run is recorded yet",
+      "reach": "Locally, actor_liveness_mbt passes and takes cutsOff and givesUpStart at each place of a run, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, actor_liveness_mbt_rejects_each_mutant names the step and both values for the 15 broken models, only-a-frame-counts and a-start-that-is-given-up-is-cut-off among them; no CI run is recorded yet",
       "before_fix": "Locally, on the code before the fix, actor_liveness_mbt leaves the model at a place between two frames, and a_forced_end_between_two_frames_of_a_run_is_not_taken_back gets false, true and false; no CI run is recorded"
     }
   }

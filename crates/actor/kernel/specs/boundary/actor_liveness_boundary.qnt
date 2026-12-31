@@ -9,7 +9,9 @@
 // impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71, actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:142, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:545-606
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:209, actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala:98
 // Differences: a forced end of the system closes a mailbox while code of its actor runs. The actor
-// then lives until that code returns. Pekko has no such end (#102).
+// then lives until that code returns. Pekko has no such end (#102). A start that is given up closes a
+// mailbox while code of its actor may run, too. That end is told, so it holds at once, as
+// `isTerminated` answers of every closed mailbox (#3870).
 module actor_liveness_rules {
   // fraktor-added: nobody has asked yet.
   pure val UNASKED: Answers =
@@ -20,8 +22,10 @@ module actor_liveness_rules {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
   type Life = {
-    // Its mailbox is open, or code of it runs.
-    canAct: bool,
+    // Its mailbox is open.
+    isOpen: bool,
+    // Code of it runs.
+    runsCode: bool,
     // Whoever is told of its end has been told, or nobody is left to be told.
     over: bool,
   }
@@ -40,7 +44,8 @@ module actor_liveness_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
   pure def asked(before: Answers, life: Life, live: bool): Answers = {
     saidEnded: before.saidEnded or not(live),
-    endedWhileItCanAct: before.endedWhileItCanAct or (life.canAct and not(live)),
+    endedWhileItCanAct:
+      before.endedWhileItCanAct or (not(live) and (life.isOpen or (life.runsCode and not(life.over)))),
     liveWhenOver: before.liveWhenOver or (life.over and live),
     endTakenBack: before.endTakenBack or (before.saidEnded and live),
   }

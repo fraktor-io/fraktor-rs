@@ -60,6 +60,15 @@
 //     that run lets go of it, although its mailbox is closed (#102, #3870). It is
 //     one step here. In the code the table goes first, and a run between two
 //     messages may take one more until its mailbox closes.
+//   - `givesUpStart` has no original. Whoever creates an actor gives its start up
+//     when the dispatcher refuses it, and the mailbox may have started by then, so a
+//     run may have the actor (`SharedTables::abort_rejected_router_head`). In Pekko
+//     the creation throws (dispatch/Dispatcher.scala:146-171) and frees the name
+//     (actor/dungeon/Children.scala:330-338), and nobody closes the mailbox. Here the
+//     mailbox closes for good, and then the end is told. So the actor has ended from
+//     then on, as `isTerminated` answers of every closed mailbox, although the run
+//     goes on to its end and may enter one more frame (#3870). A run that was in the
+//     middle of a stop tells of the end once more.
 //   - `guardianEnds` is one step: `/user` closes its mailbox and then tells of
 //     its end, as `closes` and `leaves` do for the actor, and nobody asks in
 //     between. A forced end closes the mailbox of `/user` and tells nobody.
@@ -77,7 +86,8 @@
 //
 // Rust-specific transitions:
 //   (1) in-flight: a run holds the actor and runs no code of it (`between`,
-//       `taken`, `restarting`, `stopped`, `told`).
+//       `taken`, `restarting`, `stopped`, `told`). A forced end and the end of a
+//       start that is given up may both come there.
 //   (2) unwound before completion: a message or a hook that panics ends its
 //       frame in a `Drop`, so it leaves by the step of one that returns.
 //   (3) callback re-entry: a termination callback runs in `told`, and may ask.
@@ -95,6 +105,8 @@ module actor_liveness_impl {
     // The parent has asked the actor to restart, and no run has begun with it.
     restarting: bool,
     mailboxClosed: bool,
+    // Its creator has given its start up, and has told of its end.
+    givenUp: bool,
     inTable: bool,
     // The parent still holds this child's name until it handles
     // `DeathWatchNotification` (`dungeon/FaultHandling.scala:327-328`, #2607).
@@ -139,8 +151,15 @@ module actor_liveness_impl {
   // A run has the actor, and has not ended it.
   pure def isInARun(a: Actor): bool = not(Set(Parked, Told, Over).contains(a.at))
 
-  // The question. A forced end does not take the actor from the run that has it.
-  pure def isLive(a: Actor): bool = not(a.mailboxClosed) or isInARun(a)
+  // A forced end has closed the mailbox, and nobody is told.
+  pure def isCutOff(a: Actor): bool = a.mailboxClosed and not(a.givenUp)
+
+  // The question. A forced end does not take the actor from the run that has it. The
+  // end of a start that is given up does, because it is told.
+  pure def isLive(a: Actor): bool = not(a.mailboxClosed) or (isInARun(a) and not(a.givenUp))
+
+  // Whoever is told of the end has been told, or nobody is left to be told.
+  pure def isOver(a: Actor): bool = Set(Told, Over).contains(a.at) or a.givenUp
 
   // Where the run goes on: a restart was asked for before a stop, and both go
   // before the next message. With nothing asked for it goes on at `otherwise`.
@@ -161,10 +180,10 @@ module actor_liveness_impl {
     seen' = {
       actor: contract::asked(
         seen.actor,
-        { canAct: not(after.mailboxClosed) or runsAFrame(after), over: Set(Told, Over).contains(after.at) },
+        { isOpen: not(after.mailboxClosed), runsCode: runsAFrame(after), over: isOver(after) },
         answer
       ),
-      guardian: contract::asked(seen.guardian, { canAct: not(closed), over: isTold }, guardianAnswer),
+      guardian: contract::asked(seen.guardian, { isOpen: not(closed), runsCode: false, over: isTold }, guardianAnswer),
     },
   }
 
@@ -178,8 +197,8 @@ module actor_liveness_impl {
 
   action init = all {
     actor' = {
-      at: Parked, queued: false, stopping: false, restarting: false, mailboxClosed: false, inTable: true,
-      heldByParent: true,
+      at: Parked, queued: false, stopping: false, restarting: false, mailboxClosed: false, givenUp: false,
+      inTable: true, heldByParent: true,
       live: true, found: true,
     },
     guardianClosed' = false,
@@ -262,16 +281,18 @@ module actor_liveness_impl {
     becomes(goesOn(actor, Between)),
   }
 
+  // An actor whose start was given up has a closed mailbox already, and its run goes on
+  // to tell of the end.
   action postStopReturns = all {
     actor.at == Hook,
-    becomes({ ...actor, at: if (actor.mailboxClosed) Over else Stopped }),
+    becomes({ ...actor, at: if (isCutOff(actor)) Over else if (actor.givenUp) Told else Stopped }),
   }
 
   // The mailbox closes, and then the others are told. After an end of the
   // system nobody is left to be told.
   action closes = all {
     actor.at == Stopped,
-    becomes({ ...actor, at: if (actor.mailboxClosed) Over else Told, mailboxClosed: true, queued: false }),
+    becomes({ ...actor, at: if (isCutOff(actor)) Over else Told, mailboxClosed: true, queued: false }),
   }
 
   // The actor leaves the table, and its run ends. Its parent still holds its
@@ -298,6 +319,14 @@ module actor_liveness_impl {
       not(actor.mailboxClosed),
       asks(after, isLive(after), true, guardianTold, false),
     }
+  }
+
+  // The creator of the actor gives its start up, and tells of its end. It takes the
+  // actor from its parent and out of the table. A run that has it goes on to its end.
+  action givesUpStart = all {
+    not(actor.mailboxClosed),
+    becomes({ ...actor, at: if (actor.at == Parked) Over else actor.at, queued: false, mailboxClosed: true,
+              givenUp: true, heldByParent: false, inTable: false }),
   }
 
   // `/user` is asked to stop. Its children have gone, so it ends, and whoever
@@ -327,6 +356,7 @@ module actor_liveness_impl {
     parentRemoves,
     guardianEnds,
     cutsOff,
+    givesUpStart,
   }
 
   // The system goes on. A random trace of `step` ends early in `cutsOff`, so the
@@ -348,6 +378,28 @@ module actor_liveness_impl {
     leaves,
     parentRemoves,
     guardianEnds,
+  }
+
+  // The start is given up while the system goes on. In a random trace of `step` that is
+  // rare in a run, because the trace ends early in one of the two ends that close the
+  // mailbox.
+  action stepWithAStartThatIsGivenUp = any {
+    sends,
+    asksToStop,
+    asksToRestart,
+    startsRun,
+    takes,
+    receives,
+    findsNothing,
+    receiveReturns,
+    preRestartReturns,
+    restarts,
+    postRestartReturns,
+    postStopReturns,
+    closes,
+    leaves,
+    guardianEnds,
+    givesUpStart,
   }
 
   // Whoever asks for a stop or a restart does so between two messages. In a random
@@ -380,11 +432,13 @@ module actor_liveness_impl {
   // Path lookup answers the child exactly while its parent holds its name (#2607).
   val lookupMatchesParentContainer = actor.found == actor.heldByParent
 
-  // Code of the actor runs only in an actor that lives.
-  val codeRunsInALiveActor = runsAFrame(actor) implies actor.live
+  // Code of the actor runs only in an actor that lives, unless its start was given up
+  // and its end told meanwhile.
+  val codeRunsInALiveActor = (runsAFrame(actor) and not(actor.givenUp)) implies actor.live
 
-  // Whoever is told of the end finds that the actor has ended.
-  val whoIsToldFindsItEnded = Set(Told, Over).contains(actor.at) implies not(actor.live)
+  // Whoever is told of the end finds that the actor has ended, also while the last run of
+  // an actor whose start was given up goes on.
+  val whoIsToldFindsItEnded = isOver(actor) implies not(actor.live)
 
   // An actor that has ended does not come back.
   val anEndIsFinal = seen.actor.saidEnded implies not(actor.live)
@@ -487,6 +541,43 @@ module actor_liveness_impl {
       .then(all { assert(actor.at == PostRestart and actor.live), postRestartReturns })
       .expect(actor.at == Over and not(actor.live) and invariant)
 
+  // The start is given up while the actor receives a message. Its end has been told, so it
+  // has ended, although the message has not returned (#3870).
+  run anActorWhoseStartIsGivenUpInAMessageHasEndedTest =
+    beforeAMessage
+      .then(receives)
+      .then(givesUpStart)
+      .then(all { assert(actor.at == Message and actor.mailboxClosed and not(actor.live)), receiveReturns })
+      .expect(actor.at == Over and not(actor.live) and invariant)
+
+  // The start is given up while the run has a message in its hand. The actor receives it
+  // all the same, and does not come back to life.
+  run anActorWhoseStartIsGivenUpBeforeAMessageStaysEndedTest =
+    beforeAMessage
+      .then(givesUpStart)
+      .then(all { assert(actor.at == Taken and not(actor.live)), receives })
+      .then(all { assert(actor.at == Message and not(actor.live)), receiveReturns })
+      .expect(actor.at == Over and not(actor.live) and invariant)
+
+  // The same between the two hooks of a restart.
+  run anActorWhoseStartIsGivenUpBetweenTheHooksStaysEndedTest =
+    betweenTheHooks
+      .then(givesUpStart)
+      .then(all { assert(actor.at == Restarting and not(actor.live)), restarts })
+      .then(all { assert(actor.at == PostRestart and not(actor.live)), postRestartReturns })
+      .expect(actor.at == Over and not(actor.live) and invariant)
+
+  // The start is given up in `postStop`. The run tells of the end once more, and whoever
+  // is told finds that the actor has ended both times.
+  run anActorWhoseStartIsGivenUpInPostStopTellsAgainTest =
+    init
+      .then(asksToStop)
+      .then(startsRun)
+      .then(givesUpStart)
+      .then(all { assert(actor.at == Hook and not(actor.live)), postStopReturns })
+      .then(all { assert(actor.at == Told and not(actor.live)), leaves })
+      .expect(actor.at == Over and not(actor.live) and invariant)
+
   // A restart that was asked for first goes before the stop.
   run aRestartGoesBeforeALaterStopTest =
     betweenTheHooks
@@ -571,6 +662,29 @@ module actor_liveness_impl {
       .then(all { assert(actor.live and not(anEndIsFinal) and not(contractKept)), goesOnBug({ ...actor, at: Over }) })
       .expect(not(actor.live) and seen.actor.endTakenBack and not(invariant))
 
+  // The start of `actor` is given up, and `isOpenOrInAFrameBug` answers from then on.
+  action givesUpStartBug =
+    goesOnBug({ ...actor, queued: false, mailboxClosed: true, givenUp: true, heldByParent: false, inTable: false })
+
+  // The answer before #3870 to a start that is given up in a message: the end has been
+  // told, and the actor lives until the message returns.
+  run bugAStartThatIsGivenUpInAMessageLivesOnTest =
+    beforeAMessage
+      .then(receives)
+      .then(givesUpStartBug)
+      .expect(
+        actor.at == Message and actor.live and codeRunsInALiveActor and not(whoIsToldFindsItEnded)
+          and not(contractKept) and not(invariant)
+      )
+
+  // The same with the message in the hand of the run: ended, then alive, then ended.
+  run bugAMessageTakesTheEndOfAGivenUpStartBackTest =
+    beforeAMessage
+      .then(givesUpStartBug)
+      .then(all { assert(not(actor.live) and invariant), goesOnBug({ ...actor, at: Message }) })
+      .then(all { assert(actor.live and not(anEndIsFinal) and not(contractKept)), goesOnBug({ ...actor, at: Over }) })
+      .expect(not(actor.live) and seen.actor.endTakenBack and not(invariant))
+
   // A watcher asks, and is told that the actor lives.
   run bugAWatcherFindsItAliveTest =
     init
@@ -602,7 +716,7 @@ module actor_liveness_impl {
     actor.at == Stopped,
     actor' = {
       ...actor,
-      at: if (actor.mailboxClosed) Over else Told,
+      at: if (isCutOff(actor)) Over else Told,
       mailboxClosed: true,
       queued: false,
       live: false,
@@ -684,9 +798,10 @@ module actor_liveness_induction {
     a.mailboxClosed implies (not(a.queued) and a.at != machine::Parked),
     Set(machine::Told, machine::Over).contains(a.at) implies a.mailboxClosed,
     // An actor stays in the table after its mailbox has closed only while the
-    // others are told.
-    a.mailboxClosed implies (a.inTable == (a.at == machine::Told)),
-    a.at == machine::Told implies a.heldByParent,
+    // others are told. One whose start was given up has left it, and its parent, before.
+    a.mailboxClosed implies (a.inTable == (a.at == machine::Told and not(a.givenUp))),
+    a.at == machine::Told implies (a.heldByParent or a.givenUp),
+    a.givenUp implies (a.mailboxClosed and not(a.heldByParent)),
     // `/user` ends after the actor, and nobody is told of a forced end.
     closed implies a.mailboxClosed,
     isTold implies closed,
@@ -717,13 +832,14 @@ module actor_liveness_induction {
     nondet stopping = Bool.oneOf()
     nondet restarting = Bool.oneOf()
     nondet mailboxClosed = Bool.oneOf()
+    nondet givenUp = Bool.oneOf()
     nondet inTable = Bool.oneOf()
     nondet heldByParent = Bool.oneOf()
     nondet closed = Bool.oneOf()
     nondet isTold = Bool.oneOf()
     val chosen = {
       at: at, queued: queued, stopping: stopping, restarting: restarting, mailboxClosed: mailboxClosed,
-      inTable: inTable, heldByParent: heldByParent, live: false, found: heldByParent,
+      givenUp: givenUp, inTable: inTable, heldByParent: heldByParent, live: false, found: heldByParent,
     }
     val live = machine::isLive(chosen)
     all {

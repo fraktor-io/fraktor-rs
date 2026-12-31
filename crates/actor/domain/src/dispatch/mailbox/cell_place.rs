@@ -38,13 +38,25 @@ pub enum CellPlace {
   Out,
   /// In a run whose mailbox somebody else has closed. The run goes on to its end.
   CutOff,
-  /// Gone for good. No run gets it any more.
+  /// Gone for good, also when a run still has it: the end has been told. No run gets
+  /// it any more.
   Ended,
 }
 
 impl CellPlace {
-  /// Returns the place after somebody other than the actor's own run has closed
-  /// the mailbox. A run that has the cell keeps it.
+  /// Returns the place after the mailbox has closed for an end that is told: by the
+  /// actor's own run (`dungeon/FaultHandling.scala:261`), or by whoever gives up its
+  /// start. The actor has ended then, although a run may have it, as `isTerminated`
+  /// answers of every closed mailbox (`dungeon/Dispatch.scala:71`).
+  #[must_use]
+  pub const fn close(self) -> Self {
+    match self {
+      | Self::Parked | Self::Borrowed | Self::Out | Self::CutOff | Self::Ended => Self::Ended,
+    }
+  }
+
+  /// Returns the place after a forced end has closed the mailbox and told nobody. A run
+  /// that has the cell keeps it.
   #[must_use]
   pub const fn cut_off(self) -> Self {
     match self {
