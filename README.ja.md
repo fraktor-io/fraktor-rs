@@ -21,7 +21,7 @@ Rust 向けの型付き（Typed ファースト）アクター・リアクティ
 
 すべてのワークフローの実行結果は [GitHub Actions](https://github.com/fraktor-io/fraktor-rs/actions) で確認できます。`main` での主要な定期実行と検証のワークフロー（CI、Main Smoke、Quint Verify、Docs deploy）が失敗すると、GitHub Issue に自動で記録します。
 
-> **開発中です。** 1.0 未満のライブラリ crate は `0.4.0` から [crates.io](https://crates.io/search?q=fraktor-) に公開しています（クラスタ系のドメイン専用 crate と内部テストキットはランタイム整備まで `publish = false` を維持しています）。`*-domain`・`*-port`・`*-kernel` の各 crate は `std` なしでビルドでき、アクター層は CI で `thumbv7em-none-eabihf` 向けのビルドを確認しています。Cluster・Cluster Sharding・Distributed Data は純粋な `no_std` ドメイン層を整備中で、ランタイム層は企画段階です。各 crate の最新状況は [Crate status matrix](https://docs.fraktor.io/ja/common/crate-status-matrix/) を参照してください。
+> **開発中です。** 1.0 未満のライブラリ crate は `0.4.0` から [crates.io](https://crates.io/search?q=fraktor-) での公開を予定しています（クラスタ系のドメイン専用 crate と内部テストキットはランタイム整備まで `publish = false` を維持しています）。`*-domain`・`*-port`・`*-kernel` の各 crate は `std` なしでビルドでき、アクター層は CI で `thumbv7em-none-eabihf` 向けのビルドを確認しています。Cluster・Cluster Sharding・Distributed Data は純粋な `no_std` ドメイン層を整備中で、ランタイム層は企画段階です。各 crate の最新状況は [Crate status matrix](https://docs.fraktor.io/ja/common/crate-status-matrix/) を参照してください。
 
 ## 主な特徴
 
@@ -41,12 +41,20 @@ Rust 向けの型付き（Typed ファースト）アクター・リアクティ
 
 ### 導入
 
-`Cargo.toml` に crates.io の依存を追加します（開発中の `main` を使う場合は `https://github.com/fraktor-io/fraktor-rs` を Git 依存として指定できます）。
+公開予定の `0.4.0` リリースを crates.io から利用する場合は、`Cargo.toml` に次を追加します。
 
 ```toml
 [dependencies]
 fraktor-actor-typed = "0.4"
 fraktor-actor-typed-kernel = "0.4"
+```
+
+`0.4.0` が crates.io に公開される前（または開発中の `main` を使う場合）は、Git 依存を指定します。
+
+```toml
+[dependencies]
+fraktor-actor-typed = { git = "https://github.com/fraktor-io/fraktor-rs", branch = "main" }
+fraktor-actor-typed-kernel = { git = "https://github.com/fraktor-io/fraktor-rs", branch = "main" }
 ```
 
 ### 実行
@@ -134,7 +142,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 ### 同じガーディアンを Tokio で動かす
 
-`Cargo.toml` に `fraktor-actor = { version = "0.4", features = ["tokio"] }` と `tokio = { version = "1", features = ["macros", "rt-multi-thread"] }` を追加し、`TokioRuntimeSetup::try_current()?` を `ActorSystem::create_with_setup` に渡します。
+`Cargo.toml` に `fraktor-actor = { version = "0.4", features = ["tokio"] }`（`0.4.0` の crates.io 公開前は `{ git = "https://github.com/fraktor-io/fraktor-rs", branch = "main", features = ["tokio"] }`）と `tokio = { version = "1", features = ["macros", "rt-multi-thread"] }` を追加し、`TokioRuntimeSetup::try_current()?` を `ActorSystem::create_with_setup` に渡します。
 
 ```rust
 use std::error::Error;
