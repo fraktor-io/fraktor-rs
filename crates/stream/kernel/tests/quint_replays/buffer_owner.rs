@@ -18,12 +18,12 @@
 
 use std::{
   collections::BTreeMap,
-  future::{self, Future},
+  future::Future,
   marker::PhantomData,
   num::NonZeroUsize,
-  pin::{pin, Pin},
+  pin::pin,
   sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
     Arc,
   },
   task::{Context, Wake, Waker},
@@ -32,11 +32,7 @@ use std::{
 use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
 use fraktor_stream_kernel::kernel::{
   actor_interop::{ActorRefBackpressureSink, ActorRefSource, CompletionMatcher, FailureMatcher},
-  async_map::{
-    map_async::MapAsyncStage,
-    map_async_partitioned::{MapAsyncPartitionedStage, PartitionOrder},
-    map_async_unordered::MapAsyncUnorderedStage,
-  },
+  async_time::FlowWithContext,
   attributes::{Attributes, MaxFixedBufferSizeAttribute},
   boundary::{ActorOutputBoundary, BatchingActorInputBoundary, Publisher, Subscriber, Subscription},
   buffer::{ResizableMultiReaderRingBuffer, RingCursor},
@@ -62,9 +58,12 @@ use fraktor_stream_kernel::kernel::{
 };
 use serde::Deserialize;
 
+#[cfg(feature = "blocking-api")]
+use super::async_owner::ask;
 use super::{
+  async_owner::{map_async, NEVER},
   marked_value::{Journal, Marked, Seats},
-  port_user::{Act, PortUser},
+  port_user::{Act, PortUser, Sight},
   resting_system::RestingSystem,
 };
 
@@ -105,7 +104,6 @@ pub(crate) enum Owner {
   Flatten,
   /// `groupBy` with the keys of three open substreams, whose upstream fails.
   GroupBy,
-  // The owners below are not in the spec. Each takes another way out of a buffer above, or was found beside them.
   OutputFails,
   OutputAborts,
   OutputBadRequest,
@@ -116,10 +114,15 @@ pub(crate) enum Owner {
   FixedBufferCancelled,
   BufferDropsHead,
   BufferDropsTail,
+  /// The same with a `BoundedBuffer`.
+  BoundedBufferDropsTail,
+  ActorRefDropsTail,
   SourceQueuePending,
   SourceQueueFails,
+  SourceQueuePendingFails,
   SourceQueueDropsBuffer,
   SourceQueueDropsHead,
+  SourceQueueDropsTail,
   BoundedQueueCancelled,
   BoundedQueueStopped,
   PartitionConsumer,
@@ -130,6 +133,18 @@ pub(crate) enum Owner {
   /// `flatMapConcat` with three sources that failed behind the head.
   FlattenConcat,
   GroupByCompletes,
+  /// `groupBy` with the first element of a substream, and one more with its key.
+  GroupByHeld,
+  /// `groupBy` whose three substreams nobody reads. Each still has the element that opened it.
+  GroupByUnread,
+  /// The same with the keys, which wait for the subscription timeout.
+  GroupByBooked,
+  /// `groupBy` whose three substreams have ended, with the keys that it does not open again.
+  GroupByRetired,
+  /// `groupBy` with two open substreams, whose handlers have a key and an element, and a key.
+  GroupByHandlers,
+  /// `groupBy` with three open substreams and the keys of their handlers, stopped with its materializer.
+  GroupByStopped,
   SinkQueue,
   BackpressureSink,
   RecoverSource,
@@ -140,6 +155,16 @@ pub(crate) enum Owner {
   MapAsync,
   MapAsyncUnordered,
   MapAsyncPartitioned,
+  /// `mapAsyncUnordered` with three answers that are still to come.
+  MapAsyncUnorderedRunning,
+  /// `mapAsyncPartitioned` with a key and two answers that are still to come.
+  MapAsyncPartitionedRunning,
+  /// `ask` with three replies behind one that never comes. It needs the feature `blocking-api`.
+  Ask,
+  /// `grouped` of a flow with context, with three elements.
+  GroupedElements,
+  /// The same with three contexts.
+  GroupedContexts,
   RingDropped,
   RingReader,
 }
@@ -212,7 +237,7 @@ fn sink_of<S: SinkStage>(stage: S) -> Sink<Marked, S::Mat> {
 }
 
 /// Lets an element go in front of the receiver, which counts it only.
-fn counted<T: Send + 'static>() -> Flow<T, u32, NotUsed> {
+pub(crate) fn counted<T: Send + 'static>() -> Flow<T, u32, NotUsed> {
   Flow::from_function(|element: T| {
     drop(element);
     0
@@ -257,9 +282,20 @@ impl Line {
 
   /// The next failure of the receiver is the last signal if it is `failure`.
   fn expect_failure(&self, failure: &StreamError) {
-    let (journal, failure) = (self.journal.clone(), failure.to_string());
-    self.receiver.watch(move |sight| {
-      if sight.failure.as_ref().is_some_and(|heard| heard.to_string() == failure) {
+    let failure = failure.to_string();
+    self.expect(&self.receiver, move |sight| sight.failure.as_ref().is_some_and(|heard| heard.to_string() == failure));
+  }
+
+  /// The cancellation that the sender hears is the last signal.
+  fn expect_cancel(&self) {
+    self.expect(&self.sender, |sight| sight.output_end == Some("cancelled"));
+  }
+
+  /// The next thing that `user` sees is the last signal if it `is_right`.
+  fn expect(&self, user: &PortUser, is_right: impl Fn(&Sight) -> bool + Send + 'static) {
+    let journal = self.journal.clone();
+    user.watch(move |sight| {
+      if is_right(sight) {
         journal.signalled();
       }
     });
@@ -295,8 +331,12 @@ impl Line {
     self.system.rest();
   }
 
+  fn send_all(&mut self, numbers: impl IntoIterator<Item = u32>) {
+    numbers.into_iter().for_each(|number| self.send(number));
+  }
+
   fn send_three(&mut self) {
-    (0..PLAIN).for_each(|number| self.send(number));
+    self.send_all(0..PLAIN);
   }
 
   fn ask(&mut self) {
@@ -318,12 +358,7 @@ impl Line {
 
   /// The receiver cancels. Returns whether the sender hears of it, without a failure.
   fn cancel(&mut self) -> bool {
-    let journal = self.journal.clone();
-    self.sender.watch(move |sight| {
-      if sight.output_end == Some("cancelled") {
-        journal.signalled();
-      }
-    });
+    self.expect_cancel();
     self.leave();
     let sight = self.sender.sight();
     let cause = sight.cancel_cause.as_ref().map(ToString::to_string);
@@ -401,7 +436,19 @@ fn expect_resolution(journal: &Journal, future: impl Future, is_right: impl Fn()
 /// A subscriber that writes down its last signal and may hold a value of the user.
 struct Quiet {
   heard: Arc<AtomicBool>,
+  journal: Journal,
+  /// Its last signal is the completion, and not a failure.
+  completes: bool,
   _held: Option<Marked>,
+}
+
+impl Quiet {
+  fn hear(&self, completion: bool) {
+    if completion == self.completes {
+      self.journal.signalled();
+      self.heard.store(true, Ordering::SeqCst);
+    }
+  }
 }
 
 impl Subscriber<Marked> for Quiet {
@@ -414,18 +461,18 @@ impl Subscriber<Marked> for Quiet {
   }
 
   fn on_error(&self, _: StreamError) -> Result<(), StreamError> {
-    self.heard.store(true, Ordering::SeqCst);
+    self.hear(false);
     Ok(())
   }
 
   fn on_complete(&self) -> Result<(), StreamError> {
-    self.heard.store(true, Ordering::SeqCst);
+    self.hear(true);
     Ok(())
   }
 }
 
 /// An operator with the types of its two sides.
-struct Typed<S, In, Out>(S, PhantomData<fn(In) -> Out>);
+pub(crate) struct Typed<S, In, Out>(pub(crate) S, pub(crate) PhantomData<fn(In) -> Out>);
 
 impl<S: FlowStage<Mat = NotUsed>, In: Send + 'static, Out: Send + 'static> TypedFlowStage for Typed<S, In, Out> {
   type In = In;
@@ -474,7 +521,8 @@ pub(crate) fn fill(owner: Owner, values: [Marked; 3], journal: &Journal) -> End 
   let with_seats = |fill: fn(Owner, Seats, &Journal) -> End, values| {
     let seats = Seats::new(values);
     let end = fill(owner, seats.clone(), journal);
-    assert!(owner == Owner::SlidingSkips || seats.are_empty(), "{owner:?} did not get every value");
+    let one_by_one = matches!(owner, Owner::SlidingSkips | Owner::BufferDropsTail | Owner::BoundedBufferDropsTail);
+    assert!(one_by_one || seats.are_empty(), "{owner:?} did not get every value");
     end
   };
   match owner {
@@ -491,13 +539,16 @@ pub(crate) fn fill(owner: Owner, values: [Marked; 3], journal: &Journal) -> End 
     | Owner::BoundedBufferCancelled
     | Owner::FixedBufferCancelled
     | Owner::BufferDropsHead
-    | Owner::BufferDropsTail => with_seats(buffer, values),
-    | Owner::ActorRefSource => actor_ref_source(values, journal),
+    | Owner::BufferDropsTail
+    | Owner::BoundedBufferDropsTail => with_seats(buffer, values),
+    | Owner::ActorRefSource | Owner::ActorRefDropsTail => actor_ref_source(owner, values, journal),
     | Owner::SourceQueue
     | Owner::SourceQueuePending
     | Owner::SourceQueueFails
+    | Owner::SourceQueuePendingFails
     | Owner::SourceQueueDropsBuffer
-    | Owner::SourceQueueDropsHead => source_queue(owner, values, journal),
+    | Owner::SourceQueueDropsHead
+    | Owner::SourceQueueDropsTail => source_queue(owner, values, journal),
     | Owner::BoundedQueue | Owner::BoundedQueueCancelled | Owner::BoundedQueueStopped => {
       bounded_queue(owner, values, journal)
     },
@@ -519,11 +570,12 @@ pub(crate) fn fill(owner: Owner, values: [Marked; 3], journal: &Journal) -> End 
 fn output_boundary(owner: Owner, values: [Marked; 3], journal: &Journal) -> End {
   let boundary = ActorOutputBoundary::<Marked>::new();
   let (heard, left) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
-  let (leaves, log) = (left.clone(), journal.clone());
+  // A bad request fails the subscriber, and that is its last signal. The upstream is cancelled beside it.
+  let (leaves, log) = (left.clone(), (owner != Owner::OutputBadRequest).then(|| journal.clone()));
   let cancel = move |held: Option<Marked>| {
     move || {
       let _held = &held;
-      log.signalled();
+      log.iter().for_each(Journal::signalled);
       leaves.store(true, Ordering::SeqCst);
     }
   };
@@ -532,23 +584,23 @@ fn output_boundary(owner: Owner, values: [Marked; 3], journal: &Journal) -> End 
       let _held = &held;
     }
   };
+  let quiet = |held| {
+    let (heard, completes) = (heard.clone(), owner == Owner::OutputCompletes);
+    Arc::new(Quiet { heard, journal: journal.clone(), completes, _held: held })
+  };
   match (owner, values) {
     | (Owner::OutputParts | Owner::OutputDropped, [element, subscriber, hook]) => {
       boundary.set_signal_hooks(Arc::new(demand(Some(hook))), Arc::new(cancel(None)));
-      boundary
-        .subscribe(Arc::new(Quiet { heard: heard.clone(), _held: Some(subscriber) }))
-        .expect("the only subscriber");
+      boundary.subscribe(quiet(Some(subscriber))).expect("the only subscriber");
       boundary.offer_upstream(element);
     },
-    | (Owner::OutputCompletes, [first, subscriber, second]) => {
+    | (Owner::OutputCompletes, [first, second, subscriber]) => {
       boundary.set_signal_hooks(Arc::new(demand(Some(first))), Arc::new(cancel(Some(second))));
-      boundary
-        .subscribe(Arc::new(Quiet { heard: heard.clone(), _held: Some(subscriber) }))
-        .expect("the only subscriber");
+      boundary.subscribe(quiet(Some(subscriber))).expect("the only subscriber");
     },
     | (_, values) => {
       boundary.set_signal_hooks(Arc::new(demand(None)), Arc::new(cancel(None)));
-      boundary.subscribe(Arc::new(Quiet { heard: heard.clone(), _held: None })).expect("the only subscriber");
+      boundary.subscribe(quiet(None)).expect("the only subscriber");
       values.into_iter().for_each(|value| boundary.offer_upstream(value));
     },
   }
@@ -587,88 +639,105 @@ fn input_boundary(owner: Owner, values: [Marked; 3], journal: &Journal) -> End {
 }
 
 fn buffer(owner: Owner, seats: Seats, journal: &Journal) -> End {
-  let bounded = matches!(owner, Owner::BoundedBuffer | Owner::BoundedBufferCancelled);
+  let bounded = matches!(owner, Owner::BoundedBuffer | Owner::BoundedBufferCancelled | Owner::BoundedBufferDropsTail);
+  // Each of the three is the tail for a while.
+  let tails = matches!(owner, Owner::BufferDropsTail | Owner::BoundedBufferDropsTail);
   let size = if bounded { BOUNDED } else { PLAIN };
   let strategy = match owner {
     | Owner::BufferDropsHead => OverflowStrategy::DropHead,
-    | Owner::BufferDropsTail => OverflowStrategy::DropTail,
+    | _ if tails => OverflowStrategy::DropTail,
     | _ => OverflowStrategy::DropBuffer,
   };
   let operator = seats.flow().via_stage(BufferStage::new(size, strategy)).via(counted());
   let mut line =
     Line::through(journal, operator, Attributes::none().and_attribute(MaxFixedBufferSizeAttribute::new(4)));
-  (PLAIN..size).for_each(|number| line.send(number));
-  line.send_three();
-  let journal = journal.clone();
+  if tails {
+    line.send_all((1..size).map(|_| PLAIN));
+    line.send(0);
+  } else {
+    line.send_all(PLAIN..size);
+    line.send_three();
+  }
   Box::new(move |_| {
     match owner {
       | Owner::BoundedBufferCancelled | Owner::FixedBufferCancelled => return line.cancel(),
-      | Owner::BufferDropsHead | Owner::BufferDropsTail => (0..PLAIN).for_each(|_| line.send(PLAIN)),
-      | _ => {
-        line.sender.watch(move |sight| {
-          if sight.asked {
-            journal.signalled();
-          }
-        });
-        line.send(PLAIN);
-      },
+      | Owner::BufferDropsHead => line.send_all([PLAIN, PLAIN]),
+      | _ if tails => line.send_all([1, 2]),
+      | _ => {},
     }
+    line.expect(&line.sender, |sight| sight.asked);
+    line.send(PLAIN);
     line.sender.sight().asked && line.receiver.sight().input_end.is_none()
   })
 }
 
 /// An actor that is a source in front of the receiver. A message with the text of the failure fails it.
-fn actor_in_front_of(line: &mut Line, size: u32) -> ActorRef {
+fn actor_in_front_of(line: &mut Line, size: u32, strategy: OverflowStrategy) -> ActorRef {
   let fails = FailureMatcher::new(|message| message.downcast_ref::<StreamError>().cloned());
-  let stage = ActorRefSource::<Marked>::new(CompletionMatcher::empty(), fails, size, OverflowStrategy::DropBuffer);
+  let stage = ActorRefSource::<Marked>::new(CompletionMatcher::empty(), fails, size, strategy);
   line.run(source_of(stage).via(counted()), Attributes::none())
 }
 
-fn actor_ref_source(values: [Marked; 3], journal: &Journal) -> End {
+fn actor_ref_source(owner: Owner, values: [Marked; 3], journal: &Journal) -> End {
   let mut line = Line::new(journal);
-  let actor = actor_in_front_of(&mut line, PLAIN);
-  values.into_iter().for_each(|value| actor.tell(Message::new(value), actor.no_sender()));
+  let (strategy, held, later) = overflows(owner, values);
+  let actor = actor_in_front_of(&mut line, PLAIN, strategy);
+  held.into_iter().for_each(|value| actor.tell(Message::new(value), actor.no_sender()));
   line.system.rest();
-  let journal = journal.clone();
   Box::new(move |_| {
-    line.receiver.watch(move |sight| {
-      if sight.got == 1 {
-        journal.signalled();
-      }
-    });
-    actor.tell(Message::new(Marked::default()), actor.no_sender());
+    line.expect(&line.receiver, |sight| sight.got == 1);
+    later.into_iter().for_each(|value| actor.tell(Message::new(value), actor.no_sender()));
     line.system.rest();
     line.ask();
     line.receiver.sight().got == 1 && line.receiver.sight().input_end.is_none()
   })
 }
 
+/// How a source with room for three elements lets go of `values`: the elements that fill it, and those that overflow.
+fn overflows(owner: Owner, values: [Marked; 3]) -> (OverflowStrategy, Vec<Marked>, Vec<Marked>) {
+  let plain = Marked::default;
+  match owner {
+    | Owner::ActorRefDropsTail | Owner::SourceQueueDropsTail => {
+      let [first, second, third] = values;
+      (OverflowStrategy::DropTail, vec![plain(), plain(), first], vec![second, third, plain()])
+    },
+    | Owner::SourceQueueDropsHead => (OverflowStrategy::DropHead, values.into(), vec![plain(), plain(), plain()]),
+    | Owner::ActorRefSource | Owner::SourceQueueDropsBuffer => {
+      (OverflowStrategy::DropBuffer, values.into(), vec![plain()])
+    },
+    | _ => (OverflowStrategy::Backpressure, values.into(), Vec::new()),
+  }
+}
+
 fn source_queue(owner: Owner, values: [Marked; 3], journal: &Journal) -> End {
-  let (size, strategy) = match owner {
-    | Owner::SourceQueuePending => (1, OverflowStrategy::Backpressure),
-    | Owner::SourceQueueDropsBuffer => (3, OverflowStrategy::DropBuffer),
-    | Owner::SourceQueueDropsHead => (3, OverflowStrategy::DropHead),
-    | _ => (3, OverflowStrategy::Backpressure),
-  };
+  let pending = matches!(owner, Owner::SourceQueuePending | Owner::SourceQueuePendingFails);
+  let size = if pending { 1 } else { 3 };
+  let (strategy, held, later) = overflows(owner, values);
   let (mut line, queue) = Line::from(journal, source_of(QueueSourceStage::<Marked>::new(size, strategy, 3)));
-  if owner == Owner::SourceQueuePending {
+  if pending {
     drop(queue.offer(Marked::default()));
   }
-  let offers = values.map(|value| queue.offer(value));
+  let offers = Vec::from_iter(held.into_iter().map(|value| queue.offer(value)));
   line.system.rest();
-  let (fails, end) = (owner == Owner::SourceQueueFails, queue.watch_completion());
-  expect_resolution(journal, queue.watch_completion(), move || end.value().is_some_and(|end| end.is_err() == fails));
+  let end = queue.watch_completion();
+  if matches!(owner, Owner::SourceQueue | Owner::SourceQueuePending) {
+    expect_resolution(journal, queue.watch_completion(), move || end.value().is_some_and(|end| end.is_ok()));
+  }
   Box::new(move |failure| {
     match owner {
-      | Owner::SourceQueueFails => {
+      | Owner::SourceQueueFails | Owner::SourceQueuePendingFails => {
+        line.expect_failure(failure);
         queue.fail(failure.clone());
         line.system.rest();
         return line.receiver_heard(failure) && queue.watch_completion().value().is_some_and(|end| end.is_err());
       },
-      | Owner::SourceQueueDropsBuffer | Owner::SourceQueueDropsHead => {
-        let count = if owner == Owner::SourceQueueDropsHead { 3 } else { 1 };
-        return (0..count).all(|_| {
-          let offer = queue.offer(Marked::default());
+      | Owner::SourceQueueDropsBuffer | Owner::SourceQueueDropsHead | Owner::SourceQueueDropsTail => {
+        let last = later.len();
+        return later.into_iter().zip(1..).all(|(value, number)| {
+          let mut offer = queue.offer(value);
+          if number == last {
+            expect_resolution(&line.journal, &mut offer, || true);
+          }
           line.system.rest();
           matches!(offer.value(), Some(Ok(QueueOfferResult::Enqueued)))
         });
@@ -740,6 +809,7 @@ fn sink(owner: Owner, seats: Seats, journal: &Journal) -> End {
       let (mut line, queue) = Line::into(journal, sink);
       line.send_three();
       Box::new(move |_| {
+        line.expect_cancel();
         queue.cancel();
         line.system.rest();
         line.sender.sight().output_end == Some("cancelled")
@@ -747,7 +817,7 @@ fn sink(owner: Owner, seats: Seats, journal: &Journal) -> End {
     },
     | Owner::BackpressureSink => {
       let mut line = Line::new(journal);
-      let target = actor_in_front_of(&mut line, 8);
+      let target = actor_in_front_of(&mut line, 8, OverflowStrategy::DropBuffer);
       let stage = ActorRefBackpressureSink::<Marked>::new(
         target,
         |_, value| Message::new(value),
@@ -796,22 +866,9 @@ fn ring(owner: Owner, values: [Marked; 3]) -> End {
   })
 }
 
-/// The number of an answer that never comes.
-const NEVER: u32 = 4;
-
-/// The answer of an asynchronous operator.
-type Answer = Pin<Box<dyn Future<Output = Result<Marked, StreamError>> + Send>>;
-
-fn answer(seats: &Seats, number: u32) -> Answer {
-  if number == NEVER {
-    Box::pin(future::pending())
-  } else {
-    Box::pin(future::ready(Ok(seats.take(number))))
-  }
-}
-
 /// An operator between the sender and the receiver.
 fn operator(owner: Owner, seats: Seats, journal: &Journal) -> End {
+  let mut line = Line::new(journal);
   let three = NonZeroUsize::new(3).expect("three");
   let marked = seats.flow();
   let flow = match owner {
@@ -846,44 +903,66 @@ fn operator(owner: Owner, seats: Seats, journal: &Journal) -> End {
       let four = NonZeroUsize::new(4).expect("four");
       inner.via_stage(FlattenStage::concat(four)).via(counted())
     },
-    | Owner::GroupBy | Owner::GroupByCompletes => {
-      let stage = GroupByStage::new(3, move |number: &u32| Ok(seats.key(*number)));
+    | Owner::GroupByHeld => {
+      // The first element opens a substream. The other one has to wait for it, and has the key with a value.
+      let (keys, opened) = (seats.clone(), AtomicBool::new(false));
+      let key = move |_: &Marked| Ok(keys.first_key(0, if opened.swap(true, Ordering::SeqCst) { 1 } else { PLAIN }));
+      let elements = Flow::from_function(move |number: u32| seats.take(2 * number));
+      elements.via_stage(GroupByStage::new(3, key)).via(counted())
+    },
+    | Owner::GroupByHandlers => {
+      let (keys, opened) = (seats.clone(), AtomicU32::new(0));
+      let key = move |_: &Marked| Ok(keys.key(2 * opened.fetch_add(1, Ordering::SeqCst), 0));
+      let elements = Flow::from_function(move |number: u32| seats.take(if number == 0 { 1 } else { PLAIN }));
+      elements.via_stage(GroupByStage::new(3, key)).via(counted())
+    },
+    | Owner::GroupByUnread => {
+      let keys = AtomicU32::new(0);
+      marked.via_stage(GroupByStage::new(3, move |_: &Marked| Ok(keys.fetch_add(1, Ordering::SeqCst)))).via(counted())
+    },
+    | Owner::GroupBy
+    | Owner::GroupByBooked
+    | Owner::GroupByCompletes
+    | Owner::GroupByRetired
+    | Owner::GroupByStopped => {
+      // The stage clones the key for the handler of the substream, for the map of the open ones, and when it retires it.
+      let stage = GroupByStage::new(3, move |number: &u32| match owner {
+        | Owner::GroupByBooked => Ok(seats.first_key(*number, *number)),
+        | Owner::GroupByRetired => Ok(seats.key(*number, 2)),
+        | Owner::GroupByStopped => Ok(seats.key(*number, 0)),
+        | _ => Ok(seats.key(*number, 1)),
+      });
       let groups = Flow::from_function(|number: u32| number).via_stage(stage);
-      if owner == Owner::GroupBy {
-        groups.via(counted())
-      } else {
-        let read = |group: SubSource<u32>| {
-          Source::from_graph(GraphFragment::from_stage(SourceGraph(group, PhantomData::<fn(u32)>)))
-        };
-        groups.via(Flow::from_function(read)).via_stage(FlattenStage::merge(three)).via(counted())
+      let read = move |group: SubSource<u32>| {
+        let group = Source::from_graph(GraphFragment::from_stage(SourceGraph(group, PhantomData::<fn(u32)>)));
+        if owner == Owner::GroupByRetired {
+          group.take(1)
+        } else {
+          group
+        }
+      };
+      match owner {
+        | Owner::GroupByCompletes | Owner::GroupByRetired => {
+          groups.via(Flow::from_function(read)).via_stage(FlattenStage::merge(three)).via(counted())
+        },
+        | _ => groups.via(counted()),
       }
     },
-    | Owner::MapAsync => {
-      let stage = MapAsyncStage::new(4, move |number| Ok(answer(&seats, number))).expect("a parallelism");
-      Flow::from_function(|number: u32| number).via_stage(stage).via(counted())
+    | Owner::GroupedElements | Owner::GroupedContexts => {
+      let pairs = Flow::from_function(move |number: u32| match owner {
+        | Owner::GroupedElements => (seats.take(number), Marked::default()),
+        | _ => (Marked::default(), seats.take(number)),
+      });
+      pairs.via(FlowWithContext::identity().grouped(4).as_flow()).via(counted())
     },
-    | Owner::MapAsyncUnordered => {
-      let stage = MapAsyncUnorderedStage::new(4, move |number| Ok(answer(&seats, number))).expect("a parallelism");
-      Flow::from_function(|number: u32| number).via_stage(stage).via(counted())
-    },
-    | _ => {
-      let stage = MapAsyncPartitionedStage::new(
-        4,
-        PartitionOrder::Ordered,
-        |number: &u32| Ok(*number),
-        move |number, _| {
-          let answer = answer(&seats, number);
-          Ok(async move { answer.await.map(Some) })
-        },
-      );
-      let stage = Typed(stage.expect("a parallelism"), PhantomData::<fn(u32) -> Marked>);
-      Flow::from_function(|number: u32| number).via_stage(stage).via(counted())
-    },
+    #[cfg(feature = "blocking-api")]
+    | Owner::Ask => ask(&mut line.system, seats),
+    | _ => map_async(owner, seats),
   };
-  let mut line = Line::through(journal, flow, Attributes::none());
+  line.run(line.source().via(flow), Attributes::none());
   line.ask();
   match owner {
-    | Owner::MapAsync | Owner::MapAsyncPartitioned => {
+    | Owner::MapAsync | Owner::MapAsyncPartitioned | Owner::Ask => {
       line.send(NEVER);
       line.send_three();
     },
@@ -891,12 +970,23 @@ fn operator(owner: Owner, seats: Seats, journal: &Journal) -> End {
       line.send(PLAIN);
       line.send_three();
     },
-    | Owner::GroupBy | Owner::GroupByCompletes => {
+    | Owner::GroupBy
+    | Owner::GroupByUnread
+    | Owner::GroupByBooked
+    | Owner::GroupByCompletes
+    | Owner::GroupByRetired
+    | Owner::GroupByHandlers
+    | Owner::GroupByStopped => {
       line.send(0);
       for number in 1..PLAIN {
         line.ask();
         line.send(number);
       }
+    },
+    | Owner::GroupByHeld => {
+      line.send(0);
+      line.ask();
+      line.send(1);
     },
     | Owner::SlidingSkips => {
       line.send(PLAIN);
@@ -909,15 +999,24 @@ fn operator(owner: Owner, seats: Seats, journal: &Journal) -> End {
   Box::new(move |failure| match owner {
     | Owner::MapAsync
     | Owner::MapAsyncPartitioned
+    | Owner::Ask
     | Owner::MapAsyncUnordered
+    | Owner::MapAsyncUnorderedRunning
+    | Owner::MapAsyncPartitionedRunning
     | Owner::Flatten
     | Owner::FlattenConcat => line.cancel(),
     | Owner::GroupByCompletes => {
+      line.expect(&line.receiver, |sight| sight.input_end == Some("completed"));
       line.sender.act(Act::Complete);
       line.system.rest();
       line.receiver.sight().input_end == Some("completed")
     },
+    | Owner::GroupByStopped => {
+      line.stop();
+      true
+    },
     | Owner::SlidingSkips => {
+      line.expect(&line.receiver, |sight| sight.got == 2);
       line.send(2);
       line.send(PLAIN);
       line.receiver.sight().got == 2
