@@ -18,11 +18,14 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 use core::any::{Any, TypeId};
 use core::fmt;
 
 use crate::kernel::actor::setup::Setup;
 use crate::kernel::dispatch::Dispatchers;
+use crate::kernel::drop_one_by_one::DropOneByOne;
+use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::runtime_setup::RuntimeSource;
 use crate::kernel::sync::Arc;
 
@@ -40,9 +43,13 @@ mod tests;
 /// At most one of them brings a [runtime](Setup::runtime_source). The one that is
 /// added last takes the place of the one before, as a setup does with an earlier
 /// one of its type.
+///
+/// The last set that holds a setup drops it. Pekko leaves the setups to the garbage collector,
+/// which fails nobody (`ActorSystemSetup.scala:64-86`). So each setup is dropped by itself, and a
+/// panic of its `Drop` stays inside.
 #[derive(Clone, Default)]
 pub struct ActorSystemSetup {
-  setups: BTreeMap<TypeId, Arc<dyn Setup>>,
+  setups: DropOneByOne<BTreeMap<TypeId, Arc<dyn Setup>>>,
 }
 
 impl ActorSystemSetup {
@@ -63,8 +70,11 @@ impl ActorSystemSetup {
   where
     I: IntoIterator<Item = Arc<dyn Setup>>,
   {
+    // A setup may panic as it joins the set. Those behind it then go one by one as well.
+    let mut given = DropOneByOne(Vec::new());
+    given.extend(setups);
     let mut set = Self::empty();
-    for setup in setups {
+    for setup in given {
       set.insert(Any::type_id(setup.as_ref()), setup);
     }
     set
@@ -88,11 +98,16 @@ impl ActorSystemSetup {
     self
   }
 
+  /// Adds `setup`, and drops each setup that it replaces by itself.
+  ///
+  /// `setup` joins first. So the set owns it when the code of the user runs, and drops it with
+  /// care if that code panics.
   fn insert(&mut self, key: TypeId, setup: Arc<dyn Setup>) {
-    if setup.runtime_source().is_some() {
-      self.setups.retain(|_, held| held.runtime_source().is_none());
+    ignore_unwind(|| drop(self.setups.insert(key, setup)));
+    if self.setups.get(&key).is_some_and(|added| added.runtime_source().is_some()) {
+      let replaced = self.setups.extract_if(.., |held, setup| *held != key && setup.runtime_source().is_some());
+      replaced.for_each(|(_, setup)| ignore_unwind(|| drop(setup)));
     }
-    self.setups.insert(key, setup);
   }
 
   /// Returns this set with `setup` added, as [`with_setup`](Self::with_setup)

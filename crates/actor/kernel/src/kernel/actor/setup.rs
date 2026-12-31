@@ -35,6 +35,7 @@ use core::fmt;
 
 use crate::kernel::dispatch::Dispatchers;
 use crate::kernel::runtime_setup::RuntimeSource;
+use crate::kernel::sync::{arc_dyn, Arc};
 
 /// A setup part that can be put inside an [`ActorSystemSetup`].
 ///
@@ -55,7 +56,8 @@ pub trait Setup: Any + Send + Sync + fmt::Debug {
   where
     Self: Sized,
   {
-    ActorSystemSetup::empty().with_setup(self).with_setup(other)
+    let setups: [Arc<dyn Setup>; 2] = [arc_dyn(self, |setup| setup), arc_dyn(other, |setup| setup)];
+    ActorSystemSetup::from_setups(setups)
   }
 
   /// Returns the dispatchers that the module of this setup brings along, or

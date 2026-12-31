@@ -875,6 +875,16 @@ path = "tests/system_extensions_drop_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "actor_system_setup_drop_mbt_test"
+path = "tests/actor_system_setup_drop_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
+name = "actor_system_setup_drop_test"
+path = "tests/actor_system_setup_drop_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "ended_incarnation_drop_mbt_test"
 path = "tests/ended_incarnation_drop_mbt_test.rs"
 required-features = ["std"]

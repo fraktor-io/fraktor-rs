@@ -3,7 +3,6 @@ drop-isolated-field crates/actor/adaptor-std/src/affinity_pool/worker_queue.rs 1
 drop-isolated-field crates/actor/adaptor-std/src/channel_boundary.rs 1 #4089
 drop-isolated-field crates/actor/adaptor-std/src/shutdown_hooks/shutdown_hook_registry.rs 1 #4089
 drop-isolated-field crates/actor/adaptor-tokio/src/dispatcher/run_queue.rs 1 #4089
-drop-isolated-field crates/actor/kernel/src/kernel/actor/setup/actor_system_setup.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/bounded_blocking_queue_iterator.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/priority_backing_queue.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/collections/double_linked_list/double_linked_list_value.rs 1 #4089
