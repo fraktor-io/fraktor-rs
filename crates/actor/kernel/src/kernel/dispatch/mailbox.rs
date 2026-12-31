@@ -608,7 +608,9 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Reserves the mailbox again for the run that is about to end. That may be the first
   /// run, which can end before [`point_and_enqueue_create`](Self::point_and_enqueue_create)
-  /// has returned to the parent.
+  /// has returned to the parent. What waits then is left to the start, which hands it on:
+  /// in Pekko it is still in the `UnstartedCell`, and the mailbox is empty. Only the queue of
+  /// a balancing team may hold something already, from the rest of the team.
   pub(crate) fn reserve(&self) -> bool {
     self.can_be_scheduled() && self.status.set_as_scheduled()
   }
@@ -627,14 +629,18 @@ impl<C: MailboxCell> Mailbox<C> {
   // other has just written, and the message stays where nobody takes it. The
   // models `wake_up` and `system_list` of tools/kernel-loom-tests fail then.
   fn can_be_scheduled(&self) -> bool {
+    let is_started = self.started.is_started_behind_run();
     fence(Ordering::SeqCst);
-    self.has_run_to_make()
+    (is_started || self.team.as_ref().is_some_and(|team| team.queue().has_messages())) && self.has_run_to_make()
   }
 
   fn has_run_to_make(&self) -> bool {
     let has_normal = || {
       if self.runs_on_calling_thread() && self.ctd_lock.is_held_by(self.queue.calling_context_key()) {
         self.queue.has_own_messages()
+      } else if let Some(team) = &self.team {
+        // A member that has not started keeps messages that no run takes yet.
+        team.queue().has_messages()
       } else {
         self.queue.has_messages()
       }
@@ -723,9 +729,23 @@ impl<C: MailboxCell> Mailbox<C> {
   /// (`RepointableActorRef.scala:224-250`). A failure there belongs to that send alone, and
   /// neither to the start nor to the next one (`dungeon/Dispatch.scala:172-179`).
   ///
+  /// The first run leaves every normal message to these runs, also what the actor has sent
+  /// itself. Each of them handles the system messages first, so a `Terminate` that came
+  /// before the end of the start goes ahead of the messages, as `replaceWith` empties
+  /// `sysmsgQueue` first (#3932).
+  ///
   /// Returns `false` when the dispatcher's executor rejected scheduling the
   /// mailbox twice.
   pub(crate) fn point_and_enqueue_create(mailbox: &Arc<Self>, hand_on: impl Fn(&Arc<Self>)) -> bool {
+    Self::start(mailbox, || {}, hand_on)
+  }
+
+  /// Does what [`point_and_enqueue_create`](Self::point_and_enqueue_create) does, and calls
+  /// `replace` once the dispatcher has taken the first run, before the actor counts as
+  /// started. A member of a balancing team moves there what it has kept to the shared queue.
+  /// Earlier the first run or a teammate would take that ahead of the end of the start
+  /// (`RepointableActorRef.scala:129-131`, `BalancingDispatcher.scala:106-109`, #3932).
+  pub(crate) fn start(mailbox: &Arc<Self>, replace: impl FnOnce(), hand_on: impl Fn(&Arc<Self>)) -> bool {
     if mailbox.is_started() {
       return true;
     }
@@ -734,11 +754,13 @@ impl<C: MailboxCell> Mailbox<C> {
       return Self::start_on_calling_thread(mailbox);
     }
     if !mailbox.put_create() {
+      replace();
       return true;
     }
     if Self::attach(mailbox).is_some() {
       return false;
     }
+    replace();
     for _ in 0..mailbox.started.publish() {
       hand_on(mailbox);
     }

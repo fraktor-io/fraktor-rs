@@ -143,16 +143,21 @@ impl SharedTables {
       let (own, message, sender) = envelope.into_parts();
       self.route_undeliverable(message, sender, own.unwrap_or_else(|| child.clone()));
     };
-    let build = || {
-      mailbox.build_unstarted_queue(
-        child,
-        refused,
-        |refusal| child.report_refusal(Some(refusal), mailbox),
-        |payload| self.report_failed_send_payload(child, payload),
-      )
-    };
+    let build =
+      || mailbox.build_unstarted_queue(child, refused, |payload| self.report_failed_send_payload(child, payload));
     let hand_on = |_: &_| child.hand_on_waiting(mailbox);
-    if let Some(failure) = mailbox.refuse_late_on_unwind(child, build) {
+    // The queue of a team is there already, and nothing but the end of the start may put on it
+    // what this child has kept. A queue that throws then fails that send alone
+    // (`RepointableActorRef.scala:242-243`, `dungeon/Dispatch.scala:172-179`).
+    let is_in_team = mailbox.has_team();
+    let replace = || {
+      if is_in_team {
+        if let Err(payload) = catch_unwind(|| mailbox.refuse_late_on_unwind(child, build)) {
+          self.report_failed_send_payload(child, payload);
+        }
+      }
+    };
+    if let Some(failure) = (!is_in_team).then(|| mailbox.refuse_late_on_unwind(child, build)).flatten() {
       Self::hold_creation_failure(mailbox, Some(failure));
       drop(pool);
       child.clear_routed_routees();
@@ -164,7 +169,7 @@ impl SharedTables {
     // `cell.start()` is outside the `try` of `point`. When it throws, the child stays
     // unstarted and nobody starts it again (`RepointableActorRef.scala:112-135`, #3039).
     let pending_pool = pool.map(|plan| self.start_planned_pool(child, *plan)).transpose()?;
-    let start = || Mailbox::point_and_enqueue_create(mailbox, hand_on);
+    let start = || Mailbox::start(mailbox, replace, hand_on);
     let attached = catch_unwind(|| child.open_routing_if_empty_after(start));
     if !matches!(attached, Ok(true)) {
       if let Some(endpoint) = &pending_pool {

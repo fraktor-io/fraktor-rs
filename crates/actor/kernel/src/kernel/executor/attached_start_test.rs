@@ -18,12 +18,14 @@
 //! the start asks for that run (`RepointableActorRef.scala:129-131`, #3873).
 //!
 //! The executor of the actor answers each task as the test says, so somebody can send while
-//! the start is under way, and the first run can end before the start does.
+//! the start is under way, and the first run can end before the start does. What the actor is
+//! sent until then, also by itself, waits behind the system messages of that time (#3932).
 
 use super::pooled_ticket_test::{executor_with, HeldPool};
 use super::*;
 use crate::kernel::actor::logging::{EventSink, LogEvent};
 use crate::kernel::actor::ActorContext;
+use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind};
 use crate::kernel::executor::dispatcher_execution_context::DISPATCHER_LOG_SOURCE;
 use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
 use crate::kernel::tests::StdLockFactory;
@@ -172,9 +174,14 @@ impl Actor for Parent {
 /// A system whose dispatcher "answering" does with its tasks what `answers` say, and which
 /// runs everybody else on the pool.
 fn system_with(answers: &[Answer]) -> (HeldPool, Answering, Arc<Executor>) {
+  system_on(Dispatchers::with_defaults(), answers)
+}
+
+/// The same with the kind that `dispatchers` gives the dispatcher "answering".
+fn system_on(dispatchers: Dispatchers, answers: &[Answer]) -> (HeldPool, Answering, Arc<Executor>) {
   let (pool, answering) = (HeldPool::default(), Answering::default());
   answering.0.answers.lock().unwrap().extend(answers);
-  let dispatchers = Dispatchers::with_defaults()
+  let dispatchers = dispatchers
     .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
     .with_executor("answering", Arc::new(answering.clone()), Throughput::new(5));
   let executor =
@@ -193,17 +200,26 @@ struct Attached {
 
 impl Attached {
   fn new(sends_at_report: bool, answers: &[Answer]) -> Self {
+    Self::below(Some("parent"), sends_at_report, answers)
+  }
+
+  /// Attaches the actor below one named `parent`, or below the guardian without a name.
+  fn below(parent: Option<&str>, sends_at_report: bool, answers: &[Answer]) -> Self {
     let (pool, answering, executor) = system_with(answers);
     answering.0.sends_at_report.store(sends_at_report, Ordering::SeqCst);
     let restarts = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&restarts);
-    let parent = executor.try_spawn_user(Props::new(move || Parent(Arc::clone(&counted))), Some("parent")).unwrap();
+    let recipe = Props::new(move || Parent(Arc::clone(&counted)));
+    let parent = parent.map(|name| executor.try_spawn_user(recipe, Some(name)).unwrap());
     while pool.run_next() {}
 
     let shared = Arc::clone(&answering.0);
     let props = Props::new(move || Busy(Arc::clone(&shared))).with_dispatcher("answering");
     let strategy = SupervisorStrategy::default_strategy();
-    let actor = executor.try_spawn_child_from_weak(&parent, props, Some("attached"), strategy).unwrap();
+    let actor = match &parent {
+      | Some(parent) => executor.try_spawn_child_from_weak(parent, props, Some("attached"), strategy).unwrap(),
+      | None => executor.try_attach_user(props, Some("attached")).unwrap(),
+    };
     answering.0.actor.set(actor.downgrade()).ok().expect("one actor");
     while pool.run_next() {}
     let is_started = actor.mailbox_endpoint().expect("the actor has its mailbox").is_started();
@@ -230,12 +246,25 @@ impl Drop for Attached {
 }
 
 /// The first run has its cell, as Pekko's `ActorCell` runs before `replaceWith` swaps it in.
+/// The message that the actor sends itself there waits for `replaceWith`, which asks for a run
+/// of its own (`RepointableActorRef.scala:195-197`, `:224-250`).
 #[test]
 fn the_first_run_may_end_before_the_start_does() {
-  let attached = Attached::new(false, &[Answer::Run]);
+  let attached = Attached::new(false, &[Answer::Run, Answer::Run]);
 
   assert_eq!(attached.handled(), ["its own"]);
-  assert_eq!((attached.asked(), attached.reports()), (1, vec![]));
+  assert_eq!((attached.asked(), attached.reports()), (2, vec![]));
+  assert!(attached.is_started && attached.parent_restarts == 0);
+}
+
+/// The run that `replaceWith` asks for its message can be refused as any other one. The first
+/// run has handled only what the start is for by then.
+#[test]
+fn the_first_run_leaves_the_message_of_the_actor_to_the_start() {
+  let attached = Attached::new(false, &[Answer::Run, Answer::Refuse, Answer::Refuse]);
+
+  assert_eq!(attached.handled(), [""; 0]);
+  assert_eq!((attached.asked(), attached.reports()), (3, vec![REFUSED_TWICE.into(), FAILED_SEND.into()]));
   assert!(attached.is_started && attached.parent_restarts == 0);
 }
 
@@ -271,7 +300,7 @@ fn refused_runs_for_messages_that_came_meanwhile_do_not_fail_the_parent() {
   let attached = Attached::new(false, &answers);
 
   let refused_send = || [REFUSED_TWICE.into(), FAILED_SEND.into()];
-  assert_eq!(attached.handled(), ["its own"]);
+  assert_eq!(attached.handled(), [""; 0]);
   assert_eq!((attached.asked(), attached.reports()), (5, [refused_send(), refused_send()].concat()));
   assert!(attached.is_started && attached.parent_restarts == 0);
 }
@@ -296,14 +325,143 @@ fn a_message_that_comes_while_a_refused_start_is_reported_asks_the_executor_for_
 }
 
 /// `Terminate` waits in the `UnstartedCell` as well, and `replaceWith` hands it to the cell
-/// behind its `Create` (`RepointableActorRef.scala:224-250`, `:292-304`).
+/// behind its `Create` and ahead of what the actor has sent itself
+/// (`RepointableActorRef.scala:224-250`, `:292-304`, `dispatch/Mailbox.scala:262-270`, #3932).
 #[test]
-fn a_stop_that_comes_behind_the_first_run_ends_the_actor_after_the_start() {
-  let attached = Attached::new(false, &[Answer::RunThenStop, Answer::Run]);
+fn a_stop_that_comes_behind_the_first_run_ends_the_actor_ahead_of_its_own_message() {
+  for parent in [Some("parent"), None] {
+    let attached = Attached::below(parent, false, &[Answer::RunThenStop, Answer::Run]);
 
-  assert_eq!(attached.handled(), ["its own", "post_stop"]);
-  assert_eq!((attached.asked(), attached.reports()), (2, vec![]));
-  assert!(attached.is_started && attached.parent_restarts == 0);
+    assert_eq!(attached.handled(), ["post_stop"], "below {parent:?}");
+    assert_eq!((attached.asked(), attached.reports()), (2, vec![]), "below {parent:?}");
+    assert!(attached.is_started && attached.parent_restarts == 0, "below {parent:?}");
+  }
+}
+
+/// Notes the messages it takes, and sends itself none.
+struct Quiet(Arc<Shared>);
+
+impl Actor for Quiet {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.0.handled.lock().unwrap().extend(message.downcast_ref::<&'static str>());
+    Ok(())
+  }
+}
+
+/// The system of [`system_with`], where the actors on "answering" share one queue.
+fn balancing_system_with(answers: &[Answer]) -> (HeldPool, Answering, Arc<Executor>) {
+  let team = DispatcherConfig { id: "answering".into(), kind: DispatcherKind::Balancing };
+  system_on(Dispatchers::new(vec![team]), answers)
+}
+
+/// Attaches an idle [`Quiet`] to the team of "answering", and then an actor made by `props`,
+/// which goes below `parent` if there is one.
+fn attach_to_team(
+  executor: &Executor,
+  pool: &HeldPool,
+  answering: &Answering,
+  props: Props,
+  parent: Option<&ActorRef>,
+) -> [ActorRef; 2] {
+  let shared = Arc::clone(&answering.0);
+  let quiet = Props::new(move || Quiet(Arc::clone(&shared)));
+  let teammate = executor.try_attach_user(quiet.with_dispatcher("answering"), None).unwrap();
+  while pool.run_next() {}
+  assert_eq!(answering.0.asked.load(Ordering::SeqCst), 1, "the teammate has started");
+  let props = props.with_dispatcher("answering");
+  let strategy = SupervisorStrategy::default_strategy();
+  let actor = match parent {
+    | Some(parent) => executor.try_spawn_child_from_weak(parent, props, None, strategy).unwrap(),
+    | None => executor.try_attach_user(props, None).unwrap(),
+  };
+  answering.0.actor.set(actor.downgrade()).ok().expect("one actor");
+  while pool.run_next() {}
+  [teammate, actor]
+}
+
+/// The message of a balancing actor waits for `replaceWith` as well, which puts it on the shared
+/// queue behind `Terminate` (`RepointableActorRef.scala:224-250`,
+/// `BalancingDispatcher.scala:106-109`). There the rest of the team takes it. No teammate gets
+/// it before the start ends, although one is idle all the time. That holds below a guardian and
+/// below any other actor (`dungeon/Children.scala:64-67`).
+#[test]
+fn a_stop_goes_ahead_of_the_own_message_of_a_balancing_actor() {
+  for is_below_actor in [false, true] {
+    let answers = [Answer::Run, Answer::RunThenStop, Answer::Run, Answer::Run];
+    let (pool, answering, executor) = balancing_system_with(&answers);
+    let parent = is_below_actor.then(|| executor.try_spawn_user(Props::empty(), Some("parent")).unwrap());
+    let shared = Arc::clone(&answering.0);
+    let props = Props::new(move || Busy(Arc::clone(&shared)));
+    let _team = attach_to_team(&executor, &pool, &answering, props, parent.as_ref());
+
+    assert_eq!(*answering.0.handled.lock().unwrap(), ["post_stop", "its own"], "below an actor: {is_below_actor}");
+    assert_eq!(answering.0.asked.load(Ordering::SeqCst), 4, "below an actor: {is_below_actor}");
+    executor.force_release();
+  }
+}
+
+/// Sends itself a message and stops itself in its first run.
+struct Leaving(Arc<Shared>);
+
+impl Actor for Leaving {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let own = context.self_ref();
+    own.tell("its own", own.no_sender());
+    context.stop(&own);
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.0.handled.lock().unwrap().push("taken by the actor that has stopped");
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.0.handled.lock().unwrap().push("post_stop");
+    Ok(())
+  }
+}
+
+/// `replaceWith` sends what waited to the cell of an actor that has stopped as well, and the
+/// shared queue takes it for the team (`RepointableActorRef.scala:242-243`).
+#[test]
+fn a_balancing_actor_that_stops_in_its_first_run_leaves_its_own_message_to_the_team() {
+  let (pool, answering, executor) = balancing_system_with(&[Answer::Run; 3]);
+  let shared = Arc::clone(&answering.0);
+  let _team = attach_to_team(&executor, &pool, &answering, Props::new(move || Leaving(Arc::clone(&shared))), None);
+
+  assert_eq!(*answering.0.handled.lock().unwrap(), ["post_stop", "its own"]);
+  assert_eq!(answering.0.asked.load(Ordering::SeqCst), 3);
+  executor.force_release();
+}
+
+/// What lies on the shared queue is no message of the actor that starts, so its first run takes
+/// it, and asks for another run when it has reached its throughput
+/// (`BalancingDispatcher.scala:66-88`, `dispatch/Mailbox.scala:262-270`).
+#[test]
+fn the_first_run_of_a_balancing_actor_takes_what_its_team_has_left() {
+  // The start of the first actor asks once for the run of its message, and so does each of the
+  // five sends behind it. The executor refuses each of them twice.
+  let answers = [&[Answer::Run][..], &[Answer::Refuse; 12], &[Answer::Run; 2]].concat();
+  let (pool, answering, executor) = balancing_system_with(&answers);
+  let shared = Arc::clone(&answering.0);
+  let props = Props::new(move || Busy(Arc::clone(&shared))).with_dispatcher("answering");
+  let first = executor.try_attach_user(props, None).unwrap();
+  while pool.run_next() {}
+  assert_eq!(*answering.0.handled.lock().unwrap(), [""; 0]);
+  assert_eq!(*answering.0.reports.lock().unwrap(), [REFUSED_TWICE, FAILED_SEND]);
+  for _ in 0..5 {
+    first.tell("more", first.no_sender());
+  }
+
+  let shared = Arc::clone(&answering.0);
+  let props = Props::new(move || Quiet(Arc::clone(&shared))).with_dispatcher("answering");
+  let _second = executor.try_attach_user(props, None).unwrap();
+  while pool.run_next() {}
+
+  assert_eq!(*answering.0.handled.lock().unwrap(), ["its own", "more", "more", "more", "more", "more"]);
+  assert_eq!(answering.0.asked.load(Ordering::SeqCst), 15);
+  executor.force_release();
 }
 
 /// Makes a pool, whose head runs on the dispatcher "answering", for each message.

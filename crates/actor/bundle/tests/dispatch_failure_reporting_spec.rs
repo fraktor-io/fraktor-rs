@@ -275,6 +275,8 @@ const REJECTING_DISPATCHER: &str = "rejecting-dispatcher";
 #[derive(Clone, Default)]
 struct Rejecting {
   rejecting: Arc<AtomicBool>,
+  /// How many tasks it still takes while it rejects.
+  accepts: Arc<AtomicUsize>,
   pending_tasks: Arc<AtomicUsize>,
   refusals: Arc<AtomicUsize>,
 }
@@ -282,6 +284,11 @@ struct Rejecting {
 impl Rejecting {
   fn set(&self, rejecting: bool) {
     self.rejecting.store(rejecting, Ordering::SeqCst);
+  }
+
+  fn rejects_next(&self) -> bool {
+    self.rejecting.load(Ordering::SeqCst)
+      && self.accepts.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_err()
   }
 
   /// Waits until the executor has finished every task, after which the
@@ -299,7 +306,7 @@ struct RejectingExecutor {
 
 impl DispatcherExecutor for RejectingExecutor {
   fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
-    if self.switch.rejecting.load(Ordering::SeqCst) {
+    if self.switch.rejects_next() {
       let refusal = self.switch.refusals.fetch_add(1, Ordering::SeqCst) + 1;
       return Err(RejectedExecution::new(task).with_cause(format!("refusal {refusal}").into()).into());
     }
@@ -692,60 +699,127 @@ fn a_rejected_run_of_a_teammate_names_the_addressee_after_the_dispatcher() {
   assert_eq!(reported, rejected_send(&busy));
 }
 
+/// Counts what it receives, once the test lets its first run go on.
+struct SlowStart {
+  release: Arc<AtomicBool>,
+  counting: Counting,
+}
+
+impl Actor for SlowStart {
+  fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    assert!(wait_until(|| self.release.load(Ordering::SeqCst)), "the test releases the actor");
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.counting.receive(context, message)
+  }
+}
+
+/// A balancing team with an idle member, and one that its guardian starts with a message
+/// waiting, while the executor rejects.
+struct StartingMember {
+  system: ActorSystem,
+  rejecting: Rejecting,
+  reports: Reports,
+  received: Arc<AtomicUsize>,
+  idle: ActorRef,
+  starting: ActorRef,
+  /// Lets the first run of `starting` go on.
+  release: Arc<AtomicBool>,
+}
+
+impl StartingMember {
+  /// The executor takes the next `accepts` tasks, and rejects what comes then.
+  fn new(accepts: usize) -> Self {
+    let rejecting = Rejecting::default();
+    let team = DispatcherConfig { id: REJECTING_DISPATCHER.to_string(), kind: DispatcherKind::Balancing };
+    // `/user` runs on the internal dispatcher (`ActorRefProvider.scala:568-571`),
+    // so it starts nothing while the only thread of that dispatcher is held.
+    let dispatchers = Dispatchers::new(vec![team])
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(1)), Throughput::new(5))
+      .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(pool(1)), Throughput::new(5))
+      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(1));
+    let mut system = pooled_system(dispatchers, Directive::Restart);
+    let reports = record_reports(&mut system);
+    let received = Arc::new(AtomicUsize::new(0));
+    let idle = {
+      let received = Arc::clone(&received);
+      let props = Props::new(move || Counting { received: Arc::clone(&received) });
+      system.actor_of(props.with_dispatcher(REJECTING_DISPATCHER))
+    };
+    idle.tell("warmup", system.dead_letters());
+    assert!(wait_until(|| received.load(Ordering::SeqCst) == 1), "the teammate handles the first message");
+    rejecting.await_idle();
+    let (held_on, release_guardian) = (Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)));
+    let holder = {
+      let (held_on, release) = (Arc::clone(&held_on), Arc::clone(&release_guardian));
+      let props = Props::new(move || Holding {
+        held_on: Arc::clone(&held_on),
+        release: Arc::clone(&release),
+        received: Arc::default(),
+      });
+      system.actor_of(props.with_dispatcher(INTERNAL_DISPATCHER_ID))
+    };
+    holder.tell("held", system.dead_letters());
+    assert!(wait_until(|| held_on.lock().unwrap().is_some()), "the thread of the guardian is held");
+
+    let release = Arc::new(AtomicBool::new(false));
+    let starting = {
+      let (release, received) = (Arc::clone(&release), Arc::clone(&received));
+      let props = Props::new(move || SlowStart {
+        release: Arc::clone(&release),
+        counting: Counting { received: Arc::clone(&received) },
+      });
+      system.actor_of(props.with_dispatcher(REJECTING_DISPATCHER))
+    };
+    starting.tell("kept until the start", system.dead_letters());
+    rejecting.accepts.store(accepts, Ordering::SeqCst);
+    rejecting.set(true);
+    release_guardian.store(true, Ordering::SeqCst);
+    Self { system, rejecting, reports, received, idle, starting, release }
+  }
+}
+
 /// What is sent to an actor before its guardian starts it is sent again when it
 /// starts (`RepointableActorRef.scala:242-243`). When that wakes an idle actor
 /// of the balancing team and its run is rejected twice, the starting actor is
-/// reported as the receiver. The rejection of its own first run then has only
-/// the report of the dispatcher (#2483).
+/// reported as the receiver (#2483). The start goes on, and the first run of the
+/// actor takes the message from the queue of the team.
 #[test]
 fn a_rejected_run_for_a_kept_message_names_the_starting_member_after_the_dispatcher() {
-  let rejecting = Rejecting::default();
-  let team = DispatcherConfig { id: REJECTING_DISPATCHER.to_string(), kind: DispatcherKind::Balancing };
-  // `/user` runs on the internal dispatcher (`ActorRefProvider.scala:568-571`),
-  // so it starts nothing while the only thread of that dispatcher is held.
-  let dispatchers = Dispatchers::new(vec![team])
-    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(1)), Throughput::new(5))
-    .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(pool(1)), Throughput::new(5))
-    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(1));
-  let mut system = pooled_system(dispatchers, Directive::Restart);
-  let reports = record_reports(&mut system);
-  let received = Arc::new(AtomicUsize::new(0));
-  let member = {
-    let received = Arc::clone(&received);
-    Props::new(move || Counting { received: Arc::clone(&received) }).with_dispatcher(REJECTING_DISPATCHER)
-  };
-  let idle = system.actor_of(member.clone());
-  idle.tell("warmup", system.dead_letters());
-  assert!(wait_until(|| received.load(Ordering::SeqCst) == 1), "the teammate handles the first message");
-  rejecting.await_idle();
-  let (held_on, release) = (Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)));
-  let holder = {
-    let (held_on, release) = (Arc::clone(&held_on), Arc::clone(&release));
-    let props = Props::new(move || Holding {
-      held_on: Arc::clone(&held_on),
-      release: Arc::clone(&release),
-      received: Arc::default(),
-    });
-    system.actor_of(props.with_dispatcher(INTERNAL_DISPATCHER_ID))
-  };
-  holder.tell("held", system.dead_letters());
-  assert!(wait_until(|| held_on.lock().unwrap().is_some()), "the thread of the guardian is held");
+  let member = StartingMember::new(1);
+  let expected = rejected_send(&member.starting);
+  let all_reported = wait_until(|| member.reports.lock().unwrap().len() >= expected.len());
+  member.rejecting.set(false);
+  member.release.store(true, Ordering::SeqCst);
+  let is_handled = wait_until(|| member.received.load(Ordering::SeqCst) == 2);
 
-  let starting = system.actor_of(member);
-  starting.tell("kept until the start", system.dead_letters());
-  rejecting.set(true);
-  release.store(true, Ordering::SeqCst);
-  let mut expected = rejected_send(&starting).to_vec();
-  expected.push((String::from(DISPATCHER), String::from(REJECTED_TWICE)));
-  let all_reported = wait_until(|| reports.lock().unwrap().len() >= expected.len());
-  rejecting.set(false);
+  let recorded = member.reports.lock().unwrap().clone();
+  assert!(all_reported, "expected {} reports, got: {recorded:?}", expected.len());
+  assert_eq!(recorded, expected);
+  assert!(is_handled, "the first run takes the message");
+  assert!(!member.system.is_terminated(), "a rejected send leaves the start alone");
+}
+
+/// The start asks for the first run before it sends again what has waited
+/// (`RepointableActorRef.scala:130-131`). When that run is rejected twice, the start ends
+/// there. So only the dispatcher reports it, nothing is sent for the actor, and its guardian
+/// fails (#2483, #3932).
+#[test]
+fn a_rejected_start_of_a_member_sends_nothing_that_it_has_kept() {
+  let member = StartingMember::new(0);
+  let is_reported = wait_until(|| !member.reports.lock().unwrap().is_empty());
+  member.rejecting.set(false);
   // Wake the idle teammate so `/user`'s shutdown can finish stopping it.
-  idle.tell("wake", system.dead_letters());
-  let terminated = wait_until(|| system.is_terminated());
+  member.idle.tell("wake", member.system.dead_letters());
+  let terminated = wait_until(|| member.system.is_terminated());
 
-  let recorded = reports.lock().unwrap().clone();
-  assert!(all_reported, "expected at least {} reports, got: {recorded:?}", expected.len());
-  assert_eq!(&recorded[..expected.len()], expected.as_slice());
+  let recorded = member.reports.lock().unwrap().clone();
+  assert!(is_reported, "the dispatcher reports the rejected start");
+  assert_eq!(recorded[0], (String::from(DISPATCHER), String::from(REJECTED_TWICE)));
+  let starting = member.starting.path().to_string();
+  assert!(recorded.iter().all(|(source, _)| *source != starting), "nothing is sent for the actor: {recorded:?}");
   assert!(terminated, "rejected attached start must fail /user guardian and terminate the system");
 }
 

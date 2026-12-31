@@ -9,11 +9,11 @@
 #![cfg(loom)]
 
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload, WakeSignal};
+use fraktor_actor_port::{ExecutionHost, PanicPayload, WakeSignal, define_execution_host};
 use kernel_loom_tests::atomics::{LeftOut, Watching};
 use kernel_loom_tests::explore::explore_within;
 use kernel_loom_tests::{default_queue, system_list, team_wake_up, wake_up};
@@ -220,6 +220,37 @@ fn loom_finds_the_idle_member_beside_a_message_without_the_fence() {
   }
 }
 
+/// The start of a member takes more steps than the models above.
+const TEAM_START_SWITCHES: Option<usize> = Some(3);
+
+#[test]
+fn no_message_of_a_team_is_stranded_while_a_member_starts() {
+  let failure = explore_within(
+    TEAM_START_SWITCHES,
+    "a_message_for_the_team_meets_the_start_of_a_member",
+    system_list::MAILBOX,
+    LeftOut::Nothing,
+    team_wake_up::a_message_for_the_team_meets_the_start_of_a_member,
+  );
+
+  assert_eq!(failure, None);
+}
+
+/// The control of the model above: without the fences somebody can miss a message.
+#[test]
+fn loom_finds_the_message_of_a_team_stranded_by_a_start_without_the_fences() {
+  let failure = explore_within(
+    TEAM_START_SWITCHES,
+    "a_message_for_the_team_meets_the_start_of_a_member",
+    system_list::MAILBOX,
+    LeftOut::Fences,
+    team_wake_up::a_message_for_the_team_meets_the_start_of_a_member,
+  );
+
+  let message = failure.expect("loom finds the order in which neither side sees the other");
+  assert!(message.contains("an idle member stands beside 1 message(s) on the shared queue"), "{message}");
+}
+
 #[test]
 fn every_system_message_of_two_senders_ends_once() {
   let failure = explore(
@@ -307,6 +338,35 @@ fn no_system_message_is_stranded_when_the_first_run_ends_before_the_start() {
   );
 
   assert_eq!(failure, None);
+}
+
+#[test]
+fn no_message_that_waits_for_the_start_overtakes_a_system_message_of_that_time() {
+  let failure = explore_within(
+    SWITCHES,
+    "a_kept_message_waits_behind_the_system_message_of_the_start",
+    system_list::MAILBOX,
+    LeftOut::Nothing,
+    system_list::a_kept_message_waits_behind_the_system_message_of_the_start,
+  );
+
+  assert_eq!(failure, None);
+}
+
+/// Without the fences the end of the first run and the end of the start can both miss what the
+/// other one has written, and the message stays in the mailbox.
+#[test]
+fn loom_finds_the_message_that_waits_for_the_start_stranded_without_the_fences() {
+  let failure = explore_within(
+    SWITCHES,
+    "a_kept_message_waits_behind_the_system_message_of_the_start",
+    system_list::MAILBOX,
+    LeftOut::Fences,
+    system_list::a_kept_message_waits_behind_the_system_message_of_the_start,
+  );
+
+  let message = failure.expect("loom finds the order in which neither side sees the other");
+  assert!(message.contains("nobody runs the mailbox, and its"), "{message}");
 }
 
 #[test]

@@ -3548,6 +3548,9 @@ nodes:
     - test: a_rejected_run_for_a_kept_message_names_the_starting_member_after_the_dispatcher
       kind: auxiliary
       reason: "#70 で追加した、開始の前に送られた通が balancing の仲間を起こし、その実行を断られたとき、報告が開始するアクターを名指しすることを確かめる補助試験（RepointableActorRef.scala:242-243、Dispatch.scala:172-179）。原典のケースではない。"
+    - test: a_rejected_start_of_a_member_sends_nothing_that_it_has_kept
+      kind: auxiliary
+      reason: "#3932 で追加した、balancing のアクターの最初の実行を断られたとき、開始がそこで終わり、開始の前に送られた通を送り直さないことを確かめる補助試験（RepointableActorRef.scala:130-131）。原典のケースではない。"
     - test: a_rejected_stop_names_its_receiver_after_the_dispatcher
       kind: auxiliary
       reason: "#2398 で追加した、stop を断られたときの 2 つの報告を確かめる補助試験（Dispatch.scala:166-170）。原典のケースではない。"

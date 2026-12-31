@@ -83,7 +83,11 @@ impl<C: MailboxCell> Mailbox<C> {
     let system = self.system.close();
     let lent = self.lent.close();
     let messages = DropOneByOne(if self.has_team() {
-      self.unstarted.as_ref().map_or_else(Vec::new, |unstarted| unstarted.drain())
+      // A member that stops in its first run leaves what it keeps to its start, which moves
+      // it to the rest of the team (`RepointableActorRef.scala:242-243`).
+      let is_left_to_start = cell.is_none() && !self.is_started();
+      let kept = self.unstarted.as_ref().filter(|_| !is_left_to_start);
+      kept.map_or_else(Vec::new, |unstarted| unstarted.drain())
     } else {
       match &self.queue {
         | MailboxQueue::Own(own) => own.close(cell.as_mut().and_then(|seat| seat.take_consumer()).or(lent)),

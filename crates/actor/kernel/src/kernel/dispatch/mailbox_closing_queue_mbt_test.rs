@@ -274,12 +274,8 @@ impl ClosingDriver {
   fn build(&mut self) -> Result {
     self.built_late = self.closer != Closer::Open;
     let mut handed_back = Vec::new();
-    let thrown = self.mailbox.build_unstarted_queue(
-      &ActorRef::ignore(),
-      |refused| handed_back.push(name_of(&refused)),
-      |_| panic!("no executor refuses a run"),
-      |_| {},
-    );
+    let thrown =
+      self.mailbox.build_unstarted_queue(&ActorRef::ignore(), |refused| handed_back.push(name_of(&refused)), |_| {});
     if thrown.is_some() {
       return Err(mismatch("the build threw".into()).into());
     }
@@ -291,8 +287,10 @@ impl ClosingDriver {
       }
       self.refused.insert(name);
     }
-    let first_run = self.mailbox.reserve();
-    self.hand_out(first_run);
+    // The reservation of `Mailbox::attach`. The one at the end of a run leaves what waits for
+    // the start alone (#3932).
+    let first_run = Mailbox::reserve_run(&self.mailbox);
+    self.hand_out(first_run.is_some());
     for _ in 0..self.mailbox.started.publish() {
       self.reserve_for_sender();
     }
