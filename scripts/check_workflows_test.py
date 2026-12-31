@@ -687,6 +687,24 @@ class QuintHourlyBudgetTest(unittest.TestCase):
         workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
         self.assertEqual(check_workflows.quint_hourly_budget_violations(str(workflow_path), workflow), [])
 
+    def test_current_quint_verify_workflow_handles_40_specs_per_shard_headroom(self):
+        workflow_path = check_workflows.WORKFLOWS / "quint-verify.yml"
+        workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+        default_timeout = check_workflows.mbt_registry.DEFAULT_TIMEOUT_SEC
+        specs = [{"spec": f"crates/demo/specs/spec_{i:04d}.qnt", "timeout_sec": default_timeout} for i in range(960)]
+        self.assertEqual(check_workflows.quint_hourly_budget_violations(str(workflow_path), workflow, specs=specs), [])
+        tight = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+        tight["jobs"]["quint-verify-hourly"]["timeout-minutes"] = 25
+        heavy_specs = [
+            {"spec": f"crates/demo/specs/spec_{i:04d}.qnt", "timeout_sec": default_timeout + 10} for i in range(960)
+        ]
+        violations = check_workflows.quint_hourly_budget_violations(str(workflow_path), tight, specs=heavy_specs)
+        self.assertEqual([v.rule for v in violations], ["quint-hourly-budget"])
+        self.assertEqual(
+            check_workflows.quint_hourly_budget_violations(str(workflow_path), workflow, specs=heavy_specs),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
