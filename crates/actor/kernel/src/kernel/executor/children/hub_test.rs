@@ -208,7 +208,7 @@ fn a_terminating_or_terminated_hub_refuses_new_reservations() {
   let child = handle_at(parent_path.with_child("c"));
   hub.adopt(record_of(&child), &strategy);
 
-  let (started, unstarted) = hub.begin_stop_children(WaitReason::Termination);
+  let (started, unstarted, _) = hub.begin_stop_children(WaitReason::Termination);
   assert_eq!(started, slice::from_ref(&child));
   assert!(unstarted.is_empty());
   assert!(hub.is_terminating());
@@ -236,7 +236,7 @@ fn begin_stop_children_sets_termination_without_strategy_and_terminates_on_last_
   let parent_path = root_path("HubNoStrategy");
   let _reserved = hub.reserve_child(parent_path.with_child("pending")).expect("name reserved");
 
-  let (started, unstarted) = hub.begin_stop_children(WaitReason::Termination);
+  let (started, unstarted, _) = hub.begin_stop_children(WaitReason::Termination);
   assert!(started.is_empty());
   assert!(unstarted.is_empty());
   assert!(hub.is_terminating(), "Termination must be recorded even with no strategy and no installed children");
@@ -268,7 +268,7 @@ fn begin_stop_children_sets_termination_without_strategy_and_terminates_on_last_
     hub_with_child.state.with(|s| s.is_terminated_final()),
     "TerminatedChildrenContainer must not be overwritten"
   );
-  assert!(!hub_with_child.wait_if_dying(WaitReason::Creation));
+  assert!(!hub_with_child.wait_if_dying(WaitReason::Creation).0);
   assert!(!hub_with_child.waits_for_children());
 }
 

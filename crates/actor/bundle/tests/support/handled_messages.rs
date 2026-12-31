@@ -92,6 +92,8 @@ pub(crate) enum Source {
   Guardian,
   /// The supervisor of the target.
   Parent,
+  /// A supervisor that ends an incarnation while it keeps the errors of its child.
+  Keeper,
 }
 
 /// The supervisor of a child whose restarts fail, and which it stops in the end.
@@ -164,8 +166,16 @@ impl EventSink for Journal {
 const LEAF: &str = "leaf-";
 /// The start of the name of each child whose restarts fail.
 const FRAGILE: &str = "fragile-";
+/// The start of the name of a fragile child that its supervisor restarts once more.
+const RECOVERING: &str = "fragile-recovering-";
+/// The start of the name of a fragile child whose supervisor fails as it decides on it.
+const FATAL: &str = "fragile-fatal-";
+/// The start of the name of each supervisor that ends with the errors of its child.
+const KEEPER: &str = "keeper-";
 /// The start of the note that the last restart of a child has begun. The name of the child follows.
 const LAST_RESTART: &str = "last restart of ";
+/// The note of an `Error` that tells of the drop of an error of a fragile child.
+const RESTART_ERROR: &str = "error \"Restart\"";
 const DROP_PANIC: &str = "expected panic of the drop of ";
 
 /// A value of the user. Its drop panics, whoever drops it.
@@ -234,7 +244,8 @@ fn selection_of(value: Frail, elements: Vec<SelectionPathElement>) -> ActorSelec
 
 /// Takes `directive` for every child that fails, and notes `decided` each time.
 ///
-/// A fragile child is restarted, and stopped once its last restart has failed.
+/// A fragile child is restarted, and stopped once its last restart has failed, unless its name
+/// says otherwise. A keeper that failed is restarted, and nobody counts that.
 ///
 /// The decision on a child that has closed the gate waits until the gate holds the thread. The run
 /// in which such a child fails handles the system messages that arrive before its end (Pekko's
@@ -245,6 +256,9 @@ fn deciding(directive: Directive, journal: &Arc<Journal>, decided: &'static str)
   SupervisorStrategy::one_for_one(3)
     .with_decider(move |child, _| {
       let path = child.path();
+      if path.name().starts_with(KEEPER) {
+        return Directive::Restart;
+      }
       let is_fragile = path.name().starts_with(FRAGILE);
       if is_fragile && journal.count(&format!("{LAST_RESTART}{}", path.name())) == 0 {
         return Directive::Restart;
@@ -253,10 +267,11 @@ fn deciding(directive: Directive, journal: &Arc<Journal>, decided: &'static str)
         journal.wait_for("held", journal.count("released") + 1);
       }
       journal.note(decided);
-      if is_fragile {
-        Directive::Stop
-      } else {
-        directive
+      match path.name() {
+        | name if name.starts_with(FATAL) => panic!("the decider panics (expected)"),
+        | name if name.starts_with(RECOVERING) => Directive::Restart,
+        | _ if is_fragile => Directive::Stop,
+        | _ => directive,
       }
     })
     .with_logging_enabled(false)
@@ -325,6 +340,27 @@ impl Actor for Parent {
   }
 }
 
+/// A supervisor of one fragile child. Nothing but its own end makes it forget the errors.
+struct Keeper(Arc<Journal>);
+
+impl Actor for Keeper {
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    deciding(Directive::Stop, &self.0, "decided")
+  }
+
+  fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.0.note("keeper started");
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let Spawn(props, name, hand_over) = message.downcast_ref::<Spawn>().expect("the only message");
+    let child = context.actor_of(props.clone(), name).expect("a free name");
+    hand_over.send(child).expect("the test waits for the child");
+    Ok(())
+  }
+}
+
 /// A child for one failure with an error that is a value.
 struct Leaf {
   journal: Arc<Journal>,
@@ -362,26 +398,40 @@ impl Actor for Leaf {
   }
 }
 
-/// A child that fails, and fails each of its restarts, with an error that is a value.
+/// A child that fails, and fails each of its restarts, with an error that is a value. A restart
+/// behind them succeeds.
 struct Fragile {
   journal: Arc<Journal>,
   gate: ActorRef,
-  /// One error for each restart.
+  /// One error for each restart that fails.
   errors: Arc<Mutex<Vec<Frail>>>,
 }
 
+impl Fragile {
+  /// Closes the gate in the run of the last failure, so that the supervisor decides behind it.
+  fn note_last_failure(&self, context: &ActorContext<'_>) {
+    self.journal.note(format!("{LAST_RESTART}{}", context.self_ref().path().name()));
+    self.gate.tell(Hold, self.gate.no_sender());
+  }
+}
+
 impl Actor for Fragile {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    let FailWith(error, _) = message.downcast_ref::<FailWith>().expect("the only message");
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let Some(FailWith(error, _)) = message.downcast_ref::<FailWith>() else {
+      self.journal.note("leaf answered");
+      return Ok(());
+    };
+    if self.errors.lock().expect("one reader").is_empty() {
+      self.note_last_failure(context);
+    }
     Err(ActorError::custom(error.take()))
   }
 
   fn post_restart(&mut self, context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
     let mut errors = self.errors.lock().expect("one reader");
-    let error = errors.pop().expect("one error for each restart");
+    let Some(error) = errors.pop() else { return Ok(()) };
     if errors.is_empty() {
-      self.journal.note(format!("{LAST_RESTART}{}", context.self_ref().path().name()));
-      self.gate.tell(Hold, self.gate.no_sender());
+      self.note_last_failure(context);
     }
     Err(ActorError::custom(error))
   }
@@ -529,23 +579,85 @@ impl Handling {
   /// has dropped all of these errors. The gate holds the thread of the child, so nobody else has
   /// one of them.
   pub(crate) fn fail_restarts(&mut self, supervisor: Supervisor, restarts: usize) {
-    let (journal, gate) = (Arc::clone(&self.journal), self.gate.clone());
-    let errors = Arc::new(Mutex::new((0..restarts).map(|_| self.value("Restart")).collect()));
-    let new = move || Fragile { journal: Arc::clone(&journal), gate: gate.clone(), errors: Arc::clone(&errors) };
-    self.leaves += 1;
-    let (props, name) = (Props::new(new).with_dispatcher(ONE_THREAD), format!("{FRAGILE}{}", self.leaves));
+    let (props, name) = self.fragile(FRAGILE, restarts);
     let child = match supervisor {
       | Supervisor::StoppingGuardian => self.system.actor_of_named(props, &name).expect("a free name"),
       | Supervisor::StoppingParent => self.child_of_parent(props, name),
     };
-    let message = FailWith(Once::new(self.value("Restart")), Behind::Nothing);
-    let errors_before = self.journal.count("error \"Restart\"");
-    self.journal.wait_behind("decided", || child.tell(message, child.no_sender()));
+    let errors = self.errors_behind(restarts);
+    self.fail_fragile(&child);
     if matches!(supervisor, Supervisor::StoppingParent) {
       self.ping_parent();
     }
-    self.journal.wait_for("error \"Restart\"", errors_before + restarts + 1);
+    self.journal.wait_for(RESTART_ERROR, errors);
     self.journal.note("released");
+  }
+
+  /// Fails a child of a new supervisor and then each of its `restarts`. The supervisor stops the
+  /// child, and gets its own stop before any other message. It drops these errors as it ends.
+  pub(crate) fn stop_keeper(&mut self, restarts: usize) {
+    let (props, name) = self.fragile(FRAGILE, restarts);
+    let keeper = self.keeper();
+    let child = Self::child_of(&keeper, props, name);
+    self.fail_fragile(&child);
+    let errors = self.errors_behind(restarts);
+    self.system.stop(&keeper);
+    self.journal.note("released");
+    self.journal.wait_for(RESTART_ERROR, errors);
+  }
+
+  /// Fails a child of a new supervisor and then each of its `restarts`. The supervisor fails as it
+  /// decides on the last one, and drops these errors with the incarnation that the guardian ends.
+  pub(crate) fn restart_keeper(&mut self, restarts: usize) {
+    let (props, name) = self.fragile(FATAL, restarts);
+    let keeper = self.keeper();
+    let child = Self::child_of(&keeper, props, name);
+    let errors = self.errors_behind(restarts);
+    self.journal.wait_behind("keeper started", || {
+      self.fail_fragile(&child);
+      self.journal.wait_for(RESTART_ERROR, errors);
+      // The new incarnation starts once the child has gone.
+      self.journal.note("released");
+    });
+  }
+
+  /// Fails a child of the parent and then each of its `restarts`. The restart behind them succeeds,
+  /// and the parent has forgotten the errors by then, so the child drops them.
+  pub(crate) fn recover_child(&mut self, restarts: usize) {
+    let (props, name) = self.fragile(RECOVERING, restarts);
+    let child = self.child_of_parent(props, name);
+    self.fail_fragile(&child);
+    self.ping_parent();
+    let errors = self.errors_behind(restarts);
+    self.journal.note("released");
+    self.journal.wait_for(RESTART_ERROR, errors);
+    self.journal.wait_behind("leaf answered", || child.tell(Ping, child.no_sender()));
+  }
+
+  /// Returns the recipe and the name of a child whose first `restarts` fail.
+  fn fragile(&mut self, kind: &str, restarts: usize) -> (Props, String) {
+    let (journal, gate) = (Arc::clone(&self.journal), self.gate.clone());
+    let errors = Arc::new(Mutex::new((0..restarts).map(|_| self.value("Restart")).collect()));
+    let new = move || Fragile { journal: Arc::clone(&journal), gate: gate.clone(), errors: Arc::clone(&errors) };
+    self.leaves += 1;
+    (Props::new(new).with_dispatcher(ONE_THREAD), format!("{kind}{}", self.leaves))
+  }
+
+  fn keeper(&mut self) -> ActorRef {
+    let journal = Arc::clone(&self.journal);
+    let props = Props::new(move || Keeper(Arc::clone(&journal)));
+    self.system.actor_of_named(props, &format!("{KEEPER}{}", self.leaves)).expect("a free name")
+  }
+
+  /// Fails `child`, and waits for the decision on the last of its restarts that fails.
+  fn fail_fragile(&self, child: &ActorRef) {
+    let message = FailWith(Once::new(self.value("Restart")), Behind::Nothing);
+    self.journal.wait_behind("decided", || child.tell(message, child.no_sender()));
+  }
+
+  /// Returns how many of these errors are told of once a child and `restarts` of it have failed.
+  fn errors_behind(&self, restarts: usize) -> usize {
+    self.journal.count(RESTART_ERROR) + restarts + 1
   }
 
   /// Lets the parent forget the error that it has decided on. The parent has resumed `leaf` only
@@ -570,8 +682,12 @@ impl Handling {
   }
 
   fn child_of_parent(&self, props: Props, name: String) -> ActorRef {
+    Self::child_of(&self.parent, props, name)
+  }
+
+  fn child_of(parent: &ActorRef, props: Props, name: String) -> ActorRef {
     let (hand_over, child) = channel();
-    self.parent.tell(Spawn(props, name, hand_over), self.parent.no_sender());
+    parent.tell(Spawn(props, name, hand_over), parent.no_sender());
     child.recv_timeout(TestTimeFactor::from_env().dilated(LIMIT)).expect("the parent starts the child")
   }
 
@@ -605,8 +721,10 @@ impl Handling {
     let parent = self.parent.path().to_string();
     if source == self.target.path().to_string() {
       Source::Target
-    } else if source.starts_with(&format!("{parent}/{LEAF}")) {
+    } else if [LEAF, RECOVERING].iter().any(|name| source.starts_with(&format!("{parent}/{name}"))) {
       Source::Child
+    } else if parent.strip_suffix("parent").is_some_and(|user| source.starts_with(&format!("{user}{KEEPER}"))) {
+      Source::Keeper
     } else if parent.strip_suffix("/parent") == Some(source.as_str()) {
       Source::Guardian
     } else if source == parent {

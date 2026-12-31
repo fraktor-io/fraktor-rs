@@ -176,6 +176,12 @@ impl FailureCause {
     (0..self.chain.len()).map(|at| Self { chain: Arc::clone(&self.chain), at })
   }
 
+  /// Takes the links of the chain out, or returns none while a clone still shares them. The value
+  /// of each link may be the user's, whose drop may panic.
+  pub(crate) fn into_links(self) -> Vec<CauseLink> {
+    Arc::into_inner(self.chain).unwrap_or_default()
+  }
+
   fn link(&self) -> &CauseLink {
     &self.chain[self.at]
   }

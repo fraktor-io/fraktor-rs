@@ -17,7 +17,8 @@
 //! What an incarnation leaves behind when nobody catches its panics (#3871): each value of its
 //! timers, its stash and the failures of its children goes, and the caller gets the first panic.
 //!
-//! Every value panics as it is dropped. Two such panics in one unwind abort the test binary.
+//! Every value panics as it is dropped. Two such panics in one unwind abort the test binary. The
+//! failure of a failed restart holds several such values at once (#3907).
 
 use std::fmt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -140,6 +141,49 @@ impl Fixture {
     actor
   }
 
+  /// Returns the cause of a second restart that failed. It holds two values.
+  fn cause(&self) -> RestartCause {
+    let first = RestartCause::new(ActorError::custom(Frail(Arc::clone(&self.dropped))));
+    let nobody = self.executor.dead_letters();
+    let restart_cause = Some(Box::new((nobody.path(), first)));
+    let error = ActorError::custom(Frail(Arc::clone(&self.dropped)));
+    let failed = Failure { cause_name: POST_RESTART_CAUSE, restart_cause, ..Failure::new(nobody, error) };
+    RestartCause::of(&failed)
+  }
+
+  /// Returns the failure of the restart behind [`cause`](Self::cause). It holds three values.
+  fn failure(&self, child: ActorRef) -> Failure {
+    let restart_cause = Some(Box::new((child.path(), self.cause())));
+    let error = ActorError::custom(Frail(Arc::clone(&self.dropped)));
+    Failure { cause_name: POST_RESTART_CAUSE, restart_cause, ..Failure::new(child, error) }
+  }
+
+  /// Starts an actor that keeps the failure of a child as its failed message.
+  fn supervisor(&self) -> ActorRef {
+    let actor = self.executor.try_spawn_user(self.recipe(), Some("supervisor")).unwrap();
+    let message = Message::new(self.failure(actor.no_sender()));
+    let failed = FailedMessage { is_child_failure: true, ..FailedMessage::new(actor.no_sender(), message, 1) };
+    self.with_cell(&actor, |cell| cell.set_failed_message(Some(failed)));
+    actor
+  }
+
+  fn with_cell(&self, actor: &ActorRef, change: impl FnOnce(&mut ActorCell)) {
+    let mailbox = self.executor.mailbox_of(actor).unwrap();
+    assert!(mailbox.with_cell_mut(change).is_some(), "the actor rests in its mailbox");
+  }
+
+  /// Restarts `actor` for two errors, and expects both to go by themselves.
+  fn expect_restart_to_drop_both_errors(&self, actor: &ActorRef) {
+    let mailbox = self.executor.mailbox_of(actor).unwrap();
+    let cause = self.cause();
+    let shared = self.executor.shared_arc();
+
+    let restart = || self.with_cell(actor, |cell| shared.fault_recreate(cell, &mailbox, cause));
+    assert_eq!(panic_of(restart), DROP_PANIC);
+
+    assert_eq!(self.dropped(), 2, "both errors go");
+  }
+
   fn dropped(&self) -> usize {
     self.dropped.load(Ordering::SeqCst)
   }
@@ -250,4 +294,115 @@ fn a_forced_end_drops_the_discarded_messages_of_each_actor_by_itself() {
   fixture.executor.shared_arc().force_release();
 
   assert_eq!(fixture.dropped(), 4, "each message goes, and no panic leaves the end");
+}
+
+#[test]
+fn an_uncaught_drop_at_a_stop_takes_no_other_error_of_a_failure_along() {
+  let fixture = Fixture::new();
+  let actor = fixture.supervisor();
+
+  assert_eq!(panic_of(|| fixture.executor.stop(&actor)), DROP_PANIC);
+
+  assert_eq!(fixture.dropped(), 3, "the errors of all restarts go");
+  assert!(!fixture.executor.is_live(&actor), "the stop has gone on to its end");
+}
+
+#[test]
+fn an_uncaught_drop_at_a_restart_takes_no_other_error_of_a_failure_along() {
+  let fixture = Fixture::new();
+  let actor = fixture.supervisor();
+
+  assert_eq!(panic_of(|| restart(&fixture.executor, &actor)), DROP_PANIC);
+
+  assert_eq!(fixture.dropped(), 3, "the errors of all restarts go");
+}
+
+/// Nobody is left to report to, whichever way the cell holds the errors.
+#[test]
+fn a_forced_end_drops_each_error_of_a_failure_by_itself() {
+  let fixture = Fixture::new();
+  let actor = fixture.supervisor();
+  let child = actor.no_sender();
+  let set_aside = [
+    SystemMessage::failed(Box::new(fixture.failure(child.clone()))),
+    SystemMessage::Recreate { cause: fixture.cause() },
+    SystemMessage::Resume { cause: Some(fixture.cause()) },
+  ];
+  let recorded = SharedTables::restart_reason(&child, &fixture.cause());
+  fixture.with_cell(&actor, |cell| {
+    set_aside.into_iter().for_each(|message| cell.push_system_stash(message));
+    assert!(cell.local.record_child_failure(child, recorded).is_none(), "the child has failed once");
+  });
+
+  fixture.executor.shared_arc().force_release();
+
+  assert_eq!(fixture.dropped(), 12, "the failed message, three system messages and the recorded failure go");
+}
+
+/// A stop takes the place of a restart that waits for the children, and forgets what it was for.
+#[test]
+fn an_uncaught_drop_of_a_displaced_restart_takes_no_other_error_along() {
+  let fixture = Fixture::new();
+  fixture.executor.try_spawn_user(Props::empty(), Some("child")).unwrap();
+  let shared = fixture.executor.shared_arc();
+  let parent = shared.user_guardian().clone();
+  shared.stop_children_and_wait(&parent, WaitReason::Recreation(fixture.cause()));
+  assert_eq!(fixture.dropped(), 0, "the restart waits for the child");
+
+  let stop = || {
+    shared.stop_children_and_wait(&parent, WaitReason::Termination);
+  };
+  assert_eq!(panic_of(stop), DROP_PANIC);
+
+  assert_eq!(fixture.dropped(), 2, "both errors go");
+}
+
+#[test]
+fn an_uncaught_drop_behind_a_restart_takes_no_other_error_along() {
+  let fixture = Fixture::new();
+  let actor = fixture.executor.try_spawn_user(fixture.recipe(), Some("restarted")).unwrap();
+  fixture.executor.mailbox_of(&actor).unwrap().suspend();
+
+  fixture.expect_restart_to_drop_both_errors(&actor);
+}
+
+#[test]
+fn an_uncaught_drop_at_a_restart_without_an_instance_takes_no_other_error_along() {
+  let fixture = Fixture::new();
+  let actor = fixture.executor.try_spawn_user(fixture.recipe(), Some("uncreated")).unwrap();
+  fixture.with_cell(&actor, |cell| drop(cell.take_termination_values()));
+
+  fixture.expect_restart_to_drop_both_errors(&actor);
+}
+
+#[test]
+fn an_uncaught_drop_at_a_restart_that_nobody_suspended_takes_no_other_error_along() {
+  let fixture = Fixture::new();
+  let actor = fixture.executor.try_spawn_user(fixture.recipe(), Some("unsuspended")).unwrap();
+
+  fixture.expect_restart_to_drop_both_errors(&actor);
+}
+
+#[test]
+fn an_uncaught_drop_at_a_restart_behind_a_stop_takes_no_other_error_along() {
+  let fixture = Fixture::new();
+  let actor = fixture.executor.try_spawn_user(fixture.recipe(), Some("stopping")).unwrap();
+  drop(actor.children_hub().unwrap().begin_stop_children(WaitReason::Termination));
+  assert!(fixture.executor.shared_arc().is_waiting(&actor), "the stop waits for the children");
+
+  fixture.expect_restart_to_drop_both_errors(&actor);
+}
+
+/// The last child goes without its parent, which then waits for nothing any more.
+#[test]
+fn an_uncaught_drop_of_a_wait_that_has_ended_takes_no_other_error_along() {
+  let fixture = Fixture::new();
+  let child = fixture.executor.try_spawn_user(Props::empty(), Some("child")).unwrap();
+  let shared = fixture.executor.shared_arc();
+  let parent = shared.user_guardian().clone();
+  shared.stop_children_and_wait(&parent, WaitReason::Recreation(fixture.cause()));
+
+  assert_eq!(panic_of(|| shared.child_ended_under(&parent, &child)), DROP_PANIC);
+
+  assert_eq!(fixture.dropped(), 2, "both errors go");
 }

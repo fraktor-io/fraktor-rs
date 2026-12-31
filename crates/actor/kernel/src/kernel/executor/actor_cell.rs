@@ -43,7 +43,7 @@ use crate::kernel::{
   },
   dispatch::SystemMessage,
   execution_host::{self, KeptValues},
-  executor::{FailedMessage, SharedTables},
+  executor::{FailedMessage, Leftover, SharedTables},
   message::{Envelope, Message},
   sync::Arc,
 };
@@ -61,9 +61,11 @@ use fraktor_actor_port::PanicPayload;
 mod tests;
 
 /// The five user-holding fields taken out of an [`ActorCell`] for termination
-/// drop (`behavior`, `stack`, `local.props`, `local.stash`, `failed_message`).
+/// drop (`behavior`, `stack`, `local.props`, `local.stash`, `failed_message`). The
+/// failed message comes with the system messages that the cell has set aside, and
+/// both are taken apart, because one failure may hold several errors.
 pub(crate) type TerminationValues =
-  (Option<Box<dyn Actor>>, BehaviorStack, Props, KeptValues<(u64, Envelope)>, Option<FailedMessage>);
+  (Option<Box<dyn Actor>>, BehaviorStack, Props, KeptValues<(u64, Envelope)>, KeptValues<Leftover>);
 
 /// A reply to send to `reply_to` after the actor it was registered on stops.
 pub(crate) struct DeferredReply {
@@ -73,7 +75,7 @@ pub(crate) struct DeferredReply {
 
 /// What an incarnation leaves behind: the failures that it recorded for its
 /// children, and its stash.
-pub(crate) type EndedIncarnation = (KeptValues<(ActorRef, FailureCause)>, KeptValues<(u64, Envelope)>);
+pub(crate) type EndedIncarnation = (KeptValues<Leftover>, KeptValues<(u64, Envelope)>);
 
 /// The per-actor mutable state lent to [`ActorContext`] while a message or
 /// lifecycle hook runs.
@@ -124,10 +126,11 @@ impl CellLocalState {
     list.iter().position(|(recorded, _)| recorded == child).map(|idx| list.swap_remove(idx).1)
   }
 
-  /// Takes the recorded failures of the children out.
+  /// Takes the recorded failures of the children out, and apart.
   #[must_use = "the drop of a failure is code of the user"]
-  pub(crate) fn take_child_failures(&mut self) -> KeptValues<(ActorRef, FailureCause)> {
-    KeptValues::new(self.child_failures.take().map(|failures| *failures).unwrap_or_default())
+  pub(crate) fn take_child_failures(&mut self) -> KeptValues<Leftover> {
+    let failures = self.child_failures.take().map(|failures| *failures).unwrap_or_default();
+    KeptValues::new(failures.into_iter().flat_map(|(child, cause)| Leftover::of_recorded(child, cause)).collect())
   }
 
   /// Takes the stash out.
@@ -731,7 +734,8 @@ impl ActorCell {
   }
 
   /// Takes all five user-holding fields out of the cell for termination drop
-  /// (`behavior`, `stack`, `local.props`, `local.stash`, `failed_message`) and
+  /// (`behavior`, `stack`, `local.props`, `local.stash`, `failed_message`), with
+  /// the system messages that it has set aside, and
   /// resets the state of the incarnation. The timers and the failures that the
   /// actor recorded for its children go here when the caller has left them, and
   /// nobody hears of a panic of theirs.
@@ -744,8 +748,10 @@ impl ActorCell {
     let behavior = self.behavior.take();
     let stack = self.take_stack();
     let props = mem::replace(&mut self.local.props, Props::empty());
-    let failed_message = self.failed_message.take();
-    (behavior, stack, props, stash, failed_message)
+    let failed = self.failed_message.take().map(Leftover::of_message);
+    let set_aside = mem::take(&mut self.system_stash).into_iter().map(Leftover::of_system);
+    let failures = KeptValues::new(failed.into_iter().chain(set_aside).flatten().collect());
+    (behavior, stack, props, stash, failures)
   }
 
   /// Drops all five user-holding fields for termination (`behavior`, `stack`,
@@ -757,12 +763,12 @@ impl ActorCell {
   /// remaining fields or prevent parent notification.
   pub(crate) fn clear_for_termination(&mut self) {
     execution_host::ignore_unwind(|| drop(mem::take(&mut self.local.discarded)));
-    let (behavior, stack, props, stash, failed_message) = self.take_termination_values();
+    let (behavior, stack, props, stash, failures) = self.take_termination_values();
     execution_host::ignore_unwind(|| drop(behavior));
     execution_host::ignore_unwind(|| drop(stack));
     execution_host::ignore_unwind(|| drop(props));
     execution_host::ignore_unwind(|| drop(stash));
-    execution_host::ignore_unwind(|| drop(failed_message));
+    drop(failures);
   }
 
   /// Returns whether a restart of this cell failed in its recipe or in

@@ -29,7 +29,9 @@ use super::{ChildRecord, ChildStats, ChildrenState, ReserveError, ReservedName, 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{ActorRef, UidSelector};
 use crate::kernel::actor::supervision::SupervisorStrategy;
+use crate::kernel::execution_host::KeptValues;
 use crate::kernel::executor::child_names::ChildNames;
+use crate::kernel::executor::Leftover;
 use crate::kernel::sync::{Arc, LockCell};
 
 #[cfg(test)]
@@ -48,9 +50,9 @@ pub(in super::super) type TerminatedChildRemoval =
 
 /// Values of a terminated parent that callers drop only after child teardown or
 /// handoff completes (#2895): its own strategy, the spawn strategies of its
-/// leftover children, and its pending wait reason. The own strategy stays out of
-/// the vector, so the end of an actor without such children allocates nothing.
-pub(in super::super) type DeferredDrops = (Option<SupervisorStrategy>, Vec<SupervisorStrategy>, Option<WaitReason>);
+/// leftover children, and what its pending wait reason leaves behind. The own strategy
+/// stays out of the vector, so the end of an actor without such children allocates nothing.
+pub(in super::super) type DeferredDrops = (Option<SupervisorStrategy>, Vec<SupervisorStrategy>, KeptValues<Leftover>);
 
 /// Result of [`ChildrenHub::clear_on_terminate`]: detached installed children,
 /// detached function references, and the values to drop last.
@@ -241,9 +243,12 @@ impl ChildrenHub {
   }
 
   /// Partitions installed children into started and unstarted, records started
-  /// children as dying with `reason`, drops any displaced wait reason outside
-  /// the lock, and returns `(started, unstarted)`.
-  pub(in super::super) fn begin_stop_children(&self, reason: WaitReason) -> (Vec<ActorRef>, Vec<ActorRef>) {
+  /// children as dying with `reason`, and returns `(started, unstarted, displaced)`.
+  /// The caller drops what the displaced wait reason leaves behind outside the lock.
+  pub(in super::super) fn begin_stop_children(
+    &self,
+    reason: WaitReason,
+  ) -> (Vec<ActorRef>, Vec<ActorRef>, KeptValues<Leftover>) {
     let (started, unstarted, displaced) = self.state.with(|state| {
       let installed = state.installed_children_list();
       let mut started = Vec::with_capacity(installed.len());
@@ -262,16 +267,14 @@ impl ChildrenHub {
       let displaced = state.wait_for_children(reason, &started);
       (started, unstarted, displaced)
     });
-    drop(displaced);
-    (started, unstarted)
+    (started, unstarted, Leftover::of_wait(displaced))
   }
 
-  /// Transitions to `reason` if any child is currently marked dying, dropping
-  /// any displaced wait reason outside the lock.
-  pub(in super::super) fn wait_if_dying(&self, reason: WaitReason) -> bool {
+  /// Transitions to `reason` if any child is currently marked dying, and returns whether it
+  /// does, with what the displaced or unused wait reason leaves behind.
+  pub(in super::super) fn wait_if_dying(&self, reason: WaitReason) -> (bool, KeptValues<Leftover>) {
     let (waits, displaced) = self.state.with(|state| state.wait_if_dying(reason));
-    drop(displaced);
-    waits
+    (waits, Leftover::of_wait(displaced))
   }
 
   fn detach_leftover_children(stats: Vec<ChildStats>) -> Vec<ActorRef> {
@@ -453,7 +456,7 @@ impl ChildrenHub {
         }
       }
     }
-    (children, function_refs, (strategy, spawn_strategies, waiting))
+    (children, function_refs, (strategy, spawn_strategies, Leftover::of_wait(waiting)))
   }
 
   /// Replaces this parent's strategy without checking `terminated` (for
