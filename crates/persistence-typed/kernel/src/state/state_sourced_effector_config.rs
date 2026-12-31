@@ -12,14 +12,14 @@
 use alloc::{string::String, sync::Arc};
 use core::{num::NonZeroU64, time::Duration};
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
 use fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy;
 use fraktor_persistence_kernel::extension::DurableStateStoreSettings;
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed_domain::{effector::TypedStashOverflowStrategy, identity::PersistenceId};
 
 use super::StateEffectorSignal;
-use crate::{PersistenceConfig, SnapshotAdapter};
+use crate::{internal::UserValue, PersistenceConfig, SnapshotAdapter};
 
 type InitialState<S> = Arc<dyn Fn() -> S + Send + Sync>;
 /// The last argument is the last revision.
@@ -30,17 +30,19 @@ type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 ///
 /// The state only has to be `Send`. The aggregate owns it, and lends it to a callback for as long as
 /// the callback runs.
+///
+/// The last owner drops each closure and the adapter by itself, and keeps a panic of the drop inside.
 pub struct StateSourcedEffectorConfig<S> {
   pub(crate) persistence: PersistenceConfig,
-  pub(super) initial_state: InitialState<S>,
+  pub(super) initial_state: UserValue<InitialState<S>>,
   pub(super) store_plugin_id: Option<PersistencePluginId>,
-  pub(super) store_plugin_config: Option<DurableStateStoreSettings>,
-  pub(crate) snapshot_adapter: Arc<dyn SnapshotAdapter<S>>,
+  pub(super) store_plugin_config: DropOneByOne<Option<DurableStateStoreSettings>>,
+  pub(crate) snapshot_adapter: UserValue<Arc<dyn SnapshotAdapter<S>>>,
   pub(super) tag: String,
   pub(super) recovery_timeout: Option<Duration>,
   pub(super) on_persist_failure: Option<BackoffSupervisorStrategy>,
-  pub(crate) signal_handler: Option<SignalHandler<S>>,
-  pub(super) clock: Clock,
+  pub(crate) signal_handler: DropOneByOne<Option<SignalHandler<S>>>,
+  pub(super) clock: UserValue<Clock>,
 }
 
 impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
@@ -60,21 +62,24 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
     initial_state: impl Fn() -> S + Send + Sync + 'static,
     snapshot_adapter: impl SnapshotAdapter<S>,
   ) -> Self {
+    // They come before the check of the ID, whose panic would drop them.
+    let initial_state: UserValue<InitialState<S>> = UserValue::new(Arc::new(initial_state));
+    let snapshot_adapter: UserValue<Arc<dyn SnapshotAdapter<S>>> = UserValue::new(Arc::new(snapshot_adapter));
     let Ok(persistence_id) = PersistenceId::of_unique_id(persistence_id) else {
       panic!("persistenceId must not be empty");
     };
     let persistence_id = String::from(persistence_id);
     Self {
       persistence: PersistenceConfig::typed(persistence_id),
-      initial_state: Arc::new(initial_state),
+      initial_state,
       store_plugin_id: None,
-      store_plugin_config: None,
-      snapshot_adapter: Arc::new(snapshot_adapter),
+      store_plugin_config: DropOneByOne(None),
+      snapshot_adapter,
       tag: String::new(),
       recovery_timeout: None,
       on_persist_failure: None,
-      signal_handler: None,
-      clock: Arc::new(|| 0),
+      signal_handler: DropOneByOne(None),
+      clock: UserValue::new(Arc::new(|| 0)),
     }
   }
 
@@ -134,7 +139,7 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
     mut self,
     handler: impl Fn(&S, &StateEffectorSignal) -> Result<bool, ActorError> + Send + Sync + 'static,
   ) -> Self {
-    self.signal_handler = Some(Arc::new(move |state, signal, _| handler(state, signal)));
+    self.signal_handler = DropOneByOne(Some(Arc::new(move |state, signal, _| handler(state, signal))));
     self
   }
 
@@ -156,7 +161,7 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
   /// store. The default store cannot be given here.
   #[must_use]
   pub fn with_durable_state_store_plugin_config(mut self, settings: DurableStateStoreSettings) -> Self {
-    self.store_plugin_config = Some(settings);
+    self.store_plugin_config = DropOneByOne(Some(settings));
     self
   }
 
@@ -164,7 +169,7 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
   /// Without one the timestamp is `0`.
   #[must_use]
   pub fn with_clock(mut self, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
-    self.clock = Arc::new(clock);
+    self.clock = UserValue::new(Arc::new(clock));
     self
   }
 }

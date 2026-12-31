@@ -29,7 +29,11 @@ use super::{
   internal::{begin_write, request_recovery_permit, PendingWrite, StateCell, StateHost},
   DurableStateStoreError, StateSourcedEffectorConfig,
 };
-use crate::{behavior::UserStash, internal::SharedStash, EffectorError};
+use crate::{
+  behavior::UserStash,
+  internal::{SharedStash, UserValue},
+  EffectorError,
+};
 
 /// Stores the state of an aggregate that runs Apache Pekko v2.0.0's durable state behaviors
 /// (`RequestingRecoveryPermit` -> `Recovering` -> `Running`).
@@ -86,7 +90,10 @@ where
   where
     F: Fn(&mut dyn ActorContext<M>, &S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static,
   {
-    let on_recovered = Arc::new(on_recovered);
+    // It drops by itself, like each value of `config`.
+    let on_recovered = UserValue::new(on_recovered);
+    let on_recovered =
+      Arc::new(move |ctx: &mut dyn ActorContext<M>, state: &S, effector: Self| on_recovered(ctx, state, effector));
     Behaviors::setup(move |_: &mut dyn ActorContext<M>| {
       let capacity = config.persistence.stash_capacity.map_or(u64::MAX, NonZeroU64::get);
       let stash = Arc::new(SharedStash::new(capacity).with_user_stash(user_stash.clone()));
