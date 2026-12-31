@@ -300,7 +300,7 @@ Column definitions:
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
-| `crates/actor/kernel/src/kernel/actor/actor_context.rs:73` | `ActorContext`, `RunningRestore` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/actor/kernel/src/kernel/actor/actor_context.rs:73` | `ActorContext` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/error/actor_creation_error.rs:39` | `ActorCreationError` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `configuration_error` |
 | `crates/actor/kernel/src/kernel/actor/actor_identity.rs:28` | `ActorIdentity` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
 | `crates/actor/kernel/src/kernel/actor/error/actor_killed_error.rs:27` | `ActorKilledError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
@@ -314,7 +314,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/address.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/all_dead_letters.rs:28` | `AllDeadLetters` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/any_dead_letter.rs:32` | `AnyDeadLetter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
-| `crates/actor/kernel/src/kernel/actor/behavior_stack.rs:32` | `Frame`, `Running`, `BehaviorStack` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
+| `crates/actor/kernel/src/kernel/actor/behavior_stack.rs:32` | `Frame`, `Running`, `BehaviorStack`, `RunningRestore` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/error/configuration_error.rs:37` | `ConfigurationError` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `error_cause` |
 | `crates/actor/kernel/src/kernel/actor/fsm/current_state.rs:25` | `CurrentState` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
 | `crates/actor/kernel/src/kernel/routing/router_config/custom_router_config.rs:31` | `CustomRouterConfig` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, trait definition (extension point / port) |
