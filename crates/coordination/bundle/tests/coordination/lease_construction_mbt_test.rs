@@ -14,13 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! `quint-connect` replay of `specs/boundary/lease_construction_boundary.qnt` (#884).
+//! `quint-connect` replay of `specs/boundary/lease_construction_boundary.qnt` (#884, #3985).
 //!
 //! Each caller has a thread and calls the real provider. A thread whose lookup has ended does the next
 //! one, so the caller of a maker that panicked asks again. The implementation of the
 //! lease stops until the replay tells it how to go on, so the replay stands inside a lookup that has
-//! not ended. The signals of the execution host tell when a caller has fallen asleep behind the one
-//! that makes the lease, so no step waits for time to pass.
+//! not ended. A subscriber of the errors runs on the thread that logs and stops in the same way, so the
+//! replay also stands inside the `log.error` of a lookup that has failed. The signals of the execution
+//! host tell when a caller has fallen asleep behind the one that makes the lease, so no step waits for
+//! time to pass.
 
 use std::{
   cell::RefCell,
@@ -33,7 +35,10 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_system::WeakActorSystem, logging::Error},
+  event::EventClass,
+};
 use fraktor_coordination::lease::{
   config::{CoordinationSetup, LeaseConfig},
   provider::{LeaseProvider, LeaseProviderError},
@@ -61,12 +66,13 @@ fn patience() -> Duration {
   Duration::from_secs(30).mul_f64(factor.filter(|factor| factor.is_finite()).map_or(1.0, |factor| factor.max(1.0)))
 }
 
-/// What the replay tells the implementation that makes the lease.
+/// What the replay tells the implementation that makes the lease, or the subscriber of the error.
 #[derive(Clone, Copy, Debug)]
 enum Order {
   AskAgain,
   Make,
   Fail,
+  FinishLogging,
   Panic,
 }
 
@@ -78,6 +84,8 @@ enum Place {
   Asleep,
   /// Its implementation waits for an order.
   Making,
+  /// Its lookup has failed, and the subscriber of the error waits for an order.
+  Logging,
   /// Its lookup has ended.
   Idle,
 }
@@ -93,6 +101,7 @@ struct Scene {
   begun: usize,
   refused: usize,
   leases: Vec<Arc<dyn Lease>>,
+  logged: usize,
   failed: usize,
   unwound: usize,
 }
@@ -107,12 +116,14 @@ impl Scene {
     let made = instances.filter(|(at, lease)| !self.leases[..*at].iter().any(|other| Arc::ptr_eq(other, lease)));
     Shown {
       making: self.count(Place::Making),
+      logging: self.count(Place::Logging),
       waiting: self.count(Place::Asleep),
       refused: self.refused,
       asked: self.asked,
       begun: self.begun,
       made: made.count(),
       found: self.leases.len(),
+      logged: self.logged,
       failed: self.failed,
       unwound: self.unwound,
     }
@@ -146,8 +157,9 @@ impl Stage {
     scene
   }
 
-  fn next_order(&self) -> Order {
-    self.go_to(Place::Making);
+  /// Waits in `place` for the next order.
+  fn next_order(&self, place: Place) -> Order {
+    self.go_to(place);
     let scene = self.scene.lock().expect("stage");
     let idle = |scene: &mut Scene| scene.order.is_none() && !scene.closing;
     let mut scene = self.changed.wait_while(scene, idle).expect("stage");
@@ -158,29 +170,44 @@ impl Stage {
     order
   }
 
+  /// Looks the lease up on the thread that makes it.
+  fn ask_again(&self, system: &WeakActorSystem) {
+    let provider = LeaseProvider::get(system).expect("the provider");
+    if matches!(look_up(&provider), Err(LeaseProviderError::RecursiveLookup)) {
+      self.change(|scene| scene.refused += 1);
+    }
+  }
+
   /// The implementation of the lease.
   fn make_lease(&self, settings: LeaseSettings, system: &WeakActorSystem) -> Result<Arc<dyn Lease>, LeaseError> {
     self.change(|scene| scene.begun += 1);
     loop {
-      match self.next_order() {
-        | Order::AskAgain => {
-          let provider = LeaseProvider::get(system).expect("the provider");
-          let again = provider.get_lease(settings.lease_name(), CONFIG_PATH, settings.owner_name());
-          if matches!(again, Err(LeaseProviderError::RecursiveLookup)) {
-            self.change(|scene| scene.refused += 1);
-          }
-        },
+      match self.next_order(Place::Making) {
+        | Order::AskAgain => self.ask_again(system),
         | Order::Make => return Ok(Arc::new(ResourceLease::new(settings, Resource::default()))),
-        | Order::Fail => return Err(LeaseError::Failed("the lease resource is down".to_owned())),
+        | Order::Fail | Order::FinishLogging => {
+          return Err(LeaseError::Failed("the lease resource is down".to_owned()));
+        },
         // Unwinds as a panic does, and prints no message.
         | Order::Panic => resume_unwind(Box::new("the implementation panics")),
       }
     }
   }
 
+  /// The subscriber of the error of a lookup.
+  fn log_error(&self, system: &WeakActorSystem) {
+    loop {
+      match self.next_order(Place::Logging) {
+        | Order::AskAgain => self.ask_again(system),
+        | Order::Make | Order::Fail | Order::FinishLogging => return self.change(|scene| scene.logged += 1),
+        | Order::Panic => resume_unwind(Box::new("the subscriber panics")),
+      }
+    }
+  }
+
   /// One lookup, from the call to its end.
-  fn look_up(&self, provider: &LeaseProvider) {
-    let answer = catch_unwind(AssertUnwindSafe(|| provider.get_lease("a", CONFIG_PATH, "owner1")));
+  fn play_lookup(&self, provider: &LeaseProvider) {
+    let answer = catch_unwind(AssertUnwindSafe(|| look_up(provider)));
     self.change(|scene| {
       match answer {
         | Ok(Ok(lease)) => scene.leases.push(lease),
@@ -200,6 +227,10 @@ impl Stage {
     let idle = |scene: &mut Scene| !scene.closing && scene.callers.get(&thread::current().id()) == Some(&Place::Idle);
     !self.changed.wait_while(scene, idle).expect("stage").closing
   }
+}
+
+fn look_up(provider: &LeaseProvider) -> Result<Arc<dyn Lease>, LeaseProviderError> {
+  provider.get_lease("a", CONFIG_PATH, "owner1")
 }
 
 /// Moves the thread of a lookup when it falls asleep or is woken.
@@ -232,7 +263,10 @@ impl Real {
     let setup = CoordinationSetup::new()
       .with_implementation("Staged", move |settings, system| implementation.make_lease(settings, system))
       .with_lease_config(CONFIG_PATH, LeaseConfig::new().with_lease_class("Staged"));
-    let system = TestSystem::new(setup);
+    let mut system = TestSystem::new(setup);
+    let (logging, weak) = (Arc::clone(&stage), system.system.downgrade());
+    let subscriber = system.system.function_ref("stops-the-log", move |_, _| logging.log_error(&weak));
+    assert!(system.system.event_stream().subscribe(Some(subscriber), EventClass::of::<Error>()), "it is new");
     let provider = LeaseProvider::get(&system.system.downgrade()).expect("the provider");
     Self { provider, stage, named_by, threads: Vec::new(), _system: system }
   }
@@ -252,9 +286,9 @@ impl Real {
       name_this_thread_by(named_by);
       let sleeper = Sleeper { stage: Arc::clone(&stage), thread: thread::current().id() };
       watch_this_thread(Arc::new(sleeper));
-      stage.look_up(&provider);
+      stage.play_lookup(&provider);
       while stage.next_lookup() {
-        stage.look_up(&provider);
+        stage.play_lookup(&provider);
       }
     });
     // The thread may be further already, and then its own entry stands.
@@ -296,6 +330,7 @@ struct Seen {
   begun: usize,
   made: usize,
   found: usize,
+  logged: usize,
   failed: usize,
   unwound: usize,
 }
@@ -305,6 +340,7 @@ struct Seen {
 enum Phase {
   Vacant,
   Making,
+  Logging,
   WaitsForItself,
   Made,
 }
@@ -342,24 +378,30 @@ struct Model {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(from = "Model")]
 struct Shown {
+  /// The lookups inside the implementation.
   making: usize,
+  /// The lookups that log their error.
+  logging: usize,
   waiting: usize,
   refused: usize,
   asked: usize,
   begun: usize,
   made: usize,
   found: usize,
+  logged: usize,
   failed: usize,
   unwound: usize,
 }
 
 impl From<Model> for Shown {
   fn from(Model { phase, waiting, refused, seen }: Model) -> Self {
-    let Seen { asked, begun, made, found, failed, unwound } = seen;
-    let making = usize::from(phase == Phase::Making);
+    let Seen { asked, begun, made, found, logged, failed, unwound } = seen;
+    let logging = usize::from(phase == Phase::Logging);
+    let asleep = usize::from(phase == Phase::WaitsForItself);
+    let making = begun - made - failed - unwound - logging - asleep;
     // A maker that waits for itself sleeps as every other caller does.
-    let waiting = waiting + usize::from(phase == Phase::WaitsForItself);
-    Self { making, waiting, refused, asked, begun, made, found, failed, unwound }
+    let waiting = waiting + asleep;
+    Self { making, logging, waiting, refused, asked, begun, made, found, logged, failed, unwound }
   }
 }
 
@@ -368,12 +410,14 @@ impl Shown {
   fn differences(&self, other: &Self) -> BTreeSet<&'static str> {
     [
       ("making", self.making != other.making),
+      ("logging", self.logging != other.logging),
       ("waiting", self.waiting != other.waiting),
       ("refused", self.refused != other.refused),
       ("asked", self.asked != other.asked),
       ("begun", self.begun != other.begun),
       ("made", self.made != other.made),
       ("found", self.found != other.found),
+      ("logged", self.logged != other.logged),
       ("failed", self.failed != other.failed),
       ("unwound", self.unwound != other.unwound),
     ]
@@ -456,8 +500,11 @@ impl ReplayDriver {
       | "ask" | "mutantRefusalFreesKey" | "mutantPanicKeepsKey" | "mutantUnnamedCallerIsRefused" => self.real.ask(),
       | "askAgainInside" | "askAgainUnnamed" | "mutantBoundaryNameIsIgnored" => self.real.order(Order::AskAgain),
       | "makeLease" | "mutantSleepsAfterLease" => self.real.order(Order::Make),
-      | "failToMake" | "mutantSleepsAfterFailure" => self.real.order(Order::Fail),
-      | "unwindMaker" | "mutantSleepsAfterPanic" => self.real.order(Order::Panic),
+      | "failToMake" | "mutantLogsAfterRelease" => self.real.order(Order::Fail),
+      | "finishLogging" | "mutantSleepsAfterFailure" => self.real.order(Order::FinishLogging),
+      | "unwindMaker" | "unwindLogger" | "mutantSleepsAfterPanic" | "mutantSleepsAfterLogPanic" => {
+        self.real.order(Order::Panic);
+      },
       | "rest" => {},
       | other => panic!("unexpected Quint action: {other}"),
     }
@@ -466,9 +513,12 @@ impl ReplayDriver {
 
   /// Names what the callers were doing when `action` was taken.
   fn situation(&self, action: &str) -> String {
-    let Shown { making, waiting, made, .. } = self.shown;
+    let Shown { making, logging, waiting, made, .. } = self.shown;
     let named_by = self.real.named_by;
     let refused = if self.refused_now { " after a refusal" } else { "" };
+    if logging == 1 {
+      return format!("{action}, an error is being logged, {waiting} waiting{refused}");
+    }
     match (making, made) {
       | (1, _) if matches!((action, named_by), ("ask", NamedBy::Nobody) | ("askAgainInside", NamedBy::Boundary)) => {
         format!("{action}, named by {named_by:?}, {waiting} waiting{refused}")
@@ -499,8 +549,8 @@ impl ReplayDriver {
       let situation = self.situation(action);
       self.trail.borrow_mut().situations.insert(situation);
       self.play(action);
-      self.unwound_last = action == "unwindMaker";
-      self.refused_now = action == "askAgainInside" || (self.refused_now && action == "ask");
+      self.unwound_last = matches!(action, "unwindMaker" | "unwindLogger");
+      self.refused_now = action == "askAgainInside" || (self.refused_now && matches!(action, "ask" | "failToMake"));
     }
   }
 
@@ -531,7 +581,24 @@ impl State<ReplayDriver> for Observed {
   }
 }
 
-fn replay(step: &str, max_samples: usize, max_steps: usize) -> Trail {
+/// Where the walks come from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Walks {
+  Live,
+  Cached,
+}
+
+impl Walks {
+  fn of_the_run() -> Self {
+    if cached_walks::is_requested() {
+      Self::Cached
+    } else {
+      Self::Live
+    }
+  }
+}
+
+fn replay(walks: Walks, step: &str, max_samples: usize, max_steps: usize) -> Trail {
   let trail = Rc::new(RefCell::new(Trail::default()));
   let driver = ReplayDriver {
     real: Real::new(NamedBy::Host),
@@ -552,7 +619,7 @@ fn replay(step: &str, max_samples: usize, max_steps: usize) -> Trail {
       seed: SEED.to_owned(),
     },
   };
-  if cached_walks::is_requested() {
+  if walks == Walks::Cached {
     driver.replay_cached(step);
   } else {
     run_test(driver, config).unwrap_or_else(|error| panic!("{step} replay failed: {error:#}"));
@@ -560,10 +627,8 @@ fn replay(step: &str, max_samples: usize, max_steps: usize) -> Trail {
   Rc::into_inner(trail).expect("replay finished").into_inner()
 }
 
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn lease_construction_matches_quint() {
-  let trail = replay("step", 120, 14);
+fn assert_matches_the_model(walks: Walks) {
+  let trail = replay(walks, "step", 200, 14);
   assert!(trail.divergences.is_empty(), "the real provider left the model: {:#?}", trail.divergences);
   let needed = [
     "ask, nobody makes it",
@@ -576,6 +641,17 @@ fn lease_construction_matches_quint() {
     "failToMake, 0 waiting",
     "failToMake, 2 waiting",
     "failToMake, 2 waiting after a refusal",
+    "ask, an error is being logged, 0 waiting",
+    "ask, an error is being logged, 1 waiting",
+    "askAgainInside, an error is being logged, 0 waiting",
+    "askAgainInside, an error is being logged, 2 waiting",
+    "askAgainUnnamed, an error is being logged, 0 waiting",
+    "askAgainUnnamed, an error is being logged, 2 waiting",
+    "finishLogging, an error is being logged, 0 waiting",
+    "finishLogging, an error is being logged, 2 waiting",
+    "finishLogging, an error is being logged, 2 waiting after a refusal",
+    "unwindLogger, an error is being logged, 0 waiting",
+    "unwindLogger, an error is being logged, 2 waiting",
     "askAgainInside, 2 waiting",
     "askAgainInside, named by Boundary, 2 waiting",
     "ask, named by Nobody, 1 waiting",
@@ -590,22 +666,21 @@ fn lease_construction_matches_quint() {
   assert!(missing.is_empty(), "the walks do not show {missing:?}, only {:#?}", trail.situations);
 }
 
-// Negative controls: the real provider leaves each broken model at its own action, in the named
-// fields.
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn lease_construction_rejects_each_mutant() {
-  let mutants: [(&str, &[&str]); 7] = [
-    ("RefusalFreesKey", &["begun", "waiting"]),
+/// Asserts that the real provider leaves each broken model at its own action, in the named fields.
+fn assert_rejects_each_mutant(walks: Walks) {
+  let mutants: [(&str, &[&str]); 9] = [
+    ("RefusalFreesKey", &["begun", "making", "waiting"]),
     ("SleepsAfterLease", &["found", "waiting"]),
+    ("LogsAfterRelease", &["begun", "making", "waiting"]),
     ("SleepsAfterFailure", &["begun", "making", "waiting"]),
+    ("SleepsAfterLogPanic", &["begun", "making", "waiting"]),
     ("SleepsAfterPanic", &["begun", "making", "waiting"]),
     ("PanicKeepsKey", &["begun", "making", "waiting"]),
     ("BoundaryNameIsIgnored", &["refused", "waiting"]),
     ("UnnamedCallerIsRefused", &["refused", "waiting"]),
   ];
   for (name, fields) in mutants {
-    let trail = replay(&format!("mutantStep{name}"), 10, 8);
+    let trail = replay(walks, &format!("mutantStep{name}"), 20, 8);
     let found: BTreeSet<_> = trail
       .divergences
       .into_iter()
@@ -618,4 +693,26 @@ fn lease_construction_rejects_each_mutant() {
     let expected = BTreeSet::from([(format!("mutant{name}"), fields.iter().copied().collect())]);
     assert_eq!(found, expected, "mutant{name} diverges at its own action, in its own fields only");
   }
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn lease_construction_matches_quint() {
+  assert_matches_the_model(Walks::of_the_run());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn lease_construction_rejects_each_mutant() {
+  assert_rejects_each_mutant(Walks::of_the_run());
+}
+
+#[test]
+fn lease_construction_matches_cached_walks() {
+  assert_matches_the_model(Walks::Cached);
+}
+
+#[test]
+fn lease_construction_rejects_each_cached_mutant() {
+  assert_rejects_each_mutant(Walks::Cached);
 }

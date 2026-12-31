@@ -1,0 +1,18 @@
+{
+  "issue": 3985,
+  "behavior": "LeaseProvider::get_lease logs why a lease could not be made while it still has the key. So no other caller makes the lease before the error is published, a subscriber of the error that runs on the thread that logs is refused the lease, and its panic frees the key",
+  "spec": "crates/coordination/bundle/specs/boundary/lease_construction_boundary.qnt",
+  "module": "lease_construction_boundary",
+  "run": "errorIsLoggedBeforeTheNextMakerTest",
+  "replay": "coordination-lease-construction",
+  "evidence": {
+    "operation": "Hold the subscriber of the error of a failed lookup, look the same lease up on two other threads, and then let the subscriber return",
+    "observation": "Both threads sleep while the error is being logged, and the implementation runs again only after the subscriber has returned",
+    "pending": {
+      "quint": "Locally, quint typecheck and the 18 runs of quint test pass, and the invariant holds in 5,000 random walks of 15 steps; no CI run is recorded yet",
+      "reach": "Locally, lease_construction_matches_cached_walks passes at time factors 1 and 3. Its 200 walks look the lease up, end the log, and let the subscriber panic while up to two callers wait; no CI run is recorded yet",
+      "rust": "Locally, lease_construction_rejects_each_cached_mutant stops at mutantLogsAfterRelease and at mutantSleepsAfterLogPanic, both on the fields begun, making and waiting; no CI run is recorded yet",
+      "before_fix": "Locally, with the log after the release of the key, lease_construction_matches_cached_walks fails while the error is being logged. At failToMake with a caller that waits, and at ask and askAgainUnnamed, a second lookup is inside the implementation (making 1 instead of 0, begun one more, waiting one less). At askAgainInside the subscriber is not refused and makes the lease (begun, logging, making and refused differ); no CI run is recorded"
+    }
+  }
+}
