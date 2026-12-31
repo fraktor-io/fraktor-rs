@@ -93,6 +93,7 @@ mod ask_start_deadline_test;
 mod ask_type_names;
 mod async_dns_resolver_spec;
 mod async_serialize_spec;
+mod attached_start_order_test;
 mod auto_receive_debug_test;
 mod backoff_on_restart_supervisor_spec;
 mod backoff_supervisor_spec;
