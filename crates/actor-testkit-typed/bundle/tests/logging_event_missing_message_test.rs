@@ -14,7 +14,6 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_actor_domain::event::LoggedCause;
 use fraktor_actor_kernel::kernel::actor::logging::{
   empty_mdc, Debug, Error, Info, LogEvent, LogLevel as KernelLogLevel, Mdc, Warning,
 };
@@ -30,7 +29,6 @@ struct Event {
   message: Option<&'static str>,
   cause_name: Option<&'static str>,
   cause_message: Option<&'static str>,
-  is_no_cause: bool,
   mdc: Mdc,
 }
 
@@ -41,13 +39,7 @@ impl Event {
     cause_name: Option<&'static str>,
     cause_message: Option<&'static str>,
   ) -> Self {
-    Self { level, message, cause_name, cause_message, is_no_cause: false, mdc: empty_mdc() }
-  }
-
-  /// An event whose cause is `Error.NoCause`, with a message that only a
-  /// hand-made event can give it.
-  fn with_no_cause(level: KernelLogLevel, cause_message: &'static str) -> Self {
-    Self { is_no_cause: true, ..Self::new(level, None, None, Some(cause_message)) }
+    Self { level, message, cause_name, cause_message, mdc: empty_mdc() }
   }
 }
 
@@ -70,14 +62,6 @@ impl LogEvent for Event {
 
   fn mdc(&self) -> &Mdc {
     &self.mdc
-  }
-
-  fn logged_cause(&self) -> LoggedCause {
-    match (self.is_no_cause, self.cause_name) {
-      | (true, _) => LoggedCause::NoCause,
-      | (false, None) => LoggedCause::Absent,
-      | (false, Some(_)) => LoggedCause::Real,
-    }
   }
 
   fn cause_name(&self) -> Option<&str> {
@@ -108,11 +92,13 @@ fn an_error_or_a_warning_without_a_message_takes_its_cause_message_or_stays_miss
     assert_eq!(converted(level, Some("IllegalStateException"), None).message(), None, "{level:?}");
     assert_eq!(converted(level, None, None).message(), None, "{level:?}");
   }
-  // Only an error leaves out Error.NoCause; a warning's cause is its own
-  // (Slf4jLogger.scala:96-116).
-  let no_cause = |level, message| LoggingEvent::from_log_event(&Event::with_no_cause(level, message));
-  assert_eq!(no_cause(KernelLogLevel::Error, "ignored").message(), None);
-  assert_eq!(no_cause(KernelLogLevel::Warning, "kept").message(), Some("kept"));
+  // Error.NoCause, which `Error::new` records, gives an error no message, and
+  // neither does the message of a cause that the event does not have. A warning
+  // keeps any cause, whatever it is called (Slf4jLogger.scala:96-116).
+  let no_cause = Error::new(SOURCE.to_owned(), 0, "x").without_message();
+  assert_eq!(LoggingEvent::from_log_event(&no_cause).message(), None);
+  assert_eq!(converted(KernelLogLevel::Error, None, Some("ignored")).message(), None);
+  assert_eq!(converted(KernelLogLevel::Warning, Some("NoCause"), Some("kept")).message(), Some("kept"));
   let kept = LoggingEvent::from_log_event(&Event::new(KernelLogLevel::Error, Some(""), Some("X"), Some("boom")));
   assert_eq!(kept.message(), Some(""), "an empty message is the event's own");
 }
