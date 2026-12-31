@@ -42,7 +42,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, StreamAttributes, SubscriptionTimeoutMode},
   boundary::ActorOutputBoundary,
   dsl::{Sink, Source},
-  error::{AbruptTerminationError, MaterializerError, StreamError},
+  error::{AbruptStageTerminationError, AbruptTerminationError, MaterializerError, StreamError},
   graph_ops::{junction::Concat, GraphFragment},
   materializer::{StreamMaterializer, SystemMaterializerId},
   operators::{basic_sources_sinks::MaybeSource, sink::OnCompleteSink, MapStage},
@@ -282,7 +282,9 @@ fn terminate_if_actor_context_it_was_created_from_terminates() {
   assert!(matches!(first, Ok(Signal::Element("hello"))), "{first:?}");
   actor.tell(PoisonPill, actor.no_sender());
   match probe.recv_timeout(within) {
-    | Ok(Signal::Done(Err(error))) => assert!(error.downcast_ref::<AbruptTerminationError>().is_some(), "{error:?}"),
+    | Ok(Signal::Done(Err(error))) => {
+      assert!(error.downcast_ref::<AbruptStageTerminationError>().is_some(), "{error:?}");
+    },
     | other => panic!("expected a failure, got {other:?}"),
   }
 }
