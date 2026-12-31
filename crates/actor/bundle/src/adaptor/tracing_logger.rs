@@ -23,7 +23,7 @@ use std::{any::type_name, collections::BTreeMap};
 use fraktor_actor_kernel::kernel::{
   actor::{
     dispatch_settings::{MailboxRequirement, MailboxSemantics},
-    logging::{Debug, Error, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitialized, Mdc, Warning},
+    logging::{Debug, Error, Info, InitializeLogger, LogEvent, LoggerInitialized, Mdc, Warning},
     supervision::ActorError,
     Actor, ActorContext,
   },
@@ -187,23 +187,23 @@ impl Actor for TracingLogger {
 
 /// Returns the text logged as the event's message.
 ///
-/// Mirrors `Slf4jLogger.receive` (Slf4jLogger.scala:94-127): a missing
-/// message of an error with a cause other than `Error.NoCause`, or of a
-/// warning with a cause, is replaced by the cause's message, and a message
-/// that is still missing is logged as `null`.
+/// Mirrors `Slf4jLogger.receive` (Slf4jLogger.scala:94-128): a missing
+/// message of an event that is logged with its cause is replaced by the
+/// cause's message, and a message that is still missing is logged as `null`.
+/// [`LogEvent::has_throwable`] tells which events are logged with their cause.
 fn message(event: &dyn LogEvent) -> &str {
-  let cause_name = match event.level() {
-    | LogLevel::Error => event.cause_name().filter(|name| *name != Error::NO_CAUSE_NAME),
-    | _ => event.cause_name(),
-  };
-  event.message().or_else(|| cause_name.and(event.cause_message())).unwrap_or("null")
+  event.message().or_else(|| event.cause_message().filter(|_| event.has_throwable())).unwrap_or("null")
 }
 
 /// Returns the cause of `event` as Pekko's SLF4J backends print a
 /// `Throwable` without its stack: `<name>: <message>`, or the name alone
 /// when the event does not carry the cause's message.
+///
+/// Mirrors which events `Slf4jLogger.receive` logs with a `Throwable`
+/// (Slf4jLogger.scala:94-128), as [`LogEvent::has_throwable`] tells. A warning
+/// keeps a cause named [`Error::NO_CAUSE_NAME`], which an error leaves out.
 fn cause(event: &dyn LogEvent) -> Option<String> {
-  let name = event.cause_name().filter(|name| *name != Error::NO_CAUSE_NAME)?;
+  let name = event.cause_name().filter(|_| event.has_throwable())?;
   Some(match event.cause_message() {
     | Some(message) => format!("{name}: {message}"),
     | None => String::from(name),
