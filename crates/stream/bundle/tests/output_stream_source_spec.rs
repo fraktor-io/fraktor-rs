@@ -54,6 +54,10 @@ const TIMEOUT: Duration = Duration::from_secs(3);
 const DEFAULT_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long `assertNoBlockedThreads` asks (`OutputStreamSourceSpec.scala:62`).
 const NO_BLOCKED_THREADS: Duration = Duration::from_secs(5);
+/// The interval of `assertNoBlockedThreads` (`OutputStreamSourceSpec.scala:62`).
+const NO_BLOCKED_THREADS_INTERVAL: Duration = Duration::from_millis(500);
+/// The write timeout of the supplementary tests whose writes run into it.
+const SHORT_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
 /// How long a write must have been waiting before a supplementary test calls it blocked.
 const BLOCKED: Duration = Duration::from_millis(200);
 
@@ -135,13 +139,15 @@ fn write_in_background(stream: OutputStream) -> Call<io::Result<()>> {
 ///
 /// The original looks for threads that are blocked in the stage. Here a thread writes until it is
 /// refused, and has to end: a stage that blocked its thread would never stop and so never refuse a
-/// write, which would then give up with `TimedOut`. Each test joins its own threads, so there is
-/// nothing that an earlier test could have left behind.
+/// write, which would then give up with `TimedOut`. A write uses up a permit once nobody asks any more,
+/// so the interval leaves some of the 16 for every attempt. Each test joins its own threads, so there
+/// is nothing that an earlier test could have left behind.
 fn assert_no_blocked_threads(stream: OutputStream) {
   let writer = Call::start(stream, |stream| loop {
     if let Err(error) = stream.write_all(&BYTES_ARRAY) {
       break error;
     }
+    thread::sleep(TestTime::dilated(NO_BLOCKED_THREADS_INTERVAL));
   });
   let (error, _stream) = writer.result_within(NO_BLOCKED_THREADS);
   assert_eq!(error.kind(), ErrorKind::Other, "the stage is gone: {error}");
@@ -262,14 +268,15 @@ fn throw_io_error_when_writing_to_the_stream_after_the_subscriber_has_cancelled_
     sink.expect_next(chunk(&BYTES_ARRAY));
     s.cancel().unwrap();
 
-    // `awaitAssert`: the cancellation reaches the stage at some later time.
+    // `awaitAssert`: the cancellation reaches the stage at some later time. Every write until then uses up
+    // one of the 16 permits, and the interval leaves one for the last attempt.
     let deadline = Instant::now() + TestTime::dilated(TIMEOUT);
     let error = loop {
       match output_stream.write_all(&BYTES_ARRAY) {
         | Err(error) => break error,
         | Ok(()) => {
           assert!(Instant::now() < deadline, "a write after the cancellation still succeeds");
-          thread::sleep(TestTime::dilated(Duration::from_millis(10)));
+          thread::sleep(TestTime::dilated(Duration::from_millis(200)));
         },
       }
     };
@@ -398,32 +405,69 @@ fn a_blocked_write_gives_up_after_the_write_timeout() {
   });
 }
 
-/// Ends a stream whose writer waits for a permit, and expects that the writer hears of it at once.
-fn a_blocked_writer_is_woken(system: &ActorSystem, end: impl FnOnce(&TestSubscriber<ByteString>, &StreamMaterializer)) {
+/// Fills a buffer of one chunk and ends the stream while a second write waits for the permit.
+///
+/// The end neither gives the permit back nor wakes the writer: `tryAcquire` runs out
+/// (`OutputStreamSourceStage.scala:53-69,85-87`, `GraphStage.scala:1342-1350`). A later write waits as long.
+fn the_end_does_not_wake_a_blocked_writer(
+  system: &ActorSystem,
+  end: impl FnOnce(&TestSubscriber<ByteString>, &StreamMaterializer),
+) {
   let materializer = second_materializer(system);
-  let (mut output_stream, probe) = run_to_probe(as_output_stream(Duration::from_secs(60)), buffer(1), &materializer);
+  let (mut output_stream, probe) = run_to_probe(as_output_stream(SHORT_WRITE_TIMEOUT), buffer(1), &materializer);
   probe.expect_subscription();
   output_stream.write_all(&BYTES_ARRAY).unwrap();
-  let blocked = write_in_background(output_stream);
+  let blocked = timed_write_in_background(output_stream);
   blocked.expect_timeout(BLOCKED);
 
   end(&probe, &materializer);
 
-  let (written, _stream) = blocked.result_within(NO_BLOCKED_THREADS);
-  assert_eq!(written.unwrap_err().kind(), ErrorKind::Other);
+  let (written, output_stream) = blocked.result_within(TIMEOUT);
+  assert_timed_out(&written);
+  let (written, _stream) = timed_write_in_background(output_stream).result_within(TIMEOUT);
+  assert_timed_out(&written);
   materializer.shutdown();
 }
 
+/// A write, and how long it lasted.
+fn timed_write_in_background(stream: OutputStream) -> Call<(io::Result<()>, Duration)> {
+  Call::start(stream, |stream| {
+    let start = Instant::now();
+    (stream.write_all(&BYTES_ARRAY), start.elapsed())
+  })
+}
+
+fn assert_timed_out((written, lasted): &(io::Result<()>, Duration)) {
+  let error = written.as_ref().unwrap_err();
+  assert_eq!(error.kind(), ErrorKind::TimedOut, "{error} after {lasted:?}");
+  assert_eq!(error.to_string(), "Timed out trying to write data to stream");
+  assert!(*lasted >= TestTime::dilated(SHORT_WRITE_TIMEOUT), "the write gave up after {lasted:?}");
+}
+
 #[test]
-fn a_cancellation_wakes_a_blocked_writer() {
+fn a_cancellation_does_not_wake_a_blocked_writer() {
   with_system(|system, _| {
-    a_blocked_writer_is_woken(system, |probe, _| {
+    the_end_does_not_wake_a_blocked_writer(system, |probe, _| {
       probe.cancel();
     });
   });
 }
 
 #[test]
-fn a_materializer_shutdown_wakes_a_blocked_writer() {
-  with_system(|system, _| a_blocked_writer_is_woken(system, |_, materializer| materializer.shutdown()));
+fn a_materializer_shutdown_does_not_wake_a_blocked_writer() {
+  with_system(|system, _| the_end_does_not_wake_a_blocked_writer(system, |_, materializer| materializer.shutdown()));
+}
+
+// A write takes its permit before it finds the stage gone, and nothing gives the permit back
+// (`OutputStreamSourceStage.scala:63,85-93`, `GraphStage.scala:1499-1503`).
+#[test]
+fn each_write_after_the_end_uses_up_a_permit() {
+  with_system(|_, materializer| {
+    let (mut output_stream, probe) = run_to_probe(as_output_stream(SHORT_WRITE_TIMEOUT), buffer(2), materializer);
+    probe.expect_subscription();
+    output_stream.close().unwrap();
+    probe.expect_complete();
+    let kinds = [(); 3].map(|()| output_stream.write_all(&BYTES_ARRAY).unwrap_err().kind());
+    assert_eq!(kinds, [ErrorKind::Other, ErrorKind::Other, ErrorKind::TimedOut]);
+  });
 }

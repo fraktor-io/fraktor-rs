@@ -24,6 +24,4 @@ pub enum PermitAcquisition {
   Acquired,
   /// No permit is free, and the writer waits for a release.
   Exhausted,
-  /// The stage has stopped, and no permit will ever be given.
-  Detached,
 }

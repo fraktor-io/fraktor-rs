@@ -39,7 +39,7 @@ use crate::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::SourceStage,
   shape::InletId,
-  stage::{CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
+  stage::{callback::AsyncFeedback, CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
   traversal::Keep,
 };
 
@@ -97,10 +97,10 @@ fn output_stream_source_conserves_permits_and_drains_on_close() {
   let b = ByteString::from_array(b"bb", 0, 2);
   let c = ByteString::from_array(b"cc", 0, 2);
 
-  let Poll::Ready(Ok(mut fb1)) = adapter.poll_send(&mut cx, &a) else {
+  let Poll::Ready(mut fb1) = adapter.poll_send(&mut cx, &a) else {
     panic!("expected first send ready");
   };
-  let Poll::Ready(Ok(mut fb2)) = adapter.poll_send(&mut cx, &b) else {
+  let Poll::Ready(mut fb2) = adapter.poll_send(&mut cx, &b) else {
     panic!("expected second send ready");
   };
   assert!(matches!(adapter.poll_send(&mut cx, &c), Poll::Pending));
@@ -115,7 +115,7 @@ fn output_stream_source_conserves_permits_and_drains_on_close() {
   assert_eq!(counter.0.load(Ordering::SeqCst), 1);
   assert_eq!(state.lock().expect("sink").items, vec![a]);
 
-  let Poll::Ready(Ok(mut fb3)) = adapter.poll_send(&mut cx, &c) else {
+  let Poll::Ready(mut fb3) = adapter.poll_send(&mut cx, &c) else {
     panic!("expected third send ready");
   };
   let mut fb_close = adapter.close();
@@ -132,31 +132,56 @@ fn output_stream_source_conserves_permits_and_drains_on_close() {
   assert_eq!(state.lock().expect("sink").items, vec![ByteString::from_array(b"aa", 0, 2), b, c]);
   assert!(state.lock().expect("sink").completed);
 
-  // Subsequent writes after close fail with StreamDetachedError.
-  let Poll::Ready(Err(err)) = adapter.poll_send(&mut cx, &ByteString::from_array(b"dd", 0, 2)) else {
-    panic!("expected detached error");
-  };
-  assert!(err.downcast_ref::<StreamDetachedError>().is_some());
+  // Every chunk was pushed, so both permits are free. The stage is gone, and no write gives its permit back.
+  for _ in 0..2 {
+    assert_detached(adapter.poll_send(&mut cx, &ByteString::from_array(b"dd", 0, 2)));
+  }
+  assert!(adapter.poll_send(&mut cx, &ByteString::from_array(b"dd", 0, 2)).is_pending());
 }
 
+/// The writer got a permit, and the stage is gone (`GraphStage.scala:1499-1503`).
+fn assert_detached(sent: Poll<AsyncFeedback>) {
+  let Poll::Ready(feedback) = sent else {
+    panic!("expected a permit");
+  };
+  let error = feedback.value().expect("the feedback fails at once").expect_err("the stage is gone");
+  assert!(error.downcast_ref::<StreamDetachedError>().is_some());
+}
+
+// Only a pushed chunk releases the semaphore, and the stage has no `postStop`
+// (`OutputStreamSourceStage.scala:53-69`).
 #[test]
-fn abrupt_stop_wakes_blocked_writer_with_detached_error() {
+fn an_abrupt_stop_leaves_a_blocked_writer_waiting() {
   let (mut interpreter, mut adapter, _state) = setup(1);
   let counter = Arc::new(CountWaker(AtomicUsize::new(0)));
   let waker = Waker::from(counter.clone());
   let mut cx = Context::from_waker(&waker);
 
   let chunk = ByteString::from_array(b"x", 0, 1);
-  assert!(matches!(adapter.poll_send(&mut cx, &chunk), Poll::Ready(Ok(_))));
-  assert!(matches!(adapter.poll_send(&mut cx, &chunk), Poll::Pending));
+  let sent = adapter.poll_send(&mut cx, &chunk);
+  assert!(adapter.poll_send(&mut cx, &chunk).is_pending());
 
   interpreter.try_abort(StreamError::from_error(AbruptTerminationError::new("shutdown")));
-  assert_eq!(counter.0.load(Ordering::SeqCst), 1);
+  assert_eq!(counter.0.load(Ordering::SeqCst), 0, "the stop wakes nobody");
+  assert_detached(sent);
+  assert!(adapter.poll_send(&mut cx, &chunk).is_pending(), "the chunk that was lost keeps its permit");
+}
 
-  let Poll::Ready(Err(err)) = adapter.poll_send(&mut cx, &chunk) else {
-    panic!("expected detached error after abort");
-  };
-  assert!(err.downcast_ref::<StreamDetachedError>().is_some());
+// A stage that is dropped without a stop gives no permit back either.
+#[test]
+fn a_dropped_stage_leaves_a_blocked_writer_waiting() {
+  let (interpreter, mut adapter, _state) = setup(1);
+  let counter = Arc::new(CountWaker(AtomicUsize::new(0)));
+  let waker = Waker::from(counter.clone());
+  let mut cx = Context::from_waker(&waker);
+
+  let chunk = ByteString::from_array(b"x", 0, 1);
+  assert!(adapter.poll_send(&mut cx, &chunk).is_ready());
+  assert!(adapter.poll_send(&mut cx, &chunk).is_pending());
+
+  drop(interpreter);
+  assert_eq!(counter.0.load(Ordering::SeqCst), 0, "the drop wakes nobody");
+  assert!(adapter.poll_send(&mut cx, &chunk).is_pending());
 }
 
 /// The name under which a failure of the stage of `source` is logged, once `source` is materialized.

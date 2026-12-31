@@ -1,0 +1,18 @@
+{
+  "issue": 3843,
+  "behavior": "A cancellation gives no permit back and wakes no writer: a write to a full buffer lasts the whole write timeout and fails with TimedOut, and only a write that got a permit fails at once (OutputStreamSourceStage.scala:53-69,84-94, GraphStage.scala:1342-1350)",
+  "spec": "crates/stream/bundle/specs/interface/output_stream_contract.qnt",
+  "module": "output_stream_contract",
+  "run": "cancelDoesNotEndTheWaitTest",
+  "replay": "stream-output-stream",
+  "evidence": {
+    "operation": "Fill the buffer of a running stream through its OutputStream, let a second write wait for the permit on a thread of its own, cancel the receiver meanwhile, and write and close again afterwards",
+    "observation": "The error kind of each call, whether the call lasted the whole write timeout, and what the receiver got are the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 13 runs of this contract and the 13 of output_stream_source_contract.qnt, and both invariants hold in 5,000 random walks of 20 steps; no CI run is recorded yet",
+      "reach": "Locally, the replays of the 7 runs of this contract and the 13 of output_stream_source_contract.qnt pass from the cache and live, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, the replays stop at each of the 13 mutants on the step and the field that it names, mutantCancelFailsTheWaitingWriteTest and BugCancellationFreesTheWriter among them; no CI run is recorded yet",
+      "before_fix": "Locally, the code before the fix followed mutantCancelFailsTheWaitingWriteTest to its end, onlyAnEmptyArrayIsLeftOutAfterTheEndTest failed at step 4, WriteRange.answer, with Failed in place of TimedOut, and cancellationLeavesTheWriterWaitingTest failed at step 5, ReceiverLeaves.refused, with 2 in place of 1; no CI run is recorded"
+    }
+  }
+}

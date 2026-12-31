@@ -280,8 +280,7 @@ impl Bench {
     self.waiting = sent.is_pending();
     match sent {
       | Poll::Pending => {},
-      | Poll::Ready(Err(_)) => self.refused += 1,
-      | Poll::Ready(Ok(feedback)) => {
+      | Poll::Ready(feedback) => {
         self.number += 1;
         self.sent.push(feedback);
       },

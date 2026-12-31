@@ -24,18 +24,17 @@ use core::{
 
 use fraktor_stream_domain::converters::{OutputStreamPermits, PermitAcquisition};
 
-use crate::kernel::{
-  error::{StreamDetachedError, StreamError},
-  sync::LockCell,
-};
+use crate::kernel::sync::LockCell;
 
 struct PermitState {
   permits: OutputStreamPermits,
   waiter: Option<Waker>,
 }
 
-/// Counts unfulfilled downstream demand up to `max_buffer` and wakes a waiting writer on release
-/// or stage termination.
+/// Counts unfulfilled downstream demand up to `max_buffer` and wakes a waiting writer on release.
+///
+/// Nothing but [`release`](Self::release) wakes the writer. The end of the stage does not: the semaphore
+/// does not know the stage, which has no `postStop` (`OutputStreamSourceStage.scala:53-69`).
 pub(super) struct PermitPool {
   state: LockCell<PermitState>,
 }
@@ -46,22 +45,21 @@ impl PermitPool {
     Self { state: LockCell::new(PermitState { permits: OutputStreamPermits::new(max_buffer), waiter: None }) }
   }
 
-  /// Acquires one permit or registers `cx.waker()` to be woken when a permit is released or the
-  /// stage stops (`tryAcquire`, `OutputStreamSourceStage.scala:85`).
-  pub(super) fn poll_acquire(&self, cx: &mut Context<'_>) -> Poll<Result<(), StreamError>> {
+  /// Acquires one permit or registers `cx.waker()` to be woken when a permit is released
+  /// (`tryAcquire`, `OutputStreamSourceStage.scala:85`).
+  pub(super) fn poll_acquire(&self, cx: &mut Context<'_>) -> Poll<()> {
     let mut fresh = Some(cx.waker().clone());
-    let (ready, previous) = self.state.with(|state| {
+    let (acquired, previous) = self.state.with(|state| {
       let (permits, acquisition) = state.permits.acquire();
       state.permits = permits;
       match acquisition {
-        | PermitAcquisition::Detached => (Some(Err(StreamError::from_error(StreamDetachedError))), None),
-        | PermitAcquisition::Acquired => (Some(Ok(())), None),
-        | PermitAcquisition::Exhausted => (None, mem::replace(&mut state.waiter, fresh.take())),
+        | PermitAcquisition::Acquired => (Poll::Ready(()), None),
+        | PermitAcquisition::Exhausted => (Poll::Pending, mem::replace(&mut state.waiter, fresh.take())),
       }
     });
     drop(previous);
     drop(fresh);
-    ready.map_or(Poll::Pending, Poll::Ready)
+    acquired
   }
 
   /// Releases one permit after a buffered chunk was pushed downstream (`semaphore.release()`,
@@ -69,17 +67,6 @@ impl PermitPool {
   pub(super) fn release(&self) {
     let waker = self.state.with(|state| {
       state.permits = state.permits.release();
-      state.waiter.take()
-    });
-    if let Some(waker) = waker {
-      waker.wake();
-    }
-  }
-
-  /// Marks the stage stopped and wakes any waiting writer with [`StreamDetachedError`].
-  pub(super) fn stop(&self) {
-    let waker = self.state.with(|state| {
-      state.permits = state.permits.stop();
       state.waiter.take()
     });
     if let Some(waker) = waker {

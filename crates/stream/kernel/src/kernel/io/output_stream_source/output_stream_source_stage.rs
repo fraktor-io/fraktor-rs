@@ -20,7 +20,7 @@ use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 
-use super::{AdapterToStageMessage, OutputStreamAdapter, PermitPool, StageEnd};
+use super::{AdapterToStageMessage, OutputStreamAdapter, PermitPool};
 use crate::kernel::{
   attributes::{Attributes, InputBufferAttribute},
   error::StreamError,
@@ -40,7 +40,7 @@ const DEFAULT_MAX_BUFFER: u32 = 16;
 ///
 /// The internal buffer holds up to the inherited `InputBuffer` maximum (default 16) chunks;
 /// writers acquire one permit per chunk and the stage releases that permit once the chunk is
-/// pushed downstream.
+/// pushed downstream. The stage gives back no other permit, also not when it ends.
 #[derive(Clone)]
 pub struct OutputStreamSourceStage {
   attributes: Attributes,
@@ -142,8 +142,6 @@ impl SourceStage for OutputStreamSourceStage {
         },
       })
     });
-    let end = StageEnd::new(permits.clone());
-    logic.set_post_stop(move || drop(end));
     logic.set_out_handler(0, Box::new(OutputStreamSourceOutHandler(shared)));
     Ok((logic, OutputStreamAdapter::new(permits, callback)))
   }

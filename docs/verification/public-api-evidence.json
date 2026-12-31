@@ -7056,7 +7056,7 @@
       "crates/stream/kernel/specs/interface/output_stream_source_contract.qnt#everyWriteIsAnswered",
       "crates/stream/kernel/specs/interface/output_stream_source_contract.qnt#closeIsAnswered"
     ],
-    "scope": "asOutputStream takes one permit per chunk and gives it back when the chunk is pushed, emits every accepted chunk before the completion that close asks for, chunks written during that drain included, and answers a waiting writer, a chunk on its way and a close on its way when the stage stops."
+    "scope": "asOutputStream takes one permit per chunk and gives it back when the chunk is pushed, emits every accepted chunk before the completion that close asks for, chunks written during that drain included, and fails a chunk on its way and a close on its way when the stage stops. The stop gives no permit back and wakes no writer: a write without a permit waits until its timeout, and one with a permit fails and uses it up."
   },
   "stream-converter-output-write-range": {
     "mbt": [
@@ -7066,10 +7066,12 @@
       "crates/stream/bundle/specs/interface/output_stream_contract.qnt#everyWriteOfAnArrayIsOneChunk",
       "crates/stream/bundle/specs/interface/output_stream_contract.qnt#chunksAreInTheArray",
       "crates/stream/bundle/specs/interface/output_stream_contract.qnt#timesOutOnlyWithoutAPermit",
+      "crates/stream/bundle/specs/interface/output_stream_contract.qnt#onlyAPermitEndsTheWait",
+      "crates/stream/bundle/specs/interface/output_stream_contract.qnt#failsOnlyWithAPermit",
       "crates/stream/bundle/specs/interface/output_stream_contract.qnt#failsOnlyAfterTheEnd",
       "crates/stream/bundle/specs/interface/output_stream_contract.qnt#noRangeIsInvalid"
     ],
-    "scope": "write_range of the OutputStream of asOutputStream leaves out an empty array only, writes the part of a range that is in the array as one chunk, even if that part is empty, times out without a permit, and fails after the end of the stream."
+    "scope": "write_range of the OutputStream of asOutputStream leaves out an empty array only, writes the part of a range that is in the array as one chunk, even if that part is empty, lasts the whole write timeout without a permit, also when the receiver cancels meanwhile, and fails after the end of the stream only if it got a permit."
   },
   "stream-converter-pull": {
     "lean": [
@@ -7967,19 +7969,16 @@
   "stream-output-stream-permits": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#output_stream_permits_start_with_the_whole_buffer",
-      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_acquire_after_stop_is_detached",
       "tools/lean/product/StreamDomain/Proofs.lean#output_stream_acquire_without_permit_waits",
       "tools/lean/product/StreamDomain/Proofs.lean#output_stream_acquire_takes_one_permit",
       "tools/lean/product/StreamDomain/Proofs.lean#output_stream_release_gives_one_permit",
       "tools/lean/product/StreamDomain/Proofs.lean#output_stream_release_at_the_maximum_keeps_the_count",
-      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_release_after_stop_changes_nothing",
-      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_stop_keeps_the_count_and_is_final",
       "tools/lean/product/StreamDomain/Proofs.lean#output_stream_release_undoes_acquire"
     ],
     "mbt": [
       "stream-output-stream-source"
     ],
-    "scope": "The permits of asOutputStream over every count from 0 to usize::MAX, running and stopped: an acquire takes one, waits without one, and is refused after the stop; a release gives one back without overflow and does nothing after the stop."
+    "scope": "The permits of asOutputStream over every count from 0 to usize::MAX, whether the stage runs or not: an acquire takes one and waits without one; a release gives one back without overflow."
   },
   "stream-parser-recursion": {
     "lean": [

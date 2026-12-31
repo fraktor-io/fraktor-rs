@@ -2206,7 +2206,6 @@ pub const fn fraktor_stream_domain::compression::ZstdParameterBounds::window_log
 pub const fn fraktor_stream_domain::converters::OutputStreamPermits::acquire(self) -> (Self, PermitAcquisition)	stream-output-stream-permits
 pub const fn fraktor_stream_domain::converters::OutputStreamPermits::new(max_buffer: usize) -> Self	stream-output-stream-permits
 pub const fn fraktor_stream_domain::converters::OutputStreamPermits::release(self) -> Self	stream-output-stream-permits
-pub const fn fraktor_stream_domain::converters::OutputStreamPermits::stop(self) -> Self	stream-output-stream-permits
 pub const fn fraktor_stream_domain::converters::ReadRequest::is_valid(self) -> bool	stream-converter-read-request
 pub const fn fraktor_stream_domain::converters::ReadRequest::new(array_length: i32, begin: i32, length: i32) -> Self	data-value
 pub const fn fraktor_stream_domain::converters::SinkPullGate::may_pull(self) -> bool	stream-converter-pull
@@ -8741,7 +8740,7 @@ pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter:
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_read_with_progress(&mut self, cx: &mut Context<'_>, array: &mut [u8], begin: usize, length: usize) -> Poll<Result<Option<usize>, (usize, StreamError)>>	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamSinkStage::new() -> Self	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::output_stream_source::OutputStreamAdapter::close(&mut self) -> AsyncFeedback	stream-converter-output-source
-pub fn fraktor_stream_kernel::kernel::io::output_stream_source::OutputStreamAdapter::poll_send(&mut self, cx: &mut Context<'_>, data: &ByteString) -> Poll<Result<AsyncFeedback, StreamError>>	stream-converter-output-source
+pub fn fraktor_stream_kernel::kernel::io::output_stream_source::OutputStreamAdapter::poll_send(&mut self, cx: &mut Context<'_>, data: &ByteString) -> Poll<AsyncFeedback>	stream-converter-output-source
 pub fn fraktor_stream_kernel::kernel::io::output_stream_source::OutputStreamSourceStage::new() -> Self	stream-converter-output-source
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connect(&self, port: Box<dyn TcpConnectionPort>)	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connection_lost(&self, error: PortIoError)	stream-io-tcp
@@ -12748,7 +12747,6 @@ pub fraktor_stream_domain::compression::ZstdFinishDecision::Decompress	data-valu
 pub fraktor_stream_domain::compression::ZstdFinishDecision::Truncated	data-value
 pub fraktor_stream_domain::compression::ZstdFinishDecision::Wait	data-value
 pub fraktor_stream_domain::converters::PermitAcquisition::Acquired	data-value
-pub fraktor_stream_domain::converters::PermitAcquisition::Detached	data-value
 pub fraktor_stream_domain::converters::PermitAcquisition::Exhausted	data-value
 pub fraktor_stream_domain::converters::ReadRequest::array_length: i32	data-value
 pub fraktor_stream_domain::converters::ReadRequest::begin: i32	data-value

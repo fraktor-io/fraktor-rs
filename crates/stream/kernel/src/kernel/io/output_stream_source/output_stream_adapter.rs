@@ -22,7 +22,6 @@ use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 
 use super::{AdapterToStageMessage, PermitPool};
 use crate::kernel::{
-  error::StreamError,
   stage::callback::{AsyncCallback, AsyncFeedback},
   sync::Arc,
 };
@@ -33,8 +32,10 @@ mod tests;
 
 /// Writes byte chunks to an [`OutputStreamSourceStage`](super::OutputStreamSourceStage) without
 /// blocking: where `OutputStream.write` waits for a buffer permit, [`poll_send`](Self::poll_send)
-/// returns [`Poll::Pending`] and wakes the context's waker once downstream pulls a chunk or the
-/// stage stops.
+/// returns [`Poll::Pending`] and wakes the context's waker once downstream pulls a chunk.
+///
+/// The end of the stage wakes nobody, so the caller limits the wait (`writeTimeout`,
+/// `OutputStreamSourceStage.scala:85-87`).
 pub struct OutputStreamAdapter {
   permits: Arc<PermitPool>,
   send_to_stage: AsyncCallback<AdapterToStageMessage>,
@@ -49,19 +50,15 @@ impl OutputStreamAdapter {
   /// `OutputStreamSourceStage.scala:84-93`), returning the [`AsyncFeedback`] that completes once
   /// the stage has accepted the chunk.
   ///
-  /// # Errors
-  ///
-  /// Returns [`StreamDetachedError`](crate::kernel::error::StreamDetachedError) when the stage has
-  /// stopped. A chunk that reaches a closed stage which still drains its buffer is emitted before
-  /// the completion (`GraphStage.scala:1297-1304`).
-  pub fn poll_send(&mut self, cx: &mut Context<'_>, data: &ByteString) -> Poll<Result<AsyncFeedback, StreamError>> {
-    match self.permits.poll_acquire(cx) {
-      | Poll::Pending => Poll::Pending,
-      | Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
-      | Poll::Ready(Ok(())) => {
-        Poll::Ready(Ok(self.send_to_stage.invoke_with_feedback(AdapterToStageMessage::Send(data.clone()))))
-      },
-    }
+  /// The permit comes first, also when the stage has stopped: the feedback then fails with
+  /// [`StreamDetachedError`](crate::kernel::error::StreamDetachedError), and the permit does not come
+  /// back. A chunk that reaches a closed stage which still drains its buffer is emitted before the
+  /// completion (`GraphStage.scala:1297-1304`).
+  pub fn poll_send(&mut self, cx: &mut Context<'_>, data: &ByteString) -> Poll<AsyncFeedback> {
+    self
+      .permits
+      .poll_acquire(cx)
+      .map(|()| self.send_to_stage.invoke_with_feedback(AdapterToStageMessage::Send(data.clone())))
   }
 
   /// Sends `Close` to the stage (`close()`, `OutputStreamSourceStage.scala:115-121`), returning
