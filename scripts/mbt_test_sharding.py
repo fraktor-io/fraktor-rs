@@ -36,8 +36,10 @@ def owned_by_shard(replay, lists: list[dict], shard: tuple[int, int], unit_owner
                 if replay.test not in pool:
                     return True
                 return (pool.index(replay.test) % total) + 1 == current
+    # An owner may also have one test target of a unit: `UNIT#TARGET`.
     unit_key = replay.package or replay.manifest or ""
-    return unit_owners.get(unit_key, 1) == current
+    owner = unit_owners.get(f"{unit_key}#{replay.target}", unit_owners.get(unit_key, 1))
+    return owner == current
 
 
 def shard_context(lists: list[dict]) -> tuple[tuple[int, int] | None, dict[str, int]]:

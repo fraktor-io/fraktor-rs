@@ -192,4 +192,204 @@ theorem combine_quint_pr_path_monotone (s : QuintPrDiffState) (k : QuintPrPathKi
         should_run_quint_pr_checks ⟨.PullRequest, false, s'⟩) = ok true := by
   cases s <;> simp_all [combine_quint_pr_path, should_run_quint_pr_checks]
 
+/-! ## The plan and the receipts of the shards
+
+The statements below translate `tools/xtask/specs/boundary/check_tools_receipts_boundary.qnt`. The
+list `owners` has one entry for each member of the model's `TOOLS`: the shard that the plan names,
+or `none` when the plan does not name it. `unknown` counts the names of the plan outside `TOOLS`. -/
+
+/-- `c.owners.keys() == TOOLS`: the plan names everything that `check-tools` runs, and nothing else. -/
+def NamesTools (owners : List (Option U32)) (unknown : Usize) : Prop :=
+  unknown.val = 0 ∧ ∀ owner ∈ owners, owner ≠ none
+
+/-- `isPlan`: moreover, each named shard is one of the matrix. -/
+def IsPlan (owners : List (Option U32)) (unknown : Usize) (shards : U32) : Prop :=
+  NamesTools owners unknown ∧
+    ∀ shard : U32, some shard ∈ owners → 1 ≤ shard.val ∧ shard.val ≤ shards.val
+
+theorem ok_of {T : Type} {m : Result T} {p : T → Prop} (h : m ⦃ r => p r ⦄) :
+    ∃ r, m = ok r ∧ p r := by
+  cases hm : m with
+  | ret r => exact ⟨r, rfl, by simpa [hm] using h⟩
+  | _ => simp_all
+
+theorem slice_index_ok {T : Type} (items : Slice T) (i : Usize) (h : i.val < items.val.length) :
+    Slice.index_usize items i = ok (items.val[i.val]'h) := by
+  simp [Slice.index_usize, h]
+
+theorem all_named_loop_spec (owners : Slice (Option U32)) :
+    ∀ (k : Nat) (all : Bool) (i : Usize), i.val + k = owners.val.length →
+      receipts.all_named_loop owners all i ⦃ r =>
+        r = true ↔ all = true ∧ ∀ owner ∈ owners.val.drop i.val, owner ≠ none ⦄ := by
+  intro k
+  induction k with
+  | zero =>
+    intro all i hi
+    rw [receipts.all_named_loop]
+    have hnot : ¬ (i < Slice.len owners) := by scalar_tac
+    have hdrop : owners.val.drop i.val = [] := List.drop_eq_nil_of_le (by scalar_tac)
+    simp [hnot, hdrop]
+  | succ k ih =>
+    intro all i hi
+    rw [receipts.all_named_loop]
+    have hlt : i < Slice.len owners := by scalar_tac
+    have hlt_nat : i.val < owners.val.length := by scalar_tac
+    rw [List.drop_eq_getElem_cons hlt_nat]
+    simp only [hlt, ↓reduceIte, slice_index_ok owners i hlt_nat, bind_ok]
+    cases all <;> simp only [Bool.false_eq_true, ↓reduceIte, bind_ok] <;>
+      step as ⟨ i1, hi1 ⟩ <;>
+      have hi1' : i1.val = i.val + 1 := by scalar_tac
+    all_goals
+      refine WP.spec_mono (ih _ i1 (by scalar_tac)) ?_
+      intro r hr
+      rw [hr, hi1']
+      cases owners.val[i.val] <;> simp
+
+theorem all_inside_loop_spec (owners : Slice (Option U32)) (shards : U32) :
+    ∀ (k : Nat) (all : Bool) (i : Usize), i.val + k = owners.val.length →
+      receipts.all_inside_loop owners shards all i ⦃ r =>
+        r = true ↔ all = true ∧ ∀ shard : U32, some shard ∈ owners.val.drop i.val →
+          1 ≤ shard.val ∧ shard.val ≤ shards.val ⦄ := by
+  intro k
+  induction k with
+  | zero =>
+    intro all i hi
+    rw [receipts.all_inside_loop]
+    have hnot : ¬ (i < Slice.len owners) := by scalar_tac
+    have hdrop : owners.val.drop i.val = [] := List.drop_eq_nil_of_le (by scalar_tac)
+    simp [hnot, hdrop]
+  | succ k ih =>
+    intro all i hi
+    rw [receipts.all_inside_loop]
+    have hlt : i < Slice.len owners := by scalar_tac
+    have hlt_nat : i.val < owners.val.length := by scalar_tac
+    have inside : ∀ owner : Option U32, ∃ b, receipts.is_inside owner shards = ok b ∧
+        (b = true ↔ ∀ shard : U32, some shard = owner →
+          1 ≤ shard.val ∧ shard.val ≤ shards.val) := by
+      intro owner
+      cases owner with
+      | none => exact ⟨true, rfl, by simp⟩
+      | some shard =>
+        by_cases h : 1#u32 ≤ shard
+        · refine ⟨decide (shard ≤ shards), by simp [receipts.is_inside, h], ?_⟩
+          have h' : 1 ≤ shard.val := by scalar_tac
+          simp [h']
+        · refine ⟨false, by simp [receipts.is_inside, h], ?_⟩
+          have h' : ¬ 1 ≤ shard.val := by scalar_tac
+          simp [h']
+    obtain ⟨b, hb, hiff⟩ := inside (owners.val[i.val]'hlt_nat)
+    rw [List.drop_eq_getElem_cons hlt_nat]
+    simp only [hlt, ↓reduceIte, slice_index_ok owners i hlt_nat, bind_ok, hb]
+    cases all <;> simp only [Bool.false_eq_true, ↓reduceIte, bind_ok] <;>
+      step as ⟨ i1, hi1 ⟩ <;>
+      have hi1' : i1.val = i.val + 1 := by scalar_tac
+    · refine WP.spec_mono (ih _ i1 (by scalar_tac)) ?_
+      intro r hr
+      rw [hr]
+      simp
+    · refine WP.spec_mono (ih _ i1 (by scalar_tac)) ?_
+      intro r hr
+      rw [hr, hi1', hiff]
+      simp only [List.mem_cons]
+      constructor
+      · rintro ⟨head, tail⟩ shard (h | h)
+        · exact head shard h
+        · exact tail shard h
+      · intro h
+        exact ⟨fun shard hs => h shard (Or.inl hs), fun shard hs => h shard (Or.inr hs)⟩
+
+theorem all_true_loop_spec (flags : Slice Bool) :
+    ∀ (k : Nat) (all : Bool) (i : Usize), i.val + k = flags.val.length →
+      receipts.all_true_loop flags all i ⦃ r =>
+        r = true ↔ all = true ∧ ∀ flag ∈ flags.val.drop i.val, flag = true ⦄ := by
+  intro k
+  induction k with
+  | zero =>
+    intro all i hi
+    rw [receipts.all_true_loop]
+    have hnot : ¬ (i < Slice.len flags) := by scalar_tac
+    have hdrop : flags.val.drop i.val = [] := List.drop_eq_nil_of_le (by scalar_tac)
+    simp [hnot, hdrop]
+  | succ k ih =>
+    intro all i hi
+    rw [receipts.all_true_loop]
+    have hlt : i < Slice.len flags := by scalar_tac
+    have hlt_nat : i.val < flags.val.length := by scalar_tac
+    rw [List.drop_eq_getElem_cons hlt_nat]
+    simp only [hlt, ↓reduceIte, slice_index_ok flags i hlt_nat]
+    cases all <;> simp only [Bool.false_eq_true, ↓reduceIte, bind_ok] <;>
+      step as ⟨ i1, hi1 ⟩ <;>
+      have hi1' : i1.val = i.val + 1 := by scalar_tac
+    all_goals
+      refine WP.spec_mono (ih _ i1 (by scalar_tac)) ?_
+      intro r hr
+      rw [hr, hi1']
+      cases flags.val[i.val] <;> simp
+
+theorem all_named_spec (owners : Slice (Option U32)) :
+    ∃ r, receipts.all_named owners = ok r ∧ (r = true ↔ ∀ owner ∈ owners.val, owner ≠ none) := by
+  obtain ⟨r, hr, hiff⟩ :=
+    ok_of (all_named_loop_spec owners owners.val.length true 0#usize (by simp))
+  exact ⟨r, hr, by simpa using hiff⟩
+
+theorem all_inside_spec (owners : Slice (Option U32)) (shards : U32) :
+    ∃ r, receipts.all_inside owners shards = ok r ∧
+      (r = true ↔ ∀ shard : U32, some shard ∈ owners.val →
+        1 ≤ shard.val ∧ shard.val ≤ shards.val) := by
+  obtain ⟨r, hr, hiff⟩ :=
+    ok_of (all_inside_loop_spec owners shards owners.val.length true 0#usize (by simp))
+  exact ⟨r, hr, by simpa using hiff⟩
+
+theorem all_true_spec (flags : Slice Bool) :
+    ∃ r, receipts.all_true flags = ok r ∧ (r = true ↔ ∀ flag ∈ flags.val, flag = true) := by
+  obtain ⟨r, hr, hiff⟩ :=
+    ok_of (all_true_loop_spec flags flags.val.length true 0#usize (by simp))
+  exact ⟨r, hr, by simpa using hiff⟩
+
+/-- `isPlan` decides the plan: `Complete` for a plan of the matrix and for no other. A plan that
+names everything but gives something to a shard outside the matrix is `Outside`. -/
+theorem plan_verdict_spec (owners : Slice (Option U32)) (unknown : Usize) (shards : U32) :
+    ∃ v, receipts.plan_verdict owners unknown shards = ok v ∧
+      (v = .Complete ↔ IsPlan owners.val unknown shards) ∧
+      (v = .Complete ∨ v = .Outside ↔ NamesTools owners.val unknown) := by
+  obtain ⟨named, hn, named_iff⟩ := all_named_spec owners
+  obtain ⟨inside, hi, inside_iff⟩ := all_inside_spec owners shards
+  unfold receipts.plan_verdict IsPlan NamesTools
+  rw [← named_iff, ← inside_iff, hn, hi]
+  have hz : unknown > 0#usize ↔ ¬ unknown.val = 0 := by constructor <;> intro h <;> scalar_tac
+  cases named <;> cases inside <;> by_cases h : unknown.val = 0 <;> simp [hz, h]
+
+/-- `receiptsAfter`: a shard leaves a receipt exactly when the plan names everything, each of its
+steps succeeded, and it left out none of its parts. -/
+theorem leaves_receipt_iff (owners : Slice (Option U32)) (unknown : Usize) (shards : U32)
+    (succeeded : Slice Bool) (ran_its_parts : Bool) :
+    (do let plan ← receipts.plan_verdict owners unknown shards
+        receipts.leaves_receipt plan succeeded ran_its_parts) = ok true ↔
+      NamesTools owners.val unknown ∧ ran_its_parts = true ∧
+        ∀ step ∈ succeeded.val, step = true := by
+  obtain ⟨plan, hp, -, names⟩ := plan_verdict_spec owners unknown shards
+  obtain ⟨all, ha, all_iff⟩ := all_true_spec succeeded
+  rw [← names, ← all_iff, hp, bind_ok]
+  cases plan <;> cases ran_its_parts <;> simp [receipts.leaves_receipt, ha]
+
+/-- `received` in `verdictOf`: `check` accepts the receipts exactly when the plan is one of the
+matrix and the receipt of each of its shards lists what the plan gives it. -/
+theorem accepts_receipts_iff (owners : Slice (Option U32)) (unknown : Usize) (shards : U32)
+    (matching : Slice Bool) :
+    (do let plan ← receipts.plan_verdict owners unknown shards
+        receipts.accepts_receipts plan matching) = ok true ↔
+      IsPlan owners.val unknown shards ∧ ∀ receipt ∈ matching.val, receipt = true := by
+  obtain ⟨plan, hp, complete, -⟩ := plan_verdict_spec owners unknown shards
+  obtain ⟨all, ha, all_iff⟩ := all_true_spec matching
+  rw [← complete, ← all_iff, hp, bind_ok]
+  cases plan <;> simp [receipts.accepts_receipts, ha]
+
+/-- Both decisions answer on every input. A `false` is a refusal and never a crash. -/
+theorem receipts_total (plan : receipts.PlanVerdict) (flags : Slice Bool) (ran_its_parts : Bool) :
+    (∃ r, receipts.leaves_receipt plan flags ran_its_parts = ok r) ∧
+    (∃ r, receipts.accepts_receipts plan flags = ok r) := by
+  obtain ⟨all, ha, -⟩ := all_true_spec flags
+  cases plan <;> cases ran_its_parts <;>
+    simp [receipts.leaves_receipt, receipts.accepts_receipts, ha]
+
 end tools_check_domain

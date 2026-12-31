@@ -66,6 +66,7 @@ mod script_tree;
 mod spec_kind;
 mod src_hygiene;
 mod statistics_table;
+mod tool_replays;
 mod tools_check;
 mod trace_read;
 mod veil;
@@ -318,6 +319,9 @@ fn main() -> ExitCode {
   }
   if args.first().is_some_and(|s| s == "replay-pool") {
     return replay_pool::execute(&args[1..]);
+  }
+  if args.first().is_some_and(|s| s == "tool-replays") {
+    return tool_replays::execute(&args[1..]);
   }
   if args.first().is_some_and(|s| s == "goal-complete-gate") {
     return goal_complete_gate::execute(&args[1..]);

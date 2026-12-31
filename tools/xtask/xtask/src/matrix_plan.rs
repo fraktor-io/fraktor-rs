@@ -9,7 +9,6 @@ use std::{collections::BTreeMap, env, error::Error, fs, io::Write, path::Path};
 
 use check_domain::matrix_plan::{assign, size, Item, MatrixSize, Setting, BUDGET};
 use serde_json::json;
-use workflows_domain::contract::TOOLS_STEPS;
 
 use crate::replay_pool;
 
@@ -24,26 +23,41 @@ mod tests;
 struct Matrix {
   job:      &'static str,
   variable: &'static str,
-  items:    fn(&Path) -> Result<Vec<Item>, String>,
-  /// The names of the items when the workflow has to know the shard of each. Empty when the shards
-  /// compute what they run.
-  owned:    &'static [&'static str],
+  work:     fn(&Path) -> Result<Work, String>,
+}
+
+/// The parts of the work of a matrix.
+struct Work {
+  items: Vec<Item>,
+  /// The names of the items when the workflow has to know the shard of each. Empty when only the
+  /// shards compute what they run.
+  names: Vec<String>,
+}
+
+impl Work {
+  const fn unnamed(items: Vec<Item>) -> Self {
+    Self { items, names: Vec::new() }
+  }
+
+  /// The shard of each named item.
+  fn owners(mut self, size: MatrixSize) -> BTreeMap<String, u32> {
+    assign(&mut self.items, size);
+    self.names.into_iter().zip(self.items).map(|(name, item)| (name, item.shard)).collect()
+  }
 }
 
 const MATRICES: [Matrix; 3] = [
   Matrix {
     job:      "check-tests-workspace",
     variable: "CHECK_TESTS_WORKSPACE_SHARDS",
-    items:    workspace_tests::items,
-    owned:    &[],
+    work:     |root| workspace_tests::items(root).map(Work::unnamed),
   },
+  Matrix { job: "check-tools", variable: "CHECK_TOOLS_SHARDS", work: tool_tests::work },
   Matrix {
-    job:      "check-tools",
-    variable: "CHECK_TOOLS_SHARDS",
-    items:    tool_tests::items,
-    owned:    &TOOLS_STEPS,
+    job:      "itf-mbt",
+    variable: "ITF_MBT_SHARDS",
+    work:     |root| replay_pool::items(root).map(Work::unnamed),
   },
-  Matrix { job: "itf-mbt", variable: "ITF_MBT_SHARDS", items: replay_pool::items, owned: &[] },
 ];
 
 pub fn execute(args: &[String]) -> Result<(), Box<dyn Error>> {
@@ -62,19 +76,22 @@ pub fn execute(args: &[String]) -> Result<(), Box<dyn Error>> {
 /// when one variable is refused.
 fn outputs(root: &Path, variable: impl Fn(&str) -> String) -> Result<String, String> {
   let mut lines = String::new();
-  for Matrix { job, variable: name, items, owned } in &MATRICES {
+  for Matrix { job, variable: name, work } in &MATRICES {
     let setting = setting(name, &variable(name))?;
-    let mut items = items(root)?;
-    let size = size(setting, &items, BUDGET).ok_or_else(|| refused(name, &variable(name)))?;
+    let work = work(root)?;
+    let size = size(setting, &work.items, BUDGET).ok_or_else(|| refused(name, &variable(name)))?;
     let shards: Vec<_> = (1..=size.number()).map(|shard| shard.to_string()).collect();
     lines += &format!("{job}-shard-count={}\n{job}-shards-json=[{}]\n", size.number(), shards.join(","));
-    if !owned.is_empty() {
-      assign(&mut items, size);
-      let owners: BTreeMap<_, _> = owned.iter().zip(&items).map(|(name, item)| (name, item.shard)).collect();
-      lines += &format!("{job}-owners={}\n", json!(owners));
+    if !work.names.is_empty() {
+      lines += &format!("{job}-owners={}\n", json!(work.owners(size)));
     }
   }
   Ok(lines)
+}
+
+/// The shard of each part of `check-tools` in a matrix of `size`, as `check-tools-owners` has it.
+pub(crate) fn tool_owners(root: &Path, size: MatrixSize) -> Result<BTreeMap<String, u32>, String> {
+  Ok(tool_tests::work(root)?.owners(size))
 }
 
 /// Reads `K/N`: shard K of the N shards of a matrix. A number has one form: `parse` alone would

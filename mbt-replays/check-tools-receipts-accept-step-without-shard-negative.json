@@ -5,6 +5,7 @@
   "target_crate": "tools-check-domain",
   "target_files": [
     "tools/xtask/tools-check-domain/src/lib.rs",
+    "tools/xtask/tools-check-domain/src/receipts.rs",
     "tools/xtask/xtask/src/check_workflows/check_tools.rs"
   ],
   "mode": "quint-connect",

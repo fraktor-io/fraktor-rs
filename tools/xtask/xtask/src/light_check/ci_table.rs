@@ -186,6 +186,7 @@ pub(super) const HEAVY_CHECKS: &[HeavyCheck] = &[
     Inputs::Code,
     &[
       (CHECK_TOOLS, "Workflow replays"),
+      (CHECK_TOOLS, "pull request readiness tests"),
       (CHECK_TOOLS, "xtask CLI and domain tests"),
       (CHECK_TOOLS, "Replay draft decisions"),
       (PREFLIGHT, "Workflow replays"),

@@ -1,50 +1,115 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{collections::BTreeMap, error::Error, ops::RangeInclusive};
 
-use check_domain::matrix_plan::MatrixSize;
+use check_domain::{
+  matrix_plan::MatrixSize,
+  merge_group_split::{inventory_facts, inventory_verdict, InventoryVerdict, ShardInventory},
+};
 use serde_json::{json, Value};
-use tools_check_domain::{check_gate_verdict, joined_outcome, GateVerdict, JobOutcome};
+use tools_check_domain::{
+  check_gate_verdict, joined_outcome,
+  receipts::{accepts_receipts, leaves_receipt, plan_verdict, PlanVerdict},
+  GateVerdict, JobOutcome,
+};
 use workflows_domain::{
-  contract::{TOOLS_REPLAYS, TOOLS_STEPS, TOOLS_STEP_IF},
+  contract::{TOOLS_REPLAYS, TOOLS_SPLIT, TOOLS_STEPS, TOOLS_STEP_IF},
   SELECT_TOOLS,
 };
 
 use super::{cargo_jobs::job_uses_cargo_build_jobs, matrix_plan, registry_cache::JobCache, Check};
+use crate::tool_replays::CI_LINE;
 
 /// The shards of the largest matrix. Each of them needs an output for its receipt.
 pub(super) fn most_shards() -> RangeInclusive<u32> {
   1..=MatrixSize::Sixteen.number()
 }
 
-/// The shard of each of `TOOLS_STEPS`, as `matrix-plan` gave it to the workflow.
-pub(super) struct Owners(BTreeMap<&'static str, u32>);
+/// The plan of `matrix-plan` as it gave it to the workflow.
+pub(super) struct Owners {
+  /// Each of `TOOLS_STEPS`, and then each part of `TOOLS_SPLIT`, with the shard that the plan
+  /// names.
+  owners:  Vec<(String, Option<u32>)>,
+  /// The names in the plan that are neither.
+  unknown: Vec<String>,
+}
 
 impl Owners {
-  /// Refuses an answer that does not name every step, or that names an unknown one. A step without
-  /// an owner would run on no shard.
-  pub(super) fn parse(text: &str) -> Result<Self, Box<dyn Error>> {
+  pub(super) fn parse(text: &str, parts: &[String]) -> Result<Self, String> {
     let mut named: BTreeMap<String, u32> =
       serde_json::from_str(text).map_err(|error| format!("check-tools-owners: {error}"))?;
-    let mut owners = BTreeMap::new();
-    for step in TOOLS_STEPS {
-      let shard = named.remove(step).ok_or_else(|| format!("check-tools-owners: no shard runs {step}"))?;
-      owners.insert(step, shard);
-    }
-    match named.keys().next() {
-      | Some(step) => Err(format!("check-tools-owners: unknown step {step}").into()),
-      | None => Ok(Self(owners)),
-    }
+    let names = TOOLS_STEPS.into_iter().chain(parts.iter().map(String::as_str));
+    let owners = names.map(|name| (name.to_owned(), named.remove(name))).collect();
+    Ok(Self { owners, unknown: named.into_keys().collect() })
   }
 
-  /// What the receipt of `shard` lists: its own steps, and the one that every shard runs.
-  pub(super) fn steps(&self, shard: u32) -> Vec<&'static str> {
-    let own = TOOLS_STEPS.into_iter().filter(|step| self.0[step] == shard);
-    own.chain([TOOLS_REPLAYS]).collect()
+  fn verdict(&self, shards: u32) -> PlanVerdict {
+    let owners: Vec<_> = self.owners.iter().map(|(_, shard)| *shard).collect();
+    plan_verdict(&owners, self.unknown.len(), shards)
   }
 
-  /// The first step that none of the `shards` runs.
-  fn unowned(&self, shards: u32) -> Option<&'static str> {
-    TOOLS_STEPS.into_iter().find(|step| !(1..=shards).contains(&self.0[step]))
+  /// The first name that keeps the shards from knowing what they run.
+  fn unnamed(&self) -> Option<String> {
+    let lost = self.owners.iter().find(|(_, shard)| shard.is_none());
+    let lost = lost.map(|(name, _)| format!("check-tools-owners: no shard runs {name}"));
+    lost.or_else(|| self.unknown.first().map(|name| format!("check-tools-owners: unknown step {name}")))
+  }
+
+  /// The first step or part that none of the `shards` runs.
+  fn outside(&self, shards: u32) -> Option<String> {
+    let runs = |shard: &Option<u32>| shard.is_some_and(|shard| (1..=shards).contains(&shard));
+    let lost = self.owners.iter().find(|(_, shard)| !runs(shard));
+    lost.map(|(name, _)| format!("check-tools-owners: none of the {shards} shards runs {name}"))
+  }
+
+  fn own(owners: &[(String, Option<u32>)], shard: u32) -> impl Iterator<Item = String> + '_ {
+    owners.iter().filter(move |(_, owner)| *owner == Some(shard)).map(|(name, _)| name.clone())
+  }
+
+  /// The steps that must succeed on `shard`: its own, and the two that every shard runs.
+  fn steps(&self, shard: u32) -> Vec<String> {
+    let own = Self::own(&self.owners[..TOOLS_STEPS.len()], shard);
+    own.chain([TOOLS_SPLIT, TOOLS_REPLAYS].map(str::to_owned)).collect()
+  }
+
+  /// The parts of `TOOLS_SPLIT` that `shard` runs.
+  fn parts(&self, shard: u32) -> Vec<String> {
+    Self::own(&self.owners[TOOLS_STEPS.len()..], shard).collect()
+  }
+
+  /// What the receipt of `shard` lists.
+  fn listed(&self, shard: u32) -> Vec<String> {
+    [self.steps(shard), self.parts(shard)].concat()
+  }
+
+  /// What `shard` lists in its receipt when it may leave one. `outcomes` is the `steps` context of
+  /// the job.
+  pub(super) fn receipt(&self, shard: u32, outcomes: &Value) -> Result<Vec<String>, String> {
+    let steps = self.steps(shard);
+    let succeeded: Vec<_> = steps.iter().map(|id| outcomes[id.as_str()]["outcome"] == "success").collect();
+    let parts = ran_its_parts(&self.parts(shard), outcomes);
+    if leaves_receipt(self.verdict(u32::MAX), &succeeded, parts.is_ok()) {
+      return Ok(self.listed(shard));
+    }
+    let failed = steps.iter().zip(succeeded).find(|(_, succeeded)| !succeeded);
+    let failed = failed.map(|(id, _)| format!("missing success for {id}"));
+    Err(self.unnamed().or(failed).or(parts.err()).unwrap_or_else(|| format!("shard {shard} leaves no receipt")))
+  }
+}
+
+/// Compares the parts that `TOOLS_SPLIT` says it ran, in its output `parts`, with those of the
+/// plan. A step that succeeded without one of its parts leaves no receipt.
+fn ran_its_parts(planned: &[String], outcomes: &Value) -> Result<(), String> {
+  let ran = outcomes[TOOLS_SPLIT]["outputs"]["parts"].as_str();
+  let ran: Option<Vec<String>> = ran.and_then(|text| serde_json::from_str(text).ok());
+  let shard = ShardInventory { planned, listed: ran.as_deref() };
+  let named = |part: Option<&String>| part.cloned().unwrap_or_default();
+  match inventory_verdict(inventory_facts(std::slice::from_ref(&shard))) {
+    | InventoryVerdict::Complete => Ok(()),
+    | InventoryVerdict::Absent => Err(format!("{TOOLS_SPLIT} does not say which parts it ran")),
+    | InventoryVerdict::Unplanned => {
+      Err(format!("{TOOLS_SPLIT} ran {}, which another shard runs", named(shard.unplanned().next())))
+    },
+    | InventoryVerdict::Missing => Err(format!("{TOOLS_SPLIT} did not run {}", named(shard.missing().next()))),
   }
 }
 
@@ -73,11 +138,12 @@ pub(super) fn check_tools_needs(data: &Value) -> Check {
   Ok(())
 }
 
-/// Requires the receipt of every shard of the plan. `expected` gives that of a shard with its
-/// steps.
+/// Requires the receipt of every shard of the plan. `parts` gives those of `TOOLS_SPLIT`, and
+/// `expected` the receipt of a shard from what it lists.
 pub(super) fn check_tools_receipts(
   data: &Value,
-  expected: impl Fn(&str, &[&str]) -> Result<Value, Box<dyn Error>>,
+  parts: impl Fn() -> Result<Vec<String>, String>,
+  expected: impl Fn(&str, &[String]) -> Result<Value, Box<dyn Error>>,
 ) -> Check {
   let tools_required = data["pr-ci-jobs"]["outputs"]["run-check-tools"].as_str() != Some("false");
   if tools_required || data["check-tools"]["result"] == "success" {
@@ -85,20 +151,22 @@ pub(super) fn check_tools_receipts(
     let count = plan["check-tools-shard-count"].as_str().unwrap_or_default();
     let size = MatrixSize::ALL.into_iter().find(|size| size.number().to_string() == count);
     let shards = size.ok_or_else(|| format!("matrix-plan gives check-tools {count:?} shards"))?.number();
-    let owners = Owners::parse(plan["check-tools-owners"].as_str().unwrap_or_default())?;
-    if let Some(step) = owners.unowned(shards) {
-      return Err(format!("check-tools-owners: none of the {shards} shards runs {step}").into());
-    }
-    for shard in 1..=shards {
-      let expected = expected(&format!("tools-{shard}"), &owners.steps(shard))?;
-      let raw = data["check-tools"]["outputs"][format!("receipt-{shard}")]
-        .as_str()
-        .filter(|raw| !raw.is_empty())
-        .ok_or_else(|| format!("missing tools receipt of shard {shard}"))?;
-      let record: Value = serde_json::from_str(raw)?;
-      if record != expected {
-        return Err(receipt_mismatch(&format!("tools-{shard}"), &record, &expected).into());
+    let owners = Owners::parse(plan["check-tools-owners"].as_str().unwrap_or_default(), &parts()?)?;
+    let answer = |shard: u32| -> Check {
+      let expected = expected(&format!("tools-{shard}"), &owners.listed(shard))?;
+      let raw = data["check-tools"]["outputs"][format!("receipt-{shard}")].as_str().filter(|raw| !raw.is_empty());
+      let record: Value = serde_json::from_str(raw.ok_or_else(|| format!("missing tools receipt of shard {shard}"))?)?;
+      if record == expected {
+        return Ok(());
       }
+      Err(receipt_mismatch(&format!("tools-{shard}"), &record, &expected).into())
+    };
+    let answers: Vec<_> = (1..=shards).map(answer).collect();
+    let matching: Vec<_> = answers.iter().map(Result::is_ok).collect();
+    if !accepts_receipts(owners.verdict(shards), &matching) {
+      let reason = owners.unnamed().or_else(|| owners.outside(shards)).map(Into::into);
+      let refused = || answers.into_iter().find_map(Result::err);
+      return Err(reason.or_else(refused).unwrap_or_else(|| "the receipts of check-tools are refused".into()));
     }
   }
   Ok(())
@@ -138,11 +206,10 @@ const SHARD_STEPS: [ShardStep; TOOLS_STEPS.len()] = [
     ],
   },
   ShardStep {
-    id:       "Workflow",
-    name:     "Workflow replays",
+    id:       "Readiness",
+    name:     "pull request readiness tests",
     commands: &[
-      "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests",
-      r#"PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test --locked --manifest-path tools/xtask/Cargo.toml"#,
+      r#"PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness"#,
     ],
   },
   ShardStep {
@@ -179,29 +246,19 @@ const SHARD_STEPS: [ShardStep; TOOLS_STEPS.len()] = [
   },
 ];
 
-/// The step that runs the registered replays of each manifest. The shard of the step checks them.
-/// `mbt_test_selection.py` gives every other manifest to shard 1, so a replay that no step runs
-/// fails there.
-const REPLAY_OWNERS: [(&str, &str); 5] = [
-  ("tools/xtask/draft-ready", "Draft"),
-  ("tools/xtask", "Workflow"),
-  ("tools/xtask/xtask", "Crates"),
-  ("tools/quint-shards-domain", "Shards"),
-  ("tools/syn-check", "SynTests"),
-];
-
-fn replays_command() -> String {
-  let owner = |(directory, step): (&str, &str)| {
-    format!(
-      " --unit-owner \"{directory}/Cargo.toml=${{{{ fromJSON(needs.matrix-plan.outputs.check-tools-owners).{step} }}}}\""
-    )
-  };
+/// The scripts of the two steps that every shard runs. The first shows that the parts of
+/// `tool-replays` are all that a required step runs of the root package.
+fn every_shard_runs(steps: &[Value]) -> bool {
+  let split = format!("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n{CI_LINE}\n");
   let count = matrix_plan::count("check-tools");
-  let owners: String = REPLAY_OWNERS.into_iter().map(owner).collect();
-  format!(
-    "python3 scripts/mbt_test_selection.py --job check check --scope tools --shard \"${{{{ matrix.shard \
-     }}}}/{count}\"{owners}"
-  )
+  let replays = format!(
+    "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- tool-replays --shard \"${{{{ matrix.shard \
+     }}}}/{count}\" --check-selection"
+  );
+  let has = |id: &str, condition: Option<&str>, run: &str| {
+    steps.iter().any(|step| step["id"] == id && step["if"].as_str() == condition && step["run"] == run)
+  };
+  has(TOOLS_SPLIT, None, &split) && has(TOOLS_REPLAYS, Some("${{ !cancelled() }}"), &replays)
 }
 
 fn step_if(id: &str) -> &'static str {
@@ -230,7 +287,11 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
   let every_shard_uses = |action: &str| {
     position(&|s| s.get("if").is_none() && s["uses"].as_str().is_some_and(|u| u.split('@').next() == Some(action)))
   };
-  let Some(replays_at) = position(&|s| s["id"] == "Workflow" || s["id"] == "Crates") else { return false };
+  // `Draft` alone needs none of the tools that the steps below install.
+  let needs_setup = |id: &str| id == TOOLS_SPLIT || (id != "Draft" && TOOLS_STEPS.contains(&id));
+  let Some(replays_at) = position(&|s| s["id"].as_str().is_some_and(needs_setup)) else {
+    return false;
+  };
   let jobs_at = every_shard_uses("./.github/actions/cargo-build-jobs");
   let wasm_rust = position(&|s| {
     s["uses"] == "./.github/actions/workspace-rust"
@@ -246,9 +307,7 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
   ]
   .into_iter()
   .all(|at| at.is_some_and(|at| at < replays_at));
-  let replays = replays_command();
-  let replays_ok =
-    steps.iter().any(|s| s["id"] == "Replays" && s["if"] == "${{ !cancelled() }}" && s["run"] == replays);
+  let replays_ok = every_shard_runs(steps);
   let receipt_ok = steps.last().is_some_and(|s| {
     s["id"] == "receipt"
       && s.get("if").is_none()

@@ -50,18 +50,27 @@ fn publish_requires_both_success_and_evidence() {
 fn tools_receipt_requires_the_selected_syn_check_tests() {
   let output = env::temp_dir().join(format!("workflow-receipt-{}", id()));
   fs::File::create_new(&output).unwrap();
-  let done =
-    ["Crates", "Domains", "Shards", "Replays"].map(|id| (id.to_owned(), serde_json::json!({"outcome":"success"})));
+  let plan = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .current_dir(ROOT)
+    .args(["matrix-plan", "--github-output", "/dev/null"])
+    .env("CHECK_TOOLS_SHARDS", "1")
+    .output()
+    .unwrap();
+  let plan = String::from_utf8(plan.stdout).unwrap();
+  let owners = plan.lines().find_map(|line| line.strip_prefix("check-tools-owners=")).unwrap();
+  let done = ["Draft", "Readiness", "Crates", "Domains", "Shards", "Workflow", "Replays"]
+    .map(|id| (id.to_owned(), serde_json::json!({"outcome":"success"})));
   let steps = serde_json::Map::from_iter(done);
   let result = Command::new(env!("CARGO_BIN_EXE_xtask"))
-    .args(["check-workflows", "--receipt", "tools-2"])
+    .args(["check-workflows", "--receipt", "tools-1"])
+    .current_dir(ROOT)
     .env("GITHUB_OUTPUT", &output)
     .env("GITHUB_EVENT_NAME", "merge_group")
     .env("GITHUB_RUN_ID", "321")
     .env("GITHUB_RUN_ATTEMPT", "1")
     .env("GITHUB_SHA", "a".repeat(40))
     .env("CHECK_STEPS", serde_json::Value::Object(steps).to_string())
-    .env("CHECK_TOOLS_OWNERS", r#"{"Crates":2,"Domains":2,"Draft":1,"Shards":2,"SynTests":2,"Workflow":1}"#)
+    .env("CHECK_TOOLS_OWNERS", owners)
     .output()
     .unwrap();
   assert_eq!(
@@ -391,7 +400,7 @@ const XTASK_BINS: [&str; 8] =
   ["xtask", "clippy-public-docs", "coverage", "pr-readiness", "release", "signal-policy", "quint-shim", "mbt-evidence"];
 
 /// Every test target of every member of the xtask workspace runs in a required step. A target left
-/// out of the two xtask steps of `check-tools` or the fast gates fails the check by name, and so
+/// out of the xtask steps of `check-tools` or the fast gates fails the check by name, and so
 /// does every target of a line written in a form that runs fewer targets than it names, which the
 /// check cannot resolve (#1805).
 #[test]
@@ -447,9 +456,13 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   };
   // A step that does not read as a plain script runs nothing, so all of its targets are named.
   let step = || [xtask_tests(), domains(), domain_targets()].concat();
-  // `Workflow replays` runs the root package, the other xtask step the rest of the workspace.
+  let readiness = || vec![unrun("xtask", "test", "pr_readiness")];
+  let shards_domain = "tools/quint-shards-domain/Cargo.toml";
+  let shards_domain_targets =
+    || vec![unrun_in(shards_domain, "quint-shards-domain", "test", "quint_shards_replay_test")];
+  // `Workflow replays` runs the root package, the other xtask steps the rest of the workspace.
   let root_step = || vec![unrun("workflow-verify", "lib", "workflow_verify")];
-  let both_steps = || [step(), root_step()].concat();
+  let both_steps = || [step(), readiness(), root_step()].concat();
   let clippy = "          cargo clippy --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
   let check = "          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
   let tools_shards = "        shard: ${{ fromJSON(needs.matrix-plan.outputs.check-tools-shards-json) }}\n";
@@ -460,7 +473,7 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
     (ci, check, &format!("          exit 0\n{check}"), root_step()),
     (ci, &domain_line, &format!("          if false; then\n{domain_line}          fi\n"), step()),
     (ci, &domain_line, &format!("          cat > /dev/null <<'EOF'\n{domain_line}          EOF\n"), step()),
-    (ci, quint, "PATH=/tmp/fake cargo test", step()),
+    (ci, quint, "PATH=/tmp/fake cargo test", readiness()),
     (ci, &domain_line, &domain_line.replacen("cargo", "RUSTFLAGS=--cfg=skip cargo", 1), step()),
     (
       ci,
@@ -468,19 +481,28 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
       &domain_line.replacen("cargo", "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=true cargo", 1),
       step(),
     ),
-    // The MBT selection wrapper counts only as itself, for its own step.
-    (ci, "--step \"Workflow replays\" -- cargo test", "--step \"Other\" -- cargo test", root_step()),
+    // The shards of `tool-replays` run the root package only together, each with its own number.
+    (ci, "-- tool-replays --shard \"${{ matrix.shard }}/", "-- tool-replays --shard \"1/", root_step()),
+    (ci, "-- tool-replays --shard", "-- replay-pool --shard", root_step()),
     (
       ci,
-      "python3 scripts/mbt_test_selection.py --job check run --step \"Workflow replays\"",
-      "python3 scripts/other.py --job check run --step \"Workflow replays\"",
+      "        id: Workflow\n",
+      "        id: Workflow\n        if: ${{ github.event_name == 'schedule' }}\n",
       root_step(),
+    ),
+    // The MBT selection wrapper counts only as itself, for its own step.
+    (ci, "--step \"quint shards domain (#2620)\" -- cargo test", "--step \"Other\" -- cargo test", shards_domain_targets()),
+    (
+      ci,
+      "python3 scripts/mbt_test_selection.py --job check run --step \"quint shards domain (#2620)\"",
+      "python3 scripts/other.py --job check run --step \"quint shards domain (#2620)\"",
+      shards_domain_targets(),
     ),
     (
       ci,
-      "        id: Workflow\n        if: ${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Workflow }}\n",
-      "        id: Workflow\n        if: ${{ github.event_name == 'schedule' }}\n",
-      root_step(),
+      "        id: Readiness\n        if: ${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Readiness }}\n",
+      "        id: Readiness\n        if: ${{ matrix.shard == 1 }}\n",
+      readiness(),
     ),
     (
       ci,
@@ -498,7 +520,7 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
       both_steps(),
     ),
     (ci, " --test routes", "", vec![unrun("xtask", "test", "routes")]),
-    (ci, "-p xtask --test pr_readiness", "-p xtask --bin xtask", vec![unrun("xtask", "test", "pr_readiness")]),
+    (ci, "-p xtask --test pr_readiness", "-p xtask --bin xtask", readiness()),
     (gates, CORPUS, ":", vec![unrun("xtask", "test", "ledger_scala_cases_corpus")]),
     (ci, " --bin coverage", "", vec![unrun("xtask", "bin", "coverage")]),
     (ci, " -p workflows-domain", "", vec![

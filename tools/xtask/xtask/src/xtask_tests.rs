@@ -55,7 +55,10 @@ use workflows_domain::{
   counts_manifest, xtask_test_run, ManifestPlace, XtaskTestRun, XtaskTestTarget,
 };
 
-use crate::check_workflows::planned_matrix;
+use crate::{
+  check_workflows::planned_matrix,
+  tool_replays::{CI_LINE, WHOLE_LINE},
+};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -236,6 +239,14 @@ fn targets(root: &Path) -> Result<Vec<Target>> {
   Ok(targets)
 }
 
+/// The `test` targets that `cargo test` runs of `package` without a selection.
+#[cfg(test)]
+pub(crate) fn default_tests(root: &Path, manifest: &str, package: &str) -> Result<Vec<String>> {
+  let own = |target: &Target| target.manifest == manifest && target.package == package && target.kind == "test";
+  let targets = targets(root)?.into_iter().filter(|target| own(target) && target.default_run && !target.gated);
+  Ok(targets.map(|target| target.name).collect())
+}
+
 /// The targets one resolved `cargo test` line runs.
 #[derive(Default)]
 struct Run {
@@ -351,7 +362,9 @@ fn command(line: &str, step: &str) -> Option<ScriptCommand> {
 /// other line, such as `set +e`, `exit`, an `if` block, a heredoc or another prefix, makes the
 /// whole step unreadable, so a caller fails closed. A caller must also check the job with
 /// `plain_job`.
-fn read_step_with_if(step: &Value, allowed_ifs: &[&str]) -> Option<Vec<ScriptCommand>> {
+///
+/// With `sharded`, the line of `tool-replays` reads as the command that its shards run together.
+fn read_step_with_if(step: &Value, allowed_ifs: &[&str], sharded: bool) -> Option<Vec<ScriptCommand>> {
   let obj = step.as_object()?;
   if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "run" | "if" | "timeout-minutes")) {
     return None;
@@ -370,7 +383,7 @@ fn read_step_with_if(step: &Value, allowed_ifs: &[&str]) -> Option<Vec<ScriptCom
     if line.is_empty() || line.starts_with('#') || SETS.contains(&line) {
       continue;
     }
-    commands.push(command(line, name)?);
+    commands.push(command(if sharded && line == CI_LINE { WHOLE_LINE } else { line }, name)?);
   }
   Some(commands)
 }
@@ -381,9 +394,15 @@ fn read_step_with_if(step: &Value, allowed_ifs: &[&str]) -> Option<Vec<ScriptCom
 fn allowed_ifs(job_name: &str, job: &Value) -> &'static [&'static str] {
   match job_name {
     | "kernel-no-std" => &[KERNEL_NO_STD_STEP_IF],
-    | "check-tools" if job["strategy"]["matrix"] == planned_matrix("check-tools") => &TOOLS_STEP_IF,
+    | "check-tools" if is_planned(job_name, job) => &TOOLS_STEP_IF,
     | _ => &[],
   }
+}
+
+/// Whether `job` is `check-tools` with a job for each shard of its plan. Only then do the shards of
+/// `tool-replays` run every part.
+fn is_planned(job_name: &str, job: &Value) -> bool {
+  job_name == "check-tools" && job["strategy"]["matrix"] == planned_matrix(job_name)
 }
 
 /// Whether the workflow and the job set only the environment names in `ENV` and no defaults, so
@@ -459,10 +478,13 @@ fn resolved(ci: &Value) -> Result<Vec<Run>> {
     if !plain_job(ci, job) {
       continue;
     }
-    let allowed = allowed_ifs(job_name, job);
+    let (allowed, sharded) = (allowed_ifs(job_name, job), is_planned(job_name, job));
     let steps = job["steps"].as_array().into_iter().flatten();
     runs.extend(
-      steps.filter_map(|step| read_step_with_if(step, allowed)).flatten().filter_map(|command| resolve(&command.words)),
+      steps
+        .filter_map(|step| read_step_with_if(step, allowed, sharded))
+        .flatten()
+        .filter_map(|command| resolve(&command.words)),
     );
   }
   Ok(runs)
@@ -554,10 +576,10 @@ fn execution_host_link_check_runs(ci: &Value) -> bool {
 fn step_rows(ci: &Value) -> Result<Vec<String>> {
   let mut rows = vec![];
   for (job_name, job) in cargo_jobs(ci)? {
-    let allowed = allowed_ifs(job_name, job);
+    let (allowed, sharded) = (allowed_ifs(job_name, job), is_planned(job_name, job));
     for step in job["steps"].as_array().into_iter().flatten().filter(|step| step.get("run").is_some()) {
       let name = step["name"].as_str().unwrap_or("(unnamed)");
-      match read_step_with_if(step, allowed) {
+      match read_step_with_if(step, allowed, sharded) {
         | None => rows.push(format!("not-read\t{name}")),
         | Some(commands) => {
           for command in commands {

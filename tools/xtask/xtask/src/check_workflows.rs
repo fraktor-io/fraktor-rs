@@ -56,6 +56,8 @@ mod syn_scan;
 
 pub(crate) use matrix_plan::matrix as planned_matrix;
 
+use crate::tool_replays;
+
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
 fn workflow_inputs_changed() -> Option<bool> {
   let inputs = ["tools/xtask", "Makefile.toml"];
@@ -182,19 +184,21 @@ fn verify_short_checks() -> Check {
   }
 }
 
-/// The steps of a lane. Those of a shard of `check-tools` come from the plan of its run.
-fn lane_steps(lane: &str) -> Result<Vec<&'static str>, Box<dyn Error>> {
-  match lane {
-    | "tests" => Ok(TESTS.to_vec()),
-    | "lints" => Ok(LINTS.to_vec()),
-    | tools => {
-      let shard = check_tools::most_shards().find(|shard| tools == format!("tools-{shard}")).ok_or("unknown lane")?;
-      Ok(check_tools::Owners::parse(&env::var("CHECK_TOOLS_OWNERS")?)?.steps(shard))
-    },
-  }
+/// The steps of `check-tests` or `check-lints`.
+fn lane_steps(lane: &str) -> Option<Vec<String>> {
+  let steps = match lane {
+    | "tests" => TESTS,
+    | "lints" => LINTS,
+    | _ => return None,
+  };
+  Some(steps.iter().map(|step| (*step).to_owned()).collect())
 }
 
-fn lane_record(lane: &str, steps: &[&str]) -> Result<Value, Box<dyn Error>> {
+fn tool_parts() -> Result<Vec<String>, String> {
+  tool_replays::parts(Path::new("."))
+}
+
+fn lane_record(lane: &str, steps: &[String]) -> Result<Value, Box<dyn Error>> {
   let notifications = if lane == "tests" { vec!["inventory", "start", "tests"] } else { vec![lane] };
   let run = env::var("GITHUB_RUN_ID")?.parse::<u64>()?;
   let attempt = env::var("GITHUB_RUN_ATTEMPT")?.parse::<u32>()?;
@@ -208,14 +212,20 @@ fn lane_record(lane: &str, steps: &[&str]) -> Result<Value, Box<dyn Error>> {
 }
 
 fn receipt(lane: &str) -> Check {
-  let steps = lane_steps(lane)?;
-  let record = lane_record(lane, &steps)?;
   let outcomes: Value = serde_json::from_str(&env::var("CHECK_STEPS")?)?;
-  for id in steps {
-    if outcomes[id]["outcome"] != "success" {
-      return Err(format!("missing success for {id}").into());
-    }
-  }
+  let listed = match lane_steps(lane) {
+    | Some(steps) => {
+      if let Some(id) = steps.iter().find(|id| outcomes[id.as_str()]["outcome"] != "success") {
+        return Err(format!("missing success for {id}").into());
+      }
+      steps
+    },
+    | None => {
+      let shard = check_tools::most_shards().find(|shard| lane == format!("tools-{shard}")).ok_or("unknown lane")?;
+      check_tools::Owners::parse(&env::var("CHECK_TOOLS_OWNERS")?, &tool_parts()?)?.receipt(shard, &outcomes)?
+    },
+  };
+  let record = lane_record(lane, &listed)?;
   writeln!(OpenOptions::new().append(true).open(env::var("GITHUB_OUTPUT")?)?, "receipt={record}")?;
   Ok(())
 }
@@ -474,14 +484,14 @@ fn validate(needs: Option<Value>) -> Check {
     for lane in ["tests", "lints"] {
       let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
       let record: Value = serde_json::from_str(raw)?;
-      let expected = lane_record(lane, &lane_steps(lane)?)?;
+      let expected = lane_record(lane, &lane_steps(lane).ok_or("unknown lane")?)?;
       if record != expected {
         return Err(check_tools::receipt_mismatch(lane, &record, &expected).into());
       }
       let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
       OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
     }
-    check_tools::check_tools_receipts(&data, lane_record)?;
+    check_tools::check_tools_receipts(&data, tool_parts, lane_record)?;
   }
   python_debt::report(Path::new("."))?;
   Ok(())

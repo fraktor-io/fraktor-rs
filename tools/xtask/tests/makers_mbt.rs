@@ -11,11 +11,8 @@ use std::{
 
 use serde_json::{json, Value};
 use tempfile::tempdir;
-use workflow_verify::xtask_cli;
-use workflows_domain::{
-  contract::{TOOLS_REPLAYS, TOOLS_STEPS},
-  LINTS, TESTS,
-};
+use workflow_verify::{tools_names, tools_outcomes, xtask_cli};
+use workflows_domain::{LINTS, TESTS};
 
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const SCRIPT: &str = include_str!("../../../scripts/check_fast_gates.sh");
@@ -137,29 +134,27 @@ fn identity(cmd: &mut Command) {
 }
 
 fn receipts(root: &Path) -> Value {
-  let [workflow, others] = [&["Workflow"][..], &["Draft", "Crates", "Domains", "Shards", "SynTests"]];
-  let owner = |step| if workflow.contains(&step) { 1 } else { 2 };
-  let owners = Value::from_iter(TOOLS_STEPS.map(|step| (step, owner(step)))).to_string();
+  let plan: BTreeMap<_, _> =
+    tools_names().iter().map(|name| (name.clone(), if name == "Crates" { 2 } else { 1 })).collect();
+  let owners = json!(plan).to_string();
+  let succeeded = |ids: &[&str]| Value::from_iter(ids.iter().map(|id| (*id, json!({"outcome":"success"}))));
   let mut data = json!({
     "pr-ci-jobs": {"outputs": {"run-check-tools": "true"}},
     "matrix-plan": {"outputs": {"check-tools-shard-count": "2", "check-tools-owners": owners}},
     "check-tools-gate": {"result": "success"}
   });
-  for (lane, job, output, ids) in [
-    ("tests", "check-tests", "receipt", TESTS),
-    ("lints", "check-lints", "receipt", LINTS),
-    ("tools-1", "check-tools", "receipt-1", workflow),
-    ("tools-2", "check-tools", "receipt-2", others),
+  for (lane, job, output, steps) in [
+    ("tests", "check-tests", "receipt", succeeded(TESTS)),
+    ("lints", "check-lints", "receipt", succeeded(LINTS)),
+    ("tools-1", "check-tools", "receipt-1", tools_outcomes(&plan, 1)),
+    ("tools-2", "check-tools", "receipt-2", tools_outcomes(&plan, 2)),
   ] {
-    let mut steps = json!({});
-    for id in ids.iter().chain(&[TOOLS_REPLAYS]) {
-      steps[*id] = json!({"outcome":"success"});
-    }
     let path = root.join(format!("{lane}.out"));
     fs::write(&path, "").unwrap();
     let mut cmd = xtask_cli();
     identity(&mut cmd);
     let recorded = cmd
+      .current_dir(repo())
       .args(["check-workflows", "--receipt", lane])
       .env("CHECK_STEPS", steps.to_string())
       .env("CHECK_TOOLS_OWNERS", &owners)

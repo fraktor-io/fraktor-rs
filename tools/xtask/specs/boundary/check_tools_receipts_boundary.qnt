@@ -5,15 +5,19 @@
 // When `check` accepts the shards of `check-tools`.
 //
 // `matrix-plan` gives the number of shards and the shard of each step. A step runs on that shard
-// only, so a step without a shard would run nowhere, and the run would still look green. Each shard
-// whose steps all succeeded leaves a receipt with their names. `check` compares the receipts with
-// the plan, and reads the result of the matrix together with that of `check-tools-gate`.
+// only, so a step without a shard would run nowhere, and the run would still look green. One step
+// runs on every shard, with the test targets that the plan gives the shard, and says at its end
+// which ones it ran. Each shard whose steps all succeeded and that ran all of its targets leaves a
+// receipt with the names of both. `check` compares the receipts with the plan, and reads the result
+// of the matrix together with that of `check-tools-gate`.
 // `matrix_plan_boundary.qnt` has the gate itself. The model has up to two shards.
 //
 // Pekko: no counterpart.
 module check_tools_receipts_rules {
-  // fraktor-added: the steps of `check-tools` that one shard runs.
-  type Tool = Draft | Workflow | Crates | Domains | Shards | SynTests
+  // fraktor-added: what one shard of `check-tools` runs as a whole: a step, or test targets of the
+  // step that every shard runs. The targets are one that takes long, and all others.
+  type Tool =
+    Draft | Readiness | Crates | Domains | Shards | SynTests | LongTarget | OtherTargets
 
   // fraktor-added: how a job ended.
   type Outcome = Success | Failure | Cancelled | Skipped
@@ -31,8 +35,12 @@ module check_tools_receipts_rules {
     count: int, owners: Tool -> int, receipts: int -> Set[Tool], results: Results, verdict: Verdict,
   }
 
-  // fraktor-added: every step that one shard runs.
-  pure val TOOLS: Set[Tool] = Set(Draft, Workflow, Crates, Domains, Shards, SynTests)
+  // fraktor-added: the test targets of the step that every shard runs.
+  pure val TARGETS: Set[Tool] = Set(LongTarget, OtherTargets)
+
+  // fraktor-added: everything that one shard runs.
+  pure val TOOLS: Set[Tool] =
+    Set(Draft, Readiness, Crates, Domains, Shards, SynTests).union(TARGETS)
 
   // fraktor-added: the shards of the model.
   pure val SHARDS: Set[int] = Set(1, 2)
@@ -70,9 +78,10 @@ module check_tools_receipts_rules {
 module check_tools_receipts_boundary {
   import check_tools_receipts_rules.*
 
-  // fraktor-added: the plan of the weights of today.
-  pure val TODAY: Tool -> int = Map(
-    Workflow -> 1, Draft -> 2, Crates -> 2, Domains -> 2, Shards -> 2, SynTests -> 2
+  // fraktor-added: a plan for two shards, each with steps and with test targets of its own.
+  pure val DIVIDED: Tool -> int = Map(
+    Crates -> 1, LongTarget -> 1, Draft -> 2, Readiness -> 2, Domains -> 2, Shards -> 2,
+    SynTests -> 2, OtherTargets -> 2
   )
 
   // fraktor-added: every step on one shard. It is also a plan for two, whose second shard has
@@ -80,11 +89,12 @@ module check_tools_receipts_boundary {
   pure val TOGETHER: Tool -> int = TOOLS.mapBy(tool => 1)
 
   // fraktor-added: no shard has `Domains`.
-  pure val WITHOUT_DOMAINS: Tool -> int = TOOLS.exclude(Set(Domains)).mapBy(tool => TODAY.get(tool))
+  pure val WITHOUT_DOMAINS: Tool -> int = TOOLS.exclude(Set(Domains)).mapBy(tool => DIVIDED.get(tool))
 
   // fraktor-added: the plans of the model, right and wrong ones.
   pure val OWNERS: Set[Tool -> int] = Set(
-    TODAY, TOGETHER, WITHOUT_DOMAINS, TODAY.set(Domains, 3), TODAY.set(Workflow, 0)
+    DIVIDED, TOGETHER, WITHOUT_DOMAINS, DIVIDED.set(Domains, 3), DIVIDED.set(Readiness, 0),
+    DIVIDED.set(OtherTargets, 3)
   )
 
   // fraktor-added: the results of a run in which every job succeeded.
@@ -97,10 +107,11 @@ module check_tools_receipts_boundary {
   type Action =
     | Init
     | Plan({ count: int, owners: Tool -> int })
-    | RunShard({ shard: int, failed: Set[Tool] })
+    | RunShard({ shard: int, failed: Set[Tool], left: Set[Tool] })
     | Judge({ results: Results })
     | MutantGateUnread
     | MutantOwnersUnread
+    | MutantTargetUnseen
 
   // fraktor-added: the one state variable.
   var state: State
@@ -122,12 +133,16 @@ module check_tools_receipts_boundary {
     c.owners.keys().forall(tool => 1 <= c.owners.get(tool) and c.owners.get(tool) <= c.count),
   }
 
-  // fraktor-added: `--receipt`: a shard with a failed step leaves none. Without a shard for each
-  // step it does not know its own steps, so it leaves none either.
-  pure def receiptsAfter(c: Contract, shard: int, failed: Set[Tool]): int -> Set[Tool] = {
+  // fraktor-added: `--receipt`: a shard with a failed step leaves none, and neither does one that
+  // left out a test target. Without a shard for each step it does not know its own steps, so it
+  // leaves none either.
+  pure def receiptsAfter(
+    c: Contract, shard: int, failed: Set[Tool], left: Set[Tool]
+  ): int -> Set[Tool] = {
     val steps = stepsOf(c.owners, shard)
     val others = c.receipts.keys().exclude(Set(shard)).mapBy(other => c.receipts.get(other))
-    if (c.owners.keys() == TOOLS and steps.intersect(failed) == Set()) others.put(shard, steps)
+    if (c.owners.keys() == TOOLS and steps.intersect(failed.union(left)) == Set())
+      others.put(shard, steps)
     else others
   }
 
@@ -149,8 +164,8 @@ module check_tools_receipts_boundary {
     else Refused
   }
 
-  // fraktor-added: starts with the plan of today.
-  action init: bool = all { state' = planned(2, TODAY), lastAction' = Init }
+  // fraktor-added: starts with a plan for two shards.
+  action init: bool = all { state' = planned(2, DIVIDED), lastAction' = Init }
 
   // fraktor-added: `matrix-plan` starts a run.
   action plan(count: int, owners: Tool -> int): bool = all {
@@ -158,16 +173,17 @@ module check_tools_receipts_boundary {
     lastAction' = Plan({ count: count, owners: owners }),
   }
 
-  // fraktor-added: the steps of a shard end, those of `failed` badly, and it records its receipt.
-  action runShard(shard: int, failed: Set[Tool]): bool = all {
+  // fraktor-added: the steps of a shard end, those of `failed` badly. The step with the test targets
+  // did not run those of `left`, whatever its result. Then the shard records its receipt.
+  action runShard(shard: int, failed: Set[Tool], left: Set[Tool]): bool = all {
     shard <= state.seen.count,
     state' = {
       seen: {
-        ...state.seen, receipts: receiptsAfter(state.seen, shard, failed), results: GREEN,
-        verdict: Waiting,
+        ...state.seen, receipts: receiptsAfter(state.seen, shard, failed, left),
+        results: GREEN, verdict: Waiting,
       },
     },
-    lastAction' = RunShard({ shard: shard, failed: failed }),
+    lastAction' = RunShard({ shard: shard, failed: failed, left: left }),
   }
 
   // fraktor-added: `check` reads the results and the receipts.
@@ -178,18 +194,20 @@ module check_tools_receipts_boundary {
     lastAction' = Judge({ results: results }),
   }
 
-  // fraktor-added: any plan, any shard with at most one failed step, and any results.
+  // fraktor-added: any plan, any shard with at most one failed step and at most one target left out,
+  // and any results.
   action step: bool = {
     nondet count = SHARDS.oneOf()
     nondet owners = OWNERS.oneOf()
     nondet shard = SHARDS.oneOf()
     nondet failed = TOOLS.map(tool => Set(tool)).union(Set(Set())).oneOf()
+    nondet left = TARGETS.map(tool => Set(tool)).union(Set(Set())).oneOf()
     nondet required = Set(true, false).oneOf()
     nondet matrix = Set(Success, Failure, Cancelled, Skipped).oneOf()
     nondet gate = Set(Success, Failure, Cancelled, Skipped).oneOf()
     any {
       all { state.seen.verdict != Waiting, plan(count, owners) },
-      runShard(shard, failed),
+      runShard(shard, failed, left),
       judge({ required: required, matrix: matrix, gate: gate }),
       judge(GREEN),
     }
@@ -217,6 +235,19 @@ module check_tools_receipts_boundary {
     lastAction' = MutantOwnersUnread,
   }
 
+  // fraktor-added: negative control, a shard whose receipt repeats the plan instead of what it ran.
+  action mutantTargetUnseen(part: Tool): bool = all {
+    state' = {
+      seen: {
+        ...state.seen,
+        receipts: state.seen.receipts.keys().mapBy(shard =>
+          state.seen.receipts.get(shard).exclude(Set(part))),
+        verdict: verdictOf(state.seen, state.seen.results),
+      },
+    },
+    lastAction' = MutantTargetUnseen,
+  }
+
   // fraktor-added: a required step never stays out of an accepted run.
   val noStepIsLost: bool =
     state.seen.verdict == Accepted and state.seen.results.required
@@ -227,43 +258,61 @@ module check_tools_receipts_boundary {
 
   // fraktor-added: each number of shards, one of them without a step of its own.
   run everyShardAnswersTest = init
-    .then(runShard(1, Set()))
-    .then(runShard(2, Set()))
+    .then(runShard(1, Set(), Set()))
+    .then(runShard(2, Set(), Set()))
     .then(judge(GREEN)).expect(state.seen.verdict == Accepted and invariant)
     .then(plan(1, TOGETHER))
-    .then(runShard(1, Set()))
+    .then(runShard(1, Set(), Set()))
     .then(judge(GREEN)).expect(state.seen.verdict == Accepted and invariant)
     .then(plan(2, TOGETHER))
-    .then(runShard(1, Set()))
+    .then(runShard(1, Set(), Set()))
     .then(judge(GREEN)).expect(state.seen.verdict == Refused and invariant)
-    .then(runShard(2, Set()))
+    .then(runShard(2, Set(), Set()))
     .then(judge(GREEN)).expect(state.seen.verdict == Accepted and invariant)
 
   // fraktor-added: a failed step leaves its shard without a receipt, until the shard runs again.
   run failedStepLeavesNoReceiptTest = init
-    .then(runShard(1, Set()))
-    .then(runShard(2, Set(SynTests))).expect(state.seen.receipts.keys() == Set(1))
+    .then(runShard(1, Set(), Set()))
+    .then(runShard(2, Set(SynTests), Set())).expect(state.seen.receipts.keys() == Set(1))
     .then(judge(GREEN)).expect(state.seen.verdict == Refused and invariant)
-    .then(runShard(2, Set(Workflow))).expect(state.seen.receipts.keys() == SHARDS)
+    .then(runShard(2, Set(Crates), Set())).expect(state.seen.receipts.keys() == SHARDS)
     .then(judge(GREEN)).expect(state.seen.verdict == Accepted and invariant)
+
+  // fraktor-added: a step that ended well without one of its test targets leaves no receipt, until
+  // the shard runs again. The targets of the other shard do not count.
+  run targetLeftOutTest = init
+    .then(runShard(1, Set(), Set(OtherTargets))).expect(state.seen.receipts.keys() == Set(1))
+    .then(runShard(2, Set(), Set(OtherTargets))).expect(state.seen.receipts.keys() == Set(1))
+    .then(judge(GREEN)).expect(state.seen.verdict == Refused and invariant)
+    .then(runShard(2, Set(), Set()))
+    .then(judge(GREEN)).expect(state.seen.verdict == Accepted and invariant)
+    .then(runShard(1, Set(), Set(LongTarget))).expect(state.seen.receipts.keys() == Set(2))
+    .then(judge(GREEN)).expect(state.seen.verdict == Refused and invariant)
+
+  // fraktor-added: a test target on a shard that the matrix does not have runs nowhere either.
+  run targetWithoutShardTest = init
+    .then(plan(2, DIVIDED.set(OtherTargets, 3)))
+    .then(runShard(1, Set(), Set()))
+    .then(runShard(2, Set(), Set())).expect(state.seen.receipts.keys() == SHARDS)
+    .then(judge(GREEN)).expect(state.seen.verdict == Refused and invariant)
 
   // fraktor-added: a step on a shard that the matrix does not have runs nowhere.
   run stepWithoutShardTest = init
-    .then(plan(2, TODAY.set(Domains, 3)))
-    .then(runShard(1, Set()))
-    .then(runShard(2, Set())).expect(state.seen.receipts.keys() == SHARDS)
+    .then(plan(2, DIVIDED.set(Domains, 3)))
+    .then(runShard(1, Set(), Set()))
+    .then(runShard(2, Set(), Set())).expect(state.seen.receipts.keys() == SHARDS)
     .then(judge(GREEN)).expect(state.seen.verdict == Refused and invariant)
 
   // fraktor-added: a plan that does not name a step stops every shard.
   run unnamedStepTest = init
     .then(plan(2, WITHOUT_DOMAINS))
-    .then(runShard(1, Set())).expect(state.seen.receipts.keys() == Set())
+    .then(runShard(1, Set(), Set())).expect(state.seen.receipts.keys() == Set())
     .then(judge(GREEN)).expect(state.seen.verdict == Refused and invariant)
 
   // fraktor-added: the matrix counts only with its gate, also when the diff did not select it.
   run gateDisagreesTest = init
-    .then(runShard(1, Set()))
-    .then(runShard(2, Set()))
+    .then(runShard(1, Set(), Set()))
+    .then(runShard(2, Set(), Set()))
     .then(judge({ ...GREEN, gate: Failure })).expect(state.seen.verdict == Refused and invariant)
     .then(judge({ ...GREEN, required: false, gate: Skipped }))
     .expect(state.seen.verdict == Refused and invariant)
@@ -279,14 +328,20 @@ module check_tools_receipts_boundary {
 
   // fraktor-added: the first negative control breaks the contract.
   run mutantGateUnreadTest = init
-    .then(runShard(1, Set()))
-    .then(runShard(2, Set()))
+    .then(runShard(1, Set(), Set()))
+    .then(runShard(2, Set(), Set()))
     .then(mutantGateUnread({ ...GREEN, gate: Failure })).expect(not(invariant))
 
   // fraktor-added: the second negative control breaks the contract.
   run mutantOwnersUnreadTest = init
-    .then(plan(2, TODAY.set(Domains, 3)))
-    .then(runShard(1, Set()))
-    .then(runShard(2, Set()))
+    .then(plan(2, DIVIDED.set(Domains, 3)))
+    .then(runShard(1, Set(), Set()))
+    .then(runShard(2, Set(), Set()))
     .then(mutantOwnersUnread).expect(not(invariant))
+
+  // fraktor-added: the third negative control breaks the contract.
+  run mutantTargetUnseenTest = init
+    .then(runShard(1, Set(), Set()))
+    .then(runShard(2, Set(), Set()))
+    .then(mutantTargetUnseen(OtherTargets)).expect(not(invariant))
 }

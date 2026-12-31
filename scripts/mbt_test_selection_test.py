@@ -757,6 +757,25 @@ class CheckScopeSplitTests(unittest.TestCase):
         self.assertEqual(product_ids | tools_ids, all_ids)
         self.assertEqual(product_ids & tools_ids, set())
 
+    def test_a_target_may_have_another_owner_than_the_rest_of_its_unit(self):
+        replay = selection.Replay.parse(
+            RECEIVE,
+            "tool-replay",
+            {"job": "check", "step": "Workflow replays", "target": "a_mbt", "test": "a", "manifest": "tools/Cargo.toml"},
+        )
+        whole, target, other = {"tools/Cargo.toml": 2}, {"tools/Cargo.toml#a_mbt": 3}, {"tools/Cargo.toml#b_mbt": 4}
+        for owners, expected in (
+            ({}, 1),
+            (whole, 2),
+            (target, 3),
+            ({**whole, **target}, 3),
+            ({**whole, **other}, 2),
+            (other, 1),
+        ):
+            with self.subTest(owners=owners):
+                checking = [n for n in range(1, 5) if selection.owned_by_shard(replay, [], (n, 4), owners)]
+                self.assertEqual(checking, [expected])
+
     def test_scope_filters_product_and_tools_independently(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"

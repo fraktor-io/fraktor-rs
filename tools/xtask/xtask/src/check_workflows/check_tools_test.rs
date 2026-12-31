@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{collections::BTreeSet, fs};
+use std::fs;
 
 use serde_json::{json, Value};
-use workflows_domain::contract::TOOLS_REPLAYS;
+use workflows_domain::contract::{TOOLS_REPLAYS, TOOLS_SPLIT};
 
-use super::{
-  check_tools_job, check_tools_needs, check_tools_receipts, receipt_mismatch, replays_command, step_if, REPLAY_OWNERS,
-};
+use super::{check_tools_job, check_tools_needs, check_tools_receipts, receipt_mismatch, step_if, Owners};
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
-/// The steps of each shard, as `matrix-plan` gives them for one, two and four shards.
-const ONE: &str = r#"{"Crates":1,"Domains":1,"Draft":1,"Shards":1,"SynTests":1,"Workflow":1}"#;
-const TWO: &str = r#"{"Crates":2,"Domains":2,"Draft":2,"Shards":2,"SynTests":2,"Workflow":1}"#;
-const FOUR: &str = r#"{"Crates":2,"Domains":4,"Draft":4,"Shards":4,"SynTests":3,"Workflow":1}"#;
+/// The parts of `TOOLS_SPLIT` in these tests.
+const PARTS: [&str; 3] = ["--doc", "--test a", "--test b"];
+/// Plans for one, two and four shards.
+const ONE: &str =
+  r#"{"--doc":1,"--test a":1,"--test b":1,"Crates":1,"Domains":1,"Draft":1,"Readiness":1,"Shards":1,"SynTests":1}"#;
+const TWO: &str =
+  r#"{"--doc":2,"--test a":1,"--test b":2,"Crates":2,"Domains":2,"Draft":2,"Readiness":1,"Shards":2,"SynTests":2}"#;
+const FOUR: &str =
+  r#"{"--doc":4,"--test a":1,"--test b":3,"Crates":2,"Domains":4,"Draft":4,"Readiness":1,"Shards":4,"SynTests":3}"#;
 
 fn ci() -> Value {
   pr_signal_yaml::parse(&fs::read(format!("{ROOT}/.github/workflows/ci.yml")).unwrap()).unwrap()
@@ -22,11 +25,17 @@ fn record(run: u64, attempt: u32, shard: usize, steps: &[&str]) -> Value {
   json!({"run": run, "attempt": attempt, "lane": format!("tools-{shard}"), "steps": steps, "status": "pass"})
 }
 
-const OTHERS: [&str; 6] = ["Draft", "Crates", "Domains", "Shards", "SynTests", TOOLS_REPLAYS];
+const FIRST: [&str; 4] = ["Readiness", TOOLS_SPLIT, TOOLS_REPLAYS, "--test a"];
+const OTHERS: [&str; 9] =
+  ["Draft", "Crates", "Domains", "Shards", "SynTests", TOOLS_SPLIT, TOOLS_REPLAYS, "--doc", "--test b"];
+
+fn parts() -> Vec<String> {
+  PARTS.map(str::to_owned).into()
+}
 
 /// The receipts of the two shards of `TWO`.
 fn records(run: u64, attempt: u32) -> [Value; 2] {
-  [record(run, attempt, 1, &["Workflow", TOOLS_REPLAYS]), record(run, attempt, 2, &OTHERS)]
+  [record(run, attempt, 1, &FIRST), record(run, attempt, 2, &OTHERS)]
 }
 
 fn needs(count: &str, owners: &str, receipts: &[Value]) -> Value {
@@ -39,11 +48,11 @@ fn needs(count: &str, owners: &str, receipts: &[Value]) -> Value {
 }
 
 fn receipts(needs: &Value) -> Result<(), String> {
-  let expected = |lane: &str, steps: &[&str]| {
+  let expected = |lane: &str, steps: &[String]| {
     let shard = lane.strip_prefix("tools-").and_then(|shard| shard.parse().ok()).ok_or("no shard")?;
-    Ok(record(321, 2, shard, steps))
+    Ok(record(321, 2, shard, &steps.iter().map(String::as_str).collect::<Vec<_>>()))
   };
-  check_tools_receipts(needs, expected).map_err(|error| error.to_string())
+  check_tools_receipts(needs, || Ok(parts()), expected).map_err(|error| error.to_string())
 }
 
 fn refusal(needs: &Value) -> String {
@@ -62,12 +71,13 @@ fn receipt_from_an_earlier_attempt_is_rejected_and_asks_for_a_full_rerun() {
 
 #[test]
 fn receipts_of_every_shard_from_this_attempt_are_accepted() {
-  let all = ["Draft", "Workflow", "Crates", "Domains", "Shards", "SynTests", TOOLS_REPLAYS];
+  let steps = ["Draft", "Readiness", "Crates", "Domains", "Shards", "SynTests", TOOLS_SPLIT, TOOLS_REPLAYS];
+  let all = [steps.as_slice(), &PARTS].concat();
   let four = [
-    record(321, 2, 1, &["Workflow", TOOLS_REPLAYS]),
-    record(321, 2, 2, &["Crates", TOOLS_REPLAYS]),
-    record(321, 2, 3, &["SynTests", TOOLS_REPLAYS]),
-    record(321, 2, 4, &["Draft", "Domains", "Shards", TOOLS_REPLAYS]),
+    record(321, 2, 1, &FIRST),
+    record(321, 2, 2, &["Crates", TOOLS_SPLIT, TOOLS_REPLAYS]),
+    record(321, 2, 3, &["SynTests", TOOLS_SPLIT, TOOLS_REPLAYS, "--test b"]),
+    record(321, 2, 4, &["Draft", "Domains", "Shards", TOOLS_SPLIT, TOOLS_REPLAYS, "--doc"]),
   ];
   assert_eq!(receipts(&needs("1", ONE, &[record(321, 2, 1, &all)])), Ok(()));
   assert_eq!(receipts(&needs("2", TWO, &records(321, 2))), Ok(()));
@@ -92,15 +102,76 @@ fn each_shard_needs_its_own_receipt() {
   assert_eq!(refusal(&needs("4", TWO, &records(321, 2))), "missing tools receipt of shard 3");
 }
 
-/// A plan that leaves a step without a shard would let that step run nowhere.
+/// The receipt of a shard that left out one part of the plan, or ran the part of another shard,
+/// does not count, although every step of it succeeded.
 #[test]
-fn a_plan_without_a_shard_for_each_step_is_refused() {
+fn a_receipt_without_a_part_of_the_plan_is_refused() {
+  let lost: Vec<_> = OTHERS.into_iter().filter(|name| *name != "--test b").collect();
+  let moved = [FIRST.as_slice(), &["--test b"]].concat();
+  let [first, second] = records(321, 2);
+  let refused = |records: &[Value]| refusal(&needs("2", TWO, records));
+  assert_eq!(refused(&[first, record(321, 2, 2, &lost)]), "incorrect producer or failed tools-2 receipt");
+  assert_eq!(refused(&[record(321, 2, 1, &moved), second]), "incorrect producer or failed tools-1 receipt");
+}
+
+#[test]
+fn a_shard_leaves_a_receipt_only_for_exactly_its_own_parts() {
+  let owners = Owners::parse(TWO, &parts()).unwrap();
+  assert_eq!(owners.steps(1), ["Readiness", TOOLS_SPLIT, TOOLS_REPLAYS]);
+  assert_eq!((owners.parts(1), owners.parts(2)), (vec!["--test a".into()], vec!["--doc".into(), "--test b".into()]));
+  assert!(owners.parts(3).is_empty());
+  let outcomes = |shard: u32, outputs: Value| {
+    let succeeded = |id: String| (id, json!({ "outcome": "success" }));
+    let mut outcomes: Value = owners.steps(shard).into_iter().map(succeeded).collect();
+    outcomes[TOOLS_SPLIT]["outputs"] = outputs;
+    outcomes
+  };
+  let verdict = |shard: u32, outputs: Value| owners.receipt(shard, &outcomes(shard, outputs)).map(|_| ());
+  let ran = |parts: &[&str]| json!({ "parts": json!(parts).to_string() });
+  assert_eq!(verdict(1, ran(&["--test a"])), Ok(()));
+  assert_eq!(verdict(2, ran(&["--test b", "--doc"])), Ok(()));
+  assert_eq!(verdict(3, ran(&[])), Ok(()));
+  for (shard, outputs, reason) in [
+    (2, ran(&["--doc"]), "Workflow did not run --test b"),
+    (1, ran(&[]), "Workflow did not run --test a"),
+    (1, ran(&["--test a", "--test b"]), "Workflow ran --test b, which another shard runs"),
+    (3, ran(&["--doc"]), "Workflow ran --doc, which another shard runs"),
+    (3, json!({}), "Workflow does not say which parts it ran"),
+    (1, json!({ "parts": "--test a" }), "Workflow does not say which parts it ran"),
+  ] {
+    assert_eq!(verdict(shard, outputs), Err(reason.to_owned()));
+  }
+  // A step counts before the parts, and a plan without a name before both.
+  let mut failed = outcomes(1, ran(&[]));
+  failed["Readiness"]["outcome"] = json!("failure");
+  assert_eq!(owners.receipt(1, &failed), Err("missing success for Readiness".to_owned()));
+  for (plan, reason) in [
+    (TWO.replace(r#""Draft":2,"#, ""), "check-tools-owners: no shard runs Draft"),
+    (TWO.replace('{', r#"{"Other":1,"#), "check-tools-owners: unknown step Other"),
+  ] {
+    assert_eq!(Owners::parse(&plan, &parts()).unwrap().receipt(1, &failed), Err(reason.to_owned()));
+  }
+  // The shard of another step is not for this one to judge.
+  let elsewhere = Owners::parse(&TWO.replace(r#""Draft":2"#, r#""Draft":9"#), &parts()).unwrap();
+  assert!(elsewhere.receipt(1, &outcomes(1, ran(&["--test a"]))).is_ok());
+}
+
+/// A plan that leaves a step or a part without a shard would let it run nowhere.
+#[test]
+fn a_plan_without_a_shard_for_each_step_and_part_is_refused() {
   for (count, owners, reason) in [
     ("", TWO, "matrix-plan gives check-tools \"\" shards"),
     ("3", TWO, "matrix-plan gives check-tools \"3\" shards"),
     ("02", TWO, "matrix-plan gives check-tools \"02\" shards"),
     ("2", FOUR, "check-tools-owners: none of the 2 shards runs Draft"),
-    ("2", &TWO.replace(":1}", ":0}"), "check-tools-owners: none of the 2 shards runs Workflow"),
+    (
+      "2",
+      &TWO.replace(r#""Readiness":1"#, r#""Readiness":0"#),
+      "check-tools-owners: none of the 2 shards runs Readiness",
+    ),
+    ("2", &TWO.replace("a\":1", "a\":3"), "check-tools-owners: none of the 2 shards runs --test a"),
+    ("2", &TWO.replace(r#""--test b":2,"#, ""), "check-tools-owners: no shard runs --test b"),
+    ("2", &TWO.replace('{', r#"{"--test c":1,"#), "check-tools-owners: unknown step --test c"),
     ("2", &TWO.replace(r#""Draft":2,"#, ""), "check-tools-owners: no shard runs Draft"),
     ("2", &TWO.replace("Draft", "Drafts"), "check-tools-owners: no shard runs Draft"),
     ("2", &TWO.replace('{', r#"{"Other":1,"#), "check-tools-owners: unknown step Other"),
@@ -158,7 +229,7 @@ fn the_matrix_counts_only_with_its_gate() {
 
 #[test]
 fn other_mismatches_do_not_suggest_a_rerun() {
-  let steps = ["Workflow", TOOLS_REPLAYS];
+  let steps = FIRST;
   let mut failed = record(321, 1, 1, &steps);
   failed["status"] = json!("fail");
   for wrong in [record(322, 1, 1, &steps), record(322, 2, 1, &steps), failed] {
@@ -184,7 +255,6 @@ fn the_job_contract_names_what_each_shard_runs() {
   let cache = at(&|step| step["with"].get("shared-key").is_some());
   let step = |index: usize, field: &str| format!("/steps/{index}/{field}");
   let differential = at(&|step| step["name"] == "quint shards differential (#2620)");
-  let last_owner = replays_command().rsplit(" --unit-owner ").next().unwrap().to_owned();
   let matrix = &job["strategy"]["matrix"]["shard"];
   let extended = |index: usize, from: &str, to: &str| {
     let run = steps[index]["run"].as_str().unwrap();
@@ -202,8 +272,8 @@ fn the_job_contract_names_what_each_shard_runs() {
     ("/strategy/fail-fast".to_owned(), json!(true)),
     ("/outputs/receipt-2".to_owned(), json!("${{ steps.receipt.outputs.receipt }}")),
     ("/outputs/receipt-16".to_owned(), json!("")),
-    (step(id("Draft"), "if"), json!(step_if("Workflow"))),
-    (step(id("Workflow"), "if"), json!("${{ matrix.shard == 2 }}")),
+    (step(id("Draft"), "if"), json!(step_if("Crates"))),
+    (step(id("Readiness"), "if"), json!("${{ matrix.shard == 2 }}")),
     (step(id("Crates"), "if"), fixed_shard.clone()),
     (step(id("Domains"), "if"), fixed_shard.clone()),
     (step(id("Shards"), "if"), fixed_shard.clone()),
@@ -211,9 +281,13 @@ fn the_job_contract_names_what_each_shard_runs() {
     (step(differential, "if"), fixed_shard.clone()),
     (step(id("Crates"), "run"), extended(id("Crates"), "--workspace --all-targets", "--all-targets")),
     (step(id("Domains"), "run"), extended(id("Domains"), "cargo test", "echo cargo test")),
-    (step(id("Workflow"), "run"), extended(id("Workflow"), "cargo test", "echo cargo test")),
+    (step(id("Readiness"), "run"), extended(id("Readiness"), "cargo test", "echo cargo test")),
+    (step(id(TOOLS_SPLIT), "run"), extended(id(TOOLS_SPLIT), "${{ matrix.shard }}/", "1/")),
+    (step(id(TOOLS_SPLIT), "run"), extended(id(TOOLS_SPLIT), "tool-replays --shard", "tool-replays || true --shard")),
+    (step(id(TOOLS_SPLIT), "run"), extended(id(TOOLS_SPLIT), "-- xtask-tests", "-- matrix-plan")),
     (step(id("Replays"), "if"), fixed_shard),
-    (step(id("Replays"), "run"), extended(id("Replays"), &format!(" --unit-owner {last_owner}"), "")),
+    (step(id("Replays"), "run"), extended(id("Replays"), " --check-selection", "")),
+    (step(id("Replays"), "run"), extended(id("Replays"), "${{ matrix.shard }}/", "1/")),
     (step(id("receipt"), "run"), extended(id("receipt"), "${{ matrix.shard }}", "1")),
     (step(id("receipt"), "env/CHECK_TOOLS_OWNERS"), json!(TWO)),
     (step(cache, "with/workspaces"), json!(workspaces.replace("tools/syn-check\n", ""))),
@@ -229,39 +303,23 @@ fn the_job_contract_names_what_each_shard_runs() {
     assert!(!check_tools_job(&changed), "{path} = {:?}", changed.pointer(&path));
   }
 
+  // A condition would let a shard leave out its part of the root package.
+  let mut conditional = job.clone();
+  conditional["steps"][id(TOOLS_SPLIT)]["if"] = json!("${{ matrix.shard == 1 }}");
+  assert!(!check_tools_job(&conditional), "a shard without its part");
+
   let mut late_cache = job.clone();
   let moved = late_cache["steps"].as_array_mut().unwrap();
   let step = moved.remove(cache);
-  moved.insert(id("Workflow"), step);
+  moved.insert(id(TOOLS_SPLIT), step);
   assert!(!check_tools_job(&late_cache), "the cache after cargo-build-jobs");
-}
 
-/// The shard that runs the step of a replay checks it. A replay of a manifest without an owner
-/// would be checked by shard 1, whether that shard runs its step or not.
-#[test]
-fn every_tool_replay_is_checked_by_the_shard_that_runs_its_step() {
-  let ci = ci();
-  let steps = ci["jobs"]["check-tools"]["steps"].as_array().unwrap();
-  let mut checked = BTreeSet::new();
-  for entry in fs::read_dir(format!("{ROOT}/mbt-replays")).unwrap() {
-    let path = entry.unwrap().path();
-    if path.extension().is_none_or(|extension| extension != "json") {
-      continue;
-    }
-    let row: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    let Some(manifest) = row["manifest"].as_str() else { continue };
-    if row["job"] != "check" {
-      continue;
-    }
-    let owner = REPLAY_OWNERS.iter().find(|(directory, _)| manifest == format!("{directory}/Cargo.toml"));
-    let (_, owner) = owner.unwrap_or_else(|| panic!("{}: no step of check-tools owns {manifest}", path.display()));
-    checked.insert(*owner);
-    // These rows name one command of their step.
-    if row["selection_tracking_issue"].is_u64() {
-      continue;
-    }
-    let step = steps.iter().find(|step| step["name"] == row["step"]);
-    assert_eq!(step.and_then(|step| step["if"].as_str()), Some(step_if(owner)), "{}", path.display());
+  let setup = at(&|step| step["name"] == "npm ci");
+  for late in ["Shards", "SynTests"] {
+    let mut early = job.clone();
+    let steps = early["steps"].as_array_mut().unwrap();
+    let step = steps.remove(id(late));
+    steps.insert(setup, step);
+    assert!(!check_tools_job(&early), "{late} before the tools are installed");
   }
-  assert_eq!(checked, REPLAY_OWNERS.iter().map(|(_, step)| *step).collect());
 }

@@ -5,6 +5,7 @@
   "target_crate": "tools-check-domain",
   "target_files": [
     "tools/xtask/tools-check-domain/src/lib.rs",
+    "tools/xtask/tools-check-domain/src/receipts.rs",
     "tools/xtask/xtask/src/check_workflows/check_tools.rs"
   ],
   "mode": "quint-connect",
@@ -17,6 +18,7 @@
   "negative_controls": [
     "check-tools-receipts-accept-unread-gate-negative",
     "check-tools-receipts-accept-failed-step-negative",
+    "check-tools-receipts-accept-lost-target-negative",
     "check-tools-receipts-accept-step-without-shard-negative"
   ]
 }
