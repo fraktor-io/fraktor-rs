@@ -24,10 +24,13 @@ mod quint_replays {
   mod drive;
   #[allow(dead_code, reason = "the replay targets share the helpers and this one uses only a part of them")]
   mod hosted_island;
+  #[allow(dead_code, reason = "the replay targets share the helpers and this one uses only a part of them")]
+  mod port_user;
   mod step_executor;
 
   pub(super) use boundary_stages::{command, Command, CommandedSink, CommandedSource, Shared};
   pub(super) use hosted_island::HostedIsland;
+  pub(super) use port_user::{Act, PortUser};
 }
 
 mod support {
@@ -42,15 +45,15 @@ use fraktor_stream_domain::traversal::WireLocality;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   boundary::SendBox,
-  error::AbruptTerminationError,
-  fusing::{ActorGraphInterpreter, DetacherLogic, GraphInterpreterShell},
-  graph_ops::{GraphDsl, GraphFragment, IslandGraph},
+  error::{AbruptTerminationError, StreamError},
+  fusing::{ActorGraphInterpreter, GraphInterpreterShell},
+  graph_ops::{Detacher, GraphDsl, GraphFragment, GraphStage, IslandGraph},
   materializer::StreamMaterializer,
-  shape::{InletId, OutletId},
-  stage::MaterializationEnv,
-  traversal::{IslandTracking, Traversal},
+  shape::{FlowShape, Inlet, InletId, Outlet},
+  stage::{CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
+  traversal::{IslandTracking, NotUsed, Traversal},
 };
-use quint_replays::{command, Command, CommandedSink, CommandedSource, HostedIsland, Shared};
+use quint_replays::{command, Act, Command, CommandedSink, CommandedSource, HostedIsland, PortUser, Shared};
 use serde::Deserialize;
 use support::{load, mismatch};
 
@@ -163,6 +166,65 @@ impl Boundary {
   }
 }
 
+/// A running `Detacher` between a sender and a receiver that the replay moves (`GraphStages.scala:95-132`).
+/// The replay sees only what the two neighbours see.
+struct Detached {
+  islands: IslandGraph,
+  sender: PortUser,
+  receiver: PortUser,
+  given: usize,
+}
+
+impl Detached {
+  fn start(stage: impl GraphStage<Shape = FlowShape<u32, u32>>) -> Self {
+    let (sender, receiver) = (PortUser::default(), PortUser::default());
+    let mut graph = GraphDsl::new();
+    let outlet = graph.add(sender.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0)));
+    let detacher = graph.add(stage);
+    let inlet = graph.add(receiver.clone().stage((1, 0), |stage| Inlet::<u32>::new(stage, 0)));
+    graph.connect(outlet, detacher.inlet()).expect("connect the sender");
+    graph.connect(detacher.outlet(), inlet).expect("connect the receiver");
+    let graph = graph.build_closed().expect("closed graph");
+    let (mut islands, _) = graph.materialize_islands(&MaterializationEnv::empty()).expect("islands");
+    islands.init();
+    islands.execute(100, 100);
+    Self { islands, sender, receiver, given: 0 }
+  }
+
+  fn receive(&mut self, element: u32) {
+    assert!(self.sender.sight().asked, "the detacher asks before its own downstream does");
+    self.sender.act(Act::Give(element));
+    self.given += 1;
+    self.islands.execute(100, 100);
+  }
+
+  fn complete_upstream(&mut self) {
+    self.sender.act(Act::Complete);
+    self.islands.execute(100, 100);
+  }
+
+  /// Asks once and returns the element that comes because of it.
+  fn pull(&mut self) -> Option<u32> {
+    let before = self.receiver.sight().got;
+    self.receiver.act(Act::Ask);
+    self.islands.execute(100, 100);
+    let sight = self.receiver.sight();
+    (sight.got > before).then_some(sight.last)
+  }
+
+  fn holding(&self) -> bool {
+    self.given > self.receiver.sight().got
+  }
+
+  fn upstream_done(&self) -> bool {
+    self.sender.sight().output_end.is_some()
+  }
+
+  fn completed(&self) -> bool {
+    self.receiver.sight().input_end == Some("completed")
+  }
+}
+
 struct Harness {
   tracking: IslandTracking,
   parent_skipped_at_enter: u32,
@@ -172,7 +234,7 @@ struct Harness {
   boundary: Option<Boundary>,
   materializer: StreamMaterializer,
   mat_rejected: bool,
-  detacher: DetacherLogic<u32>,
+  detacher: Detached,
 }
 
 impl Harness {
@@ -186,7 +248,7 @@ impl Harness {
       boundary: None,
       materializer: StreamMaterializer::defaults(),
       mat_rejected: false,
-      detacher: DetacherLogic::new(InletId::new(0), OutletId::new(0)),
+      detacher: Detached::start(Detacher::new()),
     }
   }
 
@@ -252,9 +314,9 @@ impl Harness {
         assert!(error.to_string().contains("shut down"), "{error}");
         self.mat_rejected = true;
       },
-      | Action::DetacherReceiveElem => self.detacher.receive_elem(42),
-      | Action::DetacherUpstreamComplete => self.detacher.on_upstream_complete_standalone(),
-      | Action::DetacherDownstreamPull => assert_eq!(self.detacher.on_downstream_pull_standalone(), Some(42)),
+      | Action::DetacherReceiveElem => self.detacher.receive(42),
+      | Action::DetacherUpstreamComplete => self.detacher.complete_upstream(),
+      | Action::DetacherDownstreamPull => assert_eq!(self.detacher.pull(), Some(42)),
     }
     self.observe()
   }
@@ -295,9 +357,9 @@ impl Harness {
       batch_failed: boundary.is_some_and(Boundary::failed),
       mat_shutdown: self.materializer.is_shutdown(),
       mat_rejected: self.mat_rejected,
-      detacher_holding: self.detacher.is_holding(),
-      detacher_upstream_done: self.detacher.is_upstream_finished(),
-      detacher_completed: self.detacher.is_completed(),
+      detacher_holding: self.detacher.holding(),
+      detacher_upstream_done: self.detacher.upstream_done(),
+      detacher_completed: self.detacher.completed(),
     }
   }
 }
@@ -318,6 +380,64 @@ fn async_island_boundary_rejects_broken_modes() {
   let diff = mismatch(rows, |action| harness.apply(action)).expect("forgotten skipped slots must diverge");
   assert_eq!((diff.step, diff.action, diff.actual.parent_skipped), (7, Action::ExitIsland, 1));
   assert_eq!(diff.expected, State { parent_skipped: 0, ..diff.actual });
+}
+
+/// A `Detacher` that completes with its upstream and loses the element that it holds.
+struct HastyDetacher(Detacher<u32>);
+
+impl InHandler for HastyDetacher {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.grab::<u32>(InletId::new(0)).map(drop)
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.complete_stage();
+    Ok(())
+  }
+}
+
+impl GraphStage for HastyDetacher {
+  type Mat = NotUsed;
+  type Shape = FlowShape<u32, u32>;
+
+  fn inlet_count(&self) -> usize {
+    self.0.inlet_count()
+  }
+
+  fn outlet_count(&self) -> usize {
+    self.0.outlet_count()
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    self.0.shape(stage)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    inlets: Vec<usize>,
+    outlets: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let (mut logic, value) = self.0.create_logic_and_materialized_value(inlets, outlets, cx)?;
+    logic.set_in_handler(0, Box::new(Self(Detacher::new())));
+    Ok((logic, value))
+  }
+}
+
+#[test]
+fn async_island_boundary_rejects_a_detacher_that_loses_its_element() {
+  let traces = load(include_str!("async_island_boundary_traces.json"));
+  let rows = &traces["abruptStopShutdownAndDetacherTest"];
+  let mut harness = Harness::new();
+  let replay = |action| {
+    if action == Action::DetacherReceiveElem {
+      harness.detacher = Detached::start(HastyDetacher(Detacher::new()));
+    }
+    harness.apply(action)
+  };
+  let diff = mismatch(rows, replay).expect("a detacher that completes too early must diverge");
+  assert_eq!((diff.step, diff.action, diff.actual.detacher_completed), (2, Action::DetacherUpstreamComplete, true));
+  assert_eq!(diff.expected, State { detacher_completed: false, ..diff.actual });
 }
 
 #[test]
