@@ -25,6 +25,7 @@ use super::*;
 use crate::kernel::actor::logging::{EventSink, LogEvent};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::executor::dispatcher_execution_context::DISPATCHER_LOG_SOURCE;
+use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
 use crate::kernel::tests::StdLockFactory;
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
@@ -41,6 +42,8 @@ enum Answer {
   Run,
   /// The same, and then somebody sends the actor these messages.
   RunThenSend(&'static [&'static str]),
+  /// The same, and then somebody stops the actor that is `Shared::actor`.
+  RunThenStop,
   Refuse,
   Panic,
 }
@@ -58,8 +61,16 @@ struct Shared {
 
 impl Shared {
   fn send(&self, text: &'static str) {
+    self.on_another_thread(move |actor| actor.tell(text, actor.no_sender()));
+  }
+
+  fn stop(&self) {
+    self.on_another_thread(|actor| assert!(actor.send_system_message(SystemMessage::Terminate).is_ok()));
+  }
+
+  fn on_another_thread(&self, act: impl FnOnce(ActorRef) + Send + 'static) {
     let actor = self.actor.get().and_then(WeakActorRef::upgrade).expect("the actor is attached");
-    thread::spawn(move || actor.tell(text, actor.no_sender())).join().expect("the sender returns");
+    thread::spawn(move || act(actor)).join().expect("the other thread returns");
   }
 }
 
@@ -73,11 +84,13 @@ impl DispatcherExecutor for Answering {
     match answer {
       | Answer::Refuse => return Err(RejectedExecution::new(task).into()),
       | Answer::Panic => panic!("the executor fails (expected)"),
-      | Answer::Run | Answer::RunThenSend(_) => {},
+      | Answer::Run | Answer::RunThenSend(_) | Answer::RunThenStop => {},
     }
     thread::spawn(|| task.run()).join().expect("the run returns");
-    if let Answer::RunThenSend(texts) = answer {
-      texts.iter().for_each(|text| self.0.send(text));
+    match answer {
+      | Answer::RunThenSend(texts) => texts.iter().for_each(|text| self.0.send(text)),
+      | Answer::RunThenStop => self.0.stop(),
+      | _ => {},
     }
     Ok(())
   }
@@ -126,6 +139,11 @@ impl Actor for Busy {
     self.0.handled.lock().unwrap().extend(message.downcast_ref::<&'static str>());
     Ok(())
   }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.0.handled.lock().unwrap().push("post_stop");
+    Ok(())
+  }
 }
 
 /// Counts its restarts, and keeps its children over them.
@@ -151,6 +169,20 @@ impl Actor for Parent {
   }
 }
 
+/// A system whose dispatcher "answering" does with its tasks what `answers` say, and which
+/// runs everybody else on the pool.
+fn system_with(answers: &[Answer]) -> (HeldPool, Answering, Arc<Executor>) {
+  let (pool, answering) = (HeldPool::default(), Answering::default());
+  answering.0.answers.lock().unwrap().extend(answers);
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
+    .with_executor("answering", Arc::new(answering.clone()), Throughput::new(5));
+  let executor =
+    executor_with("AttachedStart", &Arc::new(ChannelBoundary::new()), dispatchers, Arc::new(StdLockFactory));
+  executor.set_event_sink(Arc::new(answering.clone()));
+  (pool, answering, executor)
+}
+
 /// A parent that has started an attached actor, or has failed to.
 struct Attached {
   answering: Answering,
@@ -161,15 +193,8 @@ struct Attached {
 
 impl Attached {
   fn new(sends_at_report: bool, answers: &[Answer]) -> Self {
-    let (pool, answering) = (HeldPool::default(), Answering::default());
-    answering.0.answers.lock().unwrap().extend(answers);
+    let (pool, answering, executor) = system_with(answers);
     answering.0.sends_at_report.store(sends_at_report, Ordering::SeqCst);
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
-      .with_executor("answering", Arc::new(answering.clone()), Throughput::new(5));
-    let executor =
-      executor_with("AttachedStart", &Arc::new(ChannelBoundary::new()), dispatchers, Arc::new(StdLockFactory));
-    executor.set_event_sink(Arc::new(answering.clone()));
     let restarts = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&restarts);
     let parent = executor.try_spawn_user(Props::new(move || Parent(Arc::clone(&counted))), Some("parent")).unwrap();
@@ -181,7 +206,7 @@ impl Attached {
     let actor = executor.try_spawn_child_from_weak(&parent, props, Some("attached"), strategy).unwrap();
     answering.0.actor.set(actor.downgrade()).ok().expect("one actor");
     while pool.run_next() {}
-    let is_started = executor.mailbox_of(&actor).expect("the actor has its mailbox").is_started();
+    let is_started = actor.mailbox_endpoint().expect("the actor has its mailbox").is_started();
     Self { answering, parent_restarts: restarts.load(Ordering::SeqCst), is_started, executor }
   }
 
@@ -268,4 +293,51 @@ fn a_message_that_comes_while_a_refused_start_is_reported_asks_the_executor_for_
   assert_eq!((attached.asked(), attached.reports()), (2, vec![REFUSED_TWICE.into()]));
   assert_eq!(attached.handled(), [""; 0]);
   assert!(!attached.is_started && attached.parent_restarts == 1);
+}
+
+/// `Terminate` waits in the `UnstartedCell` as well, and `replaceWith` hands it to the cell
+/// behind its `Create` (`RepointableActorRef.scala:224-250`, `:292-304`).
+#[test]
+fn a_stop_that_comes_behind_the_first_run_ends_the_actor_after_the_start() {
+  let attached = Attached::new(false, &[Answer::RunThenStop, Answer::Run]);
+
+  assert_eq!(attached.handled(), ["its own", "post_stop"]);
+  assert_eq!((attached.asked(), attached.reports()), (2, vec![]));
+  assert!(attached.is_started && attached.parent_restarts == 0);
+}
+
+/// Makes a pool, whose head runs on the dispatcher "answering", for each message.
+struct PoolMaker(Arc<Shared>);
+
+impl Actor for PoolMaker {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    let shared = Arc::clone(&self.0);
+    let router = RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher("answering");
+    context.actor_of(Props::new(move || Busy(Arc::clone(&shared))).with_router(router), "pool").unwrap();
+    self.0.handled.lock().unwrap().push("made the pool");
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.0.handled.lock().unwrap().push("parent's post_stop");
+    Ok(())
+  }
+}
+
+/// `context.actorOf` starts the head in the turn of the parent (`RepointableActorRef.scala:95-104`),
+/// so the parent takes a `Terminate` that comes meanwhile only behind the start. It then finds a
+/// head that has started, stops it as any other child and waits for it
+/// (`dungeon/Children.scala:132-146`, `dungeon/FaultHandling.scala:180-212`).
+#[test]
+fn a_parent_that_is_stopped_while_the_head_of_its_pool_starts_waits_for_the_pool() {
+  let (pool, answering, executor) = system_with(&[Answer::RunThenStop, Answer::Run, Answer::Run]);
+  let shared = Arc::clone(&answering.0);
+  let parent = executor.try_spawn_user(Props::new(move || PoolMaker(Arc::clone(&shared))), None).unwrap();
+  answering.0.actor.set(parent.downgrade()).ok().expect("one actor");
+  parent.tell("make it", parent.no_sender());
+  while pool.run_next() {}
+
+  assert_eq!(*answering.0.handled.lock().unwrap(), ["made the pool", "post_stop", "parent's post_stop"]);
+  assert!(!executor.has_entry(&parent) && answering.0.answers.lock().unwrap().is_empty());
+  executor.force_release();
 }
