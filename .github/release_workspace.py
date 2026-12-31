@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Select all publishable crates from root workspace Cargo metadata, and read Git revisions and pushes."""
+"""Select the library crates of the root workspace from Cargo metadata, and read Git revisions and pushes."""
 
 import json
 import os
@@ -156,7 +156,7 @@ def offline_metadata(root: Path) -> dict:
 
 
 def library_packages(metadata: dict, error: type[Exception] = ValueError) -> dict[str, dict]:
-    """Use location and target kind because publish is disabled until cutover and examples has a lib."""
+    """Use location and target kind: version and packaging checks also cover `publish = false`, and examples has a lib."""
     if not isinstance(metadata, dict) or not isinstance(metadata.get("packages"), list):
         raise error("cargo metadata must contain a 'packages' list")
     root = metadata.get("workspace_root")

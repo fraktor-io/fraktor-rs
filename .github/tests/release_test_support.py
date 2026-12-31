@@ -43,9 +43,13 @@ def expected_layers(dag: dict[str, set[str]]) -> tuple[tuple[str, ...], ...]:
 
 
 WORKSPACE = offline_metadata(ROOT)
+# Every library shares the release version, but the domain crates of the cluster family have no runtime to ship yet.
 WORKSPACE_DEPS = dependency_graph(WORKSPACE)
-EXPECTED_LAYERS = expected_layers(WORKSPACE_DEPS)
-ALL_CRATES = tuple(crate for layer in EXPECTED_LAYERS for crate in layer)
+ALL_CRATES = tuple(crate for layer in expected_layers(WORKSPACE_DEPS) for crate in layer)
+HELD_BACK = frozenset({"fraktor-cluster-domain", "fraktor-cluster-sharding-domain", "fraktor-distributed-data-domain"})
+PUBLISHED_DEPS = {crate: deps for crate, deps in WORKSPACE_DEPS.items() if crate not in HELD_BACK}
+EXPECTED_LAYERS = expected_layers(PUBLISHED_DEPS)
+PUBLISHED_CRATES = tuple(crate for layer in EXPECTED_LAYERS for crate in layer)
 
 
 def load_module(name: str, path: Path):
@@ -91,6 +95,7 @@ def workspace_metadata(
     version_overrides: dict[str, str] | None = None,
     extra_deps: dict[str, list[tuple[str, str | None]]] | None = None,
     drop_crates: set[str] | None = None,
+    publish: dict[str, object] | None = None,
 ) -> dict:
     """Preserve Cargo member IDs when simulating missing package rows."""
     metadata = copy.deepcopy(WORKSPACE)
@@ -100,6 +105,7 @@ def workspace_metadata(
         name = pkg["name"]
         if name in WORKSPACE_DEPS:
             pkg["version"] = (version_overrides or {}).get(name, version)
+            pkg["publish"] = (publish or {}).get(name, pkg["publish"])
         for dep, kind in (extra_deps or {}).get(name, []):
             pkg["dependencies"].append({"name": dep, "kind": kind})
     return metadata

@@ -23,7 +23,7 @@ from release_switch_support import (
     step_violations,
     tag_token_violations,
 )
-from release_test_support import WORKSPACE, WORKSPACE_DEPS, load_crates_io, load_gate
+from release_test_support import PUBLISHED_DEPS, WORKSPACE, load_crates_io, load_gate
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_QUINT = ROOT / "node_modules" / ".bin" / "quint"
@@ -81,7 +81,7 @@ def workspace_quint_spec(order: list[str]) -> str:
     start = spec.index("Map(", spec.index("pure val DEPENDENCIES"))
     end = spec.index("  // fraktor-added:", start)
     entries = []
-    for name, deps in WORKSPACE_DEPS.items():
+    for name, deps in PUBLISHED_DEPS.items():
         args = ", ".join(map(json.dumps, sorted(deps)))
         entries.append(f"{json.dumps(name)} -> Set({args})")
     spec = spec[:start] + "Map(" + ",\n".join(entries) + ")\n" + spec[end:]
@@ -555,10 +555,10 @@ def validate_release_workflow_contract(bump_text: str, release_text: str) -> lis
 
 
 class WorkspaceDagAndQuintParityTests(unittest.TestCase):
-    def test_publisher_covers_all_workspace_libraries_in_dependency_order(self) -> None:
+    def test_publisher_covers_every_published_crate_in_dependency_order(self) -> None:
         plan = load_crates_io().compute_publish_order(WORKSPACE)
-        self.assertEqual([list(layer) for layer in plan.layers], compute_layers(WORKSPACE_DEPS))
-        self.assertEqual(validate_topological_order(plan.ordered, WORKSPACE_DEPS), [])
+        self.assertEqual([list(layer) for layer in plan.layers], compute_layers(PUBLISHED_DEPS))
+        self.assertEqual(validate_topological_order(plan.ordered, PUBLISHED_DEPS), [])
 
     @unittest.skipUnless(QUINT, "requires the Quint CLI")
     def test_quint_release_with_workspace_dependencies(self) -> None:
@@ -573,7 +573,7 @@ class TopologicalOrderingPropertyTests(unittest.TestCase):
     """Property and negative-control tests for topological ordering."""
 
     def test_randomized_layer_permutations_are_valid_topological_orders(self) -> None:
-        dag = WORKSPACE_DEPS
+        dag = PUBLISHED_DEPS
         layers = compute_layers(dag)
         rng = random.Random(280)
         for _ in range(30):
@@ -585,7 +585,7 @@ class TopologicalOrderingPropertyTests(unittest.TestCase):
             self.assertEqual(validate_topological_order(order, dag), [])
 
     def test_swapping_any_dependent_ahead_of_dependency_fails(self) -> None:
-        dag = WORKSPACE_DEPS
+        dag = PUBLISHED_DEPS
         base_order = [crate for layer in compute_layers(dag) for crate in layer]
         tested_edges = 0
         for crate, deps in sorted(dag.items()):
@@ -603,7 +603,7 @@ class Sha256ManifestAndPrecheckTests(unittest.TestCase):
     """Table-driven tests for SHA-256 manifest sealing and precheck fail-closed guards."""
 
     def test_sha256_manifest_verification_and_tamper_rejection(self) -> None:
-        dag = WORKSPACE_DEPS
+        dag = PUBLISHED_DEPS
         artifacts = {crate: f"tarball-{crate}-0.1.0".encode() for crate in sorted(dag)}
         manifest = build_sha256_manifest(artifacts)
         self.assertEqual(verify_sha256_manifest(manifest, artifacts), [])
@@ -621,7 +621,7 @@ class Sha256ManifestAndPrecheckTests(unittest.TestCase):
         self.assertTrue(verify_sha256_manifest(bad_digest_manifest, artifacts))
 
     def test_precheck_kill_switch_and_lockstep_truth_table(self) -> None:
-        crates = sorted(WORKSPACE_DEPS)
+        crates = sorted(PUBLISHED_DEPS)
         uniform = {crate: "0.1.0" for crate in crates}
         skewed = dict(uniform)
         skewed["fraktor-actor-port"] = "0.2.0"
@@ -648,7 +648,7 @@ class IdempotentResumePropertyTests(unittest.TestCase):
     """Property tests for partial-failure idempotent resume across all publishable crates."""
 
     def test_crash_at_every_single_operation_boundary_converges_idempotently(self) -> None:
-        dag = WORKSPACE_DEPS
+        dag = PUBLISHED_DEPS
         order = [crate for layer in compute_layers(dag) for crate in layer]
         total_ops = len(order) * 2
         for crash_at in range(total_ops):
@@ -664,7 +664,7 @@ class IdempotentResumePropertyTests(unittest.TestCase):
             self.assertTrue(all(count == 1 for count in sim.publish_calls.values()))
 
     def test_multi_crash_randomized_resumes_never_duplicate_publish(self) -> None:
-        dag = WORKSPACE_DEPS
+        dag = PUBLISHED_DEPS
         order = [crate for layer in compute_layers(dag) for crate in layer]
         rng = random.Random(2026)
         for _ in range(25):

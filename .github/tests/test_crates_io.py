@@ -17,7 +17,10 @@ from release_test_support import (
     ALL_CRATES,
     EXPECTED_LAYERS,
     GITHUB,
+    HELD_BACK,
     LOOPBACK,
+    PUBLISHED_CRATES,
+    PUBLISHED_DEPS,
     REPOSITORY,
     ROOT,
     CratesStub,
@@ -57,7 +60,7 @@ class PublishOrderTest(unittest.TestCase):
                     "name": name,
                     "manifest_path": f"{root}/{folder}/{name}/Cargo.toml",
                     "targets": [{"kind": [kind]}],
-                    "dependencies": [{"name": ALL_CRATES[-1], "kind": "build"}],
+                    "dependencies": [{"name": PUBLISHED_CRATES[-1], "kind": "build"}],
                 }
             )
         plan = crates.compute_publish_order(metadata)
@@ -79,6 +82,34 @@ class PublishOrderTest(unittest.TestCase):
             crates.compute_publish_order(self_cycle)
         self.assertIn("cycle", str(ctx.exception))
 
+    def test_the_plan_holds_every_published_crate_after_its_dependencies(self):
+        ordered = crates.compute_publish_order(workspace_metadata()).ordered
+        self.assertEqual(len(ordered), 50)
+        self.assertEqual(set(ordered), set(ALL_CRATES) - HELD_BACK)
+        for crate, deps in PUBLISHED_DEPS.items():
+            for dep in deps:
+                self.assertLess(ordered.index(dep), ordered.index(crate), f"{dep} -> {crate}")
+
+    def test_publish_setting_decides_who_is_in_the_plan(self):
+        last = PUBLISHED_CRATES[-1]
+        for publish, published in ((None, True), (["crates-io"], True), ([], False), (["internal"], False)):
+            with self.subTest(publish=publish):
+                plan = crates.compute_publish_order(workspace_metadata(publish={last: publish}))
+                self.assertEqual(last in plan.ordered, published)
+        for publish in (True, "crates-io", ["crates-io", 1]):
+            with self.subTest(publish=publish), self.assertRaisesRegex(crates.Stop, "invalid publish setting"):
+                crates.compute_publish_order(workspace_metadata(publish={last: publish}))
+        with self.assertRaisesRegex(crates.Stop, "no workspace library is published"):
+            crates.compute_publish_order(workspace_metadata(publish={crate: [] for crate in ALL_CRATES}))
+
+    def test_a_published_crate_cannot_need_a_held_back_one(self):
+        for kind in (None, "build"):
+            needs = workspace_metadata(extra_deps={"fraktor-actor": [("fraktor-cluster-domain", kind)]})
+            with self.assertRaisesRegex(crates.Stop, "fraktor-actor -> fraktor-cluster-domain"):
+                crates.compute_publish_order(needs)
+        dev_only = workspace_metadata(extra_deps={"fraktor-actor": [("fraktor-cluster-domain", "dev")]})
+        self.assertEqual(crates.compute_publish_order(dev_only).layers, EXPECTED_LAYERS)
+
     def test_missing_workspace_member_rejected(self):
         missing = workspace_metadata("0.1.0", drop_crates={"fraktor-testkit-typed"})
         with self.assertRaises(crates.Stop):
@@ -96,7 +127,7 @@ class ManifestAndFileSecurityTest(unittest.TestCase):
         lock.write_bytes(b"# lockfile content\n")
         crates_dir = self.dir / "package"
         crates_dir.mkdir()
-        for idx, name in enumerate(ALL_CRATES):
+        for idx, name in enumerate(PUBLISHED_CRATES):
             (crates_dir / f"{name}-{version}.crate").write_bytes(f"archive-{idx}-{name}-{version}".encode())
         manifest_path = self.dir / "manifest.json"
         crates.record_manifest(version, lock, crates_dir, manifest_path, workspace_metadata(version))
@@ -105,7 +136,7 @@ class ManifestAndFileSecurityTest(unittest.TestCase):
     def test_record_and_verify_all_crates(self):
         _, crates_dir, manifest_path = self._populate_crates("0.1.0")
         manifest = crates.load_manifest(manifest_path)
-        self.assertEqual(manifest.ordered, list(ALL_CRATES))
+        self.assertEqual(manifest.ordered, list(PUBLISHED_CRATES))
         crates.verify_crates(manifest, crates_dir)
 
     def test_verify_crates_fails_closed_on_sha256_mismatch_or_missing_or_symlink(self):
@@ -281,14 +312,14 @@ class StubHttpTest(unittest.TestCase):
         lock.write_bytes(b"# lock\n")
         crates_dir = self.dir / "package"
         crates_dir.mkdir()
-        for idx, name in enumerate(ALL_CRATES):
+        for idx, name in enumerate(PUBLISHED_CRATES):
             (crates_dir / f"{name}-{version}.crate").write_bytes(f"crate-bytes-{idx}-{name}".encode())
         manifest_path = self.dir / "manifest.json"
         manifest = crates.record_manifest(version, lock, crates_dir, manifest_path, workspace_metadata(version))
 
-        split = len(ALL_CRATES) // 2
-        already_published = list(ALL_CRATES[:split])
-        remaining = list(ALL_CRATES[split:])
+        split = len(PUBLISHED_CRATES) // 2
+        already_published = list(PUBLISHED_CRATES[:split])
+        remaining = list(PUBLISHED_CRATES[split:])
         for name in already_published:
             self.stub.add(name, version, sha=SHA, checksum=manifest.crates[name])
 
@@ -320,7 +351,7 @@ class StubHttpTest(unittest.TestCase):
         lock.write_bytes(b"# lock\n")
         crates_dir = self.dir / "package"
         crates_dir.mkdir()
-        for idx, name in enumerate(ALL_CRATES):
+        for idx, name in enumerate(PUBLISHED_CRATES):
             (crates_dir / f"{name}-{version}.crate").write_bytes(f"crate-bytes-{idx}-{name}".encode())
         manifest = crates.record_manifest(
             version, lock, crates_dir, self.dir / "manifest.json", workspace_metadata(version)
@@ -344,8 +375,8 @@ class StubHttpTest(unittest.TestCase):
                     sleep=lambda _: None, git=lambda _r, _d: self.remote_tags, publisher=tampered_publisher
                 ),
             )
-        # Must abort after the very first crate without publishing the remaining 21!
-        self.assertEqual(published_calls, [ALL_CRATES[0]])
+        # Must abort after the very first crate without publishing the others!
+        self.assertEqual(published_calls, [PUBLISHED_CRATES[0]])
 
 
 if __name__ == "__main__":
