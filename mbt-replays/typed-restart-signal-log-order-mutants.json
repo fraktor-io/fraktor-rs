@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/interface/restart_signal_log_order_contract.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/restart_signal_log_order_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Typed actor MBT",
+  "role": "negative",
+  "test": "restart_signal_log_order_mbt_test::restart_signal_log_order_contract_rejects_each_mutant"
+}

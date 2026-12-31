@@ -35,6 +35,7 @@ mod logging_event_message_mbt_test;
 mod message_adaption_failure_mbt_test;
 mod pipe_to_self_panic_mbt_test;
 mod receptionist_setup_mbt_test;
+mod restart_signal_log_order_mbt_test;
 mod restart_stash_mbt_test;
 mod runs;
 mod send_failure_mbt_test;

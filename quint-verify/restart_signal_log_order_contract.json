@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/interface/restart_signal_log_order_contract.qnt",
+  "main": "restart_signal_log_order_contract",
+  "invariant": "invariant",
+  "max_steps": 10,
+  "timeout_sec": 120,
+  "full_max_steps": 10,
+  "full_timeout_sec": 240
+}
