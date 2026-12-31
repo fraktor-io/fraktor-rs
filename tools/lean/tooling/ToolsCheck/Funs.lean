@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace tools_check_domain
 
 /-- [tools_check_domain::path_requires_check_tools]:
-    Source: 'tools-check-domain/src/lib.rs', lines 91:0-106:1
+    Source: 'tools-check-domain/src/lib.rs', lines 93:0-108:1
     Visibility: public -/
 def path_requires_check_tools (kind : PathKind) : Result Bool := do
   match kind with
@@ -41,7 +41,7 @@ def path_requires_check_tools (kind : PathKind) : Result Bool := do
   | PathKind.Other => ok true
 
 /-- [tools_check_domain::combine_path]:
-    Source: 'tools-check-domain/src/lib.rs', lines 109:0-121:1
+    Source: 'tools-check-domain/src/lib.rs', lines 111:0-123:1
     Visibility: public -/
 def combine_path (state : DiffState) (kind : PathKind) : Result DiffState := do
   match state with
@@ -59,7 +59,7 @@ def combine_path (state : DiffState) (kind : PathKind) : Result DiffState := do
   | DiffState.HasNonProductPath => ok DiffState.HasNonProductPath
 
 /-- [tools_check_domain::should_run_check_tools]:
-    Source: 'tools-check-domain/src/lib.rs', lines 124:0-137:1
+    Source: 'tools-check-domain/src/lib.rs', lines 126:0-139:1
     Visibility: public -/
 def should_run_check_tools (input : CheckToolsInput) : Result Bool := do
   match input.event with
@@ -86,7 +86,7 @@ def should_run_check_tools (input : CheckToolsInput) : Result Bool := do
   | EventKind.Other => ok true
 
 /-- [tools_check_domain::joined_outcome]:
-    Source: 'tools-check-domain/src/lib.rs', lines 142:0-148:1
+    Source: 'tools-check-domain/src/lib.rs', lines 144:0-150:1
     Visibility: public -/
 def joined_outcome
   (matrix : JobOutcome) (gate : JobOutcome) : Result JobOutcome := do
@@ -102,7 +102,7 @@ def joined_outcome
   | JobOutcome.Skipped => ok JobOutcome.Skipped
 
 /-- [tools_check_domain::check_gate_verdict]:
-    Source: 'tools-check-domain/src/lib.rs', lines 153:0-171:1
+    Source: 'tools-check-domain/src/lib.rs', lines 155:0-173:1
     Visibility: public -/
 def check_gate_verdict
   (tests : JobOutcome) (lints : JobOutcome) (tools_required : Bool)
@@ -145,7 +145,7 @@ def check_gate_verdict
   else ok GateVerdict.Fail
 
 /-- [tools_check_domain::path_requires_quint_pr_checks]:
-    Source: 'tools-check-domain/src/lib.rs', lines 309:0-321:1
+    Source: 'tools-check-domain/src/lib.rs', lines 311:0-323:1
     Visibility: public -/
 def path_requires_quint_pr_checks (kind : QuintPrPathKind) : Result Bool := do
   match kind with
@@ -160,7 +160,7 @@ def path_requires_quint_pr_checks (kind : QuintPrPathKind) : Result Bool := do
   | QuintPrPathKind.Other => ok false
 
 /-- [tools_check_domain::combine_quint_pr_path]:
-    Source: 'tools-check-domain/src/lib.rs', lines 324:0-336:1
+    Source: 'tools-check-domain/src/lib.rs', lines 326:0-338:1
     Visibility: public -/
 def combine_quint_pr_path
   (state : QuintPrDiffState) (kind : QuintPrPathKind) :
@@ -181,7 +181,7 @@ def combine_quint_pr_path
   | QuintPrDiffState.HasQuintCheckPath => ok QuintPrDiffState.HasQuintCheckPath
 
 /-- [tools_check_domain::should_run_quint_pr_checks]:
-    Source: 'tools-check-domain/src/lib.rs', lines 339:0-352:1
+    Source: 'tools-check-domain/src/lib.rs', lines 341:0-354:1
     Visibility: public -/
 def should_run_quint_pr_checks (input : QuintPrChecksInput) : Result Bool := do
   match input.event with
@@ -198,5 +198,144 @@ def should_run_quint_pr_checks (input : QuintPrChecksInput) : Result Bool := do
   | EventKind.Schedule => ok false
   | EventKind.WorkflowDispatch => ok false
   | EventKind.Other => ok false
+
+/-- [tools_check_domain::receipts::is_inside]:
+    Source: 'tools-check-domain/src/receipts.rs', lines 61:0-66:1 -/
+def receipts.is_inside
+  (owner : Option Std.U32) (shards : Std.U32) : Result Bool := do
+  match owner with
+  | none => ok true
+  | some shard => if 1#u32 <= shard
+                  then ok (shard <= shards)
+                  else ok false
+
+/-- [tools_check_domain::receipts::all_inside]: loop 0:
+    Source: 'tools-check-domain/src/receipts.rs', lines 71:2-74:3 -/
+@[rust_loop]
+def receipts.all_inside_loop
+  (owners : Slice (Option Std.U32)) (shards : Std.U32) (all : Bool)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  let i1 := Slice.len owners
+  if i < i1
+  then
+    let all1 ←
+      if all
+      then do
+           let o ← Slice.index_usize owners i
+           receipts.is_inside o shards
+      else ok false
+    let i2 ← i + 1#usize
+    receipts.all_inside_loop owners shards all1 i2
+  else ok all
+partial_fixpoint
+
+/-- [tools_check_domain::receipts::all_inside]:
+    Source: 'tools-check-domain/src/receipts.rs', lines 68:0-76:1 -/
+@[reducible]
+def receipts.all_inside
+  (owners : Slice (Option Std.U32)) (shards : Std.U32) : Result Bool := do
+  receipts.all_inside_loop owners shards true 0#usize
+
+/-- [tools_check_domain::receipts::all_named]: loop 0:
+    Source: 'tools-check-domain/src/receipts.rs', lines 53:2-56:3 -/
+@[rust_loop]
+def receipts.all_named_loop
+  (owners : Slice (Option Std.U32)) (all : Bool) (i : Std.Usize) :
+  Result Bool
+  := do
+  let i1 := Slice.len owners
+  if i < i1
+  then
+    let all1 ←
+      if all
+      then
+        do
+        let o ← Slice.index_usize owners i
+        ok (core.option.Option.is_some o)
+      else ok false
+    let i2 ← i + 1#usize
+    receipts.all_named_loop owners all1 i2
+  else ok all
+partial_fixpoint
+
+/-- [tools_check_domain::receipts::all_named]:
+    Source: 'tools-check-domain/src/receipts.rs', lines 50:0-58:1 -/
+@[reducible]
+def receipts.all_named (owners : Slice (Option Std.U32)) : Result Bool := do
+  receipts.all_named_loop owners true 0#usize
+
+/-- [tools_check_domain::receipts::plan_verdict]:
+    Source: 'tools-check-domain/src/receipts.rs', lines 20:0-30:1
+    Visibility: public -/
+def receipts.plan_verdict
+  (owners : Slice (Option Std.U32)) (unknown : Std.Usize) (shards : Std.U32) :
+  Result receipts.PlanVerdict
+  := do
+  let b ← receipts.all_named owners
+  if b
+  then
+    if unknown > 0#usize
+    then ok receipts.PlanVerdict.Unknown
+    else
+      let b1 ← receipts.all_inside owners shards
+      if b1
+      then ok receipts.PlanVerdict.Complete
+      else ok receipts.PlanVerdict.Outside
+  else ok receipts.PlanVerdict.Unnamed
+
+/-- [tools_check_domain::receipts::all_true]: loop 0:
+    Source: 'tools-check-domain/src/receipts.rs', lines 81:2-84:3 -/
+@[rust_loop]
+def receipts.all_true_loop
+  (flags : Slice Bool) (all : Bool) (i : Std.Usize) : Result Bool := do
+  let i1 := Slice.len flags
+  if i < i1
+  then
+    let all1 ← if all
+                 then Slice.index_usize flags i
+                 else ok false
+    let i2 ← i + 1#usize
+    receipts.all_true_loop flags all1 i2
+  else ok all
+partial_fixpoint
+
+/-- [tools_check_domain::receipts::all_true]:
+    Source: 'tools-check-domain/src/receipts.rs', lines 78:0-86:1 -/
+@[reducible]
+def receipts.all_true (flags : Slice Bool) : Result Bool := do
+  receipts.all_true_loop flags true 0#usize
+
+/-- [tools_check_domain::receipts::leaves_receipt]:
+    Source: 'tools-check-domain/src/receipts.rs', lines 34:0-39:1
+    Visibility: public -/
+def receipts.leaves_receipt
+  (plan : receipts.PlanVerdict) (succeeded : Slice Bool) (ran_its_parts : Bool)
+  :
+  Result Bool
+  := do
+  match plan with
+  | receipts.PlanVerdict.Complete =>
+    if ran_its_parts
+    then receipts.all_true succeeded
+    else ok false
+  | receipts.PlanVerdict.Unnamed => ok false
+  | receipts.PlanVerdict.Unknown => ok false
+  | receipts.PlanVerdict.Outside =>
+    if ran_its_parts
+    then receipts.all_true succeeded
+    else ok false
+
+/-- [tools_check_domain::receipts::accepts_receipts]:
+    Source: 'tools-check-domain/src/receipts.rs', lines 43:0-48:1
+    Visibility: public -/
+def receipts.accepts_receipts
+  (plan : receipts.PlanVerdict) (matching : Slice Bool) : Result Bool := do
+  match plan with
+  | receipts.PlanVerdict.Complete => receipts.all_true matching
+  | receipts.PlanVerdict.Unnamed => ok false
+  | receipts.PlanVerdict.Unknown => ok false
+  | receipts.PlanVerdict.Outside => ok false
 
 end tools_check_domain

@@ -9,6 +9,8 @@
 //! run.
 #![no_std]
 
+pub mod receipts;
+
 /// The GitHub Actions event kind that triggered `ci.yml`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventKind {

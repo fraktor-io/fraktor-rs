@@ -4,10 +4,11 @@ use std::{
   path::Path,
 };
 
-use check_domain::matrix_plan::MatrixSize;
+use check_domain::matrix_plan::{assign, automatic, heaviest, load, MatrixSize, BUDGET};
 use workflows_domain::contract::TOOLS_STEPS;
 
-use super::{outputs, MATRICES};
+use super::{outputs, tool_tests, tool_tests::TARGETS, MATRICES};
+use crate::tool_replays;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 
@@ -51,23 +52,42 @@ fn the_weights_of_today_give_the_sizes_of_the_documentation() {
   assert_eq!(sizes, ["check-tests-workspace-shard-count=2", "check-tools-shard-count=2", "itf-mbt-shard-count=4"]);
 }
 
-/// A step without a shard would run nowhere, and a step on two shards would run twice.
+/// A step or a part without a shard would run nowhere, and one on two shards would run twice.
 #[test]
-fn every_step_of_check_tools_gets_one_shard_of_each_matrix() {
+fn every_step_and_part_of_check_tools_gets_one_shard_of_each_matrix() {
   let owners = |text: &str| {
     let plan = plan("CHECK_TOOLS_SHARDS", text).unwrap();
     let line = plan.lines().find_map(|line| line.strip_prefix("check-tools-owners=")).unwrap();
     serde_json::from_str::<BTreeMap<String, u32>>(line).unwrap()
   };
+  let parts = tool_replays::parts(Path::new(ROOT)).unwrap();
+  let expected: BTreeSet<_> = TOOLS_STEPS.into_iter().map(str::to_owned).chain(parts).collect();
   for size in MatrixSize::ALL {
     let owners = owners(&size.number().to_string());
-    assert_eq!(owners.keys().map(String::as_str).collect::<BTreeSet<_>>(), TOOLS_STEPS.into());
-    assert!(owners.values().all(|shard| (1..=size.number()).contains(shard)), "{owners:?}");
-    // The parts are fewer than sixteen, and a shard without one runs no step twice.
-    let used: BTreeSet<_> = owners.values().collect();
-    assert_eq!(used.len(), TOOLS_STEPS.len().min(size.number() as usize), "{owners:?}");
+    assert_eq!(owners.keys().cloned().collect::<BTreeSet<_>>(), expected);
+    let used: BTreeSet<_> = owners.values().copied().collect();
+    assert_eq!(used, (1..=size.number()).collect(), "{owners:?}");
   }
-  // The heaviest step has a shard for itself.
-  let first: Vec<_> = owners("").into_iter().filter(|(_, shard)| *shard == 1).collect();
-  assert_eq!(first, [("Workflow".to_owned(), 1)]);
+}
+
+/// No part keeps a shard waiting: the shards of the automatic plan end almost together, and the
+/// heaviest part takes less than half of what one of them does.
+#[test]
+fn the_parts_of_check_tools_share_the_work_evenly() {
+  let mut items = tool_tests::work(Path::new(ROOT)).unwrap().items;
+  let size = automatic(&items, BUDGET);
+  assign(&mut items, size);
+  let loads: Vec<_> = (1..=size.number()).map(|shard| load(&items, shard)).collect();
+  let (least, most) = (loads.iter().min().unwrap(), loads.iter().max().unwrap());
+  assert!(most - least <= most / 20, "{loads:?}");
+  assert!(heaviest(&items) <= 200, "{}", heaviest(&items));
+}
+
+/// A row for a target that is gone has no effect, and its name may be a typing error.
+#[test]
+fn every_measured_target_exists() {
+  let parts = tool_replays::parts(Path::new(ROOT)).unwrap();
+  for (target, _) in TARGETS {
+    assert!(parts.contains(&format!("--test {target}")), "{target}");
+  }
 }

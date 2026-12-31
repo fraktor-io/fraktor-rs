@@ -24,9 +24,9 @@ use quint_connect::{
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use tools_check_domain::{check_gate_verdict, joined_outcome, GateVerdict, JobOutcome};
-use workflow_verify::xtask_cli;
+use workflow_verify::{tools_names, xtask_cli};
 use workflows_domain::{
-  contract::{TOOLS_REPLAYS, TOOLS_STEPS},
+  contract::{TOOLS_REPLAYS, TOOLS_SPLIT, TOOLS_STEPS},
   LINTS, TESTS,
 };
 
@@ -35,9 +35,11 @@ const MAIN: &str = "check_tools_receipts_boundary";
 const SEED: &str = "0x207a";
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 6] = [
+const RUNS: [(&str, usize); 8] = [
   ("everyShardAnswersTest", 12),
   ("failedStepLeavesNoReceiptTest", 6),
+  ("targetLeftOutTest", 8),
+  ("targetWithoutShardTest", 5),
   ("stepWithoutShardTest", 5),
   ("unnamedStepTest", 4),
   ("gateDisagreesTest", 5),
@@ -52,24 +54,53 @@ const RESULTS: [&str; 2] = [
 const RECEIPTS: [&str; 3] =
   ["missing tools receipt of shard ", "check-tools-owners: ", "incorrect producer or failed tools-"];
 
-/// The names are those of `TOOLS_STEPS`.
+/// The test target that `LongTarget` stands for. `OtherTargets` stands for every other part.
+const LONG_TARGET: &str = "--test matrix_plan_mbt";
+
+/// The first names are those of `TOOLS_STEPS`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(tag = "tag")]
 enum Tool {
   Draft,
-  Workflow,
+  Readiness,
   Crates,
   Domains,
   Shards,
   SynTests,
+  LongTarget,
+  OtherTargets,
 }
 
 impl Tool {
-  const ALL: [Self; 6] = [Self::Draft, Self::Workflow, Self::Crates, Self::Domains, Self::Shards, Self::SynTests];
+  const ALL: [Self; 8] = [
+    Self::Draft,
+    Self::Readiness,
+    Self::Crates,
+    Self::Domains,
+    Self::Shards,
+    Self::SynTests,
+    Self::LongTarget,
+    Self::OtherTargets,
+  ];
+  const STEPS: [Self; 6] = [Self::Draft, Self::Readiness, Self::Crates, Self::Domains, Self::Shards, Self::SynTests];
 
   fn name(self) -> String {
     format!("{self:?}")
   }
+
+  /// What the plan and the receipts call it.
+  fn names(self) -> Vec<String> {
+    match self {
+      | Self::LongTarget => parts().filter(|part| *part == LONG_TARGET).cloned().collect(),
+      | Self::OtherTargets => parts().filter(|part| *part != LONG_TARGET).cloned().collect(),
+      | step => vec![step.name()],
+    }
+  }
+}
+
+/// The test targets of the step that every shard runs, as the plan names them.
+fn parts() -> impl Iterator<Item = &'static String> {
+  tools_names().iter().filter(|name| !TOOLS_STEPS.contains(&name.as_str()))
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -128,6 +159,7 @@ struct View {
 enum Fault {
   GateUnread,
   FailedStepUnseen,
+  TargetUnseen,
   OwnersUnread,
 }
 
@@ -194,31 +226,46 @@ impl Replay {
     self.verdict = Verdict::Waiting;
   }
 
-  fn tools_receipt(shard: u32, owners: &BTreeMap<Tool, u32>, failed: &BTreeSet<Tool>) -> Option<String> {
-    let names = Tool::ALL.map(Tool::name);
-    let steps = names.iter().zip(Tool::ALL).map(|(name, tool)| {
-      let outcome = match (owners.get(&tool) == Some(&shard), failed.contains(&tool)) {
+  fn tools_receipt(
+    shard: u32,
+    owners: &BTreeMap<Tool, u32>,
+    failed: &BTreeSet<Tool>,
+    left: &BTreeSet<Tool>,
+  ) -> Option<String> {
+    let owned = |tool: Tool| owners.get(&tool) == Some(&shard);
+    let targets = [Tool::LongTarget, Tool::OtherTargets].into_iter().filter(|tool| owned(*tool));
+    let targets_failed = targets.clone().any(|tool| failed.contains(&tool));
+    let names = Tool::STEPS.map(Tool::name);
+    let steps = names.iter().zip(Tool::STEPS).map(|(name, tool)| {
+      let outcome = match (owned(tool), failed.contains(&tool)) {
         | (true, false) => "success",
         | (true, true) => "failure",
         | (false, _) => "skipped",
       };
       (name.as_str(), outcome)
     });
-    let steps = outcomes(steps.chain([(TOOLS_REPLAYS, "success")]));
+    let split = if targets_failed { "failure" } else { "success" };
+    let mut steps = outcomes(steps.chain([(TOOLS_SPLIT, split), (TOOLS_REPLAYS, "success")]));
+    // `xtask tool-replays` writes this output after its tests.
+    let ran: Vec<_> = targets.filter(|tool| !left.contains(tool)).flat_map(Tool::names).collect();
+    if !targets_failed {
+      steps[TOOLS_SPLIT]["outputs"] = json!({ "parts": json!(ran).to_string() });
+    }
     match receipt(&format!("tools-{shard}"), &owners_json(owners), &steps) {
       | Ok(receipt) => Some(receipt),
       | Err(reason) => {
-        let own = reason.starts_with("missing success for ") || reason.starts_with("check-tools-owners: ");
-        assert!(own, "{reason}");
+        let own = ["missing success for ", "Workflow did not run ", "check-tools-owners: "];
+        assert!(own.iter().any(|own| reason.starts_with(own)), "{reason}");
         None
       },
     }
   }
 
-  fn run_shard(&mut self, shard: u32, failed: &BTreeSet<Tool>) {
+  fn run_shard(&mut self, shard: u32, failed: &BTreeSet<Tool>, left: &BTreeSet<Tool>) {
     let nothing = BTreeSet::new();
     let failed = if self.fault == Some(Fault::FailedStepUnseen) { &nothing } else { failed };
-    match Self::tools_receipt(shard, &self.owners, failed) {
+    let left = if self.fault == Some(Fault::TargetUnseen) { &nothing } else { left };
+    match Self::tools_receipt(shard, &self.owners, failed, left) {
       | Some(receipt) => self.receipts.insert(shard, receipt),
       | None => self.receipts.remove(&shard),
     };
@@ -236,7 +283,7 @@ impl Replay {
       .into_iter()
       .map(|tool| (tool, self.owners.get(&tool).copied().filter(|shard| shards.contains(shard)).unwrap_or(self.count)))
       .collect();
-    let receipt = |shard: &u32| Self::tools_receipt(*shard, &owners, &BTreeSet::new()).unwrap();
+    let receipt = |shard: &u32| Self::tools_receipt(*shard, &owners, &BTreeSet::new(), &BTreeSet::new()).unwrap();
     let receipts = self.receipts.keys().map(|shard| (*shard, receipt(shard))).collect();
     (owners, receipts)
   }
@@ -278,8 +325,14 @@ impl Replay {
     let tools = |receipt: &String| {
       let receipt: Value = serde_json::from_str(receipt).unwrap();
       let steps = receipt["steps"].as_array().unwrap();
-      assert_eq!(steps.last(), Some(&json!(TOOLS_REPLAYS)));
-      Tool::ALL.into_iter().filter(|tool| steps.contains(&json!(tool.name()))).collect()
+      assert!([TOOLS_SPLIT, TOOLS_REPLAYS].iter().all(|step| steps.contains(&json!(step))), "{receipt}");
+      let listed = |tool: &Tool| {
+        let names = tool.names();
+        let listed = names.iter().filter(|name| steps.contains(&json!(name))).count();
+        assert!(listed == 0 || listed == names.len(), "{tool:?}: {receipt}");
+        listed > 0
+      };
+      Tool::ALL.into_iter().filter(listed).collect()
     };
     let receipts = self.receipts.iter().map(|(shard, receipt)| (*shard, tools(receipt))).collect();
     View { seen: Answer { receipts, verdict: self.verdict } }
@@ -287,7 +340,8 @@ impl Replay {
 }
 
 fn owners_json(owners: &BTreeMap<Tool, u32>) -> String {
-  Value::from_iter(owners.iter().map(|(tool, shard)| (tool.name(), *shard))).to_string()
+  let named = |(tool, shard): (&Tool, &u32)| tool.names().into_iter().map(|name| (name, *shard)).collect::<Vec<_>>();
+  Value::from_iter(owners.iter().flat_map(named)).to_string()
 }
 
 fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
@@ -311,9 +365,12 @@ impl Driver for Replay {
 
   fn step(&mut self, step: &Step) -> Result<()> {
     match step.action_taken.as_str() {
-      | "Init" => self.plan(2, Tool::ALL.map(|tool| (tool, if tool == Tool::Workflow { 1 } else { 2 })).into()),
+      | "Init" => {
+        let first = [Tool::Crates, Tool::LongTarget];
+        self.plan(2, Tool::ALL.map(|tool| (tool, if first.contains(&tool) { 1 } else { 2 })).into());
+      },
       | "Plan" => self.plan(pick(step, "count"), pick(step, "owners")),
-      | "RunShard" => self.run_shard(pick(step, "shard"), &pick(step, "failed")),
+      | "RunShard" => self.run_shard(pick(step, "shard"), &pick(step, "failed"), &pick(step, "left")),
       | "Judge" => self.judge(pick(step, "results")),
       | other => panic!("unknown action `{other}`"),
     }
@@ -362,7 +419,8 @@ fn divergence(run: &str, fault: Fault) -> (usize, String, Answer, Answer) {
 #[test]
 fn replays_every_run_and_random_walks() {
   assert!(Path::new(ROOT).join(".github/workflows/ci.yml").is_file());
-  assert_eq!(Tool::ALL.map(Tool::name), TOOLS_STEPS);
+  assert_eq!(Tool::STEPS.map(Tool::name), TOOLS_STEPS);
+  assert!(parts().any(|part| part == LONG_TARGET), "the plan has no {LONG_TARGET}");
   for (run, states) in RUNS {
     let (result, log) = replay(run, None);
     result.unwrap_or_else(|err| panic!("{run}: {err:#}"));
@@ -388,6 +446,13 @@ fn accept_receipt_with_a_failed_step_diverges() {
   let (step, action, wanted, got) = divergence("failedStepLeavesNoReceiptTest", Fault::FailedStepUnseen);
   assert_eq!((step, action.as_str()), (2, "RunShard"));
   assert!(!wanted.receipts.contains_key(&2) && got.receipts[&2].contains(&Tool::SynTests), "{got:?}");
+}
+
+#[test]
+fn accept_receipt_without_a_test_target_diverges() {
+  let (step, action, wanted, got) = divergence("targetLeftOutTest", Fault::TargetUnseen);
+  assert_eq!((step, action.as_str()), (2, "RunShard"));
+  assert!(!wanted.receipts.contains_key(&2) && got.receipts[&2].contains(&Tool::OtherTargets), "{got:?}");
 }
 
 #[test]

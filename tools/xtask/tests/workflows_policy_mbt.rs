@@ -2,6 +2,7 @@
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::{
+  collections::BTreeMap,
   fs,
   path::{Path, PathBuf},
   process::Command,
@@ -13,6 +14,7 @@ use std::{
 };
 
 use serde_json::{json, Value};
+use workflow_verify::{tools_names, tools_outcomes};
 use workflows_domain::{contract::pinned_files, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
@@ -62,27 +64,27 @@ fn cli(root: &Path) -> Command {
   command
 }
 
-/// A plan of `check-tools` with two shards, and the steps of each.
-const TOOLS_OWNERS: &str = r#"{"Crates":2,"Domains":2,"Draft":2,"Shards":2,"SynTests":2,"Workflow":1}"#;
+/// A plan of `check-tools` with two shards.
+fn tools_owners() -> BTreeMap<String, u32> {
+  tools_names().iter().map(|name| (name.clone(), if name == "Crates" { 2 } else { 1 })).collect()
+}
 
 fn producer(root: &Path, lane: &str) -> String {
   let dest = root.join(format!("receipt-{lane}.out"));
   fs::write(&dest, "").unwrap();
-  let mut outcomes = json!({});
-  let ids = match lane {
-    | "tests" => TESTS,
-    | "lints" => LINTS,
-    | "tools-1" => &["Workflow", "Replays"],
-    | "tools-2" => &["Draft", "Crates", "Domains", "Shards", "SynTests", "Replays"],
+  let owners = tools_owners();
+  let succeeded = |ids: &[&str]| Value::from_iter(ids.iter().map(|id| (*id, json!({"outcome":"success"}))));
+  let (first, outcomes) = match lane {
+    | "tests" => (TESTS[0], succeeded(TESTS)),
+    | "lints" => (LINTS[0], succeeded(LINTS)),
+    | "tools-1" => ("Draft", tools_outcomes(&owners, 1)),
+    | "tools-2" => ("Crates", tools_outcomes(&owners, 2)),
     | other => panic!("unknown lane {other}"),
   };
-  for id in ids {
-    outcomes[*id] = json!({"outcome":"success"});
-  }
   let mut cmd = cli(root);
-  cmd.args(["--receipt", lane]).env("GITHUB_OUTPUT", &dest).env("CHECK_TOOLS_OWNERS", TOOLS_OWNERS);
+  cmd.current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+  cmd.args(["--receipt", lane]).env("GITHUB_OUTPUT", &dest).env("CHECK_TOOLS_OWNERS", json!(owners).to_string());
   let refused = cmd.env("CHECK_STEPS", "{}").output().unwrap();
-  let first = ids[0];
   assert_eq!(
     (refused.status.code(), String::from_utf8_lossy(&refused.stderr).lines().next()),
     (Some(1), Some(format!("missing success for {first}").as_str())),
@@ -345,7 +347,7 @@ fn replay(root: &Path, case: &str) -> bool {
         "check-lints": {"result":"success","outputs":{"receipt":lints}},
         "check-tools": {"result":"success","outputs":{"receipt-1":tools[0],"receipt-2":tools[1]}},
         "check-tools-gate": {"result":"success"},
-        "matrix-plan": {"outputs":{"check-tools-shard-count":"2","check-tools-owners":TOOLS_OWNERS}},
+        "matrix-plan": {"outputs":{"check-tools-shard-count":"2","check-tools-owners":json!(tools_owners()).to_string()}},
         "pr-ci-jobs": {"outputs":{"run-check-tools":"true"}}
       });
       match case {

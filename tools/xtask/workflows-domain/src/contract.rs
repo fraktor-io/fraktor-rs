@@ -87,13 +87,16 @@ pub const CHECK: &[(&str, &str)] = &[
 ];
 pub const TESTS: &[&str] = &["Inventory", "Nextest", "Replays"];
 /// The steps of `check-tools` that one shard runs, whichever `matrix-plan` gives it to.
-pub const TOOLS_STEPS: [&str; 6] = ["Draft", "Workflow", "Crates", "Domains", "Shards", "SynTests"];
-/// The step that every shard of `check-tools` runs.
+pub const TOOLS_STEPS: [&str; 6] = ["Draft", "Readiness", "Crates", "Domains", "Shards", "SynTests"];
+/// The step in which each shard of `check-tools` runs its own part of the root package of
+/// `tools/xtask`.
+pub const TOOLS_SPLIT: &str = "Workflow";
+/// The step in which each shard of `check-tools` checks the replays that the plan gives it.
 pub const TOOLS_REPLAYS: &str = "Replays";
 /// The condition of each of `TOOLS_STEPS`: it runs on the shard that the plan names.
 pub const TOOLS_STEP_IF: [&str; 6] = [
   "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Draft }}",
-  "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Workflow }}",
+  "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Readiness }}",
   "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Crates }}",
   "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Domains }}",
   "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Shards }}",

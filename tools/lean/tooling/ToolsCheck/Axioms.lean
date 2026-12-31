@@ -29,3 +29,15 @@ import ToolsCheck
 #print axioms tools_check_domain.combine_quint_pr_path_other
 #print axioms tools_check_domain.requiring_path_forces_quint_pr_checks
 #print axioms tools_check_domain.combine_quint_pr_path_monotone
+#print axioms tools_check_domain.ok_of
+#print axioms tools_check_domain.slice_index_ok
+#print axioms tools_check_domain.all_named_loop_spec
+#print axioms tools_check_domain.all_inside_loop_spec
+#print axioms tools_check_domain.all_true_loop_spec
+#print axioms tools_check_domain.all_named_spec
+#print axioms tools_check_domain.all_inside_spec
+#print axioms tools_check_domain.all_true_spec
+#print axioms tools_check_domain.plan_verdict_spec
+#print axioms tools_check_domain.leaves_receipt_iff
+#print axioms tools_check_domain.accepts_receipts_iff
+#print axioms tools_check_domain.receipts_total

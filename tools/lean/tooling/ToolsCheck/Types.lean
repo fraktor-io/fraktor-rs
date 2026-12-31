@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace tools_check_domain
 
 /-- [tools_check_domain::EventKind]
-    Source: 'tools-check-domain/src/lib.rs', lines 14:0-20:1
+    Source: 'tools-check-domain/src/lib.rs', lines 16:0-22:1
     Visibility: public -/
 @[discriminant isize]
 inductive EventKind where
@@ -32,7 +32,7 @@ inductive EventKind where
 | Other : EventKind
 
 /-- [tools_check_domain::PathKind]
-    Source: 'tools-check-domain/src/lib.rs', lines 24:0-51:1
+    Source: 'tools-check-domain/src/lib.rs', lines 26:0-53:1
     Visibility: public -/
 @[discriminant isize]
 inductive PathKind where
@@ -51,7 +51,7 @@ inductive PathKind where
 | Other : PathKind
 
 /-- [tools_check_domain::DiffState]
-    Source: 'tools-check-domain/src/lib.rs', lines 55:0-64:1
+    Source: 'tools-check-domain/src/lib.rs', lines 57:0-66:1
     Visibility: public -/
 @[discriminant isize]
 inductive DiffState where
@@ -61,7 +61,7 @@ inductive DiffState where
 | HasNonProductPath : DiffState
 
 /-- [tools_check_domain::CheckToolsInput]
-    Source: 'tools-check-domain/src/lib.rs', lines 68:0-72:1
+    Source: 'tools-check-domain/src/lib.rs', lines 70:0-74:1
     Visibility: public -/
 structure CheckToolsInput where
   event : EventKind
@@ -69,7 +69,7 @@ structure CheckToolsInput where
   diff : DiffState
 
 /-- [tools_check_domain::JobOutcome]
-    Source: 'tools-check-domain/src/lib.rs', lines 76:0-81:1
+    Source: 'tools-check-domain/src/lib.rs', lines 78:0-83:1
     Visibility: public -/
 @[discriminant isize]
 inductive JobOutcome where
@@ -79,7 +79,7 @@ inductive JobOutcome where
 | Skipped : JobOutcome
 
 /-- [tools_check_domain::GateVerdict]
-    Source: 'tools-check-domain/src/lib.rs', lines 85:0-88:1
+    Source: 'tools-check-domain/src/lib.rs', lines 87:0-90:1
     Visibility: public -/
 @[discriminant isize]
 inductive GateVerdict where
@@ -87,7 +87,7 @@ inductive GateVerdict where
 | Fail : GateVerdict
 
 /-- [tools_check_domain::QuintPrPathKind]
-    Source: 'tools-check-domain/src/lib.rs', lines 266:0-285:1
+    Source: 'tools-check-domain/src/lib.rs', lines 268:0-287:1
     Visibility: public -/
 @[discriminant isize]
 inductive QuintPrPathKind where
@@ -102,7 +102,7 @@ inductive QuintPrPathKind where
 | Other : QuintPrPathKind
 
 /-- [tools_check_domain::QuintPrDiffState]
-    Source: 'tools-check-domain/src/lib.rs', lines 289:0-298:1
+    Source: 'tools-check-domain/src/lib.rs', lines 291:0-300:1
     Visibility: public -/
 @[discriminant isize]
 inductive QuintPrDiffState where
@@ -112,11 +112,21 @@ inductive QuintPrDiffState where
 | HasQuintCheckPath : QuintPrDiffState
 
 /-- [tools_check_domain::QuintPrChecksInput]
-    Source: 'tools-check-domain/src/lib.rs', lines 302:0-306:1
+    Source: 'tools-check-domain/src/lib.rs', lines 304:0-308:1
     Visibility: public -/
 structure QuintPrChecksInput where
   event : EventKind
   docs_only : Bool
   diff : QuintPrDiffState
+
+/-- [tools_check_domain::receipts::PlanVerdict]
+    Source: 'tools-check-domain/src/receipts.rs', lines 8:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive receipts.PlanVerdict where
+| Complete : receipts.PlanVerdict
+| Unnamed : receipts.PlanVerdict
+| Unknown : receipts.PlanVerdict
+| Outside : receipts.PlanVerdict
 
 end tools_check_domain

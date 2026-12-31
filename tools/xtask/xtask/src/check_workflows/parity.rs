@@ -7,6 +7,7 @@ use tempfile::tempdir;
 use workflows_domain::{LOCAL, LOCAL_SELECTED, SELECTED};
 
 use super::{syn_scan::reviewed_stubs, Check};
+use crate::tool_replays::{CI_LINE, WHOLE_LINE};
 
 const STUB_DIR: &str = "tools/xtask/xtask/check-pr-stubs";
 /// SHA-256 of each reviewed stand-in for a tool `scripts/check_pr.sh` calls. They are pure POSIX
@@ -111,7 +112,11 @@ fn local_calls(checkout: &Path) -> Result<String, Box<dyn Error>> {
 }
 
 fn compare_line(line: &str, flags: &str, log: &str, scripts: bool) -> Check {
-  let line = line.trim();
+  // The local script runs at once what the shards of `check-tools` run together.
+  let line = match line.trim() {
+    | CI_LINE => WHOLE_LINE,
+    | line => line,
+  };
   if line.starts_with('#') {
     return Ok(());
   }
@@ -196,7 +201,7 @@ pub(super) fn parity(ci: &Value) -> Check {
       let Some(run) = step["run"].as_str() else { continue };
       // Only the exact B2 steps already matched against the reviewed contract are CI-only.
       const CI_ONLY_XTASK_SUBCOMMANDS: &[&str] =
-        &["install-nextest", "check-inventory", "check-run", "check-workflows", "check-verify"];
+        &["install-nextest", "check-inventory", "check-run", "check-workflows", "check-verify", "tool-replays"];
       if (CHECK_JOBS.contains(name) || matches!(*name, "check" | "kernel-no-std"))
         && ci["jobs"].get("check-tests").is_some()
         && run
