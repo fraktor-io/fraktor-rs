@@ -23,13 +23,13 @@ use std::{env, time::Duration};
 pub(crate) struct TestTime;
 
 impl TestTime {
-  /// `duration` times the test time factor, which is at least 1.
+  /// `duration` times the test time factor.
   pub(crate) fn dilated(duration: Duration) -> Duration {
     let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
       .ok()
       .and_then(|value| value.trim().parse::<f64>().ok())
       .filter(|factor| factor.is_finite() && *factor > 0.0)
-      .map_or(1.0, |factor| factor.max(1.0));
+      .unwrap_or(1.0);
     Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
   }
 }
