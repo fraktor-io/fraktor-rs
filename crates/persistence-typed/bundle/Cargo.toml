@@ -20,7 +20,7 @@ workspace = true
 [features]
 default = ["std", "config"]
 std = ["dep:fraktor-persistence", "fraktor-persistence/std"]
-config = ["dep:fraktor-persistence", "fraktor-persistence/config"]
+config = ["fraktor-persistence?/config"]
 tokio = ["std", "fraktor-persistence/tokio"]
 
 [dependencies]

@@ -14,9 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! User-facing persistence bundle wiring `std` and `tokio` storage plugins into
-//! [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup) (#886, #2587,
-//! #2799).
+//! User-facing persistence bundle wiring `std` and `tokio` storage plugins into the
+//! `PersistenceSetup` of `fraktor-persistence-kernel` (#886, #2587, #2799).
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![deny(

@@ -19,23 +19,24 @@ workspace = true
 
 [features]
 default = ["std", "config"]
-std = ["dep:fraktor-persistence-adaptor-std"]
-config = ["dep:fraktor-config-kernel", "dep:fraktor-actor-kernel"]
-tokio = ["std", "dep:fraktor-persistence-adaptor-tokio", "dep:tokio"]
+std = ["dep:fraktor-persistence-adaptor-std", "dep:fraktor-persistence-kernel"]
+config = ["dep:fraktor-config-kernel", "dep:fraktor-actor-kernel", "dep:fraktor-persistence-kernel"]
+tokio = ["std", "dep:fraktor-persistence-adaptor-tokio", "dep:fraktor-persistence-port", "dep:tokio"]
 
 [dependencies]
 fraktor-actor-kernel = { workspace = true, optional = true }
 fraktor-config-kernel = { workspace = true, optional = true }
 fraktor-persistence-adaptor-std = { workspace = true, optional = true }
 fraktor-persistence-adaptor-tokio = { workspace = true, optional = true }
-fraktor-persistence-kernel = { workspace = true }
-fraktor-persistence-port = { workspace = true }
+fraktor-persistence-kernel = { workspace = true, optional = true }
+fraktor-persistence-port = { workspace = true, optional = true }
 tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
 
 [dev-dependencies]
 fraktor-actor = { workspace = true, features = ["std"] }
 fraktor-actor-adaptor-std = { workspace = true }
 fraktor-actor-kernel = { workspace = true }
+fraktor-persistence-port = { workspace = true }
 fraktor-persistence-testkit = { workspace = true }
 fraktor-testkit = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "time"] }

@@ -36,14 +36,18 @@ test-support = []
 [dependencies]
 fraktor-actor-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
+portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
+spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once", "portable_atomic"] }
+
 # Collects the extensions libraries register at link time (#277).
 # `library_extension!` expands to the macro linkme writes for the slice and
 # passes it `#![linkme_macro = ..]`, linkme's own protocol between its
 # attribute and that macro (#1044 C1). The exact version keeps that protocol
 # fixed; a change of the version is the control that shows it still holds.
+# A Wasm module without an operating system lists its extensions by hand
+# (`wasm_library_extensions!`) and has no link-time slice.
+[target.'cfg(not(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown", target_env = "")))'.dependencies]
 linkme = "=0.3.38"
-portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
-spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once", "portable_atomic"] }
 
 # The kernel's `Arc` (kernel/sync.rs) comes from here only on targets without
 # pointer-sized atomics.

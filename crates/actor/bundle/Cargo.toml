@@ -26,7 +26,7 @@ workspace = true
 
 [features]
 default = ["std"]
-std = ["dep:fraktor-actor-adaptor-std", "dep:linkme", "fraktor-actor-kernel/blocking-api", "critical-section/std"]
+std = ["dep:fraktor-actor-adaptor-std", "dep:linkme", "dep:critical-section", "fraktor-actor-kernel/blocking-api", "critical-section/std"]
 tokio = ["std", "dep:fraktor-actor-adaptor-tokio", "dep:tokio"]
 wasm = ["dep:fraktor-actor-adaptor-wasm"]
 embassy = ["dep:fraktor-actor-adaptor-embassy"]
@@ -51,7 +51,7 @@ tracing-core = { version = "0.1.36", default-features = false, features = ["std"
 # targets without 64-bit atomics; the final binary provides the section
 # implementation, and `std` turns on the one of the standard library.
 [target.'cfg(not(target_has_atomic = "64"))'.dependencies]
-critical-section = { version = "1.2", default-features = false }
+critical-section = { version = "1.2", default-features = false, optional = true }
 
 [dev-dependencies]
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-concatenated", "tzdb-bundle-platform"] }

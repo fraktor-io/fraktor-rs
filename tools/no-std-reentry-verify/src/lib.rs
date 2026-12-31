@@ -31,6 +31,12 @@
 #![no_std]
 
 extern crate alloc;
+// The check for thumbv7em builds these kernels too, which only the tests use.
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+extern crate fraktor_actor_typed_kernel as _;
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+extern crate fraktor_stream_kernel as _;
+
 pub mod compat;
 mod test_host;
 
