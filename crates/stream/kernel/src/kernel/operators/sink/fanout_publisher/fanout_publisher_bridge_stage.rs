@@ -38,6 +38,10 @@ use crate::kernel::{
   sync::Arc,
 };
 
+#[cfg(test)]
+#[path = "fanout_publisher_bridge_stage_test.rs"]
+mod tests;
+
 /// The name of the stage (`DefaultAttributes.fanoutPublisherSink`).
 const NAME: &str = "fanoutPublisherSink";
 const LABEL: &str = "FanoutPublisherBridgeStage";

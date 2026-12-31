@@ -14,421 +14,389 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Port of `stream-tests/.../impl/FanoutPublisherBehaviorSpec.scala` (#1888).
+//! Port of `stream-tests/.../impl/FanoutPublisherBehaviorSpec.scala` (#1888, #4023).
+//!
+//! The case `fail active and late subscribers on abrupt materializer shutdown` runs the bare stage, which is not
+//! public (`FanoutPublisherBehaviorSpec.scala:267-284`). It is in `fanout_publisher_bridge_stage_test.rs` of
+//! `fraktor-stream-kernel`.
 
 extern crate fraktor_actor;
 
-use std::sync::{
-  atomic::{AtomicBool, AtomicUsize, Ordering},
-  Arc, Mutex,
-};
+use std::{panic::panic_any, sync::Arc, time::Duration};
 
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_stream_kernel::kernel::{
-  attributes::{Attributes, StreamAttributes, SubscriptionTimeoutMode},
-  boundary::{FanoutPublisherBridge, Publisher, Subscriber, Subscription},
-  error::{AbruptTerminationError, SpecViolationError, StreamError, SubscriptionTimeoutError},
+  attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
+  boundary::Publisher,
+  dsl::{Sink, Source},
+  error::{NormalShutdownError, StreamError, SubscriptionTimeoutError},
   materializer::StreamMaterializer,
+  operators::{basic_sources_sinks::MaybePromise, sink::SinkCompletion, MapStage},
+  traversal::Keep,
 };
-use fraktor_stream_testkit::testkit::{SubscriberEvent, TestSubscriber};
+use fraktor_stream_testkit::testkit::{PublisherEvent, StreamTestKit, TestPublisher, TestSink, TestSubscriber};
 
+use super::{
+  restart_streams::RestartLogs,
+  stage_blueprint::{await_some, concat},
+  stream_system::StreamSystem,
+  stream_test_kit_spec::dilated,
+};
+
+type IntPublisher = Arc<dyn Publisher<i32>>;
+
+/// Runs a case and expects that it leaves no stage behind (`StreamSpec.scala:46-73`).
+fn all_stages_stop(case: impl FnOnce(&StreamMaterializer)) {
+  let mat = StreamSystem::start();
+  StreamTestKit::assert_all_stages_stopped(&mat, || case(&mat));
+}
+
+/// `Source.maybe[Int].toMat(Sink.asPublisher(true))(Keep.both).run()`.
+fn maybe_publisher(mat: &StreamMaterializer) -> (MaybePromise<i32>, IntPublisher) {
+  Source::maybe().to_mat(Sink::as_publisher(true), Keep::both).run(mat).expect("the stream runs")
+}
+
+/// `Source.fromPublisher(upstream).runWith(sink)` with a `TestPublisher.probe`.
+fn probed_publisher(
+  sink: &Sink<i32, IntPublisher>,
+  mat: &StreamMaterializer,
+) -> (Arc<TestPublisher<i32>>, IntPublisher) {
+  let upstream = TestPublisher::probe();
+  let publisher = run_with(&(upstream.clone() as IntPublisher), sink, mat);
+  (upstream, publisher)
+}
+
+/// `Sink.asPublisher(true).withAttributes(Attributes.inputBuffer(initial, max))`.
+fn buffered(initial: u32, max: u32) -> Sink<i32, IntPublisher> {
+  Sink::as_publisher(true).with_attributes(Attributes::input_buffer(initial, max).expect("a valid buffer"))
+}
+
+/// `Sink.asPublisher(true).addAttributes(ActorAttributes.streamSubscriptionTimeout(300.millis, mode))`.
+fn timing_out(mode: SubscriptionTimeoutMode) -> Sink<i32, IntPublisher> {
+  let timeout = u64::try_from(dilated(Duration::from_millis(300)).as_millis()).expect("milliseconds");
+  let attributes = Attributes::none().and_attribute(SubscriptionTimeoutAttribute::new(mode, timeout));
+  Sink::as_publisher(true).add_attributes(attributes)
+}
+
+/// `Source.fromPublisher(publisher).runWith(sink)`.
+fn run_with<Mat: Send + 'static>(publisher: &IntPublisher, sink: &Sink<i32, Mat>, mat: &StreamMaterializer) -> Mat {
+  Source::from_publisher(publisher.clone()).run_with(sink, mat).expect("the stream runs")
+}
+
+fn ignore(publisher: &IntPublisher, mat: &StreamMaterializer) -> SinkCompletion {
+  run_with(publisher, &Sink::ignore(), mat)
+}
+
+fn probe(publisher: &IntPublisher, mat: &StreamMaterializer) -> Arc<TestSubscriber<i32>> {
+  run_with(publisher, &TestSink::probe(), mat)
+}
+
+fn subscribe(publisher: &IntPublisher) -> Arc<TestSubscriber<i32>> {
+  let subscriber = TestSubscriber::manual_probe();
+  publisher.subscribe(subscriber.clone()).expect("subscribe");
+  subscriber
+}
+
+/// `future.failed.futureValue shouldBe boom`, which compares references.
+#[track_caller]
+fn expect_failure(future: &SinkCompletion, boom: &StreamError) {
+  let error = await_some("the failure", || future.value()).expect_err("the stream fails");
+  assert!(error.same_instance(boom), "expected {boom:?}, got {error:?}");
+}
+
+#[track_caller]
+fn expect_success(future: &SinkCompletion) {
+  await_some("the completion", || future.value()).expect("the stream completes");
+}
+
+/// `Source.fromPublisher(publisher).runWith(Sink.seq).futureValue should ===(Nil)`.
+#[track_caller]
+fn expect_late_completion(publisher: &IntPublisher, mat: &StreamMaterializer) {
+  let elements = run_with(publisher, &Sink::seq(), mat);
+  let elements = await_some("the elements", || elements.value()).expect("the stream completes");
+  assert_eq!(elements, Vec::<i32>::new());
+}
+
+/// `Source.fromPublisher(publisher).runWith(Sink.head).failed`.
+#[track_caller]
+fn late_failure(publisher: &IntPublisher, mat: &StreamMaterializer) -> StreamError {
+  let element = run_with(publisher, &Sink::head(), mat);
+  await_some("the failure", || element.value()).expect_err("the stream fails")
+}
+
+/// `Source.fromPublisher(publisher).runWith(Sink.head).failed.futureValue should ===(NormalShutdownReason)`.
+#[track_caller]
+fn expect_normal_shutdown(publisher: &IntPublisher, mat: &StreamMaterializer) {
+  let error = late_failure(publisher, mat);
+  assert!(error.downcast_ref::<NormalShutdownError>().is_some(), "unexpected error: {error:?}");
+}
+
+fn expect_cancellation(upstream: &TestPublisher<i32>) {
+  while upstream.expect_event() != PublisherEvent::CancelSubscription {}
+}
+
+/// `expectNoMessage()`, which waits for `expect-no-message-default`.
+#[track_caller]
+fn expect_silence(subscriber: &TestSubscriber<i32>) {
+  assert!(subscriber.receive_within(Duration::from_millis(100)).is_empty(), "a signal beyond the buffer");
+}
+
+// --- "Sink.asPublisher(fanout = true) must" ---
+
+// "surface upstream failure to late subscribers without subscriptions"
+// `FanoutPublisherBehaviorSpec.scala:45-51`
 #[test]
 fn surface_upstream_failure_to_late_subscribers_without_subscriptions() {
-  let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
-  bridge.fail_upstream(StreamError::from_message("boom"));
+  all_stages_stop(|mat| {
+    let boom = StreamError::from_message("boom");
+    let (promise, publisher) = maybe_publisher(mat);
+    assert!(promise.try_failure(boom.clone()));
 
-  let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone()).expect("subscribe");
-  late.expect_subscription();
-  match late.expect_event() {
-    | SubscriberEvent::OnError(err) => assert!(err.to_string().contains("boom")),
-    | _ => panic!("expected OnError"),
-  }
+    expect_failure(&ignore(&publisher, mat), &boom);
+  });
 }
 
+// "propagate upstream failure to active and late subscribers"
+// `FanoutPublisherBehaviorSpec.scala:53-61`
 #[test]
 fn propagate_upstream_failure_to_active_and_late_subscribers() {
-  let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
-  let active = TestSubscriber::probe();
-  bridge.subscribe(active.clone()).expect("subscribe");
-  active.expect_subscription();
+  all_stages_stop(|mat| {
+    let boom = StreamError::from_message("boom");
+    let (promise, publisher) = maybe_publisher(mat);
+    let running = ignore(&publisher, mat);
+    assert!(promise.try_failure(boom.clone()));
 
-  bridge.fail_upstream(StreamError::from_message("active-and-late-boom"));
-  assert!(matches!(active.expect_event(), SubscriberEvent::OnError(_)));
-
-  let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone()).expect("subscribe");
-  late.expect_subscription();
-  assert!(matches!(late.expect_event(), SubscriberEvent::OnError(_)));
+    expect_failure(&running, &boom);
+    expect_failure(&ignore(&publisher, mat), &boom);
+  });
 }
 
+// "propagate upstream failure to all active subscribers"
+// `FanoutPublisherBehaviorSpec.scala:63-73`
 #[test]
 fn propagate_upstream_failure_to_all_active_subscribers() {
-  let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
-  let s1 = TestSubscriber::probe();
-  let s2 = TestSubscriber::probe();
-  bridge.subscribe(s1.clone()).expect("subscribe");
-  bridge.subscribe(s2.clone()).expect("subscribe");
-  s1.expect_subscription();
-  s2.expect_subscription();
+  all_stages_stop(|mat| {
+    let boom = StreamError::from_message("boom");
+    let (promise, publisher) = maybe_publisher(mat);
+    let running1 = ignore(&publisher, mat);
+    let running2 = ignore(&publisher, mat);
+    assert!(promise.try_failure(boom.clone()));
 
-  bridge.fail_upstream(StreamError::from_message("all-active-boom"));
-  assert!(matches!(s1.expect_event(), SubscriberEvent::OnError(_)));
-  assert!(matches!(s2.expect_event(), SubscriberEvent::OnError(_)));
+    expect_failure(&running1, &boom);
+    expect_failure(&running2, &boom);
+    expect_failure(&ignore(&publisher, mat), &boom);
+  });
 }
 
+// "complete late subscribers after completed upstream without subscriptions"
+// `FanoutPublisherBehaviorSpec.scala:75-80`
 #[test]
 fn complete_late_subscribers_after_completed_upstream_without_subscriptions() {
-  let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
-  bridge.complete_upstream();
+  all_stages_stop(|mat| {
+    let (promise, publisher) = maybe_publisher(mat);
+    assert!(promise.try_success(None));
 
-  let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone()).expect("subscribe");
-  late.expect_subscription();
-  late.expect_complete();
+    expect_late_completion(&publisher, mat);
+  });
 }
 
+// "complete active and late subscribers after completed upstream"
+// `FanoutPublisherBehaviorSpec.scala:82-90`
 #[test]
 fn complete_active_and_late_subscribers_after_completed_upstream() {
-  let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
-  let active = TestSubscriber::probe();
-  bridge.subscribe(active.clone()).expect("subscribe");
-  active.expect_subscription();
+  all_stages_stop(|mat| {
+    let (promise, publisher) = maybe_publisher(mat);
+    let completed = ignore(&publisher, mat);
 
-  bridge.complete_upstream();
-  active.expect_complete();
+    assert!(promise.try_success(None));
 
-  let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone()).expect("subscribe");
-  late.expect_subscription();
-  late.expect_complete();
+    expect_success(&completed);
+    expect_late_completion(&publisher, mat);
+  });
 }
 
+// "complete multiple active subscribers after completed upstream"
+// `FanoutPublisherBehaviorSpec.scala:92-101`
 #[test]
 fn complete_multiple_active_subscribers_after_completed_upstream() {
-  let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
-  let s1 = TestSubscriber::probe();
-  let s2 = TestSubscriber::probe();
-  bridge.subscribe(s1.clone()).expect("subscribe");
-  bridge.subscribe(s2.clone()).expect("subscribe");
-  s1.expect_subscription();
-  s2.expect_subscription();
+  all_stages_stop(|mat| {
+    let (promise, publisher) = maybe_publisher(mat);
+    let completed1 = ignore(&publisher, mat);
+    let completed2 = ignore(&publisher, mat);
+    assert!(promise.try_success(None));
 
-  bridge.complete_upstream();
-  s1.expect_complete();
-  s2.expect_complete();
+    expect_success(&completed1);
+    expect_success(&completed2);
+    expect_late_completion(&publisher, mat);
+  });
 }
 
+// "keep remaining subscribers running when one of multiple subscriptions cancels before upstream completes"
+// `FanoutPublisherBehaviorSpec.scala:103-126`
 #[test]
 fn keep_remaining_subscribers_running_when_one_cancels_before_upstream_completes() {
-  let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
-  let s1 = TestSubscriber::probe();
-  let s2 = TestSubscriber::probe();
-  bridge.subscribe(s1.clone()).expect("subscribe");
-  bridge.subscribe(s2.clone()).expect("subscribe");
-  s1.expect_subscription();
-  s2.expect_subscription();
+  all_stages_stop(|mat| {
+    let (upstream, publisher) = probed_publisher(&buffered(1, 1), mat);
+    let cancelling_subscriber = probe(&publisher, mat);
+    let remaining_subscriber = probe(&publisher, mat);
 
-  assert!(bridge.push_upstream(1));
-  assert!(bridge.push_upstream(2));
-  s1.request(1);
-  s1.expect_next(1);
-  s1.cancel();
-  assert!(!bridge.is_stage_completed());
+    let cancelling_subscription = cancelling_subscriber.expect_subscription();
+    let remaining_subscription = remaining_subscriber.expect_subscription();
 
-  s2.request(2);
-  s2.expect_next(1);
-  s2.expect_next(2);
-  bridge.complete_upstream();
-  s2.expect_complete();
-  assert!(bridge.is_stage_completed());
+    upstream.expect_request();
+    remaining_subscription.request(2).expect("request");
+    cancelling_subscription.cancel().expect("cancel");
+
+    upstream.send_next(1);
+    remaining_subscriber.expect_next(1);
+    upstream.expect_request();
+    upstream.send_next(2);
+    remaining_subscriber.expect_next(2);
+    upstream.send_complete();
+    remaining_subscriber.expect_complete();
+    expect_late_completion(&publisher, mat);
+  });
 }
 
+// "deliver the same elements to concurrent active subscribers"
+// `FanoutPublisherBehaviorSpec.scala:128-154`
 #[test]
 fn deliver_the_same_elements_to_concurrent_active_subscribers() {
-  let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
-  let s1 = TestSubscriber::probe();
-  let s2 = TestSubscriber::probe();
-  bridge.subscribe(s1.clone()).expect("subscribe");
-  bridge.subscribe(s2.clone()).expect("subscribe");
-  s1.expect_subscription();
-  s2.expect_subscription();
+  all_stages_stop(|mat| {
+    let (upstream, publisher) = probed_publisher(&buffered(4, 4), mat);
+    let subscriber1 = probe(&publisher, mat);
+    let subscriber2 = probe(&publisher, mat);
 
-  for n in 1..=5 {
-    assert!(bridge.push_upstream(n));
-  }
-  s1.request(5);
-  s2.request(5);
-  for n in 1..=5 {
-    s1.expect_next(n);
-    s2.expect_next(n);
-  }
-  bridge.complete_upstream();
-  s1.expect_complete();
-  s2.expect_complete();
+    subscriber1.request(3);
+    subscriber2.request(3);
+
+    upstream.expect_request();
+    upstream.send_next(1);
+    upstream.send_next(2);
+    upstream.send_next(3);
+
+    subscriber1.expect_next(1).expect_next(2).expect_next(3);
+    subscriber2.expect_next(1).expect_next(2).expect_next(3);
+
+    upstream.send_complete();
+    subscriber1.expect_complete();
+    subscriber2.expect_complete();
+  });
 }
 
+// "bound subscriber lag while readers join and the oldest readers cancel"
+// `FanoutPublisherBehaviorSpec.scala:156-187`
 #[test]
 fn bound_subscriber_lag_while_readers_join_and_oldest_readers_cancel() {
-  let bridge = FanoutPublisherBridge::<i32>::new(2, 4, SubscriptionTimeoutMode::Cancel).unwrap();
-  let slow = TestSubscriber::probe();
-  let fast = TestSubscriber::probe();
-  bridge.subscribe(slow.clone()).expect("subscribe");
-  bridge.subscribe(fast.clone()).expect("subscribe");
-  slow.expect_subscription();
-  fast.expect_subscription();
+  all_stages_stop(|mat| {
+    let (start, publisher) = Source::maybe()
+      .via(concat(Source::from_vec((1..=16).collect())))
+      .to_mat(buffered(1, 4), Keep::both)
+      .run(mat)
+      .expect("the stream runs");
+    let fast = subscribe(&publisher);
+    fast.expect_subscription().request(i64::MAX).expect("request");
+    let slow = subscribe(&publisher);
+    let slow_subscription = slow.expect_subscription();
+    assert!(start.try_success(None));
 
-  for n in 0..4 {
-    assert!(bridge.push_upstream(n));
-  }
-  assert!(!bridge.push_upstream(4), "slow reader must bound upstream push at max_size");
+    fast.expect_next_n_elements(1..=4);
+    expect_silence(&fast);
+    slow_subscription.request(1).expect("request");
+    slow.expect_next(1);
+    fast.expect_next(5);
 
-  fast.request(4);
-  for n in 0..4 {
-    fast.expect_next(n);
-  }
-  // Oldest reader cancels; ring buffer advances and accepts new elements.
-  slow.cancel();
-  let newcomer = TestSubscriber::probe();
-  bridge.subscribe(newcomer.clone()).expect("subscribe");
-  newcomer.expect_subscription();
-
-  assert!(bridge.push_upstream(4));
-  fast.request(1);
-  fast.expect_next(4);
-  newcomer.request(1);
-  newcomer.expect_next(4);
+    let joining = subscribe(&publisher);
+    let joining_subscription = joining.expect_subscription();
+    joining_subscription.request(1).expect("request");
+    joining.expect_next(2);
+    slow_subscription.cancel().expect("cancel");
+    fast.expect_next(6);
+    expect_silence(&fast);
+    joining_subscription.cancel().expect("cancel");
+    fast.expect_next_n_elements(7..=16);
+    fast.expect_complete();
+  });
 }
 
+// "shut down late subscribers normally after buffered active subscribers drain a completed upstream"
+// `FanoutPublisherBehaviorSpec.scala:189-216`
 #[test]
 fn shut_down_late_subscribers_normally_after_buffered_active_subscribers_drain_completed_upstream() {
-  let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
-  let slow = TestSubscriber::probe();
-  bridge.subscribe(slow.clone()).expect("subscribe");
-  slow.expect_subscription();
-  let active = TestSubscriber::probe();
-  bridge.subscribe(active.clone()).expect("subscribe");
-  active.expect_subscription();
+  all_stages_stop(|mat| {
+    let (upstream, publisher) = probed_publisher(&buffered(4, 4), mat);
+    let fast_subscriber = probe(&publisher, mat);
+    let slow_subscriber = probe(&publisher, mat);
 
-  assert!(bridge.push_upstream(10));
-  assert!(bridge.push_upstream(20));
-  bridge.complete_upstream();
-  assert!(!bridge.is_stage_completed(), "stage must stay open until active subscriber drains");
+    fast_subscriber.request(2);
+    let slow_subscription = slow_subscriber.expect_subscription();
 
-  slow.request(1);
-  slow.expect_next(10);
-  active.request(2);
-  active.expect_next(10);
-  active.expect_next(20);
-  active.expect_complete();
-  assert!(!bridge.is_stage_completed());
+    upstream.expect_request();
+    upstream.send_next(1);
+    upstream.send_next(2);
+    upstream.send_complete();
 
-  slow.request(1);
-  slow.expect_next(20);
-  slow.expect_complete();
-  assert!(bridge.is_stage_completed());
+    fast_subscriber.expect_next(1).expect_next(2).expect_complete();
 
-  let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone()).expect("subscribe");
-  late.expect_subscription();
-  late.expect_complete();
+    slow_subscription.request(2).expect("request");
+    slow_subscriber.expect_next(1).expect_next(2).expect_complete();
+
+    expect_normal_shutdown(&publisher, mat);
+  });
 }
 
+// "shut down normally when the last subscriber fails downstream"
+// `FanoutPublisherBehaviorSpec.scala:218-230`
 #[test]
 fn shut_down_normally_when_last_subscriber_cancels_or_fails_downstream() {
-  struct FailingDownstreamSubscriber {
-    sub: Mutex<Option<Arc<dyn Subscription>>>,
-  }
+  all_stages_stop(|mat| {
+    let (upstream, publisher) = probed_publisher(&Sink::as_publisher(true), mat);
+    let boom = StreamError::from_message("boom");
 
-  impl Subscriber<i32> for FailingDownstreamSubscriber {
-    fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
-      *self.sub.lock().unwrap() = Some(subscription.clone());
-      subscription.request(1)
-    }
-
-    fn on_next(&self, _element: i32) -> Result<(), StreamError> {
-      if let Some(sub) = self.sub.lock().unwrap().take() {
-        sub.cancel()?;
-      }
-      Ok(())
-    }
-
-    fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
-      Ok(())
-    }
-    fn on_complete(&self) -> Result<(), StreamError> {
-      Ok(())
-    }
-  }
-
-  let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
-  let upstream_cancelled = Arc::new(AtomicBool::new(false));
-  let flag = upstream_cancelled.clone();
-  bridge.set_upstream_cancel_hook(move || {
-    flag.store(true, Ordering::SeqCst);
+    let thrown = boom.clone();
+    let failing = MapStage::new(move |_: i32| -> i32 { panic_any(thrown.clone()) });
+    let failed = Source::from_publisher(publisher.clone()).via_stage(failing).run_with(&Sink::ignore(), mat);
+    upstream.expect_request();
+    upstream.send_next(1);
+    expect_failure(&failed.expect("the stream runs"), &boom);
+    expect_cancellation(&upstream);
+    expect_normal_shutdown(&publisher, mat);
   });
-
-  let failing_sub: Arc<dyn Subscriber<i32>> = Arc::new(FailingDownstreamSubscriber { sub: Mutex::new(None) });
-  bridge.subscribe(failing_sub).expect("subscribe");
-  assert!(bridge.push_upstream(1));
-  assert!(upstream_cancelled.load(Ordering::SeqCst), "downstream failure must cancel upstream");
-  assert!(bridge.is_stage_completed());
-
-  // Terminal immutability: a later fail_upstream must not overwrite completed state.
-  bridge.fail_upstream(StreamError::from_message("late-error-after-cancel"));
-  assert!(!bridge.is_stage_failed());
-
-  let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone()).expect("subscribe");
-  late.expect_subscription();
-  late.expect_complete();
-
-  assert_invalid_request_zero_and_reentrant_clone_drop_outside_lock();
 }
 
-#[test]
-fn subscription_timeout_counts_from_the_latest_time_the_materializer_was_given() {
-  let attrs = StreamAttributes::defaults()
-    .with_subscription_timeout_mode(SubscriptionTimeoutMode::Cancel)
-    .with_subscription_timeout_millis(100);
-  let mat = StreamMaterializer::new(attrs);
-  mat.advance_subscription_timeouts(500);
-  mat.advance_subscription_timeouts(10);
-  let derived = mat.with_attributes(Attributes::none());
-  let bridge = derived.create_fanout_publisher::<i32>(&Attributes::none()).unwrap();
-
-  mat.advance_subscription_timeouts(599);
-  assert!(!bridge.is_stage_failed(), "the publisher was created at 500, so it waits until 600");
-  mat.advance_subscription_timeouts(600);
-  assert!(bridge.is_stage_failed());
-}
-
+// "fail with SubscriptionTimeoutException on subscriber timeout"
+// `FanoutPublisherBehaviorSpec.scala:232-245`
 #[test]
 fn fail_with_subscription_timeout_exception_on_subscriber_timeout() {
-  let attrs = StreamAttributes::defaults()
-    .with_subscription_timeout_mode(SubscriptionTimeoutMode::Cancel)
-    .with_subscription_timeout_millis(100);
-  let mat = StreamMaterializer::new(attrs);
-  let bridge = mat.create_fanout_publisher::<i32>(&Attributes::none()).unwrap();
-  assert_eq!(bridge.timeout_millis(), 100);
-  assert!(bridge.push_upstream(1));
-  assert_eq!(bridge.buffered_len(), 1);
+  all_stages_stop(|mat| {
+    let (upstream, publisher) = probed_publisher(&timing_out(SubscriptionTimeoutMode::Cancel), mat);
+    expect_cancellation(&upstream);
 
-  mat.advance_subscription_timeouts(99);
-  assert!(!bridge.is_stage_failed());
-  mat.advance_subscription_timeouts(100);
-  assert!(bridge.is_stage_failed());
-  assert_eq!(bridge.buffered_len(), 0, "failed bridge with no subscribers must reclaim buffered elements");
-
-  let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone()).expect("subscribe");
-  late.expect_subscription();
-  match late.expect_event() {
-    | SubscriberEvent::OnError(err) => assert!(err.downcast_ref::<SubscriptionTimeoutError>().is_some()),
-    | _ => panic!("expected SubscriptionTimeoutError"),
-  }
+    let error = late_failure(&publisher, mat);
+    assert!(error.downcast_ref::<SubscriptionTimeoutError>().is_some(), "unexpected error: {error:?}");
+    assert!(error.to_string().contains("Subscription timeout expired"), "unexpected message: {error}");
+  });
 }
 
+// "continue accepting subscribers after WarnTermination timeout"
+// `FanoutPublisherBehaviorSpec.scala:247-263`
 #[test]
 fn continue_accepting_subscribers_after_warn_termination_timeout() {
-  let bridge = FanoutPublisherBridge::<i32>::with_timeout(4, 16, SubscriptionTimeoutMode::Warn, 50).unwrap();
-  bridge.check_timeout(50);
-  bridge.check_timeout(51);
-  assert_eq!(bridge.warn_count(), 1, "Warn timeout must fire only once");
-  assert!(!bridge.is_stage_failed());
+  const WARNING: &str = "Subscription timeout for";
+  let mut streams = StreamSystem::start();
+  let logs = RestartLogs::attach(&mut streams);
+  let mat = StreamMaterializer::clone(&streams);
+  StreamTestKit::assert_all_stages_stopped(&mat, || {
+    let (upstream, publisher) = probed_publisher(&timing_out(SubscriptionTimeoutMode::Warn), &mat);
+    logs.hold(&mut streams, LogLevel::Warning, WARNING, 1);
 
-  let s = TestSubscriber::probe();
-  bridge.subscribe(s.clone()).expect("subscribe");
-  s.expect_subscription();
-  assert!(bridge.push_upstream(7));
-  s.request(1);
-  s.expect_next(7);
-}
-
-#[test]
-fn fail_active_and_late_subscribers_on_abrupt_materializer_shutdown() {
-  let mat = StreamMaterializer::defaults();
-  let bridge = mat.create_fanout_publisher::<i32>(&Attributes::none()).unwrap();
-  let active = TestSubscriber::probe();
-  bridge.subscribe(active.clone()).expect("subscribe");
-  active.expect_subscription();
-
-  mat.shutdown();
-  match active.expect_event() {
-    | SubscriberEvent::OnError(err) => assert!(err.downcast_ref::<AbruptTerminationError>().is_some()),
-    | _ => panic!("expected AbruptTerminationError"),
-  }
-
-  let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone()).expect("subscribe");
-  late.expect_subscription();
-  match late.expect_event() {
-    | SubscriberEvent::OnError(err) => assert!(err.downcast_ref::<AbruptTerminationError>().is_some()),
-    | _ => panic!("expected AbruptTerminationError"),
-  }
-}
-
-fn assert_invalid_request_zero_and_reentrant_clone_drop_outside_lock() {
-  struct ReentrantPayload {
-    bridge: Arc<FanoutPublisherBridge<ReentrantPayload>>,
-    clones: Arc<AtomicUsize>,
-    original_drops: Arc<AtomicUsize>,
-    is_original: bool,
-  }
-
-  impl Clone for ReentrantPayload {
-    fn clone(&self) -> Self {
-      let _ = self.bridge.buffered_len();
-      self.clones.fetch_add(1, Ordering::Relaxed);
-      Self {
-        bridge: self.bridge.clone(),
-        clones: self.clones.clone(),
-        original_drops: self.original_drops.clone(),
-        is_original: false,
-      }
-    }
-  }
-
-  impl Drop for ReentrantPayload {
-    fn drop(&mut self) {
-      let _ = self.bridge.buffered_len();
-      if self.is_original {
-        self.original_drops.fetch_add(1, Ordering::Relaxed);
-      }
-    }
-  }
-
-  let bridge = FanoutPublisherBridge::<ReentrantPayload>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
-  let clones = Arc::new(AtomicUsize::new(0));
-  let original_drops = Arc::new(AtomicUsize::new(0));
-  let s1 = TestSubscriber::probe();
-  let s2 = TestSubscriber::probe();
-  bridge.subscribe(s1.clone()).expect("subscribe");
-  bridge.subscribe(s2.clone()).expect("subscribe");
-  s1.expect_subscription();
-  s2.expect_subscription();
-
-  assert!(bridge.push_upstream(ReentrantPayload {
-    bridge: bridge.clone(),
-    clones: clones.clone(),
-    original_drops: original_drops.clone(),
-    is_original: true,
-  }));
-  s1.request(1);
-  assert!(matches!(s1.expect_event(), SubscriberEvent::OnNext(_)));
-  assert_eq!(original_drops.load(Ordering::Relaxed), 0, "original stays in ring while s2 still holds cursor");
-  s2.request(0);
-  match s2.expect_event() {
-    | SubscriberEvent::OnError(err) => assert!(err.downcast_ref::<SpecViolationError>().is_some()),
-    | _ => panic!("expected SpecViolationError"),
-  }
-  assert!(clones.load(Ordering::Relaxed) >= 1);
-  assert_eq!(original_drops.load(Ordering::Relaxed), 1, "original value must be reclaimed and dropped outside lock");
-
-  let small = FanoutPublisherBridge::<i32>::new(2, 2, SubscriptionTimeoutMode::Cancel).unwrap();
-  let holder = TestSubscriber::probe();
-  small.subscribe(holder.clone()).expect("subscribe");
-  holder.expect_subscription();
-  assert!(small.try_push_upstream(10).is_ok());
-  assert!(small.try_push_upstream(20).is_ok());
-  assert_eq!(small.try_push_upstream(30), Err(30));
+    let subscriber = probe(&publisher, &mat);
+    subscriber.request(1);
+    upstream.expect_request();
+    upstream.send_next(42);
+    subscriber.expect_next(42);
+    upstream.send_complete();
+    subscriber.expect_complete();
+    logs.hold(&mut streams, LogLevel::Warning, WARNING, 1);
+  });
 }
