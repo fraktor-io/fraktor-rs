@@ -47,6 +47,13 @@ impl EmitQueue {
     self.emissions.drain(..).for_each(|emission| emission.release(outcome));
   }
 
+  /// Drops a queue that nothing leads to any more, and goes on with the first panic after that.
+  pub(crate) fn discard(mut self) {
+    let mut dropped = Ok(());
+    self.clear(&mut dropped);
+    StreamError::raise(dropped);
+  }
+
   /// Takes the head out while it pushes. Its tail stays here until [`dequeue`](Self::dequeue).
   pub(crate) fn take_head(&mut self) -> Option<Emission> {
     let head = self.emissions.pop_front()?;
@@ -62,19 +69,22 @@ impl EmitQueue {
 
   /// `setOrAddEmitting` (`GraphStage.scala:1272-1276`).
   pub(crate) fn set_or_add(&mut self, emission: Emission) {
-    if let Some(waiting) = self.emissions.len().checked_sub(1) {
+    let mut dropped = Ok(());
+    let joins = if let Some(waiting) = self.emissions.len().checked_sub(1) {
       let added = self.tail.add(waiting, 1);
-      self.cut_behind(1 + added.kept, added);
-      if !added.joins {
-        let mut dropped = Ok(());
-        emission.release(&mut dropped);
-        return StreamError::raise(dropped);
-      }
+      self.cut_behind(1 + added.kept, added, &mut dropped);
+      added.joins
     } else {
       self.tail = FollowUpsTail::new();
+      true
+    };
+    if joins {
+      self.completions += usize::from(matches!(emission, Emission::Completion));
+      self.emissions.push_back(emission);
+    } else {
+      emission.release(&mut dropped);
     }
-    self.completions += usize::from(matches!(emission, Emission::Completion));
-    self.emissions.push_back(emission);
+    StreamError::raise(dropped);
   }
 
   /// Adds the queue that the callback of the taken head has built, and gives it back if nothing
@@ -84,7 +94,9 @@ impl EmitQueue {
       return None;
     }
     let added = self.tail.add(self.emissions.len(), emitted.emissions.len());
-    self.cut_behind(added.kept, added);
+    let mut dropped = Ok(());
+    self.cut_behind(added.kept, added, &mut dropped);
+    StreamError::raise(dropped);
     if !added.joins {
       return Some(emitted);
     }
@@ -116,21 +128,20 @@ impl EmitQueue {
     matches!(self.emissions.front(), Some(Emission::Completion))
   }
 
-  fn cut_behind(&mut self, kept: usize, added: AddedFollowUps) {
+  fn cut_behind(&mut self, kept: usize, added: AddedFollowUps, outcome: &mut Result<(), StreamError>) {
     let completes = |emission: &&Emission| matches!(emission, Emission::Completion);
     self.completions -= self.emissions.range(kept..).filter(completes).count();
     self.tail = added.tail;
-    let mut dropped = Ok(());
-    self.emissions.drain(kept..).for_each(|emission| emission.release(&mut dropped));
-    StreamError::raise(dropped);
+    self.emissions.drain(kept..).for_each(|emission| emission.release(outcome));
   }
 }
 
 impl Drop for EmitQueue {
-  /// Drops what a queue still holds that nothing leads to any more.
+  /// Drops what a queue still holds behind a callback that failed. A panic of that callback may be unwinding, so
+  /// none leaves this drop.
   fn drop(&mut self) {
     let mut dropped = Ok(());
     self.clear(&mut dropped);
-    StreamError::raise(dropped);
+    StreamError::run_cleanup(move || dropped);
   }
 }

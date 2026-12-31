@@ -676,8 +676,7 @@ impl GraphInterpreter {
     if verdict == StagePanicVerdict::LogAndFail {
       self.report_stage_error(stage_id, error);
     } else {
-      let parts = self.stages[stage_id].split_parts_mut();
-      stage_context!(self, parts).fail_stage(error);
+      self.fail_ports(stage_id, error);
     }
     self.after_stage_has_run(stage_id);
   }
@@ -828,9 +827,7 @@ impl GraphInterpreter {
 
   // Fails the stage and aborts chasing, re-enqueuing chased slots.
   fn fail_active_stage(&mut self, stage_id: usize, error: StreamError) {
-    let parts = self.stages[stage_id].split_parts_mut();
-    let mut cx = stage_context!(self, parts);
-    cx.fail_stage(error);
+    self.fail_ports(stage_id, error);
     self.chase_budget = self.chase_budget.abort();
     if let Some(conn_id) = self.chased_push.take() {
       self.connections[conn_id].set_chased_push(false);
@@ -840,6 +837,14 @@ impl GraphInterpreter {
       self.connections[conn_id].set_chased_pull(false);
       self.enqueue_raw(conn_id);
     }
+  }
+
+  /// Fails the stage, and logs the panic of a destructor of what it had not emitted yet.
+  fn fail_ports(&mut self, stage_id: usize, error: StreamError) {
+    let parts = self.stages[stage_id].split_parts_mut();
+    let mut cx = stage_context!(self, parts);
+    let dropped = StreamError::catching(|| cx.fail_stage(error));
+    self.log_release(Some(stage_id), dropped);
   }
 
   pub(super) fn record_stage_closed_port(&mut self, stage_id: usize) {

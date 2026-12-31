@@ -29,6 +29,7 @@ use fraktor_stream_domain::{
 use super::{
   callback::{AsyncCallback, CallbackHandler, StageAsync, SubstreamPort},
   deferred_cancel::DeferredCancel,
+  emission::PendingValues,
   stage_logic::StagePartsMut,
   CancellationStrategy, Emission, EmitQueue, Reading, SharedSourceMessage,
 };
@@ -275,17 +276,21 @@ impl<'a> StageContext<'a> {
     element: T,
     and_then: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send + 'static,
   ) -> Result<(), StreamError> {
+    let mut and_then = PendingValues::new(Some(and_then));
     if self.is_available_out(outlet) {
       self.push(outlet, element).map_err(StreamError::from_protocol)?;
-      return and_then(self);
+      return and_then.next().map_or(Ok(()), |and_then| and_then(self));
     }
-    let and_then = Some(Box::new(and_then) as _);
+    let and_then = and_then.next().map(|and_then| Box::new(and_then) as _);
     self.suspend(outlet, Emission::Elements { next: Box::new(element), rest: None, and_then });
     Ok(())
   }
 
   /// Emits multiple elements on `outlet`, consuming the iterator lazily on demand. What cannot be
   /// pushed at once is a single entry of the emit queue (`GraphStage.scala:1147-1232`).
+  ///
+  /// Elements that are never pushed are dropped one by one. An iterator that knows how many it has is asked for
+  /// them once more then, so a lazy one may still create some.
   ///
   /// # Errors
   /// Propagates the protocol error if the outlet rejects an immediate push.
@@ -295,19 +300,18 @@ impl<'a> StageContext<'a> {
     I: IntoIterator<Item = T>,
     I::IntoIter: Send + 'static,
   {
-    let mut elements = elements.into_iter();
+    let mut elements = PendingValues::new(elements);
     if self.is_available_out(outlet) {
-      let Some(first) = elements.next() else {
-        return Ok(());
-      };
-      self.push(outlet, first)?;
+      if let Some(first) = elements.next() {
+        self.push(outlet, first)?;
+      }
     }
-    if self.is_closed_out(outlet) {
-      return Ok(());
-    }
-    if let Some(next) = elements.next() {
-      let rest = elements.map(|element| Box::new(element) as Box<dyn Any + Send>);
-      self.suspend(outlet, Emission::Elements { next: Box::new(next), rest: Some(Box::new(rest)), and_then: None });
+    let next = if self.is_closed_out(outlet) { None } else { elements.next() };
+    if let Some(next) = next {
+      let rest = Some(elements.boxed());
+      self.suspend(outlet, Emission::Elements { next: Box::new(next), rest, and_then: None });
+    } else {
+      elements.discard();
     }
     Ok(())
   }
@@ -332,7 +336,8 @@ impl<'a> StageContext<'a> {
     I: IntoIterator<Item = T>,
     I::IntoIter: Send + 'static,
   {
-    let mut elements = elements.into_iter();
+    let mut and_then = PendingValues::new(Some(and_then));
+    let mut elements = PendingValues::new(elements);
     let mut next = elements.next();
     if self.is_available_out(outlet) {
       if let Some(first) = next {
@@ -340,13 +345,14 @@ impl<'a> StageContext<'a> {
         next = elements.next();
       }
     }
-    let Some(next) = next else {
-      return and_then(self);
-    };
-    let rest = elements.map(|element| Box::new(element) as Box<dyn Any + Send>);
-    let and_then = Some(Box::new(and_then) as _);
-    self.suspend(outlet, Emission::Elements { next: Box::new(next), rest: Some(Box::new(rest)), and_then });
-    Ok(())
+    if let Some(next) = next {
+      let and_then = and_then.next().map(|and_then| Box::new(and_then) as _);
+      self.suspend(outlet, Emission::Elements { next: Box::new(next), rest: Some(elements.boxed()), and_then });
+      return Ok(());
+    }
+    let outcome = and_then.next().map_or(Ok(()), |and_then| and_then(self));
+    elements.discard();
+    outcome
   }
 
   /// Emits the elements like [`emit_multiple_and_then`](Self::emit_multiple_and_then), but asks the iterator for
@@ -370,15 +376,19 @@ impl<'a> StageContext<'a> {
     I: IntoIterator<Item = T>,
     I::IntoIter: Send + 'static,
   {
-    let mut elements = elements.into_iter();
+    let mut and_then = PendingValues::new(Some(and_then));
+    let mut elements = PendingValues::new(elements);
     if self.is_available_out(outlet) {
       let Some(first) = elements.next() else {
-        return and_then(self);
+        let outcome = and_then.next().map_or(Ok(()), |and_then| and_then(self));
+        elements.discard();
+        return outcome;
       };
       self.push(outlet, first).map_err(StreamError::from_protocol)?;
     }
-    let elements = Box::new(elements.map(|element| Box::new(element) as Box<dyn Any + Send>));
-    self.suspend(outlet, Emission::Advancing { elements, and_then: Box::new(and_then) });
+    if let Some(and_then) = and_then.next() {
+      self.suspend(outlet, Emission::Advancing { elements: elements.boxed(), and_then: Box::new(and_then) });
+    }
     Ok(())
   }
 
@@ -415,20 +425,29 @@ impl<'a> StageContext<'a> {
         Ok(())
       },
       | Some(Emission::Elements { next, mut rest, and_then }) => {
+        let mut and_then = PendingValues::new(and_then);
         self.push_emitted(outlet, next)?;
         if let Some(next) = rest.as_mut().and_then(Iterator::next) {
-          self.emissions[idx].restore_head(Emission::Elements { next, rest, and_then });
+          self.emissions[idx].restore_head(Emission::Elements { next, rest, and_then: and_then.next() });
           return Ok(());
         }
-        self.follow_up(outlet, and_then.unwrap_or_else(|| Box::new(|_| Ok(()))))
+        let outcome = self.follow_up(outlet, and_then.next().unwrap_or_else(|| Box::new(|_| Ok(()))));
+        rest.into_iter().for_each(PendingValues::discard);
+        outcome
       },
       | Some(Emission::Advancing { mut elements, and_then }) => {
-        let Some(next) = elements.next() else {
-          return self.follow_up(outlet, and_then);
-        };
-        self.push_emitted(outlet, next)?;
-        self.emissions[idx].restore_head(Emission::Advancing { elements, and_then });
-        Ok(())
+        let mut and_then = PendingValues::new(Some(and_then));
+        let next = elements.next();
+        if let Some(next) = next {
+          self.push_emitted(outlet, next)?;
+          if let Some(and_then) = and_then.next() {
+            self.emissions[idx].restore_head(Emission::Advancing { elements, and_then });
+          }
+          return Ok(());
+        }
+        let outcome = and_then.next().map_or(Ok(()), |and_then| self.follow_up(outlet, and_then));
+        elements.discard();
+        outcome
       },
     }
   }
@@ -453,16 +472,18 @@ impl<'a> StageContext<'a> {
     self.note_emitting(idx);
     and_then(self)?;
     if self.is_closed_out(outlet) {
+      waiting.discard();
       return Ok(());
     }
-    let unreachable = waiting.follow_with(mem::take(&mut self.emissions[idx]));
+    let mut unreachable = waiting.follow_with(mem::take(&mut self.emissions[idx]));
     waiting.dequeue();
     let completes = waiting.completion_is_next() && !waiting.passes_completion();
-    self.emissions[idx] = if completes { unreachable.unwrap_or_default() } else { waiting };
+    self.emissions[idx] = if completes { unreachable.take().unwrap_or_default() } else { waiting };
     self.note_emitting(idx);
     if completes {
       self.complete(outlet);
     }
+    unreachable.into_iter().for_each(EmitQueue::discard);
     Ok(())
   }
 
@@ -558,6 +579,8 @@ impl<'a> StageContext<'a> {
     }
     if tr.closed_port && tr.state.port.in_failed {
       self.connections[conn_id].set_failure(Some(error));
+    } else {
+      StreamError::release(&mut dropped, || drop(error));
     }
     if enqueue {
       self.enqueue_connection(conn_id);
@@ -611,10 +634,13 @@ impl<'a> StageContext<'a> {
       *self.chased_pull = None;
     }
     self.connections[conn_id].set_port_chase_state(tr.state);
-    self.connections[conn_id].discard_pending();
+    let mut dropped = Ok(());
+    StreamError::release(&mut dropped, || self.connections[conn_id].discard_pending());
     if chase_state.port.cancel_discards_element() {
       self.connections[conn_id].set_cancel_cause(cause);
-      self.connections[conn_id].clear_delivered_slot();
+      StreamError::release(&mut dropped, || self.connections[conn_id].clear_delivered_slot());
+    } else {
+      StreamError::release_each(&mut dropped, cause);
     }
     if tr.enqueue {
       self.enqueue_connection(conn_id);
@@ -622,6 +648,7 @@ impl<'a> StageContext<'a> {
     if tr.closed_port {
       self.record_closed_port();
     }
+    StreamError::raise(dropped);
   }
 
   /// Sets `keepGoing` for the current stage (`GraphStage.scala:904-905`).
@@ -673,19 +700,21 @@ impl<'a> StageContext<'a> {
     }
   }
 
+  /// Ends every port, and goes on with the first panic of a destructor after that.
   fn finish_stage(&mut self, cancel_cause: Option<StreamError>, failure: Option<StreamError>) {
+    let mut dropped = Ok(());
     for index in 0..self.in_connections.len() {
-      self.cancel(InletId::new(index), cancel_cause.clone());
+      StreamError::release(&mut dropped, || self.cancel(InletId::new(index), cancel_cause.clone()));
     }
     for index in 0..self.out_connections.len() {
-      match &failure {
+      StreamError::release(&mut dropped, || match &failure {
         | Some(error) => self.fail(OutletId::new(index), error.clone()),
         | None => self.complete(OutletId::new(index)),
-      }
+      });
     }
-    let mut dropped = Ok(());
     self.async_parts.clean_up_substreams(failure.as_ref(), &mut dropped);
     self.set_keep_going(false);
+    StreamError::release_each(&mut dropped, [cancel_cause, failure]);
     StreamError::raise(dropped);
   }
 

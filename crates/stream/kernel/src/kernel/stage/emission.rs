@@ -16,6 +16,10 @@
 
 //! An emission that waits for the demand of its outlet (`Emitting`, `GraphStage.scala:1278-1382`).
 
+mod pending_values;
+
+pub(crate) use pending_values::PendingValues;
+
 use alloc::boxed::Box;
 use core::any::Any;
 
@@ -23,7 +27,7 @@ use super::StageContext;
 use crate::kernel::error::StreamError;
 
 type Element = Box<dyn Any + Send>;
-type Rest = Box<dyn Iterator<Item = Element> + Send>;
+type Rest = PendingValues<Box<dyn Iterator<Item = Element> + Send>>;
 type AndThen = Box<dyn FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send>;
 
 /// One entry of the emit queue of an outlet.
@@ -56,7 +60,7 @@ impl Emission {
       | Self::Completion => return,
     };
     StreamError::release_each(outcome, next);
-    StreamError::release_each(outcome, rest);
+    rest.into_iter().for_each(|mut rest| rest.release(outcome));
     StreamError::release_each(outcome, and_then);
   }
 }

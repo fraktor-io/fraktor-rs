@@ -170,8 +170,8 @@ impl GraphInterpreter {
           if let Some(reading) = cx.reading_mut(InletId::new(in_idx)).take() {
             reading.release(&mut dropped);
           }
-          StreamError::raise(dropped);
-          handler.on_upstream_failure(cx, error)
+          StreamError::keep_first(&mut dropped, handler.on_upstream_failure(cx, error));
+          dropped
         });
       }
     }
