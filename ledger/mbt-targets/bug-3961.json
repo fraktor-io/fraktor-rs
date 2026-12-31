@@ -1,0 +1,18 @@
+{
+  "issue": 3961,
+  "behavior": "A supervised behavior that fails and is restarted is sent PreRestart before RestartSupervisor logs the failure, so a failure during PreRestart is logged first and a logger that panics does not cost the behavior its PreRestart (Pekko v2.0.0 typed/internal/Supervision.scala:348-361). A supervisor that resumes or stops the behavior, or whose limit is reached, sends no PreRestart",
+  "spec": "crates/actor-typed/kernel/specs/interface/restart_signal_log_order_contract.qnt",
+  "module": "restart_signal_log_order_contract",
+  "run": "preRestartComesBeforeTheLogTest",
+  "replay": "typed-restart-signal-log-order",
+  "evidence": {
+    "operation": "A typed actor that restarts at once, restarts after a backoff, resumes or stops fails at a message or at a signal, with a PreRestart handler that returns or panics and a logger that works or panics",
+    "observation": "The behavior, its supervisor and the logger write one line of events, which follows the model event by event. The five broken models differ at their own action, in the events",
+    "pending": {
+      "quint": "Locally, quint test passes all 12 runs, and 20000 random walks keep the invariant. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, restart_signal_log_order_contract_matches_cached_walks passes, and its walks take every action. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, restart_signal_log_order_contract_rejects_each_cached_mutant names the action and the field of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with restart_supervisor.rs of main at f8a6c588e0, the replay differs after signalPreRestart in the events, and the three tests of restart_signal_log_order_test fail: the log comes before PreRestart, and with a logger that panics PreRestart never comes. The URL of a CI job is not available for that state."
+    }
+  }
+}
