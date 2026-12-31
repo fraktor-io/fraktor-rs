@@ -1,0 +1,18 @@
+{
+  "issue": 3976,
+  "behavior": "A call of a persistence test kit that panics, or that ends well, keeps the panic of each drop of a user's value inside: the events, snapshots, commands, states and replies that it was given, read back or copied, and the operation that a policy of the user sees. So the test sees the message of the failing call and its process goes on. A failed preload of events stores none, a failed preload of snapshots keeps the ones before the failure and has moved past them. Pekko throws and leaves the values to the garbage collector (Pekko v2.0.0 PersistenceTestKit.scala:343-351,384-404,512-518, TestOps.scala:153-263, DurableStateBehaviorTestKitImpl.scala:108-203, SnapshotStorage.scala:38-56, TestKitStorage.scala:78-90)",
+  "spec": "crates/persistence-testkit/bundle/specs/boundary/persistence_test_kit_panic_drop_boundary.qnt",
+  "module": "persistence_test_kit_panic_drop_boundary",
+  "run": "preloadTest",
+  "replay": "persistence-test-kit-panic-drop",
+  "evidence": {
+    "operation": "A test process of its own makes each of the 15 calls, once without a failure and once with each failure in which the call holds a value. Every value that the call holds panics as it is dropped",
+    "observation": "The process writes down the message of the call, the panics of the drops, the end of the call and what a preload has stored. The 32 broken models, one for each value of each call and three for the failed preloads and the lost failure, differ at their own step and field",
+    "pending": {
+      "quint": "Locally, quint test passes all 10 runs and the invariant holds in 10,000 random walks of 20 steps. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, the_calls_of_the_test_kits_follow_the_cached_walks passes at time factors 1 and 3 on the registered traces. The URL of the CI job of the live replay is filled in after the merge.",
+      "rust": "Locally, the_calls_of_the_test_kits_reject_the_cached_broken_walks names the step, the action and the field of each broken model. The URL of the CI job of the live replay is filled in after the merge.",
+      "before_fix": "Locally, on the code before the fix, all 15 child processes of panicking_drop_spec fail, 13 of them with SIGABRT, `panic in a destructor during cleanup`. With the fix taken out of one place at a time, the cached replay fails for each of the 29 places, 24 times with `LetGo.outcome: expected Open, got Aborted`. The URL of a CI job is not available for that state."
+    }
+  }
+}
