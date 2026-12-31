@@ -1,18 +1,18 @@
 {
   "issue": 3885,
-  "behavior": "A stage that stops is released without a condition: its connections and its handlers go, and those of the surviving stages stay, also when the destructor of a handler panics. Such a panic is a failure of the end of that stage, which is logged and stops no other stage (GraphInterpreter.scala:381-410,752-823,859-868)",
+  "behavior": "A stage that stops is released without a condition: its connections and its handlers go, and those of the surviving stages stay, also when the destructor of a handler panics. Such a panic is a failure of the end of that stage, which is logged and stops no other stage. An interpreter that is dropped without finish releases every stage, runs no postStop, and lets no such panic out (GraphInterpreter.scala:381-410,752-823,859-868)",
   "spec": "crates/stream/kernel/specs/interface/stage_release_contract.qnt",
   "module": "stage_release_contract",
   "run": "panickingDestructorsKeepNothingTest",
   "replay": "stream-stage-release",
   "evidence": {
-    "operation": "Stop the stages of a real GraphInterpreter of four stages by closed ports, completeStage, failStage, a panic of onPull, finish and try_abort, with handlers whose destructors panic",
-    "observation": "Only the surviving stages keep their handlers and their connections, postStop runs once for each stage, a failed release is a failure of the end of its stage, the graph completes with its last stage, and no panic reaches the caller",
+    "operation": "Stop the stages of a real GraphInterpreter of four stages by closed ports, completeStage, failStage, a panic of onPull, finish and try_abort, or drop it without finish, with handlers, queued inputs and elements whose destructors panic",
+    "observation": "Only the surviving stages keep their handlers and their connections, postStop runs once for each stage, a failed release is a failure of the end of its stage, the graph completes with its last stage, and no panic reaches the caller. Behind a drop without finish, weak references and a counter outside the interpreter show that no handler, postStop, queued input or element is left and that no postStop ran",
     "pending": {
-      "quint": "Locally, quint test passes the 10 runs, and the invariant holds in 2,000 random walks of 6 steps; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 14 runs, and the invariant holds in 5,000 random walks of 6 steps; no CI run is recorded yet",
       "reach": "Locally, stage_release_replays_the_runs passes from the cache and live, at time factors 1 and 3; no CI run is recorded yet",
-      "rust": "Locally, stage_release_rejects_the_mutants names the step, the field and both values for the five mutants, BugAStoppedStageKeepsItsHandlers and BugASurvivorLosesItsHandler among them; no CI run is recorded yet",
-      "before_fix": "Locally, panickingDestructorsKeepNothingTest failed before the fix at step 2, ClosePort.escaped, with 1 in place of 0, and the interpreter agreed with BugAPanickingDestructorStopsTheRelease in all four states; no CI run is recorded"
+      "rust": "Locally, stage_release_rejects_the_mutants names the step, the field and both values for the nine mutants, BugAnUnfinishedDropLetsAPanicEscape and BugAnUnfinishedDropKeepsTheHandlers among them; no CI run is recorded yet",
+      "before_fix": "Locally, panickingDestructorsKeepNothingTest failed before the fix at step 2, ClosePort.escaped, with 1 in place of 0, and the interpreter agreed with BugAPanickingDestructorStopsTheRelease in all four states. Without the release in the drop of the interpreter, anUnfinishedDropGoesOnBehindAPanickingDestructorTest fails at step 1, DropUnfinished.escaped, with 1 in place of 0; no CI run is recorded"
     }
   }
 }

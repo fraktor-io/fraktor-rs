@@ -15,14 +15,15 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `specs/interface/stage_release_contract.qnt`: stops the stages of a real `GraphInterpreter` in the ways
-//! of the spec, and reads which handlers and connections are left.
+//! of the spec, or drops it without `finish`, and reads what is left. Weak references and a counter outside the
+//! interpreter tell that, so they also answer behind its drop.
 
 use std::{
   collections::BTreeSet,
   panic::{catch_unwind, AssertUnwindSafe},
   sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc, Mutex, Weak,
   },
   thread,
 };
@@ -55,17 +56,22 @@ const RUNS: &[(&str, usize)] = &[
   ("aPanickingDestructorBehindAnExceptionKeepsNothingTest", 3),
   ("finishGoesOnBehindAPanickingDestructorTest", 2),
   ("abortGoesOnBehindAPanickingDestructorTest", 3),
+  ("anUnfinishedDropReleasesEveryStageTest", 4),
+  ("anUnfinishedDropGoesOnBehindAPanickingDestructorTest", 2),
+  ("anUnfinishedDropBehindAFailedStopKeepsNothingTest", 3),
+  ("anUnfinishedDropBehindTheLastStageTest", 4),
 ];
 
 const KEPT_HANDLERS: &str = "    handlers: kept(s.seen.handlers, stopped),\n";
 const KEPT_OWNERS: &str = "    owners: kept(s.seen.owners, stopped),\n";
+const DROPPED: &str = "{ ...s.seen, handlers: Set(), owners: Set(), panicked: failing(s.brittle, STAGES) }";
 
 const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugAStoppedStageKeepsItsHandlers",
     run: "aStageThatFailsIsReleasedTest",
     edits: &[(KEPT_HANDLERS, "    handlers: s.seen.handlers,\n")],
-    violates: ("aStoppedStageHasNoHandler", "shutDown"),
+    violates: ("aStoppedStageHasNoHandler", "endStage"),
     diverges: r#"aStageThatFailsIsReleasedTest step 1 EndStage.handlers: expected [{"tag":"UpstreamOut"},{"tag":"GIn"},{"tag":"GOut"},{"tag":"PassIn"},{"tag":"PassOut"},{"tag":"DownstreamIn"}], got [{"tag":"PassIn"},{"tag":"PassOut"},{"tag":"DownstreamIn"}]"#,
   },
   Mutant {
@@ -75,7 +81,7 @@ const MUTANTS: &[Mutant<'_>] = &[
       KEPT_HANDLERS,
       "    handlers: kept(s.seen.handlers, stopped).filter(p => not(stopped.contains(stageOf(peerOf(p))))),\n",
     )],
-    violates: ("aSurvivorKeepsItsHandlers", "closePort"),
+    violates: ("aSurvivorKeepsItsHandlers", "endStage"),
     diverges: r#"aStageThatFailsIsReleasedTest step 1 EndStage.handlers: expected [{"tag":"PassOut"},{"tag":"DownstreamIn"}], got [{"tag":"PassIn"},{"tag":"PassOut"},{"tag":"DownstreamIn"}]"#,
   },
   Mutant {
@@ -85,7 +91,7 @@ const MUTANTS: &[Mutant<'_>] = &[
       KEPT_OWNERS,
       "    owners: kept(s.seen.owners, stopped).filter(p => not(stopped.contains(stageOf(peerOf(p))))),\n",
     )],
-    violates: ("aSurvivorKeepsItsConnections", "closePort"),
+    violates: ("aSurvivorKeepsItsConnections", "endStage"),
     diverges: r#"aStageThatFailsIsReleasedTest step 1 EndStage.owners: expected [{"tag":"PassOut"},{"tag":"DownstreamIn"}], got [{"tag":"PassIn"},{"tag":"PassOut"},{"tag":"DownstreamIn"}]"#,
   },
   // What the interpreter did before #3885.
@@ -115,6 +121,43 @@ const MUTANTS: &[Mutant<'_>] = &[
     )],
     violates: ("everyStoppedStageRanItsPostStop", "shutDown"),
     diverges: r#"finishGoesOnBehindAPanickingDestructorTest step 1 ShutDown.failedStops: expected [], got [{"tag":"Upstream"},{"tag":"G"}]"#,
+  },
+  // Without a release, the first panic of the drop reaches the owner. This mutant has that panic alone.
+  Mutant {
+    name: "BugAnUnfinishedDropLetsAPanicEscape",
+    run: "anUnfinishedDropGoesOnBehindAPanickingDestructorTest",
+    edits: &[(
+      DROPPED,
+      "{\n      ...s.seen, handlers: Set(), owners: Set(), panicked: failing(s.brittle, STAGES),\n      \
+       escaped: if (failing(s.brittle, STAGES) == s.seen.panicked) 0 else 1,\n    }",
+    )],
+    violates: ("noFailureOfAnEndEscapes", "dropUnfinished"),
+    diverges: r#"anUnfinishedDropGoesOnBehindAPanickingDestructorTest step 1 DropUnfinished.escaped: expected 1, got 0"#,
+  },
+  Mutant {
+    name: "BugAnUnfinishedDropKeepsTheHandlers",
+    run: "anUnfinishedDropBehindAFailedStopKeepsNothingTest",
+    edits: &[(DROPPED, "{ ...s.seen, owners: Set(), panicked: failing(s.brittle, STAGES) }")],
+    violates: ("aDroppedInterpreterKeepsNothing", "dropUnfinished"),
+    diverges: r#"anUnfinishedDropBehindAFailedStopKeepsNothingTest step 2 DropUnfinished.handlers: expected [{"tag":"GIn"},{"tag":"GOut"},{"tag":"PassIn"},{"tag":"PassOut"},{"tag":"DownstreamIn"}], got []"#,
+  },
+  Mutant {
+    name: "BugAnUnfinishedDropKeepsTheConnections",
+    run: "anUnfinishedDropBehindAFailedStopKeepsNothingTest",
+    edits: &[(DROPPED, "{ ...s.seen, handlers: Set(), panicked: failing(s.brittle, STAGES) }")],
+    violates: ("aDroppedInterpreterKeepsNothing", "dropUnfinished"),
+    diverges: r#"anUnfinishedDropBehindAFailedStopKeepsNothingTest step 2 DropUnfinished.owners: expected [{"tag":"GIn"},{"tag":"GOut"},{"tag":"PassIn"},{"tag":"PassOut"},{"tag":"DownstreamIn"}], got []"#,
+  },
+  Mutant {
+    name: "BugAnUnfinishedDropRunsThePostStops",
+    run: "anUnfinishedDropReleasesEveryStageTest",
+    edits: &[(
+      DROPPED,
+      "{\n      ...s.seen, handlers: Set(), owners: Set(), panicked: failing(s.brittle, STAGES),\n      \
+       postStops: STAGES.size(),\n    }",
+    )],
+    violates: ("everyStoppedStageRanItsPostStop", "dropUnfinished"),
+    diverges: "anUnfinishedDropReleasesEveryStageTest step 2 DropUnfinished.postStops: expected 4, got 0",
   },
 ];
 
@@ -154,18 +197,25 @@ enum Shutdown {
 }
 
 const STAGES: [Stage; 4] = [Stage::Upstream, Stage::G, Stage::PassThrough, Stage::Downstream];
+/// The ports of each handler.
+const HANDLERS: [&[Port]; 5] =
+  [&[Port::UpstreamOut], &[Port::GIn], &[Port::GOut], &[Port::PassIn, Port::PassOut], &[Port::DownstreamIn]];
 /// Each connection with the ports at its ends.
 const CONNECTIONS: [(Port, Port); 3] =
   [(Port::UpstreamOut, Port::GIn), (Port::GOut, Port::PassIn), (Port::PassOut, Port::DownstreamIn)];
 
 impl Port {
-  const fn stage(self) -> usize {
+  const fn stage(self) -> Stage {
     match self {
-      | Self::UpstreamOut => Stage::Upstream as usize,
-      | Self::GIn | Self::GOut => Stage::G as usize,
-      | Self::PassIn | Self::PassOut => Stage::PassThrough as usize,
-      | Self::DownstreamIn => Stage::Downstream as usize,
+      | Self::UpstreamOut => Stage::Upstream,
+      | Self::GIn | Self::GOut => Stage::G,
+      | Self::PassIn | Self::PassOut => Stage::PassThrough,
+      | Self::DownstreamIn => Stage::Downstream,
     }
+  }
+
+  const fn owner(self) -> usize {
+    self.stage() as usize
   }
 }
 
@@ -177,20 +227,55 @@ struct Seen {
   owners: BTreeSet<Port>,
   post_stops: usize,
   failed_stops: BTreeSet<Stage>,
+  panicked: BTreeSet<Stage>,
   completed: bool,
   escaped: usize,
 }
 
-/// A handler that ignores the end of its neighbours and that a pull makes panic. It also panics in its destructor
-/// while it is `armed`.
-struct Brittle {
-  armed: Option<Arc<AtomicBool>>,
+/// What the destructors and the `postStop` hooks tell. It outlives the interpreter.
+#[derive(Default)]
+struct Record {
+  /// Whether the interpreter goes without `finish`, so that the destructors of [`Leftover`] panic too.
+  dropping: AtomicBool,
+  post_stops: AtomicUsize,
+  panicked: Mutex<BTreeSet<Stage>>,
 }
+
+/// A value of a stage that the interpreter holds. The driver has the weak reference to `alive`.
+struct Held {
+  _alive: Arc<()>,
+  stage: Stage,
+  brittle: bool,
+  record: Arc<Record>,
+}
+
+impl Held {
+  /// The destructor of a brittle value. A second panic would abort the process.
+  fn destroy(&self) {
+    if self.brittle && !thread::panicking() {
+      self.record.panicked.lock().expect("the stages that panicked").insert(self.stage);
+      panic!("a destructor of {:?}", self.stage);
+    }
+  }
+}
+
+/// A handler that ignores the end of its neighbours and that a pull makes panic.
+struct Brittle(Held);
 
 impl Drop for Brittle {
   fn drop(&mut self) {
-    let armed = self.armed.as_ref().is_some_and(|armed| armed.load(Ordering::SeqCst));
-    assert!(!armed || thread::panicking(), "the destructor of a handler");
+    self.0.destroy();
+  }
+}
+
+/// An element in a connection or an input in the queue.
+struct Leftover(Held);
+
+impl Drop for Leftover {
+  fn drop(&mut self) {
+    if self.0.record.dropping.load(Ordering::SeqCst) {
+      self.0.destroy();
+    }
   }
 }
 
@@ -245,48 +330,114 @@ impl InOutHandler for Brittle {
 }
 
 struct Releasing {
-  graph: GraphInterpreter,
-  armed: Arc<AtomicBool>,
+  /// `None` once it was dropped without `finish`.
+  graph: Option<GraphInterpreter>,
+  brittle: BTreeSet<Port>,
+  record: Arc<Record>,
+  /// The handler of each port.
+  handlers: Vec<(Port, Weak<()>)>,
+  /// What else the interpreter holds for each port: the `postStop`, a queued input, and the element at an inlet.
+  leftovers: Vec<(Port, Weak<()>)>,
+  failed_stops: BTreeSet<Stage>,
+  completed: bool,
   escaped: usize,
 }
 
-impl Drop for Releasing {
-  /// The handlers that a run leaves go without a panic.
-  fn drop(&mut self) {
-    self.armed.store(false, Ordering::SeqCst);
-  }
+fn alive(held: &[(Port, Weak<()>)]) -> BTreeSet<Port> {
+  held.iter().filter(|(_, held)| held.strong_count() > 0).map(|&(port, _)| port).collect()
 }
 
 impl Releasing {
-  fn new(brittle: &BTreeSet<Port>) -> Self {
-    let armed = Arc::new(AtomicBool::new(true));
-    let handler = |ports: &[Port]| {
-      let armed = ports.iter().any(|port| brittle.contains(port)).then(|| armed.clone());
-      Box::new(Brittle { armed })
+  fn new(brittle: BTreeSet<Port>) -> Self {
+    let mut releasing = Self {
+      graph: None,
+      brittle,
+      record: Arc::default(),
+      handlers: vec![],
+      leftovers: vec![],
+      failed_stops: BTreeSet::new(),
+      completed: false,
+      escaped: 0,
     };
+    let [upstream_out, g_in, g_out, pass, downstream_in] = HANDLERS.map(|ports| {
+      let (held, alive) = releasing.hold(ports);
+      releasing.handlers.extend(ports.iter().map(|&port| (port, alive.clone())));
+      Box::new(Brittle(held))
+    });
     let mut upstream = StageLogic::new(vec![], vec![0]);
-    upstream.set_out_handler(0, handler(&[Port::UpstreamOut]));
+    upstream.set_out_handler(0, upstream_out);
     let mut g = StageLogic::new(vec![0], vec![1]);
-    g.set_in_handler(0, handler(&[Port::GIn]));
-    g.set_out_handler(0, handler(&[Port::GOut]));
+    g.set_in_handler(0, g_in);
+    g.set_out_handler(0, g_out);
     let mut pass_through = StageLogic::new(vec![1], vec![2]);
-    pass_through.set_in_out_handler(handler(&[Port::PassIn, Port::PassOut]));
+    pass_through.set_in_out_handler(pass);
     let mut downstream = StageLogic::new(vec![2], vec![]);
-    downstream.set_in_handler(0, handler(&[Port::DownstreamIn]));
-    let connections =
-      CONNECTIONS.map(|(from, to)| Connection::new(Some((from.stage(), 0)), Some((to.stage(), 0)))).into();
-    let mut graph = GraphInterpreter::new(vec![upstream, g, pass_through, downstream], connections);
+    downstream.set_in_handler(0, downstream_in);
+    let mut stages = vec![upstream, g, pass_through, downstream];
+    for (stage, logic) in STAGES.into_iter().zip(&mut stages) {
+      let post_stop = releasing.leftover(stage);
+      logic.set_post_stop(move || {
+        post_stop.0.record.post_stops.fetch_add(1, Ordering::SeqCst);
+      });
+    }
+    let connections = CONNECTIONS.map(|(from, to)| {
+      let mut connection = Connection::new(Some((from.owner(), 0)), Some((to.owner(), 0)));
+      let (element, alive) = releasing.hold(&[to]);
+      releasing.leftovers.push((to, alive));
+      connection.set_slot(Some(Box::new(Leftover(element))));
+      connection
+    });
+    let mut graph = GraphInterpreter::new(stages, connections.into());
     graph.init();
-    Self { graph, armed, escaped: 0 }
+    releasing.graph = Some(graph);
+    releasing
+  }
+
+  /// A value for `ports` of one stage, with the reference that tells whether it is still there.
+  fn hold(&self, ports: &[Port]) -> (Held, Weak<()>) {
+    let alive = Arc::new(());
+    let weak = Arc::downgrade(&alive);
+    let brittle = ports.iter().any(|port| self.brittle.contains(port));
+    (Held { _alive: alive, stage: ports[0].stage(), brittle, record: self.record.clone() }, weak)
+  }
+
+  /// A value of the whole `stage`.
+  fn leftover(&mut self, stage: Stage) -> Leftover {
+    let ports: Vec<_> = HANDLERS.into_iter().flatten().copied().filter(|port| port.stage() == stage).collect();
+    let (held, alive) = self.hold(&ports);
+    self.leftovers.extend(ports.into_iter().map(|port| (port, alive.clone())));
+    Leftover(held)
+  }
+
+  fn graph(&mut self) -> &mut GraphInterpreter {
+    self.graph.as_mut().expect("the interpreter was not dropped")
   }
 
   /// Runs `act` and the events that it causes, and counts a panic that the interpreter lets through.
   fn drive(&mut self, act: impl FnOnce(&mut GraphInterpreter)) {
-    let graph = &mut self.graph;
+    let graph = self.graph();
     let outcome = catch_unwind(AssertUnwindSafe(|| {
       act(graph);
       graph.execute(EVENTS);
     }));
+    self.escaped += usize::from(outcome.is_err());
+    let graph = self.graph();
+    let completed = graph.is_completed();
+    let failed = STAGES.into_iter().filter(|&id| graph.stage(id as usize).post_stop_error_seen()).collect();
+    (self.failed_stops, self.completed) = (failed, completed);
+  }
+
+  /// Drops the interpreter without `finish`, with an input in the queue for each stage that has not stopped. Every
+  /// brittle destructor panics.
+  fn drop_unfinished(&mut self) {
+    for stage in STAGES {
+      let input = self.leftover(stage);
+      // A stage that has stopped takes no input, and this one goes here.
+      self.graph().with_stage_context(stage as usize, |cx| cx.async_callback(|_cx, _input| Ok(())).invoke(input));
+    }
+    let graph = self.graph.take().expect("the interpreter was not dropped");
+    self.record.dropping.store(true, Ordering::SeqCst);
+    let outcome = catch_unwind(AssertUnwindSafe(|| drop(graph)));
     self.escaped += usize::from(outcome.is_err());
   }
 
@@ -296,7 +447,7 @@ impl Releasing {
 
   fn close(&mut self, port: Port) {
     let is_outlet = CONNECTIONS.iter().any(|&(from, _)| from == port);
-    self.in_stage(port.stage(), |cx| if is_outlet { cx.complete(OUT) } else { cx.cancel(IN, None) });
+    self.in_stage(port.owner(), |cx| if is_outlet { cx.complete(OUT) } else { cx.cancel(IN, None) });
   }
 
   fn end(&mut self, stage: Stage, ending: Ending) {
@@ -327,34 +478,40 @@ impl ReplayDriver for Releasing {
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
-      | "Begin" => *self = Self::new(&pick(step, "brittle")),
+      | "Begin" => *self = Self::new(pick(step, "brittle")),
       | "ClosePort" => self.close(pick(step, "port")),
       | "EndStage" => self.end(pick(step, "stage"), pick(step, "ending")),
       | "ShutDown" => self.shut_down(pick(step, "by")),
-      // The model has ended: the graph only settles before the state is compared again.
-      | "Idle" => self.drive(|_| {}),
+      | "DropUnfinished" => self.drop_unfinished(),
+      // The model has ended: a graph only settles before the state is compared again.
+      | "Idle" if self.graph.is_some() => self.drive(|_| {}),
+      | "Idle" => {},
       | other => panic!("the driver does not know the action `{other}`"),
     }
     Ok(())
   }
 
   fn observe_state(&self) -> QuintResult<Self::State> {
-    let mut handlers = BTreeSet::new();
-    let mut owners = BTreeSet::new();
-    for (index, (from, to)) in CONNECTIONS.into_iter().enumerate() {
-      let connection = self.graph.connection(index);
-      handlers.extend(self.graph.stage(from.stage()).has_out_handler(0).then_some(from));
-      handlers.extend(self.graph.stage(to.stage()).has_in_handler(0).then_some(to));
-      owners.extend((connection.out_owner() == Some((from.stage(), 0))).then_some(from));
-      owners.extend((connection.in_owner() == Some((to.stage(), 0))).then_some(to));
-    }
-    let stage = |stage: Stage| self.graph.stage(stage as usize);
+    // A connection names its owners. Without the interpreter, what it held for them tells whether they are gone.
+    let owners = self.graph.as_ref().map_or_else(
+      || alive(&self.leftovers),
+      |graph| {
+        let mut owners = BTreeSet::new();
+        for (index, (from, to)) in CONNECTIONS.into_iter().enumerate() {
+          let connection = graph.connection(index);
+          owners.extend((connection.out_owner() == Some((from.owner(), 0))).then_some(from));
+          owners.extend((connection.in_owner() == Some((to.owner(), 0))).then_some(to));
+        }
+        owners
+      },
+    );
     Ok(Seen {
-      handlers,
+      handlers: alive(&self.handlers),
       owners,
-      post_stops: STAGES.into_iter().map(|id| stage(id).post_stop_count()).sum(),
-      failed_stops: STAGES.into_iter().filter(|&id| stage(id).post_stop_error_seen()).collect(),
-      completed: self.graph.is_completed(),
+      post_stops: self.record.post_stops.load(Ordering::SeqCst),
+      failed_stops: self.failed_stops.clone(),
+      panicked: self.record.panicked.lock().expect("the stages that panicked").clone(),
+      completed: self.completed,
       escaped: self.escaped,
     })
   }
@@ -381,11 +538,11 @@ impl State<Releasing> for Seen {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn stage_release_replays_the_runs() {
-  replay_mbt(SPEC, RUNS, || Releasing::new(&BTreeSet::new()));
+  replay_mbt(SPEC, RUNS, || Releasing::new(BTreeSet::new()));
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn stage_release_rejects_the_mutants() {
-  assert_rejects_mutants(SPEC, MUTANTS, || Releasing::new(&BTreeSet::new()));
+  assert_rejects_mutants(SPEC, MUTANTS, || Releasing::new(BTreeSet::new()));
 }
