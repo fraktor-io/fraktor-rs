@@ -16,21 +16,22 @@
 
 //! A selector of a transport, for a test that plays its actors.
 
+use std::cell::OnceCell;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, OnceLock, Weak};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use fraktor_actor_adaptor_std::io::tcp::StdTcpTransport;
-use fraktor_actor_port::io::errors::IoErrorKind;
+use fraktor_actor_port::io::errors::{IoError, IoErrorKind};
 use fraktor_actor_port::io::ids::{ChannelKey, OperationId, SelectorId};
 use fraktor_actor_port::io::options::SocketOptions;
 use fraktor_actor_port::io::requests::{AcceptMode, CloseMode, ConnectRequest, Interest, ListenRequest};
 use fraktor_actor_port::io::{IoEvent, IoEventSink, IoSelector, TcpListenerChannel, TcpStreamChannel, TcpTransport};
 
-use super::EventLog;
+use super::{EventLog, Opened};
 use crate::test_support::dilated;
 
 /// The selector of every bench.
@@ -39,12 +40,25 @@ pub const SELECTOR: SelectorId = SelectorId::new(7);
 /// Any free port of the host.
 pub const ANY: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
 
+/// What the tests open that have no budget.
+static WITHOUT_BUDGET: Opened = Opened::new();
+
+/// The listener that the rounds of the selector are counted with. It stays, because a new one for each count
+/// would cost a socket.
+struct Fence {
+  key: ChannelKey,
+  listener: Box<dyn TcpListenerChannel>,
+}
+
 /// A selector of a transport, for a test that plays its actors.
 pub struct Bench {
   pub selector: Arc<dyn IoSelector>,
   pub log: Arc<EventLog>,
-  /// Dies when the thread of the selector has ended.
-  pub sink: Weak<()>,
+  /// Counts the sockets that are asked for here.
+  pub opened: &'static Opened,
+  /// Ends when the thread of the selector has let go of everything.
+  end: Receiver<()>,
+  fence: OnceCell<Fence>,
   numbers: AtomicU64,
 }
 
@@ -58,7 +72,7 @@ impl Bench {
     let log = Arc::default();
     let own = Arc::new(OnceLock::<Weak<dyn IoSelector>>::new());
     let known = Arc::clone(&own);
-    let (posts, sink) = EventLog::sink(&log, move |event| {
+    let (posts, end) = EventLog::sink(&log, move |event| {
       // A selector that is being dropped still tells of its last sockets.
       if let Some(selector) = known.get().and_then(Weak::upgrade) {
         hook(selector.as_ref(), event);
@@ -66,7 +80,7 @@ impl Bench {
     });
     let selector = Arc::from(open(posts));
     own.get_or_init(|| Arc::downgrade(&selector));
-    Self { selector, log, sink, numbers: AtomicU64::new(0) }
+    Self { selector, log, opened: &WITHOUT_BUDGET, end, fence: OnceCell::new(), numbers: AtomicU64::new(0) }
   }
 
   /// A selector for TCP.
@@ -93,11 +107,21 @@ impl Bench {
     OperationId::new(self.number())
   }
 
-  /// Listens on `local`.
-  pub fn listen(&self, local: SocketAddr) -> (ChannelKey, Box<dyn TcpListenerChannel>, SocketAddr) {
+  /// Asks for a listener on `local`.
+  pub fn bind(&self, local: SocketAddr) -> (ChannelKey, OperationId, Result<Box<dyn TcpListenerChannel>, IoError>) {
     let (key, op) = (self.key(), self.op());
     let request = ListenRequest { local, backlog: 8, options: SocketOptions::default() };
-    let listener = self.selector.bind(key, op, request).expect("a free address");
+    let listener = self.selector.bind(key, op, request);
+    if has_opened(&listener) {
+      self.opened.add_listener();
+    }
+    (key, op, listener)
+  }
+
+  /// Listens on `local`.
+  pub fn listen(&self, local: SocketAddr) -> (ChannelKey, Box<dyn TcpListenerChannel>, SocketAddr) {
+    let (key, op, listener) = self.bind(local);
+    let listener = listener.expect("a free address");
     match self.log.next() {
       | IoEvent::Bound { key: bound, op: ended, local } if (bound, ended) == (key, op) => (key, listener, local),
       | other => panic!("{other:?} is not the end of the bind"),
@@ -105,10 +129,14 @@ impl Bench {
   }
 
   /// Asks for a connection to `remote`.
-  pub fn start(&self, remote: SocketAddr) -> (ChannelKey, OperationId, Box<dyn TcpStreamChannel>) {
+  pub fn start(&self, remote: SocketAddr) -> (ChannelKey, OperationId, Result<Box<dyn TcpStreamChannel>, IoError>) {
     let (key, op) = (self.key(), self.op());
     let request = ConnectRequest { remote, local: None, options: SocketOptions::default() };
-    (key, op, self.selector.connect(key, op, request).expect("the connect goes on"))
+    let stream = self.selector.connect(key, op, request);
+    if has_opened(&stream) {
+      self.opened.add_connection();
+    }
+    (key, op, stream)
   }
 
   /// Connects to `remote`, which listens.
@@ -119,7 +147,7 @@ impl Bench {
       matches!(event, IoEvent::Connected { key: k, op: o, remote: r, .. } if (k, o, r) == (key, op, remote)),
       "{event:?}"
     );
-    (key, stream)
+    (key, stream.expect("the connect goes on"))
   }
 
   /// Accepts a connection that has come, and registers it.
@@ -157,17 +185,24 @@ impl Bench {
     assert_eq!(self.settle(), []);
   }
 
-  /// Lets the selector go once through all its sockets, and takes what it told. The two requests end in
-  /// different rounds, and each round looks at every socket that is waited for.
+  /// Lets the selector go once through all its sockets, and takes what it told. The second request is made
+  /// after the end of the first, so the thread runs it in a later round, and a whole wait lies between them.
   pub fn settle(&self) -> Vec<IoEvent> {
     let mut told = self.log.drain();
-    let (key, op) = (self.key(), self.op());
-    let request = ListenRequest { local: ANY, backlog: 1, options: SocketOptions::default() };
-    drop(self.selector.bind(key, op, request).expect("the selector is open"));
-    self.take_until(&mut told, |event| matches!(event, IoEvent::Bound { key: bound, .. } if *bound == key));
-    self.selector.cancel_and_close(key, CloseMode::Graceful);
-    self.take_until(&mut told, |event| *event == IoEvent::Closed { key });
+    let fence = self.fence.get_or_init(|| self.open_fence(&mut told));
+    for _ in 0..2 {
+      let op = self.op();
+      fence.listener.accept(op, AcceptMode::Try).expect("the selector is open");
+      self.take_until(&mut told, |event| *event == IoEvent::AcceptWouldBlock { key: fence.key, op });
+    }
     told
+  }
+
+  fn open_fence(&self, told: &mut Vec<IoEvent>) -> Fence {
+    let (key, _, listener) = self.bind(ANY);
+    let listener = listener.expect("the selector is open");
+    self.take_until(told, |event| matches!(event, IoEvent::Bound { key: bound, .. } if *bound == key));
+    Fence { key, listener }
   }
 
   fn take_until(&self, told: &mut Vec<IoEvent>, is_last: impl Fn(&IoEvent) -> bool) {
@@ -182,12 +217,22 @@ impl Bench {
 
   /// Waits until the thread of the selector has let go of everything.
   pub fn has_ended(&self) {
-    let deadline = Instant::now() + dilated(Duration::from_secs(10));
-    while self.sink.upgrade().is_some() {
-      assert!(Instant::now() < deadline, "the selector has not ended");
-      thread::yield_now();
-    }
+    let end = self.end.recv_timeout(dilated(Duration::from_secs(10)));
+    assert_eq!(end, Err(RecvTimeoutError::Disconnected), "the selector has not ended");
   }
+
+  /// What the selector told until it ended.
+  pub fn last_events(&self) -> Vec<IoEvent> {
+    self.has_ended();
+    let mut told = self.log.drain();
+    told.retain(|event| self.fence.get().is_none_or(|fence| event.key() != fence.key));
+    told
+  }
+}
+
+/// Whether there was a socket. Only a selector that has ended refuses before it opens one.
+fn has_opened<T>(answer: &Result<T, IoError>) -> bool {
+  !matches!(answer, Err(error) if error.kind() == IoErrorKind::Closed)
 }
 
 /// Reads until bytes, the end or a failure come.

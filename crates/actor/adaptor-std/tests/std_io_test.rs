@@ -19,16 +19,20 @@
 mod std_io {
   mod bench;
   mod event_log;
+  mod opened;
   mod selector_mbt_test;
+  mod selector_scene;
   mod tcp_transport_test;
   mod udp_transport_test;
 
   use bench::{read, Bench, ANY, SELECTOR};
   use event_log::EventLog;
+  use opened::Opened;
+  use selector_scene::{RealSelector, Server};
 }
 mod support {
   mod replay_trail;
 
-  pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
+  pub(super) use replay_trail::{Compared, Differences, Fields, Trail};
 }
 mod test_support;

@@ -40,7 +40,7 @@ use fraktor_actor_port::io::requests::{AcceptMode, CloseMode, ConnectRequest, Fi
 use fraktor_actor_port::io::{AcceptedTcpStream, IoEvent, TcpTransport};
 
 fn peer(remote: SocketAddr) -> TcpStream {
-  let stream = TcpStream::connect(remote).expect("the address listens");
+  let stream = TcpStream::connect_timeout(&remote, dilated(Duration::from_secs(10))).expect("the address listens");
   stream.set_read_timeout(Some(dilated(Duration::from_secs(10)))).expect("a positive timeout");
   stream
 }
@@ -86,6 +86,8 @@ fn tells_of_a_readiness_once_and_only_who_waits() {
 
   bench.selector.set_interest(key, Interest::Read, Some(bench.op())).expect("the channel is open");
   bench.selector.set_interest(key, Interest::Read, None).expect("the channel is open");
+  // The thread takes the request back in its next round. A byte in this round may still be told of.
+  bench.is_quiet();
   peer.write_all(b"2").expect("the connection is open");
   bench.ready(key, Interest::Write);
   bench.is_quiet();
@@ -234,10 +236,14 @@ fn shares_an_address_between_listeners_that_ask_for_it() {
 #[test]
 fn ends_a_refused_connect_with_a_failure() {
   let bench = Bench::tcp();
-  let free = TcpListener::bind(ANY).and_then(|listener| listener.local_addr()).expect("a free port");
-  let (key, op) = (bench.key(), bench.op());
-  let request = ConnectRequest { remote: free, local: None, options: SocketOptions::default() };
-  let _stream = bench.selector.connect(key, op, request).expect("the socket is registered before it connects");
+  // The host refuses a connect to the client of a connection, and nobody else gets its port. macOS does not
+  // answer for a socket that is bound and neither listens nor is connected.
+  let (listening, listener, address) = bench.listen(ANY);
+  let client = peer(address);
+  let (_, _server) = bench.accept(listening, listener.as_ref());
+  let remote = client.local_addr().expect("it is connected");
+  let (key, op, stream) = bench.start(remote);
+  let _stream = stream.expect("the socket is registered before it connects");
   let event = bench.log.next();
   let IoEvent::ConnectFailed { key: failed, op: ended, error } = event else { panic!("{event:?} is no failure") };
   assert_eq!((failed, ended), (key, op));
@@ -336,10 +342,9 @@ fn closes_everything_when_it_ends() {
       let refused = bench.selector.bind(bench.key(), bench.op(), request).err().map(|error| error.kind());
       assert_eq!(refused, Some(IoErrorKind::Closed));
     }
-    bench.has_ended();
     let closed = |key| IoEvent::Closed { key };
     let expected = [IoEvent::AcceptCancelled { key: listening, op }, closed(listening), closed(connection)];
-    assert_eq!(bench.log.drain(), expected);
+    assert_eq!(bench.last_events(), expected);
     assert_eq!(end_of(&mut peer), Ok(0));
     assert_eq!(stream.try_write(b"x").expect_err("the socket is gone").kind(), IoErrorKind::Closed);
     assert_eq!(Bench::tcp().listen(address).2, address, "the address is free");
