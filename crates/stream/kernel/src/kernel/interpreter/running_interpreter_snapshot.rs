@@ -18,7 +18,10 @@
 
 use alloc::{string::String, vec::Vec};
 
-use super::ConnectionSnapshotState;
+use fraktor_stream_domain::port::PortPhase;
+
+use super::{Connection, ConnectionSnapshotState};
+use crate::kernel::stage::StageLogic;
 
 /// Read-only diagnostic snapshot of stages and connections in a
 /// [`GraphInterpreter`](super::GraphInterpreter).
@@ -32,4 +35,33 @@ pub struct RunningInterpreterSnapshot {
   pub running_stages: usize,
   /// Whether unprocessed events remain in the interpreter.
   pub is_suspended: bool,
+}
+
+impl RunningInterpreterSnapshot {
+  /// Describes the stages and connections of an interpreter that has events waiting if `is_suspended`.
+  pub(super) fn of(stages: &[StageLogic], connections: &[Connection], is_suspended: bool) -> Self {
+    let stage_labels: Vec<String> = stages
+      .iter()
+      .map(|stage| if stage.is_finalized() { String::from("<completed>") } else { String::from(stage.label()) })
+      .collect();
+    let label_for = |opt_id: Option<usize>| -> String {
+      opt_id.and_then(|id| stage_labels.get(id)).cloned().unwrap_or_else(|| String::from("<completed>"))
+    };
+    let connections = connections
+      .iter()
+      .map(|conn| {
+        let ps = conn.port_state();
+        let state = if ps.in_closed || ps.out_closed {
+          ConnectionSnapshotState::Closed
+        } else if matches!(ps.phase, PortPhase::InReady | PortPhase::Pushing) {
+          ConnectionSnapshotState::ShouldPull
+        } else {
+          ConnectionSnapshotState::ShouldPush
+        };
+        (label_for(conn.snapshot_in_stage()), label_for(conn.snapshot_out_stage()), state)
+      })
+      .collect();
+    let running_stages = stages.iter().filter(|s| !s.is_finalized()).count();
+    Self { stage_labels, connections, running_stages, is_suspended }
+  }
 }

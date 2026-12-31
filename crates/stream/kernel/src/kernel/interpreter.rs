@@ -23,6 +23,7 @@ mod element_cell;
 mod element_payload;
 mod element_run;
 mod graph_interpreter;
+mod port_events;
 mod running_interpreter_snapshot;
 mod stage_error_log;
 mod typed_cell;
