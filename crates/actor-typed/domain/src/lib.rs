@@ -47,6 +47,7 @@ pub mod behavior;
 pub mod eventstream;
 pub mod receptionist;
 pub mod routing;
+pub mod supervision;
 
 pub use chunk_collection::ChunkCollection;
 pub use delivery_arrival::DeliveryArrival;

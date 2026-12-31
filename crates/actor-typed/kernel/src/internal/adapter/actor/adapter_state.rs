@@ -23,11 +23,10 @@ use fraktor_actor_kernel::kernel::actor::{
   actor_ref::ActorRef as ClassicActorRef,
   supervision::{ActorKind, Directive, FailureCause, SupervisionContext, SupervisorStrategy},
 };
+use fraktor_actor_typed_domain::supervision::ChildFailureDecision;
 
 use crate::internal::{
-  adapter::actor::ActorAdapterColdState,
-  supervision::{ChildFailureDecision, TypedActorFailedError},
-  timer::actor::ActorTimersHandle,
+  adapter::actor::ActorAdapterColdState, supervision::TypedActorFailedError, timer::actor::ActorTimersHandle,
 };
 
 #[cfg(test)]
