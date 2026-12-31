@@ -29,8 +29,14 @@ use fraktor_remote_port::{
   tcp::{ConnectionAcceptor, RemoteTcpListenerPort},
   RemoteFlightRecorderPort,
 };
-use tokio::{runtime::Handle, task::JoinHandle, time::sleep};
+use tokio::{
+  runtime::Handle,
+  sync::watch::{channel, Receiver},
+  task::JoinHandle,
+  time::sleep,
+};
 
+use super::held_listener::HeldListener;
 use crate::tcp::TokioTcpListener;
 
 #[cfg(test)]
@@ -43,7 +49,7 @@ const REST: Duration = Duration::from_millis(100);
 type Recorder = Arc<dyn RemoteFlightRecorderPort + Send + Sync>;
 
 enum State {
-  Bound(Box<TokioTcpListener>),
+  Bound(Box<HeldListener>),
   Listening(JoinHandle<()>),
   Unbound,
 }
@@ -54,14 +60,17 @@ pub struct TokioBoundListener {
   address: SocketAddr,
   recorder: Recorder,
   handle: Handle,
+  /// Closed as soon as the address is free. Nothing is ever sent.
+  release: Receiver<()>,
 }
 
 impl TokioBoundListener {
   /// Prepares `listener` for a transport. `recorder` hears of its end and of connections that fail.
   #[must_use]
   pub fn new(listener: TokioTcpListener, recorder: Recorder, handle: Handle) -> Self {
-    let address = listener.local_addr();
-    Self { state: Mutex::new(State::Bound(Box::new(listener))), address, recorder, handle }
+    let (address, (held, release)) = (listener.local_addr(), channel(()));
+    let state = Mutex::new(State::Bound(Box::new(HeldListener::new(listener, held))));
+    Self { state, address, recorder, handle, release }
   }
 
   fn take(&self) -> State {
@@ -80,12 +89,12 @@ impl Drop for TokioBoundListener {
 }
 
 /// Hands out the connections until the task is aborted, which frees the address.
-async fn serve(listener: TokioTcpListener, acceptor: Box<dyn ConnectionAcceptor>, recorder: Recorder) {
+async fn serve(held: HeldListener, acceptor: Box<dyn ConnectionAcceptor>, recorder: Recorder) {
   loop {
-    match listener.accept_incoming().await {
+    match held.listener.accept_incoming().await {
       | Ok(connection) => acceptor.accepted(Box::new(connection)),
       | Err(error) => {
-        recorder.transport_error(&listener.local_addr().to_string(), &error.to_string());
+        recorder.transport_error(&held.listener.local_addr().to_string(), &error.to_string());
         sleep(REST).await;
       },
     }
@@ -95,15 +104,15 @@ async fn serve(listener: TokioTcpListener, acceptor: Box<dyn ConnectionAcceptor>
 impl RemoteTcpListenerPort for TokioBoundListener {
   fn listen(&self, acceptor: Box<dyn ConnectionAcceptor>) -> Result<(), String> {
     let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-    let listener = match replace(&mut *state, State::Unbound) {
-      | State::Bound(listener) => listener,
+    let held = match replace(&mut *state, State::Unbound) {
+      | State::Bound(held) => held,
       | State::Listening(task) => {
         *state = State::Listening(task);
         return Ok(());
       },
       | State::Unbound => return Err("the listener is unbound".to_owned()),
     };
-    let task = self.handle.spawn(serve(*listener, acceptor, Arc::clone(&self.recorder)));
+    let task = self.handle.spawn(serve(*held, acceptor, Arc::clone(&self.recorder)));
     // A runtime that has shut down drops the task at once, and the listener with it.
     if task.is_finished() {
       drop(state);
@@ -115,10 +124,11 @@ impl RemoteTcpListenerPort for TokioBoundListener {
     Ok(())
   }
 
+  /// Every call gives the same answer, once the socket is closed (`TcpStages.scala:93-103`).
   fn unbind(&self) -> Pin<Box<dyn Future<Output = ()> + Send>> {
     let task = match self.take() {
-      | State::Bound(listener) => {
-        listener.close(&*self.recorder);
+      | State::Bound(held) => {
+        held.close(&*self.recorder);
         None
       },
       | State::Listening(task) => {
@@ -128,10 +138,11 @@ impl RemoteTcpListenerPort for TokioBoundListener {
       },
       | State::Unbound => None,
     };
-    let (address, recorder) = (self.address, Arc::clone(&self.recorder));
+    let (address, recorder, mut release) = (self.address, Arc::clone(&self.recorder), self.release.clone());
     Box::pin(async move {
+      while release.changed().await.is_ok() {}
       if let Some(task) = task {
-        // It ends as cancelled, and has dropped its listener by then.
+        // The first caller tells how the task has ended, as cancelled or with a panic.
         if let Err(error) = task.await {
           if error.is_panic() {
             recorder.transport_error(&address.to_string(), &error.to_string());

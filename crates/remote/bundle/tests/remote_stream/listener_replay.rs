@@ -22,7 +22,9 @@
 use std::{
   env,
   fs::File,
+  future::Future,
   net::{SocketAddr, TcpListener, TcpStream},
+  pin::Pin,
   process::Command,
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -112,6 +114,13 @@ impl ConnectionAcceptor for Keeping {
   }
 }
 
+/// Waits for `future` on this thread.
+fn wait(mut future: Pin<Box<dyn Future<Output = ()> + Send>>) {
+  while future.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending() {
+    thread::yield_now();
+  }
+}
+
 /// One listener with its peers.
 struct Walk {
   listener: Option<Arc<StdBoundListener>>,
@@ -152,16 +161,16 @@ impl Walk {
     let (listener, (ended, ends)) = (Arc::clone(self.listener()), channel());
     let taken = if has_descriptors { Vec::new() } else { take_every_descriptor() };
     let unbinding = thread::spawn(move || {
-      let is_ready = listener.unbind().as_mut().poll(&mut Context::from_waker(Waker::noop())).is_ready();
+      wait(listener.unbind());
       drop(listener);
       // The walk has gone on without an answer that comes too late.
-      match ended.send(is_ready) {
+      match ended.send(()) {
         | Ok(_) | Err(_) => {},
       }
     });
-    let is_ready = ends.recv_timeout(patience()).unwrap_or(false);
+    let is_answered = ends.recv_timeout(patience()).is_ok();
     drop(taken);
-    if is_ready {
+    if is_answered {
       unbinding.join().expect("`unbind` does not panic");
       self.answers += 1;
     }
