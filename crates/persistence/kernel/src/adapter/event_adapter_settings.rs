@@ -26,6 +26,7 @@ use core::fmt;
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::WeakActorSystem, extension::ExtensionError},
+  drop_one_by_one::DropOneByOne,
   sync::Arc,
 };
 
@@ -40,7 +41,8 @@ type EventAdapterFactory = dyn Fn(&WeakActorSystem) -> Result<EventAdapter, Exte
 /// configuration of Pekko names the class of an adapter.
 #[derive(Clone, Default)]
 pub struct EventAdapterSettings {
-  pub(super) adapters: BTreeMap<String, Arc<EventAdapterFactory>>,
+  /// The drop of what a factory of the user captured may panic.
+  pub(super) adapters: DropOneByOne<BTreeMap<String, Arc<EventAdapterFactory>>>,
   pub(super) bindings: Vec<(String, Vec<String>)>,
 }
 
@@ -63,7 +65,8 @@ impl EventAdapterSettings {
     name: &str,
     create: impl Fn(&WeakActorSystem) -> Result<EventAdapter, ExtensionError> + Send + Sync + 'static,
   ) -> Self {
-    self.adapters.insert(name.to_string(), Arc::from(Box::new(create) as Box<EventAdapterFactory>));
+    let create = Arc::from(Box::new(create) as Box<EventAdapterFactory>);
+    drop(DropOneByOne(self.adapters.insert(name.to_string(), create)));
     self
   }
 

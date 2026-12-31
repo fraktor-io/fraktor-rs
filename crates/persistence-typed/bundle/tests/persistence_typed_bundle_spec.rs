@@ -21,10 +21,11 @@ use std::time::Duration;
 use std::{
   env, fs,
   num::NonZeroUsize,
+  panic::{self, AssertUnwindSafe},
   path::{Path, PathBuf},
-  process,
+  process::{self, Command},
   sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     Arc,
   },
 };
@@ -38,7 +39,8 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behavior};
 #[cfg(feature = "tokio")]
 use fraktor_persistence::PersistenceBundle;
-use fraktor_persistence_kernel::extension::PersistenceSetup;
+use fraktor_persistence_kernel::adapter::{EventAdapter, EventAdapterSettings};
+use fraktor_persistence_kernel::extension::{PersistenceSetup, PluginSettings};
 use fraktor_persistence_port::PersistencePluginId;
 #[cfg(feature = "tokio")]
 use fraktor_persistence_testkit::{
@@ -212,4 +214,72 @@ fn plugins_of_the_tokio_feature_store_for_a_bound_behavior() {
   }
   kit.shutdown_test_kit();
   runtime.shutdown_timeout(dilated(Duration::from_secs(5)));
+}
+
+/// Counts the drops of the values of the plugins, which panic once they are armed.
+#[derive(Default)]
+struct Factories {
+  is_armed: AtomicBool,
+  drops: AtomicUsize,
+}
+
+struct Held(Arc<Factories>);
+
+impl Drop for Held {
+  fn drop(&mut self) {
+    self.0.drops.fetch_add(1, Ordering::Relaxed);
+    assert!(!self.0.is_armed.load(Ordering::Relaxed), "the drop of a value panics (expected)");
+  }
+}
+
+/// A plugin whose factory and whose two event adapter factories each own a value.
+fn plugin_of(factories: &Arc<Factories>) -> PluginSettings {
+  let [create, first, second] = [0; 3].map(|_| Held(Arc::clone(factories)));
+  let event_adapters = EventAdapterSettings::new()
+    .with_adapter("first", move |_| panic!("nobody makes the adapter of {:p}", &first))
+    .with_adapter("second", move |_| panic!("nobody makes the adapter of {:p}", &second));
+  PluginSettings::new(move |_, _| panic!("nobody starts the plugin of {:p}", &create))
+    .with_event_adapters(event_adapters)
+}
+
+fn bundle_of(factories: &Arc<Factories>, snapshot_store_id: &str) -> PersistenceTypedBundle {
+  let [journal, snapshot_store] = [0; 2].map(|_| plugin_of(factories));
+  PersistenceTypedBundle::new(plugin_id("journal"), journal, plugin_id(snapshot_store_id), snapshot_store)
+}
+
+/// A second panic while the first one unwinds would abort the process, so this runs in a child process
+/// of this binary (#3949). Pekko leaves the plugins to the garbage collector.
+#[test]
+fn the_last_owner_drops_the_factory_of_each_plugin_by_itself() {
+  const IN_CHILD: &str = "FRAKTOR_PERSISTENCE_TYPED_BUNDLE_CHILD";
+  let name = "the_last_owner_drops_the_factory_of_each_plugin_by_itself";
+  if env::var_os(IN_CHILD).is_none() {
+    let output = Command::new(env::current_exe().expect("the path of this test binary"))
+      .args(["--exact", name, "--nocapture"])
+      .env(IN_CHILD, "1")
+      .output()
+      .expect("the test binary runs again");
+    let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert!(output.status.success(), "{name} ended with {}:\n{stdout}\n{stderr}", output.status);
+    assert!(stdout.contains("1 passed"), "the child ran no test:\n{stdout}\n{stderr}");
+    return;
+  }
+  let dropped = Arc::new(Factories::default());
+  let bundle = bundle_of(&dropped, "snapshots");
+  dropped.is_armed.store(true, Ordering::Relaxed);
+  drop(bundle);
+  assert_eq!(dropped.drops.load(Ordering::Relaxed), 6, "each factory goes once");
+
+  let replaced = Arc::new(Factories::default());
+  let adapters = EventAdapterSettings::new();
+  let held = Held(Arc::clone(&replaced));
+  let adapters = adapters.with_adapter("first", move |_| panic!("nobody makes the adapter of {:p}", &held));
+  replaced.is_armed.store(true, Ordering::Relaxed);
+  drop(adapters.with_adapter("first", |_| Ok(EventAdapter::identity())));
+  assert_eq!(replaced.drops.load(Ordering::Relaxed), 1, "the factory that another one replaces goes once");
+
+  let refused = Arc::new(Factories::default());
+  refused.is_armed.store(true, Ordering::Relaxed);
+  drop(panic::catch_unwind(AssertUnwindSafe(|| bundle_of(&refused, "journal"))).expect_err("equal ids are refused"));
+  assert_eq!(refused.drops.load(Ordering::Relaxed), 6, "each factory goes once");
 }

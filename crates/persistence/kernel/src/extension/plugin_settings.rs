@@ -25,6 +25,7 @@ use core::{any::type_name, fmt};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::WeakActorSystem, extension::ExtensionError, Props},
   dispatch::DEFAULT_DISPATCHER_ID,
+  drop_one_by_one::DropOneByOne,
   sync::Arc,
 };
 
@@ -40,7 +41,8 @@ type PluginFactory = dyn Fn(&WeakActorSystem, &PluginSettings, &str) -> Result<P
 /// plugin knows belongs to its factory.
 #[derive(Clone)]
 pub struct PluginSettings {
-  create: Arc<PluginFactory>,
+  /// Always there. The drop of what the factory of the user captured may panic.
+  create: DropOneByOne<Option<Arc<PluginFactory>>>,
   factory_name: &'static str,
   dispatcher: String,
   event_adapters: EventAdapterSettings,
@@ -77,7 +79,7 @@ impl PluginSettings {
 
   fn from_factory(create: Box<PluginFactory>, factory_name: &'static str) -> Self {
     Self {
-      create: Arc::from(create),
+      create: DropOneByOne(Some(Arc::from(create))),
       factory_name,
       dispatcher: DEFAULT_DISPATCHER_ID.to_string(),
       event_adapters: EventAdapterSettings::new(),
@@ -142,7 +144,8 @@ impl PluginSettings {
   }
 
   pub(super) fn props(&self, system: &WeakActorSystem, config_path: &str) -> Result<Props, ExtensionError> {
-    Ok((self.create)(system, self, config_path)?.with_dispatcher(&self.dispatcher))
+    let create = self.create.as_ref().expect("nobody takes the factory out");
+    Ok(create(system, self, config_path)?.with_dispatcher(&self.dispatcher))
   }
 }
 
