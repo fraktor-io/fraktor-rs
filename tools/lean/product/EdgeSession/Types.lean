@@ -20,6 +20,22 @@ set_option maxRecDepth 2048
 
 namespace fraktor_edge_domain
 
+/-- [fraktor_edge_domain::accept::edge_accept_failure::EdgeAcceptFailure]
+    Source: 'crates/edge/domain/src/accept/edge_accept_failure.rs', lines 12:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive accept.edge_accept_failure.EdgeAcceptFailure where
+| ConnectionAborted : accept.edge_accept_failure.EdgeAcceptFailure
+| Listener : accept.edge_accept_failure.EdgeAcceptFailure
+
+/-- [fraktor_edge_domain::accept::edge_accept_retry::EdgeAcceptRetry]
+    Source: 'crates/edge/domain/src/accept/edge_accept_retry.rs', lines 7:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive accept.edge_accept_retry.EdgeAcceptRetry where
+| AtOnce : accept.edge_accept_retry.EdgeAcceptRetry
+| AfterRest : Std.U32 → accept.edge_accept_retry.EdgeAcceptRetry
+
 /-- [fraktor_edge_domain::edge_credit_budget::EdgeCreditBudget]
     Source: 'crates/edge/domain/src/edge_credit_budget.rs', lines 7:0-10:1
     Visibility: public -/

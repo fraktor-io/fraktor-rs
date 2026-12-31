@@ -7,11 +7,15 @@ Aeneas into `EdgeSession.Funs`, against `EdgeSession.Spec` translated from
 `crates/edge/kernel/specs/interface/edge_session_contract.qnt`,
 `crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt`,
 `crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt`, which shares the credit, queue, and
-deduplication rules, and
-`crates/edge/adaptor-tokio/specs/interface/edge_ask_replies_contract.qnt`:
+deduplication rules,
+`crates/edge/adaptor-tokio/specs/interface/edge_ask_replies_contract.qnt`, and
+`crates/edge/adaptor-tokio/specs/interface/edge_accept_failure_contract.qnt`:
 
 | `.qnt` | theorem |
 |---|---|
+| `retryAfter` (`EdgeAcceptFailure::retry`) | `accept_retry_refines` |
+| `withTime`, `restsEnd` | `accept_rest_ends_with_last_step` |
+| `triesAreBounded` | `accept_reports_are_bounded_by_rests` |
 | `creditsBounded` (`EdgeCreditBudget::new`, `full`, `replenish`) | `credit_budget_new_bounded`, `credit_budget_full_bounded`, `credit_budget_replenish_bounded` |
 | `grantSome`, `handshakeAccept` (`EdgeCreditBudget::admissible_grant`, `reconnect_window`) | `credit_budget_admissible_grant_spec`, `credit_budget_reconnect_window_spec` |
 | `inactiveHasNoCredits` (`EdgeProfile::empty_credit_budget`) | `profile_empty_budget_bounded` |
@@ -42,6 +46,7 @@ The specs leave sequence wrap-around out, so `sequence_successor_is_newer`,
 namespace EdgeSession.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_edge_domain
+open accept.edge_accept_failure accept.edge_accept_retry
 open edge_credit_budget edge_profile edge_reconnect_backoff
 open offline.edge_offline_policy offline.edge_outbound_decision
 open sequence.edge_sequence sequence.edge_inbound_sequence sequence.edge_ask_sequence
@@ -49,6 +54,45 @@ open session.edge_session_state session.edge_session_event session.edge_session_
 open session.edge_session_transition
 open wire.edge_frame_limit wire.edge_payload_progress
 open EdgeSession.Spec
+
+/- Informal outline: check both failures. A connection that was given up gives `AtOnce`, and a failure of
+   the listener gives `AfterRest`, which is another constructor. -/
+/-- `EdgeAcceptFailure::retry` tries again at once exactly after a connection that its device gave up. -/
+theorem accept_retry_refines (failure : EdgeAcceptFailure) :
+    EdgeAcceptFailure.retry failure ⦃ retry => retry = .AtOnce ↔ RetriesAtOnce failure ⦄ := by
+  unfold EdgeAcceptFailure.retry RetriesAtOnce
+  cases failure <;> simp [WP.spec_ok]
+
+/- Informal outline: only the listener has a rest, and its length is the constant `REST_MILLIS`. -/
+/-- Every rest that `EdgeAcceptFailure::retry` asks for ends with its last step of time, and not before. -/
+theorem accept_rest_ends_with_last_step (failure : EdgeAcceptFailure) :
+    EdgeAcceptFailure.retry failure ⦃ retry =>
+      ∀ millis, retry = .AfterRest millis → EndsWithLastStep millis.val ⦄ := by
+  unfold EdgeAcceptFailure.retry EndsWithLastStep acceptStepMillis acceptRestSteps
+  cases failure <;> simp [WP.spec_ok, REST_MILLIS]
+
+/- Informal outline: by induction on the failures. A connection that was given up changes neither side. A
+   failure of the listener adds one report and one rest, which is longer than a step of time. -/
+/-- Whatever failures come one after the other, the gateway rests for longer than one step of time per
+report, so the reports, and the tries of a listener that fails, cannot come any faster. -/
+theorem accept_reports_are_bounded_by_rests (failures : List EdgeAcceptFailure) :
+    ∃ rest, RestTotal EdgeAcceptFailure.retry failures rest ∧
+      reportCount failures * (acceptStepMillis + 1) ≤ rest := by
+  induction failures with
+  | nil => exact ⟨0, .none, by simp [reportCount]⟩
+  | cons failure later ih =>
+    obtain ⟨rest, htotal, hbound⟩ := ih
+    cases failure with
+    | ConnectionAborted =>
+      refine ⟨rest, .atOnce ?_ htotal, by simpa [reportCount] using hbound⟩
+      simp [EdgeAcceptFailure.retry, WP.spec_ok]
+    | Listener =>
+      refine ⟨REST_MILLIS.val + rest, .afterRest REST_MILLIS ?_ htotal, ?_⟩
+      · simp [EdgeAcceptFailure.retry, WP.spec_ok]
+      · have hrest : REST_MILLIS.val = 100 := by simp [REST_MILLIS]
+        simp only [reportCount, acceptStepMillis] at hbound ⊢
+        rw [hrest]
+        scalar_tac
 
 /- Informal outline: unfold `EdgeCreditBudget.new` and split on `initial > capacity`.
    The `then` branch clamps `available` to `capacity`; the `else` branch keeps `initial ≤ capacity`. -/

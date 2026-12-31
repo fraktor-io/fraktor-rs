@@ -1,4 +1,7 @@
 import EdgeSession
+#print axioms EdgeSession.Proofs.accept_retry_refines
+#print axioms EdgeSession.Proofs.accept_rest_ends_with_last_step
+#print axioms EdgeSession.Proofs.accept_reports_are_bounded_by_rests
 #print axioms EdgeSession.Proofs.credit_budget_new_bounded
 #print axioms EdgeSession.Proofs.credit_budget_full_bounded
 #print axioms EdgeSession.Proofs.credit_budget_can_send_spec

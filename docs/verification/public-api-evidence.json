@@ -1711,6 +1711,17 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
+  "edge-accept-failure": {
+    "lean": [
+      "tools/lean/product/EdgeSession/Proofs.lean#accept_retry_refines",
+      "tools/lean/product/EdgeSession/Proofs.lean#accept_rest_ends_with_last_step",
+      "tools/lean/product/EdgeSession/Proofs.lean#accept_reports_are_bounded_by_rests"
+    ],
+    "quint": [
+      "crates/edge/adaptor-tokio/specs/interface/edge_accept_failure_contract.qnt#invariant"
+    ],
+    "scope": "A gateway tries again at once after a connection that its device gave up, and rests for 100 ms after every other error of its listener."
+  },
   "edge-ask-sequence": {
     "lean": [
       "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_new_spec",

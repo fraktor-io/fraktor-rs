@@ -21,6 +21,25 @@ set_option maxRecDepth 2048
 
 namespace fraktor_edge_domain
 
+/-- [fraktor_edge_domain::accept::edge_accept_failure::REST_MILLIS]
+    Source: 'crates/edge/domain/src/accept/edge_accept_failure.rs', lines 8:0-8:29 -/
+@[global_simps, irreducible]
+def accept.edge_accept_failure.REST_MILLIS : Std.U32 := 100#u32
+
+/-- [fraktor_edge_domain::accept::edge_accept_failure::{fraktor_edge_domain::accept::edge_accept_failure::EdgeAcceptFailure}::retry]:
+    Source: 'crates/edge/domain/src/accept/edge_accept_failure.rs', lines 26:2-31:3
+    Visibility: public -/
+def accept.edge_accept_failure.EdgeAcceptFailure.retry
+  (self : accept.edge_accept_failure.EdgeAcceptFailure) :
+  Result accept.edge_accept_retry.EdgeAcceptRetry
+  := do
+  match self with
+  | accept.edge_accept_failure.EdgeAcceptFailure.ConnectionAborted =>
+    ok accept.edge_accept_retry.EdgeAcceptRetry.AtOnce
+  | accept.edge_accept_failure.EdgeAcceptFailure.Listener =>
+    ok (accept.edge_accept_retry.EdgeAcceptRetry.AfterRest
+      accept.edge_accept_failure.REST_MILLIS)
+
 /-- [fraktor_edge_domain::edge_credit_budget::{fraktor_edge_domain::edge_credit_budget::EdgeCreditBudget}::new]:
     Source: 'crates/edge/domain/src/edge_credit_budget.rs', lines 15:2-18:3
     Visibility: public -/
