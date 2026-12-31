@@ -29,6 +29,7 @@ scenarios:
     - bufferDropsTailTest
     - bufferDropsAllTest
     - bufferBackpressureAndDrainTest
+    - bufferUpstreamFailureTest
     quint_invariants:
     - bufferSizeNeverExceedsCap
     - bufferDirectPassthrough
@@ -80,11 +81,14 @@ scenarios:
     - batchCostRestartTest
     - batchSeedRestartTest
     - conflateSeedRestartTest
+    - batchUpstreamFailureTest
+    - conflateUpstreamFailureTest
     - batchDeferAndReseedTest
     - conflateZeroCostTest
     quint_invariants:
     - resumeKeepsBatch
     - failuresRespectStrategy
+    - failuresKeepTheirInstance
     - batchPendingBackpressures
     - batchPreservesPendingOnFlush
     - conflateNeverBackpressures
@@ -95,6 +99,7 @@ scenarios:
     - batchPullPendingFail
     - conflatePushSeedFail
     - conflatePushAggregateFail
+    - upstreamFail
     - batchPushAggregate
     - batchPushDeferPending
     - batchPullFlush
@@ -104,6 +109,11 @@ scenarios:
     - mbt-replays/stream-rate-buffer-ops.json
     rust_tests:
     - crates/stream-testkit/bundle/tests/flow_batch_spec.rs::non_clone_batch_restarts_without_the_partial_update
+    - crates/stream-testkit/bundle/tests/flow_batch_spec.rs::fail_stream_when_cost_fn_throws_and_supervision_is_stop
+    - crates/stream-testkit/bundle/tests/flow_batch_spec.rs::fail_stream_when_cost_fn_throws_and_supervision_defaults_to_stop
+    - crates/stream-testkit/bundle/tests/flow_batch_spec.rs::stop_with_the_original_exception_when_pending_element_cost_fn_throws_during_flush
+    - crates/stream-testkit/bundle/tests/flow_batch_spec.rs::an_error_of_a_user_function_reaches_the_decider_and_the_receiver_as_it_is
+    - crates/stream-testkit/bundle/tests/flow_batch_spec.rs::an_upstream_failure_passes_the_batch_as_it_is
     - crates/stream-testkit/bundle/tests/flow_conflate_spec.rs::try_conflate_resumes_or_restarts_after_partial_mutation
     - crates/stream/kernel/tests/quint_replays/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_runs_replay
     - crates/stream/kernel/tests/quint_replays/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_rejects_mutants
@@ -120,6 +130,7 @@ scenarios:
     - expandExhaustsIteratorTest
     - expandPullAndCompleteTest
     - expandWaitsForPullBeforeCompleteTest
+    - expandUpstreamFailureTest
     quint_invariants:
     - expandCompletesWhenExpandedAndUpstreamDone
     quint_actions:
@@ -179,6 +190,26 @@ negative_control_runs:
   conflateAggregateResumeKeepsAggTest:
     ears_ids: [EARS-SRB-004]
     breaks: [resumeKeepsBatch]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
+  batchCostStopTest:
+    ears_ids: [EARS-SRB-006]
+    breaks: [failuresKeepTheirInstance]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
+  batchSeedStopTest:
+    ears_ids: [EARS-SRB-006]
+    breaks: [failuresKeepTheirInstance]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
+  batchAggregateStopFailsTest:
+    ears_ids: [EARS-SRB-006]
+    breaks: [failuresKeepTheirInstance]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
+  batchPendingFlushStopTest:
+    ears_ids: [EARS-SRB-006]
+    breaks: [failuresKeepTheirInstance]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
+  batchUpstreamFailureTest:
+    ears_ids: [EARS-SRB-006]
+    breaks: [failuresKeepTheirInstance]
     mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala

@@ -8097,7 +8097,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt#invariant"
     ],
-    "scope": "The rate-decoupling operators driven on the real GraphInterpreter: buffer with each overflow strategy, batch and conflate, and expand, which replays its iterator while upstream is slower and keeps Pekko's pull and completion order. SubFlow::buffer appends BufferStage to each substream."
+    "scope": "The rate-decoupling operators driven on the real GraphInterpreter: buffer with each overflow strategy, batch and conflate, and expand, which replays its iterator while upstream is slower and keeps Pekko's pull and completion order. SubFlow::buffer appends BufferStage to each substream. Whatever stops the stream, a function of the user or the upstream, the receiver gets the very error that was raised."
   },
   "stream-recover-with-future": {
     "mbt": [

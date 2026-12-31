@@ -1,0 +1,18 @@
+{
+  "issue": 3852,
+  "behavior": "Whatever stops a batch or a conflate, the receiver gets the very error that costFn, seed, aggregate, or the upstream raised, returned or thrown (FlowBatchSpec.scala:125-147,294-326, Ops.scala:1079-1161, GraphStage.scala:2130-2134)",
+  "spec": "crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt",
+  "module": "rate_buffer_ops_contract",
+  "run": "batchPendingFlushStopTest",
+  "replay": "stream-rate-buffer-ops",
+  "evidence": {
+    "operation": "Run BatchStage::try_weighted, weighted, try_conflate_with_seed, and conflate_with_seed on the real GraphInterpreter, and raise a separate error with the same text in costFn, in seed, in aggregate, and in the upstream",
+    "observation": "The error that the receiver got is the instance that was raised at the place that the spec names, and the rest of the state is the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 39 runs, and the invariant holds in 50,000 random walks of 20 steps; no CI run is recorded yet",
+      "reach": "Locally, the replay of the 39 runs passes from the cache and live, at time factors 1 and 3, with returned and with thrown errors; no CI run is recorded yet",
+      "rust": "Locally, the replay stops at each of the 17 defects on the step and the field that it names, five substituted errors among them; no CI run is recorded yet",
+      "before_fix": "The production code already handed on the instance, so no run failed before this change: the assertions were too weak to show it. Locally, with every fail_stage(error) of batch_stage.rs replaced by a fresh error with the same text, the replay stops at BatchPushAggregateFail.reason with Substituted in place of OfAggregate"
+    }
+  }
+}

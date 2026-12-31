@@ -3,8 +3,9 @@
 // spec-version: 0.2.0
 //
 // A receiver controls demand while the sender fills a buffer, builds a batch or supplies an expansion.
+// Whatever stops the stream, the receiver gets the very error that was raised, not a copy and not a wrapper.
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:951-1319
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:951-1319, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:2115-2135
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala:59-208, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala:125-396, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchWeightedSpec.scala:27-48, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala:171-295, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala:146-202
 // Differences: In-place accumulation and typed errors on hosts without the standard library.
 // CAUTION (2026-12-27, #3171): Resume keeps partial mutations because copying every accumulator
@@ -32,12 +33,18 @@ module rate_buffer_ops_contract {
   // fraktor-added: Terminal signals at the outlet.
   type Phase = Running | Completed | Failed
 
+  // The error that the receiver got, by where that instance was raised: nowhere yet, by the operator itself, by
+  // one of the three functions of the user, or by the sender. `Substituted` is an error that none of them raised.
+  // `shouldBe ex` and `subscriber.expectError(ex)` take no other instance.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala:125-326
+  type Reason = NoFailure | OfOperator | OfCost | OfSeed | OfAggregate | OfUpstream | Substituted
+
   // fraktor-added: The four operators share the same sender and receiver observations.
   type State = {
     operator: Operator, overflow: Overflow, strategy: Strategy, phase: Phase,
     bufLen: int, outAvailable: bool, inPulled: bool, upstreamDone: bool,
     batchLeft: int, hasAgg: bool, aggMutated: bool, hasPending: bool, pendingCost: int,
-    expandIterRem: int, expanded: bool,
+    expandIterRem: int, expanded: bool, reason: Reason,
   }
 
   // fraktor-added: Record pre-call budgets, mutation flags and deferred costs for independent postconditions.
@@ -49,7 +56,7 @@ module rate_buffer_ops_contract {
     | BatchPushAggregateFail({ left: int, held: bool, wasMutated: bool, mutated: bool }) | BatchPullPendingFail
     | ConflatePush | ConflatePull | ConflatePushSeedFail
     | ConflatePushAggregateFail({ wasMutated: bool, mutated: bool })
-    | ExpandPush | ExpandPullFromIter | ExpandUpstreamComplete | Idle
+    | ExpandPush | ExpandPullFromIter | ExpandUpstreamComplete | UpstreamFail | Idle
 
   // fraktor-added: The operator and its ports.
   var state: State
@@ -73,13 +80,17 @@ module rate_buffer_ops_contract {
     | Restart => { ...emptyBatch(s), inPulled: true }
   }
 
+  // `failStage(ex)` hands on the exception that it was given. A decider that goes on drops it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1093-1101
+  pure def raised(s: State, reason: Reason): State = if (s.strategy == Stop) { ...s, reason: reason } else s
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1107-1109
   action start(op: Operator, overflow: Overflow, strategy: Strategy): bool = all {
     state' = {
       operator: op, overflow: overflow, strategy: strategy, phase: Running,
       bufLen: 0, outAvailable: false, inPulled: true, upstreamDone: false,
       batchLeft: if (op == Conflate) 1 else BATCH_MAX, hasAgg: false, aggMutated: false, hasPending: false,
-      pendingCost: 0, expandIterRem: 0, expanded: false,
+      pendingCost: 0, expandIterRem: 0, expanded: false, reason: NoFailure,
     },
     lastAction' = Start({ operator: op, overflow: overflow, strategy: strategy }),
   }
@@ -106,6 +117,7 @@ module rate_buffer_ops_contract {
     val rejected = full and state.overflow == Fail
     val queued = if (not(full)) state.bufLen + 1 else if (state.overflow == DropBuffer) 1 else BUFFER_CAP
     state' = { ...state, bufLen: queued, phase: if (rejected) Failed else Running,
+      reason: if (rejected) OfOperator else NoFailure,
       inPulled: not(rejected) and (state.overflow != Backpressure or queued < BUFFER_CAP) },
     lastAction' = BufEnqueue,
   }
@@ -166,21 +178,21 @@ module rate_buffer_ops_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1110-1127
   action batchPushCostFail: bool = all {
     accepting(state, Batch),
-    state' = failed(state),
+    state' = failed(raised(state, OfCost)),
     lastAction' = BatchPushCostFail({ left: state.batchLeft, held: state.hasAgg, wasMutated: state.aggMutated }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
   action batchPushSeedFail: bool = all {
     accepting(state, Batch), not(state.hasAgg),
-    state' = failed(state),
+    state' = failed(raised(state, OfSeed)),
     lastAction' = BatchPushSeedFail,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   action batchPushAggregateFail(mutated: bool): bool = all {
     accepting(state, Batch), state.hasAgg, state.batchLeft >= 1,
-    val updated = if (mutated) { ...state, aggMutated: true } else state
+    val updated = raised(if (mutated) { ...state, aggMutated: true } else state, OfAggregate)
     state' = failed(updated),
     lastAction' = BatchPushAggregateFail({ left: state.batchLeft, held: state.hasAgg,
       wasMutated: state.aggMutated, mutated: mutated }),
@@ -188,22 +200,22 @@ module rate_buffer_ops_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1101
   action batchPullPendingFail: bool = all {
-    state.operator == Batch, state.hasPending,
-    state' = failed(emptyBatch(state)),
+    state.operator == Batch, state.phase == Running, state.hasPending,
+    state' = failed(raised(emptyBatch(state), OfCost)),
     lastAction' = BatchPullPendingFail,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
   action conflatePushSeedFail: bool = all {
     accepting(state, Conflate), not(state.hasAgg),
-    state' = failed(state),
+    state' = failed(raised(state, OfSeed)),
     lastAction' = ConflatePushSeedFail,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   action conflatePushAggregateFail(mutated: bool): bool = all {
     accepting(state, Conflate), state.hasAgg,
-    val updated = if (mutated) { ...state, aggMutated: true } else state
+    val updated = raised(if (mutated) { ...state, aggMutated: true } else state, OfAggregate)
     state' = failed(updated),
     lastAction' = ConflatePushAggregateFail({ wasMutated: state.aggMutated, mutated: mutated }),
   }
@@ -231,6 +243,14 @@ module rate_buffer_ops_contract {
     lastAction' = ExpandUpstreamComplete,
   }
 
+  // No operator of this contract overrides `onUpstreamFailure`, so the decider has no say.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:2130-2134
+  action upstreamFail: bool = all {
+    state.phase == Running, not(state.upstreamDone),
+    state' = { ...state, phase: Failed, inPulled: false, outAvailable: false, reason: OfUpstream },
+    lastAction' = UpstreamFail,
+  }
+
   // fraktor-added: A terminal stream rests.
   action idle: bool = all {
     state.phase != Running, state' = state, lastAction' = Idle,
@@ -246,7 +266,7 @@ module rate_buffer_ops_contract {
       batchPushAggregateFail(false), batchPushAggregateFail(true), batchPullPendingFail,
       conflatePush, conflatePull, conflatePushSeedFail,
       conflatePushAggregateFail(false), conflatePushAggregateFail(true),
-      expandPush, expandPullFromIter, expandUpstreamComplete, idle,
+      expandPush, expandPullFromIter, expandUpstreamComplete, upstreamFail, idle,
     }
   }
 
@@ -313,11 +333,33 @@ module rate_buffer_ops_contract {
     }
   }
 
+  // The receiver gets the error of the step that failed the stream, and none without a failure.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala:125-326
+  val failuresKeepTheirInstance: bool = {
+    val expected = match lastAction {
+      | BufEnqueue => OfOperator
+      | BatchPushCostFail(_) => OfCost
+      | BatchPullPendingFail => OfCost
+      | BatchPushSeedFail => OfSeed
+      | ConflatePushSeedFail => OfSeed
+      | BatchPushAggregateFail(_) => OfAggregate
+      | ConflatePushAggregateFail(_) => OfAggregate
+      | UpstreamFail => OfUpstream
+      | _ => state.reason
+    }
+    and {
+      state.reason == (if (state.phase == Failed) expected else NoFailure),
+      state.reason != Substituted,
+      state.phase == Failed implies state.reason != NoFailure,
+    }
+  }
+
   // fraktor-added: The obligations of all four operators.
   val invariant: bool = and {
     bufferSizeNeverExceedsCap, bufferDirectPassthrough, bufferDrainsBeforeComplete,
     backpressureStopsPullWhenFull, batchPendingBackpressures, batchPreservesPendingOnFlush,
     conflateNeverBackpressures, expandCompletesWhenExpandedAndUpstreamDone, resumeKeepsBatch, failuresRespectStrategy,
+    failuresKeepTheirInstance,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1047
@@ -328,7 +370,7 @@ module rate_buffer_ops_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1017
   run bufferFailsTest = start(Buffer, Fail, Stop)
     .then(bufEnqueue).then(bufEnqueue).then(bufEnqueue)
-    .expect(state.phase == Failed and invariant)
+    .expect(state.phase == Failed and state.reason == OfOperator and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1017
   run bufferDropsHeadTest = start(Buffer, DropHead, Stop)
@@ -388,7 +430,7 @@ module rate_buffer_ops_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   run batchAggregateStopFailsTest = start(Batch, DropHead, Stop)
     .then(batchPushAggregate(1)).then(batchPushAggregateFail(false))
-    .expect(state.phase == Failed and invariant)
+    .expect(state.phase == Failed and state.reason == OfAggregate and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   run conflateAggregateResumeKeepsAggTest = start(Conflate, DropHead, Resume)
@@ -403,27 +445,27 @@ module rate_buffer_ops_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   run conflateAggregateStopTest = start(Conflate, DropHead, Stop)
     .then(conflatePush).then(conflatePushAggregateFail(false))
-    .expect(state.phase == Failed and invariant)
+    .expect(state.phase == Failed and state.reason == OfAggregate and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1101
   run batchPendingFlushStopTest = start(Batch, DropHead, Stop)
     .then(batchPushAggregate(1)).then(batchPushDeferPending(3)).then(batchPullPendingFail)
-    .expect(state.phase == Failed and invariant)
+    .expect(state.phase == Failed and state.reason == OfCost and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1110-1127
   run batchCostStopTest = start(Batch, DropHead, Stop)
     .then(batchPushAggregate(1)).then(batchPushCostFail)
-    .expect(state.phase == Failed and invariant)
+    .expect(state.phase == Failed and state.reason == OfCost and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
   run batchSeedStopTest = start(Batch, DropHead, Stop)
     .then(batchPushSeedFail)
-    .expect(state.phase == Failed and invariant)
+    .expect(state.phase == Failed and state.reason == OfSeed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
   run conflateSeedStopTest = start(Conflate, DropHead, Stop)
     .then(conflatePushSeedFail)
-    .expect(state.phase == Failed and invariant)
+    .expect(state.phase == Failed and state.reason == OfSeed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1101
   run batchPendingFlushResumeTest = start(Batch, DropHead, Resume)
@@ -478,7 +520,7 @@ module rate_buffer_ops_contract {
   // fraktor-added: Batch Stop fails immediately after a partial aggregate mutation.
   run batchAggregateStopKeepsPartialMutationTest = start(Batch, DropHead, Stop)
     .then(batchPushAggregate(1)).then(batchPushAggregateFail(true))
-    .expect(state.phase == Failed and state.aggMutated and invariant)
+    .expect(state.phase == Failed and state.reason == OfAggregate and state.aggMutated and invariant)
 
   // fraktor-added: Conflate Resume retains a partial aggregate mutation until flush.
   run conflateAggregateResumeKeepsPartialMutationTest = start(Conflate, DropHead, Resume)
@@ -493,5 +535,26 @@ module rate_buffer_ops_contract {
   // fraktor-added: Conflate Stop fails immediately after a partial aggregate mutation.
   run conflateAggregateStopKeepsPartialMutationTest = start(Conflate, DropHead, Stop)
     .then(conflatePush).then(conflatePushAggregateFail(true))
-    .expect(state.phase == Failed and state.aggMutated and invariant)
+    .expect(state.phase == Failed and state.reason == OfAggregate and state.aggMutated and invariant)
+
+  // The decider that goes on is not asked about a failure of the sender, and what the batch holds is lost.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:2130-2134
+  run batchUpstreamFailureTest = start(Batch, DropHead, Resume)
+    .then(batchPushAggregate(1)).then(batchPushDeferPending(3)).then(upstreamFail).then(idle)
+    .expect(state.phase == Failed and state.reason == OfUpstream and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:2130-2134
+  run conflateUpstreamFailureTest = start(Conflate, DropHead, Restart)
+    .then(conflatePush).then(upstreamFail)
+    .expect(state.phase == Failed and state.reason == OfUpstream and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:2130-2134
+  run bufferUpstreamFailureTest = start(Buffer, Backpressure, Stop)
+    .then(bufEnqueue).then(upstreamFail)
+    .expect(state.phase == Failed and state.reason == OfUpstream and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:2130-2134
+  run expandUpstreamFailureTest = start(Expand, DropHead, Stop)
+    .then(expandPush).then(upstreamFail)
+    .expect(state.phase == Failed and state.reason == OfUpstream and invariant)
 }
