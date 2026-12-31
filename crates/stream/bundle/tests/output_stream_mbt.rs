@@ -37,7 +37,7 @@ use std::{
   result,
   sync::Arc,
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor_kernel::kernel::{actor::actor_system::ActorSystem, bytes::byte_string::ByteString};
@@ -59,18 +59,22 @@ const SEED: &str = "0x739";
 const ARRAY: [u8; 3] = [1, 2, 3];
 /// How long a write waits for a permit. It is also the time that the stream has to accept a chunk.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long a write has been waiting for a permit when the receiver cancels.
+const BLOCKED: Duration = Duration::from_millis(200);
 
 /// The runs of the contract, each with its number of states.
-const RUNS: [(&str, usize); 5] = [
+const RUNS: [(&str, usize); 7] = [
   ("emptyArrayTakesNoPermitTest", 6),
   ("emptyRangeTakesThePermitTest", 6),
   ("rangeIsCutAtTheEndOfTheArrayTest", 7),
   ("emptyRangeIsDrainedBehindCloseTest", 6),
   ("onlyAnEmptyArrayIsLeftOutAfterTheEndTest", 6),
+  ("cancelDoesNotEndTheWaitTest", 6),
+  ("writeAfterCancelTakesThePermitTest", 6),
 ];
 
 /// The runs with a broken rule, each with the place where the `OutputStream` first differs.
-const MUTANTS: [(&str, &str); 4] = [
+const MUTANTS: [(&str, &str); 6] = [
   ("mutantEmptyRangeIsLeftOutTest", "step 2 MutantEmptyRangeIsLeftOut.answer: expected Returned, got TimedOut"),
   ("mutantEmptyArrayIsSentTest", "step 2 WriteRange.answer: expected TimedOut, got Returned"),
   ("mutantRangeOutsideIsRefusedTest", "step 1 MutantRangeOutsideIsRefused.answer: expected InvalidInput, got Returned"),
@@ -78,6 +82,11 @@ const MUTANTS: [(&str, &str); 4] = [
     "mutantRangeIsNotCutTest",
     "step 2 ReceiverAsks.lastChunk: expected Chunk { first: 2, size: 3 }, got Chunk { first: 2, size: 2 }",
   ),
+  (
+    "mutantCancelFailsTheWaitingWriteTest",
+    "step 2 MutantCancelFailsTheWaitingWrite.answer: expected Failed, got TimedOut",
+  ),
+  ("mutantEndNeedsNoPermitTest", "step 3 MutantEndNeedsNoPermit.answer: expected Failed, got TimedOut"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -123,6 +132,8 @@ impl Chunk {
 #[serde(rename_all = "camelCase")]
 struct Seen {
   answer: Answer,
+  /// The last call lasted at least the write timeout.
+  waited: bool,
   received: usize,
   last_chunk: Chunk,
   completed: bool,
@@ -133,6 +144,7 @@ impl Seen {
   fn difference(&self, seen: &Self) -> Option<String> {
     let fields = [
       ("answer", format!("{:?}", self.answer), format!("{:?}", seen.answer)),
+      ("waited", self.waited.to_string(), seen.waited.to_string()),
       ("received", self.received.to_string(), seen.received.to_string()),
       ("lastChunk", format!("{:?}", self.last_chunk), format!("{:?}", seen.last_chunk)),
       ("completed", self.completed.to_string(), seen.completed.to_string()),
@@ -162,15 +174,29 @@ impl Stream {
       .expect("the stream runs");
     system.run_until_idle();
     receiver.expect_subscription();
-    let seen = Seen { answer: Answer::NoCall, received: 0, last_chunk: Chunk::default(), completed: false };
+    let seen =
+      Seen { answer: Answer::NoCall, waited: false, received: 0, last_chunk: Chunk::default(), completed: false };
     Self { system, materializer, writer, receiver, seen }
   }
 
   /// Makes a call that may block, and lets the stream run until the call has returned.
   fn call(&mut self, call: impl FnOnce(&mut OutputStream) -> io::Result<()> + Send) {
-    let Self { system, writer, .. } = self;
-    let result = thread::scope(|scope| {
-      let calling = scope.spawn(move || call(writer));
+    self.call_while(call, |_| {});
+  }
+
+  /// Makes a call that may block. `meanwhile` runs beside it, and then the stream until the call has returned.
+  fn call_while(
+    &mut self,
+    call: impl FnOnce(&mut OutputStream) -> io::Result<()> + Send,
+    meanwhile: impl FnOnce(&TestSubscriber<ByteString>),
+  ) {
+    let Self { system, writer, receiver, .. } = self;
+    let (result, lasted) = thread::scope(|scope| {
+      let calling = scope.spawn(move || {
+        let start = Instant::now();
+        (call(writer), start.elapsed())
+      });
+      meanwhile(receiver);
       while !calling.is_finished() {
         system.run_until_idle();
         thread::sleep(TestTime::dilated(Duration::from_millis(1)));
@@ -178,6 +204,7 @@ impl Stream {
       calling.join().expect("the call returns")
     });
     self.seen.answer = Answer::of(&result);
+    self.seen.waited = lasted >= TestTime::dilated(WRITE_TIMEOUT);
   }
 
   /// Performs `action`. A broken action makes the call that the rule it breaks is about.
@@ -187,7 +214,11 @@ impl Stream {
         let (off, len) = (pick(step, "off"), pick(step, "len"));
         self.call(|writer| writer.write_range(&[], off, len));
       },
-      | "WriteRange" | "MutantEmptyRangeIsLeftOut" | "MutantRangeOutsideIsRefused" | "MutantRangeIsNotCut" => {
+      | "WriteRange"
+      | "MutantEmptyRangeIsLeftOut"
+      | "MutantRangeOutsideIsRefused"
+      | "MutantRangeIsNotCut"
+      | "MutantEndNeedsNoPermit" => {
         let (off, len) = (pick(step, "off"), pick(step, "len"));
         self.call(|writer| writer.write_range(&ARRAY, off, len));
       },
@@ -195,12 +226,31 @@ impl Stream {
       | "Close" => self.call(OutputStream::close),
       | "ReceiverAsks" => {
         self.receiver.request(1);
-        self.seen.answer = Answer::NoCall;
+        self.no_call();
+      },
+      | "ReceiverCancels" => {
+        self.receiver.cancel();
+        self.no_call();
+      },
+      | "ReceiverCancelsDuringWrite" | "MutantCancelFailsTheWaitingWrite" => {
+        let (off, len) = (pick(step, "off"), pick(step, "len"));
+        self.call_while(
+          |writer| writer.write_range(&ARRAY, off, len),
+          |receiver| {
+            thread::sleep(TestTime::dilated(BLOCKED));
+            receiver.cancel();
+          },
+        );
       },
       | other => panic!("the driver does not know the action `{other}`"),
     }
     self.system.run_until_idle();
     self.look_at_the_receiver();
+  }
+
+  const fn no_call(&mut self) {
+    self.seen.answer = Answer::NoCall;
+    self.seen.waited = false;
   }
 
   fn look_at_the_receiver(&mut self) {

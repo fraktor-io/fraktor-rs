@@ -58,10 +58,12 @@ const RUNS: &[(&str, usize)] = &[
   ("closeOvertakesNoChunkTest", 9),
   ("fullBufferHoldsTheWriterTest", 10),
   ("writeBehindACloseThatDrainsTest", 9),
-  ("writeAfterCompletionFailsTest", 5),
+  ("writeAfterCompletionFailsTest", 7),
   ("writeAfterCancellationFailsTest", 7),
-  ("cancellationFreesTheWriterTest", 6),
-  ("stopFreesTheWriterTest", 6),
+  ("cancellationLeavesTheWriterWaitingTest", 7),
+  ("stopLeavesTheWriterWaitingTest", 7),
+  ("writeToAFullBufferAfterTheEndTimesOutTest", 10),
+  ("writerThatGaveUpTakesNoPermitTest", 10),
   ("stopDuringTheDrainTest", 7),
   ("stopFailsACloseOnItsWayTest", 4),
 ];
@@ -94,12 +96,43 @@ const MUTANTS: &[Mutant<'_>] = &[
     violates: ("permitsAreConserved", "stageTakesChunk"),
     diverges: "fullBufferHoldsTheWriterTest step 6 ReceiverAsks.waiting: expected true, got false",
   },
+  // The defect of #3843, twice: the end of the stage answers a writer that has no permit.
   Mutant {
-    name: "BugStopLeavesTheWriter",
-    run: "stopFreesTheWriterTest",
-    edits: &[("waiting: false,\n      closeCall: if", "waiting: s.seen.waiting,\n      closeCall: if")],
-    violates: ("writerWaitsOnlyForAPermit", "receiverLeaves"),
-    diverges: "stopFreesTheWriterTest step 5 StageStops.waiting: expected true, got false",
+    name: "BugCancellationFreesTheWriter",
+    run: "cancellationLeavesTheWriterWaitingTest",
+    edits: &[
+      (
+        "refused: s.seen.refused + s.sent + s.sentAfterClose,\n",
+        "refused: s.seen.refused + s.sent + s.sentAfterClose + (if (s.seen.waiting) 1 else 0),\n      waiting: \
+         false,\n",
+      ),
+      // The writer waits no longer then, and cannot give up.
+      (
+        "    .expect(state.seen.accepted == 1 and state.seen.refused == 1 and state.seen.waiting and invariant)\n    \
+         .then(writerTimesOut)\n",
+        "",
+      ),
+    ],
+    violates: ("permitsAreConserved", "receiverLeaves"),
+    diverges: "cancellationLeavesTheWriterWaitingTest step 5 ReceiverLeaves.refused: expected 2, got 1",
+  },
+  Mutant {
+    name: "BugTheEndNeedsNoPermit",
+    run: "writeToAFullBufferAfterTheEndTimesOutTest",
+    edits: &[
+      (
+        "    if (s.permits == 0) { ...counted, seen: { ...s.seen, waiting: true } }\n",
+        "    if (s.over) { ...counted, seen: { ...s.seen, refused: s.seen.refused + 1 } }\n    else if (s.permits == 0) { \
+         ...counted, seen: { ...s.seen, waiting: true } }\n",
+      ),
+      (
+        "    .then(writerTimesOut).then(writerWrites).then(writerTimesOut)\n    .expect(state.seen.refused == 0 and \
+         state.seen.timedOut == 2 and invariant)",
+        "",
+      ),
+    ],
+    violates: ("permitsAreConserved", "writerWrites"),
+    diverges: "writeToAFullBufferAfterTheEndTimesOutTest step 6 WriterWrites.refused: expected 1, got 0",
   },
   Mutant {
     name: "BugDropsAChunkBehindClose",
@@ -119,7 +152,7 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugForgetsAChunkOnItsWay",
     run: "stopFailsACloseOnItsWayTest",
-    edits: &[("refused: s.seen.refused + s.sent + s.sentAfterClose +", "refused: s.seen.refused +")],
+    edits: &[("refused: s.seen.refused + s.sent + s.sentAfterClose,", "refused: s.seen.refused,")],
     violates: ("everyWriteIsAnswered", "receiverLeaves"),
     diverges: "stopFailsACloseOnItsWayTest step 3 StageStops.refused: expected 0, got 1",
   },
@@ -127,7 +160,7 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "BugLeavesTheCloserWaiting",
     run: "stopFailsACloseOnItsWayTest",
     edits: &[("closeCall: if (s.seen.closeCall == CloseSent) CloseFailed else s.seen.closeCall", "closeCall: s.seen.closeCall")],
-    violates: ("closeIsAnswered", "receiverLeaves"),
+    violates: ("closeIsAnswered", "stageStops"),
     diverges: r#"stopFailsACloseOnItsWayTest step 3 StageStops.closeCall: expected {"tag":"CloseSent"}, got {"tag":"CloseFailed"}"#,
   },
 ];
@@ -156,6 +189,7 @@ enum ReceiverEnd {
 struct Seen {
   accepted: usize,
   refused: usize,
+  timed_out: usize,
   waiting: bool,
   close_call: CloseCall,
   received: usize,
@@ -202,6 +236,7 @@ struct Bench {
   waiting: bool,
   accepted: usize,
   refused: usize,
+  timed_out: usize,
   sent: Vec<AsyncFeedback>,
   closing: Option<AsyncFeedback>,
   close_call: CloseCall,
@@ -232,6 +267,7 @@ impl Bench {
       waiting: false,
       accepted: 0,
       refused: 0,
+      timed_out: 0,
       sent: Vec::new(),
       closing: None,
       close_call: CloseCall::NotClosed,
@@ -252,9 +288,18 @@ impl Bench {
     }
   }
 
+  /// The write timeout has passed: the writer asks once more, as the blocking `OutputStream` does, and gives up.
+  fn give_up(&mut self) {
+    self.write();
+    if mem::take(&mut self.waiting) {
+      self.timed_out += 1;
+    }
+  }
+
   fn apply(&mut self, action: &str) {
     match action {
       | "WriterWrites" => self.write(),
+      | "WriterTimesOut" => self.give_up(),
       | "WriterCloses" => {
         self.closing = Some(self.writer.close());
         self.close_call = CloseCall::CloseSent;
@@ -304,6 +349,7 @@ impl Bench {
     Seen {
       accepted: self.accepted,
       refused: self.refused,
+      timed_out: self.timed_out,
       waiting: self.waiting,
       close_call: self.close_call,
       received: numbers.len(),
