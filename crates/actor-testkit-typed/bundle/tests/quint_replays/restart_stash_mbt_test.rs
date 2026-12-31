@@ -288,7 +288,7 @@ fn replay<R: Run>(step: &str) -> Walks {
 
 /// The actor follows the walks, which take every action.
 fn matches<R: Run>() {
-  let walks = replay::<R>("step");
+  let walks = replay::<R>("walk");
   assert!(walks.divergences.is_empty(), "the actor diverges at {:?}", walks.divergences);
   let expected = [
     "init",
