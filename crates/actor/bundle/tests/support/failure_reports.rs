@@ -81,6 +81,8 @@ pub(crate) enum Reporter {
   SystemScheduler,
   /// The same, while another task waits that drops a failure as well.
   BusyScheduler,
+  /// The same, for a task that keeps a value whose drop fails like that of the failure.
+  SchedulerOfLoudTask,
   /// A publisher that logs an error of the user.
   PublishedError,
   /// A publisher that logs a warning about an error of the user.
@@ -463,17 +465,19 @@ fn hand_over(system: &mut ActorSystem, log: &Arc<Log>, threads: &Threads, report
       let scheduler = system.downgrade().start_extension_scheduler(settings, "extension", publisher);
       let scheduler = scheduler.expect("it starts");
       assert!(scheduler.is_dedicated(), "the system ticks too seldom");
-      run_on_close(&scheduler, fault);
+      run_on_close(&scheduler, fault, None);
       arm();
       scheduler.close();
     },
-    | Reporter::SystemScheduler | Reporter::BusyScheduler => {
+    | Reporter::SystemScheduler | Reporter::BusyScheduler | Reporter::SchedulerOfLoudTask => {
       let scheduler = system.scheduler();
-      let waiting = (reporter == Reporter::BusyScheduler)
-        .then(|| Fault { panics: fault.panics, dropped: Arc::clone(&fault.dropped) });
-      run_on_close(&*scheduler, fault);
+      let another = || Fault { panics: fault.panics, dropped: Arc::clone(&fault.dropped) };
+      let waiting = (reporter == Reporter::BusyScheduler).then(another);
+      let kept =
+        (reporter == Reporter::SchedulerOfLoudTask).then(|| Fault { panics: fault.panics, dropped: Arc::default() });
+      run_on_close(&*scheduler, fault, kept);
       if let Some(waiting) = waiting {
-        run_on_close(&*scheduler, waiting);
+        run_on_close(&*scheduler, waiting, None);
       }
       arm();
       scheduler.close();
@@ -538,10 +542,13 @@ fn hand_over(system: &mut ActorSystem, log: &Arc<Log>, threads: &Threads, report
   }
 }
 
-/// Gives `scheduler` a task that fails with `fault` as the scheduler closes.
-fn run_on_close(scheduler: &dyn Scheduler, fault: Fault) {
+/// Gives `scheduler` a task that keeps `kept` and fails with `fault` as the scheduler closes.
+fn run_on_close(scheduler: &dyn Scheduler, fault: Fault, kept: Option<Fault>) {
   let fault = Mutex::new(Some(fault));
-  let task = move || panic_any(fault.lock().expect("one reader").take().expect("one failure"));
+  let task = move || {
+    let _kept = &kept;
+    panic_any(fault.lock().expect("one reader").take().expect("one failure"))
+  };
   let task = Arc::new(FnSchedulerTask::run_on_close(task));
   scheduler.schedule_once(NEVER, task, Arc::new(InlineTaskExecutor::new())).expect("it is open");
 }

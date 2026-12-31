@@ -167,6 +167,13 @@ fn a_scheduler_with_another_task() {
   assert_reports("a_scheduler_with_another_task", Reporter::BusyScheduler, &expected);
 }
 
+/// The task drops behind its run and before the log is asked, while the failure waits for the log.
+#[test]
+fn a_scheduler_with_a_task_that_panics_as_it_drops() {
+  let expected = [(Handler::Quiet, shown(1, 1, Raised::NoPanic)), (Handler::Sink, shown(1, 1, Raised::ByHandler))];
+  assert_reports("a_scheduler_with_a_task_that_panics_as_it_drops", Reporter::SchedulerOfLoudTask, &expected);
+}
+
 #[test]
 fn a_thread_of_the_system() {
   assert_reports("a_thread_of_the_system", Reporter::ThreadOfSystem, &FILTER_AND_STREAM);
