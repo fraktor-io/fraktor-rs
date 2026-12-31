@@ -47,3 +47,12 @@ import ItfCache
 #print axioms itf_cache_domain.MutantEntry.values_invariant
 #print axioms itf_cache_domain.MutantEntry.marks_mutant_at_spec
 #print axioms itf_cache_domain.MutantEntry.loop_scans
+#print axioms itf_cache_domain.Layout.placement_verdict_iff
+#print axioms itf_cache_domain.Layout.owner_unique
+#print axioms itf_cache_domain.Layout.layout_verdict_iff
+#print axioms itf_cache_domain.Layout.layout_valid_iff
+#print axioms itf_cache_domain.Layout.documented_placements
+#print axioms itf_cache_domain.Layout.is_directory_at_spec
+#print axioms itf_cache_domain.Layout.append_prefix_iff
+#print axioms itf_cache_domain.Layout.slash_prefix_iff
+#print axioms itf_cache_domain.Layout.values_trace_root

@@ -662,6 +662,21 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(1),
     group:  Group::Tools,
+    step:   "ITF cache layout MBT",
+    args:   &[
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "workflow-verify",
+      "--test",
+      "itf_cache_layout_mbt",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "ITF cache mutant guard MBT",
     args:   &[
       "--locked",
