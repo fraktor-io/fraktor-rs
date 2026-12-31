@@ -47,7 +47,7 @@ pub use cause_read_busy::CauseReadBusy;
 pub use death_pact_error::DeathPactError;
 pub(crate) use describing_catcher::DescribingCatcher;
 pub use directive::Directive;
-pub(crate) use error_cause::ErrorCause;
+pub(crate) use error_cause::{ErrorCause, HeldValue};
 pub(crate) use failure_cause::CauseLink;
 pub use failure_cause::FailureCause;
 pub use failure_descriptions::FailureDescriptions;

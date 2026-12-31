@@ -321,12 +321,32 @@ fn an_error_and_its_cause_are_dropped_one_by_one_by_the_restarted_child() {
   });
 }
 
-/// The event of a failure holds the error and its cause. Its last holder drops it as a whole.
+/// The panic of the cause is the first one when the error above it drops without one.
+#[test]
+fn a_cause_that_panics_alone_in_a_handled_error_is_published() {
+  in_a_child_process("a_cause_that_panics_alone_in_a_handled_error_is_published", |handling| {
+    handling.handle(Kind::Caused);
+    assert_dropped(handling, 1, Source::Target);
+    assert_eq!((handling.handled(), handling.decisions()), (1, 0), "the drop is no failure of the actor");
+    assert_goes_on(handling);
+  });
+}
+
+#[test]
+fn a_cause_that_panics_alone_in_an_event_stays_inside() {
+  in_a_child_process("a_cause_that_panics_alone_in_an_event_stays_inside", |handling| {
+    handling.hear_nested(true);
+    assert_eq!((handling.dropped(), handling.errors(), handling.source()), (1, 0, Source::Nobody));
+    assert_eq!((handling.decisions(), handling.logged()), (1, 1), "no drop is a failure of the subscriber");
+  });
+}
+
+/// The event of a failure holds the error and its cause, and keeps the panic of each inside (#3944).
 #[test]
 fn a_subscriber_that_drops_an_error_with_its_cause_goes_on() {
   in_a_child_process("a_subscriber_that_drops_an_error_with_its_cause_goes_on", |handling| {
-    handling.hear_nested();
-    assert_eq!((handling.dropped(), handling.errors(), handling.source()), (2, 1, Source::Listener));
+    handling.hear_nested(false);
+    assert_eq!((handling.dropped(), handling.errors(), handling.source()), (2, 0, Source::Nobody));
     assert_eq!((handling.decisions(), handling.logged()), (1, 1), "no drop is a failure of the subscriber");
   });
 }
@@ -432,15 +452,17 @@ enum Act {
   RestartKeeper(usize),
   RecoverChild(usize),
   EndNested(Cleanup, bool),
-  HearNested,
+  /// Whether the cause panics alone.
+  HearNested(bool),
   FailHook(Hook),
 }
 
 impl Act {
-  const ALL: [Self; 36] = [
+  const ALL: [Self; 38] = [
     Self::Handle(Kind::Told),
     Self::Handle(Kind::Selected),
     Self::Handle(Kind::Identified),
+    Self::Handle(Kind::Caused),
     Self::Answer,
     Self::Fail(Failing::Returned),
     Self::Fail(Failing::Panicked),
@@ -471,7 +493,8 @@ impl Act {
     Self::EndNested(Cleanup::KeeperRestarts, true),
     Self::EndNested(Cleanup::ChildRecovers, false),
     Self::EndNested(Cleanup::ChildRecovers, true),
-    Self::HearNested,
+    Self::HearNested(false),
+    Self::HearNested(true),
     Self::FailHook(Hook::PreRestart),
     Self::FailHook(Hook::PostStop),
   ];
@@ -512,7 +535,7 @@ impl HandlingDriver {
       | Act::RestartKeeper(restarts) => handling.restart_keeper(restarts),
       | Act::RecoverChild(restarts) => handling.recover_child(restarts),
       | Act::EndNested(cleanup, is_logged) => handling.end_nested(cleanup, is_logged),
-      | Act::HearNested => handling.hear_nested(),
+      | Act::HearNested(is_cause_alone) => handling.hear_nested(is_cause_alone),
       | Act::FailHook(hook) => handling.fail_hook(hook),
     }
     self.acts.borrow_mut().insert((act, self.keeps_failed));
@@ -539,7 +562,9 @@ fn act_of_mutant(action: &str) -> Option<Act> {
     | "mutantRecoveredErrorsShareCatcher" => Act::RecoverChild(1),
     | "mutantNestedErrorsShareCatcher" => Act::EndNested(Cleanup::GuardianDecides, false),
     | "mutantKeptNestedErrorsShareCatcher" => Act::EndNested(Cleanup::KeeperStops, true),
-    | "mutantHeardErrorsShareDrop" => Act::HearNested,
+    | "mutantHeardErrorsShareDrop" => Act::HearNested(false),
+    | "mutantHeardPanicGoesOn" => Act::HearNested(true),
+    | "mutantCauseIsHushed" => Act::Handle(Kind::Caused),
     | "mutantHookErrorsEscape" => Act::FailHook(Hook::PostStop),
     | "mutantPanicPassesForDrop" => Act::Fail(Failing::Panicked),
     | "mutantResumedEscapes" | "mutantFailedMessageStays" => Act::Answer,
@@ -577,7 +602,7 @@ impl ReplayDriver for HandlingDriver {
       | "restartKeeper" => self.act(Act::RestartKeeper(pick(step, "restarts")?)),
       | "recoverChild" => self.act(Act::RecoverChild(pick(step, "restarts")?)),
       | "endNested" => self.act(Act::EndNested(pick(step, "cleanup")?, pick(step, "isLogged")?)),
-      | "hearNested" => self.act(Act::HearNested),
+      | "hearNested" => self.act(Act::HearNested(pick(step, "isCauseAlone")?)),
       | "failHook" => self.act(Act::FailHook(pick(step, "hook")?)),
       | mutant => {
         let act = act_of_mutant(mutant).ok_or_else(|| io::Error::other(format!("unexpected action `{mutant}`")))?;
@@ -675,10 +700,11 @@ fn differences_of_first(mutant: &str) -> Vec<ExpectedDiff> {
     },
     | "NestedErrorsShareCatcher" => vec![("errors", "0", "2"), ("source", "Nobody", "Guardian"), SYSTEM_ENDS],
     | "KeptNestedErrorsShareCatcher" => vec![("errors", "0", "2"), ("source", "Nobody", "Keeper"), SYSTEM_ENDS],
-    | "HeardErrorsShareDrop" => escape_from("Listener"),
+    | "HeardErrorsShareDrop" => vec![SYSTEM_ENDS],
     | "HookErrorsEscape" => vec![("errors", "0", "2"), ("source", "Nobody", "Child"), SYSTEM_ENDS],
     | "DropFailsActor" | "LeavingErrorIsDecided" => vec![("decisions", "1", "0")],
-    | "DropIsSilent" => vec![SILENT, ("source", "Nobody", "Target")],
+    | "DropIsSilent" | "CauseIsHushed" => vec![SILENT, ("source", "Nobody", "Target")],
+    | "HeardPanicGoesOn" => vec![("errors", "1", "0"), ("source", "Listener", "Nobody")],
     | "PanicPassesForDrop" => {
       vec![("dropped", "1", "0"), ("errors", "1", "0"), ("source", "Target", "Nobody"), ("decisions", "0", "1")]
     },
@@ -724,6 +750,8 @@ fn rejects_each_mutant(mode: ReplayMode) {
     "HookErrorsEscape",
     "DropFailsActor",
     "DropIsSilent",
+    "CauseIsHushed",
+    "HeardPanicGoesOn",
     "PanicPassesForDrop",
     "LeavingErrorIsDecided",
   ] {

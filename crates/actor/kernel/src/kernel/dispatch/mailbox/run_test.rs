@@ -408,6 +408,7 @@ mod unwind {
   use crate::kernel::dispatch::RunLimits;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::dispatch::Throughput;
+  use crate::kernel::execution_host::DropBoth;
   use crate::kernel::executor::FunctionBoundary;
   use crate::kernel::message::Envelope;
   use crate::kernel::message::Message;
@@ -445,7 +446,7 @@ mod unwind {
         | SystemMessage::Resume { cause: Some(cause) } => {
           assert_eq!(cause.cause_name, "MailboxTail");
           assert_eq!(cause.cause_type, "&str");
-          assert_eq!(cause.message, "second old");
+          assert_eq!(cause.message(), Some("second old"));
           self.system_seen.push("second old");
         },
         | SystemMessage::Suspend => self.system_seen.push("new"),
@@ -565,8 +566,8 @@ mod unwind {
     let cause = RestartCause {
       cause_name: "MailboxTail",
       cause_type: "&str",
-      message: "second old".into(),
-      cause_payload: None,
+      message: Some("second old".into()),
+      causes: DropBoth::new(None, None),
       actor_path: None,
     };
     for cause in [None, Some(cause)] {

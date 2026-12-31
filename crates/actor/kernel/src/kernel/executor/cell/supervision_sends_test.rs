@@ -26,6 +26,7 @@ use crate::kernel::{
   actor::actor_path::{ActorPath, RootActorPath},
   actor::actor_ref::{next_actor_ref, ActorRef},
   dispatch::{RestartCause, SystemMessage},
+  execution_host::DropBoth,
   executor::FunctionBoundary,
 };
 use fraktor_actor_domain::actor::Address;
@@ -40,8 +41,8 @@ fn cause(text: &str) -> RestartCause {
   RestartCause {
     cause_name: "Supervision",
     cause_type: "&str",
-    message: String::from(text).into(),
-    cause_payload: None,
+    message: Some(String::from(text)),
+    causes: DropBoth::new(None, None),
     actor_path: None,
   }
 }
@@ -59,7 +60,7 @@ fn named(
       match message {
         | SystemMessage::Suspend => (name, "Suspend", None),
         | SystemMessage::Resume { cause } => {
-          (name, "Resume", cause.map(|cause| cause.message.text().unwrap_or_default().to_string()))
+          (name, "Resume", cause.map(|cause| cause.message().unwrap_or_default().to_string()))
         },
         | other => panic!("a supervision decision sent {other:?}"),
       }

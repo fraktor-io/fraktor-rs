@@ -306,10 +306,9 @@ fn stopping_a_parent_drops_its_replaced_restart_wait_reason_outside_the_executor
       cause_name: "RuntimeException",
       message: Some(String::from("boom")),
       cause_type: any::type_name::<Box<dyn any::Any + Send>>(),
-      cause_payload: Some(cause),
+      causes: DropBoth::new(Some(cause), None),
       original_actor: None,
       initialization_path: None,
-      restart_cause: None,
       escalation: false,
     };
     let cause = RestartCause::of(&failure);

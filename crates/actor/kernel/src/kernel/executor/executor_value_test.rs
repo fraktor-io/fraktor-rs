@@ -3393,6 +3393,7 @@ mod stage4a {
   use crate::kernel::actor::supervision::FailureCause;
   use crate::kernel::actor::supervision::FailureKind;
   use crate::kernel::dispatch::calling_thread::ManualExecutor;
+  use crate::kernel::execution_host::DropBoth;
   use alloc::boxed::Box;
   use alloc::vec;
   use core::mem;
@@ -5436,7 +5437,7 @@ mod stage4a {
     let causes = resumes_of(&executor, &x);
     let [Some(cause)] = causes.as_slice() else { panic!("the perpetrator `x` needs one caused Resume: {causes:?}") };
     assert_eq!(cause.cause_name, core::any::type_name::<&str>());
-    assert_eq!(cause.message, "the decider fails");
+    assert_eq!(cause.message(), Some("the decider fails"));
     let causes = resumes_of(&executor, &y);
     assert!(matches!(causes.as_slice(), [None]), "`y` must receive one causeless Resume: {causes:?}");
   }
@@ -5490,7 +5491,7 @@ mod stage4a {
     }
     assert_eq!(recorded.len(), 5, "Resume must keep the nonfatal instances: {recorded:?}");
     assert_eq!(with_cause.cause_name, core::any::type_name::<&str>());
-    assert_eq!(with_cause.message, "direct parent's own failure");
+    assert_eq!(with_cause.message(), Some("direct parent's own failure"));
   }
 
   struct CascadingRestartFailures {
@@ -5947,9 +5948,9 @@ mod stage4a {
       })
       .collect();
     let [initial, middle, last] = causes.as_slice() else { panic!("expected three restart causes: {causes:?}") };
-    assert_eq!(initial.message, "initial receive failure");
-    assert_eq!(middle.message, "instance 2 hook failure");
-    assert_eq!(last.message, "instance 3 hook failure");
+    assert_eq!(initial.message(), Some("initial receive failure"));
+    assert_eq!(middle.message(), Some("instance 2 hook failure"));
+    assert_eq!(last.message(), Some("instance 3 hook failure"));
     let last_cause = format!("{last:?}");
     let prior = last_cause.find("instance 2 hook failure");
     let original = last_cause.find("initial receive failure");
@@ -6112,8 +6113,8 @@ mod stage4a {
     let synthetic_cause = super::RestartCause {
       cause_name: "RuntimeException",
       cause_type: "RuntimeException",
-      message: String::from("synthetic resume during termination").into(),
-      cause_payload: None,
+      message: Some(String::from("synthetic resume during termination")),
+      causes: DropBoth::new(None, None),
       actor_path: None,
     };
     assert!(
@@ -6274,9 +6275,8 @@ mod stage4a {
       cause_name: "RuntimeException",
       message: Some(String::from("child failed during parent shutdown")),
       cause_type: "RuntimeException",
-      cause_payload: None,
+      causes: DropBoth::new(None, None),
       initialization_path: None,
-      restart_cause: None,
       escalation: false,
     };
     // While suspended in termination wait, Failed(c1) is stashed; a causeless
@@ -7711,6 +7711,7 @@ mod closed_mailbox_system_messages {
   use crate::kernel::actor::dispatch_settings::PushTimeout;
   use crate::kernel::actor::supervision::ActorError;
   use crate::kernel::dispatch::calling_thread::ManualExecutor;
+  use crate::kernel::execution_host::DropBoth;
   use alloc::boxed::Box;
   use alloc::format;
   use core::any;
@@ -8052,8 +8053,8 @@ mod closed_mailbox_system_messages {
     RestartCause {
       cause_name: "ClosedMailbox",
       cause_type: "&str",
-      message: id.into(),
-      cause_payload: None,
+      message: Some(id.into()),
+      causes: DropBoth::new(None, None),
       actor_path: None,
     }
   }
@@ -8122,14 +8123,14 @@ mod closed_mailbox_system_messages {
         | SystemMessage::Resume { cause: Some(cause) } => {
           assert_eq!(cause.cause_name, "ClosedMailbox");
           assert_eq!(cause.cause_type, "&str");
-          assert_eq!(cause.message, "R2");
+          assert_eq!(cause.message(), Some("R2"));
           "R2"
         },
         | SystemMessage::Terminate => "T2",
         | SystemMessage::Recreate { cause } => {
           assert_eq!(cause.cause_name, "ClosedMailbox");
           assert_eq!(cause.cause_type, "&str");
-          match cause.message.text().unwrap_or_default() {
+          match cause.message().unwrap_or_default() {
             | "C" => "C",
             | "afterRun" => "afterRun",
             | other => panic!("unexpected Recreate cause: {other}"),
@@ -8412,10 +8413,9 @@ mod closed_mailbox_system_messages {
         cause_name: "RuntimeException",
         message: Some("stashed failure".into()),
         cause_type: "&str",
-        cause_payload: None,
+        causes: DropBoth::new(None, None),
         original_actor: None,
         initialization_path: None,
-        restart_cause: None,
         escalation: false,
       })),
     );

@@ -22,7 +22,6 @@
 
 pub(crate) mod balancing_dispatcher;
 pub(crate) mod calling_thread;
-mod cause_message;
 mod cause_origin;
 mod dispatch_failure_reporting;
 mod dispatcher_config;
@@ -43,7 +42,6 @@ pub mod thread_pool_builder;
 mod throughput;
 mod throughput_deadline;
 
-pub(crate) use cause_message::CauseMessage;
 pub(crate) use cause_origin::CauseOrigin;
 pub use dispatch_failure_reporting::DispatchFailureReporting;
 pub use dispatcher_config::DispatcherConfig;

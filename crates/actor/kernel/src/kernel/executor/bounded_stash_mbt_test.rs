@@ -50,6 +50,7 @@ use crate::kernel::dispatch::Failure;
 use crate::kernel::dispatch::RestartCause;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::event::EventClass;
+use crate::kernel::execution_host::DropBoth;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::assert_all_rejected;
 use crate::kernel::tests::assert_rejects_mutants;
@@ -344,10 +345,9 @@ impl BoundedStashDriver {
       cause_name: "Exception",
       message: None,
       cause_type: "Exception",
-      cause_payload: None,
+      causes: DropBoth::new(None, None),
       original_actor: None,
       initialization_path: None,
-      restart_cause: None,
       escalation: false,
     });
     self.executor.system_invoke(&mut cell, &mailbox, SystemMessage::Suspend);
