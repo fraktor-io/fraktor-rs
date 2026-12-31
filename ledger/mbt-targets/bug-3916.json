@@ -1,18 +1,18 @@
 {
   "issue": 3916,
-  "behavior": "A typed timer key whose Eq uses the timers of the same actor gets an answer. Starting, cancelling, asking for a timer and taking its message compare the keys with no lock held, as the immutable Map of Pekko does (TimerSchedulerImpl.scala:112-187)",
+  "behavior": "A typed timer key whose Eq uses the timers of the same actor gets an answer, and what Eq changes is kept or lost as in Pekko. Every lookup goes by an immutable map, and `timers -= key` and `updated` write back the map that they were called on, so a change that Eq makes meanwhile is lost (TimerSchedulerImpl.scala:112-187)",
   "spec": "crates/actor-typed/kernel/specs/boundary/typed_timer_key_reentrancy_boundary.qnt",
   "module": "typed_timer_key_reentrancy_boundary",
   "run": "reentrantCallsReturnTest",
   "replay": "typed-timer-key-reentrancy",
   "evidence": {
     "operation": "Let an actor on a thread pool start, cancel and ask for timers under two keys. While Eq of a key runs, let it start, cancel and ask for timers itself, or let the timers come due",
-    "observation": "Every call that Eq makes returns, one timer is left under each key, the message of an ended timer is not heard, and the question gets the answer of the moment it was asked",
+    "observation": "Every call that Eq makes returns. The map has the timers that the last write put back, a timer that was lost from it sends a message that is discarded, a cancelled timer that came back stays active and sends none, and the question gets the answer of the moment it was asked",
     "pending": {
-      "quint": "Locally, quint test passes the 12 runs, four of them for the broken steps, and the invariant holds in 20,000 random walks of 14 steps; no CI run is recorded yet",
-      "reach": "Locally, typed_timer_key_reentrancy_matches_quint_spec passes live and from the cache, at time factors 1 and 3, and its walks take each of the 15 actions; no CI run is recorded yet",
-      "rust": "Locally, typed_timer_key_reentrancy_rejects_each_mutant names the step, the action and the state of the spec and of the system for each control. mutantReentrantCallHangs is the process before the fix. mutantStartKeepsInnerTimer and mutantCancelKeepsInnerTimer look at the old timers only, and mutantAnswerSeesInnerCalls answers for the timers that Eq left; no CI run is recorded yet",
-      "before_fix": "Locally, with the product code before the fix, the replay parts at the first call that Eq makes, where the spec is Comparing and the system Hangs, the timers agree with mutantReentrantCallHangs, and ten of the eleven tests of typed_timer_key_reentrancy_test.rs fail; no CI run is recorded"
+      "quint": "Locally, quint test passes the 11 runs, four of them for the broken steps, and the invariant holds in 20,000 random walks of 14 steps; no CI run is recorded yet",
+      "reach": "Locally, typed_timer_key_reentrancy_matches_quint_spec passes live and from the cache, at time factors 1 and 3. Its random walks take each of the 15 actions, and two fixed walks go through a change by Eq in `updated` and in `timers -= key` for a start, a cancel and a taken message; no CI run is recorded yet",
+      "rust": "Locally, typed_timer_key_reentrancy_rejects_each_mutant names the step, the action and the state of the spec and of the system for each control. mutantReentrantCallHangs is the process before the first fix. mutantFinishReadsTheMapOfNow lets `updated` and `timers -= key` keep what Eq changed, and lets a question answer for the timers that Eq left; no CI run is recorded yet",
+      "before_fix": "Locally, with the timers before the first fix, Eq hangs as soon as it uses the timers inside a comparison, so the first start with a comparison ends the replay, and 14 of the first 15 tests of typed_timer_key_reentrancy_test.rs fail. With the timers of the first fix, which looked a key up once per call, the replay parts at `finish`, where the spec goes on to the next lookup and the system rests, and the four tests of a change by Eq in `updated` or in `timers -= key` fail; no CI run is recorded"
     }
   }
 }

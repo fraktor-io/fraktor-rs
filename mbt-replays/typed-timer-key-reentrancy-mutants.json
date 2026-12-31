@@ -6,8 +6,7 @@
   "role": "negative",
   "mode": "quint-connect",
   "target_files": [
-    "crates/actor-typed/kernel/src/internal/timer/actor/key_claim.rs",
-    "crates/actor-typed/kernel/src/internal/timer/actor/table.rs",
+    "crates/actor-typed/kernel/src/internal/timer/actor/timer_map.rs",
     "crates/actor-typed/kernel/src/internal/timer/actor/timers.rs"
   ],
   "package": "fraktor-testkit-typed",

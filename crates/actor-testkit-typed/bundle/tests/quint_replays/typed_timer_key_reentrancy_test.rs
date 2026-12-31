@@ -24,7 +24,7 @@ use std::{
   hash::{Hash, Hasher},
   panic::{catch_unwind, panic_any, AssertUnwindSafe},
   sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     mpsc, Arc, Mutex, PoisonError,
   },
   thread,
@@ -57,6 +57,16 @@ enum Command {
   /// Uses the timers inside the actor.
   Use(Call, Arc<Caller>),
   Due(&'static str),
+  /// The message of a timer that never comes due.
+  Held(Arc<PanicsWhenDropped>),
+}
+
+struct PanicsWhenDropped;
+
+impl Drop for PanicsWhenDropped {
+  fn drop(&mut self) {
+    panic_any("the drop of a message panics");
+  }
 }
 
 /// What the `Eq` of a key calls. It calls it at every comparison, but not from inside that call.
@@ -147,6 +157,7 @@ impl World {
         match command {
           | Command::Use(call, caller) => call(&timers, &caller),
           | Command::Due(message) => heard.lock().expect("no panic holds the record").push(message),
+          | Command::Held(message) => drop(message),
         }
         Behaviors::same()
       })
@@ -203,6 +214,16 @@ fn start(name: &'static str, message: &'static str) -> Call {
 
 fn cancel(name: &'static str) -> Call {
   Arc::new(move |timers, caller| timers.cancel(key(name, caller)))
+}
+
+/// Makes `call` at the `n`th comparison only.
+fn at_comparison(n: usize, call: Call) -> Call {
+  let comparisons = AtomicUsize::new(0);
+  Arc::new(move |timers, caller| {
+    if comparisons.fetch_add(1, Ordering::SeqCst) + 1 == n {
+      call(timers, caller);
+    }
+  })
 }
 
 fn ask(name: &'static str) -> Call {
@@ -291,8 +312,8 @@ fn the_message_of_an_active_timer_arrives_when_the_eq_of_its_key_uses_the_timers
   assert!(stuck.is_empty(), "the message never arrives when `Eq` calls {stuck:?}");
 }
 
-/// `updated` puts the timer of the outer start in the place of any other one
-/// (`TimerSchedulerImpl.scala:136-137`).
+/// `timers -= timer.key` takes away what the first lookup let in, and `updated` puts the timer of the
+/// outer start there (`TimerSchedulerImpl.scala:112-137,150-153`).
 #[test]
 fn a_start_replaces_the_timer_that_the_eq_of_its_key_starts() {
   let seen = in_time(|| {
@@ -337,18 +358,105 @@ fn a_cancel_that_finds_no_timer_leaves_the_one_that_the_eq_starts() {
   assert_eq!(seen, Some((true, vec!["other", "inner"])), "both timers send their messages");
 }
 
+/// The first lookup writes nothing back, so the second one sees what `Eq` has started.
 #[test]
-fn a_start_keeps_the_timer_of_another_key_that_the_eq_starts() {
+fn a_start_keeps_the_timer_that_the_eq_starts_in_the_first_lookup() {
   let seen = in_time(|| {
     let world = World::new();
     world.tell(start("key", "old"));
     world.run();
-    world.caller.set(Some(start("other", "other")));
+    world.caller.set(Some(at_comparison(1, start("other", "other"))));
     world.tell(start("key", "new"));
     world.run();
     (world.is_active("other"), world.heard_after_an_elapse())
   });
   assert_eq!(seen, Some((true, vec!["other", "new"])), "each key has its own timer");
+}
+
+/// `updated` works on the map that it was called on, and `timers = ...` writes the result back. So the
+/// timer that `Eq` starts there is lost, and its message is of a generation that no key names
+/// (`TimerSchedulerImpl.scala:136-137`).
+#[test]
+fn a_start_loses_the_timer_that_the_eq_starts_in_updated() {
+  let seen = in_time(|| {
+    let world = World::new();
+    world.tell(start("other", "other"));
+    world.run();
+    let started = Arc::new(AtomicBool::new(false));
+    let noted = started.clone();
+    world.caller.set(Some(at_comparison(
+      2,
+      Arc::new(move |timers, caller| {
+        start("third", "third")(timers, caller);
+        noted.store(timers.is_timer_active(key("third", caller)), Ordering::SeqCst);
+      }),
+    )));
+    world.tell(start("key", "new"));
+    world.run();
+    let started = started.load(Ordering::SeqCst);
+    (started, world.is_active("key"), world.is_active("third"), world.heard_after_an_elapse())
+  });
+  assert_eq!(seen, Some((true, true, false, vec!["other", "new"])), "the map of the start is written back");
+}
+
+/// The map that `updated` writes back still has the timer that `Eq` cancelled, but its reservation is
+/// gone (`TimerSchedulerImpl.scala:136-137`).
+#[test]
+fn a_start_brings_the_timer_back_that_the_eq_cancels_in_updated() {
+  let seen = in_time(|| {
+    let world = World::new();
+    world.tell(start("other", "other"));
+    world.run();
+    world.caller.set(Some(at_comparison(2, cancel("other"))));
+    world.tell(start("key", "new"));
+    world.run();
+    (world.heard_after_an_elapse(), world.is_active("other"))
+  });
+  assert_eq!(seen, Some((vec!["new"], true)), "the key names a timer that never comes due");
+}
+
+/// `cancel` finds the timer with two comparisons, and `timers -= timer.key` begins with the third one
+/// (`TimerSchedulerImpl.scala:143-153`).
+#[test]
+fn a_cancel_overwrites_what_the_eq_changes_in_its_second_lookup() {
+  let seen = in_time(|| {
+    let world = World::new();
+    world.tell(start("other", "other"));
+    world.tell(start("key", "old"));
+    world.run();
+    world.caller.set(Some(at_comparison(
+      3,
+      Arc::new(|timers, caller| {
+        cancel("other")(timers, caller);
+        start("third", "third")(timers, caller);
+      }),
+    )));
+    world.tell(cancel("key"));
+    world.run();
+    (world.is_active("key"), world.is_active("third"), world.heard_after_an_elapse(), world.is_active("other"))
+  });
+  assert_eq!(seen, Some((false, false, vec![], true)), "the map of the cancel is written back");
+}
+
+/// The key of a message that a timer has sent is the key of that timer, so only the other key is
+/// compared: once in `timers.get`, and once in `timers -= t.key` (`TimerSchedulerImpl.scala:162-177`).
+#[test]
+fn a_timer_message_overwrites_what_the_eq_changes_in_its_second_lookup() {
+  let seen = in_time(|| {
+    let world = World::new();
+    world.tell(Arc::new(|timers, caller| {
+      let late = DELAY * 4;
+      timers.start_single_timer(key("other", caller), Command::Due("other"), late).expect("the scheduler takes it");
+    }));
+    world.tell(start("key", "message"));
+    world.run();
+    world.caller.set(Some(at_comparison(2, cancel("other"))));
+    world.elapse();
+    world.run();
+    let first = world.heard_after_an_elapse();
+    (first, world.heard_after_an_elapse(), world.is_active("other"))
+  });
+  assert_eq!(seen, Some((vec!["message"], vec!["message"], true)), "the other timer is active and never comes due");
 }
 
 /// The answer is that of the timers when the question was asked, as with `timers.contains`.
@@ -398,4 +506,27 @@ fn a_start_whose_eq_panics_leaves_the_timers_as_they_were() {
     "{} is what the start fails with",
     type_name::<TestError>()
   );
+}
+
+/// The lookup reads the last map that holds the cancelled timers. Pekko leaves them to the garbage
+/// collector, which fails nobody.
+#[test]
+fn an_actor_goes_on_when_the_eq_of_a_key_cancels_timers_whose_messages_panic_when_dropped() {
+  let heard = in_time(|| {
+    let world = World::new();
+    world.tell(start("key", "old"));
+    world.tell(Arc::new(|timers, caller| {
+      let held = Command::Held(Arc::new(PanicsWhenDropped));
+      timers.start_single_timer(key("held", caller), held, DELAY).expect("the scheduler takes the timer");
+    }));
+    world.run();
+    world.caller.set(Some(Arc::new(|timers, _| timers.cancel_all())));
+    world.tell(ask("key"));
+    world.run();
+    world.caller.set(None);
+    world.tell(start("key", "new"));
+    world.run();
+    world.heard_after_an_elapse()
+  });
+  assert_eq!(heard, Some(vec!["new"]), "the actor goes on after the timers are cancelled");
 }

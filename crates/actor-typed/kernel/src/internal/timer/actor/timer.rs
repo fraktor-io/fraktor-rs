@@ -22,15 +22,14 @@ use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 
 use crate::timer::TimerKey;
 
-/// An active timer: its key, message, whether it repeats, its generation, the
-/// claim that started it and the reservation that sends it.
+/// An active timer: its key, message, whether it repeats, its generation and
+/// the reservation that sends it.
 ///
 /// Mirrors `TimerSchedulerImpl.Timer`.
 pub(crate) struct ActorTimer<T> {
   pub(crate) key: TimerKey,
-  pub(crate) msg: Arc<T>,
+  pub(crate) msg: T,
   pub(crate) repeat: bool,
   pub(crate) generation: u64,
-  pub(crate) claim: u64,
-  pub(crate) task: Option<Arc<dyn Cancellable>>,
+  pub(crate) task: Arc<dyn Cancellable>,
 }

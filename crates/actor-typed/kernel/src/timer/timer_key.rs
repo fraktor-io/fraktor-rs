@@ -53,8 +53,11 @@ impl From<String> for TimerKey {
 }
 
 impl PartialEq for TimerKey {
+  /// Compares as `==` does between two `Any` in Pekko: a key is equal to itself
+  /// without a call of its own `Eq`.
   fn eq(&self, other: &Self) -> bool {
-    self.inner.key_type_id() == other.inner.key_type_id() && self.inner.eq_inner(other.inner.as_ref())
+    Arc::ptr_eq(&self.inner, &other.inner)
+      || self.inner.key_type_id() == other.inner.key_type_id() && self.inner.eq_inner(other.inner.as_ref())
   }
 }
 
