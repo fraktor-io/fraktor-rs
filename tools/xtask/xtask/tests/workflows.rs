@@ -1875,6 +1875,24 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ".github/workflows/main-smoke.yml",
+      "    env:\n      # Nobody debugs these test binaries, and line tables match ci.yml's test build.\n      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n",
+      "",
+      "main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)",
+    ),
+    (
+      ".github/workflows/main-smoke.yml",
+      "      - uses: ./.github/actions/cargo-build-jobs\n",
+      "",
+      "main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)",
+    ),
+    (
+      ".github/workflows/main-smoke.yml",
+      "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2\n        with:\n          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}\n      - uses: ./.github/actions/cargo-build-jobs\n",
+      "      - uses: ./.github/actions/cargo-build-jobs\n      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2\n        with:\n          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}\n",
+      "main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)",
+    ),
+    (
+      ".github/workflows/main-smoke.yml",
       "      - name: check:aislop\n",
       "      - run: cargo test --locked --workspace\n      - name: check:aislop\n",
       "main-smoke.yml: the smoke test must run only the build and the fast gates, on the self-hosted fraktor-pr pool, on a push to main (#1217)",
