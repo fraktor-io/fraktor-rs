@@ -58,6 +58,7 @@ module output_stream_sink_contract {
     | UpstreamCompletes
     | UpstreamFails
     | StreamStops
+    | Idle
     | MutantStreamStops
     | MutantUpstreamFails
     | MutantUpstreamCompletes
@@ -152,13 +153,19 @@ module output_stream_sink_contract {
     state' = stopped(state), lastAction' = StreamStops,
   }
 
+  // fraktor-added: terminal stutter once the stream is over, so that Apalache reports no deadlock there.
+  action idle: bool = all {
+    state.over,
+    state' = state, lastAction' = Idle,
+  }
+
   // fraktor-added: next-state relation of the model.
   action step: bool = {
     nondet autoFlush = Set(false, true).oneOf()
     nondet fault = Set(NoFault, WriteFault, FlushFault, CloseFault).oneOf()
     any {
       streamStarts(autoFlush, fault), streamStartsWithoutOutput, upstreamSends, upstreamCompletes, upstreamFails,
-      streamStops,
+      streamStops, idle,
     }
   }
 

@@ -232,6 +232,7 @@ impl Bench for Writes {
       | "StreamStops" | "MutantStreamStops" => {
         self.interpreter().try_abort(StreamError::from_message("the materializer was shut down"));
       },
+      | "Idle" => {},
       | other => panic!("the driver does not know the action `{other}`"),
     }
     self.interpreter().execute(EVENTS);

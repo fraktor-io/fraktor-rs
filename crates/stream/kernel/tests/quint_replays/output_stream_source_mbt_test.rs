@@ -93,7 +93,7 @@ const MUTANTS: &[Mutant<'_>] = &[
       // The writer waits for ever then, and no third chunk is on its way.
       ("    .then(stageTakesChunk).then(receiverAsks).then(receiverAsks)\n", ""),
     ],
-    violates: ("permitsAreConserved", "stageTakesChunk"),
+    violates: ("permitsAreConserved", "receiverAsks"),
     diverges: "fullBufferHoldsTheWriterTest step 6 ReceiverAsks.waiting: expected true, got false",
   },
   // The defect of #3843, twice: the end of the stage answers a writer that has no permit.
@@ -153,14 +153,14 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "BugForgetsAChunkOnItsWay",
     run: "stopFailsACloseOnItsWayTest",
     edits: &[("refused: s.seen.refused + s.sent + s.sentAfterClose,", "refused: s.seen.refused,")],
-    violates: ("everyWriteIsAnswered", "receiverLeaves"),
+    violates: ("everyWriteIsAnswered", "stageStops"),
     diverges: "stopFailsACloseOnItsWayTest step 3 StageStops.refused: expected 0, got 1",
   },
   Mutant {
     name: "BugLeavesTheCloserWaiting",
     run: "stopFailsACloseOnItsWayTest",
     edits: &[("closeCall: if (s.seen.closeCall == CloseSent) CloseFailed else s.seen.closeCall", "closeCall: s.seen.closeCall")],
-    violates: ("closeIsAnswered", "stageStops"),
+    violates: ("closeIsAnswered", "receiverLeaves"),
     diverges: r#"stopFailsACloseOnItsWayTest step 3 StageStops.closeCall: expected {"tag":"CloseSent"}, got {"tag":"CloseFailed"}"#,
   },
 ];
@@ -315,6 +315,7 @@ impl Bench {
         self.interpreter.with_stage_context(RECEIVER, |cx| cx.cancel(IN, None)).expect("the receiver is there");
       },
       | "StageStops" => self.interpreter.try_abort(StreamError::from_message("the materializer was shut down")),
+      | "Idle" => {},
       | other => panic!("the driver does not know the action `{other}`"),
     }
     self.interpreter.execute(EVENTS);
