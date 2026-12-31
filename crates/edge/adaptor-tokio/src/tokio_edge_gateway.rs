@@ -2,7 +2,7 @@
 
 //! Description of the gateway actor.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, Props};
 use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
@@ -10,7 +10,10 @@ use rustls::ServerConfig;
 use tokio::{net::TcpListener, runtime::Handle};
 use tokio_rustls::TlsAcceptor;
 
-use crate::{gateway_actor::GatewayActor, link::AcceptMode};
+use crate::{
+  gateway_actor::GatewayActor,
+  link::{AcceptMode, EdgeListener},
+};
 
 /// Everything the actor needs to stand for one edge device.
 ///
@@ -41,7 +44,10 @@ use crate::{gateway_actor::GatewayActor, link::AcceptMode};
 /// on the gateway, and [`Self::with_websocket`] to accept WebSocket devices.
 ///
 /// Stopping the actor closes the listener, resets the connection, and sends the messages that wait to
-/// dead letters. A restart does the same, but keeps the listener, so the device can connect again. A
+/// dead letters. The listener is closed before a watcher gets `Terminated`, so that the next gateway can
+/// be bound to the same address at once.
+///
+/// A restart does the same as a stop, but keeps the listener, so the device can connect again. A
 /// connection whose device has ended its sending side is not reset by either: it still writes the
 /// messages that it has taken, and then closes. If the device does not read them, that connection stays
 /// until the actor system terminates.
@@ -50,8 +56,8 @@ use crate::{gateway_actor::GatewayActor, link::AcceptMode};
 /// it, so it would stall if a full mailbox refused that message.
 #[derive(Clone)]
 pub struct TokioEdgeGateway {
-  /// Empty once the actor has stopped, even while copies of its recipe live on.
-  listener: Arc<Mutex<Option<Arc<TcpListener>>>>,
+  /// Closed once the actor has stopped, even while copies of its recipe live on.
+  pub(crate) listener: EdgeListener,
   pub(crate) mode: AcceptMode,
   pub(crate) executor: Handle,
   pub(crate) profile: EdgeProfile,
@@ -73,7 +79,7 @@ impl TokioEdgeGateway {
     receiver: ActorRef,
   ) -> Self {
     Self {
-      listener: Arc::new(Mutex::new(Some(Arc::new(listener)))),
+      listener: EdgeListener::new(listener),
       mode: AcceptMode::default(),
       executor,
       profile,
@@ -107,19 +113,11 @@ impl TokioEdgeGateway {
     self
   }
 
-  /// Returns the recipe of the actor. Create one actor from it, because actors would compete for the
-  /// same listener. An actor that is created after another one has stopped fails to start.
+  /// Returns the recipe of the actor. Create one actor from it, because a second one would take the
+  /// listener over, and the end of either would close it. An actor that is created after another one
+  /// has stopped fails to start.
   #[must_use]
   pub fn into_props(self) -> Props {
     Props::new(move || GatewayActor::new(self.clone()))
-  }
-
-  pub(crate) fn listener(&self) -> Option<Arc<TcpListener>> {
-    self.listener.lock().unwrap_or_else(PoisonError::into_inner).clone()
-  }
-
-  pub(crate) fn release_listener(&self) {
-    let listener = self.listener.lock().unwrap_or_else(PoisonError::into_inner).take();
-    drop(listener);
   }
 }

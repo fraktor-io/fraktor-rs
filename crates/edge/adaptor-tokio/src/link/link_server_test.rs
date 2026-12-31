@@ -34,8 +34,9 @@ use tokio_rustls::{TlsAcceptor, TlsConnector};
 use tokio_tungstenite::{client_async, tungstenite::Message, WebSocketStream};
 
 use super::{
-  super::probe_test::Probe, accept_failure, connect_timeout, greet, send, AcceptMode, Greeted, LinkEvent, LinkServer,
-  OutboundQueue, TokioEdgeLink, CHUNK_FRAMES, READ_BYTES,
+  super::{probe_test::Probe, EdgeListener, ListenerLease},
+  accept_failure, connect_timeout, greet, send, AcceptMode, Greeted, LinkEvent, LinkServer, OutboundQueue,
+  TokioEdgeLink, CHUNK_FRAMES, READ_BYTES,
 };
 
 /// Size of the socket buffers. The system may round it up.
@@ -62,6 +63,10 @@ fn listen() -> TcpListener {
   listener.set_send_buffer_size(BUFFER_BYTES).expect("buffer size");
   listener.bind(SocketAddr::from(([127, 0, 0, 1], 0))).expect("bind");
   listener.listen(1).expect("listen")
+}
+
+fn lent(listener: TcpListener) -> ListenerLease {
+  EdgeListener::new(listener).lend().expect("an open listener")
 }
 
 /// Connects a device that buffers as little.
@@ -391,10 +396,10 @@ async fn a_websocket_device_that_closes_and_then_reads_gets_an_answer_to_its_clo
 #[tokio::test]
 async fn a_gateway_that_stops_still_lets_a_half_closed_connection_write_its_queue() {
   let mut probe = Probe::start("stopped-gateway");
-  let listener = Arc::new(listen());
+  let listener = listen();
   let mut device = connect(&listener).await;
   let actor = probe.actor().downgrade();
-  let server = LinkServer::new(listener, AcceptMode::default(), LARGE, actor, probe.system_end(), probe.log());
+  let server = LinkServer::new(lent(listener), AcceptMode::default(), LARGE, actor, probe.system_end(), probe.log());
   let server = tokio::spawn(server.run());
   device.write_all(&encoded(&handshake())).await.expect("write");
   let mut link = opened(&mut probe).await;
@@ -586,12 +591,12 @@ async fn a_device_that_has_already_left_is_still_heard() {
 /// The clock is virtual. It moves on to the next timer once nothing else can happen.
 #[tokio::test(start_paused = true)]
 async fn a_connection_that_never_greets_is_closed_after_the_connect_timeout() {
-  let listener = Arc::new(TcpListener::bind("127.0.0.1:0").await.expect("bind"));
+  let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
   let address = listener.local_addr().expect("address");
   let probe = Probe::start("silent-connection");
   tokio::spawn(
     LinkServer::new(
-      listener,
+      lent(listener),
       AcceptMode::default(),
       PROFILE,
       ActorRef::ignore().downgrade(),

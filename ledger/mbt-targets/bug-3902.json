@@ -1,0 +1,18 @@
+{
+  "issue": 3902,
+  "behavior": "A gateway or a hub that stops has closed every listener before a watcher hears of its end, also while every worker of its runtime is busy. A restart keeps the listeners, and a device that connected in the meantime is served once a worker is free",
+  "spec": "crates/edge/adaptor-tokio/specs/interface/edge_listener_close_contract.qnt",
+  "module": "edge_listener_close_contract",
+  "run": "theAddressesAreFreeWhileEveryWorkerIsBusyTest",
+  "replay": "edge-listener-close",
+  "evidence": {
+    "operation": "Run TokioEdgeGateway, and TokioEdgeHub with two listeners, on a runtime with one worker, block and release that worker, greet the addresses, let a parent restart the actor, stop it, wait for Terminated, and start the next actor on the same addresses",
+    "observation": "The served devices, the devices that were turned away, and the number of addresses that a second socket can bind are the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 10 runs, and quint run finds no violation of the invariant in 3000 walks of 20 steps from each start. quint verify has not run. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "Locally, the_listeners_end_as_the_cached_walks_say passes from the cache, and its walks take all six actions for both actors. The live replay has not run. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "Locally, listener_close_rejects_each_cached_mutant names the action and the field of each of the seven mutant walks. The walks of mutantStepStopHoldsTheAddresses are the actors before the fix. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "On the code before the fix, three of the five tests of listener_close_test fail: none of the addresses is free when the watcher gets Terminated. The two tests of a restart pass before and after the fix"
+    }
+  }
+}

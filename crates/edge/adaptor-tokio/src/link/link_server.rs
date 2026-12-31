@@ -24,7 +24,7 @@ use fraktor_edge_port::{
 };
 use tokio::{
   io::{split, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-  net::{TcpListener, TcpStream},
+  net::TcpStream,
   select, spawn,
   sync::{
     mpsc::{channel, PermitIterator, Sender, UnboundedReceiver},
@@ -35,7 +35,8 @@ use tokio::{
 };
 
 use super::{
-  transport_stream::TransportStream, AcceptMode, LinkEvent, LinkWaker, OutboundQueue, QueuedFrame, TokioEdgeLink,
+  transport_stream::TransportStream, AcceptMode, LinkEvent, LinkWaker, ListenerLease, OutboundQueue, QueuedFrame,
+  TokioEdgeLink,
 };
 use crate::hub::{EdgeAuthenticator, EdgeDeviceId, HubAttach};
 
@@ -65,7 +66,7 @@ enum LinkTarget {
 /// that stays silent does not delay the current one. It takes one of the places to wait, and a new
 /// connection is closed while all of them are taken.
 pub(crate) struct LinkServer {
-  listener: Arc<TcpListener>,
+  listener: ListenerLease,
   mode: AcceptMode,
   profile: EdgeProfile,
   target: LinkTarget,
@@ -76,7 +77,7 @@ pub(crate) struct LinkServer {
 
 impl LinkServer {
   pub(crate) const fn new(
-    listener: Arc<TcpListener>,
+    listener: ListenerLease,
     mode: AcceptMode,
     profile: EdgeProfile,
     actor: WeakActorRef,
@@ -87,7 +88,7 @@ impl LinkServer {
   }
 
   pub(crate) const fn for_hub(
-    listener: Arc<TcpListener>,
+    listener: ListenerLease,
     mode: AcceptMode,
     profile: EdgeProfile,
     hub: WeakActorRef,
@@ -98,8 +99,8 @@ impl LinkServer {
     Self { listener, mode, profile, target: LinkTarget::Hub { actor: hub, authenticator }, system, log }
   }
 
-  /// Runs until the task is aborted. Connections that wait to greet are then reset. One that has
-  /// been offered goes on, and ends with its link.
+  /// Runs until the task is aborted or the actor has closed the listener. Connections that wait to
+  /// greet are then reset. One that has been offered goes on, and ends with its link.
   pub(crate) async fn run(self) {
     // The actor looks at one offered connection at a time.
     let offer = Arc::new(Semaphore::new(1));
@@ -113,7 +114,10 @@ impl LinkServer {
         Some(greeting) = greetings.join_next() => if let Ok(Ok(greeted)) = greeting {
           self.dispatch_greeted(greeted);
         },
-        stream = &mut accepting => {
+        accepted = &mut accepting => {
+          let Some(stream) = accepted else {
+            return;
+          };
           accepting.set(self.accept());
           let waiting = u16::try_from(greetings.len()).unwrap_or(u16::MAX);
           if self.profile.admits_connection(waiting) {
@@ -144,10 +148,11 @@ impl LinkServer {
   }
 
   /// Waits for the next connection. A listener that fails stays ready, so it rests between two tries.
-  async fn accept(&self) -> TcpStream {
+  /// Returns `None` once the listener is closed.
+  async fn accept(&self) -> Option<TcpStream> {
     loop {
-      let error = match self.listener.accept().await {
-        | Ok((stream, _)) => return stream,
+      let error = match self.listener.accept().await? {
+        | Ok(stream) => return Some(stream),
         | Err(error) => error,
       };
       match accept_failure(&error).retry() {
@@ -161,7 +166,7 @@ impl LinkServer {
   }
 
   fn report(&self, error: io::Error, rest_millis: u32) {
-    let address = self.listener.local_addr().map_or_else(|_| "unknown".to_owned(), |address| address.to_string());
+    let address = self.listener.address().map_or_else(|| "unknown".to_owned(), |address| address.to_string());
     let template = "Accept error: could not accept new connection on [{}], next try in [{} ms]";
     self.log.error(Arc::new(error), template, &[address, rest_millis.to_string()]);
   }
