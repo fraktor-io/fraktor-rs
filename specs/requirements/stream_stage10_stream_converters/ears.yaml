@@ -36,19 +36,20 @@ requirements:
 - id: EARS-SSC-005
   parent: SRS-SSC-002
   pattern: ubiquitous
-  text: OutputStream の橋渡しは、常に未送出の書き込みを maxBuffer 以下に抑えて放出のたびに許可を返して待っている書き手に渡さなければならない。
+  text: OutputStream の橋渡しは、常に書き込みごとに許可を1つ取って未送出を maxBuffer 以下に抑え、受け付けたチャンクを close の後も順に放出し、放出のたびにだけ許可を返さなければならない。
   status: reverse-draft
   sources:
-  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53-63
-  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:84-92
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53-69
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:84-94
 - id: EARS-SSC-006
   parent: SRS-SSC-002
   pattern: event_driven
-  text: ステージが止まったとき、OutputStream の橋渡しは待っている書き手を IOException で起こさなければならない。
+  text: ステージが止まったとき、OutputStream の橋渡しは許可を返さずに、許可を待つ書き手を書き込みの時間切れまで待たせ、許可を取れた書き込みだけをすぐに IOException で失敗させなければならない。
   status: reverse-draft
   sources:
-  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:84-92
-  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:116-121
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:84-94
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53-69
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1342-1350
 - id: EARS-SSC-007
   parent: SRS-SSC-003
   pattern: event_driven
@@ -64,3 +65,11 @@ requirements:
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:60-99
+- id: EARS-SSC-009
+  parent: SRS-SSC-002
+  pattern: event_driven
+  text: 配列の一部が書き込まれたとき、OutputStream の橋渡しは範囲を配列の中に切り詰めて1つのチャンクとして送り、配列そのものが空のときだけ何も送らずに戻らなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:101-106
+  - actor/src/main/scala/org/apache/pekko/util/ByteString.scala:3177-3185

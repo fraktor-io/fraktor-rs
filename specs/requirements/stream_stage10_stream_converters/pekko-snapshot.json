@@ -1,6 +1,9 @@
 {
   "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
   "files": {
+    "actor/src/main/scala/org/apache/pekko/util/ByteString.scala": {
+      "lines": 3537
+    },
     "stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala": {
       "cases": [
         {
@@ -223,6 +226,9 @@
     },
     "stream/src/main/scala/org/apache/pekko/stream/scaladsl/StreamConverters.scala": {
       "lines": 228
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
     }
   },
   "ref": "v2.0.0"
