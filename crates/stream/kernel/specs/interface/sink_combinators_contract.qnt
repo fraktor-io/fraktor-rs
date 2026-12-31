@@ -129,8 +129,12 @@ module sink_combinators_contract {
   }
 
   // fraktor-added: every branch of `op` with the same outcome.
+  // Apalache takes no list whose length depends on the state, so each length is written out.
   pure def allBranches(op: Operator, outcome: Value): List[Value] =
-    range(0, branchCount(op)).foldl(List(), (acc, _) => acc.append(outcome))
+    if (branchCount(op) == 0) List()
+    else if (branchCount(op) == 1) List(outcome)
+    else if (branchCount(op) == 2) List(outcome, outcome)
+    else List(outcome, outcome, outcome)
 
   // The sinks that end in `Sink.ignore`: `foreach` maps into it. The branches of `CombineMany` and of the
   // type-transforming combinations are `foreach` sinks in this model.
