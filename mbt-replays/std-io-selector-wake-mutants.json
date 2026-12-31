@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/impl/std_io_selector_wake_impl.qnt",
+  "source": "crates/actor/adaptor-std/src/io/selector/selector_wake_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-std",
+  "target": "fraktor_actor_adaptor_std",
+  "job": "quint",
+  "step": "Std adaptor MBT",
+  "test": "io::selector::selector_core::tests::selector_wake_mbt_test::std_io_selector_wake_rejects_each_mutant"
+}

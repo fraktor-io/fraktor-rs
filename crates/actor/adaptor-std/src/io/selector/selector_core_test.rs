@@ -28,6 +28,8 @@ use super::SelectorCore;
 use crate::io::selector::{Command, Registration, SocketCell};
 use crate::io::unix_pair_test::pair;
 
+mod selector_wake_mbt_test;
+
 const KEY: ChannelKey = ChannelKey::new(SelectorId::new(1), 0, 0);
 
 /// Registers one end of a pair as `KEY`.
