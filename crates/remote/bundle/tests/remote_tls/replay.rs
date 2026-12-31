@@ -205,7 +205,9 @@ impl Replayed for Harness {
   fn apply(&mut self, action: &str, picks: &Picks<'_>) {
     match action {
       | "init" => {
-        (self.outcome, self.session, self.delivered, self.connections) = ("Idle", None, 0, 0);
+        // A walk may end with an open session.
+        drop(self.session.take());
+        (self.outcome, self.delivered, self.connections) = ("Idle", 0, 0);
         self.failed = None;
         (self.waiting, self.abandoned) = (None, "NoHandshake");
         *self.asked.lock().expect("asked") = Asked::default();

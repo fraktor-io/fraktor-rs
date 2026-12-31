@@ -18,7 +18,7 @@
 
 use std::{
   io::{ErrorKind, Read, Write},
-  net::{Shutdown, TcpStream},
+  net::{Shutdown, TcpListener, TcpStream},
   sync::{Arc, Mutex, MutexGuard},
   thread::{self, JoinHandle},
   time::Duration,
@@ -98,6 +98,20 @@ fn read_all(view: &Mutex<View>, mut stream: TcpStream) {
   let mut view = lock(view);
   if view.seen == Seen::Nothing {
     view.seen = last;
+  }
+}
+
+/// Drops `stream` with a reset. It is for a connection whose end is not what the test looks at, because an ordinary end
+/// leaves the socket behind in the system for a while.
+pub(crate) fn reset(stream: TcpStream) {
+  // macOS refuses the option on a socket that the other side has reset, and that one leaves nothing behind.
+  SockRef::from(&stream).set_linger(Some(Duration::ZERO)).unwrap_or_default();
+}
+
+/// Takes the connections that nobody has accepted at `listener` out of its queue, and drops them.
+pub(crate) fn drain(listener: &TcpListener) {
+  if listener.set_nonblocking(true).is_ok() {
+    while listener.accept().is_ok() {}
   }
 }
 
@@ -185,6 +199,7 @@ impl Peer {
 }
 
 impl Drop for Peer {
+  /// Ends the connection in order. The system still delivers what the peer has sent before.
   fn drop(&mut self) {
     if self.reader.is_some() {
       self.stop_reading();

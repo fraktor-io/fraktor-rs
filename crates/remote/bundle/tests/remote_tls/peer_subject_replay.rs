@@ -96,7 +96,9 @@ impl Harness {
   fn connect(&mut self, client: &Node, server: &Node) {
     let client: Engines = Arc::new(client.engines(&self.certificates));
     let server = Arc::new(server.engines(&self.certificates));
-    let Attempt { client, server, .. } = self.connector.connect(server, &client);
+    let Attempt { client, server, session } = self.connector.connect(server, &client);
+    // The verifiers have spoken. The end of the session closes both sockets before the next handshake.
+    drop(session);
     (self.outcome, self.refused_names) = match (&client, &server) {
       | (Ok(()), Ok(())) => ("Open", Default::default()),
       | (Err(Refusal::Tls(TlsError::SessionRefused(reason))), Err(_)) => ("ClientRefused", names_in(reason)),

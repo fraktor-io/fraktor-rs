@@ -19,7 +19,9 @@
 use std::{
   future::Future,
   net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+  pin::pin,
   sync::Arc,
+  task::{Context, Waker},
   thread,
   time::{Duration, Instant},
 };
@@ -81,14 +83,16 @@ enum Listener {
 }
 
 /// The actor system of the streams, with the sockets of one adaptor.
+///
+/// Rust drops the fields in this order. The runtime comes last, because it carries the sockets of the others.
 pub(crate) struct Node {
   adaptor: Adaptor,
-  /// `None` once it has stopped.
-  runtime: Option<Runtime>,
-  handle: Handle,
-  listener: Listener,
   materializer: StreamMaterializer,
   system: ActorSystem,
+  listener: Listener,
+  handle: Handle,
+  /// `None` once it has stopped.
+  runtime: Option<Runtime>,
 }
 
 /// The stream of a connection.
@@ -105,6 +109,19 @@ pub(crate) fn eventually(what: &str, holds: impl Fn() -> bool) {
     assert!(started.elapsed() < patience(), "{what}");
     thread::sleep(dilated(Duration::from_millis(1)));
   }
+}
+
+/// Polls `work` until it is over, as long as a test waits. Returns whether it is over, for a drop, which must not panic
+/// a second time.
+pub(crate) fn is_over_in_time(work: impl Future<Output = ()>) -> bool {
+  let (mut work, started) = (pin!(work), Instant::now());
+  while work.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending() {
+    if started.elapsed() > patience() {
+      return false;
+    }
+    thread::sleep(dilated(Duration::from_millis(1)));
+  }
+  true
 }
 
 pub(crate) fn settings(is_tls: bool, change: impl FnOnce(&mut AdvancedValues)) -> ArterySettings {
@@ -147,7 +164,7 @@ impl Node {
       },
     };
     let (system, materializer) = start_system();
-    Self { adaptor, handle: runtime.handle().clone(), runtime: Some(runtime), listener, materializer, system }
+    Self { adaptor, materializer, system, listener, handle: runtime.handle().clone(), runtime: Some(runtime) }
   }
 
   /// The flows that the bundle makes for `settings`.
@@ -251,6 +268,16 @@ impl Node {
   /// Stops the Tokio runtime under the connections.
   pub(crate) fn stop_runtime(&mut self) {
     self.runtime.take().expect("a running runtime").shutdown_background();
+  }
+}
+
+impl Drop for Node {
+  /// Ends the streams and waits for the end of the system, so that no stream is left when the runtime stops under its
+  /// connection (#3868). The drop of a system may leave its end to other threads.
+  fn drop(&mut self) {
+    self.materializer.shutdown();
+    let ended = self.system.terminate().try_await_result(patience());
+    assert!(ended.is_ok() || thread::panicking(), "the system does not end: {ended:?}");
   }
 }
 

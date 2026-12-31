@@ -153,11 +153,12 @@ impl Current {
   }
 }
 
+/// The connection ends before the node under it.
 struct Harness {
-  node: Node,
-  flows: Flows,
   current: Rc<RefCell<Option<Current>>>,
+  flows: Flows,
   connections: usize,
+  node: Node,
 }
 
 fn observe(current: Option<&Current>, connections: usize) -> Value {

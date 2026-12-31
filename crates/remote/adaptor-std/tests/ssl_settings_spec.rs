@@ -24,7 +24,10 @@ use fraktor_remote_adaptor_std::{
   tls::{RustlsEngineProvider, SslCredentials, SslSettings, StdTlsHandshake},
   RecordingFlightRecorder, TransportKind,
 };
-use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsError, TlsSession};
+use fraktor_remote_port::{
+  tls::{RemoteTlsEnginePort, TlsError, TlsSession},
+  RemoteTransportPort,
+};
 use rcgen::{BasicConstraints, Certificate, CertificateParams, DnType, IsCa, KeyPair};
 use rustls::{
   crypto::{ring, CryptoProvider},
@@ -101,10 +104,12 @@ fn handshake(client: &Arc<dyn RemoteTlsEnginePort>, server: Arc<dyn RemoteTlsEng
     handshake.set_read_timeout(Some(dilated(Duration::from_secs(10))))?;
     handshake.complete()
   };
-  let accepting = thread::spawn(move || listener.accept_tls(&server).and_then(complete).map(drop));
+  let accepting = thread::spawn(move || listener.accept_tls(&server).and_then(complete));
   let connected = StdTcpConnection::connect_tls(address, HOSTNAME, &config, client).and_then(complete);
   let accepted = accepting.join().expect("the server ends");
-  (connected.map(drop), accepted)
+  // Both sides have ended their handshake, so neither sees the other one close.
+  let close = |mut connection: StdTcpConnection| connection.close();
+  (connected.map(close), accepted.map(close))
 }
 
 fn assert_refused(outcome: &Outcome, reason: &str) {
