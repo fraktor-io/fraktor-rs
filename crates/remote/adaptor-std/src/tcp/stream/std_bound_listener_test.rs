@@ -95,7 +95,7 @@ fn a_listener_that_is_dropped_stops_its_thread() {
   listener.listen(Box::new(Nobody)).expect("it listens");
   assert_eq!(listener.listen(Box::new(Nobody)), Ok(()), "it listens already");
   drop(listener);
-  wait_until_free(address);
+  drop(TcpListener::bind(address).expect("the address is free as soon as the drop returns"));
 }
 
 #[test]
@@ -114,31 +114,58 @@ fn unbind_ends_the_thread_without_a_connection() {
 
 #[test]
 fn a_drop_ends_the_thread_without_a_connection() {
-  let (listener, address, _) = listen_out_of_reach();
-  drop(listener);
+  let (listener, address, recorder) = listen_out_of_reach();
+  let (ended, ends) = channel();
+  let dropping = thread::spawn(move || {
+    drop(listener);
+    ended.send(()).expect("the test waits");
+  });
+  ends.recv_timeout(dilated(Duration::from_secs(10))).expect("the drop returns");
+  dropping.join().expect("the drop does not panic");
+  drop(TcpListener::bind(address).expect("the address is free as soon as the drop returns"));
+  assert_eq!(recorder.events().last().map(String::as_str), Some("transport_stopped:closed"));
+}
+
+/// Takes the listener that accepts, and does something with it on the thread of the listener.
+struct Ends<F> {
+  listener: Arc<Mutex<Option<StdBoundListener>>>,
+  end: F,
+  ended: Sender<()>,
+}
+
+impl<F: Fn(StdBoundListener) + Send + Sync> ConnectionAcceptor for Ends<F> {
+  fn accepted(&self, _: Box<dyn RemoteTcpIncomingPort>) {
+    let listener = self.listener.lock().expect("no test panics with the listener").take();
+    (self.end)(listener.expect("one connection"));
+    self.ended.send(()).expect("the test listens");
+  }
+}
+
+/// Lets the acceptor of a listener do `end` with it. That must come back, and free the address without an error.
+fn assert_an_acceptor_may(end: impl Fn(StdBoundListener) + Send + Sync + 'static) {
+  let (listener, recorder) = bind();
+  let (address, kept, (ended, ends)) = (listener.address, Arc::new(Mutex::new(None)), channel());
+  let mut held = kept.lock().expect("no test panics with the listener");
+  listener.listen(Box::new(Ends { listener: Arc::clone(&kept), end, ended })).expect("it listens");
+  *held = Some(listener);
+  drop(held);
+  // The acceptor may reset the connection before the call comes back.
+  drop(TcpStream::connect(address));
+  ends.recv_timeout(dilated(Duration::from_secs(10))).expect("the acceptor waits for its own thread");
   wait_until_free(address);
+  assert_eq!(errors(&recorder), 0, "{:?}", recorder.events());
 }
 
 /// The acceptor of a transport may hold the last reference to it, and then drops the listener on its own thread.
 #[test]
 fn an_acceptor_may_drop_its_listener() {
-  struct Drops(Arc<Mutex<Option<StdBoundListener>>>);
-  impl ConnectionAcceptor for Drops {
-    fn accepted(&self, _: Box<dyn RemoteTcpIncomingPort>) {
-      let listener = self.0.lock().expect("no test panics with the listener").take();
-      drop(listener);
-    }
-  }
-  let (listener, recorder) = bind();
-  let (address, kept) = (listener.address, Arc::new(Mutex::new(None)));
-  let mut held = kept.lock().expect("no test panics with the listener");
-  listener.listen(Box::new(Drops(Arc::clone(&kept)))).expect("it listens");
-  *held = Some(listener);
-  drop(held);
-  // The acceptor may reset the connection before the call comes back.
-  drop(TcpStream::connect(address));
-  wait_until_free(address);
-  assert_eq!(errors(&recorder), 0, "{:?}", recorder.events());
+  assert_an_acceptor_may(drop);
+}
+
+/// The drop of a transport unbinds its listener, also when the acceptor has the last reference (#3868).
+#[test]
+fn an_acceptor_may_unbind_its_listener() {
+  assert_an_acceptor_may(|listener| drop(listener.unbind()));
 }
 
 #[test]
