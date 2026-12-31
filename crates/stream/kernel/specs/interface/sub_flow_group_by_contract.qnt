@@ -533,6 +533,12 @@ module sub_flow_group_by_contract {
     .then(sendKey1).expect(state.emitted == 2 and invariant)
     .then(upstreamComplete).expect(state.phase == Completed and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:222-248
+  run sinkEachFailsEachSubstreamTest = begin(2, false, 0, false, SinkEach)
+    .then(sendKey0).expect(state.emitted == 1 and invariant)
+    .then(sendKey1).expect(state.emitted == 2 and invariant)
+    .then(upstreamFail).expect(state.phase == FailedUpstream and not(state.upstreamCancelled) and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:177-187
   run downstreamCancelCancelsUpstreamTest = begin(2, false, 0, false, MergeAll)
     .then(downstreamCancel).expect(state.phase == Cancelled and state.upstreamCancelled and invariant)

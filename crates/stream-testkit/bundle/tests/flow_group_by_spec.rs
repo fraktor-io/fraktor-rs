@@ -39,7 +39,7 @@ use std::{
 
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, StreamAttributes},
-  boundary::Subscription,
+  boundary::{Publisher, Subscription},
   dsl::{Flow, Sink, Source, SubFlow},
   error::StreamError,
   flow_control::queue::{BoundedQueueStage, BoundedSourceQueue},
