@@ -9,6 +9,7 @@ import os
 import stat
 import subprocess
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from crates_io_decide import (
@@ -174,6 +175,7 @@ def cargo_publish(
     target_dir: Path | None = None,
     manifest_path: Path | None = None,
     lockfile: Path | None = None,
+    token: Callable[[], str] | None = None,
 ) -> None:
     validate_sha256(expected_sha256, "expected_sha256")
     m_args = ["--manifest-path", str(manifest_path)] if manifest_path is not None else []
@@ -207,6 +209,8 @@ def cargo_publish(
         digest = hashlib.sha256(read_regular(archive, f"{crate} archive")).hexdigest()
         if digest != expected_sha256:
             raise Stop(f"{archive} SHA-256 {digest} != manifest {expected_sha256}; aborting before upload")
+    if token is not None:
+        env["CARGO_REGISTRY_TOKEN"] = token()
     left = deadline.remaining()  # type: ignore[attr-defined]
     if left <= 0:
         raise Stop(f"deadline passed before publishing {crate}")

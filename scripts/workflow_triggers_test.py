@@ -4619,10 +4619,10 @@ class ReleaseWorkflowTriggers(unittest.TestCase):
         self.assertEqual(evaluate(group, dispatch_ctx), "lib-bump-version-dispatch-200")
         self.assertEqual(workflow["jobs"]["tag-release"]["permissions"], {"contents": "read", "pull-requests": "read"})
 
-    def test_lib_release_isolates_oidc_and_keeps_crates_io_off(self):
+    def test_lib_release_isolates_oidc_in_the_release_environment(self):
         workflow = load("lib-release.yml")
         self.assertEqual(workflow["env"]["PUSH_RELEASE_TAG"], "true")
-        self.assertEqual(workflow["env"]["PUBLISH_CRATES_IO"], "false")
+        self.assertEqual(workflow["env"]["PUBLISH_CRATES_IO"], "true")
         self.assertEqual(workflow["permissions"], {})
         self.assertEqual(sorted(workflow["on"]), ["push", "workflow_dispatch"])
         self.assertEqual(workflow["on"]["push"], {"tags": ["v*.*.*", "!v*-*"]})
@@ -4647,6 +4647,9 @@ class ReleaseWorkflowTriggers(unittest.TestCase):
         self.assertEqual(jobs["semver-checks"]["permissions"], {"contents": "read"})
         self.assertIs(jobs["semver-checks"]["continue-on-error"], True)
         self.assertEqual(jobs["publish"]["permissions"], {"contents": "read", "id-token": "write"})
+        environments = {name: job["environment"] for name, job in jobs.items() if "environment" in job}
+        self.assertEqual(environments, {"publish": "release"})
+        self.assertGreater(jobs["publish"]["timeout-minutes"], 60, "publish-loop ends by itself after 60 minutes")
         self.assertEqual(jobs["confirm"]["permissions"], {"contents": "read"})
         self.assertEqual(jobs["github-release"]["permissions"], {"contents": "write"})
         self.assertEqual(jobs["docs-deploy"]["permissions"], {"contents": "read"})

@@ -5,7 +5,8 @@
 // What `lib-release.yml` does for a release tag under its two switches (#280, #3295).
 //
 // `PUSH_RELEASE_TAG` allows sealed archives and a GitHub Release. `PUBLISH_CRATES_IO` also allows the
-// uploads to crates.io, and the GitHub Release then waits for their confirmation.
+// uploads to crates.io, and the GitHub Release then waits for their confirmation. The publish job gets its
+// tokens from Trusted Publishing. crates.io ends such a token after 30 minutes, and a publish can take longer.
 //
 // Pekko: no counterpart.
 module release_path_rules {
@@ -30,12 +31,17 @@ module release_path_rules {
   // fraktor-added: the GitHub Release. `Refused` means that its job is skipped.
   type Release = Undecided | Refused | Prerelease | FullRelease
 
-  // fraktor-added: what a run of the workflow shows. `sealed` is a verified manifest that later jobs
-  // use, `token` an exchange of the OIDC token, and `repeated` the crates uploaded more than once.
+  // fraktor-added: the newest crates.io token that the publish job got for its OIDC identity. `Due` means
+  // that half of its 30 minutes are over, and `Expired` all of them.
+  type Token = NoToken | Fresh | Due | Expired | Revoked
+
+  // fraktor-added: what a run of the workflow shows. `sealed` is a verified manifest that later jobs use,
+  // `accepted` the number of tokens that crates.io still accepts, `repeated` the crates uploaded more than
+  // once, and `refused` the crates whose upload crates.io refused because of the token.
   type Contract = {
-    setup: Setup, sealed: bool, token: bool,
+    setup: Setup, sealed: bool, token: Token, accepted: int,
     package: Job, publish: Job, confirm: Job, release: Release,
-    uploaded: Set[str], confirmed: Set[str], repeated: Set[str],
+    uploaded: Set[str], confirmed: Set[str], repeated: Set[str], refused: Set[str],
   }
 
   // fraktor-added: there is a GitHub Release.
@@ -43,12 +49,12 @@ module release_path_rules {
 
   // fraktor-added: without `PUSH_RELEASE_TAG` nothing is sealed, uploaded or released.
   pure def tagSwitchHolds(c: Contract): bool =
-    not(c.setup.pushTag) implies not(c.sealed or c.token or c.uploaded != Set() or isReleased(c))
+    not(c.setup.pushTag) implies not(c.sealed or c.token != NoToken or c.uploaded != Set() or isReleased(c))
 
   // fraktor-added: without `PUBLISH_CRATES_IO` neither crates.io job runs, and no token is asked for.
   pure def cratesIoSwitchHolds(c: Contract): bool =
     not(c.setup.cratesIo) implies and {
-      not(c.token),
+      c.token == NoToken,
       c.uploaded == Set(),
       Set(Waiting, Skipped).contains(c.publish),
       Set(Waiting, Skipped).contains(c.confirm),
@@ -57,7 +63,7 @@ module release_path_rules {
   // fraktor-added: only the archives that the digests describe, of the version in the tag, go further.
   pure def sealHolds(c: Contract): bool = and {
     c.sealed implies c.setup.matches and not(c.setup.tampered),
-    (c.token or c.uploaded != Set() or isReleased(c)) implies c.sealed,
+    (c.token != NoToken or c.uploaded != Set() or isReleased(c)) implies c.sealed,
   }
 
   // fraktor-added: a release needs the seal, and with crates.io switched on also the confirmation. It is
@@ -76,9 +82,18 @@ module release_path_rules {
     (c.publish == Succeeded or c.confirm == Succeeded) implies c.confirmed == ALL_CRATES,
   }
 
+  // fraktor-added: no upload fails because its token is too old, crates.io never accepts two tokens of the
+  // job, and none after the job has ended, however it ended.
+  pure def tokensHold(c: Contract): bool = and {
+    c.refused == Set(),
+    c.accepted <= 1,
+    c.publish != Running implies c.accepted == 0,
+  }
+
   // fraktor-added: every rule of the release path.
   pure def contractHolds(c: Contract): bool = and {
     tagSwitchHolds(c), cratesIoSwitchHolds(c), sealHolds(c), releaseHolds(c), uploadsHold(c),
+    tokensHold(c),
   }
 }
 
@@ -104,6 +119,7 @@ module release_path_boundary {
     | StartPublish
     | UploadCrate({ name: str })
     | ConfirmCrate({ name: str })
+    | PassTime
     | CrashPublish
     | FinishPublish
     | RunConfirm
@@ -119,15 +135,20 @@ module release_path_boundary {
   // fraktor-added: a run in which no job has started.
   pure def fresh(setup: Setup): State = {
     run_: {
-      setup: setup, sealed: false, token: false,
+      setup: setup, sealed: false, token: NoToken, accepted: 0,
       package: Waiting, publish: Waiting, confirm: Waiting, release: Undecided,
-      uploaded: Set(), confirmed: Set(), repeated: Set(),
+      uploaded: Set(), confirmed: Set(), repeated: Set(), refused: Set(),
     },
     reruns: 0,
   }
 
   // fraktor-added: the kind of the release that a tag asks for.
   pure def releaseOf(setup: Setup): Release = if (setup.beforeOne) Prerelease else FullRelease
+
+  // fraktor-added: the publish job ends with this result, and revokes the token that it has left.
+  pure def ended(c: Contract, result: Job): Contract = {
+    ...c, publish: result, token: if (c.token == NoToken) NoToken else Revoked, accepted: 0,
+  }
 
   // fraktor-added: starts with these switches and this tag.
   action start(setup: Setup): bool = all { state' = fresh(setup), lastAction' = Init(setup) }
@@ -165,8 +186,7 @@ module release_path_boundary {
       state.run_.publish == Waiting or (rerun and state.reruns < MAX_RERUNS),
       state' = {
         run_: {
-          ...state.run_, publish: if (runs) Running else Skipped, token: state.run_.token or runs,
-          confirm: Waiting, release: Undecided,
+          ...state.run_, publish: if (runs) Running else Skipped, confirm: Waiting, release: Undecided,
         },
         reruns: if (rerun) state.reruns + 1 else state.reruns,
       },
@@ -174,12 +194,15 @@ module release_path_boundary {
     }
   }
 
-  // fraktor-added: one upload, after its dependencies are confirmed.
+  // fraktor-added: one upload, after its dependencies are confirmed. The first one gets a token, and a later
+  // one replaces a token that is not fresh.
   action uploadCrate(crate: { name: str }): bool = all {
     state.run_.publish == Running,
     not(state.run_.uploaded.contains(crate.name)),
     DEPENDENCIES.get(crate.name).subseteq(state.run_.confirmed),
-    state' = { ...state, run_: { ...state.run_, uploaded: state.run_.uploaded.union(Set(crate.name)) } },
+    state' = { ...state, run_: {
+      ...state.run_, uploaded: state.run_.uploaded.union(Set(crate.name)), token: Fresh, accepted: 1,
+    } },
     lastAction' = UploadCrate(crate),
   }
 
@@ -192,11 +215,22 @@ module release_path_boundary {
     lastAction' = ConfirmCrate(crate),
   }
 
+  // fraktor-added: 15 minutes pass in the publish job, for example while crates.io answers slowly.
+  action passTime: bool = all {
+    state.run_.publish == Running,
+    Set(Fresh, Due).contains(state.run_.token),
+    state' = { ...state, run_: {
+      ...state.run_, token: if (state.run_.token == Fresh) Due else Expired,
+      accepted: if (state.run_.token == Fresh) 1 else 0,
+    } },
+    lastAction' = PassTime,
+  }
+
   // fraktor-added: the runner or the network fails in the middle of the publish job.
   action crashPublish: bool = all {
     state.run_.publish == Running,
     state.run_.confirmed != ALL_CRATES,
-    state' = { ...state, run_: { ...state.run_, publish: Failed } },
+    state' = { ...state, run_: ended(state.run_, Failed) },
     lastAction' = CrashPublish,
   }
 
@@ -204,7 +238,7 @@ module release_path_boundary {
   action finishPublish: bool = all {
     state.run_.publish == Running,
     state.run_.confirmed == ALL_CRATES,
-    state' = { ...state, run_: { ...state.run_, publish: Succeeded } },
+    state' = { ...state, run_: ended(state.run_, Succeeded) },
     lastAction' = FinishPublish,
   }
 
@@ -235,7 +269,7 @@ module release_path_boundary {
     nondet name = ALL_CRATES.oneOf()
     any {
       package, startPublish, uploadCrate({ name: name }), confirmCrate({ name: name }),
-      crashPublish, finishPublish, runConfirm, createRelease,
+      passTime, crashPublish, finishPublish, runConfirm, createRelease,
     }
   }
 
@@ -249,7 +283,7 @@ module release_path_boundary {
   // fraktor-added: negative control, the publish job does not look at `PUBLISH_CRATES_IO`.
   action mutantPublish: bool = all {
     state.run_.sealed,
-    state' = { ...state, run_: { ...state.run_, publish: Running, token: true } },
+    state' = { ...state, run_: { ...state.run_, publish: Running } },
     lastAction' = Mutant,
   }
 
@@ -277,13 +311,35 @@ module release_path_boundary {
     lastAction' = Mutant,
   }
 
+  // fraktor-added: negative control, an upload uses the token that the job has, however old it is.
+  action mutantOldToken(name: str): bool = all {
+    state.run_.publish == Running,
+    state.run_.accepted == 0,
+    state' = { ...state, run_: { ...state.run_, refused: state.run_.refused.union(Set(name)) } },
+    lastAction' = Mutant,
+  }
+
+  // fraktor-added: negative control, the job replaces a token and does not revoke the old one.
+  action mutantForgetToken: bool = all {
+    state.run_.token == Due,
+    state' = { ...state, run_: { ...state.run_, token: Fresh, accepted: state.run_.accepted + 1 } },
+    lastAction' = Mutant,
+  }
+
+  // fraktor-added: negative control, a job that fails does not revoke its token.
+  action mutantLeaveToken: bool = all {
+    state.run_.publish == Running,
+    state' = { ...state, run_: { ...state.run_, publish: Failed } },
+    lastAction' = Mutant,
+  }
+
   // fraktor-added: the contract at every step.
   val invariant: bool = contractHolds(state.run_)
 
   // fraktor-added: with crates.io off, a `0.x` tag gets its archives and a pre-release, and no token.
   run tagOnlyTest = start(TAG_ONLY)
     .then(package).expect(state.run_.sealed and invariant)
-    .then(startPublish).expect(state.run_.publish == Skipped and not(state.run_.token) and invariant)
+    .then(startPublish).expect(state.run_.publish == Skipped and state.run_.token == NoToken and invariant)
     .then(runConfirm).expect(state.run_.confirm == Skipped and invariant)
     .then(createRelease).expect(state.run_.release == Prerelease and invariant)
 
@@ -296,7 +352,7 @@ module release_path_boundary {
   run fullReleaseTest = start(FULL)
     .then(package)
     .then(startPublish)
-    .expect(state.run_.token and state.run_.publish == Running and invariant)
+    .expect(state.run_.token == NoToken and state.run_.publish == Running and invariant)
     .then(uploadCrate({ name: "left" })).then(confirmCrate({ name: "left" }))
     .then(uploadCrate({ name: "right" })).then(confirmCrate({ name: "right" }))
     .then(uploadCrate({ name: "dependent" })).then(confirmCrate({ name: "dependent" }))
@@ -306,12 +362,25 @@ module release_path_boundary {
     .then(createRelease)
     .expect(state.run_.confirm == Succeeded and state.run_.release == Prerelease and invariant)
 
+  // fraktor-added: a publish that is longer than the life of a token replaces it before the next upload.
+  run slowReleaseTest = start(FULL)
+    .then(package).then(startPublish)
+    .then(uploadCrate({ name: "left" })).then(confirmCrate({ name: "left" }))
+    .then(passTime).expect(state.run_.token == Due and state.run_.accepted == 1 and invariant)
+    .then(passTime).expect(state.run_.token == Expired and state.run_.accepted == 0 and invariant)
+    .then(uploadCrate({ name: "right" })).expect(state.run_.token == Fresh and state.run_.accepted == 1 and invariant)
+    .then(confirmCrate({ name: "right" })).then(passTime)
+    .then(uploadCrate({ name: "dependent" })).expect(state.run_.token == Fresh and state.run_.accepted == 1 and invariant)
+    .then(confirmCrate({ name: "dependent" }))
+    .then(finishPublish).expect(state.run_.token == Revoked and state.run_.accepted == 0 and invariant)
+    .then(runConfirm).then(createRelease).expect(state.run_.release == Prerelease and invariant)
+
   // fraktor-added: a crash refuses the release, and the rerun uploads only what is missing.
   run crashAndRerunTest = start(FULL)
     .then(package).then(startPublish)
     .then(uploadCrate({ name: "left" })).then(confirmCrate({ name: "left" }))
     .then(uploadCrate({ name: "right" }))
-    .then(crashPublish)
+    .then(crashPublish).expect(state.run_.token == Revoked and invariant)
     .then(runConfirm).expect(state.run_.confirm == Skipped and invariant)
     .then(createRelease).expect(state.run_.release == Refused and invariant)
     .then(startPublish).expect(state.run_.publish == Running and state.reruns == 1 and invariant)
@@ -329,7 +398,7 @@ module release_path_boundary {
   // fraktor-added: `PUBLISH_CRATES_IO` alone does nothing.
   run cratesIoAloneTest = start({ ...FULL, pushTag: false })
     .then(package).then(startPublish).then(runConfirm).then(createRelease)
-    .expect(state.run_.publish == Skipped and not(state.run_.token) and state.run_.release == Refused and invariant)
+    .expect(state.run_.publish == Skipped and state.run_.token == NoToken and state.run_.release == Refused and invariant)
 
   // fraktor-added: a tag that names another version stops at the package job.
   run wrongTagTest = start({ ...FULL, matches: false })
@@ -379,4 +448,19 @@ module release_path_boundary {
     .then(package).then(startPublish)
     .then(uploadCrate({ name: "left" })).then(confirmCrate({ name: "left" }))
     .then(mutantUpload("left")).expect(not(uploadsHold(state.run_)) and not(invariant))
+
+  // fraktor-added: an upload with a token that crates.io has ended.
+  run mutantOldTokenTest = start(FULL)
+    .then(package).then(startPublish).then(uploadCrate({ name: "left" })).then(passTime).then(passTime)
+    .then(mutantOldToken("right")).expect(not(tokensHold(state.run_)) and not(invariant))
+
+  // fraktor-added: two tokens at once.
+  run mutantForgetTokenTest = start(FULL)
+    .then(package).then(startPublish).then(uploadCrate({ name: "left" })).then(passTime)
+    .then(mutantForgetToken).expect(not(tokensHold(state.run_)) and not(invariant))
+
+  // fraktor-added: a token that outlives its job.
+  run mutantLeaveTokenTest = start(FULL)
+    .then(package).then(startPublish).then(uploadCrate({ name: "left" }))
+    .then(mutantLeaveToken).expect(not(tokensHold(state.run_)) and not(invariant))
 }

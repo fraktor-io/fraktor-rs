@@ -20,9 +20,11 @@ from gha_expr import evaluate, truthy
 CRATES_IO_JOBS = ("publish", "confirm", "docs-deploy")
 PACKAGE_STEP = "Package .crate archives and seal pre-build SHA-256 manifest"
 RELEASE_STEP = "Create GitHub Release and attach release-manifest.json"
+UPLOAD_STEP = "Exchange OIDC token and run idempotent --no-verify publish loop"
+REVOKE_STEP = "Revoke the crates.io tokens that are left"
 GUARDED_STEPS = {
     "Verify sealed SHA-256 manifest and .crate archives before publishing": "Refusing to publish",
-    "Exchange OIDC token and run idempotent --no-verify publish loop": "Refusing to mint OIDC token",
+    UPLOAD_STEP: "Refusing to mint OIDC token",
     "Record post-confirm documentation deploy hook state": "Refusing to run post-confirm docs hook",
 }
 STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|success|failure)\s*\(\s*\)")
@@ -145,6 +147,21 @@ def started(event: str, ref: str, **inputs: bool) -> dict[str, dict]:
     }
 
 
+def condition_holds(condition: str, context: dict[str, dict], success: bool, failure: bool, cancelled: bool) -> bool:
+    """Whether an `if` holds. As on GitHub, one without a status function also asks for success()."""
+    if not success and not STATUS_FUNCTION.search(condition):
+        return False
+    run = {"cancelled": cancelled, "always": True, "success": success, "failure": failure}
+    condition = STATUS_FUNCTION.sub(lambda m: "run." + m.group(0).split("(")[0].strip(), condition)
+    return truthy(evaluate(" ".join(condition.split()), {**context, "run": run}))
+
+
+def step_runs_after(workflow: str, name: str, result: str) -> bool:
+    """Whether the step called `name` still runs when the steps before it ended with `result`."""
+    condition = field(step_text(workflow, name), "if", 8) or "true"
+    return condition_holds(condition, {}, result == "success", result == "failure", result == "cancelled")
+
+
 MILESTONE_PUSH = started("push", "refs/tags/v0.1.0")
 
 
@@ -157,23 +174,11 @@ def job_runs(
     cancelled: bool,
     run: dict[str, dict] = MILESTONE_PUSH,
 ) -> bool:
-    """Whether the `if` of a job holds. As on GitHub, one without a status function also asks for success()."""
-    condition = field(text, "if", 4) or "true"
+    """Whether the `if` of a job holds."""
     success = not cancelled and all(results[job] == "success" for job in ancestors)
-    if not success and not STATUS_FUNCTION.search(condition):
-        return False
-    context = {
-        **run,
-        "needs": {n: {"result": results[n], "outputs": outputs if n in ("package", "plan") else {}} for n in needs},
-        "run": {
-            "cancelled": cancelled,
-            "always": True,
-            "success": success,
-            "failure": any(results[job] == "failure" for job in ancestors),
-        },
-    }
-    condition = STATUS_FUNCTION.sub(lambda m: "run." + m.group(0).split("(")[0].strip(), condition)
-    return truthy(evaluate(" ".join(condition.split()), context))
+    failure = any(results[job] == "failure" for job in ancestors)
+    outputs_of = {n: {"result": results[n], "outputs": outputs if n in ("package", "plan") else {}} for n in needs}
+    return condition_holds(field(text, "if", 4) or "true", {**run, "needs": outputs_of}, success, failure, cancelled)
 
 
 def run_jobs(
@@ -285,6 +290,14 @@ def step_violations(workflow: str) -> set[str]:
         code, errors, _calls = run_script(step_script(workflow, step), TAG_ONLY, stubs)
         if code != 1 or message not in errors:
             found.add(f"step has no PUBLISH_CRATES_IO guard: {step}")
+    for result, ending in (("success", "success"), ("failure", "failure"), ("cancelled", "cancel")):
+        if not step_runs_after(workflow, REVOKE_STEP, result):
+            found.add(f"the crates.io tokens are not revoked after a {ending}")
+    token_files = [
+        re.findall(r'--token-file "([^"]+)"', step_script(workflow, step)) for step in (UPLOAD_STEP, REVOKE_STEP)
+    ]
+    if len(token_files[0]) != 1 or token_files[0] != token_files[1]:
+        found.add("the revocation reads another token file than the publish loop writes")
     if "--exclude-lockfile" not in cargo_package_args(workflow, TAG_ONLY):
         found.add("cargo package resolves unpublished crates on crates.io")
     if "--exclude-lockfile" in cargo_package_args(workflow, FULL):

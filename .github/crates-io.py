@@ -42,6 +42,7 @@ from crates_io_files import (
     verify_crates,
 )
 from crates_io_http import Deadline, http_with_backoff
+from crates_io_token import ATTEMPTS, PublishTokens, credential_sender, revoke_tokens
 
 
 @dataclass(frozen=True)
@@ -54,10 +55,15 @@ class Runtime:
     lockfile: Path | None = None
     crates_dir: Path | None = None
     manifest_path: Path | None = None
+    token_file: Path | None = None
 
 
 def _api(path: str) -> str:
     return os.environ.get("CRATES_IO_API_URL", "https://crates.io").rstrip("/") + path
+
+
+def _tokens_url() -> str:
+    return _api("/api/v1/trusted_publishing/tokens")
 
 
 def _index_url(crate: str) -> str:
@@ -131,6 +137,27 @@ def confirm_crate(
         sleep(min(wait, deadline.remaining()))
 
 
+def _uploader(manifest: Manifest, sha: str, deadline: Deadline, rt: Runtime) -> Callable[[str], None]:
+    """Upload with a token of this run, which is asked for only when crates.io lacks a crate."""
+    if rt.token_file is None:
+        raise Stop("publish-loop needs --token-file")
+    tokens = PublishTokens(rt.token_file, _tokens_url(), credential_sender(deadline), rt.clock, rt.sleep)
+
+    def upload(crate: str) -> None:
+        # crates.io records the commit of the run, and `verify_published_record` asks for the release commit.
+        if (commit := os.environ.get("GITHUB_SHA")) != sha:
+            raise Stop(
+                f"this run is on {commit}, so crates.io would record another commit than the release {sha}; "
+                "re-run the failed jobs of the run that the tag started"
+            )
+        digest = manifest.crates[crate]
+        cargo_publish(
+            crate, manifest.version, digest, deadline, None, rt.manifest_path, rt.lockfile, token=tokens.current
+        )
+
+    return upload
+
+
 def publish_loop(
     manifest: Manifest, sha: str, remote: str, interval: float, deadline: Deadline, runtime: Runtime | None = None
 ) -> dict[str, list[str]]:
@@ -147,11 +174,7 @@ def publish_loop(
         verify_crates(manifest, rt.crates_dir)
     latest_tag = latest_release_tag_with_sha((rt.git or ls_remote_tags)(remote, deadline))
     skipped, published_now = [], []
-    pub_fn = rt.publisher or (
-        lambda c: cargo_publish(
-            c, manifest.version, manifest.crates[c], deadline, manifest_path=rt.manifest_path, lockfile=rt.lockfile
-        )
-    )
+    pub_fn = rt.publisher or _uploader(manifest, sha, deadline, rt)
     for crate in manifest.ordered:
         if precheck_crate(crate, manifest.version, sha, deadline, latest_tag, sleep=rt.sleep) == "published":
             print(f"skipping upload for {crate} {manifest.version}: already published; confirming checksum")
@@ -206,7 +229,7 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
         meta = rt.metadata if rt.metadata is not None else load_cargo_metadata(a.metadata, str(mpath))
         lock = rt.lockfile or resolve_lockfile(mpath, a.lockfile)
         cdir = rt.crates_dir or (Path(a.crates_dir) if a.crates_dir else None)
-        eff = Runtime(rt.sleep, rt.clock, rt.git, rt.publisher, meta, lock, cdir, mpath)
+        eff = Runtime(rt.sleep, rt.clock, rt.git, rt.publisher, meta, lock, cdir, mpath, Path(a.token_file))
         print(
             json.dumps(
                 publish_loop(
@@ -214,6 +237,15 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
                 )
             )
         )
+
+    def _revoke(a: argparse.Namespace) -> None:
+        send = credential_sender(Deadline(a.deadline, rt.clock))
+        for attempt in range(ATTEMPTS):
+            if attempt:
+                rt.sleep(2.0**attempt)
+            if revoke_tokens(Path(a.token_file), _tokens_url(), send):
+                print("no crates.io token of this job is left")
+                return
 
     handlers = {
         "plan": lambda a: (
@@ -243,6 +275,7 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
             a.crate, a.version, a.sha256, a.interval, Deadline(a.deadline, rt.clock), rt.sleep
         ),
         "publish-loop": _pub_loop,
+        "revoke-tokens": _revoke,
     }
     handlers[args.command](args)
 
@@ -297,7 +330,9 @@ def build_parser() -> argparse.ArgumentParser:
             ("--manifest-path", {"default": "Cargo.toml"}),
             ("--lockfile", {}),
             ("--crates-dir", {}),
+            ("--token-file", req),
         ],
+        "revoke-tokens": [("--token-file", req), ("--deadline", flt(120))],
     }
     for name, opts in specs.items():
         cmd = sub.add_parser(name)

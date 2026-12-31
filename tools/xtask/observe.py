@@ -2,8 +2,8 @@
 """Play `release_path_boundary.qnt` on lib-release.yml, crates-io.py and release-gate.py, offline.
 
 Each line of the input is a step of the model, and each line of the output is what the run then shows.
-The job conditions, the step scripts, the gate, the seal and the publish loop are the real ones. Only
-GitHub, crates.io and Cargo are replaced. A fault breaks one of them.
+The job conditions, the step scripts, the gate, the seal, the publish loop and its tokens are the real
+ones. Only GitHub, crates.io, Cargo and the time are replaced. A fault breaks one of them.
 """
 
 import contextlib
@@ -21,16 +21,26 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / ".github/tests")]
 
 from release_switch_support import (
+    REVOKE_STEP,
+    UPLOAD_STEP,
     evaluate,
     field,
     job_runs,
     package_outputs,
     release_calls,
     run_script,
+    step_runs_after,
     step_script,
     truthy,
 )
-from release_test_support import load_crates_io, load_gate, pull, workspace_cargo_toml, workspace_metadata
+from release_test_support import (
+    TrustedPublishingStub,
+    load_crates_io,
+    load_gate,
+    pull,
+    workspace_cargo_toml,
+    workspace_metadata,
+)
 
 SHA = "b" * 40
 GRAPH = {"left": (), "right": (), "dependent": ("left", "right")}
@@ -38,7 +48,6 @@ RESULTS = {"Succeeded": "success", "Failed": "failure", "Skipped": "skipped"}
 GATE_STEP = "Verify release tag and squash-merged PR via release-gate.py"
 SEAL_STEP = "Package .crate archives and seal pre-build SHA-256 manifest"
 VERIFY_STEP = "Verify sealed SHA-256 manifest and .crate archives before publishing"
-UPLOAD_STEP = "Exchange OIDC token and run idempotent --no-verify publish loop"
 CONFIRM_STEP = "Confirm every published crate in crates.io sparse index"
 CRATES_IO_IF = " && needs.package.outputs.publish-crates-io == 'true' }}"
 # The texts of lib-release.yml that a fault replaces.
@@ -48,9 +57,23 @@ BROKEN = {
     "always_waits_for_confirm": (("needs.confirm.result == 'skipped'", "needs.confirm.result == 'success'"),),
     "ignores_tag_switch": (('[ "${PUSH_RELEASE_TAG:-false}" = "true" ] && ', ""),),
     "releases_zero_as_full": (("create_args+=(--prerelease)", ":"),),
+    "leaves_token": (("        if: ${{ always() }}\n", ""),),
 }
 # The faults that give a script another input instead.
-OTHER_FAULTS = {"", "accepts_another_version", "accepts_changed_archive", "ignores_dependencies", "republishes"}
+OTHER_FAULTS = {
+    "",
+    "accepts_another_version",
+    "accepts_changed_archive",
+    "ignores_dependencies",
+    "republishes",
+    "keeps_old_token",
+    "forgets_replaced_token",
+}
+# The faults of crates_io_token.py: the name to replace, and what stands there instead.
+TOKEN_FAULTS = {
+    "keeps_old_token": ("crates_io_token.REPLACE_AFTER", float("inf")),
+    "forgets_replaced_token": ("crates_io_token.revoke_tokens", lambda *_: True),
+}
 
 
 def broken_workflow(fault):
@@ -96,15 +119,18 @@ class PublishLoop:
         self.next = self.waiting.get(timeout=60)
 
     def _publish(self, crates):
-        run, runtime = self.run, crates.Runtime(git=lambda *_: "", publisher=self._upload)
+        run = self.run
         try:
             with (
                 patch.object(crates, "precheck_crate", self._precheck),
+                patch.object(crates, "cargo_publish", self._upload),
                 patch.object(crates, "confirm_crate", self._confirm),
+                patch(*TOKEN_FAULTS[run.fault]) if run.fault in TOKEN_FAULTS else contextlib.nullcontext(),
             ):
-                crates.publish_loop(run.manifest, SHA, "origin", 1, crates.Deadline(60), runtime)
+                crates.publish_loop(run.manifest, SHA, "origin", 1, crates.Deadline(60), run.runtime())
             self.waiting.put("Succeeded")
-        except InterruptedError:
+        except (InterruptedError, crates.Stop) as err:
+            print(repr(err), file=sys.stderr)
             self.waiting.put("Failed")
 
     def _wait(self):
@@ -116,9 +142,12 @@ class PublishLoop:
         forgets = self.run.fault == "republishes" and crate == "left"
         return "published" if crate in self.run.view["uploaded"] and not forgets else "pending"
 
-    def _upload(self, crate):
+    def _upload(self, crate, *_args, token):
         self._wait()
         seen = self.run.view
+        if not self.run.service.accepts(token()):
+            seen["refused"].append(crate)
+            raise self.run.crates.Stop(f"crates.io refused the token for {crate}")
         seen["repeated" if crate in seen["uploaded"] else "uploaded"].append(crate)
 
     def _confirm(self, crate, *_args, **_kwargs):
@@ -146,9 +175,23 @@ class Release:
         }
         self.previous, self.version = ("0.0.9", "0.1.0") if setup["beforeOne"] else ("0.9.0", "1.0.0")
         self.tag = f"v{self.version}" if setup["matches"] else f"v{self.version[:-1]}1"
+        self.service, self.token_file = TrustedPublishingStub(), None
         waiting = dict.fromkeys(("package", "publish", "confirm"), "Waiting")
-        self.view = {"sealed": False, "token": False, **waiting, "release": "Undecided"}
-        self.view |= {"uploaded": [], "confirmed": [], "repeated": []}
+        self.view = {"sealed": False, **self.tokens(), **waiting, "release": "Undecided"}
+        self.view |= {"uploaded": [], "confirmed": [], "repeated": [], "refused": []}
+
+    def tokens(self):
+        """The newest token of the publish job, and how many crates.io still accepts."""
+        service, state = self.service, "NoToken"
+        for token, since in service.tokens.items():
+            halves = int(2 * (service.now - since) / service.LIFETIME)
+            state = "Revoked" if token in service.revoked else ("Fresh", "Due", "Expired")[min(halves, 2)]
+        return {"token": state, "accepted": sum(map(service.accepts, service.tokens))}
+
+    def runtime(self):
+        return self.crates.Runtime(
+            git=lambda *_: "", clock=lambda: self.service.now, sleep=lambda _: None, token_file=self.token_file
+        )
 
     def needs(self, job):
         return set(re.findall(r"[a-z-]+", field(self.jobs[job], "needs", 4) or ""))
@@ -217,16 +260,21 @@ class Release:
         if not self.starts("publish"):
             self.view["publish"] = "Skipped"
             return
-        stubs = {"git": f"echo {SHA}", "python3": "", "curl": """echo '{"value": "jwt", "token": "token"}'"""}
+        stubs = {"git": f"echo {SHA}", "python3": ""}
         self.view["publish"] = "Failed"
         if not self.script(VERIFY_STEP, stubs)[0]:
             return
-        token = {"ACTIONS_ID_TOKEN_REQUEST_TOKEN": "request", "ACTIONS_ID_TOKEN_REQUEST_URL": "https://localhost/?"}
-        passed, calls = self.script(UPLOAD_STEP, stubs, **token)
-        self.view["token"] |= any(call.endswith("/trusted_publishing/tokens") for call in calls)
+        passed, calls = self.script(UPLOAD_STEP, stubs)
         if passed and "publish-loop" in calls:
             self.view["publish"] = "Running"
+            self.token_file = Path(calls[calls.index("--token-file") + 1])
             self.loop = PublishLoop(self.crates, self)
+
+    def end_publish(self):
+        self.view["publish"] = self.loop.next
+        if step_runs_after(self.workflow, REVOKE_STEP, RESULTS[self.loop.next]):
+            _passed, calls = self.script(REVOKE_STEP, {"python3": ""})
+            self.crates.main(calls[calls.index(".github/crates-io.py") :], self.runtime())
 
     def run_confirm(self):
         if not self.starts("confirm"):
@@ -257,23 +305,31 @@ class Release:
             jobs[action]()
         elif action in ("UploadCrate", "ConfirmCrate"):
             self.loop.order("go")
+            if self.loop.next == "Failed":
+                self.end_publish()
+        elif action == "PassTime":
+            self.service.now += self.service.LIFETIME / 2
         elif action == "CrashPublish":
             self.loop.order("crash")
-            self.view["publish"] = self.loop.next
+            self.end_publish()
         elif action == "FinishPublish":
-            self.view["publish"] = self.loop.next
+            self.end_publish()
         else:
             raise ValueError(f"unknown action {action!r}")
+        self.view |= self.tokens()
 
 
 def main():
     release, answers = None, sys.stdout
+    os.environ |= {**TrustedPublishingStub.ENV, "GITHUB_SHA": SHA}
     # The scripts under test print as well.
     with tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(sys.stderr):
         for number, line in enumerate(sys.stdin):
             step = json.loads(line)
             if step["action"] == "Init":
                 release = Release(sys.argv[1], Path(work) / str(number), step["setup"])
+                requests = patch("crates_io_token.http", release.service.http)
+                requests.start()
             else:
                 release.play(step["action"])
             print(json.dumps(release.view), file=answers, flush=True)
