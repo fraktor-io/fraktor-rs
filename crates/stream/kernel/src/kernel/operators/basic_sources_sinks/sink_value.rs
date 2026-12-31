@@ -101,14 +101,15 @@ impl<T> SinkValue<T> {
       | ValueSlot::Ready(result) => Some(result.share()),
       | ValueSlot::Pending | ValueSlot::Taken => None,
     });
-    shared.and_then(|cell| cell.read())
+    shared.map(|cell| cell.read())
   }
 
   /// Takes the terminal outcome once the sink has completed or failed.
   ///
   /// This is the only way to read a value whose type is not `Clone`. After it, awaiting any clone
-  /// resolves to a [`StreamError`] instead of the value. A call from inside of `T::clone` gets a clone
-  /// of the value, because the outer read still has the value itself.
+  /// resolves to a [`StreamError`] instead of the value. A read that has seen the value before still
+  /// gets it. Then this call returns a clone, because that read still needs the value itself. So does
+  /// a call from inside of `T::clone`.
   #[must_use]
   pub fn take_value(&self) -> Option<Result<T, StreamError>> {
     let taken = self.outcome.with(|cell| match cell.slot {
@@ -118,7 +119,7 @@ impl<T> SinkValue<T> {
       },
       | ValueSlot::Pending | ValueSlot::Taken => None,
     });
-    taken.and_then(CloneSlot::take)
+    taken.map(CloneSlot::take)
   }
 }
 
@@ -140,7 +141,6 @@ impl<T: Clone> Future for SinkValue<T> {
       },
     });
     drop(fresh);
-    ready
-      .map(|shared| shared.and_then(|cell| cell.read()).unwrap_or_else(|| Err(StreamError::from_message(VALUE_TAKEN))))
+    ready.map(|shared| shared.map_or_else(|| Err(StreamError::from_message(VALUE_TAKEN)), |cell| cell.read()))
   }
 }

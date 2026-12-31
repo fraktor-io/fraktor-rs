@@ -38,7 +38,10 @@ use fraktor_stream_kernel::kernel::{
   },
 };
 
-use crate::curious_element::{returns, CuriousElement, ElementBench, ElementHooks};
+use crate::{
+  curious_element::{returns, CuriousElement, ElementBench, ElementHooks},
+  drop_waker::waker_with_drop,
+};
 
 type Head = SinkValue<CuriousElement>;
 
@@ -103,6 +106,32 @@ fn clone_takes_the_value_that_it_clones() {
   let taken_once = |head: &Head| (has_element(head.take_value()), head.take_value().is_none(), head.value().is_none());
   for read in [by_value, by_poll] {
     assert_eq!(asked_inside(read, taken_once), Some((true, true, true)));
+  }
+}
+
+/// The poll has seen the value when it drops its waker, and has not read it yet.
+#[test]
+fn poll_keeps_the_value_that_it_saw_before_a_take() {
+  let by_another_thread = |head: &Head| {
+    let head = head.clone();
+    returns(move || has_element(head.take_value())) == Some(true)
+  };
+  let by_the_poll_itself = |head: &Head| has_element(head.take_value());
+  for take in [by_another_thread, by_the_poll_itself] {
+    let hooks = ElementHooks::default();
+    let head = completed_head(&hooks);
+    let (taker, polled) = (head.clone(), head.clone());
+    let (answer, answered) = channel();
+    let outcome = returns(move || {
+      let waker = waker_with_drop(move || answer.send(take(&taker)).expect("the test waits"));
+      let outcome = pin!(polled).as_mut().poll(&mut Context::from_waker(&waker));
+      matches!(outcome, Poll::Ready(Ok(_)))
+    });
+    assert_eq!(answered.recv(), Ok(true), "the take has the element");
+    assert_eq!(outcome, Some(true), "the poll lost the element that it saw");
+    assert!(head.value().is_none() && head.take_value().is_none(), "the element was taken");
+    assert!(matches!(poll(&head), Poll::Ready(Err(_))));
+    assert_eq!(hooks.live(), 0, "nobody keeps the element");
   }
 }
 

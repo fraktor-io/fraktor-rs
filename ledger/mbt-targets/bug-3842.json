@@ -6,12 +6,12 @@
   "run": "cloneAsksForCompletionTest",
   "replay": "stream-sink-value-clone",
   "evidence": {
-    "operation": "Complete a running Sink.head with an element whose Clone stops in the middle, and call is_completed, value, poll, and take_value of the same SinkValue from inside of that Clone and from another thread",
+    "operation": "Complete a running Sink.head with an element whose Clone stops in the middle, or poll it with a waker whose drop stops before the poll reads the value, and call is_completed, value, poll, and take_value of the same SinkValue from inside of that code and from another thread",
     "observation": "The answer of every call, the answer to the other thread, and the number of living elements are the same as in the spec after every step, and a call that does not come back in time counts as Waits",
     "pending": {
-      "quint": "Locally, quint test passes the 6 runs, and the invariant holds in 5,000 random walks of 15 steps; no CI run is recorded yet",
-      "reach": "Locally, the replay of the 6 runs passes from the cache at time factors 1 and 3, and live; no CI run is recorded yet",
-      "rust": "Locally, the replay stops at each of the 7 defects on the step and the field that it names; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 10 runs, and the invariant holds in 10,000 random walks of 15 steps; no CI run is recorded yet",
+      "reach": "Locally, the replay of the 10 runs passes from the cache and live, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, the replay stops at each of the 10 defects on the step and the field that it names; no CI run is recorded yet",
       "before_fix": "Locally, cloneAsksForCompletionTest failed before the fix at step 4, AsksCompletion.answer, with Waits in place of IsCompleted; no CI run is recorded"
     }
   }

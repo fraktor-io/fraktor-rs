@@ -63,9 +63,6 @@ impl<T: Clone> FlowMonitor<T> {
   /// Returns the current state of the monitored stream (`FlowMonitor.state`).
   ///
   /// `T::clone` runs outside the lock of the monitor, so it may read the same monitor again.
-  ///
-  /// # Panics
-  /// Panics if the element was taken out of the monitor, which no operation does.
   #[must_use]
   pub fn state(&self) -> FlowMonitorState<T> {
     let seen = self.state.with(|state| match state {
@@ -74,6 +71,6 @@ impl<T: Clone> FlowMonitor<T> {
       | FlowMonitorState::Failed(error) => FlowMonitorState::Failed(error.clone()),
       | FlowMonitorState::Finished => FlowMonitorState::Finished,
     });
-    seen.map(|element| element.read().expect("nobody takes the element out of its monitor"))
+    seen.map(|element| element.read())
   }
 }
