@@ -49,11 +49,12 @@ use rustls::version::TLS13;
 
 use super::{
   super::remote_tls::{dilated, patience, Certificates, Engines},
-  eventually,
+  drain, eventually,
   inbound_site::{Site, POISON},
+  is_over_in_time,
   node::settings,
   outbound::wire,
-  Adaptor, Node, Peer, Seen,
+  reset, Adaptor, Node, Peer, Seen,
 };
 
 /// An association that is unused at the first look at it, and in use from then on.
@@ -211,6 +212,7 @@ fn restart_all_streams_after_a_failure_up_to_the_limit() {
         site.told.on(StreamId::Control).contains(&b"after".to_vec())
       });
       assert_eq!((site.told.restarts().len(), site.told.terminations().len()), (1, 0), "{adaptor:?}, {lanes} lanes");
+      again.into_inner().into_iter().for_each(reset);
       drop(send(&site, StreamId::Large, &[POISON]));
       eventually("the limit is not kept", || site.told.terminations().len() == 1);
       assert_eq!(site.told.restarts().len(), 1);
@@ -265,6 +267,31 @@ fn shut_down_without_an_answer_after_the_flush_timeout() {
     eventually("the connection stays open", || connected.seen() != Seen::Nothing);
     assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, site.port)).is_err(), "{adaptor:?}: it still listens");
     assert!(link.streams().offer(CONTROL, vec![1]).is_err());
+    drain(&silent);
+  }
+}
+
+/// The owner of the transport drops it without a shutdown (`ArteryTransport.scala:499-517`, #3868).
+#[test]
+fn end_the_connections_of_a_dropped_transport() {
+  for adaptor in ADAPTORS {
+    let node = Node::start(adaptor);
+    let (here, there) = (Site::start(&node, plain(|_| {}), None, true), Site::start(&node, plain(|_| {}), None, true));
+    let link = here.associate(&node, there.port);
+    link.send(CONTROL, b"one");
+    eventually("no message", || there.told.on(StreamId::Control).len() == 1);
+    let connected = send(&here, StreamId::Control, &[b"two"]);
+    eventually("no message", || here.told.on(StreamId::Control).len() == 1);
+    let (port, told, recorder) = (here.port, Arc::clone(&here.told), Arc::clone(&here.recorder));
+    drop(here);
+    eventually("the connection stays open", || connected.seen() != Seen::Nothing);
+    assert!(is_over_in_time(link.streams().streams_completed()), "{adaptor:?}: a stream of the association goes on");
+    assert!(link.streams().offer(CONTROL, vec![1]).is_err(), "{adaptor:?}: a stream may start again");
+    eventually("the address is taken", || TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok());
+    assert_eq!((told.restarts(), told.terminations(), link.restarts()), (vec![], vec![], vec![]), "{adaptor:?}");
+    if adaptor == Adaptor::Std {
+      assert!(recorder.events().iter().any(|event| event == "transport_stopped:closed"));
+    }
   }
 }
 
