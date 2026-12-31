@@ -29,6 +29,7 @@ crates = load_crates_io()
 SHA = "a" * 40
 VERSION = "0.1.1"
 MASK = "::add-mask::"
+CREDENTIAL = re.compile(r"jwt\.\d|cio_tp_|request-token")
 
 
 class TokenTest(unittest.TestCase):
@@ -42,7 +43,8 @@ class TokenTest(unittest.TestCase):
         self.service = TrustedPublishingStub()
         self.uploaded: list[str] = []
         self.minutes = 1
-        self.env = {**self.service.ENV, "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_SHA": SHA}
+        github = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_SHA": SHA}
+        self.env = {**self.service.ENV, **github}
         self.log = io.StringIO()
         for patch in (
             mock.patch.dict(os.environ, self.env),
@@ -120,7 +122,27 @@ class TokenTest(unittest.TestCase):
         masked = [line.removeprefix(MASK) for line in lines if line.startswith(MASK)]
         self.assertEqual(sorted(masked), sorted([*self.service.jwts, *self.service.tokens]))
         rest = "\n".join(line for line in lines if not line.startswith(MASK))
-        self.assertIsNone(re.search(r"jwt\.\d|cio_tp_|request-token", rest))
+        self.assertIsNone(CREDENTIAL.search(rest))
+
+    def test_outside_github_actions_no_secret_and_no_mask_command_is_printed(self):
+        for value in (None, "", "false", "TRUE", "1"):
+            with self.subTest(GITHUB_ACTIONS=value):
+                self.doCleanups()
+                self.setUp()
+                if value is None:
+                    del os.environ["GITHUB_ACTIONS"]
+                else:
+                    os.environ["GITHUB_ACTIONS"] = value
+                self.minutes = 15
+                self.service.failures = [("DELETE", 500)]
+                self.publish()
+                self.revoke()
+                self.assertEqual(self.uploaded, list(PUBLISHED_CRATES))
+                self.assertGreater(len(self.service.tokens), 1)
+                log = self.log.getvalue()
+                self.assertIn("crates.io did not confirm a revocation (status 500)", log)
+                self.assertNotIn(MASK, log)
+                self.assertIsNone(CREDENTIAL.search(log))
 
     def test_one_token_is_not_enough_for_a_long_publish(self):
         """Negative control: without the replacement the same run ends at a refused upload."""
