@@ -114,7 +114,7 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 - `xtask matrix-plan --github-output <file>`: `ci.yml` の `check-tests-workspace`・`check-tools`・`itf-mbt` のシャード数を決めます。ジョブ `matrix-plan` が実行し、各ジョブの matrix がその出力を読みます。
   - リポジトリ変数 `CHECK_TESTS_WORKSPACE_SHARDS`・`CHECK_TOOLS_SHARDS`・`ITF_MBT_SHARDS` で、シャード数を `1`・`2`・`4`・`8`・`16` のどれかに指定できます。ほかの値ならジョブ `matrix-plan` が失敗し、シャードは 1 つも始まりません。変更は次の実行から効き、PR は要りません。
-  - 変数が無いか空なら、測った重みから数を決めます。1 シャードの仕事が 780 秒以下（いちばん重い部分がそれより長ければ、その時間以下）になる、最小の 2 のべき乗です。Ready の PR 4 つが `fraktor-pr` の 38 台のランナーを分け合うので、8 を超えません。いまは 2・2・4 シャードになります。
+  - 変数が無いか空なら、測った重みから数を決めます。1 シャードの仕事が 540 秒以下（いちばん重い部分がそれより長ければ、その時間以下）になる、最小の 2 のべき乗です。Ready の PR 4 つが `fraktor-pr` の 38 台のランナーを分け合うので、8 を超えません。いまは 3 つとも 4 シャードで、Ready の PR 1 つが 12 台を使います。
   - 重みは `xtask/src/matrix_plan/workspace_tests.rs`・`xtask/src/matrix_plan/tool_tests.rs`・`xtask/src/replay_pool/plan.rs` にあります。workspace のテスト target と登録済みの再生を数えるので、新しいテストの登録は要りません。1 つのジョブのシャードの終わる時刻が数分より大きくずれるようになったら、測り直します。
   - `check-tools` の仕事は、各ステップと、ステップ `Workflow replays` が流す `tools/xtask` ルートパッケージの各テスト target に分かれます。シャードの分の target は `xtask tool-replays` が流します。一覧は `cargo metadata` から取るので、そこに新しいテストを足しても登録は要りません。2 秒以上かかる target は `xtask/src/matrix_plan/tool_tests.rs` に時間を書き、ほかは 1 秒と数えます。長い target を書き忘れると、そのシャードが計画より遅くなりますが、テストは漏れません。
   - `check-tools` のこれらの部分と `itf-mbt` の crate グループは、重みでシャードに割り当てます。残りのうちいちばん重いものを、仕事がいちばん少ないシャードに渡します。`check-tests-workspace` のテスト実行ファイルは、代わりに `check-domain::merge_group_split::place` で割り当てます。Cargo がテスト target を、全 package に共通の名前で選ぶためです。
