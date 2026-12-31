@@ -19,6 +19,7 @@
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::dispatch::{RestartCause, SystemMessage};
+use crate::kernel::execution_host::DropBoth;
 
 /// An actor whose mailbox is suspended between the steps of a replay. So a run of
 /// the system handles its system messages, such as those of a restart, alone.
@@ -49,8 +50,8 @@ impl SteppedActor {
   /// Restarts the actor as its supervisor would. The restart ends one of the two
   /// suspensions.
   pub(crate) fn restart(&self, system: &mut ActorSystem) {
-    let cause =
-      RestartCause { cause_name: "", message: "".into(), cause_type: "", cause_payload: None, actor_path: None };
+    let causes = DropBoth::new(None, None);
+    let cause = RestartCause { cause_name: "", message: Some("".into()), cause_type: "", causes, actor_path: None };
     self.send(SystemMessage::Suspend);
     self.send(SystemMessage::Recreate { cause });
     system.run_until_idle();

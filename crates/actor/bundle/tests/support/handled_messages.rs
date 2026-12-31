@@ -58,6 +58,8 @@ pub(crate) enum Kind {
   Selected,
   /// The identifier of an `Identify`.
   Identified,
+  /// The cause of an error that comes by `tell`. The error itself drops without a panic.
+  Caused,
 }
 
 /// How `receive` fails.
@@ -134,22 +136,32 @@ pub(crate) enum Hook {
   PostStop,
 }
 
+/// What an error holds.
+#[derive(Clone, Copy)]
+enum Nesting {
+  /// A value.
+  Single,
+  /// A value, and a cause with one more.
+  Nested,
+  /// A text, and a cause with a value.
+  CauseAlone,
+}
+
 /// The errors of a child and of its restarts that fail.
 #[derive(Clone, Copy)]
 struct Errors {
   name: &'static str,
   restarts: usize,
-  /// Whether each error is raised around one more.
-  is_nested: bool,
+  nesting: Nesting,
 }
 
 impl Errors {
   const fn single(restarts: usize) -> Self {
-    Self { name: "Restart", restarts, is_nested: false }
+    Self { name: "Restart", restarts, nesting: Nesting::Single }
   }
 
   const fn nested(restarts: usize, is_logged: bool) -> Self {
-    Self { name: if is_logged { LOGGED } else { "Nested" }, restarts, is_nested: true }
+    Self { name: if is_logged { LOGGED } else { "Nested" }, restarts, nesting: Nesting::Nested }
   }
 
   /// Returns the note of an `Error` that tells of the drop of one of the values.
@@ -158,7 +170,10 @@ impl Errors {
   }
 
   const fn values(self) -> usize {
-    (self.restarts + 1) * if self.is_nested { 2 } else { 1 }
+    match self.nesting {
+      | Nesting::Single | Nesting::CauseAlone => self.restarts + 1,
+      | Nesting::Nested => 2 * (self.restarts + 1),
+    }
   }
 }
 
@@ -546,11 +561,15 @@ impl Actor for Hooked {
   }
 }
 
-/// Holds each event that tells of a value until everybody else has let go of it.
+/// Holds each event that tells of a value until everybody else has let go of it. It answers a `Ping`
+/// behind the drop of the event.
 struct Listener(Arc<Journal>);
 
 impl Actor for Listener {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<Ping>() {
+      self.0.note("listener answered");
+    }
     let text = message.downcast_ref::<Error>().and_then(|event| event.message());
     if text.is_some_and(|text| text.starts_with(VALUE)) {
       let times = self.0.count("forgotten") + 1;
@@ -623,13 +642,13 @@ impl Handling {
     Frail { name: format!("{name:?}"), journal: Arc::clone(&self.journal) }
   }
 
-  /// Returns an error with a value of `name`, which is raised around one more when it `is_nested`.
-  fn error(&self, name: impl fmt::Debug, is_nested: bool) -> ActorError {
+  /// Returns an error with the values of `name` that `nesting` calls for.
+  fn error(&self, name: impl fmt::Debug, nesting: Nesting) -> ActorError {
     let error = ActorError::custom(self.value(&name));
-    if is_nested {
-      error.with_cause(ActorError::custom(self.value(&name)))
-    } else {
-      error
+    match nesting {
+      | Nesting::Single => error,
+      | Nesting::Nested => ActorError::custom(self.value(&name)).with_cause(error),
+      | Nesting::CauseAlone => ActorError::message(format!("{VALUE}{name:?}")).with_cause(error),
     }
   }
 
@@ -645,6 +664,7 @@ impl Handling {
       | Kind::Told => self.target.tell(value, nobody),
       | Kind::Selected => self.target.tell(selection_of(value, Vec::new()), nobody),
       | Kind::Identified => self.target.tell(Identify::new(value), nobody),
+      | Kind::Caused => self.target.tell(ActorError::message("an error").with_cause(ActorError::custom(value)), nobody),
     });
   }
 
@@ -671,7 +691,7 @@ impl Handling {
 
   /// Fails a new child with an error that is a value, and waits until `holder` has dropped it.
   pub(crate) fn end_error(&mut self, holder: Holder) {
-    let error = self.error(holder, false);
+    let error = self.error(holder, Nesting::Single);
     match holder {
       | Holder::ResumedChild => {
         let leaf = self.leaf_below_parent(None);
@@ -795,10 +815,11 @@ impl Handling {
     }
   }
 
-  /// Lets a subscriber of the event stream hold the event of such a failure last. The subscriber
-  /// drops the event as a whole, so an `Error` tells of the first value only.
-  pub(crate) fn hear_nested(&mut self) {
-    let errors = Errors::nested(0, true);
+  /// Lets a subscriber of the event stream hold the event of such a failure last, and waits until it
+  /// has dropped the event. Both errors panic, or the cause alone when `is_cause_alone`.
+  pub(crate) fn hear_nested(&mut self, is_cause_alone: bool) {
+    let nesting = if is_cause_alone { Nesting::CauseAlone } else { Nesting::Nested };
+    let errors = Errors { nesting, ..Errors::nested(0, true) };
     let journal = Arc::clone(&self.journal);
     let listener = Props::new(move || Listener(Arc::clone(&journal)));
     let (props, name) = self.fragile(FRAGILE, errors);
@@ -810,10 +831,9 @@ impl Handling {
     assert!(stream.unsubscribe(Some(listener.clone()), EventClass::of::<Error>()), "a subscriber");
     self.ping_parent();
     let dropped = self.dropped();
-    self.wait_for_drop(errors.name, || {
-      self.journal.note("released");
-      self.journal.note("forgotten");
-    });
+    self.journal.note("released");
+    self.journal.note("forgotten");
+    self.journal.wait_behind("listener answered", || listener.tell(Ping, listener.no_sender()));
     assert_eq!(self.dropped(), dropped + errors.values(), "the event has kept every value");
     self.system.stop(&listener);
   }
@@ -821,7 +841,7 @@ impl Handling {
   /// Ends an incarnation whose `hook` returns an error that was raised around another one.
   pub(crate) fn fail_hook(&mut self, hook: Hook) {
     let errors = Errors::nested(0, true);
-    let (journal, error) = (Arc::clone(&self.journal), Arc::new(Once::new(self.error(errors.name, true))));
+    let (journal, error) = (Arc::clone(&self.journal), Arc::new(Once::new(self.error(errors.name, errors.nesting))));
     let props = Props::new(move || Hooked { journal: Arc::clone(&journal), hook, error: Arc::clone(&error) });
     self.leaves += 1;
     let actor = self.child_of_parent(props, format!("{HOOKED}{}", self.leaves));
@@ -839,7 +859,7 @@ impl Handling {
   /// Returns the recipe and the name of a child that fails with `errors`.
   fn fragile(&mut self, kind: &str, errors: Errors) -> (Props, String) {
     let (journal, gate) = (Arc::clone(&self.journal), self.gate.clone());
-    let errors = (0..errors.restarts).map(|_| self.error(errors.name, errors.is_nested)).collect();
+    let errors = (0..errors.restarts).map(|_| self.error(errors.name, errors.nesting)).collect();
     let errors = Arc::new(Mutex::new(errors));
     let new = move || Fragile { journal: Arc::clone(&journal), gate: gate.clone(), errors: Arc::clone(&errors) };
     self.leaves += 1;
@@ -854,7 +874,7 @@ impl Handling {
 
   /// Fails `child`, and waits for the decision on the last of its restarts that fails.
   fn fail_fragile(&self, child: &ActorRef, errors: Errors) {
-    let message = FailWith(Once::new(self.error(errors.name, errors.is_nested)), Behind::Nothing);
+    let message = FailWith(Once::new(self.error(errors.name, errors.nesting)), Behind::Nothing);
     self.journal.wait_behind("decided", || child.tell(message, child.no_sender()));
   }
 

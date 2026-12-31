@@ -26,6 +26,7 @@ use crate::kernel::{
   actor::actor_path::{ActorPath, RootActorPath},
   actor::actor_ref::{next_actor_ref, ActorRef},
   dispatch::{RestartCause, SystemMessage},
+  execution_host::DropBoth,
   executor::FunctionBoundary,
 };
 use fraktor_actor_domain::actor::Address;
@@ -39,8 +40,8 @@ fn cause(text: &str) -> RestartCause {
   RestartCause {
     cause_name: "AllForOne",
     cause_type: "&str",
-    message: String::from(text).into(),
-    cause_payload: None,
+    message: Some(String::from(text)),
+    causes: DropBoth::new(None, None),
     actor_path: None,
   }
 }
@@ -95,7 +96,7 @@ fn every_recreate_carries_the_failure_cause() {
     .into_sends()
     .into_iter()
     .filter_map(|(_, message)| match message {
-      | SystemMessage::Recreate { cause } => Some(cause.message.text().unwrap_or_default().to_string()),
+      | SystemMessage::Recreate { cause } => Some(cause.message().unwrap_or_default().to_string()),
       | _ => None,
     })
     .collect();

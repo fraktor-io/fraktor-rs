@@ -20,9 +20,11 @@
 //
 // An error may also be raised around another one, which is its cause. The two go one by one as well,
 // for each error of a failure, and whether or not the supervisor logs the failure. The event of a
-// logged failure holds both. A subscriber that holds the event last drops it as a whole: the first
-// panic is published, and the one behind it stays inside the drop. An error that `preRestart` or
-// `postStop` ends with is only logged, and the actor itself drops it then.
+// logged failure holds both. Its last holder may be a logger, a subscriber or a queue, which knows
+// nothing of the values in it. So the event lets go of them one by one, and keeps every panic inside
+// (#3944). An error that `preRestart` or `postStop` ends with is only logged, and the actor itself
+// drops it then. In a handled message, the panic of a cause is published also when the error above it
+// does not panic.
 //
 // The panic of a drop is published as an `Error` of the actor that dropped the value. It is no
 // failure: no supervisor decides on it, and the actor goes on with its state. A `receive` that
@@ -33,8 +35,8 @@
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala:817-831
 // Differences: a value may fail as it is dropped, which the garbage collector never does.
 module handled_message_drop_rules {
-  // fraktor-added: a message that the actor handles. `Told` comes by `tell`, `Selected` in the envelope of a selection, and `Identified` is the identifier of an `Identify`.
-  type Kind = Told | Selected | Identified
+  // fraktor-added: a message that the actor handles. `Told` comes by `tell`, `Selected` in the envelope of a selection, `Identified` is the identifier of an `Identify`, and `Caused` is the cause of an error that comes by `tell` and does not panic itself.
+  type Kind = Told | Selected | Identified | Caused
 
   // fraktor-added: how `receive` fails with a message that the actor then keeps.
   type Failing = Returned | Panicked
@@ -54,7 +56,7 @@ module handled_message_drop_rules {
   // fraktor-added: the hook that ends with an error on which nobody decides.
   type Hook = PreRestart | PostStop
 
-  // fraktor-added: what the values of the actors show outside. `hushed` counts the panics that stayed inside the drop of a value with several errors.
+  // fraktor-added: what the values of the actors show outside. `hushed` counts the panics that stayed inside a drop, and `heard` the values that went with an event of the log.
   type Contract = {
     isStarted: bool,
     given: int,
@@ -62,6 +64,7 @@ module handled_message_drop_rules {
     dropped: int,
     errors: int,
     hushed: int,
+    heard: int,
     failures: int,
     decisions: int,
     instances: int,
@@ -72,7 +75,10 @@ module handled_message_drop_rules {
   pure def onlyTheFailedMessageStays(c: Contract): bool =
     c.dropped + (if (c.keepsFailed) 1 else 0) == c.given
 
-  // fraktor-added: the panic of each drop is published once, unless it came behind another one in the same value.
+  // fraktor-added: the panics that stay inside are those of the values that went with an event (#3944).
+  pure def onlyEventsHushPanics(c: Contract): bool = c.hushed == c.heard
+
+  // fraktor-added: the panic of each drop is published once, unless it stayed inside.
   pure def everyPanicIsPublished(c: Contract): bool = c.errors + c.hushed == c.dropped
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
@@ -84,10 +90,11 @@ module handled_message_drop_rules {
   // fraktor-added: the drop of one value never ends the process.
   pure def systemGoesOn(c: Contract): bool = c.othersRun
 
-  // fraktor-added: all five rules together.
+  // fraktor-added: all six rules together.
   pure def contractHolds(c: Contract): bool = and {
     onlyTheFailedMessageStays(c),
     everyPanicIsPublished(c),
+    onlyEventsHushPanics(c),
     onlyReceiveFailsTheActor(c),
     actorGoesOn(c),
     systemGoesOn(c),
@@ -98,7 +105,7 @@ module handled_message_drop_boundary {
   import handled_message_drop_rules.*
 
   // fraktor-added: every message that the actor handles.
-  pure val KINDS: Set[Kind] = Set(Told, Selected, Identified)
+  pure val KINDS: Set[Kind] = Set(Told, Selected, Identified, Caused)
 
   // fraktor-added: every actor that may hold the error of a child last.
   pure val HOLDERS: Set[Holder] = Set(ResumedChild, UncreatedChild, LeavingChild, DecidingGuardian, UnawareGuardian)
@@ -132,6 +139,7 @@ module handled_message_drop_boundary {
     dropped: int,
     errors: int,
     hushed: int,
+    heard: int,
     source: Source,
     decisions: int,
     childDecisions: int,
@@ -155,6 +163,7 @@ module handled_message_drop_boundary {
     dropped: 0,
     errors: 0,
     hushed: 0,
+    heard: 0,
     source: Nobody,
     decisions: 0,
     childDecisions: 0,
@@ -175,6 +184,7 @@ module handled_message_drop_boundary {
     dropped: s.dropped,
     errors: s.errors,
     hushed: s.hushed,
+    heard: s.heard,
     failures: s.failures,
     decisions: s.decisions,
     instances: s.instances,
@@ -298,15 +308,19 @@ module handled_message_drop_boundary {
     }
   }
 
-  // fraktor-added: a subscriber has dropped the event of such a failure as a whole. The first panic is published, and the second one stays inside.
-  pure def behindHeard(s: State): State = {
-    ...released(s, Listener),
-    given: s.given + 2,
-    failures: s.failures + 1,
-    dropped: s.dropped + 2,
-    hushed: s.hushed + 1,
-    decisions: s.decisions + 1,
-    logged: s.logged + 1,
+  // fraktor-added: a subscriber has dropped the event of such a failure. Every panic stays inside the event (#3944).
+  pure def behindHeard(s: State, isCauseAlone: bool): State = {
+    val values = if (isCauseAlone) 1 else 2
+    {
+      ...s,
+      given: s.given + values,
+      failures: s.failures + 1,
+      dropped: s.dropped + values,
+      hushed: s.hushed + values,
+      heard: s.heard + values,
+      decisions: s.decisions + 1,
+      logged: s.logged + 1,
+    }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-118
@@ -476,10 +490,16 @@ module handled_message_drop_boundary {
     endNestedOf(cleanup, isLogged)
   }
 
-  // fraktor-added: a subscriber holds the event of such a failure last.
-  action hearNested: bool = all {
+  // fraktor-added: a subscriber holds the event of such a failure last. Either both errors panic, or the cause alone does.
+  action hearNestedOf(isCauseAlone: bool): bool = all {
     state.progress == Running,
-    state' = behindHeard(state),
+    state' = behindHeard(state, isCauseAlone),
+  }
+
+  // fraktor-added: a subscriber holds the event last, whichever of the errors panic.
+  action hearNested: bool = {
+    nondet isCauseAlone = Set(false, true).oneOf()
+    hearNestedOf(isCauseAlone)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
@@ -588,6 +608,14 @@ module handled_message_drop_boundary {
   // fraktor-added: negative control, nobody hears of the panic of a drop.
   action mutantDropIsSilent: bool = mutantOf({ ...behindHandled(fresh, Told), errors: 0, source: Nobody })
 
+  // fraktor-added: negative control, the panic of a cause stays inside the drop of a handled error that does not panic itself.
+  action mutantCauseIsHushed: bool =
+    mutantOf({ ...behindHandled(fresh, Caused), errors: 0, hushed: 1, source: Nobody })
+
+  // fraktor-added: negative control, the panic of a value leaves the drop of an event, and the subscriber publishes it.
+  action mutantHeardPanicGoesOn: bool =
+    mutantOf({ ...behindHeard(fresh, true), errors: 1, hushed: 0, source: Listener })
+
   // fraktor-added: negative control, a `receive` that panics counts as a drop that does.
   action mutantPanicPassesForDrop: bool = mutantOf({ ...released(fresh, Target), given: 1, failures: 1 })
 
@@ -662,6 +690,12 @@ module handled_message_drop_boundary {
 
   // fraktor-added: walks that take `mutantDropIsSilent`.
   action mutantStepDropIsSilent: bool = any { start, mutantDropIsSilent }
+
+  // fraktor-added: walks that take `mutantCauseIsHushed`.
+  action mutantStepCauseIsHushed: bool = any { start, mutantCauseIsHushed }
+
+  // fraktor-added: walks that take `mutantHeardPanicGoesOn`.
+  action mutantStepHeardPanicGoesOn: bool = any { start, mutantHeardPanicGoesOn }
 
   // fraktor-added: walks that take `mutantPanicPassesForDrop`.
   action mutantStepPanicPassesForDrop: bool = any { start, mutantPanicPassesForDrop }
@@ -821,11 +855,21 @@ module handled_message_drop_boundary {
     .then(endNestedOf(ChildRecovers, true))
     .expect(state.errors == 2 and state.source == Child and state.resumed == 1 and state.logged == 1 and invariant)
 
-  // fraktor-added: the subscriber goes on, and one of the two panics stays inside the drop of the event.
+  // fraktor-added: the subscriber goes on, and both panics stay inside the drop of the event.
   run subscriberDropsErrorAndCauseTest = init
     .then(start)
-    .then(hearNested)
-    .expect(state.dropped == 2 and state.errors == 1 and state.hushed == 1 and state.source == Listener)
+    .then(hearNestedOf(false))
+    .expect(state.dropped == 2 and state.errors == 0 and state.hushed == 2 and state.source == Nobody)
+    .expect(state.decisions == 1 and state.logged == 1 and invariant)
+
+  // fraktor-added: a cause may panic when the error above it does not. That is published for a handled message, and stays inside an event.
+  run causeAlonePanicsTest = init
+    .then(start)
+    .then(handleOf(Caused))
+    .expect(state.dropped == 1 and state.errors == 1 and state.hushed == 0 and state.source == Target)
+    .expect(state.handled == 1 and state.decisions == 0 and invariant)
+    .then(hearNestedOf(true))
+    .expect(state.dropped == 2 and state.errors == 1 and state.hushed == 1 and state.source == Target)
     .expect(state.decisions == 1 and state.logged == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
@@ -945,6 +989,20 @@ module handled_message_drop_boundary {
     .then(mutantHeardErrorsShareDrop)
     .expect(state.dropped == 2 and not(everyPanicIsPublished(view(state))))
     .expect(state.decisions == 1 and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `onlyEventsHushPanics` alone, through a handled error.
+  run mutantCauseIsHushedTest = init
+    .then(start)
+    .then(mutantCauseIsHushed)
+    .expect(not(onlyEventsHushPanics(view(state))) and everyPanicIsPublished(view(state)))
+    .expect(systemGoesOn(view(state)) and not(invariant))
+
+  // fraktor-added: negative control breaks `onlyEventsHushPanics` alone, through an event.
+  run mutantHeardPanicGoesOnTest = init
+    .then(start)
+    .then(mutantHeardPanicGoesOn)
+    .expect(not(onlyEventsHushPanics(view(state))) and everyPanicIsPublished(view(state)))
+    .expect(systemGoesOn(view(state)) and not(invariant))
 
   // fraktor-added: negative control breaks `everyPanicIsPublished` and `systemGoesOn` through a last hook.
   run mutantHookErrorsEscapeTest = init

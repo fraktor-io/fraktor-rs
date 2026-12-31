@@ -22,7 +22,6 @@ use core::any::Any;
 use core::fmt;
 
 use super::system_message::fmt_cause;
-use super::CauseMessage;
 use super::Failure;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::error::ActorInitializationError;
@@ -31,6 +30,7 @@ use crate::kernel::actor::supervision::CauseReadBusy;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::CauseOrigin;
 use crate::kernel::dispatch::InitializationWrapper;
+use crate::kernel::execution_host::{DropBoth, DropEach};
 use crate::kernel::sync::Arc;
 
 /// What a restart was for, which the `Recreate` system message carries to
@@ -42,13 +42,16 @@ pub struct RestartCause {
   /// The name of the cause the failure was reported under.
   pub(crate) cause_name: &'static str,
   /// The message of the failure.
-  pub(crate) message: CauseMessage,
+  pub(crate) message: Option<String>,
   /// The name of the type of the value that caused the failure, as
   /// `core::any::type_name` names it.
   pub(crate) cause_type: &'static str,
   /// The value that caused the failure, carried across the restart the way
-  /// Pekko's `Recreate` carries the `Throwable` it answered.
-  pub(crate) cause_payload: Option<ErrorCause>,
+  /// Pekko's `Recreate` carries the `Throwable` it answered. Behind it come the
+  /// causes that the reported failure wraps, nearest first, each with its own
+  /// name, type and message, so a failure of a restart keeps the failures
+  /// before it traceable in order.
+  pub(crate) causes: DropBoth<ErrorCause, DropEach<RestartCause>>,
   /// The actor the cause's wrapper names: the original actor of an
   /// initialization exception, or the actor whose restart failed for a
   /// failed restart ([`FailureKind::PostRestart`]).
@@ -66,9 +69,9 @@ impl RestartCause {
     let origin = named.map(|actor| Arc::new(CauseOrigin::new(actor.path(), InitializationWrapper::Whole)));
     Self {
       cause_name,
-      message: CauseMessage::new(cause.text()),
+      message: cause.text(),
       cause_type,
-      cause_payload: Some(ErrorCause::from_actor_error(cause)),
+      causes: DropBoth::new(Some(ErrorCause::from_actor_error(cause)), None),
       actor_path: origin,
     }
   }
@@ -76,7 +79,7 @@ impl RestartCause {
   /// Returns the message of the cause, or `None` where Pekko's `getMessage` is
   /// `null`.
   pub fn message(&self) -> Option<&str> {
-    self.message.text()
+    self.message.as_deref()
   }
 
   /// Returns the name of the cause (Pekko's `getClass.getName`).
@@ -92,7 +95,17 @@ impl RestartCause {
   ///
   /// Returns [`CauseReadBusy`] while another reader holds the value.
   pub fn with_ref<T: Any, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy> {
-    self.cause_payload.as_ref().map_or(Ok(None), |cause| cause.with_ref::<T, R>(f))
+    self.cause_payload().map_or(Ok(None), |cause| cause.with_ref::<T, R>(f))
+  }
+
+  /// Returns the value of the cause.
+  pub(crate) const fn cause_payload(&self) -> Option<&ErrorCause> {
+    self.causes.first()
+  }
+
+  /// Returns the causes that the reported failure wraps, nearest first.
+  pub(crate) fn caused_by(&self) -> &[Self] {
+    self.causes.second().map_or(&[], DropEach::as_slice)
   }
 
   /// Returns the actor the cause's wrapper names, if it names one.
@@ -108,8 +121,8 @@ impl RestartCause {
 
   /// Returns the values that the cause keeps alive, its own before the ones of its chain.
   pub(crate) fn values(&self) -> Vec<&ErrorCause> {
-    let mut values = Vec::from_iter(&self.cause_payload);
-    values.extend(self.message.caused_by().iter().flat_map(Self::values));
+    let mut values = Vec::from_iter(self.cause_payload());
+    values.extend(self.caused_by().iter().flat_map(Self::values));
     values
   }
 
@@ -124,18 +137,18 @@ impl RestartCause {
     if let Some((_, original)) = failure.failed_restart() {
       caused_by.push(Self {
         cause_name: original.cause_name,
-        message: CauseMessage::new(original.message.text().map(String::from)),
+        message: original.message.clone(),
         cause_type: original.cause_type,
-        cause_payload: original.cause_payload.clone(),
+        causes: DropBoth::new(original.cause_payload().cloned(), None),
         actor_path: original.actor_path.clone(),
       });
-      caused_by.extend(original.message.caused_by().iter().cloned());
+      caused_by.extend(original.caused_by().iter().cloned());
     }
     Self {
       cause_name: failure.cause_name,
-      message: CauseMessage::with_chain(failure.message.clone(), caused_by),
+      message: failure.message.clone(),
       cause_type: failure.cause_type,
-      cause_payload: failure.cause_payload.clone(),
+      causes: DropBoth::new(failure.cause_payload().cloned(), Some(DropEach::new(caused_by))),
       actor_path: match failure.failed_restart() {
         | Some((path, _)) => Some(Arc::new(CauseOrigin::new(path.clone(), InitializationWrapper::Creation))),
         | None => failure.initialization_path.clone(),
@@ -146,6 +159,6 @@ impl RestartCause {
 
 impl fmt::Display for RestartCause {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    fmt_cause(formatter, self.cause_name, self.message.text())
+    fmt_cause(formatter, self.cause_name, self.message())
   }
 }

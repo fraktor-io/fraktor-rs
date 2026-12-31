@@ -28,7 +28,7 @@ use fraktor_actor_port::sync::LockFactory;
 use crate::kernel::{
   actor::error::{ActorInitializationError, ActorKilledError},
   actor::supervision::{ActorError, CauseReadBusy, DeathPactError, FailureCause},
-  execution_host::Contained,
+  execution_host::DropBoth,
   quiet_drop::QuietDrop,
   routing::AskTimeoutError,
   sync::{Arc, LockCell, SpinLockFactory},
@@ -72,12 +72,10 @@ pub(crate) enum ErrorCause {
     slot: QuietDrop<Arc<LockCell<Option<Payload>>>>,
   },
   /// A value that was raised around another failure.
-  Caused {
-    /// The value itself, which is not a `Caused` one.
-    thrown: Arc<ErrorCause>,
-    /// The failure below it.
-    below: Contained<FailureCause>,
-  },
+  ///
+  /// It holds the value itself, which is not a `Caused` one, and the failure below it. Both are
+  /// there until the drop.
+  Caused(DropBoth<Arc<ErrorCause>, FailureCause>),
 }
 
 impl ErrorCause {
@@ -151,11 +149,14 @@ impl ErrorCause {
 
   /// Returns this value raised around `below`, or as it is without one.
   pub(crate) fn with_below(self, below: Option<FailureCause>) -> Self {
-    match (self, below) {
-      | (thrown, None) => thrown,
-      | (Self::Caused { thrown, .. }, Some(below)) => Self::Caused { thrown, below: Contained::new(below) },
-      | (thrown, Some(below)) => Self::Caused { thrown: Arc::new(thrown), below: Contained::new(below) },
+    if below.is_none() {
+      return self;
     }
+    let thrown = match &self {
+      | Self::Caused(values) => values.first().cloned(),
+      | Self::Shared { .. } | Self::Captured { .. } => Some(Arc::new(self)),
+    };
+    Self::Caused(DropBoth::new(thrown, below))
   }
 
   /// Returns the `TypeId` of the value, whatever kind of payload it is.
@@ -170,7 +171,7 @@ impl ErrorCause {
       },
       | Self::Captured { type_id, .. } => *type_id,
       // `Arc` has a `type_id` of its own, which would name the `Arc`.
-      | Self::Caused { thrown, .. } => thrown.as_ref().type_id(),
+      | Self::Caused(values) => values.first().map_or(TypeId::of::<Self>(), |thrown| thrown.as_ref().type_id()),
     }
   }
 
@@ -202,7 +203,7 @@ impl ErrorCause {
     match self {
       | Self::Shared { no_stack_trace, .. } => *no_stack_trace,
       | Self::Captured { .. } => false,
-      | Self::Caused { thrown, .. } => thrown.is_marked_no_stack_trace(),
+      | Self::Caused(values) => values.first().is_some_and(|thrown| thrown.is_marked_no_stack_trace()),
     }
   }
 
@@ -231,7 +232,7 @@ impl ErrorCause {
         drop(loan);
         Ok(Some(result))
       },
-      | Self::Caused { thrown, .. } => thrown.with_ref(f),
+      | Self::Caused(values) => values.first().map_or(Ok(None), |thrown| thrown.with_ref(f)),
     }
   }
 
@@ -249,7 +250,7 @@ impl ErrorCause {
         drop(loan);
         result.ok_or(CauseReadBusy)
       },
-      | Self::Caused { thrown, .. } => thrown.with_any(f),
+      | Self::Caused(values) => values.first().map_or(Err(CauseReadBusy), |thrown| thrown.with_any(f)),
     }
   }
 
@@ -258,7 +259,9 @@ impl ErrorCause {
     match (self, other) {
       | (Self::Shared { value: left, .. }, Self::Shared { value: right, .. }) => Arc::ptr_eq(left, right),
       | (Self::Captured { slot: left, .. }, Self::Captured { slot: right, .. }) => Arc::ptr_eq(left, right),
-      | (Self::Caused { thrown: left, .. }, Self::Caused { thrown: right, .. }) => left.same_value(right),
+      | (Self::Caused(left), Self::Caused(right)) => {
+        left.first().zip(right.first()).is_some_and(|(left, right)| left.same_value(right))
+      },
       | _ => false,
     }
   }
@@ -269,22 +272,32 @@ impl ErrorCause {
     match self {
       | Self::Shared { value, .. } => Some(Arc::clone(value)),
       | Self::Captured { .. } => None,
-      | Self::Caused { thrown, .. } => thrown.shared(),
+      | Self::Caused(values) => values.first()?.shared(),
     }
   }
 
   /// Returns the value without the failure that it was raised around.
   pub(crate) fn thrown(&self) -> Self {
+    let thrown = match self {
+      | Self::Caused(values) => values.first().map(Arc::as_ref),
+      | Self::Shared { .. } | Self::Captured { .. } => None,
+    };
+    thrown.unwrap_or(self).clone()
+  }
+
+  /// Shares the value itself, without the failure that it was raised around.
+  pub(crate) fn hold(&self) -> Option<HeldValue> {
     match self {
-      | Self::Caused { thrown, .. } => thrown.as_ref().clone(),
-      | Self::Shared { .. } | Self::Captured { .. } => self.clone(),
+      | Self::Shared { value, .. } => Some(HeldValue::Shared(Arc::clone(value))),
+      | Self::Captured { slot, .. } => Some(HeldValue::Captured(Arc::clone(slot))),
+      | Self::Caused(values) => values.first()?.hold(),
     }
   }
 
   /// Returns the failure that the value was raised around.
   pub(crate) fn below(&self) -> Option<&FailureCause> {
     match self {
-      | Self::Caused { below, .. } => below.get(),
+      | Self::Caused(values) => values.second(),
       | Self::Shared { .. } | Self::Captured { .. } => None,
     }
   }
@@ -305,9 +318,21 @@ impl ErrorCause {
         }
       },
       | Self::Captured { slot, .. } => slot.with(Option::take),
-      | Self::Caused { thrown, .. } => thrown.as_ref().clone().into_payload(),
+      | Self::Caused(values) => values.first()?.as_ref().clone().into_payload(),
     }
   }
+}
+
+/// The value of an [`ErrorCause`], held by someone who lets its panic out.
+///
+/// An [`ErrorCause`] does not know whether it is the last one, so it keeps the panic of the drop
+/// inside. Whoever wants to hear of that panic holds this too, and drops it behind every
+/// [`ErrorCause`] of its own (#3907).
+#[derive(Clone)]
+#[expect(dead_code, reason = "a held value is only dropped")]
+pub(crate) enum HeldValue {
+  Shared(Arc<dyn Any + Send + Sync>),
+  Captured(Arc<LockCell<Option<Payload>>>),
 }
 
 /// A payload a reader has taken out of its slot.

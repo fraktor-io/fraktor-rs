@@ -52,6 +52,18 @@ impl fmt::Display for Frail {
   }
 }
 
+/// Which values of an error and its cause are [`Frail`]. The others drop without a panic.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Panicking {
+  Both,
+  /// The cause alone.
+  Cause,
+  /// The cause of the oldest error alone.
+  OldestCause,
+}
+
+const PANICKING: [Panicking; 3] = [Panicking::Both, Panicking::Cause, Panicking::OldestCause];
+
 struct StartTimers;
 
 /// Starts two timers when it is told to. Its last hook does so too, and panics, once it is armed.
@@ -110,13 +122,18 @@ struct Fixture {
   executor: Arc<Executor>,
   dropped: Arc<AtomicUsize>,
   hook_panics: Arc<Mutex<bool>>,
+  panicking: Panicking,
 }
 
 impl Fixture {
   fn new() -> Self {
+    Self::with(Panicking::Both)
+  }
+
+  fn with(panicking: Panicking) -> Self {
     let strategy = SupervisorStrategy::default_strategy();
     let executor = executor_with("UncaughtDrops", None, Arc::new(StdLockFactory), strategy);
-    Self { executor, dropped: Arc::default(), hook_panics: Arc::default() }
+    Self { executor, dropped: Arc::default(), hook_panics: Arc::default(), panicking }
   }
 
   fn recipe(&self) -> Props {
@@ -142,26 +159,47 @@ impl Fixture {
     actor
   }
 
-  /// Returns an error that was raised around another one. It holds two values.
+  /// Returns an error that was raised around another one. It holds two values, unless one of them
+  /// does not panic.
   fn error(&self) -> ActorError {
-    let below = ActorError::custom(Frail(Arc::clone(&self.dropped)));
-    ActorError::custom(Frail(Arc::clone(&self.dropped))).with_cause(below)
+    self.outer_error().with_cause(ActorError::custom(self.frail()))
+  }
+
+  /// Returns such an error that failed behind another one.
+  fn later_error(&self) -> ActorError {
+    match self.panicking {
+      | Panicking::OldestCause => ActorError::message("a cause").with_cause(ActorError::message("its cause")),
+      | Panicking::Both | Panicking::Cause => self.error(),
+    }
+  }
+
+  fn outer_error(&self) -> ActorError {
+    match self.panicking {
+      | Panicking::Both => ActorError::custom(self.frail()),
+      | Panicking::Cause | Panicking::OldestCause => ActorError::message("a cause"),
+    }
+  }
+
+  fn frail(&self) -> Frail {
+    Frail(Arc::clone(&self.dropped))
   }
 
   /// Returns the cause of a second restart that failed. It holds two errors.
   fn cause(&self) -> RestartCause {
-    let first = RestartCause::new(self.error());
-    let nobody = self.executor.dead_letters();
-    let restart_cause = Some(Box::new(Contained::new((nobody.path(), first))));
-    let failed = Failure { cause_name: POST_RESTART_CAUSE, restart_cause, ..Failure::new(nobody, self.error()) };
-    RestartCause::of(&failed)
+    RestartCause::of(&self.failure_behind(RestartCause::new(self.error()), self.executor.dead_letters()))
   }
 
   /// Returns the failure of the restart behind [`cause`](Self::cause). It holds three errors.
   fn failure(&self, child: ActorRef) -> Failure {
-    let restart_cause = Some(Box::new(Contained::new((child.path(), self.cause()))));
-    let failed = Failure::new(child, self.error());
-    Failure { kind: FailureKind::PostRestart, cause_name: POST_RESTART_CAUSE, restart_cause, ..failed }
+    self.failure_behind(self.cause(), child)
+  }
+
+  /// Returns the failure of a restart of `child` for `cause`.
+  fn failure_behind(&self, cause: RestartCause, child: ActorRef) -> Failure {
+    let restart = Box::new((child.path(), cause));
+    let failed = Failure::new(child, self.later_error());
+    let causes = DropBoth::new(failed.cause_payload().cloned(), Some(restart));
+    Failure { kind: FailureKind::PostRestart, cause_name: POST_RESTART_CAUSE, causes, ..failed }
   }
 
   /// Starts an actor that keeps the failure of a child as its failed message.
@@ -413,41 +451,88 @@ fn an_uncaught_drop_of_a_wait_that_has_ended_takes_no_other_error_along() {
   assert_eq!(fixture.dropped(), 4, "both errors go, and the ones below them");
 }
 
-/// Whoever lets go of such a value as a whole, as a listener of the log does, gets one panic. The
-/// values that no panic tells of go all the same.
+/// An owner of several errors, the number of values that each [`Panicking`] gives it, and how it is
+/// made.
+type Owner = (&'static str, [usize; 3], fn(&Fixture, ActorRef) -> Box<dyn Any>);
+
+/// Drops each of `owners` as a whole, and expects that all of its values go. Returns the ones whose
+/// drop let a panic out, which is always the one of a value.
+fn panicking_owners<const N: usize>(owners: [Owner; N]) -> Vec<(&'static str, Panicking)> {
+  let mut panicked = Vec::new();
+  for (owner, values, make) in owners {
+    for (panicking, values) in PANICKING.into_iter().zip(values) {
+      let fixture = Fixture::with(panicking);
+      let value = make(&fixture, fixture.executor.dead_letters());
+      let before = fixture.dropped();
+
+      if let Err(payload) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
+        let text = payload.downcast_ref::<String>().map(String::as_str);
+        assert_eq!(text, Some(DROP_PANIC), "{owner}, {panicking:?}");
+        panicked.push((owner, panicking));
+      }
+
+      assert_eq!(fixture.dropped() - before, values, "{owner} takes all of its errors along, {panicking:?}");
+    }
+  }
+  panicked
+}
+
+/// Whoever lets go of an error of its own as a whole gets the first panic, whichever value it comes
+/// from. The values that no panic tells of go all the same.
 #[test]
-fn an_owner_of_several_errors_panics_once() {
-  type Make = fn(&Fixture, ActorRef) -> Box<dyn Any>;
-  let owners: [(&str, usize, Make); 9] = [
-    ("an error", 2, |fixture, _| Box::new(fixture.error())),
-    ("a panic", 2, |fixture, _| {
-      let payload = Box::new(Frail(Arc::clone(&fixture.dropped)));
-      let below = ActorError::custom(Frail(Arc::clone(&fixture.dropped)));
-      Box::new(ActorError::from_panic_payload(payload).with_cause(below))
+fn an_owner_of_several_errors_passes_the_first_panic_on() {
+  let panicked = panicking_owners([
+    ("an error", [2, 1, 1], |fixture, _| Box::new(fixture.error())),
+    ("a panic", [2, 1, 1], |fixture, _| {
+      let payload: Box<dyn Any + Send> = match fixture.panicking {
+        | Panicking::Both => Box::new(fixture.frail()),
+        | Panicking::Cause | Panicking::OldestCause => Box::new("a cause"),
+      };
+      Box::new(ActorError::from_panic_payload(payload).with_cause(ActorError::custom(fixture.frail())))
     }),
-    ("the cause of a decider", 2, |fixture, _| Box::new(FailureCause::from_actor_error(fixture.error()))),
-    ("the reason of a restart", 4, |fixture, child| Box::new(SharedTables::restart_reason(&child, &fixture.cause()))),
-    ("the cause of a restart", 4, |fixture, _| Box::new(fixture.cause())),
-    ("a failure", 6, |fixture, child| Box::new(fixture.failure(child))),
-    ("the cause of a failure", 6, |fixture, child| Box::new(SharedTables::failure_cause(&fixture.failure(child)))),
-    ("an event", 8, |fixture, child| {
-      let nested = Some(SharedTables::failure_cause(&fixture.failure(child)));
-      let event = Error::new(String::from("source"), ACTOR_LOG_CLASS, "a failure");
-      let value = ErrorCause::from_actor_error(fixture.error());
-      Box::new(event.with_captured_cause(value).with_nested_cause(nested))
+  ]);
+
+  let each = |owner| PANICKING.map(|panicking| (owner, panicking));
+  assert_eq!(panicked, [each("an error"), each("a panic")].concat(), "each owner passes the first panic on");
+}
+
+/// The value of a failure is shared with the event and the supervisor, and nobody knows who drops it
+/// last (#3992). Each of its errors goes, and no panic leaves the drop.
+#[test]
+fn an_owner_of_a_shared_failure_keeps_every_panic_inside() {
+  let panicked = panicking_owners([
+    ("the value of a failure", [2, 1, 1], |fixture, _| Box::new(ErrorCause::from_actor_error(fixture.error()))),
+    ("the cause of a decider", [2, 1, 1], |fixture, _| Box::new(FailureCause::from_actor_error(fixture.error()))),
+    ("the reason of a restart", [4, 2, 1], |fixture, child| {
+      Box::new(SharedTables::restart_reason(&child, &fixture.cause()))
     }),
-    ("a dead letter", 6, |fixture, child| {
+    ("the cause of a restart", [4, 2, 1], |fixture, _| Box::new(fixture.cause())),
+    ("a failure", [6, 3, 1], |fixture, child| Box::new(fixture.failure(child))),
+    ("the cause of a failure", [6, 3, 1], |fixture, child| {
+      Box::new(SharedTables::failure_cause(&fixture.failure(child)))
+    }),
+    ("a dead letter", [6, 3, 1], |fixture, child| {
       Box::new(Message::with_display(SystemMessage::failed(Box::new(fixture.failure(child)))))
     }),
-  ];
-  for (owner, values, make) in owners {
-    let fixture = Fixture::new();
-    let value = make(&fixture, fixture.executor.dead_letters());
+  ]);
+
+  assert_eq!(panicked, [], "no owner passes a panic on");
+}
+
+/// A logger that holds an event last knows nothing of the errors in it (#3944).
+#[test]
+fn an_event_of_several_errors_keeps_every_panic_inside() {
+  for (panicking, values) in [(Panicking::Both, 8), (Panicking::Cause, 4), (Panicking::OldestCause, 1)] {
+    let fixture = Fixture::with(panicking);
+    let nested = Some(SharedTables::failure_cause(&fixture.failure(fixture.executor.dead_letters())));
+    let event = Error::new(String::from("source"), ACTOR_LOG_CLASS, "a failure");
+    let value = ErrorCause::from_actor_error(fixture.later_error());
+    let event = event.with_captured_cause(value).with_nested_cause(nested);
     let before = fixture.dropped();
 
-    assert_eq!(panic_of(|| drop(value)), DROP_PANIC, "{owner}");
+    drop(event);
 
-    assert_eq!(fixture.dropped() - before, values, "{owner} takes all of its errors along");
+    assert_eq!(fixture.dropped() - before, values, "the event takes all of its errors along, {panicking:?}");
   }
 }
 

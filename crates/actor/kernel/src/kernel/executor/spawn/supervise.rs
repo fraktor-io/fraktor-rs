@@ -38,7 +38,7 @@ use crate::kernel::{
     supervision::{ErrorCause, FailureKind},
   },
   dispatch::{mailbox::Mailbox, Failure},
-  execution_host::catch_unwind,
+  execution_host::{catch_unwind, DropBoth},
   message::Envelope,
 };
 
@@ -84,10 +84,9 @@ impl SharedTables {
           cause_name: "RejectedExecutionException",
           message: Some(message),
           cause_type: type_name::<RejectedExecutionError>(),
-          cause_payload: Some(ErrorCause::from_payload(Box::new(rejected))),
+          causes: DropBoth::new(Some(ErrorCause::from_payload(Box::new(rejected))), None),
           original_actor: None,
           initialization_path: None,
-          restart_cause: None,
           escalation: false,
         };
         self.handle_invoke_failure(cell, mailbox, failure, &[]);
@@ -100,10 +99,9 @@ impl SharedTables {
           cause_name: CONFIGURATION_CAUSE,
           message: Some(message),
           cause_type: type_name::<ConfigurationError>(),
-          cause_payload: Some(ErrorCause::from_payload(Box::new(error))),
+          causes: DropBoth::new(Some(ErrorCause::from_payload(Box::new(error))), None),
           original_actor: None,
           initialization_path: None,
-          restart_cause: None,
           escalation: false,
         };
         self.handle_invoke_failure(cell, mailbox, failure, &[]);

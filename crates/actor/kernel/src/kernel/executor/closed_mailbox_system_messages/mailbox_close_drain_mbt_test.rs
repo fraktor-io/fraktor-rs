@@ -295,9 +295,9 @@ fn model_id(event: &AnyDeadLetter) -> String {
     | SystemMessage::Create { .. } => "queued1",
     | SystemMessage::Suspend => "queued2",
     | SystemMessage::Resume { cause: None } => "batch1",
-    | SystemMessage::Resume { cause: Some(cause) } if cause.message == "R2" => "batch2",
+    | SystemMessage::Resume { cause: Some(cause) } if cause.message() == Some("R2") => "batch2",
     | SystemMessage::Terminate => "batchStop",
-    | SystemMessage::Recreate { cause } if cause.message == "C" => "closed",
+    | SystemMessage::Recreate { cause } if cause.message() == Some("C") => "closed",
     | other => panic!("unexpected system message in dead letters: {other:?}"),
   };
   id.to_string()

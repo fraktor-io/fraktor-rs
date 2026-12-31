@@ -64,10 +64,9 @@ fn failure(child: &ActorRef, message: &str, payload: Option<ErrorCause>) -> Box<
     cause_name: "EscalationProbe",
     cause_type: "EscalationProbe",
     message: Some(message.to_string()),
-    cause_payload: payload,
+    causes: DropBoth::new(payload, None),
     original_actor: Some(child.path()),
     initialization_path: None,
-    restart_cause: None,
     escalation: true,
   })
 }
@@ -249,7 +248,8 @@ fn non_user_guardian_failure_root_post_restart_retains_its_origin_and_value() {
   let mut restart_failed = failure(guardian, "restart failed", Some(ErrorCause::from_payload(Box::new(token.clone()))));
   restart_failed.kind = FailureKind::PostRestart;
   restart_failed.cause_name = POST_RESTART_CAUSE;
-  restart_failed.restart_cause = Some(Box::new(Contained::new((origin.clone(), RestartCause::of(&original)))));
+  let restart = Box::new((origin.clone(), RestartCause::of(&original)));
+  restart_failed.causes = DropBoth::new(restart_failed.cause_payload().cloned(), Some(restart));
 
   executor.send_system_message(&executor.root_guardian_parent, SystemMessage::failed(restart_failed));
   drain_shutdown(&executor);

@@ -75,7 +75,7 @@ pub(crate) struct DeferredReply {
 
 /// What an incarnation leaves behind: the failures that it recorded for its
 /// children, and its stash.
-pub(crate) type EndedIncarnation = (KeptValues<Leftover>, KeptValues<(u64, Envelope)>);
+pub(crate) type EndedIncarnation = (KeptValues<(ActorRef, FailureCause)>, KeptValues<(u64, Envelope)>);
 
 /// The per-actor mutable state lent to [`ActorContext`] while a message or
 /// lifecycle hook runs.
@@ -126,11 +126,10 @@ impl CellLocalState {
     list.iter().position(|(recorded, _)| recorded == child).map(|idx| list.swap_remove(idx).1)
   }
 
-  /// Takes the recorded failures of the children out, and apart.
+  /// Takes the recorded failures of the children out.
   #[must_use = "the drop of a failure is code of the user"]
-  pub(crate) fn take_child_failures(&mut self) -> KeptValues<Leftover> {
-    let failures = self.child_failures.take().map(|failures| *failures).unwrap_or_default();
-    KeptValues::new(failures.into_iter().flat_map(|(child, cause)| Leftover::of_recorded(child, cause)).collect())
+  pub(crate) fn take_child_failures(&mut self) -> KeptValues<(ActorRef, FailureCause)> {
+    KeptValues::new(self.child_failures.take().map(|failures| *failures).unwrap_or_default())
   }
 
   /// Takes the stash out.

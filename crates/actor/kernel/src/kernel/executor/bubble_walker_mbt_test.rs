@@ -37,6 +37,7 @@ use super::{
 };
 use crate::kernel::actor::logging::LogEvent;
 use crate::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
+use crate::kernel::execution_host::DropBoth;
 use crate::kernel::tests::{
   assert_rejects_mutants, assert_rejects_mutants_at, at_every_place, pick_bool, pick_value, run_mbt, step_by_step,
   SectionLocks, TraceMutant,
@@ -264,9 +265,8 @@ fn failure_of(child: &ActorRef) -> RestartCause {
     cause_name: "Failure",
     message: None,
     cause_type: "Failure",
-    cause_payload: None,
+    causes: DropBoth::new(None, None),
     initialization_path: None,
-    restart_cause: None,
     escalation: false,
   })
 }

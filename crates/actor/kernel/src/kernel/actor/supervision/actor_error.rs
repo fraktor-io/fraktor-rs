@@ -30,8 +30,8 @@ use core::{
 use fraktor_actor_port::PanicPayload;
 
 use crate::kernel::{
-  actor::supervision::{ErrorCause, FailureCause, FailureDescriptions, NoStackTrace},
-  execution_host::{catch_unwind, Contained},
+  actor::supervision::{ErrorCause, FailureCause, FailureDescriptions, HeldValue, NoStackTrace},
+  execution_host::{catch_unwind, DropBoth},
   quiet_drop::QuietDrop,
   sync::Arc,
 };
@@ -70,6 +70,9 @@ struct PanicPayloadHolder {
   cause: ErrorCause,
   /// The cause that the payload has of its own, read before the payload is kept.
   own_cause: Option<ActorError>,
+  /// The payload itself. It goes last, and its panic reaches the owner of the error, which `cause`
+  /// keeps inside.
+  payload: Option<HeldValue>,
   description: Option<(&'static str, String)>,
 }
 
@@ -96,30 +99,29 @@ impl PanicPayloadHolder {
 /// failure, whose source is the cause.
 #[derive(Clone)]
 struct CausedValue {
-  value: Arc<dyn Any + Send + Sync>,
   vtable: &'static ErrorVTable,
-  /// The cause that the value has of its own, if any, and the given one after it.
-  cause: ActorError,
-  /// `cause` as the parent of the failed actor reads it. It holds every value of `cause`, so the
-  /// drop of `cause` takes none along.
-  below: Contained<FailureCause>,
+  /// The cause in `values`, as the parent of the failed actor reads it. It keeps every panic
+  /// inside, so it goes first, and takes no value along.
+  below: FailureCause,
+  /// The value, and the cause that it has of its own, if any, with the given one after it.
+  values: DropBoth<Arc<dyn Any + Send + Sync>, ActorError>,
 }
 
 impl fmt::Display for CausedValue {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    (self.vtable.display)(self.value.as_ref(), formatter)
+    self.values.first().map_or(Ok(()), |value| (self.vtable.display)(value.as_ref(), formatter))
   }
 }
 
 impl fmt::Debug for CausedValue {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    (self.vtable.debug)(self.value.as_ref(), formatter)
+    self.values.first().map_or(Ok(()), |value| (self.vtable.debug)(value.as_ref(), formatter))
   }
 }
 
 impl Error for CausedValue {
   fn source(&self) -> Option<&(dyn Error + 'static)> {
-    self.cause.as_source()
+    self.values.second()?.as_source()
   }
 }
 
@@ -269,7 +271,9 @@ impl ActorError {
     };
     let own_cause = ErrorCause::own_cause(payload.as_ref()).cloned();
     let cause = ErrorCause::from_payload(payload);
-    let holder: Box<dyn Any + Send + Sync> = Box::new(PanicPayloadHolder { cause, own_cause, description: None });
+    let payload = cause.hold();
+    let holder = PanicPayloadHolder { cause, own_cause, payload, description: None };
+    let holder: Box<dyn Any + Send + Sync> = Box::new(holder);
     Self { value: Arc::from(holder), vtable: PanicPayloadHolder::VTABLE }
   }
 
@@ -302,8 +306,9 @@ impl ActorError {
   /// Returns this failure with `cause` directly below it.
   fn raised_around(self, cause: Self) -> Self {
     let value = Arc::clone(self.thrown_value());
-    let below = Contained::new(FailureCause::from_actor_error(cause.clone()));
-    let caused: Box<dyn Any + Send + Sync> = Box::new(CausedValue { value, vtable: self.vtable, cause, below });
+    let below = FailureCause::from_actor_error(cause.clone());
+    let values = DropBoth::new(Some(value), Some(cause));
+    let caused: Box<dyn Any + Send + Sync> = Box::new(CausedValue { vtable: self.vtable, below, values });
     Self { value: Arc::from(caused), vtable: self.vtable }
   }
 
@@ -326,7 +331,7 @@ impl ActorError {
   /// [`with_cause`](Self::with_cause); [`as_source`](Self::as_source) leads to it.
   pub fn cause(&self) -> Option<&Self> {
     match self.value.as_ref().downcast_ref::<CausedValue>() {
-      | Some(caused) => Some(&caused.cause),
+      | Some(caused) => caused.values.second(),
       | None => self.own_cause(),
     }
   }
@@ -345,10 +350,8 @@ impl ActorError {
   }
 
   fn thrown_value(&self) -> &Arc<dyn Any + Send + Sync> {
-    match self.value.as_ref().downcast_ref::<CausedValue>() {
-      | Some(caused) => &caused.value,
-      | None => &self.value,
-    }
+    let caused = self.value.as_ref().downcast_ref::<CausedValue>();
+    caused.and_then(|caused| caused.values.first()).unwrap_or(&self.value)
   }
 
   /// Returns this failure with the type name and the text `descriptions`
@@ -373,6 +376,7 @@ impl ActorError {
     let described: Box<dyn Any + Send + Sync> = Box::new(PanicPayloadHolder {
       cause: holder.cause.clone(),
       own_cause: holder.own_cause.clone(),
+      payload: holder.payload.clone(),
       description: Some(description),
     });
     let described = Self { value: Arc::from(described), vtable: PanicPayloadHolder::VTABLE };
@@ -463,7 +467,7 @@ impl ActorError {
   /// without locking. A failure with a cause keeps it.
   pub(crate) fn into_error_cause(self) -> ErrorCause {
     let below = match self.value.as_ref().downcast_ref::<CausedValue>() {
-      | Some(caused) => caused.below.get().cloned(),
+      | Some(caused) => Some(caused.below.clone()),
       | None => self.own_cause().cloned().map(FailureCause::from_actor_error),
     };
     let thrown = match self.thrown().downcast_ref::<PanicPayloadHolder>() {

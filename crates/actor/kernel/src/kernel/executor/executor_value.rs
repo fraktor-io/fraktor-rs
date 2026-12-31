@@ -211,7 +211,7 @@ use crate::kernel::actor::supervision::GuardianSupervisorStrategy;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::execution_host;
 use crate::kernel::execution_host::catch_unwind;
-use crate::kernel::execution_host::{Contained, KeptValues};
+use crate::kernel::execution_host::{DropBoth, KeptValues};
 use alloc::format;
 use alloc::vec;
 use core::any;
@@ -3365,10 +3365,9 @@ impl SharedTables {
       cause_name: cause_type,
       message: Some(error.to_string()),
       cause_type,
-      cause_payload: Some(ErrorCause::from_actor_error(error)),
+      causes: DropBoth::new(Some(ErrorCause::from_actor_error(error)), None),
       original_actor: None,
       initialization_path: None,
-      restart_cause: None,
       escalation: false,
     };
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
@@ -3971,10 +3970,9 @@ impl SharedTables {
       cause_name: cause_type,
       message,
       cause_type,
-      cause_payload: payload.map(ErrorCause::from_payload),
+      causes: DropBoth::new(payload.map(ErrorCause::from_payload), None),
       original_actor: None,
       initialization_path: None,
-      restart_cause: None,
       escalation: false,
     };
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
@@ -4141,10 +4139,9 @@ impl SharedTables {
         cause_name,
         message,
         cause_type,
-        cause_payload,
+        causes: DropBoth::new(cause_payload, None),
         original_actor: None,
         initialization_path: None,
-        restart_cause: None,
         escalation: false,
       };
       self.handle_invoke_failure(cell, mailbox, failure, &[]);
@@ -5123,10 +5120,9 @@ impl SharedTables {
       cause_name,
       message,
       cause_type,
-      cause_payload,
+      causes: DropBoth::new(cause_payload, None),
       original_actor: None,
       initialization_path,
-      restart_cause: None,
       escalation: false,
     };
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
@@ -5316,10 +5312,12 @@ impl SharedTables {
       cause_name: ACTOR_KILLED_CAUSE,
       message: Some(ACTOR_KILLED_MESSAGE.to_string()),
       cause_type: any::type_name::<ActorKilledError>(),
-      cause_payload: Some(ErrorCause::from_payload(Box::new(ActorKilledError::new(ACTOR_KILLED_MESSAGE)))),
+      causes: DropBoth::new(
+        Some(ErrorCause::from_payload(Box::new(ActorKilledError::new(ACTOR_KILLED_MESSAGE)))),
+        None,
+      ),
       original_actor: None,
       initialization_path: None,
-      restart_cause: None,
       escalation: false,
     };
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
@@ -5849,10 +5847,9 @@ impl SharedTables {
       cause_name: cause_type,
       message,
       cause_type,
-      cause_payload: Some(ErrorCause::from_payload(payload)),
+      causes: DropBoth::new(Some(ErrorCause::from_payload(payload)), None),
       original_actor: None,
       initialization_path: None,
-      restart_cause: None,
       escalation: false,
     };
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
@@ -5956,7 +5953,7 @@ impl SharedTables {
       | Decision::Apply(directive, recorded_failure, strategy, all_for_one) => {
         if let Some(recorded_cause) = recorded_failure {
           let replaced = cell.local.record_child_failure(failure.child.clone(), recorded_cause);
-          self.drop_values(&self_ref, replaced.into_iter().flat_map(Leftover::of_cause));
+          self.drop_values(&self_ref, replaced);
         }
         if Self::same_watch_target(&self_ref, &self.root_guardian) && matches!(directive, Directive::Stop) {
           if Self::same_watch_target(&failure.child, &self.system_guardian)
@@ -5981,10 +5978,9 @@ impl SharedTables {
               cause_name: cause_type,
               message,
               cause_type,
-              cause_payload: payload.map(ErrorCause::from_payload),
+              causes: DropBoth::new(payload.map(ErrorCause::from_payload), None),
               original_actor: None,
               initialization_path: None,
-              restart_cause: None,
               escalation: false,
             };
             self.handle_invoke_failure(cell, mailbox, own_failure, &[]);
@@ -6021,10 +6017,9 @@ impl SharedTables {
           cause_name: cause_type,
           message,
           cause_type,
-          cause_payload: payload.map(ErrorCause::from_payload),
+          causes: DropBoth::new(payload.map(ErrorCause::from_payload), None),
           original_actor: None,
           initialization_path: None,
-          restart_cause: None,
           escalation: false,
         };
         self.handle_invoke_failure(cell, mailbox, own_failure, &[]);
@@ -6496,10 +6491,9 @@ impl SharedTables {
       cause_name: ASSERTION_ERROR_CAUSE,
       message: Some(message),
       cause_type: any::type_name::<String>(),
-      cause_payload: None,
+      causes: DropBoth::new(None, None),
       original_actor: None,
       initialization_path: None,
-      restart_cause: None,
       escalation: false,
     };
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
@@ -6552,10 +6546,9 @@ impl SharedTables {
               cause_name: POST_RESTART_CAUSE,
               message: Some(message),
               cause_type: any::type_name::<String>(),
-              cause_payload: None,
+              causes: DropBoth::new(None, Some(Box::new((target.path(), cause.clone())))),
               original_actor: None,
               initialization_path: None,
-              restart_cause: Some(Box::new(Contained::new((target.path(), cause.clone())))),
               escalation: false,
             };
             self.handle_invoke_failure(cell, mailbox, failure, &survivors);
@@ -6575,10 +6568,12 @@ impl SharedTables {
           cause_name: POST_RESTART_CAUSE,
           message,
           cause_type,
-          cause_payload: restart_cause.map(ErrorCause::from_actor_error),
+          causes: DropBoth::new(
+            restart_cause.map(ErrorCause::from_actor_error),
+            Some(Box::new((target.path(), cause.clone()))),
+          ),
           original_actor: None,
           initialization_path: None,
-          restart_cause: Some(Box::new(Contained::new((target.path(), cause.clone())))),
           escalation: false,
         };
         self.handle_invoke_failure(cell, mailbox, failure, &survivors);
@@ -6744,7 +6739,7 @@ impl SharedTables {
       ACTOR_LOG_CLASS,
       failure.message.as_deref(),
     );
-    if let Some(cause) = failure.cause_payload.clone() {
+    if let Some(cause) = failure.cause_payload().cloned() {
       event = event.with_captured_cause_of(SupervisionFailureKind::PostRestart, cause);
     }
     self.publish_as_cell(event.with_nested_cause(Self::nested_cause(failure)));
@@ -6767,7 +6762,7 @@ impl SharedTables {
   /// `PostRestartException`) around the actor's own cause; a `Kill` is an
   /// [`ActorKilledError`].
   fn failure_cause(failure: &Failure) -> FailureCause {
-    let thrown = |kind| FailureCause::thrown(kind, failure.message.clone(), failure.cause_payload.clone());
+    let thrown = |kind| FailureCause::thrown(kind, failure.message.clone(), failure.cause_payload().cloned());
     match failure.kind {
       | FailureKind::Initialization => {
         let child = failure.child.path();
@@ -6776,7 +6771,7 @@ impl SharedTables {
           failure.initialization_wrapper(),
           origin,
           failure.message.as_deref(),
-          failure.cause_payload.clone(),
+          failure.cause_payload().cloned(),
         )])
       },
       | FailureKind::PostRestart => {
@@ -6785,7 +6780,7 @@ impl SharedTables {
           FailureKind::MessageHandling,
           failure.message.clone(),
           Some(failure.cause_type),
-          failure.cause_payload.clone(),
+          failure.cause_payload().cloned(),
         );
         let mut chain = vec![CauseLink::wrapping(
           FailureKind::PostRestart,
@@ -6798,7 +6793,7 @@ impl SharedTables {
         }
         FailureCause::from_chain(chain)
       },
-      | FailureKind::Killed => Self::killed_cause(failure.message.as_deref(), failure.cause_payload.clone()),
+      | FailureKind::Killed => Self::killed_cause(failure.message.as_deref(), failure.cause_payload().cloned()),
       | kind => thrown(kind),
     }
   }
@@ -6822,18 +6817,17 @@ impl SharedTables {
   /// not recorded. The loop keeps the stack flat however long the chain is.
   fn push_restart_causes(chain: &mut Vec<CauseLink>, fallback_path: &ActorPath, cause: &RestartCause) {
     let mut current = cause;
-    let mut rest = cause.message.caused_by();
+    let mut rest = cause.caused_by();
     loop {
-      let thrown =
-        |kind| FailureCause::thrown(kind, current.message.text().map(String::from), current.cause_payload.clone());
+      let thrown = |kind| FailureCause::thrown(kind, current.message.clone(), current.cause_payload().cloned());
       let link = match current.cause_name {
         | ACTOR_INITIALIZATION_CAUSE => {
           let origin = current.origin_path().unwrap_or(fallback_path);
           Self::initialization_link(
             current.initialization_wrapper(),
             origin,
-            current.message.text(),
-            current.cause_payload.clone(),
+            current.message(),
+            current.cause_payload().cloned(),
           )
         },
         | POST_RESTART_CAUSE => {
@@ -6854,24 +6848,18 @@ impl SharedTables {
         },
         | ACTOR_KILLED_CAUSE => CauseLink::thrown(
           FailureKind::Killed,
-          current.message.text().map(String::from),
-          Some(Self::killed_value(current.message.text(), current.cause_payload.clone())),
+          current.message.clone(),
+          Some(Self::killed_value(current.message(), current.cause_payload().cloned())),
         ),
-        | DEATH_PACT_CAUSE => CauseLink::thrown(
-          FailureKind::DeathPact,
-          current.message.text().map(String::from),
-          current.cause_payload.clone(),
-        ),
-        | ASSERTION_ERROR_CAUSE => CauseLink::thrown(
-          FailureKind::NonException,
-          current.message.text().map(String::from),
-          current.cause_payload.clone(),
-        ),
-        | _ => CauseLink::thrown(
-          FailureKind::MessageHandling,
-          current.message.text().map(String::from),
-          current.cause_payload.clone(),
-        ),
+        | DEATH_PACT_CAUSE => {
+          CauseLink::thrown(FailureKind::DeathPact, current.message.clone(), current.cause_payload().cloned())
+        },
+        | ASSERTION_ERROR_CAUSE => {
+          CauseLink::thrown(FailureKind::NonException, current.message.clone(), current.cause_payload().cloned())
+        },
+        | _ => {
+          CauseLink::thrown(FailureKind::MessageHandling, current.message.clone(), current.cause_payload().cloned())
+        },
       };
       chain.push(link);
       match (current.cause_name, rest.split_first()) {
@@ -6931,7 +6919,7 @@ impl SharedTables {
       | Some(cause) if cause.cause_name == ACTOR_INITIALIZATION_CAUSE => {
         let cell_path = cell.self_ref().path();
         let origin = cause.origin_path().unwrap_or(&cell_path);
-        let cause_message = cause.initialization_wrapper().cause_message(origin, cause.message.text());
+        let cause_message = cause.initialization_wrapper().cause_message(origin, cause.message());
         format!("changing {action} into Create after {}: {cause_message}", cause.cause_name)
       },
       | Some(cause) => format!("changing {action} into Create after {cause}"),

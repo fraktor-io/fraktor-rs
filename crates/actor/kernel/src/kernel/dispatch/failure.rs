@@ -33,7 +33,7 @@ use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::supervision::FailureKind;
 use crate::kernel::dispatch::CauseOrigin;
 use crate::kernel::dispatch::InitializationWrapper;
-use crate::kernel::execution_host::Contained;
+use crate::kernel::execution_host::DropBoth;
 use crate::kernel::sync::Arc;
 
 /// A failure of one actor, which the `Failed` system message carries to
@@ -62,14 +62,13 @@ pub struct Failure {
   /// original cause.
   pub(crate) cause_type: &'static str,
   /// The value that caused the failure, when the work raised one: where Pekko
-  /// keeps the `Throwable` itself.
-  pub(crate) cause_payload: Option<ErrorCause>,
+  /// keeps the `Throwable` itself. Behind it comes the actor path and cause of
+  /// a failed restart ([`FailureKind::PostRestart`]). The path belongs to the
+  /// actor whose restart failed, even when escalation changes the child that
+  /// the next supervisor decides for.
+  pub(crate) causes: DropBoth<ErrorCause, Box<(ActorPath, RestartCause)>>,
   /// The original actor's path when the cause is an initialization exception.
   pub(crate) initialization_path: Option<Arc<CauseOrigin>>,
-  /// The actor path and cause of a failed restart ([`FailureKind::PostRestart`]).
-  /// The path belongs to the actor whose restart failed, even when escalation
-  /// changes the child that the next supervisor decides for.
-  pub(crate) restart_cause: Option<Box<Contained<(ActorPath, RestartCause)>>>,
   /// Whether this failure answers for one of the child's own children
   /// (its supervisor decider panicked on a child's `Failed`).
   pub(crate) escalation: bool,
@@ -91,9 +90,8 @@ impl Failure {
       cause_name: cause_type,
       message: cause.text(),
       cause_type,
-      cause_payload: Some(ErrorCause::from_actor_error(cause)),
+      causes: DropBoth::new(Some(ErrorCause::from_actor_error(cause)), None),
       initialization_path: None,
-      restart_cause: None,
       escalation: false,
     }
   }
@@ -116,23 +114,27 @@ impl Failure {
       cause_name: InitializationWrapper::CAUSE_NAME,
       message: Some(error.to_string()),
       cause_type: any::type_name::<ActorInitializationError>(),
-      cause_payload: Some(ErrorCause::from_actor_error(error)),
+      causes: DropBoth::new(Some(ErrorCause::from_actor_error(error)), None),
       initialization_path: Some(Arc::new(origin)),
-      restart_cause: None,
       escalation: false,
     }
   }
 
+  /// Returns the value that caused the failure.
+  pub(crate) const fn cause_payload(&self) -> Option<&ErrorCause> {
+    self.causes.first()
+  }
+
   /// Returns the actor path and the cause of a failed restart.
   pub(crate) fn failed_restart(&self) -> Option<&(ActorPath, RestartCause)> {
-    self.restart_cause.as_deref()?.get()
+    self.causes.second().map(Box::as_ref)
   }
 
   /// Returns the values that the failure keeps alive: its cause, and then the ones of the restarts
   /// that led to it.
   pub(crate) fn values(&self) -> impl Iterator<Item = &ErrorCause> {
     let restart = self.failed_restart().map(|(_, cause)| cause.values());
-    self.cause_payload.iter().chain(restart.into_iter().flatten())
+    self.cause_payload().into_iter().chain(restart.into_iter().flatten())
   }
 
   /// Returns the message that a supervisor logs: the one of the cause of an
@@ -152,13 +154,13 @@ impl Failure {
     let wrapper = self.initialization_wrapper().to_domain();
     match LoggedCause::of_value(self.kind.to_domain(), wrapper, thrown.is_some()) {
       | LoggedCause::Underlying => thrown.cloned(),
-      | LoggedCause::Failure => self.cause_payload.clone(),
+      | LoggedCause::Failure => self.cause_payload().cloned(),
     }
   }
 
   /// Returns the cause of the value that caused the failure.
   fn below(&self) -> Option<&FailureCause> {
-    self.cause_payload.as_ref()?.below()
+    self.cause_payload()?.below()
   }
 
   /// Returns the child that failed.
@@ -185,7 +187,7 @@ impl Failure {
   ///
   /// Returns [`CauseReadBusy`] while another reader holds the value.
   pub fn with_cause_ref<T: Any, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy> {
-    self.cause_payload.as_ref().map_or(Ok(None), |cause| cause.with_ref::<T, R>(f))
+    self.cause_payload().map_or(Ok(None), |cause| cause.with_ref::<T, R>(f))
   }
 
   /// Returns the original actor of an initialization failure.
