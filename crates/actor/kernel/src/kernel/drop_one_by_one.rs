@@ -42,6 +42,11 @@ mod tests;
 pub struct DropOneByOne<C: Default + IntoIterator>(pub C);
 
 impl<C: Default + IntoIterator> DropOneByOne<C> {
+  /// Hands the collection to the caller, who owns the drop of its values from here on.
+  pub fn into_inner(mut self) -> C {
+    mem::take(&mut self.0)
+  }
+
   /// Drops every value. It takes the place of the `clear` of the collection, which drops them in
   /// one go.
   pub fn clear(&mut self) {

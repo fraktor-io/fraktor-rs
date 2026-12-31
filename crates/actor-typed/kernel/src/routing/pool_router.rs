@@ -19,13 +19,14 @@
 use alloc::{boxed::Box, string::String, sync::Arc};
 use core::num::NonZeroU32;
 
+use fraktor_actor_kernel::kernel::UserValue;
+
 use crate::{
   actor_system::ActorSystemView,
   behavior::{Behavior, Behaviors},
   context::ActorContext,
-  internal::{
-    routing::{BroadcastPredicate, ConsistentHashingLogic, PoolRouterImpl, RandomLogic, RoundRobinLogic, RoutingLogic},
-    UserValue,
+  internal::routing::{
+    BroadcastPredicate, ConsistentHashingLogic, PoolRouterImpl, RandomLogic, RoundRobinLogic, RoutingLogic,
   },
   props::Props,
 };

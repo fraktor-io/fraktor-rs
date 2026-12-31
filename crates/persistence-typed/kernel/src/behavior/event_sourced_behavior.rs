@@ -18,7 +18,7 @@
 
 use alloc::{string::String, sync::Arc, vec::Vec};
 use core::num::NonZeroU64;
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_actor_typed_kernel::{
   behavior::{BackoffSupervisorStrategy, Behavior, Behaviors, SupervisorStrategy},
   context::ActorContext,
@@ -29,8 +29,8 @@ use fraktor_persistence_typed_domain::{effector::StashOverflowStrategy, event_so
 
 use super::{effect_runner::dispatch, identity_adapter::IdentityAdapter, user_stash::UserStash, Effect, ReplyEffect};
 use crate::{
-  internal::UserValue, signal::EffectorSignal, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig,
-  JournalFailureError, SnapshotAdapter,
+  signal::EffectorSignal, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig, JournalFailureError,
+  SnapshotAdapter,
 };
 
 type Handler<M, E, S> = dyn Fn(&S, &M, &EventSourcedEffector<S, E, M>) -> Effect<E, S> + Send + Sync;

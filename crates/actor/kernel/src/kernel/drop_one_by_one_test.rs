@@ -80,3 +80,14 @@ fn a_loop_lets_the_first_panic_through_and_drops_the_values_behind_it() {
   assert!(payload.downcast_ref::<alloc::string::String>().is_some_and(|text| text.contains("drop of 1 ")));
   assert_eq!((seen, dropped.borrow().as_slice()), (1, [1, 2, 3].as_slice()));
 }
+
+#[test]
+fn a_collection_that_is_taken_out_belongs_to_the_caller() {
+  let (values, dropped) = three_values();
+  let mut values = values.into_inner();
+  assert!(dropped.borrow().is_empty());
+  let first = values.pop_front();
+  assert!(catch_unwind(|| drop(first)).is_err(), "it has no catcher any more");
+  drop(DropOneByOne(values));
+  assert_eq!(*dropped.borrow(), [1, 2, 3]);
+}

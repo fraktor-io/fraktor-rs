@@ -43,7 +43,10 @@ pub mod serialization;
 pub mod sync;
 pub mod text;
 pub mod timing;
+mod user_slot;
+mod user_value;
 
 pub use done::Done;
 #[doc(hidden)]
 pub use execution_host::{catch_unwind, ignore_unwind};
+pub use user_value::UserValue;

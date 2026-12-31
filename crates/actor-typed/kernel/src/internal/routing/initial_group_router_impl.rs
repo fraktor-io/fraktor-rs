@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque, format, sync::Arc};
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_actor_port::PanicPayload;
 use spin::Mutex;
 
@@ -31,7 +31,7 @@ use crate::{
     adapter::{actor::TypeMismatchMessage, carried::CarriedMessage},
     behavior::ErasedReceiveBehavior,
     routing::{GroupRouterImpl, RoutingLogic, RoutingLogicLoan},
-    UserDrop, UserValue,
+    UserDrop,
   },
   receptionist::{Listing, Receptionist, ServiceKey},
   stash::UnstashError,

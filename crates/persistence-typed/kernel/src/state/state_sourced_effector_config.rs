@@ -12,14 +12,14 @@
 use alloc::{string::String, sync::Arc};
 use core::{num::NonZeroU64, time::Duration};
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy;
 use fraktor_persistence_kernel::extension::DurableStateStoreSettings;
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed_domain::{effector::TypedStashOverflowStrategy, identity::PersistenceId};
 
 use super::StateEffectorSignal;
-use crate::{internal::UserValue, PersistenceConfig, SnapshotAdapter};
+use crate::{PersistenceConfig, SnapshotAdapter};
 
 type InitialState<S> = Arc<dyn Fn() -> S + Send + Sync>;
 /// The last argument is the last revision.

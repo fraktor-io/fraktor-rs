@@ -17,7 +17,7 @@
 //! Command translation and post-commit execution.
 
 use alloc::{format, sync::Arc, vec::Vec};
-use core::{any::type_name, mem};
+use core::any::type_name;
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, message::Message};
 use fraktor_actor_typed_kernel::{
@@ -71,7 +71,7 @@ where
     let event = events.pop().ok_or(EffectorError::NotReady)?;
     effector.persist_event(ctx, event, move |ctx, _| done(ctx))
   } else {
-    effector.persist_events(ctx, mem::take(&mut *events), move |ctx, _| done(ctx))
+    effector.persist_events(ctx, events.into_inner(), move |ctx, _| done(ctx))
   }
 }
 

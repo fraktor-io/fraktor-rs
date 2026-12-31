@@ -15,15 +15,12 @@ use core::{
   sync::atomic::{AtomicBool, Ordering},
 };
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, UserValue};
 
 use crate::{
   behavior::{Behavior, ExtensibleBehavior, Signal},
   context::{ActorContext, EffectorScope, EffectorTurn},
-  internal::{
-    context::erased::{ErasedActorContext, ErasedContextView},
-    UserValue,
-  },
+  internal::context::erased::{ErasedActorContext, ErasedContextView},
   stash::StashBuffer,
 };
 

@@ -23,7 +23,9 @@ use core::{
   time::Duration,
 };
 
-use crate::{actor_ref::ActorRef, context::ErasedAskResponseMapper, internal::UserValue};
+use fraktor_actor_kernel::kernel::UserValue;
+
+use crate::{actor_ref::ActorRef, context::ErasedAskResponseMapper};
 
 /// Metadata, captured request message, and response mapper produced by
 /// [`AskRequest::send`](crate::context::AskRequest::send).

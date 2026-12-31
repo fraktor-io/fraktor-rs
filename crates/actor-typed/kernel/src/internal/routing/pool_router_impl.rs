@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, format, sync::Arc, vec::Vec};
 use core::convert::Infallible;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, UserValue};
 use fraktor_actor_port::PanicPayload;
 use spin::Mutex;
 
@@ -30,7 +30,6 @@ use crate::{
   internal::{
     behavior::ErasedReceiveBehavior,
     routing::{BroadcastPredicate, RoutingLogic, RoutingLogicLoan},
-    UserValue,
   },
   props::Props,
 };

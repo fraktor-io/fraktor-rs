@@ -668,7 +668,7 @@ where
   fn finish_persist(
     &self,
     ctx: &mut dyn ActorContext<M>,
-    mut events: DropOneByOne<Vec<E>>,
+    events: DropOneByOne<Vec<E>>,
     mut continuation: DropOneByOne<Option<PersistContinuation<E, M>>>,
   ) -> Result<Behavior<M>, ActorError> {
     let Some(current) = self.cell.current() else {
@@ -676,7 +676,7 @@ where
     };
     let next = match continuation.take() {
       | Some(continuation) => {
-        let continuation: StoredContinuation<M> = Box::new(move |ctx| continuation(ctx, mem::take(&mut *events)));
+        let continuation: StoredContinuation<M> = Box::new(move |ctx| continuation(ctx, events.into_inner()));
         EffectorScope::with_current(ctx, &current, |ctx| {
           ContinuationBehavior::run(ctx, &current, DropOneByOne(Some(continuation)))?.start(ctx)
         })?

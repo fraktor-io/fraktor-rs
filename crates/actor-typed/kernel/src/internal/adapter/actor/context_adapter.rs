@@ -47,6 +47,7 @@ use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::pattern::{AskStart, NonPositiveAskTimeoutError};
 use fraktor_actor_kernel::kernel::routing::TimeoutError;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
+use fraktor_actor_kernel::kernel::UserValue;
 use spin::Mutex;
 
 use crate::{
@@ -72,7 +73,6 @@ use crate::{
       actor::{ActorTimers, ActorTimersHandle},
       ErasedTimerAdapter, ErasedTimerPayload, TimerSchedulerImpl,
     },
-    UserValue,
   },
   logging::ActorLogger,
   props::Props,
