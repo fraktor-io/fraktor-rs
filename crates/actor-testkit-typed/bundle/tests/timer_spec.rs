@@ -32,6 +32,7 @@ use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
+  logging::ActorLogger,
   timer::TimerScheduler,
 };
 use fraktor_testkit_typed::{
@@ -380,24 +381,36 @@ fn a_timer_must_keep_timers_when_behavior_changes() {
 fn a_timer_must_not_leak_timers_when_post_stop_is_used() {
   let (kit, clock) = SchedulerClock::kit("TimerSpecNoLeak");
   let dead_letter_probe = kit.create_dead_letter_probe();
+  let probe = kit.create_test_probe::<Event>();
+  let monitor = probe.actor_ref().clone();
+  // The stop callback outlives the borrow of the context, and so of
+  // `context.log()`. It takes the logger of the system instead.
+  let log = kit.system().log();
   let actor = kit.spawn(Behaviors::with_timers(move |timers: TimerScheduler<String>| {
-    timers.start_timer_with_fixed_delay("test", String::from("test"), INTERVAL).expect("the scheduler takes the timer");
-    Behaviors::receive_with_signal(
-      |_context, _message: String| Behaviors::stopped(),
-      |context, signal| {
-        if matches!(signal, Signal::PostStop) {
-          context.log().info("stopping");
-        }
-        Behaviors::same()
-      },
-    )
+    let (monitor, log) = (monitor.clone(), log.clone());
+    Behaviors::setup(move |_context| {
+      timers
+        .start_timer_with_fixed_delay("test", String::from("test"), INTERVAL)
+        .expect("the scheduler takes the timer");
+      let (monitor, log, timers) = (monitor.clone(), log.clone(), timers.clone());
+      Behaviors::receive(move |_context, _message: String| {
+        let (monitor, log, timers) = (monitor.clone(), log.clone(), timers.clone());
+        Behaviors::stopped_with_post_stop(move || {
+          let log: &dyn ActorLogger = &*log;
+          log.info("stopping");
+          monitor.tell(Event::GotPostStop(timers.is_timer_active("test")));
+        })
+      })
+    })
   }));
   SchedulerClock::run_until_idle(&kit);
   LoggingTestKit::info("stopping").expect(kit.system(), || {
     actor.tell(String::from("stop"));
     SchedulerClock::run_until_idle(&kit);
   });
-  dead_letter_probe.expect_terminated(&actor);
+  // `postStop` cancels the timers before the callback runs (ActorAdapter.scala:329-338,352-364).
+  probe.expect_message(Event::GotPostStop(false));
+  probe.expect_terminated(&actor);
   clock.elapse_and_run(&kit, INTERVAL * 4);
   dead_letter_probe.expect_no_message_within(Duration::ZERO);
 }
