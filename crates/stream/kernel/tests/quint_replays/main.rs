@@ -118,6 +118,7 @@ mod stage_emit_multiple_mbt_test;
 mod stage_error_log_mbt_test;
 mod stage_handler_check_mbt_test;
 mod stage_read_n_mbt_test;
+mod stage_release_mbt_test;
 mod stage_timer_cadence_mbt_test;
 mod stage_timer_release_mbt_test;
 mod stage_timer_release_test;

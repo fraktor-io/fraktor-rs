@@ -45,7 +45,7 @@ use fraktor_stream_kernel::kernel::{
   dsl::{Sink, Source},
   error::StreamError,
   graph_ops::{GraphDsl, GraphStage, TypedFlow},
-  interpreter::GraphInterpreter,
+  interpreter::{Connection, GraphInterpreter},
   materializer::{MaterializerSettings, StreamMaterializer},
   operators::{DoOnFirstStage, FlowStage, TypedFlowStage},
   shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
@@ -241,6 +241,71 @@ fn handle_failure_in_post_stop() {
   let panicking = FailingSource { post_stop: || panic!("late panic"), ..FailingSource::QUIET };
   let logs = logs_of("StageErrorLog-5", Attributes::none(), panicking, 1);
   assert_eq!(summary(&logs), [(LogLevel::Error, "Error during postStop in [failing]: late panic", Some("late panic"))]);
+}
+
+/// Panics when it is dropped.
+struct Clinging;
+
+impl Drop for Clinging {
+  fn drop(&mut self) {
+    panic!("not yet")
+  }
+}
+
+impl OutHandler for Clinging {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.complete_stage();
+    Ok(())
+  }
+}
+
+/// The JVM has no destructors. Here the release of the handler is part of the end of its stage (#3885).
+#[test]
+fn a_panic_in_the_drop_of_a_handler_is_logged_like_a_failure_in_post_stop() {
+  let mut clinging = StageLogic::new(vec![], vec![0]);
+  clinging.set_label("clinging");
+  clinging.set_out_handler(0, Box::new(Clinging));
+  let mut sink = StageLogic::new(vec![0], vec![]);
+  sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+  sink.set_in_handler(0, Box::new(Ignore));
+  let connection = Connection::new(Some((0, 0)), Some((1, 0)));
+  let logs = run("StageErrorLog-Drop", GraphInterpreter::new(vec![clinging, sink], vec![connection]), 1);
+  assert_eq!(summary(&logs), [(LogLevel::Error, "Error during postStop in [clinging]: not yet", Some("not yet"))]);
+}
+
+/// Leaves the element in its connection.
+struct Reluctant;
+
+impl InHandler for Reluctant {
+  fn on_push(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+/// `finish` clears the connections behind the stages (`GraphInterpreter.scala:398-409`). The receiver of the
+/// element is the stage that the log names (#3885).
+#[test]
+fn a_panic_in_the_drop_of_an_element_is_logged_for_its_receiver() {
+  let (mut system, supervisor) = TestSystem::start("StageErrorLog-Element");
+  let probe = LogProbe::attach(&mut system);
+  let mut source = StageLogic::new(vec![], vec![0]);
+  source.set_label("source");
+  source.set_out_handler(
+    0,
+    Box::new(FailingOut(|cx| cx.push(OutletId::new(0), Clinging).map_err(StreamError::from_protocol))),
+  );
+  let mut sink = StageLogic::new(vec![0], vec![]);
+  sink.set_label("reluctant");
+  sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+  sink.set_in_handler(0, Box::new(Reluctant));
+  let connection = Connection::new(Some((0, 0)), Some((1, 0)));
+  let mut interpreter = GraphInterpreter::new(vec![source, sink], vec![connection]).with_supervisor(supervisor);
+  interpreter.init();
+  interpreter.execute(100);
+  assert_eq!(summary(&probe.wait_for(0)), []);
+  interpreter.finish();
+  let expected = [(LogLevel::Error, "Error during postStop in [reluctant]: not yet", Some("not yet"))];
+  assert_eq!(summary(&probe.wait_for(1)), expected);
 }
 
 #[test]

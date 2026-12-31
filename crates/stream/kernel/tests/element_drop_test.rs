@@ -361,6 +361,31 @@ fn a_panic_in_the_drop_of_an_element_fails_the_stage_and_drops_it_once() {
   a_panic_in_drop_fails_the_stage::<LARGE>();
 }
 
+fn a_panic_in_drop_keeps_nothing_in_a_finished_graph<const N: usize>() {
+  for delivered in [false, true] {
+    let mut line = Line::new(|_| Ok(()));
+    line.push::<N>(true);
+    if delivered {
+      line.settle();
+    }
+    line.graph.finish();
+    assert_eq!(line.drops(), 1);
+    for stage in [SOURCE, SINK] {
+      assert_eq!(line.graph.stage(stage).post_stop_count(), 1);
+    }
+    let connection = line.graph.connection(0);
+    assert!(!connection.has_any_payload());
+    assert_eq!((connection.out_owner(), connection.in_owner()), (None, None));
+  }
+}
+
+/// `finish` clears every connection (`GraphInterpreter.scala:398-409`), also behind such an element (#3885).
+#[test]
+fn a_panic_in_the_drop_of_an_element_keeps_nothing_in_a_finished_graph() {
+  a_panic_in_drop_keeps_nothing_in_a_finished_graph::<0>();
+  a_panic_in_drop_keeps_nothing_in_a_finished_graph::<LARGE>();
+}
+
 #[test]
 fn a_connection_carries_elements_of_different_types_in_turn() {
   let mut line = Line::new(|_| Ok(()));
