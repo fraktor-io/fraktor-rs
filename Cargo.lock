@@ -837,12 +837,14 @@ version = "0.4.0"
 dependencies = [
  "fraktor-remote-domain",
  "fraktor-remote-port",
+ "libc",
  "miniz_oxide",
  "rcgen",
  "rustls",
  "serde_json",
  "socket2",
  "tracing-core",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

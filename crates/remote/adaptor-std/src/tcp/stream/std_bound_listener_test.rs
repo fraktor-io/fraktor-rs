@@ -131,6 +131,8 @@ fn listen_out_of_reach() -> (StdBoundListener, SocketAddr, Arc<RecordingFlightRe
   let nobody = TcpListener::bind("127.0.0.1:0").and_then(|unused| unused.local_addr()).expect("a free address");
   let address = replace(&mut listener.address, nobody);
   listener.listen(Box::new(Nobody)).expect("it listens");
+  // The thread waits for a connection by now, without a limit (#3904).
+  thread::sleep(dilated(Duration::from_millis(50)));
   (listener, address, recorder)
 }
 

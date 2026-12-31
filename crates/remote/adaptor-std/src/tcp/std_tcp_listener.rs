@@ -18,18 +18,21 @@
 
 use std::io::{Error as IoError, ErrorKind, Result as IoResult};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use fraktor_remote_port::tls::RemoteTlsEnginePort;
 use fraktor_remote_port::RemoteFlightRecorderPort;
 
-use crate::tcp::{stream::StdIncomingConnection, StdTcpConnection, TcpBindConfig, TcpTransportError};
+use crate::tcp::{
+  listener_wait::ListenerWait, stream::StdIncomingConnection, StdTcpConnection, TcpBindConfig, TcpTransportError,
+};
 use crate::tls::StdTlsHandshake;
 
 /// Bound standard-library TCP listener for Artery connections.
 #[derive(Debug)]
 pub struct StdTcpListener {
   listener: TcpListener,
+  wait: Arc<ListenerWait>,
   config: TcpBindConfig,
   canonical_host: String,
   canonical_port: u16,
@@ -41,9 +44,12 @@ pub struct StdTcpListener {
 impl StdTcpListener {
   /// Binds a TCP socket using `config` and emits flight recorder lifecycle events.
   ///
+  /// This takes every descriptor that the listener needs before its first connection. A bind that fails closes the
+  /// socket, so the address is free (`TcpListener.scala:82-94`, `:154-163`).
+  ///
   /// # Errors
   ///
-  /// Returns [`TcpTransportError::FailedToBind`] when binding the requested address fails.
+  /// Returns [`TcpTransportError::FailedToBind`] when binding the requested address fails, also for want of descriptors.
   pub fn bind(config: &TcpBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TcpTransportError> {
     if config.requires_non_tls_warning() {
       recorder.transport_lifecycle("non_tls_warning", config.transport.as_str());
@@ -57,12 +63,22 @@ impl StdTcpListener {
     };
     let listener = TcpListener::bind((bind_host.as_str(), req_port)).map_err(map_err)?;
     let local_addr = listener.local_addr().map_err(map_err)?;
+    let wait = Arc::new(ListenerWait::open().map_err(map_err)?);
     let bind_port = local_addr.port();
     let canonical_port = if config.canonical_port == 0 { bind_port } else { config.canonical_port };
     let canonical_host = config.canonical_host.clone();
     recorder
       .transport_lifecycle("transport_started", &format!("{canonical_host}:{canonical_port}@{bind_host}:{bind_port}"));
-    Ok(Self { listener, config: config.clone(), canonical_host, canonical_port, bind_host, bind_port, local_addr })
+    Ok(Self {
+      listener,
+      wait,
+      config: config.clone(),
+      canonical_host,
+      canonical_port,
+      bind_host,
+      bind_port,
+      local_addr,
+    })
   }
 
   /// Accepts one inbound TCP connection.
@@ -114,6 +130,17 @@ impl StdTcpListener {
       | Err(error) => Err(error),
     };
     accepted.map_err(|error| TcpTransportError::Io(error.to_string()))
+  }
+
+  /// What ends [`wait_incoming`](Self::wait_incoming), for as long as the listener is there.
+  pub(in crate::tcp) fn wait(&self) -> Weak<ListenerWait> {
+    Arc::downgrade(&self.wait)
+  }
+
+  /// Blocks until a connection waits or [`wait`](Self::wait) is ended, as a selector does for a listener whose interest
+  /// is `OP_ACCEPT` (`TcpListener.scala:105-107`). A signal ends the wait too.
+  pub(in crate::tcp) fn wait_incoming(&self) -> Result<(), TcpTransportError> {
+    self.wait.until_incoming(&self.listener).map_err(|error| TcpTransportError::Io(error.to_string()))
   }
 
   fn accept_stream(&self) -> Result<TcpStream, TcpTransportError> {
