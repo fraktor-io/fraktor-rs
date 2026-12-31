@@ -2218,15 +2218,15 @@ panics, so it stashes all decisions.
 in `executor_value_test.rs` must pass unmodified with depth 1 (#253 completion criterion, owner decision 2026-11-26).
 
 **Why #251's prototype reached depth 2**: Parent spawns child, child `pre_start` fails, child strategy decider panics, failing
-parent; grandparent restarts parent. Parent's `pre_restart` puts `RecoveryScope` in the old behavior frame (alive until
-restart finishes). Because the prototype ran `create_initial` synchronously in the second half of parent restart, the child's
+parent; grandparent restarts parent. Parent's `pre_restart` opens a recovery scope, which stays open until the
+restart finishes. Because the prototype ran `create_initial` synchronously in the second half of parent restart, the child's
 second `pre_start` failure and decider panic triggered `finish_boundary` inside the unfinished parent restart, nesting a
 second parent restart (`post_restart` observed depth 2). Upstream runs each step (`Create`, `Failed`, `Recreate`, `faultCreate`)
 as separate system messages in separate runs, never nesting.
 
 **4a rule**: Creation (instantiating and running `pre_start`) occurs only when the child handles `Create` in its own run.
 Both start retries and parent restart's second half simply send `Create` (11.12.2, 11.12.5), so child `pre_start` never runs
-inside parent restart and the child's second failure occurs after the old frame is dropped.
+inside parent restart and the child's second failure occurs after the scope is closed.
 
 Trace of `run_recovery(failures = 3, max_retries = 3)` (`do_not_nest`):
 
@@ -2234,7 +2234,7 @@ Trace of `run_recovery(failures = 3, max_retries = 3)` (`do_not_nest`):
 2. `bob`'s run handles `Create`, `pre_start` fails, suspends, records `StartFailed`
 3. Executor decides: decider panics → parent fails; grandparent restarts parent synchronously (parent not running). `pre_restart`
    sets scope depth 1; no stopped children → second half runs immediately, `post_restart` records depth 1, sends `Create` to
-   `bob` (decided start failure); restart returns, old frame drops, depth returns to 0
+   `bob` (decided start failure); restart returns, parent handles the message that closes the scope, depth returns to 0
 4. `bob`'s next run repeats steps 2–3 (attempts 2 and 3); attempt 4 succeeds. Result: 4 attempts, 3 restarts, depth 1
 
 In `run_recovery(failures = 3, max_retries = 2)` (`obey_parent_retry_limit`), the 3rd restart exceeds the limit so parent gets
@@ -2515,7 +2515,7 @@ Details settled during implementation (following Stage 3 precedent 11.11.13):
 | Terminating flag | Childless `Terminate` also sets `waiting = Termination` before `finishTerminate`, replacing Stage 3's `stopping: bool` | Continues rejecting child spawns inside `post_stop` (`post_stop_cannot_create_an_explicitly_supervised_child`) |
 | Resuming child after decider panic | Moved `Resume` from right after parent decision to end of parent restart's second half (via `ParentEntry::resume_after_restart`, sent only if child still in table; discarded if parent stops) | Sending immediately delivered `Resume` while parent was waiting on children in `Recreation`; upstream resumes children after `finishRecreate` |
 | Suspending parent on decider panic | Suspend parent mailbox once when failing parent (`handleInvokeFailure` `suspendNonRecursive`), lifted at end of decision effect (11.12.6) | Applies "1 suspend per failure" to decider panics too; moved forward from first half (all-for-one siblings and surviving `Kill` children still suspend at first half) |
-| Old behavior frame | Keep old instance's behavior frame in cell across first half and drop at end of second half | Frame stays alive past `post_restart` as in Stage 3, matching `RecoveryScope` depth tests |
+| Old behavior frame | Drop the old behavior stack in the first half, before looking at the children (#3988). Stage 4a kept it in the cell until the end of the second half | Upstream `faultRecreate` runs `clearActorFields` before it waits (`FaultHandling.scala:109-114`). The depth tests of 11.12.7 now end a recovery with a message that the parent handles behind its restart |
 | Failure record | Add child's strategy and inheritance flag to `Failure` alongside child, parent, kind, cause, sender, and restart count | Cell is unavailable when child already stopped at decision time (11.12.2); non-inherited strategies must be recorded |
 | Polling stashed decisions | Track count of stashed failures and scan parent table after runs only when non-zero | Scanning all actors every run hurts per-message path; counter reduces empty-case cost to 1 comparison (11.12.19 S1–S7) |
 | `PoisonPill` and `stop_and_reply` | `PoisonPill` pushes `Terminate` directly onto own system queue (end-of-run re-reservation picks it up); `stop_and_reply_after_termination` records reply and sends `Terminate` via `Executor::stop`, skipping failure decision if reply recorded | Achieves 11.12.3 behavior without `AfterRun` |
@@ -3037,7 +3037,7 @@ Second half (upstream `finishRecreate`, `FaultHandling.scala:278-303`):
 1. Snapshot surviving children (all children in parent table — wait is done so `dying` is empty; includes children created
    during wait and **children created by old instance in `pre_restart`**, excludes children created by new instance)
 2. Lift 1 suspend and clear perpetrator
-3. Create new instance and run `post_restart` (current `finish_recreate`), dropping old behavior frame here (11.12.18)
+3. Create new instance and run `post_restart` (current `finish_recreate`); the first half has dropped the old behavior stack (11.12.18)
 4. Send `Recreate` to all snapshotted children from step 1 (D4b-1 A; upstream: "only after parent is up and running again do
    restart the children which were not stopped")
 
@@ -3237,7 +3237,7 @@ Trace of `run_recovery(failures = 3, max_retries = 3)` (`do_not_nest`) under D4b
    perpetrator `bob`), enqueues `Failed(parent)` to grandparent (`Guardian` actor)
 4. Grandparent handles `Failed(parent)` with spawn strategy `one_for_one(max_retries)` → `Restart`, sends `Recreate` to parent
 5. Parent handles `Recreate`: `pre_restart` sets scope 1 without stopping children → second half runs immediately,
-   `post_restart` records depth 1, sends `Recreate` to survivors `bob` and `healthy`, drops old behavior frame (scope → 0)
+   `post_restart` records depth 1, sends `Recreate` to survivors `bob` and `healthy`; the next message closes the scope (scope → 0)
 6. `bob` handles `Recreate` → `faultCreate` → `pre_start` fails again (back to 2); `healthy` handles `Suspend` then
    `Recreate` and restarts (D4b-1)
 7. Steps 2–6 repeat 3 times; attempt 4 succeeds (4 attempts, 3 parent restarts, depth 1)
