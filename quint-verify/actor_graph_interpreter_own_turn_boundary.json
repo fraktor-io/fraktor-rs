@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+  "main": "actor_graph_interpreter_own_turn_boundary",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 120,
+  "full_max_steps": 10,
+  "full_timeout_sec": 600
+}

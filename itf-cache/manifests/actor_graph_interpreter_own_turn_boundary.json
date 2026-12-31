@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "actor_graph_interpreter_own_turn_boundary/boundaryNamesTheOwnTurnTest": {
+      "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_own_turn_boundary/boundaryNamesTheOwnTurnTest.itf.json",
+      "kind": "test",
+      "main": "actor_graph_interpreter_own_turn_boundary",
+      "test": "boundaryNamesTheOwnTurnTest",
+      "seed": "0x3966",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe07c6d676a60b88b270b14f2958ae9935e0694448e43cbe9635bedf3463d070",
+      "itf_json_hash": "3fd3abb235b3a629d26bfea4c9ff59196059bf36b78bdba5ddce23bba7333989"
+    },
+    "actor_graph_interpreter_own_turn_boundary/hostNamesTheOwnTurnTest": {
+      "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_own_turn_boundary/hostNamesTheOwnTurnTest.itf.json",
+      "kind": "test",
+      "main": "actor_graph_interpreter_own_turn_boundary",
+      "test": "hostNamesTheOwnTurnTest",
+      "seed": "0x3966",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe07c6d676a60b88b270b14f2958ae9935e0694448e43cbe9635bedf3463d070",
+      "itf_json_hash": "b77651642bd19f5be9917af64f0dd56c5e4eef6c2040d576f4d55effc7323a10"
+    },
+    "actor_graph_interpreter_own_turn_boundary/init": {
+      "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_own_turn_boundary/init.itf.json",
+      "kind": "run",
+      "main": "actor_graph_interpreter_own_turn_boundary",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3966",
+      "max_samples": 60,
+      "max_steps": 16,
+      "mbt": true,
+      "qnt_closure_hash": "fe07c6d676a60b88b270b14f2958ae9935e0694448e43cbe9635bedf3463d070",
+      "itf_json_hash": "6de538c3e26d9af24918188c60f2160162bee3f0495430bca12e23ada3746b2e"
+    },
+    "actor_graph_interpreter_own_turn_boundary/mutantBoundaryNameIsIgnoredForInputTest": {
+      "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_own_turn_boundary/mutantBoundaryNameIsIgnoredForInputTest.itf.json",
+      "kind": "test",
+      "main": "actor_graph_interpreter_own_turn_boundary",
+      "test": "mutantBoundaryNameIsIgnoredForInputTest",
+      "seed": "0x3966",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe07c6d676a60b88b270b14f2958ae9935e0694448e43cbe9635bedf3463d070",
+      "itf_json_hash": "202e3b8a2c12cf8f406a6cf7a5ec994308b6b8d695c7ed6d2fea4e6a8a1b8e78"
+    },
+    "actor_graph_interpreter_own_turn_boundary/mutantBoundaryNameIsIgnoredForShellTest": {
+      "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_own_turn_boundary/mutantBoundaryNameIsIgnoredForShellTest.itf.json",
+      "kind": "test",
+      "main": "actor_graph_interpreter_own_turn_boundary",
+      "test": "mutantBoundaryNameIsIgnoredForShellTest",
+      "seed": "0x3966",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe07c6d676a60b88b270b14f2958ae9935e0694448e43cbe9635bedf3463d070",
+      "itf_json_hash": "fccb7be285b71a1e815184cd5569df5e6c857940d1c9a75e02849cdc916f6341"
+    },
+    "actor_graph_interpreter_own_turn_boundary/mutantOtherContextEntersTurnTest": {
+      "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_own_turn_boundary/mutantOtherContextEntersTurnTest.itf.json",
+      "kind": "test",
+      "main": "actor_graph_interpreter_own_turn_boundary",
+      "test": "mutantOtherContextEntersTurnTest",
+      "seed": "0x3966",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe07c6d676a60b88b270b14f2958ae9935e0694448e43cbe9635bedf3463d070",
+      "itf_json_hash": "305d3a3f67d82a228a4348958b5ed4f5d0ea67cf00c394dfb05471a6e61047ad"
+    },
+    "actor_graph_interpreter_own_turn_boundary/mutantTurnStaysOpenTest": {
+      "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_own_turn_boundary/mutantTurnStaysOpenTest.itf.json",
+      "kind": "test",
+      "main": "actor_graph_interpreter_own_turn_boundary",
+      "test": "mutantTurnStaysOpenTest",
+      "seed": "0x3966",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe07c6d676a60b88b270b14f2958ae9935e0694448e43cbe9635bedf3463d070",
+      "itf_json_hash": "ac98c285b506f116410262fdc17205e76043840f0cc67e4ef7c3f9208b0f1ebd"
+    },
+    "actor_graph_interpreter_own_turn_boundary/mutantUnnamedCallerCountsAsOwnTest": {
+      "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_own_turn_boundary/mutantUnnamedCallerCountsAsOwnTest.itf.json",
+      "kind": "test",
+      "main": "actor_graph_interpreter_own_turn_boundary",
+      "test": "mutantUnnamedCallerCountsAsOwnTest",
+      "seed": "0x3966",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe07c6d676a60b88b270b14f2958ae9935e0694448e43cbe9635bedf3463d070",
+      "itf_json_hash": "7f1eb6f5e21a0e74e16c18c00111a38566f1eaa8cfe565538c95ed3e5c4746ff"
+    },
+    "actor_graph_interpreter_own_turn_boundary/nobodyNamesTheOwnTurnTest": {
+      "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_own_turn_boundary/nobodyNamesTheOwnTurnTest.itf.json",
+      "kind": "test",
+      "main": "actor_graph_interpreter_own_turn_boundary",
+      "test": "nobodyNamesTheOwnTurnTest",
+      "seed": "0x3966",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe07c6d676a60b88b270b14f2958ae9935e0694448e43cbe9635bedf3463d070",
+      "itf_json_hash": "54413286fd0d896011db6737207722c2c58d53843a234d8aee72bcfa5ed93354"
+    },
+    "actor_graph_interpreter_own_turn_boundary/otherContextIsMailedTest": {
+      "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_own_turn_boundary/otherContextIsMailedTest.itf.json",
+      "kind": "test",
+      "main": "actor_graph_interpreter_own_turn_boundary",
+      "test": "otherContextIsMailedTest",
+      "seed": "0x3966",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe07c6d676a60b88b270b14f2958ae9935e0694448e43cbe9635bedf3463d070",
+      "itf_json_hash": "c2452c826636c8caf32f860c25888905f254680d7bba115fb0275c3e3f4cf471"
+    },
+    "actor_graph_interpreter_own_turn_boundary/ownContextBetweenTurnsIsMailedTest": {
+      "spec": "crates/stream/kernel/specs/boundary/actor_graph_interpreter_own_turn_boundary.qnt",
+      "trace": "itf-cache/traces/actor_graph_interpreter_own_turn_boundary/ownContextBetweenTurnsIsMailedTest.itf.json",
+      "kind": "test",
+      "main": "actor_graph_interpreter_own_turn_boundary",
+      "test": "ownContextBetweenTurnsIsMailedTest",
+      "seed": "0x3966",
+      "max_samples": 1,
+      "qnt_closure_hash": "fe07c6d676a60b88b270b14f2958ae9935e0694448e43cbe9635bedf3463d070",
+      "itf_json_hash": "a3b3d7f8f8c619768d05e426dfaadd66d3e4f873db34676d5fdc31df347817fc"
+    }
+  }
+}
