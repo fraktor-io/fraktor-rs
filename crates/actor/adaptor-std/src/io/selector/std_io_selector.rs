@@ -30,7 +30,7 @@ use fraktor_actor_port::thread::ThreadSpawner;
 use super::command::Command;
 use super::selector_loop::SelectorLoop;
 use super::{Registration, SelectorCore, SocketCell};
-use crate::io::sys::{io_error, wake_pair};
+use crate::io::sys::{io_error, SocketSet};
 use crate::io::tcp::{self, StdAcceptedStream, StdListenerChannel, StdStreamChannel};
 use crate::StdThreadSpawner;
 
@@ -42,9 +42,9 @@ pub struct StdIoSelector {
 impl StdIoSelector {
   /// Starts the thread of the selector `id`.
   pub fn open(id: SelectorId, sink: Box<dyn IoEventSink>) -> Result<Self, IoError> {
-    let (wakes, waker) = wake_pair().map_err(|error| io_error(&error, IoPhase::Open))?;
+    let (set, waker) = SocketSet::open().map_err(|error| io_error(&error, IoPhase::Open))?;
     let core = Arc::new(SelectorCore::new(waker));
-    let events = SelectorLoop::new(Arc::clone(&core), sink, wakes);
+    let events = SelectorLoop::new(Arc::clone(&core), sink, set);
     StdThreadSpawner
       .spawn(&format!("fraktor-io-selector-{}", id.number()), Box::new(move || events.run()))
       .map_err(|error| IoError::new(IoErrorKind::Other, IoPhase::Open).with_description(error.to_string()))?;

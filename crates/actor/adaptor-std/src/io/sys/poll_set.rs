@@ -14,80 +14,111 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Waits for a group of sockets.
+//! Waits for sockets with `poll`, or with `WSAPoll` on Windows.
 
+use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind, Result};
 #[cfg(unix)]
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsRawFd, RawFd as Handle};
 #[cfg(windows)]
 use std::os::windows::io::AsRawSocket;
 use std::time::Duration;
 
+use fraktor_actor_port::io::ids::ChannelKey;
 #[cfg(unix)]
 use libc::{nfds_t, pollfd as PollFd, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT};
 use socket2::Socket;
 #[cfg(windows)]
 use windows_sys::Win32::Networking::WinSock::{
-  WSAPoll, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT, SOCKET, SOCKET_ERROR, WSAPOLLFD as PollFd,
+  WSAPoll, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT, SOCKET as Handle, SOCKET_ERROR, WSAPOLLFD as PollFd,
 };
 
-use super::Readiness;
+use crate::io::sys::wake::{take_wakes, wake_pair};
+use crate::io::sys::Readiness;
 
-#[cfg(all(test, unix))]
-#[path = "poll_set_test.rs"]
-mod tests;
+/// The sockets that a selector waits for. Each wait tells the kernel of all of them.
+pub(crate) struct SocketSet {
+  wakes: Socket,
+  asked: BTreeMap<Handle, (ChannelKey, Readiness)>,
+  entries: Vec<PollFd>,
+}
 
-/// A group of sockets for one wait.
-///
-/// The caller keeps the sockets open until it has read what they are ready for.
-#[derive(Default)]
-pub struct PollSet(Vec<PollFd>);
-
-impl PollSet {
-  /// Forgets the sockets.
-  pub fn clear(&mut self) {
-    self.0.clear();
+impl SocketSet {
+  /// An empty group, and the socket that wakes it.
+  pub fn open() -> Result<(Self, Socket)> {
+    let (wakes, waker) = wake_pair()?;
+    Ok((Self { wakes, asked: BTreeMap::new(), entries: Vec::new() }, waker))
   }
 
-  /// Adds `socket` to the next wait.
-  pub fn push(&mut self, socket: &Socket, waits: Readiness) {
-    let events = if waits.read { POLLIN } else { 0 } | if waits.write { POLLOUT } else { 0 };
-    self.0.push(PollFd { fd: handle(socket), events, revents: 0 });
-  }
-
-  /// Blocks until a socket of the group is ready, and no longer than `limit`. A signal ends the wait too, and
-  /// no socket is ready then.
-  pub fn wait(&mut self, limit: Duration) -> Result<()> {
-    let limit = i32::try_from(limit.as_millis()).unwrap_or(i32::MAX);
-    match poll(&mut self.0, limit) {
-      | Err(error) if error.kind() == ErrorKind::Interrupted => {
-        self.0.iter_mut().for_each(|entry| entry.revents = 0);
-        Ok(())
-      },
-      | result => result,
+  /// Waits for `waits` of `socket` from now on, and for nothing else of it, until it is ready once.
+  ///
+  /// The socket has to be forgotten before it closes.
+  pub fn ask(&mut self, key: ChannelKey, socket: &Socket, waits: Readiness) {
+    if waits.is_any() {
+      self.asked.insert(handle(socket), (key, waits));
+    } else {
+      self.forget(socket);
     }
   }
 
-  /// What each socket is ready for, in the order in which they were added. A broken socket is ready for
-  /// everything that it was waited for, so that the next call tells why.
-  pub fn found(&self) -> impl Iterator<Item = Readiness> + '_ {
-    self.0.iter().map(|entry| {
-      let is_broken = entry.revents & (POLLERR | POLLHUP | POLLNVAL) != 0;
-      let is_ready = |event| entry.events & event != 0 && (is_broken || entry.revents & event != 0);
-      Readiness { read: is_ready(POLLIN), write: is_ready(POLLOUT) }
-    })
+  /// Forgets `socket`, which the caller closes now.
+  pub fn forget(&mut self, socket: &Socket) {
+    self.asked.remove(&handle(socket));
+  }
+
+  /// Blocks until a socket is ready or the wait is woken, and no longer than `limit`. A signal ends the wait too.
+  /// Returns the sockets that are ready, each with everything it is ready for.
+  pub fn wait(&mut self, limit: Duration) -> Result<BTreeMap<ChannelKey, Readiness>> {
+    self.entries.clear();
+    self.entries.push(entry(handle(&self.wakes), Readiness { read: true, write: false }));
+    // A socket without a request is left out, because a closed peer would end each wait at once.
+    self.entries.extend(self.asked.iter().map(|(socket, (_, waits))| entry(*socket, *waits)));
+    let limit = i32::try_from(limit.as_millis()).unwrap_or(i32::MAX);
+    match poll(&mut self.entries, limit) {
+      | Err(error) if error.kind() == ErrorKind::Interrupted => return Ok(BTreeMap::new()),
+      | result => result?,
+    }
+    let mut found = BTreeMap::new();
+    for entry in &self.entries {
+      let ready = ready(*entry);
+      if !ready.is_any() {
+        continue;
+      }
+      if let Some((key, waits)) = self.asked.get_mut(&entry.fd) {
+        // What is told of ends, as Pekko clears an interest that is ready (`SelectionHandler.scala:172-174`).
+        *waits = Readiness { read: waits.read && !ready.read, write: waits.write && !ready.write };
+        found.insert(*key, ready);
+      } else {
+        take_wakes(&self.wakes);
+      }
+    }
+    self.asked.retain(|_, (_, waits)| waits.is_any());
+    Ok(found)
   }
 }
 
+const fn entry(fd: Handle, waits: Readiness) -> PollFd {
+  let events = if waits.read { POLLIN } else { 0 } | if waits.write { POLLOUT } else { 0 };
+  PollFd { fd, events, revents: 0 }
+}
+
+/// What the socket of `entry` is ready for. A broken socket is ready for everything that it was waited for, so that
+/// the next call tells why.
+const fn ready(entry: PollFd) -> Readiness {
+  let is_broken = entry.revents & (POLLERR | POLLHUP | POLLNVAL) != 0;
+  let events = if is_broken { entry.events } else { entry.events & entry.revents };
+  Readiness { read: events & POLLIN != 0, write: events & POLLOUT != 0 }
+}
+
 #[cfg(unix)]
-fn handle(socket: &Socket) -> RawFd {
+fn handle(socket: &Socket) -> Handle {
   socket.as_raw_fd()
 }
 
 #[cfg(windows)]
-fn handle(socket: &Socket) -> SOCKET {
+fn handle(socket: &Socket) -> Handle {
   // A `RawSocket` is a `SOCKET` in the width that std chose for every target.
-  socket.as_raw_socket() as SOCKET
+  socket.as_raw_socket() as Handle
 }
 
 #[cfg(unix)]

@@ -10,6 +10,8 @@
     "crates/actor/adaptor-std/src/io/selector/selector_loop.rs",
     "crates/actor/adaptor-std/src/io/selector/socket_cell.rs",
     "crates/actor/adaptor-std/src/io/selector/std_io_selector.rs",
+    "crates/actor/adaptor-std/src/io/sys/kernel_queue.rs",
+    "crates/actor/adaptor-std/src/io/sys/poll_set.rs",
     "crates/actor/adaptor-std/src/io/udp/std_udp_transport.rs"
   ],
   "role": "positive",

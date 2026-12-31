@@ -26,13 +26,13 @@ use socket2::Socket;
 
 use super::SelectorCore;
 use crate::io::selector::{Command, Registration, SocketCell};
-use crate::io::sys::wake_pair;
+use crate::io::unix_pair_test::pair;
 
 const KEY: ChannelKey = ChannelKey::new(SelectorId::new(1), 0, 0);
 
 /// Registers one end of a pair as `KEY`.
 fn register(core: &SelectorCore) {
-  let (socket, _) = wake_pair().expect("a pair");
+  let (socket, _) = pair();
   let closed = IoEvent::Closed { key: KEY };
   let place = core.reserve(KEY, IoPhase::Bind).expect("the first one");
   place.register(Registration::started(SocketCell::new(socket), closed)).expect("it is open");
@@ -62,7 +62,7 @@ fn wakes_again_after_a_wake_that_failed() {
 /// The end of the pair wakes the thread, whatever became of the wake.
 #[test]
 fn lets_go_of_the_waker_when_it_shuts_down() {
-  let (mut receiver, waker) = wake_pair().expect("a pair");
+  let (mut receiver, waker) = pair();
   let core = SelectorCore::new(waker);
   register(&core);
   core.shut_down();
@@ -75,7 +75,7 @@ fn lets_go_of_the_waker_when_it_shuts_down() {
 /// A request that is refused opens no socket, because it is refused before.
 #[test]
 fn gives_a_place_only_while_it_is_open_and_free() {
-  let core = SelectorCore::new(wake_pair().expect("a pair").1);
+  let core = SelectorCore::new(pair().1);
   let refused = || core.reserve(KEY, IoPhase::Bind).err().map(|error| error.kind());
   let place = core.reserve(KEY, IoPhase::Bind).expect("the first one");
   assert_eq!(refused(), Some(IoErrorKind::Other), "the key is in use");
@@ -83,7 +83,7 @@ fn gives_a_place_only_while_it_is_open_and_free() {
   let place = core.reserve(KEY, IoPhase::Bind).expect("the socket did not open");
   core.shut_down();
   assert_eq!(refused(), Some(IoErrorKind::Closed));
-  let socket = SocketCell::new(wake_pair().expect("a pair").0);
+  let socket = SocketCell::new(pair().0);
   let started = Registration::started(socket, IoEvent::Closed { key: KEY });
   assert_eq!(place.register(started).map_err(|error| error.kind()), Err(IoErrorKind::Closed));
   assert!(core.take_commands().0.is_empty());

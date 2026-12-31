@@ -17,7 +17,6 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use fraktor_actor_port::io::errors::{IoErrorKind, IoPhase};
 use fraktor_actor_port::io::ids::{ChannelKey, OperationId, SelectorId};
@@ -28,9 +27,9 @@ use socket2::{Domain, Socket, Type};
 
 use super::SelectorLoop;
 use crate::io::selector::{Registration, SelectorCore, SocketCell};
-use crate::io::sys::{local_address, start_connecting, wake_pair, PollSet, Readiness};
+use crate::io::sys::{local_address, start_connecting, Readiness, SocketSet};
 use crate::io::tcp;
-use crate::tests::dilated;
+use crate::io::unix_pair_test::{pair, wait_for};
 
 const KEYS: [ChannelKey; 2] = [ChannelKey::new(SelectorId::new(1), 0, 0), ChannelKey::new(SelectorId::new(1), 1, 0)];
 
@@ -57,9 +56,9 @@ impl IoEventSink for Receiver {
 #[test]
 fn closes_every_socket_before_it_tells_of_one() {
   for is_end in [false, true] {
-    let (wakes, waker) = wake_pair().expect("a pair");
+    let (set, waker) = SocketSet::open().expect("an empty group");
     let core = Arc::new(SelectorCore::new(waker));
-    let sockets: Vec<_> = KEYS.iter().map(|_| SocketCell::new(wake_pair().expect("a pair").0)).collect();
+    let sockets: Vec<_> = KEYS.iter().map(|_| SocketCell::new(pair().0)).collect();
     for (key, socket) in KEYS.iter().zip(&sockets) {
       let started = IoEvent::AcceptWouldBlock { key: *key, op: OperationId::new(0) };
       let place = core.reserve(*key, IoPhase::Bind).expect("a new key");
@@ -72,7 +71,7 @@ fn closes_every_socket_before_it_tells_of_one() {
     }
     let ends = Arc::default();
     let sink = Receiver { core: Arc::clone(&core), sockets, ends: Arc::clone(&ends) };
-    SelectorLoop::new(core, Box::new(sink), wakes).run();
+    SelectorLoop::new(core, Box::new(sink), set).run();
     assert_eq!(*ends.lock().expect("no panic"), [(KEYS[0], 0), (KEYS[1], 0)], "the end of the selector: {is_end}");
   }
 }
@@ -94,9 +93,7 @@ fn refusing() -> ([Socket; 2], SocketAddr) {
   let client = Socket::new(Domain::IPV4, Type::STREAM, None).expect("a socket");
   client.set_nonblocking(true).expect("it is open");
   start_connecting(&client, address).expect("it connects");
-  let mut arrivals = PollSet::default();
-  arrivals.push(&listener, Readiness { read: true, write: false });
-  arrivals.wait(dilated(Duration::from_secs(10))).expect("the host waits");
+  wait_for(&listener, Readiness { read: true, write: false });
   let (server, _) = listener.accept().expect("the connection arrives");
   let remote = local_address(&client).expect("it is connected");
   ([client, server], remote)
@@ -106,19 +103,17 @@ fn refusing() -> ([Socket; 2], SocketAddr) {
 /// goes on.
 #[test]
 fn tells_of_a_failed_connect_that_the_wait_did_not_find() {
-  let (wakes, waker) = wake_pair().expect("a pair");
+  let (set, waker) = SocketSet::open().expect("an empty group");
   let core = Arc::new(SelectorCore::new(waker));
   let (_connection, remote) = refusing();
   let (sender, told) = channel();
-  let mut events = SelectorLoop::new(core, Box::new(Told(sender)), wakes);
+  let mut events = SelectorLoop::new(core, Box::new(Told(sender)), set);
   for (number, key) in (0..).zip(KEYS) {
     let socket = Socket::new(Domain::IPV4, Type::STREAM, None).expect("a socket");
     socket.set_nonblocking(true).expect("it is open");
     if key == KEYS[1] {
       start_connecting(&socket, remote).expect("the refusal comes later");
-      let mut set = PollSet::default();
-      set.push(&socket, Readiness { read: false, write: true });
-      set.wait(dilated(Duration::from_secs(10))).expect("the refusal comes");
+      wait_for(&socket, Readiness { read: false, write: true });
     }
     let options = SocketOptions::default();
     let registration = Registration::connecting(SocketCell::new(socket), OperationId::new(number), remote, options);
