@@ -16,7 +16,7 @@
 
 //! Reusable typed graph fragment composed over [`PartialGraph`](super::PartialGraph).
 
-use alloc::string::String;
+use alloc::{boxed::Box, string::String};
 use core::{any::Any, mem};
 
 use fraktor_stream_domain::graph_ops::GraphWiringError;
@@ -42,6 +42,9 @@ pub struct GraphFragment<S, M> {
   empty_source: bool,
   /// Whether this fragment is a bare `TypePreservingFanOut` stage (`TypePreservingFanOut.scala:44`).
   type_preserving_fan_out: bool,
+  /// The [`StageRef`] of [`from_stage`](Self::from_stage), as long as this fragment holds that stage and nothing
+  /// else. Attributes around the stage leave it here.
+  stage: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 impl<S: Shape, M> Clone for GraphFragment<S, M> {
@@ -53,6 +56,7 @@ impl<S: Shape, M> Clone for GraphFragment<S, M> {
       identity: self.identity,
       empty_source: self.empty_source,
       type_preserving_fan_out: self.type_preserving_fan_out,
+      stage: self.stage.clone(),
     }
   }
 }
@@ -78,6 +82,7 @@ impl<S, M> GraphFragment<S, M> {
       identity: None,
       empty_source: false,
       type_preserving_fan_out: false,
+      stage: None,
     }
   }
 
@@ -110,6 +115,15 @@ impl<S, M> GraphFragment<S, M> {
   #[must_use]
   pub const fn is_type_preserving_fan_out(&self) -> bool {
     self.type_preserving_fan_out
+  }
+
+  /// Returns the stage of this fragment if it is a `G`, and the fragment holds nothing else and is no island
+  /// of its own (`TraversalBuilder.getValuePresentedSource`, `TraversalBuilder.scala:417-430`).
+  pub(crate) fn bare_stage<G: 'static>(&self) -> Option<StageRef<G>> {
+    if self.attributes.is_async() {
+      return None;
+    }
+    self.stage.as_ref()?.downcast_ref::<StageRef<G>>().cloned()
   }
 }
 
@@ -145,10 +159,11 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
   pub fn from_stage<G: GraphStage<Shape = S, Mat = M>>(stage: impl Into<StageRef<G>>) -> Self {
     let stage_ref = stage.into();
     let initial = stage_ref.initial_attributes();
+    let stage: Box<dyn Any + Send + Sync> = Box::new(stage_ref.clone());
     let type_preserving_fan_out = stage_ref.is_type_preserving_fan_out();
     let fragment =
       Self::new(move |builder| Ok(builder.add_mat_raw::<G>(stage_ref, Attributes::none()))).with_attributes(initial);
-    Self { type_preserving_fan_out, ..fragment }
+    Self { type_preserving_fan_out, stage: Some(Arc::from(stage)), ..fragment }
   }
 
   /// Embeds this fragment into `builder` with no additional inherited attributes.
@@ -184,7 +199,7 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
   /// Replaces this fragment's attributes.
   #[must_use]
   pub fn with_attributes(self, attributes: Attributes) -> Self {
-    Self::from_parts(attributes, self.partial)
+    Self { stage: self.stage, ..Self::from_parts(attributes, self.partial) }
   }
 
   /// Appends attributes to this fragment.

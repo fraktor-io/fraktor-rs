@@ -42,6 +42,10 @@ impl<S, Out> SourceStageGraph<S, Out> {
   pub(crate) const fn new(label: &'static str, outlet: PortName, stage: S) -> Self {
     Self { label, outlet, stage, _element: PhantomData }
   }
+
+  pub(crate) const fn stage(&self) -> &S {
+    &self.stage
+  }
 }
 
 impl<S: SourceStage, Out: 'static> GraphStage for SourceStageGraph<S, Out> {
