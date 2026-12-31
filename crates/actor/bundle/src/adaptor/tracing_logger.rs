@@ -200,10 +200,13 @@ fn message(event: &dyn LogEvent) -> &str {
 /// when the event does not carry the cause's message.
 ///
 /// Mirrors which events `Slf4jLogger.receive` logs with a `Throwable`
-/// (Slf4jLogger.scala:94-128), as [`LogEvent::has_throwable`] tells. A warning
-/// keeps a cause named [`Error::NO_CAUSE_NAME`], which an error leaves out.
+/// (Slf4jLogger.scala:94-128), as [`LogEvent::has_throwable`] tells. An error
+/// leaves out `Error.NoCause`, and no cause that is only called `NoCause`.
 fn cause(event: &dyn LogEvent) -> Option<String> {
-  let name = event.cause_name().filter(|_| event.has_throwable())?;
+  if !event.has_throwable() {
+    return None;
+  }
+  let name = event.cause_name().unwrap_or("Throwable");
   Some(match event.cause_message() {
     | Some(message) => format!("{name}: {message}"),
     | None => String::from(name),

@@ -14,7 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use crate::kernel::actor::logging::{empty_mdc, Error, LogEvent, LogLevel, Mdc};
+use alloc::string::String;
+
+use fraktor_actor_domain::event::LoggedCause;
+
+use crate::kernel::actor::logging::{empty_mdc, Error, LogEvent, LogLevel, Mdc, Warning};
+use crate::kernel::actor::supervision::{FailureCause, FailureKind};
+
+/// The name of `Error.NoCause`, here as the name of an application's cause.
+const NO_CAUSE: &str = "NoCause";
 
 struct NamedCause {
   level: LogLevel,
@@ -48,8 +56,53 @@ impl LogEvent for NamedCause {
   }
 }
 
+/// An event that stands for `Error.NoCause` itself.
+struct NullObjectCause(NamedCause);
+
+impl LogEvent for NullObjectCause {
+  fn level(&self) -> LogLevel {
+    self.0.level()
+  }
+
+  fn log_source(&self) -> &str {
+    self.0.log_source()
+  }
+
+  fn log_class(&self) -> i32 {
+    self.0.log_class()
+  }
+
+  fn message(&self) -> Option<&str> {
+    self.0.message()
+  }
+
+  fn mdc(&self) -> &Mdc {
+    self.0.mdc()
+  }
+
+  fn logged_cause(&self) -> LoggedCause {
+    LoggedCause::NoCause
+  }
+
+  fn cause_name(&self) -> Option<&str> {
+    self.0.cause_name()
+  }
+}
+
+#[derive(Debug)]
+struct NoCause;
+
+fn source() -> String {
+  String::from("source")
+}
+
+/// A failure whose thrower gave neither a type name nor a message.
+fn nameless_failure() -> FailureCause {
+  FailureCause::thrown(FailureKind::MessageHandling, None, None)
+}
+
 #[test]
-fn the_level_and_the_name_of_the_cause_tell_whether_an_event_has_a_throwable() {
+fn the_level_and_the_cause_tell_whether_an_event_has_a_throwable() {
   for (level, no_cause, real) in [
     (LogLevel::Off, false, false),
     (LogLevel::Error, false, true),
@@ -57,11 +110,41 @@ fn the_level_and_the_name_of_the_cause_tell_whether_an_event_has_a_throwable() {
     (LogLevel::Info, false, false),
     (LogLevel::Debug, false, false),
   ] {
-    for (cause_name, expected) in
-      [(None, false), (Some(Error::NO_CAUSE_NAME), no_cause), (Some("IllegalStateException"), real)]
-    {
-      let event = NamedCause { level, cause_name, mdc: empty_mdc() };
-      assert_eq!(event.has_throwable(), expected, "{level:?}, {cause_name:?}");
+    let named = |cause_name| NamedCause { level, cause_name, mdc: empty_mdc() };
+    assert!(!named(None).has_throwable(), "{level:?}");
+    for cause_name in [NO_CAUSE, "IllegalStateException", ""] {
+      assert_eq!(named(Some(cause_name)).has_throwable(), real, "{level:?}, {cause_name:?}");
+    }
+    for cause_name in [None, Some(NO_CAUSE), Some("IllegalStateException")] {
+      assert_eq!(NullObjectCause(named(cause_name)).has_throwable(), no_cause, "{level:?}, {cause_name:?}");
     }
   }
+}
+
+#[test]
+fn an_error_with_a_cause_has_a_throwable_whatever_the_cause_is_called() {
+  let nameless = Error::with_failure_cause(&nameless_failure(), source(), 0, "failed");
+  assert_eq!(nameless.cause_name(), Some("Throwable"));
+  for error in [
+    Error::with_cause(NoCause, source(), 0, "failed"),
+    Error::with_cause_name(NO_CAUSE, source(), 0, "failed"),
+    Error::with_cause_and_message(String::from(NO_CAUSE), None, source(), 0, None),
+    nameless,
+  ] {
+    assert!(error.has_throwable(), "{:?}", error.cause_name());
+    assert!(error.without_message().has_throwable());
+  }
+  assert!(!Error::new(source(), 0, "failed").has_throwable());
+  assert!(!Error::without_cause(source(), 0, None).has_throwable());
+}
+
+#[test]
+fn a_warning_with_a_cause_has_a_throwable_whatever_the_cause_is_called() {
+  for warning in [
+    Warning::with_cause(NoCause, source(), 0, "failed", empty_mdc()),
+    Warning::with_failure_cause(&nameless_failure(), source(), 0, "failed"),
+  ] {
+    assert!(warning.has_throwable(), "{:?}", warning.cause_name());
+  }
+  assert!(!Warning::new(source(), 0, "failed").has_throwable());
 }

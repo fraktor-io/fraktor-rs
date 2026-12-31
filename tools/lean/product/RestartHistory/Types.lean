@@ -604,6 +604,17 @@ inductive dispatch.interceptor_target.InterceptorTarget (T : Type _) where
 | CallingThread : dispatch.interceptor_target.InterceptorTarget T
 | Refused : dispatch.interceptor_target.InterceptorTarget T
 
+/-- [fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 32:0-44:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.mailbox.cell_place.CellPlace where
+| Parked : dispatch.mailbox.cell_place.CellPlace
+| Borrowed : dispatch.mailbox.cell_place.CellPlace
+| Out : dispatch.mailbox.cell_place.CellPlace
+| CutOff : dispatch.mailbox.cell_place.CellPlace
+| Ended : dispatch.mailbox.cell_place.CellPlace
+
 /-- [fraktor_actor_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute]
     Source: 'crates/actor/domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 35:0-49:1
     Visibility: public -/
@@ -963,6 +974,25 @@ inductive event.event_filter_source.EventFilterSource where
 | Sink : event.event_filter_source.EventFilterSource
 | EventStream : Std.I64 → event.event_filter_source.EventFilterSource
 
+/-- [fraktor_actor_domain::event::log_event_kind::LogEventKind]
+    Source: 'crates/actor/domain/src/event/log_event_kind.rs', lines 22:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event.log_event_kind.LogEventKind where
+| Error : event.log_event_kind.LogEventKind
+| Warning : event.log_event_kind.LogEventKind
+| Info : event.log_event_kind.LogEventKind
+| Debug : event.log_event_kind.LogEventKind
+
+/-- [fraktor_actor_domain::event::logged_cause::LoggedCause]
+    Source: 'crates/actor/domain/src/event/logged_cause.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event.logged_cause.LoggedCause where
+| Absent : event.logged_cause.LoggedCause
+| NoCause : event.logged_cause.LoggedCause
+| Real : event.logged_cause.LoggedCause
+
 /-- [fraktor_actor_domain::event::logger_init_reply::LoggerInitReply]
     Source: 'crates/actor/domain/src/event/logger_init_reply.rs', lines 26:0-35:1
     Visibility: public -/
@@ -996,6 +1026,12 @@ inductive event.notification_sequence.NotificationSequence where
     Visibility: public -/
 @[reducible]
 def event.stack_trace_decision.StackTraceDecision := Unit
+
+/-- [fraktor_actor_domain::event::throwable_decision::ThrowableDecision]
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 28:0-28:29
+    Visibility: public -/
+@[reducible]
+def event.throwable_decision.ThrowableDecision := Unit
 
 /-- [fraktor_actor_domain::event::utc_time_of_day::UtcTimeOfDay]
     Source: 'crates/actor/domain/src/event/utc_time_of_day.rs', lines 34:0-39:1

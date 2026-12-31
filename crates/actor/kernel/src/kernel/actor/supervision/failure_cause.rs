@@ -210,6 +210,16 @@ impl FailureCause {
     self.cause_type().or_else(|| CauseClass::of_failure(self.kind().to_domain(), self.payload()).map(CauseClass::name))
   }
 
+  /// Returns the name a log event gives this cause: the type name recorded on it,
+  /// or else its message, or else `Throwable`.
+  ///
+  /// A `Throwable` of Pekko always has a class. The last name stands for a value
+  /// whose thrower told neither its type nor a message, so that an event with a
+  /// cause always names one.
+  pub fn logged_name(&self) -> &str {
+    self.cause_type().or_else(|| self.message()).unwrap_or("Throwable")
+  }
+
   /// Returns whether a log event leaves out the stack trace of this cause, as
   /// `Logging.stackTraceFor` does for a `NoStackTrace` (Logging.scala:1165-1174).
   pub(crate) fn leaves_out_stack_trace(&self) -> bool {

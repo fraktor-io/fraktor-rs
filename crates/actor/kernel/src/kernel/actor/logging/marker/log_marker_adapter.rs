@@ -83,14 +83,12 @@ impl LogMarkerAdapter {
   /// `Error::cause_name`, which a filter compares with `EventFilter::typed`.
   /// For an ordinary cause name, `EventFilter::typed(name)` compares `name`
   /// with the entire `Debug` string by exact match, not with a type name
-  /// extracted from it. The default `EventFilter::error()` and
-  /// `EventFilter::typed(Error::NO_CAUSE_NAME)` instead accept any cause.
-  /// A cause whose `Debug` is derived and includes fields may vary its rendered
-  /// string with field values, so an ordinary typed filter must pass the string
-  /// the event actually carries.
-  /// The cause message is a different value: the cause's `Display` text, which
-  /// stands in for Pekko's `cause.getMessage`. The two are read independently
-  /// and are not interchangeable.
+  /// extracted from it. The default `EventFilter::error()` instead accepts any
+  /// cause. A cause whose `Debug` is derived and includes fields may vary its
+  /// rendered string with field values, so an ordinary typed filter must pass the
+  /// string the event actually carries. The cause message is a different value:
+  /// the cause's `Display` text, which stands in for Pekko's `cause.getMessage`.
+  /// The two are read independently and are not interchangeable.
   pub fn error<C>(&self, marker: LogMarker, cause: C, message: &str)
   where
     C: fmt::Debug + fmt::Display,

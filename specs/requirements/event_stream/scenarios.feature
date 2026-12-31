@@ -246,3 +246,15 @@ Feature: Subscribing, delivering, unsubscribing, log control, and suppression in
     Then it leaves the table first as a classifier with all its subscribers, and then one of its own subscriptions after the other
     And an event that is published in between is still sent to it through a subscription that is left
     And a subscription that another thread adds for it in between leaves the table too
+
+  @SCN-ES-040 @EARS-ES-035 @status:reverse-draft
+  Scenario: A real cause that is only called NoCause is kept, and Error.NoCause itself is not
+    Given an application whose own cause is called NoCause
+    When an error with that cause and an error with Error.NoCause are converted for the SLF4J logger
+    Then the first keeps the cause and its message, and the second has no cause
+
+  @SCN-ES-041 @EARS-ES-036 @status:reverse-draft
+  Scenario: A missing message, an empty message and the text null stay apart
+    Given a test kit that filters converted events by their message
+    When events of each level arrive with a message, an empty one, the text null or none
+    Then a message is kept, a missing one of an info or a debug event is the text null, and a missing one of a warning without a cause stays missing

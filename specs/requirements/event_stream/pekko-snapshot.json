@@ -315,6 +315,9 @@
     "actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala": {
       "lines": 231
     },
+    "slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala": {
+      "lines": 224
+    },
     "testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala": {
       "lines": 611
     },

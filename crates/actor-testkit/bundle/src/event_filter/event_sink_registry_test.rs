@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_domain::event::LoggedCause;
 use fraktor_actor_kernel::kernel::actor::logging::{empty_mdc, Mdc};
 use fraktor_actor_kernel::kernel::actor::Props;
 
@@ -44,6 +45,7 @@ fn testkit_event_output_keeps_level_marker_mdc_message_and_error_cause() {
     marker: Some("AUDIT"),
     mdc: Mdc::from([("requestId".into(), 7_i32.into()), ("user".into(), "alice".into())]),
     message: Some("request failed"),
+    cause: LoggedCause::Real,
     cause_name: Some("DiagnosticCause"),
     cause_message: Some("permission denied"),
   };
@@ -59,6 +61,7 @@ fn testkit_event_output_keeps_level_marker_mdc_message_and_error_cause() {
     marker: None,
     mdc: empty_mdc(),
     message: None,
+    cause: LoggedCause::Real,
     cause_name: Some("IgnoredCause"),
     cause_message: Some("ignored"),
   };
@@ -68,7 +71,7 @@ fn testkit_event_output_keeps_level_marker_mdc_message_and_error_cause() {
 }
 
 /// `TestEventListener` prints through `StdOutLogger`, whose `stackTraceFor`
-/// writes nothing for `Error.NoCause` (Logging.scala:1033-1041, 1165-1166).
+/// writes nothing for `Error.NoCause` (Logging.scala:868-871, 1165-1174).
 #[test]
 fn testkit_event_output_leaves_out_the_null_cause_of_an_error() {
   let error = FormattedEvent {
@@ -76,7 +79,8 @@ fn testkit_event_output_leaves_out_the_null_cause_of_an_error() {
     marker: None,
     mdc: empty_mdc(),
     message: Some("request failed"),
-    cause_name: Some(Error::NO_CAUSE_NAME),
+    cause: LoggedCause::NoCause,
+    cause_name: Some("NoCause"),
     cause_message: None,
   };
   let mut output = String::new();
@@ -84,11 +88,31 @@ fn testkit_event_output_leaves_out_the_null_cause_of_an_error() {
   assert_eq!(output, "[ERROR] [sample] request failed");
 }
 
+/// An application's own cause whose `Debug` text is that of `Error.NoCause`.
+#[derive(core::fmt::Debug)]
+struct NoCause;
+
+/// `stackTraceFor` compares with the object `Error.NoCause` itself
+/// (Logging.scala:868-871, 1165-1174), so a cause that only has its name is
+/// written (#3939).
+#[test]
+fn testkit_event_output_keeps_a_real_cause_called_no_cause() {
+  for error in [
+    Error::with_cause(NoCause, String::from("sample"), 0, "request failed"),
+    Error::with_cause_name("NoCause", String::from("sample"), 0, "request failed"),
+  ] {
+    let mut output = String::new();
+    EventSinkRegistry::format_event(&error, &mut output).unwrap();
+    assert_eq!(output, "[ERROR] [sample] request failed\nNoCause");
+  }
+}
+
 struct FormattedEvent {
   level: LogLevel,
   marker: Option<&'static str>,
   mdc: Mdc,
   message: Option<&'static str>,
+  cause: LoggedCause,
   cause_name: Option<&'static str>,
   cause_message: Option<&'static str>,
 }
@@ -116,6 +140,10 @@ impl LogEvent for FormattedEvent {
 
   fn marker_name(&self) -> Option<&str> {
     self.marker
+  }
+
+  fn logged_cause(&self) -> LoggedCause {
+    self.cause
   }
 
   fn cause_name(&self) -> Option<&str> {

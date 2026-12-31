@@ -100,6 +100,7 @@ enum FilterSource {
 #[serde(tag = "tag")]
 enum CauseKind {
   NoCause,
+  CalledNoCause,
   Killed,
   IllegalState,
 }
@@ -112,8 +113,13 @@ impl CauseKind {
       | (CauseKind::NoCause, Some(_)) => {
         return Err(io::Error::other("Error.NoCause carries no cause message").into());
       },
+      | (CauseKind::CalledNoCause, None) => Error::with_cause_name("NoCause", source, 0, text),
       | (CauseKind::Killed, None) => Error::with_cause_name("ActorKilledException", source, 0, text),
       | (CauseKind::IllegalState, None) => Error::with_cause_name("IllegalStateException", source, 0, text),
+      | (CauseKind::CalledNoCause, Some(cause_text)) => {
+        let failure = FailureCause::from_actor_error(ActorError::from(NoCause(cause_text)));
+        Error::with_failure_cause(&failure, source, 0, text)
+      },
       | (CauseKind::Killed, Some(cause_text)) => {
         let failure = FailureCause::from_actor_error(ActorError::from(KilledCause(cause_text)));
         Error::with_failure_cause(&failure, source, 0, text)
@@ -126,6 +132,18 @@ impl CauseKind {
     Ok(if message.is_none() { error.without_message() } else { error })
   }
 }
+
+/// A cause of the application that is only called like `Error.NoCause`.
+#[derive(Debug)]
+struct NoCause(&'static str);
+
+impl fmt::Display for NoCause {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(self.0)
+  }
+}
+
+impl StdError for NoCause {}
 
 #[derive(Debug)]
 struct KilledCause(&'static str);
@@ -154,6 +172,7 @@ impl StdError for IllegalStateCause {}
 enum FilterCause {
   AnyCause,
   IsNoCause,
+  IsCalledNoCause,
   IsKilled,
   IsIllegalState,
 }
@@ -180,8 +199,8 @@ impl ModelFilter {
   fn build(self) -> EventFilter {
     let filter = match (self.level, self.cause) {
       | (Level::Warning, _) => EventFilter::warning(),
-      | (Level::Error, FilterCause::AnyCause) => EventFilter::error(),
-      | (Level::Error, FilterCause::IsNoCause) => EventFilter::typed(Error::NO_CAUSE_NAME),
+      | (Level::Error, FilterCause::AnyCause | FilterCause::IsNoCause) => EventFilter::error(),
+      | (Level::Error, FilterCause::IsCalledNoCause) => EventFilter::typed("NoCause"),
       | (Level::Error, FilterCause::IsKilled) => EventFilter::typed("ActorKilledException"),
       | (Level::Error, FilterCause::IsIllegalState) => EventFilter::typed("IllegalStateException"),
     };
@@ -230,6 +249,7 @@ struct World {
 impl World {
   fn new() -> Self {
     let spec = FraktorSpec::new("EventFilterMatchMbt");
+    spec.declare_cause_subclass(any::type_name::<NoCause>(), "NoCause");
     spec.declare_cause_subclass(any::type_name::<KilledCause>(), "ActorKilledException");
     spec.declare_cause_subclass(any::type_name::<IllegalStateCause>(), "IllegalStateException");
     let sink = spec.system().event_sink().expect("the spec system has an event sink");
@@ -353,7 +373,7 @@ fn event_filter_match_matches_quint_spec() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn event_filter_match_rejects_the_pre_null_matching() {
-  let mutants: [MbtMutant<CheckState>; 4] = [
+  let mutants: [MbtMutant<CheckState>; 6] = [
     MbtMutant {
       name: "event_filter_reads_a_missing_message_as_empty",
       from: "if (text == log::Missing) log::Null else text",
@@ -383,6 +403,24 @@ fn event_filter_match_rejects_the_pre_null_matching() {
       to: "      isError(eventFilter.level) and fastThrow(event) and sourceMatches(eventFilter, event),\n",
       at: "step",
       differs: |model, rust| !model.state.matched && rust.state.matched,
+    },
+    MbtMutant {
+      name: "event_filter_takes_a_cause_called_no_cause_for_no_cause",
+      from: "event.causeMessage == log::Missing and noStackTrace(event.cause)",
+      to: "event.causeMessage == log::Missing and (noStackTrace(event.cause) or event.cause == CalledNoCause)",
+      at: "step",
+      differs: |model, rust| {
+        model.state.event.cause == CauseKind::CalledNoCause && model.state.matched && !rust.state.matched
+      },
+    },
+    MbtMutant {
+      name: "event_filter_for_a_cause_called_no_cause_accepts_any_cause",
+      from: "| IsCalledNoCause => event.cause == CalledNoCause",
+      to: "| IsCalledNoCause => true",
+      at: "step",
+      differs: |model, rust| {
+        model.state.event_filter.cause == FilterCause::IsCalledNoCause && model.state.matched && !rust.state.matched
+      },
     },
   ];
   assert_rejects_mutants::<MatchDriver>(SPEC, SEED, SAMPLES, STEPS, &mutants);

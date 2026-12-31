@@ -20,7 +20,6 @@ use fraktor_actor_domain::event::{LogEventKind, LoggedCause, ThrowableDecision};
 
 use crate::kernel::actor::logging::log_level::LogLevel;
 use crate::kernel::actor::logging::ActorLogClass;
-use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::LogMarker;
 use crate::kernel::actor::logging::Mdc;
 use crate::kernel::actor::logging::MdcValue;
@@ -76,7 +75,26 @@ pub trait LogEvent {
   /// Returns the extra values added to the diagnostic context.
   fn mdc(&self) -> &Mdc;
 
+  /// Returns whether this event has a cause, and whether that cause is
+  /// `Error.NoCause`.
+  ///
+  /// Pekko compares the cause with `null` and with the object `Error.NoCause`
+  /// (`event/slf4j/Slf4jLogger.scala:96-99`, `event/Logging.scala:1166`). The
+  /// event answers from what it was made with, never from the name of the
+  /// cause. The default is [`LoggedCause::Real`] for an event with a
+  /// [`cause_name`](Self::cause_name), whatever that name is, and
+  /// [`LoggedCause::Absent`] for one without. An event kind of its own that
+  /// stands for `Error.NoCause` overrides it. An event that answers
+  /// [`LoggedCause::Real`] has a [`cause_name`](Self::cause_name).
+  fn logged_cause(&self) -> LoggedCause {
+    match self.cause_name() {
+      | None => LoggedCause::Absent,
+      | Some(_) => LoggedCause::Real,
+    }
+  }
+
   /// Returns the name of the cause, or `None` when the event has no cause.
+  /// [`logged_cause`](Self::logged_cause) tells what kind of cause it is.
   fn cause_name(&self) -> Option<&str>;
 
   /// Returns the message of the cause, or `None` when the event carries
@@ -194,11 +212,6 @@ pub trait LogEvent {
       | LogLevel::Info => LogEventKind::Info,
       | LogLevel::Debug => LogEventKind::Debug,
     };
-    let cause = match self.cause_name() {
-      | None => LoggedCause::Absent,
-      | Some(Error::NO_CAUSE_NAME) => LoggedCause::NoCause,
-      | Some(_) => LoggedCause::Real,
-    };
-    ThrowableDecision::has_throwable(kind, cause)
+    ThrowableDecision::has_throwable(kind, self.logged_cause())
   }
 }

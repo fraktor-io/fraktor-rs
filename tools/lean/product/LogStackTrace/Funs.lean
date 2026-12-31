@@ -100,7 +100,7 @@ def event.stack_trace_decision.StackTraceDecision.leaves_out
   | some «class» => event.cause_class.CauseClass.is_no_stack_trace «class»
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::equal]: loop body 0:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 65:4-72:3 -/
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 67:4-74:3 -/
 @[rust_loop_body]
 def event.stack_trace_decision.StackTraceDecision.equal_loop.body
   («name» : Slice Std.U8) (other : Slice Std.U8) (index : Std.Usize) :
@@ -118,7 +118,7 @@ def event.stack_trace_decision.StackTraceDecision.equal_loop.body
   else ok (done true)
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::equal]: loop 0:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 65:4-72:3 -/
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 67:4-74:3 -/
 @[rust_loop]
 def event.stack_trace_decision.StackTraceDecision.equal_loop
   («name» : Slice Std.U8) (other : Slice Std.U8) (index : Std.Usize) :
@@ -131,7 +131,7 @@ def event.stack_trace_decision.StackTraceDecision.equal_loop
     index
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::equal]:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 60:2-72:3 -/
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 62:2-74:3 -/
 def event.stack_trace_decision.StackTraceDecision.equal
   («name» : Slice Std.U8) (other : Slice Std.U8) : Result Bool := do
   let i := Slice.len «name»
@@ -143,14 +143,16 @@ def event.stack_trace_decision.StackTraceDecision.equal
       0#usize
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::is_no_stack_trace]:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 52:2-57:3
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 55:2-59:3
     Visibility: public -/
 def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
   («name» : Slice Std.U8) : Result Bool := do
   let s ←
     lift (Array.to_slice
-      (Array.make 7#usize [
-        78#u8, 111#u8, 67#u8, 97#u8, 117#u8, 115#u8, 101#u8
+      (Array.make 20#usize [
+        65#u8, 99#u8, 116#u8, 111#u8, 114#u8, 75#u8, 105#u8, 108#u8, 108#u8,
+        101#u8, 100#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8, 105#u8,
+        111#u8, 110#u8
         ]))
   let b ← event.stack_trace_decision.StackTraceDecision.equal «name» s
   if b
@@ -158,10 +160,9 @@ def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
   else
     let s1 ←
       lift (Array.to_slice
-        (Array.make 20#usize [
-          65#u8, 99#u8, 116#u8, 111#u8, 114#u8, 75#u8, 105#u8, 108#u8, 108#u8,
-          101#u8, 100#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8, 105#u8,
-          111#u8, 110#u8
+        (Array.make 18#usize [
+          68#u8, 101#u8, 97#u8, 116#u8, 104#u8, 80#u8, 97#u8, 99#u8, 116#u8,
+          69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8, 105#u8, 111#u8, 110#u8
           ]))
     let b1 ← event.stack_trace_decision.StackTraceDecision.equal «name» s1
     if b1
@@ -169,23 +170,11 @@ def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
     else
       let s2 ←
         lift (Array.to_slice
-          (Array.make 18#usize [
-            68#u8, 101#u8, 97#u8, 116#u8, 104#u8, 80#u8, 97#u8, 99#u8, 116#u8,
-            69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8, 105#u8, 111#u8,
-            110#u8
+          (Array.make 19#usize [
+            65#u8, 115#u8, 107#u8, 84#u8, 105#u8, 109#u8, 101#u8, 111#u8,
+            117#u8, 116#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8,
+            105#u8, 111#u8, 110#u8
             ]))
-      let b2 ←
-        event.stack_trace_decision.StackTraceDecision.equal «name» s2
-      if b2
-      then ok true
-      else
-        let s3 ←
-          lift (Array.to_slice
-            (Array.make 19#usize [
-              65#u8, 115#u8, 107#u8, 84#u8, 105#u8, 109#u8, 101#u8, 111#u8,
-              117#u8, 116#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8,
-              105#u8, 111#u8, 110#u8
-              ]))
-        event.stack_trace_decision.StackTraceDecision.equal «name» s3
+      event.stack_trace_decision.StackTraceDecision.equal «name» s2
 
 end fraktor_actor_domain

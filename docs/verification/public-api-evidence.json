@@ -6184,6 +6184,7 @@
   "stack-trace-decision": {
     "lean": [
       "tools/lean/product/LogStackTrace/Proofs.lean#is_no_stack_trace_refines",
+      "tools/lean/product/LogStackTrace/Proofs.lean#no_cause_is_an_ordinary_name",
       "tools/lean/product/LogStackTrace/Proofs.lean#a_path_is_no_class",
       "tools/lean/product/LogStackTrace/Proofs.lean#of_failure_refines",
       "tools/lean/product/LogStackTrace/Proofs.lean#leaves_out_refines",
@@ -6192,7 +6193,7 @@
     "quint": [
       "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt#invariant"
     ],
-    "scope": "For every SupervisionFailureKind and every CausePayload, StackTraceDecision::leaves_out is the answer of Logging.stackTraceFor for the class that CauseClass::of_failure gives, whose name is the one of the exception in Pekko, and a failure whose class is not known has a stack trace. For every byte slice StackTraceDecision::is_no_stack_trace is whether the name is exactly Error.NoCause, ActorKilledException, DeathPactException, or AskTimeoutException, so the path of a Rust type never is. The kernel tells its own exceptions by their type (FailureCause::payload_of_type). The log-stack-trace MBT prints the causes that a supervisor of real actors received."
+    "scope": "For every SupervisionFailureKind and every CausePayload, StackTraceDecision::leaves_out is the answer of Logging.stackTraceFor for the class that CauseClass::of_failure gives, whose name is the one of the exception in Pekko, and a failure whose class is not known has a stack trace. For every byte slice StackTraceDecision::is_no_stack_trace is whether the name is exactly ActorKilledException, DeathPactException, or AskTimeoutException, so the path of a Rust type never is, and neither is a cause that is called NoCause. The kernel tells its own exceptions by their type (FailureCause::payload_of_type). The log-stack-trace MBT prints the causes that a supervisor of real actors received."
   },
   "startup-dispatcher-refusal": {
     "pbt": [
@@ -6437,6 +6438,12 @@
       "crates/actor/kernel/tests/log_event_origin_host_test.rs#an_uncaught_rejection_names_the_context_where_threads_have_no_name"
     ],
     "scope": "An event records at its creation the wall clock of the execution host, or its monotonic clock where it has no wall clock, and the name of the thread, or the execution context where it cannot name the thread. LogEvent::timestamp and LogEvent::thread_name answer with the values of Pekko alone, LogEvent::uptime and LogEvent::context_id with those that stand in for them. StdOutLogger prints the latter as +<seconds>.<milliseconds> and ctx-<id>, and the uncaught error message names the context by the same tag. The lines of the 144 hosts that finite sets of clocks, names and contexts make are compared with a model, and a logger without the fallbacks differs from it in 44 of them."
+  },
+  "failure-cause-logged-name": {
+    "pbt": [
+      "crates/actor/bundle/tests/std_out_logger_property_test.rs#a_failure_cause_always_has_a_name_in_an_event"
+    ],
+    "scope": "FailureCause::logged_name is the type name that the cause recorded, or else its message, or else Throwable, and an Error event made from the cause has that name and a throwable. The causes are those that the decider of a real supervisor receives from children that fail with an ActorError, panic with a text (NoCause and Throwable among them) or panic with a value that the runtime does not know, drawn with a fixed seed."
   },
   "std-out-logger-format": {
     "pbt": [
@@ -9378,7 +9385,7 @@
     "quint": [
       "crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt#invariant"
     ],
-    "scope": "For every LogEventKind and every LoggedCause, ThrowableDecision::has_throwable, extracted from Rust, is whether Slf4jLogger.receive logs the event with its cause as the Throwable. LogEvent::has_throwable of the kernel calls it for LoggingEvent::from_log_event, and the logging-event-message MBT compares the cause of the converted event after each step."
+    "scope": "For every LogEventKind and every LoggedCause, ThrowableDecision::has_throwable, extracted from Rust, is whether Slf4jLogger.receive logs the event with its cause as the Throwable. LogEvent::has_throwable of the kernel calls it with the LoggedCause that LogEvent::logged_cause records when the event is made, whatever the cause is called, and the logging-event-message MBT compares the cause of the converted event after each step."
   },
   "timeout-cancel-task": {
     "lean": [

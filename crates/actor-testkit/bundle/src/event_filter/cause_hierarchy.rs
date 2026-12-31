@@ -22,15 +22,12 @@ use std::collections::VecDeque;
 use std::string::String;
 use std::sync::OnceLock;
 
-use fraktor_actor_kernel::kernel::actor::logging::Error;
-
 /// Static built-in JVM and Pekko exception hierarchy shared by `EventFilter::apply`.
 static BUILTIN_HIERARCHY: OnceLock<CauseHierarchy> = OnceLock::new();
 
 /// Built-in `(child, parent)` subtype edges from JVM/Scala and Apache Pekko v2.0.0.
 const BUILTIN_EDGES: &[(&str, &str)] = &[
   ("NoStackTrace", "Throwable"),
-  (Error::NO_CAUSE_NAME, "NoStackTrace"),
   ("Error", "Throwable"),
   ("Exception", "Throwable"),
   ("InterruptedException", "Exception"),

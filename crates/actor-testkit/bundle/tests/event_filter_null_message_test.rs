@@ -158,3 +158,18 @@ fn a_kernel_error_without_a_message_is_matched_like_pekko() {
   assert!(!EventFilter::error().with_message("x").apply(&error));
   assert!(EventFilter::error().with_message("null").apply(&error));
 }
+
+// TestEventListener.scala:334-335: `Error.NoCause` is an object without a stack
+// trace, and a cause that only has its name is an ordinary one (#3939).
+
+#[test]
+fn a_real_cause_called_no_cause_without_either_message_does_not_match_any_text() {
+  let event = Error::with_cause_name("NoCause", SOURCE.to_string(), 0, "x").without_message();
+
+  assert!(!EventFilter::error().with_message("boom").apply(&event));
+  assert!(!EventFilter::error().with_source(OTHER_SOURCE).with_message("null").apply(&event));
+  assert!(EventFilter::error().with_message("null").apply(&event), "both messages are compared as `null`");
+
+  let no_cause = Error::new(SOURCE.to_string(), 0, "x").without_message();
+  assert!(EventFilter::error().with_source(OTHER_SOURCE).with_message("boom").apply(&no_cause));
+}

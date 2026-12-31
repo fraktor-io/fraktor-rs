@@ -183,8 +183,7 @@ fn publish(stream: &EventStream, model: ModelEvent, source: String) {
   match model.level {
     | Level::Error => {
       let event = match (model.cause, model.cause_message.as_message()) {
-        | (CauseKind::Absent, _) => Error::new(source, 0, message),
-        | (CauseKind::NoCause, _) => Error::with_cause_name(Error::NO_CAUSE_NAME, source, 0, message),
+        | (CauseKind::Absent | CauseKind::NoCause, _) => Error::new(source, 0, message),
         | (CauseKind::Real, None) => Error::with_cause_name("IllegalStateException", source, 0, message),
         | (CauseKind::Real, Some(text)) => Error::with_failure_cause(&failure(text), source, 0, message),
       }

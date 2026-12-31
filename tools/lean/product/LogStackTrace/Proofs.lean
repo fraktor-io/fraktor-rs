@@ -7,7 +7,8 @@ Source: `crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt`, the 
 invariants `noTraceExactlyForNoStackTrace`, `pekkoRaisedDecides` and `valueDecidesOtherwise`.
 `leaves_out_refines` translates all three, for every failure kind and every value.
 `is_no_stack_trace_refines` decides the membership in `NO_STACK_TRACE` for every byte slice, and
-`a_path_is_no_class` shows that a Rust type path never is one of these names.
+`a_path_is_no_class` shows that a Rust type path never is one of these names, and
+`no_cause_is_an_ordinary_name` that `NoCause` is none either.
 -/
 
 namespace LogStackTrace.Proofs
@@ -87,33 +88,34 @@ theorem is_no_stack_trace_refines (cause : Slice U8) :
     intro b hb
     rw [hb, decide_eq_decide.mpr (eq_iff_codes _ _ _ hText)]
   have hSpec : isNoStackTrace cause.val =
-      (decide (cause.val.map (·.val) = codes "NoCause") ||
-        (decide (cause.val.map (·.val) = codes "ActorKilledException") ||
-          (decide (cause.val.map (·.val) = codes "DeathPactException") ||
-            decide (cause.val.map (·.val) = codes "AskTimeoutException")))) := by
+      (decide (cause.val.map (·.val) = codes "ActorKilledException") ||
+        (decide (cause.val.map (·.val) = codes "DeathPactException") ||
+          decide (cause.val.map (·.val) = codes "AskTimeoutException"))) := by
     simp only [isNoStackTrace, noStackTraceClasses, List.map_cons, List.map_nil,
       List.mem_cons, List.not_mem_nil, or_false, Bool.decide_or]
   rw [hSpec]
   simp only [lift, bind_ok]
-  apply WP.spec_bind (hNames _ "NoCause" (by decide))
+  apply WP.spec_bind (hNames _ "ActorKilledException" (by decide))
   rintro b0 h0
   rw [← h0]
   cases b0
   · simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_or]
-    apply WP.spec_bind (hNames _ "ActorKilledException" (by decide))
+    apply WP.spec_bind (hNames _ "DeathPactException" (by decide))
     rintro b1 h1
     rw [← h1]
     cases b1
     · simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_or]
-      apply WP.spec_bind (hNames _ "DeathPactException" (by decide))
-      rintro b2 h2
-      rw [← h2]
-      cases b2
-      · simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_or]
-        exact hNames _ "AskTimeoutException" (by decide)
-      · simp only [↓reduceIte, WP.spec_ok, Bool.true_or]
+      exact hNames _ "AskTimeoutException" (by decide)
     · simp only [↓reduceIte, WP.spec_ok, Bool.true_or]
   · simp only [↓reduceIte, WP.spec_ok, Bool.true_or]
+
+/-- `NoCause` is the name of no class without a stack trace: only the object `Error.NoCause` is left
+out, and by its identity (`event/Logging.scala:1166`). -/
+theorem no_cause_is_an_ordinary_name (cause : List U8) (hName : cause.map (·.val) = codes "NoCause") :
+    isNoStackTrace cause = false := by
+  unfold isNoStackTrace
+  rw [hName]
+  decide
 
 /-- A name with a colon, which every path of a Rust type has, is no class without a stack trace,
 whatever its last segment is. -/

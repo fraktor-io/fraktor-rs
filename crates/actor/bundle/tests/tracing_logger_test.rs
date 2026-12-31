@@ -28,6 +28,7 @@ mod support {
 }
 
 use std::{
+  fmt,
   sync::{Arc, Mutex},
   thread,
   time::Duration,
@@ -241,9 +242,15 @@ fn a_missing_message_is_logged_as_the_cause_message_or_null() {
   spec.terminate();
 }
 
-/// A cause named after Pekko's null object, as a warning can carry one.
+/// An application's own cause whose `Debug` text is that of `Error.NoCause`.
 #[derive(Debug)]
 struct NoCause;
+
+impl fmt::Display for NoCause {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("disk full")
+  }
+}
 
 /// `Slf4jLogger` hands the cause of a warning on as it is, and leaves out
 /// `Error.NoCause` for an error alone (`Slf4jLogger.scala:94-118`).
@@ -252,7 +259,7 @@ fn only_an_error_leaves_out_no_cause() {
   let (mut spec, capture) = start("TracingLoggerNoCause");
   let stream = spec.system().event_stream();
   stream.publish(Warning::with_cause(NoCause, String::from("no-cause-warning"), 0, "x", empty_mdc()));
-  stream.publish(Error::with_cause_name(Error::NO_CAUSE_NAME, String::from("no-cause-error"), 0, "x"));
+  stream.publish(Error::new(String::from("no-cause-error"), 0, "x"));
   stream.publish(Error::with_cause_name("IllegalStateException", String::from("real-cause-error"), 0, "x"));
 
   let cause_of = |source: &str| {
@@ -266,5 +273,40 @@ fn only_an_error_leaves_out_no_cause() {
     ["no-cause-warning", "no-cause-error", "real-cause-error"].map(cause_of),
     [Some(Some(String::from("NoCause"))), Some(None), Some(Some(String::from("IllegalStateException")))]
   );
+  spec.terminate();
+}
+
+/// `Slf4jLogger` leaves out `Error.NoCause` alone, which it compares by
+/// identity (`Slf4jLogger.scala:96-104`), and no cause that only has its name
+/// (#3939).
+#[test]
+fn a_real_cause_called_no_cause_is_logged_and_no_cause_itself_is_not() {
+  const REAL: &str = "TracingLoggerRealNoCause";
+  const SILENT: &str = "TracingLoggerSilentNoCause";
+  const NONE: &str = "TracingLoggerNoCause";
+  let (mut spec, capture) = start("TracingLoggerNoCauseIdentity");
+  let stream = spec.system().event_stream();
+  LogPublisher::new(&stream, REAL, LogClass::new(0)).error::<_, &str>(Arc::new(NoCause), "failed", &[]);
+  let seen = Arc::new(Mutex::new(None));
+  let sink = Arc::clone(&seen);
+  let listener = spec.system_mut().function_ref("errors", move |_sender: Option<&ActorRef>, message: Message| {
+    *sink.lock().unwrap() = message.downcast_ref::<Error>().cloned();
+  });
+  assert!(stream.subscribe(Some(listener.clone()), EventClass::of::<Error>()));
+  LogPublisher::new(&stream, SILENT, LogClass::new(0)).error::<_, &str>(Arc::new(NoCause), "failed", &[]);
+  assert!(stream.unsubscribe(Some(listener), EventClass::of::<Error>()));
+  let error = seen.lock().unwrap().take().expect("the stream delivers the error as it is published");
+  stream.publish(error.without_message());
+  stream.publish(Error::new(NONE.to_owned(), 0, "failed"));
+
+  let logged = |source: &str| {
+    let events = capture.events(|event: &CapturedEvent| event.field("pekkoSource") == Some(source));
+    events.last().map(|event| (event.field("message").map(String::from), event.field("cause").map(String::from)))
+  };
+  spec.await_cond(|| logged(NONE).is_some(), Duration::from_secs(5));
+  let cause = Some(String::from("NoCause: disk full"));
+  assert_eq!(logged(REAL), Some((Some(String::from("failed")), cause.clone())));
+  assert_eq!(logged(SILENT), Some((Some(String::from("disk full")), cause)), "a missing message is the cause's");
+  assert_eq!(logged(NONE), Some((Some(String::from("failed")), None)));
   spec.terminate();
 }

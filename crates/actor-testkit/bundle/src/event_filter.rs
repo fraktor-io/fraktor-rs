@@ -30,7 +30,7 @@ use std::{slice, sync::Arc};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 
-use self::event_filter_impl::{CauseType, EventFilterText};
+use self::event_filter_impl::{CauseType, EventFilterText, FilterCause};
 
 #[cfg(test)]
 #[path = "event_filter_test.rs"]
@@ -50,7 +50,7 @@ mod tests;
 #[derive(Clone, Debug)]
 pub struct EventFilter {
   level: LogLevel,
-  cause_name: Option<String>,
+  cause: Option<FilterCause>,
   cause_type: Option<CauseType>,
   source: Option<String>,
   text: EventFilterText,

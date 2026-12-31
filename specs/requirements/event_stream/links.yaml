@@ -42,6 +42,8 @@ quint:
       model_internal: [init, step]
     - spec: crates/actor-testkit/bundle/specs/interface/dead_letter_warning_subscription_contract.qnt
       model_internal: [init, step]
+    - spec: crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt
+      model_internal: [init, step]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -537,6 +539,27 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:66-72
 
 # These runs violate invariants in deliberately broken versions (FaultMode / bug*). They link directly to EARS without scenarios.
+  SCN-ES-040:
+    quint_runs: [logging_event_message_contract::realCauseCalledNoCauseIsKeptTest, logging_event_message_contract::onlyAnErrorHidesNoCauseTest, logging_event_message_contract::onlyAnErrorLeavesOutNoCauseTest, logging_event_message_contract::throwableKeepsTheCauseMessageTest]
+    quint_invariants: [logging_event_message_contract::errorTakesRealCauseMessage, logging_event_message_contract::warningTakesAnyCauseMessage, logging_event_message_contract::throwableKeepsTheCauseMessage, logging_event_message_contract::onlyAnErrorHidesNoCause, logging_event_message_contract::noThrowableWithoutCause]
+    quint_actions: [logging_event_message_contract::convert]
+    mbt_replays: [mbt-replays/logging-event-message.json]
+    rust_tests:
+      - crates/actor/bundle/tests/error_no_cause_identity_test.rs::a_real_cause_called_no_cause_is_a_throwable
+      - crates/actor/bundle/tests/error_no_cause_identity_test.rs::std_out_logger_prints_a_real_cause_called_no_cause_with_its_stack_trace
+      - crates/actor/bundle/tests/tracing_logger_test.rs::a_real_cause_called_no_cause_is_logged_and_no_cause_itself_is_not
+    pekko_sources:
+      - slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-118
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:868-871
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:1165-1174
+  SCN-ES-041:
+    quint_runs: [logging_event_message_contract::presentMessageMatchesTest, logging_event_message_contract::infoAndDebugFormatNullTest, logging_event_message_contract::missingEmptyAndNullStayApartTest]
+    quint_invariants: [logging_event_message_contract::presentMessageIsKept, logging_event_message_contract::infoAndDebugFormatNull, logging_event_message_contract::textAndPatternReadMissingAsEmpty]
+    quint_actions: [logging_event_message_contract::convert]
+    mbt_replays: [mbt-replays/logging-event-message.json]
+    rust_tests: []
+    pekko_sources:
+      - slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-128
 negative_control_runs:
   event_stream_subscriptions_contract::bugDeclareWithoutInheritingBreaksTheInvariantTest:
     ears_ids: [EARS-ES-001]
@@ -904,6 +927,34 @@ negative_control_runs:
     mbt_excluded_reason: Broken mode. quint test observes the violation
 
 # Upstream cases (parented by ledger/nodes.yaml node ID and case name).
+  logging_event_message_contract::mutantCauseToldByItsNameTest:
+    ears_ids: [EARS-ES-035]
+    breaks: [logging_event_message_contract::throwableKeepsTheCauseMessage]
+    mbt_replays: [mbt-replays/logging-event-message-mutants.json]
+  logging_event_message_contract::mutantErrorThrowsNoCauseTest:
+    ears_ids: [EARS-ES-035]
+    breaks: [logging_event_message_contract::onlyAnErrorHidesNoCause]
+    mbt_replays: [mbt-replays/logging-event-message-mutants.json]
+  logging_event_message_contract::mutantThrowableLosesItsMessageTest:
+    ears_ids: [EARS-ES-035]
+    breaks: [logging_event_message_contract::throwableKeepsTheCauseMessage]
+    mbt_replays: [mbt-replays/logging-event-message-mutants.json]
+  logging_event_message_contract::mutantWarningLeavesOutNoCauseTest:
+    ears_ids: [EARS-ES-035]
+    breaks: [logging_event_message_contract::warningTakesAnyCauseMessage]
+    mbt_replays: [mbt-replays/logging-event-message-mutants.json]
+  logging_event_message_contract::mutantMissingErrorConvertedToNullTest:
+    ears_ids: [EARS-ES-036]
+    breaks: [logging_event_message_contract::errorTakesRealCauseMessage]
+    mbt_replays: [mbt-replays/logging-event-message-mutants.json]
+  logging_event_message_contract::mutantMissingReadAsNullInMatchingTest:
+    ears_ids: [EARS-ES-036]
+    breaks: [logging_event_message_contract::textAndPatternReadMissingAsEmpty]
+    mbt_replays: [mbt-replays/logging-event-message-mutants.json]
+  logging_event_message_contract::mutantCustomSeesMissingAsEmptyTest:
+    ears_ids: [EARS-ES-036]
+    breaks: [logging_event_message_contract::textAndPatternReadMissingAsEmpty]
+    mbt_replays: [mbt-replays/logging-event-message-mutants.json]
 source_cases:
   # EventStreamSpec.scala (18 cases)
   - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala

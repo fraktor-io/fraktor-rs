@@ -1,0 +1,18 @@
+{
+  "issue": 3939,
+  "behavior": "A real cause that is called NoCause is a cause like any other: a LoggingEvent keeps it, and only Error.NoCause itself, told by identity, is left out of an error (Logging.scala:869,1166, Slf4jLogger.scala:96-105)",
+  "spec": "crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt",
+  "module": "logging_event_message_contract",
+  "run": "realCauseCalledNoCauseIsKeptTest",
+  "replay": "logging-event-message",
+  "evidence": {
+    "operation": "Publish the kernel event that the spec picks, with the cause under the name that the spec picks, and convert it with LoggingEvent::from_log_event",
+    "observation": "Whether the converted event has a cause, and the message of that cause, are the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 14 runs, and the invariant holds in 3,000 random walks of 5 steps; no CI run is recorded yet",
+      "reach": "Locally, logging_event_message_matches_cached_walks passes and takes convert; no CI run is recorded yet",
+      "rust": "Locally, logging_event_message_rejects_each_cached_mutant names the action and the field for the 7 broken models, mutantCauseToldByItsName among them; no CI run is recorded yet",
+      "before_fix": "Locally, with Error::logged_cause reading the name NoCause as before, the cached walks leave the model at convert in the field throwable; no CI run is recorded"
+    }
+  }
+}

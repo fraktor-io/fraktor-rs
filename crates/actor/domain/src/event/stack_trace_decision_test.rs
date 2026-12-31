@@ -20,7 +20,7 @@ use super::StackTraceDecision;
 use crate::event::CausePayload;
 use crate::supervision::SupervisionFailureKind;
 
-const NO_STACK_TRACE: [&str; 4] = ["NoCause", "ActorKilledException", "DeathPactException", "AskTimeoutException"];
+const NO_STACK_TRACE: [&str; 3] = ["ActorKilledException", "DeathPactException", "AskTimeoutException"];
 
 fn is_no_stack_trace(name: &str) -> bool {
   StackTraceDecision::is_no_stack_trace(name.as_bytes())
@@ -42,7 +42,7 @@ fn only_the_exact_name_of_a_no_stack_trace_leaves_the_trace_out() {
       assert!(!is_no_stack_trace(&name), "{name}");
     }
   }
-  for name in ["", "Boom", "&str", "ActorInitializationException", "PostRestartException"] {
+  for name in ["", "Boom", "NoCause", "&str", "ActorInitializationException", "PostRestartException"] {
     assert!(!is_no_stack_trace(name), "{name}");
   }
 }

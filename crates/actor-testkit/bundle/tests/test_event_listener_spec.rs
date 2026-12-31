@@ -181,7 +181,7 @@ fn typed_filter_filters_errors_with_matching_cause() {
 fn no_cause_filter_filters_errors_without_cause() {
   let spec = TestEventListenerSpecCase::new();
 
-  let filter = EventFilter::typed(logging::Error::NO_CAUSE_NAME);
+  let filter = EventFilter::error();
 
   assert!(filter.apply(&spec.error_no_cause()));
 }
@@ -194,7 +194,7 @@ fn no_cause_filter_filters_errors_without_cause() {
 fn no_cause_filter_filters_errors_with_any_cause() {
   let spec = TestEventListenerSpecCase::new();
 
-  let filter = EventFilter::typed(logging::Error::NO_CAUSE_NAME);
+  let filter = EventFilter::error();
 
   assert!(filter.apply(&spec.error_with_cause(AnError::new())));
 }

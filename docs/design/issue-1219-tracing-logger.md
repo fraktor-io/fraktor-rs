@@ -18,7 +18,7 @@ This document designs the port of Pekko v2.0.0 `pekko-slf4j` (`Slf4jLogger` and 
 | SLF4J logger name is the `logClass` name, or `logSource` for string sources (`Logger.apply`) | `target` is the emitting actor's type name (`ActorLogClass::type_name`), falling back to log source |
 | Message body | `message` field |
 | Marker (SLF4J `Marker`) | `marker` field containing the marker name |
-| Cause (`Throwable`) | `cause` field formatted as `<name>: <message>`, or `<name>` alone when empty; `NoCause` is omitted |
+| Cause (`Throwable`) | `cause` field formatted as `<name>: <message>`, or `<name>` alone when empty; `Error.NoCause` itself is omitted, and a cause that is only called `NoCause` is not |
 | MDC `pekkoSource`, `sourceActorSystem`, `pekkoAddress` | Fields with the same names; `pekkoAddress` is the root path address (`pekko://<system>`) matching upstream `provider.addressString` |
 | MDC `sourceThread`, `pekkoTimestamp` | Not emitted yet; will be added in a follow-up PR once the #304 wall clock and thread-name ports land on `main` |
 | MDC `pekkoUid` | Emits the system UID (`ActorSystem::uid`, #1238) |

@@ -206,7 +206,8 @@ fn draw_real(rng: &mut SplitMix64) -> (Box<dyn LogEvent>, Drawn) {
   let message = pick(rng, &["hello", "", "a {} b"]).to_owned();
   let marker = maybe(rng, &["SECURITY", "audit"]);
   let (mdc, mdc_text) = draw_mdc(rng);
-  let cause = (level == LogLevel::Error && rng.below(2) == 0).then(|| pick(rng, &["IoError", "Boom"]).to_owned());
+  let cause =
+    (level == LogLevel::Error && rng.below(2) == 0).then(|| pick(rng, &["IoError", "Boom", "NoCause"]).to_owned());
   let without_message = rng.below(4) == 0;
   let event: Box<dyn LogEvent> = match level {
     | LogLevel::Error => {
@@ -267,7 +268,7 @@ fn draw_sample(rng: &mut SplitMix64) -> (Box<dyn LogEvent>, Drawn) {
   let (mdc, mdc_text) = draw_mdc(rng);
   let cause = match rng.below(4) {
     | 0 => None,
-    | 1 => Some((Error::NO_CAUSE_NAME.to_owned(), None)),
+    | 1 => Some(("NoCause".to_owned(), None)),
     | 2 => Some((pick(rng, &["Boom", "Fail"]).to_owned(), None)),
     | _ => Some((pick(rng, &["Boom", "Fail"]).to_owned(), Some(pick(rng, &["broken", ""]).to_owned()))),
   };
@@ -311,7 +312,7 @@ fn pekko_line(drawn: &Drawn) -> Option<String> {
   let marker = drawn.marker.as_ref().map_or_else(String::new, |name| format!("[{name}]"));
   let mdc: String = drawn.mdc.iter().map(|(key, value)| format!("[{key}:{value}]")).collect();
   let cause = match (&drawn.level, &drawn.cause) {
-    | (LogLevel::Error, Some((name, message))) if name != Error::NO_CAUSE_NAME => {
+    | (LogLevel::Error, Some((name, message))) => {
       let cause = message.as_ref().map_or_else(|| name.clone(), |message| format!("{name}: {message}"));
       match &drawn.frames {
         | Some(frames) => format!("\n{cause}\n{frames}"),
@@ -664,6 +665,8 @@ fn std_out_logger_prints_the_stack_trace_of_a_wrapper_around_a_no_stack_trace_va
 enum Order {
   Watch(ActorRef),
   FailWith(ActorError),
+  /// Panics with the text, or with a value that the runtime does not know.
+  PanicWith(Option<String>),
 }
 
 /// An actor that leaves the `Terminated` of the actor it watches unhandled.
@@ -677,6 +680,8 @@ impl Actor for Child {
         Ok(())
       },
       | Some(Order::FailWith(error)) => Err(error.clone()),
+      | Some(Order::PanicWith(Some(text))) => panic::panic_any(text.clone()),
+      | Some(Order::PanicWith(None)) => panic::panic_any(7_u8),
       | None => {
         context.unhandled(message);
         Ok(())
@@ -740,6 +745,33 @@ fn print_failure_cause(cause: &FailureCause) -> (Error, String) {
   let event = Error::with_failure_cause(cause, "source".to_owned(), 0, "message");
   let (printed, _) = print_with_causes(&event);
   (event, printed)
+}
+
+// Every `Throwable` has a class, so an event with a cause always names one: by
+// the type that the cause recorded, or else by its message, or else as
+// `Throwable`.
+#[test]
+fn a_failure_cause_always_has_a_name_in_an_event() {
+  let mut rng = SplitMix64::new(SEEDS[0]);
+  for case in 0..32 {
+    let text = maybe(&mut rng, &["NoCause", "Throwable", "boom", ""]);
+    let (order, name) = match (rng.below(3), text) {
+      | (0, text) => {
+        let text = text.unwrap_or_default();
+        (Order::FailWith(ActorError::message(&text)), text)
+      },
+      | (_, Some(text)) => (Order::PanicWith(Some(text.clone())), text),
+      | (_, None) => (Order::PanicWith(None), "Throwable".to_owned()),
+    };
+    let causes = causes_of_a_family(|target, sender| target.tell(order, sender));
+    let typed = FailureCause::from_actor_error(ActorError::custom(app::AskTimeoutError));
+    for (cause, name) in [(&causes[0], name.as_str()), (&typed, any::type_name::<app::AskTimeoutError>())] {
+      assert_eq!(cause.logged_name(), name, "case {case}");
+      let (event, printed) = print_failure_cause(cause);
+      assert!(event.has_throwable(), "case {case}: {printed}");
+      assert_eq!(event.cause_name(), Some(name), "case {case}: {printed}");
+    }
+  }
 }
 
 // `ActorKilledException` (Actor.scala:177) and `DeathPactException`

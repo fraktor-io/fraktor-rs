@@ -7,7 +7,9 @@
   "mode": "quint-connect",
   "target_files": [
     "crates/actor-testkit-typed/bundle/src/logging_test_kit/logging_event.rs",
-    "crates/actor-testkit-typed/bundle/src/logging_test_kit/logging_test_kit_impl.rs"
+    "crates/actor-testkit-typed/bundle/src/logging_test_kit/logging_test_kit_impl.rs",
+    "crates/actor/kernel/src/kernel/actor/logging/error.rs",
+    "crates/actor/kernel/src/kernel/actor/logging/log_event.rs"
   ],
   "package": "fraktor-testkit-typed",
   "target": "quint_replays",

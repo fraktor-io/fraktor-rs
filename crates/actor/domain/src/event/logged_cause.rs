@@ -14,14 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The cause that a log event names.
+//! The cause that a log event has.
 
 /// What a logger has to know of the cause of a log event.
 ///
-/// The caller reads the name of the cause and passes only this on.
+/// The event records it when it is made. The name of a cause does not decide it.
 #[derive(Clone, Copy)]
 pub enum LoggedCause {
-  /// The event names no cause.
+  /// The event has no cause.
   Absent,
   /// `Error.NoCause` (`event/Logging.scala:869`).
   NoCause,
