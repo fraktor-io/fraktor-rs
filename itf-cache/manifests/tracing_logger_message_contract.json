@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "tracing_logger_message_contract/init": {
+      "spec": "crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt",
+      "trace": "itf-cache/traces/tracing_logger_message_contract/init.itf.json",
+      "kind": "run",
+      "main": "tracing_logger_message_contract",
+      "step": "step",
+      "seed": "0x3931",
+      "max_samples": 10,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "8d79b222d345ef95c895f2113b6c7b34321d6d3924ac501e3bc1a8ba9beb1767",
+      "itf_json_hash": "f820ea81027a30f9cd9e8cadda00b4148abab6c0fa4aa555f4ec65bb5ad3d618"
+    },
+    "tracing_logger_message_contract/mutantStepErrorIgnoresCauseMessage": {
+      "spec": "crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt",
+      "trace": "itf-cache/traces/tracing_logger_message_contract/mutantStepErrorIgnoresCauseMessage.itf.json",
+      "kind": "run",
+      "main": "tracing_logger_message_contract",
+      "step": "mutantStepErrorIgnoresCauseMessage",
+      "seed": "0x3931",
+      "max_samples": 5,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "8d79b222d345ef95c895f2113b6c7b34321d6d3924ac501e3bc1a8ba9beb1767",
+      "itf_json_hash": "830b6167002e0d588d8ff2a4e72b244c11fb754d073a9cfeb03282a201ae3e00"
+    },
+    "tracing_logger_message_contract/mutantStepErrorThrowsNoCause": {
+      "spec": "crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt",
+      "trace": "itf-cache/traces/tracing_logger_message_contract/mutantStepErrorThrowsNoCause.itf.json",
+      "kind": "run",
+      "main": "tracing_logger_message_contract",
+      "step": "mutantStepErrorThrowsNoCause",
+      "seed": "0x3931",
+      "max_samples": 5,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "8d79b222d345ef95c895f2113b6c7b34321d6d3924ac501e3bc1a8ba9beb1767",
+      "itf_json_hash": "6421c34079c4982dd6257c932bdf834520ac6d4c302c3800d18734b77b48770f"
+    },
+    "tracing_logger_message_contract/mutantStepMissingMessageLoggedEmpty": {
+      "spec": "crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt",
+      "trace": "itf-cache/traces/tracing_logger_message_contract/mutantStepMissingMessageLoggedEmpty.itf.json",
+      "kind": "run",
+      "main": "tracing_logger_message_contract",
+      "step": "mutantStepMissingMessageLoggedEmpty",
+      "seed": "0x3931",
+      "max_samples": 5,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "8d79b222d345ef95c895f2113b6c7b34321d6d3924ac501e3bc1a8ba9beb1767",
+      "itf_json_hash": "bbc4c1acfda49c1ba8819ca53fca3f98be573db0a7e3a9946443d3cbe0ca9818"
+    },
+    "tracing_logger_message_contract/mutantStepWarningIgnoresCauseMessage": {
+      "spec": "crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt",
+      "trace": "itf-cache/traces/tracing_logger_message_contract/mutantStepWarningIgnoresCauseMessage.itf.json",
+      "kind": "run",
+      "main": "tracing_logger_message_contract",
+      "step": "mutantStepWarningIgnoresCauseMessage",
+      "seed": "0x3931",
+      "max_samples": 5,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "8d79b222d345ef95c895f2113b6c7b34321d6d3924ac501e3bc1a8ba9beb1767",
+      "itf_json_hash": "ad5c259c824ae445a5b6866cc3aee959adbf9f30aa51037c909b8a2cdbd0948f"
+    },
+    "tracing_logger_message_contract/mutantStepWarningLeavesOutNoCause": {
+      "spec": "crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt",
+      "trace": "itf-cache/traces/tracing_logger_message_contract/mutantStepWarningLeavesOutNoCause.itf.json",
+      "kind": "run",
+      "main": "tracing_logger_message_contract",
+      "step": "mutantStepWarningLeavesOutNoCause",
+      "seed": "0x3931",
+      "max_samples": 5,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "8d79b222d345ef95c895f2113b6c7b34321d6d3924ac501e3bc1a8ba9beb1767",
+      "itf_json_hash": "376974a9192078b33b4edd4b88965d4176efe6ad42d26b3f329b15f16fed083f"
+    }
+  }
+}

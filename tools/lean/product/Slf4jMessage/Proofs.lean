@@ -1,7 +1,7 @@
 /-
 Proofs that the message rules satisfy the invariants of the Quint models
 `crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt` and
-`crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt` (#1408, #3877), for every event and every
+`crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt` (#1408, #3877, #3931), for every event and every
 set of test kit conditions:
 
 | `.qnt`                                             | theorem                                   |
@@ -14,14 +14,14 @@ set of test kit conditions:
 | typed `errorTakesRealCauseMessage`                 | `typed_error_takes_real_cause_message`    |
 | typed `warningTakesAnyCauseMessage`                | `typed_warning_takes_any_cause_message`   |
 | typed `infoAndDebugFormatNull`                     | `typed_info_and_debug_format_null`        |
-| typed `thrown`                                     | `has_throwable_refines`, `every_event_has_an_input` |
-| typed `throwableKeepsTheCauseMessage`              | `typed_throwable_keeps_the_cause_message` |
-| typed `onlyAnErrorHidesNoCause`                    | `typed_only_an_error_hides_no_cause`      |
-| typed `noThrowableWithoutCause`                    | `typed_no_throwable_without_cause`, `typed_info_and_debug_have_no_throwable` |
+| tracing and typed `thrown`                         | `has_throwable_refines`, `every_event_has_an_input` |
+| tracing and typed `throwableKeepsTheCauseMessage`  | `typed_throwable_keeps_the_cause_message` |
+| tracing and typed `onlyAnErrorHidesNoCause`        | `typed_only_an_error_hides_no_cause`      |
+| tracing and typed `noThrowableWithoutCause`        | `typed_no_throwable_without_cause`, `typed_info_and_debug_have_no_throwable` |
 | typed `textAndPatternReadMissingAsEmpty`           | `typed_text_and_pattern_read_missing_as_empty` |
 
 `ThrowableDecision::has_throwable` of `fraktor-actor-domain` is extracted from Rust. The kernel's
-`LogEvent::has_throwable` calls it, and `LoggingEvent::from_log_event` calls that. `has_throwable_refines` proves that it is the model's `thrown` for every
+`LogEvent::has_throwable` calls it, and `TracingLogger` and `LoggingEvent::from_log_event` call that. `has_throwable_refines` proves that it is the model's `thrown` for every
 kind of event, every cause, and every text, and `every_event_has_an_input` that these inputs stand for
 every event of the model. So the theorems about `Typed.thrown` hold for the extracted function.
 
