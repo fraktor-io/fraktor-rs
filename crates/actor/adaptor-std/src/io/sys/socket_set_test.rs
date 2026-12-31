@@ -22,9 +22,10 @@ use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::time::Duration;
 
+use fraktor_actor_domain::io::Readiness;
 use fraktor_actor_port::io::ids::{ChannelKey, SelectorId};
 
-use super::{wake_up, Readiness, SocketSet};
+use super::{wake_up, SocketSet};
 use crate::io::unix_pair_test::pair;
 use crate::tests::dilated;
 

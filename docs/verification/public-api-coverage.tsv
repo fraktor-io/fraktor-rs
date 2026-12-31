@@ -320,11 +320,14 @@ pub const fn fraktor_actor_domain::io::InterestWait::disable(&mut self) -> bool	
 pub const fn fraktor_actor_domain::io::InterestWait::enable(&mut self, op: u64)	io-interest-wait
 pub const fn fraktor_actor_domain::io::InterestWait::is_enabled(&self) -> bool	io-interest-wait
 pub const fn fraktor_actor_domain::io::InterestWait::ready(&mut self, op: u64) -> bool	io-interest-wait
+pub const fn fraktor_actor_domain::io::Readiness::is_any(self) -> bool	io-selector-requests
 pub const fn fraktor_actor_domain::io::SelectorCapacity::admit(&mut self, retries_left: u32) -> CapacityVerdict	io-selector-capacity
 pub const fn fraktor_actor_domain::io::SelectorCapacity::is_limited(&self) -> bool	io-selector-capacity
 pub const fn fraktor_actor_domain::io::SelectorCapacity::new(limit: Option<u32>) -> Self	io-selector-capacity
 pub const fn fraktor_actor_domain::io::SelectorCapacity::release(&mut self)	io-selector-capacity
 pub const fn fraktor_actor_domain::io::SelectorCapacity::taken(&self) -> u32	io-selector-capacity
+pub const fn fraktor_actor_domain::io::SelectorRequests::answered(self, ready: Readiness) -> ReadyAnswer	io-selector-requests
+pub const fn fraktor_actor_domain::io::SelectorRequests::waits(self) -> Readiness	io-selector-requests
 pub const fn fraktor_actor_domain::io::SocketOptionKind::phase(self) -> SocketOptionPhase	io-socket-option
 pub const fn fraktor_actor_domain::io::socket_buffer_size(bytes: i32) -> Option<i32>	io-socket-buffer-size
 pub const fn fraktor_actor_domain::io::tcp::AcceptCredit::advance(&mut self) -> Option<AcceptStep>	io-tcp-decision
@@ -3133,7 +3136,9 @@ pub enum fraktor_actor_domain::io::BufferSource	io-buffer-pool-state
 pub enum fraktor_actor_domain::io::CapacityVerdict	io-selector-capacity
 pub enum fraktor_actor_domain::io::ChannelInterest	io-channel-slot
 pub enum fraktor_actor_domain::io::ChannelPhase	io-channel-slot
+pub enum fraktor_actor_domain::io::ConnectWait	io-selector-requests
 pub enum fraktor_actor_domain::io::InetOptionKind	io-socket-option
+pub enum fraktor_actor_domain::io::ReadyAnswer	io-selector-requests
 pub enum fraktor_actor_domain::io::SocketOptionKind	io-socket-option
 pub enum fraktor_actor_domain::io::SocketOptionPhase	io-socket-option
 pub enum fraktor_actor_domain::io::tcp::AcceptStep	io-tcp-decision
@@ -10150,11 +10155,23 @@ pub fraktor_actor_domain::io::ChannelInterest::Write	io-channel-slot
 pub fraktor_actor_domain::io::ChannelPhase::Closing	io-channel-slot
 pub fraktor_actor_domain::io::ChannelPhase::Open	io-channel-slot
 pub fraktor_actor_domain::io::ChannelPhase::Vacant	io-channel-slot
+pub fraktor_actor_domain::io::ConnectWait::Asked	io-selector-requests
+pub fraktor_actor_domain::io::ConnectWait::NoConnect	io-selector-requests
+pub fraktor_actor_domain::io::ConnectWait::Unasked	io-selector-requests
 pub fraktor_actor_domain::io::InetOptionKind::ReceiveBufferSize	io-socket-option
 pub fraktor_actor_domain::io::InetOptionKind::ReuseAddress	io-socket-option
 pub fraktor_actor_domain::io::InetOptionKind::ReusePort	io-socket-option
 pub fraktor_actor_domain::io::InetOptionKind::SendBufferSize	io-socket-option
 pub fraktor_actor_domain::io::InetOptionKind::TrafficClass	io-socket-option
+pub fraktor_actor_domain::io::Readiness::read: bool	io-selector-requests
+pub fraktor_actor_domain::io::Readiness::write: bool	io-selector-requests
+pub fraktor_actor_domain::io::ReadyAnswer::Accept	io-selector-requests
+pub fraktor_actor_domain::io::ReadyAnswer::Connect	io-selector-requests
+pub fraktor_actor_domain::io::ReadyAnswer::Transfer(Readiness)	io-selector-requests
+pub fraktor_actor_domain::io::SelectorRequests::accept: bool	io-selector-requests
+pub fraktor_actor_domain::io::SelectorRequests::connect: ConnectWait	io-selector-requests
+pub fraktor_actor_domain::io::SelectorRequests::read: bool	io-selector-requests
+pub fraktor_actor_domain::io::SelectorRequests::write: bool	io-selector-requests
 pub fraktor_actor_domain::io::SocketOptionKind::Inet(InetOptionKind)	io-socket-option
 pub fraktor_actor_domain::io::SocketOptionKind::KeepAlive	io-socket-option
 pub fraktor_actor_domain::io::SocketOptionKind::OobInline	io-socket-option
@@ -13827,7 +13844,9 @@ pub struct fraktor_actor_domain::fsm::FsmTransitionDecision	fsm-transition
 pub struct fraktor_actor_domain::io::BufferPoolState	io-buffer-pool-state
 pub struct fraktor_actor_domain::io::ChannelSlot	io-channel-slot
 pub struct fraktor_actor_domain::io::InterestWait	io-interest-wait
+pub struct fraktor_actor_domain::io::Readiness	io-selector-requests
 pub struct fraktor_actor_domain::io::SelectorCapacity	io-selector-capacity
+pub struct fraktor_actor_domain::io::SelectorRequests	io-selector-requests
 pub struct fraktor_actor_domain::io::tcp::AcceptCredit	io-tcp-decision
 pub struct fraktor_actor_domain::io::tcp::ConnectRetries	io-tcp-decision
 pub struct fraktor_actor_domain::io::tcp::ReadBudget	io-tcp-decision

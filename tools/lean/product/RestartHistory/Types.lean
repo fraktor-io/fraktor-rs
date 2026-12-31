@@ -1270,6 +1270,15 @@ structure io.channel_slot.ChannelSlot where
   read : io.interest_wait.InterestWait
   write : io.interest_wait.InterestWait
 
+/-- [fraktor_actor_domain::io::connect_wait::ConnectWait]
+    Source: 'crates/actor/domain/src/io/connect_wait.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.connect_wait.ConnectWait where
+| NoConnect : io.connect_wait.ConnectWait
+| Unasked : io.connect_wait.ConnectWait
+| Asked : io.connect_wait.ConnectWait
+
 /-- [fraktor_actor_domain::io::inet_option_kind::InetOptionKind]
     Source: 'crates/actor/domain/src/io/inet_option_kind.rs', lines 23:0-34:1
     Visibility: public -/
@@ -1289,12 +1298,37 @@ inductive io.socket_option_phase.SocketOptionPhase where
 | BeforeBind : io.socket_option_phase.SocketOptionPhase
 | AfterConnect : io.socket_option_phase.SocketOptionPhase
 
+/-- [fraktor_actor_domain::io::readiness::Readiness]
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 21:0-26:1
+    Visibility: public -/
+structure io.readiness.Readiness where
+  read : Bool
+  write : Bool
+
+/-- [fraktor_actor_domain::io::ready_answer::ReadyAnswer]
+    Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.ready_answer.ReadyAnswer where
+| Connect : io.ready_answer.ReadyAnswer
+| Accept : io.ready_answer.ReadyAnswer
+| Transfer : io.readiness.Readiness → io.ready_answer.ReadyAnswer
+
 /-- [fraktor_actor_domain::io::selector_capacity::SelectorCapacity]
     Source: 'crates/actor/domain/src/io/selector_capacity.rs', lines 30:0-33:1
     Visibility: public -/
 structure io.selector_capacity.SelectorCapacity where
   limit : Option Std.U32
   taken : Std.U32
+
+/-- [fraktor_actor_domain::io::selector_requests::SelectorRequests]
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 27:0-36:1
+    Visibility: public -/
+structure io.selector_requests.SelectorRequests where
+  connect : io.connect_wait.ConnectWait
+  accept : Bool
+  read : Bool
+  write : Bool
 
 /-- [fraktor_actor_domain::io::socket_option_kind::SocketOptionKind]
     Source: 'crates/actor/domain/src/io/socket_option_kind.rs', lines 27:0-36:1

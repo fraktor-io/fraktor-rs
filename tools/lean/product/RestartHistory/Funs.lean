@@ -17505,6 +17505,94 @@ def io.channel_slot.ChannelSlot.impl.generation
   (self : io.channel_slot.ChannelSlot) : Result Std.U64 := do
   ok self.generation
 
+/-- [fraktor_actor_domain::io::connect_wait::{impl core::clone::Clone for fraktor_actor_domain::io::connect_wait::ConnectWait}::clone]:
+    Source: 'crates/actor/domain/src/io/connect_wait.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.connect_wait.ConnectWait.Insts.CoreCloneClone.clone
+  (self : io.connect_wait.ConnectWait) :
+  Result io.connect_wait.ConnectWait
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::connect_wait::{impl core::clone::Clone for fraktor_actor_domain::io::connect_wait::ConnectWait}]
+    Source: 'crates/actor/domain/src/io/connect_wait.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.connect_wait.ConnectWait.Insts.CoreCloneClone : core.clone.Clone
+  io.connect_wait.ConnectWait := {
+  clone := io.connect_wait.ConnectWait.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::connect_wait::{impl core::marker::Copy for fraktor_actor_domain::io::connect_wait::ConnectWait}]
+    Source: 'crates/actor/domain/src/io/connect_wait.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.connect_wait.ConnectWait.Insts.CoreMarkerCopy : core.marker.Copy
+  io.connect_wait.ConnectWait := {
+  cloneInst := io.connect_wait.ConnectWait.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::connect_wait::{impl core::fmt::Debug for fraktor_actor_domain::io::connect_wait::ConnectWait}::fmt]:
+    Source: 'crates/actor/domain/src/io/connect_wait.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.connect_wait.ConnectWait.Insts.CoreFmtDebug.fmt
+  (self : io.connect_wait.ConnectWait) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.connect_wait.ConnectWait.NoConnect =>
+    core.fmt.Formatter.write_str f (toStr "NoConnect")
+  | io.connect_wait.ConnectWait.Unasked =>
+    core.fmt.Formatter.write_str f (toStr "Unasked")
+  | io.connect_wait.ConnectWait.Asked =>
+    core.fmt.Formatter.write_str f (toStr "Asked")
+
+/-- Trait implementation: [fraktor_actor_domain::io::connect_wait::{impl core::fmt::Debug for fraktor_actor_domain::io::connect_wait::ConnectWait}]
+    Source: 'crates/actor/domain/src/io/connect_wait.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.connect_wait.ConnectWait.Insts.CoreFmtDebug : core.fmt.Debug
+  io.connect_wait.ConnectWait := {
+  fmt := io.connect_wait.ConnectWait.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::connect_wait::{impl core::cmp::PartialEq<fraktor_actor_domain::io::connect_wait::ConnectWait> for fraktor_actor_domain::io::connect_wait::ConnectWait}::eq]:
+    Source: 'crates/actor/domain/src/io/connect_wait.rs', lines 20:29-20:38
+    Visibility: public -/
+def io.connect_wait.ConnectWait.Insts.CoreCmpPartialEqConnectWait.eq
+  (self : io.connect_wait.ConnectWait) (other : io.connect_wait.ConnectWait) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::io::connect_wait::{impl core::cmp::PartialEq<fraktor_actor_domain::io::connect_wait::ConnectWait> for fraktor_actor_domain::io::connect_wait::ConnectWait}]
+    Source: 'crates/actor/domain/src/io/connect_wait.rs', lines 20:29-20:38 -/
+@[reducible]
+impl_def io.connect_wait.ConnectWait.Insts.CoreCmpPartialEqConnectWait :
+  core.cmp.PartialEq io.connect_wait.ConnectWait io.connect_wait.ConnectWait
+  := {
+  eq := io.connect_wait.ConnectWait.Insts.CoreCmpPartialEqConnectWait.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.connect_wait.ConnectWait.Insts.CoreCmpPartialEqConnectWait
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::connect_wait::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::connect_wait::ConnectWait}]
+    Source: 'crates/actor/domain/src/io/connect_wait.rs', lines 20:29-20:38 -/
+@[reducible]
+def io.connect_wait.ConnectWait.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.connect_wait.ConnectWait := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::connect_wait::{impl core::cmp::Eq for fraktor_actor_domain::io::connect_wait::ConnectWait}]
+    Source: 'crates/actor/domain/src/io/connect_wait.rs', lines 20:40-20:42 -/
+@[reducible]
+impl_def io.connect_wait.ConnectWait.Insts.CoreCmpEq : core.cmp.Eq
+  io.connect_wait.ConnectWait := {
+  partialEqInst :=
+    io.connect_wait.ConnectWait.Insts.CoreCmpPartialEqConnectWait
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    io.connect_wait.ConnectWait.Insts.CoreCmpEq
+}
+
 /-- [fraktor_actor_domain::io::inet_option_kind::{impl core::clone::Clone for fraktor_actor_domain::io::inet_option_kind::InetOptionKind}::clone]:
     Source: 'crates/actor/domain/src/io/inet_option_kind.rs', lines 22:9-22:14
     Visibility: public -/
@@ -17608,6 +17696,230 @@ def io.interest_wait.InterestWait.Insts.CoreCmpEq : core.cmp.Eq
     io.interest_wait.InterestWait.Insts.CoreCmpPartialEqInterestWait
   assert_fields_are_eq :=
     io.interest_wait.InterestWait.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::readiness::{impl core::clone::Clone for fraktor_actor_domain::io::readiness::Readiness}::clone]:
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:9-20:14
+    Visibility: public -/
+def io.readiness.Readiness.Insts.CoreCloneClone.clone
+  (self : io.readiness.Readiness) : Result io.readiness.Readiness := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::readiness::{impl core::clone::Clone for fraktor_actor_domain::io::readiness::Readiness}]
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:9-20:14 -/
+@[reducible]
+def io.readiness.Readiness.Insts.CoreCloneClone : core.clone.Clone
+  io.readiness.Readiness := {
+  clone := io.readiness.Readiness.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::readiness::{impl core::marker::Copy for fraktor_actor_domain::io::readiness::Readiness}]
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:16-20:20 -/
+@[reducible]
+def io.readiness.Readiness.Insts.CoreMarkerCopy : core.marker.Copy
+  io.readiness.Readiness := {
+  cloneInst := io.readiness.Readiness.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::readiness::{impl core::fmt::Debug for fraktor_actor_domain::io::readiness::Readiness}::fmt]:
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:22-20:27
+    Visibility: public -/
+def io.readiness.Readiness.Insts.CoreFmtDebug.fmt
+  (self : io.readiness.Readiness) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugBool self.read
+  let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) self.write
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "Readiness read write") dyn dyn1
+
+/-- Trait implementation: [fraktor_actor_domain::io::readiness::{impl core::fmt::Debug for fraktor_actor_domain::io::readiness::Readiness}]
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:22-20:27 -/
+@[reducible]
+def io.readiness.Readiness.Insts.CoreFmtDebug : core.fmt.Debug
+  io.readiness.Readiness := {
+  fmt := io.readiness.Readiness.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::readiness::{impl core::default::Default for fraktor_actor_domain::io::readiness::Readiness}::default]:
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:29-20:36
+    Visibility: public -/
+def io.readiness.Readiness.Insts.CoreDefaultDefault.default
+  : Result io.readiness.Readiness := do
+  let b ← core.default.DefaultBool.default
+  ok { read := b, write := b }
+
+/-- Trait implementation: [fraktor_actor_domain::io::readiness::{impl core::default::Default for fraktor_actor_domain::io::readiness::Readiness}]
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:29-20:36 -/
+@[reducible]
+def io.readiness.Readiness.Insts.CoreDefaultDefault : core.default.Default
+  io.readiness.Readiness := {
+  default := io.readiness.Readiness.Insts.CoreDefaultDefault.default
+}
+
+/-- [fraktor_actor_domain::io::readiness::{impl core::cmp::PartialEq<fraktor_actor_domain::io::readiness::Readiness> for fraktor_actor_domain::io::readiness::Readiness}::eq]:
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:38-20:47
+    Visibility: public -/
+def io.readiness.Readiness.Insts.CoreCmpPartialEqReadiness.eq
+  (self : io.readiness.Readiness) (other : io.readiness.Readiness) :
+  Result Bool
+  := do
+  if self.read = other.read
+  then ok (self.write = other.write)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::readiness::{impl core::cmp::PartialEq<fraktor_actor_domain::io::readiness::Readiness> for fraktor_actor_domain::io::readiness::Readiness}]
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:38-20:47 -/
+@[reducible]
+impl_def io.readiness.Readiness.Insts.CoreCmpPartialEqReadiness :
+  core.cmp.PartialEq io.readiness.Readiness io.readiness.Readiness := {
+  eq := io.readiness.Readiness.Insts.CoreCmpPartialEqReadiness.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.readiness.Readiness.Insts.CoreCmpPartialEqReadiness
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::readiness::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::readiness::Readiness}]
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:38-20:47 -/
+@[reducible]
+def io.readiness.Readiness.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.readiness.Readiness := {
+}
+
+/-- [fraktor_actor_domain::io::readiness::{impl core::cmp::Eq for fraktor_actor_domain::io::readiness::Readiness}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:49-20:51
+    Visibility: public -/
+def io.readiness.Readiness.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.readiness.Readiness) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::readiness::{impl core::cmp::Eq for fraktor_actor_domain::io::readiness::Readiness}]
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 20:49-20:51 -/
+@[reducible]
+def io.readiness.Readiness.Insts.CoreCmpEq : core.cmp.Eq io.readiness.Readiness
+  := {
+  partialEqInst := io.readiness.Readiness.Insts.CoreCmpPartialEqReadiness
+  assert_fields_are_eq :=
+    io.readiness.Readiness.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::readiness::{fraktor_actor_domain::io::readiness::Readiness}::is_any]:
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 31:2-33:3
+    Visibility: public -/
+def io.readiness.Readiness.is_any
+  (self : io.readiness.Readiness) : Result Bool := do
+  if self.read
+  then ok true
+  else ok self.write
+
+/-- [fraktor_actor_domain::io::ready_answer::{impl core::clone::Clone for fraktor_actor_domain::io::ready_answer::ReadyAnswer}::clone]:
+    Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 22:9-22:14
+    Visibility: public -/
+def io.ready_answer.ReadyAnswer.Insts.CoreCloneClone.clone
+  (self : io.ready_answer.ReadyAnswer) :
+  Result io.ready_answer.ReadyAnswer
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::ready_answer::{impl core::clone::Clone for fraktor_actor_domain::io::ready_answer::ReadyAnswer}]
+    Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 22:9-22:14 -/
+@[reducible]
+def io.ready_answer.ReadyAnswer.Insts.CoreCloneClone : core.clone.Clone
+  io.ready_answer.ReadyAnswer := {
+  clone := io.ready_answer.ReadyAnswer.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::ready_answer::{impl core::marker::Copy for fraktor_actor_domain::io::ready_answer::ReadyAnswer}]
+    Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 22:16-22:20 -/
+@[reducible]
+def io.ready_answer.ReadyAnswer.Insts.CoreMarkerCopy : core.marker.Copy
+  io.ready_answer.ReadyAnswer := {
+  cloneInst := io.ready_answer.ReadyAnswer.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::ready_answer::{impl core::fmt::Debug for fraktor_actor_domain::io::ready_answer::ReadyAnswer}::fmt]:
+    Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 22:22-22:27
+    Visibility: public -/
+def io.ready_answer.ReadyAnswer.Insts.CoreFmtDebug.fmt
+  (self : io.ready_answer.ReadyAnswer) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | io.ready_answer.ReadyAnswer.Connect =>
+    core.fmt.Formatter.write_str f (toStr "Connect")
+  | io.ready_answer.ReadyAnswer.Accept =>
+    core.fmt.Formatter.write_str f (toStr "Accept")
+  | io.ready_answer.ReadyAnswer.Transfer __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared io.readiness.Readiness.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Transfer")
+      __self_01
+
+/-- Trait implementation: [fraktor_actor_domain::io::ready_answer::{impl core::fmt::Debug for fraktor_actor_domain::io::ready_answer::ReadyAnswer}]
+    Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 22:22-22:27 -/
+@[reducible]
+def io.ready_answer.ReadyAnswer.Insts.CoreFmtDebug : core.fmt.Debug
+  io.ready_answer.ReadyAnswer := {
+  fmt := io.ready_answer.ReadyAnswer.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::ready_answer::{impl core::cmp::PartialEq<fraktor_actor_domain::io::ready_answer::ReadyAnswer> for fraktor_actor_domain::io::ready_answer::ReadyAnswer}::eq]:
+    Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 22:29-22:38
+    Visibility: public -/
+def io.ready_answer.ReadyAnswer.Insts.CoreCmpPartialEqReadyAnswer.eq
+  (self : io.ready_answer.ReadyAnswer) (other : io.ready_answer.ReadyAnswer) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | io.ready_answer.ReadyAnswer.Connect => ok true
+    | io.ready_answer.ReadyAnswer.Accept => ok true
+    | io.ready_answer.ReadyAnswer.Transfer __self_0 =>
+      match other with
+      | io.ready_answer.ReadyAnswer.Connect => ok true
+      | io.ready_answer.ReadyAnswer.Accept => ok true
+      | io.ready_answer.ReadyAnswer.Transfer __arg1_0 =>
+        io.readiness.Readiness.Insts.CoreCmpPartialEqReadiness.eq __self_0
+          __arg1_0
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::ready_answer::{impl core::cmp::PartialEq<fraktor_actor_domain::io::ready_answer::ReadyAnswer> for fraktor_actor_domain::io::ready_answer::ReadyAnswer}]
+    Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 22:29-22:38 -/
+@[reducible]
+impl_def io.ready_answer.ReadyAnswer.Insts.CoreCmpPartialEqReadyAnswer :
+  core.cmp.PartialEq io.ready_answer.ReadyAnswer io.ready_answer.ReadyAnswer
+  := {
+  eq := io.ready_answer.ReadyAnswer.Insts.CoreCmpPartialEqReadyAnswer.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.ready_answer.ReadyAnswer.Insts.CoreCmpPartialEqReadyAnswer
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::ready_answer::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::ready_answer::ReadyAnswer}]
+    Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 22:29-22:38 -/
+@[reducible]
+def io.ready_answer.ReadyAnswer.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.ready_answer.ReadyAnswer := {
+}
+
+/-- [fraktor_actor_domain::io::ready_answer::{impl core::cmp::Eq for fraktor_actor_domain::io::ready_answer::ReadyAnswer}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 22:40-22:42
+    Visibility: public -/
+def io.ready_answer.ReadyAnswer.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.ready_answer.ReadyAnswer) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::ready_answer::{impl core::cmp::Eq for fraktor_actor_domain::io::ready_answer::ReadyAnswer}]
+    Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 22:40-22:42 -/
+@[reducible]
+def io.ready_answer.ReadyAnswer.Insts.CoreCmpEq : core.cmp.Eq
+  io.ready_answer.ReadyAnswer := {
+  partialEqInst :=
+    io.ready_answer.ReadyAnswer.Insts.CoreCmpPartialEqReadyAnswer
+  assert_fields_are_eq :=
+    io.ready_answer.ReadyAnswer.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
 /-- [fraktor_actor_domain::io::selector_capacity::{impl core::clone::Clone for fraktor_actor_domain::io::selector_capacity::SelectorCapacity}::clone]:
@@ -17763,6 +18075,175 @@ def io.selector_capacity.SelectorCapacity.is_limited
 def io.selector_capacity.SelectorCapacity.impl.taken
   (self : io.selector_capacity.SelectorCapacity) : Result Std.U32 := do
   ok self.taken
+
+/-- [fraktor_actor_domain::io::selector_requests::{impl core::clone::Clone for fraktor_actor_domain::io::selector_requests::SelectorRequests}::clone]:
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 26:9-26:14
+    Visibility: public -/
+def io.selector_requests.SelectorRequests.Insts.CoreCloneClone.clone
+  (self : io.selector_requests.SelectorRequests) :
+  Result io.selector_requests.SelectorRequests
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_requests::{impl core::clone::Clone for fraktor_actor_domain::io::selector_requests::SelectorRequests}]
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 26:9-26:14 -/
+@[reducible]
+def io.selector_requests.SelectorRequests.Insts.CoreCloneClone :
+  core.clone.Clone io.selector_requests.SelectorRequests := {
+  clone := io.selector_requests.SelectorRequests.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_requests::{impl core::marker::Copy for fraktor_actor_domain::io::selector_requests::SelectorRequests}]
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 26:16-26:20 -/
+@[reducible]
+def io.selector_requests.SelectorRequests.Insts.CoreMarkerCopy :
+  core.marker.Copy io.selector_requests.SelectorRequests := {
+  cloneInst := io.selector_requests.SelectorRequests.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::io::selector_requests::{impl core::fmt::Debug for fraktor_actor_domain::io::selector_requests::SelectorRequests}::fmt]:
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 26:22-26:27
+    Visibility: public -/
+def io.selector_requests.SelectorRequests.Insts.CoreFmtDebug.fmt
+  (self : io.selector_requests.SelectorRequests) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn :=
+    Dyn.mk _ io.connect_wait.ConnectWait.Insts.CoreFmtDebug self.connect
+  let dyn1 := Dyn.mk _ core.fmt.DebugBool self.accept
+  let dyn2 := Dyn.mk _ core.fmt.DebugBool self.read
+  let dyn3 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) self.write
+  core.fmt.Formatter.debug_struct_field4_finish f (toStr
+    "SelectorRequests connect accept read write") dyn dyn1 dyn2 dyn3
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_requests::{impl core::fmt::Debug for fraktor_actor_domain::io::selector_requests::SelectorRequests}]
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 26:22-26:27 -/
+@[reducible]
+def io.selector_requests.SelectorRequests.Insts.CoreFmtDebug : core.fmt.Debug
+  io.selector_requests.SelectorRequests := {
+  fmt := io.selector_requests.SelectorRequests.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::io::selector_requests::{impl core::cmp::PartialEq<fraktor_actor_domain::io::selector_requests::SelectorRequests> for fraktor_actor_domain::io::selector_requests::SelectorRequests}::eq]:
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 26:29-26:38
+    Visibility: public -/
+def
+  io.selector_requests.SelectorRequests.Insts.CoreCmpPartialEqSelectorRequests.eq
+  (self : io.selector_requests.SelectorRequests)
+  (other : io.selector_requests.SelectorRequests) :
+  Result Bool
+  := do
+  if self.accept = other.accept
+  then
+    if self.read = other.read
+    then
+      if self.write = other.write
+      then
+        io.connect_wait.ConnectWait.Insts.CoreCmpPartialEqConnectWait.eq
+          self.connect other.connect
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_requests::{impl core::cmp::PartialEq<fraktor_actor_domain::io::selector_requests::SelectorRequests> for fraktor_actor_domain::io::selector_requests::SelectorRequests}]
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 26:29-26:38 -/
+@[reducible]
+impl_def
+  io.selector_requests.SelectorRequests.Insts.CoreCmpPartialEqSelectorRequests
+  : core.cmp.PartialEq io.selector_requests.SelectorRequests
+  io.selector_requests.SelectorRequests := {
+  eq :=
+    io.selector_requests.SelectorRequests.Insts.CoreCmpPartialEqSelectorRequests.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    io.selector_requests.SelectorRequests.Insts.CoreCmpPartialEqSelectorRequests
+}
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_requests::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::io::selector_requests::SelectorRequests}]
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 26:29-26:38 -/
+@[reducible]
+def io.selector_requests.SelectorRequests.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq io.selector_requests.SelectorRequests := {
+}
+
+/-- [fraktor_actor_domain::io::selector_requests::{impl core::cmp::Eq for fraktor_actor_domain::io::selector_requests::SelectorRequests}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 26:40-26:42
+    Visibility: public -/
+def io.selector_requests.SelectorRequests.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : io.selector_requests.SelectorRequests) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::io::selector_requests::{impl core::cmp::Eq for fraktor_actor_domain::io::selector_requests::SelectorRequests}]
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 26:40-26:42 -/
+@[reducible]
+def io.selector_requests.SelectorRequests.Insts.CoreCmpEq : core.cmp.Eq
+  io.selector_requests.SelectorRequests := {
+  partialEqInst :=
+    io.selector_requests.SelectorRequests.Insts.CoreCmpPartialEqSelectorRequests
+  assert_fields_are_eq :=
+    io.selector_requests.SelectorRequests.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::io::selector_requests::{fraktor_actor_domain::io::selector_requests::SelectorRequests}::waits]:
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 44:2-50:3
+    Visibility: public -/
+def io.selector_requests.SelectorRequests.waits
+  (self : io.selector_requests.SelectorRequests) :
+  Result io.readiness.Readiness
+  := do
+  match self.connect with
+  | io.connect_wait.ConnectWait.NoConnect =>
+    if self.accept
+    then ok { read := true, write := self.write }
+    else ok { read := self.read, write := self.write }
+  | io.connect_wait.ConnectWait.Unasked => ok { read := false, write := false }
+  | io.connect_wait.ConnectWait.Asked => ok { read := false, write := true }
+
+/-- [fraktor_actor_domain::io::selector_requests::{fraktor_actor_domain::io::selector_requests::SelectorRequests}::answered]:
+    Source: 'crates/actor/domain/src/io/selector_requests.rs', lines 56:2-65:3
+    Visibility: public -/
+def io.selector_requests.SelectorRequests.answered
+  (self : io.selector_requests.SelectorRequests)
+  (ready : io.readiness.Readiness) :
+  Result io.ready_answer.ReadyAnswer
+  := do
+  match self.connect with
+  | io.connect_wait.ConnectWait.NoConnect =>
+    if self.accept
+    then
+      if ready.read
+      then ok io.ready_answer.ReadyAnswer.Accept
+      else
+        let b ← if self.read
+                  then ok ready.read
+                  else ok false
+        if self.write
+        then ok (io.ready_answer.ReadyAnswer.Transfer { ready with read := b })
+        else
+          ok (io.ready_answer.ReadyAnswer.Transfer
+            { read := b, write := false })
+    else
+      let (ready1, b) ←
+        if self.read
+        then ok (ready, ready.read)
+        else ok (ready, false)
+      if self.write
+      then ok (io.ready_answer.ReadyAnswer.Transfer { ready1 with read := b })
+      else
+        ok (io.ready_answer.ReadyAnswer.Transfer { read := b, write := false })
+  | io.connect_wait.ConnectWait.Unasked =>
+    let b ← io.readiness.Readiness.is_any ready
+    if b
+    then ok io.ready_answer.ReadyAnswer.Connect
+    else
+      ok (io.ready_answer.ReadyAnswer.Transfer
+        { read := false, write := false })
+  | io.connect_wait.ConnectWait.Asked =>
+    let b ← io.readiness.Readiness.is_any ready
+    if b
+    then ok io.ready_answer.ReadyAnswer.Connect
+    else
+      ok (io.ready_answer.ReadyAnswer.Transfer
+        { read := false, write := false })
 
 /-- [fraktor_actor_domain::io::socket_buffer_size::socket_buffer_size]:
     Source: 'crates/actor/domain/src/io/socket_buffer_size.rs', lines 25:0-31:1

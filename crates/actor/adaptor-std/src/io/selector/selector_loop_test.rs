@@ -18,16 +18,17 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor_domain::io::Readiness;
 use fraktor_actor_port::io::errors::{IoErrorKind, IoPhase};
 use fraktor_actor_port::io::ids::{ChannelKey, OperationId, SelectorId};
 use fraktor_actor_port::io::options::SocketOptions;
-use fraktor_actor_port::io::requests::{CloseMode, ListenRequest};
+use fraktor_actor_port::io::requests::{CloseMode, Interest, ListenRequest};
 use fraktor_actor_port::io::{IoEvent, IoEventSink};
 use socket2::{Domain, Socket, Type};
 
 use super::SelectorLoop;
 use crate::io::selector::{Registration, SelectorCore, SocketCell};
-use crate::io::sys::{local_address, start_connecting, Readiness, SocketSet};
+use crate::io::sys::{local_address, start_connecting, SocketSet};
 use crate::io::tcp;
 use crate::io::unix_pair_test::{pair, wait_for};
 
@@ -83,6 +84,31 @@ impl IoEventSink for Told {
   fn post(&self, event: IoEvent) {
     self.0.send(event).expect("the test listens");
   }
+}
+
+/// `SelectionHandler.scala:172-180`. What is told of has ended, and the rest goes on.
+#[test]
+fn tells_of_a_write_before_a_read_and_ends_only_what_is_ready() {
+  let (set, waker) = SocketSet::open().expect("an empty group");
+  let (sender, told) = channel();
+  let mut events = SelectorLoop::new(Arc::new(SelectorCore::new(waker)), Box::new(Told(sender)), set);
+  let (key, [first, read, write]) = (KEYS[0], [0, 1, 2].map(OperationId::new));
+  let started = IoEvent::AcceptWouldBlock { key, op: first };
+  let mut registration = Registration::started(SocketCell::new(pair().0), started);
+  (registration.read, registration.write) = (Some(read), Some(write));
+  events.registrations.insert(key, registration);
+
+  events.tell(key, Readiness { read: true, write: false });
+  assert_eq!(told.try_iter().collect::<Vec<_>>(), [IoEvent::Ready { key, op: read, interest: Interest::Read }]);
+  let waits = events.registrations[&key].requests().waits();
+  assert_eq!(waits, Readiness { read: false, write: true }, "the write goes on");
+
+  events.registrations.get_mut(&key).expect("it is open").read = Some(read);
+  events.tell(key, Readiness { read: true, write: true });
+  let ready =
+    [(write, Interest::Write), (read, Interest::Read)].map(|(op, interest)| IoEvent::Ready { key, op, interest });
+  assert_eq!(told.try_iter().collect::<Vec<_>>(), ready);
+  assert!(!events.registrations[&key].requests().waits().is_any(), "both have ended");
 }
 
 /// A connection, and the address of its client. The host refuses a connect to it, and nobody else gets the port.

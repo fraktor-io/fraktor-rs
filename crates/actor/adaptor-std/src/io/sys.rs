@@ -24,7 +24,6 @@ mod kernel_queue;
 mod options;
 #[cfg(not(target_vendor = "apple"))]
 mod poll_set;
-mod readiness;
 mod retrying;
 mod sending;
 #[cfg(all(test, unix))]
@@ -39,7 +38,6 @@ pub(super) use kernel_queue::SocketSet;
 pub(super) use options::{apply_tcp_options, apply_udp_options, close_with_reset};
 #[cfg(not(target_vendor = "apple"))]
 pub(super) use poll_set::SocketSet;
-pub(super) use readiness::Readiness;
 pub(super) use retrying::retried;
 pub(super) use sending::send_bytes;
 pub(super) use wake::wake_up;

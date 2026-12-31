@@ -14,20 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What a socket is waited for, or found ready for.
+//! What a selector does with a socket that is ready.
 
-/// What a socket is waited for, or found ready for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Readiness {
-  /// For a read or an accept.
-  pub read: bool,
-  /// For a write or the end of a connect.
-  pub write: bool,
-}
+use super::Readiness;
 
-impl Readiness {
-  /// Whether there is anything to wait for.
-  pub const fn is_any(self) -> bool {
-    self.read || self.write
-  }
+/// What a selector does with a socket that is ready.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadyAnswer {
+  /// It looks at the connect.
+  Connect,
+  /// It accepts a connection.
+  Accept,
+  /// It ends the write and the read that are set, and tells of the write first. There may be none.
+  Transfer(Readiness),
 }

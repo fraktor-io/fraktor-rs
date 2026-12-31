@@ -1,0 +1,36 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/io/connect_wait.rs",
+    "crates/actor/domain/src/io/readiness.rs",
+    "crates/actor/domain/src/io/ready_answer.rs",
+    "crates/actor/domain/src/io/selector_requests.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/SelectorInterest.lean",
+    "tools/lean/product/SelectorInterest/*"
+  ],
+  "axioms_file": "product/SelectorInterest/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::io::readiness::Readiness::is_any,crate::io::selector_requests::SelectorRequests::waits,crate::io::selector_requests::SelectorRequests::answered",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "SelectorInterest.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/SelectorInterest/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/SelectorInterest/Funs.lean"
+      }
+    ]
+  }
+}

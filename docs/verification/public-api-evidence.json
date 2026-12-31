@@ -10651,6 +10651,26 @@
     ],
     "scope": "The part of the selector port that the selection replay drives with a host of its own: opening a selector, connecting, waiting for an interest, closing a channel, the shutdown, and the events Ready and Closed."
   },
+  "io-selector-requests": {
+    "lean": [
+      "tools/lean/product/SelectorInterest/Proofs.lean#is_any_refines",
+      "tools/lean/product/SelectorInterest/Proofs.lean#waits_refines",
+      "tools/lean/product/SelectorInterest/Proofs.lean#connecting_waits",
+      "tools/lean/product/SelectorInterest/Proofs.lean#connected_waits",
+      "tools/lean/product/SelectorInterest/Proofs.lean#idle_waits_for_nothing",
+      "tools/lean/product/SelectorInterest/Proofs.lean#answered_refines",
+      "tools/lean/product/SelectorInterest/Proofs.lean#ready_within_waits",
+      "tools/lean/product/SelectorInterest/Proofs.lean#waited_for_is_answered",
+      "tools/lean/product/SelectorInterest/Proofs.lean#nothing_ready_answers_nothing"
+    ],
+    "mbt": [
+      "std-io-selector"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/boundary/std_io_selector_boundary.qnt#aRequestWaitsOnlyForNothing"
+    ],
+    "scope": "SelectorRequests for every combination of a connect, an accept, a read and a write, and every readiness: the host is asked for exactly the enabled interests, a connect that goes on lets no other request wait, and a readiness that was waited for is told as SelectionHandler tells it. The std-io-selector MBT runs both decisions in the selector of the operating system."
+  },
   "io-socket-buffer-size": {
     "lean": [
       "tools/lean/product/IoSocketOption/Proofs.lean#buffer_size_refines"

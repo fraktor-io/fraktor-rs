@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+use fraktor_actor_domain::io::{Readiness, ReadyAnswer};
 use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
 use fraktor_actor_port::io::ids::{AcceptedId, ChannelKey, OperationId};
 use fraktor_actor_port::io::requests::{AcceptMode, CloseMode, Interest};
@@ -31,7 +32,7 @@ use fraktor_actor_port::io::{IoEvent, IoEventSink};
 
 use super::command::Command;
 use super::{Connecting, Registration, SelectorCore};
-use crate::io::sys::{io_error, is_connected, local_address, retried, start_connecting, Readiness, SocketSet};
+use crate::io::sys::{io_error, is_connected, local_address, retried, start_connecting, SocketSet};
 use crate::io::tcp::{self, StdAcceptedStream};
 
 #[cfg(all(test, unix))]
@@ -101,7 +102,7 @@ impl SelectorLoop {
   fn ask(&mut self, key: ChannelKey) {
     if let Some(registration) = self.registrations.get(&key) {
       if let Some(socket) = registration.socket.lock().as_ref() {
-        self.set.ask(key, socket, registration.waits());
+        self.set.ask(key, socket, registration.requests().waits());
       }
     }
   }
@@ -120,18 +121,22 @@ impl SelectorLoop {
   }
 
   fn tell(&mut self, key: ChannelKey, ready: Readiness) {
-    let Some(registration) = self.registrations.get_mut(&key).filter(|_| ready.is_any()) else {
+    let Some(registration) = self.registrations.get_mut(&key) else {
       return;
     };
-    if registration.connecting.is_some() {
-      return self.finish_connect(key);
-    }
-    if let Some(op) = registration.accept.take_if(|_| ready.read) {
-      return self.accept(key, op, AcceptMode::Wait);
-    }
+    let told = match registration.requests().answered(ready) {
+      | ReadyAnswer::Connect => return self.finish_connect(key),
+      | ReadyAnswer::Accept => {
+        if let Some(op) = registration.accept.take() {
+          self.accept(key, op, AcceptMode::Wait);
+        }
+        return;
+      },
+      | ReadyAnswer::Transfer(told) => told,
+    };
     // Pekko tells of a write before a read (`SelectionHandler.scala:172-177`).
-    let write = registration.write.take_if(|_| ready.write);
-    let read = registration.read.take_if(|_| ready.read);
+    let write = registration.write.take_if(|_| told.write);
+    let read = registration.read.take_if(|_| told.read);
     if let Some(op) = write {
       self.post(IoEvent::Ready { key, op, interest: Interest::Write });
     }

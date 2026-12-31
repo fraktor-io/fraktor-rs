@@ -20,10 +20,11 @@
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
+use fraktor_actor_domain::io::Readiness;
 use fraktor_actor_port::io::ids::{ChannelKey, SelectorId};
 use socket2::Socket;
 
-use super::sys::{Readiness, SocketSet};
+use super::sys::SocketSet;
 use crate::tests::dilated;
 
 /// Two connected sockets that are not of the Internet and do not block.

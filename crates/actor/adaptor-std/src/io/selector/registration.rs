@@ -18,12 +18,16 @@
 
 use std::net::SocketAddr;
 
+use fraktor_actor_domain::io::{ConnectWait, SelectorRequests};
 use fraktor_actor_port::io::ids::OperationId;
 use fraktor_actor_port::io::options::SocketOptions;
 use fraktor_actor_port::io::IoEvent;
 
 use super::{Connecting, SocketCell};
-use crate::io::sys::Readiness;
+
+#[cfg(all(test, unix))]
+#[path = "registration_test.rs"]
+mod tests;
 
 /// A socket at its selector, with the requests that have not ended.
 pub struct Registration {
@@ -50,12 +54,13 @@ impl Registration {
     Self { socket, started: None, connecting, accept: None, accepted: 0, read: None, write: None }
   }
 
-  /// What the operating system is asked to wait for. A socket without a request is left out of the wait,
-  /// because a closed peer would end each wait at once.
-  pub fn waits(&self) -> Readiness {
-    match &self.connecting {
-      | Some(connecting) => Readiness { read: false, write: connecting.op.is_some() },
-      | None => Readiness { read: self.accept.or(self.read).is_some(), write: self.write.is_some() },
-    }
+  /// The requests, by which the selector decides what it waits for and what a ready socket ends.
+  pub const fn requests(&self) -> SelectorRequests {
+    let connect = match &self.connecting {
+      | None => ConnectWait::NoConnect,
+      | Some(Connecting { op: None, .. }) => ConnectWait::Unasked,
+      | Some(Connecting { op: Some(_), .. }) => ConnectWait::Asked,
+    };
+    SelectorRequests { connect, accept: self.accept.is_some(), read: self.read.is_some(), write: self.write.is_some() }
   }
 }
