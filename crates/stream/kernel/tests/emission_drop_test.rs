@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! How the elements that an emission has not pushed yet are dropped (#3885).
+//! How an emission drops what it has not pushed yet (#3885).
 //!
 //! Not a port of a Pekko case, because Pekko has no destructors: it lets go of an `Emitting` handler and its
 //! iterator without another call (`GraphStage.scala:1266-1270,1278-1382`). A second destructor that panics while
@@ -48,8 +48,8 @@ const EVENTS: usize = 100;
 const CHILD: &str = "FRAKTOR_TEST_EMISSION_DROP_CHILD";
 
 type Outcome = Result<(), StreamError>;
-type Suspend = fn(&mut StageContext<'_>, [Bomb; 5], Bomb) -> Outcome;
-type Emit = Box<dyn FnOnce(&mut StageContext<'_>) -> Outcome>;
+type Suspend = fn(&mut StageContext<'_>, &dyn Fn() -> Bomb) -> Outcome;
+type Counted = Box<dyn ExactSizeIterator<Item = String> + Send>;
 
 /// Runs `case` of the test `name` in another process, which must not abort.
 fn survives(name: &str, case: impl FnOnce()) {
@@ -163,27 +163,32 @@ fn holding(bomb: Bomb) -> impl FnOnce(&mut StageContext<'_>) -> Outcome + Send {
   }
 }
 
-/// The bombs in each of [`SUSPENSIONS`].
-const BOMBS: usize = 6;
-/// Ways to suspend one emission.
-const SUSPENSIONS: [Suspend; 5] = [
-  |cx, elements, then| cx.emit_multiple_and_then(OUT, elements, holding(then)),
-  |cx, elements, then| cx.emit_multiple_and_then(OUT, Vec::from(elements), holding(then)),
-  |cx, elements, then| cx.emit_multiple_spliterator(OUT, Vec::from(elements), holding(then)),
-  |cx, elements, then| emit(cx, elements.into_iter().chain([then])),
-  |cx, elements, then| emit(cx, Vec::from(elements).into_iter().rev().chain(Some(then))),
+/// Five elements of a lazy iterator with a known length, which counts in `calls` how many it has created.
+fn counted(calls: &Arc<AtomicUsize>) -> Counted {
+  let calls = calls.clone();
+  Box::new(vec!["element"; 5].into_iter().map(move |element| {
+    calls.fetch_add(1, Ordering::SeqCst);
+    element.to_string()
+  }))
+}
+
+/// Ways to suspend one emission, each with the bombs in it. An iterator is dropped as a whole, so no more than one of
+/// them waits in it.
+const SUSPENSIONS: [(Suspend, usize); 3] = [
+  (|cx, bomb| cx.emit_multiple_and_then(OUT, [bomb(), bomb()], holding(bomb())), 3),
+  (|cx, bomb| cx.emit_multiple_and_then(OUT, vec![bomb(), bomb()], holding(bomb())), 3),
+  (|cx, bomb| cx.emit_multiple_spliterator(OUT, vec![bomb()], holding(bomb())), 2),
 ];
 
 fn every_element_goes(name: &str, end: fn(Line)) {
   survives(name, || {
-    for suspend in SUSPENSIONS {
+    for (suspend, bombs) in SUSPENSIONS {
       let mut line = Line::new();
       let drops = line.drops.clone();
-      let (elements, then) = (line.bombs(), line.bomb());
-      line.source(|cx| suspend(cx, elements, then));
+      line.source(|cx| suspend(cx, &|| Bomb(drops.clone())));
       assert_eq!(line.drops(), 0, "the emission waits");
       end(line);
-      assert_eq!(drops.load(Ordering::SeqCst), BOMBS);
+      assert_eq!(drops.load(Ordering::SeqCst), bombs);
     }
   });
 }
@@ -237,14 +242,14 @@ fn every_element_of_one_emission_goes_when_the_stage_fails() {
 #[test]
 fn every_element_goes_when_the_outlet_is_closed() {
   survives("every_element_goes_when_the_outlet_is_closed", || {
-    for suspend in SUSPENSIONS {
+    for (suspend, bombs) in SUSPENSIONS {
       let mut line = Line::new();
-      let (elements, then) = (line.bombs(), line.bomb());
+      let drops = line.drops.clone();
       line.source(|cx| {
         cx.complete(OUT);
-        suspend(cx, elements, then)
+        suspend(cx, &|| Bomb(drops.clone()))
       });
-      assert_eq!(line.drops(), BOMBS);
+      assert_eq!(line.drops(), bombs);
     }
   });
 }
@@ -253,17 +258,17 @@ fn every_element_goes_when_the_outlet_is_closed() {
 #[test]
 fn every_element_goes_when_the_downstream_has_cancelled() {
   survives("every_element_goes_when_the_downstream_has_cancelled", || {
-    for suspend in SUSPENSIONS {
+    for (suspend, bombs) in SUSPENSIONS {
       let mut line = Line::new();
       line.pull();
       line.graph.with_stage_context(SINK, |cx| cx.cancel(IN, None)).expect("the sink runs");
-      let (elements, then) = (line.bombs(), line.bomb());
+      let drops = line.drops.clone();
       line.source(|cx| {
         assert!(cx.is_available_out(OUT), "the source has not heard of the cancellation");
-        suspend(cx, elements, then)
+        suspend(cx, &|| Bomb(drops.clone()))
       });
       line.graph.finish();
-      assert_eq!(line.drops(), BOMBS);
+      assert_eq!(line.drops(), bombs);
     }
   });
 }
@@ -273,15 +278,15 @@ fn every_element_goes_when_the_downstream_has_cancelled() {
 fn every_element_goes_when_the_iterator_panics() {
   survives("every_element_goes_when_the_iterator_panics", || {
     let mut line = Line::new();
-    let [first, second, third, then] = line.bombs();
-    let elements = vec![Some(first), None, Some(second), Some(third)];
+    let [first, second, then] = line.bombs();
+    let elements = vec![Some(first), None, Some(second)];
     let elements = elements.into_iter().map(|element| element.expect("no element"));
     line.source(|cx| cx.emit_multiple_and_then(OUT, elements, holding(then)));
     line.pull();
     assert!(line.graph.port_state(0).out_closed, "the panic failed the stage");
-    assert_eq!(line.drops(), 3, "the first element is in the connection");
+    assert_eq!(line.drops(), 2, "the first element is in the connection");
     line.graph.finish();
-    assert_eq!(line.drops(), 4);
+    assert_eq!(line.drops(), 3);
   });
 }
 
@@ -290,14 +295,14 @@ fn every_element_goes_when_the_iterator_panics() {
 fn every_waiting_emission_goes_when_and_then_panics() {
   survives("every_waiting_emission_goes_when_and_then_panics", || {
     let mut line = Line::new();
-    let elements: [Bomb; 3] = line.bombs();
+    let elements: [Bomb; 2] = line.bombs();
     line.source(|cx| {
       cx.emit_and_then(OUT, 1_u32, |_| panic!("the user function"))?;
       emit(cx, elements)
     });
     line.pull();
     assert!(line.graph.port_state(0).out_closed, "the panic failed the stage");
-    assert_eq!(line.drops(), 3);
+    assert_eq!(line.drops(), 2);
   });
 }
 
@@ -307,7 +312,7 @@ fn every_element_goes_when_an_emission_replaces_others() {
   survives("every_element_goes_when_an_emission_replaces_others", || {
     let mut line = Line::new();
     let [second, third] = line.bombs();
-    let added: [Bomb; 3] = line.bombs();
+    let added: [Bomb; 2] = line.bombs();
     line.source(|cx| {
       let emits_three = |cx: &mut StageContext<'_>| {
         cx.emit(OUT, 2_u32).map_err(StreamError::from_protocol)?;
@@ -321,7 +326,7 @@ fn every_element_goes_when_an_emission_replaces_others() {
     assert_eq!(line.drops(), 0);
     line.source(|cx| emit(cx, added));
     line.graph.finish();
-    assert_eq!(line.drops(), 5);
+    assert_eq!(line.drops(), 4);
   });
 }
 
@@ -331,11 +336,11 @@ fn every_element_goes_when_an_emission_replaces_others() {
 fn the_error_of_a_stage_goes_behind_its_elements() {
   survives("the_error_of_a_stage_goes_behind_its_elements", || {
     let mut line = Line::new();
-    let (elements, error): ([Bomb; 3], _) = (line.bombs(), StreamError::from_error(line.bomb()));
+    let (elements, error): ([Bomb; 2], _) = (line.bombs(), StreamError::from_error(line.bomb()));
     line.source(|cx| emit(cx, elements));
     line.graph.with_stage_context(SINK, |cx| cx.cancel(IN, None)).expect("the sink runs");
     line.source(|_| Err(error));
-    assert_eq!(line.drops(), 4);
+    assert_eq!(line.drops(), 3);
     assert_eq!(line.graph.stage(SOURCE).post_stop_count(), 1, "the stage does not keep going");
   });
 }
@@ -386,40 +391,68 @@ fn a_failure_reaches_the_handler_behind_a_reading() {
   });
 }
 
-/// What `next` creates is not pending, so the end of the graph waits for none of it.
+/// Pekko never advances the iterator of an emission that ends early (`GraphStage.scala:1192-1203,1266-1270`). The
+/// functions of a lazy one see no element that nobody asked for.
 #[test]
-fn an_iterator_that_creates_its_elements_does_not_keep_the_graph_from_finishing() {
-  let calls = Arc::new(AtomicUsize::new(0));
-  let count = |calls: &Arc<AtomicUsize>| {
-    let (calls, element) = (calls.clone(), String::from("element"));
-    move || {
-      calls.fetch_add(1, Ordering::SeqCst);
-      element.clone()
-    }
-  };
-  let (endless, finite) = (count(&calls), count(&calls));
-  let emissions: [Emit; 2] = [
-    Box::new(|cx| cx.emit_multiple(OUT, iter::repeat_with(endless)).map_err(StreamError::from_protocol)),
-    Box::new(|cx| cx.emit_multiple(OUT, (0..u64::MAX).map(move |_| finite())).map_err(StreamError::from_protocol)),
+fn an_abandoned_iterator_is_not_asked_for_more_elements() {
+  let suspensions: [fn(&mut StageContext<'_>, Counted) -> Outcome; 3] = [
+    |cx, elements| cx.emit_multiple(OUT, elements).map_err(StreamError::from_protocol),
+    |cx, elements| cx.emit_multiple_and_then(OUT, elements, |_| Ok(())),
+    |cx, elements| cx.emit_multiple_spliterator(OUT, elements, |_| Ok(())),
   ];
-  for (emission, most) in emissions.into_iter().zip([1, 100_000]) {
-    let mut line = Line::new();
-    calls.store(0, Ordering::SeqCst);
-    line.source(emission);
-    line.graph.finish();
-    let calls = calls.load(Ordering::SeqCst);
-    assert!(calls <= most, "{calls} elements were created");
+  let ends: [fn(Line); 5] = [
+    |mut line| line.graph.finish(),
+    drop,
+    |mut line| line.source(|_| Err(StreamError::from_message("failed"))),
+    |mut line| {
+      line.source(|cx| {
+        cx.abort_emitting(OUT);
+        Ok(())
+      });
+    },
+    |mut line| {
+      line.source(|cx| {
+        cx.fail(OUT, StreamError::from_message("failed"));
+        Ok(())
+      });
+    },
+  ];
+  for suspend in suspensions {
+    for end in ends {
+      for pulls in 0..3 {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut line = Line::new();
+        line.source(|cx| suspend(cx, counted(&calls)));
+        for _ in 0..pulls {
+          line.pull();
+        }
+        let asked = calls.load(Ordering::SeqCst);
+        assert!(asked <= pulls + 1, "at most one element waits for the next pull");
+        end(line);
+        assert_eq!(calls.load(Ordering::SeqCst), asked, "the end of the emission asked for elements");
+      }
+    }
   }
 }
 
-/// Pekko does not ask an iterator again behind the end of its stage. A panic of that call is no failure of the stage.
+/// An emission on a closed outlet is over at once.
 #[test]
-fn an_iterator_that_panics_behind_the_end_does_not_fail_the_stage() {
+fn a_closed_outlet_does_not_ask_the_iterator_for_the_rest() {
+  let calls = Arc::new(AtomicUsize::new(0));
   let mut line = Line::new();
-  let elements = vec![Some(String::from("first")), None, None];
-  let elements = elements.into_iter().map(|element| element.expect("no element"));
+  line.source(|cx| {
+    cx.complete(OUT);
+    cx.emit_multiple(OUT, counted(&calls)).map_err(StreamError::from_protocol)
+  });
+  assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+/// An endless iterator does not keep the graph from finishing.
+#[test]
+fn an_endless_iterator_goes_with_a_finished_graph() {
+  let mut line = Line::new();
+  let elements = iter::repeat(String::from("element"));
   line.source(|cx| cx.emit_multiple(OUT, elements).map_err(StreamError::from_protocol));
   line.graph.finish();
   assert_eq!(line.graph.stage(SOURCE).post_stop_count(), 1);
-  assert!(!line.graph.stage(SOURCE).post_stop_error_seen());
 }
