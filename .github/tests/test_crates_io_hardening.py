@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
@@ -21,6 +23,7 @@ from release_test_support import (
     PUBLISHED_CRATES,
     REPOSITORY,
     CratesStub,
+    crates_io_http,
     load_crates_io,
     workspace_metadata,
 )
@@ -125,7 +128,7 @@ class HardeningRegressionTest(unittest.TestCase):
 
     def test_retry_after_http_date_is_parsed(self):
         now = datetime(2026, 12, 14, 12, 0, 0, tzinfo=UTC)
-        delay = crates.parse_retry_after({"Retry-After": "Mon, 14 Dec 2026 12:00:45 GMT"}, now=now)
+        delay = crates_io_http.parse_retry_after({"Retry-After": "Mon, 14 Dec 2026 12:00:45 GMT"}, now=now)
         self.assertEqual(delay, 45.0)
 
     def test_record_manifest_rejects_workspace_version_skew(self):
@@ -462,17 +465,15 @@ class HardeningRegressionTest(unittest.TestCase):
 
             def read(self, _n=-1):
                 self.read_called = True
-                raise crates.http_client.IncompleteRead(b"ab", 3)
+                raise crates_io_http.http_client.IncompleteRead(b"ab", 3)
 
             def close(self):
                 self.closed = True
 
         body_fp = TruncatedBody()
-        err = crates.urllib.error.HTTPError(
-            "http://127.0.0.1/x", 429, "Too Many Requests", {"Retry-After": "120"}, body_fp
-        )
-        with mock.patch.object(crates.urllib.request, "urlopen", side_effect=err):
-            resp = crates.http("http://127.0.0.1/x", crates.Deadline(10.0))
+        err = urllib.error.HTTPError("http://127.0.0.1/x", 429, "Too Many Requests", {"Retry-After": "120"}, body_fp)
+        with mock.patch.object(urllib.request, "urlopen", side_effect=err):
+            resp = crates_io_http.http("http://127.0.0.1/x", crates.Deadline(10.0))
         self.assertTrue(body_fp.read_called)
         self.assertEqual(resp.code, 429)
         self.assertEqual(resp.retry_after, 120.0)
