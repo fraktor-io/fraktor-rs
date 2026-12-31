@@ -21,7 +21,7 @@ use core::fmt;
 
 use fraktor_stream_domain::graph_ops::PortName;
 
-use super::{MatValue, SinkModule, SourceModule};
+use super::{IslandTag, MatValue, SinkModule, SourceModule};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -79,8 +79,8 @@ pub enum TraversalStep {
   PushAttributes(Attributes),
   /// Pop the most recent attribute scope.
   PopAttributes,
-  /// Enter an asynchronous execution island.
-  EnterIsland(u32),
+  /// Enter an execution island, which is materialized as its tag says (`TraversalBuilder.scala:198`).
+  EnterIsland(IslandTag),
   /// Exit the current asynchronous execution island.
   ExitIsland,
 }
@@ -112,7 +112,7 @@ impl fmt::Debug for TraversalStep {
       | Self::Compose { reverse, .. } => f.debug_struct("Compose").field("reverse", reverse).finish(),
       | Self::PushAttributes(attrs) => f.debug_tuple("PushAttributes").field(attrs).finish(),
       | Self::PopAttributes => f.write_str("PopAttributes"),
-      | Self::EnterIsland(id) => f.debug_tuple("EnterIsland").field(id).finish(),
+      | Self::EnterIsland(tag) => f.debug_tuple("EnterIsland").field(tag).finish(),
       | Self::ExitIsland => f.write_str("ExitIsland"),
     }
   }

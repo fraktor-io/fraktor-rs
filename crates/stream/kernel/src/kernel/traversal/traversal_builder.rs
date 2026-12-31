@@ -20,10 +20,13 @@ use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_stream_domain::{graph_ops::PortName, traversal::KeepKind};
 
-use super::{MatValue, SinkModule, SourceModule, Traversal, TraversalBuilderError, TraversalStep};
+use super::{IslandTag, MatValue, SinkModule, SourceModule, Traversal, TraversalBuilderError, TraversalStep};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
+  graph_ops::{GraphFragment, StageRef},
+  operators::value_presented::{SingleSource, ValuePresentedSource},
+  shape::Outlet,
   stage::{CreateContext, StageLogic},
   sync::Arc,
 };
@@ -41,7 +44,9 @@ pub struct TraversalBuilder {
   is_complete: bool,
   linear_default_offset: isize,
   rewired_first_to: bool,
-  next_island_id: u32,
+  /// The attributes and the island around all of `steps`, which become steps themselves once another module follows.
+  attributes: Option<Attributes>,
+  island_tag: Option<IslandTag>,
   in_slots: usize,
   out_slots: usize,
 }
@@ -57,7 +62,8 @@ impl TraversalBuilder {
       is_complete: false,
       linear_default_offset: -1,
       rewired_first_to: false,
-      next_island_id: 1,
+      attributes: None,
+      island_tag: None,
       in_slots: 0,
       out_slots: 0,
     }
@@ -145,6 +151,7 @@ impl TraversalBuilder {
       + Sync
       + 'static,
   ) {
+    self.close_scope();
     self.in_slots += inlets;
     self.out_slots += outlets;
     let boxed: Box<AtomicFactoryFn> = Box::new(factory);
@@ -262,42 +269,42 @@ impl TraversalBuilder {
     self.steps.push(TraversalStep::transform(transform));
   }
 
-  /// Wraps the current steps with `PushAttributes`/`PopAttributes` and, when
-  /// `attributes.is_async()` is `true`, nests `EnterIsland`/`ExitIsland` inside them
-  /// (`TraversalBuilder.scala:478-481,856-869`).
-  pub fn set_attributes(&mut self, attributes: Attributes) {
-    let is_async = attributes.is_async();
-    let mut wrapped = Vec::with_capacity(self.steps.len() + if is_async { 4 } else { 2 });
-    wrapped.push(TraversalStep::PushAttributes(attributes));
-    if is_async {
-      let island_id = self.next_island_id;
-      self.next_island_id = self.next_island_id.saturating_add(1);
-      wrapped.push(TraversalStep::EnterIsland(island_id));
-    }
-    wrapped.append(&mut self.steps);
-    if is_async {
-      wrapped.push(TraversalStep::ExitIsland);
-    }
-    wrapped.push(TraversalStep::PopAttributes);
-    self.steps = wrapped;
+  /// Puts everything built so far into an island of its own, unless it has one already: the first tag stays
+  /// (`TraversalBuilder.scala:605-609,1189-1194,1419-1425`).
+  ///
+  /// The island does not hold modules that are added later, as in `LinearTraversalBuilder.append`
+  /// (`TraversalBuilder.scala:1118`).
+  pub fn make_island(&mut self, tag: IslandTag) {
+    self.island_tag.get_or_insert(tag);
   }
 
-  /// Imports another builder's steps into this builder, remapping any `EnterIsland` IDs
-  /// so imported async islands never collide with existing island IDs, and shifting its wires behind
-  /// the ports that this builder visits before.
-  pub fn import_steps(&mut self, mut other: Self) {
-    let offset = self.next_island_id.saturating_sub(1);
-    let mut max_id = self.next_island_id.saturating_sub(1);
-    for step in &mut other.steps {
-      if let TraversalStep::EnterIsland(island_id) = step {
-        let remapped = island_id.saturating_add(offset);
-        *island_id = remapped;
-        if remapped > max_id {
-          max_id = remapped;
-        }
-      }
+  /// Gives everything built so far `attributes` in place of the ones that it had, and an island if they ask for
+  /// one ([`Attributes::is_async`]). An island stays when the attributes that asked for it are replaced
+  /// (`TraversalBuilder.scala:478-481,853-869`).
+  pub fn set_attributes(&mut self, attributes: Attributes) {
+    if attributes.is_async() {
+      self.make_island(IslandTag::GRAPH_STAGE);
     }
-    self.next_island_id = max_id.saturating_add(1);
+    self.attributes = Some(attributes);
+  }
+
+  /// Turns the attributes and the island around the current steps into steps, the attributes outside.
+  fn close_scope(&mut self) {
+    if let Some(tag) = self.island_tag.take() {
+      self.steps.insert(0, TraversalStep::EnterIsland(tag));
+      self.steps.push(TraversalStep::ExitIsland);
+    }
+    if let Some(attributes) = self.attributes.take() {
+      self.steps.insert(0, TraversalStep::PushAttributes(attributes));
+      self.steps.push(TraversalStep::PopAttributes);
+    }
+  }
+
+  /// Imports the steps of another builder into this builder, and shifts its wires behind the ports that this
+  /// builder visits before.
+  pub fn import_steps(&mut self, mut other: Self) {
+    self.close_scope();
+    other.close_scope();
     self.steps.append(&mut other.steps);
     self.wires.extend(other.wires.iter().map(|&(out, input)| (out + self.out_slots, input + self.in_slots)));
     self.in_slots += other.in_slots;
@@ -364,6 +371,47 @@ impl TraversalBuilder {
     if !self.is_complete {
       return Err(StreamError::from_error(TraversalBuilderError::Incomplete));
     }
-    Ok(Traversal::new(self.steps.clone(), self.wires.clone(), self.linear_default_offset, self.rewired_first_to))
+    let mut whole = self.clone();
+    whole.close_scope();
+    Ok(Traversal::new(whole.steps, whole.wires, self.linear_default_offset, self.rewired_first_to))
+  }
+
+  /// Returns whether `graph` is `Source.empty` itself, and not a source that is made from it
+  /// (`TraversalBuilder.scala:438-443`).
+  #[must_use]
+  pub const fn is_empty_source<T, M>(graph: &GraphFragment<Outlet<T>, M>) -> bool {
+    graph.is_empty_source()
+  }
+
+  /// Returns the stage of a source that is a [`SingleSource`] and nothing else
+  /// (`TraversalBuilder.scala:359-389`).
+  ///
+  /// It is found behind other attributes. It is not found if they ask for an island, with another materialized
+  /// value, or in a source with more stages.
+  #[must_use]
+  pub fn get_single_source<T: 'static, M: Send + 'static>(
+    graph: &GraphFragment<Outlet<T>, M>,
+  ) -> Option<StageRef<SingleSource<T>>> {
+    Self::bare_stage(graph)
+  }
+
+  /// Returns the stage of a source that shows its elements, under the conditions of
+  /// [`get_single_source`](Self::get_single_source) (`TraversalBuilder.scala:391-433`).
+  #[must_use]
+  pub fn get_value_presented_source<T: 'static, M: Send + 'static>(
+    graph: &GraphFragment<Outlet<T>, M>,
+  ) -> Option<ValuePresentedSource<T>> {
+    Self::bare_stage(graph)
+      .map(ValuePresentedSource::Single)
+      .or_else(|| Self::bare_stage(graph).map(ValuePresentedSource::Iterable))
+      .or_else(|| Self::bare_stage(graph).map(ValuePresentedSource::Empty))
+      .or_else(|| Self::bare_stage(graph).map(ValuePresentedSource::Failed))
+  }
+
+  fn bare_stage<G: 'static, T: 'static, M: Send + 'static>(graph: &GraphFragment<Outlet<T>, M>) -> Option<StageRef<G>> {
+    if graph.attributes().is_async() {
+      return None;
+    }
+    graph.bare_stage()
   }
 }

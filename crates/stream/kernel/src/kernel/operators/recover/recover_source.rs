@@ -132,7 +132,14 @@ impl<T: Send + 'static> RecoverSource<T> {
     if elements.len() == 1 {
       return Self::single(elements.remove(0));
     }
-    let elements = Arc::new(elements);
+    Self::from_shared(Arc::new(elements))
+  }
+
+  /// The iterable source of [`from_vec`](Self::from_vec) with elements that others keep too.
+  pub(crate) fn from_shared(elements: Arc<Vec<T>>) -> Self
+  where
+    T: Clone + Sync,
+  {
     let boxed: BoxedElementIterFactory<T> = Box::new(move || {
       let elements = elements.clone();
       Box::new((0..elements.len()).map(move |index| elements[index].clone()))

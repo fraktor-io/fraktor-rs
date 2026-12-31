@@ -22,7 +22,7 @@ use core::{any::Any, mem};
 use fraktor_stream_domain::graph_ops::GraphWiringError;
 
 use super::{GraphDsl, GraphStage, Mat, PartialGraph, StageRef};
-use crate::kernel::{attributes::Attributes, shape::Shape, sync::Arc};
+use crate::kernel::{attributes::Attributes, shape::Shape, sync::Arc, traversal::IslandTag};
 
 #[cfg(test)]
 #[path = "graph_fragment_test.rs"]
@@ -38,12 +38,12 @@ pub struct GraphFragment<S, M> {
   instance: Arc<()>,
   /// Creates the materialized value of the identity flow. Only `BidiFlow::identity` sets it.
   identity: Option<fn() -> M>,
-  /// Whether this is the graph of `Source.empty`. Only `Source::empty` sets it.
+  /// Whether this is the graph of `Source.empty`. Only `EmptySource::graph` sets it.
   empty_source: bool,
   /// Whether this fragment is a bare `TypePreservingFanOut` stage (`TypePreservingFanOut.scala:44`).
   type_preserving_fan_out: bool,
   /// The [`StageRef`] of [`from_stage`](Self::from_stage), as long as this fragment holds that stage and nothing
-  /// else. Attributes around the stage leave it here.
+  /// else. Attributes and an island around the stage leave it here.
   stage: Option<Arc<dyn Any + Send + Sync>>,
 }
 
@@ -159,11 +159,11 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
   pub fn from_stage<G: GraphStage<Shape = S, Mat = M>>(stage: impl Into<StageRef<G>>) -> Self {
     let stage_ref = stage.into();
     let initial = stage_ref.initial_attributes();
-    let stage: Box<dyn Any + Send + Sync> = Box::new(stage_ref.clone());
     let type_preserving_fan_out = stage_ref.is_type_preserving_fan_out();
-    let fragment =
-      Self::new(move |builder| Ok(builder.add_mat_raw::<G>(stage_ref, Attributes::none()))).with_attributes(initial);
-    Self { type_preserving_fan_out, stage: Some(Arc::from(stage)), ..fragment }
+    let stage: Box<dyn Any + Send + Sync> = Box::new(stage_ref.clone());
+    let graph = Self::new(move |builder| Ok(builder.add_mat_raw::<G>(stage_ref, Attributes::none())));
+    let graph = Self { stage: Some(Arc::from(stage)), ..graph }.with_attributes(initial);
+    Self { type_preserving_fan_out, ..graph }
   }
 
   /// Embeds this fragment into `builder` with no additional inherited attributes.
@@ -196,10 +196,28 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
     &self.attributes
   }
 
-  /// Replaces this fragment's attributes.
+  /// Replaces this fragment's attributes. An island that they asked for stays (`TraversalBuilder.scala:478-481`).
   #[must_use]
   pub fn with_attributes(self, attributes: Attributes) -> Self {
-    Self { stage: self.stage, ..Self::from_parts(attributes, self.partial) }
+    let island = attributes.is_async().then_some(IslandTag::GRAPH_STAGE);
+    self.decorated(attributes, island)
+  }
+
+  /// Puts this fragment into an island of its own, unless it has one already: the first `tag` stays
+  /// (`TraversalBuilder.makeIsland`, `TraversalBuilder.scala:549-552`).
+  #[must_use]
+  pub fn make_island(mut self, tag: IslandTag) -> Self {
+    let attributes = mem::take(&mut self.attributes);
+    self.decorated(attributes, Some(tag))
+  }
+
+  /// This fragment as another one, with `attributes` and in the `island`.
+  fn decorated(self, attributes: Attributes, island: Option<IslandTag>) -> Self {
+    let mut partial = self.partial;
+    if let (Ok(graph), Some(tag)) = (&mut partial, island) {
+      graph.traversal.make_island(tag);
+    }
+    Self { stage: self.stage, ..Self::from_parts(attributes, partial) }
   }
 
   /// Appends attributes to this fragment.

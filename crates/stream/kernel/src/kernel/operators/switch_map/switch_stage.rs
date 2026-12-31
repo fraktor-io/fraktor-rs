@@ -27,7 +27,7 @@ use crate::kernel::{
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   substream::sink::{SubSink, SubSinkInlet, SubSinkInletHandler},
-  traversal::NotUsed,
+  traversal::{NotUsed, TraversalBuilder},
 };
 
 const IN: InletId = InletId::new(0);
@@ -155,7 +155,7 @@ impl<T: Send + 'static, M: Send + 'static> InHandler for Input<T, M> {
       Ok(())
     })?;
     // The one value `Source.empty` is ignored (`Switch.scala:90-91`).
-    if !source.graph().is_empty_source() {
+    if !TraversalBuilder::is_empty_source(source.graph()) {
       self.switch_to(cx, source)?;
     }
     if !cx.has_been_pulled(IN) && !cx.is_closed_in(IN) {
