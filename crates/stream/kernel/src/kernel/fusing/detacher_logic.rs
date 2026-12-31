@@ -101,13 +101,9 @@ impl<T: Send + 'static> OutHandler for DetacherOutHandler<T> {
       ctx.push(self.outlet, elem).map_err(|err| StreamError::from_message(format!("detacher push error: {err:?}")))?;
       if upstream_finished {
         ctx.complete_stage();
-      } else if !ctx.has_been_pulled(self.inlet) {
+      } else {
         ctx.pull(self.inlet).map_err(|err| StreamError::from_message(format!("detacher pull error: {err:?}")))?;
       }
-    } else if upstream_finished {
-      ctx.complete_stage();
-    } else if !ctx.has_been_pulled(self.inlet) {
-      ctx.pull(self.inlet).map_err(|err| StreamError::from_message(format!("detacher pull error: {err:?}")))?;
     }
     Ok(())
   }
