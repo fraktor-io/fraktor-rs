@@ -135,12 +135,32 @@ pub fn a_system_message_comes_while_the_actor_starts() {
     thread::spawn(move || send_suspend(&mailbox))
   };
 
-  Mailbox::point_and_enqueue_create(&mailbox);
-  let started = ManualExecutor::pop(&executor).map(CountedTask::into_task);
-  if let Some(ManualTask::Run(run)) = started {
-    run_until_idle(Some(run));
-  }
+  Mailbox::point_and_enqueue_create(&mailbox, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
+  while run_next(&executor) {}
   run_until_idle(sender.join().expect("the sender"));
+
+  assert_both_handled(&mailbox);
+}
+
+/// The same with a thread of the executor, which may have ended the first run before the
+/// parent counts the actor as started (#3873). A sender that comes between the two leaves
+/// its message to the parent, which looks again behind the start.
+pub fn a_first_run_ends_while_the_actor_starts() {
+  let executor = Arc::new(ManualExecutor::new(0, None, &LoomLockFactory));
+  let mailbox = mailbox(Arc::downgrade(&executor), true);
+  let first_run = {
+    let executor = Arc::clone(&executor);
+    thread::spawn(move || run_next(&executor))
+  };
+  let sender = {
+    let mailbox = Arc::clone(&mailbox);
+    thread::spawn(move || run_until_idle(send_suspend(&mailbox)))
+  };
+
+  Mailbox::point_and_enqueue_create(&mailbox, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
+  first_run.join().expect("the thread of the executor");
+  sender.join().expect("the sender");
+  while run_next(&executor) {}
 
   assert_both_handled(&mailbox);
 }
@@ -211,6 +231,17 @@ fn mailbox(executor: Weak<ManualExecutor<Recorder>>, deferred: bool) -> Arc<Mail
   assert!(!mailbox.is_closed() && mailbox.is_started() != deferred);
   assert!(!mailbox.has_messages() && !mailbox.has_system_messages(), "nothing waits yet");
   Arc::new(mailbox)
+}
+
+/// Runs the mailbox that waits first, and returns whether one did.
+fn run_next(executor: &Arc<ManualExecutor<Recorder>>) -> bool {
+  match ManualExecutor::pop(executor).map(CountedTask::into_task) {
+    | Some(ManualTask::Run(run)) => {
+      run_until_idle(Some(run));
+      true
+    },
+    | _ => false,
+  }
 }
 
 /// Sends the second system message. A sender that wins the scheduled bit gets

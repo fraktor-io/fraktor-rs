@@ -723,7 +723,7 @@ impl SharedTables {
       return Err(RouterPartFailure::Refused(error));
     }
     let started = RouterPartFailure::of(|| {
-      if Mailbox::point_and_enqueue_create(&mailbox) {
+      if Mailbox::point_and_enqueue_create(&mailbox, |mailbox| head_ref.hand_on_waiting(mailbox)) {
         Ok(())
       } else {
         Err(RejectedExecutionError::execution_rejected().into())

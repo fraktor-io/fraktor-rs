@@ -297,6 +297,19 @@ fn no_system_message_is_stranded_when_it_comes_while_the_actor_starts() {
 }
 
 #[test]
+fn no_system_message_is_stranded_when_the_first_run_ends_before_the_start() {
+  let failure = explore_within(
+    SWITCHES,
+    "a_first_run_ends_while_the_actor_starts",
+    system_list::MAILBOX,
+    LeftOut::Nothing,
+    system_list::a_first_run_ends_while_the_actor_starts,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
 fn loom_finds_the_system_message_stranded_without_the_fences() {
   let models: [(&str, fn(), &str); 2] = [
     ("a_system_message_comes_while_a_run_ends", system_list::a_system_message_comes_while_a_run_ends, "Suspend"),

@@ -169,7 +169,7 @@ impl SharedTables {
     if self.is_terminated() || !node.is_active() || node.children().is_function_ref_registration_closed() {
       return Err(ended());
     }
-    if !mailbox.is_started() {
+    if !mailbox.has_own_cell() {
       return Err(FunctionRefError::NoCell { parent: parent.path() });
     }
     let base = node.children().next_function_ref_name();

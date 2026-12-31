@@ -151,11 +151,12 @@ impl SharedTables {
         |payload| self.report_failed_send_payload(child, payload),
       )
     };
+    let hand_on = |_: &_| child.hand_on_waiting(mailbox);
     if let Some(failure) = mailbox.refuse_late_on_unwind(child, build) {
       Self::hold_creation_failure(mailbox, Some(failure));
       drop(pool);
       child.clear_routed_routees();
-      if !Mailbox::point_and_enqueue_create(mailbox) {
+      if !Mailbox::point_and_enqueue_create(mailbox, hand_on) {
         return Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected()));
       }
       return Ok(());
@@ -163,7 +164,8 @@ impl SharedTables {
     // `cell.start()` is outside the `try` of `point`. When it throws, the child stays
     // unstarted and nobody starts it again (`RepointableActorRef.scala:112-135`, #3039).
     let pending_pool = pool.map(|plan| self.start_planned_pool(child, *plan)).transpose()?;
-    let attached = catch_unwind(|| child.open_routing_if_empty_after(|| Mailbox::point_and_enqueue_create(mailbox)));
+    let start = || Mailbox::point_and_enqueue_create(mailbox, hand_on);
+    let attached = catch_unwind(|| child.open_routing_if_empty_after(start));
     if !matches!(attached, Ok(true)) {
       if let Some(endpoint) = &pending_pool {
         endpoint.return_held_to_head();

@@ -23,6 +23,7 @@
 use super::creation_window_test::{collect_dead_letters, Letters};
 use super::pooled_ticket_test::{executor_with, HeldPool};
 use super::*;
+use crate::kernel::actor::logging::{EventSink, LogEvent};
 use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
 use crate::kernel::routing::{Resizer, Routee};
 use crate::kernel::tests::StdLockFactory;
@@ -240,6 +241,21 @@ impl DispatcherExecutorFactory for RefusesHead {
   }
 }
 
+/// Notes that a dispatcher has reported a refusal (`Dispatcher.scala:159-165`).
+struct NotesRefusal(Arc<AtomicBool>);
+
+impl EventSink for NotesRefusal {
+  fn publish(&self, event: &dyn LogEvent) {
+    if event.message() == Some("registerForExecution was rejected twice!") {
+      self.0.store(true, Ordering::SeqCst);
+    }
+  }
+
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
+    self
+  }
+}
+
 /// Refuses its pool, and stops just before. The pool of a [`Way::StartedHead`] first sends
 /// itself a message while it starts, and is refused when it routes that message. The pool of
 /// a [`Way::RefusedHead`] is left to its dispatcher.
@@ -337,6 +353,8 @@ impl Race {
     let boundary = Arc::new(ChannelBoundary::new());
     let executor = executor_with("LeavesParent", &boundary, dispatchers, Arc::new(StoppingLocks));
     let (bus, letters) = collect_dead_letters(&executor);
+    let refusal_reported = Arc::new(AtomicBool::new(false));
+    executor.set_event_sink(Arc::new(NotesRefusal(Arc::clone(&refusal_reported))));
     let parent = executor.try_spawn_user(Props::new(|| StopsAtItsEnd), Some("parent")).unwrap();
     let marker = executor.try_spawn_user(Props::empty(), Some("marker")).unwrap();
     while pool.run_next() {}
@@ -361,7 +379,7 @@ impl Race {
         assert!(matches!(refusal, Err(ActorCreationError::Configuration(_))), "{refusal:?}");
       })
     };
-    let mut leave = Side::new(Self::places_of_the_call(way, &executor, &parent, &leaving), call);
+    let mut leave = Side::new(Self::places_of_the_call(way, &executor, &parent, &leaving, refusal_reported), call);
     leave.arrive();
     let leaver = leaving.get().and_then(WeakActorRef::upgrade).expect("the actor is about to leave");
     let below = if way == Way::RefusedHead {
@@ -381,6 +399,7 @@ impl Race {
     executor: &Arc<Executor>,
     parent: &ActorRef,
     leaving: &Arc<OnceLock<WeakActorRef>>,
+    refusal_reported: Arc<AtomicBool>,
   ) -> Vec<Place> {
     let (system, leaver) = (Arc::downgrade(executor), Arc::clone(leaving));
     let is_recorded: Place = Box::new(move || {
@@ -389,13 +408,9 @@ impl Race {
       };
       system.inner.with(|s| s.orphaned_stopping.contains_key(&leaver.key()))
     });
-    let routee = Arc::clone(leaving);
-    // The head counts as started while its dispatcher is asked, and is not once it is refused.
-    let is_refused: Place = Box::new(move || {
-      let routee = routee.get().and_then(WeakActorRef::upgrade);
-      let head = routee.and_then(|routee| routee.actor_node().and_then(|node| node.parent().upgrade()));
-      head.is_some_and(|head| head.mailbox_endpoint().is_some_and(|mailbox| !mailbox.is_started()))
-    });
+    // The head does not count as started while its dispatcher is asked. It is refused for good
+    // once that is reported.
+    let is_refused: Place = Box::new(move || refusal_reported.load(Ordering::SeqCst));
     let (above, leaver) = (parent.clone(), Arc::clone(leaving));
     // Before the pool is refused, its parent may not have it yet.
     let is_detached: Place = Box::new(move || leaver.get().is_some() && held_pool_of(&above).is_none());

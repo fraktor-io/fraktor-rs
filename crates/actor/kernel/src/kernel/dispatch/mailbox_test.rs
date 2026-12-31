@@ -1004,7 +1004,7 @@ mod routed_startup_mbt_test {
   #[test]
   fn enqueue_before_scheduling_invalidates_an_older_empty_observation() {
     let mut driver = StartupDriver::new(Mode::Current);
-    Mailbox::point_and_enqueue_create(&driver.head);
+    Mailbox::point_and_enqueue_create(&driver.head, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
     driver.drain_head();
     let empty_at = driver.head.empty_routing_queue_at(&driver.buffering).expect("empty started head");
     assert!(driver.head.enqueue(envelope(1)).is_ok());
