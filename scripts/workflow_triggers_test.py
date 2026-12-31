@@ -4651,6 +4651,9 @@ class ReleaseWorkflowTriggers(unittest.TestCase):
         self.assertEqual(environments, {"publish": "release"})
         # publish-loop ends by itself after 60 minutes, and 30 stay for the other steps and the revocation.
         publish = jobs["publish"]
+        # The only job with id-token: write runs the scripts and the local action of the sealed commit, not of main.
+        checkouts = [step["with"]["ref"] for step in publish["steps"] if "checkout@" in step.get("uses", "")]
+        self.assertEqual(checkouts, ["${{ needs.package.outputs.sha }}"])
         *_, publish_loop, revocation = publish["steps"]
         self.assertIn("--deadline 3600", publish_loop["run"])
         self.assertIn("revoke-tokens", revocation["run"])

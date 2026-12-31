@@ -46,7 +46,7 @@ A release uploads every library crate that crates.io accepts, in dependency orde
 ### What the workflow guarantees
 
 - `package` holds no credential. It seals the SHA-256 digest of every archive and of `Cargo.lock` in `release-manifest.json`.
-- `publish` is the only job with `id-token: write` and the only one in the environment `release`. It packages each crate again, uploads it only if its digest is the sealed one, and moves on only when crates.io serves it with that checksum.
+- `publish` is the only job with `id-token: write` and the only one in the environment `release`. It runs the scripts of the release commit, not of `main`, so a fix of these scripts on `main` takes effect from the next version on. It packages each crate again, uploads it only if its digest is the sealed one, and moves on only when crates.io serves it with that checksum.
 - crates.io ends a token after 30 minutes. The job gets its first token when it is about to upload the first missing crate. When a token is 15 minutes old, the job revokes it and gets a new one before the next upload, so a long release does not end at an expired token. A last step revokes the remaining token, also after a failure or a cancellation.
 - `confirm` reads the checksum of every crate from the sparse index and from the API of crates.io, without a credential.
 

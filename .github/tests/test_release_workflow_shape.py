@@ -1042,6 +1042,7 @@ class ReleaseSwitchTests(unittest.TestCase):
             return text, text.replace(self.LIVE_AND_PUBLISH, "needs.package.outputs.live == 'true' }}\n")
 
         guard = ' || [ "${PUBLISH_CRATES_IO:-false}" != "true" ]'
+        other_code = "the job with id-token: write runs the code of another commit than the release"
         outlast = "the steps of the publish job can outlast it, and the revocation is then skipped"
         cases = [
             (*ungate("publish"), "publish runs without PUBLISH_CRATES_IO"),
@@ -1067,6 +1068,8 @@ class ReleaseSwitchTests(unittest.TestCase):
                 'revoke-tokens --token-file "$RUNNER_TEMP/other"',
                 "the revocation reads another token file than the publish loop writes",
             ),
+            ("ref: ${{ needs.package.outputs.sha }}", "ref: refs/heads/main", other_code),
+            ("          ref: ${{ needs.package.outputs.sha }}\n", "", other_code),
             ("        timeout-minutes: 62\n", "", "a step of the publish job has no time limit"),
             ("    timeout-minutes: 90\n", "    timeout-minutes: 75\n", outlast),
             ("        timeout-minutes: 62\n", "        timeout-minutes: 70\n", outlast),
