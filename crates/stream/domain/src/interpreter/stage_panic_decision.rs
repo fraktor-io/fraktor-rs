@@ -27,12 +27,22 @@ pub struct StagePanicDecision {
 impl StagePanicDecision {
   /// Classifies a panic at `moment`.
   ///
+  /// `active_stage_present` says that the interpreter names a stage, and `stage_code_runs` that the panic comes from
+  /// the code of that stage. The name outlives the code: the stage keeps it until the next event
+  /// (`GraphInterpreter.scala:650`), while only the event itself is inside the `try` (`:509-512`). Whatever panics
+  /// after it goes on to the caller (`:513-515`).
+  ///
   /// `silent_stop_allowed` says that the running callback calls a supervised function of the user
   /// whose decider always stops, which Pekko turns into `failStage` without a log
   /// (`Ops.scala:73-81`). Only a port event asks for it.
   #[must_use]
-  pub const fn classify(moment: StagePanicMoment, active_stage_present: bool, silent_stop_allowed: bool) -> Self {
-    let verdict = if !active_stage_present {
+  pub const fn classify(
+    moment: StagePanicMoment,
+    active_stage_present: bool,
+    stage_code_runs: bool,
+    silent_stop_allowed: bool,
+  ) -> Self {
+    let verdict = if !active_stage_present || !stage_code_runs {
       StagePanicVerdict::ReThrow
     } else {
       match moment {

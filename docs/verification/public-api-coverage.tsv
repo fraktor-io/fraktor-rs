@@ -2324,7 +2324,7 @@ pub const fn fraktor_stream_domain::interpreter::ShellEventBudget::interpreter_l
 pub const fn fraktor_stream_domain::interpreter::ShellEventBudget::remaining_actor_quota(actor_limit: u32, interpreter_limit: u32, remaining: u32) -> u32	stream-shell-event-budget
 pub const fn fraktor_stream_domain::interpreter::ShellEventBudget::shell_event_limit(input_buffer_max: u32) -> u32	stream-shell-event-budget
 pub const fn fraktor_stream_domain::interpreter::ShellEventBudget::should_yield_turn(remaining_quota: u32) -> bool	stream-shell-event-budget
-pub const fn fraktor_stream_domain::interpreter::StagePanicDecision::classify(moment: StagePanicMoment, active_stage_present: bool, silent_stop_allowed: bool) -> Self	stream-stage-panic-decision
+pub const fn fraktor_stream_domain::interpreter::StagePanicDecision::classify(moment: StagePanicMoment, active_stage_present: bool, stage_code_runs: bool, silent_stop_allowed: bool) -> Self	stream-stage-panic-decision
 pub const fn fraktor_stream_domain::interpreter::StagePanicDecision::verdict(self) -> StagePanicVerdict	stream-stage-panic-decision
 pub const fn fraktor_stream_domain::lifecycle::CancelCauseKind::is_normal_cancellation(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::CancellationStrategyKind::resolve(self, cause: CancelCauseKind) -> StageOutcome	gap-stream-domain
