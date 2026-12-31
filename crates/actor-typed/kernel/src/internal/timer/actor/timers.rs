@@ -16,10 +16,9 @@
 
 //! The timers of a typed actor on the actor system.
 
-use alloc::{format, sync::Arc, vec::Vec};
+use alloc::{format, sync::Arc};
 use core::{
   any::Any,
-  mem,
   sync::atomic::{AtomicUsize, Ordering},
   time::Duration,
 };
@@ -29,12 +28,12 @@ use fraktor_actor_kernel::kernel::{
   actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler},
   drop_one_by_one::DropOneByOne,
 };
-use fraktor_actor_typed_domain::timer::{TimerGeneration, TimerInterceptDecision};
+use fraktor_actor_typed_domain::timer::TimerInterceptDecision;
 use spin::Mutex;
 
 use crate::{
   internal::timer::{
-    actor::{ActorTimer, ActorTimersHandle},
+    actor::{ActorTimersHandle, KeyClaim, TimerTable},
     ErasedTimerPayload, TimerMsg, TimerSchedulerImpl,
   },
   logging::{ActorLogger, LogLevel},
@@ -62,45 +61,35 @@ enum Repeat {
 /// scheduler; the actor hands the behavior the timer's message only while the
 /// key still names that generation, and a single timer is removed when its
 /// message is handed over.
+///
+/// `Eq`, `Clone` and `Drop` of keys and messages are code of the user, and may
+/// use the same timers. None of them runs while the lock of the table is held.
 pub(crate) struct ActorTimers<T> {
   owner: usize,
   self_ref: ClassicActorRef,
   scheduler: Arc<dyn Scheduler>,
-  /// The next generation, and the active timers in the order they started.
-  timers: Mutex<(TimerGeneration, Vec<ActorTimer<T>>)>,
+  timers: Mutex<TimerTable<T>>,
 }
 
 impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
   /// Creates the timers of the actor `self_ref`, sending through `scheduler`.
   pub(crate) fn new(self_ref: ClassicActorRef, scheduler: Arc<dyn Scheduler>) -> Self {
     let owner = NEXT_OWNER.fetch_add(1, Ordering::Relaxed);
-    Self { owner, self_ref, scheduler, timers: Mutex::new((TimerGeneration::initial(), Vec::new())) }
+    Self { owner, self_ref, scheduler, timers: Mutex::new(TimerTable::new()) }
   }
 
   fn start_timer(&self, key: TimerKey, msg: T, delay: Duration, repeat: Repeat) -> Result<(), ScheduleError> {
     let message_type = (&msg as &dyn Any)
       .downcast_ref::<ErasedTimerPayload>()
       .map_or_else(|| ErasedTimerPayload::unwrapped_type_id(&msg), ErasedTimerPayload::message_type_id);
-    let (generation, replaced) = {
-      let mut timers = self.timers.lock();
-      let replaced = timers.1.iter().position(|timer| timer.key == key).map(|index| timers.1.remove(index));
-      let (generation, next) = timers.0.allocate().expect("timer generation counter overflowed");
-      timers.0 = next;
-      timers.1.push(ActorTimer {
-        key: key.clone(),
-        msg: Arc::new(msg),
-        repeat: !matches!(repeat, Repeat::Once),
-        generation,
-        task: None,
-      });
-      (generation, replaced)
-    };
-    if let Some(old_timer) = replaced {
+    let (generation, replaced) =
+      KeyClaim::open(&self.timers, &key).start(Arc::new(msg), !matches!(repeat, Repeat::Once));
+    for old_timer in replaced {
       if let Some(old_task) = old_timer.task {
         old_task.cancel();
       }
     }
-    let timer_msg = TimerMsg::new(key.clone(), generation, self.owner, message_type);
+    let timer_msg = TimerMsg::new(key, generation, self.owner, message_type);
     let self_ref = self.self_ref.clone();
     let task =
       Arc::new(FnSchedulerTask::new(move || self_ref.tell(timer_msg.clone().into_message(), self_ref.no_sender())));
@@ -118,31 +107,36 @@ impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
     let task = match scheduled {
       | Ok(task) => task,
       | Err(error) => {
-        let removed = {
-          let mut timers = self.timers.lock();
-          timers
-            .1
-            .iter()
-            .position(|timer| timer.key == key && timer.generation == generation)
-            .map(|index| timers.1.remove(index))
-        };
+        let removed = self.timers.lock().take(generation);
         drop(removed);
         return Err(error);
       },
     };
-    let (previous, cancel_now) = {
-      let mut timers = self.timers.lock();
-      if let Some(entry) = timers.1.iter_mut().find(|timer| timer.key == key && timer.generation == generation) {
-        (entry.task.replace(task), None)
-      } else {
-        (None, Some(task))
-      }
-    };
-    drop(previous);
+    let cancel_now = self.timers.lock().reserve(generation, task);
     if let Some(task) = cancel_now {
       task.cancel();
     }
     Ok(())
+  }
+
+  /// The generation of the timer that `key` names, as `timers.get(key)` finds
+  /// it: in the timers as they are now, whatever `Eq` changes meanwhile.
+  fn generation_of(&self, key: &TimerKey) -> Option<u64> {
+    let keys = self.timers.lock().keys();
+    keys.iter().find(|(_, named)| named == key).map(|(generation, _)| *generation)
+  }
+
+  /// The generation of the timer that the key of `msg` names, and whether it
+  /// repeats.
+  ///
+  /// A generation is of one timer of its owner. So the keys are compared only
+  /// for a message whose own timer has ended.
+  fn active_timer(&self, msg: &TimerMsg) -> Option<(u64, bool)> {
+    let own = if msg.owner() == self.owner { self.timers.lock().repeats(msg.generation()) } else { None };
+    match own {
+      | Some(repeat) => Some((msg.generation(), repeat)),
+      | None => self.generation_of(msg.key()).map(|generation| (generation, false)),
+    }
   }
 }
 
@@ -180,15 +174,11 @@ impl<T: Clone + Send + Sync + 'static> TimerSchedulerImpl<T> for ActorTimers<T> 
   }
 
   fn is_timer_active(&self, key: &TimerKey) -> bool {
-    self.timers.lock().1.iter().any(|timer| timer.key == *key)
+    self.generation_of(key).is_some()
   }
 
   fn cancel(&self, key: &TimerKey) {
-    let removed = {
-      let mut timers = self.timers.lock();
-      timers.1.iter().position(|timer| timer.key == *key).map(|index| timers.1.remove(index))
-    };
-    if let Some(timer) = removed {
+    for timer in KeyClaim::open(&self.timers, key).cancel() {
       if let Some(task) = timer.task {
         task.cancel();
       }
@@ -202,31 +192,19 @@ impl<T: Clone + Send + Sync + 'static> TimerSchedulerImpl<T> for ActorTimers<T> 
 
 impl<T: Clone + Send + Sync + 'static> ActorTimersHandle<T> for ActorTimers<T> {
   fn intercept(&self, log: &dyn ActorLogger, msg: &TimerMsg) -> Option<T> {
-    let mut timers = self.timers.lock();
-    let index_opt = timers.1.iter().position(|timer| timer.key == *msg.key());
-    let (active_generation, repeat) = match index_opt {
-      | Some(index) => (timers.1[index].generation, timers.1[index].repeat),
-      | None => (0, false),
-    };
+    let (active_generation, repeat) = self.active_timer(msg).unwrap_or((0, false));
     let decision = TimerInterceptDecision::decide(self.owner, msg.owner(), active_generation, msg.generation(), repeat);
-    // The message is cloned once the lock is released.
-    let msg = match (decision, index_opt) {
-      | (TimerInterceptDecision::DeliverAndKeep, Some(index)) => Arc::clone(&timers.1[index].msg),
-      | (TimerInterceptDecision::DeliverAndRemove, Some(index)) => timers.1.remove(index).msg,
-      | (TimerInterceptDecision::DropRemoved, _) | (_, None) => {
-        drop(timers);
-        if log.is_enabled(LogLevel::Debug) {
-          log.log(
-            LogLevel::Debug,
-            &format!("Received timer [{}] that has been removed, discarding", msg.key()),
-            None,
-            None,
-          );
-        }
-        return None;
+    let handed = match decision {
+      | TimerInterceptDecision::DeliverAndKeep => {
+        let message = self.timers.lock().message(active_generation);
+        message
       },
-      | (TimerInterceptDecision::DropOldInstance, _) => {
-        drop(timers);
+      | TimerInterceptDecision::DeliverAndRemove => {
+        let ended = self.timers.lock().take(active_generation);
+        ended.map(|timer| timer.msg)
+      },
+      | TimerInterceptDecision::DropRemoved => None,
+      | TimerInterceptDecision::DropOldInstance => {
         if log.is_enabled(LogLevel::Debug) {
           log.log(
             LogLevel::Debug,
@@ -237,8 +215,7 @@ impl<T: Clone + Send + Sync + 'static> ActorTimersHandle<T> for ActorTimers<T> {
         }
         return None;
       },
-      | (TimerInterceptDecision::DropOldGeneration { expected }, _) => {
-        drop(timers);
+      | TimerInterceptDecision::DropOldGeneration { expected } => {
         if log.is_enabled(LogLevel::Debug) {
           log.log(
             LogLevel::Debug,
@@ -255,12 +232,19 @@ impl<T: Clone + Send + Sync + 'static> ActorTimersHandle<T> for ActorTimers<T> {
         return None;
       },
     };
-    drop(timers);
-    Some(Arc::try_unwrap(msg).unwrap_or_else(|shared| T::clone(&shared)))
+    if handed.is_none() && log.is_enabled(LogLevel::Debug) {
+      log.log(
+        LogLevel::Debug,
+        &format!("Received timer [{}] that has been removed, discarding", msg.key()),
+        None,
+        None,
+      );
+    }
+    handed.map(|message| Arc::try_unwrap(message).unwrap_or_else(|shared| T::clone(&shared)))
   }
 
   fn cancel_every_timer(&self) {
-    let mut cancelled = DropOneByOne(mem::take(&mut self.timers.lock().1));
+    let mut cancelled = DropOneByOne(self.timers.lock().take_all());
     for timer in cancelled.iter_mut() {
       if let Some(task) = timer.task.take() {
         task.cancel();
