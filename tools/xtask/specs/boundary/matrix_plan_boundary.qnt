@@ -50,12 +50,15 @@ module matrix_plan_rules {
   // fraktor-added: the shards of a matrix of `count`.
   pure def shardsOf(count: int): Set[int] = SHARDS.filter(shard => shard <= count)
 
-  // fraktor-added: the shards that the work can use. No shard ends before the heaviest part, so a
-  // smaller budget would only add shards that wait.
+  // fraktor-added: the shards that the work can use: the sum divided by the share, rounded up. No
+  // shard ends before the heaviest part, so a smaller budget would only add shards that wait. `room`
+  // is what so many shards take. Adding it up avoids a division by a chosen weight, which is slow in
+  // `quint verify`. No part is above the share, so there are never more shards than parts.
   pure def neededOf(weights: List[int]): int = {
     val sum = weights.foldl(0, (left, weight) => left + weight)
     val share = weights.foldl(BUDGET, (most, weight) => if (weight > most) weight else most)
-    (sum + share - 1) / share
+    PARTS.fold({ count: 0, room: 0 }, (shards, _) =>
+      if (shards.room < sum) { count: shards.count + 1, room: shards.room + share } else shards).count
   }
 
   // fraktor-added: the number of shards without a variable: the smallest size that is enough, and
@@ -125,10 +128,12 @@ module matrix_plan_rules {
   // fraktor-added: one shard has at most one part more than another: without its lightest part no
   // shard has more work than any other.
   pure def shardsAreBalanced(c: Contract): bool = {
-    val loads = SHARDS.mapBy(shard => loadOf(c, shard))
-    PARTS.forall(part => c.owners.get(part) != 0 implies
-      shardsOf(countOf(c.plan)).forall(shard =>
-        loads.get(c.owners.get(part)) - weightOf(c, part) <= loads.get(shard)))
+    val count = countOf(c.plan)
+    PARTS.forall(part => SHARDS.forall(shard => {
+      val owner = c.owners.get(part)
+      owner != 0 and shard <= count implies
+        loadOf(c, owner) - weightOf(c, part) <= loadOf(c, shard)
+    }))
   }
 
   // fraktor-added: every shard of the plan of this value ran and succeeded.
@@ -155,12 +160,11 @@ module matrix_plan_rules {
 module matrix_plan_boundary {
   import matrix_plan_rules.*
 
-  // fraktor-added: values that an owner may set, or mistype.
+  // fraktor-added: every allowed value, and some of each kind that an owner may mistype. A plan
+  // refuses all of the latter in the same way, and `otherValuesAreRefusedTest` has more of them.
   pure val SETTINGS: Set[Setting] = Set(
     Unset, Digits(1), Digits(2), Digits(4), Digits(8), Digits(16),
-    Digits(-4), Digits(0), Digits(3), Digits(5), Digits(12), Digits(32),
-    Text("04"), Text(" 4"), Text("4 "), Text("+4"), Text("4.0"), Text("four"), Text("2|4"),
-    Text("*"), Text("[1,2]")
+    Digits(-4), Digits(0), Digits(3), Digits(32), Text("04"), Text("four")
   )
 
   // fraktor-added: work of different sizes: none, parts without a weight, one part of exactly the
@@ -241,26 +245,28 @@ module matrix_plan_boundary {
   pure def hasEnded(c: Contract): bool =
     c.plan == Refused or matrixOf(c.plan).exists(shard => c.ended.get(shard) != Waiting)
 
-  // fraktor-added: the first of the heaviest parts that have no shard.
-  pure def isNext(c: Contract, part: int): bool = and {
-    part < c.weights.length(),
-    c.owners.get(part) == 0,
-    PARTS.forall(other => other < c.weights.length() and c.owners.get(other) == 0 implies or {
-      weightOf(c, other) < weightOf(c, part),
-      weightOf(c, other) == weightOf(c, part) and part <= other,
-    }),
+  // fraktor-added: the first of the heaviest parts that have no shard. A rank orders by the weight,
+  // and then by the place, because a place is below 9. A part that is not left has the rank -9, below
+  // every other.
+  pure def isNext(c: Contract, part: int): bool = {
+    val ranks = PARTS.mapBy(each =>
+      if (each < c.weights.length() and c.owners.get(each) == 0) 9 * weightOf(c, each) - each else -9)
+    val rank = ranks.get(part)
+    rank != -9 and PARTS.forall(other => ranks.get(other) <= rank)
   }
 
-  // fraktor-added: the first shard with the smallest load.
+  // fraktor-added: the first shard with the smallest load. `loads` reads every owner and every weight
+  // once, and has under 0 the parts without a shard. A rank orders by the load, and then by the shard,
+  // because a shard is below 17.
   pure def isLightest(c: Contract, shard: int): bool = {
-    val loads = SHARDS.mapBy(each => loadOf(c, each))
-    and {
-      shard <= countOf(c.plan),
-      shardsOf(countOf(c.plan)).forall(other => or {
-        loads.get(shard) < loads.get(other),
-        loads.get(shard) == loads.get(other) and shard <= other,
-      }),
-    }
+    val count = countOf(c.plan)
+    val loads = PARTS.fold(0.to(16).mapBy(each => 0), (sums, part) => {
+      val weight = weightOf(c, part)
+      sums.setBy(c.owners.get(part), sum => sum + weight)
+    })
+    val rank = 17 * loads.get(shard) + shard
+    shard <= count and
+      SHARDS.forall(other => other <= count implies rank <= 17 * loads.get(other) + other)
   }
 
   // fraktor-added: starts at `initial`.
@@ -335,20 +341,29 @@ module matrix_plan_boundary {
     lastAction' = JoinShards,
   }
 
-  // fraktor-added: every value, every work, every shard and every way to end.
-  action step: bool = {
-    nondet setting = SETTINGS.oneOf()
-    nondet weights = WORKS.oneOf()
-    nondet part = PARTS.oneOf()
-    nondet shard = SHARDS.oneOf()
-    nondet outcome = Set(Success, Failure, Cancelled, Skipped).oneOf()
-    any {
-      planMatrix(setting, weights),
-      assignPart(part, shard),
-      loseShard(shard),
-      runShards(shard, outcome),
-      joinShards,
-    }
+  // fraktor-added: every value, every work, every shard and every way to end. Each choice stands in
+  // the one branch that uses it.
+  action step: bool = any {
+    {
+      nondet setting = SETTINGS.oneOf()
+      nondet weights = WORKS.oneOf()
+      planMatrix(setting, weights)
+    },
+    {
+      nondet part = PARTS.oneOf()
+      nondet shard = SHARDS.oneOf()
+      assignPart(part, shard)
+    },
+    {
+      nondet shard = SHARDS.oneOf()
+      loseShard(shard)
+    },
+    {
+      nondet shard = SHARDS.oneOf()
+      nondet outcome = Set(Success, Failure, Cancelled, Skipped).oneOf()
+      runShards(shard, outcome)
+    },
+    joinShards,
   }
 
   // fraktor-added: negative control, a plan that takes any number.
