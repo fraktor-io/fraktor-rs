@@ -27,23 +27,23 @@ use core::{mem, time::Duration};
 use fraktor_actor_port::{execution_host, PanicPayload};
 use fraktor_stream_domain::{
   interpreter::{ChaseBudget, EventBudget, StagePanicDecision, StagePanicMoment, StagePanicVerdict},
-  port::{PortEvent, PortPhase, PortState},
+  port::PortState,
 };
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 
 use super::{
   stage_error_log::{StageErrorLog, StageMoment},
-  Connection, ConnectionSnapshotState, RunningInterpreterSnapshot,
+  Connection, RunningInterpreterSnapshot,
 };
 use crate::kernel::{
   boundary::ActorOutputBoundary,
   error::{AbruptTerminationError, StreamError},
   materializer::SubFusingActorMaterializer,
-  shape::{InletId, OutletId},
+  shape::InletId,
   stage::{
-    callback::StageSharedEnv, AsyncBinding, AsyncInput, AsyncInputHost, AsyncInputQueue, BoundaryAbortHook, InHandler,
-    InletHandler, OutHandler, OutletHandler, StageContext, StageLogic,
+    callback::StageSharedEnv, AsyncBinding, AsyncInput, AsyncInputHost, AsyncInputQueue, BoundaryAbortHook,
+    InletHandler, OutletHandler, StageContext, StageLogic,
   },
   stage_actor::{StageActorInput, StreamSupervisor},
   sync::Arc,
@@ -76,8 +76,8 @@ type PushInstrumentationHook = Box<dyn FnMut(usize) + Send>;
 
 /// Single-threaded graph interpreter for one fused stream island.
 pub struct GraphInterpreter {
-  stages: Vec<StageLogic>,
-  connections: Vec<Connection>,
+  pub(super) stages: Vec<StageLogic>,
+  pub(super) connections: Vec<Connection>,
   event_queue: VecDeque<usize>,
   chase_limit: u32,
   chase_budget: ChaseBudget,
@@ -87,20 +87,20 @@ pub struct GraphInterpreter {
   chasing_pulls: bool,
   /// The stage that ran last. It keeps its name here until the next event, its release or `finish`
   /// (`GraphInterpreter.scala:394,650,821`), so it does not say that the stage runs right now.
-  active_stage: Option<usize>,
+  pub(super) active_stage: Option<usize>,
   /// Whether a port event runs the code of `active_stage`, so that a panic is a failure of that stage. A panic of
   /// anything else goes to the caller of [`execute`](Self::execute), as Pekko catches around the events alone
   /// (`GraphInterpreter.scala:509-515`).
   port_event_runs: bool,
   /// Whether a panic of the running callback fails `active_stage` without a log.
-  active_silent_stop: bool,
+  pub(super) active_silent_stop: bool,
   initialized_stages: usize,
   running_stages: usize,
   pending_finalizations: usize,
   initialized: bool,
   finished: bool,
   fuzzing_state: Option<u64>,
-  push_hook: Option<PushInstrumentationHook>,
+  pub(super) push_hook: Option<PushInstrumentationHook>,
   async_inputs: Arc<AsyncInputQueue>,
   deferred_stage_drains: Vec<usize>,
   supervisor: Option<StreamSupervisor>,
@@ -547,31 +547,7 @@ impl GraphInterpreter {
   /// Returns a diagnostic snapshot of the interpreter (`GraphInterpreter.scala:944-984`).
   #[must_use]
   pub fn to_snapshot(&self) -> RunningInterpreterSnapshot {
-    let stage_labels: Vec<String> = self
-      .stages
-      .iter()
-      .map(|stage| if stage.is_finalized() { String::from("<completed>") } else { String::from(stage.label()) })
-      .collect();
-    let label_for = |opt_id: Option<usize>| -> String {
-      opt_id.and_then(|id| stage_labels.get(id)).cloned().unwrap_or_else(|| String::from("<completed>"))
-    };
-    let connections = self
-      .connections
-      .iter()
-      .map(|conn| {
-        let ps = conn.port_state();
-        let state = if ps.in_closed || ps.out_closed {
-          ConnectionSnapshotState::Closed
-        } else if matches!(ps.phase, PortPhase::InReady | PortPhase::Pushing) {
-          ConnectionSnapshotState::ShouldPull
-        } else {
-          ConnectionSnapshotState::ShouldPush
-        };
-        (label_for(conn.snapshot_in_stage()), label_for(conn.snapshot_out_stage()), state)
-      })
-      .collect();
-    let running_stages = self.stages.iter().filter(|s| !s.is_finalized()).count();
-    RunningInterpreterSnapshot { stage_labels, connections, running_stages, is_suspended: self.is_suspended() }
+    RunningInterpreterSnapshot::of(&self.stages, &self.connections, self.is_suspended())
   }
 
   /// Returns a read-only reference to stage `stage_id`.
@@ -749,160 +725,15 @@ impl GraphInterpreter {
     }
   }
 
-  fn enqueue_raw(&mut self, conn_id: usize) {
+  pub(super) fn enqueue_raw(&mut self, conn_id: usize) {
     if !self.connections[conn_id].is_queued() {
       self.connections[conn_id].set_queued(true);
       self.event_queue.push_back(conn_id);
     }
   }
 
-  fn process_event(&mut self, conn_id: usize) {
-    self.active_stage = None;
-    match self.connections[conn_id].port_state().decode_event() {
-      | PortEvent::Push | PortEvent::PushThenClose => self.deliver_push(conn_id),
-      | PortEvent::Pull => self.deliver_pull(conn_id),
-      | PortEvent::Cancel => self.deliver_cancel(conn_id),
-      | PortEvent::Complete => self.deliver_complete(conn_id),
-      | PortEvent::Fail => self.deliver_fail(conn_id),
-      | PortEvent::NoEvent => {},
-    }
-  }
-
-  fn deliver_push(&mut self, conn_id: usize) {
-    let Some(transition) = self.connections[conn_id].port_state().deliver_push() else {
-      return;
-    };
-    self.connections[conn_id].set_port_state(transition.state);
-    self.connections[conn_id].deliver_slot();
-    if transition.enqueue {
-      self.enqueue_raw(conn_id);
-    }
-    if let Some(mut hook) = self.push_hook.take() {
-      if execution_host().catch(&mut || hook(conn_id)).is_err() {
-        // Isolate instrumentation hook panic so delivery and chasing continue.
-      }
-      self.push_hook = Some(hook);
-    }
-    if let Some((stage_id, in_idx)) = self.connections[conn_id].in_owner() {
-      if self.stages[stage_id].is_finalized() {
-        return;
-      }
-      if self.stages[stage_id].is_inlet_cancel_deferred(in_idx) {
-        // `EagerTerminateInput` ignores the push, and the element stays available to `grab` until
-        // the timer cancels the inlet (`GraphStage.scala:142-145,775-788`).
-        self.active_stage = Some(stage_id);
-        return;
-      }
-      if self.stages[stage_id].is_reading(in_idx) {
-        self.active_silent_stop = false;
-        let inlet = InletId::new(in_idx);
-        self.run_without_handler(stage_id, |cx| {
-          cx.reading_mut(inlet).take().map_or(Ok(()), |reading| reading.on_push(cx, inlet))
-        });
-        return;
-      }
-      self.active_silent_stop = self.stages[stage_id].silent_stop_on_push();
-      self.run_in_handler(stage_id, in_idx, |mut handler, cx| handler.on_push(cx));
-    }
-  }
-
-  fn deliver_pull(&mut self, conn_id: usize) {
-    let Some(next) = self.connections[conn_id].port_state().deliver_pull() else {
-      return;
-    };
-    self.connections[conn_id].set_port_state(next);
-    if let Some((stage_id, out_idx)) = self.connections[conn_id].out_owner() {
-      if self.stages[stage_id].is_finalized() {
-        return;
-      }
-      if self.stages[stage_id].has_pending_emit(out_idx) {
-        self.active_silent_stop = false;
-        self.run_without_handler(stage_id, |cx| cx.flush_one_pending_emit(OutletId::new(out_idx)));
-        return;
-      }
-      self.active_silent_stop = self.stages[stage_id].silent_stop_on_pull();
-      self.run_out_handler(stage_id, out_idx, |mut handler, cx| handler.on_pull(cx));
-    }
-  }
-
-  fn deliver_cancel(&mut self, conn_id: usize) {
-    let Some(transition) = self.connections[conn_id].port_state().deliver_cancel() else {
-      return;
-    };
-    self.connections[conn_id].set_port_state(transition.state);
-    let cause = self.connections[conn_id].take_cancel_cause();
-    if let Some((stage_id, out_idx)) = self.connections[conn_id].out_owner() {
-      if transition.closed_port {
-        self.record_stage_closed_port(stage_id);
-      }
-      if self.stages[stage_id].is_finalized() {
-        return;
-      }
-      self.active_silent_stop = false;
-      self.run_out_handler(stage_id, out_idx, |mut handler, cx| handler.on_downstream_finish(cx, cause));
-    }
-  }
-
-  fn deliver_complete(&mut self, conn_id: usize) {
-    let Some(transition) = self.connections[conn_id].port_state().deliver_complete_or_fail() else {
-      return;
-    };
-    self.connections[conn_id].set_port_state(transition.state);
-    if let Some((stage_id, in_idx)) = self.connections[conn_id].in_owner() {
-      if transition.closed_port {
-        self.record_stage_closed_port(stage_id);
-      }
-      if self.stages[stage_id].is_finalized() {
-        return;
-      }
-      self.active_silent_stop = false;
-      if self.stages[stage_id].is_inlet_cancel_deferred(in_idx) {
-        self.stages[stage_id].mark_deferred_inlet_terminated(in_idx);
-        self.run_without_handler(stage_id, |cx| {
-          cx.complete_stage();
-          Ok(())
-        });
-      } else {
-        self.run_in_handler(stage_id, in_idx, |mut handler, cx| {
-          cx.reading_mut(InletId::new(in_idx)).take().map_or(Ok(()), |reading| reading.on_upstream_finish(cx))?;
-          handler.on_upstream_finish(cx)
-        });
-      }
-    }
-  }
-
-  fn deliver_fail(&mut self, conn_id: usize) {
-    let Some(transition) = self.connections[conn_id].port_state().deliver_complete_or_fail() else {
-      return;
-    };
-    self.connections[conn_id].set_port_state(transition.state);
-    let error =
-      self.connections[conn_id].take_failure().unwrap_or_else(|| StreamError::from_message("upstream failed"));
-    if let Some((stage_id, in_idx)) = self.connections[conn_id].in_owner() {
-      if transition.closed_port {
-        self.record_stage_closed_port(stage_id);
-      }
-      if self.stages[stage_id].is_finalized() {
-        return;
-      }
-      self.active_silent_stop = false;
-      if self.stages[stage_id].is_inlet_cancel_deferred(in_idx) {
-        self.stages[stage_id].mark_deferred_inlet_terminated(in_idx);
-        self.run_without_handler(stage_id, |cx| {
-          cx.fail_stage(error);
-          Ok(())
-        });
-      } else {
-        self.run_in_handler(stage_id, in_idx, |mut handler, cx| {
-          drop(cx.reading_mut(InletId::new(in_idx)).take());
-          handler.on_upstream_failure(cx, error)
-        });
-      }
-    }
-  }
-
   /// Runs a port event of inlet `index` in its handler. A panic unwinds to [`execute`](Self::execute).
-  fn run_in_handler(
+  pub(super) fn run_in_handler(
     &mut self,
     stage_id: usize,
     index: usize,
@@ -917,7 +748,7 @@ impl GraphInterpreter {
   }
 
   /// Like [`run_in_handler`](Self::run_in_handler), for outlet `index`.
-  fn run_out_handler(
+  pub(super) fn run_out_handler(
     &mut self,
     stage_id: usize,
     index: usize,
@@ -932,7 +763,7 @@ impl GraphInterpreter {
   }
 
   /// Runs a port event that the interpreter handles for the stage.
-  fn run_without_handler(
+  pub(super) fn run_without_handler(
     &mut self,
     stage_id: usize,
     event: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError>,
@@ -1038,7 +869,7 @@ impl GraphInterpreter {
     }
   }
 
-  fn record_stage_closed_port(&mut self, stage_id: usize) {
+  pub(super) fn record_stage_closed_port(&mut self, stage_id: usize) {
     let (next, trigger) = self.stages[stage_id].shutdown_counter().complete_connection();
     *self.stages[stage_id].shutdown_mut() = next;
     if trigger {
