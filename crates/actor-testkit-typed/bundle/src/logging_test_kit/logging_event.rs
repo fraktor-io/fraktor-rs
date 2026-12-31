@@ -27,6 +27,10 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed_kernel::logging::{LogLevel, TraceLogEvent};
 
+#[cfg(test)]
+#[path = "logging_event_test.rs"]
+mod tests;
+
 /// The key of the diagnostic context that names the source of an event.
 ///
 /// Mirrors the `pekkoSource` entry that Pekko's `Slf4jLogger` puts in the
@@ -39,7 +43,7 @@ const SOURCE_KEY: &str = "pekkoSource";
 /// name and the wall-clock time are `None` when the host cannot tell them,
 /// as the kernel's `LogEvent` answers. The cause is kept as the name and the type of the value the
 /// failure carried, which is what a filter compares where Pekko compares the class
-/// of the `Throwable`.
+/// of the `Throwable`, and as its message, the `getMessage` of the `Throwable`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoggingEvent {
   level: LogLevel,
@@ -49,6 +53,7 @@ pub struct LoggingEvent {
   time_stamp: Option<i64>,
   marker: Option<String>,
   cause_name: Option<String>,
+  cause_message: Option<String>,
   cause_type_id: Option<TypeId>,
   mdc: BTreeMap<String, String>,
 }
@@ -68,6 +73,7 @@ impl LoggingEvent {
       time_stamp: None,
       marker: None,
       cause_name: None,
+      cause_message: None,
       cause_type_id: None,
       mdc: BTreeMap::new(),
     }
@@ -76,10 +82,12 @@ impl LoggingEvent {
   /// Returns this event with a cause of the concrete type `C`.
   ///
   /// Mirrors the `throwable` of a `LoggingEvent`: the cause is named after
-  /// the type, as the kernel names the value a failure carries.
+  /// the type, as the kernel names the value a failure carries. It has no
+  /// message, since only its type is given.
   #[must_use]
   pub fn with_cause<C: Any>(mut self) -> Self {
     self.cause_name = Some(type_name::<C>().to_owned());
+    self.cause_message = None;
     self.cause_type_id = Some(TypeId::of::<C>());
     self
   }
@@ -90,6 +98,7 @@ impl LoggingEvent {
   #[must_use]
   pub fn with_cause_named(mut self, cause_name: impl Into<String>) -> Self {
     self.cause_name = Some(cause_name.into());
+    self.cause_message = None;
     self.cause_type_id = None;
     self
   }
@@ -140,7 +149,9 @@ impl LoggingEvent {
   /// event stream: the logger is named after the class of the source, or
   /// after the source itself when the event has no class (Pekko's
   /// `DummyClassForStringSources`); the MDC carries the source under
-  /// `pekkoSource`, then the event's own entries.
+  /// `pekkoSource`, then the event's own entries. `Slf4jLogger` logs an error
+  /// whose cause is `Error.NoCause` without a `Throwable`
+  /// (Slf4jLogger.scala:97-98), so the converted event has no cause then.
   ///
   /// # Panics
   ///
@@ -161,15 +172,19 @@ impl LoggingEvent {
     }
     let level =
       LogLevel::from_classic(event.level()).unwrap_or_else(|| panic!("Unsupported log level [{:?}]", event.level()));
+    let has_throwable = level != LogLevel::Error || event.cause_name() != Some(Error::NO_CAUSE_NAME);
+    let cause_name = event.cause_name().filter(|_| has_throwable);
+    let cause_message = cause_name.and(event.cause_message());
     Self {
       level,
-      message: Self::slf4j_message(event, level).map(str::to_owned),
+      message: Self::slf4j_message(event, level, cause_message).map(str::to_owned),
       logger_name,
       thread_name: event.thread_name().map(str::to_owned),
       time_stamp: event.timestamp(),
       marker: event.marker_name().map(str::to_owned),
-      cause_name: event.cause_name().map(str::to_owned),
-      cause_type_id: event.cause_type_id(),
+      cause_name: cause_name.map(str::to_owned),
+      cause_message: cause_message.map(str::to_owned),
+      cause_type_id: event.cause_type_id().filter(|_| has_throwable),
       mdc,
     }
   }
@@ -178,18 +193,15 @@ impl LoggingEvent {
   /// logs of `event`.
   ///
   /// Mirrors `Slf4jLogger.receive` (Slf4jLogger.scala:94-127) and
-  /// `getFormattedMessage` (TestAppender.scala:104). An error is logged with
-  /// its message, or with its cause's message when it has none and its cause
-  /// is not `Error.NoCause`; a warning likewise with the message of any cause
-  /// it carries. A message still missing stays `None`. An info or
-  /// a debug event is logged as `"{}"` with the message as the argument,
-  /// which SLF4J formats as `null` when the message is missing.
-  fn slf4j_message(event: &dyn LogEvent, level: LogLevel) -> Option<&str> {
+  /// `getFormattedMessage` (TestAppender.scala:104). An error or a warning is
+  /// logged with its message, or with `cause_message`, the message of the
+  /// `Throwable` it is logged with, when it has none. A message still missing
+  /// stays `None`. An info or a debug event is logged as `"{}"` with the
+  /// message as the argument, which SLF4J formats as `null` when the message
+  /// is missing.
+  fn slf4j_message<'a>(event: &'a dyn LogEvent, level: LogLevel, cause_message: Option<&'a str>) -> Option<&'a str> {
     match level {
-      | LogLevel::Error => event
-        .message()
-        .or_else(|| event.cause_name().filter(|name| *name != Error::NO_CAUSE_NAME).and(event.cause_message())),
-      | LogLevel::Warn => event.message().or_else(|| event.cause_name().and(event.cause_message())),
+      | LogLevel::Error | LogLevel::Warn => event.message().or(cause_message),
       | _ => Some(event.message().unwrap_or("null")),
     }
   }
@@ -216,6 +228,7 @@ impl LoggingEvent {
       time_stamp: event.timestamp(),
       marker: event.marker_name().map(str::to_owned),
       cause_name: event.cause_name().map(str::to_owned),
+      cause_message: event.cause_message().map(str::to_owned),
       cause_type_id: event.cause_type_id(),
       mdc,
     }
@@ -288,6 +301,14 @@ impl LoggingEvent {
   /// Returns the name of the cause, or `None` when the event has no cause.
   pub fn cause_name(&self) -> Option<&str> {
     self.cause_name.as_deref()
+  }
+
+  /// Returns the message of the cause, or `None` when the event has no cause
+  /// or its cause has no message.
+  ///
+  /// Mirrors `getMessage` of `LoggingEvent.throwable`.
+  pub fn cause_message(&self) -> Option<&str> {
+    self.cause_message.as_deref()
   }
 
   /// Returns the concrete type of the cause, when the event carries one

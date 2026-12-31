@@ -1,0 +1,18 @@
+{
+  "issue": 3877,
+  "behavior": "A LoggingEvent keeps the message of the cause that an error or a warning was logged with, and an error whose cause is Error.NoCause has no cause (Slf4jLogger.scala:96-114, TestAppender.scala:89-93, ActorLoggingSpec.scala:193-203)",
+  "spec": "crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt",
+  "module": "logging_event_message_contract",
+  "run": "throwableKeepsTheCauseMessageTest",
+  "replay": "logging-event-message",
+  "evidence": {
+    "operation": "Convert the kernel event that the spec picks with LoggingEvent::from_log_event",
+    "observation": "Whether the converted event has a cause, and the message of that cause, are the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 12 runs, and the invariant holds in 3,000 random walks of 5 steps; no CI run is recorded yet",
+      "reach": "Locally, logging_event_message_matches_cached_walks passes and takes convert; no CI run is recorded yet",
+      "rust": "Locally, logging_event_message_rejects_each_cached_mutant names the action and the field for the 6 broken models, mutantThrowableLosesItsMessage among them; no CI run is recorded yet",
+      "before_fix": "Locally, with a converter that leaves the message out, the cached walks leave the model at convert in the field throwable; no CI run is recorded"
+    }
+  }
+}

@@ -9728,6 +9728,7 @@ pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::n
 pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::self_inbox(&self) -> &TestInbox<T>	behavior-test-kit-effects-pending
 pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::system(&self) -> &ActorSystemStub	typed-system-view
 pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::unhandled_messages(&self) -> &[T]	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::cause_message(&self) -> Option<&str>	stored-value
 pub fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::cause_name(&self) -> Option<&str>	gap-testkit-state
 pub fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::from_log_event(event: &dyn LogEvent) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::from_trace_log_event(event: &TraceLogEvent) -> Self	gap-testkit-state
