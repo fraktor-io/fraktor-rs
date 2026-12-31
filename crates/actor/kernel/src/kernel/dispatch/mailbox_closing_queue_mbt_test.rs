@@ -27,9 +27,12 @@
 //! An attached actor's mailbox has the real `UnstartedQueue`, and its guardian
 //! builds the queue with the real `Mailbox::build_unstarted_queue`.
 //!
-//! A reservation is the real `Mailbox::reserve`. A run asks the real status
-//! before each message and then takes from the real queue, and the end of a run
-//! lowers the real scheduled bit and reserves again, as `MailboxRun::run` does.
+//! A sender reserves with the real `Mailbox::reserve_for_message`, as
+//! `Mailbox::send` does, so before the actor has started it leaves its run to the
+//! start (Pekko's `UnstartedCell.sendMessage`, `RepointableActorRef.scala:267-290`).
+//! A run asks the real status before each message and then takes from the real
+//! queue, and the end of a run lowers the real scheduled bit and reserves again
+//! with the real `Mailbox::reserve`, as `MailboxRun::run` does.
 //!
 //! After each step the driver compares whether the queue is built, the phase
 //! of each sender, of the close and of the run, where each message is and in
@@ -264,8 +267,10 @@ impl ClosingDriver {
     }
   }
 
-  /// The guardian's turn: builds the queue, starts the actor and reserves the
-  /// mailbox for what was kept.
+  /// The guardian's turn: builds the queue, hands out the first run, and starts
+  /// the actor, which makes up each reservation that a sender has left to it, in
+  /// the order of `Mailbox::point_and_enqueue_create`. The model has no `Create`,
+  /// so the first run is there only for what was kept.
   fn build(&mut self) -> Result {
     self.built_late = self.closer != Closer::Open;
     let mut handed_back = Vec::new();
@@ -286,8 +291,11 @@ impl ClosingDriver {
       }
       self.refused.insert(name);
     }
-    self.mailbox.started.publish();
-    self.reserve();
+    let first_run = self.mailbox.reserve();
+    self.hand_out(first_run);
+    for _ in 0..self.mailbox.started.publish() {
+      self.reserve_for_sender();
+    }
     Ok(())
   }
 
@@ -316,11 +324,15 @@ impl ClosingDriver {
     Ok(())
   }
 
-  /// The real reservation of a sender or of the end of a run.
-  fn reserve(&mut self) -> bool {
-    let handed_out = self.mailbox.reserve();
-    self.pending_runs += i64::from(handed_out);
-    handed_out
+  /// The real reservation of a sender. The driver takes the steps of the run
+  /// itself, and the scheduled bit stays set when the run is dropped.
+  fn reserve_for_sender(&mut self) {
+    let run = Mailbox::reserve_for_message(&self.mailbox);
+    self.hand_out(run.is_some());
+  }
+
+  fn hand_out(&mut self, is_reserved: bool) {
+    self.pending_runs += i64::from(is_reserved);
   }
 
   fn take_message(&mut self) {
@@ -401,7 +413,7 @@ impl ReplayDriver for ClosingDriver {
       | "Build" => self.build()?,
       | "Send" => self.send(pick_value(step, "s")?)?,
       | "Reserve" => {
-        self.reserve();
+        self.reserve_for_sender();
         let name = pick_value(step, "s")?;
         let phase = if self.refused.contains(&name) { Sender::Refused } else { Sender::Done };
         self.phase.insert(name, phase);
@@ -418,7 +430,9 @@ impl ReplayDriver for ClosingDriver {
         self.runner = Runner::Rescheduling;
       },
       | "RescheduleRun" => {
-        if self.reserve() {
+        let is_reserved = self.mailbox.reserve();
+        self.hand_out(is_reserved);
+        if is_reserved {
           self.reached.rescheduled.fetch_add(1, Ordering::Relaxed);
         }
         self.runner = Runner::Waiting;
