@@ -23,7 +23,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
+use fraktor_actor_kernel::kernel::{actor::scheduler::ScheduleError, drop_one_by_one::DropOneByOne};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   internal::timer::TimerSchedulerImpl,
@@ -39,8 +39,9 @@ type ActiveTimerEntry = (TimerKey, Arc<dyn Fn() + Send + Sync>, TimerMode);
 /// a key keeps its place, as Pekko's `activeTimers` map does for the few keys
 /// an actor holds (`EffectfulActorContext.scala:164`). An entry sends its own
 /// message, so the table does not name the message type, and a child that
-/// started with its message type erased hands its table to its test kit.
-pub(crate) type ActiveTimers = Arc<Mutex<Vec<ActiveTimerEntry>>>;
+/// started with its message type erased hands its table to its test kit. Each message is dropped by
+/// itself.
+pub(crate) type ActiveTimers = Arc<Mutex<DropOneByOne<Vec<ActiveTimerEntry>>>>;
 
 type RecordTimerMessageFn<M, E> = Arc<dyn Fn(&M) -> Result<E, Arc<dyn Any + Send + Sync>> + Send + Sync>;
 
@@ -126,7 +127,7 @@ impl<M: Clone + Send + Sync + 'static, E: 'static> StubbedTimerScheduler<M, E> {
       };
       (previous.is_some(), previous)
     };
-    drop(previous);
+    drop(DropOneByOne(previous));
 
     let effect = match recorded_msg {
       | Ok(typed) => TimerScheduled::new(key, typed, delay, mode, overriding, send_action),
@@ -197,7 +198,7 @@ impl<M: Clone + Send + Sync + 'static, E: Send + 'static> TimerSchedulerImpl<M> 
     };
     // Records the cancellations in the order the timers started, then drops
     // the messages after the lock is released.
-    for (key, ..) in &drained {
+    for (key, ..) in &*drained {
       self.effects.push(Effect::TimerCancelled(key.clone()));
     }
     drop(drained);

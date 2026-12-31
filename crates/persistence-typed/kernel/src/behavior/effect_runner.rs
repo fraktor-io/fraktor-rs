@@ -17,8 +17,9 @@
 //! Command translation and post-commit execution.
 
 use alloc::{format, sync::Arc, vec::Vec};
-use core::any::type_name;
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use core::{any::type_name, mem};
+
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, message::Message};
 use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
@@ -70,7 +71,7 @@ where
     let event = events.pop().ok_or(EffectorError::NotReady)?;
     effector.persist_event(ctx, event, move |ctx, _| done(ctx))
   } else {
-    effector.persist_events(ctx, events, move |ctx, _| done(ctx))
+    effector.persist_events(ctx, mem::take(&mut *events), move |ctx, _| done(ctx))
   }
 }
 
@@ -78,7 +79,7 @@ fn finish<M, E, S>(
   ctx: &mut dyn ActorContext<M>,
   effector: &EventSourcedEffector<S, E, M>,
   stash: &Arc<UserStash<M>>,
-  steps: Vec<SideEffect<S>>,
+  steps: DropOneByOne<Vec<SideEffect<S>>>,
   plan: EffectDispatchPlan,
 ) -> Result<Behavior<M>, ActorError>
 where

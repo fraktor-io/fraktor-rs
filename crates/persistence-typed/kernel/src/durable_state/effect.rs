@@ -18,6 +18,7 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_persistence_typed_domain::{durable_state::PrimaryEffect, event_sourcing::effect_bridge::SideEffectKind};
 
@@ -32,12 +33,12 @@ pub(super) type SideEffect<S> = SideEffectKind<Box<dyn FnOnce(&S) + Send>>;
 #[must_use]
 pub struct Effect<S> {
   pub(super) primary: PrimaryEffect<S>,
-  pub(super) steps: Vec<SideEffect<S>>,
+  pub(super) steps: DropOneByOne<Vec<SideEffect<S>>>,
 }
 
 impl<S> Effect<S> {
   const fn start(primary: PrimaryEffect<S>) -> EffectBuilder<S> {
-    EffectBuilder(Self { primary, steps: Vec::new() })
+    EffectBuilder(Self { primary, steps: DropOneByOne(Vec::new()) })
   }
 
   /// Stores `state` in place of the current one.

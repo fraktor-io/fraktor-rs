@@ -19,9 +19,11 @@ use alloc::{
   vec,
   vec::Vec,
 };
-use core::num::NonZeroU64;
+use core::{mem, num::NonZeroU64};
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, sync::Arc as KernelArc};
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::ActorError, drop_one_by_one::DropOneByOne, sync::Arc as KernelArc,
+};
 use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
@@ -208,12 +210,14 @@ where
     snapshot_sees: PredicateState,
     on_persisted: PersistContinuation<E, M>,
   ) -> Result<Behavior<M>, ActorError> {
+    let mut events = DropOneByOne(events);
     let cell = self.cell.upgrade().ok_or(EffectorError::NotReady)?;
     cell.ensure_ready()?;
     if events.is_empty() {
       cell.settle_seq_nr();
-      return on_persisted(ctx, events);
+      return on_persisted(ctx, mem::take(&mut *events));
     }
+    let on_persisted = DropOneByOne(Some(on_persisted));
     let (state, new_seq_nr, should_snapshot, reprs) = apply_and_build_reprs(&cell, &events, snapshot_sees)?;
     let expected_events = reprs.len();
     let payload: Vec<_> = reprs.into_iter().map(KernelArc::new).collect();

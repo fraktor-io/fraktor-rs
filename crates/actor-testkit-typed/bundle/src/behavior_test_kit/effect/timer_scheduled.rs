@@ -18,6 +18,7 @@
 
 use std::{any::Any, fmt, sync::Arc, time::Duration};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_kernel::timer::{TimerKey, TimerMode};
 
 /// A timer scheduled through `Behaviors::with_timers`.
@@ -26,8 +27,10 @@ use fraktor_actor_typed_kernel::timer::{TimerKey, TimerMode};
 /// overriding)` and ignores the `send` callback, as in Pekko.
 pub struct TimerScheduled<T: 'static> {
   key: TimerKey,
-  msg: Option<T>,
-  erased_msg: Option<Arc<dyn Any + Send + Sync>>,
+  /// A value of the user. It is dropped by itself, because `send` may be the last to hold the messages
+  /// of the other timers.
+  msg: DropOneByOne<Option<T>>,
+  erased_msg: DropOneByOne<Option<Arc<dyn Any + Send + Sync>>>,
   delay: Duration,
   mode: TimerMode,
   overriding: bool,
@@ -44,7 +47,7 @@ impl<T: 'static> TimerScheduled<T> {
     overriding: bool,
     send: Arc<dyn Fn() + Send + Sync>,
   ) -> Self {
-    Self { key, msg: Some(msg), erased_msg: None, delay, mode, overriding, send }
+    Self { key, msg: DropOneByOne(Some(msg)), erased_msg: DropOneByOne::default(), delay, mode, overriding, send }
   }
 
   /// Creates a recorded `TimerScheduled` effect carrying an erased inner message.
@@ -56,14 +59,14 @@ impl<T: 'static> TimerScheduled<T> {
     overriding: bool,
     send: Arc<dyn Fn() + Send + Sync>,
   ) -> Self {
-    Self { key, msg: None, erased_msg: Some(msg), delay, mode, overriding, send }
+    Self { key, msg: DropOneByOne::default(), erased_msg: DropOneByOne(Some(msg)), delay, mode, overriding, send }
   }
 
   /// Transforms the scheduled message type from `T` to `U`.
-  pub(crate) fn map_message<U: 'static>(self, map: impl FnOnce(T) -> U) -> TimerScheduled<U> {
+  pub(crate) fn map_message<U: 'static>(mut self, map: impl FnOnce(T) -> U) -> TimerScheduled<U> {
     TimerScheduled {
       key: self.key,
-      msg: self.msg.map(map),
+      msg: DropOneByOne(self.msg.take().map(map)),
       erased_msg: self.erased_msg,
       delay: self.delay,
       mode: self.mode,
@@ -89,7 +92,7 @@ impl<T: 'static> TimerScheduled<T> {
 
   /// Borrows the scheduled message as `&U` when it has type `U`.
   pub fn msg_as<U: 'static>(&self) -> Option<&U> {
-    if let Some(msg) = &self.msg {
+    if let Some(msg) = &*self.msg {
       return (msg as &dyn Any).downcast_ref::<U>();
     }
     self.erased_msg.as_ref().and_then(|msg| msg.downcast_ref::<U>())
@@ -136,9 +139,9 @@ impl<T: Clone + 'static> Clone for TimerScheduled<T> {
 
 impl<T: PartialEq + 'static> PartialEq for TimerScheduled<T> {
   fn eq(&self, other: &Self) -> bool {
-    let msg_eq = match (&self.msg, &other.msg) {
+    let msg_eq = match (&*self.msg, &*other.msg) {
       | (Some(l), Some(r)) => l == r,
-      | (None, None) => match (&self.erased_msg, &other.erased_msg) {
+      | (None, None) => match (&*self.erased_msg, &*other.erased_msg) {
         | (Some(l), Some(r)) => Arc::ptr_eq(l, r),
         | _ => false,
       },
@@ -159,7 +162,7 @@ impl<T: fmt::Debug + 'static> fmt::Debug for TimerScheduled<T> {
     formatter
       .debug_struct("TimerScheduled")
       .field("key", &self.key)
-      .field("msg", &self.msg)
+      .field("msg", &*self.msg)
       .field("delay", &self.delay)
       .field("mode", &self.mode)
       .field("overriding", &self.overriding)

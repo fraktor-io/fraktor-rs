@@ -29,7 +29,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::routing::TimeoutError;
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, routing::TimeoutError};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   context::{AskRequest, ErasedAskResponseMapper},
@@ -48,8 +48,10 @@ pub struct AskInitiated<T: 'static> {
   response_type: TypeId,
   response_type_name: &'static str,
   request_type_name: &'static str,
-  ask_message: Option<Arc<dyn Any + Send + Sync>>,
-  map_response: Option<ErasedAskResponseMapper<Box<dyn Any + Send>>>,
+  /// This and the mapper are values of the user. The effect may be the last to hold them, and drops
+  /// each by itself, so that two that panic do not end the process.
+  ask_message: DropOneByOne<Option<Arc<dyn Any + Send + Sync>>>,
+  map_response: DropOneByOne<Option<ErasedAskResponseMapper<Box<dyn Any + Send>>>>,
   completed: Arc<AtomicBool>,
   emitted: bool,
   _target: PhantomData<fn() -> T>,
@@ -68,8 +70,8 @@ impl<T: 'static> AskInitiated<T> {
       response_type: TypeId::of::<Res>(),
       response_type_name: any::type_name::<Res>(),
       request_type_name: any::type_name::<Req>(),
-      ask_message: None,
-      map_response: None,
+      ask_message: DropOneByOne::default(),
+      map_response: DropOneByOne::default(),
       completed: Arc::new(AtomicBool::new(false)),
       emitted: false,
       _target: PhantomData,
@@ -103,8 +105,8 @@ impl<T: 'static> AskInitiated<T> {
       response_type: sent.response_type(),
       response_type_name: sent.response_type_name(),
       request_type_name: sent.request_type_name(),
-      ask_message: sent.ask_message().cloned(),
-      map_response: Some(Arc::clone(sent.map_response())),
+      ask_message: DropOneByOne(sent.ask_message().cloned()),
+      map_response: DropOneByOne(Some(Arc::clone(sent.map_response()))),
       completed: Arc::new(AtomicBool::new(false)),
       emitted: true,
       _target: PhantomData,
@@ -273,7 +275,7 @@ impl<T: 'static> AskInitiated<T> {
   }
 
   fn mapper(&self) -> &ErasedAskResponseMapper<Box<dyn Any + Send>> {
-    match &self.map_response {
+    match &*self.map_response {
       | Some(mapper) => mapper,
       | None => panic!("Can only complete and ask from a BehaviorTestKit-emitted effect"),
     }

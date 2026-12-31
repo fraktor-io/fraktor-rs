@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+  "source": "crates/persistence-typed/kernel/tests/leftover_drop/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-typed-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistent-leftover-drop-mutants"
+  ],
+  "package": "fraktor-persistence-typed-kernel",
+  "target": "state_sourced_effector_mbt_test",
+  "job": "quint",
+  "step": "Persistence typed state-sourced MBT",
+  "test": "leftover_drop::replay::the_ends_of_an_aggregate_follow_the_spec"
+}

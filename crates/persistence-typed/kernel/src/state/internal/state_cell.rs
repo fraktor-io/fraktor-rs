@@ -13,6 +13,7 @@ use core::{mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef as ClassicActorRef, scheduler::Cancellable, supervision::ActorError},
+  drop_one_by_one::DropOneByOne,
   sync::Arc as KernelArc,
 };
 use fraktor_actor_typed_kernel::{
@@ -42,7 +43,7 @@ struct CellMeta<M: 'static> {
   machine: StateEffectorMachine,
   /// The behavior that handles commands, from the end of the recovery on.
   current: Option<Behavior<M>>,
-  unstashes: Vec<EffectorUnstash>,
+  unstashes: DropOneByOne<Vec<EffectorUnstash>>,
   recovery_timer: Option<KernelArc<dyn Cancellable>>,
 }
 
@@ -115,7 +116,7 @@ impl<S: Send + 'static, M: 'static> StateCell<S, M> {
       meta: Mutex::new(CellMeta {
         machine: StateEffectorMachine::new(),
         current: None,
-        unstashes: Vec::new(),
+        unstashes: DropOneByOne::default(),
         recovery_timer: None,
       }),
     })
@@ -319,7 +320,7 @@ impl<S, M: 'static> StateCell<S, M> {
     }
   }
 
-  pub(super) fn take_unstashes(&self) -> Vec<EffectorUnstash> {
+  pub(super) fn take_unstashes(&self) -> DropOneByOne<Vec<EffectorUnstash>> {
     mem::take(&mut self.meta.lock().unstashes)
   }
 
@@ -329,12 +330,21 @@ impl<S, M: 'static> StateCell<S, M> {
     self.stash.is_empty() && !unstashes.into_iter().any(|mut unstash| unstash.begin_turn())
   }
 
-  pub(super) fn take_waiting(&self) -> VecDeque<Input<M>> {
+  pub(super) fn take_waiting(&self) -> DropOneByOne<VecDeque<Input<M>>> {
     self.stash.take_all()
   }
 
   /// Drops what waits in either stash (`DurableStateBehaviorImpl.scala:164-168`).
   pub(super) fn clear_stashes(&self) {
     self.stash.clear();
+  }
+}
+
+/// The state and the behavior are values of the user side by side in one struct. Each is dropped by
+/// itself, so that two that panic do not end the process. The stash and the write do so on their own.
+impl<S, M: 'static> Drop for StateCell<S, M> {
+  fn drop(&mut self) {
+    drop(DropOneByOne(self.visible.get_mut().take()));
+    drop(DropOneByOne(self.meta.get_mut().current.take()));
   }
 }

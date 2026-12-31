@@ -53,8 +53,9 @@ pub(crate) fn deliver_failed_write_signal<S, E, M: 'static>(
   cell: &EffectorCell<S, E, M>,
   signal: &EffectorSignal,
 ) -> Result<bool, ActorError> {
-  match cell.take_updated_state() {
-    | Some(updated) => deliver_with_state(ctx, cell, &updated, signal, false),
+  let updated = cell.take_updated_state();
+  match &*updated {
+    | Some(updated) => deliver_with_state(ctx, cell, updated, signal, false),
     | None => deliver_config_signal(ctx, cell, signal, false),
   }
 }

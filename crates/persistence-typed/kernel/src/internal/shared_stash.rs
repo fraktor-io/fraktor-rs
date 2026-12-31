@@ -20,6 +20,7 @@
 use alloc::{collections::VecDeque, sync::Arc};
 use core::mem;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use spin::Mutex;
 
 use crate::{behavior::UserStash, internal::Input};
@@ -29,7 +30,8 @@ use crate::{behavior::UserStash, internal::Input};
 mod tests;
 
 struct StashInner<M: 'static> {
-  waiting: VecDeque<Input<M>>,
+  /// Each input is dropped by itself, wherever the stash goes (`EventSourcedBehaviorImpl.scala:237-242`).
+  waiting: DropOneByOne<VecDeque<Input<M>>>,
   stashed_commands: u64,
 }
 
@@ -42,7 +44,11 @@ pub(crate) struct SharedStash<M: 'static> {
 
 impl<M: 'static> SharedStash<M> {
   pub(crate) fn new(capacity: u64) -> Self {
-    Self { capacity, user: None, inner: Mutex::new(StashInner { waiting: VecDeque::new(), stashed_commands: 0 }) }
+    Self {
+      capacity,
+      user: None,
+      inner: Mutex::new(StashInner { waiting: DropOneByOne::default(), stashed_commands: 0 }),
+    }
   }
 
   /// The bridge supplies its actor-owned stash. A direct effector owns its own buffers.
@@ -98,7 +104,7 @@ impl<M: 'static> SharedStash<M> {
   }
 
   /// Removes and returns all waiting inputs, resetting the command counter to zero.
-  pub(crate) fn take_all(&self) -> VecDeque<Input<M>> {
+  pub(crate) fn take_all(&self) -> DropOneByOne<VecDeque<Input<M>>> {
     let mut inner = self.inner.lock();
     inner.stashed_commands = 0;
     mem::take(&mut inner.waiting)
