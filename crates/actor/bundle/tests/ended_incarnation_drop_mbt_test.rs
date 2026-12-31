@@ -28,7 +28,7 @@ mod support {
 }
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::io;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -46,7 +46,7 @@ use support::{differences_after, Compared, Differences, Ending, Fields, Holder, 
 const SPEC: &str = "../kernel/specs/boundary/ended_incarnation_drop_boundary.qnt";
 const MAIN: &str = "ended_incarnation_drop_boundary";
 const SEED: &str = "0x3871";
-const WALKS: (usize, usize) = (150, 6);
+const WALKS: (usize, usize) = (150, 4);
 const MUTANT_WALKS: (usize, usize) = (160, 3);
 const HOLDERS: [Holder; 5] =
   [Holder::Timers, Holder::LateTimers, Holder::Stash, Holder::ChildFailures, Holder::FailedMessage];
@@ -186,12 +186,35 @@ impl Tasks {
   }
 }
 
+/// How many values of each place the end of the incarnation has reached.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Values {
+  timers: usize,
+  late_timers: usize,
+  stash: usize,
+  child_failures: usize,
+  failed_message: usize,
+}
+
+impl Values {
+  fn count(of: impl Fn(Holder) -> usize) -> Self {
+    Self {
+      timers: of(Holder::Timers),
+      late_timers: of(Holder::LateTimers),
+      stash: of(Holder::Stash),
+      child_failures: of(Holder::ChildFailures),
+      failed_message: of(Holder::FailedMessage),
+    }
+  }
+}
+
 /// What the end of the incarnation has shown so far.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Observed {
-  dropped: BTreeMap<Holder, usize>,
-  errors: BTreeMap<Holder, usize>,
+  dropped: Values,
+  errors: Values,
   cancel_errors: usize,
   last_hooks: usize,
   parent_told: bool,
@@ -202,10 +225,9 @@ struct Observed {
 
 impl Observed {
   fn before_the_start() -> Self {
-    let none = BTreeMap::from(HOLDERS.map(|holder| (holder, 0)));
     Self {
-      dropped: none.clone(),
-      errors: none,
+      dropped: Values::default(),
+      errors: Values::default(),
       cancel_errors: 0,
       last_hooks: 0,
       parent_told: false,
@@ -217,8 +239,8 @@ impl Observed {
 
   fn of(incarnation: &Incarnation) -> Self {
     Self {
-      dropped: BTreeMap::from(HOLDERS.map(|holder| (holder, incarnation.dropped(holder)))),
-      errors: BTreeMap::from(HOLDERS.map(|holder| (holder, incarnation.errors(holder)))),
+      dropped: Values::count(|holder| incarnation.dropped(holder)),
+      errors: Values::count(|holder| incarnation.errors(holder)),
       cancel_errors: incarnation.cancel_errors(),
       last_hooks: incarnation.last_hooks(),
       parent_told: incarnation.parent_is_told(),
@@ -231,18 +253,17 @@ impl Observed {
 
 impl Fields for Observed {
   fn fields(&self) -> Vec<(&'static str, String)> {
-    let of = |counts: &BTreeMap<Holder, usize>, holder| counts[&holder].to_string();
     vec![
-      ("droppedTimers", of(&self.dropped, Holder::Timers)),
-      ("droppedLateTimers", of(&self.dropped, Holder::LateTimers)),
-      ("droppedStash", of(&self.dropped, Holder::Stash)),
-      ("droppedChildFailures", of(&self.dropped, Holder::ChildFailures)),
-      ("droppedFailedMessage", of(&self.dropped, Holder::FailedMessage)),
-      ("errorsTimers", of(&self.errors, Holder::Timers)),
-      ("errorsLateTimers", of(&self.errors, Holder::LateTimers)),
-      ("errorsStash", of(&self.errors, Holder::Stash)),
-      ("errorsChildFailures", of(&self.errors, Holder::ChildFailures)),
-      ("errorsFailedMessage", of(&self.errors, Holder::FailedMessage)),
+      ("droppedTimers", self.dropped.timers.to_string()),
+      ("droppedLateTimers", self.dropped.late_timers.to_string()),
+      ("droppedStash", self.dropped.stash.to_string()),
+      ("droppedChildFailures", self.dropped.child_failures.to_string()),
+      ("droppedFailedMessage", self.dropped.failed_message.to_string()),
+      ("errorsTimers", self.errors.timers.to_string()),
+      ("errorsLateTimers", self.errors.late_timers.to_string()),
+      ("errorsStash", self.errors.stash.to_string()),
+      ("errorsChildFailures", self.errors.child_failures.to_string()),
+      ("errorsFailedMessage", self.errors.failed_message.to_string()),
       ("cancelErrors", self.cancel_errors.to_string()),
       ("lastHooks", self.last_hooks.to_string()),
       ("parentTold", self.parent_told.to_string()),
@@ -276,10 +297,10 @@ impl IncarnationDriver {
     }
   }
 
-  fn hold(&mut self, holder: Holder) {
+  fn hold(&mut self, holders: BTreeSet<Holder>) {
     let (incarnation, ..) = self.live.as_mut().expect("the walk has started the actor");
-    incarnation.hold(holder);
-    self.held.insert(holder);
+    holders.iter().for_each(|holder| incarnation.hold(*holder));
+    self.held = holders;
   }
 
   fn end(&mut self) {
@@ -308,7 +329,7 @@ impl ReplayDriver for IncarnationDriver {
       },
       | "start" => self.start(pick(step, "ending")?, pick(step, "tasks")?),
       | "mutantFailedStartEscapes" => self.start(Ending::FailedStart, Tasks::Cancellable),
-      | "hold" => self.hold(pick(step, "holder")?),
+      | "hold" | "holdOne" => self.hold(pick(step, "holders")?),
       | "end"
       | "mutantStopTimersEscape"
       | "mutantRestartStashEscapes"

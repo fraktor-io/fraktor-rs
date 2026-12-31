@@ -26,8 +26,20 @@ module ended_incarnation_drop_rules {
   // fraktor-added: where an incarnation keeps values. Its last hook starts the `LateTimers`.
   type Holder = Timers | LateTimers | Stash | ChildFailures | FailedMessage
 
-  // fraktor-added: an incarnation fails with one message.
-  pure def valuesIn(holder: Holder): int = if (holder == FailedMessage) 1 else VALUES
+  // fraktor-added: how many values each place has. One integer each keeps the solver fast.
+  type Values = { timers: int, lateTimers: int, stash: int, childFailures: int, failedMessage: int }
+
+  // fraktor-added: no value anywhere.
+  pure val NOTHING: Values = { timers: 0, lateTimers: 0, stash: 0, childFailures: 0, failedMessage: 0 }
+
+  // fraktor-added: what an incarnation keeps in `holders`. It fails with one message.
+  pure def valuesIn(holders: Set[Holder]): Values = {
+    timers: if (holders.contains(Timers)) VALUES else 0,
+    lateTimers: if (holders.contains(LateTimers)) VALUES else 0,
+    stash: if (holders.contains(Stash)) VALUES else 0,
+    childFailures: if (holders.contains(ChildFailures)) VALUES else 0,
+    failedMessage: if (holders.contains(FailedMessage)) 1 else 0,
+  }
 
   // fraktor-added: how the incarnation ends. The supervisor starts an actor again whose start failed.
   type Ending = Stop | Restart | FailedStart
@@ -40,9 +52,9 @@ module ended_incarnation_drop_rules {
     ending: Ending,
     tasks: Tasks,
     hasEnded: bool,
-    held: Set[Holder],
-    dropped: Holder -> int,
-    errors: Holder -> int,
+    held: Values,
+    dropped: Values,
+    errors: Values,
     lastHooks: int,
     parentTold: bool,
     watcherTold: bool,
@@ -51,17 +63,20 @@ module ended_incarnation_drop_rules {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Timers.scala:41-49
-  pure def cancelReplacesHook(tasks: Tasks, held: Set[Holder]): bool =
-    tasks == Stuck and held.contains(Timers)
+  pure def cancelReplacesHook(tasks: Tasks, held: Values): bool = tasks == Stuck and held.timers > 0
 
   // fraktor-added: an ended incarnation keeps nothing. A hook that did not run started no timer.
   pure def nothingStaysBehind(c: Contract): bool =
-    c.hasEnded implies c.held.forall(h =>
-      c.dropped.get(h) == valuesIn(h) or (h == LateTimers and cancelReplacesHook(c.tasks, c.held)))
+    c.hasEnded implies and {
+      c.dropped.timers == c.held.timers,
+      c.dropped.lateTimers == c.held.lateTimers or cancelReplacesHook(c.tasks, c.held),
+      c.dropped.stash == c.held.stash,
+      c.dropped.childFailures == c.held.childFailures,
+      c.dropped.failedMessage == c.held.failedMessage,
+    }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:254-257
-  pure def everyPanicIsPublished(c: Contract): bool =
-    c.dropped.keys().forall(h => c.errors.get(h) == c.dropped.get(h))
+  pure def everyPanicIsPublished(c: Contract): bool = c.errors == c.dropped
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Timers.scala:41-49
   pure def onlyCancelReplacesHook(c: Contract): bool =
@@ -104,9 +119,9 @@ module ended_incarnation_drop_boundary {
     progress: Progress,
     ending: Ending,
     tasks: Tasks,
-    held: Set[Holder],
-    dropped: Holder -> int,
-    errors: Holder -> int,
+    held: Values,
+    dropped: Values,
+    errors: Values,
     cancelErrors: int,
     lastHooks: int,
     parentTold: bool,
@@ -123,9 +138,9 @@ module ended_incarnation_drop_boundary {
     progress: Unstarted,
     ending: Stop,
     tasks: Cancellable,
-    held: Set(),
-    dropped: HOLDERS.mapBy(_ => 0),
-    errors: HOLDERS.mapBy(_ => 0),
+    held: NOTHING,
+    dropped: NOTHING,
+    errors: NOTHING,
     cancelErrors: 0,
     lastHooks: 0,
     parentTold: false,
@@ -149,24 +164,13 @@ module ended_incarnation_drop_boundary {
     othersRun: s.othersRun,
   }
 
-  // fraktor-added: drops each value of `holder` under the catcher on its own.
-  pure def released(s: State, holder: Holder): State =
-    if (s.held.contains(holder)) {
-      ...s,
-      dropped: s.dropped.set(holder, valuesIn(holder)),
-      errors: s.errors.set(holder, valuesIn(holder)),
-    } else s
-
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/TimerSchedulerImpl.scala:126-131
-  pure def cancelled(s: State, holder: Holder): State =
-    if (s.held.contains(holder) and s.tasks == Stuck) { ...s, cancelErrors: s.cancelErrors + 1 } else s
+  pure def cancelFailures(tasks: Tasks, gone: Values): int =
+    if (tasks == Stuck and gone.timers + gone.lateTimers > 0) 1 else 0
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Timers.scala:41-49
-  pure def hookDone(s: State): State = {
-    val behindTimers = released(cancelled(s, Timers), Timers)
-    if (cancelReplacesHook(s.tasks, s.held)) behindTimers
-    else released(cancelled({ ...behindTimers, lastHooks: 1 }, LateTimers), LateTimers)
-  }
+  // fraktor-added: drops each value of `gone` under the catcher on its own.
+  pure def released(s: State, gone: Values): State =
+    { ...s, dropped: gone, errors: gone, cancelErrors: cancelFailures(s.tasks, gone) }
 
   // fraktor-added: everybody who has to hear of the end does, or the next incarnation runs.
   pure def finished(s: State): State = match s.ending {
@@ -175,24 +179,20 @@ module ended_incarnation_drop_boundary {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
-  pure def ended(s: State): State = {
-    val behindHook = released(released(hookDone(s), Stash), ChildFailures)
-    finished(released(behindHook, FailedMessage))
-  }
+  pure def ended(s: State): State =
+    // The timers go before the hook. When a task fails to cancel, no hook runs and starts more.
+    if (cancelReplacesHook(s.tasks, s.held)) finished(released(s, { ...s.held, lateTimers: 0 }))
+    else finished({ ...released(s, s.held), lastHooks: 1 })
 
   // fraktor-added: a start that fails after it started timers. No last hook runs behind it.
-  pure def startFailed(s: State): State = finished(released(cancelled(s, Timers), Timers))
+  pure def startFailed(s: State): State = finished(released(s, s.held))
 
-  // fraktor-added: the panic of a value of `holder` leaves the actor, and ends the process.
-  pure def escaped(s: State, holder: Holder): State = {
-    ...s,
-    progress: Ended,
-    dropped: s.dropped.set(holder, valuesIn(holder)),
-    othersRun: false,
-  }
+  // fraktor-added: the panic of a value leaves the actor, and ends the process.
+  pure def escaped(s: State): State = { ...s, progress: Ended, dropped: s.held, othersRun: false }
 
   // fraktor-added: the incarnation runs, and keeps values in `holder` alone.
-  pure def runsWithOnly(s: State, holder: Holder): bool = s.progress == Running and s.held == Set(holder)
+  pure def runsWithOnly(s: State, holder: Holder): bool =
+    s.progress == Running and s.held == valuesIn(Set(holder))
 
   // fraktor-added: no actor yet.
   action init: bool = state' = initial
@@ -202,7 +202,7 @@ module ended_incarnation_drop_boundary {
     state.progress == Unstarted,
     state' = {
       val started = { ...initial, progress: Running, ending: ending, tasks: tasks }
-      if (ending == FailedStart) startFailed({ ...started, held: Set(Timers) }) else started
+      if (ending == FailedStart) startFailed({ ...started, held: valuesIn(Set(Timers)) }) else started
     },
   }
 
@@ -213,17 +213,25 @@ module ended_incarnation_drop_boundary {
     startWith(ending, tasks)
   }
 
-  // fraktor-added: the actor keeps values in `holder`, or is about to fail with one.
-  action holdIn(holder: Holder): bool = all {
+  // fraktor-added: the actor keeps values in all of `holders`, or is about to fail with one.
+  // One transition for them all, because the order in which they fill up decides nothing.
+  action holdIn(holders: Set[Holder]): bool = all {
     state.progress == Running,
-    not(state.held.contains(holder)),
-    state' = { ...state, held: state.held.union(Set(holder)) },
+    state.held == NOTHING,
+    holders != Set(),
+    state' = { ...state, held: valuesIn(holders) },
   }
 
-  // fraktor-added: the actor keeps values in any place that is still empty.
+  // fraktor-added: the actor keeps values in any of the places. Every state is three steps away.
   action hold: bool = {
-    nondet holder = HOLDERS.oneOf()
-    holdIn(holder)
+    nondet holders = HOLDERS.powerset().oneOf()
+    holdIn(holders)
+  }
+
+  // fraktor-added: the actor keeps values in one place, which `hold` rarely picks in a random walk.
+  action holdOne: bool = {
+    nondet holders = HOLDERS.map(h => Set(h)).oneOf()
+    holdIn(holders)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-118
@@ -241,51 +249,54 @@ module ended_incarnation_drop_boundary {
   // fraktor-added: next-state relation of the model.
   action step: bool = any { start, hold, end, rest }
 
+  // fraktor-added: the steps of `step` that keep values in one place at most, for the broken models.
+  action stepWithOne: bool = any { start, holdOne, end, rest }
+
   // fraktor-added: negative control, a stop cancels its timers outside the catcher (#3871).
   action mutantStopTimersEscape: bool = all {
     runsWithOnly(state, Timers),
     state.ending == Stop,
     state.tasks == Cancellable,
-    state' = escaped(state, Timers),
+    state' = escaped(state),
   }
 
   // fraktor-added: negative control, a restart clears its stash outside the catcher.
   action mutantRestartStashEscapes: bool = all {
     runsWithOnly(state, Stash),
     state.ending == Restart,
-    state' = escaped({ ...state, lastHooks: 1 }, Stash),
+    state' = escaped({ ...state, lastHooks: 1 }),
   }
 
   // fraktor-added: negative control, a restart forgets the failures of its children outside the catcher.
   action mutantRestartFailuresEscape: bool = all {
     runsWithOnly(state, ChildFailures),
     state.ending == Restart,
-    state' = escaped({ ...state, lastHooks: 1 }, ChildFailures),
+    state' = escaped({ ...state, lastHooks: 1 }),
   }
 
   // fraktor-added: negative control, a failed start drops its timers outside the catcher.
   action mutantFailedStartEscapes: bool = all {
     state.progress == Unstarted,
-    state' = escaped({ ...initial, ending: FailedStart, held: Set(Timers) }, Timers),
+    state' = escaped({ ...initial, ending: FailedStart, held: valuesIn(Set(Timers)) }),
   }
 
   // fraktor-added: negative control, a restart forgets the message that failed the actor outside the catcher.
   action mutantFailedMessageEscapes: bool = all {
     runsWithOnly(state, FailedMessage),
     state.ending == Restart,
-    state' = escaped({ ...state, lastHooks: 1 }, FailedMessage),
+    state' = escaped({ ...state, lastHooks: 1 }),
   }
 
   // fraktor-added: negative control, one run of the catcher drops all values and tells of one panic.
   action mutantOneCatcherForAll: bool = all {
     runsWithOnly(state, ChildFailures),
-    state' = { ...ended(state), errors: state.errors.set(ChildFailures, 1) },
+    state' = { ...ended(state), errors: { ...NOTHING, childFailures: 1 } },
   }
 
   // fraktor-added: negative control, the timers of the last hook outlive the incarnation.
   action mutantLateTimersStay: bool = all {
     runsWithOnly(state, LateTimers),
-    state' = { ...ended(state), dropped: state.dropped, errors: state.errors },
+    state' = { ...ended(state), dropped: NOTHING, errors: NOTHING },
   }
 
   // fraktor-added: negative control, a value that panics takes the place of the last hook.
@@ -303,31 +314,31 @@ module ended_incarnation_drop_boundary {
   }
 
   // fraktor-added: walks that may take `mutantStopTimersEscape`.
-  action mutantStepStopTimersEscape: bool = any { step, mutantStopTimersEscape }
+  action mutantStepStopTimersEscape: bool = any { stepWithOne, mutantStopTimersEscape }
 
   // fraktor-added: walks that may take `mutantRestartStashEscapes`.
-  action mutantStepRestartStashEscapes: bool = any { step, mutantRestartStashEscapes }
+  action mutantStepRestartStashEscapes: bool = any { stepWithOne, mutantRestartStashEscapes }
 
   // fraktor-added: walks that may take `mutantRestartFailuresEscape`.
-  action mutantStepRestartFailuresEscape: bool = any { step, mutantRestartFailuresEscape }
+  action mutantStepRestartFailuresEscape: bool = any { stepWithOne, mutantRestartFailuresEscape }
 
   // fraktor-added: walks that may take `mutantFailedStartEscapes`.
-  action mutantStepFailedStartEscapes: bool = any { step, mutantFailedStartEscapes }
+  action mutantStepFailedStartEscapes: bool = any { stepWithOne, mutantFailedStartEscapes }
 
   // fraktor-added: walks that may take `mutantFailedMessageEscapes`.
-  action mutantStepFailedMessageEscapes: bool = any { step, mutantFailedMessageEscapes }
+  action mutantStepFailedMessageEscapes: bool = any { stepWithOne, mutantFailedMessageEscapes }
 
   // fraktor-added: walks that may take `mutantOneCatcherForAll`.
-  action mutantStepOneCatcherForAll: bool = any { step, mutantOneCatcherForAll }
+  action mutantStepOneCatcherForAll: bool = any { stepWithOne, mutantOneCatcherForAll }
 
   // fraktor-added: walks that may take `mutantLateTimersStay`.
-  action mutantStepLateTimersStay: bool = any { step, mutantLateTimersStay }
+  action mutantStepLateTimersStay: bool = any { stepWithOne, mutantLateTimersStay }
 
   // fraktor-added: walks that may take `mutantDropReplacesHook`.
-  action mutantStepDropReplacesHook: bool = any { step, mutantDropReplacesHook }
+  action mutantStepDropReplacesHook: bool = any { stepWithOne, mutantDropReplacesHook }
 
   // fraktor-added: walks that may take `mutantHookRunsBehindStuckTask`.
-  action mutantStepHookRunsBehindStuckTask: bool = any { step, mutantHookRunsBehindStuckTask }
+  action mutantStepHookRunsBehindStuckTask: bool = any { stepWithOne, mutantHookRunsBehindStuckTask }
 
   // fraktor-added: all rules of the contract hold in every reachable state.
   val contractKept: bool = contractHolds(view(state))
@@ -336,61 +347,56 @@ module ended_incarnation_drop_boundary {
   val invariant: bool = and {
     contractKept,
     state.tasks == Cancellable implies state.cancelErrors == 0,
-    state.progress != Ended implies state.dropped == initial.dropped,
+    state.progress != Ended implies state.dropped == NOTHING,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
   run stopDropsTimersUnderCatcherTest = init
     .then(startWith(Stop, Cancellable))
-    .then(holdIn(Timers))
+    .then(holdIn(Set(Timers)))
     .then(end)
-    .expect(state.errors.get(Timers) == VALUES and state.lastHooks == 1 and invariant)
+    .expect(state.errors.timers == VALUES and state.lastHooks == 1 and invariant)
     .expect(state.parentTold and state.watcherTold and state.othersRun)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-118
   run restartDropsEverythingUnderCatcherTest = init
     .then(startWith(Restart, Cancellable))
-    .then(holdIn(Timers))
-    .then(holdIn(LateTimers))
-    .then(holdIn(Stash))
-    .then(holdIn(ChildFailures))
-    .then(holdIn(FailedMessage))
+    .then(holdIn(HOLDERS))
     .then(end)
-    .expect(HOLDERS.forall(h => state.errors.get(h) == valuesIn(h)))
+    .expect(state.dropped == valuesIn(HOLDERS) and state.errors == state.dropped)
     .expect(state.runsAgain and state.lastHooks == 1 and invariant)
 
   // fraktor-added: a failed start drops the timers that it started, and the next start succeeds.
   run failedStartDropsTimersUnderCatcherTest = init
     .then(startWith(FailedStart, Cancellable))
-    .expect(state.errors.get(Timers) == VALUES and state.runsAgain and invariant)
+    .expect(state.errors.timers == VALUES and state.runsAgain and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Timers.scala:41-49
   run stuckTaskReplacesLastHookTest = init
     .then(startWith(Stop, Stuck))
-    .then(holdIn(Timers))
-    .then(holdIn(LateTimers))
+    .then(holdIn(Set(Timers, LateTimers)))
     .then(end)
-    .expect(state.cancelErrors == 1 and state.lastHooks == 0 and state.dropped.get(LateTimers) == 0)
-    .expect(state.dropped.get(Timers) == VALUES and state.parentTold and invariant)
+    .expect(state.cancelErrors == 1 and state.lastHooks == 0 and state.dropped.lateTimers == 0)
+    .expect(state.dropped.timers == VALUES and state.parentTold and invariant)
 
   // fraktor-added: negative control breaks `stopIsTold` and `systemGoesOn`.
   run mutantStopTimersEscapeTest = init
     .then(startWith(Stop, Cancellable))
-    .then(holdIn(Timers))
+    .then(holdIn(Set(Timers)))
     .then(mutantStopTimersEscape)
     .expect(not(stopIsTold(view(state))) and not(systemGoesOn(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `nextIncarnationRuns` through the stash.
   run mutantRestartStashEscapesTest = init
     .then(startWith(Restart, Cancellable))
-    .then(holdIn(Stash))
+    .then(holdIn(Set(Stash)))
     .then(mutantRestartStashEscapes)
     .expect(not(nextIncarnationRuns(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `nextIncarnationRuns` through the failures of the children.
   run mutantRestartFailuresEscapeTest = init
     .then(startWith(Restart, Cancellable))
-    .then(holdIn(ChildFailures))
+    .then(holdIn(Set(ChildFailures)))
     .then(mutantRestartFailuresEscape)
     .expect(not(nextIncarnationRuns(view(state))) and not(invariant))
 
@@ -402,35 +408,35 @@ module ended_incarnation_drop_boundary {
   // fraktor-added: negative control breaks `nextIncarnationRuns` through the message that failed the actor.
   run mutantFailedMessageEscapesTest = init
     .then(startWith(Restart, Cancellable))
-    .then(holdIn(FailedMessage))
+    .then(holdIn(Set(FailedMessage)))
     .then(mutantFailedMessageEscapes)
     .expect(not(nextIncarnationRuns(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `everyPanicIsPublished`.
   run mutantOneCatcherForAllTest = init
     .then(startWith(Stop, Cancellable))
-    .then(holdIn(ChildFailures))
+    .then(holdIn(Set(ChildFailures)))
     .then(mutantOneCatcherForAll)
     .expect(not(everyPanicIsPublished(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `nothingStaysBehind`.
   run mutantLateTimersStayTest = init
     .then(startWith(Restart, Cancellable))
-    .then(holdIn(LateTimers))
+    .then(holdIn(Set(LateTimers)))
     .then(mutantLateTimersStay)
     .expect(not(nothingStaysBehind(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `onlyCancelReplacesHook` by a hook that is left out.
   run mutantDropReplacesHookTest = init
     .then(startWith(Stop, Cancellable))
-    .then(holdIn(Timers))
+    .then(holdIn(Set(Timers)))
     .then(mutantDropReplacesHook)
     .expect(not(onlyCancelReplacesHook(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `onlyCancelReplacesHook` by a hook that runs.
   run mutantHookRunsBehindStuckTaskTest = init
     .then(startWith(Stop, Stuck))
-    .then(holdIn(Timers))
+    .then(holdIn(Set(Timers)))
     .then(mutantHookRunsBehindStuckTask)
     .expect(not(onlyCancelReplacesHook(view(state))) and not(invariant))
 }
