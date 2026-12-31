@@ -9,25 +9,32 @@
 // | `active` | `GraphInterpreter::active_stage` |
 // | `event` | the event in the queue, which `GraphInterpreter::is_suspended` shows |
 // | `ran` | the answer of the last `GraphInterpreter::execute` |
+// | `received` | how many messages the stage actor of the sink got |
+// | `waits` | a message that a drain has put off, until `execute` has emptied the queue and asks for another drain |
 // | `hasUnwound` | `execute` panicked |
-// | `ask`, `give`, `end`, `leave` | `GraphInterpreter::with_stage_context`: a boundary stage acts from outside |
+// | `ask`, `give`, `end`, `leave` | `GraphInterpreter::with_stage_context`: the test acts from outside |
+// | `signalNext`, `signalEnd` | `AsyncInput::Boundary`, sent by the publisher in front of a real input boundary |
 // | `execute(limit)` | `GraphInterpreter::execute`. A push is chased while the limit has something left |
-// | `callBack` | an `AsyncCallback`, run by `GraphInterpreter::run_async_inputs` with the limit 0 |
+// | `callBack` | `AsyncInput::Callback`, run by `GraphInterpreter::run_async_inputs` with the limit 0 |
+// | `drain` | `AsyncInput::StageActorDrain` of the stage actor of the sink, run in the same way |
 // | `Fails`, `Panics` | the sink returns an error, or panics, in `on_push` |
 // | `Breaks` | the sink returns an error, and the element that it did not grab panics when it is dropped |
 //
 // Rust catches the panics of a whole batch once, so `active_stage` alone does not say whose panic it was. `Breaks` is a
 // panic outside a handler while a stage is named: `execute` has to hand it to its caller.
 //
+// Each action writes the whole record once, from values that it works out before: Apalache checks that faster than a
+// chain of records. `named` is a parameter where a negative control names another stage.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:381-410, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-823
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:381-410, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-823, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:425-475, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:73-79
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala:318-350, stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala:243-276, stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala:351-385
 // Differences: an element has a `Drop` that can panic, which the JVM does not have.
 module graph_interpreter_active_stage_impl {
   import graph_interpreter_active_stage_rules as contract from "../boundary/graph_interpreter_active_stage_boundary"
 
-  // fraktor-added: whether the source answers a pull at once, or waits for `give`.
-  type Upstream = Waits | Replies
+  // fraktor-added: the source answers a pull at once, waits for `give`, or is a boundary that waits for a signal.
+  type Upstream = Waits | Replies | Signals
 
   // fraktor-added: what the sink does with an element.
   type Downstream = Takes | Fails | Panics | Breaks
@@ -47,6 +54,8 @@ module graph_interpreter_active_stage_impl {
     isFinished: bool,
     hasUnwound: bool,
     ran: int,
+    received: int,
+    waits: bool,
     seen: contract::Contract,
   }
 
@@ -57,8 +66,11 @@ module graph_interpreter_active_stage_impl {
     | Give
     | End
     | Leave
+    | SignalNext
+    | SignalEnd
     | Execute({ limit: int })
     | CallBack({ stage: contract::Active, isFailing: bool })
+    | Drain
     | Finish
 
   // fraktor-added: the one state variable.
@@ -67,222 +79,278 @@ module graph_interpreter_active_stage_impl {
   // fraktor-added: names the step for the replay.
   var lastAction: Action
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:358-376
-  pure def started(upstream: Upstream, downstream: Downstream): State = {
-    upstream: upstream,
-    downstream: downstream,
-    event: Idle,
-    hasDemand: false,
-    active: contract::NoStage,
-    sourceReleased: false,
-    sinkReleased: false,
-    isFinished: false,
-    hasUnwound: false,
-    ran: 0,
-    seen: contract::initial,
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:664-725
-  pure def entered(s: State, stage: contract::Active): State =
-    { ...s, active: stage, seen: contract::ran(s.seen, stage, stage) }
-
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:821
   pure def withoutName(active: contract::Active, stage: contract::Active): contract::Active =
     if (active == stage) contract::NoStage else active
 
-  // fraktor-added: `stage` is released, and `active` is named after it.
-  pure def releasedAs(s: State, stage: contract::Active, active: contract::Active): State = {
-    ...s,
-    active: active,
-    sourceReleased: s.sourceReleased or stage == contract::Source,
-    sinkReleased: s.sinkReleased or stage == contract::Sink,
-    seen: contract::released(s.seen, stage, active),
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:801-823
-  pure def released(s: State, stage: contract::Active): State = releasedAs(s, stage, withoutName(s.active, stage))
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
-  pure def delivered(s: State): State = {
-    val at = { ...entered(s, contract::Sink), event: Idle, hasDemand: false }
-    match s.downstream {
-      | Takes => at
-      | Breaks => { ...at, hasUnwound: true, seen: contract::panickedOutside(at.seen, true) }
-      | _ => { ...released(at, contract::Sink), event: Cancelled }
-    }
-  }
-
-  // `left` is what the limit still has after this event. Only then a push is chased.
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:646-727
-  pure def handled(s: State, left: int): State = {
-    val pulled = { ...entered(s, contract::Source), event: if (s.upstream == Waits) Idle else Push }
-    match s.event {
-      | Idle => s
-      | Pull => if (pulled.event == Push and left > 0) delivered(pulled) else pulled
-      | Push => delivered(s)
-      | Ended => { ...released(entered(s, contract::Sink), contract::Sink), event: Idle }
-      | Cancelled => { ...released(entered(s, contract::Source), contract::Source), event: Idle }
-    }
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:491-580
-  pure def executed(s: State, limit: int): State = {
-    val first = handled(s, limit - 1)
-    val second = handled(first, 0)
-    if (limit == 0 or s.event == Idle) { ...s, ran: 0 }
-    else if (first.hasUnwound) { ...first, ran: 0 }
-    else if (limit == 1 or first.event == Idle) { ...first, ran: 1 }
-    else { ...second, ran: if (second.hasUnwound) 0 else 2 }
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:583-607
-  pure def calledBack(s: State, stage: contract::Active, isFailing: bool): State = {
-    val at = entered(s, stage)
-    if (isFailing) { ...released(at, stage), event: if (stage == contract::Source) Ended else Cancelled }
-    else at
-  }
-
-  // `finish` leaves the queue as it is.
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:381-410
-  pure def finishedAs(s: State, active: contract::Active): State = {
-    ...s,
-    active: active,
-    sourceReleased: true,
-    sinkReleased: true,
-    isFinished: true,
-    seen: contract::finished(s.seen, active),
-  }
-
   // fraktor-added: a call that the replay can make.
   pure def isOpen(s: State): bool = not(s.isFinished) and not(s.hasUnwound)
 
-  // fraktor-added: both stages run, and no event waits.
-  pure def isResting(s: State): bool = isOpen(s) and s.event == Idle and not(s.sourceReleased) and not(s.sinkReleased)
+  // fraktor-added: both stages run, and neither an event nor a message waits.
+  pure def isResting(s: State): bool =
+    isOpen(s) and s.event == Idle and not(s.sourceReleased) and not(s.sinkReleased) and not(s.waits)
 
   // fraktor-added: whether `stage` still runs.
   pure def isRunning(s: State, stage: contract::Active): bool =
     if (stage == contract::Source) not(s.sourceReleased) else not(s.sinkReleased)
 
-  // fraktor-added: one graph after `init`.
+  // fraktor-added: whether an element reaches the sink in the first event of `execute(limit)`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:540-551
+  pure def isDelivered(s: State, limit: int): bool =
+    s.event == Push or (s.event == Pull and s.upstream == Replies and limit > 1)
+
+  // fraktor-added: whether the sink fails with that element.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
+  pure def isFailed(s: State, limit: int): bool = isDelivered(s, limit) and s.downstream.in(Set(Fails, Panics))
+
+  // fraktor-added: the stage that runs last in `execute(limit)`. A second event is always the cancellation by the sink.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:646-727
+  pure def lastRun(s: State, limit: int): contract::Active =
+    if (s.event == Ended or (isDelivered(s, limit) and not(isFailed(s, limit) and limit > 1))) contract::Sink
+    else contract::Source
+
+  // fraktor-added: whether that stage is released with its event.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:801-823
+  pure def isLastRunReleased(s: State, limit: int): bool = s.event.in(Set(Ended, Cancelled)) or isFailed(s, limit)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:491-580
+  pure def namedAfter(s: State, limit: int): contract::Active =
+    if (limit == 0 or s.event == Idle) s.active
+    else if (isLastRunReleased(s, limit)) contract::NoStage
+    else lastRun(s, limit)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:358-376
   action build(upstream: Upstream, downstream: Downstream): bool = all {
-    state' = started(upstream, downstream),
+    state' = {
+      upstream: upstream,
+      downstream: downstream,
+      event: Idle,
+      hasDemand: false,
+      active: contract::NoStage,
+      sourceReleased: false,
+      sinkReleased: false,
+      isFinished: false,
+      hasUnwound: false,
+      ran: 0,
+      received: 0,
+      waits: false,
+      seen: contract::initial,
+    },
     lastAction' = Init({ upstream: upstream, downstream: downstream }),
   }
 
   // fraktor-added: every graph that the replay can build.
   action init: bool = {
-    nondet upstream = oneOf(Set(Waits, Replies))
+    nondet upstream = oneOf(Set(Waits, Replies, Signals))
     nondet downstream = oneOf(Set(Takes, Fails, Panics, Breaks))
     build(upstream, downstream)
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-testkit/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpecKit.scala:418-422
-  action ask: bool = all {
-    isResting(state), not(state.hasDemand),
-    state' = { ...state, event: Pull, hasDemand: true },
-    lastAction' = Ask,
+  // fraktor-added: a pull or a push goes to the queue, and no stage runs.
+  action queue(event: Event, named: contract::Active, call: Action): bool = all {
+    isResting(state), state.hasDemand == (event == Push),
+    state' = {
+      upstream: state.upstream,
+      downstream: state.downstream,
+      event: event,
+      hasDemand: true,
+      active: named,
+      sourceReleased: false,
+      sinkReleased: false,
+      isFinished: false,
+      hasUnwound: false,
+      ran: state.ran,
+      received: state.received,
+      waits: false,
+      seen: contract::signalled(state.seen, named),
+    },
+    lastAction' = call,
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-testkit/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpecKit.scala:387-391
-  action give: bool = all {
-    isResting(state), state.hasDemand,
-    state' = { ...state, event: Push },
-    lastAction' = Give,
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:73-79
-  action end: bool = all {
+  // fraktor-added: `stage` stops from outside, and the event tells the other stage.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:801-823
+  action stop(stage: contract::Active, named: contract::Active, call: Action): bool = all {
     isResting(state),
-    state' = { ...released(state, contract::Source), event: Ended },
-    lastAction' = End,
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:73-79
-  action leave: bool = all {
-    isResting(state),
-    state' = { ...released(state, contract::Sink), event: Cancelled },
-    lastAction' = Leave,
+    state' = {
+      upstream: state.upstream,
+      downstream: state.downstream,
+      event: if (stage == contract::Source) Ended else Cancelled,
+      hasDemand: state.hasDemand,
+      active: named,
+      sourceReleased: stage == contract::Source,
+      sinkReleased: stage == contract::Sink,
+      isFinished: false,
+      hasUnwound: false,
+      ran: state.ran,
+      received: state.received,
+      waits: false,
+      seen: contract::released(state.seen, stage, named),
+    },
+    lastAction' = call,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:491-580
-  action execute(limit: int): bool = all {
-    isOpen(state),
-    state' = executed(state, limit),
-    lastAction' = Execute({ limit: limit }),
+  action executeAs(limit: int, named: contract::Active, reachesTheCaller: bool): bool = {
+    val runs = limit > 0 and state.event != Idle
+    val isSentOn = runs and isDelivered(state, limit)
+    val fails = runs and isFailed(state, limit)
+    val hasSecond = fails and limit > 1
+    val breaks = isSentOn and state.downstream == Breaks
+    val stage = lastRun(state, limit)
+    val ran = contract::ran(state.seen, stage, named)
+    all {
+      isOpen(state),
+      state' = {
+        upstream: state.upstream,
+        downstream: state.downstream,
+        event:
+          if (not(runs)) state.event
+          else if (fails and not(hasSecond)) Cancelled
+          else if (state.event == Pull and state.upstream == Replies and not(isSentOn)) Push
+          else Idle,
+        hasDemand: state.hasDemand and not(isSentOn),
+        active: named,
+        sourceReleased: state.sourceReleased or hasSecond or (runs and state.event == Cancelled),
+        sinkReleased: state.sinkReleased or fails or (runs and state.event == Ended),
+        isFinished: false,
+        hasUnwound: breaks and reachesTheCaller,
+        ran: if (not(runs) or breaks) 0 else if (hasSecond) 2 else 1,
+        received: state.received,
+        waits: state.waits and not(fails) and not(runs and state.event == Ended),
+        seen:
+          if (not(runs)) state.seen
+          else if (isLastRunReleased(state, limit)) contract::released(ran, stage, named)
+          else contract::panickedOutside(ran, not(breaks) or reachesTheCaller),
+      },
+      lastAction' = Execute({ limit: limit }),
+    }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:583-607
-  action callBack(stage: contract::Active, isFailing: bool): bool = all {
-    isOpen(state), isRunning(state, stage), isFailing implies isResting(state),
-    state' = calledBack(state, stage, isFailing),
-    lastAction' = CallBack({ stage: stage, isFailing: isFailing }),
+  action callBackAs(stage: contract::Active, isFailing: bool, named: contract::Active): bool = {
+    val ran = contract::ran(state.seen, stage, named)
+    all {
+      isOpen(state), isRunning(state, stage), not(state.waits), isFailing implies isResting(state),
+      stage == contract::Source implies state.upstream != Signals,
+      state' = {
+        upstream: state.upstream,
+        downstream: state.downstream,
+        event: if (not(isFailing)) state.event else if (stage == contract::Source) Ended else Cancelled,
+        hasDemand: state.hasDemand,
+        active: named,
+        sourceReleased: state.sourceReleased or (isFailing and stage == contract::Source),
+        sinkReleased: state.sinkReleased or (isFailing and stage == contract::Sink),
+        isFinished: false,
+        hasUnwound: false,
+        ran: state.ran,
+        received: state.received,
+        waits: false,
+        seen: if (isFailing) contract::released(ran, stage, named) else ran,
+      },
+      lastAction' = CallBack({ stage: stage, isFailing: isFailing }),
+    }
   }
 
+  // The sink gets one message. While an event waits, the drain puts the message off, and names the sink all the same.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:611-642
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:425-475
+  action drainAs(named: contract::Active): bool = all {
+    isOpen(state), isRunning(state, contract::Sink), state.waits implies state.event == Idle,
+    state' = {
+      upstream: state.upstream,
+      downstream: state.downstream,
+      event: state.event,
+      hasDemand: state.hasDemand,
+      active: named,
+      sourceReleased: state.sourceReleased,
+      sinkReleased: false,
+      isFinished: false,
+      hasUnwound: false,
+      ran: state.ran,
+      received: if (state.event == Idle) state.received + 1 else state.received,
+      waits: state.event != Idle,
+      seen: contract::ran(state.seen, contract::Sink, named),
+    },
+    lastAction' = Drain,
+  }
+
+  // `finish` leaves the queue as it is.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:381-410
-  action finish: bool = all {
+  action finishAs(named: contract::Active): bool = all {
     not(state.isFinished),
-    state' = finishedAs(state, contract::NoStage),
+    state' = {
+      upstream: state.upstream,
+      downstream: state.downstream,
+      event: state.event,
+      hasDemand: state.hasDemand,
+      active: named,
+      sourceReleased: true,
+      sinkReleased: true,
+      isFinished: true,
+      hasUnwound: state.hasUnwound,
+      ran: state.ran,
+      received: state.received,
+      waits: false,
+      seen: contract::finished(state.seen, named),
+    },
     lastAction' = Finish,
   }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-testkit/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpecKit.scala:418-422
+  action ask: bool = queue(Pull, state.active, Ask)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-testkit/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpecKit.scala:387-391
+  action give: bool = all { state.upstream != Signals, queue(Push, state.active, Give) }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:73-79
+  action end: bool = all {
+    state.upstream != Signals,
+    stop(contract::Source, withoutName(state.active, contract::Source), End),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:73-79
+  action leave: bool = stop(contract::Sink, withoutName(state.active, contract::Sink), Leave)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:73-79
+  action signalNextAs(named: contract::Active): bool = all {
+    state.upstream == Signals,
+    queue(Push, named, SignalNext),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:73-79
+  action signalEnd: bool = all {
+    state.upstream == Signals,
+    stop(contract::Source, withoutName(state.active, contract::Source), SignalEnd),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:491-580
+  action execute(limit: int): bool = executeAs(limit, namedAfter(state, limit), true)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:583-607
+  action callBack(stage: contract::Active, isFailing: bool): bool =
+    callBackAs(stage, isFailing, if (isFailing) contract::NoStage else stage)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:73-79
+  action signalNext: bool = signalNextAs(state.active)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:611-642
+  action drain: bool = drainAs(contract::Sink)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:381-410
+  action finish: bool = finishAs(contract::NoStage)
 
   // fraktor-added: next-state relation of the model.
   action step: bool = {
     nondet limit = oneOf(Set(0, 1, 2))
     nondet stage = oneOf(Set(contract::Source, contract::Sink))
     nondet isFailing = oneOf(Bool)
-    any { ask, give, end, leave, execute(limit), callBack(stage, isFailing), finish }
-  }
-
-  // fraktor-added: negative control, the interpreter forgets the stage after its event, as it did before.
-  action mutantForgetsAfterTheEvent(limit: int): bool = {
-    val after = executed(state, limit)
-    all {
-      isOpen(state), after.active != contract::NoStage,
-      state' = { ...after, active: contract::NoStage, seen: { ...after.seen, named: contract::NoStage } },
-      lastAction' = Execute({ limit: limit }),
+    any {
+      ask, give, end, leave, signalNext, signalEnd, execute(limit), callBack(stage, isFailing), drain, finish,
     }
   }
 
-  // fraktor-added: negative control, the interpreter forgets the stage after its callback, as it did before.
-  action mutantForgetsAfterTheCallback(stage: contract::Active): bool = {
-    val after = calledBack(state, stage, false)
-    all {
-      isOpen(state), isRunning(state, stage),
-      state' = { ...after, active: contract::NoStage, seen: { ...after.seen, named: contract::NoStage } },
-      lastAction' = CallBack({ stage: stage, isFailing: false }),
-    }
-  }
-
-  // fraktor-added: negative control, a released stage keeps its name.
-  action mutantReleaseKeepsTheName: bool = all {
-    isResting(state), state.active == contract::Source,
-    state' = { ...releasedAs(state, contract::Source, contract::Source), event: Ended },
-    lastAction' = End,
-  }
-
-  // fraktor-added: negative control, the release of one stage takes the name of the other one.
-  action mutantReleaseTakesAnotherName: bool = all {
-    isResting(state), state.active == contract::Sink,
-    state' = { ...releasedAs(state, contract::Source, contract::NoStage), event: Ended },
-    lastAction' = End,
-  }
-
-  // fraktor-added: negative control, `finish` keeps the name.
-  action mutantFinishKeepsTheName: bool = all {
-    not(state.isFinished), state.active != contract::NoStage,
-    state' = finishedAs(state, state.active),
-    lastAction' = Finish,
-  }
-
-  // fraktor-added: negative control, the stage that is named gets the blame for every panic.
-  action mutantBlamesTheNamedStage(limit: int): bool = {
-    val after = executed(state, limit)
-    all {
-      isOpen(state), after.hasUnwound,
-      state' = { ...after, hasUnwound: false, seen: contract::panickedOutside(after.seen, false) },
-      lastAction' = Execute({ limit: limit }),
-    }
-  }
+  // fraktor-added: negative control, a released stage keeps its name, or its release takes the name of the other one.
+  action mutantEndNames(named: contract::Active): bool = stop(contract::Source, named, End)
 
   // fraktor-added: a released stage has no name.
   val releasedStageHasNoName: bool = state.active == contract::NoStage or isRunning(state, state.active)
@@ -350,27 +418,81 @@ module graph_interpreter_active_stage_impl {
     .expect(state.hasUnwound and state.active == contract::Sink and invariant)
     .then(finish).expect(state.active == contract::NoStage and invariant)
 
-  // fraktor-added: negative control.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:73-79
+  run aBoundarySignalLeavesTheNameTest = build(Signals, Takes)
+    .then(ask).then(execute(1)).expect(state.active == contract::Source and invariant)
+    .then(callBack(contract::Sink, false)).then(signalNext)
+    .expect(state.active == contract::Sink and state.event == Push and invariant)
+    .then(execute(1)).then(signalEnd)
+    .expect(state.active == contract::Sink and state.sourceReleased and invariant)
+    .then(execute(1)).expect(state.active == contract::NoStage and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:821
+  run aBoundarySignalReleasesTheNamedStageTest = build(Signals, Takes)
+    .then(ask).then(execute(1)).then(signalEnd)
+    .expect(state.active == contract::NoStage and state.sourceReleased and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:611-642
+  run aDrainNamesItsStageTest = build(Waits, Takes)
+    .then(ask).then(execute(1)).then(drain)
+    .expect(state.active == contract::Sink and state.received == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:425-436
+  run aDeferredDrainNamesItsStageTest = build(Waits, Takes)
+    .then(ask).then(execute(1)).then(give).then(drain)
+    .expect(state.active == contract::Sink and state.received == 0 and state.event == Push and invariant)
+    .then(execute(1)).then(drain).expect(state.active == contract::Sink and state.received == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:425-436
+  run anEventAfterADeferredDrainNamesItsOwnStageTest = build(Replies, Takes)
+    .then(ask).then(drain).expect(state.active == contract::Sink and state.received == 0 and invariant)
+    .then(execute(1)).expect(state.active == contract::Source and state.received == 0 and invariant)
+    .then(execute(1)).then(drain).expect(state.received == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:419-423
+  run aFailedStageDropsItsDeferredMessageTest = build(Waits, Fails)
+    .then(ask).then(execute(1)).then(give).then(drain).then(execute(2))
+    .expect(state.active == contract::NoStage and state.received == 0 and state.sinkReleased and invariant)
+
+  // fraktor-added: negative control, the interpreter forgets the stage after its event, as it did before.
   run mutantForgetsAfterTheEventTest = build(Waits, Takes)
-    .then(ask).then(mutantForgetsAfterTheEvent(2)).expect(not(invariant))
+    .then(ask).then(executeAs(2, contract::NoStage, true)).expect(not(invariant))
 
-  // fraktor-added: negative control.
+  // fraktor-added: negative control, the interpreter forgets the stage after its callback, as it did before.
   run mutantForgetsAfterTheCallbackTest = build(Waits, Takes)
-    .then(mutantForgetsAfterTheCallback(contract::Sink)).expect(not(invariant))
+    .then(callBackAs(contract::Sink, false, contract::NoStage)).expect(not(invariant))
 
-  // fraktor-added: negative control.
+  // fraktor-added: negative control, a released stage keeps its name.
   run mutantReleaseKeepsTheNameTest = build(Waits, Takes)
-    .then(ask).then(execute(1)).then(mutantReleaseKeepsTheName).expect(not(invariant))
+    .then(ask).then(execute(1)).then(mutantEndNames(contract::Source)).expect(not(invariant))
 
-  // fraktor-added: negative control.
+  // fraktor-added: negative control, the release of one stage takes the name of the other one.
   run mutantReleaseTakesAnotherNameTest = build(Replies, Takes)
-    .then(ask).then(execute(2)).then(mutantReleaseTakesAnotherName).expect(not(invariant))
+    .then(ask).then(execute(2)).then(mutantEndNames(contract::NoStage)).expect(not(invariant))
 
-  // fraktor-added: negative control.
+  // fraktor-added: negative control, `finish` keeps the name.
   run mutantFinishKeepsTheNameTest = build(Waits, Takes)
-    .then(ask).then(execute(1)).then(mutantFinishKeepsTheName).expect(not(invariant))
+    .then(ask).then(execute(1)).then(finishAs(contract::Source)).expect(not(invariant))
 
-  // fraktor-added: negative control.
+  // fraktor-added: negative control, the stage that is named gets the blame for every panic.
   run mutantBlamesTheNamedStageTest = build(Replies, Breaks)
-    .then(ask).then(execute(1)).then(mutantBlamesTheNamedStage(1)).expect(not(invariant))
+    .then(ask).then(execute(1)).then(executeAs(1, contract::Sink, false)).expect(not(invariant))
+
+  // fraktor-added: negative control, a boundary signal names the boundary stage, as a callback does.
+  run mutantSignalNamesTheBoundaryTest = build(Signals, Takes)
+    .then(ask).then(execute(1)).then(callBack(contract::Sink, false)).then(signalNextAs(contract::Source))
+    .expect(not(invariant))
+
+  // fraktor-added: negative control, a boundary signal takes the name of the stage that ran last.
+  run mutantSignalTakesTheNameTest = build(Signals, Takes)
+    .then(ask).then(execute(1)).then(callBack(contract::Sink, false)).then(signalNextAs(contract::NoStage))
+    .expect(not(invariant))
+
+  // fraktor-added: negative control, a drain that hands out its message leaves the name as it was.
+  run mutantDrainKeepsTheNameTest = build(Waits, Takes)
+    .then(ask).then(execute(1)).then(drainAs(contract::Source)).expect(not(invariant))
+
+  // fraktor-added: negative control, a drain that puts off its message leaves the name as it was.
+  run mutantDeferredDrainKeepsTheNameTest = build(Waits, Takes)
+    .then(ask).then(execute(1)).then(give).then(drainAs(contract::Source)).expect(not(invariant))
 }

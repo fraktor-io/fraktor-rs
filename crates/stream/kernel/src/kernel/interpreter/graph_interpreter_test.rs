@@ -29,7 +29,10 @@ use std::{
   collections::BTreeMap,
   panic,
   prelude::v1::*,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
   vec,
 };
 
@@ -49,7 +52,7 @@ use crate::kernel::{
   error::StreamError,
   shape::InletId,
   stage::{AsyncInput, InHandler, StageContext, StageLogic},
-  stage_actor::StreamSupervisor,
+  stage_actor::{StageActorReceive, StreamSupervisor},
   tests::{EventRecorder, QueueBoundary},
 };
 
@@ -473,4 +476,40 @@ fn an_async_input_names_its_stage_and_a_boundary_signal_does_not() {
   let failed = AsyncInput::boundary(DOWNSTREAM, Box::new(|_| Err(StreamError::from_message("failed"))));
   interpreter.run_async_input(failed, 0);
   assert_eq!(interpreter.active_stage(), None);
+}
+
+/// `runAsyncInput` names the stage before it calls the drain (`GraphInterpreter.scala:623-625`). With no event left to
+/// run, `execute` changes nothing (`:491-502`), and the drain returns without a message (`GraphStage.scala:425-436`).
+#[test]
+fn a_drain_that_puts_its_message_off_names_its_stage() {
+  const UPSTREAM: usize = 0;
+  const DOWNSTREAM: usize = 1;
+  let system = ActorSystem::new("DeferredDrain", Arc::new(QueueBoundary::new()));
+  let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
+  let stages = vec![StageLogic::new(vec![], vec![0]), StageLogic::new(vec![0], vec![])];
+  let mut interpreter =
+    GraphInterpreter::new(stages, vec![Connection::new(Some((UPSTREAM, 0)), Some((DOWNSTREAM, 0)))])
+      .with_supervisor(supervisor);
+  interpreter.init();
+  let received = Arc::new(AtomicUsize::new(0));
+  let count = received.clone();
+  let receive = StageActorReceive::new(move |_, _, _| {
+    count.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  });
+  let actor = interpreter.with_stage_context(DOWNSTREAM, |cx| cx.get_stage_actor(receive));
+  let actor = actor.expect("live stage").expect("stage actor");
+  interpreter.run_async_input(AsyncInput::callback(UPSTREAM, Box::new(|_| Ok(()))), 0);
+  interpreter.with_stage_context(DOWNSTREAM, |cx| cx.pull(InletId::new(0))).expect("live stage").expect("pull");
+  actor.tell((), actor.no_sender());
+  assert_eq!((interpreter.active_stage(), interpreter.is_suspended()), (Some(UPSTREAM), true));
+
+  assert_eq!(interpreter.run_async_inputs(1, 0), 1);
+  assert_eq!((received.load(Ordering::SeqCst), interpreter.is_suspended()), (0, true), "the message waits");
+  assert_eq!(interpreter.active_stage(), Some(DOWNSTREAM));
+
+  assert_eq!(interpreter.execute(1), 1);
+  assert_eq!((received.load(Ordering::SeqCst), interpreter.active_stage()), (0, Some(UPSTREAM)));
+  assert_eq!(interpreter.run_async_inputs(1, 0), 1);
+  assert_eq!((received.load(Ordering::SeqCst), interpreter.active_stage()), (1, Some(DOWNSTREAM)));
 }

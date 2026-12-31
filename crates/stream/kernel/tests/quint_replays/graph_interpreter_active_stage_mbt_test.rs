@@ -15,20 +15,31 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `specs/impl/graph_interpreter_active_stage_impl.qnt` on a real `GraphInterpreter` with a source and a sink.
+//!
+//! The sink has a real stage actor, whose drains are async inputs. `Signals` puts the input boundary of an island in the
+//! place of the source, so that the signals of a publisher reach it as the boundary inputs that another island sends.
 
 use std::{
   panic::{catch_unwind, AssertUnwindSafe},
   sync::{
-    atomic::{AtomicBool, Ordering::SeqCst},
-    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    Arc, Mutex,
   },
 };
 
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, actor_system::ActorSystem};
 use fraktor_stream_kernel::kernel::{
+  boundary::{NoopSubscription, Publisher, Subscriber},
+  dsl,
   error::StreamError,
+  graph_ops::{GraphDsl, GraphStage},
   interpreter::{Connection, GraphInterpreter},
-  shape::{InletId, OutletId},
-  stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+  shape::{Inlet, InletId, OutletId},
+  stage::{
+    callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
+  },
+  stage_actor::{StageActorReceive, StreamSupervisor},
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
@@ -42,8 +53,6 @@ const SPEC: &str = "specs/impl/graph_interpreter_active_stage_impl.qnt";
 const CACHE: &str = "graph_interpreter_active_stage_impl";
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
-const SOURCE: usize = 0;
-const SINK: usize = 1;
 
 const RUNS: &[(&str, usize)] = &[
   ("aSuspendedInterpreterNamesTheLastStageTest", 6),
@@ -56,6 +65,12 @@ const RUNS: &[(&str, usize)] = &[
   ("aFailedStageLosesItsNameTest", 5),
   ("aPanickingStageLosesItsNameTest", 3),
   ("aPanicOutsideAHandlerReachesTheCallerTest", 5),
+  ("aBoundarySignalLeavesTheNameTest", 8),
+  ("aBoundarySignalReleasesTheNamedStageTest", 4),
+  ("aDrainNamesItsStageTest", 4),
+  ("aDeferredDrainNamesItsStageTest", 7),
+  ("anEventAfterADeferredDrainNamesItsOwnStageTest", 6),
+  ("aFailedStageDropsItsDeferredMessageTest", 6),
 ];
 
 /// Each broken step, and where the replay notices it.
@@ -69,6 +84,13 @@ const MUTANTS: &[(&str, &str)] = &[
   ("mutantReleaseTakesAnotherNameTest", "step 3 End.active: expected {\"tag\":\"NoStage\"}, got {\"tag\":\"Sink\"}"),
   ("mutantFinishKeepsTheNameTest", "step 3 Finish.active: expected {\"tag\":\"Source\"}, got {\"tag\":\"NoStage\"}"),
   ("mutantBlamesTheNamedStageTest", "step 3 Execute.hasUnwound: expected false, got true"),
+  (
+    "mutantSignalNamesTheBoundaryTest",
+    "step 4 SignalNext.active: expected {\"tag\":\"Source\"}, got {\"tag\":\"Sink\"}",
+  ),
+  ("mutantSignalTakesTheNameTest", "step 4 SignalNext.active: expected {\"tag\":\"NoStage\"}, got {\"tag\":\"Sink\"}"),
+  ("mutantDrainKeepsTheNameTest", "step 3 Drain.active: expected {\"tag\":\"Source\"}, got {\"tag\":\"Sink\"}"),
+  ("mutantDeferredDrainKeepsTheNameTest", "step 4 Drain.active: expected {\"tag\":\"Source\"}, got {\"tag\":\"Sink\"}"),
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -76,6 +98,7 @@ const MUTANTS: &[(&str, &str)] = &[
 enum Upstream {
   Waits,
   Replies,
+  Signals,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -123,6 +146,7 @@ struct Observation {
   is_finished: bool,
   has_unwound: bool,
   ran: usize,
+  received: usize,
 }
 
 fn is_suspended<'de, D: serde::Deserializer<'de>>(event: D) -> Result<bool, D::Error> {
@@ -152,9 +176,19 @@ impl OutHandler for Source {
   }
 }
 
+#[derive(Clone)]
 struct Sink {
   downstream: Downstream,
   breaks: Arc<AtomicBool>,
+}
+
+impl Sink {
+  fn logic(&self, inlets: Vec<usize>) -> (StageLogic, AsyncCallback<bool>) {
+    let mut logic = StageLogic::new(inlets, vec![]);
+    logic.set_in_handler(0, Box::new(self.clone()));
+    let callback = callback_of(&mut logic);
+    (logic, callback)
+  }
 }
 
 impl InHandler for Sink {
@@ -186,28 +220,114 @@ fn callback_of(logic: &mut StageLogic) -> AsyncCallback<bool> {
   )
 }
 
-/// `source ~> sink`, with a callback into each.
+impl GraphStage for Sink {
+  type Mat = AsyncCallback<bool>;
+  type Shape = Inlet<Element>;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    inlets: Vec<usize>,
+    _: Vec<usize>,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    Ok(self.logic(inlets))
+  }
+}
+
+/// The publisher in front of the input boundary. The replay sends its signals.
+#[derive(Default)]
+struct Feed(Mutex<Option<Arc<dyn Subscriber<Element>>>>);
+
+impl Feed {
+  fn boundary(&self) -> Arc<dyn Subscriber<Element>> {
+    self.0.lock().expect("feed").clone().expect("the boundary has subscribed")
+  }
+}
+
+impl Publisher<Element> for Feed {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<Element>>) -> Result<(), StreamError> {
+    *self.0.lock().expect("feed") = Some(subscriber.clone());
+    subscriber.on_subscribe(Arc::new(NoopSubscription))
+  }
+}
+
+/// The numbers of the two stages in the interpreter.
+#[derive(Clone, Copy)]
+struct Stages {
+  source: usize,
+  sink: usize,
+}
+
+/// `source ~> sink`, with a callback into each and a stage actor of the sink.
 struct Line {
   graph: GraphInterpreter,
+  stages: Stages,
   breaks: Arc<AtomicBool>,
-  source: AsyncCallback<bool>,
+  /// A boundary has no callback that a test can reach.
+  source: Option<AsyncCallback<bool>>,
   sink: AsyncCallback<bool>,
+  feed: Arc<Feed>,
+  actor: ActorRef,
+  received: Arc<AtomicUsize>,
   ran: usize,
   has_unwound: bool,
+  _system: ActorSystem,
 }
 
 impl Line {
   fn new(upstream: Upstream, downstream: Downstream) -> Self {
-    let breaks = Arc::new(AtomicBool::new(false));
-    let mut source = StageLogic::new(vec![], vec![0]);
-    source.set_out_handler(0, Box::new(Source { upstream, breaks: breaks.clone() }));
-    let mut sink = StageLogic::new(vec![0], vec![]);
-    sink.set_in_handler(0, Box::new(Sink { downstream, breaks: breaks.clone() }));
-    let callbacks = (callback_of(&mut source), callback_of(&mut sink));
-    let connection = Connection::new(Some((SOURCE, 0)), Some((SINK, 0)));
-    let mut graph = GraphInterpreter::new(vec![source, sink], vec![connection]);
+    let system = ActorSystem::new("ActiveStage", Arc::new(ChannelBoundary::new()));
+    let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
+    let (breaks, feed) = (Arc::new(AtomicBool::new(false)), Arc::new(Feed::default()));
+    let sink = Sink { downstream, breaks: breaks.clone() };
+    let (graph, stages, source, sink) = if upstream == Upstream::Signals {
+      let (graph, sink) = Self::behind_a_boundary(sink, feed.clone());
+      (graph, Stages { source: 1, sink: 0 }, None, sink)
+    } else {
+      let mut source = StageLogic::new(vec![], vec![0]);
+      source.set_out_handler(0, Box::new(Source { upstream, breaks: breaks.clone() }));
+      let callback = callback_of(&mut source);
+      let (logic, sink) = sink.logic(vec![0]);
+      let graph = GraphInterpreter::new(vec![source, logic], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+      (graph, Stages { source: 0, sink: 1 }, Some(callback), sink)
+    };
+    let mut graph = graph.with_supervisor(supervisor);
     graph.init();
-    Self { graph, breaks, source: callbacks.0, sink: callbacks.1, ran: 0, has_unwound: false }
+    if upstream == Upstream::Signals {
+      assert_eq!(graph.run_async_inputs(1, 0), 1, "the boundary asks the publisher for elements");
+    }
+    let received = Arc::new(AtomicUsize::new(0));
+    let count = received.clone();
+    let receive = StageActorReceive::new(move |_, _, _| {
+      count.fetch_add(1, SeqCst);
+      Ok(())
+    });
+    let actor = graph.with_stage_context(stages.sink, |cx| cx.get_stage_actor(receive));
+    let actor = actor.expect("the sink runs").expect("stage actor");
+    Self { graph, stages, breaks, source, sink, feed, actor, received, ran: 0, has_unwound: false, _system: system }
+  }
+
+  /// The island of `sink` behind the input boundary that subscribes to `feed`. The boundary is its last stage.
+  fn behind_a_boundary(sink: Sink, feed: Arc<Feed>) -> (GraphInterpreter, AsyncCallback<bool>) {
+    let mut dsl = GraphDsl::new();
+    let (outlet, value) = dsl::Source::from_publisher(feed).graph().add_to(&mut dsl).expect("the publisher");
+    dsl.discard(value).expect("discard the value of the publisher");
+    let (inlet, callback) = dsl.add_mat(sink);
+    dsl.connect(outlet, inlet).expect("wire");
+    let closed = dsl.build(callback).expect("a closed graph");
+    closed.materialize(&MaterializationEnv::empty()).expect("one island")
   }
 
   fn at(&mut self, stage: usize, act: impl FnOnce(&mut StageContext<'_>)) {
@@ -222,9 +342,30 @@ impl Line {
   }
 
   fn call_back(&mut self, stage: Active, is_failing: bool) {
-    let callback = if stage == Active::Source { &self.source } else { &self.sink };
+    let source = self.source.as_ref();
+    let callback = if stage == Active::Source { source.expect("the source is no boundary") } else { &self.sink };
     callback.invoke(is_failing);
-    assert_eq!(self.graph.run_async_inputs(1, 0), 1, "the callback ran");
+    self.run_input();
+  }
+
+  /// Sends one signal of the publisher, which the interpreter gets as `AsyncInput::Boundary`.
+  fn signal(&mut self, send: impl FnOnce(&dyn Subscriber<Element>) -> Result<(), StreamError>) {
+    send(&*self.feed.boundary()).expect("the boundary takes the signal");
+    self.run_input();
+  }
+
+  /// Runs one `AsyncInput::StageActorDrain`: the one that a drain which put its message off has left, or that of a new
+  /// message.
+  fn drain(&mut self) {
+    if self.graph.async_inputs().is_empty() {
+      self.actor.tell((), self.actor.no_sender());
+    }
+    self.run_input();
+  }
+
+  fn run_input(&mut self) {
+    assert_eq!(self.graph.async_inputs().len(), 1, "one input waits");
+    assert_eq!(self.graph.run_async_inputs(1, 0), 1, "the input ran");
   }
 }
 
@@ -245,15 +386,21 @@ impl ReplayDriver for ActiveStage {
     }
     let line = self.0.as_mut().expect("`Init` comes first");
     match step.action_taken() {
-      | "Ask" => line.at(SINK, |cx| cx.pull(IN).expect("an open port without a demand")),
+      | "Ask" => line.at(line.stages.sink, |cx| cx.pull(IN).expect("an open port without a demand")),
       | "Give" => {
         let element = Element(line.breaks.clone());
-        line.at(SOURCE, |cx| cx.push(OUT, element).expect("the source sees a demand"));
+        line.at(line.stages.source, |cx| cx.push(OUT, element).expect("the source sees a demand"));
       },
-      | "End" => line.at(SOURCE, |cx| cx.complete(OUT)),
-      | "Leave" => line.at(SINK, |cx| cx.cancel(IN, None)),
+      | "End" => line.at(line.stages.source, |cx| cx.complete(OUT)),
+      | "Leave" => line.at(line.stages.sink, |cx| cx.cancel(IN, None)),
+      | "SignalNext" => {
+        let element = Element(line.breaks.clone());
+        line.signal(|boundary| boundary.on_next(element));
+      },
+      | "SignalEnd" => line.signal(|boundary| boundary.on_complete()),
       | "Execute" => line.execute(pick(step, "limit")),
       | "CallBack" => line.call_back(pick(step, "stage"), pick(step, "isFailing")),
+      | "Drain" => line.drain(),
       | "Finish" => line.graph.finish(),
       | other => panic!("unknown action {other}"),
     }
@@ -266,15 +413,16 @@ impl ReplayDriver for ActiveStage {
     Ok(Observation {
       active: match graph.active_stage() {
         | None => Active::NoStage,
-        | Some(SOURCE) => Active::Source,
+        | Some(stage) if stage == line.stages.source => Active::Source,
         | Some(_) => Active::Sink,
       },
       is_suspended: graph.is_suspended(),
-      source_released: graph.stage(SOURCE).is_finalized(),
-      sink_released: graph.stage(SINK).is_finalized(),
+      source_released: graph.stage(line.stages.source).is_finalized(),
+      sink_released: graph.stage(line.stages.sink).is_finalized(),
       is_finished: graph.is_finished(),
       has_unwound: line.has_unwound,
       ran: line.ran,
+      received: line.received.load(SeqCst),
     })
   }
 }
