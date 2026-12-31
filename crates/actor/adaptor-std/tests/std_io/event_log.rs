@@ -43,7 +43,7 @@ struct LogSink {
 }
 
 impl EventLog {
-  /// A sink that calls `hook` after it has noted an event, and a channel that ends with the sink.
+  /// A sink that calls `hook` before notifying waiters of an event, and a channel that ends with the sink.
   pub fn sink(
     log: &Arc<Self>,
     hook: impl Fn(&IoEvent) + Send + Sync + 'static,
@@ -78,8 +78,16 @@ impl EventLog {
 
 impl IoEventSink for LogSink {
   fn post(&self, event: IoEvent) {
-    self.log.events().push_back(event.clone());
-    self.log.arrived.notify_all();
+    struct Notify<'a>(&'a EventLog, Option<IoEvent>);
+    impl Drop for Notify<'_> {
+      fn drop(&mut self) {
+        if let Some(event) = self.1.take() {
+          self.0.events().push_back(event);
+          self.0.arrived.notify_all();
+        }
+      }
+    }
+    let _notify = Notify(&self.log, Some(event.clone()));
     (self.hook)(&event);
   }
 }

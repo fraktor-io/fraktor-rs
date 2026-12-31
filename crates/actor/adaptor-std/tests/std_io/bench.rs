@@ -63,8 +63,8 @@ pub struct Bench {
 }
 
 impl Bench {
-  /// A selector that `open` opens. Its sink calls `hook` after it has noted an event, on the thread of the
-  /// selector.
+  /// A selector that `open` opens. Its sink calls `hook` on the thread of the selector before notifying waiters of
+  /// each event.
   pub fn open(
     open: impl FnOnce(Box<dyn IoEventSink>) -> Box<dyn IoSelector>,
     hook: impl Fn(&dyn IoSelector, &IoEvent) + Send + Sync + 'static,

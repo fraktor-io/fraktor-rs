@@ -168,7 +168,10 @@ impl Watch {
   }
 
   /// Runs on the thread of the selector for each event.
-  fn hears(&self) {
+  fn hears(&self, event: &IoEvent) {
+    if !matches!(event, IoEvent::Closed { .. } | IoEvent::AcceptCancelled { .. }) {
+      return;
+    }
     if self.is_ending.swap(false, Ordering::SeqCst) {
       let is_left_open = self.sockets.lock().expect("no test panics with it").iter().any(|is_open| is_open());
       self.is_left_open.store(is_left_open, Ordering::SeqCst);
@@ -292,8 +295,8 @@ impl Scene {
     let transport = StdUdpTransport::new();
     let mut bench = Bench::open(
       |sink| transport.open_selector(SELECTOR, sink).expect("a selector opens"),
-      move |_, _| {
-        watching.hears();
+      move |_, event| {
+        watching.hears(event);
       },
     );
     bench.opened = opened;
