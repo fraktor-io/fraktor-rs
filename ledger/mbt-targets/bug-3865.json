@@ -1,0 +1,18 @@
+{
+  "issue": 3865,
+  "behavior": "When the factory of a fromMaterializer or the materialization of what it creates fails, the materialized value and downstream both get the very error that it failed with (FromMaterializationSpec.scala:104-124,204-224,302-318, SetupStage.scala:71-85,115-126)",
+  "spec": "crates/stream/kernel/specs/interface/from_materializer_contract.qnt",
+  "module": "from_materializer_contract",
+  "run": "sourceMaterializationFailsTest",
+  "replay": "stream-from-materializer",
+  "evidence": {
+    "operation": "Run a stream with from_materializer of Source, Flow, and Sink in the island of an actor, and return one error from the factory or throw another one, which reads the same, in map_materialized_value of the created graph",
+    "observation": "The error of the materialized value and the error that the subscriber gets are the instance that was raised at the place that the spec names, and upstream is cancelled",
+    "pending": {
+      "quint": "Locally, quint test passes the 19 runs, and the invariant holds in 2,000 random walks of 14 steps; no CI run is recorded yet",
+      "reach": "Locally, the replay of the 9 runs passes from the cache and live, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, the replay stops at each of the 10 defects on the step and the field that it names, six substituted errors among them; no CI run is recorded yet",
+      "before_fix": "The product code already kept the instance, since the fix of #3834. Locally, with that fix taken out of from_panic_payload, sourceMaterializationFailsTest failed at step 1, StartStage.streamError, with Substituted in place of OfMaterialization; no CI run is recorded"
+    }
+  }
+}
