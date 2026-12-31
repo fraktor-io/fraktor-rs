@@ -491,6 +491,9 @@ impl GraphInterpreter {
       return;
     }
     self.finished = true;
+    // Pekko resets the name after the last `postStop` (`GraphInterpreter.scala:394`). It goes first here, because a
+    // second `finish` does nothing, and the destructor of a handler can panic below. No `postStop` can read it.
+    self.active_stage = None;
     self.release_supervisor_abort();
     self.sub_fusing_materializer = None;
     self.output_boundaries.clear();
@@ -500,7 +503,6 @@ impl GraphInterpreter {
         self.log_failure(StagePanicMoment::PostStop, stage_id, &error);
       }
     }
-    self.active_stage = None;
     // Every stage stopped: the queued inputs are dropped at once, outside the queue's lock.
     self.async_inputs.clear_host();
     let discarded = self.async_inputs.take_all();
@@ -1003,7 +1005,14 @@ impl GraphInterpreter {
 
   /// Finalizes a stage and logs the failure of its `postStop` (`finalizeStage`,
   /// `GraphInterpreter.scala:860-868`).
+  ///
+  /// The stage first loses its place as the active stage. Pekko resets that name in `releaseStage` (`:821`), but
+  /// here the destructor of a handler can panic before [`release_stage`](Self::release_stage) runs. No `postStop`
+  /// can read the name.
   fn finalize_stage(&mut self, stage_id: usize) {
+    if self.active_stage == Some(stage_id) {
+      self.active_stage = None;
+    }
     if let Err(error) = self.stages[stage_id].finalize() {
       self.log_failure(StagePanicMoment::PostStop, stage_id, &error);
     }
@@ -1033,8 +1042,7 @@ impl GraphInterpreter {
     }
   }
 
-  /// Releases a finalized stage: its connections, and its place as the active stage (`releaseStage`,
-  /// `GraphInterpreter.scala:801-823`).
+  /// Releases the connections of a finalized stage (`releaseStage`, `GraphInterpreter.scala:801-823`).
   fn release_stage(&mut self, stage_id: usize) {
     let in_len = self.stages[stage_id].in_connections().len();
     for i in 0..in_len {
@@ -1045,9 +1053,6 @@ impl GraphInterpreter {
     for i in 0..out_len {
       let conn_id = self.stages[stage_id].out_connections()[i];
       self.connections[conn_id].release_stage_owner(stage_id);
-    }
-    if self.active_stage == Some(stage_id) {
-      self.active_stage = None;
     }
   }
 
