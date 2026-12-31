@@ -11,7 +11,7 @@ use xtask_domain::audit::{CONDITION_ONE_STEP, EMBEDDED_LINK_STEP, EXECUTION_HOST
 
 use super::{
   cargo_jobs::{has_inline_cargo_jobs_override, job_uses_cargo_build_jobs},
-  matrix_plan, Check,
+  check_tests_setup, matrix_plan, Check,
 };
 
 pub(super) fn check_ci_job_continue_on_error(jobs: &Map<String, Value>) -> Check {
@@ -169,10 +169,12 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
     && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
     && job["env"]["CARGO_PROFILE_TEST_DEBUG"] == "line-tables-only"
     && job["strategy"].is_null()
+    && job["defaults"].is_null()
     && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
     && all_required_ids
     && no_hidden_continue
     && check_tests_shard_steps(steps)
+    && check_tests_setup::only_used_setup(steps)
     && has_step_run(job, "elapsed * 2 > limit")
     && has_step_run(job, "git rev-list --first-parent")
     && steps.last().is_some_and(|s| {

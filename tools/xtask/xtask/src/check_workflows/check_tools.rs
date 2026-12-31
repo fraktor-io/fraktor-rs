@@ -237,7 +237,7 @@ fn built_workspaces(steps: &[Value]) -> BTreeSet<&str> {
 
 /// One registry-only cache, for exactly the workspaces that the job builds. It comes
 /// before `cargo-build-jobs`, whose `CARGO_BUILD_JOBS` would split the key by the number of cores.
-fn has_registry_cache(steps: &[Value], jobs_at: Option<usize>) -> bool {
+pub(super) fn has_registry_cache(job: &str, shared_key: &str, steps: &[Value], jobs_at: Option<usize>) -> bool {
   let mut caches = steps
     .iter()
     .enumerate()
@@ -246,13 +246,12 @@ fn has_registry_cache(steps: &[Value], jobs_at: Option<usize>) -> bool {
   let listed: Vec<_> = cache["with"]["workspaces"].as_str().unwrap_or_default().split_whitespace().collect();
   let built = built_workspaces(steps);
   if listed.len() != built.len() || listed.iter().copied().collect::<BTreeSet<_>>() != built {
-    eprintln!("check-tools caches the workspaces {listed:?} and builds {built:?}");
+    eprintln!("{job} caches the workspaces {listed:?} and builds {built:?}");
     return false;
   }
   jobs_at.is_none_or(|jobs_at| at < jobs_at)
     && cache.get("if").is_none()
-    && cache["with"]["shared-key"]
-      == format!("check-tools-${{{{ matrix.shard }}}}-of-{}", matrix_plan::count("check-tools"))
+    && cache["with"]["shared-key"] == shared_key
     && cache["with"]["cache-targets"] == false
 }
 
@@ -300,6 +299,7 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
     (format!("receipt-{shard}"), format!("${{{{ matrix.shard == {shard} && steps.receipt.outputs.receipt || '' }}}}"))
   };
   let receipts: BTreeMap<_, _> = most_shards().map(receipt).collect();
+  let cache_key = format!("check-tools-${{{{ matrix.shard }}}}-of-{}", matrix_plan::count("check-tools"));
   job["needs"] == json!(["pr-ci-jobs", "schedule-gate", "matrix-plan"])
     && matrix_plan::needs_plan(job, SELECT_TOOLS)
     && job["permissions"] == json!({"contents":"read"})
@@ -312,7 +312,7 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
     && job_uses_cargo_build_jobs("check-tools", job, None, None)
     && SHARD_STEPS.iter().all(|step| has_shard_step(steps, step))
     && steps.iter().any(|s| s["name"] == "quint shards differential (#2620)" && s["if"] == step_if("Shards"))
-    && has_registry_cache(steps, jobs_at)
+    && has_registry_cache("check-tools", &cache_key, steps, jobs_at)
     && replays_ok
     && receipt_ok
 }

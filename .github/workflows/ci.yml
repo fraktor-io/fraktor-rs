@@ -151,7 +151,6 @@ jobs:
       pull-requests: read
     env:
       CHECK_TIMEOUT_MINUTES: 54
-      NEXTEST_TEST_THREADS: "8"
       # Keep one test profile across Cargo steps and include its debug level in the rust-cache key.
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     outputs:
@@ -162,6 +161,16 @@ jobs:
         run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      # Only the crates of tools/xtask, the one workspace that this job compiles. It never compiles
+      # the root workspace, whose cache took up to 172 seconds to restore here. The cache has a key of
+      # its own, because a shared prefix could restore an old entry of that size. It comes before
+      # cargo-build-jobs for the reason given in check-tools, and check-workflows verifies all of it.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: check-tests-xtask
+          cache-targets: false
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          workspaces: tools/xtask
       - uses: ./.github/actions/cargo-build-jobs
       - &verify_pr
         name: Verify PR test merge parents
@@ -233,18 +242,6 @@ jobs:
           fi
           python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           python3 scripts/report_qnt_gaps_test.py
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: check-tests-${{ runner.arch }}
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-      - uses: ./.github/actions/cargo-make
-      - name: Download nextest archive
-        env:
-          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
-        run: makers ci-check-workflows-download
-      - name: install-nextest
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
       # The selection lists of the feature tests that shard 1 ran; `MBT replays are selected` fails
       # without them.
       - name: Download feature test selection lists

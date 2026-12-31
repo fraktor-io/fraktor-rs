@@ -91,8 +91,8 @@ fn makefile() -> Check {
 fn installs_makers(workflow: &str, doc: &Json, job_name: &str, step_name: &str) -> Check {
   let job = &doc["jobs"][job_name];
   if !doc["defaults"]["run"].is_null() || !job["defaults"]["run"].is_null() {
-    let reason = if workflow == "ci.yml" && job_name == "check-tests" {
-      "ci.yml: check-tests must run makers from the repository root with the default shell".to_owned()
+    let reason = if workflow == "ci.yml" && job_name == "check-tests-workspace" {
+      "ci.yml: check-tests-workspace must run makers from the repository root with the default shell".to_owned()
     } else {
       format!("{workflow}: {job_name} must run cargo-make tasks from the repository root with the default shell")
     };
@@ -148,14 +148,14 @@ pub(super) fn validate(ci: &Json) -> Check {
   if digest(&installer) != INSTALLER_DIGEST {
     return Err(format!("{INSTALLER}: expected the reviewed makers installer").into());
   }
-  for name in ["check-tests", "check", "fast-gates", "fast-gates-aislop", "docs-check"] {
+  for name in ["check-tests-workspace", "check", "fast-gates", "fast-gates-aislop", "docs-check"] {
     let job = &ci["jobs"][name];
     if !ci["defaults"]["run"].is_null() || !job["defaults"]["run"].is_null() {
       return Err(format!("ci.yml: {name} must run makers from the repository root with the default shell").into());
     }
   }
-  if !ci["jobs"]["check-tests"].is_null() {
-    installs_makers("ci.yml", ci, "check-tests", "Download nextest archive")?;
+  if !ci["jobs"]["check-tests-workspace"].is_null() {
+    installs_makers("ci.yml", ci, "check-tests-workspace", "Download nextest archive")?;
   }
   for name in ["check-tests-workspace", "merge-group-tests"] {
     let job = &ci["jobs"][name];

@@ -36,6 +36,7 @@ mod app_token;
 mod cadence;
 mod cargo_jobs;
 mod cargo_make;
+mod check_tests_setup;
 mod check_tools;
 mod ci_success;
 mod claude_review;

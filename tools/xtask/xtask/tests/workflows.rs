@@ -72,6 +72,44 @@ fn tools_receipt_requires_the_selected_syn_check_tests() {
   fs::remove_file(output).unwrap();
 }
 
+/// The receipt of `check-tests` names each join of the shards' evidence, and none can be left out
+/// or fail.
+#[test]
+fn tests_receipt_requires_every_step_that_joins_the_shards() {
+  let output = env::temp_dir().join(format!("tests-receipt-{}", id()));
+  let receipt = |steps: &serde_json::Value| {
+    fs::write(&output, "").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_xtask"))
+      .args(["check-workflows", "--receipt", "tests"])
+      .env("GITHUB_OUTPUT", &output)
+      .env("GITHUB_EVENT_NAME", "pull_request")
+      .env("GITHUB_RUN_ID", "321")
+      .env("GITHUB_RUN_ATTEMPT", "1")
+      .env("GITHUB_SHA", "a".repeat(40))
+      .env("CHECK_STEPS", steps.to_string())
+      .output()
+      .unwrap();
+    let error = String::from_utf8_lossy(&result.stderr).lines().next().map(str::to_owned);
+    (result.status.code(), error, fs::read_to_string(&output).unwrap())
+  };
+  let success = serde_json::json!({"outcome": "success"});
+  let all = serde_json::json!({"Inventory": success, "Nextest": success, "Replays": success});
+  let (code, error, written) = receipt(&all);
+  assert_eq!((code, error), (Some(0), None));
+  let written: serde_json::Value = serde_json::from_str(written.trim().strip_prefix("receipt=").unwrap()).unwrap();
+  assert_eq!(written["steps"], serde_json::json!(["Inventory", "Nextest", "Replays"]));
+  for step in ["Inventory", "Nextest", "Replays"] {
+    let mut missing = all.clone();
+    missing.as_object_mut().unwrap().remove(step);
+    let mut failed = all.clone();
+    failed[step] = serde_json::json!({"outcome": "failure", "conclusion": "success"});
+    for steps in [missing, failed] {
+      assert_eq!(receipt(&steps), (Some(1), Some(format!("missing success for {step}")), String::new()));
+    }
+  }
+  fs::remove_file(output).unwrap();
+}
+
 /// Builds both lane receipts as `event` and runs `check-verify` on them; returns exit code, stdout
 /// and stderr.
 fn verify_as(event: &str, reference: &str) -> (Option<i32>, String, String) {
@@ -972,6 +1010,20 @@ const CI_SUCCESS_CONTRACT: &str =
   "ci-success.yml: the reviewed CI Success trigger, trusted-build, App token or publish contract changed (#1269)";
 const QUINT_HOURLY: &str = "quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)";
 
+/// The cache of `check-tests` in `ci.yml` and the step after it.
+const CHECK_TESTS_SETUP: &str = "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: check-tests-xtask
+          cache-targets: false
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          workspaces: tools/xtask
+      - uses: ./.github/actions/cargo-build-jobs
+";
+const CHECK_TESTS_CACHE: &str =
+  "expected check-tests to cache only the registry of tools/xtask, before cargo-build-jobs";
+/// How a step of `ci.yml` starts xtask.
+const XTASK: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --";
+
 #[test]
 fn workflow_and_local_drift_are_rejected() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -1446,6 +1498,77 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (ci, "          pattern: check-tests-shard-*\n", "          pattern: check-tests-shard-1\n", "layout=false"),
     (ci, "      - name: check-inventory\n        id: Inventory\n", "      - name: check-inventory\n        id: Inventory\n        if: ${{ always() }}\n", "layout=false"),
+    // check-tests joins what the shards uploaded, so it gets no setup that only a shard needs.
+    (
+      ci,
+      CHECK_TESTS_SETUP,
+      &*format!("{CHECK_TESTS_SETUP}      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6\n"),
+      "check-tests uses astral-sh/setup-uv, which none of its steps needs",
+    ),
+    (
+      ci,
+      CHECK_TESTS_SETUP,
+      &*format!("{CHECK_TESTS_SETUP}      - uses: ./.github/actions/cargo-make\n"),
+      "check-tests uses ./.github/actions/cargo-make, which none of its steps needs",
+    ),
+    (
+      ci,
+      CHECK_TESTS_SETUP,
+      &*format!("{CHECK_TESTS_SETUP}      - run: makers ci-check-workflows-download\n"),
+      "check-tests runs makers, which only the test shards need",
+    ),
+    (
+      ci,
+      CHECK_TESTS_SETUP,
+      &*format!("{CHECK_TESTS_SETUP}      - run: {XTASK} check-workflows --download\n"),
+      "check-tests runs --download, which only the test shards need",
+    ),
+    (
+      ci,
+      CHECK_TESTS_SETUP,
+      &*format!("{CHECK_TESTS_SETUP}      - run: {XTASK} install-nextest nextest.tar.gz nextest-bin\n"),
+      "check-tests runs install-nextest, which only the test shards need",
+    ),
+    // Its cache holds the registry of tools/xtask, never the root workspace or a target directory.
+    (
+      ci,
+      CHECK_TESTS_SETUP,
+      &*CHECK_TESTS_SETUP.replace("          workspaces: tools/xtask\n", ""),
+      "check-tests caches the workspaces [] and builds {\"tools/xtask\"}",
+    ),
+    (
+      ci,
+      CHECK_TESTS_SETUP,
+      &*CHECK_TESTS_SETUP.replace("workspaces: tools/xtask\n", "workspaces: |\n            .\n            tools/xtask\n"),
+      "check-tests caches the workspaces [\".\", \"tools/xtask\"] and builds {\"tools/xtask\"}",
+    ),
+    (
+      ci,
+      CHECK_TESTS_SETUP,
+      &*CHECK_TESTS_SETUP.replace("cache-targets: false", "cache-targets: true"),
+      CHECK_TESTS_CACHE,
+    ),
+    (
+      ci,
+      CHECK_TESTS_SETUP,
+      &*CHECK_TESTS_SETUP.replace("shared-key: check-tests-xtask", "key: check-tests"),
+      CHECK_TESTS_CACHE,
+    ),
+    (ci, CHECK_TESTS_SETUP, "      - uses: ./.github/actions/cargo-build-jobs\n", CHECK_TESTS_CACHE),
+    // What check-tests verifies stays required, and no default shell or directory changes it.
+    (
+      ci,
+      "\n  check-tests:\n",
+      "\n  check-tests:\n    defaults: { run: { shell: \"true {0}\" } }\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      " --job check check --scope product\n",
+      " --job check check --scope tools\n",
+      "expected reviewed step: MBT replays are selected (--scope product)",
+    ),
+    (ci, "-- check-workflows --receipt tests\n", "-- check-workflows --receipt lints\n", "layout=false"),
     // A failed, cancelled or skipped check-loom must never leave check-tests green.
     (ci, " && needs.check-loom.result == 'success'", "", "layout=false"),
     (ci, "needs.check-loom.result == 'success'", "needs.check-loom.result != 'failure'", "layout=false"),

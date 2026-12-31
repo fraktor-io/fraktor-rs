@@ -1530,6 +1530,65 @@ def ci_job_runs(jobs: dict, name: str, event_name: str, base_ref: str = "", jobs
     return runs(name)
 
 
+def shard_setup(job: dict) -> list[str]:
+    """What the job provides for test shards: the root workspace's cache, nextest, makers and uv."""
+    found = []
+    for step in job["steps"]:
+        uses = str(step.get("uses", "")).split("@")[0]
+        run = str(step.get("run", ""))
+        workspaces = str(step.get("with", {}).get("workspaces", ".")).split()
+        if uses == "Swatinem/rust-cache" and "." in workspaces:
+            found.append("root rust-cache")
+        if uses == "./.github/actions/cargo-make":
+            found.append("cargo-make")
+        if uses == "astral-sh/setup-uv":
+            found.append("setup-uv")
+        if "ci-check-workflows-download" in run or "check-workflows --download" in run:
+            found.append("nextest archive")
+        if "install-nextest" in run:
+            found.append("install-nextest")
+    return found
+
+
+class CheckTestsOnlyJoinsTheShards(unittest.TestCase):
+    """Every pull request waits for check-tests after its last shard, so the job sets up only what it uses."""
+
+    def setUp(self):
+        self.jobs = load("ci.yml")["jobs"]
+
+    def test_check_tests_provides_nothing_that_only_a_shard_uses(self):
+        self.assertEqual(shard_setup(self.jobs["check-tests"]), [])
+        caches = [s["with"] for s in self.jobs["check-tests"]["steps"] if "rust-cache@" in s.get("uses", "")]
+        self.assertEqual([(cache["workspaces"], cache["cache-targets"]) for cache in caches], [("tools/xtask", False)])
+
+    def test_the_same_scan_finds_that_setup_in_the_shards(self):
+        shard = ["root rust-cache", "cargo-make", "nextest archive", "install-nextest"]
+        self.assertEqual(shard_setup(self.jobs["check-tests-workspace"]), shard)
+        self.assertEqual(shard_setup(self.jobs["merge-group-tests"]), shard)
+
+    def test_check_tests_joins_and_verifies_the_evidence_of_every_shard_in_order(self):
+        steps = self.jobs["check-tests"]["steps"]
+        xtask = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- "
+        verified = [
+            ("check-inventory", xtask + "check-inventory --merge-shards "),
+            ("check-run", xtask + "check-run --merge-shards "),
+            ("MBT replays are selected", "python3 scripts/mbt_test_selection.py --job check check --scope product"),
+            ("Record tests evidence", xtask + "check-workflows --receipt tests"),
+        ]
+        names = [step.get("name") for step in steps]
+        places = [names.index(name) for name, _ in verified]
+        self.assertEqual(places, sorted(places))
+        for place, (name, command) in zip(places, verified, strict=True):
+            self.assertTrue(steps[place]["run"].startswith(command), name)
+            self.assertNotIn("continue-on-error", steps[place], name)
+        self.assertEqual(places[-1], len(steps) - 1)
+        artifacts = [s["with"] for s in steps[: places[0]] if s.get("uses", "").startswith("actions/download-artifact@")]
+        self.assertEqual(
+            [artifact.get("name", artifact.get("pattern")) for artifact in artifacts],
+            ["check-tests-feature-lists", "check-tests-shard-*"],
+        )
+
+
 class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
     """PRs run the full matrix (heavy Linux on fraktor-pr); a merge group runs the jobs its change selects (#576)."""
 

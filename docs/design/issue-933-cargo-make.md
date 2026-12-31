@@ -6,7 +6,7 @@ Status: decided by the owner on #933 (2026-12-18). Stage 1 converts the steps th
 
 ## First task (#1571)
 
-The `Download nextest archive` step in `check-tests` runs `makers ci-check-workflows-download`, and the line-count workflow steps run `makers ci-line-count` and `makers ci-line-count-badges`. `xtask check-workflows` checks the reviewed root tasks in `cargo_make::TASKS`, the converted steps in `cargo_make::STEPS`, the installer, the workflow defaults and the ordered job steps. See `fixed_cargo_make_task` in `tools/lean/tooling/WorkflowsPolicy.lean` and the `make-*` cases in `tools/xtask/specs/workflows_policy.qnt` and `tools/xtask/tests/workflows_policy_mbt.rs`.
+The `Download nextest archive` step in `check-tests-workspace` runs `makers ci-check-workflows-download`, and the line-count workflow steps run `makers ci-line-count` and `makers ci-line-count-badges`. `xtask check-workflows` checks the reviewed root tasks in `cargo_make::TASKS`, the converted steps in `cargo_make::STEPS`, the installer, the workflow defaults and the ordered job steps. See `fixed_cargo_make_task` in `tools/lean/tooling/WorkflowsPolicy.lean` and the `make-*` cases in `tools/xtask/specs/workflows_policy.qnt` and `tools/xtask/tests/workflows_policy_mbt.rs`.
 
 The `check` job passes its dependency JSON in `CHECK_NEEDS` to `makers ci-check-workflows-needs`. Install `makers` 0.37.24 on PATH before running `scripts/check_fast_gates.sh` locally. Both script paths pass the selected gates to `makers ci-check-workflows-if-needed` in `CHECK_GATES`. An empty selection is one empty argument. An unset variable or extra task arguments cause an error. The real calls are replayed in `tools/xtask/tests/makers_mbt.rs`.
 
@@ -65,14 +65,14 @@ cargo-make writes its own log lines to stdout. `--quiet` and `--silent` also dis
 Stage 1 converts the steps whose whole `run` is one `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- <subcommand>` line and that run in PR CI. The first slice is `ci-check-workflows-download`. Each subsequent slice carries its corresponding checks, proofs and replays.
 
 - **1a.** The Docs link check on GitHub's hosted X64 runner, with the X64 installer, the shared model of `workflows_domain::cargo_make` and the whole checker.
-- **1b.** The steps of the self-hosted `check-tests`, `check-lints` and `check` jobs, with their bindings, receipts and parity.
+- **1b.** The steps of the self-hosted `check-tests-workspace`, `check-tests`, `check-lints` and `check` jobs, with their bindings, receipts and parity.
 
 | PR | Job | Step | Task |
 |---|---|---|---|
 | 1a | `docs-ci.yml` `docs-hygiene` | `Markdown links (#1124)` | `md-links` |
-| First slice | `ci.yml` `check-tests` | `Download nextest archive` | `ci-check-workflows-download` |
+| First slice | `ci.yml` `check-tests-workspace` | `Download nextest archive` | `ci-check-workflows-download` |
 | 1b | | `install-nextest` | `install-nextest` |
-| 1b | | `check-inventory` | `check-inventory` |
+| 1b | `ci.yml` `check-tests` | `check-inventory` | `check-inventory` |
 | 1b | | `check-run` | `check-run` |
 | 1b | | `Record tests evidence` | `check-workflows-receipt-tests` |
 | 1b | `ci.yml` `check-lints` | `Workspace doctests` | `check-workflows-doctests` |

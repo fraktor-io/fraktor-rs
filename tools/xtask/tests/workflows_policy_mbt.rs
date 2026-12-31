@@ -142,7 +142,7 @@ fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &m
     },
     | "make-working-directory" => {
       mutate(ci, "\njobs:\n", "\ndefaults:\n  run:\n    working-directory: tools/xtask\n\njobs:\n");
-      "ci.yml: check-tests must run makers from the repository root with the default shell"
+      "ci.yml: check-tests-workspace must run makers from the repository root with the default shell"
     },
     | "make-second-command" | "make-spacing" | "make-no-run" | "make-swallowed-failure" => {
       let replacement = match case {

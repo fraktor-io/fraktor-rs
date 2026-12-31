@@ -6,7 +6,7 @@
 
 ## 最初のタスク（#1571）
 
-`check-tests` の `Download nextest archive` は `makers ci-check-workflows-download` を実行し、line count ワークフローの手順は `makers ci-line-count` と `makers ci-line-count-badges` を実行する。`xtask check-workflows` は、`cargo_make::TASKS` の審査済みルートタスク、`cargo_make::STEPS` の変換済み手順、導入用のアクション、ワークフローの既定値、ジョブ内の手順と順序を照合する。Lean 4 の定理は `tools/lean/tooling/WorkflowsPolicy.lean` の `fixed_cargo_make_task` にあり、状態と再生は `tools/xtask/specs/workflows_policy.qnt` と `tools/xtask/tests/workflows_policy_mbt.rs` の `make-*` にある。
+`check-tests-workspace` の `Download nextest archive` は `makers ci-check-workflows-download` を実行し、line count ワークフローの手順は `makers ci-line-count` と `makers ci-line-count-badges` を実行する。`xtask check-workflows` は、`cargo_make::TASKS` の審査済みルートタスク、`cargo_make::STEPS` の変換済み手順、導入用のアクション、ワークフローの既定値、ジョブ内の手順と順序を照合する。Lean 4 の定理は `tools/lean/tooling/WorkflowsPolicy.lean` の `fixed_cargo_make_task` にあり、状態と再生は `tools/xtask/specs/workflows_policy.qnt` と `tools/xtask/tests/workflows_policy_mbt.rs` の `make-*` にある。
 
 `check` ジョブは依存先の JSON を `CHECK_NEEDS` で `makers ci-check-workflows-needs` に渡す。手元で `scripts/check_fast_gates.sh` を実行する前に `makers` 0.37.24 を検索パスに入れる。スクリプトの両経路は選択結果を `CHECK_GATES` で `makers ci-check-workflows-if-needed` に渡す。選択が空でも空文字を1引数として渡す。変数が未設定の場合やタスクに余計な引数がある場合は失敗する。`tools/xtask/tests/makers_mbt.rs` が実際の呼び出しを再生する。
 
@@ -65,14 +65,14 @@ cargo-make は自分のログを stdout に書く。`--quiet` と `--silent` は
 段 1 は、`run` 全体が `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- <subcommand>` の 1 行で、継続的インテグレーションで実行される手順を移す。最初は `ci-check-workflows-download` を移す。後続の変更にも、それぞれ対応する検査、証明、モデルの再生を含める。
 
 - **1a.** GitHub 提供の X64 ランナーで流れる Docs のリンク検査。X64 の導入、`workflows_domain::cargo_make` の共通のモデル、検査器の全体を入れる。
-- **1b.** 自前ランナーの `check-tests`、`check-lints`、`check` にある手順の移行。各タスクとの結び付け、実行記録、照合を含める。
+- **1b.** 自前ランナーの `check-tests-workspace`、`check-tests`、`check-lints`、`check` にある手順の移行。各タスクとの結び付け、実行記録、照合を含める。
 
 | PR | ジョブ | step | task |
 |---|---|---|---|
 | 1a | `docs-ci.yml` の `docs-hygiene` | `Markdown links (#1124)` | `md-links` |
-| 最初の変更 | `ci.yml` の `check-tests` | `Download nextest archive` | `ci-check-workflows-download` |
+| 最初の変更 | `ci.yml` の `check-tests-workspace` | `Download nextest archive` | `ci-check-workflows-download` |
 | 1b | | `install-nextest` | `install-nextest` |
-| 1b | | `check-inventory` | `check-inventory` |
+| 1b | `ci.yml` の `check-tests` | `check-inventory` | `check-inventory` |
 | 1b | | `check-run` | `check-run` |
 | 1b | | `Record tests evidence` | `check-workflows-receipt-tests` |
 | 1b | `ci.yml` の `check-lints` | `Workspace doctests` | `check-workflows-doctests` |
