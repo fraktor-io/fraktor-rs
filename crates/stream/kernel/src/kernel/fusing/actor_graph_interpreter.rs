@@ -41,7 +41,7 @@ use super::{
 };
 use crate::kernel::{
   boundary::SendBox,
-  error::{AbruptTerminationError, StreamError},
+  error::{AbruptTerminationError, OneByOne, StreamError},
   materializer::{StreamMaterializer, StreamSnapshot, SubFusingActorMaterializer},
   stage::{AsyncInput, AsyncInputHost},
   sync::{Arc, LockCell},
@@ -68,6 +68,14 @@ impl ActorSharedState {
     let buffer = self.short_circuit.get_or_insert_with(VecDeque::new);
     buffer.push_back(event);
     buffer.len()
+  }
+}
+
+impl Drop for ActorSharedState {
+  /// The shells own stages of the user and the events own values of the user.
+  fn drop(&mut self) {
+    OneByOne::release(mem::take(&mut self.new_shells));
+    OneByOne::release(self.short_circuit.take().into_iter().flatten());
   }
 }
 

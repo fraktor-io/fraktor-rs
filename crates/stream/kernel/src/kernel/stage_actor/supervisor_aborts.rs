@@ -20,6 +20,8 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::mem;
 
+use crate::kernel::{error::StreamError, sync::LockCell};
+
 #[cfg(test)]
 #[path = "supervisor_aborts_test.rs"]
 mod tests;
@@ -71,5 +73,10 @@ impl SupervisorAborts {
   pub(crate) fn take_all(&mut self) -> Vec<AbortHook> {
     self.aborted = true;
     mem::take(&mut self.hooks).into_iter().map(|(_, hook)| hook).collect()
+  }
+
+  /// Runs every held hook outside the lock. One that panics keeps no later one from running.
+  pub(crate) fn run_all(aborts: &LockCell<Self>) {
+    aborts.with(Self::take_all).into_iter().for_each(StreamError::run_cleanup);
   }
 }

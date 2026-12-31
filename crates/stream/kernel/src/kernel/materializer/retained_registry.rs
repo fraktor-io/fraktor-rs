@@ -24,7 +24,7 @@ use portable_atomic::Ordering;
 
 use super::RetentionHandle;
 use crate::kernel::{
-  error::StreamError,
+  error::{OneByOne, StreamError},
   stage_actor::StreamSupervisor,
   sync::{Arc, LockCell},
 };
@@ -47,6 +47,16 @@ struct RetainedEntry {
   /// The time of the owning registry at which the boundary had waited for 0 milliseconds.
   created_at: u64,
   handle: Arc<RetentionHandle>,
+}
+
+impl RetainedEntry {
+  /// Lets the boundary go without its hooks. The hook for the shutdown may own the subscriber of the user, and the
+  /// resource its publisher.
+  fn release(self) {
+    let Self { resource, on_shutdown, .. } = self;
+    StreamError::run_cleanup(move || on_shutdown);
+    StreamError::run_cleanup(move || resource);
+  }
 }
 
 struct RegistryState {
@@ -142,8 +152,9 @@ impl RetainedRegistry {
 
   /// Removes `id` from the registry and drops the resource outside the lock.
   pub(crate) fn release(&self, id: u64) {
-    let removed = self.state.with(|st| st.entries.remove(&id));
-    drop(removed);
+    if let Some(removed) = self.state.with(|st| st.entries.remove(&id)) {
+      removed.release();
+    }
   }
 
   /// Marks the registry shut down and aborts/clears all retained boundaries strictly outside the
@@ -240,24 +251,17 @@ impl RetainedRegistry {
 
 impl Drop for RetainedRegistry {
   fn drop(&mut self) {
-    let entries = self.state.with(|st| mem::take(&mut st.entries));
-    drop(entries);
+    self.state.with(|st| mem::take(&mut st.entries)).into_values().for_each(RetainedEntry::release);
   }
 }
 
 fn abort_entries(entries: BTreeMap<u64, RetainedEntry>) {
-  let mut hooks: Vec<CleanupFn> = Vec::new();
   let mut resources: Vec<Arc<dyn Any + Send + Sync>> = Vec::new();
-  for (_id, mut entry) in entries {
-    hooks.extend(entry.on_shutdown.take());
+  let mut hooks: Vec<CleanupFn> = Vec::new();
+  for entry in entries.into_values() {
+    hooks.extend(entry.on_shutdown);
     resources.push(entry.resource);
   }
-  run_cleanup_hooks(hooks, resources);
-}
-
-fn run_cleanup_hooks(hooks: Vec<CleanupFn>, resources: Vec<Arc<dyn Any + Send + Sync>>) {
-  for hook in hooks {
-    StreamError::run_cleanup(hook);
-  }
-  drop(resources);
+  hooks.into_iter().for_each(StreamError::run_cleanup);
+  OneByOne::release(resources);
 }

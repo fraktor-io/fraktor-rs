@@ -18,12 +18,15 @@
 //! or abrupt materializer shutdown.
 
 use alloc::boxed::Box;
-use core::any::Any;
+use core::{any::Any, mem};
 
 use fraktor_stream_domain::boundary::BoundarySubscriber;
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::{NoopSubscription, Publisher, Subscriber, Subscription};
+use super::{
+  subscriber::{cancel_and_release, signal_and_release},
+  NoopSubscription, Publisher, Subscriber, Subscription,
+};
 use crate::kernel::{
   error::{AbruptTerminationError, MaterializerError, StreamError},
   materializer::{RetainedRegistry, RetentionHandle, StreamMaterializer},
@@ -44,6 +47,17 @@ struct RetainedSubState<T> {
   deferred_abort: Option<StreamError>,
 }
 
+impl<T> Drop for RetainedSubState<T> {
+  /// A publisher may forget its subscriber before the end. Both ends belong to the user, and a subscriber that has
+  /// saved its subscription still shares the slot of the upstream.
+  fn drop(&mut self) {
+    let nothing = Arc::new(LockCell::new(None));
+    let (upstream, downstream) = (mem::replace(&mut self.upstream, nothing), self.downstream.take());
+    StreamError::run_cleanup(move || downstream);
+    StreamError::run_cleanup(move || upstream);
+  }
+}
+
 impl<T: Send + 'static> RetainedSubState<T> {
   fn abort_shared(shared: &LockCell<Self>, reason: StreamError) {
     let (up, down, needs_noop_subscribe) = shared.with(|st| {
@@ -60,18 +74,15 @@ impl<T: Send + 'static> RetainedSubState<T> {
       st.subscribed = true;
       (st.upstream.with(Option::take), st.downstream.take(), needs_noop)
     });
-    if let Some(sub) = up {
-      StreamError::run_cleanup(|| sub.cancel());
-    }
-    if let Some(down_sub) = down {
+    StreamError::run_cleanup(move || cancel_and_release(up));
+    let told = signal_and_release(down, |down_sub| {
       if needs_noop_subscribe {
         let noop: Box<dyn Subscription> = Box::new(NoopSubscription);
-        if StreamError::catching(|| down_sub.on_subscribe(Arc::from(noop))).flatten().is_err() {
-          return;
-        }
+        down_sub.on_subscribe(Arc::from(noop))?;
       }
-      StreamError::run_cleanup(|| down_sub.on_error(reason));
-    }
+      down_sub.on_error(reason)
+    });
+    StreamError::run_cleanup(move || told);
   }
 }
 
@@ -97,9 +108,10 @@ impl<T: Send + 'static> Subscription for ReleasingSubscription<T> {
       }),
       | None => (self.upstream.with(Option::take), None, None),
     };
-    drop((down, deferred));
+    StreamError::run_cleanup(move || down);
+    StreamError::run_cleanup(move || deferred);
     // The subscription may only hold a weak reference to the retained publisher.
-    let cancelled = up.map_or(Ok(()), |up| StreamError::catching(|| up.cancel()).flatten());
+    let cancelled = cancel_and_release(up);
     if let Some(handle) = &self.retention {
       handle.release();
     }
@@ -120,10 +132,9 @@ impl<T> ReleasingSubscriber<T> {
       st.terminated = true;
       (st.upstream.with(Option::take), st.downstream.take(), st.deferred_abort.take())
     });
-    drop((down, deferred));
-    if let Some(up) = up {
-      StreamError::run_cleanup(|| up.cancel());
-    }
+    StreamError::run_cleanup(move || down);
+    StreamError::run_cleanup(move || deferred);
+    StreamError::run_cleanup(move || cancel_and_release(up));
     if let Some(handle) = &self.retention {
       handle.release();
     }
@@ -144,8 +155,10 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
     });
     drop(replaced);
     let Some(upstream) = upstream else {
-      return subscription.cancel();
+      return cancel_and_release(Some(subscription));
     };
+    // The slot has it. This handle would be the last one behind a subscriber that leaves at once.
+    StreamError::run_cleanup(move || subscription);
     let subscribed = down.map_or(Ok(()), |inner_sub| {
       let wrapped: Box<dyn Subscription> = Box::new(ReleasingSubscription {
         upstream,
@@ -168,7 +181,7 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
       st.downstream.take().map(|sub| (sub, reason))
     });
     if let Some((down_sub, reason)) = deferred {
-      return StreamError::catching(|| down_sub.on_error(reason)).flatten();
+      return signal_and_release(Some(down_sub), |sub| sub.on_error(reason));
     }
     Ok(())
   }
@@ -194,8 +207,8 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
         (st.upstream.with(Option::take), st.downstream.take())
       }
     });
-    drop(up);
-    let result = down.map_or(Ok(()), |sub| StreamError::catching(|| sub.on_error(error)).flatten());
+    StreamError::run_cleanup(move || up);
+    let result = signal_and_release(down, |sub| sub.on_error(error));
     if let Some(handle) = &self.retention {
       handle.release();
     }
@@ -211,8 +224,8 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
         (st.upstream.with(Option::take), st.downstream.take())
       }
     });
-    drop(up);
-    let result = down.map_or(Ok(()), |sub| StreamError::catching(|| sub.on_complete()).flatten());
+    StreamError::run_cleanup(move || up);
+    let result = signal_and_release(down, |sub| sub.on_complete());
     if let Some(handle) = &self.retention {
       handle.release();
     }

@@ -20,9 +20,10 @@ use alloc::{
   collections::{vec_deque::Iter, VecDeque},
   vec::Vec,
 };
+use core::mem;
 
 use super::reader::Reader;
-use crate::kernel::buffer::RingCursors;
+use crate::kernel::{buffer::RingCursors, error::OneByOne};
 
 /// A plain list, because a publisher has few subscribers.
 pub(super) struct Readers<T>(VecDeque<Reader<T>>);
@@ -58,8 +59,15 @@ impl<T> Readers<T> {
     self.0.remove(index)
   }
 
+  /// Lets every subscriber go (`subscriptions = Nil`, `SubscriberManagement.scala:229`), which cannot fail.
   pub(super) fn clear(&mut self) {
-    self.0.clear();
+    OneByOne::release(mem::take(&mut self.0));
+  }
+}
+
+impl<T> Drop for Readers<T> {
+  fn drop(&mut self) {
+    self.clear();
   }
 }
 

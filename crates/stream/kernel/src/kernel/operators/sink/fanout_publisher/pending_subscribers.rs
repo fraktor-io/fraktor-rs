@@ -22,7 +22,7 @@ use core::mem;
 use super::reader::signal;
 use crate::kernel::{
   boundary::{NoopSubscription, Subscriber, Subscription},
-  error::StreamError,
+  error::{OneByOne, StreamError},
   sync::{Arc, LockCell},
 };
 
@@ -77,9 +77,17 @@ impl<T> PendingSubscribers<T> {
       },
       | Pending::Shut(_) => Vec::new(),
     });
-    for subscriber in waiting.iter().rev() {
+    for subscriber in OneByOne::new(waiting.into_iter().rev()) {
       refuse(subscriber.as_ref(), reason.clone());
+      StreamError::run_cleanup(move || subscriber);
     }
+  }
+}
+
+impl<T> Drop for PendingSubscribers<T> {
+  /// The stage never ran, so nobody shut the publisher down.
+  fn drop(&mut self) {
+    OneByOne::release(self.take());
   }
 }
 
