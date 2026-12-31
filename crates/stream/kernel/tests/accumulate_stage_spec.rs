@@ -27,7 +27,7 @@ mod quint_replays {
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes, dsl::Flow, error::StreamError, graph_ops::GraphFlow, operators::AccumulateStage,
-  supervision::SupervisionDecider,
+  stage::CancellationStrategy, supervision::SupervisionDecider,
 };
 use quint_replays::{Probe, IN};
 use std::io;
@@ -35,6 +35,7 @@ use std::sync::{
   atomic::{AtomicUsize, Ordering},
   Arc, Mutex,
 };
+use std::time::Duration;
 
 fn materialize<I: Send + 'static, O: Send + 'static>(
   stage: &AccumulateStage<I, O>,
@@ -483,6 +484,76 @@ fn restart_emits_the_closing_element_before_a_failed_create() {
   }
   drop(p);
   assert_eq!(closed.load(Ordering::Relaxed), 1);
+}
+
+/// A running stage whose states leave `tail` when they close, and whose second state cannot be created if
+/// `fails`. Its cancel waits for a timer that nobody fires, so its upstream still gets a demand from before a
+/// failure (`GraphStage.scala:775-789`, `GraphInterpreter.scala:472-484`).
+fn restarting_map(tail: Option<i32>, fails: bool) -> Probe<i32, i32> {
+  let created = AtomicUsize::new(0);
+  let stage = AccumulateStage::try_stateful_map(
+    move || {
+      let number = created.fetch_add(1, Ordering::Relaxed);
+      if fails && number == 1 {
+        Err(io::Error::other("create"))
+      } else {
+        Ok(100 * i32::try_from(number).unwrap())
+      }
+    },
+    |sum, n| {
+      add_checked(sum, n)?;
+      Ok(*sum)
+    },
+    move |_| Ok(tail),
+  );
+  let late_cancel = CancellationStrategy::after_delay(Duration::from_secs(1), CancellationStrategy::FailStage);
+  let operator = Flow::from_graph(GraphFlow::from_flow_stage(stage)).add_attributes(
+    Attributes::supervision_strategy(SupervisionDecider::restarting())
+      .and(&Attributes::cancellation_strategy(late_cancel)),
+  );
+  let mut probe = Probe::new(&operator, false);
+  probe.request();
+  probe
+}
+
+/// Without a closing element `resetStateAndPull` pulls before it calls `create` (`Ops.scala:2497-2505`), so the
+/// upstream gets the demand also when `create` throws.
+#[test]
+fn restart_asks_the_upstream_before_a_failed_create() {
+  let mut p = restarting_map(None, true);
+  p.push(-1);
+  assert!(p.signals.lock().unwrap().error.as_deref().is_some_and(|error| error.contains("create")));
+  assert!(p.pulled(), "the demand of the restart stands before `create`");
+}
+
+/// A closing element takes the place of the pull (`Ops.scala:2500`), so a `create` that throws leaves no demand.
+#[test]
+fn restart_with_a_closing_element_asks_the_upstream_only_for_a_new_demand() {
+  let mut failed = restarting_map(Some(-7), true);
+  failed.push(-1);
+  assert_eq!(failed.signals.lock().unwrap().values, [-7]);
+  assert!(failed.signals.lock().unwrap().error.as_deref().is_some_and(|error| error.contains("create")));
+  assert!(!failed.pulled());
+
+  let mut restarted = restarting_map(Some(-7), false);
+  restarted.push(-1);
+  assert!(!restarted.pulled());
+  restarted.request();
+  restarted.push(3);
+  assert_eq!(restarted.signals.lock().unwrap().values, [-7, 103]);
+}
+
+/// The demand of the restart is the only one, and the new state maps the element that it brings.
+#[test]
+fn restart_without_a_closing_element_asks_the_upstream_once() {
+  let mut p = restarting_map(None, false);
+  p.push(-1);
+  assert!(p.pulled());
+  p.push(3);
+  assert!(!p.pulled());
+  let signals = p.signals.lock().unwrap();
+  assert_eq!(signals.values, [103]);
+  assert!(signals.error.is_none(), "{:?}", signals.error);
 }
 
 /// `onDownstreamFinish` closes the state before it cancels, so a failure of the closing function is what

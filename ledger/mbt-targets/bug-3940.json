@@ -1,0 +1,18 @@
+{
+  "issue": 3940,
+  "behavior": "A restart of statefulMap without a closing element pulls before it creates the new state, so the upstream is asked also when create throws (Ops.scala:2497-2505, GraphStage.scala:735-743)",
+  "spec": "crates/stream/kernel/specs/interface/stateful_map_contract.qnt",
+  "module": "stateful_map_contract",
+  "run": "failedCreateWithoutAClosingElementTest",
+  "replay": "stream-stateful-map",
+  "evidence": {
+    "operation": "Run each stream of the contract a second time with a second create that throws and with a cancel that is delayed, so that the stream stops where every restart calls create",
+    "observation": "At that call the upstream has a demand if the closed state left nothing, and the receiver has the closing element without a demand for the upstream if it left one",
+    "pending": {
+      "quint": "Locally, quint test passes the 27 runs; no CI run is recorded yet",
+      "reach": "Locally, the replay of the 19 runs passes from the cache and live, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, the replay stops at each of the 8 defects on the step and the field that it names; no CI run is recorded yet",
+      "before_fix": "Locally, restartWithoutAClosingElementTest failed before the fix at step 2, SenderGives.recreatedBehind, with NothingSent in place of DemandSent, and the code followed bugFailedCreateTakesTheDemandTest and bugCreatesBeforeTheDemandTest to their ends; no CI run is recorded"
+    }
+  }
+}

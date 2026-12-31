@@ -17,13 +17,17 @@
 //! Replays `specs/interface/stateful_map_contract.qnt` on `AccumulateStage::stateful_map` between a sender and
 //! a receiver that do only what the spec says.
 
-use std::sync::{
-  atomic::{AtomicU32, Ordering},
-  Arc,
+use std::{
+  sync::{
+    atomic::{AtomicU32, Ordering},
+    Arc,
+  },
+  time::Duration,
 };
 
 use fraktor_stream_kernel::kernel::{
-  dsl::Flow, error::StreamError, graph_ops::GraphFlow, operators::AccumulateStage, traversal::NotUsed,
+  attributes::Attributes, dsl::Flow, error::StreamError, graph_ops::GraphFlow, operators::AccumulateStage,
+  stage::CancellationStrategy, traversal::NotUsed,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
@@ -70,6 +74,14 @@ const MUTANTS: &[(&str, &str)] = &[
     r#"step 4 SenderGives.got: expected [{"tag":"Mapped","value":1}], got [{"tag":"Mapped","value":1},{"tag":"Closing","value":1}]"#,
   ),
   (
+    "bugFailedCreateTakesTheDemandTest",
+    r#"step 2 SenderGives.recreatedBehind: expected {"tag":"NothingSent"}, got {"tag":"DemandSent"}"#,
+  ),
+  (
+    "bugCreatesBeforeTheDemandTest",
+    r#"step 2 SenderGives.recreatedBehind: expected {"tag":"NothingSent"}, got {"tag":"DemandSent"}"#,
+  ),
+  (
     "bugFailedCreateIsForgottenTest",
     r#"step 2 SenderGives.logs: expected [], got [{"tag":"StageError","value":{"tag":"OfCreate"}}]"#,
   ),
@@ -109,6 +121,16 @@ enum Close {
 enum Element {
   Mapped(u32),
   Closing(u32),
+}
+
+/// What a restart has signalled when it calls `create`.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "tag")]
+enum Signal {
+  NotRecreated,
+  DemandSent,
+  ElementSent,
+  NothingSent,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -176,6 +198,7 @@ impl Log {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 struct Seen {
   created: u32,
   closed: u32,
@@ -184,6 +207,7 @@ struct Seen {
   sender: Sender,
   receiver: Receiver,
   logs: Vec<Log>,
+  recreated_behind: Signal,
 }
 
 const OF_FUNCTION: &str = "the function failed";
@@ -235,28 +259,69 @@ fn operator(callback: Callback, creation: Creation, close: Close, calls: &Calls)
   Flow::from_graph(GraphFlow::from_flow_stage(stage))
 }
 
+fn element_of(value: u32) -> Element {
+  if value > CLOSING {
+    Element::Closing(value - CLOSING)
+  } else {
+    Element::Mapped(value)
+  }
+}
+
+/// The stream of a run once more, but its second `create` always throws and its cancel never comes. A stage does
+/// not know beforehand whether `create` throws, so this one stops where every restart calls it, and its
+/// neighbours have what the restart signalled before that call.
+struct StoppedAtCreate(OperatorBench);
+
+impl StoppedAtCreate {
+  fn start(threads: bool, strategy: Strategy, callback: Callback, creation: Creation, close: Close) -> Self {
+    let creation = if let Creation::Creates = creation { Creation::SecondCreateThrows } else { creation };
+    let never = CancellationStrategy::after_delay(Duration::from_secs(3600), CancellationStrategy::FailStage);
+    let operator =
+      operator(callback, creation, close, &Calls::default()).add_attributes(Attributes::cancellation_strategy(never));
+    Self(OperatorBench::start(threads, strategy, operator))
+  }
+
+  /// Whether the run goes on for this stream.
+  fn is_open(&self) -> bool {
+    self.0.ending().is_none()
+  }
+
+  fn signal(&self) -> Signal {
+    let second_create_threw = self.0.logs().iter().map(Log::of).any(|log| log == Log::Stage(Failure::Create));
+    if !second_create_threw {
+      Signal::NotRecreated
+    } else if self.0.asked() {
+      Signal::DemandSent
+    } else if self.0.got().last().is_some_and(|value| matches!(element_of(*value), Element::Closing(_))) {
+      Signal::ElementSent
+    } else {
+      Signal::NothingSent
+    }
+  }
+}
+
 struct StatefulMap {
   callback: Callback,
   threads: bool,
   calls: Calls,
   bench: Option<OperatorBench>,
+  stopped: Option<StoppedAtCreate>,
 }
 
 impl StatefulMap {
   fn new(callback: Callback, threads: bool) -> Self {
-    Self { callback, threads, calls: Calls::default(), bench: None }
+    Self { callback, threads, calls: Calls::default(), bench: None, stopped: None }
   }
 
   fn seen(&self) -> Seen {
     let bench = self.bench.as_ref().expect("a run starts with `Start`");
     let cancelled =
       || bench.cancel_cause().map_or(Sender::Cancelled, |cause| Sender::CancelledWith(Failure::of(&cause.to_string())));
-    let element = |value| if value > CLOSING { Element::Closing(value - CLOSING) } else { Element::Mapped(value) };
     Seen {
       created: self.calls.created.load(Ordering::SeqCst),
       closed: self.calls.closed.load(Ordering::SeqCst),
       asked: bench.asked(),
-      got: bench.got().into_iter().map(element).collect(),
+      got: bench.got().into_iter().map(element_of).collect(),
       sender: match bench.sender() {
         | SenderEnd::Sending => Sender::Sending,
         | SenderEnd::Completed => Sender::Completed,
@@ -271,6 +336,7 @@ impl StatefulMap {
         | Some(Ending::Left) => Receiver::Left,
       },
       logs: bench.logs().iter().map(Log::of).collect(),
+      recreated_behind: self.stopped.as_ref().expect("a run starts with `Start`").signal(),
     }
   }
 }
@@ -286,13 +352,18 @@ impl ReplayDriver for StatefulMap {
     match step.action_taken() {
       | "Start" => {
         self.calls = Calls::default();
-        let operator = operator(self.callback, pick(step, "creation"), pick(step, "close"), &self.calls);
-        self.bench = Some(OperatorBench::start(self.threads, pick::<Strategy>(step, "strategy"), operator));
+        let (strategy, creation, close) = (pick(step, "strategy"), pick(step, "creation"), pick(step, "close"));
+        let operator = operator(self.callback, creation, close, &self.calls);
+        self.bench = Some(OperatorBench::start(self.threads, strategy, operator));
+        self.stopped = Some(StoppedAtCreate::start(self.threads, strategy, self.callback, creation, close));
       },
       | "Idle" => {},
       | _ => {
-        let bench = self.bench.as_mut().expect("a run starts with `Start`");
-        bench.play(step, || if pick(step, "good") { GOOD } else { BAD });
+        let element = || if pick(step, "good") { GOOD } else { BAD };
+        self.bench.as_mut().expect("a run starts with `Start`").play(step, element);
+        if let Some(stopped) = self.stopped.as_mut().filter(|stopped| stopped.is_open()) {
+          stopped.0.play(step, element);
+        }
       },
     }
     Ok(())
