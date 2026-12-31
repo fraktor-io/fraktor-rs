@@ -1,6 +1,6 @@
 /-
 Whether an `EventFilter` eventMatches a log event, translated from the Quint model
-`crates/actor-testkit/bundle/specs/interface/event_filter_match_contract.qnt` (#1408), which is checked by
+`crates/actor-testkit/bundle/specs/interface/event_filter_match_contract.qnt` (#1408, #3939), which is checked by
 Quint Verify and replayed against `EventFilter::apply`
 (`crates/actor-testkit/bundle/src/event_filter/event_filter_impl.rs`) by
 `crates/actor-testkit/bundle/src/event_filter_match_mbt_test.rs`.
@@ -19,6 +19,7 @@ What is translated:
 | `Prefix`                                  | `Mode.startsWith`                     |
 | `levelMustAgree`                          | `LevelMustAgree`                      |
 | `causeTypeComesFirst`                     | `CauseTypeComesFirst`                 |
+| `aClassAcceptsItselfAlone`                | `AClassAcceptsItselfAlone`            |
 | `noStackTraceWithoutMessagesMatches`      | `NoStackTraceWithoutMessagesMatches`  |
 | `ordinaryCauseWithoutMessagesReadsNull`   | `OrdinaryCauseWithoutMessagesReadsNull` |
 | `missingMessageReadsAsNull`               | `MissingMessageReadsAsNull`           |
@@ -50,8 +51,10 @@ inductive FilterSource where
   | onlyOther
   deriving DecidableEq, Repr
 
+/-- `noCause` is `Error.NoCause`; `calledNoCause` is a class of an application with its name. -/
 inductive Cause where
   | noCause
+  | calledNoCause
   | killed
   | illegalState
   deriving DecidableEq, Repr
@@ -59,6 +62,7 @@ inductive Cause where
 inductive FilterCause where
   | anyCause
   | isNoCause
+  | isCalledNoCause
   | isKilled
   | isIllegalState
   deriving DecidableEq, Repr
@@ -87,6 +91,7 @@ structure Filter where
 
 def noStackTrace : Cause → Bool
   | .noCause => true
+  | .calledNoCause => false
   | .killed => true
   | .illegalState => false
 
@@ -110,6 +115,7 @@ def causeMatches (filter : Filter) (event : Event) : Bool :=
   match filter.cause with
   | .anyCause => true
   | .isNoCause => true
+  | .isCalledNoCause => event.cause == .calledNoCause
   | .isKilled => event.cause == .killed
   | .isIllegalState => event.cause == .illegalState
 
@@ -133,6 +139,14 @@ def LevelMustAgree (filter : Filter) (event : Event) : Prop :=
 
 def CauseTypeComesFirst (filter : Filter) (event : Event) : Prop :=
   isError filter.level = true → causeMatches filter event = false → eventMatches filter event = false
+
+/-- A filter for a class other than that of `Error.NoCause` matches no other cause
+(TestEventListener.scala:334). -/
+def AClassAcceptsItselfAlone (filter : Filter) (event : Event) : Prop :=
+  isError filter.level = true → eventMatches filter event = true →
+    (filter.cause = .isCalledNoCause → event.cause = .calledNoCause) ∧
+    (filter.cause = .isKilled → event.cause = .killed) ∧
+    (filter.cause = .isIllegalState → event.cause = .illegalState)
 
 def NoStackTraceWithoutMessagesMatches (filter : Filter) (event : Event) : Prop :=
   filter.level = event.level → isError filter.level = true → causeMatches filter event = true →

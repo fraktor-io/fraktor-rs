@@ -19,6 +19,7 @@ What is translated:
 | typed `Contains`, `Pattern`, `Custom`, `Filter` | `Typed.Needle`, `Typed.Pattern`, `Typed.Custom`, `Typed.Kit` |
 | typed `converted`, `orEmpty`, `containsText`, `patternMatches`, `customHolds`, `matches` | `Typed.converted`, `Typed.orEmpty`, `Typed.containsText`, `Typed.patternMatches`, `Typed.customHolds`, `Typed.kitMatches` |
 | typed `presentMessageIsKept` ...         | `Typed.PresentMessageIsKept` ...         |
+| typed `CauseName`                        | not translated: `converted` and `thrown` do not read it (#3939) |
 | tracing and typed `Throwable`, `thrown`  | `Option Text`, `Typed.thrown`: `none` is `NoThrowable`, `some message` is `Thrown` |
 -/
 
@@ -39,7 +40,7 @@ inductive Text where
   | null
   deriving DecidableEq, Repr
 
-/-- `absent`: no cause; `noCause`: a cause named `Error.NoCause`; `real`: any other. -/
+/-- `absent`: no cause; `noCause`: `Error.NoCause` itself; `real`: any other, whatever its name is. -/
 inductive Cause where
   | absent
   | noCause
