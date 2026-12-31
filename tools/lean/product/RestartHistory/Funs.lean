@@ -12848,6 +12848,281 @@ def dns.resolution.zone.Zone.Insts.CoreCmpEq : core.cmp.Eq
     dns.resolution.zone.Zone.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
+/-- [fraktor_actor_domain::dns::tcp_frame::frame_step::{impl core::clone::Clone for fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep}::clone]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 28:9-28:14
+    Visibility: public -/
+def dns.tcp_frame.frame_step.FrameStep.Insts.CoreCloneClone.clone
+  (self : dns.tcp_frame.frame_step.FrameStep) :
+  Result dns.tcp_frame.frame_step.FrameStep
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::frame_step::{impl core::clone::Clone for fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 28:9-28:14 -/
+@[reducible]
+def dns.tcp_frame.frame_step.FrameStep.Insts.CoreCloneClone : core.clone.Clone
+  dns.tcp_frame.frame_step.FrameStep := {
+  clone := dns.tcp_frame.frame_step.FrameStep.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::frame_step::{impl core::marker::Copy for fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 28:16-28:20 -/
+@[reducible]
+def dns.tcp_frame.frame_step.FrameStep.Insts.CoreMarkerCopy : core.marker.Copy
+  dns.tcp_frame.frame_step.FrameStep := {
+  cloneInst := dns.tcp_frame.frame_step.FrameStep.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::tcp_frame::frame_step::{impl core::fmt::Debug for fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep}::fmt]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 28:22-28:27
+    Visibility: public -/
+def dns.tcp_frame.frame_step.FrameStep.Insts.CoreFmtDebug.fmt
+  (self : dns.tcp_frame.frame_step.FrameStep) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.tcp_frame.frame_step.FrameStep.WaitForMore =>
+    core.fmt.Formatter.write_str f (toStr "WaitForMore")
+  | dns.tcp_frame.frame_step.FrameStep.Answer =>
+    core.fmt.Formatter.write_str f (toStr "Answer")
+  | dns.tcp_frame.frame_step.FrameStep.AnswerAndGoOn __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "AnswerAndGoOn")
+      __self_01
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::frame_step::{impl core::fmt::Debug for fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 28:22-28:27 -/
+@[reducible]
+def dns.tcp_frame.frame_step.FrameStep.Insts.CoreFmtDebug : core.fmt.Debug
+  dns.tcp_frame.frame_step.FrameStep := {
+  fmt := dns.tcp_frame.frame_step.FrameStep.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::tcp_frame::frame_step::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep> for fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep}::eq]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 28:29-28:38
+    Visibility: public -/
+def dns.tcp_frame.frame_step.FrameStep.Insts.CoreCmpPartialEqFrameStep.eq
+  (self : dns.tcp_frame.frame_step.FrameStep)
+  (other : dns.tcp_frame.frame_step.FrameStep) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | dns.tcp_frame.frame_step.FrameStep.WaitForMore => ok true
+    | dns.tcp_frame.frame_step.FrameStep.Answer => ok true
+    | dns.tcp_frame.frame_step.FrameStep.AnswerAndGoOn __self_0 =>
+      match other with
+      | dns.tcp_frame.frame_step.FrameStep.WaitForMore => ok true
+      | dns.tcp_frame.frame_step.FrameStep.Answer => ok true
+      | dns.tcp_frame.frame_step.FrameStep.AnswerAndGoOn __arg1_0 =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::frame_step::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep> for fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 28:29-28:38 -/
+@[reducible]
+impl_def dns.tcp_frame.frame_step.FrameStep.Insts.CoreCmpPartialEqFrameStep :
+  core.cmp.PartialEq dns.tcp_frame.frame_step.FrameStep
+  dns.tcp_frame.frame_step.FrameStep := {
+  eq := dns.tcp_frame.frame_step.FrameStep.Insts.CoreCmpPartialEqFrameStep.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.tcp_frame.frame_step.FrameStep.Insts.CoreCmpPartialEqFrameStep
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::frame_step::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 28:29-28:38 -/
+@[reducible]
+def dns.tcp_frame.frame_step.FrameStep.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq dns.tcp_frame.frame_step.FrameStep := {
+}
+
+/-- [fraktor_actor_domain::dns::tcp_frame::frame_step::{impl core::cmp::Eq for fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 28:40-28:42
+    Visibility: public -/
+def dns.tcp_frame.frame_step.FrameStep.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.tcp_frame.frame_step.FrameStep) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::frame_step::{impl core::cmp::Eq for fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 28:40-28:42 -/
+@[reducible]
+def dns.tcp_frame.frame_step.FrameStep.Insts.CoreCmpEq : core.cmp.Eq
+  dns.tcp_frame.frame_step.FrameStep := {
+  partialEqInst :=
+    dns.tcp_frame.frame_step.FrameStep.Insts.CoreCmpPartialEqFrameStep
+  assert_fields_are_eq :=
+    dns.tcp_frame.frame_step.FrameStep.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::tcp_frame::length_prefix::{fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}::length]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 57:2-59:3
+    Visibility: public -/
+def dns.tcp_frame.length_prefix.LengthPrefix.length
+  (self : dns.tcp_frame.length_prefix.LengthPrefix) : Result Std.Usize := do
+  let i ← lift (UScalar.cast .Usize self.high)
+  let i1 ← i * 256#usize
+  let i2 ← lift (UScalar.cast .Usize self.low)
+  i1 + i2
+
+/-- [fraktor_actor_domain::dns::tcp_frame::length_prefix::{fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}::SIZE]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 34:2-34:28
+    Visibility: public -/
+@[global_simps, irreducible]
+def dns.tcp_frame.length_prefix.LengthPrefix.SIZE : Std.Usize := 2#usize
+
+/-- [fraktor_actor_domain::dns::tcp_frame::frame_step::{fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep}::after]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 42:2-54:3
+    Visibility: public -/
+def dns.tcp_frame.frame_step.FrameStep.after
+  (buffered : Std.Usize)
+  («prefix» : Option dns.tcp_frame.length_prefix.LengthPrefix) :
+  Result dns.tcp_frame.frame_step.FrameStep
+  := do
+  match «prefix» with
+  | none => ok dns.tcp_frame.frame_step.FrameStep.WaitForMore
+  | some prefix1 =>
+    let i ← dns.tcp_frame.length_prefix.LengthPrefix.length prefix1
+    let «end» ← dns.tcp_frame.length_prefix.LengthPrefix.SIZE + i
+    if buffered < «end»
+    then ok dns.tcp_frame.frame_step.FrameStep.WaitForMore
+    else
+      if buffered = «end»
+      then ok dns.tcp_frame.frame_step.FrameStep.Answer
+      else ok (dns.tcp_frame.frame_step.FrameStep.AnswerAndGoOn «end»)
+
+/-- [fraktor_actor_domain::dns::tcp_frame::length_prefix::{impl core::clone::Clone for fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}::clone]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 26:9-26:14
+    Visibility: public -/
+def dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCloneClone.clone
+  (self : dns.tcp_frame.length_prefix.LengthPrefix) :
+  Result dns.tcp_frame.length_prefix.LengthPrefix
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::length_prefix::{impl core::clone::Clone for fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 26:9-26:14 -/
+@[reducible]
+def dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCloneClone :
+  core.clone.Clone dns.tcp_frame.length_prefix.LengthPrefix := {
+  clone := dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::length_prefix::{impl core::marker::Copy for fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 26:16-26:20 -/
+@[reducible]
+def dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.tcp_frame.length_prefix.LengthPrefix := {
+  cloneInst := dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::tcp_frame::length_prefix::{impl core::fmt::Debug for fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}::fmt]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 26:22-26:27
+    Visibility: public -/
+def dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreFmtDebug.fmt
+  (self : dns.tcp_frame.length_prefix.LengthPrefix) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugU8 self.high
+  let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU8) self.low
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "LengthPrefix high low") dyn dyn1
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::length_prefix::{impl core::fmt::Debug for fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 26:22-26:27 -/
+@[reducible]
+def dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.tcp_frame.length_prefix.LengthPrefix := {
+  fmt := dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::tcp_frame::length_prefix::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix> for fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}::eq]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 26:29-26:38
+    Visibility: public -/
+def
+  dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCmpPartialEqLengthPrefix.eq
+  (self : dns.tcp_frame.length_prefix.LengthPrefix)
+  (other : dns.tcp_frame.length_prefix.LengthPrefix) :
+  Result Bool
+  := do
+  if self.high = other.high
+  then ok (self.low = other.low)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::length_prefix::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix> for fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 26:29-26:38 -/
+@[reducible]
+impl_def
+  dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCmpPartialEqLengthPrefix :
+  core.cmp.PartialEq dns.tcp_frame.length_prefix.LengthPrefix
+  dns.tcp_frame.length_prefix.LengthPrefix := {
+  eq :=
+    dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCmpPartialEqLengthPrefix.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCmpPartialEqLengthPrefix
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::length_prefix::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 26:29-26:38 -/
+@[reducible]
+def
+  dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq dns.tcp_frame.length_prefix.LengthPrefix
+  := {
+}
+
+/-- [fraktor_actor_domain::dns::tcp_frame::length_prefix::{impl core::cmp::Eq for fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 26:40-26:42
+    Visibility: public -/
+def
+  dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dns.tcp_frame.length_prefix.LengthPrefix) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dns::tcp_frame::length_prefix::{impl core::cmp::Eq for fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 26:40-26:42 -/
+@[reducible]
+def dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCmpEq : core.cmp.Eq
+  dns.tcp_frame.length_prefix.LengthPrefix := {
+  partialEqInst :=
+    dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCmpPartialEqLengthPrefix
+  assert_fields_are_eq :=
+    dns.tcp_frame.length_prefix.LengthPrefix.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dns::tcp_frame::length_prefix::{fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}::new]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 38:2-40:3
+    Visibility: public -/
+def dns.tcp_frame.length_prefix.LengthPrefix.new
+  (high : Std.U8) (low : Std.U8) :
+  Result dns.tcp_frame.length_prefix.LengthPrefix
+  := do
+  ok { high, low }
+
+/-- [fraktor_actor_domain::dns::tcp_frame::length_prefix::{fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}::of_length]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 45:2-47:3
+    Visibility: public -/
+def dns.tcp_frame.length_prefix.LengthPrefix.of_length
+  (length : Std.Usize) : Result dns.tcp_frame.length_prefix.LengthPrefix := do
+  let i ← length / 256#usize
+  let i1 ← i % 256#usize
+  let i2 ← lift (UScalar.cast .U8 i1)
+  let i3 ← length % 256#usize
+  let i4 ← lift (UScalar.cast .U8 i3)
+  ok { high := i2, low := i4 }
+
+/-- [fraktor_actor_domain::dns::tcp_frame::length_prefix::{fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix}::bytes]:
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 51:2-53:3
+    Visibility: public -/
+def dns.tcp_frame.length_prefix.LengthPrefix.bytes
+  (self : dns.tcp_frame.length_prefix.LengthPrefix) :
+  Result (Array Std.U8 2#usize)
+  := do
+  ok (Array.make 2#usize [ self.high, self.low ])
+
 /-- [fraktor_actor_domain::event::cause_class::{impl core::clone::Clone for fraktor_actor_domain::event::cause_class::CauseClass}::clone]:
     Source: 'crates/actor/domain/src/event/cause_class.rs', lines 27:9-27:14
     Visibility: public -/

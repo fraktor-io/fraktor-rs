@@ -900,6 +900,22 @@ inductive dns.resolution.resolution_state.ResolutionState where
 | Resolved : dns.resolution.resolution_state.ResolutionState
 | Failed : dns.resolution.resolution_state.ResolutionState
 
+/-- [fraktor_actor_domain::dns::tcp_frame::frame_step::FrameStep]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/frame_step.rs', lines 29:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.tcp_frame.frame_step.FrameStep where
+| WaitForMore : dns.tcp_frame.frame_step.FrameStep
+| Answer : dns.tcp_frame.frame_step.FrameStep
+| AnswerAndGoOn : Std.Usize → dns.tcp_frame.frame_step.FrameStep
+
+/-- [fraktor_actor_domain::dns::tcp_frame::length_prefix::LengthPrefix]
+    Source: 'crates/actor/domain/src/dns/tcp_frame/length_prefix.rs', lines 27:0-30:1
+    Visibility: public -/
+structure dns.tcp_frame.length_prefix.LengthPrefix where
+  high : Std.U8
+  low : Std.U8
+
 /-- [fraktor_actor_domain::event::cause_class::CauseClass]
     Source: 'crates/actor/domain/src/event/cause_class.rs', lines 28:0-39:1
     Visibility: public -/
