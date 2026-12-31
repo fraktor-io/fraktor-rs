@@ -17,7 +17,7 @@
 //! The queue that the actors of one balancing dispatcher share, and the wake
 //! of an idle one of them.
 
-use alloc::vec::Vec;
+use alloc::{vec, vec::Vec};
 use core::{mem, ptr};
 
 use portable_atomic::{fence, AtomicBool, Ordering};
@@ -88,6 +88,21 @@ impl<C> BalancingTeam<C> {
       return Err(envelope.into_envelope());
     }
     self.queue.enqueue_classified(envelope)
+  }
+
+  /// Puts `envelope` back ahead of what is queued, for a member that has taken it and must not
+  /// handle it. A queue that lets nothing go first takes it as a new one. The caller asks
+  /// [`take_late`](Self::take_late) afterwards.
+  ///
+  /// # Errors
+  ///
+  /// Hands the envelope back when the queue is full again or the system has ended.
+  pub(crate) fn put_back(&self, envelope: Envelope) -> Result<(), Envelope> {
+    if self.has_ended() {
+      return Err(envelope);
+    }
+    let refused = self.queue.enqueue_first(vec![envelope]).err().unwrap_or_default();
+    refused.into_iter().try_for_each(|envelope| self.put(self.queue.classify(envelope)))
   }
 
   /// Returns whether the system has ended, so that the queue takes nothing.

@@ -60,6 +60,11 @@ impl Envelope {
     self.with_recipient(recipient.clone())
   }
 
+  /// Returns the recipient, when the envelope names one.
+  pub(crate) fn recipient(&self) -> Option<&ActorRef> {
+    self.recipient.as_deref()
+  }
+
   pub(crate) fn message(&self) -> &Message {
     &self.message
   }

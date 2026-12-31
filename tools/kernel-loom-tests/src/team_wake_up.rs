@@ -3,6 +3,8 @@
 //! The messages of a balancing team, whose members look at one queue and at
 //! each other's scheduled bits without a common lock (#70).
 
+use core::sync::atomic::{AtomicUsize, Ordering};
+
 use loom::thread;
 
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -100,6 +102,39 @@ pub fn a_message_for_the_team_meets_the_start_of_a_member() {
   drop(held);
 }
 
+/// A member starts while a teammate is idle, and `Suspend` comes before the start puts what the
+/// member has kept on the shared queue. The executor makes the first run meanwhile. The member
+/// never takes the message, and the teammate takes it once (`RepointableActorRef.scala:224-250`,
+/// #3932).
+pub fn a_system_message_meets_the_start_of_a_member() {
+  let team = team();
+  let executor = Arc::new(ManualExecutor::new(0, None, &LoomLockFactory));
+  let [by_teammate, by_itself] = [Handled::default(), Handled::default()];
+  let teammate = member_on(&team, Worker(by_teammate.clone()), Arc::downgrade(&executor));
+  let starting = attached_as(&team, Worker(by_itself.clone()), Arc::downgrade(&executor));
+  assert!(starting.enqueue(numbered(1)).is_ok(), "the member keeps the message");
+  assert!(Mailbox::reserve_for_message(&starting).is_none(), "the message is left to the start");
+  let first_run = {
+    let executor = Arc::clone(&executor);
+    thread::spawn(move || run_next(&executor))
+  };
+
+  let replace = || {
+    assert!(starting.system_enqueue(SystemMessage::Suspend).is_ok(), "the member is open");
+    assert!(Mailbox::schedule(&starting).is_none(), "its run is left to the start");
+    drop(starting.build_unstarted_queue(&ActorRef::ignore(), |_| panic!("nothing is refused"), |_| {}));
+  };
+  let hand_on = |mailbox: &_| assert!(Mailbox::schedule_for_message(mailbox).is_none());
+  assert!(Mailbox::start(&starting, replace, hand_on));
+  first_run.join().expect("the thread of the executor");
+  while run_next(&executor) {}
+
+  assert_nothing_is_stranded(&team);
+  assert_eq!(by_itself.count(), 0, "the member takes its message ahead of `Suspend`");
+  assert_eq!(by_teammate.count(), 1, "the teammate takes the message once");
+  drop(teammate);
+}
+
 /// Keeps `busy` reserved while the queue of the team is empty.
 fn held_run(team: &BalancingTeam<Worker>, busy: &Arc<Mailbox<Worker>>) -> MailboxRun<Worker> {
   assert!(busy.enqueue(numbered(0)).is_ok(), "the team takes every message");
@@ -127,17 +162,36 @@ fn assert_nothing_is_stranded(team: &BalancingTeam<Worker>) {
   assert_eq!(stranded, 0, "an idle member stands beside {stranded} message(s) on the shared queue");
 }
 
-struct Worker;
+/// How many messages a member has handled. loom need not see it, because each model reads it
+/// behind every run.
+#[derive(Clone, Default)]
+struct Handled(Arc<AtomicUsize>);
+
+impl Handled {
+  fn count(&self) -> usize {
+    self.0.load(Ordering::Relaxed)
+  }
+}
+
+#[derive(Default)]
+struct Worker(Handled);
 
 impl MailboxCell for Worker {
   type Env<'a> = ();
 
   fn invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _envelope: Envelope) -> Next {
+    self.0.0.fetch_add(1, Ordering::Relaxed);
     Next::Continue
   }
 
-  fn system_invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, message: SystemMessage) {
-    assert!(matches!(message, SystemMessage::Create { .. }), "no model sends a system message");
+  fn system_invoke(&mut self, _env: &mut (), mailbox: &Mailbox<Self>, message: SystemMessage) {
+    match message {
+      | SystemMessage::Create { .. } => {},
+      | SystemMessage::Suspend => {
+        mailbox.suspend();
+      },
+      | _ => panic!("no model sends another system message"),
+    }
   }
 }
 
@@ -147,21 +201,39 @@ fn team() -> Arc<BalancingTeam<Worker>> {
 
 /// A member that takes one message per run.
 fn member(team: &Arc<BalancingTeam<Worker>>) -> Arc<Mailbox<Worker>> {
+  member_on(team, Worker::default(), Weak::new())
+}
+
+fn member_on(
+  team: &Arc<BalancingTeam<Worker>>,
+  worker: Worker,
+  executor: Weak<ManualExecutor<Worker>>,
+) -> Arc<Mailbox<Worker>> {
   let mailbox = Mailbox::for_actor(
     Arc::clone(team.queue()),
     RunLimits::new(Throughput::new(1)),
-    Weak::new(),
+    executor,
     Arc::new(|_refused: Envelope| {}),
   )
   .with_team(Some(Arc::clone(team)));
-  mailbox.install_cell(Worker);
+  mailbox.install_cell(worker);
   let mailbox = Arc::new(mailbox);
   Mailbox::attach(&mailbox);
+  // The thread that makes the model touches what loom watches first.
+  assert!(!mailbox.is_closed() && mailbox.is_started() && !mailbox.has_system_messages());
   mailbox
 }
 
 /// A member that keeps what is sent to it until it starts.
 fn attached(team: &Arc<BalancingTeam<Worker>>, executor: Weak<ManualExecutor<Worker>>) -> Arc<Mailbox<Worker>> {
+  attached_as(team, Worker::default(), executor)
+}
+
+fn attached_as(
+  team: &Arc<BalancingTeam<Worker>>,
+  worker: Worker,
+  executor: Weak<ManualExecutor<Worker>>,
+) -> Arc<Mailbox<Worker>> {
   let unstarted = Arc::new(UnstartedQueue::shared(Arc::clone(team.queue()), &LoomLockFactory));
   let mailbox = Mailbox::for_actor(
     Arc::new(Arc::clone(&unstarted)),
@@ -172,7 +244,7 @@ fn attached(team: &Arc<BalancingTeam<Worker>>, executor: Weak<ManualExecutor<Wor
   .with_team(Some(Arc::clone(team)))
   .with_unstarted_queue(unstarted)
   .with_deferred_start(true);
-  mailbox.install_cell(Worker);
+  mailbox.install_cell(worker);
   assert!(!mailbox.is_closed() && !mailbox.is_started() && !mailbox.has_system_messages());
   Arc::new(mailbox)
 }
