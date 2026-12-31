@@ -6,11 +6,11 @@ quint:
   - spec: crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt
     model_internal: [init, step]
   - spec: crates/stream/kernel/specs/interface/input_stream_source_contract.qnt
-    model_internal: [init, step]
+    model_internal: [init, step, idle]
   - spec: crates/stream/kernel/specs/interface/output_stream_sink_contract.qnt
-    model_internal: [init, step]
+    model_internal: [init, step, idle]
   - spec: crates/stream/kernel/specs/interface/output_stream_source_contract.qnt
-    model_internal: [init, step]
+    model_internal: [init, step, idle]
   - spec: crates/stream/bundle/specs/interface/output_stream_contract.qnt
     model_internal: [init, step]
 pekko:
