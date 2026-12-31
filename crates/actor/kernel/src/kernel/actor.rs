@@ -178,6 +178,10 @@ pub trait Actor: Send {
   /// messages by value via [`Message::try_into_inner`] and do not use classic
   /// `stash()` or `pre_restart`'s message reference return `false` so a
   /// uniquely sent message arrives with sole ownership.
+  ///
+  /// Such an adapter holds the last handle of its message, whose drop is code of
+  /// the user. It gives a message that no function of the user has taken to
+  /// [`ActorContext::unhandled`] or [`ActorContext::discard`].
   fn retains_message_during_receive(&self) -> bool {
     true
   }

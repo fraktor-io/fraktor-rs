@@ -69,6 +69,17 @@ impl<T: 'static> ReceiveBehavior<T, (), ()> {
     ))
   }
 
+  /// Keeps itself for every message, which it leaves to the interpreter.
+  pub(crate) fn signals_only<G>(on_signal: G) -> Arc<dyn ErasedReceiveBehavior<T>>
+  where
+    G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    Arc::new(ReceiveBehavior::new(
+      |_: &mut dyn ActorContext<T>, _: &mut Option<T>| Ok(Behavior::same()),
+      Some(on_signal),
+    ))
+  }
+
   /// Hands every message to `on_message`, which may give it back unhandled.
   pub(crate) fn partial<F>(on_message: F) -> Arc<dyn ErasedReceiveBehavior<T>>
   where
@@ -107,7 +118,7 @@ where
     let typed = TypeMismatchMessage::typed_message::<T>(message)?;
     let mut slot = Some(typed);
     let next = self.receive_in_place(ctx, &mut slot)?;
-    Ok(PartialReceive::from_slot(next, slot))
+    Ok(PartialReceive::from_slot(next, slot, |untaken| ctx.discard_message(untaken)))
   }
 }
 

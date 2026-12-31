@@ -70,6 +70,7 @@ use crate::{
   behavior::error::BehaviorProtocolError,
   context::ActorContext,
   internal::{
+    adapter::carried::CarriedMessage,
     behavior::{
       ErasedInterceptorBehavior, ErasedReceiveBehavior, ErasedStatefulBehavior, PartialAnyReceive,
       TransformMessagesInterceptor,
@@ -391,12 +392,15 @@ impl<T: 'static> Behavior<T> {
   pub fn interpret_message(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<PartialReceive<T>, ActorError> {
     let mut slot = Some(message);
     let next = self.interpret_message_in_place(ctx, &mut slot)?;
-    Ok(PartialReceive::from_slot(next, slot))
+    Ok(PartialReceive::from_slot(next, slot, |untaken| ctx.discard_message(untaken)))
   }
 
   /// Lets this behavior handle the message in `slot`, and returns the next
   /// behavior. A message that the behavior gives back is in `slot` again, and
-  /// the answer is `unhandled`.
+  /// the answer is `unhandled`. With any other answer, a message in `slot` is one
+  /// that no function has taken, as `ignore` answers `same` to every message. The
+  /// caller hands it on or to [`ActorContext::discard_message`], because its drop
+  /// is code of the user that must fail nobody.
   ///
   /// Mirrors `Behavior.interpretMessage` (`Behavior.scala:274-275`), which hands
   /// on a reference to the message. A message by value is copied by every call it
@@ -421,6 +425,8 @@ impl<T: 'static> Behavior<T> {
       | Kind::Stateful(behavior) => behavior.receive_in_place(ctx, slot)?,
       | Kind::Receive(behavior) => behavior.receive_in_place(ctx, slot)?,
       | Kind::Intercepted(behavior) => behavior.receive_in_place(ctx, slot)?,
+      | Kind::Ignore => return Ok(Behavior::same()),
+      | Kind::Stopped(_) | Kind::Failed(_) => return Ok(self.clone()),
       | _ => {
         let message = slot.take().expect("the interpreter is handed a message");
         return self.interpret(ctx, Input::Message(message));
@@ -546,7 +552,13 @@ impl<T: 'static> Behavior<T> {
   where
     T: Send + 'static,
   {
-    Ok(self.interpret_any_message_partial(ctx, message)?.into_behavior())
+    Ok(match self.interpret_any_message_partial(ctx, message)? {
+      | PartialAnyReceive::Handled(next) => next,
+      | PartialAnyReceive::Unhandled(declined) => {
+        Self::discard_any(ctx, declined);
+        Behavior::unhandled()
+      },
+    })
   }
 
   /// Lets this behavior handle a type-erased `message`, returning any declined
@@ -566,8 +578,14 @@ impl<T: 'static> Behavior<T> {
       | Kind::Deferred(_) => {
         return Err(BehaviorProtocolError::DeferredNotStarted { behavior: format!("{self:?}") }.into())
       },
-      | Kind::Ignore => return Ok(PartialAnyReceive::Handled(Behavior::same())),
-      | Kind::Stopped(_) | Kind::Failed(_) => return Ok(PartialAnyReceive::Handled(self.clone())),
+      | Kind::Ignore => {
+        Self::discard_any(ctx, message);
+        return Ok(PartialAnyReceive::Handled(Behavior::same()));
+      },
+      | Kind::Stopped(_) | Kind::Failed(_) => {
+        Self::discard_any(ctx, message);
+        return Ok(PartialAnyReceive::Handled(self.clone()));
+      },
       | Kind::Empty => return Ok(PartialAnyReceive::Unhandled(message)),
       | Kind::Extensible(behavior) => PartialReceive::Handled(behavior.receive_any(ctx, message)?),
       | Kind::Stateful(behavior) => PartialReceive::Handled(behavior.receive_any(ctx, message)?),
@@ -577,6 +595,13 @@ impl<T: 'static> Behavior<T> {
     match received {
       | PartialReceive::Handled(next) => next.start(ctx).map(PartialAnyReceive::Handled),
       | PartialReceive::Unhandled(declined) => Ok(PartialAnyReceive::declined(declined)),
+    }
+  }
+
+  /// Gives `message`, which no function of the user has taken, to the actor.
+  fn discard_any(ctx: &mut dyn ActorContext<T>, message: Box<dyn Any + Send>) {
+    if let Some(erased) = ctx.as_erased_context() {
+      erased.discard(CarriedMessage::new(message).into_message());
     }
   }
 

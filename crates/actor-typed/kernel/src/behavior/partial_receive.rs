@@ -61,8 +61,16 @@ impl<T: 'static> PartialReceive<T> {
   }
 
   /// The answer of a handler that returned `next` and left in `slot` the
-  /// message it gave back.
-  pub(crate) fn from_slot(next: Behavior<T>, slot: Option<T>) -> Self {
-    slot.map_or(Self::Handled(next), Self::Unhandled)
+  /// message it gave back. A message that is there with another answer than
+  /// `unhandled` is one that nobody has taken, and goes to `discard`.
+  pub(crate) fn from_slot(next: Behavior<T>, slot: Option<T>, discard: impl FnOnce(T)) -> Self {
+    match slot {
+      | Some(message) if next.is_unhandled() => Self::Unhandled(message),
+      | Some(message) => {
+        discard(message);
+        Self::Handled(next)
+      },
+      | None => Self::Handled(next),
+    }
   }
 }

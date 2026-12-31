@@ -23,7 +23,10 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use crate::{
   behavior::{error::BehaviorProtocolError, Behavior, PartialReceive, Signal},
   context::ActorContext,
-  internal::context::erased::{ErasedContextView, RewrapBehaviorFn},
+  internal::{
+    adapter::carried::CarriedMessage,
+    context::erased::{ErasedContextView, RewrapBehaviorFn},
+  },
 };
 
 /// Moves `value` from `A` to `B` without heap allocation when `A` and `B` are
@@ -65,7 +68,11 @@ impl<'a, T: Send + 'static> ReceiveTarget<'a, T> {
   pub fn apply<O: 'static>(&self, ctx: &mut dyn ActorContext<O>, message: T) -> Result<PartialReceive<T>, ActorError> {
     let mut slot = Some(message);
     let next = self.apply_in_place(ctx, &mut slot)?;
-    Ok(PartialReceive::from_slot(next, slot))
+    Ok(PartialReceive::from_slot(next, slot, |untaken| {
+      if let Some(erased) = ctx.as_erased_context() {
+        erased.discard(CarriedMessage::new(untaken).into_message());
+      }
+    }))
   }
 
   /// Lets the intercepted behavior handle the message in `slot`, as

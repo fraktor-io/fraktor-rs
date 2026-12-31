@@ -23,7 +23,7 @@ use std::{
   panic::{self, AssertUnwindSafe},
   sync::{
     atomic::{AtomicUsize, Ordering},
-    Arc,
+    mpsc, Arc,
   },
   time::Duration,
 };
@@ -118,6 +118,32 @@ fn send_to_dead_letters_delivers_dead_letter_in_real_system() {
   let letter = dead_letters.receive_message();
   assert_eq!(letter.sender(), &kit.system().classic().dead_letters());
   assert_eq!(letter.recipient(), &actor.to_classic().expect("real system actor has a classic ref"));
+  kit.shutdown_test_kit();
+}
+
+/// The actor drops the message once the function has returned (#3919).
+#[test]
+fn discard_message_drops_the_message_behind_the_function_in_real_system() {
+  struct Tracked(mpsc::Sender<&'static str>);
+
+  impl Drop for Tracked {
+    fn drop(&mut self) {
+      self.0.send("dropped").expect("the test listens");
+    }
+  }
+
+  let mut kit = ActorTestKit::new("ActorContextDiscardMessageRealSystem");
+  let (events, seen) = mpsc::channel();
+  let actor = kit.spawn(Behaviors::receive(|ctx, message: Tracked| {
+    let events = message.0.clone();
+    ctx.discard_message(message);
+    events.send("returning").expect("the test listens");
+    Behaviors::same()
+  }));
+
+  actor.tell(Tracked(events));
+  kit.system().classic().downgrade().run_until_idle();
+  assert_eq!(seen.try_iter().collect::<Vec<_>>(), ["returning", "dropped"]);
   kit.shutdown_test_kit();
 }
 

@@ -79,9 +79,10 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for StopSupervisor<T> {
     message: T,
     target: &ReceiveTarget<'_, T>,
   ) -> Result<PartialReceive<T>, ActorError> {
+    let mut slot = Some(message);
     let mut declined = None;
-    let next = self.around_receive_in_place(ctx, &mut Some(message), target, &mut declined)?;
-    Ok(PartialReceive::from_slot(next, declined))
+    let next = self.around_receive_in_place(ctx, &mut slot, target, &mut declined)?;
+    Ok(PartialReceive::from_slot(next, declined.or(slot), |untaken| ctx.discard_message(untaken)))
   }
 
   fn around_receive_in_place(
@@ -93,7 +94,7 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for StopSupervisor<T> {
   ) -> Result<Behavior<T>, ActorError> {
     match FailureMatcher::run_intercepted(|| target.apply_in_place(ctx, slot)) {
       | Ok(next) => {
-        if slot.is_some() {
+        if next.is_unhandled() {
           *declined = slot.take();
         }
         Ok(next)

@@ -42,7 +42,7 @@ use crate::{
     ScheduleOncePayload,
   },
   internal::{
-    adapter::ErasedWatchMessage,
+    adapter::{carried::CarriedMessage, ErasedWatchMessage},
     context::erased::{ErasedActorContext, ErasedTimerSchedulerView},
   },
   logging::ActorLogger,
@@ -389,6 +389,10 @@ impl<U: Send + 'static> ActorContext<U> for ErasedContextView<'_, U> {
     None
   }
 
+  fn discard_message(&mut self, message: U) {
+    self.erased.discard(CarriedMessage::new(message).into_message());
+  }
+
   fn publish_dropped(&mut self, message: Message, reason: &str) {
     self.erased.publish_dropped(message, reason);
   }
@@ -644,6 +648,10 @@ impl<U: Send + 'static> ErasedActorContext for ErasedContextView<'_, U> {
     expected_depth: usize,
   ) -> Option<Box<dyn Any + Send>> {
     self.erased.take_nested_behavior_on_failure_erased(expected_type, expected_depth)
+  }
+
+  fn discard(&mut self, message: Message) {
+    self.erased.discard(message);
   }
 
   fn publish_dropped(&mut self, message: Message, reason: &str) {

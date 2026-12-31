@@ -181,6 +181,11 @@ impl<T: 'static> CarriedMessage<T> {
     }
   }
 
+  /// Puts a message that [`take_unique`](Self::take_unique) took out back, without locking.
+  pub(crate) fn put_back_unique(&mut self, message: T) {
+    *self.slot.get_mut() = CarriedSlot::Inside(Held::Owned(message));
+  }
+
   /// Takes the message out for good, leaving the envelope empty, once no
   /// reader has it out.
   ///
