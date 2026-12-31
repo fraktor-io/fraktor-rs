@@ -235,7 +235,12 @@ impl World {
     match self.policy {
       | Policy::Drop => !self.reports.lock().expect("reports").drops.is_empty(),
       | Policy::Resume => self.reports.lock().expect("reports").failures > 0,
-      | Policy::Restart => self.reports.lock().expect("reports").restarts > 0,
+      | Policy::Restart => {
+        // `RestartSupervisor` signals `PreRestart` and logs the failure after it
+        // (`Supervision.scala:348-361`), so the signal alone comes too early.
+        let reports = self.reports.lock().expect("reports");
+        reports.restarts > 0 && reports.failures > 0
+      },
       | Policy::Stop => self.host.is_terminated(&self.actor),
     }
   }
