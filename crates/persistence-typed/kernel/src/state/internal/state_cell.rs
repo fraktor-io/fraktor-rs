@@ -291,7 +291,7 @@ impl<S, M: 'static> StateCell<S, M> {
   }
 
   /// Puts the unstashes that the aggregate just asked for before the older ones.
-  pub(super) fn add_unstashes(&self, requests: Vec<EffectorUnstash>) {
+  pub(super) fn add_unstashes(&self, requests: DropOneByOne<Vec<EffectorUnstash>>) {
     if requests.is_empty() {
       return;
     }

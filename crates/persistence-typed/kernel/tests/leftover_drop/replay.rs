@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `specs/boundary/persistent_leftover_drop_boundary.qnt` against real persistent actors whose
-//! values all panic as they are dropped (#3933).
+//! values all panic as they are dropped (#3933, #3906).
 
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as ReplayResult, State, Step};
@@ -27,7 +27,7 @@ use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant, 
 const SPEC: &str = "specs/boundary/persistent_leftover_drop_boundary.qnt";
 
 /// The runs, each with its number of states.
-const RUNS: [(&str, usize); 12] = [
+const RUNS: [(&str, usize); 24] = [
   ("eventRestartsAndStopsTest", 8),
   ("eventHandlerFailsTest", 8),
   ("eventStopsInWriteTest", 6),
@@ -40,6 +40,18 @@ const RUNS: [(&str, usize); 12] = [
   ("stateRestartsInWriteTest", 7),
   ("stateStopsInBackoffTest", 6),
   ("stateWriteFailsIntoBackoffTest", 7),
+  ("eventStopsWithUnstashesTest", 6),
+  ("eventRestartsWithUnstashesTest", 7),
+  ("eventBacksOffWithUnstashesTest", 7),
+  ("eventLeavesUnstashesUnhandledTest", 6),
+  ("eventQuitsWithUnstashesTest", 3),
+  ("eventQuitsWithClearedStashTest", 3),
+  ("stateStopsWithUnstashesTest", 6),
+  ("stateRestartsWithUnstashesTest", 7),
+  ("stateBacksOffWithUnstashesTest", 7),
+  ("stateLeavesUnstashesUnhandledTest", 6),
+  ("stateQuitsWithUnstashesTest", 3),
+  ("stateQuitsWithClearedStashTest", 3),
 ];
 
 /// What the store, the drops, the signals and the watchers have shown so far. The fields have the
@@ -50,6 +62,7 @@ struct Seen {
   dropped_commands: usize,
   dropped_writes: usize,
   dropped_tallies: usize,
+  dropped_unstashes: usize,
   pre_restarts: usize,
   post_stops: usize,
   parent_told: usize,
@@ -64,6 +77,7 @@ impl Seen {
     dropped_commands: 0,
     dropped_writes: 0,
     dropped_tallies: 0,
+    dropped_unstashes: 0,
     pre_restarts: 0,
     post_stops: 0,
     parent_told: 0,
@@ -78,6 +92,7 @@ impl Seen {
       dropped_commands: stage.notes.dropped(Owner::Command),
       dropped_writes: stage.notes.dropped(Owner::Write),
       dropped_tallies: stage.notes.dropped(Owner::State),
+      dropped_unstashes: stage.notes.dropped(Owner::Unstash),
       pre_restarts: stage.pre_restarts(),
       post_stops: stage.post_stops(),
       parent_told: stage.parent_told(),
@@ -119,7 +134,9 @@ impl ItfReplayDriver for Aggregate {
       | "Start" => self.0 = Some(Stage::new(pick::<Kind>(step, "kind"), pick(step, "keepsCommands"))),
       | "Keep" => self.stage().keep_command(),
       | "FailNext" => self.stage().crash_later(),
-      | "BeginWrite" => self.stage().begin_write(),
+      | "BeginWrite" => self.stage().begin_write(pick(step, "usesUnstashes")),
+      | "Ask" => self.stage().ask_for_unstashes(pick(step, "isHandled")),
+      | "Quit" => self.armed().quit(pick(step, "clearsStash")),
       | "Answer" => self.armed().succeed(),
       | "FailStore" => self.armed().fail(),
       | "Stop" => self.armed().stop(),
@@ -153,7 +170,7 @@ impl State<Aggregate> for Seen {
   }
 }
 
-const MUTANTS: [Mutant<'static>; 10] = [
+const MUTANTS: [Mutant<'static>; 17] = [
   Mutant {
     name: "BugSecondPanicAbortsRestart",
     run: "eventRestartsAndStopsTest",
@@ -189,7 +206,7 @@ const MUTANTS: [Mutant<'static>; 10] = [
       "{ ...cleared, phase: Recovering,",
       "{ ...cleared, watcherTold: if (s.waiting > 0) 1 else 0, phase: Recovering,",
     )],
-    violates: ("endIsToldNow", "failStore"),
+    violates: ("endIsToldNow", "answer"),
     diverges: "stateHandlerFailsTest step 5 Answer.watcherTold: expected 1, got 0",
   },
   Mutant {
@@ -203,7 +220,7 @@ const MUTANTS: [Mutant<'static>; 10] = [
     name: "BugPanicLeavesEvents",
     run: "eventRestartsInWriteTest",
     edits: &[("s.droppedWrites + valuesOfWrite(s.kind)", "s.droppedWrites + 1")],
-    violates: ("everyWriteGoesWholeNow", "stop"),
+    violates: ("everyWriteGoesWholeNow", "failStore"),
     diverges: "eventRestartsInWriteTest step 5 FailStore.droppedWrites: expected 1, got 3",
   },
   Mutant {
@@ -224,8 +241,75 @@ const MUTANTS: [Mutant<'static>; 10] = [
     name: "BugPanicHidesFailure",
     run: "stateRestartsInWriteTest",
     edits: &[("preRestarts: s.preRestarts + 1 }", "preRestarts: s.preRestarts + (if (s.waiting > 0) 0 else 1) }")],
-    violates: ("everyFailureIsSeenNow", "failStore"),
+    violates: ("everyFailureIsSeenNow", "answer"),
     diverges: "stateRestartsInWriteTest step 5 FailStore.preRestarts: expected 0, got 1",
+  },
+  Mutant {
+    name: "BugSecondUnstashAbortsStop",
+    run: "stateStopsWithUnstashesTest",
+    edits: &[("watcherTold: s.watcherTold + 1,", "watcherTold: s.watcherTold + 1, othersRun: s.pending < 2,")],
+    violates: ("systemGoesOnNow", "stop"),
+    diverges: "stateStopsWithUnstashesTest step 5 Stop.othersRun: expected false, got true",
+  },
+  Mutant {
+    name: "BugPanicLeavesUnstash",
+    run: "eventRestartsWithUnstashesTest",
+    edits: &[(
+      "droppedUnstashes: s.droppedUnstashes + s.pending",
+      "droppedUnstashes: s.droppedUnstashes + (if (s.pending > 0) 1 else 0)",
+    )],
+    violates: ("everyUnstashGoesOnceNow", "failStore"),
+    diverges: "eventRestartsWithUnstashesTest step 5 FailStore.droppedUnstashes: expected 3, got 4",
+  },
+  Mutant {
+    name: "BugBackoffKeepsUnstashes",
+    run: "stateBacksOffWithUnstashesTest",
+    edits: &[(
+      "leftAlone: s.waiting }",
+      "leftAlone: s.waiting, pending: s.pending, droppedUnstashes: s.droppedUnstashes }",
+    )],
+    violates: ("everyUnstashGoesOnceNow", "failStore"),
+    diverges: "stateBacksOffWithUnstashesTest step 5 FailStore.droppedUnstashes: expected 0, got 2",
+  },
+  Mutant {
+    name: "BugUnstashPanicIsPublished",
+    run: "eventStopsWithUnstashesTest",
+    edits: &[(
+      "droppedUnstashes: s.droppedUnstashes + s.pending",
+      "droppedUnstashes: s.droppedUnstashes + s.pending, errors: s.pending",
+    )],
+    violates: ("noPanicIsAnErrorNow", "failStore"),
+    diverges: "eventStopsWithUnstashesTest step 5 Stop.errors: expected 2, got 0",
+  },
+  Mutant {
+    name: "BugUnhandledUnstashesAbort",
+    run: "eventLeavesUnstashesUnhandledTest",
+    edits: &[(
+      "pending: UNSTASHES_OF_ASK } else usedUp(state)",
+      "pending: UNSTASHES_OF_ASK } else { ...usedUp(state), othersRun: false }",
+    )],
+    violates: ("systemGoesOnNow", "askAny"),
+    diverges: "eventLeavesUnstashesUnhandledTest step 3 Ask.othersRun: expected false, got true",
+  },
+  Mutant {
+    name: "BugUsedUnstashFailsActor",
+    run: "stateRestartsWithUnstashesTest",
+    edits: &[(
+      "(if (usesUnstashes) usedUp(state) else state)",
+      "(if (usesUnstashes) { ...usedUp(state), preRestarts: 1 } else state)",
+    )],
+    violates: ("everyFailureIsSeenNow", "beginAnyWrite"),
+    diverges: "stateRestartsWithUnstashesTest step 2 BeginWrite.preRestarts: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugUnstashFailsQuit",
+    run: "stateQuitsWithClearedStashTest",
+    edits: &[(
+      "{ ...stopped(usedUp(state)), asksStore: false }",
+      "{ ...stopped(usedUp(state)), parentTold: if (clearsStash) 0 else 1, asksStore: false }",
+    )],
+    violates: ("endIsToldNow", "quitAny"),
+    diverges: "stateQuitsWithClearedStashTest step 2 Quit.parentTold: expected 0, got 1",
   },
 ];
 
