@@ -21,20 +21,24 @@ extern crate fraktor_actor;
 use std::{
   error::Error,
   fmt,
+  future::Future,
+  pin::Pin,
   sync::{
     mpsc::{channel, Receiver, RecvTimeoutError, Sender},
-    Arc,
+    Arc, Weak,
   },
+  task::{Context, Poll, Wake, Waker},
   time::Duration,
 };
 
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Sink, Source},
   error::{AbruptTerminationError, StreamError},
+  operators::sink::SinkCompletion,
 };
 use fraktor_stream_testkit::testkit::TestPublisher;
 
-use super::{stage_blueprint::await_some, stream_system::StreamSystem, stream_test_kit_spec::dilated};
+use super::{stream_system::StreamSystem, stream_test_kit_spec::dilated};
 
 #[derive(Debug)]
 struct RuntimeError(&'static str);
@@ -51,6 +55,8 @@ impl Error for RuntimeError {}
 enum TestMessage {
   Text(String),
   End(Result<(), StreamError>),
+  /// The waker of a future that has not ended was woken.
+  WokenTooEarly,
 }
 
 /// `onCompleteProbe`.
@@ -110,6 +116,60 @@ impl TestProbe {
   }
 }
 
+/// The callback of `future.onComplete { onCompleteProbe.ref ! _ }`, as the waker of `future`.
+///
+/// It runs inside the call that ends `future`, so the probe receives the end in its real order. The future
+/// keeps its waker, so the waker holds the future only weakly.
+struct TellEnd {
+  future: Weak<SinkCompletion>,
+  sender: Sender<TestMessage>,
+}
+
+impl Wake for TellEnd {
+  fn wake(self: Arc<Self>) {
+    let Some(future) = self.future.upgrade() else { return };
+    let message = future.value().map_or(TestMessage::WokenTooEarly, TestMessage::End);
+    self.sender.send(message).expect("the probe lives");
+  }
+}
+
+/// `FlowOnCompleteSpec.scala:69-84`: a stream whose `map`, `foreach` and future all tell the probe.
+struct TransformAndForeach {
+  probe: TestProbe,
+  p: Arc<TestPublisher<i32>>,
+  future: Arc<SinkCompletion>,
+  on_complete: Waker,
+  _mat: StreamSystem,
+}
+
+impl TransformAndForeach {
+  /// Runs the stream and registers the callback of the future before the publisher sends anything.
+  fn run() -> Self {
+    let (mat, probe) = (StreamSystem::start(), TestProbe::new());
+    let p = TestPublisher::<i32>::manual_probe();
+    let (map, foreach) = (probe.tell(), probe.tell());
+    let mapped = Source::from_publisher(p.clone()).via(Flow::from_function(move |x| {
+      map(TestMessage::Text(format!("map-{x}")));
+      x
+    }));
+    let sink = Sink::foreach(move |x| foreach(TestMessage::Text(format!("foreach-{x}"))));
+    let future = Arc::new(mapped.run_with(&sink, &mat).expect("the stream runs"));
+    let on_complete = Waker::from(Arc::new(TellEnd { future: Arc::downgrade(&future), sender: probe.sender.clone() }));
+    let stream = Self { probe, p, future, on_complete, _mat: mat };
+    stream.expect_pending();
+    stream.p.expect_subscription();
+    stream.p.expect_request();
+    stream
+  }
+
+  /// Polls the future, which registers its callback the first time.
+  fn expect_pending(&self) {
+    let mut future = (*self.future).clone();
+    let end = Pin::new(&mut future).poll(&mut Context::from_waker(&self.on_complete));
+    assert!(matches!(end, Poll::Pending), "the future ended before its upstream: {end:?}");
+  }
+}
+
 /// `FlowOnCompleteSpec.scala:33-43`.
 #[test]
 fn invoke_callback_on_normal_completion() {
@@ -146,23 +206,24 @@ fn invoke_callback_for_an_empty_stream() {
 /// `FlowOnCompleteSpec.scala:68-90`.
 #[test]
 fn invoke_callback_after_transform_and_foreach_steps() {
-  let (mat, probe) = (StreamSystem::start(), TestProbe::new());
-  let p = TestPublisher::<i32>::manual_probe();
-  let (map, foreach) = (probe.tell(), probe.tell());
-  let mapped = Source::from_publisher(p.clone()).via(Flow::from_function(move |x| {
-    map(TestMessage::Text(format!("map-{x}")));
-    x
-  }));
-  let sink = Sink::foreach(move |x| foreach(TestMessage::Text(format!("foreach-{x}"))));
-  let future = mapped.run_with(&sink, &mat).expect("the stream runs");
-  p.expect_subscription();
-  p.expect_request();
-  p.send_next(42);
-  p.send_complete();
-  probe.tell()(TestMessage::End(await_some("the end of the stream", || future.value())));
-  probe.expect_text("map-42");
-  probe.expect_text("foreach-42");
-  probe.expect_success();
+  // The future stays pending until the upstream completes.
+  let stream = TransformAndForeach::run();
+  stream.probe.expect_no_message();
+  stream.p.send_next(42);
+  stream.probe.expect_text("map-42");
+  stream.probe.expect_text("foreach-42");
+  stream.probe.expect_no_message();
+  stream.expect_pending();
+  stream.p.send_complete();
+  stream.probe.expect_success();
+
+  // As in Pekko, the upstream completes without waiting for the steps of its element.
+  let stream = TransformAndForeach::run();
+  stream.p.send_next(42);
+  stream.p.send_complete();
+  stream.probe.expect_text("map-42");
+  stream.probe.expect_text("foreach-42");
+  stream.probe.expect_success();
 }
 
 /// `FlowOnCompleteSpec.scala:92-103`.
