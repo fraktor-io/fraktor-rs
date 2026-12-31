@@ -148,6 +148,8 @@ impl EventSink for Journal {
   }
 }
 
+/// The start of the name of each leaf below the parent.
+const LEAF: &str = "leaf-";
 const DROP_PANIC: &str = "expected panic of the drop of ";
 
 /// A value of the user. Its drop panics, whoever drops it.
@@ -216,9 +218,20 @@ fn selection_of(value: Frail, elements: Vec<SelectionPathElement>) -> ActorSelec
 
 /// Takes `directive` for every child that fails, and notes `decided` each time.
 fn deciding(directive: Directive, journal: &Arc<Journal>, decided: &'static str) -> SupervisorStrategy {
+  deciding_behind(|_, _| {}, directive, journal, decided)
+}
+
+/// Decides like [`deciding`], but runs `wait` with the journal and the failed child first.
+fn deciding_behind(
+  wait: fn(&Journal, &ActorRef),
+  directive: Directive,
+  journal: &Arc<Journal>,
+  decided: &'static str,
+) -> SupervisorStrategy {
   let journal = Arc::clone(journal);
   SupervisorStrategy::one_for_one(3)
-    .with_decider(move |_, _| {
+    .with_decider(move |child, _| {
+      wait(&journal, child);
       journal.note(decided);
       directive
     })
@@ -262,12 +275,23 @@ impl Actor for Target {
   }
 }
 
+/// Waits until the gate holds the thread of `child`, if that is a leaf.
+///
+/// The run in which a leaf fails handles the system messages that arrive before its end
+/// (Pekko's `Mailbox.scala:262-294`). A `Resume` that was sent earlier could be one of them, and
+/// the leaf would drop its error before the gate gets the thread.
+fn wait_for_the_gate(journal: &Journal, child: &ActorRef) {
+  if child.path().name().starts_with(LEAF) {
+    journal.wait_for("held", journal.count("released") + 1);
+  }
+}
+
 /// The supervisor of the target and of the leaves that it resumes.
 struct Parent(Arc<Journal>);
 
 impl Actor for Parent {
   fn supervisor_strategy(&self) -> SupervisorStrategy {
-    deciding(Directive::Resume, &self.0, "decided")
+    deciding_behind(wait_for_the_gate, Directive::Resume, &self.0, "decided")
   }
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
@@ -334,6 +358,7 @@ struct Gate {
 impl Actor for Gate {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
     self.holds += 1;
+    self.journal.note("held");
     self.journal.wait_for("released", self.holds);
     Ok(())
   }
@@ -462,8 +487,8 @@ impl Handling {
     }
   }
 
-  /// Lets the parent forget the error that it has decided on, so that `leaf`, which waits behind
-  /// the gate, holds the last reference to it. Then `leaf` goes on.
+  /// Lets the parent forget the error that it has decided on. The parent has resumed `leaf` only
+  /// after the gate held the thread, so `leaf` holds the last reference now. Then `leaf` goes on.
   fn drop_behind_the_gate(&self, holder: Holder, leaf: &ActorRef) {
     self.ping_parent();
     self.wait_for_drop(holder, || self.journal.note("released"));
@@ -481,7 +506,7 @@ impl Handling {
   fn leaf_below_parent(&mut self, start_error: Option<Frail>) -> ActorRef {
     let props = self.leaf(start_error);
     let (hand_over, leaf) = channel();
-    self.parent.tell(Spawn(props, format!("leaf-{}", self.leaves), hand_over), self.parent.no_sender());
+    self.parent.tell(Spawn(props, format!("{LEAF}{}", self.leaves), hand_over), self.parent.no_sender());
     leaf.recv_timeout(TestTimeFactor::from_env().dilated(LIMIT)).expect("the parent starts the leaf")
   }
 
@@ -515,7 +540,7 @@ impl Handling {
     let parent = self.parent.path().to_string();
     if source == self.target.path().to_string() {
       Source::Target
-    } else if source.starts_with(&format!("{parent}/leaf-")) {
+    } else if source.starts_with(&format!("{parent}/{LEAF}")) {
       Source::Child
     } else if parent.strip_suffix("/parent") == Some(source.as_str()) {
       Source::Guardian
