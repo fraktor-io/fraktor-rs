@@ -873,8 +873,15 @@ scenarios:
     - actor_liveness_impl::anActorLivesBetweenTwoMessagesTest
     - actor_liveness_impl::anActorLivesUntilItsMailboxClosesTest
     - actor_liveness_impl::aRequestToStopGoesFirstTest
+    - actor_liveness_impl::aRestartGoesBeforeALaterStopTest
     - actor_liveness_impl::aFrameOutlivesTheEndOfTheSystemTest
-    - actor_liveness_impl::anActorThatIsCutOffBetweenTwoMessagesHasEndedTest
+    - actor_liveness_impl::anActorThatIsCutOffBetweenTwoMessagesLivesUntilItsRunEndsTest
+    - actor_liveness_impl::anActorThatIsCutOffBeforeAMessageLivesUntilItReturnsTest
+    - actor_liveness_impl::anActorThatIsCutOffBetweenTheHooksLivesUntilItHasRestartedTest
+    - actor_liveness_impl::anActorWhoseStartIsGivenUpInAMessageHasEndedTest
+    - actor_liveness_impl::anActorWhoseStartIsGivenUpBeforeAMessageStaysEndedTest
+    - actor_liveness_impl::anActorWhoseStartIsGivenUpBetweenTheHooksStaysEndedTest
+    - actor_liveness_impl::anActorWhoseStartIsGivenUpInPostStopTellsAgainTest
     - actor_liveness_impl::guardianLivesUntilItEndsTest
     - actor_liveness_impl::guardianIsCutOffWithTheSystemTest
     quint_invariants:
@@ -890,20 +897,29 @@ scenarios:
     quint_actions:
     - actor_liveness_impl::sends
     - actor_liveness_impl::asksToStop
+    - actor_liveness_impl::asksToRestart
     - actor_liveness_impl::startsRun
     - actor_liveness_impl::takes
+    - actor_liveness_impl::receives
     - actor_liveness_impl::findsNothing
     - actor_liveness_impl::receiveReturns
+    - actor_liveness_impl::preRestartReturns
+    - actor_liveness_impl::restarts
+    - actor_liveness_impl::postRestartReturns
     - actor_liveness_impl::postStopReturns
     - actor_liveness_impl::closes
     - actor_liveness_impl::leaves
     - actor_liveness_impl::parentRemoves
     - actor_liveness_impl::guardianEnds
     - actor_liveness_impl::cutsOff
+    - actor_liveness_impl::givesUpStart
     mbt_replays:
     - mbt-replays/actor-liveness.json
     rust_tests:
     - crates/actor/kernel/src/kernel/executor/actor_liveness_mbt_test.rs::actor_liveness_mbt
+    - crates/actor/kernel/src/kernel/executor/actor_liveness_mbt_test/end_in_a_run_test.rs::a_forced_end_between_two_frames_of_a_run_is_not_taken_back
+    - crates/actor/kernel/src/kernel/executor/actor_liveness_mbt_test/end_in_a_run_test.rs::a_start_that_is_given_up_in_a_run_ends_the_actor_at_once
+    - crates/actor/kernel/src/kernel/executor/fatal_end_test.rs::an_actor_whose_start_is_given_up_in_a_run_stays_ended
     - crates/actor/bundle/tests/running_actor_is_live_test.rs::a_system_says_that_an_actor_lives_between_two_messages
     - crates/actor/bundle/tests/running_actor_is_live_test.rs::another_actor_sees_that_an_actor_lives_between_two_messages
     - crates/actor/bundle/tests/running_actor_is_live_test.rs::a_path_leads_to_an_actor_between_two_messages
@@ -912,8 +928,11 @@ scenarios:
     - crates/actor/bundle/tests/running_actor_is_live_test.rs::the_coordinated_shutdown_waits_for_an_actor_between_two_messages
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
+    - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:199-210
     - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-292
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-119
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-302
   SCN-LC-029:
     quint_runs:
     - system_termination_contract::nothingCompletesAfterAFailureOfTheRootTest
@@ -980,6 +999,54 @@ negative_control_runs:
     - mbt-replays/actor-liveness-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
+  actor_liveness_impl::bugAMessageTakesAForcedEndBackTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness_impl::anEndIsFinal
+    - actor_liveness_impl::contractKept
+    mbt_replays:
+    - mbt-replays/actor-liveness-broken-questions.json
+    - mbt-replays/actor-liveness-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
+    - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:199-210
+  actor_liveness_impl::bugARestartTakesAForcedEndBackTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness_impl::anEndIsFinal
+    - actor_liveness_impl::contractKept
+    mbt_replays:
+    - mbt-replays/actor-liveness-broken-questions.json
+    - mbt-replays/actor-liveness-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
+    - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:199-210
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-119
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-302
+  actor_liveness_impl::bugAStartThatIsGivenUpInAMessageLivesOnTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness_impl::whoIsToldFindsItEnded
+    - actor_liveness_impl::contractKept
+    mbt_replays:
+    - mbt-replays/actor-liveness-broken-questions.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
+    - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:199-210
+  actor_liveness_impl::bugAMessageTakesTheEndOfAGivenUpStartBackTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness_impl::anEndIsFinal
+    - actor_liveness_impl::contractKept
+    mbt_replays:
+    - mbt-replays/actor-liveness-broken-questions.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
+    - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:199-210
   actor_liveness_impl::bugAWatcherFindsItAliveTest:
     ears_ids:
     - EARS-LC-023
