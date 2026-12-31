@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What the subscription table of an event stream holds of one subscriber.
+
+use alloc::boxed::Box;
+
+use fraktor_actor_port::supervision::RunOutcome;
+
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::WeakActorSystem;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+
+/// Hands an event to one subscriber in the form that the subscriber reads.
+struct Delivery {
+  hand_over: Box<dyn Fn(&Message) + Send + Sync>,
+  system: WeakActorSystem,
+}
+
+/// An actor that listens to a channel, and how an event reaches it.
+///
+/// Mirrors the `Subscriber` of `EventStream`, an `ActorRef` that `publish`
+/// tells the event (`event/EventStream.scala:51-54`). Two subscribers are equal
+/// when their actors are, so the stream picks an actor once for each event.
+///
+/// The delivery never changes. A publication that has picked its recipients
+/// therefore reaches them as they had subscribed, whatever the table says by
+/// the time it gets to them (`event/EventBus.scala:174-186`).
+#[derive(Clone)]
+pub(super) struct Subscriber {
+  actor: ActorRef,
+  delivery: Option<Arc<Delivery>>,
+}
+
+impl Subscriber {
+  /// An actor that is told each event as it is.
+  pub(super) const fn told(actor: ActorRef) -> Self {
+    Self { actor, delivery: None }
+  }
+
+  /// An actor of `system` that gets each event through `hand_over`.
+  pub(super) fn handed(
+    actor: ActorRef,
+    system: WeakActorSystem,
+    hand_over: impl Fn(&Message) + Send + Sync + 'static,
+  ) -> Self {
+    Self { actor, delivery: Some(Arc::new(Delivery { hand_over: Box::new(hand_over), system })) }
+  }
+
+  pub(super) const fn actor(&self) -> &ActorRef {
+    &self.actor
+  }
+
+  /// Sends the event in `message` to the actor, from no sender.
+  pub(super) fn publish(&self, message: &Message) {
+    match &self.delivery {
+      | Some(delivery) => delivery.run(&self.actor, message),
+      | None => self.actor.tell(message.clone(), self.actor.no_sender()),
+    }
+  }
+}
+
+impl PartialEq for Subscriber {
+  fn eq(&self, other: &Self) -> bool {
+    self.actor == other.actor
+  }
+}
+
+impl PartialEq<ActorRef> for Subscriber {
+  fn eq(&self, other: &ActorRef) -> bool {
+    self.actor == *other
+  }
+}
+
+impl Delivery {
+  /// Hands `message` to `actor`, and logs a panic of the conversion as one of the send.
+  ///
+  /// Pekko's cell catches what a send to its actor throws
+  /// (`actor/dungeon/Dispatch.scala:136-179`), so neither the publisher nor the
+  /// next subscriber sees it. A dead letter for an actor that has stopped is
+  /// dropped, as its closed mailbox does (`dispatch/Mailboxes.scala:70`): the
+  /// mailbox gets the converted event here and cannot tell.
+  fn run(&self, actor: &ActorRef, message: &Message) {
+    if message.is::<DeadLetter>() && actor.is_terminated() {
+      return;
+    }
+    let system = self.system.upgrade_optional();
+    let Some((system, catcher)) = system.as_ref().and_then(|system| Some((system, system.failure_catcher()?))) else {
+      return (self.hand_over)(message);
+    };
+    let outcome = catcher.run(&mut || (self.hand_over)(message));
+    if matches!(outcome, RunOutcome::Failed { .. }) {
+      system.report_failed_send(actor, outcome, catcher);
+    }
+  }
+}

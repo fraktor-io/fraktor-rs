@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/typed_event_stream_forwarder_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Typed actor MBT",
+  "role": "negative",
+  "test": "typed_event_stream_forwarder_mbt_test::typed_event_stream_forwarder_contract_rejects_each_mutant"
+}

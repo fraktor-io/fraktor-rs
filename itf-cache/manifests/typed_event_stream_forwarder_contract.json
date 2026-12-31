@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_event_stream_forwarder_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt",
+      "trace": "itf-cache/traces/typed_event_stream_forwarder_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "092492614475bbcb1b3576a517bd9e20dbee12592425f19a5161c9e02cf7cde4",
+      "itf_json_hash": "39066bd3a31955a08343c774f7211cb0842f7dc87fdcd64e396287cbcc80e02b"
+    },
+    "typed_event_stream_forwarder_contract/mutantStepTellsPerTopic": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt",
+      "trace": "itf-cache/traces/typed_event_stream_forwarder_contract/mutantStepTellsPerTopic.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepTellsPerTopic",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "092492614475bbcb1b3576a517bd9e20dbee12592425f19a5161c9e02cf7cde4",
+      "itf_json_hash": "1060337a53a61b0ed8ca7a114d3f1ed4389b495bad29de911ad0c8f7f37c8d00"
+    },
+    "typed_event_stream_forwarder_contract/mutantStepTellsTheLaterSubscribers": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt",
+      "trace": "itf-cache/traces/typed_event_stream_forwarder_contract/mutantStepTellsTheLaterSubscribers.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepTellsTheLaterSubscribers",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "092492614475bbcb1b3576a517bd9e20dbee12592425f19a5161c9e02cf7cde4",
+      "itf_json_hash": "adea40afc672d8e2be4f231dcec9544f1724bdace109a0e72fcbfeea117e6171"
+    },
+    "typed_event_stream_forwarder_contract/mutantStepUnsubscribeLosesThePicked": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt",
+      "trace": "itf-cache/traces/typed_event_stream_forwarder_contract/mutantStepUnsubscribeLosesThePicked.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepUnsubscribeLosesThePicked",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "092492614475bbcb1b3576a517bd9e20dbee12592425f19a5161c9e02cf7cde4",
+      "itf_json_hash": "fe6a19bf9a326fc242b17797081fb45b6c397d6e2d9d2305322f743ff4aa1edc"
+    }
+  }
+}

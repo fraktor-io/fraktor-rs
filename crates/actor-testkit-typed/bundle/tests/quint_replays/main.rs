@@ -57,6 +57,7 @@ mod typed_actor_ref_resolver_mbt_test;
 mod typed_actor_ref_resolver_test;
 mod typed_behavior_drop_mbt_test;
 mod typed_behavior_misuse_mbt_test;
+mod typed_event_stream_forwarder_mbt_test;
 mod typed_failure_log_drop_mbt_test;
 mod typed_message_drop_mbt_test;
 mod typed_message_verification_mbt_test;

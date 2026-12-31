@@ -19,23 +19,23 @@
 
 mod adapter;
 mod all_dead_letters;
-mod bridge;
 mod conversions;
 mod dead_letter;
 mod dropped;
 mod event_stream;
 mod event_stream_command;
+mod shared_conversions;
 mod suppressed_dead_letter;
 mod unhandled_message;
 
 pub(crate) use adapter::EventStreamAdapter;
 pub use all_dead_letters::AllDeadLetters;
-pub(crate) use bridge::{ClearSubscriptions, EventStreamBridge};
 pub(crate) use conversions::EventConversions;
 pub use dead_letter::DeadLetter;
 pub use dropped::Dropped;
 pub use event_stream::EventStream;
 pub use event_stream_command::EventStreamCommand;
 pub(crate) use event_stream_command::{CommandKind, Subscription};
+pub(crate) use shared_conversions::SharedConversions;
 pub use suppressed_dead_letter::SuppressedDeadLetter;
 pub use unhandled_message::UnhandledMessage;

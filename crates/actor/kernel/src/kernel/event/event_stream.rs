@@ -45,7 +45,7 @@ use crate::kernel::{
   event::{
     event_stream_bus::EventStreamBusWeak,
     event_stream_unsubscriber::{Register, UnregisterIfNoMoreSubscribedChannels, UNSUBSCRIBER_LOG_SOURCE},
-    EventClass, EventStreamBus,
+    EventClass, EventStreamBus, Subscriber,
   },
   execution_host,
   executor::{BoundaryGate, ShardBoundary},
@@ -290,13 +290,45 @@ impl EventStream {
   /// Panics with `subscriber is null` when `subscriber` is `None`, as Pekko
   /// throws `IllegalArgumentException` for a null subscriber.
   pub fn subscribe(&self, subscriber: Option<ActorRef>, event_class: EventClass) -> bool {
-    let subscriber = EventStreamBus::require_subscriber(subscriber);
+    self.add(&Subscriber::told(EventStreamBus::require_subscriber(subscriber)), event_class)
+  }
+
+  /// Subscribes `subscriber` to `event_class`, and gives it each event through
+  /// `hand_over` instead of a plain `tell`.
+  ///
+  /// This is [`Self::subscribe`] for an actor that reads an event in a form of
+  /// its own, such as a typed actor. Pekko tells every actor the event object
+  /// itself (`EventStreamAdapter.scala:41-43`), so it has no such method. The
+  /// subscriber is the actor all the same: the stream picks it once for an
+  /// event, watches it, and removes it with [`Self::unsubscribe_all`].
+  ///
+  /// `hand_over` runs on the thread of the publisher, as `subscriber ! event`
+  /// does. A publication that has picked the actor runs the `hand_over` of the
+  /// subscription it was picked for, also when the actor unsubscribes or
+  /// subscribes anew before its turn. A panic of `hand_over` is logged with the
+  /// path of the actor and goes no further, as one of a send to the actor.
+  ///
+  /// # Panics
+  ///
+  /// Panics while the system of the stream is still being made.
+  #[doc(hidden)]
+  pub fn subscribe_handing_over(
+    &self,
+    subscriber: ActorRef,
+    event_class: EventClass,
+    hand_over: impl Fn(&Message) + Send + Sync + 'static,
+  ) -> bool {
+    self.add(&Subscriber::handed(subscriber, self.system().clone(), hand_over), event_class)
+  }
+
+  fn add(&self, subscriber: &Subscriber, event_class: EventClass) -> bool {
+    let actor = subscriber.actor();
     if self.debug {
-      let subscribing = format!("subscribing {subscriber} to channel {event_class}");
+      let subscribing = format!("subscribing {actor} to channel {event_class}");
       self.publish(Debug::new(String::from(LOG_SOURCE), DEBUG_LOG_CLASS, &subscribing));
     }
-    let added = self.bus.subscribe(Some(subscriber.clone()), event_class);
-    self.register_with_unsubscriber(&subscriber);
+    let added = self.bus.add(subscriber, event_class);
+    self.register_with_unsubscriber(actor);
     added
   }
 
