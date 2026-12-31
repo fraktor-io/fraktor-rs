@@ -393,6 +393,8 @@ impl GraphInterpreter {
         if !self.takes_input_of(stage) {
           return 0;
         }
+        // `runAsyncInput` names the stage before it calls the drain (`GraphInterpreter.scala:623-625`), so the name also
+        // changes when events wait and the drain puts its messages off (`GraphStage.scala:431-435`).
         self.active_stage = Some(stage);
         self.drain_stage_actor(stage, event_limit).max(1)
       },
