@@ -15807,6 +15807,7 @@ pub type fraktor_stream_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = sync::Arc<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Weak<T> = portable_atomic_util::Weak<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Weak<T> = sync::Weak<T>	gap-stream-runtime
+pub unsafe fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_unique_context_id_provider(provider: Option<fn () -> Option<UniqueContextId>>)	embassy-execution-host
 pub unsafe fn fraktor_actor_port::Runnable::from_raw(data: * const (), vtable: &'static RunnableVTable) -> Self	runnable
 pub unsafe fn fraktor_actor_port::sync::RawLock::release(&self)	raw-lock-take-release
 pub unsafe trait fraktor_actor_port::sync::RawLock: Send + Sync	gap-ports
