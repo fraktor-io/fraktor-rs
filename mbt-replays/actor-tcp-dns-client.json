@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt",
+  "source": "crates/actor/bundle/tests/tcp_dns_client_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "tcp_dns_client_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "actor-tcp-dns-client-mutants"
+  ],
+  "test": "tcp_dns_client_matches_quint_spec"
+}

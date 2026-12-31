@@ -34,6 +34,7 @@ mod support {
   mod stepped_scheduler;
   #[expect(dead_code, reason = "this replay moves the clock and asks for no single task")]
   mod stepped_scheduler_advance;
+  mod system_in_place;
   pub(super) use dns_resolver_walk::{Asked, DnsResolverWalk, WalkSettings};
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
