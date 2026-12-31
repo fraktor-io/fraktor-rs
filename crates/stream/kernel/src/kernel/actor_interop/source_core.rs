@@ -16,7 +16,7 @@
 
 //! The state of `Source.actorRef` (`ActorRefSource.scala:57-194`).
 
-use alloc::{collections::VecDeque, string::String};
+use alloc::string::String;
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::{
@@ -28,6 +28,7 @@ use fraktor_stream_domain::actor_interop::{ActorRefElementDecision, ActorRefMess
 
 use super::{ActorInteropError, CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement};
 use crate::kernel::{
+  buffer::{release, ElementBuffer},
   error::{BufferOverflowError, StreamError},
   operators::OverflowStrategy,
   shape::OutletId,
@@ -38,7 +39,7 @@ const OUT: OutletId = OutletId::new(0);
 
 /// Buffer, completion flag, and matchers of one `Source.actorRef` stage.
 pub(crate) struct SourceCore<T> {
-  buffer: VecDeque<SourceElement<T>>,
+  buffer: ElementBuffer<SourceElement<T>>,
   max_buffer: u32,
   overflow: OverflowStrategy,
   completing: bool,
@@ -58,7 +59,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
     event_stream: &EventStream,
   ) -> Self {
     Self {
-      buffer: VecDeque::new(),
+      buffer: ElementBuffer::new(),
       max_buffer,
       overflow,
       completing: false,
@@ -130,8 +131,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
         self.log_overflow(
           "Dropping the head element because buffer is full and overflowStrategy is: [DropHead] in stream [{}]",
         );
-        let dropped = self.buffer.pop_front();
-        drop(dropped);
+        self.buffer.release_front(1);
         self.buffer.push_back(element);
         self.try_push(cx)
       },
@@ -140,8 +140,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
         self.log_overflow(
           "Dropping the tail element because buffer is full and overflowStrategy is: [DropTail] in stream [{}]",
         );
-        let dropped = self.buffer.pop_back();
-        drop(dropped);
+        release(self.buffer.pop_back());
         self.buffer.push_back(element);
         self.try_push(cx)
       },

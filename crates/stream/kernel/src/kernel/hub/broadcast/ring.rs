@@ -23,6 +23,7 @@ use portable_atomic::{AtomicU32, Ordering};
 
 use super::{consumer_event::ConsumerEvent, hub_event::HubEvent};
 use crate::kernel::{
+  buffer::{release, release_each},
   hub::hub_shared::HubShared,
   sync::{Arc, LockCell},
 };
@@ -54,6 +55,12 @@ pub(super) struct Ring<T> {
   mask: u32,
 }
 
+impl<T> Drop for Ring<T> {
+  fn drop(&mut self) {
+    release_each(self.slots.with(mem::take));
+  }
+}
+
 impl<T> Ring<T> {
   pub(super) fn new(buffer_size: u32) -> Self {
     let slots = (0..buffer_size).map(|_| None).collect();
@@ -69,12 +76,12 @@ impl<T> Ring<T> {
     let tail = self.tail();
     let replaced = self.replace(tail, Some(slot));
     self.tail.store(tail.wrapping_add(1), Ordering::Release);
-    drop(replaced);
+    release(replaced);
   }
 
   /// Releases the slot that every consumer has read.
   pub(super) fn clear(&self, offset: u32) {
-    drop(self.replace(offset, None));
+    release(self.replace(offset, None));
   }
 
   /// Reads the slot at `offset`, or `None` at the tail (`poll`, `Hub.scala:864-867`).

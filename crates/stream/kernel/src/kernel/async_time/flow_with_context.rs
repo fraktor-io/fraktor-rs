@@ -17,7 +17,7 @@
 //! Flow whose elements carry a context (`FlowWithContext`, `FlowWithContextOps.scala`).
 
 use alloc::{boxed::Box, format, string::String, vec::Vec};
-use core::{convert::identity, error::Error, fmt, mem, time::Duration};
+use core::{convert::identity, error::Error, fmt, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
 use fraktor_stream_domain::{
@@ -32,6 +32,7 @@ use super::{
 };
 use crate::kernel::{
   attributes::Attributes,
+  buffer::ElementBuffer,
   dsl::{Flow, Sink},
   error::StreamError,
   graph_ops::{
@@ -107,20 +108,20 @@ impl<O: Clone + Send, C> ContextOperator<(O, C), (O, C)> for DropRepeated<O> {
 /// `grouped`: the group being filled.
 struct Grouped<O, C> {
   size: usize,
-  elements: Vec<O>,
-  contexts: Vec<C>,
+  elements: ElementBuffer<O>,
+  contexts: ElementBuffer<C>,
 }
 
 impl<O, C> Grouped<O, C> {
   fn take_group(&mut self) -> (Vec<O>, Vec<C>) {
-    (mem::take(&mut self.elements), mem::take(&mut self.contexts))
+    (self.elements.take_all(), self.contexts.take_all())
   }
 }
 
 impl<O: Send, C: Send> ContextOperator<(O, C), (Vec<O>, Vec<C>)> for Grouped<O, C> {
   fn push(&mut self, (element, context): (O, C)) -> Result<ContextStep<(Vec<O>, Vec<C>)>, StreamError> {
-    self.elements.push(element);
-    self.contexts.push(context);
+    self.elements.push_back(element);
+    self.contexts.push_back(context);
     Ok(if self.elements.len() == self.size { ContextStep::Emit(self.take_group()) } else { ContextStep::Skip })
   }
 
@@ -319,7 +320,11 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
   #[must_use]
   pub fn grouped(self, n: usize) -> FlowWithContext<I, Vec<O>, Vec<C>, Mat> {
     assert!(n > 0, "n must be greater than 0");
-    self.append(ContextStage::new("grouped", move || Grouped { size: n, elements: Vec::new(), contexts: Vec::new() }))
+    self.append(ContextStage::new("grouped", move || Grouped {
+      size: n,
+      elements: ElementBuffer::new(),
+      contexts: ElementBuffer::new(),
+    }))
   }
 
   /// Emits the first `n` pairs and completes; with nothing left it completes on demand

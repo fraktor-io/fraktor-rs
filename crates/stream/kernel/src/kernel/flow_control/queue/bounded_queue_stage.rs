@@ -20,14 +20,15 @@
 #[path = "bounded_queue_stage_test.rs"]
 mod tests;
 
-use alloc::{boxed::Box, vec, vec::Vec};
-use core::marker::PhantomData;
+use alloc::{boxed::Box, vec};
+use core::{marker::PhantomData, mem};
 
 use super::{
   bounded_source_queue::{BoundedQueueCore, BoundedState},
   BoundedSourceQueue, QueueOfferResult,
 };
 use crate::kernel::{
+  buffer::ElementBuffer,
   error::{NoMoreElementsNeededError, StreamDetachedError, StreamError},
   operators::SourceStage,
   shape::OutletId,
@@ -40,7 +41,7 @@ const OUT: OutletId = OutletId::new(0);
 enum RunAction<T> {
   Push(T, bool),
   Complete,
-  Fail(StreamError, Vec<T>),
+  Fail(StreamError, ElementBuffer<T>),
   Idle,
 }
 
@@ -76,7 +77,7 @@ fn run_bounded_stage<T: Send + 'static>(
   let available = cx.is_available_out(OUT);
   let action = core.with(|inner| {
     if let BoundedState::Done(QueueOfferResult::Failure(err)) = &inner.state {
-      return RunAction::Fail(err.clone(), inner.buffer.drain(..).collect());
+      return RunAction::Fail(err.clone(), mem::take(&mut inner.buffer));
     }
     let closed = matches!(inner.state, BoundedState::Done(QueueOfferResult::QueueClosed));
     if available {
@@ -120,11 +121,11 @@ impl<T: Send + 'static> OutHandler for BoundedOutHandler<T> {
   /// `NoMoreElementsNeeded` (`GraphStage.scala:768`).
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
     let told = cause.clone().unwrap_or_else(|| StreamError::from_error(NoMoreElementsNeededError));
-    let discarded: Vec<T> = self.0.with(|inner| {
+    let discarded = self.0.with(|inner| {
       if !matches!(inner.state, BoundedState::Done(_)) {
         inner.state = BoundedState::Done(QueueOfferResult::Failure(told));
       }
-      inner.buffer.drain(..).collect()
+      mem::take(&mut inner.buffer)
     });
     drop(discarded);
     cx.cancel_stage(cause);
@@ -149,11 +150,11 @@ impl<T: Send + 'static> SourceStage for BoundedQueueStage<T> {
     core.with(|inner| inner.activation = Some(activation));
     logic.set_out_handler(0, Box::new(BoundedOutHandler(core.clone())));
     logic.set_post_stop_fallible(move || {
-      let discarded: Vec<T> = stop_core.with(|inner| {
+      let discarded = stop_core.with(|inner| {
         if !matches!(inner.state, BoundedState::Done(_)) {
           inner.state = BoundedState::Done(QueueOfferResult::Failure(StreamError::from_error(StreamDetachedError)));
         }
-        inner.buffer.drain(..).collect()
+        mem::take(&mut inner.buffer)
       });
       drop(discarded);
       Ok(())

@@ -16,10 +16,9 @@
 
 //! External handle to a bounded source queue (`BoundedSourceQueue.scala:29-183`).
 
-use alloc::collections::VecDeque;
-
 use super::{QueueError, QueueOfferResult};
 use crate::kernel::{
+  buffer::{release, ElementBuffer},
   error::StreamError,
   stage::callback::AsyncCallback,
   sync::{Arc, LockCell},
@@ -32,7 +31,7 @@ pub(super) enum BoundedState {
 }
 
 pub(super) struct BoundedQueueCore<T> {
-  pub(super) buffer: VecDeque<T>,
+  pub(super) buffer: ElementBuffer<T>,
   pub(super) capacity: usize,
   pub(super) state: BoundedState,
   pub(super) activation: Option<AsyncCallback<()>>,
@@ -40,7 +39,7 @@ pub(super) struct BoundedQueueCore<T> {
 
 impl<T> BoundedQueueCore<T> {
   pub(super) const fn new(capacity: usize) -> Self {
-    Self { buffer: VecDeque::new(), capacity, state: BoundedState::Running, activation: None }
+    Self { buffer: ElementBuffer::new(), capacity, state: BoundedState::Running, activation: None }
   }
 }
 
@@ -82,7 +81,7 @@ impl<T: Send + 'static> BoundedSourceQueue<T> {
         (QueueOfferResult::Enqueued, callback, None)
       },
     });
-    drop(rejected);
+    release(rejected);
     if let Some(cb) = callback {
       cb.invoke(());
     }

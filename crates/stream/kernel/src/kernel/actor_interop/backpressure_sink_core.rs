@@ -16,13 +16,13 @@
 
 //! The state of `Sink.actorRefWithBackpressure` (`ActorRefBackpressureSinkStage.scala:38-111`).
 
-use alloc::{boxed::Box, collections::VecDeque};
+use alloc::boxed::Box;
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
 use fraktor_stream_domain::actor_interop::{BackpressureSinkBuffer, SinkAckStep, TerminalSignal};
 
-use crate::kernel::{error::StreamError, shape::InletId, stage::StageContext};
+use crate::kernel::{buffer::ElementBuffer, error::StreamError, shape::InletId, stage::StageContext};
 
 const IN: InletId = InletId::new(0);
 
@@ -40,7 +40,7 @@ pub(crate) struct BackpressureSinkCore<T> {
   on_complete_message: Message,
   on_failure_message: FailureMessageFn,
   limits: Option<BackpressureSinkBuffer>,
-  buffer: VecDeque<T>,
+  buffer: ElementBuffer<T>,
   ack_received: bool,
   complete_received: bool,
   signal: TerminalSignal,
@@ -64,7 +64,7 @@ impl<T: Any + Send + Sync> BackpressureSinkCore<T> {
       on_complete_message,
       on_failure_message,
       limits: None,
-      buffer: VecDeque::new(),
+      buffer: ElementBuffer::new(),
       ack_received: false,
       complete_received: false,
       signal: TerminalSignal::new(),

@@ -16,13 +16,14 @@
 
 //! Island output boundary (`ActorOutputBoundary`, `ActorGraphInterpreter.scala:426-607`).
 
-use alloc::{boxed::Box, collections::VecDeque};
+use alloc::boxed::Box;
 use core::mem;
 
 use fraktor_stream_domain::boundary::BoundaryDemand;
 
 use super::{NoopSubscription, Publisher, Subscriber, Subscription};
 use crate::kernel::{
+  buffer::{release, ElementBuffer},
   error::{AdditionalSubscriberError, SpecViolationError, StreamError},
   sync::{Arc, LockCell, Weak},
 };
@@ -35,7 +36,7 @@ struct OutputBoundaryState<T> {
   subscribing: bool,
   draining: bool,
   demand: BoundaryDemand,
-  pending_elements: VecDeque<T>,
+  pending_elements: ElementBuffer<T>,
   upstream_completed: bool,
   upstream_error: Option<StreamError>,
   fail_after_drain: bool,
@@ -52,6 +53,16 @@ enum DrainItem<T> {
   Next(T),
   Complete,
   Error(StreamError),
+}
+
+// Each of these may run a destructor of the user.
+impl<T> Drop for OutputBoundaryState<T> {
+  fn drop(&mut self) {
+    release(self.subscriber.take());
+    release(self.upstream_error.take());
+    release(self.on_demand.take());
+    release(self.on_cancel.take());
+  }
 }
 
 impl<T> OutputBoundaryState<T> {
@@ -134,7 +145,7 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
         subscribing: false,
         draining: false,
         demand: BoundaryDemand::zero(),
-        pending_elements: VecDeque::new(),
+        pending_elements: ElementBuffer::new(),
         upstream_completed: false,
         upstream_error: None,
         fail_after_drain: false,
@@ -167,11 +178,11 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
       let prev_cancel = st.on_cancel.replace(on_cancel);
       (prev_demand, prev_cancel, st.demand.remaining(), st.downstream_cancelled, st.terminal_sent)
     });
-    drop(prev_demand);
-    drop(prev_cancel);
+    release(prev_demand);
+    release(prev_cancel);
     if terminal || cancelled {
-      let cleared = self.state.with(|st| (st.on_demand.take(), st.on_cancel.take()));
-      drop(cleared);
+      self.release_hooks();
+      release(demand_probe);
       if cancelled {
         cancel_probe();
       }
@@ -192,7 +203,7 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
         }
       }
     });
-    drop(rejected);
+    release(rejected);
     drop(self.drain());
   }
 
@@ -218,11 +229,11 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
         st.failed = true;
         mem::take(&mut st.pending_elements)
       } else {
-        VecDeque::new()
+        ElementBuffer::new()
       }
     });
     drop(dropped_elements);
-    drop(rejected_error);
+    release(rejected_error);
     drop(self.drain());
   }
 
@@ -240,12 +251,12 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
         st.failed = true;
         (mem::take(&mut st.pending_elements), prev)
       } else {
-        (VecDeque::new(), None)
+        (ElementBuffer::new(), None)
       }
     });
     drop(dropped_elements);
-    drop(prev_error);
-    drop(rejected_error);
+    release(prev_error);
+    release(rejected_error);
     drop(self.drain());
   }
 
@@ -260,7 +271,7 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
         st.failed = true;
       }
     });
-    drop(rejected_error);
+    release(rejected_error);
     drop(self.drain());
   }
 
@@ -268,13 +279,13 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
   pub fn request_more(&self, elements: i64) {
     let (dropped_elements, demand_hook, dropped_demand, cancel_hook) = self.state.with(|st| {
       if st.downstream_cancelled || st.terminal_sent {
-        return (VecDeque::new(), None, None, None);
+        return (ElementBuffer::new(), None, None, None);
       }
       match st.demand.add_saturating(elements) {
         | Ok(next) => {
           st.demand = next;
           st.total_requested = st.total_requested.saturating_add(elements as u64);
-          (VecDeque::new(), st.on_demand.clone(), None, None)
+          (ElementBuffer::new(), st.on_demand.clone(), None, None)
         },
         | Err(_) => {
           st.downstream_cancelled = true;
@@ -289,7 +300,7 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
       }
     });
     drop(dropped_elements);
-    drop(dropped_demand);
+    release(dropped_demand);
     if self.drain().is_ok() {
       if let Some(hook) = demand_hook {
         hook(elements);
@@ -313,9 +324,9 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
       )
     });
     drop(dropped_elements);
-    drop(dropped_error);
-    drop(dropped_sub);
-    drop(dropped_demand);
+    release(dropped_error);
+    release(dropped_sub);
+    release(dropped_demand);
     if let Some(hook) = cancel_hook {
       hook();
     }
@@ -357,6 +368,12 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
     self.state.with(|st| st.failed)
   }
 
+  fn release_hooks(&self) {
+    let (on_demand, on_cancel) = self.state.with(|st| (st.on_demand.take(), st.on_cancel.take()));
+    release(on_demand);
+    release(on_cancel);
+  }
+
   fn drain(&self) -> Result<(), StreamError> {
     let acquired = self.state.with(|st| {
       if st.draining || st.subscribing || st.terminal_sent {
@@ -382,14 +399,16 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
           }
         },
         | DrainItem::Complete => {
-          let hooks = self.state.with(|st| (st.on_demand.take(), st.on_cancel.take()));
-          drop(hooks);
-          return StreamError::catching(|| sub.on_complete()).flatten();
+          self.release_hooks();
+          let heard = StreamError::catching(|| sub.on_complete()).flatten();
+          release(sub);
+          return heard;
         },
         | DrainItem::Error(err) => {
-          let hooks = self.state.with(|st| (st.on_demand.take(), st.on_cancel.take()));
-          drop(hooks);
-          return StreamError::catching(|| sub.on_error(err)).flatten();
+          self.release_hooks();
+          let heard = StreamError::catching(|| sub.on_error(err)).flatten();
+          release(sub);
+          return heard;
         },
       }
     }
@@ -409,8 +428,8 @@ impl<T: Send + 'static> Publisher<T> for ActorOutputBoundary<T> {
         (false, None)
       }
     });
-    drop(pending_sub);
-    drop(prev_subscriber);
+    release(pending_sub);
+    release(prev_subscriber);
     if accepted {
       let weak = self.self_ref.with(|slot| slot.clone());
       if let Some(boundary) = weak {

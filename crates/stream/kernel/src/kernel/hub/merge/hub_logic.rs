@@ -22,6 +22,7 @@ use fraktor_stream_domain::hub::DemandSignal;
 
 use super::{hub_event::HubEvent, hub_queue::HubQueue, producer_command::ProducerCommand};
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   operators::SharedCore,
   shape::OutletId,
@@ -120,9 +121,13 @@ impl<T: Send + 'static> HubCore<T> {
 
   /// Cancels every producer, also those whose registration nobody has read.
   fn post_stop(&self) {
-    for event in self.queue.close() {
-      if let HubEvent::Register { callback, .. } = event {
-        callback.invoke(ProducerCommand::Cancel);
+    let mut unread = self.queue.close();
+    while let Some(event) = unread.pop_front() {
+      match event {
+        | HubEvent::Register { callback, .. } => {
+          callback.invoke(ProducerCommand::Cancel);
+        },
+        | event => release(event),
       }
     }
     for input in self.inputs.values() {
