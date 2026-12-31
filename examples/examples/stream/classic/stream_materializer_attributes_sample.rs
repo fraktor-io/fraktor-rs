@@ -44,7 +44,7 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   fusing::{ActorGraphInterpreter, GraphInterpreterShell},
   materializer::StreamMaterializer,
-  stage::{CreateContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
   traversal::{IslandTracking, Keep, MatValue, NotUsed, TraversalBuilder},
 };
@@ -107,11 +107,34 @@ fn show_attributes_inheritance(supervisor: &StreamSupervisor, out: &mut dyn Writ
   writeln!(out, "graph-mat: {mat_label}")
 }
 
+/// The handler of every port of a stage that neither pulls nor pushes.
+struct Idle;
+
+impl InHandler for Idle {
+  fn on_push(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+impl OutHandler for Idle {
+  fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
 /// The factory of a stage that does nothing: a factory gives the logic of its stage and its materialized value.
+///
+/// Each port needs a handler. Without one the stream does not start.
 fn idle_stage<M: Clone + Send + Sync + 'static>(
   value: M,
 ) -> impl Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError> + Send + Sync {
-  move |inlets, outlets, _cx| Ok((StageLogic::new(inlets, outlets), MatValue::new(value.clone())))
+  move |inlets, outlets, _cx| {
+    let (inlet_count, outlet_count) = (inlets.len(), outlets.len());
+    let mut logic = StageLogic::new(inlets, outlets);
+    (0..inlet_count).for_each(|index| logic.set_in_handler(index, Box::new(Idle)));
+    (0..outlet_count).for_each(|index| logic.set_out_handler(index, Box::new(Idle)));
+    Ok((logic, MatValue::new(value.clone())))
+  }
 }
 
 fn show_mat_value_composition(mat: &StreamMaterializer, out: &mut dyn Write) -> io::Result<()> {

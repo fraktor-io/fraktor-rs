@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
-use fraktor_stream_domain::traversal::KeepKind;
+use fraktor_stream_domain::{graph_ops::PortName, traversal::KeepKind};
 
 use super::{MatValue, SinkModule, SourceModule, Traversal, TraversalBuilderError, TraversalStep};
 use crate::kernel::{
@@ -82,6 +82,23 @@ impl TraversalBuilder {
     builder
   }
 
+  /// Creates an atomic builder for a stage whose ports have the names `inlets` and `outlets`
+  /// (`AtomicModule.shape`).
+  pub(crate) fn named_atomic(
+    module_id: usize,
+    inlets: &[PortName],
+    outlets: &[PortName],
+    factory: impl Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError>
+      + Send
+      + Sync
+      + 'static,
+  ) -> Self {
+    let mut builder = Self::new(outlets.len());
+    let names = Arc::from([inlets, outlets].concat());
+    builder.push_step(module_id, (inlets.len(), outlets.len()), names, factory);
+    builder
+  }
+
   /// Creates the builder of a source module, which has one open outlet.
   pub(crate) fn source_module(module: SourceModule) -> Self {
     let mut builder = Self::new(1);
@@ -115,6 +132,19 @@ impl TraversalBuilder {
       + Sync
       + 'static,
   ) {
+    self.push_step(module_id, (inlets, outlets), Arc::from(Vec::new()), factory);
+  }
+
+  fn push_step(
+    &mut self,
+    module_id: usize,
+    (inlets, outlets): (usize, usize),
+    port_names: Arc<[PortName]>,
+    factory: impl Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError>
+      + Send
+      + Sync
+      + 'static,
+  ) {
     self.in_slots += inlets;
     self.out_slots += outlets;
     let boxed: Box<AtomicFactoryFn> = Box::new(factory);
@@ -123,6 +153,7 @@ impl TraversalBuilder {
       inlets,
       outlets,
       input_offset: -1,
+      port_names,
       factory: Arc::from(boxed),
     });
   }

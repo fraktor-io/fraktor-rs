@@ -25,12 +25,13 @@ use super::{
   callback::{AsyncCallback, CallbackHandler, StageAsync, StageSharedEnv, SubstreamPort},
   deferred_cancel::DeferredCancel,
   AsyncBinding, CancellationStrategy, EmitQueue, InHandler, InOutHandler, InletHandler, OutHandler, OutletHandler,
-  PortSlots, StageContext,
+  PortSlots, Reading, StageContext,
 };
 use crate::kernel::{
   attributes::{Attributes, LogLevelsAttribute, NameAttribute},
   error::StreamError,
-  shape::InletId,
+  io::IllegalStateError,
+  shape::{InletId, OutletId},
   stage_actor::{StageActor, StageActorReceive, StreamSupervisor},
   supervision::SupervisionDecider,
   sync::Arc,
@@ -47,6 +48,7 @@ pub(crate) type StagePartsMut<'a> = (
   &'a mut ShutdownCounter,
   &'a mut [EmittingLifecycleState],
   &'a mut [EmitQueue],
+  &'a mut [Option<Box<dyn Reading>>],
   CancellationStrategy,
   &'a mut Vec<DeferredCancel>,
   &'a mut StageAsync,
@@ -78,6 +80,8 @@ pub struct StageLogic {
   silent_stop_on_pull: bool,
   emitting: PortSlots<EmittingLifecycleState>,
   emissions: PortSlots<EmitQueue>,
+  /// The readings that suspend the handlers of their inlets.
+  readings: PortSlots<Option<Box<dyn Reading>>>,
   shutdown: ShutdownCounter,
   supervision_decider: SupervisionDecider,
   cancellation_strategy: CancellationStrategy,
@@ -115,6 +119,7 @@ impl StageLogic {
       silent_stop_on_pull: false,
       emitting: PortSlots::from_fn(outlets, |_| EmittingLifecycleState::new()),
       emissions: PortSlots::from_fn(outlets, |_| EmitQueue::default()),
+      readings: PortSlots::from_fn(inlets, |_| None),
       shutdown: ShutdownCounter::new(total_ports),
       supervision_decider: SupervisionDecider::stopping(),
       cancellation_strategy: CancellationStrategy::PropagateFailure,
@@ -131,6 +136,33 @@ impl StageLogic {
       on_boundary_flush: None,
       on_input_abort: None,
     }
+  }
+
+  /// Refuses to push, because a stage that is being created is not connected yet (`GraphStageLogic.interpreter`,
+  /// `GraphStage.scala:618-622`). A running stage pushes with [`StageContext::push`].
+  ///
+  /// # Errors
+  ///
+  /// Always returns an [`IllegalStateError`].
+  pub fn push<T>(&mut self, _outlet: OutletId, _element: T) -> Result<(), StreamError> {
+    Err(Self::not_yet_initialized())
+  }
+
+  /// Refuses to pull, for the reason that [`push`](Self::push) has. A running stage pulls with
+  /// [`StageContext::pull`].
+  ///
+  /// # Errors
+  ///
+  /// Always returns an [`IllegalStateError`].
+  pub fn pull(&mut self, _inlet: InletId) -> Result<(), StreamError> {
+    Err(Self::not_yet_initialized())
+  }
+
+  fn not_yet_initialized() -> StreamError {
+    StreamError::from_error(IllegalStateError::new(
+      "not yet initialized: only setHandler is allowed in GraphStageLogic constructor. To access materializer use \
+       Source/Flow/Sink.fromMaterializer factory",
+    ))
   }
 
   /// Creates an async callback through which code outside the stage hands `T` values to
@@ -351,6 +383,16 @@ impl StageLogic {
     (index == 0 && self.in_out_handler.is_some()) || self.out_handlers.get(index).is_some_and(Option::is_some)
   }
 
+  /// Returns the number of the first port without a handler, which counts the inlets and then the outlets
+  /// (`handlers.indexWhere(_ eq null)`, `PhasedFusingActorMaterializer.scala:874`).
+  pub(crate) fn first_missing_handler(&self) -> usize {
+    let inlets = self.in_connections.len();
+    (0..inlets).find(|&index| !self.has_in_handler(index)).unwrap_or_else(|| {
+      let handled = (0..self.out_connections.len()).take_while(|&index| self.has_out_handler(index)).count();
+      inlets + handled
+    })
+  }
+
   /// Registers a `preStart` hook executed once when the interpreter initializes.
   pub fn set_pre_start(
     &mut self,
@@ -517,6 +559,7 @@ impl StageLogic {
       &mut self.shutdown,
       &mut *self.emitting,
       &mut *self.emissions,
+      &mut *self.readings,
       self.cancellation_strategy,
       &mut self.deferred_cancels,
       &mut self.async_parts,
@@ -530,6 +573,11 @@ impl StageLogic {
 
   pub(crate) fn has_pending_emit(&self, out_idx: usize) -> bool {
     !self.emissions[out_idx].is_empty()
+  }
+
+  /// Whether a reading has taken the place of the handler of inlet `in_idx`.
+  pub(crate) fn is_reading(&self, in_idx: usize) -> bool {
+    self.readings[in_idx].is_some()
   }
 
   pub(crate) fn take_pre_start(&mut self) -> Option<PreStartHook> {
@@ -600,6 +648,9 @@ impl StageLogic {
     }
     for emissions in self.emissions.iter_mut() {
       emissions.clear();
+    }
+    for reading in self.readings.iter_mut() {
+      *reading = None;
     }
     self.deferred_cancels.clear();
     self.async_parts.close();

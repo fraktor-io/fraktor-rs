@@ -225,6 +225,7 @@ fn failed_or_panicking_visit_aborts_created_stages_and_releases_actor_resources(
     let abort_two = aborted_reasons.clone();
     builder.push_atomic(2, 1, 0, move |ins, outs, cx| {
       let mut logic = StageLogic::new(ins, outs);
+      logic.set_in_handler(0, Box::new(Collect("never", Arc::default())));
       let sup = cx.env().supervisor().expect("supervisor");
       let eager = logic.eager_stage_actor(sup, StageActorReceive::new(|_, _, _| Ok(())))?;
       let reasons = abort_two.clone();
@@ -278,6 +279,7 @@ fn connection_mismatch_aborts_both_earlier_stages_and_the_mismatched_stage() {
   let mut builder = TraversalBuilder::linear();
   builder.push_atomic(1, 0, 1, move |ins, outs, cx| {
     let mut logic = StageLogic::new(ins, outs);
+    logic.set_out_handler(0, Box::new(Single(0)));
     let child = cx.env().supervisor().expect("supervisor").actor_of(Props::new(|| IdleActor), "child-one").unwrap();
     logic.own_actor(child.clone());
     let reasons = abort_one.clone();
@@ -528,6 +530,7 @@ fn empty_default_island_with_unconfigured_dispatcher_fails_and_aborts_nested_isl
   let mut src_builder = TraversalBuilder::linear();
   src_builder.push_atomic(1, 0, 1, move |ins, outs, cx| {
     let mut logic = StageLogic::new(ins, outs);
+    logic.set_out_handler(0, Box::new(Single(0)));
     let child = cx.env().supervisor().expect("supervisor").actor_of(Props::new(|| IdleActor), "nested-owned").unwrap();
     logic.own_actor(child.clone());
     let registry = cx.env().timers().expect("timers").clone();

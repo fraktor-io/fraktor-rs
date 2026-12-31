@@ -20,8 +20,11 @@
 
 use alloc::{vec, vec::Vec};
 
+use fraktor_stream_domain::graph_ops::PortName;
+
 use crate::kernel::error::StreamError;
 
+mod assigned_port;
 mod atomic_wiring;
 mod boundary_wire;
 mod island_tracking;
@@ -100,6 +103,17 @@ impl Traversal {
   #[must_use]
   pub fn steps(&self) -> &[TraversalStep] {
     &self.steps
+  }
+
+  /// Returns the names of the ports of the atomic module with the number `atomic`, inlets first, or nothing
+  /// if they have none.
+  pub(crate) fn port_names(&self, atomic: usize) -> &[PortName] {
+    let mut modules = self.steps.iter().filter_map(|step| match step {
+      | TraversalStep::MaterializeAtomic { port_names, .. } => Some(&**port_names),
+      | TraversalStep::MaterializeSource(_) | TraversalStep::MaterializeSink(_) => Some(&[] as &[PortName]),
+      | _ => None,
+    });
+    modules.nth(atomic).unwrap_or(&[])
   }
 
   /// Returns the recorded `(out_slot, in_slot)` connections.

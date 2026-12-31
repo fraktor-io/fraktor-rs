@@ -19,6 +19,8 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::fmt;
 
+use fraktor_stream_domain::graph_ops::PortName;
+
 use super::{MatValue, SinkModule, SourceModule};
 use crate::kernel::{
   attributes::Attributes,
@@ -49,6 +51,8 @@ pub enum TraversalStep {
     /// The outlet that feeds the first inlet when no explicit wire does, relative to the number of
     /// outlets visited before this module: `-1`, the default linear wiring, is the outlet before it.
     input_offset: isize,
+    /// The names of the inlets and then of the outlets, or nothing for a module without named ports.
+    port_names: Arc<[PortName]>,
     /// Factory that takes the ids of the connections of the inlets and of the outlets, and the context
     /// with the effective attributes, and returns the logic together with the materialized value.
     factory: AtomicFactory,

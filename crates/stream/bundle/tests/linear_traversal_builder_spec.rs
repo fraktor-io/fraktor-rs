@@ -39,7 +39,7 @@ use fraktor_stream_kernel::kernel::{
   traversal::{Keep, MatValue, NotUsed, TraversalBuilder, TraversalStep},
 };
 
-use crate::support::{idle_stage, started_system};
+use crate::support::{idle_logic, idle_stage, started_system};
 
 /// The element type of every port (`Any` in `TraversalTestUtils.scala`).
 type Element = u8;
@@ -100,7 +100,7 @@ impl<S: 'static> GraphStage for TestModule<S> {
       outlets: out_connections.clone(),
       names: names.into_iter().rev().map(|name| name.name().to_owned()).collect(),
     });
-    Ok((StageLogic::new(in_connections, out_connections), self.value))
+    Ok((idle_logic(in_connections, out_connections), self.value))
   }
 }
 

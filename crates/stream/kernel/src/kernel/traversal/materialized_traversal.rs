@@ -16,12 +16,15 @@
 
 //! Runs a [`Traversal`] and returns its islands (`PhasedFusingActorMaterializer.scala:486-596,739-827`).
 
-use alloc::{boxed::Box, collections::BTreeMap, vec, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, format, vec, vec::Vec};
 use core::{any::Any, mem};
 
+use fraktor_stream_domain::graph_ops::PortName;
+
 use super::{
-  mat_value_stack::MatValueStack, pending_islands::PendingIslands, pending_subscriptions::PendingSubscriptions,
-  phase_island::PhaseIsland, traversal_wiring::TraversalWiring, wire_end::WireEnd, MatValue, Traversal, TraversalStep,
+  assigned_port::AssignedPort, mat_value_stack::MatValueStack, pending_islands::PendingIslands,
+  pending_subscriptions::PendingSubscriptions, phase_island::PhaseIsland, traversal_wiring::TraversalWiring,
+  wire_end::WireEnd, MatValue, Traversal, TraversalStep,
 };
 use crate::kernel::{
   async_time::SharedClock,
@@ -29,6 +32,7 @@ use crate::kernel::{
   boundary::{IslandInputBoundary, IslandOutputBoundary, Publisher, PublisherOutputBoundary, RetainedPublisher},
   error::StreamError,
   interpreter::GraphInterpreter,
+  io::IllegalStateError,
   stage::{CreateContext, MaterializationEnv, StageLogic},
   sync::Arc,
 };
@@ -149,13 +153,39 @@ impl Visit {
     wiring: &TraversalWiring,
     pending: &PendingIslands,
   ) -> Result<MatValue, StreamError> {
+    let mut ports = wiring.assigned_ports.iter().peekable();
     for step in traversal.steps() {
       self.step(step, wiring, pending)?;
+      while let Some(port) = ports.next_if(|port| port.visit() < self.input_buffers.len()) {
+        self.require_handler(port, traversal, wiring)?;
+      }
     }
     if self.attributes.len() != 1 {
       return Err(StreamError::from_message("unbalanced attribute nesting in Traversal"));
     }
     mem::take(&mut self.values).finish()
+  }
+
+  /// Fails unless the stage of `port` has a handler for it (`PhasedFusingActorMaterializer.scala:777-793,809`).
+  fn require_handler(
+    &self,
+    port: &AssignedPort,
+    traversal: &Traversal,
+    wiring: &TraversalWiring,
+  ) -> Result<(), StreamError> {
+    let (AssignedPort::Inlet { atomic, .. } | AssignedPort::Outlet { atomic, .. }) = *port;
+    let place = &wiring.atomics[atomic];
+    let Some(logic) = place.island.map(|island| &self.logics[island][place.stage_id]) else {
+      return Ok(());
+    };
+    let handled = match *port {
+      | AssignedPort::Inlet { index, .. } => logic.has_in_handler(index),
+      | AssignedPort::Outlet { index, .. } => logic.has_out_handler(index),
+    };
+    if handled {
+      return Ok(());
+    }
+    Err(missing_handler(logic, traversal.port_names(atomic)))
   }
 
   /// Aborts every stage created so far through `GraphInterpreter::try_abort`, releasing owned
@@ -312,4 +342,25 @@ impl Drop for Visit {
       self.abort_all(&StreamError::from_message("materialization aborted during unwind"));
     }
   }
+}
+
+/// The error for the first port of `logic` without a handler, inlets first, whichever port the materializer
+/// was about to connect (`failOnMissingHandler`, `PhasedFusingActorMaterializer.scala:873-886`).
+///
+/// A port without a name goes by its number, which counts the inlets and then the outlets.
+fn missing_handler(logic: &StageLogic, names: &[PortName]) -> StreamError {
+  let inlets = logic.in_connections().len();
+  let missing = logic.first_missing_handler();
+  let side = if missing < inlets { "in" } else { "out" };
+  let port = match names.get(missing) {
+    | Some(name) if missing < inlets => format!("in port [{name}]"),
+    // Pekko leaves this bracket open.
+    | Some(name) => format!("out port [{name}"),
+    | None => format!("{side} port id [{missing}]"),
+  };
+  StreamError::from_error(IllegalStateError::new(format!(
+    "No handler defined in stage [{}] for {port}. All inlets and outlets must be assigned a handler with setHandler in \
+     the constructor of your graph stage logic.",
+    logic.log_name()
+  )))
 }

@@ -30,7 +30,7 @@ use super::{
   callback::{AsyncCallback, CallbackHandler, StageAsync, SubstreamPort},
   deferred_cancel::DeferredCancel,
   stage_logic::StagePartsMut,
-  CancellationStrategy, Emission, EmitQueue, SharedSourceMessage,
+  CancellationStrategy, Emission, EmitQueue, Reading, SharedSourceMessage,
 };
 use crate::kernel::{
   error::{NoMoreElementsNeededError, StreamError},
@@ -57,6 +57,7 @@ pub struct StageContext<'a> {
   shutdown: &'a mut ShutdownCounter,
   emitting: &'a mut [EmittingLifecycleState],
   emissions: &'a mut [EmitQueue],
+  readings: &'a mut [Option<Box<dyn Reading>>],
   cancellation_strategy: CancellationStrategy,
   deferred_cancels: &'a mut Vec<DeferredCancel>,
   async_parts: &'a mut StageAsync,
@@ -80,6 +81,7 @@ impl<'a> StageContext<'a> {
       shutdown,
       emitting,
       emissions,
+      readings,
       cancellation_strategy,
       deferred_cancels,
       async_parts,
@@ -95,6 +97,7 @@ impl<'a> StageContext<'a> {
       shutdown,
       emitting,
       emissions,
+      readings,
       cancellation_strategy,
       deferred_cancels,
       pending_finalizations,
@@ -309,6 +312,76 @@ impl<'a> StageContext<'a> {
     Ok(())
   }
 
+  /// Emits the elements like [`emit_multiple`](Self::emit_multiple), and runs `and_then` once the last one is
+  /// pushed (`emitMultiple(out, elems, andThen)`, `GraphStage.scala:1192-1202`).
+  ///
+  /// Without an element `and_then` runs at once, even if nothing has pulled `outlet`. The queue that it finds
+  /// and leaves is that of [`emit_and_then`](Self::emit_and_then).
+  ///
+  /// # Errors
+  /// Returns the protocol error if the outlet rejects an immediate push, and the error of an `and_then`
+  /// that runs at once. An error of a later `and_then` fails the stage.
+  pub fn emit_multiple_and_then<T, I>(
+    &mut self,
+    outlet: OutletId,
+    elements: I,
+    and_then: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send + 'static,
+  ) -> Result<(), StreamError>
+  where
+    T: Send + 'static,
+    I: IntoIterator<Item = T>,
+    I::IntoIter: Send + 'static,
+  {
+    let mut elements = elements.into_iter();
+    let mut next = elements.next();
+    if self.is_available_out(outlet) {
+      if let Some(first) = next {
+        self.push(outlet, first).map_err(StreamError::from_protocol)?;
+        next = elements.next();
+      }
+    }
+    let Some(next) = next else {
+      return and_then(self);
+    };
+    let rest = elements.map(|element| Box::new(element) as Box<dyn Any + Send>);
+    let and_then = Some(Box::new(and_then) as _);
+    self.suspend(outlet, Emission::Elements { next: Box::new(next), rest: Some(Box::new(rest)), and_then });
+    Ok(())
+  }
+
+  /// Emits the elements like [`emit_multiple_and_then`](Self::emit_multiple_and_then), but asks the iterator for
+  /// an element only when it can push one (`emitMultiple(out, elems: Spliterator, andThen)`,
+  /// `GraphStage.scala:1213-1224`).
+  ///
+  /// So the end of the elements shows at the pull after the last one. That pull runs `and_then`, and pushes
+  /// nothing unless `and_then` does.
+  ///
+  /// # Errors
+  /// Returns the protocol error if the outlet rejects an immediate push, and the error of an `and_then`
+  /// that runs at once. An error of a later `and_then` fails the stage.
+  pub fn emit_multiple_spliterator<T, I>(
+    &mut self,
+    outlet: OutletId,
+    elements: I,
+    and_then: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send + 'static,
+  ) -> Result<(), StreamError>
+  where
+    T: Send + 'static,
+    I: IntoIterator<Item = T>,
+    I::IntoIter: Send + 'static,
+  {
+    let mut elements = elements.into_iter();
+    if self.is_available_out(outlet) {
+      let Some(first) = elements.next() else {
+        return and_then(self);
+      };
+      self.push(outlet, first).map_err(StreamError::from_protocol)?;
+    }
+    let elements = Box::new(elements.map(|element| Box::new(element) as Box<dyn Any + Send>));
+    self.suspend(outlet, Emission::Advancing { elements, and_then: Box::new(and_then) });
+    Ok(())
+  }
+
   /// Queues `emission` until `outlet` is pulled; a closed outlet drops it (`setOrAddEmitting`).
   fn suspend(&mut self, outlet: OutletId, emission: Emission) {
     if self.is_closed_out(outlet) {
@@ -328,7 +401,7 @@ impl<'a> StageContext<'a> {
   }
 
   /// Handles a pull of `outlet` with the head of its emit queue (`onPull` of `EmittingSingle`,
-  /// `EmittingIterator` and `EmittingCompletion`, `GraphStage.scala:1345-1382`).
+  /// `EmittingIterator`, `EmittingSpliterator` and `EmittingCompletion`, `GraphStage.scala:1345-1382`).
   pub(crate) fn flush_one_pending_emit(&mut self, outlet: OutletId) -> Result<(), StreamError> {
     let idx = outlet.index();
     match self.emissions[idx].take_head() {
@@ -340,14 +413,26 @@ impl<'a> StageContext<'a> {
         Ok(())
       },
       | Some(Emission::Elements { next, mut rest, and_then }) => {
-        self.push_any(outlet, next).map_err(|_| StreamError::from_message("emit push protocol error"))?;
+        self.push_emitted(outlet, next)?;
         if let Some(next) = rest.as_mut().and_then(Iterator::next) {
           self.emissions[idx].restore_head(Emission::Elements { next, rest, and_then });
           return Ok(());
         }
         self.follow_up(outlet, and_then.unwrap_or_else(|| Box::new(|_| Ok(()))))
       },
+      | Some(Emission::Advancing { mut elements, and_then }) => {
+        let Some(next) = elements.next() else {
+          return self.follow_up(outlet, and_then);
+        };
+        self.push_emitted(outlet, next)?;
+        self.emissions[idx].restore_head(Emission::Advancing { elements, and_then });
+        Ok(())
+      },
     }
+  }
+
+  fn push_emitted(&mut self, outlet: OutletId, element: Box<dyn Any + Send>) -> Result<(), StreamError> {
+    self.push_any(outlet, element).map_err(|_| StreamError::from_message("emit push protocol error"))
   }
 
   /// Runs `and_then` as if no emission waited on `outlet`, and then goes on with the emissions that
@@ -384,6 +469,11 @@ impl<'a> StageContext<'a> {
     let idx = outlet.index();
     self.emissions[idx].clear();
     self.note_emitting(idx);
+  }
+
+  /// The reading that has taken the place of the handler of `inlet`, if any.
+  pub(crate) fn reading_mut(&mut self, inlet: InletId) -> &mut Option<Box<dyn Reading>> {
+    &mut self.readings[inlet.index()]
   }
 
   /// Grabs the delivered element from `inlet` (`GraphStage.scala:799`).

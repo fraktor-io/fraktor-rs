@@ -36,11 +36,34 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
   materializer::StreamMaterializer,
-  stage::StageLogic,
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
   traversal::{MatValue, NotUsed, TraversalBuilder, TraversalStep},
 };
 use serde::Deserialize;
 use support::{load, mismatch, TestSystem};
+
+struct Idle;
+
+impl InHandler for Idle {
+  fn on_push(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+impl OutHandler for Idle {
+  fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+/// The logic of a stage that neither pulls nor pushes.
+fn idle_logic(ins: Vec<usize>, outs: Vec<usize>) -> StageLogic {
+  let (inlets, outlets) = (ins.len(), outs.len());
+  let mut logic = StageLogic::new(ins, outs);
+  (0..inlets).for_each(|index| logic.set_in_handler(index, Box::new(Idle)));
+  (0..outlets).for_each(|index| logic.set_out_handler(index, Box::new(Idle)));
+  logic
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -131,7 +154,7 @@ impl Harness {
     let name_probe = atomic_name.clone();
     let builder = TraversalBuilder::atomic(1, 1, 2, move |ins, outs, cx| {
       *name_probe.lock().unwrap() = cx.inherited().name_lifted().unwrap_or_default();
-      Ok((StageLogic::new(ins, outs), MatValue::new(1_i32)))
+      Ok((idle_logic(ins, outs), MatValue::new(1_i32)))
     });
     Self { builder, next_wire: 0, acquire_error: false, result: None, transform_hits: Arc::default(), atomic_name }
   }
@@ -147,7 +170,7 @@ impl Harness {
       | Action::RewireFirst => self.builder.rewire_first_to(1).expect("rewire first atomic"),
       | Action::CompleteTraversal => self.builder.complete().expect("complete traversal"),
       | Action::AppendSecond => {
-        self.builder.push_atomic(2, 2, 0, |ins, outs, _| Ok((StageLogic::new(ins, outs), MatValue::new(2_i32))))
+        self.builder.push_atomic(2, 2, 0, |ins, outs, _| Ok((idle_logic(ins, outs), MatValue::new(2_i32))))
       },
       | Action::KeepLeft => self.builder.add_mat_compose(KeepKind::Left),
       | Action::KeepRight => self.builder.add_mat_compose(KeepKind::Right),

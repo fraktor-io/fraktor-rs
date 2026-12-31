@@ -126,6 +126,10 @@ impl<T: Send + 'static> Feed<T> {
     })
   }
 
+  pub(super) fn name(&self) -> &str {
+    &self.shared.name
+  }
+
   pub(in crate::kernel::substream) fn request_one(&self) {
     self.parent.invoke(SubSinkCommand::RequestOne);
   }

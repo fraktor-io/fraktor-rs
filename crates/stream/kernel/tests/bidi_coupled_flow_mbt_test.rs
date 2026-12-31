@@ -32,7 +32,7 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{BidiFlow, GraphDsl, GraphStage},
   interpreter::GraphInterpreter,
   shape::{Inlet, InletId, Outlet, OutletId},
-  stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
+  stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
 use serde::Deserialize;
@@ -104,7 +104,15 @@ impl GraphStage for ManualSource {
     outputs: Vec<usize>,
     _cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    Ok((StageLogic::new(inputs, outputs), NotUsed))
+    let mut logic = StageLogic::new(inputs, outputs);
+    logic.set_out_handler(0, Box::new(Self));
+    Ok((logic, NotUsed))
+  }
+}
+
+impl OutHandler for ManualSource {
+  fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
   }
 }
 

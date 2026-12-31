@@ -18,6 +18,7 @@
 use super::{sub_source::Feed, SubSource, SubSourceOutletHandler};
 use crate::kernel::{
   error::StreamError,
+  io::IllegalArgumentError,
   stage::{
     callback::{AsyncCallback, CallbackHandler, SubstreamPort},
     StageContext, StageLogic,
@@ -25,7 +26,7 @@ use crate::kernel::{
   substream::sink::SubSinkCommand,
   sync::{Arc, LockCell},
 };
-use alloc::{borrow::Cow, boxed::Box};
+use alloc::{borrow::Cow, boxed::Box, format};
 use core::{mem, time::Duration};
 #[derive(Default)]
 struct Flags {
@@ -135,11 +136,14 @@ impl<T: Send + 'static> SubSourceOutlet<T> {
   ///
   /// # Errors
   ///
-  /// Returns [`StreamError`] when the source has not requested an element.
+  /// Returns an [`IllegalArgumentError`] when the source has not requested an element.
   pub fn push(&self, element: T) -> Result<(), StreamError> {
     let demanded = self.flags.with(|flags| mem::take(&mut flags.available));
     if !demanded {
-      return Err(StreamError::from_message("cannot push a substream outlet before it is pulled"));
+      return Err(StreamError::from_error(IllegalArgumentError::new(format!(
+        "Cannot push port (SubSourceOutlet({})) twice, or before it being pulled",
+        self.feed.name()
+      ))));
     }
     self.feed.push_substream(element)
   }

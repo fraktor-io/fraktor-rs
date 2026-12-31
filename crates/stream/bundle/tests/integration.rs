@@ -37,7 +37,7 @@ mod support {
   pub(super) use running_streams::running_streams;
   pub(super) use sink_of::SinkOf;
   pub(super) use source_of::SourceOf;
-  pub(super) use supervised_materializer::{idle_stage, started_system, started_system_with_dispatchers};
+  pub(super) use supervised_materializer::{idle_logic, idle_stage, started_system, started_system_with_dispatchers};
   pub(super) use test_time::TestTime;
 }
 

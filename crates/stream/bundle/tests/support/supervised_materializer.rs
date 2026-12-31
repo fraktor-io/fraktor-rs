@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   materializer::StreamMaterializer,
-  stage::{CreateContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
   traversal::MatValue,
 };
@@ -57,9 +57,32 @@ fn start(mut system: ActorSystem) -> (ActorSystem, StreamMaterializer) {
   (system, materializer)
 }
 
+struct Idle;
+
+impl InHandler for Idle {
+  fn on_push(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+impl OutHandler for Idle {
+  fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+/// The logic of a stage that neither pulls nor pushes.
+pub(crate) fn idle_logic(ins: Vec<usize>, outs: Vec<usize>) -> StageLogic {
+  let (inlets, outlets) = (ins.len(), outs.len());
+  let mut logic = StageLogic::new(ins, outs);
+  (0..inlets).for_each(|index| logic.set_in_handler(index, Box::new(Idle)));
+  (0..outlets).for_each(|index| logic.set_out_handler(index, Box::new(Idle)));
+  logic
+}
+
 /// The factory of a stage that does nothing and materializes to `value`.
 pub(crate) fn idle_stage<M: Clone + Send + Sync + 'static>(
   value: M,
 ) -> impl Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError> + Send + Sync {
-  move |ins, outs, _| Ok((StageLogic::new(ins, outs), MatValue::new(value.clone())))
+  move |ins, outs, _| Ok((idle_logic(ins, outs), MatValue::new(value.clone())))
 }
