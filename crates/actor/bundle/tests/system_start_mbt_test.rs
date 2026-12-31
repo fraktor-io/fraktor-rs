@@ -281,7 +281,12 @@ fn a_start_rejects_each_mutant() {
   for pooled in [false, true] {
     let (_, differences) = replay("mutantGivenUserStartsLastStep", pooled);
     let found = [("started", "false", "true"), ("answered", "false", "true"), ("listens", "false", "true")];
-    assert_eq!(differences, differences_after("mutantGivenUserStartsLast", &found), "pooled={pooled}");
+    // The last field differs only in a system that has a listener.
+    let expected: Differences = [&found[..], &found[..2]]
+      .iter()
+      .flat_map(|found| differences_after("mutantGivenUserStartsLast", found))
+      .collect();
+    assert_eq!(differences, expected, "pooled={pooled}");
 
     let (_, differences) = replay("mutantStartWaitsForNoLoggerStep", pooled);
     let found = [("answered", "false", "true")];

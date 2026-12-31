@@ -106,6 +106,11 @@ impl RestartCause {
     self.actor_path.as_deref().map_or(InitializationWrapper::Nameless, CauseOrigin::wrapper)
   }
 
+  /// Takes the next value of the user that the cause holds, its own before the ones of its chain.
+  pub(crate) fn take_cause(&mut self) -> Option<ErrorCause> {
+    self.cause_payload.take().or_else(|| self.message.take_cause())
+  }
+
   /// Returns the cause of a restart that answers `failure`.
   ///
   /// A failure of a restart itself keeps the cause that restart

@@ -5020,9 +5020,34 @@ impl SharedTables {
   #[cold]
   #[inline(never)]
   fn replace_failed_message(&self, cell: &mut ActorCell, failed_message: Option<FailedMessage>) {
-    if let Some(replaced) = cell.replace_failed_message(failed_message) {
-      self.drop_handled(cell, replaced);
+    let Some(mut replaced) = cell.replace_failed_message(failed_message) else {
+      return;
+    };
+    if replaced.is_child_failure {
+      match replaced.message.take().map(Message::try_into_inner::<Failure>) {
+        | Some(Ok(failure)) => self.drop_failure(cell, failure),
+        | Some(Err(shared)) => self.drop_handled(cell, shared),
+        | None => {},
+      }
     }
+    self.drop_handled(cell, replaced);
+  }
+
+  /// Drops `failure`, which the actor of `cell` is done with, each of its errors by itself. A
+  /// second panic in the same run of the catcher would abort the process.
+  fn drop_failure(&self, cell: &ActorCell, mut failure: Failure) {
+    while let Some(cause) = failure.take_cause() {
+      self.drop_handled(cell, cause);
+    }
+    self.drop_handled(cell, failure);
+  }
+
+  /// Drops the cause of a `Resume` as [`drop_failure`](Self::drop_failure) does a failure.
+  fn drop_resume_cause(&self, cell: &ActorCell, mut cause: RestartCause) {
+    while let Some(error) = cause.take_cause() {
+      self.drop_handled(cell, error);
+    }
+    self.drop_handled(cell, cause);
   }
 
   /// Drops `value`, which the actor of `cell` is done with, in a frame of the actor and under
@@ -5899,7 +5924,8 @@ impl SharedTables {
       self.publish_debug(&self_ref, &text);
       if self.is_builtin_guardian(&self_ref) {
         let payload = cell.take_failed_payload();
-        self.drop_handled(cell, (payload, failure));
+        self.drop_handled(cell, payload);
+        self.drop_failure(cell, failure);
       }
       return;
     }
@@ -5965,7 +5991,8 @@ impl SharedTables {
         self.apply_directive(Some(&self_ref), &failure, local, &strategy, all_for_one, cause);
         if self.is_builtin_guardian(&self_ref) {
           let payload = cell.take_failed_payload();
-          self.drop_handled(cell, (payload, failure));
+          self.drop_handled(cell, payload);
+          self.drop_failure(cell, failure);
         }
       },
       | Decision::DeciderPanicked { message, cause_type, payload } => {
@@ -6286,7 +6313,9 @@ impl SharedTables {
   fn fault_resume(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, cause: Option<RestartCause>) {
     if !cell.is_created() {
       self.publish_create_conversion(cell, "Resume", cause.as_ref());
-      self.drop_handled(cell, cause);
+      if let Some(cause) = cause {
+        self.drop_resume_cause(cell, cause);
+      }
       self.fault_create(cell, mailbox);
       return;
     }
@@ -6301,8 +6330,8 @@ impl SharedTables {
     let perpetrator = if cause.is_some() { cell.take_perpetrator() } else { None };
     self.send_all(SupervisionSends::resume(self.children_of(&self_ref), perpetrator.as_ref(), cause.as_ref()));
     // The child may hold the last reference to the error that it failed with.
-    if cause.is_some() {
-      self.drop_handled(cell, cause);
+    if let Some(cause) = cause {
+      self.drop_resume_cause(cell, cause);
     }
   }
 

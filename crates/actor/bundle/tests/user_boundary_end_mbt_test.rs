@@ -312,6 +312,7 @@ fn user_boundary_end_rejects_missed_dead_letter_mutant() {
   ];
   for (step, action, found) in mutants {
     let (_, differences) = replay(step);
-    assert_eq!(differences, differences_after(action, found), "{step} differs after `{action}`");
+    let expected: Differences = found.iter().flat_map(|found| differences_after(action, &[*found])).collect();
+    assert_eq!(differences, expected, "{step} differs after `{action}`");
   }
 }

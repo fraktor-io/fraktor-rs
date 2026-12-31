@@ -492,56 +492,70 @@ fn assert_matches_the_model(mode: ReplayMode, place: SizesIn) {
   }
 }
 
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
 /// Each broken precedence parts from the system at its own step alone, in the fields
 /// that it breaks: a field, its value in the model, and its value in the system.
 fn assert_rejects_each_mutant(mode: ReplayMode, place: SizesIn) {
   let (shared, pinned) = ("SharedThreads", "OneThreadPerActor");
-  let dropped = differences_after(
+  let to_pinned = ("threads", shared, pinned);
+  let to_shared = ("threads", pinned, shared);
+  let no_minimum = |model: &'static str| ("minimum", model, "NoSize");
+  let no_maximum = |model: &'static str| ("maximum", model, "NoSize");
+  let watched = ("watched", "false", "true");
+  let after = |action: &str, found: Ways<'_>| -> Differences {
+    found.iter().flat_map(|found| differences_after(action, found)).collect()
+  };
+  // The maker differs in every walk. The rest depends on what the lost executor was given.
+  let maker = ("maker", "Default", "Module");
+  let (three, five) = ("Size(3)", "Size(5)");
+  let dropped = after(
     "mutantDropsModuleExecutor",
     &[
-      ("maker", "Default", "Module"),
-      ("threads", shared, pinned),
-      ("threads", pinned, shared),
-      ("minimum", "Size(3)", "NoSize"),
-      ("minimum", "Size(5)", "NoSize"),
-      ("maximum", "Size(3)", "NoSize"),
-      ("maximum", "Size(5)", "NoSize"),
-      ("watched", "false", "true"),
+      &[maker],
+      &[maker, to_shared],
+      &[maker, to_shared, watched],
+      &[maker, no_minimum(three)],
+      &[maker, no_minimum(three), watched],
+      &[maker, no_minimum(five), watched],
+      &[maker, no_maximum(three)],
+      &[maker, no_maximum(three), watched],
+      &[maker, no_maximum(three), no_minimum(three)],
+      &[maker, no_maximum(three), no_minimum(three), watched],
+      &[maker, no_maximum(three), no_minimum(five), to_pinned],
+      &[maker, no_maximum(three), no_minimum(five), watched],
+      &[maker, no_maximum(five), no_minimum(three)],
+      &[maker, no_maximum(five), no_minimum(three), to_pinned],
+      &[maker, no_maximum(five), no_minimum(five)],
+      &[maker, no_maximum(five), no_minimum(five), to_pinned],
     ],
   );
-  let refused = differences_after(
-    "mutantKeepsModuleRefusal",
-    &[
+  let refused = [(shared, "false"), (shared, "true"), (pinned, "false")].map(|(threads, watched)| {
+    [
       ("outcome", "Refused", "Runs"),
       ("maker", "-", "Application"),
-      ("threads", "-", shared),
-      ("threads", "-", pinned),
+      ("threads", "-", threads),
       ("minimum", "-", "NoSize"),
       ("maximum", "-", "NoSize"),
-      ("watched", "-", "false"),
-      ("watched", "-", "true"),
-    ],
-  );
-  let preferred = differences_after(
+      ("watched", "-", watched),
+    ]
+  });
+  let refused = refused.iter().flat_map(|found| differences_after("mutantKeepsModuleRefusal", found)).collect();
+  let preferred = after(
     "mutantPrefersModule",
     &[
-      ("threads", shared, pinned),
-      ("threads", pinned, shared),
-      ("minimum", "Size(5)", "Size(3)"),
-      ("minimum", "Size(5)", "NoSize"),
-      ("minimum", "NoSize", "Size(5)"),
-      ("maximum", "Size(5)", "Size(3)"),
-      ("maximum", "Size(5)", "NoSize"),
+      &[("maximum", five, three)],
+      &[("minimum", five, three)],
+      &[no_maximum(five), no_minimum(five), to_pinned],
+      &[no_minimum(five), to_pinned],
+      &[("minimum", "NoSize", five), to_shared],
     ],
   );
-  let hidden = differences_after(
+  let hidden = after(
     "mutantHidesModuleSection",
-    &[
-      ("threads", shared, pinned),
-      ("minimum", "Size(3)", "NoSize"),
-      ("minimum", "NoSize", "Size(5)"),
-      ("maximum", "NoSize", "Size(5)"),
-    ],
+    &[&[("maximum", "NoSize", five)], &[("minimum", "NoSize", five)], &[no_minimum(three), to_pinned]],
   );
   for (walk, expected) in [
     ("mutantStepDropsModuleExecutor", dropped),

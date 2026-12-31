@@ -401,8 +401,12 @@ fn assert_rejects_each_flaw(mode: ReplayMode) {
     assert_eq!(most, 1, "one thread has one actor inside receive");
 
     let waits = replay("mutantStepSendWaits", mode, workers, DefaultDispatcher::Unset).1;
-    assert_eq!(waits.keys().collect::<Vec<_>>(), ["mutantSendWaits"], "only the actor that waits differs");
-    for (field, model, system) in &waits["mutantSendWaits"] {
+    assert!(!waits.is_empty(), "no walk has an actor that waits");
+    for (action, fields) in &waits {
+      assert_eq!(action, "mutantSendWaits", "only the actor that waits differs");
+      let [(field, model, system)] = fields.iter().collect::<Vec<_>>()[..] else {
+        panic!("only the actors inside differ, not {fields:?}");
+      };
       let one_more = model.parse::<usize>().expect("a count of actors") + 1;
       assert_eq!((*field, system), ("inside", &one_more.to_string()), "the actor of the system does not wait");
     }

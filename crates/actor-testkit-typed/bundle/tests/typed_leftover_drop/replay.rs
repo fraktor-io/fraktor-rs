@@ -307,26 +307,36 @@ const MUTANTS_OF_THE_TARGET: [(&str, &[ExpectedDiff]); 6] = [
   ("ClearFailsActor", &[("errors", "1", "0"), ("postStops", "1", "0"), ("parentTold", "true", "false")]),
 ];
 
-/// Every walk leaves the model after the mutant, and only in `expected`. Returns what the walks took.
-fn rejects(mode: ReplayMode, mutant: &str, walks: (usize, usize), expected: &[(&'static str, &str, &str)]) -> Taken {
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
+/// Every walk leaves the model after the mutant, and only in one of the ways of `found`. Returns what
+/// the walks took.
+fn rejects(mode: ReplayMode, mutant: &str, walks: (usize, usize), found: Ways<'_>) -> Taken {
   let (differences, taken) = replay(mode, &format!("mutantStep{mutant}"), walks);
-  assert_eq!(differences, differences_after(&format!("mutant{mutant}"), expected), "walks with mutant{mutant}");
+  let action = format!("mutant{mutant}");
+  let expected: Differences = found.iter().flat_map(|found| differences_after(&action, found)).collect();
+  assert_eq!(differences, expected, "walks with mutant{mutant}");
   taken
 }
 
 fn rejects_each_mutant(mode: ReplayMode) {
   for (mutant, expected) in MUTANTS_OF_THE_TARGET {
-    rejects(mode, mutant, WALKS_OF_THE_TARGET, expected);
+    rejects(mode, mutant, WALKS_OF_THE_TARGET, &[expected]);
   }
 
   let told = APART.map(|(holder, _)| format!("{{{holder:?}}}"));
-  let mut aborted: Vec<_> = told.iter().map(|told| ("told", "{}", told.as_str())).collect();
-  aborted.push(("othersRun", "false", "true"));
-  let left = APART.map(|(_, field)| (field, "1", "2"));
-  for (mutant, expected) in
-    [("OwnerAborts", &*aborted), ("OwnerLeavesRest", &left), ("OwnerPublishesError", &[("errors", "1", "0")])]
+  // Each walk ends one owner, and shows the fields of that owner alone.
+  let aborted: Vec<_> =
+    told.iter().map(|told| [("told", "{}", told.as_str()), ("othersRun", "false", "true")]).collect();
+  let aborted: Vec<_> = aborted.iter().map(|found| &found[..]).collect();
+  let left = APART.map(|(_, field)| [(field, "1", "2")]);
+  let left: Vec<_> = left.iter().map(|found| &found[..]).collect();
+  for (mutant, found) in
+    [("OwnerAborts", &*aborted), ("OwnerLeavesRest", &*left), ("OwnerPublishesError", &[&[("errors", "1", "0")]])]
   {
-    let taken = rejects(mode, mutant, WALKS_OF_ANY_OWNER, expected);
+    let taken = rejects(mode, mutant, WALKS_OF_ANY_OWNER, found);
     assert_eq!(taken, every_owner(), "the owners that end in walks with mutant{mutant}");
   }
 }

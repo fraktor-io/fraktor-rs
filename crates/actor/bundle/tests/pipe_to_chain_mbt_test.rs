@@ -451,21 +451,35 @@ fn follows_the_model(mode: ReplayMode) {
   }
 }
 
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
 /// Each broken version differs at its own action, in the sends that wait for the dispatcher or
 /// in what the future that the first `pipe_to` returned has ended with.
 fn leaves_every_broken_model(mode: ReplayMode) {
-  let gives = [("after_first", "Running", "Ended(Value)"), ("after_first", "Running", "Ended(Failure)")];
-  let broken = [
-    ("SecondDoesNotWait", vec![("waiting", "3", "2")]),
-    ("SecondGetsNothing", [&[("waiting", "0", "1"), ("waiting", "1", "2")][..], &gives].concat()),
-    ("RefusalIsForgotten", vec![("waiting", "1", "2"), ("after_first", "Running", "Ended(Refusal)")]),
-    ("AsideWaits", vec![("waiting", "1", "2")]),
-    ("AwaitedValueIsLost", gives.to_vec()),
+  let gives_value = ("after_first", "Running", "Ended(Value)");
+  let gives_failure = ("after_first", "Running", "Ended(Failure)");
+  let broken: [(&str, Ways<'_>); 5] = [
+    ("SecondDoesNotWait", &[&[("waiting", "3", "2")]]),
+    (
+      "SecondGetsNothing",
+      &[
+        &[("waiting", "0", "1"), gives_value],
+        &[("waiting", "1", "2"), gives_value],
+        &[("waiting", "1", "2"), gives_failure],
+      ],
+    ),
+    ("RefusalIsForgotten", &[&[("waiting", "1", "2"), ("after_first", "Running", "Ended(Refusal)")]]),
+    ("AsideWaits", &[&[("waiting", "1", "2")]]),
+    ("AwaitedValueIsLost", &[&[gives_value], &[gives_failure]]),
   ];
   for (mutant, found) in broken {
+    let action = format!("mutant{mutant}");
+    let expected: Differences = found.iter().flat_map(|found| differences_after(&action, found)).collect();
     for piped in [Piped::Number, Piped::Message] {
       let differences = replay(&format!("mutantStep{mutant}"), piped, mode);
-      assert_eq!(differences, differences_after(&format!("mutant{mutant}"), &found), "{mutant} {piped:?}");
+      assert_eq!(differences, expected, "{mutant} {piped:?}");
     }
   }
 }

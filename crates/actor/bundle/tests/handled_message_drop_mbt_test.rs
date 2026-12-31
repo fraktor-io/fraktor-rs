@@ -23,7 +23,7 @@
 mod support {
   mod handled_messages;
   mod replay_trail;
-  pub(super) use handled_messages::{Failing, Handling, Holder, Kind, Source};
+  pub(super) use handled_messages::{Failing, Handling, Holder, Kind, Source, Supervisor};
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
 
@@ -38,10 +38,12 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalError
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Config as DriverConfig, Driver, Result as QuintResult, State, Step};
+use serde::de::value::{Error as ValueError, SeqDeserializer};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
-use support::{differences_after, Compared, Differences, Failing, Fields, Handling, Holder, Kind, Source, Trail};
+use support::{differences_after, Compared, Differences, Fields, Trail};
+use support::{Failing, Handling, Holder, Kind, Source, Supervisor};
 
 const SPEC: &str = "../kernel/specs/boundary/handled_message_drop_boundary.qnt";
 const MAIN: &str = "handled_message_drop_boundary";
@@ -197,6 +199,38 @@ fn an_error_of_a_child_that_the_guardian_no_longer_knows_is_dropped_under_the_ca
       handling.end_error(Holder::UnawareGuardian);
       assert_dropped(handling, 1, Source::Guardian);
       assert_eq!(handling.decisions(), 0, "nobody decides on a child that is gone");
+    },
+  );
+}
+
+/// The failure of a failed restart holds the error of the restart, and the ones that led to it. Two
+/// panics in one run of the catcher would abort the process.
+#[test]
+fn the_errors_of_failed_restarts_are_dropped_one_by_one_by_the_guardian() {
+  in_a_child_process("the_errors_of_failed_restarts_are_dropped_one_by_one_by_the_guardian", |handling| {
+    handling.fail_restarts(Supervisor::Guardian, 1);
+    assert_dropped(handling, 2, Source::Guardian);
+    assert_eq!(handling.decisions(), 1, "no drop is a failure of the child");
+  });
+}
+
+#[test]
+fn the_errors_of_failed_restarts_in_a_row_are_dropped_one_by_one_by_the_guardian() {
+  in_a_child_process("the_errors_of_failed_restarts_in_a_row_are_dropped_one_by_one_by_the_guardian", |handling| {
+    handling.fail_restarts(Supervisor::Guardian, 2);
+    assert_dropped(handling, 3, Source::Guardian);
+    assert_eq!(handling.decisions(), 1, "no drop is a failure of the child");
+  });
+}
+
+#[test]
+fn the_errors_of_failed_restarts_are_dropped_one_by_one_by_the_next_message_of_a_parent() {
+  in_a_child_process(
+    "the_errors_of_failed_restarts_are_dropped_one_by_one_by_the_next_message_of_a_parent",
+    |handling| {
+      handling.fail_restarts(Supervisor::Parent, 1);
+      assert_dropped(handling, 2, Source::Parent);
+      assert_eq!(handling.decisions(), 1, "no drop is a failure of the child");
     },
   );
 }
@@ -471,6 +505,7 @@ fn differences_of_resumed(mutant: &str) -> Vec<ExpectedDiff> {
   }
 }
 
+/// Every walk that leaves `mutant` leaves it right after it, in all of `expected` and nothing else.
 fn rejects(mode: ReplayMode, mutant: &str, expected: &[ExpectedDiff], walks: (usize, usize)) {
   let (differences, _) = replay(mode, &format!("mutantStep{mutant}"), walks);
   assert_eq!(differences, differences_after(&format!("mutant{mutant}"), expected), "walks with mutant{mutant}");
@@ -513,6 +548,36 @@ fn handled_message_drop_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn handled_message_drop_rejects_each_mutant() {
   rejects_each_mutant(mode());
+}
+
+/// Two values that a model and a system may disagree on.
+#[derive(Debug, Deserialize)]
+struct Pair(u8, u8);
+
+impl Fields for Pair {
+  fn fields(&self) -> Vec<(&'static str, String)> {
+    vec![("left", self.0.to_string()), ("right", self.1.to_string())]
+  }
+}
+
+/// Two walks that each show one half of a divergence do not pass for a walk that shows all of it.
+#[test]
+fn the_divergences_of_two_walks_are_not_put_together() {
+  let differences_of = |walks: &[Pair]| {
+    let trail = Rc::new(RefCell::new(Trail::default()));
+    for Pair(left, right) in walks {
+      assert!(trail.borrow_mut().begin("init"), "a new walk starts in the model");
+      let model = SeqDeserializer::<_, ValueError>::new([0u8, 0].into_iter());
+      let model = Compared::<Pair>::deserialize(model).expect("two values");
+      assert_eq!(model, Compared::observed(Pair(*left, *right), &trail), "the trail notes what differs");
+    }
+    let (_, differences) = trail.borrow().outcome();
+    differences
+  };
+  let whole = differences_after("init", &[("left", "0", "1"), ("right", "0", "1")]);
+  assert_eq!(differences_of(&[Pair(1, 1), Pair(1, 1)]), whole, "both walks show all of it");
+  assert_ne!(differences_of(&[Pair(1, 0), Pair(0, 1)]), whole, "each walk shows one half");
+  assert_ne!(differences_of(&[Pair(1, 1), Pair(1, 0)]), whole, "the second walk shows one half");
 }
 
 #[test]

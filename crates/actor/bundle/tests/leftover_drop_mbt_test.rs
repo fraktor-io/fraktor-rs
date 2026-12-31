@@ -314,30 +314,38 @@ const MUTANTS_OF_ONE_PLACE: [Mutant; 6] = [
   ("MailboxPanicIsAnError", Place::Mailbox, &[("errors", "1", "0")]),
 ];
 
-fn rejects(mode: ReplayMode, mutant: &str, taken: &Taken, expected: &[(&'static str, &str, &str)]) {
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
+/// Every walk that leaves `mutant` leaves it right after it, in one of the ways of `found`.
+fn rejects(mode: ReplayMode, mutant: &str, taken: &Taken, found: Ways<'_>) {
   let walks = if taken.len() == 1 { WALKS_OF_ONE_PLACE } else { WALKS_OF_ANY_PLACE };
-  let (differences, found) = replay(mode, &format!("mutantStep{mutant}"), walks);
-  assert_eq!(differences, differences_after(&format!("mutant{mutant}"), expected), "walks with mutant{mutant}");
-  assert_eq!(&found, taken, "the owners that end in walks with mutant{mutant}");
+  let (differences, ended) = replay(mode, &format!("mutantStep{mutant}"), walks);
+  let action = format!("mutant{mutant}");
+  let expected: Differences = found.iter().flat_map(|found| differences_after(&action, found)).collect();
+  assert_eq!(differences, expected, "walks with mutant{mutant}");
+  assert_eq!(&ended, taken, "the owners that end in walks with mutant{mutant}");
 }
 
 fn rejects_each_mutant(mode: ReplayMode) {
   let ending: Vec<_> = DROPPED.into_iter().filter(|(place, _)| *place != Place::Answers).collect();
   let every = ends(ending.iter().map(|(place, _)| *place));
 
-  let left: Vec<_> = ending.iter().map(|(_, field)| (*field, "1", "2")).collect();
-  rejects(mode, "PanicLeavesRest", &every, &left);
+  // Each walk ends one owner, and shows the fields of that owner alone.
+  let left: Vec<_> = ending.iter().map(|(_, field)| [(*field, "1", "2")]).collect();
+  rejects(mode, "PanicLeavesRest", &every, &left.iter().map(|found| &found[..]).collect::<Vec<_>>());
 
   let told: Vec<_> = ending.iter().map(|(place, _)| format!("{{{place:?}}}")).collect();
-  let mut aborted: Vec<_> = told.iter().map(|told| ("told", "{}", told.as_str())).collect();
-  aborted.push(("othersRun", "false", "true"));
-  rejects(mode, "SecondPanicAborts", &every, &aborted);
+  let aborted: Vec<_> =
+    told.iter().map(|told| [("told", "{}", told.as_str()), ("othersRun", "false", "true")]).collect();
+  rejects(mode, "SecondPanicAborts", &every, &aborted.iter().map(|found| &found[..]).collect::<Vec<_>>());
 
   let answer = Taken::from([("answer", None)]);
-  rejects(mode, "StayLeavesReply", &answer, &[("droppedAnswers", "1", "2")]);
+  rejects(mode, "StayLeavesReply", &answer, &[&[("droppedAnswers", "1", "2")]]);
 
   for (mutant, place, expected) in MUTANTS_OF_ONE_PLACE {
-    rejects(mode, mutant, &ends([place]), expected);
+    rejects(mode, mutant, &ends([place]), &[expected]);
   }
 }
 

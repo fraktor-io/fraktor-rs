@@ -703,69 +703,73 @@ fn assert_matches_the_model(mode: ReplayMode) {
   assert_eq!(taken, actions.map(str::to_owned).into(), "each action is taken");
 }
 
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
 /// The handler leaves each broken model at the broken step and nowhere else. The first value is the one
 /// of the model.
 fn assert_rejects_each_broken_model(mode: ReplayMode) {
-  for (step, mutant, found) in [
+  let broken: [(&str, &str, Ways<'_>); 5] = [
     (
       "mutantStepIgnoreDisable",
       "mutantIgnoreDisable",
-      &[("told", "[(1, Read)]", "[]"), ("told", "[(3, Read)]", "[]"), ("told", "[(4, Read)]", "[]")][..],
+      &[&[("told", "[(1, Read)]", "[]")], &[("told", "[(3, Read)]", "[]")], &[("told", "[(4, Read)]", "[]")]],
     ),
     (
       "mutantStepTellTwice",
       "mutantTellTwice",
       &[
-        ("told", "[(1, Read), (1, Read)]", "[(1, Read)]"),
-        ("told", "[(2, Read), (2, Read)]", "[(2, Read)]"),
-        ("told", "[(3, Read), (3, Read)]", "[(3, Read)]"),
-        ("told", "[(4, Read), (4, Read)]", "[(4, Read)]"),
+        &[("told", "[(1, Read), (1, Read)]", "[(1, Read)]")],
+        &[("told", "[(2, Read), (2, Read)]", "[(2, Read)]")],
+        &[("told", "[(3, Read), (3, Read)]", "[(3, Read)]")],
+        &[("told", "[(4, Read), (4, Read)]", "[(4, Read)]")],
       ],
     ),
     (
       "mutantStepKeepPlace",
       "mutantKeepPlace",
       &[
-        ("workers", "{1, 2}", "{2}"),
-        ("workers", "{1}", "{}"),
-        ("workers", "{2}", "{}"),
-        ("workers", "{3}", "{}"),
-        ("workers", "{4}", "{}"),
+        &[("workers", "{1, 2}", "{2}")],
+        &[("workers", "{1}", "{}")],
+        &[("workers", "{2}", "{}")],
+        &[("workers", "{3}", "{}")],
+        &[("workers", "{4}", "{}")],
       ],
     ),
     (
       "mutantStepWaitForClosed",
       "mutantWaitForClosed",
       &[
-        ("closing", "{1}", "{}"),
-        ("closing", "{2}", "{}"),
-        ("closing", "{3}", "{}"),
-        ("closing", "{4}", "{}"),
-        ("registrations", "1", "0"),
-        ("registrations", "2", "1"),
+        &[("closing", "{1}", "{}"), ("registrations", "1", "0")],
+        &[("closing", "{1}", "{}"), ("registrations", "2", "1")],
+        &[("closing", "{2}", "{}"), ("registrations", "1", "0")],
+        &[("closing", "{3}", "{}"), ("registrations", "1", "0")],
+        &[("closing", "{4}", "{}"), ("registrations", "1", "0")],
       ],
     ),
     (
       "mutantStepStopLeavesChannel",
       "mutantStopLeavesChannel",
       &[
-        ("closing", "{1}", "{}"),
-        ("closing", "{2}", "{}"),
-        ("enabled", "[(3, Write)]", "[]"),
-        ("enabled", "[(4, Read)]", "[]"),
-        ("open", "{1}", "{}"),
-        ("open", "{2}", "{}"),
-        ("open", "{3}", "{}"),
-        ("open", "{4}", "{}"),
-        ("ran", "{}", "{1}"),
-        ("ran", "{}", "{2}"),
-        ("registrations", "1", "0"),
-        ("registrations", "2", "0"),
+        &[("closing", "{1}", "{}"), ("ran", "{}", "{1}"), ("registrations", "1", "0")],
+        &[("closing", "{1}", "{}"), ("registrations", "1", "0")],
+        &[("closing", "{2}", "{}"), ("open", "{1}", "{}"), ("ran", "{}", "{2}"), ("registrations", "2", "0")],
+        &[("closing", "{2}", "{}"), ("ran", "{}", "{2}"), ("registrations", "1", "0")],
+        &[("closing", "{2}", "{}"), ("registrations", "1", "0")],
+        &[("enabled", "[(3, Write)]", "[]"), ("open", "{3}", "{}"), ("registrations", "1", "0")],
+        &[("enabled", "[(4, Read)]", "[]"), ("open", "{4}", "{}"), ("registrations", "1", "0")],
+        &[("open", "{1}", "{}"), ("registrations", "1", "0")],
+        &[("open", "{2}", "{}"), ("registrations", "1", "0")],
+        &[("open", "{3}", "{}"), ("registrations", "1", "0")],
+        &[("open", "{4}", "{}"), ("registrations", "1", "0")],
       ],
     ),
-  ] {
+  ];
+  for (step, mutant, found) in broken {
     let (_, differences) = replay(step, mode);
-    assert_eq!(differences, differences_after(mutant, found), "{step}: where the handler leaves the model");
+    let expected: Differences = found.iter().flat_map(|found| differences_after(mutant, found)).collect();
+    assert_eq!(differences, expected, "{step}: where the handler leaves the model");
   }
 }
 

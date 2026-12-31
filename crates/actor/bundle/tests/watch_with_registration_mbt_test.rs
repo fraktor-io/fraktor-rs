@@ -359,10 +359,10 @@ fn a_second_watch_rejects_each_mutant_of_its_comparison() {
     ("mutantStepRefusesTheSameObject", "mutantRefusesTheSameObject"),
   ] {
     let (_, differences) = replay(step);
-    let found: Vec<_> = differences
-      .iter()
-      .map(|(action, fields)| (action.as_str(), fields.iter().map(|(field, ..)| *field).collect::<BTreeSet<_>>()))
-      .collect();
-    assert_eq!(found, [(mutant, BTreeSet::from(["failures"]))], "`{mutant}` differs in the failures it does not match");
+    assert!(!differences.is_empty(), "no walk leaves `{mutant}`");
+    for (action, fields) in &differences {
+      let fields: Vec<_> = fields.iter().map(|(field, ..)| *field).collect();
+      assert_eq!((action.as_str(), &fields[..]), (mutant, &["failures"][..]), "the failures it does not match differ");
+    }
   }
 }

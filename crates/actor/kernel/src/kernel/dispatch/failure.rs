@@ -122,6 +122,12 @@ impl Failure {
     }
   }
 
+  /// Takes the next value of the user that the failure holds: its cause, and then the ones of the
+  /// restarts that led to it. The drop of each may panic, so no two go in one run of the catcher.
+  pub(crate) fn take_cause(&mut self) -> Option<ErrorCause> {
+    self.cause_payload.take().or_else(|| self.restart_cause.as_mut()?.1.take_cause())
+  }
+
   /// Returns the message that a supervisor logs: the one of the cause of an
   /// initialization failure that has a cause (`FaultHandling.scala:406-413`).
   pub(crate) fn log_message(&self) -> Option<&str> {

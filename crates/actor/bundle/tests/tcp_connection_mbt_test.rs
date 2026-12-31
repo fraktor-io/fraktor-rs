@@ -820,69 +820,97 @@ fn assert_matches_the_model(mode: ReplayMode) {
   assert_eq!(taken, actions.map(str::to_owned).into(), "each action is taken");
 }
 
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
 /// The extension leaves each broken model at the broken step and nowhere else. The first value is the one of
 /// the model.
 fn assert_rejects_each_broken_model(mode: ReplayMode) {
-  for (mutant, found) in [
+  let broken: [(&str, Ways<'_>); 7] = [
     (
       "mutantAckEarly",
       &[
-        ("told", "1 -> Handler1: Acked(1)", ""),
-        ("told", "1 -> Writer: Acked(1)", ""),
-        ("told", "2 -> Handler2: Acked(1)", ""),
-        ("told", "2 -> Writer: Acked(1)", ""),
-      ][..],
+        &[("told", "1 -> Handler1: Acked(1)", "")],
+        &[("told", "1 -> Writer: Acked(1)", "")],
+        &[("told", "2 -> Handler2: Acked(1)", "")],
+        &[("told", "2 -> Writer: Acked(1)", "")],
+      ],
     ),
-    ("mutantHideRefusal", &[("told", "", "1 -> Writer: WriteFailed"), ("told", "", "2 -> Writer: WriteFailed")]),
+    ("mutantHideRefusal", &[&[("told", "", "1 -> Writer: WriteFailed")], &[("told", "", "2 -> Writer: WriteFailed")]]),
     (
       "mutantForgetSuspension",
       &[
-        ("sent", "0, 5", "0, 4"),
-        ("sent", "3, 0", "2, 0"),
-        ("told", "", "1 -> Writer: WriteFailed"),
-        ("told", "", "2 -> Writer: WriteFailed"),
+        &[("sent", "0, 5", "0, 4"), ("told", "", "2 -> Writer: WriteFailed")],
+        &[("sent", "3, 0", "2, 0"), ("told", "", "1 -> Writer: WriteFailed")],
       ],
     ),
     (
       "mutantCloseCutsWrite",
       &[
-        ("connections", "closed, closing", "closed, open"),
-        ("connections", "closing, closed", "open, closed"),
-        ("connections", "closing, closing", "closing, open"),
-        ("connections", "closing, connecting", "open, connecting"),
-        ("connections", "closing, open", "open, open"),
-        ("connections", "closing, unused", "open, unused"),
-        ("connections", "open, closing", "open, open"),
-        ("reading", "false, false", "false, true"),
-        ("reading", "false, false", "true, false"),
-        ("reading", "false, true", "true, true"),
-        ("reading", "true, false", "true, true"),
-        ("writing", "false, false", "false, true"),
-        ("writing", "false, false", "true, false"),
+        &[
+          ("connections", "closed, closing", "closed, open"),
+          ("reading", "false, false", "false, true"),
+          ("writing", "false, false", "false, true"),
+        ],
+        &[
+          ("connections", "closing, closed", "open, closed"),
+          ("reading", "false, false", "true, false"),
+          ("writing", "false, false", "true, false"),
+        ],
+        &[
+          ("connections", "closing, closing", "closing, open"),
+          ("reading", "false, false", "false, true"),
+          ("writing", "false, false", "false, true"),
+        ],
+        &[
+          ("connections", "closing, connecting", "open, connecting"),
+          ("reading", "false, false", "true, false"),
+          ("writing", "false, false", "true, false"),
+        ],
+        &[
+          ("connections", "closing, open", "open, open"),
+          ("reading", "false, true", "true, true"),
+          ("writing", "false, false", "true, false"),
+        ],
+        &[
+          ("connections", "closing, unused", "open, unused"),
+          ("reading", "false, false", "true, false"),
+          ("writing", "false, false", "true, false"),
+        ],
+        &[
+          ("connections", "open, closing", "open, open"),
+          ("reading", "true, false", "true, true"),
+          ("writing", "false, false", "false, true"),
+        ],
       ],
     ),
     (
       "mutantExceedCapacity",
       &[
-        ("connections", "closing, connecting", "closing, unused"),
-        ("connections", "connecting, connecting", "connecting, unused"),
-        ("connections", "connecting, unused", "unused, unused"),
-        ("connections", "open, connecting", "open, unused"),
-        ("told", "", "-1 -> Commander: ConnectFailed"),
+        &[("connections", "closing, connecting", "closing, unused"), ("told", "", "-1 -> Commander: ConnectFailed")],
+        &[
+          ("connections", "connecting, connecting", "connecting, unused"),
+          ("told", "", "-1 -> Commander: ConnectFailed"),
+        ],
+        &[("connections", "connecting, unused", "unused, unused"), ("told", "", "-1 -> Commander: ConnectFailed")],
+        &[("connections", "open, connecting", "open, unused"), ("told", "", "-1 -> Commander: ConnectFailed")],
       ],
     ),
-    ("mutantUnboundEarly", &[("told", "0 -> Commander: Unbound", "")]),
+    ("mutantUnboundEarly", &[&[("told", "0 -> Commander: Unbound", "")]]),
     (
       "mutantWriterUnheard",
       &[
-        ("told", "1 -> Handler1: ErrorClosed", "1 -> Handler1: ErrorClosed, 1 -> Writer: ErrorClosed"),
-        ("told", "2 -> Handler2: ErrorClosed", "2 -> Handler2: ErrorClosed, 2 -> Writer: ErrorClosed"),
+        &[("told", "1 -> Handler1: ErrorClosed", "1 -> Handler1: ErrorClosed, 1 -> Writer: ErrorClosed")],
+        &[("told", "2 -> Handler2: ErrorClosed", "2 -> Handler2: ErrorClosed, 2 -> Writer: ErrorClosed")],
       ],
     ),
-  ] {
+  ];
+  for (mutant, found) in broken {
     let step = mutant.replacen("mutant", "mutantStep", 1);
     let (_, differences) = replay(&step, mode);
-    assert_eq!(differences, differences_after(mutant, found), "{step}: where the extension leaves the model");
+    let expected: Differences = found.iter().flat_map(|found| differences_after(mutant, found)).collect();
+    assert_eq!(differences, expected, "{step}: where the extension leaves the model");
   }
 }
 

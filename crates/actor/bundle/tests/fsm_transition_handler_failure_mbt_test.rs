@@ -534,27 +534,34 @@ fn assert_matches_the_model(mode: ReplayMode) {
   assert_eq!(differences, Differences::new(), "the machine follows the model");
 }
 
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
 /// Each broken action parts from the machine at its own step, in the fields that it breaks.
 fn assert_rejects_each_mutant(mode: ReplayMode) {
   let started = "[FirstHeard { from: A, to: A }, Refused]";
   let went_on = "[FirstHeard { from: A, to: A }, Refused, LaterHeard { from: A, to: A }]";
-  for (name, found) in [
-    ("MoveIsMade", &[("at", "A", "B"), ("at", "B", "A")][..]),
-    ("TimeoutStarts", &[("hasTimeout", "true", "false")]),
-    ("FailureIsHidden", &[("cause", "Nothing", "Refusal")]),
+  let broken: [(&str, Ways<'_>); 4] = [
+    ("MoveIsMade", &[&[("at", "A", "B")], &[("at", "B", "A")]]),
+    ("TimeoutStarts", &[&[("hasTimeout", "true", "false")]]),
+    ("FailureIsHidden", &[&[("cause", "Nothing", "Refusal")]]),
     (
       "InitializeGoesOn",
-      &[
+      &[&[
         ("phase", "Running", "Ended"),
         ("at", "A", "Nowhere"),
         ("hasTimeout", "true", "false"),
         ("effects", went_on, started),
         ("cause", "Nothing", "FailedStart"),
-      ],
+      ]],
     ),
-  ] {
+  ];
+  for (name, found) in broken {
     let (_, differences) = replay(&format!("mutantStep{name}"), mode);
-    assert_eq!(differences, differences_after(&format!("mutant{name}"), found), "{name}");
+    let expected: Differences =
+      found.iter().flat_map(|found| differences_after(&format!("mutant{name}"), found)).collect();
+    assert_eq!(differences, expected, "{name}");
   }
 
   for (name, effect, only_in_the_model) in
@@ -562,9 +569,12 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
   {
     let (_, differences) = replay(&format!("mutantStep{name}"), mode);
     let action = format!("mutant{name}");
-    assert_eq!(differences.keys().collect::<Vec<_>>(), [&action], "{name}: the action that parts from the machine");
-    for (field, model, machine) in &differences[&action] {
-      assert_eq!(*field, "effects", "{name}: {model} in the model and {machine} in the machine");
+    assert!(!differences.is_empty(), "{name}: no walk parts from the machine");
+    for (parting, fields) in &differences {
+      assert_eq!(*parting, action, "{name}: the action that parts from the machine");
+      let [("effects", model, machine)] = fields.iter().collect::<Vec<_>>()[..] else {
+        panic!("{name}: the effects alone differ, not {fields:?}");
+      };
       assert_eq!(model.contains(effect), only_in_the_model, "{name}: `{effect}` in the model's {model}");
       assert_eq!(machine.contains(effect), !only_in_the_model, "{name}: `{effect}` in the machine's {machine}");
       assert!(machine.ends_with("Refused]"), "{name}: nothing follows the refusal in {machine}");

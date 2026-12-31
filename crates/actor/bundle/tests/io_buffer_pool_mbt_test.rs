@@ -358,48 +358,48 @@ fn assert_matches_the_model(mode: ReplayMode) {
   assert_eq!(UNDER_LOCK.get(), 0, "no buffer is allocated or freed under the lock of the pool");
 }
 
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
 /// The pool leaves each broken model at the broken step and nowhere else. The first value is the one of
 /// the model.
 fn assert_rejects_each_broken_model(mode: ReplayMode) {
-  for (step, mutant, found) in [
+  let broken: [(&str, &str, Ways<'_>); 4] = [
     (
       "mutantStepCacheWhenFull",
       "mutantCacheWhenFull",
       &[
-        ("freed", "0", "1"),
-        ("freed", "1", "2"),
-        ("freed", "3", "4"),
-        ("idle", "1", "0"),
-        ("idle", "2", "1"),
-        ("idle", "3", "2"),
-        ("outcome", "Cached(1)", "Dropped(1)"),
-        ("outcome", "Cached(2)", "Dropped(2)"),
-        ("outcome", "Cached(3)", "Dropped(3)"),
-        ("outcome", "Cached(4)", "Dropped(4)"),
-      ][..],
+        &[("freed", "0", "1"), ("idle", "1", "0"), ("outcome", "Cached(1)", "Dropped(1)")],
+        &[("freed", "0", "1"), ("idle", "2", "1"), ("outcome", "Cached(1)", "Dropped(1)")],
+        &[("freed", "0", "1"), ("idle", "2", "1"), ("outcome", "Cached(2)", "Dropped(2)")],
+        &[("freed", "0", "1"), ("idle", "3", "2"), ("outcome", "Cached(3)", "Dropped(3)")],
+        &[("freed", "1", "2"), ("idle", "1", "0"), ("outcome", "Cached(2)", "Dropped(2)")],
+        &[("freed", "1", "2"), ("idle", "2", "1"), ("outcome", "Cached(3)", "Dropped(3)")],
+        &[("freed", "3", "4"), ("idle", "1", "0"), ("outcome", "Cached(4)", "Dropped(4)")],
+      ],
     ),
     (
       "mutantStepCacheAfterShutdown",
       "mutantCacheAfterShutdown",
       &[
-        ("freed", "0", "1"),
-        ("freed", "1", "2"),
-        ("freed", "2", "3"),
-        ("idle", "1", "0"),
-        ("outcome", "Cached(1)", "Dropped(1)"),
-        ("outcome", "Cached(2)", "Dropped(2)"),
-        ("outcome", "Cached(3)", "Dropped(3)"),
+        &[("freed", "0", "1"), ("idle", "1", "0"), ("outcome", "Cached(1)", "Dropped(1)")],
+        &[("freed", "0", "1"), ("idle", "1", "0"), ("outcome", "Cached(2)", "Dropped(2)")],
+        &[("freed", "1", "2"), ("idle", "1", "0"), ("outcome", "Cached(2)", "Dropped(2)")],
+        &[("freed", "2", "3"), ("idle", "1", "0"), ("outcome", "Cached(3)", "Dropped(3)")],
       ],
     ),
-    ("mutantStepFailureKeepsLease", "mutantFailureKeepsLease", &[("checkedOut", "1", "0")]),
+    ("mutantStepFailureKeepsLease", "mutantFailureKeepsLease", &[&[("checkedOut", "1", "0")]]),
     (
       "mutantStepReuseOldest",
       "mutantReuseOldest",
-      &[("outcome", "Reused(1)", "Reused(2)"), ("outcome", "Reused(2)", "Reused(1)")],
+      &[&[("outcome", "Reused(1)", "Reused(2)")], &[("outcome", "Reused(2)", "Reused(1)")]],
     ),
-  ] {
+  ];
+  for (step, mutant, found) in broken {
     let (_, differences) = replay(step, mode);
-    assert_eq!(differences, differences_after(mutant, found), "{step}: where the pool leaves the model");
+    let expected: Differences = found.iter().flat_map(|found| differences_after(mutant, found)).collect();
+    assert_eq!(differences, expected, "{step}: where the pool leaves the model");
   }
 }
 

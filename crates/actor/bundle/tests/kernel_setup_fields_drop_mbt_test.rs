@@ -283,36 +283,38 @@ fn matches_the_spec(mode: ReplayMode) {
 
 type ExpectedDiff = (&'static str, &'static str, &'static str);
 
-/// A broken model, what it picks at its broken action, and the fields that differ there.
-type Mutant = (&'static str, &'static [&'static str], &'static [ExpectedDiff]);
+/// A broken model, what it picks at its broken action, and for each way in which its walks leave
+/// the model all the fields that differ there.
+type Mutant = (&'static str, &'static [&'static str], &'static [&'static [ExpectedDiff]]);
 
 const MUTANTS: [Mutant; 5] = [
-  ("SecondPanicAborts", &ENDS, &[("othersRun", "false", "true")]),
-  ("PanicLeavesRest", &ENDS, &[("dropped", "{1}", "{1, 2}")]),
+  ("SecondPanicAborts", &ENDS, &[&[("othersRun", "false", "true")]]),
+  ("PanicLeavesRest", &ENDS, &[&[("dropped", "{1}", "{1, 2}")]]),
   (
     "ReplacedPanicEscapes",
     &REPLACING,
     &[
-      ("phase", "Unused", "Building"),
-      ("dropped", "{1, 2}", "{1}"),
-      ("dropped", "{1, 2}", "{2}"),
-      ("dropped", "{1, 2, 3}", "{1}"),
-      ("dropped", "{1, 2, 3}", "{2}"),
-      ("dropped", "{1, 2, 3}", "{3}"),
-      ("dropped", "{1, 2, 3, 4}", "{2}"),
-      ("dropped", "{1, 2, 3, 4}", "{3}"),
-      ("callerPanics", "1", "0"),
+      // The replaced value was the only one, so nothing is left to drop with the setup.
+      &[("phase", "Unused", "Building"), ("callerPanics", "1", "0")],
+      &[("phase", "Unused", "Building"), ("dropped", "{1, 2}", "{1}"), ("callerPanics", "1", "0")],
+      &[("phase", "Unused", "Building"), ("dropped", "{1, 2}", "{2}"), ("callerPanics", "1", "0")],
+      &[("phase", "Unused", "Building"), ("dropped", "{1, 2, 3}", "{1}"), ("callerPanics", "1", "0")],
+      &[("phase", "Unused", "Building"), ("dropped", "{1, 2, 3}", "{2}"), ("callerPanics", "1", "0")],
+      &[("phase", "Unused", "Building"), ("dropped", "{1, 2, 3}", "{3}"), ("callerPanics", "1", "0")],
+      &[("phase", "Unused", "Building"), ("dropped", "{1, 2, 3, 4}", "{2}"), ("callerPanics", "1", "0")],
+      &[("phase", "Unused", "Building"), ("dropped", "{1, 2, 3, 4}", "{3}"), ("callerPanics", "1", "0")],
     ],
   ),
-  ("ReplacedPairAborts", &["ListLoggers", "RegisterExecutor"], &[("othersRun", "false", "true")]),
-  ("DropHidesOwnPanic", &KINDS, &[("callerPanics", "1", "0"), ("ownPanics", "0", "1")]),
+  ("ReplacedPairAborts", &["ListLoggers", "RegisterExecutor"], &[&[("othersRun", "false", "true")]]),
+  ("DropHidesOwnPanic", &KINDS, &[&[("callerPanics", "1", "0"), ("ownPanics", "0", "1")]]),
 ];
 
 fn rejects_each_mutant(mode: ReplayMode) {
   for (mutant, picks, expected) in MUTANTS {
     let action = format!("mutant{mutant}");
     let (differences, taken) = replay(mode, &format!("mutantStep{mutant}"), WALKS_OF_MUTANT);
-    assert_eq!(differences, differences_after(&action, expected), "walks with {action}");
+    let expected: Differences = expected.iter().flat_map(|found| differences_after(&action, found)).collect();
+    assert_eq!(differences, expected, "walks with {action}");
     let broken: Taken = taken.into_iter().filter(|taken| taken.starts_with(&action)).collect();
     assert_eq!(broken, each(&action, picks), "what the walks pick for {action}");
   }
