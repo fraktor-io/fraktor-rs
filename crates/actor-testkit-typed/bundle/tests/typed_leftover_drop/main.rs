@@ -23,8 +23,10 @@
 //!
 //! `replay` compares the same actor with `typed_leftover_drop_boundary.qnt`, and beside it the
 //! actors of the typed kernel that keep messages of the user (`owners`). `test_kit` checks what a
-//! `BehaviorTestKit` leaves behind (#3948).
+//! `BehaviorTestKit` leaves behind (#3948), and `expected_effect` the effect that it takes out for an
+//! assertion (#3993).
 
+mod expected_effect;
 mod owners;
 mod replay;
 mod replay_trail;

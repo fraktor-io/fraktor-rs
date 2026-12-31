@@ -24,7 +24,10 @@ use std::{
   sync::Arc,
 };
 
-use fraktor_actor_kernel::kernel::actor::{setup::ActorSystemSetup, supervision::ActorError};
+use fraktor_actor_kernel::kernel::{
+  actor::{setup::ActorSystemSetup, supervision::ActorError},
+  drop_one_by_one::DropOneByOne,
+};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Signal},
@@ -290,7 +293,8 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   /// Takes the oldest recorded effect and asserts that it is `expected`.
   ///
   /// Mirrors `BehaviorTestKit.expectEffect`: with no effect recorded, only
-  /// [`Effect::NoEffects`] is expected.
+  /// [`Effect::NoEffects`] is expected. The effect is dropped before the call
+  /// ends, and a panic of that drop stays inside.
   ///
   /// # Panics
   ///
@@ -299,8 +303,9 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   where
     T: PartialEq + Debug,
   {
-    match self.context.poll_effect() {
-      | Some(effect) => assert!(*expected == effect, "expected: {expected:?} but found {effect:?}"),
+    let taken = DropOneByOne(self.context.poll_effect());
+    match &*taken {
+      | Some(effect) => assert!(expected == effect, "expected: {expected:?} but found {effect:?}"),
       | None => assert!(*expected == Effect::NoEffects, "expected: {expected:?} but no effects were recorded"),
     }
   }
@@ -310,7 +315,8 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   ///
   /// Mirrors `BehaviorTestKit.expectEffectPF` and, since an effect's variant
   /// is not a type of its own in Rust, `expectEffectType`: `matcher` returns
-  /// `None` for an effect it does not match.
+  /// `None` for an effect it does not match. The effect is dropped before the
+  /// call ends, and a panic of that drop stays inside.
   ///
   /// # Panics
   ///
@@ -319,8 +325,9 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   where
     T: Debug,
   {
-    let effect = self.context.poll_effect().unwrap_or(Effect::NoEffects);
-    match matcher(&effect) {
+    let taken = DropOneByOne(self.context.poll_effect());
+    let effect = taken.as_ref().unwrap_or(&Effect::NoEffects);
+    match matcher(effect) {
       | Some(result) => result,
       | None => panic!("expected matching effect but got: {effect:?}"),
     }
