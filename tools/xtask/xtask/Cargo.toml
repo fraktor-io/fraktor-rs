@@ -77,3 +77,6 @@ quint-connect = "=0.1.2"
 [[test]]
 name = "coverage_mbt"
 harness = false
+
+[lints]
+workspace = true

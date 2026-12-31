@@ -89,9 +89,9 @@ def run(name, old, new):
     lean = os.path.join(root, SRC_DIR)
     judge = os.path.join(work, "syn-check", "judge")
     shutil.rmtree(os.path.join(judge, "target"), ignore_errors=True)
-    # The copied judge has no workspace above it.
+    # The copied judge has no workspace above it, and its manifest inherits the lints of one.
     with open(os.path.join(judge, "Cargo.toml"), "a") as f:
-        f.write("\n[workspace]\n")
+        f.write("\n[workspace]\n\n[workspace.lints]\n")
     ex = subprocess.run(["bash", "extract.sh"], cwd=lean, capture_output=True, text=True)
     if ex.returncode != 0:
         return f"EXTRACT-FAILED\n{ex.stdout[-2000:]}"

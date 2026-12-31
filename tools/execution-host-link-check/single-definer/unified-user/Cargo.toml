@@ -15,3 +15,6 @@ link-check-middle = { path = "../middle" }
 [[bin]]
 name = "example1"
 path = "../../user/src/bin/example1.rs"
+
+[lints]
+workspace = true

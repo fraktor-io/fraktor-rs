@@ -36,3 +36,6 @@ required-features = ["own-host"]
 name = "embedded"
 path = "../../user/src/bin/embedded.rs"
 required-features = ["embedded"]
+
+[lints]
+workspace = true

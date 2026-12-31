@@ -11,3 +11,6 @@ license = "Apache-2.0"
 [dependencies]
 lean-layer1-domain = { path = "../lean-layer1-domain" }
 sha2 = "0.10"
+
+[lints]
+workspace = true

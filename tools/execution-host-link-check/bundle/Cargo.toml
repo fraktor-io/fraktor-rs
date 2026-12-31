@@ -28,3 +28,6 @@ adaptor-on-port-v0-99-0 = ["fraktor-actor-adaptor-std?/port-v0-99-0"]
 fraktor-actor-kernel = { path = "../kernel" }
 fraktor-actor-port = { path = "../../../crates/actor/port" }
 fraktor-actor-adaptor-std = { path = "../adaptor-std", optional = true }
+
+[lints]
+workspace = true

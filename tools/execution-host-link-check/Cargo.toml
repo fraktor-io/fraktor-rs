@@ -10,3 +10,9 @@
 [workspace]
 members = ["kernel", "adaptor-std", "bundle", "user", "port-v0-99-0"]
 resolver = "2"
+
+[workspace.lints.rust]
+unused_crate_dependencies = "deny"
+
+[workspace.lints.cargo]
+unused_dependencies = "deny"

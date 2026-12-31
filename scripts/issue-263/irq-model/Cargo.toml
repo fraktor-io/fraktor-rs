@@ -12,3 +12,9 @@ path = "irq_model_test.rs"
 
 [dev-dependencies]
 critical-section = { version = "1.2", features = ["restore-state-bool"] }
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

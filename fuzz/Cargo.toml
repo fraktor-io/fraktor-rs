@@ -69,3 +69,9 @@ path = "fuzz_targets/stream_inflate.rs"
 test = false
 doc = false
 bench = false
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

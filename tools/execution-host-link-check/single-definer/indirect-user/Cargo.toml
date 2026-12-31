@@ -19,3 +19,6 @@ fraktor-actor-kernel = { path = "../../kernel" }
 [[bin]]
 name = "example1"
 path = "../../user/src/bin/example1.rs"
+
+[lints]
+workspace = true

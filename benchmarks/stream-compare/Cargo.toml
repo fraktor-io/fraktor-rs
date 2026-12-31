@@ -37,3 +37,9 @@ bench = false
 
 [profile.bench]
 debug = "line-tables-only"
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

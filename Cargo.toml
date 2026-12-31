@@ -133,6 +133,15 @@ fraktor-testkit-typed = { version = "0.3.0", path = "crates/actor-testkit-typed/
 [workspace.lints.rust]
 dropping_copy_types = "deny"
 missing_docs = "deny"
+# Cargo turns this lint into `cargo::unused_dependencies`, whose level is set below. A Cargo older than 1.100 has no such
+# lint and reports this one for each target instead.
+unused_crate_dependencies = "deny"
+
+# Cargo reports it only when it builds every library and binary target of a package: `cargo check -p <crate>` does, and
+# `cargo check -p <crate> --lib --tests` does not. It never checks `[dev-dependencies]`, and says nothing about a
+# dependency that another dependency of the package also brings in.
+[workspace.lints.cargo]
+unused_dependencies = "deny"
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"

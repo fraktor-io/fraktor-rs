@@ -4,3 +4,9 @@
 [workspace]
 members = ["user"]
 resolver = "2"
+
+[workspace.lints.rust]
+unused_crate_dependencies = "deny"
+
+[workspace.lints.cargo]
+unused_dependencies = "deny"

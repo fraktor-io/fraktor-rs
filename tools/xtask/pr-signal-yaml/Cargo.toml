@@ -13,3 +13,6 @@ signal-policy-domain = { path = "../signal-policy-domain" }
 
 [dev-dependencies]
 serde_json = "1"
+
+[lints]
+workspace = true

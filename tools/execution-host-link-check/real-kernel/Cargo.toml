@@ -23,3 +23,9 @@ fraktor-actor-port = { path = "../../../crates/actor/port" }
 [[bin]]
 name = "start"
 path = "src/bin/start.rs"
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

@@ -191,3 +191,12 @@ wasm32-check-domain = { path = "wasm32-check-domain" }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"
+
+[workspace.lints.rust]
+unused_crate_dependencies = "deny"
+
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+
+[lints]
+workspace = true
