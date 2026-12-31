@@ -158,11 +158,11 @@ fn each_registered_replay_is_checked_on_the_cached_shard_that_runs_it() {
 /// they build too. The actor crates take too long for one shard, so their adaptors and typed crates
 /// have a group each, and the coordination crates run with the actor crates. The suites with a
 /// manifest of their own choose a group. Of the packages outside `crates/`, the examples run with
-/// the edge crates, and `tools/stream-kernel-host-tests` runs with the stream crates.
+/// the edge crates, and `tools/fraktor-testkit-stream-kernel-host` runs with the stream crates.
 #[test]
 fn a_suite_names_the_group_of_its_crate() {
   let mut groups = BTreeMap::from(
-    [("fraktor-examples", "edge"), ("stream-kernel-host-tests", "stream")]
+    [("fraktor-examples", "edge"), ("fraktor-testkit-stream-kernel-host", "stream")]
       .map(|(package, group)| (package.to_owned(), group.to_owned())),
   );
   for group in fs::read_dir(Path::new(ROOT).join("crates")).unwrap().map(|entry| entry.unwrap().path()) {

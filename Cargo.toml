@@ -56,7 +56,7 @@ members = [
     "examples",
     "tools/fraktor-testkit-itf",
     "tools/fraktor-testkit-pbt",
-    "tools/stream-kernel-host-tests",
+    "tools/fraktor-testkit-stream-kernel-host",
 ]
 resolver = "2"
 

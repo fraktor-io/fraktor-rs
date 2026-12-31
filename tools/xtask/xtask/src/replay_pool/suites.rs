@@ -142,7 +142,7 @@ pub(super) const SUITES: &[Suite] = &[
     shards: Shards::One(4),
     group:  Group::Stream,
     step:   "Stream kernel host MBT",
-    args:   &["-p", "stream-kernel-host-tests", "--test", "clone_host_mbt_test"],
+    args:   &["-p", "fraktor-testkit-stream-kernel-host", "--test", "clone_host_mbt_test"],
     filter: None,
   },
   Suite {

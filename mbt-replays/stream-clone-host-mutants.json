@@ -1,11 +1,11 @@
 {
   "spec": "crates/stream/kernel/specs/boundary/clone_host_boundary.qnt",
-  "source": "tools/stream-kernel-host-tests/tests/clone_host_mbt_test.rs",
+  "source": "tools/fraktor-testkit-stream-kernel-host/tests/clone_host_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
   "mode": "quint-connect",
-  "package": "stream-kernel-host-tests",
+  "package": "fraktor-testkit-stream-kernel-host",
   "target": "clone_host_mbt_test",
   "job": "quint",
   "step": "Stream kernel host MBT",

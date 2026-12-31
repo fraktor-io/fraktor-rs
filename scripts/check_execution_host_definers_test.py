@@ -38,9 +38,9 @@ COPIED_PACKAGES = (
     "examples",
     "tools/fraktor-testkit-itf",
     "tools/fraktor-testkit-pbt",
+    "tools/fraktor-testkit-stream-kernel-host",
     "tools/kernel-test-host",
     "tools/kernel-source-tests",
-    "tools/stream-kernel-host-tests",
 )
 
 
