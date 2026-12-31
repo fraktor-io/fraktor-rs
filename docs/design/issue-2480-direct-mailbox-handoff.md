@@ -261,6 +261,12 @@ sequentially **under `failure_catcher`** with nested `settle_unwind`, so that:
     `child_ended_under(&parent, head)` (freeing the child name) **before** `drop(cell)`.
     Reverse that order so `drop(cell)` (dropping `Props`) finishes before the name can be
     reused. Audit `abort_unstarted_child` (`executor_value.rs:2934`) for the same ordering.
+  - The creation of a router (`try_spawn_router`) must not free the name in front of that
+    abort. It drops its own copy of `Props` before it installs the head, and hands the abort a
+    name that the parent has only reserved. The abort sends the parent `Supervise` after the
+    name is free: the parent takes a child whose name is reserved for its own
+    (`dungeon/Children.scala:169-179`), and Pekko's parent reports an unregistered child here
+    (`ActorCell.scala:712-727`).
 - **Nothing later reads the five fields.** `tell_watchers_we_died`, `unwatch_watched_actors`,
   `flush_deferred_replies`, and `handle_invoke_failure` use only watch state, replies, and
   actor references (read). `Props` is read only at creation and restart (read). The cell

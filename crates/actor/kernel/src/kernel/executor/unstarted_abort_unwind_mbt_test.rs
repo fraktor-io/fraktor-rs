@@ -178,7 +178,7 @@ impl Abort {
     let (system, target, way) = (Arc::clone(&self.fixture.executor), self.target.clone(), self.way);
     self.thread = Some(thread::spawn(move || {
       let outcome = catch_unwind(AssertUnwindSafe(|| match way {
-        | Way::RefusedHead => system.abort_rejected_router_head(&target, None),
+        | Way::RefusedHead => system.abort_rejected_router_head(&target, None, None),
         | Way::UnstartedChild => system.abort_unstarted_child(&target),
       }));
       match outcome {

@@ -82,19 +82,21 @@ pub(crate) enum SpawnOrigin {
   AttachExplicit,
 }
 
-/// An actor about to be created: the name reserved for it, its recipe after the
-/// deployment for its path, and the mailbox the verification of the recipe
-/// chose for it.
+/// An actor about to be created: its recipe after the deployment for its path, the
+/// mailbox the verification of the recipe chose for it, and the name reserved for it.
+///
+/// The name comes last, so that it is free only when the recipe is gone (#2480).
 pub(super) struct Draft {
-  pub(super) name: ReservedName,
   pub(super) props: Props,
   pub(super) mailbox: MailboxPlan,
+  pub(super) name: ReservedName,
 }
 
 /// An actor that is ready to be installed: its mailbox is built, and only its
 /// creator knows it.
+///
+/// The name comes last, as in a [`Draft`].
 pub(super) struct NewActor {
-  name: ReservedName,
   self_ref: ActorRef,
   kind: ActorRefKind,
   props: Props,
@@ -107,6 +109,7 @@ pub(super) struct NewActor {
   /// The handle of the test that wraps the actor.
   #[cfg(feature = "test-support")]
   handle: Option<ActorHandle>,
+  name: ReservedName,
 }
 
 impl NewActor {
@@ -128,11 +131,6 @@ impl NewActor {
       #[cfg(feature = "test-support")]
       handle: None,
     }
-  }
-
-  /// Returns the reference of the actor.
-  pub(super) fn self_ref(&self) -> &ActorRef {
-    &self.self_ref
   }
 
   /// Gives the head of a pool what its parent creates the first routees from.
@@ -675,7 +673,7 @@ impl SharedTables {
       return Err(ActorSpawnError::Terminating.into());
     }
     if let Err(error) = Self::start_installed_actor(&mailbox) {
-      self.abort_rejected_router_head(&self_ref, Some(&parent));
+      self.abort_rejected_router_head(&self_ref, Some(&parent), None);
       return Err(error);
     }
     Ok(self_ref)

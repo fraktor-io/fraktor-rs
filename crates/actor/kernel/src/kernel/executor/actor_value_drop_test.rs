@@ -15,13 +15,26 @@
 // This file has been modified from the Apache Pekko original.
 
 //! How long the recipe of an actor lives (#2480): a cell keeps it for a restart, whatever its
-//! hooks do.
+//! hooks do, and a router head that does not start has let it go before its name is free.
 
+use alloc::{
+  string::{String, ToString},
+  vec::Vec,
+};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use super::fatal_end_test::{executor_with as executor_without_catcher, CALLING_THREAD};
+use super::mailbox_close_unwind_test::PanickingDrains;
+use super::pooled_ticket_test::{executor_with, Counter, Handling, HeldPool};
 use super::*;
+use crate::kernel::actor::deploy::{DeployedRouter, GroupKind};
+use crate::kernel::actor::logging::{EventSink, LogEvent};
 use crate::kernel::actor::supervision::FailureCause;
+use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use crate::kernel::executor::children::ChildrenHub;
+use crate::kernel::routing::consistent_hashing::ConsistentHashMapping;
+use crate::kernel::routing::router_config::{CustomRouterConfig, GroupRouterConfig, PoolKind, RouterConfig};
+use crate::kernel::routing::{Resizer, Routee, Router};
 
 /// The code of the user that runs on what its cell has lent out.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,4 +151,268 @@ fn a_restart_after_a_panicked_hook_still_builds_the_actor_from_its_recipe() {
   let hooks = [Hook::PreStart, Hook::ChildTerminated, Hook::PreRestart, Hook::Recipe, Hook::PostRestart];
   let taken = hooks.map(|hook| (hook, messages_taken_after_a_panic_in(hook)));
   assert_eq!(taken, hooks.map(|hook| (hook, 1)), "the actor of the recipe takes the message");
+}
+
+const HEAD: &str = "head";
+const PINNED: &str = "pinned";
+
+/// The children that `parent` knows by their names.
+pub(super) fn children_of(parent: &ActorRef) -> Arc<ChildrenHub> {
+  Arc::clone(parent.children_hub().expect("the parent has its children"))
+}
+
+/// Whether the name of the head was still taken when its recipe went.
+type NameAtTheEnd = Arc<Mutex<Option<bool>>>;
+
+/// Something that only the recipe of a router head holds.
+struct Captured {
+  siblings: Arc<ChildrenHub>,
+  name_at_the_end: NameAtTheEnd,
+}
+
+impl Drop for Captured {
+  fn drop(&mut self) {
+    let (_, _, is_taken) = self.siblings.check_named_state(HEAD);
+    *self.name_at_the_end.lock().unwrap() = Some(is_taken);
+  }
+}
+
+/// A pool whose head alone holds `captured`: a routee that has started goes on with its
+/// parts of the recipe (`routing/RoutedActorCell.scala:114-130`).
+pub(super) fn pool_of(size: usize, captured: impl Send + Sync + 'static) -> RouterConfig {
+  let strategy = SupervisorStrategy::default_strategy().with_decider(move |_, _| {
+    let _kept = &captured;
+    Directive::Restart
+  });
+  RouterConfig::new(PoolKind::RoundRobin, size).with_supervisor_strategy(strategy)
+}
+
+struct FailingResizer;
+
+impl Resizer for FailingResizer {
+  fn is_time_for_resize(&self, _message_counter: u64) -> Result<bool, ActorError> {
+    Err(ActorError::message("the resizer fails (expected)"))
+  }
+
+  fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
+    Ok(0)
+  }
+}
+
+struct NoRouter(#[expect(dead_code, reason = "only its end is looked at")] Captured);
+
+impl CustomRouterConfig for NoRouter {
+  fn create_router(&self) -> Result<Router, ActorError> {
+    Err(ActorError::message("the configuration makes no router (expected)"))
+  }
+}
+
+/// Keeps the text of everything the system reports.
+struct Reports(Arc<Mutex<Vec<String>>>);
+
+impl EventSink for Reports {
+  fn publish(&self, event: &dyn LogEvent) {
+    self.0.lock().unwrap().extend(event.message().map(|text| text.to_string()));
+  }
+
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
+    self
+  }
+}
+
+/// A queue factory that fails, so the head gets no mailbox.
+struct NoQueues;
+
+impl MessageQueueFactory for NoQueues {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    _locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
+    panic!("the factory makes no queue (expected)");
+  }
+}
+
+/// The mailbox type whose queue panics when its mailbox closes.
+pub(super) const PANICKING_DRAIN: &str = "panicking-drain";
+
+/// A system on `pool` with the mailbox types of the tests, and a parent for a router. The parent
+/// runs on the thread that sends to it, so it takes `Supervise` within the abort of a router.
+pub(super) fn parent_of_a_router(pool: &HeldPool) -> (Arc<Executor>, ActorRef) {
+  let kinds = [(CALLING_THREAD, DispatcherKind::CallingThread), (PINNED, DispatcherKind::Pinned)];
+  let dispatchers = Dispatchers::new(kinds.map(|(id, kind)| DispatcherConfig { id: id.to_string(), kind }).into())
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
+  let locks = Arc::new(StdLockFactory);
+  let executor = executor_with("RefusedHead", &Arc::new(ChannelBoundary::new()), dispatchers, locks);
+  let mut settings = DispatchSettings::new();
+  let queues: [(&str, Arc<dyn MessageQueueFactory>); 2] =
+    [("no-queue", Arc::new(NoQueues)), (PANICKING_DRAIN, Arc::new(PanickingDrains))];
+  for (name, factory) in queues {
+    settings.set_mailbox_kind(name, MailboxKind::Custom(factory, MailboxSemantics::Unbounded));
+  }
+  executor.set_dispatch_settings(settings);
+  let parent = executor.try_spawn_user(Props::empty().with_dispatcher(CALLING_THREAD), Some("parent")).unwrap();
+  while pool.run_next() {}
+  (executor, parent)
+}
+
+/// The dispatcher offers a run twice (`dispatch/Dispatcher.scala:146-171`).
+fn refused_run() -> Vec<Handling> {
+  vec![Handling::Refuse, Handling::Refuse]
+}
+
+type Recipe = fn(Captured) -> Props;
+
+/// `makeChild` frees the name when `provider.actorOf` fails (`dungeon/Children.scala:321-337`),
+/// and the user can create another actor under it at once.
+#[test]
+fn the_recipe_of_a_refused_router_goes_before_its_name_is_free() {
+  let cases: [(&str, Recipe, Vec<Handling>); 6] = [
+    ("the first run of a head", |captured| Props::empty().with_router(pool_of(0, captured)), refused_run()),
+    ("the first run of a routee", |captured| Props::empty().with_router(pool_of(1, captured)), refused_run()),
+    (
+      "the resizer of a pool",
+      |captured| Props::empty().with_router(pool_of(0, captured).with_resizer(FailingResizer)),
+      vec![],
+    ),
+    (
+      "the queue of a head",
+      |captured| Props::empty().with_mailbox("no-queue").with_router(pool_of(0, captured)),
+      vec![],
+    ),
+    (
+      "the first run of the head of a group",
+      |captured| {
+        let recipe = Props::new(move || {
+          let _kept = &captured;
+          Counter(Arc::default())
+        });
+        recipe.with_group_router(GroupRouterConfig::new(GroupKind::RoundRobin, Vec::new()))
+      },
+      refused_run(),
+    ),
+    (
+      "the router of a custom configuration",
+      |captured| Props::empty().with_deployed_router(DeployedRouter::Custom(Arc::new(NoRouter(captured)))),
+      vec![],
+    ),
+  ];
+  let expected = cases.each_ref().map(|(what, ..)| (*what, Some(true)));
+  let seen = cases.map(|(what, recipe, tickets)| {
+    let pool = HeldPool::default();
+    let (executor, parent) = parent_of_a_router(&pool);
+    let name_at_the_end = NameAtTheEnd::default();
+    let props = recipe(Captured { siblings: children_of(&parent), name_at_the_end: Arc::clone(&name_at_the_end) });
+    pool.next.lock().unwrap().extend(tickets);
+
+    let refusal = executor.spawn_named_child(&parent, props, HEAD);
+
+    assert!(matches!(refusal, Err(ActorCreationError::Configuration(_))), "{what} fails: {refusal:?}");
+    assert!(executor.spawn_named_child(&parent, Props::empty(), HEAD).is_ok(), "{what} fails: the name is free");
+    let name_at_the_end = *name_at_the_end.lock().unwrap();
+    (what, name_at_the_end)
+  });
+  assert_eq!(seen, expected, "whether the name was still taken when the recipe went");
+}
+
+/// `RepointableActorRef.initialize` sends `Supervise` before `point` starts the head
+/// (`RepointableActorRef.scala:95-104`), and the parent takes it after the creation has failed
+/// and freed the name (`dungeon/Children.scala:321-337`). So it reports a child that it does not
+/// know (`ActorCell.scala:712-727`). A parent that took it before that would keep the head for
+/// its child, because the name is reserved (`dungeon/Children.scala:169-179`).
+#[test]
+fn the_parent_of_a_refused_router_reports_an_unregistered_child() {
+  let group = || Props::empty().with_group_router(GroupRouterConfig::new(GroupKind::RoundRobin, Vec::new()));
+  let pool_with = |config: RouterConfig| Props::empty().with_router(config);
+  let round_robin = |size| RouterConfig::new(PoolKind::RoundRobin, size);
+  let cases = [
+    ("the first run of a head", pool_with(round_robin(0)), refused_run()),
+    ("the first run of a routee", pool_with(round_robin(1)), refused_run()),
+    ("the resizer of a pool", pool_with(round_robin(0).with_resizer(FailingResizer)), vec![]),
+    ("the first run of the head of a group", group(), refused_run()),
+  ];
+  for (what, props, tickets) in cases {
+    let pool = HeldPool::default();
+    let (executor, parent) = parent_of_a_router(&pool);
+    let reported = Arc::new(Mutex::new(Vec::new()));
+    executor.set_event_sink(Arc::new(Reports(Arc::clone(&reported))));
+    pool.next.lock().unwrap().extend(tickets);
+
+    let refusal = executor.spawn_named_child(&parent, props, HEAD);
+
+    assert!(matches!(refusal, Err(ActorCreationError::Configuration(_))), "{what} fails: {refusal:?}");
+    let reported = reported.lock().unwrap();
+    let is_reported = reported.iter().any(|text| text.starts_with("received Supervise from unregistered child"));
+    assert!(is_reported, "{what} fails: {reported:?}");
+  }
+}
+
+/// The queue of a refused head may panic when its mailbox closes. The parent does not keep the
+/// name of the head for that.
+#[test]
+fn a_refused_router_head_whose_queue_panics_leaves_its_name_free() {
+  let pool = HeldPool::default();
+  let (executor, parent) = parent_of_a_router(&pool);
+  pool.next.lock().unwrap().extend(refused_run());
+  let config = RouterConfig::new(PoolKind::RoundRobin, 0);
+  let props = Props::empty().with_mailbox(PANICKING_DRAIN).with_router(config);
+
+  let created = catch_unwind(AssertUnwindSafe(|| executor.spawn_named_child(&parent, props, HEAD).map(drop)));
+
+  assert!(created.is_err(), "the panic of the queue goes on to the creator");
+  assert!(executor.spawn_named_child(&parent, Props::empty(), HEAD).is_ok(), "the name is free");
+}
+
+/// Panics when it goes, but not while a failed test unwinds.
+struct Volatile;
+
+impl Drop for Volatile {
+  fn drop(&mut self) {
+    assert!(thread::panicking(), "a part of the recipe panics (expected)");
+  }
+}
+
+/// Nobody but the creation holds the factory of a group, which makes no routee, or the hash
+/// mapping of a pool that does not hash. The creation lets go of them before the head starts, so
+/// a panic there leaves no head behind, and neither its name nor its own dispatcher.
+#[test]
+fn a_recipe_that_panics_at_its_end_leaves_nothing_of_its_router() {
+  let group = {
+    let volatile = Volatile;
+    let recipe = Props::new(move || {
+      let _kept = &volatile;
+      Counter(Arc::default())
+    });
+    let config = GroupRouterConfig::new(GroupKind::RoundRobin, Vec::new());
+    recipe.with_group_router(config.with_router_dispatcher(PINNED))
+  };
+  let pool_router = {
+    let volatile = Volatile;
+    let mapping = ConsistentHashMapping::new(move |_| {
+      let _kept = &volatile;
+      None
+    });
+    let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_hash_mapping(mapping);
+    Props::empty().with_router(config.with_router_dispatcher(PINNED))
+  };
+  for (what, props) in [("a group", group), ("a pool", pool_router)] {
+    let pool = HeldPool::default();
+    let (executor, parent) = parent_of_a_router(&pool);
+    let dispatchers = || {
+      let pools = executor.manual.pool().expect("the system has pools");
+      (0..64).filter(|slot| pools.dispatcher(*slot).is_some()).count()
+    };
+    let before = dispatchers();
+
+    let created = catch_unwind(AssertUnwindSafe(|| executor.spawn_named_child(&parent, props, HEAD).map(drop)));
+
+    assert!(created.is_err(), "{what}: the panic goes on to the creator");
+    assert_eq!(
+      (dispatchers(), pool.held()),
+      (before, 0),
+      "{what}: the dispatcher of the head is gone, and nothing runs"
+    );
+    assert!(executor.spawn_named_child(&parent, Props::empty(), HEAD).is_ok(), "{what}: the name is free");
+  }
 }

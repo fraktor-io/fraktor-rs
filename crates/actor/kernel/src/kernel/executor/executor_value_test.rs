@@ -11341,7 +11341,7 @@ fn abort_rejected_router_head_tracks_detached_routees_and_guards_active_count_on
   let routee_key = routee.key();
 
   // Leave the routee's pooled ticket unexecuted, then abort the rejected head.
-  executor.abort_rejected_router_head(&head, None);
+  executor.abort_rejected_router_head(&head, None, None);
   assert!(
     executor.has_orphaned_stopping.load(Ordering::Acquire)
       && executor.inner.with(|s| s.orphaned_stopping.contains_key(&routee_key)),
@@ -11368,7 +11368,7 @@ fn abort_rejected_router_head_tracks_detached_routees_and_guards_active_count_on
   });
   let weak_unwind_head = unwind_head.mailbox_weak();
   let panicked = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
-    unwind_exec.abort_rejected_router_head(&unwind_head, None);
+    unwind_exec.abort_rejected_router_head(&unwind_head, None, None);
   }));
   assert!(panicked.is_err(), "termination callback panic must propagate without failure catcher");
   assert_eq!(
@@ -11455,7 +11455,7 @@ impl WatchedFunctionRef {
 fn abort_rejected_router_head_closes_the_mailbox_when_a_watcher_unwinds() {
   let fixture = WatchedFunctionRef::unwinding("RejectedHeadWatcherUnwind");
   fixture.assert_abort_closes_mailbox(&fixture.owner, |executor, head| {
-    executor.abort_rejected_router_head(head, None);
+    executor.abort_rejected_router_head(head, None, None);
   });
 }
 
@@ -11485,7 +11485,7 @@ fn force_release_closes_descendants_of_orphaned_stopping_routee() {
   let weak_routee = routee.mailbox_weak();
   let weak_grandchild = grandchild.mailbox_weak();
 
-  executor.abort_rejected_router_head(&head, None);
+  executor.abort_rejected_router_head(&head, None, None);
   executor.force_release();
   assert!(routee.mailbox_is_closed(), "force_release must close orphaned routee");
   assert!(grandchild.mailbox_is_closed(), "force_release must recursively close descendants of orphaned routee");

@@ -2931,9 +2931,19 @@ impl SharedTables {
   /// `orphaned_stopping` (`ActorRefProvider.scala:752-762`,
   /// `dungeon/Children.scala:322-335`).
   ///
+  /// `name` is the reservation of a head that its parent has not noted. The name of the head is
+  /// free once its recipe is gone, also when code of the user unwinds: somebody else can create
+  /// an actor under it at once (#2480). The parent is told behind that, as it would take the
+  /// head for its child while the name is reserved.
+  ///
   /// The routees that have started go on without a registered parent, whichever part of
   /// the start failed (`RoutedActorCell.scala:114-130`, #2651, #3031).
-  pub(super) fn abort_rejected_router_head(&self, head: &ActorRef, parent: Option<&ActorRef>) {
+  pub(super) fn abort_rejected_router_head(
+    &self,
+    head: &ActorRef,
+    parent: Option<&ActorRef>,
+    name: Option<ReservedName>,
+  ) {
     if !self.is_local(head) {
       return;
     }
@@ -2953,32 +2963,26 @@ impl SharedTables {
     node.mark_start_refused();
     drop(node.take_deferred_pool());
     head.clear_routed_routees();
-    // Before the function references stop: a watcher they tell may unwind, which must
-    // not leave the mailbox open.
-    let mut drain = self.close_mailbox_of_aborted(head, mailbox);
-    let runs = self.manual.take_runs_of(mailbox);
-    drop(runs);
-    self.close_and_stop_function_refs_of(head);
-    let parent = drain
-      .cell
-      .as_ref()
-      .and_then(|cell| cell.parent())
-      .or_else(|| parent.cloned())
-      .unwrap_or_else(|| self.user_guardian().clone());
+    let parent = parent.unwrap_or_else(|| self.user_guardian());
+    let name = Cell::new(name);
     let finish_rejected_head = || {
-      self.child_ended_under(&parent, head);
-      self.supervise_unregistered_child(&parent, head);
+      drop(name.take());
+      self.child_ended_under(parent, head);
+      self.supervise_unregistered_child(parent, head);
       let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
       self.leave_children_of_refused_head(children, leftover_fn_refs);
       deferred
     };
-    // Drop the unstarted cell (and its `Props` captures) before freeing the
-    // child name under `parent` so a replacement child with the same name never
-    // races with `Props` drop (#2480). The cell that never ran is let go with
-    // the watches of its routees, which are not taken back
-    // (`RoutedActorCell.scala:114-130`).
-    execution_host::settle_unwind(
+    let drain = execution_host::settle_unwind(
       || {
+        // Before the function references stop: a watcher they tell may unwind, which must
+        // not leave the mailbox open.
+        let mut drain = self.close_mailbox_of_aborted(head, mailbox);
+        let runs = self.manual.take_runs_of(mailbox);
+        drop(runs);
+        self.close_and_stop_function_refs_of(head);
+        // The cell that never ran is let go with the watches of its routees, which are not
+        // taken back (`RoutedActorCell.scala:114-130`).
         if let Some(cell) = drain.cell.take() {
           #[cfg(feature = "test-support")]
           if let Some(handle) = cell.handle() {
@@ -2986,13 +2990,9 @@ impl SharedTables {
           }
           drop(cell);
         }
+        drain
       },
-      || {
-        execution_host::ignore_unwind(|| {
-          let deferred = finish_rejected_head();
-          drop(deferred);
-        });
-      },
+      || execution_host::ignore_unwind(|| drop(finish_rejected_head())),
     );
     let deferred = finish_rejected_head();
     for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create { .. })) {
