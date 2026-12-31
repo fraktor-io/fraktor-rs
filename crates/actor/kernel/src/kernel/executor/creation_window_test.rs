@@ -755,7 +755,7 @@ fn only_a_refused_router_head_leaves_a_child_whose_start_was_refused() {
   type End = fn(&Executor, &ActorRef);
   let ends: [(&str, End, bool); 2] = [
     ("an ordinary parent", |executor, parent| executor.finalize_actor_node(parent), true),
-    ("a refused head", |executor, parent| executor.abort_rejected_router_head(parent, None), false),
+    ("a refused head", |executor, parent| executor.abort_rejected_router_head(parent, None, None), false),
   ];
   for (who, end, is_stopped) in ends {
     let pool = HeldPool::default();

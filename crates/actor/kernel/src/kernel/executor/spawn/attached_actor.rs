@@ -55,6 +55,11 @@ impl AttachedActor {
   pub(in super::super) fn parent_hub(&self) -> &Arc<ChildrenHub> {
     self.name.hub()
   }
+
+  /// Returns the reservation of the name of an actor that does not start.
+  pub(in super::super) fn into_name(self) -> ReservedName {
+    self.name
+  }
 }
 
 impl SharedTables {

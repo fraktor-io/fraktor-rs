@@ -233,6 +233,10 @@ panic すると、メールボックスの実行の外まで巻き戻り、ス�
   - `abort_rejected_router_head`（`executor_value.rs:2828-2836`）は、今 `drop(cell)` の**前に**
     `child_ended_under(&parent, head)` で子の名前を解放しています。順序を入れ替え、`drop(cell)`（`Props` の破棄）を
     終えてから名前を再利用できるようにします。`abort_unstarted_child`（`executor_value.rs:2934`）も同様に点検します。
+  - ルーターの作成（`try_spawn_router`）は、この後始末より前に名前を解放してはいけません。自分が持つ `Props` は
+    ヘッドを登録する前に破棄し、親がまだ予約しただけの名前は後始末に渡します。後始末が親に `Supervise` を送るのは、
+    名前を解放したあとです。親は、名前が予約されている子を自分の子として受け取ってしまうためです
+    （`dungeon/Children.scala:169-179`）。Pekko の親は、ここで未登録の子として報告します（`ActorCell.scala:712-727`）。
 - **あとの処理はこの 5 フィールドを読まない。** `tell_watchers_we_died`、`unwatch_watched_actors`、
   `flush_deferred_replies`、`handle_invoke_failure` が使うのは監視の状態、返信、アクター参照だけです（確認済み）。
   `Props` を読むのは作成と再起動のときだけです（確認済み）。セル自体は `RunGuard::drop` まで残ります。
