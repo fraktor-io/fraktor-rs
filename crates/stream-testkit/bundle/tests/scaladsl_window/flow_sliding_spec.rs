@@ -33,11 +33,7 @@ use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Sink, Source},
   error::StreamError,
   graph_ops::GraphFragment,
-  operators::{
-    sink::{ForeachSink, SinkCompletion},
-    windowing::SlidingStage,
-    FlowStage, SinkStage,
-  },
+  operators::{windowing::SlidingStage, FlowStage},
   shape::{FlowShape, Inlet, Outlet},
   traversal::NotUsed,
 };
@@ -132,16 +128,6 @@ impl Actor for TestActor {
   }
 }
 
-/// `Sink.foreach(f)`.
-fn foreach(f: impl Fn(Vec<i32>) + Send + Sync + 'static) -> Sink<Vec<i32>, SinkCompletion> {
-  let sink = ForeachSink::new(f);
-  Sink::from_graph(GraphFragment::from_stage(StageBlueprint::new(
-    (1, 0),
-    |stage| Inlet::new(stage, 0),
-    move |ins, _, cx| sink.create_logic_and_materialized_value(ins[0], cx),
-  )))
-}
-
 /// `FlowSlidingSpec.scala:79-82`. The default `step` of `sliding(n)` is 1 (`Flow.scala:1970`).
 #[test]
 fn work_with_empty_sources() {
@@ -149,7 +135,7 @@ fn work_with_empty_sources() {
   let (sender, received) = channel();
   let test_actor = mat.actors().actor_of(Props::new(move || TestActor(sender.clone())));
   let recipient = test_actor.clone();
-  let each = foreach(move |window| recipient.tell(window, recipient.no_sender()));
+  let each = Sink::foreach(move |window| recipient.tell(window, recipient.no_sender()));
   let completion = Source::from_vec(Vec::new()).via(sliding(1, 1)).run_with(&each, &mat).expect("the stream runs");
   let dispatcher = mat.actors().execution_context();
   pipe_to(async { completion.await.map(|()| "done") }, &test_actor, test_actor.no_sender(), dispatcher);

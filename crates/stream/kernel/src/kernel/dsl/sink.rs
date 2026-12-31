@@ -17,7 +17,7 @@
 //! Reusable stream `Sink` blueprint (`Sink.asPublisher`, `Sink.fromSubscriber`).
 
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
-use core::{convert::Infallible, error::Error, future::Future, time::Duration};
+use core::{any::Any, convert::Infallible, error::Error, future::Future, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   logging::{LogClass, LogPublisher},
@@ -35,7 +35,7 @@ use crate::kernel::{
   materializer::StreamMaterializer,
   operators::{
     basic_sources_sinks::{HeadSink, NeverSink, SeqStage, SinkValue, TakeLastSink},
-    sink::{fanout_publisher::FanoutPublisherBridgeStage, CountSink, ForeachSink, SinkCompletion},
+    sink::{fanout_publisher::FanoutPublisherBridgeStage, CountSink, IgnoreStage, SinkCompletion},
     AccumulateStage, SinkStage,
   },
   shape::{FlowShape, Inlet, UniformFanOutShape},
@@ -135,13 +135,15 @@ impl<In: Send + 'static> Sink<In, NotUsed> {
   }
 
   /// Combines two or more sinks with `fan_out` and discards their materialized values
-  /// (`Sink.combine`, `Sink.scala:363-376`).
+  /// (`Sink.combine`, `Sink.scala:358-373`).
+  ///
+  /// The element type `Out` of the sinks is the one that `fan_out` gives, which need not be `In`.
   #[must_use]
-  pub fn combine_many<Mat: Send + 'static>(
-    first: Sink<In, Mat>,
-    second: Sink<In, Mat>,
-    rest: Vec<Sink<In, Mat>>,
-    fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>,
+  pub fn combine_many<Out: Send + 'static, Mat: Send + 'static>(
+    first: Sink<Out, Mat>,
+    second: Sink<Out, Mat>,
+    rest: Vec<Sink<Out, Mat>>,
+    fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In, Out>, NotUsed>,
   ) -> Self {
     let mut sinks = Vec::with_capacity(rest.len() + 2);
     sinks.push(first);
@@ -156,7 +158,7 @@ impl<In: Send + 'static> Sink<In, SinkCompletion> {
   /// `GraphStages.scala:442-476`).
   #[must_use]
   pub fn ignore() -> Self {
-    Self::from_stage(ForeachSink::<In>::ignore()).with_attributes(Attributes::name("ignoreSink"))
+    Self::from_stage(IgnoreStage::<In>::new()).with_attributes(Attributes::name("ignoreSink"))
   }
 
   /// Always backpressures, never cancels, and never consumes any elements (`Sink.never`,
@@ -166,13 +168,15 @@ impl<In: Send + 'static> Sink<In, SinkCompletion> {
     Self::from_stage(NeverSink::<In>::new()).with_attributes(Attributes::name("neverSink"))
   }
 
-  /// Invokes `f` for each element (`Sink.foreach`, `Sink.scala:343-344`).
+  /// Invokes `f` for each element, as a `map` in front of [`ignore`](Self::ignore) (`Sink.foreach`,
+  /// `Sink.scala:343-344`).
   ///
   /// The materialized value completes once upstream finishes, or fails with the stream error or
-  /// an abrupt stage termination.
+  /// an abrupt stage termination. The supervision strategy decides about a panic of `f`: `Stop` fails the
+  /// stream, `Resume` and `Restart` skip the element.
   #[must_use]
   pub fn foreach(f: impl Fn(In) + Send + Sync + 'static) -> Self {
-    Self::from_stage(ForeachSink::new(f)).with_attributes(Attributes::name("foreachSink"))
+    Flow::from_function(f).to_mat(Sink::ignore(), Keep::right).named("foreachSink")
   }
 
   /// Calls `f` for each element and runs at most `parallelism` of the returned futures together
@@ -309,36 +313,37 @@ impl<In: Send + 'static> Sink<In, SinkValue<bool>> {
 
 impl<In: Send + 'static, Mat: Send + 'static> Sink<In, Vec<Mat>> {
   /// Combines `sinks` with `fan_out` and collects their materialized values in order
-  /// (`Sink.combine`, `Sink.scala:398-425`).
+  /// (`Sink.combine`, `Sink.scala:395-425`).
+  ///
+  /// The element type `Out` of the sinks is the one that `fan_out` gives, which need not be `In`.
   ///
   /// An empty list cancels upstream immediately (`Sink.cancelled`) and materializes an empty
-  /// `Vec`. A single sink bypasses `fan_out` if and only if the returned fragment is marked with
-  /// [`GraphFragment::is_type_preserving_fan_out`]; otherwise it routes through `fan_out`.
+  /// `Vec`. A single sink bypasses `fan_out` if and only if `Out` is `In` and the returned fragment is
+  /// marked with [`GraphFragment::is_type_preserving_fan_out`]; otherwise it routes through `fan_out`.
   #[must_use]
-  pub fn combine(
-    sinks: Vec<Sink<In, Mat>>,
-    fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>,
+  pub fn combine<Out: Send + 'static>(
+    sinks: Vec<Sink<Out, Mat>>,
+    fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In, Out>, NotUsed>,
   ) -> Self {
-    match sinks.len() {
-      | 0 => Sink::cancelled().map_materialized_value(|_| Vec::new()),
-      | 1 => {
-        let strategy = fan_out(1);
-        if strategy.is_type_preserving_fan_out() {
-          let Some(single) = sinks.into_iter().next() else {
-            return Sink::cancelled().map_materialized_value(|_| Vec::new());
-          };
-          return single.map_materialized_value(|mat| vec![mat]);
-        }
-        Self::combine_through(sinks, strategy)
-      },
-      | count => {
-        let strategy = fan_out(count);
-        Self::combine_through(sinks, strategy)
-      },
+    if sinks.is_empty() {
+      return Sink::cancelled().map_materialized_value(|_| Vec::new());
     }
+    let strategy = fan_out(sinks.len());
+    if strategy.is_type_preserving_fan_out() {
+      if let [single] = sinks.as_slice() {
+        // The cast of Pekko (`Sink.scala:408`), which here succeeds only if `Out` is `In`.
+        if let Some(single) = (single as &dyn Any).downcast_ref::<Sink<In, Mat>>() {
+          return single.clone().map_materialized_value(|mat| vec![mat]);
+        }
+      }
+    }
+    Self::combine_through(sinks, strategy)
   }
 
-  fn combine_through(sinks: Vec<Sink<In, Mat>>, strategy: GraphFragment<UniformFanOutShape<In>, NotUsed>) -> Self {
+  fn combine_through<Out: Send + 'static>(
+    sinks: Vec<Sink<Out, Mat>>,
+    strategy: GraphFragment<UniformFanOutShape<In, Out>, NotUsed>,
+  ) -> Self {
     let count = sinks.len();
     Sink::from_graph(GraphFragment::new(move |builder| {
       let (fan_out, fan_out_mat) = strategy.add_to(builder)?;
@@ -469,12 +474,14 @@ impl<In: Send + 'static, Mat: Send + 'static> Sink<In, Mat> {
   }
 
   /// Combines two sinks with `fan_out` and combines their materialized values via `combine`
-  /// (`Sink.combineMat`, `Sink.scala:382-391`).
+  /// (`Sink.combineMat`, `Sink.scala:379-388`).
+  ///
+  /// The element type `Out` of the sinks is the one that `fan_out` gives, which need not be `In`.
   #[must_use]
-  pub fn combine_mat<Mat1: Send + 'static, Mat2: Send + 'static>(
-    first: Sink<In, Mat1>,
-    second: Sink<In, Mat2>,
-    fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In>, NotUsed>,
+  pub fn combine_mat<Out: Send + 'static, Mat1: Send + 'static, Mat2: Send + 'static>(
+    first: Sink<Out, Mat1>,
+    second: Sink<Out, Mat2>,
+    fan_out: impl FnOnce(usize) -> GraphFragment<UniformFanOutShape<In, Out>, NotUsed>,
     combine: impl Fn(Mat1, Mat2) -> Mat + Send + Sync + 'static,
   ) -> Self {
     let strategy = fan_out(2);

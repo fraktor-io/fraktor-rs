@@ -104,7 +104,7 @@ impl<T, O> Shape for UniformFanInShape<T, O> {
   }
 }
 
-impl<T> Shape for UniformFanOutShape<T> {
+impl<In, Out> Shape for UniformFanOutShape<In, Out> {
   fn reindex(&self, offset: usize) -> Self {
     let outlets = self.outlets().iter().map(|outlet| outlet.reindex(offset)).collect();
     Self::new(self.inlet().reindex(offset), outlets)

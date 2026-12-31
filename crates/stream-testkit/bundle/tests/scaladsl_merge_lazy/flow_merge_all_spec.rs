@@ -25,9 +25,9 @@ use std::{
 };
 
 use fraktor_stream_kernel::kernel::{
-  dsl::{Flow, Source},
+  dsl::{Flow, Sink, Source},
   graph_ops::{junction::Merge, GraphFlow},
-  operators::{recover::RecoverSource, sink::ForeachSink, AccumulateStage},
+  operators::{recover::RecoverSource, AccumulateStage},
   shape::FlowShape,
   traversal::NotUsed,
 };
@@ -35,7 +35,6 @@ use fraktor_stream_testkit::testkit::{StreamTestKit, TestSink, TestSubscriber};
 
 use super::stream_system;
 use crate::{
-  from_materialization_spec::sink_of,
   fusing_spec::source_of,
   stage_blueprint::{await_result, await_some, head},
 };
@@ -111,7 +110,7 @@ fn merge_single_upstream_elements_to_its_downstream() {
 fn works_in_merge_numbers_example() {
   let mat = stream_system();
   let (sender, received) = channel();
-  let each = sink_of(ForeachSink::new(move |element: i32| sender.send(element).expect("the test listens")));
+  let each = Sink::foreach(move |element: i32| sender.send(element).expect("the test listens"));
   let merged = merge_all(range(1..=3), vec![range(4..=6), range(7..=10)], false);
   let completion = merged.run_with(&each, &mat).expect("the stream runs");
   await_some("the end of the stream", || completion.value()).expect("the stream succeeds");

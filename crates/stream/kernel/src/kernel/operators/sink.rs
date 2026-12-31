@@ -14,17 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reusable sinks of `Sink.scala` (`Sink.foreach`, `Sink.onComplete`): the sinks, the completion
+//! Reusable sinks of `Sink.scala` (`Sink.ignore`, `Sink.foreach`, `Sink.onComplete`): the sinks, the completion
 //! handle they materialize, and the one-shot callback their handler and `postStop` share.
 
 mod completion_callback;
 mod count_sink;
 pub(crate) mod fanout_publisher;
 mod foreach_sink;
+mod ignore_stage;
 mod on_complete_sink;
 mod sink_completion;
 
 pub use count_sink::CountSink;
 pub use foreach_sink::ForeachSink;
+pub(crate) use ignore_stage::IgnoreStage;
 pub use on_complete_sink::OnCompleteSink;
 pub use sink_completion::SinkCompletion;
