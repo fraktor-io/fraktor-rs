@@ -24,6 +24,7 @@ from release_test_support import (
     REPOSITORY,
     ROOT,
     CratesStub,
+    crates_io_http,
     load_crates_io,
     workspace_metadata,
 )
@@ -245,7 +246,7 @@ class StubHttpTest(unittest.TestCase):
 
         self.assertTrue(self.stub.requests)
         for _, _, headers in self.stub.requests:
-            self.assertEqual(headers.get("User-Agent"), crates.USER_AGENT)
+            self.assertEqual(headers.get("User-Agent"), crates_io_http.USER_AGENT)
 
     def test_429_and_5xx_retry_backoff_recovers(self):
         self.stub.add("fraktor-actor-port", "0.1.1", sha=SHA)

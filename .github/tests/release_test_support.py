@@ -20,6 +20,7 @@ VERSION_FILE = "Cargo.toml"
 LOOPBACK = "127.0.0.1,localhost"
 
 sys.path.insert(0, str(GITHUB))
+import crates_io_http  # noqa: F401 (for the tests, which do not set the path themselves)
 from release_workspace import library_packages, offline_metadata
 
 
