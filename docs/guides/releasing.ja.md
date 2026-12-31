@@ -2,7 +2,7 @@
 
 [English](releasing.md) | 日本語
 
-このガイドでは、`fraktor-rs` の製品リリースのバージョン、タグ、公開の方法を説明します。製品のリリースはまだありません。このリポジトリの GitHub リリースは現在、ツールのミラーだけです（[ツールミラー](#ツールミラー)参照）。
+このガイドでは、`fraktor-rs` の製品リリースのバージョン、タグ、公開の方法を説明します。ライブラリクレートの crates.io での状況は[現在の状況](#現在の状況)にあります。
 
 ## バージョン
 
@@ -17,9 +17,9 @@
 | スイッチ | ワークフロー | 現在の値 | `'true'` のときの動作 |
 |---|---|---|---|
 | `PUSH_RELEASE_TAG` | [`lib-bump-version.yml`](../../.github/workflows/lib-bump-version.yml) と [`lib-release.yml`](../../.github/workflows/lib-release.yml) | `'true'` | squash マージされたバージョン更新にタグを付け、クレートをパッケージ化し、SHA-256 マニフェストを封緘して、GitHub Release を作る |
-| `PUBLISH_CRATES_IO` | [`lib-release.yml`](../../.github/workflows/lib-release.yml) | `'false'` | さらに `publish`（OIDC トークンの取得と crates.io への公開）、`confirm`、`docs-deploy` を実行する |
+| `PUBLISH_CRATES_IO` | [`lib-release.yml`](../../.github/workflows/lib-release.yml) | `'true'` | さらに `publish`（OIDC トークンの取得と crates.io への公開）、`confirm`、`docs-deploy` を実行する |
 
-`PUBLISH_CRATES_IO` が `'false'` の間は、この 3 つのジョブをスキップし、GitHub Release は `package` ジョブの成功だけを条件に作ります。`'true'` のときは、`confirm` の成功も条件になります。crates.io への公開は取り消せないため、`'true'` への変更には明示的な承認が必要です。
+`PUBLISH_CRATES_IO` が `'false'` の間は、この 3 つのジョブをスキップし、GitHub Release は `package` ジョブの成功だけを条件に作ります。`'true'` のときは、`confirm` の成功も条件になります。crates.io への公開は取り消せず、できるのはバージョンの [yank](https://doc.rust-lang.org/cargo/commands/cargo-yank.html) だけです。公開を止めるには、プルリクエストで `PUBLISH_CRATES_IO` を `'false'` にします。
 
 ## `0.x` リリースの手順
 
@@ -32,12 +32,49 @@
 
 1. `main` で `Lib Bump Version` を、目標のバージョン（たとえば `0.1.0`）を指定して実行します。ルートの `Cargo.toml` と `Cargo.lock`、および `crates/` のクレートを記録している独立ワークスペース（`fuzz` や `benchmarks/*` など）の `Cargo.lock` だけを変更するプルリクエストが `release/v0.1.0` から作られます。対象のロックファイルは `release-gate.py update-lockfiles` が見つけて書き換えます。それ以外の変更や、古いバージョンのまま残ったロックファイルは `release-gate.py verify-bump` が拒否します。タグを付ける前の検証でも、マージされたコミットに同じ検査をします。
 2. プルリクエストを squash マージします。`main` への push で、マージされたコミットを検証し、そのコミットにタグ `v0.1.0` を push します。マージキューが同じ push で別のプルリクエストをマージした場合も同じです。リリースのプルリクエストを 2 つ同時にキューへ入れないでください。1 回の push に複数のリリースがあると、タグを作らずに失敗します。
-3. タグの push で `Lib Release` が起動し、クレートをパッケージ化して GitHub Release を作ります。リリースには `release-manifest.json` と、直前の `vX.Y.Z` タグ以降のコミットを `xtask release-notes` が Conventional Commits の種別で分類したノートを付けます。`v0.*.*` のリリースはすべて GitHub 上でプレリリースになり、`v1.0.0` 以降はなりません。
+3. タグの push で `Lib Release` が起動し、クレートをパッケージ化し、crates.io に公開して（[crates.io への公開](#cratesio-への公開)参照）、GitHub Release を作ります。リリースには `release-manifest.json` と、直前の `vX.Y.Z` タグ以降のコミットを `xtask release-notes` が Conventional Commits の種別で分類したノートを付けます。`v0.*.*` のリリースはすべて GitHub 上でプレリリースになり、`v1.0.0` 以降はなりません。
 4. 自動生成されたノートを、下の方針に合うように編集します。
 
-失敗したリリースを再開するには、`main` で `Lib Release` に既存のタグを指定して実行します。
+リリースが失敗したときは、[失敗したリリースの再開](#失敗したリリースの再開)を参照してください。
 
-`PUBLISH_CRATES_IO` が `'false'` の間は、`Cargo.lock` を含めずにクレートをパッケージ化します。未公開の内部クレートを Cargo が crates.io 上で解決できないためです。このときのマニフェストのダイジェストは、その実行で作ったアーカイブを示すもので、crates.io に公開されたもののチェックサムではありません。
+## crates.io への公開
+
+`publish` ジョブは [Trusted Publishing](https://crates.io/docs/trusted-publishing) を使います。GitHub が OIDC トークンで実行の身元を証明し、crates.io がそれを短時間だけ有効なトークンと交換します。リポジトリに crates.io のトークンは保存しません。
+
+リリースでは、crates.io に公開できるすべてのライブラリクレートを、依存関係の順に公開します。対象は `python3 .github/crates-io.py plan --format lines` で表示できます。`publish = false` のクレートは公開計画に入りませんが、共通のバージョンを使い、パッケージの検査も受けます。現在は、まだランタイムのない `fraktor-cluster-domain`、`fraktor-cluster-sharding-domain`、`fraktor-distributed-data-domain` の 3 つです。公開するクレートがこれらに依存していると、計画の作成が止まります。
+
+### ワークフローが保証すること
+
+- `package` は認証情報を持ちません。すべてのアーカイブと `Cargo.lock` の SHA-256 ダイジェストを `release-manifest.json` に封緘します。
+- `id-token: write` を持つのも、環境 `release` で動くのも `publish` だけです。クレートごとにパッケージを作り直し、封緘したダイジェストと一致するときだけ公開します。crates.io がそのチェックサムで配信を始めてから、次のクレートに進みます。
+- crates.io のトークンは 30 分で切れます。ジョブは、まだ公開されていない最初のクレートを公開する直前にトークンを取得します。取得から 15 分たったトークンは、次の公開の前に失効させて取り直します。そのため、長いリリースでもトークンの期限切れでは止まりません。残ったトークンは最後のステップで失効させます。失敗したときやキャンセルしたときも同じです。
+- `confirm` は、すべてのクレートのチェックサムを crates.io の sparse index と API の両方から、認証情報なしで確認します。
+
+### Trusted Publishing の設定
+
+環境 `release` を使えるのは、ブランチ `main` とタグ `v*.*.*` だけです。必須のレビュアーは設定していません。`0.x` のリリースでは、バージョン更新のレビューが承認にあたります。
+
+crates.io で Trusted Publisher を登録できるのは、すでに存在するクレートだけです。Trusted Publishing のトークンでクレートを新しく作ることもできません。新しいクレートごとに、それを公開する最初のリリースより前に次の作業をします。
+
+1. 次のバージョン更新より前の `main` で、そのクレートの `publish = false` を消します。依存先のクレートは、現在のバージョンで crates.io に公開されている必要があります。
+2. スコープが `publish-new` と `publish-update`、対象が `fraktor-*` で、期限の短い crates.io の API トークンを作ります。
+3. `cargo publish --locked -p <crate>` で、新しいクレートを手動で公開します。複数ある場合は計画の順に公開します。crates.io で続けて作れる新しいクレートは 5 件までで、その後は 10 分に 1 件です。
+4. API トークンを失効させます。
+5. crates.io のクレートの設定で Trusted Publisher を追加します。owner は `fraktor-io`、repository は `fraktor-rs`、workflow は `lib-release.yml`、environment は `release` です。
+
+計画にあるクレートのうち、crates.io にないものや Trusted Publisher が未登録のものが残っている間は、バージョン更新をマージしないでください。リリースは、それより前のクレートを公開した後、そのクレートで止まります。
+
+### 失敗したリリースの再開
+
+タグの push で始まった `Lib Release` の実行を開き、**Re-run failed jobs** を選びます。`publish` ジョブは、封緘したチェックサムと同じ内容で crates.io に公開済みのクレートを飛ばし、残りを公開します。封緘したアーカイブは 7 日間残ります。それを過ぎたら **Re-run all jobs** を選びます。このときはクレートをパッケージし直すため、crates.io に公開済みのものと内容が違うアーカイブがあると、リリースは止まります。
+
+`main` で既存のタグを指定した `Lib Release` の実行で完了できるのは、すべてのクレートが公開済みのリリースだけです。crates.io は公開した実行のコミットを記録し、ワークフローはタグのコミットしか受け付けません。そのため、公開されていないクレートがあると、この実行は何も公開せずに止まります。
+
+**タグ `v0.4.0` で `Lib Release` を実行しないでください。** このバージョンのクレートは手動で公開するため、crates.io に Trusted Publishing の記録がなく、実行は失敗します。ワークフローが公開する最初のバージョンは、その次のバージョンです。
+
+### 公開を止めている間
+
+`PUBLISH_CRATES_IO` が `'false'` の間は、`Cargo.lock` を含めずにクレートをパッケージ化します。crates.io にないバージョンの内部クレートを Cargo が解決できないためです。このときのマニフェストのダイジェストは、その実行で作ったアーカイブを示すもので、crates.io に公開されたもののチェックサムではありません。
 
 ## ナイトリーのプレリリース
 
@@ -66,4 +103,4 @@ GitHub Release と Git タグに置くのは、製品リリースとそのナイ
 
 ## 現在の状況
 
-製品のリリースはまだありません。クレートは crates.io に公開されておらず、`PUBLISH_CRATES_IO` が `'false'` の間、`0.x` のリリースは GitHub だけで行います。上の方針は最初のリリースとその後のリリースに適用します。
+`v0.1.0` から `v0.3.0` までは GitHub Release だけです。crates.io で最初のバージョンは `0.4.0` です。Trusted Publishing には既存のクレートが必要なので、このバージョンのクレートは手動で公開します。それより後のバージョンは `Lib Release` が公開します。
