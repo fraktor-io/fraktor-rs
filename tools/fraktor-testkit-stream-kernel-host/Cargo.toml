@@ -1,5 +1,5 @@
 [package]
-name = "stream-kernel-host-tests"
+name = "fraktor-testkit-stream-kernel-host"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
