@@ -501,3 +501,51 @@ fn drops_the_two_sides_outside_the_lock() {
   processor.on_complete().unwrap();
   assert_eq!(taken(&log), vec!["onSubscribe", "subscribed", "onComplete", "dropped"]);
 }
+
+/// Its destructor writes a line and panics (#3935).
+struct Brittle(Log);
+
+impl Drop for Brittle {
+  fn drop(&mut self) {
+    note(&self.0, "released");
+    panic!("the destructor of a user value")
+  }
+}
+
+#[test]
+fn cancels_the_publisher_after_a_subscriber_whose_destructor_panics() {
+  let log = Log::default();
+  let brittle = Brittle(log.clone());
+  let consumer = Consumer::new(&log).at_end(move |()| {
+    note(&brittle.0, "ends");
+    Ok(())
+  });
+  let (_processor, subscription) = connected(consumer);
+  taken(&log);
+  assert!(subscription.cancel().is_ok());
+  assert_eq!(taken(&log), ["released", "cancel"]);
+}
+
+impl Subscription for Brittle {
+  fn request(&self, _: i64) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn cancel(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+#[test]
+fn keeps_its_own_end_after_a_subscription_whose_destructor_panics() {
+  let (early, ended) = (Log::default(), Log::default());
+  let processor = VirtualProcessor::<i32>::new();
+  processor.on_subscribe(Arc::new(Brittle(early.clone()))).unwrap();
+  assert_eq!(processor.on_next(1).unwrap_err().to_string(), NO_DEMAND);
+  assert_eq!(taken(&early), ["released"]);
+
+  let processor = VirtualProcessor::<i32>::new();
+  processor.on_subscribe(Arc::new(Brittle(ended.clone()))).unwrap();
+  processor.on_complete().unwrap();
+  assert_eq!(taken(&ended), ["released"]);
+}

@@ -150,7 +150,8 @@ impl InHandler for OutputInHandler {
 // A subscriber that rejects a signal must be detached before stage failure runs postStop.
 fn deliver(state: &LockCell<OutputState>, signal: impl FnOnce() -> Result<(), StreamError>) -> Result<(), StreamError> {
   StreamError::catching(signal).flatten().inspect_err(|_| {
-    drop(state.with(|st| mem::replace(&mut st.downstream, Downstream::Cancelled)));
+    let detached = state.with(|st| mem::replace(&mut st.downstream, Downstream::Cancelled));
+    StreamError::run_cleanup(move || detached);
   })
 }
 
@@ -188,7 +189,7 @@ fn handle_event(
     },
     | SubscriberBoundaryEvent::Cancel => {
       let released = state.with(|st| mem::replace(&mut st.downstream, Downstream::Cancelled));
-      drop(released);
+      StreamError::run_cleanup(move || released);
       cx.cancel_stage(None);
       Ok(())
     },

@@ -238,12 +238,13 @@ impl<T: Send + 'static, M: Send + 'static> InHandler for EagerIn<T, M> {
           }
         } else {
           EagerCore::<T, M>::fail(cx, &outlet, StreamError::from_protocol(PortProtocolError::CannotPushWithoutPull));
-          drop(element);
+          StreamError::run_cleanup(move || element);
         }
         self.0.put_outlet(outlet);
       },
       | None => {
-        drop(self.0.state.with(|state| state.buffered.replace(element)));
+        let previous = self.0.state.with(|state| state.buffered.replace(element));
+        StreamError::run_cleanup(move || previous);
       },
     }
     Ok(())

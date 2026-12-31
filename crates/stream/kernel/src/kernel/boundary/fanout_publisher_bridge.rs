@@ -342,7 +342,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
       }
       (Vec::new(), None)
     });
-    drop(err_opt);
+    StreamError::run_cleanup(move || err_opt);
     OneByOne::release(reclaimed);
     StreamError::run_cleanup(move || cancel_hook);
     self.drain();
@@ -366,7 +366,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
       }
       (Vec::new(), None)
     });
-    drop(err_opt);
+    StreamError::run_cleanup(move || err_opt);
     OneByOne::release(reclaimed);
     if let Some(h) = cancel_hook {
       StreamError::run_cleanup(h);

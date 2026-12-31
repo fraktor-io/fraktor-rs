@@ -55,4 +55,9 @@ impl<T> CloneSlot<T> {
     let Self { unread, shared } = self;
     unread.or_else(|| shared.map(CloneCell::take)).expect("a slot has its value or the cell of it")
   }
+
+  /// Takes the value out unless a reader still has its cell. It runs no code of the user.
+  pub(crate) fn into_sole(self) -> Option<T> {
+    self.unread.or_else(|| self.shared.and_then(CloneCell::into_sole))
+  }
 }

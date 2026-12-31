@@ -60,7 +60,7 @@ impl<T> Default for WireTap<T> {
 
 fn replace_pending<T>(pending: &LockCell<Option<T>>, value: Option<T>) {
   let previous = pending.with(|slot| mem::replace(slot, value));
-  drop(previous);
+  StreamError::run_cleanup(move || previous);
 }
 
 struct WireTapIn<T> {

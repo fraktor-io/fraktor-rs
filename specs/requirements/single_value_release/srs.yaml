@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: single_value_release
+domain_code: SVR
+requirements:
+- id: SRS-SVR-000
+  parent: null
+  title: Release of the user values that a stage holds
+  description: A stage that has no use for its user values any more lets go of all of them and signals its neighbour as Apache Pekko v2.0.0 does, also when a destructor panics.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:244-273
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-966
+- id: SRS-SVR-001
+  parent: SRS-SVR-000
+  title: Every value goes
+  description: Pekko clears a reference without a condition, so no value keeps another one, and no two destructors that panic meet.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:260-267
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2515-2521
+- id: SRS-SVR-002
+  parent: SRS-SVR-000
+  title: The signal behind the release
+  description: The release of a value changes neither the failure nor the demand that the neighbour of the stage gets next.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:95-130
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-966

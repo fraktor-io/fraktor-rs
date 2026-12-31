@@ -83,7 +83,7 @@ impl<T: Send + 'static> SubSinkInlet<T> {
       });
       let outcome = match delivered {
         | Err(dropped) => {
-          drop(dropped);
+          StreamError::run_cleanup(move || dropped);
           Ok(())
         },
         | Ok(None) => handler.on_push(cx, &inlet),

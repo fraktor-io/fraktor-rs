@@ -75,7 +75,7 @@ impl<T: Send + 'static> InHandler for DetacherInHandler<T> {
       st.completed = true;
       st.held.take()
     });
-    drop(dropped);
+    StreamError::run_cleanup(move || dropped);
     ctx.fail_stage(error);
     Ok(())
   }

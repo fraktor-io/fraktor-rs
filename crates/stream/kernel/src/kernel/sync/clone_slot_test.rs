@@ -79,3 +79,17 @@ fn a_take_after_the_reads_moves_the_value() {
   let taken = slot.take();
   assert_eq!(taken.as_ptr(), address);
 }
+
+/// The last owner of a slot gets the value itself, or nothing while a reader keeps it.
+#[test]
+fn only_a_reader_keeps_the_value_from_the_last_owner() {
+  assert_eq!(CloneSlot::new(1).into_sole(), Some(1));
+
+  let mut read = CloneSlot::new(2);
+  assert_eq!(read.share().read(), 2);
+  assert_eq!(read.into_sole(), Some(2));
+
+  let mut shared = CloneSlot::new(3);
+  let reader = shared.share();
+  assert_eq!((shared.into_sole(), reader.read()), (None, 3));
+}

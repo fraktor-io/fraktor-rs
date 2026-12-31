@@ -296,8 +296,14 @@ struct Accumulator<In, S, Out> {
 }
 
 impl<In, S, Out> Drop for Accumulator<In, S, Out> {
+  /// Lets go of each value of the user alone, so that no two destructors that panic meet.
   fn drop(&mut self) {
-    drop(self.close());
+    StreamError::run_cleanup(|| self.close());
+    let (tail, error) = self.pending_failure.take().unzip();
+    StreamError::run_cleanup(move || tail);
+    StreamError::run_cleanup(move || error);
+    let state = self.state.take();
+    StreamError::run_cleanup(move || state);
   }
 }
 
@@ -321,7 +327,8 @@ impl<In, S, Out> Accumulator<In, S, Out> {
 impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
   fn start(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let (state, initial) = (self.seed)()?;
-    self.state = Some(state);
+    let previous = self.state.replace(state);
+    StreamError::run_cleanup(move || previous);
     if let Some(value) = initial {
       cx.emit(OUT, value).map_err(StreamError::from_protocol)?;
     }
@@ -397,8 +404,11 @@ impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
       },
       | Err(error) => match self.decider.resolve_outcome(&error) {
         | SupervisionOutcome::FailStage => return self.fail(cx, error),
-        | SupervisionOutcome::DropAndPull => {},
-        | SupervisionOutcome::ResetAndPull => return self.restart(cx),
+        | SupervisionOutcome::DropAndPull => StreamError::run_cleanup(move || error),
+        | SupervisionOutcome::ResetAndPull => {
+          StreamError::run_cleanup(move || error);
+          return self.restart(cx);
+        },
       },
     }
     cx.pull(IN).map_err(StreamError::from_protocol)
@@ -437,12 +447,15 @@ impl<In: Send + 'static, S: Send, Out: Send + 'static> InOutHandler for Accumula
   /// its error is what the upstream gets (`Ops.scala:2491-2495`). A state whose last element still waits for
   /// demand is closed already, so the element is dropped and nothing is closed again (`Flow.scala:1172`).
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    self.close()?;
+    let tail = self.close()?;
+    StreamError::run_cleanup(move || tail);
     cx.cancel_stage(cause);
     Ok(())
   }
 
   fn post_stop(&mut self) -> Result<(), StreamError> {
-    self.close().map(drop)
+    let tail = self.close()?;
+    StreamError::run_cleanup(move || tail);
+    Ok(())
   }
 }

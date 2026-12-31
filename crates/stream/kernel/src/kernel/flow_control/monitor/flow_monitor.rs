@@ -43,7 +43,7 @@ impl<T> FlowMonitor<T> {
   pub(super) fn set(&self, next: FlowMonitorState<T>) {
     let next = next.map(CloneSlot::new);
     let previous = self.state.with(|state| mem::replace(state, next));
-    drop(previous);
+    StreamError::run_cleanup(move || previous);
   }
 
   /// Records `error` unless the stream already finished or failed.
@@ -55,7 +55,7 @@ impl<T> FlowMonitor<T> {
         Some(mem::replace(state, FlowMonitorState::Failed(error)))
       }
     });
-    drop(previous);
+    StreamError::run_cleanup(move || previous);
   }
 }
 
