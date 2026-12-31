@@ -34,11 +34,11 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::ActorSystem},
   bytes::byte_string::ByteString,
   io::{
-    dns::DnsExtensionId,
     manager_ref,
     udp::protocol::UdpEndpoint,
     udp_connected::protocol::{Connect, Send, UdpConnectedCommand, UdpConnectedEvent},
     udp_connected::{UdpConnectedExtensionId, UdpConnectedSettings},
+    DnsExtensionId,
   },
   message::Message,
 };

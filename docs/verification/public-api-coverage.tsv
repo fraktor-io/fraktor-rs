@@ -5133,10 +5133,10 @@ pub fn fraktor_actor_kernel::kernel::io::BufferPool::checked_out(&self) -> u64	i
 pub fn fraktor_actor_kernel::kernel::io::BufferPool::idle(&self) -> usize	io-buffer-pool
 pub fn fraktor_actor_kernel::kernel::io::BufferPool::new(buffer_size: usize, limit: usize, locks: &dyn LockFactory) -> Self	io-buffer-pool
 pub fn fraktor_actor_kernel::kernel::io::BufferPool::shutdown(&self)	io-buffer-pool
+pub fn fraktor_actor_kernel::kernel::io::DnsExt::cached(&self, request: &Resolve) -> Option<Arc<Resolved>>	io-udp-transfer
+pub fn fraktor_actor_kernel::kernel::io::DnsExt::resolve(&self, request: Resolve, asker: &ActorRef) -> Option<Arc<Resolved>>	io-udp-transfer
+pub fn fraktor_actor_kernel::kernel::io::DnsExtensionId::new(cache: Arc<SimpleDnsCache>, resolver: Props) -> Self	io-udp-transfer
 pub fn fraktor_actor_kernel::kernel::io::IoExtension::manager_ref(&self) -> ActorRef	io-extension-manager
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsExt::cached(&self, request: &Resolve) -> Option<Arc<Resolved>>	io-udp-transfer
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsExt::resolve(&self, request: Resolve, asker: &ActorRef) -> Option<Arc<Resolved>>	io-udp-transfer
-pub fn fraktor_actor_kernel::kernel::io::dns::DnsExtensionId::new(cache: Arc<SimpleDnsCache>, resolver: Props) -> Self	io-udp-transfer
 pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::as_str(&self) -> &str	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::DomainName::parse(reader: &mut WireReader<'_>) -> Result<Self, WireFormatError>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::Message::additional_records(&self) -> &[ResourceRecord]	gap-host-sync
@@ -13852,8 +13852,8 @@ pub struct fraktor_actor_kernel::kernel::execution_context::SerializedSuspendabl
 pub struct fraktor_actor_kernel::kernel::io::BufferAllocationError	io-buffer-pool
 pub struct fraktor_actor_kernel::kernel::io::BufferLease	io-buffer-pool
 pub struct fraktor_actor_kernel::kernel::io::BufferPool	io-buffer-pool
-pub struct fraktor_actor_kernel::kernel::io::dns::DnsExt	io-udp-transfer
-pub struct fraktor_actor_kernel::kernel::io::dns::DnsExtensionId	io-udp-transfer
+pub struct fraktor_actor_kernel::kernel::io::DnsExt	io-udp-transfer
+pub struct fraktor_actor_kernel::kernel::io::DnsExtensionId	io-udp-transfer
 pub struct fraktor_actor_kernel::kernel::io::dns::DomainName	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::Message	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::MessageFlags	gap-host-sync

@@ -18,8 +18,10 @@
 
 use alloc::string::ToString;
 
-use super::dns_protocol::{Resolve, Resolved};
-use super::SimpleDnsCache;
+use super::dns::{
+  dns_protocol::{Resolve, Resolved},
+  SimpleDnsCache,
+};
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,

@@ -26,7 +26,7 @@ use crate::kernel::{
     actor_system::ActorSystem,
     extension::{ExtensionError, ExtensionId},
   },
-  io::{dns::DnsExtensionId, udp_shared::UdpShared},
+  io::{udp_shared::UdpShared, DnsExtensionId},
   sync::Arc,
 };
 

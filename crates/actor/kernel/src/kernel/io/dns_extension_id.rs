@@ -16,7 +16,8 @@
 
 //! The id of the DNS extension.
 
-use super::{DnsExt, SimpleDnsCache};
+use super::dns::SimpleDnsCache;
+use super::DnsExt;
 use crate::kernel::{
   actor::{
     actor_system::{ActorSystem, WeakActorSystem},
@@ -39,8 +40,8 @@ pub struct DnsExtensionId {
 
 impl DnsExtensionId {
   /// DNS with the answers of `cache`. `resolver` makes the actor that answers a
-  /// [`Resolve`](super::dns_protocol::Resolve) and puts the answer into the cache, such as
-  /// [`AsyncDnsResolver`](super::resolver::AsyncDnsResolver).
+  /// [`Resolve`](super::dns::dns_protocol::Resolve) and puts the answer into the cache, such as
+  /// [`AsyncDnsResolver`](super::dns::resolver::AsyncDnsResolver).
   ///
   /// The manager runs on the internal dispatcher unless its recipe names another, as `pekko.io.dns.dispatcher`
   /// does by default.
@@ -52,7 +53,7 @@ impl DnsExtensionId {
   }
 
   /// The extension, for an actor of `system`. The first request creates it.
-  pub(in super::super) fn get_from_actor(&self, system: &WeakActorSystem) -> Result<Arc<DnsExt>, ExtensionError> {
+  pub(super) fn get_from_actor(&self, system: &WeakActorSystem) -> Result<Arc<DnsExt>, ExtensionError> {
     system.register_extension_with(self, |system| {
       DnsExt::start(Arc::clone(&self.cache), self.resolver.clone(), |props, name| system.system_actor_of(props, name))
     })

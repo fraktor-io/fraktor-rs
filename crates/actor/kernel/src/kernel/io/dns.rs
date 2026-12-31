@@ -18,8 +18,6 @@
 //! messages in their wire format, the cache of resolved names, and the resolver.
 
 pub mod client;
-mod dns_ext;
-mod dns_extension_id;
 pub mod dns_protocol;
 pub mod dns_resource_records;
 mod domain_name;
@@ -37,8 +35,6 @@ mod simple_dns_cache;
 mod wire_format_error;
 mod wire_reader;
 
-pub use dns_ext::DnsExt;
-pub use dns_extension_id::DnsExtensionId;
 pub use domain_name::DomainName;
 pub use message::Message;
 pub use message_flags::MessageFlags;

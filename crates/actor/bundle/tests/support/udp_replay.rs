@@ -37,8 +37,9 @@ use fraktor_actor_kernel::kernel::{
   io::dns::dns_protocol::{Resolve, Resolved},
   io::dns::dns_resource_records::ResourceRecord,
   io::dns::settings::{CachePolicy, Ttl},
-  io::dns::{DnsExtensionId, SimpleDnsCache},
+  io::dns::SimpleDnsCache,
   io::udp::{UdpSettings, UdpSettingsConfig},
+  io::DnsExtensionId,
   message::Message,
   sync::SpinLockFactory,
 };
