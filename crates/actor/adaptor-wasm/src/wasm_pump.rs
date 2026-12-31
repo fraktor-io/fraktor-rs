@@ -21,7 +21,7 @@ use std::{
   future::Future,
   pin::Pin,
   sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicU8, Ordering},
     Arc,
   },
   task::{Context, Poll, Wake, Waker},
@@ -35,10 +35,53 @@ use fraktor_actor_port::AsyncWakeSignal;
 
 use crate::{wasm_pump_setup::WasmPumpSetup, Host, HostWakeSignal};
 
+const STATE_IDLE: u8 = 0;
+const STATE_IN_PUMP: u8 = 1;
+const STATE_IN_PUMP_WOKEN: u8 = 2;
+const STATE_REQUESTED: u8 = 3;
+const STATE_DONE: u8 = 4;
+
 /// Wakes the pump by asking the host for one pump, at most once until it runs.
+///
+/// While [`WasmPump::pump`] is executing, synchronous wakes (such as
+/// `when_terminated` completing during the final turn) record
+/// `STATE_IN_PUMP_WOKEN` instead of calling `Host::request_pump` prematurely;
+/// once the pump returns `Poll::Ready` or is dropped, `STATE_DONE` suppresses
+/// any further pump requests.
 struct PumpRequest {
   host: Arc<dyn Host>,
-  requested: AtomicBool,
+  state: AtomicU8,
+}
+
+impl PumpRequest {
+  fn new(host: Arc<dyn Host>) -> Self {
+    Self { host, state: AtomicU8::new(STATE_IDLE) }
+  }
+
+  fn enter_pump(&self) {
+    if self.state.load(Ordering::Acquire) != STATE_DONE {
+      self.state.store(STATE_IN_PUMP, Ordering::Release);
+    }
+  }
+
+  fn finish_ready(&self) {
+    if self.state.swap(STATE_REQUESTED, Ordering::AcqRel) != STATE_DONE {
+      self.host.request_pump();
+    }
+  }
+
+  fn finish_parked(&self) {
+    if self.state.compare_exchange(STATE_IN_PUMP, STATE_IDLE, Ordering::AcqRel, Ordering::Acquire).is_err()
+      && self.state.load(Ordering::Acquire) == STATE_IN_PUMP_WOKEN
+    {
+      self.state.store(STATE_REQUESTED, Ordering::Release);
+      self.host.request_pump();
+    }
+  }
+
+  fn finish_done(&self) {
+    self.state.store(STATE_DONE, Ordering::Release);
+  }
 }
 
 impl Wake for PumpRequest {
@@ -47,8 +90,22 @@ impl Wake for PumpRequest {
   }
 
   fn wake_by_ref(self: &Arc<Self>) {
-    if !self.requested.swap(true, Ordering::AcqRel) {
-      self.host.request_pump();
+    let mut current = self.state.load(Ordering::Acquire);
+    loop {
+      let next = match current {
+        | STATE_IDLE => STATE_REQUESTED,
+        | STATE_IN_PUMP => STATE_IN_PUMP_WOKEN,
+        | _ => return,
+      };
+      match self.state.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+        | Ok(_) => {
+          if current == STATE_IDLE {
+            self.host.request_pump();
+          }
+          return;
+        },
+        | Err(actual) => current = actual,
+      }
     }
   }
 }
@@ -87,7 +144,7 @@ impl WasmPump {
       return Err(DriverAttachError::WrongSetup("WasmRuntimeSetup"));
     };
     let driver = SystemDriver::attach(classic)?;
-    let request = Arc::new(PumpRequest { host: pump_setup.host(), requested: AtomicBool::new(false) });
+    let request = Arc::new(PumpRequest::new(pump_setup.host()));
     request.wake_by_ref();
     Ok(Self { wait: None, driver, signal: pump_setup.signal(), request })
   }
@@ -103,29 +160,40 @@ impl WasmPump {
   /// completing `when_terminated` (such as after a root guardian failure and
   /// owner drop).
   pub fn pump(&mut self) -> Poll<DriveEnd> {
-    self.request.requested.store(false, Ordering::Release);
+    self.request.enter_pump();
     let waker = Waker::from(Arc::clone(&self.request));
     let mut cx = Context::from_waker(&waker);
     if let Some(wait) = self.wait.as_mut() {
       if let Poll::Ready(end) = self.driver.poll_end(&mut cx) {
         self.wait = None;
+        self.request.finish_done();
         return Poll::Ready(end);
       }
       match wait.as_mut().poll(&mut cx) {
         | Poll::Ready(()) => {
           self.wait = None;
         },
-        | Poll::Pending => return Poll::Pending,
+        | Poll::Pending => {
+          self.request.finish_parked();
+          return Poll::Pending;
+        },
       }
     }
     match self.driver.step() {
-      | DriveStep::Finished(end) => Poll::Ready(end),
+      | DriveStep::Finished(end) => {
+        self.request.finish_done();
+        Poll::Ready(end)
+      },
       | DriveStep::Ready => {
-        self.request.wake_by_ref();
+        self.request.finish_ready();
         Poll::Pending
       },
       | DriveStep::Idle(limit) => {
+        // Clear any wake recorded during `step()` itself before arming fresh
+        // waiters for the upcoming idle period.
+        self.request.enter_pump();
         if let Poll::Ready(end) = self.driver.poll_end(&mut cx) {
+          self.request.finish_done();
           return Poll::Ready(end);
         }
         let signal = Arc::clone(&self.signal);
@@ -133,14 +201,16 @@ impl WasmPump {
           Box::pin(async move { signal.wait_async(limit).await });
         match wait.as_mut().poll(&mut cx) {
           | Poll::Ready(()) => {
-            self.request.wake_by_ref();
+            self.request.finish_ready();
           },
           | Poll::Pending => {
             if let Poll::Ready(end) = self.driver.poll_end(&mut cx) {
               drop(wait);
+              self.request.finish_done();
               return Poll::Ready(end);
             }
             self.wait = Some(wait);
+            self.request.finish_parked();
           },
         }
         Poll::Pending
@@ -158,6 +228,12 @@ impl WasmPump {
   #[must_use]
   pub fn wake_signal(&self) -> &Arc<HostWakeSignal> {
     &self.signal
+  }
+}
+
+impl Drop for WasmPump {
+  fn drop(&mut self) {
+    self.request.finish_done();
   }
 }
 

@@ -95,6 +95,7 @@ fn run_host(fixture: Fixture, mut after_pump: impl FnMut()) -> usize {
       if let Poll::Ready(end) = polled {
         assert!(matches!(end, DriveEnd::Terminated(_)), "expected normal termination, got {end:?}");
         assert_eq!(host.armed(), Vec::<u32>::new(), "a timer outlived the system");
+        assert!(!clock::take_pump_request(&host), "a pump request outlived the terminated system");
         return pumps;
       }
       continue;
