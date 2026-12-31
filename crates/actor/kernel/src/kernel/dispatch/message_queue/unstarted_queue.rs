@@ -110,7 +110,7 @@ impl UnstartedQueue {
     Self {
       buffer: UnboundedQueue::new(locks),
       late: LockCell::new(locks.new_lock(), "UnstartedQueue::late", VecDeque::new()),
-      move_lock: ReentrantCell::new(locks.new_lock(), "UnstartedQueue::move_lock", ()),
+      move_lock: ReentrantCell::by_name(locks.new_lock(), "UnstartedQueue::move_lock", ()),
       source,
       shares_real,
       can_block: host_can_block(),

@@ -30,12 +30,13 @@ use std::cell::RefCell;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::panic::AssertUnwindSafe;
+use std::ptr;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use fraktor_actor_port::{CompletionSignal, ExecutionHost, PanicPayload, WakeSignal};
+use fraktor_actor_port::{CompletionSignal, ExecutionHost, PanicPayload, UniqueContextId, WakeSignal};
 
 /// The next thread's name. It starts at 1 and only grows, so it never
 /// reaches `usize::MAX`, which names no context.
@@ -184,6 +185,15 @@ impl ExecutionHost for KernelTestHost {
       return Some(usize::MAX);
     }
     Some(THREAD.with(|thread| *thread))
+  }
+
+  fn unique_context_id(&self) -> Option<UniqueContextId> {
+    if ANSWERS_MAX.with(|answers_max| *answers_max) {
+      return None;
+    }
+    let own = THREAD.with(|thread| ptr::from_ref(thread).addr());
+    // SAFETY: the caller runs in this thread, whose variable has the address for as long as the thread lives.
+    Some(unsafe { UniqueContextId::new(own) })
   }
 
   fn wait_time(&self) -> Option<Duration> {

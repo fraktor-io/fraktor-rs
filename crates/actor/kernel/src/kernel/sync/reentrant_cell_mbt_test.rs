@@ -17,8 +17,9 @@
 //! Model-based tests that replay `specs/reentrant_lock.qnt` traces against a
 //! real [`ReentrantCell`] via `quint-connect` (#2535).
 //!
-//! Each of the model's three contexts is a thread. The execution host names
-//! that of `A` and leaves those of `B` and `C` without a name. A thread makes
+//! Each of the model's three contexts is a thread. The execution host vouches for
+//! that of `A` alone, and gives all three the number of its proof as their name
+//! (#3866). A thread makes
 //! the calls of the cell that the trace says, and stops at each place where the
 //! cell leaves its closed section: where it asks the host for a signal, where it
 //! sleeps on that signal, and where it raises one of another context. The driver
@@ -49,12 +50,12 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::thread_local;
 
-use fraktor_actor_port::{sync::LockFactory, ExecutionHost, WakeSignal};
+use fraktor_actor_port::{sync::LockFactory, WakeSignal};
 use fraktor_testkit_itf::replay::{ReplayDriver, ReplayMode, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-use super::{go_unnamed, stage_waits, Borrowed, BorrowedRef, StagedHost, Waits};
+use super::{go_unproven, stage_waits, Borrowed, BorrowedRef, StagedHost, Waits, NAME};
 use crate::kernel::sync::{Arc, Entered, ReentrantCell, Suspended};
 use crate::kernel::tests::{
   assert_rejects_cached_mutants, assert_rejects_mutants, dilated, pick_bool, pick_value, replay_mbt, replay_mbt_in,
@@ -66,7 +67,7 @@ const SPEC: &str = "../../crates/actor/kernel/specs/impl/reentrant_lock_impl.qnt
 const SEED: &str = "0x17";
 const SAMPLES: usize = 200;
 const STEPS: usize = 30;
-/// The contexts, and whether the host names them.
+/// The contexts, and whether the host vouches for them.
 const CONTEXTS: [(&str, bool); 3] = [("A", true), ("B", false), ("C", false)];
 const NOBODY: &str = "";
 const LATE: &str = "late";
@@ -257,7 +258,7 @@ fn play(cell: &ReentrantCell<()>, stage: &Stage) {
   // and gives back nothing. The model lets the thread borrow only while it holds
   // a level, and keeps its first one while a borrow lives.
   let first =
-    ManuallyDrop::new(Entered { cell, context: StagedHost.context_id(), on_this_thread: PhantomData::<*const ()> });
+    ManuallyDrop::new(Entered { cell, context: StagedHost::proven(), on_this_thread: PhantomData::<*const ()> });
   let mut readers: Vec<BorrowedRef<'_, ()>> = Vec::new();
   let mut writer: Option<Borrowed<'_, ()>> = None;
   let mut levels: Vec<Entered<'_, ()>> = Vec::new();
@@ -337,16 +338,18 @@ struct Worker {
 }
 
 impl Worker {
-  // The thread is left behind, not joined: without orders it ends by itself.
-  fn spawn(cell: Arc<ReentrantCell<()>>, has_name: bool) -> Self {
+  // The thread is left behind, not joined: without orders it ends by itself. The
+  // host gives it the name `forged`, or else the number of its own proof.
+  fn spawn(cell: Arc<ReentrantCell<()>>, has_proof: bool, forged: Option<usize>) -> Self {
     let (orders, order_rx) = mpsc::channel();
     let (told, tells) = mpsc::channel();
     let (name, names) = mpsc::channel();
     thread::spawn(move || {
-      if !has_name {
-        go_unnamed();
+      if !has_proof {
+        go_unproven();
       }
-      match name.send(StagedHost.context_id()) {
+      NAME.set(forged.or_else(StagedHost::proven).expect("the first thread has a proof"));
+      match name.send(StagedHost::proven()) {
         | Ok(()) | Err(_) => {},
       }
       let stage = Rc::new(Stage {
@@ -398,8 +401,13 @@ struct ReentrantLockDriver {
 impl Default for ReentrantLockDriver {
   fn default() -> Self {
     let cell = Arc::new(ReentrantCell::on_host(&StagedHost, StdLockFactory.new_lock(), "ReentrantLock::cell", ()));
-    let workers =
-      CONTEXTS.iter().map(|(c, has_name)| ((*c).to_string(), Worker::spawn(Arc::clone(&cell), *has_name))).collect();
+    let mut forged = None;
+    let mut workers = BTreeMap::new();
+    for (c, has_proof) in CONTEXTS {
+      let worker = Worker::spawn(Arc::clone(&cell), has_proof, forged);
+      forged = forged.or(worker.context);
+      workers.insert(c.to_string(), worker);
+    }
     Self { reached: Arc::new(Reached::default()), cell, workers }
   }
 }
@@ -484,7 +492,7 @@ impl State<ReentrantLockDriver> for ReentrantLockState {
     let (context, depth) = driver.cell.holder.with(|holder| (holder.context, holder.depth));
     let holder = match context {
       | None => NOBODY.to_string(),
-      // Two workers have no name. The one that holds the lock knows that it does.
+      // Two workers have no proof. The one that holds the lock knows that it does.
       | Some(context) => driver
         .workers
         .iter()
@@ -615,7 +623,7 @@ type Mutant = TraceMutant<'static, ReentrantLockState>;
 
 // Negative controls: each mutant is a lock that breaks one of its promises,
 // and the real cell rejects its traces at the first state that differs.
-fn mutants() -> [Mutant; 14] {
+fn mutants() -> [Mutant; 15] {
   [
     // Whoever frees the lock raises nobody.
     Mutant {
@@ -660,6 +668,14 @@ fn mutants() -> [Mutant; 14] {
       from: "(st.holder == c and not(UNNAMED.contains(c)))",
       to: "(if (UNNAMED.contains(c)) UNNAMED.contains(st.holder) else st.holder == c)",
       differs: |model, rust| model.s.levels != rust.s.levels,
+    },
+    // The lock takes the host's word for who calls, and the host gives every
+    // context the same name (#3866).
+    Mutant {
+      name: "trust-the-name",
+      from: "st.holder == NOBODY or (st.holder == c and not(UNNAMED.contains(c)))",
+      to: "true",
+      differs: |model, rust| model.s.depth > rust.s.depth && model.s.holder != rust.s.holder,
     },
     // The first look and the place in line are two sections, and the holder
     // leaves between them.

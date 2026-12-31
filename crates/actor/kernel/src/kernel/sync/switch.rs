@@ -72,7 +72,7 @@ impl Switch {
   /// record of who holds it behind a lock of `locks` and not behind the
   /// kernel's spin lock.
   pub fn with_lock_factory(start_as_on: bool, locks: &dyn LockFactory) -> Self {
-    Self { on: AtomicBool::new(start_as_on), monitor: ReentrantCell::new(locks.new_lock(), "Switch::monitor", ()) }
+    Self { on: AtomicBool::new(start_as_on), monitor: ReentrantCell::by_name(locks.new_lock(), "Switch::monitor", ()) }
   }
 
   // The original's `synchronized` on the switch itself.

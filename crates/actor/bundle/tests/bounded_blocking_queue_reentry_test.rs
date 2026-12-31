@@ -17,8 +17,8 @@
 // The re-entrant lock of `BoundedBlockingQueue` (#1767): the caller that
 // holds the queue may call it again, as Pekko's `ReentrantLock` allows
 // (`BoundedBlockingQueue.scala:42-48`, `drainTo` at :189-212 calls `c.add`
-// while it holds the lock). These run on the std host, which names each
-// thread through `ExecutionHost::context_id`.
+// while it holds the lock). These run on the std host, which proves the
+// thread of each caller through `ExecutionHost::unique_context_id`.
 
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::cell::RefCell;

@@ -29,11 +29,12 @@ use std::{
   vec::Vec,
 };
 
-use super::{Borrowed, BorrowedRef, Entered, ReentrantCell, Suspended};
+use super::{Borrowed, BorrowedRef, Entered, Identity, ReentrantCell, Suspended};
 use crate::kernel::sync::SpinLockFactory;
-use fraktor_actor_port::{execution_host, sync::LockFactory, ExecutionHost, PanicPayload, WakeSignal};
+use fraktor_actor_port::{execution_host, sync::LockFactory, ExecutionHost, PanicPayload, UniqueContextId, WakeSignal};
 
 use core::{marker::PhantomData, mem};
+use portable_atomic::Ordering;
 
 mod reentrant_cell_mbt_test;
 
@@ -42,8 +43,16 @@ const WINDOW: Duration = Duration::from_millis(100);
 const FAR_AWAY: Duration = Duration::from_secs(3600);
 
 /// The host of the test binary, but each thread may give its waits a clock and
-/// signals of its own, or lose its name.
+/// signals of its own, or lose its proof. It gives every thread the same name, or the
+/// one that the thread asked for, which must not count (#3866).
 struct StagedHost;
+
+impl StagedHost {
+  /// The number that the calling thread proves, if any.
+  fn proven() -> Option<usize> {
+    StagedHost.unique_context_id().map(|proof| proof.number())
+  }
+}
 
 /// The clock and the signals of one thread's waits.
 trait Waits {
@@ -53,7 +62,8 @@ trait Waits {
 }
 
 thread_local! {
-  static HAS_NAME: Cell<bool> = const { Cell::new(true) };
+  static HAS_PROOF: Cell<bool> = const { Cell::new(true) };
+  static NAME: Cell<usize> = const { Cell::new(1) };
   static WAITS: RefCell<Option<Rc<dyn Waits>>> = const { RefCell::new(None) };
 }
 
@@ -67,8 +77,12 @@ impl ExecutionHost for StagedHost {
   }
 
   fn context_id(&self) -> Option<usize> {
-    if HAS_NAME.get() {
-      execution_host().context_id()
+    Some(NAME.get())
+  }
+
+  fn unique_context_id(&self) -> Option<UniqueContextId> {
+    if HAS_PROOF.get() {
+      execution_host().unique_context_id()
     } else {
       None
     }
@@ -98,10 +112,10 @@ fn stage_waits(waits: Rc<dyn Waits>) {
   WAITS.set(Some(waits));
 }
 
-/// Leaves the calling thread without a name, as on a host that cannot tell
-/// execution contexts apart.
-fn go_unnamed() {
-  HAS_NAME.set(false);
+/// Leaves the calling thread without a proof, as on a host that cannot vouch
+/// for its names.
+fn go_unproven() {
+  HAS_PROOF.set(false);
 }
 
 fn cell(value: Vec<u32>) -> ReentrantCell<Vec<u32>> {
@@ -174,7 +188,7 @@ fn telling(tell: &mpsc::Sender<Seen>) -> Box<dyn WakeSignal> {
 }
 
 /// Another thread that takes the lock, and tells the test what its signal sees
-/// and which name stands on record while it holds the lock.
+/// and which number stands on record while it holds the lock.
 struct Waiting {
   seen: mpsc::Receiver<Seen>,
   holder: mpsc::Receiver<Option<usize>>,
@@ -207,7 +221,7 @@ impl Waiting {
     assert_eq!(self.seen.recv_timeout(dilated(PATIENCE)), Ok(what));
   }
 
-  /// The thread takes the lock, and leaves. Returns the name on record.
+  /// The thread takes the lock, and leaves. Returns the number on record.
   #[track_caller]
   fn goes_on(self) -> Option<usize> {
     let on_record = self.holder.recv_timeout(dilated(PATIENCE)).expect("the waiting thread takes the lock");
@@ -216,9 +230,9 @@ impl Waiting {
   }
 }
 
-/// A name that no thread of the test has.
+/// A number that no thread of the test has.
 fn another_context() -> usize {
-  StagedHost.context_id().map_or(1, |me| me.wrapping_add(1))
+  StagedHost::proven().map_or(1, |me| me.wrapping_add(1))
 }
 
 #[test]
@@ -551,11 +565,11 @@ fn a_context_without_a_name_counts_as_another_one_than_the_holder() {
 }
 
 #[test]
-fn a_context_that_its_host_does_not_name_waits_until_the_holder_leaves() {
+fn a_context_that_its_host_does_not_vouch_for_waits_until_the_holder_leaves() {
   let cell = Arc::new(cell(Vec::new()));
   let held = cell.enter();
   let waiting = Waiting::for_a_call(&cell, |cell| {
-    go_unnamed();
+    go_unproven();
     cell.enter()
   });
   waiting.sees(Seen::Asleep);
@@ -597,6 +611,82 @@ fn a_context_named_by_its_caller_fails_on_a_lock_of_another_one_when_its_host_ca
       "{message}"
     );
   }
+}
+
+/// A host of safe code alone, which gives every thread the same name (#3866).
+struct ForgingHost;
+
+impl ExecutionHost for ForgingHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
+    execution_host().catch(body)
+  }
+
+  fn resume(&self, payload: PanicPayload) -> ! {
+    execution_host().resume(payload)
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    Some(1)
+  }
+
+  fn random_u64(&self) -> u64 {
+    execution_host().random_u64()
+  }
+
+  fn wait_time(&self) -> Option<Duration> {
+    Some(Duration::ZERO)
+  }
+
+  fn new_wait_signal(&self) -> Option<Box<dyn WakeSignal>> {
+    Some(Box::new(CondvarSignal::new()))
+  }
+}
+
+#[test]
+fn two_threads_of_one_name_never_borrow_a_value_at_once() {
+  let cell =
+    ReentrantCell::on_host(&ForgingHost, SpinLockFactory.new_lock(), "reentrant_cell_test", Cell::new(0_usize));
+  let held = cell.enter();
+  let _borrowed: BorrowedRef<'_, Cell<usize>> = held.borrow_ref();
+
+  let borrows_at_once = thread::scope(|scope| {
+    let other = scope.spawn(|| {
+      let entered = cell.enter_within(Duration::ZERO)?;
+      let _borrowed = entered.borrow_ref();
+      Some(cell.borrows.load(Ordering::SeqCst))
+    });
+    other.join().expect("the other thread")
+  });
+
+  assert_eq!(borrows_at_once, None, "the other thread got the value while this one had it");
+}
+
+#[test]
+fn a_host_that_only_names_a_thread_lets_it_in_again_where_names_count() {
+  let cell = |identity| ReentrantCell {
+    identity,
+    ..ReentrantCell::on_host(&ForgingHost, SpinLockFactory.new_lock(), "reentrant_cell_test", ())
+  };
+  for (identity, enters_again) in [(Identity::Word, true), (Identity::Proof, false)] {
+    let cell = cell(identity);
+    let _outer = cell.enter();
+    assert_eq!(cell.enter_within(Duration::ZERO).is_some(), enters_again);
+  }
+}
+
+#[test]
+fn a_value_that_is_not_sync_has_no_entry_by_name() {
+  trait NoEntryByName {
+    fn enter_as(&self, _context: Option<usize>) {}
+
+    fn try_enter_as(&self, _context: Option<usize>) {}
+  }
+  impl<T> NoEntryByName for ReentrantCell<T> {}
+
+  let cell = ReentrantCell::on_host(&StagedHost, SpinLockFactory.new_lock(), "reentrant_cell_test", Cell::new(0_usize));
+  let _held = cell.enter();
+  // These are the calls of the trait above. The cell's own ones return an entry, or wait for ever.
+  let ((), ()) = (cell.enter_as(None), cell.try_enter_as(None));
 }
 
 #[test]

@@ -18,7 +18,7 @@ current_behavior: >-
   at the same time. If it always panicked, a caller that only has to wait for another one would fail, too,
   and Pekko waits there.
   `reentrant_cell_test.rs` tests the rule (`a_context_without_a_name_counts_as_another_one_than_the_holder`),
-  the wait for another context (`a_context_that_its_host_does_not_name_waits_until_the_holder_leaves`), and
+  the wait for another context (`a_context_that_its_host_does_not_vouch_for_waits_until_the_holder_leaves`), and
   the panic
   (`a_context_named_by_its_caller_fails_on_a_lock_of_another_one_when_its_host_cannot_block_it`).
   docs/pekko-differences/1282.yaml and docs/pekko-differences/1767-no-std-reentry.yaml record the same

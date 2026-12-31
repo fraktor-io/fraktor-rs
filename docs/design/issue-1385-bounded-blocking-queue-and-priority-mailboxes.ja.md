@@ -50,7 +50,7 @@ kernel は `QueueCondition` の port にだけ依存し、`Condvar` は adaptor-
 
 - 中の `LockCell` には、誰が持つか（呼び手の文脈）と何段持つかだけを入れる。`with` の中では、この 2 つの数を動かすだけで、I16 を例外なしで守る。
 - 値（背後のキュー）は `UnsafeCell` に置き、ロックを持つ呼び手が `Entered::borrow` で 1 回の呼び出しのあいだだけ借りる。借用中の旗があり、借用が生きているうちにもう一度借りると panic する。
-- 呼び手は `ExecutionHost::context_id`（port の既存の口）で見分ける。同じ呼び手なら段を足してすぐ入り、ほかの呼び手は空くまで待つ（空回り）。
+- 呼び手は `ExecutionHost::unique_context_id` で見分ける。これは `unsafe` のコードだけが作れる証明である。#3866 までは `ExecutionHost::context_id` だったが、安全なコードの host でも 2 つのスレッドに同じ名前を返せるので、両方が背後のキューを借りられた。同じ呼び手なら段を足してすぐ入り、ほかの呼び手は空くまで待つ（空回り）。
 - `Condition.await` と同じく、待つ前に全部の段を手放し（`suspend`）、起きたら同じ段を取り戻す（`resume`）。待ちが巻き戻るときも、外側の呼び出しの段は取り戻す。
 - `unsafe`（`UnsafeCell` の参照と `Send`・`Sync` の実装）は、このモジュールの 3 か所だけで、それぞれに SAFETY を書いた。kernel のほかの所には足していない。
 
@@ -63,7 +63,7 @@ kernel は `QueueCondition` の port にだけ依存し、`Condvar` は adaptor-
 原典と違う所は 2 つあり、どちらも `docs/pekko-differences/` に載せた。
 
 - **背後のキューの 1 回の呼び出しの中からの再入。** 背後のキュー自身の処理や要素の `equals` から同じキューを呼ぶと、借用の旗で panic する。原典では、背後のキューを反復している呼び出し（`removeAll`・`retainAll`・反復子の `remove`）の中で同じキューを変えると、`java.util` の反復子が `ConcurrentModificationException` を投げ得る。Rust では同じ背後のキューへの可変の参照を 2 つ同時に持てない。
-- **呼び手を見分けない host。** `context_id` が `None` の host（std を外したバンドルの `NoopExecutionHost`）では、同じ呼び手かを判定できず、再び入ると自分を待って戻らない。オーナーの決めで「環境の違い」とした（2026-12-07、オーナー承認。前例 #730・#737）。no_std の host も `context_id` を返せば原典どおりになる。
+- **呼び手を見分けない host。** `unique_context_id` が `None` の host（std を外したバンドルの `NoopExecutionHost`、`EmbassyExecutionHost`、名前だけを返す host。#3866）では、同じ呼び手かを判定できず、再び入ると自分を待って戻らない。オーナーの決めで「環境の違い」とした（2026-12-07、オーナー承認。前例 #730・#737）。no_std の host も `unique_context_id` を返せば原典どおりになる。
 
 確かめたこと：`reentrant_cell_test.rs` の 6 件（同じ呼び手の再入、借用中の旗、別のスレッドの待ち、全部の段を手放す待ちと取り戻し、巻き戻りでの段の取り戻し、見分けない文脈）と `blocking_queue_test.rs` の 2 件（排出先からの再入、2 スレッドの交互の操作）を Miri（`-Zmiri-many-seeds=0..8`）で流し、未定義動作は出なかった。loom は使っていない。loom はその原子型とスレッドで書いた型しか探索できず、`ReentrantCell` が載る `LockCell` の `RawLock`（port の spin）と `portable_atomic` を loom のものに替える口が無いためである。
 
