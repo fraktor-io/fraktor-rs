@@ -1,0 +1,27 @@
+category: Language difference (an ask hands its reply out by value; owner approval 2026-12-31)
+topic: A successful reply to `ActorContext::ask` or `ask_with_status` whose value somebody else still holds
+pekko_source: >-
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:218-243`
+  (`ask` at `:230-234`, `askWithStatus` at `:236-243`)
+current_behavior: >-
+  Pekko passes the value of a successful reply to `mapResponse`, whoever else keeps a reference to it, because every
+  object on the JVM is shared. `ActorContext::ask` and `ActorContext::ask_with_status` give `map_response` an owned
+  `Res`, and ask of it only `Res: Send + 'static`, as Pekko asks nothing of its generic `Res`. A raw reply travels as
+  a `Message`, which is an `Arc`. While a caller keeps another clone of the `Message` that holds the `Res` or the
+  `StatusReply<Res>`, of the `StatusReply<Message>` around it, or of the `Message` inside that reply, Rust cannot
+  move the `Res` out. The ask then fails: `map_response` gets the error "ask response payload is still shared and
+  cannot be moved out by value". A typed reply that the serializer keeps after the check of `serialize-messages`, or
+  that another asker has taken before, fails the same way. To deliver the value, the public API would have to ask for
+  `Res: Clone` or to hand out an `Arc<Res>`.
+  The rest is as in Pekko. A reply that nobody else holds delivers its value. A failed `StatusReply` delivers its
+  error, held or not, and so do an acknowledgement and a `Message` as the value, because nothing has to be moved out
+  of them. A reply of another type is still a panic in the adapter, which the asker sees as
+  `Signal::MessageAdaptionFailure`, held or not.
+  Contract: `crates/actor-typed/kernel/specs/interface/context_ask_status_reply_contract.qnt`. The tests are in
+  `crates/actor-testkit-typed/bundle/tests/context_ask_shared_reply_test.rs`.
+issue: '#3872'
+resolution_plan: >-
+  None. Approved by the owner as a permanent difference (2026-12-31, #3872). The reason ends when an ask can hand out
+  a value that others still hold, by reference or by a shared handle. Then deliver the value, and remove this file and
+  the `CAUTION` of `context_ask_status_reply_contract.qnt`.
+status: —

@@ -1,17 +1,17 @@
 {
   "issue": 3872,
-  "behavior": "A reply that somebody else still holds is no adaption failure of the actor that asks with a status, and the error of such a reply reaches it as it is. Only a value of another type, or what is no status reply, is one (ActorContextImpl.scala:236-243)",
+  "behavior": "A reply that somebody else still holds is no adaption failure of the actor that asks with a status, and the error of such a reply reaches it as it is. Only a value of another type, or what is no status reply, is one (ActorContextImpl.scala:236-243). A value that somebody else holds fails the ask with the shared-payload error, an approved difference (2026-12-31, #3872)",
   "spec": "crates/actor-typed/kernel/specs/interface/context_ask_status_reply_contract.qnt",
   "module": "context_ask_status_reply_contract",
   "run": "aHeldValueIsNoAdaptionFailureTest",
   "replay": "typed-context-ask-status-reply",
   "evidence": {
     "operation": "Let an actor of an ActorTestKit ask with ask_with_status, and answer with each StatusReply<Message> and StatusReply<u32> of the spec, and with a message that is no status reply, while nobody or the test holds the reply or its value",
-    "observation": "The asker gets the value, the error, a call of its function, or the signal MessageAdaptionFailure, as the spec says after every step",
+    "observation": "The asker gets the value, the error of the reply, the shared-payload error, or the signal MessageAdaptionFailure, each told from the others, as the spec says after every step",
     "pending": {
-      "quint": "Locally, quint test passes the 8 runs, and the invariant holds in 2,000 random walks of 10 steps; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 10 runs, and the invariant holds in 2,000 random walks of 10 steps; no CI run is recorded yet",
       "reach": "Locally, context_ask_status_reply_matches_quint_spec passes live and from the cache, at time factors 1 and 3, and its walks take every action; no CI run is recorded yet",
-      "rust": "Locally, context_ask_status_reply_rejects_each_mutant names the action and the field of each of the three mutants. mutantHeldValueHasAnotherType is the asker before the fix; no CI run is recorded yet",
+      "rust": "Locally, context_ask_status_reply_rejects_each_mutant names the action and the field of each of the five mutants. mutantHeldValueHasAnotherType is the asker before the fix, and mutantOwnValueIsShared and mutantHeldValueArrives confuse a value with the shared-payload error, one in each direction; no CI run is recorded yet",
       "before_fix": "Locally, on the code before the fix, the replay leaves the model at answer in the field outcome, and four of the nine tests of context_ask_shared_reply_test fail, one of them with the adaption failure `ask response type mismatch`; no CI run is recorded"
     }
   }

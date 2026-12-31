@@ -8,21 +8,21 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:236-243, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:202-222
 // spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextAskSpec.scala:203-271
-// Differences: none.
+// Differences: a value that somebody else holds fails the ask, as approved (2026-12-31, #3872).
 //
 // `askWithStatus` matches on the reply. The value of a success and the error of a failure go to the
 // function of the asker. Anything else, a value of another type included, throws, and the asker gets the
 // signal `MessageAdaptionFailure`.
 //
-// Pekko shares every reply on the JVM, so its match never asks who else holds one. Two properties follow:
-// a holder never turns a reply of the right type into an adaption failure, and a holder never changes the
-// error of a reply.
+// Pekko shares every reply on the JVM, so its match never asks who else holds one. A holder therefore never
+// turns a reply of the right type into an adaption failure, and never changes the error of a reply.
 //
-// The open question: the function always runs for a value that somebody else holds, and this contract does
-// not say with what. Pekko passes the value (`ActorContextImpl.scala:239`). fraktor passes the failure "ask
-// response payload is still shared and cannot be moved out by value" when it cannot move the value out, as
-// it did before this contract. Nobody has approved that as a difference. The outcome `FunctionRan` stands
-// for both until the owner decides, and it is then either `GotValue` or a recorded difference.
+// CAUTION (2026-12-31, #3872): Pekko passes the value of a successful reply to the function of the asker, whoever
+// else holds the reply (`ActorContextImpl.scala:218-243`, `askWithStatus` at `:236-243`). fraktor passes an owned
+// `Res`, for which `Res: Send + 'static` is enough, and Rust cannot move a `Res` out of a message that somebody
+// else holds. The function then gets the error "ask response payload is still shared and cannot be moved out by
+// value" (`SharedPayloadError`) in place of the value (`GotValue`). `ActorContext::ask` differs in the same way.
+// Recorded in `docs/pekko-differences/3872-ask-shared-raw-reply-payload.yaml`.
 //
 // `InMessage` is the `StatusReply<Message>` that a classic actor and remoting send, and `Typed` is a
 // `StatusReply<Res>`. In Pekko both are one class.
@@ -46,7 +46,7 @@ module context_ask_status_reply_contract {
   type Reply = { form: Form, content: Content, holder: Holder }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:238-243
-  type Outcome = NotAsked | Waiting | GotValue | GotError | FunctionRan | AdaptionFailed
+  type Outcome = NotAsked | Waiting | GotValue | GotError | SharedPayloadError | AdaptionFailed
 
   // fraktor-added: the last reply, and what the asker got for it.
   type State = { reply: Reply, outcome: Outcome }
@@ -57,10 +57,11 @@ module context_ask_status_reply_contract {
   // fraktor-added: an asker that has not asked yet. Its reply says nothing.
   pure val initial: State = { reply: { form: Typed, content: NoStatus, holder: Nobody }, outcome: NotAsked }
 
+  // Pekko has no `SharedPayloadError`: see the difference at the top of the file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:238-243
   pure def outcomeOf(r: Reply): Outcome =
     match r.content {
-      | RightValue => if (r.holder == Nobody) GotValue else FunctionRan
+      | RightValue => if (r.holder == Nobody) GotValue else SharedPayloadError
       | AnError => GotError
       | _ => AdaptionFailed
     }
@@ -98,13 +99,25 @@ module context_ask_status_reply_contract {
   // fraktor-added: negative control, an asker that takes a held value of another type for a held one of its own.
   action mutantAnotherTypeIsOnlyHeld: bool = {
     nondet reply = REPLIES.filter(r => r.content == OtherValue and r.holder != Nobody).oneOf()
-    endsWith(reply, FunctionRan)
+    endsWith(reply, SharedPayloadError)
   }
 
   // fraktor-added: negative control, an asker that gets the error of a held reply only as a failure to take it.
   action mutantHeldErrorIsLost: bool = {
     nondet reply = REPLIES.filter(r => r.content == AnError and r.holder != Nobody).oneOf()
-    endsWith(reply, FunctionRan)
+    endsWith(reply, SharedPayloadError)
+  }
+
+  // fraktor-added: negative control, an asker that gets the shared-payload error for a value that nobody else holds.
+  action mutantOwnValueIsShared: bool = {
+    nondet reply = REPLIES.filter(r => r.content == RightValue and r.holder == Nobody).oneOf()
+    endsWith(reply, SharedPayloadError)
+  }
+
+  // fraktor-added: negative control, an asker that gets a held value, which no `Res` without `Clone` allows.
+  action mutantHeldValueArrives: bool = {
+    nondet reply = REPLIES.filter(r => r.content == RightValue and r.holder != Nobody).oneOf()
+    endsWith(reply, GotValue)
   }
 
   // fraktor-added: walks that may take the mutant.
@@ -115,6 +128,12 @@ module context_ask_status_reply_contract {
 
   // fraktor-added: walks that may take the mutant.
   action mutantStepHeldErrorIsLost: bool = any { step, mutantHeldErrorIsLost }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepOwnValueIsShared: bool = any { step, mutantOwnValueIsShared }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepHeldValueArrives: bool = any { step, mutantHeldValueArrives }
 
   // fraktor-added: whether the last ask has ended.
   val answered: bool = state.outcome != NotAsked and state.outcome != Waiting
@@ -129,11 +148,17 @@ module context_ask_status_reply_contract {
     answered implies (state.outcome == GotError iff state.reply.content == AnError)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextAskSpec.scala:203-224
-  val aValueOfItsOwnArrives: bool =
-    (answered and state.reply.content == RightValue and state.reply.holder == Nobody) implies state.outcome == GotValue
+  val aValueArrivesWhenNobodyElseHoldsIt: bool =
+    answered implies (state.outcome == GotValue iff (state.reply.content == RightValue and state.reply.holder == Nobody))
+
+  // fraktor-added: the recorded difference (#3872), and nothing else, ends in the shared-payload error.
+  val onlyAHeldValueIsShared: bool =
+    answered implies (state.outcome == SharedPayloadError iff (state.reply.content == RightValue and state.reply.holder != Nobody))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:236-243
-  val invariant: bool = and { onlyAnotherTypeFailsTheAdaption, anErrorIsAlwaysTheErrorOfTheReply, aValueOfItsOwnArrives }
+  val invariant: bool = and {
+    onlyAnotherTypeFailsTheAdaption, anErrorIsAlwaysTheErrorOfTheReply, aValueArrivesWhenNobodyElseHoldsIt, onlyAHeldValueIsShared,
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextAskSpec.scala:203-224
   run aValueIsTheOutcomeTest = init
@@ -149,15 +174,15 @@ module context_ask_status_reply_contract {
     .then(ask).then(endsWith({ form: InMessage, content: AnError, holder: Nobody }, outcomeOf({ form: InMessage, content: AnError, holder: Nobody })))
     .expect(state.outcome == GotError and invariant)
 
-  // The rule has no case for a holder, so the function runs.
+  // Pekko delivers the value here. The error in its place is the recorded difference (#3872).
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:238-243
   run aHeldValueIsNoAdaptionFailureTest = init
     .then(ask).then(endsWith({ form: InMessage, content: RightValue, holder: HoldsReply }, outcomeOf({ form: InMessage, content: RightValue, holder: HoldsReply })))
-    .expect(state.outcome == FunctionRan and invariant)
+    .expect(state.outcome == SharedPayloadError and invariant)
     .then(ask).then(endsWith({ form: InMessage, content: RightValue, holder: HoldsValue }, outcomeOf({ form: InMessage, content: RightValue, holder: HoldsValue })))
-    .expect(state.outcome == FunctionRan and invariant)
+    .expect(state.outcome == SharedPayloadError and invariant)
     .then(ask).then(endsWith({ form: Typed, content: RightValue, holder: HoldsReply }, outcomeOf({ form: Typed, content: RightValue, holder: HoldsReply })))
-    .expect(state.outcome == FunctionRan and invariant)
+    .expect(state.outcome == SharedPayloadError and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:240
   run aHeldErrorIsTheOutcomeTest = init
@@ -182,11 +207,21 @@ module context_ask_status_reply_contract {
 
   // fraktor-added: negative control, another type that passes for a held value breaks the invariant.
   run bugAnotherTypeIsOnlyHeldTest = init
-    .then(ask).then(endsWith({ form: InMessage, content: OtherValue, holder: HoldsReply }, FunctionRan))
+    .then(ask).then(endsWith({ form: InMessage, content: OtherValue, holder: HoldsReply }, SharedPayloadError))
     .expect(not(onlyAnotherTypeFailsTheAdaption) and not(invariant))
 
   // fraktor-added: negative control, a lost error breaks the invariant.
   run bugHeldErrorIsLostTest = init
-    .then(ask).then(endsWith({ form: Typed, content: AnError, holder: HoldsReply }, FunctionRan))
+    .then(ask).then(endsWith({ form: Typed, content: AnError, holder: HoldsReply }, SharedPayloadError))
     .expect(not(anErrorIsAlwaysTheErrorOfTheReply) and not(invariant))
+
+  // fraktor-added: negative control, a shared-payload error for a value of its own breaks the invariant.
+  run bugOwnValueIsSharedTest = init
+    .then(ask).then(endsWith({ form: InMessage, content: RightValue, holder: Nobody }, SharedPayloadError))
+    .expect(not(aValueArrivesWhenNobodyElseHoldsIt) and not(onlyAHeldValueIsShared) and not(invariant))
+
+  // fraktor-added: negative control, a held value that arrives breaks the invariant.
+  run bugHeldValueArrivesTest = init
+    .then(ask).then(endsWith({ form: InMessage, content: RightValue, holder: HoldsValue }, GotValue))
+    .expect(not(aValueArrivesWhenNobodyElseHoldsIt) and not(onlyAHeldValueIsShared) and not(invariant))
 }

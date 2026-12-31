@@ -43,6 +43,9 @@ const SPEC: &str = "../../actor-typed/kernel/specs/interface/context_ask_status_
 const SAMPLES: usize = 100;
 const STEPS: usize = 12;
 const VALUE: u32 = 42;
+const SHARED_PAYLOAD: &str = "ask response payload is still shared and cannot be moved out by value";
+const MUTANTS: [&str; 5] =
+  ["HeldValueHasAnotherType", "AnotherTypeIsOnlyHeld", "HeldErrorIsLost", "OwnValueIsShared", "HeldValueArrives"];
 
 type Failure = Arc<dyn Error + Send + Sync>;
 type Address = ActorRef<StatusReply<u32>>;
@@ -108,7 +111,7 @@ enum Outcome {
   Waiting,
   GotValue,
   GotError,
-  FunctionRan,
+  SharedPayloadError,
   AdaptionFailed,
 }
 
@@ -126,16 +129,14 @@ enum Told {
 }
 
 impl Told {
-  /// The outcome in the words of the model, which leaves open what the function gets for a held value.
-  fn outcome(self, holder: Holder) -> io::Result<Outcome> {
+  /// The outcome in the words of the model. Each one has a form of its own, so that no two of them
+  /// pass for each other.
+  fn outcome(self) -> io::Result<Outcome> {
     match self {
       | Self::AdaptionFailure => Ok(Outcome::AdaptionFailed),
-      | Self::Function(Ok(VALUE)) if holder == Holder::Nobody => Ok(Outcome::GotValue),
-      | Self::Function(Ok(VALUE)) => Ok(Outcome::FunctionRan),
+      | Self::Function(Ok(VALUE)) => Ok(Outcome::GotValue),
       | Self::Function(Err(failure)) if failure.is::<TestError>() => Ok(Outcome::GotError),
-      | Self::Function(Err(failure)) if failure.to_string().contains("payload is still shared") => {
-        Ok(Outcome::FunctionRan)
-      },
+      | Self::Function(Err(failure)) if failure.to_string() == SHARED_PAYLOAD => Ok(Outcome::SharedPayloadError),
       | Self::Function(other) => Err(io::Error::other(format!("no outcome of the model: {other:?}"))),
     }
   }
@@ -194,7 +195,7 @@ impl Scene {
     let reply_to = self.reply_to.take().ok_or_else(|| io::Error::other("a reply needs an ask"))?;
     let (message, held) = reply.messages();
     reply_to.tell(message, reply_to.no_sender());
-    self.outcome = self.told.receive_message().outcome(reply.holder)?;
+    self.outcome = self.told.receive_message().outcome()?;
     drop(held);
     Ok(())
   }
@@ -285,11 +286,11 @@ fn context_ask_status_reply_matches_quint_spec() {
 }
 
 /// Each broken model must part from the asker at its own reply. The first one is the asker from
-/// before #3872.
+/// before #3872. The last two confuse a value with the shared-payload error, one in each direction.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn context_ask_status_reply_rejects_each_mutant() {
-  for mutant in ["HeldValueHasAnotherType", "AnotherTypeIsOnlyHeld", "HeldErrorIsLost"] {
+  for mutant in MUTANTS {
     let divergence: Divergence = (format!("mutant{mutant}"), vec!["outcome".to_owned()]);
     assert_eq!(replay(&format!("mutantStep{mutant}")).divergences, [divergence].into());
   }
