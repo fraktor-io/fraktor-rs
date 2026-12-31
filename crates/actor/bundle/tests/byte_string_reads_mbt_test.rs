@@ -282,23 +282,28 @@ fn assert_matches_the_model(mode: ReplayMode) {
   assert_eq!(layouts, Layout::ALL.into(), "each layout");
 }
 
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
 /// The byte strings leave each broken model at its own step, for every number.
 fn assert_rejects_each_broken_model(mode: ReplayMode) {
   let error = "OutOfBounds";
-  let (last_short, last_int, last_long) = ("ValueAt(6)", "ValueAt(4)", "ValueAt(0)");
-  for (step, found) in [
+  let broken: [(&str, Ways<'_>); 3] = [
     (
       "mutantLooseBound",
-      &[("answer", "ValueAt(7)", error), ("answer", "ValueAt(5)", error), ("answer", "ValueAt(1)", error)][..],
+      &[&[("answer", "ValueAt(1)", error)], &[("answer", "ValueAt(5)", error)], &[("answer", "ValueAt(7)", error)]],
     ),
     (
       "mutantTightBound",
-      &[("answer", error, last_short), ("answer", error, last_int), ("answer", error, last_long)][..],
+      &[&[("answer", error, "ValueAt(0)")], &[("answer", error, "ValueAt(4)")], &[("answer", error, "ValueAt(6)")]],
     ),
-    ("mutantWrappedEnd", &[("answer", "ValueAt(2147483647)", error)][..]),
-  ] {
+    ("mutantWrappedEnd", &[&[("answer", "ValueAt(2147483647)", error)]]),
+  ];
+  for (step, found) in broken {
     let ((reads, _), differences) = replay(step, (WALKS.0, 1), mode);
-    assert_eq!(differences, differences_after(step, found), "{step}: the action, the field and both answers");
+    let expected: Differences = found.iter().flat_map(|found| differences_after(step, found)).collect();
+    assert_eq!(differences, expected, "{step}: the action, the field and both answers");
     assert_eq!(reads.len(), Width::ALL.len(), "{step}: every number is read");
   }
 }

@@ -296,44 +296,46 @@ fn assert_matches_the_model(mode: ReplayMode) {
   assert_eq!(identities, BTreeSet::from([0, 1, 2, 3]), "each representation is written");
 }
 
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
 /// The byte strings leave each broken model at its own step, in exactly these fields.
 fn assert_rejects_each_broken_model(mode: ReplayMode) {
   let restored = "Restored";
-  for (step, found) in [
+  let broken: [(&str, Ways<'_>); 9] = [
     (
       "mutantUnknownIdentity",
-      &[("fragments", "1", "0"), ("bytes", "2", "0"), ("answer", restored, "InvalidIdentity")][..],
+      &[&[("fragments", "1", "0"), ("bytes", "2", "0"), ("answer", restored, "InvalidIdentity")]],
     ),
-    ("mutantNegativeLength", &[("answer", restored, "NegativeLength")][..]),
-    (
-      "mutantLengthPastTheEnd",
-      &[("fragments", "1", "0"), ("bytes", "1", "0"), ("answer", restored, "EndOfStream")][..],
-    ),
+    ("mutantNegativeLength", &[&[("answer", restored, "NegativeLength")]]),
+    ("mutantLengthPastTheEnd", &[&[("fragments", "1", "0"), ("bytes", "1", "0"), ("answer", restored, "EndOfStream")]]),
     (
       "mutantEmptyFirstFragment",
-      &[("fragments", "2", "0"), ("bytes", "2", "0"), ("bytes", "3", "0"), ("answer", restored, "EmptyFirstFragment")]
-        [..],
+      &[
+        &[("answer", "Restored", "EmptyFirstFragment"), ("bytes", "2", "0"), ("fragments", "2", "0")],
+        &[("answer", "Restored", "EmptyFirstFragment"), ("bytes", "3", "0"), ("fragments", "2", "0")],
+      ],
     ),
     (
       "mutantEmptyLaterFragment",
       &[
-        ("fragments", "0", "1"),
-        ("fragments", "0", "2"),
-        ("bytes", "0", "1"),
-        ("bytes", "0", "2"),
-        ("answer", "EmptyFirstFragment", restored),
-      ][..],
+        &[("answer", "EmptyFirstFragment", "Restored"), ("bytes", "0", "1"), ("fragments", "0", "1")],
+        &[("answer", "EmptyFirstFragment", "Restored"), ("bytes", "0", "2"), ("fragments", "0", "2")],
+      ],
     ),
-    ("mutantLeftOverByteRead", &[("bytes", "3", "2")][..]),
+    ("mutantLeftOverByteRead", &[&[("bytes", "3", "2")]]),
     (
       "mutantLeftOverByteRefused",
-      &[("fragments", "0", "1"), ("bytes", "0", "2"), ("answer", "EndOfStream", restored)][..],
+      &[&[("fragments", "0", "1"), ("bytes", "0", "2"), ("answer", "EndOfStream", restored)]],
     ),
-    ("mutantLostByte", &[("bytes", "4", "5")][..]),
-    ("mutantJoinedFragments", &[("fragments", "1", "3")][..]),
-  ] {
+    ("mutantLostByte", &[&[("bytes", "4", "5")]]),
+    ("mutantJoinedFragments", &[&[("fragments", "1", "3")]]),
+  ];
+  for (step, found) in broken {
     let (_, differences) = replay(step, (WALKS.0, 1), mode);
-    assert_eq!(differences, differences_after(step, found), "{step}: the action, the field and both answers");
+    let expected: Differences = found.iter().flat_map(|found| differences_after(step, found)).collect();
+    assert_eq!(differences, expected, "{step}: the action, the field and both answers");
   }
 }
 

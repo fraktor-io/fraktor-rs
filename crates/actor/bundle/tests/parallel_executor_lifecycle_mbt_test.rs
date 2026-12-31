@@ -679,33 +679,38 @@ fn assert_ends_as_the_contract_says(mode: ReplayMode) {
 
 /// The system leaves the walks of a mutant, and only where the mutant itself has acted.
 fn assert_only_after(mutant: &str, differences: &Differences) {
-  assert_eq!(differences.keys().collect::<Vec<_>>(), [mutant], "where the system leaves the model: {differences:#?}");
+  assert!(!differences.is_empty(), "no walk leaves `{mutant}`");
+  assert!(differences.iter().all(|(action, _)| action == mutant), "the walks leave `{mutant}` after: {differences:#?}");
 }
 
-/// Each mutant comes with every difference that it can make.
+/// Each mutant comes with every way in which a walk can leave it.
 fn assert_rejects_each_broken_contract(mode: ReplayMode) {
-  let mutants: [(&str, &[Found<'_>]); 6] = [
-    ("mutantBeginWaits", &[("inside", "left", "left right"), ("inside", "right", "left right")]),
+  let mutants: [(&str, &[&[Found<'_>]]); 6] = [
+    ("mutantBeginWaits", &[&[("inside", "left", "left right")], &[("inside", "right", "left right")]]),
     (
       "mutantEndForgetsActor",
-      &[("ended", "true", "false"), ("ran", "[1]", "[]"), ("ran", "[2]", "[]"), ("ran", "[3]", "[]")],
+      &[&[("ended", "true", "false")], &[("ran", "[1]", "[]")], &[("ran", "[2]", "[]")], &[("ran", "[3]", "[]")]],
     ),
-    ("mutantEndBeforeCallbacks", &[("ended", "true", "false")]),
-    ("mutantFirstCallbackFirst", &[("ran", "[1]", "[2]"), ("ran", "[1]", "[3]")]),
+    ("mutantEndBeforeCallbacks", &[&[("ended", "true", "false")]]),
+    ("mutantFirstCallbackFirst", &[&[("ran", "[1]", "[2]")], &[("ran", "[1]", "[3]")]]),
     (
       "mutantLateCallbackAccepted",
-      &[("refused", "0", "1"), ("registered", "1", "0"), ("registered", "2", "1"), ("registered", "3", "2")],
+      &[
+        &[("refused", "0", "1"), ("registered", "1", "0")],
+        &[("refused", "0", "1"), ("registered", "2", "1")],
+        &[("refused", "0", "1"), ("registered", "3", "2")],
+      ],
     ),
     (
       "mutantFatalFailureEndsNothing",
-      &[("ended", "false", "true"), ("ran", "[]", "[1]"), ("ran", "[]", "[2]"), ("ran", "[]", "[3]")],
+      &[&[("ended", "false", "true")], &[("ran", "[]", "[1]")], &[("ran", "[]", "[2]")], &[("ran", "[]", "[3]")]],
     ),
   ];
   for (mutant, possible) in mutants {
     let (differences, _) = replay::<Seen>(mode, &format!("{mutant}Step"), (60, 7));
     assert_only_after(mutant, &differences);
-    let possible = differences_after(mutant, possible);
-    assert!(differences[mutant].is_subset(&possible[mutant]), "{differences:#?} after `{mutant}`, not {possible:#?}");
+    let possible: Differences = possible.iter().flat_map(|found| differences_after(mutant, found)).collect();
+    assert!(differences.is_subset(&possible), "{differences:#?} after `{mutant}`, not {possible:#?}");
   }
 }
 
@@ -726,7 +731,8 @@ fn assert_threads_follow_the_model(mode: ReplayMode) {
   assert!(taken["returnCallback"].iter().all(|threads| threads.seen.ended), "the callback is the last to return");
 }
 
-/// Each mutant comes with the fields that differ after it, and with one of the differences.
+/// Each mutant comes with the fields that differ in every walk that leaves it, and with one of the
+/// differences.
 fn assert_rejects_each_broken_mechanism(mode: ReplayMode) {
   let mutants: [(&str, &[&str], Found<'_>); 6] = [
     ("mutantReentryRuns", &["frames", "overlaps"], ("overlaps", "1", "0")),
@@ -739,10 +745,14 @@ fn assert_rejects_each_broken_mechanism(mode: ReplayMode) {
   for (mutant, fields, example) in mutants {
     let (differences, _) = replay::<Threads>(mode, &format!("{mutant}Step"), (40, 9));
     assert_only_after(mutant, &differences);
-    let found = &differences[mutant];
-    let names: BTreeSet<_> = found.iter().map(|(field, ..)| *field).collect();
-    assert_eq!(names, fields.iter().copied().collect(), "the fields that `{mutant}` changes: {found:#?}");
-    assert!(found.is_superset(&differences_after(mutant, &[example])[mutant]), "{example:?} is missing: {found:#?}");
+    let (field, model, system) = example;
+    let example = (field, model.to_string(), system.to_string());
+    for (_, found) in &differences {
+      let names: Vec<_> = found.iter().map(|(field, ..)| *field).collect();
+      assert_eq!(names, fields, "the fields that `{mutant}` changes: {found:#?}");
+    }
+    let shown = differences.iter().any(|(_, found)| found.contains(&example));
+    assert!(shown, "{example:?} is missing: {differences:#?}");
   }
 }
 

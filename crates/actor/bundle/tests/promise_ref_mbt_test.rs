@@ -362,41 +362,55 @@ fn follows_the_model(mode: ReplayMode) {
   assert_eq!(replay("step", mode), Differences::new());
 }
 
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
 /// Each broken version differs at its own action, in what it breaks.
 fn leaves_every_broken_model(mode: ReplayMode) {
-  let left = [
-    ("FailureIsAMessage", &[("promise", "Completed(Message)", "Completed(Failure)")][..]),
-    ("TimerOutlivesTheReply", &[("hasTimer", "true", "false")]),
-    ("LateWatcherWaits", &[("told", "false", "true")]),
+  let left: [(&str, Ways<'_>); 6] = [
+    ("FailureIsAMessage", &[&[("promise", "Completed(Message)", "Completed(Failure)")]]),
+    ("TimerOutlivesTheReply", &[&[("hasTimer", "true", "false")]]),
+    ("LateWatcherWaits", &[&[("told", "false", "true")]]),
     (
       "MakeWithoutTime",
       &[
-        ("promise", "Open", "NotMade"),
-        ("refused", "false", "true"),
-        ("hasName", "true", "false"),
-        ("hasTimer", "true", "false"),
+        &[("hasName", "true", "false"), ("hasTimer", "true", "false"), ("promise", "Open", "NotMade")],
+        &[
+          ("hasName", "true", "false"),
+          ("hasTimer", "true", "false"),
+          ("promise", "Open", "NotMade"),
+          ("refused", "false", "true"),
+        ],
       ],
     ),
     (
       "LateMessageWins",
       &[
-        ("promise", "Completed(Message)", "Completed(Failure)"),
-        ("promise", "Completed(Message)", "Completed(TimedOut)"),
-        ("promise", "Completed(Message)", "Completed(Killed)"),
-        ("promise", "Completed(Message)", "Completed(Given)"),
-        ("deadLetters", "0", "1"),
-        ("deadLetters", "1", "2"),
-        ("deadLetters", "2", "3"),
+        &[("deadLetters", "0", "1"), ("promise", "Completed(Message)", "Completed(Failure)")],
+        &[("deadLetters", "0", "1"), ("promise", "Completed(Message)", "Completed(Given)")],
+        &[("deadLetters", "0", "1"), ("promise", "Completed(Message)", "Completed(Killed)")],
+        &[("deadLetters", "0", "1"), ("promise", "Completed(Message)", "Completed(TimedOut)")],
+        &[("deadLetters", "1", "2"), ("promise", "Completed(Message)", "Completed(Failure)")],
+        &[("deadLetters", "1", "2"), ("promise", "Completed(Message)", "Completed(Given)")],
+        &[("deadLetters", "1", "2"), ("promise", "Completed(Message)", "Completed(Killed)")],
+        &[("deadLetters", "1", "2"), ("promise", "Completed(Message)", "Completed(TimedOut)")],
+        &[("deadLetters", "2", "3"), ("promise", "Completed(Message)", "Completed(Failure)")],
+        &[("deadLetters", "2", "3"), ("promise", "Completed(Message)", "Completed(Given)")],
+        &[("deadLetters", "2", "3"), ("promise", "Completed(Message)", "Completed(Killed)")],
+        &[("deadLetters", "2", "3"), ("promise", "Completed(Message)", "Completed(TimedOut)")],
       ],
     ),
     (
       "AddressOutlivesThePromise",
-      &[("hasName", "true", "false"), ("hasTimer", "true", "false"), ("told", "false", "true")],
+      &[&[("hasName", "true", "false"), ("hasTimer", "true", "false"), ("told", "false", "true")]],
     ),
   ];
   for (mutant, found) in left {
     let differences = replay(&format!("mutantStep{mutant}"), mode);
-    assert_eq!(differences, differences_after(&format!("mutant{mutant}"), found), "{mutant}");
+    let expected: Differences =
+      found.iter().flat_map(|found| differences_after(&format!("mutant{mutant}"), found)).collect();
+    assert_eq!(differences, expected, "{mutant}");
   }
 }
 

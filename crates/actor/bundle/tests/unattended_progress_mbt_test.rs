@@ -228,9 +228,13 @@ fn rejects_each_mutant(mode: ReplayMode, subject: Subject) {
   ] {
     let differences = replay(mutant);
     let action = format!("mutant{mutant}");
-    assert_eq!(differences.keys().collect::<Vec<_>>(), [&action], "walks with {action}");
-    for (found, model, system) in &differences[&action] {
+    assert!(!differences.is_empty(), "no walk with {action} leaves work undone");
+    for (parting, fields) in &differences {
+      assert_eq!(*parting, action, "walks with {action}");
       let count = |text: &str| text.parse::<i64>().expect("a count");
+      let [(found, model, system)] = fields.iter().collect::<Vec<_>>()[..] else {
+        panic!("{action} leaves only its own work undone, not {fields:?}");
+      };
       assert_eq!(*found, field, "{action} leaves only its own work undone");
       assert!(count(model) < count(system), "{action}: the system does the work, {system} and not {model}");
     }
@@ -243,8 +247,11 @@ fn rejects_a_default_dispatcher_that_waits_for_a_caller(mode: ReplayMode, home: 
   follows_the_model(mode, Subject::RunsDefaultDispatcher(home, true));
 
   let (differences, _) = replay(mode, Subject::RunsDefaultDispatcher(home, false), "step");
-  assert_eq!(differences.keys().collect::<Vec<_>>(), ["awaitWork"], "the first wait misses its work: {differences:?}");
-  let handled: Vec<_> = differences["awaitWork"].iter().filter(|(field, ..)| *field == "handled").collect();
+  for (action, _) in &differences {
+    assert_eq!(action, "awaitWork", "the first wait misses its work: {differences:?}");
+  }
+  let handled: Vec<_> =
+    differences.iter().flat_map(|(_, fields)| fields).filter(|(field, ..)| *field == "handled").collect();
   assert!(!handled.is_empty(), "a walk sends messages");
   for (_, model, system) in handled {
     assert_eq!(system, "0", "no message is handled where the model has {model}");

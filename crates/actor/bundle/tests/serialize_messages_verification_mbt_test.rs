@@ -554,6 +554,10 @@ fn assert_matches_the_model(mode: ReplayMode) {
   assert_eq!(compares.len(), CASES, "each message, in each way, under each setting: {compares:?}");
 }
 
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
 /// The system leaves each broken model at the broken action.
 fn assert_rejects_each_broken_model(mode: ReplayMode) {
   let arrived = |copied, in_dead_letter| format!("{:?}", Arrival::Arrived { copied, in_dead_letter });
@@ -561,35 +565,39 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
   let [copy, copy_in_letter] = [false, true].map(|in_letter| arrived(true, in_letter));
   let silent = ("errors", "0", "1");
   let unnamed = ("reported", "Silent", "TheSent");
-  let refused = [
-    ("arrived", "Nothing", &*sent),
-    ("arrived", "Nothing", &*sent_in_letter),
-    ("errors", "1", "0"),
-    ("reported", "TheSent", "Silent"),
-  ];
-  let expected: [(&str, &[_]); 12] = [
+  let refused = [&*sent, &*sent_in_letter]
+    .map(|arrived| [("arrived", "Nothing", arrived), ("errors", "1", "0"), ("reported", "TheSent", "Silent")]);
+  let refused = [&refused[0][..], &refused[1][..]];
+  let expected: [(&str, Ways<'_>); 12] = [
     (
       "SettingIsIgnored",
-      &[("written", "1", "0"), ("arrived", &*copy, &*sent), ("arrived", &*copy_in_letter, &*sent_in_letter)],
+      &[
+        &[("written", "1", "0"), ("arrived", &*copy, &*sent)],
+        &[("written", "1", "0"), ("arrived", &*copy_in_letter, &*sent_in_letter)],
+      ],
     ),
     ("MarkerIsIgnored", &refused),
     ("PrefixIsIgnored", &refused),
-    ("TheSentArrives", &[("arrived", &*sent, &*copy), ("arrived", &*sent_in_letter, &*copy_in_letter)]),
-    ("TheFailedArrives", &[("arrived", &*sent, "Nothing"), ("arrived", &*sent_in_letter, "Nothing")]),
-    ("FailureIsNotLogged", &[silent, unnamed]),
-    ("DeadLetterStaysClosed", &[("arrived", &*sent_in_letter, "Nothing"), silent, unnamed]),
+    ("TheSentArrives", &[&[("arrived", &*sent, &*copy)], &[("arrived", &*sent_in_letter, &*copy_in_letter)]]),
+    ("TheFailedArrives", &[&[("arrived", &*sent, "Nothing")], &[("arrived", &*sent_in_letter, "Nothing")]]),
+    ("FailureIsNotLogged", &[&[silent, unnamed]]),
+    ("DeadLetterStaysClosed", &[&[("arrived", &*sent_in_letter, "Nothing"), silent, unnamed]]),
     ("JavaIsNotSkipped", &refused),
     (
       "JavaIsAlwaysSkipped",
-      &[("arrived", &*sent, "Nothing"), ("arrived", &*sent_in_letter, "Nothing"), silent, unnamed],
+      &[
+        &[("arrived", &*sent, "Nothing"), silent, unnamed],
+        &[("arrived", &*sent_in_letter, "Nothing"), silent, unnamed],
+      ],
     ),
-    ("LaterReaderFindsNothing", &[("written", "1", "2"), ("second", "Nothing", &*copy_in_letter)]),
-    ("FailureLosesTheMessage", &[("reported", "NothingOfIt", "TheSent")]),
-    ("ManagedReachesARoutee", &[("handled", "TakenByARoutee", "Refused")]),
+    ("LaterReaderFindsNothing", &[&[("written", "1", "2"), ("second", "Nothing", &*copy_in_letter)]]),
+    ("FailureLosesTheMessage", &[&[("reported", "NothingOfIt", "TheSent")]]),
+    ("ManagedReachesARoutee", &[&[("handled", "TakenByARoutee", "Refused")]]),
   ];
-  for (mutant, fields) in expected {
+  for (mutant, found) in expected {
     let differences = replay(&format!("mutantStep{mutant}"), WALKS.0, mode).1;
-    let expected = differences_after(&format!("mutant{mutant}"), fields);
+    let action = format!("mutant{mutant}");
+    let expected: Differences = found.iter().flat_map(|found| differences_after(&action, found)).collect();
     assert_eq!(differences, expected, "{mutant}: the action and the fields in which the system differs");
   }
 }

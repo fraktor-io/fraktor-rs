@@ -17,7 +17,7 @@
 //! Where each replayed trace first differs from its model.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use serde::{Deserialize, Deserializer};
@@ -31,11 +31,15 @@ pub trait Fields {
 /// A field that differs, with its value in the model and its value in the system.
 pub type Difference = (&'static str, String, String);
 
-/// The first difference of each trace: the action it came after, and the fields.
-pub type Differences = BTreeMap<String, BTreeSet<Difference>>;
+/// Where one trace first differs: the action it came after, and every field that differs there.
+pub type Divergence = (String, BTreeSet<Difference>);
+
+/// The divergence of each trace that left its model. Traces that leave it in the same way share
+/// one, and the fields of two traces are never put together.
+pub type Differences = BTreeSet<Divergence>;
 
 /// The differences of a broken model whose traces all leave the system after
-/// `action`, each in one of `found`: a field, its value in the model, and its
+/// `action`, each in all of `found`: a field, its value in the model, and its
 /// value in the system.
 pub fn differences_after(action: &str, found: &[(&'static str, &str, &str)]) -> Differences {
   let found = found.iter().map(|(field, model, system)| (*field, model.to_string(), system.to_string()));
@@ -75,12 +79,16 @@ impl Trail {
     }
     let differing: Vec<_> =
       model.fields().into_iter().zip(system.fields()).filter(|(left, right)| left != right).collect();
-    self.diverged = !differing.is_empty();
-    let action = self.trace.last().cloned().unwrap_or_default();
+    if differing.is_empty() {
+      return;
+    }
+    self.diverged = true;
+    let mut fields = BTreeSet::new();
     for ((field, expected), (_, found)) in differing {
       eprintln!("after {:?}: `{field}` is {expected} in the model and {found} in the system", self.trace);
-      self.differences.entry(action.clone()).or_default().insert((field, expected, found));
+      fields.insert((field, expected, found));
     }
+    self.differences.insert((self.trace.last().cloned().unwrap_or_default(), fields));
   }
 }
 

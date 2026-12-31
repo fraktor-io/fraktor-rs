@@ -455,16 +455,25 @@ fn assert_matches_the_model(mode: ReplayMode) {
 
 /// The actors leave each broken model at its own step, for every failure.
 fn assert_rejects_each_broken_model(mode: ReplayMode) {
-  let typed = Failure::ALL.map(|failure| format!("{:?}", Cause::Typed(failure)));
-  let causes = |model: &'static str| typed.iter().map(move |system| ("cause", model, system.as_str()));
-  let panics: Vec<_> = causes("Nothing")
-    .chain([("decisions", "0", "1"), ("child", "Running", "Stopped"), ("unwound", "true", "false")])
-    .collect();
-  let erases: Vec<_> = causes("TextOnly").chain([("child", "Stopped", "Running")]).collect();
-  for (walk, expected) in [
-    ("mutantStepPanics", differences_after("mutantPanics", &panics)),
-    ("mutantStepErasesType", differences_after("mutantErasesType", &erases)),
-  ] {
+  let after_each_failure = |found: &dyn Fn(Failure, &str) -> Differences| -> Differences {
+    Failure::ALL.into_iter().flat_map(|failure| found(failure, &format!("{:?}", Cause::Typed(failure)))).collect()
+  };
+  // The supervisor stops the child for one failure, and resumes it after each other one.
+  let panics = after_each_failure(&|failure, typed| {
+    let mut found = vec![("cause", "Nothing", typed), ("decisions", "0", "1"), ("unwound", "true", "false")];
+    if failure == Failure::RefusedChild {
+      found.push(("child", "Running", "Stopped"));
+    }
+    differences_after("mutantPanics", &found)
+  });
+  let erases = after_each_failure(&|failure, typed| {
+    let mut found = vec![("cause", "TextOnly", typed)];
+    if failure != Failure::RefusedChild {
+      found.push(("child", "Stopped", "Running"));
+    }
+    differences_after("mutantErasesType", &found)
+  });
+  for (walk, expected) in [("mutantStepPanics", panics), ("mutantStepErasesType", erases)] {
     let differences = replay(walk, mode, Propagation::Typed).1;
     assert_eq!(differences, expected, "{walk}: the action and the fields in which the actors differ");
   }
@@ -473,13 +482,16 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
 /// A child that panics or drops the type leaves the correct model, in the two failures that it
 /// passes on itself.
 fn assert_rejects_each_broken_child(mode: ReplayMode) {
-  let (watch, foreign) = ("Typed(WatchConflict)", "Typed(ForeignFunctionRef)");
+  let passed_on = ["Typed(WatchConflict)", "Typed(ForeignFunctionRef)"];
   let panics =
-    [("cause", watch, "Nothing"), ("cause", foreign, "Nothing"), ("decisions", "1", "0"), ("unwound", "false", "true")];
-  let erases = [("cause", watch, "TextOnly"), ("cause", foreign, "TextOnly"), ("child", "Running", "Stopped")];
+    passed_on.map(|typed| [("cause", typed, "Nothing"), ("decisions", "1", "0"), ("unwound", "false", "true")]);
+  let erases = passed_on.map(|typed| [("cause", typed, "TextOnly"), ("child", "Running", "Stopped")]);
   for (propagation, expected) in [
-    (Propagation::Panic, differences_after("startAndFail", &panics)),
-    (Propagation::Text, differences_after("startAndFail", &erases)),
+    (Propagation::Panic, panics.iter().flat_map(|found| differences_after("startAndFail", found)).collect()),
+    (
+      Propagation::Text,
+      erases.iter().flat_map(|found| differences_after("startAndFail", found)).collect::<Differences>(),
+    ),
   ] {
     let differences = replay("step", mode, propagation).1;
     assert_eq!(differences, expected, "{propagation:?}: the action and the fields in which the child differs");

@@ -21,6 +21,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use super::RestartCause;
+use crate::kernel::actor::supervision::ErrorCause;
 
 /// The message of a [`RestartCause`], with the chain of causes the
 /// failure it reports wraps.
@@ -59,6 +60,11 @@ impl CauseMessage {
   /// Returns the causes the reported failure wraps, nearest first.
   pub(crate) fn caused_by(&self) -> &[RestartCause] {
     &self.caused_by
+  }
+
+  /// Takes the next value of the user out of the chain, nearest first.
+  pub(crate) fn take_cause(&mut self) -> Option<ErrorCause> {
+    self.caused_by.iter_mut().find_map(RestartCause::take_cause)
   }
 }
 

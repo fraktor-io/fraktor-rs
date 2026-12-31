@@ -308,42 +308,55 @@ fn assert_follows_the_contract(mode: ReplayMode) {
   assert_eq!(taken, actions.map(str::to_owned).into(), "each action is taken");
 }
 
+/// The ways in which a walk may leave a broken model. Each is every field that differs then, with its
+/// value in the model and its value in the system.
+type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
+
 /// The extension leaves each broken model at the broken step and nowhere else. The first value is the one of
 /// the model.
 fn assert_rejects_each_broken_model(mode: ReplayMode) {
-  let refused = [
-    ("told", "", "Handler: SendFailed(Address)"),
-    ("told", "", "Writer: SendFailed(Address)"),
-    ("writing", "true", "false"),
-  ];
-  let survives = [
-    ("inbox", "0", "1"),
-    ("phase", "aborting", "open"),
-    ("reading", "false", "true"),
-    ("told", "", "Writer: SendFailed(Known)"),
-  ];
-  for (mutant, found) in [
-    ("mutantForgetRetry", &[("told", "Writer: SendFailed(Address)", ""), ("writing", "false", "true")][..]),
-    ("mutantThirdTry", &refused),
-    ("mutantTellOfCreator", &[("told", "Commander: BindFailed", "")]),
-    ("mutantNameFailureStops", &survives),
+  let broken: [(&str, Ways<'_>); 7] = [
+    ("mutantForgetRetry", &[&[("told", "Writer: SendFailed(Address)", ""), ("writing", "false", "true")]]),
+    (
+      "mutantThirdTry",
+      &[
+        &[("told", "", "Handler: SendFailed(Address)"), ("writing", "true", "false")],
+        &[("told", "", "Writer: SendFailed(Address)"), ("writing", "true", "false")],
+      ],
+    ),
+    ("mutantTellOfCreator", &[&[("told", "Commander: BindFailed", "")]]),
+    (
+      "mutantNameFailureStops",
+      &[
+        &[
+          ("inbox", "0", "1"),
+          ("phase", "aborting", "open"),
+          ("reading", "false", "true"),
+          ("told", "", "Writer: SendFailed(Known)"),
+        ],
+        &[("phase", "aborting", "open"), ("reading", "false", "true"), ("told", "", "Writer: SendFailed(Known)")],
+        &[("phase", "aborting", "open"), ("told", "", "Writer: SendFailed(Known)")],
+      ],
+    ),
     (
       "mutantReadWithoutLimit",
-      &[
+      &[&[
         ("inbox", "0", "1"),
         (
           "told",
           "Handler: Received(1), Handler: Received(1), Handler: Received(1)",
           "Handler: Received(1), Handler: Received(1)",
         ),
-      ],
+      ]],
     ),
-    ("mutantStaySuspended", &[("reading", "false", "true")]),
-    ("mutantUnboundEarly", &[("told", "Closer: Unbound", "")]),
-  ] {
+    ("mutantStaySuspended", &[&[("reading", "false", "true")]]),
+    ("mutantUnboundEarly", &[&[("told", "Closer: Unbound", "")]]),
+  ];
+  for (mutant, found) in broken {
     let step = mutant.replacen("mutant", "mutantStep", 1);
     let (_, differences) = replay(&step, mode);
-    assert_eq!(differences, differences_after(mutant, found), "{step}: where the extension leaves the model");
+    let expected: Differences = found.iter().flat_map(|found| differences_after(mutant, found)).collect();
+    assert_eq!(differences, expected, "{step}: where the extension leaves the model");
   }
 }
 
