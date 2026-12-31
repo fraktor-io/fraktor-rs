@@ -42,7 +42,7 @@ from crates_io_files import (
     verify_crates,
 )
 from crates_io_http import Deadline, http_with_backoff
-from crates_io_token import ATTEMPTS, PublishTokens, credential_sender, revoke_tokens
+from crates_io_token import PublishTokens, credential_sender, revoke_with_retries
 
 
 @dataclass(frozen=True)
@@ -240,12 +240,11 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
 
     def _revoke(a: argparse.Namespace) -> None:
         send = credential_sender(Deadline(a.deadline, rt.clock))
-        for attempt in range(ATTEMPTS):
-            if attempt:
-                rt.sleep(2.0**attempt)
-            if revoke_tokens(Path(a.token_file), _tokens_url(), send):
-                print("no crates.io token of this job is left")
-                return
+        if revoke_with_retries(Path(a.token_file), _tokens_url(), send, rt.sleep):
+            print("no crates.io token of this job is left")
+        else:
+            # The uploads are not affected, so the release goes on.
+            print("::warning::a crates.io token of this job is not revoked; it ends 30 minutes after its exchange")
 
     handlers = {
         "plan": lambda a: (

@@ -183,6 +183,11 @@ class TrustedPublishingStub:
         self.tokens: dict[str, float] = {}
         self.revoked: list[str] = []
         self.failures: list[tuple[str, int | None]] = []
+        # The revocations that `failures` answered, and the most tokens that were accepted at one time.
+        self.denied, self.most_accepted = 0, 0
+
+    def accepted(self) -> int:
+        return sum(map(self.accepts, self.tokens))
 
     def accepts(self, token: str | None) -> bool:
         return token in self.tokens and token not in self.revoked and self.now - self.tokens[token] < self.LIFETIME
@@ -192,6 +197,7 @@ class TrustedPublishingStub:
     ) -> Response:
         """Stand in for `crates_io_http.http`, with the answers of `failures` first."""
         if self.failures and self.failures[0][0] == method:
+            self.denied += method == "DELETE"
             return Response(self.failures.pop(0)[1], b'{"errors": [{"detail": "asked for\\nby the test"}]}')
         answer = {"GET": self._jwt, "POST": self._exchange, "DELETE": self._revoke}[method]
         return answer(url, headers.get("Authorization", ""), body)
@@ -212,6 +218,7 @@ class TrustedPublishingStub:
         self.used_jwts.add(jwt)
         token = f"cio_tp_{len(self.tokens)}"
         self.tokens[token] = self.now
+        self.most_accepted = max(self.most_accepted, self.accepted())
         return Response(200, json.dumps({"token": token}).encode())
 
     def _revoke(self, url: str, authorization: str, _body: bytes | None) -> Response:

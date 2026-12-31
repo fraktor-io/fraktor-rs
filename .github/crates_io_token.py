@@ -68,7 +68,7 @@ def revoke_tokens(file: Path, tokens_url: str, send: Send) -> bool:
         code = send("DELETE", tokens_url, f"Bearer {token}", None).code
         if code != 204:
             kept.append(token)
-            print(f"::warning::crates.io did not confirm a revocation (status {code}); the token ends by itself")
+            print(f"crates.io did not confirm a revocation (status {code})")
     if kept:
         atomic_write_bytes(file, "\n".join(kept).encode("ascii"), ".token-")
     else:
@@ -76,8 +76,21 @@ def revoke_tokens(file: Path, tokens_url: str, send: Send) -> bool:
     return not kept
 
 
+def revoke_with_retries(file: Path, tokens_url: str, send: Send, sleep: Callable[[float], None]) -> bool:
+    """Whether crates.io confirmed within a few attempts that every token in `file` is revoked."""
+    for attempt in range(ATTEMPTS):
+        if attempt:
+            sleep(2.0**attempt)
+        if revoke_tokens(file, tokens_url, send):
+            return True
+    return False
+
+
 class PublishTokens:
-    """The crates.io token of one publish job. `file` lists the tokens to revoke, also for a later step."""
+    """The crates.io token of one publish job. `file` lists the tokens to revoke, also for a later step.
+
+    The job never holds two tokens that crates.io accepts, also when crates.io does not confirm a revocation.
+    """
 
     def __init__(
         self, file: Path, tokens_url: str, send: Send, clock: Callable[[], float], sleep: Callable[[float], None]
@@ -88,7 +101,11 @@ class PublishTokens:
     def current(self) -> str:
         """A token that crates.io accepts for at least another 15 minutes."""
         if not self._token or self._clock() - self._since >= REPLACE_AFTER:
-            revoke_tokens(self._file, self._tokens_url, self._send)
+            if not revoke_with_retries(self._file, self._tokens_url, self._send, self._sleep):
+                raise Stop(
+                    "crates.io did not confirm that the old token is revoked, so the job asks for no other one; "
+                    "re-run the failed jobs to go on with the missing crates"
+                )
             self._token = self._exchange()
         return self._token
 
@@ -96,7 +113,8 @@ class PublishTokens:
         for attempt in range(ATTEMPTS):
             if attempt:
                 self._sleep(2.0**attempt)
-            # crates.io accepts each JWT once, so every attempt gets its own.
+            # crates.io accepts each JWT once, so every attempt gets its own. When only the answer of an exchange is
+            # lost, crates.io may accept a token that nobody has. It cannot be revoked and ends by itself.
             jwt = self._github_jwt()
             if jwt is None:
                 continue

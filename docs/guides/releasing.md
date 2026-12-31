@@ -47,7 +47,7 @@ A release uploads every library crate that crates.io accepts, in dependency orde
 
 - `package` holds no credential. It seals the SHA-256 digest of every archive and of `Cargo.lock` in `release-manifest.json`.
 - `publish` is the only job with `id-token: write` and the only one in the environment `release`. It runs the scripts of the release commit, not of `main`, so a fix of these scripts on `main` takes effect from the next version on. It packages each crate again, uploads it only if its digest is the sealed one, and moves on only when crates.io serves it with that checksum.
-- crates.io ends a token after 30 minutes. The job gets its first token when it is about to upload the first missing crate. When a token is 15 minutes old, the job revokes it and gets a new one before the next upload, so a long release does not end at an expired token. A last step revokes the remaining token, also after a failure or a cancellation.
+- crates.io ends a token after 30 minutes. The job gets its first token when it is about to upload the first missing crate. When a token is 15 minutes old, the job revokes it and gets a new one before the next upload, so a long release does not end at an expired token. If crates.io does not confirm a revocation within 4 attempts, the job gets no second token and stops. A last step revokes the remaining token, also after a failure or a cancellation. If crates.io refuses that as well, the run shows a warning, and the token ends by itself. A re-run cannot revoke that token and gets its own.
 - `confirm` reads the checksum of every crate from the sparse index and from the API of crates.io, without a credential.
 
 ### Setting up Trusted Publishing
@@ -66,7 +66,7 @@ Do not merge a version bump while a crate of the plan is missing on crates.io or
 
 ### Resuming a failed release
 
-Open the `Lib Release` run that the tag started, and choose **Re-run failed jobs**. The `publish` job skips every crate whose version is already on crates.io with the sealed checksum, and uploads the rest. The run keeps its sealed archives for 7 days. After that, choose **Re-run all jobs**. This packages the crates again, and the release stops if an archive differs from the one that crates.io already has.
+Open the `Lib Release` run that the tag started, and choose **Re-run failed jobs**. This also applies when the 60 minutes of the upload are over, or when crates.io refused to revoke a token. The `publish` job skips every crate whose version is already on crates.io with the sealed checksum, and uploads the rest. The run keeps its sealed archives for 7 days. After that, choose **Re-run all jobs**. This packages the crates again, and the release stops if an archive differs from the one that crates.io already has.
 
 A run of `Lib Release` on `main` with an existing tag can only finish a release whose crates are all on crates.io. crates.io records the commit of the run that uploads a crate, and the workflow accepts only the commit of the tag. If a crate is missing, such a run therefore stops before it uploads anything.
 

@@ -7,6 +7,10 @@
 // `PUSH_RELEASE_TAG` allows sealed archives and a GitHub Release. `PUBLISH_CRATES_IO` also allows the
 // uploads to crates.io, and the GitHub Release then waits for their confirmation. The publish job gets its
 // tokens from Trusted Publishing. crates.io ends such a token after 30 minutes, and a publish can take longer.
+// crates.io can also refuse to revoke a token, for a moment or until the job is over.
+//
+// Outside the model: an exchange whose answer is lost. crates.io may then accept a token that no job ever got, so
+// no job can use or revoke it, and it ends by itself.
 //
 // Pekko: no counterpart.
 module release_path_rules {
@@ -20,6 +24,9 @@ module release_path_rules {
 
   // fraktor-added: every crate of the release.
   pure val ALL_CRATES: Set[str] = DEPENDENCIES.keys()
+
+  // fraktor-added: how often the publish job, and then its last step, ask crates.io to revoke a token.
+  pure val ATTEMPTS = 4
 
   // fraktor-added: the two switches, whether the tag names the version of the workspace, whether that
   // version is `0.x`, and whether an archive changes after its digest is recorded.
@@ -35,11 +42,17 @@ module release_path_rules {
   // that half of its 30 minutes are over, and `Expired` all of them.
   type Token = NoToken | Fresh | Due | Expired | Revoked
 
+  // fraktor-added: the last step of the publish job, which runs however the job ended. It leaves no token that
+  // is not revoked, or crates.io did not confirm that.
+  type Cleanup = NoCleanup | Cleaned | Unconfirmed
+
   // fraktor-added: what a run of the workflow shows. `sealed` is a verified manifest that later jobs use,
-  // `accepted` the number of tokens that crates.io still accepts, `repeated` the crates uploaded more than
-  // once, and `refused` the crates whose upload crates.io refused because of the token.
+  // `accepted` the number of tokens of the newest publish job that crates.io still accepts, `leftover` the number
+  // of those that earlier publish jobs had to leave, `denied` how often crates.io refused to revoke a token of the
+  // newest job, `repeated` the crates uploaded more than once, and `refused` the crates whose upload crates.io
+  // refused because of the token.
   type Contract = {
-    setup: Setup, sealed: bool, token: Token, accepted: int,
+    setup: Setup, sealed: bool, token: Token, accepted: int, leftover: int, denied: int, cleanup: Cleanup,
     package: Job, publish: Job, confirm: Job, release: Release,
     uploaded: Set[str], confirmed: Set[str], repeated: Set[str], refused: Set[str],
   }
@@ -82,18 +95,23 @@ module release_path_rules {
     (c.publish == Succeeded or c.confirm == Succeeded) implies c.confirmed == ALL_CRATES,
   }
 
-  // fraktor-added: no upload fails because its token is too old, crates.io never accepts two tokens of the
-  // job, and none after the job has ended, however it ended.
-  pure def tokensHold(c: Contract): bool = and {
-    c.refused == Set(),
-    c.accepted <= 1,
-    c.publish != Running implies c.accepted == 0,
+  // fraktor-added: no upload fails because its token is too old, and crates.io never accepts two tokens of one
+  // publish job, also when it refuses to revoke the old one. The rule is for one job: a rerun cannot revoke the
+  // `leftover` of a job before it, and gets a token of its own beside it.
+  pure def oneTokenHolds(c: Contract): bool = c.refused == Set() and c.accepted <= 1
+
+  // fraktor-added: every publish job tries to revoke its token at the end. A token is left only when crates.io
+  // refused every attempt, and the job says so.
+  pure def cleanupHolds(c: Contract): bool = and {
+    Set(Succeeded, Failed).contains(c.publish) iff c.cleanup != NoCleanup,
+    c.cleanup == Cleaned implies c.accepted == 0,
+    c.cleanup == Unconfirmed implies c.denied >= ATTEMPTS,
   }
 
   // fraktor-added: every rule of the release path.
   pure def contractHolds(c: Contract): bool = and {
     tagSwitchHolds(c), cratesIoSwitchHolds(c), sealHolds(c), releaseHolds(c), uploadsHold(c),
-    tokensHold(c),
+    oneTokenHolds(c), cleanupHolds(c),
   }
 }
 
@@ -109,8 +127,9 @@ module release_path_boundary {
   // fraktor-added: crates.io switched off.
   pure val TAG_ONLY: Setup = { ...FULL, cratesIo: false }
 
-  // fraktor-added: the visible run, and how often the publish job ran again.
-  type State = { run_: Contract, reruns: int }
+  // fraktor-added: the visible run, how often the publish job ran again, and how many of the next revocations
+  // crates.io refuses, and how many leftover tokens are in the second half of their life.
+  type State = { run_: Contract, reruns: int, outage: int, leftoverDue: int }
 
   // fraktor-added: the step that a replay plays.
   type Action =
@@ -120,6 +139,7 @@ module release_path_boundary {
     | UploadCrate({ name: str })
     | ConfirmCrate({ name: str })
     | PassTime
+    | RefuseRevocations({ count: int })
     | CrashPublish
     | FinishPublish
     | RunConfirm
@@ -135,19 +155,35 @@ module release_path_boundary {
   // fraktor-added: a run in which no job has started.
   pure def fresh(setup: Setup): State = {
     run_: {
-      setup: setup, sealed: false, token: NoToken, accepted: 0,
+      setup: setup, sealed: false, token: NoToken, accepted: 0, leftover: 0, denied: 0, cleanup: NoCleanup,
       package: Waiting, publish: Waiting, confirm: Waiting, release: Undecided,
       uploaded: Set(), confirmed: Set(), repeated: Set(), refused: Set(),
     },
     reruns: 0,
+    outage: 0,
+    leftoverDue: 0,
   }
 
   // fraktor-added: the kind of the release that a tag asks for.
   pure def releaseOf(setup: Setup): Release = if (setup.beforeOne) Prerelease else FullRelease
 
-  // fraktor-added: the publish job ends with this result, and revokes the token that it has left.
-  pure def ended(c: Contract, result: Job): Contract = {
-    ...c, publish: result, token: if (c.token == NoToken) NoToken else Revoked, accepted: 0,
+  // fraktor-added: the attempts to revoke the newest token, up to the first one that crates.io confirms.
+  pure def revoke(s: State): State = {
+    val refusals = if (s.outage < ATTEMPTS) s.outage else ATTEMPTS
+    val kept = refusals == ATTEMPTS
+    if (Set(NoToken, Revoked).contains(s.run_.token)) s else {
+      ...s, outage: s.outage - refusals, run_: {
+        ...s.run_, denied: s.run_.denied + refusals, token: if (kept) s.run_.token else Revoked,
+        accepted: if (kept) s.run_.accepted else 0,
+      },
+    }
+  }
+
+  // fraktor-added: the publish job ends with this result, and its last step revokes the token that is left.
+  pure def ended(s: State, result: Job): State = {
+    val after = revoke(s)
+    val cleaned = Set(NoToken, Revoked).contains(after.run_.token)
+    { ...after, run_: { ...after.run_, publish: result, cleanup: if (cleaned) Cleaned else Unconfirmed } }
   }
 
   // fraktor-added: starts with these switches and this tag.
@@ -177,7 +213,8 @@ module release_path_boundary {
     }
   }
 
-  // fraktor-added: the publish job, also as a rerun after a crash. A rerun lets the later jobs decide again.
+  // fraktor-added: the publish job, also as a rerun after a failure. A rerun lets the later jobs decide again. It
+  // cannot revoke a token that the failed job had to leave, and that token ends by itself.
   action startPublish: bool = {
     val rerun = state.run_.publish == Failed
     val runs = state.run_.sealed and state.run_.setup.cratesIo
@@ -185,9 +222,13 @@ module release_path_boundary {
       state.run_.package != Waiting,
       state.run_.publish == Waiting or (rerun and state.reruns < MAX_RERUNS),
       state' = {
+        ...state,
         run_: {
           ...state.run_, publish: if (runs) Running else Skipped, confirm: Waiting, release: Undecided,
+          token: NoToken, accepted: 0, denied: 0, cleanup: NoCleanup,
+          leftover: state.run_.leftover + state.run_.accepted,
         },
+        leftoverDue: state.leftoverDue + (if (state.run_.token == Due) state.run_.accepted else 0),
         reruns: if (rerun) state.reruns + 1 else state.reruns,
       },
       lastAction' = StartPublish,
@@ -195,15 +236,22 @@ module release_path_boundary {
   }
 
   // fraktor-added: one upload, after its dependencies are confirmed. The first one gets a token, and a later
-  // one replaces a token that is not fresh.
-  action uploadCrate(crate: { name: str }): bool = all {
-    state.run_.publish == Running,
-    not(state.run_.uploaded.contains(crate.name)),
-    DEPENDENCIES.get(crate.name).subseteq(state.run_.confirmed),
-    state' = { ...state, run_: {
-      ...state.run_, uploaded: state.run_.uploaded.union(Set(crate.name)), token: Fresh, accepted: 1,
-    } },
-    lastAction' = UploadCrate(crate),
+  // one replaces a token that is not fresh. The job gets no second token before crates.io has confirmed that the
+  // old one is revoked. Without that it uploads nothing and ends.
+  action uploadCrate(crate: { name: str }): bool = {
+    val ready = if (state.run_.token == Fresh) state else revoke(state)
+    val stops = Set(Due, Expired).contains(ready.run_.token)
+    all {
+      state.run_.publish == Running,
+      not(state.run_.uploaded.contains(crate.name)),
+      DEPENDENCIES.get(crate.name).subseteq(state.run_.confirmed),
+      state' = if (stops) ended(ready, Failed) else {
+        ...ready, run_: {
+          ...ready.run_, uploaded: ready.run_.uploaded.union(Set(crate.name)), token: Fresh, accepted: 1,
+        },
+      },
+      lastAction' = UploadCrate(crate),
+    }
   }
 
   // fraktor-added: the index of crates.io shows an uploaded crate.
@@ -215,22 +263,32 @@ module release_path_boundary {
     lastAction' = ConfirmCrate(crate),
   }
 
-  // fraktor-added: 15 minutes pass in the publish job, for example while crates.io answers slowly.
+  // fraktor-added: 15 minutes pass in the publish job, for example while crates.io answers slowly, or after a job
+  // that had to leave its token.
   action passTime: bool = all {
-    state.run_.publish == Running,
+    state.run_.publish == Running or state.run_.cleanup == Unconfirmed,
     Set(Fresh, Due).contains(state.run_.token),
-    state' = { ...state, run_: {
+    state' = { ...state, leftoverDue: state.run_.leftover - state.leftoverDue, run_: {
       ...state.run_, token: if (state.run_.token == Fresh) Due else Expired,
       accepted: if (state.run_.token == Fresh) 1 else 0,
+      leftover: state.run_.leftover - state.leftoverDue,
     } },
     lastAction' = PassTime,
+  }
+
+  // fraktor-added: crates.io refuses this many of the next revocations, with a status 500.
+  action refuseRevocations(refusals: { count: int }): bool = all {
+    state.run_.publish == Running,
+    state.outage == 0,
+    state' = { ...state, outage: refusals.count },
+    lastAction' = RefuseRevocations(refusals),
   }
 
   // fraktor-added: the runner or the network fails in the middle of the publish job.
   action crashPublish: bool = all {
     state.run_.publish == Running,
     state.run_.confirmed != ALL_CRATES,
-    state' = { ...state, run_: ended(state.run_, Failed) },
+    state' = ended(state, Failed),
     lastAction' = CrashPublish,
   }
 
@@ -238,7 +296,7 @@ module release_path_boundary {
   action finishPublish: bool = all {
     state.run_.publish == Running,
     state.run_.confirmed == ALL_CRATES,
-    state' = { ...state, run_: ended(state.run_, Succeeded) },
+    state' = ended(state, Succeeded),
     lastAction' = FinishPublish,
   }
 
@@ -267,9 +325,11 @@ module release_path_boundary {
   // fraktor-added: next-state relation of the model.
   action step: bool = {
     nondet name = ALL_CRATES.oneOf()
+    // Fewer than one round of attempts, one round, and two.
+    nondet count = Set(ATTEMPTS - 1, ATTEMPTS, 2 * ATTEMPTS).oneOf()
     any {
       package, startPublish, uploadCrate({ name: name }), confirmCrate({ name: name }),
-      passTime, crashPublish, finishPublish, runConfirm, createRelease,
+      passTime, refuseRevocations({ count: count }), crashPublish, finishPublish, runConfirm, createRelease,
     }
   }
 
@@ -323,6 +383,33 @@ module release_path_boundary {
   action mutantForgetToken: bool = all {
     state.run_.token == Due,
     state' = { ...state, run_: { ...state.run_, token: Fresh, accepted: state.run_.accepted + 1 } },
+    lastAction' = Mutant,
+  }
+
+  // fraktor-added: negative control, the job gets a second token though crates.io refused to revoke the old one.
+  action mutantSecondToken: bool = all {
+    state.run_.token == Due,
+    state.outage >= ATTEMPTS,
+    state' = { ...state, outage: state.outage - ATTEMPTS, run_: {
+      ...state.run_, token: Fresh, accepted: state.run_.accepted + 1, denied: state.run_.denied + ATTEMPTS,
+    } },
+    lastAction' = Mutant,
+  }
+
+  // fraktor-added: negative control, the last step gives up at the first refusal.
+  action mutantGiveUp: bool = all {
+    state.run_.publish == Running,
+    state.outage > 0,
+    state' = { ...state, outage: state.outage - 1, run_: {
+      ...state.run_, publish: Failed, denied: state.run_.denied + 1, cleanup: Unconfirmed,
+    } },
+    lastAction' = Mutant,
+  }
+
+  // fraktor-added: negative control, the last step hides that crates.io still accepts the token.
+  action mutantHideToken: bool = all {
+    state.run_.publish == Running,
+    state' = { ...state, run_: { ...state.run_, publish: Failed, cleanup: Cleaned } },
     lastAction' = Mutant,
   }
 
@@ -380,7 +467,7 @@ module release_path_boundary {
     .then(package).then(startPublish)
     .then(uploadCrate({ name: "left" })).then(confirmCrate({ name: "left" }))
     .then(uploadCrate({ name: "right" }))
-    .then(crashPublish).expect(state.run_.token == Revoked and invariant)
+    .then(crashPublish).expect(state.run_.token == Revoked and state.run_.cleanup == Cleaned and invariant)
     .then(runConfirm).expect(state.run_.confirm == Skipped and invariant)
     .then(createRelease).expect(state.run_.release == Refused and invariant)
     .then(startPublish).expect(state.run_.publish == Running and state.reruns == 1 and invariant)
@@ -388,6 +475,75 @@ module release_path_boundary {
     .then(uploadCrate({ name: "dependent" })).then(confirmCrate({ name: "dependent" }))
     .then(finishPublish).then(runConfirm).then(createRelease)
     .expect(state.run_.release == Prerelease and state.run_.repeated == Set() and invariant)
+
+  // fraktor-added: crates.io refuses a revocation three times, first of an old token and then of the last one. The
+  // fourth attempt succeeds, and the release goes on.
+  run retriedRevocationTest = start(FULL)
+    .then(package).then(startPublish)
+    .then(uploadCrate({ name: "left" })).then(confirmCrate({ name: "left" }))
+    .then(passTime).then(refuseRevocations({ count: 3 }))
+    .then(uploadCrate({ name: "right" }))
+    .expect(state.run_.token == Fresh and state.run_.accepted == 1 and state.run_.denied == 3 and invariant)
+    .then(confirmCrate({ name: "right" }))
+    .then(uploadCrate({ name: "dependent" })).then(confirmCrate({ name: "dependent" }))
+    .then(refuseRevocations({ count: 3 }))
+    .then(finishPublish)
+    .expect(state.run_.cleanup == Cleaned and state.run_.accepted == 0 and state.run_.denied == 6 and invariant)
+    .then(runConfirm).then(createRelease).expect(state.run_.release == Prerelease and invariant)
+
+  // fraktor-added: crates.io does not revoke an old token. The job ends without a second one, its last step
+  // revokes the old one, and the rerun uploads the rest.
+  run refusedReplacementTest = start(FULL)
+    .then(package).then(startPublish)
+    .then(uploadCrate({ name: "left" })).then(confirmCrate({ name: "left" }))
+    .then(passTime).then(refuseRevocations({ count: 4 }))
+    .then(uploadCrate({ name: "right" }))
+    .expect(state.run_.publish == Failed and state.run_.uploaded == Set("left") and invariant)
+    .expect(state.run_.cleanup == Cleaned and state.run_.accepted == 0 and state.run_.denied == 4)
+    .then(runConfirm).then(createRelease).expect(state.run_.release == Refused and invariant)
+    .then(startPublish)
+    .then(uploadCrate({ name: "right" })).then(confirmCrate({ name: "right" }))
+    .then(uploadCrate({ name: "dependent" })).then(confirmCrate({ name: "dependent" }))
+    .then(finishPublish).then(runConfirm).then(createRelease)
+    .expect(state.run_.release == Prerelease and state.run_.repeated == Set() and invariant)
+
+  // fraktor-added: crates.io revokes nothing until the job is over. One token is left, the job says so, and the
+  // token ends by itself.
+  run refusedReplacementAndCleanupTest = start(FULL)
+    .then(package).then(startPublish)
+    .then(uploadCrate({ name: "left" })).then(confirmCrate({ name: "left" }))
+    .then(passTime).then(refuseRevocations({ count: 8 }))
+    .then(uploadCrate({ name: "right" }))
+    .expect(state.run_.publish == Failed and state.run_.uploaded == Set("left") and invariant)
+    .expect(state.run_.cleanup == Unconfirmed and state.run_.accepted == 1 and state.run_.denied == 8)
+    .then(passTime).expect(state.run_.token == Expired and state.run_.accepted == 0 and invariant)
+
+  // fraktor-added: a rerun starts at once, while crates.io still accepts the token that the job before had to
+  // leave. The rerun has one token of its own and revokes it, and the token of the job before ends by itself.
+  run rerunBesideLeftoverTest = start(FULL)
+    .then(package).then(startPublish)
+    .then(uploadCrate({ name: "left" })).then(confirmCrate({ name: "left" }))
+    .then(refuseRevocations({ count: 4 }))
+    .then(crashPublish).expect(state.run_.cleanup == Unconfirmed and state.run_.accepted == 1 and invariant)
+    .then(startPublish).expect(state.run_.accepted == 0 and state.run_.leftover == 1 and invariant)
+    .then(uploadCrate({ name: "right" })).then(confirmCrate({ name: "right" }))
+    .expect(state.run_.accepted == 1 and state.run_.leftover == 1 and invariant)
+    .then(passTime).expect(state.run_.accepted == 1 and state.run_.leftover == 1 and invariant)
+    .then(uploadCrate({ name: "dependent" })).then(confirmCrate({ name: "dependent" }))
+    .then(passTime).expect(state.run_.accepted == 1 and state.run_.leftover == 0 and invariant)
+    .then(finishPublish).expect(state.run_.cleanup == Cleaned and state.run_.accepted == 0 and invariant)
+    .then(runConfirm).then(createRelease).expect(state.run_.release == Prerelease and invariant)
+
+  // fraktor-added: only the last step cannot revoke. Every crate is there, so the release goes on.
+  run refusedCleanupTest = start(FULL)
+    .then(package).then(startPublish)
+    .then(uploadCrate({ name: "left" })).then(confirmCrate({ name: "left" }))
+    .then(uploadCrate({ name: "right" })).then(confirmCrate({ name: "right" }))
+    .then(uploadCrate({ name: "dependent" })).then(confirmCrate({ name: "dependent" }))
+    .then(refuseRevocations({ count: 4 }))
+    .then(finishPublish)
+    .expect(state.run_.cleanup == Unconfirmed and state.run_.accepted == 1 and invariant)
+    .then(runConfirm).then(createRelease).expect(state.run_.release == Prerelease and invariant)
 
   // fraktor-added: without `PUSH_RELEASE_TAG` the package job only rehearses.
   run allOffTest = start({ ...TAG_ONLY, pushTag: false })
@@ -452,15 +608,32 @@ module release_path_boundary {
   // fraktor-added: an upload with a token that crates.io has ended.
   run mutantOldTokenTest = start(FULL)
     .then(package).then(startPublish).then(uploadCrate({ name: "left" })).then(passTime).then(passTime)
-    .then(mutantOldToken("right")).expect(not(tokensHold(state.run_)) and not(invariant))
+    .then(mutantOldToken("right")).expect(not(oneTokenHolds(state.run_)) and not(invariant))
 
   // fraktor-added: two tokens at once.
   run mutantForgetTokenTest = start(FULL)
     .then(package).then(startPublish).then(uploadCrate({ name: "left" })).then(passTime)
-    .then(mutantForgetToken).expect(not(tokensHold(state.run_)) and not(invariant))
+    .then(mutantForgetToken).expect(not(oneTokenHolds(state.run_)) and not(invariant))
+
+  // fraktor-added: a second token beside one that is not revoked.
+  run mutantSecondTokenTest = start(FULL)
+    .then(package).then(startPublish).then(uploadCrate({ name: "left" })).then(passTime)
+    .then(refuseRevocations({ count: 4 }))
+    .then(mutantSecondToken).expect(not(oneTokenHolds(state.run_)) and not(invariant))
+
+  // fraktor-added: a last step that tries only once.
+  run mutantGiveUpTest = start(FULL)
+    .then(package).then(startPublish).then(uploadCrate({ name: "left" }))
+    .then(refuseRevocations({ count: 3 }))
+    .then(mutantGiveUp).expect(not(cleanupHolds(state.run_)) and not(invariant))
+
+  // fraktor-added: a last step that does not say that a token is left.
+  run mutantHideTokenTest = start(FULL)
+    .then(package).then(startPublish).then(uploadCrate({ name: "left" }))
+    .then(mutantHideToken).expect(not(cleanupHolds(state.run_)) and not(invariant))
 
   // fraktor-added: a token that outlives its job.
   run mutantLeaveTokenTest = start(FULL)
     .then(package).then(startPublish).then(uploadCrate({ name: "left" }))
-    .then(mutantLeaveToken).expect(not(tokensHold(state.run_)) and not(invariant))
+    .then(mutantLeaveToken).expect(not(cleanupHolds(state.run_)) and not(invariant))
 }

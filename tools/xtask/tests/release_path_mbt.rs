@@ -34,12 +34,17 @@ const SPEC: &str = "specs/boundary/release_path_boundary.qnt";
 const MAIN: &str = "release_path_boundary";
 const SEED: &str = "0x3295";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 9] = [
+const RUNS: [(&str, usize); 14] = [
   ("tagOnlyTest", 5),
   ("tagOnlyFromOneTest", 5),
   ("fullReleaseTest", 12),
   ("slowReleaseTest", 15),
   ("crashAndRerunTest", 16),
+  ("retriedRevocationTest", 15),
+  ("refusedReplacementTest", 18),
+  ("refusedReplacementAndCleanupTest", 9),
+  ("rerunBesideLeftoverTest", 17),
+  ("refusedCleanupTest", 13),
   ("allOffTest", 5),
   ("cratesIoAloneTest", 5),
   ("wrongTagTest", 5),
@@ -67,6 +72,10 @@ struct Contract {
   #[serde(deserialize_with = "tag")]
   token:     String,
   accepted:  i64,
+  leftover:  i64,
+  denied:    i64,
+  #[serde(deserialize_with = "tag")]
+  cleanup:   String,
   #[serde(deserialize_with = "tag")]
   package:   String,
   #[serde(deserialize_with = "tag")]
@@ -86,12 +95,15 @@ struct Contract {
 }
 
 impl Contract {
-  fn fields(&self) -> [(&'static str, String); 11] {
+  fn fields(&self) -> [(&'static str, String); 14] {
     let names = |crates: &BTreeSet<String>| crates.iter().map(String::as_str).collect::<Vec<_>>().join(" ");
     [
       ("sealed", self.sealed.to_string()),
       ("token", self.token.clone()),
       ("accepted", self.accepted.to_string()),
+      ("leftover", self.leftover.to_string()),
+      ("denied", self.denied.to_string()),
+      ("cleanup", self.cleanup.clone()),
       ("package", self.package.clone()),
       ("publish", self.publish.clone()),
       ("confirm", self.confirm.clone()),
@@ -157,6 +169,8 @@ impl Replay {
       for name in SWITCHES {
         step["setup"][name] = arguments(name)?;
       }
+    } else if action == "RefuseRevocations" {
+      step["count"] = arguments("count")?;
     }
     self.view = self.workflow.play(&step)?;
     self.log.borrow_mut().push((action.to_owned(), self.view.clone()));
@@ -311,7 +325,7 @@ fn ignoring_dependencies_diverges() {
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn republishing_diverges() {
   let expected = at(10, "ConfirmCrate", &[
-    ("token", "Revoked", "Fresh"),
+    ("token", "NoToken", "Fresh"),
     ("accepted", "0", "1"),
     ("confirmed", "left right", "left"),
     ("repeated", "", "left"),
@@ -325,6 +339,7 @@ fn keeping_an_old_token_diverges() {
   let expected = at(7, "UploadCrate", &[
     ("token", "Fresh", "Revoked"),
     ("accepted", "1", "0"),
+    ("cleanup", "NoCleanup", "Cleaned"),
     ("publish", "Running", "Failed"),
     ("uploaded", "left right", "left"),
     ("refused", "", "right"),
@@ -342,6 +357,38 @@ fn forgetting_a_replaced_token_diverges() {
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn leaving_a_token_after_a_failure_diverges() {
-  let expected = at(6, "CrashPublish", &[("token", "Revoked", "Fresh"), ("accepted", "0", "1")]);
+  let expected = at(6, "CrashPublish", &[
+    ("token", "Revoked", "Fresh"),
+    ("accepted", "0", "1"),
+    ("cleanup", "Cleaned", "NoCleanup"),
+  ]);
   assert_eq!(divergence("crashAndRerunTest", "leaves_token"), expected);
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn getting_a_second_token_after_a_refused_revocation_diverges() {
+  let expected = at(7, "UploadCrate", &[
+    ("token", "Revoked", "Fresh"),
+    ("accepted", "0", "2"),
+    ("cleanup", "Cleaned", "NoCleanup"),
+    ("publish", "Failed", "Running"),
+    ("uploaded", "left", "left right"),
+  ]);
+  assert_eq!(divergence("refusedReplacementTest", "gets_second_token"), expected);
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn giving_up_at_the_first_refusal_diverges() {
+  let expected = at(7, "UploadCrate", &[
+    ("token", "Fresh", "Due"),
+    ("denied", "3", "2"),
+    ("cleanup", "NoCleanup", "Unconfirmed"),
+    ("publish", "Running", "Failed"),
+    ("uploaded", "left right", "left"),
+  ]);
+  assert_eq!(divergence("retriedRevocationTest", "gives_up_at_first_refusal"), expected);
+  let last_step = at(10, "FinishPublish", &[("denied", "4", "1")]);
+  assert_eq!(divergence("refusedCleanupTest", "gives_up_at_first_refusal"), last_step);
 }
