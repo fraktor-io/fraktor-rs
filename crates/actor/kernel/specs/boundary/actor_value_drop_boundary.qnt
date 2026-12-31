@@ -6,13 +6,16 @@
 // values (`behavior`, `stack`, `props`, `stash`, `failed_message`) relative to parent
 // notification and child-name reuse (#2480, approved 2026-12-31).
 //
+// Several frames of the behaviour stack may panic when they are dropped. Each of them goes, a
+// failure catcher reports each, and none keeps the actor from its end or its restart (#3890).
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:737-745
+// impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:110, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-303, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:662-666, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:737-745
 // spec: no counterpart.
 // Differences: Rust drops all five user-holding fields right after `post_stop` and before mailbox close or parent notification (`docs/pekko-differences/2480-actor-value-drop-before-parent-notification.yaml`, approved 2026-12-31, #2480).
 module actor_value_drop_rules {
-  // fraktor-added: stage of termination or unstarted-actor abort as observed externally.
-  type Phase = Ready | PostStopDone | ValuesCleared | ParentNotified | Unwound
+  // fraktor-added: stage of termination, restart, or unstarted-actor abort as observed externally.
+  type Phase = Ready | PostStopDone | ValuesCleared | ParentNotified | Unwound | Restarted
 
   // fraktor-added: externally observable teardown state across normal stop, unwind, and abort.
   type Contract = {
@@ -28,6 +31,8 @@ module actor_value_drop_rules {
     droppedBeforeParent: bool,
     droppedBeforeNameFree: bool,
     reportedUnregistered: bool,
+    framesDropped: int,
+    frameErrors: int,
   }
 
   // fraktor-added: initial state before termination or abort begins.
@@ -44,6 +49,8 @@ module actor_value_drop_rules {
     droppedBeforeParent: true,
     droppedBeforeNameFree: true,
     reportedUnregistered: false,
+    framesDropped: 0,
+    frameErrors: 0,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:254-257
@@ -59,6 +66,22 @@ module actor_value_drop_rules {
     stashDropped: true,
     failedDropped: true,
     errorPublished: c.errorPublished or dropPanickedCaught,
+  }
+
+  // fraktor-added: `count` frames of the behaviour stack have gone, each with a panic. A failure catcher reports each one.
+  pure def panickingFramesDropped(c: Contract, count: int, caught: bool): Contract = {
+    ...c,
+    framesDropped: c.framesDropped + count,
+    frameErrors: if (caught) c.frameErrors + count else c.frameErrors,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-303
+  pure def restarted(c: Contract, hadFailedMessage: bool): Contract = {
+    ...c,
+    phase: Restarted,
+    dropCount: c.dropCount + 1,
+    stackDropped: true,
+    failedDropped: hadFailedMessage,
   }
 
   // fraktor-added: an actor that never starts drops its `Props` before its child name is freed. It has none of the other values.
@@ -99,6 +122,14 @@ module actor_value_drop_rules {
     errorPublished: true,
   }
 
+  // fraktor-added: mutant helper recording a second panic that meets the unwind of the first one, among `count` frames.
+  pure def abortedByFrames(c: Contract, count: int): Contract = {
+    ...c,
+    phase: Unwound,
+    dropCount: c.dropCount + 1,
+    framesDropped: c.framesDropped + count,
+  }
+
   // fraktor-added: the actor behavior value is dropped at most once.
   pure def noDoubleDrop(c: Contract): bool = c.dropCount <= 1
 
@@ -121,11 +152,16 @@ module actor_value_drop_rules {
   pure def completedReleasesParent(c: Contract): bool =
     Set(ParentNotified, Unwound).contains(c.phase) implies (c.parentNotified or c.nameFree)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-303
+  pure def restartKeepsTheChild(c: Contract): bool =
+    c.phase == Restarted implies not(c.parentNotified or c.nameFree or c.propsDropped)
+
   // fraktor-added: all promises combined.
   pure def contractHolds(c: Contract): bool = and {
     noDoubleDrop(c),
     valuesGoneBeforeParent(c),
     propsGoneBeforeNameFree(c),
     completedReleasesParent(c),
+    restartKeepsTheChild(c),
   }
 }
