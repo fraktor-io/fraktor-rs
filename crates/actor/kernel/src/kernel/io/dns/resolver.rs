@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The actor that resolves names with the help of DNS clients.
+//! The actor that resolves names with the help of DNS clients, and the DNS client for TCP.
 
 mod async_dns_resolver;
 mod didnt_drop;
@@ -27,6 +27,8 @@ mod question_pre_injection;
 mod request_id_injector;
 mod resolution_answer;
 mod resolve_failed;
+mod tcp_dns_client;
+mod tcp_dns_client_error;
 mod unexpected_response;
 mod unknown_host;
 
@@ -36,4 +38,6 @@ pub(crate) use dns_question_answer::DnsQuestionAnswer;
 pub(crate) use injected_dns_question_answer::InjectedDnsQuestionAnswer;
 pub(crate) use question_pre_injection::QuestionPreInjection;
 pub use resolve_failed::ResolveFailed;
+pub use tcp_dns_client::TcpDnsClient;
+pub use tcp_dns_client_error::TcpDnsClientError;
 pub use unknown_host::UnknownHost;

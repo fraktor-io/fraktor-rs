@@ -30,7 +30,11 @@ pub struct CommandFailed {
 }
 
 impl CommandFailed {
-  pub(in super::super) const fn new(command: Message, cause: Option<IoError>) -> Self {
+  /// `command` failed because of `cause`.
+  ///
+  /// The manager and the connections make one. An actor that stands for them, as a test probe does, can too.
+  #[must_use]
+  pub const fn new(command: Message, cause: Option<IoError>) -> Self {
     Self { command, cause }
   }
 
