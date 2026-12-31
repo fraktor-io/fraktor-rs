@@ -18,9 +18,12 @@
 
 extern crate fraktor_actor;
 
-use std::sync::{Arc, Mutex};
+use std::{
+  panic::panic_any,
+  sync::{Arc, Mutex},
+};
 
-use fraktor_stream_domain::graph_ops::GraphWiringError;
+use fraktor_stream_domain::{graph_ops::GraphWiringError, supervision::SupervisionDirective};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{
@@ -241,6 +244,36 @@ fn partition_passes_a_partitioner_panic_to_the_supervision_decider() {
     interpreter.execute(LIMIT);
   }
   assert_eq!(*received.lock().unwrap(), vec![1, 3], "Resume drops the element whose partitioner panicked");
+}
+
+/// The decider gets the very error that the partitioner has thrown (`Graph.scala:897-903`, #3834).
+#[test]
+fn partition_passes_the_thrown_error_to_the_supervision_decider_as_it_is() {
+  let thrown = StreamError::from_message("thrown");
+  let asked = Arc::new(Mutex::new(Vec::new()));
+  let (error, seen) = (thrown.clone(), asked.clone());
+  let mut b = GraphDsl::new();
+  let source = b.add(SourceStage);
+  let partition = b.add(Partition::new(1, move |_: &i64| panic_any(error.clone())).unwrap().with_supervision_decider(
+    SupervisionDecider::new(move |error| {
+      seen.lock().unwrap().push(error.clone());
+      SupervisionDirective::Resume
+    }),
+  ));
+  let sink = b.add(SinkStage { received: Arc::default() });
+  b.connect(source, partition.inlet()).unwrap();
+  b.connect(partition.out(0), sink).unwrap();
+  let (mut interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  interpreter.init();
+  interpreter.execute(LIMIT);
+  interpreter
+    .with_stage_context(source.stage(), |cx| cx.push(OutletId::new(0), 1_i64))
+    .expect("source running")
+    .expect("partition pulled the source");
+  interpreter.execute(LIMIT);
+  let asked = asked.lock().unwrap();
+  assert_eq!(asked.len(), 1, "one failure: {asked:?}");
+  assert!(asked[0].same_instance(&thrown), "expected the thrown instance, got {:?}", asked[0]);
 }
 
 #[test]

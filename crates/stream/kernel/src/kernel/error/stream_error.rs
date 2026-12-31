@@ -78,8 +78,16 @@ impl StreamError {
   }
 
   /// Converts a caught panic payload (`ExecutionHost::catch`) into a `StreamError`.
+  ///
+  /// A `StreamError` that was thrown is returned as is, keeping its identity and its downcast target:
+  /// Pekko fails the stage with the exception that it has caught (`Ops.scala:75-78`). Another payload
+  /// keeps its text only.
   #[must_use]
   pub fn from_panic_payload(payload: Box<dyn Any + Send>) -> Self {
+    let payload = match payload.downcast::<Self>() {
+      | Ok(error) => return *error,
+      | Err(other) => other,
+    };
     if let Some(text) = payload.downcast_ref::<&'static str>() {
       Self::from_message(*text)
     } else if let Some(text) = payload.downcast_ref::<String>() {

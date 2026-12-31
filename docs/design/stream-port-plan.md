@@ -226,7 +226,7 @@ Because N2 splits the DSL across two crates, it also interacts with how user-fac
 - Implements `Clone + Send + Sync` to cross fan-out branches and island boundaries (`Arc` fits the cross-thread boundary rule).
 - Identity checks use `Arc::ptr_eq`. Specific upstream exception types (`StreamDetachedException`, `AbruptTerminationException`, etc.) are distinct `Error` types wrapped in `StreamError`.
 - User failure types from `try_*` `Err` values are wrapped directly.
-- Panic payloads caught in `std` (`Box<dyn Any + Send>`) are neither `Sync` nor `Clone`, so their message text is extracted into an `Error` type and wrapped; the raw panic payload instance itself is not forwarded downstream. Upstream tests asserting exact thrown exception identity downstream (`expectError(ex)`) are ported using `try_*` `Err` values.
+- Panic payloads caught in `std` (`Box<dyn Any + Send>`) are neither `Sync` nor `Clone`, so their message text is extracted into an `Error` type and wrapped; the raw panic payload instance itself is not forwarded downstream. The exception is a payload that is a `StreamError`: it is `Clone + Send + Sync`, so the same instance is forwarded (#3834). Upstream tests asserting exact thrown exception identity downstream (`expectError(ex)`) are ported using `try_*` `Err` values.
 
 ### 2.4 Async Callbacks
 

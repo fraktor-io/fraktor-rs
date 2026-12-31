@@ -34,6 +34,7 @@ use std::{
   future::{poll_fn, ready, Future},
   mem,
   num::NonZeroUsize,
+  panic::panic_any,
   pin::Pin,
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -56,7 +57,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode, SupervisionStrategyAttribute},
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
-  operators::{FlowStage, SourceStage},
+  operators::{FlowStage, MapStage, SourceStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   substream::{source::SubSource, GroupByStage, SplitStage},
@@ -335,6 +336,69 @@ fn map_async_partitioned_drain_queue_throw_fails_stage_without_calling_decider_l
   assert_eq!(out.items, vec![10]);
   assert_eq!(decider_calls.load(Ordering::SeqCst), 0, "drainQueue throw must bypass decider as in Pekko");
   assert!(out.failed.as_ref().expect("failed").to_string().contains("drainQueue fn panic"));
+}
+
+/// A decider that stops, and what it was asked about.
+fn recording_decider() -> (SupervisionDecider, Arc<Mutex<Vec<StreamError>>>) {
+  let asked: Arc<Mutex<Vec<StreamError>>> = Arc::default();
+  let seen = asked.clone();
+  let decider = SupervisionDecider::new(move |error| {
+    seen.lock().unwrap().push(error.clone());
+    SupervisionDirective::Stop
+  });
+  (decider, asked)
+}
+
+fn assert_same_instance(errors: &[StreamError], thrown: &StreamError) {
+  assert_eq!(errors.len(), 1, "one failure: {errors:?}");
+  assert!(errors[0].same_instance(thrown), "expected the thrown instance of {thrown:?}, got {:?}", errors[0]);
+}
+
+/// `case NonFatal(ex) => decider(ex) match { case Supervision.Stop => failStage(ex) }` (`Ops.scala:75-78`):
+/// the decider and the receiver get the very error that the function has thrown (#3834).
+#[test]
+fn a_thrown_stream_error_reaches_the_decider_and_the_receiver_as_it_is() {
+  let env = MaterializationEnv::empty();
+  let thrown = StreamError::from_message("thrown");
+  let throwing_map = |attributes: &Attributes| {
+    let error = thrown.clone();
+    MapStage::new(move |_: i32| -> i32 { panic_any(error.clone()) })
+      .create_logic_and_materialized_value(0, 1, &CreateContext::new(attributes, &env))
+      .unwrap()
+      .0
+  };
+
+  // The default strategy: the panic goes to the interpreter.
+  let out: CollectState<i32> = run_flow(vec![1], throwing_map(&Attributes::none()));
+  assert_same_instance(out.failed.as_slice(), &thrown);
+
+  // A decider of the user: the stage catches the panic itself.
+  let (decider, asked) = recording_decider();
+  let out: CollectState<i32> = run_flow(vec![1], throwing_map(&Attributes::supervision_strategy(decider)));
+  assert_same_instance(&asked.lock().unwrap(), &thrown);
+  assert_same_instance(out.failed.as_slice(), &thrown);
+
+  // Another stage that catches the panics of its function.
+  let (decider, asked) = recording_decider();
+  let registry = StageTimerRegistry::new(SharedClock::new(Arc::new(ManualClock::new(Duration::ZERO))));
+  let attributes = Attributes::from_attribute(SubscriptionTimeoutAttribute::new(SubscriptionTimeoutMode::Cancel, 5000))
+    .and_attribute(SupervisionStrategyAttribute::new(decider));
+  let error = thrown.clone();
+  let group_by =
+    GroupByStage::new(NonZeroUsize::MIN, move |_: &i32| -> Result<i32, StreamError> { panic_any(error.clone()) })
+      .build_stage_logic(1, 0, 1, &registry, &attributes)
+      .unwrap();
+  let out: CollectState<SubSource<i32>> = run_flow(vec![1], group_by);
+  assert_same_instance(&asked.lock().unwrap(), &thrown);
+  assert_same_instance(out.failed.as_slice(), &thrown);
+}
+
+/// Only a thrown `StreamError` can be handed on: another payload keeps its text.
+#[test]
+fn another_payload_keeps_its_text_only() {
+  assert_eq!(StreamError::from_panic_payload(Box::new("text")).to_string(), "text");
+  assert_eq!(StreamError::from_panic_payload(Box::new(String::from("owned"))).to_string(), "owned");
+  assert_eq!(StreamError::from_panic_payload(Box::new(7_u32)).to_string(), "stream stage panicked");
 }
 
 #[test]
