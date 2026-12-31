@@ -33,10 +33,10 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::ActorSystem},
   bytes::byte_string::ByteString,
   io::{
-    dns::DnsExtensionId,
     manager_ref,
     udp::protocol::{Bind, Send, SimpleSender, UdpCommand, UdpEndpoint, UdpEvent},
     udp::{UdpExtensionId, UdpSettings},
+    DnsExtensionId,
   },
   message::Message,
 };

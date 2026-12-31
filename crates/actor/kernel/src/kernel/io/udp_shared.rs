@@ -24,10 +24,9 @@ use fraktor_actor_port::io::udp::UdpTransport;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::dns::dns_protocol::{Resolve, Resolved};
-use super::dns::DnsExtensionId;
 use super::selection_handler::{SelectionHandler, SelectionHandlerSettings};
 use super::udp::UdpSettings;
-use super::BufferPool;
+use super::{BufferPool, DnsExtensionId};
 use crate::kernel::{
   actor::{supervision::ActorError, ActorContext, Props},
   sync::Arc,

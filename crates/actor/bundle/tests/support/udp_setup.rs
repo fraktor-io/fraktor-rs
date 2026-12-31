@@ -44,10 +44,11 @@ use fraktor_actor_kernel::kernel::{
   io::dns::settings::{
     DnsSettingsConfig, DnsSettingsValues, NameserversSetting, NdotsSetting, SearchDomainsSetting, TtlSetting,
   },
-  io::dns::{DnsExtensionId, SimpleDnsCache},
+  io::dns::SimpleDnsCache,
   io::manager_ref,
   io::udp::protocol::{Bind, Send, UdpCommand, UdpEvent},
   io::udp::{UdpExtensionId, UdpSettings, UdpSettingsConfig},
+  io::DnsExtensionId,
   message::Message,
   sync::SpinLockFactory,
 };
