@@ -8,6 +8,13 @@
 2. `crates/actor/kernel/src/` の全ファイルを、この基準で分けた棚卸し。
 3. 移設を小さな PR に分けた順序（Wave）と、各 Wave で一緒に作る Lean 4 の証明。
 
+> **#3844 で一部を置き換えた。** すべての crate group に当てる配置の規則は、[ドメインオブジェクトの配置](../guides/porting-and-design.ja.md#6-モジュール構造命名境界構造規約)にある。この文書と違うところは、そちらに従う。おもな違いは次のとおり。
+>
+> - domain crate では `alloc` を使ってよい。不変な構造を共有する場合に限り、`alloc::sync::Arc` も使ってよい。内部可変性と `Weak` は引き続き禁止する。
+> - 公開値オブジェクトは丸ごと移し、kernel 側の重複は同じ PR で消す。核の切り出し（2.7 節）はもう使わない。
+> - 5 節の Wave は、#3844 の Wave に置き換えた。
+> - 3 節・4 節・8 節は `470039464` の時点の記録である。8 節の「要オーナー判断 B」と「domain は今 alloc を使わない」は決着した。そうした型は #3844 の移設候補である。`Arc` を持つことだけでは、不変な型を kernel に残す理由にならない。
+
 この段では製品コードを動かさない。棚卸しの `file:line` は main の `470039464` で取った。
 
 ## 1. 前提にするオーナーの指示
@@ -29,8 +36,8 @@
   - VO は、同一性を持たず、値で比べる型である。生成のときに不変条件を確かめ、壊れた値を作らせない（ドメインプリミティブ）。
   - 純粋なエンティティは、状態遷移の規則を自分のメソッドに持つ型である。状態を `&mut self` で変えるが、ロックもアトミックも持たない。並行の制御は持ち主（kernel）がする。
 - 不変条件か判定（条件分岐・状態遷移・優先順位・数値の境界）を1つ以上持ち、それを Lean 4 で定理にできる。
-- `no_std` で、依存する crate が無い（`scripts/check_crate_dependencies.py` の `KERNEL_DOMAIN: set()`）。使えるのは `core` だけで、今は `alloc` も使わない（`alloc` を使ってよいかは 7 節の判断 B）。
-- 内部可変性（`Cell`・`RefCell`・`spin::Once`・ロック・アトミック）、共有所有（`Arc`・`Weak`）、トレイトオブジェクト、閉包、`Future`・`Waker`、`TypeId` を持たない。
+- `no_std` で、依存する crate が無い（`scripts/check_crate_dependencies.py` の `KERNEL_DOMAIN: set()`）。使えるのは `core` と `alloc` だけである（#3844）。
+- 内部可変性（`Cell`・`RefCell`・`spin::Once`・ロック・アトミック）、`Weak`、トレイトオブジェクト、閉包、`Future`・`Waker`、`TypeId` を持たない。`alloc::sync::Arc` は、不変な構造を共有する場合に限って持ってよい（#3844）。
 - 依存の向きは `fraktor-actor-kernel -> fraktor-actor-domain` の一方向だけにする。domain は kernel の型を名指ししない。
 
 ### 2.2 kernel に残すもの
@@ -57,7 +64,7 @@
 
 - オーナーの事前承認なしに kernel-domain へ置かない。棚卸しで見つけた候補は Wave に入れず、6 節に根拠を付けて並べる。
 - 判定は、まずそれが属する VO・エンティティのメソッドにできないかを考える（リッチドメインモデル）。メソッドにできれば、ドメインサービスではない。
-- 複数のドメインオブジェクトを入力に取って結果の値を決める関連関数（`PermitAcquireDecision::decide` などの `*Decision::decide`、`SingleChild::pick_from`）は、ドメインサービスと読むこともできる。この文書はこれを自動では移設対象に入れず、6.2 節で承認を求める。
+- 複数のドメインオブジェクトを入力に取って結果の値を決める関連関数（`PermitAcquireDecision::decide` などの `*Decision::decide`、`SingleChild::pick_from`）は、ドメインサービスと読むこともできる。#3844 は、これを純粋な判定関数として承認した（6.2 節）。
 
 ### 2.5 Lean 4 の証明は必須（#2164）
 
@@ -73,14 +80,14 @@
 
 ### 2.7 移し方の2つの形
 
-kernel-domain の `lib.rs` は「利用者はこの crate を名指ししない」と書いている。2.6 節の禁止と合わせると、利用者が使う公開型はそのまま domain へ移せない。そこで移し方を2つに分ける。
+#3844 からは、公開かどうかによらず、型を丸ごと移す。#3844 より前の移設では、次の2つの形を使った。
 
 | 形 | 使う場面 | やり方 | 前例 |
 |---|---|---|---|
 | 丸ごと | `pub(crate)`・`pub(super)` の型 | 型と試験を domain へ移し、kernel の呼び出し側を定義の元のパスに直す | `PoolDrainDecision`・`FatalDeliveryState` |
 | 核の切り出し | 利用者が使う `pub` の型 | 判定と不変条件を持つ核を domain に置く。kernel の公開型は残し、核へ変換して委ねる | `receive_timeout_setting.rs`・`restart_limit.rs` |
 
-核の切り出しは、同じ形の型が2つできる。公開型を domain へ丸ごと移し、利用者向けの再エクスポートで出す道もあるが、再エクスポートの定義はオーナーが後で決めることになっている。どちらにするかは 7 節の判断 A に挙げた。判断が出るまでは、核の切り出しで進める。
+核の切り出しは、同じ形の型を2つ残す。新しい移設では使わない。#3844 では公開型を丸ごと移し、呼び出し側は domain crate から import する。kernel 側の重複と変換のメソッドは、同じ PR で消す。再エクスポートは残さない。
 
 Address の段では、オーナー裁定 に従い、値と判定を kernel-domain へ移し、URI の分解と整形を kernel に置く。移設が承認された公開値オブジェクトは `fraktor_actor_domain::actor` が定義し、typed と typed testkit はそれを直接参照する。
 
@@ -131,11 +138,11 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | 汎用部品 | 50 | 要オーナー判断 C |
 | VO 候補（alloc） | 27 | 要オーナー判断 B |
 | 失敗の値 | 20 | kernel 残置 |
-| VO（判定なし） | 14 | kernel 残置（判定を切り出す Wave で一緒に移す） |
+| VO（判定なし） | 13 | kernel 残置（判定を切り出す Wave で一緒に移す） |
 | 制御メッセージ・標識 | 14 | kernel 残置 |
 | 試験支援 | 9 | kernel 残置 |
 | kernel 側アダプタ | 3 | kernel 残置 |
-| VO（移設対象） | 10 | 移設対象 W1・W3・W4・W5 |
+| VO（移設対象） | 11 | 移設対象 W1・W3・W4・W5、#3844 |
 | エンティティ（移設対象） | 1 | 移設対象 W4 |
 | VO（6.2 待ち） | 3 | 要オーナー判断 6.2（W2） |
 | ドメインサービス候補 | 3 | 要オーナー判断 6.2（W1b・W2）・E |
@@ -219,7 +226,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 
 ### Wave の外に残るもの
 
-- `alloc` に依存する VO 候補（`ActorPath`・`Address`・`UriParts`・`ChildNames`・`SchedulerSettings`・`MailboxRequirement`・`MailboxSemantics` など 27）は、判断 B の後に Wave を足す。中でも `ActorPath`・`Address`・`UriParts` は、パスの字句の検証を持つアクターモデルの中核の VO で、最優先の候補である。
+- `alloc` に依存する VO 候補（`ActorPath`・`Address`・`UriParts`・`ChildNames`・`SchedulerSettings`・`MailboxRequirement`・`MailboxSemantics` など 27）は、判断 B が決着したので #3844 の移設候補である。中でも `ActorPath`・`Address`・`UriParts` は、パスの字句の検証を持つアクターモデルの中核の VO で、最優先の候補である。
 - 汎用部品（collections・bytes・text・io/dns・pretty_duration の 50）は判断 C の後に決める。
 
 ## 6. オーナーの事前承認が要る候補（ドメインサービス）
@@ -239,14 +246,16 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 - 案は2つある。
   - 案1（推奨）：結果の値の生成関数とみなし、VO の一部として移す。既存の3つと揃い、W1b と W2 をそのまま進められる。
   - 案2：ドメインサービスとみなす。W1b と W2 は個別の承認を待ち、既存の3つも形を決め直す。
-- 承認が出るまで、W1b と W2 は Wave の順に入れない。
+- #3844 で案1に決まった。純粋な判定関数は、入力の全域を対象にした Lean 4 の証明と一緒に移す。
 
 ## 7. オーナーの判断が要る論点
 
+判断 A と B は #3844 で決着した。C・D・E の行は、まだ決まっていない。#3844 は C のうち DNS の値を移し、ほかの汎用部品と `TokenBucket` は対象外にしている。
+
 | 記号 | 論点 | 推奨と理由 | 判断が出るまでの扱い |
 |---|---|---|---|
-| A | 公開型の移し方。核の切り出しか、丸ごと移して利用者向けに再エクスポートするか | 当面は核の切り出し。再エクスポートの定義はオーナーが後で決めることになっていて、それを待たずに進められる | W1・W3・W5・W6 は核の切り出しで書く |
-| B | domain で `extern crate alloc`（`String`・`Vec`）を使ってよいか | 使う方向で検討する。`ActorPath`・`Address` などの中核の VO が `alloc` を要る。`Cargo.toml` の依存は増えないが、Aeneas が `String` を扱えるかを試作で確かめてから決める | 27 ファイルは kernel 残置 |
+| A | 公開型の移し方。核の切り出しか、丸ごと移して利用者向けに再エクスポートするか | #3844 で決定：丸ごと移し、再エクスポートはしない | なし |
+| B | domain で `extern crate alloc`（`String`・`Vec`）を使ってよいか | #3844 で決定：すべての `crates/*/domain` で使ってよい | なし。27 ファイルは移設候補 |
 | C | 汎用部品（Pekko の `util`・`io` に当たる collections・bytes・text・io/dns・pretty_duration の 50 ファイル）の置き場所。kernel-domain か、別の domain crate か、kernel 残置か | kernel 残置を推奨する。アクターモデルのドメインの概念ではなく、kernel-domain の凝集を下げる。FraktorBits は kernel からの抽出のまま証明できている | 50 ファイルは kernel 残置 |
 | D | port の型（`Clock` と時刻）に依存する値を、domain で整数か `core::time::Duration` に直して受けてよいか | 認める方向。時刻を引数で受ければ判定は純粋になり、TokenBucket の証明も domain から作れる | `TokenBucket`・`EventOrigin` などは kernel 残置 |
 | E | 6.1 節の `round_up.rs` を VO のメソッドにするか、ドメインサービスにするか | 案1（VO のメソッド） | kernel 残置 |
@@ -391,7 +400,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs:43,368` | `PathNode`、`PathCode` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない。アクターのパスの検証（`find_invalid_path_element_char_position` など）を持つ中核の VO。判断 B が通れば最優先の候補（定理案：`valid_element_chars_accepted`・`invalid_char_position_is_first`） |
-| `crates/actor/kernel/src/kernel/actor/actor_path/element_name.rs:30` | `ElementName` | VO（判定なし） | kernel 残置 | — | — | — | パスを最後の要素で並べる。子を名前で引く表のキーに使う |
+| `crates/actor/kernel/src/kernel/actor/actor_path/element_name.rs:30` | `ElementName`・`NameStart` | VO（移設対象） | 移設対象（#3844、`ActorPath` と一緒に移す） | — | — | — | パスを最後の要素で並べる。子を名前で引く表のキーに使う。`NameStart` と名前による順序が判定に当たる |
 | `crates/actor/kernel/src/kernel/actor/actor_path/root_actor_path.rs:34` | `RootActorPath` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 
 ### 8.4 `kernel/actor/actor_ref`（8 ファイル）

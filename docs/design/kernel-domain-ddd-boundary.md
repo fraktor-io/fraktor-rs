@@ -8,6 +8,13 @@ English | [日本語](./kernel-domain-ddd-boundary.ja.md)
 2. A full inventory classifying every file under `crates/actor/kernel/src/` against those criteria.
 3. The phased migration order (Waves) split into small PRs, together with the Lean 4 proofs to build in each Wave.
 
+> **Superseded in part by #3844.** The placement rules for every crate group are now in [Domain object placement](../guides/porting-and-design.md#6-module-structure-naming-boundaries-and-structural-rules). Where this document differs, that section applies. In particular:
+>
+> - Domain crates may use `alloc`, and may use `alloc::sync::Arc` to share immutable structure. Interior mutability and `Weak` remain prohibited.
+> - A public value object moves whole, and its kernel duplicate goes in the same PR. Core extraction (Section 2.7) is no longer used.
+> - The Waves of #3844 replace the Waves in Section 5.
+> - Sections 3, 4, and 8 are a snapshot of `470039464`. In Section 8, "Needs owner decision B" and "Domain does not use alloc today" are settled: such a type is a migration candidate of #3844. `Arc` alone no longer keeps an immutable type in the kernel.
+
 This phase does not move production code. All `file:line` references in the inventory come from `main` at `470039464`.
 
 ## 1. Owner directives used as premises
@@ -29,8 +36,8 @@ Place a type and its methods in `kernel-domain` when all of the following condit
   - A VO has no identity and is compared by value. Its constructor enforces invariants so invalid values cannot be created (domain primitive).
   - A pure entity holds state-transition rules on its own methods. It mutates state through `&mut self` without locks or atomics. Its owner (`kernel`) handles concurrency control.
 - The type has at least one invariant or decision (branching, state transition, priority rule, or numeric bound) that can be stated as a Lean 4 theorem.
-- The type is `no_std` with zero crate dependencies (`KERNEL_DOMAIN: set()` in `scripts/check_crate_dependencies.py`). It uses only `core`, and does not use `alloc` today (whether to allow `alloc` is Decision B in Section 7).
-- The type contains no interior mutability (`Cell`, `RefCell`, `spin::Once`, locks, atomics), no shared ownership (`Arc`, `Weak`), no trait objects, no closures, no `Future` or `Waker`, and no `TypeId`.
+- The type is `no_std` with zero crate dependencies (`KERNEL_DOMAIN: set()` in `scripts/check_crate_dependencies.py`). It uses only `core` and `alloc` (#3844).
+- The type contains no interior mutability (`Cell`, `RefCell`, `spin::Once`, locks, atomics), no `Weak`, no trait objects, no closures, no `Future` or `Waker`, and no `TypeId`. It may hold `alloc::sync::Arc` only to share immutable structure (#3844).
 - Dependencies point strictly one way, from `fraktor-actor-kernel` to `fraktor-actor-domain`. Domain code never names kernel types.
 
 ### 2.2 What stays in `kernel`
@@ -57,7 +64,7 @@ A domain service is a pure function that belongs to no VO or entity, or an opera
 
 - Do not place a domain service in `kernel-domain` without prior owner approval. Candidates found in the inventory are excluded from Waves and listed with rationale in Section 6.
 - First check whether a decision can become a method on the VO or entity it belongs to (rich domain model). If it fits as a method, it is not a domain service.
-- Associated functions that take multiple domain objects and compute a result value (`*Decision::decide` such as `PermitAcquireDecision::decide`, and `SingleChild::pick_from`) can also be read as domain services. This document does not include them automatically and requests approval in Section 6.2.
+- Associated functions that take multiple domain objects and compute a result value (`*Decision::decide` such as `PermitAcquireDecision::decide`, and `SingleChild::pick_from`) can also be read as domain services. #3844 approves them as pure decision functions (Section 6.2).
 
 ### 2.5 Lean 4 proofs are mandatory (#2164)
 
@@ -73,14 +80,14 @@ A domain service is a pure function that belongs to no VO or entity, or an opera
 
 ### 2.7 Two migration patterns
 
-`kernel-domain`'s `lib.rs` states that external callers do not reference this crate directly. Combined with Section 2.6, public types used by callers cannot be moved directly to `kernel-domain`. Migration therefore uses two patterns:
+Since #3844, every type moves whole, whether it is public or not. The migrations before #3844 used two patterns:
 
 | Pattern | When to use | Approach | Precedent |
 |---|---|---|---|
 | Whole move | `pub(crate)` or `pub(super)` types | Move the type and its tests to `kernel-domain` and update kernel callers to the defining path | `PoolDrainDecision`, `FatalDeliveryState` |
 | Core extraction | Public `pub` types used by callers | Place the core with decisions and invariants in `kernel-domain`. Keep the public type in `kernel`, convert to the core, and delegate | `receive_timeout_setting.rs`, `restart_limit.rs` |
 
-Core extraction creates two parallel types of the same shape. Moving public types wholesale into `kernel-domain` and exposing them through user-facing re-exports is another option, but the owner will decide the re-export policy later. That choice is listed as Decision A in Section 7. Until that decision lands, use core extraction.
+Core extraction leaves two parallel types of the same shape. Do not use it for a new migration. #3844 moves the public type whole, lets callers import it from the domain crate, and deletes the kernel duplicate and its conversion methods in the same PR. It leaves no re-export.
 
 For the `Address` phase, following the owner ruling, values and decisions move to `kernel-domain`, while URI parsing and formatting stay in `kernel`. Approved public value objects are defined in `fraktor_actor_domain::actor`, and `typed` and `typed` testkit reference them directly.
 
@@ -131,11 +138,11 @@ Classification followed the order in Section 2.3: steps 1 through 4 were run mec
 | Generic utility | 50 | Needs owner decision C |
 | VO candidate (alloc) | 27 | Needs owner decision B |
 | Error value | 20 | Keep in kernel |
-| VO (no decision) | 14 | Keep in kernel (move together in the Wave that extracts the decision) |
+| VO (no decision) | 13 | Keep in kernel (move together in the Wave that extracts the decision) |
 | Control message / marker | 14 | Keep in kernel |
 | Test support | 9 | Keep in kernel |
 | Kernel-side adaptor | 3 | Keep in kernel |
-| VO (migration target) | 10 | Migration target W1, W3, W4, W5 |
+| VO (migration target) | 11 | Migration target W1, W3, W4, W5, #3844 |
 | Entity (migration target) | 1 | Migration target W4 |
 | VO (pending 6.2) | 3 | Needs owner decision 6.2 (W2) |
 | Domain service candidate | 3 | Needs owner decision 6.2 (W1b, W2), E |
@@ -219,7 +226,7 @@ Eleven files across W1, W3, W4, and W5 (10 VOs and 1 entity) can start without f
 
 ### Remaining items outside these Waves
 
-- The 27 `alloc`-dependent VO candidates (`ActorPath`, `Address`, `UriParts`, `ChildNames`, `SchedulerSettings`, `MailboxRequirement`, `MailboxSemantics`, and others) will get follow-up Waves after Decision B. `ActorPath`, `Address`, and `UriParts` are core actor-model VOs with lexical path validation and are top priority.
+- The 27 `alloc`-dependent VO candidates (`ActorPath`, `Address`, `UriParts`, `ChildNames`, `SchedulerSettings`, `MailboxRequirement`, `MailboxSemantics`, and others) are migration candidates of #3844, because Decision B is settled. `ActorPath`, `Address`, and `UriParts` are core actor-model VOs with lexical path validation and are top priority.
 - The 50 generic utilities (`collections`, `bytes`, `text`, `io/dns`, `pretty_duration`) will be decided after Decision C.
 
 ## 6. Candidates requiring prior owner approval (domain services)
@@ -239,14 +246,16 @@ Eleven files across W1, W3, W4, and W5 (10 VOs and 1 entity) can start without f
 - Two options exist:
   - Option 1 (recommended): Treat them as constructors of their result value and move them as part of the VO. This matches the 3 existing types and unblocks W1b and W2 as planned.
   - Option 2: Treat them as domain services. W1b and W2 wait for individual approval, and the 3 existing types are revisited.
-- Until approved, W1b and W2 stay out of the active Wave sequence.
+- Decided in #3844: Option 1. Pure decision functions move with full-domain Lean 4 proofs.
 
 ## 7. Open questions requiring owner decision
 
+#3844 settled Decisions A and B. The rows of C, D, and E are still open; #3844 moves the DNS values of C and leaves the other generic utilities and `TokenBucket` out of its scope.
+
 | ID | Topic | Recommendation and rationale | Handling until decided |
 |---|---|---|---|
-| A | How to move public types: core extraction vs. whole move with user-facing re-export | Core extraction for now. The owner will define re-export rules later, and core extraction lets work proceed without blocking | Implement W1, W3, W5, and W6 via core extraction |
-| B | Whether `kernel-domain` may use `extern crate alloc` (`String`, `Vec`) | Explore allowing it. Core VOs such as `ActorPath` and `Address` need `alloc`. `Cargo.toml` gains zero dependencies, but prototype Aeneas support for `String` first | Keep all 27 files in `kernel` |
+| A | How to move public types: core extraction vs. whole move with user-facing re-export | Decided in #3844: whole move, without a re-export | None |
+| B | Whether `kernel-domain` may use `extern crate alloc` (`String`, `Vec`) | Decided in #3844: allowed in every `crates/*/domain` crate | None. The 27 files are migration candidates |
 | C | Where generic utilities belong (50 files across `collections`, `bytes`, `text`, `io/dns`, `pretty_duration` corresponding to Pekko `util` and `io`): `kernel-domain`, a separate domain crate, or `kernel` | Keep in `kernel`. They are not actor-model domain concepts and would dilute `kernel-domain` cohesion. FraktorBits is already proved via extraction from `kernel` | Keep all 50 files in `kernel` |
 | D | Whether values depending on `port` types (`Clock` and timestamps) may accept plain integers or `core::time::Duration` in `kernel-domain` | Allow it. Passing time as an argument makes decisions pure and enables extracting TokenBucket proofs from `kernel-domain` | Keep `TokenBucket`, `EventOrigin`, and similar files in `kernel` |
 | E | Whether `round_up.rs` (Section 6.1) becomes VO methods or a domain service | Option 1 (VO methods) | Keep in `kernel` |
@@ -391,7 +400,7 @@ Column definitions:
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs:43,368` | `PathNode`, `PathCode` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today. Core VO with actor path validation (such as `find_invalid_path_element_char_position`). Top-priority candidate if Decision B passes (proposed theorems: `valid_element_chars_accepted`, `invalid_char_position_is_first`) |
-| `crates/actor/kernel/src/kernel/actor/actor_path/element_name.rs:30` | `ElementName` | VO (no decision) | Keep in kernel | — | — | — | Orders a path by its last element, as the key of the maps that find a child by name |
+| `crates/actor/kernel/src/kernel/actor/actor_path/element_name.rs:30` | `ElementName`, `NameStart` | VO (migration target) | Migration target (#3844, with `ActorPath`) | — | — | — | Orders a path by its last element, as the key of the maps that find a child by name. The order of `NameStart` and the name is a decision |
 | `crates/actor/kernel/src/kernel/actor/actor_path/root_actor_path.rs:34` | `RootActorPath` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 
 ### 8.4 `kernel/actor/actor_ref` (8 files)

@@ -143,7 +143,14 @@ Rust での形は、失敗の原因と、失敗が起きる場所で決める。
   - crate は必ず `crates/` のちょうど 2 階層下、`crates/<group>/<role>/Cargo.toml` に置く。`crates/<group>/bundle` のパッケージ名は `fraktor-<group>`、それ以外の `crates/<group>/<role>` は `fraktor-<group>-<role>` とする。上の testkit の 2 つの名前は、`crates/actor-testkit/bundle` と `crates/actor-testkit-typed/bundle` のまま使う。`crates/stream-typed/kernel` は、#3426 で改名するまで `fraktor-stream-typed` のままとする。`crates/stream/` と `crates/stream-testkit/` の crate は `crates/stream-typed/` の crate に依存しない。role は `domain`（純粋なドメインの crate）・`kernel`・`port`・`bundle`・`adaptor-<name>` だけとする。group と `<name>` の末尾に role の名前を付けない。付けると、`crates/actor/typed-kernel` と `crates/actor-typed/kernel` のように、2 つのパスが同じパッケージ名を求めるためである。型付き API・testkit・query のモジュールは role ではなく、それぞれ独立した group（`crates/actor-typed`・`crates/stream-testkit`・`crates/persistence-query`）にする。`scripts/check_crate_packaging.py` がこれを検査する。
   - OS や実行環境に依存する機能は port のトレイトで定義し、adaptor で実装する。たとえば乱数は kernel から port 経由で取得する。実装のない環境に合わせて固定値に置き換えない。
   - 出どころ：オーナー（2026-12-04・2026-12-05、#931、`docs/design/issue-931-crate-split.md`、`docs/design/actor-typed-plan.md`）
-- **ドメインオブジェクトの配置**。actor kernel のドメインプリミティブとエンティティは `fraktor-actor-domain` に置き、データの不変条件と判定を型に持たせる。移設はドメインプリミティブから始める。ドメインサービスを新設する場合は、先にオーナーの承認を得る。ドメインオブジェクトの追加・移設と同じ PR に証明を添える。[Lean 4 の対象範囲](lean-aeneas.ja.md#1-位置づけと対象範囲)
+- **ドメインオブジェクトの配置**（すべての crate group、#3844）：純粋なドメインプリミティブ、エンティティ、不変条件を持つ値オブジェクト、純粋な判定は `crates/<group>/domain` に置き、不変条件と判定を型に持たせる。対象は `actor`・`actor-typed`・`stream`・`remote`・`persistence`・`persistence-typed`・`edge`・`cluster`・`cluster-sharding`・`distributed-data`・`coordination` である。共有する可変状態、内部可変性、トレイトオブジェクト、時計・乱数・I/O の port、アクターや実行ホストのハンドルのどれかを必要とする型は kernel に残す。移設はドメインプリミティブから始める。ドメインサービスを新設する場合は、先にオーナーの承認を得る。ドメインオブジェクトの追加・移設と同じ PR に Lean 4 の証明を添える。[Lean 4 の対象範囲](lean-aeneas.ja.md#1-位置づけと対象範囲)
+  1. **型は丸ごと移す**：不変条件か判定を持つ公開値オブジェクトは、丸ごと `crates/<group>/domain` へ移す。呼び出し側は、定義元の domain crate のパスから import する。kernel 側の重複した型と、2 つの型を変換するだけのメソッドは、同じ PR で削除する。別の crate からの再エクスポートも互換シムも残さない。
+  2. **単純な値は判定と一緒に移す**：自分の不変条件も判定も持たない値オブジェクトは、それらを持つ関連する型と一緒のときだけ移す。移設の理由を作るために中身の無い定理を足さない。
+  3. **`alloc` を使ってよい**：`remote`・`persistence`・`edge` を含むすべての `crates/*/domain` で `alloc`（`String`・`Vec`・`BTreeMap`）を使ってよい。crate は `no_std` のままにする。
+  4. **純粋な判定関数**：純粋な判定関数は `crates/*/domain` に置いてよい。Lean 4 の証明は入力の全域を対象とし、定理の文は実装を言い換えたものにしない。
+  5. **`Arc` は不変な構造の共有だけ**：すべての `crates/*/domain` で標準の `alloc::sync::Arc` を使ってよい。ただし、パスの親ノードのような不変な構造を共有する場合に限る。内部可変性（`Cell`・`RefCell`・`Mutex`・`RwLock`・アトミック）と `Weak` は引き続き禁止する。ワークスペースの基準は、`thumbv7em-none-eabihf` のように `target_has_atomic = "ptr"` を満たす `no_std` ターゲットとする。
+  - Rust の抽出元が `crates/*/kernel` にある新しい Lean ターゲットは、`scripts/check_lean_kernel_targets.py` が拒否する。kernel に新しい型を足すときのレビューの問いは [Pekko 移植の規約](porting-rules.ja.md#kernel-に足す新しい型)にある。
+  - 出どころ：#3844 に記録したオーナーの決定
 - **外部クレート依存**。既存の型と標準ライブラリで要件を満たせる場合は依存を増やさない。`parking_lot` は新規依存に加えない。ロックには `fraktor-actor-port` の `LockCell` や、`std` の adaptor で使う `std::sync` を検討する。
 - **試験専用の処理・迂回コードの禁止**：
   - `kernel`・`port`・`adaptor`・`testkit` を含む製品コードに、試験専用の実行処理や迂回コードを置かない。試験だけが読む公開 API、試験専用の Cargo feature、実行の途中で止めるためだけの型引数も追加しない。
