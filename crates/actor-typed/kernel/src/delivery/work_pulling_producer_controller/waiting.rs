@@ -23,7 +23,9 @@ use alloc::{
 };
 use core::mem;
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, routing::TimeoutError};
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::ActorError, collections::drop_one_by_one::DropOneByOne, routing::TimeoutError,
+};
 use fraktor_actor_typed_domain::DurableQueueAttempt;
 
 use super::{
@@ -48,7 +50,7 @@ pub(super) struct Waiting<T: 'static> {
   pub(super) durable_queue: Option<ActorRef<durable_producer_queue::Command<T>>>,
   pub(super) settings: Settings,
   /// Everything else that arrives, among it the workers that the receptionist finds.
-  pub(super) stash: VecDeque<Command<T>>,
+  pub(super) stash: DropOneByOne<VecDeque<Command<T>>>,
   pub(super) producer: Option<ActorRef<RequestNext<T>>>,
   pub(super) loaded: Option<State<T>>,
 }
@@ -102,7 +104,7 @@ impl<T: Clone + Send + Sync + 'static> Waiting<T> {
     producer: ActorRef<RequestNext<T>>,
     loaded: State<T>,
   ) -> Result<Behavior<WorkPullingProducerController<T>>, ActorError> {
-    for sent in loaded.unconfirmed {
+    for sent in DropOneByOne(loaded.unconfirmed) {
       // A queue that only this controller fills has no chunks.
       if let MessageOrChunk::Message(message) = sent.message {
         let hand_over = HandOver { qualifier: sent.confirmation_qualifier, seq_nr: sent.seq_nr };
@@ -131,7 +133,7 @@ impl<T: Clone + Send + Sync + 'static> Waiting<T> {
       stash: mem::take(&mut self.stash),
       current_seq_nr: loaded.current_seq_nr,
       workers: BTreeMap::new(),
-      storing: BTreeMap::new(),
+      storing: DropOneByOne::default(),
       producer,
       requested: false,
     };

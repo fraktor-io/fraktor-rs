@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::mailbox::own_queue::Seat;
 use crate::kernel::dispatch::{message_queue::MessageQueue, SystemMessage};
 use crate::kernel::message::Envelope;
@@ -27,8 +28,8 @@ use crate::kernel::sync::Arc;
 /// Everything drained from a mailbox when it closes, to be routed or dropped
 /// outside every lock.
 pub(crate) struct CloseDrain<C> {
-  pub(crate) messages: Vec<Envelope>,
-  pub(crate) system: Vec<SystemMessage>,
+  pub(crate) messages: DropOneByOne<Vec<Envelope>>,
+  pub(crate) system: DropOneByOne<Vec<SystemMessage>>,
   pub(crate) cell: Option<Box<Seat<C>>>,
   /// The queue that the user's mailbox type made for the actor, which may keep it. It is
   /// `None` when somebody is still inside, who drops it on the way out.
@@ -38,6 +39,6 @@ pub(crate) struct CloseDrain<C> {
 impl<C> CloseDrain<C> {
   /// What a mailbox that was already closed hands back.
   pub(crate) fn empty() -> Self {
-    Self { messages: Vec::new(), system: Vec::new(), cell: None, queue: None }
+    Self { messages: DropOneByOne::default(), system: DropOneByOne::default(), cell: None, queue: None }
   }
 }

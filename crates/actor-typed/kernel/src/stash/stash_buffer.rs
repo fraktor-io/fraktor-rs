@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque, sync::Arc};
 use core::fmt;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, collections::drop_one_by_one::DropOneByOne};
 use fraktor_actor_port::execution_host;
 use spin::{Mutex, MutexGuard};
 
@@ -38,7 +38,7 @@ use crate::{
 /// `Sync`, because no two contexts share a reference to it.
 use core::mem;
 struct StashState<T: 'static> {
-  messages: VecDeque<StashEntry<T>>,
+  messages: DropOneByOne<VecDeque<StashEntry<T>>>,
   next_key: u64,
   capacity: usize,
   /// The behavior of the unstash in progress, which a nested unstash that
@@ -62,7 +62,7 @@ impl<T: 'static> StashBuffer<T> {
   ///
   /// Mirrors `StashBuffer(ctx, capacity)`.
   pub fn new(capacity: usize) -> Self {
-    let state = StashState { messages: VecDeque::new(), next_key: 0, capacity, unstashing: None };
+    let state = StashState { messages: DropOneByOne::default(), next_key: 0, capacity, unstashing: None };
     Self { state: Arc::new(Mutex::new(state)) }
   }
 
@@ -124,6 +124,9 @@ impl<T: 'static> StashBuffer<T> {
   }
 
   /// Removes every message from the buffer.
+  ///
+  /// A message whose `Drop` panics fails nobody, as in Pekko, which leaves it to the garbage
+  /// collector. The same holds when the last handle to the buffer goes.
   pub fn clear(&self) {
     let cleared = mem::take(&mut self.lock().messages);
     drop(cleared);

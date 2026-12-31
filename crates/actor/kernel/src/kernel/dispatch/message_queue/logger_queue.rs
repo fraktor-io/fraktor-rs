@@ -23,6 +23,7 @@ use core::mem;
 
 use crate::kernel::actor::logging::std_out::{StandardOutLogger, StdOutLogger};
 use crate::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, LogLevel, Warning};
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::message::Envelope;
@@ -57,13 +58,17 @@ impl LoggerQueue {
   /// `log_level` is `None` or [`LogLevel::Off`], queued envelopes are still
   /// drained and discarded.
   pub fn clean_up(&self, log_level: Option<LogLevel>, sink: Option<&dyn EventSink>) {
-    Self::flush_envelopes(self.drain(), log_level, sink);
+    Self::flush_envelopes(DropOneByOne(self.drain()), log_level, sink);
   }
 
   /// Emits every [`LogEvent`] in `envelopes` with `event.level() <= log_level`
   /// to `sink`, or to [`StandardOutLogger`] when `sink` is `None`, outside any
   /// queue or mailbox lock (`LoggerMailbox.scala:52-74`).
-  pub(crate) fn flush_envelopes(envelopes: Vec<Envelope>, log_level: Option<LogLevel>, sink: Option<&dyn EventSink>) {
+  pub(crate) fn flush_envelopes(
+    envelopes: DropOneByOne<Vec<Envelope>>,
+    log_level: Option<LogLevel>,
+    sink: Option<&dyn EventSink>,
+  ) {
     let Some(max_level) = log_level.filter(|level| *level != LogLevel::Off) else {
       return;
     };

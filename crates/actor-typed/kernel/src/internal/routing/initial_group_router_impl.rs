@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque, format, sync::Arc};
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, collections::drop_one_by_one::DropOneByOne};
 use spin::Mutex;
 
 use crate::{
@@ -51,7 +51,7 @@ pub(crate) struct InitialGroupRouterImpl<T: 'static> {
   prefer_local_routees: bool,
   logic: Mutex<Option<Box<dyn RoutingLogic<T>>>>,
   active: Mutex<Option<Arc<GroupRouterImpl<T>>>>,
-  stash: Mutex<VecDeque<T>>,
+  stash: Mutex<DropOneByOne<VecDeque<T>>>,
 }
 
 impl<T: Send + 'static> InitialGroupRouterImpl<T> {
@@ -70,7 +70,7 @@ impl<T: Send + 'static> InitialGroupRouterImpl<T> {
       prefer_local_routees,
       logic: Mutex::new(Some(logic)),
       active: Mutex::new(None),
-      stash: Mutex::new(VecDeque::new()),
+      stash: Mutex::new(DropOneByOne::default()),
     }))
   }
 

@@ -184,7 +184,7 @@ impl Answer {
 /// Closes `mailbox`, and ends its balancing team when it has one, as the end
 /// of the system does. Returns what the queue still held.
 pub(super) fn close_for_good(mailbox: &Mailbox<Keeper>) -> Vec<Envelope> {
-  let mut drained = mailbox.close().messages;
+  let mut drained: Vec<_> = mailbox.close().messages.into_iter().collect();
   drained.extend(mailbox.team.iter().flat_map(|team| team.end()));
   drained
 }

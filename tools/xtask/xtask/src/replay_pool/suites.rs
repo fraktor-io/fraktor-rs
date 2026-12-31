@@ -73,6 +73,13 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(4),
     group:  Group::ActorTyped,
+    step:   "Typed leftover drop MBT",
+    args:   &["-p", "fraktor-testkit-typed", "--test", "typed_leftover_drop_mbt_test"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(4),
+    group:  Group::ActorTyped,
     step:   "Typed extension registry MBT",
     args:   &["-p", "fraktor-actor-typed-kernel", "--test", "unnamed_context_extension_test"],
     filter: None,

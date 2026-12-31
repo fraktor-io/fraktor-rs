@@ -29,6 +29,7 @@ use portable_atomic::{AtomicU8, Ordering};
 
 use super::{Detour, SubmitFailure};
 use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 
@@ -78,7 +79,7 @@ struct Inner {
   // sweep that ended inside that hand-over left the next submission to it
   // (`DEFERRED`).
   handing: AtomicU8,
-  tasks: LockCell<VecDeque<Task>>,
+  tasks: LockCell<DropOneByOne<VecDeque<Task>>>,
 }
 
 /// Clears `On` when a sweep ends, also when a task unwinds out of it on a
@@ -123,8 +124,11 @@ impl SerializedSuspendableExecutionContext {
   /// wrapping `other` would run each sweep as a task of its sweeps.
   #[must_use]
   pub fn new(throughput: NonZeroUsize, context: Arc<dyn TaskExecutor>) -> Self {
-    let tasks =
-      LockCell::new(SpinLockFactory.new_lock(), "SerializedSuspendableExecutionContext::tasks", VecDeque::new());
+    let tasks = LockCell::new(
+      SpinLockFactory.new_lock(),
+      "SerializedSuspendableExecutionContext::tasks",
+      DropOneByOne::default(),
+    );
     Self {
       inner: Arc::new(Inner { throughput, context, state: AtomicU8::new(OFF), handing: AtomicU8::new(IDLE), tasks }),
     }
@@ -215,7 +219,7 @@ impl Inner {
       if this.state.load(Ordering::Acquire) != ON {
         return;
       }
-      let Some(task) = this.tasks.with(VecDeque::pop_front) else {
+      let Some(task) = this.tasks.with(|tasks| tasks.pop_front()) else {
         return;
       };
       if let Err(payload) = catch_unwind(task) {

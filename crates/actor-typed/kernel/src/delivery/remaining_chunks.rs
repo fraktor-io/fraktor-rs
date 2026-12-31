@@ -18,23 +18,27 @@
 
 use alloc::{collections::VecDeque, vec::Vec};
 
+use fraktor_actor_kernel::kernel::collections::drop_one_by_one::DropOneByOne;
+
 use super::MessageOrChunk;
 
 /// The first part stays here while a durable queue stores it. A message that is not chunked is one
 /// part.
 pub(super) struct RemainingChunks<T> {
-  parts: VecDeque<MessageOrChunk<T>>,
+  parts: DropOneByOne<VecDeque<MessageOrChunk<T>>>,
   /// The producer wants a reply once the message is confirmed.
   ack: bool,
 }
 
 impl<T> RemainingChunks<T> {
   pub(super) fn new(parts: impl IntoIterator<Item = MessageOrChunk<T>>, ack: bool) -> Self {
-    Self { parts: parts.into_iter().collect(), ack }
+    let mut remaining = Self { ack, ..Self::none() };
+    remaining.parts.extend(parts);
+    remaining
   }
 
   pub(super) const fn none() -> Self {
-    Self { parts: VecDeque::new(), ack: false }
+    Self { parts: DropOneByOne(VecDeque::new()), ack: false }
   }
 
   pub(super) fn len(&self) -> usize {

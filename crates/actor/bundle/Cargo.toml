@@ -810,3 +810,8 @@ required-features = ["std"]
 name = "system_driver_lifetime_mbt_test"
 path = "tests/system_driver_lifetime_mbt_test.rs"
 required-features = ["std"]
+
+[[test]]
+name = "leftover_drop_test"
+path = "tests/leftover_drop_test.rs"
+required-features = ["std"]

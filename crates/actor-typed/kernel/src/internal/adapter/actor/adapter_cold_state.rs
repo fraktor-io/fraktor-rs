@@ -22,7 +22,7 @@ use core::{
   cell::OnceCell,
 };
 
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::{collections::drop_one_by_one::DropOneByOne, message::Message};
 
 use crate::{
   actor_ref::ActorRef,
@@ -33,6 +33,9 @@ use crate::{
     timer::{actor::ActorTimers, ErasedTimerPayload},
   },
 };
+
+/// The type of a message, and the function of the user that adapts one.
+type RegisteredMessageAdapter = (TypeId, ErasedMessageAdapter<Box<dyn Any + Send>>);
 
 /// The type of a message, and what turns one into the payload that its message
 /// adapter takes.
@@ -46,20 +49,23 @@ pub(crate) type MessageAdapterExtractor = (TypeId, fn(Message) -> Result<Box<dyn
 ///
 /// Mirrors Pekko's lazy `_ctx: ActorContextAdapter[T]` (`ActorAdapter.scala:71-77`)
 /// and `ActorContextImpl` (`ActorContextImpl.scala:109-126`).
+///
+/// The values of the user in here go while the actor ends, maybe behind a behavior whose drop
+/// panicked. So each of them keeps the panic of its own drop inside ([`DropOneByOne`]).
 pub(crate) struct ActorAdapterColdState<T: 'static> {
-  pub(crate) message_adapters: Vec<(TypeId, ErasedMessageAdapter<Box<dyn Any + Send>>)>,
+  pub(crate) message_adapters: DropOneByOne<Vec<RegisteredMessageAdapter>>,
   pub(crate) message_adapter_extractors: Vec<MessageAdapterExtractor>,
   pub(crate) message_adapter_ref: Option<ActorRef<Box<dyn Any + Send>>>,
   pub(crate) timers: Option<Arc<ActorTimers<ErasedTimerPayload>>>,
   /// The message the behavior set last with `set_receive_timeout`, kept
   /// until it cancels the timeout, as `ActorContextAdapter.receiveTimeoutMsg`.
-  pub(crate) receive_timeout_message: Option<ErasedTimerPayload>,
-  pub(crate) nested_on_failure: Vec<(usize, Box<dyn Any + Send>)>,
+  pub(crate) receive_timeout_message: DropOneByOne<Option<ErasedTimerPayload>>,
+  pub(crate) nested_on_failure: DropOneByOne<Vec<(usize, Box<dyn Any + Send>)>>,
   pub(crate) effector_scope: EffectorScope,
   /// The behavior a failed unstash leaves behind, until the actor moves on.
-  pub(crate) on_failure: Option<Behavior<T>>,
+  pub(crate) on_failure: DropOneByOne<Option<Behavior<T>>>,
   /// Post-stop callback deferred when an initial behavior stops during `pre_start`.
-  pub(crate) post_stop_callback: Option<Arc<dyn Fn() + Send + Sync>>,
+  pub(crate) post_stop_callback: DropOneByOne<Option<Arc<dyn Fn() + Send + Sync>>>,
   /// Made the first time the behavior asks for it.
   pub(crate) logger: OnceCell<Box<KernelActorLogger>>,
   /// Made the first time the behavior asks for it, so not before the system is
@@ -74,15 +80,15 @@ impl<T: 'static> ActorAdapterColdState<T> {
   /// Creates empty cold state on first context use.
   pub(crate) fn new() -> Self {
     Self {
-      message_adapters: Vec::new(),
+      message_adapters: DropOneByOne::default(),
       message_adapter_extractors: Vec::new(),
       message_adapter_ref: None,
       timers: None,
-      receive_timeout_message: None,
-      nested_on_failure: Vec::new(),
+      receive_timeout_message: DropOneByOne::default(),
+      nested_on_failure: DropOneByOne::default(),
       effector_scope: EffectorScope::default(),
-      on_failure: None,
-      post_stop_callback: None,
+      on_failure: DropOneByOne::default(),
+      post_stop_callback: DropOneByOne::default(),
       logger: OnceCell::new(),
       system: OnceCell::new(),
       erased_self_ref: OnceCell::new(),

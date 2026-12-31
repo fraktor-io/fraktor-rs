@@ -16,10 +16,9 @@
 
 //! Entry points of a work pulling producer controller.
 
-use alloc::{
-  collections::{BTreeMap, VecDeque},
-  string::String,
-};
+use alloc::{collections::BTreeMap, string::String};
+
+use fraktor_actor_kernel::kernel::collections::drop_one_by_one::DropOneByOne;
 
 use super::{Command, RequestNext, Settings, Waiting, WorkerStats};
 use crate::{
@@ -122,7 +121,7 @@ impl<T: Clone + Send + Sync + 'static> WorkPullingProducerController<T> {
         self_ref: ctx.self_ref(),
         durable_queue,
         settings,
-        stash: VecDeque::new(),
+        stash: DropOneByOne::default(),
         producer: None,
         loaded: None,
       };

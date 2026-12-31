@@ -29,6 +29,7 @@ use portable_atomic::{AtomicBool, Ordering};
 use super::actor_cell::ActorCell;
 use super::dispatcher_task_executor::DispatcherTaskExecutor;
 use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::execution_context::PendingWork;
@@ -51,7 +52,7 @@ impl Drop for ExecuteGuard<'_> {
 }
 
 struct InternalTaskState {
-  tasks: VecDeque<Box<dyn FnOnce() + Send>>,
+  tasks: DropOneByOne<VecDeque<Box<dyn FnOnce() + Send>>>,
   in_flight: Vec<Option<usize>>,
   deferred_completions: Vec<Option<usize>>,
   completed_epoch: u64,
@@ -62,7 +63,7 @@ struct InternalTaskState {
 impl InternalTaskState {
   fn new() -> Self {
     Self {
-      tasks: VecDeque::new(),
+      tasks: DropOneByOne::default(),
       in_flight: Vec::new(),
       deferred_completions: Vec::new(),
       completed_epoch: 0,

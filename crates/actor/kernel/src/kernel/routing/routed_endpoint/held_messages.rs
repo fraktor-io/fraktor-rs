@@ -19,6 +19,7 @@
 use alloc::vec::Vec;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Message;
 
 /// The messages sent to a router while it makes the queue of its head, starts its
@@ -30,13 +31,13 @@ use crate::kernel::message::Message;
 use core::mem;
 pub(crate) struct HeldMessages {
   pool: ActorRef,
-  messages: Vec<(Message, ActorRef)>,
+  messages: DropOneByOne<Vec<(Message, ActorRef)>>,
 }
 
 impl HeldMessages {
   /// Starts holding the messages sent to `pool`.
   pub(crate) fn new(pool: ActorRef) -> Self {
-    Self { pool, messages: Vec::new() }
+    Self { pool, messages: DropOneByOne::default() }
   }
 
   /// Holds `message` from `sender`.
@@ -56,7 +57,7 @@ impl HeldMessages {
 
   /// Takes the held messages, in the order they were sent, with the pool
   /// they were sent to.
-  pub(crate) fn take(&mut self) -> (ActorRef, Vec<(Message, ActorRef)>) {
+  pub(crate) fn take(&mut self) -> (ActorRef, DropOneByOne<Vec<(Message, ActorRef)>>) {
     (self.pool.clone(), mem::take(&mut self.messages))
   }
 }

@@ -24,7 +24,7 @@ use portable_atomic::{AtomicI32, AtomicU8, Ordering};
 use super::wheel::WheelDue;
 use super::{Cancellable, SchedulerTask, TaskExecutor};
 use crate::kernel::execution_context::SubmitFailure;
-use crate::kernel::execution_host::catch_unwind;
+use crate::kernel::execution_host::{catch_unwind, ignore_unwind};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
@@ -179,10 +179,11 @@ impl TaskHolder {
   }
 
   /// Drops any pending task reference during shutdown or drop without running
-  /// the task or its cancellation callback, breaking reference cycles.
+  /// the task or its cancellation callback, breaking reference cycles. The task
+  /// may panic as it goes, which keeps no other task from going.
   pub(crate) fn discard(&self) {
     let dropped = self.task.with(Option::take);
-    drop(dropped);
+    ignore_unwind(|| drop(dropped));
   }
 }
 

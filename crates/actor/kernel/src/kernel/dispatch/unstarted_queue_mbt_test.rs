@@ -545,7 +545,7 @@ impl MoveDriver {
       self.reached.closed_during_the_move.fetch_add(1, Ordering::Relaxed);
     }
     let mailbox = Arc::clone(&self.mailbox);
-    let closing = Stopping::start(&[At::Drain], move || mailbox.close().messages);
+    let closing = Stopping::start(&[At::Drain], move || mailbox.close().messages.into_iter().collect());
     if closing.next_stop()? != Some(At::Drain) {
       return Err(mismatch("the close did not reach drain".into()).into());
     }

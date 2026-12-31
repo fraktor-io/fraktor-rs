@@ -7816,7 +7816,7 @@ mod closed_mailbox_system_messages {
     executor.run_until_idle();
     let held = {
       let mailbox = executor.mailbox_of(&target).expect("the actor is in the table");
-      mailbox.close().system
+      mailbox.close().system.into_iter().collect()
     };
     (target, held)
   }

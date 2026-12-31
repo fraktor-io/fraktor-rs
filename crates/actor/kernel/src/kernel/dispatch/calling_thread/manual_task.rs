@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::MailboxRun;
 
@@ -28,7 +29,7 @@ pub(crate) enum ManualTask<C> {
   Run(MailboxRun<C>),
   /// System termination callbacks and final completion on a system whose
   /// default dispatcher has no pool executor (`ActorSystem.scala:1335-1364`).
-  TerminationCallbacks(Vec<Box<dyn FnOnce() + Send + 'static>>),
+  TerminationCallbacks(DropOneByOne<Vec<Box<dyn FnOnce() + Send + 'static>>>),
 }
 
 impl<C: MailboxCell> ManualTask<C> {

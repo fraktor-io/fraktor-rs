@@ -146,7 +146,7 @@ impl<T: Send + 'static> StashedInput<T> {
       // this only resolves `same` and `unhandled`.
       behavior = if next.is_alive() { next.canonicalize(&current, ctx)? } else { next };
     }
-    for input in inputs.drain(..) {
+    while let Some(input) = inputs.pop_front() {
       input.send_to_dead_letters(ctx);
     }
     Ok(behavior)

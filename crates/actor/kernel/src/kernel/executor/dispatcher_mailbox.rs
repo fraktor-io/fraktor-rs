@@ -41,6 +41,7 @@ use super::{
   dispatcher_execution_context::DispatcherExecutionContext,
   executor_value::{Executor, ExecutorState, SharedTables, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
 };
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::message::Message;
 use crate::kernel::{
@@ -950,7 +951,7 @@ impl SharedTables {
         if let Some(shared) = weak_shared.upgrade() {
           let log_level = shared.inner.with(|s| s.event_stream.clone()).and_then(|stream| stream.log_level());
           let sink = shared.event_sink();
-          LoggerQueue::flush_envelopes(envelopes, log_level, sink.as_deref());
+          LoggerQueue::flush_envelopes(DropOneByOne(envelopes), log_level, sink.as_deref());
         }
       }) as Box<dyn Fn(Vec<Envelope>) + Send + Sync>))
     } else {

@@ -351,7 +351,7 @@ impl ClosingDriver {
   /// Starts the close, and returns once it is about to drain.
   fn close(&mut self) -> Result {
     let mailbox = Arc::clone(&self.mailbox);
-    let closing = Stopping::start(&[At::Drain], move || mailbox.close().messages);
+    let closing = Stopping::start(&[At::Drain], move || mailbox.close().messages.into_iter().collect());
     if closing.next_stop()? != Some(At::Drain) {
       return Err(mismatch("the close drained nothing".into()).into());
     }
