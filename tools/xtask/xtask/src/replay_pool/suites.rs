@@ -652,6 +652,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "actor_system_abort_mbt_test",
       "--test",
+      "attached_start_order_mbt_test",
+      "--test",
       "dead_letters_during_shutdown_mbt_test",
     ],
     filter: None,
