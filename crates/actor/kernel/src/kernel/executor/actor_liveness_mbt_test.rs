@@ -18,15 +18,17 @@
 //! against a real [`Executor`] via `quint-connect` (#2455, #2574).
 //!
 //! A worker thread runs the actor. It stops at each place of the model and
-//! tells the driver where it is, and the driver asks about the actor from its
-//! own thread while the run stands still. No step waits for time to pass.
+//! tells the driver where it is. The driver asks about the actor from its own
+//! thread, while the run stands still and while it goes on to the next place.
+//! No step waits for time to pass.
 //!
 //! | model | real executor |
 //! |---|---|
 //! | `parked`, `over` | the worker has left `run_until_idle`, and the mailbox is open or closed |
 //! | `between` | stopped in `dequeue` of the actor's queue |
-//! | `message`, `hook` | stopped in `receive` and in `post_stop` |
-//! | `stopped` | stopped where the end of the actor counts the messages left over |
+//! | `message` | stopped in `receive` |
+//! | `hook` | stopped in `post_stop`, or in the drop of the actor's value behind it (#2480) |
+//! | `stopped` | stopped at the first step of the end behind the last frame of the actor |
 //! | `told` | stopped in a termination callback |
 //! | `cutsOff` | `stop_all` of a system marked as fatal, on the driver's thread |
 //! | `guardianEnds` | `stop` of the built-in `/user`, and a run of the system until it is idle |
@@ -34,6 +36,7 @@
 //! | `guardianClosed` | the mailbox of `/user` |
 //! | `guardianTold` | a termination callback got `/user` |
 //! | `found` | [`SharedTables::resolve_actor_ref`] answers the actor for its path |
+//! | `seen.actor` | what the driver has heard about the actor so far |
 
 use alloc::{
   collections::BTreeSet,
@@ -47,10 +50,11 @@ use core::result;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::io;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Mutex;
 use std::thread;
 use std::thread_local;
+use std::time::Instant;
 
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
@@ -108,6 +112,26 @@ struct LivenessState {
   guardian_closed: bool,
   guardian_told: bool,
   guardian_live: bool,
+  seen: Seen,
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+struct Seen {
+  actor: Answers,
+}
+
+/// What an asker has heard about the actor so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Answers {
+  said_ended: bool,
+  end_taken_back: bool,
+}
+
+impl Answers {
+  fn asked(self, live: bool) -> Self {
+    Self { said_ended: self.said_ended || !live, end_taken_back: self.end_taken_back || (self.said_ended && live) }
+  }
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -131,8 +155,8 @@ struct Side {
 thread_local! {
   /// Set on the worker only, so the driver passes every place.
   static SIDE: RefCell<Option<Rc<Side>>> = const { RefCell::new(None) };
-  /// Set from the return of `post_stop` until the messages left are counted.
-  static HOOK_RETURNED: Cell<bool> = const { Cell::new(false) };
+  /// The actor whose `post_stop` has returned, until its last frame has ended.
+  static STOPPING: RefCell<Option<ActorRef>> = const { RefCell::new(None) };
 }
 
 // Holds the worker at `place` until the driver lets it go on. A driver that is
@@ -186,23 +210,42 @@ impl MessageQueueFactory for StoppingQueues {
   }
 }
 
-struct StoppingCatcher {
-  mailbox: Mutex<Option<Arc<Mailbox<ActorCell>>>>,
-}
+struct StoppingCatcher;
 
 impl FailureCatcher for StoppingCatcher {
   fn run(&self, work: &mut dyn FnMut()) -> RunOutcome {
-    if HOOK_RETURNED.replace(false) {
-      let open = self.mailbox.lock().unwrap().as_ref().is_some_and(|mailbox| !mailbox.is_closed());
-      if open {
-        stop_at(STOPPED);
-      }
+    // The values of the actor go under this catcher too, in the frame of `post_stop`.
+    let stopped = STOPPING.with_borrow_mut(|actor| actor.take_if(|actor| !runs_a_frame(actor)));
+    if stopped.is_some_and(|actor| !actor.mailbox_is_closed()) {
+      stop_at(STOPPED);
     }
     UnwindCatcher.run(work)
   }
 }
 
-struct StoppingActor;
+fn runs_a_frame(actor: &ActorRef) -> bool {
+  actor.actor_node().and_then(|node| node.activity()).is_some_and(|activity| activity.runs_frame())
+}
+
+/// Where the actor stands still at `hook`. The model has one place for both,
+/// because the actor lives in both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LastCode {
+  PostStop,
+  /// The drop of its value, behind `post_stop`.
+  DropOfItsValue,
+}
+
+struct StoppingActor(LastCode);
+
+impl Drop for StoppingActor {
+  // A forced end drops the value of an actor that has not stopped, too.
+  fn drop(&mut self) {
+    if self.0 == LastCode::DropOfItsValue && STOPPING.with_borrow(Option::is_some) {
+      stop_at(HOOK);
+    }
+  }
+}
 
 impl Actor for StoppingActor {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
@@ -210,14 +253,17 @@ impl Actor for StoppingActor {
     Ok(())
   }
 
-  fn post_stop(&mut self) -> result::Result<(), ActorError> {
-    stop_at(HOOK);
-    HOOK_RETURNED.set(true);
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> result::Result<(), ActorError> {
+    if self.0 == LastCode::PostStop {
+      stop_at(HOOK);
+    }
+    STOPPING.set(Some(context.self_ref()));
     Ok(())
   }
 }
 
 struct HoldParentActor {
+  last_code: LastCode,
   child_tx: Sender<ActorRef>,
   entered_tx: Sender<()>,
   release_rx: Arc<Mutex<Option<Receiver<()>>>>,
@@ -225,7 +271,9 @@ struct HoldParentActor {
 
 impl Actor for HoldParentActor {
   fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> result::Result<(), ActorError> {
-    let child = ctx.actor_of(Props::new(|| StoppingActor).with_mailbox(MAILBOX), "asked-about").expect("spawn child");
+    let last_code = self.last_code;
+    let child_props = Props::new(move || StoppingActor(last_code)).with_mailbox(MAILBOX);
+    let child = ctx.actor_of(child_props, "asked-about").expect("spawn child");
     self.child_tx.send(child).ok();
     Ok(())
   }
@@ -276,7 +324,9 @@ struct LivenessDriver {
   worker: Worker,
   parent_release: Option<Sender<()>>,
   parent_done: Option<Receiver<()>>,
+  last_code: LastCode,
   question: Question,
+  heard: Cell<Answers>,
   reached: Reached,
   executor: Executor,
   parent: ActorRef,
@@ -299,14 +349,13 @@ fn mismatch(message: String) -> io::Error {
 }
 
 impl LivenessDriver {
-  fn new(question: Question, reached: Reached) -> Self {
+  fn new(last_code: LastCode, question: Question, reached: Reached) -> Self {
     let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "ActorLivenessMbt")));
-    let catcher = Arc::new(StoppingCatcher { mailbox: Mutex::new(None) });
     let executor = Executor::new_with_scheduler(
       root,
       Arc::new(ChannelBoundary::new()),
       SchedulerSettings::defaults(),
-      Some(Arc::clone(&catcher) as Arc<dyn FailureCatcher>),
+      Some(Arc::new(StoppingCatcher)),
       FatalErrorSettings::defaults(),
       false,
     );
@@ -320,6 +369,7 @@ impl LivenessDriver {
     let parent = executor
       .try_spawn_user(
         Props::new(move || HoldParentActor {
+          last_code,
           child_tx: child_tx.clone(),
           entered_tx: entered_tx.clone(),
           release_rx: Arc::clone(&release_rx),
@@ -350,13 +400,14 @@ impl LivenessDriver {
     });
     entered_rx.recv_timeout(dilated(PATIENCE)).expect("parent entered receive");
     let mailbox = executor.mailbox_of(&actor).expect("a live actor has a mailbox");
-    *catcher.mailbox.lock().unwrap() = Some(Arc::clone(&mailbox));
     let worker = Worker::spawn(executor.shared_arc());
     Self {
       worker,
       parent_release: Some(release_tx),
       parent_done: Some(done_rx),
+      last_code,
       question,
+      heard: Cell::default(),
       reached,
       executor,
       parent,
@@ -386,11 +437,26 @@ impl LivenessDriver {
     self.executor.run_until_idle();
   }
 
-  /// Lets the run go on to its next place.
+  /// Asks whether the actor lives, and notes the answer.
+  fn ask(&self) -> bool {
+    let live = (self.question)(&self.executor, &self.actor);
+    self.heard.set(self.heard.get().asked(live));
+    live
+  }
+
+  /// Lets the run go on to its next place, and asks about the actor all the
+  /// while: an answer that is wrong between two places counts too.
   fn go_on(&mut self) -> Result {
     self.worker.orders.send(()).map_err(|_| mismatch("the worker is gone".to_string()))?;
-    let report = self.worker.reports.recv_timeout(dilated(PATIENCE));
-    self.at = report.map_err(|error| mismatch(format!("the worker does not answer: {error}")))?;
+    let deadline = Instant::now() + dilated(PATIENCE);
+    self.at = loop {
+      self.ask();
+      match self.worker.reports.try_recv() {
+        | Ok(place) => break place,
+        | Err(TryRecvError::Empty) if Instant::now() < deadline => thread::yield_now(),
+        | Err(error) => return Err(mismatch(format!("the worker does not answer: {error}")).into()),
+      }
+    };
     Ok(())
   }
 
@@ -414,12 +480,13 @@ impl State<LivenessDriver> for LivenessState {
         mailbox_closed: driver.mailbox.is_closed(),
         in_table: executor.has_entry(actor),
         held_by_parent: executor.child_of(&driver.parent, actor.path().name()).as_ref() == Some(actor),
-        live: (driver.question)(executor, actor),
+        live: driver.ask(),
         found: executor.resolve_actor_ref(&actor.path()) == *actor,
       },
       guardian_closed: guardian.mailbox_is_closed(),
       guardian_told: driver.guardian_told.load(Ordering::SeqCst),
       guardian_live: (driver.question)(executor, guardian),
+      seen: Seen { actor: driver.heard.get() },
     })
   }
 }
@@ -432,7 +499,7 @@ impl ReplayDriver for LivenessDriver {
     let before = self.place();
     match action {
       | "init" => {
-        *self = Self::new(self.question, Rc::clone(&self.reached));
+        *self = Self::new(self.last_code, self.question, Rc::clone(&self.reached));
         return Ok(());
       },
       | "sends" => self.actor.tell(1_u32, self.executor.dead_letters()),
@@ -465,8 +532,14 @@ impl Driver for LivenessDriver {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn actor_liveness_mbt() {
+  for last_code in [LastCode::PostStop, LastCode::DropOfItsValue] {
+    replays_the_life_of_an_actor(last_code);
+  }
+}
+
+fn replays_the_life_of_an_actor(last_code: LastCode) {
   let reached = Reached::default();
-  let driver = || LivenessDriver::new(SharedTables::is_live, Rc::clone(&reached));
+  let driver = || LivenessDriver::new(last_code, SharedTables::is_live, Rc::clone(&reached));
   run_mbt("actor_liveness_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver());
   let (step, samples) = RUNNING_SYSTEM;
   run_mbt_with_step("actor_liveness_mbt of a running system", SPEC, step, SEED, samples, STEPS, driver());
@@ -491,7 +564,7 @@ fn actor_liveness_mbt() {
   let steps = wanted.iter().flat_map(|(action, places)| places.iter().map(move |(from, to)| (*action, *from, *to)));
   let missing: Vec<_> =
     steps.filter(|(action, from, to)| !reached.contains(&((*action).to_string(), from, to))).collect();
-  assert!(missing.is_empty(), "no trace took these steps: {missing:?}");
+  assert!(missing.is_empty(), "no trace took these steps with the end in {last_code:?}: {missing:?}");
 }
 
 type Mutant = TraceMutant<'static, LivenessState>;
@@ -499,7 +572,7 @@ type Mutant = TraceMutant<'static, LivenessState>;
 const QUESTION: &str = "pure def isLive(a: Actor): bool = (a.inTable and not(a.mailboxClosed)) or runsAFrame(a)";
 
 fn driver() -> LivenessDriver {
-  LivenessDriver::new(SharedTables::is_live, Reached::default())
+  LivenessDriver::new(LastCode::PostStop, SharedTables::is_live, Reached::default())
 }
 
 // Negative controls: each mutant answers the question or ends the actor in
@@ -653,6 +726,12 @@ fn is_in_the_table_or_a_frame(shared: &SharedTables, actor: &ActorRef) -> bool {
   shared.has_entry(actor) || shared.is_running(actor)
 }
 
+/// Takes the end back once the actor has left the table. A frame that is entered
+/// behind the end does so for a moment (#2480).
+fn comes_back_from_its_end(shared: &SharedTables, actor: &ActorRef) -> bool {
+  shared.is_live(actor) || (!shared.has_entry(actor) && shared.is_live(shared.user_guardian()))
+}
+
 // Negative controls the other way round: the traces of the model itself, with
 // answers that break one rule each.
 #[test]
@@ -660,17 +739,23 @@ fn is_in_the_table_or_a_frame(shared: &SharedTables, actor: &ActorRef) -> bool {
 fn actor_liveness_mbt_rejects_each_broken_question() {
   type Differs = fn(&LivenessState, &LivenessState) -> bool;
   let calls_a_live_actor_ended: Differs = |model, rust| model.actor.live && !rust.actor.live;
+  // Between two places, or at one.
+  let says_too_early_that_it_ended: Differs = |model, rust| !model.seen.actor.said_ended && rust.seen.actor.said_ended;
+  let takes_what_it_said_back: Differs =
+    |model, rust| !model.seen.actor.end_taken_back && rust.seen.actor.end_taken_back;
   let calls_an_ended_actor_live: Differs = |model, rust| !model.actor.live && rust.actor.live;
   let calls_a_running_guardian_ended: Differs =
     |model, rust| model.guardian_live && !rust.guardian_live && !rust.guardian_closed;
-  let broken: [(&str, Question, Option<&str>, Differs); 4] = [
-    ("in-its-mailbox-or-a-frame", is_in_its_mailbox_or_a_frame, None, calls_a_live_actor_ended),
+  let broken: [(&str, Question, Option<&str>, Differs); 5] = [
+    ("in-its-mailbox-or-a-frame", is_in_its_mailbox_or_a_frame, None, says_too_early_that_it_ended),
+    ("an-end-that-is-taken-back", comes_back_from_its_end, Some("leaves"), takes_what_it_said_back),
     ("an-open-mailbox", has_an_open_mailbox, Some("cutsOff"), calls_a_live_actor_ended),
     ("in-the-table-or-a-frame", is_in_the_table_or_a_frame, Some("closes"), calls_an_ended_actor_live),
     ("no-guardian", is_live_unless_a_guardian, Some("init"), calls_a_running_guardian_ended),
   ];
   assert_all_rejected(broken.into_iter().map(|(name, question, at, differs)| {
-    rejected_as_named(name, LivenessDriver::new(question, Reached::default()), at, differs, |observed| {
+    let driver = LivenessDriver::new(LastCode::PostStop, question, Reached::default());
+    rejected_as_named(name, driver, at, differs, |observed| {
       replay_mbt(name, SPEC, None, SEED, SAMPLES, STEPS, observed)
     })
   }));

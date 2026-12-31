@@ -193,8 +193,8 @@ post_stop -> clear_for_termination（CellFrame 内・failure_catcher 下で利�
 **配置と破棄するフィールド。** この破棄を `CellLocalState::reset_incarnation()`（`actor_cell.rs:94`）に置いては
 **なりません**。`reset_incarnation` は `create_now`（`executor_value.rs:3335, 3362, 3368, 3374`）、`fault_create`
 （`6023`）、`finish_recreate`（`6166`）でも呼ばれており、そこでは `props` と古い `behavior` を残す必要があります。
-代わりに専用の `ActorCell::clear_for_termination()` を追加し、`run_post_stop`（`executor_value.rs:3989-4012`）と
-`FinishTerminateCleanup::drop`（`executor_value.rs:3758-3810`）の 2 か所**だけ**から呼びます。
+代わりに専用の `ActorCell::clear_for_termination()` を追加し、`run_post_stop`（`executor_value.rs:3989-4012`）
+**だけ**から呼びます。
 
 `ActorCell` と `CellLocalState` で利用者の値を持つフィールドは次の 5 つです。
 
@@ -217,19 +217,22 @@ panic すると、メールボックスの実行の外まで巻き戻り、ス�
 `restore_local_state(local)` のあと、この 5 つをすべて `cell` から取り出し、入れ子の `settle_unwind` を付けて
 **`failure_catcher` の中で**順に破棄します。これにより次が成り立ちます。
 
-- **すべての破棄は `CellFrame` の中で動く**（`executor_value.rs:4010` の `drop(frame)` より前）。デストラクターが
-  最後の `ActorSystem` ハンドルを drop したり `terminate_and_run()` を呼んだりしても、`is_context_inside_actor()`
-  （`executor_value.rs:2143`）が `true` を返すため、自分の `finish_terminate` が親に伝えるのを待ってデッドロックする
-  ことがありません。
+- **すべての破棄は、`post_stop` と同じ 1 つの `CellFrame` の中で動く**（`executor_value.rs:4010` の `drop(frame)` より
+  前）。デストラクターが最後の `ActorSystem` ハンドルを drop したり `terminate_and_run()` を呼んだりしても、
+  `is_context_inside_actor()`（`executor_value.rs:2143`）が `true` を返すため、自分の `finish_terminate` が親に伝えるのを
+  待ってデッドロックすることがありません。別のスレッドから尋ねても答えは同じです。デストラクターが動いている間は、
+  強制終了でメールボックスが閉じられても、アクターは生きています。このフレームのあとでアクターのフレームに入ることは
+  ないため、停止したアクターが再び生きていると答えることはありません（`dispatch/Mailbox.scala:199-210`）。
 - **デストラクターの panic** は `post_stop` の失敗と同じ扱いになります。catcher があるホストではエラーを公開し
   （`FaultHandling.scala:254-257`）、残りのフィールドも破棄して停止を続けます。catcher がないホストでも
   `settle_unwind` が残りのフィールドを破棄してから `FinishTerminateCleanup` に巻き戻ります。
 - **関連する後始末の経路も同じスライスでそろえる。**
-  - `FinishTerminateCleanup::drop`（`executor_value.rs:3758-3810`）は、`finish_terminate_notify_parent` の**前に**
-    `cell.clear_for_termination()` を呼びます。catcher がないホストで `post_stop` 自体が panic したときは、5 つすべてが
-    まだ `cell` に残っているため、親に伝える前にここで破棄されます。5 つのうち 1 つのデストラクターが panic した場合は、
-    すでに取り出したフィールドが `None` または空なので、二重に破棄しません（`post_stop` の巻き戻し中にデストラクターも
-    panic するとプロセスは異常終了します。これは Rust の規則で今も同じです）。
+  - `run_post_stop` のガードは、`post_stop` がどう終わっても、フレームの中で `cell.clear_for_termination()` を
+    呼びます。catcher がないホストで `post_stop` 自体が panic したときは、5 つすべてがまだ `cell` に残っているため、
+    `FinishTerminateCleanup::drop`（`executor_value.rs:3758-3810`）がメールボックスを閉じて親に伝える前に、ここで
+    破棄されます。5 つのうち 1 つのデストラクターが panic した場合は、すでに取り出したフィールドが `None` または空
+    なので、二重に破棄しません。`post_stop` の巻き戻し中にデストラクターも panic した場合、その panic はガードの中で
+    止まり、呼び出し側には `post_stop` の panic が届きます。
   - `abort_rejected_router_head`（`executor_value.rs:2828-2836`）は、今 `drop(cell)` の**前に**
     `child_ended_under(&parent, head)` で子の名前を解放しています。順序を入れ替え、`drop(cell)`（`Props` の破棄）を
     終えてから名前を再利用できるようにします。`abort_unstarted_child`（`executor_value.rs:2934`）も同様に点検します。

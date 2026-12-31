@@ -16,6 +16,7 @@
 
 //! How long the recipe of an actor lives (#2480): a cell keeps it for a restart, whatever its
 //! hooks do, and a router head that does not start has let it go before its name is free.
+//! An actor lives until its value has gone, whatever its `post_stop` does.
 
 use alloc::{
   string::{String, ToString},
@@ -151,6 +152,56 @@ fn a_restart_after_a_panicked_hook_still_builds_the_actor_from_its_recipe() {
   let hooks = [Hook::PreStart, Hook::ChildTerminated, Hook::PreRestart, Hook::Recipe, Hook::PostRestart];
   let taken = hooks.map(|hook| (hook, messages_taken_after_a_panic_in(hook)));
   assert_eq!(taken, hooks.map(|hook| (hook, 1)), "the actor of the recipe takes the message");
+}
+
+/// Ends its system in `post_stop` and panics there. Its destructor notes whether the actor lives,
+/// and panics too.
+struct EndsTheSystemUnderItself {
+  tables: Arc<SharedTables>,
+  stopping: Option<ActorRef>,
+  lives_in_its_drop: Arc<Mutex<Option<bool>>>,
+}
+
+impl Actor for EndsTheSystemUnderItself {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.stopping = Some(context.self_ref());
+    self.tables.force_release();
+    panic!("post_stop panics (expected)");
+  }
+}
+
+impl Drop for EndsTheSystemUnderItself {
+  fn drop(&mut self) {
+    *self.lives_in_its_drop.lock().unwrap() = self.stopping.as_ref().map(|own| self.tables.is_live(own));
+    panic!("the destructor panics (expected)");
+  }
+}
+
+/// The mailbox is closed and `post_stop` has unwound, so only the frame keeps the actor alive. The
+/// panic of the destructor stays inside, and the stop goes on to its end.
+#[test]
+fn an_actor_lives_until_its_value_has_gone_behind_a_post_stop_that_unwinds() {
+  let strategy = SupervisorStrategy::default_strategy();
+  let executor = executor_without_catcher("UnwoundPostStop", None, Arc::new(StdLockFactory), strategy);
+  let (tables, lives_in_its_drop) = (executor.shared_arc(), Arc::new(Mutex::new(None)));
+  let noted = Arc::clone(&lives_in_its_drop);
+  let recipe = Props::new(move || EndsTheSystemUnderItself {
+    tables: Arc::clone(&tables),
+    stopping: None,
+    lives_in_its_drop: Arc::clone(&noted),
+  });
+  let actor = executor.try_spawn_user(recipe.with_dispatcher(CALLING_THREAD), Some("ended")).unwrap();
+
+  let stopped = catch_unwind(AssertUnwindSafe(|| executor.stop(&actor)));
+
+  let first = stopped.expect_err("the actor runs on the thread of the caller");
+  assert_eq!(first.downcast_ref(), Some(&"post_stop panics (expected)"), "the caller gets the first panic");
+  assert_eq!(*lives_in_its_drop.lock().unwrap(), Some(true), "a destructor is code of the actor");
+  assert!(!executor.is_live(&actor), "the actor has ended behind its last code");
 }
 
 const HEAD: &str = "head";

@@ -2,11 +2,11 @@
 // spec-kind: impl
 // spec-version: 0.2.0
 //
-// How `SharedTables::run_post_stop`, `FinishTerminateCleanup::drop`,
-// `abort_rejected_router_head`, and `abort_unstarted_child` drop all five
-// user-holding fields of an actor (`behavior`, `stack`, `local.props`,
-// `local.stash`, `failed_message`) before closing the mailbox or notifying
-// the parent or freeing the child name (#2480, approved 2026-12-31).
+// How `SharedTables::run_post_stop`, `abort_rejected_router_head`, and
+// `abort_unstarted_child` drop all five user-holding fields of an actor
+// (`behavior`, `stack`, `local.props`, `local.stash`, `failed_message`) before
+// closing the mailbox or notifying the parent or freeing the child name
+// (#2480, approved 2026-12-31).
 //
 // A router head whose start is refused leaves in one of three ways. The executor refuses its
 // first run once the parent has noted it (`AbortRejectedHead`), a routee is refused before that,
@@ -83,7 +83,7 @@ module actor_value_drop_impl {
     state' = { ...state, seen: contract::postStopCompletes(state.seen) },
   }
 
-  // fraktor-added: `clear_cell_for_termination` / `FinishTerminateCleanup` drops all five fields before notifying the parent.
+  // fraktor-added: `run_post_stop` drops all five fields before notifying the parent, whichever way `post_stop` ends.
   action clearForTermination: bool = all {
     isStartedStop(state.scenario),
     state.seen.phase == contract::PostStopDone,
