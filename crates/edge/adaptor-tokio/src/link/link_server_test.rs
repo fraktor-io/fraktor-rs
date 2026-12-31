@@ -9,7 +9,7 @@ use std::{
 // Links the execution host that the actor kernel needs.
 use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
+use fraktor_edge_domain::{accept::EdgeAcceptFailure, offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_kernel::{wire::EdgeWireCodec, EdgeGatewaySession};
 use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
@@ -34,8 +34,8 @@ use tokio_rustls::{TlsAcceptor, TlsConnector};
 use tokio_tungstenite::{client_async, tungstenite::Message, WebSocketStream};
 
 use super::{
-  super::probe_test::Probe, connect_timeout, greet, send, AcceptMode, Greeted, LinkEvent, LinkServer, OutboundQueue,
-  TokioEdgeLink, CHUNK_FRAMES, READ_BYTES,
+  super::probe_test::Probe, accept_failure, connect_timeout, greet, send, AcceptMode, Greeted, LinkEvent, LinkServer,
+  OutboundQueue, TokioEdgeLink, CHUNK_FRAMES, READ_BYTES,
 };
 
 /// Size of the socket buffers. The system may round it up.
@@ -100,6 +100,17 @@ async fn opened(probe: &mut Probe) -> TokioEdgeLink {
       | Some(LinkEvent::Ready) => {},
       | None => panic!("no call asks for the events so far"),
     }
+  }
+}
+
+/// Windows names a connection that its device gave up `ConnectionReset`, and the other systems `ConnectionAborted`.
+#[test]
+fn only_a_connection_that_its_device_gave_up_is_no_failure_of_the_listener() {
+  for kind in [ErrorKind::ConnectionAborted, ErrorKind::ConnectionReset] {
+    assert_eq!(accept_failure(&kind.into()), EdgeAcceptFailure::ConnectionAborted, "{kind:?}");
+  }
+  for kind in [ErrorKind::InvalidInput, ErrorKind::OutOfMemory, ErrorKind::PermissionDenied, ErrorKind::Other] {
+    assert_eq!(accept_failure(&kind.into()), EdgeAcceptFailure::Listener, "{kind:?}");
   }
 }
 
