@@ -21,8 +21,9 @@ use std::{
   collections::BTreeMap,
 };
 
+use fraktor_actor_domain::event::{LogEventKind, LoggedCause, ThrowableDecision};
 use fraktor_actor_kernel::kernel::{
-  actor::logging::{Debug, Error, Info, LogEvent, MdcValue, Warning},
+  actor::logging::{Debug, Error, Info, LogEvent, LogLevel as ClassicLogLevel, MdcValue, Warning},
   message::Message,
 };
 use fraktor_actor_typed_kernel::logging::{LogLevel, TraceLogEvent};
@@ -149,9 +150,9 @@ impl LoggingEvent {
   /// event stream: the logger is named after the class of the source, or
   /// after the source itself when the event has no class (Pekko's
   /// `DummyClassForStringSources`); the MDC carries the source under
-  /// `pekkoSource`, then the event's own entries. `Slf4jLogger` logs an error
-  /// whose cause is `Error.NoCause` without a `Throwable`
-  /// (Slf4jLogger.scala:97-98), so the converted event has no cause then.
+  /// `pekkoSource`, then the event's own entries. The converted event has a
+  /// cause when `Slf4jLogger` logs `event` with a `Throwable`, which
+  /// [`ThrowableDecision::has_throwable`] decides.
   ///
   /// # Panics
   ///
@@ -170,9 +171,14 @@ impl LoggingEvent {
     for (key, value) in event.mdc() {
       mdc.insert(key.clone(), Self::mdc_text(value));
     }
-    let level =
-      LogLevel::from_classic(event.level()).unwrap_or_else(|| panic!("Unsupported log level [{:?}]", event.level()));
-    let has_throwable = level != LogLevel::Error || event.cause_name() != Some(Error::NO_CAUSE_NAME);
+    let (level, kind) = match event.level() {
+      | ClassicLogLevel::Error => (LogLevel::Error, LogEventKind::Error),
+      | ClassicLogLevel::Warning => (LogLevel::Warn, LogEventKind::Warning),
+      | ClassicLogLevel::Info => (LogLevel::Info, LogEventKind::Info),
+      | ClassicLogLevel::Debug => (LogLevel::Debug, LogEventKind::Debug),
+      | unsupported @ ClassicLogLevel::Off => panic!("Unsupported log level [{unsupported:?}]"),
+    };
+    let has_throwable = ThrowableDecision::has_throwable(kind, Self::logged_cause(event.cause_name()));
     let cause_name = event.cause_name().filter(|_| has_throwable);
     let cause_message = cause_name.and(event.cause_message());
     Self {
@@ -186,6 +192,15 @@ impl LoggingEvent {
       cause_message: cause_message.map(str::to_owned),
       cause_type_id: event.cause_type_id().filter(|_| has_throwable),
       mdc,
+    }
+  }
+
+  /// Tells the cause named `cause_name` apart from `Error.NoCause` and from no cause.
+  fn logged_cause(cause_name: Option<&str>) -> LoggedCause {
+    match cause_name {
+      | None => LoggedCause::Absent,
+      | Some(Error::NO_CAUSE_NAME) => LoggedCause::NoCause,
+      | Some(_) => LoggedCause::Real,
     }
   }
 

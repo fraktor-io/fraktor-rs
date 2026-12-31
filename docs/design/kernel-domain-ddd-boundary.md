@@ -101,6 +101,7 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 | `actor_system/scheduler_thread_decision.rs`, `actor_system/scheduler_thread_input.rs` | `SchedulerThreadDecision`, `SchedulerThreadInput` | SchedulerThreadDecision | Extracted |
 | `actor_system/system_drop_decision.rs`, `actor_system/system_drop_input.rs`, `actor_system/system_runner.rs` | `SystemDropDecision`, `SystemDropInput`, `SystemRunner` | SystemDropDecision | Extracted |
 | `dispatch/mailbox/system_stash_level.rs` | `SystemStashLevel` | SystemStashLevel | Extracted |
+| `event/log_event_kind.rs`, `event/logged_cause.rs`, `event/throwable_decision.rs` | `LogEventKind`, `LoggedCause`, `ThrowableDecision` | Slf4jMessage | Extracted |
 | `event/logger_init_reply.rs`, `event/logger_init_verdict.rs` | `LoggerInitReply`, `LoggerInitVerdict` | LoggerInit | Hand-written model (`rust_paths` empty) |
 | `executor/calling_thread_lock_decision.rs` | `CallingThreadLockDecision` | CallingThreadLock | Extracted |
 | `executor/calling_thread_queue_visits.rs` | `CallingThreadQueueVisits` | CallingThreadQueueVisits | Extracted |

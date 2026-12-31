@@ -263,6 +263,7 @@ pub const fn fraktor_actor_domain::event::NotificationSequence::after_dissociati
 pub const fn fraktor_actor_domain::event::NotificationSequence::emits_unregister_debug(self, debug_enabled: bool) -> bool	actor-event-bus-notifications
 pub const fn fraktor_actor_domain::event::NotificationSequence::processes_notifications(self) -> bool	actor-event-bus-notifications
 pub const fn fraktor_actor_domain::event::StackTraceDecision::leaves_out(kind: SupervisionFailureKind, payload: CausePayload) -> bool	stack-trace-decision
+pub const fn fraktor_actor_domain::event::ThrowableDecision::has_throwable(kind: LogEventKind, cause: LoggedCause) -> bool	throwable-decision
 pub const fn fraktor_actor_domain::event::UtcTimeOfDay::from_epoch_millis(timestamp: i64) -> Self	utc-from-epoch
 pub const fn fraktor_actor_domain::event::UtcTimeOfDay::hours(&self) -> i64	stored-value
 pub const fn fraktor_actor_domain::event::UtcTimeOfDay::millis(&self) -> i64	stored-value
@@ -3118,6 +3119,8 @@ pub enum fraktor_actor_domain::dns::tcp_frame::FrameStep	dns-tcp-frame
 pub enum fraktor_actor_domain::event::CauseClass	stack-trace-decision
 pub enum fraktor_actor_domain::event::CausePayload	stack-trace-decision
 pub enum fraktor_actor_domain::event::EventFilterSource	dead-letter-warning-subscription
+pub enum fraktor_actor_domain::event::LogEventKind	throwable-decision
+pub enum fraktor_actor_domain::event::LoggedCause	throwable-decision
 pub enum fraktor_actor_domain::event::LoggerInitReply	gap-actor-domain
 pub enum fraktor_actor_domain::event::LoggerInitVerdict	gap-actor-domain
 pub enum fraktor_actor_domain::event::NotificationSequence	actor-event-bus-notifications
@@ -10062,6 +10065,13 @@ pub fraktor_actor_domain::event::CausePayload::DeathPact	stack-trace-decision
 pub fraktor_actor_domain::event::CausePayload::Other	stack-trace-decision
 pub fraktor_actor_domain::event::EventFilterSource::EventStream(i64)	dead-letter-warning-subscription
 pub fraktor_actor_domain::event::EventFilterSource::Sink	dead-letter-warning-subscription
+pub fraktor_actor_domain::event::LogEventKind::Debug	throwable-decision
+pub fraktor_actor_domain::event::LogEventKind::Error	throwable-decision
+pub fraktor_actor_domain::event::LogEventKind::Info	throwable-decision
+pub fraktor_actor_domain::event::LogEventKind::Warning	throwable-decision
+pub fraktor_actor_domain::event::LoggedCause::Absent	throwable-decision
+pub fraktor_actor_domain::event::LoggedCause::NoCause	throwable-decision
+pub fraktor_actor_domain::event::LoggedCause::Real	throwable-decision
 pub fraktor_actor_domain::event::LoggerInitReply::AskFailed	gap-actor-domain
 pub fraktor_actor_domain::event::LoggerInitReply::LoggerInitialized	gap-actor-domain
 pub fraktor_actor_domain::event::LoggerInitReply::TimedOut	gap-actor-domain
@@ -13833,6 +13843,7 @@ pub struct fraktor_actor_domain::dns::resolution::SearchPlan	dns-resolution
 pub struct fraktor_actor_domain::dns::tcp_frame::LengthPrefix	dns-tcp-frame
 pub struct fraktor_actor_domain::event::EventFilterDecision	dead-letter-warning-subscription
 pub struct fraktor_actor_domain::event::StackTraceDecision	stack-trace-decision
+pub struct fraktor_actor_domain::event::ThrowableDecision	throwable-decision
 pub struct fraktor_actor_domain::event::UtcTimeOfDay	gap-actor-domain
 pub struct fraktor_actor_domain::executor::CallingThreadQueueVisits	calling-thread-queue-visits
 pub struct fraktor_actor_domain::executor::LookoutRound	lookout-round

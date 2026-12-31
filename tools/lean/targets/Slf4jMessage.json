@@ -1,5 +1,8 @@
 {
   "rust_paths": [
+    "crates/actor/domain/src/event/log_event_kind.rs",
+    "crates/actor/domain/src/event/logged_cause.rs",
+    "crates/actor/domain/src/event/throwable_decision.rs",
     "crates/actor/bundle/src/adaptor/tracing_logger.rs",
     "crates/actor-testkit-typed/bundle/src/logging_test_kit/logging_event.rs",
     "crates/actor-testkit-typed/bundle/src/logging_test_kit.rs",
@@ -11,5 +14,26 @@
     "tools/lean/product/Slf4jMessage/*"
   ],
   "axioms_file": "product/Slf4jMessage/Axioms.lean",
-  "extract": null
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::event::throwable_decision::ThrowableDecision::has_throwable",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "Slf4jMessage.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/Slf4jMessage/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/Slf4jMessage/Funs.lean"
+      }
+    ]
+  }
 }

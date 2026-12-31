@@ -101,6 +101,23 @@ fn an_error_or_a_warning_without_a_message_takes_its_cause_message_or_stays_miss
 }
 
 #[test]
+fn only_an_error_or_a_warning_is_converted_with_its_cause() {
+  // Slf4jLogger hands no throwable on for an info or a debug event, whatever
+  // the event itself names (Slf4jLogger.scala:120-128).
+  let cause = (Some("IllegalStateException"), Some("boom"));
+  for (level, expected, message) in [
+    (KernelLogLevel::Error, cause, "boom"),
+    (KernelLogLevel::Warning, cause, "boom"),
+    (KernelLogLevel::Info, (None, None), "null"),
+    (KernelLogLevel::Debug, (None, None), "null"),
+  ] {
+    let event = converted(level, cause.0, cause.1);
+    assert_eq!((event.cause_name(), event.cause_message()), expected, "{level:?}");
+    assert_eq!(event.message(), Some(message), "{level:?}");
+  }
+}
+
+#[test]
 fn an_info_or_a_debug_event_without_a_message_is_formatted_as_null() {
   // Slf4jLogger passes the message as the argument of "{}", and SLF4J
   // formats a null argument as `null`.
