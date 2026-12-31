@@ -200,5 +200,5 @@ fn not_timeout_and_cancel_substream_publishers_when_they_have_been_subscribed_to
   s1_subscriber_probe.expect_next(3);
   s2_subscriber_probe.expect_next(4);
 
-  StreamTestKit::assert_all_stages_stopped(&mat, || mat.shutdown());
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }

@@ -31864,7 +31864,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: 'The helper does not stop existing streams before the block (#677).'
+    reason: 'StreamSpec.scala:46-73 checks every case, and prints a debug dump when a case fails (StreamTestKit.scala:99-104). The ported specs call the helper themselves, and the debug dump is not ported (#677).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-probe', 'receive-while']
     premise_flags: []
@@ -31886,12 +31886,30 @@ nodes:
     - test: returns_the_block_result_when_every_stream_has_stopped
       kind: auxiliary
       reason: 'Checks the helper return value (#677).'
+    - test: stops_the_streams_that_ran_before_the_block
+      kind: auxiliary
+      reason: 'Checks stopAllChildren before the block, and that the materializer runs new streams in it and after it (#3886).'
+    - test: leaves_the_streams_of_the_block_alone
+      kind: auxiliary
+      reason: 'Checks that StopChildren never stops a stream of the block (#3886).'
     - test: waits_for_a_stream_that_stops_after_the_block
       kind: auxiliary
       reason: 'Checks delayed stream completion in the helper (#677).'
-    - test: fails_when_a_stream_is_still_running
+    - test: fails_when_a_stream_of_the_block_is_still_running
       kind: auxiliary
-      reason: 'Negative control for the helper timeout (#677).'
+      reason: 'Negative control for the helper timeout, with the child that is left in the message (#3886).'
+    - test: fails_when_an_actor_without_a_retained_boundary_is_left
+      kind: auxiliary
+      reason: 'Checks that the helper asks the supervisor for its children (#3886).'
+    - test: passes_over_a_publisher_that_is_connected_with_its_subscriber
+      kind: auxiliary
+      reason: 'Checks that a direct connection, which has no child, passes as in Pekko (#3886).'
+    - test: fails_when_the_block_shuts_the_materializer_down
+      kind: auxiliary
+      reason: 'Checks a supervisor that does not answer, and the end of the interpreter actor after shutdown (#3886).'
+    - test: only_runs_the_block_without_a_supervisor
+      kind: auxiliary
+      reason: 'Checks the case for any other materializer, StreamTestKit.scala:45,63 (#3886).'
   goal: null
 - id: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
   name: stream-testkit:StreamTestKitSpec

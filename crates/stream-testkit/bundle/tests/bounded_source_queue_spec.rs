@@ -100,14 +100,9 @@ fn grouped(size: i64) -> Flow<i32, Vec<i32>, NotUsed> {
   typed(GroupedWeightedStage::try_new(size, |_: &i32| 1).expect("a positive size"))
 }
 
-/// No stage is left over after the end of the stream.
+/// The check after every case (`StreamSpec.scala:59-69`). It stops a stream that does not end by itself.
 fn assert_stopped(mat: &StreamSystem) {
   StreamTestKit::assert_all_stages_stopped(mat, || ());
-}
-
-/// Stops a stream that does not end by itself. No stage is left over.
-fn assert_stopped_by_shutdown(mat: &StreamSystem) {
-  StreamTestKit::assert_all_stages_stopped(mat, || mat.shutdown());
 }
 
 fn assert_enqueued(result: &QueueOfferResult) {
@@ -147,7 +142,7 @@ fn drop_elements_if_buffer_is_full() {
   let dropped = (1..=100).filter(|i| matches!(queue.offer(*i), QueueOfferResult::Dropped)).count();
   // it should be 100 elements - 10 buffer slots = 90, but there might be other implicit buffers involved
   assert!(dropped > 80, "only {dropped} elements were dropped");
-  assert_stopped_by_shutdown(&mat);
+  assert_stopped(&mat);
 }
 
 /// BoundedSourceQueue should: buffer size cannot be less than 1 (`BoundedSourceQueueSpec.scala:79-81`).
@@ -333,7 +328,7 @@ fn provide_info_about_number_of_messages() {
     queue.offer(i);
   }
   assert_eq!(queue.size(), 100);
-  assert_stopped_by_shutdown(&mat);
+  assert_stopped(&mat);
 }
 
 /// BoundedSourceQueue should: can be used to create create method (`BoundedSourceQueueSpec.scala:231-243`).
