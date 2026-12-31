@@ -9,8 +9,12 @@
 // A restart pushes the closing element of the old state before it creates the new one. So a `create` that throws
 // fails the stage behind that element, and the interpreter hands out a pushed element before the failure.
 //
+// Without a closing element the restart asks the sender before it creates the new state. A stage does not know
+// beforehand whether `create` throws, so the call that throws shows what every restart has done by then. The sender
+// gets that demand if the cancel of the failed stage is delayed. Without a delay the cancel takes its place.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2538, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:358-376, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:674-692, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:900-913, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1241-1273, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1342, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1171-1173
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2538, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:358-376, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:674-692, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:877-913, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:735-752, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:775-789, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1241-1273, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1342, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1171-1173
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:105-261, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:370-447, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:474-517
 // Differences: a receiver that leaves while the closing element waits for its demand, as the note below says.
 //
@@ -35,6 +39,11 @@ module stateful_map_contract {
   // fraktor-added: an element with the number of the state that gave it.
   type Element = Mapped(int) | Closing(int)
 
+  // What a restart has signalled when it calls `create`: `pull(in)` or `push(out, elem)`. No restart of Pekko shows
+  // `NothingSent`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2497-2505
+  type Signal = NotRecreated | DemandSent | ElementSent | NothingSent
+
   // fraktor-added: where an error was raised.
   type Failure = OfSender | OfFunction | OfCreate | OfClose
 
@@ -51,6 +60,7 @@ module stateful_map_contract {
   // fraktor-added: what a replay compares.
   type Seen = {
     created: int, closed: int, asked: bool, got: List[Element], sender: Sender, receiver: Receiver, logs: List[Log],
+    recreatedBehind: Signal,
   }
 
   // fraktor-added: the functions of the user, the elements given and the demands made, beside what is seen.
@@ -91,6 +101,7 @@ module stateful_map_contract {
   pure def started(strategy: Strategy, creation: Creation, close: Close): State = {
     val fresh = {
       created: 1, closed: 0, asked: false, got: List(), sender: Sending, receiver: Receiving, logs: List(),
+      recreatedBehind: NotRecreated,
     }
     val seen =
       if (creation == FirstCreateThrows) failed({ ...fresh, created: 0, logs: [PreStartError(OfCreate)] }, OfCreate)
@@ -98,18 +109,24 @@ module stateful_map_contract {
     { strategy: strategy, creation: creation, close: close, given: 0, asks: 0, seen: seen }
   }
 
-  // The state behind `state = create()` of a restart.
+  // The state behind `state = create()` of a restart that has sent `signal` before.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2503-2504
-  pure def recreated(creation: Creation, s: Seen): Seen =
-    if (creation == SecondCreateThrows) thrown(s, OfCreate) else { ...s, created: s.created + 1 }
+  pure def recreated(creation: Creation, s: Seen, signal: Signal): Seen = {
+    val behind = { ...s, recreatedBehind: signal }
+    if (creation == SecondCreateThrows) thrown(behind, OfCreate) else { ...behind, created: s.created + 1 }
+  }
+
+  // `pull(in)` of a restart, whose element has used up the demand before.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:735-743
+  pure def pulled(s: Seen): Seen = { ...s, asked: true }
 
   // The closing element goes out, or the sender is asked, before `create` is called.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2497-2505
   pure def restarted(creation: Creation, close: Close, s: Seen): Seen = {
     val closing = { ...s, closed: s.closed + 1 }
     match close {
-      | LeavesElement => recreated(creation, pushedClosing(closing))
-      | LeavesNothing => recreated(creation, closing)
+      | LeavesElement => recreated(creation, pushedClosing(closing), ElementSent)
+      | LeavesNothing => recreated(creation, pulled(closing), DemandSent)
       | CloseThrows => thrown(closing, OfClose)
     }
   }
@@ -244,19 +261,26 @@ module stateful_map_contract {
   // the element with it. fraktor did this before #3851.
   action bugCreatesBeforeTheClosingElement: bool = {
     val closing = { ...state.seen, closed: state.seen.closed + 1 }
-    moves(thrown(closing, OfCreate), SenderGives({ good: false }))
+    moves(recreated(SecondCreateThrows, closing, NothingSent), SenderGives({ good: false }))
+  }
+
+  // fraktor-added: the new state is created before the sender is asked, so a `create` that throws takes the demand
+  // with it. fraktor did this before #3940.
+  action bugCreatesBeforeTheDemand: bool = {
+    val closing = { ...state.seen, closed: state.seen.closed + 1 }
+    moves(recreated(state.creation, closing, NothingSent), SenderGives({ good: false }))
   }
 
   // fraktor-added: the failure of `create` waits for the next demand behind the closing element.
   action bugFailedCreateIsForgotten: bool = {
     val closing = { ...state.seen, closed: state.seen.closed + 1 }
-    moves(pushedClosing(closing), SenderGives({ good: false }))
+    moves({ ...pushedClosing(closing), recreatedBehind: ElementSent }, SenderGives({ good: false }))
   }
 
   // fraktor-added: the state that the restart has closed is closed again behind the `create` that throws.
   action bugClosesTheOldStateTwice: bool = {
     val closing = { ...state.seen, closed: state.seen.closed + 2 }
-    moves(thrown(pushedClosing(closing), OfCreate), SenderGives({ good: false }))
+    moves(recreated(SecondCreateThrows, pushedClosing(closing), ElementSent), SenderGives({ good: false }))
   }
 
   // fraktor-added: the sender is cancelled before `onComplete` is called, so it does not learn that this throws.
@@ -318,6 +342,14 @@ module stateful_map_contract {
   val aDemandReachesTheSender: bool =
     state.seen.asked == (isOpen(state.seen) and state.asks > state.seen.got.length())
 
+  // Every `create` of a restart stands behind the closing element, or behind a demand if there is none.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2497-2505
+  val aRestartSignalsBeforeItCreates: bool = state.seen.recreatedBehind == (
+    if (state.seen.created < 2 and state.seen.logs != [StageError(OfCreate)]) NotRecreated
+    else if (state.close == LeavesElement) ElementSent
+    else DemandSent
+  )
+
   // fraktor-added: conjunction checked at each step.
   val invariant: bool = and {
     everyStateIsClosedOnce,
@@ -325,6 +357,7 @@ module stateful_map_contract {
     bothSidesGetTheSameFailure,
     thrownErrorsAreLoggedOnce,
     aDemandReachesTheSender,
+    aRestartSignalsBeforeItCreates,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:82-103
@@ -351,14 +384,24 @@ module stateful_map_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:126-145
   run restartWithoutAClosingElementTest = start(Restart, Creates, LeavesNothing)
     .then(receiverAsks).then(senderGives(false))
-    .expect(state.seen.asked and state.seen.created == 2 and invariant)
+    .expect(and {
+      state.seen.asked,
+      state.seen.created == 2,
+      state.seen.recreatedBehind == DemandSent,
+      invariant,
+    })
     .then(senderGives(true)).then(senderCompletes)
     .expect(state.seen.got == [Mapped(2)] and state.seen.closed == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:495-517
   run restartEmitsTheClosingElementTest = start(Restart, Creates, LeavesElement)
     .then(receiverAsks).then(senderGives(true)).then(receiverAsks).then(senderGives(false))
-    .expect(state.seen.got == [Mapped(1), Closing(1)] and not(state.seen.asked) and invariant)
+    .expect(and {
+      state.seen.got == [Mapped(1), Closing(1)],
+      not(state.seen.asked),
+      state.seen.recreatedBehind == ElementSent,
+      invariant,
+    })
     .then(receiverAsks).then(senderGives(true)).then(receiverLeaves)
     .expect(state.seen.got == [Mapped(1), Closing(1), Mapped(2)] and state.seen.closed == 2 and invariant)
 
@@ -374,10 +417,16 @@ module stateful_map_contract {
       invariant,
     })
 
+  // The pull stands before `create()`, so the sender was asked although no state follows.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2497-2505
   run failedCreateWithoutAClosingElementTest = start(Restart, SecondCreateThrows, LeavesNothing)
     .then(receiverAsks).then(senderGives(false))
-    .expect(state.seen.receiver == GotFailure(OfCreate) and state.seen.logs == [StageError(OfCreate)] and invariant)
+    .expect(and {
+      state.seen.receiver == GotFailure(OfCreate),
+      state.seen.logs == [StageError(OfCreate)],
+      state.seen.recreatedBehind == DemandSent,
+      invariant,
+    })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2497-2505
   run failedCloseOnRestartTest = start(Restart, Creates, CloseThrows)
@@ -454,6 +503,16 @@ module stateful_map_contract {
   run bugCreatesBeforeTheClosingElementTest = start(Restart, SecondCreateThrows, LeavesElement)
     .then(receiverAsks).then(senderGives(true)).then(receiverAsks).then(bugCreatesBeforeTheClosingElement)
     .expect(not(noClosingElementIsLost))
+
+  // fraktor-added: the negative control loses the demand of a restart whose `create` throws.
+  run bugFailedCreateTakesTheDemandTest = start(Restart, SecondCreateThrows, LeavesNothing)
+    .then(receiverAsks).then(bugCreatesBeforeTheDemand)
+    .expect(not(aRestartSignalsBeforeItCreates))
+
+  // fraktor-added: the negative control creates the state of a restart before the demand.
+  run bugCreatesBeforeTheDemandTest = start(Restart, Creates, LeavesNothing)
+    .then(receiverAsks).then(bugCreatesBeforeTheDemand)
+    .expect(not(aRestartSignalsBeforeItCreates))
 
   // fraktor-added: the negative control goes on without a state.
   run bugFailedCreateIsForgottenTest = start(Restart, SecondCreateThrows, LeavesElement)
