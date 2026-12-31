@@ -12,20 +12,27 @@
 // waits. The answer ends the streams and their connections. The listener frees its address after the streams of the
 // association have ended, too. A stream that fails after the shutdown has begun stays down.
 //
-// Left out: the large stream, which follows the rules of the others, the lanes of the ordinary stream, the two
-// timeouts of the shutdown, and the removal of unused associations
+// The owner may also drop a transport that nobody has shut down. In Pekko the hook of the JVM ends such a transport,
+// and here its drop does (#3868). It asks no peer and waits for nobody: the streams, their connections, and the
+// address go at once.
+//
+// Left out: a shutdown that is given up on its way (`crates/remote/kernel/tests/tcp_transport_drop_spec.rs`),
+// the large stream, which follows the rules of the others, the lanes of the ordinary stream, the two timeouts of the
+// shutdown, and the removal of unused associations
 // (`crates/remote/bundle/tests/remote_stream/inbound.rs`). The time window of the restart counter is in
 // `remote_restart_counter_contract.qnt`. Here all failures come within it. The acknowledgements of several queues and
 // peers are in `remote_flush_on_shutdown_contract.qnt`.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:603-744, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:244-367, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:498-524, remote/src/main/scala/org/apache/pekko/remote/artery/FlushOnShutdown.scala:43-101
+// impl: remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:499-517, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:603-744, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:244-367, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:498-524, remote/src/main/scala/org/apache/pekko/remote/artery/FlushOnShutdown.scala:43-101
 // spec: no counterpart.
-// Differences: none.
+// Differences: the hook of Pekko waits for the streams, for `shutdown-streams-timeout` at most, and frees the address
+// then. A drop in Rust cannot wait, and frees the address at once.
 module inbound_streams_rules {
   // fraktor-added: how far the shutdown has come, and a flag for each broken promise.
   type Contract = {
     isShutdown: bool,
+    isDropped: bool,
     isAcknowledged: bool,
     areStreamsDone: bool,
     restarts: int,
@@ -38,6 +45,7 @@ module inbound_streams_rules {
   // fraktor-added: a transport that runs.
   pure val initial: Contract = {
     isShutdown: false,
+    isDropped: false,
     isAcknowledged: false,
     areStreamsDone: false,
     restarts: 0,
@@ -49,7 +57,10 @@ module inbound_streams_rules {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:611-629
   pure def restartsAll(c: Contract): Contract =
-    { ...c, restarts: c.restarts + 1, restartedLate: c.restartedLate or c.isShutdown }
+    { ...c, restarts: c.restarts + 1, restartedLate: c.restartedLate or c.isShutdown or c.isDropped }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:499-517
+  pure def drops(c: Contract): Contract = { ...c, isDropped: true }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:643-667
   pure def flushes(c: Contract): Contract = { ...c, isShutdown: true, flushes: c.flushes + 1 }
@@ -89,8 +100,8 @@ module inbound_streams_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:287-293
   type StreamName = Control | Ordinary
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:643-710
-  type Phase = Serving | Terminating | Flushing | Ending | Ended
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:499-710
+  type Phase = Serving | Terminating | Flushing | Ending | Ended | Dropped
 
   // fraktor-added: one stream and the connection that feeds it. `isDown` says that it does not start again.
   type Stream = { received: int, isConnected: bool, isDown: bool }
@@ -166,6 +177,10 @@ module inbound_streams_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:498-524
   pure def unbound(s: State): State = { ...s, isBound: false, seen: contract::unbinds(s.seen) }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:499-517
+  pure def dropped(s: State): State =
+    { ...disconnected(s), phase: Dropped, isBound: false, seen: contract::drops(s.seen) }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:426-469
   action init: bool = state' = initial
 
@@ -233,9 +248,22 @@ module inbound_streams_boundary {
     state' = { ...unbound({ ...state, seen: contract::completes(state.seen) }), phase: Ended, isDone: true },
   }
 
-  // fraktor-added: the way of a transport to its end. A random walk takes it as one action, so that the streams have
-  // time to fail before.
-  action shutDown: bool = any { beginShutdown, repeatShutdown, acknowledge, endAssociation }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:499-517
+  action dropTransport: bool = all { state.phase.in(Set(Serving, Terminating)), state' = dropped(state) }
+
+  // fraktor-added: nothing happens to a transport that is gone. A walk goes on with it, and still sees what is open.
+  action stayDropped: bool = all { state.phase == Dropped, state' = state }
+
+  // fraktor-added: the ways of a transport to its end. A random walk takes them as one action, so that the streams
+  // have time to fail before.
+  action shutDown: bool = any {
+    beginShutdown,
+    repeatShutdown,
+    acknowledge,
+    endAssociation,
+    dropTransport,
+    stayDropped,
+  }
 
   // fraktor-added: next-state relation of the model.
   action step: bool = any { connect, deliver, loseConnection, breakFraming, failStream, shutDown }
@@ -286,6 +314,19 @@ module inbound_streams_boundary {
     state' = { ...state, phase: Ended, isDone: true, seen: contract::completes(state.seen) },
   }
 
+  // fraktor-added: negative control, a dropped transport whose streams keep their connections (#3868).
+  action mutantDropKeepsConnections: bool = all {
+    state.phase == Serving,
+    state.control.isConnected,
+    state' = { ...dropped(state), control: state.control, ordinary: state.ordinary },
+  }
+
+  // fraktor-added: negative control, a dropped transport that keeps its address (#3868).
+  action mutantDropKeepsAddress: bool = all {
+    state.phase == Serving,
+    state' = { ...dropped(state), isBound: true },
+  }
+
   // fraktor-added: the walks of `mutantFailOnBrokenFraming`.
   action mutantStepFailOnBrokenFraming: bool = any { connect, deliver, mutantFailOnBrokenFraming }
 
@@ -307,21 +348,31 @@ module inbound_streams_boundary {
   // fraktor-added: the walks of `mutantKeepAddress`.
   action mutantStepKeepAddress: bool = any { connect, beginShutdown, acknowledge, repeatShutdown, mutantKeepAddress }
 
+  // fraktor-added: the walks of `mutantDropKeepsConnections`.
+  action mutantStepDropKeepsConnections: bool = any { connect, deliver, stayDropped, mutantDropKeepsConnections }
+
+  // fraktor-added: the walks of `mutantDropKeepsAddress`.
+  action mutantStepDropKeepsAddress: bool = any { connect, deliver, stayDropped, mutantDropKeepsAddress }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:630-638
   val terminatesAfterTheLimit: bool = state.terminations > 0 implies state.restarts == MAX_RESTARTS
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:672
-  val connectionsEndWithTheStreams: bool = state.phase.in(Set(Ending, Ended)) implies
+  val connectionsEndWithTheStreams: bool = state.phase.in(Set(Ending, Ended, Dropped)) implies
     not(state.control.isConnected or state.ordinary.isConnected)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:698-704
-  val freesTheAddressLast: bool = (state.phase == Ended) iff (state.isDone and not(state.isBound))
+  val freesTheAddressLast: bool = and {
+    state.isDone iff state.phase == Ended,
+    not(state.isBound) iff state.phase.in(Set(Ended, Dropped)),
+  }
 
   // fraktor-added: the contract sees what the peers see.
   val contractSeesTheTransport: bool = and {
     state.seen.restarts == state.restarts,
     state.seen.flushes == state.hints,
     state.seen.isShutdown iff state.phase.in(Set(Flushing, Ending, Ended)),
+    state.seen.isDropped iff state.phase == Dropped,
   }
 
   // fraktor-added: the contract and the rules above together.
@@ -353,4 +404,15 @@ module inbound_streams_boundary {
   run failureDuringTheFlushTest = init
     .then(state' = received(state, Control)).then(beginShutdown).then(state' = failed(state, Control))
     .expect(state.restarts == 0 and state.terminations == 0 and state.control.isDown and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:499-517
+  run dropWithoutShutdownTest = init
+    .then(state' = received(state, Control)).then(state' = received(state, Ordinary)).then(dropTransport)
+    .expect(not(state.control.isConnected) and not(state.ordinary.isConnected) and not(state.isBound) and invariant)
+    .then(stayDropped).expect(state.hints == 0 and state.restarts == 0 and not(state.isDone) and invariant)
+
+  // fraktor-added: the rules see both broken drops.
+  run brokenDropTest = init
+    .then(state' = received(state, Control)).then(mutantDropKeepsConnections).expect(not(connectionsEndWithTheStreams))
+    .then(init).then(mutantDropKeepsAddress).expect(not(freesTheAddressLast))
 }

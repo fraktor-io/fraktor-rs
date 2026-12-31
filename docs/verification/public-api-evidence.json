@@ -4786,6 +4786,7 @@
     "pbt": [
       "crates/remote/bundle/tests/remote_stream/inbound.rs#a_broken_connection_leaves_the_others_alone",
       "crates/remote/bundle/tests/remote_stream/inbound.rs#deliver_from_one_transport_to_another",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#end_the_connections_of_a_dropped_transport",
       "crates/remote/bundle/tests/remote_stream/inbound.rs#remove_an_unused_association_unless_its_peer_is_known",
       "crates/remote/bundle/tests/remote_stream/inbound.rs#restart_all_streams_after_a_failure_up_to_the_limit",
       "crates/remote/bundle/tests/remote_stream/inbound.rs#shut_down_after_the_peer_has_acknowledged",

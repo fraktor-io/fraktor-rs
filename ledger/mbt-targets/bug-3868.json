@@ -1,0 +1,18 @@
+{
+  "issue": 3868,
+  "behavior": "A transport that its owner drops without a shutdown ends as after one, but asks no peer and waits for nobody. Its streams end, their connections close, no stream starts again, and the listener frees the address",
+  "spec": "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt",
+  "module": "inbound_streams_boundary",
+  "run": "dropWithoutShutdownTest",
+  "replay": "remote-inbound-streams",
+  "evidence": {
+    "operation": "Start a `TcpTransport` on a loopback address with an association, let peers connect, send messages, break the framing and fail a stream, and then drop the last reference to the transport without a call of `shutdown`",
+    "observation": "The peers see their connections end, the listener reports its end, the peer of the association gets no hint, and no stream restarts afterwards",
+    "pending": {
+      "quint": "Locally, quint test passes the five runs of the spec, one of which shows that the rules see both broken drops; no CI run is recorded yet",
+      "reach": "Locally, 18 of the 40 cached walks take `dropTransport`; no CI run is recorded yet",
+      "rust": "The negative controls `mutantDropKeepsConnections` and `mutantDropKeepsAddress` belong to `inbound_streams_reject_each_mutant`, which drops real transports. It and the replay of the walks have only been compiled so far, because they are ignored outside the quint jobs; no CI run is recorded yet",
+      "before_fix": "Locally, with the product code before the fix, the three tests of `crates/remote/kernel/tests/tcp_transport_drop_spec.rs` fail: a stream may still start, the removal timer goes on, and a stream outlives its transport; no CI run is recorded"
+    }
+  }
+}

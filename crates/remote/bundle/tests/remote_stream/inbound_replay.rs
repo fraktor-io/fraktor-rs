@@ -30,6 +30,7 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::{
   actor_ref::ActorRef, address::AddressFromUriString, supervision::ActorError,
 };
+use fraktor_remote_adaptor_std::RecordingFlightRecorder;
 use fraktor_remote_domain::{association_state::RemoteUidState, framing::StreamId};
 use fraktor_remote_kernel::kernel::{
   artery::{outbound::TimedAssociation, transport::TransportAssociation},
@@ -44,11 +45,11 @@ use tokio::sync::Semaphore;
 use super::{
   super::remote_tls::{drive, drive_broken_watched, is_cache_mode, patience, replay_cached, Picks, Replayed, Watch},
   eventually,
-  inbound_site::{Site, POISON},
+  inbound_site::{InboundTold, Site, POISON},
   node::settings,
   outbound::wire,
   outbound_replay::Variant,
-  Adaptor, Node, Peer, Seen,
+  reset, Adaptor, Node, Peer, Seen,
 };
 
 const STREAMS: [StreamId; 2] = [StreamId::Control, StreamId::Ordinary];
@@ -108,13 +109,16 @@ impl TransportAssociation for Association {
   }
 }
 
-/// The transport of one walk, with the connections of its peer.
+/// The transport of one walk, with the connections of its peer. The transport ends before the node under it.
 struct Walk {
-  node: Node,
-  site: Site,
+  /// `None` once the walk has dropped the transport.
+  site: Option<Site>,
+  told: Arc<InboundTold>,
+  recorder: Arc<RecordingFlightRecorder>,
   association: Arc<Association>,
   connections: [Option<Arc<Peer>>; 2],
   is_done: Arc<AtomicBool>,
+  node: Node,
 }
 
 impl Walk {
@@ -135,11 +139,16 @@ impl Walk {
     });
     let added = Arc::clone(&association) as Arc<dyn TransportAssociation>;
     site.transport.add_association(added).expect("a running transport");
-    Self { node, site, association, connections: [None, None], is_done: Arc::default() }
+    let (told, recorder) = (Arc::clone(&site.told), Arc::clone(&site.recorder));
+    Self { site: Some(site), told, recorder, association, connections: [None, None], is_done: Arc::default(), node }
+  }
+
+  const fn site(&self) -> &Site {
+    self.site.as_ref().expect("a transport")
   }
 
   fn open(&self, bytes: &[u8]) -> Peer {
-    let peer = Peer::new(TcpStream::connect((Ipv4Addr::LOCALHOST, self.site.port)).expect("a connection"), None);
+    let peer = Peer::new(TcpStream::connect((Ipv4Addr::LOCALHOST, self.site().port)).expect("a connection"), None);
     peer.send(bytes);
     peer
   }
@@ -161,7 +170,7 @@ impl Walk {
 
   /// Fails `stream`, and waits until the code has done with it what it does.
   fn fail(&self, stream: usize) {
-    let told = &self.site.told;
+    let told = &self.told;
     let (restarts, may_restart) = (told.restarts().len(), told.terminations().is_empty() && !self.is_shutdown());
     self.deliver(stream, POISON);
     if !may_restart {
@@ -172,9 +181,10 @@ impl Walk {
       let probed = told.on(StreamId::Control).iter().filter(|message| *message == PROBE).count();
       let probes = Mutex::new(Vec::new());
       eventually("the streams do not run again", || {
-        probes.lock().expect("probes").extend(self.site.probe(PROBE));
+        probes.lock().expect("probes").extend(self.site().probe(PROBE));
         told.on(StreamId::Control).iter().filter(|message| *message == PROBE).count() > probed
       });
+      probes.into_inner().expect("probes").into_iter().for_each(reset);
     }
   }
 
@@ -183,7 +193,7 @@ impl Walk {
   }
 
   fn shut_down(&self) {
-    let (shutdown, done) = (self.site.transport.shutdown(), Arc::clone(&self.is_done));
+    let (shutdown, done) = (self.site().transport.shutdown(), Arc::clone(&self.is_done));
     let finished = move |end: Result<(), ActorError>| {
       end.expect("the shutdown");
       done.store(true, Ordering::SeqCst);
@@ -194,7 +204,7 @@ impl Walk {
 
   /// A later call ends at once, and does not ask the peer again.
   fn shut_down_again(&self) {
-    self.node.block_on(async { self.site.transport.shutdown().await.expect("the second call") });
+    self.node.block_on(async { self.site().transport.shutdown().await.expect("the second call") });
   }
 
   fn acknowledge(&self) {
@@ -203,8 +213,8 @@ impl Walk {
   }
 
   fn observer(&self) -> impl Fn() -> Value {
-    let (told, association) = (Arc::clone(&self.site.told), Arc::clone(&self.association));
-    let (recorder, is_done) = (Arc::clone(&self.site.recorder), Arc::clone(&self.is_done));
+    let (told, association) = (Arc::clone(&self.told), Arc::clone(&self.association));
+    let (recorder, is_done) = (Arc::clone(&self.recorder), Arc::clone(&self.is_done));
     let connections = self.connections.clone();
     move || {
       let stream = |index: usize| {
@@ -227,8 +237,10 @@ impl Walk {
 
 impl Drop for Walk {
   fn drop(&mut self) {
-    // The listener has a thread of its own, which only a shutdown ends.
     self.association.ended.add_permits(1);
+    if self.site.is_none() {
+      return;
+    }
     if !self.is_shutdown() {
       self.shut_down();
     }
@@ -269,6 +281,8 @@ impl Replayed for Harness {
       | "repeatShutdown" | "mutantFlushTwice" => walk.shut_down_again(),
       | "acknowledge" | "mutantUnbindBeforeStreams" => walk.acknowledge(),
       | "endAssociation" | "mutantKeepAddress" => walk.association.ended.add_permits(1),
+      | "dropTransport" | "mutantDropKeepsConnections" | "mutantDropKeepsAddress" => drop(walk.site.take()),
+      | "stayDropped" => {},
       | other => panic!("the driver does not know the action `{other}`"),
     }
   }
@@ -311,11 +325,13 @@ fn inbound_streams_match_quint_spec() {
     "breakFraming",
     "connect",
     "deliver",
+    "dropTransport",
     "endAssociation",
     "failStream",
     "init",
     "loseConnection",
     "repeatShutdown",
+    "stayDropped",
   ]
   .map(str::to_owned)
   .into();
@@ -337,7 +353,7 @@ fn inbound_streams_reject_each_mutant() {
   let restarts: &[&str] = &["state.restarts", "state.control.isConnected", "state.ordinary.isConnected"];
   let limit: &[&str] =
     &["state.restarts", "state.terminations", "state.control.isConnected", "state.ordinary.isConnected"];
-  let rows: [(&str, &str, &[&str]); 7] = [
+  let rows: [(&str, &str, &[&str]); 9] = [
     ("mutantStepFailOnBrokenFraming", "mutantFailOnBrokenFraming", restarts),
     ("mutantStepRestartWithoutLimit", "mutantRestartWithoutLimit", limit),
     ("mutantStepRestartAfterShutdown", "mutantRestartAfterShutdown", restarts),
@@ -345,6 +361,8 @@ fn inbound_streams_reject_each_mutant() {
     ("mutantStepFlushTwice", "mutantFlushTwice", &["state.hints"]),
     ("mutantStepUnbindBeforeStreams", "mutantUnbindBeforeStreams", &["state.isBound"]),
     ("mutantStepKeepAddress", "mutantKeepAddress", &["state.isBound"]),
+    ("mutantStepDropKeepsConnections", "mutantDropKeepsConnections", connections),
+    ("mutantStepDropKeepsAddress", "mutantDropKeepsAddress", &["state.isBound"]),
   ];
   for (step, action, governed) in rows {
     let (driver, log) = drive_broken_watched(step, Harness::new(), action, governed);
