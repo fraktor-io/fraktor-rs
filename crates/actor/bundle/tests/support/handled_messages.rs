@@ -90,17 +90,18 @@ pub(crate) enum Source {
   Target,
   Child,
   Guardian,
-  /// The supervisor of the target, which drops no value in the model.
+  /// The supervisor of the target.
   Parent,
 }
 
-/// The supervisor of a child whose restarts fail.
-#[derive(Clone, Copy, Debug)]
+/// The supervisor of a child whose restarts fail, and which it stops in the end.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(tag = "tag")]
 pub(crate) enum Supervisor {
   /// `/user`, which drops the errors once it has stopped the child.
-  Guardian,
+  StoppingGuardian,
   /// The parent of the target, which keeps the errors until its next message.
-  Parent,
+  StoppingParent,
 }
 
 #[derive(Default)]
@@ -163,6 +164,8 @@ impl EventSink for Journal {
 const LEAF: &str = "leaf-";
 /// The start of the name of each child whose restarts fail.
 const FRAGILE: &str = "fragile-";
+/// The start of the note that the last restart of a child has begun. The name of the child follows.
+const LAST_RESTART: &str = "last restart of ";
 const DROP_PANIC: &str = "expected panic of the drop of ";
 
 /// A value of the user. Its drop panics, whoever drops it.
@@ -243,7 +246,7 @@ fn deciding(directive: Directive, journal: &Arc<Journal>, decided: &'static str)
     .with_decider(move |child, _| {
       let path = child.path();
       let is_fragile = path.name().starts_with(FRAGILE);
-      if is_fragile && journal.count("last restart") == 0 {
+      if is_fragile && journal.count(&format!("{LAST_RESTART}{}", path.name())) == 0 {
         return Directive::Restart;
       }
       if is_fragile || path.name().starts_with(LEAF) {
@@ -373,11 +376,11 @@ impl Actor for Fragile {
     Err(ActorError::custom(error.take()))
   }
 
-  fn post_restart(&mut self, _context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+  fn post_restart(&mut self, context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
     let mut errors = self.errors.lock().expect("one reader");
     let error = errors.pop().expect("one error for each restart");
     if errors.is_empty() {
-      self.journal.note("last restart");
+      self.journal.note(format!("{LAST_RESTART}{}", context.self_ref().path().name()));
       self.gate.tell(Hold, self.gate.no_sender());
     }
     Err(ActorError::custom(error))
@@ -524,22 +527,24 @@ impl Handling {
 
   /// Fails a child of `supervisor` and then each of its `restarts`, and waits until the supervisor
   /// has dropped all of these errors. The gate holds the thread of the child, so nobody else has
-  /// one of them. The system may do this once.
+  /// one of them.
   pub(crate) fn fail_restarts(&mut self, supervisor: Supervisor, restarts: usize) {
     let (journal, gate) = (Arc::clone(&self.journal), self.gate.clone());
     let errors = Arc::new(Mutex::new((0..restarts).map(|_| self.value("Restart")).collect()));
     let new = move || Fragile { journal: Arc::clone(&journal), gate: gate.clone(), errors: Arc::clone(&errors) };
-    let (props, name) = (Props::new(new).with_dispatcher(ONE_THREAD), format!("{FRAGILE}{restarts}"));
+    self.leaves += 1;
+    let (props, name) = (Props::new(new).with_dispatcher(ONE_THREAD), format!("{FRAGILE}{}", self.leaves));
     let child = match supervisor {
-      | Supervisor::Guardian => self.system.actor_of_named(props, &name).expect("a free name"),
-      | Supervisor::Parent => self.child_of_parent(props, name),
+      | Supervisor::StoppingGuardian => self.system.actor_of_named(props, &name).expect("a free name"),
+      | Supervisor::StoppingParent => self.child_of_parent(props, name),
     };
     let message = FailWith(Once::new(self.value("Restart")), Behind::Nothing);
+    let errors_before = self.journal.count("error \"Restart\"");
     self.journal.wait_behind("decided", || child.tell(message, child.no_sender()));
-    if matches!(supervisor, Supervisor::Parent) {
+    if matches!(supervisor, Supervisor::StoppingParent) {
       self.ping_parent();
     }
-    self.journal.wait_for("error \"Restart\"", restarts + 1);
+    self.journal.wait_for("error \"Restart\"", errors_before + restarts + 1);
     self.journal.note("released");
   }
 
