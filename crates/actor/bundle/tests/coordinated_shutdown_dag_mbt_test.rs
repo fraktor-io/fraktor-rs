@@ -20,6 +20,8 @@
 use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
 
+// `CoordinatedShutdownSettingsError` may hold a thrown value, whose drop contains a second panic
+// through the execution host this crate defines; the binary links it only when it names the crate.
 use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
   settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings, CoordinatedShutdownSettingsError},
