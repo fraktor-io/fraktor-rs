@@ -30,7 +30,7 @@ use std::{
   },
   task::{Context, Poll, Waker},
   thread::sleep,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -52,7 +52,7 @@ use fraktor_persistence_query::{
   PortReadJournal, ReadJournalSettings,
 };
 use fraktor_stream_kernel::kernel::{dsl::Source, materializer::StreamMaterializer, stage_actor::StreamSupervisor};
-use fraktor_stream_testkit::testkit::{StreamTestKit, TestSink, TestSubscriber};
+use fraktor_stream_testkit::testkit::{TestSink, TestSubscriber};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -283,6 +283,15 @@ fn timeout() -> Duration {
 }
 
 /// Stays silent for several refresh intervals. The probe itself only looks at what has arrived.
+/// Waits until the cancelled stream has ended by itself. `StreamTestKit::assert_all_stages_stopped` would stop it.
+fn await_end(mat: &StreamMaterializer) {
+  let begun = Instant::now();
+  while mat.retained_count() != 0 {
+    assert!(begun.elapsed() < timeout(), "the cancelled stream still runs");
+    sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(1)));
+  }
+}
+
 fn quiet<T: Send + 'static>(probe: &TestSubscriber<T>) {
   sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(40)));
   probe.expect_no_message();
@@ -652,17 +661,14 @@ impl World {
         self.receive_id();
       },
       | "Cancel" if self.ids.is_some() => {
-        let probe = self.ids.as_ref().unwrap();
-        StreamTestKit::assert_all_stages_stopped(&self.mat, || {
-          probe.cancel();
-        });
+        self.ids.as_ref().unwrap().cancel();
+        await_end(&self.mat);
         self.state.phase.tag = "Cancelled".into();
       },
       | "Late" if self.ids.is_some() => quiet(self.ids.as_ref().unwrap()),
       | "Cancel" => {
-        StreamTestKit::assert_all_stages_stopped(&self.mat, || {
-          self.probe.as_ref().unwrap().cancel();
-        });
+        self.probe.as_ref().unwrap().cancel();
+        await_end(&self.mat);
         if let Some((_, rx)) = &self.pending {
           assert!(rx.recv_timeout(timeout()).unwrap().is_none(), "future dropped");
         }

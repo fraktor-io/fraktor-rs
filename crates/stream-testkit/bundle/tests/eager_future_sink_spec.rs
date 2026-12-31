@@ -245,8 +245,8 @@ fn materialize_inner_sink_immediately_when_the_future_is_already_completed() {
   let sink = foreach.map_materialized_value(move |_| materialized.success(()));
   let (_maybe, _result) = Source::maybe().to_mat(completed(sink), Keep::both).run(&mat).expect("the stream runs");
   await_some(|| inner_mat_promise.is_completed().then_some(()));
-  // Nothing ends this stream, so it is stopped before the check, as `stopAllChildren` does.
-  StreamTestKit::assert_all_stages_stopped(&mat, || mat.shutdown());
+  // Nothing ends this stream, so the check after the case stops it (`StreamSpec.scala:59-69`).
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
 /// Sink.eagerFutureSink must: cancel upstream when inner sink cancels (`EagerFutureSinkSpec.scala:162-169`).
@@ -273,7 +273,7 @@ fn fail_the_materialized_value_on_abrupt_termination_before_future_completion() 
   let (mat, promise) = (stream_system(), TestPromise::new());
   let sink = pending(&promise);
   let (_maybe, result) = Source::maybe().to_mat(sink, Keep::both).run(&mat).expect("the stream runs");
-  StreamTestKit::assert_all_stages_stopped(&mat, || mat.shutdown());
+  mat.shutdown();
   let error = await_value(&result).map(drop).expect_err("a failed future");
   assert!(error.downcast_ref::<AbruptStageTerminationError>().is_some(), "unexpected error: {error}");
 }

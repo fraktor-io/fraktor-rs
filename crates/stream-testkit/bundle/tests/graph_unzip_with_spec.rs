@@ -403,40 +403,38 @@ fn connect_idle<T: Send + 'static>(b: &mut GraphDsl, outlet: Outlet<T>) {
 #[test]
 fn work_with_up_to_22_outputs() {
   let mat = materializer();
-  StreamTestKit::assert_all_stages_stopped(&mat, || {
-    let mut b = GraphDsl::new();
-    let unzip = b.add(UnzipWith::new(split22));
-    connect_source(&mut b, &Source::single((0..=21).collect()), unzip.inlet());
-    let o = unzip.outlets();
-    let ints = (probed(&mut b, o.0), probed(&mut b, o.10));
-    let texts = (probed(&mut b, o.5), probed(&mut b, o.15), probed(&mut b, o.21));
-    for outlet in [o.2, o.4, o.6, o.8, o.12, o.14, o.16, o.18, o.20] {
-      connect_idle(&mut b, outlet);
-    }
-    for outlet in [o.1, o.3, o.7, o.9, o.11, o.13, o.17, o.19] {
-      connect_idle(&mut b, outlet);
-    }
-    run_closed(b, &mat);
+  let mut b = GraphDsl::new();
+  let unzip = b.add(UnzipWith::new(split22));
+  connect_source(&mut b, &Source::single((0..=21).collect()), unzip.inlet());
+  let o = unzip.outlets();
+  let ints = (probed(&mut b, o.0), probed(&mut b, o.10));
+  let texts = (probed(&mut b, o.5), probed(&mut b, o.15), probed(&mut b, o.21));
+  for outlet in [o.2, o.4, o.6, o.8, o.12, o.14, o.16, o.18, o.20] {
+    connect_idle(&mut b, outlet);
+  }
+  for outlet in [o.1, o.3, o.7, o.9, o.11, o.13, o.17, o.19] {
+    connect_idle(&mut b, outlet);
+  }
+  run_closed(b, &mat);
 
-    for probe in [&ints.0, &ints.1] {
-      probe.expect_subscription().request(1).expect("request");
-    }
-    for probe in [&texts.0, &texts.1, &texts.2] {
-      probe.expect_subscription().request(1).expect("request");
-    }
-    ints.0.expect_next(0);
-    texts.0.expect_next("2".into());
-    ints.1.expect_next(5);
-    texts.1.expect_next("7".into());
-    texts.2.expect_next("10".into());
-    for probe in [&ints.0, &ints.1] {
-      probe.expect_complete();
-    }
-    for probe in [&texts.0, &texts.1, &texts.2] {
-      probe.expect_complete();
-    }
-    // The buffers in front of the idle probes keep their element, so `StreamSpec` stops all streams before it
-    // looks for stages that are left (`StreamSpec.scala:65-68`).
-    mat.shutdown();
-  });
+  for probe in [&ints.0, &ints.1] {
+    probe.expect_subscription().request(1).expect("request");
+  }
+  for probe in [&texts.0, &texts.1, &texts.2] {
+    probe.expect_subscription().request(1).expect("request");
+  }
+  ints.0.expect_next(0);
+  texts.0.expect_next("2".into());
+  ints.1.expect_next(5);
+  texts.1.expect_next("7".into());
+  texts.2.expect_next("10".into());
+  for probe in [&ints.0, &ints.1] {
+    probe.expect_complete();
+  }
+  for probe in [&texts.0, &texts.1, &texts.2] {
+    probe.expect_complete();
+  }
+  // The buffers in front of the idle probes keep their element, so `StreamSpec` stops all streams before it
+  // looks for stages that are left (`StreamSpec.scala:65-68`).
+  StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
