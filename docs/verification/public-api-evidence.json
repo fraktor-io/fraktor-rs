@@ -1687,7 +1687,8 @@
     "pbt": [
       "crates/actor/bundle/tests/dns_resource_record_property_test.rs#random_resource_records_round_trip_through_message_parse",
       "crates/actor/bundle/tests/dns_resource_record_property_test.rs#truncated_overrunning_and_negative_ttl_records_match_pekko_wire_model",
-      "crates/actor/bundle/tests/dns_resource_record_property_test.rs#mutated_resource_record_models_are_rejected_by_random_wire_cases"
+      "crates/actor/bundle/tests/dns_resource_record_property_test.rs#mutated_resource_record_models_are_rejected_by_random_wire_cases",
+      "crates/actor/bundle/tests/dns_resource_record_property_test.rs#typed_record_data_matches_pekko_and_leaves_each_mutated_model"
     ],
     "scope": "Seeded property-based tests of ResourceRecord::parse reached through Message::parse (#1320): random records across answer, authority, and additional sections round-trip name, type code, class code, TTL, and data; every byte cut inside the header, owner name, or 10-byte fixed fields returns WireFormatError::Truncated; data overruns (<= 0x7FFF) clamp per Pekko ByteIterator.take/drop and starve a following declared record; high-bit data lengths (>= 0x8000) read empty data without advancing; negative TTLs return WireFormatError::NegativeTtl (or are omitted under TC); and five mutated wire models are rejected as negative controls."
   },
@@ -10253,6 +10254,45 @@
       "crates/actor/kernel/specs/interface/dns_request_ids_contract.qnt#drawsAreBounded"
     ],
     "scope": "The reserved request ids of a resolver, what follows the end of a question, and the bound of 65536 draws. The proofs hold for every 16 bit id and every set of reserved ids. The MBT drives the real AsyncDnsResolver with a generator that repeats three ids, and compares the ids sent, the drops asked for and the number of draws. It rejects an id that is free again after a duplicate, a failure, a refused drop or a drop without an answer, an answer that keeps its id, and a retry that keeps the old time limit."
+  },
+  "dns-tcp-frame": {
+    "lean": [
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#of_length_refines",
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#length_refines",
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#round_trip",
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#bytes_refine",
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#after_refines",
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#rest_is_shorter"
+    ],
+    "mbt": [
+      "actor-tcp-dns-client"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt#lessThanOneResponseIsKept"
+    ],
+    "scope": "The length before a DNS message on a TCP connection, and where one message ends and the next begins. The proofs hold for every length, both bytes of a prefix and all bytes that have come: the client keeps them, answers, or also tells itself exactly the bytes after the first message. The replay drives the same decision through TcpDnsClient."
+  },
+  "dns-tcp-client": {
+    "lean": [
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#of_length_refines",
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#length_refines",
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#round_trip",
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#bytes_refine",
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#after_refines",
+      "tools/lean/product/DnsTcpFrame/Proofs.lean#rest_is_shorter"
+    ],
+    "mbt": [
+      "actor-tcp-dns-client"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt#queriesWaitForTheConnection",
+      "crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt#lessThanOneResponseIsKept",
+      "crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt#oneAttemptAtATime",
+      "crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt#onlyAConnectionIsWrittenTo",
+      "crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt#aFailureGivesNoAnswer",
+      "crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt#invariant"
+    ],
+    "scope": "TcpDnsClient with its mailbox, its stash and the supervision of its parent. A function stands for the manager of IO(Tcp) and an actor for the connection, so no socket is opened. The walks ask, connect, refuse a connection, cut and merge the responses, send one that cannot be read, send data without a connection, refuse a write, close and terminate. After each step the Connect, the Register, the bytes of the written queries, the answers with their records and the failure that the parent sees equal the model. The ten negative controls each differ at their own step, in the named fields."
   },
   "dns-id-generator": {
     "lean": [
