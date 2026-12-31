@@ -66,7 +66,7 @@ impl<Parent, In: Send + 'static> SubFlow<Parent, In, In> {
 }
 
 impl<Parent, In: Send + 'static, Out: Send + 'static> SubFlow<Parent, In, Out> {
-  /// Appends `flow` to each substream (`SubFlowImpl.via`, `SubFlowImpl.scala:38-39`).
+  /// Appends `flow` to each substream (`SubFlowImpl.via`, `SubFlowImpl.scala:40-41`).
   #[must_use]
   pub fn via<Next: Send + 'static, Mat2: Send + 'static>(
     self,
@@ -128,27 +128,27 @@ impl<Parent, In: Send + 'static, Out: Send + 'static> SubFlow<Parent, In, Out> {
   }
 
   /// Replaces the attributes of the substream flow (`SubFlowImpl.withAttributes`,
-  /// `SubFlowImpl.scala:41-42`).
+  /// `SubFlowImpl.scala:43-44`).
   #[must_use]
   pub fn with_attributes(self, attributes: Attributes) -> Self {
     Self { parent: self.parent, sub_flow: self.sub_flow.with_attributes(attributes) }
   }
 
   /// Combines `attributes` onto the substream flow (`SubFlowImpl.addAttributes`,
-  /// `SubFlowImpl.scala:44-45`).
+  /// `SubFlowImpl.scala:46-47`).
   #[must_use]
   pub fn add_attributes(self, attributes: Attributes) -> Self {
     Self { parent: self.parent, sub_flow: self.sub_flow.add_attributes(attributes) }
   }
 
   /// Adds a [`NameAttribute`](crate::kernel::attributes::NameAttribute) to the substream flow
-  /// (`SubFlowImpl.named`, `SubFlowImpl.scala:47-48`).
+  /// (`SubFlowImpl.named`, `SubFlowImpl.scala:49-50`).
   #[must_use]
   pub fn named(self, name: impl Into<String>) -> Self {
     Self { parent: self.parent, sub_flow: self.sub_flow.named(name) }
   }
 
-  /// Marks the substream flow with an async boundary (`SubFlowImpl.async`, `SubFlowImpl.scala:50`).
+  /// Marks the substream flow with an async boundary (`SubFlowImpl.async`, `SubFlowImpl.scala:52`).
   #[must_use]
   pub fn async_boundary(self) -> Self {
     Self { parent: self.parent, sub_flow: self.sub_flow.async_boundary() }
@@ -341,6 +341,14 @@ struct RunSubstreamSink<In> {
   sink: Sink<In, NotUsed>,
 }
 
+/// Runs each substream without the attributes of the enclosing graph, unlike
+/// [`BindSubstreamHandler`].
+///
+/// Pekko's `to` calls `runWith` on the plain materializer of the interpreter (`Flow.scala:2732-2734`,
+/// `ActorGraphInterpreter.scala:685,696`). `runWith` ends in `materializer.materialize(this)`
+/// (`Source.scala:154-155`, `Flow.scala:809`), which starts from the defaults of the materializer and
+/// the attributes of the nested graph (`PhasedFusingActorMaterializer.scala:475-476,495`). Only
+/// `FlattenMerge` passes `enclosingAttributes` on (`StreamOfStreams.scala:229-230`).
 struct RunSubstreamHandler<In> {
   sink: Sink<In, NotUsed>,
 }
