@@ -25,12 +25,12 @@ use core::{
 
 use crate::kernel::{
   error::StreamError,
-  sync::{Arc, LockCell},
+  sync::{Arc, CloneSlot, LockCell},
 };
 
 enum PullSlot<T> {
   Pending(Option<Waker>),
-  Ready(Result<Option<T>, StreamError>),
+  Ready(CloneSlot<Result<Option<T>, StreamError>>),
   Taken,
 }
 
@@ -52,7 +52,7 @@ impl<T> PullPromise<T> {
       | PullSlot::Pending(waker) => {
         let waker = waker.take();
         if let Some(result) = fresh.take() {
-          *slot = PullSlot::Ready(result);
+          *slot = PullSlot::Ready(CloneSlot::new(result));
         }
         waker
       },
@@ -75,10 +75,11 @@ impl<T: Clone> PullFuture<T> {
   /// Returns the completed outcome until the future is polled to completion (`Future.value`).
   #[must_use]
   pub fn value(&self) -> Option<Result<Option<T>, StreamError>> {
-    self.slot.with(|slot| match slot {
-      | PullSlot::Ready(result) => Some(result.clone()),
+    let shared = self.slot.with(|slot| match slot {
+      | PullSlot::Ready(result) => Some(result.share()),
       | PullSlot::Pending(_) | PullSlot::Taken => None,
-    })
+    });
+    shared.and_then(|cell| cell.read())
   }
 }
 
@@ -97,6 +98,6 @@ impl<T> Future for PullFuture<T> {
     });
     drop(previous);
     drop(fresh);
-    ready.map_or(Poll::Pending, Poll::Ready)
+    ready.and_then(CloneSlot::take).map_or(Poll::Pending, Poll::Ready)
   }
 }

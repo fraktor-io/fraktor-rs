@@ -35,4 +35,14 @@ impl<T> FlowMonitorState<T> {
   pub(super) const fn is_terminal(&self) -> bool {
     matches!(self, Self::Failed(_) | Self::Finished)
   }
+
+  /// Puts what `change` makes of the element in its place.
+  pub(super) fn map<U>(self, change: impl FnOnce(T) -> U) -> FlowMonitorState<U> {
+    match self {
+      | Self::Initialized => FlowMonitorState::Initialized,
+      | Self::Received(element) => FlowMonitorState::Received(change(element)),
+      | Self::Failed(error) => FlowMonitorState::Failed(error),
+      | Self::Finished => FlowMonitorState::Finished,
+    }
+  }
 }

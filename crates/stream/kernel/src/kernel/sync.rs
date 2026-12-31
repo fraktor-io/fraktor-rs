@@ -16,10 +16,14 @@
 
 //! Reference-counted pointers and closed-section lock cell for the stream kernel.
 
+mod clone_cell;
+mod clone_slot;
 mod lock_cell;
 
 use alloc::sync;
 
+pub(crate) use clone_cell::CloneCell;
+pub(crate) use clone_slot::CloneSlot;
 pub use lock_cell::LockCell;
 
 /// Target-portable `Arc` alias (`alloc::sync::Arc` when pointer atomics exist).

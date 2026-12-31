@@ -21,12 +21,12 @@ use core::mem;
 use super::FlowMonitorState;
 use crate::kernel::{
   error::StreamError,
-  sync::{Arc, LockCell},
+  sync::{Arc, CloneSlot, LockCell},
 };
 
 /// Reads the current [`FlowMonitorState`] of one materialized [`MonitorFlow`](super::MonitorFlow).
 pub struct FlowMonitor<T> {
-  state: Arc<LockCell<FlowMonitorState<T>>>,
+  state: Arc<LockCell<FlowMonitorState<CloneSlot<T>>>>,
 }
 
 impl<T> Clone for FlowMonitor<T> {
@@ -41,6 +41,7 @@ impl<T> FlowMonitor<T> {
   }
 
   pub(super) fn set(&self, next: FlowMonitorState<T>) {
+    let next = next.map(CloneSlot::new);
     let previous = self.state.with(|state| mem::replace(state, next));
     drop(previous);
   }
@@ -60,8 +61,19 @@ impl<T> FlowMonitor<T> {
 
 impl<T: Clone> FlowMonitor<T> {
   /// Returns the current state of the monitored stream (`FlowMonitor.state`).
+  ///
+  /// `T::clone` runs outside the lock of the monitor, so it may read the same monitor again.
+  ///
+  /// # Panics
+  /// Panics if the element was taken out of the monitor, which no operation does.
   #[must_use]
   pub fn state(&self) -> FlowMonitorState<T> {
-    self.state.with(|state| state.clone())
+    let seen = self.state.with(|state| match state {
+      | FlowMonitorState::Initialized => FlowMonitorState::Initialized,
+      | FlowMonitorState::Received(element) => FlowMonitorState::Received(element.share()),
+      | FlowMonitorState::Failed(error) => FlowMonitorState::Failed(error.clone()),
+      | FlowMonitorState::Finished => FlowMonitorState::Finished,
+    });
+    seen.map(|element| element.read().expect("nobody takes the element out of its monitor"))
   }
 }

@@ -1,0 +1,18 @@
+{
+  "issue": 3842,
+  "behavior": "Whoever asks a sink's materialized value while the Clone of its user runs gets an answer, that Clone itself included, as isCompleted and value of a Future never wait (Sinks.scala:216-218, Ops.scala:561-564)",
+  "spec": "crates/stream/kernel/specs/boundary/sink_value_clone_boundary.qnt",
+  "module": "sink_value_clone_boundary",
+  "run": "cloneAsksForCompletionTest",
+  "replay": "stream-sink-value-clone",
+  "evidence": {
+    "operation": "Complete a running Sink.head with an element whose Clone stops in the middle, and call is_completed, value, poll, and take_value of the same SinkValue from inside of that Clone and from another thread",
+    "observation": "The answer of every call, the answer to the other thread, and the number of living elements are the same as in the spec after every step, and a call that does not come back in time counts as Waits",
+    "pending": {
+      "quint": "Locally, quint test passes the 6 runs, and the invariant holds in 5,000 random walks of 15 steps; no CI run is recorded yet",
+      "reach": "Locally, the replay of the 6 runs passes from the cache at time factors 1 and 3, and live; no CI run is recorded yet",
+      "rust": "Locally, the replay stops at each of the 7 defects on the step and the field that it names; no CI run is recorded yet",
+      "before_fix": "Locally, cloneAsksForCompletionTest failed before the fix at step 4, AsksCompletion.answer, with Waits in place of IsCompleted; no CI run is recorded"
+    }
+  }
+}
