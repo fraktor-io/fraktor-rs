@@ -29,6 +29,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "merge-group-tests-gate", Job::Gate),
   ("ci.yml", "check-lints", Job::Heavy),
   ("ci.yml", "check-tools", Job::Heavy),
+  ("ci.yml", "check-tools-gate", Job::Gate),
   ("ci.yml", "check", Job::Gate),
   ("ci.yml", "itf-mbt", Job::Heavy),
   ("ci.yml", "itf-mbt-gate", Job::Gate),
@@ -85,11 +86,21 @@ pub const CHECK: &[(&str, &str)] = &[
   ("Publish verified completion", "e86b6776dbfee0182983164a90944c15efea4d47dc67ac6563d9395472d8d4ee"),
 ];
 pub const TESTS: &[&str] = &["Inventory", "Nextest", "Replays"];
-/// The steps each shard of `check-tools` records in its receipt.
-pub const TOOLS_SHARDS: [&[&str]; 2] =
-  [&["Draft", "Workflow", "Replays"], &["Crates", "Shards", "SynTests", "Replays"]];
-/// The condition of a step that only one shard of `check-tools` runs.
-pub const TOOLS_SHARD_IF: [&str; 2] = ["${{ matrix.shard == 1 }}", "${{ matrix.shard == 2 }}"];
+/// The steps of `check-tools` that one shard runs, whichever `matrix-plan` gives it to.
+pub const TOOLS_STEPS: [&str; 6] = ["Draft", "Workflow", "Crates", "Domains", "Shards", "SynTests"];
+/// The step that every shard of `check-tools` runs.
+pub const TOOLS_REPLAYS: &str = "Replays";
+/// The condition of each of `TOOLS_STEPS`: it runs on the shard that the plan names.
+pub const TOOLS_STEP_IF: [&str; 6] = [
+  "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Draft }}",
+  "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Workflow }}",
+  "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Crates }}",
+  "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Domains }}",
+  "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Shards }}",
+  "${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).SynTests }}",
+];
+/// The condition of the feature tests of `check-tests-workspace`.
+pub const FIRST_SHARD_IF: &str = "${{ matrix.shard == 1 }}";
 pub const LINTS: &[&str] = &[
   "Docs",
   "Clippy",

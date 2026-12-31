@@ -12,7 +12,10 @@ use std::{
 use serde_json::{json, Value};
 use tempfile::tempdir;
 use workflow_verify::xtask_cli;
-use workflows_domain::{LINTS, TESTS, TOOLS_SHARDS};
+use workflows_domain::{
+  contract::{TOOLS_REPLAYS, TOOLS_STEPS},
+  LINTS, TESTS,
+};
 
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const SCRIPT: &str = include_str!("../../../scripts/check_fast_gates.sh");
@@ -134,15 +137,22 @@ fn identity(cmd: &mut Command) {
 }
 
 fn receipts(root: &Path) -> Value {
-  let mut data = json!({"pr-ci-jobs":{"outputs":{"run-check-tools":"true"}}});
+  let [workflow, others] = [&["Workflow"][..], &["Draft", "Crates", "Domains", "Shards", "SynTests"]];
+  let owner = |step| if workflow.contains(&step) { 1 } else { 2 };
+  let owners = Value::from_iter(TOOLS_STEPS.map(|step| (step, owner(step)))).to_string();
+  let mut data = json!({
+    "pr-ci-jobs": {"outputs": {"run-check-tools": "true"}},
+    "matrix-plan": {"outputs": {"check-tools-shard-count": "2", "check-tools-owners": owners}},
+    "check-tools-gate": {"result": "success"}
+  });
   for (lane, job, output, ids) in [
     ("tests", "check-tests", "receipt", TESTS),
     ("lints", "check-lints", "receipt", LINTS),
-    ("tools-1", "check-tools", "receipt-1", TOOLS_SHARDS[0]),
-    ("tools-2", "check-tools", "receipt-2", TOOLS_SHARDS[1]),
+    ("tools-1", "check-tools", "receipt-1", workflow),
+    ("tools-2", "check-tools", "receipt-2", others),
   ] {
     let mut steps = json!({});
-    for id in ids {
+    for id in ids.iter().chain(&[TOOLS_REPLAYS]) {
       steps[*id] = json!({"outcome":"success"});
     }
     let path = root.join(format!("{lane}.out"));
@@ -152,6 +162,7 @@ fn receipts(root: &Path) -> Value {
     let recorded = cmd
       .args(["check-workflows", "--receipt", lane])
       .env("CHECK_STEPS", steps.to_string())
+      .env("CHECK_TOOLS_OWNERS", &owners)
       .env("GITHUB_OUTPUT", &path)
       .output()
       .unwrap();

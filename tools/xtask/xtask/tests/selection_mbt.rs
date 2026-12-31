@@ -25,8 +25,8 @@ use serde_json::{json, Map, Value};
 use tempfile::tempdir;
 use xtask_domain::{
   audit::{
-    CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TESTS_JOB_NAME, CHECK_TOOLS_JOB_NAME, CHECK_TOOLS_SHARD_JOB_NAMES,
-    MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
+    CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TESTS_JOB_NAME, CHECK_TOOLS_JOB_NAME, MERGE_GROUP_PREFLIGHT_JOB_NAME,
+    QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
   },
   evidence::{binding_valid, RunBinding},
 };
@@ -39,6 +39,8 @@ use itf_cache_replay::{normalize_itf_bigints, replay_cached_entry, ReplayMode};
 const SPEC: &str = "specs/selection.qnt";
 const HALVES_SPEC: &str = "specs/boundary/fast_gates_halves_boundary.qnt";
 const HALVES_MAIN: &str = "fast_gates_halves_boundary";
+/// The shards of a run whose plan has two.
+const CHECK_TOOLS_SHARD_JOB_NAMES: [&str; 2] = ["Run CI / check-tools (1)", "Run CI / check-tools (2)"];
 const TOOL_FILE: &str = "tools/xtask/xtask/src/bin/release.rs";
 const PRODUCT_FILE: &str = "crates/fraktor-actor-kernel/src/lib.rs";
 const PRODUCT_MANIFEST: &str = "crates/fraktor-actor-kernel/Cargo.toml";

@@ -15,6 +15,8 @@ import ToolsCheck
 #print axioms tools_check_domain.gate_passes_skipped_when_not_required
 #print axioms tools_check_domain.gate_rejects_failed_or_cancelled_when_not_required
 #print axioms tools_check_domain.gate_pass_iff
+#print axioms tools_check_domain.joined_outcome_spec
+#print axioms tools_check_domain.joined_gate_pass_iff
 #print axioms tools_check_domain.should_run_quint_pr_checks_iff
 #print axioms tools_check_domain.should_run_quint_pr_checks_total
 #print axioms tools_check_domain.quint_pr_checks_skip_non_pr

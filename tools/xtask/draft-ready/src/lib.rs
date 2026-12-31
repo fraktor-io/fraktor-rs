@@ -108,6 +108,7 @@ fn main_ci_optional_skip(name: &str) -> bool {
   matches!(
     name,
     "Run CI / check-tools"
+      | "Run CI / check-tools-gate"
       | "Run CI / merge-group-preflight"
       | "Run CI / merge-group-tests"
       | "Run CI / merge-group-tests-gate"

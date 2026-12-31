@@ -24,7 +24,7 @@ use workflows_domain::{
   MainPushConcurrency, MainPushFault, Policy, ShortCheckOutcomes, ShortCheckSelection, ShortChecksVerdict, StepOutcome,
   CHECK, CI_ONLY, DOCS_CHECK, EVENTS, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS,
   LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE,
-  SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS_SHARDS,
+  SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -50,6 +50,8 @@ mod quint_net;
 mod sccache;
 mod structural;
 mod syn_scan;
+
+pub(crate) use matrix_plan::matrix as planned_matrix;
 
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
 fn workflow_inputs_changed() -> Option<bool> {
@@ -115,7 +117,7 @@ pub(super) fn run(command: &[String]) -> Check {
       Ok(())
     },
     | _ => Err(
-      "expected check-workflows [--if-needed --gates GATES | --needs | --receipt tests|lints|tools-1|tools-2 | \
+      "expected check-workflows [--if-needed --gates GATES | --needs | --receipt tests|lints|tools-<shard> | \
        --verify-short-checks | --publish]"
         .into(),
     ),
@@ -177,18 +179,19 @@ fn verify_short_checks() -> Check {
   }
 }
 
-fn lane_steps(lane: &str) -> Result<&'static [&'static str], Box<dyn Error>> {
+/// The steps of a lane. Those of a shard of `check-tools` come from the plan of its run.
+fn lane_steps(lane: &str) -> Result<Vec<&'static str>, Box<dyn Error>> {
   match lane {
-    | "tests" => Ok(TESTS),
-    | "lints" => Ok(LINTS),
-    | "tools-1" => Ok(TOOLS_SHARDS[0]),
-    | "tools-2" => Ok(TOOLS_SHARDS[1]),
-    | _ => Err("unknown lane".into()),
+    | "tests" => Ok(TESTS.to_vec()),
+    | "lints" => Ok(LINTS.to_vec()),
+    | tools => {
+      let shard = check_tools::most_shards().find(|shard| tools == format!("tools-{shard}")).ok_or("unknown lane")?;
+      Ok(check_tools::Owners::parse(&env::var("CHECK_TOOLS_OWNERS")?)?.steps(shard))
+    },
   }
 }
 
-fn lane_record(lane: &str) -> Result<Value, Box<dyn Error>> {
-  let steps = lane_steps(lane)?;
+fn lane_record(lane: &str, steps: &[&str]) -> Result<Value, Box<dyn Error>> {
   let notifications = if lane == "tests" { vec!["inventory", "start", "tests"] } else { vec![lane] };
   let run = env::var("GITHUB_RUN_ID")?.parse::<u64>()?;
   let attempt = env::var("GITHUB_RUN_ATTEMPT")?.parse::<u32>()?;
@@ -202,10 +205,11 @@ fn lane_record(lane: &str) -> Result<Value, Box<dyn Error>> {
 }
 
 fn receipt(lane: &str) -> Check {
-  let record = lane_record(lane)?;
+  let steps = lane_steps(lane)?;
+  let record = lane_record(lane, &steps)?;
   let outcomes: Value = serde_json::from_str(&env::var("CHECK_STEPS")?)?;
-  for id in lane_steps(lane)? {
-    if outcomes[*id]["outcome"] != "success" {
+  for id in steps {
+    if outcomes[id]["outcome"] != "success" {
       return Err(format!("missing success for {id}").into());
     }
   }
@@ -260,14 +264,23 @@ fn layout(ci: &Value, kind: Layout) -> bool {
         && check["outputs"]["full-check"] == "${{ steps.syn_checker.outcome == 'success' && 'true' || 'false' }}"
     },
     | Layout::B2 => {
-      expected.extend(["check-tests", "check-loom", "check-lints", "check-tools"]);
+      expected.extend(["check-tests", "check-loom", "check-lints", "check-tools", "check-tools-gate"]);
       structural::check_tests_structural(&jobs["check-tests"])
         && structural::check_tests_workspace_structural(&jobs["check-tests-workspace"])
         && structural::check_loom_structural(&jobs["check-loom"])
         && structural::merge_group_pipeline_structural(jobs)
         && structural::check_lints_structural(&jobs["check-lints"])
         && check_tools::check_tools_job(&jobs["check-tools"])
-        && check["needs"] == json!(["check-tests", "check-lints", "check-tools", "pr-ci-jobs", "schedule-gate"])
+        && check["needs"]
+          == json!([
+            "check-tests",
+            "check-lints",
+            "matrix-plan",
+            "check-tools",
+            "check-tools-gate",
+            "pr-ci-jobs",
+            "schedule-gate"
+          ])
         && check["if"] == SELECT
         && check["permissions"] == json!({"contents":"read"})
         && check["strategy"].is_null()
@@ -458,14 +471,14 @@ fn validate(needs: Option<Value>) -> Check {
     for lane in ["tests", "lints"] {
       let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
       let record: Value = serde_json::from_str(raw)?;
-      let expected = lane_record(lane)?;
+      let expected = lane_record(lane, &lane_steps(lane)?)?;
       if record != expected {
         return Err(check_tools::receipt_mismatch(lane, &record, &expected).into());
       }
       let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
       OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
     }
-    check_tools::check_tools_receipts(&data, [lane_record("tools-1")?, lane_record("tools-2")?])?;
+    check_tools::check_tools_receipts(&data, lane_record)?;
   }
   python_debt::report(Path::new("."))?;
   Ok(())

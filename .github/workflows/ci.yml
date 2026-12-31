@@ -315,6 +315,9 @@ jobs:
     outputs:
       check-tests-workspace-shard-count: ${{ steps.plan.outputs.check-tests-workspace-shard-count }}
       check-tests-workspace-shards-json: ${{ steps.plan.outputs.check-tests-workspace-shards-json }}
+      check-tools-shard-count: ${{ steps.plan.outputs.check-tools-shard-count }}
+      check-tools-shards-json: ${{ steps.plan.outputs.check-tools-shards-json }}
+      check-tools-owners: ${{ steps.plan.outputs.check-tools-owners }}
       itf-mbt-shard-count: ${{ steps.plan.outputs.itf-mbt-shard-count }}
       itf-mbt-shards-json: ${{ steps.plan.outputs.itf-mbt-shards-json }}
     steps:
@@ -324,6 +327,7 @@ jobs:
         id: plan
         env:
           CHECK_TESTS_WORKSPACE_SHARDS: ${{ vars.CHECK_TESTS_WORKSPACE_SHARDS }}
+          CHECK_TOOLS_SHARDS: ${{ vars.CHECK_TOOLS_SHARDS }}
           ITF_MBT_SHARDS: ${{ vars.ITF_MBT_SHARDS }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- matrix-plan --github-output "$GITHUB_OUTPUT"
 
@@ -753,11 +757,13 @@ jobs:
   # product records whose content no step here reads (#2075, `is_product_record` in `tools-check-domain`).
   # Hourly `main` runs (`schedule`), `workflow_dispatch`, and any non-product/unknown/unavailable
   # diff fail closed and run this job in full.
-  # Shard 1 runs `draft-ready` and the `tools/xtask` root package, shard 2 everything else. `xtask
-  # xtask-tests` fails unless the steps of both shards together run every test target.
+  # matrix-plan gives the number of shards and the shard of each step, from the weights in
+  # `tools/xtask/xtask/src/matrix_plan/tool_tests.rs`. `xtask xtask-tests` fails unless the steps of
+  # all shards together run every test target.
   check-tools:
-    needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [pr-ci-jobs, schedule-gate, matrix-plan]
+    # Without a number of shards there is no matrix: matrix-plan has failed, and so has the run.
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.matrix-plan.result == 'success' }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -772,17 +778,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
-    timeout-minutes: 30
+        shard: ${{ fromJSON(needs.matrix-plan.outputs.check-tools-shards-json) }}
+    # All steps on one shard take about 20 minutes. CHECK_TIMEOUT_MINUTES has the same number.
+    timeout-minutes: ${{ needs.matrix-plan.outputs.check-tools-shard-count == '1' && 60 || 30 }}
     permissions:
       contents: read
     env:
-      CHECK_TIMEOUT_MINUTES: 30
+      CHECK_TIMEOUT_MINUTES: ${{ needs.matrix-plan.outputs.check-tools-shard-count == '1' && 60 || 30 }}
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
-    # One name per shard: the last shard to end would overwrite an output that both set.
+    # One name for each shard there may be: the last shard to end would overwrite a common output.
     outputs:
       receipt-1: ${{ matrix.shard == 1 && steps.receipt.outputs.receipt || '' }}
       receipt-2: ${{ matrix.shard == 2 && steps.receipt.outputs.receipt || '' }}
+      receipt-3: ${{ matrix.shard == 3 && steps.receipt.outputs.receipt || '' }}
+      receipt-4: ${{ matrix.shard == 4 && steps.receipt.outputs.receipt || '' }}
+      receipt-5: ${{ matrix.shard == 5 && steps.receipt.outputs.receipt || '' }}
+      receipt-6: ${{ matrix.shard == 6 && steps.receipt.outputs.receipt || '' }}
+      receipt-7: ${{ matrix.shard == 7 && steps.receipt.outputs.receipt || '' }}
+      receipt-8: ${{ matrix.shard == 8 && steps.receipt.outputs.receipt || '' }}
+      receipt-9: ${{ matrix.shard == 9 && steps.receipt.outputs.receipt || '' }}
+      receipt-10: ${{ matrix.shard == 10 && steps.receipt.outputs.receipt || '' }}
+      receipt-11: ${{ matrix.shard == 11 && steps.receipt.outputs.receipt || '' }}
+      receipt-12: ${{ matrix.shard == 12 && steps.receipt.outputs.receipt || '' }}
+      receipt-13: ${{ matrix.shard == 13 && steps.receipt.outputs.receipt || '' }}
+      receipt-14: ${{ matrix.shard == 14 && steps.receipt.outputs.receipt || '' }}
+      receipt-15: ${{ matrix.shard == 15 && steps.receipt.outputs.receipt || '' }}
+      receipt-16: ${{ matrix.shard == 16 && steps.receipt.outputs.receipt || '' }}
     steps:
       - *check_start
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -790,27 +811,19 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       # Only the Cargo registry is cached. Restoring the target directories (736 MB) took 4 to 8
-      # minutes on ARM64 and saved 3 seconds of a 14 second build. The steps come before
+      # minutes on ARM64 and saved 3 seconds of a 14 second build. The step comes before
       # cargo-build-jobs because rust-cache hashes every CARGO_* variable into its key, so runners
-      # with another number of cores would never share a cache. `workspaces` names the workspaces
-      # this shard builds, and check-workflows compares the two.
+      # with another number of cores would never share a cache. `workspaces` names every workspace
+      # that a step of this job builds, and check-workflows compares the two. Each shard saves what
+      # its own steps downloaded, so the key names the shard and the number of shards.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: ${{ matrix.shard == 1 }}
         with:
-          shared-key: check-tools-1
+          shared-key: check-tools-${{ matrix.shard }}-of-${{ needs.matrix-plan.outputs.check-tools-shard-count }}
           cache-targets: false
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: |
             tools/xtask
             tools/xtask/draft-ready
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: ${{ matrix.shard == 2 }}
-        with:
-          shared-key: check-tools-2
-          cache-targets: false
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-          workspaces: |
-            tools/xtask
             tools/xtask/draft-ready-domain
             tools/syn-check
             tools/quint-shards-domain
@@ -823,7 +836,7 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - name: Replay draft decisions
         id: Draft
-        if: ${{ matrix.shard == 1 }}
+        if: ${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Draft }}
         run: |
           cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
           cargo clippy --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
@@ -845,14 +858,14 @@ jobs:
       # other (#1805).
       - name: Workflow replays
         id: Workflow
-        if: ${{ matrix.shard == 1 }}
+        if: ${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Workflow }}
         run: |
           cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
           PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test --locked --manifest-path tools/xtask/Cargo.toml
       # The rest of the tools/xtask workspace: clippy, the tests of the CLI and its bins, and the domain crates.
       - name: xtask CLI and domain tests
         id: Crates
-        if: ${{ matrix.shard == 2 }}
+        if: ${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Crates }}
         run: |
           cargo clippy --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
           PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test cargo_mutants --test coverage_mbt --test issue_labeler --test md_links --test release --test routes --test scope_select_parity --test trees
@@ -864,7 +877,8 @@ jobs:
           cargo test --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
       # Unit tests for standalone tool domain crates and Lean correspondence (#1920).
       - name: tool domain and correspondence tests (#1920)
-        if: ${{ matrix.shard == 2 }}
+        id: Domains
+        if: ${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Domains }}
         run: |
           cargo test --locked --manifest-path tools/lean/correspondence/Cargo.toml
           cargo test --locked --manifest-path tools/ledger-domain/Cargo.toml
@@ -873,10 +887,11 @@ jobs:
       # quint_shards.qnt and its comparison with the Python planners (#2620).
       - name: quint shards domain (#2620)
         id: Shards
-        if: ${{ matrix.shard == 2 }}
+        if: ${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Shards }}
         run: python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test --locked --manifest-path tools/quint-shards-domain/Cargo.toml
+      # Runs the binary that the step before it built, so both have one owner.
       - name: quint shards differential (#2620)
-        if: ${{ matrix.shard == 2 }}
+        if: ${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).Shards }}
         run: |
           for seed in 1 2 3; do
             python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
@@ -887,21 +902,52 @@ jobs:
       # replays run (#1171).
       - name: syn-check tests
         id: SynTests
-        if: ${{ matrix.shard == 2 }}
+        if: ${{ matrix.shard == fromJSON(needs.matrix-plan.outputs.check-tools-owners).SynTests }}
         run: python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test --locked --manifest-path tools/syn-check/Cargo.toml
       - name: MBT replays are selected
         id: Replays
         if: ${{ !cancelled() }}
-        run: python3 scripts/mbt_test_selection.py --job check check --scope tools --shard "${{ matrix.shard }}/2" --unit-owner tools/xtask/xtask/Cargo.toml=2 --unit-owner tools/quint-shards-domain/Cargo.toml=2 --unit-owner tools/syn-check/Cargo.toml=2
+        run: python3 scripts/mbt_test_selection.py --job check check --scope tools --shard "${{ matrix.shard }}/${{ needs.matrix-plan.outputs.check-tools-shard-count }}" --unit-owner "tools/xtask/draft-ready/Cargo.toml=${{ fromJSON(needs.matrix-plan.outputs.check-tools-owners).Draft }}" --unit-owner "tools/xtask/Cargo.toml=${{ fromJSON(needs.matrix-plan.outputs.check-tools-owners).Workflow }}" --unit-owner "tools/xtask/xtask/Cargo.toml=${{ fromJSON(needs.matrix-plan.outputs.check-tools-owners).Crates }}" --unit-owner "tools/quint-shards-domain/Cargo.toml=${{ fromJSON(needs.matrix-plan.outputs.check-tools-owners).Shards }}" --unit-owner "tools/syn-check/Cargo.toml=${{ fromJSON(needs.matrix-plan.outputs.check-tools-owners).SynTests }}"
       - *check_timeout
       - name: Record tools evidence
         id: receipt
         env:
           CHECK_STEPS: ${{ toJSON(steps) }}
+          CHECK_TOOLS_OWNERS: ${{ needs.matrix-plan.outputs.check-tools-owners }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt "tools-${{ matrix.shard }}"
 
+  # The one result of all shards for check. It is skipped with check-tools when nothing selects it.
+  check-tools-gate:
+    needs: [matrix-plan, check-tools]
+    if: ${{ !cancelled() && needs.check-tools.result == 'success' }}
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
+    runs-on: ubuntu-latest
+    # The step takes no time; 5 minutes is a floor.
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      result: ${{ steps.verdict.outputs.result }}
+    steps:
+      - name: Require every check-tools shard
+        id: verdict
+        shell: bash
+        env:
+          TESTS_RESULT: ${{ needs.check-tools.result }}
+          SHARD_COUNT: ${{ needs.matrix-plan.outputs.check-tools-shard-count }}
+          SHARDS_JSON: ${{ needs.matrix-plan.outputs.check-tools-shards-json }}
+        run: |
+          case "$SHARD_COUNT" in
+            1|2|4|8|16) shards="[$(seq "$SHARD_COUNT" | paste -sd, -)]" ;;
+            *) shards='' ;;
+          esac
+          if [[ -z "$shards" || "$SHARDS_JSON" != "$shards" || "$TESTS_RESULT" != success ]]; then
+            printf '::error::check-tools returned %q for the shards %q of %q.\n' "$TESTS_RESULT" "$SHARDS_JSON" "$SHARD_COUNT"
+            exit 1
+          fi
+          echo "result=success" >> "$GITHUB_OUTPUT"
+
   check:
-    needs: [check-tests, check-lints, check-tools, pr-ci-jobs, schedule-gate]
+    needs: [check-tests, check-lints, matrix-plan, check-tools, check-tools-gate, pr-ci-jobs, schedule-gate]
     if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest

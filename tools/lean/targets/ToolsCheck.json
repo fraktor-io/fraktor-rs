@@ -2,7 +2,9 @@
   "rust_paths": [
     "tools/xtask/tools-check-domain/src/*",
     "tools/xtask/xtask/src/tools_check.rs",
+    "tools/xtask/xtask/src/check_workflows/check_tools.rs",
     "tools/xtask/specs/tools_check.qnt",
+    "tools/xtask/specs/boundary/check_tools_receipts_boundary.qnt",
     "tools/xtask/specs/quint_pr_checks.qnt"
   ],
   "src_dir": "tooling",
@@ -13,7 +15,7 @@
   "axioms_file": "tooling/ToolsCheck/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/tools-check-domain",
-    "start_from": "crate::path_requires_check_tools,crate::combine_path,crate::should_run_check_tools,crate::check_gate_verdict,crate::path_requires_quint_pr_checks,crate::combine_quint_pr_path,crate::should_run_quint_pr_checks",
+    "start_from": "crate::path_requires_check_tools,crate::combine_path,crate::should_run_check_tools,crate::joined_outcome,crate::check_gate_verdict,crate::path_requires_quint_pr_checks,crate::combine_quint_pr_path,crate::should_run_quint_pr_checks",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ToolsCheck.llbc",
