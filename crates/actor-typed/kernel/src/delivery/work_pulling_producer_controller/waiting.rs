@@ -104,7 +104,7 @@ impl<T: Clone + Send + Sync + 'static> Waiting<T> {
     producer: ActorRef<RequestNext<T>>,
     loaded: State<T>,
   ) -> Result<Behavior<WorkPullingProducerController<T>>, ActorError> {
-    for sent in DropOneByOne(loaded.unconfirmed) {
+    for sent in loaded.unconfirmed {
       // A queue that only this controller fills has no chunks.
       if let MessageOrChunk::Message(message) = sent.message {
         let hand_over = HandOver { qualifier: sent.confirmation_qualifier, seq_nr: sent.seq_nr };

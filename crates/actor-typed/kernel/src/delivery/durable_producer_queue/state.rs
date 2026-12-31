@@ -21,6 +21,7 @@ use alloc::{
   vec::Vec,
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_domain::{ChunkCollection, DurableQueueProgress};
 
 use super::{ConfirmationQualifier, MessageSent};
@@ -35,8 +36,9 @@ pub struct State<T> {
   pub highest_confirmed_seq_nr: u64,
   /// Sequence number and timestamp of the last confirmation of each qualifier.
   pub confirmed_seq_nr: BTreeMap<ConfirmationQualifier, (u64, i64)>,
-  /// The messages that are not confirmed, in the order in which they were stored.
-  pub unconfirmed: Vec<MessageSent<T>>,
+  /// The messages that are not confirmed, in the order in which they were stored. The state drops
+  /// each of them by itself, because a second `Drop` that panics during an unwind ends the process.
+  pub unconfirmed: DropOneByOne<Vec<MessageSent<T>>>,
 }
 
 impl<T> State<T> {
@@ -48,7 +50,7 @@ impl<T> State<T> {
       current_seq_nr: current,
       highest_confirmed_seq_nr: highest_confirmed,
       confirmed_seq_nr: BTreeMap::new(),
-      unconfirmed: Vec::new(),
+      unconfirmed: DropOneByOne(Vec::new()),
     }
   }
 
@@ -71,9 +73,10 @@ impl<T> State<T> {
   ) -> Self {
     let qualifier = confirmation_qualifier.into();
     let progress = self.progress().confirm(seq_nr);
-    self
-      .unconfirmed
-      .retain(|sent| DurableQueueProgress::keeps(sent.seq_nr, seq_nr, sent.confirmation_qualifier == qualifier));
+    let is_confirmed = |sent: &mut MessageSent<T>| {
+      !DurableQueueProgress::keeps(sent.seq_nr, seq_nr, sent.confirmation_qualifier == qualifier)
+    };
+    drop(DropOneByOne(self.unconfirmed.extract_if(.., is_confirmed).collect::<Vec<_>>()));
     self.confirmed_seq_nr.insert(qualifier, (seq_nr, timestamp_millis));
     self.with_progress(progress)
   }
@@ -93,8 +96,8 @@ impl<T> State<T> {
       return self;
     }
     let mut progress = self.progress().without_messages();
-    let mut waiting = Vec::new();
-    let mut complete = Vec::with_capacity(self.unconfirmed.len());
+    let mut waiting = DropOneByOne(Vec::new());
+    let mut complete = DropOneByOne(Vec::with_capacity(self.unconfirmed.len()));
     for sent in self.unconfirmed {
       let place = ChunkCollection::decide(sent.is_first_chunk(), sent.is_last_chunk());
       if matches!(place, ChunkCollection::Begin | ChunkCollection::Whole) {

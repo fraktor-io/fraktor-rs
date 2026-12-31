@@ -16,27 +16,35 @@
 
 //! Mutable behavior corresponding to Pekko's scaladsl AbstractBehavior.
 
+use alloc::sync::Arc;
 use core::marker::PhantomData;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_port::PanicPayload;
 
 use super::{ErasedStatefulBehavior, ExclusiveBorrowCell, OwnedBehaviorState};
 use crate::{
   behavior::{Behavior, ExtensibleBehavior, Signal},
   context::ActorContext,
+  internal::UserValue,
 };
 
 /// The callbacks live alongside the one instance they both operate on.
 pub(crate) struct StatefulBehavior<T: 'static, S, F, G> {
-  state: ExclusiveBorrowCell<OwnedBehaviorState<S>>,
-  on_message: F,
-  on_signal: Option<G>,
+  state: UserValue<ExclusiveBorrowCell<OwnedBehaviorState<S>>>,
+  on_message: UserValue<F>,
+  on_signal: UserValue<Option<G>>,
   marker: PhantomData<fn(T) -> Behavior<T>>,
 }
 
 impl<T: 'static, S, F, G> StatefulBehavior<T, S, F, G> {
   pub(crate) const fn new(state: S, on_message: F, on_signal: Option<G>) -> Self {
-    Self { state: ExclusiveBorrowCell::new(OwnedBehaviorState::new(state)), on_message, on_signal, marker: PhantomData }
+    Self {
+      state: UserValue::new(ExclusiveBorrowCell::new(OwnedBehaviorState::new(state))),
+      on_message: UserValue::new(on_message),
+      on_signal: UserValue::new(on_signal),
+      marker: PhantomData,
+    }
   }
 }
 
@@ -50,6 +58,14 @@ where
     let mut state = self.state.try_borrow_mut()?;
     let value = state.for_context(ctx)?;
     (self.on_message)(value, ctx, slot.take().expect("a behavior is handed a message"))
+  }
+
+  fn release(self: Arc<Self>, lost: &mut dyn FnMut(PanicPayload)) {
+    if let Some(Self { state, on_message, on_signal, .. }) = Arc::into_inner(self) {
+      state.release(lost);
+      on_message.release(lost);
+      on_signal.release(lost);
+    }
   }
 }
 
@@ -66,7 +82,7 @@ where
   fn receive_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError> {
     let mut state = self.state.try_borrow_mut()?;
     let value = state.for_context(ctx)?;
-    let next = match &self.on_signal {
+    let next = match &*self.on_signal {
       | Some(handler) => handler(value, ctx, signal)?,
       | None => Behavior::unhandled(),
     };

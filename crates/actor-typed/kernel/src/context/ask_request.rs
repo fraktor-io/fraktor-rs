@@ -32,7 +32,10 @@ use fraktor_actor_kernel::kernel::{
 use crate::{
   actor_ref::ActorRef,
   context::SentAsk,
-  internal::adapter::carried::{CarriedMessage, ErasedCarriedMessage, LentMessage},
+  internal::{
+    adapter::carried::{CarriedMessage, ErasedCarriedMessage, LentMessage},
+    UserValue,
+  },
 };
 
 /// Takes a reply out of the message that the kernel delivered, or gives the message back.
@@ -157,8 +160,8 @@ pub struct AskRequest<T: 'static> {
   response_type_name: &'static str,
   request_type_name: &'static str,
   take_reply: TakeReply,
-  create_request: ErasedAskRequestFactory,
-  map_response: ErasedAskResponseMapper<T>,
+  create_request: UserValue<ErasedAskRequestFactory>,
+  map_response: UserValue<ErasedAskResponseMapper<T>>,
 }
 
 impl<T: 'static> AskRequest<T> {
@@ -212,8 +215,8 @@ impl<T: 'static> AskRequest<T> {
       response_type_name: any::type_name::<Res>(),
       request_type_name: any::type_name::<Req>(),
       take_reply: reader.take,
-      create_request,
-      map_response: mapper,
+      create_request: UserValue::new(create_request),
+      map_response: UserValue::new(mapper),
     }
   }
 
@@ -266,7 +269,7 @@ impl<T: 'static> AskRequest<T> {
 
   /// Transforms the mapped target message type from `T` to `U`.
   pub fn map_target<U: 'static>(self, map: impl Fn(T) -> U + Send + Sync + 'static) -> AskRequest<U> {
-    let prev = self.map_response;
+    let prev = self.map_response.into_inner();
     let map_response: ErasedAskResponseMapper<U> = Arc::new(move |res| map(prev(res)));
     AskRequest {
       target: self.target,
@@ -276,26 +279,26 @@ impl<T: 'static> AskRequest<T> {
       request_type_name: self.request_type_name,
       take_reply: self.take_reply,
       create_request: self.create_request,
-      map_response,
+      map_response: UserValue::new(map_response),
     }
   }
 
   /// Makes the request with `reply_to` and returns what sends it.
   pub(crate) fn create(self, reply_to: ActorRef<Box<dyn Any + Send>>) -> ErasedAskRequestSender {
-    (self.create_request)(reply_to)
+    self.create_request.into_inner()(reply_to)
   }
 
   /// Makes the request with `reply_to`, sends it, and returns the sent ask
   /// metadata, captured request message, and response mapper.
   pub fn send(self, reply_to: ActorRef<Box<dyn Any + Send>>) -> SentAsk<T> {
-    let ask_message = (self.create_request)(reply_to)();
+    let ask_message = self.create_request.into_inner()(reply_to)();
     SentAsk {
       target: self.target,
       response_timeout: self.response_timeout,
       response_type: self.response_type,
       response_type_name: self.response_type_name,
       request_type_name: self.request_type_name,
-      ask_message,
+      ask_message: UserValue::new(ask_message),
       map_response: self.map_response,
     }
   }

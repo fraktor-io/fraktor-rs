@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use fraktor_actor_kernel::kernel::Done;
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, Done};
 use fraktor_actor_typed_kernel::delivery::durable_producer_queue::{MessageSent, State, NO_QUALIFIER};
 
 use super::{
@@ -34,6 +34,7 @@ fn sent(seq_nr: u64, message: &str, ack: bool) -> MessageSent<String> {
 
 /// A state whose confirmations by qualifier are not compared.
 fn state(current_seq_nr: u64, highest_confirmed_seq_nr: u64, unconfirmed: Vec<MessageSent<String>>) -> State<String> {
+  let unconfirmed = DropOneByOne(unconfirmed);
   State { current_seq_nr, highest_confirmed_seq_nr, confirmed_seq_nr: BTreeMap::new(), unconfirmed }
 }
 

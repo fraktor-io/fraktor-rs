@@ -18,6 +18,7 @@
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_kernel::delivery::{
   durable_producer_queue::{MessageSent, State, NO_QUALIFIER},
   MessageOrChunk, MessageWithConfirmation, ProducerControllerSettings,
@@ -44,7 +45,7 @@ fn state(current_seq_nr: u64, highest_confirmed_seq_nr: u64, unconfirmed: Vec<Me
   } else {
     BTreeMap::from([(NO_QUALIFIER.to_owned(), confirmed)])
   };
-  State { current_seq_nr, highest_confirmed_seq_nr, confirmed_seq_nr, unconfirmed }
+  State { current_seq_nr, highest_confirmed_seq_nr, confirmed_seq_nr, unconfirmed: DropOneByOne(unconfirmed) }
 }
 
 fn stored(seq_nr: u64, ack: bool) -> MessageSent<String> {

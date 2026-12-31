@@ -10232,6 +10232,17 @@
     ],
     "scope": "system_actor_of \u3067\u751f\u6210\u3057\u305f actor \u306e\u5931\u6557\u5f8c\u306b\u3001PostStop\u3001\u7d42\u4e86\u3001\u505c\u6b62\u76e3\u7763\u306e\u30a8\u30e9\u30fc\u30ed\u30b01\u4ef6\u3001\u672a\u51e6\u7406\u3068\u7d42\u4e86\u5f8c\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u306e dead letters \u3092\u7167\u5408\u3059\u308b\u3002\u76e3\u7763\u3092\u4ed8\u3051\u306a\u3044\u5909\u7570\u306f\u5931\u6557\u306e\u6bb5\u3067\u9000\u3051\u308b\u3002"
   },
+  "typed-behavior-drop": {
+    "mbt": [
+      "typed-behavior-drop"
+    ],
+    "quint": [
+      "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt#controllerDropsEachMessageByItselfTest",
+      "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt#invariant",
+      "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt#routerDropsEachWaitingMessageByItselfTest"
+    ],
+    "scope": "How a buffer drops the messages that its owner leaves in it, one by one (#3915). typed_behavior_drop_mbt_test replays the model on real routers and controllers of reliable delivery: every message goes once, its panic stays inside the buffer, and the owner still ends."
+  },
   "typed-caller-name-test-harness": {
     "exclude": "test-harness",
     "reason": "Entry point of the typed test kit that names its system after the source file of the caller. It makes no decision of its own, and both naming cases of ActorTestKitTest check the name in actor_test_kit_java_test."

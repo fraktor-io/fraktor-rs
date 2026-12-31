@@ -1,0 +1,18 @@
+{
+  "issue": 3915,
+  "behavior": "A typed actor that stops, is restarted by its parent or by its supervisor, or moves on to another behavior drops each value of the old behavior by itself: both functions of receive_with_signal, a mutable state, an interceptor and the behavior inside it, the callback of a stop, the messages and functions of a router, and the messages that a controller of reliable delivery keeps. Each panic of a behavior or a router is an Error of the actor. The callback runs, a stop still tells the parent and the watchers, and the next behavior still handles messages (Pekko v2.0.0 ActorAdapter.scala:168-185,303-339,344-366, FaultHandling.scala:247-276)",
+  "spec": "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt",
+  "module": "typed_behavior_drop_boundary",
+  "run": "stopDropsEachValueByItselfTest",
+  "replay": "typed-behavior-drop",
+  "evidence": {
+    "operation": "A typed actor on a thread pool owns two to four values whose Drop panics, in one of thirteen places. It stops, a failed sibling lets its parent restart it, its supervisor restarts it, or it returns another behavior",
+    "observation": "Every value is dropped once, each panic outside the delivery buffers is an Error of the actor, the callback of the stop runs, the parent and a watcher receive Terminated or the next behavior answers, and the other actors go on. The seven broken models differ at their own action in the drops, the errors, the callback, the notices, the next behavior or the end of the process, for each behavior that they break",
+    "pending": {
+      "quint": "Locally, quint test passes all 15 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, typed_behavior_drop_matches_quint_spec passes, and its walks end every behavior in every way. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, typed_behavior_drop_rejects_each_mutant names the action, and the fields with both values, of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at 139d3f5f1d, all 32 regression tests of typed_behavior_drop_mbt_test and typed_unused_values_drop_test fail, because their child processes end with SIGABRT. The URL of a CI job is not available for that state."
+    }
+  }
+}

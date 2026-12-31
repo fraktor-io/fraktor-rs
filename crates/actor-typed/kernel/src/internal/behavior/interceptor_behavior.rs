@@ -27,6 +27,7 @@ use core::{
 };
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_port::PanicPayload;
 use fraktor_actor_typed_domain::behavior::InterceptorDecision;
 
 use crate::{
@@ -40,6 +41,7 @@ use crate::{
     behavior::ErasedInterceptorBehavior,
     context::erased::ErasedContextView,
     supervision::SupervisorSignal,
+    UserValue,
   },
 };
 
@@ -61,13 +63,13 @@ fn cast_same_type<A: 'static, B: 'static>(value: A) -> B {
 /// already holds an interceptor that is the same as this one, it is returned
 /// as it is; otherwise this interceptor wraps it again.
 pub(crate) struct InterceptorBehavior<O: Send + 'static, I: Send + 'static = O> {
-  interceptor: Arc<dyn BehaviorInterceptor<O, I>>,
-  nested: Behavior<I>,
+  interceptor: UserValue<Arc<dyn BehaviorInterceptor<O, I>>>,
+  nested: UserValue<Behavior<I>>,
 }
 
 impl<O: Send + 'static, I: Send + 'static> InterceptorBehavior<O, I> {
   pub(crate) fn new(interceptor: Arc<dyn BehaviorInterceptor<O, I>>, nested: Behavior<I>) -> Self {
-    Self { interceptor, nested }
+    Self { interceptor: UserValue::new(interceptor), nested: UserValue::new(nested) }
   }
 
   /// Returns this interceptor over `nested`.
@@ -280,7 +282,14 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
     Behavior::intercepted(Arc::new(self.replace_nested(self.nested.map_nested(depth, map))))
   }
 
+  fn release(self: Arc<Self>, lost: &mut dyn FnMut(PanicPayload)) {
+    if let Some(Self { interceptor, nested }) = Arc::into_inner(self) {
+      interceptor.release(lost);
+      nested.into_inner().release(lost);
+    }
+  }
+
   fn fmt_debug(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    write!(formatter, "Interceptor({:?})", self.nested)
+    write!(formatter, "Interceptor({:?})", *self.nested)
   }
 }

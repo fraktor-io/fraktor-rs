@@ -61,9 +61,10 @@ pub use supervisor_strategy::SupervisorStrategy;
 pub use terminated::Terminated;
 
 use alloc::{boxed::Box, format, string::String, sync::Arc};
-use core::{any::Any, fmt};
+use core::{any::Any, fmt, mem};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_port::PanicPayload;
 use fraktor_actor_typed_domain::behavior::{BehaviorTag, CanonicalStep};
 
 use crate::{
@@ -76,6 +77,7 @@ use crate::{
       TransformMessagesInterceptor,
     },
     supervision::SupervisorSignal,
+    UserDrop,
   },
 };
 
@@ -281,11 +283,20 @@ impl<T: 'static> Behavior<T> {
       match (CanonicalStep::of(behavior.tag()), &behavior.kind) {
         | (CanonicalStep::ReturnCurrent, _) => return Ok(current),
         | (CanonicalStep::Expand, Kind::Deferred(factory)) => {
-          let next = factory(ctx)?;
-          current = behavior;
-          behavior = next;
+          let next = factory(ctx);
+          mem::replace(&mut current, behavior).release_for(ctx);
+          match next {
+            | Ok(next) => behavior = next,
+            | Err(failure) => {
+              current.release_for(ctx);
+              return Err(failure);
+            },
+          }
         },
-        | _ => return Ok(behavior),
+        | _ => {
+          current.release_for(ctx);
+          return Ok(behavior);
+        },
       }
     }
   }
@@ -363,15 +374,42 @@ impl<T: 'static> Behavior<T> {
   pub fn start(self, ctx: &mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError> {
     match &self.kind {
       | Kind::Deferred(factory) => {
-        let next = factory(ctx)?;
-        next.start(ctx)
+        let next = factory(ctx);
+        self.release_for(ctx);
+        next?.start(ctx)
       },
       | Kind::Intercepted(behavior) => match behavior.start_nested(ctx)? {
-        | Some(replaced) => Ok(replaced),
+        | Some(replaced) => {
+          self.release_for(ctx);
+          Ok(replaced)
+        },
         | None => Ok(self),
       },
       | _ => Ok(self),
     }
+  }
+
+  /// Drops this behavior, each value that the user gave it by itself. `lost` gets each panic. The
+  /// values stay while another handle, such as the recipe of the actor, holds the same behavior.
+  ///
+  /// Pekko leaves them to the garbage collector, where they fail nobody.
+  pub(crate) fn release(self, lost: &mut dyn FnMut(PanicPayload)) {
+    match self.kind {
+      | Kind::Extensible(behavior) => UserDrop::release(behavior, lost),
+      | Kind::Receive(behavior) => behavior.release(lost),
+      | Kind::Stateful(behavior) => behavior.release(lost),
+      | Kind::Intercepted(behavior) => behavior.release(lost),
+      | Kind::Deferred(factory) => UserDrop::release(factory, lost),
+      | Kind::Stopped(callback) => UserDrop::release(callback, lost),
+      | Kind::Failed(cause) => UserDrop::release(cause, lost),
+      | Kind::Empty | Kind::Ignore | Kind::Unhandled | Kind::Same => {},
+    }
+  }
+
+  /// Drops this behavior as [`Self::release`] does, and publishes each panic as an `Error` of the
+  /// actor of `ctx`.
+  pub(crate) fn release_for(self, ctx: &dyn ActorContext<T>) {
+    self.release(&mut |payload| UserDrop::publish(ctx.log(), payload));
   }
 
   /// Lets this behavior handle `message`, and returns the next behavior,

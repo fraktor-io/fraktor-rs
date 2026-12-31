@@ -20,6 +20,7 @@ use alloc::{boxed::Box, format, sync::Arc};
 use core::{
   any::{Any, TypeId},
   convert::Infallible,
+  mem,
 };
 
 use fraktor_actor_kernel::kernel::actor::deploy::DISPATCHER_SAME_AS_PARENT;
@@ -51,6 +52,7 @@ use crate::{
     behavior::PartialAnyReceive,
     supervision::{SupervisorSignal, TypedActorFailedError},
     timer::{actor::ActorTimersHandle, TimerMsg},
+    UserDrop,
   },
   logging::{ActorLogger, LogLevel},
   props::{DispatcherSelector, MailboxSelector, Props as TypedProps},
@@ -435,7 +437,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
     match NextBehaviorStep::of(next.tag()) {
       | NextBehaviorStep::KeepCurrent => {},
       | NextBehaviorStep::Unhandled => {
-        self.clear_behavior_on_failure();
+        self.clear_behavior_on_failure(classic);
         if let Some(message) = unhandled() {
           classic.unhandled(message);
         }
@@ -451,15 +453,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
           // The actor stops instead of failing, so the behavior a failed
           // unstash left behind is installed now, as a restart or a stop after
           // a failure installs it, and is sent `PostStop`.
-          self.install_behavior_on_failure();
+          self.install_behavior_on_failure(classic);
         }
         classic.stop(&classic.self_ref());
       },
       | NextBehaviorStep::Stop => {
         let stop_callback = next.post_stop_callback();
-        let last_behavior = self.behavior.clone();
-        self.behavior =
-          Behavior::from_extensible(Arc::new(ComposedStoppingBehavior::new(last_behavior, stop_callback)));
+        let last_behavior = mem::replace(&mut self.behavior, Behaviors::stopped());
+        self.behavior = Behavior::receive(Arc::new(ComposedStoppingBehavior::new(last_behavior, stop_callback)));
         classic.stop(&classic.self_ref());
       },
       | NextBehaviorStep::Resolve => {
@@ -467,12 +468,28 @@ impl<T: Send + 'static> ActorAdapter<T> {
           let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
           next.canonicalize(&self.behavior, &mut context)?
         };
-        self.behavior = resolved;
+        self.move_on_to(classic, resolved);
       },
-      | NextBehaviorStep::Replace => self.behavior = next,
+      | NextBehaviorStep::Replace => self.move_on_to(classic, next),
     }
-    self.clear_behavior_on_failure();
+    self.clear_behavior_on_failure(classic);
     Ok(())
+  }
+
+  /// Runs `next` from here on, and drops the behavior before it.
+  fn move_on_to(&mut self, classic: &ClassicActorContext<'_>, next: Behavior<T>) {
+    let previous = mem::replace(&mut self.behavior, next);
+    self.release(classic, previous);
+  }
+
+  /// Drops each value of the user that `behavior` owns by itself, and publishes each panic as an
+  /// `Error` of the actor. In Pekko the garbage collector takes them, so a panic fails nobody.
+  fn release(&self, classic: &ClassicActorContext<'_>, behavior: Behavior<T>) {
+    behavior.release(&mut |payload| {
+      let cold = self.state.ensure_cold();
+      let log = cold.logger.get_or_init(|| Box::new(KernelActorLogger::from_classic(classic)));
+      UserDrop::publish(log.as_ref(), payload);
+    });
   }
 
   /// Cancels every timer of the actor.
@@ -488,13 +505,13 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// Forgets the behaviors a failed unstash left behind. Nearly every input finds
   /// none, so it asks first instead of dropping what is not there.
   #[inline]
-  fn clear_behavior_on_failure(&mut self) {
+  fn clear_behavior_on_failure(&mut self, classic: &ClassicActorContext<'_>) {
     if let Some(cold) = self.state.cold_mut() {
-      if cold.on_failure.is_some() {
-        cold.on_failure.clear();
-      }
       if !cold.nested_on_failure.is_empty() {
         cold.nested_on_failure.clear();
+      }
+      if let Some(left_behind) = cold.on_failure.take() {
+        self.release(classic, left_behind);
       }
     }
   }
@@ -502,11 +519,11 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// Moves on to the behavior a failed unstash left behind.
   ///
   /// Mirrors `ActorAdapter.handleUnstashException`.
-  fn install_behavior_on_failure(&mut self) {
+  fn install_behavior_on_failure(&mut self, classic: &ClassicActorContext<'_>) {
     if let Some(cold) = self.state.cold_mut() {
       cold.nested_on_failure.clear();
       if let Some(failed) = cold.on_failure.take() {
-        self.behavior = failed;
+        self.move_on_to(classic, failed);
       }
     }
   }
@@ -629,8 +646,8 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
         let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
         self.behavior.clone().start(&mut context)?
       };
-      self.behavior = started.validate_as_initial();
-      self.clear_behavior_on_failure();
+      self.move_on_to(classic, started.validate_as_initial());
+      self.clear_behavior_on_failure(classic);
     }
     if !self.behavior.is_alive() {
       // Unlike `next`, a start does not hand a failed behavior's cause to the
@@ -638,7 +655,7 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
       if let Some(callback) = self.behavior.post_stop_callback() {
         // Runs once, after `forget`, instead of when `PostStop` is interpreted.
         self.state.ensure_cold_mut().post_stop_callback.0 = Some(callback);
-        self.behavior = Behaviors::stopped();
+        self.move_on_to(classic, Behaviors::stopped());
       }
       classic.stop(&classic.self_ref());
     }
@@ -696,34 +713,41 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     _message: Option<&Message>,
   ) -> Result<(), ActorError> {
     self.cancel_timers();
-    self.install_behavior_on_failure();
+    self.install_behavior_on_failure(classic);
     let result = {
       let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_signal(&mut context, &Signal::PreRestart)
     };
-    self.behavior = Behaviors::stopped();
-    result.map(|_| ())
+    self.move_on_to(classic, Behaviors::stopped());
+    result.map(|answer| self.release(classic, answer))
   }
 
   fn post_stop_with_context(&mut self, classic: &mut ClassicActorContext<'_>) -> Result<(), ActorError> {
     self.cancel_timers();
-    self.install_behavior_on_failure();
+    self.install_behavior_on_failure(classic);
     let result = if !self.behavior.is_deferred() {
       let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_signal(&mut context, &Signal::PostStop)
     } else {
       Ok(Behaviors::stopped())
     };
-    self.behavior = Behaviors::stopped();
+    self.move_on_to(classic, Behaviors::stopped());
     // `ComposedStoppingBehavior` runs the callback only after a successful `PostStop`.
     let callback = self.state.cold_mut().and_then(|cold| cold.post_stop_callback.take());
     if let (Ok(_), Some(callback)) = (&result, callback) {
       callback();
     }
-    result.map(|_| ())
+    result.map(|answer| self.release(classic, answer))
   }
 
   fn supervisor_strategy(&self) -> SupervisorStrategy {
     ActorAdapterState::<T>::supervisor_strategy()
+  }
+}
+
+impl<T: 'static> Drop for ActorAdapter<T> {
+  /// Drops the behavior of an actor that got no last signal. A panic may unwind here, so none leaves.
+  fn drop(&mut self) {
+    mem::replace(&mut self.behavior, Behaviors::stopped()).release(&mut UserDrop::discard);
   }
 }

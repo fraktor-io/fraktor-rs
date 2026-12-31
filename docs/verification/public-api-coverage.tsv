@@ -11235,7 +11235,7 @@ pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::MessageSent::t
 pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::confirmed_seq_nr: BTreeMap<ConfirmationQualifier, (u64, i64)>	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::current_seq_nr: u64	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::highest_confirmed_seq_nr: u64	typed-delivery
-pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::unconfirmed: Vec<MessageSent<T>>	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::State::unconfirmed: DropOneByOne<Vec<MessageSent<T>>>	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::durable_producer_queue::StoreMessageSentAck::stored_seq_nr: u64	typed-delivery
 pub fraktor_actor_typed_kernel::delivery::work_pulling_producer_controller::MessageWithConfirmation::message: T	work-pulling
 pub fraktor_actor_typed_kernel::delivery::work_pulling_producer_controller::MessageWithConfirmation::reply_to: ActorRef<Done>	work-pulling

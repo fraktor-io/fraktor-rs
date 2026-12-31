@@ -126,7 +126,7 @@ impl WorkPulling {
     self.kit.create_test_probe::<Done>().await_assert_default(|| {
       let mut state = holder.lock().expect("state").clone();
       state.confirmed_seq_nr.clear();
-      for sent in &mut state.unconfirmed {
+      for sent in state.unconfirmed.iter_mut() {
         sent.confirmation_qualifier.clear();
       }
       assert_eq!(&state, expected);
