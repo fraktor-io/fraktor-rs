@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `crates/actor/kernel/specs/impl/actor_value_drop_impl.qnt` on a real [`Executor`]
-//! (#2480).
+//! (#2480, #3890).
 //!
 //! The system runs on a thread of its own. It waits at a [`Halt`] in the code of the user
 //! wherever the model has a state, and each step of a walk lets it go on to the next one. Every
@@ -24,6 +24,7 @@
 //! - A stop: `target` fails, and its parent stops it for that. The system waits in `post_stop`,
 //!   and again where the function references of `target` stop. That is behind the end of the
 //!   values and before the close of the mailbox (`dungeon/FaultHandling.scala:259-261`).
+//! - A restart: `target` fails in a message or in its start, and its parent restarts it.
 //! - A refused router head: the parent makes the pool `target`, and the executor refuses a run.
 //!   The system waits in the executor, and again in the drop of what the recipe holds.
 //! - An unstarted child: its parent stops before it has started `target`.
@@ -61,6 +62,7 @@ const SAMPLES: usize = 80;
 const STEPS: usize = 4;
 const TARGET: &str = "target";
 const DROP_PANIC: &str = "the drop of the actor panics (expected)";
+const FRAME_PANIC: &str = "the drop of a frame panics (expected)";
 const UNREGISTERED: &str = "received Supervise from unregistered child";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -70,10 +72,40 @@ enum Scenario {
   StopDropPanicsCatching,
   StopDropPanicsCatcherless,
   StopPostStopPanicsCatcherless,
+  StopFramesPanicCatching,
+  StopFramesPanicCatcherless,
+  StopPostStopAndFramesPanicCatcherless,
+  RestartFramesPanic,
+  FailedStartFramesPanic,
   AbortRejectedHead,
   AbortUnnotedHead,
   AbortUnwindingHead,
   AbortUnstartedChild,
+}
+
+impl Scenario {
+  /// Whether the system catches the panics of its actors.
+  fn catches(self) -> bool {
+    !matches!(
+      self,
+      Self::StopDropPanicsCatcherless
+        | Self::StopPostStopPanicsCatcherless
+        | Self::StopFramesPanicCatcherless
+        | Self::StopPostStopAndFramesPanicCatcherless
+    )
+  }
+
+  fn is_restart(self) -> bool {
+    matches!(self, Self::RestartFramesPanic | Self::FailedStartFramesPanic)
+  }
+
+  /// Whether the frames that `target` pushes in its `post_stop` panic when they are dropped.
+  fn pushes_in_post_stop(self) -> bool {
+    matches!(
+      self,
+      Self::StopFramesPanicCatching | Self::StopFramesPanicCatcherless | Self::StopPostStopAndFramesPanicCatcherless
+    )
+  }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -84,6 +116,7 @@ enum Phase {
   ValuesCleared,
   ParentNotified,
   Unwound,
+  Restarted,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -101,6 +134,8 @@ struct Seen {
   dropped_before_parent: bool,
   dropped_before_name_free: bool,
   reported_unregistered: bool,
+  frames_dropped: usize,
+  frame_errors: usize,
 }
 
 /// Something that has happened, once and for all.
@@ -130,6 +165,9 @@ struct Probe {
   value_outlived_the_notice: Flag,
   recipe_outlived_the_name: Flag,
   reported_unregistered: Flag,
+  frames_dropped: AtomicUsize,
+  frame_errors: AtomicUsize,
+  restarted: Flag,
 }
 
 impl Probe {
@@ -146,6 +184,9 @@ impl EventSink for Probe {
     };
     if text.contains(DROP_PANIC) {
       self.error_published.raise();
+    }
+    if text.contains(FRAME_PANIC) {
+      self.frame_errors.fetch_add(1, Ordering::SeqCst);
     }
     if text.starts_with(UNREGISTERED) {
       self.reported_unregistered.raise();
@@ -247,18 +288,49 @@ struct Failing {
   _mark: Mark,
 }
 
-/// The actor that is stopped. Its second behavior keeps a message in the stash and fails on
+/// What a behaviour holds whose drop panics.
+struct Volatile(Arc<Probe>);
+
+impl Drop for Volatile {
+  fn drop(&mut self) {
+    self.0.frames_dropped.fetch_add(1, Ordering::SeqCst);
+    panic!("{FRAME_PANIC}");
+  }
+}
+
+/// The actor that is stopped or restarted. Its last behavior keeps a message in the stash and fails on
 /// another one.
 struct Target {
   scenario: Scenario,
   probe: Arc<Probe>,
-  in_post_stop: Arc<Halt>,
+  in_post_stop: Option<Arc<Halt>>,
+  /// Whether a restart has made this instance.
+  is_second: bool,
+}
+
+impl Target {
+  fn push_volatile_frames(&self, context: &mut ActorContext<'_>) {
+    for _ in 0..2 {
+      let held = Volatile(Arc::clone(&self.probe));
+      context.push_behavior(move |_, _| {
+        let _kept = &held;
+        Ok(())
+      });
+    }
+  }
 }
 
 impl Actor for Target {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    if self.is_second {
+      self.probe.restarted.raise();
+      return Ok(());
+    }
+    if self.scenario.pushes_in_post_stop() || self.scenario.is_restart() {
+      self.push_volatile_frames(context);
+    }
     let mark = Mark::new(&self.probe, |probe| &probe.stack_dropped);
-    context.change_behavior(move |context, message| {
+    context.push_behavior(move |context, message| {
       let _kept = &mark;
       if message.is::<Stashed>() {
         context.stash()?;
@@ -268,6 +340,9 @@ impl Actor for Target {
       }
       Ok(())
     });
+    if self.scenario == Scenario::FailedStartFramesPanic {
+      return Err(ActorError::message("the start fails (expected)"));
+    }
     Ok(())
   }
 
@@ -276,9 +351,16 @@ impl Actor for Target {
   }
 
   /// The default would put the stash back into the mailbox (`actor/Stash.scala:99-101`).
-  fn post_stop_with_context(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    self.in_post_stop.here();
-    assert!(self.scenario != Scenario::StopPostStopPanicsCatcherless, "post_stop panics (expected)");
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    if self.scenario.pushes_in_post_stop() {
+      self.push_volatile_frames(context);
+    }
+    if let Some(halt) = &self.in_post_stop {
+      halt.here();
+    }
+    let panics = [Scenario::StopPostStopPanicsCatcherless, Scenario::StopPostStopAndFramesPanicCatcherless]
+      .contains(&self.scenario);
+    assert!(!panics, "post_stop panics (expected)");
     Ok(())
   }
 }
@@ -292,11 +374,17 @@ impl Drop for Target {
 }
 
 /// The parent of a `target` that has started. It watches the child that it is told of, and stops
-/// a child that fails.
-struct Parent(Arc<Probe>);
+/// or restarts a child that fails.
+struct Parent {
+  probe: Arc<Probe>,
+  restarts: bool,
+}
 
 impl Actor for Parent {
   fn supervisor_strategy(&self) -> SupervisorStrategy {
+    if self.restarts {
+      return SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Restart);
+    }
     SupervisorStrategy::stopping_strategy()
   }
 
@@ -305,10 +393,10 @@ impl Actor for Parent {
       context.watch(child)?;
     }
     if message.is::<Terminated>() {
-      if !self.0.all_values_are_gone() {
-        self.0.value_outlived_the_notice.raise();
+      if !self.probe.all_values_are_gone() {
+        self.probe.value_outlived_the_notice.raise();
       }
-      self.0.parent_notified.raise();
+      self.probe.parent_notified.raise();
     }
     Ok(())
   }
@@ -326,12 +414,19 @@ fn hand_driven(catches: bool) -> Arc<Executor> {
   Arc::new(Executor::new_with_scheduler(root, boundary, scheduler, catcher, fatal, false))
 }
 
+/// A system with the parent of `target`.
+fn with_parent(scenario: Scenario, probe: &Arc<Probe>) -> (Arc<Executor>, ActorRef) {
+  let executor = hand_driven(scenario.catches());
+  let (told, restarts) = (Arc::clone(probe), scenario.is_restart());
+  let recipe = Props::new(move || Parent { probe: Arc::clone(&told), restarts });
+  let parent = executor.try_spawn_user(recipe, Some("parent")).unwrap();
+  executor.run_until_idle();
+  (executor, parent)
+}
+
 /// `target` fails, and its parent stops it for that.
 fn stop_target(scenario: Scenario, probe: &Arc<Probe>, halts: &mut Halts) -> Setting {
-  let executor = hand_driven(matches!(scenario, Scenario::StopClean | Scenario::StopDropPanicsCatching));
-  let told = Arc::clone(probe);
-  let parent = executor.try_spawn_user(Props::new(move || Parent(Arc::clone(&told))), Some("parent")).unwrap();
-  executor.run_until_idle();
+  let (executor, parent) = with_parent(scenario, probe);
   let (ready, in_post_stop) = (halts.add(Phase::Ready), Arc::new(halts.add(Phase::PostStopDone)));
   let values_are_gone = halts.add(Phase::ValuesCleared);
 
@@ -339,7 +434,7 @@ fn stop_target(scenario: Scenario, probe: &Arc<Probe>, halts: &mut Halts) -> Set
   let own = Arc::clone(probe);
   let recipe = Props::new(move || {
     let _kept = &captured;
-    Target { scenario, probe: Arc::clone(&own), in_post_stop: Arc::clone(&in_post_stop) }
+    Target { scenario, probe: Arc::clone(&own), in_post_stop: Some(Arc::clone(&in_post_stop)), is_second: false }
   });
   let target = executor.spawn_named_child(&parent, recipe, TARGET).unwrap();
   parent.tell(target.clone(), parent.no_sender());
@@ -357,6 +452,34 @@ fn stop_target(scenario: Scenario, probe: &Arc<Probe>, halts: &mut Halts) -> Set
     system.run_until_idle();
   };
   (executor, parent, Box::new(stop))
+}
+
+/// `target` fails, in a message or before that in its start, and its parent restarts it.
+fn restart_target(scenario: Scenario, probe: &Arc<Probe>, halts: &mut Halts) -> Setting {
+  let (executor, parent) = with_parent(scenario, probe);
+  let ready = halts.add(Phase::Ready);
+
+  let captured = Captured::below(&parent, probe, None);
+  let (own, has_made_one) = (Arc::clone(probe), AtomicBool::new(false));
+  let recipe = Props::new(move || {
+    let _kept = &captured;
+    let is_second = has_made_one.swap(true, Ordering::SeqCst);
+    Target { scenario, probe: Arc::clone(&own), in_post_stop: None, is_second }
+  });
+  let target = executor.spawn_named_child(&parent, recipe, TARGET).unwrap();
+  let failing = (scenario == Scenario::RestartFramesPanic).then(|| {
+    executor.run_until_idle();
+    Failing { _mark: Mark::new(probe, |probe| &probe.failed_dropped) }
+  });
+  let system = Arc::clone(&executor);
+  let restart = move || {
+    ready.here();
+    if let Some(failing) = failing {
+      target.tell(failing, target.no_sender());
+    }
+    system.run_until_idle();
+  };
+  (executor, parent, Box::new(restart))
 }
 
 /// The parent makes the pool `target`, and the executor refuses a run: the first one of the head,
@@ -425,7 +548,11 @@ impl Harness {
       | Scenario::StopClean
       | Scenario::StopDropPanicsCatching
       | Scenario::StopDropPanicsCatcherless
-      | Scenario::StopPostStopPanicsCatcherless => stop_target(scenario, &probe, &mut next),
+      | Scenario::StopPostStopPanicsCatcherless
+      | Scenario::StopFramesPanicCatching
+      | Scenario::StopFramesPanicCatcherless
+      | Scenario::StopPostStopAndFramesPanicCatcherless => stop_target(scenario, &probe, &mut next),
+      | Scenario::RestartFramesPanic | Scenario::FailedStartFramesPanic => restart_target(scenario, &probe, &mut next),
       | Scenario::AbortRejectedHead | Scenario::AbortUnnotedHead | Scenario::AbortUnwindingHead => {
         refuse_head(scenario, &probe, &pool, &mut next)
       },
@@ -453,7 +580,11 @@ impl Harness {
     let has_unwound = worker.join().expect("the thread catches the panic of the system");
     self.executor.run_until_idle();
     while self.pool.run_next() {}
-    self.phase = if has_unwound { Phase::Unwound } else { Phase::ParentNotified };
+    self.phase = match (has_unwound, self.probe.restarted.is_up()) {
+      | (true, _) => Phase::Unwound,
+      | (false, true) => Phase::Restarted,
+      | (false, false) => Phase::ParentNotified,
+    };
   }
 
   fn go_to_the_end(&mut self) {
@@ -477,6 +608,8 @@ impl Harness {
       dropped_before_parent: !probe.value_outlived_the_notice.is_up(),
       dropped_before_name_free: !probe.recipe_outlived_the_name.is_up(),
       reported_unregistered: probe.reported_unregistered.is_up(),
+      frames_dropped: probe.frames_dropped.load(Ordering::SeqCst),
+      frame_errors: probe.frame_errors.load(Ordering::SeqCst),
     }
   }
 }
@@ -516,7 +649,7 @@ impl From<Vars> for Observed {
 #[derive(Default)]
 struct ValueDropDriver {
   harness: Option<Harness>,
-  walked: Rc<Cell<[usize; 8]>>,
+  walked: Rc<Cell<[usize; 13]>>,
 }
 
 impl State<ValueDropDriver> for Observed {
@@ -546,9 +679,14 @@ impl ReplayDriver for ValueDropDriver {
     }
     let harness = self.harness.as_mut().ok_or_else(|| io::Error::other("walk begins with `init`"))?;
     match action {
-      | "runPostStop" | "clearForTermination" | "notifyParent" | "dropAbortedCell" | "freeAbortedName" => {
-        harness.go_on()
-      },
+      | "runPostStop"
+      | "clearForTermination"
+      | "notifyParent"
+      | "restartActor"
+      | "dropAbortedCell"
+      | "freeAbortedName" => harness.go_on(),
+      // The system comes to the same place, but with other counts.
+      | "mutantOneErrorForEachStack" | "mutantUnwindKeepsFrames" => harness.go_on(),
       // A broken order claims to be at the end, so the system goes there too.
       | "mutantValueGoesAfterTheParent"
       | "mutantCleanupDropsTwice"
@@ -557,7 +695,10 @@ impl ReplayDriver for ValueDropDriver {
       | "mutantAbortedHeadFreesNameBeforeDrop"
       | "mutantUnnotedHeadFreesNameBeforeDrop"
       | "mutantParentIsToldBeforeTheNameIsFree"
-      | "mutantUnwindingAbortKeepsTheName" => harness.go_to_the_end(),
+      | "mutantUnwindingAbortKeepsTheName"
+      | "mutantSecondFrameStopsTheEnd"
+      | "mutantUnwindingPostStopAborts"
+      | "mutantOldFramesStopTheRestart" => harness.go_to_the_end(),
       | "rest" => {},
       | other => return Err(io::Error::other(format!("unexpected action {other}")).into()),
     }
@@ -660,6 +801,55 @@ fn rejects_each_mutant(mode: ReplayMode) {
   }));
 }
 
+/// The controls whose frames panic. The first and the last two of them abort the process, as the
+/// system did when it dropped a stack as one value (#3890).
+fn rejects_each_frame_mutant(mode: ReplayMode) {
+  let end_goes_on: Differs = |model, system| {
+    let to_the_parent = Seen {
+      phase: Phase::ParentNotified,
+      props_dropped: true,
+      stack_dropped: true,
+      stash_dropped: true,
+      failed_dropped: true,
+      parent_notified: true,
+      name_free: true,
+      frames_dropped: 4,
+      frame_errors: 4,
+      ..model.0
+    };
+    system.0 == to_the_parent
+  };
+  let each_frame_is_reported: Differs = |model, system| system.0 == Seen { frame_errors: 4, ..model.0 };
+  let each_frame_goes: Differs = |model, system| system.0 == Seen { frames_dropped: 4, ..model.0 };
+  let unwind_goes_on: Differs = |model, system| {
+    let to_the_parent = Seen {
+      props_dropped: true,
+      stack_dropped: true,
+      stash_dropped: true,
+      failed_dropped: true,
+      parent_notified: true,
+      name_free: true,
+      frames_dropped: 4,
+      ..model.0
+    };
+    system.0 == to_the_parent
+  };
+  let restart_goes_on: Differs = |model, system| {
+    system.0 == Seen { phase: Phase::Restarted, stack_dropped: true, failed_dropped: true, frame_errors: 2, ..model.0 }
+  };
+
+  let mutants = [
+    ("mutantSecondFrameStopsTheEnd", "mutantStepSecondFrameStopsTheEnd", end_goes_on),
+    ("mutantOneErrorForEachStack", "mutantStepOneErrorForEachStack", each_frame_is_reported),
+    ("mutantUnwindKeepsFrames", "mutantStepUnwindKeepsFrames", each_frame_goes),
+    ("mutantUnwindingPostStopAborts", "mutantStepUnwindingPostStopAborts", unwind_goes_on),
+    ("mutantOldFramesStopTheRestart", "mutantStepOldFramesStopTheRestart", restart_goes_on),
+  ];
+  assert_all_rejected(mutants.map(|(mutant, step, differs)| {
+    rejected_as_named(mutant, ValueDropDriver::default(), Some(mutant), differs, |driver| replay(step, driver, mode))
+  }));
+}
+
 #[test]
 fn actor_value_drop_matches_the_cached_walks() {
   matches_the_model(ReplayMode::Cache);
@@ -668,6 +858,7 @@ fn actor_value_drop_matches_the_cached_walks() {
 #[test]
 fn actor_value_drop_rejects_the_cached_mutants() {
   rejects_each_mutant(ReplayMode::Cache);
+  rejects_each_frame_mutant(ReplayMode::Cache);
 }
 
 #[test]
@@ -679,5 +870,7 @@ fn actor_value_drop_matches_quint_spec() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn actor_value_drop_rejects_each_mutant() {
-  rejects_each_mutant(ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
+  let mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE");
+  rejects_each_mutant(mode);
+  rejects_each_frame_mutant(mode);
 }
