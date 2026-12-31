@@ -1,11 +1,12 @@
 /-
 Proofs that the matching rule of `EventFilter` satisfies the invariants of
-`crates/actor-testkit/bundle/specs/interface/event_filter_match_contract.qnt` (#1408):
+`crates/actor-testkit/bundle/specs/interface/event_filter_match_contract.qnt` (#1408, #3939):
 
 | `event_filter_match.qnt`                | theorem                                        |
 |-----------------------------------------|------------------------------------------------|
 | `levelMustAgree`                        | `level_must_agree`                             |
 | `causeTypeComesFirst`                   | `cause_type_comes_first`                       |
+| `aClassAcceptsItselfAlone`              | `a_class_accepts_itself_alone`                 |
 | `noStackTraceWithoutMessagesMatches`    | `no_stack_trace_without_messages_matches`      |
 | `ordinaryCauseWithoutMessagesReadsNull` | `ordinary_cause_without_messages_reads_null`   |
 | `missingMessageReadsAsNull`             | `missing_message_reads_as_null`                |
@@ -39,6 +40,14 @@ theorem cause_type_comes_first (filter : Filter) (event : Event) : CauseTypeCome
   intro hError hCause
   unfold eventMatches
   simp [hError, hCause]
+
+theorem a_class_accepts_itself_alone (filter : Filter) (event : Event) :
+    AClassAcceptsItselfAlone filter event := by
+  intro hError hMatches
+  unfold eventMatches at hMatches
+  simp only [hError, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hMatches
+  have hCause := hMatches.1.2
+  refine ⟨?_, ?_, ?_⟩ <;> intro h <;> simpa [causeMatches, h] using hCause
 
 theorem no_stack_trace_without_messages_matches (filter : Filter) (event : Event) :
     NoStackTraceWithoutMessagesMatches filter event := by

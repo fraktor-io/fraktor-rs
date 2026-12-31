@@ -2,6 +2,7 @@ import EventFilterMatch.Proofs
 
 #print axioms EventFilterMatch.Proofs.level_must_agree
 #print axioms EventFilterMatch.Proofs.cause_type_comes_first
+#print axioms EventFilterMatch.Proofs.a_class_accepts_itself_alone
 #print axioms EventFilterMatch.Proofs.no_stack_trace_without_messages_matches
 #print axioms EventFilterMatch.Proofs.ordinary_cause_without_messages_reads_null
 #print axioms EventFilterMatch.Proofs.missing_message_reads_as_null

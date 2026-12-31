@@ -2,7 +2,7 @@
 // spec-kind: interface
 // spec-version: 0.2.0
 //
-// Whether an `EventFilter` matches one log event (#1408).
+// Whether an `EventFilter` matches one log event (#1408, #3939).
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:150-157, testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:332-339, testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:392-397
@@ -16,6 +16,8 @@
 //   filter. A Rust cause carries no stack trace, so the port reads the empty
 //   one from the place of the cause under `NoStackTrace` in the cause hierarchy
 //   of the testkit.
+// - `Error.NoCause` is told by the identity of its class. A cause that is only
+//   called `NoCause` is an ordinary one, and a filter for it accepts no other.
 // - The texts are the few that the cases need: "boom", "null" and "". The text
 //   of a filter is compared whole (`Exact`), as a prefix (`Prefix`) or not at
 //   all (`AnyText`). The prefix of "boom" is "bo", of "null" is "nu" and of ""
@@ -37,13 +39,13 @@ module event_filter_match_contract {
   pure val SOURCES = Set(Subject, Other)
 
   // fraktor-added: every cause of an event.
-  pure val CAUSES = Set(NoCause, Killed, IllegalState)
+  pure val CAUSES = Set(NoCause, CalledNoCause, Killed, IllegalState)
 
   // fraktor-added: every source that a filter asks for.
   pure val FILTER_SOURCES = Set(AnySource, OnlySubject, OnlyOther)
 
   // fraktor-added: every type of cause that a filter asks for.
-  pure val FILTER_CAUSES = Set(AnyCause, IsNoCause, IsKilled, IsIllegalState)
+  pure val FILTER_CAUSES = Set(AnyCause, IsNoCause, IsCalledNoCause, IsKilled, IsIllegalState)
 
   // fraktor-added: every way to compare a text.
   pure val COMPARISONS = Set(Exact, Prefix, AnyText)
@@ -77,12 +79,13 @@ module event_filter_match_contract {
   type FilterSource = AnySource | OnlySubject | OnlyOther
 
   // `NoCause` is `Error.NoCause`. `Killed` is an exception that extends
-  // `NoStackTrace` as well. `IllegalState` has a stack trace.
+  // `NoStackTrace` as well. `IllegalState` has a stack trace, and so has
+  // `CalledNoCause`, a class of an application with the name of `NoCause`.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:823-869
-  type ErrorCause = NoCause | Killed | IllegalState
+  type ErrorCause = NoCause | CalledNoCause | Killed | IllegalState
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:326
-  type FilterCause = AnyCause | IsNoCause | IsKilled | IsIllegalState
+  type FilterCause = AnyCause | IsNoCause | IsCalledNoCause | IsKilled | IsIllegalState
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:144-145
   type Comparison = Exact | Prefix | AnyText
@@ -110,6 +113,7 @@ module event_filter_match_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:335
   pure def noStackTrace(cause: ErrorCause): bool = match cause {
     | NoCause => true
+    | CalledNoCause => false
     | Killed => true
     | IllegalState => false
   }
@@ -137,6 +141,7 @@ module event_filter_match_contract {
   pure def causeMatches(eventFilter: Filter, event: Event): bool = match eventFilter.cause {
     | AnyCause => true
     | IsNoCause => true
+    | IsCalledNoCause => event.cause == CalledNoCause
     | IsKilled => event.cause == Killed
     | IsIllegalState => event.cause == IllegalState
   }
@@ -209,6 +214,14 @@ module event_filter_match_contract {
   val causeTypeComesFirst: bool =
     (isError(state.eventFilter.level) and not(causeMatches(state.eventFilter, state.event))) implies not(state.matched)
 
+  // A filter for a class other than that of `Error.NoCause` matches no other cause.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:334
+  val aClassAcceptsItselfAlone: bool = (isError(state.eventFilter.level) and state.matched) implies and {
+    state.eventFilter.cause == IsCalledNoCause implies state.event.cause == CalledNoCause,
+    state.eventFilter.cause == IsKilled implies state.event.cause == Killed,
+    state.eventFilter.cause == IsIllegalState implies state.event.cause == IllegalState,
+  }
+
   // Two missing messages and an empty stack trace match whatever the source and the text.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:335
   val noStackTraceWithoutMessagesMatches: bool = (and {
@@ -248,6 +261,7 @@ module event_filter_match_contract {
   val invariant: bool = and {
     levelMustAgree,
     causeTypeComesFirst,
+    aClassAcceptsItselfAlone,
     noStackTraceWithoutMessagesMatches,
     ordinaryCauseWithoutMessagesReadsNull,
     missingMessageReadsAsNull,
@@ -272,6 +286,17 @@ module event_filter_match_contract {
     .then(apply(OTHER_BOOM_FILTER, { ...SILENT_ERROR, cause: IllegalState })).expect(not(state.matched) and invariant)
     .then(apply(
       { ...OTHER_BOOM_FILTER, source: OnlySubject, text: log::Null }, { ...SILENT_ERROR, cause: IllegalState }
+    ))
+    .expect(state.matched and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:334-336
+  run aCauseCalledNoCauseIsAnOrdinaryOneTest = init
+    .then(apply(OTHER_BOOM_FILTER, { ...SILENT_ERROR, cause: CalledNoCause })).expect(not(state.matched) and invariant)
+    .then(apply({ ...OTHER_BOOM_FILTER, cause: IsCalledNoCause }, SILENT_ERROR))
+    .expect(not(state.matched) and invariant)
+    .then(apply(
+      { ...OTHER_BOOM_FILTER, cause: IsCalledNoCause, mode: AnyText, source: AnySource },
+      { ...SILENT_ERROR, cause: CalledNoCause }
     ))
     .expect(state.matched and invariant)
 

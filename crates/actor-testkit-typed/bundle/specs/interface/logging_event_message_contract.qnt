@@ -4,7 +4,7 @@
 //
 // The message and the throwable of the `LoggingEvent` the typed testkit makes
 // from a kernel log event, and how `LoggingTestKit` matches the message
-// (#1408, #3877).
+// (#1408, #3877, #3939).
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-128, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestAppender.scala:86-113, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/LoggingTestKitImpl.scala:61-74
@@ -20,6 +20,9 @@
 //   `Error.NoCause`, and of a warning with a cause. `TestAppender` keeps that
 //   throwable, so a test can read its message (`ActorLoggingSpec` compares
 //   `event.throwable` with the logged cause).
+// - `Error.NoCause` is one object, which `Slf4jLogger` compares by identity. A
+//   cause of another class is kept whatever it is called, so `cause` tells the
+//   two apart and `causeName` decides nothing.
 // - `TestAppender` keeps `getFormattedMessage`. On the published Pekko 2.0.0
 //   jars it is null for an error or a warning whose message and cause message
 //   are null, and `"null"` for an info or a debug event with a null message.
@@ -36,12 +39,17 @@ module logging_event_message_contract {
   // An event of any level without a cause.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:816-937
   pure val EVENTS_WITHOUT_CAUSE = tuples(Set(Error, Warning, Info, Debug), TEXTS)
-    .map(((level, message)) => { level: level, message: message, cause: Absent, causeMessage: Missing })
+    .map(((level, message)) =>
+      { level: level, message: message, cause: Absent, causeName: Unnamed, causeMessage: Missing })
+
+  // fraktor-added: every cause of an event with a name it may have.
+  pure val NAMED_CAUSES = Set((NoCause, NamedNoCause), (Real, NamedNoCause), (Real, NamedOther))
 
   // An error or a warning with a cause, which no other event carries.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:816-898
-  pure val EVENTS_WITH_CAUSE = tuples(Set(Error, Warning), TEXTS, Set(NoCause, Real), TEXTS)
-    .map(((level, message, cause, text)) => { level: level, message: message, cause: cause, causeMessage: text })
+  pure val EVENTS_WITH_CAUSE = tuples(Set(Error, Warning), TEXTS, NAMED_CAUSES, TEXTS)
+    .map(((level, message, named, text)) =>
+      { level: level, message: message, cause: named._1, causeName: named._2, causeMessage: text })
 
   // fraktor-added: every kit of the conditions of the model.
   pure val KITS = tuples(
@@ -53,11 +61,17 @@ module logging_event_message_contract {
   // fraktor-added: the kit without a condition.
   pure val ANY_FILTER: Filter = { needle: AnyText, pattern: AnyPattern, custom: NoCustom }
 
-  // fraktor-added: an error without a message, whose cause is named NoCause and has one.
-  pure val MISSING_ERROR: Event = { level: Error, message: Missing, cause: NoCause, causeMessage: Boom }
+  // fraktor-added: an error without a message, whose cause is NoCause and has one.
+  pure val MISSING_ERROR: Event =
+    { level: Error, message: Missing, cause: NoCause, causeName: NamedNoCause, causeMessage: Boom }
+
+  // fraktor-added: an error with a message, whose cause is a real one called NoCause.
+  pure val ERROR_CALLED_NO_CAUSE: Event =
+    { level: Error, message: Boom, cause: Real, causeName: NamedNoCause, causeMessage: Null }
 
   // fraktor-added: a warning without a message and without a cause.
-  pure val MISSING_WARNING: Event = { level: Warning, message: Missing, cause: Absent, causeMessage: Missing }
+  pure val MISSING_WARNING: Event =
+    { level: Warning, message: Missing, cause: Absent, causeName: Unnamed, causeMessage: Missing }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/LoggingTestKitImpl.scala:49
   type Contains = AnyText | ContainsEmpty | ContainsNull | ContainsBoom
@@ -69,8 +83,11 @@ module logging_event_message_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/LoggingTestKitImpl.scala:54
   type Custom = NoCustom | IsMissing | IsEmpty | IsNull
 
+  // fraktor-added: what the kernel calls a cause. A real one may be called as `Error.NoCause` is.
+  type CauseName = Unnamed | NamedNoCause | NamedOther
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:816-937
-  type Event = { level: Level, message: Text, cause: Cause, causeMessage: Text }
+  type Event = { level: Level, message: Text, cause: Cause, causeName: CauseName, causeMessage: Text }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/LoggingTestKitImpl.scala:44-54
   type Filter = { needle: Contains, pattern: Pattern, custom: Custom }
@@ -87,7 +104,7 @@ module logging_event_message_contract {
 
   // fraktor-added: an info event with a message, matched by the kit without a condition.
   pure val initial: State = {
-    event: { level: Info, message: Boom, cause: Absent, causeMessage: Missing },
+    event: { level: Info, message: Boom, cause: Absent, causeName: Unnamed, causeMessage: Missing },
     kit: ANY_FILTER,
     converted: Boom,
     throwable: NoThrowable,
@@ -181,10 +198,10 @@ module logging_event_message_contract {
   // fraktor-added: next-state relation of the model.
   action step: bool = any { convert }
 
-  // fraktor-added: negative control, a warning that leaves out a cause named NoCause, as only an error does.
+  // fraktor-added: negative control, a warning that leaves out NoCause, as only an error does.
   action mutantWarningLeavesOutNoCause: bool = {
     nondet event = TEXTS.exclude(Set(Missing))
-      .map(text => { level: Warning, message: Missing, cause: NoCause, causeMessage: text })
+      .map(text => { level: Warning, message: Missing, cause: NoCause, causeName: NamedNoCause, causeMessage: text })
       .oneOf()
     nondet kit = Set(ANY_FILTER).oneOf()
     observe(event, kit, Missing, true)
@@ -193,7 +210,7 @@ module logging_event_message_contract {
   // fraktor-added: negative control, the text null for a missing error message, as before #1408.
   action mutantMissingErrorConvertedToNull: bool = {
     nondet event = TEXTS
-      .map(text => { level: Error, message: Missing, cause: NoCause, causeMessage: text })
+      .map(text => { level: Error, message: Missing, cause: NoCause, causeName: NamedNoCause, causeMessage: text })
       .oneOf()
     nondet kit = Set(ANY_FILTER).oneOf()
     observe(event, kit, Null, true)
@@ -220,7 +237,8 @@ module logging_event_message_contract {
   // fraktor-added: negative control, a throwable without the message of the cause, as before #3877.
   action mutantThrowableLosesItsMessage: bool = {
     nondet event = tuples(Set(Error, Warning), TEXTS.exclude(Set(Missing)))
-      .map(((level, text)) => { level: level, message: Boom, cause: Real, causeMessage: text })
+      .map(((level, text)) =>
+        { level: level, message: Boom, cause: Real, causeName: NamedOther, causeMessage: text })
       .oneOf()
     nondet kit = Set(ANY_FILTER).oneOf()
     observeThrowable(event, kit, Thrown({ message: Missing }))
@@ -229,10 +247,17 @@ module logging_event_message_contract {
   // fraktor-added: negative control, an error that hands NoCause on as its throwable, as before #3877.
   action mutantErrorThrowsNoCause: bool = {
     nondet event = TEXTS
-      .map(text => { level: Error, message: Boom, cause: NoCause, causeMessage: text })
+      .map(text => { level: Error, message: Boom, cause: NoCause, causeName: NamedNoCause, causeMessage: text })
       .oneOf()
     nondet kit = Set(ANY_FILTER).oneOf()
     observeThrowable(event, kit, Thrown({ message: event.causeMessage }))
+  }
+
+  // fraktor-added: negative control, an error that takes a real cause for NoCause by its name, as before #3939.
+  action mutantCauseToldByItsName: bool = {
+    nondet event = TEXTS.map(text => { ...ERROR_CALLED_NO_CAUSE, causeMessage: text }).oneOf()
+    nondet kit = Set(ANY_FILTER).oneOf()
+    observeThrowable(event, kit, NoThrowable)
   }
 
   // fraktor-added: walks that may take the mutant.
@@ -252,6 +277,9 @@ module logging_event_message_contract {
 
   // fraktor-added: walks that may take the mutant.
   action mutantStepErrorThrowsNoCause: bool = any { convert, mutantErrorThrowsNoCause }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepCauseToldByItsName: bool = any { convert, mutantCauseToldByItsName }
 
   // A message the event carries, empty text included, is kept.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:98-127
@@ -340,11 +368,11 @@ module logging_event_message_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorLoggingSpec.scala:193-203
   run throwableKeepsTheCauseMessageTest = init
-    .then(convertEvent({ level: Warning, message: Boom, cause: Real, causeMessage: Null }, ANY_FILTER))
+    .then(convertEvent({ ...ERROR_CALLED_NO_CAUSE, level: Warning, causeName: NamedOther }, ANY_FILTER))
     .expect(state.converted == Boom and state.throwable == Thrown({ message: Null }) and invariant)
-    .then(convertEvent({ level: Error, message: Boom, cause: Real, causeMessage: Null }, ANY_FILTER))
+    .then(convertEvent({ ...ERROR_CALLED_NO_CAUSE, level: Error, causeName: NamedOther }, ANY_FILTER))
     .expect(state.converted == Boom and state.throwable == Thrown({ message: Null }) and invariant)
-    .then(convertEvent({ level: Warning, message: Boom, cause: Real, causeMessage: Missing }, ANY_FILTER))
+    .then(convertEvent({ ...ERROR_CALLED_NO_CAUSE, level: Warning, causeMessage: Missing }, ANY_FILTER))
     .expect(state.throwable == Thrown({ message: Missing }) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:96-114
@@ -352,6 +380,15 @@ module logging_event_message_contract {
     .then(convertEvent(MISSING_ERROR, ANY_FILTER)).expect(state.throwable == NoThrowable and invariant)
     .then(convertEvent({ ...MISSING_ERROR, level: Warning }, ANY_FILTER))
     .expect(state.throwable == Thrown({ message: Boom }) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:96-104
+  run realCauseCalledNoCauseIsKeptTest = init
+    .then(convertEvent(ERROR_CALLED_NO_CAUSE, ANY_FILTER))
+    .expect(state.converted == Boom and state.throwable == Thrown({ message: Null }) and invariant)
+    .then(convertEvent({ ...ERROR_CALLED_NO_CAUSE, message: Missing }, ANY_FILTER))
+    .expect(state.converted == Null and state.throwable == Thrown({ message: Null }) and invariant)
+    .then(convertEvent({ ...ERROR_CALLED_NO_CAUSE, cause: NoCause }, ANY_FILTER))
+    .expect(state.converted == Boom and state.throwable == NoThrowable and invariant)
 
   // fraktor-added: the negative control breaks its invariant.
   run mutantWarningLeavesOutNoCauseTest = init
@@ -376,4 +413,8 @@ module logging_event_message_contract {
   // fraktor-added: the negative control breaks its invariant.
   run mutantErrorThrowsNoCauseTest = init
     .then(mutantErrorThrowsNoCause).expect(not(onlyAnErrorHidesNoCause) and not(invariant))
+
+  // fraktor-added: the negative control of #3939 breaks its invariant.
+  run mutantCauseToldByItsNameTest = init
+    .then(mutantCauseToldByItsName).expect(not(throwableKeepsTheCauseMessage) and not(invariant))
 }
