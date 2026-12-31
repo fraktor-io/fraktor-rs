@@ -98,8 +98,8 @@ fn greeter() -> Behavior<Greet> {
   })
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
-  let guardian = Behaviors::setup(|ctx| {
+fn guardian() -> Behavior<String> {
+  Behaviors::setup(|ctx| {
     let greeter = ctx.spawn(greeter(), "greeter");
     let bot = ctx.spawn(
       Behaviors::receive_message(|msg: Greeted| {
@@ -120,16 +120,39 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ => Behaviors::unhandled(),
       },
     )
-  });
+  })
+}
 
-  let system = ActorSystem::create(guardian, "hello")?;
+fn main() -> Result<(), Box<dyn Error>> {
+  let system = ActorSystem::create(guardian(), "hello")?;
   system.tell(String::from("fraktor"));
   system.when_terminated().try_await_result(Duration::from_secs(5))?;
   Ok(())
 }
 ```
 
-`use fraktor_actor_typed as _;` が既定の `std` ランタイムと実行ホストをリンクし、`ActorSystem::create` が手動駆動不要のバックグラウンドスレッドプール上でシステムを起動します。`system.tell` でガーディアンにメッセージを送り、`system.when_terminated().try_await_result(...)` で終了の完了を待ちます。同じガーディアンを別のランタイム（`TokioRuntimeSetup`、`ManualRuntimeSetup`、`EmbassyRuntimeSetup`、`WasmRuntimeSetup` など）で動かす場合は、その setup を `ActorSystem::create_with_setup` に渡します。詳細は[ガイド](website/docs/user/guides.ja.md)を参照してください。
+`use fraktor_actor_typed as _;` が既定の `std` ランタイムと実行ホストをリンクし、`ActorSystem::create` が手動駆動不要のバックグラウンドスレッドプール上でシステムを起動します。`system.tell` でガーディアンにメッセージを送り、`system.when_terminated().try_await_result(...)` で終了の完了を待ちます。
+
+### 同じガーディアンを Tokio で動かす
+
+`Cargo.toml` に `fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs", features = ["tokio"] }` と `tokio = { version = "1", features = ["macros", "rt-multi-thread"] }` を追加し、`TokioRuntimeSetup::try_current()?` を `ActorSystem::create_with_setup` に渡します。
+
+```rust
+use std::error::Error;
+
+use fraktor_actor::adaptor::TokioRuntimeSetup;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error>> {
+  let system = ActorSystem::create_with_setup(guardian(), "hello", TokioRuntimeSetup::try_current()?)?;
+  system.tell(String::from("fraktor"));
+  system.when_terminated().await;
+  Ok(())
+}
+```
+
+同じガーディアンを他のランタイム（`ManualRuntimeSetup`、`EmbassyRuntimeSetup`、`WasmRuntimeSetup`、`BoundaryRuntimeSetup`）で動かす手順は[ガイド](website/docs/user/guides.ja.md)を参照してください。
 
 ## クレートグループ構成
 
