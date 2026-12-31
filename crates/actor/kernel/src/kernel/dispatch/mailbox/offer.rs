@@ -128,7 +128,7 @@ impl<C: MailboxCell> Mailbox<C> {
     self.queue.enqueue(envelope)?;
     // The fence of `try_schedule`, between the push and what this reads.
     fence(Ordering::SeqCst);
-    Ok(self.is_started() && !self.status.is_scheduled())
+    Ok(!self.leaves_run_to_start() && !self.status.is_scheduled())
   }
 
   /// Hands a run to the dispatcher when this call wins the scheduled bit, after

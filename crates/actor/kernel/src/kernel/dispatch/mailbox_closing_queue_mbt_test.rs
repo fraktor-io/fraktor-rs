@@ -286,7 +286,7 @@ impl ClosingDriver {
       }
       self.refused.insert(name);
     }
-    self.mailbox.started.store(true, Ordering::Release);
+    self.mailbox.started.publish();
     self.reserve();
     Ok(())
   }

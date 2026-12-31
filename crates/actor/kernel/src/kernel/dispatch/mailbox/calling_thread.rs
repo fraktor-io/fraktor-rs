@@ -19,11 +19,11 @@
 
 use core::{hint, mem};
 
-use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
+use portable_atomic::{AtomicUsize, Ordering};
 
 use crate::kernel::{
   dispatch::{
-    mailbox::{own_queue::MailboxQueue, Mailbox, MailboxCell},
+    mailbox::{own_queue::MailboxQueue, Mailbox, MailboxCell, StartMark},
     pool::{LazyDispatcherExecutor, PoolAttachment},
   },
   sync::Arc,
@@ -102,11 +102,11 @@ impl<C: MailboxCell> Mailbox<C> {
 }
 
 /// Takes the mark of a start back when the start unwinds.
-struct UnstartOnUnwind<'a>(&'a AtomicBool);
+struct UnstartOnUnwind<'a>(&'a StartMark);
 
 impl Drop for UnstartOnUnwind<'_> {
   fn drop(&mut self) {
-    self.0.store(false, Ordering::Release);
+    self.0.hold();
   }
 }
 

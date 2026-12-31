@@ -20,7 +20,7 @@ use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
 use core::ptr;
 
-use portable_atomic::{fence, Ordering};
+use portable_atomic::{fence, AtomicUsize, Ordering};
 
 use fraktor_actor_port::Runnable;
 
@@ -213,6 +213,50 @@ impl<C: MailboxCell> MailboxRun<C> {
       },
       | AcquireCell::Closed => last(0),
       | AcquireCell::Occupied => panic!("two runs of one mailbox at once (invariant I1)"),
+    }
+  }
+}
+
+/// Whether the actor of a mailbox has started and, until then, how many sends have left
+/// their messages in the mailbox without asking the dispatcher for a run.
+///
+/// Both are one word, so a send that meets the start either leaves its run to it or asks
+/// for the run itself, and never does both. Pekko has the lock of the `UnstartedCell` for
+/// this (`RepointableActorRef.scala:224-250`, `:267-304`).
+pub(super) struct StartMark(AtomicUsize);
+
+impl StartMark {
+  /// Stands for the actor that has started, in place of a number of sends.
+  const STARTED: usize = usize::MAX;
+
+  /// The mark of an actor that starts at once.
+  pub(super) const fn started() -> Self {
+    Self(AtomicUsize::new(Self::STARTED))
+  }
+
+  pub(super) fn is_started(&self) -> bool {
+    self.0.load(Ordering::Acquire) == Self::STARTED
+  }
+
+  /// Marks the actor as one that has not started, with no send left to its start.
+  pub(super) fn hold(&self) {
+    self.0.store(0, Ordering::Release);
+  }
+
+  /// Leaves the run for a send to the start of the actor. Returns `false` when the actor
+  /// has started meanwhile, and the send asks for its run itself.
+  #[cold]
+  pub(super) fn leave_send(&self) -> bool {
+    let leave = |sends: usize| (sends != Self::STARTED).then(|| sends + 1);
+    self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, leave).is_ok()
+  }
+
+  /// Marks the actor as started and returns how many sends have been left to its start.
+  /// Their messages are on the queue for whoever reads it next.
+  pub(super) fn publish(&self) -> usize {
+    match self.0.swap(Self::STARTED, Ordering::AcqRel) {
+      | Self::STARTED => 0,
+      | sends => sends,
     }
   }
 }

@@ -14,6 +14,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::Cell;
 
 use loom::thread;
 
@@ -33,7 +34,7 @@ use crate::wake_up::run_until_idle;
 /// The files whose atomics loom sees in the models of the list alone.
 pub const LIST: &[&str] = &["sync/atomic_list.rs"];
 /// The files whose atomics loom sees in the models of the mailbox.
-pub const MAILBOX: &[&str] = &["sync/atomic_list.rs", "mailbox/status.rs", "dispatch/mailbox.rs"];
+pub const MAILBOX: &[&str] = &["sync/atomic_list.rs", "mailbox/status.rs", "mailbox/run.rs", "dispatch/mailbox.rs"];
 
 /// Two senders put a value each on the list while a run takes it and it closes
 /// from outside. Every value ends once: with the run, with the close, or back
@@ -144,7 +145,8 @@ pub fn a_system_message_comes_while_the_actor_starts() {
 
 /// The same with a thread of the executor, which may have ended the first run before the
 /// parent counts the actor as started (#3873). A sender that comes between the two leaves
-/// its message to the parent, which looks again behind the start.
+/// its message to the parent, which looks again behind the start. The message asks for one
+/// run at most: the sender does it or the parent, never both.
 pub fn a_first_run_ends_while_the_actor_starts() {
   let executor = Arc::new(ManualExecutor::new(0, None, &LoomLockFactory));
   let mailbox = mailbox(Arc::downgrade(&executor), true);
@@ -154,14 +156,24 @@ pub fn a_first_run_ends_while_the_actor_starts() {
   };
   let sender = {
     let mailbox = Arc::clone(&mailbox);
-    thread::spawn(move || run_until_idle(send_suspend(&mailbox)))
+    thread::spawn(move || {
+      let run = send_suspend(&mailbox);
+      let has_asked = run.is_some();
+      run_until_idle(run);
+      has_asked
+    })
   };
 
-  Mailbox::point_and_enqueue_create(&mailbox, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
+  let handed_on = Cell::new(0);
+  Mailbox::point_and_enqueue_create(&mailbox, |mailbox| {
+    handed_on.set(handed_on.get() + 1);
+    assert!(Mailbox::schedule(mailbox).is_none());
+  });
   first_run.join().expect("the thread of the executor");
-  sender.join().expect("the sender");
+  let has_asked = sender.join().expect("the sender");
   while run_next(&executor) {}
 
+  assert!(handed_on.get() + usize::from(has_asked) <= 1, "one message asks for one run at most");
   assert_both_handled(&mailbox);
 }
 

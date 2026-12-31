@@ -79,6 +79,7 @@ pub(crate) use refused::Refused;
 pub(crate) use reservation_tracker::ReservationTracker;
 use routing_startup::RoutingStartup;
 pub(crate) use run::MailboxRun;
+use run::StartMark;
 pub(crate) use run_outcome::RunOutcome;
 pub(crate) use run_report::RunReport;
 pub(crate) use status::MailboxStatus;
@@ -144,7 +145,7 @@ pub(crate) struct Mailbox<C> {
   /// The run that waits for a thread of the mailbox's executor (#105).
   waiting: WaitingRun,
   processing: AtomicBool,
-  started: AtomicBool,
+  started: StartMark,
   pub(crate) ctd_lock: super::calling_thread::CallingThreadLock,
   /// Calling-thread context currently running `resume` gather + status transition,
   /// or `usize::MAX` when idle (`CallingThreadDispatcher.scala:209-218`).
@@ -264,7 +265,7 @@ impl<C: MailboxCell> Mailbox<C> {
       status: MailboxStatus::new(),
       waiting: WaitingRun::new(),
       processing: AtomicBool::new(false),
-      started: AtomicBool::new(true),
+      started: StartMark::started(),
       ctd_lock: super::calling_thread::CallingThreadLock::new(),
       resume_owner: AtomicUsize::new(usize::MAX),
       calling_enqueues: AtomicUsize::new(0),
@@ -321,15 +322,17 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Holds incoming messages without scheduling until the parent starts the mailbox.
-  pub(crate) fn with_deferred_start(mut self, deferred: bool) -> Self {
-    *self.started.get_mut() = !deferred;
+  pub(crate) fn with_deferred_start(self, deferred: bool) -> Self {
+    if deferred {
+      self.started.hold();
+    }
     self
   }
 
   /// Keeps this mailbox from running until [`point`](Self::point), before anybody else
   /// knows it: its creator makes the children of its actor first.
   pub(crate) fn hold_start(&self) {
-    self.started.store(false, Ordering::Release);
+    self.started.hold();
   }
 
   /// Attaches the system-wide reservation tracker to this mailbox at actor creation time.
@@ -463,7 +466,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// `ctd_lock` or any reserved in-flight calling-thread run before returning
   /// (`CallingThreadDispatcher.scala:232-246`, `:286-338`, #2613).
   pub(super) fn dispatch_calling_thread(mailbox: &Arc<Self>, is_system: bool) -> Option<SecondRefusal> {
-    // Pairs with `started.store(true, Ordering::Release)` + `fence(SeqCst)`
+    // Pairs with `started.publish()` + `fence(SeqCst)`
     // before `gather_other_threads()` in `point()`: a sender that enqueued
     // before `point()` either has its message gathered by the starting thread
     // or observes `is_started() == true` and dispatches it here.
@@ -577,8 +580,11 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// [`try_schedule`](Self::try_schedule) for a caller that has put its fence
   /// between what it wrote and this read already.
+  ///
+  /// An actor that has not started gets no run here: the call is left to the start,
+  /// which makes it up ([`point_and_enqueue_create`](Self::point_and_enqueue_create)).
   pub(crate) fn try_schedule_after_fence(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
-    if !mailbox.is_started() {
+    if mailbox.leaves_run_to_start() {
       return None;
     }
     Self::reserve_run(mailbox)
@@ -639,7 +645,13 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Returns whether the actor has started (Pekko's `RepointableActorRef.isStarted`). Until
   /// then a sender only leaves its message here, as in Pekko's `UnstartedCell`.
   pub(crate) fn is_started(&self) -> bool {
-    self.started.load(Ordering::Acquire)
+    self.started.is_started()
+  }
+
+  /// Leaves the run for a send to the start of the actor, if that is still to come, and
+  /// returns whether it did.
+  fn leaves_run_to_start(&self) -> bool {
+    !self.is_started() && self.started.leave_send()
   }
 
   /// Returns whether the actor has its own cell, for what an actor asks for itself. Its
@@ -706,13 +718,14 @@ impl<C: MailboxCell> Mailbox<C> {
   /// here, or the executor refuses the run, the actor has never started, and no sender
   /// has asked the executor for it (#3873).
   ///
-  /// `hand_on` then schedules the mailbox for what has come meanwhile, as `replaceWith`
-  /// sends it on to the new cell (`RepointableActorRef.scala:224-250`). A failure there
-  /// belongs to those sends and not to the start (`dungeon/Dispatch.scala:172-179`).
+  /// `hand_on` then schedules the mailbox, once for each send that has left its message here
+  /// meanwhile, as `replaceWith` sends each of them on to the new cell
+  /// (`RepointableActorRef.scala:224-250`). A failure there belongs to that send alone, and
+  /// neither to the start nor to the next one (`dungeon/Dispatch.scala:172-179`).
   ///
   /// Returns `false` when the dispatcher's executor rejected scheduling the
   /// mailbox twice.
-  pub(crate) fn point_and_enqueue_create(mailbox: &Arc<Self>, hand_on: impl FnOnce(&Arc<Self>)) -> bool {
+  pub(crate) fn point_and_enqueue_create(mailbox: &Arc<Self>, hand_on: impl Fn(&Arc<Self>)) -> bool {
     if mailbox.is_started() {
       return true;
     }
@@ -726,8 +739,9 @@ impl<C: MailboxCell> Mailbox<C> {
     if Self::attach(mailbox).is_some() {
       return false;
     }
-    mailbox.started.store(true, Ordering::Release);
-    hand_on(mailbox);
+    for _ in 0..mailbox.started.publish() {
+      hand_on(mailbox);
+    }
     true
   }
 
@@ -748,11 +762,11 @@ impl<C: MailboxCell> Mailbox<C> {
       while self.calling_enqueues.load(Ordering::SeqCst) > 0 {
         hint::spin_loop();
       }
-      self.started.store(true, Ordering::Release);
+      self.started.publish();
       fence(Ordering::SeqCst);
       self.queue.gather_other_threads();
     } else {
-      self.started.store(true, Ordering::Release);
+      self.started.publish();
     }
     true
   }

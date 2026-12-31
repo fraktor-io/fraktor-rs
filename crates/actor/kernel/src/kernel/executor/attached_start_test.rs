@@ -39,8 +39,8 @@ const FAILED_SEND: &str = "swallowing exception during message send";
 enum Answer {
   /// Runs it to its end on another thread before `execute` returns.
   Run,
-  /// The same, and then somebody sends the actor a message.
-  RunThenSend,
+  /// The same, and then somebody sends the actor these messages.
+  RunThenSend(&'static [&'static str]),
   Refuse,
   Panic,
 }
@@ -73,11 +73,11 @@ impl DispatcherExecutor for Answering {
     match answer {
       | Answer::Refuse => return Err(RejectedExecution::new(task).into()),
       | Answer::Panic => panic!("the executor fails (expected)"),
-      | Answer::Run | Answer::RunThenSend => {},
+      | Answer::Run | Answer::RunThenSend(_) => {},
     }
     thread::spawn(|| task.run()).join().expect("the run returns");
-    if matches!(answer, Answer::RunThenSend) {
-      self.0.send("during the start");
+    if let Answer::RunThenSend(texts) = answer {
+      texts.iter().for_each(|text| self.0.send(text));
     }
     Ok(())
   }
@@ -217,28 +217,44 @@ fn the_first_run_may_end_before_the_start_does() {
 /// `replaceWith` hands on what came meanwhile (`RepointableActorRef.scala:224-250`).
 #[test]
 fn a_message_that_comes_behind_the_first_run_gets_a_run_after_the_start() {
-  let attached = Attached::new(false, &[Answer::RunThenSend, Answer::Run]);
+  let attached = Attached::new(false, &[Answer::RunThenSend(&["during the start"]), Answer::Run]);
 
   assert_eq!(attached.handled(), ["its own", "during the start"]);
   assert_eq!((attached.asked(), attached.reports()), (2, vec![]));
   assert!(attached.is_started && attached.parent_restarts == 0);
 }
 
-/// `cell.sendMessage` catches that refusal, so it is not one of the start
-/// (`dungeon/Dispatch.scala:172-179`).
+/// `replaceWith` hands each message to `cell.sendMessage`, which catches its refusal alone
+/// (`RepointableActorRef.scala:242-246`, `dungeon/Dispatch.scala:172-179`). So the message
+/// behind the refused one asks the executor again, and its run finds both.
 #[test]
-fn a_refused_run_for_a_message_that_came_meanwhile_does_not_fail_the_parent() {
-  let attached = Attached::new(false, &[Answer::RunThenSend, Answer::Refuse, Answer::Refuse]);
+fn a_message_behind_a_refused_one_gets_its_own_run() {
+  let sent = Answer::RunThenSend(&["first", "second"]);
+  let attached = Attached::new(false, &[sent, Answer::Refuse, Answer::Refuse, Answer::Run]);
 
+  assert_eq!(attached.handled(), ["its own", "first", "second"]);
+  assert_eq!((attached.asked(), attached.reports()), (4, vec![REFUSED_TWICE.into(), FAILED_SEND.into()]));
+  assert!(attached.is_started && attached.parent_restarts == 0);
+}
+
+/// Each of these refusals is one of a send and not of the start. The actor sent itself a
+/// message before it counted as started, so that one waited in the `UnstartedCell` as well.
+#[test]
+fn refused_runs_for_messages_that_came_meanwhile_do_not_fail_the_parent() {
+  let mut answers = vec![Answer::RunThenSend(&["during the start"])];
+  answers.extend([Answer::Refuse; 4]);
+  let attached = Attached::new(false, &answers);
+
+  let refused_send = || [REFUSED_TWICE.into(), FAILED_SEND.into()];
   assert_eq!(attached.handled(), ["its own"]);
-  assert_eq!((attached.asked(), attached.reports()), (3, vec![REFUSED_TWICE.into(), FAILED_SEND.into()]));
+  assert_eq!((attached.asked(), attached.reports()), (5, [refused_send(), refused_send()].concat()));
   assert!(attached.is_started && attached.parent_restarts == 0);
 }
 
 /// The cell catches whatever else its dispatcher throws there as well.
 #[test]
 fn a_failed_run_for_a_message_that_came_meanwhile_does_not_fail_the_parent() {
-  let attached = Attached::new(false, &[Answer::RunThenSend, Answer::Panic]);
+  let attached = Attached::new(false, &[Answer::RunThenSend(&["during the start"]), Answer::Panic]);
 
   assert_eq!((attached.asked(), attached.reports()), (2, vec![FAILED_SEND.into()]));
   assert!(attached.is_started && attached.parent_restarts == 0);
