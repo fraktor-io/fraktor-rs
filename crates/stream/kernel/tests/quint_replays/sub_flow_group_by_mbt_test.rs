@@ -80,8 +80,8 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugNullKeyIsDroppedWhenStopping",
     run: "nullKeyFailsWithIllegalArgumentTest",
-    edits: &[("phase: FailedNullKey,", "phase: Open,")],
-    violates: ("openNeverCancelsUpstream", "sendNullKey"),
+    edits: &[("phase: FailedNullKey,\n        sub0: state.sub0,\n        sub1: state.sub1,\n        count0: state.count0,\n        count1: state.count1,\n        emitted: state.emitted,\n        dropped: state.dropped,\n        upstreamCancelled: true,", "phase: Open,\n        sub0: state.sub0,\n        sub1: state.sub1,\n        count0: state.count0,\n        count1: state.count1,\n        emitted: state.emitted,\n        dropped: state.dropped + 1,\n        upstreamCancelled: false,")],
+    violates: ("nullKeyFailsWhenStopping", "sendNullKey"),
     diverges: "nullKeyFailsWithIllegalArgumentTest step 2 SendNullKey.phase: expected {\"tag\":\"Open\"}, got {\"tag\":\"FailedNullKey\"}",
   },
   Mutant {
@@ -127,6 +127,22 @@ const MISSED_SINK_END: &[(&str, &str)] = &[
   ),
 ];
 
+/// The runs of `to(sink)`, when both keys end up in one substream, and so in one sink. The elements
+/// and the end that this sink sees are those of the model.
+const SHARED_SINK: &[(&str, &str)] = &[
+  ("sinkEachMaterializesPerSubstreamTest", "step 2 SendKey1.sinks: expected 2, got 1"),
+  ("sinkEachFailsEachSubstreamTest", "step 2 SendKey1.sinks: expected 2, got 1"),
+];
+
+/// What a negative control breaks in the substreams of `to(sink)`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SinkFault {
+  /// The sink of the second substream never hears that its substream has ended.
+  MissedEnd,
+  /// Both keys share one substream, and so one materialization of the sink.
+  SharedSink,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "tag")]
 enum Mode {
@@ -147,14 +163,52 @@ enum Phase {
   Cancelled,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "tag")]
+enum SubState {
+  NotOpened,
+  Active,
+  Closed,
+}
+
+/// The fields of the model's state that the replay reads.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelState {
+  mode: Mode,
+  phase: Phase,
+  sub0: SubState,
+  sub1: SubState,
+  count0: usize,
+  count1: usize,
+  emitted: usize,
+  upstream_cancelled: bool,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(from = "ModelState", rename_all = "camelCase")]
 struct Seen {
   phase: Phase,
   count0: usize,
   count1: usize,
   emitted: usize,
-  #[serde(rename = "upstreamCancelled")]
   upstream_cancelled: bool,
+  /// The sinks that `SubFlow::to` has materialized: one for each substream that has been opened.
+  sinks: usize,
+}
+
+impl From<ModelState> for Seen {
+  fn from(model: ModelState) -> Self {
+    let opened = [model.sub0, model.sub1].into_iter().filter(|sub| *sub != SubState::NotOpened).count();
+    Self {
+      phase: model.phase,
+      count0: model.count0,
+      count1: model.count1,
+      emitted: model.emitted,
+      upstream_cancelled: model.upstream_cancelled,
+      sinks: if model.mode == Mode::SinkEach { opened } else { 0 },
+    }
+  }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -359,7 +413,7 @@ struct GroupedDriver {
   mode: Mode,
   /// The completions of the sinks that `SubFlow::to` has materialized, one per substream.
   sink_completions: SinkCompletions,
-  misses_sink_end: bool,
+  sink_fault: Option<SinkFault>,
 }
 
 impl GroupedDriver {
@@ -374,14 +428,13 @@ impl GroupedDriver {
       cancel_cb: Arc::new(Mutex::new(None)),
       mode: Mode::MergeAll,
       sink_completions: SinkCompletions::default(),
-      misses_sink_end: false,
+      sink_fault: None,
     }
   }
 
-  /// A driver whose second substream sink never hears that its substream has ended.
-  fn missing_sink_end(front: Front, threads: bool) -> Self {
+  fn with_sink_fault(fault: SinkFault, front: Front, threads: bool) -> Self {
     let mut driver = Self::new(front, threads);
-    driver.misses_sink_end = true;
+    driver.sink_fault = Some(fault);
     driver
   }
 
@@ -391,7 +444,7 @@ impl GroupedDriver {
     if sub_take > 0 {
       sub = sub.take(i64::try_from(sub_take).expect("take count"));
     }
-    if self.misses_sink_end {
+    if self.sink_fault == Some(SinkFault::MissedEnd) {
       sub = sub.via_stage(MissesEndOfKey1);
     }
     sub
@@ -439,6 +492,7 @@ impl GroupedDriver {
     };
     let use_optional = max_substreams == 2 && !recreate && sub_take == 0 && !resuming && mode == Mode::MergeAll;
     let use_try = resuming && max_substreams > 0;
+    let keys = if self.sink_fault == Some(SinkFault::SharedSink) { 1 } else { 2 };
     let sink = self.make_counting_sink();
     let foreach_sink = self.make_foreach_sink();
 
@@ -453,7 +507,7 @@ impl GroupedDriver {
             recreate,
           )
         } else {
-          source.group_by(max_substreams, |e| *e % 2, recreate)
+          source.group_by(max_substreams, move |e| *e % keys, recreate)
         };
         let sub = self.apply_subflow_ops(sub, sub_take);
         match mode {
@@ -469,7 +523,7 @@ impl GroupedDriver {
         } else if use_try {
           flow.try_group_by(max_substreams, |e| if *e == ELEM_KEY_ERROR { Err(KeyFail) } else { Ok(*e % 2) }, recreate)
         } else {
-          flow.group_by(max_substreams, |e| *e % 2, recreate)
+          flow.group_by(max_substreams, move |e| *e % keys, recreate)
         };
         let sub = self.apply_subflow_ops(sub, sub_take);
         match mode {
@@ -498,7 +552,7 @@ impl GroupedDriver {
         } else if use_try {
           port.try_group_by(max_substreams, |e| if *e == ELEM_KEY_ERROR { Err(KeyFail) } else { Ok(*e % 2) }, recreate)
         } else {
-          port.group_by(max_substreams, |e| *e % 2, recreate)
+          port.group_by(max_substreams, move |e| *e % keys, recreate)
         }
         .expect("wire group_by");
         let sub = self.apply_subflow_ops(sub, sub_take);
@@ -553,6 +607,7 @@ impl GroupedDriver {
       count1: self.counting.count1.load(Ordering::SeqCst),
       emitted: self.counting.emitted.load(Ordering::SeqCst),
       upstream_cancelled,
+      sinks: self.sink_completions.lock().expect("sink completions").len(),
     }
   }
 }
@@ -694,7 +749,9 @@ fn sub_flow_group_by_port_ops_replays_the_runs() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn sub_flow_group_by_rejects_the_mutants() {
   assert_rejects_mutants(SPEC, MUTANTS, || GroupedDriver::new(Front::Source, false));
-  assert_rejects_run_mutants(SPEC, MISSED_SINK_END, || GroupedDriver::missing_sink_end(Front::Source, false));
-  assert_rejects_run_mutants(SPEC, MISSED_SINK_END, || GroupedDriver::missing_sink_end(Front::Flow, true));
-  assert_rejects_run_mutants(SPEC, MISSED_SINK_END, || GroupedDriver::missing_sink_end(Front::PortOps, false));
+  for (fault, runs) in [(SinkFault::MissedEnd, MISSED_SINK_END), (SinkFault::SharedSink, SHARED_SINK)] {
+    for (front, threads) in [(Front::Source, false), (Front::Flow, true), (Front::PortOps, false)] {
+      assert_rejects_run_mutants(SPEC, runs, || GroupedDriver::with_sink_fault(fault, front, threads));
+    }
+  }
 }

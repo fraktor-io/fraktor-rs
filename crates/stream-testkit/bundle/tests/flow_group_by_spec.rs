@@ -622,7 +622,7 @@ fn pass_along_early_cancellation() {
   expect_cancellation(&up);
 }
 
-/// 12. `FlowGroupBySpec.scala:332-350`.
+/// 12. `FlowGroupBySpec.scala:338-356`.
 #[test]
 fn fail_when_exceeding_max_substreams() {
   let system = start_system();
@@ -645,7 +645,8 @@ fn fail_when_exceeding_max_substreams() {
   assert!(ex.to_string().contains("too many substreams"), "unexpected error: {ex}");
   assert!(ex.downcast_ref::<TooManySubstreamsOpenError>().is_some(), "expected TooManySubstreamsOpenError: {ex}");
   let s1_err = s1.probe.expect_error();
-  assert!(s1_err.to_string().contains("too many substreams"), "unexpected substream error: {s1_err}");
+  assert!(s1_err.downcast_ref::<TooManySubstreamsOpenError>().is_some(), "unexpected substream error: {s1_err}");
+  assert!(s1_err.same_instance(&ex), "the substream fails with the error of the stream: {s1_err}, {ex}");
   expect_cancellation(&up);
 }
 
@@ -936,7 +937,7 @@ fn random_demand(
 
 type ProbeSenderSlot = Mutex<Option<Sender<Arc<TestSubscriber<Vec<u8>>>>>>;
 
-/// 20. `FlowGroupBySpec.scala:554-654`.
+/// 20. `FlowGroupBySpec.scala:566-664`.
 #[test]
 fn work_with_random_demand() {
   let system = start_system();
@@ -983,7 +984,7 @@ fn work_with_random_demand() {
 
     if let Entry::Vacant(slot) = map.entry(index) {
       let probe =
-        receivers[probe_index].recv_timeout(dilated(Duration::from_secs(3))).expect("substream probe created");
+        receivers[probe_index].recv_timeout(dilated(Duration::from_millis(300))).expect("substream probe created");
       probe_index += 1;
       slot.insert(SubFlowState { probe, has_demand: false, first_element: Some(byte_string) });
     } else {
