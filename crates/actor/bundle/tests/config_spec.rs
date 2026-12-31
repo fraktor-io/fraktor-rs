@@ -202,17 +202,23 @@ fn assert_throughput() {
   let dispatchers = Dispatchers::with_defaults().with_executor_settings(DEFAULT_DISPATCHER_ID, one_thread);
   let setup = ActorSystemSetup::empty().with_setup(StdRuntimeSetup).with_setup(dispatchers);
   let mut system = ActorSystem::create_with_setup("ConfigSpecThroughput", setup).expect("the system starts");
-  let (props, open, takes) = keeping();
-  let keeping = system.actor_of(props);
-  keeping.tell("keep the thread", system.dead_letters());
-  takes.recv_timeout(hung()).expect("the one thread is taken");
   let (note, notes) = mpsc::channel();
   let actors = ["first", "second"].map(|name| {
     let note = note.clone();
     system.actor_of(Props::new(move || Noting(name, note.clone())))
   });
   for actor in &actors {
-    for number in 0..10_u32 {
+    actor.tell(0_u32, system.dead_letters());
+  }
+  for _ in 0..actors.len() {
+    notes.recv_timeout(hung()).expect("both actors have started on the dispatcher");
+  }
+  let (props, open, takes) = keeping();
+  let keeping = system.actor_of(props);
+  keeping.tell("keep the thread", system.dead_letters());
+  takes.recv_timeout(hung()).expect("the one thread is taken");
+  for actor in &actors {
+    for number in 1..=10_u32 {
       actor.tell(number, system.dead_letters());
     }
   }
