@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "behavior_test_kit_expect_effect_drop_boundary/init": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_expect_effect_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_expect_effect_drop_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3993",
+      "max_samples": 100,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "c6bfd35a0c6d8eca699569b0a97b657453ce3a112f78aaef6bbc7c9af3b2eb5b",
+      "itf_json_hash": "0910b89ca944a3e70b8588e26e638b1ed3939b1685b306584350202e8a92ca91"
+    },
+    "behavior_test_kit_expect_effect_drop_boundary/mutantStepDropFailsCheck": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_expect_effect_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_expect_effect_drop_boundary/mutantStepDropFailsCheck.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepDropFailsCheck",
+      "seed": "0x3993",
+      "max_samples": 50,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c6bfd35a0c6d8eca699569b0a97b657453ce3a112f78aaef6bbc7c9af3b2eb5b",
+      "itf_json_hash": "bd7c4413edac977b2c8a91ebcd254cfe62ec9ddd4ffbc1bb21312c15ba86167a"
+    },
+    "behavior_test_kit_expect_effect_drop_boundary/mutantStepDropHidesFailure": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_expect_effect_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_expect_effect_drop_boundary/mutantStepDropHidesFailure.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepDropHidesFailure",
+      "seed": "0x3993",
+      "max_samples": 50,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c6bfd35a0c6d8eca699569b0a97b657453ce3a112f78aaef6bbc7c9af3b2eb5b",
+      "itf_json_hash": "2f8e360b9a71671775d0d466df707768077486a8e9de34e4d4730b2493700624"
+    },
+    "behavior_test_kit_expect_effect_drop_boundary/mutantStepEffectLeaks": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_expect_effect_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_expect_effect_drop_boundary/mutantStepEffectLeaks.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepEffectLeaks",
+      "seed": "0x3993",
+      "max_samples": 50,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c6bfd35a0c6d8eca699569b0a97b657453ce3a112f78aaef6bbc7c9af3b2eb5b",
+      "itf_json_hash": "8d374376fc638755c965f90a69c386d4227a4594b9d417c4c75cf4aa89e3f0cb"
+    },
+    "behavior_test_kit_expect_effect_drop_boundary/mutantStepExpectEffectAborts": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_expect_effect_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_expect_effect_drop_boundary/mutantStepExpectEffectAborts.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepExpectEffectAborts",
+      "seed": "0x3993",
+      "max_samples": 50,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c6bfd35a0c6d8eca699569b0a97b657453ce3a112f78aaef6bbc7c9af3b2eb5b",
+      "itf_json_hash": "b2ba4488c9d2c372f9ad635fbda2589e6608390b9f4743f0bae9610f218dbe34"
+    },
+    "behavior_test_kit_expect_effect_drop_boundary/mutantStepMatchingAborts": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_expect_effect_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_expect_effect_drop_boundary/mutantStepMatchingAborts.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepMatchingAborts",
+      "seed": "0x3993",
+      "max_samples": 50,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c6bfd35a0c6d8eca699569b0a97b657453ce3a112f78aaef6bbc7c9af3b2eb5b",
+      "itf_json_hash": "34e013b6b46f75f95da69b4f2cfc1366b862164a07c6f8711ed7fb2a19ca210f"
+    }
+  }
+}
