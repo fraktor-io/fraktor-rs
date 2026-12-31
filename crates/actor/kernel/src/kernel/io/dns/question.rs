@@ -16,6 +16,8 @@
 
 //! A question in a DNS message.
 
+use alloc::vec::Vec;
+
 use super::{DomainName, RecordClass, RecordType, WireFormatError, WireReader};
 
 #[cfg(test)]
@@ -24,9 +26,9 @@ mod tests;
 
 /// The name, record type and record class a DNS message asks about.
 ///
-/// Mirrors `org.apache.pekko.io.dns.internal.Question`. Writing a question
-/// into a message (`write`) and the comparison that ignores a trailing dot
-/// (`isSame`) belong to the resolver and are not part of this port.
+/// Mirrors `org.apache.pekko.io.dns.internal.Question`. The comparison that
+/// ignores a trailing dot (`isSame`) belongs to the UDP client and is not part
+/// of this port.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Question {
   name: DomainName,
@@ -35,6 +37,19 @@ pub struct Question {
 }
 
 impl Question {
+  /// Asks for the records of `name` with this type and class.
+  #[must_use]
+  pub const fn new(name: DomainName, record_type: RecordType, record_class: RecordClass) -> Self {
+    Self { name, record_type, record_class }
+  }
+
+  /// Adds this question to `message` as `Question.write(out)` does.
+  pub(crate) fn write(&self, message: &mut Vec<u8>) {
+    self.name.write(message);
+    message.extend(self.record_type.code().to_be_bytes());
+    message.extend(self.record_class.code().to_be_bytes());
+  }
+
   /// Reads a question at the reader's position.
   ///
   /// Mirrors `Question.parse(it, msg)`: a domain name, a record type code and

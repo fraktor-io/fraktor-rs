@@ -35,6 +35,8 @@ mod tests;
 pub struct WireReader<'a> {
   message: &'a [u8],
   position: usize,
+  // Where the reads end: the end of the message, or the one of the data of a record.
+  end: usize,
 }
 
 impl<'a> WireReader<'a> {
@@ -53,7 +55,7 @@ impl<'a> WireReader<'a> {
   #[must_use]
   pub const fn starting_at(message: &'a [u8], position: usize) -> Self {
     let position = if position < message.len() { position } else { message.len() };
-    Self { message, position }
+    Self { message, position, end: message.len() }
   }
 
   /// Returns the offset of the next byte to read.
@@ -68,9 +70,18 @@ impl<'a> WireReader<'a> {
     Self::starting_at(self.message, position)
   }
 
+  /// Creates a reader over the next `length` bytes, or over fewer when the
+  /// message ends first. A compression pointer in them still leads to any
+  /// place of the message.
+  ///
+  /// Corresponds to Pekko's `it.clone().take(length)`.
+  pub(crate) fn limited_to(&self, length: usize) -> Self {
+    Self { end: self.position.saturating_add(length).min(self.end), ..self.clone() }
+  }
+
   /// Reads one byte.
   pub(crate) fn read_u8(&mut self) -> Result<u8, WireFormatError> {
-    let byte = *self.message.get(self.position).ok_or(WireFormatError::Truncated)?;
+    let byte = *self.message[..self.end].get(self.position).ok_or(WireFormatError::Truncated)?;
     self.position += 1;
     Ok(byte)
   }
@@ -90,7 +101,7 @@ impl<'a> WireReader<'a> {
   /// Corresponds to Pekko's `it.clone().take(length)` followed by
   /// `it.drop(length)`, neither of which fails at the end of the message.
   pub(crate) fn read_up_to(&mut self, length: usize) -> &'a [u8] {
-    let end = self.position.saturating_add(length).min(self.message.len());
+    let end = self.position.saturating_add(length).min(self.end);
     let bytes = &self.message[self.position..end];
     self.position = end;
     bytes

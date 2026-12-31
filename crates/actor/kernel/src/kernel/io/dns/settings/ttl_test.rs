@@ -47,3 +47,8 @@ fn a_larger_duration_is_accepted_unchanged() {
 fn the_display_text_names_the_failure() {
   assert!(!NonPositiveTtlError.to_string().is_empty());
 }
+
+#[test]
+fn never_is_the_only_zero() {
+  assert_eq!(Ttl::never().value(), Duration::ZERO);
+}

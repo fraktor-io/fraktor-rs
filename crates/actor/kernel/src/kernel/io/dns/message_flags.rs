@@ -16,6 +16,8 @@
 
 //! The flags field of a DNS message header.
 
+use super::{ResponseCode, WireFormatError};
+
 #[cfg(test)]
 #[path = "message_flags_test.rs"]
 mod tests;
@@ -25,13 +27,13 @@ const AUTHORITATIVE_ANSWER: u16 = 1 << 10;
 const TRUNCATED: u16 = 1 << 9;
 const RECURSION_DESIRED: u16 = 1 << 8;
 const RECURSION_AVAILABLE: u16 = 1 << 7;
+const RESPONSE_CODE: u16 = 0x0F;
 
 /// The 16-bit flags field of a DNS message header.
 ///
 /// Mirrors `org.apache.pekko.io.dns.internal.MessageFlags` for the single-bit
-/// flags. The operation code and response code fields (`opCode`,
-/// `responseCode`) and building flags for a query (`MessageFlags.apply`) are
-/// not part of this port.
+/// flags and the response code. The operation code field (`opCode`) is not
+/// part of this port, which only sends standard queries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MessageFlags {
   bits: u16,
@@ -42,6 +44,14 @@ impl MessageFlags {
   #[must_use]
   pub const fn new(bits: u16) -> Self {
     Self { bits }
+  }
+
+  /// Returns the flags of a standard query that asks for recursion.
+  ///
+  /// Mirrors `MessageFlags.apply()` with its default arguments.
+  #[must_use]
+  pub const fn query() -> Self {
+    Self { bits: RECURSION_DESIRED }
   }
 
   /// Returns the flags field as a message holds it.
@@ -85,5 +95,24 @@ impl MessageFlags {
   #[must_use]
   pub const fn is_recursion_available(self) -> bool {
     self.bits & RECURSION_AVAILABLE != 0
+  }
+  /// Returns how the name server judged the query.
+  ///
+  /// Mirrors `MessageFlags.responseCode`.
+  ///
+  /// # Errors
+  ///
+  /// [`WireFormatError::UnknownResponseCode`] for a code from 6 to 15, for which the original's
+  /// `ResponseCode(id)` throws.
+  pub const fn response_code(self) -> Result<ResponseCode, WireFormatError> {
+    match self.bits & RESPONSE_CODE {
+      | 0 => Ok(ResponseCode::Success),
+      | 1 => Ok(ResponseCode::FormatError),
+      | 2 => Ok(ResponseCode::ServerFailure),
+      | 3 => Ok(ResponseCode::NameError),
+      | 4 => Ok(ResponseCode::NotImplemented),
+      | 5 => Ok(ResponseCode::Refused),
+      | unknown => Err(WireFormatError::UnknownResponseCode(unknown)),
+    }
   }
 }

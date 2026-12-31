@@ -60,3 +60,16 @@ fn reading_up_to_a_length_stops_at_the_end_of_the_message() {
   assert_eq!(reader.position(), 3);
   assert!(reader.read_up_to(1).is_empty());
 }
+
+#[test]
+fn a_limited_reader_stops_at_its_length_or_at_the_end_of_the_message() {
+  let mut reader = WireReader::new(&[1, 2, 3, 4]);
+  assert_eq!(reader.read_u8(), Ok(1));
+  let mut limited = reader.limited_to(2);
+  assert_eq!(limited.clone().read_up_to(9), [2, 3]);
+  assert_eq!(limited.read_u16(), Ok(0x0203));
+  assert_eq!(limited.read_u8(), Err(WireFormatError::Truncated));
+  assert_eq!(limited.limited_to(5).read_u8(), Err(WireFormatError::Truncated));
+  assert_eq!(reader.limited_to(9).read_up_to(9), [2, 3, 4]);
+  assert_eq!(reader.position(), 1);
+}

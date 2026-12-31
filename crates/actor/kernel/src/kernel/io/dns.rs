@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Parsers for the DNS name server and resolver configuration, and for DNS
-//! messages in their wire format, the cache of resolved names, and the resolver.
+//! Parsers for the DNS name server and resolver configuration, DNS messages in
+//! their wire format, the cache of resolved names, the resolver, and its client
+//! for TCP.
 
 pub mod client;
 pub mod dns_protocol;
@@ -30,6 +31,7 @@ mod record_type;
 mod record_type_code;
 pub mod resolver;
 mod resource_record;
+mod response_code;
 pub mod settings;
 mod simple_dns_cache;
 mod wire_format_error;
@@ -44,6 +46,7 @@ pub use record_class_code::RecordClassCode;
 pub use record_type::RecordType;
 pub use record_type_code::RecordTypeCode;
 pub use resource_record::ResourceRecord;
+pub use response_code::ResponseCode;
 pub use simple_dns_cache::SimpleDnsCache;
 pub use wire_format_error::WireFormatError;
 pub use wire_reader::WireReader;
