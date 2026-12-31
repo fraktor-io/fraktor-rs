@@ -81,6 +81,7 @@ mod actor_system_setup_test;
 mod actor_system_spec;
 mod actor_system_test;
 mod actor_timeout_spec;
+mod actor_value_drop_test;
 mod actor_with_bounded_stash_spec;
 mod actor_with_stash_spec;
 mod address_terminated_topic_bench_spec;

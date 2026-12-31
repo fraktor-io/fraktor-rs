@@ -42,6 +42,7 @@ use crate::kernel::{
     Actor, ActorContext, BehaviorStack, Props,
   },
   dispatch::SystemMessage,
+  execution_host,
   executor::{FailedMessage, SharedTables},
   message::{Envelope, Message},
   sync::Arc,
@@ -58,6 +59,11 @@ use fraktor_actor_port::PanicPayload;
 #[cfg(test)]
 #[path = "actor_cell_test.rs"]
 mod tests;
+
+/// The five user-holding fields taken out of an [`ActorCell`] for termination
+/// drop (`behavior`, `stack`, `local.props`, `local.stash`, `failed_message`).
+pub(crate) type TerminationValues =
+  (Option<Box<dyn Actor>>, BehaviorStack, Option<Props>, Vec<(u64, Envelope)>, Option<FailedMessage>);
 
 /// A reply to send to `reply_to` after the actor it was registered on stops.
 pub(crate) struct DeferredReply {
@@ -277,6 +283,10 @@ pub(crate) struct ActorCell {
   failed_message: Option<FailedMessage>,
   /// What went wrong with the mailbox, which the first `Create` raises.
   creation_failure: Option<CreationFailure>,
+  /// Whether [`take_termination_values`](Self::take_termination_values) has
+  /// already replaced `local.props` with [`Props::empty`], making repeat
+  /// termination cleanup idempotent without allocating.
+  props_cleared: bool,
   /// Per-actor state lent to `ActorContext` (the recipe, DeathWatch, stash,
   /// capacities, and deferred stop-and-reply messages).
   pub(crate) local: CellLocalState,
@@ -322,6 +332,7 @@ impl ActorCell {
       failed_fatally: false,
       failed_message: None,
       creation_failure,
+      props_cleared: false,
       local: CellLocalState::new(props, setup.capacities, Arc::clone(&activity)),
       deliveries: 0,
       system_stash: VecDeque::new(),
@@ -419,7 +430,8 @@ impl ActorCell {
 
   /// Takes the per-actor context state out of the cell so a lifecycle hook
   /// can lend it to `ActorContext`. The cell and the hook watch the same actors
-  /// meanwhile.
+  /// meanwhile, and the cell keeps the recipe: a hook that unwinds takes the lent
+  /// state with it, and the next restart still builds the actor.
   pub(crate) fn take_local_state(&mut self) -> CellLocalState {
     let empty = CellLocalState::new(self.local.props.clone(), self.local.capacities, Arc::clone(&self.activity));
     mem::replace(&mut self.local, empty)
@@ -642,19 +654,71 @@ impl ActorCell {
     Ok(())
   }
 
-  /// Runs the context-carrying stop hook on the behaviour, if the actor was
-  /// created.
+  /// Runs `post_stop_with_context` with `self.local` borrowed in place, so an
+  /// unwind on a catcherless host preserves `death_watch` and leaves no cloned
+  /// `Props` in a placeholder.
+  pub(crate) fn run_post_stop_hook(
+    &mut self,
+    shared: &SharedTables,
+    sender: ActorRef,
+    catcher: Option<&dyn FailureCatcher>,
+    descriptions: Option<&FailureDescriptions>,
+  ) -> (HookOutcome, BehaviorStack) {
+    let current_message = self.failed_current_message();
+    let Self { behavior, self_ref, local, .. } = self;
+    local.cancel_all_timers();
+    let mut post_stop_stack = BehaviorStack::new();
+    let outcome = {
+      let mut context =
+        ActorContext::with_current_message(self_ref, sender, shared, &mut post_stop_stack, local, current_message);
+      run_actor_hook(catcher, descriptions, false, || {
+        if let Some(behavior) = behavior.as_mut() {
+          behavior.post_stop_with_context(&mut context)?;
+        }
+        Ok(())
+      })
+    };
+    (outcome, post_stop_stack)
+  }
+
+  /// Takes all five user-holding fields out of the cell for termination drop
+  /// (`behavior`, `stack`, `local.props`, `local.stash`, `failed_message`) and
+  /// resets per-incarnation timers. The caller has dropped the failures that
+  /// the actor recorded for its children, which the reset would drop outside of
+  /// a catcher.
   ///
-  /// The hook defaults to `post_stop`, so a behaviour that only overrides
-  /// `post_stop` keeps working, while a behaviour that needs the message's
-  /// original sender in `post_stop_with_context` receives it. This is the hook
-  /// the stop path runs, so the failing child's original sender reaches only
-  /// it.
-  pub(crate) fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    if let Some(behavior) = self.behavior.as_mut() {
-      behavior.post_stop_with_context(context)?;
-    }
-    Ok(())
+  /// Idempotent on repeat calls: once cleared, subsequent calls return empty
+  /// values without allocating or double-dropping.
+  pub(crate) fn take_termination_values(&mut self) -> TerminationValues {
+    self.local.reset_incarnation();
+    let behavior = self.behavior.take();
+    let stack = self.take_stack();
+    let props = if self.props_cleared {
+      None
+    } else {
+      self.props_cleared = true;
+      Some(mem::replace(&mut self.local.props, Props::empty()))
+    };
+    let stash = self.take_stash();
+    let failed_message = self.failed_message.take();
+    (behavior, stack, props, stash, failed_message)
+  }
+
+  /// Drops all five user-holding fields for termination (`behavior`, `stack`,
+  /// `local.props`, `local.stash`, `failed_message`) before closing the mailbox
+  /// or notifying the parent or watchers (#2480, approved 2026-12-31).
+  ///
+  /// Each field is dropped inside [`execution_host::ignore_unwind`] so a
+  /// panicking destructor during unwind cleanup cannot skip clearing the
+  /// remaining fields or prevent parent notification.
+  pub(crate) fn clear_for_termination(&mut self) {
+    execution_host::ignore_unwind(|| drop(self.local.child_failures.take()));
+    let (behavior, stack, props, stash, failed_message) = self.take_termination_values();
+    execution_host::ignore_unwind(|| drop(behavior));
+    execution_host::ignore_unwind(|| drop(stack));
+    execution_host::ignore_unwind(|| drop(props));
+    execution_host::ignore_unwind(|| drop(stash));
+    execution_host::ignore_unwind(|| drop(failed_message));
   }
 
   /// Returns whether a restart of this cell failed in its recipe or in

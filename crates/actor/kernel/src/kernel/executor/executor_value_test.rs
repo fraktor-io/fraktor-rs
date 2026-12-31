@@ -50,6 +50,7 @@ use crate::kernel::tests::UnwindCatcher;
 
 mod actor_creation_mbt_test;
 mod actor_liveness_mbt_test;
+mod actor_value_drop_test;
 mod address_terminated_mbt_test;
 mod address_terminated_test;
 #[cfg(all(feature = "test-support", feature = "blocking-api"))]

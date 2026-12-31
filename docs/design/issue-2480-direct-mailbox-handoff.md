@@ -229,6 +229,15 @@ Five user-holding fields live on `ActorCell` / `CellLocalState`:
 5. `cell.failed_message` (`Option<FailedMessage>`, currently cleared outside `failure_catcher`
    at `executor_value.rs:4009`)
 
+While a hook runs, the placeholder keeps its clone of `props`. Without a catcher, a hook that
+unwinds takes the lent state with it, but the system stays open, and the next restart builds the
+actor from that clone.
+
+In Pekko, the failures that an actor recorded for its children are a part of the actor value
+(`ActorAdapter.scala:83`). Here they are in `cell.local.child_failures` since #3421. They go
+first, in the same place and under the same `failure_catcher`. If one of them panicked outside
+of it, the panic would leave the mailbox run and end the process on a thread pool.
+
 All five fields are taken out of `cell` after `restore_local_state(local)` and dropped
 sequentially **under `failure_catcher`** with nested `settle_unwind`, so that:
 

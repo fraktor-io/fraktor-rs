@@ -207,6 +207,13 @@ post_stop -> clear_for_termination（CellFrame 内・failure_catcher 下で利�
 4. `cell.local.stash`（`Vec<(u64, Envelope)>`。今は `executor_value.rs:4006` で `failure_catcher` の外で空にしています）
 5. `cell.failed_message`（`Option<FailedMessage>`。今は `executor_value.rs:4009` で `failure_catcher` の外で消しています）
 
+フックが動いている間は、仮の `empty` に `props` の複製を残します。catcher がないホストでフックが巻き戻ると、貸し出した
+状態は一緒に失われますが、システムは開いたままで、次の再起動はこの複製からアクターを作るためです。
+
+アクターが子について記録した失敗は、Pekko ではアクターの値の一部です（`ActorAdapter.scala:83`）。こちらでは #3421 から
+`cell.local.child_failures` にあるため、同じ場所で、同じ `failure_catcher` の中で最初に破棄します。その外で 1 つが
+panic すると、メールボックスの実行の外まで巻き戻り、スレッドプールではプロセスが終了するためです。
+
 `restore_local_state(local)` のあと、この 5 つをすべて `cell` から取り出し、入れ子の `settle_unwind` を付けて
 **`failure_catcher` の中で**順に破棄します。これにより次が成り立ちます。
 
