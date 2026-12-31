@@ -19,11 +19,12 @@
 extern crate fraktor_actor;
 
 use std::{
+  collections::VecDeque,
   error::Error,
   fmt,
   panic::panic_any,
   sync::{
-    atomic::{AtomicI32, Ordering},
+    atomic::{AtomicI32, AtomicUsize, Ordering},
     Arc, Mutex,
   },
 };
@@ -32,7 +33,7 @@ use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{BatchStage, BufferStage, FlowStage, MapStage, OverflowStrategy},
+  operators::{BatchStage, BufferStage, FlowStage, OverflowStrategy},
   supervision::SupervisionDecider,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
@@ -126,10 +127,73 @@ fn aggregate_elements_while_downstream_is_silent() {
   probe.cancel(None);
 }
 
+/// `Source(1 to 1000).batch(max = 100, seed = i => i)(aggregate = (sum, i) => sum + i)` in front of a receiver that
+/// repeats `pauses`: it lets that many elements wait in `batch`, and then it asks for one batch. A receiver that does
+/// not pause gets the next element alone. Returns how many elements still wait when the source completes.
+fn run_at_a_variable_rate(pauses: &[usize]) -> usize {
+  const MAX: usize = 100;
+  let aggregated = Arc::new(AtomicUsize::new(0));
+  let calls = aggregated.clone();
+  let batch = BatchStage::new(
+    100,
+    |i: i32| i,
+    move |sum: &mut i32, i| {
+      calls.fetch_add(1, Ordering::SeqCst);
+      *sum += i;
+    },
+  );
+  let mut probe = manual(vec![Arc::new(batch)]);
+  let mut source = 1..=1000;
+  let mut waiting = VecDeque::new();
+  let (mut sizes, mut total) = (Vec::new(), 0);
+  let mut receive = |probe: &mut LinearStreamProbe<i32, i32>, waiting: &mut VecDeque<i32>| {
+    let size = waiting.len().min(MAX);
+    let sum = waiting.drain(..size).sum();
+    probe.expect_next(sum);
+    sizes.push(size);
+    total += sum;
+  };
+
+  for &pause in pauses.iter().cycle() {
+    for i in source.by_ref().take(pause.saturating_sub(waiting.len())) {
+      probe.expect_request().send_next(i);
+      waiting.push_back(i);
+    }
+    if waiting.len() > MAX {
+      probe.expect_no_upstream_message();
+    }
+    if source.is_empty() {
+      break;
+    }
+    probe.expect_no_message().request(1);
+    if waiting.is_empty() {
+      let i = source.next().expect("the source is not at its end");
+      probe.expect_no_message().expect_request().send_next(i);
+      waiting.push_back(i);
+    }
+    receive(&mut probe, &mut waiting);
+  }
+  let left = waiting.len();
+  probe.send_complete();
+  while !waiting.is_empty() {
+    probe.expect_no_message().request(1);
+    receive(&mut probe, &mut waiting);
+  }
+  probe.expect_complete().expect_no_message();
+
+  assert_eq!(total, 500_500);
+  assert_eq!(aggregated.load(Ordering::SeqCst), 1000 - sizes.len(), "`aggregate` adds all but the seed of a batch");
+  assert!(sizes.contains(&1) && sizes.contains(&MAX), "the rate does not vary: {sizes:?}");
+  left
+}
+
+/// `FlowBatchSpec.scala:74-82`. A random `Thread.sleep` in `map` varies the rate there. Here the pauses are fixed, so
+/// that `Ops.scala:1130-1202` gives the content of every batch.
 #[test]
 fn work_on_a_variable_rate_chain() {
-  let operators = vec![summing(100), Arc::new(MapStage::new(|i: i32| i)) as Arc<dyn FlowStage<Mat = NotUsed>>];
-  assert_eq!(sum(operators, (1..=1000).collect()).expect("completes"), 500_500);
+  // The source completes behind a batch, and behind a full batch and the element that did not fit in it.
+  assert_eq!(run_at_a_variable_rate(&[0, 3, 50, 100, 101]), 84);
+  assert_eq!(run_at_a_variable_rate(&[0, 10, 101]), 101);
 }
 
 #[test]
