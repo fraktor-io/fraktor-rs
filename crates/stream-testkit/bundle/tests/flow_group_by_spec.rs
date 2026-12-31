@@ -65,11 +65,21 @@ const QUIET: Duration = Duration::from_millis(100);
 const WAIT: Duration = Duration::from_secs(3);
 
 fn dilated(duration: Duration) -> Duration {
-  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
-    .ok()
-    .and_then(|value| value.trim().parse::<f64>().ok())
-    .filter(|factor| factor.is_finite() && *factor > 0.0)
-    .map_or(1.0, |factor| factor.max(1.0));
+  let factor = match env::var("FRAKTOR_TEST_TIME_FACTOR") {
+    | Ok(value) => {
+      let parsed = value
+        .trim()
+        .parse::<f64>()
+        .unwrap_or_else(|err| panic!("invalid FRAKTOR_TEST_TIME_FACTOR \x27{value}\x27: {err}"));
+      assert!(
+        parsed.is_finite() && parsed > 0.0,
+        "FRAKTOR_TEST_TIME_FACTOR must be a finite positive number, got {parsed}"
+      );
+      parsed
+    },
+    | Err(env::VarError::NotPresent) => 1.0,
+    | Err(err) => panic!("failed to read FRAKTOR_TEST_TIME_FACTOR: {err}"),
+  };
   if duration.is_zero() {
     return Duration::ZERO;
   }
