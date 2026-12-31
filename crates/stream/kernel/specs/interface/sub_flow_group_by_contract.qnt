@@ -290,7 +290,7 @@ module sub_flow_group_by_contract {
     lastAction' = SendKey1,
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:474
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:472-493
   action sendNullKey: bool = all {
     state.phase == Open,
     if (state.resuming) {
@@ -468,6 +468,11 @@ module sub_flow_group_by_contract {
   val closedSubstreamCappedWithoutRecreation: bool =
     (not(state.recreate) and state.subTake == 1) implies (state.count0 <= 1 and state.count1 <= 1)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:472-493
+  val nullKeyFailsWhenStopping: bool =
+    (lastAction == SendNullKey and not(state.resuming))
+      implies (state.phase == FailedNullKey and state.upstreamCancelled)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:102-715
   val invariant: bool = and {
     budgetRespected,
@@ -476,6 +481,7 @@ module sub_flow_group_by_contract {
     openNeverCancelsUpstream,
     zeroMaxNeverEmits,
     closedSubstreamCappedWithoutRecreation,
+    nullKeyFailsWhenStopping,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:138-146
