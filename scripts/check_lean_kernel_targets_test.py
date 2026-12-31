@@ -143,6 +143,26 @@ class LeanKernelTargetsTest(unittest.TestCase):
                 target(crate_dir="crates/actor/domain", cargo_args=["--package=fraktor-actor-typed-kernel"]),
                 "crates/actor-typed/kernel",
             ),
+            "manifest-path relative to crate_dir": (
+                target(
+                    DOMAIN_SOURCE,
+                    crate_dir="crates/actor/domain",
+                    cargo_args=["--manifest-path", "../kernel/Cargo.toml"],
+                ),
+                KERNEL,
+            ),
+            "manifest-path= from repo root": (
+                target(crate_dir=".", cargo_args=["--manifest-path=crates/actor-typed/kernel/Cargo.toml"]),
+                "crates/actor-typed/kernel",
+            ),
+            "manifest-path absolute": (
+                target(
+                    DOMAIN_SOURCE,
+                    crate_dir="crates/actor/domain",
+                    cargo_args=["--manifest-path=/repo/crates/remote/kernel/Cargo.toml"],
+                ),
+                "crates/remote/kernel",
+            ),
         }
         for label, (body, source) in cases.items():
             with self.subTest(label):
@@ -151,7 +171,12 @@ class LeanKernelTargetsTest(unittest.TestCase):
 
     def test_sources_outside_the_kernels_need_no_row(self) -> None:
         body = target(
-            "crates/actor/domain/*", "crates/actor/kernel-notes.md", "crates/x/domain/src/kernel/a.rs", "tools/kernel/*"
+            "crates/actor/domain/*",
+            "crates/actor/kernel-notes.md",
+            "crates/x/domain/src/kernel/a.rs",
+            "tools/kernel/*",
+            crate_dir="crates/actor/domain",
+            cargo_args=["--manifest-path", "../domain/Cargo.toml"],
         )
         self.save_target("NewValue", body)
         code, _, err = self.run_main()
