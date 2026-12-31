@@ -9,6 +9,9 @@ use xtask_domain::{
   selection::{select, Change, Plan},
 };
 
+/// The shards of a run whose plan has two.
+const CHECK_TOOLS_SHARD_JOB_NAMES: [&str; 2] = ["Run CI / check-tools (1)", "Run CI / check-tools (2)"];
+
 fn added(path: &str) -> Change<'_> {
   Change {
     path,
@@ -381,7 +384,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
   use xtask_domain::{
     audit::{
       audit, normalize, Capture, Check, Job, Step, CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TESTS_JOB_NAME,
-      CHECK_TOOLS_SHARD_JOB_NAMES, MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
+      MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
     },
     evidence::{verified, Row, VerifyError},
   };
@@ -565,7 +568,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
   use xtask_domain::{
     audit::{
       audit, Capture, Check, Job, Step, CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TOOLS_JOB_NAME,
-      CHECK_TOOLS_SHARD_JOB_NAMES, MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
+      MERGE_GROUP_PREFLIGHT_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP,
     },
     evidence::VerifyError,
   };

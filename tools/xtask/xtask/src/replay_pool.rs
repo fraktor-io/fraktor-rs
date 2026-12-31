@@ -19,8 +19,8 @@ use std::{
 };
 
 use check_domain::replay_shards::{Shard, SHARDS};
-pub(crate) use plan::items;
 use plan::Plan;
+pub(crate) use plan::{items, registered_rows};
 use suites::SUITES;
 
 use crate::matrix_plan::parse_shard;

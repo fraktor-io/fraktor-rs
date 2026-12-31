@@ -23,7 +23,6 @@ pub const CHECK_TESTS_JOB_NAME: &str = "Run CI / check-tests";
 /// The check of a skipped `check-tools`: GitHub reports a matrix job that it skips once, without a
 /// shard.
 pub const CHECK_TOOLS_JOB_NAME: &str = "Run CI / check-tools";
-pub const CHECK_TOOLS_SHARD_JOB_NAMES: [&str; 2] = ["Run CI / check-tools (1)", "Run CI / check-tools (2)"];
 pub const MERGE_GROUP_PREFLIGHT_JOB_NAME: &str = "Run CI / merge-group-preflight";
 pub const MERGE_GROUP_TESTS_JOB_NAME: &str = "Run CI / merge-group-tests";
 pub const MERGE_GROUP_TESTS_GATE_JOB_NAME: &str = "Run CI / merge-group-tests-gate";

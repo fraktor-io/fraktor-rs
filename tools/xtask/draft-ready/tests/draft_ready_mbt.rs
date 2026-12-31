@@ -100,6 +100,7 @@ fn snapshot(v: &Value) -> Snapshot {
         "Run CI / check-loom",
         "Run CI / check-lints",
         "Run CI / check-tools",
+        "Run CI / check-tools-gate",
         "Run CI / check-tests-workspace",
         "Run CI / check-tests-workspace-gate",
         "Run CI / matrix-plan",
@@ -1036,6 +1037,7 @@ fn pr_2114_exact_rollup_and_veil_spec_checks_skip_rules() {
       ("check-loom", "Run CI / check-loom", "Main PR CI"),
       ("check-lints", "Run CI / check-lints", "Main PR CI"),
       ("check-tools", "Run CI / check-tools", "Main PR CI"),
+      ("check-tools-gate", "Run CI / check-tools-gate", "Main PR CI"),
       ("mg-pre", "Run CI / merge-group-preflight", "Main PR CI"),
       ("mg-tests", "Run CI / merge-group-tests", "Main PR CI"),
       ("mg-tests-gate", "Run CI / merge-group-tests-gate", "Main PR CI"),
@@ -1325,22 +1327,24 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
   });
   assert!(two_shards, "a Ready code PR with a run from before the split releases its slot");
   // The same holds for the shards of check-tools next to the unexpanded check of the Draft skip.
-  for (shards, green) in [
-    (["SUCCESS", "SUCCESS"], true),
-    (["SUCCESS", "FAILURE"], false),
-    (["FAILURE", "SUCCESS"], false),
-    (["SUCCESS", "CANCELLED"], false),
+  for (shards, gate, green) in [
+    (["SUCCESS", "SUCCESS"], "SUCCESS", true),
+    (["SUCCESS", "SUCCESS"], "FAILURE", false),
+    (["SUCCESS", "FAILURE"], "SKIPPED", false),
+    (["FAILURE", "SUCCESS"], "SKIPPED", false),
+    (["SUCCESS", "CANCELLED"], "SKIPPED", false),
   ] {
     let released = ready_pr_releases_slot(|s| {
       insert_check(s, "Run CI / check-tools", "SKIPPED");
       for (shard, conclusion) in ["Run CI / check-tools (1)", "Run CI / check-tools (2)"].into_iter().zip(shards) {
         insert_check(s, shard, conclusion);
       }
+      insert_check(s, "Run CI / check-tools-gate", gate);
       for shard in ITF_SHARDS {
         insert_check(s, shard, "SUCCESS");
       }
     });
-    assert_eq!(released, green, "Ready code PR with check-tools shards {shards:?}");
+    assert_eq!(released, green, "Ready code PR with check-tools shards {shards:?} and gate {gate}");
   }
   // A Ready run that skips the job itself leaves the same check. Fraktor CI Gate fails then, and
   // that keeps the slot.

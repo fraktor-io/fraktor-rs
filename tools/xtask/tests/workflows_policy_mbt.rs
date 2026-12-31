@@ -13,7 +13,7 @@ use std::{
 };
 
 use serde_json::{json, Value};
-use workflows_domain::{contract::pinned_files, LINTS, TESTS, TOOLS_SHARDS};
+use workflows_domain::{contract::pinned_files, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
@@ -62,6 +62,9 @@ fn cli(root: &Path) -> Command {
   command
 }
 
+/// A plan of `check-tools` with two shards, and the steps of each.
+const TOOLS_OWNERS: &str = r#"{"Crates":2,"Domains":2,"Draft":2,"Shards":2,"SynTests":2,"Workflow":1}"#;
+
 fn producer(root: &Path, lane: &str) -> String {
   let dest = root.join(format!("receipt-{lane}.out"));
   fs::write(&dest, "").unwrap();
@@ -69,15 +72,15 @@ fn producer(root: &Path, lane: &str) -> String {
   let ids = match lane {
     | "tests" => TESTS,
     | "lints" => LINTS,
-    | "tools-1" => TOOLS_SHARDS[0],
-    | "tools-2" => TOOLS_SHARDS[1],
+    | "tools-1" => &["Workflow", "Replays"],
+    | "tools-2" => &["Draft", "Crates", "Domains", "Shards", "SynTests", "Replays"],
     | other => panic!("unknown lane {other}"),
   };
   for id in ids {
     outcomes[*id] = json!({"outcome":"success"});
   }
   let mut cmd = cli(root);
-  cmd.args(["--receipt", lane]).env("GITHUB_OUTPUT", &dest);
+  cmd.args(["--receipt", lane]).env("GITHUB_OUTPUT", &dest).env("CHECK_TOOLS_OWNERS", TOOLS_OWNERS);
   let refused = cmd.env("CHECK_STEPS", "{}").output().unwrap();
   let first = ids[0];
   assert_eq!(
@@ -341,6 +344,8 @@ fn replay(root: &Path, case: &str) -> bool {
         "check-tests": {"result":"success","outputs":{"receipt":tests}},
         "check-lints": {"result":"success","outputs":{"receipt":lints}},
         "check-tools": {"result":"success","outputs":{"receipt-1":tools[0],"receipt-2":tools[1]}},
+        "check-tools-gate": {"result":"success"},
+        "matrix-plan": {"outputs":{"check-tools-shard-count":"2","check-tools-owners":TOOLS_OWNERS}},
         "pr-ci-jobs": {"outputs":{"run-check-tools":"true"}}
       });
       match case {

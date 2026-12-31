@@ -9,11 +9,30 @@ use super::{quint_job::exact_single_command, structural::no_step_continues_on_er
 const PLAN_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- matrix-plan --github-output \"$GITHUB_OUTPUT\"";
 
 /// The jobs with a planned matrix, each with its repository variable.
-const PLANNED: [(&str, &str); 2] =
-  [("check-tests-workspace", "CHECK_TESTS_WORKSPACE_SHARDS"), ("itf-mbt", "ITF_MBT_SHARDS")];
+const PLANNED: [(&str, &str); 3] = [
+  ("check-tests-workspace", "CHECK_TESTS_WORKSPACE_SHARDS"),
+  ("check-tools", "CHECK_TOOLS_SHARDS"),
+  ("itf-mbt", "ITF_MBT_SHARDS"),
+];
 
-/// The result of all shards of `job`, for the jobs behind them.
-pub(super) fn count(job: &str) -> String {
+/// The output with the shard of each step of `check-tools`, whose steps read it.
+const OWNERS: &str = "check-tools-owners";
+
+/// What the matrix adds to the condition of its job.
+const HAS_PLAN: &str = " && needs.matrix-plan.result == 'success' }}";
+
+/// Whether the condition of a job is `condition` and a plan.
+pub(super) fn needs_plan(job: &Value, condition: &str) -> bool {
+  job["if"].as_str().and_then(|text| text.strip_suffix(HAS_PLAN)) == condition.strip_suffix(" }}")
+}
+
+/// The matrix of `job`, which takes its shards from the plan.
+pub(crate) fn matrix(job: &str) -> Value {
+  json!({ "shard": shards(job).replace("${{ ", "${{ fromJSON(").replace(" }}", ") }}") })
+}
+
+/// The number of shards of `job`.
+pub(crate) fn count(job: &str) -> String {
   format!("${{{{ needs.matrix-plan.outputs.{job}-shard-count }}}}")
 }
 
@@ -42,7 +61,7 @@ pub(super) fn planned_matrices(ci: &Value) -> Check {
 }
 
 fn plans_every_matrix(plan: &Value) -> bool {
-  let mut outputs = json!({});
+  let mut outputs = json!({ OWNERS: format!("${{{{ steps.plan.outputs.{OWNERS} }}}}") });
   let mut env = json!({});
   for (name, variable) in PLANNED {
     for output in [format!("{name}-shard-count"), format!("{name}-shards-json")] {
@@ -61,10 +80,9 @@ fn plans_every_matrix(plan: &Value) -> bool {
 
 /// Each shard runs, also after another one failed. Without a plan no shard starts.
 fn matrix_is_planned(name: &str, job: &Value) -> bool {
-  let matrix = shards(name).replace("${{ ", "${{ fromJSON(").replace(" }}", ") }}");
-  job["strategy"] == json!({ "fail-fast": false, "matrix": { "shard": matrix } })
+  job["strategy"] == json!({ "fail-fast": false, "matrix": matrix(name) })
     && job["needs"].as_array().is_some_and(|needs| needs.contains(&json!("matrix-plan")))
-    && job["if"].as_str().is_some_and(|condition| condition.ends_with(" && needs.matrix-plan.result == 'success' }}"))
+    && job["if"].as_str().is_some_and(|condition| condition.ends_with(HAS_PLAN))
 }
 
 fn gate_joins(name: &str, gate: &Value) -> bool {

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The shard of each suite. The table of the suites gives the shard of `quint`, and the weights of
 //! the crate groups give the shard of `itf-mbt`.
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+  collections::BTreeMap,
+  fs,
+  path::{Path, PathBuf},
+};
 
 use check_domain::{
   matrix_plan::{assign, Item, MatrixSize},
@@ -49,8 +53,20 @@ pub(crate) fn items(root: &Path) -> Result<Vec<Item>, String> {
 
 /// How many replays of the job `quint` each group has in `mbt-replays/`.
 fn registered(root: &Path) -> Result<BTreeMap<Group, u64>, String> {
-  let directory = root.join("mbt-replays");
   let mut count = BTreeMap::new();
+  for (path, row) in registered_rows(root, JOB)? {
+    let unit = row["package"].as_str().or(row["manifest"].as_str()).unwrap_or_default();
+    let suite = SUITES.iter().find(|suite| suite.unit() == unit);
+    let suite = suite.ok_or_else(|| format!("{}: no suite of replay-pool tests `{unit}`", path.display()))?;
+    *count.entry(suite.group).or_default() += 1;
+  }
+  Ok(count)
+}
+
+/// The registrations in `mbt-replays/` of the replays that `job` runs, each with its file.
+pub(crate) fn registered_rows(root: &Path, job: &str) -> Result<Vec<(PathBuf, Value)>, String> {
+  let directory = root.join("mbt-replays");
+  let mut rows = Vec::new();
   for file in fs::read_dir(&directory).map_err(|error| format!("read {}: {error}", directory.display()))? {
     let path = file.map_err(|error| format!("read {}: {error}", directory.display()))?.path();
     if path.extension().is_none_or(|extension| extension != "json") {
@@ -58,15 +74,11 @@ fn registered(root: &Path) -> Result<BTreeMap<Group, u64>, String> {
     }
     let text = fs::read(&path).map_err(|error| format!("read {}: {error}", path.display()))?;
     let row: Value = serde_json::from_slice(&text).map_err(|error| format!("parse {}: {error}", path.display()))?;
-    if row["job"] != JOB {
-      continue;
+    if row["job"] == job {
+      rows.push((path, row));
     }
-    let unit = row["package"].as_str().or(row["manifest"].as_str()).unwrap_or_default();
-    let suite = SUITES.iter().find(|suite| suite.unit() == unit);
-    let suite = suite.ok_or_else(|| format!("{}: no suite of replay-pool tests `{unit}`", path.display()))?;
-    *count.entry(suite.group).or_default() += 1;
   }
-  Ok(count)
+  Ok(rows)
 }
 
 /// One shard, with what decides which suites it runs.

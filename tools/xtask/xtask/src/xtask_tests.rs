@@ -49,11 +49,13 @@ use std::{
   process::Command,
 };
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use workflows_domain::{
-  contract::{TOOLS_SHARD_IF, XTASK_TESTS_ELSEWHERE},
+  contract::{TOOLS_STEP_IF, XTASK_TESTS_ELSEWHERE},
   counts_manifest, xtask_test_run, ManifestPlace, XtaskTestRun, XtaskTestTarget,
 };
+
+use crate::check_workflows::planned_matrix;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -373,12 +375,13 @@ fn read_step_with_if(step: &Value, allowed_ifs: &[&str]) -> Option<Vec<ScriptCom
   Some(commands)
 }
 
-/// The conditions under which a step of the job still counts. Each shard condition holds in one job
-/// of exactly this matrix, so its step runs once; under any other matrix the step counts as unread.
+/// The conditions under which a step of the job still counts. The plan gives each step of
+/// `check-tools` one shard of exactly this matrix, so the step runs once; under any other matrix it
+/// counts as unread.
 fn allowed_ifs(job_name: &str, job: &Value) -> &'static [&'static str] {
   match job_name {
     | "kernel-no-std" => &[KERNEL_NO_STD_STEP_IF],
-    | "check-tools" if job["strategy"]["matrix"] == json!({ "shard": [1, 2] }) => &TOOLS_SHARD_IF,
+    | "check-tools" if job["strategy"]["matrix"] == planned_matrix("check-tools") => &TOOLS_STEP_IF,
     | _ => &[],
   }
 }

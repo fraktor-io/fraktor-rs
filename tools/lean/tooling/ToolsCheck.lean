@@ -91,6 +91,25 @@ theorem gate_pass_iff (tests lints tools : JobOutcome) (tools_required : Bool) :
   cases tests <;> cases lints <;> cases tools_required <;> cases tools <;>
     simp [check_gate_verdict]
 
+/-- `joinedOf` in `tools/xtask/specs/boundary/check_tools_receipts_boundary.qnt`: a matrix that ended
+well while its gate did not is a failure, and any other result of the matrix stays as it is. -/
+theorem joined_outcome_spec (outcome gate : JobOutcome) :
+    (outcome = .Success → gate ≠ .Success → joined_outcome outcome gate = ok .Failure) ∧
+    (outcome ≠ .Success ∨ gate = .Success → joined_outcome outcome gate = ok outcome) := by
+  cases outcome <;> cases gate <;> simp [joined_outcome]
+
+/-- `acceptedIsWhole` in `tools/xtask/specs/boundary/check_tools_receipts_boundary.qnt`, for the
+results that `check` reads: `check-tools` passes only when its matrix and its gate succeeded, or
+when the diff did not select it and the matrix was skipped. -/
+theorem joined_gate_pass_iff (tests lints outcome gate : JobOutcome) (tools_required : Bool) :
+    (do let tools ← joined_outcome outcome gate
+        check_gate_verdict tests lints tools_required tools) = ok .Pass ↔
+      tests = .Success ∧
+      lints = .Success ∧
+      ((outcome = .Success ∧ gate = .Success) ∨ (tools_required = false ∧ outcome = .Skipped)) := by
+  cases tests <;> cases lints <;> cases tools_required <;> cases outcome <;> cases gate <;>
+    simp [joined_outcome, check_gate_verdict]
+
 /-! ## Selection of `quint-pr-checks` (#2879)
 
 The statements below translate `tools/xtask/specs/quint_pr_checks.qnt`. Each names the definition or

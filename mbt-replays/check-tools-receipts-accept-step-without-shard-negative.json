@@ -1,0 +1,17 @@
+{
+  "spec": "tools/xtask/specs/boundary/check_tools_receipts_boundary.qnt",
+  "source": "tools/xtask/tests/check_tools_receipts_mbt.rs",
+  "layer": "domain",
+  "target_crate": "tools-check-domain",
+  "target_files": [
+    "tools/xtask/tools-check-domain/src/lib.rs",
+    "tools/xtask/xtask/src/check_workflows/check_tools.rs"
+  ],
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "check_tools_receipts_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "test": "accept_step_without_a_shard_diverges",
+  "role": "negative"
+}

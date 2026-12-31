@@ -4,14 +4,14 @@ use std::collections::BTreeSet;
 
 use serde_json::{json, Map, Value};
 use workflows_domain::{
-  contract::{LIGHT_RUNNER, TOOLS_SHARD_IF},
+  contract::{FIRST_SHARD_IF, LIGHT_RUNNER},
   job_with_continue_on_error, Job, LINTS, SELECT, TESTS,
 };
 use xtask_domain::audit::{CONDITION_ONE_STEP, EMBEDDED_LINK_STEP, EXECUTION_HOST_LINUX_STEP, KERNEL_NO_STD_STEP};
 
 use super::{
   cargo_jobs::{has_inline_cargo_jobs_override, job_uses_cargo_build_jobs},
-  Check,
+  matrix_plan, Check,
 };
 
 pub(super) fn check_ci_job_continue_on_error(jobs: &Map<String, Value>) -> Check {
@@ -94,7 +94,7 @@ const FEATURE_TESTS: [(&str, &str, &str); 3] = [
 /// Shard 1 runs every feature test after its part of the workspace tests and then uploads the
 /// selection lists. Each step equals the reviewed mapping, so no extra key can hide a failure.
 fn feature_tests_on_shard_1(steps: &[Value], shard_idx: Option<usize>) -> bool {
-  let shard_1 = TOOLS_SHARD_IF[0];
+  let shard_1 = FIRST_SHARD_IF;
   let mut previous = shard_idx;
   for (id, name, run) in FEATURE_TESTS {
     let at = steps.iter().position(|step| *step == json!({"id": id, "name": name, "if": shard_1, "run": run}));
@@ -468,9 +468,7 @@ const RUN_WORKSPACE_SHARD: &str =
    \"${{ matrix.shard }}/${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}\" --shard-report \
    \"$RUNNER_TEMP/shard-${{ matrix.shard }}.json\" --shard-inventory \"$RUNNER_TEMP/cargo-inventory-${{ matrix.shard }}.json\"";
 
-/// What a planned matrix adds to the condition of its job. `matrix_plan` checks the matrix itself.
-const PLANNED: &str = " && needs.matrix-plan.result == 'success' }}";
-
+/// `matrix_plan` checks the matrix itself.
 pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
   let shard_idx = steps.iter().position(|step| step.get("if").is_none() && step["run"] == RUN_WORKSPACE_SHARD);
@@ -487,7 +485,7 @@ pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
         })
   });
   job["needs"] == json!(["pr-ci-jobs", "schedule-gate", "matrix-plan"])
-    && job["if"].as_str().and_then(|condition| condition.strip_suffix(PLANNED)) == SELECT.strip_suffix(" }}")
+    && matrix_plan::needs_plan(job, SELECT)
     && job["permissions"] == json!({"contents":"read"})
     && no_step_continues_on_error(job)
     && matches!((shard_idx, upload_idx), (Some(shard), Some(upload)) if shard < upload)

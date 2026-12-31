@@ -85,8 +85,24 @@ def should_run_check_tools (input : CheckToolsInput) : Result Bool := do
   | EventKind.WorkflowDispatch => ok true
   | EventKind.Other => ok true
 
+/-- [tools_check_domain::joined_outcome]:
+    Source: 'tools-check-domain/src/lib.rs', lines 142:0-148:1
+    Visibility: public -/
+def joined_outcome
+  (matrix : JobOutcome) (gate : JobOutcome) : Result JobOutcome := do
+  match matrix with
+  | JobOutcome.Success =>
+    match gate with
+    | JobOutcome.Success => ok JobOutcome.Success
+    | JobOutcome.Failure => ok JobOutcome.Failure
+    | JobOutcome.Cancelled => ok JobOutcome.Failure
+    | JobOutcome.Skipped => ok JobOutcome.Failure
+  | JobOutcome.Failure => ok JobOutcome.Failure
+  | JobOutcome.Cancelled => ok JobOutcome.Cancelled
+  | JobOutcome.Skipped => ok JobOutcome.Skipped
+
 /-- [tools_check_domain::check_gate_verdict]:
-    Source: 'tools-check-domain/src/lib.rs', lines 142:0-160:1
+    Source: 'tools-check-domain/src/lib.rs', lines 153:0-171:1
     Visibility: public -/
 def check_gate_verdict
   (tests : JobOutcome) (lints : JobOutcome) (tools_required : Bool)
@@ -129,7 +145,7 @@ def check_gate_verdict
   else ok GateVerdict.Fail
 
 /-- [tools_check_domain::path_requires_quint_pr_checks]:
-    Source: 'tools-check-domain/src/lib.rs', lines 298:0-310:1
+    Source: 'tools-check-domain/src/lib.rs', lines 309:0-321:1
     Visibility: public -/
 def path_requires_quint_pr_checks (kind : QuintPrPathKind) : Result Bool := do
   match kind with
@@ -144,7 +160,7 @@ def path_requires_quint_pr_checks (kind : QuintPrPathKind) : Result Bool := do
   | QuintPrPathKind.Other => ok false
 
 /-- [tools_check_domain::combine_quint_pr_path]:
-    Source: 'tools-check-domain/src/lib.rs', lines 313:0-325:1
+    Source: 'tools-check-domain/src/lib.rs', lines 324:0-336:1
     Visibility: public -/
 def combine_quint_pr_path
   (state : QuintPrDiffState) (kind : QuintPrPathKind) :
@@ -165,7 +181,7 @@ def combine_quint_pr_path
   | QuintPrDiffState.HasQuintCheckPath => ok QuintPrDiffState.HasQuintCheckPath
 
 /-- [tools_check_domain::should_run_quint_pr_checks]:
-    Source: 'tools-check-domain/src/lib.rs', lines 328:0-341:1
+    Source: 'tools-check-domain/src/lib.rs', lines 339:0-352:1
     Visibility: public -/
 def should_run_quint_pr_checks (input : QuintPrChecksInput) : Result Bool := do
   match input.event with

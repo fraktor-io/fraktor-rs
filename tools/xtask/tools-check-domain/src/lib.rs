@@ -136,6 +136,17 @@ pub fn should_run_check_tools(input: CheckToolsInput) -> bool {
   }
 }
 
+/// The outcome of `check-tools` for the gate, from that of its matrix and of the job that compares
+/// the shards with the plan. Shards that all ended well count only when that job agrees, so a
+/// matrix that lost a shard is a failure and never a skipped job.
+pub fn joined_outcome(matrix: JobOutcome, gate: JobOutcome) -> JobOutcome {
+  match (matrix, gate) {
+    | (JobOutcome::Success, JobOutcome::Success) => JobOutcome::Success,
+    | (JobOutcome::Success, _) => JobOutcome::Failure,
+    | (other, _) => other,
+  }
+}
+
 /// Gate soundness: when `tools_required` is true, `check-tools` must succeed (a skipped or failed
 /// `check-tools` never passes). When `tools_required` is false, `check-tools` may be skipped or
 /// succeed, but a failed or cancelled `check-tools` still fails the gate.

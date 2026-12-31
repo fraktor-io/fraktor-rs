@@ -5,12 +5,15 @@
 //! items give it. `check_domain::matrix_plan` decides, and the shards of `itf-mbt` compute the same
 //! assignment from the same committed data. `merge_group_split` assigns the test executables of
 //! `check-tests-workspace`, because Cargo selects a test target by its name in every package.
-use std::{env, error::Error, fs, io::Write, path::Path};
+use std::{collections::BTreeMap, env, error::Error, fs, io::Write, path::Path};
 
-use check_domain::matrix_plan::{size, Item, MatrixSize, Setting, BUDGET};
+use check_domain::matrix_plan::{assign, size, Item, MatrixSize, Setting, BUDGET};
+use serde_json::json;
+use workflows_domain::contract::TOOLS_STEPS;
 
 use crate::replay_pool;
 
+mod tool_tests;
 mod workspace_tests;
 
 #[cfg(test)]
@@ -22,15 +25,25 @@ struct Matrix {
   job:      &'static str,
   variable: &'static str,
   items:    fn(&Path) -> Result<Vec<Item>, String>,
+  /// The names of the items when the workflow has to know the shard of each. Empty when the shards
+  /// compute what they run.
+  owned:    &'static [&'static str],
 }
 
-const MATRICES: [Matrix; 2] = [
+const MATRICES: [Matrix; 3] = [
   Matrix {
     job:      "check-tests-workspace",
     variable: "CHECK_TESTS_WORKSPACE_SHARDS",
     items:    workspace_tests::items,
+    owned:    &[],
   },
-  Matrix { job: "itf-mbt", variable: "ITF_MBT_SHARDS", items: replay_pool::items },
+  Matrix {
+    job:      "check-tools",
+    variable: "CHECK_TOOLS_SHARDS",
+    items:    tool_tests::items,
+    owned:    &TOOLS_STEPS,
+  },
+  Matrix { job: "itf-mbt", variable: "ITF_MBT_SHARDS", items: replay_pool::items, owned: &[] },
 ];
 
 pub fn execute(args: &[String]) -> Result<(), Box<dyn Error>> {
@@ -49,11 +62,17 @@ pub fn execute(args: &[String]) -> Result<(), Box<dyn Error>> {
 /// when one variable is refused.
 fn outputs(root: &Path, variable: impl Fn(&str) -> String) -> Result<String, String> {
   let mut lines = String::new();
-  for Matrix { job, variable: name, items } in &MATRICES {
+  for Matrix { job, variable: name, items, owned } in &MATRICES {
     let setting = setting(name, &variable(name))?;
-    let size = size(setting, &items(root)?, BUDGET).ok_or_else(|| refused(name, &variable(name)))?;
+    let mut items = items(root)?;
+    let size = size(setting, &items, BUDGET).ok_or_else(|| refused(name, &variable(name)))?;
     let shards: Vec<_> = (1..=size.number()).map(|shard| shard.to_string()).collect();
     lines += &format!("{job}-shard-count={}\n{job}-shards-json=[{}]\n", size.number(), shards.join(","));
+    if !owned.is_empty() {
+      assign(&mut items, size);
+      let owners: BTreeMap<_, _> = owned.iter().zip(&items).map(|(name, item)| (name, item.shard)).collect();
+      lines += &format!("{job}-owners={}\n", json!(owners));
+    }
   }
   Ok(lines)
 }
