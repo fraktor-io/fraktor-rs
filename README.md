@@ -21,7 +21,7 @@ English | [日本語](https://github.com/fraktor-io/fraktor-rs/blob/main/README.
 
 See [GitHub Actions](https://github.com/fraktor-io/fraktor-rs/actions) for all workflow runs. Failures of the core scheduled and verification workflows on `main` (CI, Main Smoke, Quint Verify, and Docs deploy) are tracked automatically as GitHub Issues.
 
-> **Development in progress.** Pre-1.0 library crates are published on [crates.io](https://crates.io/search?q=fraktor-) starting with `0.4.0` (cluster domain-only crates and internal testkits keep `publish = false` until their runtime crates are ready). The `*-domain`, `*-port`, and `*-kernel` crates build without `std` (checked against `thumbv7em-none-eabihf` in CI for the actor stack). Cluster, Cluster Sharding, and Distributed Data currently provide their pure `no_std` domain models, with runtime crates planned. See the [Crate status matrix](https://docs.fraktor.io/common/crate-status-matrix/) for current crate-level status.
+> **Development in progress.** Pre-1.0 library crates target [crates.io](https://crates.io/search?q=fraktor-) starting with `0.4.0` (cluster domain-only crates and internal testkits keep `publish = false` until their runtime crates are ready). The `*-domain`, `*-port`, and `*-kernel` crates build without `std` (checked against `thumbv7em-none-eabihf` in CI for the actor stack). Cluster, Cluster Sharding, and Distributed Data currently provide their pure `no_std` domain models, with runtime crates planned. See the [Crate status matrix](https://docs.fraktor.io/common/crate-status-matrix/) for current crate-level status.
 
 ## Highlights
 
@@ -41,12 +41,20 @@ See [GitHub Actions](https://github.com/fraktor-io/fraktor-rs/actions) for all w
 
 ### Install
 
-Add the dependencies to `Cargo.toml` from crates.io (or track `main` via Git at `https://github.com/fraktor-io/fraktor-rs`):
+For the upcoming `0.4.0` crates.io release, add the dependencies to `Cargo.toml`:
 
 ```toml
 [dependencies]
 fraktor-actor-typed = "0.4"
 fraktor-actor-typed-kernel = "0.4"
+```
+
+Until `0.4.0` is published on crates.io (or to track `main` directly), use Git dependencies:
+
+```toml
+[dependencies]
+fraktor-actor-typed = { git = "https://github.com/fraktor-io/fraktor-rs", branch = "main" }
+fraktor-actor-typed-kernel = { git = "https://github.com/fraktor-io/fraktor-rs", branch = "main" }
 ```
 
 ### Run
@@ -134,7 +142,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 ### Run the same guardian on Tokio
 
-Add `fraktor-actor = { version = "0.4", features = ["tokio"] }` and `tokio = { version = "1", features = ["macros", "rt-multi-thread"] }` to `Cargo.toml`, then pass `TokioRuntimeSetup::try_current()?` to `ActorSystem::create_with_setup`:
+Add `fraktor-actor = { version = "0.4", features = ["tokio"] }` (or `{ git = "https://github.com/fraktor-io/fraktor-rs", branch = "main", features = ["tokio"] }` until `0.4.0` is published on crates.io) and `tokio = { version = "1", features = ["macros", "rt-multi-thread"] }` to `Cargo.toml`, then pass `TokioRuntimeSetup::try_current()?` to `ActorSystem::create_with_setup`:
 
 ```rust
 use std::error::Error;
