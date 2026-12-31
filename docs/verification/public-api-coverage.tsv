@@ -3308,6 +3308,7 @@ pub enum fraktor_actor_typed_domain::WorkPullingRoute	work-pulling
 pub enum fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict	typed-stateful-behavior
 pub enum fraktor_actor_typed_domain::behavior::BehaviorTag	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::CanonicalStep	gap-actor-domain
+pub enum fraktor_actor_typed_domain::behavior::InterceptorDecision	typed-interceptor-decision
 pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
@@ -5787,6 +5788,10 @@ pub fn fraktor_actor_port::thread::NoThread::new(cause: Box<dyn Error + Send + S
 pub fn fraktor_actor_port::thread::ThreadFactory::new_thread(&self, task: Box<dyn FnOnce() + Send>) -> NewThread	thread-names
 pub fn fraktor_actor_port::thread::ThreadNumbers::next_number(&self) -> usize	thread-names
 pub fn fraktor_actor_port::thread::ThreadSpawner::spawn(&self, name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread>	thread-names
+pub fn fraktor_actor_typed_domain::behavior::InterceptorDecision::decide_deduplicate(is_unhandled: bool, is_same: bool, is_alive: bool, duplicate_exists: bool) -> Self	typed-interceptor-decision
+pub fn fraktor_actor_typed_domain::behavior::InterceptorDecision::decide_message_routing(accepts_any: bool, type_matches: bool) -> Self	typed-interceptor-decision
+pub fn fraktor_actor_typed_domain::behavior::InterceptorDecision::decide_transform_is_same(self_matcher_id: u64, other_is_transform: bool, other_matcher_id: u64) -> Self	typed-interceptor-decision
+pub fn fraktor_actor_typed_domain::behavior::InterceptorDecision::decide_transform_match(matched: bool) -> Self	typed-interceptor-decision
 pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::declare(&mut self, child: K, parent: K) -> Vec<SubclassRoute<K>>	typed-event-subclass-links
 pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::reaches(&self, from: K, to: K) -> bool	typed-event-subclass-links
 pub fn fraktor_actor_typed_domain::receptionist::Registry::deregister(&mut self, key: &K, actor: &A) -> Option<bool>	typed-receptionist
@@ -10951,6 +10956,15 @@ pub fraktor_actor_typed_domain::behavior::BehaviorTag::Unhandled	gap-actor-domai
 pub fraktor_actor_typed_domain::behavior::CanonicalStep::Expand	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::CanonicalStep::ReturnCurrent	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::CanonicalStep::ReturnSelf	gap-actor-domain
+pub fraktor_actor_typed_domain::behavior::InterceptorDecision::Bypass	typed-interceptor-decision
+pub fraktor_actor_typed_domain::behavior::InterceptorDecision::ForwardTransformed	typed-interceptor-decision
+pub fraktor_actor_typed_domain::behavior::InterceptorDecision::Intercept	typed-interceptor-decision
+pub fraktor_actor_typed_domain::behavior::InterceptorDecision::NotTransform	typed-interceptor-decision
+pub fraktor_actor_typed_domain::behavior::InterceptorDecision::ReturnUnwrapped	typed-interceptor-decision
+pub fraktor_actor_typed_domain::behavior::InterceptorDecision::SameTransform	typed-interceptor-decision
+pub fraktor_actor_typed_domain::behavior::InterceptorDecision::TransformConflict	typed-interceptor-decision
+pub fraktor_actor_typed_domain::behavior::InterceptorDecision::Unhandled	typed-interceptor-decision
+pub fraktor_actor_typed_domain::behavior::InterceptorDecision::WrapNested	typed-interceptor-decision
 pub fraktor_actor_typed_domain::behavior::NextBehaviorStep::Fail	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::NextBehaviorStep::KeepCurrent	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::NextBehaviorStep::Replace	gap-actor-domain

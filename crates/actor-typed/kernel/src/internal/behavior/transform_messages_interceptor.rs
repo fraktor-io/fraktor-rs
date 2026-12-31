@@ -19,13 +19,13 @@
 use core::panic::Location;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_typed_domain::behavior::InterceptorDecision;
 
 use crate::{
   behavior::{
     AnyBehaviorInterceptor, BehaviorInterceptor, Behaviors, MessageTransformer, PartialReceive, ReceiveTarget,
   },
   context::ActorContext,
-  internal::behavior::InterceptorDecision,
 };
 
 /// Transforms incoming messages of type `O` into `I` using a partial

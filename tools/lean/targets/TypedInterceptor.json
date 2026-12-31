@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/actor-typed/kernel/src/internal/behavior/interceptor_decision.rs"
+    "crates/actor-typed/domain/src/behavior/interceptor_decision.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -9,8 +9,8 @@
   ],
   "axioms_file": "product/TypedInterceptor/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor-typed/kernel",
-    "start_from": "crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_message_routing,crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_deduplicate,crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_transform_is_same,crate::internal::behavior::interceptor_decision::InterceptorDecision::decide_transform_match",
+    "crate_dir": "crates/actor-typed/domain",
+    "start_from": "crate::behavior::interceptor_decision::InterceptorDecision::decide_message_routing,crate::behavior::interceptor_decision::InterceptorDecision::decide_deduplicate,crate::behavior::interceptor_decision::InterceptorDecision::decide_transform_is_same,crate::behavior::interceptor_decision::InterceptorDecision::decide_transform_match",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

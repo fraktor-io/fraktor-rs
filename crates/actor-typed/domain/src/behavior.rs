@@ -14,14 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! How a typed actor moves on to the behavior an input returned.
+//! How a typed actor moves on to the behavior an input returned, and what an
+//! interceptor does with that input.
 
 mod actor_ownership_verdict;
 mod behavior_tag;
 mod canonical_step;
+mod interceptor_decision;
 mod next_behavior_step;
 
 pub use actor_ownership_verdict::ActorOwnershipVerdict;
 pub use behavior_tag::BehaviorTag;
 pub use canonical_step::CanonicalStep;
+pub use interceptor_decision::InterceptorDecision;
 pub use next_behavior_step::NextBehaviorStep;
