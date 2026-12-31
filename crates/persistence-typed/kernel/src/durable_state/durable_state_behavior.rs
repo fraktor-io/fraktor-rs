@@ -19,7 +19,7 @@
 use alloc::{string::String, sync::Arc};
 use core::num::NonZeroU64;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
 use fraktor_actor_typed_kernel::{
   behavior::{BackoffSupervisorStrategy, Behavior, Behaviors},
   context::ActorContext,
@@ -31,7 +31,7 @@ use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
 use super::{effect_runner::run_effect, Effect, ReplyEffect};
 use crate::{
   behavior::UserStash,
-  internal::NoOpSnapshotAdapter,
+  internal::{NoOpSnapshotAdapter, UserValue},
   state::{StateEffectorSignal, StateSourcedEffector, StateSourcedEffectorConfig},
   SnapshotAdapter,
 };
@@ -84,8 +84,10 @@ where
   where
     S: Clone + Sync,
   {
+    // It comes before the check of the ID, whose panic would drop the handler.
+    let handler = Self::handler(move |state, command, _| handler(state, command));
     let config = StateSourcedEffectorConfig::new(persistence_id, move || empty.clone(), NoOpSnapshotAdapter);
-    Self::from_config(config, move |state, command, _| handler(state, command))
+    Self { config, handler }
   }
 
   /// The same with a handler that has to decide about the reply to each command.
@@ -120,7 +122,15 @@ where
     config: StateSourcedEffectorConfig<S>,
     handler: impl Fn(&S, &M, &StateSourcedEffector<S, M>) -> R + Send + Sync + 'static,
   ) -> Self {
-    Self { config, handler: Arc::new(move |state, command, effector| handler(state, command, effector).into()) }
+    Self { config, handler: Self::handler(handler) }
+  }
+
+  /// Keeps `handler` in a form whose drop keeps a panic inside, whoever holds it last.
+  fn handler<R: Into<Effect<S>>>(
+    handler: impl Fn(&S, &M, &StateSourcedEffector<S, M>) -> R + Send + Sync + 'static,
+  ) -> Arc<Handler<M, S>> {
+    let handler = UserValue::new(handler);
+    Arc::new(move |state, command, effector| handler(state, command, effector).into())
   }
 
   /// Returns the ID under which the store keeps the state.
@@ -143,7 +153,7 @@ where
     mut self,
     handler: impl Fn(&S, &StateEffectorSignal, u64) -> Result<bool, ActorError> + Send + Sync + 'static,
   ) -> Self {
-    self.config.signal_handler = Some(Arc::new(handler));
+    self.config.signal_handler = DropOneByOne(Some(Arc::new(handler)));
     self
   }
 
@@ -169,7 +179,7 @@ where
 
   /// Sets what the store gets in place of the state.
   pub fn snapshot_adapter(mut self, adapter: impl SnapshotAdapter<S>) -> Self {
-    self.config.snapshot_adapter = Arc::new(adapter);
+    self.config.snapshot_adapter = UserValue::new(Arc::new(adapter));
     self
   }
 

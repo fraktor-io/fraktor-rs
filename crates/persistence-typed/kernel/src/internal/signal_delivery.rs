@@ -67,7 +67,7 @@ fn deliver_with_state<S, E, M: 'static>(
   signal: &EffectorSignal,
   catch_and_log: bool,
 ) -> Result<bool, ActorError> {
-  let Some(handler) = &cell.setup.config.signal_handler else {
+  let Some(handler) = &*cell.setup.config.signal_handler else {
     return Ok(log_default_persistence_signal(ctx, signal));
   };
   let mut result = Ok(false);

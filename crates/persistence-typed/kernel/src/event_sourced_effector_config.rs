@@ -12,7 +12,7 @@
 use alloc::{string::String, sync::Arc, vec::Vec};
 use core::num::NonZeroU64;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
 use fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy;
 use fraktor_persistence_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::PersistencePluginId;
@@ -20,7 +20,11 @@ use fraktor_persistence_typed_domain::{
   effector::TypedStashOverflowStrategy, event_sourcing::RetentionCriteria, identity::PersistenceId,
 };
 
-use crate::{internal::NoOpSnapshotAdapter, signal::EffectorSignal, EventAdapter, PersistenceConfig, SnapshotAdapter};
+use crate::{
+  internal::{NoOpSnapshotAdapter, UserValue},
+  signal::EffectorSignal,
+  EventAdapter, PersistenceConfig, SnapshotAdapter,
+};
 
 type InitialState<S> = Arc<dyn Fn() -> S + Send + Sync>;
 type ApplyEvent<S, E> = Arc<dyn Fn(S, &E, u64) -> S + Send + Sync>;
@@ -33,20 +37,22 @@ type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 /// events `E`. The state is `Clone` and `Sync`, because the aggregate keeps the state before a write
 /// next to the one after it; put a large state into an `Arc`.
 ///
+/// The last owner drops each closure and each adapter by itself, and keeps a panic of the drop inside.
+///
 /// Connects directly to the shared `/system` journal, snapshot store, and `/system/recoveryPermitter`
 /// actors registered in [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup).
 pub struct EventSourcedEffectorConfig<S, E> {
   pub(crate) persistence: PersistenceConfig,
   pub(crate) writer_id: String,
-  pub(crate) initial_state: InitialState<S>,
-  pub(crate) apply_event: ApplyEvent<S, E>,
-  pub(crate) adapter: Arc<dyn EventAdapter<E>>,
-  pub(crate) snapshot_adapter: Arc<dyn SnapshotAdapter<S>>,
-  pub(crate) tagger: Tagger<S, E>,
-  pub(crate) snapshot_when: SnapshotWhen<S, E>,
+  pub(crate) initial_state: UserValue<InitialState<S>>,
+  pub(crate) apply_event: UserValue<ApplyEvent<S, E>>,
+  pub(crate) adapter: UserValue<Arc<dyn EventAdapter<E>>>,
+  pub(crate) snapshot_adapter: UserValue<Arc<dyn SnapshotAdapter<S>>>,
+  pub(crate) tagger: UserValue<Tagger<S, E>>,
+  pub(crate) snapshot_when: UserValue<SnapshotWhen<S, E>>,
   pub(crate) on_persist_failure: Option<BackoffSupervisorStrategy>,
-  pub(crate) signal_handler: Option<SignalHandler<S>>,
-  pub(crate) clock: Clock,
+  pub(crate) signal_handler: DropOneByOne<Option<SignalHandler<S>>>,
+  pub(crate) clock: UserValue<Clock>,
 }
 
 impl<S, E> EventSourcedEffectorConfig<S, E>
@@ -93,6 +99,10 @@ where
     apply_event: impl Fn(S, &E, u64) -> S + Send + Sync + 'static,
     adapter: impl EventAdapter<E>,
   ) -> Self {
+    // They come before the check of the ID, whose panic would drop them.
+    let initial_state: UserValue<InitialState<S>> = UserValue::new(Arc::new(initial_state));
+    let apply_event: UserValue<ApplyEvent<S, E>> = UserValue::new(Arc::new(apply_event));
+    let adapter: UserValue<Arc<dyn EventAdapter<E>>> = UserValue::new(Arc::new(adapter));
     let Ok(persistence_id) = PersistenceId::of_unique_id(persistence_id) else {
       panic!("persistenceId must not be empty");
     };
@@ -101,15 +111,15 @@ where
     Self {
       persistence,
       writer_id: persistence_id,
-      initial_state: Arc::new(initial_state),
-      apply_event: Arc::new(apply_event),
-      adapter: Arc::new(adapter),
-      snapshot_adapter: Arc::new(NoOpSnapshotAdapter),
-      tagger: Arc::new(|_, _| Vec::new()),
-      snapshot_when: Arc::new(|_, _, _| false),
+      initial_state,
+      apply_event,
+      adapter,
+      snapshot_adapter: UserValue::new(Arc::new(NoOpSnapshotAdapter)),
+      tagger: UserValue::new(Arc::new(|_, _| Vec::new())),
+      snapshot_when: UserValue::new(Arc::new(|_, _, _| false)),
       on_persist_failure: None,
-      signal_handler: None,
-      clock: Arc::new(|| 0),
+      signal_handler: DropOneByOne(None),
+      clock: UserValue::new(Arc::new(|| 0)),
     }
   }
 
@@ -161,7 +171,7 @@ where
   /// type needs a serializer (`NoOpSnapshotAdapter.scala:24-26`).
   #[must_use]
   pub fn with_snapshot_adapter(mut self, adapter: impl SnapshotAdapter<S>) -> Self {
-    self.snapshot_adapter = Arc::new(adapter);
+    self.snapshot_adapter = UserValue::new(Arc::new(adapter));
     self
   }
 
@@ -169,7 +179,7 @@ where
   /// (`EventSourcedBehavior.snapshotWhen`, `BehaviorSetup.scala:189-200`).
   #[must_use]
   pub fn with_snapshot_when(mut self, predicate: impl Fn(&S, &E, u64) -> bool + Send + Sync + 'static) -> Self {
-    self.snapshot_when = Arc::new(predicate);
+    self.snapshot_when = UserValue::new(Arc::new(predicate));
     self
   }
 
@@ -183,7 +193,7 @@ where
   /// Configures an event tagger independent of state (`EventSourcedBehavior.withTagger`).
   #[must_use]
   pub fn with_tagger(mut self, tagger: impl Fn(&E) -> Vec<String> + Send + Sync + 'static) -> Self {
-    self.tagger = Arc::new(move |_, event| tagger(event));
+    self.tagger = UserValue::new(Arc::new(move |_, event| tagger(event)));
     self
   }
 
@@ -191,7 +201,7 @@ where
   /// (`EventSourcedBehavior.withTaggerForState`, `Running.scala:679`).
   #[must_use]
   pub fn with_tagger_for_state(mut self, tagger: impl Fn(&S, &E) -> Vec<String> + Send + Sync + 'static) -> Self {
-    self.tagger = Arc::new(tagger);
+    self.tagger = UserValue::new(Arc::new(tagger));
     self
   }
 
@@ -226,7 +236,7 @@ where
     mut self,
     handler: impl Fn(&S, &EffectorSignal) -> Result<bool, ActorError> + Send + Sync + 'static,
   ) -> Self {
-    self.signal_handler = Some(Arc::new(move |state, signal, _| handler(state, signal)));
+    self.signal_handler = DropOneByOne(Some(Arc::new(move |state, signal, _| handler(state, signal))));
     self
   }
 
@@ -236,7 +246,7 @@ where
   /// snapshots with its own wall clock (`SnapshotStore.scala:65-70`).
   #[must_use]
   pub fn with_clock(mut self, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
-    self.clock = Arc::new(clock);
+    self.clock = UserValue::new(Arc::new(clock));
     self
   }
 }

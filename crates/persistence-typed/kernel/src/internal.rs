@@ -26,6 +26,7 @@ mod signal_delivery;
 mod signal_guard;
 mod snapshot_after_persist;
 mod stash_overflow;
+mod user_value;
 mod writer_identity;
 
 pub(crate) use behavior_setup::BehaviorSetup;
@@ -50,4 +51,5 @@ pub(crate) use signal_delivery::{deliver_config_signal, deliver_config_signal_lo
 pub(crate) use signal_guard::SignalGuard;
 pub(crate) use snapshot_after_persist::SnapshotAfterPersist;
 pub(crate) use stash_overflow::{drop_input, handle_typed_stash_overflow};
+pub(crate) use user_value::UserValue;
 pub(crate) use writer_identity::WriterIdentity;

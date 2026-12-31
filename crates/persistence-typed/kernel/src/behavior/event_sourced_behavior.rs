@@ -18,7 +18,7 @@
 
 use alloc::{string::String, sync::Arc, vec::Vec};
 use core::num::NonZeroU64;
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
 use fraktor_actor_typed_kernel::{
   behavior::{BackoffSupervisorStrategy, Behavior, Behaviors, SupervisorStrategy},
   context::ActorContext,
@@ -29,8 +29,8 @@ use fraktor_persistence_typed_domain::{effector::StashOverflowStrategy, event_so
 
 use super::{effect_runner::dispatch, identity_adapter::IdentityAdapter, user_stash::UserStash, Effect, ReplyEffect};
 use crate::{
-  signal::EffectorSignal, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig, JournalFailureError,
-  SnapshotAdapter,
+  internal::UserValue, signal::EffectorSignal, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig,
+  JournalFailureError, SnapshotAdapter,
 };
 
 type Handler<M, E, S> = dyn Fn(&S, &M, &EventSourcedEffector<S, E, M>) -> Effect<E, S> + Send + Sync;
@@ -62,8 +62,10 @@ where
   where
     E: Clone + Sync,
   {
+    // It comes before the check of the ID, whose panic would drop the handler.
+    let handler = Self::handler(move |s, m, _| command(s, m));
     let config = EventSourcedEffectorConfig::new(id, move || empty.clone(), event, IdentityAdapter);
-    Self::from_config(config, move |s, m, _| command(s, m))
+    Self { config, handler }
   }
 
   /// Require every command to choose a reply, defer it, or stash the command.
@@ -94,8 +96,17 @@ where
     config: EventSourcedEffectorConfig<S, E>,
     command: impl Fn(&S, &M, &EventSourcedEffector<S, E, M>) -> R + Send + Sync + 'static,
   ) -> Self {
-    Self { config, handler: Arc::new(move |s, m, handle| command(s, m, handle).into()) }
+    Self { config, handler: Self::handler(command) }
   }
+
+  /// Keeps `command` in a form whose drop keeps a panic inside, whoever holds it last.
+  fn handler<R: Into<Effect<E, S>>>(
+    command: impl Fn(&S, &M, &EventSourcedEffector<S, E, M>) -> R + Send + Sync + 'static,
+  ) -> Arc<Handler<M, E, S>> {
+    let command = UserValue::new(command);
+    Arc::new(move |s, m, handle| command(s, m, handle).into())
+  }
+
   /// The journal identity shared by writes and recovery.
   #[must_use]
   pub fn persistence_id(&self) -> &str {
@@ -114,7 +125,7 @@ where
 
   /// Set the journal representation.
   pub fn event_adapter(mut self, adapter: impl EventAdapter<E>) -> Self {
-    self.config.adapter = Arc::new(adapter);
+    self.config.adapter = UserValue::new(Arc::new(adapter));
     self
   }
 
@@ -132,7 +143,7 @@ where
     mut self,
     value: impl Fn(&S, &EffectorSignal, Option<u64>) -> Result<bool, ActorError> + Send + Sync + 'static,
   ) -> Self {
-    self.config.signal_handler = Some(Arc::new(value));
+    self.config.signal_handler = DropOneByOne(Some(Arc::new(value)));
     self
   }
   /// Select the journal plugin.

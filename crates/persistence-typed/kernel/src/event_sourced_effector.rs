@@ -34,7 +34,7 @@ use crate::{
   behavior::UserStash,
   internal::{
     apply_and_build_reprs, request_recovery_permit, BehaviorSetup, EffectorCell, EffectorHost, PersistContinuation,
-    PredicateState, SharedStash,
+    PredicateState, SharedStash, UserValue,
   },
   EffectorError, EventSourcedEffectorConfig, JournalFailureError,
 };
@@ -100,7 +100,10 @@ where
   where
     F: Fn(&mut dyn ActorContext<M>, &S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static,
   {
-    let on_recovered = Arc::new(on_recovered);
+    // It drops by itself, like each value of `config`.
+    let on_recovered = UserValue::new(on_recovered);
+    let on_recovered =
+      Arc::new(move |ctx: &mut dyn ActorContext<M>, state: &S, effector: Self| on_recovered(ctx, state, effector));
     Behaviors::setup(move |_: &mut dyn ActorContext<M>| {
       let capacity = config.persistence.stash_capacity.map_or(u64::MAX, NonZeroU64::get);
       let stash = Arc::new(SharedStash::new(capacity).with_user_stash(user_stash.clone()));

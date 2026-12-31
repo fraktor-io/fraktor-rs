@@ -34,7 +34,7 @@ pub(super) fn deliver_signal<S, M: 'static>(
   signal: &StateEffectorSignal,
   catch_and_log: bool,
 ) -> Result<bool, ActorError> {
-  let Some(handler) = &cell.config().signal_handler else {
+  let Some(handler) = &*cell.config().signal_handler else {
     return Ok(false);
   };
   let mut handled = Ok(false);
