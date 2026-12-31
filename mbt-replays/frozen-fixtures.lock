@@ -887,10 +887,6 @@ mbt-replays/typed-context-delegate-resolver-skips-deser-debug-log.json
 mbt-replays/typed-context-delegate-resolver-unhandled-keeps-caller.json
 mbt-replays/typed-context-delegate-resolver-unhandled-skips-event.json
 mbt-replays/typed-context-delegate-resolver.json
-mbt-replays/typed-event-stream-forwarder-adds-outside-mailbox.json
-mbt-replays/typed-event-stream-forwarder-clears-ahead-of-queue.json
-mbt-replays/typed-event-stream-forwarder-delivers-per-topic.json
-mbt-replays/typed-event-stream-forwarder.json
 mbt-replays/typed-extensions-ignores-setup-override.json
 mbt-replays/typed-extensions-retries-failed-creation.json
 mbt-replays/typed-extensions.json

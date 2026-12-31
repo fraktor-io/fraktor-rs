@@ -258,3 +258,17 @@ Feature: Subscribing, delivering, unsubscribing, log control, and suppression in
     Given a test kit that filters converted events by their message
     When events of each level arrive with a message, an empty one, the text null or none
     Then a message is kept, a missing one of an info or a debug event is the text null, and a missing one of a warning without a cause stays missing
+
+  @SCN-ES-042 @EARS-ES-037 @status:reverse-draft
+  Scenario: A typed subscriber receives the events of its class until it unsubscribes
+    Given 1 typed actor is subscribed to AllDeadLetters and to DeadLetter, and another one to DeadLetter alone
+    When a Dropped and a DeadLetter are published, the first actor unsubscribes, and a DeadLetter is published again
+    Then the first actor has received each of the first 2 events exactly 1 time, and the other actor each DeadLetter
+    And the first actor does not receive the last event
+
+  @SCN-ES-043 @EARS-ES-038 @status:reverse-draft
+  Scenario: A typed subscriber receives the event that it was picked for before it unsubscribed
+    Given another thread publishes a dead letter and has picked the typed actor that is subscribed to it
+    When the actor unsubscribes, and may subscribe to another class, before that thread tells it
+    Then the actor receives the event exactly 1 time, as the class that it was subscribed to when it was picked
+    And an actor that subscribes in between does not receive the event

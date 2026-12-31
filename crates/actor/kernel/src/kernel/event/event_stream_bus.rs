@@ -27,7 +27,7 @@ use core::any::Any;
 use core::any::TypeId;
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::event::EventClass;
+use crate::kernel::event::{EventClass, Subscriber};
 use crate::kernel::execution_host::{ignore_unwind, with_quiet_drop};
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -83,8 +83,13 @@ impl EventStreamBus {
   /// Panics with `subscriber is null` when `subscriber` is `None`, as Pekko
   /// throws `IllegalArgumentException` for a null subscriber.
   pub fn subscribe(&self, subscriber: Option<ActorRef>, event_class: EventClass) -> bool {
-    let subscriber = Self::require_subscriber(subscriber);
-    self.state.with(|state| state.subscribe(&subscriber, event_class))
+    self.add(&Subscriber::told(Self::require_subscriber(subscriber)), event_class)
+  }
+
+  /// Subscribes `subscriber` to `event_class`, and answers whether the table
+  /// changed. An actor that the channel has already keeps its first delivery.
+  pub(super) fn add(&self, subscriber: &Subscriber, event_class: EventClass) -> bool {
+    self.state.with(|state| state.subscribe(subscriber, event_class))
   }
 
   /// Returns `subscriber`, or panics as Pekko's `EventStream` throws
@@ -100,14 +105,23 @@ impl EventStreamBus {
   /// every known subclass channel, and the call answers whether the table
   /// changed. Removing a channel the subscriber never held answers `false`.
   pub(crate) fn unsubscribe(&self, subscriber: &ActorRef, event_class: EventClass) -> bool {
-    self.state.with(|state| state.unsubscribe(subscriber, event_class))
+    // The entries outlive the section, so no delivery is dropped under the lock.
+    let (entries, changed) =
+      self.state.with(|state| (state.entries_of(subscriber), state.unsubscribe(subscriber, event_class)));
+    drop(entries);
+    changed
   }
 
   /// Removes every subscription of `subscriber`.
   ///
   /// Mirrors `EventStream.unsubscribe(subscriber)`.
   pub(crate) fn unsubscribe_all(&self, subscriber: &ActorRef) {
-    self.state.with(|state| state.unsubscribe_all(subscriber));
+    let entries = self.state.with(|state| {
+      let entries = state.entries_of(subscriber);
+      state.unsubscribe_all(subscriber);
+      entries
+    });
+    drop(entries);
   }
 
   /// Publishes `event` to every subscriber of its class.
@@ -140,7 +154,7 @@ impl EventStreamBus {
     };
     let recipients = self.state.with(|state| state.recipients_of(class));
     for recipient in recipients {
-      recipient.tell(message.clone(), recipient.no_sender());
+      recipient.publish(message);
     }
   }
 
@@ -168,7 +182,7 @@ impl EventStreamBus {
   /// Mirrors the `initiallySubscribed` set that Pekko registers with an
   /// unsubscriber when it starts.
   pub(crate) fn subscribers(&self) -> Vec<ActorRef> {
-    self.state.with(|state| state.subscribers())
+    self.state.with(|state| state.subscribers()).iter().map(|subscriber| subscriber.actor().clone()).collect()
   }
 }
 
@@ -212,8 +226,8 @@ impl EventStreamBusWeak {
   }
 }
 
-type InheritedBranches = Vec<(EventClass, Vec<ActorRef>)>;
-type ChannelEntry = (EventClass, Vec<ActorRef>, InheritedBranches);
+type InheritedBranches = Vec<(EventClass, Vec<Subscriber>)>;
+type ChannelEntry = (EventClass, Vec<Subscriber>, InheritedBranches);
 
 /// The channels of a bus and the subclass links declared on it.
 ///
@@ -263,8 +277,8 @@ impl BusState {
       self.insert_inherited(child, new_parent, &subscriber);
     }
     let after = self.channel(child);
-    let added: Vec<ActorRef> = after.iter().filter(|subscriber| !before.contains(subscriber)).cloned().collect();
-    let removed: Vec<ActorRef> = before.into_iter().filter(|subscriber| !after.contains(subscriber)).collect();
+    let added: Vec<Subscriber> = after.iter().filter(|subscriber| !before.contains(subscriber)).cloned().collect();
+    let removed: Vec<Subscriber> = before.into_iter().filter(|subscriber| !after.contains(subscriber)).collect();
     if added.is_empty() && removed.is_empty() {
       return;
     }
@@ -285,7 +299,7 @@ impl BusState {
         }
         for subscriber in &removed {
           if !parent_subs.contains(subscriber) {
-            self.remove_inherited(descendant, parent, subscriber);
+            self.remove_inherited(descendant, parent, subscriber.actor());
           }
         }
       }
@@ -335,7 +349,7 @@ impl BusState {
     self.channels.iter().position(|(known, _, _)| *known == class)
   }
 
-  fn channel(&self, class: EventClass) -> Vec<ActorRef> {
+  fn channel(&self, class: EventClass) -> Vec<Subscriber> {
     let Some(index) = self.channel_index(class) else {
       return Vec::new();
     };
@@ -380,7 +394,7 @@ impl BusState {
       .collect()
   }
 
-  fn insert_own(&mut self, class: EventClass, subscriber: &ActorRef) -> bool {
+  fn insert_own(&mut self, class: EventClass, subscriber: &Subscriber) -> bool {
     let index = self.ensure(class);
     let own = &mut self.channels[index].1;
     if own.iter().any(|existing| existing == subscriber) {
@@ -390,7 +404,7 @@ impl BusState {
     true
   }
 
-  fn insert_inherited(&mut self, class: EventClass, parent: EventClass, subscriber: &ActorRef) -> bool {
+  fn insert_inherited(&mut self, class: EventClass, parent: EventClass, subscriber: &Subscriber) -> bool {
     let index = self.ensure(class);
     let inherited = &mut self.channels[index].2;
     if let Some((_, subscribers)) = inherited.iter_mut().find(|(p, _)| *p == parent) {
@@ -443,7 +457,7 @@ impl BusState {
     changed
   }
 
-  fn subscribe(&mut self, subscriber: &ActorRef, class: EventClass) -> bool {
+  fn subscribe(&mut self, subscriber: &Subscriber, class: EventClass) -> bool {
     self.ensure(class);
     let mut changed = if self.channel(class).contains(subscriber) { false } else { self.insert_own(class, subscriber) };
     let mut descendants = self.descendants_of(class);
@@ -474,7 +488,7 @@ impl BusState {
         .filter(|parent| *parent == class || self.is_descendant_of(*parent, class))
         .collect();
       for parent in parents {
-        if !self.channel(parent).contains(subscriber) {
+        if !self.channel(parent).iter().any(|existing| existing == subscriber) {
           changed |= self.remove_inherited(descendant, parent, subscriber);
         }
       }
@@ -498,7 +512,16 @@ impl BusState {
     })
   }
 
-  fn subscribers(&self) -> Vec<ActorRef> {
+  /// Returns every entry of `subscriber`.
+  fn entries_of(&self, subscriber: &ActorRef) -> Vec<Subscriber> {
+    let entries = self
+      .channels
+      .iter()
+      .flat_map(|(_, own, inherited)| own.iter().chain(inherited.iter().flat_map(|(_, subscribers)| subscribers)));
+    entries.filter(|entry| *entry == subscriber).cloned().collect()
+  }
+
+  fn subscribers(&self) -> Vec<Subscriber> {
     let mut all = Vec::new();
     for (_, own, inherited) in &self.channels {
       for subscriber in own {
@@ -513,13 +536,13 @@ impl BusState {
     all
   }
 
-  fn recipients_of(&mut self, class: EventClass) -> Vec<ActorRef> {
+  fn recipients_of(&mut self, class: EventClass) -> Vec<Subscriber> {
     self.ensure(class);
     self.channel(class)
   }
 }
 
-fn push_unique(subscribers: &mut Vec<ActorRef>, subscriber: ActorRef) {
+fn push_unique(subscribers: &mut Vec<Subscriber>, subscriber: Subscriber) {
   if !subscribers.contains(&subscriber) {
     subscribers.push(subscriber);
   }

@@ -9835,9 +9835,11 @@
       "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#subscribe",
       "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#unsubscribe",
       "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#publish",
+      "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#pick",
+      "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#tell",
       "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#invariant"
     ],
-    "scope": "Subscribe narrowed references of one actor, publish events of a declared subclass, unsubscribe and subscribe again on a real system: each event reaches a subscriber once, in publication order, including the events published before Unsubscribe."
+    "scope": "Subscribe two typed actors, publish events of a class and of its declared subclass, unsubscribe and subscribe again on a real system, also while another thread is between picking the subscribers of an event and telling them: whoever was picked gets the event once, in publication order, and nobody else does."
   },
   "typed-event-subclass-links": {
     "lean": [

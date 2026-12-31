@@ -294,6 +294,46 @@
       ],
       "lines": 472
     },
+    "actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala": {
+      "cases": [
+        {
+          "line": 37,
+          "name": "receive both types and remove every subscription with Unsubscribe"
+        },
+        {
+          "line": 63,
+          "name": "register subscribers"
+        },
+        {
+          "line": 68,
+          "name": "accept published events"
+        },
+        {
+          "line": 71,
+          "name": "dispatch events to subscribers of that type"
+        },
+        {
+          "line": 79,
+          "name": "unsubscribe subscribers"
+        },
+        {
+          "line": 85,
+          "name": "be subscribed by message adapter for DeadLetter"
+        },
+        {
+          "line": 110,
+          "name": "not cause infinite loop when stopping subscribed by message adapter for DeadLetter"
+        },
+        {
+          "line": 143,
+          "name": "listen for all subclasses of the events"
+        }
+      ],
+      "lines": 168
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala": {
+      "lines": 48
+    },
     "actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala": {
       "lines": 105
     },

@@ -96,6 +96,7 @@ mod erased_context_access_mbt_test;
 mod erased_context_effects_mbt_test;
 mod erased_context_stack_mbt_test;
 mod event_stream_concurrent_reading_test;
+mod event_stream_concurrent_unsubscribe_test;
 mod event_stream_doc_test;
 mod event_stream_super_class_doc_test;
 mod event_stream_test;

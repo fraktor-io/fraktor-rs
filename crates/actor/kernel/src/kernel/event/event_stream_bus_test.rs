@@ -27,7 +27,8 @@ use crate::kernel::executor::FunctionBoundary;
 impl EventStreamBus {
   /// Returns the subscribers an event of `class` reaches, in order.
   pub(crate) fn recipients(&self, class: EventClass) -> Vec<ActorRef> {
-    self.state.with(|state| state.recipients_of(class))
+    let recipients = self.state.with(|state| state.recipients_of(class));
+    recipients.iter().map(|recipient| recipient.actor().clone()).collect()
   }
 }
 

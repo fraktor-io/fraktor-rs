@@ -29,6 +29,7 @@ mod event_stream_logging;
 pub(crate) mod event_stream_unsubscriber;
 mod lookup_event_bus;
 mod scanning_event_bus;
+mod subscriber;
 
 pub use actor_event_bus::ActorEventBus;
 pub(crate) use address_terminated_topic::AddressTerminatedTopic;
@@ -42,3 +43,4 @@ pub use event_stream_bus::EventStreamBus;
 pub(crate) use event_stream_bus::EventStreamBusWeak;
 pub use lookup_event_bus::LookupEventBus;
 pub use scanning_event_bus::ScanningEventBus;
+use subscriber::Subscriber;

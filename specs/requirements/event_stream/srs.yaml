@@ -97,3 +97,11 @@ requirements:
     sources:
       - slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-128
       - actor/src/main/scala/org/apache/pekko/event/Logging.scala:868-871
+  - id: SRS-ES-010
+    parent: SRS-ES-000
+    title: Subscriptions of typed actors on the event stream
+    description: The typed EventStream subscribes a typed actor to the classic event stream itself. A publication reaches those that it has picked, whatever is subscribed or unsubscribed before their turn.
+    status: reverse-draft
+    sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:35-45
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-187

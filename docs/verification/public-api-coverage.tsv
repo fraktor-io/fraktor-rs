@@ -5224,6 +5224,7 @@ pub fn fraktor_actor_kernel::kernel::event::EventStream::start_default_loggers(&
 pub fn fraktor_actor_kernel::kernel::event::EventStream::start_unhandled_message_forwarder(&self)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::start_unsubscriber(&self)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::subscribe(&self, subscriber: Option<ActorRef>, event_class: EventClass) -> bool	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::event::EventStream::subscribe_handing_over(&self, subscriber: ActorRef, event_class: EventClass, hand_over: impl Fn(&Message) + Send + Sync + 'static) -> bool	typed-event-stream
 pub fn fraktor_actor_kernel::kernel::event::EventStream::unsubscribe(&self, subscriber: Option<ActorRef>, event_class: EventClass) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::unsubscribe_all(&self, subscriber: Option<ActorRef>)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStreamBus::new() -> Self	gap-actor-event

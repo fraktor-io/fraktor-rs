@@ -304,3 +304,20 @@ requirements:
     status: reverse-draft
     sources:
       - slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-128
+  - id: EARS-ES-037
+    parent: SRS-ES-010
+    pattern: event_driven
+    text: When an event is published after a typed actor subscribed to its class or to a superclass, the event stream shall deliver the event to that actor exactly 1 time, and shall deliver none after the actor unsubscribed.
+    status: reverse-draft
+    sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:35-45
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala:36-57
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala:136-154
+  - id: EARS-ES-038
+    parent: SRS-ES-010
+    pattern: event_driven
+    text: When subscriptions change on another thread after a publication picked its subscribers, the event stream shall deliver the event to each picked subscriber exactly 1 time, in the form of the subscription that it was picked for, and to no other subscriber.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-187
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:40-45

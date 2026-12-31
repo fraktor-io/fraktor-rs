@@ -44,6 +44,8 @@ quint:
       model_internal: [init, step]
     - spec: crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt
       model_internal: [init, step]
+    - spec: crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt
+      model_internal: [init, step]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -560,6 +562,28 @@ scenarios:
     rust_tests: []
     pekko_sources:
       - slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-128
+  SCN-ES-042:
+    quint_runs: [typed_event_stream_forwarder_contract::unsubscribeRemovesEverySubscriptionTest, typed_event_stream_forwarder_contract::subscribersGetTheSubclassesTest]
+    quint_invariants: [typed_event_stream_forwarder_contract::everyPickIsToldOnce]
+    quint_actions: [typed_event_stream_forwarder_contract::subscribe, typed_event_stream_forwarder_contract::unsubscribe, typed_event_stream_forwarder_contract::publish]
+    mbt_replays: [mbt-replays/typed-event-stream-forwarder.json, mbt-replays/typed-event-stream-forwarder-mutants.json]
+    rust_tests:
+      - crates/actor-testkit-typed/bundle/tests/event_stream_spec.rs::system_event_stream_subscriber_listens_for_all_subclasses_of_events
+    pekko_sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:35-45
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala:36-57
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala:136-154
+  SCN-ES-043:
+    quint_runs: [typed_event_stream_forwarder_contract::unsubscribeKeepsThePickedEventTest, typed_event_stream_forwarder_contract::resubscribeKeepsThePickedEventTest, typed_event_stream_forwarder_contract::lateSubscriberMissesThePickedEventTest]
+    quint_invariants: [typed_event_stream_forwarder_contract::everyPickIsToldOnce]
+    quint_actions: [typed_event_stream_forwarder_contract::pick, typed_event_stream_forwarder_contract::tell]
+    mbt_replays: [mbt-replays/typed-event-stream-forwarder.json, mbt-replays/typed-event-stream-forwarder-mutants.json]
+    rust_tests:
+      - crates/actor-testkit-typed/bundle/tests/event_stream_concurrent_unsubscribe_test.rs::an_event_reaches_the_subscriber_that_unsubscribes_after_it_was_picked
+      - crates/actor-testkit-typed/bundle/tests/event_stream_concurrent_unsubscribe_test.rs::an_event_keeps_the_conversion_of_the_subscription_that_it_was_picked_for
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-187
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:40-45
 negative_control_runs:
   event_stream_subscriptions_contract::bugDeclareWithoutInheritingBreaksTheInvariantTest:
     ears_ids: [EARS-ES-001]
@@ -955,6 +979,18 @@ negative_control_runs:
     ears_ids: [EARS-ES-036]
     breaks: [logging_event_message_contract::textAndPatternReadMissingAsEmpty]
     mbt_replays: [mbt-replays/logging-event-message-mutants.json]
+  typed_event_stream_forwarder_contract::bugTellsPerTopicTest:
+    ears_ids: [EARS-ES-037]
+    breaks: [typed_event_stream_forwarder_contract::everyPickIsToldOnce]
+    mbt_replays: [mbt-replays/typed-event-stream-forwarder-mutants.json]
+  typed_event_stream_forwarder_contract::bugUnsubscribeLosesThePickedTest:
+    ears_ids: [EARS-ES-038]
+    breaks: [typed_event_stream_forwarder_contract::everyPickIsToldOnce]
+    mbt_replays: [mbt-replays/typed-event-stream-forwarder-mutants.json]
+  typed_event_stream_forwarder_contract::bugTellsTheLaterSubscribersTest:
+    ears_ids: [EARS-ES-038]
+    breaks: [typed_event_stream_forwarder_contract::everyPickIsToldOnce]
+    mbt_replays: [mbt-replays/typed-event-stream-forwarder-mutants.json]
 source_cases:
   # EventStreamSpec.scala (18 cases)
   - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala

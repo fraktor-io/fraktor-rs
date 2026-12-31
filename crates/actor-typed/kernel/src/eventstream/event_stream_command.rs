@@ -25,7 +25,11 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 
-use crate::{actor_ref::ActorRef, eventstream::EventConversions, internal::adapter::carried::CarriedMessage};
+use crate::{
+  actor_ref::ActorRef,
+  eventstream::{EventConversions, SharedConversions},
+  internal::adapter::carried::CarriedMessage,
+};
 
 /// A command created by a publish, subscribe or unsubscribe factory on
 /// [`EventStream`](crate::eventstream::EventStream).
@@ -47,7 +51,7 @@ impl fmt::Debug for EventStreamCommand {
 }
 
 /// Declares one subclass link on the kernel stream and in the conversions.
-pub(crate) type DeclareLink = fn(&ClassicEventStream, &mut EventConversions);
+pub(crate) type DeclareLink = fn(&ClassicEventStream, &SharedConversions);
 
 #[derive(Clone)]
 pub(crate) enum CommandKind {
@@ -57,7 +61,7 @@ pub(crate) enum CommandKind {
   DeclareSubclass(DeclareLink),
 }
 
-type Deliver = Arc<dyn Fn(&dyn Any, &EventConversions) -> bool + Send + Sync>;
+type Deliver = Arc<dyn Fn(&dyn Any, &EventConversions) + Send + Sync>;
 
 /// A typed subscriber, the event class it listens to, and the delivery that
 /// turns a published event of that class into the subscriber's message.
@@ -78,11 +82,9 @@ impl Subscription {
   pub(crate) fn new<E: Clone + Send + 'static>(subscriber: ActorRef<E>) -> Self {
     let key = subscriber.to_nothing();
     let deliver: Deliver = Arc::new(move |event: &dyn Any, conversions: &EventConversions| {
-      let Some(event) = event.downcast_ref::<E>().cloned().or_else(|| conversions.convert::<E>(event)) else {
-        return false;
-      };
-      subscriber.tell(event);
-      true
+      if let Some(event) = event.downcast_ref::<E>().cloned().or_else(|| conversions.convert::<E>(event)) {
+        subscriber.tell(event);
+      }
     });
     let topic = EventClass::of::<CarriedMessage<E>>();
     Self { subscriber: key, topic, carried: EventConversions::carried::<E>, deliver }
@@ -101,9 +103,9 @@ impl Subscription {
     (self.carried)(conversions);
   }
 
-  /// Hands `event` to the subscriber when it is of the subscribed type or of
-  /// a declared subclass, and answers whether it did.
-  pub(crate) fn deliver(&self, event: &dyn Any, conversions: &EventConversions) -> bool {
-    (self.deliver)(event, conversions)
+  /// Hands `event`, which is of the subscribed type or of a declared subclass,
+  /// to the subscriber.
+  pub(crate) fn deliver(&self, event: &dyn Any, conversions: &EventConversions) {
+    (self.deliver)(event, conversions);
   }
 }
