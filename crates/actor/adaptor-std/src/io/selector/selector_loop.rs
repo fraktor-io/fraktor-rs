@@ -28,13 +28,10 @@ use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
 use fraktor_actor_port::io::ids::{AcceptedId, ChannelKey, OperationId};
 use fraktor_actor_port::io::requests::{AcceptMode, CloseMode, Interest};
 use fraktor_actor_port::io::{IoEvent, IoEventSink};
-use socket2::Socket;
 
 use super::command::Command;
 use super::{Connecting, Registration, SelectorCore};
-use crate::io::sys::{
-  io_error, is_connected, local_address, retried, start_connecting, take_wakes, PollSet, Readiness,
-};
+use crate::io::sys::{io_error, is_connected, local_address, retried, start_connecting, Readiness, SocketSet};
 use crate::io::tcp::{self, StdAcceptedStream};
 
 #[cfg(all(test, unix))]
@@ -53,7 +50,7 @@ const REST: Duration = Duration::from_millis(10);
 /// A drop closes what is left, so that a failure of the thread leaks nothing either.
 pub struct SelectorLoop {
   core: Arc<SelectorCore>,
-  wakes: Socket,
+  set: SocketSet,
   registrations: BTreeMap<ChannelKey, Registration>,
   /// What the closed sockets have still to be told of.
   ended: Vec<IoEvent>,
@@ -62,56 +59,50 @@ pub struct SelectorLoop {
 }
 
 impl SelectorLoop {
-  /// A loop that `wakes` interrupts.
-  pub fn new(core: Arc<SelectorCore>, sink: Box<dyn IoEventSink>, wakes: Socket) -> Self {
-    Self { core, wakes, registrations: BTreeMap::new(), ended: Vec::new(), sink }
+  /// A loop that waits with `set`.
+  pub fn new(core: Arc<SelectorCore>, sink: Box<dyn IoEventSink>, set: SocketSet) -> Self {
+    Self { core, set, registrations: BTreeMap::new(), ended: Vec::new(), sink }
   }
 
   /// Runs until the selector shuts down.
   pub fn run(mut self) {
-    let (mut set, mut waited) = (PollSet::default(), Vec::new());
     loop {
       let (commands, is_closing) = self.core.take_commands();
       for command in commands {
+        let key = command.key();
         guarded(|| self.execute(command));
+        self.ask(key);
       }
       if is_closing {
         return;
       }
       self.tell_of_ends();
-      guarded(|| self.wait(&mut set, &mut waited));
+      guarded(|| self.wait());
     }
   }
 
-  /// Waits for one round, and tells of the sockets that are ready. A request that is told of ends, so
-  /// nothing is told twice.
-  fn wait(&mut self, set: &mut PollSet, waited: &mut Vec<ChannelKey>) {
-    set.clear();
-    waited.clear();
-    set.push(&self.wakes, Readiness { read: true, write: false });
-    for (key, registration) in &self.registrations {
-      let waits = registration.waits();
-      let added = waits.is_any().then(|| {
-        let socket = registration.socket.lock();
-        socket.as_ref().map(|socket| set.push(socket, waits))
-      });
-      if added.flatten().is_some() {
-        waited.push(*key);
-      }
-    }
-    if set.wait(MAX_WAIT).is_err() {
+  /// Waits for one round, and tells of the sockets that are ready.
+  fn wait(&mut self) {
+    let Ok(found) = self.set.wait(MAX_WAIT) else {
       thread::sleep(REST);
       return;
-    }
-    let mut found = set.found();
-    if found.next().is_some_and(Readiness::is_any) {
-      take_wakes(&self.wakes);
-    }
-    for (key, ready) in waited.iter().zip(found) {
-      self.tell(*key, ready);
+    };
+    for (key, ready) in found {
+      guarded(|| self.tell(key, ready));
+      self.ask(key);
     }
     if cfg!(windows) {
       self.look_at_connects();
+    }
+  }
+
+  /// Waits for the requests that `key` has left, as each enabled or cleared interest of Pekko reaches its selector
+  /// (`SelectionHandler.scala:172-174,241-253,282-292`).
+  fn ask(&mut self, key: ChannelKey) {
+    if let Some(registration) = self.registrations.get(&key) {
+      if let Some(socket) = registration.socket.lock().as_ref() {
+        self.set.ask(key, socket, registration.waits());
+      }
     }
   }
 
@@ -122,7 +113,9 @@ impl SelectorLoop {
     let look = |(key, registration): (&ChannelKey, &mut Registration)| end_of_connect(*key, registration);
     let ended: Vec<_> = self.registrations.iter_mut().filter_map(look).collect();
     for event in ended {
+      let key = event.key();
       self.post(event);
+      self.ask(key);
     }
   }
 
@@ -247,6 +240,9 @@ impl SelectorLoop {
   /// be closed. Pekko gives a task of its own to each of the two (`SelectionHandler.scala:255-280`).
   fn close(&mut self, key: ChannelKey, mode: CloseMode) {
     if let Some(registration) = self.registrations.remove(&key) {
+      if let Some(socket) = registration.socket.lock().as_ref() {
+        self.set.forget(socket);
+      }
       registration.socket.close(mode);
       self.core.drop_accepted(key);
       self.ended.extend(registration.accept.map(|op| IoEvent::AcceptCancelled { key, op }));

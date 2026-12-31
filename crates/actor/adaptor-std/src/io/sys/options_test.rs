@@ -17,16 +17,15 @@
 //! Ports `InetSocketOptionSpec`, on the sockets that the transports open.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::time::Duration;
 
 use fraktor_actor_port::io::options::{InetSocketOption, SocketBufferSize, SocketOption, TcpSocketOption};
 use fraktor_actor_port::io::requests::{ConnectRequest, ListenRequest};
 use fraktor_actor_port::io::udp::{UdpOpenRequest, UdpSocketOption};
 use socket2::Socket;
 
-use crate::io::sys::{local_address, start_connecting, PollSet, Readiness};
+use crate::io::sys::{local_address, start_connecting, Readiness};
+use crate::io::unix_pair_test::wait_for;
 use crate::io::{tcp, udp};
-use crate::tests::dilated;
 
 const V4: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
 const V6: SocketAddr = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 0);
@@ -41,9 +40,7 @@ fn connected(listener: &Socket, options: &[SocketOption]) -> (Socket, Socket) {
   let request = ConnectRequest { remote, local: None, options: options.iter().copied().collect() };
   let client = tcp::open_client(&request).expect("it opens");
   start_connecting(&client, remote).expect("it connects");
-  let mut arrivals = PollSet::default();
-  arrivals.push(listener, Readiness { read: true, write: false });
-  arrivals.wait(dilated(Duration::from_secs(10))).expect("the host waits");
+  wait_for(listener, Readiness { read: true, write: false });
   let (server, _) = listener.accept().expect("the connection arrives");
   (client, server)
 }

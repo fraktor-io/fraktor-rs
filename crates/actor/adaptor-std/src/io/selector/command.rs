@@ -30,3 +30,17 @@ pub enum Command {
   CancelAccept(ChannelKey, OperationId),
   Close(ChannelKey, CloseMode),
 }
+
+impl Command {
+  /// The socket that it is about.
+  pub const fn key(&self) -> ChannelKey {
+    match self {
+      | Self::Register(key, _)
+      | Self::FinishConnect(key, _)
+      | Self::SetInterest(key, ..)
+      | Self::Accept(key, ..)
+      | Self::CancelAccept(key, _)
+      | Self::Close(key, _) => *key,
+    }
+  }
+}

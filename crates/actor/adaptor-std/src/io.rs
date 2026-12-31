@@ -16,11 +16,13 @@
 
 //! The sockets of the operating system behind the I/O extensions.
 //!
-//! Each selector has one thread, which waits with `poll`, or with `WSAPoll` on Windows. Before
-//! Windows 10 version 2004 `WSAPoll` hides a connect that fails. The thread looks at each connect itself there, at
-//! least every 10 seconds.
+//! Each selector has one thread, which waits with `kqueue` on an Apple host, with `WSAPoll` on Windows, and with `poll`
+//! elsewhere. Before Windows 10 version 2004 `WSAPoll` hides a connect that fails. The thread looks at each connect
+//! itself there, at least every 10 seconds.
 
 mod selector;
 mod sys;
 pub mod tcp;
 pub mod udp;
+#[cfg(test)]
+mod unix_pair_test;

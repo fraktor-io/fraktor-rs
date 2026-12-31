@@ -102,7 +102,7 @@ Pekko の selector は ready を通知する前に該当 interest を解除す�
 | 方式 | 待機と停止 | 依存・制約 |
 | --- | --- | --- |
 | `std::net` の周期走査 | `WouldBlock` のソケットを起床ごとに再試行する。未接続ソケットの完了判定、送信可能性と停止のために別の処理が要る | `std::net` だけではローカル bind 付き非ブロッキング connect、backlog、複数の bind 前ソケットオプションを揃えられない。周期ごとに待機全件を調べる費用もある |
-| 既存の `libc` と `windows-sys` を直接使用 | `poll` と `WSAPoll` で待機し、制御キューの更新で起こす | 新規依存は 0。wake、通知の解除、ソケット寿命と OS ごとのエラー分類を自前で保守する。既存の依存は [std のマニフェスト][std-manifest] にある |
+| 既存の `libc` と `windows-sys` を直接使用 | Apple では `kqueue`、Windows では `WSAPoll`、ほかでは `poll` で待機し、制御キューの更新で起こす。std アダプタはこの方式で作った。macOS の `poll` は 10,240 個を超えるソケットを拒むので使わない | 新規依存は 0。wake、通知の解除、ソケット寿命と OS ごとのエラー分類を自前で保守する。既存の依存は [std のマニフェスト][std-manifest] にある |
 | **std 推奨** `socket2` と `polling` | 非ブロッキングのソケットを selector ごとのスレッドで待機し、`Poller::notify` で制御キューを起こす。actor からの read/write は `std::net` の非ブロッキング I/O | `socket2` は接続・bind 前の設定と linger を担う。`polling` は epoll、kqueue、Windows 等の待機の差を吸収する。`add` の安全条件を満たすため登録所有者だけがソケットを解放し、先に `delete` を完了する。[socket2 のソケット API][socket2]、[polling の登録契約][polling] |
 | **Tokio 推奨** 既存 runtime に `net` を追加 | `TcpListener` の accept を 1 要求分だけ待つ。バッチの続きは `poll_accept` を一度試し、`Pending` なら次の待機へ譲る。ストリームの待機は `ready` を使う。read/write は先に `try_io` を試し、準備完了の記録が無いときだけ下記の迂回を使う | 接続前に `socket2` で設定して `TcpSocket::from_std_stream` に渡す。完了後は Tokio に登録されたストリームを使う。待機の取消しと join は Tokio の I/O タスクが担う。[Tokio の接続 API][tokio-socket]、[Tokio の準備完了 API][tokio-stream] |
 
