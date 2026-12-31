@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replay of `crates/remote/adaptor-std/specs/interface/std_bound_listener_contract.qnt` on real sockets (#3832).
+//! Replay of `crates/remote/adaptor-std/specs/interface/std_bound_listener_contract.qnt` on real sockets, with the
+//! listener over `std::net` and the one over Tokio (#3832, #3896).
 //!
 //! Some calls of a walk come while the process has no free file descriptor. Each test therefore runs in a process of
 //! its own, with a low limit, so that no other test notices.
@@ -28,28 +29,31 @@ use std::{
   process::Command,
   sync::{
     atomic::{AtomicUsize, Ordering},
-    mpsc::channel,
+    mpsc::{channel, Receiver, Sender},
     Arc, Mutex,
   },
-  task::{Context, Waker},
-  thread,
+  task::{Context, Wake, Waker},
+  thread::{self, Thread},
 };
 
-use fraktor_remote::StdRemoteBundle;
+use fraktor_remote::{StdRemoteBundle, TokioRemoteBundle};
 use fraktor_remote_adaptor_std::{
   tcp::{stream::StdBoundListener, StdTcpListener},
   RecordingFlightRecorder,
 };
+use fraktor_remote_adaptor_tokio::tcp::{stream::TokioBoundListener, TokioTcpListener};
 use fraktor_remote_port::tcp::{ConnectionAcceptor, RemoteTcpIncomingPort, RemoteTcpListenerPort};
 use fraktor_testkit_itf::replay::ReplayMode;
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde_json::{json, Value};
+use tokio::runtime::{Builder, Runtime};
 
 use super::{
   super::remote_tls::{drive, drive_broken_watched, patience, replay_cached, Picks, Replayed, Watch},
+  eventually,
   node::{settings, HOST},
   outbound_replay::Variant,
-  reset,
+  reset, Adaptor,
 };
 
 /// Set in the process that has the low limit.
@@ -97,12 +101,16 @@ fn picked_descriptors(picks: &Picks<'_>) -> bool {
   }
 }
 
+type Order = Box<dyn FnOnce() + Send>;
+
 /// The connections that the listener has handed out. A connection that is dropped is reset, and the peer could notice
 /// that before its `connect` comes back.
 #[derive(Default)]
 struct Accepted {
   count: AtomicUsize,
   open: Mutex<Vec<Box<dyn RemoteTcpIncomingPort>>>,
+  /// Keeps the acceptor busy with the next connection, for as long as the walk may send another order.
+  orders: Mutex<Option<Receiver<Order>>>,
 }
 
 struct Keeping(Arc<Accepted>);
@@ -110,44 +118,122 @@ struct Keeping(Arc<Accepted>);
 impl ConnectionAcceptor for Keeping {
   fn accepted(&self, connection: Box<dyn RemoteTcpIncomingPort>) {
     self.0.open.lock().expect("no test panics with the connections").push(connection);
+    let orders = self.0.orders.lock().expect("no test panics with the orders").take();
     self.0.count.fetch_add(1, Ordering::SeqCst);
+    orders.into_iter().flatten().for_each(|order| order());
   }
 }
 
-/// Waits for `future` on this thread.
-fn wait(mut future: Pin<Box<dyn Future<Output = ()> + Send>>) {
-  while future.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending() {
-    thread::yield_now();
+struct Listener(Box<dyn RemoteTcpListenerPort>);
+
+type Unbinding = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// Calls `unbind`, and tells whether its future is ready at once.
+fn call_unbind(listener: Arc<Listener>, told: &Sender<(Unbinding, bool)>) {
+  let mut unbinding = listener.0.unbind();
+  drop(listener);
+  let is_ready = unbinding.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_ready();
+  // The walk has gone on without a call that comes back too late.
+  match told.send((unbinding, is_ready)) {
+    | Ok(()) | Err(_) => {},
+  }
+}
+
+struct Unparks(Thread);
+
+impl Wake for Unparks {
+  fn wake(self: Arc<Self>) {
+    self.0.unpark();
+  }
+}
+
+/// The calls of `unbind` that wait, and those that have their answer.
+#[derive(Default)]
+struct Calls {
+  asked: AtomicUsize,
+  answers: AtomicUsize,
+}
+
+impl Calls {
+  /// Counts the answer on a thread that only the listener can wake.
+  fn wait_for(self: &Arc<Self>, mut unbinding: Unbinding) {
+    self.asked.fetch_add(1, Ordering::SeqCst);
+    let calls = Arc::clone(self);
+    thread::spawn(move || {
+      let waker = Waker::from(Arc::new(Unparks(thread::current())));
+      while unbinding.as_mut().poll(&mut Context::from_waker(&waker)).is_pending() {
+        thread::park();
+      }
+      calls.asked.fetch_sub(1, Ordering::SeqCst);
+      calls.answers.fetch_add(1, Ordering::SeqCst);
+    });
   }
 }
 
 /// One listener with its peers.
 struct Walk {
-  listener: Option<Arc<StdBoundListener>>,
+  listener: Option<Arc<Listener>>,
   address: SocketAddr,
   accepted: Arc<Accepted>,
-  answers: usize,
+  /// While the acceptor is busy.
+  orders: Option<Sender<Order>>,
+  calls: Arc<Calls>,
   refusals: usize,
   peers: Vec<TcpStream>,
 }
 
 impl Walk {
-  fn new() -> Self {
-    let recorder = Arc::new(RecordingFlightRecorder::new());
-    let config = StdRemoteBundle::bind_config(HOST, 0, &settings(false, |_| {})).expect("bind config");
-    let listener = StdTcpListener::bind(&config, &*recorder).expect("bind");
-    let address = listener.local_addr();
-    let listener = Some(Arc::new(StdBoundListener::new(listener, recorder)));
-    Self { listener, address, accepted: Arc::default(), answers: 0, refusals: 0, peers: Vec::new() }
+  fn new(adaptor: Adaptor, runtime: &Runtime) -> Self {
+    let (recorder, settings) = (Arc::new(RecordingFlightRecorder::new()), settings(false, |_| {}));
+    let (listener, address): (Box<dyn RemoteTcpListenerPort>, _) = match adaptor {
+      | Adaptor::Std => {
+        let config = StdRemoteBundle::bind_config(HOST, 0, &settings).expect("bind config");
+        let listener = StdTcpListener::bind(&config, &*recorder).expect("bind");
+        let address = listener.local_addr();
+        (Box::new(StdBoundListener::new(listener, recorder)), address)
+      },
+      | Adaptor::Tokio => {
+        let config = TokioRemoteBundle::bind_config(HOST, 0, &settings).expect("bind config");
+        let listener = runtime.block_on(TokioTcpListener::bind(&config, &*recorder)).expect("bind");
+        let address = listener.local_addr();
+        (Box::new(TokioBoundListener::new(listener, recorder, runtime.handle().clone())), address)
+      },
+    };
+    Self {
+      listener: Some(Arc::new(Listener(listener))),
+      address,
+      accepted: Arc::default(),
+      orders: None,
+      calls: Arc::default(),
+      refusals: 0,
+      peers: Vec::new(),
+    }
   }
 
-  const fn listener(&self) -> &Arc<StdBoundListener> {
+  const fn listener(&self) -> &Arc<Listener> {
     self.listener.as_ref().expect("a listener that is not dropped")
   }
 
   fn listen(&mut self) {
-    let listens = self.listener().listen(Box::new(Keeping(Arc::clone(&self.accepted))));
+    let listens = self.listener().0.listen(Box::new(Keeping(Arc::clone(&self.accepted))));
     self.refusals += usize::from(listens.is_err());
+  }
+
+  fn connect(&mut self) {
+    self.peers.push(TcpStream::connect(self.address).expect("a connection"));
+  }
+
+  /// Connects a peer whose connection keeps the acceptor busy.
+  fn occupy_acceptor(&mut self) {
+    let (sender, orders) = channel();
+    *self.accepted.orders.lock().expect("no test panics with the orders") = Some(orders);
+    self.orders = Some(sender);
+    self.connect();
+  }
+
+  fn order(&self, order: impl FnOnce() + Send + 'static) {
+    let orders = self.orders.as_ref().expect("a busy acceptor");
+    orders.send(Box::new(order)).expect("the acceptor takes orders");
   }
 
   /// Closes the connections, which would keep the address from another listener on some systems.
@@ -156,29 +242,48 @@ impl Walk {
   }
 
   /// Unbinds on another thread, because a listener that does not let go of its thread never comes back.
-  fn unbind(&mut self, has_descriptors: bool) {
+  fn unbind(&self, has_descriptors: bool) {
     self.close_connections();
-    let (listener, (ended, ends)) = (Arc::clone(self.listener()), channel());
+    let (listener, (told, tells)) = (Arc::clone(self.listener()), channel());
     let taken = if has_descriptors { Vec::new() } else { take_every_descriptor() };
-    let unbinding = thread::spawn(move || {
-      wait(listener.unbind());
-      drop(listener);
-      // The walk has gone on without an answer that comes too late.
-      match ended.send(()) {
-        | Ok(_) | Err(_) => {},
-      }
-    });
-    let is_answered = ends.recv_timeout(patience()).is_ok();
+    thread::spawn(move || call_unbind(listener, &told));
+    self.hear(&tells);
+    if self.orders.is_none() {
+      eventually("`unbind` waits, although the acceptor is idle", || self.calls.asked.load(Ordering::SeqCst) == 0);
+    }
     drop(taken);
-    if is_answered {
-      unbinding.join().expect("`unbind` does not panic");
-      self.answers += 1;
+  }
+
+  fn unbind_from_acceptor(&self) {
+    self.close_connections();
+    let (listener, (told, tells)) = (Arc::clone(self.listener()), channel());
+    self.order(move || call_unbind(listener, &told));
+    self.hear(&tells);
+  }
+
+  /// Counts a call that comes back, as one that waits or as one with its answer.
+  fn hear(&self, tells: &Receiver<(Unbinding, bool)>) {
+    match tells.recv_timeout(patience()) {
+      | Ok((_, true)) => {
+        self.calls.answers.fetch_add(1, Ordering::SeqCst);
+      },
+      | Ok((unbinding, false)) => self.calls.wait_for(unbinding),
+      | Err(_) => {},
     }
   }
 
+  /// A busy acceptor drops the listener itself, as one with the last reference to its transport does.
   fn drop_listener(&mut self, has_descriptors: bool) {
     self.close_connections();
     let listener = self.listener.take().and_then(Arc::into_inner).expect("the only reference");
+    if self.orders.is_some() {
+      let (dropped, drops) = channel();
+      self.order(move || {
+        drop(listener);
+        dropped.send(()).expect("the walk waits");
+      });
+      return drops.recv_timeout(patience()).expect("the drop does not wait for its own thread");
+    }
     let taken = if has_descriptors { Vec::new() } else { take_every_descriptor() };
     drop(listener);
     drop(taken);
@@ -186,11 +291,12 @@ impl Walk {
 
   fn observer(&self) -> impl Fn() -> Value + use<> {
     let (accepted, address) = (Arc::clone(&self.accepted), self.address);
-    let (answers, refusals) = (self.answers, self.refusals);
+    let (calls, refusals) = (Arc::clone(&self.calls), self.refusals);
     move || {
       json!({ "state": {
         "accepted": accepted.count.load(Ordering::SeqCst),
-        "answers": answers,
+        "asked": calls.asked.load(Ordering::SeqCst),
+        "answers": calls.answers.load(Ordering::SeqCst),
         "refusals": refusals,
         "isAddressTaken": TcpListener::bind(address).is_err(),
       } })
@@ -199,35 +305,55 @@ impl Walk {
 }
 
 impl Drop for Walk {
-  /// The walk looks at the listener, and not at the ends of its peers.
+  /// The walk looks at the listener, and not at the ends of its peers. A busy acceptor would keep the drop of its
+  /// listener waiting.
   fn drop(&mut self) {
+    self.orders = None;
     self.peers.drain(..).for_each(reset);
   }
 }
 
-struct Harness(Option<Walk>);
+/// Rust drops the fields in this order. The runtime comes last, because it carries the listener of the walk.
+struct Harness {
+  walk: Option<Walk>,
+  adaptor: Adaptor,
+  runtime: Runtime,
+}
 
 impl Harness {
+  fn new(adaptor: Adaptor) -> Self {
+    // An acceptor that is busy leaves no thread to the listener.
+    let runtime = Builder::new_multi_thread().worker_threads(1).enable_all().build().expect("runtime");
+    Self { walk: None, adaptor, runtime }
+  }
+
   const fn walk(&self) -> &Walk {
-    self.0.as_ref().expect("a walk")
+    self.walk.as_ref().expect("a walk")
   }
 }
 
 impl Replayed for Harness {
   fn apply(&mut self, action: &str, picks: &Picks<'_>) {
     if matches!(action, "init" | "bindAnother") {
-      self.0 = Some(Walk::new());
+      self.walk = Some(Walk::new(self.adaptor, &self.runtime));
       return;
     }
-    let walk = self.0.as_mut().expect("a walk");
+    let walk = self.walk.as_mut().expect("a walk");
     match action {
       | "listen" | "listenAgain" | "listenTooLate" | "mutantForgetWaiting" => walk.listen(),
-      | "connect" => walk.peers.push(TcpStream::connect(walk.address).expect("a connection")),
+      | "connect" => walk.connect(),
+      | "occupyAcceptor" => walk.occupy_acceptor(),
+      | "releaseAcceptor" => walk.orders = None,
       | "unbind" => walk.unbind(picked_descriptors(picks)),
-      | "unbindAgain" | "mutantUnbindKeepsAddress" => walk.unbind(true),
+      | "unbindAgain" | "mutantUnbindKeepsAddress" | "mutantAnswerSecondCallerEarly" => walk.unbind(true),
+      | "unbindFromAcceptor" | "mutantAnswerAcceptorEarly" => walk.unbind_from_acceptor(),
       | "mutantUnbindHangs" => walk.unbind(false),
       | "dropListener" => walk.drop_listener(picked_descriptors(picks)),
       | "mutantDropLeaks" => walk.drop_listener(false),
+      | "mutantForgetAsked" => {
+        walk.drop_listener(true);
+        walk.orders = None;
+      },
       | other => panic!("the driver does not know the action `{other}`"),
     }
   }
@@ -248,7 +374,7 @@ const BROKEN_WALKS: usize = 10;
 
 fn config(step: &str, walks: usize) -> Config<RunConfig> {
   Config {
-    test_name: format!("std_bound_listener {step}"),
+    test_name: format!("bound_listener {step}"),
     gen_config: RunConfig {
       spec: "../adaptor-std/specs/interface/std_bound_listener_contract.qnt".into(),
       main: None,
@@ -261,7 +387,7 @@ fn config(step: &str, walks: usize) -> Config<RunConfig> {
   }
 }
 
-fn assert_matches_the_spec(mode: ReplayMode) {
+fn assert_matches_the_spec(adaptor: Adaptor, mode: ReplayMode) {
   let expected = [
     "bindAnother",
     "connect",
@@ -270,10 +396,13 @@ fn assert_matches_the_spec(mode: ReplayMode) {
     "listen",
     "listenAgain",
     "listenTooLate",
+    "occupyAcceptor",
+    "releaseAcceptor",
     "unbind",
     "unbindAgain",
+    "unbindFromAcceptor",
   ];
-  let (driver, log) = drive("step", Harness(None));
+  let (driver, log) = drive("step", Harness::new(adaptor));
   let outcome = if mode == ReplayMode::Cache {
     replay_cached(driver, "std_bound_listener_contract/step")
   } else {
@@ -283,17 +412,21 @@ fn assert_matches_the_spec(mode: ReplayMode) {
 }
 
 /// Each row breaks one rule. Every walk of it that parts from the code must do so at the action that breaks the
-/// rule, and only on what the rule governs. The first two are the listener before #3832.
-fn assert_rejects_each_mutant(mode: ReplayMode) {
-  let rows: [(&str, &[&str]); 4] = [
+/// rule, and only on what the rule governs. The first two are the listener before #3832, and the next two the ones
+/// before #3896.
+fn assert_rejects_each_mutant(adaptor: Adaptor, mode: ReplayMode) {
+  let rows: [(&str, &[&str]); 7] = [
     ("UnbindHangs", &["state.answers", "state.isAddressTaken"]),
     ("DropLeaks", &["state.isAddressTaken"]),
+    ("AnswerSecondCallerEarly", &["state.asked", "state.answers"]),
+    ("AnswerAcceptorEarly", &["state.asked", "state.answers"]),
+    ("ForgetAsked", &["state.asked", "state.answers"]),
     ("UnbindKeepsAddress", &["state.isAddressTaken"]),
     ("ForgetWaiting", &["state.accepted"]),
   ];
   for (name, governed) in rows {
     let (step, action) = (format!("mutantStep{name}"), format!("mutant{name}"));
-    let (driver, log) = drive_broken_watched(&step, Harness(None), &action, governed);
+    let (driver, log) = drive_broken_watched(&step, Harness::new(adaptor), &action, governed);
     let outcome = if mode == ReplayMode::Cache {
       replay_cached(driver, &format!("std_bound_listener_contract/{step}"))
     } else {
@@ -310,21 +443,47 @@ fn mode_of_the_run() -> ReplayMode {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_bound_listener_matches_quint_spec() {
-  alone("std_bound_listener_matches_quint_spec", || assert_matches_the_spec(mode_of_the_run()));
+  alone("std_bound_listener_matches_quint_spec", || assert_matches_the_spec(Adaptor::Std, mode_of_the_run()));
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_bound_listener_rejects_each_mutant() {
-  alone("std_bound_listener_rejects_each_mutant", || assert_rejects_each_mutant(mode_of_the_run()));
+  alone("std_bound_listener_rejects_each_mutant", || assert_rejects_each_mutant(Adaptor::Std, mode_of_the_run()));
 }
 
 #[test]
 fn std_bound_listener_matches_the_cached_walks() {
-  alone("std_bound_listener_matches_the_cached_walks", || assert_matches_the_spec(ReplayMode::Cache));
+  alone("std_bound_listener_matches_the_cached_walks", || assert_matches_the_spec(Adaptor::Std, ReplayMode::Cache));
 }
 
 #[test]
 fn std_bound_listener_rejects_each_cached_mutant() {
-  alone("std_bound_listener_rejects_each_cached_mutant", || assert_rejects_each_mutant(ReplayMode::Cache));
+  alone("std_bound_listener_rejects_each_cached_mutant", || {
+    assert_rejects_each_mutant(Adaptor::Std, ReplayMode::Cache)
+  });
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn tokio_bound_listener_matches_quint_spec() {
+  alone("tokio_bound_listener_matches_quint_spec", || assert_matches_the_spec(Adaptor::Tokio, mode_of_the_run()));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn tokio_bound_listener_rejects_each_mutant() {
+  alone("tokio_bound_listener_rejects_each_mutant", || assert_rejects_each_mutant(Adaptor::Tokio, mode_of_the_run()));
+}
+
+#[test]
+fn tokio_bound_listener_matches_the_cached_walks() {
+  alone("tokio_bound_listener_matches_the_cached_walks", || assert_matches_the_spec(Adaptor::Tokio, ReplayMode::Cache));
+}
+
+#[test]
+fn tokio_bound_listener_rejects_each_cached_mutant() {
+  alone("tokio_bound_listener_rejects_each_cached_mutant", || {
+    assert_rejects_each_mutant(Adaptor::Tokio, ReplayMode::Cache)
+  });
 }

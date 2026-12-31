@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/adaptor-std/specs/interface/std_bound_listener_contract.qnt",
+  "source": "crates/remote/bundle/tests/remote_stream/listener_replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-adaptor-tokio",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "tokio-bound-listener-mutants"
+  ],
+  "package": "fraktor-remote",
+  "target": "remote_tls_spec",
+  "test": "remote_stream::listener_replay::tokio_bound_listener_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote bundle MBT"
+}
