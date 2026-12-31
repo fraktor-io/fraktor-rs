@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_domain::file_io::{ChunkRead, DispatcherSelection};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  error::{AbruptTerminationError, StreamError},
+  error::{AbruptStageTerminationError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   io::{FileSinkStage, FileSourceStage, IoOperationIncompleteError, IoResultFuture},
   operators::{SinkStage, SourceStage},
@@ -418,7 +418,7 @@ fn replay(run: &str, rows: &[TraceRow]) -> Result<(), Divergence> {
       }
       if row.st.sink_mat == 2 && row.st.sink_abrupt {
         let error = run.result.value().unwrap().unwrap_err();
-        assert!(error.downcast_ref::<AbruptTerminationError>().is_some(), "{at}: abrupt termination");
+        assert!(error.downcast_ref::<AbruptStageTerminationError>().is_some(), "{at}: abrupt termination");
       }
       if row.st.sink_mat == 2 && !row.st.sink_abrupt {
         assert_eq!(incomplete_count(&run.result), Some(row.st.sink_reported_bytes), "{at}: reported bytes");

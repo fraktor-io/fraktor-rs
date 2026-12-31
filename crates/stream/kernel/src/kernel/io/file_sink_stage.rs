@@ -24,7 +24,7 @@ use fraktor_stream_port::file::{FileChannelOpenerPort, FileChannelPort, FileWrit
 use crate::kernel::{
   attributes::{Attributes, DispatcherAttribute},
   dsl::Sink,
-  error::{AbruptTerminationError, StreamError},
+  error::{AbruptStageTerminationError, StreamError},
   graph_ops::{GraphFragment, GraphStage},
   io::{close_port, contiguous_bytes, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SinkStage},
@@ -32,6 +32,8 @@ use crate::kernel::{
   stage::{CreateContext, InHandler, StageContext, StageLogic},
   sync::Arc,
 };
+
+const LABEL: &str = "fileSink";
 
 /// Writes every element to a file opened through a [`FileChannelOpenerPort`].
 #[derive(Clone)]
@@ -53,7 +55,7 @@ impl FileSinkStage {
     start_position: u64,
   ) -> Self {
     let attributes =
-      Attributes::name("fileSink").and_attribute(DispatcherAttribute::blocking_io_or_override(&Attributes::none()));
+      Attributes::name(LABEL).and_attribute(DispatcherAttribute::blocking_io_or_override(&Attributes::none()));
     Self { opener, path: path.into(), options, start_position, attributes }
   }
 
@@ -171,7 +173,7 @@ impl SinkStage for FileSinkStage {
     let state =
       SharedCore::new(FileSinkState { channel: None, bytes_written: 0, io_result: io_result.clone() }, "FileSink");
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
-    logic.set_label("fileSink");
+    logic.set_label(LABEL);
     logic.set_attributes(&effective);
     let opener = self.opener.clone();
     let path = self.path.clone();
@@ -194,8 +196,7 @@ impl SinkStage for FileSinkStage {
     logic.set_post_stop_fallible(move || {
       stop.run(|state| {
         if !state.io_result.is_completed() {
-          let failure =
-            StreamError::from_error(AbruptTerminationError::new("Processor actor terminated abruptly (FileSink)"));
+          let failure = StreamError::from_error(AbruptStageTerminationError::new(LABEL));
           state.close_file(Some(failure.clone()));
           state.io_result.try_complete(Err(failure));
         }

@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::StreamConverters;
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
-  error::{AbruptTerminationError, StreamError},
+  error::{AbruptStageTerminationError, StreamError},
   io::{IllegalArgumentError, InputStreamSourceStage, IoOperationIncompleteError, IoResultFuture},
   operators::sink::ForeachSink,
 };
@@ -181,7 +181,7 @@ fn handle_actor_materializer_shutdown() {
     LinearStreamProbe::<ByteString, ByteString>::from_source_stage(&source, Vec::new(), &Attributes::none());
   probe.shutdown();
   let error = future.value().expect("completed").expect_err("failed");
-  assert!(error.downcast_ref::<AbruptTerminationError>().is_some());
+  assert!(error.downcast_ref::<AbruptStageTerminationError>().is_some());
 }
 
 // InputStream Source must: close the input stream on actor materializer shutdown
@@ -193,7 +193,7 @@ fn close_the_input_stream_on_actor_materializer_shutdown() {
     LinearStreamProbe::<ByteString, ByteString>::from_source_stage(&source, Vec::new(), &Attributes::none());
   probe.shutdown();
   let error = future.value().expect("completed").expect_err("failed");
-  assert!(error.downcast_ref::<AbruptTerminationError>().is_some());
+  assert!(error.downcast_ref::<AbruptStageTerminationError>().is_some());
   assert!(closed.load(Ordering::SeqCst));
 }
 
