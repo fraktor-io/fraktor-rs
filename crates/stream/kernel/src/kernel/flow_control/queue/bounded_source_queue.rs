@@ -131,7 +131,7 @@ impl<T: Send + 'static> BoundedSourceQueue<T> {
         Ok(())
       },
       | Err(rejected) => {
-        drop(rejected);
+        release(rejected);
         Err(StreamError::from_error(QueueError::AlreadyCompleted))
       },
     }

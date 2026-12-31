@@ -21,6 +21,7 @@ use alloc::{boxed::Box, vec};
 use fraktor_stream_domain::supervision::SupervisionDirective;
 
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   operators::{FlowStage, PullUpstreamOutHandler, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -81,6 +82,7 @@ impl<In: Send + 'static, Agg: Send + 'static, Out: Send + 'static> AggregateIn<I
       cx.fail_stage(error);
       return Ok(());
     }
+    release(error);
     Self::pull_if_possible(cx)
   }
 }
@@ -108,11 +110,14 @@ impl<In: Send + 'static, Agg: Send + 'static, Out: Send + 'static> InHandler for
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     match self.aggregated.take().map(|aggregated| (self.harvest)(aggregated)) {
       | Some(Ok(harvested)) => cx.emit(OUT, harvested).map_err(StreamError::from_protocol)?,
-      | Some(Err(error)) if self.decider.decide(&error) == SupervisionDirective::Stop => {
-        cx.fail_stage(error);
-        return Ok(());
+      | Some(Err(error)) => {
+        if self.decider.decide(&error) == SupervisionDirective::Stop {
+          cx.fail_stage(error);
+          return Ok(());
+        }
+        release(error);
       },
-      | Some(Err(_)) | None => {},
+      | None => {},
     }
     cx.complete_stage();
     Ok(())

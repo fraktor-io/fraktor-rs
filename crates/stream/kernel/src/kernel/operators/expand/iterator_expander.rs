@@ -17,10 +17,9 @@
 //! Expander of `expand(expander)` (`Flow.scala:2555`).
 
 use alloc::boxed::Box;
-use core::iter::Fuse;
 
 use super::Expander;
-use crate::kernel::error::StreamError;
+use crate::kernel::{buffer::release, error::StreamError};
 
 pub(crate) type ExpandIter<Out> = Box<dyn Iterator<Item = Result<Out, StreamError>> + Send>;
 pub(crate) type ExpandFn<In, Out> = Box<dyn FnMut(In) -> Result<ExpandIter<Out>, StreamError> + Send>;
@@ -28,7 +27,8 @@ pub(crate) type ExpandFn<In, Out> = Box<dyn FnMut(In) -> Result<ExpandIter<Out>,
 /// Replays the iterator that the user function returned for the last element.
 pub(crate) struct IteratorExpander<In, Out> {
   expander: ExpandFn<In, Out>,
-  current: Option<Fuse<ExpandIter<Out>>>,
+  /// `None` behind the end, also if the iterator would go on there.
+  current: Option<ExpandIter<Out>>,
 }
 
 impl<In, Out> IteratorExpander<In, Out> {
@@ -40,19 +40,20 @@ impl<In, Out> IteratorExpander<In, Out> {
 impl<In: Send, Out: Send> Expander<In, Out> for IteratorExpander<In, Out> {
   fn expand(&mut self, elem: In) -> Result<(), StreamError> {
     let iter = (self.expander)(elem)?;
-    self.current = Some(iter.fuse());
+    release(self.current.replace(iter));
     Ok(())
   }
 
   fn next(&mut self) -> Option<Result<Out, StreamError>> {
     let current = self.current.as_mut()?;
-    match StreamError::catching(|| current.next()) {
-      | Ok(item) => item,
-      | Err(panic) => Some(Err(panic)),
+    let item = StreamError::catching(|| current.next()).unwrap_or_else(|panic| Some(Err(panic)));
+    if item.is_none() {
+      release(self.current.take());
     }
+    item
   }
 
   fn clear(&mut self) {
-    self.current = None;
+    release(self.current.take());
   }
 }

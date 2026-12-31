@@ -24,6 +24,7 @@ use core::{
 };
 
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   sync::{Arc, CloneSlot, LockCell},
 };
@@ -45,8 +46,10 @@ impl<T> PullPromise<T> {
     (Self { slot: slot.clone() }, PullFuture { slot })
   }
 
-  /// Completes the pull once; later completions are dropped (`Promise.tryComplete`).
-  pub(super) fn complete(&self, result: Result<Option<T>, StreamError>) {
+  /// Completes the pull (`Promise.tryComplete`).
+  ///
+  /// If nobody has the future any more, the promise is the last owner of the element, and lets go of it here.
+  pub(super) fn complete(self, result: Result<Option<T>, StreamError>) {
     let mut fresh = Some(result);
     let waker = self.slot.with(|slot| match slot {
       | PullSlot::Pending(waker) => {
@@ -58,10 +61,11 @@ impl<T> PullPromise<T> {
       },
       | PullSlot::Ready(_) | PullSlot::Taken => None,
     });
-    drop(fresh);
+    release(fresh);
     if let Some(waker) = waker {
       drop(StreamError::catching(|| waker.wake()));
     }
+    release(self);
   }
 }
 

@@ -186,6 +186,11 @@ impl Seats {
     Self(Arc::new(Mutex::new(values)))
   }
 
+  /// Seats without a value.
+  pub(crate) fn none() -> Self {
+    Self::new([Marked::default(), Marked::default(), Marked::default()])
+  }
+
   pub(crate) fn take(&self, number: u32) -> Marked {
     let mut seats = self.0.lock().expect("seats");
     seats.get_mut(number as usize).map(mem::take).unwrap_or_default()

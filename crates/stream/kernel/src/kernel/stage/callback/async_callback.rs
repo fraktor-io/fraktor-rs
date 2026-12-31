@@ -22,6 +22,7 @@ use fraktor_stream_domain::async_slots::AsyncCallbackPhase;
 
 use super::{AsyncFeedback, CallbackShared, CallbackWaker, FeedbackPromise};
 use crate::kernel::{
+  buffer::release,
   stage::{AsyncInput, WakeGate},
   sync::{Arc, Weak},
 };
@@ -57,6 +58,8 @@ impl<T: Send + 'static> AsyncCallback<T> {
   pub fn invoke(&self, event: T) {
     if let Some(shared) = self.shared.upgrade() {
       shared.enqueue(event, None, AsyncInput::callback);
+    } else {
+      release(event);
     }
   }
 
@@ -65,6 +68,8 @@ impl<T: Send + 'static> AsyncCallback<T> {
   pub(crate) fn invoke_boundary(&self, event: T) {
     if let Some(shared) = self.shared.upgrade() {
       shared.enqueue(event, None, AsyncInput::boundary);
+    } else {
+      release(event);
     }
   }
 
@@ -72,7 +77,7 @@ impl<T: Send + 'static> AsyncCallback<T> {
   /// (`invokeWithFeedback`).
   pub fn invoke_with_feedback(&self, event: T) -> AsyncFeedback {
     let Some(shared) = self.shared.upgrade().filter(|shared| !shared.is_stopped()) else {
-      drop(event);
+      release(event);
       return FeedbackPromise::failed(CallbackShared::<T>::detached());
     };
     let promise = FeedbackPromise::new();

@@ -397,7 +397,7 @@ fn the_cause_of_a_cancellation_goes_behind_the_element() {
     });
     assert_eq!(line.drops(), 2);
     assert!(line.graph.port_state(0).in_closed);
-    assert_eq!(line.graph.stage(SINK).post_stop_count(), 1, "the panic failed the stage");
+    assert_eq!(line.graph.stage(SINK).post_stop_count(), 0, "the stage keeps going");
   });
 }
 

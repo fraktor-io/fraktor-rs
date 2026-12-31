@@ -18,6 +18,7 @@
 //! `ZipLatestWithApply.scala.template:46-137`).
 
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   shape::{Inlet, InletId},
   stage::StageContext,
@@ -76,7 +77,7 @@ macro_rules! latest_elements {
       fn grab(latest: &mut Self::Latest, cx: &mut StageContext<'_>, inlet: InletId) -> Result<(), StreamError> {
         $(
           if inlet == InletId::new($port) {
-            latest.$port = Some(cx.grab(inlet)?);
+            release(latest.$port.replace(cx.grab(inlet)?));
           }
         )+
         Ok(())

@@ -29,7 +29,7 @@ use super::{
   partition_hub::Partitioner,
 };
 use crate::kernel::{
-  buffer::ElementBuffer,
+  buffer::{release, ElementBuffer},
   error::StreamError,
   hub::hub_consumer::HubConsumer,
   operators::SharedCore,
@@ -202,9 +202,12 @@ impl<T: Send + 'static> HubCore<T> {
       return Ok(());
     }
     let queue_size = |id| self.queues.size(id);
-    match (self.partitioner)(&ConsumerInfo::new(&self.consumers, &queue_size), &element)? {
-      | Some(id) => self.send(id, Queued::Element(element)),
-      | None => Ok(()),
+    match (self.partitioner)(&ConsumerInfo::new(&self.consumers, &queue_size), &element) {
+      | Ok(Some(id)) => self.send(id, Queued::Element(element)),
+      | unrouted => {
+        release(element);
+        unrouted.map(|_| ())
+      },
     }
   }
 

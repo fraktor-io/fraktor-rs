@@ -173,7 +173,7 @@ pub(crate) enum Owner {
 /// hook, or the end of the stream.
 pub(crate) type End = Box<dyn FnOnce(&StreamError) -> bool>;
 
-struct SourceGraph<S, T>(S, PhantomData<fn(T)>);
+pub(crate) struct SourceGraph<S, T>(pub(crate) S, pub(crate) PhantomData<fn(T)>);
 struct SinkGraph<S, T>(S, PhantomData<fn(T)>);
 
 impl<S: SourceStage, T: 'static> GraphStage for SourceGraph<S, T> {
@@ -228,11 +228,11 @@ impl<S: SinkStage, T: 'static> GraphStage for SinkGraph<S, T> {
   }
 }
 
-fn source_of<S: SourceStage>(stage: S) -> Source<Marked, S::Mat> {
+pub(crate) fn source_of<S: SourceStage>(stage: S) -> Source<Marked, S::Mat> {
   Source::from_graph(GraphFragment::from_stage(SourceGraph(stage, PhantomData::<fn(Marked)>)))
 }
 
-fn sink_of<S: SinkStage>(stage: S) -> Sink<Marked, S::Mat> {
+pub(crate) fn sink_of<S: SinkStage>(stage: S) -> Sink<Marked, S::Mat> {
   Sink::from_graph(GraphFragment::from_stage(SinkGraph(stage, PhantomData::<fn(Marked)>)))
 }
 
@@ -245,20 +245,20 @@ pub(crate) fn counted<T: Send + 'static>() -> Flow<T, u32, NotUsed> {
 }
 
 /// A running stream between a sender and a receiver that do only what a test says.
-struct Line {
-  system: RestingSystem,
-  sender: PortUser,
-  receiver: PortUser,
-  journal: Journal,
+pub(crate) struct Line {
+  pub(crate) system: RestingSystem,
+  pub(crate) sender: PortUser,
+  pub(crate) receiver: PortUser,
+  pub(crate) journal: Journal,
 }
 
 impl Line {
-  fn new(journal: &Journal) -> Self {
+  pub(crate) fn new(journal: &Journal) -> Self {
     let (sender, receiver) = (PortUser::default(), PortUser::default());
     Self { system: RestingSystem::on_this_thread(), sender, receiver, journal: journal.clone() }
   }
 
-  fn source(&self) -> Source<u32, NotUsed> {
+  pub(crate) fn source(&self) -> Source<u32, NotUsed> {
     Source::from_graph(GraphFragment::from_stage(self.sender.clone().stage((0, 1), |stage| Outlet::new(stage, 0))))
   }
 
@@ -266,7 +266,7 @@ impl Line {
     Sink::from_graph(GraphFragment::from_stage(self.receiver.clone().stage((1, 0), |stage| Inlet::new(stage, 0))))
   }
 
-  fn run<M: Send + 'static>(&mut self, source: Source<u32, M>, attributes: Attributes) -> M {
+  pub(crate) fn run<M: Send + 'static>(&mut self, source: Source<u32, M>, attributes: Attributes) -> M {
     let source = source.add_attributes(attributes);
     let mat = source.to(self.sink()).run(&self.system.materializer).expect("a running stream");
     self.system.rest();
@@ -311,7 +311,7 @@ impl Line {
   }
 
   /// Runs `sink` behind the sender.
-  fn into<M: Send + 'static>(journal: &Journal, sink: Sink<u32, M>) -> (Self, M) {
+  pub(crate) fn into<M: Send + 'static>(journal: &Journal, sink: Sink<u32, M>) -> (Self, M) {
     let mut line = Self::new(journal);
     let mat = line.source().to_mat(sink, Keep::right).run(&line.system.materializer).expect("a running stream");
     line.system.rest();
@@ -319,13 +319,13 @@ impl Line {
   }
 
   /// Runs `source` in front of the receiver.
-  fn from<M: Send + 'static>(journal: &Journal, source: Source<Marked, M>) -> (Self, M) {
+  pub(crate) fn from<M: Send + 'static>(journal: &Journal, source: Source<Marked, M>) -> (Self, M) {
     let mut line = Self::new(journal);
     let mat = line.run(source.via(counted()), Attributes::none());
     (line, mat)
   }
 
-  fn send(&mut self, number: u32) {
+  pub(crate) fn send(&mut self, number: u32) {
     assert!(self.sender.sight().asked, "the operator has room for {number}");
     self.sender.act(Act::Give(number));
     self.system.rest();
@@ -339,7 +339,7 @@ impl Line {
     self.send_all(0..PLAIN);
   }
 
-  fn ask(&mut self) {
+  pub(crate) fn ask(&mut self) {
     self.receiver.act(Act::Ask);
     self.system.rest();
   }
@@ -365,7 +365,7 @@ impl Line {
     sight.output_end == Some("cancelled") && cause.is_none_or(|cause| !cause.contains("the destructor"))
   }
 
-  fn leave(&mut self) {
+  pub(crate) fn leave(&mut self) {
     self.receiver.act(Act::CancelWithoutCause);
     self.system.rest();
   }

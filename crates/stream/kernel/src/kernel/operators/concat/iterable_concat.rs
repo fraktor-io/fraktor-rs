@@ -22,6 +22,7 @@ use fraktor_stream_domain::{lifecycle::IteratorCompletion, supervision::Supervis
 
 use super::presented_source::{ElementIter, ElementIterFactory};
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -91,8 +92,11 @@ impl<T: Send + 'static> IterableConcatHandler<T> {
             cx.fail_stage(error);
             break;
           },
-          | SupervisionDirective::Resume => {},
-          | SupervisionDirective::Restart => self.elements = Some(self.created()?),
+          | SupervisionDirective::Resume => release(error),
+          | SupervisionDirective::Restart => {
+            release(error);
+            self.elements = Some(self.created()?);
+          },
         },
       }
     }

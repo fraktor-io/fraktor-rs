@@ -28,7 +28,7 @@ use fraktor_stream_domain::{lifecycle::IteratorCompletion, supervision::Supervis
 
 use crate::kernel::{
   async_map::StageFuture,
-  buffer::ElementBuffer,
+  buffer::{release, ElementBuffer},
   error::StreamError,
   operators::{
     concat::{ElementFactory, ElementIter, ElementIterFactory, PresentedSource},
@@ -240,10 +240,15 @@ impl<T: Send + 'static> RecoverSource<T> {
   /// The source that a pending one becomes polls it again with a waker of its own.
   fn read_future(mut future: StageFuture<T>) -> RecoverSourceKind<T> {
     let mut context = Context::from_waker(Waker::noop());
-    match StreamError::catching(|| future.as_mut().poll(&mut context)) {
-      | Ok(Poll::Ready(Ok(element))) => RecoverSourceKind::Presented(Box::new(iter::once(element))),
-      | Ok(Poll::Ready(Err(error))) | Err(error) => RecoverSourceKind::Failed(error),
-      | Ok(Poll::Pending) => RecoverSourceKind::Pending(future),
+    let answer = match StreamError::catching(|| future.as_mut().poll(&mut context)) {
+      | Ok(Poll::Pending) => return RecoverSourceKind::Pending(future),
+      | Ok(Poll::Ready(answer)) => answer,
+      | Err(error) => Err(error),
+    };
+    release(future);
+    match answer {
+      | Ok(element) => RecoverSourceKind::Presented(Box::new(iter::once(element))),
+      | Err(error) => RecoverSourceKind::Failed(error),
     }
   }
 }
@@ -311,6 +316,7 @@ impl<T: Send + 'static> OutHandler for IterOutHandler<T> {
                 return Ok(());
               },
               | SupervisionDirective::Restart => {
+                release(err);
                 retried = true;
                 continue;
               },
@@ -350,11 +356,13 @@ impl<T: Send + 'static> OutHandler for IterOutHandler<T> {
               return Ok(());
             },
             | SupervisionDirective::Resume => {
+              release(panic_err);
               retried = true;
               continue;
             },
             | SupervisionDirective::Restart => {
-              self.iter = None;
+              release(panic_err);
+              release(self.iter.take());
               retried = true;
               continue;
             },

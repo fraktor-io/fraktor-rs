@@ -38,6 +38,7 @@ use super::{
 };
 use crate::kernel::{
   boundary::ActorOutputBoundary,
+  buffer::release,
   error::{AbruptTerminationError, StreamError},
   materializer::SubFusingActorMaterializer,
   shape::InletId,
@@ -373,7 +374,7 @@ impl GraphInterpreter {
     match input {
       | AsyncInput::Callback { stage, action } => {
         if !self.takes_input_of(stage) {
-          drop(action);
+          release(action);
           return 0;
         }
         self.invoke_stage_callback(stage, action);
@@ -382,7 +383,7 @@ impl GraphInterpreter {
       },
       | AsyncInput::Boundary { stage, action } => {
         if !self.takes_input_of(stage) {
-          drop(action);
+          release(action);
           return 0;
         }
         self.invoke_boundary(stage, action);

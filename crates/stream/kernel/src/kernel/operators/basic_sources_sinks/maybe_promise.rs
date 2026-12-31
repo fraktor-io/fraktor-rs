@@ -17,6 +17,7 @@
 //! Materialized promise handle for [`MaybeSource`](super::MaybeSource) (`MaybeSource.scala:30-95`).
 
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   stage::callback::AsyncCallback,
   sync::{Arc, LockCell},
@@ -69,7 +70,7 @@ impl<T: Send + 'static> MaybePromise<T> {
         true
       },
       | None => {
-        drop(value);
+        release(value);
         false
       },
     }
@@ -96,7 +97,10 @@ impl<T: Send + 'static> MaybePromise<T> {
         cb.invoke(Err(error));
         true
       },
-      | None => false,
+      | None => {
+        release(error);
+        false
+      },
     }
   }
 

@@ -32,7 +32,7 @@ use super::{
 };
 use crate::kernel::{
   attributes::Attributes,
-  buffer::ElementBuffer,
+  buffer::{release, ElementBuffer},
   dsl::{Flow, Sink},
   error::StreamError,
   graph_ops::{
@@ -77,10 +77,26 @@ where
   }
 }
 
+/// The step without the pair, which goes in two steps without a panic of a destructor.
+fn skip<O, C, T>(element: O, context: C) -> ContextStep<T> {
+  release(element);
+  release(context);
+  ContextStep::Skip
+}
+
+/// The element before the last one, which goes without a panic of its destructor.
+struct Passing<O>(Option<O>);
+
+impl<O> Drop for Passing<O> {
+  fn drop(&mut self) {
+    release(self.0.take());
+  }
+}
+
 /// `dropRepeated`: the predicate and the element that it compares the next one with.
 struct DropRepeated<O> {
   same: SameKeyFn<O>,
-  previous: PreviousElement<O>,
+  previous: PreviousElement<Passing<O>>,
   catches_panics: bool,
 }
 
@@ -88,11 +104,16 @@ impl<O: Clone + Send, C> ContextOperator<(O, C), (O, C)> for DropRepeated<O> {
   // A predicate that panics leaves the previous element as it is (`DropRepeated.scala:52-59`).
   fn push(&mut self, (element, context): (O, C)) -> Result<ContextStep<(O, C)>, StreamError> {
     let mut observe = || {
-      let repeated = self.previous.get().is_some_and(|previous| (self.same)(previous, &element));
-      self.previous.replace(element.clone(), repeated)
+      let previous = self.previous.get().and_then(|previous| previous.0.as_ref());
+      let repeated = previous.is_some_and(|previous| (self.same)(previous, &element));
+      self.previous.replace(Passing(Some(element.clone())), repeated)
     };
-    let emitted = if self.catches_panics { StreamError::catching(observe)? } else { observe() };
-    Ok(if emitted { ContextStep::Emit((element, context)) } else { ContextStep::Skip })
+    let emitted = if self.catches_panics { StreamError::catching(observe) } else { Ok(observe()) };
+    if matches!(emitted, Ok(true)) {
+      return Ok(ContextStep::Emit((element, context)));
+    }
+    let skipped = skip(element, context);
+    emitted.map(|_| skipped)
   }
 
   fn let_panics_unwind(&mut self) -> bool {
@@ -247,7 +268,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
   pub fn filter(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self {
     self.then(
       "filter",
-      move |element, context| if p(&element) { ContextStep::Emit((element, context)) } else { ContextStep::Skip },
+      move |element, context| if p(&element) { ContextStep::Emit((element, context)) } else { skip(element, context) },
     )
   }
 
@@ -265,7 +286,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
   ) -> FlowWithContext<I, O2, C, Mat> {
     self.then("collect", move |element, context| match f(element) {
       | Some(mapped) => ContextStep::Emit((mapped, context)),
-      | None => ContextStep::Skip,
+      | None => skip((), context),
     })
   }
 
@@ -278,7 +299,10 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
   ) -> FlowWithContext<I, O2, C, Mat> {
     self.then("collectWhile", move |element, context| match f(element) {
       | Some(mapped) => ContextStep::Emit((mapped, context)),
-      | None => ContextStep::Finish,
+      | None => {
+        release(context);
+        ContextStep::Finish
+      },
     })
   }
 
@@ -290,7 +314,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
   ) -> FlowWithContext<I, O2, C, Mat> {
     self.then("collectFirst", move |element, context| match f(element) {
       | Some(mapped) => ContextStep::EmitAndFinish((mapped, context)),
-      | None => ContextStep::Skip,
+      | None => skip((), context),
     })
   }
 
@@ -342,7 +366,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
       move |element, context| {
         if left > 0 {
           left -= 1;
-          ContextStep::Skip
+          skip(element, context)
         } else {
           ContextStep::Emit((element, context))
         }
@@ -396,7 +420,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
       let mut dropping = true;
       move |element, context| {
         if dropping && p(&element) {
-          return ContextStep::Skip;
+          return skip(element, context);
         }
         dropping = false;
         ContextStep::Emit((element, context))

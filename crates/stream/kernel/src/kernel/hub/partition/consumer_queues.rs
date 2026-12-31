@@ -19,7 +19,11 @@
 use alloc::collections::BTreeMap;
 
 use super::{consumer_event::ConsumerEvent, hub_event::HubEvent};
-use crate::kernel::{buffer::ElementBuffer, hub::hub_shared::HubShared, sync::LockCell};
+use crate::kernel::{
+  buffer::{release, ElementBuffer},
+  hub::hub_shared::HubShared,
+  sync::LockCell,
+};
 
 /// What a hub shares with its sources.
 pub(super) type SharedQueues<T> = HubShared<ConsumerQueues<T>, ConsumerEvent, HubEvent>;
@@ -78,7 +82,7 @@ impl<T> ConsumerQueues<T> {
         queues.total += 1;
       }
     });
-    item.is_none()
+    item.map(release).is_none()
   }
 
   /// Takes what has waited longest for the consumer `id`.

@@ -35,7 +35,7 @@ use crate::kernel::{
   async_map::{call_user, poll_user, FailureLog, StageFuture},
   async_time::protocol_failure,
   attributes::SupervisionStrategyAttribute,
-  buffer::release_each,
+  buffer::{release, release_each},
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -323,6 +323,7 @@ impl<Out: Send + 'static> OrderedCore<Out> {
             return Ok(());
           }
           self.failure_log.resumed(&error);
+          release(error);
         },
       }
     }
@@ -356,7 +357,7 @@ impl<Out: Send + 'static> OrderedCore<Out> {
         Ok(())
       },
       | Poll::Ready(result) => {
-        drop(future);
+        release(future);
         self.on_completed(cx, &lease, result)
       },
     }
@@ -381,6 +382,7 @@ impl<Out: Send + 'static> OrderedCore<Out> {
         cx.fail_stage(error);
         return Ok(());
       }
+      release(error);
       return self.push_next_if_possible(cx);
     }
     let out_available = cx.is_available_out(OUT);
@@ -455,7 +457,7 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncIn<In, Out> {
         }
       },
       | Poll::Ready(result) => {
-        drop(future);
+        release(future);
         self.start_completed(cx, &lease, result)
       },
     }
@@ -512,6 +514,7 @@ impl<In: Send + 'static, Out: Send + 'static> InHandler for MapAsyncIn<In, Out> 
           return Ok(());
         }
         self.core.failure_log.resumed(&error);
+        release(error);
       },
     }
     self.core.pull_if_needed(cx)

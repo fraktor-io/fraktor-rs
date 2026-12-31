@@ -85,12 +85,12 @@ impl<T: Send + 'static> QueueSinkState<T> {
       if self.buffer.len() == self.max_buffer && !cx.is_closed_in(IN) && !cx.has_been_pulled(IN) {
         cx.pull(IN).map_err(StreamError::from_protocol)?;
       }
-      self.send_downstream(&promise, cx);
+      self.send_downstream(promise, cx);
     }
     Ok(())
   }
 
-  fn send_downstream(&mut self, promise: &PullPromise<T>, cx: &mut StageContext<'_>) {
+  fn send_downstream(&mut self, promise: PullPromise<T>, cx: &mut StageContext<'_>) {
     match self.buffer.pop_front() {
       | Some(Ok(Some(elem))) => promise.complete(Ok(Some(elem))),
       | Some(Ok(None)) => {

@@ -198,14 +198,16 @@ impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
       | Err(error) if self.decider.decide(&error) == SupervisionDirective::Stop => return Err(error),
       | Err(error) => {
         self.failure_log.resumed(&error);
+        release(error);
         None
       },
     };
     let slot = &mut self.slots[index];
-    slot.work = Work::Ready(value);
+    let finished = mem::replace(&mut slot.work, Work::Ready(value));
     if self.order == PartitionOrder::Unordered {
       self.completed.push_back(slot.id);
     }
+    release(finished);
     Ok(())
   }
 
@@ -237,15 +239,17 @@ impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
           (index, Some(pos))
         },
       };
-      let Some(slot) = self.slots.remove(index) else { break };
+      let Some(Slot { key, work, .. }) = self.slots.remove(index) else { break };
       if let Some(pos) = completed_pos {
         self.completed.remove(pos);
       }
       self.budget = self.budget.release();
-      if let Work::Ready(Some(value)) = slot.work {
+      if let Work::Ready(Some(value)) = work {
         cx.push(OUT, value).map_err(protocol_failure)?;
       }
-      if let Some(next) = self.slots.iter().position(|s| s.key == slot.key) {
+      let next = self.slots.iter().position(|s| s.key == key);
+      release(key);
+      if let Some(next) = next {
         self.start(next, false)?;
       }
     }
@@ -287,9 +291,13 @@ impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> InHan
     let element = cx.grab(IN)?;
     handle(&self.shared, cx, |buffer| match call_user(|| (self.partition)(&element)) {
       | Ok(key) => buffer.submit(element, key, &self.callback),
-      | Err(error) if buffer.decider.decide(&error) == SupervisionDirective::Stop => Err(error),
       | Err(error) => {
+        release(element);
+        if buffer.decider.decide(&error) == SupervisionDirective::Stop {
+          return Err(error);
+        }
         buffer.failure_log.resumed(&error);
+        release(error);
         Ok(())
       },
     });

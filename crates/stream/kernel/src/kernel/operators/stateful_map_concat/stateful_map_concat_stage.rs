@@ -17,12 +17,13 @@
 //! The `statefulMapConcat` stage (`Ops.scala:2544-2625`).
 
 use alloc::{boxed::Box, vec};
-use core::error::Error;
+use core::{error::Error, mem};
 
 use fraktor_stream_domain::stateful_map_concat::{StatefulMapConcatRecovery, StatefulMapConcatStep};
 
 use super::{LookAhead, StatefulMapConcatAccumulator, StatefulMapConcatElements, StatefulMapConcatFunction};
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -121,7 +122,10 @@ impl<In: Send + 'static, Out: Send + 'static> StatefulMapConcatHandler<In, Out> 
   }
 
   fn apply(&mut self, cx: &mut StageContext<'_>, element: In) -> Result<(), StreamError> {
-    self.current = Some(LookAhead::new(StreamError::catching(|| self.accumulator.apply(element))??));
+    let elements = LookAhead::new(StreamError::catching(|| self.accumulator.apply(element))??);
+    if let Some(passed) = self.current.replace(elements) {
+      passed.release();
+    }
     self.push_pull(cx)
   }
 
@@ -170,17 +174,21 @@ impl<In: Send + 'static, Out: Send + 'static> StatefulMapConcatHandler<In, Out> 
 
   /// `handleException` (`Ops.scala:2601-2615`). What fails in here fails the stage.
   fn supervise(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    match StatefulMapConcatRecovery::resolve(self.decider.decide(&error), cx.is_closed_in(IN)) {
-      | StatefulMapConcatRecovery::Fail => {
-        cx.fail_stage(error);
-        return Ok(());
-      },
-      | StatefulMapConcatRecovery::Finish => return self.emit_last_elements(cx),
-      | StatefulMapConcatRecovery::Resume => {},
-      | StatefulMapConcatRecovery::Restart => {
-        self.accumulator = StreamError::catching(|| (self.factory)())?;
-        self.current = None;
-      },
+    let recovery = StatefulMapConcatRecovery::resolve(self.decider.decide(&error), cx.is_closed_in(IN));
+    if recovery == StatefulMapConcatRecovery::Fail {
+      cx.fail_stage(error);
+      return Ok(());
+    }
+    release(error);
+    if recovery == StatefulMapConcatRecovery::Finish {
+      return self.emit_last_elements(cx);
+    }
+    if recovery == StatefulMapConcatRecovery::Restart {
+      let accumulator = StreamError::catching(|| (self.factory)())?;
+      release(mem::replace(&mut self.accumulator, accumulator));
+      if let Some(passed) = self.current.take() {
+        passed.release();
+      }
     }
     if cx.has_been_pulled(IN) {
       return Ok(());

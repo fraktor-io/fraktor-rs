@@ -22,7 +22,9 @@ use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message}
 use fraktor_stream_domain::actor_interop::{AckGate, AckGateAdmission, ActorRefMessageClass};
 
 use super::{ActorInteropError, CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement};
-use crate::kernel::{error::StreamError, shape::OutletId, stage::StageContext, stage_actor::StageActor};
+use crate::kernel::{
+  buffer::release, error::StreamError, shape::OutletId, stage::StageContext, stage_actor::StageActor,
+};
 
 const OUT: OutletId = OutletId::new(0);
 
@@ -72,6 +74,7 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
         Ok(())
       },
       | ActorRefMessageClass::CompleteDraining => {
+        release(message);
         self.completing = true;
         self.try_push(cx)
       },
@@ -80,10 +83,6 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
         Ok(())
       },
       | ActorRefMessageClass::Element => {
-        let element = match message.downcast_ref::<T>() {
-          | Some(element) => SourceElement::Typed(element),
-          | None => SourceElement::erase_message(message),
-        };
         let admission = self.gate.admit();
         self.gate = self.gate.after_admission(admission);
         match admission {
@@ -93,7 +92,7 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
           },
           | AckGateAdmission::Accepted => {
             let ack_to = self.ack_to.clone().unwrap_or(sender);
-            self.element = Some((ack_to, element.into_owned()));
+            self.element = Some((ack_to, SourceElement::of_message(message)));
             self.try_push(cx)
           },
         }

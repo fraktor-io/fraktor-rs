@@ -191,7 +191,7 @@ impl<T: Send + 'static> OutHandler for QueueOutHandler<T> {
   }
 
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    drop(cause);
+    release(cause);
     self.0.run(|state| {
       state.handle_downstream_finish(cx);
       Ok(())

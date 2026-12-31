@@ -21,6 +21,7 @@ use fraktor_stream_domain::termination_signal::TerminationState;
 
 use super::{signal_core::SignalCore, termination_listener::TerminationListener, KillSwitchOutcome};
 use crate::kernel::{
+  buffer::release,
   stage::callback::AsyncCallback,
   sync::{Arc, LockCell},
 };
@@ -55,6 +56,7 @@ impl TerminationSignal {
       },
       | Err(ignored) => {
         drop(ignored);
+        release(notified);
         false
       },
     }

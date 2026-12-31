@@ -82,6 +82,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
         Ok(())
       },
       | ActorRefMessageClass::CompleteDraining => {
+        release(message);
         self.completing = true;
         self.try_push(cx)
       },
@@ -89,19 +90,12 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
         cx.complete_stage();
         Ok(())
       },
-      | ActorRefMessageClass::Element => self.on_element(cx, || match message.downcast_ref::<T>() {
-        | Some(element) => SourceElement::Typed(element.clone()),
-        | None => SourceElement::erase_message(message),
-      }),
+      | ActorRefMessageClass::Element => self.on_element(cx, message),
     }
   }
 
   // ActorRefSource.scala:110-178
-  fn on_element(
-    &mut self,
-    cx: &mut StageContext<'_>,
-    element: impl FnOnce() -> SourceElement<T>,
-  ) -> Result<(), StreamError> {
+  fn on_element(&mut self, cx: &mut StageContext<'_>, message: Message) -> Result<(), StreamError> {
     let used = u32::try_from(self.buffer.len()).unwrap_or(u32::MAX);
     let decision = ActorRefElementDecision::decide(
       self.max_buffer,
@@ -117,17 +111,18 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
           "Dropping element because Status.Success received already, only draining already buffered elements in stream [{}]",
           &[self.name.as_str()],
         );
+        release(message);
         Ok(())
       },
       | ActorRefElementDecision::PushDirect => {
-        cx.push_any(OUT, element().into_erased()).map_err(StreamError::from_protocol)
+        cx.push_any(OUT, SourceElement::<T>::of_message(message).into_erased()).map_err(StreamError::from_protocol)
       },
       | ActorRefElementDecision::Enqueue => {
-        self.buffer.push_back(element());
+        self.buffer.push_back(SourceElement::of_message(message));
         self.try_push(cx)
       },
       | ActorRefElementDecision::DropHeadAndEnqueue => {
-        let element = element();
+        let element = SourceElement::of_message(message);
         self.log_overflow(
           "Dropping the head element because buffer is full and overflowStrategy is: [DropHead] in stream [{}]",
         );
@@ -136,7 +131,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
         self.try_push(cx)
       },
       | ActorRefElementDecision::DropTailAndEnqueue => {
-        let element = element();
+        let element = SourceElement::of_message(message);
         self.log_overflow(
           "Dropping the tail element because buffer is full and overflowStrategy is: [DropTail] in stream [{}]",
         );
@@ -145,7 +140,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
         self.try_push(cx)
       },
       | ActorRefElementDecision::DropBufferAndEnqueue => {
-        let element = element();
+        let element = SourceElement::of_message(message);
         self.log_overflow(
           "Dropping all the buffered elements because buffer is full and overflowStrategy is: [DropBuffer] in stream [{}]",
         );
@@ -168,6 +163,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
           "Dropping element because there is no downstream demand and no buffer in stream [{}]",
           &[self.name.as_str()],
         );
+        release(message);
         Ok(())
       },
     }
