@@ -11,16 +11,16 @@ use tokio::{net::TcpListener, runtime::Handle};
 use tokio_rustls::TlsAcceptor;
 
 use super::{hub_actor::HubActor, EdgeDeviceId, EdgeDisconnectPolicy, EdgePeerInfo};
-use crate::link::AcceptMode;
+use crate::link::{AcceptMode, EdgeListener, ListenerLease};
 
 /// Function that authenticates an accepted peer and maps it to an [`EdgeDeviceId`].
 pub(crate) type EdgeAuthenticator = Arc<dyn Fn(&EdgePeerInfo) -> Option<EdgeDeviceId> + Send + Sync>;
 
 /// One bound listener owned by a [`TokioEdgeHub`], with the layers it negotiates.
 #[derive(Clone)]
-pub(crate) struct HubListener {
-  pub(crate) listener: Arc<TcpListener>,
-  pub(crate) mode: AcceptMode,
+struct HubListener {
+  listener: EdgeListener,
+  mode: AcceptMode,
 }
 
 /// Everything the hub actor needs to accept multiple concurrent edge devices across raw TCP, TLS,
@@ -32,8 +32,9 @@ pub(crate) struct HubListener {
 /// proxy [`ActorRef`] while respecting `fraktor-edge-domain` credit limits and bounded offline
 /// buffering.
 ///
-/// Stopping the hub actor closes all listeners, stops its child proxy actors (dead-lettering any
-/// unsent queued messages and resetting active connections), and releases listener handles cleanly.
+/// Stopping the hub actor stops its child proxy actors (dead-lettering any unsent queued messages and
+/// resetting active connections) and closes all listeners. They are closed before a watcher gets
+/// `Terminated`, so that the next hub can be bound to the same addresses at once. A restart keeps them.
 #[derive(Clone)]
 pub struct TokioEdgeHub {
   /// Empty once the hub actor has stopped, even while copies of its recipe live on.
@@ -125,8 +126,8 @@ impl TokioEdgeHub {
     self
   }
 
-  /// Returns the [`Props`] recipe for the hub actor. Create one actor per recipe, because multiple
-  /// actors would compete for the same listeners.
+  /// Returns the [`Props`] recipe for the hub actor. Create one actor per recipe, because a second one
+  /// would take the listeners over, and the end of either would close them.
   #[must_use]
   pub fn into_props(self) -> Props {
     Props::new(move || HubActor::new(self.clone()))
@@ -134,17 +135,19 @@ impl TokioEdgeHub {
 
   fn with_listener(self, listener: TcpListener, mode: AcceptMode) -> Self {
     if let Some(list) = self.listeners.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
-      list.push(HubListener { listener: Arc::new(listener), mode });
+      list.push(HubListener { listener: EdgeListener::new(listener), mode });
     }
     self
   }
 
-  pub(crate) fn listeners(&self) -> Option<Vec<HubListener>> {
-    self.listeners.lock().unwrap_or_else(PoisonError::into_inner).clone()
+  /// Lends every listener to a new task. Returns `None` once the hub actor has stopped.
+  pub(crate) fn lend_listeners(&self) -> Option<Vec<(ListenerLease, AcceptMode)>> {
+    let listeners = self.listeners.lock().unwrap_or_else(PoisonError::into_inner).clone()?;
+    listeners.into_iter().map(|HubListener { listener, mode }| Some((listener.lend()?, mode))).collect()
   }
 
-  pub(crate) fn release_listeners(&self) {
-    let released = self.listeners.lock().unwrap_or_else(PoisonError::into_inner).take();
-    drop(released);
+  pub(crate) fn close_listeners(&self) {
+    let closed = self.listeners.lock().unwrap_or_else(PoisonError::into_inner).take();
+    closed.into_iter().flatten().for_each(|entry| entry.listener.close());
   }
 }

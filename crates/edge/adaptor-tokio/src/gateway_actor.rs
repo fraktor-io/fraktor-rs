@@ -116,7 +116,8 @@ impl Actor for GatewayActor {
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let gateway = &self.gateway;
-    let listener = gateway.listener().ok_or_else(|| ActorError::message("the listener of the gateway is closed"))?;
+    let listener =
+      gateway.listener.lend().ok_or_else(|| ActorError::message("the listener of the gateway is closed"))?;
     let system = SystemEnd::of(&context.system()).map_err(|error| ActorError::message(error.to_string()))?;
     let actor = context.self_ref().downgrade();
     let log = LogPublisher::for_actor(context);
@@ -137,8 +138,8 @@ impl Actor for GatewayActor {
   }
 
   fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.gateway.listener.close();
     self.end(context);
-    self.gateway.release_listener();
     Ok(())
   }
 }

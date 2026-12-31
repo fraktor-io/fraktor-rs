@@ -168,15 +168,15 @@ impl Actor for HubActor {
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let listeners =
-      self.hub.listeners().ok_or_else(|| ActorError::message("the listeners of the gateway hub are closed"))?;
+      self.hub.lend_listeners().ok_or_else(|| ActorError::message("the listeners of the gateway hub are closed"))?;
     if listeners.is_empty() {
       return Err(ActorError::message("the gateway hub has no listeners"));
     }
     let system = SystemEnd::of(&context.system()).map_err(|error| ActorError::message(error.to_string()))?;
-    for entry in listeners {
+    for (listener, mode) in listeners {
       let server = LinkServer::for_hub(
-        entry.listener,
-        entry.mode,
+        listener,
+        mode,
         self.hub.profile,
         context.self_ref().downgrade(),
         self.hub.authenticator.clone(),
@@ -204,8 +204,8 @@ impl Actor for HubActor {
   }
 
   fn post_stop_with_context(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.hub.close_listeners();
     self.stop_servers();
-    self.hub.release_listeners();
     Ok(())
   }
 }
