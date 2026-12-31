@@ -2637,7 +2637,14 @@ impl SharedTables {
     }
     let ctd_guard = self.try_lock_calling_thread(mailbox)?;
     let taken = TakenCell::take(mailbox)?;
-    (mailbox.is_suspended() && taken.cell.is_created()).then_some((ctd_guard, taken))
+    if mailbox.is_suspended() && taken.cell.is_created() {
+      return Some((ctd_guard, taken));
+    }
+    // The cell is back before the lock is free: a sender that gets the lock
+    // runs the mailbox at once.
+    drop(taken);
+    drop(ctd_guard);
+    None
   }
 
   /// Runs the behaviour of the taken `cell` once with `message`, puts the cell

@@ -16,6 +16,9 @@
 
 //! Unit tests for [`CallingThreadLock`](super::CallingThreadLock).
 
+#[cfg(feature = "test-support")]
+mod refused_direct_call_test;
+
 use std::{
   sync::mpsc,
   thread,
