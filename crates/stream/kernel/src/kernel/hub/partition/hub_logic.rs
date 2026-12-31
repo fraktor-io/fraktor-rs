@@ -16,11 +16,7 @@
 
 //! The sink stage of a hub (`PartitionSinkLogic`, `Hub.scala:1293-1489`).
 
-use alloc::{
-  boxed::Box,
-  collections::{BTreeSet, VecDeque},
-  vec::Vec,
-};
+use alloc::{boxed::Box, collections::BTreeSet, vec::Vec};
 use core::mem;
 
 use fraktor_stream_domain::hub::PartitionIntake;
@@ -33,6 +29,7 @@ use super::{
   partition_hub::Partitioner,
 };
 use crate::kernel::{
+  buffer::ElementBuffer,
   error::StreamError,
   hub::hub_consumer::HubConsumer,
   operators::SharedCore,
@@ -52,7 +49,7 @@ struct HubCore<T> {
   consumers: Vec<HubConsumer<ConsumerEvent>>,
   needs_wakeup: BTreeSet<u64>,
   /// Elements that came while the partitioner had nobody to choose.
-  pending: VecDeque<T>,
+  pending: ElementBuffer<T>,
 }
 
 /// Installs the hub on `logic` and returns what its sources share with it.
@@ -71,7 +68,7 @@ pub(super) fn install<T: Send + 'static>(
       queues,
       consumers: Vec::new(),
       needs_wakeup: BTreeSet::new(),
-      pending: VecDeque::new(),
+      pending: ElementBuffer::new(),
     },
     "PartitionHub",
   );
@@ -165,7 +162,8 @@ impl<T: Send + 'static> HubCore<T> {
     }
     self.intake = self.intake.on_registrations(self.consumers.len());
     if self.intake.routes(self.consumers.len()) {
-      for element in mem::take(&mut self.pending) {
+      let mut waiting = mem::take(&mut self.pending);
+      while let Some(element) = waiting.pop_front() {
         self.publish(element)?;
       }
     }

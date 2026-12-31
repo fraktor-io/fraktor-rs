@@ -21,7 +21,7 @@
 #[path = "queue_source_stage_test.rs"]
 mod tests;
 
-use alloc::{boxed::Box, collections::VecDeque, vec};
+use alloc::{boxed::Box, vec};
 use core::marker::PhantomData;
 
 use super::{
@@ -30,6 +30,7 @@ use super::{
   QueueError, QueueOfferResult, SourceQueueWithComplete,
 };
 use crate::kernel::{
+  buffer::{release, ElementBuffer},
   error::{BufferOverflowError, StreamDetachedError, StreamError},
   operators::{OverflowStrategy, SharedCore, SourceStage},
   shape::OutletId,
@@ -71,8 +72,8 @@ impl<T> QueueSourceStage<T> {
 }
 
 struct QueueState<T> {
-  buffer: VecDeque<T>,
-  pending_offers: VecDeque<(T, OfferPromise)>,
+  buffer: ElementBuffer<T>,
+  pending_offers: ElementBuffer<(T, OfferPromise)>,
   terminating: bool,
   max_buffer: usize,
   overflow_strategy: OverflowStrategy,
@@ -86,7 +87,7 @@ impl<T: Send + 'static> QueueState<T> {
       return Ok(());
     };
     if self.terminating {
-      drop(elem);
+      release(elem);
       promise.complete(Ok(QueueOfferResult::Dropped));
     } else if self.max_buffer == 0 {
       if cx.is_available_out(OUT) {
@@ -116,11 +117,11 @@ impl<T: Send + 'static> QueueState<T> {
         self.pending_offers.push_back((elem, promise));
       },
       | OverflowStrategy::Backpressure => {
-        drop(elem);
+        release(elem);
         promise.complete(Err(StreamError::from_error(QueueError::PreviousOfferPending)));
       },
       | OverflowStrategy::Fail => {
-        drop(elem);
+        release(elem);
         let err = StreamError::from_error(BufferOverflowError::new(u32::try_from(self.max_buffer).unwrap_or(u32::MAX)));
         promise.complete(Ok(QueueOfferResult::Failure(err.clone())));
         self.watch_completion.complete(Err(err.clone()));
@@ -128,19 +129,19 @@ impl<T: Send + 'static> QueueState<T> {
       },
       | OverflowStrategy::DropHead | OverflowStrategy::DropBuffer if zero_buf => {
         if let Some((dropped, old_promise)) = self.pending_offers.pop_front() {
-          drop(dropped);
+          release(dropped);
           old_promise.complete(Ok(QueueOfferResult::Dropped));
         }
         self.pending_offers.push_back((elem, promise));
       },
       | OverflowStrategy::DropTail if zero_buf => {
-        drop(elem);
+        release(elem);
         promise.complete(Ok(QueueOfferResult::Dropped));
       },
       | OverflowStrategy::DropHead | OverflowStrategy::DropTail | OverflowStrategy::DropBuffer => {
         match self.overflow_strategy {
-          | OverflowStrategy::DropHead => drop(self.buffer.pop_front()),
-          | OverflowStrategy::DropTail => drop(self.buffer.pop_back()),
+          | OverflowStrategy::DropHead => self.buffer.release_front(1),
+          | OverflowStrategy::DropTail => release(self.buffer.pop_back()),
           | _ => self.buffer.clear(),
         }
         self.buffer.push_back(elem);
@@ -173,8 +174,8 @@ impl<T: Send + 'static> QueueState<T> {
 
   fn handle_downstream_finish(&mut self, cx: &mut StageContext<'_>) {
     self.buffer.clear();
-    for (elem, promise) in self.pending_offers.drain(..) {
-      drop(elem);
+    while let Some((elem, promise)) = self.pending_offers.pop_front() {
+      release(elem);
       promise.complete(Ok(QueueOfferResult::QueueClosed));
     }
     self.watch_completion.complete(Ok(()));
@@ -209,8 +210,8 @@ impl<T: Send + 'static> SourceStage for QueueSourceStage<T> {
     let watch_completion = FeedbackPromise::new();
     let state = SharedCore::new(
       QueueState::<T> {
-        buffer: VecDeque::new(),
-        pending_offers: VecDeque::new(),
+        buffer: ElementBuffer::new(),
+        pending_offers: ElementBuffer::new(),
         terminating: false,
         max_buffer: self.max_buffer,
         overflow_strategy: self.overflow_strategy,

@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 
 use fraktor_stream_domain::buffer::{OldestReaders, ReadersAtReadIx, RingBufferBounds};
 
-use super::{BufferError, RingCursor, RingCursors};
+use super::{release_each, BufferError, RingCursor, RingCursors};
 use crate::kernel::error::StreamError;
 
 /// Power-of-two ring buffer supporting multiple independent cursors and doubling up to `max_size`.
@@ -168,7 +168,7 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
     T: Clone,
   {
     let (elem, reclaimed) = self.read_reclaiming(key, cursors)?;
-    drop(reclaimed);
+    release_each(reclaimed);
     Ok(elem)
   }
 
@@ -185,8 +185,7 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
 
   /// Reclaims the slots that only `removed` still needed. Call it after `removed` has left `cursors`.
   pub fn on_cursor_removed(&mut self, removed: &impl RingCursor, cursors: &mut impl RingCursors) {
-    let reclaimed = self.remove_cursor_reclaiming(removed, cursors);
-    drop(reclaimed);
+    release_each(self.remove_cursor_reclaiming(removed, cursors));
   }
 
   /// Drains and returns all buffered elements so callers can drop them outside locks. Every reader
@@ -238,5 +237,11 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
       self.read_ix += 1;
     }
     reclaimed
+  }
+}
+
+impl<T> Drop for ResizableMultiReaderRingBuffer<T> {
+  fn drop(&mut self) {
+    release_each(self.slots.drain(..));
   }
 }

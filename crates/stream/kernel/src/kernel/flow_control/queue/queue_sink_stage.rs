@@ -26,6 +26,7 @@ use super::{
 };
 use crate::kernel::{
   attributes::InputBufferAttribute,
+  buffer::ElementBuffer,
   error::{AbruptStageTerminationError, StreamError},
   operators::{SharedCore, SinkStage},
   shape::InletId,
@@ -64,7 +65,7 @@ impl<T> QueueSinkStage<T> {
 }
 
 struct QueueSinkState<T> {
-  buffer: VecDeque<Result<Option<T>, StreamError>>,
+  buffer: ElementBuffer<Result<Option<T>, StreamError>>,
   current_requests: VecDeque<PullPromise<T>>,
   max_buffer: usize,
   max_concurrent_pulls: usize,
@@ -172,7 +173,7 @@ impl<T: Send + 'static> SinkStage for QueueSinkStage<T> {
     let max_buffer = inherited.get::<InputBufferAttribute>().map_or(DEFAULT_MAX_BUFFER, InputBufferAttribute::max);
     let state = SharedCore::new(
       QueueSinkState::<T> {
-        buffer: VecDeque::new(),
+        buffer: ElementBuffer::new(),
         current_requests: VecDeque::new(),
         max_buffer: usize::try_from(max_buffer).unwrap_or(usize::MAX),
         max_concurrent_pulls: self.max_concurrent_pulls,

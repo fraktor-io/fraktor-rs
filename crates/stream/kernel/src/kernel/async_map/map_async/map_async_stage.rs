@@ -35,6 +35,7 @@ use crate::kernel::{
   async_map::{call_user, poll_user, FailureLog, StageFuture},
   async_time::protocol_failure,
   attributes::SupervisionStrategyAttribute,
+  buffer::release_each,
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -116,6 +117,12 @@ struct OrderedBuffer<Out> {
   order: VecDeque<usize>,
   free_slots: Vec<usize>,
   budget: InFlightBudget,
+}
+
+impl<Out> Drop for OrderedBuffer<Out> {
+  fn drop(&mut self) {
+    release_each(self.slots.drain(..));
+  }
 }
 
 impl<Out> OrderedBuffer<Out> {

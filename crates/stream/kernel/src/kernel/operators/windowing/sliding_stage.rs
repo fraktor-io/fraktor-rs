@@ -17,9 +17,10 @@
 //! `sliding` operator (`Ops.scala:891-946`).
 
 use alloc::{boxed::Box, vec, vec::Vec};
-use core::{marker::PhantomData, mem};
+use core::marker::PhantomData;
 
 use crate::kernel::{
+  buffer::ElementBuffer,
   error::StreamError,
   operators::{FlowStage, PullUpstreamOutHandler},
   shape::{InletId, OutletId},
@@ -61,17 +62,17 @@ impl<T: Clone + Send + 'static> SlidingStage<T> {
 struct SlidingInHandler<T> {
   n: usize,
   step: usize,
-  window: Vec<T>,
+  window: ElementBuffer<T>,
 }
 
 impl<T: Clone + Send + 'static> InHandler for SlidingInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(IN)?;
-    self.window.push(elem);
+    self.window.push_back(elem);
     let full = if self.window.len() <= self.n {
       self.window.len() == self.n
     } else if self.step <= self.n {
-      self.window.drain(..self.step);
+      self.window.release_front(self.step);
       self.window.len() == self.n
     } else {
       if self.window.len() == self.step {
@@ -80,7 +81,7 @@ impl<T: Clone + Send + 'static> InHandler for SlidingInHandler<T> {
       false
     };
     if full {
-      cx.push(OUT, self.window.clone()).map_err(StreamError::from_protocol)
+      cx.push(OUT, self.window.iter().cloned().collect::<Vec<_>>()).map_err(StreamError::from_protocol)
     } else {
       cx.pull(IN).map_err(StreamError::from_protocol)
     }
@@ -88,7 +89,7 @@ impl<T: Clone + Send + 'static> InHandler for SlidingInHandler<T> {
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if !self.window.is_empty() && self.window.len() < self.n {
-      cx.emit(OUT, mem::take(&mut self.window)).map_err(StreamError::from_protocol)?;
+      cx.emit(OUT, self.window.take_all()).map_err(StreamError::from_protocol)?;
     }
     cx.complete_stage();
     Ok(())
@@ -107,7 +108,8 @@ impl<T: Clone + Send + 'static> FlowStage for SlidingStage<T> {
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("sliding");
     logic.set_attributes(cx.inherited());
-    logic.set_in_handler(0, Box::new(SlidingInHandler::<T> { n: self.n, step: self.step, window: Vec::new() }));
+    logic
+      .set_in_handler(0, Box::new(SlidingInHandler::<T> { n: self.n, step: self.step, window: ElementBuffer::new() }));
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
     Ok((logic, NotUsed))
   }

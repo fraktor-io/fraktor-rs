@@ -16,13 +16,16 @@
 
 //! The queue through which the producers of a hub reach it (`Hub.scala:228-358`).
 
-use alloc::collections::VecDeque;
 use core::mem;
 
 use portable_atomic::{AtomicU64, Ordering};
 
 use super::{hub_event::HubEvent, producer_command::ProducerCommand};
-use crate::kernel::{stage::callback::AsyncCallback, sync::LockCell};
+use crate::kernel::{
+  buffer::{release, ElementBuffer},
+  stage::callback::AsyncCallback,
+  sync::LockCell,
+};
 
 /// Whether the hub still reads its queue.
 ///
@@ -34,7 +37,7 @@ enum QueueState<T> {
 }
 
 struct OpenQueue<T> {
-  events: VecDeque<HubEvent<T>>,
+  events: ElementBuffer<HubEvent<T>>,
   elements: usize,
   draining: bool,
   /// The hub has found the queue empty and waits for the next event.
@@ -67,7 +70,8 @@ pub(super) struct HubQueue<T> {
 
 impl<T> HubQueue<T> {
   pub(super) fn new(max_total_buffer_size: usize) -> Self {
-    let open = OpenQueue { events: VecDeque::new(), elements: 0, draining: false, needs_wakeup: false, wakeup: None };
+    let open =
+      OpenQueue { events: ElementBuffer::new(), elements: 0, draining: false, needs_wakeup: false, wakeup: None };
     Self { state: LockCell::new(QueueState::Open(open)), max_total_buffer_size, next_id: AtomicU64::new(0) }
   }
 
@@ -99,7 +103,9 @@ impl<T> HubQueue<T> {
         return None;
       }
       queue.elements += usize::from(matches!(event, Some(HubEvent::Element { .. })));
-      queue.events.extend(event.take());
+      if let Some(event) = event.take() {
+        queue.events.push_back(event);
+      }
       if mem::take(&mut queue.needs_wakeup) {
         queue.wakeup.clone()
       } else {
@@ -109,7 +115,7 @@ impl<T> HubQueue<T> {
     if let Some(wakeup) = wakeup {
       wakeup.invoke(());
     }
-    event.is_none()
+    event.map(release).is_none()
   }
 
   /// Takes the next event. When there is none, the next event wakes the hub.
@@ -138,10 +144,10 @@ impl<T> HubQueue<T> {
   }
 
   /// Closes the queue and returns the events that the hub has not read.
-  pub(super) fn close(&self) -> VecDeque<HubEvent<T>> {
+  pub(super) fn close(&self) -> ElementBuffer<HubEvent<T>> {
     match self.state.with(|state| mem::replace(state, QueueState::Closed)) {
       | QueueState::Open(queue) => queue.events,
-      | QueueState::Closed => VecDeque::new(),
+      | QueueState::Closed => ElementBuffer::new(),
     }
   }
 }

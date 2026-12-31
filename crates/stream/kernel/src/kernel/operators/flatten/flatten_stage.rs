@@ -23,6 +23,7 @@ use core::{marker::PhantomData, num::NonZeroUsize};
 use super::{FlattenInput, FlattenSubSource};
 use crate::kernel::{
   attributes::Attributes,
+  buffer::{release, release_each},
   error::StreamError,
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -69,6 +70,13 @@ struct Slot<T> {
   failure: Option<StreamError>,
 }
 
+// A failure may come from the user, and so may the element in the inlet.
+impl<T> Drop for Slot<T> {
+  fn drop(&mut self) {
+    release(self.failure.take());
+  }
+}
+
 struct Queue<T> {
   slots: VecDeque<Slot<T>>,
   /// The sources of a merge that hold an element, in the order in which the elements arrived
@@ -77,6 +85,18 @@ struct Queue<T> {
   next_id: u64,
   width: NonZeroUsize,
   ordered: bool,
+}
+
+impl<T> Queue<T> {
+  fn release_slots(&mut self) {
+    release_each(self.slots.drain(..));
+  }
+}
+
+impl<T> Drop for Queue<T> {
+  fn drop(&mut self) {
+    self.release_slots();
+  }
 }
 
 impl<T: Send + 'static> Queue<T> {
@@ -340,7 +360,7 @@ impl<T: Send + 'static, S: FlattenInput<T>> FlowStage for FlattenStage<T, S> {
     logic.set_out_handler(0, Box::new(Output(queue.clone())));
     logic.set_post_stop_fallible(move || {
       queue.run(|q| {
-        q.slots.clear();
+        q.release_slots();
         Ok(())
       })
     });

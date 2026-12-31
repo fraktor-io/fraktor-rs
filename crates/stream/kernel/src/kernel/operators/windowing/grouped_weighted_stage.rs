@@ -17,11 +17,12 @@
 //! `groupedWeighted` operator (`Ops.scala:798-850`).
 
 use alloc::{boxed::Box, format, string::String, vec, vec::Vec};
-use core::{fmt, mem};
+use core::fmt;
 
 use fraktor_stream_domain::buffering::{GroupStep, GroupWeight};
 
 use crate::kernel::{
+  buffer::ElementBuffer,
   error::StreamError,
   io::IllegalArgumentError,
   operators::{FlowStage, PullUpstreamOutHandler, TypedFlowStage},
@@ -93,7 +94,7 @@ impl<T: Send + 'static> GroupedWeightedStage<T> {
 struct GroupedWeightedInHandler<T> {
   stage: GroupedWeightedStage<T>,
   weight: GroupWeight,
-  group: Vec<T>,
+  group: ElementBuffer<T>,
 }
 
 impl<T: Send + 'static> InHandler for GroupedWeightedInHandler<T> {
@@ -116,19 +117,19 @@ impl<T: Send + 'static> InHandler for GroupedWeightedInHandler<T> {
         Ok(())
       },
       | GroupStep::Keep => {
-        self.group.push(elem);
+        self.group.push_back(elem);
         cx.pull(IN).map_err(StreamError::from_protocol)
       },
       | GroupStep::Emit => {
-        self.group.push(elem);
-        cx.push(OUT, mem::take(&mut self.group)).map_err(StreamError::from_protocol)
+        self.group.push_back(elem);
+        cx.push(OUT, self.group.take_all()).map_err(StreamError::from_protocol)
       },
     }
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if !self.group.is_empty() {
-      cx.emit(OUT, mem::take(&mut self.group)).map_err(StreamError::from_protocol)?;
+      cx.emit(OUT, self.group.take_all()).map_err(StreamError::from_protocol)?;
     }
     cx.complete_stage();
     Ok(())
@@ -147,7 +148,7 @@ impl<T: Send + 'static> FlowStage for GroupedWeightedStage<T> {
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("groupedWeighted");
     logic.set_attributes(cx.inherited());
-    let handler = GroupedWeightedInHandler { stage: self.clone(), weight: self.empty, group: Vec::new() };
+    let handler = GroupedWeightedInHandler { stage: self.clone(), weight: self.empty, group: ElementBuffer::new() };
     logic.set_in_handler(0, Box::new(handler));
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
     Ok((logic, NotUsed))

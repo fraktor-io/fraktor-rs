@@ -23,6 +23,7 @@ use super::{
 use crate::kernel::{
   async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   attributes::{Attributes, SubscriptionTimeoutAttribute},
+  buffer::{release, release_each},
   error::StreamError,
   io::IllegalArgumentError,
   operators::{FlowStage, SharedCore, TypedFlowStage},
@@ -111,17 +112,55 @@ struct Core<T, K> {
   /// Gives out the numbers in `booked`, and takes back each number that leaves it.
   timer_numbers: TimerNumbers,
 }
+impl<T, K> Drop for Core<T, K> {
+  fn drop(&mut self) {
+    self.release_substreams();
+    release_each(mem::take(&mut self.closed));
+    release_each(mem::take(&mut self.booked).into_keys());
+  }
+}
+impl<T, K> Core<T, K> {
+  /// Takes the open substreams off the map.
+  fn take_active(&mut self) -> impl Iterator<Item = SubSourceOutlet<T>> {
+    mem::take(&mut self.active).into_iter().map(|(key, outlet)| {
+      release(key);
+      outlet
+    })
+  }
+  /// Lets go of the held element and of its key, each of which may run a destructor of the user.
+  fn release_held(&mut self) {
+    if let Some((key, elem)) = self.next_elem.take() {
+      release(key);
+      release(elem);
+    }
+  }
+  /// Closes the substreams that are still open.
+  fn release_substreams(&mut self) {
+    release_each(self.take_active());
+    if let Some((key, source)) = self.waiting.take() {
+      release(key);
+      release(source);
+    }
+    self.release_held();
+  }
+}
 impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
   /// `scheduleOnce(key, timeout)`: replaces a timer that the key still has.
   fn book_timeout(&mut self, key: K) -> Result<(), StreamError> {
     let current = self.booked.get(&key).map(|timer| timer.id());
     let Some(timer) = self.timer_numbers.book(current).map(TimerKey::new) else { return Ok(()) };
-    self.booked.insert(key, timer);
+    if let Some(booked) = self.booked.get_mut(&key) {
+      *booked = timer;
+      release(key);
+    } else {
+      self.booked.insert(key, timer);
+    }
     self.timers.schedule_once(timer, self.subscription_timeout).map_err(StreamError::from_error)
   }
   /// Takes the timer of `key` off the map and gives its number back.
   fn unbook(&mut self, key: &K) -> Option<TimerKey> {
-    let timer = self.booked.remove(key)?;
+    let (booked, timer) = self.booked.remove_entry(key)?;
+    release(booked);
     self.timer_numbers.release(timer.id());
     Some(timer)
   }
@@ -141,8 +180,9 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     if !self.active.is_empty() && (self.next_elem.is_some() || self.first_pushes > 0) {
       return false;
     }
-    for outlet in mem::take(&mut self.active).values() {
+    for outlet in self.take_active() {
       outlet.complete();
+      release(outlet);
     }
     cx.complete_stage();
     true
@@ -155,8 +195,9 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     true
   }
   fn fail(&mut self, cx: &mut StageContext<'_>, error: StreamError) {
-    for outlet in mem::take(&mut self.active).values() {
+    for outlet in self.take_active() {
       outlet.fail(error.clone());
+      release(outlet);
     }
     cx.fail_stage(error);
   }
@@ -178,7 +219,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
   fn open(&mut self, cx: &mut StageContext<'_>, shared: &SharedCore<Self>, key: K, elem: T) -> Result<(), StreamError> {
     let id = self.next_id;
     self.next_id = id.checked_add(1).ok_or_else(|| StreamError::from_message("id exhausted"))?;
-    let demand = SubstreamDemand { shared: shared.clone(), id, key: key.clone(), first: Some(elem) };
+    let demand = SubstreamDemand { shared: shared.clone(), id, key: Some(key.clone()), first: Some(elem) };
     let outlet = SubSourceOutlet::new(cx, format!("GroupBySource {}", self.next_id), demand);
     let source = outlet.source();
     self.active.insert(key.clone(), outlet);
@@ -209,7 +250,10 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     let elem = cx.grab::<T>(IN)?;
     let key = match StreamError::catching(|| (self.key_for)(&elem)).unwrap_or_else(Err) {
       | Ok(key) => key,
-      | Err(error) => return self.supervise(cx, error),
+      | Err(error) => {
+        release(elem);
+        return self.supervise(cx, error);
+      },
     };
     if let Some(outlet) = self.active.get(&key) {
       if outlet.is_available() {
@@ -219,16 +263,23 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
       return Ok(());
     }
     if self.closed.contains(&key) {
+      release(key);
+      release(elem);
       return pull_in(cx, IN);
     }
     if self.active.len().saturating_add(self.closed.len()) >= self.max_substreams {
+      release(key);
+      release(elem);
       return self.supervise(cx, StreamError::from_error(TooManySubstreamsOpenError::new(self.max_substreams)));
     }
     self.open(cx, shared, key, elem)
   }
   /// Takes the substream of `key` off the map and, without recreation, retires the key.
   fn forget(&mut self, key: &K) {
-    self.active.remove(key);
+    if let Some((active, outlet)) = self.active.remove_entry(key) {
+      release(active);
+      release(outlet);
+    }
     if !self.allow_recreation {
       self.closed.insert(key.clone());
     }
@@ -257,13 +308,20 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
 struct SubstreamDemand<T, K> {
   shared: SharedCore<Core<T, K>>,
   id: u64,
-  key: K,
+  /// `None` only while the handler is dropped.
+  key: Option<K>,
   /// The element that opened the substream, until its first pull (`firstElement`).
   first: Option<T>,
 }
+impl<T, K> Drop for SubstreamDemand<T, K> {
+  fn drop(&mut self) {
+    release(self.key.take());
+    release(self.first.take());
+  }
+}
 impl<T: Send + 'static, K: Ord + Clone + Send + 'static> SubSourceOutletHandler<T> for SubstreamDemand<T, K> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>, outlet: &SubSourceOutlet<T>) -> Result<(), StreamError> {
-    let Self { shared, id, key, first } = self;
+    let Self { shared, id, key: Some(key), first } = self else { return Ok(()) };
     shared.run(|core| {
       core.cancel_timeout(key);
       if let Some(elem) = first.take() {
@@ -295,13 +353,14 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> SubSourceOutletHandler<
     _outlet: &SubSourceOutlet<T>,
     cause: Option<StreamError>,
   ) -> Result<(), StreamError> {
-    let Self { shared, key, first, .. } = self;
+    let Self { shared, key: Some(key), first, .. } = self else { return Ok(()) };
     shared.run(|core| {
       if core.holds_element_for(key) {
-        core.next_elem = None;
+        core.release_held();
       }
-      if first.take().is_some() {
+      if let Some(elem) = first.take() {
         core.first_pushes -= 1;
+        release(elem);
       }
       core.forget(key);
       if cx.is_closed_out(OUT) {
@@ -409,11 +468,8 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> GroupByStage<T, K> {
     let timers = registry.stage_timers(stage_id);
     logic.set_post_stop_fallible(move || {
       timers.release();
-      // The stage closes the substreams that are still open.
       shared.run(|core| {
-        core.active.clear();
-        core.waiting = None;
-        core.next_elem = None;
+        core.release_substreams();
         Ok(())
       })
     });

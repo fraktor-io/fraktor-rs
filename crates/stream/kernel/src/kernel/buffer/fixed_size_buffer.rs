@@ -17,10 +17,11 @@
 //! Fixed-size ring buffer (`PowerOfTwoFixedSizeBuffer` & `ModuloFixedSizeBuffer`, `Buffers.scala:56-148`).
 
 use alloc::vec::Vec;
+use core::iter;
 
 use fraktor_stream_domain::buffer::{BufferAllocationKind, ModuloRebase};
 
-use super::{BufferError, StreamBuffer};
+use super::{release_each, BufferError, StreamBuffer};
 use crate::kernel::error::StreamError;
 
 /// Fixed-capacity ring buffer supporting both power-of-two masking and modulo rebase.
@@ -147,27 +148,24 @@ impl<T: Send> StreamBuffer<T> for FixedSizeBuffer<T> {
   }
 
   fn drop_head(&mut self) {
-    if !self.is_empty() {
-      let idx = self.slot_index(self.read_idx);
-      let dropped = self.slots[idx].take();
-      drop(dropped);
-      self.read_idx += 1;
-      self.maybe_rebase();
-    }
+    release_each(self.dequeue());
   }
 
   fn drop_tail(&mut self) {
     if !self.is_empty() {
       self.write_idx -= 1;
       let idx = self.slot_index(self.write_idx);
-      let dropped = self.slots[idx].take();
-      drop(dropped);
+      release_each(self.slots[idx].take());
     }
   }
 
   fn clear(&mut self) {
-    while !self.is_empty() {
-      self.drop_head();
-    }
+    release_each(iter::from_fn(|| self.dequeue()));
+  }
+}
+
+impl<T> Drop for FixedSizeBuffer<T> {
+  fn drop(&mut self) {
+    release_each(self.slots.drain(..));
   }
 }

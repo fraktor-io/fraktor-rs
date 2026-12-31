@@ -16,18 +16,16 @@
 
 //! Dynamically-grown bounded FIFO buffer (`BoundedBuffer`, `Buffers.scala:155-243`).
 
-use alloc::collections::VecDeque;
-
 use fraktor_stream_domain::buffer::BufferAllocationKind;
 
-use super::{BufferError, StreamBuffer};
+use super::{release_each, BufferError, ElementBuffer, StreamBuffer};
 use crate::kernel::error::StreamError;
 
 /// Dynamically allocated bounded FIFO buffer used for large buffer capacities.
 #[derive(Debug)]
 pub struct BoundedBuffer<T> {
   capacity: usize,
-  queue: VecDeque<T>,
+  queue: ElementBuffer<T>,
 }
 
 impl<T: Send> BoundedBuffer<T> {
@@ -40,7 +38,7 @@ impl<T: Send> BoundedBuffer<T> {
     if capacity == 0 {
       return Err(BufferError::ZeroSize);
     }
-    Ok(Self { capacity, queue: VecDeque::new() })
+    Ok(Self { capacity, queue: ElementBuffer::new() })
   }
 }
 
@@ -82,13 +80,11 @@ impl<T: Send> StreamBuffer<T> for BoundedBuffer<T> {
   }
 
   fn drop_head(&mut self) {
-    let dropped = self.queue.pop_front();
-    drop(dropped);
+    self.queue.release_front(1);
   }
 
   fn drop_tail(&mut self) {
-    let dropped = self.queue.pop_back();
-    drop(dropped);
+    release_each(self.queue.pop_back());
   }
 
   fn clear(&mut self) {

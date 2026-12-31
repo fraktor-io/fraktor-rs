@@ -25,6 +25,7 @@ use fraktor_stream_domain::substream::TimeoutLength;
 use crate::kernel::{
   async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
+  buffer::ElementBuffer,
   error::StreamError,
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -65,7 +66,7 @@ impl<T> PrefixAndTailStage<T> {
 struct Core<T> {
   n: usize,
   left: usize,
-  prefix: Option<Vec<T>>,
+  prefix: Option<ElementBuffer<T>>,
   tail: Option<SubSourceOutlet<T>>,
   timers: StageTimers,
   timeout: Duration,
@@ -88,7 +89,7 @@ impl<T: Send + 'static> Core<T> {
   }
 
   fn emit_prefix(&mut self, cx: &mut StageContext<'_>, shared: &SharedCore<Self>) -> Result<(), StreamError> {
-    let prefix = self.prefix.take().unwrap_or_default();
+    let prefix = self.prefix.take().map_or_else(Vec::new, |mut prefix| prefix.take_all());
     let source = self.open_substream(cx, shared)?;
     cx.push(OUT, (prefix, source)).map_err(StreamError::from_protocol)?;
     cx.complete(OUT);
@@ -105,7 +106,7 @@ impl<T: Send + 'static> InHandler for Handler<T> {
       let Some(prefix) = core.prefix.as_mut() else {
         return core.tail.as_ref().map_or(Ok(()), |tail| tail.push(element));
       };
-      prefix.push(element);
+      prefix.push_back(element);
       core.left = core.left.saturating_sub(1);
       if core.left == 0 {
         return core.emit_prefix(cx, &self.0);
@@ -116,10 +117,10 @@ impl<T: Send + 'static> InHandler for Handler<T> {
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     self.0.run(|core| {
-      if let Some(prefix) = core.prefix.take() {
+      if let Some(mut prefix) = core.prefix.take() {
         let empty = SubSourceOutlet::new(cx, TAIL_SOURCE, TailDemand { shared: self.0.clone(), subscribed: true });
         empty.complete();
-        cx.emit(OUT, (prefix, empty.source())).map_err(StreamError::from_protocol)?;
+        cx.emit(OUT, (prefix.take_all(), empty.source())).map_err(StreamError::from_protocol)?;
       } else if let Some(tail) = core.tail.as_ref().filter(|tail| !tail.is_closed()) {
         tail.complete();
       }
@@ -240,7 +241,7 @@ impl<T: Send + 'static> PrefixAndTailStage<T> {
       Core {
         n: self.n,
         left: self.n,
-        prefix: Some(Vec::<T>::with_capacity(self.n)),
+        prefix: Some(ElementBuffer::<T>::with_capacity(self.n)),
         tail: None,
         timers: registry.stage_timers(stage_id),
         timeout: Duration::from_millis(attribute.timeout_millis()),

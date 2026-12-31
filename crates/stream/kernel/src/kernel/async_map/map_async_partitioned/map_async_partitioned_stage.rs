@@ -33,6 +33,7 @@ use super::PartitionOrder;
 use crate::kernel::{
   async_map::{call_user, poll_user, FailureLog, StageFuture},
   async_time::protocol_failure,
+  buffer::{release, release_each},
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -132,6 +133,16 @@ struct Buffer<I, K, O> {
   map: Arc<Map<I, K, O>>,
   decider: SupervisionDecider,
   failure_log: FailureLog,
+}
+
+// A slot has two values of the user, its key and its element, future or result.
+impl<I, K, O> Drop for Buffer<I, K, O> {
+  fn drop(&mut self) {
+    release_each(self.slots.drain(..).map(|Slot { key, work, .. }| {
+      release(key);
+      work
+    }));
+  }
 }
 
 impl<I, K: Clone + Eq, O> Buffer<I, K, O> {

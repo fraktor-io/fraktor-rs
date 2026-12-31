@@ -17,18 +17,16 @@
 //! Batching island input boundary (`BatchingActorInputBoundary`,
 //! `ActorGraphInterpreter.scala:153-325`).
 
-use alloc::collections::VecDeque;
-
 use fraktor_stream_domain::boundary::{InputBufferBudget, InputBufferConfig, InputBufferError};
 
 use super::Subscription;
-use crate::kernel::{error::StreamError, sync::Arc};
+use crate::kernel::{buffer::ElementBuffer, error::StreamError, sync::Arc};
 
 /// Ring-buffered input boundary enforcing `InputBufferBudget` prefetch and half-buffer batch
 /// replenishment.
 pub struct BatchingActorInputBoundary<T> {
   budget: InputBufferBudget,
-  buffer: VecDeque<T>,
+  buffer: ElementBuffer<T>,
   upstream: Option<Arc<dyn Subscription>>,
   subscribed: bool,
   downstream_cancelled: bool,
@@ -43,7 +41,7 @@ impl<T> BatchingActorInputBoundary<T> {
     let capacity = config.max();
     Self {
       budget: InputBufferBudget::new(capacity),
-      buffer: VecDeque::with_capacity(capacity as usize),
+      buffer: ElementBuffer::with_capacity(capacity as usize),
       upstream: None,
       subscribed: false,
       downstream_cancelled: false,

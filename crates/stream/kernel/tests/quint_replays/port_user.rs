@@ -67,7 +67,11 @@ pub(crate) struct Sight {
   /// The cause with which its output was cancelled.
   pub(crate) cancel_cause: Option<StreamError>,
   acts: Option<AsyncCallback<Act>>,
+  /// Looks at the sight in the very call of the handler that has changed it.
+  watch: Option<Watch>,
 }
+
+type Watch = Box<dyn Fn(&Sight) + Send>;
 
 /// The stage and the hand of the test that moves it. It is materialized once.
 #[derive(Clone, Default)]
@@ -81,6 +85,20 @@ impl PortUser {
   pub(crate) fn act(&self, act: Act) {
     let acts = self.sight().acts.clone();
     acts.expect("the stage was materialized").invoke(act);
+  }
+
+  /// Calls `watch` from every later handler call of the stage.
+  pub(crate) fn watch(&self, watch: impl Fn(&Sight) + Send + 'static) {
+    self.sight().watch = Some(Box::new(watch));
+  }
+
+  /// Writes down what a handler has seen.
+  fn see(&self, change: impl FnOnce(&mut Sight)) {
+    let mut sight = self.sight();
+    change(&mut sight);
+    if let Some(watch) = &sight.watch {
+      watch(&sight);
+    }
   }
 
   /// The stage with the ports of `shape`.
@@ -141,28 +159,30 @@ impl PortUser {
 impl InHandler for PortUser {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let element = cx.grab::<u32>(IN)?;
-    let mut sight = self.sight();
-    sight.got += 1;
-    sight.last = element;
+    self.see(|sight| {
+      sight.got += 1;
+      sight.last = element;
+    });
     Ok(())
   }
 
   fn on_upstream_finish(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.sight().input_end = Some("completed");
+    self.see(|sight| sight.input_end = Some("completed"));
     Ok(())
   }
 
   fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    let mut sight = self.sight();
-    sight.input_end = Some("failed");
-    sight.failure = Some(error);
+    self.see(|sight| {
+      sight.input_end = Some("failed");
+      sight.failure = Some(error);
+    });
     Ok(())
   }
 }
 
 impl OutHandler for PortUser {
   fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.sight().asked = true;
+    self.see(|sight| sight.asked = true);
     Ok(())
   }
 
@@ -171,9 +191,10 @@ impl OutHandler for PortUser {
     _cx: &mut StageContext<'_>,
     cause: Option<StreamError>,
   ) -> Result<(), StreamError> {
-    let mut sight = self.sight();
-    sight.output_end = Some("cancelled");
-    sight.cancel_cause = cause;
+    self.see(|sight| {
+      sight.output_end = Some("cancelled");
+      sight.cancel_cause = cause;
+    });
     Ok(())
   }
 }

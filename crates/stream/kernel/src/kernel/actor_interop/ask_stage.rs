@@ -40,6 +40,7 @@ use fraktor_stream_domain::{
 
 use crate::kernel::{
   attributes::SupervisionStrategyAttribute,
+  buffer::release_each,
   error::{StreamError, WatchedActorTerminatedError},
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -159,7 +160,7 @@ impl<Out: Any + Send + Sync + Clone + 'static> AskCore<Out> {
       mem::swap(&mut buffer.holders, &mut out);
       out
     });
-    drop(drained);
+    release_each(drained);
   }
 
   fn pull_if_needed(&self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {

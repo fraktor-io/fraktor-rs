@@ -16,7 +16,7 @@
 
 //! `mapAsyncUnordered` (`MapAsyncUnordered`, `Ops.scala:1503-1607`).
 
-use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use core::{
   future::Future,
   pin::Pin,
@@ -35,6 +35,7 @@ use crate::kernel::{
   async_map::{call_user, poll_user, FailureLog, StageFuture},
   async_time::protocol_failure,
   attributes::SupervisionStrategyAttribute,
+  buffer::{release_each, ElementBuffer},
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -120,8 +121,14 @@ struct UnorderedState<Out> {
   slots: Vec<UnorderedSlot<Out>>,
   free_slots: Vec<usize>,
   in_flight: usize,
-  buffer: VecDeque<Out>,
+  buffer: ElementBuffer<Out>,
   budget: InFlightBudget,
+}
+
+impl<Out> Drop for UnorderedState<Out> {
+  fn drop(&mut self) {
+    release_each(self.slots.drain(..));
+  }
 }
 
 impl<Out> UnorderedState<Out> {
@@ -131,7 +138,7 @@ impl<Out> UnorderedState<Out> {
       slots: Vec::with_capacity(cap),
       free_slots: Vec::with_capacity(cap),
       in_flight: 0,
-      buffer: VecDeque::new(),
+      buffer: ElementBuffer::new(),
       budget: InFlightBudget::new(parallelism),
     }
   }

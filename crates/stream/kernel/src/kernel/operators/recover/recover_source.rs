@@ -17,7 +17,7 @@
 //! Reusable source blueprint usable both as a primary [`SourceStage`] and as an alternative source
 //! returned by a `recoverWith` handler (`Ops.scala:2375-2435`).
 
-use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use core::{
   future::Future,
   iter,
@@ -28,6 +28,7 @@ use fraktor_stream_domain::{lifecycle::IteratorCompletion, supervision::Supervis
 
 use crate::kernel::{
   async_map::StageFuture,
+  buffer::ElementBuffer,
   error::StreamError,
   operators::{
     concat::{ElementFactory, ElementIter, ElementIterFactory, PresentedSource},
@@ -248,7 +249,7 @@ impl<T: Send + 'static> RecoverSource<T> {
 }
 
 struct FiniteOutHandler<T> {
-  items: VecDeque<T>,
+  items: ElementBuffer<T>,
 }
 
 impl<T: Send + 'static> OutHandler for FiniteOutHandler<T> {
@@ -378,18 +379,18 @@ impl<T: Send + 'static> SourceStage for RecoverSource<T> {
     let decider = cx.inherited().supervision_decider();
     match &self.kind {
       | BlueprintKind::Empty => {
-        logic.set_out_handler(0, Box::new(FiniteOutHandler::<T> { items: VecDeque::new() }));
+        logic.set_out_handler(0, Box::new(FiniteOutHandler::<T> { items: ElementBuffer::new() }));
         logic.set_pre_start(|cx| {
           cx.complete_stage();
           Ok(())
         });
       },
       | BlueprintKind::Single(factory) => {
-        let items = VecDeque::from([StreamError::catching(|| factory())?]);
+        let items = ElementBuffer::from_iter([StreamError::catching(|| factory())?]);
         logic.set_out_handler(0, Box::new(FiniteOutHandler { items }));
       },
       | BlueprintKind::Finite(factory) => {
-        let items: VecDeque<_> = StreamError::catching(|| factory().collect())?;
+        let items: ElementBuffer<_> = StreamError::catching(|| factory().collect())?;
         if items.is_empty() {
           logic.set_pre_start(|cx| {
             cx.complete_stage();
@@ -401,7 +402,7 @@ impl<T: Send + 'static> SourceStage for RecoverSource<T> {
       | BlueprintKind::Failed(err) => {
         let err = err.clone();
         // The stage fails before its first pull, but every port needs a handler.
-        logic.set_out_handler(0, Box::new(FiniteOutHandler::<T> { items: VecDeque::new() }));
+        logic.set_out_handler(0, Box::new(FiniteOutHandler::<T> { items: ElementBuffer::new() }));
         logic.set_pre_start(move |cx| {
           cx.fail_stage(err);
           Ok(())

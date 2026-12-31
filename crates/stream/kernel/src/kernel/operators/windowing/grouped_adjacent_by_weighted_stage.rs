@@ -17,11 +17,11 @@
 //! `groupedAdjacentByWeighted` operator (`GroupedAdjacentByWeighted.scala:35-191`).
 
 use alloc::{boxed::Box, vec, vec::Vec};
-use core::mem;
 
 use fraktor_stream_domain::supervision::SupervisionOutcome;
 
 use crate::kernel::{
+  buffer::ElementBuffer,
   error::StreamError,
   operators::FlowStage,
   shape::{InletId, OutletId},
@@ -79,7 +79,7 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> GroupedAdjacentByWeighted
 struct GroupedAdjacentInHandler<T, K> {
   stage: GroupedAdjacentByWeightedStage<T, K>,
   decider: SupervisionDecider,
-  group: Vec<T>,
+  group: ElementBuffer<T>,
   weight: u64,
   current: Option<K>,
 }
@@ -100,7 +100,7 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> GroupedAdjacentInHandler<
   fn reset(&mut self) -> Vec<T> {
     self.weight = 0;
     self.current = None;
-    mem::take(&mut self.group)
+    self.group.take_all()
   }
 
   fn starts_new_group(&self, key: &K, cost: u64) -> bool {
@@ -135,7 +135,7 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> InHandler for GroupedAdja
         return pull_if_needed(cx);
       }
     }
-    self.group.push(elem);
+    self.group.push_back(elem);
     self.weight = self.weight.saturating_add(cost);
     self.current = Some(key);
     pull_if_needed(cx)
@@ -183,7 +183,7 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> FlowStage for GroupedAdja
     logic.set_supervision_decider(decider.clone());
     logic.set_attributes(effective);
     let handler =
-      GroupedAdjacentInHandler { stage: self.clone(), decider, group: Vec::new(), weight: 0, current: None };
+      GroupedAdjacentInHandler { stage: self.clone(), decider, group: ElementBuffer::new(), weight: 0, current: None };
     logic.set_in_handler(0, Box::new(handler));
     logic.set_out_handler(0, Box::new(GroupedAdjacentOutHandler));
     Ok((logic, NotUsed))

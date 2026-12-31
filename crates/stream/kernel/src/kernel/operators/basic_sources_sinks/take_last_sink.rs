@@ -16,11 +16,12 @@
 
 //! Reusable `Sink.takeLast` (`Sinks.scala:141-184`), which `Sink.last` and `Sink.lastOption` run as well.
 
-use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use core::marker::PhantomData;
 
 use super::SinkValue;
 use crate::kernel::{
+  buffer::ElementBuffer,
   error::StreamError,
   operators::SinkStage,
   shape::InletId,
@@ -70,7 +71,7 @@ impl<T, M> TakeLastSink<T, M> {
 struct TakeLastInHandler<T, M> {
   limit: usize,
   answer: Answer<T, M>,
-  buffer: VecDeque<T>,
+  buffer: ElementBuffer<T>,
   result: SinkValue<M>,
 }
 
@@ -78,15 +79,14 @@ impl<T: Send + 'static, M: Send + 'static> InHandler for TakeLastInHandler<T, M>
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(InletId::new(0))?;
     if self.buffer.len() == self.limit {
-      drop(self.buffer.pop_front());
+      self.buffer.release_front(1);
     }
     self.buffer.push_back(elem);
     cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let items: Vec<T> = self.buffer.drain(..).collect();
-    self.result.complete((self.answer)(items));
+    self.result.complete((self.answer)(self.buffer.take_all()));
     cx.complete_stage();
     Ok(())
   }
@@ -115,8 +115,12 @@ impl<T: Send + 'static, M: Send + 'static> SinkStage for TakeLastSink<T, M> {
     logic.set_label("takeLastSink");
     logic.set_attributes(cx.inherited());
     logic.set_pre_start(|stage_cx| stage_cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
-    let handler =
-      TakeLastInHandler { limit: self.limit, answer: self.answer, buffer: VecDeque::new(), result: result.clone() };
+    let handler = TakeLastInHandler {
+      limit: self.limit,
+      answer: self.answer,
+      buffer: ElementBuffer::new(),
+      result: result.clone(),
+    };
     logic.set_in_handler(0, Box::new(handler));
     Ok((logic, result))
   }

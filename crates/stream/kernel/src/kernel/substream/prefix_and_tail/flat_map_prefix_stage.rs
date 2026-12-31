@@ -17,12 +17,12 @@
 //! Prefix-driven nested flow (`FlatMapPrefix`, `FlatMapPrefix.scala:28-203`).
 
 use alloc::{boxed::Box, vec, vec::Vec};
-use core::mem;
 
 use fraktor_stream_domain::substream::{FlatMapPrefixCancel, FlatMapPrefixDownstreamAction, NestedCancelPolicy};
 
 use crate::kernel::{
   attributes::{Attributes, NestedMaterializationCancellationPolicy},
+  buffer::ElementBuffer,
   dsl::{Flow, Sink, Source},
   error::{NeverMaterializedError, StreamError},
   operators::{basic_sources_sinks::SinkValue, FlowStage, SharedCore, TypedFlowStage},
@@ -83,7 +83,7 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> FlatMapPrefixSt
 
 struct Core<In, Out, M> {
   left: usize,
-  prefix: Vec<In>,
+  prefix: ElementBuffer<In>,
   nested: Option<(SubSourceOutlet<In>, SubSinkInlet<Out>)>,
   downstream_cause: Option<Option<StreamError>>,
   policy: NestedCancelPolicy,
@@ -101,7 +101,7 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> Core<In, Out, M
     source: SubSource<In>,
     sink: SubSink<Out>,
   ) -> Result<Result<M, StreamError>, StreamError> {
-    let prefix = mem::take(&mut self.prefix);
+    let prefix = self.prefix.take_all();
     let flow = StreamError::catching(|| (self.factory)(prefix)).and_then(|flow| flow)?;
     let graph = Source::from_stage("subSource", source).via_mat(flow, Keep::right).to(Sink::from_stage(sink));
     let host = cx
@@ -152,7 +152,7 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> InHandler for H
       if let Some((source, _)) = &core.nested {
         return source.push(element);
       }
-      core.prefix.push(element);
+      core.prefix.push_back(element);
       core.left = core.left.saturating_sub(1);
       if core.left == 0 {
         return core.materialize_flow(cx);
@@ -283,7 +283,7 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> FlowStage for F
     let shared = SharedCore::new(
       Core {
         left: self.n,
-        prefix: Vec::with_capacity(self.n),
+        prefix: ElementBuffer::with_capacity(self.n),
         nested: None,
         downstream_cause: None,
         policy: policy.into(),

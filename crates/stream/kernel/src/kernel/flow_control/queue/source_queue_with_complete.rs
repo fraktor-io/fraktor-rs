@@ -18,6 +18,7 @@
 
 use super::{offer_future::OfferPromise, OfferFuture};
 use crate::kernel::{
+  buffer::release,
   error::{StreamDetachedError, StreamError},
   stage::callback::{AsyncCallback, AsyncFeedback, FeedbackPromise},
 };
@@ -37,7 +38,7 @@ impl<T> InboxOffer<T> {
 impl<T> Drop for InboxOffer<T> {
   fn drop(&mut self) {
     if let Some((element, promise)) = self.0.take() {
-      drop(element);
+      release(element);
       promise.complete(Err(StreamError::from_error(StreamDetachedError)));
     }
   }

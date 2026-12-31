@@ -19,6 +19,8 @@
 mod bounded_buffer;
 mod buffer_error;
 mod buffer_factory;
+mod element_buffer;
+mod element_release;
 mod fixed_size_buffer;
 mod resizable_multi_reader_ring_buffer;
 mod ring_cursor;
@@ -28,6 +30,8 @@ mod stream_buffer;
 pub use bounded_buffer::BoundedBuffer;
 pub use buffer_error::BufferError;
 pub use buffer_factory::BufferFactory;
+pub(crate) use element_buffer::ElementBuffer;
+pub(crate) use element_release::{release, release_each};
 pub use fixed_size_buffer::FixedSizeBuffer;
 pub use resizable_multi_reader_ring_buffer::ResizableMultiReaderRingBuffer;
 pub use ring_cursor::RingCursor;
