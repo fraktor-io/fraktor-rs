@@ -5,6 +5,7 @@ import StreamDomain.BoundarySubscriber
 import StreamDomain.FilterStep
 import StreamDomain.GroupWeight
 import StreamDomain.HeldBatch
+import StreamDomain.IslandPhase
 import StreamDomain.LatestInputs
 import StreamDomain.LimitBudget
 import StreamDomain.MapConcatStep

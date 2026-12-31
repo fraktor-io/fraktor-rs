@@ -308,3 +308,7 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.PortAssignment.an_inlet_connects_when_it_is_visited
 #print axioms StreamDomain.Proofs.PortAssignment.an_outlet_connects_when_both_ends_are_visited
 #print axioms StreamDomain.Proofs.PortAssignment.a_module_without_ports_connects_nothing
+#print axioms StreamDomain.Proofs.IslandPhase.the_key_is_the_pekko_name
+#print axioms StreamDomain.Proofs.IslandPhase.lookup_answers_for_every_tag
+#print axioms StreamDomain.Proofs.IslandPhase.an_island_of_stages_has_its_phase
+#print axioms StreamDomain.Proofs.IslandPhase.every_other_tag_has_no_phase

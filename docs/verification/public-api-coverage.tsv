@@ -3721,6 +3721,7 @@ pub enum fraktor_stream_domain::tls::unwrap::TlsUnwrapHandshake	data-value
 pub enum fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus	data-value
 pub enum fraktor_stream_domain::traversal::AssignedPort	stream-port-assignment
 pub enum fraktor_stream_domain::traversal::BidiAtopStrategy	stream-bidi-atop-identity
+pub enum fraktor_stream_domain::traversal::IslandPhase	stream-island-phase
 pub enum fraktor_stream_domain::traversal::KeepKind	gap-stream-domain
 pub enum fraktor_stream_domain::traversal::MatOpKind	gap-stream-domain
 pub enum fraktor_stream_domain::traversal::WireLocality	gap-stream-domain
@@ -7961,6 +7962,7 @@ pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::clear(&mut self)	stream-tc
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_push(&mut self, before: usize, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_write_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_write_delay_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
+pub fn fraktor_stream_domain::traversal::IslandPhase::of_tag(name: &[u8]) -> Option<Self>	stream-island-phase
 pub fn fraktor_stream_domain::traversal::PortAssignment::visit(self, inlets: usize, outlets: usize, sources: &[Option<usize>], targets: &[Option<usize>]) -> (Self, Vec<AssignedPort>)	stream-port-assignment
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new<A: Any + PartialEq + Send + Sync>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new_with_ack_type<A, B>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self where A: Any + PartialEq + PartialEq<B> + Send + Sync, B: Any + Send + Sync	stream-actor-ref-sink-selected-ack
@@ -13064,6 +13066,7 @@ pub fraktor_stream_domain::traversal::BidiAtopStrategy::ReturnRight	stream-bidi-
 pub fraktor_stream_domain::traversal::IslandCursor::global_base: u32	gap-stream-domain
 pub fraktor_stream_domain::traversal::IslandCursor::island_id: u32	gap-stream-domain
 pub fraktor_stream_domain::traversal::IslandCursor::skipped_slots: u32	gap-stream-domain
+pub fraktor_stream_domain::traversal::IslandPhase::GraphStage	stream-island-phase
 pub fraktor_stream_domain::traversal::KeepKind::Both	gap-stream-domain
 pub fraktor_stream_domain::traversal::KeepKind::Left	gap-stream-domain
 pub fraktor_stream_domain::traversal::KeepKind::None	gap-stream-domain
