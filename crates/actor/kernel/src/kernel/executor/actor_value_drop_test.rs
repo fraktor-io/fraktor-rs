@@ -204,6 +204,79 @@ fn an_actor_lives_until_its_value_has_gone_behind_a_post_stop_that_unwinds() {
   assert!(!executor.is_live(&actor), "the actor has ended behind its last code");
 }
 
+/// The panic of every frame that [`with_panicking_frames`] pushes.
+const FRAME_PANIC: &str = "the drop of a frame panics (expected)";
+
+/// Counts its drop and panics.
+struct PanickingFrame(Arc<AtomicUsize>);
+
+impl Drop for PanickingFrame {
+  fn drop(&mut self) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    panic!("{FRAME_PANIC}");
+  }
+}
+
+/// Pushes two frames when it starts for the first time.
+struct Stacked(Option<Arc<AtomicUsize>>);
+
+impl Actor for Stacked {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    for dropped in self.0.iter().flat_map(|dropped| [dropped, dropped]) {
+      let held = PanickingFrame(Arc::clone(dropped));
+      context.push_behavior(move |_, _| {
+        let _kept = &held;
+        Ok(())
+      });
+    }
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// A system that catches, with an actor whose two frames panic. The counter is of their drops.
+fn with_panicking_frames(pool: &HeldPool) -> (Arc<Executor>, ActorRef, Arc<AtomicUsize>) {
+  let (executor, _) = parent_of_a_router(pool);
+  let dropped = Arc::new(AtomicUsize::new(0));
+  let first = Mutex::new(Some(Arc::clone(&dropped)));
+  let recipe = Props::new(move || Stacked(first.lock().unwrap().take())).with_dispatcher(CALLING_THREAD);
+  let actor = executor.try_spawn_user(recipe, Some("stacked")).unwrap();
+  assert_eq!(dropped.load(Ordering::SeqCst), 0, "the stack holds both frames");
+  (executor, actor, dropped)
+}
+
+/// A restart that reaches an actor whose mailbox is not suspended empties the stack too
+/// (`dungeon/FaultHandling.scala:110-113`). Both frames panic, and the system reports each (#3890).
+#[test]
+fn a_restart_without_a_suspension_reports_each_old_frame_that_panics() {
+  let pool = HeldPool::default();
+  let (executor, actor, dropped) = with_panicking_frames(&pool);
+  let reported = Arc::new(Mutex::new(Vec::new()));
+  executor.set_event_sink(Arc::new(Reports(Arc::clone(&reported))));
+
+  let cause = RestartCause::new(ActorError::message("restart"));
+  executor.send_system(&actor, SystemMessage::Recreate { cause });
+
+  assert_eq!(dropped.load(Ordering::SeqCst), 2, "each frame goes");
+  let errors = reported.lock().unwrap().iter().filter(|text| text.contains(FRAME_PANIC)).count();
+  assert_eq!(errors, 2, "the system reports each frame: {:?}", reported.lock().unwrap());
+}
+
+/// A forced end drops the cells without a stop, and nobody is left to report to (#3890).
+#[test]
+fn a_forced_end_drops_each_frame_that_panics() {
+  let pool = HeldPool::default();
+  let (executor, actor, dropped) = with_panicking_frames(&pool);
+
+  executor.force_release();
+
+  assert!(!executor.is_live(&actor), "the actor has ended");
+  assert_eq!(dropped.load(Ordering::SeqCst), 2, "each frame goes");
+}
+
 const HEAD: &str = "head";
 const PINNED: &str = "pinned";
 

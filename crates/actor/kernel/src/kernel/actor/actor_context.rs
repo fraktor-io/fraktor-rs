@@ -49,6 +49,7 @@ use crate::kernel::actor::Props;
 use crate::kernel::actor::Running;
 use crate::kernel::actor::Terminated;
 use crate::kernel::event::EventStream;
+use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::executor::{CellLocalState, DeferredReply, SharedTables};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::Arc;
@@ -400,6 +401,7 @@ impl<'a> ActorContext<'a> {
       | Running::Frame { frame, .. } => frame(self, message),
       | Running::Receive => initial.receive(self, message),
     };
+    restore.has_returned = true;
     drop(restore);
     if has_delivery_hooks {
       self.delivery_mdc = None;
@@ -1040,7 +1042,8 @@ impl<'a> ActorContext<'a> {
 
 /// Holds the behaviour head [`ActorContext::run_behavior`] took out of
 /// the stack and puts it back when the delivery ends, on a panic as on
-/// a return.
+/// a return. A frame that has left the stack while it ran is dropped here, and
+/// a panic of that drop stays inside when the delivery unwinds already.
 ///
 /// The stack is named through a raw pointer because the running frame
 /// receives the whole context, stack included, while it runs: the
@@ -1050,11 +1053,12 @@ impl<'a> ActorContext<'a> {
 struct RunningRestore {
   stack: *mut BehaviorStack,
   running: mem::ManuallyDrop<Running>,
+  has_returned: bool,
 }
 
 impl RunningRestore {
   fn new(stack: *mut BehaviorStack, running: Running) -> Self {
-    Self { stack, running: mem::ManuallyDrop::new(running) }
+    Self { stack, running: mem::ManuallyDrop::new(running), has_returned: false }
   }
 
   fn running(&mut self) -> &mut Running {
@@ -1069,6 +1073,11 @@ impl Drop for RunningRestore {
     // SAFETY: the pointer names the stack of the context this guard
     // was taken from, which outlives the guard, and no other borrow
     // of that stack is alive here.
-    unsafe { &mut *self.stack }.finish_running(running);
+    let left = unsafe { &mut *self.stack }.finish_running(running);
+    if self.has_returned {
+      drop(left);
+    } else {
+      ignore_unwind(|| drop(left));
+    }
   }
 }

@@ -101,6 +101,7 @@ mod balancing_pool_delivery_test;
 mod balancing_pool_sharing_test;
 mod balancing_spec;
 mod balancing_team_test;
+mod behavior_stack_drop_test;
 mod boundary_close_failure_test;
 mod bounded_blocking_queue_reentry_test;
 mod bounded_mailbox_overflow_test;
