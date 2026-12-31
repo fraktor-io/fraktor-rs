@@ -12,8 +12,8 @@
       "max_samples": 40,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "86f2dcd39a90eb04b60e198ec105fcd7cb04f8891b52fcd8a7089600281d4f90",
-      "itf_json_hash": "b9c4e8dccef2aa6004bc6db853a7a27024262427399a49610413d703dbbb3296"
+      "qnt_closure_hash": "37ed6f1bc5f03bcf1db4f9d2818013086e7434c22413316ea3ae4b552388e1ed",
+      "itf_json_hash": "ce882819f099c9b4429c1df615c53acc0fbadeb01a09bae8f8f7b200c0bb8098"
     },
     "lease_contract/mutantStepChecksAgain": {
       "spec": "crates/coordination/bundle/specs/interface/lease_contract.qnt",
@@ -26,8 +26,8 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "86f2dcd39a90eb04b60e198ec105fcd7cb04f8891b52fcd8a7089600281d4f90",
-      "itf_json_hash": "4f5c3ad6a03945346928e0b7eda8a578692708557e08f83b3ac948fbf9d4ef13"
+      "qnt_closure_hash": "37ed6f1bc5f03bcf1db4f9d2818013086e7434c22413316ea3ae4b552388e1ed",
+      "itf_json_hash": "dc649e72d96142e779692e42c9f85276a111ab540d6b4689622d1b8f858f8218"
     },
     "lease_contract/mutantStepHalfPasses": {
       "spec": "crates/coordination/bundle/specs/interface/lease_contract.qnt",
@@ -40,8 +40,8 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "86f2dcd39a90eb04b60e198ec105fcd7cb04f8891b52fcd8a7089600281d4f90",
-      "itf_json_hash": "e3491767b29eef8768907c46cba993a2b59bf22c68ddb4255fcfbd18d17bfa48"
+      "qnt_closure_hash": "37ed6f1bc5f03bcf1db4f9d2818013086e7434c22413316ea3ae4b552388e1ed",
+      "itf_json_hash": "fbb69b1071baea9c7e5ff721df3327eb34eeaea10be36311770ab6325591bc4e"
     },
     "lease_contract/mutantStepKeepsFailure": {
       "spec": "crates/coordination/bundle/specs/interface/lease_contract.qnt",
@@ -54,8 +54,8 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "86f2dcd39a90eb04b60e198ec105fcd7cb04f8891b52fcd8a7089600281d4f90",
-      "itf_json_hash": "5163acd441112642c4bad2a424296c9b080431189ace758de0664cb018519236"
+      "qnt_closure_hash": "37ed6f1bc5f03bcf1db4f9d2818013086e7434c22413316ea3ae4b552388e1ed",
+      "itf_json_hash": "9523fb116ea48c560f2877f115322a85a173ec8fd1316d982fd50e6e791eab80"
     },
     "lease_contract/mutantStepKeepsLease": {
       "spec": "crates/coordination/bundle/specs/interface/lease_contract.qnt",
@@ -68,8 +68,8 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "86f2dcd39a90eb04b60e198ec105fcd7cb04f8891b52fcd8a7089600281d4f90",
-      "itf_json_hash": "d9b982284c8fb478495b1cacc6bc54e3c4494108075f834ae1be890ea9462576"
+      "qnt_closure_hash": "37ed6f1bc5f03bcf1db4f9d2818013086e7434c22413316ea3ae4b552388e1ed",
+      "itf_json_hash": "2a2a6e9da7e51dc0598aa6870befb14b3984b5284925603618ee206f68a02cb2"
     },
     "lease_contract/mutantStepSharesOwners": {
       "spec": "crates/coordination/bundle/specs/interface/lease_contract.qnt",
@@ -82,8 +82,8 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "86f2dcd39a90eb04b60e198ec105fcd7cb04f8891b52fcd8a7089600281d4f90",
-      "itf_json_hash": "1e750b8ccc2af311e1b54f909c29ec643fe98d619348691afaaae8ca3f85fad4"
+      "qnt_closure_hash": "37ed6f1bc5f03bcf1db4f9d2818013086e7434c22413316ea3ae4b552388e1ed",
+      "itf_json_hash": "ac586f119ac93c71df09b6c603f2002cafea1cd66f6f27da6ce5d4b1cf528551"
     },
     "lease_contract/mutantStepSilentFailure": {
       "spec": "crates/coordination/bundle/specs/interface/lease_contract.qnt",
@@ -96,8 +96,8 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "86f2dcd39a90eb04b60e198ec105fcd7cb04f8891b52fcd8a7089600281d4f90",
-      "itf_json_hash": "72951605509f0ad6b22ba8fc66321aabaf63f9e75e278baf78a2538962ecf460"
+      "qnt_closure_hash": "37ed6f1bc5f03bcf1db4f9d2818013086e7434c22413316ea3ae4b552388e1ed",
+      "itf_json_hash": "d033e4d9772debebd49d2e26c88865e84f4121cac6d171d2beb5984e9bbe641d"
     },
     "lease_contract/mutantStepSilentLoss": {
       "spec": "crates/coordination/bundle/specs/interface/lease_contract.qnt",
@@ -110,8 +110,8 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "86f2dcd39a90eb04b60e198ec105fcd7cb04f8891b52fcd8a7089600281d4f90",
-      "itf_json_hash": "bcaab02b242a88c7336fab9ce3ae8f597c3d4201101280bcb383fed2bf9906cf"
+      "qnt_closure_hash": "37ed6f1bc5f03bcf1db4f9d2818013086e7434c22413316ea3ae4b552388e1ed",
+      "itf_json_hash": "becb5026181449af4bc3895cdb79df6045b79d810934b880c32acd8b947afeba"
     }
   }
 }

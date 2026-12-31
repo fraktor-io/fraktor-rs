@@ -1,0 +1,18 @@
+{
+  "issue": 3938,
+  "behavior": "A lookup of a lease from inside its own creation is refused when only the boundary of the actor system names the caller, as it is when the execution host does. When neither names it, that lookup waits as one of another caller does (docs/pekko-differences/3938-no-std-lease-reentry.yaml)",
+  "spec": "crates/coordination/bundle/specs/boundary/lease_construction_boundary.qnt",
+  "module": "lease_construction_boundary",
+  "run": "boundaryNameRefusesTheMakerTest",
+  "replay": "coordination-lease-construction",
+  "evidence": {
+    "operation": "On an execution host that names nobody, with a boundary that names each thread, look up a lease whose implementation looks the same lease up again, and look it up on a second thread meanwhile",
+    "observation": "The lookup from inside gets RecursiveLookup, the second thread sleeps, and both callers get the same lease",
+    "pending": {
+      "quint": "Locally, quint typecheck and the 13 runs of quint test pass, and the invariant holds in 5,000 random walks of 15 steps; no CI run is recorded yet",
+      "reach": "Locally, lease_construction_matches_quint passes from the cache and live, at time factors 1 and 3. Its 120 walks refuse makers that the boundary names while two callers wait, and let makers that nothing names wait for themselves; no CI run is recorded yet",
+      "rust": "Locally, lease_construction_rejects_each_mutant stops at mutantBoundaryNameIsIgnored and at mutantUnnamedCallerIsRefused, both on the fields refused and waiting; no CI run is recorded yet",
+      "before_fix": "Locally, with the provider asking the execution host alone, lease_construction_matches_quint fails at askAgainInside with a sleeping maker (making 0 instead of 1, waiting 1 instead of 0, refused 0 instead of 1); no CI run is recorded"
+    }
+  }
+}

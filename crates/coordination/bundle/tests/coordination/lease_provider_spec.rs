@@ -42,7 +42,7 @@ const fn seconds(seconds: u64) -> Duration {
   Duration::from_secs(seconds)
 }
 
-fn section(lease_class: &str, heartbeat_timeout: u64) -> LeaseConfig {
+pub(crate) fn section(lease_class: &str, heartbeat_timeout: u64) -> LeaseConfig {
   LeaseConfig::new()
     .with_lease_class(lease_class)
     .with_heartbeat_timeout(seconds(heartbeat_timeout))
@@ -50,7 +50,7 @@ fn section(lease_class: &str, heartbeat_timeout: u64) -> LeaseConfig {
     .with_lease_operation_timeout(seconds(2))
 }
 
-fn lease_of(settings: LeaseSettings) -> Arc<dyn Lease> {
+pub(crate) fn lease_of(settings: LeaseSettings) -> Arc<dyn Lease> {
   Arc::new(ResourceLease::new(settings, Resource::default()))
 }
 

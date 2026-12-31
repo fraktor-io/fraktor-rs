@@ -7,7 +7,12 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: coordination/src/main/scala/org/apache/pekko/coordination/lease/TimeoutSettings.scala:21-31, coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:59-120, coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/Lease.scala:21-63, coordination/src/main/scala/org/apache/pekko/coordination/lease/LeaseHealthCheck.scala:47-90
 // spec: coordination/src/test/scala/org/apache/pekko/coordination/lease/TimeoutSettingsSpec.scala:28-63, coordination/src/test/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProviderSpec.scala:79-137, coordination/src/test/scala/org/apache/pekko/coordination/lease/LeaseHealthCheckSpec.scala:51-95
-// Differences: `lease-class` is a registered name and not the name of a class.
+// Differences: `lease-class` is a registered name and not the name of a class. Pekko refuses a lookup of a lease from
+// inside its own creation (`computeIfAbsent`, LeaseProvider.scala:65-66), and so does the port when the execution host or
+// the boundary of the system names the caller. When neither does, as on some hosts for `no_std`, that lookup looks the
+// same as one of another caller, which has to wait. So it waits for itself and never returns (2027-01-01, #3938). The
+// difference is open until #2741 (docs/pekko-differences/3938-no-std-lease-reentry.yaml). No action of this model looks
+// a lease up from inside its creation. `lease_construction_boundary.qnt` has both cases.
 //
 // CAUTION: Pekko creates the class that `lease-class` names by reflection (DynamicAccess), which Rust does not
 // have. The program registers each implementation by name and gives its settings as typed values. An
