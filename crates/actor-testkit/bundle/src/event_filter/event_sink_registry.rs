@@ -21,7 +21,7 @@
 mod tests;
 
 use core::any::Any;
-use std::fmt::{self, Write as _};
+use std::cell::RefCell;
 use std::io::{self, Write};
 use std::string::String;
 use std::string::ToString;
@@ -32,7 +32,9 @@ use std::vec::Vec;
 
 use fraktor_actor_domain::event::EventFilterSource;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, LogLevel, Warning};
+use fraktor_actor_kernel::kernel::actor::logging::{
+  std_out::StdOutLogger, Debug, Error, EventSink, Info, LogEvent, Warning,
+};
 use fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind;
 use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, UnhandledMessage};
 use fraktor_actor_kernel::kernel::message::Message;
@@ -224,61 +226,20 @@ impl EventSinkRegistry {
   }
 
   fn write_event(event: &dyn LogEvent) {
-    let mut text = String::new();
-    if Self::format_event(event, &mut text).is_ok() {
-      writeln!(io::stdout().lock(), "{text}").unwrap_or(());
-    }
+    let text = Self::text_of(event);
+    // A process whose standard output is closed loses the text.
+    io::stdout().lock().write_all(text.as_bytes()).unwrap_or(());
   }
 
-  fn format_event(event: &dyn LogEvent, text: &mut String) -> fmt::Result {
-    let severity = event.level();
-    write!(text, "[{}] ", Self::level_name(severity))?;
-    if let Some(marker) = event.marker_name() {
-      write!(text, "[{marker}] ")?;
-    }
-    write!(text, "[{}]", event.log_source())?;
-    Self::format_mdc(event, text)?;
-    // StdOutLogger formats the message with `%s`, which writes `null` for a
-    // missing one (Logging.scala:1020-1095).
-    write!(text, " {}", event.message().unwrap_or("null"))?;
-    Self::format_cause(severity, event, text)
-  }
-
-  fn level_name(level: LogLevel) -> &'static str {
-    match level {
-      | LogLevel::Error => "ERROR",
-      | LogLevel::Warning => "WARN",
-      | LogLevel::Info => "INFO",
-      | LogLevel::Debug => "DEBUG",
-      | LogLevel::Off => "OFF",
-    }
-  }
-
-  fn format_mdc(event: &dyn LogEvent, text: &mut String) -> fmt::Result {
-    for (key, value) in event.mdc() {
-      let rendered = format!("{value:?}");
-      // Strings use their text. Opaque values keep their type name.
-      let unquoted = if rendered.starts_with('"') {
-        value.downcast_ref::<String>().map(String::as_str).or_else(|| value.downcast_ref::<&str>().copied())
-      } else {
-        None
-      };
-      write!(text, "[{key}:{}]", unquoted.unwrap_or(&rendered))?;
-    }
-    Ok(())
-  }
-
-  /// Writes the cause of an error, which `StdOutLogger` leaves out when it is
-  /// `Error.NoCause` (Logging.scala:1033-1041, 1165-1166).
-  fn format_cause(severity: LogLevel, event: &dyn LogEvent, text: &mut String) -> fmt::Result {
-    if severity != LogLevel::Error || !event.has_throwable() {
-      return Ok(());
-    }
-    let cause = event.cause_name().unwrap_or("Throwable");
-    match event.cause_message() {
-      | Some(message) => write!(text, "\n{cause}: {message}"),
-      | None => write!(text, "\n{cause}"),
-    }
+  /// Returns what `TestEventListener` prints for `event`.
+  ///
+  /// `TestEventListener` extends `DefaultLogger` and calls the `print` of its
+  /// `StdOutLogger` (TestEventListener.scala:557,569), so the kernel's
+  /// [`StdOutLogger`] formats the event, its cause included.
+  fn text_of(event: &dyn LogEvent) -> String {
+    let printed = PrintedLines::default();
+    printed.print(event);
+    printed.0.into_inner()
   }
 
   fn lock(&self) -> MutexGuard<'_, RegistryState> {
@@ -303,6 +264,19 @@ impl RegistryState {
       entry.matched += 1;
     }
     true
+  }
+}
+
+/// Collects the lines that `StdOutLogger` prints for one event, each with its
+/// line break, so that the registry writes them at once.
+#[derive(Default)]
+struct PrintedLines(RefCell<String>);
+
+impl StdOutLogger for PrintedLines {
+  fn println(&self, line: &str) {
+    let mut text = self.0.borrow_mut();
+    text.push_str(line);
+    text.push('\n');
   }
 }
 

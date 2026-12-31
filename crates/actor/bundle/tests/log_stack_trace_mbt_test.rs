@@ -18,10 +18,16 @@
 //! `crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt` (#2743).
 //!
 //! Each step fails a real actor, takes the cause that its supervisor's decider
-//! received, and prints an `Error` event of it with `StdOutLogger`.
+//! received, and prints an `Error` event of it: with `StdOutLogger`, and with the
+//! `EventSinkRegistry` of the test kit, which prints as Pekko's
+//! `TestEventListener` does (#3978). The registry writes to the standard output,
+//! so it runs in a child process whose output the test reads.
 
 use std::{
   cell::RefCell,
+  env,
+  io::{self, BufRead, BufReader, Write},
+  process::{Child, ChildStdin, ChildStdout, Command, Stdio},
   rc::Rc,
   sync::{Arc, Mutex},
 };
@@ -32,13 +38,14 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
     error::ActorKilledError,
-    logging::{std_out::StdOutLogger, Error},
+    logging::{std_out::StdOutLogger, Error, EventSink},
     supervision::{ActorError, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Kill, Props,
   },
   message::Message,
   routing::AskTimeoutError,
 };
+use fraktor_testkit::event_filter::EventSinkRegistry;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, RunConfig},
@@ -48,6 +55,12 @@ use serde::Deserialize;
 
 const SPEC: &str = "../kernel/specs/interface/log_stack_trace_contract.qnt";
 const SEED: &str = "0x2743";
+
+/// Set in the child process that [`event_sink_process`] serves.
+const SINK_PROCESS: &str = "FRAKTOR_LOG_STACK_TRACE_SINK_PROCESS";
+/// The lines around the text that the registry writes for one event.
+const BEGIN: &str = "<<<event";
+const END: &str = "event>>>";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
@@ -59,6 +72,9 @@ enum Origin {
   Restart,
 }
 
+const ORIGINS: [Origin; 5] =
+  [Origin::Initialization, Origin::Kill, Origin::UnhandledTerminated, Origin::Receive, Origin::Restart];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
 enum Value {
@@ -66,6 +82,8 @@ enum Value {
   AskTimeout,
   Unknown,
 }
+
+const VALUES: [Value; 3] = [Value::ActorKilled, Value::AskTimeout, Value::Unknown];
 
 impl Value {
   fn raise(self) -> ActorError {
@@ -84,6 +102,10 @@ enum Printed {
   Nothing,
   ClassAndMessage,
   StackTrace,
+  /// The class below the line of the event and no frame, which Pekko never
+  /// prints and the model does not know.
+  #[serde(skip)]
+  ClassBelow,
 }
 
 struct Watch(ActorRef);
@@ -201,23 +223,124 @@ impl StdOutLogger for Capture {
   }
 }
 
-/// Prints `event` and tells which form its cause has.
-fn print(event: &Error) -> Printed {
-  let logger = Capture::default();
-  logger.print(event);
-  let printed = logger.lines.borrow().concat();
-  let (first, frames) = printed.split_once('\n').unwrap_or((printed.as_str(), ""));
-  match (first.ends_with(" message"), frames.is_empty()) {
+/// The event of a step: one without a cause, or one of the cause that a
+/// supervisor received.
+fn event_of(failure: Option<(Origin, Value)>) -> Error {
+  match failure {
+    | Some((origin, value)) => Error::with_failure_cause(&cause_of(origin, value), "source".to_owned(), 0, "message"),
+    | None => Error::new("source".to_owned(), 0, "message"),
+  }
+}
+
+/// Tells which form the cause has in the text `printed` of an event.
+fn form_of(printed: &str) -> Printed {
+  let (first, below) = printed.split_once('\n').unwrap_or((printed, ""));
+  match (first.ends_with(" message"), below.is_empty()) {
     | (true, true) => Printed::Nothing,
-    | (true, false) => {
-      assert!(frames.contains("with_failure_cause"), "the frames lead to the event: {printed}");
-      Printed::StackTrace
-    },
+    // The frames lead to the event.
+    | (true, false) if below.contains("with_failure_cause") => Printed::StackTrace,
+    | (true, false) => Printed::ClassBelow,
     | (false, true) => {
       assert!(first.ends_with(')'), "{printed}");
       Printed::ClassAndMessage
     },
     | (false, false) => panic!("neither form of a cause: {printed}"),
+  }
+}
+
+/// A child process in which an `EventSinkRegistry` publishes the events.
+struct SinkProcess {
+  child: Child,
+  requests: Option<ChildStdin>,
+  output: BufReader<ChildStdout>,
+}
+
+impl SinkProcess {
+  fn start() -> Self {
+    let mut child = Command::new(env::current_exe().expect("the path of this test"))
+      .args(["--exact", "event_sink_process", "--nocapture"])
+      .env(SINK_PROCESS, "1")
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::null())
+      .spawn()
+      .expect("start the child process");
+    let requests = child.stdin.take();
+    let output = BufReader::new(child.stdout.take().expect("the output of the child process"));
+    Self { child, requests, output }
+  }
+
+  /// Returns the text that the registry writes for the event of `failure`.
+  fn publish(&mut self, failure: Option<(Origin, Value)>) -> String {
+    let requests = self.requests.as_mut().expect("the child process takes requests");
+    writeln!(requests, "{failure:?}").expect("ask the child process");
+    let mut text: Option<String> = None;
+    loop {
+      let mut line = String::new();
+      let read = self.output.read_line(&mut line).expect("read the output of the child process");
+      assert_ne!(read, 0, "the child process ended at {failure:?}");
+      match &mut text {
+        // The test harness may have written the name of the test before it.
+        | None if line.trim_end().ends_with(BEGIN) => text = Some(String::new()),
+        | None => {},
+        | Some(text) if line.trim_end() == END => return text.clone(),
+        | Some(text) => text.push_str(&line),
+      }
+    }
+  }
+}
+
+impl Drop for SinkProcess {
+  /// Ends the requests, at which the child process ends.
+  fn drop(&mut self) {
+    drop(self.requests.take());
+    drop(self.child.wait());
+  }
+}
+
+/// The child process of [`SinkProcess`]. Does nothing in the test run itself.
+#[test]
+fn event_sink_process() {
+  if env::var_os(SINK_PROCESS).is_none() {
+    return;
+  }
+  let failures: Vec<_> = ORIGINS
+    .into_iter()
+    .flat_map(|origin| VALUES.map(|value| Some((origin, value))))
+    .chain([None])
+    .map(|failure| (format!("{failure:?}"), failure))
+    .collect();
+  let registry = EventSinkRegistry::new();
+  for request in io::stdin().lines() {
+    let request = request.expect("a request");
+    let (_, failure) = failures.iter().find(|(name, _)| *name == request).expect("a known failure");
+    let event = event_of(*failure);
+    writeln!(io::stdout(), "{BEGIN}").expect("start the text");
+    registry.publish(&event);
+    writeln!(io::stdout(), "{END}").expect("end the text");
+  }
+}
+
+/// What prints the events of a replay.
+enum Printer {
+  StdOutLogger,
+  /// The registry, with its text changed as a negative control wants it.
+  EventSink(SinkProcess, fn(String) -> String),
+}
+
+impl Printer {
+  fn print(&mut self, failure: Option<(Origin, Value)>) -> Printed {
+    form_of(&match self {
+      | Self::StdOutLogger => {
+        let logger = Capture::default();
+        logger.print(&event_of(failure));
+        logger.lines.into_inner().concat()
+      },
+      | Self::EventSink(process, change) => {
+        let text = process.publish(failure);
+        change(text.strip_suffix('\n').expect("the registry ends the line").to_owned())
+      },
+    })
   }
 }
 
@@ -263,16 +386,19 @@ impl PartialEq for Observed {
   }
 }
 
-#[derive(Default)]
 struct ReplayDriver {
+  printer: Printer,
   printed: Printed,
   trail: Rc<RefCell<Trail>>,
 }
 
 impl ReplayDriver {
+  fn new(printer: Printer) -> Self {
+    Self { printer, printed: Printed::default(), trail: Rc::default() }
+  }
+
   fn log(&mut self, origin: Origin, value: Value) {
-    let cause = cause_of(origin, value);
-    self.printed = print(&Error::with_failure_cause(&cause, "source".to_owned(), 0, "message"));
+    self.printed = self.printer.print(Some((origin, value)));
   }
 }
 
@@ -297,7 +423,7 @@ impl ItfReplayDriver for ReplayDriver {
       trail.action = action.to_owned();
     }
     match action {
-      | "init" => self.printed = print(&Error::new("source".to_owned(), 0, "message")),
+      | "init" => self.printed = self.printer.print(None),
       | "mutantValueBeforeWrapper" => self.log(Origin::Initialization, Value::AskTimeout),
       | "log" | "step" => self.log(pick(step, "origin")?, pick(step, "value")?),
       | other => panic!("unexpected Quint action: {other}"),
@@ -328,8 +454,8 @@ impl State<ReplayDriver> for Observed {
   }
 }
 
-fn replay(step: &str, max_samples: usize, max_steps: usize) -> Trail {
-  let driver = ReplayDriver::default();
+fn replay(printer: Printer, step: &str, max_samples: usize, max_steps: usize) -> Trail {
+  let driver = ReplayDriver::new(printer);
   let trail = Rc::clone(&driver.trail);
   let config = TestRunner {
     test_name: format!("log_stack_trace {step}"),
@@ -355,7 +481,7 @@ fn replay(step: &str, max_samples: usize, max_steps: usize) -> Trail {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn log_stack_trace_matches_quint() {
-  let trail = replay("step", 5, 30);
+  let trail = replay(Printer::StdOutLogger, "step", 5, 30);
   assert!(trail.steps_replayed >= 30, "the walks replay steps: {}", trail.steps_replayed);
   assert_eq!(trail.differences, Differences::new());
 }
@@ -364,7 +490,33 @@ fn log_stack_trace_matches_quint() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn log_stack_trace_rejects_a_wrapper_told_by_its_value() {
-  let trail = replay("mutantValueBeforeWrapper", 1, 1);
+  let trail = replay(Printer::StdOutLogger, "mutantValueBeforeWrapper", 1, 1);
   let expected = (1, String::from("mutantValueBeforeWrapper"), Printed::ClassAndMessage, Printed::StackTrace);
   assert_eq!(trail.differences, [expected], "the model leaves out the trace that Pekko prints");
+}
+
+// `TestEventListener` prints an event that no filter matches through
+// `StdOutLogger` (TestEventListener.scala:557,569).
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn event_sink_registry_log_stack_trace_matches_quint() {
+  let trail = replay(Printer::EventSink(SinkProcess::start(), |text| text), "step", 5, 30);
+  assert!(trail.steps_replayed >= 30, "the walks replay steps: {}", trail.steps_replayed);
+  assert_eq!(trail.differences, Differences::new());
+}
+
+// Negative control: the registry with a `NoStackTrace` on a line of its own, and
+// the registry without the frames, as it printed both before #3978.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn event_sink_registry_log_stack_trace_rejects_the_class_below_the_event() {
+  let on_a_new_line: fn(String) -> String = |text| text.replacen(" message (", " message\n(", 1);
+  let without_frames: fn(String) -> String = |text| text.lines().take(2).collect::<Vec<_>>().join("\n");
+  for (change, model) in [(on_a_new_line, Printed::ClassAndMessage), (without_frames, Printed::StackTrace)] {
+    let trail = replay(Printer::EventSink(SinkProcess::start(), change), "step", 5, 30);
+    let mut found: Vec<_> =
+      trail.differences.into_iter().map(|(_, action, model, printed)| (action, model, printed)).collect();
+    found.dedup();
+    assert_eq!(found, [(String::from("step"), model, Printed::ClassBelow)], "only this form of a cause differs");
+  }
 }

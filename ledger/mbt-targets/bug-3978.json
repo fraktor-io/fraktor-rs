@@ -1,0 +1,18 @@
+{
+  "issue": 3978,
+  "behavior": "The test kit prints an event that no filter matches as StdOutLogger does, so a NoStackTrace cause is on the line of the event and every other cause has its stack trace below (Pekko v2.0.0 TestEventListener.scala:557,569, Logging.scala:1165-1174)",
+  "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+  "module": "log_stack_trace_contract",
+  "run": "noStackTraceTest",
+  "replay": "event-sink-registry-stack-trace",
+  "evidence": {
+    "operation": "An actor fails with an AskTimeoutError, with another error, and by a Kill, and an EventSinkRegistry in a child process publishes an Error event of the cause that its supervisor received",
+    "observation": "The AskTimeoutError and the Kill are on the line of the event as class and message, and the other error is below it with its stack trace",
+    "pending": {
+      "quint": "The spec is unchanged. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, event_sink_registry_log_stack_trace_matches_quint passes live and from the cache. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, event_sink_registry_log_stack_trace_rejects_the_class_below_the_event names the action and the two printed forms of each broken writer. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, on the code before the fix, every step with a cause differs: the registry prints the class below the event without a frame. The URL of a CI job is not available for that state."
+    }
+  }
+}
