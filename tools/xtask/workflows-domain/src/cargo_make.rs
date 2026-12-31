@@ -194,7 +194,7 @@ pub const TASKS: &[Task] = &[
 pub const STEPS: &[Step] = &[
   Step {
     workflow: "ci.yml",
-    job:      "check-tests",
+    job:      "check-tests-workspace",
     name:     "Download nextest archive",
     task:     "ci-check-workflows-download",
     digest:   "50e897066918e3419b5cd05a0cb7aa005948a951e1009334723e230bc4b1df63",
