@@ -2,6 +2,14 @@
 
 //! Tests of the gateway over real TCP, TLS, and WebSocket connections, with an actor system and an edge device.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod accept_failure_mbt_test;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod accept_failure_test;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod accept_faults;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod accept_scene;
 mod ask_replies_mbt_test;
 mod ask_replies_test;
 mod connection_test;

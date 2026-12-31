@@ -11,8 +11,12 @@ use std::{io, pin::pin, sync::Arc, time::Duration};
 use fraktor_actor_kernel::kernel::actor::{
   actor_ref::WeakActorRef,
   actor_system::{RejectedExecutionError, WeakActorSystem},
+  logging::LogPublisher,
 };
-use fraktor_edge_domain::EdgeProfile;
+use fraktor_edge_domain::{
+  accept::{EdgeAcceptFailure, EdgeAcceptRetry},
+  EdgeProfile,
+};
 use fraktor_edge_kernel::wire::{EdgeFrameDecoder, EdgeWireCodec};
 use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
@@ -26,8 +30,8 @@ use tokio::{
     mpsc::{channel, PermitIterator, Sender, UnboundedReceiver},
     oneshot, watch, OwnedSemaphorePermit, Semaphore,
   },
-  task::{yield_now, JoinSet},
-  time::timeout,
+  task::JoinSet,
+  time::{sleep, timeout},
 };
 
 use super::{
@@ -66,6 +70,8 @@ pub(crate) struct LinkServer {
   profile: EdgeProfile,
   target: LinkTarget,
   system: SystemEnd,
+  /// Log of the actor that owns the listener.
+  log: LogPublisher,
 }
 
 impl LinkServer {
@@ -75,8 +81,9 @@ impl LinkServer {
     profile: EdgeProfile,
     actor: WeakActorRef,
     system: SystemEnd,
+    log: LogPublisher,
   ) -> Self {
-    Self { listener, mode, profile, target: LinkTarget::Single(actor), system }
+    Self { listener, mode, profile, target: LinkTarget::Single(actor), system, log }
   }
 
   pub(crate) const fn for_hub(
@@ -86,8 +93,9 @@ impl LinkServer {
     hub: WeakActorRef,
     authenticator: EdgeAuthenticator,
     system: SystemEnd,
+    log: LogPublisher,
   ) -> Self {
-    Self { listener, mode, profile, target: LinkTarget::Hub { actor: hub, authenticator }, system }
+    Self { listener, mode, profile, target: LinkTarget::Hub { actor: hub, authenticator }, system, log }
   }
 
   /// Runs until the task is aborted. Connections that wait to greet are then reset. One that has
@@ -96,6 +104,8 @@ impl LinkServer {
     // The actor looks at one offered connection at a time.
     let offer = Arc::new(Semaphore::new(1));
     let mut greetings = JoinSet::<io::Result<Greeted>>::new();
+    // A greeting must not cut the rest after a failure short, so the same future goes on after it.
+    let mut accepting = pin!(self.accept());
     loop {
       select! {
         // A connection that has greeted no longer waits, so it must not count when the next one comes.
@@ -103,7 +113,8 @@ impl LinkServer {
         Some(greeting) = greetings.join_next() => if let Ok(Ok(greeted)) = greeting {
           self.dispatch_greeted(greeted);
         },
-        stream = self.accept() => {
+        stream = &mut accepting => {
+          accepting.set(self.accept());
           let waiting = u16::try_from(greetings.len()).unwrap_or(u16::MAX);
           if self.profile.admits_connection(waiting) {
             let auth = match &self.target {
@@ -132,13 +143,34 @@ impl LinkServer {
     }
   }
 
+  /// Waits for the next connection. A listener that fails stays ready, so it rests between two tries.
   async fn accept(&self) -> TcpStream {
     loop {
-      match self.listener.accept().await {
+      let error = match self.listener.accept().await {
         | Ok((stream, _)) => return stream,
-        | Err(_) => yield_now().await,
+        | Err(error) => error,
+      };
+      match accept_failure(&error).retry() {
+        | EdgeAcceptRetry::AtOnce => {},
+        | EdgeAcceptRetry::AfterRest { millis } => {
+          self.report(error, millis);
+          sleep(Duration::from_millis(millis.into())).await;
+        },
       }
     }
+  }
+
+  fn report(&self, error: io::Error, rest_millis: u32) {
+    let address = self.listener.local_addr().map_or_else(|_| "unknown".to_owned(), |address| address.to_string());
+    let template = "Accept error: could not accept new connection on [{}], next try in [{} ms]";
+    self.log.error(Arc::new(error), template, &[address, rest_millis.to_string()]);
+  }
+}
+
+fn accept_failure(error: &io::Error) -> EdgeAcceptFailure {
+  match error.kind() {
+    | io::ErrorKind::ConnectionAborted => EdgeAcceptFailure::ConnectionAborted,
+    | _ => EdgeAcceptFailure::Listener,
   }
 }
 

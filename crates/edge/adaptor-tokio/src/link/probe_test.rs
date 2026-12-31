@@ -7,7 +7,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{configuration::LoggingSettings, ActorSystem},
-    logging::LogLevel,
+    logging::{LogClass, LogLevel, LogPublisher},
     setup::ActorSystemSetup,
     supervision::ActorError,
     Actor, ActorContext, Props,
@@ -56,6 +56,10 @@ impl Probe {
 
   pub(crate) fn system_end(&self) -> SystemEnd {
     self.end.clone()
+  }
+
+  pub(crate) fn log(&self) -> LogPublisher {
+    LogPublisher::new(&self.system.event_stream(), "probe", LogClass::ACTOR)
   }
 
   pub(crate) fn waker(&self) -> LinkWaker {

@@ -1,0 +1,18 @@
+{
+  "issue": 3833,
+  "behavior": "A gateway whose accept keeps failing logs each failure and rests for 100 ms before the next try. A greeting does not cut the rest short, the end of the gateway ends it, and a connection that its device gave up costs neither a rest nor a report",
+  "spec": "crates/edge/adaptor-tokio/specs/interface/edge_accept_failure_contract.qnt",
+  "module": "edge_accept_failure_contract",
+  "run": "aPersistentFailureIsReportedOncePerRestTest",
+  "replay": "edge-accept-failure",
+  "evidence": {
+    "operation": "Run TokioEdgeGateway on a real listener, let the accept call of the process fail with EMFILE or ECONNABORTED, connect and greet devices, move the paused clock of Tokio, and stop the gateway",
+    "observation": "The accepted and failed calls, the errors on the event stream, and whether the gateway runs are the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 13 runs, and quint verify finds no violation of the invariant within 6 steps. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "Locally, a_listener_that_fails_is_handled_as_the_spec_says passes live and from the cache, and its walks take all eight actions. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "Locally, accept_failure_rejects_each_mutant names the action and the fields of each of the eight mutants. The walk mutantStepConnectSpins is the gateway before the fix. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "On the code before the fix, five of the six tests of accept_failure_test fail: 999 calls fail within 1000 turns of the runtime, and no error is logged"
+    }
+  }
+}

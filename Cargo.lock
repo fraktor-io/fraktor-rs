@@ -556,6 +556,7 @@ dependencies = [
  "fraktor-edge-port",
  "fraktor-testkit-itf",
  "futures-util",
+ "libc",
  "quint-connect",
  "rcgen",
  "rustls",
