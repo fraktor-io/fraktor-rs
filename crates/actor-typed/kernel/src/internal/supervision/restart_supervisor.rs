@@ -508,6 +508,32 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     }
   }
 
+  /// Takes the behavior that gets `PreRestart` after a failure, without this supervisor around it.
+  ///
+  /// Mirrors the `signalRestart` of `handleSignalException` and `handleReceiveException`
+  /// (`Supervision.scala:317-334`), which signals the behavior of an `UnstashException`. No supervisor
+  /// is around that one (`StashBufferImpl.scala:204-212`).
+  ///
+  /// Here an unstash keeps the behavior that it ran once for each interceptor around it. The one that
+  /// it keeps for `ctx` has this supervisor around it, which would handle a failure during `PreRestart`
+  /// as a new one. So the one below is the target.
+  ///
+  /// `nested` is the behavior below this supervisor. It is `None` when the supervisor hands out its own
+  /// stash: that unstash runs in `ctx` itself, and what it keeps there has no supervisor around it.
+  fn take_pre_restart_target(ctx: &mut dyn ActorContext<T>, nested: Option<&Behavior<T>>) -> Option<Behavior<T>> {
+    let Some(nested) = nested else {
+      return ctx.take_behavior_on_failure();
+    };
+    let below = ctx.as_erased_context().and_then(|erased| {
+      let depth = erased.nesting_depth() + 1;
+      erased.take_nested_behavior_on_failure_erased(TypeId::of::<Behavior<T>>(), depth)
+    });
+    // What an unstash outside this supervisor keeps is not the target, and must not stay behind.
+    ctx.forget_behavior_on_failure();
+    let unstashed = below.and_then(|kept| kept.downcast::<Behavior<T>>().ok()).map(|kept| *kept);
+    unstashed.or_else(|| Some(nested.clone()))
+  }
+
   fn handle_runtime_failure(
     &self,
     ctx: &mut dyn ActorContext<T>,
@@ -543,7 +569,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
         Ok(Behavior::failed(error))
       },
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
-        let target = ctx.take_behavior_on_failure().or_else(|| failed_behavior.cloned());
+        let target = Self::take_pre_restart_target(ctx, failed_behavior);
         self.signal_pre_restart_and_log(ctx, target, count_for_log, &error);
         self.prepare_restart(ctx, true)
       },
