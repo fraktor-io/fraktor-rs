@@ -32,6 +32,7 @@ use fraktor_actor_port::execution_host;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::{SignalWaker, TerminationWaitError, WaitDeadline, WaitDrivers};
 use crate::kernel::actor::Terminated;
+use crate::kernel::execution_host as kernel_execution_host;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -163,10 +164,12 @@ impl TerminationFuture {
   }
 
   /// Removes any waker registered via [`register_driver_waker`](Self::register_driver_waker)
-  /// and drops it outside the slot lock.
+  /// and drops it outside the slot lock, absorbing any unwind so caller cleanup
+  /// and detachment still run.
   pub(crate) fn clear_driver_waker(&self) {
-    let old = self.slot.with(TerminationSlot::clear_driver);
-    drop(old);
+    if let Some(old) = self.slot.with(TerminationSlot::clear_driver) {
+      kernel_execution_host::ignore_unwind(|| drop(old));
+    }
   }
 
   /// Returns the contexts whose blocking waits may drive the system.
