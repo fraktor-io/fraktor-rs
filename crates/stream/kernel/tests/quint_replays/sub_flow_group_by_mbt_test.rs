@@ -35,9 +35,12 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{GraphDsl, GraphFlow, GraphFragment, GraphStage},
   io::IllegalArgumentError,
-  operators::{sink::ForeachSink, SinkStage},
-  shape::{Inlet, InletId, Outlet},
-  stage::{callback::AsyncCallback, CreateContext, InHandler, StageContext, StageLogic},
+  operators::{
+    sink::{ForeachSink, SinkCompletion},
+    FlowStage, SinkStage, TypedFlowStage,
+  },
+  shape::{Inlet, InletId, Outlet, OutletId},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   substream::TooManySubstreamsOpenError,
   supervision::SupervisionDecider,
   traversal::NotUsed,
@@ -47,7 +50,7 @@ use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
+  mbt_support_test::{assert_rejects_mutants, assert_rejects_run_mutants, pick, replay_mbt, Mutant},
   port_user::{Act, PortUser},
   resting_system::RestingSystem,
 };
@@ -69,6 +72,7 @@ const RUNS: &[(&str, usize)] = &[
   ("closedSubstreamDropsWithoutRecreationTest", 5),
   ("concatSubstreamsSequentialGroupsTest", 4),
   ("sinkEachMaterializesPerSubstreamTest", 4),
+  ("sinkEachFailsEachSubstreamTest", 4),
   ("downstreamCancelCancelsUpstreamTest", 2),
 ];
 
@@ -108,6 +112,19 @@ const MUTANTS: &[Mutant<'_>] = &[
     violates: ("failureCancelsUpstream", "downstreamCancel"),
     diverges: "downstreamCancelCancelsUpstreamTest step 1 DownstreamCancel.upstreamCancelled: expected false, got true",
   },
+];
+
+/// The runs that end the substreams of `to(sink)`, when the sink of the second substream never hears
+/// of the end.
+const MISSED_SINK_END: &[(&str, &str)] = &[
+  (
+    "sinkEachMaterializesPerSubstreamTest",
+    r#"step 3 UpstreamComplete.phase: expected {"tag":"Completed"}, got {"tag":"Open"}"#,
+  ),
+  (
+    "sinkEachFailsEachSubstreamTest",
+    r#"step 3 UpstreamFail.phase: expected {"tag":"FailedUpstream"}, got {"tag":"Open"}"#,
+  ),
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -161,6 +178,21 @@ impl fmt::Display for UpstreamBoom {
 }
 
 impl Error for UpstreamBoom {}
+
+/// The phase of the model that a stream failing with `error` is in.
+fn failed_phase(error: &StreamError) -> Phase {
+  if error.downcast_ref::<IllegalArgumentError>().is_some() {
+    Phase::FailedNullKey
+  } else if error.downcast_ref::<KeyFail>().is_some() {
+    Phase::FailedKeyError
+  } else if error.downcast_ref::<TooManySubstreamsOpenError>().is_some() {
+    Phase::FailedTooMany
+  } else if error.downcast_ref::<UpstreamBoom>().is_some() {
+    Phase::FailedUpstream
+  } else {
+    panic!("no phase of the model fails with {error:?}")
+  }
+}
 
 #[derive(Clone, Copy)]
 enum Front {
@@ -216,21 +248,19 @@ impl InHandler for CountingHandler {
   }
 
   fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    let phase = if error.downcast_ref::<IllegalArgumentError>().is_some() {
-      Phase::FailedNullKey
-    } else if error.downcast_ref::<KeyFail>().is_some() {
-      Phase::FailedKeyError
-    } else if error.downcast_ref::<TooManySubstreamsOpenError>().is_some() {
-      Phase::FailedTooMany
-    } else {
-      Phase::FailedUpstream
-    };
-    *self.end.lock().expect("end") = Some(phase);
+    *self.end.lock().expect("end") = Some(failed_phase(&error));
     Ok(())
   }
 }
 
-struct ForeachGraph(ForeachSink<u32>);
+type SinkCompletions = Arc<Mutex<Vec<SinkCompletion>>>;
+
+/// `Sink.foreach`, which records the completion of each of its materializations: `SubFlow::to` runs
+/// the sink once per substream and drops what it materializes.
+struct ForeachGraph {
+  sink: ForeachSink<u32>,
+  completions: SinkCompletions,
+}
 
 impl GraphStage for ForeachGraph {
   type Mat = NotUsed;
@@ -254,8 +284,68 @@ impl GraphStage for ForeachGraph {
     _out_connections: Vec<usize>,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let (logic, _completion) = self.0.create_logic_and_materialized_value(in_connections[0], cx)?;
+    let (logic, completion) = self.sink.create_logic_and_materialized_value(in_connections[0], cx)?;
+    self.completions.lock().expect("sink completions").push(completion);
     Ok((logic, NotUsed))
+  }
+}
+
+/// Passes on the elements of a substream, and keeps the end of the `ELEM_KEY1` substream from its
+/// sink.
+struct MissesEndOfKey1;
+
+impl TypedFlowStage for MissesEndOfKey1 {
+  type In = u32;
+  type Out = u32;
+}
+
+impl FlowStage for MissesEndOfKey1 {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+    logic.set_in_handler(0, Box::new(MissesEnd { misses: false }));
+    logic.set_out_handler(0, Box::new(PullsThrough));
+    Ok((logic, NotUsed))
+  }
+}
+
+struct MissesEnd {
+  misses: bool,
+}
+
+impl InHandler for MissesEnd {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let elem = cx.grab::<u32>(InletId::new(0))?;
+    self.misses = elem == ELEM_KEY1;
+    cx.push(OutletId::new(0), elem).map_err(StreamError::from_protocol)
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    if !self.misses {
+      cx.complete_stage();
+    }
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    if !self.misses {
+      cx.fail_stage(error);
+    }
+    Ok(())
+  }
+}
+
+struct PullsThrough;
+
+impl OutHandler for PullsThrough {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
   }
 }
 
@@ -267,7 +357,9 @@ struct GroupedDriver {
   counting: CountingSink,
   cancel_cb: Arc<Mutex<Option<AsyncCallback<()>>>>,
   mode: Mode,
-  upstream_ended: Option<Phase>,
+  /// The completions of the sinks that `SubFlow::to` has materialized, one per substream.
+  sink_completions: SinkCompletions,
+  misses_sink_end: bool,
 }
 
 impl GroupedDriver {
@@ -281,15 +373,26 @@ impl GroupedDriver {
       counting: CountingSink::new(),
       cancel_cb: Arc::new(Mutex::new(None)),
       mode: Mode::MergeAll,
-      upstream_ended: None,
+      sink_completions: SinkCompletions::default(),
+      misses_sink_end: false,
     }
   }
 
-  fn apply_subflow_ops<P>(mut sub: SubFlow<P, u32, u32>, sub_take: usize) -> SubFlow<P, u32, u32> {
+  /// A driver whose second substream sink never hears that its substream has ended.
+  fn missing_sink_end(front: Front, threads: bool) -> Self {
+    let mut driver = Self::new(front, threads);
+    driver.misses_sink_end = true;
+    driver
+  }
+
+  fn apply_subflow_ops<P>(&self, mut sub: SubFlow<P, u32, u32>, sub_take: usize) -> SubFlow<P, u32, u32> {
     sub = sub.named("groupSubFlow").add_attributes(Attributes::none()).with_attributes(Attributes::none());
     sub = sub.map(|x| x);
     if sub_take > 0 {
       sub = sub.take(i64::try_from(sub_take).expect("take count"));
+    }
+    if self.misses_sink_end {
+      sub = sub.via_stage(MissesEndOfKey1);
     }
     sub
   }
@@ -318,10 +421,13 @@ impl GroupedDriver {
       },
       | other => panic!("unexpected element {other}"),
     });
-    Sink::from_graph(GraphFragment::from_stage(ForeachGraph(sink)))
+    let completions = self.sink_completions.clone();
+    Sink::from_graph(GraphFragment::from_stage(ForeachGraph { sink, completions }))
   }
 
   fn begin(&mut self, max_substreams: usize, recreate: bool, sub_take: usize, resuming: bool, mode: Mode) {
+    // The phase comes from the sinks of `to(sink)`, and `take` would end them before the stream ends.
+    assert!(mode != Mode::SinkEach || sub_take == 0, "the driver does not know `take` before `to(sink)`");
     self.mode = mode;
     let source = Source::from_graph(GraphFragment::from_stage(
       self.upstream.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0)),
@@ -349,7 +455,7 @@ impl GroupedDriver {
         } else {
           source.group_by(max_substreams, |e| *e % 2, recreate)
         };
-        let sub = Self::apply_subflow_ops(sub, sub_take);
+        let sub = self.apply_subflow_ops(sub, sub_take);
         match mode {
           | Mode::MergeAll => sub.merge_substreams().with_attributes(attrs).to(sink),
           | Mode::ConcatOne => sub.concat_substreams().with_attributes(attrs).to(sink),
@@ -365,7 +471,7 @@ impl GroupedDriver {
         } else {
           flow.group_by(max_substreams, |e| *e % 2, recreate)
         };
-        let sub = Self::apply_subflow_ops(sub, sub_take);
+        let sub = self.apply_subflow_ops(sub, sub_take);
         match mode {
           | Mode::MergeAll => {
             let merged =
@@ -395,7 +501,7 @@ impl GroupedDriver {
           port.group_by(max_substreams, |e| *e % 2, recreate)
         }
         .expect("wire group_by");
-        let sub = Self::apply_subflow_ops(sub, sub_take);
+        let sub = self.apply_subflow_ops(sub, sub_take);
         match mode {
           | Mode::MergeAll => {
             let out = sub.merge_substreams().expect("merge substreams");
@@ -416,10 +522,28 @@ impl GroupedDriver {
     runnable.run(&self.system.materializer).expect("a running graph");
   }
 
+  /// What the sinks of the substreams have been told: `Open` until every one of them has ended.
+  fn sink_each_phase(&self) -> Phase {
+    let completions = self.sink_completions.lock().expect("sink completions");
+    let ends: Option<Vec<Phase>> = completions
+      .iter()
+      .map(|completion| {
+        completion.value().map(|end| end.map_or_else(|error| failed_phase(&error), |()| Phase::Completed))
+      })
+      .collect();
+    match ends.as_deref() {
+      | None | Some([]) => Phase::Open,
+      | Some([first, others @ ..]) => {
+        assert!(others.iter().all(|end| end == first), "the substream sinks ended differently: {ends:?}");
+        *first
+      },
+    }
+  }
+
   fn seen(&self) -> Seen {
     let upstream_cancelled = self.upstream.sight().output_end == Some("cancelled");
     let phase = if self.mode == Mode::SinkEach {
-      self.upstream_ended.unwrap_or(Phase::Open)
+      self.sink_each_phase()
     } else {
       self.counting.end.lock().expect("end").unwrap_or(Phase::Open)
     };
@@ -507,14 +631,8 @@ impl ReplayDriver for GroupedDriver {
       | "SendKey1" => self.upstream.act(Act::Give(ELEM_KEY1)),
       | "SendNullKey" => self.upstream.act(Act::Give(ELEM_NULL_KEY)),
       | "SendKeyError" => self.upstream.act(Act::Give(ELEM_KEY_ERROR)),
-      | "UpstreamComplete" => {
-        self.upstream_ended = Some(Phase::Completed);
-        self.upstream.act(Act::Complete);
-      },
-      | "UpstreamFail" => {
-        self.upstream_ended = Some(Phase::FailedUpstream);
-        self.upstream.act(Act::Fail(StreamError::from_error(UpstreamBoom)));
-      },
+      | "UpstreamComplete" => self.upstream.act(Act::Complete),
+      | "UpstreamFail" => self.upstream.act(Act::Fail(StreamError::from_error(UpstreamBoom))),
       | "DownstreamCancel" => {
         let cb = self.cancel_cb.lock().expect("cancel cb").clone().expect("sink materialized");
         cb.invoke(());
@@ -576,4 +694,7 @@ fn sub_flow_group_by_port_ops_replays_the_runs() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn sub_flow_group_by_rejects_the_mutants() {
   assert_rejects_mutants(SPEC, MUTANTS, || GroupedDriver::new(Front::Source, false));
+  assert_rejects_run_mutants(SPEC, MISSED_SINK_END, || GroupedDriver::missing_sink_end(Front::Source, false));
+  assert_rejects_run_mutants(SPEC, MISSED_SINK_END, || GroupedDriver::missing_sink_end(Front::Flow, true));
+  assert_rejects_run_mutants(SPEC, MISSED_SINK_END, || GroupedDriver::missing_sink_end(Front::PortOps, false));
 }
