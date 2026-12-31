@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Actor runtime bundle for fraktor-rs with optional std and Tokio adaptors"
 keywords = ["actor", "actors", "concurrency", "pekko", "fraktor"]
 categories = ["concurrency", "asynchronous", "no-std"]
-publish = false
 autotests = false
 exclude = ["**/*.qnt"]
 # The crate that defines the execution host symbol of the binary (design §2.8,

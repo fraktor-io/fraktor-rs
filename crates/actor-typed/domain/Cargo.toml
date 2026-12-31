@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Pure no_std domain models and decision logic for fraktor-rs typed actors"
 keywords = ["actor", "typed", "no-std", "domain", "fraktor"]
 categories = ["concurrency", "no-std"]
-publish = false
 exclude = ["**/*.qnt"]
 
 # Charon and Aeneas extract decision functions directly from this crate.

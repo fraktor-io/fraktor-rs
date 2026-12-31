@@ -12,7 +12,6 @@ readme.workspace = true
 description = "no_std sans-IO port traits and wire envelope types for fraktor-edge"
 keywords = ["actor", "edge", "ports", "no-std", "fraktor"]
 categories = ["concurrency", "embedded", "no-std"]
-publish = false
 exclude = ["**/*.qnt"]
 
 # No dependencies: the sans-IO boundary of fraktor-edge builds without `std`

@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Reusable conformance suites (TCK) for third-party journal, snapshot store, and durable state store plugins of fraktor-rs"
 keywords = ["actor", "persistence", "testing", "conformance", "tck"]
 categories = ["development-tools::testing", "concurrency"]
-publish = false
 exclude = ["**/*.qnt"]
 
 [lints]

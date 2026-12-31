@@ -11,7 +11,6 @@ readme.workspace = true
 description = "Remote transport bundle for fraktor-rs wiring std and Tokio adaptors into the remote kernel"
 keywords = ["actor", "remoting", "tcp", "tokio", "fraktor"]
 categories = ["concurrency", "network-programming", "asynchronous"]
-publish = false
 autotests = false
 exclude = ["**/*.qnt"]
 

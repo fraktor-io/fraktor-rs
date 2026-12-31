@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Pure no_std zero-alloc domain models and decision logic for fraktor-edge"
 keywords = ["actor", "edge", "embedded", "no-std", "fraktor"]
 categories = ["concurrency", "embedded", "no-std"]
-publish = false
 exclude = ["**/*.qnt"]
 
 # No dependencies, of any kind: the whole crate is translated to Lean 4 with

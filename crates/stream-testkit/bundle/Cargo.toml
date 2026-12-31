@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Stream test probes and testkit utilities for fraktor-rs streams"
 keywords = ["stream", "testing", "testkit", "probes", "fraktor"]
 categories = ["development-tools::testing", "concurrency"]
-publish = false
 exclude = ["**/*.qnt"]
 autotests = false
 

@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Persistence bundle for fraktor-rs wiring std and Tokio adaptors into the Persistence extension"
 keywords = ["actor", "persistence", "event-sourcing", "tokio", "fraktor"]
 categories = ["concurrency", "asynchronous"]
-publish = false
 autotests = false
 exclude = ["**/*.qnt"]
 

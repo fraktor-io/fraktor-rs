@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Standard-library synchronous persistence future driver, plugin registry, and crash-safe file-based persistence plugins for fraktor-rs"
 keywords = ["actor", "persistence", "adaptor", "std", "storage"]
 categories = ["concurrency", "asynchronous"]
-publish = false
 exclude = ["**/*.qnt"]
 
 [lints]

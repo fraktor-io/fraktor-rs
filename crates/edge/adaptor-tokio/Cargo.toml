@@ -12,7 +12,6 @@ readme.workspace = true
 description = "Tokio TCP, TLS, and WebSocket gateway that stands for an edge device as an actor"
 keywords = ["actor", "edge", "gateway", "tokio", "fraktor"]
 categories = ["concurrency", "network-programming", "asynchronous"]
-publish = false
 exclude = ["**/*.qnt"]
 
 [dependencies]
