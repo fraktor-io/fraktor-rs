@@ -38,8 +38,8 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     logging::{
-      marker::LogMarkerAdapter, Error, Info, LogClass, LogLevel, LogMarker, LogPublisher, LoggerInitialized, Mdc,
-      MdcValue, Warning,
+      empty_mdc, marker::LogMarkerAdapter, Error, Info, LogClass, LogLevel, LogMarker, LogPublisher, LoggerInitialized,
+      Mdc, MdcValue, Warning,
     },
     supervision::{ActorError, FailureCause},
     Props, UnhandledMessage,
@@ -209,7 +209,7 @@ fn event_mdc_overrides_source_thread_and_pekko_timestamp() {
 }
 
 /// `Slf4jLogger` logs a missing message of an event with a cause as the
-/// cause's message, and otherwise as `null` (`Slf4jLogger.scala:94-127`).
+/// cause's message, and otherwise as `null` (`Slf4jLogger.scala:94-128`).
 #[test]
 fn a_missing_message_is_logged_as_the_cause_message_or_null() {
   let (mut spec, capture) = start("TracingLoggerMissingMessage");
@@ -237,6 +237,34 @@ fn a_missing_message_is_logged_as_the_cause_message_or_null() {
       Some(Some(String::from("null"))),
       Some(Some(String::new())),
     ]
+  );
+  spec.terminate();
+}
+
+/// A cause named after Pekko's null object, as a warning can carry one.
+#[derive(Debug)]
+struct NoCause;
+
+/// `Slf4jLogger` hands the cause of a warning on as it is, and leaves out
+/// `Error.NoCause` for an error alone (`Slf4jLogger.scala:94-118`).
+#[test]
+fn only_an_error_leaves_out_no_cause() {
+  let (mut spec, capture) = start("TracingLoggerNoCause");
+  let stream = spec.system().event_stream();
+  stream.publish(Warning::with_cause(NoCause, String::from("no-cause-warning"), 0, "x", empty_mdc()));
+  stream.publish(Error::with_cause_name(Error::NO_CAUSE_NAME, String::from("no-cause-error"), 0, "x"));
+  stream.publish(Error::with_cause_name("IllegalStateException", String::from("real-cause-error"), 0, "x"));
+
+  let cause_of = |source: &str| {
+    capture
+      .events(|event: &CapturedEvent| event.field("pekkoSource") == Some(source))
+      .first()
+      .map(|event| event.field("cause").map(String::from))
+  };
+  spec.await_cond(|| cause_of("real-cause-error").is_some(), Duration::from_secs(5));
+  assert_eq!(
+    ["no-cause-warning", "no-cause-error", "real-cause-error"].map(cause_of),
+    [Some(Some(String::from("NoCause"))), Some(None), Some(Some(String::from("IllegalStateException")))]
   );
   spec.terminate();
 }
