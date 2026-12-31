@@ -24,6 +24,7 @@ use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
 use crate::kernel::actor::error::ActorInitializationError;
 use crate::kernel::actor::supervision::{ActorError, ErrorCause, FailureCause, FailureKind};
 use crate::kernel::dispatch::{Failure, InitializationWrapper, RestartCause, SystemMessage};
+use crate::kernel::execution_host::Contained;
 use crate::kernel::executor::FunctionBoundary;
 
 const POST_RESTART: &str = "PostRestartException";
@@ -56,7 +57,7 @@ fn failed_restart(child: &ActorRef, answered: &Failure, value: u32) -> Failure {
   Failure {
     kind: FailureKind::PostRestart,
     cause_name: POST_RESTART,
-    restart_cause: Some(Box::new((child.path(), RestartCause::of(answered)))),
+    restart_cause: Some(Box::new(Contained::new((child.path(), RestartCause::of(answered))))),
     ..thrown(child, value)
   }
 }
@@ -169,7 +170,7 @@ fn an_initialization_failure_without_a_message_reports_no_message_available() {
 fn a_nameless_initialization_failure_keeps_its_kind_as_the_cause_of_a_restart() {
   let child = actor("p/c");
   let nameless = || ActorError::from(ActorInitializationError::from_parts(None, String::from("no actor"), None));
-  let answered = Box::new((child.path(), RestartCause::new(nameless())));
+  let answered = Box::new(Contained::new((child.path(), RestartCause::new(nameless()))));
   let failed = Failure {
     kind: FailureKind::PostRestart,
     cause_name: POST_RESTART,

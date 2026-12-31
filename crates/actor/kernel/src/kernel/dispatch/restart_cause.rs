@@ -106,9 +106,11 @@ impl RestartCause {
     self.actor_path.as_deref().map_or(InitializationWrapper::Nameless, CauseOrigin::wrapper)
   }
 
-  /// Takes the next value of the user that the cause holds, its own before the ones of its chain.
-  pub(crate) fn take_cause(&mut self) -> Option<ErrorCause> {
-    self.cause_payload.take().or_else(|| self.message.take_cause())
+  /// Returns the values that the cause keeps alive, its own before the ones of its chain.
+  pub(crate) fn values(&self) -> Vec<&ErrorCause> {
+    let mut values = Vec::from_iter(&self.cause_payload);
+    values.extend(self.message.caused_by().iter().flat_map(Self::values));
+    values
   }
 
   /// Returns the cause of a restart that answers `failure`.
@@ -119,7 +121,7 @@ impl RestartCause {
   /// to this restart stays traceable from the latest cause.
   pub(crate) fn of(failure: &Failure) -> Self {
     let mut caused_by = Vec::new();
-    if let Some((_, original)) = failure.restart_cause.as_deref() {
+    if let Some((_, original)) = failure.failed_restart() {
       caused_by.push(Self {
         cause_name: original.cause_name,
         message: CauseMessage::new(original.message.text().map(String::from)),
@@ -134,7 +136,7 @@ impl RestartCause {
       message: CauseMessage::with_chain(failure.message.clone(), caused_by),
       cause_type: failure.cause_type,
       cause_payload: failure.cause_payload.clone(),
-      actor_path: match failure.restart_cause.as_deref() {
+      actor_path: match failure.failed_restart() {
         | Some((path, _)) => Some(Arc::new(CauseOrigin::new(path.clone(), InitializationWrapper::Creation))),
         | None => failure.initialization_path.clone(),
       },

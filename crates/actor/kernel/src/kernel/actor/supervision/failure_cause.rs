@@ -19,6 +19,7 @@
 use alloc::{string::String, vec::Vec};
 use core::any::{self, Any, TypeId};
 use core::fmt;
+use core::mem;
 
 use fraktor_actor_domain::event::{CauseClass, CausePayload, StackTraceDecision};
 use fraktor_actor_domain::supervision::SupervisionFailureKind;
@@ -27,6 +28,7 @@ use crate::kernel::{
   actor::actor_path::ActorPath,
   actor::error::ActorKilledError,
   actor::supervision::{ActorError, CauseReadBusy, DeathPactError, ErrorCause, FailureKind},
+  execution_host::drop_each,
   routing::AskTimeoutError,
   sync::Arc,
 };
@@ -65,12 +67,24 @@ mod tests;
 /// recursion.
 #[derive(Clone)]
 pub struct FailureCause {
-  chain: Arc<Vec<CauseLink>>,
+  chain: Arc<CauseChain>,
   at: usize,
+}
+
+/// The links of a chain. Each may hold a value of the user, so they are dropped one by one, and the
+/// first panic goes on once the last link is gone (#3907).
+struct CauseChain(Vec<CauseLink>);
+
+impl Drop for CauseChain {
+  fn drop(&mut self) {
+    drop_each(mem::take(&mut self.0));
+  }
 }
 
 /// One cause of a chain: a cause before the last is a failed restart that
 /// wraps the next one as its original cause.
+///
+/// It has a value of its own or a `cause`, and never both.
 #[derive(Clone)]
 pub(crate) struct CauseLink {
   kind: FailureKind,
@@ -150,7 +164,7 @@ impl FailureCause {
   /// wraps the next one as its original cause.
   pub(crate) fn from_chain(chain: Vec<CauseLink>) -> Self {
     assert!(!chain.is_empty(), "a cause chain has at least one link");
-    Self { chain: Arc::new(chain), at: 0 }
+    Self { chain: Arc::new(CauseChain(chain)), at: 0 }
   }
 
   /// Returns every failure that this one keeps alive, each of them with nothing below it.
@@ -173,17 +187,17 @@ impl FailureCause {
 
   /// Returns the failures that share the chain of this one, also the ones before it.
   fn whole_chain(&self) -> impl DoubleEndedIterator<Item = Self> + '_ {
-    (0..self.chain.len()).map(|at| Self { chain: Arc::clone(&self.chain), at })
+    (0..self.chain.0.len()).map(|at| Self { chain: Arc::clone(&self.chain), at })
   }
 
-  /// Takes the links of the chain out, or returns none while a clone still shares them. The value
-  /// of each link may be the user's, whose drop may panic.
-  pub(crate) fn into_links(self) -> Vec<CauseLink> {
-    Arc::into_inner(self.chain).unwrap_or_default()
+  /// Returns the value or the wrapped cause of every link that this cause keeps alive, the ones
+  /// before it in its chain too.
+  pub(crate) fn kept(&self) -> impl Iterator<Item = (Option<&ErrorCause>, Option<&Self>)> {
+    self.chain.0.iter().map(|link| (link.value.as_ref(), link.cause.as_ref()))
   }
 
   fn link(&self) -> &CauseLink {
-    &self.chain[self.at]
+    &self.chain.0[self.at]
   }
 
   /// Returns the class of the failure, as `defaultDecider` tells them apart.
@@ -235,7 +249,7 @@ impl FailureCause {
   /// that failed. It shares the chain this cause belongs to.
   pub fn original_cause(&self) -> Option<FailureCause> {
     let next = self.at + 1;
-    (next < self.chain.len()).then(|| Self { chain: Arc::clone(&self.chain), at: next })
+    (next < self.chain.0.len()).then(|| Self { chain: Arc::clone(&self.chain), at: next })
   }
 
   /// Returns the concrete type name (`core::any::type_name`) recorded on this
@@ -364,7 +378,7 @@ impl fmt::Debug for FailureCause {
       .field("message", &link.message)
       .field("actor_path", &link.actor_path)
       .field("cause", &link.cause)
-      .field("original_causes", &(self.chain.len() - self.at - 1))
+      .field("original_causes", &(self.chain.0.len() - self.at - 1))
       .finish_non_exhaustive()
   }
 }

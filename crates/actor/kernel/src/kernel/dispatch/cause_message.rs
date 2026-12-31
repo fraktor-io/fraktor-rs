@@ -21,7 +21,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use super::RestartCause;
-use crate::kernel::actor::supervision::ErrorCause;
+use crate::kernel::execution_host::KeptValues;
 
 /// The message of a [`RestartCause`], with the chain of causes the
 /// failure it reports wraps.
@@ -38,18 +38,18 @@ pub(crate) struct CauseMessage {
   /// The failure's own message, or `None` when it has none.
   text: Option<String>,
   /// The causes the reported failure wraps, nearest first.
-  caused_by: Vec<RestartCause>,
+  caused_by: KeptValues<RestartCause>,
 }
 
 impl CauseMessage {
   /// Returns a message with no chain.
   pub(crate) fn new(text: Option<String>) -> Self {
-    Self { text, caused_by: Vec::new() }
+    Self { text, caused_by: KeptValues::new(Vec::new()) }
   }
 
   /// Returns a message whose failure wraps `caused_by`, nearest first.
   pub(crate) const fn with_chain(text: Option<String>, caused_by: Vec<RestartCause>) -> Self {
-    Self { text, caused_by }
+    Self { text, caused_by: KeptValues::new(caused_by) }
   }
 
   /// Returns the failure's own message, or `None` when it has none.
@@ -59,12 +59,7 @@ impl CauseMessage {
 
   /// Returns the causes the reported failure wraps, nearest first.
   pub(crate) fn caused_by(&self) -> &[RestartCause] {
-    &self.caused_by
-  }
-
-  /// Takes the next value of the user out of the chain, nearest first.
-  pub(crate) fn take_cause(&mut self) -> Option<ErrorCause> {
-    self.caused_by.iter_mut().find_map(RestartCause::take_cause)
+    self.caused_by.as_slice()
   }
 }
 
@@ -92,8 +87,8 @@ impl fmt::Debug for CauseMessage {
       | Some(text) => write!(f, "{text:?}")?,
       | None => f.write_str("null")?,
     }
-    if !self.caused_by.is_empty() {
-      write!(f, " (caused by {:?})", self.caused_by)?;
+    if !self.caused_by().is_empty() {
+      write!(f, " (caused by {:?})", self.caused_by())?;
     }
     Ok(())
   }
