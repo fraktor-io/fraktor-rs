@@ -23,16 +23,22 @@
 
 extern crate fraktor_actor;
 
-use std::sync::{
-  atomic::{AtomicUsize, Ordering},
-  Arc,
+use std::{
+  error::Error,
+  fmt,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+  },
+  time::Duration,
 };
 
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CancellationStrategy, InHandler, OutHandler, StageContext, StageLogic},
 };
 
 const IN: InletId = InletId::new(0);
@@ -384,6 +390,144 @@ fn a_panic_in_drop_keeps_nothing_in_a_finished_graph<const N: usize>() {
 fn a_panic_in_the_drop_of_an_element_keeps_nothing_in_a_finished_graph() {
   a_panic_in_drop_keeps_nothing_in_a_finished_graph::<0>();
   a_panic_in_drop_keeps_nothing_in_a_finished_graph::<LARGE>();
+}
+
+/// A source whose outlet has no demand, and which emits four elements in two emissions.
+fn emitting(drops: &Arc<AtomicUsize>, emit: impl FnOnce(&mut StageContext<'_>, [Element<0>; 5])) -> Line {
+  let mut line = Line::new(|_| Ok(()));
+  line.drops = drops.clone();
+  line.push::<0>(false);
+  let elements = [(); 5].map(|()| Element { drops: drops.clone(), panics: true, _bytes: [] });
+  line.source(|cx| emit(cx, elements));
+  assert_eq!(line.drops(), 0);
+  line
+}
+
+fn emit_all(cx: &mut StageContext<'_>, [first, second, third, fourth, held]: [Element<0>; 5]) {
+  cx.emit_multiple(OUT, [first, second]).expect("suspended");
+  let and_then = move |_: &mut StageContext<'_>| {
+    drop(held);
+    Ok(())
+  };
+  cx.emit_multiple_and_then(OUT, [third, fourth], and_then).expect("suspended");
+}
+
+/// The emissions that wait, and what follows them, go one by one, so that two panics never meet (#3885).
+#[test]
+fn every_suspended_emission_goes_when_every_destructor_panics() {
+  let ends: [fn(&mut Line); 3] = [
+    |line| line.graph.finish(),
+    |line| {
+      line.graph.invoke_stage_callback(SOURCE, |cx| {
+        cx.abort_emitting(OUT);
+        Ok(())
+      });
+      assert!(line.graph.port_state(0).out_closed, "the panic failed the stage");
+    },
+    |line| {
+      line.graph.invoke_stage_callback(SOURCE, |cx| {
+        cx.fail(OUT, failure());
+        Ok(())
+      });
+    },
+  ];
+  for end in ends {
+    let drops = Arc::default();
+    let mut line = emitting(&drops, emit_all);
+    end(&mut line);
+    line.graph.finish();
+    // The first element is in the connection, without a panic.
+    assert_eq!(line.drops(), 1 + 5);
+  }
+}
+
+/// `readN` holds the elements that it has read and two functions of the user (#3885).
+#[test]
+fn everything_in_a_reading_goes_when_every_destructor_panics() {
+  let ends: [fn(&mut Line); 2] = [|line| line.graph.finish(), |line| line.source(|cx| cx.fail(OUT, failure()))];
+  for end in ends {
+    let mut line = Line::new(|_| Ok(()));
+    let [and_then, on_close] = [(); 2].map(|()| Element::<0> { drops: line.drops.clone(), panics: true, _bytes: [] });
+    line.sink(|cx| {
+      let goes_on = move |_: &mut StageContext<'_>, _: Vec<Element<0>>| {
+        drop(and_then);
+        Ok(())
+      };
+      let closes = move |_: &mut StageContext<'_>, _: Vec<Element<0>>| {
+        drop(on_close);
+        Ok(())
+      };
+      cx.read_n(IN, 3, goes_on, closes).expect("a reading");
+    });
+    for _ in 0..2 {
+      line.push::<0>(true);
+      line.settle();
+    }
+    assert_eq!(line.drops(), 0);
+    end(&mut line);
+    line.settle();
+    line.graph.finish();
+    assert_eq!(line.drops(), 4, "two elements and two functions");
+  }
+}
+
+/// An error of the user with a destructor that panics.
+#[derive(Debug)]
+struct Stubborn(Arc<AtomicUsize>);
+
+impl fmt::Display for Stubborn {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("stubborn")
+  }
+}
+
+impl Error for Stubborn {}
+
+impl Drop for Stubborn {
+  fn drop(&mut self) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    panic!("the error does not want to go");
+  }
+}
+
+/// The causes of delayed cancellations, a failure of `postStop` and the handlers of two stages (#3885).
+#[test]
+fn every_error_and_handler_goes_when_every_destructor_panics() {
+  struct Holding(#[expect(dead_code, reason = "only its destructor matters")] Stubborn);
+  impl InHandler for Holding {
+    fn on_push(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+      Ok(())
+    }
+  }
+  let drops: Arc<AtomicUsize> = Arc::default();
+  let stubborn = || Stubborn(drops.clone());
+  let mut source = StageLogic::new(vec![], vec![0, 1]);
+  source.set_out_handler(0, Box::new(Silent));
+  source.set_out_handler(1, Box::new(Silent));
+  let failed = StreamError::from_error(stubborn());
+  source.set_post_stop_fallible(move || Err(failed));
+  let mut sink = StageLogic::new(vec![0, 1], vec![]);
+  sink.set_in_handler(0, Box::new(Holding(stubborn())));
+  sink.set_in_handler(1, Box::new(Holding(stubborn())));
+  let delayed = CancellationStrategy::after_delay(Duration::from_secs(1), CancellationStrategy::CompleteStage);
+  sink.set_attributes(&Attributes::cancellation_strategy(delayed));
+  let connections = [0, 1].map(|port| Connection::new(Some((SOURCE, port)), Some((SINK, port))));
+  let mut graph = GraphInterpreter::new(vec![source, sink], connections.into());
+  graph.init();
+  let causes = [(); 2].map(|()| StreamError::from_error(stubborn()));
+  let cancel = |cx: &mut StageContext<'_>| {
+    for (port, cause) in causes.into_iter().enumerate() {
+      cx.cancel(InletId::new(port), Some(cause));
+    }
+  };
+  graph.with_stage_context(SINK, cancel).expect("the sink runs");
+  assert_eq!(drops.load(Ordering::SeqCst), 0);
+  graph.finish();
+  assert_eq!(drops.load(Ordering::SeqCst), 5, "one failure, two handlers and two causes");
+  for stage in [SOURCE, SINK] {
+    assert_eq!(graph.stage(stage).post_stop_count(), 1);
+    assert!(graph.stage(stage).post_stop_error_seen());
+  }
 }
 
 #[test]

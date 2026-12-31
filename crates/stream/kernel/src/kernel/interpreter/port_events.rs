@@ -166,7 +166,11 @@ impl GraphInterpreter {
         });
       } else {
         self.run_in_handler(stage_id, in_idx, |mut handler, cx| {
-          drop(cx.reading_mut(InletId::new(in_idx)).take());
+          let mut dropped = Ok(());
+          if let Some(reading) = cx.reading_mut(InletId::new(in_idx)).take() {
+            reading.release(&mut dropped);
+          }
+          StreamError::raise(dropped);
           handler.on_upstream_failure(cx, error)
         });
       }

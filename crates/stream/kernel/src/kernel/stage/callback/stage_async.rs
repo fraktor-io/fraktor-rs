@@ -112,7 +112,9 @@ impl StageAsync {
     let shared = Arc::new(CallbackShared::new(handler));
     let callback = AsyncCallback::new(&shared);
     if self.closed {
-      StopLeftovers::release(vec![shared.close_intake()], || {});
+      let mut dropped = Ok(());
+      StopLeftovers::release(vec![shared.close_intake()], &mut dropped, |_| {});
+      StreamError::raise(dropped);
     } else if let Some(binding) = &self.binding {
       shared.start(binding);
     }
@@ -136,8 +138,8 @@ impl StageAsync {
 
   /// Stops every callback and releases them (`afterPostStop`, `GraphStage.scala:1654-1667`): the
   /// intake of every callback closes before any feedback fails, any held value drops or any
-  /// waiter is notified.
-  pub(crate) fn close(&mut self) {
+  /// waiter is notified. `outcome` keeps the first panic of a destructor.
+  pub(crate) fn close(&mut self, outcome: &mut Result<(), StreamError>) {
     if self.closed {
       return;
     }
@@ -148,17 +150,19 @@ impl StageAsync {
     };
     let leftovers: Vec<StopLeftovers> = rare.lifecycles().map(AsyncCallbackLifecycle::close).collect();
     let released = mem::take(&mut rare.callbacks);
-    StopLeftovers::release(leftovers, || {
+    StopLeftovers::release(leftovers, outcome, |outcome| {
       for (supervisor, function_ref) in mem::take(&mut rare.owned_refs) {
-        supervisor.remove_function_ref(&function_ref);
+        StreamError::release(outcome, || supervisor.remove_function_ref(&function_ref));
       }
-      mem::take(&mut rare.owned_actors).iter().for_each(Self::poison);
+      for actor in mem::take(&mut rare.owned_actors) {
+        StreamError::release(outcome, || Self::poison(&actor));
+      }
       if let Some(actor) = &mut rare.stage_actor {
-        actor.stop();
+        actor.stop(outcome);
       }
-      drop(released);
+      StreamError::release_each(outcome, released);
     });
-    self.clean_up_substreams(None);
+    self.clean_up_substreams(None, outcome);
   }
 
   /// Creates a substream port with `port` from the callback that runs `handler`, and keeps both
@@ -189,27 +193,32 @@ impl StageAsync {
     };
     let (closed, open) = mem::take(&mut rare.substreams).into_iter().partition(|(port, _)| port.is_closed());
     rare.substreams = open;
-    Self::release_substreams(closed);
+    let mut dropped = Ok(());
+    Self::release_substreams(closed, &mut dropped);
+    StreamError::raise(dropped);
   }
 
-  fn release_substreams(ports: Vec<(Box<dyn SubstreamPort>, Box<dyn AsyncCallbackLifecycle>)>) {
+  fn release_substreams(
+    ports: Vec<(Box<dyn SubstreamPort>, Box<dyn AsyncCallbackLifecycle>)>,
+    outcome: &mut Result<(), StreamError>,
+  ) {
     let leftovers = ports.iter().map(|(_, callback)| callback.close()).collect();
-    StopLeftovers::release(leftovers, || drop(ports));
+    StopLeftovers::release(leftovers, outcome, |outcome| StreamError::release_each(outcome, ports));
   }
 
   /// Closes every open substream port, failing it with `failure` if any
-  /// (`cleanUpSubstreams`, `GraphStage.scala:977-999,1666`).
-  pub(crate) fn clean_up_substreams(&mut self, failure: Option<&StreamError>) {
+  /// (`cleanUpSubstreams`, `GraphStage.scala:977-999,1666`). `outcome` keeps the first panic.
+  pub(crate) fn clean_up_substreams(&mut self, failure: Option<&StreamError>, outcome: &mut Result<(), StreamError>) {
     let Some(rare) = &mut self.rare else {
       return;
     };
     let ports = mem::take(&mut rare.substreams);
     for (port, _) in &ports {
       if !port.is_closed() {
-        port.close_with_stage(failure);
+        StreamError::release(outcome, || port.close_with_stage(failure));
       }
     }
-    Self::release_substreams(ports);
+    Self::release_substreams(ports, outcome);
   }
 
   /// Keeps a function reference the stage registered itself, removed when the stage stops
@@ -279,17 +288,22 @@ impl StageAsync {
       StageActor::lazy(&supervisor, &name, binding, receive)?
     };
     let reference = actor.actor_ref();
+    let mut stopped = Ok(());
     if self.closed {
-      actor.stop();
+      actor.stop(&mut stopped);
     }
     self.rare_mut().stage_actor = Some(actor);
+    StreamError::raise(stopped);
     Ok(reference)
   }
 }
 
 impl Drop for StageAsync {
   /// A stage dropped without stopping (its interpreter was dropped) still stops its callbacks.
+  /// A panic of a destructor ends here, because a sibling of this stage may be unwinding already.
   fn drop(&mut self) {
-    self.close();
+    let mut outcome = Ok(());
+    self.close(&mut outcome);
+    StreamError::run_cleanup(move || outcome);
   }
 }

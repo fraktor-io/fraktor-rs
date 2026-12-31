@@ -166,7 +166,12 @@ impl<T: Send + 'static> CallbackShared<T> {
       (mem::take(&mut state.before_start), mem::take(&mut state.in_progress), state.binding.take())
     });
     let handler = self.handler.with(Option::take);
-    StopLeftovers::new(waiting.into_values().collect(), Box::new((early, handler, binding)))
+    let release = move |outcome: &mut Result<(), StreamError>| {
+      StreamError::release_each(outcome, early);
+      StreamError::release_each(outcome, handler);
+      drop(binding);
+    };
+    StopLeftovers::new(waiting.into_values().collect(), Box::new(release))
   }
 
   /// Runs the handler on `event` in the stage (`runAsyncInput`): the feedback succeeds when the

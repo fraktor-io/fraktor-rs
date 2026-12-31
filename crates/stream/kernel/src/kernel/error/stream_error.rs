@@ -141,10 +141,31 @@ impl StreamError {
   /// Runs `release` once and keeps its panic in `outcome`, unless an earlier step of the same release failed.
   ///
   /// A destructor of the user may panic. When each value is dropped in a call of its own, such a panic does not
-  /// keep the other values.
+  /// keep the other values, and no second one aborts the process while the first unwinds.
   pub(crate) fn release(outcome: &mut Result<(), Self>, release: impl FnOnce()) {
-    if let (Err(panic), Ok(())) = (Self::catching(release), &outcome) {
-      *outcome = Err(panic);
+    Self::keep_first(outcome, Self::catching(release));
+  }
+
+  /// Drops each of `values` in a [`release`](Self::release) of its own.
+  pub(crate) fn release_each<T>(outcome: &mut Result<(), Self>, values: impl IntoIterator<Item = T>) {
+    for value in values {
+      Self::release(outcome, || drop(value));
+    }
+  }
+
+  /// Stores the failure of `next` in `outcome`, or discards it if `outcome` is a failure already.
+  pub(crate) fn keep_first(outcome: &mut Result<(), Self>, next: Result<(), Self>) {
+    match next {
+      | Err(later) if outcome.is_err() => Self::run_cleanup(move || later),
+      | Err(first) => *outcome = Err(first),
+      | Ok(()) => {},
+    }
+  }
+
+  /// Goes on with the panic that a release inside a handler kept in `outcome`, once everything is released.
+  pub(crate) fn raise(outcome: Result<(), Self>) {
+    if let Err(panic) = outcome {
+      execution_host().resume(Box::new(panic));
     }
   }
 

@@ -20,9 +20,14 @@ extern crate fraktor_actor;
 
 use std::{
   boxed::Box,
+  error::Error,
+  fmt,
   panic::{catch_unwind, AssertUnwindSafe},
   prelude::v1::*,
-  sync::Arc,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+  },
   vec,
 };
 
@@ -30,6 +35,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 
 use super::{Connection, ElementPayload, TypedCell};
 use crate::kernel::{
+  error::StreamError,
   interpreter::{ElementBatch, GraphInterpreter},
   shape::{InletId, OutletId},
   stage::{SharedSourceMessage, StageContext, StageLogic},
@@ -191,7 +197,7 @@ fn a_cleared_connection_keeps_no_cell() {
   delivered.put(1_u32);
   delivered.deliver_slot();
   for mut connection in [spare, pending, delivered] {
-    connection.clear_all();
+    connection.clear_all().expect("no destructor panics");
     assert!(!connection.has_any_payload() && connection.spare.is_none());
   }
 }
@@ -218,6 +224,43 @@ fn a_connection_works_after_a_panic_in_the_drop_of_an_element() {
   connection.put(5_u32);
   connection.deliver_slot();
   assert_eq!(connection.take::<u32>(), Some(5));
+}
+
+/// Counts itself and panics when it is dropped, also while another panic unwinds.
+#[derive(Debug)]
+struct Bomb(Arc<AtomicUsize>);
+
+impl Drop for Bomb {
+  fn drop(&mut self) {
+    let earlier = self.0.fetch_add(1, Ordering::SeqCst);
+    assert_eq!(earlier, usize::MAX, "bomb {earlier}");
+  }
+}
+
+impl fmt::Display for Bomb {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("bomb")
+  }
+}
+
+impl Error for Bomb {}
+
+/// Everything of the user in a connection goes, and no two destructors panic at once (#3885).
+#[test]
+fn a_cleared_connection_keeps_nothing_when_every_destructor_panics() {
+  let drops = Arc::new(AtomicUsize::new(0));
+  let mut connection = connection();
+  connection.put(Bomb(drops.clone()));
+  connection.deliver_slot();
+  connection.set_slot(Some(Box::new(Bomb(drops.clone()))));
+  connection.set_failure(Some(StreamError::from_error(Bomb(drops.clone()))));
+  connection.set_cancel_cause(Some(StreamError::from_error(Bomb(drops.clone()))));
+  let first = connection.clear_all().expect_err("every destructor panics");
+  assert!(first.to_string().contains("bomb 0"), "the first panic is reported: {first}");
+  assert_eq!(drops.load(Ordering::SeqCst), 4);
+  assert!(!connection.has_any_payload() && connection.spare.is_none());
+  assert!(connection.take_failure().is_none() && connection.take_cancel_cause().is_none());
+  assert_eq!((connection.in_owner(), connection.out_owner()), (None, None));
 }
 
 /// Runs `act` in a sink that has just got what `push` pushed.

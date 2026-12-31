@@ -385,7 +385,9 @@ impl<'a> StageContext<'a> {
   /// Queues `emission` until `outlet` is pulled; a closed outlet drops it (`setOrAddEmitting`).
   fn suspend(&mut self, outlet: OutletId, emission: Emission) {
     if self.is_closed_out(outlet) {
-      return;
+      let mut dropped = Ok(());
+      emission.release(&mut dropped);
+      return StreamError::raise(dropped);
     }
     let idx = outlet.index();
     self.emissions[idx].set_or_add(emission);
@@ -467,8 +469,10 @@ impl<'a> StageContext<'a> {
   /// Aborts any pending suspended emissions on `outlet` (`GraphStage.scala:1266-1270`).
   pub fn abort_emitting(&mut self, outlet: OutletId) {
     let idx = outlet.index();
-    self.emissions[idx].clear();
+    let mut dropped = Ok(());
+    self.emissions[idx].clear(&mut dropped);
     self.note_emitting(idx);
+    StreamError::raise(dropped);
   }
 
   /// The reading that has taken the place of the handler of `inlet`, if any.
@@ -536,7 +540,8 @@ impl<'a> StageContext<'a> {
   /// (`GraphInterpreter.scala:900-917`).
   pub fn fail(&mut self, outlet: OutletId, error: StreamError) {
     let idx = outlet.index();
-    self.emissions[idx].clear();
+    let mut dropped = Ok(());
+    self.emissions[idx].clear(&mut dropped);
     self.emitting[idx] = self.emitting[idx].on_fail_stage();
     let conn_id = self.out_connections[idx];
     let chase_state = self.connections[conn_id].port_chase_state();
@@ -560,6 +565,7 @@ impl<'a> StageContext<'a> {
     if tr.closed_port {
       self.record_closed_port();
     }
+    StreamError::raise(dropped);
   }
 
   /// Cancels `inlet` with optional `cause` (`None` means `NoMoreElementsNeeded`).
@@ -677,8 +683,10 @@ impl<'a> StageContext<'a> {
         | None => self.complete(OutletId::new(index)),
       }
     }
-    self.async_parts.clean_up_substreams(failure.as_ref());
+    let mut dropped = Ok(());
+    self.async_parts.clean_up_substreams(failure.as_ref(), &mut dropped);
     self.set_keep_going(false);
+    StreamError::raise(dropped);
   }
 
   /// Creates a substream port of this stage with `port` from the callback that runs `handler`. The

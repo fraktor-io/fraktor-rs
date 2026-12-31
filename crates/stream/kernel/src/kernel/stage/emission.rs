@@ -47,4 +47,16 @@ impl Emission {
   pub(crate) fn single(element: Element) -> Self {
     Self::Elements { next: element, rest: None, and_then: None }
   }
+
+  /// Drops what will not be pushed any more, each value in a step of its own.
+  pub(crate) fn release(self, outcome: &mut Result<(), StreamError>) {
+    let (next, rest, and_then) = match self {
+      | Self::Elements { next, rest, and_then } => (Some(next), rest, and_then),
+      | Self::Advancing { elements, and_then } => (None, Some(elements), Some(and_then)),
+      | Self::Completion => return,
+    };
+    StreamError::release_each(outcome, next);
+    StreamError::release_each(outcome, rest);
+    StreamError::release_each(outcome, and_then);
+  }
 }

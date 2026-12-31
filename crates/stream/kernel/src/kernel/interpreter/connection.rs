@@ -287,17 +287,22 @@ impl Connection {
   }
 
   /// Releases all owner, slot, queue, and chase state (`GraphInterpreter.scala:398-409`).
-  pub fn clear_all(&mut self) {
+  ///
+  /// # Errors
+  /// Returns the first panic of a destructor. Nothing stays in the connection all the same.
+  pub fn clear_all(&mut self) -> Result<(), StreamError> {
     self.in_owner = None;
     self.out_owner = None;
     self.queued = false;
     self.chased_push = false;
     self.chased_pull = false;
     self.spare = None;
-    self.failure = None;
-    self.cancel_cause = None;
-    self.discard_pending();
-    self.clear_delivered_slot();
+    let mut outcome = Ok(());
+    StreamError::release(&mut outcome, || self.discard_pending());
+    StreamError::release(&mut outcome, || self.clear_delivered_slot());
+    StreamError::release_each(&mut outcome, self.failure.take());
+    StreamError::release_each(&mut outcome, self.cancel_cause.take());
+    outcome
   }
 
   const fn has_owner(&self) -> bool {
