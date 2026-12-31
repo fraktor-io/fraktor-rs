@@ -14,13 +14,20 @@ set of test kit conditions:
 | typed `errorTakesRealCauseMessage`                 | `typed_error_takes_real_cause_message`    |
 | typed `warningTakesAnyCauseMessage`                | `typed_warning_takes_any_cause_message`   |
 | typed `infoAndDebugFormatNull`                     | `typed_info_and_debug_format_null`        |
+| typed `thrown`                                     | `has_throwable_refines`, `every_event_has_an_input` |
 | typed `throwableKeepsTheCauseMessage`              | `typed_throwable_keeps_the_cause_message` |
 | typed `onlyAnErrorHidesNoCause`                    | `typed_only_an_error_hides_no_cause`      |
 | typed `noThrowableWithoutCause`                    | `typed_no_throwable_without_cause`, `typed_info_and_debug_have_no_throwable` |
 | typed `textAndPatternReadMissingAsEmpty`           | `typed_text_and_pattern_read_missing_as_empty` |
 
-The Rust code is checked against the same models step by step by the replays the Spec names.
+`ThrowableDecision::has_throwable` of `fraktor-actor-domain`, which `LoggingEvent::from_log_event`
+calls, is extracted from Rust. `has_throwable_refines` proves that it is the model's `thrown` for every
+kind of event, every cause, and every text, and `every_event_has_an_input` that these inputs stand for
+every event of the model. So the theorems about `Typed.thrown` hold for the extracted function.
+
+The rest of the Rust code is checked against the same models step by step by the replays the Spec names.
 -/
+import Slf4jMessage.Funs
 import Slf4jMessage.Spec
 
 namespace Slf4jMessage.Proofs
@@ -114,5 +121,49 @@ theorem typed_text_and_pattern_read_missing_as_empty (event : Event) (kit : Type
   intro h
   rw [h]
   exact missing_reads_as_empty kit
+
+section Extracted
+
+open Aeneas Aeneas.Std Result
+open fraktor_actor_domain.event.log_event_kind fraktor_actor_domain.event.logged_cause
+open fraktor_actor_domain.event.throwable_decision
+
+/-- The level that a kind of log event stands for. -/
+def levelOf : LogEventKind → Level
+  | .Error => .error
+  | .Warning => .warning
+  | .Info => .info
+  | .Debug => .debug
+
+/-- The cause that a logged cause stands for. -/
+def causeOf : LoggedCause → Cause
+  | .Absent => .absent
+  | .NoCause => .noCause
+  | .Real => .real
+
+/-- The extracted decision never fails, and an event that keeps its cause exactly when the decision says
+so has the throwable of the model. -/
+theorem has_throwable_refines (kind : LogEventKind) (cause : LoggedCause) (message causeMessage : Text) :
+    ThrowableDecision.has_throwable kind cause
+      ⦃ kept => (if kept then some causeMessage else none) =
+        Typed.thrown ⟨levelOf kind, message, causeOf cause, causeMessage⟩ ⦄ := by
+  cases kind <;> cases cause <;>
+    simp [ThrowableDecision.has_throwable, Typed.thrown, levelOf, causeOf]
+
+/-- No event of the model is out of reach of `has_throwable_refines`. -/
+theorem every_event_has_an_input (event : Event) :
+    ∃ kind cause, event = ⟨levelOf kind, event.message, causeOf cause, event.causeMessage⟩ := by
+  obtain ⟨level, message, cause, causeMessage⟩ := event
+  have hLevel : ∃ kind, levelOf kind = level := by
+    cases level
+    exacts [⟨.Error, rfl⟩, ⟨.Warning, rfl⟩, ⟨.Info, rfl⟩, ⟨.Debug, rfl⟩]
+  have hCause : ∃ logged, causeOf logged = cause := by
+    cases cause
+    exacts [⟨.Absent, rfl⟩, ⟨.NoCause, rfl⟩, ⟨.Real, rfl⟩]
+  obtain ⟨kind, rfl⟩ := hLevel
+  obtain ⟨logged, rfl⟩ := hCause
+  exact ⟨kind, logged, rfl⟩
+
+end Extracted
 
 end Slf4jMessage.Proofs

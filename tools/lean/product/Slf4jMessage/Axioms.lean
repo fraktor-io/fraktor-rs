@@ -12,5 +12,7 @@ import Slf4jMessage.Proofs
 #print axioms Slf4jMessage.Proofs.typed_only_an_error_hides_no_cause
 #print axioms Slf4jMessage.Proofs.typed_no_throwable_without_cause
 #print axioms Slf4jMessage.Proofs.typed_info_and_debug_have_no_throwable
+#print axioms Slf4jMessage.Proofs.has_throwable_refines
+#print axioms Slf4jMessage.Proofs.every_event_has_an_input
 #print axioms Slf4jMessage.Proofs.missing_reads_as_empty
 #print axioms Slf4jMessage.Proofs.typed_text_and_pattern_read_missing_as_empty
