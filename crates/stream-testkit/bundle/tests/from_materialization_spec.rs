@@ -19,14 +19,15 @@
 //! `Source.empty` is an empty `Source::from_vec`. `Sink.head` and `Sink.fold` are built from their
 //! stages as `Sink.scala` builds them, because the DSL has no function for them.
 //!
-//! A function that throws in `mapMaterializedValue` panics here. The stream error keeps the message
-//! of the panic, so these cases compare the message of the cause, not its identity.
+//! A function that throws in `mapMaterializedValue` panics here with its error as the payload. A Scala
+//! `Future` boxes a `java.lang.Error`, so the original compares `getCause`; a `StreamError` is not boxed.
 
 extern crate fraktor_actor;
 
 use std::{
   any::Any,
   marker::PhantomData,
+  panic::panic_any,
   thread::sleep,
   time::{Duration, Instant},
 };
@@ -254,19 +255,28 @@ fn source_from_materializer_handles_a_factory_failure() {
 /// `FromMaterializationSpec.scala:115-124`.
 #[test]
 fn source_from_materializer_handles_a_materialization_failure() {
-  let source = Source::from_materializer(|_, _| Ok(empty().map_materialized_value(|_| -> NotUsed { panic!("boom") })));
+  let error = boom();
+  let thrown = error.clone();
+  let source = Source::from_materializer(move |_, _| {
+    let thrown = thrown.clone();
+    Ok(empty().map_materialized_value(move |_| -> NotUsed { panic_any(thrown.clone()) }))
+  });
   let (materialized, completion) = failures_of(source);
-  assert_eq!((materialized.to_string(), completion.to_string()), ("boom".into(), "boom".into()));
+  assert!(materialized.same_instance(&error), "{materialized}");
+  assert!(completion.same_instance(&error), "{completion}");
 }
 
 /// `SetupStage.scala:108`: a failure of the created source reaches downstream.
 #[test]
 fn source_from_materializer_propagates_a_failure_of_the_created_source() {
   let mat = StreamSystem::start();
-  let source = Source::<i32>::from_materializer(|_, _| Ok(Source::failed(StreamError::from_message("inner-boom"))));
+  let error = StreamError::from_message("inner-boom");
+  let raised = error.clone();
+  let source = Source::<i32>::from_materializer(move |_, _| Ok(Source::failed(raised.clone())));
   let probe = source.run_with(&TestSink::probe(), &mat).expect("the stream runs");
   probe.expect_subscription();
-  assert_eq!(probe.expect_error().to_string(), "inner-boom");
+  let failure = probe.expect_error();
+  assert!(failure.same_instance(&error), "{failure}");
 }
 
 /// `FromMaterializationSpec.scala:130-136`.
@@ -346,11 +356,15 @@ fn flow_from_materializer_handles_a_factory_failure() {
 /// `FromMaterializationSpec.scala:215-224`.
 #[test]
 fn flow_from_materializer_handles_a_materialization_failure() {
-  let flow = Flow::from_materializer(|_, _| {
-    Ok(Flow::from_function(|x: i32| x).map_materialized_value(|_| -> NotUsed { panic!("boom") }))
+  let error = boom();
+  let thrown = error.clone();
+  let flow = Flow::from_materializer(move |_, _| {
+    let thrown = thrown.clone();
+    Ok(Flow::from_function(|x: i32| x).map_materialized_value(move |_| -> NotUsed { panic_any(thrown.clone()) }))
   });
   let (materialized, completion) = failures_of(empty().via_mat(flow, Keep::right));
-  assert_eq!((materialized.to_string(), completion.to_string()), ("boom".into(), "boom".into()));
+  assert!(materialized.same_instance(&error), "{materialized}");
+  assert!(completion.same_instance(&error), "{completion}");
 }
 
 /// `SetupStage.scala:63-67`: the elements of the outer stream pass through the created flow.
@@ -441,11 +455,39 @@ fn sink_from_materializer_handles_a_factory_failure() {
 #[test]
 fn sink_from_materializer_handles_a_materialization_failure() {
   let mat = StreamSystem::start();
-  let sink = Sink::<i32, _>::from_materializer(|_, _| {
-    Ok(Sink::ignore().map_materialized_value(|_| -> NotUsed { panic!("boom") }))
+  let error = boom();
+  let thrown = error.clone();
+  let sink = Sink::<i32, _>::from_materializer(move |_, _| {
+    let thrown = thrown.clone();
+    Ok(Sink::ignore().map_materialized_value(move |_| -> NotUsed { panic_any(thrown.clone()) }))
   });
   let value = empty().run_with(&sink, &mat).expect("the stream runs");
-  assert_eq!(await_value(&value).expect_err("no sink was materialized").to_string(), "boom");
+  let failure = await_value(&value).expect_err("no sink was materialized");
+  assert!(failure.same_instance(&error), "{failure}");
+}
+
+/// `SetupStage.scala:71-85,115-126`: the `try` covers a factory that throws in place of returning its error.
+#[test]
+fn from_materializer_hands_on_the_error_that_a_factory_throws() {
+  let error = boom();
+  let thrown = error.clone();
+  let source = Source::<i32>::from_materializer(move |_, _| panic_any(thrown.clone()));
+  let (materialized, completion) = failures_of(source);
+  assert!(materialized.same_instance(&error), "source: {materialized}");
+  assert!(completion.same_instance(&error), "source: {completion}");
+
+  let thrown = error.clone();
+  let flow = Flow::<i32, i32, NotUsed>::from_materializer(move |_, _| panic_any(thrown.clone()));
+  let (materialized, completion) = failures_of(empty().via_mat(flow, Keep::right));
+  assert!(materialized.same_instance(&error), "flow: {materialized}");
+  assert!(completion.same_instance(&error), "flow: {completion}");
+
+  let mat = StreamSystem::start();
+  let thrown = error.clone();
+  let sink = Sink::<i32, NotUsed>::from_materializer(move |_, _| panic_any(thrown.clone()));
+  let value = empty().run_with(&sink, &mat).expect("the stream runs");
+  let failure = await_value(&value).expect_err("no sink was created");
+  assert!(failure.same_instance(&error), "sink: {failure}");
 }
 
 /// `Sink.scala:167`: the elements of the outer stream reach the created sink.

@@ -36062,7 +36062,7 @@ nodes:
   status: green
   triage:
     kind: ported
-    reason: "All 27 cases (FromMaterializationSpec.scala:28-318) run on a real materializer. Source and Flow.fromMaterializer run the setup stages (SetupStage.scala:34-128), and Sink.fromMaterializer is Flow.fromMaterializer into Sink.head (Sink.scala:167-174). In the cases of a materialization failure (:115-124, :215-224, :311-318) the function panics, and the stream error keeps its message."
+    reason: "All 27 cases (FromMaterializationSpec.scala:28-318) run on a real materializer. Source and Flow.fromMaterializer run the setup stages (SetupStage.scala:34-128), and Sink.fromMaterializer is Flow.fromMaterializer into Sink.head (Sink.scala:167-174). In the cases of a materialization failure (:115-124, :215-224, :311-318) the function panics with a StreamError, and the materialized value and the stream get that very instance (#3865)."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -36087,6 +36087,9 @@ nodes:
     - test: sink_from_materializer_attaches_the_created_sink_and_propagates_its_value
       kind: auxiliary
       reason: "#2789: Sink.scala:167-174: elements reach the created sink; the original cases use an empty source."
+    - test: from_materializer_hands_on_the_error_that_a_factory_throws
+      kind: auxiliary
+      reason: "#3865: SetupStage.scala:71-85,115-126: a factory that throws; the ported factory cases return the error as Err."
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
