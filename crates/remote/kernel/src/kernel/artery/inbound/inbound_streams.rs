@@ -92,6 +92,16 @@ pub struct InboundStreams<M> {
   has_large_stream: bool,
 }
 
+impl<M> InboundStreams<M> {
+  /// Ends the streams and every connection in order (`inboundKillSwitch.shutdown()`,
+  /// `ArteryTcpTransport.scala:501`).
+  pub fn shut_down(&self) {
+    if let Some(run) = self.run.with(|run| run.clone()) {
+      run.kill_switch.shutdown();
+    }
+  }
+}
+
 impl<M: Send + 'static> InboundStreams<M> {
   /// The streams of the transport with `settings`. They take connections after [`run`](Self::run).
   ///
@@ -170,14 +180,6 @@ impl<M: Send + 'static> InboundStreams<M> {
     let mut builder = GraphDsl::new();
     let closed = joined.add_to(&mut builder).and_then(|((), handle)| builder.build(handle));
     RunnableGraph::from_graph(closed.map_err(wiring)?).run(&self.materializer)
-  }
-
-  /// Ends the streams and every connection in order (`inboundKillSwitch.shutdown()`,
-  /// `ArteryTcpTransport.scala:501`).
-  pub fn shut_down(&self) {
-    if let Some(run) = self.run.with(|run| run.clone()) {
-      run.kill_switch.shutdown();
-    }
   }
 
   /// Waits for the end of the streams that run, whether they fail or not
