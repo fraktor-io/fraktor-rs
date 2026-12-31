@@ -631,9 +631,10 @@ impl ActorRef {
     }
   }
 
-  /// Gives what came to `mailbox` while this actor was being started its run. Pekko's
-  /// `replaceWith` sends each of it to the cell, which catches what goes wrong
-  /// (`RepointableActorRef.scala:224-250`, `actor/dungeon/Dispatch.scala:136-179`).
+  /// Asks for the run that one send left to the start of this actor. Pekko's `replaceWith`
+  /// hands each message that waited to the cell, which catches what goes wrong with it, so
+  /// the next message asks again (`RepointableActorRef.scala:224-250`,
+  /// `actor/dungeon/Dispatch.scala:136-179`).
   pub(crate) fn hand_on_waiting(&self, mailbox: &Arc<Mailbox<ActorCell>>) {
     self.catch_send(mailbox, || self.report_refusal(Mailbox::schedule(mailbox), mailbox));
   }

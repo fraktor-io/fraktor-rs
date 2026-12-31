@@ -95,7 +95,12 @@ struct Rejecting {
   reject: Arc<AtomicBool>,
   /// How many tasks it still takes before it rejects.
   accepts: Arc<AtomicUsize>,
+  /// Runs once behind the first task it takes, which has ended by then, and before the
+  /// dispatcher hears that it was taken.
+  behind_first: Arc<Mutex<Option<Hook>>>,
 }
+
+type Hook = Box<dyn FnOnce() + Send>;
 
 impl Rejecting {
   fn set(&self, reject: bool) {
@@ -125,7 +130,12 @@ impl DispatcherExecutor for RejectingExecutor {
     if self.switch.rejects_next() {
       return Err(RejectedExecution::new(task).into());
     }
-    self.underlying.execute(task)
+    let Some(behind_first) = self.switch.behind_first.lock().unwrap().take() else {
+      return self.underlying.execute(task);
+    };
+    thread::spawn(|| task.run()).join().expect("the first run returns");
+    thread::spawn(behind_first).join().expect("the hook returns");
+    Ok(())
   }
 
   fn shutdown(&self) {
@@ -923,6 +933,49 @@ impl Harness {
     system
   }
 
+  /// Attaches an actor whose first run ends before its start does, and sends it three messages
+  /// in between. The executor refuses every run then, until the dispatcher has reported twice.
+  fn run_attached_child_kept_messages_refused(&mut self) {
+    let rejecting = Rejecting::default();
+    let mut system = pooled_system(rejecting.dispatchers());
+    let reports = record_reports(&mut system);
+    let recovers = system.function_ref("recovers-after-two", {
+      let (reports, rejecting) = (Arc::clone(&reports), rejecting.clone());
+      move |_, _| rejecting.set(count_rejection_reports(&reports) < 2)
+    });
+    system.event_stream().subscribe(Some(recovers), EventClass::of::<Error>());
+
+    let attached: Arc<Mutex<Option<ActorRef>>> = Arc::default();
+    let answered: [Arc<AtomicBool>; 3] = Default::default();
+    *rejecting.behind_first.lock().unwrap() = Some(Box::new({
+      let (attached, rejecting) = (Arc::clone(&attached), rejecting.clone());
+      let (answered, nobody) = (answered.clone(), system.dead_letters());
+      move || {
+        assert!(wait_until(|| attached.lock().unwrap().is_some()), "the caller has the reference");
+        let actor = attached.lock().unwrap().clone().expect("the attached actor");
+        answered.into_iter().for_each(|flag| actor.tell(flag, nobody.clone()));
+        rejecting.set(true);
+      }
+    }));
+    let restarts = Arc::new(AtomicUsize::new(0));
+    let parent = system.actor_of(Props::new({
+      let restarts = Arc::clone(&restarts);
+      move || SurvivingParent(Arc::clone(&restarts))
+    }));
+    let props = Props::new(|| Answers).with_dispatcher(REJECTING_DISPATCHER);
+    *attached.lock().unwrap() = Some(attach(&system, &parent, props));
+    let all_handled = wait_until(|| answered.iter().all(|flag| flag.load(Ordering::SeqCst)));
+    rejecting.set(false);
+    self.state.parent_restarts += restarts.load(Ordering::SeqCst) as i64;
+    self.state.last_error_count = count_rejection_reports(&reports);
+    self.state.system_alive = !system.is_terminated();
+    self.state.last_outcome = String::from(if all_handled {
+      "attached_child_handles_kept_messages"
+    } else {
+      "attached_child_kept_messages_stall"
+    });
+  }
+
   fn run_attached_pool_start_fails(&mut self) {
     let dispatchers =
       Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5));
@@ -1040,6 +1093,9 @@ impl Harness {
       },
       | "attachedPoolHeadRefusedWhileSending" | "mutantSenderAsksForRefusedPoolHead" => {
         self.run_attached_pool_head_refused_while_sending();
+      },
+      | "attachedChildKeptMessagesRefused" | "mutantOneRunForKeptMessages" => {
+        self.run_attached_child_kept_messages_refused();
       },
       | "attachedPoolStartFails" | "mutantAttachedPoolStartsAgain" => self.run_attached_pool_start_fails(),
       | "refusedChildOutlivesParent" | "mutantRefusedChildReleased" => self.run_refused_child_outlives_parent(),
@@ -1197,6 +1253,7 @@ fn rejected_actor_start_matches_quint() {
     "attachedPoolStartFails",
     "attachedChildRefusedWhileSending",
     "attachedPoolHeadRefusedWhileSending",
+    "attachedChildKeptMessagesRefused",
     "refusedChildOutlivesParent",
     "systemActorOfRejected",
     "spawnPlainUnmakeable",
@@ -1232,6 +1289,7 @@ fn rejected_actor_start_rejects_mutants() {
     ("mutantAttachedPoolRoutesHeldMessages", vec!["attachedRouteeDelivered"]),
     ("mutantSenderAsksForRefusedChild", vec!["lastErrorCount"]),
     ("mutantSenderAsksForRefusedPoolHead", vec!["lastErrorCount"]),
+    ("mutantOneRunForKeptMessages", vec!["lastOutcome", "lastErrorCount"]),
     ("mutantAttachedPoolStartsAgain", vec!["parentRestarts", "attachedRouteeDelivered"]),
     ("mutantRefusedChildReleased", vec!["refusedChildReleased"]),
     ("mutantRefusedPoolOmitsUnregisteredError", vec!["refusedPoolRouteesAlive", "unregisteredSuperviseError"]),
