@@ -66,7 +66,7 @@ rust-version = "1.95"
 license = "Apache-2.0"
 authors = ["Junichi Kato <j5ik2o@gmail.com>"]
 repository = "https://github.com/fraktor-io/fraktor-rs"
-homepage = "https://github.com/fraktor-io/fraktor-rs"
+homepage = "https://docs.fraktor.io"
 readme = "README.md"
 
 [workspace.dependencies]
