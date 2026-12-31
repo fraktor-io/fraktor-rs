@@ -16,13 +16,19 @@
     ならば 読み手は IOException で起こされ、close はステージを完了させて途中まで読んだチャンクを知らせずに捨てる
 
   @SCN-SSC-003 @EARS-SSC-005 @EARS-SSC-006 @status:reverse-draft
-  シナリオ: asOutputStream は許可で書き込みを抑え停止で書き手を起こす
+  シナリオ: asOutputStream は許可で書き込みを抑え停止では書き手を起こさない
     前提 asOutputStream の書き手は maxBuffer 個の許可を持つ
     もし 許可を使い切って書き手が待ち、ステージが放出するか止まる
-    ならば 放出のたびに許可が返って待っている書き手が起こされ、ステージが止まると待っている書き手は IOException で起こされる
+    ならば 放出のたびに許可が返って待っている書き手が起こされ、ステージが止まっても待っている書き手は書き込みの時間切れまで待って IOException を受ける
 
   @SCN-SSC-004 @EARS-SSC-007 @EARS-SSC-008 @status:reverse-draft
   シナリオ: fromInputStream と fromOutputStream は資源を1回閉じ先の IOResult を保つ
     前提 資源のストリームが開いている
     もし 読み終わり・失敗・取り消し・途中停止・postStop が起きる
     ならば 資源は1回だけ閉じられ、先に失敗した IOResult は上書きされない
+
+  @SCN-SSC-005 @EARS-SSC-009 @status:reverse-draft
+  シナリオ: asOutputStream は配列の範囲を切り詰めて1つのチャンクとして送る
+    前提 asOutputStream のストリームが動いている
+    もし 空の配列か、空の範囲か、配列の外に出る範囲を書き込む
+    ならば 空の配列は許可を取らずに戻り、それ以外は配列の中の部分が1つのチャンクとして届く

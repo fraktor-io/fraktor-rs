@@ -2,14 +2,13 @@
 domain: stream_stage10_stream_converters
 domain_code: SSC
 quint:
-  spec: crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt
-  invariant_root: invariant
-  step_action: step
-  model_internal:
-  - init
-  - initDropped
-  - step
-  - idle
+  specs:
+  - spec: crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt
+    model_internal: [init, initDropped, step, idle]
+  - spec: crates/stream/kernel/specs/interface/output_stream_source_contract.qnt
+    model_internal: [init, step]
+  - spec: crates/stream/bundle/specs/interface/output_stream_contract.qnt
+    model_internal: [init, step]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -22,27 +21,27 @@ ledger:
 scenarios:
   SCN-SSC-001:
     quint_runs:
-    - inputStreamReadsChunksTest
-    - inputStreamBackpressureTest
-    - inputStreamFailurePropagatesTest
-    - inputStreamCapacityAfterInitTest
-    - inputStreamAckWithoutCapacityTest
+    - io_stream_converters_contract::inputStreamReadsChunksTest
+    - io_stream_converters_contract::inputStreamBackpressureTest
+    - io_stream_converters_contract::inputStreamFailurePropagatesTest
+    - io_stream_converters_contract::inputStreamCapacityAfterInitTest
+    - io_stream_converters_contract::inputStreamAckWithoutCapacityTest
     quint_invariants:
-    - queueWithinCapacity
-    - atMostOnePullOutstanding
-    - ackOnlyAfterChunkConsumed
+    - io_stream_converters_contract::queueWithinCapacity
+    - io_stream_converters_contract::atMostOnePullOutstanding
+    - io_stream_converters_contract::ackOnlyAfterChunkConsumed
     quint_actions:
-    - sinkOnPush
-    - readerInit
-    - readerTakeChunk
-    - readerPartialRead
-    - readerFinishChunk
-    - stageOnAck
-    - stageOnAckWithoutCapacity
-    - stageOnAckWhilePulled
-    - sinkUpstreamFinish
-    - sinkUpstreamFails
-    - readerSeeMarker
+    - io_stream_converters_contract::sinkOnPush
+    - io_stream_converters_contract::readerInit
+    - io_stream_converters_contract::readerTakeChunk
+    - io_stream_converters_contract::readerPartialRead
+    - io_stream_converters_contract::readerFinishChunk
+    - io_stream_converters_contract::stageOnAck
+    - io_stream_converters_contract::stageOnAckWithoutCapacity
+    - io_stream_converters_contract::stageOnAckWhilePulled
+    - io_stream_converters_contract::sinkUpstreamFinish
+    - io_stream_converters_contract::sinkUpstreamFails
+    - io_stream_converters_contract::readerSeeMarker
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-input.json
     - mbt-replays/stream-io-stream-converters-public-input.json
@@ -61,27 +60,27 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:158-226
   SCN-SSC-002:
     quint_runs:
-    - inputStreamAbruptStopWakesReaderTest
-    - inputStreamDroppedBeforeStartTest
-    - inputStreamReadThroughFailureTest
-    - inputStreamCloseCompletesStageTest
-    - inputStreamCloseDropsDetachedChunkTest
+    - io_stream_converters_contract::inputStreamAbruptStopWakesReaderTest
+    - io_stream_converters_contract::inputStreamDroppedBeforeStartTest
+    - io_stream_converters_contract::inputStreamReadThroughFailureTest
+    - io_stream_converters_contract::inputStreamCloseCompletesStageTest
+    - io_stream_converters_contract::inputStreamCloseDropsDetachedChunkTest
     quint_invariants:
-    - stoppedStageWakesReader
-    - blockingTimeoutAfterCopy
-    - ackOnlyAfterChunkConsumed
+    - io_stream_converters_contract::stoppedStageWakesReader
+    - io_stream_converters_contract::blockingTimeoutAfterCopy
+    - io_stream_converters_contract::ackOnlyAfterChunkConsumed
     quint_actions:
-    - sinkAbruptStop
-    - readerInitFailed
-    - sinkUpstreamFails
-    - readerReadThroughFailure
-    - readerAfterFailure
-    - readerInit
-    - readerSeeMarker
-    - sinkOnPush
-    - readerClose
-    - readerTakeChunk
-    - readerPartialRead
+    - io_stream_converters_contract::sinkAbruptStop
+    - io_stream_converters_contract::readerInitFailed
+    - io_stream_converters_contract::sinkUpstreamFails
+    - io_stream_converters_contract::readerReadThroughFailure
+    - io_stream_converters_contract::readerAfterFailure
+    - io_stream_converters_contract::readerInit
+    - io_stream_converters_contract::readerSeeMarker
+    - io_stream_converters_contract::sinkOnPush
+    - io_stream_converters_contract::readerClose
+    - io_stream_converters_contract::readerTakeChunk
+    - io_stream_converters_contract::readerPartialRead
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-input.json
     - mbt-replays/stream-io-stream-converters-public-input.json
@@ -98,38 +97,80 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:240-251
   SCN-SSC-003:
     quint_runs:
-    - outputStreamWritesAndClosesTest
-    - outputStreamStopReleasesBlockedWriterTest
+    - output_stream_source_contract::readsBytesTest
+    - output_stream_source_contract::closeDrainsTheBufferTest
+    - output_stream_source_contract::closeOvertakesNoChunkTest
+    - output_stream_source_contract::fullBufferHoldsTheWriterTest
+    - output_stream_source_contract::writeBehindACloseThatDrainsTest
+    - output_stream_source_contract::writeAfterCompletionFailsTest
+    - output_stream_source_contract::writeAfterCancellationFailsTest
+    - output_stream_source_contract::cancellationLeavesTheWriterWaitingTest
+    - output_stream_source_contract::stopLeavesTheWriterWaitingTest
+    - output_stream_source_contract::writeToAFullBufferAfterTheEndTimesOutTest
+    - output_stream_source_contract::writerThatGaveUpTakesNoPermitTest
+    - output_stream_source_contract::stopDuringTheDrainTest
+    - output_stream_source_contract::stopFailsACloseOnItsWayTest
+    - output_stream_contract::cancelDoesNotEndTheWaitTest
+    - output_stream_contract::writeAfterCancelTakesThePermitTest
     quint_invariants:
-    - permitsConserved
-    - writerBlockedOnlyWithoutPermits
-    - stoppedStageReleasesWriter
+    - output_stream_source_contract::permitsAreConserved
+    - output_stream_source_contract::writerWaitsOnlyForAPermit
+    - output_stream_source_contract::closeDoesNotTruncate
+    - output_stream_source_contract::acceptedChunksArriveInOrder
+    - output_stream_source_contract::closingEndsWithTheLastChunk
+    - output_stream_source_contract::everyWriteIsAnswered
+    - output_stream_source_contract::closeIsAnswered
+    - output_stream_contract::timesOutOnlyWithoutAPermit
+    - output_stream_contract::onlyAPermitEndsTheWait
+    - output_stream_contract::failsOnlyWithAPermit
+    - output_stream_contract::failsOnlyAfterTheEnd
+    - output_stream_contract::completesBehindTheLastChunk
     quint_actions:
-    - writerWrite
-    - writerBlocks
-    - stageEmitSend
-    - writerClose
-    - outStageStops
-    mbt_excluded_reason: pending-issue:#1209 the asInputStream and asOutputStream stages lack a production path for this replay (#702).
-    rust_tests: []
+    - output_stream_source_contract::writerWrites
+    - output_stream_source_contract::writerTimesOut
+    - output_stream_source_contract::writerCloses
+    - output_stream_source_contract::stageTakesChunk
+    - output_stream_source_contract::stageTakesClose
+    - output_stream_source_contract::receiverAsks
+    - output_stream_source_contract::receiverLeaves
+    - output_stream_source_contract::stageStops
+    - output_stream_contract::close
+    - output_stream_contract::receiverAsks
+    - output_stream_contract::receiverCancels
+    - output_stream_contract::receiverCancelsDuringWrite
+    mbt_replays:
+    - mbt-replays/stream-output-stream-source.json
+    - mbt-replays/stream-output-stream.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/output_stream_source_mbt_test.rs::output_stream_source_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/output_stream_source_mbt_test.rs::output_stream_source_rejects_the_mutants
+    - crates/stream/bundle/tests/output_stream_mbt.rs::output_stream_matches_quint_spec
+    - crates/stream/bundle/tests/output_stream_source_spec.rs::block_writes_when_buffer_is_full
+    - crates/stream/bundle/tests/output_stream_source_spec.rs::a_blocked_write_gives_up_after_the_write_timeout
+    - crates/stream/bundle/tests/output_stream_source_spec.rs::a_cancellation_does_not_wake_a_blocked_writer
+    - crates/stream/bundle/tests/output_stream_source_spec.rs::a_materializer_shutdown_does_not_wake_a_blocked_writer
+    - crates/stream/bundle/tests/output_stream_source_spec.rs::each_write_after_the_end_uses_up_a_permit
     pekko_sources:
-    - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53-121
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53-69
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:84-94
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:116-122
+    - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1342-1350
   SCN-SSC-004:
     quint_runs:
-    - inputStreamSourceLifecycleTest
-    - inputStreamSourceFailuresTest
-    - inputStreamSourceCancelTest
-    - inputStreamSourceAbruptStopTest
+    - io_stream_converters_contract::inputStreamSourceLifecycleTest
+    - io_stream_converters_contract::inputStreamSourceFailuresTest
+    - io_stream_converters_contract::inputStreamSourceCancelTest
+    - io_stream_converters_contract::inputStreamSourceAbruptStopTest
     quint_invariants:
-    - resourceStreamsClosedOnce
-    - firstIoResultWins
+    - io_stream_converters_contract::resourceStreamsClosedOnce
+    - io_stream_converters_contract::firstIoResultWins
     quint_actions:
-    - issReadEnd
-    - issReadFails
-    - issCancel
-    - issAbruptStop
-    - ossFails
-    - ossPostStop
+    - io_stream_converters_contract::issReadEnd
+    - io_stream_converters_contract::issReadFails
+    - io_stream_converters_contract::issCancel
+    - io_stream_converters_contract::issAbruptStop
+    - io_stream_converters_contract::ossFails
+    - io_stream_converters_contract::ossPostStop
     mbt_replays:
     - mbt-replays/stream-io-stream-converters.json
     rust_tests:
@@ -142,100 +183,157 @@ scenarios:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:61-133
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:49-99
+  SCN-SSC-005:
+    quint_runs:
+    - output_stream_contract::emptyArrayTakesNoPermitTest
+    - output_stream_contract::emptyRangeTakesThePermitTest
+    - output_stream_contract::rangeIsCutAtTheEndOfTheArrayTest
+    - output_stream_contract::emptyRangeIsDrainedBehindCloseTest
+    - output_stream_contract::onlyAnEmptyArrayIsLeftOutAfterTheEndTest
+    quint_invariants:
+    - output_stream_contract::everyWriteOfAnArrayIsOneChunk
+    - output_stream_contract::chunksAreInTheArray
+    - output_stream_contract::noRangeIsInvalid
+    quint_actions:
+    - output_stream_contract::writeEmptyArray
+    - output_stream_contract::writeRange
+    - output_stream_contract::flush
+    mbt_replays:
+    - mbt-replays/stream-output-stream.json
+    rust_tests:
+    - crates/stream/bundle/tests/output_stream_mbt.rs::output_stream_matches_quint_spec
+    - crates/stream/bundle/tests/output_stream_source_spec.rs::write_range_emits_the_part_of_the_range_that_is_in_the_array
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:101-106
+    - actor/src/main/scala/org/apache/pekko/util/ByteString.scala:3177-3185
 negative_control_runs:
-  bugPushBeyondCapacityTest:
+  io_stream_converters_contract::bugPushBeyondCapacityTest:
     ears_ids:
     - EARS-SSC-001
     breaks:
-    - queueWithinCapacity
+    - io_stream_converters_contract::queueWithinCapacity
     mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
       CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
-  bugDoublePullOnAckTest:
+  io_stream_converters_contract::bugDoublePullOnAckTest:
     ears_ids:
     - EARS-SSC-001
     breaks:
-    - atMostOnePullOutstanding
+    - io_stream_converters_contract::atMostOnePullOutstanding
     mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
       CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
-  bugAckPartialChunkTest:
+  io_stream_converters_contract::bugAckPartialChunkTest:
     ears_ids:
     - EARS-SSC-002
     breaks:
-    - ackOnlyAfterChunkConsumed
+    - io_stream_converters_contract::ackOnlyAfterChunkConsumed
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-input-negative.json
     - mbt-replays/stream-io-stream-converters-public-input-negative.json
     rust_tests:
     - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
     - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
-  bugAbruptStopWithoutMarkerTest:
+  io_stream_converters_contract::bugAbruptStopWithoutMarkerTest:
     ears_ids:
     - EARS-SSC-003
     - EARS-SSC-004
     breaks:
-    - stoppedStageWakesReader
+    - io_stream_converters_contract::stoppedStageWakesReader
     mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
       CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
-  bugEmitWithoutReleasingPermitTest:
-    ears_ids:
-    - EARS-SSC-005
-    breaks:
-    - permitsConserved
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
-  bugStopLeavesWriterBlockedTest:
-    ears_ids:
-    - EARS-SSC-006
-    breaks:
-    - stoppedStageReleasesWriter
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
-  bugCloseAcksDetachedChunkTest:
+  io_stream_converters_contract::bugCloseAcksDetachedChunkTest:
     ears_ids:
     - EARS-SSC-002
     breaks:
-    - ackOnlyAfterChunkConsumed
+    - io_stream_converters_contract::ackOnlyAfterChunkConsumed
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-input-negative.json
     - mbt-replays/stream-io-stream-converters-public-input-negative.json
     rust_tests:
     - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
     - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
-  bugFinishChunkWithoutAckTest:
+  io_stream_converters_contract::bugFinishChunkWithoutAckTest:
     ears_ids:
     - EARS-SSC-002
     breaks:
-    - ackOnlyAfterChunkConsumed
+    - io_stream_converters_contract::ackOnlyAfterChunkConsumed
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-input-negative.json
     - mbt-replays/stream-io-stream-converters-public-input-negative.json
     rust_tests:
     - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
     - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
-  bugEmitStrandsBlockedWriterTest:
-    ears_ids:
-    - EARS-SSC-005
-    breaks:
-    - writerBlockedOnlyWithoutPermits
-    mbt_excluded_reason: pending-issue:#1209 bugEmitStrandsBlockedWriterTest is a broken mode checked by quint test until the asOutputStream stage exists to replay it (#702).
-  bugCloseStreamTwiceTest:
+  io_stream_converters_contract::bugCloseStreamTwiceTest:
     ears_ids:
     - EARS-SSC-007
     breaks:
-    - resourceStreamsClosedOnce
+    - io_stream_converters_contract::resourceStreamsClosedOnce
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-negative.json
     rust_tests:
     - crates/stream/kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_reject_double_close_and_overwritten_failure
-  bugPostStopOverridesFailureTest:
+  io_stream_converters_contract::bugPostStopOverridesFailureTest:
     ears_ids:
     - EARS-SSC-008
     breaks:
-    - firstIoResultWins
+    - io_stream_converters_contract::firstIoResultWins
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-negative.json
     rust_tests:
     - crates/stream/kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_reject_double_close_and_overwritten_failure
+  output_stream_contract::mutantEmptyRangeIsLeftOutTest:
+    ears_ids:
+    - EARS-SSC-005
+    breaks:
+    - output_stream_contract::everyWriteOfAnArrayIsOneChunk
+    mbt_replays:
+    - mbt-replays/stream-output-stream-mutants.json
+    rust_tests:
+    - crates/stream/bundle/tests/output_stream_mbt.rs::output_stream_rejects_each_mutant
+  output_stream_contract::mutantCancelFailsTheWaitingWriteTest:
+    ears_ids:
+    - EARS-SSC-006
+    breaks:
+    - output_stream_contract::failsOnlyWithAPermit
+    mbt_replays:
+    - mbt-replays/stream-output-stream-mutants.json
+    rust_tests:
+    - crates/stream/bundle/tests/output_stream_mbt.rs::output_stream_rejects_each_mutant
+  output_stream_contract::mutantEndNeedsNoPermitTest:
+    ears_ids:
+    - EARS-SSC-006
+    breaks:
+    - output_stream_contract::failsOnlyWithAPermit
+    mbt_replays:
+    - mbt-replays/stream-output-stream-mutants.json
+    rust_tests:
+    - crates/stream/bundle/tests/output_stream_mbt.rs::output_stream_rejects_each_mutant
+  output_stream_contract::mutantEmptyArrayIsSentTest:
+    ears_ids:
+    - EARS-SSC-009
+    breaks:
+    - output_stream_contract::everyWriteOfAnArrayIsOneChunk
+    mbt_replays:
+    - mbt-replays/stream-output-stream-mutants.json
+    rust_tests:
+    - crates/stream/bundle/tests/output_stream_mbt.rs::output_stream_rejects_each_mutant
+  output_stream_contract::mutantRangeOutsideIsRefusedTest:
+    ears_ids:
+    - EARS-SSC-009
+    breaks:
+    - output_stream_contract::noRangeIsInvalid
+    mbt_replays:
+    - mbt-replays/stream-output-stream-mutants.json
+    rust_tests:
+    - crates/stream/bundle/tests/output_stream_mbt.rs::output_stream_rejects_each_mutant
+  output_stream_contract::mutantRangeIsNotCutTest:
+    ears_ids:
+    - EARS-SSC-009
+    breaks:
+    - output_stream_contract::chunksAreInTheArray
+    mbt_replays:
+    - mbt-replays/stream-output-stream-mutants.json
+    rust_tests:
+    - crates/stream/bundle/tests/output_stream_mbt.rs::output_stream_rejects_each_mutant
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: read bytes from InputStream
@@ -391,38 +489,26 @@ source_cases:
   case: read bytes from OutputStream
   scenarios:
   - SCN-SSC-003
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala
   case: not truncate the stream on close
   scenarios:
   - SCN-SSC-003
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala
   case: not block flushes when buffer is empty
   scenarios:
   - SCN-SSC-003
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala
   case: block writes when buffer is full
   scenarios:
   - SCN-SSC-003
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala
   case: throw error when write after stream is closed
   scenarios:
   - SCN-SSC-003
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala
   case: throw IOException when writing to the stream after the subscriber has cancelled the reactive stream
   scenarios:
   - SCN-SSC-003
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala
   case: fail to materialize with zero sized input buffer
   scenarios:
@@ -433,20 +519,14 @@ source_cases:
   case: not leave blocked threads
   scenarios:
   - SCN-SSC-003
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala
   case: not leave blocked threads when materializer shutdown
   scenarios:
   - SCN-SSC-003
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala
   case: correctly complete the stage after close
   scenarios:
   - SCN-SSC-003
-  gaps:
-  - GAP-SSC-003
 gaps:
 - id: GAP-SSC-002
   kind: cross-issue-dependency
@@ -454,5 +534,5 @@ gaps:
   note: emit as soon as read は読み込みを試験のスレッドの latch で止めるので、段を blocking-io の dispatcher の自分のスレッドで動かす必要がある（#256）
 - id: GAP-SSC-003
   kind: cross-issue-dependency
-  issue: '#1209'
-  note: asInputStream は移植済み。asOutputStream（OutputStreamSourceStage）の段と Spec は後続の変更で移植する。
+  issue: '#2790'
+  note: Attributes::input_buffer(0, 0) が先に大きさを拒むので、段が materialize で失敗すること（OutputStreamSourceStage.scala:46）をまだ確かめられない。

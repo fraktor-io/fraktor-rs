@@ -20,7 +20,7 @@ requirements:
 - id: SRS-SSC-002
   parent: SRS-SSC-000
   title: asOutputStream の許可と書き手
-  description: 未送出の書き込みを maxBuffer 以下に抑え、ステージの停止で書き手を IOException で起こすこと。
+  description: 未送出の書き込みを maxBuffer 以下に抑え、放出のたびにだけ許可を返し、ステージの停止では許可を待つ書き手を起こさないこと。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:37-123
