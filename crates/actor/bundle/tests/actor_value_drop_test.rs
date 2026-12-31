@@ -475,10 +475,24 @@ fn a_recorded_child_failure_that_panics_at_its_end_counts_as_a_failure_of_post_s
   drop(system.terminate_and_run());
 }
 
+/// Hands on every text it gets.
+struct Sibling(mpsc::Sender<String>);
+
+impl Actor for Sibling {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(text) = message.downcast_ref::<&str>() {
+      drop(self.0.send((*text).to_string()));
+    }
+    Ok(())
+  }
+}
+
+/// Tells its sibling from its destructor, and then ends the system when the slot holds one.
 struct ReentrantDropActor {
   sibling: ActorRef,
   system_slot: Arc<Mutex<Option<ActorSystem>>>,
   told_from_drop: Arc<AtomicBool>,
+  drop_finished: mpsc::Sender<()>,
 }
 
 impl Drop for ReentrantDropActor {
@@ -489,6 +503,7 @@ impl Drop for ReentrantDropActor {
     if let Some(mut sys) = system {
       drop(sys.terminate_and_run());
     }
+    let _ = self.drop_finished.send(());
   }
 }
 
@@ -501,42 +516,68 @@ impl Actor for ReentrantDropActor {
   }
 }
 
+/// A `ReentrantDropActor` with its sibling, and what a test sees of the two.
+struct ReentrantDrop {
+  actor: ActorRef,
+  system_slot: Arc<Mutex<Option<ActorSystem>>>,
+  told_from_drop: Arc<AtomicBool>,
+  drop_finished: mpsc::Receiver<()>,
+  sibling_received: mpsc::Receiver<String>,
+}
+
+impl ReentrantDrop {
+  fn start(system: &mut ActorSystem) -> Self {
+    let (received, sibling_received) = mpsc::channel();
+    let (finished, drop_finished) = mpsc::channel();
+    let system_slot = Arc::new(Mutex::new(None));
+    let told_from_drop = Arc::new(AtomicBool::new(false));
+
+    let sibling = system.actor_of(Props::new(move || Sibling(received.clone())));
+    let slot = Arc::clone(&system_slot);
+    let told = Arc::clone(&told_from_drop);
+    let actor = system.actor_of(Props::new(move || ReentrantDropActor {
+      sibling: sibling.clone(),
+      system_slot: Arc::clone(&slot),
+      told_from_drop: Arc::clone(&told),
+      drop_finished: finished.clone(),
+    }));
+    Self { actor, system_slot, told_from_drop, drop_finished, sibling_received }
+  }
+
+  fn stop_actor(&self) {
+    self.actor.tell("stop-now", self.actor.no_sender());
+  }
+}
+
+#[test]
+fn destructor_calling_tell_inside_cell_frame_reaches_a_live_sibling() {
+  let mut system = pooled_system("ReentrantDropTell", thread_pool(2));
+  let reentrant = ReentrantDrop::start(&mut system);
+  reentrant.stop_actor();
+
+  let received = reentrant.sibling_received.recv_timeout(soon()).expect("sibling receives message sent from Drop");
+  assert_eq!(received, "from-drop");
+  reentrant.drop_finished.recv_timeout(soon()).expect("destructor calling tell inside CellFrame must not deadlock");
+
+  drop(system.terminate_and_run());
+}
+
+/// The end of the system may stop the sibling before it gets the message, so this test does not
+/// ask for the delivery. `destructor_calling_tell_inside_cell_frame_reaches_a_live_sibling` does.
 #[test]
 fn destructor_calling_tell_and_terminate_and_run_inside_cell_frame_does_not_deadlock() {
-  let (done_tx, done_rx) = mpsc::channel();
-  let handle = thread::spawn(move || {
-    let mut system = pooled_system("ReentrantDropFrame", thread_pool(2));
-    let (msg_tx, msg_rx) = mpsc::channel();
-    struct Sibling(mpsc::Sender<String>);
-    impl Actor for Sibling {
-      fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-        if let Some(text) = message.downcast_ref::<&str>() {
-          drop(self.0.send((*text).to_string()));
-        }
-        Ok(())
-      }
-    }
+  let mut system = pooled_system("ReentrantDropFrame", thread_pool(2));
+  let reentrant = ReentrantDrop::start(&mut system);
+  *reentrant.system_slot.lock().unwrap() = Some(system);
+  reentrant.stop_actor();
 
-    let sibling = system.actor_of(Props::new(move || Sibling(msg_tx.clone())));
-    let told = Arc::new(AtomicBool::new(false));
-    let system_slot = Arc::new(Mutex::new(None));
-    let slot_for_drop = Arc::clone(&system_slot);
-    let sibling_for_drop = sibling;
-    let told_for_drop = Arc::clone(&told);
-    let actor = system.actor_of(Props::new(move || ReentrantDropActor {
-      sibling: sibling_for_drop.clone(),
-      system_slot: Arc::clone(&slot_for_drop),
-      told_from_drop: Arc::clone(&told_for_drop),
-    }));
-    *system_slot.lock().unwrap() = Some(system);
-    actor.tell("stop-now", actor.no_sender());
-
-    let received = msg_rx.recv_timeout(soon()).expect("sibling receives message sent from Drop");
-    assert_eq!(received, "from-drop");
-    assert!(told.load(Ordering::SeqCst));
-    let _ = done_tx.send(());
-  });
-
-  done_rx.recv_timeout(soon()).expect("destructor calling terminate_and_run inside CellFrame must not deadlock");
-  handle.join().expect("worker thread must not panic");
+  reentrant
+    .drop_finished
+    .recv_timeout(soon())
+    .expect("destructor calling terminate_and_run inside CellFrame must not deadlock");
+  assert!(
+    reentrant.told_from_drop.load(Ordering::SeqCst),
+    "the destructor tells its sibling before it ends the system"
+  );
+  assert!(reentrant.system_slot.lock().unwrap().is_none(), "the destructor ends the system");
 }
