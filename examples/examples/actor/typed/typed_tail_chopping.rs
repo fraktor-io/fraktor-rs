@@ -30,17 +30,17 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_typed_kernel::behavior::Behaviors;
 use fraktor_examples::{
   run_example,
   typed_tail_chopping::{tail_chopping, Lookup, Outcome},
 };
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let setup = ManualTime::config().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let mut kit = ActorTestKit::with_setup("typed-tail-chopping", setup);
+  let manual_time = ManualTime::from_system(kit.system());
   let primary = kit.spawn_named(Behaviors::ignore(), "silent-primary");
   let silent_backup = kit.spawn_named(Behaviors::ignore(), "silent-backup");
   let replica = kit.spawn_named(
@@ -51,12 +51,13 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
     "replica",
   );
   let outcomes = kit.create_test_probe::<Outcome>();
-  let settings = kit.test_kit_settings();
-  let next_request_after = settings.dilated(Duration::from_millis(120));
-  let final_timeout = settings.dilated(Duration::from_millis(200));
+  let next_request_after = Duration::from_millis(120);
+  let final_timeout = Duration::from_millis(200);
 
   for (label, backup) in [("backup", replica), ("both silent", silent_backup)] {
     kit.spawn(tail_chopping(primary.clone(), backup, next_request_after, final_timeout, outcomes.actor_ref().clone()));
+    manual_time.time_passes(next_request_after);
+    manual_time.time_passes(final_timeout);
     match outcomes.receive_message() {
       | Outcome::Found(value) => writeln!(out, "{label}: {value}")?,
       | Outcome::TimedOut => writeln!(out, "{label}: timed out")?,

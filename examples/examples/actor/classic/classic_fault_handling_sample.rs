@@ -24,19 +24,19 @@ use std::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
   },
-  thread,
-  time::{Duration, Instant},
+  time::Duration,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::Directive;
 use fraktor_actor_kernel::kernel::actor::supervision::RestartLimit;
 use fraktor_actor_kernel::kernel::actor::supervision::RestartWindow;
@@ -47,12 +47,17 @@ use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Terminated;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
+use fraktor_actor_port::Clock;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
-use fraktor_examples::run_example;
+use fraktor_examples::{
+  run_example,
+  typed_scheduler::{ManualClock, TICK_STEP},
+};
 const TOTAL_COUNT: i64 = 51;
 const MAX_BACKLOG: usize = 10_000;
+const MAX_STEPS: usize = 1_000;
 
 struct Start;
 #[derive(Clone, Copy)]
@@ -409,7 +414,11 @@ impl Actor for Storage {
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let db = DummyDb::new();
   let telemetry = SampleTelemetry::new();
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let clock = Arc::new(ManualClock::new());
+  let setup = ActorSystemSetup::empty()
+    .with_setup(SchedulerSettings::new(TICK_STEP).with_ticks_per_wheel(64))
+    .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>))
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let mut system = ActorSystem::with_setup("fault-tolerance-sample", Arc::new(ChannelBoundary::new()), setup);
 
   let worker_db = Arc::clone(&db);
@@ -427,8 +436,9 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
 
   worker.tell(Start, listener);
 
-  let deadline = Instant::now() + Duration::from_secs(10);
-  while Instant::now() < deadline {
+  // The clock moves only after every message is handled, so the next `Do` never runs before the
+  // listener has seen the progress of the last one.
+  for _ in 0..MAX_STEPS {
     system.run_until_idle();
     let done = telemetry.completed.load(Ordering::Acquire)
       && telemetry.storage_reconnected.load(Ordering::Acquire)
@@ -436,7 +446,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
     if done {
       break;
     }
-    thread::sleep(Duration::from_millis(5));
+    clock.advance(TICK_STEP);
   }
 
   let terminated = system.terminate();
