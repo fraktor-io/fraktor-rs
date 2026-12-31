@@ -33,6 +33,7 @@ use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::supervision::FailureKind;
 use crate::kernel::dispatch::CauseOrigin;
 use crate::kernel::dispatch::InitializationWrapper;
+use crate::kernel::execution_host::Contained;
 use crate::kernel::sync::Arc;
 
 /// A failure of one actor, which the `Failed` system message carries to
@@ -68,7 +69,7 @@ pub struct Failure {
   /// The actor path and cause of a failed restart ([`FailureKind::PostRestart`]).
   /// The path belongs to the actor whose restart failed, even when escalation
   /// changes the child that the next supervisor decides for.
-  pub(crate) restart_cause: Option<Box<(ActorPath, RestartCause)>>,
+  pub(crate) restart_cause: Option<Box<Contained<(ActorPath, RestartCause)>>>,
   /// Whether this failure answers for one of the child's own children
   /// (its supervisor decider panicked on a child's `Failed`).
   pub(crate) escalation: bool,
@@ -122,10 +123,16 @@ impl Failure {
     }
   }
 
-  /// Takes the next value of the user that the failure holds: its cause, and then the ones of the
-  /// restarts that led to it. The drop of each may panic, so no two go in one run of the catcher.
-  pub(crate) fn take_cause(&mut self) -> Option<ErrorCause> {
-    self.cause_payload.take().or_else(|| self.restart_cause.as_mut()?.1.take_cause())
+  /// Returns the actor path and the cause of a failed restart.
+  pub(crate) fn failed_restart(&self) -> Option<&(ActorPath, RestartCause)> {
+    self.restart_cause.as_deref()?.get()
+  }
+
+  /// Returns the values that the failure keeps alive: its cause, and then the ones of the restarts
+  /// that led to it.
+  pub(crate) fn values(&self) -> impl Iterator<Item = &ErrorCause> {
+    let restart = self.failed_restart().map(|(_, cause)| cause.values());
+    self.cause_payload.iter().chain(restart.into_iter().flatten())
   }
 
   /// Returns the message that a supervisor logs: the one of the cause of an

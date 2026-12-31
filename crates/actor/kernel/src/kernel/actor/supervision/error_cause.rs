@@ -28,6 +28,7 @@ use fraktor_actor_port::sync::LockFactory;
 use crate::kernel::{
   actor::error::{ActorInitializationError, ActorKilledError},
   actor::supervision::{ActorError, CauseReadBusy, DeathPactError, FailureCause},
+  execution_host::Contained,
   quiet_drop::QuietDrop,
   routing::AskTimeoutError,
   sync::{Arc, LockCell, SpinLockFactory},
@@ -75,7 +76,7 @@ pub(crate) enum ErrorCause {
     /// The value itself, which is not a `Caused` one.
     thrown: Arc<ErrorCause>,
     /// The failure below it.
-    below: FailureCause,
+    below: Contained<FailureCause>,
   },
 }
 
@@ -152,8 +153,8 @@ impl ErrorCause {
   pub(crate) fn with_below(self, below: Option<FailureCause>) -> Self {
     match (self, below) {
       | (thrown, None) => thrown,
-      | (Self::Caused { thrown, .. }, Some(below)) => Self::Caused { thrown, below },
-      | (thrown, Some(below)) => Self::Caused { thrown: Arc::new(thrown), below },
+      | (Self::Caused { thrown, .. }, Some(below)) => Self::Caused { thrown, below: Contained::new(below) },
+      | (thrown, Some(below)) => Self::Caused { thrown: Arc::new(thrown), below: Contained::new(below) },
     }
   }
 
@@ -283,7 +284,7 @@ impl ErrorCause {
   /// Returns the failure that the value was raised around.
   pub(crate) fn below(&self) -> Option<&FailureCause> {
     match self {
-      | Self::Caused { below, .. } => Some(below),
+      | Self::Caused { below, .. } => below.get(),
       | Self::Shared { .. } | Self::Captured { .. } => None,
     }
   }

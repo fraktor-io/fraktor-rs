@@ -18,7 +18,8 @@
 //! timers, its stash and the failures of its children goes, and the caller gets the first panic.
 //!
 //! Every value panics as it is dropped. Two such panics in one unwind abort the test binary. The
-//! failure of a failed restart holds several such values at once (#3907).
+//! failure of a failed restart holds several such values at once, and so does an error that was
+//! raised around another one (#3907).
 
 use std::fmt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -141,21 +142,26 @@ impl Fixture {
     actor
   }
 
-  /// Returns the cause of a second restart that failed. It holds two values.
+  /// Returns an error that was raised around another one. It holds two values.
+  fn error(&self) -> ActorError {
+    let below = ActorError::custom(Frail(Arc::clone(&self.dropped)));
+    ActorError::custom(Frail(Arc::clone(&self.dropped))).with_cause(below)
+  }
+
+  /// Returns the cause of a second restart that failed. It holds two errors.
   fn cause(&self) -> RestartCause {
-    let first = RestartCause::new(ActorError::custom(Frail(Arc::clone(&self.dropped))));
+    let first = RestartCause::new(self.error());
     let nobody = self.executor.dead_letters();
-    let restart_cause = Some(Box::new((nobody.path(), first)));
-    let error = ActorError::custom(Frail(Arc::clone(&self.dropped)));
-    let failed = Failure { cause_name: POST_RESTART_CAUSE, restart_cause, ..Failure::new(nobody, error) };
+    let restart_cause = Some(Box::new(Contained::new((nobody.path(), first))));
+    let failed = Failure { cause_name: POST_RESTART_CAUSE, restart_cause, ..Failure::new(nobody, self.error()) };
     RestartCause::of(&failed)
   }
 
-  /// Returns the failure of the restart behind [`cause`](Self::cause). It holds three values.
+  /// Returns the failure of the restart behind [`cause`](Self::cause). It holds three errors.
   fn failure(&self, child: ActorRef) -> Failure {
-    let restart_cause = Some(Box::new((child.path(), self.cause())));
-    let error = ActorError::custom(Frail(Arc::clone(&self.dropped)));
-    Failure { cause_name: POST_RESTART_CAUSE, restart_cause, ..Failure::new(child, error) }
+    let restart_cause = Some(Box::new(Contained::new((child.path(), self.cause()))));
+    let failed = Failure::new(child, self.error());
+    Failure { kind: FailureKind::PostRestart, cause_name: POST_RESTART_CAUSE, restart_cause, ..failed }
   }
 
   /// Starts an actor that keeps the failure of a child as its failed message.
@@ -181,7 +187,7 @@ impl Fixture {
     let restart = || self.with_cell(actor, |cell| shared.fault_recreate(cell, &mailbox, cause));
     assert_eq!(panic_of(restart), DROP_PANIC);
 
-    assert_eq!(self.dropped(), 2, "both errors go");
+    assert_eq!(self.dropped(), 4, "both errors go, and the ones below them");
   }
 
   fn dropped(&self) -> usize {
@@ -303,7 +309,7 @@ fn an_uncaught_drop_at_a_stop_takes_no_other_error_of_a_failure_along() {
 
   assert_eq!(panic_of(|| fixture.executor.stop(&actor)), DROP_PANIC);
 
-  assert_eq!(fixture.dropped(), 3, "the errors of all restarts go");
+  assert_eq!(fixture.dropped(), 6, "the errors of all restarts go, and the ones below them");
   assert!(!fixture.executor.is_live(&actor), "the stop has gone on to its end");
 }
 
@@ -314,7 +320,7 @@ fn an_uncaught_drop_at_a_restart_takes_no_other_error_of_a_failure_along() {
 
   assert_eq!(panic_of(|| restart(&fixture.executor, &actor)), DROP_PANIC);
 
-  assert_eq!(fixture.dropped(), 3, "the errors of all restarts go");
+  assert_eq!(fixture.dropped(), 6, "the errors of all restarts go, and the ones below them");
 }
 
 /// Nobody is left to report to, whichever way the cell holds the errors.
@@ -336,7 +342,7 @@ fn a_forced_end_drops_each_error_of_a_failure_by_itself() {
 
   fixture.executor.shared_arc().force_release();
 
-  assert_eq!(fixture.dropped(), 12, "the failed message, three system messages and the recorded failure go");
+  assert_eq!(fixture.dropped(), 24, "the failed message, three system messages and the recorded failure go");
 }
 
 /// A stop takes the place of a restart that waits for the children, and forgets what it was for.
@@ -354,7 +360,7 @@ fn an_uncaught_drop_of_a_displaced_restart_takes_no_other_error_along() {
   };
   assert_eq!(panic_of(stop), DROP_PANIC);
 
-  assert_eq!(fixture.dropped(), 2, "both errors go");
+  assert_eq!(fixture.dropped(), 4, "both errors go, and the ones below them");
 }
 
 #[test]
@@ -404,5 +410,57 @@ fn an_uncaught_drop_of_a_wait_that_has_ended_takes_no_other_error_along() {
 
   assert_eq!(panic_of(|| shared.child_ended_under(&parent, &child)), DROP_PANIC);
 
-  assert_eq!(fixture.dropped(), 2, "both errors go");
+  assert_eq!(fixture.dropped(), 4, "both errors go, and the ones below them");
+}
+
+/// Whoever lets go of such a value as a whole, as a listener of the log does, gets one panic. The
+/// values that no panic tells of go all the same.
+#[test]
+fn an_owner_of_several_errors_panics_once() {
+  type Make = fn(&Fixture, ActorRef) -> Box<dyn Any>;
+  let owners: [(&str, usize, Make); 9] = [
+    ("an error", 2, |fixture, _| Box::new(fixture.error())),
+    ("a panic", 2, |fixture, _| {
+      let payload = Box::new(Frail(Arc::clone(&fixture.dropped)));
+      let below = ActorError::custom(Frail(Arc::clone(&fixture.dropped)));
+      Box::new(ActorError::from_panic_payload(payload).with_cause(below))
+    }),
+    ("the cause of a decider", 2, |fixture, _| Box::new(FailureCause::from_actor_error(fixture.error()))),
+    ("the reason of a restart", 4, |fixture, child| Box::new(SharedTables::restart_reason(&child, &fixture.cause()))),
+    ("the cause of a restart", 4, |fixture, _| Box::new(fixture.cause())),
+    ("a failure", 6, |fixture, child| Box::new(fixture.failure(child))),
+    ("the cause of a failure", 6, |fixture, child| Box::new(SharedTables::failure_cause(&fixture.failure(child)))),
+    ("an event", 8, |fixture, child| {
+      let nested = Some(SharedTables::failure_cause(&fixture.failure(child)));
+      let event = Error::new(String::from("source"), ACTOR_LOG_CLASS, "a failure");
+      let value = ErrorCause::from_actor_error(fixture.error());
+      Box::new(event.with_captured_cause(value).with_nested_cause(nested))
+    }),
+    ("a dead letter", 6, |fixture, child| {
+      Box::new(Message::with_display(SystemMessage::failed(Box::new(fixture.failure(child)))))
+    }),
+  ];
+  for (owner, values, make) in owners {
+    let fixture = Fixture::new();
+    let value = make(&fixture, fixture.executor.dead_letters());
+    let before = fixture.dropped();
+
+    assert_eq!(panic_of(|| drop(value)), DROP_PANIC, "{owner}");
+
+    assert_eq!(fixture.dropped() - before, values, "{owner} takes all of its errors along");
+  }
+}
+
+/// A listener of the log may still hold the event of a failure when its supervisor is done.
+#[test]
+fn a_failure_that_somebody_else_holds_goes_without_its_errors() {
+  let fixture = Fixture::new();
+  let failure = fixture.failure(fixture.executor.dead_letters());
+  let shared = failure.clone();
+
+  drop(Leftover::of_failure(failure));
+
+  assert_eq!(fixture.dropped(), 0, "the other holder still reads them");
+  drop(Leftover::of_failure(shared));
+  assert_eq!(fixture.dropped(), 6, "the last holder drops each of them");
 }

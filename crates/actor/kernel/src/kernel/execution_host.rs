@@ -101,11 +101,16 @@ fn drop_each_quietly<T>(values: impl IntoIterator<Item = T>) {
 /// Values of the user that nobody has dropped yet. They may go while a panic unwinds, where a
 /// second one that leaves a drop ends the process. So the drop of the whole drops each value by
 /// itself, and keeps its panic inside. Whoever can report a panic takes the values out first.
+#[derive(Clone, Debug)]
 pub(crate) struct KeptValues<T>(Vec<T>);
 
 impl<T> KeptValues<T> {
-  pub(crate) fn new(values: Vec<T>) -> Self {
+  pub(crate) const fn new(values: Vec<T>) -> Self {
     Self(values)
+  }
+
+  pub(crate) fn as_slice(&self) -> &[T] {
+    &self.0
   }
 }
 
@@ -121,6 +126,31 @@ impl<T> IntoIterator for KeptValues<T> {
 impl<T> Drop for KeptValues<T> {
   fn drop(&mut self) {
     drop_each_quietly(mem::take(&mut self.0));
+  }
+}
+
+/// A value of the user beside another one in the same owner, such as the failure below an error.
+///
+/// The drop of the owner may unwind from the other value already, and a second panic would end the
+/// process then. So the drop of this one keeps its panic inside. Whoever can report the panics of
+/// both holds the values by themselves first, as `Leftover` does (#3907).
+#[derive(Clone, Debug)]
+pub(crate) struct Contained<T>(Option<T>);
+
+impl<T> Contained<T> {
+  pub(crate) const fn new(value: T) -> Self {
+    Self(Some(value))
+  }
+
+  /// Returns the value, which is there until the drop.
+  pub(crate) const fn get(&self) -> Option<&T> {
+    self.0.as_ref()
+  }
+}
+
+impl<T> Drop for Contained<T> {
+  fn drop(&mut self) {
+    ignore_unwind(|| drop(self.0.take()));
   }
 }
 

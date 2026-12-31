@@ -23,7 +23,7 @@
 mod support {
   mod handled_messages;
   mod replay_trail;
-  pub(super) use handled_messages::{Failing, Handling, Holder, Kind, Source, Supervisor};
+  pub(super) use handled_messages::{Cleanup, Failing, Handling, Holder, Hook, Kind, Source, Supervisor};
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
 
@@ -43,12 +43,14 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use support::{differences_after, Compared, Differences, Fields, Trail};
-use support::{Failing, Handling, Holder, Kind, Source, Supervisor};
+use support::{Cleanup, Failing, Handling, Holder, Hook, Kind, Source, Supervisor};
 
 const SPEC: &str = "../kernel/specs/boundary/handled_message_drop_boundary.qnt";
 const MAIN: &str = "handled_message_drop_boundary";
 const SEED: &str = "0x3907";
 const WALKS: (usize, usize) = (120, 10);
+/// Walks whose steps all end errors that were raised around another one.
+const NESTED_WALKS: (usize, usize) = (80, 10);
 /// A broken model starts the actor, and then takes its mutant.
 const MUTANT_WALKS: (usize, usize) = (1, 2);
 /// A broken model of a resumed actor fails it in between, once or twice.
@@ -271,6 +273,82 @@ fn the_errors_of_failed_restarts_are_dropped_one_by_one_by_the_restarted_child()
   });
 }
 
+/// Fails a child with `ActorError::custom(..).with_cause(ActorError::custom(..))`, and lets `cleanup`
+/// drop its `values`: once without a log of the failure, and then with `logged` of them.
+fn assert_nested(handling: &mut Handling, cleanup: Cleanup, values: usize, source: Source, logged: usize) {
+  handling.end_nested(cleanup, false);
+  assert_dropped(handling, values, source);
+  assert_eq!((handling.decisions(), handling.logged()), (1, 0), "no drop is a failure of the child");
+  handling.end_nested(cleanup, true);
+  assert_dropped(handling, 2 * values, source);
+  assert_eq!((handling.decisions(), handling.logged()), (2, logged), "the supervisor logs the second failure");
+}
+
+#[test]
+fn an_error_and_its_cause_are_dropped_one_by_one_by_the_guardian() {
+  in_a_child_process("an_error_and_its_cause_are_dropped_one_by_one_by_the_guardian", |handling| {
+    assert_nested(handling, Cleanup::GuardianDecides, 2, Source::Guardian, 1);
+  });
+}
+
+#[test]
+fn the_errors_of_a_failed_restart_and_their_causes_are_dropped_one_by_one() {
+  in_a_child_process("the_errors_of_a_failed_restart_and_their_causes_are_dropped_one_by_one", |handling| {
+    assert_nested(handling, Cleanup::RestartFails, 4, Source::Guardian, 2);
+  });
+}
+
+#[test]
+fn an_error_and_its_cause_are_dropped_one_by_one_by_a_parent_that_stops() {
+  in_a_child_process("an_error_and_its_cause_are_dropped_one_by_one_by_a_parent_that_stops", |handling| {
+    assert_nested(handling, Cleanup::KeeperStops, 2, Source::Keeper, 1);
+  });
+}
+
+/// The parent fails before it logs the failure of its child.
+#[test]
+fn an_error_and_its_cause_are_dropped_one_by_one_by_a_parent_that_restarts() {
+  in_a_child_process("an_error_and_its_cause_are_dropped_one_by_one_by_a_parent_that_restarts", |handling| {
+    assert_nested(handling, Cleanup::KeeperRestarts, 2, Source::Keeper, 0);
+  });
+}
+
+#[test]
+fn an_error_and_its_cause_are_dropped_one_by_one_by_the_restarted_child() {
+  in_a_child_process("an_error_and_its_cause_are_dropped_one_by_one_by_the_restarted_child", |handling| {
+    assert_nested(handling, Cleanup::ChildRecovers, 2, Source::Child, 1);
+    assert_eq!(handling.resumed(), 2, "each restart succeeds");
+  });
+}
+
+/// The event of a failure holds the error and its cause. Its last holder drops it as a whole.
+#[test]
+fn a_subscriber_that_drops_an_error_with_its_cause_goes_on() {
+  in_a_child_process("a_subscriber_that_drops_an_error_with_its_cause_goes_on", |handling| {
+    handling.hear_nested();
+    assert_eq!((handling.dropped(), handling.errors(), handling.source()), (2, 1, Source::Listener));
+    assert_eq!((handling.decisions(), handling.logged()), (1, 1), "no drop is a failure of the subscriber");
+  });
+}
+
+#[test]
+fn an_error_of_a_last_hook_and_its_cause_are_dropped_one_by_one() {
+  in_a_child_process("an_error_of_a_last_hook_and_its_cause_are_dropped_one_by_one", |handling| {
+    handling.fail_hook(Hook::PostStop);
+    assert_dropped(handling, 2, Source::Child);
+    assert_eq!((handling.decisions(), handling.logged()), (0, 1), "nobody decides on a last hook");
+  });
+}
+
+#[test]
+fn an_error_of_a_hook_before_a_restart_and_its_cause_are_dropped_one_by_one() {
+  in_a_child_process("an_error_of_a_hook_before_a_restart_and_its_cause_are_dropped_one_by_one", |handling| {
+    handling.fail_hook(Hook::PreRestart);
+    assert_dropped(handling, 2, Source::Child);
+    assert_eq!((handling.decisions(), handling.logged(), handling.resumed()), (1, 1, 1), "the restart goes on");
+  });
+}
+
 /// What the values of the actors have shown so far.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -283,6 +361,7 @@ struct Observed {
   decisions: usize,
   child_decisions: usize,
   resumed: usize,
+  logged: usize,
   instances: usize,
   others_run: bool,
 }
@@ -298,6 +377,7 @@ impl Observed {
       decisions: 0,
       child_decisions: 0,
       resumed: 0,
+      logged: 0,
       instances: 0,
       others_run: true,
     }
@@ -313,6 +393,7 @@ impl Observed {
       decisions: handling.decisions(),
       child_decisions: handling.child_decisions(),
       resumed: handling.resumed(),
+      logged: handling.logged(),
       instances: handling.instances(),
       others_run: handling.others_run(),
     }
@@ -330,6 +411,7 @@ impl Fields for Observed {
       ("decisions", self.decisions.to_string()),
       ("childDecisions", self.child_decisions.to_string()),
       ("resumed", self.resumed.to_string()),
+      ("logged", self.logged.to_string()),
       ("instances", self.instances.to_string()),
       ("othersRun", self.others_run.to_string()),
     ]
@@ -349,10 +431,13 @@ enum Act {
   StopKeeper(usize),
   RestartKeeper(usize),
   RecoverChild(usize),
+  EndNested(Cleanup, bool),
+  HearNested,
+  FailHook(Hook),
 }
 
 impl Act {
-  const ALL: [Self; 23] = [
+  const ALL: [Self; 36] = [
     Self::Handle(Kind::Told),
     Self::Handle(Kind::Selected),
     Self::Handle(Kind::Identified),
@@ -376,14 +461,24 @@ impl Act {
     Self::RestartKeeper(2),
     Self::RecoverChild(0),
     Self::RecoverChild(1),
+    Self::EndNested(Cleanup::GuardianDecides, false),
+    Self::EndNested(Cleanup::GuardianDecides, true),
+    Self::EndNested(Cleanup::RestartFails, false),
+    Self::EndNested(Cleanup::RestartFails, true),
+    Self::EndNested(Cleanup::KeeperStops, false),
+    Self::EndNested(Cleanup::KeeperStops, true),
+    Self::EndNested(Cleanup::KeeperRestarts, false),
+    Self::EndNested(Cleanup::KeeperRestarts, true),
+    Self::EndNested(Cleanup::ChildRecovers, false),
+    Self::EndNested(Cleanup::ChildRecovers, true),
+    Self::HearNested,
+    Self::FailHook(Hook::PreRestart),
+    Self::FailHook(Hook::PostStop),
   ];
 
   /// Tells whether other actors than the target take part, so that it keeps its failed message.
   const fn is_elsewhere(self) -> bool {
-    matches!(
-      self,
-      Self::EndError(_) | Self::FailRestarts(..) | Self::StopKeeper(_) | Self::RestartKeeper(_) | Self::RecoverChild(_)
-    )
+    !matches!(self, Self::Handle(_) | Self::Answer | Self::Fail(_) | Self::FailByTimer | Self::FailChild)
   }
 }
 
@@ -416,6 +511,9 @@ impl HandlingDriver {
       | Act::StopKeeper(restarts) => handling.stop_keeper(restarts),
       | Act::RestartKeeper(restarts) => handling.restart_keeper(restarts),
       | Act::RecoverChild(restarts) => handling.recover_child(restarts),
+      | Act::EndNested(cleanup, is_logged) => handling.end_nested(cleanup, is_logged),
+      | Act::HearNested => handling.hear_nested(),
+      | Act::FailHook(hook) => handling.fail_hook(hook),
     }
     self.acts.borrow_mut().insert((act, self.keeps_failed));
     self.keeps_failed = matches!(act, Act::Fail(_)) || (act.is_elsewhere() && self.keeps_failed);
@@ -439,6 +537,10 @@ fn act_of_mutant(action: &str) -> Option<Act> {
     | "mutantStoppedErrorsShareCatcher" => Act::StopKeeper(1),
     | "mutantRestartedErrorsShareCatcher" => Act::RestartKeeper(2),
     | "mutantRecoveredErrorsShareCatcher" => Act::RecoverChild(1),
+    | "mutantNestedErrorsShareCatcher" => Act::EndNested(Cleanup::GuardianDecides, false),
+    | "mutantKeptNestedErrorsShareCatcher" => Act::EndNested(Cleanup::KeeperStops, true),
+    | "mutantHeardErrorsShareDrop" => Act::HearNested,
+    | "mutantHookErrorsEscape" => Act::FailHook(Hook::PostStop),
     | "mutantPanicPassesForDrop" => Act::Fail(Failing::Panicked),
     | "mutantResumedEscapes" | "mutantFailedMessageStays" => Act::Answer,
     | "mutantReplacedEscapes" => Act::FailChild,
@@ -474,6 +576,9 @@ impl ReplayDriver for HandlingDriver {
       | "stopKeeper" => self.act(Act::StopKeeper(pick(step, "restarts")?)),
       | "restartKeeper" => self.act(Act::RestartKeeper(pick(step, "restarts")?)),
       | "recoverChild" => self.act(Act::RecoverChild(pick(step, "restarts")?)),
+      | "endNested" => self.act(Act::EndNested(pick(step, "cleanup")?, pick(step, "isLogged")?)),
+      | "hearNested" => self.act(Act::HearNested),
+      | "failHook" => self.act(Act::FailHook(pick(step, "hook")?)),
       | mutant => {
         let act = act_of_mutant(mutant).ok_or_else(|| io::Error::other(format!("unexpected action `{mutant}`")))?;
         self.act(act);
@@ -532,8 +637,12 @@ fn replay(mode: ReplayMode, step: &str, (samples, steps): (usize, usize)) -> (Di
 }
 
 fn matches_the_spec(mode: ReplayMode) {
-  let (differences, acts) = replay(mode, "step", WALKS);
-  assert_eq!(differences, Differences::new(), "the drops of messages and errors follow {MAIN}.qnt");
+  let mut acts = Acts::new();
+  for (step, walks) in [("step", WALKS), ("nestedStep", NESTED_WALKS)] {
+    let (differences, taken) = replay(mode, step, walks);
+    assert_eq!(differences, Differences::new(), "the drops of messages and errors follow {step} of {MAIN}.qnt");
+    acts.extend(taken);
+  }
   for (act, keeps_failed) in Act::ALL.into_iter().flat_map(|act| [(act, false), (act, true)]) {
     assert!(acts.contains(&(act, keeps_failed)), "walks take {act:?} with a failed message kept: {keeps_failed}");
   }
@@ -564,6 +673,10 @@ fn differences_of_first(mutant: &str) -> Vec<ExpectedDiff> {
     | "RecoveredErrorsShareCatcher" => {
       vec![("errors", "0", "2"), ("source", "Nobody", "Child"), ("resumed", "0", "1"), SYSTEM_ENDS]
     },
+    | "NestedErrorsShareCatcher" => vec![("errors", "0", "2"), ("source", "Nobody", "Guardian"), SYSTEM_ENDS],
+    | "KeptNestedErrorsShareCatcher" => vec![("errors", "0", "2"), ("source", "Nobody", "Keeper"), SYSTEM_ENDS],
+    | "HeardErrorsShareDrop" => escape_from("Listener"),
+    | "HookErrorsEscape" => vec![("errors", "0", "2"), ("source", "Nobody", "Child"), SYSTEM_ENDS],
     | "DropFailsActor" | "LeavingErrorIsDecided" => vec![("decisions", "1", "0")],
     | "DropIsSilent" => vec![SILENT, ("source", "Nobody", "Target")],
     | "PanicPassesForDrop" => {
@@ -605,6 +718,10 @@ fn rejects_each_mutant(mode: ReplayMode) {
     "StoppedErrorsShareCatcher",
     "RestartedErrorsShareCatcher",
     "RecoveredErrorsShareCatcher",
+    "NestedErrorsShareCatcher",
+    "KeptNestedErrorsShareCatcher",
+    "HeardErrorsShareDrop",
+    "HookErrorsEscape",
     "DropFailsActor",
     "DropIsSilent",
     "PanicPassesForDrop",

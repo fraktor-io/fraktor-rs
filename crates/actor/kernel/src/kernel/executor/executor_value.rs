@@ -211,7 +211,7 @@ use crate::kernel::actor::supervision::GuardianSupervisorStrategy;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::execution_host;
 use crate::kernel::execution_host::catch_unwind;
-use crate::kernel::execution_host::KeptValues;
+use crate::kernel::execution_host::{Contained, KeptValues};
 use alloc::format;
 use alloc::vec;
 use core::any;
@@ -4300,8 +4300,7 @@ impl SharedTables {
   /// (`dungeon/FaultHandling.scala:254-257`).
   fn publish_hook_failure(&self, target: &ActorRef, outcome: HookOutcome) {
     if let HookOutcome::Failed(failure) = outcome {
-      let ActorHookFailure { message, cause_type, cause, .. } = *failure;
-      self.publish_cell_failure(target, cause_type, message.as_deref(), cause.map(ErrorCause::from_actor_error));
+      self.publish_failed_drop(target, *failure);
     }
   }
 
@@ -4348,12 +4347,34 @@ impl SharedTables {
     }
   }
 
-  /// Publishes that a message that `target` has handled panicked as it was dropped.
+  /// Publishes how the last hook of `target` failed, or how a value that it is done with panicked
+  /// as it was dropped, and lets go of the error.
   #[cold]
   #[inline(never)]
   pub(super) fn publish_failed_drop(&self, target: &ActorRef, failure: ActorHookFailure) {
     let ActorHookFailure { message, cause_type, cause, .. } = failure;
-    self.publish_cell_failure(target, cause_type, message.as_deref(), cause.map(ErrorCause::from_actor_error));
+    let cause = cause.map(ErrorCause::from_actor_error);
+    self.publish_cell_failure(target, cause_type, message.as_deref(), cause.clone());
+    self.drop_published(target, cause);
+  }
+
+  /// Drops `cause`, which an event of `target` has told of and no supervisor gets, each of its
+  /// errors by itself.
+  ///
+  /// The `Error` of a drop that panics carries no value. The payload of that panic may panic again
+  /// as it is dropped, and so on without an end.
+  fn drop_published(&self, target: &ActorRef, cause: Option<ErrorCause>) {
+    let errors = cause.into_iter().flat_map(Leftover::of_error);
+    execution_host::drop_each_with(errors, |error| {
+      let dropped = self.run_actor_hook(move || {
+        drop(error);
+        Ok(())
+      });
+      if let HookOutcome::Failed(failure) = dropped {
+        self.publish_cell_failure(target, failure.cause_type, failure.message.as_deref(), None);
+        execution_host::ignore_unwind(|| drop(failure));
+      }
+    });
   }
 
   /// Takes all five user-holding fields out of `cell` and drops them
@@ -5077,7 +5098,7 @@ impl SharedTables {
     // A stop after a reply, which the message asked for before it failed,
     // wins: its `Terminate` is queued, and no decision applies.
     if cell.has_deferred_replies() {
-      self.drop_handled(cell, (cause, death_pact));
+      self.drop_leftovers(cell, KeptValues::new(cause.into_iter().flat_map(Leftover::of_error).collect()));
       return;
     }
     let (kind, cause_name, message, cause_type, cause_payload) = match death_pact {
@@ -6427,11 +6448,13 @@ impl SharedTables {
         // `PreRestartException` is an `ActorInitializationException` (Actor.scala:233-241).
         event = event.with_captured_cause_of(SupervisionFailureKind::Initialization, captured);
       }
-      let link = CauseLink::thrown_with_type(FailureKind::MessageHandling, message, Some(cause_type), pre_cause);
+      let link =
+        CauseLink::thrown_with_type(FailureKind::MessageHandling, message, Some(cause_type), pre_cause.clone());
       let event = event.with_nested_cause(Some(FailureCause::from_chain(vec![link])));
       // `faultRecreate` logs it through `ActorCell.publish`
       // (dungeon/FaultHandling.scala:105-108).
       self.publish_as_cell(event);
+      self.drop_published(&target, pre_cause);
     }
     self.release_failed_message(cell, &target);
     if !mailbox.is_suspended() {
@@ -6532,7 +6555,7 @@ impl SharedTables {
               cause_payload: None,
               original_actor: None,
               initialization_path: None,
-              restart_cause: Some(Box::new((target.path(), cause.clone()))),
+              restart_cause: Some(Box::new(Contained::new((target.path(), cause.clone())))),
               escalation: false,
             };
             self.handle_invoke_failure(cell, mailbox, failure, &survivors);
@@ -6555,7 +6578,7 @@ impl SharedTables {
           cause_payload: restart_cause.map(ErrorCause::from_actor_error),
           original_actor: None,
           initialization_path: None,
-          restart_cause: Some(Box::new((target.path(), cause.clone()))),
+          restart_cause: Some(Box::new(Contained::new((target.path(), cause.clone())))),
           escalation: false,
         };
         self.handle_invoke_failure(cell, mailbox, failure, &survivors);
@@ -6757,8 +6780,7 @@ impl SharedTables {
         )])
       },
       | FailureKind::PostRestart => {
-        let actor_path =
-          failure.restart_cause.as_deref().map_or_else(|| failure.child.path(), |(path, _)| path.clone());
+        let actor_path = failure.failed_restart().map_or_else(|| failure.child.path(), |(path, _)| path.clone());
         let hook_failure = CauseLink::thrown_with_type(
           FailureKind::MessageHandling,
           failure.message.clone(),
@@ -6771,7 +6793,7 @@ impl SharedTables {
           actor_path,
           FailureCause::from_chain(vec![hook_failure]),
         )];
-        if let Some((path, original)) = failure.restart_cause.as_deref() {
+        if let Some((path, original)) = failure.failed_restart() {
           Self::push_restart_causes(&mut chain, path, original);
         }
         FailureCause::from_chain(chain)
@@ -6884,7 +6906,7 @@ impl SharedTables {
   }
 
   pub(crate) fn post_restart_cause_message(failure: &Failure) -> String {
-    let restart = failure.restart_cause.as_deref();
+    let restart = failure.failed_restart();
     let original_type = restart.map_or(failure.cause_type, |(_, cause)| {
       if cause.cause_name == POST_RESTART_CAUSE {
         cause.cause_name
