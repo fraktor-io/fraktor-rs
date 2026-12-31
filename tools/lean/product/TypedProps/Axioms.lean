@@ -18,6 +18,8 @@ import TypedProps
 #print axioms TypedProps.Proofs.rust_first_index_of_empty
 #print axioms TypedProps.Proofs.rust_first_index_of_head_match
 #print axioms TypedProps.Proofs.rust_count_of_empty
+#print axioms TypedProps.Proofs.rust_first_index_of_finds_first
+#print axioms TypedProps.Proofs.rust_count_of_matches_all_of
 #print axioms TypedProps.Proofs.rust_resolve_dispatcher_code_empty
 #print axioms TypedProps.Proofs.rust_resolve_dispatcher_code_head_match
 #print axioms TypedProps.Proofs.rust_resolve_dispatcher_code_matches_model

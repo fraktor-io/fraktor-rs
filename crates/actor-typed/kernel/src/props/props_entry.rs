@@ -16,7 +16,9 @@
 
 //! A single configuration node in a [`Props`](crate::props::Props) chain.
 
-use crate::props::{ActorTags, DispatcherSelector, MailboxSelector, PropsEntryKind};
+use fraktor_actor_typed_domain::props::PropsEntryKind;
+
+use crate::props::{ActorTags, DispatcherSelector, MailboxSelector};
 
 /// One configuration node stored in a [`Props`](crate::props::Props) chain.
 #[derive(Clone, Debug, PartialEq, Eq)]

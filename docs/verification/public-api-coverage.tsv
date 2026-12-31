@@ -2844,13 +2844,13 @@ pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_L
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_STRING: Self	data-value
 pub const fraktor_actor_typed_domain::DurableQueueAttempt::FIRST: Self	typed-delivery
 pub const fraktor_actor_typed_domain::DurableQueueProgress::EMPTY: Self	typed-delivery
+pub const fraktor_actor_typed_domain::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-value
+pub const fraktor_actor_typed_domain::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	data-value
+pub const fraktor_actor_typed_domain::props::PropsLookup::DISPATCHER_NONE: u8	data-value
+pub const fraktor_actor_typed_domain::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
 pub const fraktor_actor_typed_kernel::delivery::durable_producer_queue::NO_QUALIFIER: &str	typed-delivery
 pub const fraktor_actor_typed_kernel::props::DispatcherSelector::DEFAULT_BLOCKING_IO_DISPATCHER: &'static str	data-value
 pub const fraktor_actor_typed_kernel::props::MailboxSelector::DEFAULT_MAILBOX_ID: &'static str	typed-default-mailbox
-pub const fraktor_actor_typed_kernel::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-value
-pub const fraktor_actor_typed_kernel::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	data-value
-pub const fraktor_actor_typed_kernel::props::PropsLookup::DISPATCHER_NONE: u8	data-value
-pub const fraktor_actor_typed_kernel::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
 pub const fraktor_cluster_domain::member::DataCenter::DEFAULT_NAME: &'static str	data-value
 pub const fraktor_cluster_domain::member::Roles::DATA_CENTER_PREFIX: &'static str	data-value
 pub const fraktor_cluster_domain::member::UpNumber::MAX: Self	cluster-up-number
@@ -3311,6 +3311,7 @@ pub enum fraktor_actor_typed_domain::behavior::BehaviorTag	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::CanonicalStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::InterceptorDecision	typed-interceptor-decision
 pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
+pub enum fraktor_actor_typed_domain::props::PropsEntryKind	data-value
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
 pub enum fraktor_actor_typed_domain::routing::HashRingUpdate	typed-pool-router
@@ -3331,7 +3332,6 @@ pub enum fraktor_actor_typed_kernel::logging::LogLevel	gap-actor-event
 pub enum fraktor_actor_typed_kernel::props::DispatcherSelector	data-value
 pub enum fraktor_actor_typed_kernel::props::MailboxSelector	gap-typed-runtime
 pub enum fraktor_actor_typed_kernel::props::PropsEntry	data-value
-pub enum fraktor_actor_typed_kernel::props::PropsEntryKind	data-value
 pub enum fraktor_actor_typed_kernel::timer::TimerMode	gap-typed-runtime
 pub enum fraktor_cluster_domain::app_version::AppVersionError	data-value
 pub enum fraktor_cluster_domain::member::MemberStatus	data-value
@@ -5797,6 +5797,9 @@ pub fn fraktor_actor_typed_domain::behavior::InterceptorDecision::decide_transfo
 pub fn fraktor_actor_typed_domain::behavior::InterceptorDecision::decide_transform_match(matched: bool) -> Self	typed-interceptor-decision
 pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::declare(&mut self, child: K, parent: K) -> Vec<SubclassRoute<K>>	typed-event-subclass-links
 pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::reaches(&self, from: K, to: K) -> bool	typed-event-subclass-links
+pub fn fraktor_actor_typed_domain::props::PropsLookup::count_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> usize	typed-props-count-kind
+pub fn fraktor_actor_typed_domain::props::PropsLookup::first_index_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> Option<usize>	typed-props-scan-index
+pub fn fraktor_actor_typed_domain::props::PropsLookup::resolve_dispatcher_code(codes: &[u8]) -> u8	typed-props-dispatcher-code
 pub fn fraktor_actor_typed_domain::receptionist::Registry::deregister(&mut self, key: &K, actor: &A) -> Option<bool>	typed-receptionist
 pub fn fraktor_actor_typed_domain::receptionist::Registry::register(&mut self, key: &K, actor: A, instance: S) -> bool	typed-receptionist
 pub fn fraktor_actor_typed_domain::receptionist::Registry::service_terminated(&mut self, actor: &A) -> Vec<K>	typed-receptionist
@@ -6290,9 +6293,6 @@ pub fn fraktor_actor_typed_kernel::props::Props::with_tags(self, tags: ActorTags
 pub fn fraktor_actor_typed_kernel::props::Props::without_dispatchers(&self) -> Self	typed-props-drop-dispatchers
 pub fn fraktor_actor_typed_kernel::props::Props::without_mailboxes(&self) -> Self	typed-props-drop-mailboxes
 pub fn fraktor_actor_typed_kernel::props::Props::without_tags(&self) -> Self	data-value
-pub fn fraktor_actor_typed_kernel::props::PropsLookup::count_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> usize	typed-props-count-kind
-pub fn fraktor_actor_typed_kernel::props::PropsLookup::first_index_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> Option<usize>	typed-props-scan-index
-pub fn fraktor_actor_typed_kernel::props::PropsLookup::resolve_dispatcher_code(codes: &[u8]) -> u8	typed-props-dispatcher-code
 pub fn fraktor_actor_typed_kernel::pubsub::topic::Topic::create<T: Clone + Send + 'static>(topic_name: impl Into<String>) -> Behavior<TopicCommand<T>>	typed-pubsub-topic
 pub fn fraktor_actor_typed_kernel::receptionist::Deregistered::is_for_key<T>(&self, key: &ServiceKey<T>) -> bool	data-value
 pub fn fraktor_actor_typed_kernel::receptionist::Deregistered::key(&self) -> &ServiceKeyId	data-value
@@ -10979,6 +10979,9 @@ pub fraktor_actor_typed_domain::behavior::NextBehaviorStep::Replace	gap-actor-do
 pub fraktor_actor_typed_domain::behavior::NextBehaviorStep::Resolve	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::NextBehaviorStep::Stop	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::NextBehaviorStep::Unhandled	gap-actor-domain
+pub fraktor_actor_typed_domain::props::PropsEntryKind::Dispatcher	data-value
+pub fraktor_actor_typed_domain::props::PropsEntryKind::Mailbox	data-value
+pub fraktor_actor_typed_domain::props::PropsEntryKind::Tags	data-value
 pub fraktor_actor_typed_domain::receptionist::Membership::registered: bool	data-value
 pub fraktor_actor_typed_domain::receptionist::Membership::subscribed: bool	data-value
 pub fraktor_actor_typed_domain::receptionist::ReceptionistAction::Deregister { has_registration: bool }	data-value
@@ -11094,9 +11097,6 @@ pub fraktor_actor_typed_kernel::props::MailboxSelector::FromConfig(String)	gap-t
 pub fraktor_actor_typed_kernel::props::PropsEntry::Dispatcher(DispatcherSelector)	data-value
 pub fraktor_actor_typed_kernel::props::PropsEntry::Mailbox(MailboxSelector)	data-value
 pub fraktor_actor_typed_kernel::props::PropsEntry::Tags(ActorTags)	data-value
-pub fraktor_actor_typed_kernel::props::PropsEntryKind::Dispatcher	data-value
-pub fraktor_actor_typed_kernel::props::PropsEntryKind::Mailbox	data-value
-pub fraktor_actor_typed_kernel::props::PropsEntryKind::Tags	data-value
 pub fraktor_actor_typed_kernel::timer::TimerMode::FixedDelayMode	gap-typed-runtime
 pub fraktor_actor_typed_kernel::timer::TimerMode::FixedDelayModeWithInitialDelay(Duration)	gap-typed-runtime
 pub fraktor_actor_typed_kernel::timer::TimerMode::FixedRateMode	gap-typed-runtime
@@ -13343,6 +13343,7 @@ pub mod fraktor_actor_port::thread	namespace
 pub mod fraktor_actor_port::timed_wait	namespace
 pub mod fraktor_actor_typed_domain::behavior	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
+pub mod fraktor_actor_typed_domain::props	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_actor_typed_domain::supervision	namespace
@@ -14188,6 +14189,7 @@ pub struct fraktor_actor_typed_domain::DurableQueueProgress	typed-delivery
 pub struct fraktor_actor_typed_domain::WorkPullingWorker	work-pulling
 pub struct fraktor_actor_typed_domain::eventstream::SubclassLinks<K>	typed-event-subclass-links
 pub struct fraktor_actor_typed_domain::eventstream::SubclassRoute<K>	typed-event-subclass-links
+pub struct fraktor_actor_typed_domain::props::PropsLookup	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
@@ -14261,7 +14263,6 @@ pub struct fraktor_actor_typed_kernel::pattern::TypedAskFuture<Res>	typed-ask-pa
 pub struct fraktor_actor_typed_kernel::pattern::TypedStatusAskFuture<Res>	typed-ask-pattern
 pub struct fraktor_actor_typed_kernel::props::ActorTags	data-value
 pub struct fraktor_actor_typed_kernel::props::Props	gap-typed-runtime
-pub struct fraktor_actor_typed_kernel::props::PropsLookup	data-value
 pub struct fraktor_actor_typed_kernel::pubsub::topic::Topic	typed-pubsub-topic
 pub struct fraktor_actor_typed_kernel::pubsub::topic::TopicCommand<T>	typed-pubsub-topic
 pub struct fraktor_actor_typed_kernel::pubsub::topic::TopicStats	typed-pubsub-topic

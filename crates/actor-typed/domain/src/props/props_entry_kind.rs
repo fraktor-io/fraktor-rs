@@ -14,9 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Category tag for nodes in a [`Props`](crate::props::Props) chain.
+//! Category tag for nodes in a `Props` chain.
 
-/// The category of a [`PropsEntry`](crate::props::PropsEntry) in a `Props` chain.
+/// The category of a configuration node in a `Props` chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PropsEntryKind {
   /// A dispatcher selector node (`DispatcherSelector`).

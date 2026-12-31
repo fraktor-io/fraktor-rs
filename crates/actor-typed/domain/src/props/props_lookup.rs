@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure first-wins lookup operations over a [`Props`](crate::props::Props) chain
+//! Pure first-wins lookup operations over a `Props` chain
 //! (`Props.scala:102-145`).
 
 use crate::props::PropsEntryKind;
