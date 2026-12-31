@@ -74,6 +74,25 @@ fn fifo_serves_the_oldest_own_task_and_the_outside_after_three() {
 }
 
 #[test]
+fn an_outside_task_waits_for_three_own_ones_after_each_outside_task_ahead_of_it() {
+  let queues = TaskQueues::new(1, TaskPeekingMode::Fifo);
+  let (sent, received) = channel();
+  let own = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+  own.iter().for_each(|name| {
+    push(&queues, Some(0), name, &sent);
+  });
+  let gate = PoolGate::new(&OPEN);
+  // With no other work the worker claims its own tasks, and counts three of them.
+  (0..4).for_each(|_| queues.claim(0, &gate).expect("ten tasks wait").run());
+  ["first", "second", "third"].iter().for_each(|name| {
+    push(&queues, OUTSIDE, name, &sent);
+  });
+
+  let expected = ["1", "2", "3", "4", "first", "5", "6", "7", "second", "8", "9", "10", "third"];
+  assert_eq!(claims(&queues, 0, received.try_iter()), expected);
+}
+
+#[test]
 fn lifo_serves_the_newest_own_task_and_the_outside_after_three() {
   let queues = TaskQueues::new(1, TaskPeekingMode::Lifo);
   let (sent, received) = channel();
