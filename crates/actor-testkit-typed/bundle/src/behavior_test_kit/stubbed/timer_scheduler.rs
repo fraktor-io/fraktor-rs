@@ -95,13 +95,13 @@ impl<M: Clone + Send + Sync + 'static, E: 'static> StubbedTimerScheduler<M, E> {
         if timer.mode == TimerMode::SingleMode {
           remove(&active_timers, &send_key);
         }
-        (timer.send)();
+        timer.send();
       }
     });
 
     let deliver = Arc::clone(&self.deliver);
     let entry_msg = Arc::clone(&msg_arc);
-    let timer = ActiveTimer { send: Arc::new(move || deliver(&entry_msg)), mode };
+    let timer = ActiveTimer::new(Arc::new(move || deliver(&entry_msg)), mode);
     let overriding = self.active_timers.read().get(&key).is_some();
     let before = self.active_timers.read();
     let last = self.active_timers.replace(before.updated(&key, timer));

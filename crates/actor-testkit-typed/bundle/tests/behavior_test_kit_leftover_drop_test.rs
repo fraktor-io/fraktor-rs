@@ -230,3 +230,24 @@ fn a_lookup_drops_the_messages_of_the_timers_that_the_eq_of_its_key_cancels() {
     assert_eq!(kit.retrieve_all_effects().len(), 2, "both timers are cancelled");
   });
 }
+
+/// The map keeps the key object of a start, and may be the last to hold it next to the message.
+#[test]
+fn a_cancelled_timer_drops_its_key_and_its_message() {
+  in_a_child_process("a_cancelled_timer_drops_its_key_and_its_message", || {
+    let drops = Drops::default();
+    let (mut kit, timers) = kit_and_timers();
+    let key = |held| TimerKey::new(Compared(|| (), held));
+    let message = Timed::Start(Held(drops.clone()));
+    timers
+      .start_single_timer(key(Held(drops.clone())), message, Duration::from_secs(1))
+      .expect("the scheduler takes the timer");
+    drop(kit.retrieve_all_effects());
+
+    drops.arm();
+    timers.cancel(key(Held(Drops::default())));
+
+    assert_eq!(drops.count(), 2, "the key and the message go once");
+    assert!(matches!(kit.retrieve_effect(), Effect::TimerCancelled(_)), "the kit goes on");
+  });
+}
