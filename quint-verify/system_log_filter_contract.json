@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
+  "main": "system_log_filter_contract",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 120
+}
