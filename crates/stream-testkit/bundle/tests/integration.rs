@@ -173,6 +173,7 @@ mod substream_subscription_timeout_spec;
 mod supervision_recovery_regression_test;
 mod system_materializer_spec;
 mod take_last_sink_spec;
+mod test_actor;
 mod test_publisher_subscriber_spec;
 mod test_sink_probe_mbt_test;
 mod throttle_token_bucket_precondition_test;

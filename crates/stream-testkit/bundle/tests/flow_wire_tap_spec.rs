@@ -15,6 +15,9 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../scaladsl/FlowWireTapSpec.scala` (#1889).
+//!
+//! The source of `:36-41` does not wait for the callback of the future, so the callback can come from the first
+//! poll. That case therefore runs a second stream, whose publisher waits until the callback is registered.
 
 extern crate fraktor_actor;
 
@@ -27,13 +30,18 @@ use std::{
 use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  dsl::{Flow, Sink, Source},
   error::StreamError,
+  graph_ops::GraphFragment,
   operators::{
     sink::{ForeachSink, SinkCompletion},
     FlowStage, WireTapStage,
   },
+  shape::{FlowShape, Inlet, Outlet},
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
+
+use super::{stage_blueprint::StageBlueprint, stream_system::StreamSystem, test_actor::TestActor};
 
 macro_rules! test_error {
   ($name:ident) => {
@@ -59,6 +67,21 @@ fn outcome_of(outcome: &SinkCompletion) -> Option<Result<(), String>> {
   outcome.value().map(|end| end.map_err(|e| e.to_string()))
 }
 
+/// `source.wireTap(testActor ! _).runWith(Sink.ignore)`.
+fn run_wire_tap<T>(source: &Source<T>, test_actor: &TestActor<T>, mat: &StreamSystem) -> SinkCompletion
+where
+  T: Clone + fmt::Debug + PartialEq + Send + Sync + 'static,
+{
+  let tell = test_actor.tell_element();
+  let tap = WireTapStage::new(move |element: &T| tell(element.clone()));
+  let wire_tap: Flow<T, T, NotUsed> = Flow::from_graph(GraphFragment::from_stage(StageBlueprint::new(
+    (1, 1),
+    |stage| FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0)),
+    move |ins, outs, cx| tap.create_logic_and_materialized_value(ins[0], outs[0], cx),
+  )));
+  source.clone().via(wire_tap).run_with(&Sink::ignore(), mat).expect("the stream runs")
+}
+
 #[test]
 fn call_the_procedure_for_each_element() {
   let seen = Arc::new(Mutex::new(Vec::new()));
@@ -75,29 +98,27 @@ fn call_the_procedure_for_each_element() {
   assert_eq!(*seen.lock().unwrap(), (1..=100).collect::<Vec<_>>());
 }
 
+/// `FlowWireTapSpec.scala:36-41`.
 #[test]
 fn complete_the_future_for_an_empty_stream() {
-  let sink = ignore_sink::<String>();
-  let (_probe, outcome) = LinearStreamProbe::<String, String>::scripted_to_sink(
-    Vec::new(),
-    vec![Arc::new(WireTapStage::new(|_: &String| {})) as Arc<dyn FlowStage<Mat = NotUsed>>],
-    &sink,
-    &Attributes::none(),
-  );
-  assert_eq!(outcome_of(&outcome), Some(Ok(())));
+  let (mat, test_actor) = (StreamSystem::start(), TestActor::<String>::new());
+  let _end = test_actor.tell_end_of(run_wire_tap(&Source::empty(), &test_actor, &mat));
+  test_actor.expect_success();
+
+  let (p, _end) = test_actor.run_from_publisher(|source| run_wire_tap(source, &test_actor, &mat));
+  test_actor.expect_no_message();
+  p.send_complete();
+  test_actor.expect_success();
 }
 
+/// `FlowWireTapSpec.scala:43-53`.
 #[test]
 fn yield_the_first_error() {
-  let sink = ignore_sink::<i32>();
-  let (mut probe, outcome) = LinearStreamProbe::<i32, i32>::manual_to_sink(
-    vec![Arc::new(WireTapStage::new(|_: &i32| {})) as Arc<dyn FlowStage<Mat = NotUsed>>],
-    &sink,
-    &Attributes::none(),
-  );
-  probe.expect_request();
-  probe.send_error(StreamError::from_error(TestError("ex")));
-  assert_eq!(outcome_of(&outcome), Some(Err(String::from("ex"))));
+  let (mat, test_actor) = (StreamSystem::start(), TestActor::<i32>::new());
+  let (p, _end) = test_actor.run_from_publisher(|source| run_wire_tap(source, &test_actor, &mat));
+  let ex = StreamError::from_error(TestError("ex"));
+  p.send_error(ex.clone());
+  test_actor.expect_failure(&ex);
 }
 
 #[test]

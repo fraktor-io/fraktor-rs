@@ -16,27 +16,20 @@
 
 //! Port of `stream-tests/.../scaladsl/FlowForeachSpec.scala`.
 //!
-//! The channel of [`TestActor`] stands for `testActor`: it keeps the order in which the messages were sent.
+//! The source of `:30-45` does not wait for the callback of the future, so the callback can come from the first
+//! poll. Both cases therefore run a second stream, whose publisher waits until the callback is registered.
 
 extern crate fraktor_actor;
 
-use std::{
-  error::Error,
-  fmt,
-  sync::mpsc::{channel, Receiver, Sender},
-  time::Duration,
-};
+use std::{error::Error, fmt};
 
 use fraktor_stream_kernel::kernel::{
   dsl::{Sink, Source},
   error::StreamError,
   operators::sink::SinkCompletion,
 };
-use fraktor_stream_testkit::testkit::TestPublisher;
 
-use crate::{stage_blueprint::await_some, stream_system::StreamSystem, stream_test_kit_spec::dilated};
-
-const WAIT: Duration = Duration::from_secs(3);
+use crate::{stage_blueprint::await_some, stream_system::StreamSystem, test_actor::TestActor};
 
 #[derive(Debug)]
 struct RuntimeError(&'static str);
@@ -49,83 +42,53 @@ impl fmt::Display for RuntimeError {
 
 impl Error for RuntimeError {}
 
-#[derive(Debug, PartialEq)]
-enum TestMessage<T> {
-  Element(T),
-  Done,
-}
-
-/// `testActor` and the messages that it has received.
-struct TestActor<T> {
-  sender: Sender<TestMessage<T>>,
-  messages: Receiver<TestMessage<T>>,
-}
-
-impl<T: fmt::Debug + PartialEq + Send + 'static> TestActor<T> {
-  fn new() -> Self {
-    let (sender, messages) = channel();
-    Self { sender, messages }
-  }
-
-  /// `runForeach(testActor ! _)`.
-  fn run_foreach(&self, source: &Source<T>, mat: &StreamSystem) -> SinkCompletion {
-    let sender = self.sender.clone();
-    let tell = move |element| sender.send(TestMessage::Element(element)).expect("the test actor lives");
-    source.run_with(&Sink::foreach(tell), mat).expect("the stream runs")
-  }
-
-  /// `future.foreach { _ => testActor ! "done" }`.
-  fn tell_done_after(&self, future: &SinkCompletion) {
-    await_end(future).expect("the stream succeeds");
-    self.sender.send(TestMessage::Done).expect("the test actor lives");
-  }
-
-  fn expect_message(&self, expected: TestMessage<T>) {
-    assert_eq!(self.messages.recv_timeout(dilated(WAIT)), Ok(expected));
-  }
-}
-
-fn await_end(future: &SinkCompletion) -> Result<(), StreamError> {
-  await_some("the end of the stream", || future.value())
+/// `source.runForeach(testActor ! _)`.
+fn run_foreach<T>(source: &Source<T>, test_actor: &TestActor<T>, mat: &StreamSystem) -> SinkCompletion
+where
+  T: fmt::Debug + PartialEq + Send + 'static,
+{
+  source.run_with(&Sink::foreach(test_actor.tell_element()), mat).expect("the stream runs")
 }
 
 /// `FlowForeachSpec.scala:30-38`.
 #[test]
 fn call_the_procedure_for_each_element() {
-  let mat = StreamSystem::start();
-  let test_actor = TestActor::new();
-  let future = test_actor.run_foreach(&Source::from_vec(vec![1, 2, 3]), &mat);
-  test_actor.tell_done_after(&future);
-  test_actor.expect_message(TestMessage::Element(1));
-  test_actor.expect_message(TestMessage::Element(2));
-  test_actor.expect_message(TestMessage::Element(3));
-  test_actor.expect_message(TestMessage::Done);
+  let (mat, test_actor) = (StreamSystem::start(), TestActor::new());
+  let _end = test_actor.tell_end_of(run_foreach(&Source::from_vec(vec![1, 2, 3]), &test_actor, &mat));
+  (1..=3).for_each(|element| test_actor.expect_element(&element));
+  test_actor.expect_success();
+
+  let (p, end) = test_actor.run_from_publisher(|source| run_foreach(source, &test_actor, &mat));
+  (1..=3).for_each(|element| p.send_next(element));
+  (1..=3).for_each(|element| test_actor.expect_element(&element));
+  test_actor.expect_no_message();
+  end.expect_pending();
+  p.send_complete();
+  test_actor.expect_success();
 }
 
 /// `FlowForeachSpec.scala:40-45`.
 #[test]
 fn complete_the_future_for_an_empty_stream() {
-  let mat = StreamSystem::start();
-  let test_actor = TestActor::<String>::new();
-  let future = test_actor.run_foreach(&Source::from_vec(Vec::new()), &mat);
-  test_actor.tell_done_after(&future);
-  test_actor.expect_message(TestMessage::Done);
+  let (mat, test_actor) = (StreamSystem::start(), TestActor::<String>::new());
+  let _end = test_actor.tell_end_of(run_foreach(&Source::empty(), &test_actor, &mat));
+  test_actor.expect_success();
+
+  let (p, _end) = test_actor.run_from_publisher(|source| run_foreach(source, &test_actor, &mat));
+  test_actor.expect_no_message();
+  p.send_complete();
+  test_actor.expect_success();
 }
 
 /// `FlowForeachSpec.scala:47-57`.
 #[test]
 fn yield_the_first_error() {
-  let mat = StreamSystem::start();
-  let test_actor = TestActor::<i32>::new();
-  let p = TestPublisher::<i32>::manual_probe();
-  let future = test_actor.run_foreach(&Source::from_publisher(p.clone()), &mat);
-  p.expect_subscription();
-  p.expect_request();
+  let (mat, test_actor) = (StreamSystem::start(), TestActor::<i32>::new());
+  let (p, _end) = test_actor.run_from_publisher(|source| run_foreach(source, &test_actor, &mat));
   let rte = StreamError::from_error(RuntimeError("ex"));
   p.send_error(rte.clone());
-  let error = await_end(&future).expect_err("the stream fails");
-  assert!(error.same_instance(&rte), "unexpected error: {error}");
-  assert!(test_actor.messages.try_recv().is_err(), "the procedure ran without an element");
+  test_actor.expect_failure(&rte);
+  test_actor.expect_no_message();
 }
 
 /// `FlowForeachSpec.scala:59-63`. A panic stands for the exception, and its text for the exception's equality.
@@ -134,5 +97,6 @@ fn complete_future_with_failure_when_function_throws() {
   let mat = StreamSystem::start();
   let sink = Sink::foreach(|_: i32| panic!("Boom!"));
   let future = Source::single(1).run_with(&sink, &mat).expect("the stream runs");
-  assert_eq!(await_end(&future).expect_err("the stream fails").to_string(), "Boom!");
+  let error = await_some("the end of the stream", || future.value()).expect_err("the stream fails");
+  assert_eq!(error.to_string(), "Boom!");
 }
