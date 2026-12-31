@@ -48,7 +48,9 @@ fn a_failing_waker_does_not_fail_the_stop_of_a_watched_actor() {
     let (failures_to, failures) = mpsc::channel();
     let listener = home.function_ref("failures", move |_: Option<&ActorRef>, message: Message| {
       if message.is::<Error>() {
-        failures_to.send(()).ok();
+        match failures_to.send(()) {
+          | Ok(()) | Err(_) => {},
+        }
       }
     });
     assert!(home.event_stream().subscribe(Some(listener), EventClass::of::<Error>()));

@@ -142,13 +142,13 @@ fn serve(locks: &Locks, cmds: &Receiver<Cmd>, acks: &Sender<Ack>) -> Exit {
       | Ok(Cmd::Leave) => return Exit::Leave,
       | Ok(Cmd::Reenter) => {
         let taken = panic::catch_unwind(AssertUnwindSafe(|| locks.cell.with(|_| ())));
-        acks.send(Ack::Panicked(taken.err().map(|payload| panic_text(payload.as_ref())))).ok();
+        drop(acks.send(Ack::Panicked(taken.err().map(|payload| panic_text(payload.as_ref())))));
       },
       | Ok(Cmd::EnterCell) => {
         let mut closed = false;
         let ran = panic::catch_unwind(AssertUnwindSafe(|| {
           locks.cell.with(|_| {
-            acks.send(Ack::Entered).ok();
+            drop(acks.send(Ack::Entered));
             match serve(locks, cmds, acks) {
               | Exit::Return => {},
               | Exit::Unwind => panic::resume_unwind(Box::new(Unwinding)),
@@ -165,11 +165,11 @@ fn serve(locks: &Locks, cmds: &Receiver<Cmd>, acks: &Sender<Ack>) -> Exit {
         if closed {
           return Exit::Closed;
         }
-        acks.send(Ack::Left).ok();
+        drop(acks.send(Ack::Left));
       },
       | Ok(Cmd::EnterMonitor) => {
         let entered = locks.monitor.enter();
-        acks.send(Ack::Entered).ok();
+        drop(acks.send(Ack::Entered));
         let exit = serve(locks, cmds, acks);
         drop(entered);
         match exit {
@@ -196,7 +196,9 @@ impl Worker {
     let (ack_tx, ack_rx) = mpsc::channel::<Ack>();
     let (context_tx, context_rx) = mpsc::channel();
     thread::spawn(move || {
-      context_tx.send(OwnerRecord::caller()).ok();
+      match context_tx.send(OwnerRecord::caller()) {
+        | Ok(()) | Err(_) => {},
+      }
       serve(&locks, &cmd_rx, &ack_tx);
     });
     let context = context_rx.recv_timeout(dilated(PATIENCE)).expect("the worker names its context");

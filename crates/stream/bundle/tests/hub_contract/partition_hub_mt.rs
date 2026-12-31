@@ -56,7 +56,7 @@ impl PartitionHost for Pools {
     let activity = self.activity.clone();
     let hub = asking_hub(start_after, buffer, move |call| {
       // Nobody listens or answers after the end of a walk.
-      ask.send(call).ok();
+      drop(ask.send(call));
       activity.hold();
       answered.recv().unwrap_or_else(|_| {
         activity.release();

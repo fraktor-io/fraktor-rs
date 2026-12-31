@@ -72,7 +72,7 @@ impl TempDir {
 
 impl Drop for TempDir {
   fn drop(&mut self) {
-    fs::remove_dir_all(&self.0).ok();
+    drop(fs::remove_dir_all(&self.0));
   }
 }
 
@@ -455,7 +455,7 @@ impl CwdGuard {
 
 impl Drop for CwdGuard {
   fn drop(&mut self) {
-    env::set_current_dir(&self.0).ok();
+    drop(env::set_current_dir(&self.0));
   }
 }
 
@@ -817,7 +817,7 @@ fn replay_next_to_in_flight_and_rolled_back_append_never_returns_partial_record(
         let half = bytes.len() / 2;
         file.write_all(&bytes[..half])?;
         file.flush()?;
-        partial_written_tx.send(()).ok();
+        partial_written_tx.send(()).expect("the test waits for the partial write");
         allow_fail_rx.recv().expect("allow fail");
         Err(io::Error::new(ErrorKind::BrokenPipe, "simulated partial append failure"))
       },
@@ -855,7 +855,7 @@ fn concurrent_replay_cannot_cause_first_write_to_skip_dir_sync() {
       "fresh",
       &frame1,
       |file, bytes| {
-        entered_persist_tx.send(()).ok();
+        entered_persist_tx.send(()).expect("the test waits for the persist");
         resume_persist_rx.recv().expect("resume");
         file.write_all(bytes)?;
         file.sync_all()

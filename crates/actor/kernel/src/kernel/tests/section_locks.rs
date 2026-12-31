@@ -146,7 +146,9 @@ impl Gate {
   /// the test has let go of the steps.
   fn await_turn(&self) {
     if self.arrive.send(()).is_ok() {
-      self.turn.recv().ok();
+      match self.turn.recv() {
+        | Ok(()) | Err(_) => {},
+      }
     }
   }
 }

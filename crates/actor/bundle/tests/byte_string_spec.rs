@@ -3010,7 +3010,9 @@ mod fixed_cases {
           assert_eq!(value.last_index_of_slice(&[1, 0]), None);
           assert_eq!(value.last_index_of_slice_from(&[1], MIB), None);
         }
-        sender.send(()).ok();
+        match sender.send(()) {
+          | Ok(()) | Err(_) => {},
+        }
       });
       assert!(
         receiver.recv_timeout(TestTimeFactor::from_env().dilated(LIMIT)).is_ok(),

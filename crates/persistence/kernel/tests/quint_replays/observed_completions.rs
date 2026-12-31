@@ -81,7 +81,9 @@ impl MessageQueue for ObservedQueue {
     };
     if is_completion {
       // The test may have ended already.
-      attempts.send(offered.is_ok()).ok();
+      match attempts.send(offered.is_ok()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
     offered
   }

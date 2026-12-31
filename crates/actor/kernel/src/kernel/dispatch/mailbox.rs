@@ -1047,9 +1047,11 @@ impl Drop for ResumeGatherGuard<'_> {
   fn drop(&mut self) {
     // A run handed to another context may resume the actor while the starting
     // context still holds the slot. Clear only an own entry, so that no guard
-    // brings back an owner that has already left.
+    // brings back an owner that has already left. The entry of another owner stays.
     if !self.is_nested {
-      self.slot.compare_exchange(self.owner, usize::MAX, Ordering::SeqCst, Ordering::SeqCst).ok();
+      match self.slot.compare_exchange(self.owner, usize::MAX, Ordering::SeqCst, Ordering::SeqCst) {
+        | Ok(_) | Err(_) => {},
+      }
     }
   }
 }

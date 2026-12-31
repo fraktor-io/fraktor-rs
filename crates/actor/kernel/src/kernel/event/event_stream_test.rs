@@ -207,7 +207,9 @@ fn level_logger(system: &mut ActorSystem) -> (ActorRef, mpsc::Receiver<LogLevel>
     } else {
       return;
     };
-    sender.send(level).ok();
+    match sender.send(level) {
+      | Ok(()) | Err(_) => {},
+    }
   });
   (logger, inbox)
 }
@@ -331,7 +333,9 @@ fn set_log_level_from_a_handler_inside_set_log_level_enters_again() {
     let stream = stream.clone();
     thread::spawn(move || {
       stream.set_log_level(LogLevel::Info);
-      done.send(()).ok();
+      match done.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     })
   };
   finished
@@ -355,7 +359,9 @@ fn concurrent_start_unhandled_message_forwarder_starts_one_forwarder() {
   let (sender, forwarded) = mpsc::channel();
   let observer = system.function_ref("forwardedDebugs", move |_: Option<&ActorRef>, message: Message| {
     if message.is::<Debug>() {
-      sender.send(()).ok();
+      match sender.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
   });
   let recipient = system.function_ref("unhandledRecipient", |_: Option<&ActorRef>, _: Message| {});
@@ -394,7 +400,7 @@ fn stream_with_failing_debug_recipient(
   let (recorded_to, recorded) = mpsc::channel();
   let recorder = system.function_ref("recorder", move |_: Option<&ActorRef>, message: Message| {
     if let Some(debug) = message.downcast_ref::<Debug>() {
-      recorded_to.send(String::from(debug.message().expect("a debug event carries a message"))).ok();
+      drop(recorded_to.send(String::from(debug.message().expect("a debug event carries a message"))));
     }
   });
   let subscriber = system.function_ref("subscriber", |_: Option<&ActorRef>, _: Message| {});
@@ -473,7 +479,7 @@ struct SenderRecorder {
 impl Actor for SenderRecorder {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<u32>().is_some() {
-      self.senders.send(context.sender()).ok();
+      drop(self.senders.send(context.sender()));
     };
     Ok(())
   }
@@ -508,7 +514,7 @@ fn publish_reaches_a_function_reference_subscriber_with_no_sender() {
   let (senders_to, senders) = mpsc::channel();
   let subscriber = system.function_ref("subscriber", move |sender: Option<&ActorRef>, message: Message| {
     if message.downcast_ref::<u32>().is_some() {
-      senders_to.send(sender.cloned()).ok();
+      drop(senders_to.send(sender.cloned()));
     }
   });
   let stream = system.event_stream();
@@ -532,7 +538,7 @@ fn debug_records_of_the_stream_and_its_unsubscriber_reach_their_recipients_with_
   let (records_to, records) = mpsc::channel();
   let recorder = system.function_ref("recorder", move |sender: Option<&ActorRef>, message: Message| {
     if let Some(debug) = message.downcast_ref::<Debug>() {
-      records_to.send((String::from(debug.message().expect("a debug event carries a message")), sender.cloned())).ok();
+      drop(records_to.send((String::from(debug.message().expect("a debug event carries a message")), sender.cloned())));
     }
   });
   stream.subscribe(Some(recorder), EventClass::of::<Debug>());
@@ -569,10 +575,10 @@ impl Actor for AnsweringLogger {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<InitializeLogger>() {
       let sender = context.sender();
-      self.starts.send(LoggerStart::Asked { sender: sender.clone(), logger: context.self_ref() }).ok();
+      drop(self.starts.send(LoggerStart::Asked { sender: sender.clone(), logger: context.self_ref() }));
       context.tell(&sender, LoggerInitialized);
     } else if message.is::<LoggerInitialized>() {
-      self.starts.send(LoggerStart::AnswerCameBack).ok();
+      drop(self.starts.send(LoggerStart::AnswerCameBack));
     };
     Ok(())
   }
@@ -644,12 +650,10 @@ impl LoggerStartWorld {
     let (warnings_to, warnings) = mpsc::channel();
     let recorder = system.function_ref("warnings", move |_: Option<&ActorRef>, message: Message| {
       if let Some(warning) = message.downcast_ref::<Warning>() {
-        warnings_to
-          .send((
-            String::from(warning.log_source()),
-            String::from(warning.message().expect("the event carries a message")),
-          ))
-          .ok();
+        drop(warnings_to.send((
+          String::from(warning.log_source()),
+          String::from(warning.message().expect("the event carries a message")),
+        )));
       }
     });
     stream.subscribe(Some(recorder), EventLogLevel::Warning.event_class());
@@ -822,13 +826,11 @@ fn start_default_loggers_publishes_logger_started_and_default_loggers_started_de
   let (debugs_to, debugs) = mpsc::channel();
   let recorder = world.system.function_ref("debugs", move |_: Option<&ActorRef>, message: Message| {
     if let Some(debug) = message.downcast_ref::<Debug>() {
-      debugs_to
-        .send((
-          String::from(debug.log_source()),
-          debug.log_class(),
-          String::from(debug.message().expect("a debug event carries a message")),
-        ))
-        .ok();
+      drop(debugs_to.send((
+        String::from(debug.log_source()),
+        debug.log_class(),
+        String::from(debug.message().expect("a debug event carries a message")),
+      )));
     }
   });
   world.stream.subscribe(Some(recorder), EventLogLevel::Debug.event_class());
@@ -858,12 +860,10 @@ fn start_default_loggers_does_not_publish_default_loggers_started_on_failure() {
   let (debugs_to, debugs) = mpsc::channel();
   let recorder = world.system.function_ref("debugs", move |_: Option<&ActorRef>, message: Message| {
     if let Some(debug) = message.downcast_ref::<Debug>() {
-      debugs_to
-        .send((
-          String::from(debug.log_source()),
-          String::from(debug.message().expect("a debug event carries a message")),
-        ))
-        .ok();
+      drop(debugs_to.send((
+        String::from(debug.log_source()),
+        String::from(debug.message().expect("a debug event carries a message")),
+      )));
     }
   });
   world.stream.subscribe(Some(recorder), EventLogLevel::Debug.event_class());
@@ -1126,9 +1126,11 @@ fn start_unsubscriber_publishes_registering_and_initialized_debug_lines_in_pekko
   let (recorded_to, recorded) = mpsc::channel();
   let observer = system.function_ref("observer", move |_: Option<&ActorRef>, message: Message| {
     if let Some(debug) = message.downcast_ref::<Debug>() {
-      recorded_to
-        .send((String::from(debug.log_source()), debug.log_class(), String::from(debug.message().unwrap_or_default())))
-        .ok();
+      drop(recorded_to.send((
+        String::from(debug.log_source()),
+        debug.log_class(),
+        String::from(debug.message().unwrap_or_default()),
+      )));
     }
   });
   assert!(stream.subscribe(Some(observer.clone()), EventClass::of::<Debug>()));

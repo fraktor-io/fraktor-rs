@@ -544,7 +544,8 @@ impl SharedTables {
       || {
         start_guard = mailbox.hold_calling_start();
         if !mailbox.point() {
-          mailbox.system_enqueue(SystemMessage::Create { failure: None }).ok();
+          // Only the end of the system closes the mailbox before this, and it drops what waits there as well.
+          drop(mailbox.system_enqueue(SystemMessage::Create { failure: None }));
         }
         self.tell_parent_of_child(parent, self_ref);
       },

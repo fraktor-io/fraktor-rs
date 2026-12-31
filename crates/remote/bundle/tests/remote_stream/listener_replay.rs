@@ -154,7 +154,9 @@ impl Walk {
       let is_ready = listener.unbind().as_mut().poll(&mut Context::from_waker(Waker::noop())).is_ready();
       drop(listener);
       // The walk has gone on without an answer that comes too late.
-      ended.send(is_ready).ok();
+      match ended.send(is_ready) {
+        | Ok(_) | Err(_) => {},
+      }
     });
     let is_ready = ends.recv_timeout(patience()).unwrap_or(false);
     drop(taken);

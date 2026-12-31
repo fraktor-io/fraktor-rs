@@ -151,7 +151,9 @@ fn sends_during_the_move(setting: Option<UnstartedPushTimeout>, limit: Duration)
       at_the_queue.recv_timeout(dilated(5_000)).expect("the guardian moves the first message");
       actor.tell(2_u32, nobody);
       // The move no longer listens when it has gone on by itself.
-      returned.send(()).ok();
+      match returned.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
   });
   system.run_until_idle();

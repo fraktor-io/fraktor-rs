@@ -197,7 +197,7 @@ impl World {
         match order {
           | Ok(Order::Drive) => {
             let outcome = scheduler.upgrade().expect("the scheduler").next_tick();
-            tell.send(Event::Drove(outcome)).ok();
+            drop(tell.send(Event::Drove(outcome)));
           },
           | Ok(Order::Fail) => panic!("the task fails"),
           | Ok(Order::End) | Err(_) => return,
@@ -236,7 +236,7 @@ impl World {
     self.steps.push(thread::spawn(move || {
       let event = catch_unwind(AssertUnwindSafe(|| scheduler.next_tick()))
         .map_or(Event::Unwound, |outcome| Event::Answers(t, outcome));
-      tell.send(event).ok();
+      drop(tell.send(event));
     }));
     self.follow()
   }
@@ -289,7 +289,7 @@ impl Drop for World {
       call.finish();
     }
     for step in self.steps.drain(..) {
-      step.join().ok();
+      drop(step.join());
     }
   }
 }

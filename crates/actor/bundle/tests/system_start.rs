@@ -1202,7 +1202,7 @@ fn event_stream_unsubscriber_runs_on_internal_dispatcher_pool() {
       .is_some_and(|debug| debug.message().is_some_and(|text| text.starts_with(&watching_prefix)))
     {
       let thread_name = thread::current().name().unwrap_or_default().to_owned();
-      tx.send(thread_name).ok();
+      drop(tx.send(thread_name));
     }
   });
   assert!(stream.subscribe(Some(observer), EventClass::of::<Debug>()));
@@ -1230,7 +1230,9 @@ fn event_stream_unsubscriber_unsubscribes_while_default_dispatcher_is_blocked() 
   }
   impl Actor for Blocker {
     fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
-      self.entered.send(()).ok();
+      match self.entered.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
       self
         .release
         .lock()
@@ -1269,7 +1271,9 @@ fn event_stream_unsubscriber_unsubscribes_while_default_dispatcher_is_blocked() 
   let unsub_line = format!("unsubscribing {worker} from all channels");
   let observer = system.function_ref("unsubObserver", move |_: Option<&ActorRef>, message: Message| {
     if message.downcast_ref::<Debug>().and_then(Debug::message) == Some(unsub_line.as_str()) {
-      unsubscribed_tx.send(()).ok();
+      match unsubscribed_tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
   });
   let (watched_tx, watched_rx) = mpsc::channel();
@@ -1279,7 +1283,9 @@ fn event_stream_unsubscriber_unsubscribes_while_default_dispatcher_is_blocked() 
       .downcast_ref::<Debug>()
       .is_some_and(|debug| debug.message().is_some_and(|text| text.starts_with(&watch_prefix)))
     {
-      watched_tx.send(()).ok();
+      match watched_tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
   });
   assert!(stream.subscribe(Some(observer), EventClass::of::<Debug>()));
@@ -1299,7 +1305,9 @@ fn event_stream_unsubscriber_unsubscribes_while_default_dispatcher_is_blocked() 
     "EventStreamUnsubscriber on internal-dispatcher must unsubscribe worker while default-dispatcher is blocked",
   );
 
-  release_tx.send(()).ok();
+  match release_tx.send(()) {
+    | Ok(()) | Err(_) => {},
+  }
   system.terminate_and_run();
 }
 

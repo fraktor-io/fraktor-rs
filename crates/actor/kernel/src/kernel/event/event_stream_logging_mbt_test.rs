@@ -142,12 +142,16 @@ impl World {
       } else {
         return;
       };
-      logged_to.send(level).ok();
+      match logged_to.send(level) {
+        | Ok(()) | Err(_) => {},
+      }
     });
     let (debugs_to, debugs) = mpsc::channel();
     let observer = system.function_ref("debugObserver", move |_: Option<&ActorRef>, message: Message| {
       if message.is::<Debug>() {
-        debugs_to.send(()).ok();
+        match debugs_to.send(()) {
+          | Ok(()) | Err(_) => {},
+        }
       }
     });
     let recipient = system.function_ref("unhandledRecipient", |_: Option<&ActorRef>, _: Message| {});

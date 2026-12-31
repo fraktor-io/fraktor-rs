@@ -58,7 +58,7 @@ impl TempDir {
 
 impl Drop for TempDir {
   fn drop(&mut self) {
-    fs::remove_dir_all(&self.0).ok();
+    drop(fs::remove_dir_all(&self.0));
   }
 }
 
@@ -514,7 +514,7 @@ fn blocked_save_does_not_block_load_save_or_delete_for_another_pid() {
     .stream_dispatcher
     .execute(Box::new(move || {
       drop(core.exec_save_with(snap_a, |root| {
-        started_tx.send(()).ok();
+        started_tx.send(()).expect("the test waits for the save");
         release_rx.recv().expect("released");
         sync_dir(root)
       }));

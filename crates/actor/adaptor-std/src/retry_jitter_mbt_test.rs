@@ -99,14 +99,20 @@ impl Replay {
     thread::spawn(move || {
       let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
         seed_unless_seeded(&marked, |_seed| {
-          tell.send("seeding").ok();
+          match tell.send("seeding") {
+            | Ok(()) | Err(_) => {},
+          }
           stop(&told);
           seeds.fetch_add(1, Ordering::SeqCst);
-          tell.send("placed").ok();
+          match tell.send("placed") {
+            | Ok(()) | Err(_) => {},
+          }
           stop(&told);
         });
       }));
-      tell.send(if outcome.is_ok() { "back" } else { "failed" }).ok();
+      match tell.send(if outcome.is_ok() { "back" } else { "failed" }) {
+        | Ok(()) | Err(_) => {},
+      }
     });
     self.callers[caller] = Some(Caller { cmds, phases });
   }

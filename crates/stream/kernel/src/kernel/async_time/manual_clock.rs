@@ -52,7 +52,10 @@ impl ManualClock {
   /// When several contexts advance the clock at the same time, it moves by the sum of their steps.
   pub fn advance(&self, by: Duration) {
     let step = u64::try_from(by.as_nanos()).unwrap_or(u64::MAX);
-    self.nanos.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |previous| Some(previous.saturating_add(step))).ok();
+    // The closure always gives a value, so the step is always taken.
+    match self.nanos.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |previous| Some(previous.saturating_add(step))) {
+      | Ok(_) | Err(_) => {},
+    }
   }
 }
 

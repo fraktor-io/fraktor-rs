@@ -169,7 +169,7 @@ impl Stage {
   /// driver is gone; the thread then goes on by itself to its end.
   fn stop(&self, at: At) -> Option<Order> {
     let (levels, suspended, answer) = (self.levels.get(), self.suspended.get(), self.answer.get());
-    self.told.send(Told { at, levels, suspended, answer }).ok();
+    drop(self.told.send(Told { at, levels, suspended, answer }));
     let order = self.orders.recv().ok();
     match order {
       | Some(Order::GoOn { time_is_over: true }) => self.clock.set(self.clock.get() + LIMIT),
@@ -346,7 +346,9 @@ impl Worker {
       if !has_name {
         go_unnamed();
       }
-      name.send(StagedHost.context_id()).ok();
+      match name.send(StagedHost.context_id()) {
+        | Ok(()) | Err(_) => {},
+      }
       let stage = Rc::new(Stage {
         told,
         orders: order_rx,

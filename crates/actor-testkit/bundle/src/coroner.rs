@@ -101,12 +101,15 @@ pub fn print_report(report_title: &str, out: &mut dyn Write) -> io::Result<()> {
 }
 
 /// The body of the watching thread.
+///
+/// Nobody is left to tell when `out` itself fails, as with the `PrintStream` of
+/// Pekko, so the errors of the writes end here.
 fn report_if_overdue<W: Write>(handle: &WatchHandle, duration: Duration, title: &str, mut out: W) {
   handle.started();
   if handle.expire_unless_cancelled(duration) {
-    report(duration, title, &mut out).ok();
+    drop(report(duration, title, &mut out));
   }
-  out.flush().ok();
+  drop(out.flush());
   handle.finished();
 }
 

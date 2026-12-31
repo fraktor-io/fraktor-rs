@@ -54,8 +54,12 @@ fn workers(executor: &dyn DispatcherExecutor, most: usize) -> usize {
   for _ in 0..most {
     let (started, held) = (started.clone(), Arc::clone(&held));
     let task = Runnable::new(move || {
-      started.send(()).ok();
-      held.lock().expect("no task panics").recv().ok();
+      match started.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
+      match held.lock().expect("no task panics").recv() {
+        | Ok(()) | Err(_) => {},
+      }
     });
     executor.execute(task).expect("the executor takes the task");
   }
@@ -189,7 +193,7 @@ fn a_pinned_executor_does_not_use_the_threads_of_the_runtime() {
   let (sender, received) = channel();
   let executor = factory.create_pinned("pinned");
   let task = Runnable::new(move || {
-    sender.send(thread::current().name().map(str::to_owned)).ok();
+    drop(sender.send(thread::current().name().map(str::to_owned)));
   });
   executor.execute(task).expect("the executor takes the task");
   assert_eq!(received.recv_timeout(dilated(WAIT)), Ok(Some("pinned-1".to_owned())));

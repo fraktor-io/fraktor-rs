@@ -171,7 +171,7 @@ struct ReplacementChild {
 impl Actor for ReplacementChild {
   fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let was_free = self.port_held.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok();
-    self.bound_cleanly.send(was_free).ok();
+    let _ = self.bound_cleanly.send(was_free);
     Ok(())
   }
 
@@ -222,7 +222,7 @@ impl Actor for ParentActor {
     if message.downcast_ref::<Terminated>().is_some() {
       let port_still_held = self.flags.port_held.load(Ordering::SeqCst);
       assert!(!port_still_held, "parent must observe port released before spawning replacement");
-      self.parent_observed.send(self.flags.dropped_snapshot()).ok();
+      let _ = self.parent_observed.send(self.flags.dropped_snapshot());
       let port_held = Arc::clone(&self.flags.port_held);
       let bound = self.replacement_bound.clone();
       let replacement = context
@@ -247,7 +247,7 @@ impl Actor for ExternalWatcher {
     if let Some(child) = message.downcast_ref::<ActorRef>() {
       context.watch(child).expect("watch child");
     } else if message.downcast_ref::<Terminated>().is_some() {
-      self.observed.send(self.flags.dropped_snapshot()).ok();
+      let _ = self.observed.send(self.flags.dropped_snapshot());
     }
     Ok(())
   }
@@ -351,7 +351,7 @@ impl<const N: usize> Actor for WatchDone<N> {
       context.watch(actor).expect("watch target");
       actor.tell("arm-and-stop", context.self_ref());
     } else if message.downcast_ref::<Terminated>().is_some() {
-      self.done.send(self.dropped.each_ref().map(|flag| flag.load(Ordering::SeqCst))).ok();
+      let _ = self.done.send(self.dropped.each_ref().map(|flag| flag.load(Ordering::SeqCst)));
     }
     Ok(())
   }
@@ -534,7 +534,7 @@ fn destructor_calling_tell_and_terminate_and_run_inside_cell_frame_does_not_dead
     let received = msg_rx.recv_timeout(soon()).expect("sibling receives message sent from Drop");
     assert_eq!(received, "from-drop");
     assert!(told.load(Ordering::SeqCst));
-    done_tx.send(()).ok();
+    let _ = done_tx.send(());
   });
 
   done_rx.recv_timeout(soon()).expect("destructor calling terminate_and_run inside CellFrame must not deadlock");

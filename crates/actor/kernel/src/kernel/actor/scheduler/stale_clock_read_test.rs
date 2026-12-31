@@ -345,7 +345,9 @@ impl WakeSignal for RaisedOnly {
 
   fn wait(&self, _max: Duration) -> bool {
     // Nobody receives once the test has ended.
-    self.waits.lock().expect("lock the waits").send(()).ok();
+    match self.waits.lock().expect("lock the waits").send(()) {
+      | Ok(()) | Err(_) => {},
+    }
     self.signal.wait(dilated(GIVE_UP))
   }
 }

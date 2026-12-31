@@ -95,14 +95,14 @@ impl Default for EmptyRefRoutingDriver {
     let answers = to.clone();
     let asker = system.function_ref("asker", move |_: Option<&ActorRef>, message: Message| {
       if message.downcast_ref::<ActorIdentity>().is_some_and(|identity| identity.actor_ref().is_none()) {
-        answers.send(Seen::Answer).ok();
+        drop(answers.send(Seen::Answer));
       }
     });
     let recorder = system.function_ref("recorder", move |_: Option<&ActorRef>, message: Message| {
       if let Some(letter) = message.downcast_ref::<DeadLetter>() {
-        to.send(Seen::Dead(letter.recipient().clone())).ok();
+        drop(to.send(Seen::Dead(letter.recipient().clone())));
       } else if let Some(letter) = message.downcast_ref::<SuppressedDeadLetter>() {
-        to.send(Seen::Suppressed(letter.recipient().clone())).ok();
+        drop(to.send(Seen::Suppressed(letter.recipient().clone())));
       }
     });
     let stream = system.event_stream();

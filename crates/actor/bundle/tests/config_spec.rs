@@ -83,7 +83,9 @@ struct Noting(&'static str, mpsc::Sender<(&'static str, u32)>);
 impl Actor for Noting {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(number) = message.downcast_ref::<u32>() {
-      self.1.send((self.0, *number)).ok();
+      match self.1.send((self.0, *number)) {
+        | Ok(()) | Err(_) => {},
+      }
     }
     Ok(())
   }
@@ -95,9 +97,13 @@ struct Keeping(Arc<Mutex<Option<mpsc::Receiver<()>>>>, mpsc::Sender<()>);
 impl Actor for Keeping {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
     let gate = self.0.lock().unwrap().take();
-    self.1.send(()).ok();
+    match self.1.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
     if let Some(gate) = gate {
-      gate.recv().ok();
+      match gate.recv() {
+        | Ok(()) | Err(_) => {},
+      }
     }
     Ok(())
   }

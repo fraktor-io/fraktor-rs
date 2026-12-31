@@ -361,7 +361,9 @@ impl World {
     let task = Box::new(move || {
       places.send(place()).expect("the walk waits");
       // An error says that the walk is over, which lets the task end, too.
-      ended.recv().ok();
+      match ended.recv() {
+        | Ok(()) | Err(_) => {},
+      }
     });
     if dispatcher.execute(task).is_err() {
       self.ran = Ran::Refused;

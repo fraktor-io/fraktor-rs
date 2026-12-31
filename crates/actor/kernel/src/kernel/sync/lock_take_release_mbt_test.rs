@@ -149,7 +149,7 @@ struct Side {
 
 impl Side {
   fn report(&self, report: Report) {
-    self.reports.send(report).ok();
+    drop(self.reports.send(report));
   }
 }
 
@@ -289,7 +289,9 @@ impl Worker {
     thread::spawn(move || {
       let side = Rc::new(Side { orders: received, reports: report_tx });
       SIDE.set(Some(Rc::clone(&side)));
-      context_tx.send(OwnerRecord::caller()).ok();
+      match context_tx.send(OwnerRecord::caller()) {
+        | Ok(()) | Err(_) => {},
+      }
       serve(&cell, with, &side);
     });
     let context = context_rx.recv_timeout(dilated(PATIENCE)).expect("the worker names its context");

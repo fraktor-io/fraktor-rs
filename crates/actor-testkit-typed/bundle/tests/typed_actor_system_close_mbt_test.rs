@@ -160,7 +160,9 @@ impl Replay {
       let child = Behaviors::receive_signal(move |_, signal: &Signal| {
         if matches!(signal, Signal::PostStop) {
           if n == 0 && stopping.blocking.load(Ordering::SeqCst) {
-            stopping.released.lock().expect("the release channel").recv_timeout(blocked_for).ok();
+            match stopping.released.lock().expect("the release channel").recv_timeout(blocked_for) {
+              | Ok(()) | Err(_) => {},
+            }
           }
           stopping.stopped.fetch_add(1, Ordering::SeqCst);
         }
@@ -232,7 +234,9 @@ impl Replay {
 
   /// Lets the held hook answer, so the system can end after the run.
   fn finish(mut self) {
-    self.release.send(()).ok();
+    match self.release.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
     if let Some(hook) = self.hook.take() {
       let guardian = self.system.classic().downgrade();
       let system_guardian = guardian.resolve_actor_ref(&guardian.dead_letters().path().parent().with_child("system"));

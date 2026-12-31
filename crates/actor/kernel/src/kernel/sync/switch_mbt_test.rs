@@ -101,7 +101,7 @@ fn serve(switch: &Switch, cmds: &Receiver<Cmd>, acks: &Sender<Ack>) -> Exit {
       | Ok(Cmd::FinishAction(outcome)) => return Exit::Finished(outcome),
       | Ok(Cmd::Acquire) => {
         let exit = switch.locked(|_held| {
-          acks.send(Ack::Acquired { on: switch.is_on() }).ok();
+          drop(acks.send(Ack::Acquired { on: switch.is_on() }));
           serve(switch, cmds, acks)
         });
         match exit {
@@ -114,7 +114,7 @@ fn serve(switch: &Switch, cmds: &Receiver<Cmd>, acks: &Sender<Ack>) -> Exit {
         let from = switch.is_on();
         let mut closed = false;
         let action = || {
-          acks.send(Ack::Acting { from }).ok();
+          drop(acks.send(Ack::Acting { from }));
           match serve(switch, cmds, acks) {
             | Exit::Finished(outcome) => outcome,
             | Exit::Released => panic!("a locked section was released inside an action"),
@@ -128,11 +128,11 @@ fn serve(switch: &Switch, cmds: &Receiver<Cmd>, acks: &Sender<Ack>) -> Exit {
         if closed {
           return Exit::Closed;
         }
-        acks.send(Ack::Finished { changed }).ok();
+        drop(acks.send(Ack::Finished { changed }));
       },
       | Ok(Cmd::Flip) => {
         let changed = if switch.is_on() { switch.switch_off() } else { switch.switch_on() };
-        acks.send(Ack::Flipped { changed }).ok();
+        drop(acks.send(Ack::Flipped { changed }));
       },
     }
   }
@@ -180,7 +180,7 @@ impl WorkerHandle {
     self.cmd_tx.take();
     if let Some(handle) = self.join.take() {
       if !self.timed_out {
-        handle.join().ok();
+        drop(handle.join());
       }
     }
   }

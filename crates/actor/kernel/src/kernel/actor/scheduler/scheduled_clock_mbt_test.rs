@@ -96,8 +96,12 @@ impl Clock for SteppedClock {
   fn monotonic(&self) -> Duration {
     let now = *self.now.lock().unwrap_or_else(PoisonError::into_inner);
     if thread::current().id() != self.walk {
-      self.stops.lock().unwrap().send(Some(now)).ok();
-      self.goes.lock().unwrap().recv().ok();
+      match self.stops.lock().unwrap().send(Some(now)) {
+        | Ok(()) | Err(_) => {},
+      }
+      match self.goes.lock().unwrap().recv() {
+        | Ok(()) | Err(_) => {},
+      }
     }
     Duration::from_nanos(now as u64)
   }
@@ -186,7 +190,9 @@ impl Walk {
     let (task, ended) = (Arc::clone(&self.task), self.ended.clone());
     thread::spawn(move || {
       task.run();
-      ended.send(None).ok();
+      match ended.send(None) {
+        | Ok(()) | Err(_) => {},
+      }
     });
     self.wait_for_update()
   }

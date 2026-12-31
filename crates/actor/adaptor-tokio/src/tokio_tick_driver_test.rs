@@ -52,7 +52,9 @@ impl SchedulerTick for ScriptedTick {
     let outcome = outcomes.pop_front().unwrap_or(TickOutcome::Stopped);
     if outcomes.is_empty() {
       if let Some(reached) = self.reached.lock().unwrap().take() {
-        reached.send(()).ok();
+        match reached.send(()) {
+          | Ok(()) | Err(_) => {},
+        }
       }
     }
     outcome
@@ -118,7 +120,9 @@ impl SchedulerTick for ControlledStep {
     let entered = self.entered.lock().unwrap().take().expect("the step runs once");
     let release = self.release.lock().unwrap().take().expect("the step has a release channel");
     entered.send(()).expect("the test receives the entry");
-    release.recv_timeout(dilated(Duration::from_secs(5))).ok();
+    match release.recv_timeout(dilated(Duration::from_secs(5))) {
+      | Ok(()) | Err(_) => {},
+    }
     drop(release);
     self.completed.store(true, Ordering::Release);
     TickOutcome::Stopped
@@ -228,7 +232,9 @@ fn panicking_step_is_recovered_and_later_tasks_still_run() {
         | 0 => panic!("step exploded"),
         | 1 => {
           if let Some(tx) = self.later.lock().unwrap().take() {
-            tx.send(99).ok();
+            match tx.send(99) {
+              | Ok(()) | Err(_) => {},
+            }
           }
           TickOutcome::Sleep(Duration::from_secs(60))
         },

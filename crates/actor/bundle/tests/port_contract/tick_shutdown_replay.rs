@@ -50,7 +50,9 @@ impl SchedulerTick for Wheel {
     self.busy.store(true, Ordering::Release);
     let started = self.started.lock().unwrap().take().expect("one step starts");
     let release = self.release.lock().unwrap().take().expect("one step waits for release");
-    started.send(()).ok();
+    match started.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
     release
       .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
       .expect("the replay releases the step");

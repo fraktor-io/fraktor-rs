@@ -93,7 +93,9 @@ fn stop_here(slot: &StopSlot) {
   if let Some(stop) = &*slot.lock().unwrap() {
     drop(stop.events.send(Event::Stopped));
     // An error means that the walk has ended, and the thread runs on.
-    stop.steps.recv().ok();
+    match stop.steps.recv() {
+      | Ok(()) | Err(_) => {},
+    }
   }
 }
 

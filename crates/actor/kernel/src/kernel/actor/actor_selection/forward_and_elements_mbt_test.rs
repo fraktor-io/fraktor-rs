@@ -95,7 +95,7 @@ struct Worker {
 impl Actor for Worker {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if message.is::<Payload>() {
-      self.reached.send((self.tag, context.sender())).ok();
+      drop(self.reached.send((self.tag, context.sender())));
     }
     Ok(())
   }
@@ -111,7 +111,7 @@ impl Actor for ParentActor {
     let w1_tx = self.reached.clone();
     let w1 =
       context.actor_of(Props::new(move || Worker { tag: "w1", reached: w1_tx.clone() }), "w1").expect("w1 starts");
-    self.w1_slot.send(w1).ok();
+    drop(self.w1_slot.send(w1));
 
     let w2_tx = self.reached.clone();
     context.actor_of(Props::new(move || Worker { tag: "w2", reached: w2_tx.clone() }), "w2").expect("w2 starts");
@@ -136,7 +136,7 @@ impl Actor for DeadLetterObserver {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if let Some(letter) = message.downcast_ref::<DeadLetter>() {
       if letter.message().is::<Payload>() {
-        self.dead_senders.send(letter.sender().clone()).ok();
+        drop(self.dead_senders.send(letter.sender().clone()));
       }
     }
     Ok(())

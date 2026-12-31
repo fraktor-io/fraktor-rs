@@ -168,7 +168,9 @@ fn the_same_reentry_on_the_bare_lock_hangs() {
   thread::spawn(move || {
     let lock = StdLockFactory.new_lock();
     lock.lock(&mut || lock.lock(&mut || {}));
-    done_tx.send(()).ok();
+    match done_tx.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
   });
 
   assert_eq!(

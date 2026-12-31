@@ -156,8 +156,8 @@ thread_local! {
 // gone opens every gate, so that the threads end.
 fn stop_at(gate: &'static str) {
   if let Some(side) = SIDE.with_borrow(Option::clone) {
-    side.reports.send(Report::At(gate)).ok();
-    side.orders.recv().ok();
+    drop(side.reports.send(Report::At(gate)));
+    drop(side.orders.recv());
   }
 }
 
@@ -242,7 +242,7 @@ impl Worker {
       while let Ok(Order::Call(call, pair)) = side.orders.recv() {
         ON_ITS_WAY_IN.set(false);
         let answer = panic::catch_unwind(AssertUnwindSafe(|| carry_out(&call, pair))).unwrap_or(false);
-        side.reports.send(Report::Finished(answer)).ok();
+        drop(side.reports.send(Report::Finished(answer)));
       }
     });
     Self { orders, reports, at: IDLE, call: String::new(), subscriber: 0, told: false, sections: 0, swaps: 0 }

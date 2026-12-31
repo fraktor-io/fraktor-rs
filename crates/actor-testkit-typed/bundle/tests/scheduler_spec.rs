@@ -156,7 +156,9 @@ fn typed_schedule_once_delivers_on_actor_dispatcher_when_default_is_blocked() {
       let self_ref = ctx.self_ref().clone();
       drop(ctx.schedule_once(Duration::from_millis(20), &self_ref, "tick"));
     } else if msg == "tick" {
-      fired_tx.send(()).ok();
+      match fired_tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
     Behaviors::same()
   });
@@ -168,8 +170,12 @@ fn typed_schedule_once_delivers_on_actor_dispatcher_when_default_is_blocked() {
     .system()
     .execution_context()
     .execute(Box::new(move || {
-      entered_tx.send(()).ok();
-      release_rx.recv().ok();
+      match entered_tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
+      match release_rx.recv() {
+        | Ok(()) | Err(_) => {},
+      }
     }))
     .expect("the executor takes the task");
   entered_rx.recv_timeout(limit).expect("default dispatcher thread must be occupied");
@@ -177,7 +183,7 @@ fn typed_schedule_once_delivers_on_actor_dispatcher_when_default_is_blocked() {
   actor.tell("go");
 
   let outcome = fired_rx.recv_timeout(limit);
-  release_tx.send(()).ok();
+  release_tx.send(()).expect("the task holds the thread until this");
   kit.shutdown_test_kit();
   assert!(outcome.is_ok(), "typed schedule_once must deliver on actor dispatcher when default is blocked");
 }

@@ -53,7 +53,7 @@ fn lose_lease(out: &mut dyn Write, coordinator: &LeaseCoordinator, lease: &dyn L
   let callback = Arc::new(move |reason: Option<LeaseError>| {
     let reason = reason.map_or_else(|| "unknown".to_owned(), |error| error.to_string());
     // Nobody waits for the reason any more when the receiver is gone.
-    lost.send(reason).ok();
+    drop(lost.send(reason));
   });
   let acquired = block_on(lease.acquire_with_callback(callback)).map_err(io::Error::other)?;
   report(out, lease, "acquire_with_callback", acquired)?;

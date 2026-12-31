@@ -131,7 +131,7 @@ impl Actor for EndListener {
     let letter = message.downcast_ref::<SuppressedDeadLetter>().map(SuppressedDeadLetter::message);
     if let Some(terminated) = letter.and_then(Message::downcast_ref::<Terminated>) {
       // The test may have ended already.
-      self.end.send(terminated.target().clone()).ok();
+      drop(self.end.send(terminated.target().clone()));
     }
     Ok(())
   }
@@ -152,7 +152,7 @@ type Pause = Arc<Mutex<Option<(u64, Receiver<()>)>>>;
 fn hear(heard: &Sender<ReplayResponse>, pause: &Pause, message: &Message) {
   let Some(batch) = message.downcast_ref::<ReplayBatchResponse>() else { return };
   // The test may have ended already.
-  heard.send(batch.response.clone()).ok();
+  drop(heard.send(batch.response.clone()));
   let ReplayResponse::ReplayedMessage(event) = &batch.response else { return };
   let gate = pause.lock().expect("pause").take_if(|(at, _)| *at == event.sequence_nr);
   if let Some((_, gate)) = gate {
@@ -178,7 +178,9 @@ impl Actor for Requester {
   }
 
   fn post_stop(&mut self) -> Result<(), ActorError> {
-    self.stopped.send(()).ok();
+    match self.stopped.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
     Ok(())
   }
 }

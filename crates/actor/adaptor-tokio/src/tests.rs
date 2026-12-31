@@ -119,7 +119,9 @@ impl Bedtime {
       threads.len() - 1
     };
     if let Some(gone) = self.gone.get(place) {
-      gone.lock().expect("no test panics").recv().ok();
+      match gone.lock().expect("no test panics").recv() {
+        | Ok(()) | Err(_) => {},
+      }
     }
   }
 }

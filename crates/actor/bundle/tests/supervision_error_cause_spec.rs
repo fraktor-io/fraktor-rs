@@ -675,10 +675,14 @@ fn r8_captured_loan_reports_busy_and_keeps_type_queries_stable() {
   thread::spawn(move || {
     let held = holder_event.with_cause_ref::<SendOnlyError, _>(|cause| {
       entered_tx.send(()).expect("the reader is waiting");
-      release_rx.recv().ok();
+      match release_rx.recv() {
+        | Ok(()) | Err(_) => {},
+      }
       cause.0.get()
     });
-    held_tx.send(held).ok();
+    match held_tx.send(held) {
+      | Ok(()) | Err(_) => {},
+    }
   });
   entered_rx.recv_timeout(timeout).expect("the holder must enter the callback");
   let (contended_tx, contended_rx) = mpsc::channel();
@@ -688,7 +692,9 @@ fn r8_captured_loan_reports_busy_and_keeps_type_queries_stable() {
     assert_eq!(contender.cause_type_id(), Some(TypeId::of::<SendOnlyError>()));
     assert_eq!(contender.with_cause_ref::<OtherCause, _>(|_| ()), Ok(None));
     let contended = contender.with_cause_ref::<SendOnlyError, _>(|cause| cause.0.get());
-    contended_tx.send(contended).ok();
+    match contended_tx.send(contended) {
+      | Ok(()) | Err(_) => {},
+    }
   });
   let contended = contended_rx.recv_timeout(timeout).expect("the contended read must return");
   assert_eq!(contended, Err(CauseReadBusy));
@@ -812,8 +818,8 @@ fn r10_shared_cause_reads_concurrently_without_a_loan() {
   if !entered {
     drop(release_a_tx);
     drop(release_b_tx);
-    a.join().ok();
-    b.join().ok();
+    drop(a.join());
+    drop(b.join());
     panic!("a shared reader did not enter the callback");
   }
   release_a_tx.send(()).expect("reader A is waiting");

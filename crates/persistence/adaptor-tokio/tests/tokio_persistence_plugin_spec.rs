@@ -233,7 +233,9 @@ impl Drop for DropRequiresTokioJournal {
   fn drop(&mut self) {
     let current = Handle::current().id();
     assert_eq!(current, self.expected_runtime, "journal Drop must run inside its Tokio handle");
-    self.dropped_in_runtime.send(current).ok();
+    match self.dropped_in_runtime.send(current) {
+      | Ok(()) | Err(_) => {},
+    }
   }
 }
 
@@ -293,7 +295,9 @@ impl Drop for DropRequiresTokioSnapshotStore {
   fn drop(&mut self) {
     let current = Handle::current().id();
     assert_eq!(current, self.expected_runtime, "snapshot store Drop must run inside its Tokio handle");
-    self.dropped_in_runtime.send(current).ok();
+    match self.dropped_in_runtime.send(current) {
+      | Ok(()) | Err(_) => {},
+    }
   }
 }
 

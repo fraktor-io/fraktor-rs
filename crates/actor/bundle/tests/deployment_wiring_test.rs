@@ -435,7 +435,7 @@ fn a_router_that_the_code_does_not_name_is_warned_of() {
   let (warn, warnings) = mpsc::channel();
   let listener = system.function_ref("warnings", move |_sender, message| {
     let warning = message.downcast_ref::<Warning>().expect("a warning");
-    warn.send((warning.log_source().to_string(), warning.message().map(ToString::to_string))).ok();
+    drop(warn.send((warning.log_source().to_string(), warning.message().map(ToString::to_string))));
   });
   system.event_stream().subscribe(Some(listener), EventClass::of::<Warning>());
 

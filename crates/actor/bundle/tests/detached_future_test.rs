@@ -220,7 +220,7 @@ impl Future for Write {
   fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
     let mut state = self.store.0.lock().unwrap();
     if state.done {
-      self.ended.send(thread_name()).ok();
+      drop(self.ended.send(thread_name()));
       return Poll::Ready(Ok(()));
     }
     state.waker = Some(context.waker().clone());
@@ -258,7 +258,7 @@ fn write_through_breaker(
     drop(DetachedFuture::start(
       async move {
         let outcome: Result<(), CircuitBreakerError<Box<dyn Error + Send + Sync>>> = call.await;
-        answer.send(outcome.map_err(|error| error.to_string())).ok();
+        drop(answer.send(outcome.map_err(|error| error.to_string())));
       },
       dispatcher,
     ));
@@ -342,7 +342,7 @@ struct Steps(Sender<Step>);
 
 impl Steps {
   fn note(&self, what: &'static str) {
-    self.0.send(Step { what, thread: thread_name(), in_store: IN_STORE.get() }).ok();
+    drop(self.0.send(Step { what, thread: thread_name(), in_store: IN_STORE.get() }));
   }
 }
 
@@ -648,7 +648,7 @@ struct Receiving(Sender<String>);
 impl Actor for Receiving {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     let failure = message.downcast_ref::<Status>().and_then(Status::cause).map(ToString::to_string);
-    self.0.send(failure.unwrap_or_default()).ok();
+    drop(self.0.send(failure.unwrap_or_default()));
     Ok(())
   }
 }

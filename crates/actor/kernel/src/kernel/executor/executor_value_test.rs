@@ -10043,10 +10043,14 @@ mod stage4c2_tests {
 
     fn enter_and_wait(&self) {
       if let Ok(tx) = self.entered_tx.lock() {
-        tx.send(()).ok();
+        match tx.send(()) {
+          | Ok(()) | Err(_) => {},
+        }
       }
       if let Ok(rx) = self.release_rx.lock() {
-        rx.recv().ok();
+        match rx.recv() {
+          | Ok(()) | Err(_) => {},
+        }
       }
     }
   }
@@ -10918,14 +10922,18 @@ fn resolve_actor_ref_finds_stopped_child_until_parent_handles_termination() {
   impl Actor for HoldParent {
     fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
       let child = ctx.actor_of(Props::empty(), "child").expect("spawn child");
-      self.child_tx.send(child).ok();
+      drop(self.child_tx.send(child));
       Ok(())
     }
 
     fn receive(&mut self, _ctx: &mut ActorContext<'_>, _msg: Message) -> Result<(), ActorError> {
-      self.entered_tx.send(()).ok();
+      match self.entered_tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
       if let Some(rx) = self.release_rx.lock().unwrap().take() {
-        rx.recv().ok();
+        match rx.recv() {
+          | Ok(()) | Err(_) => {},
+        }
       }
       Ok(())
     }
@@ -10968,7 +10976,7 @@ fn resolve_actor_ref_finds_stopped_child_until_parent_handles_termination() {
   assert!(!executor.is_live(&resolved_while_held));
 
   // Release parent so it processes DeathWatchNotification and removes the child's name.
-  release_tx.send(()).ok();
+  release_tx.send(()).expect("the parent waits for this");
   parent_thread.join().expect("parent thread finishes");
   executor.run_until_idle();
 
@@ -11034,7 +11042,7 @@ fn function_ref_watch_matches_pekko_2624_rules() {
       let fref = ctx.add_function_ref(move |_, _| {
         let _keep = &flag;
       });
-      self.tx.send(fref.clone()).ok();
+      drop(self.tx.send(fref.clone()));
       self.held = Some(fref);
       Ok(())
     }

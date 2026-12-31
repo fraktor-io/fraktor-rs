@@ -124,12 +124,16 @@ struct TellingSignal {
 
 impl WakeSignal for TellingSignal {
   fn notify(&self) {
-    self.tell.send(Seen::Raised).ok();
+    match self.tell.send(Seen::Raised) {
+      | Ok(()) | Err(_) => {},
+    }
     self.signal.notify();
   }
 
   fn wait(&self, _max: Duration) -> bool {
-    self.tell.send(Seen::Asleep).ok();
+    match self.tell.send(Seen::Asleep) {
+      | Ok(()) | Err(_) => {},
+    }
     self.signal.wait(dilated(PATIENCE))
   }
 }
@@ -470,7 +474,9 @@ fn a_context_that_its_host_cannot_block_still_gets_in() {
   let (enter, entered) = mpsc::channel();
   thread::spawn(move || {
     on_a_host(None, move || {
-      asked_tx.send(()).ok();
+      match asked_tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
       None
     });
     let _entered = other.enter();

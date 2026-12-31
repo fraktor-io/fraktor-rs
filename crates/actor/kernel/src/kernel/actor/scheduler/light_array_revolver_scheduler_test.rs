@@ -1308,7 +1308,9 @@ fn passing_over_a_turn_lets_go_of_the_executors_of_cancelled_tasks() {
     let driven = Arc::clone(&scheduler);
     thread::spawn(move || {
       driven.fire_due_tasks(&|| {});
-      done_tx.send(()).ok();
+      match done_tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     });
     assert!(
       done_rx.recv_timeout(dilated(Duration::from_secs(5))).is_ok(),
@@ -1384,7 +1386,9 @@ fn replacing_the_failure_catcher_drops_the_old_one_outside_the_lock() {
   let inner = Arc::clone(&scheduler.inner);
   thread::spawn(move || {
     inner.set_failure_catcher(None);
-    done_tx.send(()).ok();
+    match done_tx.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
   });
   assert!(
     done_rx.recv_timeout(dilated(Duration::from_secs(5))).is_ok(),

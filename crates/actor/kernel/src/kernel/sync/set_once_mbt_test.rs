@@ -114,7 +114,7 @@ fn number_in(slot: &SetOnce<Value>) -> i64 {
 }
 
 fn make(cmds: &Receiver<Cmd>, acks: &Sender<Ack>) -> Value {
-  acks.send(Ack::Making).ok();
+  drop(acks.send(Ack::Making));
   match cmds.recv() {
     | Ok(Cmd::Finish(value)) => value,
     | Ok(Cmd::Fail) | Err(_) => panic::resume_unwind(Box::new(Unwinding)),
@@ -154,7 +154,7 @@ fn serve(slot: Arc<SetOnce<Value>>, cmds: &Receiver<Cmd>, acks: &Sender<Ack>) {
       },
       | Cmd::Fail | Cmd::Finish(_) => panic!("the context is not making a value"),
     };
-    acks.send(ack).ok();
+    drop(acks.send(ack));
   }
 }
 

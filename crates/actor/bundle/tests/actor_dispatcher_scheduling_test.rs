@@ -68,8 +68,12 @@ fn block_default_dispatcher(system: &ActorSystem) -> Sender<()> {
   system
     .execution_context()
     .execute(Box::new(move || {
-      entered_tx.send(()).ok();
-      release_rx.recv().ok();
+      match entered_tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
+      match release_rx.recv() {
+        | Ok(()) | Err(_) => {},
+      }
     }))
     .expect("the executor takes the task");
   entered_rx.recv_timeout(dilated(LIMIT)).expect("default dispatcher thread must be occupied");
@@ -88,7 +92,9 @@ impl Actor for TimerActor {
     if message.is::<StartTimer>() {
       context.timers().start_single_timer("k", Message::new(TimerFired), Duration::from_millis(20))?;
     } else if message.is::<TimerFired>() {
-      self.fired.send(()).ok();
+      match self.fired.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
     Ok(())
   }
@@ -108,7 +114,7 @@ fn classic_timers_deliver_on_actor_dispatcher_when_default_is_blocked() {
   actor.tell(StartTimer, system.dead_letters());
 
   let outcome = rx.recv_timeout(dilated(LIMIT));
-  release.send(()).ok();
+  release.send(()).expect("the task holds the thread until this");
   system.terminate();
   assert!(outcome.is_ok(), "classic timer must fire on actor dispatcher even when default dispatcher is blocked");
 }
@@ -124,7 +130,9 @@ struct FailNow;
 impl Actor for StoppingChild {
   fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let n = self.starts.fetch_add(1, Ordering::AcqRel) + 1;
-    self.restarted.send(n).ok();
+    match self.restarted.send(n) {
+      | Ok(()) | Err(_) => {},
+    }
     Ok(())
   }
 
@@ -170,7 +178,7 @@ fn backoff_on_stop_restarts_on_actor_dispatcher_when_default_is_blocked() {
   let release = block_default_dispatcher(&system);
   supervisor.tell(StopNow, system.dead_letters());
   let restarted = recv_nth(&rx, 2);
-  release.send(()).ok();
+  release.send(()).expect("the task holds the thread until this");
   system.terminate();
   assert!(restarted, "backoff-on-stop must restart child even when default dispatcher is blocked");
 }
@@ -200,7 +208,7 @@ fn backoff_on_restart_schedules_on_actor_dispatcher_when_default_is_blocked() {
   let release = block_default_dispatcher(&system);
   supervisor.tell(FailNow, system.dead_letters());
   let restarted = recv_nth(&rx, 2);
-  release.send(()).ok();
+  release.send(()).expect("the task holds the thread until this");
   system.terminate();
   assert!(restarted, "backoff-on-restart must restart child even when default dispatcher is blocked");
 }
