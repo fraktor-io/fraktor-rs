@@ -8,7 +8,7 @@
 // single routed), `Sink.combineMat`, `Sink.combine` (many), and `Sink.preMaterialize`.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:48-553, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CountSink.scala:30-66, stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:129-135, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:442-510, stream/src/main/scala/org/apache/pekko/stream/TypePreservingFanOut.scala:44
+// impl: stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:48-553, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CountSink.scala:30-66, stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:129-135, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:442-510, stream/src/main/scala/org/apache/pekko/stream/TypePreservingFanOut.scala:44, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-920
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala:113-563
 // Differences: none.
 module sink_combinators_contract {
@@ -61,12 +61,14 @@ module sink_combinators_contract {
     | Abrupt
 
   // fraktor-added: single state record for the sink, its upstream sender, and the caller.
+  // `routed` counts the calls of the partitioner that the user gave to the fan-out strategy.
   type State = {
     operator: Operator,
     strategy: Strategy,
     given: List[int],
     upstream: Upstream,
     value: Value,
+    routed: int,
   }
 
   // fraktor-added: action recorded for each replay step.
@@ -102,7 +104,7 @@ module sink_combinators_contract {
       if (op == CancelledSink) Done
       else if (op == CombineEmpty) Num(0)
       else Pending
-    { operator: op, strategy: strategy, given: List(), upstream: upstream, value: value }
+    { operator: op, strategy: strategy, given: List(), upstream: upstream, value: value, routed: 0 }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:48
@@ -136,9 +138,16 @@ module sink_combinators_contract {
     | _ => Pending
   }
 
+  // Only a strategy that is not type-preserving keeps its place in front of a single sink.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:399-417
+  pure def runsPartitioner(op: Operator): bool =
+    op == CombineSingleRouted
+
+  // `Partition` runs its partitioner once for each element that it takes (`Graph.scala:887-891`).
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:48-539
   pure def onGive(s: State, element: int): State = {
-    val taken = { ...s, given: s.given.append(element) }
+    val calls = if (runsPartitioner(s.operator)) 1 else 0
+    val taken = { ...s, given: s.given.append(element), routed: s.routed + calls }
     if (isPredicateOp(s.operator) and element == POISON and s.strategy == Stop)
       { ...taken, upstream: Cancelled, value: FailedByFunction }
     else if (isPredicateOp(s.operator) and element == TRIGGER)
@@ -239,6 +248,14 @@ module sink_combinators_contract {
     (state.operator == Forall and state.upstream == Cancelled and state.value != FailedByFunction) implies
       (state.value == BoolVal(false))
 
+  // A single sink behind a strategy that is not type-preserving still runs the partitioner on every
+  // element, and no other operator of this model has a partitioner to run.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:399-417
+  val routedStrategySeesEveryElement: bool = match state.operator {
+    | CombineSingleRouted => state.routed == state.given.length()
+    | _ => state.routed == 0
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:48-553
   val invariant: bool = and {
     neverSinkNeverPulls,
@@ -247,6 +264,7 @@ module sink_combinators_contract {
     countEqualsLength,
     contramapIncrementsEveryElement,
     forallShortCircuitsFalse,
+    routedStrategySeesEveryElement,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala:359-368
@@ -324,10 +342,10 @@ module sink_combinators_contract {
     .then(give(1)).then(give(2)).then(upstreamCompletes)
     .expect(state.value == Num(2) and invariant)
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala:207-224
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala:214-222
   run combineSingleRoutedTest = begin(CombineSingleRouted, Stop)
     .then(give(1)).then(give(2)).then(upstreamCompletes)
-    .expect(state.value == Num(2) and invariant)
+    .expect(state.value == Num(2) and state.routed == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala:151-163
   run combineMatCombinesBothTest = begin(CombineMat, Stop)

@@ -314,14 +314,22 @@ fn combine_single_sink_with_balance_should_work() {
   assert_eq!(collected, vec![vec![1, 2, 3]]);
 }
 
-/// `SinkSpec.scala:207-215`: "A Sink must combine single sink with Partition should route through strategy".
+/// `SinkSpec.scala:214-222`: "A Sink must combine single sink with Partition should route through strategy".
+///
+/// Records what the partitioner sees: the collected elements are the same when the strategy is bypassed.
 #[test]
 fn combine_single_sink_with_partition_should_route_through_strategy() {
   let mat = StreamSystem::start();
+  let partitioned = Arc::new(Mutex::new(Vec::new()));
+  let seen = partitioned.clone();
   let results = Source::from_vec(vec![1, 2, 3])
     .run_with(
       &Sink::combine(vec![Sink::seq()], |n| {
-        let strategy = GraphFragment::from_stage(Partition::new(n, |_| 0).expect("partition"));
+        let partitioner = move |element: &i32| {
+          seen.lock().expect("partitioned elements").push(*element);
+          0
+        };
+        let strategy = GraphFragment::from_stage(Partition::new(n, partitioner).expect("partition"));
         assert!(!strategy.is_type_preserving_fan_out(), "Partition must not be type-preserving");
         strategy
       }),
@@ -330,6 +338,7 @@ fn combine_single_sink_with_partition_should_route_through_strategy() {
     .expect("the stream runs");
   let collected: Vec<Vec<i32>> = results.iter().map(await_result).collect();
   assert_eq!(collected, vec![vec![1, 2, 3]]);
+  assert_eq!(*partitioned.lock().expect("partitioned elements"), vec![1, 2, 3], "the partitioner runs on each element");
 }
 
 /// `SinkSpec.scala:217-224`: "A Sink must combine single sink with wrapped Broadcast (.named) should still work".
