@@ -416,3 +416,103 @@ fn calling_thread_sender_panic_leaves_system_open_and_releases_lock() {
   executor.run_until_idle();
   assert!(executor.is_terminated(), "fatal panic inside a system run must still terminate the system");
 }
+
+/// Fails on each message, and ends its own system while it stops.
+struct EndsItsSystem(Weak<SharedTables>);
+
+impl Actor for EndsItsSystem {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    panic!("receive fails")
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    if let Some(shared) = self.0.upgrade() {
+      shared.force_release();
+    }
+    Ok(())
+  }
+}
+
+// #3870: `finishTerminate` closes the mailbox before it tells the watchers
+// (`dungeon/FaultHandling.scala:247-276`), so a watcher that asks finds that the
+// actor has ended, also when a forced end came before.
+#[test]
+fn a_watcher_told_after_a_forced_end_finds_that_the_actor_has_ended() {
+  let executor = executor_without_catcher("ToldAfterForcedEnd", None);
+  let system = Arc::downgrade(&executor.shared_arc());
+  let actor = executor.try_spawn_user(Props::new(move || EndsItsSystem(system.clone())), None).unwrap();
+  let shared = executor.shared_arc();
+  let answers = Arc::new(Mutex::new(Vec::new()));
+  let heard = Arc::clone(&answers);
+  let asked = Arc::downgrade(&shared);
+  let other = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "Other")));
+  let watcher = next_actor_ref(other.with_child("watcher"), Arc::new(FunctionBoundary::ignoring())).with_system_route(
+    Arc::new(move |message, _| {
+      if let SystemMessage::DeathWatchNotification { actor, .. } = message {
+        heard.lock().unwrap().push(asked.upgrade().unwrap().is_live(&actor));
+      }
+    }),
+  );
+  shared.send_system_message(&actor, SystemMessage::Watch { watchee: actor.clone(), watcher });
+  executor.run_until_idle();
+  assert!(shared.is_live(&actor));
+
+  executor.stop(&actor);
+  executor.run_until_idle();
+
+  assert_eq!(*answers.lock().unwrap(), [false], "the watcher is told once, of an actor that has ended");
+  assert!(!shared.is_live(&actor));
+}
+
+/// Has its own start given up while it receives, and notes whether it lives then.
+struct IsGivenUp(Weak<SharedTables>, Arc<Mutex<Vec<bool>>>);
+
+impl Actor for IsGivenUp {
+  fn receive(&mut self, ctx: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    let shared = self.0.upgrade().unwrap();
+    let own = ctx.self_ref();
+    shared.abort_rejected_router_head(&own, None, None);
+    self.1.lock().unwrap().push(shared.is_live(&own));
+    Ok(())
+  }
+}
+
+// #3870: a start that is given up tells the watchers. The mailbox of the actor may
+// have started, so a run may have the actor, which stays ended all the same.
+#[test]
+fn an_actor_whose_start_is_given_up_in_a_run_stays_ended() {
+  let executor = executor_without_catcher("GivenUpInARun", None);
+  let shared = executor.shared_arc();
+  let answers = Arc::new(Mutex::new(Vec::new()));
+  let (system, noted) = (Arc::downgrade(&shared), Arc::clone(&answers));
+  let actor = executor.try_spawn_user(Props::new(move || IsGivenUp(system.clone(), Arc::clone(&noted))), None).unwrap();
+  let (asked, told) = (Arc::downgrade(&shared), Arc::clone(&answers));
+  executor.on_termination(move |ended| told.lock().unwrap().push(asked.upgrade().unwrap().is_live(ended)));
+  executor.run_until_idle();
+  assert!(shared.is_live(&actor));
+
+  actor.tell("go", actor.no_sender());
+  executor.run_until_idle();
+
+  assert_eq!(*answers.lock().unwrap(), [false, false], "when the end is told, and later in the same frame");
+  assert!(!shared.is_live(&actor));
+}
+
+// #3870: a direct call that unwinds puts the actor back. An actor that was lost
+// would be cut off in a run that never ends.
+#[cfg(feature = "test-support")]
+#[test]
+fn a_direct_call_that_unwinds_leaves_an_actor_that_a_forced_end_ends() {
+  let executor = executor_without_catcher("UnwindingDirectCall", None);
+  let actor = executor.try_spawn_user(Props::new(|| EndsItsSystem(Weak::new())), None).unwrap();
+  executor.run_until_idle();
+  let shared = executor.shared_arc();
+
+  let unwound = panic::catch_unwind(AssertUnwindSafe(|| {
+    shared.receive_directly(&actor, Message::new("go"), shared.dead_letters())
+  }));
+  assert!(unwound.is_err(), "nothing catches the failure");
+  shared.force_release();
+
+  assert!(!shared.is_live(&actor));
+}

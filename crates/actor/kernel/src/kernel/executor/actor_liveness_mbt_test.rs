@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Model-based tests that replay `specs/impl/actor_liveness_impl.qnt` traces
-//! against a real [`Executor`] via `quint-connect` (#2455, #2574).
+//! against a real [`Executor`] via `quint-connect` (#2455, #2574, #3870).
 //!
 //! A worker thread runs the actor. It stops at each place of the model and
 //! tells the driver where it is. The driver asks about the actor from its own
@@ -25,9 +25,13 @@
 //! | model | real executor |
 //! |---|---|
 //! | `parked`, `over` | the worker has left `run_until_idle`, and the mailbox is open or closed |
-//! | `between` | stopped in `dequeue` of the actor's queue |
+//! | `between` | stopped in `dequeue` of the actor's queue, before it takes a message |
+//! | `taken` | stopped in `dequeue` of the actor's queue, with a message in its hand |
 //! | `message` | stopped in `receive` |
 //! | `hook` | stopped in `post_stop`, or in the drop of the actor's value behind it (#2480) |
+//! | `preRestart`, `postRestart` | stopped in `pre_restart` and in `post_restart` |
+//! | `restarting` | stopped in the event sink, which gets the failure of `pre_restart` between the two hooks |
+//! | `asksToRestart` | the system messages that a parent sends to a sibling of the child that failed |
 //! | `stopped` | stopped at the first step of the end behind the last frame of the actor |
 //! | `told` | stopped in a termination callback |
 //! | `cutsOff` | `stop_all` of a system marked as fatal, on the driver's thread |
@@ -45,6 +49,7 @@ use alloc::{
   string::{String, ToString},
   vec::Vec,
 };
+use core::any::Any;
 use core::cell::{Cell, RefCell};
 use core::result;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -71,12 +76,14 @@ use crate::kernel::{
     actor_ref::ActorRef,
     actor_system::configuration::{FatalErrorSettings, SchedulerSettings},
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
-    supervision::ActorError,
+    logging::{EventSink, LogEvent},
+    supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
   dispatch::{
     mailbox::Mailbox,
     message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
+    RestartCause, SystemMessage,
   },
   message::{Envelope, Message},
   sync::Arc,
@@ -90,14 +97,19 @@ const SPEC: &str = "../../crates/actor/kernel/specs/impl/actor_liveness_impl.qnt
 const SEED: &str = "0x2455";
 const SAMPLES: usize = 400;
 const STEPS: usize = 20;
-// The model's step without a forced end, and more traces for its rare turns.
-const RUNNING_SYSTEM: (&str, usize) = ("stepOfARunningSystem", 1000);
+// The model's steps without a forced end, for longer traces: any of them, and
+// those where a stop or a restart is asked for between two messages.
+const RUNNING_SYSTEM: [(&str, usize); 2] = [("stepOfARunningSystem", 1000), ("stepWithRequestsBetweenMessages", 400)];
 const MAILBOX: &str = "actor-liveness-mailbox";
 
 const PARKED: &str = "parked";
 const BETWEEN: &str = "between";
+const TAKEN: &str = "taken";
 const MESSAGE: &str = "message";
 const HOOK: &str = "hook";
+const PRE_RESTART: &str = "preRestart";
+const RESTARTING: &str = "restarting";
+const POST_RESTART: &str = "postRestart";
 const STOPPED: &str = "stopped";
 const TOLD: &str = "told";
 const OVER: &str = "over";
@@ -157,6 +169,8 @@ thread_local! {
   static SIDE: RefCell<Option<Rc<Side>>> = const { RefCell::new(None) };
   /// The actor whose `post_stop` has returned, until its last frame has ended.
   static STOPPING: RefCell<Option<ActorRef>> = const { RefCell::new(None) };
+  /// Set from the return of `pre_restart` until its failure is published.
+  static PRE_RESTART_FAILED: Cell<bool> = const { Cell::new(false) };
 }
 
 // Holds the worker at `place` until the driver lets it go on. A driver that is
@@ -181,7 +195,7 @@ impl MessageQueue for StoppingQueue {
 
   fn dequeue(&self) -> Option<Envelope> {
     stop_at(BETWEEN);
-    self.0.dequeue()
+    self.0.dequeue().inspect(|_| stop_at(TAKEN))
   }
 
   fn has_messages(&self) -> bool {
@@ -263,6 +277,42 @@ impl Actor for StoppingActor {
     }
     STOPPING.set(Some(context.self_ref()));
     Ok(())
+  }
+
+  // The failure is published behind this hook and before the next one, which
+  // gives the worker a place to stop at. The restart goes on all the same.
+  fn pre_restart(
+    &mut self,
+    _context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> result::Result<(), ActorError> {
+    stop_at(PRE_RESTART);
+    PRE_RESTART_FAILED.set(true);
+    Err(ActorError::message("published between the hooks"))
+  }
+
+  fn post_restart(
+    &mut self,
+    _context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+  ) -> result::Result<(), ActorError> {
+    stop_at(POST_RESTART);
+    Ok(())
+  }
+}
+
+struct StoppingSink;
+
+impl EventSink for StoppingSink {
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
+    self
+  }
+
+  fn publish(&self, _event: &dyn LogEvent) {
+    if PRE_RESTART_FAILED.replace(false) {
+      stop_at(RESTARTING);
+    }
   }
 }
 
@@ -374,6 +424,7 @@ impl LivenessDriver {
     let mut mailboxes = DispatchSettings::new();
     mailboxes.set_mailbox_kind(MAILBOX, MailboxKind::Custom(Arc::new(StoppingQueues), MailboxSemantics::Unbounded));
     executor.set_dispatch_settings(mailboxes);
+    executor.set_event_sink(Arc::new(StoppingSink));
     let (child_tx, child_rx) = mpsc::channel();
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
@@ -451,6 +502,14 @@ impl LivenessDriver {
     self.executor.run_until_idle();
   }
 
+  /// Restarts the actor as its parent does when a sibling of it has failed
+  /// (`restartChild` with `suspendFirst`, `FaultHandling.scala:447-451`).
+  fn restart_as_a_sibling(&self) {
+    let cause = RestartCause::new(ActorError::message("a sibling has failed"));
+    self.executor.send_system(&self.actor, SystemMessage::Suspend);
+    self.executor.send_system(&self.actor, SystemMessage::Recreate { cause });
+  }
+
   /// Asks whether the actor lives, and notes the answer.
   fn ask(&self) -> bool {
     let live = (self.question)(&self.executor, &self.actor);
@@ -518,12 +577,12 @@ impl ReplayDriver for LivenessDriver {
       },
       | "sends" => self.actor.tell(1_u32, self.executor.dead_letters()),
       | "asksToStop" => self.executor.stop(&self.actor),
+      | "asksToRestart" => self.restart_as_a_sibling(),
       | "cutsOff" => self.executor.force_release(),
       | "parentRemoves" => self.parent_removes()?,
       | "guardianEnds" => self.guardian_ends(),
-      | "startsRun" | "takes" | "findsNothing" | "receiveReturns" | "postStopReturns" | "closes" | "leaves" => {
-        self.go_on()?;
-      },
+      | "startsRun" | "takes" | "receives" | "findsNothing" | "receiveReturns" | "preRestartReturns" | "restarts"
+      | "postRestartReturns" | "postStopReturns" | "closes" | "leaves" => self.go_on()?,
       | _ => return Err(mismatch(format!("unexpected action `{action}`")).into()),
     }
     self.reached.borrow_mut().insert((action.to_string(), before, self.place()));
@@ -555,24 +614,67 @@ fn replays_the_life_of_an_actor(last_code: LastCode) {
   let reached = Reached::default();
   let driver = || LivenessDriver::new(last_code, SharedTables::is_live, Rc::clone(&reached));
   run_mbt("actor_liveness_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver());
-  let (step, samples) = RUNNING_SYSTEM;
-  run_mbt_with_step("actor_liveness_mbt of a running system", SPEC, step, SEED, samples, STEPS, driver());
+  for (step, samples) in RUNNING_SYSTEM {
+    run_mbt_with_step("actor_liveness_mbt of a running system", SPEC, step, SEED, samples, STEPS, driver());
+  }
 
   // The traces are random; the replay counts only when it took each step at
   // each place and to each place that the model knows.
-  let wanted: [(&str, &[(&str, &str)]); 12] = [
-    ("sends", &[(PARKED, PARKED), (BETWEEN, BETWEEN), (MESSAGE, MESSAGE), (HOOK, HOOK), (STOPPED, STOPPED)]),
-    ("asksToStop", &[(PARKED, PARKED), (BETWEEN, BETWEEN), (MESSAGE, MESSAGE)]),
-    ("startsRun", &[(PARKED, BETWEEN), (PARKED, HOOK)]),
-    ("takes", &[(BETWEEN, MESSAGE)]),
-    ("findsNothing", &[(BETWEEN, PARKED), (BETWEEN, HOOK), (BETWEEN, OVER)]),
-    ("receiveReturns", &[(MESSAGE, BETWEEN), (MESSAGE, HOOK), (MESSAGE, OVER)]),
+  let wanted: [(&str, &[(&str, &str)]); 17] = [
+    (
+      "sends",
+      &[
+        (PARKED, PARKED),
+        (BETWEEN, BETWEEN),
+        (TAKEN, TAKEN),
+        (MESSAGE, MESSAGE),
+        (HOOK, HOOK),
+        (PRE_RESTART, PRE_RESTART),
+        (RESTARTING, RESTARTING),
+        (POST_RESTART, POST_RESTART),
+        (STOPPED, STOPPED),
+      ],
+    ),
+    (
+      "asksToStop",
+      &[
+        (PARKED, PARKED),
+        (BETWEEN, BETWEEN),
+        (TAKEN, TAKEN),
+        (MESSAGE, MESSAGE),
+        (PRE_RESTART, PRE_RESTART),
+        (RESTARTING, RESTARTING),
+        (POST_RESTART, POST_RESTART),
+      ],
+    ),
+    ("asksToRestart", &[(PARKED, PARKED), (BETWEEN, BETWEEN), (TAKEN, TAKEN), (MESSAGE, MESSAGE)]),
+    ("startsRun", &[(PARKED, BETWEEN), (PARKED, PRE_RESTART), (PARKED, HOOK)]),
+    ("takes", &[(BETWEEN, TAKEN)]),
+    ("receives", &[(TAKEN, MESSAGE)]),
+    ("findsNothing", &[(BETWEEN, PARKED), (BETWEEN, PRE_RESTART), (BETWEEN, HOOK), (BETWEEN, OVER)]),
+    ("receiveReturns", &[(MESSAGE, BETWEEN), (MESSAGE, PRE_RESTART), (MESSAGE, HOOK), (MESSAGE, OVER)]),
+    ("preRestartReturns", &[(PRE_RESTART, RESTARTING)]),
+    ("restarts", &[(RESTARTING, POST_RESTART)]),
+    ("postRestartReturns", &[(POST_RESTART, BETWEEN), (POST_RESTART, HOOK), (POST_RESTART, OVER)]),
     ("postStopReturns", &[(HOOK, STOPPED), (HOOK, OVER)]),
     ("closes", &[(STOPPED, TOLD), (STOPPED, OVER)]),
     ("leaves", &[(TOLD, OVER)]),
     ("parentRemoves", &[(OVER, OVER)]),
     ("guardianEnds", &[(OVER, OVER)]),
-    ("cutsOff", &[(PARKED, OVER), (BETWEEN, BETWEEN), (MESSAGE, MESSAGE), (HOOK, HOOK), (STOPPED, STOPPED)]),
+    (
+      "cutsOff",
+      &[
+        (PARKED, OVER),
+        (BETWEEN, BETWEEN),
+        (TAKEN, TAKEN),
+        (MESSAGE, MESSAGE),
+        (HOOK, HOOK),
+        (PRE_RESTART, PRE_RESTART),
+        (RESTARTING, RESTARTING),
+        (POST_RESTART, POST_RESTART),
+        (STOPPED, STOPPED),
+      ],
+    ),
   ];
   let reached = reached.borrow();
   let steps = wanted.iter().flat_map(|(action, places)| places.iter().map(move |(from, to)| (*action, *from, *to)));
@@ -583,7 +685,7 @@ fn replays_the_life_of_an_actor(last_code: LastCode) {
 
 type Mutant = TraceMutant<'static, LivenessState>;
 
-const QUESTION: &str = "pure def isLive(a: Actor): bool = (a.inTable and not(a.mailboxClosed)) or runsAFrame(a)";
+const QUESTION: &str = "pure def isLive(a: Actor): bool = not(a.mailboxClosed) or isInARun(a)";
 
 fn driver() -> LivenessDriver {
   LivenessDriver::new(LastCode::PostStop, SharedTables::is_live, Reached::default())
@@ -595,19 +697,36 @@ fn driver() -> LivenessDriver {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn actor_liveness_mbt_rejects_each_mutant() {
   let bounds = (SEED, SAMPLES, STEPS);
-  // The answer before #2455. It is wrong at the first message or after
+  // The answer before #2455 comes first. It is wrong at the first message or after
   // `postStop`, whichever comes first.
   assert_rejects_mutants(
     "actor_liveness_mbt",
     SPEC,
     None,
     bounds,
-    &[Mutant {
-      name: "lives-in-its-mailbox-or-a-frame",
-      from: QUESTION,
-      to: "pure def isLive(a: Actor): bool = a.at == Parked or runsAFrame(a)",
-      differs: |model, rust| !model.actor.live && rust.actor.live,
-    }],
+    &[
+      Mutant {
+        name: "lives-in-its-mailbox-or-a-frame",
+        from: QUESTION,
+        to: "pure def isLive(a: Actor): bool = a.at == Parked or runsAFrame(a)",
+        differs: |model, rust| !model.actor.live && rust.actor.live,
+      },
+      // The answer before #3870. A forced end takes the life of the actor between
+      // two frames of a run, whether it comes there or in the frame before.
+      Mutant {
+        name: "only-a-frame-counts",
+        from: QUESTION,
+        to: "pure def isLive(a: Actor): bool = (a.inTable and not(a.mailboxClosed)) or runsAFrame(a)",
+        differs: |model, rust| ends_too_early(model, rust),
+      },
+      // A run looks at a request to stop only when no message is left.
+      Mutant {
+        name: "a-stop-waits-behind-the-messages",
+        from: "else if (a.stopping) { ...a, at: Hook }",
+        to: "else if (a.stopping and not(a.queued)) { ...a, at: Hook }",
+        differs: |model, rust| model.actor.at == BETWEEN && rust.actor.at == HOOK,
+      },
+    ],
     driver,
   );
   assert_rejects_mutants_at(
@@ -619,19 +738,39 @@ fn actor_liveness_mbt_rejects_each_mutant() {
       // A forced end takes the life of an actor whose code still runs.
       (
         Mutant {
-          name: "a-frame-does-not-count",
+          name: "a-run-does-not-count",
           from: QUESTION,
-          to: "pure def isLive(a: Actor): bool = a.inTable and not(a.mailboxClosed)",
+          to: "pure def isLive(a: Actor): bool = not(a.mailboxClosed)",
           differs: |model, rust| !model.actor.live && rust.actor.live,
         },
         "cutsOff",
+      ),
+      // A run drops the message that it has in its hand.
+      (
+        Mutant {
+          name: "a-run-that-was-cut-off-drops-its-message",
+          from: "becomes({ ...actor, at: Message }),",
+          to: "becomes({ ...actor, at: if (actor.mailboxClosed) Over else Message }),",
+          differs: |model, rust| model.actor.at == OVER && rust.actor.at == MESSAGE && rust.actor.live,
+        },
+        "receives",
+      ),
+      // A run leaves a restart after its first hook.
+      (
+        Mutant {
+          name: "a-run-that-was-cut-off-leaves-its-restart",
+          from: "becomes({ ...actor, at: PostRestart }),",
+          to: "becomes({ ...actor, at: if (actor.mailboxClosed) Over else PostRestart }),",
+          differs: |model, rust| model.actor.at == OVER && rust.actor.at == POST_RESTART && rust.actor.live,
+        },
+        "restarts",
       ),
       // An actor lives until it leaves the table.
       (
         Mutant {
           name: "lives-in-the-table",
           from: QUESTION,
-          to: "pure def isLive(a: Actor): bool = a.inTable or runsAFrame(a)",
+          to: "pure def isLive(a: Actor): bool = a.inTable or isInARun(a)",
           differs: |model, rust| model.actor.live && !rust.actor.live && rust.actor.in_table,
         },
         "closes",
@@ -650,28 +789,21 @@ fn actor_liveness_mbt_rejects_each_mutant() {
       (
         Mutant {
           name: "closes-before-post-stop",
-          from: "becomes({ ...actor, at: if (actor.stopping) Hook else Between }),",
-          to: "becomes({ ...actor, at: if (actor.stopping) Hook else Between, mailboxClosed: actor.stopping }),",
+          from: "actor.queued or actor.stopping or actor.restarting,\n    becomes(goesOn(actor, Between)),",
+          to: "actor.queued or actor.stopping or actor.restarting,\n    \
+               becomes({ ...goesOn(actor, Between), mailboxClosed: actor.stopping and not(actor.restarting) }),",
           differs: |model, rust| model.actor.mailbox_closed && !rust.actor.mailbox_closed && rust.actor.at == HOOK,
         },
         "startsRun",
-      ),
-      // A run looks at a request to stop only when no message is left.
-      (
-        Mutant {
-          name: "a-stop-waits-behind-the-messages",
-          from: "Over else if (actor.stopping) Hook else Between",
-          to: "Over else Between",
-          differs: |model, rust| model.actor.at == BETWEEN && rust.actor.at == HOOK,
-        },
-        "receiveReturns",
       ),
       // A run goes on after the system has ended under it.
       (
         Mutant {
           name: "a-run-that-was-cut-off-goes-on",
-          from: "if (actor.mailboxClosed) Over else if (actor.stopping) Hook else Between",
-          to: "if (actor.stopping) Hook else Between",
+          from: "actor.at == Message,\n    becomes(goesOn(actor, Between)),",
+          to:
+            "actor.at == Message,\n    \
+               becomes({ ...goesOn({ ...actor, mailboxClosed: false }, Between), mailboxClosed: actor.mailboxClosed }),",
           differs: |model, rust| model.actor.at != OVER && rust.actor.at == OVER,
         },
         "receiveReturns",
@@ -721,9 +853,23 @@ fn actor_liveness_mbt_rejects_each_mutant() {
   );
 }
 
+/// Whether `ended` calls an actor ended that `lives` finds in a run between two
+/// frames.
+fn ends_too_early(ended: &LivenessState, lives: &LivenessState) -> bool {
+  [BETWEEN, TAKEN, RESTARTING, STOPPED].contains(&lives.actor.at.as_str())
+    && (ended.seen.actor.said_ended && !ended.actor.live)
+    && (!lives.seen.actor.said_ended && lives.actor.live)
+}
+
 /// The question before #2455.
 fn is_in_its_mailbox_or_a_frame(shared: &SharedTables, actor: &ActorRef) -> bool {
   shared.mailbox_of(actor).is_some_and(|mailbox| mailbox.has_cell()) || shared.is_running(actor)
+}
+
+/// The question before #3870: a run that a forced end cuts off between two
+/// frames has neither an open mailbox nor a frame.
+fn has_an_open_mailbox_or_a_frame(shared: &SharedTables, actor: &ActorRef) -> bool {
+  (shared.has_entry(actor) && has_an_open_mailbox(shared, actor)) || shared.is_running(actor)
 }
 
 /// The question of Pekko alone, where no end cuts a frame off.
@@ -736,8 +882,8 @@ fn is_live_unless_a_guardian(shared: &SharedTables, actor: &ActorRef) -> bool {
   !shared.is_guardian(actor) && shared.is_live(actor)
 }
 
-fn is_in_the_table_or_a_frame(shared: &SharedTables, actor: &ActorRef) -> bool {
-  shared.has_entry(actor) || shared.is_running(actor)
+fn is_in_the_table_or_a_run(shared: &SharedTables, actor: &ActorRef) -> bool {
+  shared.has_entry(actor) || shared.is_live(actor)
 }
 
 /// Takes the end back once the actor has left the table. A frame that is entered
@@ -760,11 +906,13 @@ fn actor_liveness_mbt_rejects_each_broken_question() {
   let calls_an_ended_actor_live: Differs = |model, rust| !model.actor.live && rust.actor.live;
   let calls_a_running_guardian_ended: Differs =
     |model, rust| model.guardian_live && !rust.guardian_live && !rust.guardian_closed;
-  let broken: [(&str, Question, Option<&str>, Differs); 5] = [
+  let forgets_the_run_that_was_cut_off: Differs = |model, rust| ends_too_early(rust, model);
+  let broken: [(&str, Question, Option<&str>, Differs); 6] = [
     ("in-its-mailbox-or-a-frame", is_in_its_mailbox_or_a_frame, None, says_too_early_that_it_ended),
     ("an-end-that-is-taken-back", comes_back_from_its_end, Some("leaves"), takes_what_it_said_back),
     ("an-open-mailbox", has_an_open_mailbox, Some("cutsOff"), calls_a_live_actor_ended),
-    ("in-the-table-or-a-frame", is_in_the_table_or_a_frame, Some("closes"), calls_an_ended_actor_live),
+    ("an-open-mailbox-or-a-frame", has_an_open_mailbox_or_a_frame, None, forgets_the_run_that_was_cut_off),
+    ("in-the-table-or-a-run", is_in_the_table_or_a_run, Some("closes"), calls_an_ended_actor_live),
     ("no-guardian", is_live_unless_a_guardian, Some("init"), calls_a_running_guardian_ended),
   ];
   assert_all_rejected(broken.into_iter().map(|(name, question, at, differs)| {
@@ -773,4 +921,63 @@ fn actor_liveness_mbt_rejects_each_broken_question() {
       replay_mbt(name, SPEC, None, SEED, SAMPLES, STEPS, observed)
     })
   }));
+}
+
+/// One step of the driver's thread, or the place where the run stands after it
+/// went on.
+#[derive(Clone, Copy)]
+enum Turn {
+  Sends,
+  AsksToRestart,
+  CutsOff,
+  GoesOnTo(&'static str),
+}
+
+/// Takes `turns` and then lets the run go on to its end. Returns what `question`
+/// answers about the actor from the forced end on, at each place of the run.
+fn answers_from_the_forced_end_on(question: Question, turns: &[Turn], rest: &[&'static str]) -> Vec<bool> {
+  let mut driver = LivenessDriver::new(LastCode::PostStop, question, Reached::default());
+  let rest = rest.iter().map(|place| Turn::GoesOnTo(place));
+  let mut answers = Vec::new();
+  for turn in turns.iter().copied().chain([Turn::CutsOff]).chain(rest) {
+    match turn {
+      | Turn::Sends => driver.actor.tell(1_u32, driver.executor.dead_letters()),
+      | Turn::AsksToRestart => driver.restart_as_a_sibling(),
+      | Turn::CutsOff => driver.executor.force_release(),
+      | Turn::GoesOnTo(place) => {
+        driver.go_on().expect("the run goes on");
+        assert_eq!(driver.place(), place);
+      },
+    }
+    if driver.mailbox.is_closed() {
+      answers.push(driver.ask());
+    } else {
+      assert!(driver.ask(), "an actor with an open mailbox lives at {}", driver.place());
+    }
+  }
+  answers
+}
+
+/// The two windows of #3870: the run has a message in its hand, or stands
+/// between the hooks of a restart, when another thread ends the system.
+const WINDOWS: [(&[Turn], &[&str]); 2] = [
+  (&[Turn::Sends, Turn::GoesOnTo(BETWEEN), Turn::GoesOnTo(TAKEN)], &[MESSAGE, OVER]),
+  (&[Turn::AsksToRestart, Turn::GoesOnTo(PRE_RESTART), Turn::GoesOnTo(RESTARTING)], &[POST_RESTART, OVER]),
+];
+
+#[test]
+fn a_forced_end_between_two_frames_of_a_run_is_not_taken_back() {
+  for (turns, rest) in WINDOWS {
+    let answers = answers_from_the_forced_end_on(SharedTables::is_live, turns, rest);
+    assert_eq!(answers, [true, true, false], "the actor lives until its run lets go of it, before {rest:?}");
+  }
+}
+
+// Negative control: the question before #3870 leaves exactly this trace.
+#[test]
+fn the_question_before_3870_takes_a_forced_end_back() {
+  for (turns, rest) in WINDOWS {
+    let answers = answers_from_the_forced_end_on(has_an_open_mailbox_or_a_frame, turns, rest);
+    assert_eq!(answers, [false, true, false], "ended, alive in the next frame, and ended, before {rest:?}");
+  }
 }

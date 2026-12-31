@@ -420,6 +420,34 @@ impl Drop for CtdLockGuard<'_> {
   }
 }
 
+/// The cell of an actor in a direct call. It goes back to its mailbox at the end,
+/// also when the call unwinds, as a run of the mailbox gives it back. A cell that
+/// is lost would leave an actor that a forced end cuts off without its end (#3870).
+#[cfg(feature = "test-support")]
+struct TakenCell<'a> {
+  mailbox: &'a Mailbox<ActorCell>,
+  cell: ManuallyDrop<Box<Seat<ActorCell>>>,
+}
+
+#[cfg(feature = "test-support")]
+impl<'a> TakenCell<'a> {
+  fn take(mailbox: &'a Mailbox<ActorCell>) -> Option<Self> {
+    match mailbox.acquire_cell_for_run() {
+      | AcquireCell::Acquired(cell) => Some(Self { mailbox, cell: ManuallyDrop::new(cell) }),
+      | AcquireCell::Closed | AcquireCell::Occupied => None,
+    }
+  }
+}
+
+#[cfg(feature = "test-support")]
+impl Drop for TakenCell<'_> {
+  fn drop(&mut self) {
+    // SAFETY: `drop` runs once and `self.cell` is never accessed after this take.
+    let cell = unsafe { ManuallyDrop::take(&mut self.cell) };
+    self.mailbox.put_back_cell(cell);
+  }
+}
+
 /// The expiry of a router deadline that has a task on the scheduler, and that
 /// task once it is booked.
 pub(super) type ScheduledRouterDeadline = (Option<ScatterGatherTimeout>, Option<Arc<dyn Cancellable>>);
@@ -2593,7 +2621,7 @@ impl SharedTables {
     let (Some(mailbox), Some(ctd_guard)) = (&mailbox, ctd_guard) else {
       panic!("cannot receive directly while the actor cell is outside its mailbox");
     };
-    let AcquireCell::Acquired(cell) = mailbox.acquire_cell_for_run() else {
+    let Some(cell) = TakenCell::take(mailbox) else {
       panic!("cannot receive directly while the actor cell is outside its mailbox");
     };
     self.receive_taken(target, mailbox, ctd_guard, cell, message, sender)
@@ -2603,22 +2631,13 @@ impl SharedTables {
   /// a stop or restart waiting for children. The normal mailbox turn keeps
   /// ownership of a cell that cannot take a direct call.
   #[cfg(feature = "test-support")]
-  fn take_suspended_cell<'a>(
-    &self,
-    mailbox: &'a Mailbox<ActorCell>,
-  ) -> Option<(CtdLockGuard<'a>, Box<Seat<ActorCell>>)> {
+  fn take_suspended_cell<'a>(&self, mailbox: &'a Mailbox<ActorCell>) -> Option<(CtdLockGuard<'a>, TakenCell<'a>)> {
     if !mailbox.is_suspended() || mailbox.cell_is_created() != Some(true) {
       return None;
     }
     let ctd_guard = self.try_lock_calling_thread(mailbox)?;
-    let AcquireCell::Acquired(cell) = mailbox.acquire_cell_for_run() else {
-      return None;
-    };
-    if mailbox.is_suspended() && cell.is_created() {
-      return Some((ctd_guard, cell));
-    }
-    drop(mailbox.release_cell(cell));
-    None
+    let taken = TakenCell::take(mailbox)?;
+    (mailbox.is_suspended() && taken.cell.is_created()).then_some((ctd_guard, taken))
   }
 
   /// Runs the behaviour of the taken `cell` once with `message`, puts the cell
@@ -2630,15 +2649,18 @@ impl SharedTables {
     target: &ActorRef,
     mailbox: &Arc<Mailbox<ActorCell>>,
     ctd_guard: CtdLockGuard<'_>,
-    mut cell: Box<Seat<ActorCell>>,
+    taken: TakenCell<'_>,
     message: Message,
     sender: ActorRef,
   ) -> RunOutcome {
     let fatal = FatalTerminateOnUnwind::new(self);
+    // The cell is back before an unwind requests the end, as after a run.
+    let mut taken = taken;
+    let cell = &mut taken.cell;
     if !cell.is_created() {
-      self.handle_create(&mut cell, mailbox, None);
+      self.handle_create(cell, mailbox, None);
       if !cell.is_created() {
-        drop(mailbox.release_cell(cell));
+        drop(taken);
         drop(ctd_guard);
         fatal.disarm();
         self.finish_run();
@@ -2668,9 +2690,9 @@ impl SharedTables {
       kind == Some(DispatcherKind::CallingThread) && !mailbox.is_suspended() && !self.is_waiting(target);
     if run_calling_thread {
       let mut env = self;
-      mailbox.process_all_system_messages(&mut cell, &mut env);
+      mailbox.process_all_system_messages(cell, &mut env);
     }
-    drop(mailbox.release_cell(cell));
+    drop(taken);
     drop(ctd_guard);
     if run_calling_thread {
       Mailbox::schedule(mailbox);
@@ -2712,20 +2734,22 @@ impl SharedTables {
     };
     // The gate is read again on the taken cell: a run may have handled
     // the decision between the two locks.
-    let AcquireCell::Acquired(cell) = mailbox.acquire_cell_for_run() else {
-      return false;
-    };
-    let held = mailbox.awaits_failure_decision(&cell) || (cell.is_created() && parent_held());
-    let Some(handle) = cell.handle().filter(|_| held) else {
-      drop(mailbox.release_cell(cell));
-      return false;
-    };
     let fatal = FatalTerminateOnUnwind::new(self);
-    let snapshot = self.caught_probe_snapshot(&cell);
-    handle.note_read(snapshot, self.receive_timeout_setting(target.key()));
-    drop(mailbox.release_cell(cell));
+    let Some(taken) = TakenCell::take(&mailbox) else {
+      fatal.disarm();
+      return false;
+    };
+    let cell = &taken.cell;
+    let held = mailbox.awaits_failure_decision(cell) || (cell.is_created() && parent_held());
+    let handle = cell.handle().filter(|_| held);
+    if let Some(handle) = handle {
+      let snapshot = self.caught_probe_snapshot(cell);
+      handle.note_read(snapshot, self.receive_timeout_setting(target.key()));
+    }
+    let was_read = handle.is_some();
+    drop(taken);
     fatal.disarm();
-    true
+    was_read
   }
 
   /// Returns whether the nearest ancestor from `parent` upwards that has
@@ -3616,10 +3640,10 @@ impl SharedTables {
       let Some(_ctd_guard) = self.try_lock_calling_thread(&mailbox) else {
         continue;
       };
-      if let AcquireCell::Acquired(mut cell) = mailbox.acquire_cell_for_run() {
-        mailbox.process_all_system_messages(&mut cell, &mut env);
-        mailbox.put_back_cell(cell);
-      }
+      let Some(mut taken) = TakenCell::take(&mailbox) else {
+        continue;
+      };
+      mailbox.process_all_system_messages(&mut taken.cell, &mut env);
     }
   }
 
@@ -3948,7 +3972,7 @@ impl SharedTables {
     function_refs_closed: bool,
     is_root: bool,
   ) {
-    if !mailbox.is_closed() {
+    if !mailbox.has_ended() {
       let drain = mailbox.close();
       let runs = self.manual.take_runs_of(mailbox);
       drop(runs);
@@ -4354,6 +4378,9 @@ impl SharedTables {
   fn queued_to_dead_letters(&self, cell: &mut ActorCell) {
     let target = cell.self_ref();
     let Some(mailbox) = self.mailbox_of(&target) else {
+      // A forced end has closed the mailbox under this run. The actor ends here all
+      // the same, before anybody is told of it (#3870).
+      drop(target.mailbox_endpoint().map(|mailbox| mailbox.close()));
       return;
     };
     // Any stash the actor chose to keep was returned to the mailbox by
@@ -5387,7 +5414,8 @@ impl SharedTables {
   }
 
   fn close_actor_mailbox_for_stop_all(actor: &ActorRef) -> Option<CloseDrain<ActorCell>> {
-    let drain = actor.mailbox_endpoint().map(|mailbox| mailbox.close());
+    // A run on another thread may have the actor.
+    let drain = actor.mailbox_endpoint().map(|mailbox| mailbox.cut_off());
     drop(actor.actor_node().and_then(|node| node.take_deferred_pool()));
     drain
   }
@@ -5590,9 +5618,8 @@ impl SharedTables {
   }
 
   fn is_live_own(&self, target: &ActorRef) -> bool {
-    if let Some(node) = target.actor_node() {
-      return (node.is_active() && !target.mailbox_is_closed())
-        || node.activity().is_some_and(|activity| activity.runs_frame());
+    if let Some(mailbox) = target.mailbox_endpoint() {
+      return !mailbox.has_ended();
     }
     if let Some(fn_state) = target.function_ref_state() {
       return fn_state.is_live();

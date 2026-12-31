@@ -919,6 +919,13 @@ impl<C: MailboxCell> Mailbox<C> {
     self.status.is_closed()
   }
 
+  /// Returns whether the actor has ended: the mailbox has closed, and no run has the
+  /// actor any more. Unlike [`is_closed`](Self::is_closed) it stays `false` while a
+  /// run that a forced end has cut off goes on.
+  pub(crate) fn has_ended(&self) -> bool {
+    self.cell.has_ended()
+  }
+
   /// Returns whether the queue of normal messages holds a message. For a
   /// shared queue, the messages may be for any member of the team.
   pub(crate) fn has_messages(&self) -> bool {

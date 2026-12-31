@@ -176,6 +176,9 @@ pub const fn fraktor_actor_domain::dispatch::PushTimeout::from_duration(duration
 pub const fn fraktor_actor_domain::dispatch::PushTimeout::from_signed_nanos(nanos: i64) -> Self	push-timeout
 pub const fn fraktor_actor_domain::dispatch::PushTimeout::is_immediate(self) -> bool	push-timeout
 pub const fn fraktor_actor_domain::dispatch::PushTimeout::resolve(explicit: Option<Self>, default_mailbox: Option<Self>, is_bounded_capacity_id: bool) -> Self	push-timeout
+pub const fn fraktor_actor_domain::dispatch::mailbox::CellPlace::cut_off(self) -> Self	cell-place
+pub const fn fraktor_actor_domain::dispatch::mailbox::CellPlace::end_run(self) -> Self	cell-place
+pub const fn fraktor_actor_domain::dispatch::mailbox::CellPlace::has_ended(self) -> bool	cell-place
 pub const fn fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageRoute::decide(kind: ClosedSystemMessageKind, watch_involves_dead_letters: bool) -> Self	mailbox-routing
 pub const fn fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageRoute::is_suppressed_system_dead_letter(kind: ClosedSystemMessageKind) -> bool	mailbox-routing
 pub const fn fraktor_actor_domain::dispatch::mailbox::EmptyReferenceRoute::decide(in_dead_letter: bool, carriage: SelectionCarriage, payload: EnvelopePayloadClass) -> Self	empty-reference-routing
@@ -3097,6 +3100,7 @@ pub enum fraktor_actor_domain::dispatch::LifecycleStep	dispatcher-lifecycle
 pub enum fraktor_actor_domain::dispatch::ObserverLifecycle	dispatcher-interceptor
 pub enum fraktor_actor_domain::dispatch::PushTimeout	push-timeout
 pub enum fraktor_actor_domain::dispatch::ShutdownSchedule	dispatcher-lifecycle
+pub enum fraktor_actor_domain::dispatch::mailbox::CellPlace	cell-place
 pub enum fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind	mailbox-routing
 pub enum fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageRoute	mailbox-routing
 pub enum fraktor_actor_domain::dispatch::mailbox::EmptyReferenceRoute	empty-reference-routing
@@ -10025,6 +10029,11 @@ pub fraktor_actor_domain::dispatch::PushTimeout::Infinite	push-timeout
 pub fraktor_actor_domain::dispatch::ShutdownSchedule::Rescheduled	dispatcher-lifecycle
 pub fraktor_actor_domain::dispatch::ShutdownSchedule::Scheduled	dispatcher-lifecycle
 pub fraktor_actor_domain::dispatch::ShutdownSchedule::Unscheduled	dispatcher-lifecycle
+pub fraktor_actor_domain::dispatch::mailbox::CellPlace::Borrowed	cell-place
+pub fraktor_actor_domain::dispatch::mailbox::CellPlace::CutOff	cell-place
+pub fraktor_actor_domain::dispatch::mailbox::CellPlace::Ended	cell-place
+pub fraktor_actor_domain::dispatch::mailbox::CellPlace::Out	cell-place
+pub fraktor_actor_domain::dispatch::mailbox::CellPlace::Parked	cell-place
 pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::Create	mailbox-routing
 pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::DeathWatchNotification	mailbox-routing
 pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::Failed	mailbox-routing

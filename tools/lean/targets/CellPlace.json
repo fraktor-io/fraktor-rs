@@ -1,0 +1,33 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/dispatch/mailbox/cell_place.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/CellPlace.lean",
+    "tools/lean/product/CellPlace/*"
+  ],
+  "axioms_file": "product/CellPlace/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::dispatch::mailbox::cell_place::CellPlace::cut_off,crate::dispatch::mailbox::cell_place::CellPlace::end_run,crate::dispatch::mailbox::cell_place::CellPlace::has_ended",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "CellPlace.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/CellPlace/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/CellPlace/Funs.lean"
+      }
+    ]
+  }
+}

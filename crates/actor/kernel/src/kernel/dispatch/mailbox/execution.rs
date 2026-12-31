@@ -19,12 +19,12 @@
 mod actor_queue;
 mod task;
 
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 use core::mem;
 
 use super::{
   own_queue::{MailboxQueue, Seat},
-  CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard,
+  CellSlot, CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard,
 };
 use crate::kernel::dispatch::{message_queue::MessageQueue, Throughput};
 use crate::kernel::execution_host;
@@ -38,7 +38,26 @@ impl<C: MailboxCell> Mailbox<C> {
   ///
   /// If draining, unregistering, or detaching panics, the mailbox still gives up
   /// its executor link and custom queue. The panic goes on to the caller.
+  ///
+  /// The actor has ended from here on ([`has_ended`](Self::has_ended)). So its own
+  /// run calls this before it tells the watchers (`FaultHandling.scala:261`), and so
+  /// does whoever gives up its creation or start and reports that. An end that
+  /// tells nobody [cuts the actor off](Self::cut_off).
   pub(crate) fn close(&self) -> CloseDrain<C> {
+    let drain = self.close_slot_by(CellSlot::close);
+    // Somebody else may have closed the mailbox before.
+    self.cell.end_run();
+    drain
+  }
+
+  /// Closes the mailbox as [`close`](Self::close) does, while a run may have the
+  /// actor. Pekko has no such close. The run goes on to its end and may still enter a
+  /// frame of the actor, so the actor lives until the run lets go of it (#3870).
+  pub(crate) fn cut_off(&self) -> CloseDrain<C> {
+    self.close_slot_by(CellSlot::cut_off)
+  }
+
+  fn close_slot_by(&self, close_slot: impl FnOnce(&CellSlot<Seat<C>>) -> Option<Box<Seat<C>>>) -> CloseDrain<C> {
     // A member leaves its team before it closes, as `unregister` does
     // (`BalancingDispatcher.scala:100-104`).
     if let Some(team) = &self.team {
@@ -54,7 +73,7 @@ impl<C: MailboxCell> Mailbox<C> {
     // No later close comes this far, so an unwind has to detach as well.
     let detach = DetachOnUnwind(self);
     let system = self.system.close();
-    let mut cell = self.cell.close();
+    let mut cell = close_slot(&self.cell);
     let lent = self.lent.close();
     let messages = if self.has_team() {
       self.unstarted.as_ref().map_or_else(Vec::new, |unstarted| unstarted.drain())
