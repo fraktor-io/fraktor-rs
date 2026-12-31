@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream/bundle/specs/interface/output_stream_contract.qnt",
+  "main": "output_stream_contract",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}
