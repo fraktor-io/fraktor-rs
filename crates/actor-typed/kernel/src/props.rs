@@ -20,17 +20,15 @@ mod actor_tags;
 mod dispatcher_selector;
 mod mailbox_selector;
 mod props_entry;
-mod props_entry_kind;
-mod props_lookup;
 
 pub use actor_tags::ActorTags;
 pub use dispatcher_selector::DispatcherSelector;
 pub use mailbox_selector::MailboxSelector;
 pub use props_entry::PropsEntry;
-pub use props_entry_kind::PropsEntryKind;
-pub use props_lookup::PropsLookup;
 
 use alloc::{string::String, vec::Vec};
+
+use fraktor_actor_typed_domain::props::{PropsEntryKind, PropsLookup};
 
 /// The choices about the deployment of a typed actor.
 ///

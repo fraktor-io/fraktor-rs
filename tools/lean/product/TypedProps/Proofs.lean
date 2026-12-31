@@ -4,7 +4,7 @@ import TypedProps.Model
 /-! Formal proofs of `Props` chain lookup, first-wins override precedence,
 `EmptyProps` termination, `filterNot` / `allOf` consistency, and direct
 correspondence with the Aeneas-extracted Rust `PropsLookup` functions in
-`crates/actor-typed/kernel/src/props/props_lookup.rs` (#1337).
+`crates/actor-typed/domain/src/props/props_lookup.rs` (#1337, #3844).
 
 Source Quint specification:
 `crates/actor-typed/kernel/specs/interface/typed_props_spawn_contract.qnt`
@@ -32,14 +32,18 @@ Source Quint specification:
   - `first_dispatcher_matches_head_of_all_dispatchers`,
     `resolve_dispatcher_code_agrees`,
     `rust_resolve_dispatcher_code_matches_model`
+* `Props.firstOrElse` and `Props.allOf` (`Props.scala:104-131`) for every chain:
+  - `rust_first_index_of_finds_first`, `rust_count_of_matches_all_of`
 * Negative-control refutations:
   - `second_dispatcher_cannot_override_head`,
     `mailbox_head_cannot_clear_dispatcher` -/
 
 namespace TypedProps.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_typed_kernel
+open Aeneas Aeneas.Std Result fraktor_actor_typed_domain
 open props.props_entry_kind props.props_lookup
+
+deriving instance DecidableEq for PropsEntryKind
 
 private lemma props_entry_kind_eq_self (a : PropsEntryKind) :
     PropsEntryKind.Insts.CoreCmpPartialEqPropsEntryKind.eq a a = ok true := by
@@ -187,6 +191,119 @@ theorem rust_count_of_empty (kinds : Slice PropsEntryKind) (target : PropsEntryK
     have hlen : kinds.val.length = 0 := by simp [hlist]
     scalar_tac
   simp [hnotlt]
+
+private lemma props_entry_kind_eq_iff (a b : PropsEntryKind) :
+    PropsEntryKind.Insts.CoreCmpPartialEqPropsEntryKind.eq a b = ok (decide (a = b)) := by
+  cases a <;> cases b <;>
+    simp [PropsEntryKind.Insts.CoreCmpPartialEqPropsEntryKind.eq, PropsEntryKind.read_discriminant]
+
+/-- What `first_index_of` answers: the place where `Props.firstOrElse`
+(`Props.scala:104-113`) ends its walk, or no place where it reaches `EmptyProps`. -/
+def IsFirstIndex (kinds : List PropsEntryKind) (target : PropsEntryKind) : Option Nat → Prop
+  | none => ∀ j : Nat, kinds[j]? ≠ some target
+  | some i => kinds[i]? = some target ∧ ∀ j : Nat, j < i → kinds[j]? ≠ some target
+
+private theorem rust_first_index_of_loop_finds_first
+    (kinds : Slice PropsEntryKind) (target : PropsEntryKind) :
+    ∀ (k : Nat) (i : Usize), i.val + k = kinds.val.length →
+      (∀ j : Nat, j < i.val → kinds.val[j]? ≠ some target) →
+      PropsLookup.first_index_of_loop kinds target i ⦃ r =>
+        IsFirstIndex kinds.val target (r.map (·.val)) ⦄ := by
+  intro k
+  induction k with
+  | zero =>
+    intro i hi hBefore
+    unfold PropsLookup.first_index_of_loop
+    have hnotlt : ¬ (i < Slice.len kinds) := by scalar_tac
+    simp only [hnotlt, ↓reduceIte, WP.spec_ok, Option.map_none, IsFirstIndex]
+    intro j
+    by_cases hj : j < i.val
+    · exact hBefore j hj
+    · have hLen : kinds.val.length ≤ j := by scalar_tac
+      simp [List.getElem?_eq_none hLen]
+  | succ k ih =>
+    intro i hi hBefore
+    unfold PropsLookup.first_index_of_loop
+    have hlt : i < Slice.len kinds := by scalar_tac
+    have hltNat : i.val < kinds.val.length := by scalar_tac
+    have hidx : Slice.index_usize kinds i = ok (kinds.val[i.val]'hltNat) := by
+      simp [Slice.index_usize, hltNat]
+    have hget : kinds.val[i.val]? = some (kinds.val[i.val]'hltNat) := List.getElem?_eq_getElem hltNat
+    by_cases hMatch : (kinds.val[i.val]'hltNat) = target
+    · simp only [hlt, ↓reduceIte, hidx, bind_ok, props_entry_kind_eq_iff, hMatch, decide_true,
+        WP.spec_ok, Option.map_some, IsFirstIndex]
+      exact ⟨by rw [hget, hMatch], hBefore⟩
+    · simp only [hlt, ↓reduceIte, hidx, bind_ok, props_entry_kind_eq_iff, hMatch, decide_false,
+        Bool.false_eq_true]
+      step as ⟨ i2, hi2 ⟩
+      apply ih i2 (by scalar_tac)
+      intro j hj
+      by_cases hji : j = i.val
+      · subst hji
+        rw [hget]
+        simpa using hMatch
+      · exact hBefore j (by scalar_tac)
+
+/-- `first_index_of` ends where `Props.firstOrElse` ends, for every chain. -/
+theorem rust_first_index_of_finds_first (kinds : Slice PropsEntryKind) (target : PropsEntryKind) :
+    PropsLookup.first_index_of kinds target ⦃ r =>
+      IsFirstIndex kinds.val target (r.map (·.val)) ⦄ := by
+  unfold PropsLookup.first_index_of
+  exact rust_first_index_of_loop_finds_first kinds target kinds.val.length 0#usize
+    (by scalar_tac) (by simp)
+
+/-- `Props.allOf` (`Props.scala:123-131`): the nodes of one kind, in order. -/
+def allOf (kinds : List PropsEntryKind) (target : PropsEntryKind) : List PropsEntryKind :=
+  kinds.filter (fun kind => decide (kind = target))
+
+private theorem rust_count_of_loop_matches_all_of
+    (kinds : Slice PropsEntryKind) (target : PropsEntryKind) :
+    ∀ (k : Nat) (i count : Usize), i.val + k = kinds.val.length → count.val ≤ i.val →
+      PropsLookup.count_of_loop kinds target i count ⦃ r =>
+        r.val = count.val + (allOf (kinds.val.drop i.val) target).length ⦄ := by
+  intro k
+  induction k with
+  | zero =>
+    intro i count hi _
+    unfold PropsLookup.count_of_loop
+    have hnotlt : ¬ (i < Slice.len kinds) := by scalar_tac
+    have hdrop : kinds.val.drop i.val = [] := by
+      rw [List.drop_eq_nil_iff]
+      scalar_tac
+    simp [hnotlt, hdrop, allOf]
+  | succ k ih =>
+    intro i count hi hCount
+    unfold PropsLookup.count_of_loop
+    have hlt : i < Slice.len kinds := by scalar_tac
+    have hltNat : i.val < kinds.val.length := by scalar_tac
+    have hidx : Slice.index_usize kinds i = ok (kinds.val[i.val]'hltNat) := by
+      simp [Slice.index_usize, hltNat]
+    have hdrop : kinds.val.drop i.val = (kinds.val[i.val]'hltNat) :: kinds.val.drop (i.val + 1) :=
+      List.drop_eq_getElem_cons hltNat
+    by_cases hMatch : (kinds.val[i.val]'hltNat) = target
+    · simp only [hlt, ↓reduceIte, hidx, bind_ok, props_entry_kind_eq_iff, hMatch, decide_true]
+      step as ⟨ count1, hCount1 ⟩
+      step as ⟨ i2, hi2 ⟩
+      eapply WP.spec_mono (ih i2 count1 (by scalar_tac) (by scalar_tac))
+      intro r hr
+      rw [hr, hdrop, hi2, hCount1]
+      simp only [allOf, List.filter_cons, hMatch, decide_true, ↓reduceIte, List.length_cons]
+      scalar_tac
+    · simp only [hlt, ↓reduceIte, hidx, bind_ok, props_entry_kind_eq_iff, hMatch, decide_false,
+        Bool.false_eq_true]
+      step as ⟨ i2, hi2 ⟩
+      eapply WP.spec_mono (ih i2 count (by scalar_tac) (by scalar_tac))
+      intro r hr
+      rw [hr, hdrop, hi2]
+      simp only [allOf, List.filter_cons, hMatch, decide_false, Bool.false_eq_true, ↓reduceIte]
+
+/-- `count_of` counts the nodes that `Props.allOf` retrieves, for every chain. -/
+theorem rust_count_of_matches_all_of (kinds : Slice PropsEntryKind) (target : PropsEntryKind) :
+    PropsLookup.count_of kinds target ⦃ r => r.val = (allOf kinds.val target).length ⦄ := by
+  unfold PropsLookup.count_of
+  have h := rust_count_of_loop_matches_all_of kinds target kinds.val.length 0#usize 0#usize
+    (by scalar_tac) (by scalar_tac)
+  simpa using h
 
 theorem rust_resolve_dispatcher_code_empty (codes : Slice Std.U8) (hlist : codes.val = []) :
     PropsLookup.resolve_dispatcher_code codes = ok PropsLookup.DISPATCHER_DEFAULT := by

@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 
 use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
-  props::{ActorTags, DispatcherSelector, MailboxSelector, Props, PropsEntry, PropsLookup},
+  props::{ActorTags, DispatcherSelector, MailboxSelector, Props, PropsEntry},
 };
 use fraktor_testkit_typed::behavior_test_kit::{effect::Effect, BehaviorTestKit};
 use serde::Deserialize;
@@ -79,11 +79,7 @@ fn encode_props(props: &Props) -> Vec<u8> {
 }
 
 fn resolve_dispatcher_code(props: &Props) -> u8 {
-  let codes: Vec<u8> = props.entries().iter().map(PropsEntry::dispatcher_code).collect();
-  let pure_code = PropsLookup::resolve_dispatcher_code(&codes);
-  let resolved_code = props.first_dispatcher_or_default().kind_code();
-  assert_eq!(pure_code, resolved_code, "PropsLookup must agree with Props::first_dispatcher_or_default");
-  resolved_code
+  props.first_dispatcher_or_default().kind_code()
 }
 
 struct Model {

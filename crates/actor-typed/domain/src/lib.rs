@@ -45,6 +45,7 @@ mod work_pulling_worker;
 
 pub mod behavior;
 pub mod eventstream;
+pub mod props;
 pub mod receptionist;
 pub mod routing;
 pub mod supervision;
