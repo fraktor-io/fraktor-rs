@@ -23,14 +23,10 @@
 
 extern crate fraktor_actor;
 
-use std::{collections::BTreeSet, error::Error, fmt, iter, sync::Arc};
+use std::{error::Error, fmt, iter, sync::Arc};
 
-use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  error::StreamError,
-  operators::{expand::ExpandStage, FlowStage, MapStage},
-  supervision::SupervisionDecider,
+  attributes::Attributes, error::StreamError, operators::expand::ExpandStage, supervision::SupervisionDecider,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
@@ -121,13 +117,36 @@ fn do_not_drop_last_element() {
   probe.expect_complete();
 }
 
+/// `Source(1 to 100)` through a `stage` that repeats each element without end.
+///
+/// The receiver and the source are slow in turn. While the receiver is silent, an element waits in `stage` and the
+/// source gets no request. While the source is silent, the receiver asks for the same element again and again.
+pub(crate) fn run_at_a_variable_rate(stage: ExpandStage<i32, i32>) {
+  let mut probe = manual(stage);
+  // The receiver asks before the first element is there.
+  probe.expect_request().expect_no_upstream_message();
+  probe.request(1).expect_no_message();
+  probe.send_next(1).expect_next(1);
+
+  for (i, times) in (2..100).zip([1, 4, 1, 1, 9].into_iter().cycle()) {
+    probe.expect_request().send_next(i);
+    probe.expect_no_message().expect_no_upstream_message();
+    for _ in 0..times {
+      probe.request_next(i).expect_no_message();
+    }
+  }
+
+  // The source completes behind an element that the receiver has not asked for yet.
+  probe.expect_request().send_next(100).send_complete();
+  probe.expect_no_message().expect_no_upstream_message();
+  probe.request(2).expect_next(100).expect_complete();
+}
+
+/// `FlowExpandSpec.scala:99-108`. A random `Thread.sleep` in `map` varies the rate there. Here the turns are fixed, so
+/// that `Ops.scala:1237-1296` gives every element that the receiver gets.
 #[test]
 fn work_on_a_variable_rate_chain() {
-  let operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>> =
-    vec![Arc::new(MapStage::new(|i: i32| i)), Arc::new(ExpandStage::new(repeat_last))];
-  let mut probe = LinearStreamProbe::<i32, i32>::from_elements((1..=100).collect(), operators);
-  let seen: BTreeSet<i32> = probe.run_to_seq().expect("completes").into_iter().collect();
-  assert_eq!(seen, (1..=100).collect());
+  run_at_a_variable_rate(ExpandStage::new(repeat_last));
 }
 
 #[test]

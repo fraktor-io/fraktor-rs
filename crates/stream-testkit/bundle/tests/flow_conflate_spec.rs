@@ -23,7 +23,7 @@ use std::{error::Error, fmt, sync::Arc};
 use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  operators::{BatchStage, BufferStage, FlowStage, MapStage, OverflowStrategy},
+  operators::{BatchStage, BufferStage, FlowStage, OverflowStrategy},
   supervision::SupervisionDecider,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
@@ -71,13 +71,39 @@ fn conflate_while_silent(operator: Arc<dyn FlowStage<Mat = NotUsed>>) {
   probe.cancel(None);
 }
 
-fn variable_rate_sum(operator: Arc<dyn FlowStage<Mat = NotUsed>>) -> i32 {
-  let operators = vec![operator, Arc::new(MapStage::new(|i: i32| i)) as Arc<dyn FlowStage<Mat = NotUsed>>];
-  LinearStreamProbe::<i32, i32>::from_elements((1..=1000).collect(), operators)
-    .run_to_seq()
-    .expect("completes")
-    .into_iter()
-    .sum()
+/// `Source(1 to 1000)` through `operator` to a receiver that repeats `pauses`: it lets that many elements arrive, and
+/// then it asks for one. A receiver that does not pause gets the next element alone. Returns how many elements
+/// `operator` still holds when the source completes.
+fn run_at_a_variable_rate(operator: Arc<dyn FlowStage<Mat = NotUsed>>, pauses: &[usize]) -> usize {
+  let mut probe = manual(operator);
+  let mut source = 1..=1000;
+  let mut total = 0;
+  let mut held: Vec<i32> = Vec::new();
+  for &pause in pauses.iter().cycle() {
+    for i in source.by_ref().take(pause) {
+      // The source gets a request for each element, however many are held.
+      probe.expect_request().expect_no_upstream_message().send_next(i);
+      held.push(i);
+    }
+    if source.is_empty() {
+      break;
+    }
+    probe.expect_no_message().request(1);
+    if held.is_empty() {
+      let i = source.next().expect("the source is not at its end");
+      probe.expect_no_message().expect_request().expect_no_upstream_message().send_next(i);
+      held.push(i);
+    }
+    let sum = held.drain(..).sum();
+    probe.expect_next(sum);
+    total += sum;
+  }
+
+  let sum = held.iter().sum();
+  probe.send_complete().expect_no_message();
+  probe.request(1).expect_next(sum).expect_complete();
+  assert_eq!(total + sum, 500_500);
+  held.len()
 }
 
 #[test]
@@ -100,14 +126,20 @@ fn conflate_elements_while_downstream_is_silent_simple_conflate() {
   conflate_while_silent(conflate());
 }
 
+/// One round takes 176 elements. After five rounds and 56 elements of the sixth, 64 are left for the pause of 120.
+const PAUSES: [usize; 6] = [0, 0, 3, 50, 1, 120];
+
+/// `FlowConflateSpec.scala:110-118`. A random `Thread.sleep` in `map` varies the rate there. Here the pauses are fixed,
+/// so that `Ops.scala:1079-1202` gives the sum of every element.
 #[test]
 fn work_on_a_variable_rate_chain() {
-  assert_eq!(variable_rate_sum(conflate_with_seed()), 500_500);
+  assert_eq!(run_at_a_variable_rate(conflate_with_seed(), &PAUSES), 64);
 }
 
+/// `FlowConflateSpec.scala:120-128`, with the pauses of `work_on_a_variable_rate_chain`.
 #[test]
 fn work_on_a_variable_rate_chain_simple_conflate() {
-  assert_eq!(variable_rate_sum(conflate()), 500_500);
+  assert_eq!(run_at_a_variable_rate(conflate(), &PAUSES), 64);
 }
 
 #[test]
