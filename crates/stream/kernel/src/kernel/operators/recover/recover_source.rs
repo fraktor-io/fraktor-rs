@@ -117,7 +117,15 @@ impl<T: Send + 'static> RecoverSource<T> {
   where
     T: Clone + Sync,
   {
-    let boxed: BoxedElementFactory<T> = Box::new(move || element.clone());
+    Self::single_shared(Arc::new(element))
+  }
+
+  /// Like [`single`](Self::single) with an element that others keep too.
+  pub(crate) fn single_shared(element: Arc<T>) -> Self
+  where
+    T: Clone + Sync,
+  {
+    let boxed: BoxedElementFactory<T> = Box::new(move || T::clone(&element));
     Self { kind: BlueprintKind::Single(Arc::from(boxed)) }
   }
 

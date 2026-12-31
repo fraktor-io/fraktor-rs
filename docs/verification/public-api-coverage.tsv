@@ -2659,7 +2659,6 @@ pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::f
 pub const fn fraktor_stream_kernel::kernel::operators::sink::CountSink::new() -> Self	stream-sink-combinators
 pub const fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage::new() -> Self	stream-switch-map
 pub const fn fraktor_stream_kernel::kernel::operators::value_presented::FailedSource::failure(&self) -> &StreamError	stream-source-finders
-pub const fn fraktor_stream_kernel::kernel::operators::value_presented::SingleSource::elem(&self) -> &T	stream-source-finders
 pub const fn fraktor_stream_kernel::kernel::operators::windowing::IntersperseStage::new(start: Option<T>, inject: T, end: Option<T>) -> Self	stream-window-limit-ops
 pub const fn fraktor_stream_kernel::kernel::shape::BidiShape::bottom(&self) -> &FlowShape<I2, O2>	stream-bidi-identity
 pub const fn fraktor_stream_kernel::kernel::shape::BidiShape::new(top: FlowShape<I1, O1>, bottom: FlowShape<I2, O2>) -> Self	stream-bidi-identity
@@ -8972,6 +8971,7 @@ pub fn fraktor_stream_kernel::kernel::operators::value_presented::EmptySource::g
 pub fn fraktor_stream_kernel::kernel::operators::value_presented::FailedSource::new(failure: StreamError) -> Self	stream-source-finders
 pub fn fraktor_stream_kernel::kernel::operators::value_presented::IterableSource::elements(&self) -> &[T]	stream-source-finders
 pub fn fraktor_stream_kernel::kernel::operators::value_presented::IterableSource::new(elements: Vec<T>) -> Self	stream-source-finders
+pub fn fraktor_stream_kernel::kernel::operators::value_presented::SingleSource::elem(&self) -> &T	stream-source-finders
 pub fn fraktor_stream_kernel::kernel::operators::value_presented::SingleSource::new(elem: T) -> Self	stream-source-finders
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage::new(key: impl Fn(&T) -> K + Send + Sync + 'static, max_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::try_new(min_weight: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Result<Self, IllegalArgumentError> where T: fmt::Display	stream-grouped-weighted

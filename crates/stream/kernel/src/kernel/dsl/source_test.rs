@@ -16,7 +16,8 @@
 
 extern crate fraktor_actor;
 
-use alloc::{string::ToString, vec::Vec};
+use alloc::{boxed::Box, string::ToString, vec, vec::Vec};
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 use super::Source;
 use crate::kernel::{
@@ -24,12 +25,14 @@ use crate::kernel::{
   boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
   dsl::Sink,
   error::StreamError,
-  graph_ops::{GraphDsl, GraphFragment},
+  graph_ops::{GraphDsl, GraphFragment, GraphStage},
+  interpreter::{Connection, GraphInterpreter},
   materializer::StreamMaterializer,
   operators::MapStage,
-  stage::MaterializationEnv,
+  shape::InletId,
+  stage::{CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
   sync::{Arc, LockCell},
-  traversal::NotUsed,
+  traversal::{NotUsed, TraversalBuilder},
 };
 
 struct Refuse;
@@ -121,4 +124,69 @@ fn a_source_made_from_source_empty_is_not_the_empty_source() {
   let imported = GraphFragment::new(|builder| Source::<i32>::empty().graph().add_to(builder));
   assert!(!Source::from_graph(imported).graph().is_empty_source(), "a graph around it");
   assert!(!Source::from_vec(Vec::from([1])).graph().is_empty_source(), "an element");
+}
+
+/// An element that counts its clones.
+struct Counted {
+  value: i32,
+  clones: Arc<AtomicUsize>,
+}
+
+impl Clone for Counted {
+  fn clone(&self) -> Self {
+    self.clones.fetch_add(1, Ordering::SeqCst);
+    Self { value: self.value, clones: self.clones.clone() }
+  }
+}
+
+/// Keeps the values that arrive.
+struct Values(Arc<LockCell<Vec<i32>>>);
+
+impl InHandler for Values {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab::<Counted>(InletId::new(0))?;
+    self.0.with(|values| values.push(element.value));
+    Ok(())
+  }
+}
+
+/// Runs `stage` once and returns the values that it emits.
+fn emitted(stage: &impl GraphStage) -> Vec<i32> {
+  let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
+  let cx = CreateContext::new(&attributes, &env);
+  let (logic, _) = stage.create_logic_and_materialized_value(Vec::new(), vec![0], &cx).unwrap();
+  let values = Arc::new(LockCell::new(Vec::new()));
+  let mut sink = StageLogic::new(vec![0], Vec::new());
+  sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+  sink.set_in_handler(0, Box::new(Values(values.clone())));
+  let mut graph = GraphInterpreter::new(vec![logic, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  graph.init();
+  graph.execute(100);
+  assert!(graph.is_completed(), "the source completes with its element");
+  values.with(|values| values.clone())
+}
+
+/// Asserts that the source shows its element without a clone, and makes one clone for each run.
+fn assert_cloned_only_by_a_run(construct: fn(Counted) -> Source<Counted>) {
+  let clones = Arc::new(AtomicUsize::new(0));
+  let source = construct(Counted { value: 7, clones: clones.clone() });
+  let stage = TraversalBuilder::get_single_source(source.graph()).expect("a single source");
+  assert_eq!(stage.elem().value, 7);
+  assert_eq!(clones.load(Ordering::SeqCst), 0, "clones before the first run");
+  for run in 1..=2 {
+    assert_eq!(emitted(&*stage), [7], "run {run}");
+    assert_eq!(clones.load(Ordering::SeqCst), run, "clones after run {run}");
+  }
+}
+
+/// Pekko keeps one reference to the element (`SingleSource(val elem: T)`, `GraphStages.scala:285-300`).
+#[test]
+fn source_single_clones_its_element_only_when_it_runs() {
+  assert_cloned_only_by_a_run(Source::single);
+}
+
+/// `Source(Seq(a))` is `Source.single(a)` (`Source.scala:441`).
+#[test]
+fn a_source_of_one_element_clones_it_only_when_it_runs() {
+  assert_cloned_only_by_a_run(|element| Source::from_vec(vec![element]));
 }
