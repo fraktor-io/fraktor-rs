@@ -150,6 +150,7 @@ mod receive_partial_spec;
 mod receptionist_api_spec;
 mod receptionist_setup_test;
 mod resolved_actor_ref_delivery_test;
+mod restart_signal_log_order_test;
 mod restart_stash_capacity_test;
 mod restart_stash_other_type_test;
 mod restart_stash_test;
