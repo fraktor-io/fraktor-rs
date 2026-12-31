@@ -40,6 +40,7 @@ mod restart_stash_mbt_test;
 mod runs;
 mod send_failure_mbt_test;
 mod starting_guardian;
+mod stubbed_timer_key_reentrancy_mbt_test;
 mod supervisor_signal_order_mbt_test;
 mod timer_start_refusal_mbt_test;
 mod typed_actor_adapter_receive_mbt_test;

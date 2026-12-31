@@ -1,0 +1,18 @@
+{
+  "issue": 3928,
+  "behavior": "A timer key whose Eq uses the timers of the same actor gets an answer under BehaviorTestKit, and what Eq changes is kept or lost as in Pekko. Every lookup goes by an immutable map, and `+=` and `-=` write back the map that they were called on, so a change that Eq makes meanwhile is lost (EffectfulActorContext.scala:163-209)",
+  "spec": "crates/actor-testkit-typed/bundle/specs/boundary/stubbed_timer_key_reentrancy_boundary.qnt",
+  "module": "stubbed_timer_key_reentrancy_boundary",
+  "run": "reentrantCallsReturnTest",
+  "replay": "stubbed-timer-key-reentrancy",
+  "evidence": {
+    "operation": "Let a behavior in a BehaviorTestKit start, cancel and ask for timers under two keys, and let the test run their send actions. While Eq of a key runs in either lookup of a call, let it start, cancel and ask for timers itself",
+    "observation": "Every call that Eq makes returns. The map has the timers that the last write put back, a start is recorded behind its second lookup and a cancel ahead of it, and the answer, the overriding flag and the sent message are those of the timers when the first lookup began",
+    "pending": {
+      "quint": "Locally, quint test passes the 15 runs, seven of them for the broken steps, and the invariant holds in 20,000 random walks of 14 steps; no CI run is recorded yet",
+      "reach": "Locally, the replay passes from the cache at time factors 1 and 3. Its random walks take each of the 17 actions, and three fixed walks go through a change by Eq in `+=` and in `-=` for a start, a cancel and a send action; no CI run is recorded yet",
+      "rust": "Locally, the cached replay of the broken steps names the action and the fields for each of the nine controls. mutantReentrantCallHangs is a lookup that holds the lock. mutantFinishReadsTheMapOfNow lets `+=` and `-=` keep what Eq changed, and lets a first lookup go by the timers that Eq left; no CI run is recorded yet",
+      "before_fix": "Locally, with the product code before the first fix, the driver reports at the first call that Eq makes that the call waits for itself, and all 22 tests of behavior_test_kit_timer_key_test.rs fail. With the first fix, which looked a key up once in each call, the replay parts at `finish`, where the spec goes on to the next lookup and the system rests, and 7 of the 22 tests fail; no CI run is recorded"
+    }
+  }
+}

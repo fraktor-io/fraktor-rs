@@ -19,6 +19,8 @@
 //!
 //! Mirrors `org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala`.
 
+mod active_timer;
+mod active_timers;
 mod cancellable;
 mod child;
 mod logger;
@@ -26,8 +28,11 @@ mod pipe;
 mod pipe_dispatcher;
 mod pipe_handle;
 mod stubbed_actor_context;
+mod timer_map;
 mod timer_scheduler;
 
+pub(crate) use active_timer::ActiveTimer;
+pub(crate) use active_timers::ActiveTimers;
 pub(crate) use cancellable::StubbedCancellable;
 pub(crate) use child::StubbedChild;
 pub(crate) use logger::StubbedLogger;
@@ -35,4 +40,5 @@ pub(crate) use pipe::StubbedPipe;
 pub(crate) use pipe_dispatcher::StubbedPipeDispatcher;
 pub(crate) use pipe_handle::StubbedPipeHandle;
 pub use stubbed_actor_context::StubbedActorContext;
-pub(crate) use timer_scheduler::{ActiveTimers, StubbedTimerScheduler};
+pub(crate) use timer_map::TimerMap;
+pub(crate) use timer_scheduler::StubbedTimerScheduler;

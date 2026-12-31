@@ -22,13 +22,16 @@
 
 use std::env;
 use std::error::Error;
+use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_actor_typed_kernel::behavior::Behaviors;
+use fraktor_actor_typed_kernel::timer::{TimerKey, TimerScheduler};
 use fraktor_testkit_typed::behavior_test_kit::effect::Effect;
 use fraktor_testkit_typed::behavior_test_kit::{BehaviorTestKit, TestInbox};
 
@@ -166,5 +169,64 @@ fn cancelled_timers_drop_their_messages() {
 
     assert_eq!(drops.count(), 2, "the messages of both timers go once");
     assert!(matches!(kit.retrieve_effect(), Effect::TimerCancelled(_)), "the kit goes on");
+  });
+}
+
+/// Returns a kit, and the timers of its actor for calls from outside its behavior.
+fn kit_and_timers() -> (BehaviorTestKit<Timed>, TimerScheduler<Timed>) {
+  let handed = Arc::new(Mutex::new(None));
+  let slot = Arc::clone(&handed);
+  let kit = BehaviorTestKit::new(Behaviors::with_timers(move |timers: TimerScheduler<Timed>| {
+    *slot.lock().expect("the slot of the timers") = Some(timers);
+    Behaviors::receive(|_, _: Timed| Behaviors::same())
+  }));
+  let timers = handed.lock().expect("the slot of the timers").take().expect("the behavior has started");
+  (kit, timers)
+}
+
+/// A key that does something when it is compared. All of these keys are equal.
+struct Compared<F, V>(F, V);
+
+impl<F: Fn(), V> PartialEq for Compared<F, V> {
+  fn eq(&self, _: &Self) -> bool {
+    (self.0)();
+    true
+  }
+}
+
+impl<F: Fn(), V> Eq for Compared<F, V> {}
+
+impl<F, V> Hash for Compared<F, V> {
+  fn hash<H: Hasher>(&self, _: &mut H) {}
+}
+
+impl<F, V> fmt::Debug for Compared<F, V> {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("Compared")
+  }
+}
+
+/// `Eq` cancels the timers while a lookup reads their map, which is then the last to hold the messages.
+#[test]
+fn a_lookup_drops_the_messages_of_the_timers_that_the_eq_of_its_key_cancels() {
+  in_a_child_process("a_lookup_drops_the_messages_of_the_timers_that_the_eq_of_its_key_cancels", || {
+    let drops = Drops::default();
+    let (mut kit, timers) = kit_and_timers();
+    let key = || {
+      let timers = timers.clone();
+      TimerKey::new(Compared(move || timers.cancel_all(), ()))
+    };
+    for key in [key(), TimerKey::from("other")] {
+      let message = Timed::Start(Held(drops.clone()));
+      timers.start_single_timer(key, message, Duration::from_secs(1)).expect("the scheduler takes the timer");
+    }
+    drop(kit.retrieve_all_effects());
+
+    drops.arm();
+    let active = timers.is_timer_active(key());
+
+    assert!(active, "the lookup sees the timers from before the comparison");
+    assert_eq!(drops.count(), 2, "the messages of both timers go once");
+    assert_eq!(kit.retrieve_all_effects().len(), 2, "both timers are cancelled");
   });
 }

@@ -73,6 +73,7 @@ mod behavior_test_kit_pipe_to_self_test;
 mod behavior_test_kit_receive_timeout_test;
 mod behavior_test_kit_spec;
 mod behavior_test_kit_tasks_test;
+mod behavior_test_kit_timer_key_test;
 mod behavior_test_kit_timer_test;
 mod bubbling_sample_test;
 mod cancel_receive_timeout_spec;
