@@ -37,6 +37,7 @@ use crate::behavior_test_kit::{
   adapt_registered::AdaptRegistered,
   captured_log_event::CapturedLogEvent,
   effect::Effect,
+  kept_value::KeptValue,
   piped_run_envelope::PipedRunEnvelope,
   reply_inbox::ReplyInbox,
   stubbed::StubbedActorContext,
@@ -84,8 +85,8 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   /// Continues the test kit of a child that already started with `current`
   /// from `initial_behavior` in `context`.
   pub(crate) fn resumed(
-    initial_behavior: Behavior<T>,
-    current: Behavior<T>,
+    initial_behavior: KeptValue<Behavior<T>>,
+    current: KeptValue<Behavior<T>>,
     mut context: StubbedActorContext<T>,
   ) -> Self {
     context.set_current_behavior(current.clone());
@@ -93,17 +94,19 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   }
 
   fn started(initial_behavior: Behavior<T>, mut context: StubbedActorContext<T>) -> Self {
+    let returned = KeptValue::new(initial_behavior);
     let current = {
       let _guard = context.enter_actor_thread();
-      initial_behavior
+      returned
         .clone()
         .start(&mut context)
         .unwrap_or_else(|err| panic!("behavior failed to start: {err}"))
         .validate_as_initial()
     };
+    let current = KeptValue::new(current);
     context.set_current_behavior(current.clone());
     context.system().run_all_tasks();
-    Self { context, current, returned: initial_behavior }
+    Self { context, current, returned }
   }
 
   /// Lets the behavior handle `message`, and then runs the tasks that it has
@@ -449,9 +452,9 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   fn advance(&mut self, outcome: StepOutcome<T>) -> Result<(), ActorError> {
     match outcome {
       | Ok(Ok((returned, current))) => {
-        self.returned = returned;
+        self.returned = KeptValue::new(returned);
         self.context.set_current_behavior(current.clone());
-        self.current = current;
+        self.current = KeptValue::new(current);
         Ok(())
       },
       | Ok(Err(err)) => {

@@ -22,6 +22,11 @@ use std::{
   sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
+/// The messages that wait. The ones that nobody takes go one by one, each with its own panic.
+type Messages = DropOneByOne<VecDeque<Box<dyn Any + Send>>>;
+
 /// The messages sent to one inbox, oldest first, with their type erased.
 ///
 /// The queue of a spawned child is made before the test names the child's
@@ -29,7 +34,7 @@ use std::{
 /// unboxes them.
 #[derive(Clone, Default)]
 pub(crate) struct MessageQueue {
-  messages: Arc<Mutex<VecDeque<Box<dyn Any + Send>>>>,
+  messages: Arc<Mutex<Messages>>,
 }
 
 impl MessageQueue {
@@ -61,7 +66,7 @@ impl MessageQueue {
     self.lock().is_empty()
   }
 
-  fn lock(&self) -> MutexGuard<'_, VecDeque<Box<dyn Any + Send>>> {
+  fn lock(&self) -> MutexGuard<'_, Messages> {
     self.messages.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }

@@ -21,12 +21,14 @@ use std::{any::Any, fmt, sync::Arc, time::Duration};
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_kernel::timer::{TimerKey, TimerMode};
 
+use crate::behavior_test_kit::kept_value::KeptValue;
+
 /// A timer scheduled through `Behaviors::with_timers`.
 ///
 /// Mirrors `Effect.TimerScheduled`. Equality compares `(key, msg, delay, mode,
 /// overriding)` and ignores the `send` callback, as in Pekko.
 pub struct TimerScheduled<T: 'static> {
-  key: TimerKey,
+  key: KeptValue<TimerKey>,
   /// A value of the user. It is dropped by itself, because `send` may be the last to hold the messages
   /// of the other timers.
   msg: DropOneByOne<Option<T>>,
@@ -34,7 +36,8 @@ pub struct TimerScheduled<T: 'static> {
   delay: Duration,
   mode: TimerMode,
   overriding: bool,
-  send: Arc<dyn Fn() + Send + Sync>,
+  /// Holds the key as well.
+  send: KeptValue<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl<T: 'static> TimerScheduled<T> {
@@ -47,7 +50,7 @@ impl<T: 'static> TimerScheduled<T> {
     overriding: bool,
     send: Arc<dyn Fn() + Send + Sync>,
   ) -> Self {
-    Self { key, msg: DropOneByOne(Some(msg)), erased_msg: DropOneByOne::default(), delay, mode, overriding, send }
+    Self::with_messages(key, Some(msg), None, (delay, mode, overriding), send)
   }
 
   /// Creates a recorded `TimerScheduled` effect carrying an erased inner message.
@@ -59,7 +62,25 @@ impl<T: 'static> TimerScheduled<T> {
     overriding: bool,
     send: Arc<dyn Fn() + Send + Sync>,
   ) -> Self {
-    Self { key, msg: DropOneByOne::default(), erased_msg: DropOneByOne(Some(msg)), delay, mode, overriding, send }
+    Self::with_messages(key, None, Some(msg), (delay, mode, overriding), send)
+  }
+
+  fn with_messages(
+    key: TimerKey,
+    msg: Option<T>,
+    erased_msg: Option<Arc<dyn Any + Send + Sync>>,
+    (delay, mode, overriding): (Duration, TimerMode, bool),
+    send: Arc<dyn Fn() + Send + Sync>,
+  ) -> Self {
+    Self {
+      key: KeptValue::new(key),
+      msg: DropOneByOne(msg),
+      erased_msg: DropOneByOne(erased_msg),
+      delay,
+      mode,
+      overriding,
+      send: KeptValue::new(send),
+    }
   }
 
   /// Transforms the scheduled message type from `T` to `U`.
@@ -92,7 +113,7 @@ impl<T: 'static> TimerScheduled<T> {
 
   /// Borrows the scheduled message as `&U` when it has type `U`.
   pub fn msg_as<U: 'static>(&self) -> Option<&U> {
-    if let Some(msg) = &*self.msg {
+    if let Some(msg) = self.msg.as_ref() {
       return (msg as &dyn Any).downcast_ref::<U>();
     }
     self.erased_msg.as_ref().and_then(|msg| msg.downcast_ref::<U>())
@@ -126,28 +147,28 @@ impl<T: 'static> TimerScheduled<T> {
 impl<T: Clone + 'static> Clone for TimerScheduled<T> {
   fn clone(&self) -> Self {
     Self {
-      key: self.key.clone(),
+      key: KeptValue::new(self.key.clone()),
       msg: self.msg.clone(),
       erased_msg: self.erased_msg.clone(),
       delay: self.delay,
       mode: self.mode,
       overriding: self.overriding,
-      send: Arc::clone(&self.send),
+      send: KeptValue::new(Arc::clone(&self.send)),
     }
   }
 }
 
 impl<T: PartialEq + 'static> PartialEq for TimerScheduled<T> {
   fn eq(&self, other: &Self) -> bool {
-    let msg_eq = match (&*self.msg, &*other.msg) {
+    let msg_eq = match (self.msg.as_ref(), other.msg.as_ref()) {
       | (Some(l), Some(r)) => l == r,
-      | (None, None) => match (&*self.erased_msg, &*other.erased_msg) {
+      | (None, None) => match (self.erased_msg.as_ref(), other.erased_msg.as_ref()) {
         | (Some(l), Some(r)) => Arc::ptr_eq(l, r),
         | _ => false,
       },
       | _ => false,
     };
-    self.key == other.key
+    *self.key == *other.key
       && msg_eq
       && self.delay == other.delay
       && self.mode == other.mode
@@ -161,7 +182,7 @@ impl<T: fmt::Debug + 'static> fmt::Debug for TimerScheduled<T> {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter
       .debug_struct("TimerScheduled")
-      .field("key", &self.key)
+      .field("key", &*self.key)
       .field("msg", &*self.msg)
       .field("delay", &self.delay)
       .field("mode", &self.mode)

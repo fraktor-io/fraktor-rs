@@ -16,6 +16,7 @@
 
 //! Synchronous testing of a behavior without an actor system.
 
+use crate::behavior_test_kit::kept_value::KeptValue;
 use crate::behavior_test_kit::stubbed::StubbedActorContext;
 use fraktor_actor_typed_kernel::behavior::Behavior;
 
@@ -32,6 +33,7 @@ mod effect_queue;
 mod function_ref;
 mod ignore_ref;
 mod inbox_ref;
+mod kept_value;
 mod message_queue;
 mod piped_futures;
 mod piped_run_envelope;
@@ -52,6 +54,6 @@ pub use test_inbox::TestInbox;
 /// Mirrors `org.apache.pekko.actor.testkit.typed.scaladsl.BehaviorTestKit`.
 pub struct BehaviorTestKit<T: 'static> {
   context: StubbedActorContext<T>,
-  current: Behavior<T>,
-  returned: Behavior<T>,
+  current: KeptValue<Behavior<T>>,
+  returned: KeptValue<Behavior<T>>,
 }

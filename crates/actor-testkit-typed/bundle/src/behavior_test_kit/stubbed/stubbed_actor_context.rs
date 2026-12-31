@@ -31,6 +31,7 @@ use fraktor_actor_kernel::kernel::actor::{
   actor_path::{ActorPath, RootActorPath},
   scheduler::{Cancellable, InlineTaskExecutor, TaskExecutor},
 };
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
@@ -62,6 +63,7 @@ use crate::behavior_test_kit::{
   effect_queue::EffectQueue,
   function_ref::FunctionRef,
   ignore_ref::IgnoreRef,
+  kept_value::KeptValue,
   piped_futures::PipedFutures,
   piped_run_envelope::ReadySlot,
   registered_adapter_ref::RegisteredAdapterRef,
@@ -78,6 +80,9 @@ use crate::behavior_test_kit::{
 use fraktor_actor_typed_kernel::internal::supervision;
 use fraktor_actor_typed_kernel::internal::supervision::SupervisorSignal;
 
+/// The adapters of a stubbed actor, each with the type of the messages it takes.
+type MessageAdapters = Vec<(TypeId, ErasedMessageAdapter<Box<dyn Any + Send>>)>;
+
 /// An actor context with no actor system behind it.
 ///
 /// Mirrors `org.apache.pekko.actor.testkit.typed.internal.StubbedActorContext`
@@ -91,21 +96,21 @@ pub struct StubbedActorContext<T: 'static> {
   system: Arc<ActorSystemStub>,
   self_inbox: TestInbox<T>,
   dead_letters: TestInbox<T>,
-  current: Option<Behavior<T>>,
-  unhandled: Vec<T>,
-  erased_unhandled: Vec<Box<dyn Any + Send>>,
+  current: DropOneByOne<Option<Behavior<T>>>,
+  unhandled: DropOneByOne<Vec<T>>,
+  erased_unhandled: DropOneByOne<Vec<Box<dyn Any + Send>>>,
   consumed_unhandled: usize,
   effects: EffectQueue<T>,
   /// The active timers every `TimerScheduler` of this actor shares.
   active_timers: ActiveTimers,
-  children: BTreeMap<String, StubbedChild>,
+  children: DropOneByOne<BTreeMap<String, StubbedChild>>,
   anonymous_children: u64,
   logger: StubbedLogger,
   current_actor_thread: Arc<Mutex<Option<ThreadId>>>,
-  message_adapters: Vec<(TypeId, ErasedMessageAdapter<Box<dyn Any + Send>>)>,
+  message_adapters: DropOneByOne<MessageAdapters>,
   message_adapter_ref: Option<ActorRef<Box<dyn Any + Send>>>,
-  on_failure: Option<Behavior<T>>,
-  nested_on_failure: Vec<(usize, Box<dyn Any + Send>)>,
+  on_failure: DropOneByOne<Option<Behavior<T>>>,
+  nested_on_failure: DropOneByOne<Vec<(usize, Box<dyn Any + Send>)>>,
   monotonic_now: Duration,
 }
 
@@ -137,20 +142,20 @@ impl<T: Send + 'static> StubbedActorContext<T> {
       system,
       self_inbox,
       dead_letters,
-      current: None,
-      unhandled: Vec::new(),
-      erased_unhandled: Vec::new(),
+      current: DropOneByOne(None),
+      unhandled: DropOneByOne::default(),
+      erased_unhandled: DropOneByOne::default(),
       consumed_unhandled: 0,
       effects: EffectQueue::new(),
       active_timers: ActiveTimers::default(),
-      children: BTreeMap::new(),
+      children: DropOneByOne::default(),
       anonymous_children: 0,
       logger: StubbedLogger::new(),
       current_actor_thread: Arc::new(Mutex::new(None)),
-      message_adapters: Vec::new(),
+      message_adapters: DropOneByOne::default(),
       message_adapter_ref: None,
-      on_failure: None,
-      nested_on_failure: Vec::new(),
+      on_failure: DropOneByOne(None),
+      nested_on_failure: DropOneByOne::default(),
       piped_futures: PipedFutures::default(),
       monotonic_now: Duration::ZERO,
     }
@@ -184,7 +189,7 @@ impl<T: Send + 'static> StubbedActorContext<T> {
 
   /// Sets the behavior [`ActorContext::current_behavior`] answers with.
   pub(crate) fn set_current_behavior(&mut self, behavior: Behavior<T>) {
-    self.current = Some(behavior);
+    self.current = DropOneByOne(Some(behavior));
   }
 
   /// Returns the inbox of the actor's own reference.
@@ -452,25 +457,26 @@ impl StubbedActorContext<Box<dyn Any + Send>> {
     // the erased queue, which from now on forwards to the typed one.
     let effects = EffectQueue::new();
     self.effects.forward_into(effects.clone(), typed.clone());
-    let message_adapters = self.message_adapters;
+    let mut unhandled = DropOneByOne::<Vec<U>>::default();
+    unhandled.extend(self.unhandled.into_iter().map(typed));
     StubbedActorContext {
       system: self.system,
-      unhandled: self.unhandled.into_iter().map(&typed).collect(),
+      unhandled,
       erased_unhandled: self.erased_unhandled,
       consumed_unhandled: self.consumed_unhandled,
       effects,
       active_timers: self.active_timers,
       self_inbox,
       dead_letters,
-      current: None,
+      current: DropOneByOne(None),
       children: self.children,
       anonymous_children: self.anonymous_children,
       logger: self.logger,
       current_actor_thread: self.current_actor_thread,
-      message_adapters,
+      message_adapters: self.message_adapters,
       message_adapter_ref: self.message_adapter_ref,
-      on_failure: None,
-      nested_on_failure: Vec::new(),
+      on_failure: DropOneByOne(None),
+      nested_on_failure: DropOneByOne::default(),
       monotonic_now: self.monotonic_now,
       piped_futures: self.piped_futures,
     }
@@ -504,7 +510,7 @@ impl<T: Send + 'static> ActorContext<T> for StubbedActorContext<T> {
   }
 
   fn current_behavior(&self) -> Behavior<T> {
-    match &self.current {
+    match self.current.as_ref() {
       | Some(behavior) => behavior.clone(),
       | None => panic!("the stubbed actor context of {} runs no behavior", self.self_inbox.actor_ref().path()),
     }
@@ -536,6 +542,7 @@ impl<T: Send + 'static> ActorContext<T> for StubbedActorContext<T> {
     name: Option<&str>,
     props: Props,
   ) -> ActorRef<Box<dyn Any + Send>> {
+    let behavior = KeptValue::new(behavior);
     let child_name = match name {
       | Some(name) if self.children.contains_key(name) => panic!("actor name {name} is already taken"),
       | Some(name) => name.to_owned(),
@@ -545,6 +552,7 @@ impl<T: Send + 'static> ActorContext<T> for StubbedActorContext<T> {
     let child = StubbedChild::new(behavior.clone(), path, next_uid(), Arc::clone(&self.system));
     let actor_ref = child.actor_ref().clone();
     self.children.insert(child_name.clone(), child);
+    let behavior = behavior.into_inner();
     let effect = match name {
       | Some(_) => Effect::Spawned(Spawned::of(behavior, &child_name, props, actor_ref.to_nothing())),
       | None => Effect::SpawnedAnonymous(SpawnedAnonymous::of(behavior, props, actor_ref.to_nothing())),
@@ -607,12 +615,12 @@ impl<T: Send + 'static> ActorContext<T> for StubbedActorContext<T> {
     if self.on_failure.is_some() {
       return false;
     }
-    self.on_failure = Some(behavior.clone());
+    self.on_failure = DropOneByOne(Some(behavior.clone()));
     true
   }
 
   fn forget_behavior_on_failure(&mut self) {
-    self.on_failure = None;
+    self.on_failure.clear();
     self.nested_on_failure.clear();
   }
 
@@ -953,7 +961,7 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
       | Err(_) => false,
     };
     if kept_outer {
-      self.nested_on_failure = nested_layers;
+      self.nested_on_failure = DropOneByOne(nested_layers);
       true
     } else {
       false
@@ -982,7 +990,7 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
       .position(|(depth, b)| *depth == expected_depth && (**b).type_id() == expected_type)?;
     let (_, matched) = self.nested_on_failure.swap_remove(index);
     self.nested_on_failure.clear();
-    self.on_failure = None;
+    self.on_failure.clear();
     Some(matched)
   }
 }

@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "behavior_test_kit_leftover_drop_boundary/init": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_leftover_drop_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3948",
+      "max_samples": 500,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "f2bf52be5ab5ba5974ab85ab862e2238ccacaa06e1f1f7382454282e0dcb360b",
+      "itf_json_hash": "5ed376759c010de335934406b410d5ce9dfb04eaac0076da11b14091d495cc53"
+    },
+    "behavior_test_kit_leftover_drop_boundary/mutantStepCloseAborts": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_leftover_drop_boundary/mutantStepCloseAborts.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepCloseAborts",
+      "seed": "0x3948",
+      "max_samples": 100,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "f2bf52be5ab5ba5974ab85ab862e2238ccacaa06e1f1f7382454282e0dcb360b",
+      "itf_json_hash": "eb1758a5916f6a55d2b6270d10511af2725502e754823a6a31d922adbbee6024"
+    },
+    "behavior_test_kit_leftover_drop_boundary/mutantStepCloseLeavesRest": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_leftover_drop_boundary/mutantStepCloseLeavesRest.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepCloseLeavesRest",
+      "seed": "0x3948",
+      "max_samples": 100,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "f2bf52be5ab5ba5974ab85ab862e2238ccacaa06e1f1f7382454282e0dcb360b",
+      "itf_json_hash": "96bd83c63d7f985aa79355f19e7552136dda94c1e73d3dc3019f95be7bb979b0"
+    },
+    "behavior_test_kit_leftover_drop_boundary/mutantStepClosePanics": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_leftover_drop_boundary/mutantStepClosePanics.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepClosePanics",
+      "seed": "0x3948",
+      "max_samples": 100,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "f2bf52be5ab5ba5974ab85ab862e2238ccacaa06e1f1f7382454282e0dcb360b",
+      "itf_json_hash": "12dadd8e55d683a3e6a2a932f3218f4da3ce3f0632c2ec1a9f71933564577d30"
+    },
+    "behavior_test_kit_leftover_drop_boundary/mutantStepForgetAborts": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_leftover_drop_boundary/mutantStepForgetAborts.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepForgetAborts",
+      "seed": "0x3948",
+      "max_samples": 100,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "f2bf52be5ab5ba5974ab85ab862e2238ccacaa06e1f1f7382454282e0dcb360b",
+      "itf_json_hash": "26f6666b507dac9ba318b20e3fe4023e47b8fc5b03519336762cff8508f2d94f"
+    },
+    "behavior_test_kit_leftover_drop_boundary/mutantStepForgetLeavesRest": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_leftover_drop_boundary/mutantStepForgetLeavesRest.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepForgetLeavesRest",
+      "seed": "0x3948",
+      "max_samples": 100,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "f2bf52be5ab5ba5974ab85ab862e2238ccacaa06e1f1f7382454282e0dcb360b",
+      "itf_json_hash": "1fe3ea8fdbd0afc4557808db486b27ccf25f1fe9ea3f6deb4dcc29324a1e38a5"
+    },
+    "behavior_test_kit_leftover_drop_boundary/mutantStepForgetPanics": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_leftover_drop_boundary/mutantStepForgetPanics.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepForgetPanics",
+      "seed": "0x3948",
+      "max_samples": 100,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "f2bf52be5ab5ba5974ab85ab862e2238ccacaa06e1f1f7382454282e0dcb360b",
+      "itf_json_hash": "6d35267018206fd2d2c7aad00d29ec5858760c2219df8a2883af964b360f6728"
+    },
+    "behavior_test_kit_leftover_drop_boundary/mutantStepLateTaskStays": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_leftover_drop_boundary/mutantStepLateTaskStays.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepLateTaskStays",
+      "seed": "0x3948",
+      "max_samples": 100,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "f2bf52be5ab5ba5974ab85ab862e2238ccacaa06e1f1f7382454282e0dcb360b",
+      "itf_json_hash": "f40e7b5b0e302046604295180c5a8675af040eac4fdb51e2be333745fdd6fb4f"
+    },
+    "behavior_test_kit_leftover_drop_boundary/mutantStepUnwindAborts": {
+      "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_leftover_drop_boundary.qnt",
+      "trace": "itf-cache/traces/behavior_test_kit_leftover_drop_boundary/mutantStepUnwindAborts.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepUnwindAborts",
+      "seed": "0x3948",
+      "max_samples": 100,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "f2bf52be5ab5ba5974ab85ab862e2238ccacaa06e1f1f7382454282e0dcb360b",
+      "itf_json_hash": "abb9dd6ba5283a2dcbbf416f991ca783cf0288d4107065b6b4857999d6434df6"
+    }
+  }
+}

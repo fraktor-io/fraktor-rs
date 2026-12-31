@@ -40,6 +40,7 @@ use fraktor_actor_typed_kernel::{
 use crate::behavior_test_kit::{
   actor_system_stub::ActorSystemStub,
   actor_thread_guard::ActorThreadGuard,
+  kept_value::KeptValue,
   message_queue::MessageQueue,
   stubbed::StubbedActorContext,
   test_inbox::{next_uid, TestInbox},
@@ -94,8 +95,8 @@ impl StartingChild {
   /// Panics when a message the child recorded is not of type `U`.
   pub(crate) fn into_test_kit<U: Send + 'static>(
     self,
-    initial: Behavior<U>,
-    current: Behavior<U>,
+    initial: KeptValue<Behavior<U>>,
+    current: KeptValue<Behavior<U>>,
   ) -> BehaviorTestKit<U> {
     let self_inbox = TestInbox::over(self.path, self.uid, self.queue);
     let (path, uid, queue) = self.dead_letters;
