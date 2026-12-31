@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_message_drop_contract.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/typed_message_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Typed actor MBT",
+  "role": "positive",
+  "negative_controls": [
+    "typed-message-drop-mutants"
+  ],
+  "test": "typed_message_drop_mbt_test::typed_message_drop_contract_matches_quint_spec"
+}
