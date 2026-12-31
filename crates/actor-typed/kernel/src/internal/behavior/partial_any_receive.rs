@@ -46,13 +46,4 @@ impl<T: 'static> PartialAnyReceive<T> {
       | Err(erased) => erased,
     })
   }
-
-  /// Returns the next behavior, dropping any returned payload as `unhandled`.
-  #[must_use]
-  pub(crate) fn into_behavior(self) -> Behavior<T> {
-    match self {
-      | Self::Handled(next) => next,
-      | Self::Unhandled(_) => Behavior::unhandled(),
-    }
-  }
 }

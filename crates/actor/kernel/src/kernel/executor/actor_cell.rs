@@ -48,7 +48,7 @@ use crate::kernel::{
   sync::Arc,
 };
 
-use super::cell::{CellActivity, CellFrame, CellSetup, CreationFailure, Watching};
+use super::cell::{CellActivity, CellFrame, CellSetup, CreationFailure, DiscardedMessages, Watching};
 use super::timing::NotInfluenceSnapshot;
 use alloc::vec;
 use core::mem;
@@ -85,6 +85,8 @@ pub(crate) struct CellLocalState {
   /// decider for watched children, allocated only when a watched child fails.
   #[expect(clippy::box_collection, reason = "keeps CellLocalState to one pointer (8 B vs 24 B) when no child fails")]
   pub(crate) child_failures: Option<Box<Vec<(ActorRef, FailureCause)>>>,
+  /// The messages that the actor is done with and that the kernel has yet to drop.
+  pub(crate) discarded: DiscardedMessages,
 }
 
 impl CellLocalState {
@@ -98,6 +100,7 @@ impl CellLocalState {
       deferred_replies: Vec::new(),
       timers: None,
       child_failures: None,
+      discarded: DiscardedMessages::default(),
     }
   }
 
@@ -552,6 +555,11 @@ impl ActorCell {
   /// Pekko's `currentMessage` (`Stash.scala:182`, `FaultHandling.scala:101`),
   /// and hands it to the record at the end.
   ///
+  /// The messages that the actor has discarded go in the same frame and under the
+  /// same run of `catcher` as the handling, so a delivery pays for neither a second
+  /// time. A panic of such a drop is published, and fails nobody: Pekko only forgets
+  /// the message (`ActorCell.scala:578`).
+  ///
   /// `current` is the current message when it is not `message` itself.
   ///
   /// The context borrows the cell's own handle and behaviour stack, so the
@@ -575,19 +583,33 @@ impl ActorCell {
     let kept = retains.then(|| (current.unwrap_or_else(|| message.clone()), delivery));
     let has_delivery_hooks = local.props.has_delivery_hooks();
     let mut context = ActorContext::with_current_message(self_ref, sender, shared, stack, local, kept);
-    let outcome =
-      run_actor_hook(catcher, descriptions, false, || context.run_behavior(behavior, message, has_delivery_hooks));
+    let mut is_handled = false;
+    let outcome = run_actor_hook(catcher, descriptions, false, || {
+      context.run_behavior(behavior, message, has_delivery_hooks)?;
+      is_handled = true;
+      context.drop_discarded();
+      Ok(())
+    });
     if has_delivery_hooks {
       behavior.leave_delivery(DeliveryToken::new());
     }
     let (sender, death_pact, kept) = context.into_outcome_parts();
+    if let HookOutcome::Failed(failure) = outcome {
+      let failure = if is_handled {
+        shared.publish_failed_drop(self_ref, *failure);
+        None
+      } else {
+        let failed = HookOutcome::Failed(failure);
+        Some(Self::build_receive_failure(failed, death_pact, sender, kept, delivery, moved_type))
+      };
+      shared.drop_discarded_messages(self_ref, local);
+      drop(frame);
+      return failure;
+    }
     // The copy may be the last one, and what the user drops with it runs after
     // the frame.
     drop(frame);
-    if matches!(outcome, HookOutcome::Completed) {
-      return None;
-    }
-    Some(Self::build_receive_failure(outcome, death_pact, sender, kept, delivery, moved_type))
+    None
   }
 
   #[cold]
@@ -703,6 +725,7 @@ impl ActorCell {
   /// remaining fields or prevent parent notification.
   pub(crate) fn clear_for_termination(&mut self) {
     execution_host::ignore_unwind(|| drop(self.local.child_failures.take()));
+    drop(mem::take(&mut self.local.discarded));
     let (behavior, stack, props, stash, failed_message) = self.take_termination_values();
     execution_host::ignore_unwind(|| drop(behavior));
     execution_host::ignore_unwind(|| drop(stack));

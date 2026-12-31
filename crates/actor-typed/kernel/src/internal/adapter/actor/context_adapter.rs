@@ -223,8 +223,10 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   fn send_to_dead_letters(&mut self, message: T) {
     let own = self.classic.self_ref();
     let dead_letters = self.classic.dead_letters();
-    let letter = DeadLetter::from_message(CarriedMessage::new(message).into_message(), dead_letters.clone(), own);
+    let message = CarriedMessage::new(message).into_message();
+    let letter = DeadLetter::from_message(message.clone(), dead_letters.clone(), own);
     dead_letters.tell(letter, dead_letters.no_sender());
+    self.classic.discard(message);
   }
 
   fn children(&self) -> Vec<ActorRef<Infallible>> {
@@ -426,7 +428,12 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
 
   fn publish_dropped(&mut self, message: Message, reason: &str) {
     let recipient = self.classic.self_ref();
-    self.classic.publish_event(Dropped::new(message, reason, None, recipient));
+    self.classic.publish_event(Dropped::new(message.clone(), reason, None, recipient));
+    self.classic.discard(message);
+  }
+
+  fn discard_message(&mut self, message: T) {
+    self.classic.discard(CarriedMessage::new(message).into_message());
   }
 
   fn restart_stash_capacity(&self) -> usize {
@@ -536,8 +543,10 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   fn send_to_dead_letters(&mut self, message: Box<dyn Any + Send>) {
     let own = self.classic.self_ref();
     let dead_letters = self.classic.dead_letters();
-    let letter = DeadLetter::from_message(CarriedMessage::new(message).into_message(), dead_letters.clone(), own);
+    let message = CarriedMessage::new(message).into_message();
+    let letter = DeadLetter::from_message(message.clone(), dead_letters.clone(), own);
     dead_letters.tell(letter, dead_letters.no_sender());
+    self.classic.discard(message);
   }
 
   fn children(&self) -> Vec<ActorRef<Infallible>> {
@@ -811,6 +820,10 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     cold.nested_on_failure.clear();
     cold.on_failure = None;
     Some(matched)
+  }
+
+  fn discard(&mut self, message: Message) {
+    self.classic.discard(message);
   }
 
   fn publish_dropped(&mut self, message: Message, reason: &str) {

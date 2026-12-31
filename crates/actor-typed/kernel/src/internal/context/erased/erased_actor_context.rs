@@ -77,6 +77,12 @@ pub trait ErasedActorContext {
   /// Records that the behavior left `message` unhandled.
   fn on_unhandled(&mut self, message: Box<dyn Any + Send>);
 
+  /// Gives the envelope of a message that no function of the user has taken to
+  /// the actor, as
+  /// [`ActorContext::discard_message`](crate::context::ActorContext::discard_message)
+  /// does. The default drops it at once.
+  fn discard(&mut self, _message: Message) {}
+
   /// Records that a behavior left a message unhandled after consuming it by
   /// value, publishing an empty typed envelope as `ActorAdapter` does.
   fn on_unhandled_empty(&mut self);

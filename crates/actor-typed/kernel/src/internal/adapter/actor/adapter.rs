@@ -200,9 +200,24 @@ impl<T: Send + 'static> ActorAdapter<T> {
   }
 
   /// Handles the message in `slot`, which stays there until the behavior takes
-  /// it.
+  /// it. The caller [discards](ClassicActorContext::discard) one that nobody has
+  /// taken.
   fn handle_message(&mut self, classic: &mut ClassicActorContext<'_>, slot: &mut Option<T>) -> Result<(), ActorError> {
     UnstashError::unwrapping(|| self.interpret_message(classic, slot))
+  }
+
+  /// Handles `message`, which has come in no envelope of its own.
+  fn handle_owned(&mut self, classic: &mut ClassicActorContext<'_>, message: T) -> Result<(), ActorError> {
+    UnstashError::unwrapping(|| self.interpret_owned(classic, message))
+  }
+
+  fn interpret_owned(&mut self, classic: &mut ClassicActorContext<'_>, message: T) -> Result<(), ActorError> {
+    let mut slot = Some(message);
+    let interpreted = self.interpret_message(classic, &mut slot);
+    if let Some(untaken) = slot {
+      classic.discard(CarriedMessage::new(untaken).into_message());
+    }
+    interpreted
   }
 
   fn interpret_message(
@@ -267,6 +282,9 @@ impl<T: Send + 'static> ActorAdapter<T> {
     classic: &mut ClassicActorContext<'_>,
     message: Message,
   ) -> Result<(), ActorError> {
+    // The behavior may answer without a look at the message, and the drop of the last handle is code of
+    // the user.
+    classic.discard(message.clone());
     let mismatch = TypeMismatchMessage::new(message.clone());
     let interpreted = {
       let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
@@ -546,9 +564,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
       }
     } else if let Some(adapt) = message.downcast_ref::<AdaptMessage<T>>() {
       if let Some(run) = adapt.take() {
-        self.with_safely_adapted(classic, run, |actor, classic, message| {
-          actor.interpret_message(classic, &mut Some(message))
-        })?;
+        self.with_safely_adapted(classic, run, Self::interpret_owned)?;
       }
     } else if let Some(adapt) = message.downcast_ref::<AdaptMessage<Box<dyn Any + Send>>>() {
       if let Some(run) = adapt.take() {
@@ -581,10 +597,11 @@ impl<T: Send + 'static> ActorAdapter<T> {
     } else {
       // A classic actor and remoting may send an acknowledgement in another type than `T`.
       match StatusReply::retyped(TypeId::of::<T>(), message).try_into_inner::<T>() {
-        | Ok(message) => self.handle_message(classic, &mut Some(message))?,
+        | Ok(message) => self.handle_owned(classic, message)?,
         | Err(message) => {
-          if let Some(message) = self.classic_message.and_then(|read| read(&message)) {
-            self.handle_message(classic, &mut Some(message))?;
+          if let Some(copy) = self.classic_message.and_then(|read| read(&message)) {
+            classic.discard(message);
+            self.handle_owned(classic, copy)?;
           } else {
             // Mirrors `ActorAdapter.aroundReceive` (`ActorAdapter.scala:119-121`):
             // a message of another type flows through message handling so
@@ -645,18 +662,23 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
         }
         return Ok(());
       }
-      return self.handle_message(classic, &mut slot);
+      let handled = self.handle_message(classic, &mut slot);
+      if let Some(untaken) = slot {
+        carried.put_back_unique(untaken);
+        classic.discard(message);
+      }
+      return handled;
     }
     if let Some(carried) = message.downcast_ref::<CarriedMessage<T>>() {
       if CarriedMessage::<T>::carries::<PoisonPill>() {
         return self.handle_poison_pill(classic, carried);
       }
-      let mut slot = carried.take();
-      if slot.is_none() {
+      return if let Some(taken) = carried.take() {
+        self.handle_owned(classic, taken)
+      } else {
         Self::report_kept(classic, carried, &message);
-        return Ok(());
-      }
-      return self.handle_message(classic, &mut slot);
+        Ok(())
+      };
     }
     self.receive_other(classic, message)
   }

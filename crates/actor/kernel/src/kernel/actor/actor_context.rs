@@ -207,7 +207,21 @@ impl<'a> ActorContext<'a> {
     }
     let sender = self.sender();
     let recipient = self.self_ref();
-    self.shared.publish_unhandled(message, sender, recipient);
+    self.shared.publish_unhandled(&message, sender, recipient);
+    self.discard(message);
+  }
+
+  /// Lets the kernel drop a message, or a part of it, that no function of the user has taken, once
+  /// [`Actor::receive`] or the running hook has returned. A panic of that drop is published as an
+  /// `Error` and fails nobody: Pekko only forgets a message (`ActorCell.scala:578`).
+  pub fn discard(&mut self, message: Message) {
+    self.local.discarded.push(message);
+  }
+
+  /// Drops the [discarded](Self::discard) messages up to the first that panics.
+  #[inline]
+  pub(crate) fn drop_discarded(&mut self) {
+    self.local.discarded.drop_each();
   }
 
   /// Returns the dead letters handle of the system.

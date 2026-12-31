@@ -36,7 +36,9 @@ use crate::{
   },
   context::{ActorContext, EffectorTurn},
   internal::{
-    adapter::actor::TypeMismatchMessage, behavior::ErasedInterceptorBehavior, context::erased::ErasedContextView,
+    adapter::{actor::TypeMismatchMessage, carried::CarriedMessage},
+    behavior::ErasedInterceptorBehavior,
+    context::erased::ErasedContextView,
     supervision::SupervisorSignal,
   },
 };
@@ -196,10 +198,13 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
     let mut declined = None;
     let result = self.interceptor.around_receive_in_place(ctx, slot, &target, &mut declined)?;
     if let Some(declined) = declined {
-      *slot = (TypeId::of::<O>() == TypeId::of::<I>()).then(|| cast_same_type(declined));
+      if TypeId::of::<O>() == TypeId::of::<I>() {
+        *slot = Some(cast_same_type(declined));
+      } else if let Some(erased) = ctx.as_erased_context() {
+        erased.discard(CarriedMessage::new(declined).into_message());
+      }
       return Ok(Behavior::unhandled());
     }
-    *slot = None;
     self.deduplicate(result, ctx)
   }
 
@@ -222,7 +227,7 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
         };
         let mut slot = Some(typed_message);
         let next = self.receive_in_place(ctx, &mut slot)?;
-        Ok(PartialReceive::from_slot(next, slot))
+        Ok(PartialReceive::from_slot(next, slot, |untaken| ctx.discard_message(untaken)))
       },
       | _ => {
         let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);

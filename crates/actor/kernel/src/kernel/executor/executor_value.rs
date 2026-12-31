@@ -177,7 +177,6 @@ use crate::kernel::dispatch::ThroughputDeadline;
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 use crate::kernel::event::AddressTerminatedTopic;
 use crate::kernel::event::EventStream;
-use crate::kernel::executor::ActorCell;
 use crate::kernel::executor::ActorTree;
 use crate::kernel::executor::ArrivalNotice;
 use crate::kernel::executor::DeferredReply;
@@ -185,6 +184,7 @@ use crate::kernel::executor::FailedMessage;
 use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::executor::TerminatedNotice;
 use crate::kernel::executor::WatchKey;
+use crate::kernel::executor::{ActorCell, CellLocalState};
 use crate::kernel::executor::{FunctionBoundary, ShardBoundary};
 use crate::kernel::message::AutoReceivedKind;
 use crate::kernel::message::Envelope;
@@ -3520,6 +3520,7 @@ impl SharedTables {
         | None => cell.create(&mut context, entry_is_new),
       })
     };
+    self.drop_discarded_messages(&self_ref, &mut local);
     cell.restore_local_state(local);
     drop(frame);
     match outcome {
@@ -4148,6 +4149,7 @@ impl SharedTables {
         },
       }
     };
+    self.drop_discarded_messages(&parent, &mut local);
     cell.restore_local_state(local);
     drop(frame);
     cell.restore_stack(stack);
@@ -4228,6 +4230,25 @@ impl SharedTables {
     }
   }
 
+  /// Drops the messages that the actor `self_ref` is done with, each in a run of the failure
+  /// catcher of its own.
+  ///
+  /// It is for the end of a hook, and for an actor whose handling has failed or that stops. After
+  /// every other message [`ActorCell::receive`] drops them in the run that handles the message.
+  pub(super) fn drop_discarded_messages(&self, self_ref: &ActorRef, local: &mut CellLocalState) {
+    while let Some(message) = local.discarded.pop() {
+      self.drop_termination_field(self_ref, Some(message));
+    }
+  }
+
+  /// Publishes that a message that `target` has handled panicked as it was dropped.
+  #[cold]
+  #[inline(never)]
+  pub(super) fn publish_failed_drop(&self, target: &ActorRef, failure: ActorHookFailure) {
+    let ActorHookFailure { message, cause_type, cause, .. } = failure;
+    self.publish_cell_failure(target, cause_type, message.as_deref(), cause.map(ErrorCause::from_actor_error));
+  }
+
   /// Takes all five user-holding fields out of `cell` and drops them
   /// sequentially under the failure catcher with `settle_unwind` so a
   /// panicking destructor on a catcherless host still clears every remaining
@@ -4239,6 +4260,7 @@ impl SharedTables {
   /// [`run_post_stop`](Self::run_post_stop).
   fn clear_cell_for_termination(&self, cell: &mut ActorCell, self_ref: &ActorRef, post_stop_stack: BehaviorStack) {
     self.drop_termination_field(self_ref, cell.local.child_failures.take());
+    self.drop_discarded_messages(self_ref, &mut cell.local);
     let (behavior, stack, props, stash, failed_message) = cell.take_termination_values();
     let mut stack = Some(stack);
     let mut post_stop_stack = Some(post_stop_stack);
@@ -6183,6 +6205,7 @@ impl SharedTables {
       local.stash.clear();
       outcome
     };
+    self.drop_discarded_messages(&target, &mut local);
     cell.restore_local_state(local);
     drop(frame);
     if let HookOutcome::Failed(failure) = pre_restart_failed {
@@ -6276,6 +6299,7 @@ impl SharedTables {
       let mut context = ActorContext::new(&target, dead_letters, self, &mut stack, &mut local);
       self.run_actor_hook(|| cell.restart(&mut context, &reason))
     };
+    self.drop_discarded_messages(&target, &mut local);
     cell.restore_local_state(local);
     drop(frame);
     cell.restore_stack(stack);

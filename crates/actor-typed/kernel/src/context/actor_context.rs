@@ -111,6 +111,17 @@ pub trait ActorContext<T: 'static> {
   /// Mirrors `ActorContextImpl.onUnhandled`.
   fn on_unhandled(&mut self, message: T);
 
+  /// Gives `message`, which no function of the user has taken, to the actor.
+  ///
+  /// Not for applications. A running actor drops it once the handling is over,
+  /// so that a panic of the drop fails neither the behavior nor its supervisors:
+  /// Pekko only forgets the message (`ActorCell.scala:578`). The default drops
+  /// it at once.
+  #[doc(hidden)]
+  fn discard_message(&mut self, message: T) {
+    drop(message);
+  }
+
   /// Records that a behavior left a message unhandled after consuming it by
   /// value, so the context has no payload to record.
   ///

@@ -313,7 +313,7 @@ impl Behaviors {
     T: 'static,
     G: Fn(&mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static,
   {
-    Self::receive_with_signal(|_: &mut dyn ActorContext<T>, _: T| Behavior::same(), on_signal)
+    Self::try_receive_signal(move |ctx: &mut dyn ActorContext<T>, signal: &Signal| Ok(on_signal(ctx, signal)))
   }
 
   /// Returns a behavior that reacts to signals only, allowing `on_signal` to
@@ -323,7 +323,7 @@ impl Behaviors {
     T: 'static,
     G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
   {
-    Self::try_receive_with_signal(|_: &mut dyn ActorContext<T>, _: T| Ok(Behavior::same()), on_signal)
+    Behavior::receive(ReceiveBehavior::signals_only(on_signal))
   }
 
   /// Returns a behavior that hands each message to `on_message`.

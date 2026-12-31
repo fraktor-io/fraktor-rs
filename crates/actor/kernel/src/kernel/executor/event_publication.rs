@@ -298,8 +298,9 @@ impl SharedTables {
   }
 
   /// Publishes the report of a message an actor did not handle. A message
-  /// without a sender names the dead letters.
-  pub(crate) fn publish_unhandled(&self, message: Message, sender: ActorRef, recipient: ActorRef) {
+  /// without a sender names the dead letters. The caller still holds the
+  /// message, whose drop is code of the user.
+  pub(crate) fn publish_unhandled(&self, message: &Message, sender: ActorRef, recipient: ActorRef) {
     let sender = sender.or_dead_letters(|| self.dead_letters());
     let unhandled = UnhandledMessage::new(message.clone(), sender.clone(), recipient.clone());
     let stream = self.inner.with(|s| s.event_stream.clone());
