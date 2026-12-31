@@ -27,7 +27,7 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::Shape,
-  traversal::{IslandTag, MatValue, TraversalBuilder},
+  traversal::{MatValue, TraversalBuilder},
 };
 
 /// A finalized reusable graph blueprint with typed open ports `S` and deferred materialized value
@@ -99,9 +99,7 @@ impl<S: Shape, M: Send + 'static> PartialGraph<S, M> {
   /// (`TraversalBuilder.scala:478-481`).
   #[must_use]
   pub fn with_attributes(mut self, attributes: Attributes) -> Self {
-    if attributes.is_async() {
-      self.traversal.make_island(IslandTag::GRAPH_STAGE);
-    }
+    self.traversal.make_island_for(&attributes);
     self.attributes = attributes;
     self
   }

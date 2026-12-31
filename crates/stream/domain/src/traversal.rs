@@ -20,6 +20,7 @@
 mod assigned_port;
 mod bidi_atop_identity;
 mod bidi_atop_strategy;
+mod island_choice;
 mod island_cursor;
 mod island_phase;
 mod keep_kind;
@@ -27,6 +28,8 @@ mod keep_plan;
 mod mat_op_kind;
 mod mat_stack_delta;
 mod port_assignment;
+mod source_finder;
+mod source_stage_kind;
 mod wire_locality;
 
 #[cfg(test)]
@@ -36,6 +39,7 @@ mod tests;
 pub use assigned_port::AssignedPort;
 pub use bidi_atop_identity::BidiAtopIdentity;
 pub use bidi_atop_strategy::BidiAtopStrategy;
+pub use island_choice::IslandChoice;
 pub use island_cursor::IslandCursor;
 pub use island_phase::IslandPhase;
 pub use keep_kind::KeepKind;
@@ -43,4 +47,6 @@ pub use keep_plan::KeepPlan;
 pub use mat_op_kind::MatOpKind;
 pub use mat_stack_delta::MatStackDelta;
 pub use port_assignment::PortAssignment;
+pub use source_finder::SourceFinder;
+pub use source_stage_kind::SourceStageKind;
 pub use wire_locality::WireLocality;

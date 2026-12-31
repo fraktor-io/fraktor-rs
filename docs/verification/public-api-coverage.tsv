@@ -2422,6 +2422,10 @@ pub const fn fraktor_stream_domain::traversal::IslandCursor::new(island_id: u32,
 pub const fn fraktor_stream_domain::traversal::KeepPlan::linear_stack_effect(depth: u32, kind: KeepKind) -> Option<u32>	gap-stream-domain
 pub const fn fraktor_stream_domain::traversal::MatStackDelta::apply_delta(depth: u32, op: MatOpKind) -> Option<u32>	gap-stream-domain
 pub const fn fraktor_stream_domain::traversal::PortAssignment::new() -> Self	stream-port-assignment
+pub const fn fraktor_stream_domain::traversal::SourceFinder::finds_presented(self, kind: SourceStageKind) -> bool	stream-source-finders
+pub const fn fraktor_stream_domain::traversal::SourceFinder::finds_single(self, kind: SourceStageKind) -> bool	stream-source-finders
+pub const fn fraktor_stream_domain::traversal::SourceFinder::new(is_async: bool, stands_alone: bool) -> Self	stream-source-finders
+pub const fn fraktor_stream_domain::traversal::SourceStageKind::of_element_count(count: usize) -> Self	stream-source-finders
 pub const fn fraktor_stream_domain::traversal::WireLocality::classify(src_island: u32, dst_island: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::kind(self) -> CompletionStrategyKind	stream-actor-ref-source
 pub const fn fraktor_stream_kernel::kernel::actor_interop::WatchStage::new(target: ActorRef) -> Self	stream-ask-watch
@@ -3724,6 +3728,7 @@ pub enum fraktor_stream_domain::traversal::BidiAtopStrategy	stream-bidi-atop-ide
 pub enum fraktor_stream_domain::traversal::IslandPhase	stream-island-phase
 pub enum fraktor_stream_domain::traversal::KeepKind	gap-stream-domain
 pub enum fraktor_stream_domain::traversal::MatOpKind	gap-stream-domain
+pub enum fraktor_stream_domain::traversal::SourceStageKind	stream-source-finders
 pub enum fraktor_stream_domain::traversal::WireLocality	gap-stream-domain
 pub enum fraktor_stream_kernel::kernel::actor_interop::ActorInteropError	data-value
 pub enum fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy	stream-actor-ref-source
@@ -7962,6 +7967,8 @@ pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::clear(&mut self)	stream-tc
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_push(&mut self, before: usize, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_write_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_write_delay_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
+pub fn fraktor_stream_domain::traversal::IslandChoice::first<T>(held: Option<T>, asked: T) -> T	stream-source-finders
+pub fn fraktor_stream_domain::traversal::IslandChoice::with_attributes<T>(held: Option<T>, is_async: bool, stages: T) -> Option<T>	stream-source-finders
 pub fn fraktor_stream_domain::traversal::IslandPhase::of_tag(name: &[u8]) -> Option<Self>	stream-island-phase
 pub fn fraktor_stream_domain::traversal::PortAssignment::visit(self, inlets: usize, outlets: usize, sources: &[Option<usize>], targets: &[Option<usize>]) -> (Self, Vec<AssignedPort>)	stream-port-assignment
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new<A: Any + PartialEq + Send + Sync>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
@@ -8606,7 +8613,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::async_boundary(s
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::create(block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>) -> Result<Self, GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::from_partial(mut partial: PartialGraph<S, M>) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::from_stage<G: GraphStage<Shape = S, Mat = M>>(stage: impl Into<StageRef<G>>) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::make_island(mut self, tag: IslandTag) -> Self	stream-source-finders
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::make_island(self, tag: IslandTag) -> Self	stream-source-finders
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::map_materialized_value<N: Send + 'static>(self, map: impl Fn(M) -> N + Send + Sync + 'static) -> GraphFragment<S, N>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::named(self, name: impl Into<String>) -> Self	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::new(block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>) -> Self	stream-blueprint-reuse
@@ -13076,6 +13083,11 @@ pub fraktor_stream_domain::traversal::MatOpKind::MaterializeAtomic	gap-stream-do
 pub fraktor_stream_domain::traversal::MatOpKind::Pop	gap-stream-domain
 pub fraktor_stream_domain::traversal::MatOpKind::PushNotUsed	gap-stream-domain
 pub fraktor_stream_domain::traversal::MatOpKind::Transform	gap-stream-domain
+pub fraktor_stream_domain::traversal::SourceStageKind::Empty	stream-source-finders
+pub fraktor_stream_domain::traversal::SourceStageKind::Failed	stream-source-finders
+pub fraktor_stream_domain::traversal::SourceStageKind::Iterable	stream-source-finders
+pub fraktor_stream_domain::traversal::SourceStageKind::Other	stream-source-finders
+pub fraktor_stream_domain::traversal::SourceStageKind::Single	stream-source-finders
 pub fraktor_stream_domain::traversal::WireLocality::CrossIslandBoundary	gap-stream-domain
 pub fraktor_stream_domain::traversal::WireLocality::SameIslandFused	gap-stream-domain
 pub fraktor_stream_kernel::kernel::actor_interop::ActorInteropError::BackpressureUnsupported	data-value
@@ -15100,10 +15112,12 @@ pub struct fraktor_stream_domain::tls::RecordHeader	data-value
 pub struct fraktor_stream_domain::tls::TlsDrainState	data-value
 pub struct fraktor_stream_domain::tls::TlsTransportInput	data-value
 pub struct fraktor_stream_domain::traversal::BidiAtopIdentity	stream-bidi-atop-identity
+pub struct fraktor_stream_domain::traversal::IslandChoice	stream-source-finders
 pub struct fraktor_stream_domain::traversal::IslandCursor	gap-stream-domain
 pub struct fraktor_stream_domain::traversal::KeepPlan	gap-stream-domain
 pub struct fraktor_stream_domain::traversal::MatStackDelta	gap-stream-domain
 pub struct fraktor_stream_domain::traversal::PortAssignment	stream-port-assignment
+pub struct fraktor_stream_domain::traversal::SourceFinder	stream-source-finders
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink<T>	stream-actor-ref-sink
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource<T>	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefSink<T>	stream-actor-ref-sink

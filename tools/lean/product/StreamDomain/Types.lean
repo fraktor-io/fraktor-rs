@@ -964,6 +964,24 @@ structure traversal.port_assignment.PortAssignment where
   inlets : Std.Usize
   outlets : Std.Usize
 
+/-- [fraktor_stream_domain::traversal::source_finder::SourceFinder]
+    Source: 'crates/stream/domain/src/traversal/source_finder.rs', lines 24:0-27:1
+    Visibility: public -/
+structure traversal.source_finder.SourceFinder where
+  is_async : Bool
+  stands_alone : Bool
+
+/-- [fraktor_stream_domain::traversal::source_stage_kind::SourceStageKind]
+    Source: 'crates/stream/domain/src/traversal/source_stage_kind.rs', lines 21:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive traversal.source_stage_kind.SourceStageKind where
+| Empty : traversal.source_stage_kind.SourceStageKind
+| Single : traversal.source_stage_kind.SourceStageKind
+| Iterable : traversal.source_stage_kind.SourceStageKind
+| Failed : traversal.source_stage_kind.SourceStageKind
+| Other : traversal.source_stage_kind.SourceStageKind
+
 /-- [fraktor_stream_domain::traversal::wire_locality::WireLocality]
     Source: 'crates/stream/domain/src/traversal/wire_locality.rs', lines 22:0-27:1
     Visibility: public -/

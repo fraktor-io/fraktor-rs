@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::actor::{
   logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher},
   scheduler::Cancellable,
 };
-use fraktor_stream_domain::graph_ops::PortName;
+use fraktor_stream_domain::{graph_ops::PortName, traversal::SourceStageKind};
 
 use super::{
   setup_stage::{SetupStage, SETUP},
@@ -100,10 +100,12 @@ impl<Out: Send + 'static> Source<Out> {
   where
     Out: Clone + Sync,
   {
-    match <[Out; 1]>::try_from(elements) {
-      | Ok([element]) => Self::single(element),
-      | Err(elements) if elements.is_empty() => Self::empty(),
-      | Err(elements) => Self { graph: GraphFragment::from_stage(IterableSource::new(elements)) },
+    match SourceStageKind::of_element_count(elements.len()) {
+      | SourceStageKind::Empty => Self::empty(),
+      | SourceStageKind::Single => elements.into_iter().next().map_or_else(Self::empty, Self::single),
+      | SourceStageKind::Iterable | SourceStageKind::Failed | SourceStageKind::Other => {
+        Self { graph: GraphFragment::from_stage(IterableSource::new(elements)) }
+      },
     }
   }
 

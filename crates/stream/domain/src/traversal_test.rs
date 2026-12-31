@@ -17,8 +17,8 @@
 use alloc::{vec, vec::Vec};
 
 use super::{
-  AssignedPort, BidiAtopIdentity, BidiAtopStrategy, IslandCursor, IslandPhase, KeepKind, KeepPlan, MatOpKind,
-  MatStackDelta, PortAssignment, WireLocality,
+  AssignedPort, BidiAtopIdentity, BidiAtopStrategy, IslandChoice, IslandCursor, IslandPhase, KeepKind, KeepPlan,
+  MatOpKind, MatStackDelta, PortAssignment, SourceFinder, SourceStageKind, WireLocality,
 };
 
 #[test]
@@ -88,6 +88,46 @@ fn only_the_whole_name_of_the_graph_stage_tag_selects_a_phase() {
     [b"", b"GraphStageTa", b"GraphStageTags", b"raphStageTag", b"graphStageTag", b"GraphStageTaG", b"TestIsland1"];
   for name in others {
     assert_eq!(IslandPhase::of_tag(name), None, "{name:?}");
+  }
+}
+
+#[test]
+fn the_first_island_tag_stays() {
+  assert_eq!(IslandChoice::first(None, "second"), "second");
+  assert_eq!(IslandChoice::first(Some("first"), "second"), "first");
+}
+
+#[test]
+fn only_asynchronous_attributes_ask_for_an_island() {
+  assert_eq!(IslandChoice::with_attributes(None, true, "stages"), Some("stages"));
+  assert_eq!(IslandChoice::with_attributes(Some("first"), true, "stages"), Some("first"));
+  assert_eq!(IslandChoice::with_attributes(None, false, "stages"), None);
+  assert_eq!(IslandChoice::with_attributes(Some("first"), false, "stages"), Some("first"));
+}
+
+#[test]
+fn a_source_stage_is_found_only_alone_and_without_an_asynchronous_boundary() {
+  use SourceStageKind::*;
+  for (kind, single, presented) in
+    [(Empty, false, true), (Single, true, true), (Iterable, false, true), (Failed, false, true), (Other, false, false)]
+  {
+    let alone = SourceFinder::new(false, true);
+    assert_eq!((alone.finds_single(kind), alone.finds_presented(kind)), (single, presented), "{kind:?}");
+    for hidden in [SourceFinder::new(true, true), SourceFinder::new(false, false), SourceFinder::new(true, false)] {
+      assert!(!hidden.finds_single(kind) && !hidden.finds_presented(kind), "{hidden:?} {kind:?}");
+    }
+  }
+}
+
+#[test]
+fn the_number_of_elements_selects_the_source_stage() {
+  for (count, kind) in [
+    (0, SourceStageKind::Empty),
+    (1, SourceStageKind::Single),
+    (2, SourceStageKind::Iterable),
+    (usize::MAX, SourceStageKind::Iterable),
+  ] {
+    assert_eq!(SourceStageKind::of_element_count(count), kind, "{count}");
   }
 }
 
