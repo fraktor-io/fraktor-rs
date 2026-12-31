@@ -174,15 +174,6 @@
       "reason": "Wave not assigned yet: the durable queue State is pure, but its chunks hold ByteString, whose place is open."
     },
     {
-      "target": "TypedInterceptor",
-      "sources": [
-        "crates/actor-typed/kernel",
-        "crates/actor-typed/kernel/src/internal/behavior/interceptor_decision.rs"
-      ],
-      "issue": "#3844",
-      "reason": "Wave 3t: InterceptorDecision is a pure decision."
-    },
-    {
       "target": "TypedLogLevel",
       "sources": [
         "crates/actor-typed/kernel",
@@ -190,26 +181,6 @@
       ],
       "issue": "#3844",
       "reason": "Wave not assigned yet: the typed LogLevel is a pure value."
-    },
-    {
-      "target": "TypedProps",
-      "sources": [
-        "crates/actor-typed/kernel",
-        "crates/actor-typed/kernel/src/props/props_entry_kind.rs",
-        "crates/actor-typed/kernel/src/props/props_lookup.rs"
-      ],
-      "issue": "#3844",
-      "reason": "Wave 3t: PropsEntryKind and PropsLookup are pure."
-    },
-    {
-      "target": "TypedSupervise",
-      "sources": [
-        "crates/actor-typed/kernel",
-        "crates/actor-typed/kernel/src/internal/supervision/child_failure_decision.rs",
-        "crates/actor-typed/kernel/src/internal/supervision/supervisor_decision.rs"
-      ],
-      "issue": "#3844",
-      "reason": "Wave 3t: ChildFailureDecision and SupervisorDecision are pure decisions."
     }
   ]
 }
