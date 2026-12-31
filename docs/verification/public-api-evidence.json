@@ -9217,7 +9217,7 @@
     "quint": [
       "crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt#invariant"
     ],
-    "scope": "For every LogEventKind and every LoggedCause, ThrowableDecision::has_throwable, extracted from Rust, is whether Slf4jLogger.receive logs the event with its cause as the Throwable. LoggingEvent::from_log_event calls it, and the logging-event-message MBT compares the cause of the converted event after each step."
+    "scope": "For every LogEventKind and every LoggedCause, ThrowableDecision::has_throwable, extracted from Rust, is whether Slf4jLogger.receive logs the event with its cause as the Throwable. LogEvent::has_throwable of the kernel calls it for LoggingEvent::from_log_event, and the logging-event-message MBT compares the cause of the converted event after each step."
   },
   "timeout-cancel-task": {
     "lean": [

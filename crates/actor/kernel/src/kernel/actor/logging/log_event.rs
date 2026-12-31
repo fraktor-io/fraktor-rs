@@ -16,8 +16,11 @@
 
 //! The facts every log event carries.
 
+use fraktor_actor_domain::event::{LogEventKind, LoggedCause, ThrowableDecision};
+
 use crate::kernel::actor::logging::log_level::LogLevel;
 use crate::kernel::actor::logging::ActorLogClass;
+use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::LogMarker;
 use crate::kernel::actor::logging::Mdc;
 use crate::kernel::actor::logging::MdcValue;
@@ -25,6 +28,10 @@ use crate::kernel::actor::supervision::FailureCause;
 use core::any::TypeId;
 use core::fmt::Display;
 use core::time::Duration;
+
+#[cfg(test)]
+#[path = "log_event_test.rs"]
+mod tests;
 
 /// The facts that every log event carries.
 ///
@@ -171,5 +178,27 @@ pub trait LogEvent {
   /// before.
   fn cause_type_id(&self) -> Option<TypeId> {
     None
+  }
+
+  /// Returns whether a logger hands the cause of this event on as a `Throwable`.
+  ///
+  /// Mirrors which events `Slf4jLogger.receive` logs with one
+  /// (`event/slf4j/Slf4jLogger.scala:94-128`): an error with a cause other than
+  /// `Error.NoCause`, and a warning with any cause.
+  /// [`ThrowableDecision::has_throwable`] decides it.
+  fn has_throwable(&self) -> bool {
+    let kind = match self.level() {
+      | LogLevel::Off => return false,
+      | LogLevel::Error => LogEventKind::Error,
+      | LogLevel::Warning => LogEventKind::Warning,
+      | LogLevel::Info => LogEventKind::Info,
+      | LogLevel::Debug => LogEventKind::Debug,
+    };
+    let cause = match self.cause_name() {
+      | None => LoggedCause::Absent,
+      | Some(Error::NO_CAUSE_NAME) => LoggedCause::NoCause,
+      | Some(_) => LoggedCause::Real,
+    };
+    ThrowableDecision::has_throwable(kind, cause)
   }
 }

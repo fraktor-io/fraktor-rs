@@ -4601,6 +4601,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_name(&self)
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_stack_trace(&self) -> Option<&(dyn Display + Send + Sync)>	std-out-logger-format
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_type_id(&self) -> Option<TypeId>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::context_id(&self) -> Option<usize>	log-event-origin
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::has_throwable(&self) -> bool	throwable-decision
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::level(&self) -> LogLevel	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::log_class(&self) -> i32	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::log_source(&self) -> &str	gap-actor-event

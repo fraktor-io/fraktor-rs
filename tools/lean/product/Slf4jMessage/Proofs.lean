@@ -20,8 +20,8 @@ set of test kit conditions:
 | typed `noThrowableWithoutCause`                    | `typed_no_throwable_without_cause`, `typed_info_and_debug_have_no_throwable` |
 | typed `textAndPatternReadMissingAsEmpty`           | `typed_text_and_pattern_read_missing_as_empty` |
 
-`ThrowableDecision::has_throwable` of `fraktor-actor-domain`, which `LoggingEvent::from_log_event`
-calls, is extracted from Rust. `has_throwable_refines` proves that it is the model's `thrown` for every
+`ThrowableDecision::has_throwable` of `fraktor-actor-domain` is extracted from Rust. The kernel's
+`LogEvent::has_throwable` calls it, and `LoggingEvent::from_log_event` calls that. `has_throwable_refines` proves that it is the model's `thrown` for every
 kind of event, every cause, and every text, and `every_event_has_an_input` that these inputs stand for
 every event of the model. So the theorems about `Typed.thrown` hold for the extracted function.
 
