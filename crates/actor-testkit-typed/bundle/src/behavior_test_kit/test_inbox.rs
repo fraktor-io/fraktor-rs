@@ -20,6 +20,7 @@ use std::{
   any::{type_name, Any},
   fmt::Debug,
   marker::PhantomData,
+  mem,
   sync::{
     atomic::{AtomicI32, Ordering},
     Arc,
@@ -27,7 +28,10 @@ use std::{
 };
 
 use fraktor_actor_domain::actor::Address;
-use fraktor_actor_kernel::kernel::actor::actor_path::{ActorPath, RootActorPath};
+use fraktor_actor_kernel::kernel::{
+  actor::actor_path::{ActorPath, RootActorPath},
+  drop_one_by_one::DropOneByOne,
+};
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use crate::behavior_test_kit::{
@@ -122,16 +126,28 @@ impl<T: Send + 'static> TestInbox<T> {
   where
     T: PartialEq + Debug,
   {
-    match self.poll() {
-      | Some(message) => assert!(message == expected, "expected: {expected:?} but received {message:?}"),
-      | None => panic!("expected message: {expected:?} but no messages were received"),
+    // Both messages belong to the inbox until the call returns.
+    let expected = DropOneByOne(vec![expected]);
+    let received = DropOneByOne(self.poll());
+    match received.as_ref() {
+      | Some(message) => assert!(*message == expected[0], "expected: {:?} but received {message:?}", expected[0]),
+      | None => panic!("expected message: {:?} but no messages were received", expected[0]),
     }
     self
   }
 
   /// Takes every message out of the inbox, oldest first.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the inbox holds a message of another type.
   pub fn receive_all(&self) -> Vec<T> {
-    self.queue.take_all().into_iter().map(Self::unbox).collect()
+    // The messages belong to the inbox until the call returns.
+    let mut received = DropOneByOne(Vec::new());
+    for message in DropOneByOne(self.queue.take_all()) {
+      received.push(Self::unbox(message));
+    }
+    mem::take(&mut received.0)
   }
 
   /// Returns whether the inbox holds a message.
@@ -163,19 +179,32 @@ impl<T: Send + 'static> TestInbox<T> {
   fn unbox(message: Box<dyn Any + Send>) -> T {
     match message.downcast::<T>() {
       | Ok(message) => *message,
+      | Err(other) => {
+        let refusal = Self::refusal(other.as_ref());
+        // The drop of the message may panic, too, and must not meet the panic
+        // below.
+        drop(DropOneByOne(Some(other)));
+        panic!("{refusal}")
+      },
+    }
+  }
+
+  /// Tells why `other` is no message of this inbox.
+  fn refusal(other: &(dyn Any + Send)) -> String {
+    let expected = type_name::<T>();
+    if other.is::<AdaptRegistered>() {
       // Pekko's inbox holds the `AdaptWithRegisteredMessageAdapter` a message
       // adapter sends to `self`, which only running the actor turns into a `T`.
-      | Err(message) if message.is::<AdaptRegistered>() => panic!(
-        "an inbox of {} holds a message for a registered message adapter; run it with `BehaviorTestKit::run_one`",
-        type_name::<T>()
-      ),
+      return format!(
+        "an inbox of {expected} holds a message for a registered message adapter; run it with `BehaviorTestKit::run_one`"
+      );
+    }
+    if other.is::<AdaptPiped>() || other.is::<PipedRunEnvelope>() {
       // Pekko's inbox holds the `AdaptMessage` of `pipeToSelf`, which only
       // running the actor adapts.
-      | Err(message) if message.is::<AdaptPiped>() || message.is::<PipedRunEnvelope>() => {
-        panic!("an inbox of {} holds a result piped to self; run it with `BehaviorTestKit::run_one`", type_name::<T>())
-      },
-      | Err(_) => panic!("an inbox of {} holds a message of another type", type_name::<T>()),
+      return format!("an inbox of {expected} holds a result piped to self; run it with `BehaviorTestKit::run_one`");
     }
+    format!("an inbox of {expected} holds a message of another type")
   }
 }
 

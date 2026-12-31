@@ -18,6 +18,8 @@
 
 use std::fmt::Debug;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use crate::behavior_test_kit::test_inbox::TestInbox;
 
 /// The reply a behavior sends to the reference that
@@ -57,8 +59,10 @@ impl<R: Send + 'static> ReplyInbox<R> {
   where
     R: PartialEq + Debug,
   {
-    let reply = self.receive_reply();
-    assert!(reply == expected, "Expected {expected:?} but received {reply:?}");
+    // Both replies belong to the inbox until the call returns.
+    let expected = DropOneByOne(vec![expected]);
+    let reply = DropOneByOne(vec![self.receive_reply()]);
+    assert!(reply[0] == expected[0], "Expected {:?} but received {:?}", expected[0], reply[0]);
   }
 
   /// Asserts that no reply was sent.
@@ -71,7 +75,10 @@ impl<R: Send + 'static> ReplyInbox<R> {
     R: Debug,
   {
     match &self.inbox {
-      | Some(inbox) if inbox.has_messages() => panic!("Expected no reply, but {:?} was received", self.receive_reply()),
+      | Some(inbox) if inbox.has_messages() => {
+        let reply = DropOneByOne(vec![self.receive_reply()]);
+        panic!("Expected no reply, but {:?} was received", reply[0])
+      },
       | Some(_) => self,
       | None => panic!("Improper expectation of no reply: reply was already received"),
     }

@@ -46,6 +46,7 @@ mod send_failure_mbt_test;
 mod starting_guardian;
 mod stubbed_timer_key_reentrancy_mbt_test;
 mod supervisor_signal_order_mbt_test;
+mod test_kit_queue_drop;
 mod timer_start_refusal_mbt_test;
 mod typed_actor_adapter_receive_mbt_test;
 mod typed_actor_ref_resolver_mbt_test;
