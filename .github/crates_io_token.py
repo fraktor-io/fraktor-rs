@@ -39,7 +39,8 @@ def _mask(secret: object, what: str) -> str:
     """Hide a secret in the log before anything else can print it."""
     if not isinstance(secret, str) or not SECRET.fullmatch(secret):
         raise Stop(f"{what} answered without a bearer token")
-    print(f"::add-mask::{secret}", flush=True)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::add-mask::{secret}", flush=True)
     return secret
 
 
