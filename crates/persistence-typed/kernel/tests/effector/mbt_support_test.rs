@@ -231,7 +231,7 @@ fn verdict(run: &str, progress: &Progress, result: QuintResult) -> Result<usize,
 }
 
 /// Replays the cached trace of `run` in every mode, so that a test needs no Quint CLI.
-pub(super) fn replay_cached<D>(spec: &str, run: &str, driver: D) -> Result<usize, String>
+pub(crate) fn replay_cached<D>(spec: &str, run: &str, driver: D) -> Result<usize, String>
 where
   D: ReplayDriver,
   <D as Driver>::State: Serialize + DeserializeOwned,

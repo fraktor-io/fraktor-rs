@@ -26,7 +26,7 @@ mod effector {
     persistence_setup, run_until_idle, test_kit_with_setup, Answer, HeldJournal, TestKit,
   };
   pub(crate) use four_phase_host::{Host, PATIENCE};
-  pub(crate) use mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant, ReplayDriver};
+  pub(crate) use mbt_support_test::{assert_rejects_mutants, pick, replay_cached, replay_mbt, Mutant, ReplayDriver};
   pub(crate) use threadless_boundary::ThreadlessBoundary;
 }
 
@@ -49,5 +49,6 @@ mod durable_state_behavior {
 
 mod closure_drop {
   mod child_process_test;
+  mod replay;
   mod stage;
 }
