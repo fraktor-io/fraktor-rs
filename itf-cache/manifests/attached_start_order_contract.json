@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "attached_start_order_contract/mutantFirstRunTakesKeptStep": {
+      "spec": "crates/actor/kernel/specs/interface/attached_start_order_contract.qnt",
+      "trace": "itf-cache/traces/attached_start_order_contract/mutantFirstRunTakesKeptStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantFirstRunTakesKeptStep",
+      "seed": "0x3969",
+      "max_samples": 60,
+      "max_steps": 11,
+      "mbt": true,
+      "qnt_closure_hash": "28cb0f808822ca240e9aff9bb8d35d89ed545a25cd397b06c7ab876e8bc81b38",
+      "itf_json_hash": "207b7a3be1d71b874b474bf3523de6f2090e452bec95165c7dec3c43463c37db"
+    },
+    "attached_start_order_contract/mutantOneTaskForAllStep": {
+      "spec": "crates/actor/kernel/specs/interface/attached_start_order_contract.qnt",
+      "trace": "itf-cache/traces/attached_start_order_contract/mutantOneTaskForAllStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantOneTaskForAllStep",
+      "seed": "0x3969",
+      "max_samples": 60,
+      "max_steps": 11,
+      "mbt": true,
+      "qnt_closure_hash": "28cb0f808822ca240e9aff9bb8d35d89ed545a25cd397b06c7ab876e8bc81b38",
+      "itf_json_hash": "bc410d9f777a446e8dd9e96c56eefbf10764be6668ba53bb0b001f01f341c665"
+    },
+    "attached_start_order_contract/mutantSenderDoesNotWaitStep": {
+      "spec": "crates/actor/kernel/specs/interface/attached_start_order_contract.qnt",
+      "trace": "itf-cache/traces/attached_start_order_contract/mutantSenderDoesNotWaitStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantSenderDoesNotWaitStep",
+      "seed": "0x3969",
+      "max_samples": 60,
+      "max_steps": 11,
+      "mbt": true,
+      "qnt_closure_hash": "28cb0f808822ca240e9aff9bb8d35d89ed545a25cd397b06c7ab876e8bc81b38",
+      "itf_json_hash": "e705469c68ce2be6c4745595b712b7e1a5f7715a794c6fbe66d610cd2e0393dc"
+    },
+    "attached_start_order_contract/step": {
+      "spec": "crates/actor/kernel/specs/interface/attached_start_order_contract.qnt",
+      "trace": "itf-cache/traces/attached_start_order_contract/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3969",
+      "max_samples": 60,
+      "max_steps": 11,
+      "mbt": true,
+      "qnt_closure_hash": "28cb0f808822ca240e9aff9bb8d35d89ed545a25cd397b06c7ab876e8bc81b38",
+      "itf_json_hash": "6f5b8eda3af83a2b0130329edcfb8b77a9a708fb9f956b6dd5c9e6eed8b3524c"
+    }
+  }
+}

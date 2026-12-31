@@ -1,0 +1,18 @@
+{
+  "issue": 3969,
+  "behavior": "The first actor of an attached pool, whose dispatcher runs tasks on the thread that hands them over, gets no message before the start of the pool is over. The guardian then hands on each message that waited with a task of its own. A sender that comes meanwhile waits for the guardian, and then gives the dispatcher the task for its message itself",
+  "spec": "crates/actor/kernel/specs/interface/attached_start_order_contract.qnt",
+  "module": "attached_start_order_contract",
+  "run": "lateSenderHandsItsMessageOverTest",
+  "replay": "attached-start-order",
+  "evidence": {
+    "operation": "Send messages to a pool of one actor in `/user` from other threads before, during and after its start, on a default execution context that runs each task at once and stops the thread of the guardian behind each task",
+    "observation": "The first run handles nothing that waited. Each message that waited has its own task on the thread of the guardian. A sender that comes while the guardian hands them on returns only after that, and its message runs on its own thread",
+    "pending": {
+      "quint": "Locally, quint test passes lateSenderHandsItsMessageOverTest and the three other runs of the module. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, a_pool_matches_the_cached_walks passes in cache mode. The CI job URL of a_late_sender_hands_its_message_over_mbt is filled in after merge.",
+      "rust": "Locally, a_pool_rejects_each_cached_mutant names the action and the field of mutantFirstRunTakesKept (handled), mutantSenderDoesNotWait (waits) and mutantOneTaskForAll (handled). The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at sendPlain and sendEcho behind guardianGoesOn: `waits` is true in the model and false in the system."
+    }
+  }
+}
