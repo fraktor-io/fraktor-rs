@@ -212,8 +212,7 @@ nobody has to count.
 also called in `create_now` (`executor_value.rs:3335, 3362, 3368, 3374`), `fault_create`
 (`6023`), and `finish_recreate` (`6166`), where `props` and the old `behavior` must survive.
 Instead, add a dedicated `ActorCell::clear_for_termination()` invoked **only** from
-`run_post_stop` (`executor_value.rs:3989-4012`) and `FinishTerminateCleanup::drop`
-(`executor_value.rs:3758-3810`).
+`run_post_stop` (`executor_value.rs:3989-4012`).
 
 Five user-holding fields live on `ActorCell` / `CellLocalState`:
 
@@ -241,22 +240,25 @@ of it, the panic would leave the mailbox run and end the process on a thread poo
 All five fields are taken out of `cell` after `restore_local_state(local)` and dropped
 sequentially **under `failure_catcher`** with nested `settle_unwind`, so that:
 
-- **Every drop runs inside `CellFrame`** (before `drop(frame)` at `executor_value.rs:4010`).
-  If a destructor drops the last `ActorSystem` handle or calls `terminate_and_run()`,
-  `is_context_inside_actor()` (`executor_value.rs:2143`) still returns `true`, so the actor
-  never deadlocks waiting for its own `finish_terminate` to notify its parent.
+- **Every drop runs inside the one `CellFrame` of `post_stop`** (before `drop(frame)` at
+  `executor_value.rs:4010`). If a destructor drops the last `ActorSystem` handle or calls
+  `terminate_and_run()`, `is_context_inside_actor()` (`executor_value.rs:2143`) still returns
+  `true`, so the actor never deadlocks waiting for its own `finish_terminate` to notify its
+  parent. Another thread hears the same: the actor lives while a destructor runs, also when a
+  forced end closes its mailbox meanwhile. Behind this frame nothing enters a frame of the
+  actor again, so a stopped actor stays ended (`dispatch/Mailbox.scala:199-210`).
 - **A panicking destructor** counts as a `post_stop` failure: on a host with a catcher,
   the error is published (`FaultHandling.scala:254-257`), remaining fields still drop, and
   termination continues. On a catcherless host, `settle_unwind` drops the remaining fields
   before unwinding into `FinishTerminateCleanup`.
 - **Sibling teardown paths are aligned in the same slice**:
-  - `FinishTerminateCleanup::drop` (`executor_value.rs:3758-3810`) calls
-    `cell.clear_for_termination()` **before** `finish_terminate_notify_parent`. When
-    `post_stop` itself unwinds on a catcherless host, all five fields are still in `cell`
-    and are dropped before the parent is notified. When one of the five destructors
-    panicked, the fields already taken out are `None`/empty and are never dropped twice.
-    (A destructor panicking while `post_stop` unwinds aborts the process, as Rust requires
-    today.)
+  - A guard in `run_post_stop` calls `cell.clear_for_termination()` inside the frame,
+    whichever way `post_stop` ends. When `post_stop` itself unwinds on a catcherless host, all
+    five fields are still in `cell` and are dropped there, before `FinishTerminateCleanup::drop`
+    (`executor_value.rs:3758-3810`) closes the mailbox and notifies the parent. When one of the
+    five destructors panicked, the fields already taken out are `None`/empty and are never
+    dropped twice. A destructor that panics while `post_stop` unwinds is contained in the
+    guard, and the caller gets the panic of `post_stop`.
   - `abort_rejected_router_head` (`executor_value.rs:2828-2836`) currently calls
     `child_ended_under(&parent, head)` (freeing the child name) **before** `drop(cell)`.
     Reverse that order so `drop(cell)` (dropping `Props`) finishes before the name can be

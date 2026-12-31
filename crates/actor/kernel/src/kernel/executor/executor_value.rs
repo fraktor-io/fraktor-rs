@@ -3943,13 +3943,6 @@ impl SharedTables {
     function_refs_closed: bool,
     is_root: bool,
   ) {
-    // Drop any remaining user-holding fields inside `CellFrame` before closing
-    // the mailbox or notifying the parent or watchers (for example when
-    // `post_stop` unwound on a catcherless host). Idempotent when
-    // `run_post_stop` already cleared them (#2480).
-    let frame = cell.enter_hook_frame();
-    cell.clear_for_termination();
-    drop(frame);
     if !mailbox.is_closed() {
       let drain = mailbox.close();
       let runs = self.manual.take_runs_of(mailbox);
@@ -4170,10 +4163,26 @@ impl SharedTables {
   /// throws, and then drops all five user-holding fields inside `CellFrame`
   /// under `failure_catcher` before the mailbox closes or the parent is
   /// notified (#2480, approved 2026-12-31).
+  ///
+  /// One frame holds all of it, whichever way `post_stop` ends. A destructor is
+  /// code of the actor, so the actor lives until the last field has gone, also
+  /// when a forced end closes its mailbox meanwhile. No frame follows: an actor
+  /// that has ended stays ended (`Mailbox.scala:199-210`).
   fn run_post_stop(&self, cell: &mut ActorCell, sender: Option<ActorRef>) {
+    struct ClearOnExit<'a>(&'a mut ActorCell);
+
+    impl Drop for ClearOnExit<'_> {
+      fn drop(&mut self) {
+        self.0.clear_for_termination();
+      }
+    }
+
     let self_ref = cell.self_ref();
     let hook_sender = sender.unwrap_or_else(|| self.dead_letters());
     let frame = cell.enter_hook_frame();
+    // Without a catcher `post_stop` unwinds out of here, and the fields are still in the cell.
+    let clearing = ClearOnExit(cell);
+    let cell = &mut *clearing.0;
     let (ran, post_stop_stack) =
       cell.run_post_stop_hook(self, hook_sender, self.raw_failure_catcher(), Some(&self.failure_descriptions));
     if let HookOutcome::Failed(failure) = ran {
@@ -4181,6 +4190,7 @@ impl SharedTables {
       self.publish_cell_failure(&self_ref, cause_type, message.as_deref(), cause.map(ErrorCause::from_actor_error));
     }
     self.clear_cell_for_termination(cell, &self_ref, post_stop_stack);
+    drop(clearing);
     drop(frame);
   }
 
@@ -4208,7 +4218,8 @@ impl SharedTables {
   ///
   /// The failures that the actor recorded for its children, which are the
   /// user's error values (`ActorAdapter.scala:83`), go first. When one of them
-  /// unwinds, the five fields are still in the cell for the cleanup.
+  /// unwinds, the five fields are still in the cell for the guard of
+  /// [`run_post_stop`](Self::run_post_stop).
   fn clear_cell_for_termination(&self, cell: &mut ActorCell, self_ref: &ActorRef, post_stop_stack: BehaviorStack) {
     self.drop_termination_field(self_ref, cell.local.child_failures.take());
     let (behavior, stack, props, stash, failed_message) = cell.take_termination_values();
