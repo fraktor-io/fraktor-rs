@@ -16,9 +16,10 @@
 
 //! The TCP extension on `StdTcpTransport`, in an actor system with threads and on the loopback of the host.
 
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::time::Duration;
 
 use fraktor_actor_adaptor_std::io::tcp::StdTcpTransport;
 use fraktor_actor_kernel::kernel::{
@@ -33,7 +34,13 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use fraktor_actor_port::io::errors::IoErrorKind;
+use fraktor_actor_port::io::errors::{IoError, IoErrorKind};
+use fraktor_actor_port::io::ids::{AcceptedId, ChannelKey, OperationId, SelectorId};
+use fraktor_actor_port::io::options::SocketOptions;
+use fraktor_actor_port::io::requests::{CloseMode, ConnectRequest, Interest, ListenRequest};
+use fraktor_actor_port::io::{
+  AcceptedTcpStream, IoEvent, IoEventSink, IoSelector, TcpListenerChannel, TcpStreamChannel, TcpTransport,
+};
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
@@ -49,6 +56,112 @@ fn wait() -> Duration {
   TestTimeFactor::from_env().dilated(Duration::from_secs(20))
 }
 
+/// Tells the test that a selector has released its sink, which it does after its last socket has closed.
+struct Ended(Sender<()>);
+
+impl Drop for Ended {
+  fn drop(&mut self) {
+    // A test that has failed waits no more.
+    self.0.send(()).unwrap_or(());
+  }
+}
+
+/// A sink that goes with its selector.
+struct WatchedSink {
+  sink: Box<dyn IoEventSink>,
+  _ended: Ended,
+}
+
+impl IoEventSink for WatchedSink {
+  fn post(&self, event: IoEvent) {
+    self.sink.post(event);
+  }
+}
+
+/// `StdTcpTransport` whose selector tells when it has ended.
+struct WatchedTransport(Sender<()>);
+
+impl TcpTransport for WatchedTransport {
+  fn open_selector(&self, id: SelectorId, sink: Box<dyn IoEventSink>) -> Result<Box<dyn IoSelector>, IoError> {
+    let sink = WatchedSink { sink, _ended: Ended(self.0.clone()) };
+    StdTcpTransport::new().open_selector(id, Box::new(sink))
+  }
+}
+
+type SharedSelector = Arc<dyn IoSelector>;
+
+/// A selector that ignores its shutdown, and so keeps its sockets.
+struct DeafSelector(SharedSelector);
+
+impl IoSelector for DeafSelector {
+  fn bind(
+    &self,
+    key: ChannelKey,
+    op: OperationId,
+    request: ListenRequest,
+  ) -> Result<Box<dyn TcpListenerChannel>, IoError> {
+    self.0.bind(key, op, request)
+  }
+
+  fn connect(
+    &self,
+    key: ChannelKey,
+    op: OperationId,
+    request: ConnectRequest,
+  ) -> Result<Box<dyn TcpStreamChannel>, IoError> {
+    self.0.connect(key, op, request)
+  }
+
+  fn finish_connect(&self, key: ChannelKey, op: OperationId) -> Result<(), IoError> {
+    self.0.finish_connect(key, op)
+  }
+
+  fn take_accepted(&self, id: AcceptedId) -> Option<Box<dyn AcceptedTcpStream>> {
+    self.0.take_accepted(id)
+  }
+
+  fn adopt(
+    &self,
+    key: ChannelKey,
+    op: OperationId,
+    stream: Box<dyn AcceptedTcpStream>,
+    options: SocketOptions,
+  ) -> Result<Box<dyn TcpStreamChannel>, IoError> {
+    self.0.adopt(key, op, stream, options)
+  }
+
+  fn set_interest(&self, key: ChannelKey, interest: Interest, op: Option<OperationId>) -> Result<(), IoError> {
+    self.0.set_interest(key, interest, op)
+  }
+
+  fn cancel_and_close(&self, key: ChannelKey, mode: CloseMode) {
+    self.0.cancel_and_close(key, mode);
+  }
+
+  fn shutdown(&self) {}
+}
+
+/// A watched transport whose selectors ignore their shutdown. The test gets each of them, to end it itself.
+struct DeafTransport {
+  transport: WatchedTransport,
+  opened: Sender<SharedSelector>,
+}
+
+impl TcpTransport for DeafTransport {
+  fn open_selector(&self, id: SelectorId, sink: Box<dyn IoEventSink>) -> Result<Box<dyn IoSelector>, IoError> {
+    let selector = SharedSelector::from(self.transport.open_selector(id, sink)?);
+    self.opened.send(Arc::clone(&selector)).expect("the test waits for the selector");
+    Ok(Box::new(DeafSelector(selector)))
+  }
+}
+
+/// Waits until the only selector of a system has closed its sockets, after which `endpoint` is free.
+fn expect_free(endpoint: SocketAddr, ended: &Receiver<()>, limit: Duration) -> Result<(), RecvTimeoutError> {
+  ended.recv_timeout(limit)?;
+  drop(TcpListener::bind(endpoint).expect("the address is free"));
+  Ok(())
+}
+
 /// An actor of a connection, and the handler that is registered at it.
 type Side = (ActorRef, TestProbe);
 
@@ -62,9 +175,9 @@ struct Setup {
 
 impl Setup {
   /// Listens on a free port of the loopback.
-  fn new(name: &str) -> Self {
+  fn new(name: &str, transport: impl TcpTransport + 'static) -> Self {
     let mut spec = FraktorSpec::new(name);
-    let id = TcpExtensionId::new(TcpSettings::new(), Box::new(StdTcpTransport::new()));
+    let id = TcpExtensionId::new(TcpSettings::new(), Box::new(transport));
     let io = manager_ref(&id, spec.system_mut()).expect("the extension starts");
     let mut commander = TestProbe::new(spec.system_mut());
     let bind_handler = TestProbe::new(spec.system_mut());
@@ -144,7 +257,7 @@ fn expect_end(probe: &mut TestProbe) -> ConnectionClosed {
 // - "... properly complete one client/server request/response cycle"
 #[test]
 fn carries_bytes_between_actors_over_real_sockets() {
-  let mut setup = Setup::new("TcpStdChat");
+  let mut setup = Setup::new("TcpStdChat", StdTcpTransport::new());
   let (mut client, mut server) = setup.establish();
   carry(b"Captain on the bridge!", &mut client, &mut server.1);
   carry(b"For the king!", &mut server, &mut client.1);
@@ -163,7 +276,7 @@ fn carries_bytes_between_actors_over_real_sockets() {
 // - "... properly handle connection abort from client side after chit-chat"
 #[test]
 fn resets_the_other_side_of_an_aborted_connection() {
-  let mut setup = Setup::new("TcpStdAbort");
+  let mut setup = Setup::new("TcpStdAbort", StdTcpTransport::new());
   let (mut client, mut server) = setup.establish();
   carry(b"ping", &mut client, &mut server.1);
 
@@ -178,15 +291,26 @@ fn resets_the_other_side_of_an_aborted_connection() {
 
 #[test]
 fn frees_the_address_when_the_system_ends() {
-  let mut setup = Setup::new("TcpStdEnd");
+  let (sender, ended) = channel();
+  let mut setup = Setup::new("TcpStdEnd", WatchedTransport(sender));
   let (_client, _server) = setup.establish();
   let (listener, endpoint) = (setup.listener.clone(), setup.endpoint);
-  let deadline = Instant::now() + wait();
   setup.spec.terminate();
   assert!(listener.is_terminated(), "the listener has ended");
-  // The selector closes its sockets on its own thread.
-  while TcpStream::connect(endpoint).is_ok() {
-    assert!(Instant::now() < deadline, "nobody listens any more");
-    thread::yield_now();
-  }
+  assert_eq!(expect_free(endpoint, &ended, wait()), Ok(()), "the selector closes its sockets");
+}
+
+/// The test above turns red for a selector that stays: its end never comes.
+#[test]
+fn notices_a_selector_that_ignores_the_end_of_the_system() {
+  let (sender, ended) = channel();
+  let (opened, selectors) = channel();
+  let mut setup = Setup::new("TcpStdDeaf", DeafTransport { transport: WatchedTransport(sender), opened });
+  let endpoint = setup.endpoint;
+  setup.spec.terminate();
+  let brief = TestTimeFactor::from_env().dilated(Duration::from_millis(500));
+  assert_eq!(expect_free(endpoint, &ended, brief), Err(RecvTimeoutError::Timeout), "the selector is still there");
+
+  selectors.recv_timeout(wait()).expect("the system opened a selector").shutdown();
+  assert_eq!(expect_free(endpoint, &ended, wait()), Ok(()), "the selector closes its sockets");
 }
