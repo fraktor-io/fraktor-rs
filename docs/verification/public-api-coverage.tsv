@@ -4009,6 +4009,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::children(&self) -> Vec
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::clear_stash(&mut self) -> Vec<(Message, ActorRef)>	persistence-classic-eventsourced
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::discard(&mut self, message: Message)	typed-message-drop
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::dispatcher(&self) -> Arc<dyn TaskExecutor>	detached-future
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::enqueue_first(&mut self, messages: Vec<(Message, ActorRef)>)	persistence-classic-eventsourced
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::event_stream(&self) -> Option<EventStream>	gap-actor-executor
@@ -6044,6 +6045,7 @@ pub fn fraktor_actor_typed_kernel::context::ActorContext::children(&self) -> Vec
 pub fn fraktor_actor_typed_kernel::context::ActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::context::ActorContext::current_behavior(&self) -> Behavior<T>	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::context::ActorContext::delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T>	typed-context-delegate
+pub fn fraktor_actor_typed_kernel::context::ActorContext::discard_message(&mut self, message: T)	typed-message-drop
 pub fn fraktor_actor_typed_kernel::context::ActorContext::effector_scope(&mut self) -> Option<&mut EffectorScope>	persistence-typed-effector
 pub fn fraktor_actor_typed_kernel::context::ActorContext::execution_context(&self) -> Arc<dyn TaskExecutor>	typed-execution-context
 pub fn fraktor_actor_typed_kernel::context::ActorContext::forget_behavior_on_failure(&mut self)	gap-typed-runtime
@@ -6197,6 +6199,7 @@ pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::children(&self) -> Vec<ActorRef<Infallible>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	erased-context-stack
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::discard(&mut self, _message: Message)	typed-message-drop
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::effector_scope(&mut self) -> Option<&mut EffectorScope>	persistence-typed-effector
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::execution_context(&self) -> Arc<dyn TaskExecutor>	typed-execution-context
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::forget_behavior_on_failure(&mut self)	erased-actor-context-replayed

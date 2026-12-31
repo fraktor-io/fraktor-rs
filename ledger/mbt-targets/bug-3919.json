@@ -1,0 +1,18 @@
+{
+  "issue": 3919,
+  "behavior": "A typed message that no function of the user has taken, as under Behaviors::ignore or after unhandled, is dropped by the kernel. A Drop that panics publishes an Error of the actor, no supervisor decides on it, and the actor handles its next message (Pekko v2.0.0 ActorCell.scala:568-578, typed/internal/adapter/ActorAdapter.scala:168-184). A function that takes the message by value drops it itself, and its panic stays a failure of the actor",
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_message_drop_contract.qnt",
+  "module": "typed_message_drop_contract",
+  "run": "typedMessageDropFailsNobodyTest",
+  "replay": "typed-message-drop",
+  "evidence": {
+    "operation": "A typed actor that ignores, declines or takes its messages, without a supervisor or below one that resumes or restarts, is sent messages whose Drop panics and ordinary ones",
+    "observation": "Every message is dropped once and every panic is published once. An actor that took no message keeps its instance and handles the next message. The five broken models differ at their own action in the life, the starts, the drops or the errors",
+    "pending": {
+      "quint": "Locally, quint test passes all 9 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, typed_message_drop_contract_matches_cached_walks passes, and its walks take every action. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, typed_message_drop_contract_rejects_each_cached_mutant names the action and the field of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at 5e1942e483, 7 of the 8 regression tests of typed_message_drop_test fail: the actor stops or restarts, or no Error is published. The other one states that a taken message fails the actor. The URL of a CI job is not available for that state."
+    }
+  }
+}

@@ -1,0 +1,20 @@
+category: Environment (Rust ownership and Drop, approved by the owner on 2026-12-31)
+topic: A typed message whose `Drop` panics
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:578`,
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:168-235`.
+  After a message the cell only forgets it (`currentMessage = null`), and the typed adapter goes on with the
+  next behavior. The garbage collector reclaims the message later, runs no code of the user, and fails nobody.
+current_behavior: >-
+  The `Drop` of a Rust value is code of the user that can panic. A message that no function of the user has
+  taken, as under `Behaviors::ignore` or after `unhandled`, is dropped by the kernel. A panic of that drop is
+  published as an `Error` of the actor. No supervisor decides on it, and the actor handles its next message.
+  A function that takes the message by value, such as the one of `Behaviors::receive`, drops it as it
+  returns, unless it has given the message to somebody else. Rust runs that drop inside the call, so its panic
+  cannot be told from another panic of the function. The actor fails, and its supervisor decides, where a
+  Pekko actor goes on. See `crates/actor-typed/kernel/specs/interface/typed_message_drop_contract.qnt`.
+issue: '#3919'
+resolution_plan: >-
+  Lasting difference approved on 2026-12-31 (#3919). It ends if Rust can keep an owned argument from being
+  dropped inside the call, or if the typed functions no longer take their messages by value.
+status: —
