@@ -40,6 +40,7 @@ use crate::kernel::{
   operators::{
     basic_sources_sinks::{MaybePromise, MaybeSource, NeverSource, SinkValue, TickSource},
     collect::{CollectFirstStage, CollectWhileStage},
+    concat::PresentedSource,
     filter::FilterStage,
     flatten::{FlattenStage, MapConcatStage},
     ops::{CollectStage, DropStage, TakeStage},
@@ -213,6 +214,12 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
   #[must_use]
   pub const fn graph(&self) -> &GraphFragment<Outlet<Out>, Mat> {
     &self.graph
+  }
+
+  /// Returns what this source shows of itself without being run, if it is one stage and nothing else
+  /// (`TraversalBuilder.getValuePresentedSource`, `TraversalBuilder.scala:396-433`).
+  pub(crate) fn presented(&self) -> Option<PresentedSource<Out>> {
+    self.graph.bare_stage::<SourceStageGraph<RecoverSource<Out>, Out>>()?.stage().presented()
   }
 
   pub(crate) fn into_graph(self) -> GraphFragment<Outlet<Out>, Mat> {

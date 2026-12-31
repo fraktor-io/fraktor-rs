@@ -29,7 +29,11 @@ use fraktor_stream_domain::{lifecycle::IteratorCompletion, supervision::Supervis
 use crate::kernel::{
   async_map::StageFuture,
   error::StreamError,
-  operators::{lazy_future_unfold::FutureSource, SourceStage},
+  operators::{
+    concat::{ElementFactory, ElementIter, ElementIterFactory, PresentedSource},
+    lazy_future_unfold::FutureSource,
+    SourceStage,
+  },
   shape::OutletId,
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
@@ -37,12 +41,10 @@ use crate::kernel::{
   traversal::NotUsed,
 };
 
-type ElementIter<T> = Box<dyn Iterator<Item = T> + Send>;
 type ResultIter<T> = Box<dyn Iterator<Item = Result<T, StreamError>> + Send>;
-type BoxedVecFactory<T> = Box<dyn Fn() -> Vec<T> + Send + Sync>;
-type VecFactory<T> = Arc<dyn Fn() -> Vec<T> + Send + Sync>;
+type BoxedElementFactory<T> = Box<dyn Fn() -> T + Send + Sync>;
+type BoxedElementIterFactory<T> = Box<dyn Fn() -> ElementIter<T> + Send + Sync>;
 type BoxedResultIterFactory<T> = Box<dyn Fn() -> ResultIter<T> + Send + Sync>;
-type ElementIterFactory<T> = Arc<dyn Fn() -> ElementIter<T> + Send + Sync>;
 type BoxedFutureFactory<T> = Box<dyn Fn() -> StageFuture<T> + Send + Sync>;
 type FutureFactory<T> = Arc<dyn Fn() -> StageFuture<T> + Send + Sync>;
 type ResultIterFactory<T> = Arc<dyn Fn() -> ResultIter<T> + Send + Sync>;
@@ -67,7 +69,8 @@ pub(crate) enum RecoverSourceKind<T> {
 
 enum BlueprintKind<T> {
   Empty,
-  Finite(VecFactory<T>),
+  Single(ElementFactory<T>),
+  Finite(ElementIterFactory<T>),
   Presented(ElementIterFactory<T>),
   Failed(StreamError),
   Switched(ResultIterFactory<T>),
@@ -79,6 +82,7 @@ impl<T> Clone for BlueprintKind<T> {
   fn clone(&self) -> Self {
     match self {
       | Self::Empty => Self::Empty,
+      | Self::Single(factory) => Self::Single(factory.clone()),
       | Self::Finite(factory) => Self::Finite(factory.clone()),
       | Self::Presented(factory) => Self::Presented(factory.clone()),
       | Self::Failed(err) => Self::Failed(err.clone()),
@@ -113,18 +117,26 @@ impl<T: Send + 'static> RecoverSource<T> {
   where
     T: Clone + Sync,
   {
-    let boxed: BoxedVecFactory<T> = Box::new(move || vec![element.clone()]);
-    Self { kind: BlueprintKind::Finite(Arc::from(boxed)) }
+    let boxed: BoxedElementFactory<T> = Box::new(move || element.clone());
+    Self { kind: BlueprintKind::Single(Arc::from(boxed)) }
   }
 
-  /// `Source(elements)`: an iterable source emitted in order.
+  /// `Source(elements)`: an iterable source emitted in order. With one element it is
+  /// [`single`](Self::single) (`Source.scala:441`).
   #[must_use]
   pub fn from_vec(elements: Vec<T>) -> Self
   where
     T: Clone + Sync,
   {
+    let mut elements = elements;
+    if elements.len() == 1 {
+      return Self::single(elements.remove(0));
+    }
     let elements = Arc::new(elements);
-    let boxed: BoxedVecFactory<T> = Box::new(move || elements.iter().cloned().collect());
+    let boxed: BoxedElementIterFactory<T> = Box::new(move || {
+      let elements = elements.clone();
+      Box::new((0..elements.len()).map(move |index| elements[index].clone()))
+    });
     Self { kind: BlueprintKind::Finite(Arc::from(boxed)) }
   }
 
@@ -135,7 +147,7 @@ impl<T: Send + 'static> RecoverSource<T> {
   where
     I: Iterator<Item = T> + Send + 'static,
   {
-    let boxed: Box<dyn Fn() -> ElementIter<T> + Send + Sync> = Box::new(move || Box::new(factory()) as ElementIter<T>);
+    let boxed: BoxedElementIterFactory<T> = Box::new(move || Box::new(factory()));
     Self { kind: BlueprintKind::Presented(Arc::from(boxed)) }
   }
 
@@ -176,12 +188,30 @@ impl<T: Send + 'static> RecoverSource<T> {
     Self { kind: BlueprintKind::MaterializationFailure(error) }
   }
 
+  /// Returns what this source shows of itself without being run. The empty source shows nothing, because
+  /// `internalConcat` has no stage for it (`Flow.scala:3759`).
+  pub(crate) fn presented(&self) -> Option<PresentedSource<T>> {
+    match &self.kind {
+      | BlueprintKind::Single(factory) => Some(PresentedSource::Single(factory.clone())),
+      | BlueprintKind::Finite(factory) | BlueprintKind::Presented(factory) => {
+        Some(PresentedSource::Iterable(factory.clone()))
+      },
+      | BlueprintKind::Failed(error) => Some(PresentedSource::Failed(error.clone())),
+      | BlueprintKind::Empty
+      | BlueprintKind::Switched(_)
+      | BlueprintKind::Future(_)
+      | BlueprintKind::MaterializationFailure(_) => None,
+    }
+  }
+
   pub(crate) fn materialize_kind(&self) -> Result<RecoverSourceKind<T>, StreamError> {
     match &self.kind {
       | BlueprintKind::Empty => Ok(RecoverSourceKind::Empty),
-      | BlueprintKind::Finite(factory) => {
-        StreamError::catching(|| Box::new(factory().into_iter()) as ElementIter<T>).map(RecoverSourceKind::Presented)
+      | BlueprintKind::Single(factory) => {
+        StreamError::catching(|| factory()).map(|element| RecoverSourceKind::Presented(Box::new(iter::once(element))))
       },
+      | BlueprintKind::Finite(factory) => StreamError::catching(|| factory().collect::<Vec<_>>())
+        .map(|elements| RecoverSourceKind::Presented(Box::new(elements.into_iter()))),
       | BlueprintKind::Presented(factory) => StreamError::catching(|| factory()).map(RecoverSourceKind::Presented),
       | BlueprintKind::Failed(err) => Ok(RecoverSourceKind::Failed(err.clone())),
       | BlueprintKind::Switched(factory) => StreamError::catching(|| factory()).map(RecoverSourceKind::Switched),
@@ -339,8 +369,12 @@ impl<T: Send + 'static> SourceStage for RecoverSource<T> {
           Ok(())
         });
       },
+      | BlueprintKind::Single(factory) => {
+        let items = VecDeque::from([StreamError::catching(|| factory())?]);
+        logic.set_out_handler(0, Box::new(FiniteOutHandler { items }));
+      },
       | BlueprintKind::Finite(factory) => {
-        let items = VecDeque::from(StreamError::catching(|| factory())?);
+        let items: VecDeque<_> = StreamError::catching(|| factory().collect())?;
         if items.is_empty() {
           logic.set_pre_start(|cx| {
             cx.complete_stage();

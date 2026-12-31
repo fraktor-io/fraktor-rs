@@ -19,11 +19,13 @@
 
 use fraktor_stream_domain::graph_ops::GraphWiringError;
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   dsl::{Flow, RunnableGraph, Sink, Source},
   error::StreamError,
   graph_ops::{GraphDsl, GraphFragment},
   shape::{Inlet, Outlet},
-  traversal::NotUsed,
+  supervision::SupervisionDecider,
+  traversal::{Keep, NotUsed},
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
@@ -44,6 +46,15 @@ const RUNS: &[(&str, usize)] = &[
   ("finishedLaterSourcesEndWithTheFirstTest", 5),
   ("oneLaterSourceTest", 5),
   ("noLaterSourceTest", 5),
+  ("aSingleElementWaitsForADemandTest", 5),
+  ("aWaitingDemandTakesTheSingleElementTest", 3),
+  ("anIterableCompletesWithItsLastElementTest", 5),
+  ("aWaitingDemandTakesOneOfTheIterableTest", 4),
+  ("stopFailsTheStreamAtABrokenElementTest", 4),
+  ("resumeLeavesABrokenElementOutTest", 4),
+  ("restartBeginsAgainAtABrokenElementTest", 6),
+  ("aKnownFailureDoesNotWaitTest", 2),
+  ("aFailureOfTheFirstKeepsTheElementsBackTest", 3),
   ("anEmptyLaterSourceTest", 3),
   ("leavingCancelsTheLaterSourcesTest", 4),
   ("aFailureCancelsTheLaterSourcesTest", 3),
@@ -58,13 +69,16 @@ const MUTANTS: &[Mutant<'_>] = &[
       "secondAsked: s.demand and s.active == Second,",
       "secondAsked: (s.demand or s.active == First) and s.secondSender == Sending,",
     )],
-    violates: ("onlyTheActiveIsAsked", "ask"),
+    violates: ("onlyTheActiveIsAsked", "senderCompletes"),
     diverges: "allSourcesInOrderTest step 1 Ask.secondAsked: expected true, got false",
   },
   Mutant {
     name: "BugTheTurnSkipsTheSecond",
     run: "aWaitingDemandGoesToTheNextTest",
-    edits: &[("if (s.active == First and s.secondSender == Sending) { ...s, active: Second }\n    else if", "if")],
+    edits: &[(
+      "(s.secondSender == Sending or s.kept > 0)",
+      "((s.secondSender == Sending and s.thirdSender != Sending) or s.kept > 0)",
+    )],
     violates: ("theOrderIsKept", "senderCompletes"),
     diverges: "aWaitingDemandGoesToTheNextTest step 2 SenderCompletes.secondAsked: expected false, got true",
   },
@@ -73,7 +87,7 @@ const MUTANTS: &[Mutant<'_>] = &[
     run: "aWaitingDemandGoesToTheNextTest",
     edits: &[
       (
-        "val settled = finished(s, port)\n    asking(settled)",
+        "val settled = finished(s, port)\n    rested(settled)",
         "val settled = finished(s, port)\n    { ...settled, firstAsked: settled.firstAsked and settled.active == \
          First }",
       ),
@@ -86,7 +100,7 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "BugAFinishedSourceGetsATurn",
     run: "aFinishedSourceIsSkippedTest",
     edits: &[
-      ("s.active == First and s.secondSender == Sending", "s.active == First and s.secondSender != Absent"),
+      ("s.active == First and (s.secondSender == Sending", "s.active == First and (s.secondSender != Absent"),
       (
         "\n    .then(senderGivesTheLast(Third)).expect(state.last == FromThird and state.end == Completed and \
          invariant)",
@@ -147,6 +161,30 @@ const MUTANTS: &[Mutant<'_>] = &[
     violates: ("everySourceRunsFromTheStart", "init"),
     diverges: r#"leavingCancelsTheLaterSourcesTest step 0 Begin.thirdSender: expected {"tag":"Cancelled"}, got {"tag":"Sending"}"#,
   },
+  Mutant {
+    name: "BugAKnownFailureWaitsForTheFirst",
+    run: "aKnownFailureDoesNotWaitTest",
+    edits: &[
+      ("if (fresh.broken) ended(fresh, Failed) else fresh", "fresh"),
+      ("state.firstSender == Cancelled and invariant)\n    .then(idle)", "invariant)"),
+    ],
+    violates: ("aFailureEndsTheStream", "init"),
+    diverges: r#"aKnownFailureDoesNotWaitTest step 0 Begin.end: expected {"tag":"Receiving"}, got {"tag":"Failed"}"#,
+  },
+  Mutant {
+    name: "BugAKeptElementOvertakesTheFirst",
+    run: "aFailureOfTheFirstKeepsTheElementsBackTest",
+    edits: &[("not(s.demand) or s.active != Second or s.kept == 0", "not(s.demand) or s.kept == 0")],
+    violates: ("theOrderIsKept", "ask"),
+    diverges: "aFailureOfTheFirstKeepsTheElementsBackTest step 1 Ask.firstAsked: expected false, got true",
+  },
+  Mutant {
+    name: "BugAnIterableCompletesOneDemandLate",
+    run: "anIterableCompletesWithItsLastElementTest",
+    edits: &[("if (sent.kept == 0) ended(sent, Completed) else sent", "sent")],
+    violates: ("theActiveStillSends", "ask"),
+    diverges: r#"anIterableCompletesWithItsLastElementTest step 4 Ask.end: expected {"tag":"Receiving"}, got {"tag":"Completed"}"#,
+  },
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -154,6 +192,12 @@ const MUTANTS: &[Mutant<'_>] = &[
 enum Later {
   Nothing,
   OnlyEmpty,
+  OnlySingle,
+  OnlyIterable,
+  OnlyFailed,
+  BreakingStop,
+  BreakingResume,
+  BreakingRestart,
   One,
   Two,
 }
@@ -209,6 +253,22 @@ struct Seen {
   third_asked: bool,
 }
 
+/// The number of the source that an element comes from. The element 0 breaks when the stream makes its copy.
+#[derive(Debug)]
+struct Element(u32);
+
+impl Clone for Element {
+  fn clone(&self) -> Self {
+    assert_ne!(self.0, 0, "a broken element");
+    Self(self.0)
+  }
+}
+
+/// Three elements of the second source, the second of which breaks.
+fn breaking(decider: SupervisionDecider) -> Source<Element> {
+  Source::from_vec(vec![Element(2), Element(0), Element(2)]).with_attributes(Attributes::supervision_strategy(decider))
+}
+
 /// A sender, which gives only elements that name its place.
 #[derive(Default)]
 struct Upstream {
@@ -219,9 +279,10 @@ struct Upstream {
 }
 
 impl Upstream {
-  fn source(&mut self) -> Source<u32> {
+  fn source(&mut self) -> Source<Element> {
     self.present = true;
-    Source::from_graph(GraphFragment::from_stage(self.user.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0))))
+    let stage = self.user.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0));
+    Source::from_graph(GraphFragment::from_stage(stage)).via(Flow::from_function(Element))
   }
 
   fn sees(&self) -> (Sender, bool) {
@@ -269,15 +330,22 @@ impl Bench {
     let those = match later {
       | Later::Nothing => Vec::new(),
       | Later::OnlyEmpty => vec![Source::empty()],
+      | Later::OnlySingle => vec![Source::single(Element(2))],
+      | Later::OnlyIterable => vec![Source::from_vec(vec![Element(2), Element(2)])],
+      | Later::OnlyFailed => vec![Source::failed(StreamError::from_message("a known failure"))],
+      | Later::BreakingStop => vec![breaking(SupervisionDecider::stopping())],
+      | Later::BreakingResume => vec![breaking(SupervisionDecider::resuming())],
+      | Later::BreakingRestart => vec![breaking(SupervisionDecider::restarting())],
       | Later::One => vec![second.source()],
       | Later::Two => vec![second.source(), third.source()],
     };
     let received = self.receiver.clone().stage((1, 0), |stage| Inlet::<u32>::new(stage, 0));
-    let sink = Sink::from_graph(GraphFragment::from_stage(received));
+    let sink = Flow::from_function(|Element(place)| place)
+      .to_mat(Sink::from_graph(GraphFragment::from_stage(received)), Keep::left);
     match self.caller {
       | Caller::Source => Ok(source.concat_all_lazy(those).to(sink)),
       | Caller::Flow => {
-        let same = Flow::from_function(|element: u32| element);
+        let same = Flow::from_function(|element: Element| element);
         Ok(source.via(same.concat_all_lazy(those)).to(sink))
       },
       | Caller::Outlet => {

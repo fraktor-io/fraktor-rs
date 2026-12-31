@@ -6993,7 +6993,7 @@
       "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt#anEndedStreamHasNoSender",
       "crates/stream/kernel/specs/interface/concat_all_lazy_contract.qnt#everySourceRunsFromTheStart"
     ],
-    "scope": "concat_all_lazy of a source, of a flow and of an outlet emits the elements of up to two later sources, one source after the other, and passes over one that has finished before its turn. The later sources start with the stream and are asked only when their turn comes. The stream completes with its last source, a failure of any source ends it at once, and leaving cancels every source."
+    "scope": "concat_all_lazy of a source, of a flow and of an outlet emits the elements of up to two later sources, one source after the other, and passes over one that has finished before its turn. One later source whose elements are known already is not run: the stage that appends it emits the element or the elements in its turn, follows the supervision strategy of the source at a broken element, and fails at the start for a known failure. The other later sources start with the stream and are asked only when their turn comes. The stream completes with its last source, a failure of any source ends it at once, and leaving cancels every source."
   },
   "stream-concat-interleave-runtime": {
     "mbt": [
