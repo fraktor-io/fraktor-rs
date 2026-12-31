@@ -79,11 +79,7 @@ impl<T: 'static> PipeToSelfRequest<T> {
       };
       map_result(result)
     };
-    Self::of(Box::pin(erased), Box::new(map))
-  }
-
-  const fn of(future: ErasedOutcomeFuture, map: ErasedOutcomeMapper<T>) -> Self {
-    Self { future: UserValue::new(future), map: UserValue::new(map) }
+    Self { future: UserValue::new(Box::pin(erased)), map: UserValue::new(Box::new(map)) }
   }
 
   /// The result of `future`, whose panic is a failure, as a body that throws
@@ -131,8 +127,13 @@ impl<T: 'static> PipeToSelfRequest<T> {
 
   /// Transforms the adapted message type from `T` to `U`.
   pub fn map_target<U: 'static>(self, map: impl FnOnce(T) -> U + Send + 'static) -> PipeToSelfRequest<U> {
-    let inner = self.map.into_inner();
-    PipeToSelfRequest::of(self.future.into_inner(), Box::new(move |outcome| map(inner(outcome))))
+    let (inner, map) = (self.map, UserValue::new(map));
+    let map: ErasedOutcomeMapper<U> = Box::new(move |outcome| {
+      // `map` stays a `UserValue` until `inner` has returned, because a panic of `inner` drops it.
+      let adapted = inner.into_inner()(outcome);
+      map.into_inner()(adapted)
+    });
+    PipeToSelfRequest { future: self.future, map: UserValue::new(map) }
   }
 
   /// Polls the future once on the caller, runs each later poll as an

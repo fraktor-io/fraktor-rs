@@ -72,6 +72,7 @@ use crate::{
       actor::{ActorTimers, ActorTimersHandle},
       ErasedTimerAdapter, ErasedTimerPayload, TimerSchedulerImpl,
     },
+    UserValue,
   },
   logging::ActorLogger,
   props::Props,
@@ -672,13 +673,15 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     name: Option<&str>,
   ) -> ActorRef<Box<dyn Any + Send>> {
     let self_classic = self.classic.self_ref();
+    let adapt = UserValue::new(adapt);
     let func_ref = self.classic.add_function_ref_with_name(name.unwrap_or(""), move |_sender, msg| {
       let payload: Option<Box<dyn Any + Send>> = match msg.downcast_ref::<ErasedCarriedMessage>() {
         | Some(carried) => carried.take(),
         | None => Some(Box::new(msg)),
       };
       if let Some(payload) = payload {
-        let adapt = Arc::clone(&adapt);
+        // A message that nobody adapts drops the payload and the function together.
+        let adapt = UserValue::new(Arc::clone(&adapt));
         self_classic.tell(AdaptMessage::new(move || adapt(payload)), self_classic.no_sender());
       }
     });
@@ -692,7 +695,9 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     adapt: ErasedMessageAdapter<Box<dyn Any + Send>>,
   ) -> ActorRef<Box<dyn Any + Send>> {
     let cold = self.state.ensure_cold_mut();
-    cold.message_adapters.retain(|(ty, _)| *ty != message_type);
+    // The function that this one replaces fails nobody as it goes.
+    let replaced = cold.message_adapters.iter().position(|(ty, _)| *ty == message_type);
+    drop(replaced.map(|index| UserValue::new(cold.message_adapters.remove(index))));
     cold.message_adapters.insert(0, (message_type, adapt));
     if let Some(existing) = cold.message_adapter_ref.as_ref() {
       return existing.clone();
@@ -722,7 +727,9 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     let timeout = request.response_timeout();
     // The callback of `pipeToSelf` (`ActorContextImpl.scala:281-283`).
     let outcome_to_self = {
-      let mapper = Arc::clone(request.map_response());
+      // An answer that nobody adapts drops the reply and the function together, and a request that
+      // cannot be made drops the function during its panic.
+      let mapper = UserValue::new(Arc::clone(request.map_response()));
       let asker = self.classic.self_ref();
       move |outcome| asker.tell(AdaptMessage::new(move || mapper(outcome)), asker.no_sender())
     };

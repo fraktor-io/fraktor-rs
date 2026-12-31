@@ -54,6 +54,7 @@ mod typed_pipe_to_self_tasks_mbt_test;
 mod typed_stateful_behavior_mbt_test;
 mod typed_timer_key_reentrancy_mbt_test;
 mod typed_timer_key_reentrancy_test;
+mod typed_unrun_adaptations_drop_test;
 mod typed_unused_values_drop_test;
 mod waiting_unstash;
 mod walks;

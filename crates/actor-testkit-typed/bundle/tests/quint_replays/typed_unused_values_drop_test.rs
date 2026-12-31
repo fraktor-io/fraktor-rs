@@ -19,7 +19,17 @@
 //!
 //! Before the fix two values that panic end the process, so each case runs in a child process.
 
-use std::{any::Any, convert::Infallible, num::NonZeroU32, result, sync::Arc, time::Duration};
+use std::{
+  any::Any,
+  convert::Infallible,
+  future::ready,
+  num::NonZeroU32,
+  panic::{catch_unwind, AssertUnwindSafe},
+  result,
+  sync::Arc,
+  task::{Context, Poll, Waker},
+  time::Duration,
+};
 
 use fraktor_actor_kernel::kernel::actor::{extension::ExtensionError, supervision::ActorError};
 use fraktor_actor_typed_kernel::{
@@ -36,6 +46,8 @@ use crate::{
   frail::{in_child_process, Frail, Journal},
   kept_deliveries::two_messages,
 };
+
+const MAPPER_PANIC: &str = "the mapper of a piped result panics (expected)";
 
 struct Passing;
 
@@ -144,6 +156,19 @@ fn an_unsent_ask_drops_its_request_apart_from_its_mapper() {
 }
 
 #[test]
+fn an_unsent_ask_drops_each_mapper_of_its_target_by_itself() {
+  in_child_process("typed_unused_values_drop_test::an_unsent_ask_drops_each_mapper_of_its_target_by_itself", || {
+    let journal = Arc::new(Journal::default());
+    let (first, second) = (Frail::new(&journal), Frail::new(&journal));
+    let ask = ask(&TestInbox::<Arc<Frail>>::new(), &journal).map_target(move |()| first.text());
+    let ask = ask.map_target(move |text| text + &second.text());
+    journal.arm();
+    drop(ask);
+    assert_eq!(journal.dropped(), 4, "the request, its mapper, and both functions around it");
+  });
+}
+
+#[test]
 fn a_sent_ask_drops_its_message_apart_from_its_mapper() {
   in_child_process("typed_unused_values_drop_test::a_sent_ask_drops_its_message_apart_from_its_mapper", || {
     let journal = Arc::new(Journal::default());
@@ -169,6 +194,37 @@ fn an_unused_pipe_drops_its_future_apart_from_its_mapper() {
     journal.arm();
     drop(pipe);
     assert_eq!(journal.dropped(), 2);
+  });
+}
+
+#[test]
+fn an_unused_pipe_drops_each_mapper_of_its_target_by_itself() {
+  in_child_process("typed_unused_values_drop_test::an_unused_pipe_drops_each_mapper_of_its_target_by_itself", || {
+    let journal = Arc::new(Journal::default());
+    let (of_mapper, first, second) = (Frail::new(&journal), Frail::new(&journal), Frail::new(&journal));
+    let pipe = PipeToSelfRequest::new(ready(Ok::<u32, ()>(1)), move |_| of_mapper.touch());
+    let pipe = pipe.map_target(move |()| first.text()).map_target(move |text| text + &second.text());
+    journal.arm();
+    drop(pipe);
+    assert_eq!(journal.dropped(), 3, "the mapper, and both functions around it");
+  });
+}
+
+#[test]
+fn a_piped_mapper_that_panics_drops_the_function_around_it_by_itself() {
+  let name = "typed_unused_values_drop_test::a_piped_mapper_that_panics_drops_the_function_around_it_by_itself";
+  in_child_process(name, || {
+    let journal = Arc::new(Journal::default());
+    let around = Frail::new(&journal);
+    let pipe = PipeToSelfRequest::new(ready(Ok::<u32, ()>(1)), |_| -> u32 { panic!("{MAPPER_PANIC}") });
+    let mut adapted = pipe.map_target(move |_| around.touch()).into_future();
+    let Poll::Ready(adapt) = adapted.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {
+      panic!("the future is ready");
+    };
+    journal.arm();
+    let panic = catch_unwind(AssertUnwindSafe(adapt)).expect_err("the mapper panics");
+    assert_eq!(panic.downcast_ref::<String>().map(String::as_str), Some(MAPPER_PANIC));
+    assert_eq!(journal.dropped(), 1);
   });
 }
 
