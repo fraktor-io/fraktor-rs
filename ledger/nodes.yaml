@@ -7792,7 +7792,7 @@ nodes:
     module: actor-tests
     class: TcpDnsClientSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -7803,14 +7803,37 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/tcp_dns_client_spec.rs
+    tests_not_counted:
+    - test: the_records_of_a_response_are_answered_with_their_data
+      kind: auxiliary
+      reason: 'This test checks the data of the four record types that the client reads and of one that it does not know, beyond the 8 cases in docs/design/io-dns-port-plan.md.'
+    - test: a_response_with_an_error_code_is_answered_without_records
+      kind: auxiliary
+      reason: 'This test checks that each response code but SUCCESS is answered without records, beyond the 8 cases in docs/design/io-dns-port-plan.md.'
+    - test: a_response_code_without_a_name_fails_the_client
+      kind: auxiliary
+      reason: 'This test checks that a response code without a name fails the client, beyond the 8 cases in docs/design/io-dns-port-plan.md.'
+    - test: a_response_with_a_record_that_is_too_short_fails_the_client
+      kind: auxiliary
+      reason: 'This test checks that a record that cannot be read fails the client, beyond the 8 cases in docs/design/io-dns-port-plan.md.'
+    - test: a_failed_connect_fails_the_client_and_keeps_the_question
+      kind: auxiliary
+      reason: 'This test checks a failed Connect and the stashed question after the restart, beyond the 8 cases in docs/design/io-dns-port-plan.md.'
+    - test: a_failed_write_fails_the_client
+      kind: auxiliary
+      reason: 'This test checks a failed Write, beyond the 8 cases in docs/design/io-dns-port-plan.md.'
+    - test: a_failure_of_the_client_names_its_cause
+      kind: auxiliary
+      reason: 'This test checks the causes of the failures, beyond the 8 cases in docs/design/io-dns-port-plan.md.'
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala
   name: actor-tests:TcpIntegrationSpec
   kind: test

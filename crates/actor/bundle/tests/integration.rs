@@ -383,6 +383,7 @@ mod system_start;
 mod system_termination_test;
 mod system_thread_numbers_test;
 mod tail_chopping_spec;
+mod tcp_dns_client_spec;
 mod temp_selection_reply_test;
 mod ticket669_spec;
 mod timer_dropped_debug_log_test;
