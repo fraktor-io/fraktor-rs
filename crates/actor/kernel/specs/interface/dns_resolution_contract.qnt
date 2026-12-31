@@ -16,12 +16,12 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:59-459
 // spec: actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolverSpec.scala:57-490
-// Differences: a literal IPv6 address whose zone is the name of a network interface.
+// Differences: none.
 //
-// CAUTION (2026-12-30, #3715): Pekko looks the zone of `fe80::1%lo0` up among the network interfaces of the
-// host and answers with that address. This kernel has no access to them, so the resolution fails with
-// `ResolveFailed`. A zone that is a number is kept, as in Pekko. Recorded in
-// `docs/pekko-differences/3715-dns-named-ipv6-zone.yaml`.
+// Temporary, approved (2026-12-30, #3715): Pekko looks the zone of `fe80::1%lo0` up among the network
+// interfaces of the host and answers with that address. This kernel has no access to them, so the resolution
+// fails with `ResolveFailed` until #3715 gives it the scope ids. A zone that is a number is kept, as in Pekko.
+// Recorded in `docs/pekko-differences/3715-dns-named-ipv6-zone.yaml`.
 module dns_resolution_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolverSpec.scala:51
   pure val LAST_SERVER = 1

@@ -1,4 +1,4 @@
-category: Environment (the `no_std` kernel cannot list the network interfaces of the host; approved by the owner on 2026-12-30)
+category: Temporary (goes when the host gives the scope id of an interface name; approved by the owner on 2026-12-30, #3715)
 topic: A literal IPv6 address with a named zone, such as `fe80::1%lo0`, in `AsyncDnsResolver`
 pekko_source: >-
   `actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:106-119` and
@@ -14,5 +14,5 @@ current_behavior: >-
 issue: '#3715'
 resolution_plan: >-
   Introduce an OS network interface name to scope_id resolution port. Then the resolver asks that
-  port for the scope id, and this entry and the `CAUTION` go.
-status: —
+  port for the scope id, and this entry and the note in the contract go.
+status: open
