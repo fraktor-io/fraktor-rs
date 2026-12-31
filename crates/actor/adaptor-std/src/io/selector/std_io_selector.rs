@@ -64,9 +64,9 @@ impl IoSelector for StdIoSelector {
     op: OperationId,
     request: ListenRequest,
   ) -> Result<Box<dyn TcpListenerChannel>, IoError> {
+    let place = self.core.reserve(key, IoPhase::Bind)?;
     let (socket, local) = tcp::listen(&request)?;
-    let registration = Registration::started(SocketCell::new(socket), IoEvent::Bound { key, op, local });
-    self.core.register(key, IoPhase::Bind, registration)?;
+    place.register(Registration::started(SocketCell::new(socket), IoEvent::Bound { key, op, local }))?;
     Ok(Box::new(StdListenerChannel::new(key, Arc::clone(&self.core))))
   }
 
@@ -76,9 +76,9 @@ impl IoSelector for StdIoSelector {
     op: OperationId,
     request: ConnectRequest,
   ) -> Result<Box<dyn TcpStreamChannel>, IoError> {
-    let socket = SocketCell::new(tcp::start_connect(&request)?);
-    let registration = Registration::connecting(socket.clone(), op, request.remote, request.options);
-    self.core.register(key, IoPhase::Connect, registration)?;
+    let place = self.core.reserve(key, IoPhase::Connect)?;
+    let socket = SocketCell::new(tcp::open_client(&request)?);
+    place.register(Registration::connecting(socket.clone(), op, request.remote, request.options))?;
     Ok(Box::new(StdStreamChannel::new(socket)))
   }
 
@@ -102,11 +102,11 @@ impl IoSelector for StdIoSelector {
       let error = IoError::new(IoErrorKind::Unsupported, IoPhase::Register);
       return Err(error.with_description("another transport accepted the socket"));
     };
+    let place = self.core.reserve(key, IoPhase::Register)?;
     let StdAcceptedStream { socket, local, remote } = *stream;
     tcp::complete_connect(&socket, &options).map_err(|error| io_error(&error, IoPhase::Configure))?;
     let socket = SocketCell::new(socket);
-    let registration = Registration::started(socket.clone(), IoEvent::Connected { key, op, remote, local });
-    self.core.register(key, IoPhase::Register, registration)?;
+    place.register(Registration::started(socket.clone(), IoEvent::Connected { key, op, remote, local }))?;
     Ok(Box::new(StdStreamChannel::new(socket)))
   }
 

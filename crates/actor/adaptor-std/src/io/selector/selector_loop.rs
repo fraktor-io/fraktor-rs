@@ -31,8 +31,10 @@ use fraktor_actor_port::io::{IoEvent, IoEventSink};
 use socket2::Socket;
 
 use super::command::Command;
-use super::{Registration, SelectorCore};
-use crate::io::sys::{io_error, is_connected, local_address, retried, take_wakes, PollSet, Readiness};
+use super::{Connecting, Registration, SelectorCore};
+use crate::io::sys::{
+  io_error, is_connected, local_address, retried, start_connecting, take_wakes, PollSet, Readiness,
+};
 use crate::io::tcp::{self, StdAcceptedStream};
 
 #[cfg(all(test, unix))]
@@ -136,8 +138,9 @@ impl SelectorLoop {
       | Command::Register(key, mut registration) => {
         let started = registration.started.take();
         self.registrations.insert(key, *registration);
-        if let Some(event) = started {
-          self.post(event);
+        match started {
+          | Some(event) => self.post(event),
+          | None => self.start_connect(key),
         }
       },
       | Command::FinishConnect(key, op) => {
@@ -162,6 +165,22 @@ impl SelectorLoop {
       },
       | Command::CancelAccept(key, op) => self.cancel_accept(key, |waiting| waiting == op),
       | Command::Close(key, mode) => self.close(key, mode),
+    }
+  }
+
+  /// Connects a socket that was registered for it. The next wait tells how that goes on.
+  fn start_connect(&mut self, key: ChannelKey) {
+    let Some(registration) = self.registrations.get_mut(&key) else {
+      return;
+    };
+    let Some(Connecting { op: Some(op), remote, .. }) = registration.connecting else {
+      return;
+    };
+    let started =
+      retried(registration.socket.lock().as_ref(), IoPhase::Connect, |socket| start_connecting(socket, remote));
+    if let Err(error) = started {
+      registration.connecting = None;
+      self.post(IoEvent::ConnectFailed { key, op, error });
     }
   }
 

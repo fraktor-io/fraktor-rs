@@ -65,13 +65,14 @@ impl UdpTransport for StdUdpTransport {
     request: UdpOpenRequest,
   ) -> Result<Box<dyn UdpSocketChannel>, IoError> {
     let core = self.selector(key.selector()).ok_or(closed_error(IoPhase::Open))?;
+    let place = core.reserve(key, IoPhase::Open)?;
     let opened = open(&request)?;
     let (local, socket) = (opened.local, SocketCell::new(opened.socket));
     let started = match opened.peer {
       | Some(remote) => IoEvent::Connected { key, op, remote, local },
       | None => IoEvent::Bound { key, op, local },
     };
-    core.register(key, IoPhase::Register, Registration::started(socket.clone(), started))?;
+    place.register(Registration::started(socket.clone(), started))?;
     Ok(Box::new(StdDatagramChannel::new(socket, opened.peer, opened.is_ipv6)))
   }
 }

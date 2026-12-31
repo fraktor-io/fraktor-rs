@@ -23,6 +23,7 @@ use fraktor_actor_port::io::requests::{ConnectRequest, ListenRequest};
 use fraktor_actor_port::io::udp::{UdpOpenRequest, UdpSocketOption};
 use socket2::Socket;
 
+use crate::io::sys::start_connecting;
 use crate::io::{tcp, udp};
 
 const V4: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
@@ -34,7 +35,13 @@ fn listener(local: SocketAddr, options: &[SocketOption]) -> (Socket, SocketAddr)
 
 fn client(remote: SocketAddr, options: &[SocketOption]) -> Socket {
   let request = ConnectRequest { remote, local: None, options: options.iter().copied().collect() };
-  tcp::start_connect(&request).expect("it connects")
+  start_client(&request)
+}
+
+fn start_client(request: &ConnectRequest) -> Socket {
+  let socket = tcp::open_client(request).expect("it opens");
+  start_connecting(&socket, request.remote).expect("it connects");
+  socket
 }
 
 fn datagrams(options: &[UdpSocketOption]) -> Socket {
@@ -102,7 +109,7 @@ fn apply_each_option_of_a_connection_in_its_phase() {
       TcpSocketOption::TcpNoDelay(false).into(),
     ];
     let request = ConnectRequest { remote, local: None, options: options.into_iter().collect() };
-    let socket = tcp::start_connect(&request).expect("it connects");
+    let socket = start_client(&request);
     assert!(socket.reuse_address().expect("an option of the host"));
     assert!(socket.recv_buffer_size().expect("an option of the host") >= 20_000);
     assert!(!socket.keepalive().expect("an option of the host"), "not before the connect");

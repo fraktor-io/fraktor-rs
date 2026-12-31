@@ -22,7 +22,7 @@ mod std_listener_channel;
 mod std_stream_channel;
 mod std_tcp_transport;
 
-pub(super) use opening::{complete_connect, listen, start_connect};
+pub(super) use opening::{complete_connect, listen, open_client};
 pub(super) use std_accepted_stream::StdAcceptedStream;
 pub(super) use std_listener_channel::StdListenerChannel;
 pub(super) use std_stream_channel::StdStreamChannel;

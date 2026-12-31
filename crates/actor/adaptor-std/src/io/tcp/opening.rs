@@ -19,7 +19,7 @@
 use std::io::Result as IoResult;
 use std::net::SocketAddr;
 
-use crate::io::sys::{apply_tcp_options, io_error, local_address, start_connecting};
+use crate::io::sys::{apply_tcp_options, io_error, local_address};
 use fraktor_actor_port::io::errors::{IoError, IoPhase};
 use fraktor_actor_port::io::options::{OptionPhase, SocketOptions};
 use fraktor_actor_port::io::requests::{ConnectRequest, ListenRequest};
@@ -46,15 +46,15 @@ pub fn listen(request: &ListenRequest) -> Result<(Socket, SocketAddr), IoError> 
   Ok((socket, local))
 }
 
-/// Opens a socket and starts to connect it.
-pub fn start_connect(request: &ConnectRequest) -> Result<Socket, IoError> {
+/// Opens a socket that can be connected. Its selector starts to connect it once it is registered, as the
+/// connection actor of Pekko does (`TcpOutgoingConnection.scala:54-59,108-118`).
+pub fn open_client(request: &ConnectRequest) -> Result<Socket, IoError> {
   let failed = |phase| move |error| io_error(&error, phase);
   let socket = open(request.remote).map_err(failed(IoPhase::Open))?;
   apply_tcp_options(&socket, &request.options, OptionPhase::BeforeBind).map_err(failed(IoPhase::Configure))?;
   if let Some(local) = request.local {
     socket.bind(&local.into()).map_err(failed(IoPhase::Bind))?;
   }
-  start_connecting(&socket, request.remote).map_err(failed(IoPhase::Connect))?;
   Ok(socket)
 }
 
