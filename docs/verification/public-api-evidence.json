@@ -6373,6 +6373,14 @@
     ],
     "scope": "ForkJoinExecutorFactory::new reads back its threads, and create makes a ForkJoinExecutor of that many threads. The std-fork-join-executor MBT makes its two-thread pool this way, and its replayed states tell how many tasks run at once."
   },
+  "log-event-origin": {
+    "pbt": [
+      "crates/actor/kernel/tests/log_event_origin_host_test.rs#the_line_of_every_host_is_that_of_the_model",
+      "crates/actor/kernel/tests/log_event_origin_host_test.rs#an_uncaught_panic_names_the_context_where_threads_have_no_name",
+      "crates/actor/kernel/tests/log_event_origin_host_test.rs#an_uncaught_rejection_names_the_context_where_threads_have_no_name"
+    ],
+    "scope": "An event records at its creation the wall clock of the execution host, or its monotonic clock where it has no wall clock, and the name of the thread, or the execution context where it cannot name the thread. LogEvent::timestamp and LogEvent::thread_name answer with the values of Pekko alone, LogEvent::uptime and LogEvent::context_id with those that stand in for them. StdOutLogger prints the latter as +<seconds>.<milliseconds> and ctx-<id>, and the uncaught error message names the context by the same tag. The lines of the 144 hosts that finite sets of clocks, names and contexts make are compared with a model, and a logger without the fallbacks differs from it in 44 of them."
+  },
   "std-out-logger-format": {
     "pbt": [
       "crates/actor/bundle/tests/std_out_logger_property_test.rs#std_out_logger_prints_the_line_of_pekko_for_random_events",

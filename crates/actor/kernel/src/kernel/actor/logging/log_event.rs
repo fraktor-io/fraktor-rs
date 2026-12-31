@@ -24,13 +24,16 @@ use crate::kernel::actor::logging::MdcValue;
 use crate::kernel::actor::supervision::FailureCause;
 use core::any::TypeId;
 use core::fmt::Display;
+use core::time::Duration;
 
 /// The facts that every log event carries.
 ///
 /// Mirrors `org.apache.pekko.event.Logging.LogEvent`. Like Pekko's, an event
 /// records the wall-clock time and the thread of its creation, which the
-/// execution host gives; a host without them leaves both `None`. The kind of
-/// a cause is reported as its name, which is what
+/// execution host gives. On a host without a wall clock it records the
+/// [`uptime`](Self::uptime) instead, and on one without thread names the
+/// [`context_id`](Self::context_id). The kind of a cause is reported as its
+/// name, which is what
 /// `org.apache.pekko.event.Logging.LogEventWithCause` lets a filter compare.
 pub trait LogEvent {
   /// Returns the severity of this event.
@@ -108,6 +111,16 @@ pub trait LogEvent {
     None
   }
 
+  /// Returns the time of the host's monotonic clock this event was made at,
+  /// which an event without a [`timestamp`](Self::timestamp) records in its
+  /// place, or `None` when the host has no such clock.
+  ///
+  /// It is no time since the Unix epoch, and Pekko has no counterpart, since
+  /// the JVM always has a wall clock. The default is `None`.
+  fn uptime(&self) -> Option<Duration> {
+    None
+  }
+
   /// Returns the name of the thread this event was made on, or `None` when
   /// the host cannot name it.
   ///
@@ -115,6 +128,17 @@ pub trait LogEvent {
   fn thread_name(&self) -> Option<&str> {
     None
   }
+
+  /// Returns the id of the execution context this event was made in, which an
+  /// event without a [`thread_name`](Self::thread_name) records in its place,
+  /// or `None` when the host cannot tell contexts apart.
+  ///
+  /// Pekko has no counterpart, since every thread of the JVM has a name. The
+  /// default is `None`.
+  fn context_id(&self) -> Option<usize> {
+    None
+  }
+
   /// Returns the marker this event carries, if any.
   ///
   /// Mirrors `LogEventWithMarker.marker`. The default is `None`, so an

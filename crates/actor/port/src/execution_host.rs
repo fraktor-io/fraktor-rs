@@ -103,9 +103,11 @@ pub trait ExecutionHost: Send + Sync {
   }
 
   /// Reads a clock that runs in real time, never stops, and never goes back.
-  /// The kernel measures a blocking wait's limit with it, and nothing else:
-  /// a clock that a test advances by hand, or one a boundary reads, cannot
-  /// end such a wait. `None` when the host has no such clock.
+  /// The kernel measures a blocking wait's limit with it: a clock that a test
+  /// advances by hand, or one a boundary reads, cannot end such a wait. A log
+  /// event records it as its uptime when the host has no
+  /// [`wall_clock_millis`](Self::wall_clock_millis). `None` when the host has no
+  /// such clock.
   fn wait_time(&self) -> Option<Duration> {
     None
   }
@@ -155,14 +157,16 @@ pub trait ExecutionHost: Send + Sync {
 
   /// Reads the wall clock as milliseconds since the Unix epoch, as Java's
   /// `System.currentTimeMillis` does. A log event records it when it is made.
-  /// `None` when the host has no wall clock.
+  /// `None` when the host has no wall clock; the event then records
+  /// [`wait_time`](Self::wait_time).
   fn wall_clock_millis(&self) -> Option<i64> {
     None
   }
 
   /// Names the thread of the caller, as Java's
   /// `Thread.currentThread().getName` does. A log event records it when it is
-  /// made. `None` when the host cannot name the caller's thread.
+  /// made. `None` when the host cannot name the caller's thread; the event then
+  /// records [`context_id`](Self::context_id).
   fn current_thread_name(&self) -> Option<String> {
     None
   }

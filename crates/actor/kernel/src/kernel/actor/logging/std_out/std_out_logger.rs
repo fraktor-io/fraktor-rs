@@ -26,10 +26,12 @@
 
 //! The line format of a logger that prints to standard output.
 
+use alloc::borrow::Cow;
 use alloc::format;
 use alloc::string::String;
 use core::iter;
 
+use crate::kernel::actor::logging::event_origin::{context_tag, uptime_text};
 use crate::kernel::actor::logging::{Error, LogEvent, LogLevel, Mdc};
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::text::helpers;
@@ -42,7 +44,9 @@ use crate::kernel::text::helpers;
 ///
 /// where the marker part is present only for an event with a marker, and an
 /// error with a cause appends the cause. The format methods have the
-/// original's behaviour as their default. The kernel has no standard output,
+/// original's behaviour as their default. An event made on a host that cannot
+/// name the thread has the tag `ctx-<id>` of its execution context there. The
+/// kernel has no standard output,
 /// so the implementor gives [`println`](Self::println), which Pekko's trait
 /// takes from `Console.out`.
 pub trait StdOutLogger {
@@ -54,10 +58,14 @@ pub trait StdOutLogger {
   /// the host's time zone.
   ///
   /// Mirrors `StdOutLogger.timestamp` (`Helpers.timestamp(event.timestamp)`).
-  /// An event made on a host without a wall clock has no time, and the text
-  /// is empty.
+  /// An event made on a host without a wall clock has the host's uptime, as
+  /// `+<seconds>.<milliseconds>`. The text is empty when the host had no clock
+  /// at all.
   fn timestamp(&self, event: &dyn LogEvent) -> String {
-    event.timestamp().map_or_else(String::new, helpers::timestamp)
+    match event.timestamp() {
+      | Some(millis) => helpers::timestamp(millis),
+      | None => event.uptime().map_or_else(String::new, uptime_text),
+    }
   }
 
   /// Prints `event` in the format of its level.
@@ -116,12 +124,22 @@ fn line(level: &str, timestamp: &str, event: &dyn LogEvent) -> String {
   }
   line.push_str(&format!(
     "[{timestamp}] [{}] [{}]{} {}",
-    event.thread_name().unwrap_or_default(),
+    thread_label(event),
     event.log_source(),
     format_mdc(event.mdc()),
     event.message().unwrap_or("null"),
   ));
   line
+}
+
+/// Returns the name of the thread that made `event`, or the tag of its
+/// execution context where the host cannot name the thread. The text is empty
+/// when the host could tell neither.
+fn thread_label(event: &dyn LogEvent) -> Cow<'_, str> {
+  match event.thread_name() {
+    | Some(name) => Cow::Borrowed(name),
+    | None => Cow::Owned(event.context_id().map_or_else(String::new, context_tag)),
+  }
 }
 
 /// Returns the cause part of an error line.
