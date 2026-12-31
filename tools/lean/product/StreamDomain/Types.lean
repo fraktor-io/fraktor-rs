@@ -915,6 +915,14 @@ inductive tls.unwrap.tls_unwrap_status.TlsUnwrapStatus where
 | BufferUnderflow : tls.unwrap.tls_unwrap_status.TlsUnwrapStatus
 | Closed : tls.unwrap.tls_unwrap_status.TlsUnwrapStatus
 
+/-- [fraktor_stream_domain::traversal::assigned_port::AssignedPort]
+    Source: 'crates/stream/domain/src/traversal/assigned_port.rs', lines 23:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive traversal.assigned_port.AssignedPort where
+| Inlet : Std.Usize → traversal.assigned_port.AssignedPort
+| Outlet : Std.Usize → traversal.assigned_port.AssignedPort
+
 /-- [fraktor_stream_domain::traversal::island_cursor::IslandCursor]
     Source: 'crates/stream/domain/src/traversal/island_cursor.rs', lines 21:0-28:1
     Visibility: public -/
@@ -943,6 +951,13 @@ inductive traversal.mat_op_kind.MatOpKind where
 | PushNotUsed : traversal.mat_op_kind.MatOpKind
 | Transform : traversal.mat_op_kind.MatOpKind
 | Compose : traversal.mat_op_kind.MatOpKind
+
+/-- [fraktor_stream_domain::traversal::port_assignment::PortAssignment]
+    Source: 'crates/stream/domain/src/traversal/port_assignment.rs', lines 30:0-33:1
+    Visibility: public -/
+structure traversal.port_assignment.PortAssignment where
+  inlets : Std.Usize
+  outlets : Std.Usize
 
 /-- [fraktor_stream_domain::traversal::wire_locality::WireLocality]
     Source: 'crates/stream/domain/src/traversal/wire_locality.rs', lines 22:0-27:1

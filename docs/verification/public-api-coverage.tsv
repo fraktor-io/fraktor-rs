@@ -2406,6 +2406,7 @@ pub const fn fraktor_stream_domain::traversal::IslandCursor::local_in_slot(self,
 pub const fn fraktor_stream_domain::traversal::IslandCursor::new(island_id: u32, global_base: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::traversal::KeepPlan::linear_stack_effect(depth: u32, kind: KeepKind) -> Option<u32>	gap-stream-domain
 pub const fn fraktor_stream_domain::traversal::MatStackDelta::apply_delta(depth: u32, op: MatOpKind) -> Option<u32>	gap-stream-domain
+pub const fn fraktor_stream_domain::traversal::PortAssignment::new() -> Self	stream-port-assignment
 pub const fn fraktor_stream_domain::traversal::WireLocality::classify(src_island: u32, dst_island: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::kind(self) -> CompletionStrategyKind	stream-actor-ref-source
 pub const fn fraktor_stream_kernel::kernel::actor_interop::WatchStage::new(target: ActorRef) -> Self	stream-ask-watch
@@ -3687,6 +3688,7 @@ pub enum fraktor_stream_domain::tls::TlsFlushWrap	data-value
 pub enum fraktor_stream_domain::tls::TlsPhase	data-value
 pub enum fraktor_stream_domain::tls::unwrap::TlsUnwrapHandshake	data-value
 pub enum fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus	data-value
+pub enum fraktor_stream_domain::traversal::AssignedPort	stream-port-assignment
 pub enum fraktor_stream_domain::traversal::BidiAtopStrategy	stream-bidi-atop-identity
 pub enum fraktor_stream_domain::traversal::KeepKind	gap-stream-domain
 pub enum fraktor_stream_domain::traversal::MatOpKind	gap-stream-domain
@@ -7913,6 +7915,7 @@ pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::clear(&mut self)	stream-tc
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_push(&mut self, before: usize, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_write_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_write_delay_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
+pub fn fraktor_stream_domain::traversal::PortAssignment::visit(self, inlets: usize, outlets: usize, sources: &[Option<usize>], targets: &[Option<usize>]) -> (Self, Vec<AssignedPort>)	stream-port-assignment
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new<A: Any + PartialEq + Send + Sync>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new_with_ack_type<A, B>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self where A: Any + PartialEq + PartialEq<B> + Send + Sync, B: Any + Send + Sync	stream-actor-ref-sink-selected-ack
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource::create_logic(&self, out_conn: usize, inherited: &Attributes, supervisor: &StreamSupervisor) -> Result<(StageLogic, ActorRef), StreamError>	stream-blueprint-reuse
@@ -12909,6 +12912,8 @@ pub fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus::BufferOverflow	data-val
 pub fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus::BufferUnderflow	data-value
 pub fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus::Closed	data-value
 pub fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus::Ok	data-value
+pub fraktor_stream_domain::traversal::AssignedPort::Inlet(usize)	stream-port-assignment
+pub fraktor_stream_domain::traversal::AssignedPort::Outlet(usize)	stream-port-assignment
 pub fraktor_stream_domain::traversal::BidiAtopStrategy::ComposeBoth	stream-bidi-atop-identity
 pub fraktor_stream_domain::traversal::BidiAtopStrategy::MapLeftToNotUsed	stream-bidi-atop-identity
 pub fraktor_stream_domain::traversal::BidiAtopStrategy::MapLeftWithCombine	stream-bidi-atop-identity
@@ -14936,6 +14941,7 @@ pub struct fraktor_stream_domain::traversal::BidiAtopIdentity	stream-bidi-atop-i
 pub struct fraktor_stream_domain::traversal::IslandCursor	gap-stream-domain
 pub struct fraktor_stream_domain::traversal::KeepPlan	gap-stream-domain
 pub struct fraktor_stream_domain::traversal::MatStackDelta	gap-stream-domain
+pub struct fraktor_stream_domain::traversal::PortAssignment	stream-port-assignment
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink<T>	stream-actor-ref-sink
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource<T>	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefSink<T>	stream-actor-ref-sink

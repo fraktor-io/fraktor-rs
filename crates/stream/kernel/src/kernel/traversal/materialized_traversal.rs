@@ -19,12 +19,16 @@
 use alloc::{boxed::Box, collections::BTreeMap, format, vec, vec::Vec};
 use core::{any::Any, mem};
 
-use fraktor_stream_domain::graph_ops::PortName;
+use fraktor_stream_domain::{graph_ops::PortName, traversal::AssignedPort};
 
 use super::{
-  assigned_port::AssignedPort, mat_value_stack::MatValueStack, pending_islands::PendingIslands,
-  pending_subscriptions::PendingSubscriptions, phase_island::PhaseIsland, traversal_wiring::TraversalWiring,
-  wire_end::WireEnd, MatValue, Traversal, TraversalStep,
+  mat_value_stack::MatValueStack,
+  pending_islands::PendingIslands,
+  pending_subscriptions::PendingSubscriptions,
+  phase_island::PhaseIsland,
+  traversal_wiring::{Port, TraversalWiring},
+  wire_end::WireEnd,
+  MatValue, Traversal, TraversalStep,
 };
 use crate::kernel::{
   async_time::SharedClock,
@@ -153,11 +157,11 @@ impl Visit {
     wiring: &TraversalWiring,
     pending: &PendingIslands,
   ) -> Result<MatValue, StreamError> {
-    let mut ports = wiring.assigned_ports.iter().peekable();
     for step in traversal.steps() {
+      let visit = self.input_buffers.len();
       self.step(step, wiring, pending)?;
-      while let Some(port) = ports.next_if(|port| port.visit() < self.input_buffers.len()) {
-        self.require_handler(port, traversal, wiring)?;
+      if self.input_buffers.len() > visit {
+        wiring.assigned_ports[visit].iter().try_for_each(|port| self.require_handler(*port, traversal, wiring))?;
       }
     }
     if self.attributes.len() != 1 {
@@ -167,20 +171,24 @@ impl Visit {
   }
 
   /// Fails unless the stage of `port` has a handler for it (`PhasedFusingActorMaterializer.scala:777-793,809`).
+  /// The port of a source or sink module needs none (`:911-915,946-948`).
   fn require_handler(
     &self,
-    port: &AssignedPort,
+    port: AssignedPort,
     traversal: &Traversal,
     wiring: &TraversalWiring,
   ) -> Result<(), StreamError> {
-    let (AssignedPort::Inlet { atomic, .. } | AssignedPort::Outlet { atomic, .. }) = *port;
+    let &Port { atomic, index } = match port {
+      | AssignedPort::Inlet(slot) => &wiring.inlets[slot],
+      | AssignedPort::Outlet(slot) => &wiring.outlets[slot],
+    };
     let place = &wiring.atomics[atomic];
     let Some(logic) = place.island.map(|island| &self.logics[island][place.stage_id]) else {
       return Ok(());
     };
-    let handled = match *port {
-      | AssignedPort::Inlet { index, .. } => logic.has_in_handler(index),
-      | AssignedPort::Outlet { index, .. } => logic.has_out_handler(index),
+    let handled = match port {
+      | AssignedPort::Inlet(_) => logic.has_in_handler(index),
+      | AssignedPort::Outlet(_) => logic.has_out_handler(index),
     };
     if handled {
       return Ok(());
