@@ -541,10 +541,15 @@ fn interpreter_with_a_handler_that_panics_when_dropped() -> GraphInterpreter {
   interpreter
 }
 
-/// Runs `call`, which has to hand the panic of the destructor to its caller.
-fn unwind_out_of(interpreter: &mut GraphInterpreter, call: impl FnOnce(&mut GraphInterpreter)) {
-  let payload = panic::catch_unwind(panic::AssertUnwindSafe(|| call(interpreter))).expect_err("the destructor panics");
-  assert_eq!(payload.downcast_ref::<&str>(), Some(&"the handler panicked in its destructor"));
+/// Runs `call`, which releases stage 1. The panic of the destructor stays inside, as an exception of `postStop` does
+/// (`finalizeStage`, `GraphInterpreter.scala:859-868`).
+fn release_stage_1_in(interpreter: &mut GraphInterpreter, call: impl FnOnce(&mut GraphInterpreter)) {
+  assert!(!interpreter.stage(1).post_stop_error_seen());
+  let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| call(interpreter)));
+  assert!(outcome.is_ok(), "no panic of the destructor reaches the caller");
+  assert!(interpreter.stage(1).post_stop_error_seen(), "the destructor panicked");
+  assert!(interpreter.stage(1).is_finalized());
+  assert_eq!(interpreter.active_stage(), None);
 }
 
 #[test]
@@ -557,11 +562,9 @@ fn a_callback_that_ends_its_stage_leaves_no_name_when_a_handler_panics_in_its_de
       Ok(())
     }),
   );
-  unwind_out_of(&mut interpreter, |interpreter| {
+  release_stage_1_in(&mut interpreter, |interpreter| {
     interpreter.run_async_input(ends, 0);
   });
-  assert!(interpreter.stage(1).is_finalized());
-  assert_eq!(interpreter.active_stage(), None);
 
   interpreter.execute(LIMIT);
   assert_ne!(interpreter.active_stage(), Some(1), "a later event does not name the finalized stage");
@@ -574,20 +577,16 @@ fn an_event_that_ends_its_stage_leaves_no_name_when_a_handler_panics_in_its_dest
   assert!(interpreter.is_suspended());
   assert_eq!(interpreter.active_stage(), Some(1));
 
-  unwind_out_of(&mut interpreter, |interpreter| {
+  release_stage_1_in(&mut interpreter, |interpreter| {
     interpreter.execute(1);
   });
-  assert!(interpreter.stage(1).is_finalized());
-  assert_eq!(interpreter.active_stage(), None);
 }
 
 #[test]
 fn finish_leaves_no_name_when_a_handler_panics_in_its_destructor() {
   let mut interpreter = interpreter_with_a_handler_that_panics_when_dropped();
-  unwind_out_of(&mut interpreter, GraphInterpreter::finish);
+  release_stage_1_in(&mut interpreter, GraphInterpreter::finish);
   assert!(interpreter.is_finished());
-  assert!(interpreter.stage(1).is_finalized());
-  assert_eq!(interpreter.active_stage(), None);
 
   interpreter.finish();
   assert_eq!(interpreter.active_stage(), None);
