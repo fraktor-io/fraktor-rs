@@ -178,22 +178,24 @@ fn maybe(rng: &mut SplitMix64, items: &[&str]) -> Option<String> {
   (rng.below(3) != 0).then(|| pick(rng, items).to_owned())
 }
 
-/// Draws an MDC with string and integer values, and the text Pekko's
-/// `toString` gives each value.
+/// Draws an MDC with integer values and with strings that are held as a `String`
+/// or as a `&'static str`, and the text Pekko's `toString` gives each value.
 fn draw_mdc(rng: &mut SplitMix64) -> (Mdc, BTreeMap<String, String>) {
   let mut mdc = Mdc::new();
   let mut text = BTreeMap::new();
   for _ in 0..rng.below(4) {
     let key = pick(rng, &["requestId", "user", "zone", "a"]).to_owned();
-    if rng.below(2) == 0 {
-      let value = pick(rng, &["alice", "", "x y", "[b]"]);
-      mdc.insert(key.clone(), MdcValue::from(value));
-      text.insert(key, value.to_owned());
-    } else {
-      let value = i32::try_from(rng.below(2_001)).expect("a small number") - 1_000;
-      mdc.insert(key.clone(), MdcValue::from(value));
-      text.insert(key, value.to_string());
-    }
+    let value: &'static str = pick(rng, &["alice", "", "x y", "[b]"]);
+    let (value, value_text) = match rng.below(4) {
+      | 0 => (MdcValue::from(value), value.to_owned()),
+      | 1 => (MdcValue::new(value), value.to_owned()),
+      | _ => {
+        let value = i32::try_from(rng.below(2_001)).expect("a small number") - 1_000;
+        (MdcValue::from(value), value.to_string())
+      },
+    };
+    mdc.insert(key.clone(), value);
+    text.insert(key, value_text);
   }
   (mdc, text)
 }
