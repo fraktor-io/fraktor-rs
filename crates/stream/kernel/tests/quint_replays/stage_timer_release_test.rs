@@ -18,7 +18,7 @@
 //!
 //! Pekko cancels every timer behind the `postStop` of a stage and clears its references, and the JVM runs no code
 //! of the user for that (`GraphStage.scala:1986-1992`, `GraphInterpreter.scala:381-410`). Two panics that meet end
-//! the process, so each case runs in a child process of this binary.
+//! the process, so each case where they could meet runs in a child process of this binary.
 
 use std::{
   env,
@@ -42,6 +42,7 @@ use fraktor_stream_kernel::kernel::{
 
 use super::{
   held_scheduler::HeldScheduler,
+  owned_graph::OwnedGraph,
   stage_timer_tasks_test::{Discard, Island, SOURCE},
 };
 
@@ -235,6 +236,75 @@ fn a_handler_goes_behind_the_panic_of_its_own_timer() {
     island.run(QUIET);
     assert_eq!(island.fired(), [0], "its neighbour goes on");
   });
+}
+
+/// The ways in which `onTimer` ends its own stage.
+#[derive(Clone, Copy, Debug)]
+enum End {
+  Panics,
+  Fails,
+  Completes,
+}
+
+/// A handler that ends its stage, and whose destructor panics.
+struct Ends(End);
+
+impl TimerHandler for Ends {
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, _: TimerKey) -> Result<(), StreamError> {
+    match self.0 {
+      | End::Panics => panic!("the exception of onTimer"),
+      | End::Fails => Err(StreamError::from_message("the failure of onTimer")),
+      | End::Completes => {
+        cx.complete_stage();
+        Ok(())
+      },
+    }
+  }
+}
+
+impl Drop for Ends {
+  fn drop(&mut self) {
+    panic!("the destructor of a handler")
+  }
+}
+
+/// Without an actor the owner of the graph delivers the timers. The handler is back before its stage ends, as with
+/// an actor, so the panic of its destructor is a failure of that end (`GraphInterpreter.scala:859-868`).
+#[test]
+fn a_handler_fails_the_end_of_its_stage_without_an_actor() {
+  for end in [End::Panics, End::Fails, End::Completes] {
+    let mut graph = OwnedGraph::start(|timers| {
+      let mut logic = keeps_going();
+      logic.set_label("timed");
+      timers.install(&mut logic, 0, Box::new(Ends(end)));
+      timers.stage_timers(0).schedule_once(TimerKey::new(0), QUIET).expect("wait in the queue");
+      vec![logic]
+    });
+    assert_eq!(graph.fire_at(QUIET), 1, "{end:?}");
+    let logs: Vec<_> = graph.records.all().into_iter().map(|record| record.message).collect();
+    assert_eq!(logs, ["Error during postStop in [timed]: the destructor of a handler"], "{end:?}");
+    assert!(!graph.timers.has_handler(0), "{end:?}");
+  }
+}
+
+/// `runAsyncInput` skips a stage that has stopped (`GraphInterpreter.scala:583-584`), so its handler neither runs
+/// nor moves.
+#[test]
+fn a_timer_behind_the_end_of_its_stage_runs_nothing() {
+  let gone = Gone::default();
+  let mut graph = OwnedGraph::start(|timers| {
+    timers.attach(0, gone.handler());
+    timers.stage_timers(0).schedule_once(TimerKey::new(0), QUIET).expect("wait in the queue");
+    vec![keeps_going()]
+  });
+  graph.on(0, |cx| {
+    cx.complete_stage();
+    Ok(())
+  });
+  assert!(graph.interpreter.stage(0).is_finalized());
+  assert_eq!(graph.fire_at(QUIET), 0);
+  assert_eq!(gone.counts(), (0, 0));
+  assert!(graph.timers.has_handler(0));
 }
 
 /// The tasks of `AfterDelay` cancellations go in front of the timers when the island ends.

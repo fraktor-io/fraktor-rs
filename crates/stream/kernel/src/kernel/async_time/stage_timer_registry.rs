@@ -23,7 +23,6 @@ use fraktor_stream_domain::async_time::TimerSlot;
 
 use super::{timer_registry::TimerRegistryState, SharedClock, StageTimers, TimerFiring, TimerHandler, TimerKey};
 use crate::kernel::{
-  error::StreamError,
   fusing::TimerTasks,
   interpreter::GraphInterpreter,
   stage::StageLogic,
@@ -141,17 +140,22 @@ impl StageTimerRegistry {
 
   /// Delivers `firing` to its stage on `interpreter` and runs up to `event_limit` events;
   /// returns whether `onTimer` ran (`onInternalTimer`: only the active generation fires).
+  ///
+  /// As for a timer that an actor hosts, the whole firing is one async callback of the stage. So a stage that has
+  /// stopped fires nothing, and one that `onTimer` ends has its handler back when it stops
+  /// (`GraphInterpreter.scala:583-607`).
   pub fn deliver(&self, firing: TimerFiring, interpreter: &mut GraphInterpreter, event_limit: usize) -> bool {
     let timer = firing.timer();
-    let Some(mut handler) = self.state.with(|state| state.deliver(timer)) else {
-      return false;
-    };
-    interpreter.invoke_stage_callback(timer.stage_id, |cx| handler.on_timer(cx, timer.key));
-    // The stage has ended in the meantime if the handler comes back. The events behind it still run.
-    let dropped = self.state.with(|state| state.restore(timer.stage_id, handler));
-    StreamError::run_cleanup(move || dropped);
-    interpreter.execute(event_limit);
-    true
+    let mut fired = false;
+    interpreter.invoke_stage_callback(timer.stage_id, |cx| {
+      let outcome = TimerRegistryState::fire(&self.state, timer, cx);
+      fired = outcome.is_some();
+      outcome.unwrap_or(Ok(()))
+    });
+    if fired {
+      interpreter.execute(event_limit);
+    }
+    fired
   }
 
   /// Returns the timer state of `key` of the stage at `stage_id`, if it was ever scheduled.

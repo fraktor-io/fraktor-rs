@@ -133,7 +133,7 @@ impl TimerRegistryState {
   ) -> Result<(), ScheduleError> {
     let state = Arc::downgrade(registry);
     let fire = move |cx: &mut StageContext<'_>| match state.upgrade() {
-      | Some(registry) => Self::fire(&registry, timer, cx),
+      | Some(registry) => Self::fire(&registry, timer, cx).unwrap_or(Ok(())),
       | None => Ok(()),
     };
     match host.schedule(timer.stage_id, delay, timer.cadence, fire) {
@@ -150,22 +150,24 @@ impl TimerRegistryState {
     }
   }
 
-  /// Runs `onTimer` for one run of the task of `timer`, unless the timer was cancelled or replaced in the
-  /// meantime (`onInternalTimer`, `GraphStage.scala:1966-1975`).
+  /// Runs `onTimer` for one firing of `timer`, unless the timer was cancelled or replaced in the meantime
+  /// (`onInternalTimer`, `GraphStage.scala:1966-1975`). Returns `None` when it did not run.
   ///
   /// The handler goes back also when `onTimer` panics, which fails the stage. So the end of the stage drops it like
   /// every other handler, and not the unwinding, where a second panic would abort the process.
-  fn fire(registry: &LockCell<Self>, timer: ScheduledTimer, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+  pub(crate) fn fire(
+    registry: &LockCell<Self>,
+    timer: ScheduledTimer,
+    cx: &mut StageContext<'_>,
+  ) -> Option<Result<(), StreamError>> {
     let (handler, spent) = registry.with(|state| (state.deliver(timer), state.take_spent_task(timer)));
     // Pekko only forgets the task of a timer that has fired, so its cancellation cannot fail the stage.
     StreamError::run_cleanup(move || spent);
-    let Some(mut handler) = handler else {
-      return Ok(());
-    };
+    let mut handler = handler?;
     let outcome = StreamError::catching(|| handler.on_timer(cx, timer.key)).flatten();
     let dropped = registry.with(|state| state.restore(timer.stage_id, handler));
     StreamError::run_cleanup(move || dropped);
-    outcome
+    Some(outcome)
   }
 
   fn is_current(&self, timer: ScheduledTimer) -> bool {

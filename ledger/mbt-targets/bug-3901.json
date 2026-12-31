@@ -6,12 +6,12 @@
   "run": "everyPartOfAStageGoesBehindPanicsTest",
   "replay": "stream-stage-timer-release",
   "evidence": {
-    "operation": "Stop the timed stages of an island on a scheduler of the test by completeStage, a failure, a panic of onTimer, and a shutdown of the materializer, and end or drop a graph that never ran, with tasks and handlers whose release panics",
+    "operation": "Stop the timed stages of an island on a scheduler of the test, and of a graph whose owner fires its timers, by completeStage, a failure, a panic of onTimer, and the end of the graph, and end or drop a graph that never ran, with tasks and handlers whose release panics",
     "observation": "Only the surviving stage keeps its tasks and its handler, a failed release is logged as a failure of the postStop of its stage, no panic leaves the graph, and no destructor panics while another panic unwinds",
     "pending": {
       "quint": "Locally, quint test passes the 11 runs, and the invariant holds in 2,000 random walks of 6 steps; no CI run is recorded yet",
       "reach": "Locally, stage_timer_release_replays_the_runs passes live and from the cache, at time factors 1 and 3; no CI run is recorded yet",
-      "rust": "Locally, stage_timer_release_rejects_the_mutants names the step, the field and both values for the five mutants. BugTwoPanicsOfAStageMeet and BugAPanicLeavesAnAbandonedGraph are the registry before the fix; no CI run is recorded yet",
+      "rust": "Locally, stage_timer_release_rejects_the_mutants names the step, the field and both values for the six mutants. BugTwoPanicsOfAStageMeet and BugAPanicLeavesAnAbandonedGraph are the registry before the fix, and BugAThrowingTimerHidesItsHandler is a graph without an actor before its fix; no CI run is recorded yet",
       "before_fix": "Locally, on the code before the fix, everyPartOfAStageGoesBehindPanicsTest leaves the model at step 1 StopStage.met with 2 in place of 0, anEndedGraphKeepsItsPanicTest at step 1 Abandon.escaped with 1 in place of 0, and the six child processes of stage_timer_release_test end with SIGABRT; no CI run is recorded"
     }
   }
