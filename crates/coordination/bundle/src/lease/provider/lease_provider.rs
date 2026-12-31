@@ -77,9 +77,11 @@ impl LeaseProvider {
   /// # Errors
   ///
   /// Fails when the section is missing or not valid, when it names no registered implementation, or
-  /// when the implementation fails. The last two are logged as an error. An implementation that
-  /// looks up the lease that it is making gets [`LeaseProviderError::RecursiveLookup`]. When neither
-  /// the execution host nor the boundary of the system names the caller, that lookup never returns.
+  /// when the implementation fails. The last two are logged as an error, before another caller can try
+  /// again. An implementation that looks up the lease that it is making gets
+  /// [`LeaseProviderError::RecursiveLookup`], and so does a subscriber of that error that runs on the
+  /// thread that logs it. When neither the execution host nor the boundary of the system names the
+  /// caller, such a lookup never returns.
   pub fn get_lease(
     &self,
     lease_name: &str,
@@ -94,7 +96,8 @@ impl LeaseProvider {
     let caller = self.system.caller_context_id();
     loop {
       let slot = self.slot(&key);
-      let answer = slot.get_or_create(caller, || self.make_lease(&key));
+      // As in `computeIfAbsent`, the key is taken until the error is logged, so no other caller overtakes it.
+      let answer = slot.get_or_create(caller, || self.make_lease(&key).inspect_err(|error| self.report(&key, error)));
       let retired = match &answer {
         // The slot is still in use: a caller further up this stack makes the lease.
         | Some(Ok(_) | Err(LeaseProviderError::RecursiveLookup)) => false,
@@ -104,7 +107,7 @@ impl LeaseProvider {
         self.remove(&key, &slot);
       }
       if let Some(answer) = answer {
-        return answer.inspect_err(|error| self.report(&key, error));
+        return answer;
       }
     }
   }

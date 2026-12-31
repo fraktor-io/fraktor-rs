@@ -17,6 +17,7 @@
 //! The specs of `coordination` and the replays of its models.
 
 mod cached_walks;
+mod error_log_order_test;
 mod host;
 mod lease_construction_mbt_test;
 mod lease_contract_mbt_test;

@@ -58,7 +58,8 @@ impl Slot {
   }
 
   /// Returns the lease, which the first caller makes with `create`. Returns `None` when an earlier
-  /// caller failed to make it, so that this one needs a new slot.
+  /// caller failed to make it, so that this one needs a new slot. When `create` panics, the slot stays
+  /// vacant, and the next caller makes the lease in it.
   ///
   /// `caller` names the execution context that asks. A caller without a name waits, also for itself.
   pub(super) fn get_or_create(
