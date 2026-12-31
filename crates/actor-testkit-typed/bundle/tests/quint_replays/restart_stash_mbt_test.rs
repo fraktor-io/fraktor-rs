@@ -26,7 +26,9 @@
 //! real scheduler, so a message or a timer that starts no run shows there.
 
 use std::{
-  io, result,
+  io,
+  panic::panic_any,
+  result,
   sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
   time::Duration,
 };
@@ -127,6 +129,14 @@ struct Input {
   kind: &'static str,
 }
 
+/// Whether a behavior panics at `PreRestart`, with the type that its supervisor
+/// handles.
+#[derive(Clone, Copy, PartialEq)]
+enum Cleanup {
+  Works,
+  Panics,
+}
+
 #[derive(Default)]
 struct Record {
   observed: Observed,
@@ -184,7 +194,7 @@ impl SharedRecord {
       if starts_as_stopped {
         Behaviors::stopped()
       } else {
-        shared.behavior(1, stash)
+        shared.behavior(1, stash, Cleanup::Works)
       }
     })
     .on_failure::<TestError>(strategy)
@@ -192,7 +202,7 @@ impl SharedRecord {
 
   /// The behavior `number` of one start; 0 is the one that takes the messages
   /// a behavior unstashes itself, and -1 the one that 0 unstashes into.
-  fn behavior(&self, number: i64, stash: StashBuffer<Input>) -> Behavior<Input> {
+  fn behavior(&self, number: i64, stash: StashBuffer<Input>, cleanup: Cleanup) -> Behavior<Input> {
     let (record, signalled) = (self.clone(), self.clone());
     Behaviors::try_receive_with_signal(
       move |ctx: &mut dyn ActorContext<Input>, input: Input| record.handle(ctx, number, &stash, input),
@@ -205,6 +215,9 @@ impl SharedRecord {
         signalled.lock().observed.signals.push(Sent { name: name.to_owned(), to: number });
         if let (Signal::PreRestart, Some(pool)) = (signal, &signalled.holds) {
           pool.hold_run();
+        }
+        if *signal == Signal::PreRestart && cleanup == Cleanup::Panics {
+          panic_any(TestError::new("no cleanup"));
         }
         Ok(Behaviors::same())
       },
@@ -227,13 +240,14 @@ impl SharedRecord {
     }
     match input.kind {
       | "work" => Ok(Behaviors::same()),
-      | "become" => Ok(self.behavior(number + 1, stash.clone())),
+      | "become" => Ok(self.behavior(number + 1, stash.clone(), Cleanup::Works)),
       | "stop" => Ok(Behaviors::stopped()),
       | "fail" => Err(ActorError::from(TestError::new("fail"))),
-      | "nested" | "deep" => {
+      | "nested" | "untidy" | "deep" => {
         let kind = if input.kind == "deep" { "nested" } else { "fail" };
+        let cleanup = if input.kind == "untidy" { Cleanup::Panics } else { Cleanup::Works };
         stash.stash(Input { id: input.id, kind });
-        Ok(stash.unstash_all(ctx, self.behavior(if number > 0 { 0 } else { number - 1 }, stash.clone())))
+        Ok(stash.unstash_all(ctx, self.behavior(if number > 0 { 0 } else { number - 1 }, stash.clone(), cleanup)))
       },
       | _ => Err(ActorError::custom(OTHER_FAILURE)),
     }
@@ -426,6 +440,7 @@ impl<R: Run> ReplayDriver for RestartStash<R> {
       | "tellFail" => run.tell("fail"),
       | "tellEscape" => run.tell("escape"),
       | "tellNested" => run.tell("nested"),
+      | "tellUntidy" => run.tell("untidy"),
       | "tellDeep" => run.tell("deep"),
       | "restart" => run.restart(false),
       | "restartStopped" => run.restart(true),
@@ -492,6 +507,7 @@ fn matches<R: Run>() {
     "tellFail",
     "tellNested",
     "tellStop",
+    "tellUntidy",
     "tellWork",
   ];
   assert_eq!(walks.actions, expected.map(str::to_owned).into(), "the walks take every action");
@@ -513,7 +529,7 @@ fn restart_stash_matches_quint_spec_on_threads() {
 fn rejects_each_mutant<R: Run>() {
   // The action, and the fields that differ after it.
   type Way = (&'static str, &'static [&'static str]);
-  let expected: [(&str, &[Way]); 7] = [
+  let expected: [(&str, &[Way]); 8] = [
     // Only the actor sends the rest of the stash to the dead letters.
     ("initDropsTheRest", &[("restart", &["dead"]), ("restartStopped", &["dead"])]),
     // Only the actor publishes the message that it leaves unhandled.
@@ -524,7 +540,14 @@ fn rejects_each_mutant<R: Run>() {
     ("initSignalsTheInnermost", &[("tellDeep", &["signals"]), ("restart", &["signals"])]),
     // Only the actor restarts after a failure inside its own unstash. In a
     // restart both give up, and the model shows the parent a text.
-    ("initLosesTheType", &[("tellNested", &["cause", "signals", "stopped"]), ("restart", &["cause"])]),
+    (
+      "initLosesTheType",
+      &[
+        ("tellNested", &["cause", "signals", "stopped"]),
+        ("tellUntidy", &["cause", "signals", "stopped"]),
+        ("restart", &["cause"]),
+      ],
+    ),
     // Only the model restarts after a failure two unstashes deep.
     (
       "initSeesEveryLayer",
@@ -532,6 +555,9 @@ fn rejects_each_mutant<R: Run>() {
     ),
     // The model shows the parent the layer of a single unstash.
     ("initKeepsTheLayer", &[("restart", &["cause"])]),
+    // The supervisor of the model sends `PreRestart` through itself, and handles
+    // its failure with a second one.
+    ("initSignalsThroughTheSupervisor", &[("tellUntidy", &["signals"])]),
   ];
   for (mutant, ways) in expected {
     let found = replay::<R>(mutant).divergences;

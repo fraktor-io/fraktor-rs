@@ -204,11 +204,9 @@ fn pre_restart_comes_before_the_log_of_the_failure() {
   }
 }
 
-/// Without an unstashed message: the supervisor then stands above the behavior it signals, and
-/// handles the failure during `PreRestart` as a failure of its own.
 #[test]
 fn a_failure_during_pre_restart_is_logged_before_the_failure_that_led_to_it() {
-  for input in [Input::Message, Input::Signal] {
+  for input in INPUTS {
     for (failure, strategy) in strategies() {
       let events = events_until("started", |_| ActorSystemSetup::empty(), (input, PreRestart::Panics), strategy);
       assert_eq!(events, ["started", "PreRestart", "failure during PreRestart", failure, "started"], "{input:?}");
