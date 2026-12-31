@@ -102,7 +102,7 @@ fn publish_reaches_a_subscriber_with_no_sender() {
   let (senders_to, senders) = mpsc::channel();
   let subscriber = system.function_ref("subscriber", move |sender: Option<&ActorRef>, message: Message| {
     if message.downcast_ref::<u32>().is_some() {
-      senders_to.send(sender.cloned()).ok();
+      drop(senders_to.send(sender.cloned()));
     }
   });
   let classifier = system.dead_letters();
@@ -171,7 +171,9 @@ fn leaving_the_bus_ends_the_watch_in_the_other_system() {
     // It stands in for the watcher of the bus, to see what the watch brings.
     bus.foreign_watcher = Some(home.function_ref("watcher", move |_: Option<&ActorRef>, message: Message| {
       if message.is::<Terminated>() {
-        ends_to.send(()).ok();
+        match ends_to.send(()) {
+          | Ok(()) | Err(_) => {},
+        }
       }
     }));
     assert!(bus.subscribe(subscriber.clone(), classifier.clone()));
@@ -264,7 +266,7 @@ fn bus_lines(home: &ActorSystem, other: &mut ActorSystem) -> mpsc::Receiver<Stri
   let listener = other.function_ref("lines", move |_: Option<&ActorRef>, message: Message| {
     let line = message.downcast_ref::<Debug>().and_then(LogEvent::message);
     if let Some(line) = line.filter(|line| line.ends_with("ForeignSubscriber.Bus")) {
-      lines_to.send(line.to_string()).ok();
+      drop(lines_to.send(line.to_string()));
     }
   });
   assert!(home.event_stream().subscribe(Some(listener), EventClass::of::<Debug>()));
@@ -317,7 +319,9 @@ fn a_failing_listener_of_the_bus_does_not_fail_the_stop_of_a_subscriber() {
       let (to, failures) = mpsc::channel();
       let listener = system.function_ref("failures", move |_: Option<&ActorRef>, message: Message| {
         if message.is::<Error>() {
-          to.send(()).ok();
+          match to.send(()) {
+            | Ok(()) | Err(_) => {},
+          }
         }
       });
       assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<Error>()));
@@ -328,7 +332,9 @@ fn a_failing_listener_of_the_bus_does_not_fail_the_stop_of_a_subscriber() {
     let (ends_to, ends) = mpsc::channel();
     let watcher = subscriber_home.function_ref("watcher", move |_: Option<&ActorRef>, message: Message| {
       if message.is::<Terminated>() {
-        ends_to.send(()).ok();
+        match ends_to.send(()) {
+          | Ok(()) | Err(_) => {},
+        }
       }
     });
     assert!(bus.subscribe(subscriber.clone(), classifier));

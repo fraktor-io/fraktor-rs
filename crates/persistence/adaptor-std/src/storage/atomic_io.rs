@@ -117,7 +117,7 @@ pub(crate) fn encode_entity_key(persistence_id: &str) -> String {
   if raw.len() <= 64 {
     let mut out = String::with_capacity(raw.len() * 2);
     for byte in raw {
-      write!(&mut out, "{byte:02x}").ok();
+      write!(&mut out, "{byte:02x}").expect("a String takes every write");
     }
     return out;
   }
@@ -296,12 +296,13 @@ pub(crate) fn atomic_write_file(
     file.write_all(bytes)?;
     file.sync_all()
   })();
+  // The caller needs the first error, not that of the cleanup, here and below.
   if let Err(err) = written {
-    fs::remove_file(&tmp).ok();
+    drop(fs::remove_file(&tmp));
     return Err(err);
   }
   if let Err(err) = fs::rename(&tmp, target) {
-    fs::remove_file(&tmp).ok();
+    drop(fs::remove_file(&tmp));
     return Err(err);
   }
   sync_parent(dir)

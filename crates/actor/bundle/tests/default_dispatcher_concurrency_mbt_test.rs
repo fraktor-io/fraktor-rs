@@ -151,9 +151,11 @@ impl Actor for Stays {
   fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     let events = self.events.clone();
     drop(task::spawn(async move { events.send(Event::Ran) }));
-    self.events.send(Event::Entered(self.number)).ok();
-    self.go.lock().expect("one actor waits here").recv().ok();
-    self.events.send(Event::Returned(self.number)).ok();
+    drop(self.events.send(Event::Entered(self.number)));
+    match self.go.lock().expect("one actor waits here").recv() {
+      | Ok(()) | Err(_) => {},
+    }
+    drop(self.events.send(Event::Returned(self.number)));
     Ok(())
   }
 }

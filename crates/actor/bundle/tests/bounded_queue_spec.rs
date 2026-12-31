@@ -51,7 +51,9 @@ struct Text {
 
 impl Drop for Text {
   fn drop(&mut self) {
-    self.observed.send(self.text).ok();
+    match self.observed.send(self.text) {
+      | Ok(()) | Err(_) => {},
+    }
   }
 }
 
@@ -781,7 +783,7 @@ mod bounded_blocking_queue {
       thread::spawn(move || {
         started_tx.send(()).expect("the test waits for the start");
         // The test may have stopped waiting for a call that never returns.
-        result_tx.send(body()).ok();
+        drop(result_tx.send(body()));
       });
       started_rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(3))).expect("the thread started");
       Self { result }

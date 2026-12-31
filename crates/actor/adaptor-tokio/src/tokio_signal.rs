@@ -100,7 +100,10 @@ impl WakeSignal for TokioSignal {
 impl AsyncWakeSignal for TokioSignal {
   async fn wait_async(&self, limit: Option<Duration>) {
     if let Some(limit) = limit {
-      timeout(limit, self.next_notification()).await.ok();
+      // The wait ends at the signal or at the limit, and the caller reads what is due after both.
+      match timeout(limit, self.next_notification()).await {
+        | Ok(()) | Err(_) => {},
+      }
     } else {
       self.next_notification().await;
     }

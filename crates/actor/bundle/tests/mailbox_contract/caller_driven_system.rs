@@ -36,7 +36,9 @@ struct Telling(Sender<()>);
 
 impl Actor for Telling {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
-    self.0.send(()).ok();
+    match self.0.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
     Ok(())
   }
 }

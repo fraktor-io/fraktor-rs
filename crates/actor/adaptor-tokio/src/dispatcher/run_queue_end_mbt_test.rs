@@ -199,15 +199,17 @@ impl Task {
     // A task can use the runtime on each worker, also after the end of the runtime.
     drop(Handle::current().spawn(async {}));
     let (end, ends) = channel();
-    self.events.send(Event::Started(self.number, end)).ok();
-    ends.recv().ok();
+    drop(self.events.send(Event::Started(self.number, end)));
+    match ends.recv() {
+      | Ok(()) | Err(_) => {},
+    }
   }
 }
 
 impl Drop for Task {
   fn drop(&mut self) {
     if self.waits.load(Ordering::SeqCst) {
-      self.events.send(Event::Dropped).ok();
+      drop(self.events.send(Event::Dropped));
     }
   }
 }

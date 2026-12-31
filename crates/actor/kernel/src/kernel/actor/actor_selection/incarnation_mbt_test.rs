@@ -109,7 +109,9 @@ struct Child {
 
 impl Actor for Child {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
-    self.received.send(self.incarnation).ok();
+    match self.received.send(self.incarnation) {
+      | Ok(()) | Err(_) => {},
+    }
     Ok(())
   }
 }
@@ -132,7 +134,7 @@ impl Actor for Anchor {
     let child2 = context
       .actor_of(Props::new(move || Child { incarnation, received: received2.clone() }), "child2")
       .expect("the child2 name is free");
-    self.children.send((child, child2)).ok();
+    drop(self.children.send((child, child2)));
     Ok(())
   }
 
@@ -141,7 +143,9 @@ impl Actor for Anchor {
       *self.selection.lock().expect("the selection slot is not poisoned") =
         Some(context.actor_selection_from_string("child"));
     } else {
-      self.received.send(self.incarnation).ok();
+      match self.received.send(self.incarnation) {
+        | Ok(()) | Err(_) => {},
+      }
     };
     Ok(())
   }
@@ -174,7 +178,9 @@ impl World {
     let (dead_to, dead) = mpsc::channel();
     let dead_recorder = system.function_ref("deadLetters", move |_: Option<&ActorRef>, message: Message| {
       if message.is::<DeadLetter>() {
-        dead_to.send(()).ok();
+        match dead_to.send(()) {
+          | Ok(()) | Err(_) => {},
+        }
       }
     });
     assert!(
@@ -184,7 +190,7 @@ impl World {
     let (id_to, identify_replies) = mpsc::channel();
     let identify_reply_to = system.function_ref("identifyReply", move |_: Option<&ActorRef>, message: Message| {
       if let Some(identity) = message.downcast_ref::<ActorIdentity>() {
-        id_to.send(identity.actor_ref().cloned()).ok();
+        drop(id_to.send(identity.actor_ref().cloned()));
       }
     });
     system.run_until_idle();

@@ -156,7 +156,9 @@ impl Factory {
       if let Some(hold) = hold {
         hold.entered.send(()).expect("the replay waits for the factory");
         // The replay drops its end when a walk stops here.
-        hold.release.recv().ok();
+        match hold.release.recv() {
+          | Ok(()) | Err(_) => {},
+        }
       }
       if kind == SetupKind::FailsToCreate {
         return Err(ExtensionError::new(FACTORY_ERROR, "no receptionist"));

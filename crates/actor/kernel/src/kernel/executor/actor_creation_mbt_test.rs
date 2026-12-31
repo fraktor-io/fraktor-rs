@@ -307,7 +307,7 @@ impl CreatorThread {
         | Err(thrown) if thrown.is::<ThrownByTheUser>() => Creator::Threw,
         | Err(failure) => std_panic::resume_unwind(failure),
       };
-      report.send(Report::Ended(end)).ok();
+      drop(report.send(Report::Ended(end)));
     });
     let mut creator = Self { thread: Some(thread), replies: Some(reply), reports, is_at: Creator::Begins, child: None };
     creator.wait()?;

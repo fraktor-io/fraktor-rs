@@ -133,7 +133,9 @@ fn a_shut_down_executor_hands_the_task_back_and_runs_the_ones_it_took() {
   let (sender, received) = channel();
   submit(&executor, move || {
     started.send(()).expect("the test listens");
-    released.recv().ok();
+    match released.recv() {
+      | Ok(()) | Err(_) => {},
+    }
   });
   receive(&starts, "the first task starts");
   let queued = sender.clone();
@@ -232,7 +234,9 @@ struct Waits(Receiver<()>);
 
 impl Drop for Waits {
   fn drop(&mut self) {
-    self.0.recv_timeout(dilated(WAIT * 2)).ok();
+    match self.0.recv_timeout(dilated(WAIT * 2)) {
+      | Ok(()) | Err(_) => {},
+    }
   }
 }
 
@@ -245,7 +249,9 @@ fn a_panic_whose_payload_waits_for_the_next_task_does_not_hold_it_up() {
     let (sender, received) = channel();
     submit(&executor, move || panic::resume_unwind(Box::new(Waits(released))));
     submit(&executor, move || {
-      release.send(()).ok();
+      match release.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
       sender.send(()).expect("the test listens");
     });
     receive(&received, "the next task runs");
@@ -279,7 +285,9 @@ fn one_blocked_worker_leaves_the_others_to_the_rest() {
   let (release, released) = channel::<()>();
   submit(&executor, move || {
     started.send(()).expect("the test listens");
-    released.recv().ok();
+    match released.recv() {
+      | Ok(()) | Err(_) => {},
+    }
   });
   receive(&starts, "the blocking task starts");
   assert!(!executor.is_at_full_throttle(), "one of two workers runs a task");
@@ -305,7 +313,9 @@ fn a_worker_behind_a_blocked_thread_goes_on_when_the_last_thread_falls_asleep() 
   let (release, released) = channel::<()>();
   submit(&executor, move || {
     started.send(()).expect("the test listens");
-    released.recv().ok();
+    match released.recv() {
+      | Ok(()) | Err(_) => {},
+    }
   });
   let (sender, received) = channel();
   submit(&executor, move || sender.send(()).expect("the test listens"));
@@ -422,13 +432,15 @@ fn wait_for_later_task(shutdown: bool) {
     let (done, ends) = channel();
     submit(&executor, move || {
       started.send(()).expect("the test listens");
-      done.send(released.recv_timeout(dilated(WAIT))).ok();
+      match done.send(released.recv_timeout(dilated(WAIT))) {
+        | Ok(()) | Err(_) => {},
+      }
     });
     receive(&starts, "the first worker waits for the next task");
     let busy = shutdown.then(|| hold(&executor, 1));
     drop(runtime);
-    submit(&executor, move || {
-      release.send(()).ok();
+    submit(&executor, move || match release.send(()) {
+      | Ok(()) | Err(_) => {},
     });
     if shutdown {
       executor.shutdown();
@@ -514,7 +526,9 @@ struct Dropped(Arc<TokioDispatcherExecutor>, Sender<bool>);
 
 impl Drop for Dropped {
   fn drop(&mut self) {
-    self.1.send(self.0.execute(Runnable::new(|| {})).is_err()).ok();
+    match self.1.send(self.0.execute(Runnable::new(|| {})).is_err()) {
+      | Ok(()) | Err(_) => {},
+    }
   }
 }
 

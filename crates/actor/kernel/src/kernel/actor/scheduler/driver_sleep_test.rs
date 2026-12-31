@@ -70,7 +70,7 @@ impl WakeSignal for CountedSignal {
     self.sleeps.fetch_add(1, Ordering::SeqCst);
     self.asleep.store(true, Ordering::SeqCst);
     // Nobody receives once the test has ended.
-    self.seen.send(Seen::Sleeps(max)).ok();
+    drop(self.seen.send(Seen::Sleeps(max)));
     self.signal.wait(dilated(GIVE_UP))
   }
 }
@@ -95,7 +95,7 @@ impl ThreadSpawner for Threads {
     let seen = self.0.clone();
     thread::spawn(move || {
       body();
-      seen.send(Seen::Ends).ok();
+      drop(seen.send(Seen::Ends));
     });
     Ok(())
   }

@@ -104,41 +104,55 @@ impl ScriptedWheel {
 impl SchedulerTick for ScriptedWheel {
   fn next_tick(&self) -> TickOutcome {
     if self.closed.load(Ordering::Acquire) {
-      self.entered.lock().unwrap().send(()).ok();
+      match self.entered.lock().unwrap().send(()) {
+        | Ok(()) | Err(_) => {},
+      }
       return TickOutcome::Stopped;
     }
     self.in_step.store(true, Ordering::Release);
-    self.entered.lock().unwrap().send(()).ok();
+    match self.entered.lock().unwrap().send(()) {
+      | Ok(()) | Err(_) => {},
+    }
     let decision = self.decisions.lock().unwrap().recv_timeout(dilated(STEP_TIMEOUT)).unwrap_or(StepDecision::Stopped);
     self.in_step.store(false, Ordering::Release);
     match decision {
       | StepDecision::Advanced => {
         self.steps_completed.fetch_add(1, Ordering::AcqRel);
-        self.left.lock().unwrap().send(()).ok();
+        match self.left.lock().unwrap().send(()) {
+          | Ok(()) | Err(_) => {},
+        }
         TickOutcome::Advanced
       },
       | StepDecision::CloseDriverThenAdvance => {
         let driver = self.driver.lock().unwrap().upgrade();
         driver.expect("the driver is alive while its step runs").close();
         self.steps_completed.fetch_add(1, Ordering::AcqRel);
-        self.left.lock().unwrap().send(()).ok();
+        match self.left.lock().unwrap().send(()) {
+          | Ok(()) | Err(_) => {},
+        }
         TickOutcome::Advanced
       },
       | StepDecision::Sleep(duration) => {
         self.steps_completed.fetch_add(1, Ordering::AcqRel);
-        self.left.lock().unwrap().send(()).ok();
+        match self.left.lock().unwrap().send(()) {
+          | Ok(()) | Err(_) => {},
+        }
         TickOutcome::Sleep(duration)
       },
       | StepDecision::Stopped => {
         self.steps_completed.fetch_add(1, Ordering::AcqRel);
-        self.left.lock().unwrap().send(()).ok();
+        match self.left.lock().unwrap().send(()) {
+          | Ok(()) | Err(_) => {},
+        }
         TickOutcome::Stopped
       },
       | StepDecision::ClosedExit => TickOutcome::Stopped,
       | StepDecision::Panic => {
         self.step_panicked.store(true, Ordering::Release);
         self.steps_completed.fetch_add(1, Ordering::AcqRel);
-        self.left.lock().unwrap().send(()).ok();
+        match self.left.lock().unwrap().send(()) {
+          | Ok(()) | Err(_) => {},
+        }
         panic!("scripted mbt wheel panic");
       },
     }
@@ -234,7 +248,7 @@ async fn wait_wheel_released(
   let deadline = Instant::now() + dilated(STEP_TIMEOUT);
   while Arc::strong_count(wheel) > target_count {
     if wheel.in_step.load(Ordering::Acquire) {
-      decision_tx.send(StepDecision::ClosedExit).ok();
+      drop(decision_tx.send(StepDecision::ClosedExit));
     }
     assert!(Instant::now() < deadline, "the driver task must exit and release the wheel");
     sleep(dilated(Duration::from_millis(2))).await;
@@ -333,7 +347,7 @@ impl Drop for TickDriverHarness {
   fn drop(&mut self) {
     self.pending_shutdowns.clear();
     if self.wheel.in_step.load(Ordering::Acquire) {
-      self.decision_tx.send(StepDecision::Stopped).ok();
+      drop(self.decision_tx.send(StepDecision::Stopped));
     }
     if let Some(driver) = self.driver.take() {
       let _ = self.runtime.block_on(async { timeout(dilated(STEP_TIMEOUT), driver.shutdown()).await });

@@ -65,7 +65,7 @@ impl LoopbackSocket {
     if command == TcpCloseCommand::Close {
       // Not `Shutdown::Both`: once the peer has finished, macOS refuses that without ending the output. The
       // same refusal of the input alone changes nothing.
-      stream.shutdown(Shutdown::Read).ok();
+      drop(stream.shutdown(Shutdown::Read));
     }
   }
 
@@ -74,7 +74,7 @@ impl LoopbackSocket {
     self.unsent = None;
     if let Some(stream) = self.stream.take() {
       // A socket that refuses the option has been reset by its peer.
-      SockRef::from(&stream).set_linger(Some(Duration::ZERO)).ok();
+      drop(SockRef::from(&stream).set_linger(Some(Duration::ZERO)));
     }
   }
 

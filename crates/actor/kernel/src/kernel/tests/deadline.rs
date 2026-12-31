@@ -28,7 +28,7 @@ use std::{
 pub(crate) fn finishes_within(limit: Duration, what: &str, scenario: impl FnOnce() + Send + 'static) {
   let (done, finished) = mpsc::sync_channel(1);
   thread::spawn(move || {
-    done.send(catch_unwind(AssertUnwindSafe(scenario))).ok();
+    drop(done.send(catch_unwind(AssertUnwindSafe(scenario))));
   });
   match finished.recv_timeout(limit) {
     | Ok(Ok(())) => {},

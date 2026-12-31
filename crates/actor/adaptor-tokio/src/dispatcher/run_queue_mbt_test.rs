@@ -252,7 +252,7 @@ impl Task {
 
   /// The replay may be over.
   fn report(&self, event: Event) {
-    self.events.send(event).ok();
+    drop(self.events.send(event));
   }
 }
 
@@ -290,10 +290,10 @@ async fn follow(id: i64, mut worker: Worker, mut orders: UnboundedReceiver<Order
     };
     if next == Next::Done {
       drop(worker);
-      events.send(Event::Stepped(id, next)).ok();
+      drop(events.send(Event::Stepped(id, next)));
       return;
     }
-    events.send(Event::Stepped(id, next)).ok();
+    drop(events.send(Event::Stepped(id, next)));
   }
 }
 

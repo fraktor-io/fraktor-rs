@@ -115,7 +115,7 @@ struct HeldTarget {
 
 impl DrainTarget<&'static str> for HeldTarget {
   fn add(&mut self, element: &'static str) -> Result<(), &'static str> {
-    self.entered.send(()).ok();
+    self.entered.send(()).expect("the test waits for the drain");
     self.go_on.recv_timeout(TestTimeFactor::from_env().dilated(PATIENCE)).expect("the test lets the drain go on");
     self.items.push(element);
     Ok(())

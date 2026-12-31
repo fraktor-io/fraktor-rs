@@ -136,7 +136,9 @@ impl Context {
 
   /// The caller stops at `place` until the walk says how it goes on.
   fn stop_at(&self, place: Place) -> Order {
-    self.stops.lock().unwrap().send(place).ok();
+    match self.stops.lock().unwrap().send(place) {
+      | Ok(()) | Err(_) => {},
+    }
     self.orders.lock().unwrap().recv().unwrap_or(Order::End)
   }
 }

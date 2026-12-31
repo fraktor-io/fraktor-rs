@@ -88,7 +88,7 @@ impl Code {
   fn run<T>(&self, phase: &'static str, made: T) -> result::Result<T, ExtensionError> {
     let caller = thread::current().name().expect("a caller").to_owned();
     let verdict = self.verdicts[caller.as_str()].lock().expect("one caller at a time");
-    self.reports.send(Report { caller, phase, actor: None }).ok();
+    drop(self.reports.send(Report { caller, phase, actor: None }));
     // A replay that ends early leaves no verdict.
     if verdict.recv().unwrap_or(false) {
       Ok(made)
@@ -177,7 +177,7 @@ impl Plugins {
     let asking = asking.spawn(move || {
       let (phase, actor) = ask_for_plugin(&system, wants_actor);
       let caller = thread::current().name().expect("a caller").to_owned();
-      reports.send(Report { caller, phase, actor }).ok();
+      drop(reports.send(Report { caller, phase, actor }));
     });
     self.threads.push(asking.expect("the thread starts"));
     match waits_for {
@@ -217,7 +217,7 @@ impl Drop for Plugins {
   fn drop(&mut self) {
     self.verdicts.clear();
     for thread in self.threads.drain(..) {
-      thread.join().ok();
+      drop(thread.join());
     }
   }
 }

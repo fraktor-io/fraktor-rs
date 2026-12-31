@@ -190,7 +190,9 @@ fn wait_until_another_thread_locks_stdout() -> io::Result<()> {
   let (reached, other) = mpsc::channel();
   thread::spawn(move || {
     drop(io::stdout().lock());
-    reached.send(()).ok();
+    match reached.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
   });
   other.recv_timeout(limit).map_err(io::Error::other)
 }

@@ -74,8 +74,12 @@ impl MessageQueue for StoppingQueue {
 
   fn dequeue(&self) -> Option<Envelope> {
     if self.stop.is_wanted.swap(false, Ordering::SeqCst) {
-      self.stop.reached.lock().unwrap().send(()).ok();
-      self.stop.go_on.lock().unwrap().recv().ok();
+      match self.stop.reached.lock().unwrap().send(()) {
+        | Ok(()) | Err(_) => {},
+      }
+      match self.stop.go_on.lock().unwrap().recv() {
+        | Ok(()) | Err(_) => {},
+      }
     }
     self.queue.dequeue()
   }
@@ -340,7 +344,7 @@ fn ask_reply_address_is_not_terminated_until_ask_ends() {
     fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
       let sender = context.sender();
       if let Some(tx) = self.sender_tx.lock().unwrap().take() {
-        tx.send(sender).ok();
+        drop(tx.send(sender));
       }
       Ok(())
     }

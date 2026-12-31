@@ -44,8 +44,12 @@ fn cancellation_does_not_wait_for_a_stuck_task() {
   let fut = BlockingPortFuture::new(
     Arc::clone(&dispatcher),
     move || {
-      started_tx.send(()).ok();
-      release_rx.recv().ok();
+      match started_tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
+      match release_rx.recv() {
+        | Ok(()) | Err(_) => {},
+      }
       42usize
     },
     |_| 0usize,
@@ -54,7 +58,7 @@ fn cancellation_does_not_wait_for_a_stuck_task() {
   let outcome = drive_port_future(fut, dilated(Duration::from_millis(20)));
   assert_eq!(outcome, None, "timeout must return without waiting for the blocked task");
   started_rx.recv_timeout(dilated(Duration::from_secs(2))).expect("task started before cancellation");
-  release_tx.send(()).ok();
+  release_tx.send(()).expect("the task waits for this");
 }
 
 #[test]

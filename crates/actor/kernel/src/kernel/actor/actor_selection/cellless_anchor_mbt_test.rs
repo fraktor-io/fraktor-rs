@@ -104,7 +104,9 @@ impl Actor for Tagged {
   }
 
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
-    self.reached.send(self.tag).ok();
+    match self.reached.send(self.tag) {
+      | Ok(()) | Err(_) => {},
+    }
     Ok(())
   }
 }
@@ -115,7 +117,7 @@ struct Askee {
 
 impl Actor for Askee {
   fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
-    self.senders.send(context.sender()).ok();
+    drop(self.senders.send(context.sender()));
     Ok(())
   }
 }
@@ -142,7 +144,9 @@ impl World {
     let (dead_to, dead) = mpsc::channel();
     let dead_recorder = system.function_ref("deadLetters", move |_: Option<&ActorRef>, message: Message| {
       if message.is::<DeadLetter>() {
-        dead_to.send(()).ok();
+        match dead_to.send(()) {
+          | Ok(()) | Err(_) => {},
+        }
       }
     });
     assert!(
@@ -209,7 +213,9 @@ impl World {
     let function = Executor::lend(self.system.executor_for_test(), |executor| {
       executor.add_function_ref(&self.parent, move |_, message: Message| {
         if message.is::<ActorSelectionMessage>() {
-          reached.send("function").ok();
+          match reached.send("function") {
+            | Ok(()) | Err(_) => {},
+          }
         }
       })
     });

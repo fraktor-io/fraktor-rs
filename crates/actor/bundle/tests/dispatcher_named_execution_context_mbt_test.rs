@@ -373,7 +373,9 @@ impl World {
       .execute(Box::new(move || {
         start.send(()).expect("the walk waits");
         // An error says that the walk is over, which lets the task end, too.
-        ended.recv().ok();
+        match ended.recv() {
+          | Ok(()) | Err(_) => {},
+        }
       }))
       .expect("the executor takes the task");
     self.handed = Some(Handed { started, end });

@@ -74,8 +74,12 @@ thread_local! {
 pub(super) fn stop(at: At) -> bool {
   STOPS.with_borrow(|stops| {
     let Some(stops) = stops.as_ref().filter(|stops| stops.at.contains(&at)) else { return false };
-    stops.reached.send(at).ok();
-    stops.go_on.recv().ok();
+    match stops.reached.send(at) {
+      | Ok(()) | Err(_) => {},
+    }
+    match stops.go_on.recv() {
+      | Ok(()) | Err(_) => {},
+    }
     true
   })
 }

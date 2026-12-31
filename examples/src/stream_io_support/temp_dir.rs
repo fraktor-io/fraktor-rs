@@ -60,7 +60,7 @@ impl Drop for TempDir {
   fn drop(&mut self) {
     if !self.path.as_os_str().is_empty() {
       // A drop cannot report a failure.
-      fs::remove_dir_all(&self.path).ok();
+      drop(fs::remove_dir_all(&self.path));
     }
   }
 }

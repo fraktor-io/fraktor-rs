@@ -110,7 +110,7 @@ impl Script {
 
   /// Tells the driver where the thread is, and stays there until it may go on.
   fn stop_at(&self, ack: Ack) {
-    self.acks.send(ack).ok();
+    drop(self.acks.send(ack));
     match self.cmds.recv() {
       | Ok(Cmd::GoOn) => {},
       | Ok(_) => panic!("a context that waits takes no other step"),
@@ -170,7 +170,7 @@ impl Drop for Value {
 
 fn read(cell: &LendCell<Value>, script: &Script) -> Ack {
   let Some(_lent) = cell.lend() else { return Ack::Got("none") };
-  script.acks.send(Ack::Got("lent")).ok();
+  drop(script.acks.send(Ack::Got("lent")));
   match script.cmds.recv() {
     | Ok(Cmd::GiveBack) => Ack::Done,
     | Ok(Cmd::Fail) | Err(_) => panic::resume_unwind(Box::new(Unwinding)),
@@ -206,7 +206,7 @@ fn serve(cell: Arc<LendCell<Value>>, script: &Script) {
       },
       | Cmd::GoOn | Cmd::GiveBack | Cmd::Fail => panic!("the context neither waits nor reads"),
     };
-    script.acks.send(ack).ok();
+    drop(script.acks.send(ack));
   }
 }
 

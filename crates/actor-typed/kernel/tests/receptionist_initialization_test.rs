@@ -107,7 +107,9 @@ impl Latch {
 
   fn report_wait(&self) {
     if let Some(waiting) = &self.waiting {
-      waiting.send(()).ok();
+      match waiting.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
   }
 }

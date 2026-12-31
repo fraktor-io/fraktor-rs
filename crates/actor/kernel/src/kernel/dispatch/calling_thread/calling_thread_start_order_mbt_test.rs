@@ -308,10 +308,14 @@ impl RealStart {
 impl Drop for RealStart {
   fn drop(&mut self) {
     if let Some(start) = self.start.take() {
-      start.send(()).ok();
+      match start.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
     if let Some(release) = self.release.take() {
-      release.send(()).ok();
+      match release.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
     drop(self.send_again.take());
     if let Some(sender) = self.sender.take() {

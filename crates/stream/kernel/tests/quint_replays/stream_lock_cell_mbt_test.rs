@@ -155,7 +155,9 @@ thread_local! {
 fn report(stage: Stage) {
   REPORTS.with_borrow(|reports| {
     let reports = reports.as_ref().expect("a caller has a driver");
-    reports.send((stage, WAY.get())).ok();
+    match reports.send((stage, WAY.get())) {
+      | Ok(()) | Err(_) => {},
+    }
   });
 }
 

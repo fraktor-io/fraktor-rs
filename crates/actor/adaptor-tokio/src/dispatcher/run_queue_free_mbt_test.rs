@@ -130,7 +130,7 @@ fn submit(executor: &Arc<TokioDispatcherExecutor>, events: &Sender<Event>) -> bo
 /// Runs until the replay ends the task.
 fn obey(executor: &Arc<TokioDispatcherExecutor>, events: &Sender<Event>) {
   let (commands, received) = channel();
-  events.send(Event::Started(commands)).ok();
+  drop(events.send(Event::Started(commands)));
   while let Ok(command) = received.recv() {
     match command {
       | Command::Submit => drop(events.send(Event::Submitted(submit(executor, events)))),

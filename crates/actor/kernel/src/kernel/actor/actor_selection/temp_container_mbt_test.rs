@@ -120,7 +120,9 @@ impl World {
     let (dead_to, dead) = mpsc::channel();
     let dead_recorder = system.function_ref("deadLetters", move |_: Option<&ActorRef>, message: Message| {
       if message.is::<DeadLetter>() {
-        dead_to.send(()).ok();
+        match dead_to.send(()) {
+          | Ok(()) | Err(_) => {},
+        }
       }
     });
     assert!(

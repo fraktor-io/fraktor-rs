@@ -181,7 +181,7 @@ struct Plugin(mpsc::Sender<Arc<dyn TaskExecutor>>);
 
 impl Actor for Plugin {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> result::Result<(), ActorError> {
-    self.0.send(context.dispatcher()).ok();
+    drop(self.0.send(context.dispatcher()));
     Ok(())
   }
 
@@ -236,7 +236,7 @@ struct Leaves(mpsc::Sender<Event>);
 
 impl Drop for Leaves {
   fn drop(&mut self) {
-    self.0.send(Event::Left).ok();
+    drop(self.0.send(Event::Left));
   }
 }
 
@@ -270,7 +270,7 @@ impl Future for Work {
       seen.waker.replace(context.waker().clone())
     };
     drop(previous);
-    self.events.send(Event::Begun).ok();
+    drop(self.events.send(Event::Begun));
     // A walk that is over ends the work, too.
     let end = self.ends.recv().unwrap_or(End::Returns);
     self.seen.lock().unwrap().polling -= 1;

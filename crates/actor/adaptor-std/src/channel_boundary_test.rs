@@ -76,7 +76,7 @@ fn poll_while_another_thread_waits(poll: impl FnOnce(&ChannelBoundary<u32>) -> O
   let waiter = thread::spawn({
     let boundary = Arc::clone(&boundary);
     move || {
-      started_tx.send(()).ok();
+      started_tx.send(()).expect("the test waits for the start");
       boundary.poll_within(dilated(Duration::from_secs(60)))
     }
   });
@@ -86,8 +86,8 @@ fn poll_while_another_thread_waits(poll: impl FnOnce(&ChannelBoundary<u32>) -> O
   let (polled_tx, polled_rx) = mpsc::channel();
   let poller = thread::spawn({
     let boundary = Arc::clone(&boundary);
-    move || {
-      polled_tx.send(poll(&boundary)).ok();
+    move || match polled_tx.send(poll(&boundary)) {
+      | Ok(()) | Err(_) => {},
     }
   });
   let polled = polled_rx.recv_timeout(dilated(DEADLINE));

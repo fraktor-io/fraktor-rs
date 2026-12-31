@@ -103,9 +103,13 @@ impl Write for PauseFirstFlush {
 
   fn flush(&mut self) -> io::Result<()> {
     if let Some((entered, release)) = self.first_flush.take() {
-      entered.send(()).ok();
+      match entered.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
       // Closing the channel also releases this wait when the test unwinds.
-      release.recv().ok();
+      match release.recv() {
+        | Ok(()) | Err(_) => {},
+      }
     }
     self.output.flush()
   }
@@ -205,7 +209,7 @@ fn successful_report_and_clear_removes_metrics_registered_during_flush() {
   let reporting = thread::spawn(move || {
     reporting_kit.report_and_clear_metrics();
     let keys: Vec<_> = reporting_kit.registered_metrics().into_keys().collect();
-    reported.send(keys).ok();
+    drop(reported.send(keys));
   });
   flush_entered.recv_timeout(TestTimeFactor::from_env().dilated(HANG_TIMEOUT)).expect("first report entered flush");
 
@@ -214,7 +218,9 @@ fn successful_report_and_clear_removes_metrics_registered_during_flush() {
   let registering_key = late_key.clone();
   let registering = thread::spawn(move || {
     ok(registering_kit.average_gauge(&registering_key)).add(44);
-    registered.send(()).ok();
+    match registered.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
   });
   registration_done
     .recv_timeout(TestTimeFactor::from_env().dilated(HANG_TIMEOUT))

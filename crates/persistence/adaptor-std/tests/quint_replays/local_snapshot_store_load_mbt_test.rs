@@ -77,7 +77,7 @@ impl TempDir {
 
 impl Drop for TempDir {
   fn drop(&mut self) {
-    fs::remove_dir_all(&self.0).ok();
+    drop(fs::remove_dir_all(&self.0));
   }
 }
 
@@ -234,8 +234,10 @@ impl LocalSnapshotStoreLoadMbt {
           is_not_found: failure.error.kind() == io::ErrorKind::NotFound,
           remaining: failure.remaining_attempts,
         };
-        events_tx.send(event).ok();
-        resume_rx.recv().ok();
+        drop(events_tx.send(event));
+        match resume_rx.recv() {
+          | Ok(()) | Err(_) => {},
+        }
       }
     })
     .expect("open LocalSnapshotStore");

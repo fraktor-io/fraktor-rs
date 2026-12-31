@@ -331,7 +331,9 @@ fn a_wait_for_work_ends_on_time_when_the_clock_stands_still() {
     let started = Instant::now();
     let came = world.system.await_envelope(max);
     // The test has ended when nobody takes the answer.
-    ended.send((came, started.elapsed())).ok();
+    match ended.send((came, started.elapsed())) {
+      | Ok(()) | Err(_) => {},
+    }
   });
   let (came, waited) = end.recv_timeout(factor.dilated(Duration::from_secs(10))).expect("the wait ends");
   assert!(!came, "no work came");

@@ -88,7 +88,9 @@ impl MessageQueue for ObservedQueue {
     let offered = self.inner.enqueue_classified(envelope);
     if is_step && offered.is_err() {
       // The test may have ended already.
-      self.refusals.send(()).ok();
+      match self.refusals.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
     offered
   }

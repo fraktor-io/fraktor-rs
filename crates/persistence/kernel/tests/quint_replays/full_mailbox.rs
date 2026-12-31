@@ -70,7 +70,9 @@ impl MessageQueueFactory for IdentifyFirst {
         return MessagePriority::new(1);
       }
       // The world may already be gone when a late marker arrives.
-      ranked.lock().expect("marker sender").send(()).ok();
+      match ranked.lock().expect("marker sender").send(()) {
+        | Ok(()) | Err(_) => {},
+      }
       MessagePriority::new(0)
     };
     Arc::new(PriorityQueue::new(priority, true, locks))

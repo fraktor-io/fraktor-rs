@@ -189,7 +189,9 @@ impl Kept {
     let task = Box::new(move || {
       begin.send(()).expect("the walk waits for the task to begin");
       // An error says that the walk is over, which lets the task end, too.
-      ended.recv().ok();
+      match ended.recv() {
+        | Ok(()) | Err(_) => {},
+      }
     });
     if context.execute(task).is_err() {
       self.stranded = true;

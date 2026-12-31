@@ -1648,7 +1648,8 @@ impl SharedTables {
       #[cfg(feature = "test-support")]
       strategy,
     );
-    mailbox.system_enqueue(SystemMessage::Create { failure: None }).ok();
+    // Only the end of the system closes the mailbox before this, and it drops what waits there as well.
+    drop(mailbox.system_enqueue(SystemMessage::Create { failure: None }));
     node
   }
 
@@ -5013,7 +5014,8 @@ impl SharedTables {
         return None;
       },
       | AutoReceivedKind::PoisonPill => {
-        mailbox.system_enqueue(SystemMessage::Terminate).ok();
+        // Only the end of the system closes the mailbox during a run, and it stops the actor by itself.
+        drop(mailbox.system_enqueue(SystemMessage::Terminate));
         return None;
       },
       | AutoReceivedKind::Selection => {
@@ -6723,7 +6725,10 @@ impl SharedTables {
 
   fn subtract_queued_notices(&self, count: usize) {
     if count != 0 {
-      self.queued_notices.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(count))).ok();
+      // The closure always gives a value, so the count is always taken off.
+      match self.queued_notices.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(count))) {
+        | Ok(_) | Err(_) => {},
+      }
     }
   }
 

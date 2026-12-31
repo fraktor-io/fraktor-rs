@@ -128,7 +128,7 @@ impl Script {
   /// Tells the driver where the thread is, and returns whether it goes on
   /// before its time is over.
   fn stop_at(&self, ack: Ack) -> bool {
-    self.acks.send(ack).ok();
+    drop(self.acks.send(ack));
     match self.cmds.recv() {
       | Ok(Cmd::GoOn) => true,
       | Ok(Cmd::Expire) => false,
@@ -229,7 +229,7 @@ fn create(view: ActorSystem, system: &ActorSystem, script: &Script, factories: &
     Adapter(view)
   };
   factories.fetch_add(1, Ordering::Relaxed);
-  script.acks.send(Ack::Creating).ok();
+  drop(script.acks.send(Ack::Creating));
   loop {
     match script.cmds.recv() {
       | Ok(Cmd::AskAgain) => {
@@ -238,7 +238,7 @@ fn create(view: ActorSystem, system: &ActorSystem, script: &Script, factories: &
           | Ok(_) => "adapter".to_string(),
           | Err(error) => error,
         });
-        script.acks.send(Ack::Inside(if owner == view { owner } else { format!("{owner} and {view}") })).ok();
+        drop(script.acks.send(Ack::Inside(if owner == view { owner } else { format!("{owner} and {view}") })));
       },
       | Ok(Cmd::Publish) => return Adapter(view),
       | Ok(Cmd::Fail) | Err(_) => panic::resume_unwind(Box::new(Unwinding)),
@@ -258,7 +258,7 @@ fn serve(system: &ActorSystem, script: &Script, factories: &AtomicI64) {
       | Err(payload) if payload.is::<Unwinding>() => Err("unwound".to_string()),
       | Err(payload) => panic::resume_unwind(payload),
     };
-    script.acks.send(Ack::Got(got)).ok();
+    drop(script.acks.send(Ack::Got(got)));
   }
 }
 

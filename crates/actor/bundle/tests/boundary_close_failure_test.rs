@@ -168,15 +168,14 @@ impl EventSink for ErrorSink {
 // Terminates the system and drives it once more, letting the boundary's
 // panics unwind to this caller.
 fn terminate_and_drive(system: &mut ActorSystem) {
-  catch_unwind(AssertUnwindSafe(|| {
+  drop(catch_unwind(AssertUnwindSafe(|| {
     system.terminate_and_run();
-  }))
-  .ok();
-  catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).ok();
+  })));
+  drop(catch_unwind(AssertUnwindSafe(|| system.run_until_idle())));
 }
 
 fn drop_system(system: ActorSystem) {
-  catch_unwind(AssertUnwindSafe(move || drop(system))).ok();
+  drop(catch_unwind(AssertUnwindSafe(move || drop(system))));
 }
 
 // A guardian, and a selection and a path that resolve to no actor.

@@ -108,7 +108,7 @@ fn two_waiting_polls_each_take_one_of_two_posts<T: Transport<u32> + 'static>(new
       let transport = Arc::clone(&transport);
       let started_tx = started_tx.clone();
       thread::spawn(move || {
-        started_tx.send(()).ok();
+        started_tx.send(()).expect("the test waits for the start");
         transport.poll_within(TestTimeFactor::from_env().dilated(Duration::from_secs(10)))
       })
     })
@@ -146,7 +146,7 @@ fn poll_while_another_thread_waits<T: Transport<u32> + 'static>(
   let waiter = thread::spawn({
     let transport = Arc::clone(&transport);
     move || {
-      started_tx.send(()).ok();
+      started_tx.send(()).expect("the test waits for the start");
       transport.poll_within(TestTimeFactor::from_env().dilated(Duration::from_secs(60)))
     }
   });
@@ -156,8 +156,8 @@ fn poll_while_another_thread_waits<T: Transport<u32> + 'static>(
   let (polled_tx, polled_rx) = mpsc::channel();
   let poller = thread::spawn({
     let transport = Arc::clone(&transport);
-    move || {
-      polled_tx.send(poll(&transport)).ok();
+    move || match polled_tx.send(poll(&transport)) {
+      | Ok(()) | Err(_) => {},
     }
   });
   let polled = polled_rx.recv_timeout(TestTimeFactor::from_env().dilated(DEADLINE));

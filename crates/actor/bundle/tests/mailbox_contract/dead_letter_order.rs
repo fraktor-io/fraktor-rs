@@ -53,8 +53,12 @@ fn stop_while_another_letter_is_published(mut house: House) -> (Vec<Shown>, Vec<
   let subscriber = house.system.function_ref("slow", move |_, message| {
     let work = message.downcast_ref::<DeadLetter>().and_then(|letter| letter.message().downcast_ref::<Work>());
     if work.is_some_and(|work| work.name == "other") {
-      entered.send(()).ok();
-      released.lock().expect("no subscriber has panicked").recv().ok();
+      match entered.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
+      match released.lock().expect("no subscriber has panicked").recv() {
+        | Ok(()) | Err(_) => {},
+      }
     }
   });
   house.system.event_stream().subscribe(Some(subscriber), EventClass::of::<DeadLetter>());
@@ -113,8 +117,12 @@ fn panicking_subscriber_on_one_thread_does_not_drop_other_threads_dead_letters()
   let subscriber = house.system.function_ref("panics-on-boom", move |_, message| {
     let work = message.downcast_ref::<DeadLetter>().and_then(|letter| letter.message().downcast_ref::<Work>());
     if work.is_some_and(|work| work.name == "boom") {
-      entered.send(()).ok();
-      released.lock().expect("no subscriber has panicked").recv().ok();
+      match entered.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
+      match released.lock().expect("no subscriber has panicked").recv() {
+        | Ok(()) | Err(_) => {},
+      }
       panic!("intentional subscriber panic");
     }
   });

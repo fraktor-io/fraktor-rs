@@ -199,7 +199,7 @@ fn another_thread_does_not_wait_for_an_unrelated_receive_on_a_system_with_prereq
     let (done_tx, done_rx) = mpsc::channel();
     let caller = thread::spawn(move || {
       let outcome = catch_unwind(AssertUnwindSafe(|| system.run_one())).err().map(panic_text);
-      done_tx.send(outcome).ok();
+      drop(done_tx.send(outcome));
     });
     let outcome = done_rx
       .recv_timeout(TestTimeFactor::from_env().dilated(HANG_LIMIT))

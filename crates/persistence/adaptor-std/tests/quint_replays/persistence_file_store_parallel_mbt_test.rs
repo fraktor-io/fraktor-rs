@@ -76,7 +76,7 @@ impl TempDir {
 
 impl Drop for TempDir {
   fn drop(&mut self) {
-    fs::remove_dir_all(&self.0).ok();
+    drop(fs::remove_dir_all(&self.0));
   }
 }
 
@@ -152,7 +152,9 @@ impl HeldCall {
     let (done_tx, done) = mpsc::channel();
     let thread = thread::spawn(move || {
       call((started_tx, release_rx));
-      done_tx.send(()).ok();
+      match done_tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     });
     started.recv_timeout(dilated(CALL_LIMIT)).expect("the call is held inside the store");
     Self { release, done, thread }
@@ -160,7 +162,7 @@ impl HeldCall {
 
   /// Releases the call and returns how it ended, or `None` when it did not end within the limit.
   fn end(self) -> Option<thread::Result<()>> {
-    self.release.send(()).ok();
+    self.release.send(()).expect("the held call waits for this");
     match self.done.recv_timeout(dilated(CALL_LIMIT)) {
       | Err(RecvTimeoutError::Timeout) => None,
       | _ => Some(self.thread.join()),
@@ -217,8 +219,12 @@ impl ParallelStoreMbt {
     let snapshots = Arc::new(
       LocalSnapshotStore::open_with(&s_dir, stream_dispatcher, attempts, move |_| {
         if let Some((started_tx, release_rx)) = hook_gate.lock().expect("hook gate").take() {
-          started_tx.send(()).ok();
-          release_rx.recv().ok();
+          match started_tx.send(()) {
+            | Ok(()) | Err(_) => {},
+          }
+          match release_rx.recv() {
+            | Ok(()) | Err(_) => {},
+          }
         }
       })
       .expect("open LocalSnapshotStore"),
@@ -287,8 +293,12 @@ impl ParallelStoreMbt {
         u64::MAX,
         Box::new(move |_| {
           if let Some((started, release)) = held.lock().expect("lock").take() {
-            started.send(()).ok();
-            release.recv().ok();
+            match started.send(()) {
+              | Ok(()) | Err(_) => {},
+            }
+            match release.recv() {
+              | Ok(()) | Err(_) => {},
+            }
           }
           Ok(())
         }),

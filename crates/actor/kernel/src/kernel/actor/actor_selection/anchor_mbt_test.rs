@@ -80,11 +80,13 @@ impl Actor for Tagged {
     if message.downcast_ref::<SelectChildRequest>().is_some() {
       if let Some(tx) = &self.context_selections {
         let selection = context.actor_selection_from_string("c21");
-        tx.send(selection).ok();
+        drop(tx.send(selection));
       }
       return Ok(());
     }
-    self.reached.send(self.tag).ok();
+    match self.reached.send(self.tag) {
+      | Ok(()) | Err(_) => {},
+    }
     Ok(())
   }
 }
@@ -98,7 +100,9 @@ impl Actor for DeadLetterObserver {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if let Some(letter) = message.downcast_ref::<DeadLetter>() {
       let tag = if letter.recipient() == &self.dead_letters { "deadLetters" } else { "wrongRoot" };
-      self.delivered.send(tag).ok();
+      match self.delivered.send(tag) {
+        | Ok(()) | Err(_) => {},
+      }
     }
     Ok(())
   }

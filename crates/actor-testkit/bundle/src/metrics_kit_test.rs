@@ -55,8 +55,12 @@ impl Write for BlockingWriter {
       // Thread-local destruction marks thread exit, even though the kit
       // still owns its writer when the shutdown callers return.
       REPORTER_EXIT.with(|marker| *marker.borrow_mut() = Some(ReporterExit(Arc::clone(&self.reporter_exited))));
-      entered.send(()).ok();
-      release.recv().ok();
+      match entered.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
+      match release.recv() {
+        | Ok(()) | Err(_) => {},
+      }
     }
     Ok(bytes.len())
   }
@@ -72,7 +76,9 @@ fn spawn_shutdown(kit: Arc<MetricsKit>, reporter_exited: Arc<AtomicBool>) -> (Re
   let caller = thread::spawn(move || {
     started.send(()).expect("signal shutdown caller start");
     kit.shutdown_metrics();
-    finished.send(reporter_exited.load(Ordering::Acquire)).ok();
+    match finished.send(reporter_exited.load(Ordering::Acquire)) {
+      | Ok(()) | Err(_) => {},
+    }
   });
   ready.recv_timeout(TestTimeFactor::from_env().dilated(HANG_TIMEOUT)).expect("shutdown caller started");
   (returned, caller)

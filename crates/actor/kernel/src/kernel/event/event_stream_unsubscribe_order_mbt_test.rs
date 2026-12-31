@@ -111,9 +111,13 @@ impl World {
     let (received_to, received) = mpsc::channel();
     let subscriber = system.function_ref("subscriber", move |_: Option<&ActorRef>, message: Message| {
       if message.is::<u8>() {
-        received_to.send(1).ok();
+        match received_to.send(1) {
+          | Ok(()) | Err(_) => {},
+        }
       } else if message.is::<u16>() {
-        received_to.send(2).ok();
+        match received_to.send(2) {
+          | Ok(()) | Err(_) => {},
+        }
       }
     });
     let records = Arc::new(Mutex::new(Vec::new()));

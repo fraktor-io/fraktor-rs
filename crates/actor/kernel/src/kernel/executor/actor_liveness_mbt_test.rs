@@ -163,8 +163,12 @@ thread_local! {
 // gone lets it pass every place, so that the worker ends.
 fn stop_at(place: &'static str) {
   if let Some(side) = SIDE.with_borrow(Option::clone) {
-    side.reports.send(place).ok();
-    side.orders.recv().ok();
+    match side.reports.send(place) {
+      | Ok(()) | Err(_) => {},
+    }
+    match side.orders.recv() {
+      | Ok(()) | Err(_) => {},
+    }
   }
 }
 
@@ -274,14 +278,18 @@ impl Actor for HoldParentActor {
     let last_code = self.last_code;
     let child_props = Props::new(move || StoppingActor(last_code)).with_mailbox(MAILBOX);
     let child = ctx.actor_of(child_props, "asked-about").expect("spawn child");
-    self.child_tx.send(child).ok();
+    drop(self.child_tx.send(child));
     Ok(())
   }
 
   fn receive(&mut self, _ctx: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
-    self.entered_tx.send(()).ok();
+    match self.entered_tx.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
     if let Some(rx) = self.release_rx.lock().unwrap().take() {
-      rx.recv().ok();
+      match rx.recv() {
+        | Ok(()) | Err(_) => {},
+      }
     }
     Ok(())
   }
@@ -304,7 +312,9 @@ impl Worker {
       SIDE.set(Some(Rc::clone(&side)));
       while side.orders.recv().is_ok() {
         shared.run_until_idle();
-        side.reports.send(PARKED).ok();
+        match side.reports.send(PARKED) {
+          | Ok(()) | Err(_) => {},
+        }
       }
     });
     Self { orders, reports }
@@ -339,7 +349,9 @@ struct LivenessDriver {
 impl Drop for LivenessDriver {
   fn drop(&mut self) {
     if let Some(tx) = self.parent_release.take() {
-      tx.send(()).ok();
+      match tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     }
   }
 }
@@ -396,7 +408,9 @@ impl LivenessDriver {
     let (done_tx, done_rx) = mpsc::channel();
     thread::spawn(move || {
       shared_for_parent.run_until_idle();
-      done_tx.send(()).ok();
+      match done_tx.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
     });
     entered_rx.recv_timeout(dilated(PATIENCE)).expect("parent entered receive");
     let mailbox = executor.mailbox_of(&actor).expect("a live actor has a mailbox");
@@ -422,7 +436,7 @@ impl LivenessDriver {
   /// child's name from its children container.
   fn parent_removes(&mut self) -> Result {
     if let Some(tx) = self.parent_release.take() {
-      tx.send(()).ok();
+      tx.send(()).expect("the parent waits for this");
     }
     if let Some(rx) = self.parent_done.take() {
       rx.recv_timeout(dilated(PATIENCE))

@@ -164,8 +164,8 @@ impl Halt {
   fn here(&self) {
     let ends = self.0.lock().unwrap().take();
     if let Some((arrived, go_on)) = ends {
-      arrived.send(()).ok();
-      go_on.recv().ok();
+      let _ = arrived.send(());
+      let _ = go_on.recv();
     }
   }
 }

@@ -89,7 +89,7 @@ impl SnapshotDir {
 
 impl Drop for SnapshotDir {
   fn drop(&mut self) {
-    fs::remove_dir_all(&self.0).ok();
+    drop(fs::remove_dir_all(&self.0));
   }
 }
 

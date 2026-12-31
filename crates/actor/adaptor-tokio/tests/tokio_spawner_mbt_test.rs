@@ -173,6 +173,7 @@ impl Debug for Observed {
   }
 }
 
+#[derive(Debug)]
 enum AsyncCommand {
   FinishOk,
   Panic,
@@ -281,7 +282,12 @@ impl ItfReplayDriver for SpawnerDriver {
         self.snapshot.async_may_block = may_block;
       },
       | "completeAsyncOk" => {
-        self.async_cmd_tx.take().expect("async cmd channel").send(AsyncCommand::FinishOk).ok();
+        self
+          .async_cmd_tx
+          .take()
+          .expect("async cmd channel")
+          .send(AsyncCommand::FinishOk)
+          .expect("the async task waits for its command");
         let handle = self.async_handle.take().expect("async handle");
         let value = self
           .runtime
@@ -292,7 +298,12 @@ impl ItfReplayDriver for SpawnerDriver {
         self.snapshot.async_task = SpawnTask::CompletedOk;
       },
       | "panicAsync" => {
-        self.async_cmd_tx.take().expect("async cmd channel").send(AsyncCommand::Panic).ok();
+        self
+          .async_cmd_tx
+          .take()
+          .expect("async cmd channel")
+          .send(AsyncCommand::Panic)
+          .expect("the async task waits for its command");
         let handle = self.async_handle.take().expect("async handle");
         let err = self
           .runtime
@@ -344,7 +355,9 @@ impl ItfReplayDriver for SpawnerDriver {
         self.snapshot.blocking_may_block = may_block;
       },
       | "completeBlocking" => {
-        self.blocking_release_tx.take().expect("blocking release").send(()).ok();
+        match self.blocking_release_tx.take().expect("blocking release").send(()) {
+          | Ok(()) | Err(_) => {},
+        }
         let handle = self.blocking_handle.take().expect("blocking handle");
         self
           .runtime

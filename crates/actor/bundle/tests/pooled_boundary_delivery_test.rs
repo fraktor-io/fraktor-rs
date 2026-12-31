@@ -129,7 +129,7 @@ fn listener<T: Send + 'static>(
   let reference = listeners.function_ref(name, move |_, message| {
     if let Some(value) = read(&message) {
       // What the drop of a system still finds comes after the test has read.
-      found.send(value).ok();
+      drop(found.send(value));
     }
   });
   (reference, seen)
@@ -440,7 +440,9 @@ impl Hook {
   /// A test that has failed no longer listens. Failing then would restart the
   /// hook, whose start asks for the next answer to fail on, without an end.
   fn report(&self, event: &'static str) {
-    self.events.send(event).ok();
+    match self.events.send(event) {
+      | Ok(()) | Err(_) => {},
+    }
   }
 }
 

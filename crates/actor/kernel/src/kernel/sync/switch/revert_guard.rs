@@ -48,7 +48,10 @@ impl<'a> RevertGuard<'a> {
 impl Drop for RevertGuard<'_> {
   fn drop(&mut self) {
     if self.armed {
-      self.on.compare_exchange(!self.from, self.from, Ordering::SeqCst, Ordering::SeqCst).ok();
+      // `Err` is a state that the action has already changed back.
+      match self.on.compare_exchange(!self.from, self.from, Ordering::SeqCst, Ordering::SeqCst) {
+        | Ok(_) | Err(_) => {},
+      }
     }
   }
 }

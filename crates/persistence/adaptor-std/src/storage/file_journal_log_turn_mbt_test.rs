@@ -199,7 +199,7 @@ impl Scene {
       }
       drop(journal);
       // The replay may have ended.
-      returns.send((id, change)).ok();
+      drop(returns.send((id, change)));
     });
   }
 

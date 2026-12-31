@@ -94,7 +94,7 @@ impl TempDir {
 
 impl Drop for TempDir {
   fn drop(&mut self) {
-    fs::remove_dir_all(&self.0).ok();
+    drop(fs::remove_dir_all(&self.0));
   }
 }
 
@@ -601,7 +601,7 @@ fn a_store_does_its_file_work_on_the_threads_of_its_dispatcher() {
   let (loads, load_threads) = mpsc::channel();
   let attempts = NonZeroUsize::new(2).expect("two attempts");
   let store = LocalSnapshotStore::open_with(dir.path(), file_dispatcher(), attempts, move |_| {
-    loads.send(thread::current().name().map(str::to_owned)).ok();
+    drop(loads.send(thread::current().name().map(str::to_owned)));
   })
   .expect("open snapshot store");
   driver.drive(store.save_snapshot(snap_rec("p1", 1, 100))).expect("driver").expect("save");

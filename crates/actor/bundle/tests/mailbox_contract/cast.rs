@@ -168,11 +168,11 @@ pub(crate) struct Reports {
 impl Reports {
   // Nobody reads a report after the end of a walk.
   fn event(&self, event: Event) {
-    self.events.send((thread::current().id(), event)).ok();
+    drop(self.events.send((thread::current().id(), event)));
   }
 
   pub(crate) fn note(&self, note: Note) {
-    self.notes.send(note).ok();
+    drop(self.notes.send(note));
   }
 
   /// A strategy that asks the replay for each decision and stops the child when the walk has ended.
@@ -180,7 +180,7 @@ impl Reports {
     let reports = self.clone();
     SupervisorStrategy::one_for_one(1_000).with_logging_enabled(false).with_decider(move |child, _| {
       let (answer, decision) = Answers::channel(&reports.activity);
-      reports.decisions.send(Decision { child: child.clone(), answer }).ok();
+      drop(reports.decisions.send(Decision { child: child.clone(), answer }));
       reports.activity.waits_for_answer();
       decision.recv().unwrap_or(Directive::Stop)
     })

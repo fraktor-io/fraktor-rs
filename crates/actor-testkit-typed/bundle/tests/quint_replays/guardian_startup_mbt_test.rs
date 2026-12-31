@@ -237,7 +237,9 @@ impl Startup {
   /// start owes to the dead letters.
   fn fail(&mut self) -> bool {
     self.run_the_others();
-    self.verdicts.send(false).ok();
+    match self.verdicts.send(false) {
+      | Ok(()) | Err(_) => {},
+    }
     let deadline = Instant::now() + Self::dilated(10_000);
     loop {
       while self.others.run_next() {
@@ -446,7 +448,9 @@ impl ThreadedStartup {
     let (sending, terminate_sent) = mpsc::channel();
     let shutdown = classic.coordinated_shutdown().expect("the system runs");
     let marker = move || async move {
-      sending.send(()).ok();
+      match sending.send(()) {
+        | Ok(()) | Err(_) => {},
+      }
       Ok(())
     };
     shutdown.add_task("actor-system-terminate", "terminate-sent", marker).expect("the phase is known");
@@ -506,7 +510,9 @@ impl ThreadedStartup {
   /// also when `Terminate` does not come, so that no thread stays behind.
   fn fail(&mut self) -> bool {
     let limit = Startup::dilated(10_000);
-    self.verdicts.send(false).ok();
+    match self.verdicts.send(false) {
+      | Ok(()) | Err(_) => {},
+    }
     let is_terminate_sent = self.terminate_sent.recv_timeout(limit).is_ok();
     self.guardian.open();
     if let Some(constructor) = self.constructor.take() {

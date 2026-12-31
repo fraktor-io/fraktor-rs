@@ -165,7 +165,7 @@ fn router_uses_supplied_dead_letters_for_cellless_routee_and_sender() {
   struct CaptureSender(mpsc::Sender<ActorRef>);
   impl Actor for CaptureSender {
     fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-      self.0.send(context.sender()).ok();
+      drop(self.0.send(context.sender()));
       Ok(())
     }
   }
@@ -248,7 +248,7 @@ fn unqueryable_non_empty_routee_send_with_cellless_sender_stays_pending() {
   struct CaptureSender(mpsc::Sender<ActorRef>);
   impl Actor for CaptureSender {
     fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-      self.0.send(context.sender()).ok();
+      drop(self.0.send(context.sender()));
       Ok(())
     }
   }

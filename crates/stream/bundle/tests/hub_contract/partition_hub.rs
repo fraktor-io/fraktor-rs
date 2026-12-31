@@ -99,7 +99,7 @@ fn operator(start_after: usize, buffer: usize) -> (Operator, PartitionHubSource<
     let of_partitioner = report.clone();
     let hub = asking_hub(start_after, buffer, move |call| {
       // Nobody listens or answers after the end of a walk.
-      of_partitioner.send(Report::Called(call)).ok();
+      drop(of_partitioner.send(Report::Called(call)));
       answered.recv().unwrap_or(Answer::Drop)
     });
     let (mut island, source) = run_hub(&HandDriven, &hub);
@@ -112,7 +112,7 @@ fn operator(start_after: usize, buffer: usize) -> (Operator, PartitionHubSource<
         | Order::Stop => island.stop(),
       }
       // Nobody listens after the end of a walk.
-      report.send(Report::Done(handled)).ok();
+      drop(report.send(Report::Done(handled)));
     }
   });
   let (producer, source) = started.recv().expect("the hub starts");

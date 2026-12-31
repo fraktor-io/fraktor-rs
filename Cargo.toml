@@ -191,6 +191,7 @@ unnecessary_to_owned = "deny"
 unnecessary_wraps = "deny"
 unreachable = "deny"
 unused_async = "deny"
+unused_result_ok = "deny"
 unused_self = "deny"
 wrong_self_convention = "deny"
 

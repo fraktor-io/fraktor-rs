@@ -154,7 +154,9 @@ fn close_gives_up_on_a_step_that_does_not_end() {
   let (started, running) = mpsc::channel();
   let work: Work = Box::new(move || {
     started.send(()).unwrap();
-    held.recv().ok();
+    match held.recv() {
+      | Ok(()) | Err(_) => {},
+    }
   });
   let wheel = Arc::new(ScriptedTick::new(None).then(TickOutcome::Advanced, Some(work)));
   let driver = Arc::new(RevolverSchedulerDriver::start(wheel));
@@ -164,7 +166,9 @@ fn close_gives_up_on_a_step_that_does_not_end() {
   let closing = Arc::clone(&driver);
   thread::spawn(move || {
     closing.close();
-    closed.send(()).ok();
+    match closed.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
   });
   let in_time = done.recv_timeout(dilated(Duration::from_secs(8))).is_ok();
   release.send(()).unwrap();
@@ -179,7 +183,9 @@ fn drop_gives_up_on_a_step_that_does_not_end() {
   let (started, running) = mpsc::channel();
   let work: Work = Box::new(move || {
     started.send(()).unwrap();
-    held.recv().ok();
+    match held.recv() {
+      | Ok(()) | Err(_) => {},
+    }
   });
   let wheel = Arc::new(ScriptedTick::new(None).then(TickOutcome::Advanced, Some(work)));
   let driver = RevolverSchedulerDriver::start(wheel);
@@ -188,7 +194,9 @@ fn drop_gives_up_on_a_step_that_does_not_end() {
   let (dropped, done) = mpsc::channel();
   thread::spawn(move || {
     drop(driver);
-    dropped.send(()).ok();
+    match dropped.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
   });
   let in_time = done.recv_timeout(dilated(Duration::from_secs(8))).is_ok();
   release.send(()).unwrap();
@@ -249,7 +257,9 @@ fn panicking_close_in_exit_guard_still_wakes_shutdown_promptly() {
   let closing = Arc::clone(&driver);
   thread::spawn(move || {
     closing.close();
-    done_tx.send(()).ok();
+    match done_tx.send(()) {
+      | Ok(()) | Err(_) => {},
+    }
   });
 
   caller_close_rx.recv_timeout(dilated(Duration::from_secs(2))).expect("caller enters driver.close");
