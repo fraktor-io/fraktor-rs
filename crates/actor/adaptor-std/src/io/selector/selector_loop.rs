@@ -110,6 +110,20 @@ impl SelectorLoop {
     for (key, ready) in waited.iter().zip(found) {
       self.tell(*key, ready);
     }
+    if cfg!(windows) {
+      self.look_at_connects();
+    }
+  }
+
+  /// Tells of the connects that have ended although the wait did not say so. `WSAPoll` hides a connect that
+  /// failed before Windows 10 version 2004. A connect that goes on is not told of, because the receiver asks
+  /// only a few times.
+  fn look_at_connects(&mut self) {
+    let look = |(key, registration): (&ChannelKey, &mut Registration)| end_of_connect(*key, registration);
+    let ended: Vec<_> = self.registrations.iter_mut().filter_map(look).collect();
+    for event in ended {
+      self.post(event);
+    }
   }
 
   fn tell(&mut self, key: ChannelKey, ready: Readiness) {
@@ -184,38 +198,18 @@ impl SelectorLoop {
     }
   }
 
+  /// Tells how the connect of a socket goes on, or that it still does.
   fn finish_connect(&mut self, key: ChannelKey) {
     let Some(registration) = self.registrations.get_mut(&key) else {
       return;
     };
-    let Some(mut connecting) = registration.connecting.take() else {
-      return;
-    };
-    let Some(op) = connecting.op.take() else {
-      registration.connecting = Some(connecting);
-      return;
-    };
-    // The arms use the socket again, so the lock ends here.
-    let connected = retried(registration.socket.lock().as_ref(), IoPhase::Connect, is_connected);
-    let event = match connected {
-      | Ok(false) => {
-        registration.connecting = Some(connecting);
-        IoEvent::ConnectPending { key, op }
-      },
-      | Ok(true) => {
-        let remote = connecting.remote;
-        let ready = retried(registration.socket.lock().as_ref(), IoPhase::Configure, |socket| {
-          tcp::complete_connect(socket, &connecting.options)?;
-          local_address(socket)
-        });
-        match ready {
-          | Ok(local) => IoEvent::Connected { key, op, remote, local },
-          | Err(error) => IoEvent::ConnectFailed { key, op, error },
-        }
-      },
-      | Err(error) => IoEvent::ConnectFailed { key, op, error },
-    };
-    self.post(event);
+    let event = end_of_connect(key, registration).or_else(|| {
+      let op = registration.connecting.as_mut()?.op.take()?;
+      Some(IoEvent::ConnectPending { key, op })
+    });
+    if let Some(event) = event {
+      self.post(event);
+    }
   }
 
   fn accept(&mut self, key: ChannelKey, op: OperationId, mode: AcceptMode) {
@@ -290,6 +284,26 @@ impl Drop for SelectorLoop {
 /// for panics has reported the failure then.
 fn guarded(task: impl FnOnce()) {
   drop(catch_unwind(AssertUnwindSafe(task)));
+}
+
+/// How the connect of a socket has ended, or `None` while it goes on.
+fn end_of_connect(key: ChannelKey, registration: &mut Registration) -> Option<IoEvent> {
+  let op = registration.connecting.as_ref()?.op?;
+  let connected = retried(registration.socket.lock().as_ref(), IoPhase::Connect, is_connected);
+  if matches!(connected, Ok(false)) {
+    return None;
+  }
+  let Connecting { remote, options, .. } = registration.connecting.take()?;
+  let ready = connected.and_then(|_| {
+    retried(registration.socket.lock().as_ref(), IoPhase::Configure, |socket| {
+      tcp::complete_connect(socket, &options)?;
+      local_address(socket)
+    })
+  });
+  Some(match ready {
+    | Ok(local) => IoEvent::Connected { key, op, remote, local },
+    | Err(error) => IoEvent::ConnectFailed { key, op, error },
+  })
 }
 
 fn not_connecting() -> IoError {

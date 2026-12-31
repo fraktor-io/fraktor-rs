@@ -16,8 +16,9 @@
 
 //! The sockets of the operating system behind the I/O extensions.
 //!
-//! Each selector has one thread, which waits with `poll`, or with `WSAPoll` on Windows. The connect of a TCP
-//! socket that fails is noticed from Windows 10 version 2004 on, because `WSAPoll` hid it before.
+//! Each selector has one thread, which waits with `poll`, or with `WSAPoll` on Windows. Before
+//! Windows 10 version 2004 `WSAPoll` hides a connect that fails. The thread looks at each connect itself there, at
+//! least every 10 seconds.
 
 mod selector;
 mod sys;
