@@ -28,12 +28,13 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef,
   actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler},
 };
+use fraktor_actor_typed_domain::timer::{TimerGeneration, TimerInterceptDecision};
 use spin::Mutex;
 
 use crate::{
   internal::timer::{
     actor::{ActorTimer, ActorTimersHandle},
-    ErasedTimerPayload, TimerGeneration, TimerInterceptDecision, TimerMsg, TimerSchedulerImpl,
+    ErasedTimerPayload, TimerMsg, TimerSchedulerImpl,
   },
   logging::{ActorLogger, LogLevel},
   timer::TimerKey,

@@ -3316,6 +3316,7 @@ pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-rout
 pub enum fraktor_actor_typed_domain::routing::HashRingUpdate	typed-pool-router
 pub enum fraktor_actor_typed_domain::supervision::ChildFailureDecision	typed-child-failure-decision
 pub enum fraktor_actor_typed_domain::supervision::SupervisorDecision	typed-supervisor-decision
+pub enum fraktor_actor_typed_domain::timer::TimerInterceptDecision	typed-timer-intercept-decision
 pub enum fraktor_actor_typed_kernel::behavior::PartialReceive<T: 'static>	data-value
 pub enum fraktor_actor_typed_kernel::behavior::Signal	gap-typed-runtime
 pub enum fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError	data-value
@@ -5814,6 +5815,9 @@ pub fn fraktor_actor_typed_domain::supervision::SupervisorDecision::decide_resta
 pub fn fraktor_actor_typed_domain::supervision::SupervisorDecision::decide_restart_on_start(is_backoff: bool, max_restarts: Option<u32>, count: u32, deadline_has_time_left: bool) -> Self	typed-supervisor-decision
 pub fn fraktor_actor_typed_domain::supervision::SupervisorDecision::select_backoff_log_level(error_count: u32, critical_after: u32, normal: u8, critical: u8) -> u8	typed-supervisor-decision
 pub fn fraktor_actor_typed_domain::supervision::SupervisorDecision::update_restart_count(is_backoff: bool, count: u32, deadline_has_time_left: bool) -> u32	typed-supervisor-decision
+pub fn fraktor_actor_typed_domain::timer::TimerGeneration::allocate(self) -> Option<(u64, Self)>	typed-timer-generation
+pub fn fraktor_actor_typed_domain::timer::TimerGeneration::initial() -> Self	typed-timer-generation
+pub fn fraktor_actor_typed_domain::timer::TimerInterceptDecision::decide(expected_owner: usize, msg_owner: usize, active_generation: u64, msg_generation: u64, repeat: bool) -> Self	typed-timer-intercept-decision
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::narrow<U: 'static>(&self) -> ActorRef<U> where T: From<U>	typed-event-stream
@@ -10999,6 +11003,11 @@ pub fraktor_actor_typed_domain::supervision::SupervisorDecision::FailStopped	typ
 pub fraktor_actor_typed_domain::supervision::SupervisorDecision::PrepareRestart	typed-supervisor-decision
 pub fraktor_actor_typed_domain::supervision::SupervisorDecision::Propagate	typed-supervisor-decision
 pub fraktor_actor_typed_domain::supervision::SupervisorDecision::SignalPreRestartAndPrepare	typed-supervisor-decision
+pub fraktor_actor_typed_domain::timer::TimerInterceptDecision::DeliverAndKeep	typed-timer-intercept-decision
+pub fraktor_actor_typed_domain::timer::TimerInterceptDecision::DeliverAndRemove	typed-timer-intercept-decision
+pub fraktor_actor_typed_domain::timer::TimerInterceptDecision::DropOldGeneration { expected: u64 }	typed-timer-intercept-decision
+pub fraktor_actor_typed_domain::timer::TimerInterceptDecision::DropOldInstance	typed-timer-intercept-decision
+pub fraktor_actor_typed_domain::timer::TimerInterceptDecision::DropRemoved	typed-timer-intercept-decision
 pub fraktor_actor_typed_kernel::behavior::PartialReceive::Handled(Behavior<T>)	data-value
 pub fraktor_actor_typed_kernel::behavior::PartialReceive::Unhandled(T)	data-value
 pub fraktor_actor_typed_kernel::behavior::Signal::ChildFailed(ChildFailed)	gap-typed-runtime
@@ -13340,6 +13349,7 @@ pub mod fraktor_actor_typed_domain::props	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_actor_typed_domain::supervision	namespace
+pub mod fraktor_actor_typed_domain::timer	namespace
 pub mod fraktor_actor_typed_kernel::actor_ref	namespace
 pub mod fraktor_actor_typed_kernel::actor_system	namespace
 pub mod fraktor_actor_typed_kernel::adapter	namespace
@@ -14186,6 +14196,7 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_actor_typed_domain::timer::TimerGeneration	typed-timer-generation
 pub struct fraktor_actor_typed_kernel::actor_ref::ActorRef<T>	gap-typed-runtime
 pub struct fraktor_actor_typed_kernel::actor_ref::ActorRefResolver	typed-actor-ref-resolver
 pub struct fraktor_actor_typed_kernel::actor_system::ActorSystem<T: 'static>	gap-typed-runtime

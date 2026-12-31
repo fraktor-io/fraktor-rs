@@ -1,11 +1,28 @@
 {
-  "group": "product",
-  "rust_paths": [],
+  "rust_paths": [
+    "crates/actor-typed/domain/src/timer/generation.rs",
+    "crates/actor-typed/domain/src/timer/intercept_decision.rs"
+  ],
   "src_dir": "product",
   "lean_paths": [
     "tools/lean/product/TimerIntercept.lean",
     "tools/lean/product/TimerIntercept/*"
   ],
   "axioms_file": "product/TimerIntercept/Axioms.lean",
-  "extract": null
+  "extract": {
+    "crate_dir": "crates/actor-typed/domain",
+    "start_from": "crate::timer::generation::TimerGeneration::initial,crate::timer::generation::TimerGeneration::allocate,crate::timer::intercept_decision::TimerInterceptDecision::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "TimerIntercept.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "TimerIntercept.lean",
+        "committed": "tools/lean/product/TimerIntercept/Generated.lean"
+      }
+    ]
+  }
 }

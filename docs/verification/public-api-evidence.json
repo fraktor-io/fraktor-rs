@@ -9971,6 +9971,22 @@
     ],
     "scope": "\u89aa\u3068\u5b50\u306e\u30b3\u30f3\u30c6\u30ad\u30b9\u30c8\u304b\u3089\u7cfb\u306e\u30a2\u30c9\u30ec\u30b9\u3001\u8a2d\u5b9a\u3001\u7d42\u4e86\u72b6\u614b\u3092\u8aad\u307f\u3001\u7d42\u4e86\u304c\u59cb\u307e\u3063\u3066\u3082\u7cfb\u306e\u30a2\u30c9\u30ec\u30b9\u3068\u8a2d\u5b9a\u3092\u4fdd\u3064\u3002"
   },
+  "typed-timer-generation": {
+    "lean": [
+      "tools/lean/product/TimerIntercept/Proofs.lean#generation_allocate_spec",
+      "tools/lean/product/TimerIntercept/Proofs.lean#reached_allocates_positive",
+      "tools/lean/product/TimerIntercept/Proofs.lean#reached_refuses_only_at_the_end"
+    ],
+    "scope": "Counted from the initial value, each start takes the next number from 1 on, never 0, and is refused instead of wrapping round at u64::MAX."
+  },
+  "typed-timer-intercept-decision": {
+    "lean": [
+      "tools/lean/product/TimerIntercept/Proofs.lean#decide_matches_spec",
+      "tools/lean/product/TimerIntercept/Proofs.lean#decide_never_delivers_stale",
+      "tools/lean/product/TimerIntercept/Proofs.lean#replaced_generation_is_dropped"
+    ],
+    "scope": "For every owner, generation, and mode, a TimerMsg is handed over or discarded as TimerSchedulerImpl.interceptTimerMsg does, and the message of a timer that started again is discarded."
+  },
   "typed-transform-messages": {
     "mbt": [
       "typed-behavior-interceptor"
