@@ -1,0 +1,18 @@
+{
+  "issue": 3909,
+  "behavior": "A publisher, a materializer and an island let go of the values of the user that they hold one by one. When the destructor of one panics, every other value is still released, every subscriber still gets its last signal, the owner still takes its last step, and no two panics meet, which would abort the process (SubscriberManagement.scala:205-230, FanoutPublisherBridgeStage.scala:123-158,223-245, ActorGraphInterpreter.scala:1063-1081)",
+  "spec": "crates/stream/kernel/specs/interface/user_value_release_contract.qnt",
+  "module": "user_value_release_contract",
+  "run": "aShutdownReleasesEveryRegisteredSubscriberTest",
+  "replay": "stream-user-value-release",
+  "evidence": {
+    "operation": "End a fanout publisher by a shutdown and by the completion of its source, before and after the island has taken its subscribers, shut a materializer down that keeps three publishers, and stop an island with three events that wait, where all, one or none of the three values panic in their destructors",
+    "observation": "Every value is released, every subscriber got its last signal, the materializer keeps neither the boundary nor the island, and no destructor panics while another panic unwinds",
+    "pending": {
+      "quint": "Locally, quint test passes the 8 runs, and the invariant holds in 3,000 random walks of 7 steps; no CI run is recorded yet",
+      "reach": "Locally, user_value_release_follows_the_cached_runs passes at time factors 1 and 3; the live replay is left to CI, and no CI run is recorded yet",
+      "rust": "Locally, user_value_release_rejects_the_cached_mutants names the step, the field and both values for the five mutants; the live test is left to CI, and no CI run is recorded yet",
+      "before_fix": "Locally, on the code before the fix, aShutdownReleasesEveryRegisteredSubscriberTest leaves the model at step 1 TearDown.met with 2 in place of 0, the code follows the mutant BugAPanicKeepsTheLastStep to its end, and 15 of the 16 child processes of user_value_release_test end with SIGABRT and one with exit status 101; no CI run is recorded"
+    }
+  }
+}
