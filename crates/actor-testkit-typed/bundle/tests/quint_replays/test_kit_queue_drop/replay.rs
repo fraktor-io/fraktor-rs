@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `crates/actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt` on real test
-//! kits whose values all panic as they are dropped (#3964).
+//! kits whose values all panic as they are dropped (#3964). The test kits live in a child process.
 
 use std::{cell::RefCell, collections::BTreeSet, io, rc::Rc, time::Duration};
 
@@ -25,44 +25,113 @@ use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
 };
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::de::DeserializeOwned;
 
-use super::stage::{Kind, Manner, Stage, Taken};
+use super::{
+  stage::{Call, Command, Kind, Manner, Slot},
+  stage_process::{is_child, serve, Seen, StageProcess},
+};
 use crate::walks::{Recorder, Walks, SEED};
 
 const SPEC: &str = "../../actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt";
 /// So many that the walks ask every owner for every call.
-const SAMPLES: usize = 150;
+const SAMPLES: usize = 500;
 const MUTANT_SAMPLES: usize = 40;
-const STEPS: usize = 8;
+const STEPS: usize = 10;
 
 /// What each owner is asked for in the walks.
-const CALLS: [(Kind, &[&str]); 4] = [
-  (Kind::Probe, &["AfterItsSystem", "AsTheTestFails", "BeforeItsSystem", "TakesAll", "TakesOne", "arrive", "receive"]),
-  (Kind::Inbox, &["AsTheTestFails", "BeforeItsSystem", "TakesAll", "TakesOne", "arrive", "receive"]),
-  (Kind::Kit, &["AfterItsSystem", "AsTheTestFails", "BeforeItsSystem", "TakesAll", "TakesOne", "arrive", "receive"]),
-  (Kind::Scheduler, &["AsTheTestFails", "BeforeItsSystem", "TakesOne", "arrive", "runDue"]),
+const CALLS: [(Kind, &[&str]); 7] = [
+  (
+    Kind::Probe,
+    &[
+      "arrive",
+      "receive",
+      "ExpectNothing",
+      "ExpectOther",
+      "ReceiveTooMany",
+      "FishInVain",
+      "FishIgnoresAll",
+      "FishRefused",
+      "FisherPanics",
+      "TellOtherType",
+      "BlockTooQuick",
+      "BlockTooSlow",
+      "BeforeItsSystem",
+      "AfterItsSystem",
+      "AfterItsActor",
+      "AsTheTestFails",
+    ],
+  ),
+  (Kind::Inbox, &["arrive", "receive", "ExpectOther", "ReceiveOtherType", "BeforeItsSystem", "AsTheTestFails"]),
+  (
+    Kind::Kit,
+    &[
+      "arrive",
+      "receive",
+      "glance",
+      "Filter",
+      "Pilot",
+      "endPilot",
+      "ExpectNothing",
+      "ReceiveTooMany",
+      "PickFails",
+      "ExpectAllOf",
+      "ExpectAllClassOf",
+      "BlockTooQuick",
+      "BlockTooSlow",
+      "InterceptTooMany",
+      "FilterEventsTooMany",
+      "BeforeItsSystem",
+      "AfterItsSystem",
+      "AsTheTestFails",
+    ],
+  ),
+  (
+    Kind::Scheduler,
+    &[
+      "arrive",
+      "runDue",
+      "cancel",
+      "CallbackFails",
+      "RepeatFails",
+      "RefuseLateStart",
+      "RefuseZeroInterval",
+      "BeforeItsSystem",
+      "AsTheTestFails",
+    ],
+  ),
+  (Kind::Reply, &["arrive", "receive", "ExpectNothing", "ExpectOther", "BeforeItsSystem", "AsTheTestFails"]),
+  (
+    Kind::Logging,
+    &["Custom", "ExpectTooFewEvents", "ExpectTooManyEvents", "BeforeItsSystem", "AfterItsSystem", "AsTheTestFails"],
+  ),
+  (
+    Kind::Machine,
+    &["SetState", "StartSingleTimer", "StartDelayTimer", "StartRateTimer", "BeforeItsSystem", "AsTheTestFails"],
+  ),
 ];
 
 /// Each mutant, with the fields that differ after it.
-const MUTANTS: [(&str, &[&str]); 6] = [
+const MUTANTS: [(&str, &[&str]); 18] = [
   ("SecondPanicAborts", &["othersRun"]),
   ("PanicAbortsTheFailure", &["othersRun"]),
   ("PanicLeavesTheRest", &["dropped"]),
   ("PanicHidesTheFailure", &["shown"]),
   ("ValuesGoTwice", &["dropped"]),
   ("ReceiveDropsTheValues", &["dropped", "handed"]),
+  ("ReplacedFunctionStays", &["dropped"]),
+  ("EndedPilotStays", &["dropped"]),
+  ("LastMessageStays", &["dropped"]),
+  ("CancelledCallbackStays", &["dropped"]),
+  ("CollectedValuesAbort", &["othersRun"]),
+  ("ReplyAborts", &["othersRun"]),
+  ("OtherTypeAborts", &["othersRun"]),
+  ("BlockResultAborts", &["othersRun"]),
+  ("InterceptedResultAborts", &["othersRun"]),
+  ("LoggedResultAborts", &["othersRun"]),
+  ("CallbackAborts", &["othersRun"]),
+  ("StoppedMachineAborts", &["othersRun"]),
 ];
-
-/// What the test has seen so far. The fields have the names of the model.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Seen {
-  handed: usize,
-  dropped: usize,
-  shown: usize,
-  others_run: bool,
-}
 
 /// Another test of the process, which goes on whatever the owner does.
 struct OtherTest {
@@ -90,8 +159,8 @@ impl OtherTest {
 type Played = Rc<RefCell<BTreeSet<String>>>;
 
 struct TestKits {
-  stage: Option<(Kind, Stage)>,
-  other: OtherTest,
+  kind: Option<Kind>,
+  stage: StageProcess,
   played: Played,
 }
 
@@ -102,21 +171,27 @@ fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Result<T> {
 }
 
 impl TestKits {
-  /// The stage, once the walk has opened an owner.
-  fn play(&mut self, call: &str) -> Result<&mut Stage> {
-    let (kind, stage) = self.stage.as_mut().ok_or_else(|| io::Error::other("a walk opens an owner first"))?;
-    self.played.borrow_mut().insert(format!("{kind:?} {call}"));
-    Ok(stage)
+  fn new(played: Played) -> Self {
+    Self { kind: None, stage: StageProcess::new(HOST), played }
   }
 
-  fn fail(&mut self, taken: Taken) -> Result {
-    self.play(&format!("{taken:?}"))?.fail(taken);
-    Ok(())
+  fn open(&mut self, kind: Kind) -> Result {
+    self.kind = Some(kind);
+    self.stage.perform(Command::Open(kind))
+  }
+
+  fn play(&mut self, call: &str, command: Command) -> Result {
+    let kind = self.kind.ok_or_else(|| io::Error::other("a walk opens an owner first"))?;
+    self.played.borrow_mut().insert(format!("{kind:?} {call}"));
+    self.stage.perform(command)
+  }
+
+  fn fail(&mut self, call: Call) -> Result {
+    self.play(&format!("{call:?}"), Command::Fail(call))
   }
 
   fn close(&mut self, manner: Manner) -> Result {
-    self.play(&format!("{manner:?}"))?.close(manner);
-    Ok(())
+    self.play(&format!("{manner:?}"), Command::Close(manner))
   }
 }
 
@@ -130,24 +205,34 @@ impl ReplayDriver for TestKits {
   fn step(&mut self, step: &dyn StepView) -> Result {
     let action = step.action_taken();
     match action {
-      | "init" => self.stage = None,
-      | "open" => {
-        let kind = pick(step, "owner")?;
-        self.stage = Some((kind, Stage::open(kind)));
+      | "init" => self.stage.perform(Command::Clear),
+      | "open" | "openLarge" => self.open(pick(step, "owner")?),
+      | "arrive" => self.play(action, Command::Arrive),
+      | "receive" | "mutantReceiveDropsTheValues" => self.play("receive", Command::Receive),
+      | "glance" => self.play(action, Command::Glance),
+      | "install" | "mutantReplacedFunctionStays" => {
+        let slot: Slot = pick(step, "slot")?;
+        self.play(&format!("{slot:?}"), Command::Install(slot))
       },
-      | "arrive" => self.play(action)?.put(),
-      | "receive" | "mutantReceiveDropsTheValues" => self.play("receive")?.receive(),
-      | "runDue" => self.play(action)?.run_due(),
-      | "failCall" => self.fail(pick(step, "taken")?)?,
-      | "mutantPanicLeavesTheRest" => self.fail(Taken::TakesAll)?,
-      | "mutantPanicHidesTheFailure" => self.fail(Taken::TakesOne)?,
-      | "close" => self.close(pick(step, "manner")?)?,
-      | "mutantSecondPanicAborts" | "mutantValuesGoTwice" => self.close(Manner::BeforeItsSystem)?,
-      | "mutantPanicAbortsTheFailure" => self.close(Manner::AsTheTestFails)?,
-      | "rest" => {},
-      | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
+      | "endPilot" | "mutantEndedPilotStays" => self.play("endPilot", Command::EndPilot),
+      | "runDue" => self.play(action, Command::RunDue),
+      | "cancel" | "mutantCancelledCallbackStays" => self.play("cancel", Command::Cancel),
+      | "mutantPanicLeavesTheRest" | "mutantLastMessageStays" => self.fail(Call::ReceiveTooMany),
+      | "failCall"
+      | "mutantPanicHidesTheFailure"
+      | "mutantCollectedValuesAbort"
+      | "mutantReplyAborts"
+      | "mutantOtherTypeAborts"
+      | "mutantBlockResultAborts"
+      | "mutantInterceptedResultAborts"
+      | "mutantLoggedResultAborts"
+      | "mutantCallbackAborts"
+      | "mutantStoppedMachineAborts" => self.fail(pick(step, "call")?),
+      | "close" => self.close(pick(step, "manner")?),
+      | "mutantSecondPanicAborts" | "mutantValuesGoTwice" => self.close(Manner::BeforeItsSystem),
+      | "mutantPanicAbortsTheFailure" => self.close(Manner::AsTheTestFails),
+      | other => Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     }
-    Ok(())
   }
 
   fn observe_state(&self) -> Result<Self::State> {
@@ -169,17 +254,14 @@ impl Driver for TestKits {
 
 impl State<TestKits> for Seen {
   fn from_driver(driver: &TestKits) -> Result<Self> {
-    let (handed, dropped, shown) =
-      driver.stage.as_ref().map_or((0, 0, 0), |(_, stage)| (stage.handed, stage.dropped(), stage.shown));
-    Ok(Self { handed, dropped, shown, others_run: driver.other.runs() })
+    Ok(driver.stage.seen)
   }
 }
 
 /// Replays the walks of the action `step` of the spec.
 fn replay(mode: ReplayMode, step: &str, samples: usize) -> (Walks, BTreeSet<String>) {
   let played = Played::default();
-  let (recorder, walks) =
-    Recorder::over(TestKits { stage: None, other: OtherTest::start(), played: Rc::clone(&played) });
+  let (recorder, walks) = Recorder::over(TestKits::new(Rc::clone(&played)));
   let config = Config {
     test_name: format!("test_kit_queue_drop {step}"),
     gen_config: RunConfig {
@@ -240,4 +322,25 @@ fn the_test_kits_follow_the_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn the_test_kits_reject_each_mutant() {
   assert_rejects_each_mutant(from_env());
+}
+
+/// The test that a child process of this binary runs to be the stage.
+const HOST: &str = "test_kit_queue_drop::replay::the_replay_outlives_a_stage_that_aborts";
+
+#[test]
+fn the_replay_outlives_a_stage_that_aborts() -> Result {
+  if is_child() {
+    let other = OtherTest::start();
+    serve(|| other.runs());
+    return Ok(());
+  }
+  let mut stage = StageProcess::new(HOST);
+  let begin = [Command::Clear, Command::Open(Kind::Probe), Command::Arrive, Command::Fail(Call::ReceiveTooMany)];
+  begin.into_iter().try_for_each(|command| stage.perform(command))?;
+  assert_eq!(stage.seen, Seen { handed: 0, dropped: 1, shown: 1, others_run: true });
+  [Command::Abort, Command::Arrive].into_iter().try_for_each(|command| stage.perform(command))?;
+  assert_eq!(stage.seen, Seen { handed: 0, dropped: 1, shown: 1, others_run: false }, "the last look at the kits");
+  [Command::Clear, Command::Open(Kind::Kit)].into_iter().try_for_each(|command| stage.perform(command))?;
+  assert_eq!(stage.seen, Seen { others_run: true, ..Seen::default() }, "the next walk has a new stage");
+  Ok(())
 }

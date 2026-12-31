@@ -1,18 +1,18 @@
 {
   "issue": 3964,
-  "behavior": "A typed test probe, a test inbox, a Classic test kit and a manual scheduler drop the values of the user that they still hold one by one, when they end and when one of their calls fails. Values that panic as they are dropped do not end the test process, and a test that fails shows its own message.",
+  "behavior": "A test kit drops the values of the user that it has in hand one by one: when it ends, when the test gives it another function, and when one of its calls fails. This holds for a typed test probe, a test inbox, a reply inbox, a logging test kit, a Classic test kit with its filter, auto-pilot and last message, a manual scheduler, and the handle of a stopped TestFsmRef. Values that panic as they are dropped do not end the test process, and a test that fails shows its own message.",
   "spec": "crates/actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt",
   "module": "test_kit_queue_drop_boundary",
   "run": "probeReceivesTooFewTest",
   "replay": "test-kit-queue-drop",
   "evidence": {
-    "operation": "The test opens a real TestProbe, BehaviorTestKit inbox, Classic TestProbe or ManualScheduler and gives it up to three values that all panic as they are dropped. It receives them, lets callbacks come due, fails a call that has taken one value or all of them, and lets the owner go before its system, after it, or while the test unwinds",
-    "observation": "Every value is dropped once, the test receives what a call hands over, each failure shows the message of its own call, and another test kit of the process goes on. The walks ask every owner for every call. The six broken models differ at their own action and field",
+    "operation": "The replay keeps the real test kits in a child process. A walk opens a TestProbe, a BehaviorTestKit inbox, a ReplyInbox, a LoggingTestKit, a FraktorSpec with a Classic TestProbe, a ManualScheduler or a stopped TestFsmRef, and gives it values that all panic as they are dropped. The test receives them, lets callbacks come due or cancels them, replaces the filter, the auto-pilot or the custom function, and fails one of 26 calls, among them within, EventFilter::intercept, filter_events, LoggingTestKit::expect, set_state, the timer starters and a message of another type. The owner goes before its system, after it, after its actor, or while the test unwinds",
+    "observation": "Every value is dropped once, the test receives what a call hands over, each failure shows the message of its own call, and another test kit of the process goes on. The walks ask every owner for every call. The 18 broken models differ at their own action and fields, and a kit that ends its process differs in othersRun",
     "pending": {
-      "quint": "Locally, quint test passes all 12 runs and the invariant holds in 5,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
-      "reach": "Locally, the_test_kits_follow_the_cached_walks passes at time factors 1 and 3 on the 150 registered walks. The URL of the CI job of the live replay is filled in after the merge.",
+      "quint": "Locally, quint test passes all 34 runs and the invariant holds in 5,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, the_test_kits_follow_the_cached_walks passes at time factors 1 and 3 on the 500 registered walks. The URL of the CI job of the live replay is filled in after the merge.",
       "rust": "Locally, the_test_kits_reject_each_cached_mutant names the action and the fields of each broken model. The URL of the CI job of the live replay is filled in after the merge.",
-      "before_fix": "Locally, on the code before the fix, 34 of the 35 child processes of test_kit_queue_drop::child_process_test end with SIGABRT, `panic in a destructor during cleanup`, and so does the replay. The 35th checks the unchanged return of receive_all. The URL of a CI job is not available for that state."
+      "before_fix": "Locally, on the code before the fix, 34 of the 35 child processes of test_kit_queue_drop::child_process_test end with SIGABRT, `panic in a destructor during cleanup`, and the replay names a divergence for each of the 26 calls, for replaced and ended functions, and for the end of a kit that holds values. The 35th checks the unchanged return of receive_all. The URL of a CI job is not available for that state."
     }
   }
 }
