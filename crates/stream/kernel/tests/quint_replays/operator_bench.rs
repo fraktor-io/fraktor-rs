@@ -36,6 +36,7 @@ use fraktor_testkit_itf::replay::StepView;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+  log_records::{LogRecords, Record},
   port_user::{Act, PortUser},
   resting_system::RestingSystem,
 };
@@ -100,6 +101,7 @@ impl CallbackFailed {
 pub(crate) struct OperatorBench {
   system: RestingSystem,
   threads: bool,
+  logs: LogRecords,
   sender: PortUser,
   receiver: PortUser,
   sender_end: Option<Sender>,
@@ -110,7 +112,8 @@ pub(crate) struct OperatorBench {
 impl OperatorBench {
   /// Starts a stream whose operator is `operator`, under `strategy`.
   pub(crate) fn start(threads: bool, strategy: Strategy, operator: Flow<u32, u32, NotUsed>) -> Self {
-    let system = if threads { RestingSystem::on_threads() } else { RestingSystem::on_this_thread() };
+    let mut system = if threads { RestingSystem::on_threads() } else { RestingSystem::on_this_thread() };
+    let logs = system.log_records();
     let (sender, receiver) = (PortUser::default(), PortUser::default());
     let decider = match strategy {
       | Strategy::Stop => SupervisionDecider::stopping(),
@@ -133,7 +136,7 @@ impl OperatorBench {
       .to(sink)
       .run(&system.materializer)
       .expect("a running stream");
-    let mut bench = Self { system, threads, sender, receiver, sender_end: None, asks: 0, got };
+    let mut bench = Self { system, threads, logs, sender, receiver, sender_end: None, asks: 0, got };
     bench.system.rest();
     bench
   }
@@ -178,6 +181,16 @@ impl OperatorBench {
   pub(crate) fn sender(&self) -> Sender {
     let cancelled = self.sender.sight().output_end.is_some();
     self.sender_end.unwrap_or(if cancelled { Sender::Cancelled } else { Sender::Sending })
+  }
+
+  /// The error with which the sender was cancelled.
+  pub(crate) fn cancel_cause(&self) -> Option<StreamError> {
+    self.sender.sight().cancel_cause.clone()
+  }
+
+  /// What was logged since the stream was started.
+  pub(crate) fn logs(&self) -> Vec<Record> {
+    self.logs.all()
   }
 
   /// How the stream ended for the receiver, unless it goes on.

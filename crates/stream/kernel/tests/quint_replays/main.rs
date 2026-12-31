@@ -111,6 +111,7 @@ mod stage_timer_cadence_mbt_test;
 mod stage_timer_tasks_test;
 mod started_supervisor;
 mod stateful_map_concat_mbt_test;
+mod stateful_map_mbt_test;
 mod step_executor;
 mod stream_lock_cell_mbt_test;
 mod stream_snapshot_collection_mbt_test;

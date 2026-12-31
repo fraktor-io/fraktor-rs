@@ -36,6 +36,8 @@ pub(crate) struct Signals<T> {
   pub(crate) values: Vec<T>,
   pub(crate) completed: bool,
   pub(crate) error: Option<String>,
+  /// The error with which the input was cancelled.
+  pub(crate) cancel_cause: Option<String>,
 }
 
 struct Sink<T> {
@@ -66,10 +68,16 @@ impl<T: Send + 'static> InHandler for Sink<T> {
   }
 }
 
-struct Source;
+struct Source<T>(Arc<Mutex<Signals<T>>>);
 
-impl OutHandler for Source {
+impl<T: Send + 'static> OutHandler for Source<T> {
   fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    self.0.lock().unwrap().cancel_cause = cause.as_ref().map(ToString::to_string);
+    cx.cancel_stage(cause);
     Ok(())
   }
 }
@@ -83,9 +91,10 @@ pub(crate) struct Probe<I, O> {
 
 impl<I: Send + 'static, O: Send + 'static> Probe<I, O> {
   pub(crate) fn new(operator: &Flow<I, O, NotUsed>, auto_pull: bool) -> Self {
-    let signals = Arc::new(Mutex::new(Signals { values: vec![], completed: false, error: None }));
-    let seen = signals.clone();
-    let (mut graph, sink) = flow_between(operator, || Source, move || Sink { signals: seen.clone(), auto_pull });
+    let signals = Arc::new(Mutex::new(Signals { values: vec![], completed: false, error: None, cancel_cause: None }));
+    let (cancelled, seen) = (signals.clone(), signals.clone());
+    let (mut graph, sink) =
+      flow_between(operator, move || Source(cancelled.clone()), move || Sink { signals: seen.clone(), auto_pull });
     graph.init();
     graph.execute(100);
     Self { graph, sink, signals, input: PhantomData }
