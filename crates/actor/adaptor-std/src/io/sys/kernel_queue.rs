@@ -25,11 +25,15 @@ use std::time::Duration;
 use fraktor_actor_domain::io::Readiness;
 use fraktor_actor_port::io::ids::ChannelKey;
 use libc::{
-  c_int, kevent as Event, time_t, timespec, EVFILT_READ, EVFILT_WRITE, EV_ADD, EV_DELETE, EV_ONESHOT, EV_RECEIPT,
+  c_int, kevent as Event, time_t, timespec, EIO, EVFILT_READ, EVFILT_WRITE, EV_ADD, EV_DELETE, EV_ONESHOT, EV_RECEIPT,
 };
 use socket2::Socket;
 
 use crate::io::sys::wake::{take_wakes, wake_pair};
+
+#[cfg(test)]
+#[path = "kernel_queue_test.rs"]
+mod tests;
 
 /// How many events one call returns. A wait calls again until none is left.
 const BATCH: usize = 256;
@@ -85,10 +89,10 @@ impl SocketSet {
     }
     // SAFETY: the descriptor is new and open, and nobody else has it.
     let queue = unsafe { OwnedFd::from_raw_fd(queue) };
-    let mut added = [change(wakes.as_raw_fd(), EVFILT_READ, EV_ADD)];
-    apply(&queue, &mut added)?;
-    if added[0].data != 0 {
-      return Err(Error::from_raw_os_error(added[0].data as i32));
+    let receipts = apply(&queue, &[change(wakes.as_raw_fd(), EVFILT_READ, EV_ADD)])?;
+    let error = receipts.first().map_or(EIO, |receipt| receipt.data as i32);
+    if error != 0 {
+      return Err(Error::from_raw_os_error(error));
     }
     Ok((Self { queue, wakes, asked: BTreeMap::new(), changed: BTreeSet::new() }, waker))
   }
@@ -148,20 +152,25 @@ impl SocketSet {
   /// Tells the kernel what has changed. What it refuses for lack of memory is left for the next wait.
   fn hand_over(&mut self) -> Result<()> {
     let changed = self.changed.iter().filter_map(|changed| self.asked.get_key_value(changed));
-    let mut changes: Vec<_> = changed.flat_map(|(descriptor, asked)| asked.changes(*descriptor)).collect();
-    if !changes.is_empty() {
-      apply(&self.queue, &mut changes)?;
-    }
+    let changes: Vec<_> = changed.flat_map(|(descriptor, asked)| asked.changes(*descriptor)).collect();
+    let receipts = if changes.is_empty() { Vec::new() } else { apply(&self.queue, &changes)? };
+    self.note(&changes, &receipts);
+    Ok(())
+  }
+
+  /// Notes what the kernel has done with `changes`. Each of the `receipts` belongs to the change at its place, and
+  /// only its error is read, because `kqueue(2)` does not promise that it repeats the action. A change without a
+  /// receipt is left for the next wait too.
+  fn note(&mut self, changes: &[Event], receipts: &[Event]) {
     self.changed.clear();
-    for receipt in &changes {
-      let (descriptor, is_added) = (receipt.ident as RawFd, receipt.flags & EV_ADD != 0);
-      if is_added && receipt.data != 0 {
+    for (place, change) in changes.iter().enumerate() {
+      let (descriptor, is_added) = (change.ident as RawFd, change.flags & EV_ADD != 0);
+      if receipts.get(place).is_none_or(|receipt| is_added && receipt.data != 0) {
         self.changed.insert(descriptor);
       } else if let Some(asked) = self.asked.get_mut(&descriptor) {
-        *part(&mut asked.held, receipt.filter) = is_added;
+        *part(&mut asked.held, change.filter) = is_added;
       }
     }
-    Ok(())
   }
 }
 
@@ -177,18 +186,17 @@ const fn change(descriptor: RawFd, filter: i16, flags: u16) -> Event {
   Event { ident: descriptor as usize, filter, flags: flags | EV_RECEIPT, fflags: 0, data: 0, udata: null_mut() }
 }
 
-/// Makes `changes` and puts a receipt in the place of each, whose `data` tells why it failed.
-fn apply(queue: &OwnedFd, changes: &mut [Event]) -> Result<()> {
+/// Makes `changes`, and returns a receipt for each in the same order, whose `data` tells why it failed.
+fn apply(queue: &OwnedFd, changes: &[Event]) -> Result<Vec<Event>> {
   let count = c_int::try_from(changes.len()).map_err(Error::other)?;
-  let (list, at_once) = (changes.as_mut_ptr(), timespec { tv_sec: 0, tv_nsec: 0 });
-  // SAFETY: `list` is an exclusive slice of `count` initialized events, which the kernel may read and write in one
-  // call. It writes no more than one receipt for each of them.
-  let status = unsafe { libc::kevent(queue.as_raw_fd(), list, count, list, count, &raw const at_once) };
-  if status < 0 {
-    Err(Error::last_os_error())
-  } else {
-    Ok(())
-  }
+  let mut receipts = Vec::with_capacity(changes.len());
+  let (list, at_once) = (receipts.as_mut_ptr(), timespec { tv_sec: 0, tv_nsec: 0 });
+  // SAFETY: `changes` has `count` initialized events, and `receipts` has room for as many.
+  let written = unsafe { libc::kevent(queue.as_raw_fd(), changes.as_ptr(), count, list, count, &raw const at_once) };
+  let written = usize::try_from(written).map_err(|_| Error::last_os_error())?;
+  // SAFETY: the kernel has written the first `written` receipts, and `written` is at most `count`.
+  unsafe { receipts.set_len(written) };
+  Ok(receipts)
 }
 
 /// Waits for events no longer than `limit`, and puts as many as there is room for into `events`.
