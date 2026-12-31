@@ -59,6 +59,8 @@ const RUNS: &[(&str, usize)] = &[
   ("failedCloseOnCompletionTest", 5),
   ("cancellationClosesTheStateTest", 2),
   ("failedCloseOnCancellationTest", 4),
+  ("cancellationBehindACompletionClosesOnceTest", 6),
+  ("cancellationBehindAFailureClosesOnceTest", 3),
 ];
 
 /// Each defect of the spec with the first field in which the operator differs from it.
@@ -80,6 +82,7 @@ const MUTANTS: &[(&str, &str)] = &[
     "bugCloseFailsWithoutALogTest",
     r#"step 2 SenderCompletes.logs: expected [], got [{"tag":"StageError","value":{"tag":"OfClose"}}]"#,
   ),
+  ("bugLateCancelClosesAgainTest", "step 2 ReceiverLeaves.closed: expected 2, got 1"),
 ];
 
 /// Which call of `create` throws.
