@@ -18,7 +18,7 @@
 //! `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorLoggingSpec.scala`).
 
 use std::{
-  any::type_name,
+  any::{type_name, TypeId},
   collections::{BTreeMap, BTreeSet},
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -95,6 +95,24 @@ fn mdc(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
 
 fn test_cause() -> FailureCause {
   FailureCause::from(ActorError::from(TestError::new("böö")))
+}
+
+/// Mirrors `event.throwable == Option(cause)` (ActorLoggingSpec.scala:196).
+/// `TestException` is a case class (TestException.scala:21), so Pekko compares
+/// its class and its message.
+fn has_test_cause(event: &LoggingEvent) -> bool {
+  event.cause_name() == Some(type_name::<TestError>())
+    && event.cause_type_id() == Some(TypeId::of::<TestError>())
+    && event.cause_message() == Some("böö")
+}
+
+/// Mirrors `event.mdc.get(ActorMdc.SourceThreadKey).contains(event.threadName)`
+/// (ActorLoggingSpec.scala:396). The thread name of a Pekko event is always
+/// present, so an event without one does not match.
+fn has_source_thread(event: &LoggingEvent) -> bool {
+  event
+    .thread_name()
+    .is_some_and(|name| !name.is_empty() && event.mdc().get(SOURCE_THREAD_KEY).map(String::as_str) == Some(name))
 }
 
 #[test]
@@ -177,16 +195,13 @@ fn logging_in_an_actor_must_pass_markers_to_the_log() {
 fn logging_in_an_actor_must_pass_cause_with_warn() {
   let mut kit = debug_kit();
 
-  LoggingTestKit::custom(|event| event.cause_name() == Some(type_name::<TestError>())).with_occurrences(2).expect(
-    kit.system(),
-    || {
-      kit.spawn(Behaviors::setup::<(), _>(|ctx| {
-        ctx.log().warn_with_cause("whatever", test_cause());
-        ctx.log().log(LogLevel::Warn, "whatever", Some(test_cause()), Some("marker"));
-        Behaviors::stopped()
-      }));
-    },
-  );
+  LoggingTestKit::custom(has_test_cause).with_occurrences(2).expect(kit.system(), || {
+    kit.spawn(Behaviors::setup::<(), _>(|ctx| {
+      ctx.log().warn_with_cause("whatever", test_cause());
+      ctx.log().log(LogLevel::Warn, "whatever", Some(test_cause()), Some("marker"));
+      Behaviors::stopped()
+    }));
+  });
 
   kit.shutdown_test_kit();
 }
@@ -339,11 +354,13 @@ fn logging_with_mdc_for_a_typed_actor_must_include_the_source_thread_attribute_i
     Behaviors::empty()
   });
 
-  LoggingTestKit::info("with-source-thread")
-    .with_custom(|event| event.mdc().get(SOURCE_THREAD_KEY).map(String::as_str) == event.thread_name())
-    .expect(kit.system(), || {
-      kit.spawn(behavior);
-    });
+  let expected = LoggingTestKit::info("with-source-thread").with_custom(has_source_thread);
+  let without_thread = LoggingEvent::new(LogLevel::Info, "logger", "with-source-thread");
+  assert!(!expected.matches(&without_thread), "an event that names no thread must not match");
+
+  expected.expect(kit.system(), || {
+    kit.spawn(behavior);
+  });
 
   kit.shutdown_test_kit();
 }
