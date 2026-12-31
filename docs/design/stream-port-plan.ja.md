@@ -225,7 +225,7 @@ N2 は crate の中の DSL を2か所に分けるので、利用者向けのま�
 - 複数の下流と島の境目へ渡すので `Clone + Send + Sync` にする。`Arc` は島（スレッド）をまたぐ値なので、`Arc` の条件に合う。
 - 同じ実体かは `Arc::ptr_eq` で見る。原典の型ごとの例外（`StreamDetachedException`、`AbruptTerminationException` など）は、それぞれ `Error` を実装する型にして包む。
 - 利用者の失敗の型は `try_*` の `Err` の値をそのまま包む。
-- std で捕まえた panic の中身（`Box<dyn Any + Send>`）は `Sync` でも `Clone` でもないので、文字列の中身を読み出した `Error` の型に写して包む。panic の中身の実体そのものは下流へ渡らない。原典の試験で、投げた例外の実体を下流で見るケース（`expectError(ex)`）は、`try_*` の `Err` で移す。
+- std で捕まえた panic の中身（`Box<dyn Any + Send>`）は `Sync` でも `Clone` でもないので、文字列の中身を読み出した `Error` の型に写して包む。panic の中身の実体そのものは下流へ渡らない。ただし、中身が `StreamError` のときは `Clone + Send + Sync` なので、同じ実体を下流へ渡す（#3834）。原典の試験で、投げた例外の実体を下流で見るケース（`expectError(ex)`）は、`try_*` の `Err` で移す。
 
 ### 2.4 非同期の callback
 

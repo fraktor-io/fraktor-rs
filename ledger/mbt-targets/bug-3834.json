@@ -1,0 +1,18 @@
+{
+  "issue": 3834,
+  "behavior": "Whatever fails a flatMapConcat, the receiver gets the very error that was raised, also when the function of the user throws it (FlowConcatAllSpec.scala:88,115,132,156, Ops.scala:75-78)",
+  "spec": "crates/stream/kernel/specs/interface/flat_map_concat_contract.qnt",
+  "module": "flat_map_concat_contract",
+  "run": "failedFunctionFailsTheStreamTest",
+  "replay": "stream-flat-map-concat",
+  "evidence": {
+    "operation": "Run a stream with flat_map_concat, try_flat_map_concat, or flatten of Source, Flow, and PortOps, and raise a separate error in the main stream, in the function of the user, in an inner source, and in the materialization of one",
+    "observation": "The error that the receiver got is the instance that was raised at the place that the spec names, and what the ports show is the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 31 runs, and the invariant holds in 3,000 random walks of 14 steps; no CI run is recorded yet",
+      "reach": "Locally, the replay of the 14 runs passes from the cache and live, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, the replay stops at each of the 17 defects on the step and the field that it names, four substituted errors among them; no CI run is recorded yet",
+      "before_fix": "Locally, failedFunctionFailsTheStreamTest failed before the fix at step 2, MapFails.reason, with Substituted in place of OfFunction; no CI run is recorded"
+    }
+  }
+}

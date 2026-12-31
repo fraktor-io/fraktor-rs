@@ -17,7 +17,7 @@
 //! Replays `specs/interface/flat_map_concat_contract.qnt` across every public `flat_map_concat`,
 //! `try_flat_map_concat`, and `flatten` wrapper on `Source`, `Flow`, and `PortOps` (through `FlattenInput`).
 
-use std::sync::Arc;
+use std::{panic::panic_any, sync::Arc};
 
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, RunnableGraph, Sink, Source},
@@ -67,14 +67,31 @@ const MUTANTS: &[(&str, &str)] = &[
   ("bugFailedFunctionIsIgnoredTest", r#"step 2 MapFails.main: expected {"tag":"Open"}, got {"tag":"Cancelled"}"#),
   ("bugEmptySourceTakesThePlaceTest", "step 2 MainPushEmpty.mainAsked: expected false, got true"),
   ("bugRunsTheEmptySourceTest", "step 2 MainPushEmptyLast.atOnce: expected false, got true"),
+  (
+    "bugMainFailureIsSubstitutedTest",
+    r#"step 3 MainFail.reason: expected {"tag":"Substituted"}, got {"tag":"OfMain"}"#,
+  ),
+  (
+    "bugFunctionFailureIsSubstitutedTest",
+    r#"step 2 MapFails.reason: expected {"tag":"Substituted"}, got {"tag":"OfFunction"}"#,
+  ),
+  (
+    "bugSourceFailureIsSubstitutedTest",
+    r#"step 3 SubFail.reason: expected {"tag":"Substituted"}, got {"tag":"OfSource"}"#,
+  ),
+  (
+    "bugMaterializationFailureIsSubstitutedTest",
+    r#"step 2 MainPushBroken.reason: expected {"tag":"Substituted"}, got {"tag":"OfMaterialization"}"#,
+  ),
 ];
 
-fn infallible(create: Create) -> impl Fn(u32) -> Source<u32> + Send + Sync + 'static {
-  move |element| create(element).unwrap_or_else(|error| panic!("{error}"))
+/// A function that throws its error (`flatMapConcat(_ => throw testException)`, `FlowConcatAllSpec.scala:122`).
+fn throwing(create: Create) -> impl Fn(u32) -> Source<u32> + Send + Sync + 'static {
+  move |element| create(element).unwrap_or_else(|error| panic_any(error))
 }
 
 fn source_flat_map_concat(main: Source<u32>, sink: Sink<u32, NotUsed>, create: Create) -> RunnableGraph<NotUsed> {
-  main.flat_map_concat(infallible(create)).to(sink)
+  main.flat_map_concat(throwing(create)).to(sink)
 }
 
 fn source_try_flat_map_concat(main: Source<u32>, sink: Sink<u32, NotUsed>, create: Create) -> RunnableGraph<NotUsed> {
@@ -86,7 +103,7 @@ fn source_flatten(main: Source<u32>, sink: Sink<u32, NotUsed>, create: Create) -
 }
 
 fn flow_flat_map_concat(main: Source<u32>, sink: Sink<u32, NotUsed>, create: Create) -> RunnableGraph<NotUsed> {
-  main.via(Flow::from_function(|element: u32| element).flat_map_concat(infallible(create))).to(sink)
+  main.via(Flow::from_function(|element: u32| element).flat_map_concat(throwing(create))).to(sink)
 }
 
 fn flow_try_flat_map_concat(main: Source<u32>, sink: Sink<u32, NotUsed>, create: Create) -> RunnableGraph<NotUsed> {
@@ -103,7 +120,7 @@ fn port_ops_flat_map_concat(main: Source<u32>, sink: Sink<u32, NotUsed>, create:
   let (inlet, sink_mat) = sink.graph().add_to(&mut b).expect("sink joins the graph");
   b.discard(main_mat).expect("discard main mat");
   b.discard(sink_mat).expect("discard sink mat");
-  b.from(outlet).flat_map_concat(infallible(create)).and_then(|port| port.to(inlet)).expect("ports are wired");
+  b.from(outlet).flat_map_concat(throwing(create)).and_then(|port| port.to(inlet)).expect("ports are wired");
   RunnableGraph::from_graph(b.build_closed().expect("closed graph"))
 }
 
@@ -144,6 +161,9 @@ const WIRES: &[Wire] = &[
   port_ops_try_flat_map_concat,
   port_ops_flatten,
 ];
+
+/// The function of the user returns its error in the one and throws it in the other.
+const MUTANT_WIRES: &[Wire] = &[source_try_flat_map_concat, source_flat_map_concat];
 
 fn on_this_thread(wire: Wire) -> InnerSources {
   InnerSources::wired_on_this_thread(wire)
@@ -187,13 +207,17 @@ fn flat_map_concat_follows_the_cached_runs_on_threads() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn flat_map_concat_rejects_the_mutants() {
-  assert_rejects_run_mutants(SPEC, MUTANTS, || on_this_thread(source_try_flat_map_concat));
+  for &wire in MUTANT_WIRES {
+    assert_rejects_run_mutants(SPEC, MUTANTS, || on_this_thread(wire));
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn flat_map_concat_rejects_the_mutants_on_threads() {
-  assert_rejects_run_mutants(SPEC, MUTANTS, || on_threads(source_try_flat_map_concat));
+  for &wire in MUTANT_WIRES {
+    assert_rejects_run_mutants(SPEC, MUTANTS, || on_threads(wire));
+  }
 }
 
 /// A panic while the source is materialized ends the stream like an error, and the main stream stops.

@@ -60,6 +60,18 @@ pub(crate) enum Main {
   Cancelled,
 }
 
+/// Where the error that the receiver got was raised.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "tag")]
+pub(crate) enum Reason {
+  NoFailure,
+  OfMain,
+  OfFunction,
+  OfSource,
+  OfMaterialization,
+  Substituted,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Seen {
@@ -71,10 +83,38 @@ pub(crate) struct Seen {
   pub(crate) open: usize,
   pub(crate) asked: bool,
   pub(crate) at_once: bool,
+  /// A spec that says nothing about the error leaves it out, and the replay does not compare it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) reason: Option<Reason>,
 }
 
-fn error() -> StreamError {
-  StreamError::from_message("a failure")
+/// The errors of one test. They read the same, so only the instance tells where one was raised.
+#[derive(Clone)]
+struct Errors {
+  main: StreamError,
+  function: StreamError,
+  source: StreamError,
+  materialization: StreamError,
+}
+
+impl Errors {
+  fn new() -> Self {
+    let error = || StreamError::from_message("a failure");
+    Self { main: error(), function: error(), source: error(), materialization: error() }
+  }
+
+  fn reason_of(&self, received: Option<&StreamError>) -> Reason {
+    let Some(received) = received else {
+      return Reason::NoFailure;
+    };
+    let raised = [
+      (&self.main, Reason::OfMain),
+      (&self.function, Reason::OfFunction),
+      (&self.source, Reason::OfSource),
+      (&self.materialization, Reason::OfMaterialization),
+    ];
+    raised.iter().find(|(error, _)| error.same_instance(received)).map_or(Reason::Substituted, |(_, reason)| *reason)
+  }
 }
 
 /// What the function of the user makes of an element of the main stream. The next source of the test has
@@ -104,15 +144,13 @@ fn source_of(user: &PortUser) -> Source<u32> {
   Source::from_graph(GraphFragment::from_stage(user.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0))))
 }
 
-fn create(sources: &Sources, element: u32) -> Result<Source<u32>, StreamError> {
+fn create(sources: &Sources, errors: &Errors, element: u32) -> Result<Source<u32>, StreamError> {
   match element {
     | EMPTY => Ok(Source::empty()),
     | MADE_OF_EMPTY => Ok(Source::empty().named("made")),
-    | BROKEN => Ok(Source::from_graph(GraphFragment::from_stage(BrokenStage(error)))),
-    | PANICKING => {
-      Ok(Source::from_graph(GraphFragment::from_stage(BrokenStage(|| panic::resume_unwind(Box::new("a panic"))))))
-    },
-    | FAILING_FUNCTION => Err(error()),
+    | BROKEN => Ok(Source::from_graph(GraphFragment::from_stage(BrokenStage(Some(errors.materialization.clone()))))),
+    | PANICKING => Ok(Source::from_graph(GraphFragment::from_stage(BrokenStage(None)))),
+    | FAILING_FUNCTION => Err(errors.function.clone()),
     | _ => {
       let user = PortUser::default();
       lock(sources).push(user.clone());
@@ -121,8 +159,9 @@ fn create(sources: &Sources, element: u32) -> Result<Source<u32>, StreamError> {
   }
 }
 
-/// A source whose logic cannot be created (`FailingInnerMat`, `FlowSwitchSpec.scala:122-131`).
-struct BrokenStage(fn() -> StreamError);
+/// A source whose logic cannot be created (`FailingInnerMat`, `FlowSwitchSpec.scala:122-131`): it fails with the
+/// error, or it panics without one.
+struct BrokenStage(Option<StreamError>);
 
 impl GraphStage for BrokenStage {
   type Mat = NotUsed;
@@ -146,7 +185,7 @@ impl GraphStage for BrokenStage {
     _: Vec<usize>,
     _: &CreateContext<'_>,
   ) -> Result<(StageLogic, NotUsed), StreamError> {
-    Err((self.0)())
+    Err(self.0.clone().unwrap_or_else(|| panic::resume_unwind(Box::new("a panic"))))
   }
 }
 
@@ -155,6 +194,7 @@ pub(crate) struct Bench {
   pub(crate) main: PortUser,
   receiver: PortUser,
   pub(crate) sources: Sources,
+  errors: Errors,
   /// How many elements the receiver has asked for.
   requests: usize,
   /// The receiver saw the completion in the step in which the main stream ended.
@@ -180,11 +220,12 @@ impl Bench {
     let (main, receiver, sources) = (PortUser::default(), PortUser::default(), Sources::default());
     let sink =
       Sink::from_graph(GraphFragment::from_stage(receiver.clone().stage((1, 0), |stage| Inlet::<u32>::new(stage, 0))));
-    let created = sources.clone();
-    wire(source_of(&main), sink, Box::new(move |element| create(&created, element)))
+    let errors = Errors::new();
+    let (created, raised) = (sources.clone(), errors.clone());
+    wire(source_of(&main), sink, Box::new(move |element| create(&created, &raised, element)))
       .run(&system.materializer)
       .expect("a running stream");
-    let mut bench = Self { system, main, receiver, sources, requests: 0, at_once: Arc::default() };
+    let mut bench = Self { system, main, receiver, sources, errors, requests: 0, at_once: Arc::default() };
     bench.system.rest();
     bench
   }
@@ -230,9 +271,9 @@ impl Bench {
       },
       | "SubPush" => self.current().act(Act::Give(self.number())),
       | "SubFinish" => self.current().act(Act::Complete),
-      | "SubFail" => self.current().act(Act::Fail(error())),
+      | "SubFail" => self.current().act(Act::Fail(self.errors.source.clone())),
       | "MainFinish" => self.end_main(Vec::new()),
-      | "MainFail" => self.main.act(Act::Fail(error())),
+      | "MainFail" => self.main.act(Act::Fail(self.errors.main.clone())),
       | "DownstreamPull" => {
         self.requests += 1;
         self.receiver.act(Act::Ask);
@@ -273,6 +314,7 @@ impl Bench {
       open: open.len(),
       asked: open.contains(&true),
       at_once: self.at_once.load(Ordering::SeqCst),
+      reason: Some(self.errors.reason_of(receiver.failure.as_ref())),
     }
   }
 }
