@@ -8547,9 +8547,6 @@ pub fn fraktor_stream_kernel::kernel::fusing::DetacherLogic::is_completed(&self)
 pub fn fraktor_stream_kernel::kernel::fusing::DetacherLogic::is_holding(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::DetacherLogic::is_upstream_finished(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::DetacherLogic::new(inlet: InletId, outlet: OutletId) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::DetacherLogic::on_downstream_pull_standalone(&self) -> Option<T>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::DetacherLogic::on_upstream_complete_standalone(&self)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::DetacherLogic::receive_elem(&self, elem: T)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::complete(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::init(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::name(&self) -> &str	gap-stream-runtime

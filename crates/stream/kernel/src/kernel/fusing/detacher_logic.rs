@@ -164,33 +164,4 @@ impl<T: Send + 'static> DetacherLogic<T> {
   pub fn is_completed(&self) -> bool {
     self.state.with(|st| st.completed)
   }
-
-  /// Receives an element from upstream (standalone/MBT helper mirroring `on_push`).
-  pub fn receive_elem(&self, elem: T) {
-    let mut pending = Some(elem);
-    let prev = self.state.with(|st| pending.take().and_then(|e| st.held.replace(e)));
-    drop(pending);
-    drop(prev);
-  }
-
-  /// Records upstream completion without dropping a held element (`GraphStages.scala:111-116`).
-  pub fn on_upstream_complete_standalone(&self) {
-    self.state.with(|st| {
-      st.upstream_finished = true;
-      if st.held.is_none() {
-        st.completed = true;
-      }
-    });
-  }
-
-  /// Handles downstream pull in standalone/MBT mode, delivering any held element before completing.
-  pub fn on_downstream_pull_standalone(&self) -> Option<T> {
-    self.state.with(|st| {
-      let elem = st.held.take();
-      if elem.is_some() && st.upstream_finished {
-        st.completed = true;
-      }
-      elem
-    })
-  }
 }

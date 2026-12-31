@@ -159,12 +159,58 @@ fn run_custom_stage_pipeline(out: &mut dyn Write) -> io::Result<()> {
   writeln!(out, "lifecycle: {hooks:?}")
 }
 
+/// Completes together with its only element.
+struct SingleSourceOut {
+  outlet: OutletId,
+  element: i32,
+}
+
+impl OutHandler for SingleSourceOut {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.push(self.outlet, self.element)
+      .map_err(|err| StreamError::from_message(format!("source push failed: {err:?}")))?;
+    cx.complete(self.outlet);
+    Ok(())
+  }
+}
+
+struct LastElementIn {
+  inlet: InletId,
+  delivered: Arc<Mutex<Option<i32>>>,
+}
+
+impl InHandler for LastElementIn {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let value = cx.grab(self.inlet)?;
+    if let Ok(mut guard) = self.delivered.lock() {
+      *guard = Some(value);
+    }
+    Ok(())
+  }
+}
+
 fn run_detacher_demo(out: &mut dyn Write) -> io::Result<()> {
+  let delivered = Arc::new(Mutex::new(None));
+  let mut source = StageLogic::new(Vec::new(), vec![0]);
+  source.set_out_handler(0, Box::new(SingleSourceOut { outlet: OutletId::new(0), element: 100 }));
   let detacher = DetacherLogic::<i32>::new(InletId::new(0), OutletId::new(0));
-  detacher.receive_elem(100);
-  detacher.on_upstream_complete_standalone();
+  let mut sink = StageLogic::new(vec![1], Vec::new());
+  sink.set_in_handler(0, Box::new(LastElementIn { inlet: InletId::new(0), delivered: Arc::clone(&delivered) }));
+
+  let connections = vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))];
+  let mut interpreter = GraphInterpreter::new(vec![source, detacher.build_stage_logic(0, 1), sink], connections);
+  interpreter.init();
+  // The detacher asks at once, so its upstream has completed before the sink asks.
+  interpreter.execute(16);
   let before_pull = (detacher.is_holding(), detacher.is_upstream_finished(), detacher.is_completed());
-  let delivered = detacher.on_downstream_pull_standalone();
+
+  interpreter
+    .with_stage_context(2, |cx| cx.pull(InletId::new(0)))
+    .ok_or_else(|| io::Error::other("the sink has stopped"))?
+    .map_err(|err| io::Error::other(format!("sink pull failed: {err:?}")))?;
+  interpreter.execute(16);
+  interpreter.finish();
+  let delivered = delivered.lock().map_or(None, |guard| *guard);
   let after_pull = (detacher.is_holding(), detacher.is_upstream_finished(), detacher.is_completed());
   writeln!(out, "detacher: before_pull={before_pull:?} delivered={delivered:?} after_pull={after_pull:?}")
 }
