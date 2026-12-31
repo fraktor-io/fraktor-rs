@@ -12,7 +12,7 @@
       "quint": "Locally, quint test passes all 12 runs and the invariant holds in 5,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
       "reach": "Locally, the_ends_of_an_aggregate_follow_the_spec passes live and from the cache, at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
       "rust": "Locally, the_ends_of_an_aggregate_reject_broken_specs names the step, the action and the field of each broken model. The URL of the CI job is filled in after the merge.",
-      "before_fix": "Locally, 12 of the first 16 child processes of leftover_drop::child_process_test end with SIGABRT, `panic in a destructor during cleanup`, on the code before the fix. The URL of a CI job is not available for that state."
+      "before_fix": "Locally, on the code before the fix, 14 of the 18 child processes of leftover_drop::child_process_test end with SIGABRT, `panic in a destructor during cleanup`, and 3 of the 4 cases with one waiting command fail without an abort. The URL of a CI job is not available for that state."
     }
   }
 }
