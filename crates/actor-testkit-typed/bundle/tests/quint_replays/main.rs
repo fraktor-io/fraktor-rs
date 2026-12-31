@@ -56,6 +56,7 @@ mod typed_timer_key_reentrancy_mbt_test;
 mod typed_timer_key_reentrancy_test;
 mod typed_unrun_adaptations_drop_test;
 mod typed_unused_values_drop_test;
+mod waiting_adaptation;
 mod waiting_unstash;
 mod walks;
 mod watch_with_failure_text_mbt_test;

@@ -10240,9 +10240,10 @@
       "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt#controllerDropsEachMessageByItselfTest",
       "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt#failedStartDropsTheEarlyMessagesTest",
       "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt#invariant",
-      "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt#routerDropsEachWaitingMessageByItselfTest"
+      "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt#routerDropsEachWaitingMessageByItselfTest",
+      "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt#stopDropsALateAnswerApartFromItsMapperTest"
     ],
-    "scope": "How a buffer drops the messages that its owner leaves in it, one by one (#3915). typed_behavior_drop_mbt_test replays the model on real routers, controllers of reliable delivery, starting guardians and stashes: every message goes once, its panic stays inside the buffer, and the owner still ends. The typed layer contains each panic through the same catch_unwind and ignore_unwind as the kernel."
+    "scope": "How a buffer drops the messages that its owner leaves in it, one by one (#3915). typed_behavior_drop_mbt_test replays the model on real routers, controllers of reliable delivery, starting guardians, stashes, asks, pipes and message adapters: every message goes once, its panic stays inside the buffer, and the owner still ends. The typed layer contains each panic through the same catch_unwind and ignore_unwind as the kernel."
   },
   "typed-caller-name-test-harness": {
     "exclude": "test-harness",

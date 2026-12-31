@@ -48,12 +48,12 @@ const SPEC: &str = "../../actor-typed/kernel/specs/boundary/typed_behavior_drop_
 const MAIN: &str = "typed_behavior_drop_boundary";
 const SEED: &str = "0x3915";
 /// The random walks of a replay, and the steps of each.
-const WALKS: (usize, usize) = (250, 3);
+const WALKS: (usize, usize) = (400, 3);
 /// A walk of a broken model starts a behavior and ends it.
 const MUTANT_STEPS: usize = 2;
 
 /// Every behavior with every way that it goes in the spec, and the number of values that go.
-const CASES: [(Surface, Ending, usize); 29] = [
+const CASES: [(Surface, Ending, usize); 38] = [
   (Surface::Handlers, Ending::Stop, 2),
   (Surface::Handlers, Ending::Restart, 2),
   (Surface::Handlers, Ending::SupervisedRestart, 2),
@@ -84,6 +84,15 @@ const CASES: [(Surface, Ending, usize); 29] = [
   (Surface::WaitingUnstash, Ending::Stop, 4),
   (Surface::WaitingUnstash, Ending::Restart, 4),
   (Surface::WaitingUnstash, Ending::Fail, 4),
+  (Surface::LateAnswer, Ending::Stop, 3),
+  (Surface::RefusedRequest, Ending::Fail, 2),
+  (Surface::PipedResult, Ending::Stop, 3),
+  (Surface::PipedResult, Ending::Fail, 2),
+  (Surface::AdaptedMessage, Ending::Stop, 2),
+  (Surface::SpawnedAdapters, Ending::Stop, 2),
+  (Surface::RegisteredAdapters, Ending::Stop, 2),
+  (Surface::RegisteredAdapters, Ending::Restart, 2),
+  (Surface::RegisteredAdapters, Ending::Replace, 2),
 ];
 
 /// The behavior that a test lets go.
@@ -350,6 +359,60 @@ fn a_turn_that_panics_drops_each_unstash_behind_it_by_itself() {
   in_child_process(name, || end_with(Surface::WaitingUnstash, Ending::Fail, 4));
 }
 
+#[test]
+fn a_stop_drops_a_late_answer_apart_from_each_function_that_maps_it() {
+  let name = "typed_behavior_drop_mbt_test::a_stop_drops_a_late_answer_apart_from_each_function_that_maps_it";
+  in_child_process(name, || end_with(Surface::LateAnswer, Ending::Stop, 3));
+}
+
+#[test]
+fn a_request_that_cannot_be_made_drops_each_function_of_its_ask_by_itself() {
+  let name = "typed_behavior_drop_mbt_test::a_request_that_cannot_be_made_drops_each_function_of_its_ask_by_itself";
+  in_child_process(name, || end_with(Surface::RefusedRequest, Ending::Fail, 2));
+}
+
+#[test]
+fn a_stop_drops_a_piped_result_apart_from_each_function_that_maps_it() {
+  let name = "typed_behavior_drop_mbt_test::a_stop_drops_a_piped_result_apart_from_each_function_that_maps_it";
+  in_child_process(name, || end_with(Surface::PipedResult, Ending::Stop, 3));
+}
+
+#[test]
+fn a_mapper_that_panics_drops_each_function_around_it_by_itself() {
+  let name = "typed_behavior_drop_mbt_test::a_mapper_that_panics_drops_each_function_around_it_by_itself";
+  in_child_process(name, || end_with(Surface::PipedResult, Ending::Fail, 2));
+}
+
+#[test]
+fn a_stop_drops_a_message_apart_from_the_spawned_adapter_that_it_waits_for() {
+  let name = "typed_behavior_drop_mbt_test::a_stop_drops_a_message_apart_from_the_spawned_adapter_that_it_waits_for";
+  in_child_process(name, || end_with(Surface::AdaptedMessage, Ending::Stop, 2));
+}
+
+#[test]
+fn a_stop_drops_each_spawned_adapter_by_itself() {
+  let name = "typed_behavior_drop_mbt_test::a_stop_drops_each_spawned_adapter_by_itself";
+  in_child_process(name, || end_with(Surface::SpawnedAdapters, Ending::Stop, 2));
+}
+
+#[test]
+fn a_stop_drops_each_registered_adapter_by_itself() {
+  let name = "typed_behavior_drop_mbt_test::a_stop_drops_each_registered_adapter_by_itself";
+  in_child_process(name, || end_with(Surface::RegisteredAdapters, Ending::Stop, 2));
+}
+
+#[test]
+fn a_restart_drops_each_registered_adapter_by_itself() {
+  let name = "typed_behavior_drop_mbt_test::a_restart_drops_each_registered_adapter_by_itself";
+  in_child_process(name, || end_with(Surface::RegisteredAdapters, Ending::Restart, 2));
+}
+
+#[test]
+fn a_registered_adapter_replaces_one_whose_drop_panics() {
+  let name = "typed_behavior_drop_mbt_test::a_registered_adapter_replaces_one_whose_drop_panics";
+  in_child_process(name, || end_with(Surface::RegisteredAdapters, Ending::Replace, 2));
+}
+
 /// What a behavior has shown so far. The name of each field tells which behavior shows it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(from = "SpecState")]
@@ -494,25 +557,46 @@ fn replay(mode: ReplayMode, step: &str, (samples, steps): (usize, usize)) -> (Wa
 /// What a broken model says in place of the end of a behavior, or nothing if it has no such walk.
 type Broken = fn(Surface, Ending, Shown) -> Option<Shown>;
 
+/// The end of a process whose values go together: the second panic aborts it.
+fn aborted(surface: Surface) -> Shown {
+  Shown { dropped: 2, callback_ran: surface == Surface::StopCallback, ..Shown::default() }
+}
+
 /// Each broken model, with enough walks to end every behavior that it breaks. The system has to differ from it in exactly the fields that it breaks, for
 /// every behavior that it breaks.
-const MUTANTS: [(&str, usize, Broken); 9] = [
-  ("SecondPanicAborts", 200, |surface, _, _| {
-    Some(Shown { dropped: 2, callback_ran: surface == Surface::StopCallback, ..Shown::default() })
-  }),
+const MUTANTS: [(&str, usize, Broken); 16] = [
+  ("SecondPanicAborts", 300, |surface, _, _| Some(aborted(surface))),
   ("OneErrorForAll", 100, |_, _, end| (end.errors > 1).then_some(Shown { errors: 1, ..end })),
-  ("PanicLeavesRest", 200, |_, _, end| Some(Shown { dropped: 1, ..end })),
-  ("PanicEscapes", 200, |_, _, end| Some(Shown { parent_told: false, watcher_told: false, next_runs: false, ..end })),
+  ("PanicLeavesRest", 300, |_, _, end| Some(Shown { dropped: 1, ..end })),
+  ("PanicEscapes", 300, |_, _, end| Some(Shown { parent_told: false, watcher_told: false, next_runs: false, ..end })),
   ("PanicSkipsCallback", 1, |_, _, end| end.callback_ran.then_some(Shown { callback_ran: false, ..end })),
   ("InterceptorGoesEarly", 1, |surface, ending, end| {
     ((surface, ending) == (Surface::Interceptor, Ending::Replace)).then_some(Shown { dropped: 3, errors: 3, ..end })
   }),
-  ("BufferTellsOfPanics", 100, |surface, _, end| surface.is_silent().then_some(Shown { errors: end.dropped, ..end })),
+  ("BufferTellsOfPanics", 200, |surface, _, end| surface.is_silent().then_some(Shown { errors: end.dropped, ..end })),
   ("GuardianKeepsEarlyMessages", 20, |surface, _, end| {
     (surface == Surface::StartingGuardian).then_some(Shown { dropped: end.dropped - 2, ..end })
   }),
   ("UnstashKeepsItsFunction", 20, |surface, _, end| {
     (surface == Surface::WaitingUnstash).then_some(Shown { dropped: end.dropped - 1, ..end })
+  }),
+  ("AnswerTakesItsMapper", 1, |surface, _, _| (surface == Surface::LateAnswer).then(|| aborted(surface))),
+  ("RefusalTakesItsMapper", 1, |surface, _, _| (surface == Surface::RefusedRequest).then(|| aborted(surface))),
+  ("ResultTakesItsMapper", 20, |surface, ending, _| {
+    // The panic of the function that adapts the result is the first one.
+    let dropped = if ending == Ending::Fail { 1 } else { 2 };
+    (surface == Surface::PipedResult).then(|| Shown { dropped, ..aborted(surface) })
+  }),
+  ("MessageTakesItsAdapter", 1, |surface, _, _| (surface == Surface::AdaptedMessage).then(|| aborted(surface))),
+  ("ReplacedAdapterTakesTheNext", 1, |surface, ending, _| {
+    ((surface, ending) == (Surface::RegisteredAdapters, Ending::Replace)).then(|| aborted(surface))
+  }),
+  ("SpawnedAdapterEndsTheSystem", 1, |surface, _, end| {
+    (surface == Surface::SpawnedAdapters).then_some(Shown { others_run: false, ..end })
+  }),
+  ("DeadLetterEndsTheSystem", 30, |surface, ending, end| {
+    let is_letter = matches!(surface, Surface::LateAnswer | Surface::PipedResult | Surface::AdaptedMessage);
+    (is_letter && ending == Ending::Stop).then_some(Shown { others_run: false, ..end })
   }),
 ];
 

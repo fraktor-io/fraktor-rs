@@ -61,6 +61,7 @@ use crate::{
   frail::{Frail, Journal},
   kept_deliveries::KeptDeliveries,
   typed_behavior_drop_mbt_test::supervised,
+  waiting_adaptation::adapting,
   waiting_unstash::{self, deferring},
   worker_pool::WorkerPool,
 };
@@ -102,6 +103,19 @@ pub(crate) enum Surface {
   StartingGuardian,
   /// The functions of two unstashes that an effector has put off, and two messages in the stash.
   WaitingUnstash,
+  /// The answer of an ask that comes behind the stop, the function that maps it, and the one around.
+  LateAnswer,
+  /// Both functions of an ask whose request cannot be made.
+  RefusedRequest,
+  /// A piped result behind the stop, the function that maps it, and the one around. With
+  /// [`Ending::Fail`], the two functions around one that panics.
+  PipedResult,
+  /// A message for a spawned adapter that comes behind the stop, and the function of the adapter.
+  AdaptedMessage,
+  /// The functions of two spawned adapters.
+  SpawnedAdapters,
+  /// The functions of two registered adapters. [`Ending::Replace`] registers others in their place.
+  RegisteredAdapters,
 }
 
 impl Surface {
@@ -119,9 +133,22 @@ impl Surface {
     )
   }
 
+  /// Every place of a function that is to adapt a message for the actor.
+  const fn is_adaptation(self) -> bool {
+    matches!(
+      self,
+      Self::LateAnswer
+        | Self::RefusedRequest
+        | Self::PipedResult
+        | Self::AdaptedMessage
+        | Self::SpawnedAdapters
+        | Self::RegisteredAdapters
+    )
+  }
+
   /// Every place that keeps the panics inside, because it has nobody to tell.
   pub(crate) const fn is_silent(self) -> bool {
-    self.is_delivery() || matches!(self, Self::StartingGuardian | Self::WaitingUnstash)
+    self.is_delivery() || self.is_adaptation() || matches!(self, Self::StartingGuardian | Self::WaitingUnstash)
   }
 
   /// The command protocol of these actors has no message that ends them.
@@ -290,6 +317,7 @@ impl Target {
         router.with_broadcast_predicate(move |_| predicate.text().is_empty()).into()
       },
       | Surface::WaitingUnstash => deferring(ctx, &self.journal),
+      | surface if surface.is_adaptation() => adapting(ctx, &self.journal, (surface, self.ending), self.next()),
       // The other targets are controllers of reliable delivery.
       | _ => Behaviors::empty(),
     }
