@@ -7,7 +7,7 @@ current_behavior: >-
   prints them. A `no_std` host such as `EmbassyExecutionHost` has no wall clock and no thread names. The event
   then records the host's monotonic time (`wait_time`) and execution context (`context_id`) instead. `StdOutLogger`
   prints them as `[+<seconds>.<milliseconds>]` and `[ctx-<id>]`, and the uncaught error message is
-  `Uncaught error from thread [ctx-<id>]` (#2398, #3878).
+  `Uncaught error from thread [ctx-<id>]` (#2398, #3878). `sourceThread` of a typed actor's log has the same tag.
   `LogEvent::timestamp` and `LogEvent::thread_name` stay `None` there, and `LogEvent::uptime` and
   `LogEvent::context_id` answer in their place. A field is still empty on a host that gives neither value: the
   time on `WasmExecutionHost` and on an Embassy board that installs no monotonic clock, and both on the bundle's

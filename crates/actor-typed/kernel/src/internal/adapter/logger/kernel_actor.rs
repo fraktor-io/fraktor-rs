@@ -28,11 +28,10 @@ use core::cell::RefCell;
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::WeakActorSystem,
   address::AddressDisplay,
-  logging::{LogClass, LogLevel as ClassicLogLevel, LogMarker, LogPublisher, Mdc, MdcValue},
+  logging::{event_origin::EventThread, LogClass, LogLevel as ClassicLogLevel, LogMarker, LogPublisher, Mdc, MdcValue},
   supervision::{ActorError, FailureCause},
   ActorContext as ClassicActorContext,
 };
-use fraktor_actor_port::execution_host;
 
 use crate::logging::{ActorLogger, LogLevel, TraceLogEvent};
 
@@ -47,7 +46,9 @@ const SOURCE_THREAD_KEY: &str = "sourceThread";
 /// Attaches `ActorMdc` fields (`pekkoSource`, `sourceActorSystem`,
 /// `pekkoAddress`, `pekkoTags`, `sourceThread`, and dynamic per-message MDC)
 /// and delegates classic 4-level log dispatch and filter checks directly to
-/// [`LogPublisher`]. Typed `Trace` logs publish [`TraceLogEvent`] through the
+/// [`LogPublisher`]. `sourceThread` is the name of the thread, or the tag
+/// `ctx-<id>` of the execution context on a host that cannot name it. Typed
+/// `Trace` logs publish [`TraceLogEvent`] through the
 /// same publisher.
 pub(crate) struct KernelActorLogger {
   publisher: Option<LogPublisher>,
@@ -88,8 +89,8 @@ impl KernelActorLogger {
 
   fn current_mdc(&self) -> Mdc {
     let mut mdc = self.fixed_mdc.clone();
-    if let Some(thread_name) = execution_host().current_thread_name() {
-      mdc.insert(SOURCE_THREAD_KEY.to_owned(), MdcValue::from(thread_name));
+    if let Some(thread) = EventThread::current() {
+      mdc.insert(SOURCE_THREAD_KEY.to_owned(), MdcValue::from(thread.into_label()));
     }
     for (key, value) in self.extra_mdc.borrow().iter() {
       mdc.insert(key.clone(), MdcValue::from(value.clone()));

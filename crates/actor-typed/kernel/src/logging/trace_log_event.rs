@@ -17,13 +17,12 @@
 //! Typed-layer `TRACE` log event published to the system event stream.
 
 use alloc::string::{String, ToString};
-use core::any::TypeId;
+use core::{any::TypeId, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
-  logging::{empty_mdc, ActorLogClass, LogMarker, Mdc},
+  logging::{empty_mdc, event_origin::EventOrigin, ActorLogClass, LogMarker, Mdc},
   supervision::FailureCause,
 };
-use fraktor_actor_port::execution_host;
 
 use crate::logging::LogLevel;
 
@@ -36,8 +35,7 @@ use crate::logging::LogLevel;
 /// `TRACE` entries without altering classic 4-level logging semantics.
 #[derive(Clone, Debug)]
 pub struct TraceLogEvent {
-  timestamp: Option<i64>,
-  thread_name: Option<String>,
+  origin: EventOrigin,
   cause_name: Option<String>,
   cause_message: Option<String>,
   cause_type_id: Option<TypeId>,
@@ -52,10 +50,8 @@ pub struct TraceLogEvent {
 impl TraceLogEvent {
   /// Creates a `TRACE` log event without a cause.
   pub fn new(log_source: String, message: &str) -> Self {
-    let host = execution_host();
     Self {
-      timestamp: host.wall_clock_millis(),
-      thread_name: host.current_thread_name(),
+      origin: EventOrigin::now(),
       cause_name: None,
       cause_message: None,
       cause_type_id: None,
@@ -70,12 +66,10 @@ impl TraceLogEvent {
 
   /// Creates a `TRACE` log event carrying cause metadata from `cause`.
   pub fn with_failure_cause(cause: &FailureCause, log_source: String, message: &str) -> Self {
-    let host = execution_host();
     let cause_name = cause.cause_type().or_else(|| cause.message()).map(ToString::to_string);
     let cause_message = cause.message().map(ToString::to_string);
     Self {
-      timestamp: host.wall_clock_millis(),
-      thread_name: host.current_thread_name(),
+      origin: EventOrigin::now(),
       cause_name,
       cause_message,
       cause_type_id: cause.type_id(),
@@ -142,12 +136,26 @@ impl TraceLogEvent {
 
   /// Returns the wall-clock timestamp in milliseconds since Unix epoch, if known.
   pub const fn timestamp(&self) -> Option<i64> {
-    self.timestamp
+    self.origin.timestamp()
+  }
+
+  /// Returns the time of the host's monotonic clock this event was made at,
+  /// which stands in for the [`timestamp`](Self::timestamp) on a host without a
+  /// wall clock.
+  pub const fn uptime(&self) -> Option<Duration> {
+    self.origin.uptime()
   }
 
   /// Returns the thread name where this event was created, if known.
   pub fn thread_name(&self) -> Option<&str> {
-    self.thread_name.as_deref()
+    self.origin.thread_name()
+  }
+
+  /// Returns the id of the execution context this event was created in, which
+  /// stands in for the [`thread_name`](Self::thread_name) on a host that cannot
+  /// name the thread.
+  pub const fn context_id(&self) -> Option<usize> {
+    self.origin.context_id()
   }
 
   /// Returns the marker attached to this event, if any.
