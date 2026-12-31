@@ -1,0 +1,21 @@
+category: Temporary (goes when ActorSystem owns TcpTransport shutdown on termination under #453; approved by the owner on 2026-12-31, #3868)
+topic: Immediate stream abort and listener unbind in `Drop for TcpTransport` without awaiting `shutdown-streams-timeout`
+pekko_source: >-
+  `remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:499-517` and
+  `:669-706`, `remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:495-517`.
+  When the JVM exits without an explicit transport shutdown, Pekko's shutdown hook invokes
+  `internalShutdown`, which aborts streams and waits up to `shutdown-streams-timeout` for stream
+  completion before unbinding the listener.
+current_behavior: >-
+  The regular async `TcpTransport::shutdown().await` path preserves Apache Pekko v2.0.0 parity
+  (flushing peers, aborting streams, awaiting stream completion, and unbinding afterward). Only the
+  synchronous fallback `Drop for TcpTransport` (when an owner drops a running transport without
+  calling `shutdown().await`) aborts streams and unbinds the listener immediately without awaiting
+  `shutdown-streams-timeout`, because Rust `Drop::drop` cannot `await`.
+  Boundary spec: `crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt`.
+issue: '#453'
+resolution_plan: >-
+  Once #453 wires `ActorSystem` termination (`RemotingTerminator`) to own `TcpTransport` and run
+  `shutdown().await` before drop, no running transport is dropped without async shutdown and this
+  temporary entry can be removed.
+status: open
