@@ -37,6 +37,7 @@ use fraktor_persistence_kernel::snapshot::protocol::{SelectedSnapshot, SnapshotM
 use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
 
 use super::{policy_stack::PolicySlot, ProcessingPolicy, ProcessingResult, SnapshotOperation};
+use crate::user_value::UserValue;
 
 #[derive(Default)]
 struct SnapshotMap {
@@ -222,7 +223,7 @@ impl SnapshotStorePort for TestKitSnapshotPort {
       },
       snapshot: decode_snapshot_payload(record, &self.serialization),
     });
-    let op = SnapshotOperation::ReadSnapshot { criteria, snapshot: selected };
+    let op = UserValue::new(SnapshotOperation::ReadSnapshot { criteria, snapshot: selected });
     match self.storage.policy().evaluate(persistence_id, &op) {
       | ProcessingResult::Success => ready(Ok(loaded)),
       | ProcessingResult::Reject(err) | ProcessingResult::StorageFailure(err) => {
@@ -237,8 +238,8 @@ impl SnapshotStorePort for TestKitSnapshotPort {
       sequence_nr: snapshot.sequence_nr,
       timestamp_millis: snapshot.timestamp_millis,
     };
-    let op =
-      SnapshotOperation::WriteSnapshot { metadata, snapshot: decode_snapshot_payload(&snapshot, &self.serialization) };
+    let read_back = decode_snapshot_payload(&snapshot, &self.serialization);
+    let op = UserValue::new(SnapshotOperation::WriteSnapshot { metadata, snapshot: read_back });
     match self.storage.policy().evaluate(&snapshot.persistence_id, &op) {
       | ProcessingResult::Success => {
         self.storage.add_record(snapshot);

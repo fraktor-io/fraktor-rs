@@ -18,10 +18,11 @@
 //! `persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/scaladsl/
 //! PersistenceTestKit.scala:320-430`.
 
-use std::{any::type_name, collections::BTreeMap, fmt::Debug, sync::Arc, time::Duration};
+use std::{any::type_name, collections::BTreeMap, fmt::Debug, mem, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_system::{ActorSystem, WeakActorSystem},
+  drop_one_by_one::DropOneByOne,
   message::Message,
   serialization::{Serialization, SerializationExtension, SerializerId, Serializers},
   sync::Arc as KernelArc,
@@ -35,7 +36,7 @@ use super::{
   PersistenceTestKitSettings, ProcessingPolicy, ProcessingResult, SnapshotMeta, SnapshotOperation,
   SnapshotTestKitPlugin, TestKitError,
 };
-use crate::dilated;
+use crate::{dilated, user_value::UserValue};
 
 /// Actor-backed testkit for inspecting saved snapshots, preloading snapshots for recovery, and
 /// injecting snapshot store failures against a live [`ActorSystem`]
@@ -113,7 +114,8 @@ impl SnapshotTestKit {
   /// Panics if any snapshot payload cannot be serialized by the actor system's [`Serialization`].
   pub fn persist_for_recovery(&mut self, persistence_id: &str, snapshots: Vec<(SnapshotMeta, Message)>) {
     let count = snapshots.len();
-    for (meta, payload) in snapshots {
+    for (meta, payload) in DropOneByOne(snapshots) {
+      let payload = UserValue::new(payload);
       let serializer = self.serialization.find_serializer_for(&payload).expect("find snapshot serializer");
       let bytes = serializer.to_binary(&payload).expect("serialize recovery snapshot");
       let manifest = Serializers::manifest_for(serializer.as_ref(), &payload, self.serialization.types())
@@ -141,18 +143,15 @@ impl SnapshotTestKit {
   /// Panics if any stored snapshot record cannot be deserialized.
   #[must_use]
   pub fn persisted_in_storage(&self, persistence_id: &str) -> Vec<(SnapshotMeta, Message)> {
-    self
-      .storage
-      .read_all(persistence_id)
-      .into_iter()
-      .map(|record| {
-        let payload = self
-          .serialization
-          .deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest)
-          .expect("deserialize stored snapshot");
-        (SnapshotMeta::new(record.sequence_nr, record.timestamp_millis), payload)
-      })
-      .collect()
+    let mut snapshots = DropOneByOne(Vec::new());
+    for record in self.storage.read_all(persistence_id) {
+      let payload = self
+        .serialization
+        .deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest)
+        .expect("deserialize stored snapshot");
+      snapshots.push((SnapshotMeta::new(record.sequence_nr, record.timestamp_millis), payload));
+    }
+    mem::take(&mut snapshots.0)
   }
 
   /// Asserts that the next saved snapshot for `persistence_id` equals `expected` within the
@@ -187,15 +186,13 @@ impl SnapshotTestKit {
   where
     T: Clone + PartialEq + Debug + Send + Sync + 'static,
   {
+    let expected = UserValue::new(expected);
     let next_idx = self.next_index(persistence_id);
     let record = self
       .wait_for(max)
       .until(|| self.storage.first_expected(persistence_id))
       .unwrap_or_else(|| panic!("Failed to persist snapshot {expected:?} for [{persistence_id}], got None instead"));
-    let payload = self
-      .serialization
-      .deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest)
-      .expect("deserialize snapshot");
+    let payload = self.read(&record);
     let actual = payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
       panic!(
         "Failed to persist snapshot {expected:?} for [{persistence_id}], expected [{}] but got [{}]",
@@ -203,9 +200,10 @@ impl SnapshotTestKit {
         payload.payload_type_name()
       )
     });
-    assert_eq!(actual, expected, "Failed to persist snapshot {expected:?}, got {actual:?} instead");
+    let actual = UserValue::new(actual);
+    assert_eq!(*actual, *expected, "Failed to persist snapshot {expected:?}, got {actual:?} instead");
     self.indices.insert(persistence_id.to_owned(), next_idx + 1);
-    actual
+    actual.into_inner()
   }
 
   /// Asserts that the next saved snapshot for `persistence_id` has type `T` within the configured
@@ -235,10 +233,7 @@ impl SnapshotTestKit {
       .wait_for(max)
       .until(|| self.storage.record_at(persistence_id, next_idx))
       .unwrap_or_else(|| panic!("Expected snapshot [{}] for [{persistence_id}] but got none", type_name::<T>()));
-    let payload = self
-      .serialization
-      .deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest)
-      .expect("deserialize snapshot");
+    let payload = self.read(&record);
     let value = payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
       panic!(
         "Expected snapshot [{}] for [{persistence_id}] but got unexpected [{}]",
@@ -310,12 +305,9 @@ impl SnapshotTestKit {
       "Could read only {} snapshots for [{persistence_id}] instead of expected {count}",
       records.len()
     );
-    let mut typed = Vec::with_capacity(count);
+    let mut typed = DropOneByOne(Vec::with_capacity(count));
     for record in &records {
-      let payload = self
-        .serialization
-        .deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest)
-        .expect("deserialize snapshot");
+      let payload = self.read(record);
       let value = payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
         panic!(
           "Persisted snapshot for [{persistence_id}] has type [{}], expected [{}]",
@@ -326,7 +318,7 @@ impl SnapshotTestKit {
       typed.push(value);
     }
     self.indices.insert(persistence_id.to_owned(), next_idx + count);
-    typed
+    mem::take(&mut typed.0)
   }
 
   /// Clears all stored snapshots.
@@ -438,6 +430,13 @@ impl SnapshotTestKit {
     self.storage.policy().push_counted_cond(n, ProcessingResult::StorageFailure(cause), |_, op| {
       matches!(op, SnapshotOperation::DeleteSnapshotByMeta(_) | SnapshotOperation::DeleteSnapshotsByCriteria(_))
     });
+  }
+
+  /// Reads back a snapshot that the user has not seen yet.
+  fn read(&self, record: &SnapshotRecord) -> UserValue<Message> {
+    let payload =
+      self.serialization.deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest);
+    UserValue::new(payload.expect("deserialize snapshot"))
   }
 
   fn wait_for(&self, max: Duration) -> ExpectationWait<'_> {
