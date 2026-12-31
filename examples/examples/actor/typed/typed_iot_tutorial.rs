@@ -26,8 +26,10 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
+use fraktor_actor_port::Clock;
 use fraktor_actor_typed_kernel::{
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors},
@@ -42,7 +44,10 @@ use fraktor_examples::{
     device_group_query::DeviceGroupQuery,
     IotSupervisor,
   },
+  typed_scheduler::{drive_for, ManualClock, TICK_STEP},
 };
+
+const QUERY_TIMEOUT: Duration = Duration::from_millis(50);
 
 type EventLog = Arc<Mutex<Vec<String>>>;
 
@@ -244,22 +249,31 @@ fn run_tutorial_5(out: &mut dyn Write) -> io::Result<()> {
 
     Behaviors::receive(move |ctx: &mut dyn ActorContext<String>, msg: String| {
       if msg == "run-query" {
-        let _query = ctx.spawn_anonymous(DeviceGroupQuery::behavior(
-          devices.clone(),
-          42,
-          all_collector.clone(),
-          Duration::from_millis(50),
-        ));
+        let _query =
+          ctx.spawn_anonymous(DeviceGroupQuery::behavior(devices.clone(), 42, all_collector.clone(), QUERY_TIMEOUT));
         return Behaviors::same();
       }
       Behaviors::unhandled()
     })
   });
 
-  let system = quiet_system(guardian, "iot-query");
-  let _ack = await_reply(&system, &rec_rx, Duration::from_secs(2))?;
+  // The query timeout runs on this clock, so it cannot pass while a device still has to answer.
+  let clock = Arc::new(ManualClock::new());
+  let setup = ActorSystemSetup::empty()
+    .with_setup(SchedulerSettings::new(TICK_STEP).with_ticks_per_wheel(32))
+    .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>))
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let mut system = ActorSystem::with_setup(guardian, "iot-query", Arc::new(ChannelBoundary::new()), setup);
+  system.run_until_idle();
+  let _ack = rec_rx.try_recv().map_err(io::Error::other)?;
+
   system.tell(String::from("run-query"));
-  let response = await_reply(&system, &all_rx, Duration::from_secs(2))?;
+  system.run_until_idle();
+  if all_rx.try_recv().is_ok() {
+    return Err(io::Error::other("the query answered before its timeout"));
+  }
+  drive_for(&mut system, &clock, QUERY_TIMEOUT + TICK_STEP);
+  let response = all_rx.try_recv().map_err(io::Error::other)?;
   write_readings(out, "timeout aggregation", &response)?;
   terminate_typed(system);
   Ok(())

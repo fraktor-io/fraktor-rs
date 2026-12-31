@@ -13,7 +13,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_typed_kernel::behavior::Signal;
+use fraktor_actor_typed_kernel::behavior::{Behaviors, Signal};
 use fraktor_examples::typed_iot_tutorial::{
   device::{Device, DeviceCommand, RespondTemperature, TemperatureRecorded},
   device_coordinator::{
@@ -27,6 +27,7 @@ use fraktor_examples::typed_iot_tutorial::{
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit,
   behavior_test_kit::{effect::Effect, BehaviorTestKit, TestInbox},
+  ManualTime,
 };
 
 #[test]
@@ -557,6 +558,51 @@ fn device_group_query_returns_device_timed_out_if_device_does_not_answer_in_time
     temperatures: BTreeMap::from([
       (String::from("device1"), TemperatureReading::Temperature(1.0)),
       (String::from("device2"), TemperatureReading::DeviceTimedOut),
+    ]),
+  });
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn device_group_query_times_out_only_the_silent_device_when_the_manual_clock_moves() {
+  let mut kit = ActorTestKit::with_setup("query-manual-time", ManualTime::config());
+  let manual_time = ManualTime::from_system(kit.system());
+  let requester = kit.create_test_probe::<RespondAllTemperatures>();
+  let record_probe = kit.create_test_probe::<TemperatureRecorded>();
+  let recorded = kit.spawn(Device::behavior("group", "device1"));
+  let unread = kit.spawn(Device::behavior("group", "device2"));
+  let stopping = kit.spawn(Behaviors::receive_message(|_: DeviceCommand| Behaviors::stopped()));
+  let silent = kit.spawn(Behaviors::ignore::<DeviceCommand>());
+  recorded.tell(DeviceCommand::RecordTemperature {
+    request_id: 0,
+    value: 24.5,
+    reply_to: record_probe.actor_ref().clone(),
+  });
+  record_probe.expect_message(TemperatureRecorded { request_id: 0 });
+
+  let devices = BTreeMap::from([
+    (String::from("device1"), recorded),
+    (String::from("device2"), unread),
+    (String::from("device3"), stopping),
+    (String::from("device4"), silent),
+  ]);
+  let timeout = Duration::from_millis(50);
+  let before_timeout = timeout - Duration::from_millis(1);
+  drop(kit.spawn(DeviceGroupQuery::behavior(devices, 1, requester.actor_ref().clone(), timeout)));
+
+  manual_time.time_passes(before_timeout);
+  kit.system_mut().run_until_idle();
+  requester.expect_no_message_within(Duration::ZERO);
+
+  manual_time.time_passes(timeout - before_timeout);
+  requester.expect_message(RespondAllTemperatures {
+    request_id: 1,
+    temperatures: BTreeMap::from([
+      (String::from("device1"), TemperatureReading::Temperature(24.5)),
+      (String::from("device2"), TemperatureReading::TemperatureNotAvailable),
+      (String::from("device3"), TemperatureReading::DeviceNotAvailable),
+      (String::from("device4"), TemperatureReading::DeviceTimedOut),
     ]),
   });
 
