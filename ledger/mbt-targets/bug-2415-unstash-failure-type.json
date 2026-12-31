@@ -2,7 +2,7 @@
   "issue": 2415,
   "behavior": "A failure that a behavior returns inside StashBuffer::unstash_all or unstash keeps its type, so a supervisor that names the type handles it (Pekko v2.0.0 Supervision.scala:78-79).",
   "spec": "crates/actor-typed/kernel/specs/interface/restart_stash_contract.qnt",
-  "module": "restart_stash",
+  "module": "restart_stash_contract",
   "run": "nestedFailureTest",
   "replay": "typed-restart-stash",
   "evidence": {
@@ -10,8 +10,8 @@
     "observation": "The actor gets PreRestart and restarts after its backoff, as in 400 random walks of the spec.",
     "pending": {
       "reach": "The local restart_stash_matches_quint_spec replay asserts that the walks take every action. The run of the quint job (shard 1) is pending.",
-      "quint": "A local quint test run shows that invariant rejects initLosesTheType. A CI record is pending.",
-      "rust": "The local restart_stash_rejects_each_mutant replay checks every divergence of the five mutants against its list. The run of the quint job (shard 1) is pending.",
+      "quint": "A local quint test run shows that invariant rejects the rule LosesTheType. A CI record is pending.",
+      "rust": "The local restart_stash_rejects_each_mutant replay checks every divergence of the eight mutants against its list. The run of the quint job (shard 1) is pending.",
       "before_fix": "a_supervisor_matches_the_type_of_a_failure_inside_an_unstash and a_parent_sees_the_type_of_a_failure_inside_an_unstash failed locally on the implementation before the fix (main at 07d60ae24). There is no CI record."
     }
   }

@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The supervised actor that the replays of `restart_stash_contract.qnt` and `restart_stash_impl.qnt`
+//! run, and the events that a user sees of it, in their order.
+
+use std::{
+  panic::panic_any,
+  result,
+  sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef, actor_system::ActorSystem, dead_letter::DeadLetter,
+    supervision::ActorError, UnhandledMessage,
+  },
+  event::EventClass,
+  message::Message,
+};
+use fraktor_actor_typed_kernel::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, Behaviors, Signal as ActorSignal, SupervisorStrategy},
+  context::ActorContext,
+  eventstream::DeadLetter as TypedDeadLetter,
+  stash::StashBuffer,
+};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestError};
+use serde::{Deserialize, Serialize};
+
+use crate::worker_pool::WorkerPool;
+
+/// The backoff that `VirtualRun` lets pass.
+pub(crate) const BACKOFF: Duration = Duration::from_millis(100);
+const OTHER_FAILURE: &str = "a failure the supervisor does not name";
+
+/// What the behavior does with a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "tag")]
+pub(crate) enum Kind {
+  Work,
+  Become,
+  Decline,
+  Stop,
+  Fail,
+  Escape,
+  Nested,
+  Untidy,
+  Deep,
+}
+
+/// How the behavior starts after the backoff.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "tag")]
+pub(crate) enum Begin {
+  Runs,
+  StartsStopped,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "tag")]
+pub(crate) enum Signal {
+  PreRestart,
+  PostStop,
+}
+
+/// A signal, and the behavior that got it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct Sent {
+  pub(crate) signal: Signal,
+  pub(crate) to: i64,
+}
+
+/// The cause that the parent sees.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "tag")]
+pub(crate) enum Cause {
+  #[default]
+  NotHeard,
+  OwnFailure,
+  UnstashLayer,
+  OnlyText,
+}
+
+impl Cause {
+  fn of(text: &str) -> Self {
+    match text {
+      | "fail" | OTHER_FAILURE => Self::OwnFailure,
+      | layer if layer.starts_with('[') && layer.contains("] when unstashing in [") => Self::UnstashLayer,
+      | _ => Self::OnlyText,
+    }
+  }
+}
+
+/// What a user sees of the actor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Event {
+  Started,
+  Handled(i64),
+  Unhandled(i64),
+  Dead(i64),
+  Signalled(Sent),
+  /// The parent hears that the actor has ended.
+  Ended(Cause),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Input {
+  id: i64,
+  kind: Kind,
+}
+
+impl Input {
+  pub(crate) fn new(id: i64, kind: Kind) -> Self {
+    Self { id, kind }
+  }
+}
+
+/// Whether a behavior panics at `PreRestart`, with the type that its supervisor
+/// handles.
+#[derive(Clone, Copy, PartialEq)]
+enum Cleanup {
+  Works,
+  Panics,
+}
+
+#[derive(Default)]
+struct Record {
+  events: Vec<Event>,
+  /// The messages a behavior left unhandled, until the event that reports each.
+  /// The behavior takes a message by value, so that event does not carry it.
+  declined: Vec<i64>,
+  /// Whether the next start answers `stopped`.
+  starts_as_stopped: bool,
+}
+
+impl Record {
+  fn starts(&self) -> usize {
+    self.events.iter().filter(|event| **event == Event::Started).count()
+  }
+}
+
+#[derive(Clone)]
+pub(crate) struct SharedRecord {
+  record: Arc<Mutex<Record>>,
+  started: Arc<Condvar>,
+  strategy: SupervisorStrategy,
+  /// Holds the run of a failed actor in its `PreRestart`, if there is one.
+  ///
+  /// The backoff starts after that signal. What the actor is sent before the
+  /// release is ahead of the timer's signal in the mailbox, so the stash gets it
+  /// however short the backoff is.
+  holds: Option<WorkerPool>,
+}
+
+impl SharedRecord {
+  pub(crate) fn new(strategy: SupervisorStrategy, holds: Option<WorkerPool>) -> Self {
+    Self { record: Arc::default(), started: Arc::default(), strategy, holds }
+  }
+
+  fn lock(&self) -> MutexGuard<'_, Record> {
+    self.record.lock().expect("no panic holds the record")
+  }
+
+  /// The events so far.
+  pub(crate) fn events(&self) -> Vec<Event> {
+    self.lock().events.clone()
+  }
+
+  fn note(&self, event: Event) {
+    self.lock().events.push(event);
+  }
+
+  /// Sets how the next start answers, and returns how often the actor has started.
+  pub(crate) fn begins_next_as(&self, begin: Begin) -> usize {
+    let mut record = self.lock();
+    record.starts_as_stopped = begin == Begin::StartsStopped;
+    record.starts()
+  }
+
+  /// Waits until the actor has started more than `starts` times.
+  pub(crate) fn wait_for_start_after(&self, starts: usize, limit: Duration) -> bool {
+    let (record, _) = self
+      .started
+      .wait_timeout_while(self.lock(), limit, |record| record.starts() <= starts)
+      .unwrap_or_else(PoisonError::into_inner);
+    record.starts() > starts
+  }
+
+  /// The supervised actor.
+  fn supervised(&self) -> Behavior<Input> {
+    let shared = self.clone();
+    Behaviors::with_stash(1, move |stash| {
+      let starts_as_stopped = {
+        let mut record = shared.lock();
+        record.events.push(Event::Started);
+        record.starts_as_stopped
+      };
+      shared.started.notify_all();
+      if starts_as_stopped {
+        Behaviors::stopped()
+      } else {
+        shared.behavior(1, stash, Cleanup::Works)
+      }
+    })
+    .on_failure::<TestError>(self.strategy.clone())
+  }
+
+  /// The behavior `number` of one start; 0 is the one that takes the messages
+  /// a behavior unstashes itself, and -1 the one that 0 unstashes into.
+  fn behavior(&self, number: i64, stash: StashBuffer<Input>, cleanup: Cleanup) -> Behavior<Input> {
+    let (record, signalled) = (self.clone(), self.clone());
+    Behaviors::try_receive_with_signal(
+      move |ctx: &mut dyn ActorContext<Input>, input: Input| record.handle(ctx, number, &stash, input),
+      move |_ctx, signal: &ActorSignal| {
+        let seen = match signal {
+          | ActorSignal::PreRestart => Signal::PreRestart,
+          | ActorSignal::PostStop => Signal::PostStop,
+          | _ => return Ok(Behaviors::unhandled()),
+        };
+        signalled.note(Event::Signalled(Sent { signal: seen, to: number }));
+        if let (Signal::PreRestart, Some(pool)) = (seen, &signalled.holds) {
+          pool.hold_run();
+        }
+        if seen == Signal::PreRestart && cleanup == Cleanup::Panics {
+          panic_any(TestError::new("no cleanup"));
+        }
+        Ok(Behaviors::same())
+      },
+    )
+  }
+
+  fn handle(
+    &self,
+    ctx: &mut dyn ActorContext<Input>,
+    number: i64,
+    stash: &StashBuffer<Input>,
+    input: Input,
+  ) -> result::Result<Behavior<Input>, ActorError> {
+    if input.kind == Kind::Decline {
+      self.lock().declined.push(input.id);
+      return Ok(Behaviors::unhandled());
+    }
+    if number > 0 {
+      self.note(Event::Handled(input.id));
+    }
+    match input.kind {
+      | Kind::Work => Ok(Behaviors::same()),
+      | Kind::Become => Ok(self.behavior(number + 1, stash.clone(), Cleanup::Works)),
+      | Kind::Stop => Ok(Behaviors::stopped()),
+      | Kind::Fail => Err(ActorError::from(TestError::new("fail"))),
+      | Kind::Nested | Kind::Untidy | Kind::Deep => {
+        let kind = if input.kind == Kind::Deep { Kind::Nested } else { Kind::Fail };
+        let cleanup = if input.kind == Kind::Untidy { Cleanup::Panics } else { Cleanup::Works };
+        stash.stash(Input { id: input.id, kind });
+        Ok(stash.unstash_all(ctx, self.behavior(if number > 0 { 0 } else { number - 1 }, stash.clone(), cleanup)))
+      },
+      | Kind::Escape | Kind::Decline => Err(ActorError::custom(OTHER_FAILURE)),
+    }
+  }
+
+  /// Records the dead letters and the unhandled messages that `system`
+  /// publishes, on the thread that publishes them.
+  pub(crate) fn listen(&self, system: &ActorSystem) {
+    let (letters, unhandled) = (self.clone(), self.clone());
+    let subscribe = |name, class, record: Box<dyn Fn(Message) + Send + Sync>| {
+      let listener = system.downgrade().function_ref(name, move |_: Option<&ClassicActorRef>, event| record(event));
+      assert!(system.event_stream().subscribe(Some(listener), class), "the system publishes to `{name}`");
+    };
+    subscribe(
+      "dead-letters",
+      EventClass::of::<DeadLetter>(),
+      Box::new(move |event| {
+        let letter = event.downcast_ref::<DeadLetter>().expect("a dead letter").clone();
+        let id = TypedDeadLetter::from_classic(letter).with_message(|input: &Input| input.id);
+        letters.lock().events.extend(id.map(Event::Dead));
+      }),
+    );
+    subscribe(
+      "unhandled-messages",
+      EventClass::of::<UnhandledMessage>(),
+      Box::new(move |_event| {
+        let mut record = unhandled.lock();
+        let id = record.declined.remove(0);
+        record.events.push(Event::Unhandled(id));
+      }),
+    );
+  }
+
+  /// Spawns and watches the supervised actor, and passes every message on.
+  pub(crate) fn parent(&self) -> Behavior<Input> {
+    let record = self.clone();
+    Behaviors::setup(move |ctx: &mut dyn ActorContext<Input>| {
+      let actor = ctx.spawn(record.supervised(), "supervised");
+      ctx.watch(&actor);
+      let record = record.clone();
+      Behaviors::receive_with_signal(
+        move |_ctx, input: Input| {
+          actor.tell(input);
+          Behaviors::same()
+        },
+        move |_ctx, signal: &ActorSignal| {
+          match signal {
+            | ActorSignal::ChildFailed(failed) => {
+              record.note(Event::Ended(Cause::of(failed.cause().message().unwrap_or_default())));
+            },
+            | other if other.terminated().is_some() => record.note(Event::Ended(Cause::NotHeard)),
+            | _ => {},
+          }
+          Behaviors::same()
+        },
+      )
+    })
+  }
+}
+
+/// A system in which one walk takes place. The test drives the system and its clock.
+pub(crate) struct VirtualRun {
+  _kit: ActorTestKit,
+  time: ManualTime,
+  parent: ActorRef<Input>,
+  record: SharedRecord,
+  sent: i64,
+}
+
+impl VirtualRun {
+  /// Starts the actor below a supervisor whose `strategy` waits for [`BACKOFF`].
+  pub(crate) fn start(strategy: SupervisorStrategy) -> Self {
+    let kit = ActorTestKit::with_setup("RestartStashReplay", ManualTime::config());
+    let time = ManualTime::from_system(kit.system());
+    let record = SharedRecord::new(strategy, None);
+    record.listen(kit.system().classic());
+    let parent = kit.spawn(record.parent());
+    let run = Self { _kit: kit, time, parent, record, sent: 0 };
+    run.settle(Duration::ZERO);
+    run
+  }
+
+  /// Moves the clock by `amount` and runs the system until nothing is left.
+  fn settle(&self, amount: Duration) {
+    self.time.time_passes(amount);
+    self.time.time_passes(Duration::ZERO);
+  }
+
+  /// Sends a message, and returns when nothing is left to run.
+  pub(crate) fn tell(&mut self, kind: Kind) {
+    self.sent += 1;
+    self.parent.tell(Input::new(self.sent, kind));
+    self.settle(Duration::ZERO);
+  }
+
+  /// Lets the backoff end, and returns when nothing is left to run.
+  pub(crate) fn restart(&self, begin: Begin) {
+    self.record.begins_next_as(begin);
+    self.settle(BACKOFF);
+  }
+
+  /// The events so far.
+  pub(crate) fn events(&self) -> Vec<Event> {
+    self.record.events()
+  }
+}

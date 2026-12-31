@@ -45,7 +45,6 @@ crates/actor-typed/kernel/specs/interface/local_receptionist_contract.qnt  # mov
 crates/actor-typed/kernel/specs/interface/message_adaption_failure_contract.qnt  # moved from crates/actor/typed/specs/message_adaption_failure.qnt
 crates/actor-typed/kernel/specs/interface/nested_failure_contract.qnt  # moved from crates/actor/typed/specs/nested_failure.qnt
 crates/actor-typed/kernel/specs/interface/pipe_to_self_panic_contract.qnt  # moved from crates/actor/typed/specs/pipe_to_self_panic.qnt
-crates/actor-typed/kernel/specs/interface/restart_stash_contract.qnt  # moved from crates/actor/typed/specs/restart_stash.qnt
 crates/actor-typed/kernel/specs/interface/spawn_protocol_contract.qnt  # moved from crates/actor/typed/specs/spawn_protocol.qnt
 crates/actor-typed/kernel/specs/interface/stash_buffer_contract.qnt  # moved from crates/actor/typed/specs/stash_buffer.qnt
 crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt  # moved from crates/actor/typed/specs/stash_buffer_lending.qnt

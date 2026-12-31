@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/impl/restart_stash_impl.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/restart_stash_impl_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "typed-restart-stash-impl-mutants"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "restart_stash_impl_mbt_test::restart_stash_impl_matches_quint_spec",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}

@@ -2,16 +2,16 @@
   "issue": 3973,
   "behavior": "A behavior that fails at a message from its own unstash gets PreRestart once and is restarted once, also when that PreRestart panics with a failure that its supervisor handles, because the supervisor signals past itself and only logs the panic (Pekko v2.0.0 typed/internal/Supervision.scala:317-355, StashBufferImpl.scala:204-212)",
   "spec": "crates/actor-typed/kernel/specs/interface/restart_stash_contract.qnt",
-  "module": "restart_stash",
+  "module": "restart_stash_contract",
   "run": "failedPreRestartIsNoNewFailureTest",
   "replay": "typed-restart-stash",
   "evidence": {
     "operation": "A supervised actor hands a message from its stash to a behavior that fails at it and panics at PreRestart, on a manual clock and on worker threads",
-    "observation": "The signals, the starts, the messages, the stop and the cause that the parent sees agree with 400 random walks of the spec. The broken model whose supervisor signals through itself differs at tellUntidy, in the signals",
+    "observation": "The signals, the starts, the messages, the stop and the cause that the parent sees agree with 400 random walks of the spec. The broken rule whose supervisor signals through itself differs at mutantTell, in the signals. restart_stash_impl.qnt has the same defect as one step inside the turn, mutantSignalItself, which differs in the signals as well",
     "pending": {
-      "quint": "Locally, quint test passes all 19 runs, and 5000 random walks keep the invariant. The URL of the CI job for Apalache is filled in after the merge.",
-      "reach": "Locally, restart_stash_matches_quint_spec passes, and its walks take every action, tellUntidy included. The URL of the CI job is filled in after the merge.",
-      "rust": "Locally, restart_stash_rejects_each_mutant names the action and the field of each broken model. The URL of the CI job is filled in after the merge.",
+      "quint": "Locally, quint test passes all 19 runs of the contract and all 10 of restart_stash_impl.qnt, and 5000 random walks of each keep its invariant. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, restart_stash_matches_quint_spec and restart_stash_impl_matches_quint_spec pass, and their walks take every action, tellUntidy and logCleanupFailure included. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, restart_stash_rejects_each_mutant and restart_stash_impl_rejects_each_mutant name the action and the field of each broken rule and step. The URL of the CI job is filled in after the merge.",
       "before_fix": "Locally, with restart_supervisor.rs of main at 4c497eab76, the replay differs after tellUntidy in the signals, on the manual clock and on threads, and all five tests of unstash_pre_restart_failure_test fail. The URL of a CI job is not available for that state."
     }
   }
