@@ -25,7 +25,6 @@ extern crate fraktor_actor;
 
 use std::{
   future::Future,
-  panic::{self, AssertUnwindSafe},
   pin::Pin,
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -39,6 +38,7 @@ use fraktor_stream_kernel::kernel::{
   error::{StreamDetachedError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+  substream::source::{SubSourceOutlet, SubSourceOutletHandler},
 };
 
 const EVENT_LIMIT: usize = 1_000;
@@ -279,8 +279,40 @@ fn a_waiter_is_woken_even_when_dropping_a_captured_value_panics() {
   let woken = Arc::new(CountingWake(AtomicUsize::new(0)));
   let waker = Waker::from(woken.clone());
   assert!(Pin::new(&mut feedback).poll(&mut Context::from_waker(&waker)).is_pending());
-  let outcome = panic::catch_unwind(AssertUnwindSafe(|| interpreter.finish()));
-  assert!(outcome.is_err(), "the captured value's drop panicked");
+  // Like a failure of `postStop`, the panic ends nothing but the stage (`GraphInterpreter.scala:859-868`, #3885).
+  interpreter.finish();
+  assert!(interpreter.stage(0).post_stop_error_seen(), "the captured value's drop panicked");
   assert_eq!(woken.0.load(Ordering::SeqCst), 1, "the waiter was woken");
   assert!(matches!(feedback.value(), Some(Err(_))), "the feedback failed");
+}
+
+struct IgnorePull;
+
+impl SubSourceOutletHandler<i32> for IgnorePull {
+  fn on_pull(&mut self, _cx: &mut StageContext<'_>, _outlet: &SubSourceOutlet<i32>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+/// `afterPostStop` closes the substream ports after the callbacks (`GraphStage.scala:1654-1667`).
+#[test]
+fn a_substream_closes_even_when_dropping_a_captured_value_panics() {
+  let guard = PanicOnDrop;
+  let (mut interpreter, _callback) = interpreter_with(move |_cx, _event: u8| {
+    let _keep = &guard;
+    Ok(())
+  });
+  interpreter.init();
+  let mut outlet = None;
+  interpreter.invoke_stage_callback(0, |cx| {
+    outlet = Some(SubSourceOutlet::new(cx, "subOut", IgnorePull));
+    Ok(())
+  });
+  let outlet = outlet.expect("the source ran");
+  assert!(!outlet.is_closed());
+  // `complete_stage` would close the substreams itself (`GraphStage.scala:962-979`).
+  interpreter.finish();
+  assert!(interpreter.stage(0).post_stop_error_seen(), "the captured value's drop panicked");
+  assert!(outlet.is_closed(), "the substream outlived its stage");
+  assert_eq!(interpreter.connection(0).out_owner(), None);
 }

@@ -290,14 +290,14 @@ impl Connection {
   pub fn clear_all(&mut self) {
     self.in_owner = None;
     self.out_owner = None;
-    self.spare = None;
-    self.discard_pending();
-    self.clear_delivered_slot();
-    self.failure = None;
-    self.cancel_cause = None;
     self.queued = false;
     self.chased_push = false;
     self.chased_pull = false;
+    self.spare = None;
+    self.failure = None;
+    self.cancel_cause = None;
+    self.discard_pending();
+    self.clear_delivered_slot();
   }
 
   const fn has_owner(&self) -> bool {

@@ -29,7 +29,6 @@ mod support {
 
 use std::{
   future::Future,
-  panic::{catch_unwind, AssertUnwindSafe},
   pin::Pin,
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -331,8 +330,9 @@ fn a_panicking_lazy_message_drop_cannot_leave_the_function_ref_registered() {
   let (system, supervisor) = TestSystem::start("StageActorLifecycle-drop-panic");
   let (mut interpreter, reference) = interpreter(&supervisor, Arc::new(()));
   reference.tell(PanicOnDrop, reference.no_sender());
-  let result = catch_unwind(AssertUnwindSafe(|| interpreter.finish()));
-  assert!(result.is_err());
+  // `finalizeStage` catches and logs what `afterPostStop` throws (`GraphInterpreter.scala:859-868`, #3885).
+  interpreter.finish();
+  assert!(interpreter.stage(1).post_stop_error_seen(), "the payload was dropped with a panic");
   assert!(system.is_actor_terminated(&reference), "function ref survived its stage");
 }
 
@@ -359,8 +359,9 @@ fn a_panicking_stage_actor_behaviour_drop_cannot_leave_feedback_pending() {
     .expect("active stage");
   let waker = Waker::from(wake.clone());
   assert!(Pin::new(&mut feedback).poll(&mut Context::from_waker(&waker)).is_pending());
-  let result = catch_unwind(AssertUnwindSafe(|| interpreter.finish()));
-  assert!(result.is_err());
+  // `finalizeStage` catches and logs what `afterPostStop` throws (`GraphInterpreter.scala:859-868`, #3885).
+  interpreter.finish();
+  assert!(interpreter.stage(1).post_stop_error_seen(), "the payload was dropped with a panic");
   let error = feedback.value().expect("feedback was settled").expect_err("stage stopped");
   assert!(error.downcast_ref::<StreamDetachedError>().is_some());
   assert_eq!(wake.wakes_after_release.load(Ordering::SeqCst), 1);

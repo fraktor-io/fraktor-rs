@@ -17,6 +17,7 @@
 //! Type-erased stage logic owned by `GraphInterpreter` (`GraphStageLogic`).
 
 use alloc::{borrow::Cow, boxed::Box, format, string::String, vec::Vec};
+use core::mem;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, logging::LogLevel, FunctionRef};
 use fraktor_stream_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
@@ -479,7 +480,8 @@ impl StageLogic {
     self.post_stop_count
   }
 
-  /// Returns whether a `postStop` error or panic was caught and isolated.
+  /// Returns whether an error or a panic of `postStop`, or of the destructor of a value that this stage held, was
+  /// caught and isolated. A panic of an element that was left in a connection is only logged.
   #[must_use]
   pub const fn post_stop_error_seen(&self) -> bool {
     self.post_stop_error_seen
@@ -600,7 +602,7 @@ impl StageLogic {
     self.pre_start_count += 1;
   }
 
-  /// Runs `postStop` once if every port is closed, and returns its failure.
+  /// Runs `postStop` once if every port is closed, releases the stage, and returns the first failure.
   pub(crate) fn finalize(&mut self) -> Result<(), StreamError> {
     if self.started && !self.finalized && self.shutdown.is_completed() {
       return self.run_post_stop_and_release();
@@ -608,13 +610,13 @@ impl StageLogic {
     Ok(())
   }
 
-  /// Runs `postStop` once whatever the ports are, and returns its failure.
+  /// Runs `postStop` once whatever the ports are, releases the stage, and returns the first failure.
   pub(crate) fn force_finalize(&mut self) -> Result<(), StreamError> {
     if self.started && !self.finalized {
       return self.run_post_stop_and_release();
     }
     if !self.started {
-      self.release_resources();
+      return self.release_resources();
     }
     Ok(())
   }
@@ -625,34 +627,51 @@ impl StageLogic {
     let handler =
       self.in_out_handler.as_mut().map_or(Ok(()), |h| StreamError::catching(|| h.post_stop()).unwrap_or_else(Err));
     let hook = self.on_post_stop.take().map_or(Ok(()), |hook| StreamError::catching(hook).unwrap_or_else(Err));
-    let outcome = handler.and(hook);
+    let released = self.release_resources();
+    let outcome = handler.and(hook).and(released);
     self.post_stop_error_seen = outcome.is_err();
-    self.release_resources();
     outcome
   }
 
-  fn release_resources(&mut self) {
-    self.on_pre_start = None;
-    self.on_post_stop = None;
-    self.on_boundary_abort = None;
-    self.on_input_abort = None;
+  /// Releases the handlers and everything else that the user gave the stage (`releaseStage`,
+  /// `GraphInterpreter.scala:801-812`).
+  ///
+  /// Pekko only clears references there. Here a destructor of the user runs, and one that panics keeps nothing
+  /// else in the stage. Its panic is a failure of the end of the stage, like one of `postStop`.
+  fn release_resources(&mut self) -> Result<(), StreamError> {
+    let mut outcome = Ok(());
+    Self::empty(&mut self.on_pre_start, &mut outcome);
+    Self::empty(&mut self.on_post_stop, &mut outcome);
+    Self::empty(&mut self.on_boundary_abort, &mut outcome);
+    Self::empty(&mut self.on_input_abort, &mut outcome);
     if !self.supervision_decider.is_stopping() {
-      self.supervision_decider = SupervisionDecider::stopping();
+      let decider = mem::take(&mut self.supervision_decider);
+      StreamError::release(&mut outcome, || drop(decider));
     }
-    self.in_out_handler = None;
+    Self::empty(&mut self.in_out_handler, &mut outcome);
     for slot in self.in_handlers.iter_mut() {
-      *slot = None;
+      Self::empty(slot, &mut outcome);
     }
     for slot in self.out_handlers.iter_mut() {
-      *slot = None;
+      Self::empty(slot, &mut outcome);
     }
-    for emissions in self.emissions.iter_mut() {
-      emissions.clear();
+    for emissions in self.emissions.iter_mut().filter(|emissions| !emissions.is_empty()) {
+      StreamError::release(&mut outcome, || emissions.clear());
     }
-    for reading in self.readings.iter_mut() {
-      *reading = None;
+    for slot in self.readings.iter_mut() {
+      Self::empty(slot, &mut outcome);
     }
     self.deferred_cancels.clear();
-    self.async_parts.close();
+    StreamError::release(&mut outcome, || self.async_parts.close());
+    // Those that `close` left, because the destructor of a callback panicked in it.
+    StreamError::release(&mut outcome, || self.async_parts.clean_up_substreams(None));
+    outcome
+  }
+
+  /// Drops the value of `slot`, which is empty before the destructor runs.
+  fn empty<T>(slot: &mut Option<T>, outcome: &mut Result<(), StreamError>) {
+    if let Some(value) = slot.take() {
+      StreamError::release(outcome, || drop(value));
+    }
   }
 }

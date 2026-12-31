@@ -413,11 +413,6 @@ impl GraphInterpreter {
     self.initialized && !self.finished && !self.stages[stage].is_finalized()
   }
 
-  fn discard_async_inputs(&self, stage: usize) {
-    let discarded = self.async_inputs.discard_stage(stage);
-    drop(discarded);
-  }
-
   /// Processes up to `event_limit` queued events (plus bounded chasing) and returns the number of
   /// top-level events processed (`GraphInterpreter.scala:491-580`).
   pub fn execute(&mut self, event_limit: usize) -> usize {
@@ -491,8 +486,8 @@ impl GraphInterpreter {
       return;
     }
     self.finished = true;
-    // Pekko resets the name after the last `postStop` (`GraphInterpreter.scala:394`). It goes first here, because a
-    // second `finish` does nothing, and the destructor of a handler can panic below. No `postStop` can read it.
+    // Pekko resets the name after the last `postStop` (`GraphInterpreter.scala:394`). No `postStop` can read it, so it
+    // goes first here.
     self.active_stage = None;
     self.release_supervisor_abort();
     self.sub_fusing_materializer = None;
@@ -503,16 +498,33 @@ impl GraphInterpreter {
         self.log_failure(StagePanicMoment::PostStop, stage_id, &error);
       }
     }
-    // Every stage stopped: the queued inputs are dropped at once, outside the queue's lock.
+    // Every stage stopped: the queued inputs are dropped now, outside the queue's lock.
     self.async_inputs.clear_host();
     let discarded = self.async_inputs.take_all();
-    drop(discarded);
+    for input in discarded {
+      let stage = input.stage();
+      let mut dropped = Ok(());
+      StreamError::release(&mut dropped, || drop(input));
+      self.log_release(stage, dropped);
+    }
     self.pending_finalizations = 0;
     self.chased_push = None;
     self.chased_pull = None;
     self.chase_budget = self.chase_budget.abort();
-    for conn in &mut self.connections {
-      conn.clear_all();
+    for conn_id in 0..self.connections.len() {
+      let connection = &mut self.connections[conn_id];
+      let mut cleared = Ok(());
+      StreamError::release(&mut cleared, || connection.discard_pending());
+      StreamError::release(&mut cleared, || connection.clear_all());
+      let receiver = connection.snapshot_in_stage();
+      self.log_release(receiver, cleared);
+    }
+  }
+
+  /// Logs a destructor that panicked after `stage` had stopped, as a failure of the end of that stage.
+  fn log_release(&self, stage: Option<usize>, released: Result<(), StreamError>) {
+    if let (Some(stage_id), Err(error)) = (stage, released) {
+      self.log_failure(StagePanicMoment::PostStop, stage_id, &error);
     }
   }
 
@@ -838,19 +850,25 @@ impl GraphInterpreter {
     self.fail_active_stage(stage_id, error);
   }
 
-  /// Finalizes a stage and logs the failure of its `postStop` (`finalizeStage`,
-  /// `GraphInterpreter.scala:860-868`).
-  ///
-  /// The stage first loses its place as the active stage. Pekko resets that name in `releaseStage` (`:821`), but
-  /// here the destructor of a handler can panic before [`release_stage`](Self::release_stage) runs. No `postStop`
-  /// can read the name.
-  fn finalize_stage(&mut self, stage_id: usize) {
+  /// Stops a running stage without an open port: runs its `postStop`, releases it, and logs the first failure of
+  /// that. Returns whether it did (`afterStageHasRun`, `finalizeStage` and `releaseStage`,
+  /// `GraphInterpreter.scala:752-823,859-868`).
+  fn stop_completed_stage(&mut self, stage_id: usize) -> bool {
+    let stage = &mut self.stages[stage_id];
+    if !stage.is_started() || stage.is_finalized() || !stage.shutdown_counter().is_completed() {
+      return false;
+    }
+    // Pekko resets the name in `releaseStage` (`:821`). No `postStop` can read it, so it goes before.
     if self.active_stage == Some(stage_id) {
       self.active_stage = None;
     }
-    if let Err(error) = self.stages[stage_id].finalize() {
-      self.log_failure(StagePanicMoment::PostStop, stage_id, &error);
-    }
+    self.running_stages = self.running_stages.saturating_sub(1);
+    let mut outcome = stage.finalize();
+    self.release_stage_connections(stage_id, &mut outcome);
+    let discarded = self.async_inputs.discard_stage(stage_id);
+    StreamError::release(&mut outcome, || drop(discarded));
+    self.log_release(Some(stage_id), outcome);
+    true
   }
 
   // Fails the stage and aborts chasing, re-enqueuing chased slots.
@@ -877,45 +895,23 @@ impl GraphInterpreter {
     }
   }
 
-  /// Releases the connections of a finalized stage (`releaseStage`, `GraphInterpreter.scala:801-823`).
-  fn release_stage(&mut self, stage_id: usize) {
-    let in_len = self.stages[stage_id].in_connections().len();
-    for i in 0..in_len {
-      let conn_id = self.stages[stage_id].in_connections()[i];
-      self.connections[conn_id].release_stage_owner(stage_id);
-    }
-    let out_len = self.stages[stage_id].out_connections().len();
-    for i in 0..out_len {
-      let conn_id = self.stages[stage_id].out_connections()[i];
-      self.connections[conn_id].release_stage_owner(stage_id);
+  /// Detaches a stage from its connections. An element that nobody can grab any more is dropped with them.
+  fn release_stage_connections(&mut self, stage_id: usize, outcome: &mut Result<(), StreamError>) {
+    let stage = &self.stages[stage_id];
+    for &conn_id in stage.in_connections().iter().chain(stage.out_connections()) {
+      let connection = &mut self.connections[conn_id];
+      StreamError::release(outcome, || connection.release_stage_owner(stage_id));
     }
   }
 
   fn after_stage_has_run(&mut self, stage_id: usize) {
-    if self.stages[stage_id].is_started()
-      && !self.stages[stage_id].is_finalized()
-      && self.stages[stage_id].shutdown_counter().is_completed()
-    {
-      if self.pending_finalizations > 0 {
-        self.pending_finalizations -= 1;
-      }
-      self.finalize_stage(stage_id);
-      self.running_stages = self.running_stages.saturating_sub(1);
-      self.release_stage(stage_id);
-      self.discard_async_inputs(stage_id);
+    if self.stop_completed_stage(stage_id) {
+      self.pending_finalizations = self.pending_finalizations.saturating_sub(1);
     }
     while self.pending_finalizations > 0 {
       self.pending_finalizations = 0;
       for idx in 0..self.initialized_stages {
-        if self.stages[idx].is_started()
-          && !self.stages[idx].is_finalized()
-          && self.stages[idx].shutdown_counter().is_completed()
-        {
-          self.finalize_stage(idx);
-          self.running_stages = self.running_stages.saturating_sub(1);
-          self.release_stage(idx);
-          self.discard_async_inputs(idx);
-        }
+        self.stop_completed_stage(idx);
       }
     }
     if self.is_completed() {

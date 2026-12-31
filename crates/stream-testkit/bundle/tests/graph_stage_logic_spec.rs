@@ -337,10 +337,17 @@ fn not_double_terminate_a_single_stage() {
   assert!(!interpreter.stage(PASS_THROUGH).is_finalized());
   assert_eq!(interpreter.active_stage(), None);
 
+  // A connection of Pekko refers to the handler at each end. Here that is the handler of the stage's port.
   assert_eq!(interpreter.connection(0).in_owner(), None);
+  assert!(!interpreter.stage(G).has_in_handler(0), "upstreamConnection.inHandler should be(null)");
   let partially_released = interpreter.connection(1);
   assert_eq!(partially_released.out_owner(), None);
+  assert!(!interpreter.stage(G).has_out_handler(0), "partiallyReleasedConnection.outHandler should be(null)");
   assert_eq!(partially_released.in_owner(), Some((PASS_THROUGH, 0)));
+  assert!(
+    interpreter.stage(PASS_THROUGH).has_in_handler(0),
+    "partiallyReleasedConnection.inHandler should not be null"
+  );
 
   let snapshot = interpreter.to_snapshot();
   let (in_label, out_label, _) = &snapshot.connections[1];

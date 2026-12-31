@@ -138,6 +138,16 @@ impl StreamError {
     }
   }
 
+  /// Runs `release` once and keeps its panic in `outcome`, unless an earlier step of the same release failed.
+  ///
+  /// A destructor of the user may panic. When each value is dropped in a call of its own, such a panic does not
+  /// keep the other values.
+  pub(crate) fn release(outcome: &mut Result<(), Self>, release: impl FnOnce()) {
+    if let (Err(panic), Ok(())) = (Self::catching(release), &outcome) {
+      *outcome = Err(panic);
+    }
+  }
+
   /// Converts a port protocol violation raised by a stage operation into a `StreamError`.
   #[must_use]
   pub fn from_protocol(error: PortProtocolError) -> Self {
