@@ -2965,19 +2965,36 @@ impl SharedTables {
       .and_then(|cell| cell.parent())
       .or_else(|| parent.cloned())
       .unwrap_or_else(|| self.user_guardian().clone());
-    self.child_ended_under(&parent, head);
-    self.supervise_unregistered_child(&parent, head);
-    // The cell that never ran is let go with the watches of its routees, which are not
-    // taken back (`RoutedActorCell.scala:114-130`).
-    if let Some(cell) = drain.cell.take() {
-      #[cfg(feature = "test-support")]
-      if let Some(handle) = cell.handle() {
-        handle.mark_terminated();
-      }
-      drop(cell);
-    }
-    let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
-    self.leave_children_of_refused_head(children, leftover_fn_refs);
+    let finish_rejected_head = || {
+      self.child_ended_under(&parent, head);
+      self.supervise_unregistered_child(&parent, head);
+      let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
+      self.leave_children_of_refused_head(children, leftover_fn_refs);
+      deferred
+    };
+    // Drop the unstarted cell (and its `Props` captures) before freeing the
+    // child name under `parent` so a replacement child with the same name never
+    // races with `Props` drop (#2480). The cell that never ran is let go with
+    // the watches of its routees, which are not taken back
+    // (`RoutedActorCell.scala:114-130`).
+    execution_host::settle_unwind(
+      || {
+        if let Some(cell) = drain.cell.take() {
+          #[cfg(feature = "test-support")]
+          if let Some(handle) = cell.handle() {
+            handle.mark_terminated();
+          }
+          drop(cell);
+        }
+      },
+      || {
+        execution_host::ignore_unwind(|| {
+          let deferred = finish_rejected_head();
+          drop(deferred);
+        });
+      },
+    );
+    let deferred = finish_rejected_head();
     for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create { .. })) {
       self.route_drained_system_message(message, head.clone());
     }
@@ -3055,28 +3072,47 @@ impl SharedTables {
     drop(node.take_deferred_pool());
     let mut drain = self.close_mailbox_of_aborted(child, mailbox);
     let parent = drain.cell.as_ref().and_then(|cell| cell.parent()).unwrap_or_else(|| self.user_guardian().clone());
-    let removed = if self.owns(&parent) { parent.children_hub().and_then(|hub| hub.remove_child(child)) } else { None };
-    let parent_leftovers = if let Some((record, ended, leftovers)) = removed {
-      drop(record);
-      drop(ended);
-      leftovers
-    } else {
-      Vec::new()
+    let finish_aborted_child = || {
+      let removed =
+        if self.owns(&parent) { parent.children_hub().and_then(|hub| hub.remove_child(child)) } else { None };
+      let parent_leftovers = if let Some((record, ended, leftovers)) = removed {
+        drop(record);
+        drop(ended);
+        leftovers
+      } else {
+        Vec::new()
+      };
+      child.clear_routed_routees();
+      // Nobody can register a function reference or child any more once the hub
+      // closes here. Handle both started and unstarted children before any user
+      // callbacks run so an unwind cannot leave open `Mailbox <-> ActorCell`
+      // cycles.
+      // Only a pool head has started children before its own start: its routees.
+      let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
+      self.leave_children_of_refused_head(children, leftover_fn_refs);
+      if !parent_leftovers.is_empty() {
+        self.teardown_leftover_children(parent_leftovers, Vec::new());
+      }
+      deferred
     };
-    child.clear_routed_routees();
-    // Nobody can register a function reference or child any more once the hub
-    // closes here. Handle both started and unstarted children before any user
-    // callbacks run so an unwind cannot leave open `Mailbox <-> ActorCell`
-    // cycles.
-    // Only a pool head has started children before its own start: its routees.
-    let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
-    self.leave_children_of_refused_head(children, leftover_fn_refs);
-    if !parent_leftovers.is_empty() {
-      self.teardown_leftover_children(parent_leftovers, Vec::new());
-    }
-    if let Some(mut cell) = drain.cell.take() {
-      self.unwatch_watched_actors(&mut cell);
-    }
+    // Unwatch and drop the unstarted cell (including its `Props` captures)
+    // before removing the child from `parent`'s container so name reuse never
+    // races with `Props` drop (#2480).
+    execution_host::settle_unwind(
+      || {
+        if let Some(mut cell) = drain.cell.take() {
+          self.unwatch_watched_actors(&mut cell);
+          drop(cell);
+        }
+      },
+      || {
+        execution_host::ignore_unwind(|| {
+          let deferred = finish_aborted_child();
+          drop(deferred);
+        });
+      },
+    );
+    let deferred = finish_aborted_child();
     // A start that panicked has left its `Create`, which nobody has sent.
     for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create { .. })) {
       self.route_drained_system_message(message, child.clone());
@@ -3907,6 +3943,13 @@ impl SharedTables {
     function_refs_closed: bool,
     is_root: bool,
   ) {
+    // Drop any remaining user-holding fields inside `CellFrame` before closing
+    // the mailbox or notifying the parent or watchers (for example when
+    // `post_stop` unwound on a catcherless host). Idempotent when
+    // `run_post_stop` already cleared them (#2480).
+    let frame = cell.enter_hook_frame();
+    cell.clear_for_termination();
+    drop(frame);
     if !mailbox.is_closed() {
       let drain = mailbox.close();
       let runs = self.manual.take_runs_of(mailbox);
@@ -4124,29 +4167,97 @@ impl SharedTables {
   }
 
   /// Runs `postStop` on the behaviour of `cell`, publishing an error when it
-  /// throws.
+  /// throws, and then drops all five user-holding fields inside `CellFrame`
+  /// under `failure_catcher` before the mailbox closes or the parent is
+  /// notified (#2480, approved 2026-12-31).
   fn run_post_stop(&self, cell: &mut ActorCell, sender: Option<ActorRef>) {
     let self_ref = cell.self_ref();
     let hook_sender = sender.unwrap_or_else(|| self.dead_letters());
-    let current_message = cell.failed_current_message();
-    let mut stack = BehaviorStack::new();
-    let mut local = cell.take_local_state();
-    local.cancel_all_timers();
     let frame = cell.enter_hook_frame();
-    let ran = {
-      let mut context =
-        ActorContext::with_current_message(&self_ref, hook_sender, self, &mut stack, &mut local, current_message);
-      self.run_actor_hook(|| cell.post_stop_with_context(&mut context))
-    };
+    let (ran, post_stop_stack) =
+      cell.run_post_stop_hook(self, hook_sender, self.raw_failure_catcher(), Some(&self.failure_descriptions));
     if let HookOutcome::Failed(failure) = ran {
       let ActorHookFailure { message, cause_type, cause, .. } = *failure;
       self.publish_cell_failure(&self_ref, cause_type, message.as_deref(), cause.map(ErrorCause::from_actor_error));
     }
-    local.stash.clear();
-    local.reset_incarnation();
-    cell.restore_local_state(local);
-    cell.set_failed_message(None);
+    self.clear_cell_for_termination(cell, &self_ref, post_stop_stack);
     drop(frame);
+  }
+
+  /// Drops one termination-cleared value under the system's failure catcher,
+  /// publishing any panic as a `post_stop`-phase failure
+  /// (`FaultHandling.scala:254-257`).
+  fn drop_termination_field<T>(&self, self_ref: &ActorRef, value: Option<T>) {
+    let Some(value) = value else {
+      return;
+    };
+    let outcome = self.run_actor_hook(move || {
+      drop(value);
+      Ok(())
+    });
+    if let HookOutcome::Failed(failure) = outcome {
+      let ActorHookFailure { message, cause_type, cause, .. } = *failure;
+      self.publish_cell_failure(self_ref, cause_type, message.as_deref(), cause.map(ErrorCause::from_actor_error));
+    }
+  }
+
+  /// Takes all five user-holding fields out of `cell` and drops them
+  /// sequentially under the failure catcher with `settle_unwind` so a
+  /// panicking destructor on a catcherless host still clears every remaining
+  /// field before unwinding into [`FinishTerminateCleanup`].
+  ///
+  /// The failures that the actor recorded for its children, which are the
+  /// user's error values (`ActorAdapter.scala:83`), go first. When one of them
+  /// unwinds, the five fields are still in the cell for the cleanup.
+  fn clear_cell_for_termination(&self, cell: &mut ActorCell, self_ref: &ActorRef, post_stop_stack: BehaviorStack) {
+    self.drop_termination_field(self_ref, cell.local.child_failures.take());
+    let (behavior, stack, props, stash, failed_message) = cell.take_termination_values();
+    let mut stack = Some(stack);
+    let mut post_stop_stack = Some(post_stop_stack);
+    let mut props = props;
+    let mut stash = Some(stash);
+    let mut failed_message = failed_message;
+    execution_host::settle_unwind(
+      || self.drop_termination_field(self_ref, behavior),
+      || {
+        execution_host::ignore_unwind(|| drop(stack.take()));
+        execution_host::ignore_unwind(|| drop(post_stop_stack.take()));
+        execution_host::ignore_unwind(|| drop(props.take()));
+        execution_host::ignore_unwind(|| drop(stash.take()));
+        execution_host::ignore_unwind(|| drop(failed_message.take()));
+      },
+    );
+    execution_host::settle_unwind(
+      || self.drop_termination_field(self_ref, stack.take()),
+      || {
+        execution_host::ignore_unwind(|| drop(post_stop_stack.take()));
+        execution_host::ignore_unwind(|| drop(props.take()));
+        execution_host::ignore_unwind(|| drop(stash.take()));
+        execution_host::ignore_unwind(|| drop(failed_message.take()));
+      },
+    );
+    execution_host::settle_unwind(
+      || self.drop_termination_field(self_ref, post_stop_stack.take()),
+      || {
+        execution_host::ignore_unwind(|| drop(props.take()));
+        execution_host::ignore_unwind(|| drop(stash.take()));
+        execution_host::ignore_unwind(|| drop(failed_message.take()));
+      },
+    );
+    execution_host::settle_unwind(
+      || self.drop_termination_field(self_ref, props.take()),
+      || {
+        execution_host::ignore_unwind(|| drop(stash.take()));
+        execution_host::ignore_unwind(|| drop(failed_message.take()));
+      },
+    );
+    execution_host::settle_unwind(
+      || self.drop_termination_field(self_ref, stash.take()),
+      || {
+        execution_host::ignore_unwind(|| drop(failed_message.take()));
+      },
+    );
+    self.drop_termination_field(self_ref, failed_message.take());
   }
 
   /// Publishes every envelope in `envelopes` as a dead letter for
