@@ -16,9 +16,12 @@
 
 //! The signal that a child actor failed.
 
-use core::convert::Infallible;
+use core::{convert::Infallible, fmt};
 
-use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::FailureCause,
+  drop_one_by_one::{DropOneByOne, FailureChain},
+};
 
 use crate::{actor_ref::ActorRef, behavior::Terminated};
 
@@ -27,16 +30,20 @@ use crate::{actor_ref::ActorRef, behavior::Terminated};
 /// Mirrors `org.apache.pekko.actor.typed.ChildFailed`, which extends
 /// `Terminated` with the cause of the failure. Two of them are equal when they
 /// name the same actor and the same cause.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// The cause holds values of the user, whose drop may panic. A supervisor keeps this signal while it
+/// waits for a restart, and a dead letter carries it, so anyone may be the last one to hold it.
+/// Therefore it lets go of each of these values by itself.
+#[derive(Clone, PartialEq, Eq)]
 pub struct ChildFailed {
   terminated: Terminated,
-  cause: FailureCause,
+  cause: DropOneByOne<FailureChain<FailureCause>>,
 }
 
 impl ChildFailed {
   /// Creates the failure of the child `actor_ref` names.
   pub fn new<T: 'static>(actor_ref: &ActorRef<T>, cause: FailureCause) -> Self {
-    Self { terminated: Terminated::new(actor_ref), cause }
+    Self { terminated: Terminated::new(actor_ref), cause: DropOneByOne(FailureChain::new(Some(cause))) }
   }
 
   /// Returns the termination of the child.
@@ -50,7 +57,18 @@ impl ChildFailed {
   }
 
   /// Returns the cause of the failure.
+  ///
+  /// # Panics
+  ///
+  /// Never panics in practice: every signal is made with a cause and keeps it
+  /// until it is dropped.
   pub fn cause(&self) -> &FailureCause {
-    &self.cause
+    self.cause.outermost().expect("the signal keeps its cause until it is dropped")
+  }
+}
+
+impl fmt::Debug for ChildFailed {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.debug_struct("ChildFailed").field("terminated", &self.terminated).field("cause", self.cause()).finish()
   }
 }

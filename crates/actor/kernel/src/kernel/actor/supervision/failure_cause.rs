@@ -116,6 +116,19 @@ impl CauseLink {
       cause: Some(cause),
     }
   }
+
+  /// Returns this link with nothing below it: neither the cause that it wraps nor the one that its
+  /// value was raised around.
+  fn alone(&self) -> Self {
+    Self {
+      kind: self.kind,
+      message: self.message.clone(),
+      cause_type: self.cause_type,
+      value: self.value.as_ref().map(ErrorCause::thrown),
+      actor_path: self.actor_path.clone(),
+      cause: None,
+    }
+  }
 }
 
 impl FailureCause {
@@ -137,6 +150,29 @@ impl FailureCause {
   pub(crate) fn from_chain(chain: Vec<CauseLink>) -> Self {
     assert!(!chain.is_empty(), "a cause chain has at least one link");
     Self { chain: Arc::new(chain), at: 0 }
+  }
+
+  /// Returns every failure that this one keeps alive, each of them with nothing below it.
+  ///
+  /// These are the ones of the whole chain, which the failures share, and what each of them wraps
+  /// or was raised around. A failure comes before the ones below it, because a value may hold its
+  /// own cause as well.
+  pub(crate) fn taken_apart(self) -> Vec<Self> {
+    let mut apart = Vec::new();
+    let mut left: Vec<_> = self.whole_chain().rev().collect();
+    while let Some(failure) = left.pop() {
+      let link = failure.link();
+      for below in [link.value.as_ref().and_then(ErrorCause::below), link.cause.as_ref()].into_iter().flatten() {
+        left.extend(below.whole_chain().rev());
+      }
+      apart.push(Self::from_chain(vec![link.alone()]));
+    }
+    apart
+  }
+
+  /// Returns the failures that share the chain of this one, also the ones before it.
+  fn whole_chain(&self) -> impl DoubleEndedIterator<Item = Self> + '_ {
+    (0..self.chain.len()).map(|at| Self { chain: Arc::clone(&self.chain), at })
   }
 
   fn link(&self) -> &CauseLink {

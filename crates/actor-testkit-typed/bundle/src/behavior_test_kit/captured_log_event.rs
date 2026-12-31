@@ -16,18 +16,26 @@
 
 //! A log event captured by `BehaviorTestKit`.
 
-use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use std::fmt;
+
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::FailureCause,
+  drop_one_by_one::{DropOneByOne, FailureChain},
+};
 use fraktor_actor_typed_kernel::logging::LogLevel;
 
 /// Representation of a log event issued by a typed behavior when testing with
 /// [`BehaviorTestKit`](crate::behavior_test_kit::BehaviorTestKit).
 ///
 /// Mirrors `org.apache.pekko.actor.testkit.typed.CapturedLogEvent`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// The cause holds values of the user, whose drop may panic. The log may be the last one to hold
+/// them, so the event lets go of each of them by itself.
+#[derive(Clone, PartialEq, Eq)]
 pub struct CapturedLogEvent {
   level: LogLevel,
   message: String,
-  cause: Option<FailureCause>,
+  cause: DropOneByOne<FailureChain<FailureCause>>,
   marker: Option<String>,
 }
 
@@ -36,7 +44,7 @@ impl CapturedLogEvent {
   ///
   /// Mirrors `CapturedLogEvent(level, message)`.
   pub fn new(level: LogLevel, message: impl Into<String>) -> Self {
-    Self { level, message: message.into(), cause: None, marker: None }
+    Self::with_details(level, message, None, None)
   }
 
   /// Creates a captured log event with an optional `cause` and optional
@@ -49,7 +57,7 @@ impl CapturedLogEvent {
     cause: Option<FailureCause>,
     marker: Option<String>,
   ) -> Self {
-    Self { level, message: message.into(), cause, marker }
+    Self { level, message: message.into(), cause: DropOneByOne(FailureChain::new(cause)), marker }
   }
 
   /// Returns the severity level of this event.
@@ -64,11 +72,23 @@ impl CapturedLogEvent {
 
   /// Returns the failure cause attached to this event, if any.
   pub fn cause(&self) -> Option<&FailureCause> {
-    self.cause.as_ref()
+    self.cause.outermost()
   }
 
   /// Returns the marker name attached to this event, if any.
   pub fn marker(&self) -> Option<&str> {
     self.marker.as_deref()
+  }
+}
+
+impl fmt::Debug for CapturedLogEvent {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter
+      .debug_struct("CapturedLogEvent")
+      .field("level", &self.level)
+      .field("message", &self.message)
+      .field("cause", &self.cause())
+      .field("marker", &self.marker)
+      .finish()
   }
 }

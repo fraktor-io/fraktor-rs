@@ -39,7 +39,7 @@ const MAIN: &str = "typed_failure_log_drop_boundary";
 const SEED: &str = "0x3944";
 const STEPS: usize = 3;
 /// Enough walks for every site with every logger and every pair of faults.
-const SAMPLES: usize = 1100;
+const SAMPLES: usize = 1500;
 const SAMPLES_OF_MUTANTS: usize = 40;
 
 /// Longer than any test, for a limit or a backoff that must not end.
@@ -143,6 +143,7 @@ impl ReplayDriver for FailureLog {
       | "mutantTwoFailuresAbort"
       | "mutantLoggerActorEndsSystem"
       | "mutantFailureGoesAsAWhole"
+      | "mutantRestartsGoAsAWhole"
       | "mutantDropFailsActor"
       | "mutantLoggerPanicIsSwallowed"
       | "mutantFailureLeaks" => scene.fail(),
@@ -206,11 +207,9 @@ fn from_env() -> ReplayMode {
 fn assert_matches_the_model(mode: ReplayMode) {
   let (walks, cases) = replay(mode, "step", SAMPLES);
   assert!(walks.divergences.is_empty(), "the actor differs from the model after {:?}", walks.divergences);
-  let faults = [false, true].into_iter().flat_map(|panics| Drops::ALL.map(|drops| (panics, drops)));
-  let faults: Vec<_> = faults.collect();
   let places = Site::ALL.into_iter().flat_map(|site| Logger::ALL.map(|logger| (site, logger)));
-  let every =
-    places.flat_map(|(site, logger)| faults.iter().map(move |&(panics, drops)| (site, logger, panics, drops)));
+  let failures = places.flat_map(|(site, logger)| Drops::at(site).into_iter().map(move |drops| (site, logger, drops)));
+  let every = failures.flat_map(|(site, logger, drops)| [false, true].map(|panics| (site, logger, panics, drops)));
   assert_eq!(cases, every.collect(), "the walks take every site with every logger and every pair of faults");
 }
 
@@ -218,11 +217,12 @@ fn assert_matches_the_model(mode: ReplayMode) {
 type Values = (&'static str, &'static str, &'static str);
 
 /// Each mutant with the fields that differ after it. The two states agree in every other field.
-const MUTANTS: [(&str, &[Values]); 7] = [
+const MUTANTS: [(&str, &[Values]); 8] = [
   ("BothPanicsAbort", &[("othersRun", "false", "true")]),
   ("TwoFailuresAbort", &[("othersRun", "false", "true")]),
   ("LoggerActorEndsSystem", &[("othersRun", "false", "true")]),
   ("FailureGoesAsAWhole", &[("othersRun", "false", "true")]),
+  ("RestartsGoAsAWhole", &[("othersRun", "false", "true")]),
   ("DropFailsActor", &[("life", r#"{"tag":"Stopped"}"#, r#"{"tag":"Running"}"#)]),
   ("LoggerPanicIsSwallowed", &[("life", r#"{"tag":"Running"}"#, r#"{"tag":"Stopped"}"#), ("loggerFailures", "0", "1")]),
   // One, two or three failures are raised at a site, and the model leaks one of them.

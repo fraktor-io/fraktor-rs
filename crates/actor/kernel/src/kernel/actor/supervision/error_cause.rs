@@ -243,6 +243,14 @@ impl ErrorCause {
     }
   }
 
+  /// Returns the value without the failure that it was raised around.
+  pub(crate) fn thrown(&self) -> Self {
+    match self {
+      | Self::Caused { thrown, .. } => thrown.as_ref().clone(),
+      | Self::Shared(_) | Self::Captured { .. } => self.clone(),
+    }
+  }
+
   /// Returns the failure that the value was raised around.
   pub(crate) fn below(&self) -> Option<&FailureCause> {
     match self {

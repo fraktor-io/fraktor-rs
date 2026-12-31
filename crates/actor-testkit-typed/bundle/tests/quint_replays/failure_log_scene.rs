@@ -20,20 +20,26 @@
 use std::mem;
 use std::panic::panic_any;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::logging::filter::{LoggingFilter, LoggingFilterSetup};
 use fraktor_actor_kernel::kernel::actor::logging::{ActorLogClass, Error, LogEvent, LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, Directive, FailureCause};
 use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
-use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, Signal};
+use fraktor_actor_typed_kernel::adapter::classic::ClassicActorRefOps;
+use fraktor_actor_typed_kernel::adapter::typed::TypedActorContextOps;
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy};
 use fraktor_actor_typed_kernel::context::ActorContext;
 use fraktor_actor_typed_kernel::logging::LogLevel;
 use fraktor_actor_typed_kernel::stash::StashBuffer;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit;
 use serde::{Deserialize, Serialize};
 
+use crate::failed_restarts::{FailedRestarts, FAILURES};
 use crate::typed_failure_log_drop_mbt_test::Site;
 
 const LOGGER_PANIC: &str = "the logger panics (expected)";
@@ -80,10 +86,21 @@ pub(crate) enum Drops {
   Panics,
   /// The failure is an error with a cause, which has a cause as well. The drop of each panics.
   EachCausePanics,
+  /// The failure is the one of a Classic actor whose restart has failed twice. The drop of each
+  /// failure in it panics.
+  EachRestartPanics,
 }
 
 impl Drops {
-  pub(crate) const ALL: [Self; 3] = [Self::Quiet, Self::Panics, Self::EachCausePanics];
+  /// What the drop of an error of a typed behavior does.
+  pub(crate) const OF_ERRORS: [Self; 3] = [Self::Quiet, Self::Panics, Self::EachCausePanics];
+
+  /// Returns what the drop of a failure at `site` may do. A typed behavior fails with an error, but
+  /// it may log any failure that it was told of.
+  pub(crate) fn at(site: Site) -> Vec<Self> {
+    let of_restarts = (site == Site::LogsItself).then_some(Self::EachRestartPanics);
+    Self::OF_ERRORS.into_iter().chain(of_restarts).collect()
+  }
 }
 
 /// What goes wrong beside the failure itself.
@@ -157,13 +174,32 @@ impl Notes {
     Failure { notes: self.clone(), is_brittle: faults.drops != Drops::Quiet }
   }
 
+  /// Lets a Classic actor fail with a value for each failure, which count when they are taken.
+  fn failed_restarts(&self, last: Directive) -> FailedRestarts {
+    let notes = self.clone();
+    let raise = move || ActorError::from_panic_payload(Box::new(Failure { notes: notes.clone(), is_brittle: true }));
+    FailedRestarts::new(raise, last)
+  }
+
+  /// Hands over the failure of the last one of `restarts`.
+  fn take(&self, restarts: &FailedRestarts) -> FailureCause {
+    self.with(|journal| journal.raised += FAILURES);
+    restarts.take()
+  }
+
   /// Makes a failure of all its values.
   fn error(&self, faults: Faults) -> ActorError {
     let value = || ActorError::from_panic_payload(Box::new(self.value(faults)));
     match faults.drops {
       | Drops::Quiet | Drops::Panics => value(),
       | Drops::EachCausePanics => value().with_cause(value().with_cause(value())),
+      | Drops::EachRestartPanics => panic!("a failed restart is no error of a behavior"),
     }
+  }
+
+  /// Makes a failure that is logged and that nobody has raised, or takes the one of `restarts`.
+  fn logged_failure(&self, faults: Faults, restarts: Option<&FailedRestarts>) -> FailureCause {
+    restarts.map_or_else(|| FailureCause::from(self.error(faults)), |restarts| self.take(restarts))
   }
 
   fn note_error(&self, text: &str) {
@@ -227,6 +263,8 @@ struct Failing {
   logger: Logger,
   faults: Faults,
   notes: Notes,
+  /// Where a failure comes from that the behavior logs and has not raised itself.
+  restarts: Option<FailedRestarts>,
 }
 
 impl Failing {
@@ -244,7 +282,7 @@ impl Failing {
     self.notes.expect_failure(self.faults, at_site && self.logger.hears(self.site));
     match self.faults.drops {
       | Drops::Quiet | Drops::Panics => panic_any(self.notes.value(self.faults)),
-      | Drops::EachCausePanics => Err(self.notes.error(self.faults)),
+      | Drops::EachCausePanics | Drops::EachRestartPanics => Err(self.notes.error(self.faults)),
     }
   }
 
@@ -274,7 +312,7 @@ impl Failing {
         match order {
           | Order::Fail if failing.site == Site::LogsItself => {
             failing.notes.expect_failure(failing.faults, true);
-            let failure = FailureCause::from(failing.notes.error(failing.faults));
+            let failure = failing.notes.logged_failure(failing.faults, failing.restarts.as_ref());
             ctx.log().error_with_cause(LOGGED_BY_ITSELF, failure);
           },
           | Order::Fail => return failing.fail(failing.site.is_at_message()),
@@ -302,10 +340,17 @@ impl Failing {
   }
 }
 
+/// Where the failure comes from that reaches an actor while it waits for its restart.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum WhileWaiting {
+  ChildFails,
+  MessageAdapterFails,
+}
+
 /// What the parent of the failing actor is told.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum ToParent {
-  Spawn { site: Site, logger: Logger, faults: Faults, is_watched: bool },
+  Spawn { failing: Box<Failing>, is_watched: bool },
   Ping,
 }
 
@@ -315,8 +360,8 @@ fn parent(notes: Notes, child: Arc<Mutex<Option<ActorRef<Order>>>>) -> Behavior<
   Behaviors::receive_with_signal(
     move |ctx: &mut dyn ActorContext<ToParent>, message| {
       match message {
-        | ToParent::Spawn { site, logger, faults, is_watched } => {
-          let failing = ctx.spawn(Failing { site, logger, faults, notes: notes.clone() }.behavior(), "failing");
+        | ToParent::Spawn { failing, is_watched } => {
+          let failing = ctx.spawn(failing.behavior(), "failing");
           if is_watched {
             ctx.watch(&failing);
           }
@@ -382,7 +427,7 @@ impl Scene {
 
   /// Spawns an actor below the system, which stops itself instead of handing its failure on.
   pub(crate) fn spawn_below_the_system(&self, site: Site, faults: Faults) {
-    let failing = Failing { site, logger: self.logger, faults, notes: self.notes.clone() };
+    let failing = self.failing(site, faults);
     let failing = self.kit.system().system_actor_of(failing.behavior(), "failing").expect("the system runs");
     self.child.lock().expect("no panic holds the child").replace(failing);
     self.run();
@@ -390,7 +435,7 @@ impl Scene {
 
   /// Spawns an actor below the system, whose first `setup` fails and which stops then.
   pub(crate) fn spawn_that_never_starts(&self, faults: Faults) {
-    let failing = Failing { site: Site::Stops, logger: self.logger, faults, notes: self.notes.clone() };
+    let failing = self.failing(Site::Stops, faults);
     let setup = Behaviors::try_setup(move |_: &mut dyn ActorContext<Order>| failing.fail(true));
     let behavior = Site::Stops.supervise(setup, self.logger != Logger::Disabled);
     self.kit.system().system_actor_of(behavior, "failing").expect("the system runs");
@@ -398,8 +443,92 @@ impl Scene {
   }
 
   fn spawn_as(&self, site: Site, faults: Faults, is_watched: bool) {
-    self.parent.tell(ToParent::Spawn { site, logger: self.logger, faults, is_watched });
+    self.parent.tell(ToParent::Spawn { failing: Box::new(self.failing(site, faults)), is_watched });
     self.run();
+  }
+
+  fn failing(&self, site: Site, faults: Faults) -> Failing {
+    Failing { site, logger: self.logger, faults, notes: self.notes.clone(), restarts: self.restarts(faults) }
+  }
+
+  /// Runs a Classic actor whose restarts fail, if `faults` want its failure. Nobody but the test
+  /// holds that failure then.
+  fn restarts(&self, faults: Faults) -> Option<FailedRestarts> {
+    let restarts = (faults.drops == Drops::EachRestartPanics).then(|| self.notes.failed_restarts(Directive::Stop))?;
+    let system = self.kit.system().classic().downgrade();
+    let parent = system.system_actor_of(restarts.props(), "restarts").expect("the system runs");
+    self.run();
+    // The cell of the parent keeps the failure of its child until its next message.
+    parent.tell(Message::new(()), parent.no_sender());
+    self.run();
+    Some(restarts)
+  }
+
+  /// Spawns a typed actor that watches a Classic child, which escalates the failure of an actor whose
+  /// restarts have failed. The typed actor keeps nothing of the failure behind `ChildFailed`.
+  pub(crate) fn watch_failed_restarts(&self) {
+    let restarts = self.notes.failed_restarts(Directive::Escalate);
+    let (child, notes) = (restarts.props(), self.notes.clone());
+    self.kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+      let child = ctx.actor_of(child.clone()).expect("the kernel starts a Classic child");
+      ctx.watch::<()>(&child.to_typed());
+      let (restarts, notes) = (restarts.clone(), notes.clone());
+      Behaviors::receive_with_signal(
+        |_, ()| Behaviors::same(),
+        move |_, signal| {
+          // The kernel is done with the failure now, so the actor holds it alone behind this drop.
+          if matches!(signal, Signal::ChildFailed(_)) {
+            drop(notes.take(&restarts));
+          }
+          Behaviors::same()
+        },
+      )
+    }));
+    self.run();
+  }
+
+  /// Lets a failure reach an actor whose supervisor waits before it restarts the actor, and stops
+  /// the actor then. The supervisor keeps the signal of the failure until the end.
+  pub(crate) fn fail_while_waiting(&self, failure: WhileWaiting, faults: Faults) {
+    let (failing, adapters) = (self.failing(Site::Stops, faults), Arc::new(Mutex::new(None)));
+    let (child, adapter) = (Arc::clone(&self.child), Arc::clone(&adapters));
+    let waiting = Behaviors::setup(move |ctx: &mut dyn ActorContext<Order>| {
+      let spawned = ctx.spawn(failing.clone().behavior(), "failing");
+      ctx.watch(&spawned);
+      child.lock().expect("no panic holds the child").replace(spawned);
+      let adapting = failing.clone();
+      let adapts = move |()| adapting.fail(false).unwrap_or_else(|error: ActorError| panic_any(error));
+      adapter.lock().expect("no panic holds the adapter").replace(ctx.message_adapter(adapts));
+      Behaviors::receive(|_, _| panic!("the actor fails, and waits for its restart (expected)"))
+    });
+    let long = Duration::from_secs(3600);
+    let strategy = SupervisorStrategy::restart_with_backoff(long, long, 0.0).with_stop_children(false);
+    let waiting = self.kit.spawn(Behaviors::supervise(waiting).on_failure_any(strategy));
+    self.run();
+    waiting.tell(Order::Fail);
+    self.run();
+    match failure {
+      | WhileWaiting::ChildFails => self.fail(),
+      | WhileWaiting::MessageAdapterFails => {
+        let adapter: Option<ActorRef<()>> = adapters.lock().expect("no panic holds the adapter").take();
+        adapter.expect("the actor has started").tell(());
+        self.run();
+      },
+    }
+    let kept = self.notes.with(|journal| journal.raised - journal.dropped);
+    assert_ne!(kept, 0, "{failure:?}: the supervisor keeps the failure");
+    self.kit.stop(&waiting);
+    self.run();
+  }
+
+  /// Runs a supervised behavior in a [`BehaviorTestKit`], which keeps what the supervisor logs, and
+  /// lets go of the log then.
+  pub(crate) fn log_to_a_behavior_test_kit(&self, faults: Faults) {
+    let mut kit = BehaviorTestKit::new(self.failing(Site::Resumes, faults).behavior());
+    kit.run(Order::Fail);
+    kit.run(Order::Fail);
+    assert_eq!(kit.log_entries().len(), if self.logger.hears(Site::Resumes) { 2 } else { 0 });
+    kit.clear_log();
   }
 
   /// Sends the message that makes the behavior fail.
@@ -443,8 +572,8 @@ impl Scene {
 
   /// Logs a failure through the logger of the system instead of the one of an actor.
   pub(crate) fn log_at_the_system(&self, faults: Faults) {
+    let failure = self.notes.logged_failure(faults, self.restarts(faults).as_ref());
     self.notes.expect_failure(faults, true);
-    let failure = FailureCause::from(self.notes.error(faults));
     self.kit.system().log().log(LogLevel::Error, LOGGED_BY_ITSELF, Some(failure), None);
   }
 }

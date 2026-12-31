@@ -16,15 +16,17 @@
 
 //! Unit tests for [`FailureChain`], whose values panic when they are dropped.
 
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
 use alloc::sync::Arc;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
 use spin::Mutex;
 
 use super::FailureChain;
-use crate::kernel::actor::supervision::{ActorError, FailureCause};
+use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::supervision::{ActorError, CauseLink, ErrorCause, FailureCause, FailureKind};
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_host::catch_unwind;
 
@@ -87,4 +89,53 @@ fn a_chain_gives_the_failure_first_and_then_its_causes() {
   let texts: Vec<_> = chain.into_iter().map(|failure| failure.to_string()).collect();
   assert_eq!(texts, ["outer", "inner"]);
   assert_eq!(FailureChain::<ActorError>::default().into_iter().count(), 0);
+}
+
+/// Two failed restarts and the failure before them, side by side in one chain. The error of each has
+/// a cause.
+fn failed_restarts() -> (FailureCause, Dropped) {
+  let dropped = Dropped::default();
+  let error = |number| ActorError::custom(Held(number, Arc::clone(&dropped)));
+  let failed = |number| error(number).with_cause(error(number + 1));
+  let path = ActorPath::from_string("pekko://chain/user/child").expect("the test path is valid");
+  let restart = |number| {
+    let text = String::from("exception in postRestart");
+    CauseLink::wrapping(FailureKind::PostRestart, text, path.clone(), FailureCause::from(failed(number)))
+  };
+  let first = ErrorCause::from_actor_error(failed(5));
+  let first = CauseLink::thrown(FailureKind::MessageHandling, None, Some(first));
+  (FailureCause::from_chain(vec![restart(1), restart(3), first]), dropped)
+}
+
+#[test]
+fn the_chain_of_failed_restarts_drops_each_value_by_itself() {
+  let (failure, dropped) = failed_restarts();
+  drop(DropOneByOne(FailureChain::new(Some(failure))));
+  assert_eq!(*dropped.lock(), [1, 2, 3, 4, 5, 6]);
+}
+
+/// The first failure shares the chain with the restarts that failed behind it, and keeps them alive.
+#[test]
+fn the_chain_of_an_original_cause_drops_the_restarts_as_well() {
+  let (failure, dropped) = failed_restarts();
+  let first = failure.original_cause().and_then(|restart| restart.original_cause());
+  drop(failure);
+  assert_eq!(*dropped.lock(), [0; 0]);
+  drop(DropOneByOne(FailureChain::new(first)));
+  assert_eq!(*dropped.lock(), [1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+fn a_chain_gives_each_failed_restart_with_nothing_below_it() {
+  let failed = |text: &str| FailureCause::from(ActorError::message(text));
+  let path = ActorPath::from_string("pekko://chain/user/child").expect("the test path is valid");
+  let restart = CauseLink::wrapping(FailureKind::PostRestart, String::from("restart"), path, failed("hook"));
+  let first = CauseLink::thrown(FailureKind::Killed, Some(String::from("first")), None);
+  let chain = FailureChain::new(Some(FailureCause::from_chain(vec![restart, first])));
+  let each: Vec<_> = chain.into_iter().collect();
+  let seen: Vec<_> = each.iter().map(|failure| (failure.kind(), failure.message().unwrap_or_default())).collect();
+  let expected =
+    [(FailureKind::PostRestart, "restart"), (FailureKind::MessageHandling, "hook"), (FailureKind::Killed, "first")];
+  assert_eq!(seen, expected);
+  assert!(each.iter().all(|failure| failure.cause().is_none() && failure.original_cause().is_none()));
 }
