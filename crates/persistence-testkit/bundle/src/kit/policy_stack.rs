@@ -30,12 +30,14 @@ use std::{
 };
 
 use super::{ProcessingPolicy, ProcessingResult};
+use crate::user_value::UserValue;
 
 type Condition<U> = Box<dyn Fn(&str, &U) -> bool + Send + Sync>;
 
 enum PolicyNode<U> {
   PassAll,
-  Custom(Arc<dyn ProcessingPolicy<U>>),
+  /// Its drop may panic, and a system drops the policies of all its storages together.
+  Custom(UserValue<Arc<dyn ProcessingPolicy<U>>>),
   CountNextNCond(Arc<CountNextNCond<U>>),
 }
 
@@ -43,7 +45,7 @@ impl<U> Clone for PolicyNode<U> {
   fn clone(&self) -> Self {
     match self {
       | Self::PassAll => Self::PassAll,
-      | Self::Custom(policy) => Self::Custom(Arc::clone(policy)),
+      | Self::Custom(policy) => Self::Custom(policy.clone()),
       | Self::CountNextNCond(counted) => Self::CountNextNCond(Arc::clone(counted)),
     }
   }
@@ -52,7 +54,8 @@ impl<U> Clone for PolicyNode<U> {
 struct CountNextNCond<U> {
   remaining: AtomicUsize,
   on_trigger: ProcessingResult,
-  cond: Condition<U>,
+  /// Its drop may panic.
+  cond: UserValue<Condition<U>>,
   previous: PolicyNode<U>,
 }
 
@@ -76,7 +79,7 @@ impl<U> PolicySlot<U> {
   }
 
   pub(super) fn set_custom(&self, policy: Arc<dyn ProcessingPolicy<U>>) {
-    self.replace(PolicyNode::Custom(policy));
+    self.replace(PolicyNode::Custom(UserValue::new(policy)));
   }
 
   pub(super) fn reset(&self) {
@@ -93,7 +96,7 @@ impl<U> PolicySlot<U> {
     on_trigger: ProcessingResult,
     cond: impl Fn(&str, &U) -> bool + Send + Sync + 'static,
   ) {
-    let cond = Box::new(cond);
+    let cond = UserValue::new(Box::new(cond) as Condition<U>);
     let mut guard = self.lock();
     let previous = mem::replace(&mut *guard, PolicyNode::PassAll);
     *guard = PolicyNode::CountNextNCond(Arc::new(CountNextNCond {

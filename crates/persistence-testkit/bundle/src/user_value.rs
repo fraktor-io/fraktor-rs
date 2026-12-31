@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A value of the user that a call of a test kit holds.
+//! A value of the user that a test kit or one of its results holds.
 
 use std::{
   fmt::{Debug, Formatter, Result as FmtResult},
@@ -23,16 +23,25 @@ use std::{
 
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
-/// Holds one value of the user until the call returns it or lets it go, and keeps a panic of its
+/// Holds one value of the user until its owner returns it or lets it go, and keeps a panic of its
 /// drop inside.
 ///
 /// A call that fails unwinds while it holds such values. A second panic would abort the process of
-/// the test and hide why the call failed. Pekko leaves the values to the garbage collector.
+/// the test and hide why the call failed. A result holds several of them side by side, and two that
+/// panic would abort the process as well. Pekko leaves the values to the garbage collector.
+///
+/// The results compare, clone and show their values, and read them in `const` functions, which the
+/// `UserValue` of the actor kernel does not offer.
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct UserValue<V>(DropOneByOne<Option<V>>);
 
 impl<V> UserValue<V> {
   pub(crate) const fn new(value: V) -> Self {
     Self(DropOneByOne(Some(value)))
+  }
+
+  pub(crate) const fn get(&self) -> &V {
+    self.0 .0.as_ref().expect("nobody has taken the value out")
   }
 
   /// Hands the value back to the user.
@@ -45,7 +54,7 @@ impl<V> Deref for UserValue<V> {
   type Target = V;
 
   fn deref(&self) -> &V {
-    self.0.as_ref().expect("nobody has taken the value out")
+    self.get()
   }
 }
 

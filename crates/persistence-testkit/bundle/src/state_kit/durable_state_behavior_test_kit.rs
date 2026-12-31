@@ -140,7 +140,7 @@ where
     self.actor.tell((*command).clone());
     let state = UserValue::new(self.state());
     self.check_state(&state, "State");
-    CommandResult { command: command.into_inner(), state: state.into_inner() }
+    CommandResult { command, state }
   }
 
   /// Runs the command that `make` creates with the address for the reply, and returns the reply and
@@ -164,8 +164,7 @@ where
     if self.settings.verify_commands {
       self.check(&*reply, "Reply");
     }
-    let result = CommandResult { command: command.into_inner(), state: state.into_inner() };
-    CommandResultWithReply { result, reply: reply.into_inner() }
+    CommandResultWithReply { result: CommandResult { command, state }, reply }
   }
 
   /// Returns the state, after the commands that the actor got before.

@@ -18,24 +18,26 @@
 
 use std::fmt::Debug;
 
+use crate::user_value::UserValue;
+
 /// The result of [`run_command`](super::DurableStateBehaviorTestKit::run_command).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandResult<M, S> {
-  pub(super) command: M,
-  pub(super) state: S,
+  pub(super) command: UserValue<M>,
+  pub(super) state: UserValue<S>,
 }
 
 impl<M, S> CommandResult<M, S> {
   /// Returns the command that ran.
   #[must_use]
   pub const fn command(&self) -> &M {
-    &self.command
+    self.command.get()
   }
 
   /// Returns the state after the command.
   #[must_use]
   pub const fn state(&self) -> &S {
-    &self.state
+    self.state.get()
   }
 
   /// Returns what `matcher` takes out of the state, such as the fields of one variant. It stands
@@ -49,6 +51,6 @@ impl<M, S> CommandResult<M, S> {
   where
     S: Debug,
   {
-    matcher(&self.state).unwrap_or_else(|| panic!("Expected state of another kind, but was [{:?}]", self.state))
+    matcher(self.state()).unwrap_or_else(|| panic!("Expected state of another kind, but was [{:?}]", self.state))
   }
 }
