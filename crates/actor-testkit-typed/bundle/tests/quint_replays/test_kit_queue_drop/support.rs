@@ -17,10 +17,18 @@
 //! What the child processes and the replay share.
 
 use std::{
+  any::Any,
   panic::{self, AssertUnwindSafe},
   sync::mpsc,
 };
 
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    fsm::{Fsm, FsmState, FsmView},
+    ActorContext as ClassicActorContext,
+  },
+  message::Message,
+};
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit;
 
@@ -28,10 +36,14 @@ use super::value::{Notes, Value};
 
 /// Runs a test of the user that fails, and returns the message it fails with.
 pub(super) fn failure_of(test: impl FnOnce()) -> String {
-  let failure = panic::catch_unwind(AssertUnwindSafe(test)).expect_err("the test fails");
-  match failure.downcast::<String>() {
+  text_of(panic::catch_unwind(AssertUnwindSafe(test)).expect_err("the test fails"))
+}
+
+/// The message of a panic.
+pub(super) fn text_of(panic: Box<dyn Any + Send>) -> String {
+  match panic.downcast::<String>() {
     | Ok(text) => *text,
-    | Err(failure) => (*failure.downcast::<&str>().expect("the message of a panic is a text")).to_owned(),
+    | Err(panic) => (*panic.downcast::<&str>().expect("the message of a panic is a text")).to_owned(),
   }
 }
 
@@ -46,4 +58,14 @@ pub(super) fn kit_with_an_adapter(notes: &Notes) -> (BehaviorTestKit<Value>, Act
   }));
   let adapter = adapters.recv().expect("the behavior has started");
   (kit, adapter)
+}
+
+/// A machine with one state, whose data is a value of the user.
+pub(super) fn machine(context: &mut ClassicActorContext<'_>) -> Fsm<u32, Option<Value>> {
+  let mut fsm = Fsm::new(context);
+  fsm.start_with(1, None);
+  fsm.when(1, |_context: &mut ClassicActorContext<'_>, _view: &FsmView<u32>, _event: &Message, _data| {
+    Ok(Some(FsmState::stay()))
+  });
+  fsm
 }

@@ -28,14 +28,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef as ClassicActorRef,
-    fsm::{Fsm, FsmState, FsmView},
-    ActorContext as ClassicActorContext,
-  },
-  message::Message,
-};
+use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef as ClassicActorRef, message::Message};
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_testkit::{
   event_filter::EventFilter,
@@ -54,7 +47,7 @@ use fraktor_testkit_typed::{
 };
 
 use super::{
-  support::{failure_of, kit_with_an_adapter},
+  support::{failure_of, kit_with_an_adapter, machine},
   value::{Notes, Value},
 };
 
@@ -449,15 +442,6 @@ fn a_typed_probe_is_sent_a_message_of_another_type() {
     assert!(failure.starts_with("ProbeRef expecting u32"), "{failure}");
     assert_eq!(notes.dropped(), [0]);
   });
-}
-
-fn machine(context: &mut ClassicActorContext<'_>) -> Fsm<u32, Option<Value>> {
-  let mut fsm = Fsm::new(context);
-  fsm.start_with(1, None);
-  fsm.when(1, |_context: &mut ClassicActorContext<'_>, _view: &FsmView<u32>, _event: &Message, _data| {
-    Ok(Some(FsmState::stay()))
-  });
-  fsm
 }
 
 /// The call holds the data or the message when it finds that the machine has stopped.
