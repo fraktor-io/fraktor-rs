@@ -27,3 +27,11 @@ requirements:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:901-902
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:917-918
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:959-964
+- id: EARS-SVR-004
+  parent: SRS-SVR-002
+  pattern: unwanted
+  text: If the destructor of a completed future panics, then the scan shall still push the result of that future.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:523-526
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:539-549

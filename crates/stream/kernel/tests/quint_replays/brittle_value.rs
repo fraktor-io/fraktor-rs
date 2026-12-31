@@ -40,6 +40,9 @@ pub(crate) enum Value {
 
 pub(crate) const VALUES: [Value; 3] = [Value::First, Value::Second, Value::Third];
 
+/// The number of a value that nobody watches.
+pub(crate) const PLAIN: u32 = 4;
+
 /// What a destructor does that would panic while another panic unwinds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Meeting {

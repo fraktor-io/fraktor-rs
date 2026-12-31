@@ -24,11 +24,8 @@
 
 use std::{
   collections::{BTreeSet, VecDeque},
-  future::Future,
   mem,
-  pin::Pin,
   sync::{Arc, Mutex},
-  task::{Context, Poll},
   time::Duration,
 };
 
@@ -49,15 +46,12 @@ use fraktor_stream_kernel::kernel::{
 };
 
 use super::{
-  brittle_value::{Brittle, Journal, Meeting, Value, VALUES},
+  brittle_value::{Brittle, Journal, Meeting, Value, PLAIN, VALUES},
   child_process,
   port_user::Act,
   single_value_release_mbt_test::{Holder, Route},
   single_value_stages::{failure, supervised, Signal, Stream},
 };
-
-/// A value that nobody watches.
-const PLAIN: u32 = 4;
 
 /// Lets a stage of `route` go of its values, with every choice of one brittle value, with none, and
 /// with all.
@@ -95,6 +89,7 @@ lets_go_in_a_child_process! {
   a_partition_asks_again_after_a_skipped_value: PartitionSkips, Demand;
   a_partition_asks_again_after_a_value_for_a_closed_outlet: PartitionToClosed, Demand;
   a_partition_asks_again_after_the_outlet_of_its_value_left: PartitionPendingLeaves, Demand;
+  a_scan_passes_the_result_of_a_completed_future_on: ScanCompletes, Element;
 }
 
 /// A stream whose values all panic. A meeting of two panics is counted.
@@ -290,34 +285,6 @@ fn a_resumed_stateful_map_asks_again_after_the_failure_of_its_function() {
   stream.receive(0, Act::Ask);
   stream.send(Act::Give(PLAIN));
   assert_eq!(stream.signal(0), Signal::Demand);
-  assert_released(&stream, &[Value::First]);
-}
-
-/// A completed future that keeps a value of the user until it is dropped.
-struct Keeps(Option<Brittle>, #[expect(dead_code, reason = "only its destructor matters")] Brittle);
-
-impl Future for Keeps {
-  type Output = Result<Option<Brittle>, StreamError>;
-
-  fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
-    Poll::Ready(Ok(self.0.take()))
-  }
-}
-
-#[test]
-fn a_scan_passes_the_result_of_a_future_on() {
-  let mut stream = brittle_stream();
-  let zero = stream.journal.numbered(PLAIN);
-  let journal = stream.journal.clone();
-  let stage = ScanAsyncStage::new_optional(zero, move |_, element| Ok(Keeps(Some(journal.numbered(PLAIN)), element)));
-  stream.run_through(through(stage));
-  for asked in 1..=2 {
-    stream.receive(0, Act::Ask);
-    if asked == 2 {
-      stream.send(Act::Give(1));
-    }
-    assert_got(&stream, asked);
-  }
   assert_released(&stream, &[Value::First]);
 }
 

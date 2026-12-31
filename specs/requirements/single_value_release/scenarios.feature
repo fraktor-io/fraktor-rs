@@ -19,3 +19,9 @@ Feature: Release of the user values that a stage holds
     Given a partition with an element for no open outlet
     When the partition drops the element
     Then the upstream is asked for the next element
+
+  @SCN-SVR-004 @EARS-SVR-004 @status:reverse-draft
+  Scenario: The result of a scan passes a destructor that panics
+    Given a scan whose future and whose current value panic in their destructors
+    When the future completes
+    Then the neighbour gets the result and not the panic

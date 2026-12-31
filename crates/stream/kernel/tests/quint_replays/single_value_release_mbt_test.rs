@@ -17,10 +17,18 @@
 //! Replays `specs/interface/single_value_release_contract.qnt`: makes a real stage let go of the values of the user that
 //! it holds, and compares what their destructors and the neighbour of the stage have seen with every step of the spec.
 
-use std::collections::BTreeSet;
+use std::{
+  collections::{BTreeSet, VecDeque},
+  future::Future,
+  pin::Pin,
+  sync::Mutex,
+  task::{Context, Poll},
+};
 
 use fraktor_stream_kernel::kernel::{
+  async_map::ScanAsyncStage,
   dsl::{Flow, Sink},
+  error::StreamError,
   graph_ops::{junction::Partition, Detacher, GraphFragment},
   operators::{basic_sources_sinks::SinkValue, AccumulateStage},
   supervision::SupervisionDecider,
@@ -31,7 +39,7 @@ use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use super::{
-  brittle_value::{Brittle, Journal, Meeting, Value, VALUES},
+  brittle_value::{Brittle, Journal, Meeting, Value, PLAIN, VALUES},
   mbt_support_test::{
     assert_rejects_cached_run_mutants, assert_rejects_mutants, pick, replay_cached_runs, replay_mbt, Mutant,
   },
@@ -53,6 +61,7 @@ const RUNS: &[(&str, usize)] = &[
   ("aPartitionAsksAgainAfterASkippedValueTest", 4),
   ("aPartitionAsksAgainAfterAValueForAClosedOutletTest", 4),
   ("aPartitionAsksAgainAfterTheOutletOfItsValueLeftTest", 4),
+  ("aScanPassesTheResultOfACompletedFutureOnTest", 5),
   ("aQuietValueGoesWithoutAPanicTest", 4),
 ];
 
@@ -98,6 +107,17 @@ const MUTANTS: &[Mutant<'_>] = &[
     violates: ("aPanicReplacesNoSignal", "finish"),
     diverges: r#"aPartitionAsksAgainAfterAValueForAClosedOutletTest step 3 Finish.signal: expected {"tag":"Unheard"}, got {"tag":"Demand"}"#,
   },
+  // What a scan did before #3935: the panic of the completed future failed the stage, and the result was lost.
+  Mutant {
+    name: "BugAPanicOfACompletedFutureFailsTheScan",
+    run: "aScanPassesTheResultOfACompletedFutureOnTest",
+    edits: &[(
+      SIGNAL,
+      "      signal: if (s.route == ScanCompletes and s.seen.panicked.contains(First)) Panic else nextSignal(s.route),\n",
+    )],
+    violates: ("aPanicReplacesNoSignal", "finish"),
+    diverges: r#"aScanPassesTheResultOfACompletedFutureOnTest step 4 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Element"}"#,
+  },
   Mutant {
     name: "BugAPanicOfADestructorIsLost",
     run: "aPartitionPassesTheFailureOfItsFunctionOnTest",
@@ -120,6 +140,7 @@ pub(crate) enum Route {
   PartitionSkips,
   PartitionToClosed,
   PartitionPendingLeaves,
+  ScanCompletes,
 }
 
 impl Route {
@@ -127,13 +148,28 @@ impl Route {
   const fn holds(self) -> usize {
     match self {
       | Self::SeqFails | Self::SeqStops | Self::SeqUnread => 3,
-      | Self::TailAndError => 2,
+      | Self::TailAndError | Self::ScanCompletes => 2,
       | _ => 1,
     }
   }
 
   pub(crate) fn held(self) -> BTreeSet<Value> {
     VALUES[..self.holds()].iter().copied().collect()
+  }
+}
+
+/// A completed future that keeps a value of the user until it is dropped.
+struct Keeps {
+  result: Option<Brittle>,
+  #[expect(dead_code, reason = "only its destructor matters")]
+  kept: Brittle,
+}
+
+impl Future for Keeps {
+  type Output = Result<Option<Brittle>, StreamError>;
+
+  fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+    Poll::Ready(Ok(self.result.take()))
   }
 }
 
@@ -155,7 +191,10 @@ impl Holder {
         holder.stream.run_through(Flow::from_graph(GraphFragment::from_stage(Detacher::new())));
         holder.stream.send(Act::Give(1));
       },
-      | _ => holder.partition(),
+      | Route::ScanCompletes => holder.scan(),
+      | Route::PartitionRefuses | Route::PartitionSkips | Route::PartitionToClosed | Route::PartitionPendingLeaves => {
+        holder.partition()
+      },
     }
     holder
   }
@@ -198,6 +237,32 @@ impl Holder {
     }
   }
 
+  /// The first future has made the second value the current one. The next future keeps the first value.
+  fn scan(&mut self) {
+    let [first, second, plain] = [1, 2, PLAIN].map(|number| self.stream.journal.numbered(number));
+    let futures = Mutex::new(VecDeque::from([
+      Keeps { result: Some(second), kept: plain.clone() },
+      Keeps { result: Some(plain.clone()), kept: first },
+    ]));
+    let next = move |_, _: Brittle| Ok(futures.lock().expect("futures").pop_front().expect("two elements"));
+    let stage = ScanAsyncStage::new_optional(plain, next);
+    self.stream.run_through(Flow::from_function(|element| element).via_stage(stage));
+    self.stream.receive(0, Act::Ask);
+    self.stream.receive(0, Act::Ask);
+    self.stream.send(Act::Give(PLAIN));
+    self.stream.receive(0, Act::Ask);
+  }
+
+  /// The receiver got the result, after the zero and the second value, unless its stream failed.
+  fn scanned(&self) -> Signal {
+    let sight = self.stream.receivers[0].sight();
+    match (&sight.failure, sight.got) {
+      | (Some(error), _) => Signal::of(error),
+      | (None, 3) => Signal::Element,
+      | (None, _) => Signal::Unheard,
+    }
+  }
+
   /// The event after which the stage has no use for its values.
   pub(crate) fn let_go(&mut self) {
     match self.route {
@@ -210,6 +275,7 @@ impl Holder {
       | Route::TailAndError => self.stream.receive(0, Act::CancelWithoutCause),
       | Route::PartitionRefuses | Route::PartitionSkips | Route::PartitionToClosed => self.stream.send(Act::Give(1)),
       | Route::PartitionPendingLeaves => self.stream.receive(1, Act::CancelWithoutCause),
+      | Route::ScanCompletes => self.stream.send(Act::Give(PLAIN)),
     }
   }
 
@@ -217,6 +283,7 @@ impl Holder {
   pub(crate) fn signal(&self) -> Signal {
     match (self.route, &self.collected) {
       | (Route::SeqUnread | Route::TailAndError, _) => Signal::Unheard,
+      | (Route::ScanCompletes, _) => self.scanned(),
       | (_, None) => self.stream.signal(0),
       | (_, Some(collected)) => match collected.take_value() {
         | Some(Err(error)) => Signal::of(&error),

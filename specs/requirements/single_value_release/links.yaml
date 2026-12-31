@@ -68,6 +68,20 @@ scenarios:
     - crates/stream/kernel/tests/quint_replays/single_value_release_mbt_test.rs::single_value_release_replays_the_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-966
+  SCN-SVR-004:
+    quint_runs:
+    - aScanPassesTheResultOfACompletedFutureOnTest
+    quint_invariants:
+    - aPanicReplacesNoSignal
+    quint_actions:
+    - releasePanics
+    - finish
+    mbt_replays:
+    - mbt-replays/stream-single-value-release.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/single_value_release_mbt_test.rs::single_value_release_replays_the_runs
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-585
 negative_control_runs:
   aFailedSeqSinkReleasesEveryValueTest:
     ears_ids: [EARS-SVR-001]
@@ -87,5 +101,9 @@ negative_control_runs:
     mbt_replays: [mbt-replays/stream-single-value-release-mutants.json]
   aPartitionAsksAgainAfterAValueForAClosedOutletTest:
     ears_ids: [EARS-SVR-003]
+    breaks: [aPanicReplacesNoSignal]
+    mbt_replays: [mbt-replays/stream-single-value-release-mutants.json]
+  aScanPassesTheResultOfACompletedFutureOnTest:
+    ears_ids: [EARS-SVR-004]
     breaks: [aPanicReplacesNoSignal]
     mbt_replays: [mbt-replays/stream-single-value-release-mutants.json]

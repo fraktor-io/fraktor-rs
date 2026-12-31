@@ -21,8 +21,9 @@ requirements:
 - id: SRS-SVR-002
   parent: SRS-SVR-000
   title: The signal behind the release
-  description: The release of a value changes neither the failure nor the demand that the neighbour of the stage gets next.
+  description: The release of a value changes neither the failure, the demand nor the element that the neighbour of the stage gets next.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:95-130
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-966
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-585
