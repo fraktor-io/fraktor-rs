@@ -28,7 +28,7 @@ mod wake;
 
 pub(super) use addresses::{address_in_family, local_address, shown_address};
 pub(super) use connecting::{is_connected, start_connecting};
-pub(super) use errors::{closed_error, io_error};
+pub(super) use errors::{closed_error, io_error, is_missing_family};
 pub(super) use options::{apply_tcp_options, apply_udp_options, close_with_reset};
 pub(super) use poll_set::PollSet;
 pub(super) use readiness::Readiness;

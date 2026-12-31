@@ -48,6 +48,15 @@ pub fn io_error(error: &Error, phase: IoPhase) -> IoError {
   }
 }
 
+/// Whether the host has no sockets of the family that was asked for.
+pub fn is_missing_family(error: &Error) -> bool {
+  #[cfg(unix)]
+  let missing = libc::EAFNOSUPPORT;
+  #[cfg(windows)]
+  let missing = windows_sys::Win32::Networking::WinSock::WSAEAFNOSUPPORT;
+  error.raw_os_error() == Some(missing)
+}
+
 /// The failure of a request for a selector or a socket that is closed.
 pub const fn closed_error(phase: IoPhase) -> IoError {
   IoError::new(IoErrorKind::Closed, phase)
