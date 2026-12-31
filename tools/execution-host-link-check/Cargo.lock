@@ -8,14 +8,14 @@ version = "0.0.0"
 dependencies = [
  "fraktor-actor-adaptor-std",
  "fraktor-actor-kernel",
- "fraktor-actor-port 0.3.0",
+ "fraktor-actor-port 0.4.0",
 ]
 
 [[package]]
 name = "fraktor-actor-adaptor-std"
 version = "0.0.0"
 dependencies = [
- "fraktor-actor-port 0.3.0",
+ "fraktor-actor-port 0.4.0",
  "fraktor-actor-port 0.99.0",
 ]
 
@@ -23,16 +23,16 @@ dependencies = [
 name = "fraktor-actor-kernel"
 version = "0.0.0"
 dependencies = [
- "fraktor-actor-port 0.3.0",
+ "fraktor-actor-port 0.4.0",
 ]
 
 [[package]]
 name = "fraktor-actor-domain"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "fraktor-actor-port"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fraktor-actor-domain",
 ]
@@ -47,5 +47,5 @@ version = "0.0.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
- "fraktor-actor-port 0.3.0",
+ "fraktor-actor-port 0.4.0",
 ]
