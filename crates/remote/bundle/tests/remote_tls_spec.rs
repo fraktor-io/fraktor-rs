@@ -37,6 +37,8 @@ mod remote_stream {
   mod inbound;
   mod inbound_replay;
   mod inbound_site;
+  #[cfg(unix)]
+  mod listener_replay;
   mod node;
   mod outbound;
   mod outbound_replay;
