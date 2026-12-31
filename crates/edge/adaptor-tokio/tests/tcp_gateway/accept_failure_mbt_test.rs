@@ -124,7 +124,7 @@ impl ReplayDriver for AcceptDriver {
       self.runtime.block_on(act(scene, step.action_taken()))?;
     }
     let scene = self.scene.as_mut().ok_or_else(|| io::Error::other("no gateway runs"))?;
-    let outcome = scene.outcome();
+    let outcome = self.runtime.block_on(scene.outcome());
     self.observed = Observed {
       running: scene.is_running(),
       accepted: outcome.tries.accepted,

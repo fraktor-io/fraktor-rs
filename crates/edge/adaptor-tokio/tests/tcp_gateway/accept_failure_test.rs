@@ -17,8 +17,8 @@ use crate::{
 const REST: Duration = Duration::from_millis(100);
 
 /// Checks that one try has failed, and that `owner` has said so.
-fn assert_reported_once(scene: &mut AcceptScene, when: &str) {
-  let outcome = scene.outcome();
+async fn assert_reported_once(scene: &mut AcceptScene, when: &str) {
+  let outcome = scene.outcome().await;
   assert_eq!(outcome.tries, Tries { accepted: 0, failed: 1 }, "{when}");
   let [report] = &outcome.reports[..] else {
     panic!("one failure has one report {when}, but got {:?}", outcome.reports);
@@ -28,8 +28,8 @@ fn assert_reported_once(scene: &mut AcceptScene, when: &str) {
   assert!(report.source.contains("accept-failure/user/"), "the source is the owner of the listener: {report:?}");
 }
 
-fn assert_quiet(scene: &mut AcceptScene, when: &str) {
-  let outcome = scene.outcome();
+async fn assert_quiet(scene: &mut AcceptScene, when: &str) {
+  let outcome = scene.outcome().await;
   assert_eq!(outcome.tries, Tries::default(), "{when}");
   assert!(outcome.reports.is_empty(), "{when}: {:?}", outcome.reports);
 }
@@ -38,17 +38,17 @@ async fn assert_rests_between_failures(owner: Owner) {
   let mut scene = AcceptScene::start(owner).await;
   scene.set_fault(Some(Fault::Exhausted));
   scene.connect().await;
-  assert_reported_once(&mut scene, "at the first try");
+  assert_reported_once(&mut scene, "at the first try").await;
   for round in 0..3 {
     scene.pass(REST * 9 / 10).await;
-    assert_quiet(&mut scene, &format!("before the end of rest {round}"));
+    assert_quiet(&mut scene, &format!("before the end of rest {round}")).await;
     scene.pass(REST * 2 / 10).await;
-    assert_reported_once(&mut scene, &format!("after rest {round}"));
+    assert_reported_once(&mut scene, &format!("after rest {round}")).await;
   }
 
   scene.set_fault(None);
   scene.pass(REST * 11 / 10).await;
-  let outcome = scene.outcome();
+  let outcome = scene.outcome().await;
   assert_eq!(outcome.tries, Tries { accepted: 1, failed: 0 }, "the device is not lost");
   assert!(outcome.reports.is_empty(), "nothing has failed: {:?}", outcome.reports);
   scene.greet().await;
@@ -69,7 +69,7 @@ async fn assert_costs_no_rest(fault: Fault) {
   let mut scene = AcceptScene::start(Owner::Gateway).await;
   scene.set_fault(Some(fault));
   scene.connect().await;
-  let outcome = scene.outcome();
+  let outcome = scene.outcome().await;
   assert_eq!(outcome.tries, Tries { accepted: 1, failed: 1 }, "the next connection is accepted without any time");
   assert!(outcome.reports.is_empty(), "the listener has not failed: {:?}", outcome.reports);
   scene.greet().await;
@@ -91,17 +91,17 @@ async fn a_connection_that_its_device_reset_costs_no_rest() {
 async fn a_greeting_does_not_cut_a_rest_short() {
   let mut scene = AcceptScene::start(Owner::Gateway).await;
   scene.connect().await;
-  assert_eq!(scene.outcome().tries, Tries { accepted: 1, failed: 0 });
+  assert_eq!(scene.outcome().await.tries, Tries { accepted: 1, failed: 0 });
   scene.set_fault(Some(Fault::Exhausted));
   scene.connect().await;
-  assert_reported_once(&mut scene, "at the first try");
+  assert_reported_once(&mut scene, "at the first try").await;
   scene.pass(REST / 2).await;
   scene.greet().await;
-  assert_quiet(&mut scene, "after the greeting");
+  assert_quiet(&mut scene, "after the greeting").await;
   scene.pass(REST * 4 / 10).await;
-  assert_quiet(&mut scene, "the rest is as long as without the greeting");
+  assert_quiet(&mut scene, "the rest is as long as without the greeting").await;
   scene.pass(REST * 2 / 10).await;
-  assert_reported_once(&mut scene, "after the rest");
+  assert_reported_once(&mut scene, "after the rest").await;
   scene.shutdown().await;
 }
 
@@ -110,10 +110,10 @@ async fn a_gateway_that_stops_in_a_rest_tries_nothing_more() {
   let mut scene = AcceptScene::start(Owner::Gateway).await;
   scene.set_fault(Some(Fault::Exhausted));
   scene.connect().await;
-  assert_reported_once(&mut scene, "at the first try");
+  assert_reported_once(&mut scene, "at the first try").await;
   scene.stop_owner().await;
   scene.pass(REST * 3).await;
-  assert_quiet(&mut scene, "after the end");
+  assert_quiet(&mut scene, "after the end").await;
   scene.shutdown().await;
 }
 
@@ -133,7 +133,7 @@ async fn a_socket_that_does_not_listen_is_reported_at_a_bounded_rate() {
   }
   // Reports come from tries, and all tries but the first follow a rest.
   let elapsed = start.elapsed();
-  let failed = scene.outcome().tries.failed;
+  let failed = scene.outcome().await.tries.failed;
   assert!(elapsed >= REST * (REPORTS - 1), "{REPORTS} reports came within {elapsed:?}");
   let most = elapsed.as_millis() / REST.as_millis() + 1;
   assert!(failed as u128 <= most, "{failed} tries within {elapsed:?}");
