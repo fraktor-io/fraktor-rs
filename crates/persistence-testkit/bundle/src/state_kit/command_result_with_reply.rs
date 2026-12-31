@@ -19,6 +19,7 @@
 use std::{fmt::Debug, ops::Deref};
 
 use super::CommandResult;
+use crate::user_value::UserValue;
 
 /// The result of
 /// [`run_command_with_reply`](super::DurableStateBehaviorTestKit::run_command_with_reply). It has
@@ -26,14 +27,14 @@ use super::CommandResult;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandResultWithReply<M, S, R> {
   pub(super) result: CommandResult<M, S>,
-  pub(super) reply: R,
+  pub(super) reply: UserValue<R>,
 }
 
 impl<M, S, R> CommandResultWithReply<M, S, R> {
   /// Returns the reply.
   #[must_use]
   pub const fn reply(&self) -> &R {
-    &self.reply
+    self.reply.get()
   }
 
   /// Returns what `matcher` takes out of the reply. It stands for `replyOfType`.
@@ -46,7 +47,7 @@ impl<M, S, R> CommandResultWithReply<M, S, R> {
   where
     R: Debug,
   {
-    matcher(&self.reply).unwrap_or_else(|| panic!("Expected reply of another kind, but was [{:?}]", self.reply))
+    matcher(self.reply()).unwrap_or_else(|| panic!("Expected reply of another kind, but was [{:?}]", self.reply))
   }
 
   /// Returns `false`, because a command without a reply makes the test kit panic
