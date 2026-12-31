@@ -1,0 +1,18 @@
+{
+  "issue": 3932,
+  "behavior": "What an attached actor sends itself in its first run waits until the dispatcher has taken that run. A Terminate that comes before the end of the start goes ahead of the message, so the actor only runs post_stop, and the message goes to the dead letters. On a balancing dispatcher the rest of the team gets the message, and not before the end of the start",
+  "spec": "crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt",
+  "module": "rejected_actor_start_contract",
+  "run": "terminateGoesAheadOfOwnMessageTest",
+  "replay": "rejected-actor-start",
+  "evidence": {
+    "operation": "Attach an actor that sends itself a message in pre_start, on a dispatcher whose executor runs the first task to its end and then stops the actor from another thread, before it returns to the start",
+    "observation": "The actor handles no message, post_stop runs, and the dead letters get the message that the actor has sent itself. In attachedTeamMemberLeavesOwnMessageToTeam, the executor is asked for one run before the end of the start, and an idle teammate handles the message afterwards",
+    "pending": {
+      "quint": "Locally, quint test passes terminateGoesAheadOfOwnMessageTest, teamWaitsForTheStartTest and the runs of the two mutants. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, rejected_actor_start_matches_quint passes in live and cache mode. The CI job URL is filled in after merge.",
+      "rust": "Locally, rejected_actor_start_rejects_mutants names the step, action and field of mutantOwnMessageOvertakesTerminate and mutantTeamTakesMessageBeforeStart. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at attachedChildStoppedAheadOfOwnMessage (lastOutcome) in every run, because the actor handles its own message before post_stop. When only the first run leaves the message alone, it diverges at attachedTeamMemberLeavesOwnMessageToTeam (lastOutcome), because a teammate is asked for a run before the end of the start."
+    }
+  }
+}

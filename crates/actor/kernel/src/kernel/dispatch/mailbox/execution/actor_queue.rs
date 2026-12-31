@@ -17,17 +17,12 @@
 //! How the [`Mailbox`] of one actor gets a queue that is made after the actor's reference,
 //! and lets go of it.
 
-use core::cell::Cell;
-
 use fraktor_actor_port::PanicPayload;
 
 use super::{Mailbox, MailboxCell};
 use crate::kernel::{
   actor::actor_ref::ActorRef,
-  dispatch::{
-    message_queue::{ClassifiedEnvelope, CustomQueue, CustomQueueUse, MessageQueue, UnstartedQueue},
-    pool::SecondRefusal,
-  },
+  dispatch::message_queue::{ClassifiedEnvelope, CustomQueue, CustomQueueUse, MessageQueue, UnstartedQueue},
   execution_host,
   message::Envelope,
   sync::Arc,
@@ -76,26 +71,17 @@ impl<C: MailboxCell> Mailbox<C> {
   /// The enqueues are not noted for a router's head: the head has not started,
   /// and only this thread opens its routing before that.
   ///
-  /// A balancing team is told of each message moved to its queue, as the
-  /// `replaceWith` of Pekko's `UnstartedCell` sends each to the new cell.
-  /// `rejected` is called, outside every lock, for each of them whose run the
-  /// executor refused twice, as that send reports its receiver
-  /// (`RepointableActorRef.scala:242-243`, `Dispatch.scala:172-179`).
+  /// The start asks for the runs of the messages that are moved here, one for each
+  /// ([`start`](Self::start)).
   pub(crate) fn build_unstarted_queue(
     &self,
     owner: &ActorRef,
     mut refused: impl FnMut(Envelope),
-    mut rejected: impl FnMut(SecondRefusal),
     classify_failed: impl FnMut(PanicPayload),
   ) -> Option<PanicPayload> {
-    let moved = Cell::new(0_usize);
-    let put = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| {
-      let put = match &self.team {
-        | Some(team) => team.put(classified),
-        | None => real.enqueue_classified(classified),
-      };
-      moved.set(moved.get() + usize::from(put.is_ok()));
-      put
+    let put = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| match &self.team {
+      | Some(team) => team.put(classified),
+      | None => real.enqueue_classified(classified),
     };
     let failure = self.unstarted.as_ref()?.build_and_move(
       owner,
@@ -107,12 +93,6 @@ impl<C: MailboxCell> Mailbox<C> {
     );
     if let Some(team) = &self.team {
       team.take_late().into_iter().for_each(&mut refused);
-    }
-    for _ in 0..moved.get() {
-      let Some(run) = self.reserve_teammate() else { break };
-      if let Some(refusal) = run.hand_over() {
-        rejected(refusal);
-      }
     }
     failure
   }

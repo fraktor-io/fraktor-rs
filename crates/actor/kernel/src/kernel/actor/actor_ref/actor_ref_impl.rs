@@ -636,7 +636,7 @@ impl ActorRef {
   /// the next message asks again (`RepointableActorRef.scala:224-250`,
   /// `actor/dungeon/Dispatch.scala:136-179`).
   pub(crate) fn hand_on_waiting(&self, mailbox: &Arc<Mailbox<ActorCell>>) {
-    self.catch_send(mailbox, || self.report_refusal(Mailbox::schedule(mailbox), mailbox));
+    self.catch_send(mailbox, || self.report_refusal(Mailbox::schedule_for_message(mailbox), mailbox));
   }
 
   /// Sends a system message to this actor's mailbox or boundary system route

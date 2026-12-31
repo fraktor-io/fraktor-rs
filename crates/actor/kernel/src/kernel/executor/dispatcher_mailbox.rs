@@ -831,6 +831,10 @@ impl SharedTables {
       MailboxKind::Bounded | MailboxKind::BoundedDeque | MailboxKind::Custom(_, MailboxSemantics::BoundedDeque)
     );
     let has_plain_queue = kind.queues_plainly() && team.is_none() && !calling_thread;
+    // Any member of a team that waits for its parent keeps its messages itself. On the queue
+    // of the team, the others would take them before it starts, which only `replaceWith` lets
+    // them do (`RepointableActorRef.scala:224-250`).
+    let attached = attached || (deferred && team.is_some());
     // The queue of an attached actor changes at its start, so it stays behind the trait.
     if has_plain_queue && !attached {
       let queue = OwnQueue::new(!matches!(kind, MailboxKind::SingleConsumerOnlyUnboundedMailbox));

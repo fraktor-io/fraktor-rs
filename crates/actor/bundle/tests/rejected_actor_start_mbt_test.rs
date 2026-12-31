@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-path `quint-connect` MBT replay of
-//! `crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt` (#2483, #3010, #3031, #3039, #3056, #3873).
+//! `crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt` (#2483, #3010, #3031, #3039, #3056, #3873,
+//! #3932).
 
 use std::{
   cell::RefCell,
@@ -46,7 +47,10 @@ use fraktor_actor_kernel::kernel::{
     supervision::{ActorError, Directive, FailureCause, GuardianSupervisorStrategy, SupervisorStrategy},
     Actor, ActorContext, Props, Terminated,
   },
-  dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  dispatch::{
+    DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, SystemMessage, Throughput,
+    DEFAULT_DISPATCHER_ID,
+  },
   event::EventClass,
   message::Message,
   routing::{
@@ -98,6 +102,8 @@ struct Rejecting {
   /// Runs once behind the first task it takes, which has ended by then, and before the
   /// dispatcher hears that it was taken.
   behind_first: Arc<Mutex<Option<Hook>>>,
+  /// How many tasks it was asked to take.
+  asked: Arc<AtomicUsize>,
 }
 
 type Hook = Box<dyn FnOnce() + Send>;
@@ -109,9 +115,21 @@ impl Rejecting {
 
   /// The dispatchers of a system whose [`REJECTING_DISPATCHER`] asks this switch.
   fn dispatchers(&self) -> Dispatchers {
-    Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
-      .with_executor(REJECTING_DISPATCHER, Arc::new(self.clone()), Throughput::new(5))
+    self.register_in(Dispatchers::with_defaults())
+  }
+
+  /// The same, where the actors on [`REJECTING_DISPATCHER`] share one queue.
+  fn team_dispatchers(&self) -> Dispatchers {
+    let team = DispatcherConfig { id: REJECTING_DISPATCHER.into(), kind: DispatcherKind::Balancing };
+    self.register_in(Dispatchers::new(vec![team]))
+  }
+
+  fn register_in(&self, dispatchers: Dispatchers) -> Dispatchers {
+    dispatchers.with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5)).with_executor(
+      REJECTING_DISPATCHER,
+      Arc::new(self.clone()),
+      Throughput::new(5),
+    )
   }
 
   fn rejects_next(&self) -> bool {
@@ -127,6 +145,7 @@ struct RejectingExecutor {
 
 impl DispatcherExecutor for RejectingExecutor {
   fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
+    self.switch.asked.fetch_add(1, Ordering::SeqCst);
     if self.switch.rejects_next() {
       return Err(RejectedExecution::new(task).into());
     }
@@ -234,6 +253,39 @@ impl Actor for Answers {
       answered.store(true, Ordering::SeqCst);
     }
     Ok(())
+  }
+}
+
+/// Sends itself a message as it starts, and notes that message and its end.
+struct SendsItself(Arc<Mutex<Vec<&'static str>>>);
+
+const OWN_MESSAGE: &str = "its own";
+
+impl Actor for SendsItself {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let own = context.self_ref();
+    own.tell(OWN_MESSAGE, own.no_sender());
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.0.lock().unwrap().extend(message.downcast_ref::<&'static str>());
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.0.lock().unwrap().push("post_stop");
+    Ok(())
+  }
+}
+
+/// Notes what it takes from the queue of its team, and sets the flag it is sent.
+struct Teammate(Arc<Mutex<Vec<&'static str>>>);
+
+impl Actor for Teammate {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.0.lock().unwrap().extend(message.downcast_ref::<&'static str>());
+    Answers.receive(context, message)
   }
 }
 
@@ -356,6 +408,19 @@ fn pool_with_refused_head(routee: &CountRoutee) -> Props {
 fn attach(system: &ActorSystem, parent: &ActorRef, props: Props) -> ActorRef {
   let strategy = SupervisorStrategy::default_strategy();
   system.downgrade().try_spawn_child(parent, props, Some("attached"), strategy).expect("attach returns ref")
+}
+
+/// Lets `rejecting` stop the actor that the caller puts into the returned place, behind the
+/// next run it takes and before that is told to the start.
+fn stop_behind_first(rejecting: &Rejecting) -> Arc<Mutex<Option<ActorRef>>> {
+  let attached: Arc<Mutex<Option<ActorRef>>> = Arc::default();
+  let place = Arc::clone(&attached);
+  *rejecting.behind_first.lock().unwrap() = Some(Box::new(move || {
+    assert!(wait_until(|| place.lock().unwrap().is_some()), "the caller has the reference");
+    let actor = place.lock().unwrap().clone().expect("the attached actor");
+    assert!(matches!(actor.send_system_message(SystemMessage::Terminate), Ok(true)), "the actor is not closed");
+  }));
+  attached
 }
 
 /// Returns whether `head` still answers `GetRoutees`.
@@ -980,6 +1045,103 @@ impl Harness {
     });
   }
 
+  /// Attaches an actor that sends itself a message in its first run, and stops it once that
+  /// run has ended and before the executor returns to the start.
+  fn run_attached_child_stopped_ahead_of_own_message(&mut self) {
+    let rejecting = Rejecting::default();
+    let mut system = pooled_system(rejecting.dispatchers());
+    let reports = record_reports(&mut system);
+    let own_letters = Arc::new(AtomicUsize::new(0));
+    let letters = system.function_ref("own-letters", {
+      let own_letters = Arc::clone(&own_letters);
+      move |_, message: Message| {
+        let letter = message.downcast_ref::<DeadLetter>();
+        if letter.is_some_and(|letter| letter.message().downcast_ref::<&'static str>() == Some(&OWN_MESSAGE)) {
+          own_letters.fetch_add(1, Ordering::SeqCst);
+        }
+      }
+    });
+    system.event_stream().subscribe(Some(letters), EventClass::of::<DeadLetter>());
+
+    let attached = stop_behind_first(&rejecting);
+    let restarts = Arc::new(AtomicUsize::new(0));
+    let parent = system.actor_of(Props::new({
+      let restarts = Arc::clone(&restarts);
+      move || SurvivingParent(Arc::clone(&restarts))
+    }));
+    let handled = Arc::new(Mutex::new(Vec::new()));
+    let props = Props::new({
+      let handled = Arc::clone(&handled);
+      move || SendsItself(Arc::clone(&handled))
+    });
+    *attached.lock().unwrap() = Some(attach(&system, &parent, props.with_dispatcher(REJECTING_DISPATCHER)));
+    let has_ended = || handled.lock().unwrap().last() == Some(&"post_stop");
+    let own_message_ends = || handled.lock().unwrap().len() + own_letters.load(Ordering::SeqCst) == 2;
+    let ended = wait_until(|| has_ended() && own_message_ends());
+
+    self.state.parent_restarts += restarts.load(Ordering::SeqCst) as i64;
+    self.state.last_error_count = count_rejection_reports(&reports);
+    self.state.system_alive = !system.is_terminated();
+    self.state.last_outcome = String::from(match handled.lock().unwrap().as_slice() {
+      | ["post_stop"] if ended => "attached_child_stopped_ahead_of_own_message",
+      | [OWN_MESSAGE, "post_stop"] if ended => "attached_child_own_message_overtook_terminate",
+      | _ => "unexpected",
+    });
+  }
+
+  /// Attaches an actor that sends itself a message in its first run to a team with an idle
+  /// member, and stops it between that run and the end of its start.
+  fn run_attached_team_member_leaves_own_message_to_team(&mut self) {
+    let rejecting = Rejecting::default();
+    let mut system = pooled_system(rejecting.team_dispatchers());
+    let reports = record_reports(&mut system);
+    let [by_teammate, by_itself] = [(); 2].map(|()| Arc::new(Mutex::new(Vec::new())));
+    let teammate = system.actor_of(
+      Props::new({
+        let by_teammate = Arc::clone(&by_teammate);
+        move || Teammate(Arc::clone(&by_teammate))
+      })
+      .with_dispatcher(REJECTING_DISPATCHER),
+    );
+    assert!(answers(&teammate, &system), "the teammate has started");
+    let restarts = Arc::new(AtomicUsize::new(0));
+    let parent = system.actor_of(Props::new({
+      let restarts = Arc::clone(&restarts);
+      move || SurvivingParent(Arc::clone(&restarts))
+    }));
+
+    let asked_before = rejecting.asked.load(Ordering::SeqCst);
+    let attached = stop_behind_first(&rejecting);
+    let asked_in_start = Arc::new(AtomicUsize::new(0));
+    let stop = rejecting.behind_first.lock().unwrap().take().expect("the hook that stops the actor");
+    *rejecting.behind_first.lock().unwrap() = Some(Box::new({
+      let (asked, asked_in_start) = (Arc::clone(&rejecting.asked), Arc::clone(&asked_in_start));
+      move || {
+        asked_in_start.store(asked.load(Ordering::SeqCst) - asked_before, Ordering::SeqCst);
+        stop();
+      }
+    }));
+    let props = Props::new({
+      let by_itself = Arc::clone(&by_itself);
+      move || SendsItself(Arc::clone(&by_itself))
+    });
+    *attached.lock().unwrap() = Some(attach(&system, &parent, props.with_dispatcher(REJECTING_DISPATCHER)));
+    let ended =
+      wait_until(|| by_itself.lock().unwrap().last() == Some(&"post_stop") && !by_teammate.lock().unwrap().is_empty());
+
+    self.state.parent_restarts += restarts.load(Ordering::SeqCst) as i64;
+    self.state.last_error_count = count_rejection_reports(&reports);
+    self.state.system_alive = !system.is_terminated();
+    let handled = (by_itself.lock().unwrap().clone(), by_teammate.lock().unwrap().clone());
+    let has_left_it = ended && handled == (vec!["post_stop"], vec![OWN_MESSAGE]);
+    // The first run of the actor is the only one before the end of its start.
+    self.state.last_outcome = String::from(match asked_in_start.load(Ordering::SeqCst) {
+      | 1 if has_left_it => "attached_team_member_left_own_message_to_team",
+      | 2 => "attached_team_member_message_taken_before_start",
+      | _ => "unexpected",
+    });
+  }
+
   fn run_attached_pool_start_fails(&mut self) {
     let dispatchers =
       Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5));
@@ -1100,6 +1262,12 @@ impl Harness {
       },
       | "attachedChildKeptMessagesRefused" | "mutantOneRunForKeptMessages" => {
         self.run_attached_child_kept_messages_refused();
+      },
+      | "attachedChildStoppedAheadOfOwnMessage" | "mutantOwnMessageOvertakesTerminate" => {
+        self.run_attached_child_stopped_ahead_of_own_message();
+      },
+      | "attachedTeamMemberLeavesOwnMessageToTeam" | "mutantTeamTakesMessageBeforeStart" => {
+        self.run_attached_team_member_leaves_own_message_to_team();
       },
       | "attachedPoolStartFails" | "mutantAttachedPoolStartsAgain" => self.run_attached_pool_start_fails(),
       | "refusedChildOutlivesParent" | "mutantRefusedChildReleased" => self.run_refused_child_outlives_parent(),
@@ -1265,6 +1433,8 @@ fn rejected_actor_start_matches_quint() {
     "attachedChildRefusedWhileSending",
     "attachedPoolHeadRefusedWhileSending",
     "attachedChildKeptMessagesRefused",
+    "attachedChildStoppedAheadOfOwnMessage",
+    "attachedTeamMemberLeavesOwnMessageToTeam",
     "refusedChildOutlivesParent",
     "systemActorOfRejected",
     "spawnPlainUnmakeable",
@@ -1292,6 +1462,21 @@ fn rejected_actor_start_matches_quint() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rejected_actor_start_rejects_mutants() {
+  // What the model and the actor system report at step 1: the outcome and the error count.
+  let reported = [
+    (
+      "mutantOneRunForKeptMessages",
+      [("attached_child_kept_messages_stall", 1), ("attached_child_handles_kept_messages", 2)],
+    ),
+    (
+      "mutantOwnMessageOvertakesTerminate",
+      [("attached_child_own_message_overtook_terminate", 0), ("attached_child_stopped_ahead_of_own_message", 0)],
+    ),
+    (
+      "mutantTeamTakesMessageBeforeStart",
+      [("attached_team_member_message_taken_before_start", 0), ("attached_team_member_left_own_message_to_team", 0)],
+    ),
+  ];
   let mutants = [
     ("mutantPlainFreesChild", vec!["childRegistered"]),
     ("mutantResizableLeaksRouterName", vec!["routerNameFree"]),
@@ -1301,6 +1486,8 @@ fn rejected_actor_start_rejects_mutants() {
     ("mutantSenderAsksForRefusedChild", vec!["lastErrorCount"]),
     ("mutantSenderAsksForRefusedPoolHead", vec!["lastErrorCount"]),
     ("mutantOneRunForKeptMessages", vec!["lastOutcome", "lastErrorCount"]),
+    ("mutantOwnMessageOvertakesTerminate", vec!["lastOutcome"]),
+    ("mutantTeamTakesMessageBeforeStart", vec!["lastOutcome"]),
     ("mutantAttachedPoolStartsAgain", vec!["parentRestarts", "attachedRouteeDelivered"]),
     ("mutantRefusedChildReleased", vec!["refusedChildReleased"]),
     ("mutantRefusedPoolOmitsUnregisteredError", vec!["refusedPoolRouteesAlive", "unregisteredSuperviseError"]),
@@ -1315,11 +1502,9 @@ fn rejected_actor_start_rejects_mutants() {
     let trail = replay_action(action, 1, 1);
     let expected = BTreeMap::from([((1, String::from(action)), fields)]);
     assert_eq!(trail.differences, expected, "{action}: mutant divergence must match step, action, and field");
-    if action == "mutantOneRunForKeptMessages" {
-      let reports = (trail.model_report, trail.actual_report);
-      let expected =
-        (("attached_child_kept_messages_stall".to_owned(), 1), ("attached_child_handles_kept_messages".to_owned(), 2));
-      assert_eq!(reports, expected, "{action}: step 1 must differ in the outcome and the error count of the model");
+    let reports = [&trail.model_report, &trail.actual_report].map(|(outcome, errors)| (outcome.as_str(), *errors));
+    if let Some((_, expected)) = reported.iter().find(|(mutant, _)| *mutant == action) {
+      assert_eq!(reports, *expected, "{action}: step 1 must differ in these outcomes and error counts");
     }
   }
 }

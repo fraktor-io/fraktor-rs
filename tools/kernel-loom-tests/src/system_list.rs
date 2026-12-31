@@ -177,6 +177,42 @@ pub fn a_first_run_ends_while_the_actor_starts() {
   assert_both_handled(&mailbox);
 }
 
+/// The same with a message that has waited for the start, as one that the actor sends itself
+/// in its first run does. When the start hands on the system message as well, that one came
+/// before the end of the start, so the actor takes it first: no run takes the kept message
+/// ahead of it, whether it saw the actor start or not (`RepointableActorRef.scala:224-250`,
+/// #3932). And nobody loses either of them.
+pub fn a_kept_message_waits_behind_the_system_message_of_the_start() {
+  let executor = Arc::new(ManualExecutor::new(0, None, &LoomLockFactory));
+  let mailbox = mailbox(Arc::downgrade(&executor), true);
+  assert!(mailbox.enqueue(numbered(1)).is_ok(), "the mailbox is open");
+  assert!(Mailbox::try_schedule(&mailbox).is_none(), "the message is left to the start");
+  let first_run = {
+    let executor = Arc::clone(&executor);
+    thread::spawn(move || run_next(&executor))
+  };
+  let sender = {
+    let mailbox = Arc::clone(&mailbox);
+    thread::spawn(move || run_until_idle(send_suspend(&mailbox)))
+  };
+
+  let handed_on = Cell::new(0);
+  Mailbox::point_and_enqueue_create(&mailbox, |mailbox| {
+    handed_on.set(handed_on.get() + 1);
+    assert!(Mailbox::schedule(mailbox).is_none());
+  });
+  first_run.join().expect("the thread of the executor");
+  sender.join().expect("the sender");
+  while run_next(&executor) {}
+
+  let mut handled = handled(&mailbox);
+  if handed_on.get() == 1 {
+    // The sender came behind the start, so the two may take either place.
+    handled[1..].sort_unstable();
+  }
+  assert_eq!(handled, ["Create { failure: None }", "Suspend", "message 1"], "handed on {}", handed_on.get());
+}
+
 /// A system message meets the close of its mailbox. It ends once, with the
 /// close or back with its sender, and a sender that gets it back finds the
 /// mailbox closed.
@@ -197,7 +233,7 @@ pub fn a_system_message_meets_the_close_of_its_mailbox() {
   assert!(looks_closed || !refused, "a mailbox that looks open turns a message away");
 }
 
-/// The actor of the models: it notes the system messages it is handed.
+/// The actor of the models: it notes the messages it is handed.
 #[derive(Default)]
 struct Recorder {
   handled: Vec<String>,
@@ -206,8 +242,9 @@ struct Recorder {
 impl MailboxCell for Recorder {
   type Env<'a> = ();
 
-  fn invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _envelope: Envelope) -> Next {
-    unreachable!("none of these models sends a normal message")
+  fn invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, envelope: Envelope) -> Next {
+    self.handled.push(format!("message {}", number(&envelope)));
+    Next::Continue
   }
 
   fn system_invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, message: SystemMessage) {
@@ -264,7 +301,14 @@ fn send_suspend(mailbox: &Arc<Mailbox<Recorder>>) -> Option<MailboxRun<Recorder>
 }
 
 fn assert_both_handled(mailbox: &Mailbox<Recorder>) {
-  let CloseDrain { system, cell, .. } = mailbox.close();
+  assert_eq!(handled(mailbox), ["Create { failure: None }", "Suspend"]);
+}
+
+/// Closes the mailbox, which holds nothing any more, and returns what the actor was handed.
+fn handled(mailbox: &Mailbox<Recorder>) -> Vec<String> {
+  let CloseDrain { messages, system, cell, .. } = mailbox.close();
   assert!(system.is_empty(), "nobody runs the mailbox, and its list still holds {:?}", *system);
-  assert_eq!(cell.expect("the last run put the cell back").handled, ["Create { failure: None }", "Suspend"]);
+  let messages: Vec<u32> = messages.iter().map(number).collect();
+  assert!(messages.is_empty(), "nobody runs the mailbox, and its queue still holds {messages:?}");
+  cell.expect("the last run put the cell back").handled.clone()
 }

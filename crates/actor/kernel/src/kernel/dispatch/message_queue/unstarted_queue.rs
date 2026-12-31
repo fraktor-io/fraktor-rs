@@ -72,8 +72,8 @@ pub(crate) struct UnstartedQueue {
   late: LockCell<VecDeque<Envelope>>,
   move_lock: ReentrantCell<()>,
   source: QueueSource,
-  /// Whether others take from the real queue too (a balancing team).
-  shares_real: bool,
+  /// The real queue when others take from it too (a balancing team).
+  team_queue: Option<Arc<dyn MessageQueue>>,
   /// Whether the execution host supports context-aware blocking waits.
   can_block: bool,
   real: SetOnce<Arc<dyn MessageQueue>>,
@@ -92,27 +92,28 @@ impl UnstartedQueue {
   /// A queue that waits to build its real queue with `build`, which may
   /// throw when it calls a queue factory of the user's.
   pub(crate) fn new(build: Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>, locks: &dyn LockFactory) -> Self {
-    Self::with_real(QueueSource::Kernel(build), false, locks)
+    Self::with_real(QueueSource::Kernel(build), None, locks)
   }
 
   /// A queue that waits for `custom`, which the user's mailbox type makes for the actor.
   pub(crate) fn custom(custom: Arc<CustomQueue>, locks: &dyn LockFactory) -> Self {
-    Self::with_real(QueueSource::Custom(custom), false, locks)
+    Self::with_real(QueueSource::Custom(custom), None, locks)
   }
 
   /// A queue that waits to hand over to `team_queue`, the queue the actor
   /// shares with its balancing team. What it kept is all it ever drains.
   pub(crate) fn shared(team_queue: Arc<dyn MessageQueue>, locks: &dyn LockFactory) -> Self {
-    Self::with_real(QueueSource::Kernel(Box::new(move || Arc::clone(&team_queue))), true, locks)
+    let shared = Arc::clone(&team_queue);
+    Self::with_real(QueueSource::Kernel(Box::new(move || Arc::clone(&shared))), Some(team_queue), locks)
   }
 
-  fn with_real(source: QueueSource, shares_real: bool, locks: &dyn LockFactory) -> Self {
+  fn with_real(source: QueueSource, team_queue: Option<Arc<dyn MessageQueue>>, locks: &dyn LockFactory) -> Self {
     Self {
       buffer: UnboundedQueue::new(locks),
       late: LockCell::new(locks.new_lock(), "UnstartedQueue::late", VecDeque::new()),
       move_lock: ReentrantCell::by_name(locks.new_lock(), "UnstartedQueue::move_lock", ()),
       source,
-      shares_real,
+      team_queue,
       can_block: host_can_block(),
       real: SetOnce::new(),
       moving: AtomicBool::new(false),
@@ -161,8 +162,12 @@ impl UnstartedQueue {
     }
   }
 
+  fn shares_real(&self) -> bool {
+    self.team_queue.is_some()
+  }
+
   fn is_closed_for_owner(&self) -> bool {
-    !self.shares_real && self.closed.load(Ordering::Acquire)
+    !self.shares_real() && self.closed.load(Ordering::Acquire)
   }
 
   /// Offers `envelope` while the queue has not yet settled onto `real`.
@@ -268,7 +273,7 @@ impl UnstartedQueue {
     put: &impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
     outcomes: &mut MoveOutcomes,
   ) {
-    if !self.shares_real && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed()) {
+    if !self.shares_real() && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed()) {
       outcomes.refuse(envelope);
       return;
     }
@@ -287,7 +292,7 @@ impl UnstartedQueue {
     };
     match put(real.as_ref(), classified) {
       | Ok(()) => {
-        if !self.shares_real && !real.closes_on_drain() {
+        if !self.shares_real() && !real.closes_on_drain() {
           fence(Ordering::SeqCst);
           if mailbox_is_drained() {
             outcomes.refuse_all(real.drain());
@@ -372,14 +377,14 @@ impl UnstartedQueue {
       completed: false,
     };
     loop {
-      if !self.shares_real && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed()) {
+      if !self.shares_real() && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed()) {
         self.closed.store(true, Ordering::Release);
         guard.outcomes.refuse_all(self.buffer.drain());
         guard.completed = true;
         break;
       }
       let Some(envelope) = self.buffer.dequeue() else {
-        if !self.shares_real && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed()) {
+        if !self.shares_real() && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed()) {
           self.closed.store(true, Ordering::Release);
           guard.outcomes.refuse_all(self.buffer.drain());
         } else {
@@ -410,9 +415,9 @@ impl UnstartedQueue {
       while let Some(envelope) = guard.batch.pop_front() {
         self.move_one(real, envelope, mailbox_is_closed, mailbox_is_drained, put, guard.outcomes);
       }
-      let closed_before = !self.shares_real && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed());
+      let closed_before = !self.shares_real() && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed());
       let (next_batch, closed_late) = self.late.with(|late| {
-        if closed_before || (!self.shares_real && self.closed.load(Ordering::SeqCst)) {
+        if closed_before || (!self.shares_real() && self.closed.load(Ordering::SeqCst)) {
           let drained = mem::take(late);
           self.closed.store(true, Ordering::Release);
           self.moving.store(false, Ordering::Release);
@@ -481,8 +486,10 @@ impl MessageQueue for UnstartedQueue {
     self.current().wake_waiting_senders();
   }
 
+  /// The first run of a team member takes what its teammates have left, and not what this
+  /// queue keeps for the end of the start (`RepointableActorRef.scala:224-250`, #3932).
   fn dequeue(&self) -> Option<Envelope> {
-    self.current().dequeue()
+    self.team_queue.as_deref().unwrap_or_else(|| self.current()).dequeue()
   }
 
   fn has_messages(&self) -> bool {
@@ -532,12 +539,12 @@ impl MessageQueue for UnstartedQueue {
   /// comes first, followed by what still waits in `buffer` and `late`.
   /// Leaves the queue of a balancing team to the rest of the team.
   fn drain(&self) -> Vec<Envelope> {
-    if !self.shares_real {
+    if !self.shares_real() {
       self.closed.store(true, Ordering::SeqCst);
       fence(Ordering::SeqCst);
     }
     let mut drained =
-      if self.shares_real { Vec::new() } else { self.real.get().map_or_else(Vec::new, |real| real.drain()) };
+      if self.shares_real() { Vec::new() } else { self.real.get().map_or_else(Vec::new, |real| real.drain()) };
     drained.extend(self.buffer.drain());
     drained.extend(self.late.with(|late| late.drain(..).collect::<Vec<_>>()));
     drained
@@ -646,11 +653,11 @@ impl<F: Fn() -> bool> Drop for MoveFinishGuard<'_, F> {
     }
     self.outcomes.refuse_all(mem::take(&mut self.batch));
     self.outcomes.refuse_all(self.queue.buffer.drain());
-    let closed = !self.queue.shares_real && (self.queue.closed.load(Ordering::SeqCst) || (self.mailbox_is_closed)());
+    let closed = !self.queue.shares_real() && (self.queue.closed.load(Ordering::SeqCst) || (self.mailbox_is_closed)());
     if self.non_blocking {
       let drained_late = self.queue.late.with(|late| {
         let drained = mem::take(late);
-        if closed || (!self.queue.shares_real && self.queue.closed.load(Ordering::SeqCst)) {
+        if closed || (!self.queue.shares_real() && self.queue.closed.load(Ordering::SeqCst)) {
           self.queue.closed.store(true, Ordering::Release);
         } else {
           self.queue.settled.store(true, Ordering::Release);

@@ -142,7 +142,8 @@ impl<C: MailboxCell> MailboxRun<C> {
   ///    when it is not there (invariant I1);
   /// 2. handles the waiting system messages, then normal messages up to the
   ///    throughput and the deadline, with the system messages that arrive
-  ///    after each one, until the actor yields;
+  ///    after each one, until the actor yields. The first run of an actor whose
+  ///    start is still under way takes no normal message;
   /// 3. puts the actor back, unless the mailbox has closed: then the actor
   ///    is dropped, outside every lock;
   /// 4. clears the scheduled bit;
@@ -200,6 +201,10 @@ impl<C: MailboxCell> MailboxRun<C> {
     match mailbox.acquire_cell_for_run() {
       | AcquireCell::Acquired(cell) => {
         let mut guard = RunGuard { mailbox: &self.mailbox, cell: ManuallyDrop::new(cell), finished: false };
+        // Read ahead of the system messages. A run that finds the start at its end then also
+        // finds every system message that came before that end, and takes it first
+        // (`RepointableActorRef.scala:224-250`, `Mailbox.scala:262-270`, #3932).
+        let is_started = mailbox.is_started();
         mailbox.process_all_system_messages(&mut guard.cell, env);
         if mailbox.runs_on_calling_thread()
           && !mailbox.is_suspended()
@@ -207,7 +212,10 @@ impl<C: MailboxCell> MailboxRun<C> {
         {
           mailbox.queue.gather_other_threads();
         }
-        let result = last(mailbox.process_mailbox(&mut guard.cell, env, budget));
+        // What a member of a balancing team keeps is not on the queue of the team yet.
+        let takes_messages = is_started || mailbox.has_team();
+        let delivered = if takes_messages { mailbox.process_mailbox(&mut guard.cell, env, budget) } else { 0 };
+        let result = last(delivered);
         guard.finished = true;
         result
       },
@@ -236,6 +244,17 @@ impl StartMark {
 
   pub(super) fn is_started(&self) -> bool {
     self.0.load(Ordering::Acquire) == Self::STARTED
+  }
+
+  /// Returns whether the actor has started, for a run that has just cleared the scheduled
+  /// bit. If not, the run leaves what waits to the start.
+  ///
+  /// The change of the mark then comes before the one of [`publish`](Self::publish). So the
+  /// start, and every sender that finds the actor started, sees the cleared bit and can
+  /// schedule the mailbox. After a plain load, such a sender could still see the bit set and
+  /// leave its message to this run, and nobody would take it.
+  pub(super) fn is_started_behind_run(&self) -> bool {
+    self.is_started() || self.0.fetch_add(0, Ordering::AcqRel) == Self::STARTED
   }
 
   /// Marks the actor as one that has not started, with no send left to its start.
@@ -308,6 +327,14 @@ impl<C: MailboxCell> Mailbox<C> {
   /// (`BalancingDispatcher.dispatch`, `BalancingDispatcher.scala:106-109`).
   pub(crate) fn reserve_for_message(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
     Self::try_schedule(mailbox).or_else(|| mailbox.reserve_teammate())
+  }
+
+  /// Asks for the run of a message that has waited for the start, as a send does.
+  pub(crate) fn schedule_for_message(mailbox: &Arc<Self>) -> Option<SecondRefusal> {
+    if mailbox.runs_on_calling_thread() {
+      return Self::schedule(mailbox);
+    }
+    Self::reserve_for_message(mailbox).and_then(MailboxRun::hand_over)
   }
 
   /// Reserves an idle mailbox of the balancing team when a message is left on
