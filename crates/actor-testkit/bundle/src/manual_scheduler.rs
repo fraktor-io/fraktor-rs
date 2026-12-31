@@ -26,6 +26,7 @@
 mod manual_scheduler_task;
 mod registration;
 mod registration_id;
+mod round;
 mod shared_state;
 
 pub use manual_scheduler_task::ManualSchedulerTask;
@@ -43,13 +44,11 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
 };
 
 use registration::Registration;
+use round::Round;
 use shared_state::SharedState;
 
 /// A callback the scheduler runs when a registration becomes due.
 type Callback = Arc<dyn Fn() + Send + Sync>;
-
-/// One run of a registration, which tells whether a repeat runs again.
-type Round = Arc<dyn Fn() -> RepeatControl + Send + Sync>;
 
 /// Drives scheduled callbacks from a clock that only a test moves.
 ///
@@ -246,8 +245,8 @@ impl ManualScheduler {
       return Err(refusal);
     }
     let registration = match interval {
-      | Some(interval) => Registration::repeating(interval, Arc::new(move || task.run_repeating())),
-      | None => Registration::once(Arc::new(move || {
+      | Some(interval) => Registration::repeating(interval, Round::new(move || task.run_repeating())),
+      | None => Registration::once(Round::new(move || {
         task.run();
         RepeatControl::Continue
       })),
@@ -300,7 +299,7 @@ impl Scheduler for ManualScheduler {
 }
 
 fn continuing(callback: Callback) -> Round {
-  Arc::new(move || {
+  Round::new(move || {
     callback();
     RepeatControl::Continue
   })

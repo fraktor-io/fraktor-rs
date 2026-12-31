@@ -37,6 +37,7 @@ use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmHand
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::RunOutcome;
 
@@ -349,6 +350,10 @@ where
   /// handlers fail while the control runs, and after the default
   /// timeout when what was sent before is not processed.
   fn run_on_caller(&self, control: FsmControl<S, D>) {
+    // The control may hold a message, and belongs to this call until the
+    // machine gets it.
+    let mut control = DropOneByOne(Some(control));
+    self.check_not_terminated();
     let sentinel = self.handle.send_sentinel();
     let started = Instant::now();
     while self.handle.processed_sequence() < sentinel && !self.actor_gone() {
@@ -362,7 +367,8 @@ where
       }
     }
     self.check_not_terminated();
-    let outcome = self.system.receive_directly(&self.actor_ref, Message::new(control), self.dead_letters.clone());
+    let control = Message::new(control.take().expect("nobody else takes the control"));
+    let outcome = self.system.receive_directly(&self.actor_ref, control, self.dead_letters.clone());
     if let RunOutcome::Failed { message, payload, .. } = outcome {
       match (message, payload) {
         | (Some(message), _) => panic!("{message}"),
@@ -498,8 +504,11 @@ where
     timeout: Option<Duration>,
     stop_reason: Option<FsmStopReason>,
   ) {
+    // The two belong to this call until the machine gets them.
+    let (mut state_name, mut state_data) = (DropOneByOne(state_name), DropOneByOne(state_data));
     self.check_not_terminated();
     let system = self.system.clone();
+    let (state_name, state_data) = (state_name.take(), state_data.take());
     let result = self.handle.set_state_on_caller(&self.system, state_name, state_data, timeout, stop_reason, |probe| {
       let started = Instant::now();
       while !probe() && !self.actor_gone() {
@@ -614,7 +623,6 @@ where
   }
 
   fn start_timer(&self, name: &str, message: Message, delay: Duration, kind: FsmTimerKind) {
-    self.check_not_terminated();
     self.run_on_caller(FsmControl::StartTimer {
       sequence: DIRECT_CONTROL_SEQUENCE,
       name: name.to_string(),
@@ -645,7 +653,6 @@ where
   /// default timeout when what was sent to the machine before the
   /// call has not been processed in time.
   pub fn cancel_timer(&self, name: &str) {
-    self.check_not_terminated();
     self.run_on_caller(FsmControl::CancelTimer { sequence: DIRECT_CONTROL_SEQUENCE, name: name.to_string() });
   }
 

@@ -25,6 +25,7 @@ use std::sync::MutexGuard;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::test_kit::ReceivedMessage;
@@ -51,7 +52,7 @@ pub(crate) struct TestActorQueue {
 impl TestActorQueue {
   pub(crate) fn new() -> Self {
     Self {
-      state: Mutex::new(QueueState { messages: VecDeque::new(), stopped: None, taken_before_stop: false }),
+      state: Mutex::new(QueueState { messages: DropOneByOne::default(), stopped: None, taken_before_stop: false }),
       started: AtomicBool::new(false),
     }
   }
@@ -142,8 +143,11 @@ impl TestActorQueue {
 ///
 /// `taken_before_stop` covers the one message the test thread holds between
 /// `take_next` and `put_back`.
+///
+/// The drop of a message may panic, so the messages go one by one with the
+/// queue.
 struct QueueState {
-  messages: VecDeque<ReceivedMessage>,
+  messages: DropOneByOne<VecDeque<ReceivedMessage>>,
   stopped: Option<Stopped>,
   taken_before_stop: bool,
 }

@@ -30,6 +30,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::event_filter::{install_listener, EventFilter, EventFilterListenerScope, EventSinkRegistry};
@@ -335,13 +336,14 @@ impl FraktorSpec {
     *scope.borrow_mut() = Some(deadline);
     self.test_kit.reset_last_was_no_msg();
     let _reset = ScopeReset { scope, previous };
-    let value = body(self);
+    // The value belongs to this call until it returns.
+    let mut value = DropOneByOne(Some(body(self)));
     let elapsed = started.elapsed();
     assert!(min <= elapsed, "block took {elapsed:?}, should at least have been {min:?}");
     if !self.test_kit.last_was_no_msg() {
       assert!(elapsed <= max_diff, "block took {elapsed:?}, exceeding {max_diff:?}");
     }
-    value
+    value.take().expect("nobody else takes the value")
   }
 
   /// Runs `body` while counting the log events `filter` matches, then

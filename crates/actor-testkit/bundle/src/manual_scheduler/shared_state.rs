@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::RepeatControl;
 
 use super::registration::Registration;
 use super::registration_id::RegistrationId;
-use super::Round;
+use super::round::Round;
 
 /// The scheduler's current time and the registrations keyed by identifier.
 ///
@@ -88,7 +88,7 @@ impl RunningRegistration<'_> {
   /// registered and the callback asked to continue; otherwise dropping the
   /// running registration retires it.
   pub(crate) fn run(self, next_deadline: Option<Duration>) {
-    if (self.callback)() == RepeatControl::Stop {
+    if self.callback.run() == RepeatControl::Stop {
       return;
     }
     if let Some(deadline) = next_deadline {

@@ -16,12 +16,14 @@
 
 //! The actor that collects the messages a test expects.
 
+use core::mem;
 use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::test_kit::actor_queue::TestActorQueue;
@@ -60,8 +62,10 @@ pub(crate) type Ignore = Box<dyn Fn(&Message) -> bool + Send>;
 /// messages, and none of them is queued.
 pub(crate) struct TestActor {
   queue: Arc<TestActorQueue>,
-  ignore: Option<Ignore>,
-  pilot: Option<Box<dyn AutoPilot>>,
+  /// This and the pilot are values of the user. The actor drops each by
+  /// itself, as each drop may panic.
+  ignore: DropOneByOne<Option<Ignore>>,
+  pilot: DropOneByOne<Option<Box<dyn AutoPilot>>>,
 }
 
 impl TestActor {
@@ -69,16 +73,17 @@ impl TestActor {
   ///
   /// Mirrors `TestActor.props(queue)`.
   pub(crate) fn props(queue: Arc<TestActorQueue>) -> Props {
-    Props::new(move || TestActor { queue: Arc::clone(&queue), ignore: None, pilot: None })
+    Props::new(move || TestActor { queue: Arc::clone(&queue), ignore: DropOneByOne(None), pilot: DropOneByOne(None) })
   }
 
   /// Runs the pilot on `message` and keeps it unless it asks to be removed.
   fn pilot(&mut self, context: &ActorContext<'_>, message: &Message) {
-    let Some(mut pilot) = self.pilot.take() else {
+    let mut kept = mem::take(&mut self.pilot);
+    let Some(pilot) = kept.as_mut() else {
       return;
     };
     if pilot.run(&context.sender(), message.clone()) == AutoPilotControl::KeepRunning {
-      self.pilot = Some(pilot);
+      self.pilot = kept;
     }
   }
 }
@@ -91,7 +96,7 @@ impl Actor for TestActor {
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(set) = message.downcast_ref::<SetIgnore>() {
-      self.ignore = set.take();
+      self.ignore = DropOneByOne(set.take());
       return Ok(());
     }
     if let Some(watch) = message.downcast_ref::<Watch>() {
@@ -103,7 +108,7 @@ impl Actor for TestActor {
       return Ok(());
     }
     if let Some(set) = message.downcast_ref::<SetAutoPilot>() {
-      self.pilot = set.take();
+      self.pilot = DropOneByOne(set.take());
       return Ok(());
     }
     self.pilot(context, &message);
