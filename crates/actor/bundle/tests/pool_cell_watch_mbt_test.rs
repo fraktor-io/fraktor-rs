@@ -458,6 +458,8 @@ struct Scene {
   next_routing: NextRouting,
   /// Lets the routee go on that keeps the early message.
   routing: Option<mpsc::Sender<()>>,
+  /// The end of a routee whose notice waits for the pool to have routed what it held.
+  ending: Option<thread::JoinHandle<()>>,
   hold: NextHold,
   handover: Option<Handover>,
   pool: PoolPhase,
@@ -496,6 +498,7 @@ impl Scene {
       start: None,
       next_routing: NextRouting::default(),
       routing: None,
+      ending: None,
       hold,
       handover: None,
       pool: PoolPhase::NoPool,
@@ -547,6 +550,29 @@ impl Scene {
   fn file_pool(&mut self) {
     self.routing.take().expect("the routee keeps the message").send(()).unwrap();
     self.pool = self.start.take().expect("the pool starts").filed();
+    if let Some(ending) = self.ending.take() {
+      ending.join().unwrap();
+    }
+  }
+
+  /// Ends the second routee. Its mailbox closes before it tells the pool
+  /// (`dungeon/FaultHandling.scala:259-264`), and that waits while the pool routes what it held
+  /// (`RepointableActorRef.scala:292-304`). So the routee then ends on a thread of its own.
+  fn end_routee(&mut self) {
+    let routee = &self.routees[1];
+    if self.routing.is_none() {
+      return self.end(routee);
+    }
+    self.ending = Some(thread::spawn({
+      let (routee, sender) = (routee.clone(), self.system.dead_letters());
+      move || routee.tell(PoisonPill, sender)
+    }));
+    let factor = TestTimeFactor::from_env();
+    let deadline = Instant::now() + factor.dilated(Duration::from_secs(3));
+    while !routee.is_mailbox_closed() {
+      assert!(Instant::now() < deadline, "a routee ends while its pool routes what it held");
+      thread::sleep(factor.dilated(Duration::from_millis(1)));
+    }
   }
 
   /// Ends the system of the pool by force while the pool starts.
@@ -633,7 +659,7 @@ impl Scene {
   fn play(&mut self, action: &str) -> Result {
     match action {
       | "startPool" | "mutantQueueWatchAfterInstall" | "mutantPublishBeforeRoutees" => self.start_pool(),
-      | "endRoutee" | "mutantLateEndLeavesNotice" => self.end(&self.routees[1]),
+      | "endRoutee" | "mutantLateEndLeavesNotice" => self.end_routee(),
       | "tellPool" | "mutantLosesEarlyMessage" => {
         self.head().tell(EarlyMessage, self.system.dead_letters());
         self.early_sent = true;

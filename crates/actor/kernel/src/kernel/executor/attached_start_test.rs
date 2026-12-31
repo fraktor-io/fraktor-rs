@@ -34,6 +34,7 @@ use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };
 use std::sync::{Condvar, OnceLock};
+use std::time::Instant;
 
 const REFUSED_TWICE: &str = "registerForExecution was rejected twice!";
 const FAILED_SEND: &str = "swallowing exception during message send";
@@ -50,6 +51,9 @@ enum Answer {
   /// Runs it on another thread up to the message that it takes, and then somebody stops the
   /// actor. The run goes on once the start has put a message on the queue of [`Halting`].
   StopDuringRun,
+  /// Runs it as `Run` does, and then a thread of its own begins to stop the actor. The test
+  /// gives that thread a while and goes on without it.
+  RunWhileStopping,
   Refuse,
   Panic,
 }
@@ -65,6 +69,8 @@ struct Shared {
   handled: Mutex<Vec<&'static str>>,
   halt: Halt,
   overlapping_run: Mutex<Option<thread::JoinHandle<()>>>,
+  stopping: Mutex<Option<thread::JoinHandle<()>>>,
+  stop_was_early: AtomicBool,
 }
 
 impl Shared {
@@ -74,6 +80,17 @@ impl Shared {
 
   fn stop(&self) {
     self.on_another_thread(|actor| assert!(actor.send_system_message(SystemMessage::Terminate).is_ok()));
+  }
+
+  fn begin_to_stop(self: &Arc<Self>) {
+    let shared = Arc::clone(self);
+    let stopping = thread::spawn(move || shared.stop());
+    let deadline = Instant::now() + dilated(Duration::from_millis(100));
+    while !stopping.is_finished() && Instant::now() < deadline {
+      thread::yield_now();
+    }
+    self.stop_was_early.store(stopping.is_finished(), Ordering::SeqCst);
+    *self.stopping.lock().unwrap() = Some(stopping);
   }
 
   fn stop_during(&self, task: Runnable) {
@@ -186,12 +203,13 @@ impl DispatcherExecutor for Answering {
         self.0.stop_during(task);
         return Ok(());
       },
-      | Answer::Run | Answer::RunThenSend(_) | Answer::RunThenStop => {},
+      | Answer::Run | Answer::RunThenSend(_) | Answer::RunThenStop | Answer::RunWhileStopping => {},
     }
     thread::spawn(|| task.run()).join().expect("the run returns");
     match answer {
       | Answer::RunThenSend(texts) => texts.iter().for_each(|text| self.0.send(text)),
       | Answer::RunThenStop => self.0.stop(),
+      | Answer::RunWhileStopping => self.0.begin_to_stop(),
       | _ => {},
     }
     Ok(())
@@ -434,6 +452,23 @@ fn a_stop_that_comes_behind_the_first_run_ends_the_actor_ahead_of_its_own_messag
 
     assert_eq!(attached.handled(), ["post_stop"], "below {parent:?}");
     assert_eq!((attached.asked(), attached.reports()), (2, vec![]), "below {parent:?}");
+    assert!(attached.is_started && attached.parent_restarts == 0, "below {parent:?}");
+  }
+}
+
+/// A `Terminate` that comes while `replaceWith` hands the messages on waits for its lock, and
+/// its sender then asks for the run itself (`RepointableActorRef.scala:292-304`, #3969).
+#[test]
+fn a_stop_that_comes_while_the_messages_are_handed_on_waits_for_the_start() {
+  for parent in [Some("parent"), None] {
+    let attached = Attached::below(parent, false, &[Answer::Run, Answer::RunWhileStopping, Answer::Run]);
+    let shared = &attached.answering.0;
+    let stopping = shared.stopping.lock().unwrap().take().expect("a thread stops the actor");
+    stopping.join().expect("the sender returns once the actor has started");
+
+    assert!(!shared.stop_was_early.load(Ordering::SeqCst), "below {parent:?}");
+    assert_eq!(attached.handled(), ["its own", "post_stop"], "below {parent:?}");
+    assert_eq!((attached.asked(), attached.reports()), (3, vec![]), "below {parent:?}");
     assert!(attached.is_started && attached.parent_restarts == 0, "below {parent:?}");
   }
 }

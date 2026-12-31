@@ -40,7 +40,7 @@ mod status;
 mod waiting_run;
 
 use alloc::{boxed::Box, vec::Vec};
-use core::hint;
+use core::{hint, time::Duration};
 
 use portable_atomic::{fence, AtomicBool, AtomicUsize, Ordering};
 
@@ -57,7 +57,7 @@ use crate::kernel::{
   message::Envelope,
   sync::{
     atomic_list::{AtomicList, EarliestFirst},
-    Arc, SetOnce, Weak,
+    Arc, ReentrantCell, SetOnce, Weak,
   },
 };
 use fraktor_actor_domain::executor::CallingThreadLockDecision;
@@ -194,6 +194,11 @@ pub(crate) struct Mailbox<C> {
   failure_catcher: Option<Arc<dyn FailureCatcher>>,
   pub(crate) verifies_sends: bool,
   unstarted: Option<Arc<UnstartedQueue>>,
+  /// The lock of a start that hands on without an `unstarted` queue. The start makes it when
+  /// it has something to hand on, so no other actor pays for it.
+  start_lock: SetOnce<ReentrantCell<()>>,
+  /// How long a sender waits for `start_lock`.
+  start_wait: Duration,
   /// The queue that the user's mailbox type makes for this actor alone. `queue` or
   /// `unstarted` leads to it.
   custom: Option<Arc<CustomQueue>>,
@@ -291,6 +296,8 @@ impl<C: MailboxCell> Mailbox<C> {
       failure_catcher: None,
       verifies_sends: false,
       unstarted: None,
+      start_lock: SetOnce::new(),
+      start_wait: Duration::ZERO,
       custom: None,
       creator: CreatorKey::new(),
       node: SetOnce::new(),
@@ -319,6 +326,13 @@ impl<C: MailboxCell> Mailbox<C> {
   /// track startup buffering atomically until direct routing opens.
   pub(crate) fn mark_routing_head(&self) {
     self.routing.begin_buffering();
+  }
+
+  /// Lets senders wait for `limit` at most while the start hands on what has waited
+  /// (`pekko.actor.unstarted-push-timeout`).
+  pub(crate) fn with_start_wait(mut self, limit: Duration) -> Self {
+    self.start_wait = limit;
+    self
   }
 
   /// Holds incoming messages without scheduling until the parent starts the mailbox.
@@ -404,6 +418,9 @@ impl<C: MailboxCell> Mailbox<C> {
     buffering: &AtomicBool,
     mut envelope: Envelope,
   ) -> Result<(Option<Envelope>, Option<SecondRefusal>), Refused> {
+    if !mailbox.waits_out_hand_on() {
+      return Err(Refused::One(envelope));
+    }
     let to_route = loop {
       let pointed_before = mailbox.is_pointed();
       let classified = mailbox.queue.classify(envelope);
@@ -418,7 +435,7 @@ impl<C: MailboxCell> Mailbox<C> {
         },
       }
     };
-    let refusal = if to_route.is_some() { None } else { Self::schedule(mailbox) };
+    let refusal = if to_route.is_some() || mailbox.leaves_send_to_start() { None } else { Self::schedule(mailbox) };
     Ok((to_route, refusal))
   }
 
@@ -455,11 +472,12 @@ impl<C: MailboxCell> Mailbox<C> {
     mailbox: &Arc<Self>,
     message: SystemMessage,
   ) -> Result<Option<SecondRefusal>, SystemMessage> {
+    mailbox.waits_out_hand_on_for_system();
     mailbox.system_enqueue(message)?;
     if mailbox.runs_on_calling_thread() {
       return Ok(Self::dispatch_calling_thread(mailbox, true));
     }
-    Ok(Self::schedule(mailbox))
+    Ok(Self::schedule_for_system(mailbox))
   }
 
   /// Dispatches a calling-thread mailbox on the sending thread, waiting for
@@ -734,6 +752,9 @@ impl<C: MailboxCell> Mailbox<C> {
   /// before the end of the start goes ahead of the messages, as `replaceWith` empties
   /// `sysmsgQueue` first (#3932).
   ///
+  /// Other contexts that send meanwhile wait until all are handed on, and then ask for the
+  /// runs of their messages themselves (`RepointableActorRef.scala:267-304`, #3969).
+  ///
   /// Returns `false` when the dispatcher's executor rejected scheduling the
   /// mailbox twice.
   pub(crate) fn point_and_enqueue_create(mailbox: &Arc<Self>, hand_on: impl Fn(&Arc<Self>)) -> bool {
@@ -763,9 +784,7 @@ impl<C: MailboxCell> Mailbox<C> {
       return false;
     }
     replace();
-    for _ in 0..mailbox.started.publish() {
-      hand_on(mailbox);
-    }
+    Self::hand_on_sends(mailbox, hand_on);
     true
   }
 
