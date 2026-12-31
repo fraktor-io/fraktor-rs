@@ -7823,6 +7823,9 @@ nodes:
     - test: a_response_with_a_record_that_is_too_short_fails_the_client
       kind: auxiliary
       reason: 'This test checks that a record that cannot be read fails the client, beyond the 8 cases in docs/design/io-dns-port-plan.md.'
+    - test: a_resumed_client_keeps_the_data_before_the_chunk_that_it_cannot_read
+      kind: auxiliary
+      reason: 'This test checks what a client has left when its parent resumes it after a response that it cannot read, beyond the 8 cases in docs/design/io-dns-port-plan.md.'
     - test: a_failed_connect_fails_the_client_and_keeps_the_question
       kind: auxiliary
       reason: 'This test checks a failed Connect and the stashed question after the restart, beyond the 8 cases in docs/design/io-dns-port-plan.md.'

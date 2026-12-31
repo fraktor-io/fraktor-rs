@@ -10338,7 +10338,7 @@
       "crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt#aFailureGivesNoAnswer",
       "crates/actor/kernel/specs/interface/tcp_dns_client_contract.qnt#invariant"
     ],
-    "scope": "TcpDnsClient with its mailbox, its stash and the supervision of its parent. A function stands for the manager of IO(Tcp) and an actor for the connection, so no socket is opened. The walks ask, connect, refuse a connection, cut and merge the responses, send one that cannot be read, send data without a connection, refuse a write, close and terminate. After each step the Connect, the Register, the bytes of the written queries, the answers with their records and the failure that the parent sees equal the model. The ten negative controls each differ at their own step, in the named fields."
+    "scope": "TcpDnsClient with its mailbox, its stash and the supervision of its parent. A function stands for the manager of IO(Tcp) and an actor for the connection, so no socket is opened. The walks ask, connect, refuse a connection, cut and merge the responses, send one that cannot be read, send data without a connection, refuse a write, close and terminate. After an unreadable response and after a refused write the parent restarts or resumes the client. After each step the Connect, the Register, the bytes of the written queries, the answers with their records and the failure that the parent sees equal the model. The eleven negative controls each differ at their own step, in the named fields."
   },
   "dns-id-generator": {
     "lean": [

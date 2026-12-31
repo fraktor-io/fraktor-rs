@@ -165,7 +165,8 @@ impl TcpDnsClient {
   /// Answers the first response when all of it has come.
   ///
   /// As in the original, the client sends itself the bytes after that response. So a message that is
-  /// already in the mailbox comes first.
+  /// already in the mailbox comes first. When the response cannot be read, `buffer` stays as it was before
+  /// `new_data`, so a client that is resumed goes on from there.
   fn received(&mut self, context: &mut ActorContext<'_>, new_data: &ByteString) -> Result<(), ActorError> {
     let Phase::Ready { buffer, .. } = &mut self.phase else {
       return Ok(());
@@ -176,9 +177,9 @@ impl TcpDnsClient {
       *buffer = data;
       return Ok(());
     }
-    *buffer = ByteString::empty();
-    let answer = self.parse_response(&data.drop(LengthPrefix::SIZE))?;
+    let answer = Self::parse_response(&self.log, &data.drop(LengthPrefix::SIZE))?;
     context.tell(&self.answer_recipient, answer);
+    *buffer = ByteString::empty();
     if let FrameStep::AnswerAndGoOn(next) = step {
       let this = context.self_ref();
       context.tell(&this, TcpEvent::Received(data.drop(next)));
@@ -187,13 +188,13 @@ impl TcpDnsClient {
   }
 
   /// Reads the response at the start of `data`.
-  fn parse_response(&self, data: &ByteString) -> Result<Answer, WireFormatError> {
+  fn parse_response(log: &LogPublisher, data: &ByteString) -> Result<Answer, WireFormatError> {
     let response = DnsMessage::parse(&data.to_vec())?;
-    if self.log.is_debug_enabled() {
-      self.log.log(LogLevel::Debug, "Decoded TCP DNS response [{}]", &[format!("{response:?}")]);
+    if log.is_debug_enabled() {
+      log.log(LogLevel::Debug, "Decoded TCP DNS response [{}]", &[format!("{response:?}")]);
     }
     if response.flags().is_truncated() {
-      self.log.log::<&str>(LogLevel::Warning, "TCP DNS response truncated", &[]);
+      log.log::<&str>(LogLevel::Warning, "TCP DNS response truncated", &[]);
     }
     let id = response.id().cast_signed();
     if response.flags().response_code()? != ResponseCode::Success {
