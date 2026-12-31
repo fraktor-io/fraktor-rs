@@ -6273,6 +6273,15 @@
     ],
     "scope": "A stage in a running graph calls read_n with elements waiting, with none, and from and_then. Each step compares how often and_then and on_close ran, the elements that they got, the answer to a second read and what reached the handler of the inlet. Negative controls leave the handler in charge, overlook a waiting element, keep the end from the handler, run on_close after the handler, close the read on a failure, replace a running read and refuse a read from and_then."
   },
+  "stream-stage-release": {
+    "mbt": [
+      "stream-stage-release"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stage_release_contract.qnt#invariant"
+    ],
+    "scope": "A running graph whose handlers and connections hold values with panicking destructors ends by finish, by an abort, or by a drop without finish. Each step compares which owners the connections still name, or which values are left behind a drop, which destructors have panicked, and that no panic escapes. Negative controls keep the connections, stop behind the first panic, or let a panic escape. Which panic Connection::clear_all returns is checked by a unit test, outside this scope."
+  },
   "system-drop-decision": {
     "lean": [
       "tools/lean/product/SystemDropDecision/Proofs.lean#classify_host",
