@@ -17,7 +17,11 @@
 //! Replays `tcp_pull_mode_contract.qnt` on the TCP extension in an actor system that the test drives.
 //!
 //! The network runs by itself. For an action with `While` in its name, the test sends the command first, has the
-//! network notify the actor then, and lets the actor run last.
+//! network notify the actor then, and lets the actor run last. For an action with `BetweenTurns` in its name, the
+//! network notifies the listener first, and the command is behind that notice before the listener runs.
+//!
+//! A listener in push mode that puts a connection off has a next turn without anything from outside. So the test
+//! counts the messages that it gave to the listener, runs these alone, and compares before that next turn.
 
 mod support {
   mod replay_trail;
@@ -185,7 +189,8 @@ impl From<Modelled> for Observed {
   fn from(Modelled { state }: Modelled) -> Self {
     let Tcp { is_pull, listener, started, dropped, reader, told } = state;
     Self {
-      is_accepting: listener.is_listening && (!is_pull || listener.credit > 0),
+      // The accept that a push listener had is over while its connection waits for the next turn.
+      is_accepting: listener.is_listening && if is_pull { listener.credit > 0 } else { listener.waiting == 0 },
       waiting: listener.waiting,
       started,
       dropped,
@@ -228,6 +233,7 @@ fn notes(told: &Told) -> MutexGuard<'_, Vec<Notice>> {
 /// The actor system of one walk.
 struct Scene {
   system: ActorSystem,
+  is_pull: bool,
   net: TcpNet,
   told: Told,
   listener: ActorRef,
@@ -261,11 +267,22 @@ impl Scene {
     system.run_until_idle();
     let listener = notes(&told).first().expect("a bind has an answer").from.clone();
     let listening = net.state().sockets[0].key;
-    Self { system, net, told, listener, listening, reader: None, handler, commander }
+    Self { system, is_pull, net, told, listener, listening, reader: None, handler, commander }
   }
 
-  /// Runs the actors, and takes note of the first connection.
-  fn run(&mut self) {
+  /// Whether a push listener has left the connection of its last turn with the network.
+  fn is_between_turns(&self) -> bool {
+    !self.is_pull && !self.net.state().accepted.is_empty()
+  }
+
+  /// Handles the `messages` that wait, and what follows from them. Stops between two turns of a push listener.
+  /// Takes note of the first connection.
+  fn run(&mut self, messages: usize) {
+    let handled = (0..messages).take_while(|_| self.system.run_one()).count();
+    if self.is_between_turns() {
+      assert_eq!(handled, messages, "the listener has had its turn");
+      return;
+    }
     self.system.run_until_idle();
     if self.reader.is_none() {
       let notices = notes(&self.told);
@@ -307,7 +324,7 @@ impl Scene {
 
   /// Ends the system. No circle keeps the sockets, which have the network.
   fn end(self) {
-    let Self { mut system, net, told, listener, listening: _, reader, handler, commander } = self;
+    let Self { mut system, is_pull: _, net, told, listener, listening: _, reader, handler, commander } = self;
     drop(system.terminate());
     system.run_until_idle();
     drop((system, told, listener, reader, handler, commander));
@@ -353,13 +370,22 @@ fn pick<T: for<'a> Deserialize<'a>>(step: &dyn StepView, name: &str) -> ReplayRe
   Ok(T::deserialize(picked.clone())?)
 }
 
-fn take_step(scene: &Scene, action: &str, step: &dyn StepView) -> ReplayResult {
+/// Gives the actors the messages of `action`, and returns how many come before the next turn of the listener.
+fn take_step(scene: &Scene, action: &str, step: &dyn StepView) -> ReplayResult<usize> {
   match action {
-    | "arrive" | "mutantAcceptUnasked" | "mutantRefundDropped" => scene.arrive(),
+    | "arrive" | "mutantAcceptUnasked" | "mutantRefundDropped" | "mutantIgnoreZeroCreditDeferral" => scene.arrive(),
+    // The listener has told itself of the next turn.
+    | "nextTurn" => {},
     | "resumeAccepting" => scene.tell_listener(TcpCommand::ResumeAccepting(pick(step, "batchSize")?)),
     | "resumeAcceptingWhileArriving" => {
       scene.tell_listener(TcpCommand::ResumeAccepting(pick(step, "batchSize")?));
       scene.arrive();
+      return Ok(2);
+    },
+    | "resumeAcceptingBetweenTurns" => {
+      scene.arrive();
+      scene.tell_listener(TcpCommand::ResumeAccepting(pick(step, "batchSize")?));
+      return Ok(2);
     },
     | "mutantLoseArrival" => {
       scene.tell_listener(TcpCommand::ResumeAccepting(0));
@@ -375,6 +401,11 @@ fn take_step(scene: &Scene, action: &str, step: &dyn StepView) -> ReplayResult {
     | "unbindWhileArriving" => {
       scene.tell_listener(TcpCommand::Unbind);
       scene.arrive();
+    },
+    | "unbindBetweenTurns" | "mutantAcceptBeforeUnbind" => {
+      scene.arrive();
+      scene.tell_listener(TcpCommand::Unbind);
+      return Ok(2);
     },
     | "register" => scene.tell_reader(TcpCommand::Register(Register::new(scene.handler.clone()))),
     | "resumeReading" | "mutantReadOn" => scene.tell_reader(TcpCommand::ResumeReading),
@@ -396,7 +427,7 @@ fn take_step(scene: &Scene, action: &str, step: &dyn StepView) -> ReplayResult {
     | "rest" => {},
     | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
   }
-  Ok(())
+  Ok(1)
 }
 
 impl ReplayDriver for RealTcp {
@@ -421,8 +452,8 @@ impl ReplayDriver for RealTcp {
     }
     let scene = self.scene.as_mut().expect("a walk begins with a scene");
     notes(&scene.told).clear();
-    take_step(scene, action, step)?;
-    scene.run();
+    let messages = take_step(scene, action, step)?;
+    scene.run(messages);
     Ok(())
   }
 
@@ -497,7 +528,7 @@ fn replay(step: &str, mode: ReplayMode) -> (Taken, Differences) {
 
 fn assert_matches_the_model(mode: ReplayMode) {
   let mut taken = Taken::new();
-  for step in ["step", "lastingStep"] {
+  for step in ["step", "lastingStep", "turnStep"] {
     let (actions, differences) = replay(step, mode);
     assert!(differences.is_empty(), "the extension left the model in {step}: {differences:#?}");
     taken.extend(actions);
@@ -507,9 +538,12 @@ fn assert_matches_the_model(mode: ReplayMode) {
     "arrive",
     "resumeAccepting",
     "resumeAcceptingWhileArriving",
+    "resumeAcceptingBetweenTurns",
+    "nextTurn",
     "acceptBreaks",
     "unbind",
     "unbindWhileArriving",
+    "unbindBetweenTurns",
     "register",
     "resumeReading",
     "suspendReading",
@@ -550,6 +584,25 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
       &[("inbox", "0", "1"), ("told", "Handler: Received(2), Handler: Received(1)", "Handler: Received(2)")],
     ),
     ("mutantReadSuspended", &[("inbox", "0", "1"), ("reading", "true", "false"), ("told", "Handler: Received(1)", "")]),
+    (
+      "mutantIgnoreZeroCreditDeferral",
+      &[
+        ("accepting", "true", "false"),
+        ("reader", "open", "absent"),
+        ("started", "1", "0"),
+        ("told", "Commander: Connected", ""),
+        ("waiting", "0", "1"),
+      ],
+    ),
+    (
+      "mutantAcceptBeforeUnbind",
+      &[
+        ("dropped", "0", "1"),
+        ("reader", "open", "absent"),
+        ("started", "1", "0"),
+        ("told", "Commander: Connected, Commander: Unbound", "Commander: Unbound"),
+      ],
+    ),
   ] {
     let step = mutant.replacen("mutant", "mutantStep", 1);
     let (_, differences) = replay(&step, mode);

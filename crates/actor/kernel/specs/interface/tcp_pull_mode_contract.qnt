@@ -12,6 +12,11 @@
 // nothing is left that the actors asked for. A message can also overtake the notice of the selector. The actions
 // that have `While` in their names are that order: the message first, and the notice after it.
 //
+// A listener in push mode accepts in turns, one for each notice. A `ResumeAccepting` that is not positive governs the
+// next turn alone: that turn accepts nothing, and the connection waits for the turn after it. The model stops between
+// the two turns. The actions that have `BetweenTurns` in their names are a command that comes behind the notice of
+// the first turn, and before the second turn. Nothing else happens until the second turn is over.
+//
 // The first connection that is accepted is the one that reads. `tcp_connection_contract` has the writes, the ends
 // and the failures. The size of an accept turn, `batch-accept-limit`, is not visible in these steps.
 //
@@ -41,9 +46,9 @@ module tcp_pull_mode_contract {
   type Event = Connected | Received(int) | PeerClosed | Unbound
 
   // `credit` is `acceptLimit` in pull mode, and 0 in push mode. `waiting` counts the connections that nobody
-  // accepted.
+  // accepted. `isSkipping`: in push mode, `acceptLimit` is not positive, so the next turn accepts nothing.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:64
-  type Listener = { isListening: bool, credit: int, waiting: int }
+  type Listener = { isListening: bool, credit: int, waiting: int, isSkipping: bool }
 
   // `isReading` is the interest in `OP_READ`. `inbox` counts the bytes that the peer sent and nobody read.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:53
@@ -72,7 +77,7 @@ module tcp_pull_mode_contract {
   pure def bound(isPull: bool, limit: int): State = {
     isPull: isPull,
     limit: limit,
-    listener: { isListening: true, credit: 0, waiting: 0 },
+    listener: { isListening: true, credit: 0, waiting: 0, isSkipping: false },
     started: 0,
     dropped: 0,
     reader: { phase: Absent, isSuspended: isPull, isReading: false, inbox: 0, isPeerDone: false },
@@ -95,6 +100,10 @@ module tcp_pull_mode_contract {
   // Whether the listener has asked the selector for a connection that it would accept.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:104-111
   pure def isAccepting(s: State): bool = s.listener.isListening and (s.isPull implies s.listener.credit > 0)
+
+  // Whether a push listener has had a turn that accepted nothing, and its next turn has not come.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:105-107
+  pure def isBetweenTurns(s: State): bool = not(s.isPull) and s.listener.waiting > 0
 
   // Accepts what waits, as far as the credit goes. A connection that finds no place is dropped, and has used its
   // credit all the same.
@@ -119,10 +128,24 @@ module tcp_pull_mode_contract {
     }
   }
 
-  // The number takes the place of the one that is left.
+  // One turn for what waits. A push listener whose limit is not positive accepts nothing, and has the whole
+  // `batch-accept-limit` for the next turn.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:105-107
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:135-152
+  pure def turned(s: State): State =
+    if (s.listener.isSkipping) { ...s, listener: { ...s.listener, isSkipping: false }, told: [] } else accepting(s)
+
+  // The number takes the place of the one that is left. In push mode it governs the next turn alone.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:109-111
-  pure def withCredit(s: State, batchSize: int): State =
-    { ...s, listener: { ...s.listener, credit: if (s.isPull) larger(batchSize, 0) else 0 }, told: [] }
+  pure def withCredit(s: State, batchSize: int): State = {
+    ...s,
+    listener: {
+      ...s.listener,
+      credit: if (s.isPull) larger(batchSize, 0) else 0,
+      isSkipping: not(s.isPull) and batchSize <= 0,
+    },
+    told: [],
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpListenerSpec.scala:90
   pure def withArrival(s: State): State = { ...s, listener: { ...s.listener, waiting: s.listener.waiting + 1 } }
@@ -131,7 +154,7 @@ module tcp_pull_mode_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:120-133
   pure def unbound(s: State): State = {
     ...s,
-    listener: { isListening: false, credit: 0, waiting: 0 },
+    listener: { isListening: false, credit: 0, waiting: 0, isSkipping: false },
     dropped: s.dropped + s.listener.waiting,
     told: [Unbound],
   }
@@ -235,34 +258,60 @@ module tcp_pull_mode_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:105-107
-  action arrive: bool = all {
-    state.listener.isListening,
-    state.listener.waiting < BACKLOG,
-    state' = accepting(withArrival({ ...state, told: [] })),
+  action arrive: bool = {
+    val arrived = withArrival(state)
+    all { state.listener.isListening, state.listener.waiting < BACKLOG, state' = turned(arrived) }
   }
+
+  // The selector tells of the connection that the turn before did not accept.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:105-107
+  action nextTurn: bool = all { isBetweenTurns(state), state' = turned(state) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:109-111
   action resumeAccepting: bool = {
     nondet batchSize = Set(-1, 0, 1, 2, 3).oneOf()
-    all { state.listener.isListening, state' = accepting(withCredit(state, batchSize)) }
+    val replaced = withCredit(state, batchSize)
+    all { state.listener.isListening, state' = accepting(replaced) }
   }
 
   // The selector finds a connection while the command is on its way, and the listener hears of it later.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:104-111
   action resumeAcceptingWhileArriving: bool = {
     nondet batchSize = Set(-1, 0, 1, 2, 3).oneOf()
-    all { isAccepting(state), state' = accepting(withArrival(withCredit(state, batchSize))) }
+    val replaced = withCredit(state, batchSize)
+    val arrived = withArrival(replaced)
+    all { isAccepting(state), state' = turned(arrived) }
   }
 
-  // An accept that fails uses no credit, and the listener asks again.
+  // The command comes behind the notice of a turn that accepts nothing, and governs the turn after it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:105-111
+  action resumeAcceptingBetweenTurns: bool = {
+    nondet batchSize = Set(-1, 0, 1, 2, 3).oneOf()
+    val arrived = withArrival(state)
+    val skipped = turned(arrived)
+    all { state.listener.isSkipping, state' = withCredit(skipped, batchSize) }
+  }
+
+  // An accept that fails uses no credit, and the listener asks again. It ends the turn in push mode.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:135-152
-  action acceptBreaks: bool = all { isAccepting(state), state' = { ...state, told: [] } }
+  action acceptBreaks: bool = all {
+    isAccepting(state),
+    state' = { ...state, listener: { ...state.listener, isSkipping: false }, told: [] },
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:120-133
   action unbind: bool = all { state.listener.isListening, state' = unbound(state) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:120-133
   action unbindWhileArriving: bool = all { isAccepting(state), state' = unbound(withArrival(state)) }
+
+  // The command comes behind the notice of a turn that accepts nothing, so nobody ever accepts the connection.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:105-133
+  action unbindBetweenTurns: bool = {
+    val arrived = withArrival(state)
+    val skipped = turned(arrived)
+    all { state.listener.isSkipping, state' = unbound(skipped) }
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:75-91
   action register: bool = all { state.reader.phase == Unregistered, state' = registered(state) }
@@ -317,23 +366,41 @@ module tcp_pull_mode_contract {
   }
 
   // fraktor-added: what happens to a listener that stays.
-  action listeningStep: bool = any { arrive, resumeAccepting, resumeAcceptingWhileArriving, acceptBreaks }
+  action listeningStep: bool = any {
+    nextTurn,
+    all {
+      not(isBetweenTurns(state)),
+      any { arrive, resumeAccepting, resumeAcceptingWhileArriving, resumeAcceptingBetweenTurns, acceptBreaks },
+    },
+  }
 
   // fraktor-added: what happens to a connection that stays.
-  action readingStep: bool = any {
-    register,
-    resumeReading,
-    suspendReading,
-    peerSends,
-    resumeReadingWhileReady,
-    suspendReadingWhileReady,
+  action readingStep: bool = all {
+    not(isBetweenTurns(state)),
+    any { register, resumeReading, suspendReading, peerSends, resumeReadingWhileReady, suspendReadingWhileReady },
+  }
+
+  // fraktor-added: what ends a listener or a connection.
+  action endingStep: bool = all {
+    not(isBetweenTurns(state)),
+    any { peerCloses, unbind, unbindWhileArriving, unbindBetweenTurns },
   }
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { listeningStep, readingStep, peerCloses, unbind, unbindWhileArriving, rest }
+  action step: bool = any { listeningStep, readingStep, endingStep, rest }
 
   // fraktor-added: the steps of a listener and a connection that nobody ends.
   action lastingStep: bool = any { listeningStep, readingStep }
+
+  // fraktor-added: the steps around a turn that accepts nothing. They are rare in the walks of the other steps.
+  action turnStep: bool = any {
+    nextTurn,
+    all {
+      not(isBetweenTurns(state)),
+      any { arrive, resumeAccepting, resumeAcceptingBetweenTurns, unbindBetweenTurns, resumeReading },
+    },
+    rest,
+  }
 
   // fraktor-added: negative control, a credit of one is added to the one that is left, and two connections come.
   action mutantAddCredit: bool = all {
@@ -374,13 +441,27 @@ module tcp_pull_mode_contract {
 
   // fraktor-added: negative control, a notice reads although the connection is suspended.
   action mutantReadSuspended: bool = all {
+    not(isBetweenTurns(state)),
     state.reader.isReading,
     canSend(state, 1),
     state' = pulled({ ...withBytes(state, 1), told: [] }),
   }
 
+  // fraktor-added: negative control, a push listener accepts in the turn that its limit of zero governs.
+  action mutantIgnoreZeroCreditDeferral: bool = {
+    val arrived = withArrival(state)
+    all { state.listener.isSkipping, state' = accepting(arrived) }
+  }
+
+  // fraktor-added: negative control, a push listener accepts before the `Unbind` that comes between the two turns.
+  action mutantAcceptBeforeUnbind: bool = {
+    val arrived = withArrival(state)
+    val eager = accepting(arrived)
+    all { state.listener.isSkipping, state' = { ...unbound(eager), told: eager.told.append(Unbound) } }
+  }
+
   // fraktor-added: the walks that a negative control is in.
-  action mutantStepAddCredit: bool = any { listeningStep, mutantAddCredit }
+  action mutantStepAddCredit: bool = any { resumeAccepting, mutantAddCredit }
 
   // fraktor-added: the walks that a negative control is in.
   action mutantStepAcceptUnasked: bool = any { listeningStep, mutantAcceptUnasked }
@@ -397,14 +478,22 @@ module tcp_pull_mode_contract {
   // fraktor-added: the walks that a negative control is in.
   action mutantStepReadSuspended: bool = any { lastingStep, mutantReadSuspended }
 
+  // fraktor-added: the walks that a negative control is in.
+  action mutantStepIgnoreZeroCreditDeferral: bool = any { resumeAccepting, mutantIgnoreZeroCreditDeferral }
+
+  // fraktor-added: the walks that a negative control is in. The connection stays when the listener has ended.
+  action mutantStepAcceptBeforeUnbind: bool = any { resumeAccepting, resumeReading, mutantAcceptBeforeUnbind }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:369
   val capacityIsKept: bool = free(state) >= 0
 
-  // A connection waits only for a listener that was not asked to accept it.
+  // In pull mode a connection waits only for a credit. In push mode only the one of the last notice waits, and only
+  // for the next turn.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:104-111
   val waitsOnlyWithoutCredit: bool = and {
     state.listener.credit >= 0,
-    state.listener.waiting > 0 implies (state.isPull and state.listener.credit == 0),
+    state.isPull implies not(state.listener.isSkipping),
+    state.listener.waiting > 0 implies (if (state.isPull) state.listener.credit == 0 else state.listener.waiting == 1),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:249-252
@@ -431,10 +520,29 @@ module tcp_pull_mode_contract {
     .then(state' = accepting(withArrival(withCredit(state, -1))))
     .expect(state.listener.credit == 0 and state.listener.waiting == 1 and state.told == [] and invariant)
 
+  // One turn accepts nothing, and the next one has the whole limit again.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:105-111
+  run zeroDefersOneTurnTest = (state' = withCredit(bound(false, 2), 0))
+    .then(arrive).expect(state.told == [] and state.started == 0 and isBetweenTurns(state) and invariant)
+    .then(nextTurn).expect(state.told == [Connected] and not(isBetweenTurns(state)) and invariant)
+    .then(arrive).expect(state.told == [Connected] and state.started == 2 and invariant)
+
+  // A second zero between the turns defers once more.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:105-111
+  run zeroBetweenTurnsDefersAgainTest = (state' = withCredit(bound(false, 1), 0))
+    .then(arrive).then(state' = withCredit(state, -1))
+    .then(nextTurn).expect(state.told == [] and isBetweenTurns(state) and invariant)
+    .then(nextTurn).expect(state.told == [Connected] and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:105-133
+  run unbindBetweenTurnsAcceptsNothingTest = (state' = withCredit(bound(false, 1), 0))
+    .then(unbindBetweenTurns)
+    .expect(state.told == [Unbound] and state.started == 0 and state.dropped == 1 and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpListenerSpec.scala:69-83
   run pushAcceptsEverythingTest = (state' = bound(false, 2))
     .then(arrive).expect(state.told == [Connected] and isAccepting(state) and invariant)
-    .then(state' = accepting(withCredit(state, 0))).expect(isAccepting(state) and invariant)
+    .then(state' = accepting(withCredit(state, 1))).expect(isAccepting(state) and invariant)
     .then(arrive).expect(state.told == [Connected] and isAccepting(state) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpListenerSpec.scala:119-127
@@ -486,4 +594,12 @@ module tcp_pull_mode_contract {
   // fraktor-added: the replay shows the bytes.
   run mutantReadSuspendedTest = (state' = registered(accepting(withArrival(bound(false, 1)))))
     .then(mutantReadSuspended).expect(state.told == [Received(1)])
+
+  // fraktor-added: the replay shows that the connection waits between the turns.
+  run mutantIgnoreZeroCreditDeferralTest = (state' = withCredit(bound(false, 1), 0))
+    .then(mutantIgnoreZeroCreditDeferral).expect(state.told == [Connected] and state.listener.waiting == 0)
+
+  // fraktor-added: the replay shows that nobody accepts the connection.
+  run mutantAcceptBeforeUnbindTest = (state' = withCredit(bound(false, 1), 0))
+    .then(mutantAcceptBeforeUnbind).expect(state.told == [Connected, Unbound] and state.dropped == 0)
 }

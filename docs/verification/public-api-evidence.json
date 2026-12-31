@@ -10519,7 +10519,7 @@
       "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt#readsWhatItAskedFor",
       "crates/actor/kernel/specs/interface/tcp_pull_mode_contract.qnt#invariant"
     ],
-    "scope": "The TCP extension with its real listener and connections, on a network that the replay holds. The walks give and take credits, let connections arrive before, with and after a credit, register, resume and suspend a reader, and let its peer send and close, each also while the notice of the network is on its way. After each step the answers, the request for a connection, the connections that wait, run and were dropped, the interest in reading and the bytes that nobody read are compared."
+    "scope": "The TCP extension with its real listener and connections, on a network that the replay holds. The walks give and take credits, let connections arrive before, with and after a credit, register, resume and suspend a reader, and let its peer send and close, each also while the notice of the network is on its way. A listener in push mode that was told to accept none is compared between its two accept turns, and `Unbind` and `ResumeAccepting` also come between them. After each step the answers, the request for a connection, the connections that wait, run and were dropped, the interest in reading and the bytes that nobody read are compared."
   },
   "io-tcp-value": {
     "exclude": "pure-dto-accessor",
