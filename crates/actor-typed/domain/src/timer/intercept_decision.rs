@@ -22,7 +22,7 @@
 /// Mirrors `TimerSchedulerImpl.interceptTimerMsg` (`TimerSchedulerImpl.scala:162-187`)
 /// and `crates/actor-typed/kernel/specs/interface/actor_timers_real_system_contract.qnt` (`receive`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TimerInterceptDecision {
+pub enum TimerInterceptDecision {
   /// Deliver the timer's message and remove the single-shot timer entry.
   DeliverAndRemove,
   /// Deliver the timer's message and keep the repeating timer entry active.
@@ -34,7 +34,10 @@ pub(crate) enum TimerInterceptDecision {
   DropOldInstance,
   /// Discard the `TimerMsg` because the key was restarted with a newer
   /// generation.
-  DropOldGeneration { expected: u64 },
+  DropOldGeneration {
+    /// The generation of the timer that is active for the key.
+    expected: u64,
+  },
 }
 
 impl TimerInterceptDecision {
@@ -43,9 +46,9 @@ impl TimerInterceptDecision {
   /// timer entry (`active_generation == 0` means the key is inactive).
   ///
   /// Checks key first, then owner, then generation, matching Pekko
-  /// (`TimerSchedulerImpl.scala:162-187`) and
-  /// `actor_timers_real_system.qnt` (`receive`).
-  pub(crate) fn decide(
+  /// (`TimerSchedulerImpl.scala:162-187`).
+  #[must_use]
+  pub fn decide(
     expected_owner: usize,
     msg_owner: usize,
     active_generation: u64,

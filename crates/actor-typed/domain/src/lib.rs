@@ -49,6 +49,7 @@ pub mod props;
 pub mod receptionist;
 pub mod routing;
 pub mod supervision;
+pub mod timer;
 
 pub use chunk_collection::ChunkCollection;
 pub use delivery_arrival::DeliveryArrival;

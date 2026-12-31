@@ -23,20 +23,22 @@
 /// Generation `0` denotes an inactive timer slot, so every allocated generation
 /// is strictly positive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TimerGeneration {
+pub struct TimerGeneration {
   next: u64,
 }
 
 impl TimerGeneration {
   /// Creates a counter whose first allocated generation is `1`.
-  pub(crate) fn initial() -> Self {
+  #[must_use]
+  pub fn initial() -> Self {
     Self { next: 1 }
   }
 
   /// Allocates the next generation and returns `(allocated, updated)`.
   ///
   /// Returns `None` if the counter is invalid (`0`) or would overflow `u64::MAX`.
-  pub(crate) fn allocate(self) -> Option<(u64, Self)> {
+  #[must_use]
+  pub fn allocate(self) -> Option<(u64, Self)> {
     let allocated = self.next;
     if allocated == 0 {
       return None;

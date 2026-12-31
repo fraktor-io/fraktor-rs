@@ -1,18 +1,20 @@
 -- SPDX-License-Identifier: Apache-2.0
 import TimerIntercept
 
-#print axioms TimerIntercept.Spec.nextActive_clears_single_shot
-#print axioms TimerIntercept.Spec.nextActive_keeps_repeating
-#print axioms TimerIntercept.Spec.nextActive_preserves_on_drop
+#print axioms TimerIntercept.Proofs.timer_of_represents_every_timer
 #print axioms TimerIntercept.Proofs.decide_matches_spec
-#print axioms TimerIntercept.Proofs.decide_drops_on_owner_mismatch
 #print axioms TimerIntercept.Proofs.decide_drops_when_inactive
+#print axioms TimerIntercept.Proofs.decide_drops_on_owner_mismatch
 #print axioms TimerIntercept.Proofs.decide_drops_on_generation_mismatch
 #print axioms TimerIntercept.Proofs.decide_delivers_and_removes_once
 #print axioms TimerIntercept.Proofs.decide_delivers_and_keeps_repeat
 #print axioms TimerIntercept.Proofs.decide_never_delivers_stale
+#print axioms TimerIntercept.Proofs.single_timer_delivers_once
+#print axioms TimerIntercept.Proofs.discarded_message_keeps_timer
 #print axioms TimerIntercept.Proofs.generation_initial_eq
+#print axioms TimerIntercept.Proofs.generation_allocate_spec
 #print axioms TimerIntercept.Proofs.generation_allocate_rejects_zero
-#print axioms TimerIntercept.Proofs.generation_allocate_overflow_returns_none
-#print axioms TimerIntercept.Proofs.generation_allocate_monotonic
+#print axioms TimerIntercept.Proofs.reached_next
+#print axioms TimerIntercept.Proofs.reached_allocates_positive
+#print axioms TimerIntercept.Proofs.reached_refuses_only_at_the_end
 #print axioms TimerIntercept.Proofs.replaced_generation_is_dropped
