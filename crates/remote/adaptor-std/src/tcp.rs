@@ -17,6 +17,7 @@
 //! Real-socket Artery TCP transport: connection, listener, bind configuration, and errors
 //! (Pekko `remote/artery/tcp/ArteryTcpTransport.scala`).
 
+mod listener_wait;
 mod std_tcp_connection;
 mod std_tcp_listener;
 pub mod stream;

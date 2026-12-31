@@ -24,11 +24,25 @@ rustls = { version = "0.23", default-features = false, features = ["std", "tls12
 socket2 = { version = "0.6", default-features = false }
 tracing-core = { version = "0.1.36", default-features = false, features = ["std"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
+
 [dev-dependencies]
 miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1.0"
+
+[[test]]
+name = "idle_listener_test"
+path = "tests/idle_listener_test.rs"
+
+[[test]]
+name = "listener_descriptors_test"
+path = "tests/listener_descriptors_test.rs"
 
 [[test]]
 name = "non_tls_warning_spec"

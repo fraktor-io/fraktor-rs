@@ -24,7 +24,7 @@ use std::{
   pin::Pin,
   sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex, PoisonError,
+    Arc, Mutex, PoisonError, Weak,
   },
   thread::{self, Builder, JoinHandle},
   time::Duration,
@@ -36,7 +36,7 @@ use fraktor_remote_port::{
 };
 
 use super::{address_release::AddressRelease, held_listener::HeldListener};
-use crate::tcp::StdTcpListener;
+use crate::tcp::{listener_wait::ListenerWait, StdTcpListener};
 
 #[cfg(test)]
 #[path = "std_bound_listener_test.rs"]
@@ -44,15 +44,13 @@ mod tests;
 
 /// How long the listener rests after a failed `accept`, for example without a free file descriptor.
 const REST: Duration = Duration::from_millis(100);
-/// How long the thread waits before it looks for a connection again. The end of the listener does not wait for it.
-const POLL: Duration = Duration::from_millis(10);
 
 const PANICKED: &str = "the thread of the listener has panicked";
 
 type Recorder = Arc<dyn RemoteFlightRecorderPort + Send + Sync>;
 
 enum State {
-  Bound(HeldListener),
+  Bound(Box<HeldListener>),
   Listening(JoinHandle<()>),
   /// The thread has been told to end, and may still hold the address (`unregistering`, `TcpListener.scala:127-133`).
   Unbinding(JoinHandle<()>),
@@ -65,6 +63,8 @@ pub struct StdBoundListener {
   address: SocketAddr,
   recorder: Recorder,
   is_closed: Arc<AtomicBool>,
+  /// Ends the wait of the thread for a connection. It is gone once the listener is.
+  wait: Weak<ListenerWait>,
   release: AddressRelease,
 }
 
@@ -72,12 +72,12 @@ impl StdBoundListener {
   /// Prepares `listener` for a transport. `recorder` hears of its end and of connections that fail.
   #[must_use]
   pub fn new(listener: StdTcpListener, recorder: Recorder) -> Self {
-    let (address, release) = (listener.local_addr(), AddressRelease::new());
-    let state = Mutex::new(State::Bound(HeldListener::new(listener, release.clone())));
-    Self { state, address, recorder, is_closed: Arc::new(AtomicBool::new(false)), release }
+    let (address, wait, release) = (listener.local_addr(), listener.wait(), AddressRelease::new());
+    let state = Mutex::new(State::Bound(Box::new(HeldListener::new(listener, release.clone()))));
+    Self { state, address, recorder, is_closed: Arc::new(AtomicBool::new(false)), wait, release }
   }
 
-  /// Accepts on the thread of `builder`. A thread that does not start drops the listener.
+  /// Accepts on the thread of `builder`, which needs no new descriptor. A thread that does not start drops the listener.
   fn listen_on(&self, builder: Builder, acceptor: Box<dyn ConnectionAcceptor>) -> Result<(), String> {
     let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
     let held = match replace(&mut *state, State::Unbound) {
@@ -95,7 +95,7 @@ impl StdBoundListener {
     let started = held
       .listener
       .stop_blocking()
-      .and_then(|()| builder.spawn(move || serve(held, &*acceptor, &is_closed, &recorder)));
+      .and_then(|()| builder.spawn(move || serve(*held, &*acceptor, &is_closed, &recorder)));
     match started {
       | Ok(thread) => {
         *state = State::Listening(thread);
@@ -109,10 +109,13 @@ impl StdBoundListener {
     }
   }
 
-  /// Tells `thread` to end, whatever it waits for (`SelectionHandler.scala:293-297`). That takes no file descriptor and
-  /// no connection, so it cannot fail (#3832).
+  /// Tells `thread` to end, whatever it waits for (`SelectionHandler.scala:293-297`). That takes no file descriptor, no
+  /// buffer and no connection, so it cannot fail (#3832).
   fn stop(&self, thread: &JoinHandle<()>) {
     self.is_closed.store(true, Ordering::Release);
+    if let Some(wait) = self.wait.upgrade() {
+      wait.end();
+    }
     thread.thread().unpark();
   }
 }
@@ -146,6 +149,7 @@ fn serve(held: HeldListener, acceptor: &dyn ConnectionAcceptor, is_closed: &Atom
   held.close(&**recorder);
 }
 
+/// Accepts what waits, and then waits for more (`TcpListener.scala:99-107`, `:135-149`).
 fn accept_all(
   listener: &StdTcpListener,
   acceptor: &dyn ConnectionAcceptor,
@@ -154,13 +158,18 @@ fn accept_all(
 ) {
   // The flag is set before the thread is woken, so a wake-up that the acceptor has used up is not missed.
   while !is_closed.load(Ordering::Acquire) {
-    match listener.poll_incoming() {
-      | Ok(Some(connection)) => acceptor.accepted(Box::new(connection)),
-      | Ok(None) => thread::park_timeout(POLL),
-      | Err(error) => {
-        recorder.transport_error(&listener.local_addr().to_string(), &error.to_string());
-        thread::park_timeout(REST);
+    let served = match listener.poll_incoming() {
+      | Ok(Some(connection)) => {
+        acceptor.accepted(Box::new(connection));
+        Ok(())
       },
+      | Ok(None) => listener.wait_incoming(),
+      | Err(error) => Err(error),
+    };
+    if let Err(error) = served {
+      recorder.transport_error(&listener.local_addr().to_string(), &error.to_string());
+      // The connection that was not accepted still waits, so a wait for one would end at once.
+      thread::park_timeout(REST);
     }
   }
 }
