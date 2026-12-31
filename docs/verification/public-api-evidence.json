@@ -7235,7 +7235,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/flat_map_concat_contract.qnt#invariant"
     ],
-    "scope": "Source, Flow, and PortOps flat_map_concat, try_flat_map_concat, and flatten on FlattenMerge(1) through FlattenInput, including asking for the next inner source only after the one that runs has completed, handing on its elements in order, cancelling it and the main source with the downstream, failing at once with a failure of the main source or of the inner one, failing with a source that cannot be materialized, leaving out Source.empty, and completing only after the last inner source."
+    "scope": "Source, Flow, and PortOps flat_map_concat, try_flat_map_concat, and flatten on FlattenMerge(1) through FlattenInput, including asking for the next inner source only after the one that runs has completed, handing on its elements in order, cancelling it and the main source with the downstream, failing at once with a failure of the main source or of the inner one, failing with a source that cannot be materialized, handing on the very error that was raised, leaving out Source.empty, and completing only after the last inner source."
   },
   "stream-flat-map-prefix-cancel": {
     "lean": [

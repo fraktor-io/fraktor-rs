@@ -6,10 +6,11 @@
 // give an element only when a step tells them to. One inner source runs at a time. It is asked for its next
 // element at once, before the receiver wants it, and the main stream is asked again only when the source is
 // over. `Source.empty` is never run: a stream whose main stream ends right behind it is over in that same step.
+// Whatever fails the stream, the receiver gets the very error that was raised, not a copy and not a wrapper.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2802-2802, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2830-2846, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:49-265, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:777-886, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:954-999, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1703-1757, stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:396-443, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:975-1002
-// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala:26-229
+// impl: stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2802-2802, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2830-2846, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:49-265, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:777-886, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-88, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:954-999, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1703-1757, stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:396-443, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:975-1002
+// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala:26-229, stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:619-627
 // Differences: none.
 //
 // An inner source keeps its number as its element, so the receiver tells which source it hears. The sources that
@@ -33,12 +34,21 @@ module flat_map_concat_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:89-94
   type Current = NoSource | Waiting | Holding | HoldingLast
 
+  // The error that the receiver got, by where that instance was raised: nowhere yet, by the main stream, by the
+  // function of the user, by an inner source, or while an inner source was materialized. `Substituted` is an
+  // error that none of them raised. `subscriber.expectError(testException)` takes no other instance.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala:68-158
+  type Reason = NoFailure | OfMain | OfFunction | OfSource | OfMaterialization | Substituted
+
   // fraktor-added: what a replay compares: the elements of the receiver and the source of the last one, the
   // end that the receiver sees, the end and the demand of the main stream, the number of inner sources that
-  // run on, whether the last of them was asked for an element, and whether the receiver saw the completion in
-  // the step in which the main stream ended, before anything else in the island had its turn.
-  type Seen =
-    { got: int, last: int, phase: Phase, main: Main, mainAsked: bool, open: int, asked: bool, atOnce: bool }
+  // run on, whether the last of them was asked for an element, whether the receiver saw the completion in
+  // the step in which the main stream ended, before anything else in the island had its turn, and the error
+  // that the receiver got.
+  type Seen = {
+    got: int, last: int, phase: Phase, main: Main, mainAsked: bool, open: int, asked: bool, atOnce: bool,
+    reason: Reason,
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:59-69
   type State = { seen: Seen, current: Current, sources: int, requests: int, pushed: int }
@@ -69,7 +79,10 @@ module flat_map_concat_contract {
   // Nothing asks the main stream before the receiver wants an element.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:114-125
   pure val initial: State = {
-    seen: { got: 0, last: 0, phase: Running, main: Open, mainAsked: false, open: 0, asked: false, atOnce: false },
+    seen: {
+      got: 0, last: 0, phase: Running, main: Open, mainAsked: false, open: 0, asked: false, atOnce: false,
+      reason: NoFailure,
+    },
     current: NoSource, sources: 0, requests: 0, pushed: 0,
   }
 
@@ -93,6 +106,13 @@ module flat_map_concat_contract {
   pure def stopped(s: State, phase: Phase): State = {
     val main = if (s.seen.main == Open) Cancelled else s.seen.main
     { ...letGo(s), seen: { ...letGo(s).seen, phase: phase, main: main, mainAsked: false } }
+  }
+
+  // `failStage(ex)` hands on the error that it was given.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:954-999
+  pure def failedWith(s: State, reason: Reason): State = {
+    val over = stopped(s, Failed)
+    { ...over, seen: { ...over.seen, reason: reason } }
   }
 
   // The place is free again: the main stream is asked, or the stream is over with it.
@@ -149,11 +169,12 @@ module flat_map_concat_contract {
 
   // The next source fails while it is materialized.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:214-231
-  action mainPushBroken: bool = all { mainMayGive(state), moves(stopped(state, Failed), MainPushBroken) }
+  action mainPushBroken: bool = all { mainMayGive(state), moves(failedWith(state, OfMaterialization), MainPushBroken) }
 
-  // `flatMapConcat` is a `map` in front of the operator, and the function of the user fails.
+  // `flatMapConcat` is a `map` in front of the operator, and the function of the user throws. `Map` fails with
+  // the exception that it has caught (`case Supervision.Stop => failStage(ex)`, `Ops.scala:75-78`).
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala:119-134
-  action mapFails: bool = all { mainMayGive(state), moves(stopped(state, Failed), MapFails) }
+  action mapFails: bool = all { mainMayGive(state), moves(failedWith(state, OfFunction), MapFails) }
 
   // The source is asked again as soon as its element is on its way.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:216-224
@@ -181,7 +202,7 @@ module flat_map_concat_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1725-1729
   action subFail: bool = all {
     state.seen.phase == Running, Set(Waiting, Holding).contains(state.current),
-    moves(stopped(state, Failed), SubFail),
+    moves(failedWith(state, OfSource), SubFail),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:113-113
@@ -191,7 +212,7 @@ module flat_map_concat_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala:68-90
-  action mainFail: bool = all { mainIsOpen(state), moves(stopped(mainEnded(state), Failed), MainFail) }
+  action mainFail: bool = all { mainIsOpen(state), moves(failedWith(mainEnded(state), OfMain), MainFail) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:114-125
   action downstreamPull: bool = all {
@@ -250,7 +271,7 @@ module flat_map_concat_contract {
 
   // fraktor-added: a failure of the main stream does not reach a source that waits for its element.
   action bugFailWithoutCancel: bool =
-    moves(keepsTheWaitingSource(state, stopped(mainEnded(state), Failed)), MainFail)
+    moves(keepsTheWaitingSource(state, failedWith(mainEnded(state), OfMain)), MainFail)
 
   // fraktor-added: a cancellation does not reach a source that waits for its element.
   action bugLeaveWithoutCancel: bool =
@@ -268,6 +289,18 @@ module flat_map_concat_contract {
 
   // fraktor-added: the operator runs `Source.empty` like any other source.
   action bugRunsTheEmptySource: bool = moves(stopped(mainEnded(state), Completed), MainPushEmptyLast)
+
+  // fraktor-added: the receiver gets another error in place of the one of the main stream.
+  action bugMainFailureIsSubstituted: bool = moves(failedWith(mainEnded(state), Substituted), MainFail)
+
+  // fraktor-added: the receiver gets another error in place of the one that the function has thrown.
+  action bugFunctionFailureIsSubstituted: bool = moves(failedWith(state, Substituted), MapFails)
+
+  // fraktor-added: the receiver gets another error in place of the one of the inner source.
+  action bugSourceFailureIsSubstituted: bool = moves(failedWith(state, Substituted), SubFail)
+
+  // fraktor-added: the receiver gets another error in place of the one of the materialization.
+  action bugMaterializationFailureIsSubstituted: bool = moves(failedWith(state, Substituted), MainPushBroken)
 
   // A source runs on exactly as long as it has the place and has not completed.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:233-259
@@ -301,6 +334,17 @@ module flat_map_concat_contract {
   val failuresFailTheStream: bool =
     Set(MainPushBroken, MapFails, SubFail, MainFail).contains(lastAction) implies state.seen.phase == Failed
 
+  // The receiver gets the error of the step that failed the stream, and none without a failure.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala:68-158
+  val failuresKeepTheirInstance: bool = and {
+    (state.seen.phase == Failed) == (state.seen.reason != NoFailure),
+    state.seen.reason != Substituted,
+    lastAction == MainFail implies state.seen.reason == OfMain,
+    lastAction == MapFails implies state.seen.reason == OfFunction,
+    lastAction == SubFail implies state.seen.reason == OfSource,
+    lastAction == MainPushBroken implies state.seen.reason == OfMaterialization,
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:126-154
   val emptySourceIsNotRun: bool = lastAction == MainPushEmptyLast implies state.seen.atOnce
 
@@ -322,6 +366,7 @@ module flat_map_concat_contract {
     completesOnlyBehindTheLastSource,
     endCancelsTheSource,
     failuresFailTheStream,
+    failuresKeepTheirInstance,
     emptySourceIsNotRun,
     noElementIsLost,
   }
@@ -362,28 +407,28 @@ module flat_map_concat_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala:68-90
   run mainFailureCancelsTheSourceTest = init
     .then(downstreamPull).then(mainPush).then(mainFail)
-    .expect(state.seen.phase == Failed and state.seen.open == 0 and invariant)
+    .expect(state.seen.phase == Failed and state.seen.reason == OfMain and state.seen.open == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala:119-134
   run failedFunctionFailsTheStreamTest = init
     .then(downstreamPull).then(mapFails)
-    .expect(state.seen.phase == Failed and state.seen.main == Cancelled and invariant)
+    .expect(state.seen.phase == Failed and state.seen.reason == OfFunction and state.seen.main == Cancelled and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:214-231
   run brokenSourceFailsTheStreamTest = init
     .then(downstreamPull).then(mainPushBroken)
-    .expect(state.seen.phase == Failed and state.seen.main == Cancelled and invariant)
+    .expect(state.seen.phase == Failed and state.seen.reason == OfMaterialization and state.seen.main == Cancelled and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala:136-158
   run failedSourceFailsTheStreamTest = init
     .then(downstreamPull).then(mainPush).then(subFail)
-    .expect(state.seen.phase == Failed and state.seen.main == Cancelled and invariant)
+    .expect(state.seen.phase == Failed and state.seen.reason == OfSource and state.seen.main == Cancelled and invariant)
 
   // The element that waits for the receiver is lost with the source.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1725-1729
   run failurePassesTheWaitingElementTest = init
     .then(downstreamPull).then(mainPush).then(subPush).then(subPush).then(mainFinish).then(subFail)
-    .expect(state.seen.phase == Failed and state.seen.got == 1 and invariant)
+    .expect(state.seen.phase == Failed and state.seen.reason == OfSource and state.seen.got == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala:160-183
   run cancellationReachesTheSourceTest = init
@@ -463,4 +508,21 @@ module flat_map_concat_contract {
   // fraktor-added: the stream is over in the step of the empty source.
   run bugRunsTheEmptySourceTest = init.then(downstreamPull).then(bugRunsTheEmptySource)
     .expect(not(emptySourceIsNotRun) and not(invariant))
+
+  // fraktor-added: the error of the main stream reaches the receiver as it is.
+  run bugMainFailureIsSubstitutedTest = init.then(downstreamPull).then(mainPush).then(bugMainFailureIsSubstituted)
+    .expect(not(failuresKeepTheirInstance) and not(invariant))
+
+  // fraktor-added: the error of the function reaches the receiver as it is.
+  run bugFunctionFailureIsSubstitutedTest = init.then(downstreamPull).then(bugFunctionFailureIsSubstituted)
+    .expect(not(failuresKeepTheirInstance) and not(invariant))
+
+  // fraktor-added: the error of an inner source reaches the receiver as it is.
+  run bugSourceFailureIsSubstitutedTest = init.then(downstreamPull).then(mainPush).then(bugSourceFailureIsSubstituted)
+    .expect(not(failuresKeepTheirInstance) and not(invariant))
+
+  // fraktor-added: the error of the materialization reaches the receiver as it is.
+  run bugMaterializationFailureIsSubstitutedTest = init
+    .then(downstreamPull).then(bugMaterializationFailureIsSubstituted)
+    .expect(not(failuresKeepTheirInstance) and not(invariant))
 }
