@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Adaptive Cargo build jobs
-description: Compute bounded CARGO_BUILD_JOBS from CPU cores and available memory with FRAKTOR_CARGO_JOBS override.
+description: Compute bounded CARGO_BUILD_JOBS from CPU cores, available memory, and the limits of the container, with FRAKTOR_CARGO_JOBS override.
 inputs:
   divisor:
     description: Positive integer divisor applied to detected CPU core count
@@ -48,6 +48,8 @@ runs:
         source="auto"
         cores="n/a"
         avail_gib="n/a"
+        cpu_quota="n/a"
+        mem_limit_gib="n/a"
 
         if [[ -n "$override" ]]; then
           if [[ ! "$override" =~ ^[1-9][0-9]*$ ]]; then
@@ -95,6 +97,39 @@ runs:
             fi
           fi
 
+          # nproc and /proc/meminfo show a container the whole host. Its own limits are in cgroup v2,
+          # where a host without a container, cgroup v1, macOS, and Windows have no such file.
+          cgroup="${CARGO_BUILD_JOBS_CGROUP:-/sys/fs/cgroup}"
+          unreadable() {
+            echo "::warning::cargo-build-jobs: cannot read the limit in $1, using min_jobs (${MIN_JOBS})"
+            raw="$MIN_JOBS"
+          }
+          if [[ -e "$cgroup/cpu.max" ]]; then
+            read -r quota period rest < "$cgroup/cpu.max" || true
+            if [[ ! "${period:-}" =~ ^[1-9][0-9]{0,17}$ || -n "${rest:-}" ]]; then
+              unreadable cpu.max
+            elif [[ "$quota" =~ ^[1-9][0-9]{0,17}$ ]]; then
+              cpu_quota=$(( (quota - 1) / period + 1 ))
+              if (( cpu_quota < raw )); then
+                raw="$cpu_quota"
+              fi
+            elif [[ "$quota" != "max" ]]; then
+              unreadable cpu.max
+            fi
+          fi
+          if [[ -e "$cgroup/memory.max" ]]; then
+            read -r limit rest < "$cgroup/memory.max" || true
+            if [[ "${limit:-}" =~ ^[1-9][0-9]{0,17}$ && -z "${rest:-}" ]]; then
+              mem_limit_gib=$(( limit / (1024 * 1024 * 1024) ))
+              mem_jobs=$(( limit / (2 * 1024 * 1024 * 1024) ))
+              if (( mem_jobs < raw )); then
+                raw="$mem_jobs"
+              fi
+            elif [[ "${limit:-}" != "max" || -n "${rest:-}" ]]; then
+              unreadable memory.max
+            fi
+          fi
+
           jobs="$raw"
           if (( jobs < MIN_JOBS )); then
             jobs="$MIN_JOBS"
@@ -105,4 +140,4 @@ runs:
 
         echo "CARGO_BUILD_JOBS=${jobs}" >> "$GITHUB_ENV"
         echo "jobs=${jobs}" >> "$GITHUB_OUTPUT"
-        echo "cargo-build-jobs: source=${source} cores=${cores} avail_gib=${avail_gib} divisor=${DIVISOR} -> CARGO_BUILD_JOBS=${jobs}"
+        echo "cargo-build-jobs: source=${source} cores=${cores} avail_gib=${avail_gib} divisor=${DIVISOR} cpu_quota=${cpu_quota} mem_limit_gib=${mem_limit_gib} -> CARGO_BUILD_JOBS=${jobs}"
