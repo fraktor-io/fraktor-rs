@@ -18,12 +18,13 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
+use fraktor_actor_domain::io::Readiness;
 use fraktor_actor_port::io::options::{InetSocketOption, SocketBufferSize, SocketOption, TcpSocketOption};
 use fraktor_actor_port::io::requests::{ConnectRequest, ListenRequest};
 use fraktor_actor_port::io::udp::{UdpOpenRequest, UdpSocketOption};
 use socket2::Socket;
 
-use crate::io::sys::{local_address, start_connecting, Readiness};
+use crate::io::sys::{local_address, start_connecting};
 use crate::io::unix_pair_test::wait_for;
 use crate::io::{tcp, udp};
 

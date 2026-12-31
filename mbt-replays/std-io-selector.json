@@ -12,7 +12,8 @@
     "crates/actor/adaptor-std/src/io/selector/std_io_selector.rs",
     "crates/actor/adaptor-std/src/io/sys/kernel_queue.rs",
     "crates/actor/adaptor-std/src/io/sys/poll_set.rs",
-    "crates/actor/adaptor-std/src/io/udp/std_udp_transport.rs"
+    "crates/actor/adaptor-std/src/io/udp/std_udp_transport.rs",
+    "crates/actor/domain/src/io/selector_requests.rs"
   ],
   "role": "positive",
   "negative_controls": [

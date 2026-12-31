@@ -24,6 +24,7 @@ use std::os::fd::{AsRawFd, RawFd as Handle};
 use std::os::windows::io::AsRawSocket;
 use std::time::Duration;
 
+use fraktor_actor_domain::io::Readiness;
 use fraktor_actor_port::io::ids::ChannelKey;
 #[cfg(unix)]
 use libc::{nfds_t, pollfd as PollFd, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT};
@@ -34,7 +35,6 @@ use windows_sys::Win32::Networking::WinSock::{
 };
 
 use crate::io::sys::wake::{take_wakes, wake_pair};
-use crate::io::sys::Readiness;
 
 /// The sockets that a selector waits for. Each wait tells the kernel of all of them.
 pub(crate) struct SocketSet {

@@ -22,6 +22,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::ptr::{null, null_mut};
 use std::time::Duration;
 
+use fraktor_actor_domain::io::Readiness;
 use fraktor_actor_port::io::ids::ChannelKey;
 use libc::{
   c_int, kevent as Event, time_t, timespec, EVFILT_READ, EVFILT_WRITE, EV_ADD, EV_DELETE, EV_ONESHOT, EV_RECEIPT,
@@ -29,7 +30,6 @@ use libc::{
 use socket2::Socket;
 
 use crate::io::sys::wake::{take_wakes, wake_pair};
-use crate::io::sys::Readiness;
 
 /// How many events one call returns. A wait calls again until none is left.
 const BATCH: usize = 256;
