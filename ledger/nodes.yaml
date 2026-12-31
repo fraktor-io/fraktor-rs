@@ -38039,7 +38039,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "#1888: linear_traversal_builder_spec.rs has 29 of the 56 cases with the exact Pekko assertions. 22 cases fail only on the order of the visit: Pekko prepends the appended module, so it creates the downstream stage first (TraversalBuilder.scala:1113-1114, PhasedFusingActorMaterializer.scala:739-743), and GraphDsl creates the upstream stage first, which shifts every slot and the order of attributesAssignments. Their connections and attributes are checked without the order in tests_not_counted. The 5 island cases (LinearTraversalBuilderSpec.scala:806-918) need makeIsland(islandTag) (TraversalBuilder.scala:1189-1194) and the attributes of an island, which no public API offers. The 2 pending cases (LinearTraversalBuilderSpec.scala:286-288) are not in the total."
+    reason: "#1888: linear_traversal_builder_spec.rs has 29 of the 56 cases with the exact Pekko assertions. 22 cases fail only on the order of the visit: Pekko prepends the appended module, so it creates the downstream stage first (TraversalBuilder.scala:1113-1114, PhasedFusingActorMaterializer.scala:739-743), and GraphDsl creates the upstream stage first, which shifts every slot and the order of attributesAssignments. Their connections and attributes are checked without the order in tests_not_counted. The 5 island cases (LinearTraversalBuilderSpec.scala:806-918) are not ported yet. GraphFragment::make_island and ClosedGraph::traversal offer what they need. The 2 pending cases (LinearTraversalBuilderSpec.scala:286-288) are not in the total."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'stream-testkit']
     premise_flags: []
@@ -40024,7 +40024,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "#1888: traversal_builder_spec.rs has 26 of the 43 cases with the exact Pekko assertions, including the order of the visit. The 2 island cases (TraversalBuilderSpec.scala:415-453) need makeIsland(islandTag) (TraversalBuilder.scala:552, :682-683, :1419-1425) and the attributes of an island, which no public API offers. The 15 find cases (TraversalBuilderSpec.scala:495-648) need isEmptySource, getSingleSource, and getValuePresentedSource (TraversalBuilder.scala:438-443, :359-389, :396-433). isEmptySource is not public, and crates/stream/kernel/src/kernel/dsl/source_test.rs checks it; the other two do not exist."
+    reason: "#1888: traversal_builder_spec.rs has 37 of the 43 cases with the exact Pekko assertions, including the order of the visit and the island cases. The other 6 cases inspect the stage of a source factory that is not in this repository yet: Source.future (TraversalBuilderSpec.scala:550-562), Source(iterable) for a collection that is not a sequence, which is from_iterable here (:564-575), Source.fromIterator (:590-601), Source(range) (:603-611), Source.repeat (:613-622), and Source.fromJavaStream, which maps to from_iterator (:624-635). isEmptySource, getSingleSource, and getValuePresentedSource (TraversalBuilder.scala:438-443, :359-389, :396-433) are there. Each factory only needs a variant of ValuePresentedSource and its case."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'stream-testkit']
     premise_flags: []
@@ -40033,8 +40033,8 @@ nodes:
     coverage: approx
   cases:
     total: 43
-    ported: 26
-    passing: 26
+    ported: 37
+    passing: 37
     excluded: []
   rust:
     crate: fraktor-stream
@@ -40046,6 +40046,12 @@ nodes:
     - test: composite_import_and_nested_async_islands
       kind: auxiliary
       reason: 'Checks that TraversalBuilder imports a builder and enters its islands. It is not a case of the original spec (#1888).'
+    - test: a_source_of_one_element_is_found_as_a_single_source
+      kind: auxiliary
+      reason: 'Checks that Source::from_vec with one element is Source::single (Source.scala:441). It is not a case of the original spec (#1888).'
+    - test: an_island_with_an_unknown_tag_is_refused_when_it_is_entered
+      kind: auxiliary
+      reason: 'Checks that an island whose tag has no phase is refused when the visit enters it. It is not a case of the original spec (#1888).'
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
   name: stream-tests:UnfoldResourceAsyncSourceSpec

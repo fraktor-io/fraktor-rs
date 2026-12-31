@@ -26,12 +26,13 @@ use std::{
 
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, NameAttribute},
-  dsl::RunnableGraph,
+  dsl::{RunnableGraph, Source},
   error::StreamError,
-  graph_ops::{GraphDsl, GraphFragment, GraphStage, Mat},
+  graph_ops::{ClosedGraph, GraphDsl, GraphFragment, GraphStage, Mat, StageRef},
+  operators::value_presented::{EmptySource, FailedSource, IterableSource, SingleSource, ValuePresentedSource},
   shape::{FlowShape, Inlet, Outlet, Shape, UniformFanOutShape},
   stage::{CreateContext, StageLogic},
-  traversal::{Keep, MatValue, NotUsed, TraversalBuilder, TraversalBuilderError, TraversalStep},
+  traversal::{IslandTag, Keep, MatValue, NotUsed, TraversalBuilder, TraversalBuilderError, TraversalStep},
 };
 
 use crate::support::{idle_logic, idle_stage, started_system, started_system_with_dispatchers};
@@ -42,6 +43,11 @@ type TestSource = GraphFragment<Outlet<Element>, &'static str>;
 type TestSink = GraphFragment<Inlet<Element>, &'static str>;
 type TestFlow = GraphFragment<FlowShape<Element, Element>, &'static str>;
 type TestFanOut = GraphFragment<UniformFanOutShape<Element>, &'static str>;
+
+/// `TraversalTestUtils.scala:96-100`.
+const TEST_DEFAULT_ISLAND: IslandTag = IslandTag::new("TestDefaultIsland");
+const TEST_ISLAND_1: IslandTag = IslandTag::new("TestIsland1");
+const TEST_ISLAND_2: IslandTag = IslandTag::new("TestIsland2");
 
 /// What one module got when the materializer created it.
 struct Visit {
@@ -250,7 +256,12 @@ impl<M: Send + 'static> Composite<M> {
 
   /// The builder with every port wired.
   fn closed(self) -> RunnableGraph<M> {
-    RunnableGraph::from_graph(self.dsl.build(self.value).expect("every port is wired"))
+    RunnableGraph::from_graph(self.closed_graph())
+  }
+
+  /// The graph of [`Self::closed`].
+  fn closed_graph(self) -> ClosedGraph<M> {
+    self.dsl.build(self.value).expect("every port is wired")
   }
 }
 
@@ -572,6 +583,64 @@ fn propagate_attributes_to_embedded_flow() {
   ]);
 }
 
+/// Every module with its tag and the attributes of its island (`islandAssignments`,
+/// `TraversalTestUtils.scala:84-95`).
+type IslandAssignments = Vec<(&'static str, Vec<String>, IslandTag)>;
+
+/// Walks the traversal of `graph`, whose modules are `modules` in the order of the visit
+/// (`TraversalTestUtils.scala:107-197`).
+fn island_assignments<M: Send + 'static>(graph: &ClosedGraph<M>, modules: &[&'static str]) -> IslandAssignments {
+  let mut modules = modules.iter();
+  let mut attributes = vec![graph.attributes().clone()];
+  let mut islands = vec![(Attributes::none(), TEST_DEFAULT_ISLAND)];
+  let mut assignments = Vec::new();
+  for step in graph.traversal().steps() {
+    match step {
+      | TraversalStep::PushAttributes(own) => attributes.push(attributes[attributes.len() - 1].and(own)),
+      | TraversalStep::PopAttributes => drop(attributes.pop()),
+      | TraversalStep::EnterIsland(tag) => islands.push((attributes[attributes.len() - 1].clone(), *tag)),
+      | TraversalStep::ExitIsland => drop(islands.pop()),
+      | TraversalStep::MaterializeAtomic { .. } => {
+        let (island, tag) = &islands[islands.len() - 1];
+        let names = island.filtered::<NameAttribute>().into_iter().rev().map(|name| name.name().to_owned());
+        assignments.push((*modules.next().expect("a name for every module"), names.collect(), *tag));
+      },
+      | _ => {},
+    }
+  }
+  assert_eq!(modules.next(), None, "every module is visited");
+  assignments
+}
+
+/// The islands of `source`, `flow` and `sink` in a row, beneath the attributes `test`.
+fn assert_only_the_flow_is_in_test_island_1(m: &Modules, flow: &TestFlow) {
+  let graph = chain(m, flow, Keep::left, Keep::left).closed_graph().with_attributes(name("test"));
+  assert_eq!(
+    island_assignments(&graph, &["TestSource", "TestFlow1", "TestSink"]),
+    [
+      ("TestSource", vec![], TEST_DEFAULT_ISLAND),
+      ("TestFlow1", vec!["test".into(), "flow".into()], TEST_ISLAND_1),
+      ("TestSink", vec![], TEST_DEFAULT_ISLAND),
+    ]
+  );
+}
+
+/// `TraversalBuilderSpec.scala:415-433`.
+#[test]
+fn properly_track_embedded_island_and_its_attributes() {
+  let m = Modules::default();
+  let flow = m.flow1().make_island(TEST_ISLAND_1).with_attributes(name("flow"));
+  assert_only_the_flow_is_in_test_island_1(&m, &flow);
+}
+
+/// `TraversalBuilderSpec.scala:435-453`.
+#[test]
+fn properly_ignore_redundant_island_assignment() {
+  let m = Modules::default();
+  let flow = m.flow1().make_island(TEST_ISLAND_1).make_island(TEST_ISLAND_2).with_attributes(name("flow"));
+  assert_only_the_flow_is_in_test_island_1(&m, &flow);
+}
+
 /// `TraversalBuilderSpec.scala:455-492`.
 #[test]
 fn mark_only_the_assigned_output_as_wired_when_a_submodule_still_has_other_unwired_outputs() {
@@ -590,6 +659,147 @@ fn mark_only_the_assigned_output_as_wired_when_a_submodule_still_has_other_unwir
     ("TestFanOut2.out0", "TestSink.in0"),
     ("TestFanOut2.out1", "TestSink2.in0"),
   ]);
+}
+
+fn same_stage<G>(found: &StageRef<G>, stage: &StageRef<G>) -> bool {
+  Arc::ptr_eq(&found.as_arc(), &stage.as_arc())
+}
+
+/// `stage` as a graph, which a `GraphStage` is in Pekko.
+fn graph_of<G: GraphStage<Mat = NotUsed>>(stage: &StageRef<G>) -> GraphFragment<G::Shape, NotUsed>
+where
+  G::Shape: Shape,
+{
+  GraphFragment::from_stage::<G>(stage.clone())
+}
+
+/// Asserts that no value presented source is found in `source` behind an asynchronous boundary or with another
+/// materialized value.
+fn assert_hidden_by_async_and_another_value<T: Send + 'static>(source: &Source<T>) {
+  let boundary = source.clone().async_boundary();
+  assert!(TraversalBuilder::get_value_presented_source(boundary.graph()).is_none());
+  let mapped = source.clone().map_materialized_value(|_| "Mat");
+  assert!(TraversalBuilder::get_value_presented_source(mapped.graph()).is_none());
+}
+
+/// `TraversalBuilderSpec.scala:495-498`.
+#[test]
+fn find_source_empty_via_traversal_builder_with_is_empty_source() {
+  assert!(TraversalBuilder::is_empty_source(&EmptySource::<Element>::graph()));
+}
+
+/// `TraversalBuilderSpec.scala:500-504`. There is one `Source::empty` for both DSLs, so this asks for a second
+/// reference to it.
+#[test]
+fn find_javadsl_source_empty_via_traversal_builder_with_is_empty_source() {
+  let [first, second] = [(); 2].map(|()| Source::<Element>::empty());
+  assert!(TraversalBuilder::is_empty_source(second.graph()));
+  assert!(first.graph() == second.graph());
+}
+
+/// `TraversalBuilderSpec.scala:506-509`.
+#[test]
+fn find_scaladsl_source_empty_via_traversal_builder_with_is_empty_source() {
+  assert!(TraversalBuilder::is_empty_source(Source::<Element>::empty().graph()));
+}
+
+/// `TraversalBuilderSpec.scala:511-520`.
+#[test]
+fn find_source_single_via_traversal_builder() {
+  assert_eq!(*TraversalBuilder::get_single_source(Source::single("a").graph()).unwrap().elem(), "a");
+  assert!(TraversalBuilder::get_single_source(Source::from_vec(vec!["a", "b"]).graph()).is_none());
+
+  let single_source_a = StageRef::new(SingleSource::new("a"));
+  let found = TraversalBuilder::get_single_source(&graph_of(&single_source_a)).unwrap();
+  assert!(same_stage(&found, &single_source_a));
+
+  assert!(TraversalBuilder::get_single_source(Source::single("c").async_boundary().graph()).is_none());
+  let mapped = Source::single("d").map_materialized_value(|_| "Mat");
+  assert!(TraversalBuilder::get_single_source(mapped.graph()).is_none());
+}
+
+/// `TraversalBuilderSpec.scala:522-531`.
+#[test]
+fn find_source_single_via_traversal_builder_with_get_value_presented_source() {
+  let find = |graph: &GraphFragment<_, _>| match TraversalBuilder::get_value_presented_source(graph) {
+    | Some(ValuePresentedSource::Single(single)) => single,
+    | _ => panic!("a single source is found"),
+  };
+  assert_eq!(*find(Source::single("a").graph()).elem(), "a");
+  let single_source_a = StageRef::new(SingleSource::new("a"));
+  assert!(same_stage(&find(&graph_of(&single_source_a)), &single_source_a));
+
+  assert_hidden_by_async_and_another_value(&Source::single("c"));
+}
+
+/// Asserts that `graph` is found as the stage of `Source.empty`.
+fn assert_found_as_empty(graph: &GraphFragment<Outlet<Element>, NotUsed>) {
+  let found = TraversalBuilder::get_value_presented_source(graph);
+  assert!(matches!(found, Some(ValuePresentedSource::Empty(_))));
+}
+
+/// `TraversalBuilderSpec.scala:533-539`.
+#[test]
+fn find_source_empty_via_traversal_builder_with_get_value_presented_source() {
+  assert_found_as_empty(&EmptySource::graph());
+  assert_hidden_by_async_and_another_value(&Source::<Element>::empty());
+}
+
+/// `TraversalBuilderSpec.scala:541-548`. There is one `Source::empty` for both DSLs.
+#[test]
+fn find_javadsl_source_empty_via_traversal_builder_with_get_value_presented_source() {
+  let empty_source = Source::<Element>::empty();
+  assert_found_as_empty(empty_source.graph());
+  assert_hidden_by_async_and_another_value(&empty_source);
+}
+
+/// `TraversalBuilderSpec.scala:577-588`.
+#[test]
+fn find_source_iterable_via_traversal_builder_with_get_value_presented_source_seq_input() {
+  let find = |graph: &GraphFragment<_, _>| match TraversalBuilder::get_value_presented_source(graph) {
+    | Some(ValuePresentedSource::Iterable(iterable)) => iterable,
+    | _ => panic!("an iterable source is found"),
+  };
+  let iterable = vec!["a", "b", "c"];
+  assert_eq!(find(Source::from_vec(iterable.clone()).graph()).elements(), iterable);
+  let iterable_source = StageRef::new(IterableSource::new(iterable.clone()));
+  assert!(same_stage(&find(&graph_of(&iterable_source)), &iterable_source));
+
+  assert_hidden_by_async_and_another_value(&Source::from_vec(iterable));
+}
+
+/// `TraversalBuilderSpec.scala:637-648`.
+#[test]
+fn find_source_failed_via_traversal_builder_with_get_value_presented_source() {
+  let find = |graph: &GraphFragment<Outlet<Element>, _>| match TraversalBuilder::get_value_presented_source(graph) {
+    | Some(ValuePresentedSource::Failed(failed)) => failed,
+    | _ => panic!("a failed source is found"),
+  };
+  let failure = StreamError::from_message("failure");
+  assert!(find(Source::failed(failure.clone()).graph()).failure().same_instance(&failure));
+  let failed_source_a = StageRef::new(FailedSource::new(failure.clone()));
+  assert!(same_stage(&find(&graph_of(&failed_source_a)), &failed_source_a));
+
+  assert_hidden_by_async_and_another_value(&Source::<Element>::failed(failure));
+}
+
+/// Not a case of the original spec. `Source(Seq(a))` is `Source.single(a)` (`Source.scala:441`).
+#[test]
+fn a_source_of_one_element_is_found_as_a_single_source() {
+  assert_eq!(*TraversalBuilder::get_single_source(Source::from_vec(vec!["a"]).graph()).unwrap().elem(), "a");
+}
+
+/// Not a case of the original spec. The materializer has no phase for the tag, as `phases(tag)` has none in
+/// Pekko (`PhasedFusingActorMaterializer.scala:248`), and finds that out when it enters the island.
+#[test]
+fn an_island_with_an_unknown_tag_is_refused_when_it_is_entered() {
+  let m = Modules::default();
+  let graph = chain(&m, &m.flow1().make_island(TEST_ISLAND_1), Keep::left, Keep::left).closed();
+  let (_system, materializer) = started_system("TraversalBuilderSpec");
+  let refusal = graph.run(&materializer).expect_err("no phase runs the island");
+  assert_eq!(refusal.to_string(), "no phase for the island tag TestIsland1");
+  let created: Vec<_> = m.visits.lock().unwrap().iter().map(|visit| visit.module).collect();
+  assert_eq!(created, ["TestSource"]);
 }
 
 /// Not a case of the original spec.
