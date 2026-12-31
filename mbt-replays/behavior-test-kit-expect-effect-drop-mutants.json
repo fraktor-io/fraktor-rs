@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_expect_effect_drop_boundary.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/typed_leftover_drop/expected_effect/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_leftover_drop_mbt_test",
+  "test": "expected_effect::replay::expected_effect_drop_rejects_each_mutant",
+  "job": "quint",
+  "step": "Typed leftover drop MBT"
+}

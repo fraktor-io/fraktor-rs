@@ -1,0 +1,18 @@
+{
+  "issue": 3993,
+  "behavior": "BehaviorTestKit::expect_effect and expect_effect_matching keep the panic of the drop of the effect that they take out inside. A failed check, or a comparison that panics itself, reaches the test with its own message instead of ending the test process, and a check that holds passes. Pekko v2.0.0 throws an AssertionError and leaves the effect to the garbage collector (BehaviorTestKitImpl.scala:119-124,136-145)",
+  "spec": "crates/actor-testkit-typed/bundle/specs/boundary/behavior_test_kit_expect_effect_drop_boundary.qnt",
+  "module": "behavior_test_kit_expect_effect_drop_boundary",
+  "run": "failedChecksGoOnWithTheNextEffectTest",
+  "replay": "behavior-test-kit-expect-effect-drop",
+  "evidence": {
+    "operation": "A behavior in a real BehaviorTestKit records up to three receive timeouts whose messages panic as they are dropped. The test checks the oldest effect with either call, and the expectation fits, differs, or panics while it compares",
+    "observation": "Each effect that was taken out is dropped once, the call ends as the check alone decides, no panic of a drop reaches the test, and another kit runs afterwards. The five broken models differ at their own action and field: testGoesOn for each of the two calls, verdict for a check that holds and for one that fails, and dropped",
+    "pending": {
+      "quint": "Locally, quint test passes all 9 runs and the invariant holds in 1,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, expected_effect_drop_matches_quint_spec passes live and from the cache, at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, expected_effect_drop_rejects_each_mutant names the action and the field of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, on the source before the fix, five of the six child processes of typed_leftover_drop_mbt_test::expected_effect end with SIGABRT, `panic in a destructor during cleanup`. The one of a check that holds ends with exit code 101, because the panic of the drop reaches the test. The URL of a CI job is not available for that state."
+    }
+  }
+}
