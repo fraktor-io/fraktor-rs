@@ -350,21 +350,74 @@ fn a_panic_in_a_handler_drops_the_element_once() {
   a_panic_in_a_handler_drops_once::<LARGE>();
 }
 
-fn a_panic_in_drop_fails_the_stage<const N: usize>() {
-  let mut line = Line::new(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
+/// Pekko overwrites the slot of the connection (`GraphInterpreter.scala:127,664-672`), which cannot fail.
+fn a_panic_in_drop_reaches_nobody<const N: usize>(ask: OnPush, closes: bool) {
+  let mut line = Line::new(ask);
   line.push::<N>(true);
   line.settle();
   assert_eq!(line.drops(), 1, "the connection was empty when the destructor ran");
   assert!(!line.graph.connection(0).has_any_payload());
-  assert!(line.graph.port_state(0).in_closed, "the stage failed");
+  assert_eq!(line.graph.stage(SINK).post_stop_count(), 0, "the stage goes on");
+  assert_eq!(line.graph.port_state(0).in_closed, closes);
+  if closes {
+    assert_eq!(line.graph.stage(SOURCE).post_stop_count(), 1, "the upstream has heard of the cancellation");
+  } else {
+    assert!(line.source(|cx| cx.is_available_out(OUT)), "the upstream has heard of the demand");
+  }
   line.graph.finish();
   assert_eq!(line.drops(), 1);
 }
 
 #[test]
-fn a_panic_in_the_drop_of_an_element_fails_the_stage_and_drops_it_once() {
-  a_panic_in_drop_fails_the_stage::<0>();
-  a_panic_in_drop_fails_the_stage::<LARGE>();
+fn a_pull_reaches_the_upstream_when_the_destructor_of_the_element_panics() {
+  a_panic_in_drop_reaches_nobody::<0>(|cx| cx.pull(IN).map_err(StreamError::from_protocol), false);
+  a_panic_in_drop_reaches_nobody::<LARGE>(|cx| cx.pull(IN).map_err(StreamError::from_protocol), false);
+}
+
+#[test]
+fn a_cancellation_reaches_the_upstream_when_the_destructor_of_the_element_panics() {
+  let cancel: OnPush = |cx| {
+    cx.cancel(IN, None);
+    Ok(())
+  };
+  a_panic_in_drop_reaches_nobody::<0>(cancel, true);
+  a_panic_in_drop_reaches_nobody::<LARGE>(cancel, true);
+}
+
+fn a_cancellation_of_a_brittle_pending_element<const N: usize>() {
+  let mut line = Line::new(|_| Ok(()));
+  line.push::<N>(true);
+  line.sink(|cx| cx.cancel(IN, None));
+  assert_eq!(line.drops(), 1);
+  assert!(!line.graph.connection(0).has_any_payload());
+  line.settle();
+  assert_eq!(line.graph.stage(SOURCE).post_stop_count(), 1, "the upstream has heard of the cancellation");
+}
+
+/// `cancel` empties the slot of an element that is still on its way (`GraphInterpreter.scala:920-935`).
+#[test]
+fn a_cancellation_reaches_the_upstream_when_the_destructor_of_a_pending_element_panics() {
+  a_cancellation_of_a_brittle_pending_element::<0>();
+  a_cancellation_of_a_brittle_pending_element::<LARGE>();
+}
+
+fn a_push_of_a_brittle_element_to_no_demand<const N: usize>() {
+  let mut ignored = Line::new(|_| Ok(()));
+  ignored.sink(|cx| cx.cancel(IN, None));
+  ignored.push::<N>(true);
+  assert_eq!(ignored.drops(), 1, "the sink has cancelled");
+
+  let mut twice = Line::pending::<N>();
+  let second = Element::<N> { drops: twice.drops.clone(), panics: true, _bytes: [0; N] };
+  assert!(twice.source(|cx| cx.push(OUT, second)).is_err(), "there was demand for one element");
+  assert_eq!(twice.drops(), 1, "the first element stays");
+}
+
+/// `push` drops the reference to an element that nobody takes (`GraphStage.scala:872-893`).
+#[test]
+fn a_push_answers_when_the_destructor_of_an_element_that_nobody_takes_panics() {
+  a_push_of_a_brittle_element_to_no_demand::<0>();
+  a_push_of_a_brittle_element_to_no_demand::<LARGE>();
 }
 
 fn a_panic_in_drop_keeps_nothing_in_a_finished_graph<const N: usize>() {

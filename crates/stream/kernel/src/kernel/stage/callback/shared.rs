@@ -24,6 +24,7 @@ use fraktor_stream_domain::async_slots::{AsyncCallbackPhase, AsyncInvokeDecision
 
 use super::{AsyncCallbackLifecycle, CallbackState, FeedbackPromise, MakeInput, StopLeftovers, TrackedFeedback};
 use crate::kernel::{
+  buffer::release,
   error::{StreamDetachedError, StreamError},
   stage::{AsyncBinding, InputAction, StageContext},
   sync::{Arc, LockCell, Weak},
@@ -93,7 +94,7 @@ impl<T: Send + 'static> CallbackShared<T> {
   }
 
   fn reject((event, promise): Pending<T>) {
-    drop(event);
+    release(event);
     if let Some((_, promise)) = promise {
       promise.complete(Err(Self::detached()));
     }
@@ -182,13 +183,13 @@ impl<T: Send + 'static> CallbackShared<T> {
   fn run(&self, cx: &mut StageContext<'_>, event: T, promise: TrackedFeedback) -> Result<(), StreamError> {
     let handler = if self.phase().runs_handler() { self.handler.with(Option::take) } else { None };
     let Some(mut handler) = handler else {
-      drop(event);
+      release(event);
       return Ok(());
     };
     let result = StreamError::catching(|| handler(cx, event)).and_then(|outcome| outcome);
     let stale =
       if self.phase().runs_handler() { self.handler.with(|slot| slot.replace(handler)) } else { Some(handler) };
-    drop(stale);
+    release(stale);
     if let Some((key, promise)) = promise {
       let tracked = self.state.with(|state| state.forget(key));
       drop(tracked);

@@ -35,7 +35,7 @@ use crate::kernel::{
   async_map::{call_user, poll_user, FailureLog, StageFuture},
   async_time::protocol_failure,
   attributes::SupervisionStrategyAttribute,
-  buffer::{release_each, ElementBuffer},
+  buffer::{release, release_each, ElementBuffer},
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -290,6 +290,7 @@ impl<Out: Send + 'static> UnorderedCore<Out> {
           return Ok(());
         }
         self.failure_log.resumed(&error);
+        release(error);
         Self::complete_or_pull(cx, todo_is_zero)
       },
     }
@@ -317,7 +318,7 @@ impl<Out: Send + 'static> UnorderedCore<Out> {
         Ok(())
       },
       | Poll::Ready(result) => {
-        drop(future);
+        release(future);
         self.complete_slot(cx, &lease, result)
       },
     }
@@ -368,7 +369,7 @@ impl<In: Send + 'static, Out: Send + 'static> UnorderedIn<In, Out> {
         Ok(StartNext::Pull { has_room })
       },
       | Poll::Ready(result) => {
-        drop(future);
+        release(future);
         self.core.complete_slot(cx, &lease, result)?;
         Ok(StartNext::NeedPullCheck)
       },
@@ -391,6 +392,7 @@ impl<In: Send + 'static, Out: Send + 'static> InHandler for UnorderedIn<In, Out>
           return Ok(());
         }
         self.core.failure_log.resumed(&error);
+        release(error);
       },
     }
     self.core.try_pull_with_room(cx)

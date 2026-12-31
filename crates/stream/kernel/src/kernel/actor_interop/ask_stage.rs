@@ -40,7 +40,7 @@ use fraktor_stream_domain::{
 
 use crate::kernel::{
   attributes::SupervisionStrategyAttribute,
-  buffer::release_each,
+  buffer::{release, release_each},
   error::{StreamError, WatchedActorTerminatedError},
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -119,14 +119,14 @@ fn extract_reply<Out: Any + Send + Sync + Clone>(message: Message) -> Result<Out
   match message.try_into_inner::<Out>() {
     | Ok(value) => Ok(value),
     | Err(message) => {
-      if let Some(value) = message.downcast_ref::<Out>() {
-        Ok(value.clone())
-      } else {
-        Err(StreamError::from_message(format!(
+      let shared = message.downcast_ref::<Out>().cloned();
+      release(message);
+      shared.ok_or_else(|| {
+        StreamError::from_message(format!(
           "'Flow.ask' failed: expected response of type [{}], got [{actual_type}]",
           type_name::<Out>(),
-        )))
-      }
+        ))
+      })
     },
   }
 }
@@ -216,6 +216,7 @@ impl<Out: Any + Send + Sync + Clone + 'static> AskCore<Out> {
             cx.fail_stage(error);
             return Ok(());
           }
+          release(error);
         },
       }
     }

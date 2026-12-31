@@ -26,6 +26,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_stream_domain::actor_interop::TerminatedRouting;
 
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   stage::{callback::AsyncCallback, AsyncBinding},
   sync::Arc,
@@ -156,8 +157,9 @@ impl StageActor {
   /// Replaces the behaviour (`StageActor.become`); inside a handler the new behaviour applies
   /// from the next message.
   pub(crate) fn become_receive(&mut self, receive: StageActorReceive) {
-    self.behaviour = Some(receive);
+    let previous = self.behaviour.replace(receive);
     self.replaced = true;
+    release(previous);
   }
 
   pub(crate) fn take_behaviour(&mut self, message: &Message) -> Option<StageActorReceive> {

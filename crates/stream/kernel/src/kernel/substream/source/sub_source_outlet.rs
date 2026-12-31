@@ -17,6 +17,7 @@
 //! Parent-side outlet feeding a [`SubSource`] (`SubSourceOutlet`, `GraphStage.scala:1771-1868`).
 use super::{sub_source::Feed, SubSource, SubSourceOutletHandler};
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   io::IllegalArgumentError,
   stage::{
@@ -140,6 +141,7 @@ impl<T: Send + 'static> SubSourceOutlet<T> {
   pub fn push(&self, element: T) -> Result<(), StreamError> {
     let demanded = self.flags.with(|flags| mem::take(&mut flags.available));
     if !demanded {
+      release(element);
       return Err(StreamError::from_error(IllegalArgumentError::new(format!(
         "Cannot push port (SubSourceOutlet({})) twice, or before it being pulled",
         self.feed.name()

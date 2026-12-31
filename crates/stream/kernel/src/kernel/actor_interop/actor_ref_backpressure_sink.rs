@@ -31,6 +31,7 @@ use super::{
 };
 use crate::kernel::{
   attributes::InputBufferAttribute,
+  buffer::release,
   error::{AbruptStageTerminationError, StreamError},
   operators::{SharedCore, SinkStage},
   shape::InletId,
@@ -296,7 +297,9 @@ impl<T: Any + Send + Sync> SinkStage for ActorRefBackpressureSink<T> {
           cx.complete_stage();
           return Ok(());
         }
-        receive_core.run(|core| core.on_message(cx, &message))
+        let received = receive_core.run(|core| core.on_message(cx, &message));
+        release(message);
+        received
       }))?;
       if let Some(actor) = cx.stage_actor() {
         actor.watch(&target);

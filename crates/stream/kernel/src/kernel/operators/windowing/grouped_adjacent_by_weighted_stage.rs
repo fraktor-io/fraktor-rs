@@ -21,7 +21,7 @@ use alloc::{boxed::Box, vec, vec::Vec};
 use fraktor_stream_domain::supervision::SupervisionOutcome;
 
 use crate::kernel::{
-  buffer::ElementBuffer,
+  buffer::{release, release_each, ElementBuffer},
   error::StreamError,
   operators::FlowStage,
   shape::{InletId, OutletId},
@@ -92,14 +92,15 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> GroupedAdjacentInHandler<
         return Ok(());
       },
       | SupervisionOutcome::DropAndPull => {},
-      | SupervisionOutcome::ResetAndPull => drop(self.reset()),
+      | SupervisionOutcome::ResetAndPull => release_each(self.reset()),
     }
+    release(error);
     pull_if_needed(cx)
   }
 
   fn reset(&mut self) -> Vec<T> {
     self.weight = 0;
-    self.current = None;
+    release(self.current.take());
     self.group.take_all()
   }
 
@@ -116,13 +117,20 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> InHandler for GroupedAdja
     let elem = cx.grab::<T>(IN)?;
     let cost = match StreamError::catching(|| (self.stage.cost)(&elem)) {
       | Ok(cost) => cost,
-      | Err(error) => return self.supervise(cx, error),
+      | Err(error) => {
+        release(elem);
+        return self.supervise(cx, error);
+      },
     };
     let key = match StreamError::catching(|| (self.stage.key)(&elem)) {
       | Ok(key) => key,
-      | Err(error) => return self.supervise(cx, error),
+      | Err(error) => {
+        release(elem);
+        return self.supervise(cx, error);
+      },
     };
     if cost >= self.stage.max_weight && self.group.is_empty() {
+      release(key);
       return cx.push(OUT, vec![elem]).map_err(StreamError::from_protocol);
     }
     if self.starts_new_group(&key, cost) {
@@ -131,13 +139,14 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> InHandler for GroupedAdja
         cx.emit(OUT, group).map_err(StreamError::from_protocol)?;
       }
       if cost > self.stage.max_weight {
+        release(key);
         cx.emit(OUT, vec![elem]).map_err(StreamError::from_protocol)?;
         return pull_if_needed(cx);
       }
     }
     self.group.push_back(elem);
     self.weight = self.weight.saturating_add(cost);
-    self.current = Some(key);
+    release(self.current.replace(key));
     pull_if_needed(cx)
   }
 

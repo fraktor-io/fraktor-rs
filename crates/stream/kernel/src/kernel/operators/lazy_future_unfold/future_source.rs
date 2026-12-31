@@ -24,6 +24,7 @@ use core::{
 
 use crate::kernel::{
   async_map::StageFuture,
+  buffer::release,
   error::StreamError,
   operators::SourceStage,
   shape::OutletId,
@@ -48,8 +49,13 @@ impl<T: Send + 'static> FutureSource<T> {
     F: Future<Output = Result<T, StreamError>> + Send + 'static,
   {
     Self::new_optional(move || {
-      let future = create();
-      async move { future.await.map(Some) }
+      let mut future = Box::pin(create());
+      async move {
+        let answer = future.as_mut().await;
+        // The end of this block is a part of the poll that has the answer.
+        release(future);
+        answer.map(Some)
+      }
     })
   }
 
@@ -76,10 +82,15 @@ impl<T: Send + 'static> Pending<T> {
       return Ok(());
     };
     task.gate.reopen();
-    match task.future.as_mut().poll(&mut Context::from_waker(&task.waker)) {
-      | Poll::Pending => drop(slot.with(|pending| pending.replace(task))),
-      | Poll::Ready(Err(error)) => cx.fail_stage(error),
-      | Poll::Ready(Ok(value)) => {
+    let polled = task.future.as_mut().poll(&mut Context::from_waker(&task.waker));
+    let Poll::Ready(answer) = polled else {
+      drop(slot.with(|pending| pending.replace(task)));
+      return Ok(());
+    };
+    release(task.future);
+    match answer {
+      | Err(error) => cx.fail_stage(error),
+      | Ok(value) => {
         if let Some(element) = value {
           cx.emit(OutletId::new(0), element).map_err(StreamError::from_protocol)?;
         }

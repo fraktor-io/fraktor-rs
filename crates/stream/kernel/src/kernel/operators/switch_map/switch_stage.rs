@@ -21,6 +21,7 @@ use core::marker::PhantomData;
 
 use crate::kernel::{
   attributes::Attributes,
+  buffer::release,
   dsl::{Sink, Source},
   error::StreamError,
   operators::{FlowStage, SharedCore, TypedFlowStage},
@@ -64,10 +65,12 @@ struct Switch<T> {
 }
 
 impl<T: Send + 'static> Switch<T> {
-  /// `cancelCurrentSource` with the removal that follows it (`Switch.scala:87-88,122-129`).
+  /// `cancelCurrentSource` with the removal that follows it (`Switch.scala:87-88,122-129`), and with the element
+  /// that waited there.
   fn cancel_current(&mut self) {
     if let Some(current) = self.current.take() {
       current.cancel(None);
+      release(current.grab().ok());
     }
   }
 

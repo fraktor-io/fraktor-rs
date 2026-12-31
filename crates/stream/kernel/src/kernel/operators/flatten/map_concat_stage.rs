@@ -22,6 +22,7 @@ use core::{error::Error, marker::PhantomData};
 use fraktor_stream_domain::operators::MapConcatStep;
 
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -111,7 +112,7 @@ where
       if let Some(iterator) = self.current.as_mut() {
         self.ready = StreamError::catching(|| iterator.next()).unwrap_or_else(|panic| Some(Err(panic)));
         if self.ready.is_none() {
-          self.current = None;
+          release(self.current.take());
         }
       }
     }
@@ -129,7 +130,10 @@ where
     let outcome = self.decider.resolve_outcome(&error);
     match MapConcatStep::after_failure(outcome, cx.is_closed_in(IN), cx.has_been_pulled(IN)) {
       | MapConcatStep::Fail => cx.fail_stage(error),
-      | step => return self.perform(cx, step),
+      | step => {
+        release(error);
+        return self.perform(cx, step);
+      },
     }
     Ok(())
   }
@@ -168,7 +172,7 @@ where
     let element = cx.grab::<In>(IN)?;
     match StreamError::catching(|| (self.expand)(element)).unwrap_or_else(Err) {
       | Ok(iterator) => {
-        self.current = Some(iterator);
+        release(self.current.replace(iterator));
         self.ready = None;
         self.meet_demand(cx)
       },

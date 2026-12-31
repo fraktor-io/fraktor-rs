@@ -23,6 +23,7 @@ use fraktor_stream_domain::supervision::SupervisionOutcome;
 use super::completion_callback::CompletionCallback;
 use crate::kernel::{
   attributes::Attributes,
+  buffer::release,
   error::StreamError,
   shape::InletId,
   stage::{InHandler, StageContext, StageLogic},
@@ -47,8 +48,14 @@ impl<T: Send + 'static> InHandler for DrainingInHandler<T> {
         let decider = &self.decider;
         let failure = match StreamError::catching(|| decider.resolve_outcome(&error)) {
           | Ok(SupervisionOutcome::FailStage) => Some(error),
-          | Ok(SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull) => None,
-          | Err(decider_panic) => Some(decider_panic),
+          | Ok(SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull) => {
+            release(error);
+            None
+          },
+          | Err(decider_panic) => {
+            release(error);
+            Some(decider_panic)
+          },
         };
         if let Some(failure) = failure {
           cx.fail_stage(failure.clone());

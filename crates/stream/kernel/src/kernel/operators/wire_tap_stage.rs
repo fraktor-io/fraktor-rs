@@ -23,6 +23,7 @@ use fraktor_stream_domain::supervision::SupervisionOutcome;
 use super::{FlowStage, PullUpstreamOutHandler};
 use crate::kernel::{
   attributes::Attributes,
+  buffer::release,
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, StageContext, StageLogic},
@@ -82,8 +83,9 @@ impl<T: Send + 'static> InHandler for WireTapInHandler<T> {
           StreamError::catching(|| decider.resolve_outcome(&error)),
           Ok(SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull)
         );
+        release(error);
         if !keep {
-          self.f = None;
+          release(self.f.take());
         }
       }
     }

@@ -25,6 +25,7 @@ use super::{recover_source::RecoverSourceKind, RecoverSource};
 use crate::kernel::{
   async_map::StageFuture,
   attributes::Attributes,
+  buffer::release,
   dsl::{Sink, Source},
   error::StreamError,
   operators::{lazy_future_unfold::FutureSource, FlowStage, SharedCore, TypedFlowStage},
@@ -125,7 +126,10 @@ impl<T: Send + 'static> RecoverWithCore<T> {
           return Ok(());
         },
       };
-      let kind = match source.materialize_kind() {
+      release(error);
+      let kind = source.materialize_kind();
+      release(source);
+      let kind = match kind {
         | Ok(kind) => kind,
         | Err(panic) => {
           cx.fail_stage(panic);
@@ -217,7 +221,7 @@ impl<T: Send + 'static> RecoverWithCore<T> {
       | Err(panic) => Some(Err(panic)),
     };
     if !matches!(item, Some(Ok(_))) {
-      self.switched = None;
+      release(self.switched.take());
     }
     item
   }

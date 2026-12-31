@@ -20,24 +20,28 @@
 #[path = "look_ahead_test.rs"]
 mod tests;
 
-use core::iter::Fuse;
-
 use super::StatefulMapConcatElements;
-use crate::kernel::error::StreamError;
+use crate::kernel::{buffer::release, error::StreamError};
 
 /// Elements with an answer to `hasNext`.
 ///
 /// The bounds of the iterator answer first, so an element that is certain to come is not computed before
 /// it is asked for. Only if they leave it open, the next element is computed and kept.
 pub(crate) struct LookAhead<Out> {
-  /// Fused, as `hasNext` stays false once it was, but an iterator may go on behind its `None`.
-  elements: Fuse<StatefulMapConcatElements<Out>>,
+  /// `None` behind the end, as `hasNext` stays false once it was, but an iterator may go on behind its `None`.
+  elements: Option<StatefulMapConcatElements<Out>>,
   peeked: Option<Result<Out, StreamError>>,
 }
 
 impl<Out> LookAhead<Out> {
   pub(crate) fn new(elements: StatefulMapConcatElements<Out>) -> Self {
-    Self { elements: elements.fuse(), peeked: None }
+    Self { elements: Some(elements), peeked: None }
+  }
+
+  /// Drops the element that was computed ahead, and then the iterator, each in a step of its own.
+  pub(crate) fn release(self) {
+    release(self.peeked);
+    release(self.elements);
   }
 
   /// Returns whether there is another element. An element that is an error counts, as it fails only when
@@ -46,22 +50,32 @@ impl<Out> LookAhead<Out> {
     if self.peeked.is_some() {
       return Ok(true);
     }
-    match StreamError::catching(|| self.elements.size_hint())? {
+    let Some(elements) = &self.elements else { return Ok(false) };
+    match StreamError::catching(|| elements.size_hint())? {
       | (_, Some(0)) => Ok(false),
       | (0, _) => {
-        self.peeked = StreamError::catching(|| self.elements.next())?;
+        self.peeked = self.advance()?;
         Ok(self.peeked.is_some())
       },
       | _ => Ok(true),
     }
   }
 
+  /// Runs the iterator, and lets go of it at its end without a panic of its destructor.
+  fn advance(&mut self) -> Result<Option<Result<Out, StreamError>>, StreamError> {
+    let Some(elements) = &mut self.elements else { return Ok(None) };
+    let next = StreamError::catching(|| elements.next())?;
+    if next.is_none() {
+      release(self.elements.take());
+    }
+    Ok(next)
+  }
+
   /// Takes the next element.
   pub(crate) fn next(&mut self) -> Result<Out, StreamError> {
     match self.peeked.take() {
       | Some(element) => element,
-      | None => StreamError::catching(|| self.elements.next())?
-        .ok_or_else(|| StreamError::from_message("next on empty iterator"))?,
+      | None => self.advance()?.ok_or_else(|| StreamError::from_message("next on empty iterator"))?,
     }
   }
 }

@@ -34,6 +34,7 @@ use super::{
   CancellationStrategy, EmitQueue, Reading, SharedSourceMessage,
 };
 use crate::kernel::{
+  buffer::release,
   error::{NoMoreElementsNeededError, StreamError},
   interpreter::{Connection, ElementCell, ElementPayload},
   materializer::SubFusingActorMaterializer,
@@ -166,7 +167,7 @@ impl<'a> StageContext<'a> {
     let result = StreamError::catching(|| behaviour.call(self, input.sender, input.message)).and_then(|result| result);
     if let Some(actor) = self.async_parts.stage_actor_mut() {
       let replaced = actor.restore_behaviour(behaviour);
-      drop(replaced);
+      release(replaced);
     }
     result
   }
@@ -178,7 +179,7 @@ impl<'a> StageContext<'a> {
   pub fn pull(&mut self, inlet: InletId) -> Result<(), PortProtocolError> {
     let conn_id = self.in_connections[inlet.index()];
     let transition = self.connections[conn_id].port_state().pull_in()?;
-    self.connections[conn_id].clear_delivered_slot();
+    self.release_ungrabbed(conn_id);
     self.connections[conn_id].set_port_state(transition.state);
     if transition.enqueue {
       if self.chased_pull.is_none() {
@@ -192,6 +193,15 @@ impl<'a> StageContext<'a> {
       self.enqueue_connection(conn_id);
     }
     Ok(())
+  }
+
+  /// Drops the element that the inlet of `conn_id` has not grabbed. The signal of the stage follows also when the
+  /// destructor panics, as Pekko only overwrites the slot (`GraphInterpreter.scala:127,664-672`).
+  fn release_ungrabbed(&mut self, conn_id: usize) {
+    let connection = &mut self.connections[conn_id];
+    if connection.has_available_element() {
+      StreamError::run_cleanup(|| connection.clear_delivered_slot());
+    }
   }
 
   /// Pushes `element` on `outlet` (`GraphStage.scala:872-893`, `GraphInterpreter.scala:870-875`).
@@ -227,10 +237,17 @@ impl<'a> StageContext<'a> {
     self.connections[self.out_connections[outlet.index()]].give_back(ElementPayload::Cell(cell));
   }
 
-  /// Runs `store`, which holds the element, unless the downstream has cancelled.
+  /// Runs `store`, which holds the element. If the downstream has cancelled or has not pulled, the element goes
+  /// without a panic of its destructor.
   fn push_with(&mut self, outlet: OutletId, store: impl FnOnce(&mut Connection)) -> Result<(), PortProtocolError> {
     let conn_id = self.out_connections[outlet.index()];
-    let transition = self.connections[conn_id].port_state().push_out()?;
+    let transition = match self.connections[conn_id].port_state().push_out() {
+      | Ok(transition) => transition,
+      | Err(refused) => {
+        release(store);
+        return Err(refused);
+      },
+    };
     self.connections[conn_id].set_port_state(transition.state);
     if transition.enqueue {
       store(&mut self.connections[conn_id]);
@@ -243,6 +260,8 @@ impl<'a> StageContext<'a> {
         }
       }
       self.enqueue_connection(conn_id);
+    } else {
+      release(store);
     }
     Ok(())
   }
@@ -521,7 +540,10 @@ impl<'a> StageContext<'a> {
   /// Returns an error when the port is empty or its element is not a `T`.
   pub(crate) fn grab_boxed<T: Send + 'static>(&mut self, inlet: InletId) -> Result<Box<T>, StreamError> {
     let boxed = self.grab_any(inlet).ok_or_else(|| StreamError::from_message("cannot grab empty port"))?;
-    boxed.downcast::<T>().map_err(|_| StreamError::from_message("stream element type mismatch on grab"))
+    boxed.downcast::<T>().map_err(|refused| {
+      release(refused);
+      StreamError::from_message("stream element type mismatch on grab")
+    })
   }
 
   /// Completes `outlet`, or adds an `EmittingCompletion` to its emit queue if an emission waits there
@@ -635,13 +657,14 @@ impl<'a> StageContext<'a> {
       *self.chased_pull = None;
     }
     self.connections[conn_id].set_port_chase_state(tr.state);
-    let mut dropped = Ok(());
-    StreamError::release(&mut dropped, || self.connections[conn_id].discard_pending());
+    if self.connections[conn_id].has_any_payload() {
+      StreamError::run_cleanup(|| self.connections[conn_id].discard_pending());
+    }
     if chase_state.port.cancel_discards_element() {
       self.connections[conn_id].set_cancel_cause(cause);
-      StreamError::release(&mut dropped, || self.connections[conn_id].clear_delivered_slot());
+      self.release_ungrabbed(conn_id);
     } else {
-      StreamError::release_each(&mut dropped, cause);
+      release(cause);
     }
     if tr.enqueue {
       self.enqueue_connection(conn_id);
@@ -649,7 +672,6 @@ impl<'a> StageContext<'a> {
     if tr.closed_port {
       self.record_closed_port();
     }
-    StreamError::raise(dropped);
   }
 
   /// Sets `keepGoing` for the current stage (`GraphStage.scala:904-905`).
@@ -777,10 +799,12 @@ impl<'a> StageContext<'a> {
   /// Returns `None` when no element is available on the inlet.
   pub fn grab_with<R>(&mut self, inlet: InletId, inspect: impl FnOnce(&dyn Any) -> R) -> Option<R> {
     let slot = self.grab_any(inlet)?;
-    match slot.downcast_ref::<SharedSourceMessage>() {
-      | Some(shared) => Some(shared.0.inspect_payload(inspect)),
-      | None => Some(inspect(slot.as_ref())),
-    }
+    let seen = match slot.downcast_ref::<SharedSourceMessage>() {
+      | Some(shared) => shared.0.inspect_payload(inspect),
+      | None => inspect(slot.as_ref()),
+    };
+    release(slot);
+    Some(seen)
   }
 
   /// Grabs the type-erased delivered element from `inlet`.

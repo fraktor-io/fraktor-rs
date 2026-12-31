@@ -1,0 +1,18 @@
+{
+  "issue": 3975,
+  "behavior": "A stage, a port or a handle of a stream passes a value of the user over and goes on. When the destructor of that value panics, the demand, the element, the failure, the end, the cancellation or the answer behind it still comes, every other value is released, and no two panics meet, which would abort the process (Ops.scala:1400-1455,1554-1592, GraphInterpreter.scala:870-935, BoundedSourceQueue.scala:142-160, QueueSource.scala:191-195, Sinks.scala:329-357, GraphStages.scala:406-433, ActorRefSource.scala:98-194, Hub.scala:1348-1360)",
+  "spec": "crates/stream/kernel/specs/interface/passed_over_value_release_contract.qnt",
+  "module": "passed_over_value_release_contract",
+  "run": "anAnswerOfMapAsyncPassesItsFutureTest",
+  "replay": "stream-passed-over-value-release",
+  "evidence": {
+    "operation": "Bring one of 99 sites to the point before it passes one to three values over, let it go on, and take the next site, where all, one or none of the values panic in their destructors",
+    "observation": "What the destructors have done by the time of the signal, and the first thing that the upstream, the downstream or the caller hears behind them",
+    "pending": {
+      "quint": "Locally, quint test passes the 31 runs, and the invariant holds in 10,000 random walks of 20 steps; no CI run is recorded yet",
+      "reach": "Locally, passed_over_value_release_replays_the_runs passes with Quint 0.35.0, and passed_over_value_release_follows_the_cached_runs passes at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, passed_over_value_release_rejects_the_mutants and its cached twin name the step, the field and both values for the eleven mutants; no CI run is recorded yet",
+      "before_fix": "Locally, on the code before the fix, anAnswerOfMapAsyncPassesItsFutureTest leaves the model at step 3 Finish.signal with Panic in place of Element, as the mutant BugAPanicOfAFutureTakesThePlaceOfItsAnswer does, and each of the 100 tests of passed_over_value_test fails, and those that use child processes fail only where a destructor panics; no CI run is recorded"
+    }
+  }
+}

@@ -32,6 +32,7 @@ use super::{
 use crate::kernel::{
   async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   attributes::{Attributes, SubscriptionTimeoutAttribute},
+  buffer::release,
   error::{NoMoreElementsNeededError, StreamError},
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -138,10 +139,11 @@ impl<T: Send + 'static> Core<T> {
 
   fn close_current(&mut self, err: Option<StreamError>) {
     self.cancel_timeout();
-    if let Some(cur) = self.current.take() {
+    if let Some(ActiveSplit { outlet, first, .. }) = self.current.take() {
+      release(first);
       match err {
-        | Some(error) => cur.outlet.fail(error),
-        | None => cur.outlet.complete(),
+        | Some(error) => outlet.fail(error),
+        | None => outlet.complete(),
       }
     }
   }
@@ -195,7 +197,10 @@ impl<T: Send + 'static> Core<T> {
     };
     let directive = self.current.is_some().then(|| self.decider.decide(&error));
     match SplitFailure::decide(directive) {
-      | SplitFailure::DropElement => Ok(None),
+      | SplitFailure::DropElement => {
+        release(error);
+        Ok(None)
+      },
       | SplitFailure::FailStage => Err(error),
     }
   }
@@ -203,7 +208,14 @@ impl<T: Send + 'static> Core<T> {
   /// `Split.onPush` (`StreamOfStreams.scala:642-660`): no substream is open.
   fn open(&mut self, cx: &mut StageContext<'_>, core: &SharedCore<Self>, elem: T) -> Result<(), StreamError> {
     if let Boundary::After { single } = self.boundary {
-      if self.splits_at(&elem)? == Some(true) {
+      let splits = match self.splits_at(&elem) {
+        | Ok(splits) => splits,
+        | Err(error) => {
+          release(elem);
+          return Err(error);
+        },
+      };
+      if splits == Some(true) {
         cx.push(OUT, single(elem)).map_err(StreamError::from_protocol)?;
         return self.hand_over(cx, core, None);
       }
@@ -215,8 +227,12 @@ impl<T: Send + 'static> Core<T> {
   fn go_on(&mut self, cx: &mut StageContext<'_>, core: &SharedCore<Self>, elem: T) -> Result<(), StreamError> {
     let splits = match self.splits_at(&elem) {
       | Ok(Some(splits)) => splits,
-      | Ok(None) => return pull_in(cx, IN),
+      | Ok(None) => {
+        release(elem);
+        return pull_in(cx, IN);
+      },
       | Err(error) => {
+        release(elem);
         self.fail_all(cx, error);
         return Ok(());
       },
@@ -225,19 +241,27 @@ impl<T: Send + 'static> Core<T> {
     if !splits {
       return match &self.current {
         | Some(cur) if !cancelled => cur.outlet.push(elem),
-        | _ => pull_in(cx, IN),
+        | _ => {
+          release(elem);
+          pull_in(cx, IN)
+        },
       };
     }
-    let ended = self.current.take().filter(|_| !cancelled);
+    let ended = self.current.take().and_then(|cur| {
+      release(cur.first);
+      (!cancelled).then_some(cur.outlet)
+    });
     if matches!(self.boundary, Boundary::Before) {
-      if let Some(cur) = ended {
-        cur.outlet.complete();
+      if let Some(outlet) = ended {
+        outlet.complete();
       }
       return self.hand_over(cx, core, Some(elem));
     }
-    if let Some(cur) = ended {
-      cur.outlet.push(elem)?;
-      cur.outlet.complete();
+    if let Some(outlet) = ended {
+      outlet.push(elem)?;
+      outlet.complete();
+    } else {
+      release(elem);
     }
     pull_in(cx, IN)
   }

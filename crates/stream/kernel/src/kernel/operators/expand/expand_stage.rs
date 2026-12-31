@@ -25,6 +25,7 @@ use super::{ExpandIter, Expander, ExtrapolationExpander, IteratorExpander};
 use crate::kernel::operators::FlowStage;
 use crate::kernel::{
   attributes::Attributes,
+  buffer::release,
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
@@ -229,6 +230,7 @@ impl<In: Send + 'static, Out: Send + 'static> ExpandCore<In, Out> {
         | SupervisionOutcome::DropAndPull => {},
         | SupervisionOutcome::ResetAndPull => self.restart_state(),
       }
+      release(error);
       return Self::pull_if_open(cx);
     }
     self.peeked = None;
@@ -254,6 +256,7 @@ impl<In: Send + 'static, Out: Send + 'static> ExpandCore<In, Out> {
       cx.fail_stage(error);
       return Ok(());
     }
+    release(error);
     self.restart_state();
     if cx.is_closed_in(IN) {
       cx.complete_stage();

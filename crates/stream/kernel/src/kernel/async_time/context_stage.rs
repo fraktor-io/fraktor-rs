@@ -23,6 +23,7 @@ use fraktor_stream_domain::supervision::SupervisionOutcome;
 
 use super::{protocol_failure, ContextOperator, ContextStep};
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -75,10 +76,13 @@ impl<Op: ContextOperator<I, T>, I: Send + 'static, T: Send + 'static> InOutHandl
     let operator = &mut self.operator;
     let step = match operator.push(element) {
       | Ok(step) => step,
-      | Err(error) if survives(operator, &self.decider, &error) => ContextStep::Skip,
       | Err(error) => {
-        cx.fail_stage(error);
-        return Ok(());
+        if !survives(operator, &self.decider, &error) {
+          cx.fail_stage(error);
+          return Ok(());
+        }
+        release(error);
+        ContextStep::Skip
       },
     };
     match step {

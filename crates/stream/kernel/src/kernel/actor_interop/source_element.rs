@@ -19,7 +19,7 @@ use core::any::Any;
 
 use fraktor_actor_kernel::kernel::message::Message;
 
-use crate::kernel::stage::SharedSourceMessage;
+use crate::kernel::{buffer::release, stage::SharedSourceMessage};
 
 /// Data the source can move into a downstream port.
 pub(crate) enum SourceElement<T> {
@@ -28,18 +28,20 @@ pub(crate) enum SourceElement<T> {
 }
 
 impl<T> SourceElement<T> {
-  pub(crate) fn erase_message(message: Message) -> Self {
+  fn erase_message(message: Message) -> Self {
     let element = message.try_into_erased_payload().unwrap_or_else(|shared| Box::new(SharedSourceMessage(shared)));
     Self::Erased(element)
   }
 }
 
-impl<T: Clone> SourceElement<&T> {
-  pub(crate) fn into_owned(self) -> SourceElement<T> {
-    match self {
-      | Self::Typed(value) => SourceElement::Typed(value.clone()),
-      | Self::Erased(value) => SourceElement::Erased(value),
-    }
+impl<T: Any + Clone> SourceElement<T> {
+  /// Takes the element out of `message`. A message that only gave a clone of it is released.
+  pub(crate) fn of_message(message: Message) -> Self {
+    let Some(element) = message.downcast_ref::<T>().cloned() else {
+      return Self::erase_message(message);
+    };
+    release(message);
+    Self::Typed(element)
   }
 }
 

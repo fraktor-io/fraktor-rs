@@ -25,6 +25,7 @@ use fraktor_stream_domain::{graph_ops::GraphWiringError, supervision::Supervisio
 use super::{Flow, RunnableGraph, Sink, Source};
 use crate::kernel::{
   attributes::Attributes,
+  buffer::release,
   error::StreamError,
   graph_ops::{GraphFlow, PortOps},
   io::IllegalArgumentError,
@@ -370,8 +371,14 @@ impl<In: Send + 'static> InHandler for RunSubstreamHandler<In> {
     if let Err(error) = StreamError::catching(|| graph.run(host.delegate())).and_then(|value| value) {
       let failure = match StreamError::catching(|| self.decider.resolve_outcome(&error)) {
         | Ok(SupervisionOutcome::FailStage) => Some(error),
-        | Ok(SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull) => None,
-        | Err(decider_panic) => Some(decider_panic),
+        | Ok(SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull) => {
+          release(error);
+          None
+        },
+        | Err(decider_panic) => {
+          release(error);
+          Some(decider_panic)
+        },
       };
       if let Some(failure) = failure {
         cx.fail_stage(failure);

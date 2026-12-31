@@ -18,10 +18,10 @@
 //! (`Flow.scala:2586-2593`).
 
 use alloc::boxed::Box;
-use core::{iter::Fuse, mem};
+use core::mem;
 
 use super::Expander;
-use crate::kernel::error::StreamError;
+use crate::kernel::{buffer::release, error::StreamError};
 
 type ExtrapolateIter<T> = Box<dyn Iterator<Item = Result<T, StreamError>> + Send>;
 pub(crate) type ExtrapolateFn<T> = Box<dyn FnMut(&T) -> Result<ExtrapolateIter<T>, StreamError> + Send>;
@@ -34,7 +34,8 @@ enum Extrapolation<T> {
   /// `u` was emitted; `extrapolator(u)` runs only when the next element is needed, like the
   /// by-name argument of Scala's `++`.
   Seeded(T),
-  Tail(Fuse<ExtrapolateIter<T>>),
+  /// It becomes `Empty` at its end, also if the iterator would go on there.
+  Tail(ExtrapolateIter<T>),
 }
 
 /// Emits each upstream element first, then its extrapolation.
@@ -51,7 +52,7 @@ impl<T> ExtrapolationExpander<T> {
 
 impl<T: Clone + Send> Expander<T, T> for ExtrapolationExpander<T> {
   fn expand(&mut self, elem: T) -> Result<(), StreamError> {
-    self.current = Extrapolation::Head(elem);
+    release(mem::replace(&mut self.current, Extrapolation::Head(elem)));
     Ok(())
   }
 
@@ -65,26 +66,29 @@ impl<T: Clone + Send> Expander<T, T> for ExtrapolationExpander<T> {
       },
       | Extrapolation::Seeded(seed) => {
         let extrapolator = &mut self.extrapolator;
-        match StreamError::catching(|| extrapolator(&seed)) {
+        let tail = StreamError::catching(|| extrapolator(&seed));
+        release(seed);
+        match tail {
           | Ok(Ok(tail)) => {
-            self.current = Extrapolation::Tail(tail.fuse());
+            self.current = Extrapolation::Tail(tail);
             self.next()
           },
           | Ok(Err(error)) | Err(error) => Some(Err(error)),
         }
       },
       | Extrapolation::Tail(mut tail) => {
-        let item = match StreamError::catching(|| tail.next()) {
-          | Ok(item) => item,
-          | Err(panic) => Some(Err(panic)),
-        };
-        self.current = Extrapolation::Tail(tail);
+        let item = StreamError::catching(|| tail.next()).unwrap_or_else(|panic| Some(Err(panic)));
+        if item.is_some() {
+          self.current = Extrapolation::Tail(tail);
+        } else {
+          release(tail);
+        }
         item
       },
     }
   }
 
   fn clear(&mut self) {
-    self.current = Extrapolation::Empty;
+    release(mem::replace(&mut self.current, Extrapolation::Empty));
   }
 }

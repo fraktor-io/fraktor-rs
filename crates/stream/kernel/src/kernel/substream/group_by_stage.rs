@@ -241,6 +241,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     let owner =
       self.active.get(&key).ok_or_else(|| StreamError::from_message("the substream of the held element timed out"))?;
     if owner.is_available() {
+      release(key);
       return owner.push(elem);
     }
     self.next_elem = Some((key, elem));
@@ -257,6 +258,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     };
     if let Some(outlet) = self.active.get(&key) {
       if outlet.is_available() {
+        release(key);
         return outlet.push(elem);
       }
       self.next_elem = Some((key, elem));
@@ -280,7 +282,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
       release(active);
       release(outlet);
     }
-    if !self.allow_recreation {
+    if !self.allow_recreation && !self.closed.contains(key) {
       self.closed.insert(key.clone());
     }
   }
@@ -299,6 +301,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
         self.try_complete_all(cx);
       }
     }
+    release(key);
   }
 }
 /// What the consumer of one substream asks for (`SubstreamSource`, `StreamOfStreams.scala:524-569`).
