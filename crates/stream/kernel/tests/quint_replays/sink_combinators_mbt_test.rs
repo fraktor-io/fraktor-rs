@@ -119,6 +119,13 @@ const MUTANTS: &[Mutant<'_>] = &[
     violates: ("cancelledSinksCancelImmediately", "init"),
     diverges: r#"combineEmptyCancelsImmediatelyTest step 0 Begin.upstream: expected {"tag":"Asked"}, got {"tag":"Cancelled"}"#,
   },
+  Mutant {
+    name: "BugSingleRoutedBypassesStrategy",
+    run: "combineSingleRoutedTest",
+    edits: &[("    op == CombineSingleRouted\n", "    false\n")],
+    violates: ("routedStrategySeesEveryElement", "give"),
+    diverges: "combineSingleRoutedTest step 1 Give.routed: expected 0, got 1",
+  },
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -175,6 +182,8 @@ enum Value {
 struct Seen {
   upstream: Upstream,
   value: Value,
+  /// Calls of the partitioner that the user gave to the fan-out strategy.
+  routed: i64,
 }
 
 enum Handle {
@@ -214,6 +223,7 @@ struct SinkBench {
   sender: PortUser,
   operator: Operator,
   handle: Handle,
+  routed: Arc<AtomicI64>,
   sender_end: Option<Upstream>,
 }
 
@@ -223,6 +233,7 @@ impl SinkBench {
     let stage = sender.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0));
     let source = Source::from_graph(GraphFragment::from_stage(stage));
     let mat = &system.materializer;
+    let routed = Arc::new(AtomicI64::new(0));
 
     let handle = match operator {
       | Operator::Count => Handle::Count(source.run_with(&Sink::count(), mat).expect("count runs")),
@@ -289,8 +300,13 @@ impl SinkBench {
         Handle::CombineCounts(source.run_with(&sink, mat).expect("combine bypass runs"))
       },
       | Operator::CombineSingleRouted => {
+        let calls = routed.clone();
         let sink = Sink::combine(vec![Sink::count()], |n| {
-          let fragment = GraphFragment::from_stage(Partition::new(n, |_| 0).expect("partition"));
+          let partitioner = move |_: &u32| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            0
+          };
+          let fragment = GraphFragment::from_stage(Partition::new(n, partitioner).expect("partition"));
           assert!(!fragment.is_type_preserving_fan_out(), "Partition must not be type-preserving");
           fragment
         });
@@ -326,7 +342,7 @@ impl SinkBench {
       },
     };
     system.rest();
-    Self { system, sender, operator, handle, sender_end: None }
+    Self { system, sender, operator, handle, routed, sender_end: None }
   }
 
   fn play(&mut self, step: &dyn StepView) {
@@ -414,7 +430,7 @@ impl SinkBench {
         | Some(_) => Value::Pending,
       },
     };
-    Seen { upstream, value }
+    Seen { upstream, value, routed: self.routed.load(Ordering::SeqCst) }
   }
 }
 
