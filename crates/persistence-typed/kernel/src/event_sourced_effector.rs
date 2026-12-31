@@ -19,10 +19,10 @@ use alloc::{
   vec,
   vec::Vec,
 };
-use core::{mem, num::NonZeroU64};
+use core::num::NonZeroU64;
 
 use fraktor_actor_kernel::kernel::{
-  actor::supervision::ActorError, drop_one_by_one::DropOneByOne, sync::Arc as KernelArc,
+  actor::supervision::ActorError, drop_one_by_one::DropOneByOne, sync::Arc as KernelArc, UserValue,
 };
 use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
@@ -34,7 +34,7 @@ use crate::{
   behavior::UserStash,
   internal::{
     apply_and_build_reprs, request_recovery_permit, BehaviorSetup, EffectorCell, EffectorHost, PersistContinuation,
-    PredicateState, SharedStash, UserValue,
+    PredicateState, SharedStash,
   },
   EffectorError, EventSourcedEffectorConfig, JournalFailureError,
 };
@@ -213,12 +213,12 @@ where
     snapshot_sees: PredicateState,
     on_persisted: PersistContinuation<E, M>,
   ) -> Result<Behavior<M>, ActorError> {
-    let mut events = DropOneByOne(events);
+    let events = DropOneByOne(events);
     let cell = self.cell.upgrade().ok_or(EffectorError::NotReady)?;
     cell.ensure_ready()?;
     if events.is_empty() {
       cell.settle_seq_nr();
-      return on_persisted(ctx, mem::take(&mut *events));
+      return on_persisted(ctx, events.into_inner());
     }
     let on_persisted = DropOneByOne(Some(on_persisted));
     let (state, new_seq_nr, should_snapshot, reprs) = apply_and_build_reprs(&cell, &events, snapshot_sees)?;

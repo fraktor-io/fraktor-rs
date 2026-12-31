@@ -18,7 +18,7 @@ use alloc::{
 };
 use core::num::NonZeroU64;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, UserValue};
 use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
@@ -29,11 +29,7 @@ use super::{
   internal::{begin_write, request_recovery_permit, PendingWrite, StateCell, StateHost},
   DurableStateStoreError, StateSourcedEffectorConfig,
 };
-use crate::{
-  behavior::UserStash,
-  internal::{SharedStash, UserValue},
-  EffectorError,
-};
+use crate::{behavior::UserStash, internal::SharedStash, EffectorError};
 
 /// Stores the state of an aggregate that runs Apache Pekko v2.0.0's durable state behaviors
 /// (`RequestingRecoveryPermit` -> `Recovering` -> `Running`).

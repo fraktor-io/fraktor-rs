@@ -20,14 +20,11 @@ use alloc::format;
 
 use fraktor_actor_kernel::kernel::{
   actor::supervision::{ActorError, FailureCause},
-  catch_unwind, ignore_unwind,
+  ignore_unwind, UserValue,
 };
 use fraktor_actor_port::PanicPayload;
 
-use crate::{
-  internal::{UserSlot, UserValue},
-  logging::{ActorLogger, LogLevel},
-};
+use crate::logging::{ActorLogger, LogLevel};
 
 #[cfg(test)]
 #[path = "user_drop_test.rs"]
@@ -44,17 +41,6 @@ impl UserDrop {
   /// Drops `value`, and hands the panic of its `Drop` to `lost`.
   pub(crate) fn release<V>(value: V, lost: &mut dyn FnMut(PanicPayload)) {
     UserValue::new(value).release(lost);
-  }
-
-  /// Drops the value in `slot`, and hands the panic of its `Drop` to `lost`.
-  ///
-  /// Every function that a user hands over has a type of its own, and one test crate has thousands
-  /// of them. So this is one function for all of them. A generic one gives the compiler a catcher,
-  /// its closures and their landing pads for each type.
-  pub(crate) fn empty(slot: &mut dyn UserSlot, lost: &mut dyn FnMut(PanicPayload)) {
-    if let Err(payload) = catch_unwind(|| slot.empty()) {
-      lost(payload);
-    }
   }
 
   /// Drops the payload of a panic that nobody hears of. It may panic as well.

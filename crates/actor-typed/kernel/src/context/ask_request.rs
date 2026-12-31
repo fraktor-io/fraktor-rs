@@ -27,15 +27,13 @@ use core::{
 use fraktor_actor_kernel::kernel::{
   message::Message,
   pattern::{ErrorMessage, StatusReply},
+  UserValue,
 };
 
 use crate::{
   actor_ref::ActorRef,
   context::SentAsk,
-  internal::{
-    adapter::carried::{CarriedMessage, ErasedCarriedMessage, LentMessage},
-    UserValue,
-  },
+  internal::adapter::carried::{CarriedMessage, ErasedCarriedMessage, LentMessage},
 };
 
 /// Takes a reply out of the message that the kernel delivered, or gives the message back.

@@ -19,7 +19,7 @@
 use alloc::{string::String, sync::Arc};
 use core::num::NonZeroU64;
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_actor_typed_kernel::{
   behavior::{BackoffSupervisorStrategy, Behavior, Behaviors},
   context::ActorContext,
@@ -31,7 +31,7 @@ use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
 use super::{effect_runner::run_effect, Effect, ReplyEffect};
 use crate::{
   behavior::UserStash,
-  internal::{NoOpSnapshotAdapter, UserValue},
+  internal::NoOpSnapshotAdapter,
   state::{StateEffectorSignal, StateSourcedEffector, StateSourcedEffectorConfig},
   SnapshotAdapter,
 };

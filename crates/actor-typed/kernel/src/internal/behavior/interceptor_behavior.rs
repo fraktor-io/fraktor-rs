@@ -26,7 +26,7 @@ use core::{
   fmt,
 };
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, UserValue};
 use fraktor_actor_port::PanicPayload;
 use fraktor_actor_typed_domain::behavior::InterceptorDecision;
 
@@ -41,7 +41,6 @@ use crate::{
     behavior::ErasedInterceptorBehavior,
     context::erased::ErasedContextView,
     supervision::SupervisorSignal,
-    UserValue,
   },
 };
 

@@ -33,6 +33,12 @@ impl Drop for Frail<'_> {
 }
 
 #[test]
+fn an_owner_reads_the_value() {
+  let double = UserValue::new(|value: u32| value * 2);
+  assert_eq!(double(21), 42);
+}
+
+#[test]
 fn values_side_by_side_go_one_by_one() {
   let dropped = RefCell::default();
   let pair = (UserValue::new(Frail(1, &dropped)), UserValue::new(Frail(2, &dropped)));

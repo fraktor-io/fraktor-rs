@@ -28,10 +28,6 @@ pub mod routing;
 pub mod supervision;
 pub mod timer;
 mod user_drop;
-mod user_slot;
-mod user_value;
 
 pub(crate) use misc_message_serializer::MiscMessageSerializer;
 pub(crate) use user_drop::UserDrop;
-pub(crate) use user_slot::UserSlot;
-pub(crate) use user_value::UserValue;

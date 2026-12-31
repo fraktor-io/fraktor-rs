@@ -12,7 +12,7 @@
 use alloc::{string::String, sync::Arc, vec::Vec};
 use core::num::NonZeroU64;
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy;
 use fraktor_persistence_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::PersistencePluginId;
@@ -20,11 +20,7 @@ use fraktor_persistence_typed_domain::{
   effector::TypedStashOverflowStrategy, event_sourcing::RetentionCriteria, identity::PersistenceId,
 };
 
-use crate::{
-  internal::{NoOpSnapshotAdapter, UserValue},
-  signal::EffectorSignal,
-  EventAdapter, PersistenceConfig, SnapshotAdapter,
-};
+use crate::{internal::NoOpSnapshotAdapter, signal::EffectorSignal, EventAdapter, PersistenceConfig, SnapshotAdapter};
 
 type InitialState<S> = Arc<dyn Fn() -> S + Send + Sync>;
 type ApplyEvent<S, E> = Arc<dyn Fn(S, &E, u64) -> S + Send + Sync>;

@@ -19,14 +19,13 @@
 use alloc::sync::Arc;
 use core::marker::PhantomData;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, UserValue};
 use fraktor_actor_port::PanicPayload;
 
 use super::{ErasedStatefulBehavior, ExclusiveBorrowCell, OwnedBehaviorState};
 use crate::{
   behavior::{Behavior, ExtensibleBehavior, Signal},
   context::ActorContext,
-  internal::UserValue,
 };
 
 /// The callbacks live alongside the one instance they both operate on.

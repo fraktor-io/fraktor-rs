@@ -19,14 +19,14 @@
 use alloc::{boxed::Box, format, sync::Arc};
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, UserValue};
 use fraktor_actor_port::PanicPayload;
 
 use super::composed_stopping_error::ComposedStoppingError;
 use crate::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
   context::ActorContext,
-  internal::{behavior::ErasedReceiveBehavior, UserValue},
+  internal::behavior::ErasedReceiveBehavior,
 };
 
 type PostStopCallback = Arc<dyn Fn() + Send + Sync>;

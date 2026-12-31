@@ -18,9 +18,8 @@
 
 use alloc::boxed::Box;
 
+use fraktor_actor_kernel::kernel::UserValue;
 use spin::Mutex;
-
-use crate::internal::UserValue;
 
 /// A closure that makes the message of the actor, run at most once.
 type Adapt<T> = Box<dyn FnOnce() -> T + Send>;

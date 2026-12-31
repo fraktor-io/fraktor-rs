@@ -468,6 +468,7 @@ pub const fn fraktor_actor_domain::supervision::SupervisionPolicy::default_direc
 pub const fn fraktor_actor_domain::timing::MaxIncrement::between_updates(interval: i64) -> Self	scheduled-clock-rules
 pub const fn fraktor_actor_domain::timing::MaxIncrement::is_reached(self, time: i64, updated_time: i64) -> bool	scheduled-clock-rules
 pub const fn fraktor_actor_domain::timing::time_after_update(current: i64, now: i64) -> i64	scheduled-clock-rules
+pub const fn fraktor_actor_kernel::kernel::UserValue::new(value: V) -> Self	leftover-drops
 pub const fn fraktor_actor_kernel::kernel::actor::ActorContext::props(&self) -> &Props	persistence-classic-eventsourced
 pub const fn fraktor_actor_kernel::kernel::actor::Identify::from_message(message_id: Message) -> Self	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::actor::Props::actor_kind(&self) -> ActorKind	actor-adapter-supervision
@@ -4001,6 +4002,8 @@ pub fn fraktor_actor_domain::supervision::RetryLimit::new(maximum: u32) -> Self	
 pub fn fraktor_actor_domain::supervision::RetryLimit::permits(self, requests: u32) -> bool	gap-actor-domain
 pub fn fraktor_actor_domain::supervision::RetryLimit::unlimited() -> Self	gap-actor-domain
 pub fn fraktor_actor_domain::version::ManifestMismatch::check(dependencies: &[K], versions: &[(K, V)]) -> Option<Self>	manifest-info
+pub fn fraktor_actor_kernel::kernel::UserValue::into_inner(mut self) -> V	leftover-drops
+pub fn fraktor_actor_kernel::kernel::UserValue::release(mut self, lost: &mut dyn FnMut(PanicPayload))	leftover-drops
 pub fn fraktor_actor_kernel::kernel::actor::Actor::enter_delivery(&mut self, _context: &mut ActorContext<'_>, _message: &Message, _token: DeliveryToken) -> Result<(), ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::initialize_before_install(&mut self, _context: &mut ActorContext<'_>, _token: BeforeInstallToken) -> Result<(), ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::leave_delivery(&mut self, _token: DeliveryToken)	gap-actor-executor
@@ -5195,6 +5198,7 @@ pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::UnboundedQueue::ne
 pub fn fraktor_actor_kernel::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory::name(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory::with_name(&self, name: &str) -> Self	thread-names
 pub fn fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne::clear(&mut self)	leftover-drops
+pub fn fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne::into_inner(mut self) -> C	leftover-drops
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::name(&self) -> &str	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::new<F>(system: WeakActorSystem, event_stream: EventStream, name: &str, debug: bool, classify: F) -> Self where F: Fn(&E) -> ActorRef + 'static	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::publish(&mut self, event: &E)	gap-actor-event
@@ -13999,6 +14003,7 @@ pub struct fraktor_actor_domain::supervision::StrategySelectionInput	supervision
 pub struct fraktor_actor_domain::timing::MaxIncrement	scheduled-clock-rules
 pub struct fraktor_actor_domain::version::ManifestMismatch<K, V>	manifest-info
 pub struct fraktor_actor_kernel::kernel::Done	remote-throwable
+pub struct fraktor_actor_kernel::kernel::UserValue<V>	leftover-drops
 pub struct fraktor_actor_kernel::kernel::actor::ActorContext<'a>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ActorIdentity	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Dropped	gap-actor-executor

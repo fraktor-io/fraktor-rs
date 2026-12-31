@@ -29,9 +29,10 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, TaskExe
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
 use fraktor_actor_kernel::kernel::sync::Arc;
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_actor_port::{execution_host, PanicPayload};
 
-use crate::{context::PipedFailure, internal::UserValue};
+use crate::context::PipedFailure;
 
 #[cfg(test)]
 #[path = "pipe_to_self_request_test.rs"]

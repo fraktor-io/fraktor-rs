@@ -19,18 +19,15 @@
 use alloc::{collections::BTreeMap, string::String, sync::Arc};
 use core::fmt;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, UserValue};
 
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, BehaviorInterceptor, PartialReceive, Signal, Supervise},
   context::ActorContext,
-  internal::{
-    behavior::{
-      InterceptorBehavior, LogMessagesInterceptor, MonitorInterceptor, ReceiveBehavior, StatefulBehavior,
-      WithMdcBehaviorInterceptor,
-    },
-    UserValue,
+  internal::behavior::{
+    InterceptorBehavior, LogMessagesInterceptor, MonitorInterceptor, ReceiveBehavior, StatefulBehavior,
+    WithMdcBehaviorInterceptor,
   },
   logging::LogOptions,
   stash::StashBuffer,

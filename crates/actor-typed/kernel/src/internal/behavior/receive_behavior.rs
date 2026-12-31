@@ -19,13 +19,13 @@
 use alloc::{boxed::Box, sync::Arc};
 use core::{any::Any, marker::PhantomData};
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, UserValue};
 use fraktor_actor_port::PanicPayload;
 
 use crate::{
   behavior::{Behavior, ExtensibleBehavior, PartialReceive, Signal},
   context::ActorContext,
-  internal::{adapter::actor::TypeMismatchMessage, behavior::ErasedReceiveBehavior, UserValue},
+  internal::{adapter::actor::TypeMismatchMessage, behavior::ErasedReceiveBehavior},
 };
 
 /// A behavior that hands each message to a function, and each signal to
