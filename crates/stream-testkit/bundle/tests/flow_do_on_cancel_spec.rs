@@ -28,7 +28,10 @@ use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{sink::OnCompleteSink, DoOnCancelStage, FlowStage, MapStage},
+  operators::{
+    sink::{ForeachSink, SinkCompletion},
+    DoOnCancelStage, FlowStage, MapStage,
+  },
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
 };
@@ -49,20 +52,13 @@ macro_rules! test_error {
   };
 }
 
-type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
-
-/// `Sink.ignore` with its materialized `Future[Done]` observed as an outcome slot.
-fn ignore_sink<T: Send + 'static>() -> (OnCompleteSink<T>, Outcome) {
-  let outcome: Outcome = Arc::new(Mutex::new(None));
-  let slot = outcome.clone();
-  let sink = OnCompleteSink::<T>::new(move |result| {
-    *slot.lock().unwrap() = Some(result.map_err(|e| e.to_string()));
-  });
-  (sink, outcome)
+/// `Sink.ignore`, which materializes the end of the stream.
+fn ignore_sink<T: Send + 'static>() -> ForeachSink<T> {
+  ForeachSink::new(drop)
 }
 
-fn outcome_of(outcome: &Outcome) -> Option<Result<(), String>> {
-  outcome.lock().unwrap().clone()
+fn outcome_of(outcome: &SinkCompletion) -> Option<Result<(), String>> {
+  outcome.value().map(|end| end.map_err(|e| e.to_string()))
 }
 
 type Calls = Arc<Mutex<Vec<(Option<String>, bool)>>>;
@@ -133,8 +129,8 @@ fn be_invoked_once_on_normal_cancellation() {
 #[test]
 fn be_invoked_once_on_stream_completed() {
   let calls: Calls = Arc::new(Mutex::new(Vec::new()));
-  let (sink, outcome) = ignore_sink::<i32>();
-  let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
+  let sink = ignore_sink::<i32>();
+  let (_probe, outcome) = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     (1..=10).map(Ok).collect(),
     vec![do_on_cancel(&calls), Arc::new(TakeOne)],
     &sink,
@@ -148,8 +144,8 @@ fn be_invoked_once_on_stream_completed() {
 #[test]
 fn not_be_invoked_on_empty_source() {
   let calls: Calls = Arc::new(Mutex::new(Vec::new()));
-  let (sink, outcome) = ignore_sink::<i32>();
-  let _probe =
+  let sink = ignore_sink::<i32>();
+  let (_probe, outcome) =
     LinearStreamProbe::<i32, i32>::scripted_to_sink(Vec::new(), vec![do_on_cancel(&calls)], &sink, &Attributes::none());
   assert_eq!(outcome_of(&outcome), Some(Ok(())));
   assert_eq!(normal_calls(&calls), 0);
@@ -169,9 +165,9 @@ fn be_invoked_once_on_downstream_cancellation_with_no_more_elements_needed() {
 #[test]
 fn be_invoked_once_on_downstream_cancellation_on_failure() {
   let calls: Calls = Arc::new(Mutex::new(Vec::new()));
-  let (sink, outcome) = ignore_sink::<i32>();
+  let sink = ignore_sink::<i32>();
   let boom = MapStage::try_new(|x: i32| if x == 5 { Err(TestError("Boom!")) } else { Ok(x) });
-  let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
+  let (_probe, outcome) = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     (1..=10).map(Ok).collect(),
     vec![do_on_cancel(&calls), Arc::new(boom)],
     &sink,

@@ -23,7 +23,7 @@ use std::{
   fmt,
   sync::{
     atomic::{AtomicI32, Ordering},
-    Arc, Mutex,
+    Arc,
   },
 };
 
@@ -31,7 +31,10 @@ use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{sink::OnCompleteSink, DoOnFirstStage, FlowStage},
+  operators::{
+    sink::{ForeachSink, SinkCompletion},
+    DoOnFirstStage, FlowStage,
+  },
   supervision::SupervisionDecider,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
@@ -51,20 +54,13 @@ macro_rules! test_error {
   };
 }
 
-type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
-
-/// `Sink.ignore` with its materialized `Future[Done]` observed as an outcome slot.
-fn ignore_sink<T: Send + 'static>() -> (OnCompleteSink<T>, Outcome) {
-  let outcome: Outcome = Arc::new(Mutex::new(None));
-  let slot = outcome.clone();
-  let sink = OnCompleteSink::<T>::new(move |result| {
-    *slot.lock().unwrap() = Some(result.map_err(|e| e.to_string()));
-  });
-  (sink, outcome)
+/// `Sink.ignore`, which materializes the end of the stream.
+fn ignore_sink<T: Send + 'static>() -> ForeachSink<T> {
+  ForeachSink::new(drop)
 }
 
-fn outcome_of(outcome: &Outcome) -> Option<Result<(), String>> {
-  outcome.lock().unwrap().clone()
+fn outcome_of(outcome: &SinkCompletion) -> Option<Result<(), String>> {
+  outcome.value().map(|end| end.map_err(|e| e.to_string()))
 }
 
 fn supervised(stage: DoOnFirstStage<i32>, decider: SupervisionDecider) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>> {
@@ -79,11 +75,11 @@ fn run_seq(n: i32, operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>) -> Result<
 fn can_only_invoke_on_first() {
   let invoked = Arc::new(AtomicI32::new(0));
   let counter = invoked.clone();
-  let (sink, outcome) = ignore_sink::<i32>();
+  let sink = ignore_sink::<i32>();
   let stage = DoOnFirstStage::new(move |x: &i32| {
     counter.fetch_add(*x, Ordering::SeqCst);
   });
-  let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
+  let (_probe, outcome) = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     (1..=10).map(Ok).collect(),
     vec![Arc::new(stage) as Arc<dyn FlowStage<Mat = NotUsed>>],
     &sink,
@@ -97,11 +93,11 @@ fn can_only_invoke_on_first() {
 fn will_not_invoke_on_empty_stream() {
   let invoked = Arc::new(AtomicI32::new(0));
   let counter = invoked.clone();
-  let (sink, outcome) = ignore_sink::<i32>();
+  let sink = ignore_sink::<i32>();
   let stage = DoOnFirstStage::new(move |x: &i32| {
     counter.fetch_add(*x, Ordering::SeqCst);
   });
-  let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
+  let (_probe, outcome) = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     Vec::new(),
     vec![Arc::new(stage) as Arc<dyn FlowStage<Mat = NotUsed>>],
     &sink,

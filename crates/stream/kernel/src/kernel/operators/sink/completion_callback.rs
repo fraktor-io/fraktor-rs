@@ -14,60 +14,28 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! One-shot completion callback shared by a sink's handler and its `postStop` hook.
-
-use alloc::boxed::Box;
-
-use fraktor_actor_kernel::kernel::sync::LendCell;
+//! The materialized completion that a sink's handler and its `postStop` hook share.
 
 use super::SinkCompletion;
-use crate::kernel::{
-  error::{AbruptStageTerminationError, StreamError},
-  sync::Arc,
-};
+use crate::kernel::error::{AbruptStageTerminationError, StreamError};
 
-type CompletionFn = Box<dyn FnOnce(Result<(), StreamError>) + Send>;
-
-/// Who receives the terminal signal.
+/// Delivers the first terminal signal to a [`SinkCompletion`], which keeps it.
 #[derive(Clone)]
-enum CompletionCallbackKind {
-  /// A materialized completion, which keeps the first outcome itself.
-  Sink(SinkCompletion),
-  /// A user callback, which the first terminal signal takes out.
-  Once(Arc<LendCell<CompletionFn>>),
-}
-
-/// Delivers the first terminal signal to a callback exactly once (`Sink.onComplete`).
-#[derive(Clone)]
-pub(crate) struct CompletionCallback(CompletionCallbackKind);
+pub(crate) struct CompletionCallback(SinkCompletion);
 
 impl CompletionCallback {
-  pub(crate) fn new(callback: impl FnOnce(Result<(), StreamError>) + Send + 'static) -> Self {
-    let boxed: CompletionFn = Box::new(callback);
-    Self(CompletionCallbackKind::Once(Arc::new(LendCell::new(boxed))))
-  }
-
   /// Delivers the terminal signal to `completion`.
   pub(crate) const fn from_sink(completion: SinkCompletion) -> Self {
-    Self(CompletionCallbackKind::Sink(completion))
+    Self(completion)
   }
 
-  /// Invokes the callback with `outcome` unless an earlier terminal signal already did.
+  /// Completes with `outcome` unless an earlier terminal signal already did.
   pub(crate) fn complete(&self, outcome: Result<(), StreamError>) {
-    match &self.0 {
-      | CompletionCallbackKind::Sink(completion) => completion.complete(outcome),
-      | CompletionCallbackKind::Once(slot) => {
-        if let Some(callback) = slot.take() {
-          if StreamError::catching(|| callback(outcome)).is_err() {
-            // The callback runs after the stream finished; its failure has nowhere to go.
-          }
-        }
-      },
-    }
+    self.0.complete(outcome);
   }
 
   /// Reports abrupt stage termination when the stage stopped before any terminal signal
-  /// (`GraphStages.scala:467`, `Sink.scala:583`).
+  /// (`GraphStages.scala:467`).
   pub(crate) fn abort(&self, stage: &str) {
     self.complete(Err(StreamError::from_error(AbruptStageTerminationError::new(stage))));
   }

@@ -14,51 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reusable `Sink.onComplete` (`Sink.scala:560-592`, `FlowOnCompleteSpec`).
+//! The stage logic that `Sink.ignore` and `Sink.foreach` share (`GraphStages.scala:442-476`).
 
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
-use core::marker::PhantomData;
 
 use fraktor_stream_domain::supervision::SupervisionOutcome;
 
 use super::completion_callback::CompletionCallback;
-use crate::kernel::operators::SinkStage;
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::InletId,
-  stage::{CreateContext, InHandler, StageContext, StageLogic},
+  stage::{InHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::Arc,
-  traversal::NotUsed,
 };
-
-type OnCompleteFn = Arc<dyn Fn(Result<(), StreamError>) + Send + Sync>;
-
-/// Consumes every element and calls a shared callback once per materialization with the stream's
-/// terminal signal.
-///
-/// An abrupt stop (for example materializer shutdown) reports an
-/// [`AbruptStageTerminationError`](crate::kernel::error::AbruptStageTerminationError).
-pub struct OnCompleteSink<T> {
-  callback: OnCompleteFn,
-  _element: PhantomData<fn(T)>,
-}
-
-impl<T> Clone for OnCompleteSink<T> {
-  fn clone(&self) -> Self {
-    Self { callback: self.callback.clone(), _element: PhantomData }
-  }
-}
-
-impl<T: Send + 'static> OnCompleteSink<T> {
-  /// Creates a reusable `Sink.onComplete(callback)`.
-  #[must_use]
-  pub fn new(callback: impl Fn(Result<(), StreamError>) + Send + Sync + 'static) -> Self {
-    let callback: OnCompleteFn = Arc::from(Box::new(callback) as Box<dyn Fn(Result<(), StreamError>) + Send + Sync>);
-    Self { callback, _element: PhantomData }
-  }
-}
 
 struct DrainingInHandler<T> {
   callback: CompletionCallback,
@@ -123,18 +93,4 @@ pub(crate) fn draining_logic<T: Send + 'static>(
   logic.set_post_stop(move || on_stop.abort(&stage));
   logic.set_in_handler(0, Box::new(DrainingInHandler { callback, on_element, decider }));
   logic
-}
-
-impl<T: Send + 'static> SinkStage for OnCompleteSink<T> {
-  type Mat = NotUsed;
-
-  fn create_logic_and_materialized_value(
-    &self,
-    in_conn: usize,
-    cx: &CreateContext<'_>,
-  ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let cb = self.callback.clone();
-    let per_run = CompletionCallback::new(move |outcome| cb(outcome));
-    Ok((draining_logic::<T>(in_conn, "onCompleteSink", cx.inherited(), per_run, None), NotUsed))
-  }
 }

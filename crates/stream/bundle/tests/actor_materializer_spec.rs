@@ -45,14 +45,14 @@ use fraktor_stream_kernel::kernel::{
   error::{AbruptStageTerminationError, AbruptTerminationError, MaterializerError, StreamError},
   graph_ops::{junction::Concat, GraphFragment},
   materializer::{StreamMaterializer, SystemMaterializerId},
-  operators::{basic_sources_sinks::MaybeSource, sink::OnCompleteSink, MapStage},
+  operators::{basic_sources_sinks::MaybeSource, MapStage},
   stage::StageLogic,
   stage_actor::{StreamSupervisor, StreamSupervisorCommand, StreamSupervisorReply},
   traversal::{MatValue, Traversal, TraversalBuilder},
 };
 use fraktor_stream_testkit::testkit::{SubscriberEvent, TestSink};
 
-use crate::support::{started_system, started_system_with_dispatchers, SinkOf, SourceOf, TestTime};
+use crate::support::{started_system, started_system_with_dispatchers, SourceOf, TestTime};
 
 const STREAM_DISPATCHER: &str = "pekko.test.stream-dispatcher";
 
@@ -257,10 +257,9 @@ impl Actor for ActorWithMaterializer {
       .map_err(ActorError::custom)?;
     let (elements, done) = (self.0.clone(), self.0.clone());
     let tell = MapStage::new(move |element| elements.send(Signal::Element(element)).expect("the test listens"));
-    let on_complete = OnCompleteSink::<()>::new(move |signal| {
+    let sink = Sink::on_complete(move |signal| {
       done.send(Signal::Done(signal)).expect("the test listens");
     });
-    let sink = Sink::from_graph(GraphFragment::from_stage(SinkOf::<_, ()>::new(on_complete)));
     Self::hello_then_nothing().via_stage(tell).run_with(&sink, &mat).map(drop).map_err(ActorError::custom)
   }
 

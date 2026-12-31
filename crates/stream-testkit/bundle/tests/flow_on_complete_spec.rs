@@ -20,118 +20,159 @@ extern crate fraktor_actor;
 
 use std::{
   error::Error,
-  fmt, mem,
-  sync::{Arc, Mutex},
+  fmt,
+  sync::{
+    mpsc::{channel, Receiver, RecvTimeoutError, Sender},
+    Arc,
+  },
+  time::Duration,
 };
 
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  error::StreamError,
-  operators::{
-    sink::{ForeachSink, OnCompleteSink},
-    FlowStage, MapStage,
-  },
-  traversal::NotUsed,
+  dsl::{Flow, Sink, Source},
+  error::{AbruptTerminationError, StreamError},
 };
-use fraktor_stream_testkit::testkit::LinearStreamProbe;
+use fraktor_stream_testkit::testkit::TestPublisher;
 
-macro_rules! test_error {
-  ($name:ident) => {
-    #[derive(Debug)]
-    struct $name(&'static str);
+use super::{stage_blueprint::await_some, stream_system::StreamSystem, stream_test_kit_spec::dilated};
 
-    impl fmt::Display for $name {
-      fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0)
-      }
+#[derive(Debug)]
+struct RuntimeError(&'static str);
+
+impl fmt::Display for RuntimeError {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for RuntimeError {}
+
+#[derive(Debug)]
+enum TestMessage {
+  Text(String),
+  End(Result<(), StreamError>),
+}
+
+/// `onCompleteProbe`.
+struct TestProbe {
+  sender: Sender<TestMessage>,
+  messages: Receiver<TestMessage>,
+}
+
+impl TestProbe {
+  fn new() -> Self {
+    let (sender, messages) = channel();
+    Self { sender, messages }
+  }
+
+  /// `onCompleteProbe.ref ! message`.
+  fn tell(&self) -> impl Fn(TestMessage) + Send + Sync + 'static {
+    let sender = self.sender.clone();
+    move |message| sender.send(message).expect("the probe lives")
+  }
+
+  /// `Source.fromPublisher(p).to(Sink.onComplete[Int](onCompleteProbe.ref ! _)).run()(mat)`.
+  fn run_on_complete(&self, mat: &StreamSystem) -> Arc<TestPublisher<i32>> {
+    let p = TestPublisher::<i32>::manual_probe();
+    let tell = self.tell();
+    let sink = Sink::on_complete(move |end| tell(TestMessage::End(end)));
+    Source::from_publisher(p.clone()).to(sink).run(mat).expect("the stream runs");
+    p.expect_subscription();
+    p.expect_request();
+    p
+  }
+
+  fn expect_message(&self) -> TestMessage {
+    self.messages.recv_timeout(dilated(Duration::from_secs(3))).expect("a message")
+  }
+
+  fn expect_text(&self, expected: &str) {
+    let message = self.expect_message();
+    assert!(matches!(&message, TestMessage::Text(text) if text == expected), "{message:?}");
+  }
+
+  fn expect_success(&self) {
+    let message = self.expect_message();
+    assert!(matches!(message, TestMessage::End(Ok(()))), "{message:?}");
+  }
+
+  fn expect_failure(&self) -> StreamError {
+    match self.expect_message() {
+      | TestMessage::End(Err(error)) => error,
+      | other => panic!("expected a failure, got {other:?}"),
     }
+  }
 
-    impl Error for $name {}
-  };
+  /// `expectNoMessage(100.millis)`.
+  fn expect_no_message(&self) {
+    let message = self.messages.recv_timeout(dilated(Duration::from_millis(100)));
+    assert!(matches!(message, Err(RecvTimeoutError::Timeout)), "{message:?}");
+  }
 }
 
-type Messages = Arc<Mutex<Vec<String>>>;
-
-fn on_complete_sink(messages: &Messages) -> OnCompleteSink<i32> {
-  let messages = messages.clone();
-  OnCompleteSink::<i32>::new(move |result| {
-    messages.lock().unwrap().push(format!("{:?}", result.map_err(|e| e.to_string())));
-  })
-}
-
-fn taken(messages: &Messages) -> Vec<String> {
-  mem::take(&mut *messages.lock().unwrap())
-}
-
+/// `FlowOnCompleteSpec.scala:33-43`.
 #[test]
 fn invoke_callback_on_normal_completion() {
-  let messages: Messages = Arc::new(Mutex::new(Vec::new()));
-  let sink = on_complete_sink(&messages);
-  let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
-  probe.expect_request();
-  probe.send_next(42);
-  assert!(taken(&messages).is_empty());
-  probe.send_complete();
-  assert_eq!(taken(&messages), vec![String::from("Ok(())")]);
+  let (mat, probe) = (StreamSystem::start(), TestProbe::new());
+  let p = probe.run_on_complete(&mat);
+  p.send_next(42);
+  probe.expect_no_message();
+  p.send_complete();
+  probe.expect_success();
 }
 
+/// `FlowOnCompleteSpec.scala:45-55`.
 #[test]
 fn yield_the_first_error() {
-  let messages: Messages = Arc::new(Mutex::new(Vec::new()));
-  let sink = on_complete_sink(&messages);
-  let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
-  probe.expect_request();
-  probe.send_error(StreamError::from_error(TestError("ex")));
-  assert_eq!(taken(&messages), vec![String::from("Err(\"ex\")")]);
-  probe.shutdown();
-  assert!(taken(&messages).is_empty(), "only the first terminal signal is reported");
+  let (mat, probe) = (StreamSystem::start(), TestProbe::new());
+  let p = probe.run_on_complete(&mat);
+  let ex = StreamError::from_error(RuntimeError("ex"));
+  p.send_error(ex.clone());
+  let error = probe.expect_failure();
+  assert!(error.same_instance(&ex), "unexpected error: {error}");
+  probe.expect_no_message();
 }
 
+/// `FlowOnCompleteSpec.scala:57-66`.
 #[test]
 fn invoke_callback_for_an_empty_stream() {
-  let messages: Messages = Arc::new(Mutex::new(Vec::new()));
-  let sink = on_complete_sink(&messages);
-  let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
-  probe.expect_request();
-  probe.send_complete();
-  assert_eq!(taken(&messages), vec![String::from("Ok(())")]);
-  probe.shutdown();
-  assert!(taken(&messages).is_empty());
+  let (mat, probe) = (StreamSystem::start(), TestProbe::new());
+  let p = probe.run_on_complete(&mat);
+  p.send_complete();
+  probe.expect_success();
+  probe.expect_no_message();
 }
 
+/// `FlowOnCompleteSpec.scala:68-90`.
 #[test]
 fn invoke_callback_after_transform_and_foreach_steps() {
-  let messages: Messages = Arc::new(Mutex::new(Vec::new()));
-  let (map_log, foreach_log) = (messages.clone(), messages.clone());
-  let map = MapStage::new(move |x: i32| {
-    map_log.lock().unwrap().push(format!("map-{x}"));
+  let (mat, probe) = (StreamSystem::start(), TestProbe::new());
+  let p = TestPublisher::<i32>::manual_probe();
+  let (map, foreach) = (probe.tell(), probe.tell());
+  let mapped = Source::from_publisher(p.clone()).via(Flow::from_function(move |x| {
+    map(TestMessage::Text(format!("map-{x}")));
     x
-  });
-  let foreach = ForeachSink::new(move |x: i32| foreach_log.lock().unwrap().push(format!("foreach-{x}")));
-  let (mut probe, completion) = LinearStreamProbe::<i32, i32>::manual_to_sink(
-    vec![Arc::new(map) as Arc<dyn FlowStage<Mat = NotUsed>>],
-    &foreach,
-    &Attributes::none(),
-  );
-  probe.expect_request();
-  assert!(completion.value().is_none(), "completion must not fire before upstream completes");
-  probe.send_next(42);
-  assert!(completion.value().is_none(), "completion must not fire before send_complete");
-  probe.send_complete();
-  assert_eq!(completion.value().map(|r| r.map_err(|e| e.to_string())), Some(Ok(())));
-  assert_eq!(taken(&messages), vec![String::from("map-42"), String::from("foreach-42")]);
+  }));
+  let sink = Sink::foreach(move |x| foreach(TestMessage::Text(format!("foreach-{x}"))));
+  let future = mapped.run_with(&sink, &mat).expect("the stream runs");
+  p.expect_subscription();
+  p.expect_request();
+  p.send_next(42);
+  p.send_complete();
+  probe.tell()(TestMessage::End(await_some("the end of the stream", || future.value())));
+  probe.expect_text("map-42");
+  probe.expect_text("foreach-42");
+  probe.expect_success();
 }
 
+/// `FlowOnCompleteSpec.scala:92-103`.
 #[test]
 fn yield_error_on_abrupt_termination() {
-  let messages: Messages = Arc::new(Mutex::new(Vec::new()));
-  let sink = on_complete_sink(&messages);
-  let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
-  probe.expect_request();
-  probe.shutdown();
-  let reported = taken(&messages);
-  assert_eq!(reported.len(), 1);
-  assert!(reported[0].starts_with("Err("), "abrupt termination reports a failure: {reported:?}");
+  let (mat, probe) = (StreamSystem::start(), TestProbe::new());
+  let _p = probe.run_on_complete(&mat);
+  mat.shutdown();
+  let error = probe.expect_failure();
+  // The input boundary fails first (`ActorGraphInterpreter.scala:887-906`), so the stage gets its error.
+  assert!(error.downcast_ref::<AbruptTerminationError>().is_some(), "unexpected error: {error}");
+  probe.expect_no_message();
 }
-
-test_error!(TestError);

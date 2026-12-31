@@ -37,7 +37,7 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   flow_control::{KillSwitch, KillSwitches, SharedKillSwitch, UniqueKillSwitch},
   graph_ops::{junction::Merge, BidiFlow, GraphDsl, GraphStage, StageRef, TypedFlow},
-  operators::{recover::RecoverStage, sink::OnCompleteSink, FlowStage},
+  operators::{recover::RecoverStage, sink::ForeachSink, FlowStage},
   shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
@@ -97,9 +97,6 @@ fn single_probe() -> (LinearStreamProbe<i32, i32>, UniqueKillSwitch) {
 fn shared_flow<T: Send + 'static>(switch: &SharedKillSwitch) -> Arc<dyn FlowStage<Mat = NotUsed>> {
   Arc::new(DiscardMat(switch.flow::<T>()))
 }
-
-/// `Sink.ignore` with its materialized `Future[Done]` observed as an outcome slot.
-type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 
 // --- A UniqueKillSwitch must ---
 
@@ -335,18 +332,14 @@ fn shared_kill_switch_must_provide_flows_that_materialize_to_its_owner_kill_swit
 #[test]
 fn a_cloned_shared_kill_switch_stops_its_flow() {
   let switch = KillSwitches::shared("switch");
-  let outcome: Outcome = Arc::new(Mutex::new(None));
-  let slot = outcome.clone();
-  let sink = OnCompleteSink::<i32>::new(move |result| {
-    *slot.lock().unwrap() = Some(result.map_err(|error| error.to_string()));
-  });
   let flow = shared_flow::<i32>(&switch);
   let shutdown_switch = switch.clone();
-  let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(vec![flow], &sink, &Attributes::none());
+  let (mut probe, outcome) =
+    LinearStreamProbe::<i32, i32>::manual_to_sink(vec![flow], &ForeachSink::new(drop::<i32>), &Attributes::none());
 
   shutdown_switch.shutdown();
   probe.run_async_inputs();
-  assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+  assert!(matches!(outcome.value(), Some(Ok(()))));
 }
 
 #[test]

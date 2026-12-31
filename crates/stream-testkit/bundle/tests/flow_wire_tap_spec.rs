@@ -28,7 +28,10 @@ use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{sink::OnCompleteSink, FlowStage, WireTapStage},
+  operators::{
+    sink::{ForeachSink, SinkCompletion},
+    FlowStage, WireTapStage,
+  },
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
@@ -47,29 +50,22 @@ macro_rules! test_error {
   };
 }
 
-type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
-
-/// `Sink.ignore` with its materialized `Future[Done]` observed as an outcome slot.
-fn ignore_sink<T: Send + 'static>() -> (OnCompleteSink<T>, Outcome) {
-  let outcome: Outcome = Arc::new(Mutex::new(None));
-  let slot = outcome.clone();
-  let sink = OnCompleteSink::<T>::new(move |result| {
-    *slot.lock().unwrap() = Some(result.map_err(|e| e.to_string()));
-  });
-  (sink, outcome)
+/// `Sink.ignore`, which materializes the end of the stream.
+fn ignore_sink<T: Send + 'static>() -> ForeachSink<T> {
+  ForeachSink::new(drop)
 }
 
-fn outcome_of(outcome: &Outcome) -> Option<Result<(), String>> {
-  outcome.lock().unwrap().clone()
+fn outcome_of(outcome: &SinkCompletion) -> Option<Result<(), String>> {
+  outcome.value().map(|end| end.map_err(|e| e.to_string()))
 }
 
 #[test]
 fn call_the_procedure_for_each_element() {
   let seen = Arc::new(Mutex::new(Vec::new()));
   let tap_seen = seen.clone();
-  let (sink, outcome) = ignore_sink::<i32>();
+  let sink = ignore_sink::<i32>();
   let tap = WireTapStage::new(move |x: &i32| tap_seen.lock().unwrap().push(*x));
-  let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
+  let (_probe, outcome) = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     (1..=100).map(Ok).collect(),
     vec![Arc::new(tap) as Arc<dyn FlowStage<Mat = NotUsed>>],
     &sink,
@@ -81,8 +77,8 @@ fn call_the_procedure_for_each_element() {
 
 #[test]
 fn complete_the_future_for_an_empty_stream() {
-  let (sink, outcome) = ignore_sink::<String>();
-  let _probe = LinearStreamProbe::<String, String>::scripted_to_sink(
+  let sink = ignore_sink::<String>();
+  let (_probe, outcome) = LinearStreamProbe::<String, String>::scripted_to_sink(
     Vec::new(),
     vec![Arc::new(WireTapStage::new(|_: &String| {})) as Arc<dyn FlowStage<Mat = NotUsed>>],
     &sink,
@@ -93,8 +89,8 @@ fn complete_the_future_for_an_empty_stream() {
 
 #[test]
 fn yield_the_first_error() {
-  let (sink, outcome) = ignore_sink::<i32>();
-  let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(
+  let sink = ignore_sink::<i32>();
+  let (mut probe, outcome) = LinearStreamProbe::<i32, i32>::manual_to_sink(
     vec![Arc::new(WireTapStage::new(|_: &i32| {})) as Arc<dyn FlowStage<Mat = NotUsed>>],
     &sink,
     &Attributes::none(),
@@ -106,8 +102,8 @@ fn yield_the_first_error() {
 
 #[test]
 fn not_cause_subsequent_stages_to_be_failed_if_throws() {
-  let (sink, outcome) = ignore_sink::<i32>();
-  let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
+  let sink = ignore_sink::<i32>();
+  let (_probe, outcome) = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     vec![Ok(1)],
     vec![Arc::new(WireTapStage::new(|_: &i32| panic!("Boom!"))) as Arc<dyn FlowStage<Mat = NotUsed>>],
     &sink,
