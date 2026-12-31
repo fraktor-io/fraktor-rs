@@ -202,6 +202,7 @@ fn drive_until_terminated(host: &Arc<FakeEmbassyHost>, pump: &mut EmbassyPump, m
       if let Poll::Ready(end) = polled {
         assert!(matches!(end, DriveEnd::Terminated(_)), "expected normal termination, got {end:?}");
         assert_eq!(host.armed_count(), 0, "no host timers should outlive termination");
+        assert!(!host.take_pump_request(), "a pump request outlived the terminated system");
         return pumps;
       }
       continue;
