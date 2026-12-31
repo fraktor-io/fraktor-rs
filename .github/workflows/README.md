@@ -195,6 +195,8 @@ On a self-hosted runner, the `Lean proofs` job of `lean-verify.yml` first looks 
 
 The `Lean proofs` job of `lean-verify.yml` sets `LEAN_NUM_THREADS` to the whole CPUs of its cgroup quota, and leaves it unset when the job has no quota (#1336).
 
+The action `cargo-build-jobs` sets `CARGO_BUILD_JOBS` to the smallest of four numbers, and always to 2 at least and 8 at most: a quarter of the cores (a third on the merge queue runners), one job for each 2 GiB of available memory, the CPU quota of the job's cgroup rounded up, and one job for each 2 GiB of the memory limit of that cgroup. The first two describe the host, which a runner in a container shares with others. A limit that exists but cannot be read gives 2 and a warning.
+
 ### 6. Self-hosted runner architectures
 
 Assign `fraktor-mq` only to dedicated fast merge-queue runners and confirm they are online before switching over. CI requests this label only for `merge_group`. Keep existing `fraktor` and `fraktor-pr` labels so open PRs can run without rebasing.

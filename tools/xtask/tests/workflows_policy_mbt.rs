@@ -1305,9 +1305,8 @@ fn run_cargo_build_jobs_action(
   script: &str,
   tool: Option<(&str, &str)>,
   mem_gib: Option<u64>,
-  divisor: &str,
-  min_jobs: &str,
-  max_jobs: &str,
+  [divisor, min_jobs, max_jobs]: [&str; 3],
+  limits: &[(&str, &str)],
   extra_env: &[(&str, &str)],
 ) -> (Option<i32>, String, String, String, String) {
   let dir = tempfile::tempdir().unwrap();
@@ -1329,6 +1328,12 @@ fn run_cargo_build_jobs_action(
   } else {
     dir.path().join("missing-meminfo").to_string_lossy().into_owned()
   };
+  // Without this directory the test would read the limits of the container that runs it.
+  let cgroup = dir.path().join("cgroup");
+  fs::create_dir(&cgroup).unwrap();
+  for (file, text) in limits {
+    fs::write(cgroup.join(file), text).unwrap();
+  }
   let gh_env = dir.path().join("github_env");
   let gh_out = dir.path().join("github_output");
   fs::write(&gh_env, "").unwrap();
@@ -1343,6 +1348,7 @@ fn run_cargo_build_jobs_action(
     .env("MIN_JOBS", min_jobs)
     .env("MAX_JOBS", max_jobs)
     .env("CARGO_BUILD_JOBS_MEMINFO", &meminfo_arg)
+    .env("CARGO_BUILD_JOBS_CGROUP", &cgroup)
     .env("GITHUB_ENV", &gh_env)
     .env("GITHUB_OUTPUT", &gh_out);
   for (k, v) in extra_env {
@@ -1389,7 +1395,7 @@ fn cargo_build_jobs_action_computes_bounded_parallelism() {
     ("empty override uses auto", Some(("nproc", "24")), Some(60), "4", &[("FRAKTOR_CARGO_JOBS", "")][..], "6"),
   ] {
     let (code, stdout, stderr, env_file, out_file) =
-      run_cargo_build_jobs_action(script, tool, mem_gib, divisor, "2", "8", extra);
+      run_cargo_build_jobs_action(script, tool, mem_gib, [divisor, "2", "8"], &[], extra);
     assert_eq!(code, Some(0), "{label}: stderr={stderr}");
     assert_eq!(env_file.trim(), format!("CARGO_BUILD_JOBS={expected}"), "{label}");
     assert_eq!(out_file.trim(), format!("jobs={expected}"), "{label}");
@@ -1398,7 +1404,7 @@ fn cargo_build_jobs_action_computes_bounded_parallelism() {
 
   for bad_override in ["0", "-2", "abc", "08", "4; echo bad"] {
     let (code, _, stderr, env_file, out_file) =
-      run_cargo_build_jobs_action(script, Some(("nproc", "24")), Some(60), "4", "2", "8", &[("FRAKTOR_CARGO_JOBS", bad_override)]);
+      run_cargo_build_jobs_action(script, Some(("nproc", "24")), Some(60), ["4", "2", "8"], &[], &[("FRAKTOR_CARGO_JOBS", bad_override)]);
     assert_eq!(code, Some(1), "invalid override {bad_override:?} must fail closed");
     assert!(stderr.contains("invalid FRAKTOR_CARGO_JOBS"), "{bad_override:?}: {stderr}");
     assert!(env_file.is_empty() && out_file.is_empty(), "{bad_override:?} must not write env/output");
@@ -1406,9 +1412,93 @@ fn cargo_build_jobs_action_computes_bounded_parallelism() {
 
   for (divisor, min_jobs, max_jobs) in [("0", "2", "8"), ("4", "9", "8"), ("4", "2", "abc")] {
     let (code, _, stderr, env_file, out_file) =
-      run_cargo_build_jobs_action(script, Some(("nproc", "24")), Some(60), divisor, min_jobs, max_jobs, &[]);
+      run_cargo_build_jobs_action(script, Some(("nproc", "24")), Some(60), [divisor, min_jobs, max_jobs], &[], &[]);
     assert_eq!(code, Some(1), "invalid inputs ({divisor}, {min_jobs}, {max_jobs}) must fail closed");
     assert!(stderr.contains("cargo-build-jobs:"), "{stderr}");
     assert!(env_file.is_empty() && out_file.is_empty(), "invalid inputs must not write env/output");
+  }
+}
+
+/// A runner in a container sees the cores and the memory of its host. The limits of the container
+/// are in its cgroup, and a build that ignores them gets killed.
+#[cfg(unix)]
+#[test]
+fn cargo_build_jobs_action_stays_within_the_limits_of_the_container() {
+  let action_yaml = include_str!("../../../.github/actions/cargo-build-jobs/action.yml");
+  let action: Value = pr_signal_yaml::parse(action_yaml.as_bytes()).unwrap();
+  let script = action["runs"]["steps"][0]["run"].as_str().expect("composite run script");
+  const NINE_GIB: &str = "9663676416\n";
+
+  for (label, cores, mem_gib, limits, extra, expected) in [
+    ("32c host, 3.5c and 9G", "32", 42, &[("cpu.max", "350000 100000\n"), ("memory.max", NINE_GIB)][..], &[][..], "4"),
+    ("24c host, 2.8c and 9G", "24", 48, &[("cpu.max", "280000 100000\n"), ("memory.max", NINE_GIB)][..], &[][..], "3"),
+    ("memory limit alone", "32", 61, &[("memory.max", NINE_GIB)][..], &[][..], "4"),
+    ("CPU limit alone", "32", 61, &[("cpu.max", "500000 100000\n")][..], &[][..], "5"),
+    ("whole CPUs", "32", 61, &[("cpu.max", "300000 100000\n")][..], &[][..], "3"),
+    ("no limit set", "32", 61, &[("cpu.max", "max 100000\n"), ("memory.max", "max\n")][..], &[][..], "8"),
+    (
+      "limits above the share of the host",
+      "24",
+      60,
+      &[("cpu.max", "2000000 100000\n"), ("memory.max", "68719476736\n")][..],
+      &[][..],
+      "6",
+    ),
+    (
+      "host short of memory",
+      "32",
+      4,
+      &[("cpu.max", "800000 100000\n"), ("memory.max", "34359738368\n")][..],
+      &[][..],
+      "2",
+    ),
+    (
+      "never below min_jobs",
+      "32",
+      61,
+      &[("cpu.max", "50000 100000\n"), ("memory.max", "1073741824\n")][..],
+      &[][..],
+      "2",
+    ),
+    (
+      "an override is the choice of the operator",
+      "32",
+      61,
+      &[("memory.max", NINE_GIB)][..],
+      &[("FRAKTOR_CARGO_JOBS", "7")][..],
+      "7",
+    ),
+  ] {
+    let (code, stdout, stderr, env_file, out_file) =
+      run_cargo_build_jobs_action(script, Some(("nproc", cores)), Some(mem_gib), ["4", "2", "8"], limits, extra);
+    assert_eq!(code, Some(0), "{label}: stderr={stderr}");
+    assert_eq!(env_file.trim(), format!("CARGO_BUILD_JOBS={expected}"), "{label}: {stdout}");
+    assert_eq!(out_file.trim(), format!("jobs={expected}"), "{label}");
+    assert!(!stdout.contains("::warning::"), "{label}: {stdout}");
+  }
+
+  // A limit that is there but cannot be read may be a small one.
+  for (file, text) in [
+    ("cpu.max", ""),
+    ("cpu.max", "\n"),
+    ("cpu.max", "280000\n"),
+    ("cpu.max", "280000 0\n"),
+    ("cpu.max", "0 100000\n"),
+    ("cpu.max", "-1 100000\n"),
+    ("cpu.max", "280000 100000 1\n"),
+    ("cpu.max", "max\n"),
+    ("cpu.max", "9999999999999999999999 100000\n"),
+    ("memory.max", ""),
+    ("memory.max", "0\n"),
+    ("memory.max", "9G\n"),
+    ("memory.max", "max 1\n"),
+    ("memory.max", "9999999999999999999999\n"),
+  ] {
+    let (code, stdout, stderr, env_file, out_file) =
+      run_cargo_build_jobs_action(script, Some(("nproc", "32")), Some(61), ["4", "2", "8"], &[(file, text)], &[]);
+    assert_eq!(code, Some(0), "{file}={text:?}: stderr={stderr}");
+    assert_eq!((env_file.trim(), out_file.trim()), ("CARGO_BUILD_JOBS=2", "jobs=2"), "{file}={text:?}: {stdout}");
+    let warning = format!("::warning::cargo-build-jobs: cannot read the limit in {file}, using min_jobs (2)");
+    assert!(stdout.lines().any(|line| line == warning), "{file}={text:?}: {stdout}");
   }
 }
