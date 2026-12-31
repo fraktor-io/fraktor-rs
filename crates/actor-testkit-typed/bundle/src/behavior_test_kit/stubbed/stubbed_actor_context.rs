@@ -71,14 +71,12 @@ use crate::behavior_test_kit::{
   stubbed::StubbedPipe,
   stubbed::StubbedPipeDispatcher,
   stubbed::StubbedPipeHandle,
-  stubbed::{ActiveTimers, StubbedTimerScheduler},
+  stubbed::{ActiveTimers, StubbedTimerScheduler, TimerMap},
   test_inbox::{next_uid, TestInbox},
   BehaviorTestKit,
 };
-use core::mem;
 use fraktor_actor_typed_kernel::internal::supervision;
 use fraktor_actor_typed_kernel::internal::supervision::SupervisorSignal;
-use std::sync;
 
 /// An actor context with no actor system behind it.
 ///
@@ -429,7 +427,7 @@ impl StubbedActorContext<Box<dyn Any + Send>> {
       deliver,
       record_message,
       self.effects.clone(),
-      Arc::clone(&self.active_timers),
+      self.active_timers.clone(),
     ))
   }
 
@@ -624,8 +622,7 @@ impl<T: Send + 'static> ActorContext<T> for StubbedActorContext<T> {
   }
 
   fn cancel_all_timers(&mut self) {
-    let drained = mem::take(&mut *self.active_timers.lock().unwrap_or_else(sync::PoisonError::into_inner));
-    drop(drained);
+    drop(self.active_timers.replace(TimerMap::default()));
   }
 
   fn now_monotonic(&self) -> Duration {
@@ -643,7 +640,7 @@ impl<T: Send + 'static> ActorContext<T> for StubbedActorContext<T> {
     TimerScheduler::new(Arc::new(StubbedTimerScheduler::new(
       self.self_inbox.actor_ref().clone(),
       self.effects.clone(),
-      Arc::clone(&self.active_timers),
+      self.active_timers.clone(),
     )))
   }
 
@@ -831,7 +828,7 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
       deliver,
       record_message,
       self.effects.clone(),
-      Arc::clone(&self.active_timers),
+      self.active_timers.clone(),
     ))
   }
 

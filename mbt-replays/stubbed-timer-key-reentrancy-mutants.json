@@ -1,0 +1,18 @@
+{
+  "spec": "crates/actor-testkit-typed/bundle/specs/boundary/stubbed_timer_key_reentrancy_boundary.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/stubbed_timer_key_reentrancy_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "role": "negative",
+  "mode": "quint-connect",
+  "target_files": [
+    "crates/actor-testkit-typed/bundle/src/behavior_test_kit/stubbed/active_timers.rs",
+    "crates/actor-testkit-typed/bundle/src/behavior_test_kit/stubbed/timer_map.rs",
+    "crates/actor-testkit-typed/bundle/src/behavior_test_kit/stubbed/timer_scheduler.rs"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "stubbed_timer_key_reentrancy_mbt_test::stubbed_timer_key_reentrancy_rejects_each_mutant",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}
