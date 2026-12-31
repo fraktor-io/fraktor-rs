@@ -14,8 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use alloc::{vec, vec::Vec};
+
 use super::{
-  BidiAtopIdentity, BidiAtopStrategy, IslandCursor, KeepKind, KeepPlan, MatOpKind, MatStackDelta, WireLocality,
+  AssignedPort, BidiAtopIdentity, BidiAtopStrategy, IslandCursor, KeepKind, KeepPlan, MatOpKind, MatStackDelta,
+  PortAssignment, WireLocality,
 };
 
 #[test]
@@ -102,4 +105,59 @@ fn stacking_reuses_the_flow_beside_an_identity_for_every_combiner() {
     assert_eq!(BidiAtopIdentity::decide(false, true, keep), beside_right_identity, "{keep:?}");
     assert_eq!(BidiAtopIdentity::decide(false, false, keep), ComposeBoth, "{keep:?}");
   }
+}
+
+/// Visits `modules`, each the number of its inlets and outlets, with `wires` from an outlet to an inlet.
+fn assigned_by_visit(modules: &[(usize, usize)], wires: &[(usize, usize)]) -> Vec<Vec<AssignedPort>> {
+  let mut sources = vec![None; modules.iter().map(|module| module.0).sum()];
+  let mut targets = vec![None; modules.iter().map(|module| module.1).sum()];
+  for &(outlet, inlet) in wires {
+    (sources[inlet], targets[outlet]) = (Some(outlet), Some(inlet));
+  }
+  let mut order = PortAssignment::new();
+  let mut visits = Vec::new();
+  for &(inlets, outlets) in modules {
+    let (next, assigned) = order.visit(inlets, outlets, &sources, &targets);
+    order = next;
+    visits.push(assigned);
+  }
+  visits
+}
+
+#[test]
+fn an_outlet_that_leads_forward_waits_for_its_inlet() {
+  use AssignedPort::*;
+  // A source, a flow and a sink: Pekko connects the inlet first, and then the outlet that leads to it.
+  let visits = assigned_by_visit(&[(0, 1), (1, 1), (1, 0)], &[(0, 0), (1, 1)]);
+  assert_eq!(visits, [vec![], vec![Inlet(0), Outlet(0)], vec![Inlet(1), Outlet(1)]]);
+}
+
+#[test]
+fn each_inlet_is_followed_by_the_outlet_that_leads_to_it() {
+  use AssignedPort::*;
+  // Two sources whose outlets cross on the way to the two inlets of a junction.
+  let visits = assigned_by_visit(&[(0, 1), (0, 1), (2, 0)], &[(0, 1), (1, 0)]);
+  assert_eq!(visits, [vec![], vec![], vec![Inlet(0), Outlet(1), Inlet(1), Outlet(0)]]);
+}
+
+#[test]
+fn an_outlet_that_leads_back_comes_behind_the_inlets_of_its_module() {
+  use AssignedPort::*;
+  // Module 0 takes from module 1, which leads its second outlet to an inlet of its own.
+  let visits = assigned_by_visit(&[(1, 0), (2, 2)], &[(0, 0), (1, 2)]);
+  assert_eq!(visits, [vec![Inlet(0)], vec![Inlet(1), Inlet(2), Outlet(0), Outlet(1)]]);
+}
+
+#[test]
+fn a_port_without_a_wire_waits_forever_if_it_is_an_outlet() {
+  use AssignedPort::*;
+  assert_eq!(assigned_by_visit(&[], &[]), Vec::<Vec<AssignedPort>>::new());
+  assert_eq!(assigned_by_visit(&[(0, 0), (1, 1)], &[]), [vec![], vec![Inlet(0)]]);
+}
+
+#[test]
+fn a_visit_ends_with_the_ports_of_the_traversal() {
+  let (order, assigned) = PortAssignment::new().visit(usize::MAX, usize::MAX, &[None], &[None, Some(0)]);
+  assert_eq!(assigned, [AssignedPort::Inlet(0), AssignedPort::Outlet(1)]);
+  assert_eq!(order.visit(usize::MAX, usize::MAX, &[None], &[None, Some(0)]), (order, vec![]));
 }

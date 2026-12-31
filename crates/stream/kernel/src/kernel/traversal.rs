@@ -24,7 +24,6 @@ use fraktor_stream_domain::graph_ops::PortName;
 
 use crate::kernel::error::StreamError;
 
-mod assigned_port;
 mod atomic_wiring;
 mod boundary_wire;
 mod island_tracking;

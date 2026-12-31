@@ -6186,6 +6186,23 @@
     ],
     "scope": "A system on a StdRuntimeSetup does all its work on threads of its own (#3601). unattended_progress_mbt_test replays messages, new actors, receive timeouts, timeouts of asks, termination and its callbacks without a caller that drives the system. system_drop_mbt_test replays the drop of such a system on plain threads, in tasks of real runtimes, in a receive, while its owner unwinds, and after a failed start, with and without the feature tokio."
   },
+  "stream-port-assignment": {
+    "lean": [
+      "tools/lean/product/StreamDomain/PortAssignment.lean#a_visit_lists_inlets_then_outlets",
+      "tools/lean/product/StreamDomain/PortAssignment.lean#a_visit_returns",
+      "tools/lean/product/StreamDomain/PortAssignment.lean#connects_the_ports_as_pekko_does",
+      "tools/lean/product/StreamDomain/PortAssignment.lean#an_inlet_connects_when_it_is_visited",
+      "tools/lean/product/StreamDomain/PortAssignment.lean#an_outlet_connects_when_both_ends_are_visited",
+      "tools/lean/product/StreamDomain/PortAssignment.lean#a_module_without_ports_connects_nothing"
+    ],
+    "mbt": [
+      "stream-stage-handler-check"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stage_handler_check_contract.qnt#invariant"
+    ],
+    "scope": "PortAssignment lists the ports of a traversal in the order in which PhasedFusingActorMaterializer connects them, for every list of modules and every wiring between their ports. The replays compare the port that the error of a missing handler names."
+  },
   "stream-stage-emit-multiple": {
     "mbt": [
       "stream-stage-emit-multiple",

@@ -4277,6 +4277,131 @@ def traversal.keep_plan.KeepPlan.linear_stack_effect
           traversal.mat_stack_delta.MatStackDelta.apply_delta after_second
             traversal.mat_op_kind.MatOpKind.PushNotUsed
 
+/-- [fraktor_stream_domain::traversal::port_assignment::{fraktor_stream_domain::traversal::port_assignment::PortAssignment}::new]:
+    Source: 'crates/stream/domain/src/traversal/port_assignment.rs', lines 38:2-40:3
+    Visibility: public -/
+def traversal.port_assignment.PortAssignment.new
+  : Result traversal.port_assignment.PortAssignment := do
+  ok { inlets := 0#usize, outlets := 0#usize }
+
+/-- [fraktor_stream_domain::traversal::port_assignment::{fraktor_stream_domain::traversal::port_assignment::PortAssignment}::if_visited]:
+    Source: 'crates/stream/domain/src/traversal/port_assignment.rs', lines 98:2-103:3 -/
+def traversal.port_assignment.PortAssignment.if_visited
+  (port : Option Std.Usize) (visited : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  match port with
+  | none => ok none
+  | some slot => if slot < visited
+                 then ok port
+                 else ok none
+
+/-- [fraktor_stream_domain::traversal::port_assignment::{fraktor_stream_domain::traversal::port_assignment::PortAssignment}::assign_outlets]: loop 0:
+    Source: 'crates/stream/domain/src/traversal/port_assignment.rs', lines 87:4-93:5 -/
+@[rust_loop]
+def traversal.port_assignment.PortAssignment.assign_outlets_loop
+  (targets : Slice (Option Std.Usize)) (visited_inlets : Std.Usize)
+  (assigned : alloc.vec.Vec traversal.assigned_port.AssignedPort)
+  (outlet : Std.Usize) (left : Std.Usize) :
+  Result ((alloc.vec.Vec traversal.assigned_port.AssignedPort) × Std.Usize)
+  := do
+  if left > 0#usize
+  then
+    let i := Slice.len targets
+    if outlet < i
+    then
+      let o ← Slice.index_usize targets outlet
+      let o1 ←
+        traversal.port_assignment.PortAssignment.if_visited o visited_inlets
+      let b := core.option.Option.is_some o1
+      let assigned1 ←
+        if b
+        then
+          alloc.vec.Vec.push assigned
+            (traversal.assigned_port.AssignedPort.Outlet outlet)
+        else ok assigned
+      let outlet1 ← outlet + 1#usize
+      let left1 ← left - 1#usize
+      traversal.port_assignment.PortAssignment.assign_outlets_loop targets
+        visited_inlets assigned1 outlet1 left1
+    else ok (assigned, outlet)
+  else ok (assigned, outlet)
+partial_fixpoint
+
+/-- [fraktor_stream_domain::traversal::port_assignment::{fraktor_stream_domain::traversal::port_assignment::PortAssignment}::assign_outlets]:
+    Source: 'crates/stream/domain/src/traversal/port_assignment.rs', lines 78:2-95:3 -/
+def traversal.port_assignment.PortAssignment.assign_outlets
+  (self : traversal.port_assignment.PortAssignment) (outlets : Std.Usize)
+  (targets : Slice (Option Std.Usize)) (visited_inlets : Std.Usize)
+  (assigned : alloc.vec.Vec traversal.assigned_port.AssignedPort) :
+  Result (traversal.port_assignment.PortAssignment × (alloc.vec.Vec
+    traversal.assigned_port.AssignedPort))
+  := do
+  let (assigned1, outlet) ←
+    traversal.port_assignment.PortAssignment.assign_outlets_loop targets
+      visited_inlets assigned self.outlets outlets
+  ok ({ inlets := visited_inlets, outlets := outlet }, assigned1)
+
+/-- [fraktor_stream_domain::traversal::port_assignment::{fraktor_stream_domain::traversal::port_assignment::PortAssignment}::assign_inlets]: loop 0:
+    Source: 'crates/stream/domain/src/traversal/port_assignment.rs', lines 66:4-73:5 -/
+@[rust_loop]
+def traversal.port_assignment.PortAssignment.assign_inlets_loop
+  (i : Std.Usize) (sources : Slice (Option Std.Usize))
+  (assigned : alloc.vec.Vec traversal.assigned_port.AssignedPort)
+  (inlet : Std.Usize) (left : Std.Usize) :
+  Result (Std.Usize × (alloc.vec.Vec traversal.assigned_port.AssignedPort))
+  := do
+  if left > 0#usize
+  then
+    let i1 := Slice.len sources
+    if inlet < i1
+    then
+      let assigned1 ←
+        alloc.vec.Vec.push assigned (traversal.assigned_port.AssignedPort.Inlet
+          inlet)
+      let o ← Slice.index_usize sources inlet
+      let o1 ← traversal.port_assignment.PortAssignment.if_visited o i
+      let assigned2 ←
+        match o1 with
+        | none => ok assigned1
+        | some outlet =>
+          alloc.vec.Vec.push assigned1
+            (traversal.assigned_port.AssignedPort.Outlet outlet)
+      let inlet1 ← inlet + 1#usize
+      let left1 ← left - 1#usize
+      traversal.port_assignment.PortAssignment.assign_inlets_loop i sources
+        assigned2 inlet1 left1
+    else ok (inlet, assigned)
+  else ok (inlet, assigned)
+partial_fixpoint
+
+/-- [fraktor_stream_domain::traversal::port_assignment::{fraktor_stream_domain::traversal::port_assignment::PortAssignment}::assign_inlets]:
+    Source: 'crates/stream/domain/src/traversal/port_assignment.rs', lines 62:2-75:3 -/
+@[reducible]
+def traversal.port_assignment.PortAssignment.assign_inlets
+  (self : traversal.port_assignment.PortAssignment) (inlets : Std.Usize)
+  (sources : Slice (Option Std.Usize)) :
+  Result (Std.Usize × (alloc.vec.Vec traversal.assigned_port.AssignedPort))
+  := do
+  traversal.port_assignment.PortAssignment.assign_inlets_loop self.outlets
+    sources (alloc.vec.Vec.new traversal.assigned_port.AssignedPort)
+    self.inlets inlets
+
+/-- [fraktor_stream_domain::traversal::port_assignment::{fraktor_stream_domain::traversal::port_assignment::PortAssignment}::visit]:
+    Source: 'crates/stream/domain/src/traversal/port_assignment.rs', lines 50:2-59:3
+    Visibility: public -/
+def traversal.port_assignment.PortAssignment.visit
+  (self : traversal.port_assignment.PortAssignment) (inlets : Std.Usize)
+  (outlets : Std.Usize) (sources : Slice (Option Std.Usize))
+  (targets : Slice (Option Std.Usize)) :
+  Result (traversal.port_assignment.PortAssignment × (alloc.vec.Vec
+    traversal.assigned_port.AssignedPort))
+  := do
+  let (inlet, assigned) ←
+    traversal.port_assignment.PortAssignment.assign_inlets self inlets sources
+  traversal.port_assignment.PortAssignment.assign_outlets self outlets targets
+    inlet assigned
+
 /-- [fraktor_stream_domain::traversal::wire_locality::{fraktor_stream_domain::traversal::wire_locality::WireLocality}::classify]:
     Source: 'crates/stream/domain/src/traversal/wire_locality.rs', lines 32:2-38:3
     Visibility: public -/

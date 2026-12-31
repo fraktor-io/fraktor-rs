@@ -14,8 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure traversal materialized-value stack deltas and island slot tracking (#1888).
+//! Pure traversal materialized-value stack deltas, island slot tracking (#1888), and the order in which ports
+//! get their connections.
 
+mod assigned_port;
 mod bidi_atop_identity;
 mod bidi_atop_strategy;
 mod island_cursor;
@@ -23,12 +25,14 @@ mod keep_kind;
 mod keep_plan;
 mod mat_op_kind;
 mod mat_stack_delta;
+mod port_assignment;
 mod wire_locality;
 
 #[cfg(test)]
 #[path = "traversal_test.rs"]
 mod tests;
 
+pub use assigned_port::AssignedPort;
 pub use bidi_atop_identity::BidiAtopIdentity;
 pub use bidi_atop_strategy::BidiAtopStrategy;
 pub use island_cursor::IslandCursor;
@@ -36,4 +40,5 @@ pub use keep_kind::KeepKind;
 pub use keep_plan::KeepPlan;
 pub use mat_op_kind::MatOpKind;
 pub use mat_stack_delta::MatStackDelta;
+pub use port_assignment::PortAssignment;
 pub use wire_locality::WireLocality;

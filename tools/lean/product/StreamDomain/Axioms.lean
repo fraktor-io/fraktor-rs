@@ -303,3 +303,9 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.ZipWith.dropped_elements_leave_the_demand
 #print axioms StreamDomain.Proofs.ZipWith.completes_with_an_input_without_element
 #print axioms StreamDomain.Proofs.ZipWith.an_ended_input_still_has_its_element
+#print axioms StreamDomain.Proofs.PortAssignment.a_visit_lists_inlets_then_outlets
+#print axioms StreamDomain.Proofs.PortAssignment.a_visit_returns
+#print axioms StreamDomain.Proofs.PortAssignment.connects_the_ports_as_pekko_does
+#print axioms StreamDomain.Proofs.PortAssignment.an_inlet_connects_when_it_is_visited
+#print axioms StreamDomain.Proofs.PortAssignment.an_outlet_connects_when_both_ends_are_visited
+#print axioms StreamDomain.Proofs.PortAssignment.a_module_without_ports_connects_nothing
