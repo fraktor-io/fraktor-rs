@@ -21,9 +21,10 @@ extern crate fraktor_actor;
 use std::{
   error::Error,
   fmt,
+  panic::panic_any,
   sync::{
     atomic::{AtomicI32, Ordering},
-    Arc,
+    Arc, Mutex,
   },
 };
 
@@ -66,20 +67,37 @@ fn summing(max: i64) -> Arc<dyn FlowStage<Mat = NotUsed>> {
   Arc::new(BatchStage::new(max, |i: i32| i, |sum: &mut i32, i| *sum += i))
 }
 
-/// `costFn` throws for element 3 (`i == 3`) and weighs others with `cost`.
-fn throwing_cost(cost: impl Fn(i32) -> i64 + Send + Sync + 'static) -> impl Fn(&i32) -> Result<i64, Boom> + Send {
-  move |i: &i32| if *i == 3 { Err(Boom) } else { Ok(cost(*i)) }
+/// `val ex = new RuntimeException("boom")`: one instance, which every clone shares.
+fn boom() -> StreamError {
+  StreamError::from_error(Boom)
 }
 
-/// `costFn` that throws on the second evaluation of element 3 (once in `onPush`, again in `flush`).
+/// `result.failed.futureValue shouldBe ex` and `subscriber.expectError(ex)`: another error that reads the same
+/// does not pass.
+#[track_caller]
+fn assert_same_instance(actual: &StreamError, ex: &StreamError) {
+  assert!(actual.same_instance(ex), "expected the instance that was raised, got another one: {actual:?}");
+}
+
+/// `costFn` throws `ex` for element 3 (`i == 3`) and weighs others with `cost`.
+fn throwing_cost(
+  ex: &StreamError,
+  cost: impl Fn(i32) -> i64 + Send + Sync + 'static,
+) -> impl Fn(&i32) -> Result<i64, StreamError> + Send {
+  let ex = ex.clone();
+  move |i: &i32| if *i == 3 { Err(ex.clone()) } else { Ok(cost(*i)) }
+}
+
+/// `costFn` that throws `ex` on the second evaluation of element 3 (once in `onPush`, again in `flush`).
 fn second_three_throws(
+  ex: &StreamError,
   calls: &Arc<AtomicI32>,
   cost: impl Fn(i32) -> i64 + Send + Sync + 'static,
-) -> impl Fn(&i32) -> Result<i64, Boom> + Send {
-  let calls = calls.clone();
+) -> impl Fn(&i32) -> Result<i64, StreamError> + Send {
+  let (ex, calls) = (ex.clone(), calls.clone());
   move |i: &i32| {
     if *i == 3 && calls.fetch_add(1, Ordering::SeqCst) + 1 == 2 {
-      return Err(Boom);
+      return Err(ex.clone());
     }
     Ok(cost(*i))
   }
@@ -143,27 +161,29 @@ fn work_with_a_buffer_and_fold() {
 
 #[test]
 fn fail_stream_when_cost_fn_throws_and_supervision_is_stop() {
-  let batch = BatchStage::try_weighted(10, throwing_cost(i64::from), |i: i32| Ok::<i32, Boom>(i), add);
+  let ex = boom();
+  let batch = BatchStage::try_weighted(10, throwing_cost(&ex, i64::from), Ok, add);
   let error = sum(vec![supervised(batch, SupervisionDecider::stopping())], (1..=5).collect()).unwrap_err();
-  assert!(error.downcast_ref::<Boom>().is_some());
+  assert_same_instance(&error, &ex);
 }
 
 #[test]
 fn fail_stream_when_cost_fn_throws_and_supervision_defaults_to_stop() {
-  let batch = BatchStage::try_weighted(10, throwing_cost(i64::from), |i: i32| Ok::<i32, Boom>(i), add);
+  let ex = boom();
+  let batch = BatchStage::try_weighted(10, throwing_cost(&ex, i64::from), Ok, add);
   let error = sum(vec![Arc::new(batch)], (1..=5).collect()).unwrap_err();
-  assert!(error.downcast_ref::<Boom>().is_some());
+  assert_same_instance(&error, &ex);
 }
 
 #[test]
 fn resume_when_cost_fn_throws_and_supervision_is_resume() {
-  let batch = BatchStage::try_weighted(i64::MAX, throwing_cost(i64::from), |i: i32| Ok::<i32, Boom>(i), add);
+  let batch = BatchStage::try_weighted(i64::MAX, throwing_cost(&boom(), i64::from), Ok, add);
   assert_eq!(sum(vec![supervised(batch, SupervisionDecider::resuming())], (1..=5).collect()).unwrap(), 12);
 }
 
 #[test]
 fn keep_the_accumulated_batch_when_cost_fn_throws_and_supervision_is_resume() {
-  let batch = BatchStage::try_weighted(i64::MAX, throwing_cost(|_| 1), |i: i32| Ok::<i32, Boom>(i), add);
+  let batch = BatchStage::try_weighted(i64::MAX, throwing_cost(&boom(), |_| 1), Ok, add);
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::resuming())]);
   for i in 1..=5 {
     probe.send_next(i);
@@ -175,7 +195,7 @@ fn keep_the_accumulated_batch_when_cost_fn_throws_and_supervision_is_resume() {
 
 #[test]
 fn reset_the_accumulated_batch_when_cost_fn_throws_and_supervision_is_restart() {
-  let batch = BatchStage::try_weighted(i64::MAX, throwing_cost(|_| 1), |i: i32| Ok::<i32, Boom>(i), add);
+  let batch = BatchStage::try_weighted(i64::MAX, throwing_cost(&boom(), |_| 1), Ok, add);
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::restarting())]);
   for i in 1..=5 {
     probe.send_next(i);
@@ -188,7 +208,7 @@ fn reset_the_accumulated_batch_when_cost_fn_throws_and_supervision_is_restart() 
 #[test]
 fn restart_and_continue_when_pending_element_cost_fn_throws_during_flush() {
   let calls = Arc::new(AtomicI32::new(0));
-  let batch = BatchStage::try_weighted(3, second_three_throws(&calls, i64::from), |i: i32| Ok::<i32, Boom>(i), add);
+  let batch = BatchStage::try_weighted(3, second_three_throws(&boom(), &calls, i64::from), Ok, add);
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::restarting())]);
   probe.send_next(1);
   probe.send_next(2);
@@ -204,7 +224,7 @@ fn restart_and_continue_when_pending_element_cost_fn_throws_during_flush() {
 #[test]
 fn resume_and_continue_when_pending_element_cost_fn_throws_during_flush() {
   let calls = Arc::new(AtomicI32::new(0));
-  let batch = BatchStage::try_weighted(2, second_three_throws(&calls, |_| 1), |i: i32| Ok::<i32, Boom>(i), add);
+  let batch = BatchStage::try_weighted(2, second_three_throws(&boom(), &calls, |_| 1), Ok, add);
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::resuming())]);
   probe.send_next(1);
   probe.send_next(2);
@@ -219,22 +239,22 @@ fn resume_and_continue_when_pending_element_cost_fn_throws_during_flush() {
 
 #[test]
 fn stop_with_the_original_exception_when_pending_element_cost_fn_throws_during_flush() {
+  let ex = boom();
   let calls = Arc::new(AtomicI32::new(0));
-  let batch = BatchStage::try_weighted(2, second_three_throws(&calls, |_| 1), |i: i32| Ok::<i32, Boom>(i), add);
+  let batch = BatchStage::try_weighted(2, second_three_throws(&ex, &calls, |_| 1), Ok, add);
   let mut probe = manual(vec![Arc::new(batch)]);
   probe.send_next(1);
   probe.send_next(2);
   probe.send_next(3);
   probe.expect_no_message();
   probe.request(1).expect_next(3);
-  assert!(probe.expect_error().downcast_ref::<Boom>().is_some());
+  assert_same_instance(&probe.expect_error(), &ex);
   assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
 #[test]
 fn complete_when_pending_seed_throws_at_end_of_stream_and_supervision_is_restart() {
-  let batch =
-    BatchStage::try_weighted(1, |_: &i32| Ok::<i64, Boom>(1), |i: i32| if i == 2 { Err(Boom) } else { Ok(i) }, add);
+  let batch = BatchStage::try_weighted(1, |_: &i32| Ok(1), |i: i32| if i == 2 { Err(boom()) } else { Ok(i) }, add);
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::restarting())]);
   probe.send_next(1);
   probe.send_next(2);
@@ -246,8 +266,8 @@ fn complete_when_pending_seed_throws_at_end_of_stream_and_supervision_is_restart
 fn resume_when_seed_throws_in_on_push_and_supervision_is_resume() {
   let batch = BatchStage::try_weighted(
     i64::MAX,
-    |i: &i32| Ok::<i64, Boom>(i64::from(*i)),
-    |i: i32| if i == 1 { Err(Boom) } else { Ok(i) },
+    |i: &i32| Ok(i64::from(*i)),
+    |i: i32| if i == 1 { Err(boom()) } else { Ok(i) },
     add,
   );
   assert_eq!(sum(vec![supervised(batch, SupervisionDecider::resuming())], (1..=5).collect()).unwrap(), 2 + 3 + 4 + 5);
@@ -257,9 +277,9 @@ fn resume_when_seed_throws_in_on_push_and_supervision_is_resume() {
 fn resume_when_aggregate_throws_in_on_push_and_supervision_is_resume() {
   let batch = BatchStage::try_weighted(
     10,
-    |_: &i32| Ok::<i64, Boom>(1),
-    |i: i32| Ok::<i32, Boom>(i),
-    |acc: &mut i32, i| if i == 3 { Err(Boom) } else { add(acc, i) },
+    |_: &i32| Ok(1),
+    Ok,
+    |acc: &mut i32, i| if i == 3 { Err(boom()) } else { add(acc, i) },
   );
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::resuming())]);
   for i in 1..=5 {
@@ -270,8 +290,8 @@ fn resume_when_aggregate_throws_in_on_push_and_supervision_is_resume() {
   probe.request(1).expect_next(1 + 2 + 4 + 5).expect_complete();
 }
 
-fn add(sum: &mut i32, i: i32) -> Result<(), Boom> {
-  *sum = sum.checked_add(i).ok_or(Boom)?;
+fn add(sum: &mut i32, i: i32) -> Result<(), StreamError> {
+  *sum = sum.checked_add(i).ok_or_else(boom)?;
   Ok(())
 }
 
@@ -301,4 +321,101 @@ fn non_clone_batch_restarts_without_the_partial_update() {
     probe.send_complete();
     probe.request(1).expect_next(Bag(expected)).expect_complete();
   }
+}
+
+/// Which call of a user function raises the error (`Ops.scala:1085-1101,1112-1127,1130-1161,1182-1194`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Site {
+  CostOnPush,
+  SeedOnPush,
+  AggregateOnPush,
+  CostInFlush,
+  SeedInFlush,
+  SeedAfterUpstreamFinish,
+}
+
+/// Raises `ex` at `site`, returned as an `Err` or thrown, and gives what the decider and the receiver got.
+fn raise_at(site: Site, thrown: bool, ex: &StreamError) -> (Vec<StreamError>, StreamError) {
+  let raise = {
+    let ex = ex.clone();
+    move |here: bool| match (here, thrown) {
+      | (false, _) => Ok(()),
+      | (true, false) => Err(ex.clone()),
+      | (true, true) => panic_any(ex.clone()),
+    }
+  };
+  let calls = AtomicI32::new(0);
+  let (raise_seed, raise_aggregate) = (raise.clone(), raise.clone());
+  let batch = BatchStage::try_weighted(
+    1,
+    move |i: &i32| {
+      let call = if *i == 2 { calls.fetch_add(1, Ordering::SeqCst) + 1 } else { 0 };
+      raise(matches!((site, call), (Site::CostOnPush, 1) | (Site::CostInFlush, 2)))?;
+      Ok(i64::from(site != Site::AggregateOnPush))
+    },
+    move |i: i32| {
+      let here = match site {
+        | Site::SeedOnPush => i == 1,
+        | Site::SeedInFlush | Site::SeedAfterUpstreamFinish => i == 2,
+        | _ => false,
+      };
+      raise_seed(here).map(|()| i)
+    },
+    move |sum: &mut i32, i| raise_aggregate(site == Site::AggregateOnPush).and_then(|()| add(sum, i)),
+  );
+  let asked = Arc::new(Mutex::new(Vec::new()));
+  let seen = asked.clone();
+  let stopping = SupervisionDecider::new(move |error| {
+    seen.lock().unwrap().push(error.clone());
+    SupervisionDecider::stopping().decide(error)
+  });
+  let mut probe = manual(vec![supervised(batch, stopping)]);
+  probe.send_next(1);
+  if site != Site::SeedOnPush {
+    probe.send_next(2);
+  }
+  if site == Site::SeedAfterUpstreamFinish {
+    probe.send_complete();
+  }
+  if matches!(site, Site::CostInFlush | Site::SeedInFlush | Site::SeedAfterUpstreamFinish) {
+    probe.expect_no_message();
+    probe.request(1).expect_next(1);
+  }
+  let received = probe.expect_error();
+  let asked = asked.lock().unwrap().clone();
+  (asked, received)
+}
+
+/// `case NonFatal(ex) => decider(ex) match { case Supervision.Stop => failStage(ex) }`: both get the very error.
+#[test]
+fn an_error_of_a_user_function_reaches_the_decider_and_the_receiver_as_it_is() {
+  for site in [
+    Site::CostOnPush,
+    Site::SeedOnPush,
+    Site::AggregateOnPush,
+    Site::CostInFlush,
+    Site::SeedInFlush,
+    Site::SeedAfterUpstreamFinish,
+  ] {
+    for thrown in [false, true] {
+      let ex = boom();
+      let (asked, received) = raise_at(site, thrown, &ex);
+      assert_eq!(asked.len(), 1, "{site:?}, thrown: {thrown}: {asked:?}");
+      assert!(asked[0].same_instance(&ex), "{site:?}, thrown: {thrown}: the decider got {:?}", asked[0]);
+      assert!(received.same_instance(&ex), "{site:?}, thrown: {thrown}: the receiver got {received:?}");
+    }
+  }
+}
+
+/// `onUpstreamFailure` is not overridden (`GraphStage.scala:2134`): the failure passes without the decider.
+#[test]
+fn an_upstream_failure_passes_the_batch_as_it_is() {
+  let ex = boom();
+  let decider = SupervisionDecider::new(|error| panic!("the decider has no say: {error}"));
+  let batch = BatchStage::new(1, |i: i32| i, |sum: &mut i32, i| *sum += i);
+  let mut probe = manual(vec![supervised(batch, decider)]);
+  probe.send_next(1);
+  probe.send_next(2);
+  probe.send_error(ex.clone());
+  assert_same_instance(&probe.expect_error(), &ex);
 }

@@ -56,7 +56,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode, SupervisionStrategyAttribute},
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
-  operators::{FlowStage, MapStage, SourceStage},
+  operators::{AccumulateStage, FlowStage, MapStage, SourceStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   substream::{source::SubSource, GroupByStage, SplitStage},
@@ -389,6 +389,51 @@ fn a_thrown_stream_error_reaches_the_decider_and_the_receiver_as_it_is() {
   let out: CollectState<SubSource<i32>> = run_flow(vec![1], group_by);
   assert_same_instance(&asked.lock().unwrap(), &thrown);
   assert_same_instance(out.failed.as_slice(), &thrown);
+}
+
+/// The accumulating stages with a function that raises its error for every element, and whether the decider is
+/// asked about it. `create` and `onComplete` of `statefulMap` fail the stage without it (`Ops.scala:2466-2516`).
+fn failing_accumulators(
+  raise: impl Fn() -> Result<(), StreamError> + Clone + Send + Sync + 'static,
+) -> [(&'static str, AccumulateStage<i32, i32>, bool); 7] {
+  let (scan, fold, reduce, map) = (raise.clone(), raise.clone(), raise.clone(), raise.clone());
+  let (predicate, create, close) = (raise.clone(), raise.clone(), raise);
+  [
+    ("scan", AccumulateStage::try_scan(0, move |_, _| scan()), true),
+    ("fold", AccumulateStage::try_fold(0, move |_, _| fold()), true),
+    ("foldWhile", AccumulateStage::try_fold_while(0, move |_| predicate().map(|()| true), |_, _| Ok(())), true),
+    ("reduce", AccumulateStage::try_reduce(move |_, _| reduce()), true),
+    ("statefulMap", AccumulateStage::try_stateful_map(|| Ok(()), move |(), n| map().map(|()| n), |()| Ok(None)), true),
+    ("create", AccumulateStage::try_stateful_map(create, |(), n| Ok(n), |()| Ok(None)), false),
+    ("close", AccumulateStage::try_stateful_map(|| Ok(()), |(), n| Ok(n), move |()| close().map(|()| None)), false),
+  ]
+}
+
+/// `Scan`, `Fold`, `Reduce`, and `StatefulMap` fail with the exception that they have caught as well (#3852).
+#[test]
+fn an_error_in_an_accumulating_stage_reaches_the_decider_and_the_receiver_as_it_is() {
+  let env = MaterializationEnv::empty();
+  for thrown in [false, true] {
+    let raised = StreamError::from_message("raised");
+    let error = raised.clone();
+    let raise = move || if thrown { panic_any(error.clone()) } else { Err(error.clone()) };
+    for (name, stage, supervised) in failing_accumulators(raise) {
+      let is_raised = |got: &[StreamError]| got.len() == 1 && got[0].same_instance(&raised);
+      let run = |attributes: &Attributes| -> CollectState<i32> {
+        let context = CreateContext::new(attributes, &env);
+        run_flow(vec![1, 2], stage.create_logic_and_materialized_value(0, 1, &context).unwrap().0)
+      };
+      let failed = run(&Attributes::none()).failed;
+      assert!(is_raised(failed.as_slice()), "{name}, thrown: {thrown}: the receiver got {failed:?}");
+
+      let (decider, asked) = recording_decider();
+      let failed = run(&Attributes::supervision_strategy(decider)).failed;
+      assert!(is_raised(failed.as_slice()), "{name}, thrown: {thrown}: the receiver got {failed:?}");
+      let asked = asked.lock().unwrap();
+      let expected = if supervised { is_raised(&asked) } else { asked.is_empty() };
+      assert!(expected, "{name}, thrown: {thrown}: the decider got {asked:?}");
+    }
+  }
 }
 
 /// Only a thrown `StreamError` can be handed on: another payload keeps its text.
