@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "test_kit_queue_drop_boundary/init": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt",
+      "trace": "itf-cache/traces/test_kit_queue_drop_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2065",
+      "max_samples": 150,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "08d3abcef3b4cc656908ec3cd63a44c6c4e91e31019806b33e1a83a35c9a6292",
+      "itf_json_hash": "b18c3f72fa74b26ae2fec5b5eae8e7efd3ca853c623a7f732efb674dac7a964c"
+    },
+    "test_kit_queue_drop_boundary/mutantStepPanicAbortsTheFailure": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt",
+      "trace": "itf-cache/traces/test_kit_queue_drop_boundary/mutantStepPanicAbortsTheFailure.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepPanicAbortsTheFailure",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "08d3abcef3b4cc656908ec3cd63a44c6c4e91e31019806b33e1a83a35c9a6292",
+      "itf_json_hash": "444ed8f27dfe10d6ff1f782b919bf6eb9a48948cf078cb8e1f37630985643d79"
+    },
+    "test_kit_queue_drop_boundary/mutantStepPanicHidesTheFailure": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt",
+      "trace": "itf-cache/traces/test_kit_queue_drop_boundary/mutantStepPanicHidesTheFailure.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepPanicHidesTheFailure",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "08d3abcef3b4cc656908ec3cd63a44c6c4e91e31019806b33e1a83a35c9a6292",
+      "itf_json_hash": "5e998b0f37a544612fd47673a1283c1faa86af7d9991b58123f9bf5e343c4f09"
+    },
+    "test_kit_queue_drop_boundary/mutantStepPanicLeavesTheRest": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt",
+      "trace": "itf-cache/traces/test_kit_queue_drop_boundary/mutantStepPanicLeavesTheRest.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepPanicLeavesTheRest",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "08d3abcef3b4cc656908ec3cd63a44c6c4e91e31019806b33e1a83a35c9a6292",
+      "itf_json_hash": "89b7424833205d11e5a8d23f1899ab8cf6422b47ddc91198a47c7dda69e6d7e4"
+    },
+    "test_kit_queue_drop_boundary/mutantStepReceiveDropsTheValues": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt",
+      "trace": "itf-cache/traces/test_kit_queue_drop_boundary/mutantStepReceiveDropsTheValues.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepReceiveDropsTheValues",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "08d3abcef3b4cc656908ec3cd63a44c6c4e91e31019806b33e1a83a35c9a6292",
+      "itf_json_hash": "22a76bf7b3ea3c5eb66c006cfd932f08c8df1d79fa826c926592bfd7972d2cf3"
+    },
+    "test_kit_queue_drop_boundary/mutantStepSecondPanicAborts": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt",
+      "trace": "itf-cache/traces/test_kit_queue_drop_boundary/mutantStepSecondPanicAborts.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepSecondPanicAborts",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "08d3abcef3b4cc656908ec3cd63a44c6c4e91e31019806b33e1a83a35c9a6292",
+      "itf_json_hash": "4d9610aa65926498d4522fbc2387b9f82dc59cf339216dfe9899af290bf62244"
+    },
+    "test_kit_queue_drop_boundary/mutantStepValuesGoTwice": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt",
+      "trace": "itf-cache/traces/test_kit_queue_drop_boundary/mutantStepValuesGoTwice.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepValuesGoTwice",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "08d3abcef3b4cc656908ec3cd63a44c6c4e91e31019806b33e1a83a35c9a6292",
+      "itf_json_hash": "78d2f613bf4b97b159ed5d752e047b55937c27ce8755c124e2cdbd6950471669"
+    }
+  }
+}
