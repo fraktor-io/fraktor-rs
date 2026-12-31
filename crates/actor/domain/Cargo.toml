@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Pure no_std domain models and decision logic for the fraktor-rs actor kernel"
 keywords = ["actor", "no-std", "domain", "concurrency", "fraktor"]
 categories = ["concurrency", "no-std"]

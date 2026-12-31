@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Typed actor bundle for fraktor-rs that links the runtimes typed actor systems run on"
 keywords = ["actor", "typed", "concurrency", "pekko", "fraktor"]
 categories = ["concurrency", "asynchronous", "no-std"]

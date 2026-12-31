@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Deterministic fake clock, timer, and transport ports for testing fraktor-rs remoting"
 keywords = ["actor", "remoting", "testing", "testkit", "fraktor"]
 categories = ["development-tools::testing", "network-programming"]

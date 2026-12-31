@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Tokio IO port adaptors for fraktor-rs streams"
 keywords = ["stream", "tcp", "tokio", "adaptor", "fraktor"]
 categories = ["concurrency", "network-programming", "asynchronous"]

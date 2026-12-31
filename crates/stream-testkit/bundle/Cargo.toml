@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Stream test probes and testkit utilities for fraktor-rs streams"
 keywords = ["stream", "testing", "testkit", "probes", "fraktor"]
 categories = ["development-tools::testing", "concurrency"]

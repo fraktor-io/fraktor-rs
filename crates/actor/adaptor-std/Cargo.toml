@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Standard library execution host and port adaptors for fraktor-rs actors"
 keywords = ["actor", "concurrency", "adaptor", "std", "fraktor"]
 categories = ["concurrency", "asynchronous"]

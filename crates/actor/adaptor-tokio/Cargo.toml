@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Tokio runtime execution host and port adaptors for fraktor-rs actors"
 keywords = ["actor", "tokio", "async", "adaptor", "fraktor"]
 categories = ["concurrency", "asynchronous"]

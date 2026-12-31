@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Actor runtime bundle for fraktor-rs with optional std and Tokio adaptors"
 keywords = ["actor", "actors", "concurrency", "pekko", "fraktor"]
 categories = ["concurrency", "asynchronous", "no-std"]

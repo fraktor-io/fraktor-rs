@@ -8,6 +8,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme.workspace = true
 description = "Pure no_std value objects and decision logic of the fraktor-rs classic persistence kernel and persistence queries"
 keywords = ["actor", "persistence", "no-std", "domain", "fraktor"]
 categories = ["concurrency", "no-std"]

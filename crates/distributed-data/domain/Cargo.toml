@@ -7,6 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
 description = "Pure no_std replicated data types and decision logic for fraktor-rs distributed data"
 keywords = ["actor", "cluster", "crdt", "no-std", "fraktor"]
 categories = ["concurrency", "no-std"]
