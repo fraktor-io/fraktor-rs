@@ -90,6 +90,8 @@ mod mailbox_place_test;
 mod mailbox_point_unwind_mbt_test;
 mod non_user_guardian_failure_test;
 mod outside_watch_mbt_test;
+mod own_work_context_mbt_test;
+mod own_work_context_test;
 mod pool_drain_idle_mbt_test;
 mod pool_routee_refusal_mbt_test;
 mod pooled_ticket_test;

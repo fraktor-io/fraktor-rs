@@ -34,8 +34,10 @@ pub(crate) struct CellFrame<A: Deref<Target = CellActivity>> {
 }
 
 impl<A: Deref<Target = CellActivity>> CellFrame<A> {
-  pub(crate) fn enter(activity: A) -> Self {
-    let previous_context = activity.enter_frame();
+  /// Enters a frame that `context` runs, the caller's
+  /// [`effective_context_id`](crate::kernel::executor::Executor::effective_context_id).
+  pub(crate) fn enter(activity: A, context: Option<usize>) -> Self {
+    let previous_context = activity.enter_frame(context);
     Self { activity, previous_context, stays_on_its_thread: PhantomData }
   }
 }

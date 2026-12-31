@@ -1,0 +1,20 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/own_work_context_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/own_work_context_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/actor/actor_system/termination/end_on_drop.rs",
+    "crates/actor/kernel/src/kernel/executor/actor_cell.rs",
+    "crates/actor/kernel/src/kernel/executor/cell/activity.rs",
+    "crates/actor/kernel/src/kernel/executor/cell/frame.rs",
+    "crates/actor/kernel/src/kernel/executor/executor_value.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::own_work_context_mbt_test::own_work_context_rejects_each_mutant",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

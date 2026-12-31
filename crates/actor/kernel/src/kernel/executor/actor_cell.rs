@@ -406,9 +406,9 @@ impl ActorCell {
     &self.activity
   }
 
-  /// Enters a frame of a lifecycle hook of this cell's actor.
-  pub(super) fn enter_hook_frame(&self) -> CellFrame<Arc<CellActivity>> {
-    CellFrame::enter(Arc::clone(&self.activity))
+  /// Enters a frame of a lifecycle hook of this cell's actor, which `context` runs.
+  pub(super) fn enter_hook_frame(&self, context: Option<usize>) -> CellFrame<Arc<CellActivity>> {
+    CellFrame::enter(Arc::clone(&self.activity), context)
   }
 
   /// Returns this cell's copy of the `NotInfluenceReceiveTimeout` types.
@@ -608,7 +608,7 @@ impl ActorCell {
   ) -> Option<Box<(HookOutcome, Option<DeathPactError>, FailedMessage)>> {
     let delivery = self.next_delivery();
     let Self { behavior, stack, self_ref, local, activity, .. } = self;
-    let frame = CellFrame::enter(&**activity);
+    let frame = CellFrame::enter(&**activity, shared.effective_context_id());
     let behavior = behavior.as_deref_mut()?;
     let retains = behavior.retains_message_during_receive();
     let moved_type = if retains { "" } else { current.as_ref().unwrap_or(&message).payload_type_name() };

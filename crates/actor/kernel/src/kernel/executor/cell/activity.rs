@@ -17,7 +17,6 @@
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::Watching;
-use crate::kernel::execution_host;
 
 /// What one actor's cell and its executor entry share without the executor's
 /// lock: whether the actor ever set a receive timeout, how many frames of
@@ -71,10 +70,15 @@ impl CellActivity {
     self.receive_timeout_set.load(Ordering::Acquire)
   }
 
-  /// Counts one more frame of the context that runs the cell, and returns what
+  /// Counts one more frame of `context`, which runs the cell, and returns what
   /// [`exit_frame`](Self::exit_frame) puts back. Only that context calls either.
-  pub(super) fn enter_frame(&self) -> usize {
-    let encoded = execution_host::context_id().map_or(0, |id| id.saturating_add(1));
+  ///
+  /// `context` is the caller's
+  /// [`effective_context_id`](crate::kernel::executor::Executor::effective_context_id),
+  /// as in [`runs_on`](Self::runs_on): a frame that took the name of the host alone
+  /// would not know a caller that only the boundary names (#3952).
+  pub(super) fn enter_frame(&self, context: Option<usize>) -> usize {
+    let encoded = context.map_or(0, |id| id.saturating_add(1));
     let previous = self.runner_context.load(Ordering::Relaxed);
     self.runner_context.store(encoded, Ordering::Release);
     self.frames.store(self.frames.load(Ordering::Relaxed) + 1, Ordering::Release);
@@ -92,7 +96,8 @@ impl CellActivity {
     self.frames.load(Ordering::Acquire) > 0
   }
 
-  /// Returns whether `context` currently runs a frame on this actor's cell.
+  /// Returns whether `context` currently runs a frame on this actor's cell. A
+  /// caller without a name counts as the one that does.
   pub(crate) fn runs_on(&self, context: Option<usize>) -> bool {
     if !self.runs_frame() {
       return false;

@@ -206,3 +206,11 @@ requirements:
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:455-494
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
+- id: EARS-LC-025
+  parent: SRS-LC-010
+  pattern: unwanted
+  text: もしアクターが自身のActorSystemを処理やフックの途中で手放した場合、ActorSystemは実行コンテキストの名前をホストが与えても境界だけが与えても、手放した呼び出しの中で他のアクターを実行せず、その呼び出し元を待たせずに戻らなければならない。
+  status: reverse-draft
+  # Pekko's `close` waits on the calling thread. The drop differs as docs/pekko-differences/2778-drop-of-a-system.yaml records.
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1141

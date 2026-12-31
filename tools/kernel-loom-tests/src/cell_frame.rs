@@ -77,7 +77,7 @@ impl Record {
   fn new() -> Arc<Self> {
     let record = Arc::new(Self { activity: CellActivity::new(), begun: UnsafeCell::new(false) });
     // loom wants to see every atomic of the record before the threads do.
-    drop(CellFrame::enter(&record.activity));
+    drop(CellFrame::enter(&record.activity, None));
     record
   }
 
@@ -93,9 +93,9 @@ impl Record {
       assert!(self.activity.runs_frame(), "{context} finds no frame {place}");
       assert!(self.activity.runs_on(Some(context)), "{context} does not find itself {place}");
     };
-    let message = CellFrame::enter(&self.activity);
+    let message = CellFrame::enter(&self.activity, Some(context));
     inside("in the message");
-    let hook = CellFrame::enter(&self.activity);
+    let hook = CellFrame::enter(&self.activity, Some(context));
     inside("in the hook");
     drop(hook);
     inside("after the hook");
@@ -176,7 +176,7 @@ pub fn two_contexts_count_at_once() {
   let record = Record::new();
   let runs = [1, 2].map(|context| {
     let record = Arc::clone(&record);
-    start(context, move || drop(CellFrame::enter(&record.activity)))
+    start(context, move || drop(CellFrame::enter(&record.activity, Some(context))))
   });
   runs.into_iter().for_each(|run| run.join().expect("a run"));
   assert!(!record.activity.runs_frame(), "a frame is left over");

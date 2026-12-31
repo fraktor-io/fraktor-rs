@@ -128,6 +128,14 @@ quint:
     model_internal:
     - init
     - step
+  - spec: crates/actor/kernel/specs/boundary/own_work_context_boundary.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+    - startsWith
+    - startsAgain
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -971,7 +979,72 @@ scenarios:
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:455-494
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
+  SCN-LC-030:
+    quint_runs:
+    - own_work_context_boundary::runnerFindsItselfByTheBoundaryTest
+    - own_work_context_boundary::hostTellsContextsApartTest
+    - own_work_context_boundary::nobodyWaitsWithoutANameTest
+    - own_work_context_boundary::dropRunsOthersOnlyOutsideAFrameTest
+    quint_invariants:
+    - own_work_context_boundary::contractKept
+    quint_actions:
+    - own_work_context_boundary::entersReceive
+    - own_work_context_boundary::entersHook
+    - own_work_context_boundary::entersAnswer
+    - own_work_context_boundary::leavesFrame
+    - own_work_context_boundary::runnerAsks
+    - own_work_context_boundary::otherAsks
+    - own_work_context_boundary::dropsSystem
+    - own_work_context_boundary::dropsDriver
+    mbt_replays:
+    - mbt-replays/own-work-context.json
+    rust_tests:
+    - crates/actor/kernel/src/kernel/executor/own_work_context_test.rs::a_context_in_a_frame_is_inside_the_work_of_its_system
+    - crates/actor/kernel/src/kernel/executor/own_work_context_test.rs::a_context_in_a_frame_does_not_wait_for_itself
+    - crates/actor/kernel/src/kernel/executor/own_work_context_test.rs::a_context_that_has_left_its_frame_is_outside
+    - crates/actor/kernel/src/kernel/executor/own_work_context_test.rs::another_context_is_outside_where_somebody_names_it
+    - crates/actor/kernel/src/kernel/executor/own_work_context_test.rs::an_actor_that_drops_its_system_runs_no_other_actor_in_its_receive
+    - crates/actor/kernel/src/kernel/executor/own_work_context_test.rs::an_actor_that_drops_the_driver_of_its_system_runs_no_other_actor_in_its_receive
+    - crates/actor/kernel/src/kernel/executor/own_work_context_test.rs::a_drop_outside_a_frame_runs_the_other_actors
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1141
 negative_control_runs:
+  own_work_context_boundary::mutantFrameForgetsRunnerTest:
+    ears_ids:
+    - EARS-LC-025
+    breaks:
+    - own_work_context_boundary::contractKept
+    mbt_replays:
+    - mbt-replays/own-work-context-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1141
+  own_work_context_boundary::mutantOtherIsTheRunnerTest:
+    ears_ids:
+    - EARS-LC-025
+    breaks:
+    - own_work_context_boundary::contractKept
+    mbt_replays:
+    - mbt-replays/own-work-context-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1141
+  own_work_context_boundary::mutantSystemRunsOthersTest:
+    ears_ids:
+    - EARS-LC-025
+    breaks:
+    - own_work_context_boundary::contractKept
+    mbt_replays:
+    - mbt-replays/own-work-context-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1141
+  own_work_context_boundary::mutantDriverRunsOthersTest:
+    ears_ids:
+    - EARS-LC-025
+    breaks:
+    - own_work_context_boundary::contractKept
+    mbt_replays:
+    - mbt-replays/own-work-context-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1141
   actor_liveness_impl::bugALiveActorIsCalledEndedTest:
     ears_ids:
     - EARS-LC-023
