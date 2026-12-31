@@ -93,6 +93,8 @@ impl StreamError {
     } else if let Some(text) = payload.downcast_ref::<String>() {
       Self::from_message(text.clone())
     } else {
+      // The destructor of the payload may panic as well.
+      Self::run_cleanup(move || payload);
       Self::from_message("stream stage panicked")
     }
   }
