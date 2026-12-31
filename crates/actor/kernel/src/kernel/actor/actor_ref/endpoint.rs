@@ -100,6 +100,14 @@ impl Endpoint {
     }
   }
 
+  /// Waits with a system message while another context hands on what a router has held
+  /// during its start.
+  pub(crate) fn waits_out_start_for_system(&self) {
+    if let Self::Routed(routed) = self {
+      routed.waits_out_start_for_system();
+    }
+  }
+
   /// Returns the function that takes the messages, when this endpoint has one.
   pub(crate) fn function(&self) -> Option<&Arc<FunctionBoundary>> {
     match self {

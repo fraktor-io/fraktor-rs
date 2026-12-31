@@ -137,6 +137,7 @@ impl<C: MailboxCell> Mailbox<C> {
     let is_plain = self.queue.is_plain()
       && !self.observer.is_bound()
       && self.routing.is_open()
+      && !self.started.is_handing_on()
       && self.unstarted.as_ref().is_none_or(|unstarted| unstarted.is_settled());
     if !is_plain {
       return Err(envelope);
@@ -144,7 +145,7 @@ impl<C: MailboxCell> Mailbox<C> {
     self.queue.enqueue(envelope)?;
     // The fence of `try_schedule`, between the push and what this reads.
     fence(Ordering::SeqCst);
-    Ok(!self.leaves_run_to_start() && !self.status.is_scheduled())
+    Ok(!self.leaves_send_to_start() && !self.status.is_scheduled())
   }
 
   /// Hands a run to the dispatcher when this call wins the scheduled bit, after
@@ -168,6 +169,9 @@ impl<C: MailboxCell> Mailbox<C> {
   /// still full once its push time-out has run out. The caller sends every
   /// returned envelope to dead letters.
   pub(crate) fn enqueue(&self, envelope: Envelope) -> Result<(), Refused> {
+    if !self.waits_out_hand_on() {
+      return Err(Refused::One(envelope));
+    }
     let mut spent = Duration::ZERO;
     let mut envelope = envelope;
     loop {

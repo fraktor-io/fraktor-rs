@@ -943,6 +943,7 @@ impl SharedTables {
   ) -> Arc<Mailbox<ActorCell>> {
     let mut mailbox = mailbox
       .with_deferred_start(deferred)
+      .with_start_wait(self.unstarted_push_timeout)
       .with_reservations(Arc::clone(&self.reservations))
       .with_refused_system_route(Arc::clone(&self.refused_system_route))
       .with_failure_catcher(self.catcher.clone())

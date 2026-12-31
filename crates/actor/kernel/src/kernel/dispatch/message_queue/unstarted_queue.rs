@@ -44,7 +44,8 @@ use crate::kernel::sync::{Arc, LockCell, ReentrantCell, SetOnce, SpinLockFactory
 #[path = "unstarted_queue_test.rs"]
 mod tests;
 
-fn host_can_block() -> bool {
+/// Returns whether senders can wait here for the start of an actor.
+pub(crate) fn host_can_block() -> bool {
   let host = execution_host();
   execution_context_id().is_some() && host.new_wait_signal().is_some() && host.wait_time().is_some()
 }
@@ -130,6 +131,12 @@ impl UnstartedQueue {
   pub(crate) fn with_push_timeout(mut self, timeout: Duration) -> Self {
     self.push_timeout = timeout;
     self
+  }
+
+  /// Returns the lock that senders wait for while the guardian hands on what was kept, and
+  /// for how long they do, or `None` on a host that cannot block.
+  pub(crate) fn start_lock(&self) -> Option<(&ReentrantCell<()>, Duration)> {
+    self.can_block.then_some((&self.move_lock, self.push_timeout))
   }
 
   /// Returns whether the real queue was built. An envelope classified
