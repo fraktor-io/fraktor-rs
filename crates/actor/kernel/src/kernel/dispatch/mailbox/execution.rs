@@ -29,6 +29,10 @@ use super::{
 use crate::kernel::dispatch::{message_queue::MessageQueue, Throughput};
 use crate::kernel::execution_host;
 
+#[cfg(test)]
+#[path = "execution_test.rs"]
+mod tests;
+
 impl<C: MailboxCell> Mailbox<C> {
   /// Closes the mailbox without holding any lock or waiting for senders inside
   /// a custom queue, and returns what it held: the normal messages (of a
@@ -64,16 +68,18 @@ impl<C: MailboxCell> Mailbox<C> {
       team.leave(self);
     }
     // `become_closed` atomically picks the single closer (`Mailbox.scala:199-211`).
-    // The system messages close next (`Mailbox.scala:354-368`), then the cell slot
-    // closes atomically without waiting, and then the queue drains without waiting
-    // for any sender inside a custom queue.
+    // The cell slot closes next, atomically and without waiting. The system messages
+    // close after it (`Mailbox.scala:354-368`), so a watcher that is told of the end
+    // because its `Watch` came too late finds that the actor has ended, as after
+    // `becomeClosed` (`AbstractDispatcher.scala:279-284`, `dungeon/Dispatch.scala:71`).
+    // Then the queue drains without waiting for any sender inside a custom queue.
     if !self.status.become_closed() {
       return CloseDrain::empty();
     }
     // No later close comes this far, so an unwind has to detach as well.
     let detach = DetachOnUnwind(self);
-    let system = self.system.close();
     let mut cell = close_slot(&self.cell);
+    let system = self.system.close();
     let lent = self.lent.close();
     let messages = if self.has_team() {
       self.unstarted.as_ref().map_or_else(Vec::new, |unstarted| unstarted.drain())
