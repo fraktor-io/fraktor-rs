@@ -9,9 +9,9 @@
     "operation": "Run a stream with AccumulateStage::stateful_map and try_stateful_map on an actor system, and let create, the function, or the closing function throw or return an error at each place where Pekko calls it",
     "observation": "The elements of the receiver, the end that each neighbour sees with its error, the number of created and closed states, and the logged errors are the same as in the spec after every step",
     "pending": {
-      "quint": "Locally, quint test passes the 22 runs, and the invariant holds in 5,000 random walks of 14 steps; no CI run is recorded yet",
-      "reach": "Locally, the replay of the 17 runs passes from the cache and live, at time factors 1 and 3; no CI run is recorded yet",
-      "rust": "Locally, the replay stops at each of the 5 defects on the step and the field that it names; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 25 runs, and the invariant holds in 5,000 random walks of 14 steps; no CI run is recorded yet",
+      "reach": "Locally, the replay of the 19 runs passes from the cache and live, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, the replay stops at each of the 6 defects on the step and the field that it names; no CI run is recorded yet",
       "before_fix": "Locally, failedCreateKeepsTheClosingElementTest failed before the fix at step 4, SenderGives.got, without the closing element, and the code followed bugCreatesBeforeTheClosingElementTest to its end; no CI run is recorded"
     }
   }

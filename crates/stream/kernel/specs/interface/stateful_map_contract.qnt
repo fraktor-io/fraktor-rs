@@ -9,13 +9,16 @@
 // A restart pushes the closing element of the old state before it creates the new one. So a `create` that throws
 // fails the stage behind that element, and the interpreter hands out a pushed element before the failure.
 //
-// Left out: a receiver that leaves while the closing element waits for its demand. There Pekko calls `onComplete`
-// once more (GraphStage.scala:1342, Ops.scala:2491-2495).
-//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2538, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:358-376, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:674-692, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:900-913, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1241-1273
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2538, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:358-376, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:674-692, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:900-913, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1241-1273, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1342, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1171-1173
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:105-261, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:370-447, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:474-517
-// Differences: none.
+// Differences: a receiver that leaves while the closing element waits for its demand, as the note below says.
+//
+// CAUTION (2026-12-31, #3851): when the receiver leaves while the closing element waits, the code of Pekko calls
+// `onComplete` a second time on the closed state. The waiting emission hands the cancel on to the stage
+// (GraphStage.scala:1342), and `onDownstreamFinish` does not check whether the state is closed (Ops.scala:2491-2495).
+// The documentation of Pekko says that `onComplete` "is called only once when the upstream or downstream finished"
+// (Flow.scala:1172). fraktor keeps to that: the element is dropped, and the state is not closed again.
 module stateful_map_contract {
   // fraktor-added: bound of the elements in one run of the model.
   pure val MAX_ELEMENTS = 3
@@ -143,6 +146,11 @@ module stateful_map_contract {
   // fraktor-added: the sender has ended, and the closing element waits for a demand.
   pure def waits(s: Seen): bool = s.sender != Sending and s.receiver == Receiving
 
+  // `onComplete` has run already, and what it left is dropped, as the documentation says of a value for which the
+  // downstream is not available. The code of Pekko calls `onComplete` again, see the header.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1171-1173
+  pure def leftWaiting(s: Seen): Seen = { ...s, receiver: Left }
+
   // fraktor-added: the end that waits behind the closing element.
   pure def waitingEnd(s: Seen): Receiver = if (s.sender == Broken) GotFailure(OfSender) else GotCompletion
 
@@ -211,8 +219,12 @@ module stateful_map_contract {
     moves(closedAndEnded(state.close, { ...state.seen, sender: Broken }, GotFailure(OfSender)), SenderFails),
   }
 
+  // The receiver can leave while the stage runs, and also while the closing element waits.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2491-2495
-  action receiverLeaves: bool = all { isOpen(state.seen), moves(left(state.close, state.seen), ReceiverLeaves) }
+  action receiverLeaves: bool = all {
+    state.seen.receiver == Receiving,
+    moves(if (waits(state.seen)) leftWaiting(state.seen) else left(state.close, state.seen), ReceiverLeaves),
+  }
 
   // fraktor-added: terminal stutter once the stream is over, so that Apalache reports no deadlock there.
   action idle: bool = all { state.seen.receiver != Receiving, moves(state.seen, Idle) }
@@ -260,6 +272,12 @@ module stateful_map_contract {
     moves(failed(closing, OfClose), SenderCompletes)
   }
 
+  // fraktor-added: a cancel that finds the closing element waiting closes the state again, as the code of Pekko does.
+  action bugLateCancelClosesAgain: bool = {
+    val gone = leftWaiting(state.seen)
+    moves({ ...gone, closed: gone.closed + 1 }, ReceiverLeaves)
+  }
+
   // Every state that was created is closed once, and only the state in use is open.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:370-447
   val everyStateIsClosedOnce: bool =
@@ -272,11 +290,14 @@ module stateful_map_contract {
     else state.seen.closed - (if (waits(state.seen) or state.seen.receiver == Left) 1 else 0)
   )
 
-  // The two neighbours of a failed stage learn of the same error.
+  // The two neighbours of a failed stage learn of the same error. A receiver that leaves a waiting closing element
+  // finds a sender that has ended.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:954-999
   val bothSidesGetTheSameFailure: bool = match state.seen.receiver {
     | GotFailure(failure) => Set(Completed, Broken, CancelledWith(failure)).contains(state.seen.sender)
-    | Left => state.seen.sender == (if (state.close == CloseThrows) CancelledWith(OfClose) else Cancelled)
+    | Left =>
+      if (Set(Completed, Broken).contains(state.seen.sender)) state.close == LeavesElement
+      else state.seen.sender == (if (state.close == CloseThrows) CancelledWith(OfClose) else Cancelled)
     | _ => Set(Sending, Completed, Broken).contains(state.seen.sender)
   }
 
@@ -410,6 +431,25 @@ module stateful_map_contract {
     .then(receiverAsks).then(senderGives(true)).then(receiverLeaves)
     .expect(state.seen.sender == CancelledWith(OfClose) and state.seen.logs == [StageError(OfClose)] and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1171-1173
+  run cancellationBehindACompletionClosesOnceTest = start(Stop, Creates, LeavesElement)
+    .then(receiverAsks).then(senderGives(true)).then(senderCompletes)
+    .expect(waits(state.seen) and state.seen.closed == 1 and invariant)
+    .then(receiverLeaves)
+    .expect(and {
+      state.seen.got == [Mapped(1)],
+      state.seen.closed == 1,
+      state.seen.sender == Completed,
+      state.seen.logs == List(),
+      invariant,
+    })
+    .then(idle)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1171-1173
+  run cancellationBehindAFailureClosesOnceTest = start(Stop, Creates, LeavesElement)
+    .then(senderFails).then(receiverLeaves)
+    .expect(state.seen.got == List() and state.seen.closed == 1 and state.seen.sender == Broken and invariant)
+
   // fraktor-added: the negative control loses the closing element.
   run bugCreatesBeforeTheClosingElementTest = start(Restart, SecondCreateThrows, LeavesElement)
     .then(receiverAsks).then(senderGives(true)).then(receiverAsks).then(bugCreatesBeforeTheClosingElement)
@@ -434,4 +474,9 @@ module stateful_map_contract {
   run bugCloseFailsWithoutALogTest = start(Stop, Creates, CloseThrows)
     .then(receiverAsks).then(bugCloseFailsWithoutALog)
     .expect(not(thrownErrorsAreLoggedOnce))
+
+  // fraktor-added: the negative control closes a state twice whose closing element waited.
+  run bugLateCancelClosesAgainTest = start(Stop, Creates, LeavesElement)
+    .then(senderCompletes).then(bugLateCancelClosesAgain)
+    .expect(not(everyStateIsClosedOnce))
 }

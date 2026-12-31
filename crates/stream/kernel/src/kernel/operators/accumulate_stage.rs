@@ -159,7 +159,8 @@ impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
   }
 
   /// Maps each element with private mutable state. The closing callback runs once per
-  /// created state and can emit a final element while the outlet remains open.
+  /// created state and can emit a final element while the outlet remains open. An element that still
+  /// waits for demand when the downstream cancels is dropped.
   #[must_use]
   pub fn stateful_map<S: Send + 'static>(
     create: impl Fn() -> S + Send + Sync + 'static,
@@ -426,7 +427,8 @@ impl<In: Send + 'static, S: Send, Out: Send + 'static> InOutHandler for Accumula
   }
 
   /// Closes the state before the upstream is cancelled. A closing function that throws fails the stage, so
-  /// its error is what the upstream gets (`Ops.scala:2491-2495`).
+  /// its error is what the upstream gets (`Ops.scala:2491-2495`). A state whose last element still waits for
+  /// demand is closed already, so the element is dropped and nothing is closed again (`Flow.scala:1172`).
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
     self.close()?;
     cx.cancel_stage(cause);

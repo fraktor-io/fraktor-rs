@@ -1,0 +1,22 @@
+category: Upstream contradiction (the code of Pekko breaks its documented contract; approved by the owner on 2026-12-31)
+topic: The closing function of `AccumulateStage::stateful_map` when the downstream cancels while the last element waits
+pekko_source: >-
+  `stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1171-1173`,
+  `stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2491-2529`,
+  `stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1342`
+current_behavior: >-
+  The documentation of Pekko says that `onComplete` "is called only once when the upstream or downstream finished".
+  The code calls it twice in one case. The upstream has ended, `onComplete` has returned an element, and that element
+  waits for demand. If the downstream cancels now, the waiting emission hands the cancel on to the stage
+  (`GraphStage.scala:1342`), and `onDownstreamFinish` calls `onComplete(state)` without a look at
+  `needInvokeOnCompleteCallback` (`Ops.scala:2491-2495`), which only `postStop` checks (`Ops.scala:2525-2529`).
+  No spec of Pekko covers the case. In fraktor the closing function runs once for each state, as the documentation
+  says. The waiting element is dropped, and the state is not closed again. The function takes the state by value
+  (`close: Fn(S)`), so a function that releases a resource owns it and cannot release it twice.
+  Contract: `crates/stream/kernel/specs/interface/stateful_map_contract.qnt`.
+issue: '#3851'
+resolution_plan: >-
+  None. Approved by the owner as a permanent difference (2026-12-31, #3851). The reason ends when Pekko checks in
+  `onDownstreamFinish` whether the state is closed. Then both behave alike, and this entry and the `CAUTION` go. If
+  Pekko documents the second call instead, the owner decides again.
+status: —
