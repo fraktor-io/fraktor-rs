@@ -65,16 +65,25 @@ async fn a_hub_reports_a_persistent_accept_failure_and_rests() {
   assert_rests_between_failures(Owner::Hub).await;
 }
 
-#[tokio::test]
-async fn a_connection_that_its_device_gave_up_costs_no_rest() {
+async fn assert_costs_no_rest(fault: Fault) {
   let mut scene = AcceptScene::start(Owner::Gateway).await;
-  scene.set_fault(Some(Fault::NextAborts));
+  scene.set_fault(Some(fault));
   scene.connect().await;
   let outcome = scene.outcome();
   assert_eq!(outcome.tries, Tries { accepted: 1, failed: 1 }, "the next connection is accepted without any time");
   assert!(outcome.reports.is_empty(), "the listener has not failed: {:?}", outcome.reports);
   scene.greet().await;
   scene.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_connection_that_its_device_gave_up_costs_no_rest() {
+  assert_costs_no_rest(Fault::NextAborts).await;
+}
+
+#[tokio::test]
+async fn a_connection_that_its_device_reset_costs_no_rest() {
+  assert_costs_no_rest(Fault::NextResets).await;
 }
 
 /// The gateway looks at a connection that has greeted before it goes on to accept.

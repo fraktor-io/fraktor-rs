@@ -167,9 +167,12 @@ impl LinkServer {
   }
 }
 
+/// Tells a connection that its device gave up from a failure of the listener.
+///
+/// Windows has the error `WSAECONNRESET` for such a connection, and the other systems `ECONNABORTED`.
 fn accept_failure(error: &io::Error) -> EdgeAcceptFailure {
   match error.kind() {
-    | io::ErrorKind::ConnectionAborted => EdgeAcceptFailure::ConnectionAborted,
+    | io::ErrorKind::ConnectionAborted | io::ErrorKind::ConnectionReset => EdgeAcceptFailure::ConnectionAborted,
     | _ => EdgeAcceptFailure::Listener,
   }
 }

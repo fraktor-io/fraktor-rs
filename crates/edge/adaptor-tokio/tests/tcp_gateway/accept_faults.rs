@@ -27,6 +27,8 @@ static WATCHED: Mutex<BTreeMap<SocketAddr, Watched>> = Mutex::new(BTreeMap::new(
 pub(crate) enum Fault {
   /// The next call fails, as when a device has given its connection up.
   NextAborts,
+  /// The next call fails as on Windows when a device has given its connection up.
+  NextResets,
   /// Every call fails, as when the process has no file descriptor left.
   Exhausted,
 }
@@ -51,6 +53,10 @@ impl Watched {
       | Fault::NextAborts => {
         self.fault = None;
         Some(libc::ECONNABORTED)
+      },
+      | Fault::NextResets => {
+        self.fault = None;
+        Some(libc::ECONNRESET)
       },
       | Fault::Exhausted => Some(libc::EMFILE),
     }
