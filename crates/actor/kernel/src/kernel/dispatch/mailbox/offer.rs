@@ -24,7 +24,7 @@ use portable_atomic::{fence, Ordering};
 
 use crate::kernel::{
   dispatch::{
-    mailbox::{own_queue::MailboxQueue, Mailbox, MailboxCell, Refused},
+    mailbox::{own_queue::MailboxQueue, Mailbox, MailboxCell, MailboxRun, Refused},
     message_queue::{ClassifiedEnvelope, UnstartedOffer},
     pool::SecondRefusal,
   },
@@ -78,6 +78,22 @@ impl<C: MailboxCell> Mailbox<C> {
       return result;
     }
     Self::with_late(result, self.take_late())
+  }
+
+  /// Gives `envelope`, which the run of this member has taken and must not handle, back to the
+  /// balancing team, and wakes an idle member for it. Whoever looked at the queue meanwhile,
+  /// as the end of the start does, did not see it there.
+  ///
+  /// The thread of this run is one that the executor counts as busy, but the run ends without
+  /// another look at the queue. So an executor at full throttle gets the idle member as well.
+  pub(super) fn leave_to_team(&self, envelope: Envelope) {
+    let Some(team) = &self.team else {
+      return self.route_refused(envelope);
+    };
+    let refused = self.with_late_cleanup(true, || team.put_back(envelope)).err();
+    self.routing.note_enqueue();
+    refused.into_iter().chain(self.take_late()).for_each(|envelope| self.route_refused(envelope));
+    team.reserve_idle(|| false).and_then(MailboxRun::hand_over);
   }
 
   /// Takes what lies on the queue after its last drain
@@ -136,7 +152,7 @@ impl<C: MailboxCell> Mailbox<C> {
   ///
   /// Returns a refusal when [`send`](Self::send) returns one.
   pub(crate) fn dispatch_pushed(mailbox: &Arc<Self>) -> Option<SecondRefusal> {
-    Self::try_schedule_after_fence(mailbox).and_then(super::MailboxRun::hand_over)
+    Self::try_schedule_after_fence(mailbox).and_then(MailboxRun::hand_over)
   }
 
   /// Puts a normal message on the queue. When a bounded queue is full and

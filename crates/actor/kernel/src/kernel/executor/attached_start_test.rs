@@ -25,6 +25,7 @@ use super::pooled_ticket_test::{executor_with, HeldPool};
 use super::*;
 use crate::kernel::actor::logging::{EventSink, LogEvent};
 use crate::kernel::actor::ActorContext;
+use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind};
 use crate::kernel::executor::dispatcher_execution_context::DISPATCHER_LOG_SOURCE;
 use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
@@ -32,7 +33,7 @@ use crate::kernel::tests::StdLockFactory;
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };
-use std::sync::OnceLock;
+use std::sync::{Condvar, OnceLock};
 
 const REFUSED_TWICE: &str = "registerForExecution was rejected twice!";
 const FAILED_SEND: &str = "swallowing exception during message send";
@@ -46,6 +47,9 @@ enum Answer {
   RunThenSend(&'static [&'static str]),
   /// The same, and then somebody stops the actor that is `Shared::actor`.
   RunThenStop,
+  /// Runs it on another thread up to the message that it takes, and then somebody stops the
+  /// actor. The run goes on once the start has put a message on the queue of [`Halting`].
+  StopDuringRun,
   Refuse,
   Panic,
 }
@@ -59,6 +63,8 @@ struct Shared {
   sends_at_report: AtomicBool,
   reports: Mutex<Vec<String>>,
   handled: Mutex<Vec<&'static str>>,
+  halt: Halt,
+  overlapping_run: Mutex<Option<thread::JoinHandle<()>>>,
 }
 
 impl Shared {
@@ -70,9 +76,99 @@ impl Shared {
     self.on_another_thread(|actor| assert!(actor.send_system_message(SystemMessage::Terminate).is_ok()));
   }
 
+  fn stop_during(&self, task: Runnable) {
+    self.halt.next.store(true, Ordering::SeqCst);
+    *self.overlapping_run.lock().unwrap() = Some(thread::spawn(|| task.run()));
+    self.halt.reached.wait();
+    self.stop();
+  }
+
   fn on_another_thread(&self, act: impl FnOnce(ActorRef) + Send + 'static) {
     let actor = self.actor.get().and_then(WeakActorRef::upgrade).expect("the actor is attached");
     thread::spawn(move || act(actor)).join().expect("the other thread returns");
+  }
+}
+
+/// Something that happens once, and that another thread waits for.
+#[derive(Default)]
+struct Event(Mutex<bool>, Condvar);
+
+impl Event {
+  fn raise(&self) {
+    *self.0.lock().unwrap() = true;
+    self.1.notify_all();
+  }
+
+  fn wait(&self) {
+    let limit = dilated(Duration::from_secs(30));
+    let (raised, _) = self.1.wait_timeout_while(self.0.lock().unwrap(), limit, |raised| !*raised).unwrap();
+    assert!(*raised, "the other thread hangs");
+  }
+}
+
+/// Where the next run that takes a message from [`Halting`] waits for the start.
+#[derive(Default)]
+struct Halt {
+  next: AtomicBool,
+  reached: Event,
+  moved: Event,
+  taken: Event,
+}
+
+/// The queue of a team. It holds a run between its look at the system messages and the message
+/// that it takes, and the start until the run has that message.
+struct Halting {
+  inner: UnboundedQueue,
+  shared: Arc<Shared>,
+}
+
+impl MessageQueue for Halting {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    let put = self.inner.enqueue_classified(envelope);
+    if self.shared.halt.next.load(Ordering::SeqCst) {
+      self.shared.halt.moved.raise();
+      self.shared.halt.taken.wait();
+    }
+    put
+  }
+
+  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
+    self.inner.enqueue_first(envelopes)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    let halt = &self.shared.halt;
+    if !halt.next.load(Ordering::SeqCst) {
+      return self.inner.dequeue();
+    }
+    halt.reached.raise();
+    halt.moved.wait();
+    let taken = self.inner.dequeue();
+    halt.taken.raise();
+    taken
+  }
+
+  fn has_messages(&self) -> bool {
+    self.inner.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.inner.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.inner.drain()
+  }
+}
+
+impl MessageQueueFactory for Answering {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
+    Arc::new(Halting { inner: UnboundedQueue::new(locks), shared: Arc::clone(&self.0) })
   }
 }
 
@@ -86,6 +182,10 @@ impl DispatcherExecutor for Answering {
     match answer {
       | Answer::Refuse => return Err(RejectedExecution::new(task).into()),
       | Answer::Panic => panic!("the executor fails (expected)"),
+      | Answer::StopDuringRun => {
+        self.0.stop_during(task);
+        return Ok(());
+      },
       | Answer::Run | Answer::RunThenSend(_) | Answer::RunThenStop => {},
     }
     thread::spawn(|| task.run()).join().expect("the run returns");
@@ -363,11 +463,26 @@ fn attach_to_team(
   props: Props,
   parent: Option<&ActorRef>,
 ) -> [ActorRef; 2] {
+  let teammate = attach_quiet(executor, pool, answering);
+  [teammate, attach_behind(executor, pool, answering, props, parent)]
+}
+
+fn attach_quiet(executor: &Executor, pool: &HeldPool, answering: &Answering) -> ActorRef {
   let shared = Arc::clone(&answering.0);
   let quiet = Props::new(move || Quiet(Arc::clone(&shared)));
   let teammate = executor.try_attach_user(quiet.with_dispatcher("answering"), None).unwrap();
   while pool.run_next() {}
   assert_eq!(answering.0.asked.load(Ordering::SeqCst), 1, "the teammate has started");
+  teammate
+}
+
+fn attach_behind(
+  executor: &Executor,
+  pool: &HeldPool,
+  answering: &Answering,
+  props: Props,
+  parent: Option<&ActorRef>,
+) -> ActorRef {
   let props = props.with_dispatcher("answering");
   let strategy = SupervisorStrategy::default_strategy();
   let actor = match parent {
@@ -376,7 +491,7 @@ fn attach_to_team(
   };
   answering.0.actor.set(actor.downgrade()).ok().expect("one actor");
   while pool.run_next() {}
-  [teammate, actor]
+  actor
 }
 
 /// The message of a balancing actor waits for `replaceWith` as well, which puts it on the shared
@@ -398,6 +513,53 @@ fn a_stop_goes_ahead_of_the_own_message_of_a_balancing_actor() {
     assert_eq!(answering.0.asked.load(Ordering::SeqCst), 4, "below an actor: {is_below_actor}");
     executor.force_release();
   }
+}
+
+/// The first run of the second actor of a team is under way while its start goes on. The run has
+/// found no system message, and then `Terminate` comes and the start puts the message that the
+/// actor has sent itself on the shared queue. `left` has been there before.
+fn handled_around_a_stop_during_the_first_run(left: Option<&'static str>) -> Vec<&'static str> {
+  // The executor refuses each run for what is left there twice: the one that its sender asks
+  // for, and the one of the teammate that the actor wakes when it sends itself its message.
+  let refused = left.map_or(&[][..], |_| &[Answer::Refuse; 2]);
+  let answers = [&[Answer::Run][..], refused, &[Answer::StopDuringRun], refused, &[Answer::Run; 4]].concat();
+  let (pool, answering, executor) = balancing_system_with(&answers);
+  let mut settings = DispatchSettings::new();
+  let queues = MailboxKind::Custom(Arc::new(answering.clone()), MailboxSemantics::Unbounded);
+  settings.set_dispatcher_mailbox_kind("answering", queues);
+  executor.set_dispatch_settings(settings);
+  let teammate = attach_quiet(&executor, &pool, &answering);
+  if let Some(text) = left {
+    teammate.tell(text, teammate.no_sender());
+  }
+  let shared = Arc::clone(&answering.0);
+  let _actor = attach_behind(&executor, &pool, &answering, Props::new(move || Busy(Arc::clone(&shared))), None);
+  let run = answering.0.overlapping_run.lock().unwrap().take().expect("the run overlaps the start");
+  run.join().expect("the run returns");
+  while pool.run_next() {}
+
+  let handled = answering.0.handled.lock().unwrap().clone();
+  executor.force_release();
+  handled
+}
+
+/// `replaceWith` hands `Terminate` to the cell before it puts the message on the shared queue
+/// (`RepointableActorRef.scala:224-250`), also when the run has looked for system messages
+/// before that. The rest of the team takes the message (#3932).
+#[test]
+fn a_stop_during_the_first_run_goes_ahead_of_the_own_message_of_a_balancing_actor() {
+  assert_eq!(handled_around_a_stop_during_the_first_run(None), ["post_stop", "its own"]);
+}
+
+/// A message for a teammate does not wait for the start, and the run takes it as Pekko's does,
+/// which looks at the system messages only behind it (`dispatch/Mailbox.scala:262-301`).
+#[test]
+fn a_stop_during_the_first_run_does_not_hold_up_a_message_for_a_teammate() {
+  let mut handled = handled_around_a_stop_during_the_first_run(Some("for the team"));
+  // The teammate takes this one at any time.
+  handled.retain(|text| *text != "its own");
+
+  assert_eq!(handled, ["for the team", "post_stop"]);
 }
 
 /// Sends itself a message and stops itself in its first run.

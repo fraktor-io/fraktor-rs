@@ -7396,6 +7396,10 @@ impl MailboxCell for ActorCell {
     shared.system_invoke(self, mailbox, message);
   }
 
+  fn is_addressed_by(&self, envelope: &Envelope) -> bool {
+    envelope.recipient().is_none_or(|recipient| *recipient == self.self_ref())
+  }
+
   fn route_closed_system_message(
     &mut self,
     shared: &mut &SharedTables,

@@ -59,6 +59,7 @@ use crate::kernel::{
 
 // The replay of specs/balancing_team.qnt.
 mod balancing_team_mbt_test;
+mod member_start_test;
 
 #[derive(Default)]
 struct Worker {
@@ -73,7 +74,15 @@ impl MailboxCell for Worker {
     Next::Continue
   }
 
-  fn system_invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _message: SystemMessage) {}
+  fn system_invoke(&mut self, _env: &mut (), mailbox: &Mailbox<Self>, message: SystemMessage) {
+    match message {
+      | SystemMessage::Suspend => {
+        mailbox.suspend();
+      },
+      | SystemMessage::Terminate => panic!("the actor fails while it stops (expected)"),
+      | _ => {},
+    }
+  }
 }
 
 /// An executor that runs nothing and says that it is full when told so.
@@ -120,14 +129,14 @@ impl Bench {
   }
 
   fn mailbox(&self, queue: Arc<dyn MessageQueue>) -> Mailbox<Worker> {
-    let mailbox = Mailbox::for_actor(
-      queue,
-      RunLimits::new(Throughput::new(5)),
-      Arc::downgrade(&self.executor),
-      Arc::new(|_: Envelope| {}),
-    )
-    .with_team(Some(Arc::clone(&self.team)))
-    .with_pool_slot(Some(0));
+    self.mailbox_with(queue, Arc::new(|_: Envelope| {}))
+  }
+
+  /// A mailbox that hands what is refused to `route`.
+  fn mailbox_with(&self, queue: Arc<dyn MessageQueue>, route: Arc<dyn Fn(Envelope) + Send + Sync>) -> Mailbox<Worker> {
+    let mailbox = Mailbox::for_actor(queue, RunLimits::new(Throughput::new(5)), Arc::downgrade(&self.executor), route)
+      .with_team(Some(Arc::clone(&self.team)))
+      .with_pool_slot(Some(0));
     mailbox.install_cell(Worker::default());
     mailbox
   }
@@ -348,8 +357,13 @@ fn a_member_that_was_dropped_unclosed_is_skipped() {
 
 /// An attached actor: it keeps what is sent until its guardian starts it.
 fn attached(bench: &Bench) -> Arc<Mailbox<Worker>> {
+  attached_with(bench, Arc::new(|_: Envelope| {}))
+}
+
+/// The same with a `route` for what is refused.
+fn attached_with(bench: &Bench, route: Arc<dyn Fn(Envelope) + Send + Sync>) -> Arc<Mailbox<Worker>> {
   let unstarted = Arc::new(UnstartedQueue::shared(Arc::clone(bench.team.queue()), &SpinLockFactory));
-  let mailbox = bench.mailbox(Arc::new(Arc::clone(&unstarted)));
+  let mailbox = bench.mailbox_with(Arc::new(Arc::clone(&unstarted)), route);
   Arc::new(mailbox.with_unstarted_queue(unstarted).with_deferred_start(true))
 }
 

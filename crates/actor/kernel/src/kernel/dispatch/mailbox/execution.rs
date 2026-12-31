@@ -29,6 +29,7 @@ use super::{
 use crate::kernel::dispatch::{message_queue::MessageQueue, Throughput};
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_host;
+use crate::kernel::message::Envelope;
 
 #[cfg(test)]
 #[path = "execution_test.rs"]
@@ -168,12 +169,26 @@ impl<C: MailboxCell> Mailbox<C> {
   /// that arrive after each one (Pekko's `processMailbox`). A message after
   /// which the actor yields ends the run there. Returns how many messages it
   /// took.
-  pub(crate) fn process_mailbox(&self, seat: &mut Seat<C>, env: &mut C::Env<'_>, budget: Option<Throughput>) -> usize {
+  ///
+  /// `is_started` tells whether the run found the actor started before it looked at the
+  /// system messages. If not, a message for the actor [goes behind](Self::take_behind_system_messages)
+  /// the system messages of the start.
+  pub(crate) fn process_mailbox(
+    &self,
+    seat: &mut Seat<C>,
+    env: &mut C::Env<'_>,
+    budget: Option<Throughput>,
+    is_started: bool,
+  ) -> usize {
     let mut left = budget.unwrap_or(self.limits.throughput()).messages();
     let deadline = self.limits.deadline_from_now();
     let mut delivered = 0;
     while self.status.should_process_message() {
-      let Some(envelope) = self.queue.dequeue(seat.consumer_mut()) else { break };
+      let mut taken = self.queue.dequeue(seat.consumer_mut());
+      if !is_started {
+        taken = taken.and_then(|envelope| self.take_behind_system_messages(seat, env, envelope));
+      }
+      let Some(envelope) = taken else { break };
       let next = {
         let _processing = ProcessingGuard::enter(&self.processing);
         seat.invoke(env, self, envelope)
@@ -194,6 +209,40 @@ impl<C: MailboxCell> Mailbox<C> {
       }
     }
     delivered
+  }
+
+  /// Handles the system messages that wait ahead of `envelope`, which a run of a member of a
+  /// balancing team has taken before the member counts as started. Returns the envelope for the
+  /// actor to handle, or gives it [back to the team](Self::leave_to_team) when the actor has
+  /// stopped or is suspended.
+  ///
+  /// The start puts what the actor has kept on the queue behind the system messages of that
+  /// time, as `replaceWith` does (`RepointableActorRef.scala:224-250`). The run may have looked
+  /// at the system messages before both came. Whoever finds the envelope finds these system
+  /// messages too, so one look behind the `dequeue` is enough (#3932).
+  ///
+  /// A message for a teammate has not waited for this start. The actor handles it as in Pekko,
+  /// which looks at the system messages behind each message (`Mailbox.scala:262-301`).
+  fn take_behind_system_messages(
+    &self,
+    seat: &mut Seat<C>,
+    env: &mut C::Env<'_>,
+    envelope: Envelope,
+  ) -> Option<Envelope> {
+    if !self.has_system_messages() || !seat.is_addressed_by(&envelope) {
+      return Some(envelope);
+    }
+    let mut held = Some(envelope);
+    execution_host::settle_unwind(
+      || self.process_all_system_messages(seat, env),
+      || execution_host::ignore_unwind(|| held.take().into_iter().for_each(|envelope| self.leave_to_team(envelope))),
+    );
+    let envelope = held?;
+    if self.status.should_process_message() {
+      return Some(envelope);
+    }
+    self.leave_to_team(envelope);
+    None
   }
 }
 

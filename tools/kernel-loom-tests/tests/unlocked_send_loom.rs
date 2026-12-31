@@ -252,6 +252,19 @@ fn loom_finds_the_message_of_a_team_stranded_by_a_start_without_the_fences() {
 }
 
 #[test]
+fn a_member_that_starts_takes_no_kept_message_ahead_of_a_system_message() {
+  let failure = explore_within(
+    SWITCHES,
+    "a_system_message_meets_the_start_of_a_member",
+    system_list::MAILBOX,
+    LeftOut::Nothing,
+    team_wake_up::a_system_message_meets_the_start_of_a_member,
+  );
+
+  assert_eq!(failure, None);
+}
+
+#[test]
 fn every_system_message_of_two_senders_ends_once() {
   let failure = explore(
     "two_senders_meet_a_run_and_a_close",

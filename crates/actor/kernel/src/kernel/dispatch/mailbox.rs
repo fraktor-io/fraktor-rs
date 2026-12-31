@@ -744,7 +744,9 @@ impl<C: MailboxCell> Mailbox<C> {
   /// `replace` once the dispatcher has taken the first run, before the actor counts as
   /// started. A member of a balancing team moves there what it has kept to the shared queue.
   /// Earlier the first run or a teammate would take that ahead of the end of the start
-  /// (`RepointableActorRef.scala:129-131`, `BalancingDispatcher.scala:106-109`, #3932).
+  /// (`RepointableActorRef.scala:129-131`, `BalancingDispatcher.scala:106-109`, #3932). The
+  /// first run can still be under way then, and looks at the system messages once more before it
+  /// hands the member a message of its own.
   pub(crate) fn start(mailbox: &Arc<Self>, replace: impl FnOnce(), hand_on: impl Fn(&Arc<Self>)) -> bool {
     if mailbox.is_started() {
       return true;

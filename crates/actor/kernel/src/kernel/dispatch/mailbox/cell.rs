@@ -48,6 +48,12 @@ pub(crate) trait MailboxCell: Send + Sized + 'static {
   /// Handles one system message.
   fn system_invoke(&mut self, env: &mut Self::Env<'_>, mailbox: &Mailbox<Self>, message: SystemMessage);
 
+  /// Returns whether `envelope` is for this actor. Only the queue of a balancing team holds
+  /// messages for others too.
+  fn is_addressed_by(&self, _envelope: &Envelope) -> bool {
+    true
+  }
+
   /// Takes one system message that a drain had already acquired when a
   /// call it was handling closed the mailbox. The drain hands the
   /// acquired tail over only after that call has returned, so the close

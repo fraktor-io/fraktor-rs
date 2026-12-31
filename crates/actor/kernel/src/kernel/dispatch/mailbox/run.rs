@@ -143,7 +143,9 @@ impl<C: MailboxCell> MailboxRun<C> {
   /// 2. handles the waiting system messages, then normal messages up to the
   ///    throughput and the deadline, with the system messages that arrive
   ///    after each one, until the actor yields. The first run of an actor whose
-  ///    start is still under way takes no normal message;
+  ///    start is still under way takes no normal message, unless it is a member of a balancing
+  ///    team. That one takes what is queued for its teammates, and what is for itself behind the
+  ///    system messages of that time;
   /// 3. puts the actor back, unless the mailbox has closed: then the actor
   ///    is dropped, outside every lock;
   /// 4. clears the scheduled bit;
@@ -212,9 +214,11 @@ impl<C: MailboxCell> MailboxRun<C> {
         {
           mailbox.queue.gather_other_threads();
         }
-        // What a member of a balancing team keeps is not on the queue of the team yet.
+        // A member of a balancing team takes what its team has left. What it keeps itself comes to
+        // that queue before the start ends, and the run puts that behind the system messages.
         let takes_messages = is_started || mailbox.has_team();
-        let delivered = if takes_messages { mailbox.process_mailbox(&mut guard.cell, env, budget) } else { 0 };
+        let delivered =
+          if takes_messages { mailbox.process_mailbox(&mut guard.cell, env, budget, is_started) } else { 0 };
         let result = last(delivered);
         guard.finished = true;
         result
