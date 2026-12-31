@@ -25,7 +25,9 @@
 use std::{
   collections::VecDeque,
   env,
-  panic::{catch_unwind, AssertUnwindSafe},
+  error::Error,
+  fmt,
+  panic::{catch_unwind, panic_any, AssertUnwindSafe},
   process::Command,
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -82,7 +84,8 @@ impl Seen {
   }
 }
 
-/// A user value whose destructor always panics. It is a subscriber, a publisher, an event and an element.
+/// A user value whose destructor always panics. It is a subscriber, a publisher, an event, an element
+/// and an error.
 #[derive(Clone)]
 struct Loud(Seen);
 
@@ -211,6 +214,73 @@ impl<T> Subscriber<T> for Answering {
 
   fn on_complete(&self) -> Result<(), StreamError> {
     Subscriber::<T>::on_complete(&self.0)
+  }
+}
+
+impl fmt::Debug for Loud {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("Loud")
+  }
+}
+
+impl fmt::Display for Loud {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("an error of the user")
+  }
+}
+
+impl Error for Loud {}
+
+/// How a [`Protesting`] subscriber answers.
+#[derive(Clone, Copy)]
+enum Protest {
+  RefusesTheSubscription,
+  ReturnsAnError,
+  Panics,
+}
+
+/// A subscriber that answers with a value whose destructor panics, as its own destructor does.
+struct Protesting {
+  value: Loud,
+  answers: Seen,
+  protest: Protest,
+  subscription: Saved,
+}
+
+impl Protesting {
+  fn new(seen: &Seen, answers: &Seen, protest: Protest) -> Self {
+    Self { value: seen.loud(), answers: answers.clone(), protest, subscription: Saved::default() }
+  }
+
+  fn answer(&self) -> Result<(), StreamError> {
+    self.value.0.failed.fetch_add(1, Ordering::SeqCst);
+    let answer = self.answers.loud();
+    match self.protest {
+      | Protest::Panics => panic_any(answer),
+      | _ => Err(StreamError::from_error(answer)),
+    }
+  }
+}
+
+impl<T> Subscriber<T> for Protesting {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    if matches!(self.protest, Protest::RefusesTheSubscription) {
+      return self.answer();
+    }
+    *self.subscription.lock().unwrap() = Some(subscription);
+    Ok(())
+  }
+
+  fn on_next(&self, _: T) -> Result<(), StreamError> {
+    self.answer()
+  }
+
+  fn on_error(&self, _: StreamError) -> Result<(), StreamError> {
+    self.answer()
+  }
+
+  fn on_complete(&self) -> Result<(), StreamError> {
+    self.answer()
   }
 }
 
@@ -388,6 +458,42 @@ fn a_shutdown_releases_every_waiting_subscriber() {
   });
 }
 
+/// What a waiting subscriber answers to its last signal keeps no other subscriber from its own.
+fn refuse_behind(protest: Protest) {
+  let (mut bench, seen, answers, late) = (Bench::start(), Seen::default(), Seen::default(), Seen::default());
+  let publisher =
+    Source::<u32, _>::never().run_with(&Sink::as_publisher(true), &bench.materializer).expect("the stream runs");
+  bench.settle();
+  for _ in 0..2 {
+    publisher.subscribe(Arc::new(Protesting::new(&seen, &answers, protest))).expect("subscribe");
+  }
+  bench.shut_down();
+  assert_eq!((seen.failed(), seen.released(), answers.released()), (2, 2, 2));
+  publisher.subscribe(Arc::new(Quiet(late.clone()))).expect("subscribe");
+  assert_eq!(late.failed(), 1, "the publisher has shut down");
+}
+
+#[test]
+fn a_shutdown_tells_every_waiting_subscriber_behind_an_error() {
+  in_a_child_process("a_shutdown_tells_every_waiting_subscriber_behind_an_error", || {
+    refuse_behind(Protest::ReturnsAnError);
+  });
+}
+
+#[test]
+fn a_shutdown_tells_every_waiting_subscriber_behind_a_refusal() {
+  in_a_child_process("a_shutdown_tells_every_waiting_subscriber_behind_a_refusal", || {
+    refuse_behind(Protest::RefusesTheSubscription);
+  });
+}
+
+#[test]
+fn a_shutdown_tells_every_waiting_subscriber_behind_a_panic() {
+  in_a_child_process("a_shutdown_tells_every_waiting_subscriber_behind_a_panic", || {
+    refuse_behind(Protest::Panics);
+  });
+}
+
 /// The first subscriber ends the publisher, and its destructor fails the stage before it has taken the others.
 #[test]
 fn a_failed_registration_releases_every_taken_subscriber() {
@@ -456,6 +562,17 @@ fn a_shutdown_releases_every_retained_publisher() {
   });
 }
 
+/// The payload of the panic is a value of the user as well.
+#[test]
+fn a_shutdown_tells_every_retained_subscriber_behind_a_panic() {
+  in_a_child_process("a_shutdown_tells_every_retained_subscriber_behind_a_panic", || {
+    let (mut bench, publishers, seen, answers) = (Bench::start(), Seen::default(), Seen::default(), Seen::default());
+    bench.two_retained_publishers(&publishers, || Arc::new(Protesting::new(&seen, &answers, Protest::Panics)));
+    bench.shut_down();
+    assert_eq!((seen.failed(), seen.released(), answers.released(), publishers.released()), (2, 2, 2, 2));
+  });
+}
+
 /// A subscriber that rejects nothing gets its error also when the subscription cannot go without a panic.
 #[test]
 fn a_shutdown_releases_both_ends_of_a_retained_subscription() {
@@ -521,6 +638,33 @@ fn a_shutdown_releases_every_subscriber_of_a_bridge() {
     materializer.shutdown();
     assert_eq!((seen.failed(), seen.released(), bridge.subscriber_count()), (2, 2, 0));
   });
+}
+
+/// Fails a subscriber of a bridge with `protest` while another one still waits for its first element.
+fn push_behind(protest: Protest) {
+  let (seen, answers, other) = (Seen::default(), Seen::default(), Seen::default());
+  let materializer = StreamMaterializer::defaults();
+  let bridge = materializer.create_fanout_publisher::<u32>(&Attributes::none()).expect("a publisher");
+  let protesting = Protesting::new(&seen, &answers, protest);
+  let saved = protesting.subscription.clone();
+  bridge.subscribe(Arc::new(protesting)).expect("subscribe");
+  bridge.subscribe(Arc::new(Quiet(other.clone()))).expect("subscribe");
+  let subscription = saved.lock().unwrap().take().expect("a subscription");
+  subscription.request(1).expect("the bridge takes the demand");
+  assert!(bridge.push_upstream(1), "the buffer has room");
+  assert_eq!((seen.failed(), seen.released(), answers.released(), bridge.subscriber_count()), (1, 1, 1, 1));
+  materializer.shutdown();
+  assert_eq!((other.failed(), bridge.subscriber_count()), (1, 0), "the bridge goes on");
+}
+
+#[test]
+fn a_bridge_goes_on_behind_an_error_of_a_subscriber() {
+  in_a_child_process("a_bridge_goes_on_behind_an_error_of_a_subscriber", || push_behind(Protest::ReturnsAnError));
+}
+
+#[test]
+fn a_bridge_goes_on_behind_a_panic_of_a_subscriber() {
+  in_a_child_process("a_bridge_goes_on_behind_a_panic_of_a_subscriber", || push_behind(Protest::Panics));
 }
 
 /// The subscriber leaves, refuses its subscription, or shuts the materializer down while it gets the subscription.

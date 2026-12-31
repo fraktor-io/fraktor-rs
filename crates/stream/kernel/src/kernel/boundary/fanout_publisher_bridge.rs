@@ -505,7 +505,8 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
       };
       let subscriber = match item {
         | FanoutDelivery::Next(id, sub, elem_arc) => {
-          if StreamError::catching(|| sub.on_next((*elem_arc).clone())).flatten().is_err() {
+          if let Err(error) = StreamError::catching(|| sub.on_next((*elem_arc).clone())).flatten() {
+            StreamError::run_cleanup(move || error);
             self.cancel_sub(id);
           }
           StreamError::run_cleanup(move || elem_arc);

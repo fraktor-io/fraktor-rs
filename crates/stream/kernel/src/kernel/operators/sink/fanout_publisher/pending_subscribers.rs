@@ -93,10 +93,12 @@ impl<T> Drop for PendingSubscribers<T> {
 
 /// Ends the stream of a subscriber that came too late; its own failure changes nothing (`reportSubscribeFailure`).
 fn refuse<T>(subscriber: &dyn Subscriber<T>, reason: Option<StreamError>) {
-  let inert: Box<dyn Subscription> = Box::new(NoopSubscription);
-  let told = signal(|| subscriber.on_subscribe(Arc::from(inert))).and_then(|()| match reason {
-    | Some(error) => signal(|| subscriber.on_error(error)),
-    | None => signal(|| subscriber.on_complete()),
+  // The error that a subscriber returns is a value of the user, so its destructor stays in here as well.
+  StreamError::run_cleanup(move || {
+    let inert: Box<dyn Subscription> = Box::new(NoopSubscription);
+    signal(|| subscriber.on_subscribe(Arc::from(inert))).and_then(|()| match reason {
+      | Some(error) => signal(|| subscriber.on_error(error)),
+      | None => signal(|| subscriber.on_complete()),
+    })
   });
-  drop(told);
 }
