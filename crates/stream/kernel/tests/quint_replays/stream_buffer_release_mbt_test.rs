@@ -44,29 +44,79 @@ const SPEC: &str = "specs/interface/stream_buffer_release_contract.qnt";
 const CACHE: &str = "stream_buffer_release_contract";
 
 const RUNS: &[(&str, usize)] = &[
-  ("aCancelReleasesEveryBatchedElementTest", 6),
-  ("aCancelReleasesAnElementItsSubscriberAndItsHookTest", 6),
-  ("aCancelReleasesEveryPrefetchedElementTest", 6),
-  ("anOverflowReleasesEveryElementOfABoundedBufferTest", 6),
-  ("anOverflowReleasesEveryElementOfAFixedBufferTest", 6),
-  ("anOverflowReleasesEveryMessageTest", 6),
-  ("aCancelReleasesEveryOfferedElementTest", 6),
-  ("aFailureReleasesEveryQueuedElementTest", 6),
-  ("aFailureReleasesEveryPendingElementTest", 6),
-  ("aFailureReleasesTheWholeRingTest", 6),
-  ("aFailureReleasesTheLastElementsTest", 6),
-  ("aFailureReleasesTheOpenWindowTest", 6),
-  ("aCancelReleasesTheElementOfEveryInnerSourceTest", 6),
-  ("aFailureReleasesTheKeyOfEverySubstreamTest", 6),
-  ("onePanicKeepsNoQuietElementTest", 6),
-  ("onePanicKeepsNoLastSignalTest", 6),
-  ("quietElementsGoWithoutAPanicTest", 6),
+  ("aCancelReleasesEveryBatchedElementTest", 7),
+  ("aCancelReleasesAnElementItsSubscriberAndItsHookTest", 7),
+  ("aCancelReleasesEveryPrefetchedElementTest", 7),
+  ("anOverflowReleasesEveryElementOfABoundedBufferTest", 7),
+  ("anOverflowReleasesEveryElementOfAFixedBufferTest", 7),
+  ("anOverflowReleasesEveryMessageTest", 7),
+  ("aCancelReleasesEveryOfferedElementTest", 7),
+  ("aFailureReleasesEveryQueuedElementTest", 7),
+  ("aFailureReleasesEveryPendingElementTest", 7),
+  ("aFailureReleasesTheWholeRingTest", 7),
+  ("aFailureReleasesTheLastElementsTest", 7),
+  ("aFailureReleasesTheOpenWindowTest", 7),
+  ("aCancelReleasesTheElementOfEveryInnerSourceTest", 7),
+  ("aFailureReleasesTheKeyOfEverySubstreamTest", 7),
+  ("aFailureReleasesEveryBatchedElementTest", 7),
+  ("anAbortReleasesEveryBatchedElementTest", 7),
+  ("aBadRequestReleasesEveryBatchedElementTest", 7),
+  ("aCompletionReleasesTheHooksAndThenTheSubscriberTest", 7),
+  ("aDroppedOutputBoundaryReleasesAllItsPartsTest", 7),
+  ("aDroppedInputBoundaryReleasesEveryElementTest", 7),
+  ("aCancelReleasesEveryElementOfABoundedBufferTest", 7),
+  ("aCancelReleasesEveryElementOfAFixedBufferTest", 7),
+  ("everyOverflowReleasesTheHeadTest", 7),
+  ("everyOverflowReleasesTheTailTest", 7),
+  ("everyOverflowReleasesTheTailOfABoundedBufferTest", 7),
+  ("everyOverflowReleasesTheNewestMessageTest", 7),
+  ("aCancelReleasesEveryPendingOfferTest", 7),
+  ("aFailureReleasesEveryOfferedElementTest", 7),
+  ("aFailureReleasesEveryPendingOfferTest", 7),
+  ("anOverflowReleasesEveryOfferedElementTest", 7),
+  ("everyOverflowReleasesTheOldestOfferTest", 7),
+  ("everyOverflowReleasesTheNewestOfferTest", 7),
+  ("aCancelReleasesEveryQueuedElementTest", 7),
+  ("aStopReleasesEveryQueuedElementTest", 7),
+  ("aLeavingConsumerReleasesItsQueueTest", 7),
+  ("aCancelReleasesEveryElementOfTheProducersTest", 7),
+  ("aStopReleasesTheLastElementsTest", 7),
+  ("aStepReleasesEveryElementOfTheWindowTest", 7),
+  ("aCancelReleasesTheFailureOfEveryInnerSourceTest", 7),
+  ("aCompletionReleasesTheKeyOfEverySubstreamTest", 7),
+  ("aFailureReleasesAHeldElementAndItsKeyTest", 7),
+  ("aFailureReleasesTheElementOfEveryUnreadSubstreamTest", 7),
+  ("aFailureReleasesTheKeyOfEveryBookedTimeoutTest", 7),
+  ("aFailureReleasesTheKeyOfEveryRetiredSubstreamTest", 7),
+  ("aFailureReleasesTheKeyAndTheElementOfAHandlerTest", 7),
+  ("aStopReleasesTheKeyOfEverySubstreamHandlerTest", 7),
+  ("aCancelReleasesEveryElementOfASinkQueueTest", 7),
+  ("aFailureReleasesEveryUnsentMessageTest", 7),
+  ("aCancelReleasesTheRestOfTheElementsTest", 7),
+  ("aFailureReleasesTheOpenWeightedGroupTest", 7),
+  ("aFailureReleasesTheOpenAdjacentGroupTest", 7),
+  ("aFailureReleasesTheOpenPrefixOfAFlowTest", 7),
+  ("aFailureReleasesTheOpenPrefixTest", 7),
+  ("aCancelReleasesEveryOrderedAnswerTest", 7),
+  ("aCancelReleasesEveryUnorderedAnswerTest", 7),
+  ("aCancelReleasesEveryRunningUnorderedAnswerTest", 7),
+  ("aCancelReleasesEveryPartitionedAnswerTest", 7),
+  ("aCancelReleasesAPartitionAndItsRunningAnswersTest", 7),
+  #[cfg(feature = "blocking-api")]
+  ("aCancelReleasesEveryReplyTest", 7),
+  ("aFailureReleasesTheElementsOfAGroupWithContextTest", 7),
+  ("aFailureReleasesTheContextsOfAGroupTest", 7),
+  ("aDroppedRingReleasesEveryElementTest", 7),
+  ("theLastReaderReleasesEveryElementTest", 7),
+  ("onePanicKeepsNoQuietElementTest", 7),
+  ("onePanicKeepsNoLastSignalTest", 7),
+  ("quietElementsGoWithoutAPanicTest", 7),
 ];
 
 const RELEASED: &str = "      released: s.seen.released.union(Set(value)),\n";
 const PANICKED: &str = "      panicked: if (panics) s.seen.panicked.union(Set(value)) else s.seen.panicked,\n";
-const NOT_MET: &str = "      ended: false,\n      met: 0,\n";
-const ENDED: &str = "      ended: true,\n";
+const NOT_MET: &str = "      ended: s.seen.ended,\n      met: 0,\n";
+const ENDED: &str = "      ended: not(SILENT.contains(s.route)),\n";
 
 const MUTANTS: &[Mutant<'_>] = &[
   // What a cleared buffer did before #3923: the first panic unwinds through the destructors of the others.
@@ -75,10 +125,41 @@ const MUTANTS: &[Mutant<'_>] = &[
     run: "aCancelReleasesEveryBatchedElementTest",
     edits: &[(
       NOT_MET,
-      "      ended: false,\n      met: if (panics and s.seen.panicked != Set()) s.seen.met + 1 else s.seen.met,\n",
+      "      ended: s.seen.ended,\n      met: if (panics and s.seen.panicked != Set()) s.seen.met + 1 else s.seen.met,\n",
     )],
     violates: ("noTwoPanicsMeet", "releasePanics"),
     diverges: "aCancelReleasesEveryBatchedElementTest step 3 ReleasePanics.met: expected 1, got 0",
+  },
+  // The same for the slots of each asynchronous map alone.
+  Mutant {
+    name: "BugMapAsyncDropsItsSlotsInBulk",
+    run: "aCancelReleasesEveryOrderedAnswerTest",
+    edits: &[(
+      NOT_MET,
+      "      ended: s.seen.ended,\n      met: if (s.route == MapAsync and panics and s.seen.panicked != Set()) s.seen.met + 1 else s.seen.met,\n",
+    )],
+    violates: ("noTwoPanicsMeet", "releasePanics"),
+    diverges: "aCancelReleasesEveryOrderedAnswerTest step 3 ReleasePanics.met: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugMapAsyncUnorderedDropsItsSlotsInBulk",
+    run: "aCancelReleasesEveryRunningUnorderedAnswerTest",
+    edits: &[(
+      NOT_MET,
+      "      ended: s.seen.ended,\n      met: if (s.route == MapAsyncUnorderedRunning and panics and s.seen.panicked != Set()) s.seen.met + 1 else s.seen.met,\n",
+    )],
+    violates: ("noTwoPanicsMeet", "releasePanics"),
+    diverges: "aCancelReleasesEveryRunningUnorderedAnswerTest step 3 ReleasePanics.met: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugMapAsyncPartitionedDropsItsSlotsInBulk",
+    run: "aCancelReleasesAPartitionAndItsRunningAnswersTest",
+    edits: &[(
+      NOT_MET,
+      "      ended: s.seen.ended,\n      met: if (s.route == MapAsyncPartitionedRunning and panics and s.seen.panicked != Set()) s.seen.met + 1 else s.seen.met,\n",
+    )],
+    violates: ("noTwoPanicsMeet", "releasePanics"),
+    diverges: "aCancelReleasesAPartitionAndItsRunningAnswersTest step 3 ReleasePanics.met: expected 1, got 0",
   },
   Mutant {
     name: "BugStopAfterFirstPanic",
@@ -94,7 +175,7 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugAPanicKeepsTheLastSignal",
     run: "onePanicKeepsNoLastSignalTest",
-    edits: &[(ENDED, "      ended: s.seen.panicked == Set(),\n")],
+    edits: &[(ENDED, "      ended: not(SILENT.contains(s.route)) and s.seen.panicked == Set(),\n")],
     violates: ("theOwnerGivesItsLastSignal", "finish"),
     diverges: "onePanicKeepsNoLastSignalTest step 5 Finish.ended: expected false, got true",
   },
@@ -179,14 +260,12 @@ impl ReplayDriver for Releasing {
     match step.action_taken() {
       | "Begin" => *self = Self::new(self.fill, pick(step, "route"), &pick(step, "brittle")),
       | "LetGo" => self.let_go(),
-      | "Release" | "ReleasePanics" => self.read_next(),
-      | "Finish" => {
-        self.read_next();
-        assert_eq!(self.read, self.journal.events().len(), "nothing follows the last signal");
-        assert_eq!(self.seen.ended, self.went_well, "a wrong signal, or a panic that left the owner");
+      | "Release" | "ReleasePanics" | "Finish" => self.read_next(),
+      // The model has ended, and so must the journal.
+      | "Idle" => {
+        assert_eq!(self.journal.events().get(self.read), None, "nothing follows the end of the model");
+        assert!(self.went_well, "a wrong signal, or a panic that left the owner");
       },
-      // The model has ended: the state is only compared again.
-      | "Idle" => {},
       | other => panic!("the driver does not know the action `{other}`"),
     }
     Ok(())

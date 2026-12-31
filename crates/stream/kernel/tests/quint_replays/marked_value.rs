@@ -134,22 +134,25 @@ impl fmt::Display for MarkedFailure {
 
 impl Error for MarkedFailure {}
 
-/// A key of `groupBy`. Its second clone takes the mark. That is the key of the open substream.
+/// A key of `groupBy`. One of its clones takes the mark, so that one place of the stage has it.
 pub(crate) struct Key {
   id: u32,
+  /// How many clones there are, and which of them, from 0, takes the mark.
   clones: Arc<AtomicUsize>,
+  marked: usize,
   waiting: Arc<Mutex<Option<Marked>>>,
   _mark: Option<Marked>,
 }
 
 impl Clone for Key {
   fn clone(&self) -> Self {
-    let second = self.clones.fetch_add(1, Ordering::SeqCst) == 1;
+    let marked = self.clones.fetch_add(1, Ordering::SeqCst) == self.marked;
     Self {
       id: self.id,
       clones: self.clones.clone(),
+      marked: self.marked,
       waiting: self.waiting.clone(),
-      _mark: second.then(|| self.waiting.lock().expect("a mark").take()).flatten(),
+      _mark: marked.then(|| self.waiting.lock().expect("a mark").take()).flatten(),
     }
   }
 }
@@ -192,9 +195,15 @@ impl Seats {
     MarkedFailure { _value: self.take(number) }
   }
 
-  pub(crate) fn key(&self, number: u32) -> Key {
+  /// The key `number` with its value, which goes to the clone `marked`, from 0.
+  pub(crate) fn key(&self, number: u32, marked: usize) -> Key {
     let waiting = Arc::new(Mutex::new(Some(self.take(number))));
-    Key { id: number, clones: Arc::default(), waiting, _mark: None }
+    Key { id: number, clones: Arc::default(), marked, waiting, _mark: None }
+  }
+
+  /// The key `id` with the value of `number` from the start. Its clones have none.
+  pub(crate) fn first_key(&self, id: u32, number: u32) -> Key {
+    Key { id, clones: Arc::default(), marked: 0, waiting: Arc::default(), _mark: Some(self.take(number)) }
   }
 
   /// Whether the owner has got every value.

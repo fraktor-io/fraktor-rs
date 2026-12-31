@@ -114,6 +114,7 @@ releases! {
   buffer_drops_tail_releases_its_elements_one_by_one: BufferDropsTail,
   source_queue_pending_releases_its_elements_one_by_one: SourceQueuePending,
   source_queue_fails_releases_its_elements_one_by_one: SourceQueueFails,
+  source_queue_pending_fails_releases_its_elements_one_by_one: SourceQueuePendingFails,
   source_queue_drops_buffer_releases_its_elements_one_by_one: SourceQueueDropsBuffer,
   source_queue_drops_head_releases_its_elements_one_by_one: SourceQueueDropsHead,
   bounded_queue_cancelled_releases_its_elements_one_by_one: BoundedQueueCancelled,
@@ -134,6 +135,24 @@ releases! {
   map_async_releases_its_elements_one_by_one: MapAsync,
   map_async_unordered_releases_its_elements_one_by_one: MapAsyncUnordered,
   map_async_partitioned_releases_its_elements_one_by_one: MapAsyncPartitioned,
+  map_async_unordered_running_releases_its_elements_one_by_one: MapAsyncUnorderedRunning,
+  map_async_partitioned_running_releases_its_elements_one_by_one: MapAsyncPartitionedRunning,
+  grouped_elements_releases_its_elements_one_by_one: GroupedElements,
+  grouped_contexts_releases_its_elements_one_by_one: GroupedContexts,
+  group_by_held_releases_its_elements_one_by_one: GroupByHeld,
+  group_by_unread_releases_its_elements_one_by_one: GroupByUnread,
+  group_by_booked_releases_its_elements_one_by_one: GroupByBooked,
+  group_by_retired_releases_its_elements_one_by_one: GroupByRetired,
+  group_by_handlers_releases_its_elements_one_by_one: GroupByHandlers,
+  group_by_stopped_releases_its_elements_one_by_one: GroupByStopped,
+  bounded_buffer_drops_tail_releases_its_elements_one_by_one: BoundedBufferDropsTail,
+  actor_ref_drops_tail_releases_its_elements_one_by_one: ActorRefDropsTail,
+  source_queue_drops_tail_releases_its_elements_one_by_one: SourceQueueDropsTail,
   ring_dropped_releases_its_elements_one_by_one: RingDropped,
   ring_reader_releases_its_elements_one_by_one: RingReader,
+}
+
+#[cfg(feature = "blocking-api")]
+releases! {
+  ask_releases_its_elements_one_by_one: Ask,
 }

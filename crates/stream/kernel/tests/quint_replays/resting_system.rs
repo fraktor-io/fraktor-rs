@@ -23,6 +23,8 @@ use std::{
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+#[cfg(feature = "blocking-api")]
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, Props};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::{configuration::SchedulerSettings, ActorSystem},
@@ -223,6 +225,11 @@ impl RestingSystem {
   /// What the system logs from now on.
   pub(crate) fn log_records(&mut self) -> LogRecords {
     LogRecords::attach(&mut self.system)
+  }
+
+  #[cfg(feature = "blocking-api")]
+  pub(crate) fn actor_of(&mut self, props: Props) -> ActorRef {
+    self.system.actor_of(props)
   }
 
   /// The logger of a user, whose events have the source `source`.

@@ -23,6 +23,7 @@ mod actor_graph_interpreter_driver_lifecycle_mbt_test;
 mod actor_graph_interpreter_driver_mbt_test;
 mod actor_ref_materializer_supervisor_mbt_test;
 mod async_input_events_mbt_test;
+mod async_owner;
 mod blocking_io_dispatcher_mbt_test;
 mod boundary_stages;
 mod bounded_queue_mbt_test;
