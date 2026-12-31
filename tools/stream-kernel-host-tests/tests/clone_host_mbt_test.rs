@@ -19,11 +19,12 @@
 //!
 //! Pekko's `FlowMonitor.state` (`GraphStages.scala:182-187`) and the value of `SinkQueue.pull` (`Sinks.scala:365-374`)
 //! never wait. The host of this binary gives every thread the same `ExecutionHost::context_id`, which safe code may do,
-//! and a thread proves its context only when the test says so. The replays play `specs/boundary/clone_host_boundary.qnt`.
+//! and a thread proves its context only when the test says so. The replays play `clone_host_boundary.qnt`
+//! of the stream kernel.
 
 use std::{
   cell::{Cell, RefCell},
-  fmt,
+  env, fmt,
   marker::PhantomData,
   mem,
   panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
@@ -59,15 +60,7 @@ use quint_connect::{
 };
 use serde::{de::DeserializeOwned, Deserialize};
 
-mod support {
-  mod test_time;
-
-  pub(super) use test_time::TestTime;
-}
-
-use support::TestTime;
-
-const SPEC: &str = "specs/boundary/clone_host_boundary.qnt";
+const SPEC: &str = "../../crates/stream/kernel/specs/boundary/clone_host_boundary.qnt";
 
 const CACHE: &str = "clone_host_boundary";
 const EVENT_LIMIT: usize = 32;
@@ -379,9 +372,15 @@ fn tell(answers: &Sender<Answer>, answer: Answer) {
   }
 }
 
+/// Scales `limit` by `FRAKTOR_TEST_TIME_FACTOR`.
+fn dilated(limit: Duration) -> Duration {
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR").ok().and_then(|text| text.trim().parse::<f64>().ok());
+  limit.mul_f64(factor.filter(|factor| factor.is_finite() && *factor > 1.0).unwrap_or(1.0))
+}
+
 /// What the context says next. It always says something: that it clones, that it has the element, or that it waits.
 fn next(answers: &Receiver<Answer>) -> Answer {
-  answers.recv_timeout(TestTime::dilated(Duration::from_secs(10))).expect("an answer of the context")
+  answers.recv_timeout(dilated(Duration::from_secs(10))).expect("an answer of the context")
 }
 
 #[test]

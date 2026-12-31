@@ -40,6 +40,7 @@ COPIED_PACKAGES = (
     "tools/fraktor-testkit-pbt",
     "tools/kernel-test-host",
     "tools/kernel-source-tests",
+    "tools/stream-kernel-host-tests",
 )
 
 

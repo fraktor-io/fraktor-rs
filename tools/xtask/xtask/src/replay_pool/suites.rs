@@ -124,8 +124,6 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "bidi_atop_identity_mbt_test",
       "--test",
-      "clone_host_mbt_test",
-      "--test",
       "graph_dsl_topology_mbt_test",
       "--test",
       "map_async_slot_pool_mbt_test",
@@ -138,6 +136,13 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "tcp_coalesce_writes_mbt_test",
     ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(4),
+    group:  Group::Stream,
+    step:   "Stream kernel host MBT",
+    args:   &["-p", "stream-kernel-host-tests", "--test", "clone_host_mbt_test"],
     filter: None,
   },
   Suite {
