@@ -96,6 +96,14 @@ impl Warning {
   where
     C: fmt::Debug + 'static,
   {
+    Self::with_borrowed_cause(&cause, log_source, log_class, message, mdc)
+  }
+
+  /// [`Self::with_cause`] for a cause that the caller drops, which is code of the user.
+  pub(crate) fn with_borrowed_cause<C>(cause: &C, log_source: String, log_class: i32, message: &str, mdc: Mdc) -> Self
+  where
+    C: fmt::Debug + 'static,
+  {
     Self {
       origin: EventOrigin::now(),
       cause_kind: LoggedCause::Real,

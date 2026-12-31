@@ -340,10 +340,10 @@ impl<C: MailboxCell> ManualExecutor<C> {
   pub(crate) fn finish_refusal(&self, mailbox: &Mailbox<C>, refusal: RejectedExecution) -> Option<SecondRefusal> {
     let is_over = mailbox.is_closed_after_leave() || self.has_closed();
     let cause = (!is_over).then(|| SecondRefusal::new(refusal));
-    if let Some(pool) = self.pool() {
-      pool.finish_rejection(cause.clone().map(HandOverFailure::RejectedTwice));
+    match self.pool() {
+      | Some(pool) => pool.finish_second_refusal(cause),
+      | None => cause,
     }
-    cause
   }
 
   /// Reports that an executor keeps a mailbox or a ticket without a thread to run it.
@@ -440,13 +440,8 @@ impl<C: MailboxCell> ManualExecutor<C> {
     };
     let (ticket, refusal) = refused.split_task();
     drop(ticket);
-    if self.has_closed() {
-      pool.finish_rejection(None);
-      return Handed::Unneeded;
-    }
-    let refusal = SecondRefusal::new(refusal);
-    pool.finish_rejection(Some(HandOverFailure::RejectedTwice(refusal.clone())));
-    Handed::Refused(refusal)
+    let refusal = (!self.has_closed()).then(|| SecondRefusal::new(refusal));
+    pool.finish_second_refusal(refusal).map_or(Handed::Unneeded, Handed::Refused)
   }
 
   /// Returns whether the list takes no more work.

@@ -31,6 +31,8 @@ use core::any::{self, Any};
 use core::mem;
 use core::time::Duration;
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
+
 /// Runs `body`, and returns its payload instead when it unwinds.
 ///
 /// # Errors
@@ -61,6 +63,18 @@ pub fn ignore_unwind(body: impl FnOnce()) {
     if let Err(drop_failure) = catch_unwind(|| drop(payload)) {
       mem::forget(drop_failure);
     }
+  }
+}
+
+/// Lends `value` to `body` and drops it behind it, keeping the panic of that drop inside.
+///
+/// A plain argument drops while a panic of `body` unwinds, and a drop that panics there aborts the
+/// process. Here the panic of `body` reaches the caller, whatever the drop does. It is for a value of
+/// the user, such as a caught failure, that is reported to other code of the user.
+pub(crate) fn with_quiet_drop<T>(value: T, body: impl FnOnce(&T)) {
+  let value = DropOneByOne(Some(value));
+  if let Some(value) = value.as_ref() {
+    body(value);
   }
 }
 

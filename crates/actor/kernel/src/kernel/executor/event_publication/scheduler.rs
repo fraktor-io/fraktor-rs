@@ -106,13 +106,6 @@ impl SharedTables {
     if let Some(payload) = payload {
       error = error.with_captured_cause(ErrorCause::from_payload(payload));
     }
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(error.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&error);
-    }
+    self.publish_failure_event(error);
   }
 }

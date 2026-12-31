@@ -825,3 +825,8 @@ required-features = ["std"]
 name = "ended_incarnation_drop_mbt_test"
 path = "tests/ended_incarnation_drop_mbt_test.rs"
 required-features = ["std"]
+
+[[test]]
+name = "failure_report_drop_mbt_test"
+path = "tests/failure_report_drop_mbt_test.rs"
+required-features = ["std"]

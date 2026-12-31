@@ -25,7 +25,8 @@ use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, RejectedExecution
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::execution_context_executor::ExecutionContextExecutor;
-use super::{HandOverFailure, LazyDispatcherExecutor, PoolAttachment};
+use super::{HandOverFailure, LazyDispatcherExecutor, PoolAttachment, SecondRefusal};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::{Arc, LockCell};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -190,6 +191,17 @@ impl DispatcherPool {
   /// the second attempt (`Dispatcher.scala:159-165`, I15).
   pub(crate) fn finish_rejection(&self, failure: Option<HandOverFailure>) {
     (self.rejected)(failure);
+  }
+
+  /// Reports `refusal`, the second one of an executor, as [`finish_rejection`](Self::finish_rejection)
+  /// does, and returns it for the report of the caller.
+  ///
+  /// The report runs code of the user, which may panic. The refusal then drops in that unwind, and the
+  /// panic of its cause, which the executor of a user made, must not meet the other one.
+  pub(crate) fn finish_second_refusal(&self, refusal: Option<SecondRefusal>) -> Option<SecondRefusal> {
+    let mut refusal = DropOneByOne(refusal);
+    self.finish_rejection(refusal.clone().take().map(HandOverFailure::RejectedTwice));
+    refusal.take()
   }
 
   /// Runs `publish` unless a report of a refusal is being published already

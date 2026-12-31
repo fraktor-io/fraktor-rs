@@ -49,6 +49,7 @@ use crate::kernel::{
     },
   },
   dispatch::pool::SecondRefusal,
+  execution_host::with_quiet_drop,
 };
 
 impl SharedTables {
@@ -96,19 +97,21 @@ impl SharedTables {
   /// execution context, as they do in the lines of [`StandardOutLogger`]. They
   /// stay empty only where the host cannot tell contexts apart either.
   pub(crate) fn report_uncaught_rejection(&self, refusal: SecondRefusal) {
-    let source = system_log_source(self.root.root().address().system());
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if stream.is_some_and(|stream| !stream.logging_filter().is_error_enabled(None, &source)) {
-      return;
-    }
-    let thread = EventThread::current().map(EventThread::into_label).unwrap_or_default();
-    let message = format!("Uncaught error from thread [{thread}]");
-    let error = Self::rejection(refusal, source, SYSTEM_LOG_CLASS, &message);
-    self.publish_event(error.clone());
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&error);
-    }
+    with_quiet_drop(refusal, |refusal| {
+      let source = system_log_source(self.root.root().address().system());
+      let stream = self.inner.with(|s| s.event_stream.clone());
+      if stream.is_some_and(|stream| !stream.logging_filter().is_error_enabled(None, &source)) {
+        return;
+      }
+      let thread = EventThread::current().map(EventThread::into_label).unwrap_or_default();
+      let message = format!("Uncaught error from thread [{thread}]");
+      let error = Self::rejection(refusal.clone(), source, SYSTEM_LOG_CLASS, &message);
+      self.publish_event(error.clone());
+      let sink = self.event_sink.with(|sink| sink.clone());
+      if let Some(sink) = sink {
+        sink.publish(&error);
+      }
+    });
   }
 
   /// An error of `source` whose cause is the executor's `refusal`.
@@ -123,11 +126,13 @@ impl SharedTables {
   /// that sends to an actor is refused by the same executor, and would
   /// report again without end (`AbstractDispatcher.scala:70-102`).
   fn report_rejection(&self, error: Error) {
-    let context = self.effective_context_id();
-    let publish = || self.report_dispatch_failure(error.clone());
-    let published = self.manual.pool().is_some_and(|pool| pool.publish_once(context, publish));
-    if !published {
-      StandardOutLogger.print(&error);
-    }
+    with_quiet_drop(error, |error| {
+      let context = self.effective_context_id();
+      let publish = || self.report_dispatch_failure(error.clone());
+      let published = self.manual.pool().is_some_and(|pool| pool.publish_once(context, publish));
+      if !published {
+        StandardOutLogger.print(error);
+      }
+    });
   }
 }
