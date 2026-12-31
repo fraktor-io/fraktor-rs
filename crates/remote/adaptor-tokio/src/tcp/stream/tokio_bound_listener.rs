@@ -32,7 +32,7 @@ use fraktor_remote_port::{
 use tokio::{
   runtime::Handle,
   sync::watch::{channel, Receiver},
-  task::JoinHandle,
+  task::{yield_now, JoinHandle},
   time::sleep,
 };
 
@@ -92,7 +92,12 @@ impl Drop for TokioBoundListener {
 async fn serve(held: HeldListener, acceptor: Box<dyn ConnectionAcceptor>, recorder: Recorder) {
   loop {
     match held.listener.accept_incoming().await {
-      | Ok(connection) => acceptor.accepted(Box::new(connection)),
+      | Ok(connection) => {
+        acceptor.accepted(Box::new(connection));
+        // An abort takes effect only where the task waits, and `accept` does not wait while peers queue. After an
+        // `unbind` in `accepted` nobody gets another connection (`unregistering`, `TcpListener.scala:127-133`).
+        yield_now().await;
+      },
       | Err(error) => {
         recorder.transport_error(&held.listener.local_addr().to_string(), &error.to_string());
         sleep(REST).await;

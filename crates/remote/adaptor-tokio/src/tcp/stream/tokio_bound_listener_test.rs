@@ -21,10 +21,7 @@ use std::{
 };
 
 use fraktor_remote_port::tcp::RemoteTcpIncomingPort;
-use tokio::{
-  runtime::{Builder, Runtime},
-  task::yield_now,
-};
+use tokio::runtime::{Builder, Runtime};
 
 use super::*;
 use crate::TokioBindConfig;
@@ -41,7 +38,8 @@ fn is_pending(unbinding: &mut Unbinding) -> bool {
   unbinding.as_mut().poll(&mut Context::from_waker(Waker::noop())) == Poll::Pending
 }
 
-/// Unbinds its listener twice from the task that accepts, and hands out each future with whether it waits.
+/// Unbinds its listener twice from the task that accepts, and hands out each future with whether it waits. It gets no
+/// connection afterwards.
 struct Unbinds {
   listener: Arc<Mutex<Option<TokioBoundListener>>>,
   unbound: Sender<(TokioBoundListener, [(Unbinding, bool); 2])>,
@@ -182,11 +180,13 @@ fn every_caller_of_unbind_waits_until_the_address_is_free() {
 /// The task that accepts cannot wait for its own end, and none of its futures says otherwise (#3896).
 #[test]
 fn an_unbind_of_the_acceptor_waits_for_the_end_of_its_task() {
-  let (runtime, listener, address) = bind();
+  let (runtime, mut listener, address) = bind();
+  let errors = Arc::new(Errors::default());
+  listener.recorder = Arc::clone(&errors) as Recorder;
   let (kept, (unbound, unbinds)) = (Arc::new(Mutex::new(None)), channel());
   listener.listen(Box::new(Unbinds { listener: Arc::clone(&kept), unbound })).expect("it listens");
   *kept.lock().expect("no test panics with the listener") = Some(listener);
-  let peer = TcpStream::connect(address).expect("a connection");
+  let peers = [(); 2].map(|()| TcpStream::connect(address).expect("a connection"));
   let (_listener, [(first, first_waits), (second, second_waits)]) = runtime.block_on(async {
     loop {
       if let Ok(unbound) = unbinds.try_recv() {
@@ -200,7 +200,9 @@ fn an_unbind_of_the_acceptor_waits_for_the_end_of_its_task() {
   runtime.block_on(second);
   drop(TcpListener::bind(address).expect("the address is free as soon as the second `unbind` is ready"));
   runtime.block_on(first);
-  drop(peer);
+  let errors = errors.0.lock().expect("no test panics with the errors");
+  assert!(errors.is_empty(), "the acceptor gets a connection after its `unbind`: {errors:?}");
+  drop(peers);
 }
 
 #[test]
