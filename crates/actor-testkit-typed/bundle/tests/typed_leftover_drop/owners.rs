@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Actors of the typed kernel that keep messages of the user in buffers of their own: the
-//! controllers of reliable delivery, a restarting supervisor, and a new group router (#3899).
+//! controllers of reliable delivery, a restarting supervisor, and a new group router (#3899), the
+//! scope of an effector, and a guardian that starts (#3906).
 //!
 //! The messages come to them over the public protocol of each actor.
 
@@ -36,6 +37,7 @@ use fraktor_actor_typed_kernel::receptionist::{Receptionist, ServiceKey};
 use fraktor_actor_typed_kernel::routing::Routers;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
+use super::set_aside::{asking_an_effector, StartingGuardian};
 use super::stage::{Holder, Notes, Order, NEVER};
 
 /// Fails on `Hold` and keeps what comes during the backoff in the stash of its supervisor.
@@ -161,11 +163,12 @@ pub(super) struct Owners {
   kit: Arc<ActorTestKit>,
   notes: Notes,
   keepers: BTreeMap<Holder, ActorRef<()>>,
+  guardian: Option<StartingGuardian>,
 }
 
 impl Owners {
   pub(super) const fn new(kit: Arc<ActorTestKit>, notes: Notes) -> Self {
-    Self { kit, notes, keepers: BTreeMap::new() }
+    Self { kit, notes, keepers: BTreeMap::new(), guardian: None }
   }
 
   fn run(&self) {
@@ -199,14 +202,25 @@ impl Owners {
         self.notes.values(holder).into_iter().for_each(|value| owner.tell(Order::Keep(value)));
         self.run();
       },
+      | Holder::Effector => {
+        let owner = self.start(holder, asking_an_effector(&self.notes));
+        owner.tell(Order::Hold(holder));
+        self.run();
+      },
+      | Holder::Guardian => self.guardian = Some(StartingGuardian::new(&self.notes, holder)),
       | Holder::Mailbox | Holder::Stash | Holder::Adapters | Holder::Timers | Holder::Group => {},
     }
   }
 
-  /// Ends the owner of `holder`.
+  /// Ends the owner of `holder`. The guardian fails by itself, once its system runs.
   pub(super) fn end(&mut self, holder: Holder) {
     match holder {
       | Holder::Group => drop(self.start(holder, hasty_user_of_a_group(&self.notes, holder))),
+      | Holder::Guardian => {
+        if self.guardian.take().expect("the guardian has started").fails() {
+          self.notes.tell_end_of(holder);
+        }
+      },
       | _ => self.keepers[&holder].tell(()),
     }
     self.run();

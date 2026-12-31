@@ -12,7 +12,7 @@
       "quint": "Locally, quint test passes all 42 runs. The URL of the CI job for Apalache is filled in after the merge.",
       "reach": "Locally, typed_timers_drop_matches_quint_spec passes. Its walks end with every pair of an ending and a place for values, take both calls of the behavior on all three schedulers, and start a key in the drop of its old message, in cancel() of its old task and in the scheduler. The URL of the CI job is filled in after the merge.",
       "rust": "Locally, typed_timers_drop_rejects_each_mutant names the action, and the fields with both values, of each broken model. The URL of the CI job is filled in after the merge.",
-      "before_fix": "Locally, with the production code of main at 7deafcde42, 11 of the 23 regression tests of typed_timers_drop_mbt_test fail, and 3 of their child processes end with SIGABRT. The replay ends with SIGABRT at failStart, and main does exactly what the broken models DeadLettersStopAtPanic and LateStuckTaskIsAnError do. The two new cases of typed_leftover_drop_mbt_test end with SIGABRT as well. The URL of a CI job is not available for that state."
+      "before_fix": "Locally, with the production code of main at 56d7799aa5, 13 of the 23 regression tests of typed_timers_drop_mbt_test fail, and 7 of their child processes end with SIGABRT. The replay ends with SIGABRT as well, and main does exactly what the broken model DeadLettersStopAtPanic does. The two new cases of typed_leftover_drop_mbt_test end with SIGABRT as well. The URL of a CI job is not available for that state."
     }
   }
 }

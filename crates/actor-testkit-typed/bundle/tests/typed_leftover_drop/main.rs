@@ -34,7 +34,7 @@ use std::env;
 use std::process::Command;
 
 use owners::{backing_off, hasty_user_of_a_group, restarting};
-use set_aside::{asking_an_effector, end_a_guardian_with_early_messages};
+use set_aside::{asking_an_effector, StartingGuardian};
 use stage::{Holder, Notes, Order, Stage};
 
 const IN_CHILD: &str = "FRAKTOR_TYPED_LEFTOVER_DROP_CHILD";
@@ -155,9 +155,9 @@ fn unstashes_that_no_effector_takes() {
     let notes = Notes::default();
     let of_target = notes.clone();
     let stage = Stage::with_target(notes, move || asking_an_effector(&of_target));
-    stage.order(Order::Hold(Holder::Stash));
+    stage.order(Order::Hold(Holder::Effector));
     stage.order(Order::End);
-    assert_ended(&stage, &[Holder::Stash]);
+    assert_ended(&stage, &[Holder::Effector]);
     assert_eq!(stage.errors(), 0, "no drop is an `Error`");
   });
 }
@@ -167,7 +167,9 @@ fn unstashes_that_no_effector_takes() {
 fn early_messages_of_a_guardian_that_fails() {
   in_a_child_process("early_messages_of_a_guardian_that_fails", || {
     let notes = Notes::default();
-    end_a_guardian_with_early_messages(&notes);
-    assert_eq!(notes.dropped(Holder::Stash), 2, "every message goes once");
+    let guardian = StartingGuardian::new(&notes, Holder::Guardian);
+    assert_eq!(notes.dropped(Holder::Guardian), 0, "the messages wait for the start");
+    assert!(guardian.fails(), "the system ends with its guardian");
+    assert_eq!(notes.dropped(Holder::Guardian), 2, "every message goes once");
   });
 }

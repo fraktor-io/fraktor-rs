@@ -59,7 +59,7 @@ struct Loaded;
 impl Extension for Loaded {}
 
 /// An extension that gives the guardian a message at which it fails, and two values behind it.
-struct Early(Notes);
+struct Early(Notes, Holder);
 
 impl ExtensionId for Early {
   type Ext = Loaded;
@@ -67,22 +67,32 @@ impl ExtensionId for Early {
   fn create_extension(&self, system: &ActorSystem<Infallible>) -> Result<Loaded, ExtensionError> {
     let guardian = system.guardian().unsafe_upcast::<Order>();
     guardian.tell(Order::Ping);
-    self.0.values(Holder::Stash).into_iter().for_each(|value| guardian.tell(Order::Keep(value)));
+    self.0.values(self.1).into_iter().for_each(|value| guardian.tell(Order::Keep(value)));
     Ok(Loaded)
   }
 }
 
-/// Starts a system whose guardian fails at the first message that came before its start, and waits
-/// for the end of that system.
-pub(super) fn end_a_guardian_with_early_messages(notes: &Notes) {
-  let setup = TypedExtensionsSetup::new().with_library_extension(Early(notes.clone()));
-  let fails = Behaviors::try_receive(|_: &mut dyn ActorContext<Order>, _| {
-    Err(TestError::new("the guardian fails (expected)").into())
-  });
-  let boundary = Arc::new(ChannelBoundary::new());
-  let system =
-    ActorSystem::try_with_setup(fails, "EarlyMessages", boundary, ActorSystemSetup::empty().with_setup(setup))
-      .expect("the system starts");
-  system.classic().downgrade().run_until_idle();
-  assert!(system.when_terminated().is_completed(), "the system ends with its guardian");
+/// A system whose guardian got messages before its start and has not handled them yet. It fails at
+/// the first one.
+pub(super) struct StartingGuardian(ActorSystem<Order>);
+
+impl StartingGuardian {
+  pub(super) fn new(notes: &Notes, holder: Holder) -> Self {
+    let setup = TypedExtensionsSetup::new().with_library_extension(Early(notes.clone(), holder));
+    let fails = Behaviors::try_receive(|_: &mut dyn ActorContext<Order>, _| {
+      Err(TestError::new("the guardian fails (expected)").into())
+    });
+    let boundary = Arc::new(ChannelBoundary::new());
+    let system =
+      ActorSystem::try_with_setup(fails, "EarlyMessages", boundary, ActorSystemSetup::empty().with_setup(setup))
+        .expect("the system starts");
+    system.classic().set_event_sink(Arc::new(notes.clone()));
+    Self(system)
+  }
+
+  /// Runs the system, and returns whether it has ended with its guardian.
+  pub(super) fn fails(self) -> bool {
+    self.0.classic().downgrade().run_until_idle();
+    self.0.when_terminated().is_completed()
+  }
 }

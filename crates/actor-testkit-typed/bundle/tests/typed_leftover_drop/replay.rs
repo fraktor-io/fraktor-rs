@@ -49,7 +49,7 @@ const OWN: [(Holder, &str); 4] = [
 ];
 
 /// The containers of the other owners.
-const APART: [(Holder, &str); 7] = [
+const APART: [(Holder, &str); 9] = [
   (Holder::Unconfirmed, "droppedUnconfirmed"),
   (Holder::Undelivered, "droppedUndelivered"),
   (Holder::Assigned, "droppedAssigned"),
@@ -57,6 +57,8 @@ const APART: [(Holder, &str); 7] = [
   (Holder::Storing, "droppedStoring"),
   (Holder::Backoff, "droppedBackoff"),
   (Holder::Group, "droppedGroup"),
+  (Holder::Effector, "droppedEffector"),
+  (Holder::Guardian, "droppedGuardian"),
 ];
 
 /// The state of the model. Of a container in `gone` both values were dropped, and of one in
