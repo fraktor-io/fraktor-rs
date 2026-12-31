@@ -305,7 +305,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
       return Ok(());
     };
     let mut pending = Some(message);
-    for (ty, f) in &cold.message_adapters {
+    for (ty, f) in cold.message_adapters.iter() {
       let Some((_, extract)) = cold.message_adapter_extractors.iter().find(|(ety, _)| ety == ty) else {
         continue;
       };
@@ -473,7 +473,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   fn clear_behavior_on_failure(&mut self) {
     if let Some(cold) = self.state.cold_mut() {
       if cold.on_failure.is_some() {
-        cold.on_failure = None;
+        cold.on_failure.clear();
       }
       if !cold.nested_on_failure.is_empty() {
         cold.nested_on_failure.clear();
@@ -541,7 +541,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
       // Mirrors `ActorAdapter.aroundReceive` (`ActorAdapter.scala:102-107`):
       // the message is read when the timeout is handled, and a timeout that
       // was already queued when the behavior cancelled it is dropped.
-      if let Some(payload) = self.state.cold().and_then(|cold| cold.receive_timeout_message.clone()) {
+      if let Some(payload) = self.state.cold().and_then(|cold| cold.receive_timeout_message.0.clone()) {
         self.handle_any_message(classic, payload.into_boxed())?;
       }
     } else if let Some(adapt) = message.downcast_ref::<AdaptMessage<T>>() {
@@ -620,7 +620,7 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
       // parent (`ActorAdapter.scala:303-311`): the parent sees `Terminated`.
       if let Some(callback) = self.behavior.post_stop_callback() {
         // Runs once, after `forget`, instead of when `PostStop` is interpreted.
-        self.state.ensure_cold_mut().post_stop_callback = Some(callback);
+        self.state.ensure_cold_mut().post_stop_callback.0 = Some(callback);
         self.behavior = Behaviors::stopped();
       }
       classic.stop(&classic.self_ref());

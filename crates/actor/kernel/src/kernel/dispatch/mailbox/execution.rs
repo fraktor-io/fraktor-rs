@@ -26,6 +26,7 @@ use super::{
   own_queue::{MailboxQueue, Seat},
   CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard,
 };
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::{message_queue::MessageQueue, Throughput};
 use crate::kernel::execution_host;
 
@@ -56,14 +57,14 @@ impl<C: MailboxCell> Mailbox<C> {
     let system = self.system.close();
     let mut cell = self.cell.close();
     let lent = self.lent.close();
-    let messages = if self.has_team() {
+    let messages = DropOneByOne(if self.has_team() {
       self.unstarted.as_ref().map_or_else(Vec::new, |unstarted| unstarted.drain())
     } else {
       match &self.queue {
         | MailboxQueue::Own(own) => own.close(cell.as_mut().and_then(|seat| seat.take_consumer()).or(lent)),
         | MailboxQueue::Shared { queue, .. } => self.final_drain.run(&**queue),
       }
-    };
+    });
     // The run goes after the closed bit is up, so a sender that leaves
     // one later finds the mailbox closed and takes it back.
     self.give_run_up();
@@ -79,7 +80,8 @@ impl<C: MailboxCell> Mailbox<C> {
     }
     self.observer.unregister();
     self.leave_executor();
-    let drain = CloseDrain { messages, system: system.reversed().collect(), cell, queue: self.release_queue() };
+    let drain =
+      CloseDrain { messages, system: DropOneByOne(system.reversed().collect()), cell, queue: self.release_queue() };
     mem::forget(detach);
     drain
   }

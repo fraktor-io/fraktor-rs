@@ -19,7 +19,10 @@
 use alloc::collections::VecDeque;
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::actor::{scheduler::ScheduleError, supervision::ActorError};
+use fraktor_actor_kernel::kernel::{
+  actor::{scheduler::ScheduleError, supervision::ActorError},
+  collections::drop_one_by_one::DropOneByOne,
+};
 use fraktor_actor_typed_domain::{ChunkCollection, DeliveryArrival, DeliveryStash, DeliveryWindow};
 
 use super::{
@@ -63,7 +66,7 @@ pub(super) struct Consumer<T: 'static> {
   resending: bool,
   /// Messages that arrived before `Start` or while a delivery is in flight,
   /// bounded by `size` (`flowControlWindow`).
-  stash: VecDeque<SequencedMessage<T>>,
+  stash: DropOneByOne<VecDeque<SequencedMessage<T>>>,
   /// `DeliverThenStop` arrived, and the messages held here come first.
   stopping: bool,
 }
@@ -89,7 +92,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       collected: CollectedChunks::none(),
       in_flight: None,
       resending: false,
-      stash: VecDeque::new(),
+      stash: DropOneByOne::default(),
       stopping: false,
     }
   }

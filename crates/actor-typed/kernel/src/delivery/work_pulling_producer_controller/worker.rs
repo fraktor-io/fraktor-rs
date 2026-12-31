@@ -18,6 +18,8 @@
 
 use alloc::vec::Vec;
 
+use fraktor_actor_kernel::kernel::collections::drop_one_by_one::DropOneByOne;
+
 use super::Unconfirmed;
 use crate::{
   actor_ref::ActorRef,
@@ -34,7 +36,7 @@ pub(super) struct Worker<T> {
   pub(super) qualifier: ConfirmationQualifier,
   /// Sequence number that the next message gets from the producer controller.
   pub(super) seq_nr: u64,
-  pub(super) unconfirmed: Vec<Unconfirmed<T>>,
+  pub(super) unconfirmed: DropOneByOne<Vec<Unconfirmed<T>>>,
   /// Present while the worker has demand.
   pub(super) ask_next_to: Option<ActorRef<MessageWithConfirmation<T>>>,
 }

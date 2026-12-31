@@ -26,6 +26,7 @@ use super::manual_queue::ManualQueue;
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::WaitDrivers;
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
 use crate::kernel::dispatch::calling_thread::CountedTask;
 use crate::kernel::dispatch::calling_thread::Handed;
@@ -271,7 +272,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// default dispatcher has no pool executor.
   pub(crate) fn submit_termination_callbacks(
     &self,
-    callbacks: Vec<Box<dyn FnOnce() + Send + 'static>>,
+    callbacks: DropOneByOne<Vec<Box<dyn FnOnce() + Send + 'static>>>,
   ) -> Result<Option<SecondRefusal>, ManualTask<C>> {
     let queued = self.queue(ManualTask::TerminationCallbacks(callbacks), None);
     self.follow_up(queued)

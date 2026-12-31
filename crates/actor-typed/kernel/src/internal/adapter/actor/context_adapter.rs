@@ -41,6 +41,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Dropped;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
+use fraktor_actor_kernel::kernel::collections::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::pattern::{AskStart, NonPositiveAskTimeoutError};
@@ -393,13 +394,13 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
     if cold.on_failure.is_some() {
       return false;
     }
-    cold.on_failure = Some(behavior.clone());
+    cold.on_failure.0 = Some(behavior.clone());
     true
   }
 
   fn forget_behavior_on_failure(&mut self) {
     if let Some(cold) = self.state.cold_mut() {
-      cold.on_failure = None;
+      cold.on_failure.clear();
       cold.nested_on_failure.clear();
     }
   }
@@ -618,7 +619,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     message: Arc<dyn Any + Send + Sync>,
     clone_message: fn(&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>,
   ) {
-    self.state.ensure_cold_mut().receive_timeout_message = Some(ErasedTimerPayload::new(message, clone_message));
+    self.state.ensure_cold_mut().receive_timeout_message.0 = Some(ErasedTimerPayload::new(message, clone_message));
     self.classic.set_receive_timeout(ReceiveTimeoutSetting::Finite(timeout));
   }
 
@@ -626,7 +627,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   /// (`ActorContextAdapter.scala:132-137`).
   fn cancel_receive_timeout(&mut self) {
     if let Some(cold) = self.state.cold_mut() {
-      cold.receive_timeout_message = None;
+      cold.receive_timeout_message.clear();
     }
     self.classic.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
   }
@@ -779,7 +780,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
       | Err(_) => false,
     };
     if kept_outer {
-      self.state.ensure_cold_mut().nested_on_failure = nested_layers;
+      self.state.ensure_cold_mut().nested_on_failure = DropOneByOne(nested_layers);
       true
     } else {
       false
@@ -809,7 +810,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
       .position(|(depth, b)| *depth == expected_depth && (**b).type_id() == expected_type)?;
     let (_, matched) = cold.nested_on_failure.swap_remove(index);
     cold.nested_on_failure.clear();
-    cold.on_failure = None;
+    cold.on_failure.clear();
     Some(matched)
   }
 

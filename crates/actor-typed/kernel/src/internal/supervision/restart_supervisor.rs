@@ -27,6 +27,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::{
   actor::supervision::{ActorError, FailureCause},
+  collections::drop_one_by_one::DropOneByOne,
   pattern::calculate_delay,
 };
 use fraktor_actor_typed_domain::supervision::SupervisorDecision;
@@ -109,7 +110,7 @@ impl RestartConfig {
 }
 
 struct RestartInProgress<T: 'static> {
-  stash: VecDeque<StashedInput<T>>,
+  stash: DropOneByOne<VecDeque<StashedInput<T>>>,
   stash_capacity: usize,
   waiting_children: Vec<ActorRef<Infallible>>,
   got_scheduled_restart: bool,
@@ -319,7 +320,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       let mut guard = self.state.lock();
       let stashed = match guard.in_progress.as_mut() {
         | Some(progress) => mem::take(&mut progress.stash),
-        | None => VecDeque::new(),
+        | None => DropOneByOne::default(),
       };
       let reset = if self.config.is_backoff { Some(guard.restart_count) } else { None };
       (reset, stashed)
@@ -344,7 +345,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     self.replay_stashed(ctx, started, stashed_inputs)
   }
 
-  fn restore_stash_front(&self, mut inputs: VecDeque<StashedInput<T>>) {
+  fn restore_stash_front(&self, mut inputs: DropOneByOne<VecDeque<StashedInput<T>>>) {
     if inputs.is_empty() {
       return;
     }
@@ -367,7 +368,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     &self,
     ctx: &mut dyn ActorContext<T>,
     started: Behavior<T>,
-    mut inputs: VecDeque<StashedInput<T>>,
+    mut inputs: DropOneByOne<VecDeque<StashedInput<T>>>,
   ) -> Result<Behavior<T>, ActorError> {
     match StashedInput::unstash_all(ctx, started, &mut inputs) {
       | Ok(behavior) => {

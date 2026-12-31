@@ -20,6 +20,7 @@ use alloc::{collections::VecDeque, format, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
   actor::{scheduler::ScheduleError, supervision::ActorError},
+  collections::drop_one_by_one::DropOneByOne,
   routing::TimeoutError,
 };
 use fraktor_actor_port::execution_host;
@@ -60,7 +61,7 @@ pub(super) struct Producer<T: 'static> {
   /// sent again then (`ProducerControllerImpl.scala:417-419, 477-479`).
   support_resend: bool,
   /// All chunks of a message stay here until its last one is confirmed.
-  unconfirmed: VecDeque<(u64, MessageOrChunk<T>, bool)>,
+  unconfirmed: DropOneByOne<VecDeque<(u64, MessageOrChunk<T>, bool)>>,
   /// Chunks after the last one that was sent. The producer is not asked for another message until
   /// all of them are sent (`ProducerControllerImpl.scala:426-437`).
   remaining: RemainingChunks<T>,
@@ -89,7 +90,9 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       registration_id: 0,
       holding_for_replacement: false,
       support_resend: true,
-      unconfirmed: loaded.unconfirmed.into_iter().map(|sent| (sent.seq_nr, sent.message, sent.ack)).collect(),
+      unconfirmed: DropOneByOne(
+        loaded.unconfirmed.into_iter().map(|sent| (sent.seq_nr, sent.message, sent.ack)).collect(),
+      ),
       remaining: RemainingChunks::none(),
       storing: None,
       replies: VecDeque::new(),
@@ -495,7 +498,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
         self.first_seq_nr = *head_seq_nr;
       }
     }
-    for (seq_nr, message, ack) in &self.unconfirmed {
+    for (seq_nr, message, ack) in self.unconfirmed.iter() {
       if *seq_nr >= from_seq_nr {
         self.consumer.tell(self.sequenced(*seq_nr, message.clone(), self.is_first(*seq_nr), *ack));
       }
@@ -503,7 +506,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
   }
 
   fn resend_unconfirmed(&self) {
-    for (seq_nr, message, ack) in &self.unconfirmed {
+    for (seq_nr, message, ack) in self.unconfirmed.iter() {
       self.consumer.tell(self.sequenced(*seq_nr, message.clone(), self.is_first(*seq_nr), *ack));
     }
   }

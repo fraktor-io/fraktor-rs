@@ -144,6 +144,7 @@ use crate::kernel::actor::Identify;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::SharedTrampoline;
 use crate::kernel::actor::Terminated;
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
 use crate::kernel::dispatch::calling_thread::CountedTask;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
@@ -374,12 +375,12 @@ type SystemTerminationCallback = Box<dyn FnOnce() + Send + 'static>;
 /// system has terminated or because the callbacks have started. The only
 /// transition is `Some -> None`, so a callback is taken out at most once.
 struct SystemTerminationCallbacks {
-  pending: Option<Vec<SystemTerminationCallback>>,
+  pending: Option<DropOneByOne<Vec<SystemTerminationCallback>>>,
 }
 
 impl SystemTerminationCallbacks {
   fn new() -> Self {
-    Self { pending: Some(Vec::new()) }
+    Self { pending: Some(DropOneByOne::default()) }
   }
 
   /// Takes `callback` while the list accepts registrations. A closed list
@@ -398,7 +399,7 @@ impl SystemTerminationCallbacks {
     }
   }
 
-  fn close_and_take(&mut self) -> Option<Vec<SystemTerminationCallback>> {
+  fn close_and_take(&mut self) -> Option<DropOneByOne<Vec<SystemTerminationCallback>>> {
     self.pending.take()
   }
 }
@@ -442,8 +443,8 @@ pub(super) struct ExecutorState {
   /// children cleared on parent termination) that were asked to stop after
   /// leaving their parent; pruned as each finishes and drained on `force_release`.
   orphaned_stopping: BTreeMap<ActorKey, WeakActorRef>,
-  termination_callbacks: Vec<TerminationCallback>,
-  termination_callback_queue: VecDeque<(ActorRef, Vec<TerminationCallback>)>,
+  termination_callbacks: DropOneByOne<Vec<TerminationCallback>>,
+  termination_callback_queue: VecDeque<(ActorRef, DropOneByOne<Vec<TerminationCallback>>)>,
   driving_termination_callbacks: bool,
   callbacks_context: Option<usize>,
   /// Nesting depth of active deferred system termination completion frames per
@@ -779,7 +780,7 @@ impl Executor {
     let state = ExecutorState {
       event_stream: None,
       orphaned_stopping: BTreeMap::new(),
-      termination_callbacks: Vec::new(),
+      termination_callbacks: DropOneByOne::default(),
       termination_callback_queue: VecDeque::new(),
       driving_termination_callbacks: false,
       callbacks_context: None,
@@ -2364,7 +2365,7 @@ impl SharedTables {
   /// Runs `callbacks` in reverse registration order, then closes tables,
   /// boundary, and scheduler, and completes `when_terminated` (even if a
   /// callback unwinds on a catcherless host).
-  fn execute_termination_callbacks_and_complete(&self, callbacks: Vec<SystemTerminationCallback>) {
+  fn execute_termination_callbacks_and_complete(&self, callbacks: DropOneByOne<Vec<SystemTerminationCallback>>) {
     let _deferred = self.enter_deferred_completion();
     let _teardown = self.enter_teardown_context();
     let _finish = FinishTerminationOnDrop { shared: self };
@@ -2416,21 +2417,17 @@ impl SharedTables {
     let _teardown = self.enter_teardown_context();
     let callbacks = self.inner.with(|s| s.system_termination_callbacks.close_and_take()).unwrap_or_default();
     execution_host::settle_unwind(
-      || Self::discard_termination_callbacks(callbacks),
+      || Self::drop_in_order(callbacks),
       || execution_host::ignore_unwind(|| self.close_forcibly()),
     );
     self.close_forcibly();
   }
 
-  /// Drops `callbacks` without running them. When the capture of one unwinds,
-  /// the others are dropped before the panic goes on.
-  fn discard_termination_callbacks(callbacks: Vec<SystemTerminationCallback>) {
-    let mut callbacks = callbacks.into_iter();
-    while let Some(callback) = callbacks.next() {
-      execution_host::settle_unwind(
-        || drop(callback),
-        || callbacks.by_ref().for_each(|rest| execution_host::ignore_unwind(|| drop(rest))),
-      );
+  /// Drops `values` in order. When the drop of one unwinds, the others are dropped before the
+  /// panic goes on.
+  fn drop_in_order<T>(values: DropOneByOne<Vec<T>>) {
+    for value in values {
+      drop(value);
     }
   }
 
@@ -3864,7 +3861,7 @@ impl SharedTables {
       self.publish_debug(&target, "stopped");
     }
     self.run_termination_callbacks(&target);
-    Self::flush_deferred_replies(cleanup.cell);
+    self.flush_deferred_replies(cleanup.cell);
     self.clear_receive_timeout(cleanup.cell);
     if is_root {
       // Finalize `/` before telling the bubble walker so termination callbacks
@@ -3948,7 +3945,7 @@ impl SharedTables {
       let drain = mailbox.close();
       let runs = self.manual.take_runs_of(mailbox);
       drop(runs);
-      drop(drain);
+      execution_host::ignore_unwind(|| drop(drain));
       Self::wake_teammate(mailbox);
     }
     target.clear_routed_routees();
@@ -4199,11 +4196,16 @@ impl SharedTables {
   /// publishing any panic as a `post_stop`-phase failure
   /// (`FaultHandling.scala:254-257`).
   fn drop_termination_field<T>(&self, self_ref: &ActorRef, value: Option<T>) {
-    let Some(value) = value else {
-      return;
-    };
+    if let Some(value) = value {
+      self.publish_panic_of(self_ref, move || drop(value));
+    }
+  }
+
+  /// Runs `step` of the end of `self_ref` under the system's failure catcher, publishing a panic
+  /// as [`drop_termination_field`](Self::drop_termination_field) does.
+  fn publish_panic_of(&self, self_ref: &ActorRef, step: impl FnOnce()) {
     let outcome = self.run_actor_hook(move || {
-      drop(value);
+      step();
       Ok(())
     });
     if let HookOutcome::Failed(failure) = outcome {
@@ -4277,8 +4279,9 @@ impl SharedTables {
   ///
   /// Mirrors Pekko's `MessageQueue.cleanUp` (`dispatch/Mailbox.scala:422-428`),
   /// which drains the queue without a `try` around each envelope: a panic ends
-  /// the loop so envelopes behind it do not reach dead letters.
-  fn publish_envelopes_to_dead_letters(&self, envelopes: impl IntoIterator<Item = Envelope>, recipient: &ActorRef) {
+  /// the loop so envelopes behind it do not reach dead letters. They are only
+  /// dropped, one by one, because their drops may panic as well.
+  fn publish_envelopes_to_dead_letters(&self, envelopes: DropOneByOne<Vec<Envelope>>, recipient: &ActorRef) {
     for envelope in envelopes {
       let (own, message, sender) = envelope.into_parts();
       self.publish_dead_letter(message, sender, own.as_ref().unwrap_or(recipient));
@@ -4359,12 +4362,17 @@ impl SharedTables {
       }
     };
     let (overflow, remaining) = Self::split_stash_overflow(capacities, stash, backlog);
+    let (overflow, remaining) = (DropOneByOne(overflow), DropOneByOne(remaining));
     count_refusals(&overflow);
     self.publish_envelopes_to_dead_letters(overflow, owner);
     let refused = match &mailbox {
       | Some(mailbox) => {
         let remaining = remaining.into_iter().map(|envelope| mailbox.addressed(envelope, owner)).collect();
-        mailbox.refuse_late_on_unwind(owner, || Mailbox::send_first(mailbox, remaining)).err().unwrap_or_default()
+        mailbox
+          .refuse_late_on_unwind(owner, || Mailbox::send_first(mailbox, remaining))
+          .err()
+          .map(DropOneByOne)
+          .unwrap_or_default()
       },
       | None => remaining,
     };
@@ -4386,31 +4394,34 @@ impl SharedTables {
   }
 
   /// Sends the replies that `cell` deferred when it stopped.
-  fn flush_deferred_replies(cell: &mut ActorCell) {
-    let ready = cell.take_deferred_replies();
+  ///
+  /// Each reply mirrors a future of its own, so one that panics keeps none of the others back.
+  fn flush_deferred_replies(&self, cell: &mut ActorCell) {
+    let ready = DropOneByOne(cell.take_deferred_replies());
     // The reply mirrors `future pipeTo replyTo` inside the actor, whose
     // sender is the actor's implicit `self` (`actor/Actor.scala` L518,
     // `pattern/PipeToSupport.scala` L31): the recipient sees the stopped
     // actor as `sender()`.
     let sender = cell.self_ref();
     for DeferredReply { reply_to, message } in ready {
-      reply_to.send_message(message, sender.clone());
+      self.publish_panic_of(&sender, || reply_to.send_message(message, sender.clone()));
     }
   }
 
   /// Clears every watch the cell `cell` holds as a watcher.
+  ///
+  /// The messages that `watch_with` registered go last, one by one, so a panic of one keeps no
+  /// `Unwatch` and no other message back.
   fn unwatch_watched_actors(&self, cell: &mut ActorCell) {
     let watcher = cell.self_ref();
-    let notices = cell.watching().take_terminated_notices();
+    let notices = DropOneByOne(cell.watching().take_terminated_notices());
     self.subtract_queued_notices(notices.values().filter(|notice| notice.is_queued()).count());
-    let watched = cell.watching().take_all();
+    let watched = DropOneByOne(cell.watching().take_all());
     let references = cell.watching().remote_references();
     self.maintain_address_terminated(&watcher, references, watched.iter().map(|(watchee, _)| watchee));
-    for (watchee, _) in watched {
-      let target_ref = watchee.clone();
-      self.send_system_message(&target_ref, SystemMessage::Unwatch { watchee, watcher: watcher.clone() });
+    for (watchee, _) in watched.iter() {
+      self.send_system_message(watchee, SystemMessage::Unwatch { watchee: watchee.clone(), watcher: watcher.clone() });
     }
-    drop(notices);
   }
 
   /// Sends one `Unwatch` to each target watched by `watcher` through either
@@ -4480,7 +4491,7 @@ impl SharedTables {
       }
       next
     }) {
-      for callback in &callbacks {
+      for callback in callbacks.iter() {
         let Some(function) = callback.with(Option::take) else {
           continue;
         };
@@ -5274,7 +5285,7 @@ impl SharedTables {
     watches.release_non_cell_watches();
     drop(watches);
     drop(fn_refs);
-    drop(held);
+    Self::drop_in_order(held);
     drop(shared);
     drop(teams);
     drop(tasks);
@@ -5336,8 +5347,12 @@ impl SharedTables {
     }
   }
 
-  fn close_actor_mailboxes_for_stop_all(mut open: RestOnUnwind<'_, ActorRef>) -> Vec<CloseDrain<ActorCell>> {
-    open.rest.by_ref().filter_map(Self::close_actor_mailbox_for_stop_all).collect()
+  fn close_actor_mailboxes_for_stop_all(
+    mut open: RestOnUnwind<'_, ActorRef>,
+  ) -> DropOneByOne<Vec<CloseDrain<ActorCell>>> {
+    let mut held = DropOneByOne(Vec::new());
+    held.extend(open.rest.by_ref().filter_map(Self::close_actor_mailbox_for_stop_all));
+    held
   }
 
   fn close_actor_mailbox_for_stop_all(actor: &ActorRef) -> Option<CloseDrain<ActorCell>> {
@@ -6837,8 +6852,11 @@ impl Executor {
   /// that panics under the failure catcher is reported and the rest still
   /// run, as each Pekko callback runs in its own `Future.andThen`
   /// (`ActorSystem.scala:1335-1363`).
-  fn run_system_termination_callbacks(shared: &SharedTables, callbacks: Vec<SystemTerminationCallback>) {
-    for callback in callbacks.into_iter().rev() {
+  fn run_system_termination_callbacks(
+    shared: &SharedTables,
+    mut callbacks: DropOneByOne<Vec<SystemTerminationCallback>>,
+  ) {
+    while let Some(callback) = callbacks.pop() {
       match shared.failure_catcher() {
         | Some(catcher) => {
           let mut slot = Some(callback);
@@ -7189,7 +7207,7 @@ impl Drop for WatchesOnUnwind<'_> {
 /// Fields drop in order, even on refusal or unwind. Releasing the last share
 /// wakes `ActorSystem::drop`, so the task must give up its executor first.
 struct TerminationTask {
-  callbacks: Vec<SystemTerminationCallback>,
+  callbacks: DropOneByOne<Vec<SystemTerminationCallback>>,
   executor: Arc<Executor>,
   _share: Option<WorkShare>,
 }
@@ -7215,8 +7233,9 @@ impl Drop for OrphanedStoppingGuard<'_> {
 
 impl Drop for SharedTables {
   fn drop(&mut self) {
+    // The panic of an actor may be what drops the tables, and the other actors may panic too.
     if !self.routes_closed.load(Ordering::Acquire) {
-      self.cleanup_tables_and_boundary();
+      execution_host::ignore_unwind(|| self.cleanup_tables_and_boundary());
     }
     if let Some(waker) = self.take_driver_end_waker() {
       execution_host::ignore_unwind(|| waker.wake());
@@ -7248,7 +7267,7 @@ impl MailboxCell for ActorCell {
   fn route_closed_messages(&mut self, mailbox: &Mailbox<Self>, rest: Vec<Envelope>) {
     let recipient = self.self_ref();
     match mailbox.executor().and_then(|executor| executor.system_tables()) {
-      | Some(shared) => shared.publish_envelopes_to_dead_letters(rest, &recipient),
+      | Some(shared) => shared.publish_envelopes_to_dead_letters(DropOneByOne(rest), &recipient),
       | None => mailbox.route_refused_all(Refused::Late(rest), &recipient),
     }
   }

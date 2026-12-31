@@ -28,6 +28,7 @@ use super::{own_queue::Seat, Mailbox, MailboxQueue};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::dispatch::balancing_dispatcher::BalancingTeam;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::mailbox::MailboxCell;
@@ -1241,7 +1242,7 @@ fn late_drained_logger_queue_envelope_flushes_instead_of_dead_letters() {
   let flushed: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
   let sink = Arc::new(RecordingSink(Arc::clone(&flushed)));
   let late_route: Arc<dyn Fn(Vec<Envelope>) + Send + Sync> = Arc::new(move |envelopes: Vec<Envelope>| {
-    LoggerQueue::flush_envelopes(envelopes, Some(LogLevel::Info), Some(sink.as_ref()));
+    LoggerQueue::flush_envelopes(DropOneByOne(envelopes), Some(LogLevel::Info), Some(sink.as_ref()));
   });
 
   let mailbox = Arc::new(

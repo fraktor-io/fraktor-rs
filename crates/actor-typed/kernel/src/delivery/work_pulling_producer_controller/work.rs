@@ -23,7 +23,9 @@ use alloc::{
   vec::Vec,
 };
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, routing::TimeoutError, Done};
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::ActorError, collections::drop_one_by_one::DropOneByOne, routing::TimeoutError, Done,
+};
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed_domain::{DurableQueueAttempt, WorkPullingRequest, WorkPullingRoute, WorkPullingWorker};
 
@@ -55,13 +57,13 @@ pub(super) struct Work<T: 'static> {
   pub(super) worker_request_next: ActorRef<delivery::RequestNext<T>>,
   pub(super) request_next: RequestNext<T>,
   /// Messages that no worker could take, up to `buffer_size`.
-  pub(super) stash: VecDeque<Command<T>>,
+  pub(super) stash: DropOneByOne<VecDeque<Command<T>>>,
   /// Sequence number of the next message in the durable queue. It stays the same without one.
   pub(super) current_seq_nr: u64,
   /// By the `producer_id` of their producer controllers.
   pub(super) workers: BTreeMap<String, Worker<T>>,
   /// By sequence number in the durable queue.
-  pub(super) storing: BTreeMap<u64, Storing<T>>,
+  pub(super) storing: DropOneByOne<BTreeMap<u64, Storing<T>>>,
   pub(super) producer: ActorRef<RequestNext<T>>,
   /// Whether the producer has an open request.
   pub(super) requested: bool,
@@ -421,7 +423,7 @@ impl<T: Clone + Send + Sync + 'static> Work<T> {
         consumer_controller: consumer,
         qualifier: uuid,
         seq_nr: 0,
-        unconfirmed: Vec::new(),
+        unconfirmed: DropOneByOne::default(),
         ask_next_to: None,
       },
     );

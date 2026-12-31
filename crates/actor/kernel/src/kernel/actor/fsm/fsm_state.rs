@@ -23,6 +23,7 @@ use crate::kernel::actor::fsm::FsmTimeout;
 use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::ActorContext;
+use crate::kernel::collections::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Message;
 
 /// A state function, as a `whenUnhandled` replacement carried by a state.
@@ -51,7 +52,7 @@ pub(crate) enum UnhandledChange<S, D> {
 pub struct FsmState<S, D> {
   pub(super) target: Option<S>,
   pub(super) data: Option<D>,
-  pub(super) replies: Vec<Message>,
+  pub(super) replies: DropOneByOne<Vec<Message>>,
   pub(super) timeout: Option<FsmTimeout>,
   pub(super) stop_reason: Option<FsmStopReason>,
   pub(super) unhandled: Option<UnhandledChange<S, D>>,
@@ -63,7 +64,14 @@ impl<S, D> FsmState<S, D> {
   ///
   /// Mirrors `FSM.goto(nextStateName)`, whose state notifies the handlers.
   pub fn goto(state: S) -> Self {
-    Self { target: Some(state), data: None, replies: Vec::new(), timeout: None, stop_reason: None, unhandled: None }
+    Self {
+      target: Some(state),
+      data: None,
+      replies: DropOneByOne::default(),
+      timeout: None,
+      stop_reason: None,
+      unhandled: None,
+    }
   }
 
   /// Keeps the current state without telling the transition handlers.
@@ -71,7 +79,14 @@ impl<S, D> FsmState<S, D> {
   /// Mirrors `FSM.stay()`, which is `goto(stateName)` with the notification
   /// switched off.
   pub fn stay() -> Self {
-    Self { target: None, data: None, replies: Vec::new(), timeout: None, stop_reason: None, unhandled: None }
+    Self {
+      target: None,
+      data: None,
+      replies: DropOneByOne::default(),
+      timeout: None,
+      stop_reason: None,
+      unhandled: None,
+    }
   }
 
   /// Stops the machine with `Normal` as the reason, keeping the current

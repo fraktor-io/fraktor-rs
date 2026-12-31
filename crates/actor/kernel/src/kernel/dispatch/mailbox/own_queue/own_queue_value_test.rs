@@ -237,7 +237,7 @@ fn nothing(_mailbox: &Mailbox<Actor>) -> Vec<Envelope> {
 }
 
 fn close(mailbox: &Mailbox<Actor>) -> Vec<Envelope> {
-  mailbox.close().messages
+  mailbox.close().messages.into_iter().collect()
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn a_run_whose_system_message_unwinds_keeps_the_buffer() {
   fixture.mailbox.set_as_idle();
 
   assert!(catch_unwind(AssertUnwindSafe(|| fixture.run())).is_err());
-  assert_eq!(numbers(fixture.mailbox.close().messages), [2]);
+  assert_eq!(numbers(close(&fixture.mailbox)), [2]);
 }
 
 #[test]

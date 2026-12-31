@@ -27,6 +27,7 @@ use core::{
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef,
   actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler},
+  collections::drop_one_by_one::DropOneByOne,
 };
 use fraktor_actor_typed_domain::timer::{TimerGeneration, TimerInterceptDecision};
 use spin::Mutex;
@@ -259,9 +260,9 @@ impl<T: Clone + Send + Sync + 'static> ActorTimersHandle<T> for ActorTimers<T> {
   }
 
   fn cancel_every_timer(&self) {
-    let cancelled = mem::take(&mut self.timers.lock().1);
-    for timer in cancelled {
-      if let Some(task) = timer.task {
+    let mut cancelled = DropOneByOne(mem::take(&mut self.timers.lock().1));
+    for timer in cancelled.iter_mut() {
+      if let Some(task) = timer.task.take() {
         task.cancel();
       }
     }

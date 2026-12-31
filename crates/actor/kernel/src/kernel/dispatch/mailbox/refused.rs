@@ -20,6 +20,7 @@ use alloc::vec::Vec;
 
 use crate::kernel::{
   actor::actor_ref::ActorRef,
+  collections::drop_one_by_one::DropOneByOne,
   dispatch::{
     mailbox::{Mailbox, MailboxCell},
     SystemMessage,
@@ -45,7 +46,7 @@ impl Refused {
     match self {
       | Self::One(envelope) => visit(envelope),
       | Self::Late(envelopes) => {
-        for envelope in envelopes {
+        for envelope in DropOneByOne(envelopes) {
           visit(envelope);
         }
       },
@@ -78,7 +79,7 @@ impl<C: MailboxCell> Mailbox<C> {
             flush(envelopes);
           }
         } else {
-          for envelope in envelopes {
+          for envelope in DropOneByOne(envelopes) {
             self.route_refused(envelope.or_recipient(recipient));
           }
         }
@@ -125,7 +126,7 @@ impl<C: MailboxCell> Mailbox<C> {
       if let Some(flush) = &self.late_drain_route {
         flush(envelopes);
       } else {
-        for envelope in envelopes {
+        for envelope in DropOneByOne(envelopes) {
           self.route_refused(envelope);
         }
       }
