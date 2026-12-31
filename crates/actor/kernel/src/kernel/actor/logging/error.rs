@@ -35,6 +35,7 @@ use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::logging::LogMarker;
 use crate::kernel::actor::logging::Mdc;
 use crate::kernel::actor::supervision::{ActorError, CauseReadBusy, ErrorCause, FailureCause};
+use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::sync::Arc;
 
 /// An error event.
@@ -449,6 +450,26 @@ impl LogEvent for Error {
 
   fn cause_type_id(&self) -> Option<TypeId> {
     self.cause_value.as_ref().map(ErrorCause::type_id)
+  }
+}
+
+/// Lets go of the cause, and then of each failure below it, one value at a time.
+///
+/// The last owner of an event may be a logger, a subscriber or a queue, which knows nothing of the
+/// value in it. The drop of that value is code of the user, so a panic of it stays inside here.
+/// Pekko leaves the `Throwable` to the garbage collector, which fails nobody.
+impl Drop for Error {
+  fn drop(&mut self) {
+    // The event holds the failure below the cause too. So no value goes in the unwind of the one
+    // above it, where a second panic would end the process.
+    if let Some(value) = self.cause_value.take() {
+      ignore_unwind(|| drop(value));
+    }
+    let mut nested = self.nested_cause.take();
+    while let Some(cause) = nested {
+      nested = cause.cause().cloned();
+      ignore_unwind(|| drop(cause));
+    }
   }
 }
 

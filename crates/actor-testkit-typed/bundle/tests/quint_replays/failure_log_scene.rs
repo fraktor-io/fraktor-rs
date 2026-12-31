@@ -39,6 +39,28 @@ use crate::typed_failure_log_drop_mbt_test::Site;
 const LOGGER_PANIC: &str = "the logger panics (expected)";
 const LOGGED_BY_ITSELF: &str = "logged by the behavior itself";
 
+/// The logger that the system has.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(tag = "tag")]
+pub(crate) enum Logger {
+  /// Prints the event where it is published, and only borrows it.
+  StandardOut,
+  /// The one of the default settings: an actor that lets go of the event once it has printed it,
+  /// when the supervisor is long done with the failure.
+  DefaultActor,
+}
+
+impl Logger {
+  pub(crate) const ALL: [Self; 2] = [Self::StandardOut, Self::DefaultActor];
+
+  fn setup(self) -> LoggersSetup {
+    match self {
+      | Self::StandardOut => LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]),
+      | Self::DefaultActor => LoggersSetup::defaults(),
+    }
+  }
+}
+
 /// What goes wrong beside the failure itself.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Faults {
@@ -253,13 +275,12 @@ pub(crate) struct Scene {
 }
 
 impl Scene {
-  pub(crate) fn new() -> Self {
+  pub(crate) fn new(logger: Logger) -> Self {
     let notes = Notes::default();
     let filter = notes.clone();
     let setup = ActorSystemSetup::empty()
       .with_setup(LoggingFilterSetup::new(move |_stream| Arc::new(filter.clone())))
-      // The default logger is an actor, which would keep the failure for a while.
-      .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
+      .with_setup(logger.setup());
     let kit = ActorTestKit::with_setup("FailureLog", setup);
     let classic = kit.system().classic();
     let seen = notes.clone();

@@ -822,6 +822,11 @@ path = "tests/leftover_drop_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "logged_failure_drop_test"
+path = "tests/logged_failure_drop_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "ended_incarnation_drop_mbt_test"
 path = "tests/ended_incarnation_drop_mbt_test.rs"
 required-features = ["std"]
