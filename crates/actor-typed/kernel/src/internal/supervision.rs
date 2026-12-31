@@ -16,6 +16,7 @@
 
 //! Internal supervision interceptors and pure decision functions.
 
+mod caught_failure;
 mod failure_matcher;
 mod restart_supervisor;
 mod restart_supervisor_error;
@@ -25,6 +26,7 @@ mod stop_supervisor;
 mod supervisor_signal;
 mod typed_actor_failed_error;
 
+pub(crate) use caught_failure::CaughtFailure;
 pub(crate) use failure_matcher::FailureMatcher;
 pub(crate) use restart_supervisor::RestartSupervisor;
 pub use restart_supervisor_error::RestartSupervisorError;

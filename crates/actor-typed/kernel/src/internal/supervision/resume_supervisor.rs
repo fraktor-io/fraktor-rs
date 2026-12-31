@@ -30,7 +30,7 @@ use crate::{
     Signal, SignalTarget,
   },
   context::ActorContext,
-  internal::supervision::{FailureMatcher, SupervisorSignal},
+  internal::supervision::{CaughtFailure, FailureMatcher, SupervisorSignal},
   logging::LogLevel,
 };
 
@@ -53,15 +53,16 @@ impl<T: 'static> ResumeSupervisor<T> {
   }
 
   fn handle_error(&self, ctx: &mut dyn ActorContext<T>, error: ActorError) -> Result<Behavior<T>, ActorError> {
-    if self.matcher.matches(&error) {
-      FailureMatcher::log_failure(ctx, self.logging_enabled, self.log_level, "ResumeSupervisor", None, &error);
+    let failure = CaughtFailure::new(error);
+    if self.matcher.matches(failure.error()) {
+      FailureMatcher::log_failure(ctx, self.logging_enabled, self.log_level, "ResumeSupervisor", None, &failure);
       if let Some(unstash_behavior) = ctx.take_behavior_on_failure() {
         Ok(unstash_behavior)
       } else {
         Ok(Behaviors::same())
       }
     } else {
-      Err(error)
+      Err(failure.into_error())
     }
   }
 }
