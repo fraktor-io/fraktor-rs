@@ -22,6 +22,11 @@
 // and until then a sender only leaves its message in that cell (`:267-304`). So a message
 // that comes while the refusal is still being reported adds no report, and the parent gets
 // the refusal (#3873).
+//
+// Once `cell.start()` has returned, `replaceWith` hands each message that waited to
+// `cell.sendMessage` (`RepointableActorRef.scala:224-250`), which asks the executor for that
+// message and catches its refusal alone (`dungeon/Dispatch.scala:172-179`). So a refused
+// message is reported, does not fail the start, and does not keep the next one from asking.
 
 module rejected_actor_start_contract {
   var systemAlive: bool
@@ -270,6 +275,25 @@ module rejected_actor_start_contract {
     startedHeadRunning' = startedHeadRunning,
   }
 
+  // The executor takes the first run of an attached child, and three messages come before
+  // `replaceWith` has the lock. It refuses the runs for the first two and takes the one for
+  // the third, which finds all three (RepointableActorRef.scala:224-250,
+  // dungeon/Dispatch.scala:136-149, 172-179, Dispatcher.scala:146-171, #3873).
+  action attachedChildKeptMessagesRefused = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_child_handles_kept_messages",
+    lastErrorCount' = 2,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
   // The parent of a refused attached child ends. `Terminate` waits in the
   // `UnstartedCell` for ever: the parent does not wait for the child, no watcher
   // is told, and nothing goes to dead letters (dungeon/Children.scala:132-146,
@@ -504,6 +528,7 @@ module rejected_actor_start_contract {
     attachedPoolStartFails,
     attachedChildRefusedWhileSending,
     attachedPoolHeadRefusedWhileSending,
+    attachedChildKeptMessagesRefused,
     refusedChildOutlivesParent,
     systemActorOfRejected,
     spawnPlainUnmakeable,
@@ -775,6 +800,23 @@ module rejected_actor_start_contract {
     startedHeadRunning' = startedHeadRunning,
   }
 
+  // Negative control: the start asks the executor once for all the messages that waited, so
+  // the ones behind the refused one stay where they are.
+  action mutantOneRunForKeptMessages = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_child_kept_messages_stall",
+    lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+    startedHeadRunning' = startedHeadRunning,
+  }
+
   pure val routerOutcomes = Set(
     "pool_head_rejected_config_err",
     "group_head_rejected_config_err",
@@ -831,6 +873,12 @@ module rejected_actor_start_contract {
   val inv_refused_attached_start_is_reported_once =
     refusedAttachedOutcomes.contains(lastOutcome) implies (lastErrorCount == 1)
 
+  // Each message that waited asks the executor for itself, and none stays behind.
+  val inv_kept_messages_are_sent_one_by_one = and {
+    lastOutcome != "attached_child_kept_messages_stall",
+    (lastOutcome == "attached_child_handles_kept_messages") implies (lastErrorCount == 2),
+  }
+
   val inv_failed_attached_pool_never_starts =
     (lastOutcome == "attached_pool_start_failed_never_started") implies
       (parentRestarts >= 1 and attachedRouteeDelivered == 0)
@@ -866,6 +914,7 @@ module rejected_actor_start_contract {
     inv_unhandled_restarts,
     inv_attached_pool_no_routee_delivery,
     inv_refused_attached_start_is_reported_once,
+    inv_kept_messages_are_sent_one_by_one,
     inv_failed_attached_pool_never_starts,
     inv_refused_pool_keeps_routees_and_reports_unregistered,
     inv_router_reports_unregistered,
@@ -916,6 +965,13 @@ module rejected_actor_start_contract {
       .then(attachedPoolHeadRefusedWhileSending)
       .expect(invariant and lastErrorCount == 1 and attachedRouteeDelivered == 0)
       .then(attachedPoolHeadRejected).expect(invariant and lastErrorCount == 1)
+
+  run keptMessagesAreSentOneByOneTest =
+    init
+      .then(attachedChildKeptMessagesRefused).expect(invariant and lastErrorCount == 2 and parentRestarts == 0)
+
+  run mutantOneRunForKeptMessagesBreaksInvariantTest =
+    init.then(mutantOneRunForKeptMessages).expect(not(inv_kept_messages_are_sent_one_by_one))
 
   run mutantSenderAsksForRefusedChildBreaksInvariantTest =
     init.then(mutantSenderAsksForRefusedChild).expect(not(inv_refused_attached_start_is_reported_once))
