@@ -14,37 +14,24 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/single_value_release_contract.qnt`: makes a real stage let go of the values of the user that
-//! it holds, and compares what their destructors and the neighbour of the stage have seen with every step of the spec.
+//! Replays `specs/interface/single_value_release_contract.qnt`: makes every real stage of a route let go of the
+//! values of the user that it holds, and compares what their destructors and the neighbour of the stage have seen with
+//! every step of the spec.
 
-use std::{
-  collections::{BTreeSet, VecDeque},
-  future::Future,
-  pin::Pin,
-  sync::Mutex,
-  task::{Context, Poll},
-};
+use std::collections::BTreeSet;
 
-use fraktor_stream_kernel::kernel::{
-  async_map::ScanAsyncStage,
-  dsl::{Flow, Sink},
-  error::StreamError,
-  graph_ops::{junction::Partition, Detacher, GraphFragment},
-  operators::{basic_sources_sinks::SinkValue, AccumulateStage},
-  supervision::SupervisionDecider,
-  traversal::Keep,
-};
+use fraktor_stream_kernel::kernel::error::{AbruptStageTerminationError, AbruptTerminationError, StreamError};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use super::{
-  brittle_value::{Brittle, Journal, Meeting, Value, PLAIN, VALUES},
+  brittle_value::{Meeting, Value, DESTRUCTOR},
   mbt_support_test::{
     assert_rejects_cached_run_mutants, assert_rejects_mutants, pick, replay_cached_runs, replay_mbt, Mutant,
   },
-  port_user::Act,
-  single_value_stages::{failure, Signal, Stream},
+  releasing_stages::Holder,
+  single_value_stages::FAILURE,
 };
 
 const SPEC: &str = "specs/interface/single_value_release_contract.qnt";
@@ -62,6 +49,14 @@ const RUNS: &[(&str, usize)] = &[
   ("aPartitionAsksAgainAfterAValueForAClosedOutletTest", 4),
   ("aPartitionAsksAgainAfterTheOutletOfItsValueLeftTest", 4),
   ("aScanPassesTheResultOfACompletedFutureOnTest", 5),
+  ("aStageAsksAgainWithoutItsValueTest", 4),
+  ("aStageAsksAgainAfterAFailureTest", 5),
+  ("aStagePassesAFailureOnWithoutItsValueTest", 4),
+  ("aStagePassesACancellationOnWithoutItsValueTest", 4),
+  ("aStageTellsOfTheShutdownWithoutItsValueTest", 4),
+  ("aStagePassesAnElementOnWithoutTheLastOneTest", 4),
+  ("aRetryPassesItsSecondResultOnTest", 6),
+  ("aStageLetsGoOfAValueThatNobodyWaitsForTest", 4),
   ("aQuietValueGoesWithoutAPanicTest", 4),
 ];
 
@@ -118,6 +113,87 @@ const MUTANTS: &[Mutant<'_>] = &[
     violates: ("aPanicReplacesNoSignal", "finish"),
     diverges: r#"aScanPassesTheResultOfACompletedFutureOnTest step 4 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Element"}"#,
   },
+  // What the other stages did before #3935, one mutant for each route. The replay moves every stage of the route.
+  Mutant {
+    name: "BugAPanicFailsAStageThatAsksAgain",
+    run: "aStageAsksAgainWithoutItsValueTest",
+    edits: &[(
+      SIGNAL,
+      "      signal: if (s.route == AsksAgain and s.seen.panicked != Set()) Panic else nextSignal(s.route),\n",
+    )],
+    violates: ("aPanicReplacesNoSignal", "finish"),
+    diverges: r#"aStageAsksAgainWithoutItsValueTest step 3 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Demand"}"#,
+  },
+  Mutant {
+    name: "BugThePanicOfAFailureFailsAStageThatResumes",
+    run: "aStageAsksAgainAfterAFailureTest",
+    edits: &[(
+      SIGNAL,
+      "      signal: if (s.route == AsksAfterFailure and s.seen.panicked.contains(Second)) Panic else nextSignal(s.route),\n",
+    )],
+    violates: ("aPanicReplacesNoSignal", "finish"),
+    diverges: r#"aStageAsksAgainAfterAFailureTest step 4 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Demand"}"#,
+  },
+  Mutant {
+    name: "BugAPanicTakesThePlaceOfAFailure",
+    run: "aStagePassesAFailureOnWithoutItsValueTest",
+    edits: &[(
+      SIGNAL,
+      "      signal: if (s.route == FailsWithValue and s.seen.panicked != Set()) Panic else nextSignal(s.route),\n",
+    )],
+    violates: ("aPanicReplacesNoSignal", "finish"),
+    diverges: r#"aStagePassesAFailureOnWithoutItsValueTest step 3 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Failure"}"#,
+  },
+  Mutant {
+    name: "BugAPanicTakesThePlaceOfACancellation",
+    run: "aStagePassesACancellationOnWithoutItsValueTest",
+    edits: &[(
+      SIGNAL,
+      "      signal: if (s.route == LeavesWithValue and s.seen.panicked != Set()) Panic else nextSignal(s.route),\n",
+    )],
+    violates: ("aPanicReplacesNoSignal", "finish"),
+    diverges: r#"aStagePassesACancellationOnWithoutItsValueTest step 3 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Cancellation"}"#,
+  },
+  Mutant {
+    name: "BugAPanicTakesThePlaceOfTheShutdown",
+    run: "aStageTellsOfTheShutdownWithoutItsValueTest",
+    edits: &[(
+      SIGNAL,
+      "      signal: if (s.route == StopsWithValue and s.seen.panicked != Set()) Panic else nextSignal(s.route),\n",
+    )],
+    violates: ("aPanicReplacesNoSignal", "finish"),
+    diverges: r#"aStageTellsOfTheShutdownWithoutItsValueTest step 3 Finish.signal: expected {"tag":"Panic"}, got {"tag":"AbruptEnd"}"#,
+  },
+  Mutant {
+    name: "BugAPanicTakesThePlaceOfAnElement",
+    run: "aStagePassesAnElementOnWithoutTheLastOneTest",
+    edits: &[(
+      SIGNAL,
+      "      signal: if (s.route == PassesOn and s.seen.panicked != Set()) Panic else nextSignal(s.route),\n",
+    )],
+    violates: ("aPanicReplacesNoSignal", "finish"),
+    diverges: r#"aStagePassesAnElementOnWithoutTheLastOneTest step 3 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Element"}"#,
+  },
+  Mutant {
+    name: "BugAPanicEndsTheRetry",
+    run: "aRetryPassesItsSecondResultOnTest",
+    edits: &[(
+      SIGNAL,
+      "      signal: if (s.route == Retries and s.seen.panicked != Set()) Panic else nextSignal(s.route),\n",
+    )],
+    violates: ("aPanicReplacesNoSignal", "finish"),
+    diverges: r#"aRetryPassesItsSecondResultOnTest step 5 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Element"}"#,
+  },
+  Mutant {
+    name: "BugAPanicReachesTheCaller",
+    run: "aStageLetsGoOfAValueThatNobodyWaitsForTest",
+    edits: &[(
+      SIGNAL,
+      "      signal: if (s.route == NobodyWaits and s.seen.panicked != Set()) Panic else nextSignal(s.route),\n",
+    )],
+    violates: ("aPanicReplacesNoSignal", "finish"),
+    diverges: r#"aStageLetsGoOfAValueThatNobodyWaitsForTest step 3 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Unheard"}"#,
+  },
   Mutant {
     name: "BugAPanicOfADestructorIsLost",
     run: "aPartitionPassesTheFailureOfItsFunctionOnTest",
@@ -127,169 +203,45 @@ const MUTANTS: &[Mutant<'_>] = &[
   },
 ];
 
-/// The stage that holds the values, and what makes it let go of them.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+/// The failures that a stage makes itself.
+const OWN_FAILURES: [&str; 5] = [
+  "CannotPushWithoutPull",
+  "Input buffer overrun across async island boundary",
+  "Maximum throttle throughput exceeded.",
+  "inner flow emitted unexpected element",
+  "onNext was signaled from upstream without demand",
+];
+
+/// The signal that a neighbour of the stage gets when the stage lets go of its values.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "tag")]
-pub(crate) enum Route {
-  SeqFails,
-  SeqStops,
-  SeqUnread,
-  TailAndError,
-  DetacherFails,
-  PartitionRefuses,
-  PartitionSkips,
-  PartitionToClosed,
-  PartitionPendingLeaves,
-  ScanCompletes,
+pub(crate) enum Signal {
+  /// Nobody waits for one.
+  #[default]
+  Unheard,
+  Failure,
+  AbruptEnd,
+  Cancellation,
+  Demand,
+  Element,
+  /// The panic of a destructor, in place of the signal.
+  Panic,
 }
 
-impl Route {
-  /// How many values the stage holds.
-  const fn holds(self) -> usize {
-    match self {
-      | Self::SeqFails | Self::SeqStops | Self::SeqUnread => 3,
-      | Self::TailAndError | Self::ScanCompletes => 2,
-      | _ => 1,
-    }
-  }
-
-  pub(crate) fn held(self) -> BTreeSet<Value> {
-    VALUES[..self.holds()].iter().copied().collect()
-  }
-}
-
-/// A completed future that keeps a value of the user until it is dropped.
-struct Keeps {
-  result: Option<Brittle>,
-  #[expect(dead_code, reason = "only its destructor matters")]
-  kept: Brittle,
-}
-
-impl Future for Keeps {
-  type Output = Result<Option<Brittle>, StreamError>;
-
-  fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
-    Poll::Ready(Ok(self.result.take()))
-  }
-}
-
-/// A stage that holds the values of its route.
-pub(crate) struct Holder {
-  pub(crate) stream: Stream,
-  route: Route,
-  collected: Option<SinkValue<Vec<Brittle>>>,
-}
-
-impl Holder {
-  pub(crate) fn new(route: Route, brittle: &BTreeSet<Value>, meeting: Meeting) -> Self {
-    let stream = Stream::new(Journal::new(brittle.iter().copied(), meeting));
-    let mut holder = Self { stream, route, collected: None };
-    match route {
-      | Route::SeqFails | Route::SeqStops | Route::SeqUnread => holder.collect(),
-      | Route::TailAndError => holder.wait_with_the_tail(),
-      | Route::DetacherFails => {
-        holder.stream.run_through(Flow::from_graph(GraphFragment::from_stage(Detacher::new())));
-        holder.stream.send(Act::Give(1));
-      },
-      | Route::ScanCompletes => holder.scan(),
-      | Route::PartitionRefuses | Route::PartitionSkips | Route::PartitionToClosed | Route::PartitionPendingLeaves => {
-        holder.partition()
-      },
-    }
-    holder
-  }
-
-  fn collect(&mut self) {
-    let graph = self.stream.source().to_mat(Sink::seq(), Keep::right);
-    let collected = self.stream.run(&graph);
-    self.collected = (self.route != Route::SeqUnread).then_some(collected);
-    for number in [1, 2, 3] {
-      self.stream.send(Act::Give(number));
-    }
-  }
-
-  /// The closing function leaves an element, and nobody asks for it.
-  fn wait_with_the_tail(&mut self) {
-    let journal = self.stream.journal.clone();
-    let stage = AccumulateStage::<Brittle, Brittle>::stateful_map(
-      || (),
-      |(), element| element,
-      move |()| Some(journal.value(Value::First)),
-    );
-    self.stream.run_through(Flow::from_function(|element| element).via_stage(stage));
-    let error = self.stream.journal.error(Value::Second);
-    self.stream.send(Act::Fail(error));
-  }
-
-  fn partition(&mut self) {
-    let refuses = matches!(self.route, Route::PartitionRefuses | Route::PartitionSkips);
-    let decider = match self.route {
-      | Route::PartitionSkips => SupervisionDecider::resuming(),
-      | _ => SupervisionDecider::stopping(),
-    };
-    let stage = Partition::try_new(2, move |_: &Brittle| if refuses { Err(failure()) } else { Ok(1) });
-    self.stream.run_fan_out(stage.expect("two outlets").with_supervision_decider(decider));
-    self.stream.receive(0, Act::Ask);
-    match self.route {
-      | Route::PartitionToClosed => self.stream.receive(1, Act::CancelWithoutCause),
-      | Route::PartitionPendingLeaves => self.stream.send(Act::Give(1)),
-      | _ => {},
-    }
-  }
-
-  /// The first future has made the second value the current one. The next future keeps the first value.
-  fn scan(&mut self) {
-    let [first, second, plain] = [1, 2, PLAIN].map(|number| self.stream.journal.numbered(number));
-    let futures = Mutex::new(VecDeque::from([
-      Keeps { result: Some(second), kept: plain.clone() },
-      Keeps { result: Some(plain.clone()), kept: first },
-    ]));
-    let next = move |_, _: Brittle| Ok(futures.lock().expect("futures").pop_front().expect("two elements"));
-    let stage = ScanAsyncStage::new_optional(plain, next);
-    self.stream.run_through(Flow::from_function(|element| element).via_stage(stage));
-    self.stream.receive(0, Act::Ask);
-    self.stream.receive(0, Act::Ask);
-    self.stream.send(Act::Give(PLAIN));
-    self.stream.receive(0, Act::Ask);
-  }
-
-  /// The receiver got the result, after the zero and the second value, unless its stream failed.
-  fn scanned(&self) -> Signal {
-    let sight = self.stream.receivers[0].sight();
-    match (&sight.failure, sight.got) {
-      | (Some(error), _) => Signal::of(error),
-      | (None, 3) => Signal::Element,
-      | (None, _) => Signal::Unheard,
-    }
-  }
-
-  /// The event after which the stage has no use for its values.
-  pub(crate) fn let_go(&mut self) {
-    match self.route {
-      | Route::SeqFails | Route::DetacherFails => self.stream.send(Act::Fail(failure())),
-      | Route::SeqUnread => self.stream.send(Act::Complete),
-      | Route::SeqStops => {
-        self.stream.system.materializer.shutdown();
-        self.stream.system.rest();
-      },
-      | Route::TailAndError => self.stream.receive(0, Act::CancelWithoutCause),
-      | Route::PartitionRefuses | Route::PartitionSkips | Route::PartitionToClosed => self.stream.send(Act::Give(1)),
-      | Route::PartitionPendingLeaves => self.stream.receive(1, Act::CancelWithoutCause),
-      | Route::ScanCompletes => self.stream.send(Act::Give(PLAIN)),
-    }
-  }
-
-  /// What the neighbour that waits has heard.
-  pub(crate) fn signal(&self) -> Signal {
-    match (self.route, &self.collected) {
-      | (Route::SeqUnread | Route::TailAndError, _) => Signal::Unheard,
-      | (Route::ScanCompletes, _) => self.scanned(),
-      | (_, None) => self.stream.signal(0),
-      | (_, Some(collected)) => match collected.take_value() {
-        | Some(Err(error)) => Signal::of(&error),
-        | Some(Ok(values)) => panic!("the sink completed with {values:?}"),
-        | None => Signal::Unheard,
-      },
+impl Signal {
+  /// What `error` says to the one that got it.
+  pub(crate) fn of(error: &StreamError) -> Self {
+    let text = error.to_string();
+    if text.contains(DESTRUCTOR) {
+      Self::Panic
+    } else if error.downcast_ref::<AbruptStageTerminationError>().is_some()
+      || error.downcast_ref::<AbruptTerminationError>().is_some()
+    {
+      Self::AbruptEnd
+    } else if text.contains(FAILURE) || OWN_FAILURES.iter().any(|own| text.contains(own)) {
+      Self::Failure
+    } else {
+      panic!("nobody expects the error {text}")
     }
   }
 }
@@ -303,22 +255,29 @@ struct Seen {
   met: usize,
 }
 
-/// A stage that holds the values of its route.
+/// Every stage that takes the route of the run. All of them do each step.
 #[derive(Default)]
 struct Releasing {
-  holder: Option<Holder>,
-  /// The releases that the spec has taken since the stage let go. Before that the whole journal counts.
+  holders: Vec<(Holder, Signal)>,
+  /// The releases that the spec has taken since the stages let go. Before that the whole journal counts.
   taken: Option<BTreeSet<Value>>,
-  signal: Signal,
+  finished: bool,
 }
 
 impl Releasing {
-  const fn holder(&mut self) -> &mut Holder {
-    self.holder.as_mut().expect("a run begins with a stage")
+  fn take(&mut self, value: Value) {
+    self.taken.as_mut().expect("the stages have let go").insert(value);
   }
 
-  fn take(&mut self, value: Value) {
-    self.taken.as_mut().expect("the stage has let go").insert(value);
+  fn seen(&self, holder: &Holder, signal: Signal) -> Seen {
+    let record = holder.stream.journal.record();
+    let counts = |value: &Value| self.taken.as_ref().is_none_or(|taken| taken.contains(value));
+    Seen {
+      released: record.released.iter().copied().filter(counts).collect(),
+      panicked: record.panicked.iter().copied().filter(counts).collect(),
+      signal: if self.finished { signal } else { Signal::Unheard },
+      met: record.met,
+    }
   }
 }
 
@@ -332,18 +291,18 @@ impl ReplayDriver for Releasing {
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
       | "Begin" => {
-        let holder = Holder::new(pick(step, "route"), &pick(step, "brittle"), Meeting::Counted);
-        *self = Self { holder: Some(holder), ..Self::default() };
+        let holders = Holder::all(pick(step, "route"), &pick(step, "brittle"), Meeting::Counted);
+        let holders = holders.into_iter().map(|holder| (holder, Signal::Unheard)).collect();
+        *self = Self { holders, ..Self::default() };
       },
       | "LetGo" => {
-        self.holder().let_go();
+        for (holder, signal) in &mut self.holders {
+          *signal = holder.let_go();
+        }
         self.taken = Some(BTreeSet::new());
       },
       | "Release" | "ReleasePanics" => self.take(pick(step, "value")),
-      | "Finish" => {
-        self.signal = self.holder().signal();
-        self.taken = None;
-      },
+      | "Finish" => (self.finished, self.taken) = (true, None),
       // The model has ended: the state is only compared again.
       | "Idle" => {},
       | other => panic!("the driver does not know the action `{other}`"),
@@ -351,15 +310,15 @@ impl ReplayDriver for Releasing {
     Ok(())
   }
 
+  /// What the stages have seen. The replay compares it with the spec, so a stage that differs from the others
+  /// fails here with its name.
   fn observe_state(&self) -> QuintResult<Self::State> {
-    let record = self.holder.as_ref().expect("a run begins with a stage").stream.journal.record();
-    let counts = |value: &Value| self.taken.as_ref().is_none_or(|taken| taken.contains(value));
-    Ok(Seen {
-      released: record.released.iter().copied().filter(counts).collect(),
-      panicked: record.panicked.iter().copied().filter(counts).collect(),
-      signal: self.signal,
-      met: record.met,
-    })
+    let mut seen = self.holders.iter().map(|(holder, signal)| (holder.name, self.seen(holder, *signal)));
+    let (first, common) = seen.next().expect("a stage takes the route");
+    for (name, other) in seen {
+      assert_eq!(other, common, "{name} differs from {first}");
+    }
+    Ok(common)
   }
 }
 

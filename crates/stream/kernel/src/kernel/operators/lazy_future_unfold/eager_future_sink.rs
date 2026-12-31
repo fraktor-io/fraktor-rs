@@ -243,8 +243,7 @@ impl<T: Send + 'static, M: Send + 'static> InHandler for EagerIn<T, M> {
         self.0.put_outlet(outlet);
       },
       | None => {
-        let previous = self.0.state.with(|state| state.buffered.replace(element));
-        StreamError::run_cleanup(move || previous);
+        drop(self.0.state.with(|state| state.buffered.replace(element)));
       },
     }
     Ok(())

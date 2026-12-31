@@ -72,10 +72,12 @@ impl<T: 'static, That: 'static> SeqInHandler<T, That> {
 
 impl<T: 'static, That: 'static> Drop for SeqInHandler<T, That> {
   /// Nobody gets the collection of a stream that has not completed, and nobody has read the one that drops with
-  /// the last handle of the result.
+  /// the last handle of the result. A failure that nobody has read goes after the collection.
   fn drop(&mut self) {
-    let unread = self.result.take().and_then(SinkValue::into_sole);
-    for collected in self.collected.take().into_iter().chain(unread.and_then(Result::ok)) {
+    if let Some(collected) = self.collected.take() {
+      release::<T, That>(collected);
+    }
+    if let Some(Ok(collected)) = self.result.take().and_then(SinkValue::into_sole) {
       release::<T, That>(collected);
     }
   }

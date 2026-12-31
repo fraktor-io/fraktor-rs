@@ -93,7 +93,7 @@ impl Subscriber<Box<dyn Any + Send>> for BoundarySubscriber {
       }
       (false, st.to_upstream.replace(UpstreamLink::Subscription(subscription.clone())))
     });
-    StreamError::run_cleanup(move || publisher);
+    drop(publisher);
     if refused {
       subscription.cancel()?;
     } else {
@@ -276,8 +276,8 @@ fn receive_next(
     | Admission::Room => (Admission::Room, element.take().and_then(|element| st.buffer.push(element))),
     | refused => (refused, None),
   });
+  drop(emptied);
   StreamError::run_cleanup(move || element);
-  StreamError::run_cleanup(move || emptied);
   after_next(state, cx, admission).map(drop)
 }
 
@@ -329,7 +329,7 @@ fn handle_downstream_event(
         (Some(st.buffer.take()), slot.take())
       });
       StreamError::run_cleanup(move || dropped);
-      StreamError::run_cleanup(move || slot);
+      drop(slot);
       if let Some(err) = fail_err {
         cx.fail(OutletId::new(0), err);
         cx.complete_stage();

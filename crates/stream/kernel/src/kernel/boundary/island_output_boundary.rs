@@ -179,8 +179,8 @@ fn finish_upstream(state: &Arc<LockCell<OutputState>>, event: DownstreamBoundary
     }
     cb.invoke_boundary(event);
   } else {
-    StreamError::run_cleanup(move || batch);
-    StreamError::run_cleanup(move || event);
+    drop(batch);
+    drop(event);
   }
 }
 
@@ -204,7 +204,7 @@ fn handle_upstream_event(state: &Arc<LockCell<OutputState>>, cx: &mut StageConte
         let was_cancelled = mem::replace(&mut st.downstream_cancelled, true);
         (dropped, was_cancelled)
       });
-      StreamError::run_cleanup(move || dropped);
+      drop(dropped);
       if !was_cancelled {
         cx.cancel_stage(cause);
       }

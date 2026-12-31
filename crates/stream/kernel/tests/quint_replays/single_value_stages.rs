@@ -20,54 +20,22 @@
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::{Flow, RunnableGraph, Sink, Source},
-  error::{AbruptStageTerminationError, StreamError},
+  error::StreamError,
   graph_ops::{GraphDsl, GraphFragment, GraphStage},
   shape::{Inlet, Outlet, UniformFanOutShape},
   supervision::SupervisionDecider,
   traversal::{Keep, NotUsed},
 };
-use serde::{Deserialize, Serialize};
 
 use super::{
-  brittle_value::{Brittle, Journal, DESTRUCTOR},
+  brittle_value::{Brittle, Journal},
   port_user::{Act, PortUser},
   resting_system::RestingSystem,
+  single_value_release_mbt_test::Signal,
 };
 
 /// The failure of the sender or of a function of the user.
-const FAILURE: &str = "the user failed";
-
-/// The signal that a neighbour of the stage gets when the stage lets go of its values.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(tag = "tag")]
-pub(crate) enum Signal {
-  /// Nobody waits for one.
-  #[default]
-  Unheard,
-  Failure,
-  AbruptEnd,
-  Cancellation,
-  Demand,
-  Element,
-  /// The panic of a destructor, in place of the signal.
-  Panic,
-}
-
-impl Signal {
-  /// What `error` says to the one that got it.
-  pub(crate) fn of(error: &StreamError) -> Self {
-    let text = error.to_string();
-    if text.contains(DESTRUCTOR) {
-      Self::Panic
-    } else if error.downcast_ref::<AbruptStageTerminationError>().is_some() {
-      Self::AbruptEnd
-    } else if text.contains(FAILURE) {
-      Self::Failure
-    } else {
-      panic!("nobody expects the error {text}")
-    }
-  }
-}
+pub(crate) const FAILURE: &str = "the user failed";
 
 pub(crate) fn failure() -> StreamError {
   StreamError::from_message(FAILURE)
@@ -89,8 +57,13 @@ impl Stream {
   }
 
   pub(crate) fn source(&self) -> Source<Brittle, NotUsed> {
+    self.source_of(&self.sender)
+  }
+
+  /// The values whose numbers `sender` gives.
+  pub(crate) fn source_of(&self, sender: &PortUser) -> Source<Brittle, NotUsed> {
     let journal = self.journal.clone();
-    let sender = self.sender.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0));
+    let sender = sender.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0));
     let numbers = Source::from_graph(GraphFragment::from_stage(sender));
     numbers.via(Flow::from_function(move |number| journal.numbered(number)))
   }
@@ -132,6 +105,12 @@ impl Stream {
 
   pub(crate) fn receive(&mut self, receiver: usize, act: Act) {
     self.receivers[receiver].act(act);
+    self.system.rest();
+  }
+
+  /// Shuts the materializer down.
+  pub(crate) fn stop(&mut self) {
+    self.system.materializer.shutdown();
     self.system.rest();
   }
 

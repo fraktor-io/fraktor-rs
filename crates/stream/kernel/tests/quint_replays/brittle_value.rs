@@ -85,7 +85,7 @@ impl Journal {
   /// The value with the number `number`, from 1. Every other number gets one that nobody watches.
   pub(crate) fn numbered(&self, number: u32) -> Brittle {
     let index = usize::try_from(number).expect("a small number").checked_sub(1);
-    index.and_then(|index| VALUES.get(index)).map_or(Brittle(None), |value| self.value(*value))
+    index.and_then(|index| VALUES.get(index)).map_or(Brittle::PLAIN, |value| self.value(*value))
   }
 
   /// An error of the user that holds the value.
@@ -118,6 +118,11 @@ impl Drop for Mark {
 /// A value of the user. Its last clone releases it.
 #[derive(Clone)]
 pub(crate) struct Brittle(Option<Arc<Mark>>);
+
+impl Brittle {
+  /// A value that nobody watches.
+  pub(crate) const PLAIN: Self = Self(None);
+}
 
 impl fmt::Debug for Brittle {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

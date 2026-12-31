@@ -111,8 +111,12 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> ScanCore<In, Out> {
         cx.fail_stage(error);
         Ok(())
       },
-      | SupervisionDirective::Resume => safe_pull(cx),
+      | SupervisionDirective::Resume => {
+        StreamError::run_cleanup(move || error);
+        safe_pull(cx)
+      },
       | SupervisionDirective::Restart => {
+        StreamError::run_cleanup(move || error);
         self.restart();
         safe_pull(cx)
       },
@@ -149,7 +153,7 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> ScanCore<In, Out> {
       | Poll::Pending => {
         let mut kept = Some(pending);
         self.state.with(|state| state.pending = kept.take());
-        StreamError::run_cleanup(move || kept);
+        drop(kept);
         Ok(())
       },
     }

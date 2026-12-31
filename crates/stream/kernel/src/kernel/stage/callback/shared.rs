@@ -118,7 +118,7 @@ impl<T: Send + 'static> CallbackShared<T> {
     match shared.upgrade() {
       | Some(shared) => shared.run(cx, event, promise),
       | None => {
-        drop(event);
+        StreamError::run_cleanup(move || event);
         if let Some((_, promise)) = promise {
           promise.complete(Err(Self::detached()));
         }

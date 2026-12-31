@@ -23,7 +23,6 @@ use fraktor_stream_domain::boundary::virtual_processor::VirtualProcessorPhase;
 use super::stream_end::StreamEnd;
 use crate::kernel::{
   boundary::{Subscriber, Subscription},
-  error::StreamError,
   sync::Arc,
 };
 
@@ -45,14 +44,5 @@ impl<T> ProcessorState<T> {
   pub(super) const fn end(&mut self) -> Self {
     let ended = Self { phase: VirtualProcessorPhase::Inert, subscriber: None, subscription: None, end: None };
     mem::replace(self, ended)
-  }
-
-  /// Drops each side alone, so that a destructor that panics keeps neither the other side nor what the caller
-  /// does next.
-  pub(super) fn release(self) {
-    let Self { phase: _, subscriber, subscription, end } = self;
-    StreamError::run_cleanup(move || subscriber);
-    StreamError::run_cleanup(move || subscription);
-    StreamError::run_cleanup(move || end);
   }
 }

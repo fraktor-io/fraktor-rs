@@ -97,7 +97,7 @@ impl<T: Send + 'static> InHandler for ThrottleInHandler<T> {
       | ThrottleDecision::Delay { nanos } => {
         let mut pending = Some(element);
         let previous = self.shared.with(|shared| pending.take().and_then(|element| shared.delayed.replace(element)));
-        StreamError::run_cleanup(move || previous);
+        drop(previous);
         // A delay that wrapped negative is due at once, as Pekko's scheduler runs a negative delay.
         self
           .timers

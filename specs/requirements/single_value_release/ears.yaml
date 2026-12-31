@@ -18,6 +18,8 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:260-267
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:898-900
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:79-82
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:272-277
 - id: EARS-SVR-003
   parent: SRS-SVR-002
   pattern: unwanted
@@ -35,3 +37,22 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:523-526
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:539-549
+- id: EARS-SVR-005
+  parent: SRS-SVR-002
+  pattern: unwanted
+  text: If the destructor of a released value panics, then the stage shall still send the demand, the element or the cancellation that comes next.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CountSink.scala:44-47
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:85-87
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:195-199
+  - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:146-152
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:231-239
+- id: EARS-SVR-006
+  parent: SRS-SVR-002
+  pattern: unwanted
+  text: If the destructor of a value that nobody waits for panics, then the stage shall keep the panic from its caller.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:299-306
+  - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:146-151

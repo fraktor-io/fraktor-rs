@@ -82,7 +82,7 @@ impl<In: Clone + Send + 'static> Coordinator<In> {
       | Some(element) => state.element_in_progress.replace(element),
       | None => None,
     });
-    StreamError::run_cleanup(move || displaced);
+    drop(displaced);
     copy
   }
 
@@ -131,7 +131,7 @@ impl<In: Clone + Send + 'static> InHandler for ExternalIn<In> {
       state.budget = RetryBudget::new();
       pending.take().and_then(|element| state.element_in_progress.replace(element))
     });
-    StreamError::run_cleanup(move || previous);
+    drop(previous);
     Coordinator::push_internal(cx, element)
   }
 

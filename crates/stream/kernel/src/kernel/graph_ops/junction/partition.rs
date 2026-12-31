@@ -157,7 +157,7 @@ impl<T: Send + 'static> InHandler for PartitionInHandler<T> {
     }
     let mut parked = Some((element, index));
     let replaced = self.state.with(|state| mem::replace(&mut state.pending, parked.take()));
-    StreamError::run_cleanup(move || replaced);
+    drop(replaced);
     Ok(())
   }
 
@@ -212,7 +212,7 @@ impl<T: Send + 'static> OutHandler for PartitionOutHandler<T> {
     });
     let (running, dropped) = outcome;
     if !running {
-      StreamError::run_cleanup(move || dropped);
+      drop(dropped);
       cancel_stage(cx, cause);
       return Ok(());
     }

@@ -1,18 +1,18 @@
 {
   "issue": 3935,
-  "behavior": "A stage lets go of a single value of the user, or of the values that it collects, one by one. When the destructor of one panics, every other value is still released, the neighbour still hears the failure, the end or the demand that comes next, and no two panics meet, which would abort the process. A scanAsync still pushes the result of a completed future (Sinks.scala:244-273, GraphStages.scala:95-130, Ops.scala:468-585, Ops.scala:2487-2529, Graph.scala:887-966)",
+  "behavior": "A stage lets go of a single value of the user, or of the values that it collects, one by one. When the destructor of one panics, every other value is still released, the neighbour still hears the failure, the end or the demand that comes next, and no two panics meet, which would abort the process. A scanAsync still pushes the result of a completed future, and every other stage that lets go of a value still sends its next signal (Sinks.scala:244-273, GraphStages.scala:95-130, Ops.scala:468-585, Ops.scala:2487-2529, Graph.scala:887-966, CountSink.scala:44-47)",
   "spec": "crates/stream/kernel/specs/interface/single_value_release_contract.qnt",
   "module": "single_value_release_contract",
   "run": "aFailedSeqSinkReleasesEveryValueTest",
   "replay": "stream-single-value-release",
   "evidence": {
-    "operation": "Fail, stop and complete Sink.seq with three values, cancel a statefulMap that holds its last element and a failure, fail a detacher, let a partition refuse, skip, and lose the outlet of its element, and complete the future of a scanAsync, where all, one or none of the values panic in their destructors",
-    "observation": "Every value is released, the neighbour hears the failure, the end, the next demand or the result of the scan, and no destructor panics while another panic unwinds",
+    "operation": "Fail, stop and complete Sink.seq with three values, cancel a statefulMap that holds its last element and a failure, fail a detacher, let a partition refuse, skip, and lose the outlet of its element, complete the future of a scanAsync, and move every other stage that the fix changes (count sink, throttle, wire tap, eager future sink, monitor, reduce, retry, switchMap, and the inputs, outputs and virtual processors of islands), where all, one or none of the values panic in their destructors",
+    "observation": "Every value is released, the neighbour hears the failure, the end, the cancellation, the next demand or the next element, no caller gets the panic of a destructor, and no destructor panics while another panic unwinds",
     "pending": {
-      "quint": "Locally, quint test passes the 12 runs, and the invariant holds in 3,000 random walks of 7 steps; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 20 runs, and the invariant holds in 5,000 random walks of 7 steps; no CI run is recorded yet",
       "reach": "Locally, single_value_release_replays_the_runs passes with Quint 0.35.0, and single_value_release_follows_the_cached_runs passes at time factors 1 and 3; no CI run is recorded yet",
-      "rust": "Locally, single_value_release_rejects_the_mutants and its cached twin name the step, the field and both values for the six mutants; no CI run is recorded yet",
-      "before_fix": "Locally, on the code before the fix, aFailedSeqSinkReleasesEveryValueTest leaves the model at step 1 LetGo.met with 2 in place of 0, the code follows the mutant BugAPanicTakesThePlaceOfTheSignal to its end, and 24 of the 27 tests of single_value_release_test fail, four of them with SIGABRT. With only the release of the completed future in scan_async_stage.rs reverted, aScanPassesTheResultOfACompletedFutureOnTest leaves the model at step 4 Finish.signal with Panic in place of Element, and the code follows the mutant BugAPanicOfACompletedFutureFailsTheScan to its end; no CI run is recorded"
+      "rust": "Locally, single_value_release_rejects_the_mutants and its cached twin name the step, the field and both values for the 14 mutants; no CI run is recorded yet",
+      "before_fix": "Locally, on the code before the fix, both cached replays and 21 of the 23 tests of single_value_release_test fail, six of them with SIGABRT. With any one of the 42 changed calls of StreamError::run_cleanup turned back into a plain drop, the cached replay fails. With only count_sink.rs reverted, aStageAsksAgainWithoutItsValueTest and the mutant BugAPanicFailsAStageThatAsksAgain fail, as the count sink signals Panic where the other stages of the route signal Demand; no CI run is recorded"
     }
   }
 }

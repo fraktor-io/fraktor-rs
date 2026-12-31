@@ -87,9 +87,7 @@ impl<T: Send + 'static> Subscription for WrappedSubscription<T> {
   }
 
   fn cancel(&self) -> Result<(), StreamError> {
-    if let Some(before) = self.end() {
-      before.release();
-    }
+    StreamError::run_cleanup(|| self.end());
     self.real.cancel()
   }
 }
