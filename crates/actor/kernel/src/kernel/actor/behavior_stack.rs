@@ -22,8 +22,13 @@ use alloc::{boxed::Box, vec::Vec};
 
 use crate::kernel::{
   actor::{supervision::ActorError, ActorContext},
+  execution_host::ignore_unwind,
   message::Message,
 };
+
+#[cfg(test)]
+#[path = "behavior_stack_test.rs"]
+mod tests;
 
 /// One behaviour frame that can answer a message.
 ///
@@ -59,6 +64,12 @@ pub(crate) enum Running {
 /// `become`/`unbecome` operations below still read and write `frames` as the
 /// head-containing stack Pekko holds, so the placeholder takes the place of the
 /// running frame exactly.
+///
+/// A frame holds values of the user, whose drops may panic, and a second panic
+/// that leaves a drop while the first one unwinds aborts the process. So no two
+/// frames are dropped in one unwind: whoever can report a panic takes the frames
+/// with [`pop_frame`](Self::pop_frame), and the drop of the stack keeps the
+/// panics of the frames it still has inside.
 pub(crate) struct BehaviorStack {
   frames: Vec<Option<Frame>>,
 }
@@ -79,10 +90,13 @@ impl BehaviorStack {
   ///
   /// Mirrors `become(frame, discardOld = true)`, which is
   /// `behavior :: behaviorStack.tail` when the stack is non-empty: only the
-  /// head is dropped and the frames below it stay.
+  /// head is dropped and the frames below it stay. The old head goes last, so
+  /// `frame` is installed even when that drop panics.
   pub(crate) fn change(&mut self, frame: Frame) {
-    self.frames.pop();
-    self.frames.push(Some(frame));
+    match self.frames.last_mut() {
+      | Some(head) => drop(head.replace(frame)),
+      | None => self.frames.push(Some(frame)),
+    }
   }
 
   /// Installs `frame` above the current head.
@@ -101,6 +115,17 @@ impl BehaviorStack {
     self.frames.pop();
   }
 
+  /// Takes the head off the stack for the caller to drop, or `None` when no
+  /// frame is left. The slot of a running frame holds nothing to drop.
+  pub(crate) fn pop_frame(&mut self) -> Option<Frame> {
+    while let Some(slot) = self.frames.pop() {
+      if slot.is_some() {
+        return slot;
+      }
+    }
+    None
+  }
+
   /// Takes the head out of the stack so it can run.
   ///
   /// The head slot is left as `None` while the frame runs, so the
@@ -117,14 +142,27 @@ impl BehaviorStack {
   ///
   /// If the frame replaced the head with `become` or dropped it with
   /// `unbecome`, the slot is gone or holds another frame, so the running frame
-  /// does not return, as Pekko has it.
-  pub(crate) fn finish_running(&mut self, running: Running) {
-    if let Running::Frame { index, frame } = running {
-      if let Some(slot) = self.frames.get_mut(index) {
-        if slot.is_none() {
-          *slot = Some(frame);
-        }
-      }
+  /// does not return, as Pekko has it. The caller gets it to drop.
+  pub(crate) fn finish_running(&mut self, running: Running) -> Option<Frame> {
+    let Running::Frame { index, frame } = running else {
+      return None;
+    };
+    match self.frames.get_mut(index) {
+      | Some(slot) if slot.is_none() => {
+        *slot = Some(frame);
+        None
+      },
+      | _ => Some(frame),
+    }
+  }
+}
+
+impl Drop for BehaviorStack {
+  /// Drops each frame that nobody has taken, the head first. The stack may go
+  /// while a panic unwinds, so no panic of a frame leaves it.
+  fn drop(&mut self) {
+    while let Some(frame) = self.pop_frame() {
+      ignore_unwind(|| drop(frame));
     }
   }
 }

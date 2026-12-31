@@ -3530,6 +3530,7 @@ impl SharedTables {
             let created = self.actor_log_class(&self_ref).map_or("", |class| class.type_name());
             self.publish_debug(&self_ref, &format!("started ({created})"));
           }
+          return;
         },
         | Err(message) => {
           let has_catcher = self.has_failure_catcher();
@@ -3557,6 +3558,8 @@ impl SharedTables {
         self.handle_invoke_failure(cell, mailbox, failure, &[]);
       },
     }
+    // `create` leaves no behaviour behind when it fails (`ActorCell.scala:662-666`).
+    self.drop_behavior_stack(&cell.self_ref(), stack);
   }
 
   /// Asks every child of `parent` to stop and records the wait for started children.
@@ -4212,6 +4215,19 @@ impl SharedTables {
     }
   }
 
+  /// Drops the frames of `stack` one by one, the head first, each under the
+  /// failure catcher, so that every frame that panics is published and none
+  /// keeps the others or the lifecycle of the actor from going on. Pekko only
+  /// forgets the stack (`ActorCell.scala:737-740`).
+  ///
+  /// Without a catcher the first panic goes to the caller, and the drop of
+  /// `stack` keeps those of the other frames inside.
+  fn drop_behavior_stack(&self, self_ref: &ActorRef, mut stack: BehaviorStack) {
+    while let Some(frame) = stack.pop_frame() {
+      self.drop_termination_field(self_ref, Some(frame));
+    }
+  }
+
   /// Takes all five user-holding fields out of `cell` and drops them
   /// sequentially under the failure catcher with `settle_unwind` so a
   /// panicking destructor on a catcherless host still clears every remaining
@@ -4240,7 +4256,11 @@ impl SharedTables {
       },
     );
     execution_host::settle_unwind(
-      || self.drop_termination_field(self_ref, stack.take()),
+      || {
+        if let Some(stack) = stack.take() {
+          self.drop_behavior_stack(self_ref, stack);
+        }
+      },
       || {
         execution_host::ignore_unwind(|| drop(post_stop_stack.take()));
         execution_host::ignore_unwind(|| drop(props.take()));
@@ -4249,7 +4269,11 @@ impl SharedTables {
       },
     );
     execution_host::settle_unwind(
-      || self.drop_termination_field(self_ref, post_stop_stack.take()),
+      || {
+        if let Some(stack) = post_stop_stack.take() {
+          self.drop_behavior_stack(self_ref, stack);
+        }
+      },
       || {
         execution_host::ignore_unwind(|| drop(props.take()));
         execution_host::ignore_unwind(|| drop(stash.take()));
@@ -6190,7 +6214,7 @@ impl SharedTables {
     cell.set_failed_message(None);
     if !mailbox.is_suspended() {
       // `clearActorFields` empties the behaviour stack (`ActorCell.scala:737-740`).
-      drop(old_stack);
+      self.drop_behavior_stack(&target, old_stack);
       self.fail_unsuspended_restart(cell, mailbox);
       return;
     }
@@ -6270,7 +6294,7 @@ impl SharedTables {
           if has_catcher {
             cell.mark_failed_fatally();
             cell.set_failed_message(None);
-            drop(cell.take_stack());
+            self.drop_behavior_stack(&target, cell.take_stack());
             let failure = Failure {
               child: target.clone(),
               kind: FailureKind::PostRestart,
@@ -6293,7 +6317,7 @@ impl SharedTables {
         let ActorHookFailure { message, cause_type, cause: restart_cause, .. } = *failure;
         cell.mark_failed_fatally();
         cell.set_failed_message(None);
-        drop(cell.take_stack());
+        self.drop_behavior_stack(&target, cell.take_stack());
         let failure = Failure {
           child: target.clone(),
           kind: FailureKind::PostRestart,
@@ -6310,7 +6334,7 @@ impl SharedTables {
       },
     }
     // A failure handled inline can release its cause before the old behaviour is dropped.
-    drop(old_stack);
+    self.drop_behavior_stack(&target, old_stack);
     drop(cause);
   }
 
