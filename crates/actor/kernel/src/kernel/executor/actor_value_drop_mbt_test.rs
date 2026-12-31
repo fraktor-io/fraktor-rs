@@ -1,0 +1,683 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replays `crates/actor/kernel/specs/impl/actor_value_drop_impl.qnt` on a real [`Executor`]
+//! (#2480).
+//!
+//! The system runs on a thread of its own. It waits at a [`Halt`] in the code of the user
+//! wherever the model has a state, and each step of a walk lets it go on to the next one. Every
+//! flag that the replay compares is raised by the drop, the message or the log event itself.
+//!
+//! - A stop: `target` fails, and its parent stops it for that. The system waits in `post_stop`,
+//!   and again where the function references of `target` stop. That is behind the end of the
+//!   values and before the close of the mailbox (`dungeon/FaultHandling.scala:259-261`).
+//! - A refused router head: the parent makes the pool `target`, and the executor refuses a run.
+//!   The system waits in the executor, and again in the drop of what the recipe holds.
+//! - An unstarted child: its parent stops before it has started `target`.
+
+use std::cell::Cell;
+use std::io;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::thread::JoinHandle;
+
+use alloc::{
+  boxed::Box,
+  format,
+  rc::Rc,
+  string::{String, ToString},
+};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
+use quint_connect::runner::{run_test, Config, RunConfig};
+use quint_connect::{Driver, Result as MbtResult, State, Step};
+use serde::Deserialize;
+
+use super::actor_value_drop_test::{children_of, parent_of_a_router, pool_of, PANICKING_DRAIN};
+use super::pooled_ticket_test::{Counter, Handling, HeldPool};
+use super::*;
+use crate::kernel::actor::logging::{EventSink, LogEvent};
+use crate::kernel::actor::supervision::SupervisorStrategy;
+use crate::kernel::actor::Terminated;
+use crate::kernel::executor::children::ChildrenHub;
+use crate::kernel::tests::{assert_all_rejected, rejected_as_named};
+
+const SPEC: &str = "../../crates/actor/kernel/specs/impl/actor_value_drop_impl.qnt";
+const SEED: &str = "0x2480";
+const SAMPLES: usize = 80;
+const STEPS: usize = 4;
+const TARGET: &str = "target";
+const DROP_PANIC: &str = "the drop of the actor panics (expected)";
+const UNREGISTERED: &str = "received Supervise from unregistered child";
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag", content = "value")]
+enum Scenario {
+  StopClean,
+  StopDropPanicsCatching,
+  StopDropPanicsCatcherless,
+  StopPostStopPanicsCatcherless,
+  AbortRejectedHead,
+  AbortUnnotedHead,
+  AbortUnwindingHead,
+  AbortUnstartedChild,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag", content = "value")]
+enum Phase {
+  Ready,
+  PostStopDone,
+  ValuesCleared,
+  ParentNotified,
+  Unwound,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct Seen {
+  phase: Phase,
+  drop_count: usize,
+  props_dropped: bool,
+  stack_dropped: bool,
+  stash_dropped: bool,
+  failed_dropped: bool,
+  parent_notified: bool,
+  name_free: bool,
+  error_published: bool,
+  dropped_before_parent: bool,
+  dropped_before_name_free: bool,
+  reported_unregistered: bool,
+}
+
+/// Something that has happened, once and for all.
+#[derive(Default)]
+struct Flag(AtomicBool);
+
+impl Flag {
+  fn raise(&self) {
+    self.0.store(true, Ordering::SeqCst);
+  }
+
+  fn is_up(&self) -> bool {
+    self.0.load(Ordering::SeqCst)
+  }
+}
+
+/// What has happened to `target`, as the code of the user and the log see it.
+#[derive(Default)]
+struct Probe {
+  drop_count: AtomicUsize,
+  props_dropped: Flag,
+  stack_dropped: Flag,
+  stash_dropped: Flag,
+  failed_dropped: Flag,
+  parent_notified: Flag,
+  error_published: Flag,
+  value_outlived_the_notice: Flag,
+  recipe_outlived_the_name: Flag,
+  reported_unregistered: Flag,
+}
+
+impl Probe {
+  fn all_values_are_gone(&self) -> bool {
+    let flags = [&self.props_dropped, &self.stack_dropped, &self.stash_dropped, &self.failed_dropped];
+    self.drop_count.load(Ordering::SeqCst) == 1 && flags.into_iter().all(Flag::is_up)
+  }
+}
+
+impl EventSink for Probe {
+  fn publish(&self, event: &dyn LogEvent) {
+    let Some(text) = event.message() else {
+      return;
+    };
+    if text.contains(DROP_PANIC) {
+      self.error_published.raise();
+    }
+    if text.starts_with(UNREGISTERED) {
+      self.reported_unregistered.raise();
+    }
+  }
+
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
+    self
+  }
+}
+
+/// A place in the code of the user where the system waits, once, until the walk lets it go on.
+struct Halt(Mutex<Option<(Sender<()>, Receiver<()>)>>);
+
+impl Halt {
+  fn here(&self) {
+    let ends = self.0.lock().unwrap().take();
+    if let Some((arrived, go_on)) = ends {
+      arrived.send(()).ok();
+      go_on.recv().ok();
+    }
+  }
+}
+
+/// The walk's end of a [`Halt`]. Its drop lets the system go on.
+struct Halted {
+  phase: Phase,
+  arrived: Receiver<()>,
+  _go_on: Sender<()>,
+}
+
+/// The halts of a system, in the order in which it comes to them.
+#[derive(Default)]
+struct Halts(VecDeque<Halted>);
+
+impl Halts {
+  /// Adds the halt at which the system is in `phase`.
+  fn add(&mut self, phase: Phase) -> Halt {
+    let (at_halt, arrived) = channel();
+    let (_go_on, go_on) = channel();
+    self.0.push_back(Halted { phase, arrived, _go_on });
+    Halt(Mutex::new(Some((at_halt, go_on))))
+  }
+}
+
+fn is_name_taken(siblings: &ChildrenHub) -> bool {
+  let (_, _, is_taken) = siblings.check_named_state(TARGET);
+  is_taken
+}
+
+/// What only the recipe of `target` holds.
+struct Captured {
+  probe: Arc<Probe>,
+  siblings: Arc<ChildrenHub>,
+  halt: Option<Halt>,
+}
+
+impl Captured {
+  fn below(parent: &ActorRef, probe: &Arc<Probe>, halt: Option<Halt>) -> Self {
+    Self { probe: Arc::clone(probe), siblings: children_of(parent), halt }
+  }
+}
+
+impl Drop for Captured {
+  fn drop(&mut self) {
+    if !is_name_taken(&self.siblings) {
+      self.probe.recipe_outlived_the_name.raise();
+    }
+    self.probe.props_dropped.raise();
+    if let Some(halt) = &self.halt {
+      halt.here();
+    }
+  }
+}
+
+/// A value of the user, whose drop raises one flag.
+struct Mark {
+  probe: Arc<Probe>,
+  flag: fn(&Probe) -> &Flag,
+}
+
+impl Mark {
+  fn new(probe: &Arc<Probe>, flag: fn(&Probe) -> &Flag) -> Self {
+    Self { probe: Arc::clone(probe), flag }
+  }
+}
+
+impl Drop for Mark {
+  fn drop(&mut self) {
+    (self.flag)(&self.probe).raise();
+  }
+}
+
+struct Stashed {
+  _mark: Mark,
+}
+
+struct Failing {
+  _mark: Mark,
+}
+
+/// The actor that is stopped. Its second behavior keeps a message in the stash and fails on
+/// another one.
+struct Target {
+  scenario: Scenario,
+  probe: Arc<Probe>,
+  in_post_stop: Arc<Halt>,
+}
+
+impl Actor for Target {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let mark = Mark::new(&self.probe, |probe| &probe.stack_dropped);
+    context.change_behavior(move |context, message| {
+      let _kept = &mark;
+      if message.is::<Stashed>() {
+        context.stash()?;
+      }
+      if message.is::<Failing>() {
+        return Err(ActorError::message("the target fails (expected)"));
+      }
+      Ok(())
+    });
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  /// The default would put the stash back into the mailbox (`actor/Stash.scala:99-101`).
+  fn post_stop_with_context(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.in_post_stop.here();
+    assert!(self.scenario != Scenario::StopPostStopPanicsCatcherless, "post_stop panics (expected)");
+    Ok(())
+  }
+}
+
+impl Drop for Target {
+  fn drop(&mut self) {
+    self.probe.drop_count.fetch_add(1, Ordering::SeqCst);
+    let panics = matches!(self.scenario, Scenario::StopDropPanicsCatching | Scenario::StopDropPanicsCatcherless);
+    assert!(!panics, "{DROP_PANIC}");
+  }
+}
+
+/// The parent of a `target` that has started. It watches the child that it is told of, and stops
+/// a child that fails.
+struct Parent(Arc<Probe>);
+
+impl Actor for Parent {
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    SupervisorStrategy::stopping_strategy()
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(child) = message.downcast_ref::<ActorRef>() {
+      context.watch(child)?;
+    }
+    if message.is::<Terminated>() {
+      if !self.0.all_values_are_gone() {
+        self.0.value_outlived_the_notice.raise();
+      }
+      self.0.parent_notified.raise();
+    }
+    Ok(())
+  }
+}
+
+/// A system, the parent of `target`, and what the system does until `target` is gone.
+type Setting = (Arc<Executor>, ActorRef, Box<dyn FnOnce() + Send>);
+
+/// A system whose mailboxes run where [`Executor::run_until_idle`] is called.
+fn hand_driven(catches: bool) -> Arc<Executor> {
+  let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "ActorValueDrop")));
+  let catcher = catches.then(|| Arc::new(UnwindCatcher) as Arc<dyn FailureCatcher>);
+  let (scheduler, fatal) = (SchedulerSettings::defaults(), FatalErrorSettings::new(false));
+  let boundary = Arc::new(ChannelBoundary::new());
+  Arc::new(Executor::new_with_scheduler(root, boundary, scheduler, catcher, fatal, false))
+}
+
+/// `target` fails, and its parent stops it for that.
+fn stop_target(scenario: Scenario, probe: &Arc<Probe>, halts: &mut Halts) -> Setting {
+  let executor = hand_driven(matches!(scenario, Scenario::StopClean | Scenario::StopDropPanicsCatching));
+  let told = Arc::clone(probe);
+  let parent = executor.try_spawn_user(Props::new(move || Parent(Arc::clone(&told))), Some("parent")).unwrap();
+  executor.run_until_idle();
+  let (ready, in_post_stop) = (halts.add(Phase::Ready), Arc::new(halts.add(Phase::PostStopDone)));
+  let values_are_gone = halts.add(Phase::ValuesCleared);
+
+  let captured = Captured::below(&parent, probe, None);
+  let own = Arc::clone(probe);
+  let recipe = Props::new(move || {
+    let _kept = &captured;
+    Target { scenario, probe: Arc::clone(&own), in_post_stop: Arc::clone(&in_post_stop) }
+  });
+  let target = executor.spawn_named_child(&parent, recipe, TARGET).unwrap();
+  parent.tell(target.clone(), parent.no_sender());
+  let watcher = executor.add_function_ref(&parent, move |_, _| values_are_gone.here());
+  let watched = executor.add_function_ref(&target, |_, _| {}).as_actor_ref();
+  executor.function_ref_watch(&watcher, &watched);
+  target.tell(Stashed { _mark: Mark::new(probe, |probe| &probe.stash_dropped) }, target.no_sender());
+  executor.run_until_idle();
+
+  let failing = Failing { _mark: Mark::new(probe, |probe| &probe.failed_dropped) };
+  let system = Arc::clone(&executor);
+  let stop = move || {
+    ready.here();
+    target.tell(failing, target.no_sender());
+    system.run_until_idle();
+  };
+  (executor, parent, Box::new(stop))
+}
+
+/// The parent makes the pool `target`, and the executor refuses a run: the first one of the head,
+/// or the first one of its routee, which starts before the parent notes the head.
+fn refuse_head(scenario: Scenario, probe: &Arc<Probe>, pool: &HeldPool, halts: &mut Halts) -> Setting {
+  let (executor, parent) = parent_of_a_router(pool);
+  let refused = halts.add(Phase::Ready);
+  let captured = Captured::below(&parent, probe, Some(halts.add(Phase::ValuesCleared)));
+  let (size, accepted) = match scenario {
+    | Scenario::AbortRejectedHead => (1, Some(Handling::Keep)),
+    | Scenario::AbortUnnotedHead => (1, None),
+    | _ => (0, None),
+  };
+  // The dispatcher offers a run twice (`dispatch/Dispatcher.scala:146-171`).
+  let refusal = [Handling::RefuseAfter(Box::new(move || refused.here())), Handling::Refuse];
+  pool.next.lock().unwrap().extend(accepted.into_iter().chain(refusal));
+
+  let mut recipe = Props::empty().with_router(pool_of(size, captured));
+  if scenario == Scenario::AbortUnwindingHead {
+    recipe = recipe.with_mailbox(PANICKING_DRAIN);
+  }
+  let (system, owner) = (Arc::clone(&executor), parent.clone());
+  let create = move || drop(system.spawn_named_child(&owner, recipe, TARGET));
+  (executor, parent, Box::new(create))
+}
+
+/// The parent stops before it has started its new child `target`.
+fn end_parent_first(probe: &Arc<Probe>, halts: &mut Halts) -> Setting {
+  let executor = hand_driven(true);
+  let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
+  executor.run_until_idle();
+  let ready = halts.add(Phase::Ready);
+  let captured = Captured::below(&parent, probe, Some(halts.add(Phase::ValuesCleared)));
+
+  executor.stop(&parent);
+  let recipe = Props::new(move || {
+    let _kept = &captured;
+    Counter(Arc::default())
+  });
+  executor.spawn_named_child(&parent, recipe, TARGET).unwrap();
+  let system = Arc::clone(&executor);
+  let stop = move || {
+    ready.here();
+    system.run_until_idle();
+  };
+  (executor, parent, Box::new(stop))
+}
+
+/// A system on its own thread, which stands at one of its halts or has come to its end.
+struct Harness {
+  executor: Arc<Executor>,
+  pool: HeldPool,
+  siblings: Arc<ChildrenHub>,
+  probe: Arc<Probe>,
+  phase: Phase,
+  here: Option<Halted>,
+  next: Halts,
+  /// Answers whether a panic has left the system.
+  worker: Option<JoinHandle<bool>>,
+}
+
+impl Harness {
+  fn new(scenario: Scenario) -> Self {
+    let (probe, pool, mut next) = (Arc::new(Probe::default()), HeldPool::default(), Halts::default());
+    let (executor, parent, work) = match scenario {
+      | Scenario::StopClean
+      | Scenario::StopDropPanicsCatching
+      | Scenario::StopDropPanicsCatcherless
+      | Scenario::StopPostStopPanicsCatcherless => stop_target(scenario, &probe, &mut next),
+      | Scenario::AbortRejectedHead | Scenario::AbortUnnotedHead | Scenario::AbortUnwindingHead => {
+        refuse_head(scenario, &probe, &pool, &mut next)
+      },
+      | Scenario::AbortUnstartedChild => end_parent_first(&probe, &mut next),
+    };
+    executor.set_event_sink(Arc::clone(&probe) as Arc<dyn EventSink>);
+    let worker = Some(thread::spawn(move || catch_unwind(AssertUnwindSafe(work)).is_err()));
+    let siblings = children_of(&parent);
+    let mut harness = Self { executor, pool, siblings, probe, phase: Phase::Ready, here: None, next, worker };
+    harness.go_on();
+    harness
+  }
+
+  /// Lets the system go on to its next halt, or to its end behind the last one.
+  fn go_on(&mut self) {
+    drop(self.here.take());
+    if let Some(next) = self.next.0.pop_front() {
+      let arrived = next.arrived.recv_timeout(dilated(Duration::from_secs(10)));
+      arrived.unwrap_or_else(|error| panic!("the system does not come to {:?}: {error}", next.phase));
+      self.phase = next.phase;
+      self.here = Some(next);
+      return;
+    }
+    let worker = self.worker.take().expect("the walk goes on behind the end of the system");
+    let has_unwound = worker.join().expect("the thread catches the panic of the system");
+    self.executor.run_until_idle();
+    while self.pool.run_next() {}
+    self.phase = if has_unwound { Phase::Unwound } else { Phase::ParentNotified };
+  }
+
+  fn go_to_the_end(&mut self) {
+    while self.worker.is_some() {
+      self.go_on();
+    }
+  }
+
+  fn seen(&self) -> Seen {
+    let probe = &self.probe;
+    Seen {
+      phase: self.phase,
+      drop_count: probe.drop_count.load(Ordering::SeqCst),
+      props_dropped: probe.props_dropped.is_up(),
+      stack_dropped: probe.stack_dropped.is_up(),
+      stash_dropped: probe.stash_dropped.is_up(),
+      failed_dropped: probe.failed_dropped.is_up(),
+      parent_notified: probe.parent_notified.is_up(),
+      name_free: !is_name_taken(&self.siblings),
+      error_published: probe.error_published.is_up(),
+      dropped_before_parent: !probe.value_outlived_the_notice.is_up(),
+      dropped_before_name_free: !probe.recipe_outlived_the_name.is_up(),
+      reported_unregistered: probe.reported_unregistered.is_up(),
+    }
+  }
+}
+
+impl Drop for Harness {
+  fn drop(&mut self) {
+    drop(self.here.take());
+    self.next.0.clear();
+    if let Some(worker) = self.worker.take() {
+      let outcome = worker.join();
+      assert!(outcome.is_ok() || thread::panicking(), "the thread catches the panic of the system");
+    }
+    self.executor.force_release();
+  }
+}
+
+#[derive(Debug, Deserialize)]
+struct Model {
+  seen: Seen,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(from = "Vars")]
+struct Observed(Seen);
+
+#[derive(Debug, Deserialize)]
+struct Vars {
+  state: Model,
+}
+
+impl From<Vars> for Observed {
+  fn from(Vars { state }: Vars) -> Self {
+    Self(state.seen)
+  }
+}
+
+#[derive(Default)]
+struct ValueDropDriver {
+  harness: Option<Harness>,
+  walked: Rc<Cell<[usize; 8]>>,
+}
+
+impl State<ValueDropDriver> for Observed {
+  fn from_driver(driver: &ValueDropDriver) -> MbtResult<Self> {
+    let harness = driver.harness.as_ref().ok_or_else(|| io::Error::other("walk begins with `init`"))?;
+    Ok(Self(harness.seen()))
+  }
+}
+
+fn picked<T: for<'de> Deserialize<'de>>(step: &dyn StepView, name: &str) -> MbtResult<T> {
+  let value = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("`init` picks `{name}`")))?;
+  Ok(T::deserialize(value.clone())?)
+}
+
+impl ReplayDriver for ValueDropDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &dyn StepView) -> MbtResult {
+    let action = step.action_taken();
+    if action == "init" {
+      let scenario: Scenario = picked(step, "scenario")?;
+      let mut walked = self.walked.get();
+      walked[scenario as usize] += 1;
+      self.walked.set(walked);
+      self.harness = Some(Harness::new(scenario));
+      return Ok(());
+    }
+    let harness = self.harness.as_mut().ok_or_else(|| io::Error::other("walk begins with `init`"))?;
+    match action {
+      | "runPostStop" | "clearForTermination" | "notifyParent" | "dropAbortedCell" | "freeAbortedName" => {
+        harness.go_on()
+      },
+      // A broken order claims to be at the end, so the system goes there too.
+      | "mutantValueGoesAfterTheParent"
+      | "mutantCleanupDropsTwice"
+      | "mutantUnwindTellsTheParentFirst"
+      | "mutantPanicOfTheValueStopsTheEnd"
+      | "mutantAbortedHeadFreesNameBeforeDrop"
+      | "mutantUnnotedHeadFreesNameBeforeDrop"
+      | "mutantParentIsToldBeforeTheNameIsFree"
+      | "mutantUnwindingAbortKeepsTheName" => harness.go_to_the_end(),
+      | "rest" => {},
+      | other => return Err(io::Error::other(format!("unexpected action {other}")).into()),
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> MbtResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ValueDropDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> MbtResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+fn replay<D>(step: &str, driver: D, mode: ReplayMode) -> MbtResult
+where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
+  let gen_config = RunConfig {
+    spec: SPEC.to_string(),
+    main: Some(String::from("actor_value_drop_impl")),
+    init: Some(String::from("init")),
+    step: Some(step.to_string()),
+    max_samples: Some(SAMPLES),
+    max_steps: Some(STEPS),
+    seed: SEED.to_string(),
+  };
+  let config = Config { test_name: format!("actor_value_drop {step}"), gen_config };
+  if mode == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+  } else {
+    run_test(driver, config)
+  }
+}
+
+fn matches_the_model(mode: ReplayMode) {
+  let driver = ValueDropDriver::default();
+  let walked = Rc::clone(&driver.walked);
+  let outcome = replay("step", driver, mode);
+  assert!(outcome.is_ok(), "the system leaves the model: {:#}", outcome.unwrap_err());
+  let walked = walked.get();
+  assert!(walked.iter().all(|count| *count > 0), "every scenario must be exercised: {walked:?}");
+}
+
+/// Whether the system is in the state of the model but for what the broken order gets wrong.
+type Differs = fn(&Observed, &Observed) -> bool;
+
+fn rejects_each_mutant(mode: ReplayMode) {
+  let values_go_first: Differs = |model, system| {
+    let before_the_parent = Seen {
+      drop_count: 1,
+      props_dropped: true,
+      stack_dropped: true,
+      stash_dropped: true,
+      failed_dropped: true,
+      dropped_before_parent: true,
+      dropped_before_name_free: true,
+      ..model.0
+    };
+    system.0 == before_the_parent
+  };
+  let value_goes_once: Differs =
+    |model, system| system.0 == Seen { drop_count: 1, dropped_before_parent: true, ..model.0 };
+  let end_goes_on: Differs = |model, system| {
+    let to_the_parent = Seen {
+      phase: Phase::ParentNotified,
+      props_dropped: true,
+      stack_dropped: true,
+      stash_dropped: true,
+      failed_dropped: true,
+      parent_notified: true,
+      name_free: true,
+      ..model.0
+    };
+    system.0 == to_the_parent
+  };
+  let recipe_goes_first: Differs =
+    |model, system| system.0 == Seen { props_dropped: true, dropped_before_name_free: true, ..model.0 };
+  let child_is_unknown: Differs = |model, system| system.0 == Seen { reported_unregistered: true, ..model.0 };
+  let name_is_free: Differs =
+    |model, system| system.0 == Seen { name_free: true, reported_unregistered: true, ..model.0 };
+
+  let mutants = [
+    ("mutantValueGoesAfterTheParent", "mutantStepValueGoesAfterTheParent", values_go_first),
+    ("mutantCleanupDropsTwice", "mutantStepCleanupDropsTwice", value_goes_once),
+    ("mutantUnwindTellsTheParentFirst", "mutantStepUnwindTellsTheParentFirst", values_go_first),
+    ("mutantPanicOfTheValueStopsTheEnd", "mutantStepPanicOfTheValueStopsTheEnd", end_goes_on),
+    ("mutantAbortedHeadFreesNameBeforeDrop", "mutantStepAbortedHeadFreesNameBeforeDrop", recipe_goes_first),
+    ("mutantUnnotedHeadFreesNameBeforeDrop", "mutantStepUnnotedHeadFreesNameBeforeDrop", recipe_goes_first),
+    ("mutantParentIsToldBeforeTheNameIsFree", "mutantStepParentIsToldBeforeTheNameIsFree", child_is_unknown),
+    ("mutantUnwindingAbortKeepsTheName", "mutantStepUnwindingAbortKeepsTheName", name_is_free),
+  ];
+  assert_all_rejected(mutants.map(|(mutant, step, differs)| {
+    rejected_as_named(mutant, ValueDropDriver::default(), Some(mutant), differs, |driver| replay(step, driver, mode))
+  }));
+}
+
+#[test]
+fn actor_value_drop_matches_the_cached_walks() {
+  matches_the_model(ReplayMode::Cache);
+}
+
+#[test]
+fn actor_value_drop_rejects_the_cached_mutants() {
+  rejects_each_mutant(ReplayMode::Cache);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn actor_value_drop_matches_quint_spec() {
+  matches_the_model(ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn actor_value_drop_rejects_each_mutant() {
+  rejects_each_mutant(ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
+}

@@ -1,0 +1,27 @@
+category: Environment (Rust RAII Drop runs deterministic user code; approved by the owner on 2026-12-31)
+topic: Actor value drop order during termination
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276,
+  actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:737-745
+current_behavior: >-
+  In Pekko, `finishTerminate` calls `clearFieldsForTermination()` last (line 274),
+  after notifying the parent and watchers, which only nulls JVM references for
+  garbage collection and executes zero user code after line 257. In Rust, `Drop`
+  runs deterministic user teardown code. Running `Drop` after notifying the parent
+  and watchers would execute user destructors after `Terminated` and after
+  `ActorSystem::drop` returns, outside line 254's `catch -> publish(Error)` block.
+  fraktor therefore drops all five user-holding fields (`behavior`, `stack`,
+  `local.props`, `local.stash`, `failed_message`) immediately after `post_stop`
+  and before closing the mailbox or notifying the parent and watchers, inside
+  `CellFrame` and under `failure_catcher`. The failures that the actor recorded
+  for its children, which Pekko keeps in the typed adapter
+  (`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:83`),
+  go with them. An actor that never starts has only its `Props`, which fraktor
+  drops before the parent frees the name. See
+  `crates/actor/kernel/specs/interface/last_messages_contract.qnt`.
+issue: '#2480'
+resolution_plan: >-
+  Approved by the owner on 2026-12-31 (#2480). Permanent Rust RAII environment
+  difference; remove only if Rust actor values no longer run user `Drop`
+  destructors on termination.
+status: accepted

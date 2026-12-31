@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/actor_value_drop_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/actor_value_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "actor-value-drop-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::actor_value_drop_mbt_test::actor_value_drop_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}
