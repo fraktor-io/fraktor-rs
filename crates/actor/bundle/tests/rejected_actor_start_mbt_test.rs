@@ -383,6 +383,10 @@ struct ComparedState {
 }
 
 impl ComparedState {
+  fn report(&self) -> Report {
+    (self.last_outcome.clone(), self.last_error_count)
+  }
+
   fn differing_fields(&self, other: &Self) -> Vec<&'static str> {
     let mut fields = Vec::new();
     if self.system_alive != other.system_alive {
@@ -1137,7 +1141,13 @@ struct Trail {
   last_action: String,
   steps_replayed: usize,
   differences: BTreeMap<(usize, String), Vec<&'static str>>,
+  /// What the model and the actor system reported at the last difference.
+  model_report: Report,
+  actual_report: Report,
 }
+
+/// The outcome of a step, and how many errors it logged.
+type Report = (String, i64);
 
 impl PartialEq for ComparedState {
   fn eq(&self, other: &Self) -> bool {
@@ -1151,6 +1161,7 @@ impl PartialEq for ComparedState {
     if !fields.is_empty() {
       let key = (trail.step_index, trail.last_action.clone());
       trail.differences.insert(key, fields);
+      (trail.model_report, trail.actual_report) = (model.report(), actual.report());
     }
     true
   }
@@ -1304,5 +1315,11 @@ fn rejected_actor_start_rejects_mutants() {
     let trail = replay_action(action, 1, 1);
     let expected = BTreeMap::from([((1, String::from(action)), fields)]);
     assert_eq!(trail.differences, expected, "{action}: mutant divergence must match step, action, and field");
+    if action == "mutantOneRunForKeptMessages" {
+      let reports = (trail.model_report, trail.actual_report);
+      let expected =
+        (("attached_child_kept_messages_stall".to_owned(), 1), ("attached_child_handles_kept_messages".to_owned(), 2));
+      assert_eq!(reports, expected, "{action}: step 1 must differ in the outcome and the error count of the model");
+    }
   }
 }
