@@ -33,6 +33,7 @@ pub mod fault;
 pub mod kit;
 pub mod memory;
 pub mod state_kit;
+mod user_value;
 
 const TEST_TIME_FACTOR_ENV: &str = "FRAKTOR_TEST_TIME_FACTOR";
 

@@ -18,10 +18,11 @@
 //! `persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/scaladsl/
 //! PersistenceTestKit.scala:440-552`.
 
-use std::{any::type_name, collections::BTreeMap, fmt::Debug, sync::Arc, time::Duration};
+use std::{any::type_name, collections::BTreeMap, fmt::Debug, mem, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_system::{ActorSystem, WeakActorSystem},
+  drop_one_by_one::DropOneByOne,
   message::Message,
   serialization::{Serialization, SerializationExtension},
   sync::Arc as KernelArc,
@@ -30,6 +31,7 @@ use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
   extension::{Persistence, PersistenceSetup},
 };
+use fraktor_persistence_port::journal::JournalRecord;
 
 use super::{
   event_storage::{EventStorage, InMemStorageExtension},
@@ -37,7 +39,7 @@ use super::{
   JournalOperation, PersistenceTestKitPlugin, PersistenceTestKitSettings, ProcessingPolicy, ProcessingResult,
   TestKitError,
 };
-use crate::dilated;
+use crate::{dilated, user_value::UserValue};
 
 /// Actor-backed testkit for inspecting persisted events, preloading recovery streams, and
 /// injecting journal failures/rejections against a live [`ActorSystem`]
@@ -119,8 +121,8 @@ impl PersistenceTestKit {
     let mut records = Vec::with_capacity(count);
     let pid: KernelArc<str> = KernelArc::from(persistence_id);
     let writer = KernelArc::from("persistence-testkit");
-    for (offset, payload) in events.into_iter().enumerate() {
-      let repr = PersistentRepr {
+    for (offset, payload) in DropOneByOne(events).into_iter().enumerate() {
+      let repr = UserValue::new(PersistentRepr {
         persistence_id: KernelArc::clone(&pid),
         sequence_nr: start_seq.saturating_add(offset as u64),
         writer_uuid: KernelArc::clone(&writer),
@@ -130,7 +132,7 @@ impl PersistenceTestKit {
         deleted: false,
         payload,
         sender: None,
-      };
+      });
       let record = repr.to_journal_record(&self.serialization).expect("serialize recovery event");
       records.push(record);
     }
@@ -147,14 +149,12 @@ impl PersistenceTestKit {
   /// Panics if a stored record cannot be deserialized.
   #[must_use]
   pub fn persisted_in_storage(&self, persistence_id: &str) -> Vec<Message> {
-    self
-      .storage
-      .read_all(persistence_id)
-      .into_iter()
-      .map(|record| {
-        PersistentRepr::from_journal_record(&record, &self.serialization).expect("deserialize stored event").payload
-      })
-      .collect()
+    let mut events = DropOneByOne(Vec::new());
+    for record in self.storage.read_all(persistence_id) {
+      let repr = PersistentRepr::from_journal_record(&record, &self.serialization).expect("deserialize stored event");
+      events.push(repr.payload);
+    }
+    mem::take(&mut events.0)
   }
 
   /// Asserts that the next persisted event for `persistence_id` equals `expected` within the
@@ -182,12 +182,13 @@ impl PersistenceTestKit {
   where
     T: Clone + PartialEq + Debug + Send + Sync + 'static,
   {
+    let expected = UserValue::new(expected);
     let next_idx = self.next_index(persistence_id);
     let record = self
       .wait_for(max)
       .until(|| self.storage.record_at(persistence_id, next_idx))
       .unwrap_or_else(|| panic!("Failed to persist {expected:?} for [{persistence_id}], got None instead"));
-    let repr = PersistentRepr::from_journal_record(&record, &self.serialization).expect("deserialize event");
+    let repr = self.read(&record);
     let actual = repr.payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
       panic!(
         "Failed to persist {expected:?} for [{persistence_id}], expected type [{}] but got [{}]",
@@ -195,9 +196,10 @@ impl PersistenceTestKit {
         repr.payload.payload_type_name()
       )
     });
-    assert_eq!(actual, expected, "Failed to persist {expected:?}, got {actual:?} instead");
+    let actual = UserValue::new(actual);
+    assert_eq!(*actual, *expected, "Failed to persist {expected:?}, got {actual:?} instead");
     self.indices.insert(persistence_id.to_owned(), next_idx + 1);
-    actual
+    actual.into_inner()
   }
 
   /// Asserts that the next persisted event for `persistence_id` has type `T` within the configured
@@ -228,7 +230,7 @@ impl PersistenceTestKit {
       .wait_for(max)
       .until(|| self.storage.record_at(persistence_id, next_idx))
       .unwrap_or_else(|| panic!("Expected [{}] for [{persistence_id}] but got no event", type_name::<T>()));
-    let repr = PersistentRepr::from_journal_record(&record, &self.serialization).expect("deserialize event");
+    let repr = self.read(&record);
     let value = repr.payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
       panic!(
         "Expected [{}] for [{persistence_id}] but got unexpected [{}]",
@@ -297,9 +299,9 @@ impl PersistenceTestKit {
       "Could read only {} events for [{persistence_id}] instead of expected {count}",
       records.len()
     );
-    let mut typed = Vec::with_capacity(count);
+    let mut typed = DropOneByOne(Vec::with_capacity(count));
     for record in &records {
-      let repr = PersistentRepr::from_journal_record(record, &self.serialization).expect("deserialize event");
+      let repr = self.read(record);
       let value = repr.payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
         panic!(
           "Persisted event for [{persistence_id}] has type [{}], expected [{}]",
@@ -310,7 +312,7 @@ impl PersistenceTestKit {
       typed.push(value);
     }
     self.indices.insert(persistence_id.to_owned(), next_idx + count);
-    typed
+    mem::take(&mut typed.0)
   }
 
   /// Clears all stored events and sequence numbers (`TestOps.scala:276-279`).
@@ -504,6 +506,11 @@ impl PersistenceTestKit {
     self.storage.policy().push_counted_cond(n, ProcessingResult::StorageFailure(cause), move |pid, op| {
       pid == target && matches!(op, JournalOperation::DeleteEvents(_))
     });
+  }
+
+  /// Reads back an event that the user has not seen yet.
+  fn read(&self, record: &JournalRecord) -> UserValue<PersistentRepr> {
+    UserValue::new(PersistentRepr::from_journal_record(record, &self.serialization).expect("deserialize event"))
   }
 
   fn wait_for(&self, max: Duration) -> ExpectationWait<'_> {
