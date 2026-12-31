@@ -63,7 +63,7 @@ mod tests;
 /// The five user-holding fields taken out of an [`ActorCell`] for termination
 /// drop (`behavior`, `stack`, `local.props`, `local.stash`, `failed_message`).
 pub(crate) type TerminationValues =
-  (Option<Box<dyn Actor>>, BehaviorStack, Option<Props>, Vec<(u64, Envelope)>, Option<FailedMessage>);
+  (Option<Box<dyn Actor>>, BehaviorStack, Props, Vec<(u64, Envelope)>, Option<FailedMessage>);
 
 /// A reply to send to `reply_to` after the actor it was registered on stops.
 pub(crate) struct DeferredReply {
@@ -283,10 +283,6 @@ pub(crate) struct ActorCell {
   failed_message: Option<FailedMessage>,
   /// What went wrong with the mailbox, which the first `Create` raises.
   creation_failure: Option<CreationFailure>,
-  /// Whether [`take_termination_values`](Self::take_termination_values) has
-  /// already replaced `local.props` with [`Props::empty`], making repeat
-  /// termination cleanup idempotent without allocating.
-  props_cleared: bool,
   /// Per-actor state lent to `ActorContext` (the recipe, DeathWatch, stash,
   /// capacities, and deferred stop-and-reply messages).
   pub(crate) local: CellLocalState,
@@ -332,7 +328,6 @@ impl ActorCell {
       failed_fatally: false,
       failed_message: None,
       creation_failure,
-      props_cleared: false,
       local: CellLocalState::new(props, setup.capacities, Arc::clone(&activity)),
       deliveries: 0,
       system_stash: VecDeque::new(),
@@ -693,12 +688,7 @@ impl ActorCell {
     self.local.reset_incarnation();
     let behavior = self.behavior.take();
     let stack = self.take_stack();
-    let props = if self.props_cleared {
-      None
-    } else {
-      self.props_cleared = true;
-      Some(mem::replace(&mut self.local.props, Props::empty()))
-    };
+    let props = mem::replace(&mut self.local.props, Props::empty());
     let stash = self.take_stash();
     let failed_message = self.failed_message.take();
     (behavior, stack, props, stash, failed_message)

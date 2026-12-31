@@ -4225,7 +4225,7 @@ impl SharedTables {
     let (behavior, stack, props, stash, failed_message) = cell.take_termination_values();
     let mut stack = Some(stack);
     let mut post_stop_stack = Some(post_stop_stack);
-    let mut props = props;
+    let mut props = Some(props);
     let mut stash = Some(stash);
     let mut failed_message = failed_message;
     execution_host::settle_unwind(
