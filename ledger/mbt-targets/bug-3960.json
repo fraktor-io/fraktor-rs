@@ -12,7 +12,7 @@
       "quint": "Locally, quint test passes all 11 runs. The URL of the CI job for Apalache is filled in after the merge.",
       "reach": "Locally, failure_report_drop_matches_the_cached_walks passes, and its walks make all 66 reports. The URL of the CI job is filled in after the merge.",
       "rust": "Locally, failure_report_drop_rejects_the_cached_mutants names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
-      "before_fix": "Locally, with the production code of main at 362286c831, all 18 child-process tests of failure_report_drop_mbt_test fail. 16 of the child processes end with SIGABRT, and two fail an assertion. The URL of a CI job is not available for that state."
+      "before_fix": "Locally, with the production code of main at 56d7799aa5, all 19 child-process tests of failure_report_drop_mbt_test fail. 16 of the child processes end with SIGABRT, and three fail an assertion. The URL of a CI job is not available for that state."
     }
   }
 }

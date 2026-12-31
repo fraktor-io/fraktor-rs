@@ -23,6 +23,7 @@ use portable_atomic::{AtomicI32, AtomicU8, Ordering};
 
 use super::wheel::WheelDue;
 use super::{Cancellable, SchedulerTask, TaskExecutor};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_context::SubmitFailure;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
@@ -168,11 +169,14 @@ impl TaskHolder {
     if self.state.compare_exchange(STATE_PENDING, STATE_EXECUTED, Ordering::AcqRel, Ordering::Acquire).is_err() {
       return None;
     }
-    let task = self.task.with(Option::take)?;
+    // The task drops behind its run, which holds the failure for the log by then. It may panic as it
+    // goes, as in `discard`.
+    let task = DropOneByOne(self.task.with(Option::take));
+    let run = task.as_ref()?;
     match catcher {
-      | Some(catcher) => Some(catcher.run(&mut || task.run())),
+      | Some(catcher) => Some(catcher.run(&mut || run.run())),
       | None => {
-        task.run();
+        run.run();
         Some(RunOutcome::Completed)
       },
     }
