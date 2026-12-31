@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_timer_key_reentrancy_boundary/init": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_timer_key_reentrancy_boundary.qnt",
+      "trace": "itf-cache/traces/typed_timer_key_reentrancy_boundary/init.itf.json",
+      "kind": "run",
+      "main": "typed_timer_key_reentrancy_boundary",
+      "step": "step",
+      "seed": "0x3916",
+      "max_samples": 100,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "b36a6a228cac6b99be702a53b5265a898b72dabd84cb8dc8ca9a49577465c156",
+      "itf_json_hash": "f7f6a87b7d69cb35c7a28910f8f76f90b73c9bc808d38ea581bed100403423cf"
+    },
+    "typed_timer_key_reentrancy_boundary/mutantStepAnswerSeesInnerCalls": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_timer_key_reentrancy_boundary.qnt",
+      "trace": "itf-cache/traces/typed_timer_key_reentrancy_boundary/mutantStepAnswerSeesInnerCalls.itf.json",
+      "kind": "run",
+      "main": "typed_timer_key_reentrancy_boundary",
+      "step": "mutantStepAnswerSeesInnerCalls",
+      "seed": "0x3916",
+      "max_samples": 1,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "b36a6a228cac6b99be702a53b5265a898b72dabd84cb8dc8ca9a49577465c156",
+      "itf_json_hash": "bd9af6261f54b53f097c536a1b2b3d48fff223f7a2d21731fec15f821d5311ba"
+    },
+    "typed_timer_key_reentrancy_boundary/mutantStepCancelKeepsInnerTimer": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_timer_key_reentrancy_boundary.qnt",
+      "trace": "itf-cache/traces/typed_timer_key_reentrancy_boundary/mutantStepCancelKeepsInnerTimer.itf.json",
+      "kind": "run",
+      "main": "typed_timer_key_reentrancy_boundary",
+      "step": "mutantStepCancelKeepsInnerTimer",
+      "seed": "0x3916",
+      "max_samples": 1,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "b36a6a228cac6b99be702a53b5265a898b72dabd84cb8dc8ca9a49577465c156",
+      "itf_json_hash": "680c1a4102649d145dee79d15166e571ca4c79a40d83f64ad262aba0fc9b1c4c"
+    },
+    "typed_timer_key_reentrancy_boundary/mutantStepReentrantCallHangs": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_timer_key_reentrancy_boundary.qnt",
+      "trace": "itf-cache/traces/typed_timer_key_reentrancy_boundary/mutantStepReentrantCallHangs.itf.json",
+      "kind": "run",
+      "main": "typed_timer_key_reentrancy_boundary",
+      "step": "mutantStepReentrantCallHangs",
+      "seed": "0x3916",
+      "max_samples": 1,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "b36a6a228cac6b99be702a53b5265a898b72dabd84cb8dc8ca9a49577465c156",
+      "itf_json_hash": "aea7a250d0574e9e2f5648f787d91f83ef9220dc7b66574eb1ec3e536f1de972"
+    },
+    "typed_timer_key_reentrancy_boundary/mutantStepStartKeepsInnerTimer": {
+      "spec": "crates/actor-typed/kernel/specs/boundary/typed_timer_key_reentrancy_boundary.qnt",
+      "trace": "itf-cache/traces/typed_timer_key_reentrancy_boundary/mutantStepStartKeepsInnerTimer.itf.json",
+      "kind": "run",
+      "main": "typed_timer_key_reentrancy_boundary",
+      "step": "mutantStepStartKeepsInnerTimer",
+      "seed": "0x3916",
+      "max_samples": 1,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "b36a6a228cac6b99be702a53b5265a898b72dabd84cb8dc8ca9a49577465c156",
+      "itf_json_hash": "207035c960f9dbce00e927ebee59d53dac2522108697537c9adef17c0f31014a"
+    }
+  }
+}

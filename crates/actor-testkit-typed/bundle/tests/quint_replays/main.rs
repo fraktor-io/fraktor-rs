@@ -47,6 +47,8 @@ mod typed_parent_classic_child_failure_test;
 mod typed_pipe_to_self_contract_mbt_test;
 mod typed_pipe_to_self_tasks_mbt_test;
 mod typed_stateful_behavior_mbt_test;
+mod typed_timer_key_reentrancy_mbt_test;
+mod typed_timer_key_reentrancy_test;
 mod walks;
 mod watch_with_failure_text_mbt_test;
 mod worker_pool;

@@ -19,10 +19,16 @@
 //!
 //! Mirrors `TimerSchedulerImpl`, its `Timer` and its `TimerMode`.
 
+mod key_claim;
+mod open_claim;
+mod table;
 mod timer;
 mod timers;
 mod timers_handle;
 
+pub(crate) use key_claim::KeyClaim;
+pub(crate) use open_claim::OpenClaim;
+pub(crate) use table::TimerTable;
 pub(crate) use timer::ActorTimer;
 pub(crate) use timers::ActorTimers;
 pub(crate) use timers_handle::ActorTimersHandle;
