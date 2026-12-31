@@ -16,7 +16,7 @@
 
 use std::{
   env,
-  net::TcpListener,
+  net::{TcpListener, TcpStream},
   sync::mpsc::{channel, Sender},
   time::Instant,
 };
@@ -69,6 +69,25 @@ fn a_thread_that_does_not_start_is_an_error() {
   assert_eq!(listener.listen(Box::new(Nobody)), Err("the listener is unbound".to_owned()));
 }
 
+/// Waits until nobody listens at `address` any more.
+fn wait_until_free(address: SocketAddr) {
+  let started = Instant::now();
+  while let Err(error) = TcpListener::bind(address) {
+    assert!(started.elapsed() < dilated(Duration::from_secs(10)), "{address} is not free: {error}");
+    thread::sleep(dilated(Duration::from_millis(1)));
+  }
+}
+
+/// A listener that knows only an address where nobody answers, and the address where it listens. No connection that it
+/// opens itself can reach it, as in a process without a free file descriptor (#3832).
+fn listen_out_of_reach() -> (StdBoundListener, SocketAddr, Arc<RecordingFlightRecorder>) {
+  let (mut listener, recorder) = bind();
+  let nobody = TcpListener::bind("127.0.0.1:0").and_then(|unused| unused.local_addr()).expect("a free address");
+  let address = replace(&mut listener.address, nobody);
+  listener.listen(Box::new(Nobody)).expect("it listens");
+  (listener, address, recorder)
+}
+
 #[test]
 fn a_listener_that_is_dropped_stops_its_thread() {
   let (listener, _) = bind();
@@ -76,11 +95,50 @@ fn a_listener_that_is_dropped_stops_its_thread() {
   listener.listen(Box::new(Nobody)).expect("it listens");
   assert_eq!(listener.listen(Box::new(Nobody)), Ok(()), "it listens already");
   drop(listener);
-  let started = Instant::now();
-  while let Err(error) = TcpListener::bind(address) {
-    assert!(started.elapsed() < dilated(Duration::from_secs(10)), "{error}");
-    thread::sleep(dilated(Duration::from_millis(1)));
+  wait_until_free(address);
+}
+
+#[test]
+fn unbind_ends_the_thread_without_a_connection() {
+  let (listener, address, recorder) = listen_out_of_reach();
+  let (ended, ends) = channel();
+  let unbinding = thread::spawn(move || {
+    drop(listener.unbind());
+    ended.send(()).expect("the test waits");
+  });
+  ends.recv_timeout(dilated(Duration::from_secs(10))).expect("`unbind` returns");
+  unbinding.join().expect("`unbind` does not panic");
+  drop(TcpListener::bind(address).expect("the address is free as soon as `unbind` returns"));
+  assert_eq!(recorder.events().last().map(String::as_str), Some("transport_stopped:closed"));
+}
+
+#[test]
+fn a_drop_ends_the_thread_without_a_connection() {
+  let (listener, address, _) = listen_out_of_reach();
+  drop(listener);
+  wait_until_free(address);
+}
+
+/// The acceptor of a transport may hold the last reference to it, and then drops the listener on its own thread.
+#[test]
+fn an_acceptor_may_drop_its_listener() {
+  struct Drops(Arc<Mutex<Option<StdBoundListener>>>);
+  impl ConnectionAcceptor for Drops {
+    fn accepted(&self, _: Box<dyn RemoteTcpIncomingPort>) {
+      let listener = self.0.lock().expect("no test panics with the listener").take();
+      drop(listener);
+    }
   }
+  let (listener, recorder) = bind();
+  let (address, kept) = (listener.address, Arc::new(Mutex::new(None)));
+  let mut held = kept.lock().expect("no test panics with the listener");
+  listener.listen(Box::new(Drops(Arc::clone(&kept)))).expect("it listens");
+  *held = Some(listener);
+  drop(held);
+  // The acceptor may reset the connection before the call comes back.
+  drop(TcpStream::connect(address));
+  wait_until_free(address);
+  assert_eq!(errors(&recorder), 0, "{:?}", recorder.events());
 }
 
 #[test]
@@ -88,7 +146,8 @@ fn the_end_of_a_listener_tells_of_its_panic() {
   let (listener, recorder) = bind();
   let (accepted, accepts) = channel();
   listener.listen(Box::new(Panics(accepted))).expect("it listens");
-  drop(TcpStream::connect(listener.address).expect("a connection"));
+  // The acceptor may reset the connection before the call comes back.
+  drop(TcpStream::connect(listener.address));
   accepts.recv_timeout(dilated(Duration::from_secs(10))).expect("an accepted connection");
   drop(listener.unbind());
   assert_eq!(errors(&recorder), 1, "{:?}", recorder.events());

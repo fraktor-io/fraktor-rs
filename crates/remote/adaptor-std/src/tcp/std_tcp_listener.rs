@@ -16,7 +16,7 @@
 
 //! Real-socket `std::net::TcpListener` wrapper with Pekko bind/canonical address semantics.
 
-use std::io::Error as IoError;
+use std::io::{Error as IoError, ErrorKind, Result as IoResult};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 
@@ -97,6 +97,23 @@ impl StdTcpListener {
   /// Returns [`TcpTransportError::Io`] if accepting the socket fails.
   pub fn accept_incoming(&self) -> Result<StdIncomingConnection, TcpTransportError> {
     Ok(StdIncomingConnection::new(self.accept_stream()?))
+  }
+
+  /// Lets [`poll_incoming`](Self::poll_incoming) come back without a connection (`TcpListener.scala:62`).
+  pub(in crate::tcp) fn stop_blocking(&self) -> IoResult<()> {
+    self.listener.set_nonblocking(true)
+  }
+
+  /// Accepts the connection that has waited longest, if there is one (`TcpListener.scala:135-145`). It comes after
+  /// [`stop_blocking`](Self::stop_blocking).
+  pub(in crate::tcp) fn poll_incoming(&self) -> Result<Option<StdIncomingConnection>, TcpTransportError> {
+    let accepted = match self.listener.accept() {
+      // Some systems hand the mode of the listener on to its connections, whose threads wait for their peer.
+      | Ok((stream, _)) => stream.set_nonblocking(false).map(|()| Some(StdIncomingConnection::new(stream))),
+      | Err(error) if error.kind() == ErrorKind::WouldBlock => Ok(None),
+      | Err(error) => Err(error),
+    };
+    accepted.map_err(|error| TcpTransportError::Io(error.to_string()))
   }
 
   fn accept_stream(&self) -> Result<TcpStream, TcpTransportError> {
