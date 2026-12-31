@@ -42,6 +42,7 @@ EXCEPTIONS = "exceptions"
 DEBT = "migration_debt"
 ROW_KEYS = {"target", "sources", "issue", "reason"}
 KERNEL_PATH_RE = re.compile(r"crates/[^/]+/kernel(?:/|$)")
+KERNEL_MANIFEST_RE = re.compile(r"(?:^|/)(crates/[^/]+/kernel)(?:/|$)")
 KERNEL_PACKAGE_RE = re.compile(r"(?:-p|--package=)?fraktor-([a-z0-9-]+)-kernel(?:@.*)?")
 ISSUE_RE = re.compile(r"#[1-9][0-9]*")
 
@@ -81,6 +82,15 @@ def kernel_files(root: Path) -> list[str]:
     return [path.relative_to(root).as_posix() for crate in root.glob("crates/*/kernel") for path in crate.rglob("*.rs")]
 
 
+def _manifest_kernel_source(crate_dir: str, manifest_path: str) -> str | None:
+    resolved = posixpath.normpath(
+        manifest_path.lstrip("/") if manifest_path.startswith("/") else posixpath.join(crate_dir, manifest_path)
+    )
+    if match := KERNEL_MANIFEST_RE.search(resolved):
+        return match.group(1)
+    return None
+
+
 def target_kernel_sources(target: dict, files: list[str]) -> set[str]:
     """The sources of one target that point into `crates/*/kernel`, as the target file writes them."""
     sources = {
@@ -93,9 +103,16 @@ def target_kernel_sources(target: dict, files: list[str]) -> set[str]:
     crate_dir = posixpath.normpath(extract.get("crate_dir") or ".")
     if KERNEL_PATH_RE.match(crate_dir):
         sources.add(crate_dir)
-    for argument in extract.get("cargo_args") or []:
+    cargo_args = extract.get("cargo_args") or []
+    for index, argument in enumerate(cargo_args):
         if package := KERNEL_PACKAGE_RE.fullmatch(argument):
             sources.add(f"crates/{package[1]}/kernel")
+        elif argument == "--manifest-path" and index + 1 < len(cargo_args):
+            if source := _manifest_kernel_source(crate_dir, cargo_args[index + 1]):
+                sources.add(source)
+        elif argument.startswith("--manifest-path="):
+            if source := _manifest_kernel_source(crate_dir, argument.removeprefix("--manifest-path=")):
+                sources.add(source)
     return sources
 
 
