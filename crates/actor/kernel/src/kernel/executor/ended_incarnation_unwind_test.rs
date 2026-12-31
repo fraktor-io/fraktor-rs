@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What an incarnation leaves behind when nobody catches its panics (#3871): each value of its
+//! timers, its stash and the failures of its children goes, and the caller gets the first panic.
+//!
+//! Every value panics as it is dropped. Two such panics in one unwind abort the test binary.
+
+use std::fmt;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+use super::fatal_end_test::{executor_with, CALLING_THREAD};
+use super::*;
+use crate::kernel::actor::supervision::FailureCause;
+
+const HOOK_PANIC: &str = "the last hook panics (expected)";
+const DROP_PANIC: &str = "the drop of a value panics (expected)";
+/// The delay of a timer that never fires.
+const NEVER: Duration = Duration::from_secs(3600);
+
+/// A value of the user, which counts its drops.
+#[derive(Debug)]
+struct Frail(Arc<AtomicUsize>);
+
+impl Drop for Frail {
+  fn drop(&mut self) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    panic!("{DROP_PANIC}");
+  }
+}
+
+impl fmt::Display for Frail {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("a frail value")
+  }
+}
+
+struct StartTimers;
+
+/// Starts two timers when it is told to. Its last hook does so too, and panics, once it is armed.
+struct Keeper {
+  dropped: Arc<AtomicUsize>,
+  hook_panics: Arc<Mutex<bool>>,
+}
+
+impl Keeper {
+  fn start_timers(&self, context: &mut ActorContext<'_>) {
+    for key in ["first", "second"] {
+      let message = Message::new(Frail(Arc::clone(&self.dropped)));
+      context.timers().start_single_timer(key, message, NEVER).expect("the scheduler takes the timer");
+    }
+  }
+
+  fn run_last_hook(&self, context: &mut ActorContext<'_>) {
+    if *self.hook_panics.lock().unwrap() {
+      self.start_timers(context);
+      panic!("{HOOK_PANIC}");
+    }
+  }
+}
+
+impl Actor for Keeper {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.run_last_hook(context);
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<StartTimers>() {
+      self.start_timers(context);
+    }
+    Ok(())
+  }
+
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.run_last_hook(context);
+    Ok(())
+  }
+
+  fn pre_restart(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    self.run_last_hook(context);
+    Ok(())
+  }
+}
+
+/// A system without a catcher, and the recipe of a [`Keeper`] on the thread of its caller.
+struct Fixture {
+  executor: Arc<Executor>,
+  dropped: Arc<AtomicUsize>,
+  hook_panics: Arc<Mutex<bool>>,
+}
+
+impl Fixture {
+  fn new() -> Self {
+    let strategy = SupervisorStrategy::default_strategy();
+    let executor = executor_with("UncaughtDrops", None, Arc::new(StdLockFactory), strategy);
+    Self { executor, dropped: Arc::default(), hook_panics: Arc::default() }
+  }
+
+  fn recipe(&self) -> Props {
+    let (dropped, hook_panics) = (Arc::clone(&self.dropped), Arc::clone(&self.hook_panics));
+    let keeper = move || Keeper { dropped: Arc::clone(&dropped), hook_panics: Arc::clone(&hook_panics) };
+    Props::new(keeper).with_dispatcher(CALLING_THREAD)
+  }
+
+  /// Starts an actor with two values in its stash, and two recorded failures of children.
+  fn keeper(&self) -> ActorRef {
+    let actor = self.executor.try_spawn_user(self.recipe(), Some("keeper")).unwrap();
+    let mailbox = self.executor.mailbox_of(&actor).unwrap();
+    let kept = mailbox.with_cell_mut(|cell| {
+      for (number, name) in [(1, "first"), (2, "second")] {
+        let message = Message::new(Frail(Arc::clone(&self.dropped)));
+        cell.local.stash.push((number, Envelope::without_recipient(message, actor.no_sender())));
+        let child = self.executor.try_spawn_user(Props::empty(), Some(name)).unwrap();
+        let failure = FailureCause::from_actor_error(ActorError::custom(Frail(Arc::clone(&self.dropped))));
+        assert!(cell.local.record_child_failure(child, failure).is_none(), "{name} has failed once");
+      }
+    });
+    assert!(kept.is_some(), "the actor rests in its mailbox");
+    actor
+  }
+
+  fn dropped(&self) -> usize {
+    self.dropped.load(Ordering::SeqCst)
+  }
+}
+
+/// Returns the text of the panic that leaves `body`.
+fn panic_of(body: impl FnOnce()) -> String {
+  let payload = catch_unwind(AssertUnwindSafe(body)).expect_err("the actor runs on the thread of the caller");
+  payload.downcast_ref::<String>().expect("a formatted text").clone()
+}
+
+fn restart(executor: &Executor, actor: &ActorRef) {
+  executor.send_system(actor, SystemMessage::Suspend);
+  executor.send_system(actor, SystemMessage::Recreate { cause: RestartCause::new(ActorError::message("restart")) });
+}
+
+#[test]
+fn an_uncaught_drop_at_a_stop_takes_no_other_value_along() {
+  let fixture = Fixture::new();
+  let actor = fixture.keeper();
+  actor.tell(StartTimers, actor.no_sender());
+
+  assert_eq!(panic_of(|| fixture.executor.stop(&actor)), DROP_PANIC);
+
+  assert_eq!(fixture.dropped(), 6, "two timers, two stashed messages and two failures go");
+  assert!(!fixture.executor.is_live(&actor), "the stop has gone on to its end");
+}
+
+#[test]
+fn a_post_stop_that_unwinds_leaves_nothing_behind() {
+  let fixture = Fixture::new();
+  let actor = fixture.keeper();
+  *fixture.hook_panics.lock().unwrap() = true;
+
+  assert_eq!(panic_of(|| fixture.executor.stop(&actor)), HOOK_PANIC);
+
+  assert_eq!(fixture.dropped(), 6, "two timers of the hook, two stashed messages and two failures go");
+  assert!(!fixture.executor.is_live(&actor), "the stop has gone on to its end");
+}
+
+#[test]
+fn a_pre_restart_that_unwinds_takes_what_it_was_lent_along() {
+  let fixture = Fixture::new();
+  let actor = fixture.keeper();
+  *fixture.hook_panics.lock().unwrap() = true;
+
+  assert_eq!(panic_of(|| restart(&fixture.executor, &actor)), HOOK_PANIC);
+
+  assert_eq!(fixture.dropped(), 6, "two timers of the hook, two stashed messages and two failures go");
+  assert!(!fixture.executor.is_terminated(), "the system stays open");
+}
+
+#[test]
+fn a_pre_start_that_unwinds_takes_its_timers_along() {
+  let fixture = Fixture::new();
+  *fixture.hook_panics.lock().unwrap() = true;
+
+  assert_eq!(panic_of(|| drop(fixture.executor.try_spawn_user(fixture.recipe(), Some("keeper")))), HOOK_PANIC);
+
+  assert_eq!(fixture.dropped(), 2, "the timers of the hook go");
+}
+
+/// A forced end drops the cells without a stop, and nobody is left to report to.
+#[test]
+fn a_forced_end_drops_each_value_by_itself() {
+  let fixture = Fixture::new();
+  let actor = fixture.keeper();
+  actor.tell(StartTimers, actor.no_sender());
+
+  fixture.executor.shared_arc().force_release();
+
+  assert_eq!(fixture.dropped(), 6, "two timers, two stashed messages and two failures go");
+  assert!(!fixture.executor.is_live(&actor), "the actor has ended");
+}

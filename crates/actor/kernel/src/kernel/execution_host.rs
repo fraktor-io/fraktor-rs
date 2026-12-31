@@ -25,6 +25,7 @@ use fraktor_actor_port::{execution_context_id, execution_host, PanicPayload};
 /// Runs `body`, and returns its payload instead when it unwinds.
 use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::vec::{self, Vec};
 use core::any::{self, Any};
 use core::mem;
 use core::time::Duration;
@@ -49,6 +50,52 @@ pub(crate) fn ignore_unwind(body: impl FnOnce()) {
     if let Err(drop_failure) = catch_unwind(|| drop(payload)) {
       mem::forget(drop_failure);
     }
+  }
+}
+
+/// Drops `values` one at a time. When the drop of one panics, the others are dropped before the
+/// panic goes on, so that none of them panics into its unwind.
+pub(crate) fn drop_each<T>(values: impl IntoIterator<Item = T>) {
+  drop_each_with(values, drop);
+}
+
+/// Gives `values` to `drop_one` one at a time. When it unwinds, the values behind that one are
+/// dropped before the panic goes on.
+pub(crate) fn drop_each_with<T>(values: impl IntoIterator<Item = T>, mut drop_one: impl FnMut(T)) {
+  let mut values = values.into_iter();
+  while let Some(value) = values.next() {
+    settle_unwind(|| drop_one(value), || drop_each_quietly(values.by_ref()));
+  }
+}
+
+/// Drops `values` one at a time, and keeps every panic inside.
+fn drop_each_quietly<T>(values: impl IntoIterator<Item = T>) {
+  values.into_iter().for_each(|value| ignore_unwind(|| drop(value)));
+}
+
+/// Values of the user that nobody has dropped yet. They may go while a panic unwinds, where a
+/// second one that leaves a drop ends the process. So the drop of the whole drops each value by
+/// itself, and keeps its panic inside. Whoever can report a panic takes the values out first.
+pub(crate) struct KeptValues<T>(Vec<T>);
+
+impl<T> KeptValues<T> {
+  pub(crate) fn new(values: Vec<T>) -> Self {
+    Self(values)
+  }
+}
+
+impl<T> IntoIterator for KeptValues<T> {
+  type Item = T;
+  type IntoIter = vec::IntoIter<T>;
+
+  fn into_iter(mut self) -> Self::IntoIter {
+    mem::take(&mut self.0).into_iter()
+  }
+}
+
+impl<T> Drop for KeptValues<T> {
+  fn drop(&mut self) {
+    drop_each_quietly(mem::take(&mut self.0));
   }
 }
 

@@ -38,11 +38,11 @@ use crate::kernel::{
   actor::BeforeInstallToken,
   actor::DeliveryToken,
   actor::{
-    timer::{TimerInterceptOutcome, TimerMsgHeader, TimerScheduler, TimerSchedulerImpl},
+    timer::{TimerInterceptOutcome, TimerMsgHeader, TimerSchedulerImpl},
     Actor, ActorContext, BehaviorStack, Props,
   },
   dispatch::SystemMessage,
-  execution_host,
+  execution_host::{self, KeptValues},
   executor::{FailedMessage, SharedTables},
   message::{Envelope, Message},
   sync::Arc,
@@ -63,13 +63,17 @@ mod tests;
 /// The five user-holding fields taken out of an [`ActorCell`] for termination
 /// drop (`behavior`, `stack`, `local.props`, `local.stash`, `failed_message`).
 pub(crate) type TerminationValues =
-  (Option<Box<dyn Actor>>, BehaviorStack, Props, Vec<(u64, Envelope)>, Option<FailedMessage>);
+  (Option<Box<dyn Actor>>, BehaviorStack, Props, KeptValues<(u64, Envelope)>, Option<FailedMessage>);
 
 /// A reply to send to `reply_to` after the actor it was registered on stops.
 pub(crate) struct DeferredReply {
   pub(crate) reply_to: ActorRef,
   pub(crate) message: Message,
 }
+
+/// What an incarnation leaves behind: the failures that it recorded for its
+/// children, and its stash.
+pub(crate) type EndedIncarnation = (KeptValues<(ActorRef, FailureCause)>, KeptValues<(u64, Envelope)>);
 
 /// The per-actor mutable state lent to [`ActorContext`] while a message or
 /// lifecycle hook runs.
@@ -104,13 +108,15 @@ impl CellLocalState {
     }
   }
 
-  pub(crate) fn record_child_failure(&mut self, child: ActorRef, cause: FailureCause) {
+  /// Records the failure `cause` of `child`, and returns the one that it replaces.
+  #[must_use = "the drop of a failure is code of the user"]
+  pub(crate) fn record_child_failure(&mut self, child: ActorRef, cause: FailureCause) -> Option<FailureCause> {
     let list = self.child_failures.get_or_insert_with(|| Box::new(Vec::new()));
-    if let Some(existing) = list.iter_mut().find(|(recorded, _)| recorded == &child) {
-      existing.1 = cause;
-    } else {
-      list.push((child, cause));
+    if let Some((_, existing)) = list.iter_mut().find(|(recorded, _)| recorded == &child) {
+      return Some(mem::replace(existing, cause));
     }
+    list.push((child, cause));
+    None
   }
 
   pub(crate) fn take_child_failure(&mut self, child: &ActorRef) -> Option<FailureCause> {
@@ -118,25 +124,42 @@ impl CellLocalState {
     list.iter().position(|(recorded, _)| recorded == child).map(|idx| list.swap_remove(idx).1)
   }
 
-  pub(crate) fn cancel_all_timers(&mut self) {
-    if let Some(timers) = self.timers.as_mut() {
-      timers.cancel_all();
-    }
+  /// Takes the recorded failures of the children out.
+  #[must_use = "the drop of a failure is code of the user"]
+  pub(crate) fn take_child_failures(&mut self) -> KeptValues<(ActorRef, FailureCause)> {
+    KeptValues::new(self.child_failures.take().map(|failures| *failures).unwrap_or_default())
+  }
+
+  /// Takes the stash out.
+  #[must_use = "the drop of a message is code of the user"]
+  pub(crate) fn take_stash(&mut self) -> KeptValues<(u64, Envelope)> {
+    KeptValues::new(mem::take(&mut self.stash))
   }
 
   /// Resets all per-incarnation state owned by the cell at lifecycle
   /// boundaries (`create_now`, `fault_create`, `finish_recreate`, `run_post_stop`).
   /// Add any new incarnation-scoped field cleanup here so every transition
   /// clears it consistently.
-  pub(crate) fn reset_incarnation(&mut self) {
-    if let Some(mut timers) = self.timers.take() {
-      timers.cancel_all();
-    }
-    self.child_failures = None;
+  ///
+  /// Every value may run code of the user as it is dropped, so the caller gets
+  /// them. It has cancelled the timers: a panic of one that is left stays
+  /// inside, and nobody hears of it.
+  #[must_use = "the drop of a value is code of the user"]
+  pub(crate) fn reset_incarnation(&mut self) -> EndedIncarnation {
+    self.timers = None;
+    (self.take_child_failures(), self.take_stash())
   }
 
   pub(crate) fn intercept_timer_msg(&mut self, header: &TimerMsgHeader) -> TimerInterceptOutcome {
     self.timers.as_mut().map_or(TimerInterceptOutcome::Removed, |timers| timers.intercept_timer_msg(header))
+  }
+}
+
+impl Drop for CellLocalState {
+  /// Drops what no transition has taken: a hook that unwinds takes the state
+  /// lent to it along, and a system that ends by force drops its cells.
+  fn drop(&mut self) {
+    drop(self.reset_incarnation());
   }
 }
 
@@ -456,8 +479,8 @@ impl ActorCell {
   }
 
   /// Takes every stashed envelope out of this cell.
-  pub(crate) fn take_stash(&mut self) -> Vec<(u64, Envelope)> {
-    mem::take(&mut self.local.stash)
+  pub(crate) fn take_stash(&mut self) -> KeptValues<(u64, Envelope)> {
+    self.local.take_stash()
   }
 
   /// Returns whether this cell has deferred stop-and-reply messages queued.
@@ -673,7 +696,7 @@ impl ActorCell {
 
   /// Runs `post_stop_with_context` with `self.local` borrowed in place, so an
   /// unwind on a catcherless host preserves `death_watch` and leaves no cloned
-  /// `Props` in a placeholder.
+  /// `Props` in a placeholder. The caller has cancelled the timers.
   pub(crate) fn run_post_stop_hook(
     &mut self,
     shared: &SharedTables,
@@ -683,7 +706,6 @@ impl ActorCell {
   ) -> (HookOutcome, BehaviorStack) {
     let current_message = self.failed_current_message();
     let Self { behavior, self_ref, local, .. } = self;
-    local.cancel_all_timers();
     let mut post_stop_stack = BehaviorStack::new();
     let outcome = {
       let mut context =
@@ -700,18 +722,18 @@ impl ActorCell {
 
   /// Takes all five user-holding fields out of the cell for termination drop
   /// (`behavior`, `stack`, `local.props`, `local.stash`, `failed_message`) and
-  /// resets per-incarnation timers. The caller has dropped the failures that
-  /// the actor recorded for its children, which the reset would drop outside of
-  /// a catcher.
+  /// resets the state of the incarnation. The timers and the failures that the
+  /// actor recorded for its children go here when the caller has left them, and
+  /// nobody hears of a panic of theirs.
   ///
   /// Idempotent on repeat calls: once cleared, subsequent calls return empty
   /// values without allocating or double-dropping.
   pub(crate) fn take_termination_values(&mut self) -> TerminationValues {
-    self.local.reset_incarnation();
+    let (child_failures, stash) = self.local.reset_incarnation();
+    drop(child_failures);
     let behavior = self.behavior.take();
     let stack = self.take_stack();
     let props = mem::replace(&mut self.local.props, Props::empty());
-    let stash = self.take_stash();
     let failed_message = self.failed_message.take();
     (behavior, stack, props, stash, failed_message)
   }
@@ -724,8 +746,7 @@ impl ActorCell {
   /// panicking destructor during unwind cleanup cannot skip clearing the
   /// remaining fields or prevent parent notification.
   pub(crate) fn clear_for_termination(&mut self) {
-    execution_host::ignore_unwind(|| drop(self.local.child_failures.take()));
-    drop(mem::take(&mut self.local.discarded));
+    execution_host::ignore_unwind(|| drop(mem::take(&mut self.local.discarded)));
     let (behavior, stack, props, stash, failed_message) = self.take_termination_values();
     execution_host::ignore_unwind(|| drop(behavior));
     execution_host::ignore_unwind(|| drop(stack));
@@ -822,6 +843,12 @@ impl ActorCell {
   pub(crate) fn release_failed_payload(&mut self) {
     let message = self.failed_message.as_mut().and_then(|failed| failed.message.take());
     drop(message);
+  }
+
+  /// Takes the record of the failed message out. Its drop may be the last one of the message.
+  #[must_use = "the drop of a message is code of the user"]
+  pub(crate) fn take_failed_message(&mut self) -> Option<FailedMessage> {
+    self.failed_message.take()
   }
 
   /// Records or clears the failed message as one record.
