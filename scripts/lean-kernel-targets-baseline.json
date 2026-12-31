@@ -1,0 +1,215 @@
+{
+  "exceptions": [
+    {
+      "target": "DispatcherResolution",
+      "sources": [
+        "crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_kind.rs"
+      ],
+      "issue": "#3844",
+      "reason": "MailboxKind holds an Arc<dyn MessageQueueFactory>; the target only links this caller of the domain decisions."
+    },
+    {
+      "target": "FraktorBits",
+      "sources": [
+        "crates/actor/kernel",
+        "crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Bits is a generic power-of-two utility of the frequency sketch, not a domain value."
+    },
+    {
+      "target": "FsmTransition",
+      "sources": [
+        "crates/actor/kernel/src/kernel/actor/fsm/make_transition.rs"
+      ],
+      "issue": "#3844",
+      "reason": "The transition holds boxed handlers and ActorContext; the target only links this caller of the domain decisions."
+    },
+    {
+      "target": "NotificationSequence",
+      "sources": [
+        "crates/actor/kernel/src/kernel/event/actor_event_bus.rs",
+        "crates/actor/kernel/src/kernel/event/actor_event_bus_mappings.rs"
+      ],
+      "issue": "#3844",
+      "reason": "The event bus holds ActorRef, locks and atomics; the target only links these callers of the domain value."
+    },
+    {
+      "target": "StreamDomain",
+      "sources": [
+        "crates/stream/kernel/src/kernel/attributes.rs",
+        "crates/stream/kernel/src/kernel/graph_ops/closed_graph.rs",
+        "crates/stream/kernel/src/kernel/graph_ops/junction/partition.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Attributes and Partition hold trait objects, and ClosedGraph holds Attributes; the target only links these callers of the domain decisions."
+    },
+    {
+      "target": "TimerFloor",
+      "sources": [
+        "crates/actor/kernel",
+        "crates/actor/kernel/src/kernel/executor/timer_floor.rs"
+      ],
+      "issue": "#3844",
+      "reason": "TimerFloor is a pair of atomics that threads share; the proved functions are its private conversions."
+    },
+    {
+      "target": "TokenBucket",
+      "sources": [
+        "crates/actor/kernel",
+        "crates/actor/kernel/src/kernel/timing/token_bucket.rs",
+        "crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_error.rs"
+      ],
+      "issue": "#3844",
+      "reason": "TokenBucket reads the Clock port; #3844 leaves it out of scope."
+    },
+    {
+      "target": "TypedDelivery",
+      "sources": [
+        "crates/actor-typed/kernel/src/delivery/consumer.rs",
+        "crates/actor-typed/kernel/src/delivery/producer.rs"
+      ],
+      "issue": "#3844",
+      "reason": "The delivery controllers hold ActorRef and ActorContext; the target only links these callers of the domain decisions."
+    },
+    {
+      "target": "TypedReceptionist",
+      "sources": [
+        "crates/actor-typed/kernel/src/receptionist/listing.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Listing holds service instances with an ActorRef; the target only links this caller of the domain values."
+    }
+  ],
+  "migration_debt": [
+    {
+      "target": "ActorSystemName",
+      "sources": [
+        "crates/actor/kernel",
+        "crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave 1: the check of the actor system name is pure."
+    },
+    {
+      "target": "AskStart",
+      "sources": [
+        "crates/actor/kernel",
+        "crates/actor/kernel/src/kernel/pattern/ask_start.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave 3: the start decision of an ask is pure."
+    },
+    {
+      "target": "ChildSelection",
+      "sources": [
+        "crates/actor/kernel",
+        "crates/actor/kernel/src/kernel/actor/actor_ref/actor_uid.rs",
+        "crates/actor/kernel/src/kernel/actor/actor_ref/parent_cell.rs",
+        "crates/actor/kernel/src/kernel/actor/actor_ref/single_child.rs",
+        "crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave 3: the selection of a child by uid is pure."
+    },
+    {
+      "target": "DispatcherResolution",
+      "sources": [
+        "crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_semantics.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave 2: MailboxSemantics is a pure value."
+    },
+    {
+      "target": "DnsTtl",
+      "sources": [
+        "crates/actor/kernel",
+        "crates/actor/kernel/src/kernel/io/dns/settings/cache_policy.rs",
+        "crates/actor/kernel/src/kernel/io/dns/settings/non_positive_ttl_error.rs",
+        "crates/actor/kernel/src/kernel/io/dns/settings/ttl.rs",
+        "crates/actor/kernel/src/kernel/io/dns/settings/ttl_setting.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave 3: the TTL values and the cache policy are pure."
+    },
+    {
+      "target": "RemoteDomain",
+      "sources": [
+        "crates/remote/kernel/src/kernel/handshake/handshake_transport_settings.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave 7: HandshakeTransportSettings is a pure value."
+    },
+    {
+      "target": "RoundUp",
+      "sources": [
+        "crates/actor/kernel",
+        "crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave not assigned yet: the rounding to scheduler ticks is pure."
+    },
+    {
+      "target": "RoundUpModel",
+      "sources": [
+        "crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave not assigned yet: the rounding to scheduler ticks is pure."
+    },
+    {
+      "target": "StreamDomain",
+      "sources": [
+        "crates/stream/kernel/src/kernel/graph_ops/stage_node.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave not assigned yet: StageNode is a pure value."
+    },
+    {
+      "target": "TypedDelivery",
+      "sources": [
+        "crates/actor-typed/kernel/src/delivery/durable_producer_queue/state.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave not assigned yet: the durable queue State is pure, but its chunks hold ByteString, whose place is open."
+    },
+    {
+      "target": "TypedInterceptor",
+      "sources": [
+        "crates/actor-typed/kernel",
+        "crates/actor-typed/kernel/src/internal/behavior/interceptor_decision.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave 3t: InterceptorDecision is a pure decision."
+    },
+    {
+      "target": "TypedLogLevel",
+      "sources": [
+        "crates/actor-typed/kernel",
+        "crates/actor-typed/kernel/src/logging/log_level.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave not assigned yet: the typed LogLevel is a pure value."
+    },
+    {
+      "target": "TypedProps",
+      "sources": [
+        "crates/actor-typed/kernel",
+        "crates/actor-typed/kernel/src/props/props_entry_kind.rs",
+        "crates/actor-typed/kernel/src/props/props_lookup.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave 3t: PropsEntryKind and PropsLookup are pure."
+    },
+    {
+      "target": "TypedSupervise",
+      "sources": [
+        "crates/actor-typed/kernel",
+        "crates/actor-typed/kernel/src/internal/supervision/child_failure_decision.rs",
+        "crates/actor-typed/kernel/src/internal/supervision/supervisor_decision.rs"
+      ],
+      "issue": "#3844",
+      "reason": "Wave 3t: ChildFailureDecision and SupervisorDecision are pure decisions."
+    }
+  ]
+}
