@@ -18,18 +18,54 @@
 
 use alloc::sync::Arc;
 
-use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
+use fraktor_actor_kernel::kernel::{actor::scheduler::Cancellable, drop_one_by_one::DropOneByOne};
 
 use crate::timer::TimerKey;
 
-/// An active timer: its key, message, whether it repeats, its generation and
-/// the reservation that sends it.
+/// A timer: its key, message, whether it repeats, its generation and the
+/// reservation that sends it.
+///
+/// The key, the message and the reservation are values of the user. Each keeps
+/// the panic of its own drop inside ([`DropOneByOne`]).
 ///
 /// Mirrors `TimerSchedulerImpl.Timer`.
 pub(crate) struct ActorTimer<T> {
-  pub(crate) key: TimerKey,
-  pub(crate) msg: T,
+  key: DropOneByOne<Option<TimerKey>>,
+  msg: DropOneByOne<Option<T>>,
+  task: DropOneByOne<Option<Arc<dyn Cancellable>>>,
   pub(crate) repeat: bool,
   pub(crate) generation: u64,
-  pub(crate) task: Arc<dyn Cancellable>,
+}
+
+impl<T> ActorTimer<T> {
+  /// Returns a timer that has not started.
+  pub(crate) fn new(key: TimerKey, msg: T, repeat: bool) -> Self {
+    Self { key: DropOneByOne(Some(key)), msg: DropOneByOne(Some(msg)), task: DropOneByOne(None), repeat, generation: 0 }
+  }
+
+  pub(crate) fn key(&self) -> &TimerKey {
+    self.key.as_ref().expect("a timer keeps its key")
+  }
+
+  pub(crate) fn msg(&self) -> &T {
+    self.msg.as_ref().expect("a timer keeps its message")
+  }
+
+  /// Ends the timer, and returns its message.
+  pub(crate) fn into_msg(mut self) -> T {
+    self.msg.take().expect("a timer keeps its message")
+  }
+
+  /// Gives the timer the reservation that sends it.
+  pub(crate) fn started(mut self, task: Arc<dyn Cancellable>) -> Self {
+    self.task.0 = Some(task);
+    self
+  }
+
+  /// Cancels the reservation.
+  pub(crate) fn cancel(&self) {
+    if let Some(task) = self.task.as_ref() {
+      task.cancel();
+    }
+  }
 }

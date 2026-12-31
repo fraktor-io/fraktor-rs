@@ -19,11 +19,15 @@
 use alloc::boxed::Box;
 use core::cell::OnceCell;
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef as ClassicActorRef,
-  supervision::{ActorKind, Directive, FailureCause, SupervisionContext, SupervisorStrategy},
-  ActorContext as ClassicActorContext,
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef,
+    supervision::{ActorKind, Directive, FailureCause, SupervisionContext, SupervisorStrategy},
+    ActorContext as ClassicActorContext,
+  },
+  drop_one_by_one::DropOneByOne,
 };
+use fraktor_actor_port::execution_host;
 use fraktor_actor_typed_domain::supervision::ChildFailureDecision;
 
 use crate::internal::{
@@ -114,7 +118,10 @@ impl<T: 'static> Drop for ActorAdapterState<T> {
   fn drop(&mut self) {
     if let Some(cold) = self.cold.get_mut() {
       if let Some(timers) = cold.timers.take() {
-        timers.cancel_every_timer();
+        // The failure of a start may unwind here, and nobody is left to hear of a task that panics.
+        if let Err(refused) = execution_host().catch(&mut || timers.cancel_every_timer()) {
+          drop(DropOneByOne(Some(refused)));
+        }
       }
     }
   }

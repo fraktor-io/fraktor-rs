@@ -164,8 +164,11 @@ impl<T: Send + 'static> StashedInput<T> {
       | Self::Bypassed(message) => match message.downcast::<TypeMismatchMessage>() {
         | Ok(mismatch) => with_classic(ctx, |classic| {
           let dead_letters = classic.dead_letters();
-          let letter = DeadLetter::from_message(mismatch.into_message(), dead_letters.clone(), classic.self_ref());
+          let message = mismatch.into_message();
+          let letter = DeadLetter::from_message(message.clone(), dead_letters.clone(), classic.self_ref());
           dead_letters.tell(letter, dead_letters.no_sender());
+          // As for the other inputs, a drop that panics must not keep the rest from the dead letters.
+          classic.discard(message);
         }),
         | Err(message) => erased(ctx).send_to_dead_letters(message),
       },

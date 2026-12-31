@@ -31,5 +31,7 @@ pub(crate) trait ActorTimersHandle<T: 'static>: Send + Sync {
   fn intercept(&self, log: &dyn ActorLogger, msg: &TimerMsg) -> Option<T>;
 
   /// Cancels every active timer.
+  ///
+  /// A task whose `cancel()` panics stops here, and the timers stay.
   fn cancel_every_timer(&self);
 }

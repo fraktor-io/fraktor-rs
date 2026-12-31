@@ -56,7 +56,7 @@ impl<T> TimerMap<T> {
   /// Returns this map with `timer` under its key, in the place of the timer that
   /// the key names here.
   pub(crate) fn updated(&self, timer: ActorTimer<T>) -> Self {
-    let position = self.position(&timer.key);
+    let position = self.position(timer.key());
     let mut timers = self.timers.0.clone();
     match position {
       | Some(index) => timers[index] = Arc::new(timer),
@@ -86,6 +86,6 @@ impl<T> TimerMap<T> {
   }
 
   fn position(&self, key: &TimerKey) -> Option<usize> {
-    self.timers.iter().position(|timer| *key == timer.key)
+    self.timers.iter().position(|timer| key == timer.key())
   }
 }

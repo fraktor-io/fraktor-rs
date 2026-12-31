@@ -82,7 +82,7 @@ impl Notes {
     body(&mut self.0.lock().expect("no panic holds the journal"))
   }
 
-  fn dropped(&self, holder: Holder) -> usize {
+  pub(super) fn dropped(&self, holder: Holder) -> usize {
     self.with(|journal| journal.dropped.get(&holder).copied().unwrap_or_default())
   }
 

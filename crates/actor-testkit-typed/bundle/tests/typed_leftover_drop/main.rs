@@ -27,12 +27,14 @@
 mod owners;
 mod replay;
 mod replay_trail;
+mod set_aside;
 mod stage;
 
 use std::env;
 use std::process::Command;
 
 use owners::{backing_off, hasty_user_of_a_group, restarting};
+use set_aside::{asking_an_effector, end_a_guardian_with_early_messages};
 use stage::{Holder, Notes, Order, Stage};
 
 const IN_CHILD: &str = "FRAKTOR_TYPED_LEFTOVER_DROP_CHILD";
@@ -144,5 +146,28 @@ fn messages_of_a_buffer_that_is_cleared() {
     assert!(!stage.parent_is_told(), "the actor goes on");
     stage.order(Order::End);
     assert_ended(&stage, &[Holder::Stash]);
+  });
+}
+
+#[test]
+fn unstashes_that_no_effector_takes() {
+  in_a_child_process("unstashes_that_no_effector_takes", || {
+    let notes = Notes::default();
+    let of_target = notes.clone();
+    let stage = Stage::with_target(notes, move || asking_an_effector(&of_target));
+    stage.order(Order::Hold(Holder::Stash));
+    stage.order(Order::End);
+    assert_ended(&stage, &[Holder::Stash]);
+    assert_eq!(stage.errors(), 0, "no drop is an `Error`");
+  });
+}
+
+/// The guardian fails at the first message that it held back for the start of its system.
+#[test]
+fn early_messages_of_a_guardian_that_fails() {
+  in_a_child_process("early_messages_of_a_guardian_that_fails", || {
+    let notes = Notes::default();
+    end_a_guardian_with_early_messages(&notes);
+    assert_eq!(notes.dropped(Holder::Stash), 2, "every message goes once");
   });
 }
