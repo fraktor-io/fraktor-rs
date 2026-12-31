@@ -247,6 +247,7 @@ if selected hygiene; then
   queue_task "hygiene" "scripts/check_typed_actor_context_tests.py" uv run python3 scripts/check_typed_actor_context_tests.py
   queue_task "hygiene" "scripts/check_direct_spin_mutex.py" uv run python3 scripts/check_direct_spin_mutex.py
   queue_task "hygiene" "scripts/check_domain_lean_coverage.py" uv run python3 scripts/check_domain_lean_coverage.py
+  queue_task "hygiene" "scripts/check_lean_kernel_targets.py" uv run python3 scripts/check_lean_kernel_targets.py
   queue_task "hygiene" "scripts/check_lean_omega.py" uv run python3 scripts/check_lean_omega.py
   queue_task "hygiene" "scripts/check_lean_axioms_isolation.py" uv run python3 scripts/check_lean_axioms_isolation.py
 fi
