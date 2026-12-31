@@ -25,15 +25,14 @@
 
 extern crate fraktor_actor;
 
-use std::{collections::BTreeSet, error::Error, fmt, iter, sync::Arc};
+use std::{error::Error, fmt, iter, sync::Arc};
 
-use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  operators::{expand::ExpandStage, FlowStage, MapStage},
-  supervision::SupervisionDecider,
+  attributes::Attributes, operators::expand::ExpandStage, supervision::SupervisionDecider,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
+
+use super::flow_expand_spec::run_at_a_variable_rate;
 
 #[derive(Debug)]
 struct Boom;
@@ -121,13 +120,10 @@ fn do_not_drop_the_last_element() {
   probe.expect_complete();
 }
 
+/// `FlowExtrapolateSpec.scala:120-129`, with the turns of the same test in `FlowExpandSpec`.
 #[test]
 fn work_on_a_variable_rate_chain() {
-  let operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>> =
-    vec![Arc::new(MapStage::new(|i: i32| i)), Arc::new(ExpandStage::extrapolate(|i: &i32| repeat_last(*i), None))];
-  let mut probe = LinearStreamProbe::<i32, i32>::from_elements((1..=100).collect(), operators);
-  let seen: BTreeSet<i32> = probe.run_to_seq().expect("completes").into_iter().collect();
-  assert_eq!(seen, (1..=100).collect());
+  run_at_a_variable_rate(ExpandStage::extrapolate(|i: &i32| repeat_last(*i), None));
 }
 
 #[test]
