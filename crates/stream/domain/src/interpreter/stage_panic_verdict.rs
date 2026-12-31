@@ -19,8 +19,8 @@
 /// How the interpreter answers a panic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StagePanicVerdict {
-  /// No stage ran, so the panic is a defect of the interpreter and goes on to its caller
-  /// (`GraphInterpreter.scala:455`).
+  /// No code of a stage ran, so the panic goes on to the caller of the interpreter
+  /// (`GraphInterpreter.scala:455,509-515`).
   ReThrow,
   /// The stage fails without a log (`GraphInterpreter.scala:597-604`, `Ops.scala:73-81`).
   FailSilently,

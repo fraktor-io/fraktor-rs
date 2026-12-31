@@ -703,10 +703,9 @@ impl GraphInterpreter {
   /// `GraphInterpreter.scala:454-485`). A silent one is the `failStage` of the operator itself
   /// (`Ops.scala:73-81`), so what other stages chased goes on in the same event (`:540-569`).
   fn recover_from_panic(&mut self, payload: PanicPayload) {
-    let port_event_runs = mem::take(&mut self.port_event_runs);
-    let active = self.active_stage.filter(|_| port_event_runs);
-    let verdict = self.panic_verdict(StagePanicMoment::PortEvent, active);
-    let Some(stage_id) = active.filter(|_| verdict != StagePanicVerdict::ReThrow) else {
+    let stage_code_runs = mem::take(&mut self.port_event_runs);
+    let verdict = self.panic_verdict(StagePanicMoment::PortEvent, self.active_stage, stage_code_runs);
+    let Some(stage_id) = self.active_stage.filter(|_| verdict != StagePanicVerdict::ReThrow) else {
       execution_host().resume(payload);
     };
     let error = StreamError::from_panic_payload(payload);
@@ -719,8 +718,13 @@ impl GraphInterpreter {
     self.after_stage_has_run(stage_id);
   }
 
-  const fn panic_verdict(&self, moment: StagePanicMoment, stage: Option<usize>) -> StagePanicVerdict {
-    StagePanicDecision::classify(moment, stage.is_some(), self.active_silent_stop).verdict()
+  const fn panic_verdict(
+    &self,
+    moment: StagePanicMoment,
+    stage: Option<usize>,
+    stage_code_runs: bool,
+  ) -> StagePanicVerdict {
+    StagePanicDecision::classify(moment, stage.is_some(), stage_code_runs, self.active_silent_stop).verdict()
   }
 
   /// Runs the chased pushes, then the chased pulls. A push that a pull chases goes to the queue
@@ -988,7 +992,7 @@ impl GraphInterpreter {
   /// Logs a failure outside the port events: always one of `preStart` and `postStop`, and never one
   /// of an async callback (`GraphInterpreter.scala:369,597-604,866`).
   fn log_failure(&self, moment: StagePanicMoment, stage_id: usize, error: &StreamError) {
-    if self.panic_verdict(moment, Some(stage_id)) == StagePanicVerdict::LogAndFail {
+    if self.panic_verdict(moment, Some(stage_id), true) == StagePanicVerdict::LogAndFail {
       let moment = if moment == StagePanicMoment::PreStart { StageMoment::Starting } else { StageMoment::Stopping };
       self.error_log.report(moment, &self.stages[stage_id].log_name(), LogLevel::Error, error);
     }

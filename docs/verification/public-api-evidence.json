@@ -8411,6 +8411,8 @@
   "stream-stage-panic-decision": {
     "lean": [
       "tools/lean/product/StreamDomain/StagePanic.lean#panic_without_a_stage_is_rethrown",
+      "tools/lean/product/StreamDomain/StagePanic.lean#panic_outside_the_code_of_a_stage_is_rethrown",
+      "tools/lean/product/StreamDomain/StagePanic.lean#panic_is_blamed_on_a_stage_iff_its_code_runs",
       "tools/lean/product/StreamDomain/StagePanic.lean#panic_in_pre_start_or_post_stop_is_logged",
       "tools/lean/product/StreamDomain/StagePanic.lean#panic_in_async_callback_is_silent",
       "tools/lean/product/StreamDomain/StagePanic.lean#panic_in_port_event_is_silent_iff_allowed",

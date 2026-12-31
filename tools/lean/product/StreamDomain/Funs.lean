@@ -2262,53 +2262,60 @@ def interpreter.event_budget.EventBudget.consume_one
   else ok none
 
 /-- [fraktor_stream_domain::interpreter::stage_panic_decision::{fraktor_stream_domain::interpreter::stage_panic_decision::StagePanicDecision}::classify]:
-    Source: 'crates/stream/domain/src/interpreter/stage_panic_decision.rs', lines 34:2-51:3
+    Source: 'crates/stream/domain/src/interpreter/stage_panic_decision.rs', lines 39:2-61:3
     Visibility: public -/
 def interpreter.stage_panic_decision.StagePanicDecision.classify
   (moment : interpreter.stage_panic_moment.StagePanicMoment)
-  (active_stage_present : Bool) (silent_stop_allowed : Bool) :
+  (active_stage_present : Bool) (stage_code_runs : Bool)
+  (silent_stop_allowed : Bool) :
   Result interpreter.stage_panic_decision.StagePanicDecision
   := do
   if active_stage_present
   then
-    match moment with
-    | interpreter.stage_panic_moment.StagePanicMoment.PreStart =>
-      ok
-        {
-          verdict :=
-            interpreter.stage_panic_verdict.StagePanicVerdict.LogAndFail
-        }
-    | interpreter.stage_panic_moment.StagePanicMoment.PortEvent =>
-      if silent_stop_allowed
-      then
-        ok
-          {
-            verdict :=
-              interpreter.stage_panic_verdict.StagePanicVerdict.FailSilently
-          }
-      else
+    if stage_code_runs
+    then
+      match moment with
+      | interpreter.stage_panic_moment.StagePanicMoment.PreStart =>
         ok
           {
             verdict :=
               interpreter.stage_panic_verdict.StagePanicVerdict.LogAndFail
           }
-    | interpreter.stage_panic_moment.StagePanicMoment.AsyncCallback =>
+      | interpreter.stage_panic_moment.StagePanicMoment.PortEvent =>
+        if silent_stop_allowed
+        then
+          ok
+            {
+              verdict :=
+                interpreter.stage_panic_verdict.StagePanicVerdict.FailSilently
+            }
+        else
+          ok
+            {
+              verdict :=
+                interpreter.stage_panic_verdict.StagePanicVerdict.LogAndFail
+            }
+      | interpreter.stage_panic_moment.StagePanicMoment.AsyncCallback =>
+        ok
+          {
+            verdict :=
+              interpreter.stage_panic_verdict.StagePanicVerdict.FailSilently
+          }
+      | interpreter.stage_panic_moment.StagePanicMoment.PostStop =>
+        ok
+          {
+            verdict :=
+              interpreter.stage_panic_verdict.StagePanicVerdict.LogAndFail
+          }
+    else
       ok
-        {
-          verdict :=
-            interpreter.stage_panic_verdict.StagePanicVerdict.FailSilently
-        }
-    | interpreter.stage_panic_moment.StagePanicMoment.PostStop =>
-      ok
-        {
-          verdict :=
-            interpreter.stage_panic_verdict.StagePanicVerdict.LogAndFail
+        { verdict := interpreter.stage_panic_verdict.StagePanicVerdict.ReThrow
         }
   else
     ok { verdict := interpreter.stage_panic_verdict.StagePanicVerdict.ReThrow }
 
 /-- [fraktor_stream_domain::interpreter::stage_panic_decision::{fraktor_stream_domain::interpreter::stage_panic_decision::StagePanicDecision}::verdict]:
-    Source: 'crates/stream/domain/src/interpreter/stage_panic_decision.rs', lines 55:2-57:3
+    Source: 'crates/stream/domain/src/interpreter/stage_panic_decision.rs', lines 65:2-67:3
     Visibility: public -/
 def interpreter.stage_panic_decision.StagePanicDecision.impl.verdict
   (self : interpreter.stage_panic_decision.StagePanicDecision) :

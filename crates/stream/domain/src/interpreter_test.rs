@@ -101,18 +101,29 @@ fn only_elements_of_one_to_64_bytes_reuse_a_cell() {
 #[test]
 fn a_panic_is_classified_by_its_moment_and_the_running_stage() {
   use StagePanicMoment::{AsyncCallback, PortEvent, PostStop, PreStart};
-  use StagePanicVerdict::{FailSilently, LogAndFail, ReThrow};
-  let verdict = |moment, active, silent| StagePanicDecision::classify(moment, active, silent).verdict();
+  use StagePanicVerdict::{FailSilently, LogAndFail};
+  let verdict = |moment, silent| StagePanicDecision::classify(moment, true, true, silent).verdict();
   for silent in [false, true] {
-    for moment in [PreStart, PortEvent, AsyncCallback, PostStop] {
-      assert_eq!(verdict(moment, false, silent), ReThrow, "{moment:?}");
-    }
-    assert_eq!(verdict(PreStart, true, silent), LogAndFail);
-    assert_eq!(verdict(PostStop, true, silent), LogAndFail);
-    assert_eq!(verdict(AsyncCallback, true, silent), FailSilently);
+    assert_eq!(verdict(PreStart, silent), LogAndFail);
+    assert_eq!(verdict(PostStop, silent), LogAndFail);
+    assert_eq!(verdict(AsyncCallback, silent), FailSilently);
   }
-  assert_eq!(verdict(PortEvent, true, true), FailSilently);
-  assert_eq!(verdict(PortEvent, true, false), LogAndFail);
+  assert_eq!(verdict(PortEvent, true), FailSilently);
+  assert_eq!(verdict(PortEvent, false), LogAndFail);
+}
+
+#[test]
+fn a_panic_goes_on_unless_the_code_of_a_named_stage_runs() {
+  use StagePanicMoment::{AsyncCallback, PortEvent, PostStop, PreStart};
+  for moment in [PreStart, PortEvent, AsyncCallback, PostStop] {
+    for (named, runs) in [(false, false), (false, true), (true, false), (true, true)] {
+      for silent in [false, true] {
+        let verdict = StagePanicDecision::classify(moment, named, runs, silent).verdict();
+        let goes_on = verdict == StagePanicVerdict::ReThrow;
+        assert_eq!(goes_on, !(named && runs), "{moment:?}, named: {named}, runs: {runs}, silent: {silent}");
+      }
+    }
+  }
 }
 
 #[test]
