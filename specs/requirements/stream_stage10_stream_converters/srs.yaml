@@ -27,7 +27,7 @@ requirements:
 - id: SRS-SSC-003
   parent: SRS-SSC-000
   title: fromInputStream と fromOutputStream の資源
-  description: 資源のストリームを1回だけ閉じ、先に失敗した IOResult を後から上書きしないこと。
+  description: 資源のストリームを、最後の flush が失敗した fromOutputStream を除いて1回だけ閉じ、先に決まった IOResult を後から上書きしないこと。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:40-142

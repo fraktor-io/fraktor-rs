@@ -53,7 +53,6 @@ mod flow_section_spec;
 mod framing_spec;
 mod graph_mat_value_spec;
 mod gzip_spec;
-mod input_stream_public_mbt_test;
 mod input_stream_read_timeout_test;
 mod input_stream_sink_spec;
 mod input_stream_source_spec;

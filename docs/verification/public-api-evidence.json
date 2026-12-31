@@ -7026,22 +7026,22 @@
       "tools/lean/product/StreamDomain/Proofs.lean#read_request_valid_iff"
     ],
     "mbt": [
-      "stream-io-stream-converters-input",
-      "stream-io-stream-converters-public-input"
+      "stream-input-stream-sink",
+      "stream-input-stream"
     ],
     "quint": [
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#sinkOnPush",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#readerTakeChunk",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#readerFinishChunk",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#stageOnAck",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#readerClose",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#sinkAbruptStop",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#queueWithinCapacity",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#ackOnlyAfterChunkConsumed",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#blockingTimeoutAfterCopy",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#stoppedStageWakesReader"
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#theEndHasASlot",
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#asksOnlyWithRoom",
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#asksWhenAChunkIsRead",
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#tellsOnlyOfFinishedChunks",
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#everyByteArrivesInOrder",
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#onlyAFailureLosesBytes",
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#theEndComesBehindTheData",
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#shortReadMeetsNoFailure",
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#timesOutOnlyWithoutNews",
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#closeCancels"
     ],
-    "scope": "asInputStream \u306e\u6bb5\u306f\u5f85\u3061\u884c\u5217\u306b\u7a7a\u304d\u304c 2 \u3064\u4ee5\u4e0a\u3042\u308b\u3068\u304d\u3060\u3051 pull \u3057\u3001\u8aad\u307f\u624b\u306f\u8aad\u307f\u5207\u3063\u305f\u30c1\u30e3\u30f3\u30af\u3060\u3051\u3092\u77e5\u3089\u305b\u3001close \u306f\u9014\u4e2d\u306e\u30c1\u30e3\u30f3\u30af\u3092\u77e5\u3089\u305b\u305a\u306b\u6368\u3066\u3066\u6bb5\u3092\u5b8c\u4e86\u3055\u305b\u3001\u6b62\u307e\u3063\u305f\u6bb5\u306f\u8aad\u307f\u624b\u3092\u5931\u6557\u3067\u8d77\u3053\u3059\u3002"
+    "scope": "asInputStream asks for a chunk only while two slots are free, and again when the reader has read a chunk to its end. A read takes the bytes that have arrived in order and waits only when there are none, a completion, a failure and an abrupt stop reach the reader behind the data and wake it, a read that meets the failure in its middle fails, and close cancels the upstream."
   },
   "stream-converter-output-source": {
     "mbt": [
@@ -7079,8 +7079,8 @@
       "tools/lean/product/StreamDomain/Proofs.lean#sink_pull_gate_no_double_pull"
     ],
     "quint": [
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#queueWithinCapacity",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#atMostOnePullOutstanding"
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#theEndHasASlot",
+      "crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt#asksOnlyWithRoom"
     ],
     "scope": "\u7d42\u7aef\u5370\u7528\u306e\u7a7a\u304d\u3092\u78ba\u4fdd\u3057\u3001pull \u304c\u672a\u5b8c\u4e86\u306e\u9593\u306f\u6b21\u3092\u8981\u6c42\u3057\u306a\u3044\u3002"
   },
@@ -7091,30 +7091,38 @@
     "scope": "\u8aad\u307f\u53d6\u308a\u7bc4\u56f2\u304c\u7a7a\u3067\u306a\u3044\u914d\u5217\u306e\u4e2d\u306b\u5165\u308a\u3001\u30aa\u30d5\u30bb\u30c3\u30c8\u3068\u9577\u3055\u304c\u975e\u8ca0\u306e\u5834\u5408\u306b\u53d7\u3051\u4ed8\u3051\u308b\u3002"
   },
   "stream-converter-sink": {
-    "quint": [
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#ossFails",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#ossPostStop",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#resourceStreamsClosedOnce",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#firstIoResultWins"
+    "mbt": [
+      "stream-output-stream-sink"
     ],
-    "scope": "\u51fa\u529b\u30b9\u30c8\u30ea\u30fc\u30e0\u306e\u5931\u6557\u30fb\u505c\u6b62\u3067\u4e00\u5ea6\u3060\u3051\u9589\u3058\u3001\u5148\u306b\u78ba\u5b9a\u3057\u305f I/O \u7d50\u679c\u3092\u4fdd\u3064\u3002"
+    "quint": [
+      "crates/stream/kernel/specs/interface/output_stream_sink_contract.qnt#closedOnce",
+      "crates/stream/kernel/specs/interface/output_stream_sink_contract.qnt#endsWithAnOutcome",
+      "crates/stream/kernel/specs/interface/output_stream_sink_contract.qnt#countsTheBytes",
+      "crates/stream/kernel/specs/interface/output_stream_sink_contract.qnt#failedUpstreamIsTheOutcome",
+      "crates/stream/kernel/specs/interface/output_stream_sink_contract.qnt#succeedsOnlyWithoutAFault",
+      "crates/stream/kernel/specs/interface/output_stream_sink_contract.qnt#flushesBehindEveryWrite",
+      "crates/stream/kernel/specs/interface/output_stream_sink_contract.qnt#asksWhileItRuns"
+    ],
+    "scope": "fromOutputStream writes every chunk in one call, flushes behind each write if asked to, and flushes and closes the stream once at its end. A flush that fails skips the close. The first outcome, with the number of bytes that were written, is the IOResult."
   },
   "stream-converter-source": {
-    "quint": [
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#issReadEnd",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#issReadFails",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#issCancel",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#resourceStreamsClosedOnce",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#firstIoResultWins"
+    "mbt": [
+      "stream-input-stream-source"
     ],
-    "scope": "\u5165\u529b\u30b9\u30c8\u30ea\u30fc\u30e0\u306e EOF\u30fb\u5931\u6557\u30fb\u30ad\u30e3\u30f3\u30bb\u30eb\u3067\u4e00\u5ea6\u3060\u3051\u30ea\u30bd\u30fc\u30b9\u3092\u9589\u3058\u3001\u5148\u306b\u78ba\u5b9a\u3057\u305f I/O \u7d50\u679c\u3092\u4fdd\u3064\u3002"
+    "quint": [
+      "crates/stream/kernel/specs/interface/input_stream_source_contract.qnt#closedOnce",
+      "crates/stream/kernel/specs/interface/input_stream_source_contract.qnt#endsWithAnOutcome",
+      "crates/stream/kernel/specs/interface/input_stream_source_contract.qnt#countsTheBytes",
+      "crates/stream/kernel/specs/interface/input_stream_source_contract.qnt#succeedsOnlyWithAClose"
+    ],
+    "scope": "fromInputStream reads once for each demand and closes the stream once, at its end, after a failed read, on a cancellation and on an abrupt stop. The first outcome, with the number of bytes that were read, is the IOResult, and a close that fails comes before the outcome that led to it."
   },
   "stream-converter-stop": {
     "mbt": [
-      "stream-io-stream-converters",
+      "stream-output-stream-sink",
       "stream-std-blocking-byte-sink"
     ],
-    "scope": "The output stage flushes its writer before closing it on stop. The replay checks close counts and preserves the earlier upstream failure with a successful flush. The standard sink replay also checks explicit flush, failure and retry before close."
+    "scope": "The output stage flushes its writer before closing it on stop, and skips the close when that flush fails. The replay counts the flushes and the closes and keeps the earlier upstream failure. The standard sink replay also checks explicit flush, failure and retry before close."
   },
   "stream-delimiter-limit": {
     "lean": [
@@ -8287,7 +8295,7 @@
   "stream-source-materialization": {
     "mbt": [
       "stream-io-file",
-      "stream-io-stream-converters",
+      "stream-input-stream-source",
       "stream-source-stage-attributes"
     ],
     "scope": "File and input stream replays check the materialized I/O result on reads, failure and cancellation. ActorRefSource checks cancellation strategy precedence (stage, graph, default), the graph-to-stage name suffix on the materialized actor and its downstream output."

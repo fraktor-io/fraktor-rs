@@ -171,6 +171,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "hub_contract",
       "--test",
+      "input_stream_mbt",
+      "--test",
       "output_stream_mbt",
       "--test",
       "stream_supervisor_hierarchy_mt_mbt",

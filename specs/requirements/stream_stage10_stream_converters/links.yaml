@@ -3,8 +3,12 @@ domain: stream_stage10_stream_converters
 domain_code: SSC
 quint:
   specs:
-  - spec: crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt
-    model_internal: [init, initDropped, step, idle]
+  - spec: crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt
+    model_internal: [init, step]
+  - spec: crates/stream/kernel/specs/interface/input_stream_source_contract.qnt
+    model_internal: [init, step]
+  - spec: crates/stream/kernel/specs/interface/output_stream_sink_contract.qnt
+    model_internal: [init, step]
   - spec: crates/stream/kernel/specs/interface/output_stream_source_contract.qnt
     model_internal: [init, step]
   - spec: crates/stream/bundle/specs/interface/output_stream_contract.qnt
@@ -21,33 +25,42 @@ ledger:
 scenarios:
   SCN-SSC-001:
     quint_runs:
-    - io_stream_converters_contract::inputStreamReadsChunksTest
-    - io_stream_converters_contract::inputStreamBackpressureTest
-    - io_stream_converters_contract::inputStreamFailurePropagatesTest
-    - io_stream_converters_contract::inputStreamCapacityAfterInitTest
-    - io_stream_converters_contract::inputStreamAckWithoutCapacityTest
+    - input_stream_sink_contract::readsAcrossChunksTest
+    - input_stream_sink_contract::chunkIsAskedForWhenTheLastIsReadTest
+    - input_stream_sink_contract::oneReadOfSeveralChunksAsksOnceTest
+    - input_stream_sink_contract::newsWithoutRoomAsksForNothingTest
+    - input_stream_sink_contract::blockedReadGetsTheNextChunkTest
+    - input_stream_sink_contract::emptyChunkWakesNobodyTest
+    - input_stream_sink_contract::completionComesBehindTheDataTest
+    - input_stream_sink_contract::failureComesBehindTheDataTest
+    - input_stream_sink_contract::failureTakesThePlaceOfTheBytesTest
+    - input_stream_sink_contract::failureWakesTheReaderTest
+    - input_stream_sink_contract::wrongAndEmptyReadsTakeNothingTest
     quint_invariants:
-    - io_stream_converters_contract::queueWithinCapacity
-    - io_stream_converters_contract::atMostOnePullOutstanding
-    - io_stream_converters_contract::ackOnlyAfterChunkConsumed
+    - input_stream_sink_contract::theEndHasASlot
+    - input_stream_sink_contract::asksOnlyWithRoom
+    - input_stream_sink_contract::asksWhenAChunkIsRead
+    - input_stream_sink_contract::tellsOnlyOfFinishedChunks
+    - input_stream_sink_contract::everyByteArrivesInOrder
+    - input_stream_sink_contract::onlyAFailureLosesBytes
+    - input_stream_sink_contract::theEndComesBehindTheData
+    - input_stream_sink_contract::shortReadMeetsNoFailure
     quint_actions:
-    - io_stream_converters_contract::sinkOnPush
-    - io_stream_converters_contract::readerInit
-    - io_stream_converters_contract::readerTakeChunk
-    - io_stream_converters_contract::readerPartialRead
-    - io_stream_converters_contract::readerFinishChunk
-    - io_stream_converters_contract::stageOnAck
-    - io_stream_converters_contract::stageOnAckWithoutCapacity
-    - io_stream_converters_contract::stageOnAckWhilePulled
-    - io_stream_converters_contract::sinkUpstreamFinish
-    - io_stream_converters_contract::sinkUpstreamFails
-    - io_stream_converters_contract::readerSeeMarker
+    - input_stream_sink_contract::upstreamSends
+    - input_stream_sink_contract::upstreamSendsAnEmptyChunk
+    - input_stream_sink_contract::upstreamCompletes
+    - input_stream_sink_contract::upstreamFails
+    - input_stream_sink_contract::readerReads
+    - input_stream_sink_contract::readerReadsNothing
+    - input_stream_sink_contract::readerWaitsFor
+    - input_stream_sink_contract::readerMisreads
+    - input_stream_sink_contract::stageHearsTheReader
     mbt_replays:
-    - mbt-replays/stream-io-stream-converters-input.json
-    - mbt-replays/stream-io-stream-converters-public-input.json
+    - mbt-replays/stream-input-stream-sink.json
+    - mbt-replays/stream-input-stream.json
     rust_tests:
-    - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
-    - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_replays_reader_runs
+    - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_replays_the_runs
+    - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_matches_quint_spec
     - crates/stream/bundle/tests/input_stream_sink_spec.rs::read_bytes_correctly_if_requested_by_input_stream_not_in_chunk_size
     - crates/stream/bundle/tests/input_stream_sink_spec.rs::block_read_until_get_requested_number_of_bytes_from_upstream
     - crates/stream/bundle/tests/input_stream_sink_spec.rs::successfully_read_several_chunks_at_once
@@ -60,33 +73,26 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:158-226
   SCN-SSC-002:
     quint_runs:
-    - io_stream_converters_contract::inputStreamAbruptStopWakesReaderTest
-    - io_stream_converters_contract::inputStreamDroppedBeforeStartTest
-    - io_stream_converters_contract::inputStreamReadThroughFailureTest
-    - io_stream_converters_contract::inputStreamCloseCompletesStageTest
-    - io_stream_converters_contract::inputStreamCloseDropsDetachedChunkTest
+    - input_stream_sink_contract::stopWakesTheReaderTest
+    - input_stream_sink_contract::stopBeforeTheFirstReadTest
+    - input_stream_sink_contract::closeCancelsTheUpstreamTest
+    - input_stream_sink_contract::closeComesBehindTheNewsTest
     quint_invariants:
-    - io_stream_converters_contract::stoppedStageWakesReader
-    - io_stream_converters_contract::blockingTimeoutAfterCopy
-    - io_stream_converters_contract::ackOnlyAfterChunkConsumed
+    - input_stream_sink_contract::timesOutOnlyWithoutNews
+    - input_stream_sink_contract::closeCancels
+    - input_stream_sink_contract::tellsOnlyOfFinishedChunks
     quint_actions:
-    - io_stream_converters_contract::sinkAbruptStop
-    - io_stream_converters_contract::readerInitFailed
-    - io_stream_converters_contract::sinkUpstreamFails
-    - io_stream_converters_contract::readerReadThroughFailure
-    - io_stream_converters_contract::readerAfterFailure
-    - io_stream_converters_contract::readerInit
-    - io_stream_converters_contract::readerSeeMarker
-    - io_stream_converters_contract::sinkOnPush
-    - io_stream_converters_contract::readerClose
-    - io_stream_converters_contract::readerTakeChunk
-    - io_stream_converters_contract::readerPartialRead
+    - input_stream_sink_contract::streamStops
+    - input_stream_sink_contract::readerWaitsFor
+    - input_stream_sink_contract::readerReads
+    - input_stream_sink_contract::readerCloses
+    - input_stream_sink_contract::stageHearsTheReader
     mbt_replays:
-    - mbt-replays/stream-io-stream-converters-input.json
-    - mbt-replays/stream-io-stream-converters-public-input.json
+    - mbt-replays/stream-input-stream-sink.json
+    - mbt-replays/stream-input-stream.json
     rust_tests:
-    - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
-    - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_replays_reader_runs
+    - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_replays_the_runs
+    - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_matches_quint_spec
     - crates/stream/bundle/tests/input_stream_sink_spec.rs::throw_error_when_reactive_stream_is_closed
     - crates/stream/bundle/tests/input_stream_sink_spec.rs::throw_from_inputstream_read_if_terminated_abruptly
     - crates/stream/bundle/tests/input_stream_read_timeout_test.rs::a_failure_after_copying_data_leaves_the_next_read_waiting_for_data
@@ -157,29 +163,66 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1342-1350
   SCN-SSC-004:
     quint_runs:
-    - io_stream_converters_contract::inputStreamSourceLifecycleTest
-    - io_stream_converters_contract::inputStreamSourceFailuresTest
-    - io_stream_converters_contract::inputStreamSourceCancelTest
-    - io_stream_converters_contract::inputStreamSourceAbruptStopTest
+    - input_stream_source_contract::readsToTheEndTest
+    - input_stream_source_contract::failedCloseIsTheOutcomeTest
+    - input_stream_source_contract::failedOpeningClosesNothingTest
+    - input_stream_source_contract::failedReadClosesTheStreamTest
+    - input_stream_source_contract::failedCloseComesBeforeTheFailedReadTest
+    - input_stream_source_contract::receiverThatLeavesGetsTheCountTest
+    - input_stream_source_contract::failedCloseAfterTheReceiverLeftTest
+    - input_stream_source_contract::failedReceiverIsTheOutcomeTest
+    - input_stream_source_contract::stopClosesTheStreamTest
+    - input_stream_source_contract::stopHidesTheFailedCloseTest
+    - output_stream_sink_contract::writesEveryChunkTest
+    - output_stream_sink_contract::autoFlushFollowsEveryWriteTest
+    - output_stream_sink_contract::failedUpstreamClosesTheStreamTest
+    - output_stream_sink_contract::failedOpeningClosesNothingTest
+    - output_stream_sink_contract::failedWriteClosesTheStreamTest
+    - output_stream_sink_contract::failedCloseIsTheOutcomeTest
+    - output_stream_sink_contract::failedUpstreamComesBeforeTheFailedCloseTest
+    - output_stream_sink_contract::failedFlushLeavesTheStreamOpenTest
+    - output_stream_sink_contract::failedAutoFlushDoesNotCountTheBytesTest
+    - output_stream_sink_contract::completionClosesTheStreamTest
+    - output_stream_sink_contract::stopIsASuccessTest
     quint_invariants:
-    - io_stream_converters_contract::resourceStreamsClosedOnce
-    - io_stream_converters_contract::firstIoResultWins
+    - input_stream_source_contract::closedOnce
+    - input_stream_source_contract::endsWithAnOutcome
+    - input_stream_source_contract::countsTheBytes
+    - input_stream_source_contract::succeedsOnlyWithAClose
+    - output_stream_sink_contract::closedOnce
+    - output_stream_sink_contract::endsWithAnOutcome
+    - output_stream_sink_contract::countsTheBytes
+    - output_stream_sink_contract::failedUpstreamIsTheOutcome
+    - output_stream_sink_contract::succeedsOnlyWithoutAFault
+    - output_stream_sink_contract::flushesBehindEveryWrite
+    - output_stream_sink_contract::asksWhileItRuns
     quint_actions:
-    - io_stream_converters_contract::issReadEnd
-    - io_stream_converters_contract::issReadFails
-    - io_stream_converters_contract::issCancel
-    - io_stream_converters_contract::issAbruptStop
-    - io_stream_converters_contract::ossFails
-    - io_stream_converters_contract::ossPostStop
+    - input_stream_source_contract::streamStarts
+    - input_stream_source_contract::streamStartsWithoutInput
+    - input_stream_source_contract::receiverAsks
+    - input_stream_source_contract::receiverAsksAtTheEnd
+    - input_stream_source_contract::receiverAsksAndTheReadFails
+    - input_stream_source_contract::receiverLeaves
+    - input_stream_source_contract::receiverFails
+    - input_stream_source_contract::streamStops
+    - output_stream_sink_contract::streamStarts
+    - output_stream_sink_contract::streamStartsWithoutOutput
+    - output_stream_sink_contract::upstreamSends
+    - output_stream_sink_contract::upstreamCompletes
+    - output_stream_sink_contract::upstreamFails
+    - output_stream_sink_contract::streamStops
     mbt_replays:
-    - mbt-replays/stream-io-stream-converters.json
+    - mbt-replays/stream-input-stream-source.json
+    - mbt-replays/stream-output-stream-sink.json
     rust_tests:
-    - crates/stream/kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_replay_resource_lifecycles
+    - crates/stream/kernel/tests/quint_replays/input_stream_source_mbt_test.rs::input_stream_source_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/output_stream_sink_mbt_test.rs::output_stream_sink_replays_the_runs
     - crates/stream/bundle/tests/input_stream_source_spec.rs::record_number_of_bytes_read
     - crates/stream/bundle/tests/input_stream_source_spec.rs::return_fail_if_close_fails
     - crates/stream/bundle/tests/input_stream_source_spec.rs::close_the_input_stream_on_actor_materializer_shutdown
     - crates/stream/bundle/tests/output_stream_sink_spec.rs::complete_materialized_value_with_the_error_if_close_fails
     - crates/stream/bundle/tests/output_stream_sink_spec.rs::close_underlying_stream_when_completion_received
+    - crates/stream/bundle/tests/stream_io_review_regression_test.rs::output_stream_sink_leaves_the_stream_open_after_a_failed_flush
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:61-133
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:49-99
@@ -207,79 +250,137 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:101-106
     - actor/src/main/scala/org/apache/pekko/util/ByteString.scala:3177-3185
 negative_control_runs:
-  io_stream_converters_contract::bugPushBeyondCapacityTest:
-    ears_ids:
-    - EARS-SSC-001
-    breaks:
-    - io_stream_converters_contract::queueWithinCapacity
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
-  io_stream_converters_contract::bugDoublePullOnAckTest:
-    ears_ids:
-    - EARS-SSC-001
-    breaks:
-    - io_stream_converters_contract::atMostOnePullOutstanding
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
-  io_stream_converters_contract::bugAckPartialChunkTest:
+  input_stream_sink_contract::mutantReaderTellsTooEarlyTest:
     ears_ids:
     - EARS-SSC-002
     breaks:
-    - io_stream_converters_contract::ackOnlyAfterChunkConsumed
+    - input_stream_sink_contract::tellsOnlyOfFinishedChunks
     mbt_replays:
-    - mbt-replays/stream-io-stream-converters-input-negative.json
-    - mbt-replays/stream-io-stream-converters-public-input-negative.json
+    - mbt-replays/stream-input-stream-sink-mutants.json
+    - mbt-replays/stream-input-stream-mutants.json
     rust_tests:
-    - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
-    - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
-  io_stream_converters_contract::bugAbruptStopWithoutMarkerTest:
+    - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_rejects_the_mutants
+    - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_rejects_each_mutant
+  input_stream_sink_contract::mutantReaderHidesTheFailureTest:
     ears_ids:
-    - EARS-SSC-003
     - EARS-SSC-004
     breaks:
-    - io_stream_converters_contract::stoppedStageWakesReader
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
-  io_stream_converters_contract::bugCloseAcksDetachedChunkTest:
+    - input_stream_sink_contract::shortReadMeetsNoFailure
+    mbt_replays:
+    - mbt-replays/stream-input-stream-sink-mutants.json
+    - mbt-replays/stream-input-stream-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_rejects_the_mutants
+    - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_rejects_each_mutant
+  input_stream_sink_contract::mutantEndOvertakesTheDataTest:
+    ears_ids:
+    - EARS-SSC-004
+    breaks:
+    - input_stream_sink_contract::theEndComesBehindTheData
+    mbt_replays:
+    - mbt-replays/stream-input-stream-sink-mutants.json
+    - mbt-replays/stream-input-stream-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_rejects_the_mutants
+    - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_rejects_each_mutant
+  input_stream_sink_contract::mutantStopWakesNobodyTest:
+    ears_ids:
+    - EARS-SSC-003
+    breaks:
+    - input_stream_sink_contract::timesOutOnlyWithoutNews
+    mbt_replays:
+    - mbt-replays/stream-input-stream-sink-mutants.json
+    - mbt-replays/stream-input-stream-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_rejects_the_mutants
+    - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_rejects_each_mutant
+  input_stream_sink_contract::mutantStageAsksWithoutRoomTest:
+    ears_ids:
+    - EARS-SSC-001
+    breaks:
+    - input_stream_sink_contract::asksOnlyWithRoom
+    mbt_replays:
+    - mbt-replays/stream-input-stream-sink-mutants.json
+    - mbt-replays/stream-input-stream-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_rejects_the_mutants
+    - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_rejects_each_mutant
+  input_stream_sink_contract::mutantStageAsksNoMoreTest:
     ears_ids:
     - EARS-SSC-002
     breaks:
-    - io_stream_converters_contract::ackOnlyAfterChunkConsumed
+    - input_stream_sink_contract::asksWhenAChunkIsRead
     mbt_replays:
-    - mbt-replays/stream-io-stream-converters-input-negative.json
-    - mbt-replays/stream-io-stream-converters-public-input-negative.json
+    - mbt-replays/stream-input-stream-sink-mutants.json
+    - mbt-replays/stream-input-stream-mutants.json
     rust_tests:
-    - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
-    - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
-  io_stream_converters_contract::bugFinishChunkWithoutAckTest:
+    - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_rejects_the_mutants
+    - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_rejects_each_mutant
+  input_stream_sink_contract::mutantCloseCancelsNothingTest:
     ears_ids:
-    - EARS-SSC-002
+    - EARS-SSC-010
     breaks:
-    - io_stream_converters_contract::ackOnlyAfterChunkConsumed
+    - input_stream_sink_contract::closeCancels
     mbt_replays:
-    - mbt-replays/stream-io-stream-converters-input-negative.json
-    - mbt-replays/stream-io-stream-converters-public-input-negative.json
+    - mbt-replays/stream-input-stream-sink-mutants.json
+    - mbt-replays/stream-input-stream-mutants.json
     rust_tests:
-    - crates/stream/kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
-    - crates/stream/bundle/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
-  io_stream_converters_contract::bugCloseStreamTwiceTest:
+    - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_rejects_the_mutants
+    - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_rejects_each_mutant
+  input_stream_source_contract::mutantClosesTwiceTest:
     ears_ids:
     - EARS-SSC-007
     breaks:
-    - io_stream_converters_contract::resourceStreamsClosedOnce
+    - input_stream_source_contract::closedOnce
     mbt_replays:
-    - mbt-replays/stream-io-stream-converters-negative.json
+    - mbt-replays/stream-input-stream-source-mutants.json
     rust_tests:
-    - crates/stream/kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_reject_double_close_and_overwritten_failure
-  io_stream_converters_contract::bugPostStopOverridesFailureTest:
+    - crates/stream/kernel/tests/quint_replays/input_stream_source_mbt_test.rs::input_stream_source_rejects_the_mutants
+  input_stream_source_contract::mutantLeavesTheStreamOpenTest:
+    ears_ids:
+    - EARS-SSC-007
+    breaks:
+    - input_stream_source_contract::closedOnce
+    mbt_replays:
+    - mbt-replays/stream-input-stream-source-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/input_stream_source_mbt_test.rs::input_stream_source_rejects_the_mutants
+  input_stream_source_contract::mutantHidesTheFailedCloseTest:
+    ears_ids:
+    - EARS-SSC-011
+    breaks:
+    - input_stream_source_contract::succeedsOnlyWithAClose
+    mbt_replays:
+    - mbt-replays/stream-input-stream-source-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/input_stream_source_mbt_test.rs::input_stream_source_rejects_the_mutants
+  output_stream_sink_contract::mutantClosesTwiceTest:
+    ears_ids:
+    - EARS-SSC-007
+    breaks:
+    - output_stream_sink_contract::closedOnce
+    mbt_replays:
+    - mbt-replays/stream-output-stream-sink-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/output_stream_sink_mbt_test.rs::output_stream_sink_rejects_the_mutants
+  output_stream_sink_contract::mutantStopHidesTheFailureTest:
     ears_ids:
     - EARS-SSC-008
     breaks:
-    - io_stream_converters_contract::firstIoResultWins
+    - output_stream_sink_contract::failedUpstreamIsTheOutcome
     mbt_replays:
-    - mbt-replays/stream-io-stream-converters-negative.json
+    - mbt-replays/stream-output-stream-sink-mutants.json
     rust_tests:
-    - crates/stream/kernel/tests/io_stream_converters_mbt_test.rs::blocking_streams_reject_double_close_and_overwritten_failure
+    - crates/stream/kernel/tests/quint_replays/output_stream_sink_mbt_test.rs::output_stream_sink_rejects_the_mutants
+  output_stream_sink_contract::mutantLeavesTheStreamOpenTest:
+    ears_ids:
+    - EARS-SSC-007
+    breaks:
+    - output_stream_sink_contract::closedOnce
+    mbt_replays:
+    - mbt-replays/stream-output-stream-sink-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/output_stream_sink_mbt_test.rs::output_stream_sink_rejects_the_mutants
   output_stream_contract::mutantEmptyRangeIsLeftOutTest:
     ears_ids:
     - EARS-SSC-005

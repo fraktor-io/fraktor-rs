@@ -668,12 +668,6 @@ mbt-replays/stream-io-inflate-phase.json
 mbt-replays/stream-io-inflate.json
 mbt-replays/stream-io-std-blocking-source-negative.json
 mbt-replays/stream-io-std-blocking-source.json
-mbt-replays/stream-io-stream-converters-input-negative.json
-mbt-replays/stream-io-stream-converters-input.json
-mbt-replays/stream-io-stream-converters-negative.json
-mbt-replays/stream-io-stream-converters-public-input-negative.json
-mbt-replays/stream-io-stream-converters-public-input.json
-mbt-replays/stream-io-stream-converters.json
 mbt-replays/stream-io-tcp-confirmed-close-in-full-close.json
 mbt-replays/stream-io-tcp-connect-fail-keeps-promise-pending.json
 mbt-replays/stream-io-tcp-demand-early-close.json

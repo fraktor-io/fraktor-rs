@@ -69,9 +69,9 @@ Proofs about `fraktor-stream-domain` (#1884) against the Stage 1A Quint specific
 | `parse_loop_fails_after_limit` | `crates/stream/kernel/specs/interface/io_framing_contract.qnt` | `parseNoProgress` (`RECURSION_LIMIT`), `parseLoopBounded` |
 | `chunk_read_short_or_empty_is_eof` | `crates/stream/kernel/specs/interface/io_file_contract.qnt` | `isEndOfFile`, `sourceCompletesAfterAllChunks` |
 | `dispatcher_override_wins` | `crates/stream/kernel/specs/interface/io_file_contract.qnt` | `selectDispatcher` |
-| `sink_pull_gate_needs_two_free_slots` | `crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt` | `mayPull`, `atMostOnePullOutstanding` |
-| `sink_pull_gate_no_double_pull` | `crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt` | `mayPull`, `atMostOnePullOutstanding` |
-| `read_request_valid_iff` | `crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt` | `readArgsValid` |
+| `sink_pull_gate_needs_two_free_slots` | `crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt` | `hasRoom`, `asksOnlyWithRoom` |
+| `sink_pull_gate_no_double_pull` | `crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt` | `hasRoom`, `asksOnlyWithRoom` |
+| `read_request_valid_iff` | `crates/stream/kernel/specs/interface/input_stream_sink_contract.qnt` | `readerMisreads`, `wrongAndEmptyReadsTakeNothingTest` |
 | `output_stream_permits_start_with_the_whole_buffer` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `initial` (`MAX_BUFFER`), `permitsAreConserved` |
 | `output_stream_acquire_without_permit_waits` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `written`, `writerWaitsOnlyForAPermit`, `writeToAFullBufferAfterTheEndTimesOutTest` |
 | `output_stream_acquire_takes_one_permit` | `crates/stream/kernel/specs/interface/output_stream_source_contract.qnt` | `written` / `withChunkSent`, `permitsAreConserved` |
@@ -1157,7 +1157,7 @@ theorem batch_flush_restores_budget_after_emit (b : BatchBudget) :
 
 -- ============================================================================
 -- 12. Stage 10 framing, ByteStringParser, FileIO and StreamConverters judgments
---     (`io_framing.qnt`, `io_file.qnt`, `io_stream_converters.qnt`, #1900)
+--     (`io_framing_contract.qnt`, `io_file_contract.qnt`, `input_stream_sink_contract.qnt`, #1900)
 -- ============================================================================
 
 abbrev LengthFieldDecision := framing.length_field_decision.LengthFieldDecision
@@ -1308,13 +1308,13 @@ theorem sink_pull_gate_needs_two_free_slots (g : SinkPullGate) (h : g.queue_rema
   have hle : ¬ (g.queue_remaining > 1#i32) := by scalar_tac
   simp [hle]
 
-/- Informal: `mayPull` never pulls while a pull is outstanding (`atMostOnePullOutstanding`). -/
+/- Informal: `may_pull` never pulls while a pull is outstanding (`asksOnlyWithRoom`). -/
 theorem sink_pull_gate_no_double_pull (g : SinkPullGate) (h : g.already_pulled = true) :
     converters.sink_pull_gate.SinkPullGate.may_pull g = ok false := by
   unfold converters.sink_pull_gate.SinkPullGate.may_pull
   by_cases hq : g.queue_remaining > 1#i32 <;> simp [hq, h]
 
-/- Informal: `readArgsValid` accepts exactly a non-empty array with `[begin, begin + length)` inside
+/- Informal: `is_valid` accepts exactly a non-empty array with `[begin, begin + length)` inside
 it (`InputStreamSinkStage.scala:158-160`). -/
 theorem read_request_valid_iff (r : ReadRequest) :
     converters.read_request.ReadRequest.is_valid r ⦃ v =>

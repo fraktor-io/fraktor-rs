@@ -318,7 +318,6 @@ crates/stream/kernel/specs/interface/io_compression_contract.qnt  # moved from c
 crates/stream/kernel/specs/interface/io_file_contract.qnt  # moved from crates/stream/kernel/specs/io_file.qnt
 crates/stream/kernel/specs/interface/io_framing_contract.qnt  # moved from crates/stream/kernel/specs/io_framing.qnt
 crates/stream/kernel/specs/interface/io_inflate_contract.qnt  # moved from crates/stream/kernel/specs/io_inflate.qnt
-crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt  # moved from crates/stream/kernel/specs/io_stream_converters.qnt
 crates/stream/kernel/specs/interface/io_tcp_contract.qnt  # moved from crates/stream/kernel/specs/io_tcp.qnt
 crates/stream/kernel/specs/interface/io_tcp_demand_contract.qnt  # moved from crates/stream/kernel/specs/io_tcp_demand.qnt
 crates/stream/kernel/specs/interface/io_zstd_decompression_contract.qnt  # moved from crates/stream/kernel/specs/io_zstd_decompression.qnt
