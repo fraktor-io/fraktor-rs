@@ -45,7 +45,6 @@ pub use async_input_queue::AsyncInputQueue;
 pub(crate) use async_input_route::{AsyncInputHost, AsyncInputRoute};
 pub use cancellation_strategy::CancellationStrategy;
 pub use create_context::CreateContext;
-pub(crate) use emission::Emission;
 pub(crate) use emit_queue::EmitQueue;
 pub use in_handler::InHandler;
 pub use in_out_handler::InOutHandler;
