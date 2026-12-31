@@ -5024,6 +5024,7 @@ pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringInputStream::
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringInputStream::skip(&mut self, count: usize) -> usize	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringInputStream::skip_n_bytes(&mut self, count: usize) -> Result<(), EndOfStreamError>	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringInputStream::transfer_to(&mut self, out: &mut Vec<u8>) -> usize	gap-collections
+pub fn fraktor_actor_kernel::kernel::catch_unwind<R>(body: impl FnOnce() -> R) -> Result<R, PanicPayload>	typed-behavior-drop
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue::any(&self, matches: &mut dyn FnMut(&E) -> bool) -> bool	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue::clear(&mut self)	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue::is_empty(&self) -> bool	gap-collections
@@ -5243,6 +5244,7 @@ pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::shutdown_hooks(&se
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>>	thread-names
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::user_name(&self) -> Option<String>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::wake_signal(&self) -> Option<Arc<dyn WakeSignal>>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::ignore_unwind(body: impl FnOnce())	typed-behavior-drop
 pub fn fraktor_actor_kernel::kernel::io::BufferLease::release(self)	io-buffer-pool
 pub fn fraktor_actor_kernel::kernel::io::BufferPool::acquire(&self) -> Result<BufferLease, BufferAllocationError>	io-buffer-pool
 pub fn fraktor_actor_kernel::kernel::io::BufferPool::buffer_size(&self) -> usize	io-buffer-pool

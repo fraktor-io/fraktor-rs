@@ -19,17 +19,28 @@
 //!
 //! The kernel decides when to catch and what to do with a payload; the host
 //! the final binary links decides how (`fraktor_actor_port::ExecutionHost`).
+//! The typed layer contains the panics of its users through
+//! [`catch_unwind`] and [`ignore_unwind`] as well.
 
 use fraktor_actor_port::{execution_context_id, execution_host, PanicPayload};
 
-/// Runs `body`, and returns its payload instead when it unwinds.
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::{self, Vec};
 use core::any::{self, Any};
 use core::mem;
 use core::time::Duration;
-pub(crate) fn catch_unwind<R>(body: impl FnOnce() -> R) -> Result<R, PanicPayload> {
+
+/// Runs `body`, and returns its payload instead when it unwinds.
+///
+/// # Errors
+///
+/// Returns the payload of the panic of `body`.
+///
+/// # Panics
+///
+/// Panics when the execution host returns without running `body`.
+pub fn catch_unwind<R>(body: impl FnOnce() -> R) -> Result<R, PanicPayload> {
   let mut body = Some(body);
   let mut result = None;
   execution_host().catch(&mut || {
@@ -45,7 +56,7 @@ pub(crate) fn catch_unwind<R>(body: impl FnOnce() -> R) -> Result<R, PanicPayloa
 
 /// Runs cleanup after a fatal delivery, keeping its original panic as the
 /// one the caller receives. A cleanup panic's payload can also panic in `Drop`.
-pub(crate) fn ignore_unwind(body: impl FnOnce()) {
+pub fn ignore_unwind(body: impl FnOnce()) {
   if let Err(payload) = catch_unwind(body) {
     if let Err(drop_failure) = catch_unwind(|| drop(payload)) {
       mem::forget(drop_failure);

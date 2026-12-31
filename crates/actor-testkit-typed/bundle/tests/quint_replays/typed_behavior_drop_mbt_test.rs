@@ -40,6 +40,7 @@ use serde_json::Value;
 use crate::{
   ending_typed_behavior::{Ending, EndingBehavior, Shown, Surface},
   frail::in_child_process,
+  starting_guardian::StartingGuardian,
   walks::{Difference, Recorder, Walks},
 };
 
@@ -47,12 +48,12 @@ const SPEC: &str = "../../actor-typed/kernel/specs/boundary/typed_behavior_drop_
 const MAIN: &str = "typed_behavior_drop_boundary";
 const SEED: &str = "0x3915";
 /// The random walks of a replay, and the steps of each.
-const WALKS: (usize, usize) = (200, 3);
+const WALKS: (usize, usize) = (250, 3);
 /// A walk of a broken model starts a behavior and ends it.
 const MUTANT_STEPS: usize = 2;
 
 /// Every behavior with every way that it goes in the spec, and the number of values that go.
-const CASES: [(Surface, Ending, usize); 24] = [
+const CASES: [(Surface, Ending, usize); 29] = [
   (Surface::Handlers, Ending::Stop, 2),
   (Surface::Handlers, Ending::Restart, 2),
   (Surface::Handlers, Ending::SupervisedRestart, 2),
@@ -78,7 +79,41 @@ const CASES: [(Surface, Ending, usize); 24] = [
   (Surface::WaitingWork, Ending::Stop, 2),
   (Surface::StoringWork, Ending::Stop, 2),
   (Surface::LoadedWork, Ending::Stop, 2),
+  (Surface::StartingGuardian, Ending::Stop, 5),
+  (Surface::StartingGuardian, Ending::Fail, 5),
+  (Surface::WaitingUnstash, Ending::Stop, 4),
+  (Surface::WaitingUnstash, Ending::Restart, 4),
+  (Surface::WaitingUnstash, Ending::Fail, 4),
 ];
+
+/// The behavior that a test lets go.
+enum Live {
+  Actor(Box<EndingBehavior>),
+  Guardian(Box<StartingGuardian>),
+}
+
+impl Live {
+  fn start(surface: Surface, ending: Ending) -> Self {
+    match surface {
+      | Surface::StartingGuardian => Self::Guardian(Box::new(StartingGuardian::start(ending))),
+      | _ => Self::Actor(Box::new(EndingBehavior::start(surface, ending))),
+    }
+  }
+
+  fn end(&mut self) {
+    match self {
+      | Self::Actor(behavior) => behavior.end(),
+      | Self::Guardian(guardian) => guardian.end(),
+    }
+  }
+
+  fn shown(&self) -> Shown {
+    match self {
+      | Self::Actor(behavior) => behavior.shown(),
+      | Self::Guardian(guardian) => guardian.shown(),
+    }
+  }
+}
 
 /// Puts `behavior` under the supervisor that `ending` needs.
 pub(crate) fn supervised<M: Send + 'static>(ending: Ending, behavior: Behavior<M>) -> Behavior<M> {
@@ -90,14 +125,13 @@ pub(crate) fn supervised<M: Send + 'static>(ending: Ending, behavior: Behavior<M
 
 /// What the end of a behavior has to show when `values` values go.
 fn end_of(surface: Surface, ending: Ending, values: usize) -> Shown {
-  let is_stop = ending == Ending::Stop;
+  let is_stop = ending.is_stop();
   Shown {
     dropped: values,
     errors: match surface {
       // A message in flight is in no buffer.
       | Surface::StashedDeliveries => 1,
-      // The buffers of a delivery tell nobody.
-      | _ if surface.is_delivery() => 0,
+      | _ if surface.is_silent() => 0,
       | _ => values,
     },
     callback_ran: surface == Surface::StopCallback,
@@ -110,7 +144,7 @@ fn end_of(surface: Surface, ending: Ending, values: usize) -> Shown {
 
 /// Lets the behavior go, which has to drop `values` values.
 fn end_with(surface: Surface, ending: Ending, values: usize) {
-  let behavior = EndingBehavior::start(surface, ending);
+  let mut behavior = Live::start(surface, ending);
   behavior.end();
   assert_eq!(behavior.shown(), end_of(surface, ending, values), "{surface:?}, {ending:?}");
 }
@@ -285,6 +319,37 @@ fn a_work_pulling_controller_without_a_producer_drops_each_loaded_message_by_its
   in_child_process(name, || end_with(Surface::LoadedWork, Ending::Stop, 2));
 }
 
+#[test]
+fn a_failed_start_drops_each_message_that_waits_for_it_by_itself() {
+  let name = "typed_behavior_drop_mbt_test::a_failed_start_drops_each_message_that_waits_for_it_by_itself";
+  in_child_process(name, || end_with(Surface::StartingGuardian, Ending::Stop, 5));
+}
+
+#[test]
+fn a_guardian_that_panics_as_it_starts_drops_each_message_that_waits_for_it_by_itself() {
+  let name =
+    "typed_behavior_drop_mbt_test::a_guardian_that_panics_as_it_starts_drops_each_message_that_waits_for_it_by_itself";
+  in_child_process(name, || end_with(Surface::StartingGuardian, Ending::Fail, 5));
+}
+
+#[test]
+fn a_stop_drops_each_unstash_that_an_effector_has_put_off_by_itself() {
+  let name = "typed_behavior_drop_mbt_test::a_stop_drops_each_unstash_that_an_effector_has_put_off_by_itself";
+  in_child_process(name, || end_with(Surface::WaitingUnstash, Ending::Stop, 4));
+}
+
+#[test]
+fn a_restart_drops_each_unstash_that_an_effector_has_put_off_by_itself() {
+  let name = "typed_behavior_drop_mbt_test::a_restart_drops_each_unstash_that_an_effector_has_put_off_by_itself";
+  in_child_process(name, || end_with(Surface::WaitingUnstash, Ending::Restart, 4));
+}
+
+#[test]
+fn a_turn_that_panics_drops_each_unstash_behind_it_by_itself() {
+  let name = "typed_behavior_drop_mbt_test::a_turn_that_panics_drops_each_unstash_behind_it_by_itself";
+  in_child_process(name, || end_with(Surface::WaitingUnstash, Ending::Fail, 4));
+}
+
 /// What a behavior has shown so far. The name of each field tells which behavior shows it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(from = "SpecState")]
@@ -339,7 +404,7 @@ type Ends = BTreeSet<(Surface, Ending)>;
 
 #[derive(Default)]
 struct EndingDriver {
-  live: Option<(EndingBehavior, Surface, Ending)>,
+  live: Option<(Live, Surface, Ending)>,
   ends: Rc<RefCell<Ends>>,
 }
 
@@ -363,11 +428,11 @@ impl ReplayDriver for EndingDriver {
       | "start" | "startWith" => {
         let chosen = step.nondet_pick("chosen").ok_or_else(|| io::Error::other("the step chose no behavior"))?;
         let Chosen { surface, ending } = Chosen::deserialize(chosen.clone())?;
-        self.live = Some((EndingBehavior::start(surface, ending), surface, ending));
+        self.live = Some((Live::start(surface, ending), surface, ending));
       },
       | "rest" => {},
       | action if action == "end" || MUTANTS.iter().any(|(mutant, ..)| action == format!("mutant{mutant}")) => {
-        let (behavior, surface, ending) = self.live.as_ref().expect("the walk has started a behavior");
+        let (behavior, surface, ending) = self.live.as_mut().expect("the walk has started a behavior");
         behavior.end();
         self.ends.borrow_mut().insert((*surface, *ending));
       },
@@ -431,18 +496,24 @@ type Broken = fn(Surface, Ending, Shown) -> Option<Shown>;
 
 /// Each broken model, with enough walks to end every behavior that it breaks. The system has to differ from it in exactly the fields that it breaks, for
 /// every behavior that it breaks.
-const MUTANTS: [(&str, usize, Broken); 7] = [
-  ("SecondPanicAborts", 150, |surface, _, _| {
+const MUTANTS: [(&str, usize, Broken); 9] = [
+  ("SecondPanicAborts", 200, |surface, _, _| {
     Some(Shown { dropped: 2, callback_ran: surface == Surface::StopCallback, ..Shown::default() })
   }),
   ("OneErrorForAll", 100, |_, _, end| (end.errors > 1).then_some(Shown { errors: 1, ..end })),
-  ("PanicLeavesRest", 150, |_, _, end| Some(Shown { dropped: 1, ..end })),
-  ("PanicEscapes", 150, |_, _, end| Some(Shown { parent_told: false, watcher_told: false, next_runs: false, ..end })),
+  ("PanicLeavesRest", 200, |_, _, end| Some(Shown { dropped: 1, ..end })),
+  ("PanicEscapes", 200, |_, _, end| Some(Shown { parent_told: false, watcher_told: false, next_runs: false, ..end })),
   ("PanicSkipsCallback", 1, |_, _, end| end.callback_ran.then_some(Shown { callback_ran: false, ..end })),
   ("InterceptorGoesEarly", 1, |surface, ending, end| {
     ((surface, ending) == (Surface::Interceptor, Ending::Replace)).then_some(Shown { dropped: 3, errors: 3, ..end })
   }),
-  ("BufferTellsOfPanics", 50, |surface, _, end| surface.is_delivery().then_some(Shown { errors: end.dropped, ..end })),
+  ("BufferTellsOfPanics", 100, |surface, _, end| surface.is_silent().then_some(Shown { errors: end.dropped, ..end })),
+  ("GuardianKeepsEarlyMessages", 20, |surface, _, end| {
+    (surface == Surface::StartingGuardian).then_some(Shown { dropped: end.dropped - 2, ..end })
+  }),
+  ("UnstashKeepsItsFunction", 20, |surface, _, end| {
+    (surface == Surface::WaitingUnstash).then_some(Shown { dropped: end.dropped - 1, ..end })
+  }),
 ];
 
 /// The fields in which the end of a behavior differs from what `broken` says, with both values.

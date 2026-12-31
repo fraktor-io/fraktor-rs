@@ -45,3 +45,5 @@ pub mod text;
 pub mod timing;
 
 pub use done::Done;
+#[doc(hidden)]
+pub use execution_host::{catch_unwind, ignore_unwind};

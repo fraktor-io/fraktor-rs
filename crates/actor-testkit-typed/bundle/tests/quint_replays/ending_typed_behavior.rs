@@ -61,6 +61,7 @@ use crate::{
   frail::{Frail, Journal},
   kept_deliveries::KeptDeliveries,
   typed_behavior_drop_mbt_test::supervised,
+  waiting_unstash::{self, deferring},
   worker_pool::WorkerPool,
 };
 
@@ -96,6 +97,11 @@ pub(crate) enum Surface {
   StoringWork,
   /// Two messages that a work pulling controller without a producer has loaded from its queue.
   LoadedWork,
+  /// Two messages that wait for the start of the system, and the three functions of the guardian.
+  /// `StartingGuardian` runs it.
+  StartingGuardian,
+  /// The functions of two unstashes that an effector has put off, and two messages in the stash.
+  WaitingUnstash,
 }
 
 impl Surface {
@@ -111,6 +117,11 @@ impl Surface {
         | Self::StoringWork
         | Self::LoadedWork
     )
+  }
+
+  /// Every place that keeps the panics inside, because it has nobody to tell.
+  pub(crate) const fn is_silent(self) -> bool {
+    self.is_delivery() || matches!(self, Self::StartingGuardian | Self::WaitingUnstash)
   }
 
   /// The command protocol of these actors has no message that ends them.
@@ -130,6 +141,15 @@ pub(crate) enum Ending {
   SupervisedRestart,
   /// The behavior returns another one.
   Replace,
+  /// The code of the user panics while the values wait, which stops the actor.
+  Fail,
+}
+
+impl Ending {
+  /// Returns whether the actor is gone afterwards.
+  pub(crate) const fn is_stop(self) -> bool {
+    matches!(self, Self::Stop | Self::Fail)
+  }
 }
 
 /// What the end of a behavior shows outside.
@@ -174,7 +194,11 @@ pub(crate) enum Command {
   Fail,
   Replace,
   Ping,
-  /// Waits in the group router. No behavior gets one.
+  /// Goes into the stash of an effector, and panics when it has its turn.
+  Burst,
+  /// Asks an effector for its stash.
+  Unstash,
+  /// Waits in the group router, or in the stash of an effector. No behavior gets one.
   Keep(#[expect(dead_code, reason = "only its drop matters")] Arc<Frail>),
 }
 
@@ -213,19 +237,19 @@ impl Target {
     let ending = self.ending;
     supervised(
       ending,
-      Behaviors::setup(move |_ctx: &mut dyn ActorContext<Command>| {
+      Behaviors::setup(move |ctx: &mut dyn ActorContext<Command>| {
         self.journal.note("started");
         if self.journal.count("started") > 1 {
           self.next()
         } else {
-          self.first()
+          self.first(ctx)
         }
       }),
     )
   }
 
   /// The behavior that owns the values.
-  fn first(&self) -> Behavior<Command> {
+  fn first(&self, ctx: &mut dyn ActorContext<Command>) -> Behavior<Command> {
     match self.surface {
       | Surface::Handlers => self.handlers(),
       | Surface::MutableState => {
@@ -265,6 +289,7 @@ impl Target {
         let router = router.with_consistent_hashing_routing(NonZeroU32::MIN, move |_| mapping.text());
         router.with_broadcast_predicate(move |_| predicate.text().is_empty()).into()
       },
+      | Surface::WaitingUnstash => deferring(ctx, &self.journal),
       // The other targets are controllers of reliable delivery.
       | _ => Behaviors::empty(),
     }
@@ -300,7 +325,7 @@ impl Target {
       | Command::Quit => Ok(Behaviors::stopped()),
       | Command::Fail => Err(ActorError::from(TestError::new("the target fails (expected)"))),
       | Command::Replace => Ok(self.next()),
-      | Command::Ping | Command::Keep(_) => Ok(Behaviors::same()),
+      | Command::Ping | Command::Burst | Command::Unstash | Command::Keep(_) => Ok(Behaviors::same()),
     }
   }
 
@@ -387,6 +412,19 @@ fn silent_receptionist() -> ReceptionistSetup {
   })
 }
 
+/// The setup of a system that runs all its actors on `pool`.
+pub(crate) fn setup_on(pool: &WorkerPool) -> ActorSystemSetup {
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
+  let logging = LoggingSettings::defaults().with_log_level(LogLevel::Error).with_stdout_log_level(LogLevel::Off);
+  ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(dispatchers)
+    .with_setup(logging)
+    .with_setup(FatalErrorSettings::new(false))
+}
+
 /// A system with the target, whose first behavior goes as [`Ending`] says.
 pub(crate) struct EndingBehavior {
   system: ActorSystem,
@@ -402,15 +440,7 @@ pub(crate) struct EndingBehavior {
 impl EndingBehavior {
   pub(crate) fn start(surface: Surface, ending: Ending) -> Self {
     let pool = WorkerPool::new_open(WorkerPool::thread_pool_factory());
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
-      .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
-    let logging = LoggingSettings::defaults().with_log_level(LogLevel::Error).with_stdout_log_level(LogLevel::Off);
-    let mut setup = ActorSystemSetup::empty()
-      .with_setup(std_dispatcher_prerequisites())
-      .with_setup(dispatchers)
-      .with_setup(logging)
-      .with_setup(FatalErrorSettings::new(false));
+    let mut setup = setup_on(&pool);
     if surface == Surface::WaitingMessages {
       setup = setup.with_setup(silent_receptionist());
     }
@@ -430,13 +460,18 @@ impl EndingBehavior {
     Self::rest(&pool);
     KeptDeliveries::new(&mut system, &pool, &journal).fill(surface, &target);
     let started = Self { system, pool, parent, watcher, target: target.to_typed(), journal, surface, ending };
-    if surface == Surface::WaitingMessages {
-      for _ in 0..2 {
-        started.target.tell(Command::Keep(Arc::new(Frail::new(&started.journal))));
-      }
-      Self::rest(&started.pool);
-    }
+    let commands = match surface {
+      | Surface::WaitingMessages => vec![started.keep(), started.keep()],
+      | Surface::WaitingUnstash => waiting_unstash::commands(&started.journal).into(),
+      | _ => Vec::new(),
+    };
+    commands.into_iter().for_each(|command| started.target.tell(command));
+    Self::rest(&started.pool);
     started
+  }
+
+  fn keep(&self) -> Command {
+    Command::Keep(Arc::new(Frail::new(&self.journal)))
   }
 
   /// Waits until the workers have nothing left to run.
@@ -452,11 +487,11 @@ impl EndingBehavior {
       | Ending::Stop if self.surface.ends_from_outside() => self.parent.tell(StopTarget, self.parent.no_sender()),
       | Ending::Stop => self.target.tell(Command::Quit),
       | Ending::Restart => self.parent.tell(BlowFuse, self.parent.no_sender()),
-      | Ending::SupervisedRestart => self.target.tell(Command::Fail),
+      | Ending::SupervisedRestart | Ending::Fail => self.target.tell(Command::Fail),
       | Ending::Replace => self.target.tell(Command::Replace),
     }
     Self::rest(&self.pool);
-    if self.ending != Ending::Stop {
+    if !self.ending.is_stop() {
       self.target.tell(Command::Ping);
       Self::rest(&self.pool);
     }
