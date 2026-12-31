@@ -22,6 +22,7 @@ use alloc::{
   string::{String, ToString},
   vec::Vec,
 };
+use core::fmt::{self, Display, Formatter};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use super::fatal_end_test::{executor_with as executor_without_catcher, CALLING_THREAD};
@@ -263,6 +264,158 @@ fn a_restart_without_a_suspension_reports_each_old_frame_that_panics() {
   assert_eq!(dropped.load(Ordering::SeqCst), 2, "each frame goes");
   let errors = reported.lock().unwrap().iter().filter(|text| text.contains(FRAME_PANIC)).count();
   assert_eq!(errors, 2, "the system reports each frame: {:?}", reported.lock().unwrap());
+}
+
+/// Without a catcher the panic of an old frame goes to the caller, behind the restart. The other
+/// frame goes too, and the next instance runs (#3988).
+#[test]
+fn a_restart_whose_old_frame_unwinds_builds_the_actor() {
+  let strategy = SupervisorStrategy::default_strategy();
+  let executor = executor_without_catcher("UnwoundFrame", None, Arc::new(StdLockFactory), strategy);
+  let (dropped, made) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+  let (first, count) = (Mutex::new(Some(Arc::clone(&dropped))), Arc::clone(&made));
+  let recipe = Props::new(move || {
+    count.fetch_add(1, Ordering::SeqCst);
+    Stacked(first.lock().unwrap().take())
+  });
+  let actor = executor.try_spawn_user(recipe.with_dispatcher(CALLING_THREAD), Some("stacked")).unwrap();
+
+  let unwound = catch_unwind(AssertUnwindSafe(|| restart(&executor, &actor))).expect_err("the first frame unwinds");
+
+  assert_eq!(unwound.downcast_ref::<String>().map(String::as_str), Some(FRAME_PANIC));
+  assert_eq!(dropped.load(Ordering::SeqCst), 2, "each frame goes");
+  assert_eq!(made.load(Ordering::SeqCst), 2, "the restart builds the next instance");
+  assert!(!executor.mailbox_of(&actor).unwrap().is_suspended(), "the actor goes on");
+}
+
+type Notes = Arc<Mutex<Vec<&'static str>>>;
+
+/// Notes its drop.
+struct NotedFrame(Notes);
+
+impl Drop for NotedFrame {
+  fn drop(&mut self) {
+    self.0.lock().unwrap().push("the frame goes");
+  }
+}
+
+/// Pushes a frame in its start, which fails.
+struct FailsToStart(Notes);
+
+impl Actor for FailsToStart {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let held = NotedFrame(Arc::clone(&self.0));
+    context.push_behavior(move |_, _| {
+      let _kept = &held;
+      Ok(())
+    });
+    Err(ActorError::message("the start fails (expected)"))
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// Notes that it hears of the failure of a child, and stops the child.
+struct NotingSupervisor(Notes);
+
+impl Actor for NotingSupervisor {
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    let notes = Arc::clone(&self.0);
+    SupervisorStrategy::default_strategy().with_decider(move |_, _| {
+      notes.lock().unwrap().push("the supervisor decides");
+      Directive::Stop
+    })
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// `create` empties the stack before `systemInvoke` hands the failure to the supervisor
+/// (`ActorCell.scala:662-666`, `ActorCell.scala:542-543`). The supervisor runs on the thread of
+/// the failed start, so it decides as soon as it is told (#3988).
+#[test]
+fn a_failed_start_drops_its_frames_before_the_supervisor_hears_of_it() {
+  let (executor, _) = parent_of_a_router(&HeldPool::default());
+  let notes = Notes::default();
+  let (heard, own) = (Arc::clone(&notes), Arc::clone(&notes));
+  let supervisor = Props::new(move || NotingSupervisor(Arc::clone(&heard))).with_dispatcher(CALLING_THREAD);
+  let supervisor = executor.try_spawn_user(supervisor, Some("supervisor")).unwrap();
+  let recipe = Props::new(move || FailsToStart(Arc::clone(&own))).with_dispatcher(CALLING_THREAD);
+
+  executor.spawn_named_child(&supervisor, recipe, "child").unwrap();
+
+  assert_eq!(*notes.lock().unwrap(), ["the frame goes", "the supervisor decides"]);
+}
+
+/// An error of the user, whose drop panics.
+#[derive(Debug)]
+struct PanickingError;
+
+impl Display for PanickingError {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+    formatter.write_str("the start fails (expected)")
+  }
+}
+
+impl Drop for PanickingError {
+  fn drop(&mut self) {
+    panic!("the drop of the error panics (expected)");
+  }
+}
+
+/// Pushes a frame that panics in each start, and fails in the one that `fails` names. A restart
+/// starts the next instance too.
+struct FailsInStart {
+  notes: Notes,
+  starts: Arc<AtomicUsize>,
+  fails: usize,
+}
+
+impl Actor for FailsInStart {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    if self.starts.fetch_add(1, Ordering::SeqCst) != self.fails {
+      return Ok(());
+    }
+    let held = (NotedFrame(Arc::clone(&self.notes)), PanickingFrame(Arc::default()));
+    context.push_behavior(move |_, _| {
+      let _kept = &held;
+      Ok(())
+    });
+    Err(ActorError::custom(PanickingError))
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// Without a catcher the panic of a frame goes to the caller, but the supervisor still hears of the
+/// failed start or the failed restart. The error of the failure, which panics as well, does not go
+/// in the unwind of the frame, which would end the process (#3988).
+#[test]
+fn a_frame_that_unwinds_keeps_no_failure_from_the_supervisor() {
+  for fails in [0, 1] {
+    let strategy = SupervisorStrategy::default_strategy();
+    let executor = executor_without_catcher("UnwoundFailure", None, Arc::new(StdLockFactory), strategy);
+    let (notes, starts) = (Notes::default(), Arc::new(AtomicUsize::new(0)));
+    let (heard, own) = (Arc::clone(&notes), Arc::clone(&notes));
+    let supervisor = Props::new(move || NotingSupervisor(Arc::clone(&heard))).with_dispatcher(CALLING_THREAD);
+    let supervisor = executor.try_spawn_user(supervisor, Some("supervisor")).unwrap();
+    let recipe = Props::new(move || FailsInStart { notes: Arc::clone(&own), starts: Arc::clone(&starts), fails });
+
+    let run = || {
+      let child = executor.spawn_named_child(&supervisor, recipe.with_dispatcher(CALLING_THREAD), "child").unwrap();
+      restart(&executor, &child);
+    };
+    let unwound = catch_unwind(AssertUnwindSafe(run)).expect_err("the frame unwinds");
+
+    assert_eq!(unwound.downcast_ref::<String>().map(String::as_str), Some(FRAME_PANIC), "failure in start {fails}");
+    assert_eq!(*notes.lock().unwrap(), ["the frame goes", "the supervisor decides"], "failure in start {fails}");
+  }
 }
 
 /// A forced end drops the cells without a stop, and nobody is left to report to (#3890).

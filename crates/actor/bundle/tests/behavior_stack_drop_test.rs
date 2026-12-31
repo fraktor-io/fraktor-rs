@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
@@ -144,6 +144,7 @@ enum Case {
   Receive,
   FailedStart,
   FailedRestart,
+  WaitForChild,
   PostStop,
   PanickingPostStop,
 }
@@ -161,7 +162,28 @@ impl Target {
   }
 }
 
+/// A child of the target, which notes its end where the drops note theirs.
+struct Dying(Notes);
+
+impl Actor for Dying {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.0.dropped.lock().unwrap().push("the child stops");
+    Ok(())
+  }
+}
+
 impl Actor for Target {
+  /// Its hook runs while a restart waits for the child, behind the end of the old stack.
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    let notes = self.notes.clone();
+    SupervisorStrategy::default_strategy()
+      .with_child_terminated(move |context, _, _| context.push_behavior(frame("late", &notes)))
+  }
+
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     if self.case == Case::FailedStart {
       self.push(context, ["one", "two"]);
@@ -172,6 +194,10 @@ impl Actor for Target {
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     match message.downcast_ref::<&str>().copied() {
+      | Some("start a child") => {
+        let notes = self.notes.clone();
+        context.actor_of(Props::new(move || Dying(notes.clone())), "dying")?;
+      },
       | Some("push") => self.push(context, ["one", "two"]),
       | Some("push and replace") => {
         self.push(context, ["one", "two"]);
@@ -264,6 +290,13 @@ impl Stage {
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5)));
     Self::on(ActorSystem::with_setup("BehaviorStackDrop", Arc::new(ChannelBoundary::new()), setup), case)
+  }
+
+  /// The actors run where the test drives them, one after another, and a panic fails its actor.
+  fn hand_driven(case: Case) -> Self {
+    let mut stage = Self::on(ActorSystem::new("BehaviorStackDrop", Arc::new(ChannelBoundary::new())), case);
+    stage.system.run_until_idle();
+    stage
   }
 
   /// The actors run where the test drives them, and a panic goes to the test.
@@ -361,8 +394,25 @@ fn the_parent_hears_of_a_failed_restart_whose_frames_panic() {
     let mut stage = Stage::with_pool(Case::FailedRestart);
     stage.order(&["push", "fail"]);
     stage.hears("terminated");
-    assert_eq!(stage.notes.dropped(), ["four", "three", "two", "one"], "each frame goes, the new stack first");
+    assert_eq!(stage.notes.dropped(), ["two", "one", "four", "three"], "each frame goes, the old stack first");
     assert_eq!(stage.notes.errors_of(["one", "two", "three", "four"]), [1; 4], "the log: {:?}", stage.log());
+    drop(stage.system.terminate_and_run());
+  });
+}
+
+/// `faultRecreate` empties the stack before it waits for the children
+/// (`dungeon/FaultHandling.scala:109-114`), and `newActor` empties it again
+/// (`ActorCell.scala:644`): a behaviour that the hook for a stopped child installs during the
+/// wait does not come to the next instance.
+#[test]
+fn the_old_frames_go_before_a_restart_waits_for_a_child() {
+  in_a_child_process("the_old_frames_go_before_a_restart_waits_for_a_child", || {
+    let mut stage = Stage::hand_driven(Case::WaitForChild);
+    stage.order(&["start a child", "push", "fail", "ping"]);
+    stage.system.run_until_idle();
+    assert_eq!(stage.notes.dropped(), ["two", "one", "the child stops", "late"], "the old stack goes before the wait");
+    assert_eq!(stage.notes.errors_of(["one", "two", "late"]), [1; 3], "the log: {:?}", stage.log());
+    stage.hears("receive");
     drop(stage.system.terminate_and_run());
   });
 }

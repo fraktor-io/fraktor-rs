@@ -3630,7 +3630,6 @@ impl SharedTables {
             let created = self.actor_log_class(&self_ref).map_or("", |class| class.type_name());
             self.publish_debug(&self_ref, &format!("started ({created})"));
           }
-          return;
         },
         | Err(message) => {
           let has_catcher = self.has_failure_catcher();
@@ -3638,6 +3637,7 @@ impl SharedTables {
             self.end_incarnation(cell, &self_ref);
             self.clear_receive_timeout(cell);
             cell.record_start_failure();
+            self.drop_behavior_stack(&self_ref, stack);
             let failure = Failure::of_start(self_ref, wrapper, ActorError::message(message));
             self.handle_invoke_failure(cell, mailbox, failure, &[]);
           } else {
@@ -3654,12 +3654,13 @@ impl SharedTables {
         // A catcher that keeps no payload still gives its name and its text.
         let thrown =
           cause.unwrap_or_else(|| ActorError::from_caught_panic(Box::new(()), cause_type, message.as_deref()));
-        let failure = Failure::of_start(self_ref, wrapper, thrown);
-        self.handle_invoke_failure(cell, mailbox, failure, &[]);
+        let failure = Failure::of_start(self_ref.clone(), wrapper, thrown);
+        // `create` empties the stack before anybody hears of the failure (`ActorCell.scala:661-666`).
+        self.drop_behavior_stack_before(&self_ref, stack, || {
+          self.handle_invoke_failure(cell, mailbox, failure, &[]);
+        });
       },
     }
-    // `create` leaves no behaviour behind when it fails (`ActorCell.scala:662-666`).
-    self.drop_behavior_stack(&cell.self_ref(), stack);
   }
 
   /// Asks every child of `parent` to stop and records the wait for started children.
@@ -4382,6 +4383,27 @@ impl SharedTables {
   fn drop_behavior_stack(&self, self_ref: &ActorRef, mut stack: BehaviorStack) {
     while let Some(frame) = stack.pop_frame() {
       self.drop_termination_field(self_ref, Some(frame));
+    }
+  }
+
+  /// Drops `stack` as [`drop_behavior_stack`](Self::drop_behavior_stack) does, and then goes on
+  /// with `next`.
+  ///
+  /// Without a catcher the panic of a frame still goes to the caller, but behind `next`: nobody
+  /// else would finish the restart, or tell the supervisor of the failure. A panic of `next`
+  /// stays inside then, as the caller can get only one.
+  fn drop_behavior_stack_before(&self, self_ref: &ActorRef, stack: BehaviorStack, next: impl FnOnce()) {
+    let mut next = Some(next);
+    execution_host::settle_unwind(
+      || self.drop_behavior_stack(self_ref, stack),
+      || {
+        if let Some(next) = next.take() {
+          execution_host::ignore_unwind(next);
+        }
+      },
+    );
+    if let Some(next) = next {
+      next();
     }
   }
 
@@ -6458,8 +6480,9 @@ impl SharedTables {
   /// Runs the first half of a restart of `cell` in its own run (Pekko's `faultRecreate`).
   ///
   /// `pre_restart` sees the sender in the cell's [`FailedMessage`], or dead
-  /// letters if the cell has no record. The first half clears the record
-  /// before waiting for children to stop, as Pekko's `clearActorFields` does.
+  /// letters if the cell has no record. The first half clears the record and
+  /// the behaviour stack before it looks at the mailbox and at the children, as
+  /// Pekko's `clearActorFields` does (`dungeon/FaultHandling.scala:109-114`).
   ///
   /// A restart that reaches an actor whose mailbox is not suspended fails the
   /// actor after `pre_restart`, as Pekko's `assert(mailbox.isSuspended)`
@@ -6538,14 +6561,18 @@ impl SharedTables {
       self.drop_published(&target, errors);
     }
     self.release_failed_message(cell, &target);
+    self.drop_behavior_stack_before(&target, old_stack, || self.recreate_cleared(cell, mailbox, cause));
+  }
+
+  /// Goes on with the restart of `cell`, whose fields are cleared: waits for the children that
+  /// stop, or else runs the second half (`dungeon/FaultHandling.scala:113-114`).
+  fn recreate_cleared(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, cause: RestartCause) {
+    let target = cell.self_ref();
     if !mailbox.is_suspended() {
-      // `clearActorFields` empties the behaviour stack (`ActorCell.scala:737-740`).
-      self.drop_behavior_stack(&target, old_stack);
       self.drop_cause(cell, cause);
       self.fail_unsuspended_restart(cell, mailbox);
       return;
     }
-    cell.restore_stack(old_stack);
     let (waits, displaced) = target
       .children_hub()
       .map(|hub| hub.wait_if_dying(WaitReason::Recreation(cause.clone())))
@@ -6595,7 +6622,22 @@ impl SharedTables {
     let survivors: Vec<ActorRef> = self.children_of(&target);
     self.resume_mailbox(&target);
     cell.set_perpetrator(None);
-    let old_stack = cell.take_stack();
+    // `newActor` empties the stack again (`ActorCell.scala:644`): the hook for a stopped child may
+    // have installed a behaviour during the wait.
+    let late = cell.take_stack();
+    self.drop_behavior_stack_before(&target, late, || self.replace_instance(cell, mailbox, cause, survivors));
+  }
+
+  /// Builds the next instance of `cell`, whose stack is empty, and restarts `survivors` behind its
+  /// `post_restart` (`dungeon/FaultHandling.scala:286-301`).
+  fn replace_instance(
+    &self,
+    cell: &mut ActorCell,
+    mailbox: &Mailbox<ActorCell>,
+    cause: RestartCause,
+    survivors: Vec<ActorRef>,
+  ) {
+    let target = cell.self_ref();
     self.end_incarnation(cell, &target);
     let mut local = cell.take_local_state();
     let mut stack = BehaviorStack::new();
@@ -6647,7 +6689,6 @@ impl SharedTables {
         let ActorHookFailure { message, cause_type, cause: restart_cause, .. } = *failure;
         cell.mark_failed_fatally();
         self.release_failed_message(cell, &target);
-        self.drop_behavior_stack(&target, cell.take_stack());
         let failure = Failure {
           child: target.clone(),
           kind: FailureKind::PostRestart,
@@ -6662,11 +6703,14 @@ impl SharedTables {
           initialization_path: None,
           escalation: false,
         };
-        self.handle_invoke_failure(cell, mailbox, failure, &survivors);
+        let stack = cell.take_stack();
+        self.drop_behavior_stack_before(&target, stack, || {
+          self.handle_invoke_failure(cell, mailbox, failure, &survivors);
+          self.drop_cause(cell, cause);
+        });
+        return;
       },
     }
-    // A failure handled inline can release its cause before the old behaviour is dropped.
-    self.drop_behavior_stack(&target, old_stack);
     // The child may hold the last references to the errors that it was restarted for.
     self.drop_cause(cell, cause);
   }

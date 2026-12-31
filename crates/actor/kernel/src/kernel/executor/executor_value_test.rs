@@ -417,20 +417,9 @@ struct RecoveryObservations {
   events: Vec<(Option<String>, String)>,
 }
 
-struct RecoveryScope(Arc<Mutex<RecoveryObservations>>);
-
-impl RecoveryScope {
-  fn enter(observations: &Arc<Mutex<RecoveryObservations>>) -> Self {
-    observations.lock().unwrap().active_recoveries += 1;
-    Self(Arc::clone(observations))
-  }
-}
-
-impl Drop for RecoveryScope {
-  fn drop(&mut self) {
-    self.0.lock().unwrap().active_recoveries -= 1;
-  }
-}
+/// Tells a [`RecoveringParent`] that its restart is over. It is handled behind the whole restart, so
+/// a restart that begins inside another one still finds that one active.
+struct RecoveryIsOver;
 
 struct RecoveryEventSink(Arc<Mutex<RecoveryObservations>>);
 
@@ -1631,7 +1620,11 @@ struct RecoveringParent {
 }
 
 impl Actor for RecoveringParent {
-  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<RecoveryIsOver>() {
+      self.observations.lock().unwrap().active_recoveries -= 1;
+      return Ok(());
+    }
     let observations = Arc::clone(&self.observations);
     let failures = self.failures;
     let stop_on_success = self.stop_on_success;
@@ -1653,20 +1646,17 @@ impl Actor for RecoveringParent {
 
   fn pre_restart(
     &mut self,
-    context: &mut ActorContext<'_>,
+    _context: &mut ActorContext<'_>,
     _reason: &supervision::FailureCause,
     _message: Option<&Message>,
   ) -> Result<(), ActorError> {
-    let scope = RecoveryScope::enter(&self.observations);
-    // The discarded behavior stack outlives child recovery, unlike this hook.
-    context.change_behavior(move |_, _| {
-      let _scope = &scope;
-      Ok(())
-    });
+    self.observations.lock().unwrap().active_recoveries += 1;
     Ok(())
   }
 
-  fn post_restart(&mut self, _context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+  fn post_restart(&mut self, context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+    let own = context.self_ref();
+    context.tell(&own, RecoveryIsOver);
     let mut observations = self.observations.lock().unwrap();
     let depth = observations.active_recoveries;
     observations.restarts += 1;
