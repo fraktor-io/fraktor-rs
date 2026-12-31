@@ -33,6 +33,9 @@ pub(crate) const SEED: &str = "0x2065";
 /// An action, and the fields of the observed state that differ after it.
 pub(crate) type Divergence = (String, Vec<String>);
 
+/// An action, and a field that differs after it, with its value in the model and in the system.
+pub(crate) type Difference = (String, String, String, String);
+
 /// What the walks of one replay did.
 #[derive(Debug, Default)]
 pub(crate) struct Walks {
@@ -40,6 +43,8 @@ pub(crate) struct Walks {
   pub(crate) actions: BTreeSet<String>,
   /// The first divergence of each walk that has one.
   pub(crate) divergences: BTreeSet<Divergence>,
+  /// The fields of these divergences, with the values that differ.
+  pub(crate) differences: BTreeSet<Difference>,
   current: String,
   diverged: bool,
 }
@@ -90,8 +95,12 @@ impl<S: PartialEq + Serialize> PartialEq for Recorded<S> {
     let walks = self.walks.as_ref().or(other.walks.as_ref()).expect("one side is the implementation");
     let mut walks = walks.0.borrow_mut();
     if !walks.diverged && self.state != other.state {
-      let divergence = (walks.current.clone(), differing_fields(&self.state, &other.state));
-      walks.divergences.insert(divergence);
+      let action = walks.current.clone();
+      let (model, system) =
+        if self.walks.is_none() { (&self.state, &other.state) } else { (&other.state, &self.state) };
+      let fields = differing_fields(model, system);
+      walks.divergences.insert((action.clone(), fields.iter().map(|(name, ..)| name.clone()).collect()));
+      walks.differences.extend(fields.into_iter().map(|(name, model, system)| (action.clone(), name, model, system)));
       walks.diverged = true;
     }
     true
@@ -164,11 +173,18 @@ where
   }
 }
 
-fn differing_fields<S: Serialize>(left: &S, right: &S) -> Vec<String> {
+/// The fields that differ, each with its value in `model` and in `system`.
+fn differing_fields<S: Serialize>(model: &S, system: &S) -> Vec<(String, String, String)> {
   let fields = |state: &S| match serde_json::to_value(state).expect("an observed state is plain data") {
     | Value::Object(fields) => fields,
     | other => panic!("an observed state is a record, got {other}"),
   };
-  let right = fields(right);
-  fields(left).into_iter().filter(|(name, value)| right.get(name) != Some(value)).map(|(name, _)| name).collect()
+  let system = fields(system);
+  let value_in_system = |name: &str| system.get(name).cloned().unwrap_or_default();
+  fields(model)
+    .into_iter()
+    .map(|(name, value)| (value_in_system(&name), name, value))
+    .filter(|(found, _, value)| found != value)
+    .map(|(found, name, value)| (name, value.to_string(), found.to_string()))
+    .collect()
 }

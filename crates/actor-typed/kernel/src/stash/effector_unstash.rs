@@ -20,7 +20,10 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use crate::{
   behavior::{Behavior, ExtensibleBehavior, Signal},
   context::{ActorContext, EffectorScope, EffectorTurn},
-  internal::context::erased::{ErasedActorContext, ErasedContextView},
+  internal::{
+    context::erased::{ErasedActorContext, ErasedContextView},
+    UserValue,
+  },
   stash::StashBuffer,
 };
 
@@ -48,7 +51,8 @@ impl EffectorUnstash {
     size: usize,
     depth: usize,
   ) -> Self {
-    Self { source: Arc::new(Wrapped { buffer, wrap: Arc::new(wrap) }), remaining: count, size, depth }
+    let wrap = UserValue::new(Arc::new(wrap) as Wrap<T>);
+    Self { source: Arc::new(Wrapped { buffer, wrap }), remaining: count, size, depth }
   }
 
   /// Limits those of `unstashes` that ask for the same stash to the messages that it held when the
@@ -137,7 +141,7 @@ type Wrap<T> = Arc<dyn Fn(T) -> T + Send + Sync>;
 /// A stash, and what its messages pass through when they leave it.
 struct Wrapped<T: 'static> {
   buffer: StashBuffer<T>,
-  wrap: Wrap<T>,
+  wrap: UserValue<Wrap<T>>,
 }
 
 impl<T: Clone + Send + 'static> Source for Wrapped<T> {
@@ -151,7 +155,12 @@ impl<T: Clone + Send + 'static> Source for Wrapped<T> {
 
   fn lead_to(&self, nested: Box<dyn Any>, taken: &Arc<AtomicBool>) -> Result<Box<dyn Any>, Box<dyn Any>> {
     let inner = *nested.downcast::<Behavior<T>>()?;
-    let turn = StashTurn { inner, buffer: self.buffer.clone(), wrap: self.wrap.clone(), taken: taken.clone() };
+    let turn = StashTurn {
+      inner: UserValue::new(inner),
+      buffer: self.buffer.clone(),
+      wrap: UserValue::new(Arc::clone(&self.wrap)),
+      taken: taken.clone(),
+    };
     Ok(Box::new(Behavior::from_extensible(Arc::new(turn))))
   }
 
@@ -164,15 +173,15 @@ impl<T: Clone + Send + 'static> Source for Wrapped<T> {
 
 /// Stands for a behavior while it handles the oldest message of a stash.
 struct StashTurn<T: 'static> {
-  inner: Behavior<T>,
+  inner: UserValue<Behavior<T>>,
   buffer: StashBuffer<T>,
-  wrap: Wrap<T>,
+  wrap: UserValue<Wrap<T>>,
   taken: Arc<AtomicBool>,
 }
 
 impl<T: Clone + Send + 'static> ExtensibleBehavior<T> for StashTurn<T> {
   fn receive(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError> {
-    ctx.try_delegate(self.inner.clone(), message)
+    ctx.try_delegate(Behavior::clone(&self.inner), message)
   }
 
   fn receive_any(

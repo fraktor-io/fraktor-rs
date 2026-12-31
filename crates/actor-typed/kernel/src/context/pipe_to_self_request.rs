@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
 use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_actor_port::{execution_host, PanicPayload};
 
-use crate::context::PipedFailure;
+use crate::{context::PipedFailure, internal::UserValue};
 
 #[cfg(test)]
 #[path = "pipe_to_self_request_test.rs"]
@@ -52,8 +52,8 @@ type ErasedOutcomeMapper<T> = Box<dyn FnOnce(Result<Box<dyn Any + Send>, ActorEr
 /// future runs to its end on the actor's dispatcher, and its outcome is
 /// paired with the unrun adapter function for the actor to run.
 pub struct PipeToSelfRequest<T: 'static> {
-  future: ErasedOutcomeFuture,
-  map: ErasedOutcomeMapper<T>,
+  future: UserValue<ErasedOutcomeFuture>,
+  map: UserValue<ErasedOutcomeMapper<T>>,
 }
 
 impl<T: 'static> PipeToSelfRequest<T> {
@@ -79,7 +79,11 @@ impl<T: 'static> PipeToSelfRequest<T> {
       };
       map_result(result)
     };
-    Self { future: Box::pin(erased), map: Box::new(map) }
+    Self::of(Box::pin(erased), Box::new(map))
+  }
+
+  const fn of(future: ErasedOutcomeFuture, map: ErasedOutcomeMapper<T>) -> Self {
+    Self { future: UserValue::new(future), map: UserValue::new(map) }
   }
 
   /// The result of `future`, whose panic is a failure, as a body that throws
@@ -127,8 +131,8 @@ impl<T: 'static> PipeToSelfRequest<T> {
 
   /// Transforms the adapted message type from `T` to `U`.
   pub fn map_target<U: 'static>(self, map: impl FnOnce(T) -> U + Send + 'static) -> PipeToSelfRequest<U> {
-    let inner = self.map;
-    PipeToSelfRequest { future: self.future, map: Box::new(move |outcome| map(inner(outcome))) }
+    let inner = self.map.into_inner();
+    PipeToSelfRequest::of(self.future.into_inner(), Box::new(move |outcome| map(inner(outcome))))
   }
 
   /// Polls the future once on the caller, runs each later poll as an
@@ -142,8 +146,8 @@ impl<T: 'static> PipeToSelfRequest<T> {
   pub fn pipe_on(self, dispatcher: Arc<dyn TaskExecutor>, deliver: impl FnOnce(PipedAdaptation<T>) + Send + 'static) {
     let Self { future, map } = self;
     let inline: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
-    DetachedFuture::start(future, dispatcher)
-      .on_complete(move |outcome| deliver(Box::new(move || map(outcome))), inline);
+    DetachedFuture::start(future.into_inner(), dispatcher)
+      .on_complete(move |outcome| deliver(Box::new(move || map.into_inner()(outcome))), inline);
   }
 
   /// Converts this request into a single future producing the unrun
@@ -152,8 +156,8 @@ impl<T: 'static> PipeToSelfRequest<T> {
   pub fn into_future(self) -> Pin<Box<dyn Future<Output = PipedAdaptation<T>> + Send>> {
     let Self { future, map } = self;
     Box::pin(async move {
-      let output = future.await;
-      Box::new(move || map(Ok(output))) as PipedAdaptation<T>
+      let output = future.into_inner().await;
+      Box::new(move || map.into_inner()(Ok(output))) as PipedAdaptation<T>
     })
   }
 }

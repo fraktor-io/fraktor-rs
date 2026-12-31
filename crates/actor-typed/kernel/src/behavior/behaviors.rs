@@ -25,9 +25,12 @@ use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, BehaviorInterceptor, PartialReceive, Signal, Supervise},
   context::ActorContext,
-  internal::behavior::{
-    InterceptorBehavior, LogMessagesInterceptor, MonitorInterceptor, ReceiveBehavior, StatefulBehavior,
-    WithMdcBehaviorInterceptor,
+  internal::{
+    behavior::{
+      InterceptorBehavior, LogMessagesInterceptor, MonitorInterceptor, ReceiveBehavior, StatefulBehavior,
+      WithMdcBehaviorInterceptor,
+    },
+    UserValue,
   },
   logging::LogOptions,
   stash::StashBuffer,
@@ -576,8 +579,9 @@ impl Behaviors {
     Int: BehaviorInterceptor<O, I> + 'static,
     F: Fn() -> Int + Send + Sync + 'static,
   {
+    let (interceptor, behavior) = (UserValue::new(interceptor), UserValue::new(behavior));
     Self::try_setup(move |ctx: &mut dyn ActorContext<O>| {
-      InterceptorBehavior::new(Arc::new(interceptor()), behavior.clone()).pre_start(ctx)
+      InterceptorBehavior::new(Arc::new(interceptor()), Behavior::clone(&behavior)).pre_start(ctx)
     })
   }
 

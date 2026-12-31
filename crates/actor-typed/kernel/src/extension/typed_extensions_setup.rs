@@ -19,7 +19,10 @@
 use alloc::{format, sync::Arc, vec::Vec};
 use core::{convert::Infallible, fmt};
 
-use fraktor_actor_kernel::kernel::actor::{extension::ExtensionError, setup::Setup};
+use fraktor_actor_kernel::kernel::{
+  actor::{extension::ExtensionError, setup::Setup},
+  drop_one_by_one::DropOneByOne,
+};
 
 use crate::{actor_system::ActorSystem, extension::ExtensionId, logging::LogLevel};
 
@@ -28,8 +31,8 @@ type StartupLoader = Arc<dyn Fn(&ActorSystem<Infallible>) -> Result<(), Extensio
 /// Startup lists for `pekko.actor.typed.library-extensions` and `pekko.actor.typed.extensions`.
 #[derive(Clone, Default)]
 pub struct TypedExtensionsSetup {
-  library_extensions: Vec<StartupLoader>,
-  extensions: Vec<StartupLoader>,
+  library_extensions: DropOneByOne<Vec<StartupLoader>>,
+  extensions: DropOneByOne<Vec<StartupLoader>>,
 }
 
 impl TypedExtensionsSetup {
@@ -75,7 +78,7 @@ impl TypedExtensionsSetup {
   }
 
   pub(crate) fn load_into(&self, system: &ActorSystem<Infallible>) -> Result<(), ExtensionError> {
-    self.library_extensions.iter().chain(&self.extensions).try_for_each(|loader| loader(system))
+    self.library_extensions.iter().chain(self.extensions.iter()).try_for_each(|loader| loader(system))
   }
 }
 

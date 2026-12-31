@@ -23,7 +23,7 @@ use core::{
   time::Duration,
 };
 
-use crate::{actor_ref::ActorRef, context::ErasedAskResponseMapper};
+use crate::{actor_ref::ActorRef, context::ErasedAskResponseMapper, internal::UserValue};
 
 /// Metadata, captured request message, and response mapper produced by
 /// [`AskRequest::send`](crate::context::AskRequest::send).
@@ -33,8 +33,8 @@ pub struct SentAsk<T: 'static> {
   pub(crate) response_type: TypeId,
   pub(crate) response_type_name: &'static str,
   pub(crate) request_type_name: &'static str,
-  pub(crate) ask_message: Option<Arc<dyn Any + Send + Sync>>,
-  pub(crate) map_response: ErasedAskResponseMapper<T>,
+  pub(crate) ask_message: UserValue<Option<Arc<dyn Any + Send + Sync>>>,
+  pub(crate) map_response: UserValue<ErasedAskResponseMapper<T>>,
 }
 
 impl<T: 'static> SentAsk<T> {

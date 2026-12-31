@@ -20,6 +20,7 @@ use alloc::{boxed::Box, collections::VecDeque, format, sync::Arc};
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
+use fraktor_actor_port::PanicPayload;
 use spin::Mutex;
 
 use crate::{
@@ -28,7 +29,9 @@ use crate::{
   context::ActorContext,
   internal::{
     adapter::{actor::TypeMismatchMessage, carried::CarriedMessage},
+    behavior::ErasedReceiveBehavior,
     routing::{GroupRouterImpl, RoutingLogic, RoutingLogicLoan},
+    UserDrop, UserValue,
   },
   receptionist::{Listing, Receptionist, ServiceKey},
   stash::UnstashError,
@@ -49,8 +52,8 @@ const INITIAL_STASH_CAPACITY: usize = 10_000;
 pub(crate) struct InitialGroupRouterImpl<T: 'static> {
   service_key: ServiceKey<T>,
   prefer_local_routees: bool,
-  logic: Mutex<Option<Box<dyn RoutingLogic<T>>>>,
-  active: Mutex<Option<Arc<GroupRouterImpl<T>>>>,
+  logic: UserValue<Mutex<Option<Box<dyn RoutingLogic<T>>>>>,
+  active: UserValue<Mutex<Option<Arc<GroupRouterImpl<T>>>>>,
   stash: Mutex<DropOneByOne<VecDeque<T>>>,
 }
 
@@ -65,11 +68,11 @@ impl<T: Send + 'static> InitialGroupRouterImpl<T> {
   ) -> Behavior<T> {
     let listing_ref: ActorRef<Listing> = ctx.self_ref().unsafe_upcast();
     ctx.system().receptionist().tell(Receptionist::subscribe(&service_key, listing_ref));
-    Behavior::from_extensible(Arc::new(Self {
+    Behavior::receive(Arc::new(Self {
       service_key,
       prefer_local_routees,
-      logic: Mutex::new(Some(logic)),
-      active: Mutex::new(None),
+      logic: UserValue::new(Mutex::new(Some(logic))),
+      active: UserValue::new(Mutex::new(None)),
       stash: Mutex::new(DropOneByOne::default()),
     }))
   }
@@ -191,5 +194,17 @@ impl<T: Send + 'static> ExtensibleBehavior<T> for InitialGroupRouterImpl<T> {
 
   fn receive_signal(&self, _ctx: &mut dyn ActorContext<T>, _signal: &Signal) -> Result<Behavior<T>, ActorError> {
     Ok(Behavior::unhandled())
+  }
+}
+
+impl<T: Send + 'static> ErasedReceiveBehavior<T> for InitialGroupRouterImpl<T> {
+  fn release(self: Arc<Self>, lost: &mut dyn FnMut(PanicPayload)) {
+    if let Some(Self { logic, active, stash, .. }) = Arc::into_inner(self) {
+      logic.release(lost);
+      active.release(lost);
+      for message in stash.into_inner() {
+        UserDrop::release(message, lost);
+      }
+    }
   }
 }

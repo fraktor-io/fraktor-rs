@@ -37,7 +37,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, Done};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, Done};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget},
@@ -228,7 +228,8 @@ impl Content {
       | Self::TwoUnconfirmed => {
         let sent =
           [3, 4].map(|job| durable_producer_queue::MessageSent::new(job, job.to_string(), false, NO_QUALIFIER, 0));
-        Some(State { current_seq_nr: 5, unconfirmed: sent.into(), ..empty.confirmed(2, NO_QUALIFIER, 0) })
+        let unconfirmed = DropOneByOne(sent.into());
+        Some(State { current_seq_nr: 5, unconfirmed, ..empty.confirmed(2, NO_QUALIFIER, 0) })
       },
     }
   }

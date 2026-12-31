@@ -25,7 +25,10 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, supervision::ActorError};
+use fraktor_actor_kernel::kernel::{
+  actor::{logging::LogLevel, supervision::ActorError},
+  drop_one_by_one::DropOneByOne,
+};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
@@ -163,8 +166,9 @@ impl Content {
       | Self::PartialMessage => (6, 2, vec![stored(3, true, true), stored(4, true, false), stored(5, false, false)]),
       | Self::NothingUnconfirmed => (5, 4, Vec::new()),
     };
-    let unconfirmed = unconfirmed.into_iter().map(Into::into).collect();
-    State { current_seq_nr, unconfirmed, ..State::empty().confirmed(confirmed, NO_QUALIFIER, 0) }
+    let mut state = State { current_seq_nr, ..State::empty().confirmed(confirmed, NO_QUALIFIER, 0) };
+    state.unconfirmed.extend(unconfirmed.into_iter().map(Into::into));
+    state
   }
 }
 
@@ -758,7 +762,7 @@ fn the_first_loaded_message_is_marked_as_the_first() {
   walk.script.lock().expect("script").state = State {
     current_seq_nr: 5,
     highest_confirmed_seq_nr: 1,
-    unconfirmed: vec![stored(3, true, true).into(), stored(4, true, true).into()],
+    unconfirmed: DropOneByOne(vec![stored(3, true, true).into(), stored(4, true, true).into()]),
     ..State::empty()
   };
   for action in ["producerStarts", "consumerRegisters", "queueAnswers"] {

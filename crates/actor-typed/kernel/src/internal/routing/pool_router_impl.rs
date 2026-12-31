@@ -20,13 +20,18 @@ use alloc::{boxed::Box, format, sync::Arc, vec::Vec};
 use core::convert::Infallible;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_port::PanicPayload;
 use spin::Mutex;
 
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, ExtensibleBehavior, Signal},
   context::ActorContext,
-  internal::routing::{BroadcastPredicate, RoutingLogic, RoutingLogicLoan},
+  internal::{
+    behavior::ErasedReceiveBehavior,
+    routing::{BroadcastPredicate, RoutingLogic, RoutingLogicLoan},
+    UserValue,
+  },
   props::Props,
 };
 
@@ -38,8 +43,8 @@ use crate::{
 /// The routees are all children of the context, as in Pekko, which hands the
 /// logic `context.children` cast to `ActorRef[T]` (`PoolRouterImpl.scala:94`).
 pub(crate) struct PoolRouterImpl<T> {
-  logic: Mutex<Option<Box<dyn RoutingLogic<T>>>>,
-  broadcast: Option<BroadcastPredicate<T>>,
+  logic: UserValue<Mutex<Option<Box<dyn RoutingLogic<T>>>>>,
+  broadcast: UserValue<Option<BroadcastPredicate<T>>>,
 }
 
 impl<T: Send + 'static> PoolRouterImpl<T> {
@@ -59,7 +64,10 @@ impl<T: Send + 'static> PoolRouterImpl<T> {
       ctx.watch(&child);
     }
     logic.routees_updated(Self::routees(ctx.children()));
-    Behavior::from_extensible(Arc::new(Self { logic: Mutex::new(Some(logic)), broadcast }))
+    Behavior::receive(Arc::new(Self {
+      logic: UserValue::new(Mutex::new(Some(logic))),
+      broadcast: UserValue::new(broadcast),
+    }))
   }
 
   /// The children of the context as routees, as Pekko casts
@@ -71,7 +79,7 @@ impl<T: Send + 'static> PoolRouterImpl<T> {
 
 impl<T: Send + 'static> ExtensibleBehavior<T> for PoolRouterImpl<T> {
   fn receive(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError> {
-    match &self.broadcast {
+    match &*self.broadcast {
       | Some(broadcast) if broadcast.accepts(&message) => {
         for receiver in &Self::routees(ctx.children()) {
           receiver.tell(broadcast.copy(&message));
@@ -100,5 +108,14 @@ impl<T: Send + 'static> ExtensibleBehavior<T> for PoolRouterImpl<T> {
     ctx.log().debug(&format!("Pool child stopped [{}]", terminated.actor_ref().path()));
     RoutingLogicLoan::take(&self.logic).logic().routees_updated(Self::routees(children));
     Ok(Behavior::same())
+  }
+}
+
+impl<T: Send + 'static> ErasedReceiveBehavior<T> for PoolRouterImpl<T> {
+  fn release(self: Arc<Self>, lost: &mut dyn FnMut(PanicPayload)) {
+    if let Some(Self { logic, broadcast }) = Arc::into_inner(self) {
+      logic.release(lost);
+      broadcast.release(lost);
+    }
   }
 }

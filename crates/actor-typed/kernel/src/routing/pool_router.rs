@@ -23,8 +23,9 @@ use crate::{
   actor_system::ActorSystemView,
   behavior::{Behavior, Behaviors},
   context::ActorContext,
-  internal::routing::{
-    BroadcastPredicate, ConsistentHashingLogic, PoolRouterImpl, RandomLogic, RoundRobinLogic, RoutingLogic,
+  internal::{
+    routing::{BroadcastPredicate, ConsistentHashingLogic, PoolRouterImpl, RandomLogic, RoundRobinLogic, RoutingLogic},
+    UserValue,
   },
   props::Props,
 };
@@ -41,9 +42,9 @@ type LogicFactory<T> = Arc<dyn Fn(&dyn ActorSystemView) -> Box<dyn RoutingLogic<
 /// behavior spawns its own children and routing logic.
 pub struct PoolRouter<T: 'static> {
   pool_size: usize,
-  behavior: Behavior<T>,
-  logic_factory: LogicFactory<T>,
-  broadcast: Option<BroadcastPredicate<T>>,
+  behavior: UserValue<Behavior<T>>,
+  logic_factory: UserValue<LogicFactory<T>>,
+  broadcast: UserValue<Option<BroadcastPredicate<T>>>,
   routee_props: Props,
 }
 
@@ -51,11 +52,17 @@ impl<T: Send + 'static> PoolRouter<T> {
   pub(crate) fn new(pool_size: usize, behavior: Behavior<T>) -> Self {
     Self {
       pool_size: Self::positive(pool_size),
-      behavior,
-      logic_factory: Arc::new(|_: &dyn ActorSystemView| Box::new(RoundRobinLogic::new())),
-      broadcast: None,
+      behavior: UserValue::new(behavior),
+      logic_factory: Self::logic_factory(|_| Box::new(RoundRobinLogic::new())),
+      broadcast: UserValue::new(None),
       routee_props: Props::empty(),
     }
+  }
+
+  fn logic_factory(
+    make: impl Fn(&dyn ActorSystemView) -> Box<dyn RoutingLogic<T>> + Send + Sync + 'static,
+  ) -> UserValue<LogicFactory<T>> {
+    UserValue::new(Arc::new(make))
   }
 
   fn positive(pool_size: usize) -> usize {
@@ -71,7 +78,7 @@ impl<T: Send + 'static> PoolRouter<T> {
   /// Mirrors `PoolRouter.withRandomRouting`.
   #[must_use]
   pub fn with_random_routing(self) -> Self {
-    Self { logic_factory: Arc::new(|_: &dyn ActorSystemView| Box::new(RandomLogic::new())), ..self }
+    Self { logic_factory: Self::logic_factory(|_| Box::new(RandomLogic::new())), ..self }
   }
 
   /// Routes the messages to the routees in turn, which gives each routee the
@@ -80,7 +87,7 @@ impl<T: Send + 'static> PoolRouter<T> {
   /// Mirrors `PoolRouter.withRoundRobinRouting`.
   #[must_use]
   pub fn with_round_robin_routing(self) -> Self {
-    Self { logic_factory: Arc::new(|_: &dyn ActorSystemView| Box::new(RoundRobinLogic::new())), ..self }
+    Self { logic_factory: Self::logic_factory(|_| Box::new(RoundRobinLogic::new())), ..self }
   }
 
   /// Routes each message to the routee that owns its hash key on a
@@ -100,7 +107,7 @@ impl<T: Send + 'static> PoolRouter<T> {
   ) -> Self {
     let mapping: Arc<dyn Fn(&T) -> String + Send + Sync> = Arc::new(mapping);
     Self {
-      logic_factory: Arc::new(move |system: &dyn ActorSystemView| {
+      logic_factory: Self::logic_factory(move |system| {
         Box::new(ConsistentHashingLogic::new(virtual_nodes_factor, Arc::clone(&mapping), system.address().clone()))
       }),
       ..self
@@ -135,7 +142,7 @@ impl<T: Send + 'static> PoolRouter<T> {
   where
     T: Clone,
   {
-    Self { broadcast: Some(BroadcastPredicate::new(predicate)), ..self }
+    Self { broadcast: UserValue::new(Some(BroadcastPredicate::new(predicate))), ..self }
   }
 }
 

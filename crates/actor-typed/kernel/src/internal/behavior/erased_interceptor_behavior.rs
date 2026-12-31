@@ -17,10 +17,11 @@
 //! Type-erased interface for an intercepted behavior whose inner message type
 //! may differ from its outer message type `O`.
 
-use alloc::boxed::Box;
+use alloc::{boxed::Box, sync::Arc};
 use core::{any::Any, fmt};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_port::PanicPayload;
 
 use crate::{
   behavior::{error::BehaviorProtocolError, AnyBehaviorInterceptor, Behavior, PartialReceive, Signal},
@@ -75,6 +76,10 @@ pub(crate) trait ErasedInterceptorBehavior<O: 'static>: Send + Sync {
 
   /// Returns this stack with the behavior `depth` interceptors below the nested one replaced.
   fn map_nested(&self, depth: usize, map: &mut dyn FnMut(Box<dyn Any>) -> Box<dyn Any>) -> Behavior<O>;
+
+  /// Drops each value of the user by itself, and hands each panic to `lost`. A behavior that another
+  /// handle holds too keeps its values.
+  fn release(self: Arc<Self>, lost: &mut dyn FnMut(PanicPayload));
 
   /// Formats this intercepted behavior for `Debug`.
   fn fmt_debug(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result;

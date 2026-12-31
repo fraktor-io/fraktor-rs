@@ -20,11 +20,12 @@ use alloc::{boxed::Box, sync::Arc};
 use core::{any::Any, marker::PhantomData};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_port::PanicPayload;
 
 use crate::{
   behavior::{Behavior, ExtensibleBehavior, PartialReceive, Signal},
   context::ActorContext,
-  internal::{adapter::actor::TypeMismatchMessage, behavior::ErasedReceiveBehavior},
+  internal::{adapter::actor::TypeMismatchMessage, behavior::ErasedReceiveBehavior, UserValue},
 };
 
 /// A behavior that hands each message to a function, and each signal to
@@ -39,8 +40,8 @@ use crate::{
 /// [`Signal::MessageAdaptionFailure`] the behavior leaves unhandled fails it
 /// with the cause, so its supervision handles the failure.
 pub(crate) struct ReceiveBehavior<T: 'static, F, G> {
-  on_message: F,
-  on_signal: Option<G>,
+  on_message: UserValue<F>,
+  on_signal: UserValue<Option<G>>,
   _message: PhantomData<fn(T)>,
 }
 
@@ -52,7 +53,7 @@ where
   /// Builds a receive behavior directly from an in-place message handler and
   /// an optional signal handler.
   pub(crate) const fn new(on_message: F, on_signal: Option<G>) -> Self {
-    Self { on_message, on_signal, _message: PhantomData }
+    Self { on_message: UserValue::new(on_message), on_signal: UserValue::new(on_signal), _message: PhantomData }
   }
 }
 
@@ -120,6 +121,13 @@ where
     let next = self.receive_in_place(ctx, &mut slot)?;
     Ok(PartialReceive::from_slot(next, slot, |untaken| ctx.discard_message(untaken)))
   }
+
+  fn release(self: Arc<Self>, lost: &mut dyn FnMut(PanicPayload)) {
+    if let Some(Self { on_message, on_signal, .. }) = Arc::into_inner(self) {
+      on_message.release(lost);
+      on_signal.release(lost);
+    }
+  }
 }
 
 impl<T: 'static, F, G> ExtensibleBehavior<T> for ReceiveBehavior<T, F, G>
@@ -132,7 +140,7 @@ where
   }
 
   fn receive_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError> {
-    let next = match &self.on_signal {
+    let next = match &*self.on_signal {
       | Some(on_signal) => on_signal(ctx, signal)?,
       | None => Behavior::unhandled(),
     };

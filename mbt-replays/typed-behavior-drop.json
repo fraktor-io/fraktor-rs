@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/typed_behavior_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "typed-behavior-drop-mutants"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "typed_behavior_drop_mbt_test::typed_behavior_drop_matches_quint_spec",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}
