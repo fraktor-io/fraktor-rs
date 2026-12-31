@@ -262,6 +262,11 @@ path = "tests/async_dns_resolver_mbt_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "tcp_dns_client_mbt_test"
+path = "tests/tcp_dns_client_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "capacity_limit_spec"
 path = "tests/capacity_limit_spec.rs"
 required-features = ["std"]
