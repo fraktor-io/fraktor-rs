@@ -48,6 +48,7 @@ pub(crate) enum Signal {
   AbruptEnd,
   Cancellation,
   Demand,
+  Element,
   /// The panic of a destructor, in place of the signal.
   Panic,
 }

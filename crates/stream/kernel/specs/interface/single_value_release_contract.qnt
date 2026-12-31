@@ -5,8 +5,8 @@
 // How a stage lets go of a single user value, or of the values that it collects, and what its neighbour hears next.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:244-273, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:95-130, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2487-2529, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-966
-// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala:29-53, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDetacherSpec.scala:31-38, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:195-240, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala:112-143, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala:273-316
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:244-273, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:95-130, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-585, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2487-2529, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-966
+// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala:29-53, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDetacherSpec.scala:31-38, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:195-240, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala:112-143, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala:273-316, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala:61-74
 // Differences: none.
 //
 // A stage holds one to three values until an event leaves it no use for them. Which stage and which event that is
@@ -25,7 +25,7 @@ module single_value_release_contract {
   // fraktor-added: every stage and event of the spec.
   pure val ROUTES: Set[Route] = Set(
     SeqFails, SeqStops, SeqUnread, TailAndError, DetacherFails,
-    PartitionRefuses, PartitionSkips, PartitionToClosed, PartitionPendingLeaves,
+    PartitionRefuses, PartitionSkips, PartitionToClosed, PartitionPendingLeaves, ScanCompletes,
   )
 
   // fraktor-added: the values that a stage holds.
@@ -34,7 +34,8 @@ module single_value_release_contract {
   // The stage and its event. `Sink.seq` whose upstream fails, whose stream is stopped, or whose upstream completes when
   // nobody has the result. A `statefulMap` with its last element and the failure of its upstream, whose downstream
   // cancels. A detacher whose upstream fails. A partition whose function fails and stops or resumes the stage, whose
-  // element is for a closed outlet, or whose waiting element is for an outlet that cancels.
+  // element is for a closed outlet, or whose waiting element is for an outlet that cancels. A `scanAsync` whose
+  // future completes with the next result.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:887-966
   type Route =
     | SeqFails
@@ -46,10 +47,11 @@ module single_value_release_contract {
     | PartitionSkips
     | PartitionToClosed
     | PartitionPendingLeaves
+    | ScanCompletes
 
   // fraktor-added: what the neighbour that waits has heard: nothing, a failure, the end of a stream that was stopped, a
-  // demand, or the panic of a destructor in place of one of them.
-  type Signal = Unheard | Failure | AbruptEnd | Demand | Panic
+  // demand, an element, or the panic of a destructor in place of one of them.
+  type Signal = Unheard | Failure | AbruptEnd | Demand | Element | Panic
 
   // fraktor-added: the stage holds its values, lets go of them, or has signalled.
   type Phase = Open | Releasing | Over
@@ -77,19 +79,22 @@ module single_value_release_contract {
   var lastAction: Action
 
   // `buf` has every element, `emit` has the last element while its continuation has the failure, and a detacher and a
-  // partition have one element.
+  // partition have one element. A `scanAsync` has the completed future with what that keeps, and the current value,
+  // which the result replaces (Ops.scala:539-543).
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2515-2521
   pure def held(route: Route): Set[Value] =
     if (Set(SeqFails, SeqStops, SeqUnread).contains(route)) VALUES
-    else if (route == TailAndError) Set(First, Second)
+    else if (Set(TailAndError, ScanCompletes).contains(route)) Set(First, Second)
     else Set(First)
 
   // `failStage` and `tryFailure` pass a failure on, `postStop` fails the result, and `pull` asks for the next element.
-  // Nobody waits for a result that nobody has, or behind a cancellation.
+  // `pushAndPullOrFinish` pushes the result of a scan (Ops.scala:523-526). Nobody waits for a result that nobody has,
+  // or behind a cancellation.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:254-267
   pure def nextSignal(route: Route): Signal =
     if (Set(SeqFails, DetacherFails, PartitionRefuses).contains(route)) Failure
     else if (route == SeqStops) AbruptEnd
+    else if (route == ScanCompletes) Element
     else if (Set(SeqUnread, TailAndError).contains(route)) Unheard
     else Demand
 
@@ -262,6 +267,13 @@ module single_value_release_contract {
     .then(letGo).expect(invariant)
     .then(releasePanics(First)).expect(invariant)
     .then(finish).expect(invariant and state.seen.signal == Demand)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:539-543
+  run aScanPassesTheResultOfACompletedFutureOnTest = initWith(ScanCompletes, Set(First, Second))
+    .then(letGo).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(releasePanics(Second)).expect(invariant)
+    .then(finish).expect(invariant and state.seen.released == Set(First, Second) and state.seen.signal == Element)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:953-966
   run aQuietValueGoesWithoutAPanicTest = initWith(PartitionPendingLeaves, Set())
