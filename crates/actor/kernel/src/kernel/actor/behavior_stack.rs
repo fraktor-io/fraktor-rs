@@ -19,6 +19,7 @@
 #![cfg_attr(not(test), deny(clippy::expect_used))]
 
 use alloc::{boxed::Box, vec::Vec};
+use core::mem;
 
 use crate::kernel::{
   actor::{supervision::ActorError, ActorContext},
@@ -163,6 +164,53 @@ impl Drop for BehaviorStack {
   fn drop(&mut self) {
     while let Some(frame) = self.pop_frame() {
       ignore_unwind(|| drop(frame));
+    }
+  }
+}
+
+/// Holds the behaviour head [`ActorContext::run_behavior`] took out of
+/// the stack and puts it back when the delivery ends, on a panic as on
+/// a return. A frame that has left the stack while it ran is dropped here, and
+/// a panic of that drop stays inside when the delivery unwinds already.
+///
+/// The stack is named through a raw pointer because the running frame
+/// receives the whole context, stack included, while it runs: the
+/// guard must not hold a borrow of the stack across that call. The
+/// pointer stays valid because the guard is dropped before the context
+/// it was taken from, and the stack outlives both.
+pub(super) struct RunningRestore {
+  stack: *mut BehaviorStack,
+  running: mem::ManuallyDrop<Running>,
+  has_returned: bool,
+}
+
+impl RunningRestore {
+  pub(super) fn new(stack: *mut BehaviorStack, running: Running) -> Self {
+    Self { stack, running: mem::ManuallyDrop::new(running), has_returned: false }
+  }
+
+  pub(super) fn running(&mut self) -> &mut Running {
+    &mut self.running
+  }
+
+  /// Puts the head back after a delivery that has returned, so a panic of a dropped frame gets out.
+  pub(super) fn finish(mut self) {
+    self.has_returned = true;
+  }
+}
+
+impl Drop for RunningRestore {
+  fn drop(&mut self) {
+    // SAFETY: `drop` runs once and `self.running` is never accessed after this take.
+    let running = unsafe { mem::ManuallyDrop::take(&mut self.running) };
+    // SAFETY: the pointer names the stack of the context this guard
+    // was taken from, which outlives the guard, and no other borrow
+    // of that stack is alive here.
+    let left = unsafe { &mut *self.stack }.finish_running(running);
+    if self.has_returned {
+      drop(left);
+    } else {
+      ignore_unwind(|| drop(left));
     }
   }
 }

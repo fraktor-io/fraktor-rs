@@ -25,12 +25,10 @@
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ActorSelection;
-use crate::kernel::actor::actor_system::configuration::DebugSettings;
-use crate::kernel::actor::actor_system::WeakActorSystem;
+use crate::kernel::actor::actor_system::{configuration::DebugSettings, WeakActorSystem};
+use crate::kernel::actor::behavior_stack::RunningRestore;
 use crate::kernel::actor::death_watch::WatchNotice;
-use crate::kernel::actor::error::ActorCreationError;
-use crate::kernel::actor::error::ForeignFunctionRefError;
-use crate::kernel::actor::error::WatchMessageMismatchError;
+use crate::kernel::actor::error::{ActorCreationError, ForeignFunctionRefError, WatchMessageMismatchError};
 use crate::kernel::actor::error::{StashError, StashOverflowError};
 use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort};
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
@@ -39,29 +37,14 @@ use crate::kernel::actor::scheduler::{Cancellable, ScheduleError, Scheduler, Tas
 use crate::kernel::actor::supervision::{ActorError, DeathPactError, FailureCause, SupervisorStrategy};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
-use crate::kernel::actor::timer::TimerScheduler;
-use crate::kernel::actor::timer::TimerSchedulerImpl;
-use crate::kernel::actor::Actor;
-use crate::kernel::actor::BehaviorStack;
-use crate::kernel::actor::DeliveryToken;
-use crate::kernel::actor::FunctionRef;
-use crate::kernel::actor::Props;
-use crate::kernel::actor::Running;
-use crate::kernel::actor::Terminated;
+use crate::kernel::actor::timer::{TimerScheduler, TimerSchedulerImpl};
+use crate::kernel::actor::{Actor, BehaviorStack, DeliveryToken, FunctionRef, Props, Running, Terminated};
 use crate::kernel::event::EventStream;
-use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::executor::{CellLocalState, DeferredReply, SharedTables};
 use crate::kernel::message::{Envelope, Message};
-use crate::kernel::sync::Arc;
-use crate::kernel::sync::LockCell;
-use alloc::boxed::Box;
-use alloc::collections::BTreeSet;
-use alloc::string::String;
-use alloc::vec::Vec;
-use core::any::Any;
-use core::fmt;
-use core::mem;
-use core::time::Duration;
+use crate::kernel::sync::{Arc, LockCell};
+use alloc::{boxed::Box, collections::BTreeSet, string::String, vec::Vec};
+use core::{any::Any, fmt, mem, time::Duration};
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::actor_path;
@@ -297,7 +280,6 @@ impl<'a> ActorContext<'a> {
     self.shared.publish_event(event);
   }
 
-  /// Returns the event stream of the system, if one is set.
   /// Returns the `pekko.actor.debug` settings of the system.
   pub(crate) fn debug_settings(&self) -> DebugSettings {
     self.shared.debug_settings()
@@ -420,8 +402,7 @@ impl<'a> ActorContext<'a> {
       | Running::Frame { frame, .. } => frame(self, message),
       | Running::Receive => initial.receive(self, message),
     };
-    restore.has_returned = true;
-    drop(restore);
+    restore.finish();
     if has_delivery_hooks {
       self.delivery_mdc = None;
     }
@@ -1056,47 +1037,5 @@ impl<'a> ActorContext<'a> {
   pub(crate) fn forward(&mut self, target: &ActorRef, message: Message) {
     let sender = self.sender();
     target.send_message(message, sender);
-  }
-}
-
-/// Holds the behaviour head [`ActorContext::run_behavior`] took out of
-/// the stack and puts it back when the delivery ends, on a panic as on
-/// a return. A frame that has left the stack while it ran is dropped here, and
-/// a panic of that drop stays inside when the delivery unwinds already.
-///
-/// The stack is named through a raw pointer because the running frame
-/// receives the whole context, stack included, while it runs: the
-/// guard must not hold a borrow of the stack across that call. The
-/// pointer stays valid because the guard is dropped before the context
-/// it was taken from, and the stack outlives both.
-struct RunningRestore {
-  stack: *mut BehaviorStack,
-  running: mem::ManuallyDrop<Running>,
-  has_returned: bool,
-}
-
-impl RunningRestore {
-  fn new(stack: *mut BehaviorStack, running: Running) -> Self {
-    Self { stack, running: mem::ManuallyDrop::new(running), has_returned: false }
-  }
-
-  fn running(&mut self) -> &mut Running {
-    &mut self.running
-  }
-}
-
-impl Drop for RunningRestore {
-  fn drop(&mut self) {
-    // SAFETY: `drop` runs once and `self.running` is never accessed after this take.
-    let running = unsafe { mem::ManuallyDrop::take(&mut self.running) };
-    // SAFETY: the pointer names the stack of the context this guard
-    // was taken from, which outlives the guard, and no other borrow
-    // of that stack is alive here.
-    let left = unsafe { &mut *self.stack }.finish_running(running);
-    if self.has_returned {
-      drop(left);
-    } else {
-      ignore_unwind(|| drop(left));
-    }
   }
 }
