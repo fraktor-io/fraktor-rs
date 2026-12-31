@@ -30,6 +30,7 @@ use super::system_thread_numbers::SystemThreadNumbers;
 use crate::kernel::actor::error::UnsupportedOperationError;
 use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::LogPublisher;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::event::{EventStreamBus, EventStreamBusWeak};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 
@@ -144,9 +145,10 @@ impl ThreadFailureHandler {
       }
     });
     if let RunOutcome::Failed { message, cause_type, payload } = outcome {
+      let mut payload = DropOneByOne(payload);
       if let Some(uncaught_log) = self.log.get() {
         let text = format!("Uncaught error from thread [{thread_name}]");
-        uncaught_log.log.error_with_failure(cause_type, message, payload, &text);
+        uncaught_log.log.error_with_failure(cause_type, message, payload.take(), &text);
       }
     }
   }

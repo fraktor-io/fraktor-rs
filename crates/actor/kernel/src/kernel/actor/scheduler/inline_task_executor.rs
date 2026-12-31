@@ -23,7 +23,7 @@ use core::any::Any;
 use fraktor_actor_port::ExecutionFailure;
 
 use super::TaskExecutor;
-use crate::kernel::execution_host::write_standard_err;
+use crate::kernel::execution_host::{with_quiet_drop, write_standard_err};
 
 /// A [`TaskExecutor`] that runs submitted closures immediately on the calling
 /// thread.
@@ -54,11 +54,11 @@ impl TaskExecutor for InlineTaskExecutor {
     &self,
     message: Option<&str>,
     cause_type: &'static str,
-    _cause: Option<Box<dyn Any + Send>>,
+    cause: Option<Box<dyn Any + Send>>,
   ) {
-    match message {
+    with_quiet_drop(cause, |_| match message {
       | Some(message) => write_standard_err(&format!("InlineTaskExecutor: task failed [{cause_type}]: {message}")),
       | None => write_standard_err(&format!("InlineTaskExecutor: task failed [{cause_type}]")),
-    }
+    });
   }
 }

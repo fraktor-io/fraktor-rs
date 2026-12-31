@@ -34,7 +34,7 @@ use crate::kernel::dispatch::{
 };
 use crate::kernel::event::EventStream;
 use crate::kernel::execution_context::{submit, Detour};
-use crate::kernel::execution_host::{catch_unwind, describe_panic_payload};
+use crate::kernel::execution_host::{catch_unwind, describe_panic_payload, with_quiet_drop};
 use crate::kernel::sync::{Arc, LockCell, SetOnce, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DispatcherExecutorFactory, ExecutionFailure, Runnable};
@@ -461,12 +461,14 @@ fn publish_error(
   event_sink: &LockCell<Option<Arc<dyn EventSink>>>,
   error: Error,
 ) {
-  let stream = event_stream.with(|stream| stream.clone());
-  if let Some(stream) = stream {
-    DispatchFailureReporting::report(&stream, error.clone());
-  }
-  let sink = event_sink.with(|sink| sink.clone());
-  if let Some(sink) = sink {
-    sink.publish(&error);
-  }
+  with_quiet_drop(error, |error| {
+    let stream = event_stream.with(|stream| stream.clone());
+    if let Some(stream) = stream {
+      DispatchFailureReporting::report(&stream, error.clone());
+    }
+    let sink = event_sink.with(|sink| sink.clone());
+    if let Some(sink) = sink {
+      sink.publish(error);
+    }
+  });
 }

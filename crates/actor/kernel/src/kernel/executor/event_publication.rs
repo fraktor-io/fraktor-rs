@@ -45,7 +45,7 @@ use crate::kernel::{
   },
   dispatch::DispatchFailureReporting,
   event::EventStream,
-  execution_host::describe_panic_payload,
+  execution_host::{describe_panic_payload, with_quiet_drop},
   message::Message,
   serialization::verification::SerializationCheckFailed,
   sync::Arc,
@@ -180,15 +180,17 @@ impl SharedTables {
   /// context, and that failure goes to the standard output
   /// (`AbstractDispatcher.scala:93-102`).
   pub(super) fn report_dispatch_failure(&self, error: Error) {
-    DispatchFailureReporting::report_with(self.effective_context_id(), error, |error| {
-      let stream = self.inner.with(|s| s.event_stream.clone());
-      if let Some(stream) = stream {
-        stream.publish(error.clone());
-      }
-      let sink = self.event_sink.with(|sink| sink.clone());
-      if let Some(sink) = sink {
-        sink.publish(&error);
-      }
+    with_quiet_drop(error, |error| {
+      DispatchFailureReporting::report_with(self.effective_context_id(), error.clone(), |error| {
+        let stream = self.inner.with(|s| s.event_stream.clone());
+        if let Some(stream) = stream {
+          stream.publish(error.clone());
+        }
+        let sink = self.event_sink.with(|sink| sink.clone());
+        if let Some(sink) = sink {
+          sink.publish(&error);
+        }
+      });
     });
   }
 
@@ -233,6 +235,10 @@ impl SharedTables {
   /// straight to `system.eventStream` goes through
   /// [`Self::publish_failure_event`] instead, which drops nothing.
   pub(crate) fn publish_as_cell<E: LogEvent + Clone + Send + Sync + 'static>(&self, event: E) {
+    with_quiet_drop(event, |event| self.lend_as_cell(event));
+  }
+
+  fn lend_as_cell<E: LogEvent + Clone + Send + Sync + 'static>(&self, event: &E) {
     let stream = self.inner.with(|s| s.event_stream.clone());
     let catcher = self.failure_catcher();
     if let Some(stream) = stream {
@@ -255,7 +261,7 @@ impl SharedTables {
     }
     let sink = self.event_sink.with(|sink| sink.clone());
     if let Some(sink) = sink {
-      sink.publish(&event);
+      sink.publish(event);
     }
   }
 
@@ -287,14 +293,16 @@ impl SharedTables {
   /// installed sink, as Pekko's straight `system.eventStream.publish` does:
   /// a subscriber's failure unwinds to the caller.
   pub(crate) fn publish_failure_event(&self, event: Error) {
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(event.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&event);
-    }
+    with_quiet_drop(event, |event| {
+      let stream = self.inner.with(|s| s.event_stream.clone());
+      if let Some(stream) = stream {
+        stream.publish(event.clone());
+      }
+      let sink = self.event_sink.with(|sink| sink.clone());
+      if let Some(sink) = sink {
+        sink.publish(event);
+      }
+    });
   }
 
   /// Publishes the report of a message an actor did not handle. A message

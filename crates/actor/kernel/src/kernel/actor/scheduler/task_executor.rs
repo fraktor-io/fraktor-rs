@@ -22,6 +22,7 @@ use core::any::Any;
 use fraktor_actor_port::ExecutionFailure;
 
 use crate::kernel::execution_context::Detour;
+use crate::kernel::execution_host::with_quiet_drop;
 use crate::kernel::sync::Arc;
 
 /// Executes work submitted by a [`Scheduler`](super::Scheduler).
@@ -54,7 +55,7 @@ pub trait TaskExecutor: Send + Sync {
     _cause_type: &'static str,
     _cause: Option<Box<dyn Any + Send>>,
   ) {
-    self.report_failure(message);
+    with_quiet_drop(_cause, |_| self.report_failure(message));
   }
 
   /// Reports a failure that escaped a running task (such as a repeating

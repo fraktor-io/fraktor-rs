@@ -37,6 +37,7 @@ use super::{
 };
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{arc_dyn, Arc, LockCell, SetOnce, SpinLockFactory, Weak};
 use fraktor_actor_port::scheduler::TickOutcome;
@@ -450,7 +451,8 @@ impl SchedulerInner {
     }
     self.wake_driver();
     let tick_ended = self.await_driver_tick();
-    let drained = self.wheel.with(|wheel| self.queue.with(|queue| wheel.clear_all(queue.take_all())));
+    // A panic of the log leaves the loop below, and the tasks that still wait drop in that unwind.
+    let drained = DropOneByOne(self.wheel.with(|wheel| self.queue.with(|queue| wheel.clear_all(queue.take_all()))));
     if !tick_ended {
       self.release_driver_log();
       for holder in drained {

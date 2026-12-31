@@ -23,6 +23,7 @@ use alloc::vec::Vec;
 use core::any::Any;
 use core::error::Error;
 use core::time::Duration;
+use std::panic::panic_any;
 
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::{NoThread, ThreadFactory, ThreadSpawner};
@@ -322,6 +323,36 @@ impl LoggingFilter for StreamHoldingFilter {
   fn is_debug_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
     true
   }
+}
+
+/// Panics as it is dropped.
+struct LoudFailure(Arc<AtomicBool>);
+
+impl Drop for LoudFailure {
+  fn drop(&mut self) {
+    self.0.store(true, Ordering::SeqCst);
+    panic!("expected panic of the drop of a failure");
+  }
+}
+
+#[test]
+fn a_managed_thread_without_a_log_drops_its_failure_quietly() {
+  let system = ActorSystem::new("GoneLog", Arc::new(ChannelBoundary::new()));
+  let stream = EventStream::new(system.downgrade(), false);
+  let threads = Arc::new(Threads::default());
+  let filter = stream.make_logging_filter(&ActorSystemSetup::empty());
+  let log = LogPublisher::with_filter(&stream, "log", LogClass::new(0), filter);
+  let factory =
+    factory_on(&threads).with_uncaught_handler(Arc::new(UnwindCatcher), stream.bus(), stream.log_level_handle(), log);
+  let (managed, release) = factory.for_managed_thread("managed");
+  release.expect("managed thread has a release handle")();
+  drop((factory, stream));
+
+  let dropped = Arc::new(AtomicBool::new(false));
+  let failure = LoudFailure(Arc::clone(&dropped));
+  managed.new_thread(Box::new(move || panic_any(failure))).start().expect("no panic leaves the thread");
+
+  assert!(dropped.load(Ordering::SeqCst), "the failure is gone");
 }
 
 #[test]

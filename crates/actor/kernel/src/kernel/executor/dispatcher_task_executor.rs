@@ -31,6 +31,7 @@ use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::DispatchFailureReporting;
 use crate::kernel::event::EventStream;
 use crate::kernel::execution_context::Detour;
+use crate::kernel::execution_host::with_quiet_drop;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::{sync::LockFactory, ExecutionFailure};
 
@@ -84,14 +85,16 @@ impl DispatcherTaskExecutor {
   }
 
   fn publish(&self, error: Error) {
-    let stream = self.event_stream.with(|stream| stream.clone());
-    if let Some(stream) = stream {
-      DispatchFailureReporting::report(&stream, error.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&error);
-    }
+    with_quiet_drop(error, |error| {
+      let stream = self.event_stream.with(|stream| stream.clone());
+      if let Some(stream) = stream {
+        DispatchFailureReporting::report(&stream, error.clone());
+      }
+      let sink = self.event_sink.with(|sink| sink.clone());
+      if let Some(sink) = sink {
+        sink.publish(error);
+      }
+    });
   }
 }
 

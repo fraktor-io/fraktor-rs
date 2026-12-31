@@ -28,6 +28,7 @@ use core::any::TypeId;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::event::EventClass;
+use crate::kernel::execution_host::with_quiet_drop;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
@@ -138,16 +139,17 @@ impl EventStreamBus {
   /// delivering, and publishes through the promoted state. The class
   /// resolution and recipient collection are the same as [`EventStreamBus::publish`].
   fn publish_through<E: Any + Send + Sync>(state: &LockCell<BusState>, event: E) {
-    let message = Message::new(event);
-    let class = if TypeId::of::<E>() == TypeId::of::<Message>() {
-      EventClass::of_type_id(message.payload_type_id())
-    } else {
-      EventClass::of::<E>()
-    };
-    let recipients = state.with(|state| state.recipients_of(class));
-    for recipient in recipients {
-      recipient.tell(message.clone(), recipient.no_sender());
-    }
+    with_quiet_drop(Message::new(event), |message| {
+      let class = if TypeId::of::<E>() == TypeId::of::<Message>() {
+        EventClass::of_type_id(message.payload_type_id())
+      } else {
+        EventClass::of::<E>()
+      };
+      let recipients = state.with(|state| state.recipients_of(class));
+      for recipient in recipients {
+        recipient.tell(message.clone(), recipient.no_sender());
+      }
+    });
   }
 
   /// Returns a weak handle to the shared state of this table.

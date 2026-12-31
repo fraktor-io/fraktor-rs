@@ -35,6 +35,7 @@ use crate::kernel::actor::ActorContext;
 use crate::kernel::event::EventStream;
 use crate::kernel::event::EventStreamBus;
 use crate::kernel::event::EventStreamBusWeak;
+use crate::kernel::execution_host::with_quiet_drop;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -393,17 +394,20 @@ impl LogPublisher {
     C: fmt::Debug + fmt::Display + Send + Sync + 'static,
     A: fmt::Display,
   {
-    if !self.is_error_enabled() {
-      return;
-    }
-    let message = format_template(template, args);
-    let mdc = self.mdc.clone();
-    let mut event = Error::with_shared_cause(cause, self.log_source.clone(), self.log_class.value(), &message)
-      .with_diagnostics(mdc, self.actor_log_class);
-    if let Some(name) = &self.logger_name {
-      event = event.with_logger_name(name.clone());
-    }
-    self.publish(event);
+    with_quiet_drop(cause, |cause| {
+      if !self.is_error_enabled() {
+        return;
+      }
+      let message = format_template(template, args);
+      let mdc = self.mdc.clone();
+      let mut event =
+        Error::with_shared_cause(Arc::clone(cause), self.log_source.clone(), self.log_class.value(), &message)
+          .with_diagnostics(mdc, self.actor_log_class);
+      if let Some(name) = &self.logger_name {
+        event = event.with_logger_name(name.clone());
+      }
+      self.publish(event);
+    });
   }
 
   /// Publishes an error event for a failure caught by a [`FailureCatcher`](fraktor_actor_port::supervision::FailureCatcher).
@@ -414,24 +418,26 @@ impl LogPublisher {
     payload: Option<Box<dyn Any + Send>>,
     message: &str,
   ) {
-    if !self.is_error_enabled() {
-      return;
-    }
-    let mut event = Error::with_cause_and_message(
-      cause_type.to_string(),
-      cause_message,
-      self.log_source.clone(),
-      self.log_class.value(),
-      Some(message),
-    )
-    .with_diagnostics(self.mdc.clone(), self.actor_log_class);
-    if let Some(payload) = payload {
-      event = event.with_captured_cause(ErrorCause::from_payload(payload));
-    }
-    if let Some(name) = &self.logger_name {
-      event = event.with_logger_name(name.clone());
-    }
-    self.publish(event);
+    with_quiet_drop(payload.map(ErrorCause::from_payload), |cause| {
+      if !self.is_error_enabled() {
+        return;
+      }
+      let mut event = Error::with_cause_and_message(
+        cause_type.to_string(),
+        cause_message,
+        self.log_source.clone(),
+        self.log_class.value(),
+        Some(message),
+      )
+      .with_diagnostics(self.mdc.clone(), self.actor_log_class);
+      if let Some(cause) = cause {
+        event = event.with_captured_cause(cause.clone());
+      }
+      if let Some(name) = &self.logger_name {
+        event = event.with_logger_name(name.clone());
+      }
+      self.publish(event);
+    });
   }
 
   /// Publishes a warning event with the metadata of `cause` whose message
@@ -445,18 +451,21 @@ impl LogPublisher {
     C: fmt::Debug + fmt::Display + 'static,
     A: fmt::Display,
   {
-    if !self.is_warning_enabled() {
-      return;
-    }
-    let message = format_template(template, args);
-    let cause_message = cause.to_string();
-    let mut event = Warning::with_cause(cause, self.log_source.clone(), self.log_class.value(), &message, empty_mdc())
-      .with_cause_message(cause_message)
-      .with_diagnostics(self.mdc.clone(), self.actor_log_class);
-    if let Some(name) = &self.logger_name {
-      event = event.with_logger_name(name.clone());
-    }
-    self.publish(event);
+    with_quiet_drop(cause, |cause| {
+      if !self.is_warning_enabled() {
+        return;
+      }
+      let message = format_template(template, args);
+      let cause_message = cause.to_string();
+      let mut event =
+        Warning::with_borrowed_cause(cause, self.log_source.clone(), self.log_class.value(), &message, empty_mdc())
+          .with_cause_message(cause_message)
+          .with_diagnostics(self.mdc.clone(), self.actor_log_class);
+      if let Some(name) = &self.logger_name {
+        event = event.with_logger_name(name.clone());
+      }
+      self.publish(event);
+    });
   }
 
   /// Whether an event of `level` from this publisher is published.
