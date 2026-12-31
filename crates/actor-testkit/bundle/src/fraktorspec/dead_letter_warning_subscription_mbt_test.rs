@@ -166,9 +166,8 @@ impl World {
     }
     let filter = match kind {
       | FilterKind::NoFilter => return,
-      | FilterKind::ClassicError => EventFilter::error().with_source(FILTER_SOURCE),
+      | FilterKind::ClassicError | FilterKind::NoCauseError => EventFilter::error().with_source(FILTER_SOURCE),
       | FilterKind::TypedAnError => EventFilter::typed("AnError").with_source(FILTER_SOURCE),
-      | FilterKind::NoCauseError => EventFilter::typed(logging::Error::NO_CAUSE_NAME).with_source(FILTER_SOURCE),
       | FilterKind::ClassicWarning => EventFilter::warning().with_source(FILTER_SOURCE),
     };
     self.active_filter_id = Some(self.registry.arm(filter));

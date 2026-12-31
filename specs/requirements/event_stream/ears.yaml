@@ -289,3 +289,18 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
       - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-73
+  - id: EARS-ES-035
+    parent: SRS-ES-009
+    pattern: event_driven
+    text: When a log event with a cause arrives, the logger shall keep the cause and its message, whatever the cause is called, unless the event is an error whose cause is Error.NoCause itself.
+    status: reverse-draft
+    sources:
+      - slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-118
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:868-871
+  - id: EARS-ES-036
+    parent: SRS-ES-009
+    pattern: event_driven
+    text: When a log event arrives, the logger shall keep its message, and shall replace a missing one by the message of the cause that it keeps, or by the text null for an info or a debug event.
+    status: reverse-draft
+    sources:
+      - slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-128

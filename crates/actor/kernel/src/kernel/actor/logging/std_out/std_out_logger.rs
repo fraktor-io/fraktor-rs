@@ -31,8 +31,10 @@ use alloc::format;
 use alloc::string::String;
 use core::iter;
 
+use fraktor_actor_domain::event::LoggedCause;
+
 use crate::kernel::actor::logging::event_origin::{context_tag, uptime_text};
-use crate::kernel::actor::logging::{Error, LogEvent, LogLevel, Mdc};
+use crate::kernel::actor::logging::{LogEvent, LogLevel, Mdc};
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::text::helpers;
 
@@ -145,19 +147,23 @@ fn thread_label(event: &dyn LogEvent) -> Cow<'_, str> {
 /// Returns the cause part of an error line.
 ///
 /// Mirrors `Logging.stackTraceFor` (`Logging.scala:1165-1174`). An event
-/// without a cause adds nothing. A cause with a stack trace is written on the
-/// lines below, `<cause class>: <cause message>` and then the frames, as
-/// `printStackTrace` writes it, and each failure below it follows on a line
-/// `Caused by: <class>: <message>`. A nested failure has no frames, since it
-/// carries no stack of its own. A cause without one is written as Pekko writes
-/// a `NoStackTrace`, ` (<cause class>: <cause message>)`. A cause whose message
-/// the event does not carry is written as its name alone, since the port's name
-/// of such a cause is its `Debug` text, which already holds what it says.
+/// without a cause, or with `Error.NoCause`, adds nothing. A cause with a stack
+/// trace is written on the lines below, `<cause class>: <cause message>` and then
+/// the frames, as `printStackTrace` writes it, and each failure below it follows
+/// on a line `Caused by: <class>: <message>`. A nested failure has no frames,
+/// since it carries no stack of its own. A cause without one is written as Pekko
+/// writes a `NoStackTrace`, ` (<cause class>: <cause message>)`. A cause whose
+/// message the event does not carry is written as its name alone, since the
+/// port's name of such a cause is its `Debug` text, which already holds what it
+/// says.
 fn stack_trace_for(event: &dyn LogEvent) -> String {
-  let cause = match (event.cause_name().filter(|name| *name != Error::NO_CAUSE_NAME), event.cause_message()) {
-    | (None, _) => return String::new(),
-    | (Some(name), Some(message)) => format!("{name}: {message}"),
-    | (Some(name), None) => String::from(name),
+  let name = match event.logged_cause() {
+    | LoggedCause::Absent | LoggedCause::NoCause => return String::new(),
+    | LoggedCause::Real => event.cause_name().unwrap_or("Throwable"),
+  };
+  let cause = match event.cause_message() {
+    | Some(message) => format!("{name}: {message}"),
+    | None => String::from(name),
   };
   match event.cause_stack_trace() {
     | Some(trace) => {
@@ -178,12 +184,13 @@ fn stack_trace_for(event: &dyn LogEvent) -> String {
 /// the class alone where the message is `null`.
 ///
 /// A wrapper of the kernel records no type name, so its kind gives the class.
-/// A value whose type is not known is written as its message.
+/// A value whose type is not known is written as its message, and one without
+/// either by its [`FailureCause::logged_name`].
 fn describe(cause: &FailureCause) -> String {
   match (cause.class_name(), cause.message()) {
     | (Some(class), Some(message)) => format!("{class}: {message}"),
-    | (Some(text), None) | (None, Some(text)) => String::from(text),
-    | (None, None) => String::from("null"),
+    | (Some(class), None) => String::from(class),
+    | (None, _) => String::from(cause.logged_name()),
   }
 }
 

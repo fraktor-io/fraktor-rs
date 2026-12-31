@@ -23,6 +23,8 @@ use core::any::TypeId;
 use core::fmt;
 use core::time::Duration;
 
+use fraktor_actor_domain::event::LoggedCause;
+
 use crate::kernel::actor::logging::empty_mdc;
 use crate::kernel::actor::logging::event_origin::EventOrigin;
 use crate::kernel::actor::logging::log_event::LogEvent;
@@ -40,6 +42,7 @@ use crate::kernel::actor::supervision::FailureCause;
 #[derive(Clone)]
 pub struct Warning {
   origin: EventOrigin,
+  cause_kind: LoggedCause,
   cause: Option<String>,
   cause_message: Option<String>,
   cause_type_id: Option<TypeId>,
@@ -68,6 +71,7 @@ impl Warning {
   pub(crate) fn without_cause(log_source: String, log_class: i32, message: Option<&str>) -> Self {
     Self {
       origin: EventOrigin::now(),
+      cause_kind: LoggedCause::Absent,
       cause: None,
       cause_message: None,
       cause_type_id: None,
@@ -94,6 +98,7 @@ impl Warning {
   {
     Self {
       origin: EventOrigin::now(),
+      cause_kind: LoggedCause::Real,
       cause: Some(format!("{:?}", cause)),
       cause_message: None,
       cause_type_id: Some(TypeId::of::<C>()),
@@ -109,10 +114,11 @@ impl Warning {
 
   /// Creates a warning event carrying the cause metadata and type from `cause`.
   pub fn with_failure_cause(cause: &FailureCause, log_source: String, log_class: i32, message: &str) -> Self {
-    let cause_name = cause.cause_type().or_else(|| cause.message()).map(ToString::to_string);
+    let cause_name = Some(cause.logged_name().to_string());
     let cause_message = cause.message().map(ToString::to_string);
     Self {
       origin: EventOrigin::now(),
+      cause_kind: LoggedCause::Real,
       cause: cause_name,
       cause_message,
       cause_type_id: cause.type_id(),
@@ -214,6 +220,10 @@ impl LogEvent for Warning {
 
   fn context_id(&self) -> Option<usize> {
     self.origin.context_id()
+  }
+
+  fn logged_cause(&self) -> LoggedCause {
+    self.cause_kind
   }
 
   fn cause_name(&self) -> Option<&str> {

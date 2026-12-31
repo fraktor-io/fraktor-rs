@@ -173,8 +173,8 @@ impl LoggingEvent {
     let level =
       LogLevel::from_classic(event.level()).unwrap_or_else(|| panic!("Unsupported log level [{:?}]", event.level()));
     let has_throwable = event.has_throwable();
-    let cause_name = event.cause_name().filter(|_| has_throwable);
-    let cause_message = cause_name.and(event.cause_message());
+    let cause_name = has_throwable.then(|| event.cause_name().unwrap_or("Throwable"));
+    let cause_message = event.cause_message().filter(|_| has_throwable);
     Self {
       level,
       message: Self::slf4j_message(event, level, cause_message).map(str::to_owned),

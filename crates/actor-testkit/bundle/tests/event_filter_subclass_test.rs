@@ -125,13 +125,26 @@ fn r3_no_cause_matches_throwable_and_no_stack_trace_but_not_exception() {
   assert!(EventFilter::typed("Throwable").apply(&event));
   assert!(EventFilter::typed("NoStackTrace").apply(&event));
   assert!(EventFilter::error().apply(&event));
-  assert!(EventFilter::typed(logging::Error::NO_CAUSE_NAME).apply(&event));
   assert!(!EventFilter::typed("Exception").apply(&event));
   assert!(!EventFilter::typed("RuntimeException").apply(&event));
 
   assert!(EventFilter::typed("Throwable").with_source(LOG_SOURCE).with_message("no cause error").apply(&event));
   assert!(!EventFilter::typed("Throwable").with_source(LOG_SOURCE).with_message("other message").apply(&event));
   assert!(!EventFilter::typed("Throwable").with_source("other-source").with_message("no cause error").apply(&event));
+}
+
+// TestEventListener.scala:334: a filter for `Error.NoCause` accepts any cause,
+// told by the identity of the class. A cause that is only called `NoCause` is
+// another class, so its filter accepts that cause alone (#3939).
+#[test]
+fn a_cause_called_no_cause_is_a_class_of_its_own() {
+  let called_no_cause = error_with_cause("NoCause");
+
+  assert!(EventFilter::error().apply(&called_no_cause));
+  assert!(EventFilter::typed("NoCause").apply(&called_no_cause));
+  assert!(!EventFilter::typed("NoStackTrace").apply(&called_no_cause));
+  assert!(!EventFilter::typed("NoCause").apply(&error_with_cause("IllegalStateException")));
+  assert!(!EventFilter::typed("NoCause").apply(&logging::Error::new(LOG_SOURCE.to_string(), 3, "no cause error")));
 }
 
 #[test]

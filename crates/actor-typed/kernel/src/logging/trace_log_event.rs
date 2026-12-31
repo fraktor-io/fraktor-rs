@@ -65,12 +65,15 @@ impl TraceLogEvent {
   }
 
   /// Creates a `TRACE` log event carrying cause metadata from `cause`.
+  ///
+  /// The event names the cause by [`FailureCause::logged_name`], as the events of
+  /// the other levels do.
   pub fn with_failure_cause(cause: &FailureCause, log_source: String, message: &str) -> Self {
-    let cause_name = cause.cause_type().or_else(|| cause.message()).map(ToString::to_string);
+    let cause_name = cause.logged_name().to_string();
     let cause_message = cause.message().map(ToString::to_string);
     Self {
       origin: EventOrigin::now(),
-      cause_name,
+      cause_name: Some(cause_name),
       cause_message,
       cause_type_id: cause.type_id(),
       log_source,

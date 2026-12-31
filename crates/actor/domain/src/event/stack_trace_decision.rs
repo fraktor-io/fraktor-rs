@@ -42,16 +42,18 @@ impl StackTraceDecision {
   }
 
   /// Returns whether `name` is exactly the simple name of a `NoStackTrace` of
-  /// Pekko: `Error.NoCause` (`event/Logging.scala:869`), `ActorKilledException`
-  /// (`actor/Actor.scala:177`), `DeathPactException`
-  /// (`actor/Actor.scala:282-284`) or `AskTimeoutException`
-  /// (`pattern/AskSupport.scala:39`).
+  /// Pekko: `ActorKilledException` (`actor/Actor.scala:177`),
+  /// `DeathPactException` (`actor/Actor.scala:282-284`) or
+  /// `AskTimeoutException` (`pattern/AskSupport.scala:39`).
+  ///
+  /// `NoCause` is none of them: Pekko tells the object `Error.NoCause` by
+  /// identity before it looks at the class (`event/Logging.scala:1166`), so a
+  /// cause of that name is another class.
   ///
   /// A name with a path is the name of a Rust type, which this does not know,
   /// also when its last segment is one of these.
   pub fn is_no_stack_trace(name: &[u8]) -> bool {
-    Self::equal(name, b"NoCause")
-      || Self::equal(name, b"ActorKilledException")
+    Self::equal(name, b"ActorKilledException")
       || Self::equal(name, b"DeathPactException")
       || Self::equal(name, b"AskTimeoutException")
   }

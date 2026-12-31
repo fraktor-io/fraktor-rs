@@ -14,18 +14,29 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::{any::TypeId, collections::BTreeMap};
+use std::{
+  any::TypeId,
+  collections::BTreeMap,
+  fmt,
+  panic::panic_any,
+  sync::{mpsc, Arc},
+  time::Duration,
+};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    logging::{Debug, Error, Info, Warning},
+    logging::{Debug, Error, Info, LogClass, LogPublisher, Warning},
     supervision::{ActorError, FailureCause},
+    Actor, ActorContext, Props,
   },
   message::Message,
 };
 use fraktor_actor_typed_kernel::logging::{LogLevel, TraceLogEvent};
 
+use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec};
+
 use crate::{
+  actor_test_kit::ActorTestKit,
   logging_test_kit::{LoggingEvent, LoggingTestKit},
   TestError,
 };
@@ -82,6 +93,86 @@ fn an_event_without_a_cause_has_no_cause_message() {
 
     assert_eq!(event.level(), level);
     assert_eq!((event.cause_name(), event.cause_message()), (None, None), "{level:?}");
+  }
+}
+
+/// An application's own cause whose `Debug` text is that of `Error.NoCause`.
+#[derive(Debug)]
+struct NoCause;
+
+impl fmt::Display for NoCause {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("disk full")
+  }
+}
+
+// Slf4jLogger.scala:96-104 leaves out `Error.NoCause` by identity, so a cause
+// that only has its name is kept (#3939).
+#[test]
+fn a_real_cause_called_no_cause_is_kept_from_the_log_of_an_actor_system() {
+  let kit = ActorTestKit::new("LoggingEventRealNoCause");
+  let stream = kit.system().classic().event_stream();
+  let log = LogPublisher::new(&stream, "RealNoCause", LogClass::new(0));
+
+  LoggingTestKit::error("failed")
+    .with_cause::<NoCause>()
+    .with_custom(|event| event.cause_name() == Some("NoCause") && event.cause_message() == Some("disk full"))
+    .expect(kit.system(), || log.error::<_, &str>(Arc::new(NoCause), "failed", &[]));
+}
+
+#[test]
+fn a_cause_called_no_cause_is_kept_whichever_constructor_made_the_error() {
+  for error in [Error::with_cause(NoCause, source(), 0, "failed"), Error::with_cause_name("NoCause", source(), 0, "x")]
+  {
+    assert_eq!(converted(Message::new(error)).cause_name(), Some("NoCause"));
+  }
+}
+
+/// Fails with a value that tells neither its type nor a message, and hands on
+/// what its restart was given.
+struct FailsWithoutAName(mpsc::Sender<FailureCause>);
+
+impl Actor for FailsWithoutAName {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    panic_any(7_u8);
+  }
+
+  fn post_restart(&mut self, _: &mut ActorContext<'_>, reason: &FailureCause) -> Result<(), ActorError> {
+    self.0.send(reason.clone()).expect("the test waits for the reason");
+    Ok(())
+  }
+}
+
+// Every `Throwable` has a class, so a cause without a name is kept as well.
+#[test]
+fn a_cause_that_tells_neither_its_type_nor_a_message_is_kept() {
+  let mut spec = FraktorSpec::new("LoggingEventNamelessCause");
+  let (sender, reasons) = mpsc::channel();
+  let actor = spec.system_mut().actor_of(Props::new(move || FailsWithoutAName(sender.clone())));
+  actor.tell(Message::new(()), actor.no_sender());
+  let mut reason = None;
+  spec.await_cond(
+    || {
+      reason = reasons.try_recv().ok();
+      reason.is_some()
+    },
+    Duration::from_secs(5),
+  );
+  spec.terminate();
+  let reason = reason.expect("the actor restarts");
+  assert_eq!((reason.cause_type(), reason.message()), (None, None));
+
+  let error = Error::with_failure_cause(&reason, source(), 0, "failed");
+  assert!(EventFilter::typed("Throwable").apply(&error));
+  assert!(!EventFilter::typed("NoStackTrace").apply(&error));
+  for message in [
+    Message::new(error),
+    Message::new(Warning::with_failure_cause(&reason, source(), 0, "failed")),
+    Message::new(TraceLogEvent::with_failure_cause(&reason, source(), "failed")),
+  ] {
+    let event = converted(message);
+    assert_eq!((event.cause_name(), event.cause_message()), (Some("Throwable"), None), "{:?}", event.level());
+    assert_eq!(event.cause_type_id(), reason.type_id(), "{:?}", event.level());
   }
 }
 

@@ -15,11 +15,13 @@ namespace LogStackTrace.Spec
 
 open Aeneas.Std
 
-/-- The classes without a stack trace: `Error.NoCause` (`event/Logging.scala:869`),
-`ActorKilledException` (`actor/Actor.scala:177`), `DeathPactException`
-(`actor/Actor.scala:282-284`) and `AskTimeoutException` (`pattern/AskSupport.scala:39`). -/
+/-- The classes without a stack trace: `ActorKilledException` (`actor/Actor.scala:177`),
+`DeathPactException` (`actor/Actor.scala:282-284`) and `AskTimeoutException`
+(`pattern/AskSupport.scala:39`). `Error.NoCause` is none of them: `stackTraceFor` compares the object
+itself before it looks at the class (`event/Logging.scala:1166`), so a cause that is only called
+`NoCause` is `case other` (#3939). -/
 def noStackTraceClasses : List String :=
-  ["NoCause", "ActorKilledException", "DeathPactException", "AskTimeoutException"]
+  ["ActorKilledException", "DeathPactException", "AskTimeoutException"]
 
 /-- The code points of `text`, which are its bytes for the ASCII names above. -/
 def codes (text : String) : List Nat := text.toList.map Char.toNat

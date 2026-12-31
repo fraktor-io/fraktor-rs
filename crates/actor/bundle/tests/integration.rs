@@ -186,6 +186,7 @@ mod domain_name_spec;
 mod dungeon_dispatch_spec;
 mod duration_property_test;
 mod duration_spec;
+mod error_no_cause_identity_test;
 mod escalate_supervision_spec;
 mod event_bus_spec;
 mod event_debug_log_class_spec;

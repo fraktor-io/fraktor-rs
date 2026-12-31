@@ -402,7 +402,7 @@ struct RecoveryObservations {
   child: Option<ActorRef>,
   received: Vec<&'static str>,
   terminated: Vec<ActorRef>,
-  events: Vec<(String, String)>,
+  events: Vec<(Option<String>, String)>,
 }
 
 struct RecoveryScope(Arc<Mutex<RecoveryObservations>>);
@@ -424,8 +424,8 @@ struct RecoveryEventSink(Arc<Mutex<RecoveryObservations>>);
 
 impl EventSink for RecoveryEventSink {
   fn publish(&self, event: &dyn logging::LogEvent) {
-    let cause = event.cause_name().unwrap_or(logging::Error::NO_CAUSE_NAME);
-    self.0.lock().unwrap().events.push((cause.to_string(), event.log_source().to_string()));
+    let cause = event.cause_name().map(ToString::to_string);
+    self.0.lock().unwrap().events.push((cause, event.log_source().to_string()));
   }
 
   fn as_any(&self) -> &(dyn Any + Send + Sync) {
@@ -1840,7 +1840,9 @@ fn run_recovery(
     observed
       .events
       .iter()
-      .filter(|(cause, source)| cause == ACTOR_INITIALIZATION_CAUSE && source == &child.path().to_string())
+      .filter(
+        |(cause, source)| cause.as_deref() == Some(ACTOR_INITIALIZATION_CAUSE) && source == &child.path().to_string()
+      )
       .count(),
     published_initialization_failures
   );
@@ -1848,7 +1850,8 @@ fn run_recovery(
     observed
       .events
       .iter()
-      .filter(|(cause, source)| cause == core::any::type_name::<&str>() && source == &parent.path().to_string())
+      .filter(|(cause, source)| cause.as_deref() == Some(core::any::type_name::<&str>())
+        && source == &parent.path().to_string())
       .count(),
     decider_failures
   );
@@ -1856,13 +1859,7 @@ fn run_recovery(
   // publishes `changing ... into Create` before each retried start.
   let create_conversions = observed.attempts.saturating_sub(1);
   assert_eq!(
-    observed
-      .events
-      .iter()
-      .filter(|(cause, source)| {
-        cause == crate::kernel::actor::logging::Error::NO_CAUSE_NAME && source == &child.path().to_string()
-      })
-      .count(),
+    observed.events.iter().filter(|(cause, source)| cause.is_none() && source == &child.path().to_string()).count(),
     create_conversions
   );
   assert_eq!(observed.events.len(), published_initialization_failures + decider_failures + create_conversions);

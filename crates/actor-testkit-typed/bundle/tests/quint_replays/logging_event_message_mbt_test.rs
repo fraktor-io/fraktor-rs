@@ -14,17 +14,33 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt (#1408, #3877)
+//! Replays crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt (#1408, #3877,
+//! #3939)
 //! on `LoggingEvent::from_log_event` and `LoggingTestKit::matches`: each step
-//! builds the kernel event and the test kit that the spec picks, and the
+//! logs the event that the spec picks and builds its test kit, and the
 //! converted message, the cause with its message, and the verdict must be those
-//! of the spec.
+//! of the spec. An error or a warning with a real cause goes through
+//! `LogPublisher` and the event stream of an actor system.
 
-use std::io;
+use std::{
+  fmt, io,
+  sync::{Arc, Mutex},
+};
 
-use fraktor_actor_kernel::kernel::actor::logging::{empty_mdc, Error, LogEvent, LogLevel, Mdc};
+use fraktor_actor_domain::event::LoggedCause;
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    logging::{empty_mdc, Debug, Error, Info, LogClass, LogEvent, LogLevel, LogPublisher, Mdc, Warning},
+  },
+  event::EventClass,
+  message::Message,
+};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::logging_test_kit::{LoggingEvent, LoggingTestKit};
+use fraktor_testkit_typed::{
+  actor_test_kit::ActorTestKit,
+  logging_test_kit::{LoggingEvent, LoggingTestKit},
+};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -86,6 +102,24 @@ enum CauseKind {
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(tag = "tag")]
+enum CauseName {
+  Unnamed,
+  NamedNoCause,
+  NamedOther,
+}
+
+impl CauseName {
+  fn text(self) -> &'static str {
+    match self {
+      | CauseName::Unnamed => panic!("a cause of the spec has a name"),
+      | CauseName::NamedNoCause => "NoCause",
+      | CauseName::NamedOther => "IllegalStateException",
+    }
+  }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(tag = "tag")]
 enum Needle {
   AnyText,
   ContainsEmpty,
@@ -116,6 +150,7 @@ struct ModelEvent {
   level: Level,
   message: Text,
   cause: CauseKind,
+  cause_name: CauseName,
   cause_message: Text,
 }
 
@@ -126,14 +161,14 @@ struct Kit {
   custom: CustomKind,
 }
 
-/// The kernel event a model event stands for, with the message, the cause and
-/// the cause message the spec picks.
-struct Event {
+/// `Error.NoCause` on an event of either level and with any message, which no
+/// constructor of the kernel makes: its errors carry it without a name.
+struct NoCauseEvent {
   model: ModelEvent,
   mdc: Mdc,
 }
 
-impl LogEvent for Event {
+impl LogEvent for NoCauseEvent {
   fn level(&self) -> LogLevel {
     match self.model.level {
       | Level::Error => LogLevel::Error,
@@ -160,15 +195,34 @@ impl LogEvent for Event {
   }
 
   fn cause_name(&self) -> Option<&str> {
-    match self.model.cause {
-      | CauseKind::Absent => None,
-      | CauseKind::NoCause => Some(Error::NO_CAUSE_NAME),
-      | CauseKind::Real => Some("IllegalStateException"),
-    }
+    Some(self.model.cause_name.text())
+  }
+
+  fn logged_cause(&self) -> LoggedCause {
+    LoggedCause::NoCause
   }
 
   fn cause_message(&self) -> Option<&str> {
     self.model.cause_message.as_message()
+  }
+}
+
+/// A real cause, whose `Debug` text is the name and whose `Display` text is the
+/// message that the spec picks.
+struct RealCause {
+  name: &'static str,
+  message: &'static str,
+}
+
+impl fmt::Debug for RealCause {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(self.name)
+  }
+}
+
+impl fmt::Display for RealCause {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(self.message)
   }
 }
 
@@ -218,14 +272,105 @@ struct Observed {
   matched: bool,
 }
 
-#[derive(Default)]
+/// The events that `LogPublisher` publishes on the event stream of an actor
+/// system, as a subscriber receives them.
+struct PublishedEvents {
+  kit: ActorTestKit,
+  last: Arc<Mutex<Option<Message>>>,
+}
+
+impl PublishedEvents {
+  fn new() -> Self {
+    let kit = ActorTestKit::new("LoggingEventMessageMbt");
+    let last = Arc::new(Mutex::new(None));
+    let sink = Arc::clone(&last);
+    let system = kit.system().classic().downgrade();
+    let subscriber = system.function_ref("log-events", move |_sender: Option<&ActorRef>, message: Message| {
+      let ours = |event: &dyn LogEvent| event.log_source() == SOURCE;
+      if message.downcast_ref::<Error>().is_some_and(|event| ours(event))
+        || message.downcast_ref::<Warning>().is_some_and(|event| ours(event))
+      {
+        *sink.lock().unwrap() = Some(message);
+      }
+    });
+    let stream = kit.system().classic().event_stream();
+    for class in [EventClass::of::<Error>(), EventClass::of::<Warning>()] {
+      assert!(stream.subscribe(Some(subscriber.clone()), class));
+    }
+    Self { kit, last }
+  }
+
+  /// Logs `cause` with the message of `model` and returns the converted event.
+  fn log(&self, model: ModelEvent, cause: RealCause) -> LoggingEvent {
+    let log = LogPublisher::new(&self.kit.system().classic().event_stream(), SOURCE, LogClass::new(0));
+    let message = model.message.as_message();
+    let text = [message.unwrap_or_default()];
+    let published = || self.last.lock().unwrap().take().expect("the stream delivers an event as it is published");
+    match model.level {
+      | Level::Error => {
+        log.error(Arc::new(cause), "{}", &text);
+        let event = published().downcast_ref::<Error>().expect("an error").clone();
+        LoggingEvent::from_log_event(&if message.is_none() { event.without_message() } else { event })
+      },
+      | Level::Warning => {
+        log.warning_with_cause(cause, "{}", &text);
+        let event = published().downcast_ref::<Warning>().expect("a warning").clone();
+        LoggingEvent::from_log_event(&if message.is_none() { event.without_message() } else { event })
+      },
+      | Level::Info | Level::Debug => panic!("the spec gives an info or a debug event no cause"),
+    }
+  }
+}
+
+/// Converts the event of a constructor of the kernel, without its message when
+/// the spec picks none.
+macro_rules! constructed {
+  ($event:expr, $message:expr) => {{
+    let event = $event;
+    LoggingEvent::from_log_event(&if $message.is_none() { event.without_message() } else { event })
+  }};
+}
+
 struct LoggingEvents {
+  published: PublishedEvents,
   observed: Option<Observed>,
 }
 
 impl LoggingEvents {
+  fn new() -> Self {
+    Self { published: PublishedEvents::new(), observed: None }
+  }
+
+  /// The converted event that `model` stands for.
+  fn log(&self, model: ModelEvent) -> LoggingEvent {
+    let (source, message) = (SOURCE.to_owned(), model.message.as_message());
+    let text = message.unwrap_or_default();
+    match (model.cause, model.level) {
+      | (CauseKind::NoCause, _) => LoggingEvent::from_log_event(&NoCauseEvent { model, mdc: empty_mdc() }),
+      | (CauseKind::Absent, Level::Error) => constructed!(Error::new(source, 0, text), message),
+      | (CauseKind::Absent, Level::Warning) => constructed!(Warning::new(source, 0, text), message),
+      | (CauseKind::Absent, Level::Info) => constructed!(Info::new(source, 0, text), message),
+      | (CauseKind::Absent, Level::Debug) => constructed!(Debug::new(source, 0, text), message),
+      | (CauseKind::Real, level) => {
+        let name = model.cause_name.text();
+        match (model.cause_message.as_message(), level) {
+          | (Some(message), _) => self.published.log(model, RealCause { name, message }),
+          // Only an event made without `LogPublisher` lacks the message of its cause.
+          | (None, Level::Warning) => {
+            let cause = RealCause { name, message: "" };
+            constructed!(Warning::with_cause(cause, source, 0, text, empty_mdc()), message)
+          },
+          | (None, _) => constructed!(Error::with_cause(RealCause { name, message: "" }, source, 0, text), message),
+        }
+      },
+    }
+  }
+
   fn convert(&mut self, model: ModelEvent, conditions: Kit) {
-    let event = LoggingEvent::from_log_event(&Event { model, mdc: empty_mdc() });
+    let event = self.log(model);
+    if let Some(name) = event.cause_name() {
+      assert_eq!(name, model.cause_name.text(), "a cause that is kept has its name");
+    }
     self.observed = Some(Observed {
       converted: Text::of(event.message()),
       throwable: Throwable::of(&event),
@@ -250,7 +395,13 @@ impl ReplayDriver for LoggingEvents {
   fn step(&mut self, step: &dyn StepView) -> Result {
     match step.action_taken() {
       | "init" => self.convert(
-        ModelEvent { level: Level::Info, message: Text::Boom, cause: CauseKind::Absent, cause_message: Text::Missing },
+        ModelEvent {
+          level: Level::Info,
+          message: Text::Boom,
+          cause: CauseKind::Absent,
+          cause_name: CauseName::Unnamed,
+          cause_message: Text::Missing,
+        },
         Kit { needle: Needle::AnyText, pattern: PatternKind::AnyPattern, custom: CustomKind::NoCustom },
       ),
       | action if action == "convert" || action.starts_with("mutant") => {
@@ -286,7 +437,7 @@ impl State<LoggingEvents> for Observed {
 
 /// Replays the walks of the action `step` of the spec.
 fn replay(step: &str, mode: ReplayMode) -> Walks {
-  let (recorder, walks) = Recorder::over(LoggingEvents::default());
+  let (recorder, walks) = Recorder::over(LoggingEvents::new());
   let config = Config {
     test_name: format!("logging_event_message {step}"),
     gen_config: RunConfig {
@@ -322,6 +473,7 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
     ("mutantStepMissingErrorConvertedToNull", "mutantMissingErrorConvertedToNull", "converted"),
     ("mutantStepThrowableLosesItsMessage", "mutantThrowableLosesItsMessage", "throwable"),
     ("mutantStepErrorThrowsNoCause", "mutantErrorThrowsNoCause", "throwable"),
+    ("mutantStepCauseToldByItsName", "mutantCauseToldByItsName", "throwable"),
     ("mutantStepMissingReadAsNullInMatching", "mutantMissingReadAsNullInMatching", "matched"),
     ("mutantStepCustomSeesMissingAsEmpty", "mutantCustomSeesMissingAsEmpty", "matched"),
   ] {

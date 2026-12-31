@@ -89,3 +89,11 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:61-159
+  - id: SRS-ES-009
+    parent: SRS-ES-000
+    title: Message and cause of a log event on the SLF4J path
+    description: The logger that hands log events to SLF4J keeps the message and the cause of an event. It leaves out only the cause Error.NoCause of an error, which it tells by identity and not by its name.
+    status: reverse-draft
+    sources:
+      - slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-128
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:868-871

@@ -271,12 +271,10 @@ impl EventSinkRegistry {
   /// Writes the cause of an error, which `StdOutLogger` leaves out when it is
   /// `Error.NoCause` (Logging.scala:1033-1041, 1165-1166).
   fn format_cause(severity: LogLevel, event: &dyn LogEvent, text: &mut String) -> fmt::Result {
-    if severity != LogLevel::Error {
+    if severity != LogLevel::Error || !event.has_throwable() {
       return Ok(());
     }
-    let Some(cause) = event.cause_name().filter(|_| event.has_throwable()) else {
-      return Ok(());
-    };
+    let cause = event.cause_name().unwrap_or("Throwable");
     match event.cause_message() {
       | Some(message) => write!(text, "\n{cause}: {message}"),
       | None => write!(text, "\n{cause}"),

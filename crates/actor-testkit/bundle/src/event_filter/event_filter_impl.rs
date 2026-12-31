@@ -21,8 +21,8 @@ use core::fmt;
 use std::string::String;
 use std::string::ToString;
 
-use fraktor_actor_domain::event::EventFilterDecision;
-use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LogLevel};
+use fraktor_actor_domain::event::{EventFilterDecision, LoggedCause};
+use fraktor_actor_kernel::kernel::actor::logging::{LogEvent, LogLevel};
 use regex_lite::Regex;
 
 use super::EventFilter;
@@ -33,6 +33,9 @@ use crate::event_filter::CauseHierarchy;
 /// Mirrors `scala.util.control.NoStackTrace`, which `Error.NoCause` extends
 /// (Logging.scala:869).
 const NO_STACK_TRACE: &str = "NoStackTrace";
+
+/// The class of every cause.
+const THROWABLE: &str = "Throwable";
 
 /// How a filter's text narrows the events it matches.
 ///
@@ -68,6 +71,20 @@ impl EventFilterText {
   }
 }
 
+/// The class of the cause an error filter expects.
+///
+/// Mirrors the `throwable: Class[_]` of Pekko's `ErrorFilter`, which compares
+/// it with the class of `Error.NoCause` itself (TestEventListener.scala:334).
+/// A class of the application that is called `NoCause` is
+/// [`Named`](Self::Named).
+#[derive(Clone, Debug)]
+pub(super) enum FilterCause {
+  /// The class of `Error.NoCause`, which accepts any cause.
+  NoCause,
+  /// The class with this name.
+  Named(String),
+}
+
 /// The concrete type of the cause value an error filter expects, with its
 /// name for the filter's `Debug` output.
 #[derive(Clone, Copy)]
@@ -90,7 +107,7 @@ impl EventFilter {
   pub fn error() -> Self {
     Self {
       level: LogLevel::Error,
-      cause_name: Some(Error::NO_CAUSE_NAME.to_string()),
+      cause: Some(FilterCause::NoCause),
       cause_type: None,
       source: None,
       text: EventFilterText::Any,
@@ -104,7 +121,7 @@ impl EventFilter {
   pub fn warning() -> Self {
     Self {
       level: LogLevel::Warning,
-      cause_name: None,
+      cause: None,
       cause_type: None,
       source: None,
       text: EventFilterText::Any,
@@ -118,7 +135,7 @@ impl EventFilter {
   pub fn info() -> Self {
     Self {
       level: LogLevel::Info,
-      cause_name: None,
+      cause: None,
       cause_type: None,
       source: None,
       text: EventFilterText::Any,
@@ -132,7 +149,7 @@ impl EventFilter {
   pub fn debug() -> Self {
     Self {
       level: LogLevel::Debug,
-      cause_name: None,
+      cause: None,
       cause_type: None,
       source: None,
       text: EventFilterText::Any,
@@ -144,11 +161,13 @@ impl EventFilter {
   /// `cause_name`.
   ///
   /// Mirrors `EventFilter[A]()`, which takes the runtime class of the cause
-  /// type. The port takes the name that the cause reports.
+  /// type. The port takes the name that the cause reports. The name `NoCause`
+  /// is a name like any other: [`error`](Self::error) is the filter that
+  /// accepts any cause.
   pub fn typed(cause_name: &str) -> Self {
     Self {
       level: LogLevel::Error,
-      cause_name: Some(cause_name.to_string()),
+      cause: Some(FilterCause::Named(cause_name.to_string())),
       cause_type: None,
       source: None,
       text: EventFilterText::Any,
@@ -169,7 +188,7 @@ impl EventFilter {
   pub fn of<T: Any>() -> Self {
     Self {
       level: LogLevel::Error,
-      cause_name: None,
+      cause: None,
       cause_type: Some(CauseType { id: TypeId::of::<T>(), name: type_name::<T>() }),
       source: None,
       text: EventFilterText::Any,
@@ -225,19 +244,19 @@ impl EventFilter {
   /// matching error causes against `hierarchy`.
   ///
   /// Mirrors `EventFilter.apply` with `ErrorFilter.matches`
-  /// (TestEventListener.scala:332-337). The level must agree. An error's
-  /// cause satisfies the filter when the filter names `Error.NoCause`
-  /// (which matches any cause) or when `hierarchy` reports the event's
-  /// cause (treating `None` as `Error.NoCause`) as an instance of the
-  /// filter's cause type. An error whose message and cause message are both
-  /// `None` and whose cause is a `NoStackTrace` then matches whatever the
-  /// source and text, as Pekko's does for a `null` message, a `null` cause
-  /// message and an empty stack trace; a Rust cause carries no stack trace,
-  /// so the port reads the empty stack trace from the cause's place under
-  /// `NoStackTrace` in `hierarchy`. Otherwise a named source must equal the
-  /// event's source whole, and the text is compared against the event's
-  /// message and, for an error, also against its cause's message, each
-  /// written as `"null"` when `None`.
+  /// (TestEventListener.scala:332-337). The level must agree. An error's cause
+  /// satisfies the filter when the filter was made for the class of
+  /// `Error.NoCause` (which matches any cause) or when `hierarchy` reports the
+  /// event's cause as an instance of the filter's cause type. An error without a
+  /// cause has `Error.NoCause`, a `NoStackTrace`. An error whose message and
+  /// cause message are both `None` and whose cause is a `NoStackTrace` then
+  /// matches whatever the source and text, as Pekko's does for a `null` message,
+  /// a `null` cause message and an empty stack trace; a Rust cause carries no
+  /// stack trace, so the port reads the empty stack trace from the cause's place
+  /// under `NoStackTrace` in `hierarchy`. Otherwise a named source must equal the
+  /// event's source whole, and the text is compared against the event's message
+  /// and, for an error, also against its cause's message, each written as
+  /// `"null"` when `None`.
   pub fn apply_with_hierarchy(&self, event: &dyn LogEvent, hierarchy: &CauseHierarchy) -> bool {
     let level_matches = event.level() == self.level;
     if !level_matches {
@@ -255,13 +274,12 @@ impl EventFilter {
   }
 
   fn error_cause_matches(&self, event: &dyn LogEvent, hierarchy: &CauseHierarchy) -> bool {
-    let actual = event.cause_name().unwrap_or(Error::NO_CAUSE_NAME);
-    let cause_name_matches = match self.cause_name.as_deref() {
+    let cause_name_matches = match &self.cause {
       | None => EventFilterDecision::cause_name_matches(false, false, false),
-      | Some(cause_name) => {
-        let filter_is_no_cause = cause_name == Error::NO_CAUSE_NAME;
-        let is_instance = !filter_is_no_cause && hierarchy.is_instance(actual, cause_name);
-        EventFilterDecision::cause_name_matches(true, filter_is_no_cause, is_instance)
+      | Some(FilterCause::NoCause) => EventFilterDecision::cause_name_matches(true, true, false),
+      | Some(FilterCause::Named(name)) => {
+        let is_instance = hierarchy.is_instance(cause_class(event), name);
+        EventFilterDecision::cause_name_matches(true, false, is_instance)
       },
     };
     let cause_type_matches =
@@ -272,10 +290,8 @@ impl EventFilter {
   fn is_fast_throw(event: &dyn LogEvent, hierarchy: &CauseHierarchy) -> bool {
     let message_missing = event.message().is_none();
     let cause_message_missing = event.cause_message().is_none();
-    let is_no_stack_trace = message_missing && cause_message_missing && {
-      let actual = event.cause_name().unwrap_or(Error::NO_CAUSE_NAME);
-      hierarchy.is_instance(actual, NO_STACK_TRACE)
-    };
+    let is_no_stack_trace =
+      message_missing && cause_message_missing && hierarchy.is_instance(cause_class(event), NO_STACK_TRACE);
     EventFilterDecision::is_fast_throw(message_missing, cause_message_missing, is_no_stack_trace)
   }
 
@@ -349,5 +365,17 @@ impl EventFilter {
   pub fn with_occurrences(mut self, occurrences: usize) -> Self {
     self.occurrences = occurrences;
     self
+  }
+}
+
+/// Returns the class of the cause of the error `event`, as `hierarchy` names
+/// classes.
+///
+/// `Error.NoCause` is an object whose own class no filter by name can ask for,
+/// so the class it extends stands for it (Logging.scala:869).
+fn cause_class(event: &dyn LogEvent) -> &str {
+  match event.logged_cause() {
+    | LoggedCause::Absent | LoggedCause::NoCause => NO_STACK_TRACE,
+    | LoggedCause::Real => event.cause_name().unwrap_or(THROWABLE),
   }
 }

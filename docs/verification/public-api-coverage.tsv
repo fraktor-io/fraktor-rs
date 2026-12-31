@@ -2822,7 +2822,6 @@ pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::D
 pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::INFINITE: Self	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::ZERO: Self	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY: Duration	data-value
-pub const fraktor_actor_kernel::kernel::actor::logging::Error::NO_CAUSE_NAME: &'static str	gap-actor-event
 pub const fraktor_actor_kernel::kernel::actor::logging::LogClass::ACTOR: Self	log-publisher-typed-delegation
 pub const fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher::DEFAULT_SEED: i32	gap-collections
 pub const fraktor_actor_kernel::kernel::dispatch::DEFAULT_BLOCKING_IO_DISPATCHER_ID: &str	gap-actor-mailbox
@@ -4633,6 +4632,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::has_throwable(&se
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::level(&self) -> LogLevel	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::log_class(&self) -> i32	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::log_source(&self) -> &str	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::logged_cause(&self) -> LoggedCause	throwable-decision
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::logger_name(&self) -> Option<&str>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::marker_name(&self) -> Option<&str>	gap-actor-event
@@ -4803,6 +4803,7 @@ pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::cause_typ
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::from_actor_error(error: ActorError) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::is<T: Any>(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::kind(&self) -> FailureKind	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::logged_name(&self) -> &str	failure-cause-logged-name
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::message(&self) -> Option<&str>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::original_cause(&self) -> Option<FailureCause>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::type_id(&self) -> Option<TypeId>	gap-actor-executor

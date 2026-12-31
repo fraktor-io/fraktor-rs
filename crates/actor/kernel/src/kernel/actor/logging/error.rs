@@ -23,7 +23,7 @@ use core::any::{self, Any, TypeId};
 use core::fmt;
 use core::time::Duration;
 
-use fraktor_actor_domain::event::StackTraceDecision;
+use fraktor_actor_domain::event::{LoggedCause, StackTraceDecision};
 use fraktor_actor_domain::supervision::SupervisionFailureKind;
 use fraktor_actor_port::execution_host;
 
@@ -45,9 +45,15 @@ use crate::kernel::sync::Arc;
 /// `Send` stays with the event and is lent out one reader at a time, so a
 /// subscriber can tell an absent value and a value of another type apart from
 /// one that is in use.
+///
+/// Each constructor records whether the event has a cause, as Pekko tells
+/// `Error.NoCause` from any other `Throwable` by identity
+/// (Logging.scala:1166). The name of a cause never decides it, so a cause that
+/// is called `NoCause` is a cause like any other.
 #[derive(Clone)]
 pub struct Error {
   origin: EventOrigin,
+  cause_kind: LoggedCause,
   cause: Option<String>,
   cause_message: Option<String>,
   cause_value: Option<ErrorCause>,
@@ -63,12 +69,6 @@ pub struct Error {
 }
 
 impl Error {
-  /// The name of the null cause that an error event without a `Throwable`
-  /// carries.
-  ///
-  /// Mirrors `org.apache.pekko.event.Logging.Error.NoCause`.
-  pub const NO_CAUSE_NAME: &'static str = "NoCause";
-
   /// Creates an error event without a cause.
   ///
   /// Mirrors `Error(logSource, logClass, message)`, which supplies
@@ -84,6 +84,7 @@ impl Error {
   pub(crate) fn without_cause(log_source: String, log_class: i32, message: Option<&str>) -> Self {
     Self {
       origin: EventOrigin::now(),
+      cause_kind: LoggedCause::NoCause,
       cause: None,
       cause_message: None,
       cause_value: None,
@@ -112,6 +113,7 @@ impl Error {
     let cause_stack_trace = stack_trace_of(any::type_name::<C>());
     Self {
       origin: EventOrigin::now(),
+      cause_kind: LoggedCause::Real,
       cause: Some(cause_name),
       cause_message: None,
       cause_value: None,
@@ -157,6 +159,7 @@ impl Error {
     let cause_stack_trace = stack_trace_of(&cause_name);
     Self {
       origin: EventOrigin::now(),
+      cause_kind: LoggedCause::Real,
       cause: Some(cause_name),
       cause_message,
       cause_value: None,
@@ -197,11 +200,12 @@ impl Error {
   /// `Logging.stackTraceFor` tests the class of the `Throwable`
   /// (Logging.scala:1165-1174). The message of `cause` does not decide it.
   pub fn with_failure_cause(cause: &FailureCause, log_source: String, log_class: i32, message: &str) -> Self {
-    let cause_name = cause.cause_type().or_else(|| cause.message()).map(ToString::to_string);
+    let cause_name = Some(cause.logged_name().to_string());
     let cause_message = cause.message().map(ToString::to_string);
     let cause_stack_trace = stack_trace_of_failure(cause);
     Self {
       origin: EventOrigin::now(),
+      cause_kind: LoggedCause::Real,
       cause: cause_name,
       cause_message,
       cause_value: cause.value().cloned(),
@@ -236,6 +240,7 @@ impl Error {
     let nested_cause = ErrorCause::own_cause(cause.as_ref()).cloned().map(FailureCause::from_actor_error);
     Self {
       origin: EventOrigin::now(),
+      cause_kind: LoggedCause::Real,
       cause: Some(cause_name),
       cause_message: Some(format!("{}", cause)),
       cause_value: Some(ErrorCause::from_shared_arc(cause)),
@@ -277,6 +282,7 @@ impl Error {
       self.cause_stack_trace = None;
     }
     self.nested_cause = cause.below().cloned();
+    self.cause_kind = LoggedCause::Real;
     self.cause_value = Some(cause);
     self
   }
@@ -415,6 +421,10 @@ impl LogEvent for Error {
 
   fn context_id(&self) -> Option<usize> {
     self.origin.context_id()
+  }
+
+  fn logged_cause(&self) -> LoggedCause {
+    self.cause_kind
   }
 
   fn cause_name(&self) -> Option<&str> {

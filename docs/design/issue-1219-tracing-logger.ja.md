@@ -18,7 +18,7 @@ Pekko v2.0.0 の `pekko-slf4j`（`Slf4jLogger`・`Slf4jLoggingFilter`）に当�
 | SLF4J の logger 名は logClass の名前。文字列の source なら logSource（`Logger.apply`） | target は、事象を出したアクターの型名（`ActorLogClass::type_name`）。無ければ log source |
 | 本文 | フィールド `message` |
 | marker（SLF4J の `Marker`） | フィールド `marker` に名前 |
-| cause（`Throwable`） | フィールド `cause` に `<名前>: <本文>`。本文の無い原因は名前だけ。`NoCause` は出さない |
+| cause（`Throwable`） | フィールド `cause` に `<名前>: <本文>`。本文の無い原因は名前だけ。`Error.NoCause` そのものは出さず、名前が `NoCause` なだけの原因は出す |
 | MDC の `pekkoSource`・`sourceActorSystem`・`pekkoAddress` | 同じ名前のフィールド。`pekkoAddress` は根のパスのアドレス（`pekko://<系の名前>`）で、原典の `provider.addressString` と同じ値 |
 | MDC の `sourceThread`・`pekkoTimestamp` | まだ出さない。#304 の壁時計とスレッド名の口が main に入った後の PR で足す |
 | MDC の `pekkoUid` | 系の uid（`ActorSystem::uid`、#1238）を出す |

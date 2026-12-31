@@ -7346,6 +7346,142 @@ impl_def dispatch.lifecycle_step.LifecycleStep.Insts.CoreCmpEq : core.cmp.Eq
     dispatch.lifecycle_step.LifecycleStep.Insts.CoreCmpEq
 }
 
+/-- [fraktor_actor_domain::dispatch::mailbox::cell_place::{impl core::clone::Clone for fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}::clone]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 30:9-30:14
+    Visibility: public -/
+def dispatch.mailbox.cell_place.CellPlace.Insts.CoreCloneClone.clone
+  (self : dispatch.mailbox.cell_place.CellPlace) :
+  Result dispatch.mailbox.cell_place.CellPlace
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::cell_place::{impl core::clone::Clone for fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 30:9-30:14 -/
+@[reducible]
+def dispatch.mailbox.cell_place.CellPlace.Insts.CoreCloneClone :
+  core.clone.Clone dispatch.mailbox.cell_place.CellPlace := {
+  clone := dispatch.mailbox.cell_place.CellPlace.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::cell_place::{impl core::marker::Copy for fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 30:16-30:20 -/
+@[reducible]
+def dispatch.mailbox.cell_place.CellPlace.Insts.CoreMarkerCopy :
+  core.marker.Copy dispatch.mailbox.cell_place.CellPlace := {
+  cloneInst := dispatch.mailbox.cell_place.CellPlace.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dispatch::mailbox::cell_place::{impl core::cmp::PartialEq<fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace> for fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}::eq]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 30:22-30:31
+    Visibility: public -/
+def dispatch.mailbox.cell_place.CellPlace.Insts.CoreCmpPartialEqCellPlace.eq
+  (self : dispatch.mailbox.cell_place.CellPlace)
+  (other : dispatch.mailbox.cell_place.CellPlace) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::cell_place::{impl core::cmp::PartialEq<fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace> for fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 30:22-30:31 -/
+@[reducible]
+impl_def dispatch.mailbox.cell_place.CellPlace.Insts.CoreCmpPartialEqCellPlace
+  : core.cmp.PartialEq dispatch.mailbox.cell_place.CellPlace
+  dispatch.mailbox.cell_place.CellPlace := {
+  eq :=
+    dispatch.mailbox.cell_place.CellPlace.Insts.CoreCmpPartialEqCellPlace.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.cell_place.CellPlace.Insts.CoreCmpPartialEqCellPlace
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::cell_place::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 30:22-30:31 -/
+@[reducible]
+def dispatch.mailbox.cell_place.CellPlace.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq dispatch.mailbox.cell_place.CellPlace := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::cell_place::{impl core::cmp::Eq for fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 30:33-30:35 -/
+@[reducible]
+impl_def dispatch.mailbox.cell_place.CellPlace.Insts.CoreCmpEq : core.cmp.Eq
+  dispatch.mailbox.cell_place.CellPlace := {
+  partialEqInst :=
+    dispatch.mailbox.cell_place.CellPlace.Insts.CoreCmpPartialEqCellPlace
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.mailbox.cell_place.CellPlace.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::dispatch::mailbox::cell_place::{fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}::close]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 52:2-56:3
+    Visibility: public -/
+def dispatch.mailbox.cell_place.CellPlace.close
+  (self : dispatch.mailbox.cell_place.CellPlace) :
+  Result dispatch.mailbox.cell_place.CellPlace
+  := do
+  match self with
+  | dispatch.mailbox.cell_place.CellPlace.Parked =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.Borrowed =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.Out =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.CutOff =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.Ended =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+
+/-- [fraktor_actor_domain::dispatch::mailbox::cell_place::{fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}::cut_off]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 61:2-66:3
+    Visibility: public -/
+def dispatch.mailbox.cell_place.CellPlace.cut_off
+  (self : dispatch.mailbox.cell_place.CellPlace) :
+  Result dispatch.mailbox.cell_place.CellPlace
+  := do
+  match self with
+  | dispatch.mailbox.cell_place.CellPlace.Parked =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.Borrowed =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.Out =>
+    ok dispatch.mailbox.cell_place.CellPlace.CutOff
+  | dispatch.mailbox.cell_place.CellPlace.CutOff =>
+    ok dispatch.mailbox.cell_place.CellPlace.CutOff
+  | dispatch.mailbox.cell_place.CellPlace.Ended =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+
+/-- [fraktor_actor_domain::dispatch::mailbox::cell_place::{fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}::end_run]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 71:2-77:3
+    Visibility: public -/
+def dispatch.mailbox.cell_place.CellPlace.end_run
+  (self : dispatch.mailbox.cell_place.CellPlace) :
+  Result dispatch.mailbox.cell_place.CellPlace
+  := do
+  match self with
+  | dispatch.mailbox.cell_place.CellPlace.Parked =>
+    ok dispatch.mailbox.cell_place.CellPlace.Parked
+  | dispatch.mailbox.cell_place.CellPlace.Borrowed =>
+    ok dispatch.mailbox.cell_place.CellPlace.Borrowed
+  | dispatch.mailbox.cell_place.CellPlace.Out =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.CutOff =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+  | dispatch.mailbox.cell_place.CellPlace.Ended =>
+    ok dispatch.mailbox.cell_place.CellPlace.Ended
+
+/-- [fraktor_actor_domain::dispatch::mailbox::cell_place::{fraktor_actor_domain::dispatch::mailbox::cell_place::CellPlace}::has_ended]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/cell_place.rs', lines 83:2-85:3
+    Visibility: public -/
+def dispatch.mailbox.cell_place.CellPlace.has_ended
+  (self : dispatch.mailbox.cell_place.CellPlace) : Result Bool := do
+  match self with
+  | dispatch.mailbox.cell_place.CellPlace.Parked => ok false
+  | dispatch.mailbox.cell_place.CellPlace.Borrowed => ok false
+  | dispatch.mailbox.cell_place.CellPlace.Out => ok false
+  | dispatch.mailbox.cell_place.CellPlace.CutOff => ok false
+  | dispatch.mailbox.cell_place.CellPlace.Ended => ok true
+
 /-- [fraktor_actor_domain::dispatch::mailbox::closed_system_message_kind::{impl core::clone::Clone for fraktor_actor_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind}::clone]:
     Source: 'crates/actor/domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 24:9-24:14
     Visibility: public -/
@@ -13564,6 +13700,56 @@ def event.event_filter_source.EventFilterSource.accepts_filter
   then ok true
   else event.event_filter_source.EventFilterSource.counts_for self armed
 
+/-- [fraktor_actor_domain::event::log_event_kind::{impl core::clone::Clone for fraktor_actor_domain::event::log_event_kind::LogEventKind}::clone]:
+    Source: 'crates/actor/domain/src/event/log_event_kind.rs', lines 21:9-21:14
+    Visibility: public -/
+def event.log_event_kind.LogEventKind.Insts.CoreCloneClone.clone
+  (self : event.log_event_kind.LogEventKind) :
+  Result event.log_event_kind.LogEventKind
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::event::log_event_kind::{impl core::clone::Clone for fraktor_actor_domain::event::log_event_kind::LogEventKind}]
+    Source: 'crates/actor/domain/src/event/log_event_kind.rs', lines 21:9-21:14 -/
+@[reducible]
+def event.log_event_kind.LogEventKind.Insts.CoreCloneClone : core.clone.Clone
+  event.log_event_kind.LogEventKind := {
+  clone := event.log_event_kind.LogEventKind.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::log_event_kind::{impl core::marker::Copy for fraktor_actor_domain::event::log_event_kind::LogEventKind}]
+    Source: 'crates/actor/domain/src/event/log_event_kind.rs', lines 21:16-21:20 -/
+@[reducible]
+def event.log_event_kind.LogEventKind.Insts.CoreMarkerCopy : core.marker.Copy
+  event.log_event_kind.LogEventKind := {
+  cloneInst := event.log_event_kind.LogEventKind.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::event::logged_cause::{impl core::clone::Clone for fraktor_actor_domain::event::logged_cause::LoggedCause}::clone]:
+    Source: 'crates/actor/domain/src/event/logged_cause.rs', lines 22:9-22:14
+    Visibility: public -/
+def event.logged_cause.LoggedCause.Insts.CoreCloneClone.clone
+  (self : event.logged_cause.LoggedCause) :
+  Result event.logged_cause.LoggedCause
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::event::logged_cause::{impl core::clone::Clone for fraktor_actor_domain::event::logged_cause::LoggedCause}]
+    Source: 'crates/actor/domain/src/event/logged_cause.rs', lines 22:9-22:14 -/
+@[reducible]
+def event.logged_cause.LoggedCause.Insts.CoreCloneClone : core.clone.Clone
+  event.logged_cause.LoggedCause := {
+  clone := event.logged_cause.LoggedCause.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::logged_cause::{impl core::marker::Copy for fraktor_actor_domain::event::logged_cause::LoggedCause}]
+    Source: 'crates/actor/domain/src/event/logged_cause.rs', lines 22:16-22:20 -/
+@[reducible]
+def event.logged_cause.LoggedCause.Insts.CoreMarkerCopy : core.marker.Copy
+  event.logged_cause.LoggedCause := {
+  cloneInst := event.logged_cause.LoggedCause.Insts.CoreCloneClone
+}
+
 /-- [fraktor_actor_domain::event::logger_init_reply::{impl core::clone::Clone for fraktor_actor_domain::event::logger_init_reply::LoggerInitReply}::clone]:
     Source: 'crates/actor/domain/src/event/logger_init_reply.rs', lines 25:9-25:14
     Visibility: public -/
@@ -13819,7 +14005,7 @@ def event.stack_trace_decision.StackTraceDecision.leaves_out
   | some «class» => event.cause_class.CauseClass.is_no_stack_trace «class»
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::equal]: loop body 0:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 65:4-72:3 -/
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 67:4-74:3 -/
 @[rust_loop_body]
 def event.stack_trace_decision.StackTraceDecision.equal_loop.body
   («name» : Slice Std.U8) (other : Slice Std.U8) (index : Std.Usize) :
@@ -13837,7 +14023,7 @@ def event.stack_trace_decision.StackTraceDecision.equal_loop.body
   else ok (done true)
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::equal]: loop 0:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 65:4-72:3 -/
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 67:4-74:3 -/
 @[rust_loop]
 def event.stack_trace_decision.StackTraceDecision.equal_loop
   («name» : Slice Std.U8) (other : Slice Std.U8) (index : Std.Usize) :
@@ -13850,7 +14036,7 @@ def event.stack_trace_decision.StackTraceDecision.equal_loop
     index
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::equal]:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 60:2-72:3 -/
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 62:2-74:3 -/
 def event.stack_trace_decision.StackTraceDecision.equal
   («name» : Slice Std.U8) (other : Slice Std.U8) : Result Bool := do
   let i := Slice.len «name»
@@ -13862,14 +14048,16 @@ def event.stack_trace_decision.StackTraceDecision.equal
       0#usize
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::is_no_stack_trace]:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 52:2-57:3
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 55:2-59:3
     Visibility: public -/
 def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
   («name» : Slice Std.U8) : Result Bool := do
   let s ←
     lift (Array.to_slice
-      (Array.make 7#usize [
-        78#u8, 111#u8, 67#u8, 97#u8, 117#u8, 115#u8, 101#u8
+      (Array.make 20#usize [
+        65#u8, 99#u8, 116#u8, 111#u8, 114#u8, 75#u8, 105#u8, 108#u8, 108#u8,
+        101#u8, 100#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8, 105#u8,
+        111#u8, 110#u8
         ]))
   let b ← event.stack_trace_decision.StackTraceDecision.equal «name» s
   if b
@@ -13877,10 +14065,9 @@ def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
   else
     let s1 ←
       lift (Array.to_slice
-        (Array.make 20#usize [
-          65#u8, 99#u8, 116#u8, 111#u8, 114#u8, 75#u8, 105#u8, 108#u8, 108#u8,
-          101#u8, 100#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8, 105#u8,
-          111#u8, 110#u8
+        (Array.make 18#usize [
+          68#u8, 101#u8, 97#u8, 116#u8, 104#u8, 80#u8, 97#u8, 99#u8, 116#u8,
+          69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8, 105#u8, 111#u8, 110#u8
           ]))
     let b1 ← event.stack_trace_decision.StackTraceDecision.equal «name» s1
     if b1
@@ -13888,24 +14075,122 @@ def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
     else
       let s2 ←
         lift (Array.to_slice
-          (Array.make 18#usize [
-            68#u8, 101#u8, 97#u8, 116#u8, 104#u8, 80#u8, 97#u8, 99#u8, 116#u8,
-            69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8, 105#u8, 111#u8,
-            110#u8
+          (Array.make 19#usize [
+            65#u8, 115#u8, 107#u8, 84#u8, 105#u8, 109#u8, 101#u8, 111#u8,
+            117#u8, 116#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8,
+            105#u8, 111#u8, 110#u8
             ]))
-      let b2 ←
-        event.stack_trace_decision.StackTraceDecision.equal «name» s2
-      if b2
-      then ok true
-      else
-        let s3 ←
-          lift (Array.to_slice
-            (Array.make 19#usize [
-              65#u8, 115#u8, 107#u8, 84#u8, 105#u8, 109#u8, 101#u8, 111#u8,
-              117#u8, 116#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8,
-              105#u8, 111#u8, 110#u8
-              ]))
-        event.stack_trace_decision.StackTraceDecision.equal «name» s3
+      event.stack_trace_decision.StackTraceDecision.equal «name» s2
+
+/-- [fraktor_actor_domain::event::throwable_decision::{impl core::clone::Clone for fraktor_actor_domain::event::throwable_decision::ThrowableDecision}::clone]:
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 27:9-27:14
+    Visibility: public -/
+def event.throwable_decision.ThrowableDecision.Insts.CoreCloneClone.clone
+  (self : event.throwable_decision.ThrowableDecision) :
+  Result event.throwable_decision.ThrowableDecision
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::event::throwable_decision::{impl core::clone::Clone for fraktor_actor_domain::event::throwable_decision::ThrowableDecision}]
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 27:9-27:14 -/
+@[reducible]
+def event.throwable_decision.ThrowableDecision.Insts.CoreCloneClone :
+  core.clone.Clone event.throwable_decision.ThrowableDecision := {
+  clone :=
+    event.throwable_decision.ThrowableDecision.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::throwable_decision::{impl core::marker::Copy for fraktor_actor_domain::event::throwable_decision::ThrowableDecision}]
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 27:16-27:20 -/
+@[reducible]
+def event.throwable_decision.ThrowableDecision.Insts.CoreMarkerCopy :
+  core.marker.Copy event.throwable_decision.ThrowableDecision := {
+  cloneInst := event.throwable_decision.ThrowableDecision.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::event::throwable_decision::{impl core::fmt::Debug for fraktor_actor_domain::event::throwable_decision::ThrowableDecision}::fmt]:
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 27:22-27:27
+    Visibility: public -/
+def event.throwable_decision.ThrowableDecision.Insts.CoreFmtDebug.fmt
+  (self : event.throwable_decision.ThrowableDecision) (f : core.fmt.Formatter)
+  :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  core.fmt.Formatter.write_str f (toStr "ThrowableDecision")
+
+/-- Trait implementation: [fraktor_actor_domain::event::throwable_decision::{impl core::fmt::Debug for fraktor_actor_domain::event::throwable_decision::ThrowableDecision}]
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 27:22-27:27 -/
+@[reducible]
+def event.throwable_decision.ThrowableDecision.Insts.CoreFmtDebug :
+  core.fmt.Debug event.throwable_decision.ThrowableDecision := {
+  fmt := event.throwable_decision.ThrowableDecision.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::event::throwable_decision::{impl core::cmp::PartialEq<fraktor_actor_domain::event::throwable_decision::ThrowableDecision> for fraktor_actor_domain::event::throwable_decision::ThrowableDecision}::eq]:
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 27:29-27:38
+    Visibility: public -/
+def
+  event.throwable_decision.ThrowableDecision.Insts.CoreCmpPartialEqThrowableDecision.eq
+  (self : event.throwable_decision.ThrowableDecision)
+  (other : event.throwable_decision.ThrowableDecision) :
+  Result Bool
+  := do
+  ok true
+
+/-- Trait implementation: [fraktor_actor_domain::event::throwable_decision::{impl core::cmp::PartialEq<fraktor_actor_domain::event::throwable_decision::ThrowableDecision> for fraktor_actor_domain::event::throwable_decision::ThrowableDecision}]
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 27:29-27:38 -/
+@[reducible]
+impl_def
+  event.throwable_decision.ThrowableDecision.Insts.CoreCmpPartialEqThrowableDecision
+  : core.cmp.PartialEq event.throwable_decision.ThrowableDecision
+  event.throwable_decision.ThrowableDecision := {
+  eq :=
+    event.throwable_decision.ThrowableDecision.Insts.CoreCmpPartialEqThrowableDecision.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    event.throwable_decision.ThrowableDecision.Insts.CoreCmpPartialEqThrowableDecision
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::throwable_decision::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::event::throwable_decision::ThrowableDecision}]
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 27:29-27:38 -/
+@[reducible]
+def
+  event.throwable_decision.ThrowableDecision.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq event.throwable_decision.ThrowableDecision
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::throwable_decision::{impl core::cmp::Eq for fraktor_actor_domain::event::throwable_decision::ThrowableDecision}]
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 27:40-27:42 -/
+@[reducible]
+impl_def event.throwable_decision.ThrowableDecision.Insts.CoreCmpEq :
+  core.cmp.Eq event.throwable_decision.ThrowableDecision := {
+  partialEqInst :=
+    event.throwable_decision.ThrowableDecision.Insts.CoreCmpPartialEqThrowableDecision
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    event.throwable_decision.ThrowableDecision.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::event::throwable_decision::{fraktor_actor_domain::event::throwable_decision::ThrowableDecision}::has_throwable]:
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 37:2-43:3
+    Visibility: public -/
+def event.throwable_decision.ThrowableDecision.has_throwable
+  (kind : event.log_event_kind.LogEventKind)
+  (cause : event.logged_cause.LoggedCause) :
+  Result Bool
+  := do
+  match kind with
+  | event.log_event_kind.LogEventKind.Error =>
+    match cause with
+    | event.logged_cause.LoggedCause.Absent => ok false
+    | event.logged_cause.LoggedCause.NoCause => ok false
+    | event.logged_cause.LoggedCause.Real => ok true
+  | event.log_event_kind.LogEventKind.Warning =>
+    match cause with
+    | event.logged_cause.LoggedCause.Absent => ok false
+    | event.logged_cause.LoggedCause.NoCause => ok true
+    | event.logged_cause.LoggedCause.Real => ok true
+  | event.log_event_kind.LogEventKind.Info => ok false
+  | event.log_event_kind.LogEventKind.Debug => ok false
 
 /-- [fraktor_actor_domain::event::utc_time_of_day::{impl core::clone::Clone for fraktor_actor_domain::event::utc_time_of_day::UtcTimeOfDay}::clone]:
     Source: 'crates/actor/domain/src/event/utc_time_of_day.rs', lines 33:9-33:14
