@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause}
 use crate::{context::ActorContext, logging::LogLevel, stash::UnstashError};
 
 /// Matches an [`ActorError`] against a concrete Rust error type `E` or any error.
-use fraktor_actor_port::execution_host;
+use fraktor_actor_port::{execution_host, PanicPayload};
 #[derive(Clone, Copy)]
 pub(crate) struct FailureMatcher {
   target: Option<TypeId>,
@@ -61,14 +61,24 @@ impl FailureMatcher {
   {
     let mut body = Some(body);
     let mut outcome: Option<Result<R, ActorError>> = None;
-    let catch_result = execution_host().catch(&mut || {
+    let caught = execution_host().catch(&mut || {
       if let Some(run) = body.take() {
         outcome = Some(run());
       }
     });
-    match catch_result {
-      | Ok(()) => outcome.unwrap_or_else(|| Err(ActorError::message("intercepted closure did not run"))),
-      | Err(payload) => Err(ActorError::from_panic_payload(payload)),
+    match outcome {
+      | Some(outcome) => outcome,
+      | None => Err(Self::intercepted_failure(caught)),
+    }
+  }
+
+  /// Names the failure of a body that returned nothing. It is apart from
+  /// [`Self::run_intercepted`], which is compiled for each body.
+  #[cold]
+  fn intercepted_failure(caught: Result<(), PanicPayload>) -> ActorError {
+    match caught {
+      | Ok(()) => ActorError::message("intercepted closure did not run"),
+      | Err(payload) => ActorError::from_panic_payload(payload),
     }
   }
 
