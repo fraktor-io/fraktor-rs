@@ -269,8 +269,8 @@ impl<T: 'static> AskRequest<T> {
 
   /// Transforms the mapped target message type from `T` to `U`.
   pub fn map_target<U: 'static>(self, map: impl Fn(T) -> U + Send + Sync + 'static) -> AskRequest<U> {
-    let prev = self.map_response.into_inner();
-    let map_response: ErasedAskResponseMapper<U> = Arc::new(move |res| map(prev(res)));
+    let (inner, map) = (self.map_response, UserValue::new(map));
+    let map_response: ErasedAskResponseMapper<U> = Arc::new(move |res| map(inner(res)));
     AskRequest {
       target: self.target,
       response_timeout: self.response_timeout,

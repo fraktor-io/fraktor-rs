@@ -20,22 +20,28 @@ use alloc::boxed::Box;
 
 use spin::Mutex;
 
+use crate::internal::UserValue;
+
+/// A closure that makes the message of the actor, run at most once.
+type Adapt<T> = Box<dyn FnOnce() -> T + Send>;
+
 /// Carries a one-shot adaptation closure to be executed inside
 /// [`ActorAdapter`](crate::internal::adapter::actor::ActorAdapter) on the actor's own turn.
 ///
-/// Mirrors Pekko's `AdaptMessage`.
+/// Mirrors Pekko's `AdaptMessage`. One that nobody runs, as after the end of the actor, keeps the
+/// panic of its `Drop` inside: the kernel drops a dead letter outside every catcher.
 pub(crate) struct AdaptMessage<T> {
-  adapt: Mutex<Option<Box<dyn FnOnce() -> T + Send>>>,
+  adapt: Mutex<Option<UserValue<Adapt<T>>>>,
 }
 
 impl<T> AdaptMessage<T> {
   /// Wraps `adapt` in an envelope to be executed once inside the actor.
   pub(crate) fn new(adapt: impl FnOnce() -> T + Send + 'static) -> Self {
-    Self { adapt: Mutex::new(Some(Box::new(adapt))) }
+    Self { adapt: Mutex::new(Some(UserValue::new(Box::new(adapt)))) }
   }
 
   /// Takes the adaptation closure out, leaving the envelope empty.
-  pub(crate) fn take(&self) -> Option<Box<dyn FnOnce() -> T + Send>> {
-    self.adapt.lock().take()
+  pub(crate) fn take(&self) -> Option<Adapt<T>> {
+    self.adapt.lock().take().map(UserValue::into_inner)
   }
 }
