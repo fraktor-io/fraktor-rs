@@ -59,6 +59,12 @@ impl<T: fmt::Debug + PartialEq + Send + 'static> TestActor<T> {
     move |element| sender.send(TestMessage::Element(element)).expect("the test actor lives")
   }
 
+  /// `testActor ! _` for the end of a stream.
+  pub(crate) fn tell_end(&self) -> impl Fn(Result<(), StreamError>) + Send + Sync + 'static {
+    let sender = self.sender.clone();
+    move |end| sender.send(TestMessage::End(end)).expect("the test actor lives")
+  }
+
   /// `future.onComplete { testActor ! _ }`. A future that has already ended tells its end at once.
   pub(crate) fn tell_end_of(&self, future: SinkCompletion) -> TellEnd {
     let future = Arc::new(future);
@@ -72,10 +78,10 @@ impl<T: fmt::Debug + PartialEq + Send + 'static> TestActor<T> {
 
   /// Runs a stream from a publisher, and registers the callback of its future before the publisher sends
   /// anything. So only the waker of the future can tell the end.
-  pub(crate) fn run_from_publisher(
+  pub(crate) fn run_from_publisher<In: Send + 'static>(
     &self,
-    run: impl FnOnce(&Source<T>) -> SinkCompletion,
-  ) -> (Arc<TestPublisher<T>>, TellEnd) {
+    run: impl FnOnce(&Source<In>) -> SinkCompletion,
+  ) -> (Arc<TestPublisher<In>>, TellEnd) {
     let p = TestPublisher::manual_probe();
     let end = self.tell_end_of(run(&Source::from_publisher(p.clone())));
     p.expect_subscription();
@@ -105,12 +111,17 @@ impl<T: fmt::Debug + PartialEq + Send + 'static> TestActor<T> {
   }
 
   #[track_caller]
+  pub(crate) fn expect_error(&self) -> StreamError {
+    match self.expect_message() {
+      | TestMessage::End(Err(error)) => error,
+      | other => panic!("expected a failure, got {other:?}"),
+    }
+  }
+
+  #[track_caller]
   pub(crate) fn expect_failure(&self, expected: &StreamError) {
-    let message = self.expect_message();
-    assert!(
-      matches!(&message, TestMessage::End(Err(error)) if error.same_instance(expected)),
-      "expected {expected:?}, got {message:?}"
-    );
+    let error = self.expect_error();
+    assert!(error.same_instance(expected), "expected {expected:?}, got {error:?}");
   }
 
   /// `expectNoMessage(100.millis)`.
