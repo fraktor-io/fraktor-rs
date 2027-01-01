@@ -1,0 +1,16 @@
+{
+  "spec": "tools/xtask/specs/boundary/part_weight_boundary.qnt",
+  "source": "tools/xtask/tests/part_weight_mbt.rs",
+  "layer": "domain",
+  "target_crate": "check-domain",
+  "target_files": [
+    "tools/xtask/check-domain/src/matrix_plan.rs"
+  ],
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "part_weight_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "test": "accept_a_part_without_its_longest_test_diverges",
+  "role": "negative"
+}

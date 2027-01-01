@@ -38,13 +38,17 @@ pub enum Group {
   KernelSource,
   Persistence,
   Remote,
+  /// The stream kernel, its bundle and its adaptors.
   Stream,
+  /// The crates on top of the stream kernel: its typed crates, its testkit, and its hosts under
+  /// `tools/`. Each builds the kernels with features of its own.
+  StreamUsers,
   /// The other workspaces under `tools/`.
   Tools,
 }
 
 impl Group {
-  pub const ALL: [Self; 9] = [
+  pub const ALL: [Self; 10] = [
     Self::Actor,
     Self::ActorAdaptor,
     Self::ActorTyped,
@@ -53,6 +57,7 @@ impl Group {
     Self::Persistence,
     Self::Remote,
     Self::Stream,
+    Self::StreamUsers,
     Self::Tools,
   ];
 }

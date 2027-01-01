@@ -1408,7 +1408,7 @@ jobs:
         && github.event.pull_request.head.repo.full_name == github.repository
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || 'ubuntu-latest' }}
-    # All suites on one shard take about 40 minutes.
+    # All suites on one shard take about 48 minutes.
     timeout-minutes: ${{ needs.matrix-plan.outputs.itf-mbt-shard-count == '1' && 60 || 30 }}
     permissions:
       contents: read

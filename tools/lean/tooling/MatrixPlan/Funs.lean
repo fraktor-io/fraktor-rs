@@ -93,15 +93,30 @@ def matrix_plan.MatrixSize.at_most
         else ok matrix_plan.MatrixSize.Sixteen
 
 /-- [check_domain::matrix_plan::add_capped]:
-    Source: 'check-domain/src/matrix_plan.rs', lines 100:0-106:1 -/
+    Source: 'check-domain/src/matrix_plan.rs', lines 111:0-117:1 -/
 def matrix_plan.add_capped (a : Std.U64) (b : Std.U64) : Result Std.U64 := do
   let i ← core.num.U64.MAX - b
   if a > i
   then ok core.num.U64.MAX
   else a + b
 
+/-- [check_domain::matrix_plan::seconds]:
+    Source: 'check-domain/src/matrix_plan.rs', lines 120:0-127:1 -/
+def matrix_plan.seconds (work : Std.U128) : Result Std.U64 := do
+  let whole ←
+    if work = 0#u128
+    then ok 0#u128
+    else do
+         let i ← work - 1#u128
+         let i1 ← i / 100#u128
+         i1 + 1#u128
+  let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
+  if whole > i
+  then ok core.num.U64.MAX
+  else ok (UScalar.cast .U64 whole)
+
 /-- [check_domain::matrix_plan::ceil_div]:
-    Source: 'check-domain/src/matrix_plan.rs', lines 109:0-117:1 -/
+    Source: 'check-domain/src/matrix_plan.rs', lines 130:0-138:1 -/
 def matrix_plan.ceil_div (n : Std.U64) (d : Std.U64) : Result Std.U64 := do
   if n = 0#u64
   then ok 0#u64
@@ -112,8 +127,22 @@ def matrix_plan.ceil_div (n : Std.U64) (d : Std.U64) : Result Std.U64 := do
          let i1 ← i / d
          i1 + 1#u64
 
+/-- [check_domain::matrix_plan::weight]:
+    Source: 'check-domain/src/matrix_plan.rs', lines 141:0-144:1
+    Visibility: public -/
+def matrix_plan.weight
+  (cost : matrix_plan.Cost) (tests : Std.U64) : Result Std.U64 := do
+  let i ← lift (UScalar.cast .U128 tests)
+  let i1 ← lift (UScalar.cast .U128 cost.test)
+  let i2 ← i * i1
+  let pool ← matrix_plan.seconds i2
+  let pool1 ← if pool > cost.longest
+                then ok pool
+                else ok cost.longest
+  matrix_plan.add_capped cost.base pool1
+
 /-- [check_domain::matrix_plan::total]: loop 0:
-    Source: 'check-domain/src/matrix_plan.rs', lines 123:2-126:3
+    Source: 'check-domain/src/matrix_plan.rs', lines 150:2-153:3
     Visibility: public -/
 @[rust_loop]
 def matrix_plan.total_loop
@@ -131,14 +160,14 @@ def matrix_plan.total_loop
 partial_fixpoint
 
 /-- [check_domain::matrix_plan::total]:
-    Source: 'check-domain/src/matrix_plan.rs', lines 120:0-128:1
+    Source: 'check-domain/src/matrix_plan.rs', lines 147:0-155:1
     Visibility: public -/
 @[reducible]
 def matrix_plan.total (items : Slice matrix_plan.Item) : Result Std.U64 := do
   matrix_plan.total_loop items 0#u64 0#usize
 
 /-- [check_domain::matrix_plan::heaviest]: loop 0:
-    Source: 'check-domain/src/matrix_plan.rs', lines 134:2-139:3
+    Source: 'check-domain/src/matrix_plan.rs', lines 161:2-166:3
     Visibility: public -/
 @[rust_loop]
 def matrix_plan.heaviest_loop
@@ -158,7 +187,7 @@ def matrix_plan.heaviest_loop
 partial_fixpoint
 
 /-- [check_domain::matrix_plan::heaviest]:
-    Source: 'check-domain/src/matrix_plan.rs', lines 131:0-141:1
+    Source: 'check-domain/src/matrix_plan.rs', lines 158:0-168:1
     Visibility: public -/
 @[reducible]
 def matrix_plan.heaviest
@@ -166,7 +195,7 @@ def matrix_plan.heaviest
   matrix_plan.heaviest_loop items 0#u64 0#usize
 
 /-- [check_domain::matrix_plan::needed]:
-    Source: 'check-domain/src/matrix_plan.rs', lines 145:0-149:1 -/
+    Source: 'check-domain/src/matrix_plan.rs', lines 172:0-176:1 -/
 def matrix_plan.needed
   (items : Slice matrix_plan.Item) (budget : Std.U64) : Result Std.U64 := do
   let max ← matrix_plan.heaviest items
@@ -177,7 +206,7 @@ def matrix_plan.needed
   matrix_plan.ceil_div i share
 
 /-- [check_domain::matrix_plan::automatic]:
-    Source: 'check-domain/src/matrix_plan.rs', lines 153:0-161:1
+    Source: 'check-domain/src/matrix_plan.rs', lines 180:0-188:1
     Visibility: public -/
 def matrix_plan.automatic
   (items : Slice matrix_plan.Item) (budget : Std.U64) :
@@ -195,7 +224,7 @@ def matrix_plan.automatic
   else ok most
 
 /-- [check_domain::matrix_plan::size]:
-    Source: 'check-domain/src/matrix_plan.rs', lines 164:0-169:1
+    Source: 'check-domain/src/matrix_plan.rs', lines 191:0-196:1
     Visibility: public -/
 def matrix_plan.size
   (setting : matrix_plan.Setting) (items : Slice matrix_plan.Item)
@@ -209,7 +238,7 @@ def matrix_plan.size
   | matrix_plan.Setting.Shards number => matrix_plan.MatrixSize.of number
 
 /-- [check_domain::matrix_plan::load]: loop 0:
-    Source: 'check-domain/src/matrix_plan.rs', lines 175:2-180:3
+    Source: 'check-domain/src/matrix_plan.rs', lines 202:2-207:3
     Visibility: public -/
 @[rust_loop]
 def matrix_plan.load_loop
@@ -231,7 +260,7 @@ def matrix_plan.load_loop
 partial_fixpoint
 
 /-- [check_domain::matrix_plan::load]:
-    Source: 'check-domain/src/matrix_plan.rs', lines 172:0-182:1
+    Source: 'check-domain/src/matrix_plan.rs', lines 199:0-209:1
     Visibility: public -/
 @[reducible]
 def matrix_plan.load
@@ -239,7 +268,7 @@ def matrix_plan.load
   matrix_plan.load_loop items shard 0#u64 0#usize
 
 /-- [check_domain::matrix_plan::lightest]: loop 0:
-    Source: 'check-domain/src/matrix_plan.rs', lines 188:2-193:3 -/
+    Source: 'check-domain/src/matrix_plan.rs', lines 215:2-220:3 -/
 @[rust_loop]
 def matrix_plan.lightest_loop
   (items : Slice matrix_plan.Item) (count : Std.U32) (best : Std.U32)
@@ -258,14 +287,14 @@ def matrix_plan.lightest_loop
 partial_fixpoint
 
 /-- [check_domain::matrix_plan::lightest]:
-    Source: 'check-domain/src/matrix_plan.rs', lines 185:0-195:1 -/
+    Source: 'check-domain/src/matrix_plan.rs', lines 212:0-222:1 -/
 @[reducible]
 def matrix_plan.lightest
   (items : Slice matrix_plan.Item) (count : Std.U32) : Result Std.U32 := do
   matrix_plan.lightest_loop items count 1#u32 1#u32
 
 /-- [check_domain::matrix_plan::next]: loop 0:
-    Source: 'check-domain/src/matrix_plan.rs', lines 201:2-206:3 -/
+    Source: 'check-domain/src/matrix_plan.rs', lines 228:2-233:3 -/
 @[rust_loop]
 def matrix_plan.next_loop
   (items : Slice matrix_plan.Item) (best : Std.Usize) (i : Std.Usize) :
@@ -294,13 +323,13 @@ def matrix_plan.next_loop
 partial_fixpoint
 
 /-- [check_domain::matrix_plan::next]:
-    Source: 'check-domain/src/matrix_plan.rs', lines 198:0-208:1 -/
+    Source: 'check-domain/src/matrix_plan.rs', lines 225:0-235:1 -/
 def matrix_plan.next (items : Slice matrix_plan.Item) : Result Std.Usize := do
   let best := Slice.len items
   matrix_plan.next_loop items best 0#usize
 
 /-- [check_domain::matrix_plan::assign]: loop 0:
-    Source: 'check-domain/src/matrix_plan.rs', lines 214:2-217:3
+    Source: 'check-domain/src/matrix_plan.rs', lines 241:2-244:3
     Visibility: public -/
 @[rust_loop]
 def matrix_plan.assign_loop0
@@ -318,7 +347,7 @@ def matrix_plan.assign_loop0
 partial_fixpoint
 
 /-- [check_domain::matrix_plan::assign]: loop 1:
-    Source: 'check-domain/src/matrix_plan.rs', lines 219:2-222:3
+    Source: 'check-domain/src/matrix_plan.rs', lines 246:2-249:3
     Visibility: public -/
 @[rust_loop]
 def matrix_plan.assign_loop1
@@ -339,7 +368,7 @@ def matrix_plan.assign_loop1
 partial_fixpoint
 
 /-- [check_domain::matrix_plan::assign]:
-    Source: 'check-domain/src/matrix_plan.rs', lines 212:0-223:1
+    Source: 'check-domain/src/matrix_plan.rs', lines 239:0-250:1
     Visibility: public -/
 def matrix_plan.assign
   (items : Slice matrix_plan.Item) (size : matrix_plan.MatrixSize) :

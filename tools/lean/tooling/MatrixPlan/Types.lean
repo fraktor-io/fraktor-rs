@@ -39,8 +39,16 @@ inductive matrix_plan.Setting where
 | Automatic : matrix_plan.Setting
 | Shards : Std.U32 → matrix_plan.Setting
 
+/-- [check_domain::matrix_plan::Cost]
+    Source: 'check-domain/src/matrix_plan.rs', lines 92:0-99:1
+    Visibility: public -/
+structure matrix_plan.Cost where
+  base : Std.U64
+  longest : Std.U64
+  test : Std.U64
+
 /-- [check_domain::matrix_plan::Item]
-    Source: 'check-domain/src/matrix_plan.rs', lines 92:0-97:1
+    Source: 'check-domain/src/matrix_plan.rs', lines 103:0-108:1
     Visibility: public -/
 structure matrix_plan.Item where
   weight : Std.U64

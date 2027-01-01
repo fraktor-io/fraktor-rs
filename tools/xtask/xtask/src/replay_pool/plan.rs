@@ -8,7 +8,7 @@ use std::{
 };
 
 use check_domain::{
-  matrix_plan::{assign, Item, MatrixSize},
+  matrix_plan::{assign, weight, Cost, Item, MatrixSize},
   replay_shards::{Group, Shard, Shards},
 };
 use serde_json::Value;
@@ -18,37 +18,33 @@ use super::{
   JOB,
 };
 
-/// What a group takes on a runner of the `fraktor-pr` pool.
-struct Cost {
-  /// Seconds to build and list the suites.
-  build:  u64,
-  /// Hundredths of a second for each registered replay, with two to four at once.
-  replay: u64,
-}
-
-/// The medians of eight pull request runs of `itf-mbt` of 2026-12-31.
+/// The medians of seven pull request runs of 2027-01-01 with three tests at once. In those runs the
+/// actor, the typed actor and the stream crates were the first that their shard built, and the
+/// kernel sources and the tools have workspaces of their own. Each other group found crates that an
+/// earlier one had built. Its base has 25 seconds more for them, the median until the first shared
+/// crates were ready, because it may now have a shard of its own.
 const fn cost(group: Group) -> Cost {
   match group {
-    | Group::Actor => Cost { build: 248, replay: 45 },
-    | Group::ActorAdaptor => Cost { build: 45, replay: 89 },
-    | Group::ActorTyped => Cost { build: 106, replay: 114 },
-    | Group::Edge => Cost { build: 60, replay: 71 },
-    | Group::KernelSource => Cost { build: 59, replay: 66 },
-    | Group::Persistence => Cost { build: 94, replay: 74 },
-    | Group::Remote => Cost { build: 122, replay: 197 },
-    | Group::Stream => Cost { build: 130, replay: 42 },
-    | Group::Tools => Cost { build: 45, replay: 13 },
+    | Group::Actor => Cost { base: 263, longest: 40, test: 44 },
+    | Group::ActorAdaptor => Cost { base: 75, longest: 33, test: 80 },
+    | Group::ActorTyped => Cost { base: 156, longest: 60, test: 135 },
+    | Group::Edge => Cost { base: 88, longest: 25, test: 72 },
+    // `unstarted_queue_mbt_rejects_each_mutant` is the longest: 402 seconds since 992d9aabc4, which
+    // holds a lock through each send, and 2 seconds before it.
+    | Group::KernelSource => Cost { base: 71, longest: 402, test: 146 },
+    | Group::Persistence => Cost { base: 97, longest: 51, test: 95 },
+    | Group::Remote => Cost { base: 182, longest: 146, test: 191 },
+    | Group::Stream => Cost { base: 124, longest: 138, test: 32 },
+    | Group::StreamUsers => Cost { base: 192, longest: 36, test: 247 },
+    | Group::Tools => Cost { base: 43, longest: 11, test: 14 },
   }
 }
 
 /// The groups in the order of `Group::ALL`, each with its weight in seconds.
 pub(crate) fn items(root: &Path) -> Result<Vec<Item>, String> {
   let replays = registered(root)?;
-  let weight = |group: Group| {
-    let Cost { build, replay } = cost(group);
-    build + (replays.get(&group).copied().unwrap_or(0) * replay).div_ceil(100)
-  };
-  Ok(Group::ALL.map(|group| Item { weight: weight(group), shard: 0 }).to_vec())
+  let item = |group| Item { weight: weight(cost(group), replays.get(&group).copied().unwrap_or(0)), shard: 0 };
+  Ok(Group::ALL.map(item).to_vec())
 }
 
 /// How many replays of the job `quint` each group has in `mbt-replays/`.

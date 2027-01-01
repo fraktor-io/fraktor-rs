@@ -31,7 +31,7 @@ def replay_shards.Shards.owner
   | replay_shards.Shards.One owner => ok (some owner)
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::runs]:
-    Source: 'check-domain/src/replay_shards.rs', lines 70:2-75:3
+    Source: 'check-domain/src/replay_shards.rs', lines 75:2-80:3
     Visibility: public -/
 def replay_shards.Shard.runs
   (self : replay_shards.Shard) (shards : replay_shards.Shards) :
@@ -42,7 +42,7 @@ def replay_shards.Shard.runs
   | replay_shards.Shards.One owner => ok (owner = self.number)
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::leaves_to_another]:
-    Source: 'check-domain/src/replay_shards.rs', lines 79:2-81:3
+    Source: 'check-domain/src/replay_shards.rs', lines 84:2-86:3
     Visibility: public -/
 def replay_shards.Shard.leaves_to_another
   (self : replay_shards.Shard) (owner : Std.Usize) : Result Bool := do
@@ -53,7 +53,7 @@ def replay_shards.Shard.leaves_to_another
   else ok false
 
 /-- [check_domain::replay_shards::{check_domain::replay_shards::Shard}::part_of]:
-    Source: 'check-domain/src/replay_shards.rs', lines 84:2-89:3
+    Source: 'check-domain/src/replay_shards.rs', lines 89:2-94:3
     Visibility: public -/
 def replay_shards.Shard.part_of
   (self : replay_shards.Shard) (shards : replay_shards.Shards) :

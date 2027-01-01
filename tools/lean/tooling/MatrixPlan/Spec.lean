@@ -2,12 +2,14 @@
 import MatrixPlan.Types
 
 /-!
-The plan of a test matrix, as `tools/xtask/specs/boundary/matrix_plan_boundary.qnt` says it. The
-weights are natural numbers here, with the cap that a sum has in 64 bits.
+The plan of a test matrix, as `tools/xtask/specs/boundary/matrix_plan_boundary.qnt` says it, and the
+weight of a part, as `tools/xtask/specs/boundary/part_weight_boundary.qnt` says it. The weights are
+natural numbers here, with the cap that a sum has in 64 bits.
 
 | Definition | Quint |
 |---|---|
 | `num` | `SIZES` |
+| `EndsWithin` | `contractHolds` of `part_weight_boundary.qnt` |
 | `neededOf` | `neededOf` |
 | `Automatic` | `automaticOf`, `automaticIsLeast`, `automaticLeavesRunners` |
 | `loadOf` | `loadOf` |
@@ -32,6 +34,12 @@ def capAdd (a b : Nat) : Nat := min (a + b) (2 ^ 64 - 1)
 
 /-- `n / d` rounded up; a divisor of 0 counts as 1. -/
 def ceilDiv (n d : Nat) : Nat := if n = 0 then 0 else if d = 0 then n else (n - 1) / d + 1
+
+/-- A part with so many tests can end within `s` seconds. After its builds the pool of its tests has
+the time for the longest of them, and for the work of all of them, in hundredths of a second. -/
+def EndsWithin (cost : Cost) (tests : U64) (s : Nat) : Prop :=
+  cost.base.val + cost.longest.val ≤ s ∧
+    cost.base.val * 100 + tests.val * cost.test.val ≤ s * 100
 
 def totalOf (items : List Item) : Nat := items.foldl (fun sum x => capAdd sum x.weight.val) 0
 

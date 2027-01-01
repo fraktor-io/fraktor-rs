@@ -7,7 +7,7 @@ use std::{
 };
 
 use check_domain::{
-  matrix_plan::{total, MatrixSize, BUDGET},
+  matrix_plan::{automatic, heaviest, total, MatrixSize, BUDGET},
   replay_shards::{Group, Shard, Shards, SHARDS},
 };
 use serde_json::Value;
@@ -119,17 +119,21 @@ fn the_cached_shards_together_run_each_registered_replay_once() {
   }
 }
 
-/// The heaviest shard decides how long the job takes. LPT keeps it within one group of the mean.
+/// The heaviest shard decides how long the job takes. No split of the groups ends before the
+/// heaviest of them, and the plan of today reaches that. The other shards end within the budget.
 #[test]
-fn the_planned_shards_take_about_as_long() {
+fn the_planned_shards_end_with_the_heaviest_group() {
   let items = items(Path::new(ROOT)).unwrap();
-  let plans = cached(MatrixSize::Four);
+  let size = automatic(&items, BUDGET);
+  let plans = cached(size);
   let load = |plan: &Plan| {
     let owns = |group: &Group| SUITES.iter().any(|suite| suite.group == *group && plan.runs(suite));
     Group::ALL.iter().zip(&items).filter(|(group, _)| owns(group)).map(|(_, item)| item.weight).sum::<u64>()
   };
   let loads: Vec<_> = plans.iter().map(load).collect();
+  assert_eq!(size, MatrixSize::Eight, "{loads:?}");
   assert_eq!(loads.iter().sum::<u64>(), total(&items));
+  assert_eq!(loads.iter().max(), Some(&heaviest(&items)), "{loads:?}");
   assert!(loads.iter().all(|load| *load <= BUDGET), "{loads:?}");
 }
 
@@ -156,13 +160,14 @@ fn each_registered_replay_is_checked_on_the_cached_shard_that_runs_it() {
 /// A crate lies at `crates/<group>/<role>`, and the suites of `crates/<group>-typed`,
 /// `crates/<group>-testkit` and `crates/<group>-query` run with those of `<group>`, whose crates
 /// they build too. The actor crates take too long for one shard, so their adaptors and typed crates
-/// have a group each, and the coordination crates run with the actor crates. The suites with a
-/// manifest of their own choose a group. Of the packages outside `crates/`, the examples run with
-/// the edge crates, and `tools/fraktor-testkit-stream-kernel-host` runs with the stream crates.
+/// have a group each, and the coordination crates run with the actor crates. The crates on top of the
+/// stream kernel have a group of their own too. The suites with a manifest of their own choose a
+/// group. Of the packages outside `crates/`, the examples run with the edge crates, and
+/// `tools/fraktor-testkit-stream-kernel-host` runs with the users of the stream kernel.
 #[test]
 fn a_suite_names_the_group_of_its_crate() {
   let mut groups = BTreeMap::from(
-    [("fraktor-examples", "edge"), ("fraktor-testkit-stream-kernel-host", "stream")]
+    [("fraktor-examples", "edge"), ("fraktor-testkit-stream-kernel-host", "streamusers")]
       .map(|(package, group)| (package.to_owned(), group.to_owned())),
   );
   for group in fs::read_dir(Path::new(ROOT).join("crates")).unwrap().map(|entry| entry.unwrap().path()) {
@@ -176,6 +181,8 @@ fn a_suite_names_the_group_of_its_crate() {
         | ("actor", true) => "actoradaptor",
         | ("actor-typed" | "actor-testkit-typed", _) => "actortyped",
         | ("coordination", _) => "actor",
+        | ("stream", _) if directory == "stream-testkit" => "streamusers",
+        | ("stream-typed", _) => "streamusers",
         | _ => module.strip_suffix("-typed").unwrap_or(module),
       };
       groups.insert(package, name.to_owned());
