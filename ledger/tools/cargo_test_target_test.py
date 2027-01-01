@@ -181,8 +181,8 @@ class ResolveSourceTest(unittest.TestCase):
 
     def test_bundle_integration_modules_keep_their_harness(self):
         self.at_root(REPO_ROOT)
-        target = resolve("crates/actor/bundle/tests/frequency_sketch_spec.rs")
-        self.assertEqual(target, CargoTarget("integration", "frequency_sketch_spec"))
+        target = resolve("crates/actor/bundle/tests/forward_actor_spec.rs")
+        self.assertEqual(target, CargoTarget("integration", "forward_actor_spec"))
 
     def test_source_file_of_another_crate_runs_its_own_lib_tests(self):
         target = self.crate("#[cfg(test)]\nmod a_test;\n").resolve("src/a_test.rs")

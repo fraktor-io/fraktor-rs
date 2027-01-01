@@ -585,8 +585,6 @@ pub const fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::
 pub const fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Tagged::element(&self) -> &E	gap-collections
 pub const fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Tagged::is_same_as(&self, other: &Self) -> bool	gap-collections
 pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch::size(&self) -> i32	sketch-fastgeneral
-pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::size(&self) -> i32	sketch-general
-pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher::new(seed: i32) -> Self	gap-collections
 pub const fn fraktor_actor_kernel::kernel::collections::index::Index::map_size_hint(&self) -> usize	gap-collections
 pub const fn fraktor_actor_kernel::kernel::collections::typed_multi_map::TypedMultiMap::empty() -> Self	typed-multi-map
 pub const fn fraktor_actor_kernel::kernel::dispatch::Failure::cause_name(&self) -> &'static str	remote-actor-message-serializers
@@ -2842,7 +2840,6 @@ pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::I
 pub const fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::ZERO: Self	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY: Duration	data-value
 pub const fraktor_actor_kernel::kernel::actor::logging::LogClass::ACTOR: Self	log-publisher-typed-delegation
-pub const fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher::DEFAULT_SEED: i32	gap-collections
 pub const fraktor_actor_kernel::kernel::dispatch::DEFAULT_BLOCKING_IO_DISPATCHER_ID: &str	gap-actor-mailbox
 pub const fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID: &str	gap-actor-mailbox
 pub const fraktor_actor_kernel::kernel::dispatch::DEFAULT_SHUTDOWN_TIMEOUT: Duration	data-value
@@ -5119,10 +5116,6 @@ pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequenc
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch::increment(&mut self, value: &A)	sketch-fastgeneral
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch::new(capacity: i32, settings: FastFrequencySketchSettings) -> Result<Self, FrequencySketchError>	sketch-fastgeneral
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch::with_hasher(capacity: i32, settings: FastFrequencySketchSettings, hasher: H) -> Result<Self, FrequencySketchError>	sketch-fastgeneral
-pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::frequency(&self, value: &A) -> i32	sketch-general
-pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::increment(&mut self, value: &A)	sketch-general
-pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::new(capacity: i32, settings: FrequencySketchSettings) -> Result<Self, FrequencySketchError>	sketch-general
-pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::with_hasher(capacity: i32, settings: FrequencySketchSettings, hasher: H) -> Result<Self, FrequencySketchError>	sketch-general
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchHasher::hash(&self, value: &A) -> i32	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::index::Index::clear(&self)	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::index::Index::find_value<F>(&self, key: &K, mut f: F) -> Option<V> where F: FnMut(&V) -> bool	gap-collections
@@ -10839,10 +10832,6 @@ pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchError::WidthNotPositive { width: i32 }	data-value
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchError::WidthNotPowerOfTwo { width: i32 }	data-value
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchError::WidthTooLarge { width: i64 }	data-value
-pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::counter_bits: i32	gap-collections
-pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::depth: i32	gap-collections
-pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::reset_multiplier: f64	gap-collections
-pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::width_multiplier: i32	gap-collections
 pub fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError::DoubleWildcardAsSuffix { element: String }	wildcard-index
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherConfig::id: String	gap-actor-mailbox
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherConfig::kind: DispatcherKind	gap-actor-mailbox
@@ -14254,10 +14243,7 @@ pub struct fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Pr
 pub struct fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Tagged<E>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch<A: ?Sized, H = StringHashCode>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketchSettings	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch<A: ?Sized, H = StringHasher>	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHashCode	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::index::Index<K, V>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer<M, S>	message-buffer
 pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap<I, M, S>	message-buffer

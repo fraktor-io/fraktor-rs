@@ -26,8 +26,8 @@
 // handle is published as it is, unless its own message is suppressed, and a
 // `DeadLetter` addressed to a stopped actor is dropped, so nothing loops.
 //
-// The generator is a SplitMix64 counter, as in
-// `frequency_sketch_property_test.rs`: no new dependency, and a failing
+// The generator is a SplitMix64 counter, as in the kernel's
+// `sketch_property_test.rs`: no new dependency, and a failing
 // seed is printed so the sequence can be replayed.
 
 use core::time::Duration;

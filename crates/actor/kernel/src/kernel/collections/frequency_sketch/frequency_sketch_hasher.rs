@@ -35,9 +35,9 @@ use super::hasher_seal::HasherSeal;
 /// Hashes the values a frequency sketch counts to a 32-bit integer.
 ///
 /// Mirrors `FrequencySketch.Hasher` in `org.apache.pekko.util`.
-/// [`FrequencySketch`](super::FrequencySketch) uses [`StringHasher`](super::StringHasher)
-/// by default, and [`FastFrequencySketch`](super::FastFrequencySketch) uses
-/// [`StringHashCode`](super::StringHashCode), the hash each original uses for strings.
+/// [`FastFrequencySketch`](super::FastFrequencySketch) uses
+/// [`StringHashCode`](super::StringHashCode) by default, the hash the original
+/// uses for strings.
 ///
 /// The trait is sealed, as the original's `sealed trait Hasher` is, for each
 /// pair of a hasher and a value type: code outside this crate can neither

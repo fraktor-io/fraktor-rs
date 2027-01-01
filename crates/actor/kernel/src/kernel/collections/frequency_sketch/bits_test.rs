@@ -58,7 +58,7 @@ fn is_power_of_two_matches_the_original() {
 // P6 of the design (docs/design/issue-177-frequency-sketch.md §3): `Bits`
 // agrees with the definitions on any `i32`. The inputs come from a fixed-seed
 // SplitMix64, the same generator, seed and draws as the other properties in
-// tests/frequency_sketch_property_test.rs.
+// sketch_property_test.rs.
 struct SplitMix64 {
   state: u64,
 }

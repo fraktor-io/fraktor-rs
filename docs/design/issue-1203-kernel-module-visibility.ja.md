@@ -75,7 +75,7 @@ Pekko のファイルは `actor/src/main/scala/org/apache/pekko/util/` にある
 
 ### `frequency_sketch` の項目
 
-`FastFrequencySketch` と `FastFrequencySketchSettings` は公開とする。これらの公開シグネチャに現れる `StringHashCode`、`FrequencySketchHasher`、`FrequencySketchError` も公開とする。`FrequencySketch`、`FrequencySketchSettings`、`StringHasher` は内部とする。使うのは試験だけで、Pekko もスケッチを `@InternalApi private[pekko]` とする（`FrequencySketch.scala:44-45,129-130`）。この 3 つはまだ変更していない。試験の 1 つがグローバルアロケーターを差し替えるため、専用の試験バイナリが要り、そのままではクレート内へ移せない。
+`FastFrequencySketch` と `FastFrequencySketchSettings` は公開とする。これらの公開シグネチャに現れる `StringHashCode`、`FrequencySketchHasher`、`FrequencySketchError` も公開とする。`FrequencySketch`、`FrequencySketchSettings`、`StringHasher` は内部とする。使うのは試験だけで、Pekko もスケッチを `@InternalApi private[pekko]` とする（`FrequencySketch.scala:44-45,129-130`）。この 3 つは `pub(crate)` にした（#3488）。試験はクレート内で動かす。試験の 1 つは本物のアロケーターを測る。kernel の単体試験には、測っているスレッドの要求だけを数えるグローバルアロケーターがすでに 1 つあるので、それを使う。専用の試験バイナリは要らない。
 
 ### 内部にしたモジュールの契約
 

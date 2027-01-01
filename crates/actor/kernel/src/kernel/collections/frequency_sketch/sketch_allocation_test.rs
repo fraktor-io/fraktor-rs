@@ -32,44 +32,12 @@
 
 // What building a frequency sketch allocates (PR #205).
 //
-// Not a port of a Pekko case and not counted in the ledger. This binary has a
-// global allocator that records the largest request, so it holds a single
-// test: the harness's own small requests stay below the bound.
+// Not a port of a Pekko case and not counted in the ledger. The global
+// allocator of the kernel's unit tests records the largest request this thread
+// makes while the sketch is built.
 
-use std::{
-  alloc::{GlobalAlloc, Layout, System},
-  sync::atomic::{AtomicUsize, Ordering},
-};
-
-use fraktor_actor_kernel::kernel::collections::frequency_sketch::{FrequencySketch, FrequencySketchSettings};
-
-struct LargestRequest;
-
-static LARGEST: AtomicUsize = AtomicUsize::new(0);
-
-unsafe impl GlobalAlloc for LargestRequest {
-  unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-    LARGEST.fetch_max(layout.size(), Ordering::Relaxed);
-    unsafe { System.alloc(layout) }
-  }
-
-  unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-    LARGEST.fetch_max(layout.size(), Ordering::Relaxed);
-    unsafe { System.alloc_zeroed(layout) }
-  }
-
-  unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-    unsafe { System.dealloc(ptr, layout) }
-  }
-
-  unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-    LARGEST.fetch_max(new_size, Ordering::Relaxed);
-    unsafe { System.realloc(ptr, layout, new_size) }
-  }
-}
-
-#[global_allocator]
-static ALLOCATOR: LargestRequest = LargestRequest;
+use super::{FrequencySketch, FrequencySketchSettings};
+use crate::kernel::tests::measure_allocations;
 
 // A sketch with no rows counts nothing (I6 of the design: `frequency` is
 // `i32::MAX` and `size` stays 0), so it allocates no row of counters. One row
@@ -77,11 +45,21 @@ static ALLOCATOR: LargestRequest = LargestRequest;
 #[test]
 fn a_sketch_of_depth_zero_allocates_no_row() {
   let settings = FrequencySketchSettings { width_multiplier: 1, reset_multiplier: 10.0, depth: 0, counter_bits: 64 };
-  LARGEST.store(0, Ordering::Relaxed);
-  let mut sketch = FrequencySketch::<str>::new(1 << 20, settings).expect("valid settings");
-  let largest = LARGEST.load(Ordering::Relaxed);
+  let (sketch, counts) = measure_allocations(|| FrequencySketch::<str>::new(1 << 20, settings));
+  let mut sketch = sketch.expect("valid settings");
+  let largest = counts.largest;
   assert!(largest < 1 << 20, "building the sketch requested {largest} bytes at once");
   sketch.increment("a");
   assert_eq!(sketch.frequency("a"), i32::MAX);
   assert_eq!(sketch.size(), 0);
+}
+
+// The control of the test above: the same sketch with one row requests that
+// row, so the measurement does see a row that is built.
+#[test]
+fn a_sketch_of_depth_one_allocates_its_row_at_once() {
+  let settings = FrequencySketchSettings { width_multiplier: 1, reset_multiplier: 10.0, depth: 1, counter_bits: 64 };
+  let (sketch, counts) = measure_allocations(|| FrequencySketch::<str>::new(1 << 20, settings));
+  assert!(sketch.is_ok());
+  assert_eq!(counts.largest, 8 << 20);
 }

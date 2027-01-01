@@ -75,7 +75,7 @@ Because of them `collections`, `frequency_sketch`, and `wildcard_index` stay `pu
 
 ### Items of `frequency_sketch`
 
-`FastFrequencySketch` and `FastFrequencySketchSettings` are public, and so are `StringHashCode`, `FrequencySketchHasher`, and `FrequencySketchError`, which their public signatures name. `FrequencySketch`, `FrequencySketchSettings`, and `StringHasher` are internal: only tests use them, and Pekko marks the sketch `@InternalApi private[pekko]` (`FrequencySketch.scala:44-45,129-130`). They are not narrowed yet. One of their tests replaces the global allocator, so it needs a test binary of its own and cannot simply move into the crate.
+`FastFrequencySketch` and `FastFrequencySketchSettings` are public, and so are `StringHashCode`, `FrequencySketchHasher`, and `FrequencySketchError`, which their public signatures name. `FrequencySketch`, `FrequencySketchSettings`, and `StringHasher` are internal: only tests use them, and Pekko marks the sketch `@InternalApi private[pekko]` (`FrequencySketch.scala:44-45,129-130`). They are `pub(crate)` (#3488), and their tests run inside the crate. One of these tests measures the real allocator. The unit tests of the kernel already have one global allocator, which counts the requests of the measuring thread only, so the test uses it and needs no binary of its own.
 
 ### Contracts of the narrowed modules
 

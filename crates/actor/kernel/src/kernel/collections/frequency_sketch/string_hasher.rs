@@ -54,17 +54,17 @@ mod tests;
 /// the same values as on the JVM. [`Default`] uses the original's default
 /// seed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StringHasher {
+pub(crate) struct StringHasher {
   seed: i32,
 }
 
 impl StringHasher {
   /// The seed of the original's implicit string hasher.
-  pub const DEFAULT_SEED: i32 = 135_283_237;
+  pub(crate) const DEFAULT_SEED: i32 = 135_283_237;
 
   /// Creates a hasher with the given seed.
   #[must_use]
-  pub const fn new(seed: i32) -> Self {
+  pub(crate) const fn new(seed: i32) -> Self {
     Self { seed }
   }
 }

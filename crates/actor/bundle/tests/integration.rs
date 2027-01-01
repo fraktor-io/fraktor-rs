@@ -214,8 +214,6 @@ mod failing_work_test;
 mod fork_join_pool_starvation_spec;
 mod forward_actor_spec;
 mod fraktor_version_spec;
-mod frequency_sketch_property_test;
-mod frequency_sketch_spec;
 mod fsm_actor_spec;
 mod fsm_constructor_timer_test;
 mod fsm_logging_test;

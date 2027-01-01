@@ -69,15 +69,7 @@ check_module!(
   IndexOutOfBoundsError,
   MarkNotSupportedError,
 );
-check_module!(
-  collections::frequency_sketch,
-  FrequencySketch<str>,
-  FastFrequencySketch<str>,
-  FrequencySketchSettings,
-  FastFrequencySketchSettings,
-  StringHashCode,
-  StringHasher,
-);
+check_module!(collections::frequency_sketch, FastFrequencySketch<str>, FastFrequencySketchSettings, StringHashCode,);
 check_module!(collections::message_buffer, MessageBuffer<u8, u16>, MessageBufferMap<u32, u8, u16>);
 check_module!(timing::pretty_duration, PrettyDurationInput);
 
