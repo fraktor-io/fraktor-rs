@@ -21,16 +21,13 @@ use alloc::{borrow::ToOwned, format, string::ToString};
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::ActorSystem as ClassicActorSystem,
   address::AddressDisplay,
-  logging::{LogClass, LogLevel as ClassicLogLevel, LogMarker, LogPublisher, Mdc, MdcValue},
+  logging::{slf4j::Slf4jMdc, LogClass, LogLevel as ClassicLogLevel, LogMarker, LogPublisher},
   supervision::FailureCause,
 };
 use fraktor_actor_kernel::kernel::drop_one_by_one::{DropOneByOne, FailureChain};
 
 use crate::logging::{ActorLogger, LogLevel, TraceLogEvent};
 
-const PEKKO_SOURCE_KEY: &str = "pekkoSource";
-const SOURCE_ACTOR_SYSTEM_KEY: &str = "sourceActorSystem";
-const PEKKO_ADDRESS_KEY: &str = "pekkoAddress";
 const DEFAULT_SYSTEM_LOGGER_NAME: &str = "org.apache.pekko.actor.typed.ActorSystem";
 
 /// Thread-safe [`ActorLogger`] returned by
@@ -52,10 +49,7 @@ impl SystemActorLogger {
     let system_name = classic.name().to_owned();
     let log_source = format!("ActorSystem({system_name})");
     let event_stream = classic.event_stream();
-    let mut mdc = Mdc::new();
-    mdc.insert(PEKKO_SOURCE_KEY.to_owned(), MdcValue::from(log_source.clone()));
-    mdc.insert(SOURCE_ACTOR_SYSTEM_KEY.to_owned(), MdcValue::from(system_name));
-    mdc.insert(PEKKO_ADDRESS_KEY.to_owned(), MdcValue::from(address));
+    let mdc = Slf4jMdc::of_source(&log_source, &system_name, address);
     let mut publisher =
       LogPublisher::with_filter(&event_stream, &log_source, LogClass::ACTOR, event_stream.logging_filter())
         .with_logger_name(DEFAULT_SYSTEM_LOGGER_NAME);

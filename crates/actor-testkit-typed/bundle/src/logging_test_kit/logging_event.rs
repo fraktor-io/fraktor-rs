@@ -22,7 +22,11 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::logging::{Debug, Error, Info, LogEvent, Warning},
+  actor::logging::{
+    downcast_log_event,
+    slf4j::{Slf4jMdc, Slf4jRecord},
+    LogEvent,
+  },
   message::Message,
 };
 use fraktor_actor_typed_kernel::logging::{LogLevel, TraceLogEvent};
@@ -30,12 +34,6 @@ use fraktor_actor_typed_kernel::logging::{LogLevel, TraceLogEvent};
 #[cfg(test)]
 #[path = "logging_event_test.rs"]
 mod tests;
-
-/// The key of the diagnostic context that names the source of an event.
-///
-/// Mirrors the `pekkoSource` entry that Pekko's `Slf4jLogger` puts in the
-/// MDC of every event it logs.
-const SOURCE_KEY: &str = "pekkoSource";
 
 /// One log event, as a [`LoggingTestKit`](super::LoggingTestKit) matches it.
 ///
@@ -152,8 +150,10 @@ impl LoggingEvent {
   /// Mirrors what Pekko's `Slf4jLogger` hands to Logback for an event of the
   /// event stream: the logger is named after the class of the source, or
   /// after the source itself when the event has no class (Pekko's
-  /// `DummyClassForStringSources`); the MDC carries the source under
-  /// `pekkoSource`, then the event's own entries. The converted event has a
+  /// `DummyClassForStringSources`); the MDC carries the properties of the marker,
+  /// then the source, the thread and the time as [`Slf4jMdc`] names them, then
+  /// the event's own entries. An event does not know its system, so the three
+  /// entries that `Slf4jLogger` adds for its own system are missing. The converted event has a
   /// cause when `Slf4jLogger` logs `event` with a `Throwable`, which
   /// [`LogEvent::has_throwable`] tells.
   ///
@@ -162,73 +162,41 @@ impl LoggingEvent {
   /// Panics when the level of `event` is not one of the error, warning, info,
   /// and debug levels.
   pub fn from_log_event(event: &dyn LogEvent) -> Self {
-    let logger_name = match event.logger_name() {
-      | Some(name) => name.to_owned(),
-      | None => match event.actor_log_class() {
-        | Some(class) => class.type_name().to_owned(),
-        | None => event.log_source().to_owned(),
-      },
-    };
-    let mut mdc = BTreeMap::new();
-    mdc.insert(SOURCE_KEY.to_owned(), event.log_source().to_owned());
-    for (key, value) in event.mdc() {
-      mdc.insert(key.clone(), value.to_string());
-    }
+    let record = Slf4jRecord::new(event);
     let level =
       LogLevel::from_classic(event.level()).unwrap_or_else(|| panic!("Unsupported log level [{:?}]", event.level()));
     let has_throwable = event.has_throwable();
-    let cause_name = has_throwable.then(|| event.cause_name().unwrap_or("Throwable"));
-    let cause_message = event.cause_message().filter(|_| has_throwable);
     Self {
       level,
-      message: Self::slf4j_message(event, level, cause_message).map(str::to_owned),
-      logger_name,
+      message: record.message().map(str::to_owned),
+      logger_name: record.logger_name().to_owned(),
       thread_name: event.thread_name().map(str::to_owned),
       time_stamp: event.timestamp(),
       marker: event.marker_name().map(str::to_owned),
-      cause_name: cause_name.map(str::to_owned),
-      cause_message: cause_message.map(str::to_owned),
+      cause_name: record.cause_name().map(str::to_owned),
+      cause_message: record.cause_message().map(str::to_owned),
       cause_type_id: event.cause_type_id().filter(|_| has_throwable),
       cause_is_no_stack_trace: has_throwable && event.cause_is_no_stack_trace(),
-      mdc,
-    }
-  }
-
-  /// Returns the formatted message Logback gives for what `Slf4jLogger`
-  /// logs of `event`.
-  ///
-  /// Mirrors `Slf4jLogger.receive` (Slf4jLogger.scala:94-127) and
-  /// `getFormattedMessage` (TestAppender.scala:104). An error or a warning is
-  /// logged with its message, or with `cause_message`, the message of the
-  /// `Throwable` it is logged with, when it has none. A message still missing
-  /// stays `None`. An info or a debug event is logged as `"{}"` with the
-  /// message as the argument, which SLF4J formats as `null` when the message
-  /// is missing.
-  fn slf4j_message<'a>(event: &'a dyn LogEvent, level: LogLevel, cause_message: Option<&'a str>) -> Option<&'a str> {
-    match level {
-      | LogLevel::Error | LogLevel::Warn => event.message().or(cause_message),
-      | _ => Some(event.message().unwrap_or("null")),
+      mdc: record.mdc(None),
     }
   }
 
   /// Converts a typed `TRACE` log event published to the system event stream.
   pub fn from_trace_log_event(event: &TraceLogEvent) -> Self {
-    let logger_name = match event.logger_name() {
-      | Some(name) => name.to_owned(),
-      | None => match event.actor_log_class() {
-        | Some(class) => class.type_name().to_owned(),
-        | None => event.log_source().to_owned(),
-      },
-    };
-    let mut mdc = BTreeMap::new();
-    mdc.insert(SOURCE_KEY.to_owned(), event.log_source().to_owned());
-    for (key, value) in event.mdc() {
-      mdc.insert(key.clone(), value.to_string());
+    let mdc = Slf4jMdc {
+      marker: event.marker(),
+      log_source: event.log_source(),
+      thread_name: event.thread_name(),
+      timestamp: event.timestamp(),
+      system: None,
+      context: event.mdc(),
     }
+    .entries();
+    let logger_name = Slf4jRecord::name_of(event.logger_name(), event.actor_log_class(), event.log_source());
     Self {
       level: LogLevel::Trace,
       message: Some(event.message().to_owned()),
-      logger_name,
+      logger_name: logger_name.to_owned(),
       thread_name: event.thread_name().map(str::to_owned),
       time_stamp: event.timestamp(),
       marker: event.marker_name().map(str::to_owned),
@@ -242,16 +210,7 @@ impl LoggingEvent {
 
   /// Converts `message` when it carries one of the kernel's or typed layer's log events.
   pub(crate) fn from_message(message: &Message) -> Option<Self> {
-    if let Some(event) = message.downcast_ref::<Error>() {
-      return Some(Self::from_log_event(event));
-    }
-    if let Some(event) = message.downcast_ref::<Warning>() {
-      return Some(Self::from_log_event(event));
-    }
-    if let Some(event) = message.downcast_ref::<Info>() {
-      return Some(Self::from_log_event(event));
-    }
-    if let Some(event) = message.downcast_ref::<Debug>() {
+    if let Some(event) = downcast_log_event(message) {
       return Some(Self::from_log_event(event));
     }
     message.downcast_ref::<TraceLogEvent>().map(Self::from_trace_log_event)
@@ -329,6 +288,6 @@ impl LoggingEvent {
   ///
   /// Mirrors `LoggingTestKitImpl.sourceOrEmpty`.
   pub fn source(&self) -> &str {
-    self.mdc.get(SOURCE_KEY).map_or("", String::as_str)
+    Slf4jMdc::source_of(&self.mdc).unwrap_or_default()
   }
 }

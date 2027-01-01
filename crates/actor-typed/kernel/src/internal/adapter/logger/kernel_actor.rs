@@ -28,7 +28,10 @@ use core::cell::RefCell;
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::WeakActorSystem,
   address::AddressDisplay,
-  logging::{event_origin::EventThread, LogClass, LogLevel as ClassicLogLevel, LogMarker, LogPublisher, Mdc, MdcValue},
+  logging::{
+    event_origin::EventThread, slf4j::Slf4jMdc, LogClass, LogLevel as ClassicLogLevel, LogMarker, LogPublisher, Mdc,
+    MdcValue,
+  },
   supervision::{ActorError, FailureCause},
   ActorContext as ClassicActorContext,
 };
@@ -36,11 +39,7 @@ use fraktor_actor_kernel::kernel::drop_one_by_one::{DropOneByOne, FailureChain};
 
 use crate::logging::{ActorLogger, LogLevel, TraceLogEvent};
 
-const PEKKO_SOURCE_KEY: &str = "pekkoSource";
-const SOURCE_ACTOR_SYSTEM_KEY: &str = "sourceActorSystem";
-const PEKKO_ADDRESS_KEY: &str = "pekkoAddress";
 const PEKKO_TAGS_KEY: &str = "pekkoTags";
-const SOURCE_THREAD_KEY: &str = "sourceThread";
 
 /// Real-system [`ActorLogger`] backed by Classic [`LogPublisher`].
 ///
@@ -67,10 +66,7 @@ impl KernelActorLogger {
     let address = path.root().address();
     let tags = classic.actor_tags().into_iter().collect::<Vec<_>>().join(",");
     let log_source = path.to_string();
-    let mut fixed_mdc = Mdc::new();
-    fixed_mdc.insert(PEKKO_SOURCE_KEY.to_owned(), MdcValue::from(log_source.clone()));
-    fixed_mdc.insert(SOURCE_ACTOR_SYSTEM_KEY.to_owned(), MdcValue::from(address.system().to_owned()));
-    fixed_mdc.insert(PEKKO_ADDRESS_KEY.to_owned(), MdcValue::from(AddressDisplay::new(address).to_string()));
+    let mut fixed_mdc = Slf4jMdc::of_source(&log_source, address.system(), AddressDisplay::new(address).to_string());
     if !tags.is_empty() {
       fixed_mdc.insert(PEKKO_TAGS_KEY.to_owned(), MdcValue::from(tags));
     }
@@ -91,7 +87,7 @@ impl KernelActorLogger {
   fn current_mdc(&self) -> Mdc {
     let mut mdc = self.fixed_mdc.clone();
     if let Some(thread) = EventThread::current() {
-      mdc.insert(SOURCE_THREAD_KEY.to_owned(), MdcValue::from(thread.into_label()));
+      Slf4jMdc::put_thread(&mut mdc, thread.into_label());
     }
     for (key, value) in self.extra_mdc.borrow().iter() {
       mdc.insert(key.clone(), MdcValue::from(value.clone()));
