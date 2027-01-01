@@ -187,7 +187,7 @@ impl ProcessingPolicy<JournalOperation> for Decided {
       return ProcessingResult::Success;
     }
     assert_eq!((kind, events.len()), (self.0.operation, EVENTS), "one operation has both events");
-    for event in events {
+    for event in events.iter() {
       let held = event.downcast_ref::<Held>().expect("an event of the replay");
       held.seen_for.set(self.0).expect("a policy sees an event once");
     }

@@ -11793,9 +11793,9 @@ pub fraktor_persistence_testkit::fault::SnapshotFault::DeleteManyFail(SnapshotEr
 pub fraktor_persistence_testkit::fault::SnapshotFault::LoadFail(SnapshotError)	persistence-testkit
 pub fraktor_persistence_testkit::fault::SnapshotFault::SaveFail(SnapshotError)	persistence-testkit
 pub fraktor_persistence_testkit::kit::JournalOperation::DeleteEvents(u64)	persistence-actor-testkit
-pub fraktor_persistence_testkit::kit::JournalOperation::ReadEvents(Vec<Message>)	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::JournalOperation::ReadEvents(DropOneByOne<Vec<Message>>)	persistence-actor-testkit
 pub fraktor_persistence_testkit::kit::JournalOperation::ReadSeqNum	persistence-actor-testkit
-pub fraktor_persistence_testkit::kit::JournalOperation::WriteEvents(Vec<Message>)	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::JournalOperation::WriteEvents(DropOneByOne<Vec<Message>>)	persistence-actor-testkit
 pub fraktor_persistence_testkit::kit::ProcessingResult::Reject(TestKitError)	persistence-actor-testkit
 pub fraktor_persistence_testkit::kit::ProcessingResult::StorageFailure(TestKitError)	persistence-actor-testkit
 pub fraktor_persistence_testkit::kit::ProcessingResult::Success	persistence-actor-testkit

@@ -21,7 +21,7 @@
 //! aborts the process. So each case runs in a child process of this binary.
 
 use std::{
-  env,
+  env, mem,
   process::Command,
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -181,4 +181,52 @@ fn a_write_operation_drops_its_events_one_by_one() {
 #[test]
 fn a_read_operation_drops_its_events_one_by_one() {
   in_a_child_process("a_read_operation_drops_its_events_one_by_one", || refuse(false));
+}
+
+/// How the owner of an operation lets its events go.
+#[derive(Clone, Copy)]
+enum Ending {
+  Cleared,
+  Assigned,
+  Taken,
+  Dropped,
+}
+
+fn let_go(mut operation: JournalOperation, ending: Ending) {
+  let (JournalOperation::WriteEvents(events) | JournalOperation::ReadEvents(events)) = &mut operation else {
+    panic!("the operation has no events");
+  };
+  events.extend([(); 2].map(|()| Message::new(Held { is_read_back: true })));
+  assert_eq!(DROPPED.load(Ordering::Relaxed), 0, "the events wait");
+  match ending {
+    | Ending::Cleared => events.clear(),
+    | Ending::Assigned => *events = Default::default(),
+    | Ending::Taken => drop(mem::take(events)),
+    | Ending::Dropped => drop(operation),
+  }
+  assert_eq!(DROPPED.load(Ordering::Relaxed), 2, "each event goes once");
+}
+
+macro_rules! operation_tests {
+  ($($name:ident: $operation:ident, $ending:ident;)*) => {
+    $(
+      #[test]
+      fn $name() {
+        in_a_child_process(stringify!($name), || {
+          let_go(JournalOperation::$operation(Default::default()), Ending::$ending);
+        });
+      }
+    )*
+  };
+}
+
+operation_tests! {
+  cleared_events_of_a_write_operation: WriteEvents, Cleared;
+  assigned_events_of_a_write_operation: WriteEvents, Assigned;
+  taken_events_of_a_write_operation: WriteEvents, Taken;
+  events_of_a_dropped_write_operation: WriteEvents, Dropped;
+  cleared_events_of_a_read_operation: ReadEvents, Cleared;
+  assigned_events_of_a_read_operation: ReadEvents, Assigned;
+  taken_events_of_a_read_operation: ReadEvents, Taken;
+  events_of_a_dropped_read_operation: ReadEvents, Dropped;
 }

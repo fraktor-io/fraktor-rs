@@ -227,7 +227,7 @@ impl JournalPort for TestKitJournalPort {
     for batch in batches {
       let pid = batch.persistence_id().to_owned();
       let records = batch.into_records();
-      let messages = self.decode_messages(&records).into_inner();
+      let messages = self.decode_messages(&records);
       match self.storage.policy().evaluate(&pid, &JournalOperation::WriteEvents(messages)) {
         | ProcessingResult::Success => {
           self.storage.add_records(&pid, records);
@@ -253,7 +253,7 @@ impl JournalPort for TestKitJournalPort {
     mut recovery_callback: RecoveryCallback,
   ) -> Self::ReplayFuture<'a> {
     let records = self.storage.read_range(persistence_id, from_sequence_nr, to_sequence_nr, max);
-    let messages = self.decode_messages(&records).into_inner();
+    let messages = self.decode_messages(&records);
     match self.storage.policy().evaluate(persistence_id, &JournalOperation::ReadEvents(messages)) {
       | ProcessingResult::Success => ready(records.into_iter().try_for_each(&mut recovery_callback)),
       | ProcessingResult::Reject(err) | ProcessingResult::StorageFailure(err) => {
