@@ -20,6 +20,7 @@ use alloc::vec::Vec;
 
 use super::HandshakeCompletion;
 use crate::kernel::{control::HandshakeRsp, quarantine::Quarantined};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
 /// Outcome of admitting an inbound handshake control message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,14 +32,14 @@ pub enum HandshakeInboundOutcome<M> {
     /// `HandshakeRsp` carrying the local system's `UniqueAddress`.
     reply: HandshakeRsp,
     /// Outbound user messages released once the handshake completed.
-    flushed: Vec<M>,
+    flushed: DropOneByOne<Vec<M>>,
   },
   /// Accepted `HandshakeRsp`: flush any buffered outbound messages.
   AcceptedResponse {
     /// UID registration and incarnation transition result.
     completion: HandshakeCompletion,
     /// Outbound user messages released once the handshake completed.
-    flushed: Vec<M>,
+    flushed: DropOneByOne<Vec<M>>,
   },
   /// Dropped because `HandshakeReq.to` did not match the local canonical address or an
   /// inbound handshake carried an unaccepted protocol name.

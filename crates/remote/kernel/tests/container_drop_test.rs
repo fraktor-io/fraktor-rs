@@ -45,9 +45,9 @@ use fraktor_remote_kernel::kernel::{
     send_queue::SendQueueBuffer,
     ImmutableLongMap,
   },
-  association::{AssociationRegistry, OutboundDispatch},
+  association::{AssociationRegistry, HandshakeInboundOutcome, OutboundDispatch},
   compression::{CompressionTable, DecompressionTable, InboundCompression},
-  control::UniqueAddress,
+  control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   control_junction::OutboundControlJunction,
   failure_detector::{DefaultFailureDetectorRegistry, FailureDetector, FailureDetectorRegistry},
   handshake::HandshakeSettings,
@@ -254,9 +254,12 @@ fn an_lru_bounded_cache() {
   });
 }
 
+fn peer(port: u16) -> Address {
+  Address::with_host_port("pekko", "system", "localhost", port)
+}
+
 /// A registry with two associations, in each of which two messages wait for the handshake.
 fn waiting_registry(bombs: &Bombs) -> AssociationRegistry<Bomb> {
-  let address = |port| Address::with_host_port("pekko", "system", "localhost", port);
   let second = Duration::from_secs(1);
   let settings = HandshakeSettings {
     timeout: second,
@@ -264,9 +267,9 @@ fn waiting_registry(bombs: &Bombs) -> AssociationRegistry<Bomb> {
     inject_interval: second,
     liveness_probe_interval: None,
   };
-  let mut registry = AssociationRegistry::new(UniqueAddress::new(address(1), 1), settings);
+  let mut registry = AssociationRegistry::new(UniqueAddress::new(peer(1), 1), settings);
   for (remote, bomb) in [2, 2, 3, 3].into_iter().zip(bombs.two().into_iter().chain(bombs.two())) {
-    assert!(registry.send(address(remote), bomb, 0).delivered().is_empty());
+    assert!(registry.send(peer(remote), bomb, 0).delivered().is_empty());
   }
   registry
 }
@@ -285,6 +288,65 @@ fn a_tick_outcome() {
     let outcome = waiting_registry(bombs).on_tick(u64::MAX);
     assert_eq!(outcome.dead_letters().len(), 4);
     bombs.expect_after_drop(outcome, 4);
+  });
+}
+
+/// The registry, and the answer to the request of a peer for which two messages wait.
+fn accepted_request(bombs: &Bombs) -> (AssociationRegistry<Bomb>, HandshakeInboundOutcome<Bomb>) {
+  let mut registry = waiting_registry(bombs);
+  let request = HandshakeReq::new(UniqueAddress::new(peer(2), 2), peer(1));
+  let outcome = registry.receive_handshake_req(&request, 1);
+  assert!(matches!(&outcome, HandshakeInboundOutcome::AcceptedRequest { flushed, .. } if flushed.len() == 2));
+  (registry, outcome)
+}
+
+/// The registry, and the result of the response of a peer for which two messages wait.
+fn accepted_response(bombs: &Bombs) -> (AssociationRegistry<Bomb>, HandshakeInboundOutcome<Bomb>) {
+  let mut registry = waiting_registry(bombs);
+  let outcome = registry.receive_handshake_rsp(&HandshakeRsp::new(UniqueAddress::new(peer(2), 2)), 1);
+  assert!(matches!(&outcome, HandshakeInboundOutcome::AcceptedResponse { flushed, .. } if flushed.len() == 2));
+  (registry, outcome)
+}
+
+#[test]
+fn an_accepted_handshake_request() {
+  in_a_child_process("an_accepted_handshake_request", |bombs| {
+    let (registry, outcome) = accepted_request(bombs);
+    bombs.expect_after_drop(outcome, 2);
+    bombs.expect_after_drop(registry, 4);
+  });
+}
+
+#[test]
+fn an_accepted_handshake_response() {
+  in_a_child_process("an_accepted_handshake_response", |bombs| {
+    let (registry, outcome) = accepted_response(bombs);
+    bombs.expect_after_drop(outcome, 2);
+    bombs.expect_after_drop(registry, 4);
+  });
+}
+
+#[test]
+fn cleared_messages_of_an_accepted_handshake_request() {
+  in_a_child_process("cleared_messages_of_an_accepted_handshake_request", |bombs| {
+    let (registry, mut outcome) = accepted_request(bombs);
+    let HandshakeInboundOutcome::AcceptedRequest { flushed, .. } = &mut outcome else { panic!("no accepted request") };
+    flushed.clear();
+    bombs.expect_after_drop((), 2);
+    bombs.expect_after_drop((outcome, registry), 4);
+  });
+}
+
+#[test]
+fn replaced_messages_of_an_accepted_handshake_response() {
+  in_a_child_process("replaced_messages_of_an_accepted_handshake_response", |bombs| {
+    let (registry, mut outcome) = accepted_response(bombs);
+    let HandshakeInboundOutcome::AcceptedResponse { flushed, .. } = &mut outcome else {
+      panic!("no accepted response")
+    };
+    *flushed = Default::default();
+    bombs.expect_after_drop((), 2);
+    bombs.expect_after_drop((outcome, registry), 4);
   });
 }
 

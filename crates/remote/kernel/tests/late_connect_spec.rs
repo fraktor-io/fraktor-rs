@@ -70,7 +70,7 @@ fn be_established_after_initial_lazy_restart() {
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | other => panic!("expected AcceptedResponse on system B, got {other:?}"),
   };
-  assert_eq!(b_flushed, vec!["ping2"]);
+  assert_eq!(*b_flushed, vec!["ping2"]);
 
   // System A admits "ping2" from system B.
   assert_eq!(system_a.evaluate_inbound(addr_b.uid()), InboundDeliveryDecision::Deliver);

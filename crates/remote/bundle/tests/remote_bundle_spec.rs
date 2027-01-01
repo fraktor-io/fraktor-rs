@@ -312,7 +312,7 @@ fn std_remote_bundle_completes_dual_protocol_alias_handshake_and_delivers_payloa
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | other => panic!("expected AcceptedResponse on A, got {other:?}"),
   };
-  assert_eq!(flushed, vec![b"hello-over-alias".to_vec()]);
+  assert_eq!(*flushed, vec![b"hello-over-alias".to_vec()]);
   assert!(reg_a.association(2).is_none());
   assert!(reg_a.on_tick(Duration::from_secs(10).as_nanos() as u64).timed_out().is_empty());
 
@@ -364,7 +364,7 @@ fn std_remote_bundle_reuses_established_canonical_association_for_outbound_alias
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | other => panic!("expected AcceptedResponse on A, got {other:?}"),
   };
-  assert_eq!(flushed, vec![b"canonical-msg".to_vec()]);
+  assert_eq!(*flushed, vec![b"canonical-msg".to_vec()]);
 
   let second = reg_a.send(alias_b, b"outbound-alias-msg".to_vec(), 3);
   assert_eq!(second.association_id(), first.association_id());
@@ -526,7 +526,7 @@ async fn tokio_remote_bundle_completes_dual_protocol_alias_handshake_and_deliver
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | other => panic!("expected AcceptedResponse on A, got {other:?}"),
   };
-  assert_eq!(flushed, vec![b"tokio-hello-alias".to_vec()]);
+  assert_eq!(*flushed, vec![b"tokio-hello-alias".to_vec()]);
   assert!(reg_a.association(2).is_none());
   assert!(reg_a.on_tick(Duration::from_secs(10).as_nanos() as u64).timed_out().is_empty());
 
@@ -579,7 +579,7 @@ async fn tokio_remote_bundle_reuses_established_canonical_association_for_outbou
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | other => panic!("expected AcceptedResponse on A, got {other:?}"),
   };
-  assert_eq!(flushed, vec![b"tokio-canonical-msg".to_vec()]);
+  assert_eq!(*flushed, vec![b"tokio-canonical-msg".to_vec()]);
 
   let second = reg_a.send(alias_b, b"tokio-outbound-alias-msg".to_vec(), 3);
   assert_eq!(second.association_id(), first.association_id());

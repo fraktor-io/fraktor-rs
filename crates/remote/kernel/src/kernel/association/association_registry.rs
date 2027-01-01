@@ -284,7 +284,11 @@ impl<M> AssociationRegistry<M> {
     }
     let (completion, flushed, quarantined_notice) = self.complete_handshake(req.from(), now_nanos);
     if completion.registration().permits_completion() {
-      HandshakeInboundOutcome::AcceptedRequest { completion, reply: HandshakeRsp::new(self.local.clone()), flushed }
+      HandshakeInboundOutcome::AcceptedRequest {
+        completion,
+        reply: HandshakeRsp::new(self.local.clone()),
+        flushed: DropOneByOne(flushed),
+      }
     } else {
       HandshakeInboundOutcome::Rejected { completion, quarantined_notice }
     }
@@ -311,7 +315,7 @@ impl<M> AssociationRegistry<M> {
     }
     let (completion, flushed, quarantined_notice) = self.complete_handshake(rsp.from(), now_nanos);
     if completion.registration().permits_completion() {
-      HandshakeInboundOutcome::AcceptedResponse { completion, flushed }
+      HandshakeInboundOutcome::AcceptedResponse { completion, flushed: DropOneByOne(flushed) }
     } else {
       HandshakeInboundOutcome::Rejected { completion, quarantined_notice }
     }
