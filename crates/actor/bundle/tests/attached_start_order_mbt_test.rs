@@ -53,23 +53,27 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::{
   DebugSettings, LoggingSettings, UnstartedPushTimeout,
 };
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings};
 use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
-  DispatchSettings, MailboxDefinition, MailboxKind, PushTimeout,
+  DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics, PushTimeout,
 };
-use fraktor_actor_kernel::kernel::actor::logging::{Debug as DebugEvent, LogEvent, LogLevel, Warning};
+use fraktor_actor_kernel::kernel::actor::logging::{Debug as DebugEvent, Error, LogEvent, LogLevel, Warning};
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::dispatch::message_queue::{
+  ClassifiedEnvelope, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue,
+};
 use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherPrerequisites, Dispatchers, SystemMessage, Throughput, INTERNAL_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::routing::router_config::{GroupRouterConfig, PoolKind, RouterConfig};
+use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
@@ -90,6 +94,8 @@ const ROUTEE: &str = "routee";
 const HEAD_DISPATCHER: &str = "head-dispatcher";
 /// A mailbox with room for one message, in which nobody waits for more.
 const ROOM_FOR_ONE: &str = "room-for-one";
+/// A mailbox of the user, whose queue throws for a [`Msg::Unqueueable`].
+const THROWS: &str = "throws";
 /// How long a sender has to return before it counts as one that waits.
 const WAITS_BEHIND: Duration = Duration::from_millis(20);
 
@@ -148,6 +154,8 @@ struct Progress {
   dead: usize,
   /// How many warnings about a dropped message have come, each no later than its dead letter.
   warned: usize,
+  /// How many errors tell of a queue that has thrown.
+  swallowed: usize,
   /// How often the guardian has stopped behind a task. The first task is the first run.
   stops: usize,
   /// How often the guardian may go on.
@@ -278,7 +286,60 @@ impl DispatcherExecutor for HeadExecutor {
 enum Msg {
   Plain,
   Echo,
+  Unqueueable,
   System,
+}
+
+/// A queue that throws for each message of the priority [`NO_PLACE`].
+struct ThrowsForSome(PriorityQueue);
+
+const NO_PLACE: MessagePriority = MessagePriority::new(1);
+
+fn rank(message: &Message) -> MessagePriority {
+  match message.downcast_ref() {
+    | Some(Msg::Unqueueable) => NO_PLACE,
+    | _ => MessagePriority::new(0),
+  }
+}
+
+impl MessageQueue for ThrowsForSome {
+  fn classify(&self, envelope: Envelope) -> ClassifiedEnvelope {
+    self.0.classify(envelope)
+  }
+
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    assert!(envelope.priority() != NO_PLACE, "no place in the queue");
+    self.0.enqueue_classified(envelope)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.0.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    self.0.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.0.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.0.drain()
+  }
+}
+
+struct ThrowsForSomeFactory;
+
+impl MessageQueueFactory for ThrowsForSomeFactory {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
+    Arc::new(ThrowsForSome(PriorityQueue::new(rank, true, locks)))
+  }
 }
 
 /// The routee, which sends itself a message by way of the router, or the actor alone.
@@ -328,13 +389,15 @@ impl Scene {
     let mut settings = DispatchSettings::new();
     settings.define_mailbox(ROOM_FOR_ONE, MailboxDefinition::bounded(1, 1).with_push_timeout(PushTimeout::ZERO));
     settings.set_mailbox_kind(ROOM_FOR_ONE, MailboxKind::Bounded);
+    let throws = MailboxKind::Custom(Arc::new(ThrowsForSomeFactory), MailboxSemantics::Unbounded);
+    settings.define_mailbox(THROWS, MailboxDefinition::default()).set_mailbox_kind(THROWS, throws);
     let setup = ActorSystemSetup::empty()
       .with_setup(settings)
       .with_setup(UnstartedPushTimeout::new(TestTimeFactor::from_env().dilated(limit)))
       // The listener that logs dead letters would be a task on the thread of the sender.
       .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
-      // So would the logger that gets a warning.
-      .with_setup(LoggingSettings::defaults().with_log_level(LogLevel::Error))
+      // So would the logger that gets a warning or an error.
+      .with_setup(LoggingSettings::defaults().with_log_level(LogLevel::Off))
       .with_setup(DebugSettings::defaults().with_lifecycle(true))
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(Dispatchers::with_defaults().with_executor(HEAD_DISPATCHER, heads, Throughput::new(5)))
@@ -379,7 +442,7 @@ impl Scene {
         let group = GroupRouterConfig::new(GroupKind::RoundRobin, vec![format!("/user/{ROUTEE}")]);
         Props::empty().with_group_router(group.with_router_dispatcher(HEAD_DISPATCHER))
       },
-      | Target::Alone => counter,
+      | Target::Alone => counter.with_mailbox(THROWS),
       | Target::AloneWithRoomForOne => counter.with_mailbox(ROOM_FOR_ONE),
     };
     let held = Arc::clone(shared);
@@ -396,7 +459,8 @@ impl Scene {
     recipe
   }
 
-  /// Counts the watchers that the target reports, the dead letters, and the warnings ahead of these.
+  /// Counts the watchers that the target reports, the dead letters, the warnings ahead of these, and the errors of
+  /// its queue.
   fn listen(system: &mut ActorSystem, shared: &Arc<Shared>) {
     let shared = Arc::clone(shared);
     let dropped = format!("dropping message of typeclass {} due to lock timeout", type_name::<Msg>());
@@ -409,17 +473,23 @@ impl Scene {
       let is_warning = message.downcast_ref::<Warning>().is_some_and(|event| {
         event.log_source().ends_with(&format!("/{TARGET}")) && event.message() == Some(dropped.as_str())
       });
-      if is_watched || is_dead || is_warning {
+      let is_swallowed = message.downcast_ref::<Error>().is_some_and(|event| {
+        let text = "swallowing exception during message send";
+        event.log_source().ends_with(&format!("/{TARGET}")) && event.message() == Some(text)
+      });
+      if is_watched || is_dead || is_warning || is_swallowed {
         shared.change(|progress| {
           progress.system_on.extend(is_watched.then(|| thread::current().id()));
           progress.dead += usize::from(is_dead);
           progress.warned += usize::from(is_warning && progress.warned >= progress.dead);
+          progress.swallowed += usize::from(is_swallowed);
         });
       }
     });
     system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DebugEvent>());
     system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
-    system.event_stream().subscribe(Some(listener), EventClass::of::<Warning>());
+    system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<Warning>());
+    system.event_stream().subscribe(Some(listener), EventClass::of::<Error>());
   }
 
   fn send(&mut self, msg: Msg) {
@@ -506,6 +576,7 @@ impl Scene {
       system: progress.system_on.len(),
       dead: progress.dead,
       warned: progress.warned,
+      swallowed: progress.swallowed,
     }
   }
 }
@@ -533,6 +604,7 @@ struct Seen {
   system: usize,
   dead: usize,
   warned: usize,
+  swallowed: usize,
 }
 
 impl Fields for Seen {
@@ -545,6 +617,7 @@ impl Fields for Seen {
       ("system", self.system.to_string()),
       ("dead", self.dead.to_string()),
       ("warned", self.warned.to_string()),
+      ("swallowed", self.swallowed.to_string()),
     ]
   }
 }
@@ -610,15 +683,21 @@ impl ReplayDriver for StartDriver {
         scene.send(Msg::Echo);
         true
       },
+      | "sendUnqueueable" => {
+        scene.send(Msg::Unqueueable);
+        true
+      },
       | "sendSystem" | "mutantSystemMessageDoesNotWait" => {
         scene.send(Msg::System);
         true
       },
       | "beginStart" => scene.begin_start(),
       | "endFirstRun" | "mutantFirstRunTakesKept" => scene.end_first_run(),
-      | "guardianGoesOn" | "mutantOneTaskForAll" | "mutantHeadRoutesKept" | "mutantPutsAllAhead" => {
-        scene.guardian_goes_on()
-      },
+      | "guardianGoesOn"
+      | "mutantOneTaskForAll"
+      | "mutantHeadRoutesKept"
+      | "mutantPutsAllAhead"
+      | "mutantStopsAtAThrow" => scene.guardian_goes_on(),
       | "rest" => true,
       | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     };
@@ -663,9 +742,9 @@ fn replay(router: Target, step: &str, mode: ReplayMode) -> (Reached, Differences
       main: None,
       init: None,
       step: Some(step.to_string()),
-      max_samples: Some(100),
+      max_samples: Some(115),
       max_steps: Some(12),
-      seed: "0x3969".to_string(),
+      seed: "0x4114".to_string(),
     },
   };
   let played = match mode {
@@ -687,8 +766,17 @@ fn mode_of_the_run() -> ReplayMode {
 fn assert_matches_the_model(router: Target, mode: ReplayMode) {
   let (reached, differences) = replay(router, "step", mode);
   assert_eq!(differences, Differences::new(), "the system leaves the model");
-  let every_action =
-    ["init", "sendPlain", "sendEcho", "sendSystem", "beginStart", "endFirstRun", "guardianGoesOn", "rest"];
+  let every_action = [
+    "init",
+    "sendPlain",
+    "sendEcho",
+    "sendUnqueueable",
+    "sendSystem",
+    "beginStart",
+    "endFirstRun",
+    "guardianGoesOn",
+    "rest",
+  ];
   assert_eq!(reached.actions, every_action.map(String::from).into());
   assert_eq!(reached.targets, [router, Target::Alone, Target::AloneWithRoomForOne].into());
 }
@@ -718,6 +806,8 @@ fn assert_rejects_each_mutant(router: Target, mode: ReplayMode) {
   assert_rejects(run, "mutantSystemMessageDoesNotWait", &every_target, &handled_early);
   assert_rejects(run, "mutantOneTaskForAll", &every_target, &[("handled", "2", "1")]);
   assert_rejects(run, "mutantPutsAllAhead", &[Target::AloneWithRoomForOne], &[("dead", "1", "0")]);
+  let given_up = [("byGuardian", "0", "1"), ("dead", "1", "0"), ("handled", "0", "1")];
+  assert_rejects(run, "mutantStopsAtAThrow", &[Target::Alone], &given_up);
 }
 
 #[test]
