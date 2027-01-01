@@ -455,8 +455,13 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestSubscriber.expectNextN(elements)`.
+  ///
+  /// It pulls one element at a time, and none behind the one that fails. The iterator then drops the rest in
+  /// one go, which aborts the process if the drops of two elements panic. A test that has such elements hands
+  /// them over in a [`DropOneByOne`].
   pub fn expect_next_n(&mut self, expected: impl IntoIterator<Item = T>) -> &mut Self {
-    for element in DropOneByOne(Vec::from_iter(expected)) {
+    let mut expected = DropOneByOne(Some(expected.into_iter()));
+    while let Some(element) = expected.as_mut().and_then(Iterator::next) {
       self.expect_next(element);
     }
     self
