@@ -87,6 +87,17 @@ pub enum Setting {
   Shards(u32),
 }
 
+/// What a part of the work takes on a runner.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Cost {
+  /// Seconds for all that the number of tests does not change: the builds above all.
+  pub base:    u64,
+  /// Seconds of the longest test. A pool of tests never ends before it.
+  pub longest: u64,
+  /// Hundredths of a second that each test adds to the pool.
+  pub test:    u64,
+}
+
 /// A part of the work that one shard runs as a whole.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Item {
@@ -105,6 +116,16 @@ fn add_capped(a: u64, b: u64) -> u64 {
   }
 }
 
+/// The seconds of `work` hundredths of a second, rounded up, or `u64::MAX` when they do not fit.
+fn seconds(work: u128) -> u64 {
+  let whole = if work == 0 { 0 } else { (work - 1) / 100 + 1 };
+  if whole > u64::MAX as u128 {
+    u64::MAX
+  } else {
+    whole as u64
+  }
+}
+
 /// `n / d` rounded up. A divisor of 0 counts as 1.
 fn ceil_div(n: u64, d: u64) -> u64 {
   if n == 0 {
@@ -114,6 +135,12 @@ fn ceil_div(n: u64, d: u64) -> u64 {
   } else {
     (n - 1) / d + 1
   }
+}
+
+/// The seconds of a part with so many tests, capped at `u64::MAX`.
+pub fn weight(cost: Cost, tests: u64) -> u64 {
+  let pool = seconds(tests as u128 * cost.test as u128);
+  add_capped(cost.base, if pool > cost.longest { pool } else { cost.longest })
 }
 
 /// The sum of the weights, capped at `u64::MAX`.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The size of a matrix and the shard of each item.
 use check_domain::matrix_plan::{
-  assign, automatic, heaviest, load, size, total, Item, MatrixSize, Setting, BUDGET, READY, RUNNERS,
+  assign, automatic, heaviest, load, size, total, weight, Cost, Item, MatrixSize, Setting, BUDGET, READY, RUNNERS,
 };
 
 fn items(weights: &[u64]) -> Vec<Item> {
@@ -12,6 +12,28 @@ fn shards(weights: &[u64], size: MatrixSize) -> Vec<u32> {
   let mut items = items(weights);
   assign(&mut items, size);
   items.iter().map(|item| item.shard).collect()
+}
+
+#[test]
+fn a_part_takes_its_builds_and_the_longer_of_its_longest_test_and_its_pool() {
+  let max = u64::MAX;
+  for (base, longest, test, tests, expected) in [
+    (0, 0, 0, 0, 0),
+    (12, 7, 50, 0, 19),
+    (71, 402, 146, 300, 509),
+    (124, 138, 32, 324, 262),
+    (0, 0, 181, 704, 1275),
+    (5, 2, 50, 4, 7),
+    (5, 2, 67, 3, 8),
+    (0, 0, max, 100, max),
+    (0, 0, max, 101, max),
+    (0, 0, max, max, max),
+    (0, 0, max, 1, max.div_ceil(100)),
+    (max, 1, 0, 0, max),
+    (1, max, 0, 0, max),
+  ] {
+    assert_eq!(weight(Cost { base, longest, test }, tests), expected, "{base} {longest} {test} {tests}");
+  }
 }
 
 #[test]

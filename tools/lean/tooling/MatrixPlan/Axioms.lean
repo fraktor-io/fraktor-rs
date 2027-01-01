@@ -12,6 +12,7 @@ import MatrixPlan
 #print axioms MatrixPlan.Proofs.max_val
 #print axioms MatrixPlan.Proofs.add_capped_spec
 #print axioms MatrixPlan.Proofs.ceil_div_spec
+#print axioms MatrixPlan.Proofs.seconds_spec
 #print axioms MatrixPlan.Proofs.index_ok
 #print axioms MatrixPlan.Proofs.total_loop_spec
 #print axioms MatrixPlan.Proofs.total_spec
@@ -25,6 +26,8 @@ import MatrixPlan
 #print axioms MatrixPlan.Proofs.no_item_one_shard
 #print axioms MatrixPlan.Proofs.half_is_too_small
 #print axioms MatrixPlan.Proofs.ceilDiv_le_iff
+#print axioms MatrixPlan.Proofs.weight_value
+#print axioms MatrixPlan.Proofs.weight_is_the_least_time
 #print axioms MatrixPlan.Proofs.below_the_limit_the_work_fits
 #print axioms MatrixPlan.Proofs.size_automatic
 #print axioms MatrixPlan.Proofs.size_set

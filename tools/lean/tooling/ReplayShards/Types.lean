@@ -29,7 +29,7 @@ inductive replay_shards.Shards where
 | One : Std.Usize → replay_shards.Shards
 
 /-- [check_domain::replay_shards::Shard]
-    Source: 'check-domain/src/replay_shards.rs', lines 62:0-66:1
+    Source: 'check-domain/src/replay_shards.rs', lines 67:0-71:1
     Visibility: public -/
 structure replay_shards.Shard where
   number : Std.Usize

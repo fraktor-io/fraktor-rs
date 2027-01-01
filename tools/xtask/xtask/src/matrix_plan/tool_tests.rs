@@ -3,32 +3,36 @@
 //! `TOOLS_STEPS`, or one test target of the root package of `tools/xtask`.
 use std::path::Path;
 
-use check_domain::matrix_plan::Item;
+use check_domain::matrix_plan::{weight, Cost, Item};
 use workflows_domain::contract::TOOLS_STEPS;
 
 use super::Work;
 use crate::{replay_pool::registered_rows, tool_replays};
 
-/// What a step takes on a runner of the `fraktor-pr` pool.
-struct Cost {
-  /// Seconds for all but the registered replays: the builds, Clippy and the other tests.
-  base:    u64,
+/// A step, as it runs on a runner of the `fraktor-pr` pool.
+struct Step {
+  /// What the step takes, and each of its registered replays. None of them is long.
+  cost:    Cost,
   /// The registered replays of the step: their manifest, and their targets unless all count.
   replays: (&'static str, &'static [&'static str]),
-  /// Hundredths of a second for each of them.
-  replay:  u64,
+}
+
+impl Step {
+  const fn new(base: u64, replays: (&'static str, &'static [&'static str]), test: u64) -> Self {
+    Self { cost: Cost { base, longest: 0, test }, replays }
+  }
 }
 
 const XTASK: &str = "tools/xtask/xtask/Cargo.toml";
 
 /// The medians of the pull request runs of 2026-12-31, in the order of `TOOLS_STEPS`.
-const COSTS: [Cost; TOOLS_STEPS.len()] = [
-  Cost { base: 12, replays: ("tools/xtask/draft-ready/Cargo.toml", &[]), replay: 0 },
-  Cost { base: 20, replays: (XTASK, &["pr_readiness"]), replay: 369 },
-  Cost { base: 190, replays: (XTASK, &["release", "coverage_mbt"]), replay: 44 },
-  Cost { base: 2, replays: ("tools/lean/correspondence/Cargo.toml", &[]), replay: 0 },
-  Cost { base: 8, replays: ("tools/quint-shards-domain/Cargo.toml", &[]), replay: 0 },
-  Cost { base: 11, replays: ("tools/syn-check/Cargo.toml", &[]), replay: 33 },
+const STEPS: [Step; TOOLS_STEPS.len()] = [
+  Step::new(12, ("tools/xtask/draft-ready/Cargo.toml", &[]), 0),
+  Step::new(20, (XTASK, &["pr_readiness"]), 369),
+  Step::new(190, (XTASK, &["release", "coverage_mbt"]), 44),
+  Step::new(2, ("tools/lean/correspondence/Cargo.toml", &[]), 0),
+  Step::new(8, ("tools/quint-shards-domain/Cargo.toml", &[]), 0),
+  Step::new(11, ("tools/syn-check/Cargo.toml", &[]), 33),
 ];
 
 /// Seconds to run a target that `TARGETS` does not name. Those took 0.5 seconds on average.
@@ -76,17 +80,17 @@ pub(super) const TARGETS: [(&str, u64); 32] = [
 /// Cargo, each with its weight in seconds.
 pub(super) fn work(root: &Path) -> Result<Work, String> {
   let rows = registered_rows(root, "check")?;
-  let step = |Cost { base, replays: (manifest, targets), replay }: &Cost| {
+  let step = |Step { cost, replays: (manifest, targets) }: &Step| {
     let counts = |target: &str| targets.is_empty() || targets.contains(&target);
     let own = rows.iter().filter(|(_, row)| row["manifest"] == *manifest && row["target"].as_str().is_some_and(counts));
-    base + (own.count() as u64 * replay).div_ceil(100)
+    weight(*cost, own.count() as u64)
   };
   let target = |part: &String| {
     let known = TARGETS.iter().find(|(name, _)| part.strip_prefix("--test ") == Some(*name));
     known.map_or(OTHER_TARGET, |(_, seconds)| *seconds)
   };
   let parts = tool_replays::parts(root)?;
-  let weights = COSTS.iter().map(step).chain(parts.iter().map(target));
+  let weights = STEPS.iter().map(step).chain(parts.iter().map(target));
   let items = weights.map(|weight| Item { weight, shard: 0 }).collect();
   Ok(Work { items, names: TOOLS_STEPS.into_iter().map(str::to_owned).chain(parts).collect() })
 }

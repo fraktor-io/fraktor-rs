@@ -115,6 +115,13 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(1),
+    group:  Group::Stream,
+    step:   "Stream Tokio adaptor MBT",
+    args:   &["-p", "fraktor-stream-adaptor-tokio", "--test", "tcp"],
+    filter: Some("_mbt_test::"),
+  },
+  Suite {
     shards: Shards::One(4),
     group:  Group::Stream,
     step:   "Stream kernel MBT",
@@ -142,14 +149,14 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(4),
-    group:  Group::Stream,
+    group:  Group::StreamUsers,
     step:   "Stream kernel host MBT",
     args:   &["-p", "fraktor-testkit-stream-kernel-host", "--test", "clone_host_mbt_test"],
     filter: None,
   },
   Suite {
     shards: Shards::One(4),
-    group:  Group::Stream,
+    group:  Group::StreamUsers,
     step:   "Stream own turn MBT",
     args:   &[
       "--locked",
@@ -171,7 +178,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(4),
-    group:  Group::Stream,
+    group:  Group::StreamUsers,
     step:   "Stream testkit MBT",
     args:   &[
       "-p",
@@ -185,7 +192,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(4),
-    group:  Group::Stream,
+    group:  Group::StreamUsers,
     step:   "Stream typed MBT",
     args:   &["-p", "fraktor-stream-typed-kernel", "--test", "stream_typed_actor_source_sink_mbt_test"],
     filter: None,
@@ -377,13 +384,6 @@ pub(super) const SUITES: &[Suite] = &[
       "tokio_timed_wait_mbt_test",
     ],
     filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Stream,
-    step:   "Stream Tokio adaptor MBT",
-    args:   &["-p", "fraktor-stream-adaptor-tokio", "--test", "tcp"],
-    filter: Some("_mbt_test::"),
   },
   Suite {
     shards: Shards::One(5),

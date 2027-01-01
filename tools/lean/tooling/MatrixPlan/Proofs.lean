@@ -118,6 +118,42 @@ theorem ceil_div_spec (n d : U64) : ceil_div n d ⦃ r => r.val = ceilDiv n.val 
       step as ⟨ r, hr ⟩
       rw [ceilDiv, ite_eq_right hn', ite_eq_right hd', hr, hq, hm']
 
+theorem seconds_spec (work : U128) :
+    seconds work ⦃ r => r.val = min (ceilDiv work.val 100) (2 ^ 64 - 1) ⦄ := by
+  have hmax := max_val
+  have hcast : (UScalar.cast .U128 core.num.U64.MAX).val = 2 ^ 64 - 1 := by
+    rw [UScalar.cast_val_eq, hmax]; decide
+  have tail (whole : U128) (h : whole.val = ceilDiv work.val 100) :
+      (do
+        let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
+        if whole > i then ok core.num.U64.MAX else ok (UScalar.cast .U64 whole))
+        ⦃ r => r.val = min (ceilDiv work.val 100) (2 ^ 64 - 1) ⦄ := by
+    simp only [lift, bind_ok]
+    split
+    · rename_i hgt
+      have hgt' : 2 ^ 64 - 1 < whole.val := by rw [← hcast]; scalar_tac
+      simp only [WP.spec_ok, hmax]
+      rw [← h, Nat.min_eq_right (Nat.le_of_lt hgt')]
+    · rename_i hle
+      have hle' : whole.val ≤ 2 ^ 64 - 1 := by rw [← hcast]; scalar_tac
+      simp only [WP.spec_ok]
+      rw [← h, Nat.min_eq_left hle', UScalar.cast_val_eq]
+      exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hle' (by decide))
+  unfold seconds
+  by_cases hz : work = 0#u128
+  · simp only [hz, ↓reduceIte, bind_ok]
+    have := tail 0#u128 (by simp [hz, ceilDiv])
+    simpa [hz] using this
+  · have hz' : work.val ≠ 0 := by scalar_tac
+    simp only [hz, ↓reduceIte]
+    step as ⟨ m, hm ⟩
+    step as ⟨ q, hq ⟩
+    have hqm : q.val ≤ m.val := by rw [hq]; exact Nat.div_le_self _ _
+    step as ⟨ whole, hwhole ⟩
+    refine tail whole ?_
+    have hm' : m.val = work.val - 1 := by scalar_tac
+    rw [hwhole, hq, hm', ceilDiv, ite_eq_right hz', ite_eq_right (by decide)]
+
 theorem index_ok (items : Slice Item) (i : Usize) (h : i.val < items.val.length) :
     Slice.index_usize items i = ok (items.val[i.val]'h) := by
   simp [Slice.index_usize, h]
@@ -295,6 +331,65 @@ theorem ceilDiv_le_iff (t d m : Nat) (hd : 0 < d) : ceilDiv t d ≤ m ↔ t ≤ 
     rw [ite_eq_right ht, ite_eq_right hd', Nat.add_one_le_iff, Nat.div_lt_iff_lt_mul hd]
     generalize m * d = p
     constructor <;> intro h <;> scalar_tac
+
+/-! ## The weight of a part -/
+
+/-- The value of a weight, with its cap. -/
+theorem weight_value (cost : Cost) (tests : U64) :
+    weight cost tests ⦃ r => r.val = min (cost.base.val +
+      max (ceilDiv (tests.val * cost.test.val) 100) cost.longest.val) (2 ^ 64 - 1) ⦄ := by
+  have ht : (UScalar.cast .U128 tests).val = tests.val := by
+    rw [UScalar.cast_val_eq]
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (show tests.val ≤ 2 ^ 64 - 1 by scalar_tac) (by decide))
+  have hc : (UScalar.cast .U128 cost.test).val = cost.test.val := by
+    rw [UScalar.cast_val_eq]
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (show cost.test.val ≤ 2 ^ 64 - 1 by scalar_tac) (by decide))
+  have hfit : (UScalar.cast .U128 tests).val * (UScalar.cast .U128 cost.test).val ≤ U128.max := by
+    rw [ht, hc]
+    have h := Nat.mul_le_mul (show tests.val ≤ 2 ^ 64 - 1 by scalar_tac)
+      (show cost.test.val ≤ 2 ^ 64 - 1 by scalar_tac)
+    exact Nat.le_trans h (by scalar_tac)
+  have hlongest : cost.longest.val ≤ 2 ^ 64 - 1 := by scalar_tac
+  unfold weight
+  simp only [lift, bind_ok]
+  step as ⟨ work, hwork ⟩
+  step with seconds_spec as ⟨ pool, hpool ⟩
+  rw [hwork, ht, hc] at hpool
+  generalize ceilDiv (tests.val * cost.test.val) 100 = needed at hpool ⊢
+  split <;> simp only [bind_ok]
+  · refine WP.spec_mono (add_capped_spec cost.base pool) ?_
+    intro r hr
+    rw [hr, capAdd]
+    scalar_tac
+  · refine WP.spec_mono (add_capped_spec cost.base cost.longest) ?_
+    intro r hr
+    rw [hr, capAdd]
+    scalar_tac
+
+/-- `contractHolds` of `part_weight_boundary.qnt`, over every cost and every number of tests. A
+weight is the fewest seconds within which the part can end, or the largest `u64` when it needs more
+than that. -/
+theorem weight_is_the_least_time (cost : Cost) (tests : U64) :
+    weight cost tests ⦃ r => (EndsWithin cost tests r.val ∨ r.val = 2 ^ 64 - 1) ∧
+      ∀ s, EndsWithin cost tests s → r.val ≤ s ⦄ := by
+  refine WP.spec_mono (weight_value cost tests) ?_
+  intro r hr
+  unfold EndsWithin
+  generalize tests.val * cost.test.val = work at hr ⊢
+  have hpool (m : Nat) := ceilDiv_le_iff work 100 m (by decide)
+  generalize ceilDiv work 100 = pool at hr hpool
+  refine ⟨?_, ?_⟩
+  · have h := (hpool pool).mp (Nat.le_refl _)
+    by_cases hcap : cost.base.val + max pool cost.longest.val ≤ 2 ^ 64 - 1
+    · rw [Nat.min_eq_left hcap] at hr
+      exact .inl ⟨by scalar_tac, by scalar_tac⟩
+    · exact .inr (by rw [hr, Nat.min_eq_right (by scalar_tac)])
+  · intro s ⟨hl, hw⟩
+    have h := (hpool (s - cost.base.val)).mpr (by scalar_tac)
+    rw [hr]
+    exact Nat.le_trans (Nat.min_le_left _ _) (by scalar_tac)
+
+/-! ## The work below the limit -/
 
 /-- Below 8 the total fits: spread evenly, no shard has more than the budget or the heaviest item. -/
 theorem below_the_limit_the_work_fits (items : List Item) (budget : Nat) (size : MatrixSize)

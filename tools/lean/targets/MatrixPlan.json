@@ -1,7 +1,8 @@
 {
   "rust_paths": [
     "tools/xtask/check-domain/src/matrix_plan.rs",
-    "tools/xtask/specs/boundary/matrix_plan_boundary.qnt"
+    "tools/xtask/specs/boundary/matrix_plan_boundary.qnt",
+    "tools/xtask/specs/boundary/part_weight_boundary.qnt"
   ],
   "src_dir": "tooling",
   "lean_paths": [
@@ -11,7 +12,7 @@
   "axioms_file": "tooling/MatrixPlan/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
-    "start_from": "crate::matrix_plan::size,crate::matrix_plan::assign",
+    "start_from": "crate::matrix_plan::weight,crate::matrix_plan::size,crate::matrix_plan::assign",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "MatrixPlan.llbc",

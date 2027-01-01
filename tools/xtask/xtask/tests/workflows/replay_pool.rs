@@ -362,11 +362,12 @@ fn cached_shard(shard: &str) -> Stub {
   stub
 }
 
-/// There are fewer crate groups than 16 shards, so the last shards have no suite.
+/// Each of the ten crate groups has one of 16 shards, so the last shards have no suite. Shard 2 has
+/// more than one: a stub of the kernel suite, which is alone on shard 1, waits for another suite.
 #[test]
 fn a_cached_shard_without_a_suite_passes_every_step_of_its_job() {
-  let owners = cached_shard("1/16").records()[0]["unit_owners"].clone();
-  for number in [10, 16] {
+  let owners = cached_shard("2/16").records()[0]["unit_owners"].clone();
+  for number in [11, 16] {
     let shard = format!("{number}/16");
     let stub = cached_shard(&shard);
     assert_eq!((stub.lines("built"), stub.lines("ran")), (vec![], vec![]), "{shard}");
@@ -394,10 +395,10 @@ fn a_shard_without_evidence_fails_unless_its_own_plan_gives_every_replay_to_anot
     assert_eq!(output.status.code(), Some(1), "{shard}: {}", text(&output.stdout));
     assert!(text(&output.stderr).contains(reason), "{shard}: {}", text(&output.stderr));
   };
-  refused(&cached_shard("1/16"), "1/16", "read evidence ");
+  refused(&cached_shard("2/16"), "2/16", "read evidence ");
   refused(&cached_shard("8/8"), "9/16", "the lists are those of shard 8/8, not of shard 9/16");
 
-  let stub = cached_shard("10/16");
+  let stub = cached_shard("11/16");
   let unit = "fraktor-persistence-kernel";
   let [file] = &stub.files()[..] else { panic!("{:?}", stub.files()) };
   let record = stub.records().remove(0);
@@ -408,18 +409,18 @@ fn a_shard_without_evidence_fails_unless_its_own_plan_gives_every_replay_to_anot
   };
   for owner in [0, 17] {
     changed(&|owners| owners[unit] = owner.into());
-    refused(&stub, "10/16", &format!("the plan gives `{unit}` to shard {owner}, not to another shard from 1 to 16"));
+    refused(&stub, "11/16", &format!("the plan gives `{unit}` to shard {owner}, not to another shard from 1 to 16"));
   }
   changed(&|owners| {
     owners.as_object_mut().unwrap().remove(unit).unwrap();
   });
-  refused(&stub, "10/16", &format!("the plan gives `{unit}` to no shard"));
-  changed(&|owners| owners[unit] = 10.into());
-  refused(&stub, "10/16", "read evidence ");
+  refused(&stub, "11/16", &format!("the plan gives `{unit}` to no shard"));
+  changed(&|owners| owners[unit] = 11.into());
+  refused(&stub, "11/16", "read evidence ");
 
   changed(&|_| ());
   fs::write(stub.path().join("mbt-trace-evidence.jsonl"), "not a record\n").unwrap();
-  refused(&stub, "10/16", "malformed JSONL evidence line");
+  refused(&stub, "11/16", "malformed JSONL evidence line");
   fs::remove_file(file).unwrap();
-  refused(&stub, "10/16", "no selection list files found");
+  refused(&stub, "11/16", "no selection list files found");
 }
