@@ -37,6 +37,7 @@ use fraktor_actor_kernel::kernel::{
     scheduler::TaskExecutor,
     supervision::{ActorError, FailureCause},
   },
+  ignore_unwind,
   serialization::{Serialization, SerializationExtension, SerializerId},
 };
 use fraktor_persistence_kernel::{
@@ -415,7 +416,13 @@ fn deserialize(serialization: &Serialization, record: &SnapshotRecord) -> io::Re
   match catch_unwind(AssertUnwindSafe(|| serialization.deserialize(&record.payload, serializer, &record.manifest))) {
     | Ok(Ok(_)) => Ok(()),
     | Ok(Err(refused)) => Err(invalid(&refused.to_string())),
-    | Err(panic) => Err(invalid(&ActorError::from_panic_payload(panic).to_string())),
+    | Err(panic) => {
+      let error = ActorError::from_panic_payload(panic);
+      let refused = invalid(&error.to_string());
+      // The error owns what the serializer threw, whose drop may panic too.
+      ignore_unwind(|| drop(error));
+      Err(refused)
+    },
   }
 }
 

@@ -22,6 +22,7 @@ use core::task::{Poll, Waker};
 use std::sync::Mutex;
 
 use super::{shared_outcome, unshare};
+use crate::kernel::execution_host::catch_unwind;
 
 #[derive(Default)]
 struct Wakes(AtomicUsize);
@@ -140,4 +141,24 @@ fn a_panic_of_one_callback_stops_neither_the_others_nor_the_caller() {
   });
   assert_eq!(completer.try_complete(()), Ok(()));
   assert_eq!(ran.load(Ordering::Relaxed), 1);
+}
+
+/// The result may be the failure that a user's code has thrown. Pekko leaves it to the garbage
+/// collector, which fails nobody.
+#[test]
+fn a_result_that_nobody_awaits_may_panic_as_it_is_dropped() {
+  struct Loud(Arc<AtomicUsize>);
+  impl Drop for Loud {
+    fn drop(&mut self) {
+      self.0.fetch_add(1, Ordering::Relaxed);
+      panic!("the result broke");
+    }
+  }
+
+  let drops = Arc::new(AtomicUsize::new(0));
+  let (completer, handle) = shared_outcome();
+  drop(handle);
+  let completed = catch_unwind(|| completer.try_complete(Loud(Arc::clone(&drops))).is_ok());
+  assert!(completed.is_ok_and(|taken| taken), "the panic of the drop stays inside");
+  assert_eq!(drops.load(Ordering::Relaxed), 1);
 }

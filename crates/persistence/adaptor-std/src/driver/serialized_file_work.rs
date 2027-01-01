@@ -16,16 +16,10 @@
 
 //! Runs the file work of a store one task at a time, in order, on a dispatcher.
 
-use std::{
-  any::Any,
-  cell::Cell,
-  num::NonZeroUsize,
-  panic::{self, AssertUnwindSafe},
-  sync::Arc,
-};
+use std::{any::Any, cell::Cell, num::NonZeroUsize, sync::Arc};
 
 use fraktor_actor_kernel::kernel::{
-  actor::scheduler::TaskExecutor, execution_context::SerializedSuspendableExecutionContext,
+  actor::scheduler::TaskExecutor, execution_context::SerializedSuspendableExecutionContext, ignore_unwind,
 };
 use fraktor_actor_port::ExecutionFailure;
 
@@ -81,15 +75,18 @@ impl TaskExecutor for SweepContext {
     let sweep = Sweep(Some(sweep));
     // A panic of the dispatcher drops the sweep as well. It ends here, because the context submits the
     // next sweep from a `drop`, where a second panic would abort the process.
-    panic::catch_unwind(AssertUnwindSafe(|| match self.0.execute(Box::new(move || sweep.run())) {
-      // The dispatcher has logged the refusal. The drop of the sweep runs it, which drops its tasks.
-      | Err(ExecutionFailure::Rejected(refused)) => {
-        drop(refused);
-        Ok(())
-      },
-      | other => other,
-    }))
-    .unwrap_or(Ok(()))
+    let mut taken = Ok(());
+    ignore_unwind(|| {
+      taken = match self.0.execute(Box::new(move || sweep.run())) {
+        // The dispatcher has logged the refusal. The drop of the sweep runs it, which drops its tasks.
+        | Err(ExecutionFailure::Rejected(refused)) => {
+          drop(refused);
+          Ok(())
+        },
+        | other => other,
+      };
+    });
+    taken
   }
 
   fn report_failure_with_cause(
@@ -136,11 +133,12 @@ impl Sweep {
 
 impl Drop for Sweep {
   /// Runs a refused sweep. A panic of the log handler leaves a sweep, and ends here: Pekko drops no
-  /// sweep, and the panic of a dispatcher may be what drops this one, where a second one aborts.
+  /// sweep, and the panic of a dispatcher may be what drops this one, where a second one aborts. What
+  /// the log handler panicked with is a value of the user, whose drop may panic as well.
   fn drop(&mut self) {
     if let Some(sweep) = self.0.take() {
       let _scope = SweepScope::enter(true);
-      drop(panic::catch_unwind(AssertUnwindSafe(sweep)));
+      ignore_unwind(sweep);
     }
   }
 }
