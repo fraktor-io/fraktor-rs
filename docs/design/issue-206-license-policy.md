@@ -175,6 +175,7 @@ SOFTWARE.
 - Per Apache License 2.0 Section 4(d) and the owner decision, start with a brief preamble stating that `fraktor-rs` is a derivative of Apache Pekko along with the pinned upstream version and commit SHA, followed by a divider and the **complete, byte-for-byte unmodified 74-line text** of upstream `pekko/NOTICE` (v2.0.0, git `9fbd2283b1cf701c90a1223bf621942c191db61f`).
 - Remove the note from PR #215 listing "omitted sections (MurmurHash, etc.)".
 - **Append two sections from the upstream `pekko/LICENSE` appendix** (Decision 7.1): the hash-prospector section (lines 272-299, including the full Unlicense text) and the Caffeine section (lines 303-305). Place them verbatim after a second divider following the upstream `NOTICE` text. Because `fast_frequency_sketch.rs` uses `Apache-2.0` only as its SPDX identifier, its third-party attribution is preserved here and in the inline body comment (§2.1).
+- **Crates with original code only (#4168)**: The `NOTICE` of a library crate is a copy of the root `NOTICE`, except in a crate that holds no code derived from Apache Pekko. There it is the first paragraph of the root `NOTICE` alone, which names the project and its copyright holders. `ORIGINAL_NOTICE_CRATES` in `scripts/check_crate_packaging.py` lists these crates, and the script requires a row in [original-apache.tsv](original-apache.tsv) for each of their Rust files.
 - Structure:
 
 ```text

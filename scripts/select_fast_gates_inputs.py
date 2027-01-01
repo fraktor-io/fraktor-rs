@@ -142,6 +142,10 @@ GATE_INPUTS = {
         "NOTICE",
         "crates/*/LICENSE-APACHE",
         "crates/*/NOTICE",
+        # The crates of ORIGINAL_NOTICE_CRATES, whose Rust files check_crate_packaging.py compares with this table.
+        "crates/actor/adaptor-embassy/*",
+        "crates/edge/*",
+        "docs/design/original-apache.tsv",
         "crates/*/Cargo.toml",
         "Cargo.toml",
         "*/Cargo.toml",
