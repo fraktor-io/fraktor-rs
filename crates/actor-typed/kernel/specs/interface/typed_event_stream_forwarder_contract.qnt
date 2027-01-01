@@ -70,6 +70,11 @@ module typed_event_stream_forwarder_contract {
   pure def subscribed(s: Subscriber, topic: Topic): Subscriber =
     if (topic == AnyDeadLetter) { ...s, wide: true } else { ...s, narrow: true }
 
+  // `eventStream.subscribe(actor, classOf[DeadLetter])`, if there is a classic subscription.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-160
+  pure def besideClassic(s: Subscriber, classic: Classic): Subscriber =
+    if (classic == NoClassic) s else subscribed(s, OnlyDeadLetter)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:170-172
   pure def unsubscribed(s: Subscriber): Subscriber = { ...s, wide: false, narrow: false }
 
@@ -97,10 +102,8 @@ module typed_event_stream_forwarder_contract {
   // a typed actor reads the event in the form of that one (#570).
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-160
   action subscribeWith(who: Who, topic: Topic, classic: Classic): bool = {
-    val both = Set(OnlyDeadLetter, topic)
-    val topics = if (classic == NoClassic) Set(topic) else both
-    if (who == First) state' = { ...state, first: topics.fold(state.first, subscribed) }
-    else state' = { ...state, second: topics.fold(state.second, subscribed) }
+    if (who == First) state' = { ...state, first: subscribed(besideClassic(state.first, classic), topic) }
+    else state' = { ...state, second: subscribed(besideClassic(state.second, classic), topic) }
   }
 
   // fraktor-added: picks the subscriber, the class, and the classic subscription beside it.
