@@ -26,6 +26,7 @@ use crate::kernel::{
     mailbox::Refused,
     message_queue::{ClassifiedEnvelope, CustomQueue, CustomQueueUse, MessageQueue, UnstartedQueue},
   },
+  drop_one_by_one::DropOneByOne,
   execution_host,
   sync::Arc,
 };
@@ -75,11 +76,13 @@ impl<C: MailboxCell> Mailbox<C> {
   ///
   /// The start asks for the runs of the messages that are moved here, one for each
   /// ([`start`](Self::start)).
+  ///
+  /// `failed` gets what the send of a message threw. Nothing but `failed` can unwind here.
   pub(crate) fn build_unstarted_queue(
     &self,
     owner: &ActorRef,
     mut refused: impl FnMut(Refused),
-    classify_failed: impl FnMut(PanicPayload),
+    mut failed: impl FnMut(PanicPayload),
   ) -> Option<PanicPayload> {
     let put = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| match &self.team {
       | Some(team) => team.put(classified),
@@ -96,10 +99,17 @@ impl<C: MailboxCell> Mailbox<C> {
       || self.final_drain.has_run(),
       put,
       &mut report,
-      classify_failed,
+      &mut failed,
     );
     if let Some(team) = &self.team {
-      team.take_late().into_iter().for_each(|envelope| report(Refused::Closed(envelope)));
+      match execution_host::catch_unwind(|| DropOneByOne(team.take_late())) {
+        | Ok(late) => late.into_iter().for_each(|envelope| {
+          if let Err(thrown) = execution_host::catch_unwind(|| report(Refused::Closed(envelope))) {
+            failed(thrown);
+          }
+        }),
+        | Err(thrown) => failed(thrown),
+      }
     }
     failure
   }

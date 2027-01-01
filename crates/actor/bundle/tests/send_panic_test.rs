@@ -48,15 +48,22 @@ use fraktor_actor_kernel::kernel::{
   },
   dispatch::{
     message_queue::{ClassifiedEnvelope, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue},
-    DispatcherPrerequisites, Dispatchers, MessageDispatcherInterceptor, Throughput, INTERNAL_DISPATCHER_ID,
+    DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, MessageDispatcherInterceptor, Throughput,
+    INTERNAL_DISPATCHER_ID,
   },
   event::EventClass,
+  executor::ShardBoundary,
   message::{Envelope, Message, MessageEnvelope},
-  routing::router_config::{GroupRouterConfig, PoolKind, RouterConfig},
+  routing::{
+    management::GetRoutees,
+    router_config::{GroupRouterConfig, PoolKind, RouterConfig},
+  },
 };
 use fraktor_actor_port::{
   sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable,
 };
+
+use crate::support::NoCatcherBoundary;
 
 const SYSTEM: &str = "SendPanicTest";
 const REFUSING: &str = "refusing";
@@ -73,8 +80,8 @@ fn noted(record: &Record) -> Vec<String> {
   record.lock().expect("no panic holds the record").clone()
 }
 
-/// A message for which [`Panicking`] panics, as it does for `Terminated` and an
-/// `Error` event.
+/// A message for which [`Panicking`] panics, as it does for `Terminated`, for
+/// [`GetRoutees`] and for an `Error` event.
 #[derive(Clone, Copy, Debug)]
 struct Unqueueable;
 
@@ -93,7 +100,8 @@ struct Panicking {
 const REFUSED: MessagePriority = MessagePriority::new(1);
 
 fn rank(at: At, message: &Message) -> MessagePriority {
-  let refused = message.is::<Unqueueable>() || message.is::<Terminated>() || message.is::<Error>();
+  let refused =
+    message.is::<Unqueueable>() || message.is::<Terminated>() || message.is::<GetRoutees>() || message.is::<Error>();
   assert!(!refused || at == At::Enqueue, "no place in the queue");
   if refused {
     REFUSED
@@ -187,6 +195,30 @@ impl Actor for Watcher {
     }
     Ok(())
   }
+}
+
+/// Creates a child from the recipe it gets, and sends to it at once.
+struct Creator(Record);
+
+impl Actor for Creator {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    match message.downcast_ref::<Props>() {
+      | Some(props) => {
+        let child = context.actor_of(props.clone(), "child")?;
+        send_around_a_refusal(&child, Unqueueable);
+      },
+      | None => note(&self.0, "the creator goes on"),
+    }
+    Ok(())
+  }
+}
+
+/// Sends `refused` to `receiver`, with a message before and two behind it.
+fn send_around_a_refusal<M: Send + Sync + 'static>(receiver: &ActorRef, refused: M) {
+  receiver.tell("before", receiver.no_sender());
+  receiver.tell(refused, receiver.no_sender());
+  receiver.tell("behind", receiver.no_sender());
+  receiver.tell("last", receiver.no_sender());
 }
 
 #[derive(Default)]
@@ -284,8 +316,12 @@ impl Fixture {
   }
 
   fn with_setup(setup: ActorSystemSetup) -> Self {
+    Self::with_boundary(setup, Arc::new(ChannelBoundary::new()))
+  }
+
+  fn with_boundary(setup: ActorSystemSetup, boundary: Arc<dyn ShardBoundary>) -> Self {
     let setup = setup.with_setup(FatalErrorSettings::new(false));
-    let system = ActorSystem::with_setup(SYSTEM, Arc::new(ChannelBoundary::new()), setup);
+    let system = ActorSystem::with_setup(SYSTEM, boundary, setup);
     let errors = Arc::new(Errors::default());
     system.set_event_sink(Arc::clone(&errors) as Arc<dyn EventSink>);
     Self { system, errors, record: Record::default() }
@@ -490,5 +526,141 @@ fn a_sink_that_sends_to_the_failing_queue_does_not_report_without_end() {
     }
     fixture.sending(|| receiver.tell("after", receiver.no_sender()));
     assert_eq!(noted(&fixture.record), ["started", "after"], "{at:?}");
+  }
+}
+
+// What is sent before the guardian has started the actor waits in the `UnstartedCell`.
+// `replaceWith` sends each of these messages with `cell.sendMessage`, so each one has a
+// `try` of its own (`RepointableActorRef.scala:224-250`, `Dispatch.scala:172-179`).
+#[test]
+fn a_held_message_that_the_queue_refuses_with_a_panic_costs_no_start() {
+  for at in [At::Classify, At::Enqueue] {
+    let mut fixture = Fixture::queue(at);
+    let props = fixture.recorder().with_mailbox(REFUSING);
+    let receiver = fixture.system.actor_of_named(props, "receiver").expect("a free name");
+    fixture.sending(|| send_around_a_refusal(&receiver, Unqueueable));
+    fixture.sending(|| receiver.tell("after", receiver.no_sender()));
+    assert_eq!(noted(&fixture.record), ["started", "before", "behind", "last", "after"], "{at:?}");
+    assert_eq!(noted(&fixture.errors.0), [swallowed("receiver", "no place in the queue")], "{at:?}");
+  }
+}
+
+// Each failed send has its own report, and none of them ends the move.
+#[test]
+fn each_held_message_that_the_queue_refuses_has_its_own_report() {
+  let mut fixture = Fixture::queue(At::Enqueue);
+  let props = fixture.recorder().with_mailbox(REFUSING);
+  let receiver = fixture.system.actor_of_named(props, "receiver").expect("a free name");
+  fixture.sending(|| {
+    receiver.tell(Unqueueable, receiver.no_sender());
+    receiver.tell("between", receiver.no_sender());
+    receiver.tell(Unqueueable, receiver.no_sender());
+  });
+  assert_eq!(noted(&fixture.record), ["started", "between"]);
+  assert_eq!(noted(&fixture.errors.0), vec![swallowed("receiver", "no place in the queue"); 2]);
+}
+
+// The cell of a router handles a management message itself (`RoutedActorCell.scala:145-150`),
+// so its own queue gets it.
+#[test]
+fn a_held_message_that_the_queue_of_a_router_refuses_costs_no_start() {
+  for at in [At::Classify, At::Enqueue] {
+    let mut fixture = Fixture::queue(at);
+    let router = RouterConfig::new(PoolKind::RoundRobin, 1);
+    let props = fixture.recorder().with_mailbox(REFUSING).with_router(router);
+    let head = fixture.system.actor_of_named(props, "router").expect("a free name");
+    fixture.sending(|| send_around_a_refusal(&head, GetRoutees));
+    fixture.sending(|| head.tell("after", head.no_sender()));
+    assert_eq!(noted(&fixture.record), ["started", "before", "behind", "last", "after"], "{at:?}");
+    assert_eq!(noted(&fixture.errors.0), [swallowed("router", "no place in the queue")], "{at:?}");
+  }
+}
+
+// A child that an actor creates starts at once (`dungeon/Children.scala:321`). A router among
+// them routes what it is sent, so the queue of its routee refuses the message.
+#[test]
+fn a_message_that_the_queue_of_a_new_child_refuses_costs_no_start() {
+  for at in [At::Classify, At::Enqueue] {
+    for (router, refusing) in [(None, "creator/child"), (Some(PoolKind::RoundRobin), "creator/child/$a")] {
+      let mut fixture = Fixture::queue(at);
+      let record = Arc::clone(&fixture.record);
+      let creator = fixture.spawn(Props::new(move || Creator(Arc::clone(&record))), "creator");
+      let props = fixture.recorder().with_mailbox(REFUSING);
+      let props = match router {
+        | Some(kind) => props.with_router(RouterConfig::new(kind, 1)),
+        | None => props,
+      };
+      fixture.sending(|| creator.tell(props, creator.no_sender()));
+      fixture.sending(|| creator.tell("next", creator.no_sender()));
+      let record = noted(&fixture.record);
+      assert_eq!(record, ["started", "before", "behind", "last", "the creator goes on"], "{at:?} {refusing}");
+      assert_eq!(noted(&fixture.errors.0), [swallowed(refusing, "no place in the queue")], "{at:?} {refusing}");
+    }
+  }
+}
+
+// The members of a balancing team share the queue, and only the end of the start puts on it
+// what a member has kept. The queue of the calling thread keeps the message on that thread.
+#[test]
+fn a_held_message_that_the_queue_of_the_dispatcher_refuses_costs_no_start() {
+  for at in [At::Classify, At::Enqueue] {
+    for kind in [DispatcherKind::Balancing, DispatcherKind::CallingThread] {
+      let mut settings = DispatchSettings::new();
+      let queue = MailboxKind::Custom(Arc::new(Factory(at)), MailboxSemantics::Unbounded);
+      settings.set_dispatcher_mailbox_kind(THROWING, queue);
+      let dispatchers = Dispatchers::new(vec![DispatcherConfig { id: THROWING.into(), kind }]);
+      let mut fixture = Fixture::with_setup(ActorSystemSetup::empty().with_setup(settings).with_setup(dispatchers));
+      let props = fixture.recorder().with_dispatcher(THROWING);
+      let receiver = fixture.system.actor_of_named(props, "receiver").expect("a free name");
+      fixture.sending(|| send_around_a_refusal(&receiver, Unqueueable));
+      fixture.sending(|| receiver.tell("after", receiver.no_sender()));
+      let record = noted(&fixture.record);
+      assert_eq!(record, ["started", "before", "behind", "last", "after"], "{at:?} {kind:?}");
+      assert_eq!(noted(&fixture.errors.0), [swallowed("receiver", "no place in the queue")], "{at:?} {kind:?}");
+    }
+  }
+}
+
+/// Panics at the report of a failed send, and notes every other event.
+struct PanickingLog(Record);
+
+impl EventSink for PanickingLog {
+  fn publish(&self, event: &dyn LogEvent) {
+    let text = event.message().unwrap_or("no text");
+    note(&self.0, text);
+    assert!(text != TEXT, "the log handler panics");
+  }
+
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
+    self
+  }
+}
+
+// What a log handler throws at the report leaves the loop of `replaceWith`. The cell has started
+// by then, and its supervisor fails (`RepointableActorRef.scala:129-131,241-249`). Message
+// `before` is in the mailbox, which goes to the dead letters with the system. Nobody gets the
+// two behind the failed one. Only without a failure catcher does a log handler get that far. A
+// router has no such case: there its queue throws at the guardian itself (`ActorRef::catch_send`).
+#[test]
+fn a_log_handler_that_panics_at_the_report_keeps_the_messages_behind_it_from_being_sent() {
+  for at in [At::Classify, At::Enqueue] {
+    let mut settings = DispatchSettings::new();
+    let queue = MailboxKind::Custom(Arc::new(Factory(at)), MailboxSemantics::Unbounded);
+    settings.define_mailbox(REFUSING, MailboxDefinition::default()).set_mailbox_kind(REFUSING, queue);
+    let setup = ActorSystemSetup::empty().with_setup(settings);
+    let mut fixture = Fixture::with_boundary(setup, Arc::new(NoCatcherBoundary::new()));
+    let log = Record::default();
+    fixture.system.set_event_sink(Arc::new(PanickingLog(Arc::clone(&log))));
+    let props = fixture.recorder().with_mailbox(REFUSING);
+    let receiver = fixture.system.actor_of_named(props, "receiver").expect("a free name");
+    send_around_a_refusal(&receiver, Unqueueable);
+    fixture.system.run_until_idle();
+    assert!(fixture.system.is_terminated(), "{at:?}: the guardian fails");
+    assert_eq!(noted(&fixture.record), ["started"], "{at:?}");
+    let log = noted(&log);
+    assert_eq!(log[0], TEXT, "{at:?}: {log:?}");
+    assert_eq!(log.iter().filter(|text| *text == TEXT).count(), 1, "{at:?}: {log:?}");
+    let dead_letters = log.iter().filter(|text| text.contains("was not delivered")).count();
+    assert_eq!(dead_letters, 1, "{at:?}: only the message before the failed one was sent: {log:?}");
   }
 }

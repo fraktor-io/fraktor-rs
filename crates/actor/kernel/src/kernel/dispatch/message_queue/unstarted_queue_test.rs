@@ -321,7 +321,7 @@ fn non_blocking_enqueue_preserves_priority_when_racing_move_settle() {
 }
 
 #[test]
-fn blocking_move_unwind_in_put_settles_queue_and_wakes_external_sender() {
+fn a_blocking_move_that_breaks_off_settles_queue_and_wakes_external_sender() {
   let (entered_tx, entered_rx) = mpsc::channel();
   let (release_tx, release_rx) = mpsc::channel();
   let real: Arc<dyn MessageQueue> = Arc::new(PanickingReal::new(Some(entered_tx), Some(release_rx)));
@@ -345,7 +345,7 @@ fn blocking_move_unwind_in_put_settles_queue_and_wakes_external_sender() {
           || false,
           |q, e| q.enqueue_classified(e),
           refuse,
-          |_| {},
+          |thrown| resume_unwind(thrown),
         );
       }));
       (moved.is_err(), refused)
@@ -360,9 +360,9 @@ fn blocking_move_unwind_in_put_settles_queue_and_wakes_external_sender() {
 
   release_tx.send(()).unwrap();
   let (unwound, refused) = mover.join().unwrap();
-  assert!(unwound, "put unwind must propagate");
-  assert!(unstarted.is_settled(), "unwind in put must still settle onto real queue");
-  assert_eq!(refused, [2], "leftover buffered envelopes must not stay stranded");
+  assert!(unwound, "a report that unwinds must propagate");
+  assert!(unstarted.is_settled(), "a move that breaks off must still settle onto real queue");
+  assert_eq!(refused, Vec::<u32>::new(), "nobody gets what lies behind the report");
   assert_nothing_kept(&unstarted, "after the unwind");
 
   let UnstartedOffer::Repointed(repointed) = external.join().unwrap() else {
@@ -375,7 +375,7 @@ fn blocking_move_unwind_in_put_settles_queue_and_wakes_external_sender() {
 }
 
 #[test]
-fn non_blocking_move_unwind_in_put_settles_queue_and_clears_moving() {
+fn a_non_blocking_move_that_breaks_off_settles_queue_and_clears_moving() {
   let (entered_tx, entered_rx) = mpsc::channel();
   let (release_tx, release_rx) = mpsc::channel();
   let real: Arc<dyn MessageQueue> = Arc::new(PanickingReal::new(Some(entered_tx), Some(release_rx)));
@@ -397,7 +397,7 @@ fn non_blocking_move_unwind_in_put_settles_queue_and_clears_moving() {
           || false,
           |q, e| q.enqueue_classified(e),
           refuse,
-          |_| {},
+          |thrown| resume_unwind(thrown),
         );
       }));
       (moved.is_err(), refused)
@@ -409,10 +409,10 @@ fn non_blocking_move_unwind_in_put_settles_queue_and_clears_moving() {
 
   release_tx.send(()).unwrap();
   let (unwound, refused) = mover.join().unwrap();
-  assert!(unwound, "put unwind must propagate");
-  assert!(unstarted.is_settled(), "non-blocking unwind in put must still settle");
+  assert!(unwound, "a report that unwinds must propagate");
+  assert!(unstarted.is_settled(), "a non-blocking move that breaks off must still settle");
   assert!(!unstarted.moving.load(Ordering::Acquire), "non-blocking unwind must clear moving flag");
-  assert_eq!(refused, [2, 3], "leftover buffer and late envelopes must not stay stranded");
+  assert_eq!(refused, Vec::<u32>::new(), "nobody gets what lies behind the report");
   assert_nothing_kept(&unstarted, "after the unwind");
 
   assert!(unstarted.enqueue(envelope(4)).is_ok());
@@ -420,7 +420,7 @@ fn non_blocking_move_unwind_in_put_settles_queue_and_clears_moving() {
 }
 
 #[test]
-fn move_unwind_while_closed_marks_closed_without_settling() {
+fn a_move_that_breaks_off_while_closed_marks_closed_without_settling() {
   for blocking in [true, false] {
     let mailbox_closed = Arc::new(AtomicBool::new(false));
     let mut panicking = PanickingReal::new(None, None);
@@ -441,7 +441,7 @@ fn move_unwind_while_closed_marks_closed_without_settling() {
         || false,
         |q, e| q.enqueue_classified(e),
         |_| {},
-        |_| {},
+        |thrown| resume_unwind(thrown),
       );
     }));
     assert!(unwound.is_err());
@@ -522,11 +522,7 @@ fn classify_panic_surfaces_payload_and_migrates_remaining_envelopes() {
     );
     assert!(factory_failure.is_none(), "classify panic is not a factory failure (blocking={blocking})");
     assert!(queue.is_settled(), "queue must settle after classify panic (blocking={blocking})");
-    assert_eq!(
-      classify_errors,
-      ["classify boom for 2"],
-      "classify panic must be surfaced outside move_lock (blocking={blocking})"
-    );
+    assert_eq!(classify_errors, ["classify boom for 2"], "classify panic must be surfaced (blocking={blocking})");
     assert_eq!(
       real.drain().iter().map(number).collect::<Vec<_>>(),
       [1, 3],
@@ -536,19 +532,23 @@ fn classify_panic_surfaces_payload_and_migrates_remaining_envelopes() {
 }
 
 /// What a move reported to its caller, in the order of the calls.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Reported {
   Refused(u32),
-  ClassifyFailed(String),
+  Failed(String),
+}
+
+fn failed(text: &str) -> Reported {
+  Reported::Failed(String::from(text))
 }
 
 /// Moves 1 to 4 to a queue whose `classify` panics for 2, with `put`, and
-/// returns what was reported and the text of the panic that came out. A report
-/// of the refusal of `panics_on_refusal` panics after it was noted.
+/// returns what was reported and the text of the panic that came out. The report
+/// `panics_at` panics after it was noted.
 fn reports_of_move(
   blocking: bool,
   put: impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
-  panics_on_refusal: Option<u32>,
+  panics_at: Option<Reported>,
 ) -> (Vec<Reported>, Option<String>) {
   let real: Arc<dyn MessageQueue> =
     Arc::new(PanickingClassifyReal { inner: UnboundedQueue::new(&SpinLockFactory), bad_value: 2 });
@@ -560,30 +560,33 @@ fn reports_of_move(
     assert!(queue.enqueue(envelope(value)).is_ok());
   }
   let reports = RefCell::new(Vec::new());
+  let note = |reported: Reported| {
+    reports.borrow_mut().push(reported.clone());
+    assert!(panics_at.as_ref() != Some(&reported), "report boom");
+  };
   let moved = catch_unwind(AssertUnwindSafe(|| {
     queue.build_and_move(
       &ActorRef::ignore(),
       || false,
       || false,
       put,
-      |refused| {
-        let value = number(&refused.into_one());
-        reports.borrow_mut().push(Reported::Refused(value));
-        assert!(panics_on_refusal != Some(value), "refused boom for {value}");
-      },
-      |payload| {
-        let (_, message) = describe_panic_payload(payload.as_ref());
-        reports.borrow_mut().push(Reported::ClassifyFailed(message.unwrap_or_default()));
-      },
+      |refused| note(Reported::Refused(number(&refused.into_one()))),
+      |payload| note(Reported::Failed(describe_panic_payload(payload.as_ref()).1.unwrap_or_default())),
     )
   }));
   assert!(queue.is_settled(), "the real queue takes over (blocking={blocking})");
+  assert_nothing_kept(&queue, "after the move");
   let thrown = moved.err().and_then(|payload| describe_panic_payload(payload.as_ref()).1);
   (reports.into_inner(), thrown)
 }
 
-fn classify_failed_for_2() -> Reported {
-  Reported::ClassifyFailed(String::from("classify boom for 2"))
+/// Refuses every envelope, and panics for 3 instead when it `panics`.
+fn refusing(panics: bool) -> impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope> {
+  move |_, classified| {
+    let envelope = classified.into_envelope();
+    assert!(!panics || number(&envelope) != 3, "put boom for 3");
+    Err(envelope)
+  }
 }
 
 /// Pekko forwards one kept envelope after the other
@@ -592,42 +595,53 @@ fn classify_failed_for_2() -> Reported {
 #[test]
 fn move_reports_refusals_and_classify_panics_in_envelope_order() {
   for blocking in [true, false] {
-    let (reports, thrown) = reports_of_move(blocking, |_, classified| Err(classified.into_envelope()), None);
+    let (reports, thrown) = reports_of_move(blocking, refusing(false), None);
     assert_eq!(thrown, None, "blocking={blocking}");
-    assert_eq!(
-      reports,
-      [Reported::Refused(1), classify_failed_for_2(), Reported::Refused(3), Reported::Refused(4)],
-      "blocking={blocking}"
-    );
+    let expected = [Reported::Refused(1), failed("classify boom for 2"), Reported::Refused(3), Reported::Refused(4)];
+    assert_eq!(reports, expected, "blocking={blocking}");
   }
 }
 
+/// `put` runs inside the `try` of its send as `classify` does
+/// (`dungeon/Dispatch.scala:172-179`), so its panic costs one envelope (#4012).
 #[test]
-fn move_unwind_in_put_still_reports_what_came_before() {
+fn a_panic_of_put_is_a_failed_send_and_the_move_goes_on() {
   for blocking in [true, false] {
-    let put = |_: &dyn MessageQueue, classified: ClassifiedEnvelope| {
-      let envelope = classified.into_envelope();
-      assert!(number(&envelope) != 3, "put boom for 3");
-      Err(envelope)
-    };
-    let (reports, thrown) = reports_of_move(blocking, put, None);
-    assert_eq!(thrown.as_deref(), Some("put boom for 3"), "the panic of put goes on (blocking={blocking})");
-    // What the unwound move left behind comes last, and is refused as well.
-    assert_eq!(reports, [Reported::Refused(1), classify_failed_for_2(), Reported::Refused(4)], "blocking={blocking}");
+    let (reports, thrown) = reports_of_move(blocking, refusing(true), None);
+    assert_eq!(thrown, None, "blocking={blocking}");
+    let expected =
+      [Reported::Refused(1), failed("classify boom for 2"), failed("put boom for 3"), Reported::Refused(4)];
+    assert_eq!(reports, expected, "blocking={blocking}");
   }
 }
 
+/// The dead letters get a refused envelope inside the `try` of its send as well
+/// (`dispatch/Mailboxes.scala:54-55`).
 #[test]
-fn move_reports_the_rest_after_a_refusal_report_panics() {
+fn a_panic_of_the_dead_letters_is_a_failed_send_and_the_move_goes_on() {
   for blocking in [true, false] {
-    let refuse = |_: &dyn MessageQueue, classified: ClassifiedEnvelope| Err(classified.into_envelope());
-    let (reports, thrown) = reports_of_move(blocking, refuse, Some(1));
-    assert_eq!(thrown.as_deref(), Some("refused boom for 1"), "the first panic goes on (blocking={blocking})");
-    assert_eq!(
-      reports,
-      [Reported::Refused(1), classify_failed_for_2(), Reported::Refused(3), Reported::Refused(4)],
-      "blocking={blocking}"
-    );
+    let (reports, thrown) = reports_of_move(blocking, refusing(false), Some(Reported::Refused(1)));
+    assert_eq!(thrown, None, "blocking={blocking}");
+    let expected = [
+      Reported::Refused(1),
+      failed("report boom"),
+      failed("classify boom for 2"),
+      Reported::Refused(3),
+      Reported::Refused(4),
+    ];
+    assert_eq!(reports, expected, "blocking={blocking}");
+  }
+}
+
+/// A report that panics leaves the loop of `replaceWith`, and nobody gets the
+/// envelopes behind it (`RepointableActorRef.scala:241-249`, #4012).
+#[test]
+fn a_report_that_panics_ends_the_move() {
+  for blocking in [true, false] {
+    let at = failed("put boom for 3");
+    let (reports, thrown) = reports_of_move(blocking, refusing(true), Some(at.clone()));
+    assert_eq!(thrown.as_deref(), Some("report boom"), "blocking={blocking}");
+    assert_eq!(reports, [Reported::Refused(1), failed("classify boom for 2"), at], "blocking={blocking}");
   }
 }
 
@@ -767,8 +781,8 @@ fn a_look_after_the_takeover_takes_no_lock_of_the_start() {
     assert_eq!(locks.count(), sections, "{name}: the locks of the start");
   }
 
-  // A `put` that unwinds takes over as well. Message 4 comes during the move, so
-  // it is in `late` on a host that cannot block.
+  // A move that breaks off at a report takes over as well. Message 4 comes during the
+  // move, so it is in `late` on a host that cannot block.
   for (name, queue) in [queues[0], queues[1]] {
     let locks = SectionLocks::default();
     let queue = queue(&locks);
@@ -794,12 +808,12 @@ fn a_look_after_the_takeover_takes_no_lock_of_the_start() {
         || false,
         put,
         |kept| refused.push(number(&kept.into_one())),
-        |_| {},
+        |thrown| resume_unwind(thrown),
       ));
     }));
-    let thrown = moved.expect_err("the unwind of `put` goes on");
+    let thrown = moved.expect_err("the unwind of the report goes on");
     assert_eq!(thrown.downcast_ref::<&str>(), Some(&"put throws for 2"), "{name}");
-    assert_eq!(refused, [3, 4], "{name}: what the unwound move left behind is refused");
+    assert_eq!(refused, Vec::<u32>::new(), "{name}: nobody gets what the move left behind");
     assert_nothing_kept(&queue, name);
     let sections = locks.count();
     assert_eq!(look(), (true, true, 1), "{name}: after the unwound takeover");

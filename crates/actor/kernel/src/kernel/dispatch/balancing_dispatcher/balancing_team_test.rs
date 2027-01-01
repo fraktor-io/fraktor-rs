@@ -561,6 +561,7 @@ fn dead_letters_of_an_ending_team(way: Way, panics: bool) -> [bool; 2] {
   }
   let mailbox = Arc::new(mailbox);
   let envelope = mailbox.addressed(without(1), &own);
+  let mut failed_sends = 0;
   let sent = catch_unwind(AssertUnwindSafe(|| {
     mailbox.refuse_late_on_unwind(&own, || match way {
       | Way::Send => {
@@ -576,12 +577,20 @@ fn dead_letters_of_an_ending_team(way: Way, panics: bool) -> [bool; 2] {
       | Way::Startup => {
         assert!(Mailbox::send(&mailbox, envelope).is_ok(), "the member keeps it until it starts");
         assert!(mailbox
-          .build_unstarted_queue(&ActorRef::ignore(), |late| mailbox.route_refused_all(late, &own), |_| {})
+          .build_unstarted_queue(
+            &ActorRef::ignore(),
+            |late| mailbox.route_refused_all(late, &own),
+            |_| failed_sends += 1
+          )
           .is_none());
       },
     });
   }));
-  assert_eq!(sent.is_err(), panics, "{way:?}: the panic goes on to the sender");
+  // The start reports the panic for the message, and a sender gets it
+  // (`RepointableActorRef.scala:242-243`, `dungeon/Dispatch.scala:172-179`).
+  let is_startup = matches!(way, Way::Startup);
+  assert_eq!(sent.is_err(), panics && !is_startup, "{way:?}: the panic goes on to the sender");
+  assert_eq!(failed_sends, i32::from(panics && is_startup), "{way:?}: the failed sends of the start");
   assert!(!queue.has_messages(), "{way:?}: the queue of the ended team keeps nothing");
   let letters: Vec<_> =
     letters.lock().unwrap().drain(..).map(|letter| (number(&letter), letter.into_parts().0)).collect();

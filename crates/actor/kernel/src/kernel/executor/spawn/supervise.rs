@@ -23,7 +23,9 @@
 //! Child supervision and delayed pointing for [`SharedTables`].
 
 use alloc::{boxed::Box, format, string::ToString};
-use core::any::type_name;
+use core::{any::type_name, cell::RefCell};
+
+use fraktor_actor_port::PanicPayload;
 
 use super::super::{
   executor_value::{SharedTables, CONFIGURATION_CAUSE},
@@ -38,6 +40,7 @@ use crate::kernel::{
     supervision::{ErrorCause, FailureKind},
   },
   dispatch::{mailbox::Mailbox, Failure},
+  drop_one_by_one::DropOneByOne,
   execution_host::{catch_unwind, DropBoth},
 };
 
@@ -137,21 +140,29 @@ impl SharedTables {
     // fails (`initWithFailure`): a router head gets no routees and routes
     // nothing, so what is sent to it dies with it.
     let refused = |refused| mailbox.route_refused_all(refused, child);
-    let build =
-      || mailbox.build_unstarted_queue(child, refused, |payload| self.report_failed_send_payload(child, payload));
+    let failed = |payload| self.report_failed_send_payload(child, payload);
+    let build = || mailbox.refuse_late_on_unwind(child, || mailbox.build_unstarted_queue(child, refused, failed));
+    // A send that fails is reported, and costs neither the start nor the next message. Only a
+    // log handler that panics at such a report breaks the move off. The actor has its first run
+    // all the same, and then the parent fails with what was thrown
+    // (`RepointableActorRef.scala:129-131,241-249`, `dungeon/Dispatch.scala:172-179`, #4012).
+    let broken = RefCell::new(DropOneByOne(None));
+    let move_kept = || {
+      catch_unwind(build).unwrap_or_else(|thrown| {
+        broken.borrow_mut().replace(thrown);
+        None
+      })
+    };
     let hand_on = |_: &_| child.hand_on_waiting(mailbox);
     // The queue of a team is there already, and nothing but the end of the start may put on it
-    // what this child has kept. A queue that throws then fails that send alone
-    // (`RepointableActorRef.scala:242-243`, `dungeon/Dispatch.scala:172-179`).
+    // what this child has kept (`RepointableActorRef.scala:242-243`).
     let is_in_team = mailbox.has_team();
     let replace = || {
       if is_in_team {
-        if let Err(payload) = catch_unwind(|| mailbox.refuse_late_on_unwind(child, build)) {
-          self.report_failed_send_payload(child, payload);
-        }
+        drop(move_kept());
       }
     };
-    if let Some(failure) = (!is_in_team).then(|| mailbox.refuse_late_on_unwind(child, build)).flatten() {
+    if let Some(failure) = (!is_in_team).then(move_kept).flatten() {
       Self::hold_creation_failure(mailbox, Some(failure));
       drop(pool);
       child.clear_routed_routees();
@@ -172,7 +183,7 @@ impl SharedTables {
     pool.map(|plan| self.start_planned_pool(child, *plan)).transpose()?;
     let Some(endpoint) = child.routed_endpoint() else {
       let attached = Mailbox::start(mailbox, replace, hand_on);
-      return if attached { Ok(()) } else { Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected())) };
+      return Self::end_of_start(attached, broken.into_inner());
     };
     // Only route held messages after the head is scheduled. When the routing
     // throws, the head and its routees go on and the parent fails with what was
@@ -183,9 +194,18 @@ impl SharedTables {
     if !matches!(attached, Ok(true)) {
       endpoint.return_held_to_head();
     }
-    if !attached.map_err(StartFailure::Thrown)? {
+    let attached = attached.map_err(StartFailure::Thrown)?;
+    routed.map_err(StartFailure::Thrown)?;
+    Self::end_of_start(attached, broken.into_inner())
+  }
+
+  /// Returns what the start of a child throws in the turn of its parent, when its dispatcher
+  /// has taken the first run or not, and the move of what the child had kept is `broken` off
+  /// or not. A start that is rejected comes before the move (`RepointableActorRef.scala:130-131`).
+  fn end_of_start(attached: bool, broken: DropOneByOne<Option<PanicPayload>>) -> Result<(), StartFailure> {
+    if !attached {
       return Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected()));
     }
-    routed.map_err(StartFailure::Thrown)
+    broken.into_inner().map_or(Ok(()), |thrown| Err(StartFailure::Thrown(thrown)))
   }
 }
