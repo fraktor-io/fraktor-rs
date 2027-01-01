@@ -10,7 +10,8 @@ Who runs the tasks of a queue once its workers leave it, translated from
 | `lastLeft`, the condition of its first branch without `threads` | `AsksForThread` |
 
 `Stage` has one more value, `never`: a pinned executor has one thread that does not depend on the
-runtime, so nothing takes its place. The model has no such queue.
+runtime, so no rescue takes its place. The model leaves the queue of its `PinnedThread` at `Ready`,
+because neither `endRuntime` nor `lastLeft` asks for a thread there.
 
 The model gives up tasks only when the system starts no thread (`droppedOnlyWithoutThreads`). The code
 learns that only after it has asked, because the worker of a thread that does not start leaves the

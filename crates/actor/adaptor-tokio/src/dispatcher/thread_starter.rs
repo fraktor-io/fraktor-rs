@@ -90,7 +90,7 @@ impl ThreadStarter {
 
   /// Runs the tasks of `worker` on the current thread until one panics, and then leaves the
   /// worker to a new thread. Without a thread for it, this one goes on.
-  fn run_pinned(&self, mut worker: Worker) {
+  pub(super) fn run_pinned(&self, mut worker: Worker) {
     while let Some((next, payload)) = block_until(worker.work_until_panic(), None).flatten() {
       let kept = self.hand_over(next).err().and_then(|(_, kept)| kept);
       report(&*self.numbers, payload);

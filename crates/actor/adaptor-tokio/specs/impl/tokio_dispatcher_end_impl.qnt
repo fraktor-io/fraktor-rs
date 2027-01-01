@@ -2,8 +2,9 @@
 // spec-kind: impl
 // spec-version: 0.2.0
 //
-// Who runs the tasks of the executor on Tokio when it is shut down, and when its
-// runtime ends before it (crates/actor/adaptor-tokio/src/dispatcher/, #3601).
+// Who runs the tasks of the executor on Tokio when it is shut down, when its runtime
+// ends before it, and when a task ends the thread of a pinned executor
+// (crates/actor/adaptor-tokio/src/dispatcher/, #3601, #4056).
 //
 // The workers are tasks of the runtime, or threads that have entered it. Workers that
 // are tasks belong here to a runtime that has not polled them yet, so none of them
@@ -15,20 +16,26 @@
 // does not depend on the runtime (`RunQueue::leave`). When the system does not start
 // it, the queue closes and its tasks are dropped.
 //
+// A pinned executor has one thread, which does not depend on the runtime. A task that
+// panics ends it. It gives its worker to a new thread first, and then the system hears
+// of the panic (`ThreadStarter::run_pinned`). When the system does not start that
+// thread, the old one reports and goes on with its worker.
+//
 // Each action is something that happens to the executor, and `rested` is what its
 // workers do about it until they all wait. Bind each intermediate state so that
 // Apalache does not inline the preceding updates at every field read.
 //
 // Rust-specific transitions:
 //   (1) in-flight / deferred : a task that still runs while the threads retire
-//       (`Retiring` with `running > 0`).
+//       (`Retiring` with `running > 0`), and a report that has not ended (`reporting > 0`).
 //   (2) Drop before completion : `endRuntime` drops futures that were never polled.
-//   (3) re-entry : a task that is dropped submits again and is refused. The unit test
+//   (3) re-entry : a report that submits to its own executor is a `submit` with
+//       `reporting > 0`. Also a task that is dropped submits again and is refused. The unit test
 //       `without_another_thread_the_end_of_the_runtime_drops_what_waits_and_refuses_the_rest`
 //       has that, because the model counts tasks and does not see them drop.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:135-171, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:597-624, actor/src/main/resources/reference.conf:388-400, actor/src/main/resources/reference.conf:476-486
+// impl: actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:135-171, actor/src/main/scala/org/apache/pekko/dispatch/PinnedDispatcher.scala:28-42, actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:235-261, actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:872-882, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:597-624, actor/src/main/resources/reference.conf:388-400, actor/src/main/resources/reference.conf:476-486
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:332-345, actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:561-585
 // Differences: a runtime that ends before the system takes its workers with it. One thread takes their place, and the tasks that wait are dropped only when the system starts no thread.
 module tokio_dispatcher_end_impl {
@@ -41,13 +48,15 @@ module tokio_dispatcher_end_impl {
   pure val MAX_TASKS = 4
 
   // fraktor-added: what the workers are.
-  type Host = RuntimeTasks | EnteredThreads
+  type Host = RuntimeTasks | EnteredThreads | PinnedThread
 
-  // fraktor-added: `QueueRescue` of the domain crate, without the queue that is never rescued.
+  // The queue of a pinned executor is never rescued, and it stays `Ready` here.
+  // fraktor-added: `QueueRescue` of the domain crate without `Never`.
   type Rescue = Ready | Retiring | Reserved
 
-  // `threads` says whether the system starts another thread, and `closedFirst` whether
-  // the executor was shut down before its runtime ended.
+  // `threads` says whether the system starts another thread, `closedFirst` whether the
+  // executor was shut down before its runtime ended, and `reporting` counts the panics
+  // that the system has not finished to log.
   // fraktor-added: the workers that have not left, their queue, and the contract state that they keep.
   type State = {
     host: Host,
@@ -59,6 +68,7 @@ module tokio_dispatcher_end_impl {
     closedFirst: bool,
     ended: bool,
     rescue: Rescue,
+    reporting: int,
     seen: contract::Contract,
   }
 
@@ -69,25 +79,30 @@ module tokio_dispatcher_end_impl {
   pure def initial(host: Host, threads: bool): State = {
     host: host,
     threads: threads,
-    workers: WORKERS,
+    workers: if (host == PinnedThread) 1 else WORKERS,
     running: 0,
     waiting: 0,
     closed: false,
     closedFirst: false,
     ended: false,
     rescue: Ready,
+    reporting: 0,
     seen: contract::initial,
   }
 
+  // fraktor-added: the pinned worker has no other thread and waits until its own one has reported.
+  pure def isHeld(s: State): bool = s.host == PinnedThread and not(s.threads) and s.reporting > 0
+
   // fraktor-added: the workers that take a task from the queue when they have none.
   pure def takers(s: State): int =
-    if ((s.rescue == Retiring and s.running == 0) or (s.host == RuntimeTasks and s.rescue == Ready)) 0 else s.workers
+    if ((s.rescue == Retiring and s.running == 0) or (s.host == RuntimeTasks and s.rescue == Ready) or isHeld(s)) 0
+    else s.workers
 
   // fraktor-added: the workers that the runtime has not polled, so they are on their way to the queue.
   pure def comingIn(s: State): int = if (s.host == RuntimeTasks and s.rescue == Ready) s.workers else 0
 
   // fraktor-added: the workers that need somebody to wake them.
-  pure def asleepIn(s: State): int = s.workers - s.running - comingIn(s)
+  pure def asleepIn(s: State): int = s.workers - s.running - comingIn(s) - (if (isHeld(s)) 1 else 0)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:153-155
   pure def fed(s: State): State = {
@@ -111,7 +126,7 @@ module tokio_dispatcher_end_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:135-139
   pure def idleLeft(s: State): State =
     if (takers(s) > 0 and not(s.closed and s.waiting == 0)) s
-    else if (s.host == RuntimeTasks and s.rescue == Ready) s
+    else if ((s.host == RuntimeTasks and s.rescue == Ready) or isHeld(s)) s
     else if (s.running > 0) { ...s, workers: s.running }
     else if (s.workers > 0) lastLeft(s)
     else s
@@ -132,11 +147,17 @@ module tokio_dispatcher_end_impl {
   // fraktor-added: the executor of a process that gets no other thread.
   action startWithoutThreads: bool = state' = initial(RuntimeTasks, false)
 
+  // fraktor-added: a pinned executor.
+  action startPinned: bool = state' = initial(PinnedThread, true)
+
+  // fraktor-added: a pinned executor whose first thread is the last one that the system starts.
+  action startPinnedWithoutThreads: bool = state' = initial(PinnedThread, false)
+
   // fraktor-added: the executor of a test.
   action startOn(host: Host): bool = state' = initial(host, true)
 
   // fraktor-added: the states that the search starts from.
-  action init: bool = any { start, startWithoutThreads }
+  action init: bool = any { start, startWithoutThreads, startPinned, startPinnedWithoutThreads }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
   action submit: bool = all {
@@ -158,6 +179,27 @@ module tokio_dispatcher_end_impl {
     },
   }
 
+  // The new thread runs what waits while the old one reports.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/PinnedDispatcher.scala:39-41
+  action failTask: bool = all {
+    state.host == PinnedThread,
+    state.running > 0,
+    state' = {
+      val failed = { ...state, running: state.running - 1, reporting: state.reporting + 1 }
+      rested(failed)
+    },
+  }
+
+  // The thread that reports ends, or goes on with the worker that it has kept.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:872-882
+  action endReport: bool = all {
+    state.reporting > 0,
+    state' = {
+      val heard = { ...state, reporting: state.reporting - 1 }
+      rested(heard)
+    },
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:135-139
   action close: bool = all {
     not(state.closed),
@@ -174,7 +216,7 @@ module tokio_dispatcher_end_impl {
     state' = {
       val over = { ...state, ended: true }
       if (state.host == RuntimeTasks) lastLeft(over)
-      else if (state.closed) over
+      else if (state.closed or state.host == PinnedThread) over
       else {
         val retiring = { ...over, rescue: Retiring }
         rested(retiring)
@@ -187,12 +229,13 @@ module tokio_dispatcher_end_impl {
     state.closed,
     state.ended,
     state.running == 0,
+    state.reporting == 0,
     state.seen.taken + state.seen.refused >= MAX_TASKS,
     state' = state,
   }
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { submit, finish, close, endRuntime, rest }
+  action step: bool = any { submit, finish, failTask, endReport, close, endRuntime, rest }
 
   // fraktor-added: keep the first tasks blocked through the end of the runtime and a third submission.
   action retirementStep: bool =
@@ -235,6 +278,42 @@ module tokio_dispatcher_end_impl {
     state' = { ...state, closed: true, closedFirst: true, rescue: Reserved, workers: 0 },
   }
 
+  // fraktor-added: negative control, a pinned thread that reports before it gives its worker away.
+  action mutantReportFirst: bool = all {
+    state.host == PinnedThread,
+    state.threads,
+    state.running > 0,
+    state.waiting > 0,
+    state' = { ...state, running: 0, reporting: state.reporting + 1 },
+  }
+
+  // fraktor-added: negative control, a pinned thread that takes its worker and the tasks along.
+  action mutantHandOverLost: bool = all {
+    state.host == PinnedThread,
+    state.threads,
+    state.running > 0,
+    state.waiting > 0,
+    state' = { ...state, running: 0, reporting: state.reporting + 1, workers: 0, closed: true, waiting: 0,
+      seen: contract::abandon(state.seen, state.waiting, 0, state.threads) },
+  }
+
+  // fraktor-added: negative control, a pinned thread that ends although no other one has taken its worker.
+  action mutantKeptWorkerLeaves: bool = all {
+    isHeld(state),
+    state.waiting > 0,
+    state' = { ...state, reporting: state.reporting - 1, workers: 0, closed: true, waiting: 0,
+      seen: contract::abandon(state.seen, state.waiting, 0, state.threads) },
+  }
+
+  // fraktor-added: walks in which a report may hold up the tasks behind it.
+  action mutantStepReportFirst: bool = any { step, mutantReportFirst }
+
+  // fraktor-added: walks that may lose the worker of a pinned thread.
+  action mutantStepHandOverLost: bool = any { step, mutantHandOverLost }
+
+  // fraktor-added: walks that may lose the worker that no other thread has taken.
+  action mutantStepKeptWorkerLeaves: bool = any { step, mutantKeptWorkerLeaves }
+
   // fraktor-added: walks that may leave the threads on their own.
   action mutantStepEndUnheard: bool = any { step, mutantEndUnheard }
 
@@ -276,6 +355,19 @@ module tokio_dispatcher_end_impl {
     (state.rescue == Retiring and state.running > 0 and (not(state.closed) or state.waiting > 0))
       implies state.workers == WORKERS
 
+  // A log that waits for a task of the executor does not wait for itself.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/PinnedDispatcher.scala:39-41
+  val reportHoldsUpNothing: bool =
+    (state.host == PinnedThread and state.threads and state.waiting > 0) implies state.running > 0
+
+  // fraktor-added: a panic gives up no task of a pinned executor, and the worker stays until the shutdown.
+  val pinnedWorkerStays: bool =
+    state.host == PinnedThread implies and {
+      state.seen.dropped == 0,
+      state.waiting > 0 implies state.workers == 1,
+      isHeld(state) implies (state.workers == 1 and state.running == 0 and state.reporting == 1),
+    }
+
   // fraktor-added: a worker runs one task at a time.
   val oneTaskPerWorker: bool = 0 <= state.running and state.running <= state.workers and state.workers <= WORKERS
 
@@ -289,6 +381,8 @@ module tokio_dispatcher_end_impl {
     droppedOnlyWithoutThreads,
     retiredThreadsLeave,
     retiringKeepsCapacity,
+    reportHoldsUpNothing,
+    pinnedWorkerStays,
     oneTaskPerWorker,
   }
 
@@ -337,6 +431,31 @@ module tokio_dispatcher_end_impl {
     .expect(state.seen.dropped == 2 and state.closed and state.workers == 0 and invariant)
     .then(submit).expect(state.seen.refused == 1 and invariant)
 
+  // The next thread runs what waits, also while two reports are open.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/PinnedDispatcher.scala:39-41
+  run nextPinnedThreadRunsBeforeTheReportTest = startPinned
+    .then(submit).then(submit).then(submit).expect(state.running == 1 and state.waiting == 2 and invariant)
+    .then(failTask).expect(state.running == 1 and state.waiting == 1 and state.reporting == 1 and invariant)
+    .then(failTask).expect(state.running == 1 and state.waiting == 0 and state.reporting == 2 and invariant)
+    .then(endReport).then(finish).then(endReport)
+    .expect(state.seen.started == 3 and state.reporting == 0 and state.workers == 1 and invariant)
+    .then(close).expect(state.workers == 0 and invariant)
+
+  // fraktor-added: without another thread the old one reports, and then goes on.
+  run pinnedThreadGoesOnWithoutAnotherTest = startPinnedWithoutThreads
+    .then(submit).then(submit).then(failTask)
+    .expect(state.running == 0 and state.waiting == 1 and state.workers == 1 and isHeld(state) and invariant)
+    .then(submit).then(endReport)
+    .expect(state.running == 1 and state.waiting == 1 and not(isHeld(state)) and invariant)
+    .then(failTask).then(close).expect(state.waiting == 1 and state.workers == 1 and invariant)
+    .then(endReport).then(finish)
+    .expect(state.seen.started == 3 and state.seen.dropped == 0 and state.workers == 0 and invariant)
+
+  // fraktor-added: the end of the runtime does not reach a pinned thread.
+  run pinnedThreadOutlivesRuntimeTest = startPinned
+    .then(submit).then(submit).then(endRuntime).then(failTask)
+    .expect(state.running == 1 and state.rescue == Ready and state.workers == 1 and invariant)
+
   // fraktor-added: the threads rest on.
   run mutantEndUnheardTest = startOn(EnteredThreads)
     .then(mutantEndUnheard).expect(not(retiredThreadsLeave))
@@ -353,4 +472,19 @@ module tokio_dispatcher_end_impl {
   // fraktor-added: a normal shutdown asks for a thread.
   run mutantCloseRetiresTest = startOn(EnteredThreads)
     .then(mutantCloseRetires).expect(not(rescuedOnlyAfterEnd) and not(closedFirstKeepsThreads))
+
+  // fraktor-added: the task that the log may wait for does not start.
+  run mutantReportFirstTest = startPinned
+    .then(submit).then(submit).then(mutantReportFirst)
+    .expect(not(reportHoldsUpNothing) and not(contractKept))
+
+  // fraktor-added: the task behind the one that panicked is lost.
+  run mutantHandOverLostTest = startPinned
+    .then(submit).then(submit).then(mutantHandOverLost)
+    .expect(not(pinnedWorkerStays) and not(droppedOnlyWithoutThreads))
+
+  // fraktor-added: the failed start of a thread takes the tasks along.
+  run mutantKeptWorkerLeavesTest = startPinnedWithoutThreads
+    .then(submit).then(submit).then(failTask).then(mutantKeptWorkerLeaves)
+    .expect(not(pinnedWorkerStays) and droppedOnlyWithoutThreads)
 }
