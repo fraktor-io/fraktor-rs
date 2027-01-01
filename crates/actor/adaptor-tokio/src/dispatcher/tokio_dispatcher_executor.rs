@@ -70,10 +70,11 @@ impl TokioDispatcherExecutor {
   }
 
   /// Starts the one thread of a pinned executor, whose tasks can use the runtime of
-  /// `threads`. That thread goes on when the runtime ends.
+  /// `threads`. That thread goes on when the runtime ends, and a task that panics leaves
+  /// its place to a new one.
   pub(super) fn on_thread(threads: &ThreadStarter) -> Self {
     let queue = Arc::new(RunQueue::new(1, None));
-    let refusal = Self::start(threads, &queue, NonZeroUsize::MIN);
+    let refusal = threads.start_pinned(&queue).err().map(Arc::new);
     Self { queue, watch: None, refusal }
   }
 
