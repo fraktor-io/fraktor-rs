@@ -29,13 +29,14 @@ mod stage;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
 
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, PartialReceive};
 use fraktor_actor_typed_kernel::context::ActorContext;
 use fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit;
 
 use super::in_a_child_process;
 use replay::another_kit_runs;
-use stage::{idle_with, Frail, Notes, Place, Stage};
+use stage::{idle_with, Copied, Frail, Notes, Place, Stage, NEVER};
 
 fn assert_gone(stage: &Stage, places: &[Place]) {
   for place in places {
@@ -215,33 +216,37 @@ fn unhandled_messages_of_a_child_that_the_test_reads() {
   });
 }
 
-/// The child also leaves a message of a transformed behavior unhandled, whose type is not its own. So
-/// the kit of the child cannot be made, and the messages before that one go as this panic unwinds.
+/// The behavior of the child is transformed, and has recorded messages of its own type, whose copies panic
+/// as well. Pekko gives the test kit of the child out (`StubbedActorContext.scala:205-209`, #4062). So no
+/// panic comes out of the call, although it lets go of the copy that the timer has recorded.
 #[test]
-fn unhandled_messages_of_a_child_that_the_test_cannot_read() {
-  in_a_child_process("test_kit::unhandled_messages_of_a_child_that_the_test_cannot_read", || {
+fn messages_of_another_type_of_a_child_that_the_test_reads() {
+  in_a_child_process("test_kit::messages_of_another_type_of_a_child_that_the_test_reads", || {
     let notes = Notes::default();
     let kept = notes.clone();
     let mut kit = BehaviorTestKit::new(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
       let kept = kept.clone();
-      let child = Behaviors::setup(move |ctx: &mut dyn ActorContext<Frail>| {
-        (0..2).for_each(|_| ctx.on_unhandled(Frail::new(&kept, Place::Unhandled)));
-        let inner = Behaviors::receive(|ctx: &mut dyn ActorContext<u8>, number| {
-          ctx.on_unhandled(number);
-          Behaviors::same()
-        });
-        drop(ctx.delegate(inner.transform_messages(|_: Frail| Some(1)), Frail::silent()));
+      let inner = Behaviors::setup(move |ctx: &mut dyn ActorContext<Copied>| {
+        let other = ActorRef::<()>::ignore();
+        for name in ["one", "two"] {
+          ctx.watch_with_any(&other, Copied::new(&kept, Place::Effects));
+          ctx.set_receive_timeout(NEVER, Copied::new(&kept, Place::EffectParts));
+          ctx.on_unhandled(Copied::new(&kept, Place::ErasedUnhandled));
+          let timer = Copied::new(&kept, Place::Timers);
+          ctx.timer_scheduler().start_single_timer(name, timer, NEVER).expect("the kit takes the timer");
+        }
         Behaviors::ignore()
       });
-      ctx.spawn(child, "child");
+      ctx.spawn(inner.transform_messages(|()| None), "child");
       Behaviors::ignore()
     }));
-    let read = catch_unwind(AssertUnwindSafe(|| kit.child_inbox_named::<Frail>("child").has_messages()));
-    let panic = read.expect_err("the kit cannot read the child");
-    let text = panic.downcast_ref::<String>().expect("the kit names the type");
-    assert!(text.contains("does not take messages of"), "{text}");
+    let places = [Place::Effects, Place::EffectParts, Place::ErasedUnhandled, Place::Timers];
+    assert_eq!(places.map(|place| notes.count(place)), [0; 4], "the start drops no message and no copy");
+    assert!(!kit.child_inbox_named::<()>("child").has_messages(), "the test reads the child");
+    assert_eq!(places.map(|place| notes.count(place)), [0, 0, 0, 2], "only the copies of the timers go");
     drop(kit);
-    assert_eq!(notes.count(Place::Unhandled), 2, "every message goes once");
+    assert_eq!(places.map(|place| notes.count(place)), [2, 2, 2, 4], "every message and every copy goes once");
+    assert!(another_kit_runs(), "the test goes on");
   });
 }
 
@@ -306,19 +311,10 @@ fn the_behavior_of_a_child_that_the_test_cannot_read() {
       let kept = Mutex::new(Some(frail));
       let mut kit = BehaviorTestKit::new(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
         let frail = kept.lock().expect("no panic comes with the lock").take().expect("the kit starts once");
-        let runs = Mutex::new(Some(idle_with::<u16>(frail)));
-        let child = Behaviors::setup(move |ctx: &mut dyn ActorContext<u16>| {
-          let inner = Behaviors::receive(|ctx: &mut dyn ActorContext<u8>, number| {
-            ctx.on_unhandled(number);
-            Behaviors::same()
-          });
-          drop(ctx.delegate(inner.transform_messages(|_: u16| Some(1)), 1));
-          runs.lock().expect("no panic comes with the lock").take().expect("the child starts once")
-        });
-        ctx.spawn(child, "child");
+        ctx.spawn(idle_with::<u16>(frail), "child");
         Behaviors::ignore()
       }));
-      kit.child_inbox_named::<u16>("child").has_messages();
+      kit.child_inbox_named::<u8>("child").has_messages();
     });
   });
 }

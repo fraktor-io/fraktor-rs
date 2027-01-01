@@ -15,13 +15,13 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Each call fails in a child process of this binary, which has to end as a failed test does: with the
-//! message of the call and the exit code 101. Pekko throws an error, and leaves the values to the garbage
+//! message of the call and the exit code 101. `child_test_kit` returns there, and its test passes. Pekko throws an error, and leaves the values to the garbage
 //! collector (`TestInboxImpl.scala:45-51,88-114`, `TestProbeImpl.scala:172-183,219-225,265-332`,
-//! `TestKit.scala:828-836`, `StubbedActorContext.scala:205-209`, `BehaviorTestKitImpl.scala:219-230`, `Effect.scala:55-92,220`,
+//! `TestKit.scala:828-836`, `StubbedActorContext.scala:175-189,205-209`, `BehaviorTestKitImpl.scala:219-230`, `Effect.scala:55-92,220`,
 //! `TestActorRef.scala:105-117`).
 
 use super::{
-  failing_test::{Case, TEST_FAILED},
+  failing_test::{Case, TEST_FAILED, TEST_PASSED},
   scene::Call,
 };
 
@@ -30,11 +30,23 @@ use super::{
 fn fails_with_its_message(call: Call, waiting: usize, taken: usize, brought: usize) {
   let report = Case { call, waiting }.run().expect("the test binary runs again");
   assert_eq!(report.status.code(), Some(TEST_FAILED), "{call:?} ended with {}:\n{}", report.status, report.errors);
-  let message = call.message(waiting);
+  let message = call.message(waiting).expect("the call fails");
   assert!(report.errors.contains(message), "{call:?} prints no `{message}`:\n{}", report.errors);
   assert!(report.shows(message), "{call:?} fails with {:?}", report.failure);
   assert_eq!(report.dropped_by_the_call, Some(taken + brought), "{call:?} drops what it holds");
   assert_eq!(report.dropped_by_the_test, Some(waiting + brought), "the owner drops what {call:?} did not take");
+}
+
+/// Runs a test whose `call` returns while one value waits, and while two do. It has to drop none of them, and
+/// the test all.
+fn returns(call: Call) {
+  for waiting in 1..=2 {
+    let report = Case { call, waiting }.run().expect("the test binary runs again");
+    assert_eq!(report.failure, None, "{call:?} returns");
+    assert_eq!(report.status.code(), Some(TEST_PASSED), "{call:?} ended with {}:\n{}", report.status, report.errors);
+    assert_eq!(report.dropped_by_the_call, Some(0), "{call:?} leaves the values to the child");
+    assert_eq!(report.dropped_by_the_test, Some(waiting), "the values go with the child");
+  }
 }
 
 #[test]
@@ -64,12 +76,33 @@ fn a_message_adapter_makes_another_type() {
 
 #[test]
 fn a_reference_of_an_adapter_is_told_another_type() {
-  fails_with_its_message(Call::AdapterRefusesOther, 0, 0, 1);
+  fails_with_its_message(Call::AdapterRefusesOther, 1, 1, 0);
+  fails_with_its_message(Call::AdapterRefusesOther, 2, 1, 0);
 }
 
 #[test]
-fn a_child_keeps_messages_of_another_type() {
-  fails_with_its_message(Call::ChildKeepsOtherType, 2, 2, 0);
+fn a_reference_of_a_spawned_adapter_is_told_another_type() {
+  fails_with_its_message(Call::SpawnedAdapterRefusesOther, 0, 0, 1);
+}
+
+#[test]
+fn a_child_watches_with_messages_of_another_type() {
+  returns(Call::ChildKeepsOtherType);
+}
+
+#[test]
+fn a_child_sets_receive_timeouts_with_messages_of_another_type() {
+  returns(Call::ChildKeepsOtherTimeout);
+}
+
+#[test]
+fn a_child_starts_timers_with_messages_of_another_type() {
+  returns(Call::ChildKeepsOtherTimer);
+}
+
+#[test]
+fn a_child_leaves_messages_of_another_type_unhandled() {
+  returns(Call::ChildKeepsOtherUnhandled);
 }
 
 #[test]

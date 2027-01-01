@@ -1,0 +1,18 @@
+{
+  "issue": 4062,
+  "behavior": "child_test_kit returns the kit of a child whose behavior is under transform_messages and has recorded watch_with, a receive timeout, a timer or an unhandled message of its inner type. The message stays erased, and the values of the user go one by one when the kit goes. A reference that the kit makes takes a message of any type through an upcast reference: the one of message_adapter queues it, and run_one fails with `can't find a message adaptor for`; the one of spawn_message_adapter fails the sender. Both failures keep the panic of the drop of the message inside. This is Pekko v2.0.0 (StubbedActorContext.scala:115-129,175-189,205-209, EffectfulActorContext.scala:138-209, ActorContextImpl.scala:316-333, BehaviorTestKitImpl.scala:219-230)",
+  "spec": "crates/actor-testkit-typed/bundle/specs/boundary/assertion_message_drop_boundary.qnt",
+  "module": "assertion_message_drop_boundary",
+  "run": "childKeepsOtherTypeTest",
+  "replay": "assertion-message-drop",
+  "evidence": {
+    "operation": "Four of the 23 calls start a real child under transform_messages that records up to two inner messages of one kind, and read the child. AdapterRefusesOther tells the upcast reference of a registered adapter one or two messages and runs the behavior once. SpawnedAdapterRefusesOther tells the upcast reference of a spawned adapter a message. Every value panics as it is dropped, in a child process",
+    "observation": "The four reads return and drop no value of the user until the owner goes. The two adapters fail with the text of the model, and the child process ends with the exit code 101. The broken model of each read, which refuses the child, differs after answer in dropped and shown, and the one of each adapter, which ends the process, differs after refuse in testsGoOn",
+    "pending": {
+      "quint": "Locally, quint test passes all 12 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, the_failing_calls_follow_the_cached_walks passes at time factors 1 and 3 on the 120 registered walks, and the_failing_calls_follow_the_spec passes live. The URL of the CI job of the live replay is filled in after the merge.",
+      "rust": "Locally, the_failing_calls_reject_each_cached_mutant names the action and the fields of each broken model. The URL of the CI job of the live replay is filled in after the merge.",
+      "before_fix": "Locally, on the code before the fix, five child process tests fail: three reads of a child panic with `does not take messages of`, and both adapters with `does not accept erased messages`. The read of a receive timeout passes there, too. The replay differs after answer in dropped and shown, and after refuse in dropped, shown and testsGoOn. With tell_any but without the guards of the message, both adapters end the child process with SIGABRT. The URL of a CI job is not available for these states."
+    }
+  }
+}

@@ -20,7 +20,9 @@ use std::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_typed_kernel::{
-  actor_ref::ActorRef, context::ErasedMessageAdapter, internal::actor_ref::ActorRefImpl,
+  actor_ref::ActorRef,
+  context::ErasedMessageAdapter,
+  internal::actor_ref::{ActorRefImpl, ErasedMessage},
 };
 
 /// Transforms each erased message with `adapt` and forwards the result to
@@ -46,6 +48,12 @@ impl<T: Send + 'static> ActorRefImpl<Box<dyn Any + Send>> for FunctionRef<T> {
   fn tell(&self, message: Box<dyn Any + Send>) {
     let adapted = (self.adapt)(message);
     self.self_ref.tell(adapted);
+  }
+
+  /// Adapts a message of any type. One that `adapt` does not take fails the sender, as the cast in `f(message)`
+  /// does in Pekko (`StubbedActorContext.scala:182-188`).
+  fn tell_any(&self, message: ErasedMessage) {
+    self.tell(message.into_box());
   }
 
   fn path(&self) -> &ActorPath {

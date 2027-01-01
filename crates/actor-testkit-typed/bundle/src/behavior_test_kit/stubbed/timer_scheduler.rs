@@ -16,7 +16,7 @@
 
 //! `TimerSchedulerImpl` for `StubbedActorContext` / `BehaviorTestKit`.
 
-use std::{any::Any, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_typed_kernel::{
@@ -26,13 +26,12 @@ use fraktor_actor_typed_kernel::{
 };
 
 use crate::behavior_test_kit::{
-  effect::Effect,
-  effect::TimerScheduled,
+  effect::{Effect, RecordedMessage, TimerScheduled},
   effect_queue::EffectQueue,
   stubbed::{ActiveTimer, ActiveTimers, TimerMap},
 };
 
-type RecordTimerMessageFn<M, E> = Arc<dyn Fn(&M) -> Result<E, Arc<dyn Any + Send + Sync>> + Send + Sync>;
+type RecordTimerMessageFn<M, E> = Arc<dyn Fn(&M) -> RecordedMessage<E> + Send + Sync>;
 
 /// Records `TimerScheduled` and `TimerCancelled` effects into the owning
 /// `StubbedActorContext`'s shared effect queue.
@@ -61,7 +60,7 @@ impl<T: Clone + Send + Sync + 'static> StubbedTimerScheduler<T, T> {
   pub(crate) fn new(self_ref: ActorRef<T>, effects: EffectQueue<T>, active_timers: ActiveTimers) -> Self {
     Self::delivering(
       Arc::new(move |message: &T| self_ref.tell(message.clone())),
-      Arc::new(|message: &T| Ok(message.clone())),
+      Arc::new(|message: &T| (Some(message.clone()), None)),
       effects,
       active_timers,
     )
@@ -105,10 +104,7 @@ impl<M: Clone + Send + Sync + 'static, E: 'static> StubbedTimerScheduler<M, E> {
     let overriding = self.active_timers.read().get(&key).is_some();
     let before = self.active_timers.read();
     let last = self.active_timers.replace(before.updated(&key, timer));
-    let effect = match recorded_msg {
-      | Ok(typed) => TimerScheduled::new(key, typed, delay, mode, overriding, send_action),
-      | Err(erased) => TimerScheduled::new_erased(key, erased, delay, mode, overriding, send_action),
-    };
+    let effect = TimerScheduled::new(key, recorded_msg, (delay, mode, overriding), send_action);
     self.effects.push(Effect::TimerScheduled(effect));
     // The timers have changed, and the effect says so, before `Drop` of a message can use them.
     drop((before, last));

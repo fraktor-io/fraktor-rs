@@ -19,7 +19,7 @@
 use std::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
-use fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl;
+use fraktor_actor_typed_kernel::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 
 /// Discards every message told to it.
 ///
@@ -38,6 +38,8 @@ impl IgnoreRef {
 
 impl ActorRefImpl<Box<dyn Any + Send>> for IgnoreRef {
   fn tell(&self, _message: Box<dyn Any + Send>) {}
+
+  fn tell_any(&self, _message: ErasedMessage) {}
 
   fn path(&self) -> &ActorPath {
     &self.path

@@ -23,6 +23,10 @@ use fraktor_actor_typed_kernel::timer::{TimerKey, TimerMode};
 
 use crate::behavior_test_kit::kept_value::KeptValue;
 
+/// The message of a timer as its scheduler records it: a copy of the effect's message type, and the message
+/// itself when its type may be another one. An effect that has the copy shows the copy.
+pub(crate) type RecordedMessage<T> = (Option<T>, Option<Arc<dyn Any + Send + Sync>>);
+
 /// A timer scheduled through `Behaviors::with_timers`.
 ///
 /// Mirrors `Effect.TimerScheduled`. Equality compares `(key, msg, delay, mode,
@@ -44,31 +48,7 @@ impl<T: 'static> TimerScheduled<T> {
   /// Creates a recorded `TimerScheduled` effect.
   pub(crate) fn new(
     key: TimerKey,
-    msg: T,
-    delay: Duration,
-    mode: TimerMode,
-    overriding: bool,
-    send: Arc<dyn Fn() + Send + Sync>,
-  ) -> Self {
-    Self::with_messages(key, Some(msg), None, (delay, mode, overriding), send)
-  }
-
-  /// Creates a recorded `TimerScheduled` effect carrying an erased inner message.
-  pub(crate) fn new_erased(
-    key: TimerKey,
-    msg: Arc<dyn Any + Send + Sync>,
-    delay: Duration,
-    mode: TimerMode,
-    overriding: bool,
-    send: Arc<dyn Fn() + Send + Sync>,
-  ) -> Self {
-    Self::with_messages(key, None, Some(msg), (delay, mode, overriding), send)
-  }
-
-  fn with_messages(
-    key: TimerKey,
-    msg: Option<T>,
-    erased_msg: Option<Arc<dyn Any + Send + Sync>>,
+    (msg, erased_msg): RecordedMessage<T>,
     (delay, mode, overriding): (Duration, TimerMode, bool),
     send: Arc<dyn Fn() + Send + Sync>,
   ) -> Self {
@@ -80,19 +60,6 @@ impl<T: 'static> TimerScheduled<T> {
       mode,
       overriding,
       send: KeptValue::new(send),
-    }
-  }
-
-  /// Transforms the scheduled message type from `T` to `U`.
-  pub(crate) fn map_message<U: 'static>(mut self, map: impl FnOnce(T) -> U) -> TimerScheduled<U> {
-    TimerScheduled {
-      key: self.key,
-      msg: DropOneByOne(self.msg.take().map(map)),
-      erased_msg: self.erased_msg,
-      delay: self.delay,
-      mode: self.mode,
-      overriding: self.overriding,
-      send: self.send,
     }
   }
 
@@ -141,6 +108,30 @@ impl<T: 'static> TimerScheduled<T> {
   /// Mirrors `Effect.TimerScheduled.send()`.
   pub fn send(&self) {
     (self.send)();
+  }
+}
+
+impl TimerScheduled<Box<dyn Any + Send>> {
+  /// Returns this effect of a child that started, typed with the child's message type `U`. It shows the copy of
+  /// a `U`, and the message itself when that is of another type.
+  pub(crate) fn into_typed<U: 'static>(mut self) -> TimerScheduled<U> {
+    let message = match self.msg.take().map(|copy| copy.downcast::<U>()) {
+      | Some(Ok(copy)) => (Some(*copy), None),
+      | Some(Err(copy)) => {
+        drop(KeptValue::new(copy));
+        (None, self.erased_msg.take())
+      },
+      | None => (None, self.erased_msg.take()),
+    };
+    TimerScheduled {
+      key: self.key,
+      msg: DropOneByOne(message.0),
+      erased_msg: DropOneByOne(message.1),
+      delay: self.delay,
+      mode: self.mode,
+      overriding: self.overriding,
+      send: self.send,
+    }
   }
 }
 

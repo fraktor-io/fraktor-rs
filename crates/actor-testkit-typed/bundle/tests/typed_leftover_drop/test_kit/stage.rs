@@ -34,7 +34,7 @@ use fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit;
 use serde::Deserialize;
 
 /// The delay of a timer that never fires.
-const NEVER: Duration = Duration::from_secs(3600);
+pub(super) const NEVER: Duration = Duration::from_secs(3600);
 
 /// A container of the kit that keeps values of the user.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
@@ -177,9 +177,16 @@ pub(super) struct Copied {
   _own: Frail,
 }
 
+impl Copied {
+  /// A message that panics as it is dropped, as its copies do.
+  pub(super) fn new(notes: &Notes, place: Place) -> Self {
+    Self { notes: notes.clone(), place, _own: Frail::new(notes, place) }
+  }
+}
+
 impl Clone for Copied {
   fn clone(&self) -> Self {
-    Self { notes: self.notes.clone(), place: self.place, _own: Frail::new(&self.notes, self.place) }
+    Self::new(&self.notes, self.place)
   }
 }
 
