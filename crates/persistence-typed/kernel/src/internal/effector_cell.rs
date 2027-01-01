@@ -12,7 +12,7 @@ use alloc::{collections::VecDeque, sync::Arc, vec::Vec};
 use core::mem;
 
 use fraktor_actor_kernel::kernel::{
-  actor::scheduler::Cancellable, drop_one_by_one::DropOneByOne, sync::Arc as KernelArc,
+  actor::scheduler::Cancellable, drop_one_by_one::DropOneByOne, sync::Arc as KernelArc, UserValue,
 };
 use fraktor_actor_typed_kernel::{behavior::Behavior, stash::EffectorUnstash};
 use fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers;
@@ -49,10 +49,11 @@ pub(crate) enum AdmitOutcome<M: 'static> {
   Discard(Input<M>),
 }
 
-/// Recovery owns the state until a signal or the running behavior needs to borrow it.
+/// Recovery owns the state until a signal or the running behavior needs to borrow it. Whoever lets go
+/// of the state last, the panic of its drop stays inside.
 enum CellState<S> {
-  Recovering(S),
-  Shared(Arc<S>),
+  Recovering(UserValue<S>),
+  Shared(Arc<UserValue<S>>),
   Absent,
 }
 
@@ -79,12 +80,12 @@ pub(crate) struct EffectorCell<S, E, M: 'static> {
   pub(crate) setup: BehaviorSetup<S, E>,
   pub(crate) stash: Arc<SharedStash<M>>,
   state: Mutex<CellState<S>>,
-  updated_state: Mutex<Option<S>>,
+  updated_state: Mutex<Option<UserValue<S>>>,
   meta: Mutex<CellMeta<E, M>>,
 }
 
 impl<S, E, M: 'static> EffectorCell<S, E, M> {
-  pub(crate) fn new(setup: BehaviorSetup<S, E>, stash: Arc<SharedStash<M>>, initial_state: S) -> Self {
+  pub(crate) fn new(setup: BehaviorSetup<S, E>, stash: Arc<SharedStash<M>>, initial_state: UserValue<S>) -> Self {
     let meta = CellMeta {
       phase: EffectorPhaseState::RequestingRecoveryPermit,
       numbers: EffectorSequenceNumbers::initial(),
@@ -107,7 +108,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
 
   /// Returns the committed state. It stays in the cell, so a reader on another thread neither hides
   /// it nor puts an old one back, and no lock is held while user code reads it.
-  pub(crate) fn state(&self) -> Option<Arc<S>> {
+  pub(crate) fn state(&self) -> Option<Arc<UserValue<S>>> {
     let mut guard = self.state.lock();
     if let CellState::Shared(shared) = &*guard {
       return Some(Arc::clone(shared));
@@ -125,9 +126,9 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   pub(crate) fn take_for_replay(&self) -> Option<S> {
     let previous = mem::replace(&mut *self.state.lock(), CellState::Absent);
     match previous {
-      | CellState::Recovering(state) => Some(state),
+      | CellState::Recovering(state) => Some(state.into_inner()),
       | CellState::Shared(shared) => match Arc::try_unwrap(shared) {
-        | Ok(state) => Some(state),
+        | Ok(state) => Some(state.into_inner()),
         | Err(shared) => {
           self.store_state(CellState::Shared(shared));
           None
@@ -138,14 +139,10 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   }
 
   pub(crate) fn store_recovering_state(&self, state: S) {
-    self.store_state(CellState::Recovering(state));
+    self.store_state(CellState::Recovering(UserValue::new(state)));
   }
 
-  fn replace_state(&self, new_state: S) {
-    self.store_state(CellState::Shared(Arc::new(new_state)));
-  }
-
-  /// Drop the old state outside the lock, including when replacing it with a snapshot.
+  /// Drops the old state outside the lock, including when replacing it with a snapshot.
   fn store_state(&self, state: CellState<S>) {
     let previous = mem::replace(&mut *self.state.lock(), state);
     drop(previous);
@@ -153,21 +150,21 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
 
   /// Keeps the state with the events of the write that just began. Until the journal has confirmed
   /// them, everyone else sees the state before them (`Running.scala:719-722,731-734`).
-  pub(crate) fn hold_updated_state(&self, state: S) {
+  pub(crate) fn hold_updated_state(&self, state: UserValue<S>) {
     let previous = self.updated_state.lock().replace(state);
     drop(previous);
   }
 
-  /// Takes the state with the events of the write that failed. Its drop keeps a panic inside, which
+  /// Takes the state with the events of the write that has ended. Its drop keeps a panic inside, which
   /// would otherwise take the place of the failure that the supervisor waits for.
-  pub(crate) fn take_updated_state(&self) -> DropOneByOne<Option<S>> {
-    DropOneByOne(self.updated_state.lock().take())
+  pub(crate) fn take_updated_state(&self) -> Option<UserValue<S>> {
+    self.updated_state.lock().take()
   }
 
   /// Makes the state with the confirmed events visible (`Running.scala:815`).
   pub(crate) fn publish_updated_state(&self) {
-    if let Some(state) = self.take_updated_state().take() {
-      self.replace_state(state);
+    if let Some(state) = self.take_updated_state() {
+      self.store_state(CellState::Shared(Arc::new(state)));
     }
   }
 
@@ -572,12 +569,11 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   }
 }
 
-/// The states and the behavior are values of the user side by side in one struct. Each is dropped by
-/// itself, so that two that panic do not end the process. The stash and the phase do so on their own.
+/// The states, the stash, the phase and the behavior hold values of the user side by side in one struct.
+/// Each is dropped by itself, so that two that panic do not end the process. All but the behavior do so
+/// on their own.
 impl<S, E, M: 'static> Drop for EffectorCell<S, E, M> {
   fn drop(&mut self) {
-    drop(DropOneByOne(Some(mem::replace(self.state.get_mut(), CellState::Absent))));
-    drop(self.take_updated_state());
     drop(DropOneByOne(self.meta.get_mut().current.take()));
   }
 }

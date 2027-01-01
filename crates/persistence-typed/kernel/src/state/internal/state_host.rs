@@ -20,7 +20,7 @@
 use alloc::{boxed::Box, format, sync::Arc};
 use core::{any::Any, mem};
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message, UserValue};
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors, DeathPactError, ExtensibleBehavior, Signal},
@@ -112,7 +112,7 @@ where
       | Some(value) => config.snapshot_adapter.adapt_from_journal(value)?,
       | None => (config.initial_state)(),
     };
-    self.cell.show(state);
+    self.cell.show(UserValue::new(state));
     let revision = StateRevision::new(revision);
     end_recovery(&self.cell, self.cell.step(StateEffectorEvent::GetSucceeded { revision }));
     let completed = StateEffectorSignal::DurableState(DurableStateSignal::RecoveryCompleted);
@@ -156,12 +156,10 @@ where
     if !self.cell.step(StateEffectorEvent::WriteSucceeded).accepted {
       return Ok(Behaviors::unhandled());
     }
-    let (Some(mut write), Some(current)) = (self.cell.take_write(), self.cell.current()) else {
+    let (Some(write), Some(current)) = (self.cell.take_write(), self.cell.current()) else {
       return Err(EffectorError::NotReady.into());
     };
-    if let Some(state) = write.state.take() {
-      self.cell.show(state);
-    }
+    self.cell.show(write.state);
     let next = EffectorScope::with_current(ctx, &current, |ctx| {
       ContinuationBehavior::run(ctx, &current, write.on_written)?.start(ctx)
     })?;

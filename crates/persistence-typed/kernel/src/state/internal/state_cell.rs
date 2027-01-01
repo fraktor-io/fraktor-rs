@@ -15,6 +15,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef as ClassicActorRef, scheduler::Cancellable, supervision::ActorError},
   drop_one_by_one::DropOneByOne,
   sync::Arc as KernelArc,
+  UserValue,
 };
 use fraktor_actor_typed_kernel::{
   adapter::typed::{TypedActorContextOps, TypedActorRefOps},
@@ -59,16 +60,17 @@ pub(crate) struct StateCell<S, M: 'static> {
   recovery_permitter: ClassicActorRef,
   recovery_timeout: Duration,
   instance_id: i32,
-  /// The state that user code sees, or `None` while a callback reads it.
-  visible: Mutex<Option<S>>,
+  /// The state that user code sees, or `None` while a callback reads it. Whoever lets go of it, the
+  /// panic of its drop stays inside.
+  visible: Mutex<Option<UserValue<S>>>,
   pending: Mutex<Option<PendingWrite<S, M>>>,
   meta: Mutex<CellMeta<M>>,
 }
 
 /// Puts a lent state back, also when the reader panics.
 struct Lent<'a, S> {
-  slot: &'a Mutex<Option<S>>,
-  state: Option<S>,
+  slot: &'a Mutex<Option<UserValue<S>>>,
+  state: Option<UserValue<S>>,
 }
 
 impl<S> Drop for Lent<'_, S> {
@@ -88,7 +90,7 @@ impl<S: Send + 'static, M: 'static> StateCell<S, M> {
     config: Arc<StateSourcedEffectorConfig<S>>,
     stash: Arc<SharedStash<M>>,
   ) -> Result<Self, ActorError> {
-    let initial_state = (config.initial_state)();
+    let initial_state = UserValue::new((config.initial_state)());
     let actor_uid = ctx.self_ref().uid();
     let (self_classic, recovery_permitter, recovery_timeout, store, system_uid) = ctx
       .to_classic(|classic| {
@@ -161,11 +163,11 @@ impl<S, M: 'static> StateCell<S, M> {
   pub(crate) fn lend<R>(&self, read: impl FnOnce(&S) -> R) -> Option<R> {
     let state = self.visible.lock().take()?;
     let lent = Lent { slot: &self.visible, state: Some(state) };
-    lent.state.as_ref().map(read)
+    lent.state.as_deref().map(read)
   }
 
   /// Replaces the visible state. The old one is dropped without a lock.
-  pub(super) fn show(&self, state: S) {
+  pub(super) fn show(&self, state: UserValue<S>) {
     let previous = self.visible.lock().replace(state);
     drop(previous);
   }
@@ -340,11 +342,11 @@ impl<S, M: 'static> StateCell<S, M> {
   }
 }
 
-/// The state and the behavior are values of the user side by side in one struct. Each is dropped by
-/// itself, so that two that panic do not end the process. The stash and the write do so on their own.
+/// The state, the stash, the write and the behavior hold values of the user side by side in one struct.
+/// Each is dropped by itself, so that two that panic do not end the process. All but the behavior do so
+/// on their own.
 impl<S, M: 'static> Drop for StateCell<S, M> {
   fn drop(&mut self) {
-    drop(DropOneByOne(self.visible.get_mut().take()));
     drop(DropOneByOne(self.meta.get_mut().current.take()));
   }
 }
