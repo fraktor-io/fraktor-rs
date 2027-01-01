@@ -75,6 +75,7 @@ mod debug_subscriber_failure_mbt_test;
 mod direct_run_mbt_test;
 mod direct_run_proof_test;
 mod ended_incarnation_unwind_test;
+mod failed_creation_start_test;
 mod failure_cause_chain_test;
 mod fatal_end_test;
 mod fatal_run_end_mbt_test;

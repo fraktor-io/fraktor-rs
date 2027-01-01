@@ -340,17 +340,27 @@ impl RoutedEndpoint {
   /// Returns what the resizer threw.
   pub(crate) fn finish_start(&self) -> Result<(), PanicPayload> {
     self.head_mailbox.open_routing(&self.buffer_until_idle);
+    self.hand_on_held()
+  }
+
+  /// Sends on what is held, and stops holding. A head whose queue factory threw is a plain cell
+  /// that gets every message itself, starts and fails, and they die with it
+  /// (`RepointableActorRef.scala:112-121`). What is thrown ends the sending, and what is still
+  /// held is lost (`:241-249`).
+  ///
+  /// # Errors
+  ///
+  /// Returns what was thrown, which the parent fails with.
+  pub(crate) fn hand_on_held(&self) -> Result<(), PanicPayload> {
     ActorError::catch(|| self.started()).inspect_err(|_| self.abandon_holding())
   }
 
   /// Gives what is held to the head that did not start, and stops holding. An
   /// unstarted head keeps the messages in its mailbox, and a closed one sends
-  /// them to dead letters. A head whose queue factory threw is a plain cell that
-  /// starts and fails, and the messages die with it (`RepointableActorRef.scala:112-121`).
+  /// them to dead letters. The start has failed already, so what is thrown here stays inside.
   pub(crate) fn return_held_to_head(&self) {
-    if let Err(failure) = ActorError::catch(|| self.started()) {
+    if let Err(failure) = self.hand_on_held() {
       drop(DropOneByOne(Some(failure)));
-      self.abandon_holding();
     }
   }
 

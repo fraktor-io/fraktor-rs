@@ -39,7 +39,7 @@ use crate::kernel::{
     error::ConfigurationError,
     supervision::{ErrorCause, FailureKind},
   },
-  dispatch::{mailbox::Mailbox, Failure},
+  dispatch::{mailbox::Mailbox, message_queue::Moved, Failure},
   drop_one_by_one::DropOneByOne,
   execution_host::{catch_unwind, DropBoth},
 };
@@ -141,17 +141,18 @@ impl SharedTables {
     // nothing, so what is sent to it dies with it.
     let refused = |refused| mailbox.route_refused_all(refused, child);
     let failed = |payload| self.report_failed_send_payload(child, payload);
-    let build = || mailbox.refuse_late_on_unwind(child, || mailbox.build_unstarted_queue(child, refused, failed));
     // A send that fails is reported, and costs neither the start nor the next message. Only a
     // log handler that panics at such a report breaks the move off. The actor has its first run
     // all the same, and then the parent fails with what was thrown
     // (`RepointableActorRef.scala:129-131,241-249`, `dungeon/Dispatch.scala:172-179`, #4012).
     let broken = RefCell::new(DropOneByOne(None));
     let move_kept = || {
-      catch_unwind(build).unwrap_or_else(|thrown| {
-        broken.borrow_mut().replace(thrown);
-        None
-      })
+      let Moved { creation_failure, broken_by } = mailbox.build_unstarted_queue(child, refused, failed);
+      if broken_by.is_some() {
+        mailbox.refuse_late(child);
+      }
+      broken.replace(broken_by);
+      creation_failure.into_inner()
     };
     let hand_on = |_: &_| child.hand_on_waiting(mailbox);
     // The queue of a team is there already, and nothing but the end of the start may put on it
@@ -166,9 +167,11 @@ impl SharedTables {
       Self::hold_creation_failure(mailbox, Some(failure));
       drop(pool);
       child.clear_routed_routees();
+      let mut handed_on = Ok(());
       let attached = match child.routed_endpoint() {
         | Some(routed) => {
-          let attached = Mailbox::start_and_then(mailbox, || {}, hand_on, Some(|| routed.return_held_to_head()));
+          let rest = || handed_on = routed.hand_on_held();
+          let attached = Mailbox::start_and_then(mailbox, || {}, hand_on, Some(rest));
           if !attached {
             routed.return_held_to_head();
           }
@@ -176,7 +179,8 @@ impl SharedTables {
         },
         | None => Mailbox::point_and_enqueue_create(mailbox, hand_on),
       };
-      return if attached { Ok(()) } else { Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected())) };
+      handed_on.map_err(StartFailure::Thrown)?;
+      return Self::end_of_start(attached, broken.into_inner());
     }
     // `cell.start()` is outside the `try` of `point`. When it throws, the child stays
     // unstarted and nobody starts it again (`RepointableActorRef.scala:112-135`, #3039).

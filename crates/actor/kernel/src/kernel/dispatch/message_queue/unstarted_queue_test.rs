@@ -24,7 +24,7 @@ use core::{
   hint,
   time::Duration,
 };
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::panic::resume_unwind;
 use std::sync::{mpsc, Mutex};
 use std::thread;
 
@@ -226,6 +226,7 @@ fn non_blocking_shared_early_drain_refuses_send_without_spinning() {
 
     assert!(unstarted
       .build_and_move(&ActorRef::ignore(), || false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {})
+      .creation_failure
       .is_none());
     assert!(unstarted.is_settled());
 
@@ -337,18 +338,16 @@ fn a_blocking_move_that_breaks_off_settles_queue_and_wakes_external_sender() {
     let unstarted = Arc::clone(&unstarted);
     thread::spawn(move || {
       let mut refused = Vec::new();
-      let moved = catch_unwind(AssertUnwindSafe(|| {
-        let refuse = |kept: Refused| refused.push(number(&kept.into_one()));
-        unstarted.build_and_move(
-          &ActorRef::ignore(),
-          || false,
-          || false,
-          |q, e| q.enqueue_classified(e),
-          refuse,
-          |thrown| resume_unwind(thrown),
-        );
-      }));
-      (moved.is_err(), refused)
+      let refuse = |kept: Refused| refused.push(number(&kept.into_one()));
+      let moved = unstarted.build_and_move(
+        &ActorRef::ignore(),
+        || false,
+        || false,
+        |q, e| q.enqueue_classified(e),
+        refuse,
+        |thrown| resume_unwind(thrown),
+      );
+      (moved.broken_by.is_some(), refused)
     })
   };
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered put");
@@ -360,7 +359,7 @@ fn a_blocking_move_that_breaks_off_settles_queue_and_wakes_external_sender() {
 
   release_tx.send(()).unwrap();
   let (unwound, refused) = mover.join().unwrap();
-  assert!(unwound, "a report that unwinds must propagate");
+  assert!(unwound, "the panic of a report comes back to the caller");
   assert!(unstarted.is_settled(), "a move that breaks off must still settle onto real queue");
   assert_eq!(refused, Vec::<u32>::new(), "nobody gets what lies behind the report");
   assert_nothing_kept(&unstarted, "after the unwind");
@@ -389,18 +388,16 @@ fn a_non_blocking_move_that_breaks_off_settles_queue_and_clears_moving() {
     let unstarted = Arc::clone(&unstarted);
     thread::spawn(move || {
       let mut refused = Vec::new();
-      let moved = catch_unwind(AssertUnwindSafe(|| {
-        let refuse = |kept: Refused| refused.push(number(&kept.into_one()));
-        unstarted.build_and_move(
-          &ActorRef::ignore(),
-          || false,
-          || false,
-          |q, e| q.enqueue_classified(e),
-          refuse,
-          |thrown| resume_unwind(thrown),
-        );
-      }));
-      (moved.is_err(), refused)
+      let refuse = |kept: Refused| refused.push(number(&kept.into_one()));
+      let moved = unstarted.build_and_move(
+        &ActorRef::ignore(),
+        || false,
+        || false,
+        |q, e| q.enqueue_classified(e),
+        refuse,
+        |thrown| resume_unwind(thrown),
+      );
+      (moved.broken_by.is_some(), refused)
     })
   };
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered put");
@@ -409,7 +406,7 @@ fn a_non_blocking_move_that_breaks_off_settles_queue_and_clears_moving() {
 
   release_tx.send(()).unwrap();
   let (unwound, refused) = mover.join().unwrap();
-  assert!(unwound, "a report that unwinds must propagate");
+  assert!(unwound, "the panic of a report comes back to the caller");
   assert!(unstarted.is_settled(), "a non-blocking move that breaks off must still settle");
   assert!(!unstarted.moving.load(Ordering::Acquire), "non-blocking unwind must clear moving flag");
   assert_eq!(refused, Vec::<u32>::new(), "nobody gets what lies behind the report");
@@ -434,17 +431,15 @@ fn a_move_that_breaks_off_while_closed_marks_closed_without_settling() {
     assert!(queue.enqueue(envelope(1)).is_ok());
     assert!(queue.enqueue(envelope(2)).is_ok());
 
-    let unwound = catch_unwind(AssertUnwindSafe(|| {
-      queue.build_and_move(
-        &ActorRef::ignore(),
-        || mailbox_closed.load(Ordering::SeqCst),
-        || false,
-        |q, e| q.enqueue_classified(e),
-        |_| {},
-        |thrown| resume_unwind(thrown),
-      );
-    }));
-    assert!(unwound.is_err());
+    let moved = queue.build_and_move(
+      &ActorRef::ignore(),
+      || mailbox_closed.load(Ordering::SeqCst),
+      || false,
+      |q, e| q.enqueue_classified(e),
+      |_| {},
+      |thrown| resume_unwind(thrown),
+    );
+    assert!(moved.broken_by.is_some());
     assert!(!queue.is_settled(), "closed mailbox must not settle on unwind (blocking={blocking})");
     assert!(queue.is_closed_for_owner(), "closed mailbox must mark closed on unwind (blocking={blocking})");
     assert!(!queue.moving.load(Ordering::Acquire), "moving flag must clear on unwind (blocking={blocking})");
@@ -509,7 +504,7 @@ fn classify_panic_surfaces_payload_and_migrates_remaining_envelopes() {
     assert!(queue.enqueue(envelope(3)).is_ok());
 
     let mut classify_errors = Vec::new();
-    let factory_failure = queue.build_and_move(
+    let moved = queue.build_and_move(
       &ActorRef::ignore(),
       || false,
       || false,
@@ -520,7 +515,7 @@ fn classify_panic_surfaces_payload_and_migrates_remaining_envelopes() {
         classify_errors.push(message.unwrap_or_default());
       },
     );
-    assert!(factory_failure.is_none(), "classify panic is not a factory failure (blocking={blocking})");
+    assert!(moved.creation_failure.is_none(), "classify panic is not a factory failure (blocking={blocking})");
     assert!(queue.is_settled(), "queue must settle after classify panic (blocking={blocking})");
     assert_eq!(classify_errors, ["classify boom for 2"], "classify panic must be surfaced (blocking={blocking})");
     assert_eq!(
@@ -543,7 +538,7 @@ fn failed(text: &str) -> Reported {
 }
 
 /// Moves 1 to 4 to a queue whose `classify` panics for 2, with `put`, and
-/// returns what was reported and the text of the panic that came out. The report
+/// returns what was reported and the text of the panic that came back. The report
 /// `panics_at` panics after it was noted.
 fn reports_of_move(
   blocking: bool,
@@ -564,19 +559,17 @@ fn reports_of_move(
     reports.borrow_mut().push(reported.clone());
     assert!(panics_at.as_ref() != Some(&reported), "report boom");
   };
-  let moved = catch_unwind(AssertUnwindSafe(|| {
-    queue.build_and_move(
-      &ActorRef::ignore(),
-      || false,
-      || false,
-      put,
-      |refused| note(Reported::Refused(number(&refused.into_one()))),
-      |payload| note(Reported::Failed(describe_panic_payload(payload.as_ref()).1.unwrap_or_default())),
-    )
-  }));
+  let moved = queue.build_and_move(
+    &ActorRef::ignore(),
+    || false,
+    || false,
+    put,
+    |refused| note(Reported::Refused(number(&refused.into_one()))),
+    |payload| note(Reported::Failed(describe_panic_payload(payload.as_ref()).1.unwrap_or_default())),
+  );
   assert!(queue.is_settled(), "the real queue takes over (blocking={blocking})");
   assert_nothing_kept(&queue, "after the move");
-  let thrown = moved.err().and_then(|payload| describe_panic_payload(payload.as_ref()).1);
+  let thrown = moved.broken_by.as_ref().and_then(|payload| describe_panic_payload(payload.as_ref()).1);
   (reports.into_inner(), thrown)
 }
 
@@ -642,6 +635,31 @@ fn a_report_that_panics_ends_the_move() {
     let (reports, thrown) = reports_of_move(blocking, refusing(true), Some(at.clone()));
     assert_eq!(thrown.as_deref(), Some("report boom"), "blocking={blocking}");
     assert_eq!(reports, [Reported::Refused(1), failed("classify boom for 2"), at], "blocking={blocking}");
+  }
+}
+
+/// The cell has its failed `Create` before `replaceWith` sends anything
+/// (`RepointableActorRef.scala:115-131`), so a report that panics then is a failure of its
+/// own beside the one of the queue factory.
+#[test]
+fn a_report_that_panics_does_not_take_the_place_of_the_failed_creation() {
+  for blocking in [true, false] {
+    let mut queue = UnstartedQueue::new(Box::new(|| resume_unwind(Box::new("no queue"))), &SpinLockFactory);
+    if !blocking {
+      queue = queue.without_blocking_host();
+    }
+    assert!(queue.enqueue(envelope(1)).is_ok());
+    let moved = queue.build_and_move(
+      &ActorRef::ignore(),
+      || true,
+      || false,
+      |_, _| panic!("a closed mailbox takes nothing"),
+      |_| resume_unwind(Box::new("the dead letters panic")),
+      |_| resume_unwind(Box::new("the report panics")),
+    );
+    let texts = [moved.creation_failure, moved.broken_by]
+      .map(|payload| payload.as_ref().and_then(|payload| describe_panic_payload(payload.as_ref()).1));
+    assert_eq!(texts, [Some("no queue".into()), Some("the report panics".into())], "blocking={blocking}");
   }
 }
 
@@ -801,17 +819,15 @@ fn a_look_after_the_takeover_takes_no_lock_of_the_start() {
       real.enqueue_classified(kept)
     };
     let mut refused = Vec::new();
-    let moved = catch_unwind(AssertUnwindSafe(|| {
-      drop(queue.build_and_move(
-        &ActorRef::ignore(),
-        || false,
-        || false,
-        put,
-        |kept| refused.push(number(&kept.into_one())),
-        |thrown| resume_unwind(thrown),
-      ));
-    }));
-    let thrown = moved.expect_err("the unwind of the report goes on");
+    let moved = queue.build_and_move(
+      &ActorRef::ignore(),
+      || false,
+      || false,
+      put,
+      |kept| refused.push(number(&kept.into_one())),
+      |thrown| resume_unwind(thrown),
+    );
+    let thrown = moved.broken_by.into_inner().expect("the panic of the report comes back");
     assert_eq!(thrown.downcast_ref::<&str>(), Some(&"put throws for 2"), "{name}");
     assert_eq!(refused, Vec::<u32>::new(), "{name}: nobody gets what the move left behind");
     assert_nothing_kept(&queue, name);
@@ -842,7 +858,10 @@ fn a_send_from_the_move_is_kept_on_a_host_that_answers_usize_max() {
       }
       queue.enqueue_classified(moved)
     };
-    assert!(unstarted.build_and_move(&ActorRef::ignore(), || false, || false, put, |_| {}, |_| {}).is_none());
+    assert!(unstarted
+      .build_and_move(&ActorRef::ignore(), || false, || false, put, |_| {}, |_| {})
+      .creation_failure
+      .is_none());
     assert_eq!(real.drain().iter().map(number).collect::<Vec<_>>(), [1, 2]);
   });
 }

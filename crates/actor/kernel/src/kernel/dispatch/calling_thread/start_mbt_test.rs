@@ -186,7 +186,7 @@ impl Replay {
       handled.starter.set(thread::current().id()).expect("one thread starts the actor");
       let failed =
         mailbox.build_unstarted_queue(&ActorRef::ignore(), |_| panic!("the queue takes every message"), |_| {});
-      assert!(failed.is_none(), "the queue is built");
+      assert!(failed.creation_failure.is_none(), "the queue is built");
       assert!(mailbox.point(), "the actor has not started before");
     });
     assert!(self.starter.ends_within(LIMIT), "the starter puts `Create` on the list");
