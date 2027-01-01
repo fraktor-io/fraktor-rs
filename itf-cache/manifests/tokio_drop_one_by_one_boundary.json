@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "tokio_drop_one_by_one_boundary/mutantStepAllInOneGo": {
+      "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/tokio_drop_one_by_one_boundary/mutantStepAllInOneGo.itf.json",
+      "kind": "run",
+      "main": "tokio_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "mutantStepAllInOneGo",
+      "seed": "0x4089",
+      "max_samples": 30,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "77a073fa76bc2652c7a96a67b0f715a5dd012e715f039b521d020e4020767ecf",
+      "itf_json_hash": "c85b1d153158292d064e55b9c66a2806db7f050cacd80225318d72865ed9564d"
+    },
+    "tokio_drop_one_by_one_boundary/mutantStepHidesOwnPanic": {
+      "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/tokio_drop_one_by_one_boundary/mutantStepHidesOwnPanic.itf.json",
+      "kind": "run",
+      "main": "tokio_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "mutantStepHidesOwnPanic",
+      "seed": "0x4089",
+      "max_samples": 30,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "77a073fa76bc2652c7a96a67b0f715a5dd012e715f039b521d020e4020767ecf",
+      "itf_json_hash": "0533fefcac8400de48b089f45d5fda2fb92304aae39480ae164eb27e780eb018"
+    },
+    "tokio_drop_one_by_one_boundary/mutantStepPayloadEscapes": {
+      "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/tokio_drop_one_by_one_boundary/mutantStepPayloadEscapes.itf.json",
+      "kind": "run",
+      "main": "tokio_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "mutantStepPayloadEscapes",
+      "seed": "0x4089",
+      "max_samples": 30,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "77a073fa76bc2652c7a96a67b0f715a5dd012e715f039b521d020e4020767ecf",
+      "itf_json_hash": "781d07082788b273b2e55c87a52bc92a0294d5b11ef9a8f7c41f7a6c53493d02"
+    },
+    "tokio_drop_one_by_one_boundary/mutantStepStopsAtFirst": {
+      "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/tokio_drop_one_by_one_boundary/mutantStepStopsAtFirst.itf.json",
+      "kind": "run",
+      "main": "tokio_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "mutantStepStopsAtFirst",
+      "seed": "0x4089",
+      "max_samples": 30,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "77a073fa76bc2652c7a96a67b0f715a5dd012e715f039b521d020e4020767ecf",
+      "itf_json_hash": "dcfccd1992b9d17b78a5146d428365474f78c0e141d02f23865c8d7092726c44"
+    },
+    "tokio_drop_one_by_one_boundary/walk": {
+      "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/tokio_drop_one_by_one_boundary/walk.itf.json",
+      "kind": "run",
+      "main": "tokio_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "walk",
+      "seed": "0x4089",
+      "max_samples": 100,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "77a073fa76bc2652c7a96a67b0f715a5dd012e715f039b521d020e4020767ecf",
+      "itf_json_hash": "308ffe33d0fec52020d8675d0c42644ae257aa954fd14dc53b1bfe259643f722"
+    },
+    "tokio_drop_one_by_one_boundary/walkToEnd": {
+      "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/tokio_drop_one_by_one_boundary/walkToEnd.itf.json",
+      "kind": "run",
+      "main": "tokio_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "walkToEnd",
+      "seed": "0x4089",
+      "max_samples": 200,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "77a073fa76bc2652c7a96a67b0f715a5dd012e715f039b521d020e4020767ecf",
+      "itf_json_hash": "a2efe2e305d653bf8e4cb1e26acb1798a13cd78796026383df8dea1ebaaa3d86"
+    }
+  }
+}

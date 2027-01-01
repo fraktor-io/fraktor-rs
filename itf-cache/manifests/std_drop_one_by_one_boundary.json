@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "std_drop_one_by_one_boundary/mutantStepAllInOneGo": {
+      "spec": "crates/actor/adaptor-std/specs/boundary/std_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/std_drop_one_by_one_boundary/mutantStepAllInOneGo.itf.json",
+      "kind": "run",
+      "main": "std_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "mutantStepAllInOneGo",
+      "seed": "0x4089",
+      "max_samples": 30,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "fcef03e01a246ed61600835864a300811641b891b0d0121c6f5581d5beafdb18",
+      "itf_json_hash": "172dcf5222c8934ced964281d9601b4ed100b1de088cca3f0aae0b94f3be6684"
+    },
+    "std_drop_one_by_one_boundary/mutantStepHandsOverNothing": {
+      "spec": "crates/actor/adaptor-std/specs/boundary/std_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/std_drop_one_by_one_boundary/mutantStepHandsOverNothing.itf.json",
+      "kind": "run",
+      "main": "std_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "mutantStepHandsOverNothing",
+      "seed": "0x4089",
+      "max_samples": 30,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "fcef03e01a246ed61600835864a300811641b891b0d0121c6f5581d5beafdb18",
+      "itf_json_hash": "34eef30460e214df7f7a783052ad839161422c842d03948d70baf44d3d8391bc"
+    },
+    "std_drop_one_by_one_boundary/mutantStepHidesOwnPanic": {
+      "spec": "crates/actor/adaptor-std/specs/boundary/std_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/std_drop_one_by_one_boundary/mutantStepHidesOwnPanic.itf.json",
+      "kind": "run",
+      "main": "std_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "mutantStepHidesOwnPanic",
+      "seed": "0x4089",
+      "max_samples": 30,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "fcef03e01a246ed61600835864a300811641b891b0d0121c6f5581d5beafdb18",
+      "itf_json_hash": "5500cb5574d6b4409fce9d5dcfe874600ecd58f087adf7273141645514e82c5a"
+    },
+    "std_drop_one_by_one_boundary/mutantStepPayloadEscapes": {
+      "spec": "crates/actor/adaptor-std/specs/boundary/std_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/std_drop_one_by_one_boundary/mutantStepPayloadEscapes.itf.json",
+      "kind": "run",
+      "main": "std_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "mutantStepPayloadEscapes",
+      "seed": "0x4089",
+      "max_samples": 30,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "fcef03e01a246ed61600835864a300811641b891b0d0121c6f5581d5beafdb18",
+      "itf_json_hash": "fd0593d9f6afc11bd0ce7e2083ae110d7fa57bf703148f0237aed2503ba9952c"
+    },
+    "std_drop_one_by_one_boundary/mutantStepStopsAtFirst": {
+      "spec": "crates/actor/adaptor-std/specs/boundary/std_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/std_drop_one_by_one_boundary/mutantStepStopsAtFirst.itf.json",
+      "kind": "run",
+      "main": "std_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "mutantStepStopsAtFirst",
+      "seed": "0x4089",
+      "max_samples": 30,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "fcef03e01a246ed61600835864a300811641b891b0d0121c6f5581d5beafdb18",
+      "itf_json_hash": "0eef3a174194c422fc236e7fe2e64b5122353c945215e42098d414b5da36de88"
+    },
+    "std_drop_one_by_one_boundary/walk": {
+      "spec": "crates/actor/adaptor-std/specs/boundary/std_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/std_drop_one_by_one_boundary/walk.itf.json",
+      "kind": "run",
+      "main": "std_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "walk",
+      "seed": "0x4089",
+      "max_samples": 100,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "fcef03e01a246ed61600835864a300811641b891b0d0121c6f5581d5beafdb18",
+      "itf_json_hash": "19f645abbba5514c74729e431940225aaf1ae0280a758f45f8cea840bbaee7ca"
+    },
+    "std_drop_one_by_one_boundary/walkToEnd": {
+      "spec": "crates/actor/adaptor-std/specs/boundary/std_drop_one_by_one_boundary.qnt",
+      "trace": "itf-cache/traces/std_drop_one_by_one_boundary/walkToEnd.itf.json",
+      "kind": "run",
+      "main": "std_drop_one_by_one_boundary",
+      "init": "init",
+      "step": "walkToEnd",
+      "seed": "0x4089",
+      "max_samples": 200,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "fcef03e01a246ed61600835864a300811641b891b0d0121c6f5581d5beafdb18",
+      "itf_json_hash": "06eb19651817ec728937efb5bcef5c9911752add17e9796b37ed2dcaa8012ac1"
+    }
+  }
+}
