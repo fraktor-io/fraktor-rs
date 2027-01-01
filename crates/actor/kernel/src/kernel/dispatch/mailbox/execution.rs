@@ -26,10 +26,11 @@ use super::{
   own_queue::{MailboxQueue, Seat},
   CellSlot, CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard,
 };
-use crate::kernel::dispatch::{message_queue::MessageQueue, Throughput};
+use crate::kernel::dispatch::{message_queue::MessageQueue, SystemMessage, Throughput};
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_host;
 use crate::kernel::message::Envelope;
+use crate::kernel::sync::atomic_list::EarliestFirst;
 
 #[cfg(test)]
 #[path = "execution_test.rs"]
@@ -84,9 +85,9 @@ impl<C: MailboxCell> Mailbox<C> {
     let system = self.system.close();
     let lent = self.lent.close();
     let messages = DropOneByOne(if self.has_team() {
-      // A member that stops in its first run leaves what it keeps to its start, which moves
-      // it to the rest of the team (`RepointableActorRef.scala:242-243`).
-      let is_left_to_start = cell.is_none() && !self.is_started();
+      // A member that stops in a run before the end of its start leaves what it keeps to that,
+      // which sends it on to the rest of the team (`RepointableActorRef.scala:242-243`).
+      let is_left_to_start = cell.is_none() && !self.is_settled();
       let kept = self.unstarted.as_ref().filter(|_| !is_left_to_start);
       kept.map_or_else(Vec::new, |unstarted| unstarted.drain())
     } else {
@@ -141,12 +142,15 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Pekko (`Mailbox.scala:305-318`), while any newer messages that arrived on
   /// the list stay for the next run.
   ///
+  /// What has come before the end of the start is not for this run
+  /// ([`take_system_messages`](Self::take_system_messages)).
+  ///
   /// The mailbox has the consumer of its own queue meanwhile. So when one of the messages
   /// stops the actor, the close drains the buffer too, in the order of the queue, as
   /// `cleanUp` does inside the actor's own run (`FaultHandling.scala:250-265`,
   /// `AbstractDispatcher.scala:279-284`).
   pub(crate) fn process_all_system_messages(&self, seat: &mut Seat<C>, env: &mut C::Env<'_>) {
-    let mut batch = self.system.take().reversed();
+    let mut batch = self.take_system_messages();
     if batch.is_empty() {
       return;
     }
@@ -156,12 +160,38 @@ impl<C: MailboxCell> Mailbox<C> {
       let Some(message) = batch.next() else { break };
       cell.system_invoke(env, self, message);
       if batch.is_empty() && !self.status.is_closed() {
-        batch = self.system.take().reversed();
+        batch = self.take_system_messages();
       }
     }
     for message in batch {
       cell.route_closed_system_message(env, self, message);
     }
+  }
+
+  /// Takes the system messages that wait for a run. Until the actor counts as started that is
+  /// `Create` alone. The others are in the `UnstartedCell` in Pekko, and the start hands each of
+  /// them on with a run of its own (`RepointableActorRef.scala:129-131`, `:227-240`, #4033).
+  ///
+  /// A start that begins to do so meanwhile finds this run under way. The end of the run then
+  /// finds the actor started, and the messages on the list.
+  fn take_system_messages(&self) -> EarliestFirst<SystemMessage> {
+    let mut waiting = self.system.take().reversed();
+    if waiting.is_empty() || self.is_started() {
+      return waiting;
+    }
+    let create = match waiting.next() {
+      | Some(create @ SystemMessage::Create { .. }) => EarliestFirst::one(create),
+      | Some(other) => {
+        waiting = waiting.reverse_prepend(EarliestFirst::one(other).reversed());
+        EarliestFirst::default()
+      },
+      | None => EarliestFirst::default(),
+    };
+    if waiting.is_empty() {
+      return create;
+    }
+    // A mailbox that has closed meanwhile takes none back, and the caller routes them all.
+    self.system.put_back(waiting).err().unwrap_or_default().reverse_prepend(create.reversed())
   }
 
   /// Hands normal messages to the actor, up to the throughput (or `budget`

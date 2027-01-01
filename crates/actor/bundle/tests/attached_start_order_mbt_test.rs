@@ -14,18 +14,20 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `../kernel/specs/interface/attached_start_order_contract.qnt` on a pool and on a group of a
-//! real actor system (#3969, #4034).
+//! Replays `../kernel/specs/interface/attached_start_order_contract.qnt` on a pool, a group and single
+//! actors of a real actor system (#3969, #4033, #4034, #4035). The router of the model is a pool in one
+//! replay and a group in another.
 //!
 //! The default dispatcher runs each task on the thread that hands it over. The thread of the guardian
 //! stops behind each task until the next step, so the start stands still in every state of the model.
-//! The actor in front of the router holds the guardian until the model turns to the router.
+//! The actor in front of the target holds the guardian until the model turns to the target.
 //!
-//! The first run of a start is the one of the first routee of a pool. A group starts no routee, so the
-//! guardian stops as it gives the dispatcher of the head the first run of the head. That run begins
-//! behind the step `endFirstRun`.
+//! The first run of a start is the one of an actor alone, or of the first routee of a pool. A group starts
+//! no routee, so the guardian stops as it gives the dispatcher of the head the first run of the head. That
+//! run begins behind the step `endFirstRun`.
 //!
-//! A system message is the `Watch` of a new watcher. The head of the router reports that it has handled it.
+//! A system message is the `Watch` of a new watcher. The head of the router, or the actor alone, reports that
+//! it has handled it. An actor alone does so in a task of the default dispatcher, which does not count.
 
 mod support {
   mod replay_trail;
@@ -54,6 +56,9 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::{
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings};
 use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
+  DispatchSettings, MailboxDefinition, MailboxKind, PushTimeout,
+};
 use fraktor_actor_kernel::kernel::actor::logging::{Debug as DebugEvent, LogEvent, LogLevel, Warning};
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
@@ -76,29 +81,53 @@ use support::{differences_after, Compared, Differences, Fields, Trail};
 
 /// Longer than any step takes.
 const LIMIT: Duration = Duration::from_secs(10);
-/// The name of the router, and how the names of its watchers begin.
-const ROUTER: &str = "router";
+/// The name of the router or the actor alone, and how the names of its watchers begin.
+const TARGET: &str = "target";
+const WATCHER: &str = "watcher";
 /// The name of the routee of a group.
 const ROUTEE: &str = "routee";
 /// The dispatcher of the head of a group.
 const HEAD_DISPATCHER: &str = "head-dispatcher";
-const WATCHER: &str = "watcher";
+/// A mailbox with room for one message, in which nobody waits for more.
+const ROOM_FOR_ONE: &str = "room-for-one";
 /// How long a sender has to return before it counts as one that waits.
 const WAITS_BEHIND: Duration = Duration::from_millis(20);
 
-/// The router that gets the messages.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum RouterKind {
-  /// Its start makes its routee, whose first run is the one of the model.
+/// Whom the senders of the model send to.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "tag")]
+enum ModelTarget {
+  Router,
+  Alone,
+  AloneWithRoomForOne,
+}
+
+impl ModelTarget {
+  /// Returns what stands for this target in a replay whose router is `router`.
+  fn with_router(self, router: Target) -> Target {
+    match self {
+      | Self::Router => router,
+      | Self::Alone => Target::Alone,
+      | Self::AloneWithRoomForOne => Target::AloneWithRoomForOne,
+    }
+  }
+}
+
+/// Whom the senders send to.
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+enum Target {
+  /// A router. Its start makes its routee, whose first run is the one of the model.
   #[default]
   Pool,
-  /// Its routee runs already. The first run of its head is the one of the model.
+  /// A router. Its routee runs already. The first run of its head is the one of the model.
   Group,
+  Alone,
+  AloneWithRoomForOne,
 }
 
 #[derive(Default)]
 struct Progress {
-  /// The thread that starts the router. Tasks of other threads than this one and `senders` belong to other actors.
+  /// The thread that starts the target. Tasks of other threads than this one and `senders` belong to other actors.
   guardian: Option<ThreadId>,
   senders: HashSet<ThreadId>,
   /// Whether the next task is for the `Watch` that the head of a pool sends its first actor
@@ -107,14 +136,15 @@ struct Progress {
   /// Whether the next task of the guardian is the one of the actor that has held it.
   hold_is_next: bool,
   may_begin: bool,
-  /// The start of the router is at its first run.
+  /// The start of the target is at its first run.
   has_begun: bool,
   may_create: bool,
-  handled: usize,
+  /// The thread of each message that the actor has handled.
+  handled_on: Vec<ThreadId>,
   by_guardian: usize,
   by_sender: usize,
-  /// How many watchers the head of the router has reported.
-  system: usize,
+  /// The thread of each watcher that the head of the router, or the actor alone, has reported.
+  system_on: Vec<ThreadId>,
   dead: usize,
   /// How many warnings about a dropped message have come, each no later than its dead letter.
   warned: usize,
@@ -132,7 +162,27 @@ struct Shared {
   changed: Condvar,
 }
 
+/// What the actor alone has handled, messages and system messages, on the thread that asks.
+#[derive(Clone, Copy, PartialEq)]
+struct Handled(usize, usize);
+
+impl Handled {
+  /// Returns whether system messages have come since `before`, and nothing else. A task that
+  /// handles nothing at all is one too many, and counts.
+  fn is_only_system_messages_behind(self, before: Self) -> bool {
+    self.0 == before.0 && self.1 > before.1
+  }
+}
+
 impl Shared {
+  /// Returns what `thread` has handled, or `None` while its next task is the one that creates
+  /// the actor.
+  fn handled_by(&self, thread: ThreadId) -> Option<Handled> {
+    let progress = self.progress.lock().unwrap();
+    let count = |by: &[ThreadId]| by.iter().filter(|by| **by == thread).count();
+    (progress.stops > 0).then(|| Handled(count(&progress.handled_on), count(&progress.system_on)))
+  }
+
   fn change(&self, change: impl FnOnce(&mut Progress)) {
     change(&mut self.progress.lock().unwrap());
     self.changed.notify_all();
@@ -160,8 +210,12 @@ struct StopsTheGuardian(Arc<Shared>);
 
 impl TaskExecutor for StopsTheGuardian {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
-    task();
     let own = thread::current().id();
+    let before = self.0.handled_by(own);
+    task();
+    if before.zip(self.0.handled_by(own)).is_some_and(|(before, after)| after.is_only_system_messages_behind(before)) {
+      return Ok(());
+    }
     let is_guardian = {
       let mut progress = self.0.progress.lock().unwrap();
       let is_guardian = progress.guardian == Some(own);
@@ -227,19 +281,19 @@ enum Msg {
   System,
 }
 
-/// The routee. It sends itself a message by way of the router.
+/// The routee, which sends itself a message by way of the router, or the actor alone.
 struct Counter {
   shared: Arc<Shared>,
-  router: Arc<OnceLock<ActorRef>>,
+  target: Arc<OnceLock<ActorRef>>,
 }
 
 impl Actor for Counter {
   fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if matches!(message.downcast_ref::<Msg>(), Some(Msg::Echo)) {
-      let router = self.router.get().expect("a message comes by way of the router");
-      router.tell(Msg::Plain, router.no_sender());
+      let target = self.target.get().expect("a message comes by way of the target");
+      target.tell(Msg::Plain, target.no_sender());
     }
-    self.shared.change(|progress| progress.handled += 1);
+    self.shared.change(|progress| progress.handled_on.push(thread::current().id()));
     Ok(())
   }
 }
@@ -257,7 +311,7 @@ impl Actor for NextChild {
 struct Scene {
   system: ActorSystem,
   shared: Arc<Shared>,
-  router: ActorRef,
+  actor: ActorRef,
   /// Whether the limit of a sender runs out while the guardian hands on.
   is_short: bool,
   /// How many system messages have been sent.
@@ -266,12 +320,16 @@ struct Scene {
 }
 
 impl Scene {
-  fn start(kind: RouterKind, is_short: bool) -> Self {
+  fn start(target: Target, is_short: bool) -> Self {
     let shared = Arc::new(Shared::default());
     let context = Arc::new(StopsTheGuardian(Arc::clone(&shared)));
     let limit = if is_short { Duration::from_millis(1) } else { UnstartedPushTimeout::defaults().duration() };
     let heads = Arc::new(StopsAtTheHead(Arc::clone(&shared)));
+    let mut settings = DispatchSettings::new();
+    settings.define_mailbox(ROOM_FOR_ONE, MailboxDefinition::bounded(1, 1).with_push_timeout(PushTimeout::ZERO));
+    settings.set_mailbox_kind(ROOM_FOR_ONE, MailboxKind::Bounded);
     let setup = ActorSystemSetup::empty()
+      .with_setup(settings)
       .with_setup(UnstartedPushTimeout::new(TestTimeFactor::from_env().dilated(limit)))
       // The listener that logs dead letters would be a task on the thread of the sender.
       .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
@@ -284,50 +342,52 @@ impl Scene {
     let mut system = ActorSystem::with_setup("AttachedStartOrderMbt", Arc::new(ChannelBoundary::new()), setup);
     Self::listen(&mut system, &shared);
     let reference = Arc::new(OnceLock::new());
-    let router = Self::router(&mut system, kind, &shared, &reference);
-    let router = system.actor_of_named(router, ROUTER).expect("a free name");
-    reference.set(router.clone()).expect("one router");
+    let recipe = Self::recipe(&mut system, target, &shared, &reference);
+    let actor = system.actor_of_named(recipe, TARGET).expect("a free name");
+    reference.set(actor.clone()).expect("one target");
     let over = Arc::clone(&shared);
     let next = Props::new(move || {
       over.change(|progress| progress.start_is_over = true);
       NextChild
     });
     system.actor_of(next.with_dispatcher(INTERNAL_DISPATCHER_ID));
-    Self { system, shared, router, is_short, system_sent: 0, waiting: None }
+    Self { system, shared, actor, is_short, system_sent: 0, waiting: None }
   }
 
-  /// Returns the recipe of the router, whose guardian is held until the router may start. The
+  /// Returns the recipe of the target, whose guardian is held until the target may start. The
   /// routee of a group runs by then. The head has a dispatcher of its own, whose tasks do not count.
-  fn router(
+  fn recipe(
     system: &mut ActorSystem,
-    kind: RouterKind,
+    target: Target,
     shared: &Arc<Shared>,
-    router: &Arc<OnceLock<ActorRef>>,
+    reference: &Arc<OnceLock<ActorRef>>,
   ) -> Props {
-    let (created, router) = (Arc::clone(shared), Arc::clone(router));
+    let (created, reference) = (Arc::clone(shared), Arc::clone(reference));
     let counter = Props::new(move || {
-      if kind == RouterKind::Pool {
+      if target != Target::Group {
         created.hold_the_first_run();
       }
-      Counter { shared: Arc::clone(&created), router: Arc::clone(&router) }
+      Counter { shared: Arc::clone(&created), target: Arc::clone(&reference) }
     });
-    let recipe = match kind {
-      | RouterKind::Pool => {
+    let recipe = match target {
+      | Target::Pool => {
         let pool = RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(INTERNAL_DISPATCHER_ID);
         counter.with_router(pool)
       },
-      | RouterKind::Group => {
+      | Target::Group => {
         system.actor_of_named(counter, ROUTEE).expect("a free name");
         let group = GroupRouterConfig::new(GroupKind::RoundRobin, vec![format!("/user/{ROUTEE}")]);
         Props::empty().with_group_router(group.with_router_dispatcher(HEAD_DISPATCHER))
       },
+      | Target::Alone => counter,
+      | Target::AloneWithRoomForOne => counter.with_mailbox(ROOM_FOR_ONE),
     };
     let held = Arc::clone(shared);
     system.actor_of(Props::new(move || {
       held.change(|progress| {
         progress.guardian = Some(thread::current().id());
         progress.hold_is_next = true;
-        progress.watch_is_next = kind == RouterKind::Pool;
+        progress.watch_is_next = target == Target::Pool;
       });
       held.wait_until(|progress| progress.may_begin);
       NextChild
@@ -336,22 +396,22 @@ impl Scene {
     recipe
   }
 
-  /// Counts the watchers that the router reports, the dead letters, and the warnings ahead of these.
+  /// Counts the watchers that the target reports, the dead letters, and the warnings ahead of these.
   fn listen(system: &mut ActorSystem, shared: &Arc<Shared>) {
     let shared = Arc::clone(shared);
     let dropped = format!("dropping message of typeclass {} due to lock timeout", type_name::<Msg>());
     let listener = system.function_ref("listener", move |_sender, message| {
       let is_watched = message.downcast_ref::<DebugEvent>().is_some_and(|event| {
-        let of_the_router = event.log_source().ends_with(&format!("/{ROUTER}"));
-        of_the_router && event.message().is_some_and(|text| text.contains("now watched by") && text.contains(WATCHER))
+        let of_the_target = event.log_source().ends_with(&format!("/{TARGET}"));
+        of_the_target && event.message().is_some_and(|text| text.contains("now watched by") && text.contains(WATCHER))
       });
       let is_dead = message.downcast_ref::<DeadLetter>().is_some_and(|letter| letter.message().is::<Msg>());
       let is_warning = message.downcast_ref::<Warning>().is_some_and(|event| {
-        event.log_source().ends_with(&format!("/{ROUTER}")) && event.message() == Some(dropped.as_str())
+        event.log_source().ends_with(&format!("/{TARGET}")) && event.message() == Some(dropped.as_str())
       });
       if is_watched || is_dead || is_warning {
         shared.change(|progress| {
-          progress.system += usize::from(is_watched);
+          progress.system_on.extend(is_watched.then(|| thread::current().id()));
           progress.dead += usize::from(is_dead);
           progress.warned += usize::from(is_warning && progress.warned >= progress.dead);
         });
@@ -363,7 +423,7 @@ impl Scene {
   }
 
   fn send(&mut self, msg: Msg) {
-    let (shared, router) = (Arc::clone(&self.shared), self.router.clone());
+    let (shared, actor) = (Arc::clone(&self.shared), self.actor.clone());
     let watcher = matches!(msg, Msg::System).then(|| {
       self.system_sent += 1;
       self.system.function_ref(&format!("{WATCHER}-{}", self.system_sent), |_, _| {})
@@ -374,10 +434,10 @@ impl Scene {
       });
       match watcher {
         | Some(watcher) => {
-          let watch = SystemMessage::Watch { watchee: router.clone(), watcher };
-          assert!(matches!(router.send_system_message(watch), Ok(true)), "the router takes the system message");
+          let watch = SystemMessage::Watch { watchee: actor.clone(), watcher };
+          assert!(matches!(actor.send_system_message(watch), Ok(true)), "the target takes the system message");
         },
-        | None => router.tell(msg, router.no_sender()),
+        | None => actor.tell(msg, actor.no_sender()),
       }
     });
     let is_handing_on = {
@@ -391,12 +451,13 @@ impl Scene {
   }
 
   /// Waits until the head has handled each system message that its senders have brought it since
-  /// the guardian began to hand on. Its dispatcher has threads of its own.
+  /// the guardian began to hand on. Its dispatcher has threads of its own. An actor alone has
+  /// handled them by now.
   fn wait_for_the_head(&self) {
     let waiting = usize::from(matches!(self.waiting, Some((Msg::System, _))));
     self.shared.wait_for(|progress| {
       let has_the_head = progress.by_guardian > 0 || progress.start_is_over;
-      !has_the_head || progress.system + waiting >= self.system_sent
+      !has_the_head || progress.system_on.len() + waiting >= self.system_sent
     });
   }
 
@@ -438,11 +499,11 @@ impl Scene {
   fn seen(&self) -> Seen {
     let progress = self.shared.progress.lock().unwrap();
     Seen {
-      handled: progress.handled,
+      handled: progress.handled_on.len(),
       by_guardian: progress.by_guardian,
       by_sender: progress.by_sender,
       waits: self.waiting.is_some(),
-      system: progress.system,
+      system: progress.system_on.len(),
       dead: progress.dead,
       warned: progress.warned,
     }
@@ -490,10 +551,31 @@ impl Fields for Seen {
 
 #[derive(Default)]
 struct StartDriver {
-  kind: RouterKind,
+  /// What the router of the model is.
+  router: Target,
+  target: Target,
   scene: Option<Scene>,
   trail: Rc<RefCell<Trail>>,
-  actions: Rc<RefCell<BTreeSet<String>>>,
+  reached: Rc<RefCell<Reached>>,
+}
+
+/// What the walks of a replay have come by.
+#[derive(Default)]
+struct Reached {
+  actions: BTreeSet<String>,
+  targets: BTreeSet<Target>,
+  /// The targets whose walk took the action of a mutant while the system still followed it.
+  broken: BTreeSet<Target>,
+}
+
+impl Reached {
+  fn take_step(&mut self, action: &str, target: Target) {
+    self.actions.insert(action.to_string());
+    self.targets.insert(target);
+    if action.starts_with("mutant") {
+      self.broken.insert(target);
+    }
+  }
 }
 
 impl ReplayDriver for StartDriver {
@@ -509,12 +591,15 @@ impl ReplayDriver for StartDriver {
     if !self.trail.borrow_mut().begin(action) {
       return Ok(());
     }
-    self.actions.borrow_mut().insert(action.to_string());
     if action == "init" {
-      let pick = step.nondet_pick("isShort").ok_or_else(|| io::Error::other("a walk picks `isShort`"))?;
-      self.scene = Some(Scene::start(self.kind, bool::deserialize(pick.clone())?));
+      let pick =
+        |name: &str| step.nondet_pick(name).cloned().ok_or_else(|| io::Error::other(format!("a walk picks `{name}`")));
+      self.target = ModelTarget::deserialize(pick("target")?)?.with_router(self.router);
+      self.reached.borrow_mut().take_step(action, self.target);
+      self.scene = Some(Scene::start(self.target, bool::deserialize(pick("isShort")?)?));
       return Ok(());
     }
+    self.reached.borrow_mut().take_step(action, self.target);
     let scene = self.scene.as_mut().ok_or_else(|| io::Error::other("a walk starts with `init`"))?;
     let is_at_rest = match action {
       | "sendPlain" | "mutantSenderDoesNotWait" | "mutantLateSenderDispatches" | "mutantGivesUpInSilence" => {
@@ -531,7 +616,9 @@ impl ReplayDriver for StartDriver {
       },
       | "beginStart" => scene.begin_start(),
       | "endFirstRun" | "mutantFirstRunTakesKept" => scene.end_first_run(),
-      | "guardianGoesOn" | "mutantOneTaskForAll" | "mutantHeadRoutesKept" => scene.guardian_goes_on(),
+      | "guardianGoesOn" | "mutantOneTaskForAll" | "mutantHeadRoutesKept" | "mutantPutsAllAhead" => {
+        scene.guardian_goes_on()
+      },
       | "rest" => true,
       | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     };
@@ -565,18 +652,18 @@ impl State<StartDriver> for Compared<Seen> {
   }
 }
 
-/// Plays walks of `step` on a router of `kind`. Returns the actions they took and where they left the model.
-fn replay(kind: RouterKind, step: &str, mode: ReplayMode) -> (BTreeSet<String>, Differences) {
-  let driver = StartDriver { kind, ..StartDriver::default() };
-  let (trail, actions) = (Rc::clone(&driver.trail), Rc::clone(&driver.actions));
+/// Plays walks of `step`, whose router is `router`. Returns what they have come by and where they left the model.
+fn replay(router: Target, step: &str, mode: ReplayMode) -> (Reached, Differences) {
+  let driver = StartDriver { router, ..StartDriver::default() };
+  let (trail, reached) = (Rc::clone(&driver.trail), Rc::clone(&driver.reached));
   let config = Config {
-    test_name: format!("attached_start_order {kind:?} {step}"),
+    test_name: format!("attached_start_order {router:?} {step}"),
     gen_config: RunConfig {
       spec: "../kernel/specs/interface/attached_start_order_contract.qnt".to_string(),
       main: None,
       init: None,
       step: Some(step.to_string()),
-      max_samples: Some(50),
+      max_samples: Some(100),
       max_steps: Some(12),
       seed: "0x3969".to_string(),
     },
@@ -588,78 +675,81 @@ fn replay(kind: RouterKind, step: &str, mode: ReplayMode) -> (BTreeSet<String>, 
     },
     | ReplayMode::Live => run_test(driver, config),
   };
-  played.unwrap_or_else(|error| panic!("`{step}` stopped the replay of a {kind:?}: {error:#}"));
+  played.unwrap_or_else(|error| panic!("`{step}` stopped the replay with a {router:?}: {error:#}"));
   let (_, differences) = trail.borrow().outcome();
-  (actions.take(), differences)
+  (reached.take(), differences)
 }
 
 fn mode_of_the_run() -> ReplayMode {
   ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE")
 }
 
-fn assert_matches_the_model(kind: RouterKind, mode: ReplayMode) {
-  let (actions, differences) = replay(kind, "step", mode);
-  assert_eq!(differences, Differences::new(), "the {kind:?} leaves the model");
+fn assert_matches_the_model(router: Target, mode: ReplayMode) {
+  let (reached, differences) = replay(router, "step", mode);
+  assert_eq!(differences, Differences::new(), "the system leaves the model");
   let every_action =
     ["init", "sendPlain", "sendEcho", "sendSystem", "beginStart", "endFirstRun", "guardianGoesOn", "rest"];
-  assert_eq!(actions, every_action.map(String::from).into());
+  assert_eq!(reached.actions, every_action.map(String::from).into());
+  assert_eq!(reached.targets, [router, Target::Alone, Target::AloneWithRoomForOne].into());
 }
 
-fn assert_rejects_each_mutant(kind: RouterKind, mode: ReplayMode) {
-  let (_, differences) = replay(kind, "mutantHeadRoutesKeptStep", mode);
-  assert_eq!(differences, differences_after("mutantHeadRoutesKept", &[("byGuardian", "0", "1")]));
+/// Each target of `broken` rejects `mutant` by the fields of `found`, and no walk leaves the model elsewhere.
+fn assert_rejects(
+  (router, mode): (Target, ReplayMode),
+  mutant: &str,
+  broken: &[Target],
+  found: &[(&'static str, &str, &str)],
+) {
+  let (reached, differences) = replay(router, &format!("{mutant}Step"), mode);
+  assert_eq!(differences, differences_after(mutant, found));
+  assert_eq!(reached.broken, broken.iter().copied().collect(), "the targets that `{mutant}` was played on");
+}
 
-  let (_, differences) = replay(kind, "mutantFirstRunTakesKeptStep", mode);
-  assert_eq!(differences, differences_after("mutantFirstRunTakesKept", &[("handled", "1", "0")]));
-
-  let (_, differences) = replay(kind, "mutantSenderDoesNotWaitStep", mode);
-  assert_eq!(differences, differences_after("mutantSenderDoesNotWait", &[("waits", "false", "true")]));
-
-  let (_, differences) = replay(kind, "mutantLateSenderDispatchesStep", mode);
+fn assert_rejects_each_mutant(router: Target, mode: ReplayMode) {
+  let run = (router, mode);
+  let every_target = [router, Target::Alone, Target::AloneWithRoomForOne];
+  assert_rejects(run, "mutantHeadRoutesKept", &[router], &[("byGuardian", "0", "1")]);
+  assert_rejects(run, "mutantFirstRunTakesKept", &every_target, &[("handled", "1", "0")]);
+  assert_rejects(run, "mutantSenderDoesNotWait", &every_target, &[("waits", "false", "true")]);
   let sent_late = [("bySender", "1", "0"), ("dead", "0", "1"), ("handled", "2", "1"), ("warned", "0", "1")];
-  assert_eq!(differences, differences_after("mutantLateSenderDispatches", &sent_late));
-
-  let (_, differences) = replay(kind, "mutantGivesUpInSilenceStep", mode);
-  assert_eq!(differences, differences_after("mutantGivesUpInSilence", &[("warned", "0", "1")]));
-
-  let (_, differences) = replay(kind, "mutantSystemMessageDoesNotWaitStep", mode);
+  assert_rejects(run, "mutantLateSenderDispatches", &every_target, &sent_late);
+  assert_rejects(run, "mutantGivesUpInSilence", &every_target, &[("warned", "0", "1")]);
   let handled_early = [("system", "1", "0"), ("waits", "false", "true")];
-  assert_eq!(differences, differences_after("mutantSystemMessageDoesNotWait", &handled_early));
-
-  let (_, differences) = replay(kind, "mutantOneTaskForAllStep", mode);
-  assert_eq!(differences, differences_after("mutantOneTaskForAll", &[("handled", "2", "1")]));
+  assert_rejects(run, "mutantSystemMessageDoesNotWait", &every_target, &handled_early);
+  assert_rejects(run, "mutantOneTaskForAll", &every_target, &[("handled", "2", "1")]);
+  assert_rejects(run, "mutantPutsAllAhead", &[Target::AloneWithRoomForOne], &[("dead", "1", "0")]);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn a_late_sender_hands_its_message_over_mbt() {
-  assert_matches_the_model(RouterKind::Pool, mode_of_the_run());
-  assert_matches_the_model(RouterKind::Group, mode_of_the_run());
+  assert_matches_the_model(Target::Pool, mode_of_the_run());
+  assert_matches_the_model(Target::Group, mode_of_the_run());
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn a_start_rejects_each_mutant() {
-  assert_rejects_each_mutant(RouterKind::Pool, mode_of_the_run());
-  assert_rejects_each_mutant(RouterKind::Group, mode_of_the_run());
+  assert_rejects_each_mutant(Target::Pool, mode_of_the_run());
+  assert_rejects_each_mutant(Target::Group, mode_of_the_run());
 }
 
 #[test]
 fn a_pool_matches_the_cached_walks() {
-  assert_matches_the_model(RouterKind::Pool, ReplayMode::Cache);
+  assert_matches_the_model(Target::Pool, ReplayMode::Cache);
 }
 
 #[test]
 fn a_group_matches_the_cached_walks() {
-  assert_matches_the_model(RouterKind::Group, ReplayMode::Cache);
+  assert_matches_the_model(Target::Group, ReplayMode::Cache);
 }
 
 #[test]
 fn a_pool_rejects_each_cached_mutant() {
-  assert_rejects_each_mutant(RouterKind::Pool, ReplayMode::Cache);
+  assert_rejects_each_mutant(Target::Pool, ReplayMode::Cache);
 }
 
 #[test]
 fn a_group_rejects_each_cached_mutant() {
-  assert_rejects_each_mutant(RouterKind::Group, ReplayMode::Cache);
+  assert_rejects_each_mutant(Target::Group, ReplayMode::Cache);
 }

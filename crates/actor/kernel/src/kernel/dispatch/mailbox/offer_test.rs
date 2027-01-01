@@ -144,7 +144,7 @@ fn an_attached_actor_takes_a_plain_push_once_its_own_queue_has_taken_over() {
   let build = || Arc::new(UnboundedQueue::new(&SpinLockFactory)) as Arc<dyn MessageQueue>;
   let unstarted = Arc::new(UnstartedQueue::new(Box::new(build), &SpinLockFactory));
   let (mailbox, _) = mailbox_on(Arc::new(Arc::clone(&unstarted)));
-  let mailbox = mailbox.with_plain_queue(true).with_unstarted_queue(unstarted);
+  let mailbox = Arc::new(mailbox.with_plain_queue(true).with_unstarted_queue(unstarted));
 
   assert_eq!(push(&mailbox, 1), Err(1), "nobody has built the queue yet");
   let nothing_kept = |_| panic!("nothing was kept");

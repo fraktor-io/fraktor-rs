@@ -562,10 +562,10 @@ impl<C: MailboxCell> Mailbox<C> {
       }
       // Another thread may take the system message this call came for. What
       // waits in this thread's own queue, such as the messages it took over in
-      // `build_unstarted_queue`, `point` or `resume`, is still for this thread
+      // `hand_on_kept`, `point` or `resume`, is still for this thread
       // to handle: `runQueue` takes both once it has the lock
       // (`CallingThreadDispatcher.scala:279-306`, `:331-332`).
-      let own_work = !mailbox.is_suspended() && mailbox.queue.has_own_messages();
+      let own_work = !mailbox.is_suspended() && mailbox.has_own_messages_to_take();
       let has_work = own_work || (is_system && mailbox.has_system_messages());
       if mailbox.ctd_lock.decision(context, has_work) == CallingThreadLockDecision::Done {
         return None;
@@ -641,7 +641,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// between what it wrote and this read already.
   ///
   /// An actor that has not started gets no run here: the call is left to the start,
-  /// which makes it up ([`point_and_enqueue_create`](Self::point_and_enqueue_create)).
+  /// which makes it up ([`start`](Self::start)).
   pub(crate) fn try_schedule_after_fence(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
     if mailbox.leaves_run_to_start() {
       return None;
@@ -666,7 +666,7 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Reserves the mailbox again for the run that is about to end. That may be the first
-  /// run, which can end before [`point_and_enqueue_create`](Self::point_and_enqueue_create)
+  /// run, which can end before [`start`](Self::start)
   /// has returned to the parent. What waits then is left to the start, which hands it on:
   /// in Pekko it is still in the `UnstartedCell`, and the mailbox is empty. Only the queue of
   /// a balancing team may hold something already, from the rest of the team.
@@ -696,15 +696,29 @@ impl<C: MailboxCell> Mailbox<C> {
   fn has_run_to_make(&self) -> bool {
     let has_normal = || {
       if self.runs_on_calling_thread() && self.ctd_lock.is_held_by(self.queue.calling_context_key()) {
-        self.queue.has_own_messages()
-      } else if let Some(team) = &self.team {
-        // A member that has not started keeps messages that no run takes yet.
-        team.queue().has_messages()
+        self.has_own_messages_to_take()
       } else {
-        self.queue.has_messages()
+        self.has_messages_to_take()
       }
     };
     !self.status.is_scheduled() && self.status.can_be_scheduled(has_normal, || self.has_system_messages())
+  }
+
+  /// Returns whether a run finds a message. What an attached actor still keeps is for none yet.
+  fn has_messages_to_take(&self) -> bool {
+    match (&self.team, &self.unstarted) {
+      | (Some(team), _) => team.queue().has_messages(),
+      | (None, Some(unstarted)) => unstarted.real_queue().is_some_and(MessageQueue::has_messages),
+      | (None, None) => self.queue.has_messages(),
+    }
+  }
+
+  /// Does the same for the part of the queue that the calling thread runs.
+  fn has_own_messages_to_take(&self) -> bool {
+    match &self.unstarted {
+      | Some(unstarted) => unstarted.real_queue().is_some_and(MessageQueue::has_own_messages),
+      | None => self.queue.has_own_messages(),
+    }
   }
 
   /// Returns whether the actor has started (Pekko's `RepointableActorRef.isStarted`). Until
@@ -730,7 +744,8 @@ impl<C: MailboxCell> Mailbox<C> {
   // Observe a custom queue without holding any lock. Any in-flight or later
   // enqueue invalidates the observation atomically via `self.routing`.
   fn empty_routing_queue_at(&self, buffering: &AtomicBool) -> Option<u64> {
-    if !self.is_started() || !buffering.load(Ordering::Acquire) {
+    // While the start hands on what an attached actor has kept, a message may be on neither queue.
+    if !self.is_started() || !self.is_settled() || !buffering.load(Ordering::Acquire) {
       return None;
     }
     let enqueues = self.routing.snapshot_if_idle()?;
@@ -771,7 +786,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// has asked the executor for it (#3873).
   ///
   /// `hand_on` then schedules the mailbox, once for each send that has left its message here
-  /// meanwhile, as `replaceWith` sends each of them on to the new cell
+  /// meanwhile and for each system message, as `replaceWith` sends each of them on to the new cell
   /// (`RepointableActorRef.scala:224-250`). A failure there belongs to that send alone, and
   /// neither to the start nor to the next one (`dungeon/Dispatch.scala:172-179`).
   ///
@@ -783,19 +798,16 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Other contexts that send meanwhile wait until all are handed on, and then ask for the
   /// runs of their messages themselves (`RepointableActorRef.scala:267-304`, #3969).
   ///
+  /// `replace` runs once the dispatcher has taken the first run, behind the hand-on of the system
+  /// messages. An attached actor [sends](Self::hand_on_kept) what it has kept on to its queue
+  /// there. Earlier the first run or a teammate would take that ahead of the end of the start
+  /// (`RepointableActorRef.scala:129-131`, `BalancingDispatcher.scala:106-109`, #3932), and all
+  /// of it would share one task (#4033). The first run can still be under way then. The one of a
+  /// team member looks at the system messages once more before it hands the member a message of
+  /// its own.
+  ///
   /// Returns `false` when the dispatcher's executor rejected scheduling the
   /// mailbox twice.
-  pub(crate) fn point_and_enqueue_create(mailbox: &Arc<Self>, hand_on: impl Fn(&Arc<Self>)) -> bool {
-    Self::start(mailbox, || {}, hand_on)
-  }
-
-  /// Does what [`point_and_enqueue_create`](Self::point_and_enqueue_create) does, and calls
-  /// `replace` once the dispatcher has taken the first run, before the actor counts as
-  /// started. A member of a balancing team moves there what it has kept to the shared queue.
-  /// Earlier the first run or a teammate would take that ahead of the end of the start
-  /// (`RepointableActorRef.scala:129-131`, `BalancingDispatcher.scala:106-109`, #3932). The
-  /// first run can still be under way then, and looks at the system messages once more before it
-  /// hands the member a message of its own.
   pub(crate) fn start(mailbox: &Arc<Self>, replace: impl FnOnce(), hand_on: impl Fn(&Arc<Self>)) -> bool {
     Self::start_and_then(mailbox, replace, hand_on, None::<fn()>)
   }
@@ -815,15 +827,14 @@ impl<C: MailboxCell> Mailbox<C> {
     } else {
       mailbox.observer.notify_registered();
       if mailbox.runs_on_calling_thread() {
-        Self::start_on_calling_thread(mailbox)
+        Self::start_on_calling_thread(mailbox, replace)
       } else if !mailbox.put_create() {
         replace();
         true
       } else if Self::attach(mailbox).is_some() {
         false
       } else {
-        replace();
-        Self::hand_on_sends(mailbox, hand_on, rest);
+        Self::hand_on_sends(mailbox, replace, hand_on, rest);
         return true;
       }
     };

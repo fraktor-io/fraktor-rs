@@ -1,0 +1,18 @@
+{
+  "issue": 4033,
+  "behavior": "Each message that waited for the start of an attached actor gets a task of its own on the dispatcher, for an actor without a router as well as for a pool or a group. The guardian starts the actor first, then hands on the system messages, and then sends each message to the started cell, which asks for the task of that message before the next one comes",
+  "spec": "crates/actor/kernel/specs/interface/attached_start_order_contract.qnt",
+  "module": "attached_start_order_contract",
+  "run": "eachKeptMessageHasATaskOfItsOwnTest",
+  "replay": "attached-start-order",
+  "evidence": {
+    "operation": "Send messages and a system message (`Watch`) to an actor in `/user` before its start is over, on a default execution context that runs each task at once and stops the thread of the guardian behind each task. Do so for a pool and a group of one routee, for an actor without a router, and for one whose mailbox has room for one message",
+    "observation": "The first run handles nothing that waited. Behind each later task of the guardian the actor has handled exactly one more of the messages that waited, and the system message is handled ahead of them",
+    "pending": {
+      "quint": "Locally, quint test passes eachKeptMessageHasATaskOfItsOwnTest and the other runs of the module. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, a_pool_matches_the_cached_walks and a_group_matches_the_cached_walks pass in cache mode and a_late_sender_hands_its_message_over_mbt passes in live mode. The CI job URL is filled in after merge.",
+      "rust": "Locally, a_pool_rejects_each_cached_mutant and a_group_rejects_each_cached_mutant name the action and the field of mutantOneTaskForAll (handled) and of the other mutants for each target. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at guardianGoesOn for the actor without a router: `handled` is 1 in the model and between 2 and 5 in the system, because all messages that waited share the first task behind the start."
+    }
+  }
+}

@@ -269,7 +269,7 @@ impl ClosingDriver {
 
   /// The guardian's turn: builds the queue, hands out the first run, and starts
   /// the actor, which makes up each reservation that a sender has left to it, in
-  /// the order of `Mailbox::point_and_enqueue_create`. The model has no `Create`,
+  /// the order of `Mailbox::start`. The model has no `Create`,
   /// so the first run is there only for what was kept.
   fn build(&mut self) -> Result {
     self.built_late = self.closer != Closer::Open;

@@ -26,7 +26,7 @@ SupervisorSpec の「log pre-creation check failures」（L510-546）は、top-l
 
 user guardian はセルも mailbox も持たない。guardian 宛ての通常のメッセージは `ManualTask::Envelope` として executor の作業の列に入り、`deliver` → `handle_guardian_message` で処理される。子の失敗は `ManualTask::UserGuardianFailure` として guardian の番に入る。guardian の番は `ManualTask::is_user_turn` が決め、`UserTurn` が同時に2つ走らないようにする。
 
-遅延の開始の仕組みはすでにある。`SpawnOrigin::External`（`WeakActorSystem::try_spawn_child`）は mailbox を `with_deferred_start(true)` で作り、`Supervise` を受けた親が `point_child` → `Mailbox::point_and_enqueue_create` で `Create` を先頭に積む。開始前に届いたメッセージは mailbox がためる。親が止まっていれば `abort_unstarted_child` が子を片付ける。ただし親が guardian のときは mailbox が無いので、その場で `point_child` を呼ぶ（同期）。
+遅延の開始の仕組みはすでにある。`SpawnOrigin::External`（`WeakActorSystem::try_spawn_child`）は mailbox を `with_deferred_start(true)` で作り、`Supervise` を受けた親が `point_child` → `Mailbox::start` で `Create` を先頭に積む。開始前に届いたメッセージは mailbox がためる。親が止まっていれば `abort_unstarted_child` が子を片付ける。ただし親が guardian のときは mailbox が無いので、その場で `point_child` を呼ぶ（同期）。
 
 ## 3. 失敗の原因と見え方
 
@@ -57,7 +57,7 @@ user guardian はセルも mailbox も持たない。guardian 宛ての通常の
 guardian の番で `UserGuardianSupervise` を処理する：
 
 - guardian が止まっている、系が終わっている → `abort_unstarted_child`。
-- そうでなければ `point_child` → `Mailbox::point_and_enqueue_create`。段2では Pool の routee の用意もここで行う。
+- そうでなければ `point_child` → `Mailbox::start`。段2では Pool の routee の用意もここで行う。
 
 ### 4.3 キューの失敗を子の初期化の失敗にする（段1）
 

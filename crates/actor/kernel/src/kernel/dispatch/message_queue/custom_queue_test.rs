@@ -311,6 +311,7 @@ fn an_attached_actor_gets_its_queue_with_its_owner_when_it_starts() {
   )
   .with_custom_queue(Some(Arc::clone(&custom)))
   .with_unstarted_queue(unstarted);
+  let mailbox = Arc::new(mailbox);
   assert!(mailbox.make_queue(&ActorRef::ignore()).is_ok() && custom.is_vacant(), "its guardian makes it");
   assert!(!mailbox.awaits_queue(), "it keeps what it is sent meanwhile");
   mailbox.enqueue(envelope(1)).unwrap_or_else(|_| panic!("the mailbox keeps it"));

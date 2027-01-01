@@ -17,6 +17,8 @@
 //! How the [`Mailbox`] of one actor gets a queue that is made after the actor's reference,
 //! and lets go of it.
 
+use core::time::Duration;
+
 use fraktor_actor_port::PanicPayload;
 
 use super::{Mailbox, MailboxCell};
@@ -25,10 +27,11 @@ use crate::kernel::{
   dispatch::{
     balancing_dispatcher::BalancingTeam,
     mailbox::Refused,
-    message_queue::{ClassifiedEnvelope, CustomQueue, CustomQueueUse, MessageQueue, Moved, UnstartedQueue},
+    message_queue::{ClassifiedEnvelope, CustomQueue, CustomQueueUse, MessageQueue, UnstartedQueue},
   },
   drop_one_by_one::DropOneByOne,
   execution_host,
+  message::Envelope,
   sync::Arc,
 };
 
@@ -43,7 +46,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// the actor, as Pekko's `init` creates the mailbox for its cell
   /// (`dungeon/Dispatch.scala:78-115`, `Dispatcher.scala:123-124`). An attached actor
   /// gets its queue in its guardian's turn instead
-  /// ([`build_unstarted_queue`](Self::build_unstarted_queue)), and any other kind of
+  /// ([`make_unstarted_queue`](Self::make_unstarted_queue)), and any other kind of
   /// queue is there already.
   ///
   /// The factory may hand the reference to others. What they send once the queue is
@@ -70,47 +73,76 @@ impl<C: MailboxCell> Mailbox<C> {
     self.unstarted.as_ref()
   }
 
-  /// Builds an attached actor's real queue ([`UnstartedQueue::build_and_move`]).
+  /// Makes an attached actor's real queue in its guardian's turn, before the actor starts
+  /// ([`UnstartedQueue::build`]). Returns what the factory threw.
+  pub(crate) fn make_unstarted_queue(&self, owner: &ActorRef) -> Option<PanicPayload> {
+    self.unstarted.as_ref()?.build(owner)
+  }
+
+  /// Sends what an attached actor has kept on to its real queue, behind its start, and asks
+  /// for the run of each message with `hand_on` before the next one comes
+  /// (`RepointableActorRef.scala:129-131`, `:242-246`). So each of them has a task of its own,
+  /// and a queue with room for one is enough for all when each task runs at once (#4033,
+  /// #4035). A full queue makes the guardian wait for room as any other sender
+  /// (`Mailbox.scala:581-595`).
   ///
-  /// The enqueues are not noted for a router's head: the head has not started,
-  /// and only this thread opens its routing before that.
+  /// The enqueues are not noted for a router's head: the start is not over, and only this
+  /// thread opens its routing before that.
   ///
-  /// The start asks for the runs of the messages that are moved here, one for each
-  /// ([`start`](Self::start)).
+  /// `failed` gets what the send of a message threw, which costs that message alone.
   ///
-  /// `failed` gets what the send of a message threw. When `failed` unwinds itself, the move
-  /// ends, and its panic comes back beside the one of the queue factory.
-  pub(crate) fn build_unstarted_queue(
-    &self,
-    owner: &ActorRef,
+  /// # Errors
+  ///
+  /// Returns what `failed` itself threw, which ended the move
+  /// ([`UnstartedQueue::move_kept`]).
+  pub(crate) fn hand_on_kept(
+    mailbox: &Arc<Self>,
+    hand_on: impl Fn(&Arc<Self>),
     mut refused: impl FnMut(Refused),
     mut failed: impl FnMut(PanicPayload),
-  ) -> Moved {
-    let put = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| match &self.team {
-      | Some(team) => team.put(classified),
-      | None => real.enqueue_classified(classified),
+  ) -> Result<(), PanicPayload> {
+    let Some(unstarted) = &mailbox.unstarted else {
+      return Ok(());
     };
     // The real queue knows that it has no room, and the mailbox whether it has closed.
     let mut report = |outcome: Refused| match outcome {
-      | Refused::Full(envelope) => refused(Refused::one(envelope, self.refusal())),
+      | Refused::Full(envelope) => refused(Refused::one(envelope, mailbox.refusal())),
       | other => refused(other),
     };
-    let Some(unstarted) = &self.unstarted else {
-      return Moved::default();
+    let put = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| {
+      mailbox.put_waiting_for_room(real, classified).map(|()| hand_on(mailbox))
     };
-    let mut moved = unstarted.build_and_move(
-      owner,
-      || self.status.is_closed(),
-      || self.final_drain.has_run(),
+    unstarted.move_kept(
+      || mailbox.status.is_closed(),
+      || mailbox.final_drain.has_run(),
       put,
       &mut report,
       &mut failed,
-    );
-    if let Some(team) = self.team.as_ref().filter(|_| moved.broken_by.is_none()) {
-      let refused_late = execution_host::catch_unwind(|| Self::refuse_late_of_team(team, &mut report, &mut failed));
-      moved.broken_by = DropOneByOne(refused_late.err());
+    )?;
+    mailbox
+      .team
+      .as_ref()
+      .map_or(Ok(()), |team| execution_host::catch_unwind(|| Self::refuse_late_of_team(team, &mut report, &mut failed)))
+  }
+
+  /// Puts an envelope that was kept on the `real` queue, and waits for room there as long as
+  /// the push time-out of the queue lets it.
+  fn put_waiting_for_room(&self, real: &dyn MessageQueue, classified: ClassifiedEnvelope) -> Result<(), Envelope> {
+    let mut spent = Duration::ZERO;
+    let mut classified = classified;
+    loop {
+      let refused = match &self.team {
+        | Some(team) => team.put(classified),
+        | None => real.enqueue_classified(classified),
+      };
+      let Err(envelope) = refused else {
+        return Ok(());
+      };
+      if self.takes_no_more() || !real.wait_for_room(&mut spent) {
+        return Err(envelope);
+      }
+      classified = real.classify(envelope);
     }
-    moved
   }
 
   /// Takes what the queue of a `team` that has ended got late to dead letters with `report`.

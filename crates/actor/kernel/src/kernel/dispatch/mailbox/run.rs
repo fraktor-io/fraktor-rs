@@ -332,16 +332,27 @@ impl<C: MailboxCell> Mailbox<C> {
   /// for each send that was left to the start, while other contexts that send wait
   /// (`UnstartedCell.replaceWith`, `RepointableActorRef.scala:224-250`).
   ///
-  /// `rest` is what the start of a pool hands on besides, and is a part of it.
-  pub(super) fn hand_on_sends(mailbox: &Arc<Self>, hand_on: impl Fn(&Arc<Self>), rest: Option<impl FnOnce()>) {
-    if rest.is_none() && mailbox.started.publish_if_nothing_waits() {
+  /// The system messages come first (`:227-240`). Then `replace` hands on the messages that an
+  /// attached actor has kept apart from its queue, one at a time (`:242-246`).
+  ///
+  /// `rest` is what the start of a router hands on besides, and is a part of it.
+  pub(super) fn hand_on_sends(
+    mailbox: &Arc<Self>,
+    replace: impl FnOnce(),
+    hand_on: impl Fn(&Arc<Self>),
+    rest: Option<impl FnOnce()>,
+  ) {
+    if rest.is_none() && mailbox.is_settled() && mailbox.started.publish_if_nothing_waits() {
       return;
     }
     let _senders_wait = mailbox.enter_start_lock();
     let _started = PublishOnDrop(&mailbox.started);
-    for _ in 0..mailbox.started.begin_handing_on() {
+    let sends = mailbox.started.begin_handing_on();
+    let kept = mailbox.unstarted_queue().map_or(0, |unstarted| unstarted.number_kept());
+    for _ in kept..sends {
       hand_on(mailbox);
     }
+    replace();
     if let Some(rest) = rest {
       rest();
     }

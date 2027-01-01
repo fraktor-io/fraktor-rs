@@ -154,15 +154,30 @@ impl NewActor {
 }
 
 impl SpawnOrigin {
-  /// Returns whether the actor waits for its parent's `Supervise` before it starts.
+  /// Returns whether the actor waits for its parent's `Supervise` before it starts, as
+  /// `attachChild` makes it (`dungeon/Children.scala:59-66`). Until then it keeps what it is
+  /// sent apart from its queue, as the `UnstartedCell` of a `RepointableActorRef` does.
   pub(super) fn is_deferred(self) -> bool {
     matches!(self, Self::External | Self::Attach | Self::AttachExplicit)
   }
 
-  /// Returns whether the actor uses an unstarted queue pointed by its guardian
-  /// on `Supervise` (`RepointableActorRef`).
-  pub(super) fn is_attached(self) -> bool {
-    matches!(self, Self::Attach | Self::AttachExplicit)
+  /// Makes the queue of a child that somebody else attaches, before anybody else knows the
+  /// child: that caller gets a queue factory that throws as a refused configuration. The
+  /// guardian of any other deferred actor makes its queue in its own turn.
+  ///
+  /// What the child is sent still waits for the end of its start.
+  ///
+  /// # Errors
+  ///
+  /// Returns what the queue factory threw. The mailbox is closed then.
+  pub(super) fn make_external_queue(self, mailbox: &Mailbox<ActorCell>, owner: &ActorRef) -> Result<(), PanicPayload> {
+    if self != Self::External {
+      return Ok(());
+    }
+    mailbox.make_unstarted_queue(owner).map_or(Ok(()), |thrown| {
+      mailbox.close_after_failed_creation();
+      Err(thrown)
+    })
   }
 
   /// Returns whether the caller supplied an explicit per-child strategy (#350).
@@ -425,7 +440,9 @@ impl SharedTables {
     let path = name.path().clone();
     let created = self.build_spawn_mailbox(plan, origin).and_then(|mailbox| {
       let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path.clone(), Arc::clone(&mailbox.1));
-      Ok((self.finish_new_ref(self_ref, kind, parent.as_ref(), &mailbox.1)?, mailbox))
+      let self_ref = self.finish_new_ref(self_ref, kind, parent.as_ref(), &mailbox.1)?;
+      origin.make_external_queue(&mailbox.1, &self_ref)?;
+      Ok((self_ref, mailbox))
     });
     let (self_ref, mailbox) =
       created.map_err(|payload| Self::refuse_queue(Self::queue_problem(&path, &props), payload))?;
@@ -460,7 +477,7 @@ impl SharedTables {
     plan: MailboxPlan,
     origin: SpawnOrigin,
   ) -> Result<BuiltMailbox, PanicPayload> {
-    self.build_mailbox(plan, origin.is_deferred(), origin.is_attached())
+    self.build_mailbox(plan, origin.is_deferred(), origin.is_deferred())
   }
 
   /// Makes the recipe of an attached router head fail once its guardian

@@ -66,6 +66,26 @@ use core::time::Duration;
 use std::env;
 use std::thread;
 
+use fraktor_actor_port::PanicPayload;
+
+use crate::kernel::drop_one_by_one::DropOneByOne;
+
+/// What went wrong while the real queue of an attached actor was built and took over.
+pub(crate) struct Moved {
+  /// What the queue factory threw, for the actor's `Create` to raise
+  /// (`RepointableActorRef.scala:115-121`).
+  pub(crate) creation_failure: DropOneByOne<Option<PanicPayload>>,
+  /// What the report of a failed send threw, which ended the move
+  /// (`RepointableActorRef.scala:129-131,241-249`).
+  pub(crate) broken_by: DropOneByOne<Option<PanicPayload>>,
+}
+
+impl Moved {
+  pub(crate) fn new(creation_failure: Option<PanicPayload>, moved: Result<(), PanicPayload>) -> Self {
+    Self { creation_failure: DropOneByOne(creation_failure), broken_by: DropOneByOne(moved.err()) }
+  }
+}
+
 pub(crate) fn dilated(duration: Duration) -> Duration {
   let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
     .ok()

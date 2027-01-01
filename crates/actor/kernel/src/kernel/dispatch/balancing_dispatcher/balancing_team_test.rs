@@ -17,7 +17,7 @@
 //! The queue a balancing team shares, who is a member, and who is woken (#70).
 
 use alloc::{boxed::Box, vec, vec::Vec};
-use core::{mem, result, time::Duration};
+use core::{cell::Cell, mem, result, time::Duration};
 use std::{
   panic::{catch_unwind, AssertUnwindSafe},
   sync::{
@@ -338,7 +338,7 @@ fn a_mailbox_that_has_not_started_is_not_woken() {
   assert!(bench.run_of(&waiting).is_none(), "it has no `Create` yet");
   assert_eq!(bench.member_count(), 1);
 
-  Mailbox::point_and_enqueue_create(&waiting, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
+  Mailbox::start(&waiting, || {}, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
   assert_eq!(bench.member_count(), 2);
   assert!(bench.run_of(&waiting).is_some());
 }
@@ -369,11 +369,12 @@ fn attached_with(bench: &Bench, route: Arc<RefusedRoute>) -> Arc<Mailbox<Worker>
 
 /// Starts an attached member as its guardian does. Nobody runs it meanwhile.
 fn start(mailbox: &Arc<Mailbox<Worker>>) {
-  let replace = || {
-    let built = mailbox.build_unstarted_queue(&ActorRef::ignore(), |_| panic!("the team refuses nothing"), |_| {});
-    assert!(built.creation_failure.is_none(), "the queue of the team is there");
-  };
+  assert!(mailbox.make_unstarted_queue(&ActorRef::ignore()).is_none(), "the queue of the team is there");
   let hand_on = |mailbox: &_| assert!(Mailbox::schedule_for_message(mailbox).is_none());
+  let replace = || {
+    let moved = Mailbox::hand_on_kept(mailbox, hand_on, |_| panic!("the team refuses nothing"), |_| {});
+    assert!(moved.is_ok(), "no send fails");
+  };
   assert!(Mailbox::start(mailbox, replace, hand_on));
 }
 
@@ -404,6 +405,23 @@ fn what_an_attached_member_kept_wakes_as_many_members() {
   assert!(bench.run_of(&mailbox).is_some(), "its first run");
   let woken = [&first, &second, &third].map(|member| bench.run_of(member).is_some());
   assert_eq!(woken, [true, true, false]);
+}
+
+/// The start asks for a run of each system message that waited, whatever its team has left on
+/// the queue (`RepointableActorRef.scala:227-240`).
+#[test]
+fn a_system_message_that_an_attached_member_kept_gets_its_run_beside_a_busy_team() {
+  let bench = Bench::unbounded();
+  let member = bench.member();
+  (1..=3).for_each(|value| send(&member, value));
+  let mailbox = attached(&bench);
+  assert!(Mailbox::system_send(&mailbox, SystemMessage::Suspend).is_ok(), "the member is open");
+  let handed_on = Cell::new(0);
+
+  assert!(mailbox.make_unstarted_queue(&ActorRef::ignore()).is_none(), "the queue of the team is there");
+  assert!(Mailbox::start(&mailbox, || {}, |_| handed_on.set(handed_on.get() + 1)));
+
+  assert_eq!(handed_on.get(), 1);
 }
 
 #[test]

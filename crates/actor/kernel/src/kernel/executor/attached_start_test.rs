@@ -386,13 +386,14 @@ fn the_first_run_leaves_the_message_of_the_actor_to_the_start() {
   assert!(attached.is_started && attached.parent_restarts == 0);
 }
 
-/// `replaceWith` hands on what came meanwhile (`RepointableActorRef.scala:224-250`).
+/// `replaceWith` hands on what came meanwhile, each message with a task of its own
+/// (`RepointableActorRef.scala:242-246`, #4033).
 #[test]
 fn a_message_that_comes_behind_the_first_run_gets_a_run_after_the_start() {
-  let attached = Attached::new(false, &[Answer::RunThenSend(&["during the start"]), Answer::Run]);
+  let attached = Attached::new(false, &[Answer::RunThenSend(&["during the start"]), Answer::Run, Answer::Run]);
 
   assert_eq!(attached.handled(), ["its own", "during the start"]);
-  assert_eq!((attached.asked(), attached.reports()), (2, vec![]));
+  assert_eq!((attached.asked(), attached.reports()), (3, vec![]));
   assert!(attached.is_started && attached.parent_restarts == 0);
 }
 
@@ -402,10 +403,10 @@ fn a_message_that_comes_behind_the_first_run_gets_a_run_after_the_start() {
 #[test]
 fn a_message_behind_a_refused_one_gets_its_own_run() {
   let sent = Answer::RunThenSend(&["first", "second"]);
-  let attached = Attached::new(false, &[sent, Answer::Refuse, Answer::Refuse, Answer::Run]);
+  let attached = Attached::new(false, &[sent, Answer::Refuse, Answer::Refuse, Answer::Run, Answer::Run]);
 
   assert_eq!(attached.handled(), ["its own", "first", "second"]);
-  assert_eq!((attached.asked(), attached.reports()), (4, vec![REFUSED_TWICE.into(), FAILED_SEND.into()]));
+  assert_eq!((attached.asked(), attached.reports()), (5, vec![REFUSED_TWICE.into(), FAILED_SEND.into()]));
   assert!(attached.is_started && attached.parent_restarts == 0);
 }
 
@@ -620,15 +621,16 @@ impl Actor for Leaving {
 }
 
 /// `replaceWith` sends what waited to the cell of an actor that has stopped as well, and the
-/// shared queue takes it for the team (`RepointableActorRef.scala:242-243`).
+/// shared queue takes it for the team (`RepointableActorRef.scala:242-243`). The stop comes in the
+/// first run, so the start hands it on ahead of the message and asks for a run of it (`:227-240`).
 #[test]
 fn a_balancing_actor_that_stops_in_its_first_run_leaves_its_own_message_to_the_team() {
-  let (pool, answering, executor) = balancing_system_with(&[Answer::Run; 3]);
+  let (pool, answering, executor) = balancing_system_with(&[Answer::Run; 4]);
   let shared = Arc::clone(&answering.0);
   let _team = attach_to_team(&executor, &pool, &answering, Props::new(move || Leaving(Arc::clone(&shared))), None);
 
   assert_eq!(*answering.0.handled.lock().unwrap(), ["post_stop", "its own"]);
-  assert_eq!(answering.0.asked.load(Ordering::SeqCst), 3);
+  assert_eq!(answering.0.asked.load(Ordering::SeqCst), 4);
   executor.force_release();
 }
 
