@@ -37,14 +37,20 @@ use fraktor_stream_kernel::kernel::{
   boundary::Publisher,
   dsl::{Flow, Sink, Source},
   error::StreamError,
-  graph_ops::{GraphFragment, GraphStage},
-  shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
+  flow_control::monitor::WatchTerminationFlow,
+  graph_ops::{GraphFlow, GraphFragment, GraphStage},
+  operators::MapStage,
+  shape::{Inlet, InletId, Outlet, OutletId},
   stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-  traversal::NotUsed,
+  traversal::{Keep, NotUsed},
 };
 use fraktor_stream_testkit::testkit::{PublisherEvent, TestPublisher, TestSubscriber};
 
-use crate::{stream_system::StreamSystem, stream_test_kit_spec::dilated};
+use crate::{
+  stream_system::StreamSystem,
+  stream_test_kit_spec::dilated,
+  test_actor::{End, FutureDone, TellEnd},
+};
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -95,6 +101,7 @@ struct State {
   orders: VecDeque<&'static str>,
   newest: Option<AsyncCallback<()>>,
   attributes: Option<Attributes>,
+  ends: Vec<TellEnd>,
 }
 
 /// The streams that an operator wraps, seen from the test, which hears what goes in and orders what
@@ -118,6 +125,19 @@ impl Wrapped {
     self.0 .1.notify_all();
   }
 
+  /// `future.onComplete`: the callback tells the word that `word` gives for the end.
+  ///
+  /// The state keeps the callback, so the callback holds the state only weakly.
+  fn tell_end_of(&self, future: impl FutureDone, word: fn(End) -> Option<&'static str>) {
+    let state = Arc::downgrade(&self.0);
+    let end = TellEnd::new(future, move |end| {
+      if let (Some(word), Some(state)) = (end.map_or(Some("woken too early"), word), state.upgrade()) {
+        Self(state).tell(word);
+      }
+    });
+    self.state().ends.push(end);
+  }
+
   fn next_heard(&self, max: Duration) -> Option<String> {
     let (mut state, _) =
       self.0 .1.wait_timeout_while(self.state(), max, |state| state.heard.is_empty()).expect("state");
@@ -138,7 +158,7 @@ impl Wrapped {
     assert_eq!(self.next_heard(during), None);
   }
 
-  /// Lets the wrapped flow emit `word`, complete at "complete" and fail at "error".
+  /// Lets the wrapped stream emit `word`. The wrapped flow completes at "complete" and fails at "error".
   pub(crate) fn emits(&self, word: &'static str) {
     self.state().orders.push_back(word);
     let newest = self.state().newest.clone();
@@ -155,13 +175,29 @@ impl Wrapped {
   }
 
   fn stage<S>(&self, ports: (usize, usize), shape: fn(usize) -> S) -> WrappedStage<S> {
-    self.state().made += 1;
     WrappedStage { wrapped: self.clone(), ports, shape }
   }
 
   /// A source that never completes and emits only what is ordered.
-  pub(crate) fn source(&self) -> Source<&'static str> {
+  fn ordered(&self) -> Source<&'static str> {
     Source::from_graph(GraphFragment::from_stage(self.stage((0, 1), |stage| Outlet::new(stage, 0))))
+  }
+
+  /// `source.watchTermination((_, term) => term.foreach(_ => ref ! "out complete"))`.
+  fn watched(&self, source: Source<&'static str>) -> Source<&'static str> {
+    let wrapped = self.clone();
+    source
+      .via_mat(Flow::from_graph(GraphFlow::from_flow_stage(WatchTerminationFlow::new())), Keep::right)
+      .map_materialized_value(move |term| {
+        wrapped.tell_end_of(term, |end| end.is_ok().then_some("out complete"));
+        NotUsed
+      })
+  }
+
+  /// A source that emits only what is ordered, and tells its end (`RestartSpec.scala:201-206`).
+  pub(crate) fn source(&self) -> Source<&'static str> {
+    self.state().made += 1;
+    self.watched(self.ordered())
   }
 
   /// A source of `elements` that fails with `Te("failed")` if `fails`, and completes otherwise.
@@ -176,14 +212,23 @@ impl Wrapped {
 
   /// A sink that cancels after "cancel" and fails at "fail".
   pub(crate) fn sink(&self) -> Sink<&'static str, NotUsed> {
+    self.state().made += 1;
     Sink::from_graph(GraphFragment::from_stage(self.stage((1, 0), |stage| Inlet::new(stage, 0))))
   }
 
-  /// A flow whose input cancels at "cancel", and whose output does not depend on it
-  /// (`Flow.fromSinkAndSource`).
+  /// The flow of `setupFlow` (`RestartSpec.scala:697-721`): its input cancels at "cancel", and its output does not
+  /// depend on it (`Flow.fromSinkAndSource`). The callbacks of both futures tell the ends.
   pub(crate) fn flow(&self) -> Flow<&'static str, &'static str, NotUsed> {
-    let shape = |stage| FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0));
-    Flow::from_graph(GraphFragment::from_stage(self.stage((1, 1), shape)))
+    self.state().made += 1;
+    let (hears, ends) = (self.clone(), self.clone());
+    let foreach = Sink::foreach(move |word: &'static str| hears.tell(word)).map_materialized_value(move |end| {
+      ends.tell_end_of(end, |end| Some(if end.is_ok() { "in complete" } else { "in error" }));
+      NotUsed
+    });
+    let words = Flow::from_function(|word: &'static str| word).take_while(|word| *word != "cancel", false);
+    let orders = self.ordered().take_while(|word| *word != "complete", false);
+    let orders = orders.via_stage(MapStage::try_new(|word| if word == "error" { Err(Te("error")) } else { Ok(word) }));
+    Flow::from_sink_and_source_mat(words.to_mat(foreach, Keep::left), self.watched(orders), Keep::left)
   }
 
   fn carry_out(&self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
@@ -191,16 +236,7 @@ impl Wrapped {
       return Ok(());
     }
     let order = self.state().orders.pop_front();
-    match order {
-      | None => {},
-      | Some("complete") => {
-        self.tell("out complete");
-        cx.complete(OUT);
-      },
-      | Some("error") => cx.fail(OUT, StreamError::from_error(Te("error"))),
-      | Some(word) => cx.push(OUT, word).map_err(StreamError::from_protocol)?,
-    }
-    Ok(())
+    order.map_or(Ok(()), |word| cx.push(OUT, word).map_err(StreamError::from_protocol))
   }
 }
 
@@ -210,10 +246,7 @@ struct WrappedStage<S> {
   shape: fn(usize) -> S,
 }
 
-struct Input {
-  wrapped: Wrapped,
-  of_flow: bool,
-}
+struct Input(Wrapped);
 
 impl InHandler for Input {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
@@ -221,11 +254,11 @@ impl InHandler for Input {
     match word {
       | "fail" => cx.fail_stage(StreamError::from_error(Te("failed"))),
       | "cancel" => {
-        self.wrapped.tell(if self.of_flow { "in complete" } else { "cancel" });
+        self.0.tell("cancel");
         cx.cancel(IN, None);
       },
       | word => {
-        self.wrapped.tell(word);
+        self.0.tell(word);
         cx.pull(IN).map_err(StreamError::from_protocol)?;
       },
     }
@@ -233,7 +266,7 @@ impl InHandler for Input {
   }
 
   fn on_upstream_finish(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.wrapped.tell("in complete");
+    self.0.tell("in complete");
     Ok(())
   }
 }
@@ -243,15 +276,6 @@ struct Output(Wrapped);
 impl OutHandler for Output {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     self.0.carry_out(cx)
-  }
-
-  fn on_downstream_finish(
-    &mut self,
-    _cx: &mut StageContext<'_>,
-    _cause: Option<StreamError>,
-  ) -> Result<(), StreamError> {
-    self.0.tell("out complete");
-    Ok(())
   }
 }
 
@@ -279,7 +303,7 @@ impl<S: 'static> GraphStage for WrappedStage<S> {
   ) -> Result<(StageLogic, NotUsed), StreamError> {
     let mut logic = StageLogic::new(inlets, outlets);
     if self.ports.0 > 0 {
-      logic.set_in_handler(0, Box::new(Input { wrapped: self.wrapped.clone(), of_flow: self.ports.1 > 0 }));
+      logic.set_in_handler(0, Box::new(Input(self.wrapped.clone())));
       logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
     }
     if self.ports.1 > 0 {
