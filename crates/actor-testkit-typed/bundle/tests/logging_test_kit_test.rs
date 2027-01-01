@@ -23,6 +23,7 @@
 
 use std::{
   any::Any,
+  collections::BTreeMap,
   io,
   panic::{self, panic_any, AssertUnwindSafe},
   sync::{
@@ -53,7 +54,6 @@ use fraktor_testkit_typed::{
 
 /// Short waits, so the cases that time out end quickly.
 use fraktor_actor_kernel::kernel::actor::logging::downcast_log_event;
-use fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jRecord;
 use fraktor_actor_kernel::kernel::actor::logging::LogClass;
 use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
 use std::any;
@@ -548,18 +548,18 @@ fn slf4j_cases(source: &str) -> Vec<(Message, Option<&'static str>, Option<&'sta
   ]
 }
 
-/// The entries of the marker and of the context that the MDC of an event of `slf4j_cases` keeps
-/// (Slf4jLogger.scala:136-153).
-fn kept_entries(message: Option<&str>) -> [(&'static str, Option<&'static str>); 2] {
-  match message {
-    | Some("marked") => [("tenant", Some("marker")), ("user", Some("context"))],
-    | Some("named") => [("tenant", Some("marker")), ("user", Some("marker"))],
-    | _ => [("tenant", None), ("user", None)],
-  }
+/// The MDC of an event of `slf4j_cases`: the source, then the context of the event. The properties of
+/// the marker and the time of the event are entries of `Slf4jLogger` alone
+/// (ActorMdc.scala:33-45, Slf4jLogger.scala:135-153).
+fn typed_mdc(source: &str, message: Option<&str>) -> BTreeMap<String, String> {
+  let context: &[(&str, &str)] =
+    if message == Some("marked") { &[("sourceThread", "context"), ("user", "context")] } else { &[] };
+  let entries = [&[("pekkoSource", source)], context].concat();
+  entries.into_iter().map(|(key, value)| (key.to_owned(), value.to_owned())).collect()
 }
 
 #[test]
-fn each_event_is_converted_to_what_slf4j_logger_hands_on() {
+fn each_event_has_what_slf4j_logger_hands_on_and_the_mdc_of_a_typed_actor() {
   const SOURCE: &str = "LoggingEventSlf4jCases";
   for (index, (message, text, throwable)) in slf4j_cases(SOURCE).into_iter().enumerate() {
     let event = downcast_log_event(&message).expect("a log event");
@@ -569,23 +569,20 @@ fn each_event_is_converted_to_what_slf4j_logger_hands_on() {
     assert_eq!(converted.message(), text, "case {index}");
     assert_eq!(converted.cause_name(), throwable, "case {index}");
     assert_eq!(converted.source(), SOURCE, "case {index}");
-    for (key, value) in kept_entries(text) {
-      assert_eq!(converted.mdc().get(key).map(String::as_str), value, "case {index}: {key}");
-    }
-    assert_eq!(converted.mdc(), &Slf4jRecord::new(event).mdc(None), "case {index}");
+    assert_eq!(converted.marker(), event.marker_name(), "case {index}");
+    assert_eq!(converted.mdc(), &typed_mdc(SOURCE, text), "case {index}");
   }
 }
 
 #[test]
-fn a_trace_event_keeps_the_properties_of_its_marker() {
+fn a_trace_event_has_the_mdc_of_a_typed_actor() {
   let property = |key: &str| (key.to_owned(), MdcValue::from("marker"));
   let marker = LogMarker::with_properties("marker", Mdc::from(["pekkoSource", "tenant", "user"].map(property)));
-  let context = Mdc::from([("user".to_owned(), MdcValue::from("context"))]);
+  let context = Mdc::from(["sourceThread", "user"].map(|key| (key.to_owned(), MdcValue::from("context"))));
   let event = LoggingEvent::from_trace_log_event(
     &TraceLogEvent::new("source".to_owned(), "traced").with_marker(marker).with_diagnostics(context, None),
   );
 
-  for (key, value) in [("pekkoSource", "source"), ("tenant", "marker"), ("user", "context")] {
-    assert_eq!(event.mdc().get(key).map(String::as_str), Some(value), "{key}");
-  }
+  assert_eq!(event.marker(), Some("marker"));
+  assert_eq!(event.mdc(), &typed_mdc("source", Some("marked")));
 }

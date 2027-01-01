@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::{
   actor::logging::{
     downcast_log_event,
     slf4j::{Slf4jMdc, Slf4jRecord},
-    LogEvent,
+    LogEvent, Mdc,
   },
   message::Message,
 };
@@ -150,10 +150,9 @@ impl LoggingEvent {
   /// Mirrors what Pekko's `Slf4jLogger` hands to Logback for an event of the
   /// event stream: the logger is named after the class of the source, or
   /// after the source itself when the event has no class (Pekko's
-  /// `DummyClassForStringSources`); the MDC carries the properties of the marker,
-  /// then the source, the thread and the time as [`Slf4jMdc`] names them, then
-  /// the event's own entries. An event does not know its system, so the three
-  /// entries that `Slf4jLogger` adds for its own system are missing. The converted event has a
+  /// `DummyClassForStringSources`). The MDC is the one of a typed actor: the source
+  /// under `pekkoSource`, then the event's own entries, among which a typed logger
+  /// puts the others of `ActorMdc.setMdc` (ActorMdc.scala:33-45). The converted event has a
   /// cause when `Slf4jLogger` logs `event` with a `Throwable`, which
   /// [`LogEvent::has_throwable`] tells.
   ///
@@ -177,21 +176,12 @@ impl LoggingEvent {
       cause_message: record.cause_message().map(str::to_owned),
       cause_type_id: event.cause_type_id().filter(|_| has_throwable),
       cause_is_no_stack_trace: has_throwable && event.cause_is_no_stack_trace(),
-      mdc: record.mdc(None),
+      mdc: Self::typed_mdc(event.log_source(), event.mdc()),
     }
   }
 
   /// Converts a typed `TRACE` log event published to the system event stream.
   pub fn from_trace_log_event(event: &TraceLogEvent) -> Self {
-    let mdc = Slf4jMdc {
-      marker: event.marker(),
-      log_source: event.log_source(),
-      thread_name: event.thread_name(),
-      timestamp: event.timestamp(),
-      system: None,
-      context: event.mdc(),
-    }
-    .entries();
     let logger_name = Slf4jRecord::name_of(event.logger_name(), event.actor_log_class(), event.log_source());
     Self {
       level: LogLevel::Trace,
@@ -204,8 +194,16 @@ impl LoggingEvent {
       cause_message: event.cause_message().map(str::to_owned),
       cause_type_id: event.cause_type_id(),
       cause_is_no_stack_trace: event.cause_is_no_stack_trace(),
-      mdc,
+      mdc: Self::typed_mdc(event.log_source(), event.mdc()),
     }
+  }
+
+  /// Returns the MDC of an event of `log_source` with the entries of `context`.
+  ///
+  /// The properties of a marker and the time of an event are entries of the classic
+  /// `Slf4jLogger` alone (Slf4jLogger.scala:135-153), so they are not among these.
+  fn typed_mdc(log_source: &str, context: &Mdc) -> BTreeMap<String, String> {
+    Slf4jMdc { marker: None, log_source, thread_name: None, timestamp: None, system: None, context }.entries()
   }
 
   /// Converts `message` when it carries one of the kernel's or typed layer's log events.
