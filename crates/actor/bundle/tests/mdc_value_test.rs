@@ -21,7 +21,7 @@
 // implement `LogEvent` themselves, and read the values back after an ordinary
 // delivery on the event stream.
 
-use std::collections::BTreeMap;
+use std::{any, collections::BTreeMap};
 
 use fraktor_actor_kernel::kernel::actor::logging::{
   empty_mdc, LogClass, LogEvent, LogLevel, LogPublisher, Mdc, MdcValue, Warning,
@@ -136,6 +136,30 @@ fn copies_of_an_opaque_value_are_equal_and_other_opaque_values_are_not() {
   let other = MdcValue::opaque(Opaque);
   assert!(original != other && other != original);
   assert!(format!("{original:?}").contains("Opaque"), "{original:?}");
+}
+
+// `String.valueOf` of Pekko's `null`, of a string and of another object (Slf4jLogger.scala:153).
+#[test]
+fn the_display_of_a_value_is_the_text_that_a_logger_writes() {
+  for (value, text) in [
+    (MdcValue::new(None::<String>), "null"),
+    (MdcValue::new(None::<&'static str>), "null"),
+    (MdcValue::new(Some(String::from("say \"hi\""))), "say \"hi\""),
+    (MdcValue::new(Some("say \"hi\"")), "say \"hi\""),
+    (MdcValue::new("say \"hi\""), "say \"hi\""),
+    (MdcValue::from("say \"hi\""), "say \"hi\""),
+    (MdcValue::from(""), ""),
+    (MdcValue::opaque(String::from("text")), "text"),
+    (MdcValue::from(3671_i32), "3671"),
+    (MdcValue::from(1.0_f64), "1.0"),
+    (MdcValue::from(true), "true"),
+    (MdcValue::new(RequestId(7)), "RequestId(7)"),
+    (MdcValue::new(Some(3_i32)), "Some(3)"),
+    (MdcValue::new(None::<i32>), "None"),
+    (MdcValue::opaque(Opaque), any::type_name::<Opaque>()),
+  ] {
+    assert_eq!(value.to_string(), text, "{value:?}");
+  }
 }
 
 fn samples() -> Vec<(&'static str, MdcValue)> {
