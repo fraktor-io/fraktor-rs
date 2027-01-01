@@ -323,7 +323,8 @@ fn a_kept_message_that_cannot_be_cloned_is_unhandled_and_can_be_read() {
   let (sender, unhandled) = mpsc::channel();
   let read = move |event: Message| {
     let event = UnhandledMessage::from_classic(event.downcast_ref::<ClassicUnhandledMessage>().unwrap().clone());
-    sender.send(event.with_message(|request: &Request| request.0)).unwrap_or_default();
+    let has_box = event.with_message(|_: &Box<dyn Any + Send>| ()).is_some();
+    sender.send((event.with_message(|request: &Request| request.0), has_box)).unwrap_or_default();
   };
   let listener = fixture.system.classic().downgrade().function_ref("unhandled", move |_, event| read(event));
   let topic = EventClass::of::<ClassicUnhandledMessage>();
@@ -331,7 +332,47 @@ fn a_kept_message_that_cannot_be_cloned_is_unhandled_and_can_be_read() {
   fixture.system.tell(ORIGINAL);
   fixture.system.guardian().unsafe_upcast::<Request>().tell(ORIGINAL);
   assert_eq!(fixture.received(), []);
-  assert_eq!(unhandled.try_iter().collect::<Vec<_>>(), [Some(2), Some(2)]);
+  // No box can own what the serializer holds, so the second one has none to read either (#3738).
+  assert_eq!(unhandled.try_iter().collect::<Vec<_>>(), [(Some(2), false), (Some(2), false)]);
+}
+
+/// What an actor that subscribes to the dead letters reads of a message that came in a box: the message
+/// by its type, and the content of the box.
+fn read_of_a_boxed_letter<T: Send + 'static>(
+  setup: ActorSystemSetup,
+  sent: T,
+  number: fn(&T) -> u8,
+) -> Vec<(Option<u8>, Option<Option<u8>>)> {
+  let mut fixture = Fixture::<Request>::new(setup);
+  let (sender, read) = mpsc::channel();
+  let behavior = Behaviors::receive_message(move |letter: ClassicDeadLetter| {
+    let letter = DeadLetter::from_classic(letter);
+    let in_the_box = |boxed: &Box<dyn Any + Send>| boxed.downcast_ref::<T>().map(number);
+    sender.send((letter.with_message(number), letter.with_message(in_the_box))).unwrap();
+    Behaviors::same()
+  });
+  let subscriber = fixture.system.system_actor_of(behavior, "subscriber").unwrap().classic_ref().unwrap();
+  let topic = EventClass::of::<ClassicDeadLetter>();
+  fixture.system.classic().event_stream().subscribe(Some(subscriber), topic);
+  fixture.system.run_until_idle();
+  fixture.system.dead_letters::<T>().unsafe_upcast::<T>().tell(sent);
+  fixture.system.run_until_idle();
+  read.try_iter().collect()
+}
+
+/// A message that the serializer keeps can be read as the box it came in, as one that it lets go of can
+/// (#3738). The content of that box is a clone. Without one the message can be read by its type only.
+#[test]
+fn a_kept_boxed_message_that_can_be_cloned_is_read_as_a_box_too() {
+  for answer in [Answer::Reads(|| Message::new(Copied(2))), Answer::Keeps(Message::new(Copied(2)))] {
+    let setup = verifying(answer, |types| types.register_cloneable::<Copied>("app.Copied"));
+    assert_eq!(read_of_a_boxed_letter(setup, Copied(1), |copied| copied.0), [(Some(2), Some(Some(2)))]);
+  }
+  let number = |request: &Request| request.0;
+  let let_go = of_requests(Answer::Reads(|| Message::new(DECODED)));
+  assert_eq!(read_of_a_boxed_letter(let_go, ORIGINAL, number), [(Some(2), Some(Some(2)))]);
+  let kept = of_requests(Answer::Keeps(Message::new(DECODED)));
+  assert_eq!(read_of_a_boxed_letter(kept, ORIGINAL, number), [(Some(2), None)]);
 }
 
 /// The settings that exempt the messages of this test by the names of their types.
@@ -437,6 +478,7 @@ fn adapters_and_asks_receive_the_message_that_was_sent() {
     types.register::<Request>("app.Request")
   });
   let (sender, received) = mpsc::channel();
+  let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(3));
   let guardian = Behaviors::setup(move |ctx| {
     let replier = ctx.spawn_anonymous(Behaviors::receive_message(|Ask(reply_to): Ask| {
       reply_to.tell(Request(3));
@@ -444,7 +486,7 @@ fn adapters_and_asks_receive_the_message_that_was_sent() {
     }));
     ctx.message_adapter(|request: Request| Copied(request.0)).tell(Request(4));
     ctx.spawn_message_adapter(|request: Request| Copied(request.0)).tell(Request(5));
-    ctx.ask(&replier, Duration::from_secs(3), Ask, |reply| Copied(reply.map_or(0, |request: Request| request.0)));
+    ctx.ask(&replier, timeout, Ask, |reply| Copied(reply.map_or(0, |request: Request| request.0)));
     let sender = sender.clone();
     Behaviors::receive_message(move |Copied(number)| {
       sender.send(number).unwrap();

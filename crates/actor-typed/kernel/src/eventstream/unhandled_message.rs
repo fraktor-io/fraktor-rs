@@ -78,6 +78,10 @@ impl UnhandledMessage {
   /// whole protocol value, including any nested boxes. Concrete lookup
   /// examines only the immediate contents. Either read waits while the other has
   /// the value. An unrelated type returns `None` even during that loan.
+  /// A payload that a serializer keeps after the check of `serialize-messages`, and
+  /// that nobody can clone, is unhandled because the actor cannot take it. It can be
+  /// read by its concrete type, and a request for the box returns `None`, as no box
+  /// can own it (`docs/pekko-differences/3708-kept-message-without-clone.yaml`).
   /// While `f` runs, the event counts as locked: waiting inside `f` for
   /// another reading of the same event to end never returns. That covers
   /// calling `with_message` again on the same event from inside `f`, waiting
@@ -95,7 +99,7 @@ impl UnhandledMessage {
     }
     let boxed = raw.downcast_ref::<ErasedCarriedMessage>()?;
     let lent = boxed.lend_for::<T>()?;
-    lent.view::<T>().map(f)
+    lent.read::<T, R>(f)
   }
 }
 
