@@ -1,19 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-//
-// Licensed to the Apache Software Foundation (ASF) under one or more
-// license agreements; and to You under the Apache License, version 2.0:
-//
-//   https://www.apache.org/licenses/LICENSE-2.0
-//
-// This file is part of the Apache Pekko project, which was derived from Akka.
-//
-// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
-//
-// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
-// at the repository root.
-//
-// This file has been modified from the Apache Pekko original.
-
 // spec-kind: interface
 // A store starts with 2@10 and 2@20 for one ID. Saving adds 3@30.
 // Each call observes the result and remaining records. The owner retains a timed-out load

@@ -2,20 +2,6 @@
 // spec-kind: boundary
 // spec-version: 0.2.0
 //
-// Licensed to the Apache Software Foundation (ASF) under one or more
-// license agreements; and to You under the Apache License, version 2.0:
-//
-//   https://www.apache.org/licenses/LICENSE-2.0
-//
-// This file is part of the Apache Pekko project, which was derived from Akka.
-//
-// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
-//
-// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
-// at the repository root.
-//
-// This file has been modified from the Apache Pekko original.
-
 // What a stream sees of a connection whose socket belongs to a Tokio task, and what its peer sees.
 // The peer is a real socket. Three choices keep a run the same on every operating system: the peer
 // resets the connection only while nothing is unread, and the stream then sends no write and no Close;

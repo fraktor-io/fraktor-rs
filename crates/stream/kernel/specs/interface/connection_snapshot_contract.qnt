@@ -1,19 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
-// Licensed to the Apache Software Foundation (ASF) under one or more
-// license agreements; and to You under the Apache License, version 2.0:
-//
-//   https://www.apache.org/licenses/LICENSE-2.0
-//
-// This file is part of the Apache Pekko project, which was derived from Akka.
-//
-// Copyright (C) 2015-2022 Lightbend Inc. <https://www.lightbend.com>
-//
-// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
-// at the repository root.
-//
-// This file has been modified from the Apache Pekko original.
-
 // Clean-room Quint model of the state a diagnostic snapshot shows for one
 // connection, `ConnectionSnapshotState`
 // (crates/stream/kernel/src/kernel/interpreter/connection_snapshot_state.rs),
@@ -27,7 +14,6 @@
 // which `port_protocol.qnt` models with its delivery and chasing. This spec
 // keeps one connection, its phase and its closed sides, and the snapshot of
 // it after every call of the port API.
-// spec-kind: interface
 module connection_snapshot {
   // "Fixed", or the name of a broken snapshot: "BugClosedShowsPhase",
   // "BugPushingShouldPush" or "BugPullingShouldPull". A misspelt name breaks

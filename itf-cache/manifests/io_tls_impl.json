@@ -8,7 +8,7 @@
       "test": "bothCancelsBehindTheFlushTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "d42de6d9baf76d5b5cd2747231b1288578f3c38406996f98f40bac4ad6407cd8"
     },
     "io_tls_impl/brokenFlushAfterUserFinishTest": {
@@ -18,7 +18,7 @@
       "test": "brokenFlushAfterUserFinishTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "b4759318593df65b5e694f9c81c5118b313b66e6413517303c4f30fe239ea73b"
     },
     "io_tls_impl/bufferOverflowTest": {
@@ -28,7 +28,7 @@
       "test": "bufferOverflowTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "eee2ba10b18bdd25a0ef54dcd0a5900c1ec2c7af42a32a080651034428acaa95"
     },
     "io_tls_impl/cancelAfterClosedOutboundWaitsTest": {
@@ -38,7 +38,7 @@
       "test": "cancelAfterClosedOutboundWaitsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "1b09a3d64817273347061ad0fbb478c744197b6552210985bd2bda8126360ccb"
     },
     "io_tls_impl/cancelAfterIgnoredCompleteClosesOutboundTest": {
@@ -48,7 +48,7 @@
       "test": "cancelAfterIgnoredCompleteClosesOutboundTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "3f7786e641944ad8f415b53d96ff5931c6f9844132cc311e5cc34108c9a5c8e1"
     },
     "io_tls_impl/cancelAfterIgnoredCompleteWithIgnoreBothTest": {
@@ -58,7 +58,7 @@
       "test": "cancelAfterIgnoredCompleteWithIgnoreBothTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "191021293da93aaa2cb066a9f7713eab654fad98b6f9cdeb216fcd03cf01a6bf"
     },
     "io_tls_impl/cancelCompletesOnABrokenEngineTest": {
@@ -68,7 +68,7 @@
       "test": "cancelCompletesOnABrokenEngineTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "23c71dc6f42faa4e3e13b27452dd2cd5adfecb06e58736d0c6a325afb5d20922"
     },
     "io_tls_impl/cancelCompletesOnABrokenFlushTest": {
@@ -78,7 +78,7 @@
       "test": "cancelCompletesOnABrokenFlushTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "76f954b8b1c76ed8e5b0b3a429b0ca27719b47229b3c389bbf0b2216b06d7a4d"
     },
     "io_tls_impl/cancelCompletesOnThePeerCloseTest": {
@@ -88,7 +88,7 @@
       "test": "cancelCompletesOnThePeerCloseTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "178de43e23bad88302909e836f9b76b94e49e2e51ddd2ed7ff01838273124fc9"
     },
     "io_tls_impl/cancelCompletesOnTheTransportCancelTest": {
@@ -98,7 +98,7 @@
       "test": "cancelCompletesOnTheTransportCancelTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "e0625a7a1f4b38881cceb3716b6869eb7131888a5ac98ae33edafc980420c385"
     },
     "io_tls_impl/cancelCompletesOnTheTransportEndTest": {
@@ -108,7 +108,7 @@
       "test": "cancelCompletesOnTheTransportEndTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "8636aca06794b89b56320d038c62eb3b8b14c084454e643365ab58cbbe0f860a"
     },
     "io_tls_impl/cancelNeedsTwoWrapsTest": {
@@ -118,7 +118,7 @@
       "test": "cancelNeedsTwoWrapsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "06fd2bbe5d97f354a6538eda5899e0128a1f5830ab5a99e23cd58af0a65ea970"
     },
     "io_tls_impl/cancelWaitsForThePeerTest": {
@@ -128,7 +128,7 @@
       "test": "cancelWaitsForThePeerTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "48562a497d397626141a8dc535bfecc94ed4951fa610a1cb0a1ac454e5b256a2"
     },
     "io_tls_impl/cancelWhileTruncationPendingTest": {
@@ -138,7 +138,7 @@
       "test": "cancelWhileTruncationPendingTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "5ab0f5cecac8b6f48a78bd92b53b6fc59c7b992aac31e0f9b6dd65831f26b934"
     },
     "io_tls_impl/eagerCloseDrainsAcceptedPlaintextTest": {
@@ -148,7 +148,7 @@
       "test": "eagerCloseDrainsAcceptedPlaintextTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "976b82c95697f029e7b52981108e4d40e85fef9dbf2c7e4168532fc3ead5b08d"
     },
     "io_tls_impl/engineSelectionTest": {
@@ -158,7 +158,7 @@
       "test": "engineSelectionTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "f8e4ccb663ff1a605617b450f2a2b8c053b7f18d9315885d3fd174cbf79c7848"
     },
     "io_tls_impl/flushDiscardsAHeldRecordTest": {
@@ -168,7 +168,7 @@
       "test": "flushDiscardsAHeldRecordTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "e49043565fea457e9d13817242078f98695c8ccaec66f7962efce2eea2dd30e8"
     },
     "io_tls_impl/flushGoesBeforeARecordTheEngineLeavesTest": {
@@ -178,7 +178,7 @@
       "test": "flushGoesBeforeARecordTheEngineLeavesTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "ee04385d973c160e9da568aede90b648cb011375614e07256549a8da80fddcf5"
     },
     "io_tls_impl/flushStuckTest": {
@@ -188,7 +188,7 @@
       "test": "flushStuckTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "f7cdbffd1e4d5a8e20c706de2ac2562bb71447a26efe430d945928a4de13a406"
     },
     "io_tls_impl/ignoreCancelKeepsSendingTest": {
@@ -198,7 +198,7 @@
       "test": "ignoreCancelKeepsSendingTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "c5b7740561a6a89b0865e972ae7a9684c4063d7e54b961555c9eb3c1e431fc78"
     },
     "io_tls_impl/ignoreCancelThenUserFinishClosesOutboundTest": {
@@ -208,7 +208,7 @@
       "test": "ignoreCancelThenUserFinishClosesOutboundTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "d96e6334df46374f9f8010daa9fb86ccee884c4933dedcfe66bc9e4f77c00857"
     },
     "io_tls_impl/ignoreCompleteKeepsDeliveringTest": {
@@ -218,7 +218,7 @@
       "test": "ignoreCompleteKeepsDeliveringTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "85f2150989323e57e8074a5498ae46ea281a1d59c37ac60d0796af3b0b9455f7"
     },
     "io_tls_impl/ignoreCompleteKeepsOutboundTest": {
@@ -228,7 +228,7 @@
       "test": "ignoreCompleteKeepsOutboundTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "a8a2b2446f177e11902db71d8b84f4651bc136703bfe6f676881e23598659e87"
     },
     "io_tls_impl/ignoreCompletePeerCloseAfterUserFinishTest": {
@@ -238,7 +238,7 @@
       "test": "ignoreCompletePeerCloseAfterUserFinishTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "88312fb81a83acd2b04ac7fcacdeab8d05a51e0226dbad6732169b2307514c61"
     },
     "io_tls_impl/mutantCancelAfterCompleteIgnoredTest": {
@@ -248,7 +248,7 @@
       "test": "mutantCancelAfterCompleteIgnoredTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "e54665bdfefd51c80327bdabae0afdd706b02a8e4b006b191d9aeb04ecdfe13e"
     },
     "io_tls_impl/mutantCancelDropsAcceptedTest": {
@@ -258,7 +258,7 @@
       "test": "mutantCancelDropsAcceptedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "a1070c1f7616bbb25b52eb224f758b4f00ef1626fa3cd026c16c478a26d61745"
     },
     "io_tls_impl/mutantCloseInboundAfterPeerTest": {
@@ -268,7 +268,7 @@
       "test": "mutantCloseInboundAfterPeerTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "1e2ea3f35496db5b3249f24fe44645c1d382726ff82deaec463db64edcaee5f9"
     },
     "io_tls_impl/mutantCompleteBeforeFlushTest": {
@@ -278,7 +278,7 @@
       "test": "mutantCompleteBeforeFlushTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "6ac8ab150e1ce076a26813b5d96b769c8fd406cf6740c1f9322f5d6e0b54404c"
     },
     "io_tls_impl/mutantCompleteBetweenWrapsTest": {
@@ -288,7 +288,7 @@
       "test": "mutantCompleteBetweenWrapsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "500dc9859dde0b40a8977df9680072d4e312f2870935fff74d8568108c17ab3b"
     },
     "io_tls_impl/mutantCompleteWithPendingTruncationTest": {
@@ -298,7 +298,7 @@
       "test": "mutantCompleteWithPendingTruncationTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "ff46f887debf6add2938e29746349cf9a3fd13fb33731d7205394dda74d39219"
     },
     "io_tls_impl/mutantHalfCloseAfterFlushTest": {
@@ -308,7 +308,7 @@
       "test": "mutantHalfCloseAfterFlushTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "f0aa86247aea2f5821d876d5b53bcd9e98418c994903230171bf82aeee39735f"
     },
     "io_tls_impl/mutantIgnoreCancelClosesTest": {
@@ -318,7 +318,7 @@
       "test": "mutantIgnoreCancelClosesTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "b1a12eecfca1dc7fdd4e90663e75d30d4f220cc12dde3433c4f43d66bc649e2f"
     },
     "io_tls_impl/mutantIgnoreCompleteClosesTest": {
@@ -328,7 +328,7 @@
       "test": "mutantIgnoreCompleteClosesTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "bc941933c4750e217178c8ff1521ee381e99baf83d550d9144367c1c24fb22f5"
     },
     "io_tls_impl/mutantLeaveAfterFlushTest": {
@@ -338,7 +338,7 @@
       "test": "mutantLeaveAfterFlushTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "19d780837279e41abe8cc78bedc15d59763de48afa9e8d30861695ccf3ab8bb4"
     },
     "io_tls_impl/mutantNeedTaskEstablishesTest": {
@@ -348,7 +348,7 @@
       "test": "mutantNeedTaskEstablishesTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "c7118b65c3dd12405881ffe507fa819dbc162343e41853ef34c35073590c872a"
     },
     "io_tls_impl/mutantNeedUnwrapEstablishesTest": {
@@ -358,7 +358,7 @@
       "test": "mutantNeedUnwrapEstablishesTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "42433d5bfbdda14247003457d2ef37d3cc17f45d23594f5f731d1a48636b6af2"
     },
     "io_tls_impl/mutantOverflowGoesOnTest": {
@@ -368,7 +368,7 @@
       "test": "mutantOverflowGoesOnTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "b28bc49d8cd0dd5fda6fb58efd5ffa5147952a10e75f9cee093df27e720928fd"
     },
     "io_tls_impl/mutantPartialTailHidesTheEndTest": {
@@ -378,7 +378,7 @@
       "test": "mutantPartialTailHidesTheEndTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "657ed9bb6aaa3bab4c7108de4f3abd4e3293c2272ab38cd6ef238c8d52ab9166"
     },
     "io_tls_impl/mutantPeerCloseFlushesAgainTest": {
@@ -388,7 +388,7 @@
       "test": "mutantPeerCloseFlushesAgainTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "0c8b51f6c8523821d7b5263c8d79b31c3b3ac2334558c5295a4622993ccd1bf9"
     },
     "io_tls_impl/mutantPeerCloseGoesOnTest": {
@@ -398,7 +398,7 @@
       "test": "mutantPeerCloseGoesOnTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "777492fd33bf9e403938331dc229dda39d09c6125db5f6073566d2a3d4c8aa8a"
     },
     "io_tls_impl/mutantReleaseTwiceTest": {
@@ -408,7 +408,7 @@
       "test": "mutantReleaseTwiceTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "468a16bd27fd842d203de90b5b8846033231c342c4964d40111cd0abdba34720"
     },
     "io_tls_impl/mutantTransportCancelEndsWaitTest": {
@@ -418,7 +418,7 @@
       "test": "mutantTransportCancelEndsWaitTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "ec7535158a5f2f92527a802daa17ac445b6eff308d88bdb40609b0555a04453c"
     },
     "io_tls_impl/mutantTruncationAfterFlushTest": {
@@ -428,7 +428,7 @@
       "test": "mutantTruncationAfterFlushTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "17e6764f4711c796ad2f220784fe9ac5b4c6bd48f6a0f20ad888d8d95b85e445"
     },
     "io_tls_impl/mutantTruncationBeforeAHeldRecordTest": {
@@ -438,7 +438,7 @@
       "test": "mutantTruncationBeforeAHeldRecordTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "69b2f1bdba2fdab84bca09537bb0cf540353a372e34250fa12e46a00fa5e369c"
     },
     "io_tls_impl/mutantTruncationBeforeHandshakeTest": {
@@ -448,7 +448,7 @@
       "test": "mutantTruncationBeforeHandshakeTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "942e491231119fb9f50a431ff426123df13d95ce878ebfba6144c0b082e3610a"
     },
     "io_tls_impl/mutantUnboundedReentryTest": {
@@ -458,7 +458,7 @@
       "test": "mutantUnboundedReentryTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "636baa442a08a0f8817fa2897504f1c003abb4f0aee40a4cdb955b40e9620f81"
     },
     "io_tls_impl/mutantUnderflowDropsPlaintextTest": {
@@ -468,7 +468,7 @@
       "test": "mutantUnderflowDropsPlaintextTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "6066d05251a76c3808ed55252114ae870f20df319bf645f56a0509aa79c5181b"
     },
     "io_tls_impl/mutantUnderflowGoesOnTest": {
@@ -478,7 +478,7 @@
       "test": "mutantUnderflowGoesOnTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "96c257d490055961a548ef24e9f7280273bd208ba1c9c9fb837f557f4d484630"
     },
     "io_tls_impl/needTaskTest": {
@@ -488,7 +488,7 @@
       "test": "needTaskTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "f7c3a6aad063fde50e2f1c420ea3f7a0342c41dcd1764036bafbc9b9cdcf8a70"
     },
     "io_tls_impl/needUnwrapTest": {
@@ -498,7 +498,7 @@
       "test": "needUnwrapTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "53132dd04e65555678da9e5a28e612e5d8985081764ad123ea3570f0d79c9f8c"
     },
     "io_tls_impl/partialOkTest": {
@@ -508,7 +508,7 @@
       "test": "partialOkTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "3b0a3f6f94846871671fb1e60560e4af6ddfc97c68019c7838492c359cea3f04"
     },
     "io_tls_impl/partialTailDoesNotHideTheTruncationTest": {
@@ -518,7 +518,7 @@
       "test": "partialTailDoesNotHideTheTruncationTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "baf86af09c25d668f2dc3743755f474b41e1e4231db87906592674a1e17fcf53"
     },
     "io_tls_impl/partialUnderflowTest": {
@@ -528,7 +528,7 @@
       "test": "partialUnderflowTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "b58654ea81afff81b100d6703d03d2b3ac0e8e84ee243b28534a800cbd69ebfb"
     },
     "io_tls_impl/peerCloseBeforeFlushTest": {
@@ -538,7 +538,7 @@
       "test": "peerCloseBeforeFlushTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "7c9d05dd921bc67fa5d835e7441051d1c0fde8f5ca33644a3053e09b82af28ca"
     },
     "io_tls_impl/peerCloseCompletesTheStageTest": {
@@ -548,7 +548,7 @@
       "test": "peerCloseCompletesTheStageTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "e642df353b13a3ff3985c45bcb52d70ce2bdc1060cf4dac34d3abf6278b5630b"
     },
     "io_tls_impl/peerCloseDuringTheDrainTest": {
@@ -558,7 +558,7 @@
       "test": "peerCloseDuringTheDrainTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "cfc8f795a98974be76c63380ec7c0c0bbf0a875da22dab6b4292aabb04338964"
     },
     "io_tls_impl/peerCloseEndsAnIgnoredCancelTest": {
@@ -568,7 +568,7 @@
       "test": "peerCloseEndsAnIgnoredCancelTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "9f3c7aee9f9c37d93f6d5e36ce9137b194ad7cce33abdc3693389cd06b23e9e0"
     },
     "io_tls_impl/peerCloseNeedsTwoWrapsTest": {
@@ -578,7 +578,7 @@
       "test": "peerCloseNeedsTwoWrapsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "a6cf59a8cb6508a0ec2c0f2f2e835d20ecfb9194b59734383ec5c7afae473c29"
     },
     "io_tls_impl/peerCloseNeedsWrapFlushesFirstTest": {
@@ -588,7 +588,7 @@
       "test": "peerCloseNeedsWrapFlushesFirstTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "29755236998e12c794f72ded194216681f9d7e7f21bb8a88a6a30cf2a78650f9"
     },
     "io_tls_impl/peerCloseWithAcceptedPlaintextTest": {
@@ -598,7 +598,7 @@
       "test": "peerCloseWithAcceptedPlaintextTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "d16637ee4f218f92f28a3b0b528191337dda6830d6b9803630745a116ff19663"
     },
     "io_tls_impl/transportCancelBeforeFlushTest": {
@@ -608,7 +608,7 @@
       "test": "transportCancelBeforeFlushTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "d5f4f437b2e7ce706950a3dfa7d4f95767e0023e76c61b71a8d8f50d023d1124"
     },
     "io_tls_impl/transportCancelBeforeHandshakeTest": {
@@ -618,7 +618,7 @@
       "test": "transportCancelBeforeHandshakeTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "688f5d1da84e7866268855463bd46f81a88130361a44bb49b2a7343315e2fab5"
     },
     "io_tls_impl/transportCancelBehindTheFlushWaitsTest": {
@@ -628,7 +628,7 @@
       "test": "transportCancelBehindTheFlushWaitsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "97ef646c7fcd9f0e73233ec16d7b0229cebf25b5efcd463e796bc46b2cd07617"
     },
     "io_tls_impl/transportCancelReportsTruncationTest": {
@@ -638,7 +638,7 @@
       "test": "transportCancelReportsTruncationTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "5dd3921bafa33178aadfdf6f53159a2845a4e969a9c57b54e66a0f514a606e41"
     },
     "io_tls_impl/transportEofAfterLocalCloseTest": {
@@ -648,7 +648,7 @@
       "test": "transportEofAfterLocalCloseTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "646d7e3365902665ac1fe578c6ca08c65822a47fe8bdd09c808a8ce8f4deb8b3"
     },
     "io_tls_impl/transportEofBeforeFlushTest": {
@@ -658,7 +658,7 @@
       "test": "transportEofBeforeFlushTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "e4e2ad6b47dedfafd5ea0d6c6b36b1da65bc887c874aaa866074237ea7a4cfc2"
     },
     "io_tls_impl/transportEofDuringTheDrainTest": {
@@ -668,7 +668,7 @@
       "test": "transportEofDuringTheDrainTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "63339f80333e3c968a38405de21119f26286177ac6ddfa753b4a28501d395067"
     },
     "io_tls_impl/transportEofFirstTest": {
@@ -678,7 +678,7 @@
       "test": "transportEofFirstTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "538cba8568d2e19ec6f084f0b5b84c1240a577ee6a2a5eaab2f608e68aabf20c"
     },
     "io_tls_impl/transportEofWaitsForAHeldRecordInTheHalfCloseTest": {
@@ -688,7 +688,7 @@
       "test": "transportEofWaitsForAHeldRecordInTheHalfCloseTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "19791e277f8ba0ea3a0e960d17c7d10ebbb1d0564c7d9cbc67992947b4b9ac69"
     },
     "io_tls_impl/transportEofWaitsForAHeldRecordTest": {
@@ -698,7 +698,7 @@
       "test": "transportEofWaitsForAHeldRecordTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "c335e19d8455391eb1c597cabfdbdad74202c1a213099c87d9911b06016b2c2c"
     },
     "io_tls_impl/underflowWithPlaintextTest": {
@@ -708,7 +708,7 @@
       "test": "underflowWithPlaintextTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "f0d54ce112c2ce36f795c08ad3d8e7b561a6705424a5ad1d0d893f9f96df5479"
     },
     "io_tls_impl/unwrapReentryBoundTest": {
@@ -718,7 +718,7 @@
       "test": "unwrapReentryBoundTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "3e027e0f4ee04f0e8cd69bc83e9c52c3226a00267434360dc70bd3ba5af98fcc"
     },
     "io_tls_impl/unwrapReentryResetTest": {
@@ -728,7 +728,7 @@
       "test": "unwrapReentryResetTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "a3ebfe7be67242231893096a97f347eb8463f9a78661adb1770b9b0042e5aeeb"
     },
     "io_tls_impl/unwrapResetAfterCancelTest": {
@@ -738,7 +738,7 @@
       "test": "unwrapResetAfterCancelTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "4cd9aed388355da92bf55ee6c4e2c76e7b6d0520695ab5f4ef5f3d9c7824e084"
     },
     "io_tls_impl/userCancelBeforeFlushTest": {
@@ -748,7 +748,7 @@
       "test": "userCancelBeforeFlushTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "78c78cc835af226b6577e0cbfeb8225a48eefd6b07bd114fa09785d86a7b3ef3"
     },
     "io_tls_impl/userFinishClosesOutboundTest": {
@@ -758,7 +758,7 @@
       "test": "userFinishClosesOutboundTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "99985f8371f5a956f4b096c6cbcd142e45d5970e3a75e99dd4fe6813b024a72b"
     },
     "io_tls_impl/userFinishDiscardsBehindTheFlushTest": {
@@ -768,7 +768,7 @@
       "test": "userFinishDiscardsBehindTheFlushTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "261d8df26ff8940dd01af6b8ce01b133c794cf5b8f540ef3198074b4147b1cdb"
     },
     "io_tls_impl/userFinishNeedsTwoWrapsTest": {
@@ -778,7 +778,7 @@
       "test": "userFinishNeedsTwoWrapsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
+      "qnt_closure_hash": "490ffecfa9b5757a01697580e541c4b170f44d1a3d4079d4ec50b9fb38100af3",
       "itf_json_hash": "3a528fae62c2fffb9596a7d221f7c481b3c9e9b1bf576f712c24eb8d0a17bbed"
     }
   }
