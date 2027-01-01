@@ -434,8 +434,21 @@ fn source_queue_follows_the_cached_runs() {
   assert_rejects_cached_run_mutants("source_queue_contract", BUG_RUNS, SourceQueue::on_this_thread);
 }
 
+/// The cached traces on the thread pools.
+#[test]
+fn source_queue_follows_the_cached_runs_on_threads() {
+  replay_cached_runs("source_queue_contract", RUNS_ON_THREADS, SourceQueue::on_threads);
+  assert_rejects_cached_run_mutants("source_queue_contract", BUG_RUNS, SourceQueue::on_threads);
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn source_queue_rejects_the_bug_runs() {
   assert_rejects_run_mutants(SPEC, BUG_RUNS, SourceQueue::on_this_thread);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn source_queue_rejects_the_bug_runs_on_threads() {
+  assert_rejects_run_mutants(SPEC, BUG_RUNS, SourceQueue::on_threads);
 }
