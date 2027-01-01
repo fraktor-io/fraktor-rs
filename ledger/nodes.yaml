@@ -35694,6 +35694,13 @@ nodes:
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/flow_wire_tap_spec.rs
+    tests_not_counted:
+    - test: call_the_procedure_after_the_element_has_gone_on
+      kind: auxiliary
+      reason: "Added by #4025: the junction of wireTap gives an element to its main outlet before the tap (Graph.scala:795-803). Not an upstream case."
+    - test: go_on_without_a_sink_that_never_asks_or_leaves
+      kind: auxiliary
+      reason: "Added by #4025: a tap that never asks or that cancels neither holds back nor ends the main flow (Graph.scala:812-835). Not an upstream case."
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextLogSpec.scala
