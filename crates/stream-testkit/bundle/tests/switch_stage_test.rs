@@ -58,9 +58,21 @@ use fraktor_stream_testkit::testkit::{
 
 const OUT: OutletId = OutletId::new(0);
 
+/// Scales `duration` by `FRAKTOR_TEST_TIME_FACTOR` (`Duration.dilated`), which is 1.0 when it is unset.
+///
+/// Panics when the variable is not a finite positive number, like the setting that it stands in for
+/// (`TestKitExtension.scala:35-37`).
 fn dilated(duration: Duration) -> Duration {
-  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR").ok().and_then(|value| value.trim().parse::<f64>().ok());
-  duration.mul_f64(factor.filter(|factor| factor.is_finite()).map_or(1.0, |factor| factor.max(1.0)))
+  let factor = env::var_os("FRAKTOR_TEST_TIME_FACTOR").map_or(1.0, |value| {
+    let factor = value.to_str().and_then(|text| text.trim().parse::<f64>().ok());
+    factor
+      .filter(|factor| factor.is_finite() && *factor > 0.0)
+      .unwrap_or_else(|| panic!("FRAKTOR_TEST_TIME_FACTOR must be a finite positive number, was {value:?}"))
+  });
+  if duration.is_zero() {
+    return Duration::ZERO;
+  }
+  Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
 }
 
 #[derive(Debug)]
