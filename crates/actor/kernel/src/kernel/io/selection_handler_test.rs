@@ -47,6 +47,7 @@ use crate::kernel::tests::ChannelBoundary;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Asked {
   Connect(usize, u64),
+  FinishConnect(OperationId),
   Interest(Interest, bool),
   Close(CloseMode),
 }
@@ -114,8 +115,11 @@ impl IoSelector for PromptHost {
     Ok(answer)
   }
 
-  fn finish_connect(&self, _key: ChannelKey, _op: OperationId) -> Result<(), IoError> {
-    Err(IoError::new(IoErrorKind::Unsupported, IoPhase::Connect))
+  fn finish_connect(&self, key: ChannelKey, op: OperationId) -> Result<(), IoError> {
+    self.state().asked.push(Asked::FinishConnect(op));
+    self.answer(IoPhase::Connect, ()).inspect_err(|_| {
+      self.state().opened.remove(&key);
+    })
   }
 
   fn take_accepted(&self, _id: AcceptedId) -> Option<Box<dyn AcceptedTcpStream>> {
@@ -287,6 +291,77 @@ fn check_vacated_registration(scene: &Scene, mut registration: ChannelRegistrati
   assert!(*ran.lock().expect("one thunk"), "no Closed event is due");
   assert_eq!(scene.asked(), [Asked::Connect(0, 2)], "the old registration makes no more requests");
   assert_eq!(scene.registry.registrations(), 1);
+}
+
+/// Posts `event`, and checks that the actor of the channel hears it and nothing else.
+fn check_heard(scene: &mut Scene, event: IoEvent) {
+  scene.host.post(event.clone());
+  let heard = scene.heard();
+  assert_eq!(heard.iter().map(Message::downcast_ref::<IoEvent>).collect::<Vec<_>>(), [Some(&event)]);
+}
+
+// `TcpOutgoingConnection.scala:122-143`: a connect that is not finished is looked at again, as often as the
+// actor asks for it.
+#[test]
+fn a_pending_connect_is_looked_at_again_until_it_is_finished() {
+  let mut scene = Scene::new();
+  let registration = scene.connect().expect("the host opens it");
+  let (key, local) = (registration.key(), SocketAddr::from((Ipv4Addr::LOCALHOST, 8)));
+  scene.asked();
+
+  check_heard(&mut scene, IoEvent::ConnectPending { key, op: OperationId::new(1) });
+  // The request to connect was the first one, and each look is a request of its own.
+  for op in [OperationId::new(2), OperationId::new(3)] {
+    assert_eq!(registration.finish_connect(), Ok(()));
+    assert_eq!(scene.asked(), [Asked::FinishConnect(op)]);
+    check_heard(&mut scene, IoEvent::ConnectPending { key, op });
+  }
+  assert_eq!(registration.finish_connect(), Ok(()));
+  let op = OperationId::new(4);
+  assert_eq!(scene.asked(), [Asked::FinishConnect(op)]);
+  check_heard(&mut scene, IoEvent::Connected { key, op, remote: local, local });
+  assert_eq!(scene.registry.registrations(), 1, "the connection keeps its place");
+}
+
+// `TcpOutgoingConnection.scala:64-72`: the actor hears why and closes the channel itself.
+#[test]
+fn a_connect_that_fails_later_keeps_its_place_until_it_is_closed() {
+  let mut scene = Scene::new();
+  let registration = scene.connect().expect("the host opens it");
+  let key = registration.key();
+  assert_eq!(registration.finish_connect(), Ok(()));
+  scene.asked();
+
+  let error = IoError::new(IoErrorKind::ConnectionRefused, IoPhase::Connect);
+  check_heard(&mut scene, IoEvent::ConnectFailed { key, op: OperationId::new(2), error });
+  assert_eq!(scene.registry.registrations(), 1);
+
+  drop(registration);
+  assert_eq!(scene.asked(), [Asked::Close(CloseMode::Abort)]);
+  assert_eq!(scene.registry.registrations(), 0);
+}
+
+#[test]
+fn refused_finish_connect_vacates_the_channel() {
+  let scene = Scene::new();
+  let registration = scene.connect().expect("the host opens it");
+  scene.host.state().refuses = true;
+
+  assert_eq!(registration.finish_connect(), Err(IoError::new(IoErrorKind::Other, IoPhase::Connect)));
+  check_vacated_registration(&scene, registration);
+}
+
+#[test]
+fn a_closed_channel_does_not_look_at_its_connect() {
+  let scene = Scene::new();
+  let registration = scene.connect().expect("the host opens it");
+  registration.cancel_and_close(CloseMode::Abort, || {});
+  let _next = scene.connect().expect("the host reuses the slot");
+  scene.asked();
+
+  assert_eq!(registration.finish_connect(), Err(IoError::new(IoErrorKind::Closed, IoPhase::Connect)));
+  assert_eq!(scene.asked(), [], "the host is not asked about the next channel either");
+  assert_eq!(scene.registry.registrations(), 1, "the next channel keeps its place");
 }
 
 #[test]
