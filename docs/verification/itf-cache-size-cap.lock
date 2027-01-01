@@ -258,7 +258,7 @@ itf-cache/traces/test_fsm_ref_contract/test_fsm_ref_step_second-failure-ends-the
 itf-cache/traces/test_fsm_ref_contract/test_fsm_ref_step_set-state-cancels-first.itf.json 7090796
 itf-cache/traces/test_fsm_ref_contract/test_fsm_ref_step_state-mark-of-any-generation.itf.json 7092544
 itf-cache/traces/test_fsm_ref_contract/unhandledStep.itf.json 1414726
-itf-cache/traces/test_kit_queue_drop_boundary/init.itf.json 3389282
+itf-cache/traces/test_kit_queue_drop_boundary/init.itf.json 3253818
 itf-cache/traces/thread_names_contract/init.itf.json 5187882
 itf-cache/traces/typed_delivery_durable_queue_contract/mutant/confirmation_not_stored.itf.json 3302347
 itf-cache/traces/typed_delivery_durable_queue_contract/mutant/incomplete_message_loaded.itf.json 3087710

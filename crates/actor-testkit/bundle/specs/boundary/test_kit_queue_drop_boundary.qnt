@@ -93,9 +93,10 @@ module test_kit_queue_drop_boundary {
   // fraktor-added: the calls that take the oldest value, if there is one.
   pure val TAKES_ONE: Set[Call] = Set(ExpectNothing, ExpectOther, CallbackFails)
 
-  // fraktor-added: the calls that take every value that waits.
+  // fraktor-added: the calls that take every value that waits. `TellOtherType` tells a probe a message of
+  // another type, which waits behind the others, and fishes until the probe finds it (#4073).
   pure val TAKES_ALL: Set[Call] = Set(ReceiveTooMany, FishInVain, FishIgnoresAll, FishRefused, FisherPanics,
-    ReceiveOtherType, PickFails, ExpectAllOf)
+    TellOtherType, ReceiveOtherType, PickFails, ExpectAllOf)
 
   // fraktor-added: the calls that make a second value of each one that they take: what a function picks.
   pure val COPIES: Set[Call] = Set(PickFails)
@@ -654,6 +655,18 @@ module test_kit_queue_drop_boundary {
     .expect(state.dropped == 2 and state.waiting == 1 and state.shown == 2 and invariant)
     .then(receive)
     .expect(state.handed == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:54-66
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:300-332
+  // fraktor-added: the sender goes on, and the call that finds the message of another type fails.
+  run probeFindsAnotherTypeTest = init
+    .then(openAs(Probe))
+    .then(arrive)
+    .then(failWith(TellOtherType))
+    .then(arrive)
+    .then(receive)
+    .then(closeAs(BeforeItsSystem))
+    .expect(state.dropped == 2 and state.handed == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:53-60
   // fraktor-added: a message of another type fails the call.

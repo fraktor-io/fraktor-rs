@@ -92,6 +92,7 @@ impl Call {
       | Self::FishIgnoresAll
       | Self::FishRefused
       | Self::FisherPanics
+      | Self::TellOtherType
       | Self::ReceiveOtherType
       | Self::PickFails
       | Self::ExpectAllOf => waiting,

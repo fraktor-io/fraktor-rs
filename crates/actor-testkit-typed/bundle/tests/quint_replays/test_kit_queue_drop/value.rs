@@ -53,6 +53,10 @@ impl Value {
     assert!(self.armed.load(Relaxed));
   }
 
+  pub(crate) const fn id(&self) -> usize {
+    self.id
+  }
+
   pub(crate) fn name(&self) -> String {
     format!("value {}", self.id)
   }

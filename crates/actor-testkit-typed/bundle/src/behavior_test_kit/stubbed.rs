@@ -30,6 +30,7 @@ mod pipe_handle;
 mod stubbed_actor_context;
 mod timer_map;
 mod timer_scheduler;
+mod unhandled_messages;
 
 pub(crate) use active_timer::ActiveTimer;
 pub(crate) use active_timers::ActiveTimers;
@@ -42,3 +43,4 @@ pub(crate) use pipe_handle::StubbedPipeHandle;
 pub use stubbed_actor_context::StubbedActorContext;
 pub(crate) use timer_map::TimerMap;
 pub(crate) use timer_scheduler::StubbedTimerScheduler;
+pub(crate) use unhandled_messages::UnhandledMessages;

@@ -187,6 +187,7 @@ mod sync_testing_example_test;
 mod terminated_spec;
 mod test_appender_spec;
 mod test_probe_fishing_drop_test;
+mod test_probe_other_type_test;
 mod test_probe_spec;
 mod test_probe_test;
 mod timer_order_test;

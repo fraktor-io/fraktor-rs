@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor-testkit-typed/bundle/specs/boundary/other_type_message_boundary.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/other_type_message/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Typed actor MBT",
+  "role": "negative",
+  "test": "other_type_message::replay::the_holders_reject_each_mutant"
+}

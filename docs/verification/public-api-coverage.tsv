@@ -6263,6 +6263,7 @@ pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_boxed
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::uid(&self) -> i32	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::into_payload(self) -> Box<dyn Any + Send>	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::new<T: Send + 'static>(message: T) -> Self	serialize-messages-verification
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::type_name(&self) -> &'static str	test-kit-other-type-message
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::cancel_all_timers(&mut self)	erased-actor-context-replayed
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::cancel_receive_timeout(&mut self)	typed-receive-timeout
@@ -9861,6 +9862,7 @@ pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::n
 pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::self_inbox(&self) -> &TestInbox<T>	behavior-test-kit-effects-pending
 pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::system(&self) -> &ActorSystemStub	typed-system-view
 pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::unhandled_messages(&self) -> &[T]	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext::unhandled_messages_any(&self) -> impl Iterator<Item = & (dyn Any + Send)>	test-kit-other-type-message
 pub fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::cause_message(&self) -> Option<&str>	stored-value
 pub fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::cause_name(&self) -> Option<&str>	gap-testkit-state
 pub fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::from_log_event(event: &dyn LogEvent) -> Self	gap-testkit-state

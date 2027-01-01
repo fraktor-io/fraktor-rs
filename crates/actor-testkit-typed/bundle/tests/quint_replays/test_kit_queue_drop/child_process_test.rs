@@ -438,8 +438,13 @@ fn a_typed_probe_is_sent_a_message_of_another_type() {
     let kit = ActorTestKit::new("TestKitQueueDrop");
     let probe = kit.create_test_probe::<u32>();
     let wrong = probe.actor_ref().unsafe_upcast::<Value>();
-    let failure = failure_of(|| wrong.tell(notes.value(0)));
-    assert!(failure.starts_with("ProbeRef expecting u32"), "{failure}");
+    wrong.tell(notes.value(0));
+    kit.system().classic().downgrade().run_until_idle();
+    assert!(notes.dropped().is_empty(), "the probe queues the message");
+    let failure = failure_of(|| {
+      probe.expect_message(1);
+    });
+    assert!(failure.starts_with("expected 1, found a message of type "), "{failure}");
     assert_eq!(notes.dropped(), [0]);
   });
 }

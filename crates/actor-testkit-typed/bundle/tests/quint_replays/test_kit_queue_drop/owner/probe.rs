@@ -97,8 +97,9 @@ impl Owner for Probe {
       },
       | Call::FisherPanics => self.fish(waiting, || panic!("{REFUSAL}")) == REFUSAL,
       | Call::TellOtherType => {
-        let other = probe.actor_ref().unsafe_upcast::<Box<Value>>();
-        failure_of(|| other.tell(Box::new(values.next()))).starts_with("ProbeRef expecting")
+        probe.actor_ref().unsafe_upcast::<Box<Value>>().tell(Box::new(values.next()));
+        self.kit.system().classic().downgrade().run_until_idle();
+        self.fish(usize::MAX, || FishingOutcome::Continue).starts_with("Unexpected message a message of type ")
       },
       | Call::BlockTooQuick => {
         is_too_quick(&failure_of(|| drop(probe.within(too_long(), too_long(), || values.next()))))

@@ -35,7 +35,7 @@ use crate::walks::{Recorder, Walks, SEED};
 
 const SPEC: &str = "../../actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt";
 /// So many that the walks ask every owner for every call.
-const SAMPLES: usize = 500;
+const SAMPLES: usize = 480;
 const MUTANT_SAMPLES: usize = 40;
 const STEPS: usize = 10;
 

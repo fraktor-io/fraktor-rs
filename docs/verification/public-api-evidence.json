@@ -9409,6 +9409,15 @@
     "exclude": "test-harness",
     "reason": "TestFsmRef is a testkit helper, and its callers are test code. These constructors differ from TestFsmRef::new only in the name, the supervisor, or the dispatcher of the actor. test_fsm_ref_spec.rs and test_fsm_ref_test.rs start machines with each of them."
   },
+  "test-kit-other-type-message": {
+    "mbt": [
+      "other-type-message"
+    ],
+    "quint": [
+      "crates/actor-testkit-typed/bundle/specs/boundary/other_type_message_boundary.qnt#invariant"
+    ],
+    "scope": "An upcast reference tells a real TestProbe messages of another type, and six of its checks return, name the type, or time out as the model says, also in a child process where every message panics as it is dropped. unhandled_messages_any of a real BehaviorTestKit and of a child shows the unhandled messages of both types in the order of the calls."
+  },
   "test-kit-runtime": {
     "pbt": [
       "crates/actor-testkit-typed/bundle/tests/actor_test_kit_test.rs#a_kit_waits_for_a_system_that_runs_on_tokio"

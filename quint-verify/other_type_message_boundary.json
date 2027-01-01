@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor-testkit-typed/bundle/specs/boundary/other_type_message_boundary.qnt",
+  "main": "other_type_message_boundary",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 90
+}

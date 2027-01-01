@@ -16,7 +16,11 @@
 
 //! A probe that a typed test sends messages to and checks.
 
-use crate::{system_driver::SystemDriver, test_kit_settings::TestKitSettings, test_probe::probe_command::ProbeCommand};
+use crate::{
+  system_driver::SystemDriver,
+  test_kit_settings::TestKitSettings,
+  test_probe::{probe_command::ProbeCommand, probe_message::ProbeMessage},
+};
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Terminated};
 use std::{
@@ -26,6 +30,7 @@ use std::{
 };
 
 mod probe_command;
+mod probe_message;
 mod probe_ref;
 mod test_probe_impl;
 
@@ -44,9 +49,10 @@ mod tests;
 pub struct TestProbe<M: 'static> {
   actor: ActorRef<ProbeCommand<M>>,
   reference: ActorRef<M>,
+  /// A message of another type waits here, too, and the check that takes it fails.
   /// The probe or its actor may be the last owner. Either drops the messages
   /// that nobody has received one by one, as each drop may panic.
-  queue: Arc<Mutex<DropOneByOne<VecDeque<M>>>>,
+  queue: Arc<Mutex<DropOneByOne<VecDeque<ProbeMessage<M>>>>>,
   terminations: Arc<Mutex<VecDeque<Terminated>>>,
   driver: SystemDriver,
   settings: TestKitSettings,
