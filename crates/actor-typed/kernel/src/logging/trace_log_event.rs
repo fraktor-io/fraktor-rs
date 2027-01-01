@@ -39,6 +39,7 @@ pub struct TraceLogEvent {
   cause_name: Option<String>,
   cause_message: Option<String>,
   cause_type_id: Option<TypeId>,
+  cause_is_no_stack_trace: bool,
   log_source: String,
   actor_log_class: Option<ActorLogClass>,
   logger_name: Option<String>,
@@ -55,6 +56,7 @@ impl TraceLogEvent {
       cause_name: None,
       cause_message: None,
       cause_type_id: None,
+      cause_is_no_stack_trace: false,
       log_source,
       actor_log_class: None,
       logger_name: None,
@@ -76,6 +78,7 @@ impl TraceLogEvent {
       cause_name: Some(cause_name),
       cause_message,
       cause_type_id: cause.type_id(),
+      cause_is_no_stack_trace: cause.leaves_out_stack_trace(),
       log_source,
       actor_log_class: None,
       logger_name: None,
@@ -184,5 +187,12 @@ impl TraceLogEvent {
   /// Returns the concrete `TypeId` of the cause, if known.
   pub const fn cause_type_id(&self) -> Option<TypeId> {
     self.cause_type_id
+  }
+
+  /// Returns whether the cause is a `NoStackTrace`, as
+  /// [`LogEvent::cause_is_no_stack_trace`](fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_is_no_stack_trace)
+  /// tells it.
+  pub const fn cause_is_no_stack_trace(&self) -> bool {
+    self.cause_is_no_stack_trace
   }
 }

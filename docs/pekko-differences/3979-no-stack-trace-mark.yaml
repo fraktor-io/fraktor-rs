@@ -1,0 +1,23 @@
+category: >-
+  Rust constraint (stable Rust cannot ask a value of an unknown type whether it implements a trait; approved by the
+  owner on 2027-01-01, #3979)
+topic: Where a logger does not see that an error of an application is a `NoStackTrace`
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/event/Logging.scala:1165-1174` (`stackTraceFor`),
+  `actor-tests/src/test/scala/org/apache/pekko/event/LoggerSpec.scala:330-343`,
+  `actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/TestException.scala:21`
+current_behavior: >-
+  Pekko tests the class of a `Throwable` with `case _: NoStackTrace`, so an exception that mixes in `NoStackTrace`
+  is always logged without a stack trace. In fraktor an error type implements the trait `NoStackTrace`, and the
+  failure keeps the mark when `ActorError::no_stack_trace` or `ActorError::custom_no_stack_trace` makes it, also
+  when that `ActorError` is raised by a panic. `ActorError::from`, `ActorError::custom`, the `?` operator,
+  `LogPublisher::error` with the bare error, and a panic with the bare error take a value of any type. Stable Rust
+  has no specialization that could ask there for the trait, so the error is logged with a stack trace.
+  `Error::with_cause` takes a cause that may borrow, which Rust cannot downcast, so it does not see the mark of an
+  `ActorError` either. The kernel knows `ActorKilledError`, `DeathPactError` and `AskTimeoutError` by their types
+  everywhere. The contract is `log_stack_trace_contract.qnt`.
+issue: '#3979'
+resolution_plan: >-
+  None (approved 2027-01-01, #3979). The entry goes when stable Rust can ask a generic value for an optional trait,
+  and the generic ways then keep the mark as well.
+status: —

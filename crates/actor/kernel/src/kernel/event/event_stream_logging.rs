@@ -608,5 +608,5 @@ fn logger_init_failure(name: &str, sent: &str) -> (String, ConfigurationError) {
 }
 
 fn shared_cause<T: Any + Send + Sync>(value: T) -> ErrorCause {
-  ErrorCause::Shared(Arc::from(Box::new(value) as Box<dyn Any + Send + Sync>))
+  ErrorCause::shared_value(Arc::from(Box::new(value) as Box<dyn Any + Send + Sync>))
 }

@@ -945,6 +945,7 @@ pub const fn fraktor_actor_typed_kernel::logging::LogOptions::enabled(&self) -> 
 pub const fn fraktor_actor_typed_kernel::logging::LogOptions::level(&self) -> LogLevel	data-value
 pub const fn fraktor_actor_typed_kernel::logging::LogOptions::new() -> Self	data-value
 pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::actor_log_class(&self) -> Option<ActorLogClass>	gap-actor-event
+pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::cause_is_no_stack_trace(&self) -> bool	no-stack-trace-mark
 pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::cause_type_id(&self) -> Option<TypeId>	gap-actor-event
 pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::context_id(&self) -> Option<usize>	stored-value
 pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::level(&self) -> LogLevel	gap-actor-event
@@ -4625,6 +4626,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::Info::without_message(mut s
 pub fn fraktor_actor_kernel::kernel::actor::logging::InitializeLogger::bus(&self) -> &EventStreamBus	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::InitializeLogger::new(bus: EventStreamBus) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::actor_log_class(&self) -> Option<ActorLogClass>	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_is_no_stack_trace(&self) -> bool	no-stack-trace-mark
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_message(&self) -> Option<&str>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_name(&self) -> Option<&str>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_stack_trace(&self) -> Option<&(dyn Display + Send + Sync)>	std-out-logger-format
@@ -4789,12 +4791,14 @@ pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::as_source(&
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::cause(&self) -> Option<&Self>	stash-unstash-failure
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::cause_type(&self) -> &'static str	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::custom<T: Any + Send + Sync + fmt::Display + fmt::Debug + 'static>(value: T) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::custom_no_stack_trace<T: Any + NoStackTrace + Send + Sync + fmt::Display + fmt::Debug + 'static>(value: T) -> Self	no-stack-trace-mark
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::downcast_ref<T: Any>(&self) -> Option<&T>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::from_panic_payload(payload: Box<dyn Any + Send>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::from_source(source: &(dyn Error + 'static)) -> Option<Self>	data-value
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::into_boxed_error(self) -> Box<dyn Error + Send + Sync>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::is<T: Any>(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::message(message: impl Into<String>) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::no_stack_trace<E: Error + NoStackTrace + Send + Sync + 'static>(error: E) -> Self	no-stack-trace-mark
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::same_instance(&self, other: &Self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::with_cause(self, cause: Self) -> Self	stash-unstash-failure
 pub fn fraktor_actor_kernel::kernel::actor::supervision::DeathPactError::dead(&self) -> &ActorRef	death-pact-supervision
@@ -4805,6 +4809,7 @@ pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::cause_typ
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::from_actor_error(error: ActorError) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::is<T: Any>(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::kind(&self) -> FailureKind	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::leaves_out_stack_trace(&self) -> bool	no-stack-trace-mark
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::logged_name(&self) -> &str	failure-cause-logged-name
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::message(&self) -> Option<&str>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::original_cause(&self) -> Option<FailureCause>	gap-actor-executor
@@ -10148,6 +10153,7 @@ pub fraktor_actor_domain::event::CauseClass::AskTimeout	stack-trace-decision
 pub fraktor_actor_domain::event::CauseClass::DeathPact	stack-trace-decision
 pub fraktor_actor_domain::event::CauseClass::PostRestart	stack-trace-decision
 pub fraktor_actor_domain::event::CausePayload::ActorKilled	stack-trace-decision
+pub fraktor_actor_domain::event::CausePayload::ApplicationNoStackTrace	stack-trace-decision
 pub fraktor_actor_domain::event::CausePayload::AskTimeout	stack-trace-decision
 pub fraktor_actor_domain::event::CausePayload::DeathPact	stack-trace-decision
 pub fraktor_actor_domain::event::CausePayload::Other	stack-trace-decision
@@ -15544,6 +15550,7 @@ pub trait fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask: Send + 
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor: Send + Sync	gap-actor-time
 pub trait fraktor_actor_kernel::kernel::actor::setup::Setup: Any + Send + Sync + fmt::Debug	gap-actor-config
 pub trait fraktor_actor_kernel::kernel::actor::supervision::IntoCallbackResult<T, E = ActorError>	circuit-breaker
+pub trait fraktor_actor_kernel::kernel::actor::supervision::NoStackTrace	no-stack-trace-mark
 pub trait fraktor_actor_kernel::kernel::actor::supervision::Throwable: Error	remote-throwable
 pub trait fraktor_actor_kernel::kernel::actor::timer::TimerScheduler	classic-actor-timers
 pub trait fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue<E>	gap-collections

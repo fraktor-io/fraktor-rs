@@ -2773,6 +2773,19 @@
     ],
     "scope": "ErasedActorContext::take_nested_behavior_on_failure_erased on a live typed actor matches depth and runtime type. A miss preserves both layers and the outer behavior. A hit returns the matching layer once and clears all three slots."
   },
+  "no-stack-trace-mark": {
+    "quint": [
+      "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt#invariant"
+    ],
+    "mbt": [
+      "log-stack-trace"
+    ],
+    "lean": [
+      "tools/lean/product/LogStackTrace/Proofs.lean#leaves_out_refines",
+      "tools/lean/product/LogStackTrace/Proofs.lean#application_no_stack_trace_leaves_out"
+    ],
+    "scope": "An error type marked with NoStackTrace and made into a failure by ActorError::no_stack_trace or ActorError::custom_no_stack_trace is logged as its class and message alone, when the actor raised it itself. A wrapper that the kernel raises around it is logged with a stack trace. FailureCause::leaves_out_stack_trace decides, and LogEvent::cause_is_no_stack_trace and TraceLogEvent::cause_is_no_stack_trace answer with that decision. The log-stack-trace MBT fails a real actor at each origin with such an error and prints the event. The unit tests of the kernel keep the mark through clone, with_cause, from_source and a panic with the ActorError. docs/pekko-differences/3979-no-stack-trace-mark.yaml records where Rust cannot see the mark."
+  },
   "numeric-read-bounds": {
     "lean": [
       "tools/lean/product/NumericRead/Proofs.lean#decide_refines",
@@ -6191,12 +6204,14 @@
       "tools/lean/product/LogStackTrace/Proofs.lean#a_path_is_no_class",
       "tools/lean/product/LogStackTrace/Proofs.lean#of_failure_refines",
       "tools/lean/product/LogStackTrace/Proofs.lean#leaves_out_refines",
+      "tools/lean/product/LogStackTrace/Proofs.lean#application_no_stack_trace_leaves_out",
+      "tools/lean/product/LogStackTrace/Proofs.lean#other_value_leaves_out",
       "tools/lean/product/LogStackTrace/Proofs.lean#name_decides_as_the_class"
     ],
     "quint": [
       "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt#invariant"
     ],
-    "scope": "For every SupervisionFailureKind and every CausePayload, StackTraceDecision::leaves_out is the answer of Logging.stackTraceFor for the class that CauseClass::of_failure gives, whose name is the one of the exception in Pekko, and a failure whose class is not known has a stack trace. For every byte slice StackTraceDecision::is_no_stack_trace is whether the name is exactly ActorKilledException, DeathPactException, or AskTimeoutException, so the path of a Rust type never is, and neither is a cause that is called NoCause. The kernel tells its own exceptions by their type (FailureCause::payload_of_type). The log-stack-trace MBT prints the causes that a supervisor of real actors received."
+    "scope": "For every SupervisionFailureKind and every CausePayload, StackTraceDecision::leaves_out is the answer of Logging.stackTraceFor for the class that CauseClass::of_failure gives, whose name is the one of the exception in Pekko, and a failure whose class is not known has a stack trace, unless its payload is ApplicationNoStackTrace. For every byte slice StackTraceDecision::is_no_stack_trace is whether the name is exactly ActorKilledException, DeathPactException, or AskTimeoutException, so the path of a Rust type never is, and neither is a cause that is called NoCause. The kernel tells its own exceptions by their type (FailureCause::payload_of_type). The log-stack-trace MBT prints the causes that a supervisor of real actors received."
   },
   "startup-dispatcher-refusal": {
     "pbt": [

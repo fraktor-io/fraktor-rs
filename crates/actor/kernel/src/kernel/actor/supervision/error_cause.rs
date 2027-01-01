@@ -49,7 +49,13 @@ type Payload = Box<dyn Any + Send>;
 #[derive(Clone)]
 pub(crate) enum ErrorCause {
   /// A payload that is `Send + Sync`, shared the way the logger shares a cause.
-  Shared(Arc<dyn Any + Send + Sync>),
+  Shared {
+    /// The value.
+    value: Arc<dyn Any + Send + Sync>,
+    /// Whether the value was declared a
+    /// [`NoStackTrace`](crate::kernel::actor::supervision::NoStackTrace).
+    no_stack_trace: bool,
+  },
   /// A payload that is only known to be `Send`, in a slot a reader lends it out
   /// of.
   Captured {
@@ -70,6 +76,12 @@ pub(crate) enum ErrorCause {
 }
 
 impl ErrorCause {
+  /// Keeps `value` in [`Self::Shared`], without the mark of a
+  /// [`NoStackTrace`](crate::kernel::actor::supervision::NoStackTrace).
+  pub(crate) const fn shared_value(value: Arc<dyn Any + Send + Sync>) -> Self {
+    Self::Shared { value, no_stack_trace: false }
+  }
+
   /// Keeps `error` in [`Self::Shared`] directly without allocating or locking.
   pub(crate) fn from_actor_error(error: ActorError) -> Self {
     error.into_error_cause()
@@ -78,7 +90,7 @@ impl ErrorCause {
   /// Keeps `cause` in [`Self::Shared`].
   #[cfg(target_has_atomic = "ptr")]
   pub(crate) fn from_shared_arc<C: Send + Sync + 'static>(cause: Arc<C>) -> Self {
-    Self::Shared(cause as Arc<dyn Any + Send + Sync>)
+    Self::shared_value(cause as Arc<dyn Any + Send + Sync>)
   }
 
   /// Keeps `cause` in [`Self::Shared`] on targets without pointer-width atomics.
@@ -90,7 +102,7 @@ impl ErrorCause {
     // vtable (preserving the exact size and alignment of `C`), while
     // `portable_atomic_util::Arc` stores `ArcInner<T>` as `#[repr(C)]` and
     // recovers the header via `align_of_val(&*raw)`. Ownership transfers once.
-    Self::Shared(unsafe { Arc::from_raw(raw) })
+    Self::shared_value(unsafe { Arc::from_raw(raw) })
   }
 
   /// Keeps `payload`, sharing it when its concrete type is one the logger can
@@ -102,10 +114,10 @@ impl ErrorCause {
       | Err(other) => other,
     };
     if let Some(text) = payload.downcast_ref::<&'static str>().copied() {
-      return Self::Shared(Arc::from(Box::new(text) as Box<dyn Any + Send + Sync>));
+      return Self::shared_value(Arc::from(Box::new(text) as Box<dyn Any + Send + Sync>));
     }
     match payload.downcast::<String>() {
-      | Ok(text) => Self::Shared(Arc::from(Box::new(*text) as Box<dyn Any + Send + Sync>)),
+      | Ok(text) => Self::shared_value(Arc::from(Box::new(*text) as Box<dyn Any + Send + Sync>)),
       | Err(payload) => {
         let type_id = payload.as_ref().type_id();
         let below = Self::own_cause(payload.as_ref()).cloned().map(FailureCause::from_actor_error);
@@ -147,8 +159,8 @@ impl ErrorCause {
   /// this never takes the slot and may be called while the value is lent out.
   pub(crate) fn type_id(&self) -> TypeId {
     match self {
-      | Self::Shared(cause) => {
-        let value: &(dyn Any + Send + Sync) = cause.as_ref();
+      | Self::Shared { value, .. } => {
+        let value: &(dyn Any + Send + Sync) = value.as_ref();
         value.type_id()
       },
       | Self::Captured { type_id, .. } => *type_id,
@@ -162,8 +174,8 @@ impl ErrorCause {
     self.type_id() == TypeId::of::<T>()
   }
 
-  /// Returns which of the kernel's own exceptions the value is, without taking
-  /// the slot.
+  /// Returns which of the kernel's own exceptions the value is, or whether it was
+  /// declared a `NoStackTrace` of an application, without taking the slot.
   pub(crate) fn payload(&self) -> CausePayload {
     if self.is::<ActorKilledError>() {
       CausePayload::ActorKilled
@@ -171,8 +183,21 @@ impl ErrorCause {
       CausePayload::DeathPact
     } else if self.is::<AskTimeoutError>() {
       CausePayload::AskTimeout
+    } else if self.is_marked_no_stack_trace() {
+      CausePayload::ApplicationNoStackTrace
     } else {
       CausePayload::Other
+    }
+  }
+
+  /// Returns whether the value was declared a
+  /// [`NoStackTrace`](crate::kernel::actor::supervision::NoStackTrace) when its
+  /// [`ActorError`] was made.
+  fn is_marked_no_stack_trace(&self) -> bool {
+    match self {
+      | Self::Shared { no_stack_trace, .. } => *no_stack_trace,
+      | Self::Captured { .. } => false,
+      | Self::Caused { thrown, .. } => thrown.is_marked_no_stack_trace(),
     }
   }
 
@@ -185,7 +210,7 @@ impl ErrorCause {
   /// [`CauseReadBusy`].
   pub(crate) fn with_ref<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy> {
     match self {
-      | Self::Shared(cause) => Ok(cause.as_ref().downcast_ref::<T>().map(f)),
+      | Self::Shared { value, .. } => Ok(value.as_ref().downcast_ref::<T>().map(f)),
       | Self::Captured { type_id, slot } => {
         if *type_id != TypeId::of::<T>() {
           return Ok(None);
@@ -209,7 +234,7 @@ impl ErrorCause {
   /// [`with_ref`](Self::with_ref) lends a value of a known type.
   pub(crate) fn with_any<R>(&self, f: impl FnOnce(&(dyn Any + Send)) -> R) -> Result<R, CauseReadBusy> {
     match self {
-      | Self::Shared(cause) => Ok(f(cause.as_ref())),
+      | Self::Shared { value, .. } => Ok(f(value.as_ref())),
       | Self::Captured { slot, .. } => {
         let Some(payload) = slot.with(Option::take) else {
           return Err(CauseReadBusy);
@@ -226,7 +251,7 @@ impl ErrorCause {
   /// Returns whether both hold the same value, not merely equal ones.
   pub(crate) fn same_value(&self, other: &Self) -> bool {
     match (self, other) {
-      | (Self::Shared(left), Self::Shared(right)) => Arc::ptr_eq(left, right),
+      | (Self::Shared { value: left, .. }, Self::Shared { value: right, .. }) => Arc::ptr_eq(left, right),
       | (Self::Captured { slot: left, .. }, Self::Captured { slot: right, .. }) => Arc::ptr_eq(left, right),
       | (Self::Caused { thrown: left, .. }, Self::Caused { thrown: right, .. }) => left.same_value(right),
       | _ => false,
@@ -237,7 +262,7 @@ impl ErrorCause {
   /// shared.
   pub(crate) fn shared(&self) -> Option<Arc<dyn Any + Send + Sync>> {
     match self {
-      | Self::Shared(cause) => Some(Arc::clone(cause)),
+      | Self::Shared { value, .. } => Some(Arc::clone(value)),
       | Self::Captured { .. } => None,
       | Self::Caused { thrown, .. } => thrown.shared(),
     }
@@ -247,7 +272,7 @@ impl ErrorCause {
   pub(crate) fn thrown(&self) -> Self {
     match self {
       | Self::Caused { thrown, .. } => thrown.as_ref().clone(),
-      | Self::Shared(_) | Self::Captured { .. } => self.clone(),
+      | Self::Shared { .. } | Self::Captured { .. } => self.clone(),
     }
   }
 
@@ -255,7 +280,7 @@ impl ErrorCause {
   pub(crate) fn below(&self) -> Option<&FailureCause> {
     match self {
       | Self::Caused { below, .. } => Some(below),
-      | Self::Shared(_) | Self::Captured { .. } => None,
+      | Self::Shared { .. } | Self::Captured { .. } => None,
     }
   }
 
@@ -265,7 +290,7 @@ impl ErrorCause {
   #[cfg(feature = "test-support")]
   pub(crate) fn into_payload(self) -> Option<Payload> {
     match self {
-      | Self::Shared(cause) => {
+      | Self::Shared { value: cause, .. } => {
         if let Some(text) = cause.downcast_ref::<&'static str>() {
           Some(Box::new(*text))
         } else if let Some(text) = cause.downcast_ref::<String>() {

@@ -16,9 +16,10 @@
 
 //! The class of the value that a failure raised, as far as the kernel knows it.
 
-/// The kernel's own exceptions that the value of a failure can be.
+/// What the kernel knows of the class of the value that a failure raised.
 ///
-/// The kernel reads the concrete type of the value and passes only this on.
+/// The kernel reads the concrete type of the value, and whether the value was
+/// declared a `NoStackTrace`, and passes only this on.
 #[derive(Clone, Copy)]
 pub enum CausePayload {
   /// `ActorKilledException` (`actor/Actor.scala:177`).
@@ -27,6 +28,9 @@ pub enum CausePayload {
   DeathPact,
   /// `AskTimeoutException` (`pattern/AskSupport.scala:39`).
   AskTimeout,
+  /// A value of an application that mixes in `scala.util.control.NoStackTrace`,
+  /// as `MyCause` of `LoggerSpec.scala:331` does.
+  ApplicationNoStackTrace,
   /// A value of any other type, or no value.
   Other,
 }

@@ -16,11 +16,12 @@
 
 use alloc::boxed::Box;
 use alloc::{
+  format,
   string::{String, ToString},
   vec,
   vec::Vec,
 };
-use core::{any, error::Error, iter};
+use core::{any, error::Error, fmt, iter};
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
@@ -31,6 +32,7 @@ use crate::kernel::actor::supervision::DeathPactError;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::supervision::FailureKind;
+use crate::kernel::actor::supervision::NoStackTrace;
 use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::routing::AskTimeoutError;
@@ -245,4 +247,79 @@ fn a_recorded_type_tells_the_exception_by_its_whole_path() {
     let cause = FailureCause::from_chain(vec![link]);
     assert_eq!((cause.class_name(), cause.leaves_out_stack_trace()), (Some(type_name), leaves_out));
   }
+}
+
+/// An exception of an application that mixes in `NoStackTrace` (`LoggerSpec.scala:331`).
+#[derive(Debug)]
+struct Marked;
+
+impl fmt::Display for Marked {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("marked")
+  }
+}
+
+impl Error for Marked {}
+
+impl NoStackTrace for Marked {}
+
+/// `Logging.scala:1167`: the class of a `Throwable` stays what it is, whatever happens to
+/// the `Throwable`.
+#[test]
+fn an_error_stays_a_no_stack_trace_on_every_way_to_a_cause() {
+  let below = || ActorError::message("below");
+  for error in [ActorError::no_stack_trace(Marked), ActorError::custom_no_stack_trace(Marked)] {
+    let caused = error.clone().with_cause(below());
+    let reopened = caused.as_source().and_then(ActorError::from_source).expect("a view of a failure with a cause");
+    for (way, error) in [
+      ("clone", error.clone()),
+      ("with_cause", caused.clone()),
+      ("with_cause twice", caused.clone().with_cause(ActorError::message("last"))),
+      ("from_source", reopened),
+      ("from_panic_payload", ActorError::from_panic_payload(Box::new(error.clone()))),
+      ("from_panic_payload with a cause", ActorError::from_panic_payload(Box::new(caused.clone()))),
+    ] {
+      let cause = FailureCause::from_actor_error(error.clone());
+      assert!(cause.is::<Marked>() && cause.leaves_out_stack_trace(), "{way}");
+      assert!(cause.clone().leaves_out_stack_trace(), "{way}");
+      let value = ErrorCause::from_payload(Box::new(error));
+      for (kind, leaves_out) in [
+        (FailureKind::MessageHandling, true),
+        (FailureKind::NonException, true),
+        (FailureKind::Initialization, false),
+        (FailureKind::PostRestart, false),
+      ] {
+        let cause = FailureCause::thrown(kind, None, Some(value.clone()));
+        assert_eq!(cause.leaves_out_stack_trace(), leaves_out, "{way}: {kind:?}");
+      }
+    }
+  }
+}
+
+/// Only the failure that was made with the mark has it: neither the same type without it, nor
+/// the failure above or below.
+#[test]
+fn the_mark_belongs_to_one_failure() {
+  let marked = || ActorError::no_stack_trace(Marked);
+  for (error, [this, below]) in [
+    (ActorError::from(Marked).with_cause(marked()), [false, true]),
+    (marked().with_cause(ActorError::custom(Marked)), [true, false]),
+    (ActorError::from_panic_payload(Box::new(Marked)).with_cause(marked()), [false, true]),
+  ] {
+    let cause = FailureCause::from_actor_error(error);
+    assert!(cause.is::<Marked>());
+    assert_eq!(cause.leaves_out_stack_trace(), this);
+    assert_eq!(cause.cause().map(FailureCause::leaves_out_stack_trace), Some(below));
+  }
+}
+
+/// An error of an application has no class of Pekko, and its type names it as before.
+#[test]
+fn a_marked_error_is_otherwise_the_error_that_it_was() {
+  let (marked, plain) = (ActorError::no_stack_trace(Marked), ActorError::from(Marked));
+  assert_eq!(marked.cause_type(), plain.cause_type());
+  assert_eq!((marked.to_string(), format!("{marked:?}")), (plain.to_string(), format!("{plain:?}")));
+  assert!(marked.as_error().is_some() && ActorError::custom_no_stack_trace(Marked).as_error().is_none());
+  let value = Some(ErrorCause::from_actor_error(marked));
+  assert_eq!(FailureCause::thrown(FailureKind::MessageHandling, None, value).class_name(), None);
 }

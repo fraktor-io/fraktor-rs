@@ -143,19 +143,20 @@ def valueOf : CausePayload → Value
   | .ActorKilled => .actorKilled
   | .DeathPact => .deathPact
   | .AskTimeout => .askTimeout
+  | .ApplicationNoStackTrace => .applicationNoStackTrace
   | .Other => .unknown
 
 /-- The class of a failure is Pekko's, by name, for every kind and
-every value, and there is none exactly when Pekko's class is not known. -/
+every value, and there is none exactly when it is a class of the application. -/
 theorem of_failure_refines (kind : SupervisionFailureKind) (payload : CausePayload) :
     CauseClass.of_failure kind payload
-      ⦃ cls => match cls, failureClass (originOf kind) (valueOf payload) with
+      ⦃ cls => match cls, (failureClass (originOf kind) (valueOf payload)).pekkoName with
         | some c, some text => CauseClass.name c ⦃ word => word.val.map (·.val) = codes text ⦄
         | none, none => True
         | _, _ => False ⦄ := by
   cases kind <;> cases payload <;>
     simp only [CauseClass.of_failure, CauseClass.name, originOf, valueOf, failureClass,
-      raisedByPekko, classOfValue, Option.or, WP.spec_ok] <;> decide +kernel
+      raisedByPekko, classOfValue, Option.getD, Throwable.pekkoName, WP.spec_ok] <;> decide +kernel
 
 /-- The extracted decision is `leavesOut` for every failure kind and every value, and it never
 fails. -/
@@ -165,6 +166,29 @@ theorem leaves_out_refines (kind : SupervisionFailureKind) (payload : CausePaylo
   cases kind <;> cases payload <;>
     simp only [StackTraceDecision.leaves_out, CauseClass.of_failure, CauseClass.is_no_stack_trace,
       bind_ok, WP.spec_ok] <;> decide
+
+/-- An exception of the application that mixes in `NoStackTrace` is printed without a stack trace
+exactly when the actor raised it itself, and with the one of the wrapper when Pekko raised
+`ActorInitializationException` or `PostRestartException` around it
+(`actor/Actor.scala:198-199,247-251`, `event/Logging.scala:1165-1174`). `Kill` and an unhandled
+`Terminated` are a `NoStackTrace` of Pekko whatever the value is. -/
+theorem application_no_stack_trace_leaves_out (kind : SupervisionFailureKind) :
+    StackTraceDecision.leaves_out kind .ApplicationNoStackTrace
+      ⦃ b => b = true ↔ kind ≠ .Initialization ∧ kind ≠ .PostRestart ⦄ := by
+  apply WP.spec_mono (leaves_out_refines kind .ApplicationNoStackTrace)
+  rintro b rfl
+  cases kind <;> simp [leavesOut, failureClass, raisedByPekko, classOfValue, originOf, valueOf,
+    Throwable.isNoStackTrace, noStackTraceClasses]
+
+/-- The mark is the only difference that an exception of the application makes: without it, the same
+failure is printed with a stack trace unless Pekko raised a `NoStackTrace` of its own. -/
+theorem other_value_leaves_out (kind : SupervisionFailureKind) :
+    StackTraceDecision.leaves_out kind .Other
+      ⦃ b => b = true ↔ kind = .Killed ∨ kind = .DeathPact ⦄ := by
+  apply WP.spec_mono (leaves_out_refines kind .Other)
+  rintro b rfl
+  cases kind <;> simp [leavesOut, failureClass, raisedByPekko, classOfValue, originOf, valueOf,
+    Throwable.isNoStackTrace, noStackTraceClasses]
 
 /-- The name of a class, read as text, decides as the class itself does. -/
 theorem name_decides_as_the_class (cls : CauseClass) :

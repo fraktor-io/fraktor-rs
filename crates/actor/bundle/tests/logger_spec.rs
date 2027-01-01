@@ -55,10 +55,11 @@
 //     `LoggerMailbox.cleanUp` prints to. The manual executor runs nothing between the publishes and
 //     `terminate`, so all three events are still queued when the logger stops, which is the backlog
 //     the original's 500 ms sleep on "msg1" makes likely.
-//   * `MyCause` of the original mixes in `NoStackTrace`. A type of an application cannot do that in
-//     the port, so the case logs an `AskTimeoutError`, the port of a `NoStackTrace` of Pekko
-//     (`AskSupport.scala:39`). It also checks the one-line form, which tells the two ways of
-//     `Logging.stackTraceFor` (`Logging.scala:1165-1174`) apart.
+//   * `MyCause` of the original mixes in `NoStackTrace`. The port's `MyCause` implements the marker
+//     trait, and `ActorError::no_stack_trace` keeps the mark. The case also checks the one-line form,
+//     which tells the two ways of `Logging.stackTraceFor` (`Logging.scala:1165-1174`) apart, and a
+//     second case checks it for an `AskTimeoutError`, a `NoStackTrace` of Pekko itself
+//     (`AskSupport.scala:39`).
 
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::{
@@ -101,8 +102,10 @@ use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_
 use jiff::{civil::date, tz::TimeZone, Timestamp};
 
 use core::any::{self, Any};
+use core::{error, fmt};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use fraktor_actor_kernel::kernel::actor::supervision::NoStackTrace;
 use fraktor_actor_kernel::kernel::routing::AskTimeoutError;
 const LOGGER_QUEUE: &str = "pekko.actor.mailbox.logger-queue";
 
@@ -397,18 +400,48 @@ fn std_out_logger_must_format_timestamp_to_with_system_default_time_zone() {
   assert_eq!(log.timestamp(&event), expected);
 }
 
-#[test]
-fn std_out_logger_must_include_the_cause_message_in_the_log_message_even_exceptions_with_no_stack_trace() {
+/// `class MyCause(msg: String) extends RuntimeException(msg) with NoStackTrace`
+/// (`LoggerSpec.scala:331`).
+#[derive(Debug)]
+struct MyCause(&'static str);
+
+impl fmt::Display for MyCause {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(self.0)
+  }
+}
+
+impl error::Error for MyCause {}
+
+impl NoStackTrace for MyCause {}
+
+/// Logs `cause` with a `StdOutLogger`, and checks that its class and message
+/// stand on the line of the event.
+///
+/// `stackTraceFor` writes ` (<class>: <message>)` on the same line for a
+/// `NoStackTrace` (Logging.scala:1167).
+fn check_logged_on_one_line(cause: ActorError, class: &str, cause_message: &str) {
   let log = ConsoleOut::default();
-  let cause_message = "Some details about the exact cause";
-  let cause = FailureCause::from_actor_error(ActorError::custom(AskTimeoutError::new(cause_message)));
+  let cause = FailureCause::from_actor_error(cause);
   log.error(&Error::with_failure_cause(&cause, String::from("source"), 0, "message"));
   let printed = log.lines().concat();
   assert!(printed.contains(cause_message), "{printed}");
-  // `stackTraceFor` writes ` (<class>: <message>)` on the same line for a `NoStackTrace` (Logging.scala:1167).
   assert_eq!(printed.lines().count(), 1, "{printed}");
-  let class = any::type_name::<AskTimeoutError>();
   assert!(printed.ends_with(&format!(" message ({class}: {cause_message})")), "{printed}");
+}
+
+#[test]
+fn std_out_logger_must_include_the_cause_message_in_the_log_message_even_exceptions_with_no_stack_trace() {
+  let cause_message = "Some details about the exact cause";
+  let cause = ActorError::no_stack_trace(MyCause(cause_message));
+  check_logged_on_one_line(cause, any::type_name::<MyCause>(), cause_message);
+}
+
+#[test]
+fn std_out_logger_must_include_the_cause_message_of_a_no_stack_trace_of_pekko_itself() {
+  let cause_message = "Some details about the exact cause";
+  let cause = ActorError::custom(AskTimeoutError::new(cause_message));
+  check_logged_on_one_line(cause, any::type_name::<AskTimeoutError>(), cause_message);
 }
 
 #[test]

@@ -32,7 +32,7 @@ use std::{
   any,
   cell::RefCell,
   collections::BTreeMap,
-  fmt, panic,
+  error, fmt, panic,
   sync::{Arc, Mutex},
 };
 
@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::{
       std_out::StdOutLogger, Debug, Error, Info, LogClass, LogEvent, LogLevel, LogMarker, LogPublisher, Mdc, MdcValue,
       Warning,
     },
-    supervision::{ActorError, FailureCause, FailureKind, SupervisorStrategy},
+    supervision::{ActorError, FailureCause, FailureKind, NoStackTrace, SupervisorStrategy},
     Actor, ActorContext, Kill, Props,
   },
   event::EventClass,
@@ -862,6 +862,41 @@ fn std_out_logger_prints_the_stack_trace_of_an_application_error_named_like_a_no
     published(ActorError::custom(AskTimeoutError::new("timed out"))),
   ] {
     assert!(event.cause_stack_trace().is_none(), "{:?}", event.cause_name());
+  }
+}
+
+impl error::Error for app::AskTimeoutError {}
+
+impl NoStackTrace for app::AskTimeoutError {}
+
+// `stackTraceFor` tests whether the cause mixes in `NoStackTrace`, and a type of an
+// application can (Logging.scala:1167, LoggerSpec.scala:331). A hook that returns
+// the error and one that panics with it raise the same `Throwable`.
+#[test]
+fn std_out_logger_prints_no_stack_trace_for_an_application_error_marked_as_a_no_stack_trace() {
+  let marked = || ActorError::no_stack_trace(app::AskTimeoutError).with_cause(ActorError::message("below"));
+  let custom = || ActorError::custom_no_stack_trace(app::AskTimeoutError);
+  let failure = FailureCause::from_actor_error(marked());
+  for event in
+    [Error::with_failure_cause(&failure, "source".to_owned(), 0, "message"), published(marked()), published(custom())]
+  {
+    let (printed, _) = print_with_causes(&event);
+    assert!(event.cause_is_no_stack_trace() && event.cause_stack_trace().is_none(), "{printed}");
+    assert_eq!(printed.lines().count(), 1, "{printed}");
+  }
+  for error in [marked(), custom()] {
+    let causes = causes_of_a_family(|target, sender| target.tell(Order::FailWith(error), sender));
+    let (event, printed) = print_failure_cause(&causes[0]);
+    assert!(event.cause_is_no_stack_trace(), "{printed}");
+    assert_eq!(printed.lines().count(), 1, "{printed}");
+  }
+  for (warning, is_no_stack_trace) in [
+    (Warning::with_failure_cause(&failure, "source".to_owned(), 0, "message"), true),
+    (Warning::with_cause(custom(), "source".to_owned(), 0, "message", Default::default()), true),
+    (Warning::with_cause(app::AskTimeoutError, "source".to_owned(), 0, "message", Default::default()), false),
+    (Warning::new("source".to_owned(), 0, "message"), false),
+  ] {
+    assert_eq!(warning.cause_is_no_stack_trace(), is_no_stack_trace, "{:?}", warning.cause_name());
   }
 }
 

@@ -2,9 +2,9 @@ import Aeneas
 /-
 The causes whose stack trace a log event leaves out, translated from the Quint contract
 `crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt`, which cites Pekko v2.0.0 at each
-declaration. `noStackTraceClasses` is `NO_STACK_TRACE`, `raisedByPekko` and `classOfValue` have the
-names of the contract, `failureClass` is `causeOf`, and `leavesOut` is `stackTraceFor` with the
-answer `ClassAndMessage`.
+declaration. `Throwable.isNoStackTrace` is the membership in `NO_STACK_TRACE`, `noStackTraceClasses`
+are the classes of Pekko in it, `raisedByPekko` and `classOfValue` have the names of the contract,
+`failureClass` is `causeOf`, and `leavesOut` is `stackTraceFor` with the answer `ClassAndMessage`.
 
 The kernel tells two more cases apart than an actor can bring about, so the contract has no step for
 them. `Origin.nonException` is the fall-through of `defaultDecider` (`actor/FaultHandling.scala:218-223`),
@@ -40,40 +40,60 @@ inductive Origin where
   | restart
   | nonException
 
-/-- The exceptions of Pekko whose value the kernel recognises. -/
+/-- What the kernel knows of the value that the actor raised: one of the exceptions of Pekko, an
+exception of the application that mixes in `NoStackTrace` as `MyCause` does (`LoggerSpec.scala:331`),
+or anything else. -/
 inductive Value where
   | actorKilled
   | deathPact
   | askTimeout
+  | applicationNoStackTrace
   | unknown
+
+/-- A `Throwable` as `stackTraceFor` sees it: a class of Pekko by its name, or a class of the
+application, of which only matters whether it mixes in `NoStackTrace`. -/
+inductive Throwable where
+  | pekko (className : String)
+  | application (mixesInNoStackTrace : Bool)
+
+/-- The type test `case _: NoStackTrace` (`event/Logging.scala:1167`). -/
+def Throwable.isNoStackTrace : Throwable → Bool
+  | .pekko className => decide (className ∈ noStackTraceClasses)
+  | .application mixesInNoStackTrace => mixesInNoStackTrace
+
+/-- The name of a class of Pekko. The kernel knows none of an application. -/
+def Throwable.pekkoName : Throwable → Option String
+  | .pekko className => some className
+  | .application _ => none
 
 /-- The exception that Pekko itself raises: `ActorInitializationException`
 (`actor/Actor.scala:198-199`), `ActorKilledException` (`actor/Actor.scala:177`),
 `DeathPactException` (`actor/Actor.scala:282-284`) and `PostRestartException`
 (`actor/Actor.scala:247-251`). In the other cases the actor raised a value of its own. -/
-def raisedByPekko : Origin → Option String
-  | .initialization => some "ActorInitializationException"
-  | .kill => some "ActorKilledException"
-  | .unhandledTerminated => some "DeathPactException"
-  | .restart => some "PostRestartException"
+def raisedByPekko : Origin → Option Throwable
+  | .initialization => some (.pekko "ActorInitializationException")
+  | .kill => some (.pekko "ActorKilledException")
+  | .unhandledTerminated => some (.pekko "DeathPactException")
+  | .restart => some (.pekko "PostRestartException")
   | .receive | .nonException => none
 
 /-- The class of the value that the actor raised (`actor/Actor.scala:177,282-284`,
-`pattern/AskSupport.scala:39`). -/
-def classOfValue : Value → Option String
-  | .actorKilled => some "ActorKilledException"
-  | .deathPact => some "DeathPactException"
-  | .askTimeout => some "AskTimeoutException"
-  | .unknown => none
+`pattern/AskSupport.scala:39`, `LoggerSpec.scala:331`). -/
+def classOfValue : Value → Throwable
+  | .actorKilled => .pekko "ActorKilledException"
+  | .deathPact => .pekko "DeathPactException"
+  | .askTimeout => .pekko "AskTimeoutException"
+  | .applicationNoStackTrace => .application true
+  | .unknown => .application false
 
 /-- The class of the `Throwable`: what Pekko raises stands around the value of the actor. -/
-def failureClass (origin : Origin) (value : Value) : Option String :=
-  (raisedByPekko origin).or (classOfValue value)
+def failureClass (origin : Origin) (value : Value) : Throwable :=
+  (raisedByPekko origin).getD (classOfValue value)
 
 /-- Whether `Logging.stackTraceFor` leaves out the stack trace of a failure
-(`event/Logging.scala:1165-1174`): its `failureClass` is one of `noStackTraceClasses`. A class that
-nothing tells is `case other`, which has a stack trace. -/
+(`event/Logging.scala:1165-1174`): its `failureClass` is a `NoStackTrace`. Every other class is
+`case other`, which has a stack trace. -/
 def leavesOut (origin : Origin) (value : Value) : Bool :=
-  (failureClass origin value).any (fun cls => decide (cls ∈ noStackTraceClasses))
+  (failureClass origin value).isNoStackTrace
 
 end LogStackTrace.Spec

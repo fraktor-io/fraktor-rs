@@ -12,8 +12,32 @@
       "max_samples": 5,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "02f02fc2a31b9cc89f9e984bd4b78b63306ff1ccb5a1dd300aa4616f20cbd751",
-      "itf_json_hash": "d833d5bc602a16880c522e366ebab86777c31ed9d4f452f91c41504282cc34a7"
+      "qnt_closure_hash": "1d5343fe5cdf8916a6e4b2c801425d2b383540314322964dfb0896ea5cd70ca9",
+      "itf_json_hash": "9d6036a74aae77056177f4a0187e8725a50d65750baba06e96dce622c5d3dbb3"
+    },
+    "log_stack_trace_contract/mutantOnlyPekkosOwn": {
+      "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+      "trace": "itf-cache/traces/log_stack_trace_contract/mutantOnlyPekkosOwn.itf.json",
+      "kind": "run",
+      "main": "log_stack_trace_contract",
+      "init": "init",
+      "step": "mutantOnlyPekkosOwn",
+      "seed": "0x2743",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "1d5343fe5cdf8916a6e4b2c801425d2b383540314322964dfb0896ea5cd70ca9",
+      "itf_json_hash": "b5530f93c1bf901185fade066530a22af93f13a696db04e6c1bf6017a2f12856"
+    },
+    "log_stack_trace_contract/mutantOnlyPekkosOwnTest": {
+      "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+      "trace": "itf-cache/traces/log_stack_trace_contract/mutantOnlyPekkosOwnTest.itf.json",
+      "kind": "test",
+      "test": "mutantOnlyPekkosOwnTest",
+      "seed": "0x2439",
+      "max_samples": 1,
+      "qnt_closure_hash": "1d5343fe5cdf8916a6e4b2c801425d2b383540314322964dfb0896ea5cd70ca9",
+      "itf_json_hash": "14fcae0507e42e12d390585f3d4c14ec2141907577f0e79c53bd9f9b51ab279b"
     },
     "log_stack_trace_contract/mutantValueBeforeWrapper": {
       "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
@@ -26,8 +50,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "02f02fc2a31b9cc89f9e984bd4b78b63306ff1ccb5a1dd300aa4616f20cbd751",
-      "itf_json_hash": "2c52f221c7889b3234f76c5fcb0e8aba6412e59212a3d90b70dfe465030f23a0"
+      "qnt_closure_hash": "1d5343fe5cdf8916a6e4b2c801425d2b383540314322964dfb0896ea5cd70ca9",
+      "itf_json_hash": "58bad8e7873c0f5849f6d302a63904b5e362d496d71dc68e21885f1eada8e8d4"
     },
     "log_stack_trace_contract/mutantValueBeforeWrapperTest": {
       "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
@@ -36,8 +60,8 @@
       "test": "mutantValueBeforeWrapperTest",
       "seed": "0x2439",
       "max_samples": 1,
-      "qnt_closure_hash": "02f02fc2a31b9cc89f9e984bd4b78b63306ff1ccb5a1dd300aa4616f20cbd751",
-      "itf_json_hash": "fc42151086714a5e1614f775766dae27b4698ccc3d0a6481be668128d6130461"
+      "qnt_closure_hash": "1d5343fe5cdf8916a6e4b2c801425d2b383540314322964dfb0896ea5cd70ca9",
+      "itf_json_hash": "6ab10b13e48fb1fdb5c51c9804da249e6b0d951d7b98aaa9d74f3661e812fe18"
     },
     "log_stack_trace_contract/noStackTraceTest": {
       "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
@@ -46,8 +70,8 @@
       "test": "noStackTraceTest",
       "seed": "0x2439",
       "max_samples": 1,
-      "qnt_closure_hash": "02f02fc2a31b9cc89f9e984bd4b78b63306ff1ccb5a1dd300aa4616f20cbd751",
-      "itf_json_hash": "e460b91a6987946d1c6cd7f0ea736811e3c0c0367cf46be4b1d140c40822f613"
+      "qnt_closure_hash": "1d5343fe5cdf8916a6e4b2c801425d2b383540314322964dfb0896ea5cd70ca9",
+      "itf_json_hash": "c7e0b897757fc3d42028aa2cc938c715067df79f9b0551d07a15bc5be455ac0c"
     },
     "log_stack_trace_contract/wrapperTest": {
       "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
@@ -56,8 +80,8 @@
       "test": "wrapperTest",
       "seed": "0x2439",
       "max_samples": 1,
-      "qnt_closure_hash": "02f02fc2a31b9cc89f9e984bd4b78b63306ff1ccb5a1dd300aa4616f20cbd751",
-      "itf_json_hash": "21ce0e501c038d17688bb862e8ed305d8c0ad8baa9a450d20cfb8bf3b99b3049"
+      "qnt_closure_hash": "1d5343fe5cdf8916a6e4b2c801425d2b383540314322964dfb0896ea5cd70ca9",
+      "itf_json_hash": "0ce55c3b7cbd177484b504097953e0e60325abf3755a45585e6c3773bbc75475"
     }
   }
 }

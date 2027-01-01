@@ -46,6 +46,7 @@ pub struct Warning {
   cause: Option<String>,
   cause_message: Option<String>,
   cause_type_id: Option<TypeId>,
+  cause_is_no_stack_trace: bool,
   log_source: String,
   log_class: i32,
   actor_log_class: Option<ActorLogClass>,
@@ -75,6 +76,7 @@ impl Warning {
       cause: None,
       cause_message: None,
       cause_type_id: None,
+      cause_is_no_stack_trace: false,
       log_source,
       log_class,
       actor_log_class: None,
@@ -110,6 +112,7 @@ impl Warning {
       cause: Some(format!("{:?}", cause)),
       cause_message: None,
       cause_type_id: Some(TypeId::of::<C>()),
+      cause_is_no_stack_trace: FailureCause::value_leaves_out_stack_trace(cause),
       log_source,
       log_class,
       actor_log_class: None,
@@ -130,6 +133,7 @@ impl Warning {
       cause: cause_name,
       cause_message,
       cause_type_id: cause.type_id(),
+      cause_is_no_stack_trace: cause.leaves_out_stack_trace(),
       log_source,
       log_class,
       actor_log_class: None,
@@ -244,6 +248,10 @@ impl LogEvent for Warning {
 
   fn cause_type_id(&self) -> Option<TypeId> {
     self.cause_type_id
+  }
+
+  fn cause_is_no_stack_trace(&self) -> bool {
+    self.cause_is_no_stack_trace
   }
 
   fn marker(&self) -> Option<&LogMarker> {

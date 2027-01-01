@@ -50,7 +50,12 @@ fn only_the_exact_name_of_a_no_stack_trace_leaves_the_trace_out() {
 #[test]
 fn a_failure_that_the_actor_raised_is_told_by_its_value() {
   for kind in [SupervisionFailureKind::MessageHandling, SupervisionFailureKind::NonException] {
-    for payload in [CausePayload::ActorKilled, CausePayload::DeathPact, CausePayload::AskTimeout] {
+    for payload in [
+      CausePayload::ActorKilled,
+      CausePayload::DeathPact,
+      CausePayload::AskTimeout,
+      CausePayload::ApplicationNoStackTrace,
+    ] {
       assert!(StackTraceDecision::leaves_out(kind, payload));
     }
     assert!(!StackTraceDecision::leaves_out(kind, CausePayload::Other));
@@ -65,7 +70,13 @@ fn a_failure_that_the_kernel_raised_is_told_by_its_kind() {
     (SupervisionFailureKind::Killed, true),
     (SupervisionFailureKind::DeathPact, true),
   ] {
-    for payload in [CausePayload::ActorKilled, CausePayload::DeathPact, CausePayload::AskTimeout, CausePayload::Other] {
+    for payload in [
+      CausePayload::ActorKilled,
+      CausePayload::DeathPact,
+      CausePayload::AskTimeout,
+      CausePayload::ApplicationNoStackTrace,
+      CausePayload::Other,
+    ] {
       assert_eq!(StackTraceDecision::leaves_out(kind, payload), leaves_out);
     }
   }

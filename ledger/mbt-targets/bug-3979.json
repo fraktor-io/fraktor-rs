@@ -1,0 +1,18 @@
+{
+  "issue": 3979,
+  "behavior": "StdOutLogger prints the class and the message alone for an error of an application that is marked with NoStackTrace, and a stack trace when a wrapper was raised around that error",
+  "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+  "module": "log_stack_trace_contract",
+  "run": "noStackTraceTest",
+  "replay": "log-stack-trace",
+  "evidence": {
+    "operation": "A real actor fails in receive, in pre_start and in post_restart with an application error made by ActorError::no_stack_trace, and an Error event of the cause that its supervisor received is printed",
+    "observation": "The cause raised in receive is printed as its class and message, and the two wrappers are printed with a stack trace",
+    "pending": {
+      "quint": "Locally, quint typecheck and the 4 runs of quint test pass, and the invariant holds in 2,000 random walks of 5 steps; no CI run is recorded yet",
+      "reach": "Locally, log_stack_trace_matches_cached_walks passes at time factors 1 and 3 and raises MyCause at Receive, Initialization and Restart; no CI run is recorded yet",
+      "rust": "Locally, log_stack_trace_rejects_each_cached_mutant stops at step 1 of mutantOnlyPekkosOwn, where the model prints StackTrace and the logger ClassAndMessage; no CI run is recorded yet",
+      "before_fix": "Locally, with the decision from before the fix (every payload without a class of Pekko has a stack trace), log_stack_trace_matches_cached_walks fails wherever Receive raises MyCause: the model prints ClassAndMessage and the logger StackTrace; no CI run is recorded"
+    }
+  }
+}

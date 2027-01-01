@@ -13309,6 +13309,7 @@ def event.cause_class.CauseClass.of_failure
       ok (some event.cause_class.CauseClass.DeathPact)
     | event.cause_payload.CausePayload.AskTimeout =>
       ok (some event.cause_class.CauseClass.AskTimeout)
+    | event.cause_payload.CausePayload.ApplicationNoStackTrace => ok none
     | event.cause_payload.CausePayload.Other => ok none
   | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart =>
     ok (some event.cause_class.CauseClass.PostRestart)
@@ -13320,6 +13321,7 @@ def event.cause_class.CauseClass.of_failure
       ok (some event.cause_class.CauseClass.DeathPact)
     | event.cause_payload.CausePayload.AskTimeout =>
       ok (some event.cause_class.CauseClass.AskTimeout)
+    | event.cause_payload.CausePayload.ApplicationNoStackTrace => ok none
     | event.cause_payload.CausePayload.Other => ok none
 
 /-- [fraktor_actor_domain::event::cause_class::{fraktor_actor_domain::event::cause_class::CauseClass}::name]:
@@ -13350,7 +13352,7 @@ def event.cause_class.CauseClass.is_no_stack_trace
   | event.cause_class.CauseClass.AskTimeout => ok true
 
 /-- [fraktor_actor_domain::event::cause_payload::{impl core::clone::Clone for fraktor_actor_domain::event::cause_payload::CausePayload}::clone]:
-    Source: 'crates/actor/domain/src/event/cause_payload.rs', lines 22:9-22:14
+    Source: 'crates/actor/domain/src/event/cause_payload.rs', lines 23:9-23:14
     Visibility: public -/
 def event.cause_payload.CausePayload.Insts.CoreCloneClone.clone
   (self : event.cause_payload.CausePayload) :
@@ -13359,7 +13361,7 @@ def event.cause_payload.CausePayload.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [fraktor_actor_domain::event::cause_payload::{impl core::clone::Clone for fraktor_actor_domain::event::cause_payload::CausePayload}]
-    Source: 'crates/actor/domain/src/event/cause_payload.rs', lines 22:9-22:14 -/
+    Source: 'crates/actor/domain/src/event/cause_payload.rs', lines 23:9-23:14 -/
 @[reducible]
 def event.cause_payload.CausePayload.Insts.CoreCloneClone : core.clone.Clone
   event.cause_payload.CausePayload := {
@@ -13367,7 +13369,7 @@ def event.cause_payload.CausePayload.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [fraktor_actor_domain::event::cause_payload::{impl core::marker::Copy for fraktor_actor_domain::event::cause_payload::CausePayload}]
-    Source: 'crates/actor/domain/src/event/cause_payload.rs', lines 22:16-22:20 -/
+    Source: 'crates/actor/domain/src/event/cause_payload.rs', lines 23:16-23:20 -/
 @[reducible]
 def event.cause_payload.CausePayload.Insts.CoreMarkerCopy : core.marker.Copy
   event.cause_payload.CausePayload := {
@@ -13992,7 +13994,7 @@ impl_def event.stack_trace_decision.StackTraceDecision.Insts.CoreCmpEq :
 }
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::leaves_out]:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 37:2-42:3
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 39:2-44:3
     Visibility: public -/
 def event.stack_trace_decision.StackTraceDecision.leaves_out
   (kind : supervision.supervision_failure_kind.SupervisionFailureKind)
@@ -14001,11 +14003,17 @@ def event.stack_trace_decision.StackTraceDecision.leaves_out
   := do
   let o ← event.cause_class.CauseClass.of_failure kind payload
   match o with
-  | none => ok false
+  | none =>
+    match payload with
+    | event.cause_payload.CausePayload.ActorKilled => ok false
+    | event.cause_payload.CausePayload.DeathPact => ok false
+    | event.cause_payload.CausePayload.AskTimeout => ok false
+    | event.cause_payload.CausePayload.ApplicationNoStackTrace => ok true
+    | event.cause_payload.CausePayload.Other => ok false
   | some «class» => event.cause_class.CauseClass.is_no_stack_trace «class»
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::equal]: loop body 0:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 67:4-74:3 -/
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 69:4-76:3 -/
 @[rust_loop_body]
 def event.stack_trace_decision.StackTraceDecision.equal_loop.body
   («name» : Slice Std.U8) (other : Slice Std.U8) (index : Std.Usize) :
@@ -14023,7 +14031,7 @@ def event.stack_trace_decision.StackTraceDecision.equal_loop.body
   else ok (done true)
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::equal]: loop 0:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 67:4-74:3 -/
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 69:4-76:3 -/
 @[rust_loop]
 def event.stack_trace_decision.StackTraceDecision.equal_loop
   («name» : Slice Std.U8) (other : Slice Std.U8) (index : Std.Usize) :
@@ -14036,7 +14044,7 @@ def event.stack_trace_decision.StackTraceDecision.equal_loop
     index
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::equal]:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 62:2-74:3 -/
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 64:2-76:3 -/
 def event.stack_trace_decision.StackTraceDecision.equal
   («name» : Slice Std.U8) (other : Slice Std.U8) : Result Bool := do
   let i := Slice.len «name»
@@ -14048,7 +14056,7 @@ def event.stack_trace_decision.StackTraceDecision.equal
       0#usize
 
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::is_no_stack_trace]:
-    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 55:2-59:3
+    Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 57:2-61:3
     Visibility: public -/
 def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
   («name» : Slice Std.U8) : Result Bool := do

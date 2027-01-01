@@ -32,12 +32,14 @@ impl StackTraceDecision {
   /// Returns whether a log event leaves out the stack trace of a failure of
   /// `kind` whose value is `payload`.
   ///
-  /// The [`CauseClass`] decides, and a failure whose class is not known has a
-  /// stack trace.
+  /// The [`CauseClass`] decides. A failure whose class is not known is one that
+  /// the actor raised itself, and it has a stack trace unless its value is a
+  /// `NoStackTrace` of the application. A wrapper that Pekko raises around such a
+  /// value has a class of its own, and a stack trace.
   pub const fn leaves_out(kind: SupervisionFailureKind, payload: CausePayload) -> bool {
     match CauseClass::of_failure(kind, payload) {
       | Some(class) => class.is_no_stack_trace(),
-      | None => false,
+      | None => matches!(payload, CausePayload::ApplicationNoStackTrace),
     }
   }
 

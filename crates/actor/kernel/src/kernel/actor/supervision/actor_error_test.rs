@@ -25,7 +25,7 @@ use crate::kernel::actor::{
 use crate::kernel::sync::Arc;
 impl ActorError {
   pub(crate) fn to_error_cause(&self) -> ErrorCause {
-    ErrorCause::Shared(Arc::clone(&self.value))
+    ErrorCause::shared_value(Arc::clone(&self.value))
   }
 }
 

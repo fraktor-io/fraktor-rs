@@ -7,16 +7,24 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/event/Logging.scala:1165-1174
 // spec: actor-tests/src/test/scala/org/apache/pekko/event/LoggerSpec.scala:330-343
-// Differences: none.
+// Differences: an error that is made into a failure without its mark, below.
+//
+// CAUTION (2027-01-01, #3979): Pekko asks the class of every `Throwable` for `NoStackTrace`. Stable Rust cannot ask
+// a value of an unknown type for a trait, so `MyCause` is an error that the application made into a failure with
+// `ActorError::no_stack_trace` or `ActorError::custom_no_stack_trace`. The same error through `From`, `?` or a bare
+// panic is `Unknown`.
+// Recorded in docs/pekko-differences/3979-no-stack-trace-mark.yaml.
 module log_stack_trace_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:218-223
   pure val ORIGINS: Set[Origin] = Set(Initialization, Kill, UnhandledTerminated, Receive, Restart)
 
   // fraktor-added: every value.
-  pure val VALUES: Set[Value] = Set(ActorKilled, AskTimeout, Unknown)
+  pure val VALUES: Set[Value] = Set(ActorKilled, AskTimeout, MyCause, Unknown)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:39
-  pure val NO_STACK_TRACE: Set[Cause] = Set(ActorKilledException, DeathPactException, AskTimeoutException)
+  pure val NO_STACK_TRACE: Set[Cause] = Set(
+    ActorKilledException, DeathPactException, AskTimeoutException, ApplicationNoStackTrace
+  )
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1165-1174
   type Cause =
@@ -24,6 +32,7 @@ module log_stack_trace_contract {
     | ActorKilledException
     | DeathPactException
     | AskTimeoutException
+    | ApplicationNoStackTrace
     | ActorInitializationException
     | PostRestartException
     | OtherThrowable
@@ -32,7 +41,8 @@ module log_stack_trace_contract {
   type Origin = Initialization | Kill | UnhandledTerminated | Receive | Restart
 
   // fraktor-added: what an actor raises itself. `DeathPactException` is not among them, only Pekko makes one.
-  type Value = ActorKilled | AskTimeout | Unknown
+  // `MyCause` is an exception of the application that mixes in `NoStackTrace` (`LoggerSpec.scala:331`).
+  type Value = ActorKilled | AskTimeout | MyCause | Unknown
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1165-1174
   type Printed = Nothing | ClassAndMessage | StackTrace
@@ -58,6 +68,7 @@ module log_stack_trace_contract {
     match value {
       | ActorKilled => ActorKilledException
       | AskTimeout => AskTimeoutException
+      | MyCause => ApplicationNoStackTrace
       | Unknown => OtherThrowable
     }
 
@@ -72,6 +83,7 @@ module log_stack_trace_contract {
       | ActorKilledException => ClassAndMessage
       | DeathPactException => ClassAndMessage
       | AskTimeoutException => ClassAndMessage
+      | ApplicationNoStackTrace => ClassAndMessage
       | ActorInitializationException => StackTrace
       | PostRestartException => StackTrace
       | OtherThrowable => StackTrace
@@ -106,6 +118,14 @@ module log_stack_trace_contract {
     printed: stackTraceFor(classOfValue(AskTimeout)),
   }
 
+  // fraktor-added: negative control, only the exceptions of Pekko itself are told as a `NoStackTrace`.
+  action mutantOnlyPekkosOwn: bool = state' = {
+    origin: Receive,
+    value: MyCause,
+    cause: ApplicationNoStackTrace,
+    printed: stackTraceFor(OtherThrowable),
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1167
   val noTraceExactlyForNoStackTrace: bool =
     (state.printed == ClassAndMessage) == (state.cause.in(NO_STACK_TRACE))
@@ -130,6 +150,7 @@ module log_stack_trace_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/event/LoggerSpec.scala:330-343
   run noStackTraceTest = init
+    .then(log(Receive, MyCause)).expect(state.printed == ClassAndMessage and invariant)
     .then(log(Receive, AskTimeout)).expect(state.printed == ClassAndMessage and invariant)
     .then(log(Receive, Unknown)).expect(state.printed == StackTrace and invariant)
     .then(log(Kill, Unknown)).expect(state.printed == ClassAndMessage and invariant)
@@ -138,7 +159,12 @@ module log_stack_trace_contract {
   run wrapperTest = init
     .then(log(Initialization, AskTimeout)).expect(state.printed == StackTrace and invariant)
     .then(log(Restart, ActorKilled)).expect(state.printed == StackTrace and invariant)
+    .then(log(Initialization, MyCause)).expect(state.printed == StackTrace and invariant)
+    .then(log(Restart, MyCause)).expect(state.printed == StackTrace and invariant)
 
   // fraktor-added: the negative control breaks the invariant.
   run mutantValueBeforeWrapperTest = init.then(mutantValueBeforeWrapper).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantOnlyPekkosOwnTest = init.then(mutantOnlyPekkosOwn).expect(not(invariant))
 }
