@@ -41,13 +41,13 @@ use fraktor_actor_port::sync::LockFactory;
 /// non-log messages rather than routing them to dead letters
 /// (`LoggerMailbox.scala:52-74`, `reference.conf:775-776`).
 pub struct LoggerQueue {
-  envelopes: LockCell<VecDeque<Envelope>>,
+  envelopes: LockCell<DropOneByOne<VecDeque<Envelope>>>,
 }
 
 impl LoggerQueue {
   /// Creates an empty logger queue guarded by a lock from `locks`.
   pub fn new(locks: &dyn LockFactory) -> Self {
-    Self { envelopes: LockCell::new(locks.new_lock(), "LoggerQueue::envelopes", VecDeque::new()) }
+    Self { envelopes: LockCell::new(locks.new_lock(), "LoggerQueue::envelopes", DropOneByOne::default()) }
   }
 
   /// Drains all remaining envelopes and emits every [`LogEvent`] with
@@ -95,7 +95,7 @@ impl MessageQueue for LoggerQueue {
   }
 
   fn dequeue(&self) -> Option<Envelope> {
-    self.envelopes.with(VecDeque::pop_front)
+    self.envelopes.with(|queue| queue.pop_front())
   }
 
   fn has_messages(&self) -> bool {
@@ -107,6 +107,6 @@ impl MessageQueue for LoggerQueue {
   }
 
   fn drain(&self) -> Vec<Envelope> {
-    Vec::from(self.envelopes.with(mem::take))
+    Vec::from(self.envelopes.with(mem::take).into_inner())
   }
 }

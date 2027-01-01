@@ -33,6 +33,7 @@ use crate::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
 use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_context::{SubmitFailure, TaskReportPanic};
 use crate::kernel::execution_host::random_u64;
 use crate::kernel::pattern::circuit_breaker::{
@@ -357,7 +358,7 @@ impl CircuitBreakerShared {
     self.run_listeners(listeners)
   }
 
-  fn run_listeners(&self, listeners: Vec<TransitionListener>) -> Result<(), CircuitBreakerRefusal> {
+  fn run_listeners(&self, listeners: DropOneByOne<Vec<TransitionListener>>) -> Result<(), CircuitBreakerRefusal> {
     listeners.into_iter().try_for_each(|listener| self.execute_listener(move || listener.as_ref()()))
   }
 
@@ -376,7 +377,11 @@ impl CircuitBreakerShared {
     self.run_call_listeners(listeners, start)
   }
 
-  fn run_call_listeners(&self, listeners: Vec<CallListener>, start: Duration) -> Result<(), CircuitBreakerRefusal> {
+  fn run_call_listeners(
+    &self,
+    listeners: DropOneByOne<Vec<CallListener>>,
+    start: Duration,
+  ) -> Result<(), CircuitBreakerRefusal> {
     if listeners.is_empty() {
       return Ok(());
     }

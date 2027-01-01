@@ -26,10 +26,15 @@ use fraktor_actor_port::{execution_host, sync::LockFactory};
 use crate::kernel::actor::dispatch_settings::PushTimeout;
 use crate::kernel::dispatch::message_queue::RoomSignal;
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessagePriority, MessageQueue, PushWaitDecision};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, LockCell};
+use crate::kernel::user_value::UserValue;
 
 const LONGEST_SLEEP: Duration = Duration::from_secs(1);
+
+/// Tells a control message from the others.
+type IsControl = Box<dyn Fn(&Message) -> bool + Send + Sync>;
 
 /// Two first-in, first-out queues sharing a combined capacity limit: control
 /// messages, which go out first, and the rest.
@@ -44,7 +49,7 @@ const LONGEST_SLEEP: Duration = Duration::from_secs(1);
 pub struct BoundedControlAwareQueue {
   capacity: usize,
   push_time_out: PushTimeout,
-  is_control: Box<dyn Fn(&Message) -> bool + Send + Sync>,
+  is_control: UserValue<IsControl>,
   queues: LockCell<Queues>,
 }
 
@@ -53,8 +58,8 @@ const NORMAL: MessagePriority = MessagePriority::new(1);
 
 #[derive(Default)]
 struct Queues {
-  control: VecDeque<Envelope>,
-  normal: VecDeque<Envelope>,
+  control: DropOneByOne<VecDeque<Envelope>>,
+  normal: DropOneByOne<VecDeque<Envelope>>,
   waiting: Vec<RoomSignal>,
 }
 
@@ -81,7 +86,7 @@ impl BoundedControlAwareQueue {
     Self {
       capacity,
       push_time_out,
-      is_control: Box::new(is_control),
+      is_control: UserValue::new(Box::new(is_control)),
       queues: LockCell::new(locks.new_lock(), "BoundedControlAwareQueue::queues", Queues::default()),
     }
   }

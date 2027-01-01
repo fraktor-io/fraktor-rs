@@ -16,7 +16,6 @@
 
 //! The side that gives a shared result.
 
-use alloc::vec::Vec;
 use core::mem;
 
 use super::{Phase, SharedOutcome};
@@ -89,16 +88,7 @@ impl<R> Drop for OutcomeCompleter<R> {
       }
       Some(mem::replace(&mut state.phase, Phase::Abandoned))
     });
-    if let Some(Phase::Pending { callbacks, wakers }) = waiting {
-      drop_each(callbacks);
-      drop_each(wakers);
-    }
-  }
-}
-
-/// Drops the values one by one, so that a panic of one keeps none of the others.
-fn drop_each<T>(values: Vec<T>) {
-  for value in values {
-    ignore_unwind(|| drop(value));
+    // The callbacks and the wakers keep their panics inside.
+    drop(waiting);
   }
 }

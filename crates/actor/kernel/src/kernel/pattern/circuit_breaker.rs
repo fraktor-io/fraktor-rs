@@ -28,6 +28,8 @@ mod circuit_breaker_call;
 mod circuit_breaker_test;
 pub mod config;
 pub mod error;
+#[cfg(test)]
+mod listener_drop_test;
 mod listeners;
 pub mod registry;
 mod settlement_report;

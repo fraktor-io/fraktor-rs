@@ -35,6 +35,8 @@ mod message_dispatcher;
 mod message_dispatcher_interceptor;
 pub mod message_queue;
 pub(crate) mod pool;
+#[cfg(test)]
+mod queue_drop_test;
 mod restart_cause;
 mod run_limits;
 mod system_message;

@@ -28,6 +28,7 @@ use fraktor_actor_port::sync::LockFactory;
 
 use super::{ContextQueues, QueueVisit};
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, LockCell};
 
@@ -65,7 +66,7 @@ pub(crate) struct CallingThreadQueue {
   context_key: ContextKeyFn,
   is_live: ContextLivenessFn,
   queues: ContextQueues,
-  overflow: LockCell<BTreeMap<usize, VecDeque<ClassifiedEnvelope>>>,
+  overflow: LockCell<BTreeMap<usize, DropOneByOne<VecDeque<ClassifiedEnvelope>>>>,
   admitted: LockCell<BTreeMap<usize, usize>>,
 }
 
@@ -139,8 +140,8 @@ impl CallingThreadQueue {
 
   fn pop_overflow_for(&self, key: usize) -> Option<ClassifiedEnvelope> {
     self.overflow.with(|map| {
-      let envelope = map.get_mut(&key).and_then(VecDeque::pop_front);
-      if map.get(&key).is_some_and(VecDeque::is_empty) {
+      let envelope = map.get_mut(&key).and_then(|queue| queue.pop_front());
+      if map.get(&key).is_some_and(|queue| queue.is_empty()) {
         map.remove(&key);
       }
       envelope
@@ -269,22 +270,20 @@ impl MessageQueue for CallingThreadQueue {
 
   fn number_of_messages(&self) -> usize {
     let queued: usize = self.queues.all().iter().map(|(_, queue)| queue.number_of_messages()).sum();
-    let overflow: usize = self.overflow.with(|map| map.values().map(VecDeque::len).sum());
+    let overflow: usize = self.overflow.with(|map| map.values().map(|queue| queue.len()).sum());
     queued + overflow
   }
 
   fn drain(&self) -> Vec<Envelope> {
-    let mut drained = Vec::new();
+    let mut drained = DropOneByOne(Vec::new());
     for (_, queue) in self.queues.all() {
       drained.extend(queue.drain());
     }
-    self.overflow.with(|map| {
-      for (_, queue) in mem::take(map) {
-        drained.extend(queue.into_iter().map(ClassifiedEnvelope::into_envelope));
-      }
-    });
+    for queue in self.overflow.with(mem::take).into_values() {
+      drained.extend(queue.into_iter().map(ClassifiedEnvelope::into_envelope));
+    }
     self.reclaim_departed();
-    drained
+    drained.into_inner()
   }
 
   fn closes_on_drain(&self) -> bool {
