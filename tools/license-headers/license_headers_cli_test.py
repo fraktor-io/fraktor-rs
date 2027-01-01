@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -15,7 +16,8 @@ import header_core as core  # noqa: E402
 import license_headers as lh  # noqa: E402
 import notice_render as nr  # noqa: E402
 import origin_decisions as od  # noqa: E402
-from original_apache import PROJECT_HEADER  # noqa: E402
+import origin_pekko as op  # noqa: E402
+from original_apache import FIELDS, PROJECT_HEADER  # noqa: E402
 
 ASF_AKKA = (
     "/*\n * Licensed to the Apache Software Foundation (ASF) under one or more\n"
@@ -37,6 +39,7 @@ ASF_STD = (
 )
 DNS_SCALA = "actor/src/main/scala/org/apache/pekko/io/dns/DnsSettings.scala"
 ID_SCALA = "actor/src/main/scala/org/apache/pekko/io/dns/IdGenerator.scala"
+CELL_SCALA = "actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala"
 TSV_COLS = [
     "path",
     "判定",
@@ -77,7 +80,8 @@ def make_fake_pekko(root):
     init_git(pekko)
     files = {
         DNS_SCALA: ASF_AKKA + NETTY_BLOCK + "package org.apache.pekko.io.dns\n",
-        ID_SCALA: ASF_STD + "package org.apache.pekko.io.dns\n",
+        ID_SCALA: ASF_STD + "package org.apache.pekko.io.dns\nclass IdGenerator\n",
+        CELL_SCALA: ASF_AKKA + "package org.apache.pekko.actor\n",
     }
     for rel, content in files.items():
         target = pekko / rel
@@ -92,6 +96,19 @@ def write_tsv(path, header, rows):
     lines = ["\t".join(header)] + ["\t".join(row) for row in rows]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def pin_pekko(test, commit):
+    """Read `commit` of the fake upstream wherever the tools read the pinned one."""
+    for module in (nr, op):
+        patcher = patch.object(module, "PEKKO_COMMIT", commit)
+        patcher.start()
+        test.addCleanup(patcher.stop)
+
+
+def notice_of(pekko, *sources, third_party=()):
+    reader = nr.PekkoGitReader(pekko)
+    return nr.render_pekko_notice_lines(sources, third_party, reader.read_source, reader.third_party_blocks)
 
 
 class CliWorkflowTest(unittest.TestCase):
@@ -584,6 +601,208 @@ class CliWorkflowTest(unittest.TestCase):
         self.assertEqual(rc_rm, 1)
         self.assertIn("unrecognized-header", out_rm)
         self.assertEqual(dns_path.read_text(encoding="utf-8"), headed_dns)
+
+
+class ProvenanceCliTest(unittest.TestCase):
+    """#4168: no Lightbend line without evidence, and the two ways to lose a wrong one."""
+
+    REL = "crates/demo/src/thing.rs"
+    OWN = "pub fn own() {}\n"
+    PROJECT = "\n".join(PROJECT_HEADER) + "\n\n"
+    FROM_ASF = f"//! Ported from Pekko `{ID_SCALA}`.\npub fn id() {{}}\n"
+    FROM_LIGHTBEND = f"//! Ported from Pekko `{CELL_SCALA}`.\npub fn cell() {{}}\n"
+    # Only the equal type name leads to the ASF-only upstream file.
+    GUESSED = "/// Unlike `IdGenerator.nextId`, this is local.\npub fn own() {}\n"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.repo = base / "repo"
+        self.repo.mkdir()
+        init_git(self.repo)
+        self.pekko, commit = make_fake_pekko(base)
+        pin_pekko(self, commit)
+        self.write("ledger/nodes.yaml", "nodes: []\n")
+        self.write("docs/design/issue-206-origin-decisions.tsv", "\t".join(od.DECISION_HEADER) + "\n")
+        self.manifest()
+
+    def write(self, rel, text):
+        target = self.repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        git(self.repo, "add", rel)
+        return target
+
+    def manifest(self, *rows):
+        write_tsv(self.repo / "docs/design/issue-206-file-origin.tsv", TSV_COLS, rows)
+
+    def register(self, text, rel=REL):
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        row = (rel, digest, "a" * 40, nr.PEKKO_COMMIT, "Local code.", "No upstream counterpart.", "none")
+        write_tsv(self.repo / "docs/design/original-apache.tsv", FIELDS, [row])
+
+    def apply(self, *args):
+        return run_cli("--root", str(self.repo), "--pekko", str(self.pekko), "--apply", *args)
+
+    def check(self):
+        return run_cli("--root", str(self.repo), "--check", "--manifest", "docs/design/issue-206-file-origin.tsv")
+
+    def headed(self, body, *sources, third_party=()):
+        return core.apply_header(body, "pekko", notice_lines=notice_of(self.pekko, *sources, third_party=third_party))
+
+    def assert_refused(self, result, code, target, text):
+        self.assertEqual(result[0], 1, result)
+        self.assertIn(f"{code} {self.REL}", result[2])
+        self.assertEqual(target.read_text(encoding="utf-8"), text)
+
+    def test_a_file_without_evidence_gets_no_default_notice(self):
+        target = self.write(self.REL, self.OWN)
+        result = self.apply("--kind", "pekko", self.REL)
+        self.assert_refused(result, "origin-unproven", target, self.OWN)
+        self.assertIn("original-apache", result[2])
+        self.assertNotIn("Lightbend", target.read_text(encoding="utf-8"))
+
+    def test_evidence_in_the_file_or_its_ported_module_still_gets_the_notice(self):
+        self.write("crates/demo/src/thing.rs", self.FROM_LIGHTBEND)
+        self.write("crates/demo/src/thing/part.rs", self.OWN)
+        rc, _, err = self.apply("--kind", "pekko", self.REL, "crates/demo/src/thing/part.rs")
+        self.assertEqual(rc, 0, err)
+        for rel in (self.REL, "crates/demo/src/thing/part.rs"):
+            self.assertIn("Lightbend", (self.repo / rel).read_text(encoding="utf-8"))
+
+    def test_a_weak_module_and_a_unit_test_pass_nothing_on(self):
+        self.write("crates/demo/src/weak.rs", "//! Unlike Pekko, this is local.\n")
+        self.write(self.REL, self.FROM_LIGHTBEND)
+        for rel in ("crates/demo/src/weak/part.rs", "crates/demo/src/thing/part_test.rs"):
+            self.write(rel, self.OWN)
+            rc, _, err = self.apply("--kind", "pekko", rel)
+            self.assertEqual(rc, 1)
+            self.assertIn(f"origin-unproven {rel}", err)
+
+    def test_a_named_source_gives_its_own_notice(self):
+        for source, lightbend in ((CELL_SCALA, True), (ID_SCALA, False)):
+            target = self.write(self.REL, self.FROM_LIGHTBEND if lightbend else self.FROM_ASF)
+            self.assertEqual(self.apply("--kind", "pekko", "--source", source, self.REL)[0], 0)
+            self.assertEqual("Lightbend" in target.read_text(encoding="utf-8"), lightbend)
+
+    def test_a_bulk_apply_gives_a_self_authored_row_no_default_notice(self):
+        target = self.write(self.REL, self.OWN)
+        decisions = "docs/design/issue-206-origin-decisions.tsv"
+        self.write(decisions, "\t".join(od.DECISION_HEADER) + "\n@要確認\tApache-2.0\tオーナー\t2026-11-26\t決定 2\n")
+        self.manifest(self.self_authored_row())
+        result = self.apply("--manifest", "docs/design/issue-206-file-origin.tsv")
+        self.assert_refused(result, "origin-unproven", target, self.OWN)
+        self.register(self.PROJECT + self.OWN)
+        rc, _, err = self.apply("--manifest", "docs/design/issue-206-file-origin.tsv")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(target.read_text(encoding="utf-8"), self.PROJECT + self.OWN)
+
+    def test_an_asf_only_source_replaces_the_lightbend_notice(self):
+        expected = self.headed(self.FROM_ASF, ID_SCALA)
+        self.assertNotIn("Lightbend", expected)
+        for before in (core.apply_header(self.FROM_ASF, "pekko"), self.headed(self.FROM_ASF, CELL_SCALA)):
+            target = self.write(self.REL, before)
+            for changed in ("added: 1", "added: 0"):
+                rc, out, err = self.apply("--kind", "pekko", "--source", ID_SCALA, self.REL)
+                self.assertEqual(rc, 0, err)
+                self.assertIn(changed, out)
+                self.assertEqual(target.read_text(encoding="utf-8"), expected)
+
+    def test_a_lightbend_source_never_drops_the_lightbend_notice(self):
+        headed = core.apply_header(self.FROM_LIGHTBEND, "pekko")
+        target = self.write(self.REL, headed)
+        for sources in ((CELL_SCALA,), (ID_SCALA, CELL_SCALA)):
+            args = [arg for source in sources for arg in ("--source", source)]
+            self.assert_refused(self.apply("--kind", "pekko", *args, self.REL), "notice-conflict", target, headed)
+
+    def test_an_asf_only_source_does_not_hide_the_real_one(self):
+        both = self.FROM_ASF + f"/// See `{CELL_SCALA}`.\npub fn cell() {{}}\n"
+        netty = ("Copyright 2017 The Netty Project（DnsSettings.scala）",)
+        for text, reason in (
+            (core.apply_header(self.FROM_LIGHTBEND, "pekko"), CELL_SCALA),
+            (core.apply_header(both, "pekko"), CELL_SCALA),
+            (core.apply_header(self.OWN, "pekko"), "names no upstream file"),
+            (core.apply_header(self.GUESSED, "pekko"), "names no upstream file"),
+            (self.headed(self.FROM_ASF, CELL_SCALA, third_party=netty), "drops a notice"),
+        ):
+            with self.subTest(reason=reason):
+                target = self.write(self.REL, text)
+                result = self.apply("--kind", "pekko", "--source", ID_SCALA, self.REL)
+                self.assert_refused(result, "notice-conflict", target, text)
+                self.assertIn(reason, result[2])
+
+    def test_an_equal_file_name_is_no_named_source(self):
+        rel = "crates/demo/src/id_generator.rs"
+        text = core.apply_header(self.OWN, "pekko")
+        target = self.write(rel, text)
+        rc, _, err = self.apply("--kind", "pekko", "--source", ID_SCALA, rel)
+        self.assertEqual(rc, 1)
+        self.assertIn(f"notice-conflict {rel} the file names no upstream file", err)
+        self.assertEqual(target.read_text(encoding="utf-8"), text)
+
+    def test_a_refused_file_stops_the_whole_run(self):
+        good = self.write("crates/demo/src/good.rs", core.apply_header(self.FROM_ASF, "pekko"))
+        before = good.read_text(encoding="utf-8")
+        text = core.apply_header(self.FROM_LIGHTBEND, "pekko")
+        target = self.write(self.REL, text)
+        result = self.apply("--kind", "pekko", "--source", ID_SCALA, "crates/demo/src/good.rs", self.REL)
+        self.assert_refused(result, "notice-conflict", target, text)
+        self.assertEqual(good.read_text(encoding="utf-8"), before)
+
+    def test_a_reviewed_original_loses_a_wrong_pekko_notice(self):
+        self.register(self.PROJECT + self.OWN)
+        for before in (core.apply_header(self.OWN, "pekko"), self.headed(self.OWN, CELL_SCALA)):
+            target = self.write(self.REL, before)
+            rc, _, err = self.apply("--kind", "original-apache", self.REL)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(target.read_text(encoding="utf-8"), self.PROJECT + self.OWN)
+            self.assertEqual(self.check()[0], 0)
+
+    def test_evidence_of_pekko_keeps_a_notice_from_the_original_kind(self):
+        netty = ("Copyright 2017 The Netty Project（DnsSettings.scala）",)
+        cited = f"/// See `{CELL_SCALA}`.\n" + self.OWN
+        for body, before in (
+            (cited, self.headed(cited, CELL_SCALA)),
+            (self.OWN, self.headed(self.OWN, CELL_SCALA, third_party=netty)),
+            (self.OWN, self.headed(self.OWN, ID_SCALA)),
+        ):
+            self.register(self.PROJECT + body)
+            target = self.write(self.REL, before)
+            self.assert_refused(self.apply("--kind", "original-apache", self.REL), "origin-conflict", target, before)
+        self.write("crates/demo/src.rs", self.FROM_LIGHTBEND)
+        before = self.headed(self.OWN, CELL_SCALA)
+        self.register(self.PROJECT + self.OWN)
+        target = self.write(self.REL, before)
+        self.assert_refused(self.apply("--kind", "original-apache", self.REL), "origin-conflict", target, before)
+
+    def self_authored_row(self):
+        source = "issue-206-origin-decisions.tsv:2（オーナー 2026-11-26）"
+        digest = core.notice_hash(core.DEFAULT_PEKKO_NOTICE_LINES)
+        return [self.REL, "自分で書いた", "なし", "", "要確認", "r", "crates", "Apache-2.0", source, "", "", digest]
+
+    def test_a_self_authored_manifest_row_gives_way_to_reviewed_evidence(self):
+        decisions = "docs/design/issue-206-origin-decisions.tsv"
+        self.write(decisions, "\t".join(od.DECISION_HEADER) + "\n@要確認\tApache-2.0\tオーナー\t2026-11-26\t決定 2\n")
+        row = self.self_authored_row()
+        self.manifest(row)
+        target = self.write(self.REL, core.apply_header(self.OWN, "pekko"))
+        self.assertEqual(self.check()[0], 0)
+        self.register(self.PROJECT + self.OWN)
+        self.assertEqual(self.check()[0], 1)
+        self.assertEqual(self.apply("--kind", "original-apache", self.REL)[0], 0)
+        self.assertEqual(target.read_text(encoding="utf-8"), self.PROJECT + self.OWN)
+        rc, out, _ = self.check()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("original-apache: 1", out)
+
+        derived = [row[0], "Pekko 由来", "Pekko言及", "p", *row[4:]]
+        held = [*row[:4], "", "", "crates", "保留", "", "", "", ""]
+        for bad in (derived, held):
+            self.manifest(bad)
+            rc, out, _ = self.check()
+            self.assertEqual(rc, 1)
+            self.assertIn(f"conflicting or invalid evidence for {self.REL}", out)
 
 
 if __name__ == "__main__":

@@ -6,8 +6,13 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
 
 - 既存のファイル（変えた・移した）：base のヘッダーにあった原典の表示を、消したり替えたり
   しない。表示を足すのはよい（base の表示の行が、そのままの順で残っていればよい）。
-  ただし、base の表示が既定の Pekko の表示だけで、docs/design/original-apache.tsv に今の内容の証跡が
-  ある自作のファイルは、自作のヘッダーへ直してよい（オーナー決定、#3532）。
+  ただし、docs/design/original-apache.tsv に今の内容の証跡がある自作のファイルは、自作のヘッダーへ直して
+  よい。base の表示が既定の Pekko の表示のとき（オーナー決定、#3532）と、著作権者が Lightbend だけの別の年の
+  表示で、base の本文にも今の本文にも Pekko の根拠が無いとき（#4168）に限る。base の一覧に強い根拠のある
+  Pekko 由来の行があれば認めない。
+  また、本文が指す原典のどれにも Lightbend の表示が無ければ、その原典の ASF だけの表示へ直してよい（#4168）。
+- Lightbend の表示を新しく付けたファイル：本文か、移植元が確かなモジュールの根に Pekko の根拠があること
+  （unproven-notice、#4168）。base から Lightbend の表示があったファイルは見ない。
 - 自作のファイル：base にあったプロジェクトのヘッダー（IDEO PLUS LLC / The Fraktor Project Authors）を
   消したり、原典の表示へ替えたりしない（original-header-lost、#3532）。
 - 新しいファイル：分類スクリプトが Pekko 由来と判定し、第三者の表示を求めるなら、ヘッダーに
@@ -20,7 +25,7 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
   ディレクトリを移したファイル（`Cargo.toml` の `[package].name` とクレート内相対パスが同じもの、
   #2184）の行は、path だけを新しい path に書き換えてよい（他の列はそのまま）。
 
-帰属の判定の規則は分類スクリプト（案 B の引き継ぎ）と同じものを使う。上の証跡のほかに例外の仕組みは無い。
+帰属の判定の規則は分類スクリプト（案 B の引き継ぎ）と同じものを使う。上に書いたもののほかに例外の仕組みは無い。
 落ちたら直すか、表示を替える正当な理由があるならレビュー担当経由でオーナーに上げて決めてもらう。
 
 使い方（リポジトリのルートで）:
@@ -28,7 +33,8 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
 
 base は、--base、pull_request の CI ではテストのマージコミット（HEAD）の第1親、環境変数 MBT_BASE_SHA
 （merge group の base）、origin/main との merge-base の順で決める。pull_request の event の base.sha は第1親より
-古いことがあり、その間に main へ入った変更を、この PR の変更と取り違えるため。原典は PEKKO_REPO か <repo>/pekko（新しいファイルがあるときだけ読む）。
+古いことがあり、その間に main へ入った変更を、この PR の変更と取り違えるため。原典は PEKKO_REPO か <repo>/pekko
+（新しいファイルか、Lightbend の表示を足した・消したファイルがあるときだけ読む）。
 """
 
 import argparse
@@ -43,22 +49,19 @@ sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
 
 from baseline_renames import crate_move_map, moved_crate_source, pure_renames  # noqa: E402
 from header_check import _check_c6  # noqa: E402
-from header_core import (  # noqa: E402
-    DEFAULT_PEKKO_NOTICE_LINES,
-    EXTERNAL_EXPRESSIONS,
-    SPDX_APACHE,
-    HeaderError,
-    header_notice_lines,
-    parse_header,
-)
+from header_core import EXTERNAL_EXPRESSIONS, SPDX_APACHE, HeaderError, header_notice_lines, parse_header  # noqa: E402
 from origin_decisions import DECISIONS_DEFAULT, load_decisions  # noqa: E402
+from origin_evidence import STRONG  # noqa: E402
 from original_apache import has_project_header, original_apache, read_evidence  # noqa: E402
+from provenance import DERIVED, Provenance, carries_lightbend  # noqa: E402
 
 ZERO_SHA = "0" * 40
 MANIFEST = "docs/design/issue-206-file-origin.tsv"
 ESCALATE = (
     "直すには、消した・替えた原典の表示をヘッダーへ戻すか、新しいファイルに求められた第三者の表示を足すか、"
     "一覧に足した行を消す（main の版に戻す）。\n"
+    "unproven-notice は、自作なら docs/design/original-apache.tsv に証跡を足して `--kind original-apache` のヘッダーに替え、"
+    "移植なら本文に原典のパスを書く（例：`//! Ported from Pekko `<原典のパス>`.`）。\n"
     "表示を替える正当な理由（原典の付け替えなど）があるときは、例外を足さず、レビュー担当経由でオーナーに上げて決めてもらう。"
 )
 
@@ -150,41 +153,63 @@ def is_reviewed_original(text, digest):
         return False
 
 
-def lost_notice_errors(repo, base, changes):
+def base_versions(repo, base, changes):
+    """変えたファイルごとに (今のパス, 今の本文, [(base のパス, base の本文)]) を返す。"""
     new_to_old_dir = crate_move_map(repo, base)
+    for _status, old, new in changes:
+        predecessors = [] if old is None else [old]
+        candidate = moved_crate_source(new, new_to_old_dir) if new_to_old_dir else None
+        if candidate not in (None, old) and not os.path.lexists(repo / candidate):
+            predecessors.append(candidate)
+        shown = [(pred, git(repo, "show", f"{base}:{pred}", check=False)) for pred in predecessors]
+        versions = [(pred, result.stdout) for pred, result in shown if result.returncode == 0]
+        yield new, (repo / new).read_text(encoding="utf-8", errors="replace"), versions
+
+
+def ported_rows(repo, base):
+    """base の一覧が、強い根拠で Pekko 由来とした path。行を書き換えたり消したりしても、ここには残る。"""
+    shown = git(repo, "show", f"{base}:{MANIFEST}", check=False)
+    if shown.returncode != 0:
+        return set()
+    rows = manifest_rows(shown.stdout).items()
+    return {path for path, row in rows if row.get("判定") == DERIVED and row.get("根拠の種類") in STRONG}
+
+
+def lost_notice_errors(repo, base, changes, provenance):
     evidence = read_evidence(repo, load_decisions(repo / DECISIONS_DEFAULT))
+    ported = ported_rows(repo, base)
     errors = []
-    for status, old, new in changes:
-        predecessors = []
-        if old is not None:
-            predecessors.append(old)
-        if new_to_old_dir:
-            candidate = moved_crate_source(new, new_to_old_dir)
-            if (
-                candidate is not None
-                and candidate != old
-                and not os.path.lexists(repo / candidate)
-                and git(repo, "cat-file", "-e", f"{base}:{candidate}", check=False).returncode == 0
-            ):
-                predecessors.append(candidate)
-        if not predecessors:
-            continue
-        current = (repo / new).read_text(encoding="utf-8", errors="replace")
+    for new, current, versions in base_versions(repo, base, changes):
         after = notice_lines(current)
-        for pred in predecessors:
-            shown = git(repo, "show", f"{base}:{pred}", check=False)
-            if shown.returncode != 0:
-                continue
+        for pred, shown in versions:
             moved = "" if pred == new else f"（base では {pred}）"
-            if has_project_header(shown.stdout) and not has_project_header(current):
+            if has_project_header(shown) and not has_project_header(current):
                 errors.append(f"original-header-lost {new}{moved}: base にあった自作のヘッダーを消したか替えた")
-            before = notice_lines(shown.stdout)
+            before = notice_lines(shown)
             if not before or keeps_lines(before, after):
                 continue
-            if before == DEFAULT_PEKKO_NOTICE_LINES and is_reviewed_original(current, evidence.get(new)):
-                continue
-            errors.append(f"notice-lost {new}{moved}: base のヘッダーにあった原典の表示を消したか替えた")
+            reason = ""
+            if is_reviewed_original(current, evidence.get(new)):
+                if pred not in ported and provenance.may_leave_pekko(new, [shown, current], before):
+                    continue
+            elif after and carries_lightbend(before) and not carries_lightbend(after):
+                refusal = provenance.lightbend_refusal(new, [shown, current], before, after)
+                if refusal is None:
+                    continue
+                reason = f"（{refusal}）"
+            errors.append(f"notice-lost {new}{moved}: base のヘッダーにあった原典の表示を消したか替えた{reason}")
     return errors
+
+
+def unproven_notice_errors(repo, base, changes, provenance):
+    """base に無かった Lightbend の表示を、Pekko の根拠の無いファイルへ付けていないか（#4168）。"""
+    return [
+        f"unproven-notice {new}: Pekko の根拠が無いファイルに Lightbend の表示を付けた"
+        for new, current, versions in base_versions(repo, base, changes)
+        if carries_lightbend(notice_lines(current))
+        and not any(carries_lightbend(notice_lines(shown)) for _pred, shown in versions)
+        and not provenance.is_derived(new, current)
+    ]
 
 
 def manifest_rows(text):
@@ -210,46 +235,24 @@ def added_row_errors(repo, base):
     ]
 
 
-def third_party_errors(repo, new_files, pekko_repo):
+def third_party_errors(repo, new_files, provenance):
     """新しいファイルに、分類スクリプトが求める第三者の表示があるか。"""
-    if not new_files:
-        return []
-    from classify_file_origin import inherit_notices, ledger_index
-    from header_core import strip_header_for_scan
-    from origin_evidence import classify, evidence_path
-    from origin_pekko import open_pekko, source_files, third_party_evidence
-
     errors = []
-    ledger = ledger_index(repo)
-    with open_pekko(pekko_repo) as pekko:
-
-        def labels_for(rel):
-            text = strip_header_for_scan((repo / rel).read_text(encoding="utf-8", errors="replace"))
-            verdict, kind, snippet, _flag, _reason = classify(rel, text, "crates", ledger, pekko)
-            if verdict != "Pekko 由来":
-                return []
-            hinted = [p for p in (evidence_path(snippet), snippet if kind == "原典同名" else None) if p]
-            sources = source_files(text, ledger.get(rel), hinted, pekko)
-            return third_party_evidence(text, sources, pekko.notices)
-
-        for rel in new_files:
-            labels = labels_for(rel)
-            root = str(Path(rel).parent) + ".rs"
-            if (repo / root).is_file():
-                labels = inherit_notices(labels, labels_for(root))
-            if not labels:
-                continue
-            try:
-                parsed = parse_header((repo / rel).read_text(encoding="utf-8"), allowed_external=EXTERNAL_EXPRESSIONS)
-            except HeaderError:
-                continue
-            if parsed.state == "UNRECOGNIZED" and parsed.spdx == SPDX_APACHE:
-                errors.append(f"origin-conflict {rel}: original-apache requires {', '.join(labels)}")
-                continue
-            if parsed.state not in ("APACHE", "EXTERNAL"):
-                continue
-            for code, label in _check_c6(parsed, "", labels):
-                errors.append(f"{code} {rel}: 第三者の表示 {label} がヘッダーに無い")
+    for rel in new_files:
+        labels = provenance.third_party_labels(rel, (repo / rel).read_text(encoding="utf-8", errors="replace"))
+        if not labels:
+            continue
+        try:
+            parsed = parse_header((repo / rel).read_text(encoding="utf-8"), allowed_external=EXTERNAL_EXPRESSIONS)
+        except HeaderError:
+            continue
+        if parsed.state == "UNRECOGNIZED" and parsed.spdx == SPDX_APACHE:
+            errors.append(f"origin-conflict {rel}: original-apache requires {', '.join(labels)}")
+            continue
+        if parsed.state not in ("APACHE", "EXTERNAL"):
+            continue
+        for code, label in _check_c6(parsed, "", labels):
+            errors.append(f"{code} {rel}: 第三者の表示 {label} がヘッダーに無い")
     return errors
 
 
@@ -268,11 +271,13 @@ def main(argv=None):
     base = resolve_base(repo, args.base)
     changes = changed_rust_files(repo, base)
     new_files = [new for status, old, new in changes if old is None]
-    errors = (
-        lost_notice_errors(repo, base, changes)
-        + third_party_errors(repo, new_files, args.pekko.resolve())
-        + added_row_errors(repo, base)
-    )
+    with Provenance(repo, args.pekko.resolve()) as provenance:
+        errors = (
+            lost_notice_errors(repo, base, changes, provenance)
+            + unproven_notice_errors(repo, base, changes, provenance)
+            + third_party_errors(repo, new_files, provenance)
+            + added_row_errors(repo, base)
+        )
     if errors:
         print(
             f"原典の帰属：base {base[:12]} から変えた .rs {len(changes)} 件のうち {len(errors)} 件が食い違う",

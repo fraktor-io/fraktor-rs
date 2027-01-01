@@ -4,22 +4,26 @@ uv run --with pyyaml python3 tools/license-headers/check_changed_origins_test.py
 """
 
 import hashlib
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_changed_origins as o  # noqa: E402
+import license_headers_cli_test as cli  # noqa: E402
 from header_core import apply_header  # noqa: E402
 from notice_render import PEKKO_COMMIT  # noqa: E402
 from origin_decisions import DECISION_HEADER  # noqa: E402
+from origin_pekko import PekkoIndex  # noqa: E402
 from original_apache import FIELDS, PROJECT_HEADER  # noqa: E402
+from provenance import Provenance  # noqa: E402
 
 LIGHTBEND = "// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>"
 
@@ -31,6 +35,17 @@ def git(repo, *args):
         capture_output=True,
         text=True,
     ).stdout.strip()
+
+
+def lost_notice_errors(repo, base):
+    """The errors against an upstream that holds no file at all."""
+    empty = PekkoIndex(paths=frozenset(), stems={}, types={}, folded={}, notices={})
+    with (
+        patch("classify_file_origin.ledger_index", return_value={}),
+        patch("origin_pekko.open_pekko", return_value=nullcontext(empty)),
+        Provenance(repo, repo) as provenance,
+    ):
+        return o.lost_notice_errors(repo, base, o.changed_rust_files(repo, base), provenance)
 
 
 class LostNotice(unittest.TestCase):
@@ -51,7 +66,7 @@ class LostNotice(unittest.TestCase):
         self.tmp.cleanup()
 
     def errors(self):
-        return o.lost_notice_errors(self.repo, self.base, o.changed_rust_files(self.repo, self.base))
+        return lost_notice_errors(self.repo, self.base)
 
     def test_an_unchanged_notice_passes(self):
         self.path.write_text(self.headed + "pub fn y() {}\n", encoding="utf-8")
@@ -120,7 +135,7 @@ class ReviewedOriginal(unittest.TestCase):
         self.ledger.write_text("\t".join(FIELDS) + "\n" + "\t".join(row) + "\n", encoding="utf-8")
 
     def errors(self):
-        return o.lost_notice_errors(self.repo, self.base, o.changed_rust_files(self.repo, self.base))
+        return lost_notice_errors(self.repo, self.base)
 
     def test_the_default_notice_gives_way_to_reviewed_evidence(self):
         self.commit(apply_header(self.BODY, "pekko"))
@@ -138,11 +153,15 @@ class ReviewedOriginal(unittest.TestCase):
         self.register(self.PROJECT, "crates/a/src/other.rs")
         self.assertIn(f"notice-lost {self.REL}", self.errors()[0])
 
-    def test_a_notice_of_a_named_source_stays_in_spite_of_evidence(self):
+    def test_a_notice_of_another_year_stays_when_the_body_names_pekko(self):
+        cited = self.PROJECT + "// As Pekko does.\n"
         self.commit(apply_header(self.BODY, "pekko").replace("2009-2022", "2016-2022"))
+        self.path.write_text(cited, encoding="utf-8")
+        self.register(cited)
+        self.assertIn(f"notice-lost {self.REL}", self.errors()[0])
         self.path.write_text(self.PROJECT, encoding="utf-8")
         self.register(self.PROJECT)
-        self.assertIn(f"notice-lost {self.REL}", self.errors()[0])
+        self.assertEqual(self.errors(), [])
 
     def test_a_pekko_header_never_replaces_the_project_header(self):
         self.commit(self.PROJECT)
@@ -150,6 +169,187 @@ class ReviewedOriginal(unittest.TestCase):
         for text in [apply_header(self.BODY, "pekko"), self.BODY]:
             self.path.write_text(text, encoding="utf-8")
             self.assertIn(f"original-header-lost {self.REL}", self.errors()[0])
+
+
+class ProvenanceGate(unittest.TestCase):
+    """#4168: the whole gate against a small upstream with a Lightbend file, an ASF-only file and a Netty block."""
+
+    REL = "crates/a/src/thing.rs"
+    OWN = "pub fn own() {}\n"
+    PROJECT = "\n".join(PROJECT_HEADER) + "\n\n"
+    FROM_ASF = f"//! Ported from Pekko `{cli.ID_SCALA}`.\npub fn id() {{}}\n"
+    FROM_LIGHTBEND = f"//! Ported from Pekko `{cli.CELL_SCALA}`.\npub fn cell() {{}}\n"
+    GUESSED = cli.ProvenanceCliTest.GUESSED
+    NETTY = ("Copyright 2017 The Netty Project（DnsSettings.scala）",)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.repo = root / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        self.pekko, self.commit = cli.make_fake_pekko(root)
+        cli.pin_pekko(self, self.commit)
+        self.write("ledger/nodes.yaml", "nodes: []\n")
+        self.write("docs/design/issue-206-origin-decisions.tsv", "\t".join(DECISION_HEADER) + "\n")
+        self.manifest()
+
+    def write(self, rel, text):
+        target = self.repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def manifest(self, *rows):
+        cli.write_tsv(self.repo / o.MANIFEST, cli.TSV_COLS, rows)
+
+    def row(self, verdict, kind):
+        return [self.REL, verdict, kind, "", "", "", "crates", "Apache-2.0", "判定", "", "", ""]
+
+    def register(self, text):
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        row = (self.REL, digest, "a" * 40, self.commit, "Local code.", "No upstream counterpart.", "none")
+        cli.write_tsv(self.repo / "docs/design/original-apache.tsv", FIELDS, [row])
+
+    def headed(self, body, *sources, third_party=()):
+        notice = cli.notice_of(self.pekko, *sources, third_party=third_party)
+        return apply_header(body, "pekko", notice_lines=notice)
+
+    def commit_base(self, **files):
+        for rel, text in files.items():
+            self.write(rel, text)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "base", "--allow-empty")
+        self.base = git(self.repo, "rev-parse", "HEAD")
+
+    def gate(self):
+        git(self.repo, "add", "-A")
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = o.main(["--repo", str(self.repo), "--base", self.base, "--pekko", str(self.pekko)])
+        return rc, out.getvalue() + err.getvalue()
+
+    def assert_passes(self):
+        rc, out = self.gate()
+        self.assertEqual(rc, 0, out)
+
+    def assert_fails(self, code, rel=REL):
+        rc, out = self.gate()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"{code} {rel}", out)
+
+    def test_a_new_file_without_evidence_may_not_carry_lightbend(self):
+        self.commit_base()
+        for text in (apply_header(self.OWN, "pekko"), self.headed(self.OWN, cli.CELL_SCALA)):
+            self.write(self.REL, text)
+            self.assert_fails("unproven-notice")
+        self.write(self.REL, self.PROJECT + self.OWN)
+        self.register(self.PROJECT + self.OWN)
+        self.assert_passes()
+
+    def test_a_new_port_carries_lightbend(self):
+        self.commit_base()
+        self.write(self.REL, self.headed(self.FROM_LIGHTBEND, cli.CELL_SCALA))
+        self.assert_passes()
+
+    def test_a_new_part_of_a_ported_module_carries_lightbend(self):
+        part, unit = "crates/a/src/thing/part.rs", "crates/a/src/thing/part_test.rs"
+        self.commit_base(**{self.REL: self.headed(self.FROM_LIGHTBEND, cli.CELL_SCALA)})
+        self.write(part, apply_header(self.OWN, "pekko"))
+        self.assert_passes()
+        self.write(unit, apply_header(self.OWN, "pekko"))
+        self.assert_fails("unproven-notice", unit)
+
+    def test_a_new_part_of_a_module_that_only_mentions_pekko_does_not(self):
+        part = "crates/a/src/thing/part.rs"
+        self.commit_base(**{self.REL: apply_header("//! Unlike Pekko, this is local.\n", "pekko")})
+        self.write(part, apply_header(self.OWN, "pekko"))
+        self.assert_fails("unproven-notice", part)
+
+    def test_a_file_that_already_had_the_notice_may_change(self):
+        self.commit_base(**{self.REL: apply_header(self.OWN, "pekko")})
+        self.write(self.REL, apply_header(self.OWN + "pub fn more() {}\n", "pekko"))
+        self.assert_passes()
+        git(self.repo, "mv", self.REL, "crates/a/src/moved.rs")
+        self.assert_passes()
+
+    def test_an_original_file_may_not_gain_the_notice(self):
+        self.commit_base(**{self.REL: "// SPDX-License-Identifier: Apache-2.0\n\n" + self.OWN})
+        self.write(self.REL, apply_header(self.OWN, "pekko"))
+        self.assert_fails("unproven-notice")
+
+    def test_an_asf_only_upstream_file_drops_lightbend(self):
+        for before in (apply_header(self.FROM_ASF, "pekko"), self.headed(self.FROM_ASF, cli.CELL_SCALA)):
+            self.commit_base(**{self.REL: before})
+            self.write(self.REL, self.headed(self.FROM_ASF, cli.ID_SCALA))
+            self.assert_passes()
+
+    def test_an_upstream_file_with_lightbend_keeps_it(self):
+        both = self.FROM_ASF + f"/// See `{cli.CELL_SCALA}`.\npub fn cell() {{}}\n"
+        default, asf = (lambda body: apply_header(body, "pekko")), (lambda body: self.headed(body, cli.ID_SCALA))
+        for name, before, after in (
+            ("lightbend source", default(self.FROM_LIGHTBEND), asf(self.FROM_LIGHTBEND)),
+            ("one of two sources", default(both), asf(both)),
+            ("no source", default(self.OWN), asf(self.OWN)),
+            ("equal type name", default(self.GUESSED), asf(self.GUESSED)),
+            ("reworded source", default(self.FROM_LIGHTBEND), asf(self.FROM_ASF)),
+            ("netty", self.headed(self.FROM_ASF, cli.CELL_SCALA, third_party=self.NETTY), asf(self.FROM_ASF)),
+            ("other text", default(self.FROM_ASF), asf(self.FROM_ASF).replace("additional", "more")),
+            ("no header", default(self.FROM_ASF), self.FROM_ASF),
+        ):
+            with self.subTest(name):
+                self.commit_base(**{self.REL: before})
+                self.write(self.REL, after)
+                self.assert_fails("notice-lost")
+
+    def test_an_equal_file_name_is_no_named_source(self):
+        rel = "crates/a/src/id_generator.rs"
+        self.commit_base(**{rel: apply_header(self.OWN, "pekko")})
+        self.write(rel, self.headed(self.OWN, cli.ID_SCALA))
+        self.assert_fails("notice-lost", rel)
+
+    def test_a_reviewed_original_without_evidence_drops_the_notice_of_another_year(self):
+        self.commit_base(**{self.REL: self.headed(self.OWN, cli.CELL_SCALA)})
+        self.write(self.REL, self.PROJECT + self.OWN)
+        self.assert_fails("notice-lost")
+        self.register(self.PROJECT + self.OWN)
+        self.assert_passes()
+
+    def test_evidence_of_pekko_keeps_the_notice_of_another_year(self):
+        cited = f"/// See `{cli.CELL_SCALA}`.\n" + self.OWN
+        for name, before, after in (
+            ("cited", self.headed(cited, cli.CELL_SCALA), cited),
+            ("reworded", self.headed(cited, cli.CELL_SCALA), self.OWN),
+            ("netty", self.headed(self.OWN, cli.CELL_SCALA, third_party=self.NETTY), self.OWN),
+            ("asf only", self.headed(self.OWN, cli.ID_SCALA), self.OWN),
+        ):
+            with self.subTest(name):
+                self.commit_base(**{self.REL: before})
+                self.write(self.REL, self.PROJECT + after)
+                self.register(self.PROJECT + after)
+                self.assert_fails("notice-lost")
+        self.commit_base(
+            **{self.REL: self.headed(self.OWN, cli.CELL_SCALA), "crates/a/src.rs": apply_header(self.FROM_LIGHTBEND, "pekko")}
+        )
+        self.write(self.REL, self.PROJECT + self.OWN)
+        self.register(self.PROJECT + self.OWN)
+        self.assert_fails("notice-lost")
+
+    def test_a_self_authored_manifest_row_may_become_original(self):
+        self.manifest(self.row("自分で書いた", "なし"))
+        self.commit_base(**{self.REL: apply_header(self.OWN, "pekko")})
+        self.write(self.REL, self.PROJECT + self.OWN)
+        self.register(self.PROJECT + self.OWN)
+        self.assert_passes()
+
+    def test_rewriting_or_deleting_a_ported_manifest_row_does_not_help(self):
+        self.manifest(self.row("Pekko 由来", "Mirrors"))
+        self.commit_base(**{self.REL: apply_header(self.OWN, "pekko")})
+        self.write(self.REL, self.PROJECT + self.OWN)
+        self.register(self.PROJECT + self.OWN)
+        for rows in ([self.row("自分で書いた", "なし")], []):
+            self.manifest(*rows)
+            self.assert_fails("notice-lost")
 
 
 class OriginalApacheNotice(unittest.TestCase):
@@ -166,13 +366,11 @@ class OriginalApacheNotice(unittest.TestCase):
         self.declaration = "pub struct ExampleHelper;\n"
 
     def errors(self):
-        from origin_pekko import PekkoIndex
-
         index = PekkoIndex(frozenset([self.source]), {}, {"ExampleHelper": [self.source]}, {},
                            {self.source: ["Example Authors"]})
         with patch("classify_file_origin.ledger_index", return_value={}), \
                 patch("origin_pekko.open_pekko", return_value=nullcontext(index)):
-            return o.third_party_errors(self.repo, [self.rel], self.repo)
+            return o.third_party_errors(self.repo, [self.rel], Provenance(self.repo, self.repo))
 
     def test_direct_notice_conflicts_with_spdx_only(self):
         self.child.write_text(self.header + self.declaration)
@@ -395,7 +593,7 @@ class CrateMoveOrigins(unittest.TestCase):
         self.move_both_crates()
         self.write_rows(("crates/actor/bundle/src/a.rs", "Pekko 由来"), ("crates/actor/kernel/src/k.rs", "Pekko 由来"))
         self.assertEqual(o.added_row_errors(self.repo, self.base), [])
-        self.assertEqual(o.lost_notice_errors(self.repo, self.base, o.changed_rust_files(self.repo, self.base)), [])
+        self.assertEqual(lost_notice_errors(self.repo, self.base), [])
 
     def test_crate_move_that_changes_another_manifest_column_fails(self):
         self.move_both_crates()
@@ -410,7 +608,7 @@ class CrateMoveOrigins(unittest.TestCase):
         # Rewrite the body heavily so `git diff -M` reports A/D instead of R; crate identity must still catch lost notice.
         rewritten = "// SPDX-License-Identifier: Apache-2.0\n\n" + "\n".join(f"pub fn f{i}() {{}}" for i in range(40))
         self.move_both_crates(actor_content=rewritten)
-        errors = o.lost_notice_errors(self.repo, self.base, o.changed_rust_files(self.repo, self.base))
+        errors = lost_notice_errors(self.repo, self.base)
         self.assertEqual(len(errors), 1)
         self.assertIn("notice-lost crates/actor/bundle/src/a.rs（base では crates/fraktor-actor/src/a.rs）", errors[0])
 
@@ -474,7 +672,7 @@ class CrateMoveOrigins(unittest.TestCase):
             ("crates/actor/bundle/src/a.rs", "Pekko 由来"),
             ("crates/actor/kernel/src/k.rs", "Pekko 由来"),
         )
-        errors_dropped = o.lost_notice_errors(self.repo, base, changes)
+        errors_dropped = lost_notice_errors(self.repo, base)
         self.assertEqual(len(errors_dropped), 1, errors_dropped)
         self.assertIn("notice-lost crates/actor/bundle/src/x.rs（base では crates/fraktor-actor/src/x.rs）", errors_dropped[0])
 
@@ -484,7 +682,7 @@ class CrateMoveOrigins(unittest.TestCase):
             ("crates/actor/bundle/src/x.rs", "Pekko 由来"),
             ("crates/actor/kernel/src/k.rs", "Pekko 由来"),
         )
-        errors_kept = o.lost_notice_errors(self.repo, base, changes)
+        errors_kept = lost_notice_errors(self.repo, base)
         self.assertEqual(len(errors_kept), 1, errors_kept)
         self.assertIn("notice-lost crates/actor/bundle/src/x.rs（base では crates/fraktor-actor/src/x.rs）", errors_kept[0])
 
@@ -504,8 +702,7 @@ class CrateMoveOrigins(unittest.TestCase):
         (self.repo / "crates/actor/bundle/src/y.rs").write_text(x_headed, encoding="utf-8")
         git(self.repo, "add", "-A")
 
-        changes = o.changed_rust_files(self.repo, base)
-        errors = o.lost_notice_errors(self.repo, base, changes)
+        errors = lost_notice_errors(self.repo, base)
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("notice-lost crates/actor/bundle/src/x.rs（base では crates/fraktor-actor/src/x.rs）", errors[0])
 
