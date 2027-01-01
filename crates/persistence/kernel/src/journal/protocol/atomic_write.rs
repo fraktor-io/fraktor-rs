@@ -18,7 +18,7 @@
 
 use alloc::{format, vec::Vec};
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, sync::Arc};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, sync::Arc};
 use fraktor_persistence_port::journal::JournalError;
 
 use crate::adapter::PersistentRepr;
@@ -27,7 +27,7 @@ use crate::adapter::PersistentRepr;
 /// none (`Persistent.scala:52-85`).
 #[derive(Clone)]
 pub struct AtomicWrite {
-  payload: Vec<Arc<PersistentRepr>>,
+  payload: DropOneByOne<Vec<Arc<PersistentRepr>>>,
 }
 
 impl AtomicWrite {
@@ -37,6 +37,7 @@ impl AtomicWrite {
   ///
   /// Refuses an empty payload and events of different persistence ids.
   pub fn new(payload: Vec<Arc<PersistentRepr>>) -> Result<Self, JournalError> {
+    let payload = DropOneByOne(payload);
     let Some(first) = payload.first() else {
       return Err(JournalError::Rejected("payload of AtomicWrite must not be empty!".into()));
     };
@@ -53,9 +54,13 @@ impl AtomicWrite {
   /// Returns the write of what `change` makes of each event. `change` keeps the persistence id.
   pub(in crate::journal) fn try_map(
     &self,
-    change: impl FnMut(&Arc<PersistentRepr>) -> Result<Arc<PersistentRepr>, ActorError>,
+    mut change: impl FnMut(&Arc<PersistentRepr>) -> Result<Arc<PersistentRepr>, ActorError>,
   ) -> Result<Self, ActorError> {
-    Ok(Self { payload: self.payload.iter().map(change).collect::<Result<_, _>>()? })
+    let mut payload = DropOneByOne(Vec::with_capacity(self.payload.len()));
+    for repr in self.payload.iter() {
+      payload.push(change(repr)?);
+    }
+    Ok(Self { payload })
   }
 
   /// Returns the events, of which there is at least one.

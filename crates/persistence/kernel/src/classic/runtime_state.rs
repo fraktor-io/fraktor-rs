@@ -26,6 +26,7 @@ use alloc::{
   vec::Vec,
 };
 use core::{
+  mem,
   sync::atomic::{AtomicI32, Ordering},
   time::Duration,
 };
@@ -43,6 +44,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::ActorError,
     ActorContext,
   },
+  drop_one_by_one::DropOneByOne,
   message::Message,
   sync::Arc,
 };
@@ -104,9 +106,9 @@ pub(super) struct RuntimeState<B: PersistentActorBehavior> {
   pub(super) sequence_nr: u64,
   pub(super) last_sequence_nr: u64,
   pub(super) write_in_progress: bool,
-  pub(super) event_batch: Vec<PersistentEnvelope>,
-  pub(super) journal_batch: VecDeque<PersistentEnvelope>,
-  pub(super) pending_invocations: VecDeque<PendingHandlerInvocation<B>>,
+  pub(super) event_batch: DropOneByOne<Vec<PersistentEnvelope>>,
+  pub(super) journal_batch: DropOneByOne<VecDeque<PersistentEnvelope>>,
+  pub(super) pending_invocations: DropOneByOne<VecDeque<PendingHandlerInvocation<B>>>,
   pub(super) pending_stashing_persist_invocations: u64,
   pub(super) internal_stash: VecDeque<(Message, ActorRef)>,
   /// Whether the message being handled is a journal response (`Eventsourced.scala:582-588`).
@@ -136,9 +138,9 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       sequence_nr: 0,
       last_sequence_nr: 0,
       write_in_progress: false,
-      event_batch: Vec::new(),
-      journal_batch: VecDeque::new(),
-      pending_invocations: VecDeque::new(),
+      event_batch: DropOneByOne::default(),
+      journal_batch: DropOneByOne::default(),
+      pending_invocations: DropOneByOne::default(),
       pending_stashing_persist_invocations: 0,
       internal_stash: VecDeque::new(),
       handling_journal_response: false,
@@ -164,12 +166,13 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     u64::try_from(execution_host().wall_clock_millis().unwrap_or(0)).unwrap_or(0)
   }
 
-  pub(super) fn next_sequence_nr(&mut self) -> Result<u64, ActorError> {
-    let Some(next) = self.sequence_nr.checked_add(1) else {
-      return Err(EventsourcedError::SequenceNrOverflow.into());
-    };
-    self.sequence_nr = next;
-    Ok(next)
+  /// Returns the number of the last one of `count` events, if the actor may persist them now.
+  fn last_number_of(&self, count: usize) -> Result<u64, ActorError> {
+    if !self.mode.can_persist() {
+      return Err(EventsourcedError::PersistDuringReplay.into());
+    }
+    let last = u64::try_from(count).ok().and_then(|count| self.sequence_nr.checked_add(count));
+    last.ok_or_else(|| EventsourcedError::SequenceNrOverflow.into())
   }
 
   pub(super) fn update_last_sequence_nr(&mut self, seq_nr: u64) {
@@ -193,14 +196,15 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     self.pending_invocations.push_back(PendingHandlerInvocation::new_shared(stashing, count, handler));
   }
 
-  /// Completes one event, including rejected events that skipped the handler.
+  /// Completes one event, including rejected events that skipped the handler. The panic of a dropped
+  /// handler stays inside, so that the hook for the failed or rejected event still runs.
   pub(super) fn complete_front_invocation(&mut self) -> bool {
     let Some(front) = self.pending_invocations.front_mut() else {
       return false;
     };
     let stashing = front.is_stashing();
     if front.complete_one() {
-      self.pending_invocations.pop_front();
+      drop(DropOneByOne(self.pending_invocations.pop_front()));
     }
     stashing
   }
@@ -217,10 +221,11 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     stashing: bool,
     handler: PersistCallback<B>,
   ) -> Result<(), ActorError> {
-    if !self.mode.can_persist() {
-      return Err(EventsourcedError::PersistDuringReplay.into());
-    }
-    let seq_nr = self.next_sequence_nr()?;
+    let seq_nr = match self.last_number_of(1) {
+      | Ok(seq_nr) => seq_nr,
+      | Err(cause) => return Err(refuse([event], handler, cause)),
+    };
+    self.sequence_nr = seq_nr;
     self.push_invocation(stashing, handler);
     let repr = Arc::new(PersistentRepr {
       persistence_id: Arc::clone(&self.persistence_id),
@@ -248,18 +253,15 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
   where
     F: FnMut(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
   {
-    if !self.mode.can_persist() {
-      return Err(EventsourcedError::PersistDuringReplay.into());
-    }
+    let count = events.len();
+    let final_seq_nr = match self.last_number_of(count) {
+      | Ok(final_seq_nr) => final_seq_nr,
+      | Err(cause) => return Err(refuse(events, handler, cause)),
+    };
     if events.is_empty() {
       drop(handler);
       return Ok(());
     }
-    let count = events.len();
-    let count_u64 = u64::try_from(count).map_err(|_| ActorError::from(EventsourcedError::SequenceNrOverflow))?;
-    let Some(final_seq_nr) = self.sequence_nr.checked_add(count_u64) else {
-      return Err(EventsourcedError::SequenceNrOverflow.into());
-    };
     let timestamp_millis = Self::now_wall_clock_millis();
     let mut reprs = Vec::with_capacity(count);
     for (seq_nr, event) in (self.sequence_nr + 1..=final_seq_nr).zip(events) {
@@ -292,7 +294,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     handler: PersistCallback<B>,
   ) -> Result<Option<(PersistCallback<B>, Message)>, ActorError> {
     if !self.mode.can_persist() {
-      return Err(EventsourcedError::DeferDuringReplay.into());
+      return Err(refuse([event], handler, EventsourcedError::DeferDuringReplay.into()));
     }
     if self.pending_invocations.is_empty() {
       return Ok(Some((handler, event)));
@@ -528,13 +530,13 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     let Some(delivery) = &mut self.delivery else {
       return;
     };
-    let tick = delivery.state.complete_recovery(now);
+    let mut tick = delivery.state.complete_recovery(now);
     let has_unconfirmed = delivery.state.number_of_unconfirmed() > 0;
-    for item in tick.redeliveries {
+    for item in mem::take(&mut tick.redeliveries) {
       context.actor_selection(&item.destination).tell(item.message, context.self_ref());
     }
     if !tick.warnings.is_empty() {
-      context.tell(&context.self_ref(), UnconfirmedWarning { unconfirmed_deliveries: tick.warnings });
+      context.tell(&context.self_ref(), UnconfirmedWarning { unconfirmed_deliveries: mem::take(&mut tick.warnings) });
     }
     if has_unconfirmed {
       self.start_redeliver_task(context);
@@ -546,13 +548,13 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     let Some(delivery) = &mut self.delivery else {
       return;
     };
-    let tick = delivery.state.on_redeliver_tick(now);
+    let mut tick = delivery.state.on_redeliver_tick(now);
     let sent_any = !tick.redeliveries.is_empty();
-    for item in tick.redeliveries {
+    for item in mem::take(&mut tick.redeliveries) {
       context.actor_selection(&item.destination).tell(item.message, context.self_ref());
     }
     if !tick.warnings.is_empty() {
-      context.tell(&context.self_ref(), UnconfirmedWarning { unconfirmed_deliveries: tick.warnings });
+      context.tell(&context.self_ref(), UnconfirmedWarning { unconfirmed_deliveries: mem::take(&mut tick.warnings) });
     }
     if sent_any {
       self.start_redeliver_task(context);
@@ -573,6 +575,13 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       delivery.state.set_delivery_snapshot(snapshot);
     }
   }
+}
+
+/// Lets go of what the actor may not persist now, one value at a time, and returns the `cause`.
+fn refuse<H>(events: impl IntoIterator<Item = Message>, handler: H, cause: ActorError) -> ActorError {
+  events.into_iter().for_each(|event| drop(DropOneByOne(Some(event))));
+  drop(DropOneByOne(Some(handler)));
+  cause
 }
 
 /// Draws a version 4 UUID, as `UUID.randomUUID` does (`Eventsourced.scala:92`).

@@ -45,7 +45,8 @@ fn write_messages_does_not_bypass_the_circuit_breaker_by_default() {
 fn write_messages_keeps_the_bypass_in_a_copy() {
   let spec = FraktorSpec::new("WriteMessagesSpec");
   let write = request(spec.test_actor(), 1).with_bypass_circuit_breaker(true);
-  let copied = WriteMessages { actor_instance_id: 2, ..write.clone() };
+  let mut copied = write.clone();
+  copied.actor_instance_id = 2;
   assert_eq!(copied.actor_instance_id, 2);
   assert!(copied.bypass_circuit_breaker);
   assert!(!write.with_bypass_circuit_breaker(false).bypass_circuit_breaker);
@@ -56,8 +57,8 @@ fn write_messages_keeps_the_bypass_in_a_copy() {
 fn write_messages_gives_its_first_three_fields_to_a_pattern() {
   let spec = FraktorSpec::new("WriteMessagesSpec");
   let write = request(spec.test_actor(), 3).with_bypass_circuit_breaker(true);
-  let WriteMessages { messages, persistent_actor, actor_instance_id, .. } = write;
+  let WriteMessages { messages, persistent_actor, actor_instance_id, .. } = &write;
   assert_eq!(messages.len(), 1);
-  assert_eq!(persistent_actor, spec.test_actor());
-  assert_eq!(actor_instance_id, 3);
+  assert_eq!(*persistent_actor, spec.test_actor());
+  assert_eq!(*actor_instance_id, 3);
 }

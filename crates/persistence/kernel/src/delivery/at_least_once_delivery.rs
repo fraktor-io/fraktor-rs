@@ -17,7 +17,9 @@
 //! Sans-IO at-least-once delivery state machine (`AtLeastOnceDelivery.scala`).
 
 use alloc::{collections::BTreeMap, vec::Vec};
+use core::mem;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_persistence_domain::at_least_once_delivery::{DeliveryWindow, RedeliveryPolicy};
 
 use super::{DeliveryError, DeliverySnapshot, RedeliveryTick, UnconfirmedDelivery};
@@ -42,14 +44,19 @@ pub struct AtLeastOnceDelivery<D, M> {
   window: DeliveryWindow,
   policy: RedeliveryPolicy,
   recovering: bool,
-  unconfirmed: BTreeMap<u64, PendingDelivery<D, M>>,
+  unconfirmed: DropOneByOne<BTreeMap<u64, PendingDelivery<D, M>>>,
 }
 
 impl<D, M> AtLeastOnceDelivery<D, M> {
   /// Creates an empty delivery table in the recovery phase, enforcing `max_unconfirmed` and `policy`.
   #[must_use]
   pub fn new(max_unconfirmed: u64, policy: RedeliveryPolicy) -> Self {
-    Self { window: DeliveryWindow::new(max_unconfirmed), policy, recovering: true, unconfirmed: BTreeMap::new() }
+    Self {
+      window: DeliveryWindow::new(max_unconfirmed),
+      policy,
+      recovering: true,
+      unconfirmed: DropOneByOne::default(),
+    }
   }
 
   /// Returns the latest issued delivery identifier, or `0` before any delivery.
@@ -119,10 +126,8 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     let message = build_message(delivery_id);
     self.window = next_window;
     let (sent_at, sent_times) = if self.recovering { (None, 0) } else { (Some(now), 1) };
-    self.unconfirmed.insert(
-      delivery_id,
-      PendingDelivery { destination: destination.clone(), message: message.clone(), sent_at, sent_times },
-    );
+    let entry = PendingDelivery { destination: destination.clone(), message: message.clone(), sent_at, sent_times };
+    drop(DropOneByOne(self.unconfirmed.insert(delivery_id, entry)));
     Ok((!self.recovering).then_some(UnconfirmedDelivery { delivery_id, destination, message }))
   }
 
@@ -135,7 +140,7 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     let Some(next_window) = self.window.confirm(delivery_id, is_unconfirmed) else {
       return false;
     };
-    self.unconfirmed.remove(&delivery_id);
+    drop(DropOneByOne(self.unconfirmed.remove(&delivery_id)));
     self.window = next_window;
     true
   }
@@ -172,7 +177,7 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     let mut redeliveries = Vec::new();
     let mut warnings = Vec::new();
     let mut redelivered = 0_u64;
-    for (&delivery_id, entry) in &mut self.unconfirmed {
+    for (&delivery_id, entry) in self.unconfirmed.iter_mut() {
       if !policy.within_burst(redelivered) {
         break;
       }
@@ -220,12 +225,11 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
   /// The restored deliveries are due at once. The snapshot may hold more of them than the configured
   /// maximum; [`Self::deliver`] then refuses until enough are confirmed.
   pub fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>) {
-    let mut restored_table = BTreeMap::new();
-    for entry in snapshot.unconfirmed_deliveries {
-      restored_table.insert(
-        entry.delivery_id,
-        PendingDelivery { destination: entry.destination, message: entry.message, sent_at: None, sent_times: 0 },
-      );
+    let mut snapshot = snapshot;
+    let mut restored_table = DropOneByOne(BTreeMap::new());
+    for UnconfirmedDelivery { delivery_id, destination, message } in mem::take(&mut snapshot.unconfirmed_deliveries) {
+      let entry = PendingDelivery { destination, message, sent_at: None, sent_times: 0 };
+      drop(DropOneByOne(restored_table.insert(delivery_id, entry)));
     }
     let count = u64::try_from(restored_table.len()).unwrap_or(u64::MAX);
     self.window = DeliveryWindow::restore(snapshot.current_delivery_id, count, self.window.max_unconfirmed());

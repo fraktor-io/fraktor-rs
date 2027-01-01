@@ -19,17 +19,18 @@
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 use core::mem;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_persistence_domain::journal::StoredNumbers;
 
 use crate::adapter::PersistentRepr;
 
 struct Entry {
   numbers: StoredNumbers,
-  events: Vec<PersistentRepr>,
+  events: DropOneByOne<Vec<PersistentRepr>>,
 }
 
 impl Entry {
-  const EMPTY: Self = Self { numbers: StoredNumbers::NONE, events: Vec::new() };
+  const EMPTY: Self = Self { numbers: StoredNumbers::NONE, events: DropOneByOne(Vec::new()) };
 }
 
 /// The events of each persistence id, in the order of their writes.
@@ -45,14 +46,18 @@ impl InmemMessages {
 
   /// Deletes the events from number 1 up to `to_sequence_nr`, but not above the highest number. Returns
   /// the number up to which it has deleted, and the events, which the caller drops without the lock.
-  pub(super) fn delete_to(&mut self, persistence_id: &str, to_sequence_nr: u64) -> (u64, Vec<PersistentRepr>) {
+  pub(super) fn delete_to(
+    &mut self,
+    persistence_id: &str,
+    to_sequence_nr: u64,
+  ) -> (u64, DropOneByOne<Vec<PersistentRepr>>) {
     let Some(Entry { numbers, events }) = self.0.get_mut(persistence_id) else {
-      return (0, Vec::new());
+      return (0, DropOneByOne::default());
     };
-    let (deleted, kept) =
+    let (deleted, kept): (Vec<_>, Vec<_>) =
       mem::take(events).into_iter().partition(|event| numbers.deletes(to_sequence_nr, event.sequence_nr));
-    *events = kept;
-    (numbers.deletion_end(to_sequence_nr), deleted)
+    *events = DropOneByOne(kept);
+    (numbers.deletion_end(to_sequence_nr), DropOneByOne(deleted))
   }
 
   /// Returns the first `max` events between the two numbers.

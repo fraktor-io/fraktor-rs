@@ -22,6 +22,7 @@ use alloc::collections::BTreeMap;
 
 use fraktor_actor_kernel::kernel::{
   actor::{supervision::ActorError, Actor, ActorContext},
+  drop_one_by_one::DropOneByOne,
   message::Message,
 };
 use fraktor_persistence_domain::journal::ResponseOrder;
@@ -32,12 +33,12 @@ pub(super) use desequenced::Desequenced;
 /// sent (`AsyncWriteJournal.scala:576-600`).
 pub(super) struct Resequencer {
   order: ResponseOrder,
-  delayed: BTreeMap<u64, Desequenced>,
+  delayed: DropOneByOne<BTreeMap<u64, Desequenced>>,
 }
 
 impl Resequencer {
   pub(super) const fn new() -> Self {
-    Self { order: ResponseOrder::new(), delayed: BTreeMap::new() }
+    Self { order: ResponseOrder::new(), delayed: DropOneByOne(BTreeMap::new()) }
   }
 
   fn resequence(&mut self, response: Desequenced) {
