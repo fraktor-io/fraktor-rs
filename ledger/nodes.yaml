@@ -25938,7 +25938,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: '原典15件のうち14件を移植して通る（#949）。残る1件（L480-509「unstash messages after stashed GetState」）は内部メッセージ GetState / GetStateReply を使うが、fraktorにこの内部プロトコルがないため未移植のまま総数に含める。'
+    reason: '原典15件のうち14件を移植して通る（#949）。残る1件（L480-509「unstash messages after stashed GetState」）は内部メッセージ GetState / GetStateReply を使うが、fraktorにこの内部プロトコルがないため未移植のまま総数に含める。設定を使う2件も移植済みに数える。L588-617 は設定の stash-capacity = 500（L52）を読むが、fraktor はこの設定を読まないので既定の 4096 で確かめ、L652-692 は設定の stash-overflow-strategy=fail（L657）の代わりに behavior の with_stash_overflow_failure で選ぶ。どちらも、溢れたときの結果（Dropped と警告、StashOverflowError と停止）は原典と同じで、設定を読まない差は観測しない。差は docs/pekko-differences/2560-stash-capacity-from-configuration.yaml にある（#2560）。'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'test-probe', 'expect-terminated', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: ['thread-sleep']

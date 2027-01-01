@@ -1,7 +1,17 @@
 category: Temporary (to follow Pekko)
-topic: Stash capacity of zero or less for a typed persistent actor
-pekko_source: '`EventSourcedSettings.scala:64-65`; `DurableStateSettings.scala:67-68`; `reference.conf:23-29` of `persistence-typed`'
-current_behavior: In Pekko v2.0.0, a stash capacity of zero or less, from the configuration or from the behavior, throws `IllegalArgumentException` when the actor starts. In fraktor, the `NonZeroU64` that `with_stash_capacity` takes has no such value. Nothing reads the capacity from a configuration text, so no start fails.
+topic: Stash capacity and overflow strategy of a typed persistent actor from the configuration
+pekko_source: '`EventSourcedSettings.scala:57-65`; `DurableStateSettings.scala:60-68`; `reference.conf:23-39` of `persistence-typed`'
+current_behavior: >-
+  Pekko v2.0.0 reads `pekko.persistence.typed.stash-capacity` and `pekko.persistence.typed.stash-overflow-strategy`
+  from the configuration of the actor system. A behavior can replace only the capacity, with `withStashCapacity`. In
+  fraktor, nothing reads the two keys from a configuration text. The capacity is 4096 and the strategy is drop, as in
+  the `reference.conf` of Pekko, and each behavior can replace both of them, for example with `with_stash_capacity` and
+  `with_stash_overflow_failure` of `EventSourcedBehavior`. What an actor does when its stash is full is the same as in
+  Pekko. In Pekko, a stash capacity of zero or less, from the configuration or from the behavior, and an unknown
+  strategy throw `IllegalArgumentException` when the actor starts. In fraktor, the `NonZeroU64` that
+  `with_stash_capacity` takes has no such capacity, and no text names a strategy, so no start fails.
 issue: '#2560'
-resolution_plan: When the capacity is read from a configuration text, fail the start of the actor for zero or less, with the message of Pekko (#2560).
+resolution_plan: >-
+  Read both keys from the configuration text, as the defaults of every typed persistent actor of the system. Then fail
+  the start of the actor for a capacity of zero or less and for an unknown strategy, with the messages of Pekko (#2560).
 status: open
