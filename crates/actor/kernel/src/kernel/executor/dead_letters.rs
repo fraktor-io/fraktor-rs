@@ -204,7 +204,8 @@ impl SharedTables {
       return Self::drop_untaken(message, || dead_letters.system_tables());
     }
     let sender = sender.or_dead_letters(|| dead_letters.clone());
-    let held = UntakenMessage::new(message.clone(), || dead_letters.system_tables());
+    let system = || dead_letters.system_tables();
+    let held = UntakenMessage::new(message.clone(), &system);
     let wrapped = DeadLetter::from_message(message, sender.clone(), recipient.clone());
     dead_letters.send_message(Message::new(wrapped), sender);
     held.give_to(drop);

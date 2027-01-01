@@ -765,10 +765,10 @@ impl Executor {
     let SystemParts { platform, locks, logging_filter, scheduler, failure_catcher: described_catcher, .. } = parts;
     let described_catcher = described_catcher.or_else(|| failure_catcher.clone());
     let raw_catcher = failure_catcher;
-    let dead_letters_shared = Arc::new(DeadLettersShared::new());
+    let owner: Arc<spin::Once<Weak<SharedTables>>> = Arc::new(spin::Once::new());
+    let dead_letters_shared = Arc::new(DeadLettersShared::new(owner.clone()));
     dead_letters_shared
       .set_dead_letter_trampoline(Arc::from(Box::new(SharedTrampoline::new()) as Box<dyn DeadLetterTrampoline>));
-    let owner: Arc<spin::Once<Weak<SharedTables>>> = Arc::new(spin::Once::new());
     let dead_letters = Arc::new(SharedTables::create_dead_letters(&root, dead_letters_shared.clone(), owner.clone()));
     let routes_closed = Arc::new(AtomicBool::new(false));
     let settle_attention = Arc::new(SettleAttention::new());
