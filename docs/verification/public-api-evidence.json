@@ -6181,15 +6181,8 @@
   },
   "sketch-fastgeneral": {
     "pbt": [
-      "crates/actor/bundle/tests/frequency_sketch_property_test.rs#random_runs_keep_the_sketch_invariants",
-      "crates/actor/bundle/tests/frequency_sketch_property_test.rs#constructors_accept_exactly_the_valid_settings"
-    ],
-    "scope": "\u751f\u6210\u3057\u305f\u983b\u5ea6\u5217\u3068\u69cb\u6210\u306b\u3064\u3044\u3066\u3001\u30ab\u30a6\u30f3\u30bf\u306e\u4e0a\u9650\u3001\u52a0\u7b97\u3068\u30ea\u30bb\u30c3\u30c8\u3001\u69cb\u6210\u306e\u691c\u8a3c\u3092\u8abf\u3079\u308b\u3002"
-  },
-  "sketch-general": {
-    "pbt": [
-      "crates/actor/bundle/tests/frequency_sketch_property_test.rs#random_runs_keep_the_sketch_invariants",
-      "crates/actor/bundle/tests/frequency_sketch_property_test.rs#constructors_accept_exactly_the_valid_settings"
+      "crates/actor/kernel/src/kernel/collections/frequency_sketch/sketch_property_test.rs#random_runs_keep_the_sketch_invariants",
+      "crates/actor/kernel/src/kernel/collections/frequency_sketch/sketch_property_test.rs#constructors_accept_exactly_the_valid_settings"
     ],
     "scope": "\u751f\u6210\u3057\u305f\u983b\u5ea6\u5217\u3068\u69cb\u6210\u306b\u3064\u3044\u3066\u3001\u30ab\u30a6\u30f3\u30bf\u306e\u4e0a\u9650\u3001\u52a0\u7b97\u3068\u30ea\u30bb\u30c3\u30c8\u3001\u69cb\u6210\u306e\u691c\u8a3c\u3092\u8abf\u3079\u308b\u3002"
   },

@@ -44,6 +44,13 @@ impl CounterBits {
   pub(super) const FOUR: Self = Self { bits: 4 };
 
   // Refuses what the original's `require` refuses.
+  #[cfg_attr(
+    not(test),
+    expect(
+      dead_code,
+      reason = "part of the configurable sketch, which no production code of the kernel uses yet (#3488)"
+    )
+  )]
   pub(super) const fn parse(counter_bits: i32) -> Result<Self, FrequencySketchError> {
     match counter_bits {
       | 2 | 4 | 8 | 16 | 32 | 64 => Ok(Self { bits: counter_bits as u32 }),

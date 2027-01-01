@@ -231,7 +231,7 @@ fn a_capacity_of_zero_or_below_is_accepted_as_the_original() {
 
 // A case of Pekko v2.0.0's `FrequencySketchSpec` (SHA
 // 9fbd2283b1cf701c90a1223bf621942c191db61f) and one of
-// the ledger's 22. Twenty are in tests/frequency_sketch_spec.rs; this one and
+// the ledger's 22. Twenty are in frequency_sketch/sketch_spec_test.rs; this one and
 // its twin in fast_frequency_sketch_test.rs are here because they call
 // `FrequencySketch.Bits`, which is `private[pekko]` in the original and
 // crate-private in the port.

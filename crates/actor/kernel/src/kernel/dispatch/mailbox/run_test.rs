@@ -780,12 +780,8 @@ mod single_system {
   }
 }
 
-// Count only within the measured operations on this test thread.
 mod single_system_allocation {
-  use core::cell::Cell;
-  use std::alloc::{GlobalAlloc, Layout, System};
   use std::println;
-  use std::thread_local;
 
   use crate::kernel::dispatch::{
     mailbox::{own_queue::Seat, Mailbox, MailboxCell, Next, RunOutcome},
@@ -794,81 +790,7 @@ mod single_system_allocation {
   };
   use crate::kernel::message::Envelope;
   use crate::kernel::sync::{Arc, SpinLockFactory};
-
-  #[derive(Clone, Copy, Debug, Default)]
-  struct Counts {
-    alloc: usize,
-    zeroed: usize,
-    realloc: usize,
-    dealloc: usize,
-    bytes: usize,
-  }
-
-  impl Counts {
-    fn add(&mut self, counts: Self) {
-      self.alloc += counts.alloc;
-      self.zeroed += counts.zeroed;
-      self.realloc += counts.realloc;
-      self.dealloc += counts.dealloc;
-      self.bytes += counts.bytes;
-    }
-  }
-
-  thread_local! {
-    static ACTIVE: Cell<Option<Counts>> = const { Cell::new(None) };
-  }
-
-  fn track(update: impl FnOnce(&mut Counts)) {
-    let _ = ACTIVE.try_with(|counter| {
-      if let Some(mut counts) = counter.get() {
-        update(&mut counts);
-        counter.set(Some(counts));
-      }
-    });
-  }
-
-  struct CountingSystem;
-
-  // SAFETY: the wrapper forwards pointers and layouts to System unmodified.
-  unsafe impl GlobalAlloc for CountingSystem {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-      track(|counts| {
-        counts.alloc += 1;
-        counts.bytes += layout.size();
-      });
-      unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-      track(|counts| {
-        counts.zeroed += 1;
-        counts.bytes += layout.size();
-      });
-      unsafe { System.alloc_zeroed(layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-      track(|counts| {
-        counts.realloc += 1;
-        counts.bytes += new_size;
-      });
-      unsafe { System.realloc(ptr, layout, new_size) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-      track(|counts| counts.dealloc += 1);
-      unsafe { System.dealloc(ptr, layout) }
-    }
-  }
-
-  #[global_allocator]
-  static ALLOCATOR: CountingSystem = CountingSystem;
-
-  fn measure<T>(operation: impl FnOnce() -> T) -> (T, Counts) {
-    ACTIVE.with(|counter| counter.set(Some(Counts::default())));
-    let value = operation();
-    (value, ACTIVE.with(|counter| counter.take().unwrap()))
-  }
+  use crate::kernel::tests::{measure_allocations, AllocationCounts};
 
   struct SystemOnlyCell;
 
@@ -902,22 +824,22 @@ mod single_system_allocation {
 
   #[derive(Default, Debug)]
   struct Phases {
-    enqueue: Counts,
-    reserve: Counts,
-    run: Counts,
+    enqueue: AllocationCounts,
+    reserve: AllocationCounts,
+    run: AllocationCounts,
   }
 
   impl Phases {
     fn record(&mut self, mailbox: &Arc<Mailbox<SystemOnlyCell>>, env: &mut Invocations, message: SystemMessage) {
-      let (result, counts) = measure(|| mailbox.system_enqueue(message));
+      let (result, counts) = measure_allocations(|| mailbox.system_enqueue(message));
       assert!(result.is_ok());
       self.enqueue.add(counts);
 
-      let (run, counts) = measure(|| Mailbox::try_schedule(mailbox));
+      let (run, counts) = measure_allocations(|| Mailbox::try_schedule(mailbox));
       self.reserve.add(counts);
 
       let run = run.expect("exactly one ready message");
-      let (result, counts) = measure(|| run.run(env, None));
+      let (result, counts) = measure_allocations(|| run.run(env, None));
       assert!(matches!(result.outcome, RunOutcome::Idle));
       self.run.add(counts);
     }
@@ -928,7 +850,7 @@ mod single_system_allocation {
   #[test]
   #[expect(clippy::print_stdout, reason = "phase-by-phase allocation counts diagnose mailbox regressions")]
   fn a_system_message_takes_one_allocation_which_its_run_frees() {
-    let (mailbox, setup) = measure(|| {
+    let (mailbox, setup) = measure_allocations(|| {
       let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
       Arc::new(Mailbox::new(SystemOnlyCell, queue, RunLimits::new(Throughput::new(5))))
     });
@@ -949,7 +871,7 @@ mod single_system_allocation {
     assert_eq!((env.suspend, env.resume), (10_101, 10_101));
 
     let mut cell = Seat::new(SystemOnlyCell, None);
-    let ((), empty) = measure(|| {
+    let ((), empty) = measure_allocations(|| {
       for _ in 0..20_000 {
         assert!(Mailbox::try_schedule(&mailbox).is_none());
         mailbox.process_all_system_messages(&mut cell, &mut env);

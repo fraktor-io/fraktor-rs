@@ -4569,8 +4569,8 @@ nodes:
     excluded: []
     not_built: []
   rust:
-    crate: fraktor-actor
-    test_file: crates/actor/bundle/tests/frequency_sketch_spec.rs
+    crate: fraktor-actor-kernel
+    test_file: crates/actor/kernel/src/kernel/collections/frequency_sketch/sketch_spec_test.rs
     cases_outside_test_file:
     - case: 'FrequencySketch must: detect width overflow that would have been missed by Int arithmetic'
       file: crates/actor/kernel/src/kernel/collections/frequency_sketch_test.rs

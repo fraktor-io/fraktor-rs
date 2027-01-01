@@ -45,6 +45,13 @@ impl SketchDepth {
 
   // Refuses a negative depth, where the original's array allocation throws
   // `NegativeArraySizeException`.
+  #[cfg_attr(
+    not(test),
+    expect(
+      dead_code,
+      reason = "part of the configurable sketch, which no production code of the kernel uses yet (#3488)"
+    )
+  )]
   pub(super) fn parse(depth: i32) -> Result<Self, FrequencySketchError> {
     usize::try_from(depth).map(|rows| Self { rows }).map_err(|_| FrequencySketchError::NegativeDepth { depth })
   }

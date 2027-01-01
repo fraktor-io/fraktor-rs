@@ -37,17 +37,17 @@
 /// `org.apache.pekko.util`, and [`Default`] holds the same defaults. The
 /// constructor validates the values.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FrequencySketchSettings {
+pub(crate) struct FrequencySketchSettings {
   /// The multiplier on the capacity, rounded up to a power of two, that gives
   /// the number of counters per row.
-  pub width_multiplier: i32,
+  pub(crate) width_multiplier: i32,
   /// The multiplier on the capacity that gives the number of increments after
   /// which every counter is halved.
-  pub reset_multiplier: f64,
+  pub(crate) reset_multiplier: f64,
   /// The number of rows, one hash function each.
-  pub depth: i32,
+  pub(crate) depth: i32,
   /// The size of each counter: 2, 4, 8, 16, 32 or 64 bits.
-  pub counter_bits: i32,
+  pub(crate) counter_bits: i32,
 }
 
 impl Default for FrequencySketchSettings {

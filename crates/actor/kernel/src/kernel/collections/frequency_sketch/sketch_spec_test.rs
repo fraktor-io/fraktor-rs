@@ -72,14 +72,15 @@
 // Until they exist the file does not compile: that compile error is the
 // intended red for this node.
 
+use alloc::{string::ToString, vec::Vec};
+use core::cell::RefCell;
 use std::collections::HashMap;
 
-use fraktor_actor_kernel::kernel::collections::frequency_sketch::{
+use super::{
   FastFrequencySketch, FastFrequencySketchSettings, FrequencySketch, FrequencySketchError, FrequencySketchSettings,
 };
 
 // `java.util.Random`, which `scala.util.Random(seed)` wraps.
-use core::cell::RefCell;
 struct JavaRandom {
   seed: u64,
 }

@@ -86,6 +86,13 @@ impl CounterMatrix {
     }
   }
 
+  #[cfg_attr(
+    not(test),
+    expect(
+      dead_code,
+      reason = "part of the configurable sketch, which no production code of the kernel uses yet (#3488)"
+    )
+  )]
   pub(super) const fn depth(&self) -> usize {
     self.row_sizes.len()
   }

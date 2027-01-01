@@ -32,8 +32,8 @@
 
 use core::{error::Error, fmt};
 
-/// Why the settings of a [`FrequencySketch`](super::FrequencySketch) or a
-/// [`FastFrequencySketch`](super::FastFrequencySketch) give no sketch.
+/// Why the settings of a `FrequencySketch`, which is internal to this crate, or
+/// of a [`FastFrequencySketch`](super::FastFrequencySketch) give no sketch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrequencySketchError {
   /// The computed number of counters per row does not fit in an `i32`

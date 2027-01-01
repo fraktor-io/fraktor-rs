@@ -53,7 +53,7 @@ const SEEDS: [i64; SketchDepth::FOUR.rows()] = [
 /// policy, with four rows of four-bit counters.
 ///
 /// Mirrors `FastFrequencySketch` in `org.apache.pekko.util`, which fixes the
-/// shape of [`FrequencySketch`](super::FrequencySketch) so it can use
+/// shape of its `FrequencySketch` so it can use
 /// constants, and places values with its own rehash and one seed per row. A
 /// value's frequency is the smallest of its four counters, each counter stops
 /// at fifteen, and every counter is halved after the reset size of

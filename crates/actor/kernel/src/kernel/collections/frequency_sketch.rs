@@ -40,6 +40,39 @@
 
 //! Count-min sketches that estimate how often values were seen, with the
 //! TinyLFU reset that periodically halves every counter.
+//!
+//! [`FastFrequencySketch`] is the sketch other crates use. This example
+//! compiles:
+//!
+//! ```
+//! use fraktor_actor_kernel::kernel::collections::frequency_sketch::{
+//!   FastFrequencySketch, FastFrequencySketchSettings, FrequencySketchError, FrequencySketchHasher, StringHashCode,
+//! };
+//!
+//! let sketch: Result<FastFrequencySketch<str, StringHashCode>, FrequencySketchError> =
+//!   FastFrequencySketch::new(4, FastFrequencySketchSettings::default());
+//! assert_eq!(sketch.expect("valid settings").size(), 0);
+//! assert_eq!(StringHashCode.hash("a"), 97);
+//! ```
+//!
+//! The sketch with a configurable depth and counter size, its settings, and
+//! its seeded string hasher are internal to this crate, as Pekko keeps them
+//! `private[pekko]`. Another crate cannot name them:
+//!
+//! ```compile_fail,E0603
+//! use fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch;
+//! ```
+//!
+//! ```compile_fail,E0603
+//! use fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings;
+//! ```
+//!
+//! ```compile_fail,E0603
+//! use fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher;
+//! ```
+//!
+//! `compile_fail,E0603` names the error for the reader only: stable rustdoc
+//! does not check the code.
 
 mod bits;
 mod counter_bits;
@@ -50,22 +83,49 @@ mod frequency_sketch_error;
 mod frequency_sketch_hasher;
 #[cfg(test)]
 mod frequency_sketch_mbt_test;
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    reason = "part of the configurable sketch, which no production code of the kernel uses yet (#3488)"
+  )
+)]
 mod frequency_sketch_settings;
 mod hasher_seal;
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    reason = "part of the configurable sketch, which no production code of the kernel uses yet (#3488)"
+  )
+)]
 mod murmur3;
 mod reset_size;
+#[cfg(test)]
+mod sketch_allocation_test;
 mod sketch_depth;
+#[cfg(test)]
+mod sketch_property_test;
+#[cfg(test)]
+mod sketch_spec_test;
 mod sketch_width;
 mod string_hash_code;
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    reason = "part of the configurable sketch, which no production code of the kernel uses yet (#3488)"
+  )
+)]
 mod string_hasher;
 
 pub use fast_frequency_sketch::FastFrequencySketch;
 pub use fast_frequency_sketch_settings::FastFrequencySketchSettings;
 pub use frequency_sketch_error::FrequencySketchError;
 pub use frequency_sketch_hasher::FrequencySketchHasher;
-pub use frequency_sketch_settings::FrequencySketchSettings;
+pub(crate) use frequency_sketch_settings::FrequencySketchSettings;
 pub use string_hash_code::StringHashCode;
-pub use string_hasher::StringHasher;
+pub(crate) use string_hasher::StringHasher;
 
 use core::marker::PhantomData;
 
@@ -94,12 +154,26 @@ mod tests;
 /// value lands in the same counters and the estimates match the JVM for the
 /// same hash. The default hasher, [`StringHasher`], hashes strings as the
 /// original does.
-pub struct FrequencySketch<A: ?Sized, H = StringHasher> {
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    reason = "part of the configurable sketch, which no production code of the kernel uses yet (#3488)"
+  )
+)]
+pub(crate) struct FrequencySketch<A: ?Sized, H = StringHasher> {
   counters: CounterMatrix,
   hasher: H,
   values: PhantomData<fn(&A)>,
 }
 
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    reason = "part of the configurable sketch, which no production code of the kernel uses yet (#3488)"
+  )
+)]
 impl<A: ?Sized, H: FrequencySketchHasher<A> + Default> FrequencySketch<A, H> {
   /// Creates a sketch for a cache of `capacity` values, with the default
   /// hasher.
@@ -126,11 +200,18 @@ impl<A: ?Sized, H: FrequencySketchHasher<A> + Default> FrequencySketch<A, H> {
   /// two, when the counter size is not 2, 4, 8, 16, 32 or 64 bits, or when
   /// the depth is negative, as the original's `require` checks throw
   /// `IllegalArgumentException`.
-  pub fn new(capacity: i32, settings: FrequencySketchSettings) -> Result<Self, FrequencySketchError> {
+  pub(crate) fn new(capacity: i32, settings: FrequencySketchSettings) -> Result<Self, FrequencySketchError> {
     Self::with_hasher(capacity, settings, H::default())
   }
 }
 
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    reason = "part of the configurable sketch, which no production code of the kernel uses yet (#3488)"
+  )
+)]
 impl<A: ?Sized, H: FrequencySketchHasher<A>> FrequencySketch<A, H> {
   /// Creates a sketch as [`FrequencySketch::new`] does, with the given
   /// hasher.
@@ -141,7 +222,7 @@ impl<A: ?Sized, H: FrequencySketchHasher<A>> FrequencySketch<A, H> {
   /// two, when the counter size is not 2, 4, 8, 16, 32 or 64 bits, or when
   /// the depth is negative, as the original's `require` checks throw
   /// `IllegalArgumentException`.
-  pub fn with_hasher(
+  pub(crate) fn with_hasher(
     capacity: i32,
     settings: FrequencySketchSettings,
     hasher: H,
@@ -156,14 +237,14 @@ impl<A: ?Sized, H: FrequencySketchHasher<A>> FrequencySketch<A, H> {
   /// Returns the number of increments that changed a counter, after the
   /// halving of the last reset.
   #[must_use]
-  pub const fn size(&self) -> i32 {
+  pub(crate) const fn size(&self) -> i32 {
     self.counters.size()
   }
 
   /// Returns the estimated frequency of `value`: the smallest of its
   /// counters, which is `i32::MAX` for a sketch without rows.
   #[must_use]
-  pub fn frequency(&self, value: &A) -> i32 {
+  pub(crate) fn frequency(&self, value: &A) -> i32 {
     let hash = self.hasher.hash(value);
     let rehash = Self::rehash(hash);
     (0..self.counters.depth())
@@ -172,7 +253,7 @@ impl<A: ?Sized, H: FrequencySketchHasher<A>> FrequencySketch<A, H> {
 
   /// Increments the counters of `value` that are below their maximum, and
   /// halves every counter when the size reaches the reset size.
-  pub fn increment(&mut self, value: &A) {
+  pub(crate) fn increment(&mut self, value: &A) {
     let hash = self.hasher.hash(value);
     let rehash = Self::rehash(hash);
     let mut updated = false;

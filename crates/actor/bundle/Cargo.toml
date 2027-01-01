@@ -143,10 +143,6 @@ name = "byte_string_input_stream_no_copy_test"
 path = "tests/byte_string_input_stream_no_copy_test.rs"
 
 [[test]]
-name = "frequency_sketch_allocation_test"
-path = "tests/frequency_sketch_allocation_test.rs"
-
-[[test]]
 name = "function_ref_memory_test"
 path = "tests/function_ref_memory_test.rs"
 

@@ -41,7 +41,7 @@
 // Property-based tests of the frequency sketches (the design of #177,
 // docs/design/issue-177-frequency-sketch.md §3, P1 to P7). P6 checks the
 // crate-private `Bits`, so it is a unit test in
-// src/kernel/frequency_sketch/bits_test.rs.
+// bits_test.rs.
 //
 // These are not ports of Pekko cases and are not counted in the ledger. The
 // inputs come from a fixed-seed SplitMix64, so a failure repeats; every
@@ -49,9 +49,9 @@
 // resets, NaN multipliers, every counter size, the empty string, non-ASCII
 // strings, surrogate pairs and long strings are all drawn.
 
-use std::collections::BTreeMap;
+use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 
-use fraktor_actor_kernel::kernel::collections::frequency_sketch::{
+use super::{
   FastFrequencySketch, FastFrequencySketchSettings, FrequencySketch, FrequencySketchError, FrequencySketchHasher,
   FrequencySketchSettings, StringHashCode, StringHasher,
 };
