@@ -239,6 +239,9 @@ class DeclaredInputsTest(unittest.TestCase):
             "crates/actor/port/LICENSE-APACHE",
             "crates/actor/port/NOTICE",
             "crates/actor/port/Cargo.toml",
+            "crates/actor/adaptor-embassy/src/new.rs",
+            "crates/edge/port/src/new.rs",
+            "docs/design/original-apache.tsv",
             "tools/xtask/crate-boundary-domain/src/crate_layout.rs",
             "tools/xtask/xtask/src/crate_layout.rs",
         ):

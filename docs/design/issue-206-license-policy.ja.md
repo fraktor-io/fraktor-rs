@@ -175,6 +175,7 @@ SOFTWARE.
 - 決定どおり、Apache License 2.0 第 4 条 (d) に基づき、冒頭に `fraktor-rs` が Apache Pekko の派生物である旨と原典のバージョン・固定 SHA を示す短い前置きを置き、区切り線の下に原典 `pekko/NOTICE`（v2.0.0、git `9fbd2283b1cf701c90a1223bf621942c191db61f`、全 74 行）を**1 バイトも省かず原文そのまま全文再掲**する。
 - 前回 PR #215 にあった「省略した節（MurmurHash 等）」の記述は削除する。
 - **原典 `pekko/LICENSE` の付録から 2 つの節を足す**（決定 7.1）：hash-prospector の節（272〜299 行。Unlicense の全文を含む）と Caffeine の節（303〜305 行）。原典の `NOTICE` の全文の後ろに、もう 1 本の区切り線を置いて、原文どおり写す。`fast_frequency_sketch.rs` の SPDX を `Apache-2.0` だけにする代わりに、表示をここと本文のコメントに残す（§2.1）。
+- **独自コードだけの crate（#4168）**：ライブラリ crate の `NOTICE` はルートの `NOTICE` の写しとする。ただし、Apache Pekko に由来するコードを 1 つも含まない crate では、ルートの `NOTICE` の最初の段落（プロジェクト名と著作権者）だけを置く。対象の crate は `scripts/check_crate_packaging.py` の `ORIGINAL_NOTICE_CRATES` に並べる。このスクリプトは、対象の crate のすべての Rust ファイルに [original-apache.tsv](original-apache.tsv) の行があることも確かめる。
 - 構成イメージ：
 
 ```text

@@ -20,6 +20,8 @@ import check_crate_packaging
 
 SAMPLE_LICENSE = b"Apache License\nVersion 2.0, January 2004\n   END OF TERMS AND CONDITIONS\n"
 SAMPLE_NOTICE = b"fraktor-rs\nApache Pekko derived notice\n"
+ORIGINAL_NOTICE = b"fraktor-rs\nCopyright 2026 Sample Holder\n"
+MIXED_NOTICE = ORIGINAL_NOTICE + b"\nApache Pekko derived notice\n"
 VALID_CARGO_TOML = """[package]
 name = "fraktor-sample"
 version = "0.0.0"
@@ -107,6 +109,43 @@ class CheckCratePackagingTests(unittest.TestCase):
             (crate_dir / "NOTICE").write_bytes(SAMPLE_NOTICE.replace(b"Pekko", b"Drift"))
             violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual([v.code for v in violations], ["drifted-file", "drifted-file"])
+
+    def original_crate_violations(self, notice: bytes, listed: bool = True, evidence: str = "") -> list[tuple]:
+        """The violations of a crate with `notice`, below a root `NOTICE` that names an upstream too."""
+        crate_rel = "crates/sample/bundle"
+        rows = (crate_rel,) if listed else ()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(check_crate_packaging, "ORIGINAL_NOTICE_CRATES", rows),
+        ):
+            root = Path(tmp)
+            crate_dir = _write_repo(root)
+            (root / "NOTICE").write_bytes(MIXED_NOTICE)
+            (crate_dir / "NOTICE").write_bytes(notice)
+            if evidence:
+                table = root / check_crate_packaging.ORIGINAL_EVIDENCE
+                table.parent.mkdir(parents=True)
+                table.write_text(f"path\tsha256\n{evidence}\t0\n", encoding="utf-8")
+            violations = check_crate_packaging.check_all(root, (crate_rel,))
+            return [(violation.code, violation.message) for violation in violations]
+
+    def test_original_only_crate_holds_the_first_paragraph_of_the_root_notice(self) -> None:
+        reviewed = "crates/sample/bundle/src/lib.rs"
+        self.assertEqual(self.original_crate_violations(ORIGINAL_NOTICE, evidence=reviewed), [])
+        drifted = ("drifted-file", "NOTICE is not byte-identical to the first paragraph of repository root NOTICE")
+        self.assertEqual(self.original_crate_violations(MIXED_NOTICE, evidence=reviewed), [drifted])
+
+    def test_unlisted_crate_with_the_original_notice_rejected(self) -> None:
+        drifted = ("drifted-file", "NOTICE is not byte-identical to repository root NOTICE")
+        self.assertEqual(self.original_crate_violations(ORIGINAL_NOTICE, listed=False), [drifted])
+        self.assertEqual(self.original_crate_violations(MIXED_NOTICE, listed=False), [])
+
+    def test_original_only_crate_with_an_unreviewed_file_rejected(self) -> None:
+        for evidence in ("", "crates/sample/bundle/src/other.rs"):
+            with self.subTest(evidence=evidence):
+                [(code, message)] = self.original_crate_violations(ORIGINAL_NOTICE, evidence=evidence)
+                self.assertEqual(code, "unreviewed-original")
+                self.assertIn("crates/sample/bundle/src/lib.rs has no row", message)
 
     def test_missing_qnt_exclude_rejected(self) -> None:
         cargo_without_exclude = """[package]
@@ -459,6 +498,17 @@ publish = false
 class RepositoryLayoutTests(unittest.TestCase):
     def test_repository_crates_follow_the_layout(self) -> None:
         self.assertEqual(check_crate_packaging.layout_violations(check_crate_packaging.ROOT), [])
+
+    def test_original_only_crates_hold_the_notice_of_the_project(self) -> None:
+        root = check_crate_packaging.ROOT
+        root_files = check_crate_packaging.load_root_files(root)
+        for crate_rel in check_crate_packaging.ORIGINAL_NOTICE_CRATES:
+            with self.subTest(crate=crate_rel):
+                self.assertEqual(check_crate_packaging.check_crate(root, crate_rel, root_files), [])
+                notice = (root / crate_rel / "NOTICE").read_text(encoding="utf-8")
+                self.assertIn("IDEO PLUS LLC", notice)
+                self.assertIn("The Fraktor Project Authors", notice)
+                self.assertNotIn("Pekko", notice)
 
     def test_every_temporary_package_name_is_pinned(self) -> None:
         pinned = set(check_crate_packaging.PINNED_PACKAGE_NAMES)

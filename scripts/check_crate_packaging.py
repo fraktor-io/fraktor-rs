@@ -15,6 +15,10 @@ Uses offline Cargo metadata to identify all publishable crates under
 `crates/` and checks that each crate:
 1. Contains regular (non-symlink) `LICENSE-APACHE` and `NOTICE` files
    byte-identical to the repository root copies (for Windows CI compatibility).
+   The `NOTICE` of a crate in `ORIGINAL_NOTICE_CRATES`, which holds no code derived
+   from Apache Pekko, is the first paragraph of the root `NOTICE` instead: the name
+   of the project and its copyright holders (#4168). Every Rust file of such a crate
+   has a row in `docs/design/original-apache.tsv`.
 2. Excludes Quint specification files (`**/*.qnt`) in its `Cargo.toml`
    `[package].exclude` array.
 """
@@ -37,6 +41,17 @@ sys.path.insert(0, str(ROOT / ".github"))
 from release_workspace import library_packages, offline_metadata
 
 REQUIRED_ROOT_FILES: tuple[str, ...] = ("LICENSE-APACHE", "NOTICE")
+# The crates that hold original code only (#4168). Delete a row, and copy the root `NOTICE` into the crate, in the
+# change that brings the first file derived from Apache Pekko into it.
+ORIGINAL_NOTICE_CRATES: tuple[str, ...] = (
+    "crates/actor/adaptor-embassy",
+    "crates/edge/adaptor-tokio",
+    "crates/edge/bundle",
+    "crates/edge/domain",
+    "crates/edge/kernel",
+    "crates/edge/port",
+)
+ORIGINAL_EVIDENCE = "docs/design/original-apache.tsv"
 REQUIRED_EXCLUDE_PATTERNS: tuple[str, ...] = ("**/*.qnt",)
 CRATE_LAYOUT = "crates/<group>/<role>/Cargo.toml"
 BUNDLE_ROLE = "bundle"
@@ -108,7 +123,32 @@ def load_root_files(root: Path) -> dict[str, bytes]:
     return loaded
 
 
-def check_copied_file(root: Path, crate_rel: str, filename: str, expected_bytes: bytes) -> Violation | None:
+def original_notice(root_notice: bytes) -> bytes:
+    """The first paragraph of the root `NOTICE`, which names the project and its copyright holders."""
+    return root_notice.split(b"\n\n", 1)[0].rstrip(b"\n") + b"\n"
+
+
+def check_original_evidence(root: Path, crate_rel: str) -> list[Violation]:
+    """Report the Rust files of an original-only crate that were not reviewed as original."""
+    evidence = root / ORIGINAL_EVIDENCE
+    rows = evidence.read_text(encoding="utf-8").splitlines() if evidence.is_file() else []
+    reviewed = {row.split("\t", 1)[0] for row in rows}
+    files = sorted(path.relative_to(root).as_posix() for path in (root / crate_rel).rglob("*.rs"))
+    return [
+        Violation(
+            crate_rel,
+            "unreviewed-original",
+            f"{path} has no row in {ORIGINAL_EVIDENCE}, but the NOTICE of this crate names no upstream: add the row, "
+            "or delete the crate from ORIGINAL_NOTICE_CRATES and copy the root NOTICE",
+        )
+        for path in files
+        if path not in reviewed
+    ]
+
+
+def check_copied_file(
+    root: Path, crate_rel: str, filename: str, expected_bytes: bytes, expected_name: str
+) -> Violation | None:
     target = root / crate_rel / filename
     if target.is_symlink():
         return Violation(
@@ -117,7 +157,7 @@ def check_copied_file(root: Path, crate_rel: str, filename: str, expected_bytes:
     if not target.is_file():
         return Violation(crate_rel, "missing-file", f"missing {filename} in crate root")
     if target.read_bytes() != expected_bytes:
-        return Violation(crate_rel, "drifted-file", f"{filename} is not byte-identical to repository root {filename}")
+        return Violation(crate_rel, "drifted-file", f"{filename} is not byte-identical to {expected_name}")
     return None
 
 
@@ -260,10 +300,17 @@ def check_crate(root: Path, crate_rel: str, root_files: dict[str, bytes]) -> lis
         return [Violation(crate_rel, "missing-crate", "covered crate directory does not exist")]
 
     violations: list[Violation] = []
+    original_only = crate_rel in ORIGINAL_NOTICE_CRATES
     for filename, expected_bytes in root_files.items():
-        violation = check_copied_file(root, crate_rel, filename, expected_bytes)
+        expected_name = f"repository root {filename}"
+        if original_only and filename == "NOTICE":
+            expected_bytes = original_notice(expected_bytes)
+            expected_name = f"the first paragraph of {expected_name}"
+        violation = check_copied_file(root, crate_rel, filename, expected_bytes, expected_name)
         if violation is not None:
             violations.append(violation)
+    if original_only:
+        violations.extend(check_original_evidence(root, crate_rel))
     violations.extend(check_manifest_excludes(root, crate_rel))
     return violations
 
