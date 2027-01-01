@@ -18,6 +18,7 @@
 
 mod event_storage_tag_query_mbt_test;
 mod expectation_budget_mbt_test;
+mod journal_operation_drop_mbt_test;
 mod local_snapshot_store_load_mbt_test;
 mod mbt_support_test;
 mod persisted_expectation_mbt_test;

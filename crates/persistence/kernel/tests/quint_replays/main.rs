@@ -32,6 +32,7 @@ mod gated_store;
 mod holding_mailbox;
 mod inmem_journal_mbt_test;
 mod journal_actor;
+mod leftover_drop;
 mod manual_system;
 mod mbt_support_test;
 mod observed_refusals;

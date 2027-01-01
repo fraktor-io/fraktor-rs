@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence-testkit/bundle/specs/boundary/journal_operation_drop_boundary.qnt",
+  "source": "crates/persistence/adaptor-std/tests/quint_replays/journal_operation_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-testkit",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-journal-operation-drop-mutants"
+  ],
+  "package": "fraktor-persistence-adaptor-std",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence std driver MBT",
+  "test": "journal_operation_drop_mbt_test::testkit_journal_lets_the_events_of_each_operation_go"
+}
