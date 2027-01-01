@@ -21,7 +21,7 @@
 
 extern crate fraktor_actor;
 
-use std::{fmt::Debug, sync::Arc};
+use std::{fmt::Debug, sync::Arc, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   dsl::Source,
@@ -35,12 +35,17 @@ use super::{
     connect_probe, connect_publisher, connect_source, expect_subscription_and_complete, expect_subscription_and_error,
     run_closed,
   },
+  scaladsl_window::expect_no_message_for,
   stage_blueprint::await_seq,
   stream_system::StreamSystem,
 };
 
 const SOME_STRING: &str = "someString";
 const SOME_INT: i32 = 1;
+
+/// `pekko.test.expect-no-message-default`. The original looks only at what has already arrived
+/// (`expectNoMessage(0.seconds)`), which misses a pair that the threads of the system emit later.
+const SILENCE: Duration = Duration::from_millis(100);
 
 /// `new ZipLatest()` completes eagerly (`Graph.scala:1140-1142`).
 const EAGER_COMPLETE: bool = true;
@@ -109,7 +114,7 @@ fn only_emit_when_at_least_one_pair_is_available() {
   let TestGraph { probe, left: bools, right: ints, _system } = test_graph::<bool, i32>();
   probe.request(1);
   bools.send_next(true);
-  probe.expect_no_message();
+  expect_no_message_for(&probe, SILENCE);
   ints.send_next(1);
   probe.expect_next((true, 1));
   probe.cancel();
@@ -137,7 +142,7 @@ fn does_not_emit_the_same_pair_upon_two_pulls_with_value_types() {
   ints.send_next(1);
   probe.expect_next((true, 1));
   probe.request(1);
-  probe.expect_no_message();
+  expect_no_message_for(&probe, SILENCE);
   bools.send_complete();
   probe.expect_complete();
 }
@@ -152,7 +157,7 @@ fn does_not_emit_the_same_pair_upon_two_pulls_with_reference_types() {
   right.send_next(b.clone());
   probe.expect_next((a, b));
   probe.request(1);
-  probe.expect_no_message();
+  expect_no_message_for(&probe, SILENCE);
   left.send_complete();
   probe.expect_complete();
 }
