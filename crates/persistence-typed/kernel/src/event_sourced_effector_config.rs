@@ -20,7 +20,11 @@ use fraktor_persistence_typed_domain::{
   effector::TypedStashOverflowStrategy, event_sourcing::RetentionCriteria, identity::PersistenceId,
 };
 
-use crate::{internal::NoOpSnapshotAdapter, signal::EffectorSignal, EventAdapter, PersistenceConfig, SnapshotAdapter};
+use crate::{
+  internal::{EventSourcedSettings, NoOpSnapshotAdapter},
+  signal::EffectorSignal,
+  EventAdapter, SnapshotAdapter,
+};
 
 type InitialState<S> = Arc<dyn Fn() -> S + Send + Sync>;
 type ApplyEvent<S, E> = Arc<dyn Fn(S, &E, u64) -> S + Send + Sync>;
@@ -38,7 +42,10 @@ type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 /// Connects directly to the shared `/system` journal, snapshot store, and `/system/recoveryPermitter`
 /// actors registered in [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup).
 pub struct EventSourcedEffectorConfig<S, E> {
-  pub(crate) persistence: PersistenceConfig,
+  pub(crate) persistence_id: String,
+  pub(crate) recovery: Recovery,
+  pub(crate) retention: RetentionCriteria,
+  pub(crate) settings: EventSourcedSettings,
   pub(crate) writer_id: String,
   pub(crate) initial_state: UserValue<InitialState<S>>,
   pub(crate) apply_event: UserValue<ApplyEvent<S, E>>,
@@ -103,10 +110,12 @@ where
       panic!("persistenceId must not be empty");
     };
     let persistence_id = String::from(persistence_id);
-    let persistence = PersistenceConfig::typed(persistence_id.clone());
     Self {
-      persistence,
-      writer_id: persistence_id,
+      writer_id: persistence_id.clone(),
+      persistence_id,
+      recovery: Recovery::Default,
+      retention: RetentionCriteria::Disabled,
+      settings: EventSourcedSettings::default(),
       initial_state,
       apply_event,
       adapter,
@@ -130,11 +139,10 @@ where
   }
 
   /// Limits how many commands can wait in the internal stash during recovery, writing, or
-  /// snapshotting (`EventSourcedBehavior.withStashCapacity`). The default is
-  /// [`PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY`] (`4096`).
+  /// snapshotting (`EventSourcedBehavior.withStashCapacity`). The default is `4096`.
   #[must_use]
   pub const fn with_stash_capacity(mut self, capacity: NonZeroU64) -> Self {
-    self.persistence.stash_capacity = Some(capacity);
+    self.settings.stash_capacity = capacity;
     self
   }
 
@@ -142,7 +150,7 @@ where
   /// and a dropped event is published. The fail policy raises a stash overflow error.
   #[must_use]
   pub const fn with_stash_overflow_strategy(mut self, strategy: TypedStashOverflowStrategy) -> Self {
-    self.persistence.stash_overflow_strategy = strategy.into_general_strategy();
+    self.settings.stash_overflow_strategy = strategy;
     self
   }
 
@@ -150,7 +158,7 @@ where
   /// (`EventSourcedBehavior.withJournalPluginId`).
   #[must_use]
   pub fn with_journal_plugin(mut self, plugin_id: PersistencePluginId) -> Self {
-    self.persistence.journal_plugin_id = Some(plugin_id);
+    self.settings.journal_plugin_id = Some(plugin_id);
     self
   }
 
@@ -158,7 +166,7 @@ where
   /// store (`EventSourcedBehavior.withSnapshotPluginId`).
   #[must_use]
   pub fn with_snapshot_plugin(mut self, plugin_id: PersistencePluginId) -> Self {
-    self.persistence.snapshot_plugin_id = Some(plugin_id);
+    self.settings.snapshot_plugin_id = Some(plugin_id);
     self
   }
 
@@ -182,7 +190,7 @@ where
   /// Configures automatic snapshot and event/snapshot retention (`EventSourcedBehavior.withRetention`).
   #[must_use]
   pub const fn with_retention(mut self, retention: RetentionCriteria) -> Self {
-    self.persistence.retention = retention;
+    self.retention = retention;
     self
   }
 
@@ -204,7 +212,7 @@ where
   /// Configures recovery snapshot criteria and replay bounds (`EventSourcedBehavior.withRecovery`).
   #[must_use]
   pub const fn with_recovery(mut self, recovery: Recovery) -> Self {
-    self.persistence.recovery = recovery;
+    self.recovery = recovery;
     self
   }
 

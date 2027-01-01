@@ -27,14 +27,16 @@ use fraktor_persistence_typed_domain::effector::{
 use spin::Mutex;
 
 use super::{DroppedCommand, Input};
-use crate::PersistenceConfig;
+
+/// `stash-capacity` of `pekko.persistence.typed` (`persistence-typed/src/main/resources/reference.conf:29`).
+pub(crate) const DEFAULT_STASH_CAPACITY: NonZeroU64 = NonZeroU64::new(4096).expect("not zero");
 
 pub(crate) fn handle_typed_stash_overflow<M: Send + 'static>(
   ctx: &mut dyn ActorContext<M>,
-  settings: &PersistenceConfig,
+  strategy: TypedStashOverflowStrategy,
+  capacity: NonZeroU64,
   input: Input<M>,
 ) -> Result<(), ActorError> {
-  let strategy = TypedStashOverflowStrategy::from_general_strategy(settings.stash_overflow_strategy);
   match decide_typed_stash_overflow(strategy) {
     | TypedStashOverflowOutcome::DropAndPublish => {
       let name = match &input {
@@ -51,8 +53,7 @@ pub(crate) fn handle_typed_stash_overflow<M: Send + 'static>(
     | TypedStashOverflowOutcome::FailActor => {
       // The supervisor hears of the overflow, and not of a panic of this drop.
       drop(DropOneByOne(Some(input)));
-      let capacity = settings.stash_capacity.map_or(u64::MAX, NonZeroU64::get);
-      Err(ActorError::from(StashOverflowError::new::<M>(capacity as usize)))
+      Err(ActorError::from(StashOverflowError::new::<M>(capacity.get() as usize)))
     },
   }
 }

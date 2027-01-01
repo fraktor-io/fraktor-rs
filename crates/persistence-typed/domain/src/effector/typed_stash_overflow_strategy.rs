@@ -16,7 +16,7 @@
 
 //! Typed persistence stash policy (EventSourcedSettings.scala:55-61).
 
-use super::{StashOverflowStrategy, UnknownTypedStashStrategy};
+use super::UnknownTypedStashStrategy;
 
 #[cfg(test)]
 #[path = "typed_stash_overflow_strategy_test.rs"]
@@ -45,24 +45,6 @@ impl TypedStashOverflowStrategy {
       Ok(Self::Fail)
     } else {
       Err(UnknownTypedStashStrategy(value))
-    }
-  }
-
-  /// Projects the shared policy onto the two typed choices. Typed actors have no reply policy.
-  #[must_use]
-  pub const fn from_general_strategy(strategy: StashOverflowStrategy) -> Self {
-    match strategy {
-      | StashOverflowStrategy::Fail => Self::Fail,
-      | StashOverflowStrategy::Discard | StashOverflowStrategy::Reply => Self::Drop,
-    }
-  }
-
-  /// Encodes the policy for the common persistence settings.
-  #[must_use]
-  pub const fn into_general_strategy(self) -> StashOverflowStrategy {
-    match self {
-      | Self::Drop => StashOverflowStrategy::Discard,
-      | Self::Fail => StashOverflowStrategy::Fail,
     }
   }
 

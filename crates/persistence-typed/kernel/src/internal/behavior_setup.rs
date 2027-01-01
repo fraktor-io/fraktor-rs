@@ -55,8 +55,8 @@ impl<S, E> BehaviorSetup<S, E> {
     ctx: &mut dyn ActorContext<M>,
     config: Arc<EventSourcedEffectorConfig<S, E>>,
   ) -> Result<Self, ActorError> {
-    let journal_id = config.persistence.journal_plugin_id.as_ref().map_or("", |id| id.as_str());
-    let snapshot_id = config.persistence.snapshot_plugin_id.as_ref().map_or("", |id| id.as_str());
+    let journal_id = config.settings.journal_plugin_id.as_ref().map_or("", |id| id.as_str());
+    let snapshot_id = config.settings.snapshot_plugin_id.as_ref().map_or("", |id| id.as_str());
     let resolved = ctx
       .to_classic(|classic| {
         let system = classic.system();
@@ -91,10 +91,7 @@ impl<S, E> BehaviorSetup<S, E> {
     ) = resolved;
 
     if snapshot_is_optional
-      && matches!(
-        config.persistence.retention,
-        RetentionCriteria::SnapshotEvery { delete_events_on_snapshot: true, .. }
-      )
+      && matches!(config.retention, RetentionCriteria::SnapshotEvery { delete_events_on_snapshot: true, .. })
     {
       return Err(
         EffectorError::InvalidConfiguration(
@@ -107,7 +104,7 @@ impl<S, E> BehaviorSetup<S, E> {
     }
 
     if only_one_snapshot {
-      if let RetentionCriteria::SnapshotEvery { keep_n_snapshots, .. } = config.persistence.retention {
+      if let RetentionCriteria::SnapshotEvery { keep_n_snapshots, .. } = config.retention {
         if keep_n_snapshots > 1 {
           ctx.log().warn(
             "Retention has been defined with keep_n_snapshots > 1, but the snapshot store only keeps one snapshot.",
@@ -130,7 +127,7 @@ impl<S, E> BehaviorSetup<S, E> {
       })
       .ok_or_else(|| ActorError::message("EventSourcedEffector requires a running actor system"))??;
     Ok(Self {
-      persistence_id: KernelArc::from(config.persistence.persistence_id.as_str()),
+      persistence_id: KernelArc::from(config.persistence_id.as_str()),
       config,
       writer,
       self_classic,
@@ -148,7 +145,7 @@ impl<S, E> BehaviorSetup<S, E> {
   /// predicate runs only when retention does not already ask for a snapshot
   /// (`BehaviorSetup.scala:189-200`).
   pub(crate) fn should_snapshot(&self, state: &S, event: &E, sequence_nr: u64) -> SnapshotAfterPersist {
-    if self.config.persistence.retention.snapshot_when(sequence_nr) {
+    if self.config.retention.snapshot_when(sequence_nr) {
       SnapshotAfterPersist::SnapshotWithRetention
     } else if (self.config.snapshot_when)(state, event, sequence_nr) {
       SnapshotAfterPersist::SnapshotWithoutRetention

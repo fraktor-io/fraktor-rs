@@ -142,6 +142,20 @@ fn a_full_stash_drops_the_command_or_fails_the_aggregate() {
   }
 }
 
+/// `DurableStateSettings.scala:60-68` with `stash-capacity = 4096` and `stash-overflow-strategy = "drop"`
+/// of `persistence-typed/src/main/resources/reference.conf:29,39`.
+#[test]
+fn the_default_stash_keeps_4096_commands_and_drops_the_next_one() {
+  let fixture = Fixture::new();
+  let lost = lost_messages::<Command>(&fixture.kit);
+  let actor = spawn(&fixture, gate(&fixture));
+  send(&fixture, &actor, [Command::Read(1); 4096]);
+  assert!(lost.lock().expect("lost").is_empty());
+  send(&fixture, &actor, [Command::Read(2)]);
+  assert_eq!(*lost.lock().expect("lost"), ["dropped"]);
+  assert!(!has_stopped(&fixture, &actor));
+}
+
 #[test]
 fn an_unhandled_command_is_published_and_its_callbacks_run_in_order() {
   let fixture = Fixture::new();

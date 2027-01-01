@@ -14,7 +14,6 @@
 
 mod effector_lifecycle;
 mod effector_sequence_numbers;
-mod stash_overflow_strategy;
 mod typed_stash_overflow_outcome;
 mod typed_stash_overflow_strategy;
 mod unknown_typed_stash_strategy;
@@ -25,7 +24,6 @@ mod tests;
 
 pub use effector_lifecycle::EffectorLifecycle;
 pub use effector_sequence_numbers::EffectorSequenceNumbers;
-pub use stash_overflow_strategy::StashOverflowStrategy;
 pub use typed_stash_overflow_outcome::{decide_typed_stash_overflow, TypedStashOverflowOutcome};
 pub use typed_stash_overflow_strategy::TypedStashOverflowStrategy;
 pub use unknown_typed_stash_strategy::UnknownTypedStashStrategy;

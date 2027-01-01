@@ -3264,25 +3264,6 @@
     ],
     "scope": "What a turn of an expectation costs, how long it waits, and when its time is up, for every 64-bit limit, interval and time of a turn. The time is not up before the limit, nor before as many turns as the limit has intervals, and turns that wait as told use it up in just that many."
   },
-  "persistence-failure-backoff": {
-    "lean": [
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#new_accepts_only_ordered_positive_delays",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_refines",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_within_bounds",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_never_falls",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_is_maximum_once_doubling_passes_it",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#delay_reaches_maximum",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#stop_policy_never_restarts",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#requested_stop_never_restarts",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#restarts_iff_may_restart",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#restart_has_next_attempt_and_delay",
-      "tools/lean/product/JournalFailureRestart/Proofs.lean#attempts_stay_within_limit"
-    ],
-    "pbt": [
-      "crates/persistence-typed/domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
-    ],
-    "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum."
-  },
   "persistence-file-read-journal": {
     "mbt": [
       "persistence-file-event-order",
@@ -3684,10 +3665,7 @@
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stash_overflow_strategy_spec",
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#classic_stash_capacity_spec"
     ],
-    "pbt": [
-      "crates/persistence-typed/kernel/src/persistence_config_test.rs#persistence_config_has_the_stash_defaults_of_pekko"
-    ],
-    "scope": "Classic unbounded default and failing bounded overflow alongside the typed default of 4096 in PersistenceConfig, and the admission and overflow decisions of the persistence domain in Lean 4 (#2515, #2516)."
+    "scope": "Classic stash capacities, of which zero and less mean unbounded, and the admission and overflow decisions of the persistence domain in Lean 4 (#2515, #2516)."
   },
   "persistence-state-and-delivery": {
     "mbt": [
@@ -3796,11 +3774,8 @@
   },
   "persistence-typed-stash-overflow": {
     "lean": [
-      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#general_strategy_stops_only_on_fail",
       "tools/lean/product/PersistenceTypedDomain/Proofs.lean#drop_strategy_never_fails_actor",
-      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#fail_strategy_always_fails_actor",
-      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#consistent_with_general_strategy",
-      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#typed_stash_setting_round_trip"
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#fail_strategy_always_fails_actor"
     ],
     "mbt": [
       "persistence-typed-stash-overflow"

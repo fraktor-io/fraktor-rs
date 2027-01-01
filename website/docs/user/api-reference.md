@@ -118,10 +118,10 @@ Single-threaded hosts without background threads drive an `ActorSystem` cooperat
 | Crate | Environment | Public API |
 | :--- | :--- | :--- |
 | `fraktor-persistence-domain` | `no_std` | `at_least_once_delivery`, `effector` (`EventsourcedMode`), `event_sourcing` (`Recovery`, `SequenceNr`, `SnapshotSelectionCriteria`), `journal`, `plugin_drain`, `slice`, `DurableStateRevision`, `QueryCursor`, `TimeUuid` |
-| `fraktor-persistence-typed-domain` | `no_std` | `durable_state`, `effector` (`EffectorLifecycle`, `TypedStashOverflowStrategy`), `event_sourcing` (`RetentionCriteria`), `journal_failure`, `state_effector` |
+| `fraktor-persistence-typed-domain` | `no_std` | `durable_state`, `effector` (`EffectorLifecycle`, `TypedStashOverflowStrategy`), `event_sourcing` (`RetentionCriteria`), `state_effector` |
 | `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
 | `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`, `classic`, `delivery`, `durable_state`, `extension` (`DurableStateStoreRegistry`, `Persistence`, `PersistenceSetup`, `PluginSettings`), `journal`, `lifecycle`, `permitter`, `replay`, `snapshot` |
-| `fraktor-persistence-typed-kernel` | `no_std` + `alloc` | `behavior`, `durable_state`, `signal`, `state`, `EventSourcedEffector`, `EventSourcedEffectorConfig`, `PersistenceConfig` |
+| `fraktor-persistence-typed-kernel` | `no_std` + `alloc` | `behavior`, `durable_state`, `signal`, `state`, `EventSourcedEffector`, `EventSourcedEffectorConfig` |
 | `fraktor-persistence-adaptor-std` | `std` | `driver` (`BlockingPortFuture`), `storage` (`FileJournal`, `LocalSnapshotStore`, `FileDurableStateStore`) |
 | `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `TokioPluginExecutor`, `TokioJournal`, `TokioSnapshotStore`, `TokioPortFuture` |
 | `fraktor-persistence` | `std` / Tokio | `PersistenceBundle` (`file_persistence_setup`, `file_journal_plugin`, `local_snapshot_store_plugin`; with `tokio`, also `tokio_journal_plugin` and `tokio_snapshot_store_plugin`) |

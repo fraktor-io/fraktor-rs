@@ -237,9 +237,9 @@ where
     if self.cell.setup.snapshot_is_optional {
       ctx.log().info(&format!(
         "Snapshot load error for persistenceId [{}]. Replaying all events since snapshot-is-optional=true",
-        self.cell.setup.config.persistence.persistence_id
+        self.cell.setup.config.persistence_id
       ));
-      let (_, to_sequence_nr, _) = recovery_bounds(self.cell.setup.config.persistence.recovery);
+      let (_, to_sequence_nr, _) = recovery_bounds(self.cell.setup.config.recovery);
       return self.transition_to_replaying_events(ctx, 0, to_sequence_nr);
     }
     self.fail_snapshot_recovery(ctx, failed.cause.clone())
@@ -401,7 +401,7 @@ where
     };
 
     // Snapshot after recovery when at least one retention period was replayed (#2495, ReplayingEvents.scala:324-329).
-    if self.cell.setup.config.persistence.retention.snapshot_after_recovery(events_replayed) {
+    if self.cell.setup.config.retention.snapshot_after_recovery(events_replayed) {
       self.cell.set_current(first);
       self.cell.enter_storing_snapshot(
         SnapshotAfterPersist::SnapshotWithoutRetention,
@@ -482,8 +482,7 @@ where
     if let Err(handler_err) = deliver_failed_write_signal(ctx, &self.cell, &signal) {
       return self.fail_write(ctx, handler_err);
     }
-    let err =
-      EventRejectedError::new(self.cell.setup.config.persistence.persistence_id.clone(), sequence_nr, cause.clone());
+    let err = EventRejectedError::new(self.cell.setup.config.persistence_id.clone(), sequence_nr, cause.clone());
     self.fail_write(ctx, ActorError::from(err).with_cause(cause.clone()))
   }
 
@@ -501,8 +500,7 @@ where
     if let Err(handler_err) = deliver_failed_write_signal(ctx, &self.cell, &signal) {
       return self.fail_write(ctx, handler_err);
     }
-    let err =
-      JournalFailureError::persist(&self.cell.setup.config.persistence.persistence_id, sequence_nr, cause.clone());
+    let err = JournalFailureError::persist(&self.cell.setup.config.persistence_id, sequence_nr, cause.clone());
     self.fail_write(ctx, ActorError::from(err).with_cause(cause.clone()))
   }
 
@@ -567,7 +565,7 @@ where
   }
 
   fn drive_retention_after_snapshot_save(&self, snapshot_seq_nr: u64) {
-    let retention = self.cell.setup.config.persistence.retention;
+    let retention = self.cell.setup.config.retention;
     let only_one = self.cell.setup.only_one_snapshot;
     if let Some(delete_to) = retention.events_to_delete(snapshot_seq_nr, only_one) {
       if delete_to > 0 {
@@ -588,7 +586,7 @@ where
     to_sequence_nr: u64,
   ) -> Result<Behavior<M>, ActorError> {
     if self.cell.is_retention_in_progress() {
-      let retention = self.cell.setup.config.persistence.retention;
+      let retention = self.cell.setup.config.retention;
       if let Some(delete_snaps_to) =
         retention.snapshots_to_delete_after_events(to_sequence_nr, self.cell.setup.only_one_snapshot)
       {
@@ -703,7 +701,7 @@ where
     deliver_config_signal_logged(ctx, &self.cell, &signal);
     self.cell.cancel_recovery_timer();
     try_return_recovery_permit(&self.cell);
-    let err = JournalFailureError::snapshot_recovery(&self.cell.setup.config.persistence.persistence_id, cause.clone());
+    let err = JournalFailureError::snapshot_recovery(&self.cell.setup.config.persistence_id, cause.clone());
     let clear_stash = self.cell.setup.config.on_persist_failure.is_none();
     self.fail(ctx, ActorError::from(err).with_cause(cause), clear_stash)
   }
@@ -714,11 +712,7 @@ where
     deliver_config_signal_logged(ctx, &self.cell, &signal);
     self.cell.cancel_recovery_timer();
     try_return_recovery_permit(&self.cell);
-    let err = JournalFailureError::recovery(
-      &self.cell.setup.config.persistence.persistence_id,
-      self.cell.seq_nr(),
-      cause.clone(),
-    );
+    let err = JournalFailureError::recovery(&self.cell.setup.config.persistence_id, self.cell.seq_nr(), cause.clone());
     let clear_stash = self.cell.setup.config.on_persist_failure.is_none();
     self.fail(ctx, ActorError::from(err).with_cause(cause), clear_stash)
   }
@@ -731,11 +725,7 @@ where
   ) -> Result<Behavior<M>, ActorError> {
     let signal = EffectorSignal::Persistence(EventSourcedSignal::RecoveryFailed(cause.clone()));
     deliver_config_signal_logged(ctx, &self.cell, &signal);
-    let err = JournalFailureError::recovery(
-      &self.cell.setup.config.persistence.persistence_id,
-      self.cell.seq_nr(),
-      cause.clone(),
-    );
+    let err = JournalFailureError::recovery(&self.cell.setup.config.persistence_id, self.cell.seq_nr(), cause.clone());
     let clear_stash = self.cell.setup.config.on_persist_failure.is_none();
     self.fail(ctx, ActorError::from(err).with_cause(cause), clear_stash)
   }
@@ -750,7 +740,8 @@ where
       | AdmitOutcome::Overflow(input) => {
         // Admission can fail during a healthy recovery. Keep it outside run's recovery failure
         // handling so a resuming supervisor retains the phase, permit and queued commands.
-        handle_typed_stash_overflow(ctx, &self.cell.setup.config.persistence, input)?;
+        let settings = &self.cell.setup.config.settings;
+        handle_typed_stash_overflow(ctx, settings.stash_overflow_strategy, settings.stash_capacity, input)?;
         Ok(Behaviors::same())
       },
       | AdmitOutcome::Unhandled(input) => {

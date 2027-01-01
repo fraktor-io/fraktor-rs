@@ -6,14 +6,7 @@
 // Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
 // at the repository root.
 
-use super::{EffectorLifecycle, StashOverflowStrategy};
-
-#[test]
-fn only_the_failing_general_strategy_stops_the_actor() {
-  assert!(StashOverflowStrategy::Fail.stops_actor());
-  assert!(!StashOverflowStrategy::Discard.stops_actor());
-  assert!(!StashOverflowStrategy::Reply.stops_actor());
-}
+use super::EffectorLifecycle;
 
 #[test]
 fn teardown_failures_are_caught_until_running_and_the_verdict_survives_the_end() {

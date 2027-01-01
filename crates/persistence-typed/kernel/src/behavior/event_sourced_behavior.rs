@@ -25,7 +25,7 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_persistence_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::PersistencePluginId;
-use fraktor_persistence_typed_domain::{effector::StashOverflowStrategy, event_sourcing::RetentionCriteria};
+use fraktor_persistence_typed_domain::{effector::TypedStashOverflowStrategy, event_sourcing::RetentionCriteria};
 
 use super::{effect_runner::dispatch, identity_adapter::IdentityAdapter, user_stash::UserStash, Effect, ReplyEffect};
 use crate::{
@@ -110,7 +110,7 @@ where
   /// The journal identity shared by writes and recovery.
   #[must_use]
   pub fn persistence_id(&self) -> &str {
-    &self.config.persistence.persistence_id
+    &self.config.persistence_id
   }
 
   /// The sequence number of the last event, as a command handler and its side effects read it.
@@ -131,8 +131,8 @@ where
 
   /// Choose whether a full user stash drops the arriving command or fails the actor.
   pub fn with_stash_overflow_failure(mut self, fail: bool) -> Self {
-    self.config.persistence.stash_overflow_strategy =
-      if fail { StashOverflowStrategy::Fail } else { StashOverflowStrategy::Discard };
+    self.config.settings.stash_overflow_strategy =
+      if fail { TypedStashOverflowStrategy::Fail } else { TypedStashOverflowStrategy::Drop };
     self
   }
   /// Observe actor and persistence signals with the current state. The last argument of `value` is the
@@ -200,10 +200,9 @@ where
   pub fn into_behavior(self) -> Behavior<M> {
     let config = Arc::new(self.config);
     Behaviors::setup(move |_| {
-      let capacity =
-        config.persistence.stash_capacity.and_then(|n| usize::try_from(n.get()).ok()).unwrap_or(usize::MAX);
+      let capacity = usize::try_from(config.settings.stash_capacity.get()).unwrap_or(usize::MAX);
       let stash = Arc::new(UserStash::new(capacity));
-      let fail = config.persistence.stash_overflow_strategy.stops_actor();
+      let fail = config.settings.stash_overflow_strategy.stops_actor();
       let handler = self.handler.clone();
       let behavior = EventSourcedEffector::behavior_with_shared_config(
         Arc::clone(&config),

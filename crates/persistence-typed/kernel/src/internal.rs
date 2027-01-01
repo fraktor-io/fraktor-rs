@@ -14,6 +14,7 @@ mod dropped_command;
 mod effector_cell;
 mod effector_host;
 mod effector_phase_state;
+mod event_sourced_settings;
 mod external_interactions;
 mod incarnation_reply;
 mod incarnation_reply_forwarder;
@@ -34,6 +35,7 @@ pub(crate) use dropped_command::DroppedCommand;
 pub(crate) use effector_cell::{AdmitOutcome, EffectorCell};
 pub(crate) use effector_host::EffectorHost;
 pub(crate) use effector_phase_state::{EffectorPhaseState, PersistContinuation};
+pub(crate) use event_sourced_settings::EventSourcedSettings;
 pub(crate) use external_interactions::{
   ack_replay_batch, apply_and_build_reprs, cancel_replay, delete_events, delete_snapshots, from_snapshot_selection,
   load_snapshot, recovery_bounds, replay_events, request_recovery_permit, return_recovery_permit, save_snapshot,
@@ -49,5 +51,5 @@ pub(crate) use shared_stash::SharedStash;
 pub(crate) use signal_delivery::{deliver_config_signal, deliver_config_signal_logged, deliver_failed_write_signal};
 pub(crate) use signal_guard::SignalGuard;
 pub(crate) use snapshot_after_persist::SnapshotAfterPersist;
-pub(crate) use stash_overflow::{drop_input, handle_typed_stash_overflow};
+pub(crate) use stash_overflow::{drop_input, handle_typed_stash_overflow, DEFAULT_STASH_CAPACITY};
 pub(crate) use writer_identity::WriterIdentity;

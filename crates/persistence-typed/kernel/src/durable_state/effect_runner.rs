@@ -32,8 +32,7 @@ use super::{effect::SideEffect, Effect};
 use crate::{
   behavior::UserStash,
   internal::{handle_typed_stash_overflow, Input},
-  state::StateSourcedEffector,
-  PersistenceConfig,
+  state::{StateSourcedEffector, StateSourcedEffectorConfig},
 };
 
 /// Runs `effect`, which the handler returned for `command`.
@@ -41,7 +40,7 @@ pub(super) fn run_effect<M, S>(
   ctx: &mut dyn ActorContext<M>,
   effector: &StateSourcedEffector<S, M>,
   stash: &Arc<UserStash<M>>,
-  settings: &PersistenceConfig,
+  config: &StateSourcedEffectorConfig<S>,
   command: UserValue<M>,
   effect: Effect<S>,
 ) -> Result<Behavior<M>, ActorError>
@@ -55,7 +54,9 @@ where
     | CommandDisposition::Consumed => drop(command),
     | CommandDisposition::Unhandled => ctx.on_unhandled(command.into_inner()),
     | CommandDisposition::Stashed if stash.buffer.is_full() => {
-      handle_typed_stash_overflow(ctx, settings, Input::Command(command.into_inner()))?;
+      let settings = &config.settings;
+      let input = Input::Command(command.into_inner());
+      handle_typed_stash_overflow(ctx, settings.stash_overflow_strategy, settings.stash_capacity, input)?;
     },
     | CommandDisposition::Stashed => stash.buffer.try_stash(command.into_inner())?,
   }

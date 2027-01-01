@@ -434,7 +434,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   /// Returns why the snapshot in flight was taken when `persistence_id` and `sequence_nr` match it.
   /// The phase stays, because the signal handler may still fail.
   pub(crate) fn storing_snapshot(&self, persistence_id: &str, sequence_nr: u64) -> Option<SnapshotAfterPersist> {
-    if persistence_id != self.setup.config.persistence.persistence_id {
+    if persistence_id != self.setup.config.persistence_id {
       return None;
     }
     match &self.meta.lock().phase {
