@@ -11,17 +11,20 @@
 //! The first three models have the list alone, with a number behind each node
 //! that loom watches. The others have the kernel's own mailbox.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::Cell;
+use core::time::Duration;
 
 use loom::thread;
 
+use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::dispatch::{
   calling_thread::{CountedTask, ManualExecutor, ManualTask},
   mailbox::{CloseDrain, Mailbox, MailboxCell, MailboxRun, Next},
-  message_queue::{MessageQueue, UnboundedQueue},
+  message_queue::{MessageQueue, UnboundedQueue, UnstartedQueue},
   RunLimits, SystemMessage, Throughput,
 };
 use crate::kernel::message::Envelope;
@@ -31,6 +34,8 @@ use crate::loom_lock_factory::LoomLockFactory;
 use crate::numbered_envelope::{number, numbered};
 use crate::wake_up::run_until_idle;
 
+/// A limit that does not run out while the start hands on.
+pub(crate) const LONG: Duration = Duration::from_secs(10);
 /// The files whose atomics loom sees in the models of the list alone.
 pub const LIST: &[&str] = &["sync/atomic_list.rs"];
 /// The files whose atomics loom sees in the models of the mailbox.
@@ -136,7 +141,7 @@ pub fn a_system_message_comes_while_the_actor_starts() {
     thread::spawn(move || send_suspend(&mailbox))
   };
 
-  Mailbox::point_and_enqueue_create(&mailbox, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
+  Mailbox::start(&mailbox, || {}, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
   while run_next(&executor) {}
   run_until_idle(sender.join().expect("the sender"));
 
@@ -165,7 +170,7 @@ pub fn a_first_run_ends_while_the_actor_starts() {
   };
 
   let handed_on = Cell::new(0);
-  Mailbox::point_and_enqueue_create(&mailbox, |mailbox| {
+  Mailbox::start(&mailbox, || {}, |mailbox| {
     handed_on.set(handed_on.get() + 1);
     assert!(Mailbox::schedule(mailbox).is_none());
   });
@@ -177,14 +182,15 @@ pub fn a_first_run_ends_while_the_actor_starts() {
   assert_both_handled(&mailbox);
 }
 
-/// The same with a message that has waited for the start, as one that the actor sends itself
-/// in its first run does. When the start hands on the system message as well, that one came
-/// before the end of the start, so the actor takes it first: no run takes the kept message
-/// ahead of it, whether it saw the actor start or not (`RepointableActorRef.scala:224-250`,
-/// #3932). And nobody loses either of them.
+/// The same with a message that the actor has kept since before its start, as one that it sends
+/// itself in its first run. The start hands that on last, with a run of its own (#4033). A
+/// `Suspend` that came before the start began to hand on goes ahead of it, whether the run that
+/// takes it saw the actor start or not (`RepointableActorRef.scala:224-250`, #3932). One that
+/// came later goes to the started cell by itself, and the two may take either place. Nobody
+/// loses either of them.
 pub fn a_kept_message_waits_behind_the_system_message_of_the_start() {
   let executor = Arc::new(ManualExecutor::new(0, None, &LoomLockFactory));
-  let mailbox = mailbox(Arc::downgrade(&executor), true);
+  let mailbox = attached(Arc::new(UnboundedQueue::new(&LoomLockFactory)), Arc::downgrade(&executor), LONG);
   assert!(mailbox.enqueue(numbered(1)).is_ok(), "the mailbox is open");
   assert!(Mailbox::try_schedule(&mailbox).is_none(), "the message is left to the start");
   let first_run = {
@@ -196,21 +202,24 @@ pub fn a_kept_message_waits_behind_the_system_message_of_the_start() {
     thread::spawn(move || run_until_idle(send_suspend(&mailbox)))
   };
 
-  let handed_on = Cell::new(0);
-  Mailbox::point_and_enqueue_create(&mailbox, |mailbox| {
+  let (system, kept) = (Cell::new(0), Cell::new(0));
+  let hand_on = |mailbox: &_, handed_on: &Cell<usize>| {
     handed_on.set(handed_on.get() + 1);
     assert!(Mailbox::schedule(mailbox).is_none());
-  });
+  };
+  let replace = || hand_on_kept(&mailbox, |mailbox| hand_on(mailbox, &kept));
+  assert!(Mailbox::start(&mailbox, replace, |mailbox| hand_on(mailbox, &system)));
   first_run.join().expect("the thread of the executor");
   sender.join().expect("the sender");
   while run_next(&executor) {}
 
+  assert_eq!(kept.get(), 1, "the kept message has one run of its own");
   let mut handled = handled(&mailbox);
-  if handed_on.get() == 1 {
+  if system.get() == 0 {
     // The sender came behind the start, so the two may take either place.
     handled[1..].sort_unstable();
   }
-  assert_eq!(handled, ["Create { failure: None }", "Suspend", "message 1"], "handed on {}", handed_on.get());
+  assert_eq!(handled, ["Create { failure: None }", "Suspend", "message 1"], "handed on {}", system.get());
 }
 
 /// A system message meets the close of its mailbox. It ends once, with the
@@ -273,7 +282,28 @@ fn mailbox(executor: Weak<ManualExecutor<Recorder>>, deferred: bool) -> Arc<Mail
   Arc::new(mailbox_with(queue, executor, deferred))
 }
 
-/// The same with `queue`.
+/// A mailbox that keeps what the actor is sent apart from `real`, its queue, until the start hands
+/// it on. A sender waits for that as long as `limit`.
+pub(crate) fn attached(
+  real: Arc<dyn MessageQueue>,
+  executor: Weak<ManualExecutor<Recorder>>,
+  limit: Duration,
+) -> Arc<Mailbox<Recorder>> {
+  assert!(!real.has_messages(), "nothing waits yet");
+  let unstarted = UnstartedQueue::new(Box::new(move || Arc::clone(&real)), &LoomLockFactory);
+  let unstarted = Arc::new(unstarted.with_push_timeout(limit));
+  let mailbox = mailbox_with(Arc::new(Arc::clone(&unstarted)), executor, true).with_unstarted_queue(unstarted);
+  assert!(mailbox.make_unstarted_queue(&ActorRef::ignore()).is_none(), "the queue is there");
+  Arc::new(mailbox)
+}
+
+/// Does what the start does last: hands on what the actor has kept.
+pub(crate) fn hand_on_kept(mailbox: &Arc<Mailbox<Recorder>>, hand_on: impl Fn(&Arc<Mailbox<Recorder>>)) {
+  let moved = Mailbox::hand_on_kept(mailbox, hand_on, |_| panic!("nothing is refused"), |_| panic!("no send fails"));
+  assert!(moved.is_ok(), "no report fails");
+}
+
+/// The same as `mailbox` with `queue`.
 pub(crate) fn mailbox_with(
   queue: Arc<dyn MessageQueue>,
   executor: Weak<ManualExecutor<Recorder>>,

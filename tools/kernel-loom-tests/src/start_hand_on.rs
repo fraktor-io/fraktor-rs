@@ -10,6 +10,7 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::Cell;
 use core::sync::atomic::{AtomicBool as Noted, Ordering};
 use core::time::Duration;
 
@@ -26,10 +27,7 @@ use crate::kernel::sync::Arc;
 use crate::loom_lock_factory::LoomLockFactory;
 use crate::numbered_envelope::numbered;
 use crate::reentrant_wait::{name_context, spawn, LIMIT};
-use crate::system_list::{handled, mailbox_with, run_next, Recorder};
-
-/// A limit that does not run out while the guardian hands on.
-const LONG: Duration = Duration::from_secs(10);
+use crate::system_list::{attached, hand_on_kept, handled, run_next, Recorder, LONG};
 
 /// How the sender of a model goes about its message. Returns whether the mailbox took it.
 type Send = fn(&Arc<Mailbox<Recorder>>) -> bool;
@@ -85,21 +83,31 @@ fn meets_the_hand_on(limit: Duration, send: Send) -> (bool, Vec<String>) {
     hands_on: Arc::clone(&hands_on),
     is_entered: Arc::clone(&is_entered),
   };
-  let mailbox = mailbox_with(Arc::new(queue), Arc::downgrade(&executor), true);
-  let mailbox = Arc::new(mailbox.with_start_wait(limit));
+  let mailbox = attached(Arc::new(queue), Arc::downgrade(&executor), limit);
   assert!(Mailbox::send(&mailbox, numbered(1)).is_ok_and(|refusal| refusal.is_none()), "the mailbox is open");
   let sender = {
     let mailbox = Arc::clone(&mailbox);
     spawn(1, move || send(&mailbox))
   };
 
-  let first_run = || assert!(run_next(&executor), "the executor has the run that creates the actor");
-  let started = Mailbox::start(&mailbox, first_run, |mailbox| {
+  // The executor of the model runs nothing by itself, so the guardian makes the first run when it
+  // has something to hand on, and that is before it looks at what the actor has kept.
+  let is_created = Cell::new(false);
+  let first_run = || assert!(is_created.replace(true) || run_next(&executor), "the first run creates the actor");
+  let hand_on = |mailbox: &_| {
     hands_on.store(true, Ordering::SeqCst);
     assert!(Mailbox::schedule(mailbox).is_none(), "the executor takes the run");
     run_next(&executor);
     has_asked.fetch_or(run_next(&executor), Ordering::Relaxed);
     hands_on.store(false, Ordering::SeqCst);
+  };
+  let replace = || {
+    first_run();
+    hand_on_kept(&mailbox, hand_on);
+  };
+  let started = Mailbox::start(&mailbox, replace, |mailbox| {
+    first_run();
+    hand_on(mailbox);
   });
   assert!(started, "the executor takes the first run");
   let sent = sender.join().expect("the sender");
