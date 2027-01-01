@@ -20,17 +20,18 @@ use alloc::{
   collections::{vec_deque::Iter, VecDeque},
   vec::Vec,
 };
-use core::mem;
+
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
 use super::reader::Reader;
-use crate::kernel::{buffer::RingCursors, error::OneByOne};
+use crate::kernel::buffer::RingCursors;
 
 /// A plain list, because a publisher has few subscribers.
-pub(super) struct Readers<T>(VecDeque<Reader<T>>);
+pub(super) struct Readers<T>(DropOneByOne<VecDeque<Reader<T>>>);
 
 impl<T> Readers<T> {
   pub(super) const fn new() -> Self {
-    Self(VecDeque::new())
+    Self(DropOneByOne(VecDeque::new()))
   }
 
   pub(super) fn is_empty(&self) -> bool {
@@ -61,13 +62,7 @@ impl<T> Readers<T> {
 
   /// Lets every subscriber go (`subscriptions = Nil`, `SubscriberManagement.scala:229`), which cannot fail.
   pub(super) fn clear(&mut self) {
-    OneByOne::release(mem::take(&mut self.0));
-  }
-}
-
-impl<T> Drop for Readers<T> {
-  fn drop(&mut self) {
-    self.clear();
+    self.0.clear();
   }
 }
 

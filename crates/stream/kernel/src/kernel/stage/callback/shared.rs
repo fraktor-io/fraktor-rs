@@ -17,9 +17,10 @@
 //! What every handle of one async callback shares (`ConcurrentAsyncCallback`,
 //! `GraphStage.scala:1462-1530`).
 
-use alloc::{boxed::Box, collections::VecDeque};
+use alloc::boxed::Box;
 use core::mem;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_domain::async_slots::{AsyncCallbackPhase, AsyncInvokeDecision};
 
 use super::{AsyncCallbackLifecycle, CallbackState, FeedbackPromise, MakeInput, StopLeftovers, TrackedFeedback};
@@ -142,7 +143,7 @@ impl<T: Send + 'static> CallbackShared<T> {
         if started == AsyncCallbackPhase::Running {
           mem::take(&mut state.before_start)
         } else {
-          VecDeque::new()
+          DropOneByOne::default()
         }
       });
       if early.is_empty() {

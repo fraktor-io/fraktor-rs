@@ -39,6 +39,7 @@ use alloc::{
   format, vec,
 };
 use core::{mem, time::Duration};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_domain::substream::TimerNumbers;
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -95,8 +96,8 @@ struct Core<T, K> {
   decider: SupervisionDecider,
   /// The newest substream of each key (`activeSubstreamsMap`). The subscription timeout takes a
   /// substream out; the source that downstream has goes on working.
-  active: BTreeMap<K, SubSourceOutlet<T>>,
-  closed: BTreeSet<K>,
+  active: DropOneByOne<BTreeMap<K, SubSourceOutlet<T>>>,
+  closed: DropOneByOne<BTreeSet<K>>,
   /// The substream that waits for demand on `out` (`substreamWaitingToBePushed`).
   waiting: Option<(K, SubSource<T>)>,
   next_elem: Option<(K, T)>,
@@ -108,15 +109,13 @@ struct Core<T, K> {
   just_started: BTreeSet<u64>,
   next_id: u64,
   /// The booked subscription timer of each key.
-  booked: BTreeMap<K, TimerKey>,
+  booked: DropOneByOne<BTreeMap<K, TimerKey>>,
   /// Gives out the numbers in `booked`, and takes back each number that leaves it.
   timer_numbers: TimerNumbers,
 }
 impl<T, K> Drop for Core<T, K> {
   fn drop(&mut self) {
     self.release_substreams();
-    release_each(mem::take(&mut self.closed));
-    release_each(mem::take(&mut self.booked).into_keys());
   }
 }
 impl<T, K> Core<T, K> {
@@ -450,14 +449,14 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> GroupByStage<T, K> {
         allow_recreation: self.allow_closed_substream_recreation,
         key_for: self.key_for.clone(),
         decider: inherited.supervision_decider(),
-        active: BTreeMap::new(),
-        closed: BTreeSet::new(),
+        active: DropOneByOne(BTreeMap::new()),
+        closed: DropOneByOne(BTreeSet::new()),
         waiting: None,
         next_elem: None,
         first_pushes: 0,
         just_started: BTreeSet::new(),
         next_id: 0,
-        booked: BTreeMap::new(),
+        booked: DropOneByOne(BTreeMap::new()),
         timer_numbers: TimerNumbers::new(),
       },
       "groupBy",

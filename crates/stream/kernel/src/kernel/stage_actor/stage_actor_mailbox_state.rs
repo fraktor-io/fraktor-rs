@@ -18,11 +18,11 @@
 
 use alloc::collections::VecDeque;
 
-use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
+use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, drop_one_by_one::DropOneByOne, message::Message};
 use fraktor_stream_domain::actor_interop::StageActorDispatch;
 
 /// The messages waiting for the drain and the `IDLE` / `SCHEDULED` / `STOPPED` state.
 pub(crate) struct StageActorMailboxState {
   pub(crate) dispatch: StageActorDispatch,
-  pub(crate) queue: VecDeque<(ActorRef, Message)>,
+  pub(crate) queue: DropOneByOne<VecDeque<(ActorRef, Message)>>,
 }

@@ -19,6 +19,7 @@
 use alloc::vec::Vec;
 use core::mem;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use portable_atomic::{AtomicU64, Ordering};
 
 use super::hub_consumer::HubConsumer;
@@ -33,13 +34,13 @@ use crate::kernel::{
 /// The buffer is reachable only from an open hub and from the consumers that it registered, so the
 /// elements go with the last of them, also when a materialized source is kept or is an element.
 enum HubState<B, C> {
-  Open { registrations: Vec<HubConsumer<C>>, buffer: Arc<B> },
+  Open { registrations: DropOneByOne<Vec<HubConsumer<C>>>, buffer: Arc<B> },
   Closed(Option<StreamError>),
 }
 
 /// The callback of the hub once it has started, or who waits for it (`callbackPromise`).
 enum HubStart<H> {
-  Waiting(Vec<AsyncCallback<AsyncCallback<H>>>),
+  Waiting(DropOneByOne<Vec<AsyncCallback<AsyncCallback<H>>>>),
   Started(AsyncCallback<H>),
 }
 
@@ -53,8 +54,8 @@ pub(super) struct HubShared<B, C, H> {
 impl<B, C, H: Send + 'static> HubShared<B, C, H> {
   pub(super) fn new(buffer: Arc<B>) -> Self {
     Self {
-      state: LockCell::new(HubState::Open { registrations: Vec::new(), buffer }),
-      start: LockCell::new(HubStart::Waiting(Vec::new())),
+      state: LockCell::new(HubState::Open { registrations: DropOneByOne(Vec::new()), buffer }),
+      start: LockCell::new(HubStart::Waiting(DropOneByOne(Vec::new()))),
       next_id: AtomicU64::new(0),
     }
   }
@@ -79,7 +80,7 @@ impl<B, C, H: Send + 'static> HubShared<B, C, H> {
   /// Takes the waiting registrations, the latest one first.
   pub(super) fn take_registrations(&self) -> impl Iterator<Item = HubConsumer<C>> {
     let taken = self.state.with(|state| match state {
-      | HubState::Open { registrations, .. } => mem::take(registrations),
+      | HubState::Open { registrations, .. } => mem::take(&mut **registrations),
       | HubState::Closed(_) => Vec::new(),
     });
     taken.into_iter().rev()
@@ -101,7 +102,7 @@ impl<B, C, H: Send + 'static> HubShared<B, C, H> {
       (before, end)
     });
     let registrations = match before {
-      | Some(HubState::Open { registrations, .. }) => registrations,
+      | Some(HubState::Open { registrations, .. }) => registrations.into_inner(),
       | _ => Vec::new(),
     };
     (registrations, end)

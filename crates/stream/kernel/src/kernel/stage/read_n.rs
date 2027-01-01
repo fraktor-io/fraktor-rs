@@ -18,13 +18,15 @@
 
 use alloc::{boxed::Box, format, vec::Vec};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use super::{Reading, StageContext};
 use crate::kernel::{error::StreamError, io::IllegalStateError, shape::InletId};
 
 /// The elements read so far, and what goes on with them.
 struct ReadN<T, A, C> {
   count: usize,
-  elements: Vec<T>,
+  elements: DropOneByOne<Vec<T>>,
   and_then: A,
   on_close: C,
 }
@@ -38,7 +40,7 @@ where
   fn on_push(mut self: Box<Self>, cx: &mut StageContext<'_>, inlet: InletId) -> Result<(), StreamError> {
     self.elements.push(cx.grab(inlet)?);
     if self.elements.len() == self.count {
-      return (self.and_then)(cx, self.elements);
+      return (self.and_then)(cx, self.elements.into_inner());
     }
     cx.pull(inlet).map_err(StreamError::from_protocol)?;
     *cx.reading_mut(inlet) = Some(self);
@@ -46,7 +48,7 @@ where
   }
 
   fn on_upstream_finish(self: Box<Self>, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    (self.on_close)(cx, self.elements)
+    (self.on_close)(cx, self.elements.into_inner())
   }
 
   fn release(self: Box<Self>, outcome: &mut Result<(), StreamError>) {
@@ -89,7 +91,7 @@ impl StageContext<'_> {
     if !self.has_been_pulled(inlet) {
       self.pull(inlet).map_err(StreamError::from_protocol)?;
     }
-    *self.reading_mut(inlet) = Some(Box::new(ReadN { count, elements, and_then, on_close }));
+    *self.reading_mut(inlet) = Some(Box::new(ReadN { count, elements: DropOneByOne(elements), and_then, on_close }));
     Ok(())
   }
 }

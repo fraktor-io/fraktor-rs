@@ -18,6 +18,8 @@
 
 use alloc::collections::BTreeMap;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use super::{consumer_event::ConsumerEvent, hub_event::HubEvent};
 use crate::kernel::{
   buffer::{release, ElementBuffer},
@@ -35,7 +37,7 @@ pub(super) enum Queued<T> {
 }
 
 struct Queues<T> {
-  by_id: BTreeMap<u64, ElementBuffer<Queued<T>>>,
+  by_id: DropOneByOne<BTreeMap<u64, ElementBuffer<Queued<T>>>>,
   total: usize,
 }
 
@@ -50,7 +52,7 @@ pub(super) struct Polled<T> {
 
 impl<T> ConsumerQueues<T> {
   pub(super) fn new() -> Self {
-    Self(LockCell::new(Queues { by_id: BTreeMap::new(), total: 0 }))
+    Self(LockCell::new(Queues { by_id: DropOneByOne(BTreeMap::new()), total: 0 }))
   }
 
   /// Gives the consumer `id` an empty queue.

@@ -19,6 +19,7 @@
 use alloc::vec::Vec;
 use core::iter;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_domain::buffer::{BufferAllocationKind, ModuloRebase};
 
 use super::{release_each, BufferError, StreamBuffer};
@@ -30,7 +31,7 @@ pub struct FixedSizeBuffer<T> {
   kind: BufferAllocationKind,
   capacity: usize,
   mask: usize,
-  slots: Vec<Option<T>>,
+  slots: DropOneByOne<Vec<Option<T>>>,
   read_idx: u64,
   write_idx: u64,
   rebase_threshold: u64,
@@ -52,7 +53,15 @@ impl<T: Send> FixedSizeBuffer<T> {
     for _ in 0..capacity {
       slots.push(None);
     }
-    Ok(Self { kind, capacity, mask: capacity - 1, slots, read_idx: 0, write_idx: 0, rebase_threshold: i32::MAX as u64 })
+    Ok(Self {
+      kind,
+      capacity,
+      mask: capacity - 1,
+      slots: DropOneByOne(slots),
+      read_idx: 0,
+      write_idx: 0,
+      rebase_threshold: i32::MAX as u64,
+    })
   }
 
   /// Overrides the modulo rebase threshold (used to test wrap-around near `i32::MAX`).
@@ -161,11 +170,5 @@ impl<T: Send> StreamBuffer<T> for FixedSizeBuffer<T> {
 
   fn clear(&mut self) {
     release_each(iter::from_fn(|| self.dequeue()));
-  }
-}
-
-impl<T> Drop for FixedSizeBuffer<T> {
-  fn drop(&mut self) {
-    release_each(self.slots.drain(..));
   }
 }

@@ -18,6 +18,7 @@
 
 use alloc::vec::Vec;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_domain::buffer::{OldestReaders, ReadersAtReadIx, RingBufferBounds};
 
 use super::{release_each, BufferError, RingCursor, RingCursors};
@@ -30,7 +31,7 @@ use crate::kernel::error::StreamError;
 #[derive(Debug)]
 pub struct ResizableMultiReaderRingBuffer<T> {
   bounds: RingBufferBounds,
-  slots: Vec<Option<T>>,
+  slots: DropOneByOne<Vec<Option<T>>>,
   read_ix: u64,
   write_ix: u64,
   /// Number of readers at `read_ix`, unknown until the first scan finds it (`readersAtReadIx`, `:51-53`).
@@ -53,7 +54,13 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
     for _ in 0..cap {
       slots.push(None);
     }
-    Ok(Self { bounds, slots, read_ix: 0, write_ix: 0, readers_at_read_ix: ReadersAtReadIx::Unknown })
+    Ok(Self {
+      bounds,
+      slots: DropOneByOne(slots),
+      read_ix: 0,
+      write_ix: 0,
+      readers_at_read_ix: ReadersAtReadIx::Unknown,
+    })
   }
 
   /// Moves `cursor` to the oldest buffered element, for a reader that joins
@@ -211,7 +218,7 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
     while new_slots.len() < new_cap {
       new_slots.push(None);
     }
-    self.slots = new_slots;
+    *self.slots = new_slots;
     self.read_ix = 0;
     self.write_ix = used as u64;
     cursors.for_each_cursor(|cursor| cursor.set_cursor(cursor.cursor() - shift));
@@ -237,11 +244,5 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
       self.read_ix += 1;
     }
     reclaimed
-  }
-}
-
-impl<T> Drop for ResizableMultiReaderRingBuffer<T> {
-  fn drop(&mut self) {
-    release_each(self.slots.drain(..));
   }
 }

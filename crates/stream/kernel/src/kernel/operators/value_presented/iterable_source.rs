@@ -18,6 +18,7 @@
 
 use alloc::vec::Vec;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_domain::graph_ops::PortName;
 
 use crate::kernel::{
@@ -32,7 +33,7 @@ use crate::kernel::{
 
 /// Emits elements that are there already, and completes with the last one.
 pub struct IterableSource<T> {
-  elements: Arc<Vec<T>>,
+  elements: Arc<DropOneByOne<Vec<T>>>,
   source: RecoverSource<T>,
 }
 
@@ -40,7 +41,7 @@ impl<T: Clone + Send + Sync + 'static> IterableSource<T> {
   /// Creates the source of `elements`.
   #[must_use]
   pub fn new(elements: Vec<T>) -> Self {
-    let elements = Arc::new(elements);
+    let elements = Arc::new(DropOneByOne(elements));
     Self { source: RecoverSource::from_shared(elements.clone()), elements }
   }
 }

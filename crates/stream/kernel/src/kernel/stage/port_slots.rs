@@ -22,6 +22,8 @@ use core::{
   slice,
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 #[cfg(test)]
 #[path = "port_slots_test.rs"]
 mod tests;
@@ -33,14 +35,14 @@ mod tests;
 pub(crate) enum PortSlots<T> {
   Empty,
   One(T),
-  Many(Vec<T>),
+  Many(DropOneByOne<Vec<T>>),
 }
 
 impl<T> PortSlots<T> {
   /// Takes the values of `values`, whose heap block is kept only for two or more.
   pub(crate) fn from_vec(mut values: Vec<T>) -> Self {
     if values.len() > 1 {
-      return Self::Many(values);
+      return Self::Many(DropOneByOne(values));
     }
     values.pop().map_or(Self::Empty, Self::One)
   }
@@ -50,7 +52,7 @@ impl<T> PortSlots<T> {
     match len {
       | 0 => Self::Empty,
       | 1 => Self::One(make(0)),
-      | _ => Self::Many((0..len).map(make).collect()),
+      | _ => Self::from_vec((0..len).map(make).collect()),
     }
   }
 
@@ -58,7 +60,7 @@ impl<T> PortSlots<T> {
     match self {
       | Self::Empty => &[],
       | Self::One(value) => slice::from_ref(value),
-      | Self::Many(values) => values.as_slice(),
+      | Self::Many(values) => values.0.as_slice(),
     }
   }
 
@@ -66,7 +68,7 @@ impl<T> PortSlots<T> {
     match self {
       | Self::Empty => &mut [],
       | Self::One(value) => slice::from_mut(value),
-      | Self::Many(values) => values.as_mut_slice(),
+      | Self::Many(values) => values.0.as_mut_slice(),
     }
   }
 }

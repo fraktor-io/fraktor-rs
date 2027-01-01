@@ -28,14 +28,17 @@ use fraktor_stream_domain::{
   supervision::SupervisionDirective,
 };
 
-use fraktor_actor_kernel::kernel::actor::logging::{LogLevel, LogPublisher};
+use fraktor_actor_kernel::kernel::{
+  actor::logging::{LogLevel, LogPublisher},
+  drop_one_by_one::DropOneByOne,
+};
 
 use super::MapAsyncUnorderedStatus;
 use crate::kernel::{
   async_map::{call_user, poll_user, FailureLog, StageFuture},
   async_time::protocol_failure,
   attributes::SupervisionStrategyAttribute,
-  buffer::{release, release_each, ElementBuffer},
+  buffer::{release, ElementBuffer},
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -118,24 +121,18 @@ enum Completion<Out> {
 /// Every slot is in `free_slots` or one of the `in_flight` occupied ones. `in_flight` and the
 /// length of `buffer` add up to what `budget` holds.
 struct UnorderedState<Out> {
-  slots: Vec<UnorderedSlot<Out>>,
+  slots: DropOneByOne<Vec<UnorderedSlot<Out>>>,
   free_slots: Vec<usize>,
   in_flight: usize,
   buffer: ElementBuffer<Out>,
   budget: InFlightBudget,
 }
 
-impl<Out> Drop for UnorderedState<Out> {
-  fn drop(&mut self) {
-    release_each(self.slots.drain(..));
-  }
-}
-
 impl<Out> UnorderedState<Out> {
   fn new(parallelism: MapAsyncParallelism) -> Self {
     let cap = usize::try_from(parallelism.get()).map_or(INITIAL_POOL_CAP, |wanted| wanted.min(INITIAL_POOL_CAP));
     Self {
-      slots: Vec::with_capacity(cap),
+      slots: DropOneByOne(Vec::with_capacity(cap)),
       free_slots: Vec::with_capacity(cap),
       in_flight: 0,
       buffer: ElementBuffer::new(),

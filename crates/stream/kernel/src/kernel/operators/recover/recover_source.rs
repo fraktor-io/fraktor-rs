@@ -24,6 +24,7 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_domain::lifecycle::IteratorCompletion;
 
 use crate::kernel::{
@@ -141,11 +142,11 @@ impl<T: Send + 'static> RecoverSource<T> {
     if elements.len() == 1 {
       return Self::single(elements.remove(0));
     }
-    Self::from_shared(Arc::new(elements))
+    Self::from_shared(Arc::new(DropOneByOne(elements)))
   }
 
   /// The iterable source of [`from_vec`](Self::from_vec) with elements that others keep too.
-  pub(crate) fn from_shared(elements: Arc<Vec<T>>) -> Self
+  pub(crate) fn from_shared(elements: Arc<DropOneByOne<Vec<T>>>) -> Self
   where
     T: Clone + Sync,
   {

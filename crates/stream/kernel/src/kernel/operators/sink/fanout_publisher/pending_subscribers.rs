@@ -19,6 +19,8 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::mem;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use super::reader::signal;
 use crate::kernel::{
   boundary::{NoopSubscription, Subscriber, Subscription},
@@ -32,14 +34,14 @@ pub(super) struct PendingSubscribers<T> {
 }
 
 enum Pending<T> {
-  Open(Vec<Arc<dyn Subscriber<T>>>),
+  Open(DropOneByOne<Vec<Arc<dyn Subscriber<T>>>>),
   /// The publisher has shut down, with `None` after a completion.
   Shut(Option<StreamError>),
 }
 
 impl<T> PendingSubscribers<T> {
   pub(super) fn new() -> Self {
-    Self { state: LockCell::new(Pending::Open(Vec::new())) }
+    Self { state: LockCell::new(Pending::Open(DropOneByOne(Vec::new()))) }
   }
 
   /// Keeps `subscriber` for the stage and returns `true`, or answers it when the publisher has shut down.
@@ -59,10 +61,10 @@ impl<T> PendingSubscribers<T> {
   }
 
   /// Hands the waiting subscribers over in the order in which they came (`takePendingSubscribers`).
-  pub(super) fn take(&self) -> Vec<Arc<dyn Subscriber<T>>> {
+  pub(super) fn take(&self) -> DropOneByOne<Vec<Arc<dyn Subscriber<T>>>> {
     self.state.with(|state| match state {
       | Pending::Open(pending) => mem::take(pending),
-      | Pending::Shut(_) => Vec::new(),
+      | Pending::Shut(_) => DropOneByOne::default(),
     })
   }
 
@@ -75,19 +77,12 @@ impl<T> PendingSubscribers<T> {
         *state = Pending::Shut(shut);
         waiting
       },
-      | Pending::Shut(_) => Vec::new(),
+      | Pending::Shut(_) => DropOneByOne::default(),
     });
-    for subscriber in OneByOne::new(waiting.into_iter().rev()) {
+    for subscriber in OneByOne::new(waiting.into_inner().into_iter().rev()) {
       refuse(subscriber.as_ref(), reason.clone());
       StreamError::run_cleanup(move || subscriber);
     }
-  }
-}
-
-impl<T> Drop for PendingSubscribers<T> {
-  /// The stage never ran, so nobody shut the publisher down.
-  fn drop(&mut self) {
-    OneByOne::release(self.take());
   }
 }
 

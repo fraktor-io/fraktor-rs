@@ -20,6 +20,8 @@
 use alloc::{boxed::Box, collections::VecDeque};
 use core::mem;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use super::{element_cell::ElementCell, element_payload::ElementPayload, element_run::ElementRun};
 use crate::kernel::error::StreamError;
 
@@ -38,14 +40,14 @@ pub(crate) struct ElementBatch {
   run: Option<Box<dyn ElementRun>>,
   /// The elements that are not in the run, each with the number of elements of the run between it and
   /// the one before it. What is left of the run comes behind them all.
-  others: VecDeque<(usize, ElementPayload)>,
+  others: DropOneByOne<VecDeque<(usize, ElementPayload)>>,
   /// The sum of the numbers in `others`.
   counted: usize,
 }
 
 impl ElementBatch {
   pub(crate) const fn new(capacity: usize) -> Self {
-    Self { capacity, run: None, others: VecDeque::new(), counted: 0 }
+    Self { capacity, run: None, others: DropOneByOne(VecDeque::new()), counted: 0 }
   }
 
   pub(crate) fn len(&self) -> usize {

@@ -18,6 +18,8 @@
 
 use alloc::vec::Vec;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use crate::kernel::{error::StreamError, traversal::MatValue};
 
 /// The values that a builder has produced and not used yet, by the slot of their handle.
@@ -26,7 +28,7 @@ use crate::kernel::{error::StreamError, traversal::MatValue};
 /// traversal of a builder keeps one `MatSlots` on that stack, and each operation of the builder is a
 /// `Transform` of it, or a `Compose` with the value that a stage or an embedded graph has pushed.
 #[derive(Default)]
-pub(crate) struct MatSlots(Vec<Option<MatValue>>);
+pub(crate) struct MatSlots(DropOneByOne<Vec<Option<MatValue>>>);
 
 impl MatSlots {
   /// Runs `update` on the slots that `value` holds.

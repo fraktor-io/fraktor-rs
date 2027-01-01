@@ -16,7 +16,8 @@
 
 //! `ZipN` fan-in junction (`Graph.scala:1240-1264`).
 
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
+use core::marker::PhantomData;
 
 use fraktor_stream_domain::graph_ops::PortName;
 
@@ -33,9 +34,10 @@ use crate::kernel::{
 /// Emits a row with one element of each input, in the order of the inputs, once every input has an element
 /// and downstream pulled; completes when any input completes with no element waiting on it (`ZipN`).
 ///
-/// It is a [`ZipWithN`] whose zipper gives the row as it is.
+/// It runs a [`ZipWithN`] whose zipper gives the row as it is. It holds no row itself.
 pub struct ZipN<T> {
-  zip: ZipWithN<T, Vec<T>>,
+  input_ports: u32,
+  _row: PhantomData<fn(T) -> T>,
 }
 
 impl<T: Send + 'static> ZipN<T> {
@@ -46,7 +48,11 @@ impl<T: Send + 'static> ZipN<T> {
   /// # Errors
   /// Returns an error if the port count exceeds `u32::MAX`.
   pub fn new(input_ports: usize) -> Result<Self, JunctionConfigError> {
-    Ok(Self { zip: ZipWithN::new(input_ports, |row| row)? })
+    Ok(Self { input_ports: JunctionConfigError::any_port_count(input_ports)?, _row: PhantomData })
+  }
+
+  fn zip(&self) -> ZipWithN<T, Vec<T>> {
+    ZipWithN::with_ports(self.input_ports, Box::new(Ok))
   }
 }
 
@@ -59,23 +65,23 @@ impl<T: Send + 'static> GraphStage for ZipN<T> {
   }
 
   fn inlet_count(&self) -> usize {
-    self.zip.inlet_count()
+    self.zip().inlet_count()
   }
 
   fn outlet_count(&self) -> usize {
-    self.zip.outlet_count()
+    self.zip().outlet_count()
   }
 
   fn inlet_name(&self, port: usize) -> PortName {
-    self.zip.inlet_name(port)
+    self.zip().inlet_name(port)
   }
 
   fn outlet_name(&self, port: usize) -> PortName {
-    self.zip.outlet_name(port)
+    self.zip().outlet_name(port)
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {
-    self.zip.shape(stage)
+    self.zip().shape(stage)
   }
 
   fn create_logic_and_materialized_value(
@@ -84,7 +90,7 @@ impl<T: Send + 'static> GraphStage for ZipN<T> {
     out_connections: Vec<usize>,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let (mut logic, mat) = self.zip.create_logic_and_materialized_value(in_connections, out_connections, cx)?;
+    let (mut logic, mat) = self.zip().create_logic_and_materialized_value(in_connections, out_connections, cx)?;
     logic.set_static_label("ZipN");
     Ok((logic, mat))
   }
