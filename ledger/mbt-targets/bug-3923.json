@@ -9,9 +9,9 @@
     "operation": "Fill an owner of elements with three values of the user, then cancel it, fail it or let it overflow, where all, one or none of the three values panic in their destructors",
     "observation": "The destructors and the receiver of the last signal write one journal. Its entries, read one per step, are every element and then the last signal, if the owner has one, and no destructor panics while another panic unwinds",
     "pending": {
-      "quint": "Locally, quint test passes the 66 runs, and the invariant holds in 5,000 random walks of 8 steps; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 71 runs, and the invariant holds in 5,000 random walks of 8 steps; no CI run is recorded yet",
       "reach": "Locally, stream_buffer_release_follows_the_cached_runs passes at time factors 1 and 3; the live replay is left to CI, and no CI run is recorded yet",
-      "rust": "Locally, stream_buffer_release_rejects_the_cached_mutants names the step, the field and both values for the eight mutants, three of which are the asynchronous maps, and stream_buffer_release_rejects_an_owner_that_signals_first does so for an owner that signals before it releases; the live test is left to CI, and no CI run is recorded yet",
+      "rust": "Locally, stream_buffer_release_rejects_the_cached_mutants names the step, the field and both values for the thirteen mutants, three of which are the asynchronous maps and five of which are the abandoned owners, and stream_buffer_release_rejects_an_owner_that_signals_first does so for an owner that signals before it releases; the live test is left to CI, and no CI run is recorded yet",
       "before_fix": "Locally, on the code before the fix, aCancelReleasesEveryBatchedElementTest leaves the model at step 3 ReleasePanics.met with 1 in place of 0, and each test of stream_buffer_release_test has a child process that ends with SIGABRT, but for the unread and the stopped substreams of groupBy, which #3895 covers; no CI run is recorded"
     }
   }

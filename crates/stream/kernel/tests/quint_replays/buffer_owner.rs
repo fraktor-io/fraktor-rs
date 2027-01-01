@@ -61,6 +61,7 @@ use serde::Deserialize;
 #[cfg(feature = "blocking-api")]
 use super::async_owner::ask;
 use super::{
+  abandoned_owner::abandoned,
   async_owner::{map_async, NEVER},
   marked_value::{Journal, Marked, Seats},
   port_user::{Act, PortUser, Sight},
@@ -167,6 +168,16 @@ pub(crate) enum Owner {
   GroupedContexts,
   RingDropped,
   RingReader,
+  /// The stack of a traversal with three materialized values, in front of a stage that cannot be created.
+  MatValueStack,
+  /// The same with the values in the slots of a graph builder.
+  MatSlots,
+  /// A stage whose creation fails behind the handlers of its three inlets.
+  StageInHandlers,
+  /// The same with three outlets.
+  StageOutHandlers,
+  /// `IterableSource` that nobody runs.
+  IterableDropped,
 }
 
 /// Lets the owner go, by the given failure where it fails. Returns whether it gave its last signal: the promise, the
@@ -563,6 +574,11 @@ pub(crate) fn fill(owner: Owner, values: [Marked; 3], journal: &Journal) -> End 
       })
     },
     | Owner::RingDropped | Owner::RingReader => ring(owner, values),
+    | Owner::MatValueStack
+    | Owner::MatSlots
+    | Owner::StageInHandlers
+    | Owner::StageOutHandlers
+    | Owner::IterableDropped => abandoned(owner, values, journal),
     | _ => with_seats(operator, values),
   }
 }
