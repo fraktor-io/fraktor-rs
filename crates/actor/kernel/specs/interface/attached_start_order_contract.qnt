@@ -18,6 +18,9 @@
 // waited, also from before the guardian turns to the router, is routed behind the start of the head, on the thread of
 // the guardian (#4034). The head gets none of it. A routee sends "itself" a message by way of the router.
 //
+// The guardian turns to the next message only when the dispatcher has taken the one before. So each message has a task
+// of its own (#4033), and a mailbox with room for one message takes as many as have waited (#4035).
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:97-105
 // impl: actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-137
@@ -26,6 +29,7 @@
 // impl: actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-304
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:80-84
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
+// impl: actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-595
 // impl: actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-128
 // impl: actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:145-150
 // spec: actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala:71-74
@@ -36,7 +40,9 @@
 //
 // The head of a router takes the system messages, on a dispatcher whose threads are its own. So they ask for no task of
 // the dispatcher above, and the guardian does not stop behind them. The first run of the model is the one of the first
-// routee of a pool, and the one of the head of a group, whose routee runs already.
+// routee of a pool, and the one of the head of a group, whose routee runs already. An actor alone takes them on the
+// dispatcher above. A task in which it handles nothing but system messages does not count, and the guardian does not
+// stop behind it.
 //
 // The limit is either longer than the guardian takes, or so short that it runs out while the guardian sends on.
 //
@@ -46,6 +52,11 @@
 module attached_start_order_contract {
   // fraktor-added: bound of the messages that the senders of one run of the model send.
   pure val MAX_SENDS = 4
+
+  // Whom the senders send to: a router with one routee, which is a pool or a group, an actor alone, or an actor alone
+  // whose mailbox has room for one message and lets nobody wait for more. The rules are the same for all of them.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:718-719
+  type Target = Router | Alone | AloneWithRoomForOne
 
   // `Waiting`: the guardian has not turned to the actor. `Creating`: the constructor runs. `Created`: the first run is
   // over. `HandingOn`: the guardian sends on what has waited. `Started`: the started cell has taken the place of the
@@ -68,6 +79,7 @@ module attached_start_order_contract {
   // message of a sender that waits for its lock. `isShort` says whether the limit of that wait runs out.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:209-222
   type State = {
+    target: Target,
     isShort: bool,
     phase: Phase,
     kept: List[Msg],
@@ -82,7 +94,8 @@ module attached_start_order_contract {
   var state: State
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:97-105
-  pure def initial(isShort: bool): State = {
+  pure def initial(target: Target, isShort: bool): State = {
+    target: target,
     isShort: isShort,
     phase: Waiting,
     kept: [],
@@ -176,12 +189,16 @@ module attached_start_order_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:718-719
-  action initWith(isShort: bool): bool = state' = initial(isShort)
+  action initFor(target: Target, isShort: bool): bool = state' = initial(target, isShort)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:718-719
+  action initWith(isShort: bool): bool = initFor(Router, isShort)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:222
   action init: bool = {
+    nondet target = oneOf(Set(Router, Alone, AloneWithRoomForOne))
     nondet isShort = oneOf(Set(false, true))
-    initWith(isShort)
+    initFor(target, isShort)
   }
 
   // fraktor-added: a sender sends one message, unless another one still waits.
@@ -239,6 +256,7 @@ module attached_start_order_contract {
   // fraktor-added: negative control, a guardian that does not route what it finds at the router (#4034).
   action mutantHeadRoutesKept: bool = all {
     state.phase == Created,
+    state.target == Router,
     state.kept == [Plain],
     state' = { ...takenOver({ ...state, kept: [] }), seen: { ...systemMessagesHandedOn(state).seen, handled: 1 } },
   }
@@ -322,6 +340,18 @@ module attached_start_order_contract {
   // fraktor-added: next-state relation with `mutantOneTaskForAll`.
   action mutantOneTaskForAllStep: bool = any { step, mutantOneTaskForAll }
 
+  // fraktor-added: negative control, a guardian that puts everything in the mailbox ahead of the first task. The second
+  // message finds no room, and no limit has run out that a warning would tell of (#4035).
+  action mutantPutsAllAhead: bool = all {
+    state.phase == Created,
+    state.target == AloneWithRoomForOne,
+    state.kept == [Plain, Plain],
+    state' = { ...handedOn(state), kept: [], seen: { ...handedOn(state).seen, dead: 1 } },
+  }
+
+  // fraktor-added: next-state relation with `mutantPutsAllAhead`.
+  action mutantPutsAllAheadStep: bool = any { step, mutantPutsAllAhead }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:129-131
   val nothingIsHandledBeforeTheStart: bool = Set(Waiting, Creating, Created).contains(state.phase) implies {
     and { state.seen.handled == 0, state.seen.byGuardian == 0, state.seen.system == 0 }
@@ -352,6 +382,7 @@ module attached_start_order_contract {
     state.systemSent == state.seen.system + state.keptSystem + waiting
   }
 
+  // Nothing but that limit costs a message, also in a mailbox with room for one.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:282-289
   val onlyAShortLimitRunsOut: bool = and {
     state.seen.dead > 0 implies state.isShort,
@@ -414,11 +445,26 @@ module attached_start_order_contract {
     .then(guardianGoesOn).then(guardianGoesOn)
     .expect(state.phase == Started and state.seen == seenOf(2, 2, 0, false) and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:242-246
+  run eachKeptMessageHasATaskOfItsOwnTest = initFor(Alone, false)
+    .then(sendPlain).then(sendSystem).then(beginStart).then(sendPlain).then(endFirstRun)
+    .expect(state.seen == seenOf(0, 0, 0, false) and invariant)
+    .then(guardianGoesOn).expect(state.seen == { ...seenOf(1, 1, 0, false), system: 1 } and invariant)
+    .then(guardianGoesOn).expect(state.seen == { ...seenOf(2, 2, 0, false), system: 1 } and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:584-592
+  run roomForOneIsEnoughForAllThatWaitedTest = initFor(AloneWithRoomForOne, false)
+    .then(sendPlain).then(sendPlain).then(beginStart).then(sendPlain).then(endFirstRun)
+    .then(guardianGoesOn).then(guardianGoesOn).then(guardianGoesOn).then(guardianGoesOn)
+    .expect(state.phase == Started and state.seen == seenOf(3, 3, 0, false) and invariant)
+
   // fraktor-added: each negative control ends elsewhere than the rule that it breaks.
   run mutantsPartFromTheRulesTest = initWith(false)
     .then(beginStart).then(sendPlain).then(mutantFirstRunTakesKept).expect(not(nothingIsHandledBeforeTheStart))
     .then(initWith(false)).then(beginStart).then(sendPlain).then(sendPlain).then(endFirstRun)
     .then(mutantOneTaskForAll).expect(not(oneTaskForEachKept))
+    .then(initFor(AloneWithRoomForOne, false)).then(sendPlain).then(sendPlain).then(beginStart).then(endFirstRun)
+    .then(mutantPutsAllAhead).expect(state.seen.dead == 1 and not(onlyAShortLimitRunsOut))
     .then(initWith(false)).then(beginStart).then(sendPlain).then(endFirstRun).then(guardianGoesOn)
     .then(mutantSenderDoesNotWait).expect(state.seen.waits != sentIn({ ...state, sent: 1 }, Plain).seen.waits)
     .then(initWith(true)).then(beginStart).then(sendPlain).then(endFirstRun).then(guardianGoesOn)
