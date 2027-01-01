@@ -23,6 +23,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{scheduler::Cancellable, supervision::ActorError},
   message::Message,
   sync::Arc as KernelArc,
+  UserValue,
 };
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed_kernel::{adapter::typed::TypedActorContextOps, context::ActorContext};
@@ -206,15 +207,16 @@ pub(crate) fn start_recovery_timer<S, E, M: 'static>(
 ///
 /// Works on a copy and gives the updated state back, so the state of the cell and its sequence number
 /// stay as they were when a callback fails (`Running.scala:548,634`). Only the number that the handlers
-/// read moves with each event.
+/// read moves with each event. The copy is a [`UserValue`], because it goes while the panic of a callback
+/// unwinds.
 pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
   cell: &EffectorCell<S, E, M>,
   events: &[E],
   snapshot_sees: PredicateState,
-) -> Result<(S, u64, SnapshotAfterPersist, Vec<PersistentRepr>), EffectorError> {
+) -> Result<(UserValue<S>, u64, SnapshotAfterPersist, Vec<PersistentRepr>), EffectorError> {
   let config = &cell.setup.config;
   let committed = cell.state().ok_or(EffectorError::NotReady)?;
-  let mut state = S::clone(&committed);
+  let mut state = UserValue::new(S::clone(&committed));
   let mut seq_nr = cell.seq_nr();
   let mut should_snapshot = SnapshotAfterPersist::NoSnapshot;
   let mut reprs = Vec::with_capacity(events.len());
@@ -228,7 +230,7 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
     // adapted or persisted (`Running.scala:541-550,629-636`).
     // Only a batch asks for the manifest before it applies the event (`Running.scala:548-550,620`).
     let manifest_first = (snapshot_sees == PredicateState::BeforeEvent).then(|| config.adapter.manifest(event));
-    state = (config.apply_event)(state, event, seq_nr);
+    state = UserValue::new((config.apply_event)(state.into_inner(), event, seq_nr));
     let payload = config.adapter.adapt_to_journal(event);
     let tags = (config.tagger)(&state, event);
     let manifest = manifest_first.unwrap_or_else(|| config.adapter.manifest(event));

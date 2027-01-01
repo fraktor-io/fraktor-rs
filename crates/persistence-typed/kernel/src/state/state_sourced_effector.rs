@@ -147,6 +147,7 @@ where
   where
     F: FnOnce(&mut dyn ActorContext<M>, &S) -> Result<Behavior<M>, ActorError> + Send + 'static,
   {
+    let new_state = UserValue::new(new_state);
     let cell = self.cell_of(ctx)?;
     cell.ensure_ready()?;
     let value = cell.config().snapshot_adapter.adapt_to_journal(&new_state);
@@ -171,7 +172,7 @@ where
   {
     let cell = self.cell_of(ctx)?;
     cell.ensure_ready()?;
-    let write = PendingWrite::new((cell.config().initial_state)(), Box::new(on_deleted));
+    let write = PendingWrite::new(UserValue::new((cell.config().initial_state)()), Box::new(on_deleted));
     begin_write(ctx, &cell, StateEffectorEvent::BeginDelete, None, write)
   }
 

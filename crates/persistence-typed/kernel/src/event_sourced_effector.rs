@@ -112,7 +112,7 @@ where
       let inner_stash = Arc::clone(&stash);
       let inner = Behaviors::try_setup(move |ctx: &mut dyn ActorContext<M>| {
         // `resolve` starts the reply forwarder, which only a host can stop, so nothing after it may fail.
-        let initial_state = (inner_config.initial_state)();
+        let initial_state = UserValue::new((inner_config.initial_state)());
         let setup = BehaviorSetup::resolve(ctx, Arc::clone(&inner_config))?;
         let cell = Arc::new(EffectorCell::new(setup, Arc::clone(&inner_stash), initial_state));
         request_recovery_permit(&cell);
