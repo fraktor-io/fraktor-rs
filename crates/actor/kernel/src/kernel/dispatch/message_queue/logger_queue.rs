@@ -26,6 +26,7 @@ use crate::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, Log
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::drop_one_by_one::DropOneByOne;
+use crate::kernel::execution_host::with_quiet_drop;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::LockCell;
@@ -64,23 +65,25 @@ impl LoggerQueue {
   /// Emits every [`LogEvent`] in `envelopes` with `event.level() <= log_level`
   /// to `sink`, or to [`StandardOutLogger`] when `sink` is `None`, outside any
   /// queue or mailbox lock (`LoggerMailbox.scala:52-74`).
+  ///
+  /// An event may panic as it is dropped, for example by a value in its MDC. That
+  /// panic stays inside, so that the events behind it are emitted all the same.
   pub(crate) fn flush_envelopes(
     envelopes: DropOneByOne<Vec<Envelope>>,
     log_level: Option<LogLevel>,
     sink: Option<&dyn EventSink>,
   ) {
-    let Some(max_level) = log_level.filter(|level| *level != LogLevel::Off) else {
-      return;
-    };
+    let max_level = log_level.filter(|level| *level != LogLevel::Off);
     for envelope in envelopes {
-      if let Some(event) = as_log_event(envelope.message()) {
-        if event.level() <= max_level {
+      with_quiet_drop(envelope, |envelope| {
+        let event = as_log_event(envelope.message());
+        if let Some(event) = event.filter(|event| max_level.is_some_and(|max_level| event.level() <= max_level)) {
           match sink {
             | Some(sink) => sink.publish(event),
             | None => StandardOutLogger.print(event),
           }
         }
-      }
+      });
     }
   }
 }

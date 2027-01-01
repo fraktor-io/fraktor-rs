@@ -1,0 +1,18 @@
+{
+  "issue": 3927,
+  "behavior": "The value of a user in a log event is dropped inside, whoever holds the event last, and the process does not end. A cause is silent in the event, and only an actor whose own post_stop has failed tells of it, if it holds the cause last. A logger that has handled an event tells of a value in its MDC by one Error. The mailbox of a stopped logger prints every event that is left, also behind one whose drop panics. No supervisor decides on any of them (Pekko v2.0.0 ActorCell.scala:568-585,747-750, EventBus.scala:174-187, LoggerMailbox.scala:52-74)",
+  "spec": "crates/actor/kernel/specs/boundary/logged_event_drop_boundary.qnt",
+  "module": "logged_event_drop_boundary",
+  "run": "loggedCausesDropInsideTest",
+  "replay": "logged-event-drop",
+  "evidence": {
+    "operation": "A system without a logger, with one on the thread of the caller, or with one on a thread of its own gets log events with a value whose drop panics: a cause that panics with a text or without end, or a value in the MDC. The cell of an actor whose post_stop fails, the default dispatcher for a task that panics, or the log of an actor publishes them. A logger also stops with two of them left in its mailbox",
+    "observation": "Every value is dropped. Errors about a drop come only from the cell or the logger that holds the value last and knows of it, once for each value, a stopped logger prints both events, the supervisor decides on nothing, and the other actors go on. The nine broken models differ at their own action in the errors, their source, the printed events, the decisions or the other actors",
+    "pending": {
+      "quint": "Locally, quint test passes all 13 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, logged_event_drop_matches_the_cached_walks passes, and its walks take every publisher with every cause under each way to listen, and leave each of them, and a value in the MDC, to a logger on a thread of its own and to one that stops. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, logged_event_drop_rejects_the_cached_mutants names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with LoggerQueue::flush_envelopes of main at f0841994db, a_stopped_logger_prints_the_event_behind_one_that_panics and the cached walks fail, because the second event is not printed. The end of the process that the issue names was fixed before, by #3920 and #3944. The URL of a CI job is not available for that state."
+    }
+  }
+}
