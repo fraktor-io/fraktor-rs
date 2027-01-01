@@ -1,0 +1,21 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/mdc_value_text_contract.qnt",
+  "source": "crates/actor/bundle/tests/support/mdc_value_text_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "mdc-value-text-mutants"
+  ],
+  "target_files": [
+    "crates/actor/bundle/src/adaptor/tracing_logger.rs",
+    "crates/actor/kernel/src/kernel/actor/logging/mdc_value.rs",
+    "crates/actor/kernel/src/kernel/actor/logging/std_out/std_out_logger.rs"
+  ],
+  "package": "fraktor-actor",
+  "target": "tracing_logger_message_mbt_test",
+  "test": "support::mdc_value_text_mbt_test::mdc_value_text_matches_quint_spec",
+  "job": "quint",
+  "step": "Actor bundle tracing MBT"
+}

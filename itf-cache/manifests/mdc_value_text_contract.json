@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "mdc_value_text_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/mdc_value_text_contract.qnt",
+      "trace": "itf-cache/traces/mdc_value_text_contract/init.itf.json",
+      "kind": "run",
+      "main": "mdc_value_text_contract",
+      "step": "step",
+      "seed": "0x3996",
+      "max_samples": 10,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "5a8d15aee1b80bedec93cf8d3f4825acb21cbe0b1e519d1d158de417e80f9dc3",
+      "itf_json_hash": "218b14f20c620cdee32752fc72976e295f3163d4ab0bfe382fa826d564b46072"
+    },
+    "mdc_value_text_contract/mutantStepFieldsHaveNone": {
+      "spec": "crates/actor/kernel/specs/interface/mdc_value_text_contract.qnt",
+      "trace": "itf-cache/traces/mdc_value_text_contract/mutantStepFieldsHaveNone.itf.json",
+      "kind": "run",
+      "main": "mdc_value_text_contract",
+      "step": "mutantStepFieldsHaveNone",
+      "seed": "0x3996",
+      "max_samples": 5,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "5a8d15aee1b80bedec93cf8d3f4825acb21cbe0b1e519d1d158de417e80f9dc3",
+      "itf_json_hash": "f0b2684bce6a509d4d6acee7a0f008217891f9bcbbc8eb16a8706974d170d70d"
+    },
+    "mdc_value_text_contract/mutantStepFieldsHaveSome": {
+      "spec": "crates/actor/kernel/specs/interface/mdc_value_text_contract.qnt",
+      "trace": "itf-cache/traces/mdc_value_text_contract/mutantStepFieldsHaveSome.itf.json",
+      "kind": "run",
+      "main": "mdc_value_text_contract",
+      "step": "mutantStepFieldsHaveSome",
+      "seed": "0x3996",
+      "max_samples": 5,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "5a8d15aee1b80bedec93cf8d3f4825acb21cbe0b1e519d1d158de417e80f9dc3",
+      "itf_json_hash": "30dea6544695b70c347938609aca52f69d1122ecc73fa0503c90431deb0066ec"
+    },
+    "mdc_value_text_contract/mutantStepLineLeavesOutNull": {
+      "spec": "crates/actor/kernel/specs/interface/mdc_value_text_contract.qnt",
+      "trace": "itf-cache/traces/mdc_value_text_contract/mutantStepLineLeavesOutNull.itf.json",
+      "kind": "run",
+      "main": "mdc_value_text_contract",
+      "step": "mutantStepLineLeavesOutNull",
+      "seed": "0x3996",
+      "max_samples": 5,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "5a8d15aee1b80bedec93cf8d3f4825acb21cbe0b1e519d1d158de417e80f9dc3",
+      "itf_json_hash": "c8a8671d89fffac0c8be523977f25c4ecfaa3b25ce3e8f4a84bca5f17ec07117"
+    },
+    "mdc_value_text_contract/mutantStepLineWritesInQuotes": {
+      "spec": "crates/actor/kernel/specs/interface/mdc_value_text_contract.qnt",
+      "trace": "itf-cache/traces/mdc_value_text_contract/mutantStepLineWritesInQuotes.itf.json",
+      "kind": "run",
+      "main": "mdc_value_text_contract",
+      "step": "mutantStepLineWritesInQuotes",
+      "seed": "0x3996",
+      "max_samples": 5,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "5a8d15aee1b80bedec93cf8d3f4825acb21cbe0b1e519d1d158de417e80f9dc3",
+      "itf_json_hash": "9bc184143bf270b689052ab881bc3481823d4a6ecea1bcec424b9170fd2575d9"
+    },
+    "mdc_value_text_contract/mutantStepLineWritesNone": {
+      "spec": "crates/actor/kernel/specs/interface/mdc_value_text_contract.qnt",
+      "trace": "itf-cache/traces/mdc_value_text_contract/mutantStepLineWritesNone.itf.json",
+      "kind": "run",
+      "main": "mdc_value_text_contract",
+      "step": "mutantStepLineWritesNone",
+      "seed": "0x3996",
+      "max_samples": 5,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "5a8d15aee1b80bedec93cf8d3f4825acb21cbe0b1e519d1d158de417e80f9dc3",
+      "itf_json_hash": "8fe9169f2e3a4b787b1400dcb6992860e77612e260dfef7f376935a8daac5cc0"
+    },
+    "mdc_value_text_contract/mutantStepLineWritesSome": {
+      "spec": "crates/actor/kernel/specs/interface/mdc_value_text_contract.qnt",
+      "trace": "itf-cache/traces/mdc_value_text_contract/mutantStepLineWritesSome.itf.json",
+      "kind": "run",
+      "main": "mdc_value_text_contract",
+      "step": "mutantStepLineWritesSome",
+      "seed": "0x3996",
+      "max_samples": 5,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "5a8d15aee1b80bedec93cf8d3f4825acb21cbe0b1e519d1d158de417e80f9dc3",
+      "itf_json_hash": "ed0d9b79154848c85efe2cfa8c5b9c061f83c5513f54a270941803aa1231bb99"
+    }
+  }
+}

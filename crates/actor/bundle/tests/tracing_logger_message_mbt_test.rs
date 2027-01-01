@@ -21,6 +21,7 @@
 
 mod support {
   mod captured_event;
+  mod mdc_value_text_mbt_test;
   mod replay_trail;
   mod tracing_capture;
 
