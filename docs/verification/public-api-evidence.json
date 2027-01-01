@@ -9104,7 +9104,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/via_identity_contract.qnt#invariant"
     ],
-    "scope": "Source::via_mat, Flow::via_mat, and Flow::to_mat add no stage for GraphFlow::identity where Pekko adds none, return the other side itself when its materialized value is kept, and materialize to the combined value for every combiner. A source wires the identity in for Keep::both and for a function of the caller. An identity with attributes is an ordinary flow."
+    "scope": "Source::via_mat, Flow::via_mat, and Flow::to_mat add no stage for GraphFlow::identity where Pekko adds none, return the other side itself when its materialized value is kept, and materialize to the combined value for every combiner. A source wires the identity in for Keep::both and for a function of the caller. An identity with attributes is an ordinary flow. FlowWithContext::identity is the identity flow of its pairs."
   },
   "stream-wire-tap": {
     "mbt": [

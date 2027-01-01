@@ -17,7 +17,7 @@
 //! Flow whose elements carry a context (`FlowWithContext`, `FlowWithContextOps.scala`).
 
 use alloc::{boxed::Box, format, string::String, vec::Vec};
-use core::{convert::identity, error::Error, fmt, time::Duration};
+use core::{error::Error, fmt, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
 use fraktor_stream_domain::{
@@ -35,7 +35,7 @@ use crate::kernel::{
   buffer::{release, ElementBuffer},
   dsl::{Flow, Sink},
   error::StreamError,
-  graph_ops::{junction::Broadcast, GraphFragment},
+  graph_ops::{junction::Broadcast, GraphFlow, GraphFragment},
   operators::{
     flatten::MapConcatStage, windowing::LimitWeightedStage, LogStage, MapErrorStage, MapStage, TakeWhileStage,
     TypedFlowStage,
@@ -183,10 +183,12 @@ impl<I, Out, Ctx, Mat> Clone for FlowWithContext<I, Out, Ctx, Mat> {
 }
 
 impl<O: Send + 'static, C: Send + 'static> FlowWithContext<(O, C), O, C> {
-  /// Passes the pairs through unchanged (`FlowWithContext[In, Ctx]`, `FlowWithContext.scala:29`).
+  /// Passes the pairs through unchanged (`FlowWithContext[In, Ctx]`, `FlowWithContext.scala:29-32`).
+  ///
+  /// It wraps [`GraphFlow::identity`], so [`via_mat`](Self::via_mat) and the operators add no stage for it.
   #[must_use]
   pub fn identity() -> Self {
-    Self { flow: Flow::from_function(identity) }
+    Self { flow: Flow::from_graph(GraphFlow::identity()) }
   }
 }
 
