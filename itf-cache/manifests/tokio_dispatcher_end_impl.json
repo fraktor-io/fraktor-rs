@@ -11,8 +11,73 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
-      "itf_json_hash": "6fd3545261c14b0a89034509d7070f4872c4b76bf2b03b33966eef3eabba9c90"
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "aef49905e1fa98de3801d0a3132a3ab22820092d1434628baf5250aa877f92ec"
+    },
+    "tokio_dispatcher_end_impl/startPinned": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/startPinned.itf.json",
+      "kind": "run",
+      "init": "startPinned",
+      "step": "step",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "b295db75fa90bbb425a46ecb178e9701362289ab5571858a3aa6f2dfc54213e8"
+    },
+    "tokio_dispatcher_end_impl/startPinnedWithoutThreads": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/startPinnedWithoutThreads.itf.json",
+      "kind": "run",
+      "init": "startPinnedWithoutThreads",
+      "step": "step",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "2e885093ebe4a5fa752ddcc79e1f0a361a29a1c360a10928af95b84f4340f19e"
+    },
+    "tokio_dispatcher_end_impl/startPinnedWithoutThreads__mutantStepKeptWorkerLeaves": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/startPinnedWithoutThreads__mutantStepKeptWorkerLeaves.itf.json",
+      "kind": "run",
+      "init": "startPinnedWithoutThreads",
+      "step": "mutantStepKeptWorkerLeaves",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "dd092ea07f1f4fb541bd3d19e0cd5af8199e6c2ff324418bebf6051832eae109"
+    },
+    "tokio_dispatcher_end_impl/startPinned__mutantStepHandOverLost": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/startPinned__mutantStepHandOverLost.itf.json",
+      "kind": "run",
+      "init": "startPinned",
+      "step": "mutantStepHandOverLost",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "54eb26bf138468f1d940fcb0510c7baaac038b571dfffcd2d5972b913df24a3a"
+    },
+    "tokio_dispatcher_end_impl/startPinned__mutantStepReportFirst": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/startPinned__mutantStepReportFirst.itf.json",
+      "kind": "run",
+      "init": "startPinned",
+      "step": "mutantStepReportFirst",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "ff5a4535bc613f2ff78ba0b3cc6a80e76e462be0ab430abfa49703b684a3efe1"
     },
     "tokio_dispatcher_end_impl/startWithoutThreads": {
       "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
@@ -24,8 +89,8 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
-      "itf_json_hash": "41fe8f92afba438cd7ed48dd7a847390a308c9070fbf832349a32c6065226522"
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "ba9ac805a4828c8caab760f397bbd8e670531d19b21bc3fbe47057ff31ce5bce"
     },
     "tokio_dispatcher_end_impl/start__mutantStepCloseRetires": {
       "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
@@ -37,8 +102,8 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
-      "itf_json_hash": "e4cd134a8040071d1fd89e78f21241cef9aa5314c900565d7f3050a9125b2cec"
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "bb91448ef8efb9e3d6f53018e719fbacd3e24b9d6d39037ddafbf745dcd4e49e"
     },
     "tokio_dispatcher_end_impl/start__mutantStepEndDropsTasks": {
       "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
@@ -50,8 +115,8 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
-      "itf_json_hash": "5bff925f8b8791dc106335443a55fdc97bb738157c2c609583adc4a4e79e64b8"
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "e0ecc9a64bbb261d6ea5be3c4f7b20a52767ce2d549af167fed5492c39ea45f1"
     },
     "tokio_dispatcher_end_impl/start__mutantStepEndUnheard": {
       "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
@@ -63,8 +128,8 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
-      "itf_json_hash": "a8a5f57ccd588db3dc91d4e94b676e129d47152428020404e78f199e177bad93"
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "c1fa2ff8b584e1dad714759c30bed3d3f1cba6fb3068c9ea2f334cc91050af0d"
     },
     "tokio_dispatcher_end_impl/start__mutantStepWaitForLast": {
       "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
@@ -76,8 +141,8 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
-      "itf_json_hash": "2ade2f4f8faff0aaa3ceca741881c647278c792b1cfcbe7a29eecd0ad264dee2"
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "13c86370f1a398fc0ba5bad2379f14a007ad64eb31393f38c0dd8268745fad45"
     },
     "tokio_dispatcher_end_impl/start__retirementStep": {
       "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
@@ -89,8 +154,8 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "96794c371bca919c06aedbdf9fa0fbc9354e189b18c88370bc19382f47853b11",
-      "itf_json_hash": "3cb469c904d5b4f3a3e65df25c2032da40fdd2a025e8fe200870b7c014a92eb0"
+      "qnt_closure_hash": "7af0f7b4e4e8df154b1c60840ef467b571445883870d39af6b91082946d3a921",
+      "itf_json_hash": "b55fde8ae9330c081890058ecb981aec44517988e32f1e4b5e0e64dcf2948137"
     }
   }
 }

@@ -1,0 +1,18 @@
+{
+  "issue": 4056,
+  "behavior": "A task that panics ends the thread of a pinned executor on Tokio. That thread gives its worker to a new one before the system logs the panic, so a log that waits for a task of the executor does not wait for itself. When the system starts no thread, the old one reports and then goes on with its worker, and no task is lost (PinnedDispatcher.scala:39-41, ThreadPoolBuilder.scala:235-261, ActorSystem.scala:872-882)",
+  "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+  "module": "tokio_dispatcher_end_impl",
+  "run": "nextPinnedThreadRunsBeforeTheReportTest",
+  "replay": "tokio-dispatcher-end",
+  "evidence": {
+    "operation": "Start the pinned executor on a real runtime, submit tasks, and let the running one panic while the system keeps its report open. End reports, the runtime and the executor in any order. Do the same in a process whose system starts no second thread",
+    "observation": "After each action the executor has the worker, the running and waiting tasks and the open reports of the model, and each panic is reported under the name of the thread of its task. An executor that reports first, one that loses its worker, and one that ends after its report each leave the model at the action and in the field that the test names, and so do the three broken models",
+    "pending": {
+      "quint": "Locally, quint test passes the 17 runs with quint 0.35.0; no CI run is recorded yet",
+      "reach": "Locally, the replay passes from the cache and live; the walks without a second thread are replayed from the cache only, because Quint itself needs threads. No CI run is recorded yet",
+      "rust": "Locally, the replay names the action and the field of each broken executor and each broken model; no CI run is recorded yet",
+      "before_fix": "Locally, the worker that the pinned executor had before the fix, which reports first, leaves the model at a submit behind failTask: the task should run while the report is open, and does not; no CI run is recorded"
+    }
+  }
+}
