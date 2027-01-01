@@ -185,16 +185,20 @@ fn a_report_that_panics_for_a_refused_sweep_ends_the_thread() {
   let (system, log, refusing) = system("RefusedSweepReport", |error| error.starts_with("TaskInvocation"));
   let (sender, threads) = channel();
   let after = sender.clone();
+  let (resumed, handed_over) = channel();
   let serialized = SerializedSuspendableExecutionContext::new(NonZeroUsize::MIN, system.execution_context());
   serialized.suspend();
   serialized
     .execute(Box::new(move || {
+      // A sweep that ends before `resume` returns leaves the next submission, and its refusal, to `resume`.
+      handed_over.recv_timeout(limit()).expect("resume returns");
       refusing.0.store(2, Ordering::SeqCst);
       sender.send(thread::current().id()).expect("the test waits");
     }))
     .expect("a suspended context submits nothing");
   serialized.execute(Box::new(|| {})).expect("a suspended context submits nothing");
   serialized.resume().expect("the dispatcher takes the first sweep");
+  resumed.send(()).expect("the first sweep waits");
 
   let first = threads.recv_timeout(limit()).expect("the first sweep runs");
   assert!(wait_until(|| log.has("TaskInvocation")), "{:?}", log.errors());
