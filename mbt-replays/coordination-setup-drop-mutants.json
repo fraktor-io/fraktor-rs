@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+  "source": "crates/coordination/bundle/tests/coordination/setup_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-coordination",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-coordination",
+  "target": "coordination",
+  "test": "setup_drop_mbt_test::setup_drop_rejects_each_mutant",
+  "job": "quint",
+  "step": "Coordination MBT"
+}

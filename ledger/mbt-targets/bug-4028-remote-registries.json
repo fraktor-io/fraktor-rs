@@ -1,0 +1,18 @@
+{
+  "issue": 4028,
+  "behavior": "A ProtobufTypeRegistry and an ActorFactoryRegistry drop the functions of the user one by one and keep the panic of each drop inside. A later message type takes the place of an earlier one, and a factory whose class is taken is refused with an error, not with the panic of its drop. Pekko v2.0.0 finds the classes by reflection (remote/src/main/scala/org/apache/pekko/remote/serialization/ProtobufSerializer.scala:41-73, remote/src/main/scala/org/apache/pekko/remote/serialization/DaemonMsgCreateSerializer.scala:184-222)",
+  "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+  "module": "named_values_drop_boundary",
+  "run": "takenNameIsRefusedTest",
+  "replay": "remote-type-registry-drop",
+  "evidence": {
+    "operation": "Functions that own a value whose Drop panics go into a real ProtobufTypeRegistry and a real ActorFactoryRegistry under two names, also under a name that is taken. The registry ends unused or behind a panic of its owner",
+    "observation": "The numbers of the dropped values, the panics that reach the owner, where the table is in its life, and another thread that still answers all follow the model. The walks give new values to a free and to a taken name, and let several values go at both ends. The broken models differ at their own action",
+    "pending": {
+      "quint": "Locally, quint test passes all 11 runs and the invariant holds in 20,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, type_registry_drop_matches_quint_spec passes live at time factor 1, and the cached walks pass at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, type_registry_drop_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with crates/remote/kernel/src/kernel/serialization as on main, the cached replay ends with SIGABRT, `panic in a destructor during cleanup`. The URL of a CI job is not available for that state."
+    }
+  }
+}

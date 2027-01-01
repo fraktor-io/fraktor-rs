@@ -33,11 +33,10 @@ use fraktor_actor_kernel::kernel::actor::deploy::{CustomRouterRegistry, Deployme
 use fraktor_actor_kernel::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup, Setup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, ProviderSelection};
+use fraktor_actor_kernel::kernel::actor::ProviderSelection;
 use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput,
 };
-use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig;
 use fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup;
 use fraktor_actor_kernel::kernel::serialization::NullSerializer;
@@ -413,23 +412,9 @@ fn custom_router_registry_replaces_a_factory() {
   );
 }
 
-/// A logger that takes no event.
-struct Silent;
-
-impl Actor for Silent {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    Ok(())
-  }
-}
-
 /// A logger whose description owns the value `number`.
 fn logger(number: usize, drops: &Drops) -> LoggerSpec {
-  let value = PanickingValue::new(number, drops);
-  let props = Props::new(move || {
-    PanickingValue::stay(&value);
-    Silent
-  });
-  LoggerSpec::new("Silent", props)
+  PanickingValue::new(number, drops).into_logger()
 }
 
 fn loggers(drops: &Drops) -> LoggersSetup {
@@ -439,6 +424,11 @@ fn loggers(drops: &Drops) -> LoggersSetup {
 #[test]
 fn loggers_setup_drops_both_values() {
   both_values_go("loggers_setup_drops_both_values", loggers);
+}
+
+#[test]
+fn loggers_setup_drops_both_values_with_a_system() {
+  both_values_go_with_a_system("loggers_setup_drops_both_values_with_a_system", loggers);
 }
 
 #[test]

@@ -26,6 +26,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{CustomRouterRegistry, DeploymentSection};
+use fraktor_actor_kernel::kernel::actor::logging::LoggersSetup;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, ProviderSelection};
@@ -52,6 +53,7 @@ pub enum Kind {
   Serialization,
   DispatcherTable,
   RouterNames,
+  Loggers,
 }
 
 /// A call of a builder method.
@@ -73,6 +75,8 @@ pub enum Call {
   InterceptUnknown,
   NameOneRouter,
   NameOtherRouter,
+  /// Gives a list of two loggers.
+  ListLoggers,
 }
 
 /// Where a setup is in its life.
@@ -100,6 +104,7 @@ enum Made {
   Serialization(SerializationSetup),
   DispatcherTable(Dispatchers),
   RouterNames(CustomRouterRegistry),
+  Loggers(LoggersSetup),
 }
 
 impl Made {
@@ -113,6 +118,7 @@ impl Made {
         Self::DispatcherTable(Dispatchers::new(vec![caller]))
       },
       | Kind::RouterNames => Self::RouterNames(CustomRouterRegistry::new()),
+      | Kind::Loggers => Self::Loggers(LoggersSetup::defaults()),
     }
   }
 
@@ -147,6 +153,9 @@ impl Made {
       },
       | (Self::RouterNames(names), Call::NameOneRouter) => Self::RouterNames(router(names, "one", values.next())),
       | (Self::RouterNames(names), Call::NameOtherRouter) => Self::RouterNames(router(names, "other", values.next())),
+      | (Self::Loggers(setup), Call::ListLoggers) => {
+        Self::Loggers(setup.with_loggers(vec![values.next().into_logger(), values.next().into_logger()]))
+      },
       | (_, call) => panic!("the setup has no builder method for {call:?}"),
     }
   }
@@ -158,6 +167,7 @@ impl Made {
       | Self::Prerequisites(setup) => platform.with_setup(setup),
       | Self::Serialization(setup) => platform.with_setup(setup),
       | Self::DispatcherTable(setup) => platform.with_setup(setup),
+      | Self::Loggers(setup) => platform.with_setup(setup),
       | Self::RouterNames(_) => panic!("no system starts with the names of the routers"),
     };
     ActorSystem::with_setup("SetupFieldsDrop", Arc::new(ChannelBoundary::new()), setup)

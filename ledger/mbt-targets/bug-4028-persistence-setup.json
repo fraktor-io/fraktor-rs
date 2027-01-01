@@ -1,0 +1,18 @@
+{
+  "issue": 4028,
+  "behavior": "A PersistenceSetup drops the factories of the durable state stores one by one and keeps the panic of each drop inside, also when later settings take the path of earlier ones. Pekko v2.0.0 loads the class of a plugin by its name (persistence/src/main/scala/org/apache/pekko/persistence/PersistencePlugin.scala:79-114)",
+  "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+  "module": "named_values_drop_boundary",
+  "run": "laterValueReplacesTest",
+  "replay": "persistence-setup-drop",
+  "evidence": {
+    "operation": "DurableStateStoreSettings whose factory owns a value whose Drop panics go into a real PersistenceSetup under two paths, and replace one another. The setup ends unused or behind a panic of its owner",
+    "observation": "The numbers of the dropped values, the panics that reach the owner, where the table is in its life, and another thread that still answers all follow the model. The walks give new values to a free and to a taken name, and let several values go at both ends. The broken models differ at their own action",
+    "pending": {
+      "quint": "Locally, quint test passes all 11 runs and the invariant holds in 20,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, setup_drop_mbt_test::setup_drop_matches_quint_spec passes live at time factor 1, and the cached walks pass at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, setup_drop_mbt_test::setup_drop_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with crates/persistence/kernel/src/extension/durable_state_store_settings.rs as on main, the cached replay ends with SIGABRT, `panic in a destructor during cleanup`. The URL of a CI job is not available for that state."
+    }
+  }
+}

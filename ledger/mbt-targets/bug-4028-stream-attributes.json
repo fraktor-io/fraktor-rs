@@ -1,0 +1,18 @@
+{
+  "issue": 4028,
+  "behavior": "Attributes of a stream drop the attributes of the user one by one and keep the panic of each drop inside, for the list and for the map of the mandatory ones. Pekko v2.0.0 keeps them in an immutable list and map (stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:54-56)",
+  "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+  "module": "named_values_drop_boundary",
+  "run": "everyValueStaysTest",
+  "replay": "stream-attributes-drop",
+  "evidence": {
+    "operation": "Attributes whose Drop panics, plain and mandatory ones, go into real Attributes. They end unused or behind a panic of their owner",
+    "observation": "The numbers of the dropped values, the panics that reach the owner, where the table is in its life, and another thread that still answers all follow the model. The walks give new values to a free and to a taken name, and let several values go at both ends. The broken models differ at their own action",
+    "pending": {
+      "quint": "Locally, quint test passes all 11 runs and the invariant holds in 20,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, attributes_drop_matches_quint_spec passes live at time factor 1, and the cached walks pass at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, attributes_drop_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with crates/stream/kernel/src/kernel/attributes.rs as on main, the cached replay ends with SIGABRT, `panic in a destructor during cleanup`. The URL of a CI job is not available for that state."
+    }
+  }
+}

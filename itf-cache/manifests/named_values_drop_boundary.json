@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "named_values_drop_boundary/mutantStepOfAllStay": {
+      "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/named_values_drop_boundary/mutantStepOfAllStay.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepOfAllStay",
+      "seed": "0x4028",
+      "max_samples": 300,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "be1e6a4bce716eacd211d76137bfb08a8f3c2f53c1037c62c4f7e6484053ccf0",
+      "itf_json_hash": "194a40b143029986bc95df2452423ace1e1000173d43424d360f3913294978ed"
+    },
+    "named_values_drop_boundary/mutantStepOfFirstComes": {
+      "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/named_values_drop_boundary/mutantStepOfFirstComes.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepOfFirstComes",
+      "seed": "0x4028",
+      "max_samples": 300,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "be1e6a4bce716eacd211d76137bfb08a8f3c2f53c1037c62c4f7e6484053ccf0",
+      "itf_json_hash": "63175732912cddebbdf26f037b321e957253415c32321407d5aef9f1a36731cd"
+    },
+    "named_values_drop_boundary/mutantStepOfPairs": {
+      "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/named_values_drop_boundary/mutantStepOfPairs.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepOfPairs",
+      "seed": "0x4028",
+      "max_samples": 300,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "be1e6a4bce716eacd211d76137bfb08a8f3c2f53c1037c62c4f7e6484053ccf0",
+      "itf_json_hash": "d7f1c1ad4577e73946451d0ff1920a0c5a1875baf49e634f9db47677b8ec887a"
+    },
+    "named_values_drop_boundary/mutantStepOfSingles": {
+      "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/named_values_drop_boundary/mutantStepOfSingles.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepOfSingles",
+      "seed": "0x4028",
+      "max_samples": 300,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "be1e6a4bce716eacd211d76137bfb08a8f3c2f53c1037c62c4f7e6484053ccf0",
+      "itf_json_hash": "4e2cf786e3d3f37d6d3a939e9009747e0d993ccf1f62b979d1a469780c394b06"
+    },
+    "named_values_drop_boundary/stepOfAllStay": {
+      "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/named_values_drop_boundary/stepOfAllStay.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepOfAllStay",
+      "seed": "0x4028",
+      "max_samples": 300,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "be1e6a4bce716eacd211d76137bfb08a8f3c2f53c1037c62c4f7e6484053ccf0",
+      "itf_json_hash": "a7b25309e53c7c48505c22945ec4e4b7160d6a5488b092729c52dbfce20a7fb0"
+    },
+    "named_values_drop_boundary/stepOfFirstComes": {
+      "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/named_values_drop_boundary/stepOfFirstComes.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepOfFirstComes",
+      "seed": "0x4028",
+      "max_samples": 300,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "be1e6a4bce716eacd211d76137bfb08a8f3c2f53c1037c62c4f7e6484053ccf0",
+      "itf_json_hash": "bc84838954abab41a4fbbea861c9d46ef7ca8357a546ed31ca3c9feeea64920c"
+    },
+    "named_values_drop_boundary/stepOfPairs": {
+      "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/named_values_drop_boundary/stepOfPairs.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepOfPairs",
+      "seed": "0x4028",
+      "max_samples": 300,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "be1e6a4bce716eacd211d76137bfb08a8f3c2f53c1037c62c4f7e6484053ccf0",
+      "itf_json_hash": "38ae89ad882c8c10ca60caac3b4b2195dca4fea3776cb2c11234755f2b23f9b1"
+    },
+    "named_values_drop_boundary/stepOfSingles": {
+      "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/named_values_drop_boundary/stepOfSingles.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "stepOfSingles",
+      "seed": "0x4028",
+      "max_samples": 300,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "be1e6a4bce716eacd211d76137bfb08a8f3c2f53c1037c62c4f7e6484053ccf0",
+      "itf_json_hash": "50fb9d2e88d5c271bbe23420838eb7348eaaa5fb1b0a7b7840c64d8a7d35b235"
+    }
+  }
+}

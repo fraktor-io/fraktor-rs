@@ -45,9 +45,9 @@ const MAIN: &str = "kernel_setup_fields_drop_boundary";
 const SEED: &str = "0x4028";
 /// Enough walks for every kind to come to every end, and together with the walks of a table for every
 /// builder method to drop what it can.
-const WALKS: (usize, usize) = (400, 8);
+const WALKS: (usize, usize) = (600, 8);
 /// Enough walks for a broken model to show itself for every kind, every end and every builder method.
-const WALKS_OF_MUTANT: (usize, usize) = (150, 5);
+const WALKS_OF_MUTANT: (usize, usize) = (200, 5);
 
 /// What the owner of the setup has seen so far. The fields have the names of the model.
 #[derive(Clone, Debug, Deserialize)]
@@ -221,10 +221,10 @@ fn each(action: &str, picks: &[&str]) -> Taken {
   picks.iter().map(|pick| format!("{action} {pick}")).collect()
 }
 
-const KINDS: [&str; 5] = ["Bootstrap", "Prerequisites", "Serialization", "DispatcherTable", "RouterNames"];
+const KINDS: [&str; 6] = ["Bootstrap", "Prerequisites", "Serialization", "DispatcherTable", "Loggers", "RouterNames"];
 
 /// Every end of every kind. No system starts with the names of the routers.
-const ENDS: [&str; 14] = [
+const ENDS: [&str; 17] = [
   "Bootstrap Unused",
   "Bootstrap Unwound",
   "Bootstrap SystemGone",
@@ -237,6 +237,9 @@ const ENDS: [&str; 14] = [
   "DispatcherTable Unused",
   "DispatcherTable Unwound",
   "DispatcherTable SystemGone",
+  "Loggers Unused",
+  "Loggers Unwound",
+  "Loggers SystemGone",
   "RouterNames Unused",
   "RouterNames Unwound",
 ];
@@ -263,9 +266,12 @@ fn matches_the_spec(mode: ReplayMode) {
   let (differences, taken_by_table) = replay(mode, "stepOfTable", WALKS);
   assert_eq!(differences, Differences::new(), "the values of a table go as {MAIN}.qnt says");
   taken.extend(taken_by_table);
-  let mut every = Taken::from(["init", "rest", "replace RegisterExecutor drops 2"].map(String::from));
+  let mut every = Taken::from(
+    ["init", "rest", "build ListLoggers", "replace ListLoggers drops 2", "replace RegisterExecutor drops 2"]
+      .map(String::from),
+  );
   every.extend(each("make", &KINDS));
-  every.extend(each("start", &KINDS[..4]));
+  every.extend(each("start", &KINDS[..5]));
   every.extend(REPLACING.map(|call| format!("replace {call} drops 1")));
   let always_drop = ["SelectOtherProvider", "InterceptUnknown"];
   every.extend(REPLACING.iter().filter(|call| !always_drop.contains(call)).map(|call| format!("build {call}")));
@@ -298,7 +304,7 @@ const MUTANTS: [Mutant; 5] = [
       ("callerPanics", "1", "0"),
     ],
   ),
-  ("ReplacedPairAborts", &["RegisterExecutor"], &[("othersRun", "false", "true")]),
+  ("ReplacedPairAborts", &["ListLoggers", "RegisterExecutor"], &[("othersRun", "false", "true")]),
   ("DropHidesOwnPanic", &KINDS, &[("callerPanics", "1", "0"), ("ownPanics", "0", "1")]),
 ];
 
