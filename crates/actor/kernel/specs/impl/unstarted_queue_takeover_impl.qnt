@@ -20,6 +20,8 @@
 // | `send` | `Mailbox::enqueue`. During the move on a host that can block, the custom queue calls it on the thread of the guardian. Any other sender waits there (`beginSend`) |
 // | `beginSend`, `endSend` | `Mailbox::enqueue`, up to the lock and from there on |
 // | `begin`, `beginThrowing`, `moveOn` | `Mailbox::build_unstarted_queue`, up to the next message on the real queue or to its end, and then `Mailbox::point` |
+// | `beginFailing`, `moveOnFailing` | the same, up to the report of a message whose `put` on the real queue panics (#4012) |
+// | `reportThrows` | the end of `Mailbox::build_unstarted_queue` when the log handler panics at that report, and then `Mailbox::point` |
 // | `runOnce` | `MailboxRun::run` for one message, with the look at its end |
 // | `close` | `Mailbox::close` |
 // | `look` in the state | `Mailbox::has_messages` and `Mailbox::number_of_messages` after each step |
@@ -27,8 +29,8 @@
 // Rust-specific transitions (docs/guides/testing-and-verification.md 4.1): a send from
 // inside the custom queue is a step of its own, and so is a sender that is on its way
 // while the mailbox closes. The close in two steps and the message that the guardian
-// holds between the two queues are in `unstarted_queue_impl.qnt`. No model has a `put`
-// that unwinds. The unit tests in `unstarted_queue_test.rs` cover it.
+// holds between the two queues are in `unstarted_queue_impl.qnt`. A `put` that unwinds
+// costs its own message alone, and a report of it that unwinds ends the move (#4012).
 //
 // The proof is by induction: `init` offers every state that keeps `invariant`, and one
 // step from there keeps it (`quint-verify/unstarted_queue_takeover_impl.json`). A replay
@@ -39,7 +41,8 @@
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:291-296, actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:325-329
 // Differences: a system message goes on the list of the mailbox at once instead of waiting for the move
 // (`:292-303`), and the first run of the actor takes it before every normal message. `late` stands in for the
-// lock on a host that cannot block, which the JVM always can.
+// lock on a host that cannot block, which the JVM always can. So when a report ends the move there, a message in
+// `late` is left behind like the others, whoever sent it: such a host does not tell the guardian from another sender.
 module unstarted_queue_takeover_impl {
   import unstarted_queue_takeover_rules as contract from "../boundary/unstarted_queue_takeover_boundary"
 
@@ -52,8 +55,9 @@ module unstarted_queue_takeover_impl {
   // fraktor-added: `UnstartedQueue::can_block`.
   type Host = CanBlock | CannotBlock
 
+  // `Reporting` is the part of the move in which the guardian reports a failed send.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-133
-  type Turn = Waiting | Moving | Ended
+  type Turn = Waiting | Moving | Reporting | Ended
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:115-121
   type Factory = NotCalled | Built | Threw
@@ -61,7 +65,8 @@ module unstarted_queue_takeover_impl {
   // fraktor-added: a sender that has read `settled == false` and stands in front of the lock.
   type Sender = Nobody | AtTheLock(int)
 
-  // fraktor-added: one record. `hand` is what the guardian has taken out and not put on the real queue yet.
+  // fraktor-added: one record. `hand` is what the guardian has taken out and not put on the real queue yet. `unsent` has
+  // the messages that no queue and no dead letter got: those that failed, and those behind a report that panicked.
   type State = {
     host: Host,
     turn: Turn,
@@ -77,6 +82,8 @@ module unstarted_queue_takeover_impl {
     sent: int,
     handled: List[int],
     dead: Set[int],
+    unsent: Set[int],
+    reports: int,
     look: contract::Look,
     seen: contract::Contract,
   }
@@ -100,6 +107,8 @@ module unstarted_queue_takeover_impl {
     system: int,
     sender: Sender,
     dead: Set[int],
+    unsent: Set[int],
+    reports: int,
   }
 
   // fraktor-added: the one state variable.
@@ -123,10 +132,15 @@ module unstarted_queue_takeover_impl {
       sent: sent,
       handled: [],
       dead: Set(),
+      unsent: Set(),
+      reports: 0,
       look: { waiting: sent, asksTheStart: true },
       seen: contract::fresh(first),
     }
   }
+
+  // fraktor-added: whether the guardian is between the first message that it has taken out and the end of the move.
+  pure def isMoving(s: State): bool = s.turn == Moving or s.turn == Reporting
 
   // fraktor-added: what the start still keeps, the earliest first.
   pure def kept(s: State): List[int] = s.hand.concat(s.buffer).concat(s.late)
@@ -139,6 +153,10 @@ module unstarted_queue_takeover_impl {
 
   // fraktor-added: every message in a list.
   pure def members(messages: List[int]): Set[int] = 1.to(MAX_SENT).filter(message => holds(messages, message))
+
+  // fraktor-added: the number of messages in a set.
+  pure def howManyIn(messages: Set[int]): int =
+    1.to(MAX_SENT).fold(0, (count, message) => if (messages.contains(message)) count + 1 else count)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:309-317
   pure def found(s: State): contract::Look =
@@ -183,6 +201,21 @@ module unstarted_queue_takeover_impl {
     }
   }
 
+  // The queue panics, and `sendMessage` reports that and goes on.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148
+  pure def failsOne(s: State): State = {
+    val out = takesOut(s)
+    {
+      ...out,
+      turn: Reporting,
+      hand: later(out.hand),
+      buffer: if (out.host == CanBlock) later(out.buffer) else out.buffer,
+      unsent: out.unsent.union(Set(if (out.host == CanBlock) out.buffer.head() else out.hand.head())),
+      reports: out.reports + 1,
+      seen: contract::fails(out.seen, out.real.length()),
+    }
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:247-249
   pure def takesOver(s: State): State = {
     ...s,
@@ -203,6 +236,21 @@ module unstarted_queue_takeover_impl {
       late: [],
       dead: s.dead.union(members(s.hand)).union(members(s.buffer)).union(members(s.late)),
     }
+
+  // fraktor-added: what the start keeps reaches nobody.
+  pure def leavesTheRest(s: State): State = {
+    ...s,
+    hand: [],
+    buffer: [],
+    late: [],
+    unsent: s.unsent.union(members(s.hand)).union(members(s.buffer)).union(members(s.late)),
+    seen: contract::givesUp(s.seen, s.real.length()),
+  }
+
+  // The panic of a report leaves the loop, and the `finally` swaps the cell in.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:242-249
+  pure def breaksOff(s: State): State =
+    if (s.closed) { ...leavesTheRest(s), turn: Ended } else takesOver(leavesTheRest(s))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
   pure def movesOn(s: State): State =
@@ -252,25 +300,26 @@ module unstarted_queue_takeover_impl {
   pure def nothingLeftOnceClosed(s: State): bool = s.closed implies and {
     s.real.length() == 0 and s.buffer.length() == 0 and s.late.length() == 0,
     // The guardian still holds what it has taken out, until it sees that the mailbox has closed.
-    s.turn == Moving or s.hand.length() == 0,
+    isMoving(s) or s.hand.length() == 0,
     s.system == 0,
   }
 
-  // fraktor-added: every message is in exactly one place: on its way, waiting, handled, or with the dead letters. There
-  // are as many places as messages, and each message has one.
+  // fraktor-added: every message is in exactly one place: on its way, waiting, handled, with the dead letters, or unsent.
+  // There are as many places as messages, and each message has one.
   pure def everyMessageIsSomewhere(s: State): bool = {
     val onTheWay = match s.sender {
       | Nobody => 0
       | AtTheLock(_) => 1
     }
     val waiting = s.real.length() + s.hand.length() + s.buffer.length() + s.late.length()
-    val dead = 1.to(MAX_SENT).fold(0, (count, message) => if (s.dead.contains(message)) count + 1 else count)
+    val gone = howManyIn(s.dead) + howManyIn(s.unsent)
     and {
       s.sent.in(0.to(MAX_SENT)),
-      s.sent == onTheWay + waiting + s.handled.length() + dead,
+      s.sent == onTheWay + waiting + s.handled.length() + gone,
       1.to(MAX_SENT).forall(message => message <= s.sent implies or {
         s.sender == AtTheLock(message),
         s.dead.contains(message),
+        s.unsent.contains(message),
         holds(s.handled, message),
         holds(s.real, message),
         holds(s.hand, message),
@@ -295,6 +344,16 @@ module unstarted_queue_takeover_impl {
     s.dead.forall(message => s.closed and message.in(1.to(MAX_SENT))),
   }
 
+  // Each failed send has one report, and no other message is left behind before a report has panicked.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148
+  pure def everyFailureIsReported(s: State): bool = and {
+    s.reports.in(0.to(howManyIn(s.unsent))),
+    s.turn != Ended implies s.reports == howManyIn(s.unsent),
+    s.unsent.forall(message => s.reports > 0 and message.in(1.to(MAX_SENT))),
+    s.turn == Waiting implies s.reports == 0,
+    s.turn == Reporting implies s.reports > 0,
+  }
+
   // fraktor-added: all that holds in every state beside the contract, so that a single step from any such state keeps
   // both. `composed` chooses only states that keep the contract.
   pure def inductive(s: State): bool = and {
@@ -304,6 +363,7 @@ module unstarted_queue_takeover_impl {
     everyMessageIsSomewhere(s),
     theTurnTellsWhatIsSettled(s),
     eachPlaceHasItsTime(s),
+    everyFailureIsReported(s),
   }
 
   // fraktor-added: the state of a choice. No action reads `look`, and `inductive` says nothing of it or of `factory`.
@@ -322,6 +382,8 @@ module unstarted_queue_takeover_impl {
     sent: c.sent,
     handled: c.order.slice(0, c.handled),
     dead: c.dead,
+    unsent: c.unsent,
+    reports: c.reports,
     look: { waiting: 0, asksTheStart: false },
     seen: {
       waits: if (c.closed) [] else c.order.slice(c.handled, c.late),
@@ -351,7 +413,7 @@ module unstarted_queue_takeover_impl {
       count.in(0.to(MAX_SENT)),
       {
         nondet onHost = Set(CanBlock, CannotBlock).oneOf()
-        nondet turn = Set(Waiting, Moving, Ended).oneOf()
+        nondet turn = Set(Waiting, Moving, Reporting, Ended).oneOf()
         nondet factory = Set(NotCalled, Built, Threw).oneOf()
         nondet settled = Set(false, true).oneOf()
         nondet closed = Set(false, true).oneOf()
@@ -367,6 +429,8 @@ module unstarted_queue_takeover_impl {
         nondet system = Int.oneOf()
         nondet sender = Set(Nobody).union(1.to(MAX_SENT).map(message => AtTheLock(message))).oneOf()
         nondet dead = 1.to(MAX_SENT).powerset().oneOf()
+        nondet unsent = 1.to(MAX_SENT).powerset().oneOf()
+        nondet reports = Int.oneOf()
         val s = composed({
           host: onHost,
           turn: turn,
@@ -383,6 +447,8 @@ module unstarted_queue_takeover_impl {
           system: system,
           sender: sender,
           dead: dead,
+          unsent: unsent,
+          reports: reports,
         })
         all {
           handled <= real and real <= hand and hand <= buffer and buffer <= late,
@@ -408,7 +474,7 @@ module unstarted_queue_takeover_impl {
     state.sender == Nobody,
     not(state.settled or state.closed),
     // `buffer` takes a message without a lock, so before the move nobody waits there on `CannotBlock`.
-    state.host == CanBlock or state.turn == Moving,
+    state.host == CanBlock or isMoving(state),
     state' = { ...state, sender: AtTheLock(state.sent + 1), sent: state.sent + 1 },
   }
 
@@ -417,7 +483,7 @@ module unstarted_queue_takeover_impl {
     | Nobody => all { false, state' = state }
     | AtTheLock(message) => {
         val after = puts({ ...state, sender: Nobody }, message)
-        all { state.host == CannotBlock or state.turn != Moving, state' = looked(after, found(after)) }
+        all { state.host == CannotBlock or not(isMoving(state)), state' = looked(after, found(after)) }
       }
   }
 
@@ -443,7 +509,37 @@ module unstarted_queue_takeover_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:242-249
   action moveOn: bool = {
     val after = movesOn(state)
-    all { state.turn == Moving, state' = looked(after, found(after)) }
+    all { isMoving(state), state' = looked(after, found(after)) }
+  }
+
+  // The same with a real queue that panics at the first message.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:172-179
+  action beginFailing: bool = {
+    val after = failsOne({ ...state, factory: Built })
+    all {
+      state.turn == Waiting,
+      not(state.closed),
+      kept(state).length() > 0,
+      state' = looked(after, found(after)),
+    }
+  }
+
+  // The same at a later message.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:172-179
+  action moveOnFailing: bool = {
+    val after = failsOne(state)
+    all {
+      isMoving(state),
+      not(state.closed),
+      kept(state).length() > 0,
+      state' = looked(after, found(after)),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:242-249
+  action reportThrows: bool = {
+    val after = breaksOff(state)
+    all { state.turn == Reporting, state' = looked(after, found(after)) }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-290
@@ -463,7 +559,20 @@ module unstarted_queue_takeover_impl {
   }
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { send, beginSend, endSend, sendSystem, begin, beginThrowing, moveOn, runOnce, close }
+  action step: bool = any {
+    send,
+    beginSend,
+    endSend,
+    sendSystem,
+    begin,
+    beginThrowing,
+    beginFailing,
+    moveOn,
+    moveOnFailing,
+    reportThrows,
+    runOnce,
+    close,
+  }
 
   // fraktor-added: negative control, a sender on its way keeps its message without reading `settled` again.
   action mutantEndSendKeepsBlindly: bool = match state.sender {
@@ -471,7 +580,7 @@ module unstarted_queue_takeover_impl {
     | AtTheLock(message) => {
         val after = keeps({ ...state, sender: Nobody }, message)
         all {
-          state.host == CannotBlock or state.turn != Moving,
+          state.host == CannotBlock or not(isMoving(state)),
           not(state.closed),
           state' = looked(after, found(after)),
         }
@@ -481,7 +590,7 @@ module unstarted_queue_takeover_impl {
   // fraktor-added: negative control, a send during the move goes past what is still kept.
   action mutantSendOvertakes: bool = {
     val sent = { ...state, sent: state.sent + 1 }
-    val after = if (state.turn == Moving and not(state.closed)) queues(sent, sent.sent) else puts(sent, sent.sent)
+    val after = if (isMoving(state) and not(state.closed)) queues(sent, sent.sent) else puts(sent, sent.sent)
     all { state.sent < MAX_SENT, state' = looked(after, found(after)) }
   }
 
@@ -497,6 +606,27 @@ module unstarted_queue_takeover_impl {
     all { state.turn == Moving, state' = looked(after, { ...found(after), asksTheStart: true }) }
   }
 
+  // fraktor-added: negative control, a `put` that panics ends the start without a report, as before #4012.
+  action mutantMoveOnFailingEndsTheStart: bool = {
+    val out = failsOne(state)
+    val dead = out.dead.union(members(out.hand)).union(members(out.buffer)).union(members(out.late))
+    val refused = { ...out, hand: [], buffer: [], late: [], dead: dead, reports: state.reports }
+    val after = takesOver({ ...refused, seen: contract::refuses(contract::givesUp(out.seen, out.real.length())) })
+    all {
+      isMoving(state),
+      not(state.closed),
+      kept(state).length() > 0,
+      state' = looked(after, found(after)),
+    }
+  }
+
+  // fraktor-added: negative control, the guardian moves every message before it reports a failed one, as before #4012.
+  action mutantReportThrowsBehindTheMove: bool = {
+    val moved = { ...state, hand: [], buffer: [], late: [], real: state.real.concat(kept(state)) }
+    val after = takesOver({ ...moved, seen: contract::givesUp(state.seen, state.real.length()) })
+    all { state.turn == Reporting, not(state.closed), state' = looked(after, found(after)) }
+  }
+
   // fraktor-added: the walks of `mutantEndSendKeepsBlindly`.
   action mutantStepKeepsBlindly: bool = any { beginSend, mutantEndSendKeepsBlindly, begin, moveOn }
 
@@ -508,6 +638,12 @@ module unstarted_queue_takeover_impl {
 
   // fraktor-added: the walks of `mutantMoveOnLooksAtTheStart`.
   action mutantStepLooksAtTheStart: bool = any { send, begin, mutantMoveOnLooksAtTheStart }
+
+  // fraktor-added: the walks of `mutantMoveOnFailingEndsTheStart`.
+  action mutantStepFailureEndsTheStart: bool = any { send, begin, mutantMoveOnFailingEndsTheStart }
+
+  // fraktor-added: the walks of `mutantReportThrowsBehindTheMove`.
+  action mutantStepReportsBehindTheMove: bool = any { send, beginFailing, mutantReportThrowsBehindTheMove }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:210-213
   val invariant: bool = and { contract::contractHolds(state.seen), inductive(state) }
@@ -543,6 +679,28 @@ module unstarted_queue_takeover_impl {
     .then(begin).then(beginSend).then(close).expect(state.dead == Set(1) and state.hand == [2] and invariant)
     .then(moveOn).then(endSend).expect(state.dead == Set(1, 2, 3) and not(state.settled) and invariant)
 
+  // The message behind the one that fails goes on the real queue, and so does one that the log handler sends.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:242-246
+  run aFailedSendCostsOneMessageTest = (state' = unstarted(CanBlock, 2))
+    .then(beginFailing).then(send)
+    .expect(state.unsent == Set(1) and state.reports == 1 and state.buffer == [2, 3] and invariant)
+    .then(moveOn).then(moveOn).then(moveOn)
+    .expect(state.settled and state.real == [2, 3] and state.reports == 1 and invariant)
+    .then(runOnce).then(runOnce).expect(state.handled == [2, 3] and invariant)
+
+  // What is behind a report that panics is neither sent nor a dead letter, and the actor starts all the same.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:242-249
+  run aReportThatPanicsLeavesTheRestTest = (state' = unstarted(CanBlock, 2))
+    .then(begin).then(send).then(beginSend).then(moveOnFailing).then(reportThrows)
+    .expect(state.settled and state.real == [1] and state.unsent == Set(2, 3) and state.reports == 1 and invariant)
+    .then(endSend).then(runOnce).then(runOnce)
+    .expect(state.handled == [1, 4] and state.dead == Set() and invariant)
+
+  // fraktor-added: the same on a host that cannot block, for a mailbox that closes during the report.
+  run aCloseDuringAReportTest = (state' = unstarted(CannotBlock, 2))
+    .then(beginFailing).then(send).then(close).expect(state.dead == Set(3) and state.hand == [2] and invariant)
+    .then(reportThrows).expect(state.unsent == Set(1, 2) and not(state.settled) and invariant)
+
   // fraktor-added: the negative control leaves the message where nobody looks.
   run mutantEndSendKeepsBlindlyTest = (state' = unstarted(CanBlock, 1))
     .then(beginSend).then(begin).then(moveOn).expect(invariant)
@@ -560,4 +718,14 @@ module unstarted_queue_takeover_impl {
   // fraktor-added: the negative control pays for two locks in every look.
   run mutantMoveOnLooksAtTheStartTest = (state' = unstarted(CanBlock, 1))
     .then(begin).then(mutantMoveOnLooksAtTheStart).expect(state.seen.asked and not(invariant))
+
+  // fraktor-added: the negative control takes what is behind the failed send to dead letters.
+  run mutantMoveOnFailingEndsTheStartTest = (state' = unstarted(CanBlock, 2))
+    .then(begin).then(send).then(mutantMoveOnFailingEndsTheStart)
+    .expect(state.dead == Set(3) and state.reports == 0 and state.seen.dropped and not(invariant))
+
+  // fraktor-added: the negative control sends what is behind a report that panics.
+  run mutantReportThrowsBehindTheMoveTest = (state' = unstarted(CanBlock, 2))
+    .then(beginFailing).then(mutantReportThrowsBehindTheMove)
+    .expect(state.real == [2] and state.seen.missed and not(invariant))
 }

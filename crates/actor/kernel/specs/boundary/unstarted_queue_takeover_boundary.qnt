@@ -6,7 +6,9 @@
 // puts the real queue in the place of the one that kept the first messages: no
 // message is lost or overtaken, and once the real queue has taken over, a look for
 // messages finds all of them there and asks nobody else (#2945,
-// `crates/actor/kernel/specs/impl/unstarted_queue_takeover_impl.qnt`).
+// `crates/actor/kernel/specs/impl/unstarted_queue_takeover_impl.qnt`). A message that
+// the real queue panics at costs only itself. When its report panics as well, those
+// behind it are given up (#4012).
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-135, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-317
@@ -47,6 +49,15 @@ module unstarted_queue_takeover_rules {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:106
   pure def refuses(c: Contract): Contract = { ...c, dropped: c.dropped or not(c.closed) }
+
+  // The message with `ahead` others before it fails, and is reported.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148
+  pure def fails(c: Contract, ahead: int): Contract =
+    { ...c, waits: c.waits.slice(0, ahead).concat(c.waits.slice(ahead + 1, c.waits.length())) }
+
+  // The report of a failed send panics, and only the `ahead` messages sent before it still wait.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:242-249
+  pure def givesUp(c: Contract, ahead: int): Contract = { ...c, waits: c.waits.slice(0, ahead) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-303
   pure def acceptsSystem(c: Contract): Contract = { ...c, system: c.system + 1 }
