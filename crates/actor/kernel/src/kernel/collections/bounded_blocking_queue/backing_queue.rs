@@ -21,6 +21,10 @@ use core::mem;
 
 use crate::kernel::drop_one_by_one::DropOneByOne;
 
+#[cfg(test)]
+#[path = "backing_queue_test.rs"]
+mod tests;
+
 /// The queue that a [`BoundedBlockingQueue`](super::BoundedBlockingQueue)
 /// wraps, holding its elements as [`Tagged`](super::Tagged) ones, the `java.util.Queue` that Pekko's `BoundedBlockingQueue` takes as
 /// its `backing`. Only the queue that owns it calls it, one call at a time.
@@ -130,6 +134,9 @@ impl<E> BackingQueue<E> for VecDeque<E> {
   fn retain_where(&mut self, keep: &mut dyn FnMut(&E) -> bool) -> bool {
     // `keep` may panic, so it sees every element before the first one leaves.
     let verdicts: Vec<bool> = self.iter().map(keep).collect();
+    if verdicts.iter().all(|&is_kept| is_kept) {
+      return false;
+    }
     let mut removed = DropOneByOne(Vec::new());
     for (element, is_kept) in mem::take(self).into_iter().zip(verdicts) {
       if is_kept {
@@ -138,7 +145,7 @@ impl<E> BackingQueue<E> for VecDeque<E> {
         removed.push(element);
       }
     }
-    !removed.is_empty()
+    true
   }
 
   fn to_vec(&self) -> Vec<E>
