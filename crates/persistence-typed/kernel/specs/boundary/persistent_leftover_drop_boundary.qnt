@@ -6,7 +6,7 @@
 // internal stash, the events and the callback of an open write, the states before and after that write
 // (#3933), and the unstashes that its aggregate has asked for (#3906). They go at the end of an
 // incarnation. An old state goes as soon as a write or a recovery replaces it, and a state for which
-// there is no write goes at once (#3997).
+// there is no write goes at once (#3997). A recovery drops each event that it replays (#4016).
 //
 // Pekko leaves such values to the garbage collector, and clears the stash at `PostStop` only to be
 // friendly to it. Rust drops them on the thread that ends the incarnation, and a `Drop` of the user
@@ -24,8 +24,12 @@
 // reference to the state, and then runs the side effects and the waiting commands, or saves a snapshot. A
 // reader of the state gets its answer, also when it is the last owner of the old one.
 //
+// A recovery gets one or more events from the event adapter for each event of the journal, and hands them to
+// the event handler one after the other. Pekko forgets an event as soon as the handler returns. So the drop of
+// a replayed event fails no recovery, and when the handler fails, that is the failure that everybody hears of.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/EventSourcedBehaviorImpl.scala:145-146, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/EventSourcedBehaviorImpl.scala:237-242, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:731-740, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:810-839, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:976-980, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingSnapshot.scala:163-197, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:321-332, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:155-205, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/DurableStateBehaviorImpl.scala:105-106, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/DurableStateBehaviorImpl.scala:165-171, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:256-274, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:336-353, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:77-105, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:142-163, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:202-215, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:548, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:900-905, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/BehaviorSetup.scala:83-88, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:264-266, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:288-296, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/BehaviorSetup.scala:60-64
+// impl: persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/EventSourcedBehaviorImpl.scala:145-146, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/EventSourcedBehaviorImpl.scala:237-242, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:731-740, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:810-839, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:976-980, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingSnapshot.scala:163-197, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:138-199, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:266-291, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:321-332, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:155-205, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/DurableStateBehaviorImpl.scala:105-106, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/DurableStateBehaviorImpl.scala:165-171, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:256-274, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:336-353, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:77-105, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:142-163, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:202-215, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:548, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:900-905, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/BehaviorSetup.scala:83-88, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:264-266, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:288-296, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/BehaviorSetup.scala:60-64
 // spec: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorStashSpec.scala:432-478
 // Differences: a value may fail as it is dropped, which the garbage collector never does. The unstash of
 // Pekko's user stash has no function of the user. The effector takes one from the typed `StashBuffer`.
@@ -35,8 +39,11 @@ module persistent_leftover_drop_rules {
 
   // fraktor-added: what the actor shows outside, and what the history of the walk asks of it. `sent` counts the
   // commands that own a value, and `failures` the failures that ended an incarnation. `leftAlone` is how
-  // many commands waited when the last backoff began. With `isStored` a state was in the store before the
-  // actor started, and `hasLoaded` tells that the actor got it. `isConfirmed` tells that the store has
+  // many commands waited when the last backoff began. With `isStored` something was in the store before the
+  // actor started, and `hasLoaded` tells that the actor got it. That is a state, or an event from which the
+  // event adapter makes `storedEvents` events. With `refusesEvents` the event handler fails for the first of
+  // them. `replayedEvents` counts the events that the adapter has made, and `handlerErrors` the errors that
+  // name the failure of the event handler. `isConfirmed` tells that the store has
   // confirmed the write, and `isSettled` that nothing is left of it, neither a write nor a snapshot.
   // `unwrittenTallies` counts the states for which there was no write, or no actor at all when it has
   // `failedToStart`. `asked` counts the unstashes that the aggregate has asked for, and `pending` those that
@@ -44,6 +51,8 @@ module persistent_leftover_drop_rules {
   type Contract = {
     kind: Kind,
     isStored: bool,
+    storedEvents: int,
+    refusesEvents: bool,
     hasLoaded: bool,
     failedToStart: bool,
     isWriting: bool,
@@ -70,6 +79,9 @@ module persistent_leftover_drop_rules {
     asked: int,
     pending: int,
     droppedUnstashes: int,
+    replayedEvents: int,
+    droppedEvents: int,
+    handlerErrors: int,
     preRestarts: int,
     postStops: int,
     parentTold: int,
@@ -113,9 +125,10 @@ module persistent_leftover_drop_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:155-205
   // fraktor-added: a write that ends without its confirmation takes both states along. A confirmed write, or a
   // stored state, takes the one that it replaces, and the end of the actor takes the other. A state without a
-  // write goes at once.
+  // write goes at once. Replayed events replace no state that owns a value, and the end takes the one they made.
   pure def bothStatesGo(c: Contract): bool =
-    c.droppedTallies - c.unwrittenTallies == (if (c.isStored) (if (c.hasLoaded) 1 else 0) + (if (c.hasEnded) 1 else 0)
+    c.droppedTallies - c.unwrittenTallies == (if (c.storedEvents > 0) (if (c.hasLoaded and c.hasEnded) 1 else 0)
+      else if (c.isStored) (if (c.hasLoaded) 1 else 0) + (if (c.hasEnded) 1 else 0)
       else if (c.isConfirmed) (if (c.hasEnded) STATES_OF_WRITE else 1)
       else if (c.hasWritten and not(c.isWriting)) STATES_OF_WRITE
       else 0)
@@ -148,6 +161,15 @@ module persistent_leftover_drop_rules {
     c.pending > 0 implies isOpen(c),
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:138-199
+  // fraktor-added: every event that the adapter has made goes once, whether the handler took it or not.
+  pure def everyReplayedEventGoesOnce(c: Contract): bool = c.droppedEvents == c.replayedEvents
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:190-193
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:266-291
+  // fraktor-added: a recovery that fails tells of the event handler, and of nothing else.
+  pure def replayFailsByItsHandler(c: Contract): bool = c.handlerErrors == (if (c.refusesEvents) c.failures else 0)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/EventSourcedBehaviorImpl.scala:145-146
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorStashSpec.scala:462-478
   pure def backoffKeepsCommands(c: Contract): bool = c.isBackingOff implies c.waiting == c.leftAlone
@@ -174,7 +196,7 @@ module persistent_leftover_drop_rules {
   // fraktor-added: the end of one actor never ends the process.
   pure def systemGoesOn(c: Contract): bool = c.othersRun
 
-  // fraktor-added: all fourteen rules together.
+  // fraktor-added: all sixteen rules together.
   pure def contractHolds(c: Contract): bool = and {
     everyCommandGoesOnce(c),
     everyWriteGoesWhole(c),
@@ -184,6 +206,8 @@ module persistent_leftover_drop_rules {
     waitingCommandsFollow(c),
     everyReadIsAnswered(c),
     everyUnstashGoesOnce(c),
+    everyReplayedEventGoesOnce(c),
+    replayFailsByItsHandler(c),
     backoffKeepsCommands(c),
     everyFailureIsSeen(c),
     postStopRunsOnce(c),
@@ -202,6 +226,9 @@ module persistent_leftover_drop_boundary {
   // fraktor-added: bound of the failures in one walk.
   pure val MAX_FAILURES: int = 2
 
+  // fraktor-added: bound of the events that the adapter makes from a stored one. The second panic ends the process.
+  pure val MAX_EVENTS: int = 2
+
   // fraktor-added: bound of the unstashes in one walk.
   pure val MAX_ASKED: int = 4
 
@@ -210,7 +237,8 @@ module persistent_leftover_drop_boundary {
   type Phase = Unstarted | Recovering | Writing | Saving | Running | BackingOff | Ended
 
   // fraktor-added: the input that a replay gives to the actor, to its parent or to its store.
-  type Action = Init | Start({ kind: Kind, keepsCommands: bool, isStored: bool }) | Keep | FailNext | Load
+  type Action = Init | Start({ kind: Kind, keepsCommands: bool, isStored: bool })
+    | StartWithEvents({ events: int, isRefused: bool }) | Keep | FailNext | Load | Replay
     | FailStart({ kind: Kind }) | BeginWrite({ takesSnapshot: bool, usesUnstashes: bool, deletes: bool })
     | RefuseWrite | WriteAgain | Ask({ isHandled: bool }) | ConfirmWrite({ isRead: bool }) | SaveSnapshot | Quit({ clearsStash: bool }) | Answer
     | FailStore | Stop | Rest
@@ -222,6 +250,8 @@ module persistent_leftover_drop_boundary {
     kind: Kind,
     keepsCommands: bool,
     isStored: bool,
+    storedEvents: int,
+    refusesEvents: bool,
     phase: Phase,
     failsNext: bool,
     failedToStart: bool,
@@ -248,6 +278,9 @@ module persistent_leftover_drop_boundary {
     asked: int,
     pending: int,
     droppedUnstashes: int,
+    replayedEvents: int,
+    droppedEvents: int,
+    handlerErrors: int,
     preRestarts: int,
     postStops: int,
     parentTold: int,
@@ -268,6 +301,8 @@ module persistent_leftover_drop_boundary {
     kind: EventSourced,
     keepsCommands: false,
     isStored: false,
+    storedEvents: 0,
+    refusesEvents: false,
     phase: Unstarted,
     failsNext: false,
     failedToStart: false,
@@ -294,6 +329,9 @@ module persistent_leftover_drop_boundary {
     asked: 0,
     pending: 0,
     droppedUnstashes: 0,
+    replayedEvents: 0,
+    droppedEvents: 0,
+    handlerErrors: 0,
     preRestarts: 0,
     postStops: 0,
     parentTold: 0,
@@ -307,6 +345,8 @@ module persistent_leftover_drop_boundary {
   pure def view(s: State): Contract = {
     kind: s.kind,
     isStored: s.isStored,
+    storedEvents: s.storedEvents,
+    refusesEvents: s.refusesEvents,
     hasLoaded: s.hasLoaded,
     failedToStart: s.failedToStart,
     isWriting: s.phase == Writing,
@@ -333,6 +373,9 @@ module persistent_leftover_drop_boundary {
     asked: s.asked,
     pending: s.pending,
     droppedUnstashes: s.droppedUnstashes,
+    replayedEvents: s.replayedEvents,
+    droppedEvents: s.droppedEvents,
+    handlerErrors: s.handlerErrors,
     preRestarts: s.preRestarts,
     postStops: s.postStops,
     parentTold: s.parentTold,
@@ -344,12 +387,12 @@ module persistent_leftover_drop_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:731-740
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:900-905
   // fraktor-added: the states that own a value. An open write has the one before it and the one after it. A
-  // stored aggregate starts with one, too.
+  // stored state takes the place of one, too, and a stored event does not.
   pure def statesOf(s: State): int = match s.phase {
     | Writing => STATES_OF_WRITE
     | Saving => 1
     | Running => 1
-    | Recovering => if (s.isStored) 1 else 0
+    | Recovering => if (s.isStored and s.storedEvents == 0) 1 else 0
     | _ => 0
   }
 
@@ -369,6 +412,11 @@ module persistent_leftover_drop_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingSnapshot.scala:163-197
   // fraktor-added: the new state takes the place of the old one, whose drop panics.
   pure def stateReplaced(s: State): State = { ...s, asksStore: false, droppedTallies: s.droppedTallies + 1 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:138-199
+  // fraktor-added: the adapter makes its events, and each of them goes, which panics.
+  pure def eventsReplayed(s: State): State =
+    { ...s, replayedEvents: s.replayedEvents + s.storedEvents, droppedEvents: s.droppedEvents + s.storedEvents }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:142-163
   // fraktor-added: an incarnation that ends drops the unstashes that it still holds. A write
@@ -467,6 +515,28 @@ module persistent_leftover_drop_boundary {
     start(kind, keepsCommands, isStored)
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:138-199
+  // fraktor-added: an event-sourced actor starts, and an event is in its journal. The adapter makes `events` events
+  // of it. With `isRefused` the event handler fails for the first one.
+  action startWithEvents(events: int, isRefused: bool): bool = all {
+    state.phase == Unstarted,
+    take(StartWithEvents({ events: events, isRefused: isRefused }), {
+      ...state,
+      isStored: true,
+      storedEvents: events,
+      refusesEvents: isRefused,
+      phase: Recovering,
+      asksStore: true,
+    }),
+  }
+
+  // fraktor-added: one event or more, and an event handler that takes them or fails.
+  action startWithAnyEvents: bool = {
+    nondet events = 1.to(MAX_EVENTS).oneOf()
+    nondet isRefused = Bool.oneOf()
+    startWithEvents(events, isRefused)
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/BehaviorSetup.scala:83-88
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/BehaviorSetup.scala:60-64
   // fraktor-added: the store of the aggregate does not exist. The initial state goes, and the actor ends with the
@@ -509,7 +579,21 @@ module persistent_leftover_drop_boundary {
   action load: bool = all {
     state.phase == Recovering,
     state.isStored,
+    state.storedEvents == 0,
     take(Load, drained({ ...stateReplaced(state), hasLoaded: true })),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:138-199
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:266-291
+  // fraktor-added: the journal gives its event, and every event that the adapter makes of it panics as it goes. The
+  // recovery ends, and the actor handles its commands. When the event handler fails, the actor restarts for that
+  // reason, and asks the journal again.
+  action replay: bool = all {
+    state.phase == Recovering,
+    state.storedEvents > 0,
+    state.failures < MAX_FAILURES,
+    val gone = eventsReplayed(state)
+    take(Replay, if (state.refusesEvents) { ...restarted(gone), handlerErrors: state.handlerErrors + 1 } else drained({ ...gone, asksStore: false, hasLoaded: true })),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:731-740
@@ -669,10 +753,12 @@ module persistent_leftover_drop_boundary {
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
     startAny,
+    startWithAnyEvents,
     failAnyStart,
     keep,
     failNext,
     load,
+    replay,
     beginAnyWrite,
     refuseWrite,
     writeAgain,
@@ -709,6 +795,12 @@ module persistent_leftover_drop_boundary {
 
   // fraktor-added: `everyUnstashGoesOnce` of the contract in the current state.
   val everyUnstashGoesOnceNow: bool = everyUnstashGoesOnce(view(state))
+
+  // fraktor-added: `everyReplayedEventGoesOnce` of the contract in the current state.
+  val everyReplayedEventGoesOnceNow: bool = everyReplayedEventGoesOnce(view(state))
+
+  // fraktor-added: `replayFailsByItsHandler` of the contract in the current state.
+  val replayFailsByItsHandlerNow: bool = replayFailsByItsHandler(view(state))
 
   // fraktor-added: `backoffKeepsCommands` of the contract in the current state.
   val backoffKeepsCommandsNow: bool = backoffKeepsCommands(view(state))
@@ -1153,4 +1245,51 @@ module persistent_leftover_drop_boundary {
   run stateFailsToStartTest = init
     .then(failStart(StateSourced))
     .expect(state.droppedTallies == 1 and state.errors == 0 and state.parentTold == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:138-199
+  // fraktor-added: the replayed event goes, the recovery ends, and the waiting commands follow.
+  run eventReplaysOneEventTest = init
+    .then(startWithEvents(1, false))
+    .then(keep)
+    .then(keep)
+    .then(replay)
+    .expect(state.droppedEvents == 1 and state.handled == 2 and state.preRestarts == 0 and invariant)
+    .then(stop)
+    .expect(state.droppedTallies == 1 and state.postStops == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:186-188
+  // fraktor-added: the adapter makes two events of the stored one. Each goes after its turn.
+  run eventReplaysTwoEventsTest = init
+    .then(startWithEvents(2, false))
+    .then(keep)
+    .then(keep)
+    .then(replay)
+    .expect(state.droppedEvents == 2 and state.handled == 2 and state.preRestarts == 0 and invariant)
+    .then(stop)
+    .expect(state.droppedTallies == 1 and state.postStops == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:190-193
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:266-291
+  // fraktor-added: the event handler fails, and the event goes as the actor fails with that cause.
+  run eventRefusesReplayedEventTest = init
+    .then(startWithEvents(1, true))
+    .then(keep)
+    .then(keep)
+    .then(replay)
+    .expect(state.droppedEvents == 1 and state.handlerErrors == 1 and state.preRestarts == 1 and invariant)
+    .then(stop)
+    .expect(state.droppedCommands == 2 and state.handled == 0 and state.postStops == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:190-193
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:266-291
+  // fraktor-added: the event handler fails for the first of two events at each recovery. The second event goes
+  // without its turn.
+  run eventRefusesTwoReplayedEventsTest = init
+    .then(startWithEvents(2, true))
+    .then(keep)
+    .then(replay)
+    .then(replay)
+    .expect(state.droppedEvents == 4 and state.handlerErrors == 2 and state.preRestarts == 2 and invariant)
+    .then(stop)
+    .expect(state.handled == 0 and state.parentTold == 1 and state.postStops == 1 and invariant)
 }

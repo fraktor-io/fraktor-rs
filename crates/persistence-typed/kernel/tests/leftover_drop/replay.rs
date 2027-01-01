@@ -16,7 +16,7 @@
 
 //! Replays `specs/boundary/persistent_leftover_drop_boundary.qnt` against real persistent actors whose
 //! values all panic as they are dropped (#3933, #3906), or whose states do when a write or a recovery
-//! replaces or refuses them (#3997).
+//! replaces or refuses them (#3997), or whose replayed events do (#4016).
 
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as ReplayResult, State, Step};
@@ -28,7 +28,7 @@ use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_cached, repla
 const SPEC: &str = "specs/boundary/persistent_leftover_drop_boundary.qnt";
 
 /// The runs, each with its number of states.
-const RUNS: [(&str, usize); 40] = [
+const RUNS: [(&str, usize); 44] = [
   ("eventRestartsAndStopsTest", 8),
   ("eventHandlerFailsTest", 8),
   ("eventStopsInWriteTest", 6),
@@ -69,6 +69,10 @@ const RUNS: [(&str, usize); 40] = [
   ("eventFailsToStartTest", 2),
   ("stateFailsToStartTest", 2),
   ("stateGoesOnAfterDeleteTest", 7),
+  ("eventReplaysOneEventTest", 6),
+  ("eventReplaysTwoEventsTest", 6),
+  ("eventRefusesReplayedEventTest", 6),
+  ("eventRefusesTwoReplayedEventsTest", 6),
 ];
 
 /// What the store, the drops, the signals and the watchers have shown so far. The fields have the
@@ -84,6 +88,8 @@ struct Seen {
   dropped_writes: usize,
   dropped_tallies: usize,
   dropped_unstashes: usize,
+  dropped_events: usize,
+  handler_errors: usize,
   pre_restarts: usize,
   post_stops: usize,
   parent_told: usize,
@@ -103,6 +109,8 @@ impl Seen {
     dropped_writes: 0,
     dropped_tallies: 0,
     dropped_unstashes: 0,
+    dropped_events: 0,
+    handler_errors: 0,
     pre_restarts: 0,
     post_stops: 0,
     parent_told: 0,
@@ -122,6 +130,8 @@ impl Seen {
       dropped_writes: stage.notes.dropped(Owner::Write),
       dropped_tallies: stage.notes.dropped(Owner::State),
       dropped_unstashes: stage.notes.dropped(Owner::Unstash),
+      dropped_events: stage.notes.dropped(Owner::Replayed),
+      handler_errors: stage.handler_errors(),
       pre_restarts: stage.pre_restarts(),
       post_stops: stage.post_stops(),
       parent_told: stage.parent_told(),
@@ -168,6 +178,9 @@ impl ItfReplayDriver for Aggregate {
           Stage::new(kind, pick(step, "keepsCommands"))
         });
       },
+      | "StartWithEvents" => {
+        self.0 = Some(Stage::with_stored_events(pick(step, "events"), pick(step, "isRefused")));
+      },
       | "FailStart" => self.0 = Some(Stage::without_store(pick::<Kind>(step, "kind"))),
       | "Keep" => self.stage().keep_command(),
       | "FailNext" => self.stage().crash_later(),
@@ -181,6 +194,7 @@ impl ItfReplayDriver for Aggregate {
       | "Ask" => self.stage().ask_for_unstashes(pick(step, "isHandled")),
       | "Quit" => self.armed().quit(pick(step, "clearsStash")),
       | "Load" => self.stage().load(),
+      | "Replay" => self.stage().replay(),
       | "ConfirmWrite" if pick(step, "isRead") => self.stage().confirm_write_during_a_read(),
       | "ConfirmWrite" => self.stage().confirm_write(),
       | "SaveSnapshot" => self.stage().save_snapshot(),
@@ -217,12 +231,12 @@ impl State<Aggregate> for Seen {
   }
 }
 
-const MUTANTS: [Mutant<'static>; 32] = [
+const MUTANTS: [Mutant<'static>; 37] = [
   Mutant {
     name: "BugSecondPanicAbortsRestart",
     run: "eventRestartsAndStopsTest",
     edits: &[("{ ...cleared, phase: Recovering,", "{ ...cleared, othersRun: s.waiting < 2, phase: Recovering,")],
-    violates: ("systemGoesOnNow", "answer"),
+    violates: ("systemGoesOnNow", "replay"),
     diverges: "eventRestartsAndStopsTest step 4 FailStore.othersRun: expected false, got true",
   },
   Mutant {
@@ -253,7 +267,7 @@ const MUTANTS: [Mutant<'static>; 32] = [
       "{ ...cleared, phase: Recovering,",
       "{ ...cleared, watcherTold: if (s.waiting > 0) 1 else 0, phase: Recovering,",
     )],
-    violates: ("endIsToldNow", "failStore"),
+    violates: ("endIsToldNow", "replay"),
     diverges: "stateHandlerFailsTest step 5 Answer.watcherTold: expected 1, got 0",
   },
   Mutant {
@@ -288,7 +302,7 @@ const MUTANTS: [Mutant<'static>; 32] = [
     name: "BugPanicHidesFailure",
     run: "stateRestartsInWriteTest",
     edits: &[("preRestarts: s.preRestarts + 1 }", "preRestarts: s.preRestarts + (if (s.waiting > 0) 0 else 1) }")],
-    violates: ("everyFailureIsSeenNow", "failStore"),
+    violates: ("everyFailureIsSeenNow", "replay"),
     diverges: "stateRestartsInWriteTest step 5 FailStore.preRestarts: expected 0, got 1",
   },
   Mutant {
@@ -323,7 +337,7 @@ const MUTANTS: [Mutant<'static>; 32] = [
     name: "BugPanicSkipsWaitingCommands",
     run: "eventGoesOnAfterWriteTest",
     edits: &[("handled: s.handled + s.waiting,", "handled: s.handled,")],
-    violates: ("waitingCommandsFollowNow", "load"),
+    violates: ("waitingCommandsFollowNow", "replay"),
     diverges: "eventGoesOnAfterWriteTest step 5 ConfirmWrite.handled: expected 0, got 2",
   },
   Mutant {
@@ -360,7 +374,7 @@ const MUTANTS: [Mutant<'static>; 32] = [
       "droppedUnstashes: s.droppedUnstashes + s.pending",
       "droppedUnstashes: s.droppedUnstashes + (if (s.pending > 0) 1 else 0)",
     )],
-    violates: ("everyUnstashGoesOnceNow", "stop"),
+    violates: ("everyUnstashGoesOnceNow", "failStore"),
     diverges: "eventRestartsWithUnstashesTest step 5 FailStore.droppedUnstashes: expected 3, got 4",
   },
   Mutant {
@@ -380,7 +394,7 @@ const MUTANTS: [Mutant<'static>; 32] = [
       "droppedUnstashes: s.droppedUnstashes + s.pending",
       "droppedUnstashes: s.droppedUnstashes + s.pending, errors: s.pending",
     )],
-    violates: ("noPanicIsAnErrorNow", "stop"),
+    violates: ("noPanicIsAnErrorNow", "failStore"),
     diverges: "eventStopsWithUnstashesTest step 5 Stop.errors: expected 2, got 0",
   },
   Mutant {
@@ -480,6 +494,50 @@ const MUTANTS: [Mutant<'static>; 32] = [
     edits: &[("failedToStart: true,", "failedToStart: true, errors: if (kind == StateSourced) 1 else 0,")],
     violates: ("noPanicIsAnErrorNow", "failAnyStart"),
     diverges: "stateFailsToStartTest step 1 FailStart.errors: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugPanicFailsReplay",
+    run: "eventReplaysOneEventTest",
+    edits: &[(
+      "{ ...gone, asksStore: false, hasLoaded: true }",
+      "{ ...gone, asksStore: false, hasLoaded: true, preRestarts: state.preRestarts + 1 }",
+    )],
+    violates: ("everyFailureIsSeenNow", "replay"),
+    diverges: "eventReplaysOneEventTest step 4 Replay.preRestarts: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugSecondEventAbortsReplay",
+    run: "eventReplaysTwoEventsTest",
+    edits: &[(
+      "{ ...gone, asksStore: false, hasLoaded: true }",
+      "{ ...gone, asksStore: false, hasLoaded: true, othersRun: state.storedEvents < 2 }",
+    )],
+    violates: ("systemGoesOnNow", "replay"),
+    diverges: "eventReplaysTwoEventsTest step 4 Replay.othersRun: expected false, got true",
+  },
+  Mutant {
+    name: "BugPanicLeavesReplayedEvents",
+    run: "eventRefusesTwoReplayedEventsTest",
+    edits: &[("droppedEvents: s.droppedEvents + s.storedEvents", "droppedEvents: s.droppedEvents + 1")],
+    violates: ("everyReplayedEventGoesOnceNow", "replay"),
+    diverges: "eventRefusesTwoReplayedEventsTest step 3 Replay.droppedEvents: expected 1, got 2",
+  },
+  Mutant {
+    name: "BugPanicHidesEventHandler",
+    run: "eventRefusesReplayedEventTest",
+    edits: &[("handlerErrors: state.handlerErrors + 1", "handlerErrors: state.handlerErrors")],
+    violates: ("replayFailsByItsHandlerNow", "replay"),
+    diverges: "eventRefusesReplayedEventTest step 4 Replay.handlerErrors: expected 0, got 1",
+  },
+  Mutant {
+    name: "BugSecondEventAbortsRestart",
+    run: "eventRefusesTwoReplayedEventsTest",
+    edits: &[(
+      "handlerErrors: state.handlerErrors + 1",
+      "handlerErrors: state.handlerErrors + 1, othersRun: state.storedEvents < 2",
+    )],
+    violates: ("systemGoesOnNow", "replay"),
+    diverges: "eventRefusesTwoReplayedEventsTest step 3 Replay.othersRun: expected false, got true",
   },
 ];
 
