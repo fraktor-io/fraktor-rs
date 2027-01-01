@@ -158,6 +158,13 @@ fn support_usage_with_graphs() {
   stream.expect_cancel(WRAPPED, None);
 }
 
+/// `CoupledTerminationFlowSpec.scala:81-100`.
+///
+/// The original runs each row in a materializer. There the callback of `Source.maybe`'s future (`:255`) tells the
+/// cancellation of the wrapped source to a probe. Here no future takes part: one call of `GraphInterpreter::execute`
+/// runs the row to its end on the test thread, and the handlers of the probe stages record each signal. So nothing
+/// waits for a waker, and `MaybePromise` has none. `maybe_source_spec.rs` covers that a cancelled `Source::maybe`
+/// ends its promise with `None`.
 #[test]
 fn test_interpreter_effects_table() {
   const BOOM: &str = "Boom";
