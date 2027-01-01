@@ -33,7 +33,7 @@ use std::vec::Vec;
 use fraktor_actor_domain::event::EventFilterSource;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::logging::{
-  std_out::StdOutLogger, Debug, Error, EventSink, Info, LogEvent, Warning,
+  downcast_log_event, std_out::StdOutLogger, EventSink, LogEvent, Warning,
 };
 use fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind;
 use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, UnhandledMessage};
@@ -109,16 +109,7 @@ impl EventSinkRegistry {
       self.lock().filter(&warning, source);
       return;
     }
-    let event: Option<&dyn LogEvent> = if let Some(event) = message.downcast_ref::<Error>() {
-      Some(event)
-    } else if let Some(event) = message.downcast_ref::<Warning>() {
-      Some(event)
-    } else if let Some(event) = message.downcast_ref::<Info>() {
-      Some(event)
-    } else {
-      message.downcast_ref::<Debug>().map(|event| event as &dyn LogEvent)
-    };
-    if let Some(event) = event {
+    if let Some(event) = downcast_log_event(message) {
       self.lock().filter(event, source);
     }
   }

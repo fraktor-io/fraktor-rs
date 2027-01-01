@@ -19,7 +19,7 @@
 use crate::kernel::{
   actor::{
     dispatch_settings::{MailboxRequirement, MailboxSemantics},
-    logging::{std_out::StdOutLogger, Debug, Error, Info, InitializeLogger, LogEvent, LoggerInitialized, Warning},
+    logging::{downcast_log_event, std_out::StdOutLogger, InitializeLogger, LoggerInitialized},
     supervision::ActorError,
     Actor, ActorContext, Props,
   },
@@ -33,7 +33,7 @@ use crate::kernel::{
 /// (`event/Logging.scala:1155-1160`): it requires the logger mailbox
 /// (`RequiresMessageQueue[LoggerMessageQueueSemantics]`), answers
 /// [`InitializeLogger`] with [`LoggerInitialized`], and prints each
-/// [`LogEvent`] through [`StdOutLogger`].
+/// [`LogEvent`](crate::kernel::actor::logging::LogEvent) through [`StdOutLogger`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DefaultLogger;
 
@@ -61,16 +61,7 @@ impl Actor for DefaultLogger {
       context.tell(&context.sender(), LoggerInitialized);
       return Ok(());
     }
-    let event: Option<&dyn LogEvent> = if let Some(event) = message.downcast_ref::<Error>() {
-      Some(event)
-    } else if let Some(event) = message.downcast_ref::<Warning>() {
-      Some(event)
-    } else if let Some(event) = message.downcast_ref::<Info>() {
-      Some(event)
-    } else {
-      message.downcast_ref::<Debug>().map(|event| event as &dyn LogEvent)
-    };
-    if let Some(event) = event {
+    if let Some(event) = downcast_log_event(&message) {
       self.print(event);
     } else {
       context.unhandled(message);

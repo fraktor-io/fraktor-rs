@@ -20,7 +20,7 @@ use core::any::Any;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
-use crate::kernel::actor::logging::{std_out::StdOutLogger, Debug, Error, EventSink, Info, LogEvent, Warning};
+use crate::kernel::actor::logging::{downcast_log_event, std_out::StdOutLogger, EventSink, LogEvent};
 use crate::kernel::execution_host;
 use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
@@ -82,16 +82,7 @@ impl StandardOutLogger {
 /// Prints the log event `message` carries; other messages are dropped, as
 /// `StandardOutLogger.!` prints only a `LogEvent`.
 fn receive(_sender: &ActorRef, message: Message) {
-  let event: Option<&dyn LogEvent> = if let Some(event) = message.downcast_ref::<Error>() {
-    Some(event)
-  } else if let Some(event) = message.downcast_ref::<Warning>() {
-    Some(event)
-  } else if let Some(event) = message.downcast_ref::<Info>() {
-    Some(event)
-  } else {
-    message.downcast_ref::<Debug>().map(|event| event as &dyn LogEvent)
-  };
-  if let Some(event) = event {
+  if let Some(event) = downcast_log_event(&message) {
     StandardOutLogger.print(event);
   }
 }

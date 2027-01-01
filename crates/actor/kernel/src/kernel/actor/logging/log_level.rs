@@ -16,6 +16,8 @@
 
 //! The severity of a log event.
 
+use fraktor_actor_domain::event::LogEventKind;
+
 /// The severity setting of a stream or a logger.
 ///
 /// Mirrors the `OffLevel`, `ErrorLevel`, `WarningLevel`, `InfoLevel`, and
@@ -37,4 +39,18 @@ pub enum LogLevel {
   Info,
   /// A debug event.
   Debug,
+}
+
+impl LogLevel {
+  /// Returns the class of an event of this level, or `None` for [`LogLevel::Off`],
+  /// which no event has.
+  pub(crate) const fn event_kind(self) -> Option<LogEventKind> {
+    match self {
+      | Self::Off => None,
+      | Self::Error => Some(LogEventKind::Error),
+      | Self::Warning => Some(LogEventKind::Warning),
+      | Self::Info => Some(LogEventKind::Info),
+      | Self::Debug => Some(LogEventKind::Debug),
+    }
+  }
 }

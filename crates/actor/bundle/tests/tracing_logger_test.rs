@@ -28,6 +28,7 @@ mod support {
 }
 
 use std::{
+  collections::BTreeMap,
   fmt,
   sync::{Arc, Mutex},
   thread,
@@ -39,14 +40,15 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     logging::{
-      empty_mdc, marker::LogMarkerAdapter, Error, Info, LogClass, LogLevel, LogMarker, LogPublisher, LoggerInitialized,
-      Mdc, MdcValue, Warning,
+      downcast_log_event, empty_mdc, marker::LogMarkerAdapter, slf4j::Slf4jRecord, Error, Info, LogClass, LogLevel,
+      LogMarker, LogPublisher, LoggerInitialized, Mdc, MdcValue, Warning,
     },
     supervision::{ActorError, FailureCause},
     Props, UnhandledMessage,
   },
   event::EventClass,
   message::Message,
+  routing::Routee,
 };
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use support::{CapturedEvent, TracingCapture};
@@ -308,5 +310,79 @@ fn a_real_cause_called_no_cause_is_logged_and_no_cause_itself_is_not() {
   assert_eq!(logged(REAL), Some((Some(String::from("failed")), cause.clone())));
   assert_eq!(logged(SILENT), Some((Some(String::from("disk full")), cause)), "a missing message is the cause's");
   assert_eq!(logged(NONE), Some((Some(String::from("failed")), None)));
+  spec.terminate();
+}
+
+/// The events of this test, each with its message and the name of its throwable as Pekko hands them
+/// to SLF4J (Slf4jLogger.scala:94-128). The test of `LoggingEvent` has the same ones.
+fn slf4j_cases(source: &str) -> Vec<(Message, Option<&'static str>, Option<&'static str>)> {
+  let source = || source.to_owned();
+  let entries =
+    |keys: &[&str], value: &str| -> Mdc { keys.iter().map(|key| ((*key).to_owned(), MdcValue::from(value))).collect() };
+  let properties = entries(&["pekkoSource", "sourceThread", "pekkoTimestamp", "tenant", "user"], "marker");
+  let marker = LogMarker::with_properties("marker", properties);
+  let context = entries(&["sourceThread", "user"], "context");
+  vec![
+    (Message::new(Info::new(source(), 0, "")), Some(""), None),
+    (Message::new(Info::new(source(), 0, "").without_message()), Some("null"), None),
+    (Message::new(Error::new(source(), 0, "").without_message()), None, None),
+    (Message::new(Error::with_cause_name("NoCause", source(), 0, "failed")), Some("failed"), Some("NoCause")),
+    (
+      Message::new(Error::with_cause_name("AskTimeoutException", source(), 0, "").without_message()),
+      None,
+      Some("AskTimeoutException"),
+    ),
+    (
+      Message::new(Info::new(source(), 0, "marked").with_marker(marker.clone()).with_diagnostics(context, None)),
+      Some("marked"),
+      None,
+    ),
+    (
+      Message::new(Warning::new(source(), 0, "named").with_marker(marker).with_logger_name("named".to_owned())),
+      Some("named"),
+      None,
+    ),
+  ]
+}
+
+/// The entries of the marker and of the context that the MDC of an event of `slf4j_cases` keeps
+/// (Slf4jLogger.scala:136-153).
+fn kept_entries(message: Option<&str>) -> [(&'static str, Option<&'static str>); 2] {
+  match message {
+    | Some("marked") => [("tenant", Some("marker")), ("user", Some("context"))],
+    | Some("named") => [("tenant", Some("marker")), ("user", Some("marker"))],
+    | _ => [("tenant", None), ("user", None)],
+  }
+}
+
+#[test]
+fn each_event_is_logged_with_what_slf4j_logger_hands_on() {
+  const SOURCE: &str = "TracingLoggerSlf4jCases";
+  let (mut spec, capture) = start(SOURCE);
+  let logger = spec.system_mut().actor_of(Props::new(TracingLogger::new));
+  let pick = |event: &CapturedEvent| event.field("sourceActorSystem") == Some(SOURCE);
+  for (index, (message, text, throwable)) in slf4j_cases(SOURCE).into_iter().enumerate() {
+    Routee::ActorRef(logger.clone()).send(message.clone(), spec.system().dead_letters());
+    spec.await_cond(|| capture.events(pick).len() == index + 1, Duration::from_secs(5));
+    let written = capture.events(pick).remove(index);
+    let event = downcast_log_event(&message).expect("a log event");
+    let record = Slf4jRecord::new(event);
+
+    assert_eq!(written.target, event.logger_name().unwrap_or(SOURCE), "case {index}");
+    assert_eq!(written.field("message"), Some(text.unwrap_or("null")), "case {index}");
+    assert_eq!(written.field("cause"), throwable, "case {index}");
+    assert_eq!(written.field("pekkoSource"), Some(SOURCE), "case {index}");
+    for (key, value) in kept_entries(text) {
+      assert_eq!(written.field(key), value, "case {index}: {key}");
+    }
+    let of_system = ["sourceActorSystem", "pekkoAddress", "pekkoUid"];
+    let parts = ["message", "marker", "cause"];
+    let entries: BTreeMap<String, String> = written
+      .fields
+      .into_iter()
+      .filter(|(name, _)| !of_system.contains(&name.as_str()) && !parts.contains(&name.as_str()))
+      .collect();
+    assert_eq!(entries, record.mdc(None), "case {index}");
+  }
   spec.terminate();
 }

@@ -22,13 +22,12 @@ use alloc::vec::Vec;
 use core::mem;
 
 use crate::kernel::actor::logging::std_out::{StandardOutLogger, StdOutLogger};
-use crate::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, LogLevel, Warning};
+use crate::kernel::actor::logging::{downcast_log_event, EventSink, LogLevel};
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_host::with_quiet_drop;
 use crate::kernel::message::Envelope;
-use crate::kernel::message::Message;
 use crate::kernel::sync::LockCell;
 use fraktor_actor_port::sync::LockFactory;
 
@@ -76,7 +75,7 @@ impl LoggerQueue {
     let max_level = log_level.filter(|level| *level != LogLevel::Off);
     for envelope in envelopes {
       with_quiet_drop(envelope, |envelope| {
-        let event = as_log_event(envelope.message());
+        let event = downcast_log_event(envelope.message());
         if let Some(event) = event.filter(|event| max_level.is_some_and(|max_level| event.level() <= max_level)) {
           match sink {
             | Some(sink) => sink.publish(event),
@@ -86,22 +85,6 @@ impl LoggerQueue {
       });
     }
   }
-}
-
-fn as_log_event(message: &Message) -> Option<&dyn LogEvent> {
-  if let Some(event) = message.downcast_ref::<Error>() {
-    return Some(event);
-  }
-  if let Some(event) = message.downcast_ref::<Warning>() {
-    return Some(event);
-  }
-  if let Some(event) = message.downcast_ref::<Info>() {
-    return Some(event);
-  }
-  if let Some(event) = message.downcast_ref::<Debug>() {
-    return Some(event);
-  }
-  None
 }
 
 impl MessageQueue for LoggerQueue {

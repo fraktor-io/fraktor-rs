@@ -16,7 +16,7 @@
 
 //! The facts every log event carries.
 
-use fraktor_actor_domain::event::{LogEventKind, LoggedCause, ThrowableDecision};
+use fraktor_actor_domain::event::{LoggedCause, ThrowableDecision};
 
 use crate::kernel::actor::logging::log_level::LogLevel;
 use crate::kernel::actor::logging::ActorLogClass;
@@ -218,13 +218,6 @@ pub trait LogEvent {
   /// `Error.NoCause`, and a warning with any cause.
   /// [`ThrowableDecision::has_throwable`] decides it.
   fn has_throwable(&self) -> bool {
-    let kind = match self.level() {
-      | LogLevel::Off => return false,
-      | LogLevel::Error => LogEventKind::Error,
-      | LogLevel::Warning => LogEventKind::Warning,
-      | LogLevel::Info => LogEventKind::Info,
-      | LogLevel::Debug => LogEventKind::Debug,
-    };
-    ThrowableDecision::has_throwable(kind, self.logged_cause())
+    self.level().event_kind().is_some_and(|kind| ThrowableDecision::has_throwable(kind, self.logged_cause()))
   }
 }
