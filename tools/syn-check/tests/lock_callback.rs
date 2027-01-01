@@ -1,7 +1,7 @@
 //! Cases for `lock-callback`: the shapes of PR #1258 and #1229 are reported,
 //! and the same code that drops the guard first is not.
 
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
 use syn_check::{layout::Layout, options::Options};
 
@@ -403,4 +403,86 @@ fn runnables_held(what: &str) -> Vec<usize> {
 #[test]
 fn a_runnable_released_first_or_only_borrowed_passes() {
   assert_eq!(violations("runnable_released.rs"), Vec::new());
+}
+
+/// The lines of a fixture that end in `// reported`.
+fn marked(file: &str) -> Vec<usize> {
+  let source = fs::read_to_string(format!("{SAMPLE}/{file}")).expect("read the fixture");
+  source.lines().enumerate().filter(|(_, line)| line.ends_with("// reported")).map(|(index, _)| index + 1).collect()
+}
+
+/// Checks that exactly the marked lines of `file` are reported, `expected` of them, and that each message names one
+/// of `causes`.
+fn assert_marked(file: &str, expected: usize, causes: &[&str]) {
+  let found = violations(file);
+  assert_eq!(found.iter().map(|(line, _)| *line).collect::<Vec<_>>(), marked(file), "{file}");
+  assert_eq!(found.len(), expected, "{file}");
+  for (line, message) in &found {
+    assert!(causes.iter().any(|cause| message.contains(cause)), "{file}:{line}: {message}");
+  }
+  for cause in causes {
+    assert!(found.iter().any(|(_, message)| message.contains(cause)), "{file}: nothing names {cause}");
+  }
+}
+
+/// #3916: `==` with the `TimerKey` of a parameter and with that of a field, under a guard.
+#[test]
+fn timer_keys_that_are_compared_under_the_lock_of_issue_3916_are_reported() {
+  assert_marked("actor_timers_held.rs", 3, &["`==`（`PartialEq` の実装）"]);
+  assert_marked("actor_timers_released.rs", 0, &[]);
+}
+
+/// #3928: the comparisons in the list of the timers, and the lookups in a map that is declared with `TimerKey`, also
+/// through an alias, when the key that is given is a local value.
+#[test]
+fn timer_keys_that_are_looked_up_under_the_lock_of_issue_3928_are_reported() {
+  let causes =
+    ["`==`（`PartialEq` の実装）", "`insert`（利用者の", "`contains_key`（利用者の", "`get`（利用者の", "`retain`（"];
+  assert_marked("stubbed_timers_held.rs", 7, &causes);
+  assert_marked("stubbed_timers_released.rs", 0, &[]);
+}
+
+/// A key that is a generic bounded by `Hash`, `Eq` or `Ord`, under a guard and in a `with` section.
+#[test]
+fn generic_keys_that_are_looked_up_under_a_lock_are_reported() {
+  let lookups = ["get", "get_mut", "get_key_value", "remove_entry", "entry", "remove", "insert"];
+  let mut causes: Vec<String> = lookups.iter().map(|name| format!("`{name}`（利用者のキーの")).collect();
+  causes.push("`==`（`PartialEq` の実装）".to_string());
+  assert_marked("key_lookups_held.rs", 10, &causes.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
+/// Plain keys, positions in a list, and the keys of a stream stage and of a remote timer, which are also named
+/// `TimerKey`, run no code of the user.
+#[test]
+fn lookups_that_run_no_code_of_the_user_pass() {
+  assert_marked("key_lookups_plain.rs", 0, &[]);
+}
+
+/// #1745 and #1229: what is reported under a guard is reported in a `with` section too.
+#[test]
+fn user_calls_in_a_section_are_reported_as_under_a_guard() {
+  let causes = [
+    "`Waker::wake`",
+    "`Waker::wake_by_ref`",
+    "`cloned`（`Clone` の実装）",
+    "`contains`（`PartialEq` の実装）",
+    "`<`（`PartialOrd` の実装）",
+    "`binary_search`（`Ord` の実装）",
+  ];
+  assert_marked("section_user_calls.rs", 6, &causes);
+  assert_marked("section_user_calls_released.rs", 0, &[]);
+}
+
+/// `publish`, `report_failure` and `report_dispatch_failure` under a guard, in the arm of a `match` whose head makes
+/// one, and in a `with` section, called as a method and through a path.
+#[test]
+fn publications_under_a_lock_are_reported() {
+  assert_marked("publication_held.rs", 5, &["`publish`（", "`report_failure`（", "`report_dispatch_failure`（"]);
+  assert_marked("publication_released.rs", 0, &[]);
+}
+
+/// #3985: a slot that the caller has reserved is no guard, so a log entry that leaves while it is taken passes.
+#[test]
+fn the_log_of_a_reserved_lease_slot_of_issue_3985_passes() {
+  assert_marked("lease_slot_log.rs", 0, &[]);
 }

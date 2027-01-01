@@ -1,6 +1,9 @@
 use syn::{BinOp, Expr, ExprBinary, ExprCall, ExprMethodCall, Member};
 
-use super::fn_context::{FnContext, OWNED_RUNNABLE};
+use super::{
+  fn_context::{FnContext, OWNED_RUNNABLE},
+  user_key,
+};
 
 /// The methods that clone the element type.
 use core::iter;
@@ -19,7 +22,7 @@ const COMPARE_METHODS: [(&str, &[&str]); 3] = [
 const ENVELOPE_METHODS: [&str; 3] = ["marker_type_id", "message_type_id", "receive_timeout_type_id"];
 
 /// The question of [`ENVELOPE_METHODS`] that `call` asks.
-pub(super) fn envelope_question(call: &ExprMethodCall) -> Option<String> {
+fn envelope_question(call: &ExprMethodCall) -> Option<String> {
   let name = call.method.to_string();
   (ENVELOPE_METHODS.contains(&name.as_str()) && call.args.is_empty())
     .then(|| format!("`{name}`（`MessageEnvelope` の実装）"))
@@ -46,7 +49,7 @@ pub(super) fn method(call: &ExprMethodCall, cx: &FnContext<'_>) -> Option<String
   let operands = iter::once(call.receiver.as_ref()).chain(call.args.iter());
   operands
     .into_iter()
-    .any(|operand| param_with(operand, trait_name, cx))
+    .any(|operand| user_key::compares_user_value(operand, trait_name, cx))
     .then(|| format!("`{name}`（`{trait_name}` の実装）"))
 }
 
@@ -204,13 +207,15 @@ pub(super) fn binary(binary: &ExprBinary, cx: &FnContext<'_>) -> Option<String> 
     | BinOp::Ge(_) => (">=", "PartialOrd"),
     | _ => return None,
   };
-  (param_with(&binary.left, trait_name, cx) || param_with(&binary.right, trait_name, cx))
+  [&binary.left, &binary.right]
+    .into_iter()
+    .any(|operand| user_key::compares_user_value(operand, trait_name, cx))
     .then(|| format!("`{symbol}`（`{trait_name}` の実装）"))
 }
 
 /// Whether `operand` is, after `&`, `*` and parentheses, a parameter typed
 /// with a generic bounded by `trait_name`.
-fn param_with(operand: &Expr, trait_name: &str, cx: &FnContext<'_>) -> bool {
+pub(super) fn param_with(operand: &Expr, trait_name: &str, cx: &FnContext<'_>) -> bool {
   match strip_parens(operand) {
     | Expr::Reference(reference) => param_with(&reference.expr, trait_name, cx),
     | Expr::Unary(unary) => param_with(&unary.expr, trait_name, cx),

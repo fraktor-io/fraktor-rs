@@ -91,3 +91,18 @@ fn resolves_type_import_regardless_of_same_name_value_import_order() {
   assert_eq!(paths.resolve_alias(&scope(&["type_first"], &[]), &path("a::Shared")).as_deref(), Some("a::Shared"));
   assert_eq!(paths.resolve_alias(&scope(&["value_first"], &[]), &path("a::Shared")).as_deref(), Some("a::Shared"));
 }
+
+#[test]
+fn writes_a_path_out_through_the_use_of_its_module() {
+  let mut paths = TypePaths::default();
+  paths.add_use(&[], &item_use("use crate::timer::TimerKey;"));
+  paths.add_use(&[], &item_use("use other::async_time::{self, TimerKey as StageKey};"));
+
+  let root = scope(&[], &[]);
+  assert_eq!(paths.written_out(&root, &path("TimerKey")), ["crate", "timer", "TimerKey"]);
+  assert_eq!(paths.written_out(&root, &path("StageKey")), ["other", "async_time", "TimerKey"]);
+  assert_eq!(paths.written_out(&root, &path("async_time::TimerKey")), ["other", "async_time", "TimerKey"]);
+  assert_eq!(paths.written_out(&root, &path("::TimerKey")), ["TimerKey"]);
+  assert_eq!(paths.written_out(&scope(&["inner"], &[]), &path("TimerKey")), ["TimerKey"]);
+  assert_eq!(paths.written_out(&scope(&[], &["TimerKey"]), &path("TimerKey")), ["TimerKey"]);
+}

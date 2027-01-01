@@ -10,6 +10,8 @@ main（dde045c25）で 25 件の違反が出たので、直すまでは既定で
 
 警告の段のあいだに、#1456 が `coordinated_shutdown_value.rs`（`reason` の置き換え）と `termination_watcher.rs`（`timer` の置き換え）で新しい違反を 2 件足した。どちらも古い値は `None` で今は止まらないが、#1287 で古い値を取り出してガードの外で落とす形に直し、規則を既定で有効にした。今は既定の `syn checker` の段（CI と `scripts/check_pr.sh`）が違反で落とす。
 
+#4077 で、#3916・#3928・#1745 が抜けた 3 つの穴（利用者のキーの比較と検索、`with` の区間の中の利用者の実装、ロックの中のログとイベントの発行）をふさいだ。main（a5b1950efd）で出た違反は、名前が同じだけの別の型を除いて 8 件で、どれも抑止せずに直した。`scan_async_stage.rs` の 3 件は値の `Clone` を区間の外へ出し、`setup_stage.rs` は口を `Arc` で持つ形にした。`timer_scheduler.rs` の 3 件（写しを返すのに `read` という名前）と `file_durable_state_store.rs`（索引の更新なのに `publish` という名前）は、名前を変えた。
+
 ## 何を見るか
 
 ### ガード
@@ -36,10 +38,10 @@ main（dde045c25）で 25 件の違反が出たので、直すまでは既定で
 
 ### 呼んだ側が持たないコード
 
-ガードが生きている区間で次を呼ぶと違反にする。
+ガードが生きている区間で次を呼ぶと違反にする。`Waker::wake`、封筒への問い、型引数の trait の実装、利用者のキーの検索、ログとイベントの発行は、`with` に渡した閉包リテラルの本体の中でも同じに見る（#4077）。
 
 - **`Waker::wake`**：引数の無い `wake()` と `wake_by_ref()`
-- **`MessageEnvelope` への問い**：引数の無い `marker_type_id()`、`message_type_id()`、`receive_timeout_type_id()`。利用者が実装できる trait の関数へ届き、そこからシステムを使えるので、同じロックを取り直し得る（PR #2458 の `table.with(|t| t.contains(&m.marker_type_id()))`）。メソッド `with` に渡した閉包リテラルの本体の中でも報告する。先に型を取り出し、区間の外で尋ねる形（`let marker = m.marker_type_id(); table.with(|t| t.contains(&marker))`）は報告しない
+- **`MessageEnvelope` への問い**：引数の無い `marker_type_id()`、`message_type_id()`、`receive_timeout_type_id()`。利用者が実装できる trait の関数へ届き、そこからシステムを使えるので、同じロックを取り直し得る（PR #2458 の `table.with(|t| t.contains(&m.marker_type_id()))`）。先に型を取り出し、区間の外で尋ねる形（`let marker = m.marker_type_id(); table.with(|t| t.contains(&marker))`）は報告しない
 - **閉包と関数の値の呼び出し**：
   - 関数の引数や、パターンで束ねた名前（`for handler in ..`、`|h| ..`、`if let Some(f) = ..`）を関数として呼ぶ。小文字で始まる名前だけを見る。`let f = |..| ..;` のようにその場で書いた閉包は、書いた本人のコードなので除く。除くのは、呼んだ位置でその名前が指す `let` が閉包リテラルを束ね、その後に閉包リテラル以外を代入し直していないときだけ。`let` のタプルや構造体のパターン、`for`・`match`・`if let`・`while let` のパターン、閉包の引数で同じ名前を束ねると、そのスコープの間は名前が隠れる
   - フィールドや式が持つ閉包を呼ぶ（`(state.on_change)(x)`）
@@ -59,11 +61,17 @@ main（dde045c25）で 25 件の違反が出たので、直すまでは既定で
   - `Ord`：`cmp`、`binary_search` で、同じく
   - `Clone`：（`Clone` の判定では、別名の既定の型の中の別名は展開しない。既定の型が使う所の型引数を持ち込むのは、前の型引数を通してだけなので、`B = Vec<A>` は読むが `B = Other<A>` の `Other` の中は見ない）`clone`、`cloned`、`clone_from`、`to_vec`、`to_owned` で、受け手に至る道（メソッドの鎖、添字、`?`、`&`、`*`）でファイルの構造体が宣言したフィールドを読むなら、その宣言の型で決める。宣言の型は代入の判定と同じ情報で読む（#1848）。境界は関数と `impl` の型引数に、フィールドを宣言した構造体の型引数（自身の並び・`where` 節・`impl` が与える型）を足し、同じファイルの trait の親の trait（`trait Message: Clone`）も境界に含める。同じファイルの型の別名は先の型で、別名の型引数を使う所の型に置き換えて見る。`self` の上のフィールドは `impl` の対象の構造体の宣言で、名前の無いフィールドは `self` の上でだけ引く。どれかが `Clone` で縛った型引数を値で持てば違反（PR #1258 の `messages: VecDeque<T>` の `front().cloned()`）、どれも持たなければ違反にしない（main に入った直しの `VecDeque<Arc<T>>`、`Option<Behavior<T>>`）。そのフィールドを読まないときは、受け手がその型引数を値で持つ型の関数の引数であるか、関数の戻り値の型がその型引数を値で持つ（`fn head(&self) -> Option<T>`）なら違反
 
+- **利用者のキーの比較と検索（#4077）**：利用者のキーとは、`Hash`・`Eq`・`PartialEq`・`PartialOrd`・`Ord` のどれかで縛った型引数か、型引数なしで利用者の実装へ届くキーの型（`TimerKey`）をいう
+  - 比較：上の `PartialEq`・`PartialOrd`・`Ord` の判定は、受け手か引数が `TimerKey` を値で持つ型の関数の引数か、そう宣言した同じファイルの構造体のフィールド（`timer.key == *key`）であるときも当たる（#3916 の `ActorTimers`、#3928 の `StubbedTimerScheduler`）
+  - 検索：`get`、`get_mut`、`contains_key`、`insert`、`remove`、`remove_entry`、`entry`、`get_key_value`、`retain` で、最初の引数（`&`・`*`・括弧と、引数の無い `clone`・`to_owned`・`borrow`・`as_ref`・`into` を外して）が利用者のキーを値で持つ引数かフィールドであるもの。または、受け手が、キーの型に利用者のキーを値で持つ `HashMap`・`HashSet`・`BTreeMap`・`BTreeSet` と宣言した同じファイルのフィールドであるもの（`modes: Mutex<HashMap<TimerKey, _>>` の `self.modes.lock().get(&local)`、`let counts = self.modes.lock(); counts.get(&local)`、`with(|modes| modes.get(&local))`）。受け手とフィールドの間には、ロックを取る・包みをはがす・借りるメソッドだけを認めるので、`map.values().next().unwrap().get(0)` は当たらない。位置で引く `keys.remove(index)`・`keys.insert(index, key)` も当たらない。`retain` はキーを引数に取らないので受け手だけで決める。落とすキーの `Drop` が区間の中で走る
+  - `TimerKey` という名前の型は 3 つある。利用者の `Eq` と `Hash` を呼ぶのは `fraktor-actor-typed` のものだけで、stream のステージの番号（`async_time::TimerKey`）と remote のタイマーの列挙（`fraktor_remote_port::TimerKey`）は利用者のコードを呼ばない。書いた道を同じ mod の `use` で書き戻し、`async_time` か `fraktor_remote_port` を通るものを除く。どこから来たか分からない `TimerKey` は利用者のキーとみなす（誤検出側に倒す）。stream の `async_time` の中で `use super::TimerKey` と書いたものもこれに当たるので、ロックの中で引くなら `async_time` を通る道で import する
+- **ログとイベントの発行（#4077）**：名前が `publish`、`report_failure`、`report_dispatch_failure` のメソッドと、道の最後がその名前の関数（`EventStream::publish(&stream, event)`）の呼び出し。利用者の購読者・ロガー・報告先へ届き、そこから同じロックを取り直し得る。受け手の型は見ず、名前だけで決める。ロックの中で使う、発行でないメソッドにはこの名前を付けない（`ChangeIndex::record` はそうして名前を変えた）。呼んだ側が予約した枠（#3985 の `LeaseProvider::get_lease` の `slot.get_or_create(..)`）はガードではないので、枠を取ったままのログは報告しない
+
 ### 対象外にする本体：`RawLock` の `lock` と `try_lock`
 
 `RawLock`（`fraktor_actor_port::sync::RawLock`）を実装する `impl` の、`lock` と `try_lock` のメソッドの本体だけは見ない。対象外はこの 2 つだけで、同じ `impl` のほかのメソッド、ほかの trait の `lock`、固有の `impl` の `lock` は対象のままである（フィクスチャ `raw_lock.rs`）。
 
-規則の目的は、呼んだ側が持たないコードをガードの下で走らせないことである。`RawLock::lock` と `RawLock::try_lock` の本体は閉区間ロックそのもので、ガードを取って `section` を呼ぶ。`try_lock` は #1380 が足した、待たずに入る同じ区間で、取れなければ `section` を呼ばずに `false` を返すだけである。`section` は `LockCell::with` が渡す閉包で、不変条件 I16（`kernel/sync/lock_cell.rs` の `LockCell` の文書）により、セルの値を出し入れするだけの kernel の閉包である。アクター、参照、ハンドラには届かず、利用者のコードを呼ばない。だから規則の目的がこの本体には当たらない。`section` が利用者のコードを呼ばないことは、`LockCell::with` の閉包を書く側で守る（下の「既知の限界」のとおり、この規則はその閉包の中を見ない）。
+規則の目的は、呼んだ側が持たないコードをガードの下で走らせないことである。`RawLock::lock` と `RawLock::try_lock` の本体は閉区間ロックそのもので、ガードを取って `section` を呼ぶ。`try_lock` は #1380 が足した、待たずに入る同じ区間で、取れなければ `section` を呼ばずに `false` を返すだけである。`section` は `LockCell::with` が渡す閉包で、不変条件 I16（`kernel/sync/lock_cell.rs` の `LockCell` の文書）により、セルの値を出し入れするだけの kernel の閉包である。アクター、参照、ハンドラには届かず、利用者のコードを呼ばない。だから規則の目的がこの本体には当たらない。`section` が利用者のコードを呼ばないことは、`LockCell::with` の閉包を書く側で守る（下の「既知の限界」のとおり、この規則がその閉包の中で見るものは限られる）。
 
 この除外は、オーナーがレビュー経由で #1266 で許可した（2026-12-06）。条件は、範囲を `lock` メソッドの本体に限ること、I16 を根拠としてこの箇所と規則のコードに書くこと。`try_lock` への広げは、オーナーが承認した（2026-12-06、#1287）。範囲をさらに広げるには、改めて許可が要る。main ではこの除外で `fraktor-actor-adaptor-std/src/sync.rs` と `fraktor-actor-kernel/src/kernel/sync/spin_lock_factory.rs` の本体が対象外になる。
 
@@ -76,7 +84,7 @@ main（dde045c25）で 25 件の違反が出たので、直すまでは既定で
 構文だけで判定するので、次のものは見えない。誤検出を減らすことを優先し、見逃しは限界としてここに書く。
 
 - **ガードの型は見ない。** 名前で `lock()` などを拾うので、ロックでない型の同名のメソッドもガードとみなす。逆に、別のファイルにあるガードを返す関数（`gated_executor.rs` の `take_permit` など）は、名前が `lock` と `try_lock` でなければ拾えない
-- **`LockCell::with` の閉包の中は、引数の閉包の呼び出し・渡し・値持ち込み `Drop` と代入を見る。** ガードを返さず閉包を渡す形なので、上のガードの区間には当たらない。閉包の中を丸ごと区間とみなすと、kernel が自分で書いた閉包の中の呼び出しまで違反になる。引数の閉包を区間の中で呼ぶ・渡す形は、呼んだ側のコードを区間で走らせるので見る（オーナーが、`I16` の文書で守る形をやめ、区間の外で呼ぶ形に直すと決めた）。値で持ち込んだ閉包がどれかの道で落ち得る形も見る（#1424）。代入は、`.lock()` のガードだけを見ていたときに、#1286 段2 が `lock()` を `with` へ書き換えると見えなくなったので、区間の中も見るようにした
+- **`LockCell::with` の閉包の中で見ないのは、引数でない閉包の呼び出しである。** 引数の閉包の呼び出し・渡し・値持ち込み `Drop`、代入、`Waker::wake`、型引数の trait の実装、利用者のキーの検索、発行は見る（#4077）。パターンで束ねた閉包（`|hooks| for hook in hooks { hook(); }`）とフィールドが持つ閉包の呼び出しは見ない。受け手が `LockCell` かどうかも見ないので、スレッド局所の変数の `with` も区間とみなす。`try_with` は区間とみなさない。ガードを返さず閉包を渡す形なので、上のガードの区間には当たらない。閉包の中を丸ごとガードの区間とみなすと、kernel が自分で書いた閉包の中の呼び出しまで違反になる。引数の閉包を区間の中で呼ぶ・渡す形は、呼んだ側のコードを区間で走らせるので見る（オーナーが、`I16` の文書で守る形をやめ、区間の外で呼ぶ形に直すと決めた）。値で持ち込んだ閉包がどれかの道で落ち得る形も見る（#1424）。代入は、`.lock()` のガードだけを見ていたときに、#1286 段2 が `lock()` を `with` へ書き換えると見えなくなったので、区間の中も見るようにした
 - **代入の腕の条件は見ない。** `if slot.is_none() { *slot = Some(v) }` や `match` の `None` の腕の代入も、古い値は `None` だが違反にする。`get_or_insert` などで書く
 - **`with` へ値で持ち込んだ閉包の解析は同じファイルのヘルパまで（#1424）。** 別のファイルにある未知のメソッドへ渡す形は本体が見えないので保守的に落とし得るとみなす。同じファイルのヘルパ追跡は循環呼び出しを検知して打ち切り、深さの上限は 32 段である。型推論は行わず、利用者の任意の型の `Drop` 一般は対象外である
 - **型引数の trait の実装は、関数の引数と戻り値の型と、同じファイルの構造体のフィールドの宣言からしか見ない。** 閉包の引数の型は分からないので、`state.items.iter().any(|x| x == y)` で `x` と `y` がどちらも型引数の値でも、`y` が型を書いた関数の引数でなければ見逃す。`String` 同士の比較を `S: PartialEq` の `impl` の中で書いても誤検出しないための線引きである。`Clone` は、フィールドを読まない受け手では戻り値の型で見るので、`T` を値で返す関数の中でロックを持ったまま `Arc` の局所変数を `clone` すると誤検出する。逆に、フィールドの型が値で持たない形から取り出した値の `clone` は見逃す。`Box<dyn Any>` を `downcast_ref::<T>()` してから `cloned()` する形（`test_support/actor_handle.rs:138`、#1285 に手で書いた）や、閉包の中の `value.clone()`（`index_value.rs:270`、#1283 に手で書いた）がこれに当たる。同じ名前のフィールドが別の構造体にもあるときは、どれかが値で持てば違反とみなす
@@ -89,7 +97,9 @@ main（dde045c25）で 25 件の違反が出たので、直すまでは既定で
   | trait（境界の親） | 書いた所の `mod` から `mod` の道・`self`・`super`・`use` で解く（#2007 / #2013） |
   | ガードを返す関数 | 名前で引く |
 - **ガードから借りて別の名前に束ねる形は、借りる式の形で決める（#1849）。** `let inner = &mut slot.items;` と、受け手の中を借りて返すメソッド（`as_mut`・`as_deref_mut`・`get_mut`・`deref_mut`・`borrow_mut`・`first_mut`・`last_mut`・`get_or_insert`・`get_or_insert_with`・`or_insert`・`or_insert_with`・`or_default`、後ろの `unwrap`・`expect`・`?` も）だけを借りるとみなす。ほかのメソッドで借りた参照（`iter_mut().next()` など）への書き込みは見逃す。逆に、この名前のメソッドが受け手と関係の無い参照を返す型では誤検出する
-- **`Hash`、`Debug`、`Display` の実装と、代入で置き換える以外の `Drop` は見ない。** `HashMap` の操作が呼ぶ `Hash`、`format!` の中の `Debug`（マクロの中は見ない）は対象外。`Drop` は、`dyn` か閉包の型のフィールドを代入で置き換える形だけを見る。`remove`・`clear`・`truncate` で落とす値、局所変数の型、別のファイルの構造体のフィールドは見ない
+- **利用者のキーは、宣言に書いた型からしか見ない（#4077）。** 局所の束縛の型は追わない（#1982）。別のファイルの構造体のフィールド同士の比較（`active.key == message.key()`）や、ロックの中で呼ぶ同じ型のメソッドの先にある比較（`self.timers.lock().position_of(&local)`）は見逃す。引数の名前は閉包やパターンの同じ名前で隠れても引数とみなす（`|(key, ..)| *key == send_key` を、関数が `key: TimerKey` を取るときに報告する）。`TimerKey` のほかに、型引数なしで利用者の実装へ届くキーの型を作ったら、`user_key.rs` の `names_user_key` に足す
+- **発行は名前からしか見ない（#4077）。** ロックの中で呼んだ同じファイルや別のファイルのメソッドの中の発行、`log.error(..)` のようなほかの名前のログの呼び出しは見逃す
+- **`Debug`、`Display` の実装と、代入で置き換える以外の `Drop` は見ない。** `format!` の中の `Debug`（マクロの中は見ない）は対象外。`Hash` は、上の「利用者のキー」の検索でだけ見る。`Drop` は、`dyn` か閉包の型のフィールドを代入で置き換える形だけを見る。`remove`・`clear`・`truncate` で落とす値、局所変数の型、別のファイルの構造体のフィールドは見ない
 - **`Runnable` の `run` と `drop` は、宣言に型を書いた引数とフィールドを直接使う形だけを見る（#2617）。** 束縛や式を通る値は追わない（#1982）。`let`・`if let`・`match`・`for`・閉包の引数で束ねた `Runnable`（`if let Some(task) = tasks.pop_front() { task.run(); }`）、ほかの関数やメソッドが返した値、受け取り手の無い値（`tasks.pop_front();`、`let _ = ..`、`Some(_)` のパターン）、`clear()`・`truncate(..)`、使わずスコープの終わりで落ちるもの、別のファイルの構造体のフィールドと別名は見逃す
 - **マクロの中は見ない。** `format!`、`assert!`、`vec!` などの引数の中の呼び出しは対象外
 - **`drop(guard)` は同じブロックの文としてだけ見る。** `if` の中など入れ子の中で落としたガードは、ブロックの終わりまで生きているとみなす（誤検出側に倒す）。ガードを別の関数に渡して落とす形、`mem::forget`、別の変数への移動も追わない

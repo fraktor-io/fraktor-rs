@@ -73,6 +73,22 @@ impl TypePaths {
     self.resolve(scope, path, &self.aliases)
   }
 
+  /// The segments of `path` with its first one replaced by the path that a
+  /// `use` of the same module gives it (`TimerKey` with
+  /// `use crate::timer::TimerKey` is `crate::timer::TimerKey`). A path that no
+  /// such `use` names stays as it is written.
+  pub(super) fn written_out(&self, scope: &ResolveScope, path: &Path) -> Vec<String> {
+    let segments: Vec<String> = path.segments.iter().map(|segment| segment.ident.to_string()).collect();
+    let imported = segments
+      .first()
+      .filter(|first| path.leading_colon.is_none() && !scope.block_locals.contains_key(*first))
+      .and_then(|first| self.uses.get(&scope.module.join("::"))?.get(first)?.first());
+    match imported {
+      | Some(imported) => imported.iter().chain(&segments[1..]).cloned().collect(),
+      | None => segments,
+    }
+  }
+
   fn resolve(&self, scope: &ResolveScope, path: &Path, targets: &BTreeSet<String>) -> Option<String> {
     if path.leading_colon.is_some() {
       return None;

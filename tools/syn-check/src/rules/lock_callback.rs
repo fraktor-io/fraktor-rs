@@ -1,10 +1,12 @@
 mod fn_context;
 mod lowering;
+mod publication;
 mod scan;
 mod section_drop;
 mod trait_paths;
 mod type_paths;
 mod user_call;
+mod user_key;
 
 use std::collections::{BTreeMap, BTreeSet};
 
