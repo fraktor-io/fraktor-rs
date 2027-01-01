@@ -36,6 +36,7 @@ use super::{
   worker_queue::WorkerQueue,
 };
 use crate::thread_numbers::OwnThreadNumbers;
+use crate::thread_pool::{discard, report_uncaught};
 
 #[cfg(test)]
 #[path = "affinity_pool_executor_test.rs"]
@@ -346,13 +347,14 @@ impl Shared {
   /// Runs one task on `slot_index`. Returns `true` if the worker panicked and
   /// should exit (either because a replacement took over during `Running`, or
   /// because the pool is no longer `Running` and must not spawn replacements,
-  /// matching `AffinityPool.scala:192`).
+  /// matching `AffinityPool.scala:192`). The system logs the panic behind that, as the exception leaves
+  /// the `finally` of the worker for the handler of its thread (`AffinityPool.scala:266-308`).
   fn execute_and_handle_panic(shared: &Arc<Self>, slot_index: usize, task: Runnable) -> bool {
     let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) else {
       return false;
     };
     let should_exit = Self::handle_worker_panic(shared, slot_index);
-    drop(panic::catch_unwind(AssertUnwindSafe(|| drop(payload))));
+    report_uncaught(&*shared.numbers, payload).into_iter().for_each(discard);
     should_exit
   }
 

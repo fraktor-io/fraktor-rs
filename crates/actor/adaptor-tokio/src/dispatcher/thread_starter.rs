@@ -39,7 +39,7 @@ pub(super) struct ThreadStarter {
   pub(super) handle: Handle,
   name: String,
   numbers: Arc<dyn ThreadNumbers>,
-  pub(super) runs_per_yield: NonZeroU32,
+  runs_per_yield: NonZeroU32,
 }
 
 impl ThreadStarter {
@@ -57,10 +57,15 @@ impl ThreadStarter {
     Self { handle: handle.clone(), name: name.replace('\0', ""), numbers, runs_per_yield }
   }
 
+  /// One of the workers that `queue` counts, whose panics the system of this starter logs.
+  pub(super) fn worker(&self, queue: &Arc<RunQueue>) -> Worker {
+    Worker::new(Arc::clone(queue), self.runs_per_yield).reporting_to(Arc::clone(&self.numbers))
+  }
+
   /// Starts a thread for one of the workers that `queue` counts. When there is no
   /// thread for it, that worker [leaves](RunQueue::leave) right here.
   pub(super) fn start(&self, queue: &Arc<RunQueue>) -> io::Result<()> {
-    let worker = Worker::new(Arc::clone(queue), self.runs_per_yield);
+    let worker = self.worker(queue);
     let handle = self.handle.clone();
     let name = format!("{}-{}", self.name, self.numbers.next_number());
     let started = Builder::new().name(name).spawn(move || {

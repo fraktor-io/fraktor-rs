@@ -207,7 +207,7 @@ impl Drop for DropGuard {
   fn drop(&mut self) {
     self.drops.fetch_add(1, Ordering::SeqCst);
     if let Some(breaker) = self.breaker.upgrade() {
-      breaker.fail();
+      breaker.fail().unwrap();
     }
   }
 }
@@ -273,7 +273,7 @@ impl Harness {
       | "init" => {},
       | "upgradeAndFail" => {
         if let Some(upgraded) = self.weak.upgrade() {
-          upgraded.fail();
+          upgraded.fail().unwrap();
           self.handles.push(upgraded);
         }
       },

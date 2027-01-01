@@ -22,7 +22,7 @@ use std::any::Any;
 use std::future::{pending, ready, Future, Pending};
 use std::mem;
 use std::pin::pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
@@ -32,9 +32,13 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
 };
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  config::CircuitBreakerSettings, error::CircuitBreakerError, CircuitBreaker, CircuitBreakerCall,
+  config::CircuitBreakerSettings,
+  error::{CircuitBreakerError, CircuitBreakerRefusal},
+  CircuitBreaker, CircuitBreakerCall,
 };
-use fraktor_actor_port::{define_execution_host, Clock, ExecutionFailure, ExecutionHost, PanicPayload};
+use fraktor_actor_port::{
+  define_execution_host, Clock, ExecutionFailure, ExecutionHost, PanicPayload, RejectedExecution, Runnable,
+};
 
 /// A host that catches nothing.
 struct NoCatchHost;
@@ -139,9 +143,12 @@ impl Clock for StoppedClock {
 type Task = Box<dyn FnOnce() + Send>;
 
 /// Queues its tasks and keeps the failures reported to it: the text, the type
-/// name, and whether the cause is the callback's own [`ActorError`].
+/// name, and whether the cause is the callback's own [`ActorError`]. It may take no more tasks.
 #[derive(Default)]
 struct QueueingExecutor {
+  is_closed: AtomicBool,
+  /// How many tasks it did not take.
+  refused: AtomicUsize,
   tasks: Mutex<Vec<Task>>,
   reports: Mutex<Vec<(Option<String>, &'static str, bool)>>,
 }
@@ -159,6 +166,10 @@ impl QueueingExecutor {
 
 impl TaskExecutor for QueueingExecutor {
   fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
+    if self.is_closed.load(Ordering::SeqCst) {
+      self.refused.fetch_add(1, Ordering::SeqCst);
+      return Err(RejectedExecution::new(Runnable::from_boxed(task)).into());
+    }
     self.tasks.lock().unwrap().push(task);
     Ok(())
   }
@@ -215,7 +226,7 @@ fn a_body_that_fails_before_its_future_counts_when_the_call_is_made() {
 #[test]
 fn a_half_open_probe_that_fails_before_its_future_reopens_the_breaker() {
   let Fixture { scheduler, breaker, .. } = fixture(1, Duration::ZERO);
-  breaker.fail();
+  breaker.fail().unwrap();
   scheduler.run_first(RESET_TIMEOUT);
   assert!(breaker.is_half_open());
 
@@ -246,10 +257,12 @@ fn a_body_that_fails_before_its_future_is_judged_and_reaches_the_failure_listene
   assert_eq!(poll(call), Poll::Ready(Err(CircuitBreakerError::Failed(7))));
 }
 
+/// The callbacks of a call with a timer run on `parasitic`, whose failures come to no log
+/// (`CircuitBreaker.scala:828-853`).
 #[test]
-fn a_judgment_that_returns_an_error_is_reported_and_counts_neither_way() {
+fn a_judgment_that_returns_an_error_counts_neither_way_and_is_no_failure_of_the_executor() {
   let Fixture { executor, breaker, .. } = fixture(2, CALL_TIMEOUT);
-  breaker.fail();
+  breaker.fail().unwrap();
 
   let failed = breaker.call_with_sync_circuit_breaker_defining_failure(
     || Err::<(), _>(7),
@@ -265,7 +278,7 @@ fn a_judgment_that_returns_an_error_is_reported_and_counts_neither_way() {
   );
   assert_eq!(poll(succeeded), Poll::Ready(Ok("hi")));
   assert_eq!(breaker.current_failure_count(), 1, "a counted success would reset the count");
-  assert_eq!(executor.report_texts(), ["no verdict on the failure", "no verdict on the success"]);
+  assert!(executor.report_texts().is_empty());
 }
 
 #[test]
@@ -288,7 +301,7 @@ fn a_judgment_of_a_timeout_that_returns_an_error_leaves_the_timer_to_go_on() {
   scheduler.run_first(CALL_TIMEOUT);
   executor.run_all();
 
-  assert_eq!(executor.report_texts(), ["no verdict"]);
+  assert!(executor.report_texts().is_empty());
   assert_eq!(timeouts.load(Ordering::SeqCst), 1);
   assert!(breaker.is_closed());
   assert!(matches!(call.as_mut().poll(&mut context), Poll::Ready(Err(error)) if error.is_timeout()));
@@ -343,7 +356,7 @@ fn every_listener_that_returns_an_error_is_reported_and_the_breaker_goes_on() {
 fn a_reported_listener_failure_carries_its_cause() {
   let Fixture { executor, breaker, .. } = fixture(1, Duration::ZERO);
   breaker.on_open(|| "one".parse::<u8>().map(drop).map_err(ActorError::from));
-  breaker.fail();
+  breaker.fail().unwrap();
   executor.run_all();
 
   let reports = executor.reports.lock().unwrap();
@@ -357,10 +370,80 @@ fn a_reported_listener_failure_carries_its_cause() {
 fn a_queued_listener_does_not_keep_its_executor_alive() {
   let Fixture { executor, breaker, .. } = fixture(1, Duration::ZERO);
   breaker.on_open(|| Err::<(), _>(ActorError::message("open")));
-  breaker.fail();
+  breaker.fail().unwrap();
   let weak = Arc::downgrade(&executor);
 
   drop((executor, breaker));
 
   assert!(weak.upgrade().is_none(), "the queue holds the listener, and the listener holds no executor");
+}
+
+fn is_of_the_executor(refusal: &CircuitBreakerRefusal) -> bool {
+  matches!(refusal, CircuitBreakerRefusal::Listener(_))
+}
+
+/// The loop over the listeners ends with the exception of `execute`, which leaves `enter` and
+/// so `fail()`, `succeed()`, the refused call, and the task of the reset timer
+/// (`CircuitBreaker.scala:674-723`, `:786-795`, `:897-900`).
+#[test]
+fn a_listener_that_the_executor_does_not_take_ends_the_notification_of_its_step() {
+  let Fixture { scheduler, executor, breaker } = fixture(1, Duration::ZERO);
+  breaker
+    .on_open(|| {})
+    .on_open(|| {})
+    .on_half_open(|| {})
+    .on_half_open(|| {})
+    .on_close(|| {})
+    .on_close(|| {})
+    .on_call_breaker_open(|| {})
+    .on_call_breaker_open(|| {});
+  executor.is_closed.store(true, Ordering::SeqCst);
+  let refused = || executor.refused.swap(0, Ordering::SeqCst);
+
+  assert!(breaker.fail().is_err_and(|refusal| is_of_the_executor(&refusal)));
+  assert!(breaker.is_open());
+  assert_eq!((refused(), executor.report_texts().len()), (1, 0), "the caller alone hears of it");
+
+  let call = breaker.call_with_sync_circuit_breaker(|| Ok::<_, u8>(()));
+  assert!(matches!(call, Err(CircuitBreakerError::Refused(refusal)) if is_of_the_executor(&refusal)));
+  assert_eq!((refused(), executor.report_texts().len()), (1, 0), "the caller alone hears of it");
+
+  scheduler.run_first(RESET_TIMEOUT);
+  assert!(breaker.is_half_open());
+  assert_eq!((refused(), executor.report_texts().len()), (1, 1), "the task of the reset timer fails");
+
+  assert!(breaker.succeed().is_err_and(|refusal| is_of_the_executor(&refusal)));
+  assert!(breaker.is_closed());
+  assert_eq!((refused(), executor.report_texts().len()), (1, 1), "the caller alone hears of it");
+}
+
+/// The listeners come before the count (`CircuitBreaker.scala:815-817`, `:831-833`). The
+/// callback of a call without a timer runs on the executor of the breaker.
+#[test]
+fn a_success_whose_listener_is_not_taken_is_not_counted() {
+  for (call_timeout, reports) in [(Duration::ZERO, 1), (CALL_TIMEOUT, 0)] {
+    let Fixture { executor, breaker, .. } = fixture(2, call_timeout);
+    breaker.fail().unwrap();
+    breaker.on_call_success(|_| {}).on_call_success(|_| {});
+    executor.is_closed.store(true, Ordering::SeqCst);
+
+    assert_eq!(breaker.call_with_sync_circuit_breaker(|| Ok::<_, u8>(1)), Ok(1), "the caller gets its value");
+
+    assert_eq!(breaker.current_failure_count(), 1, "a counted success would reset the count");
+    assert_eq!(executor.refused.load(Ordering::SeqCst), 1);
+    assert_eq!(executor.report_texts().len(), reports);
+  }
+}
+
+#[test]
+fn a_refusal_gives_its_cause_and_its_text() {
+  let listener = CircuitBreakerRefusal::Listener(ActorError::message("the executor has shut down"));
+  let timer = CircuitBreakerRefusal::ResetTimer(ScheduleError::DelayTooLong(String::from("too far")));
+  let timeout = CircuitBreakerRefusal::ResetTimeout(Duration::from_secs(3));
+  let too_large = "circuit breaker could not back off its reset timeout of 3s: the next one is too large a duration";
+  for (refusal, text) in [(listener, "the executor has shut down"), (timer, "too far"), (timeout, too_large)] {
+    assert_eq!(refusal.to_string(), text);
+    assert_eq!(CircuitBreakerError::<u8>::Refused(refusal.clone()).to_string(), text);
+    assert_eq!(refusal.into_cause().to_string(), text);
+  }
 }

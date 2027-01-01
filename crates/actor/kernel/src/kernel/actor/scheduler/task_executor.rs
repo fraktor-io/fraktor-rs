@@ -58,9 +58,9 @@ pub trait TaskExecutor: Send + Sync {
     with_quiet_drop(_cause, |_| self.report_failure(message));
   }
 
-  /// Reports a failure that escaped a running task (such as a repeating
-  /// scheduler task caught to stop rescheduling), matching
-  /// `TaskInvocation.run` (`dispatch/AbstractDispatcher.scala:55-64`).
+  /// Reports the failure of a running task that has the failure as a value, such
+  /// as a listener that returns an `Err`, as `TaskInvocation.run` logs an exception
+  /// (`dispatch/AbstractDispatcher.scala:55-64`).
   ///
   /// The default forwards to
   /// [`report_failure_with_cause`](Self::report_failure_with_cause).

@@ -47,7 +47,7 @@ fn extension_owns_the_breaker_and_weak_listener_can_reenter() {
   let reentered = Arc::new(AtomicBool::new(false));
   let checked = reentered.clone();
   breaker.on_call_success(move |_| {
-    listener.upgrade().unwrap().fail();
+    listener.upgrade().unwrap().fail().unwrap();
     checked.store(true, Ordering::Release);
   });
   assert_eq!(breaker.call_with_sync_circuit_breaker(|| Ok::<_, Allowed>(42)).unwrap(), 42);
@@ -63,7 +63,7 @@ struct ReenterOnDrop(WeakCircuitBreaker);
 impl Drop for ReenterOnDrop {
   fn drop(&mut self) {
     if let Some(breaker) = self.0.upgrade() {
-      breaker.fail();
+      breaker.fail().unwrap();
     }
   }
 }

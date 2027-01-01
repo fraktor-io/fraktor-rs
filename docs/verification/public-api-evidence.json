@@ -726,6 +726,16 @@
     ],
     "scope": "Closed\u30fbOpen\u30fbHalfOpen \u306e\u9077\u79fb\u3001maxFailures \u306e\u4e00\u81f4\u3067\u306e\u906e\u65ad\u3001HalfOpen \u306e\u5358\u4e00\u30d7\u30ed\u30fc\u30d6\u3001\u53d7\u3051\u4ed8\u3051\u305f\u72b6\u614b\u3067\u306e\u6210\u529f\u30fb\u5931\u6557\u306e\u9069\u7528\u3092\u3001.qnt \u306e\u7ffb\u8a33\u3078\u306e\u7cbe\u7dfb\u5316\u3068\u4e0d\u5909\u6761\u4ef6\u3067\u793a\u3059\u3002"
   },
+  "circuit-breaker-refusal": {
+    "mbt": [
+      "system-log-filter-work"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt#invariant",
+      "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt#workStep"
+    ],
+    "scope": "An executor that does not take a listener of a circuit breaker ends the notification. The caller of fail, of succeed or of a refused call gets the refusal, and the task of the reset timer or the callback of an untimed call fails with its cause (#4056)."
+  },
   "circuit-breaker-registry": {
     "mbt": [
       "circuit-breaker-registry"
@@ -1651,6 +1661,16 @@
       "crates/actor/kernel/specs/interface/mailbox_throughput_deadline_contract.qnt#invariant"
     ],
     "scope": "The `throughput-deadline-time` of a dispatcher ends a mailbox run after the message during which it passed. A dispatcher takes the time of the default dispatcher when it names none, and zero turns the deadline off. Verified by Lean 4 proofs of the choice between the two times, and by replaying the model on two actors that share one pool thread (#2397)."
+  },
+  "dispatcher-uncaught-error": {
+    "mbt": [
+      "system-log-filter-work"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt#invariant",
+      "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt#workStep"
+    ],
+    "scope": "A throw of the log handler at a failed task ends the thread of a thread pool, a fork-join pool, a pinned dispatcher and an affinity pool. The system logs it once as an uncaught error, unless the logging filter refuses it, and another thread has the place (#4056)."
   },
   "dispatcher-interceptor": {
     "lean": [

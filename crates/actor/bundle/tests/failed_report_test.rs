@@ -20,9 +20,7 @@
 //! (`AbstractDispatcher.scala:91-102,220-224`). A throw of the handler ends the task that
 //! reports, whose `TaskInvocation.run` publishes it (`AbstractDispatcher.scala:58-64`), and a
 //! second throw ends the thread, which the system logs (`ActorSystem.scala:875-880`). The expected
-//! events are the ones that the published `pekko-actor_2.13` 2.0.0 logged in the same situations,
-//! except for the last one of a pool thread: `Uncaught error from thread` follows there, and the
-//! pools here do not hand that failure to the system. Those tests check that the thread has ended.
+//! events are the ones that the published `pekko-actor_2.13` 2.0.0 logged in the same situations.
 
 use std::num::NonZeroUsize;
 use std::panic::panic_any;
@@ -46,6 +44,7 @@ use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DI
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_port::thread::ThreadNumbers;
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };
@@ -100,9 +99,16 @@ impl FailingLog {
   }
 }
 
-/// A pool that refuses the next tasks, as many as the test says.
-#[derive(Clone, Default)]
-struct Refusing(Arc<AtomicUsize>);
+/// A pool of two threads that refuses the next tasks, as many as the test says.
+#[derive(Clone)]
+struct Refusing(Arc<AtomicUsize>, Arc<dyn DispatcherExecutorFactory>);
+
+impl Refusing {
+  fn nothing() -> Self {
+    let threads = NonZeroUsize::new(2).expect("two threads");
+    Self(Arc::default(), Arc::new(ThreadPoolExecutorFactory::new(threads)))
+  }
+}
 
 struct RefusingPool {
   pool: Box<dyn DispatcherExecutor>,
@@ -125,17 +131,21 @@ impl DispatcherExecutor for RefusingPool {
 
 impl DispatcherExecutorFactory for Refusing {
   fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    let threads = NonZeroUsize::new(2).expect("two threads");
-    Box::new(RefusingPool { pool: ThreadPoolExecutorFactory::new(threads).create(name), refusals: self.clone() })
+    Box::new(RefusingPool { pool: self.1.create(name), refusals: self.clone() })
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
     self.create(name)
   }
+
+  fn numbered_by(&self, numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>> {
+    let pool = self.1.numbered_by(numbers)?;
+    Some(Box::new(Self(Arc::clone(&self.0), Arc::from(pool))))
+  }
 }
 
 fn system(name: &str, fails: fn(&str) -> bool) -> (ActorSystem, Arc<FailingLog>, Refusing) {
-  let refusing = Refusing::default();
+  let refusing = Refusing::nothing();
   let dispatchers =
     Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(refusing.clone()), Throughput::new(5));
   // A logger or dead letter listener that is still starting would take the refusals of the test.
@@ -179,8 +189,15 @@ fn a_report_that_panics_ends_its_sweep_as_a_failed_task() {
   serialized.resume().expect("the dispatcher takes the sweep");
 
   let [failed, next] = [(); 2].map(|()| threads.recv_timeout(limit()).expect("both tasks run"));
-  assert!(wait_until(|| serialized.to_string() == "Off" && log.has("TaskInvocation")), "{:?}", log.errors());
-  assert_eq!(log.errors(), ["Dispatcher: task failed", "TaskInvocation: handler failed at <task failed>"]);
+  assert!(wait_until(|| serialized.to_string() == "Off" && log.has("uncaught")), "{:?}", log.errors());
+  assert_eq!(
+    log.errors(),
+    [
+      "Dispatcher: task failed",
+      "TaskInvocation: handler failed at <task failed>",
+      "ActorSystemImpl(FailedTaskReport): uncaught: handler failed at <handler failed at <task failed>>",
+    ]
+  );
   assert_ne!(failed, next, "the sweep that failed took its thread with it");
 }
 
@@ -207,7 +224,7 @@ fn a_report_that_panics_for_a_refused_sweep_ends_the_thread() {
   resumed.send(()).expect("the first sweep waits");
 
   let first = threads.recv_timeout(limit()).expect("the first sweep runs");
-  assert!(wait_until(|| log.has("TaskInvocation")), "{:?}", log.errors());
+  assert!(wait_until(|| log.has("uncaught")), "{:?}", log.errors());
   let context = system.execution_context();
   // Two tasks at once take both threads of the pool, so one of them would be the first again.
   let both = Arc::new(Barrier::new(2));
@@ -222,7 +239,14 @@ fn a_report_that_panics_for_a_refused_sweep_ends_the_thread() {
   let later = [(); 2].map(|()| threads.recv_timeout(limit()).expect("the pool has two threads again"));
   assert!(!later.contains(&first), "the sweep that was refused took its thread with it");
   let errors = log.errors();
-  assert_eq!(errors, ["Dispatcher: executeTask was rejected twice!".to_owned(), format!("TaskInvocation: {REFUSED}")]);
+  assert_eq!(
+    errors,
+    [
+      "Dispatcher: executeTask was rejected twice!".to_owned(),
+      format!("TaskInvocation: {REFUSED}"),
+      format!("ActorSystemImpl(RefusedSweepReport): uncaught: handler failed at <{REFUSED}>"),
+    ]
+  );
   assert_eq!((serialized.to_string().as_str(), serialized.size()), ("On", 1));
 }
 

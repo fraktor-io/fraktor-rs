@@ -45,3 +45,4 @@ pub use managed_blocking::blocking;
 pub use thread_pool_config::ThreadPoolConfig;
 pub use thread_pool_executor::ThreadPoolExecutor;
 pub use thread_pool_executor_factory::ThreadPoolExecutorFactory;
+pub(crate) use worker_loop::{discard, report_uncaught};

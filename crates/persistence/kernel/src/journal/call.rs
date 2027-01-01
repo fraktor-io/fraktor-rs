@@ -74,6 +74,7 @@ pub(crate) fn protected<T: Send + 'static>(
       | CircuitBreakerError::Open(open) => open.into(),
       | CircuitBreakerError::Timeout(timeout) => timeout.into(),
       | CircuitBreakerError::Unscheduled(refusal) => refusal.into(),
+      | CircuitBreakerError::Refused(refusal) => refusal.into_cause(),
     })
   }
 }

@@ -28,7 +28,9 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_port::{thread::ThreadNumbers, DispatcherExecutor, ExecutionFailure, RejectedExecution};
+use fraktor_actor_port::{
+  thread::ThreadNumbers, DispatcherExecutor, ExecutionFailure, PanicPayload, RejectedExecution,
+};
 
 use super::{
   fork_join_config::ForkJoinConfig,
@@ -36,7 +38,7 @@ use super::{
   fork_join_state::ForkJoinState,
   pool_gate::PoolGate,
   task_queues::{Queued, TaskQueues},
-  worker_loop::{run_tasks, Task},
+  worker_loop::{report_uncaught, run_tasks, Failed, Task},
 };
 use crate::thread_numbers::OwnThreadNumbers;
 
@@ -327,15 +329,18 @@ impl Shared {
         task
       };
       let take = || or_end(worker.take(slot));
-      let replace = || {
+      // The task itself calls the handler of the thread in Pekko, so it comes before the replacement
+      // (`ForkJoinExecutorConfigurator.scala:82-96`).
+      let fail = |payload: PanicPayload| {
+        let left = report_uncaught(&*worker.numbers, payload);
         registration.set(None);
-        let replaced = worker.replace_after_panic(slot);
-        if !replaced {
+        let ends = worker.replace_after_panic(slot);
+        if !ends {
           registration.set(Some(WorkerRegistration::enter(&worker, slot)));
         }
-        replaced
+        Failed { ends, left }
       };
-      run_tasks(or_end(worker.take_first(slot)), take, replace);
+      run_tasks(or_end(worker.take_first(slot)), take, fail);
     };
     thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work).map(drop)
   }

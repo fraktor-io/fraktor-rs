@@ -20,14 +20,18 @@ use core::{
   time::Duration,
 };
 use std::{
-  sync::{mpsc::channel, Arc, Mutex},
+  panic::resume_unwind,
+  sync::{
+    mpsc::{channel, Sender},
+    Arc, Mutex,
+  },
   thread,
 };
 
 use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings, FixedPoolSize},
   thread::ThreadNumbers,
-  DispatcherExecutor, DispatcherExecutorFactory, Runnable,
+  DispatcherExecutor, DispatcherExecutorFactory, PanicPayload, Runnable,
 };
 use tokio::runtime::{Builder, Runtime};
 
@@ -120,6 +124,46 @@ fn the_threads_of_all_executors_take_their_numbers_from_the_system() {
     let task = Runnable::new(move || drop(sender.send(thread::current().name().map(str::to_owned))));
     executor.execute(task).expect("the executor takes the task");
     assert_eq!(received.recv_timeout(dilated(WAIT)), Ok(Some(name.to_owned())));
+  }
+}
+
+/// Notes the name of each thread whose task panicked, and the text of the panic.
+struct Handler(Mutex<Sender<(String, Option<&'static str>)>>);
+
+impl ThreadNumbers for Handler {
+  fn next_number(&self) -> usize {
+    1
+  }
+
+  fn uncaught(&self, thread_name: &str, payload: PanicPayload) -> Option<PanicPayload> {
+    let seen = (thread_name.to_owned(), payload.downcast_ref().copied());
+    self.0.lock().expect("no thread panics here").send(seen).expect("the test listens");
+    Some(payload)
+  }
+}
+
+// `ThreadPoolBuilder.scala:255-261`
+#[test]
+fn a_panic_that_leaves_a_task_goes_to_the_handler_of_the_system_once() {
+  let on_threads = runtime(1);
+  let on_tasks = runtime(2);
+  for (runtime, prefix) in [(&on_threads, "pool-"), (&on_tasks, "tokio-")] {
+    let (uncaught, seen) = channel();
+    let factory = TokioDispatcherExecutorFactory::for_default_dispatcher(runtime.handle());
+    let factory = factory.numbered_by(Box::new(Handler(Mutex::new(uncaught)))).expect("the threads have numbers");
+    for executor in [factory.create("pool"), factory.create_pinned("pool-pinned")] {
+      let (sender, ran_on) = channel();
+      let task = Runnable::new(move || {
+        sender.send(thread::current().name().unwrap_or_default().to_owned()).expect("the test listens");
+        resume_unwind(Box::new("the task failed"));
+      });
+      executor.execute(task).expect("the executor takes the task");
+
+      let name = ran_on.recv_timeout(dilated(WAIT)).expect("the task runs");
+      assert_eq!(seen.recv_timeout(dilated(WAIT)), Ok((name.clone(), Some("the task failed"))));
+      assert!(name.starts_with(prefix) || name.starts_with("pool-pinned-"), "{name}");
+      assert!(seen.try_recv().is_err(), "the handler hears of the failure once");
+    }
   }
 }
 

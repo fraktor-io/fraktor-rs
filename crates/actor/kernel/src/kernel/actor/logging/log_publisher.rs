@@ -419,25 +419,36 @@ impl LogPublisher {
     message: &str,
   ) {
     with_quiet_drop(payload.map(ErrorCause::from_payload), |cause| {
-      if !self.is_error_enabled() {
-        return;
-      }
-      let mut event = Error::with_cause_and_message(
-        cause_type.to_string(),
-        cause_message,
-        self.log_source.clone(),
-        self.log_class.value(),
-        Some(message),
-      )
-      .with_diagnostics(self.mdc.clone(), self.actor_log_class);
-      if let Some(cause) = cause {
-        event = event.with_captured_cause(cause.clone());
-      }
-      if let Some(name) = &self.logger_name {
-        event = event.with_logger_name(name.clone());
-      }
-      self.publish(event);
+      self.error_with_captured(cause_type, cause_message, cause.as_ref(), message);
     });
+  }
+
+  /// As [`error_with_failure`](Self::error_with_failure), for a caller that keeps the failure.
+  pub(crate) fn error_with_captured(
+    &self,
+    cause_type: &'static str,
+    cause_message: Option<String>,
+    cause: Option<&ErrorCause>,
+    message: &str,
+  ) {
+    if !self.is_error_enabled() {
+      return;
+    }
+    let mut event = Error::with_cause_and_message(
+      cause_type.to_string(),
+      cause_message,
+      self.log_source.clone(),
+      self.log_class.value(),
+      Some(message),
+    )
+    .with_diagnostics(self.mdc.clone(), self.actor_log_class);
+    if let Some(cause) = cause {
+      event = event.with_captured_cause(cause.clone());
+    }
+    if let Some(name) = &self.logger_name {
+      event = event.with_logger_name(name.clone());
+    }
+    self.publish(event);
   }
 
   /// Publishes a warning event with the metadata of `cause` whose message

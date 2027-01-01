@@ -25,12 +25,14 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_port::{thread::ThreadNumbers, DispatcherExecutor, ExecutionFailure, RejectedExecution};
+use fraktor_actor_port::{
+  thread::ThreadNumbers, DispatcherExecutor, ExecutionFailure, PanicPayload, RejectedExecution,
+};
 
 use super::{
   thread_pool_config::ThreadPoolConfig,
   thread_pool_state::{Next, SubmitOutcome, ThreadPoolState},
-  worker_loop::{run_tasks, Task},
+  worker_loop::{report_uncaught, run_tasks, Failed, Task},
 };
 use crate::thread_numbers::OwnThreadNumbers;
 
@@ -75,6 +77,7 @@ pub struct ThreadPoolExecutor {
 
 struct Shared {
   name: String,
+  numbers: Arc<dyn ThreadNumbers>,
   state: Mutex<ThreadPoolState>,
   available: Condvar,
 }
@@ -101,8 +104,8 @@ impl ThreadPoolExecutor {
   pub(crate) fn numbered(name: &str, config: ThreadPoolConfig, numbers: Arc<dyn ThreadNumbers>) -> Self {
     assert!(!name.contains('\0'), "the name of a thread pool cannot contain a NUL byte: {name:?}");
     config.check();
-    let state = Mutex::new(ThreadPoolState::new(config, numbers));
-    Self { shared: Arc::new(Shared { name: name.to_owned(), state, available: Condvar::new() }) }
+    let state = Mutex::new(ThreadPoolState::new(config, Arc::clone(&numbers)));
+    Self { shared: Arc::new(Shared { name: name.to_owned(), numbers, state, available: Condvar::new() }) }
   }
 }
 
@@ -162,22 +165,27 @@ impl Shared {
   /// Starts the thread `number`, which waits for the lock that the caller holds.
   fn start_thread(shared: &Arc<Self>, number: usize) -> io::Result<()> {
     let worker = Arc::clone(shared);
-    let work = move || run_tasks(worker.first(number), || worker.take(), || Self::replace(&worker));
+    let work = move || run_tasks(worker.first(number), || worker.take(), |payload| Self::fail(&worker, payload));
     let started = thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work);
     started
       .map(drop)
       .map_err(|error| io::Error::new(error.kind(), format!("failed to start a thread of {}: {error}", shared.name)))
   }
 
-  /// Leaves the place of the current thread, whose task panicked, to a new one.
-  /// Returns `true`, because the current one ends in any case.
-  fn replace(shared: &Arc<Self>) -> bool {
+  /// Ends the current thread, whose task panicked with `payload`. A new one has
+  /// its place before the system logs the panic.
+  fn fail(shared: &Arc<Self>, payload: PanicPayload) -> Failed {
+    Self::replace(shared);
+    Failed { ends: true, left: report_uncaught(&*shared.numbers, payload) }
+  }
+
+  /// Leaves the place of the current thread to a new one.
+  fn replace(shared: &Arc<Self>) {
     let replaced = shared.lock().replace(|number| Self::start_thread(shared, number));
     if let Err(error) = replaced {
       // Nobody waits for this thread, so the panic hook is the one to tell.
       drop(panic::catch_unwind(AssertUnwindSafe(|| panic!("{error}"))));
     }
-    true
   }
 
   /// Waits for the first task of the thread `number`.

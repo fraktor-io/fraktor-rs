@@ -320,7 +320,7 @@ fn sync_open_stays_open_after_calling_success_method() {
   let breaker = long_reset_timeout_cb();
   assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.open_latch);
-  breaker.cb().succeed();
+  breaker.cb().succeed().unwrap();
   assert!(breaker.cb().is_open());
 }
 
@@ -330,7 +330,7 @@ fn sync_open_stays_open_after_calling_fail_method() {
   let breaker = long_reset_timeout_cb();
   assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.open_latch);
-  breaker.cb().fail();
+  breaker.cb().fail().unwrap();
   assert!(breaker.cb().is_open());
 }
 
@@ -413,7 +413,7 @@ fn sync_half_open_opens_on_calling_fail_method() {
   let breaker = short_reset_timeout_cb();
   sync_half_open(&breaker, SHORT_RESET_TIMEOUT);
   reset_latch(&breaker.open_latch);
-  breaker.cb().fail();
+  breaker.cb().fail().unwrap();
   check_latch(&breaker.open_latch);
 }
 
@@ -422,7 +422,7 @@ fn sync_half_open_opens_on_calling_fail_method() {
 fn sync_half_open_closes_on_calling_success_method() {
   let breaker = short_reset_timeout_cb();
   sync_half_open(&breaker, SHORT_RESET_TIMEOUT);
-  breaker.cb().succeed();
+  breaker.cb().succeed().unwrap();
   check_latch(&breaker.closed_latch);
 }
 
@@ -531,7 +531,7 @@ fn sync_closed_increments_failure_count_on_even_number_considered_failure() {
 fn sync_closed_increments_failure_count_on_fail_method() {
   let breaker = long_call_timeout_cb();
   assert_eq!(breaker.cb().current_failure_count(), 0);
-  breaker.cb().fail();
+  breaker.cb().fail().unwrap();
   check_latch(&breaker.open_latch);
   assert_eq!(breaker.cb().current_failure_count(), 1);
 }
@@ -580,7 +580,7 @@ fn sync_closed_resets_failure_count_after_success_method() {
   assert_eq!(breaker.cb().current_failure_count(), 0);
   assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   assert_eq!(breaker.cb().current_failure_count(), 1);
-  breaker.cb().succeed();
+  breaker.cb().succeed().unwrap();
   assert_eq!(breaker.cb().current_failure_count(), 0);
 }
 

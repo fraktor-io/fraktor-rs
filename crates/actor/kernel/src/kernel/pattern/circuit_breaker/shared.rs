@@ -18,7 +18,6 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::any::{self, Any};
@@ -28,17 +27,17 @@ use fraktor_actor_domain::pattern::{
   CircuitBreakerFailureClass, CircuitBreakerMachine, CircuitBreakerPhase, ResetTimeoutBackoff,
 };
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{Clock, PanicPayload};
+use fraktor_actor_port::Clock;
 
 use crate::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
-use crate::kernel::actor::supervision::{ActorError, IntoCallbackResult};
-use crate::kernel::execution_context::SubmitFailure;
-use crate::kernel::execution_host::{catch_unwind, ignore_unwind, random_u64};
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::execution_context::{SubmitFailure, TaskReportPanic};
+use crate::kernel::execution_host::random_u64;
 use crate::kernel::pattern::circuit_breaker::{
   config::CircuitBreakerSettings,
-  error::{CircuitBreakerError, CircuitBreakerFailureError, CircuitBreakerOpenError},
+  error::{CircuitBreakerError, CircuitBreakerFailureError, CircuitBreakerOpenError, CircuitBreakerRefusal},
   CallListener, CircuitBreakerListeners, TransitionListener,
 };
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
@@ -141,7 +140,9 @@ impl CircuitBreakerShared {
       | CircuitBreakerError::Timeout(_) => {
         CircuitBreakerFailureClass::Direct(CircuitBreakerFailureError::TIMEOUT_CLASS)
       },
-      | CircuitBreakerError::Open(_) | CircuitBreakerError::Unscheduled(_) => return false,
+      | CircuitBreakerError::Open(_) | CircuitBreakerError::Unscheduled(_) | CircuitBreakerError::Refused(_) => {
+        return false;
+      },
     };
     class.allowlist_class().is_some_and(|name| self.exception_allowlist.contains(name))
   }
@@ -175,8 +176,9 @@ impl CircuitBreakerShared {
   /// refusal: an open breaker reports the time left before its reset, a
   /// half-open one zero (`CircuitBreaker.scala:966-974`, `:1015-1018`). The
   /// time left is read after the breaker-open listeners are notified, as
-  /// Pekko's `Open.invoke` does.
-  pub(crate) fn admit(&self) -> Result<CircuitBreakerPhase, CircuitBreakerOpenError> {
+  /// Pekko's `Open.invoke` does. An executor that does not take one of these
+  /// listeners refuses the call in place of that.
+  pub(crate) fn admit<E>(&self) -> Result<CircuitBreakerPhase, CircuitBreakerError<E>> {
     let admission = self.state.with(|state| {
       let origin = state.machine.phase();
       if state.machine.admit() {
@@ -186,9 +188,11 @@ impl CircuitBreakerShared {
       }
     });
     admission.map_err(|origin| {
-      self.notify_breaker_open();
+      if let Err(refusal) = self.notify_breaker_open() {
+        return CircuitBreakerError::Refused(refusal);
+      }
       let remaining = if origin == CircuitBreakerPhase::Open { self.remaining_open() } else { Duration::ZERO };
-      CircuitBreakerOpenError::new(remaining)
+      CircuitBreakerError::Open(CircuitBreakerOpenError::new(remaining))
     })
   }
 
@@ -199,30 +203,33 @@ impl CircuitBreakerShared {
   }
 
   /// Applies the success of a call admitted in `origin`.
-  pub(crate) fn call_succeeded(this: &Arc<Self>, origin: CircuitBreakerPhase) {
-    Self::apply(this, Step::Succeeded(origin));
+  pub(crate) fn call_succeeded(this: &Arc<Self>, origin: CircuitBreakerPhase) -> Result<(), CircuitBreakerRefusal> {
+    Self::apply(this, Step::Succeeded(origin))
   }
 
   /// Applies the failure of a call admitted in `origin`.
-  pub(crate) fn call_failed(this: &Arc<Self>, origin: CircuitBreakerPhase) {
-    Self::apply(this, Step::Failed(origin));
+  pub(crate) fn call_failed(this: &Arc<Self>, origin: CircuitBreakerPhase) -> Result<(), CircuitBreakerRefusal> {
+    Self::apply(this, Step::Failed(origin))
   }
 
   /// Pekko's `succeed()`: a success of the current state.
-  pub(crate) fn succeed(this: &Arc<Self>) {
-    Self::apply(this, Step::SucceedCurrent);
+  pub(crate) fn succeed(this: &Arc<Self>) -> Result<(), CircuitBreakerRefusal> {
+    Self::apply(this, Step::SucceedCurrent)
   }
 
   /// Pekko's `fail()`: a failure of the current state.
-  pub(crate) fn fail(this: &Arc<Self>) {
-    Self::apply(this, Step::FailCurrent);
+  pub(crate) fn fail(this: &Arc<Self>) -> Result<(), CircuitBreakerRefusal> {
+    Self::apply(this, Step::FailCurrent)
   }
 
-  fn attempt_reset(this: &Arc<Self>) {
-    Self::apply(this, Step::ResetTimeoutElapsed);
+  fn attempt_reset(this: &Arc<Self>) -> Result<(), CircuitBreakerRefusal> {
+    Self::apply(this, Step::ResetTimeoutElapsed)
   }
 
-  fn apply(this: &Arc<Self>, step: Step) {
+  /// Applies `step`, and then does what the new state brings with it, outside
+  /// the state lock. The first thing that is refused ends that
+  /// (`CircuitBreaker.scala:651-660`, `:897-900`), and the new state stands.
+  fn apply(this: &Arc<Self>, step: Step) -> Result<(), CircuitBreakerRefusal> {
     let draw = if step.can_open() { this.backoff_draw() } else { 0.0 };
     let entered = this.state.with(|state| {
       let phase = match step {
@@ -245,12 +252,12 @@ impl CircuitBreakerShared {
       Some(Entered { phase, reset_delay })
     });
     let Some(entered) = entered else {
-      return;
+      return Ok(());
     };
-    if entered.phase == CircuitBreakerPhase::Open && !Self::enter_open(this, entered.reset_delay, draw) {
-      return;
+    if entered.phase == CircuitBreakerPhase::Open {
+      Self::enter_open(this, entered.reset_delay, draw)?;
     }
-    this.notify_transition(entered.phase);
+    this.notify_transition(entered.phase)
   }
 
   /// The rest of Pekko's `Open._enter` once the breaker is open: records the
@@ -261,33 +268,22 @@ impl CircuitBreakerShared {
   /// opening's reset leaves the open state, and it is scheduled after the
   /// time is recorded, so no other transition comes in between. A refusal
   /// made between the transition and the recording measures against the
-  /// previous opening's time, as one made before Pekko's `set` does. Returns
-  /// `false` where Pekko throws out of `_enter` before `enter` notifies the
-  /// transition listeners (`:897-899`): the scheduler refuses the reset, or
+  /// previous opening's time, as one made before Pekko's `set` does. Fails
+  /// where Pekko throws out of `_enter` before `enter` notifies the
+  /// transition listeners (`:897-900`): the scheduler refuses the reset, or
   /// the candidate is a finite duration beyond Pekko's range. Either leaves
-  /// the breaker open with its reset timeout unchanged, and is reported to
-  /// the executor.
-  fn enter_open(this: &Arc<Self>, reset_delay: Duration, draw: f64) -> bool {
+  /// the breaker open with its reset timeout unchanged.
+  fn enter_open(this: &Arc<Self>, reset_delay: Duration, draw: f64) -> Result<(), CircuitBreakerRefusal> {
     let opened_at = this.now();
     this.state.with(|state| state.opened_at = opened_at);
-    if let Err(error) = Self::schedule_reset(this, reset_delay) {
-      this.executor.report_failure(Some(&format!("circuit breaker could not schedule its reset timer: {error:?}")));
-      return false;
-    }
+    Self::schedule_reset(this, reset_delay).map_err(CircuitBreakerRefusal::ResetTimer)?;
     let settings = this.settings;
-    let advanced: Result<(), Duration> = this.state.with(|state| {
+    this.state.with(|state| {
       let current = state.backoff.current();
-      let candidate = settings.backoff_candidate(current, draw).ok_or(current)?;
+      let candidate = settings.backoff_candidate(current, draw).ok_or(CircuitBreakerRefusal::ResetTimeout(current))?;
       state.backoff.advance(candidate);
       Ok(())
-    });
-    if let Err(current) = advanced {
-      this.executor.report_failure(Some(&format!(
-        "circuit breaker could not back off its reset timeout of {current:?}: the next one is too large a duration"
-      )));
-      return false;
-    }
-    true
+    })
   }
 
   /// A number from 0 (inclusive) to 1 (exclusive) for the random part of the
@@ -301,44 +297,20 @@ impl CircuitBreakerShared {
   }
 
   /// Schedules the reset of the open state. Both refusals (a delay beyond
-  /// the scheduler's range, a scheduler that has shut down) are permanent.
+  /// the scheduler's range, a scheduler that has shut down) are permanent. The
+  /// reset is a task of the breaker's executor (`CircuitBreaker.scala:1054-1056`),
+  /// and fails with what it cannot hand over.
   fn schedule_reset(this: &Arc<Self>, delay: Duration) -> Result<(), ScheduleError> {
     let breaker = Arc::downgrade(this);
     let task = FnSchedulerTask::new(move || {
-      if let Some(breaker) = breaker.upgrade() {
-        Self::attempt_reset(&breaker);
+      let Some(breaker) = breaker.upgrade() else {
+        return;
+      };
+      if let Err(refusal) = Self::attempt_reset(&breaker) {
+        fail_task(&*breaker.executor, refusal.into_cause());
       }
     });
     this.scheduler.schedule_once(delay, Arc::from(Box::new(task) as Box<dyn SchedulerTask>), this.executor()).map(drop)
-  }
-
-  /// Runs `settle`, a part of a call's settlement that Pekko runs as a timer
-  /// task or as a completion callback on `parasitic` or the breaker's
-  /// executor (`CircuitBreaker.scala:814-853`), and reports an `Err` it
-  /// returns or a panic in it, as those report a callback that throws
-  /// (`Promise.scala`, `Transformation.handleFailure`) and go on. What
-  /// `settle` did before it failed stays done. A host that cannot catch a
-  /// panic lets it unwind; an `Err` is reported on every host.
-  pub(crate) fn settle_reported<R: IntoCallbackResult<()>>(&self, settle: impl FnOnce() -> R) {
-    match catch_unwind(|| settle().into_callback_result()) {
-      | Ok(Ok(())) => {},
-      | Ok(Err(error)) => report_callback_failure(&*self.executor, error),
-      | Err(payload) => self.report_settlement_panic(payload),
-    }
-  }
-
-  /// Reports a call settlement that panicked. A report that panics in turn,
-  /// or whose cause panics when dropped, ends the report and not the
-  /// settlement that made it; a report that panics while it still holds a
-  /// cause that panics when dropped panics twice and aborts.
-  fn report_settlement_panic(&self, payload: PanicPayload) {
-    let message = payload
-      .downcast_ref::<&'static str>()
-      .map(|text| String::from(*text))
-      .or_else(|| payload.downcast_ref::<String>().cloned());
-    ignore_unwind(|| {
-      self.executor.report_failure_with_cause(message.as_deref(), any::type_name::<PanicPayload>(), Some(payload));
-    });
   }
 
   /// Schedules `task` on the scheduler for the call timeout, running it on
@@ -375,79 +347,76 @@ impl CircuitBreakerShared {
     self.listeners.with(|listeners| listeners.add_call_timeout(listener));
   }
 
-  fn notify_transition(&self, phase: CircuitBreakerPhase) {
+  fn notify_transition(&self, phase: CircuitBreakerPhase) -> Result<(), CircuitBreakerRefusal> {
     let listeners = self.listeners.with(|listeners| listeners.transition(phase));
-    self.run_listeners(listeners);
+    self.run_listeners(listeners)
   }
 
-  fn notify_breaker_open(&self) {
+  fn notify_breaker_open(&self) -> Result<(), CircuitBreakerRefusal> {
     let listeners = self.listeners.with(|listeners| listeners.breaker_open());
-    self.run_listeners(listeners);
+    self.run_listeners(listeners)
   }
 
-  fn run_listeners(&self, listeners: Vec<TransitionListener>) {
-    for listener in listeners {
-      self.execute_listener(move || listener.as_ref()());
-    }
+  fn run_listeners(&self, listeners: Vec<TransitionListener>) -> Result<(), CircuitBreakerRefusal> {
+    listeners.into_iter().try_for_each(|listener| self.execute_listener(move || listener.as_ref()()))
   }
 
-  pub(crate) fn notify_call_success(&self, start: Duration) {
+  pub(crate) fn notify_call_success(&self, start: Duration) -> Result<(), CircuitBreakerRefusal> {
     let listeners = self.listeners.with(|listeners| listeners.call_success());
-    self.run_call_listeners(listeners, start);
+    self.run_call_listeners(listeners, start)
   }
 
-  pub(crate) fn notify_call_failure(&self, start: Duration) {
+  pub(crate) fn notify_call_failure(&self, start: Duration) -> Result<(), CircuitBreakerRefusal> {
     let listeners = self.listeners.with(|listeners| listeners.call_failure());
-    self.run_call_listeners(listeners, start);
+    self.run_call_listeners(listeners, start)
   }
 
-  pub(crate) fn notify_call_timeout(&self, start: Duration) {
+  pub(crate) fn notify_call_timeout(&self, start: Duration) -> Result<(), CircuitBreakerRefusal> {
     let listeners = self.listeners.with(|listeners| listeners.call_timeout());
-    self.run_call_listeners(listeners, start);
+    self.run_call_listeners(listeners, start)
   }
 
-  fn run_call_listeners(&self, listeners: Vec<CallListener>, start: Duration) {
+  fn run_call_listeners(&self, listeners: Vec<CallListener>, start: Duration) -> Result<(), CircuitBreakerRefusal> {
     if listeners.is_empty() {
-      return;
+      return Ok(());
     }
     let elapsed = self.now().saturating_sub(start);
-    for listener in listeners {
-      self.execute_listener(move || listener(elapsed));
-    }
+    listeners.into_iter().try_for_each(|listener| self.execute_listener(move || listener(elapsed)))
   }
 
-  /// Runs `listener` on the breaker's executor, which gets the `Err` it
-  /// returns as it gets a listener's exception in Pekko. An executor that does not take
-  /// the listener reports that, too, and the other listeners still get their turn. The task holds the
-  /// executor weakly: a queued task that held it would keep an executor nobody
-  /// drives alive through its own queue.
+  /// Runs `listener` as a task of the breaker's executor, which fails with the
+  /// `Err` that the listener returns (`CircuitBreaker.scala:786-795`). The
+  /// task holds the executor weakly: a queued task that held it would keep an
+  /// executor nobody drives alive through its own queue.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the report of a refusal does. In Pekko the refusal itself leaves the
-  /// notification for the same callers: `succeed` and `fail`, a call that an open breaker refuses,
-  /// the task of the reset timer, and the settlement of a call (`CircuitBreaker.scala:679-718,791`).
-  fn execute_listener(&self, listener: impl FnOnce() -> Result<(), ActorError> + Send + 'static) {
+  /// Returns the failure of an executor that does not take the listener. The
+  /// caller hands over no later one then, as Pekko's loop ends with the
+  /// exception of `execute`.
+  fn execute_listener(
+    &self,
+    listener: impl FnOnce() -> Result<(), ActorError> + Send + 'static,
+  ) -> Result<(), CircuitBreakerRefusal> {
     let executor = Arc::downgrade(&self.executor);
     let handed_over = self.executor.execute(Box::new(move || {
       if let Err(error) = listener() {
         if let Some(executor) = executor.upgrade() {
-          report_callback_failure(&*executor, error);
+          fail_task(&*executor, error);
         }
       }
     }));
-    if let Err(failure) = handed_over {
-      SubmitFailure::Refused(failure).report_to(&self.executor);
-    }
+    handed_over.map_err(|failure| CircuitBreakerRefusal::Listener(SubmitFailure::Refused(failure).into_error()))
   }
 }
 
-/// Reports the failure a user callback returned, with the failure as its
-/// cause. A report that panics ends the report and not what made it.
-fn report_callback_failure(executor: &dyn TaskExecutor, error: ActorError) {
-  ignore_unwind(|| {
+/// Ends the running task of `executor` with `error`, as `TaskInvocation.run`
+/// does with an exception (`AbstractDispatcher.scala:58-64`). A panic of the log
+/// handler that gets it, or of the text of `error`, leaves the task.
+fn fail_task(executor: &dyn TaskExecutor, error: ActorError) {
+  TaskReportPanic::of(move || {
     let message = error.text();
     let cause_type = error.cause_type();
-    executor.report_failure_with_cause(message.as_deref(), cause_type, Some(Box::new(error)));
+    executor.report_task_failure(message.as_deref(), cause_type, Some(Box::new(error)));
   });
 }

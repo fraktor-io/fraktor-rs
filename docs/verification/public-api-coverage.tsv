@@ -3320,6 +3320,7 @@ pub enum fraktor_actor_kernel::kernel::pattern::StatusAskError	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOptions	backoff-supervisor
 pub enum fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOptionsError	data-value
 pub enum fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerError<E>	data-value
+pub enum fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerRefusal	data-value
 pub enum fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerSettingsError	data-value
 pub enum fraktor_actor_kernel::kernel::pattern::promise_ref::PromiseRefError	promise-ref
 pub enum fraktor_actor_kernel::kernel::routing::Routee	gap-actor-routing
@@ -5503,7 +5504,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::c
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::call_with_sync_circuit_breaker_defining_failure<T, E, R>(&self, body: impl FnOnce() -> Result<T, E>, define_failure: impl Fn(&Result<T, CircuitBreakerError<E>>) -> R + Send + Sync + 'static) -> Result<T, CircuitBreakerError<E>> where T: 'static, E: 'static, R: IntoCallbackResult<bool>	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::current_failure_count(&self) -> u32	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::downgrade(&self) -> WeakCircuitBreaker	circuit-breaker-weak-handle
-pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::fail(&self)	circuit-breaker
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::fail(&self) -> Result<(), CircuitBreakerRefusal>	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::is_closed(&self) -> bool	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::is_half_open(&self) -> bool	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::is_open(&self) -> bool	circuit-breaker
@@ -5517,7 +5518,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::o
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::on_half_open<R: IntoCallbackResult<()>>(&self, callback: impl Fn() -> R + Send + Sync + 'static) -> &Self	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::on_open<R: IntoCallbackResult<()>>(&self, callback: impl Fn() -> R + Send + Sync + 'static) -> &Self	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::settings(&self) -> CircuitBreakerSettings	circuit-breaker
-pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::succeed(&self)	circuit-breaker
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::succeed(&self) -> Result<(), CircuitBreakerRefusal>	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::with_exponential_backoff(&self, max_reset_timeout: Duration) -> Self	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::with_random_factor(&self, random_factor: f64) -> Result<Self, CircuitBreakerSettingsError>	circuit-breaker-factors
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::WeakCircuitBreaker::upgrade(&self) -> Option<CircuitBreaker>	circuit-breaker-weak-handle
@@ -5530,6 +5531,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBre
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerOpenError::message(&self) -> &str	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerOpenError::new(remaining_duration: Duration) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerOpenError::with_message(remaining_duration: Duration, message: impl Into<String>) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerRefusal::into_cause(self) -> ActorError	circuit-breaker-refusal
 pub fn fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture::on_complete(self, callback: impl FnOnce(Result<T, ActorError>) + Send + 'static, executor: Arc<dyn TaskExecutor>)	detached-future
 pub fn fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture::start(work: impl Future<Output = T> + Send + 'static, dispatcher: Arc<dyn TaskExecutor>) -> Self	detached-future
 pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop(target: &ActorRef, timeout: Duration) -> GracefulStopFuture	gap-actor-time
@@ -5895,6 +5897,7 @@ pub fn fraktor_actor_port::thread::NoThread::cause(&self) -> &(dyn Error + Send 
 pub fn fraktor_actor_port::thread::NoThread::new(cause: Box<dyn Error + Send + Sync>) -> Self	thread-names
 pub fn fraktor_actor_port::thread::ThreadFactory::new_thread(&self, task: Box<dyn FnOnce() + Send>) -> NewThread	thread-names
 pub fn fraktor_actor_port::thread::ThreadNumbers::next_number(&self) -> usize	thread-names
+pub fn fraktor_actor_port::thread::ThreadNumbers::uncaught(&self, _thread_name: &str, payload: PanicPayload) -> Option<PanicPayload>	dispatcher-uncaught-error
 pub fn fraktor_actor_port::thread::ThreadSpawner::spawn(&self, name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread>	thread-names
 pub fn fraktor_actor_typed_domain::behavior::InterceptorDecision::decide_deduplicate(is_unhandled: bool, is_same: bool, is_alive: bool, duplicate_exists: bool) -> Self	typed-interceptor-decision
 pub fn fraktor_actor_typed_domain::behavior::InterceptorDecision::decide_message_routing(accepts_any: bool, type_matches: bool) -> Self	typed-interceptor-decision
@@ -10980,8 +10983,12 @@ pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreak
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerError::Failed(E)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerError::Open(CircuitBreakerOpenError)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerError::Panicked(ActorError)	data-value
+pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerError::Refused(CircuitBreakerRefusal)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerError::Timeout(TimeoutError)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerError::Unscheduled(ScheduleError)	data-value
+pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerRefusal::Listener(ActorError)	data-value
+pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerRefusal::ResetTimeout(Duration)	data-value
+pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerRefusal::ResetTimer(ScheduleError)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerSettingsError::DurationOutOfRange(Duration)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerSettingsError::ExponentialBackoffFactorTooSmall(f64)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerSettingsError::RandomFactorOutOfRange(f64)	data-value

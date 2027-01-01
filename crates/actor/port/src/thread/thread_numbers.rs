@@ -14,13 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The numbers of the threads of an actor system.
+//! The numbers of the threads of an actor system, and the log for what ends them.
 
-/// Gives the threads of an actor system the numbers in their names.
+use crate::PanicPayload;
+
+/// Gives the threads of an actor system the numbers in their names, and logs
+/// what ends one of them.
 ///
-/// Plays the part of the `counter` of Pekko's `MonitorableThreadFactory`, which
-/// the factory of a system shares with its copies for the dispatchers
-/// (`ThreadPoolBuilder.scala:235-253`).
+/// Plays the part of the `counter` and of the `exceptionHandler` of Pekko's
+/// `MonitorableThreadFactory`, which the factory of a system shares with its
+/// copies for the dispatchers (`ThreadPoolBuilder.scala:235-261`).
 pub trait ThreadNumbers: Send + Sync {
   /// Returns the number after the last one given, beginning with 1.
   ///
@@ -28,4 +31,15 @@ pub trait ThreadNumbers: Send + Sync {
   /// used its number up. The call neither blocks nor calls back, so an executor
   /// may make it while it holds a lock.
   fn next_number(&self) -> usize;
+
+  /// Logs `payload`, a panic that has left the task of the thread `thread_name`,
+  /// as the uncaught exception handler of the system does
+  /// (`ActorSystem.scala:875-880`). A panic of a log handler ends here.
+  ///
+  /// Returns what is left of `payload`, if anything. Its drop may panic, or wait
+  /// for a task that only this thread can run, so the thread drops it when it has
+  /// no more tasks. The default logs nothing, for threads that belong to no system.
+  fn uncaught(&self, _thread_name: &str, payload: PanicPayload) -> Option<PanicPayload> {
+    Some(payload)
+  }
 }

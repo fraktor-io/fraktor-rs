@@ -31,7 +31,8 @@ use crate::kernel::actor::scheduler::{
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::execution_host::catch_unwind;
 use crate::kernel::pattern::circuit_breaker::{
-  error::{CircuitBreakerError, CircuitBreakerOpenError},
+  error::{CircuitBreakerError, CircuitBreakerRefusal},
+  settlement_report::settle_reported,
   CallSettlement, CircuitBreakerShared,
 };
 use crate::kernel::routing::TimeoutError;
@@ -45,6 +46,10 @@ pub(crate) type DefineFailureFn<T, E> =
   dyn Fn(&CircuitBreakerShared, &Result<T, CircuitBreakerError<E>>) -> Result<bool, ActorError> + Send + Sync;
 
 type DefineFailure<T, E> = Arc<DefineFailureFn<T, E>>;
+
+/// The context of the callbacks of a timed call, which has no log: what fails
+/// there goes to the standard error (`CircuitBreaker.scala:828-853`).
+const PARASITIC: InlineTaskExecutor = InlineTaskExecutor::new();
 
 /// The message of the breaker's `timeoutEx` (`CircuitBreaker.scala:727`).
 const CALL_TIMEOUT_MESSAGE: &str = "Circuit Breaker Timed out.";
@@ -107,8 +112,8 @@ where
   T: Send + 'static,
   E: Send + 'static,
 {
-  pub(crate) fn refused(open: CircuitBreakerOpenError) -> Self {
-    Self { state: CallState::Ended(Err(CircuitBreakerError::Open(open))) }
+  pub(crate) fn refused(refused: CircuitBreakerError<E>) -> Self {
+    Self { state: CallState::Ended(Err(refused)) }
   }
 
   /// Runs `body` through the breaker in `origin` (Pekko's `callThrough`,
@@ -204,15 +209,15 @@ impl<T: 'static, E: 'static> Attempt<T, E> {
         // The caller's future completes before the timeout listeners run, as
         // Pekko's `tryFailure` completes it before
         // `notifyCallTimeoutListeners` (`CircuitBreaker.scala:837-840`).
-        breaker.settle_reported(|| {
+        settle_reported(&PARASITIC, || {
           if let Some(waker) = settlement.take_waker() {
             waker.wake();
           }
         });
-        breaker.settle_reported(|| breaker.notify_call_timeout(start));
+        settle_reported(&PARASITIC, || breaker.notify_call_timeout(start).map_err(CircuitBreakerRefusal::into_cause));
       }
     });
-    let parasitic: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
+    let parasitic: Arc<dyn TaskExecutor> = Arc::from(Box::new(PARASITIC) as Box<dyn TaskExecutor>);
     let cancellable = breaker.schedule_call_timeout(Box::new(task) as Box<dyn SchedulerTask>, parasitic)?;
     Ok(CallTimer { settlement, cancellable, define_failure, ignores_failure: CircuitBreakerShared::ignores_failure })
   }
@@ -231,14 +236,14 @@ impl<T, E> Attempt<T, E> {
   /// Ends the call with the body's `result`, unless its call timer ended it first.
   fn complete(&self, result: Result<T, CircuitBreakerError<E>>) -> Result<T, CircuitBreakerError<E>> {
     let Some(timer) = self.timer.as_ref() else {
-      self.breaker.settle_reported(|| {
-        if result.is_ok() {
-          self.breaker.notify_call_success(self.start);
-          CircuitBreakerShared::call_succeeded(&self.breaker, self.origin);
+      settle_reported(&*self.breaker.executor(), || {
+        let settled = if result.is_ok() {
+          count_success(&self.breaker, self.origin, self.start)
         } else {
-          self.breaker.notify_call_failure(self.start);
-          CircuitBreakerShared::call_failed(&self.breaker, self.origin);
-        }
+          let notified = self.breaker.notify_call_failure(self.start);
+          notified.and_then(|()| CircuitBreakerShared::call_failed(&self.breaker, self.origin))
+        };
+        settled.map_err(CircuitBreakerRefusal::into_cause)
       });
       return result;
     };
@@ -248,7 +253,9 @@ impl<T, E> Attempt<T, E> {
     timer.cancellable.cancel();
     settle_judged(&self.breaker, self.origin, self.start, &*timer.define_failure, &result);
     if result.as_ref().err().is_some_and(|error| !(timer.ignores_failure)(&self.breaker, error)) {
-      self.breaker.settle_reported(|| self.breaker.notify_call_failure(self.start));
+      settle_reported(&PARASITIC, || {
+        self.breaker.notify_call_failure(self.start).map_err(CircuitBreakerRefusal::into_cause)
+      });
     }
     result
   }
@@ -264,11 +271,22 @@ impl<T, E> Drop for Attempt<T, E> {
   }
 }
 
+/// The success listeners come first, and one that the executor does not take
+/// keeps the success from being counted (`CircuitBreaker.scala:815-817`,
+/// `:831-833`).
+fn count_success(
+  breaker: &Arc<CircuitBreakerShared>,
+  origin: CircuitBreakerPhase,
+  start: Duration,
+) -> Result<(), CircuitBreakerRefusal> {
+  breaker.notify_call_success(start)?;
+  CircuitBreakerShared::call_succeeded(breaker, origin)
+}
+
 /// Pekko's completion callback of a timed call (`CircuitBreaker.scala:828-834`):
 /// judges `result` with `define_failure` and counts it in `origin`, reporting
 /// a judgment that fails, which counts neither way, or a panic in what
-/// counting it runs (an inline listener) as
-/// [`CircuitBreakerShared::settle_reported`] does.
+/// counting it runs (an inline listener) as [`settle_reported`] does.
 fn settle_judged<T, E>(
   breaker: &Arc<CircuitBreakerShared>,
   origin: CircuitBreakerPhase,
@@ -276,14 +294,13 @@ fn settle_judged<T, E>(
   define_failure: &DefineFailureFn<T, E>,
   result: &Result<T, CircuitBreakerError<E>>,
 ) {
-  breaker.settle_reported(|| {
-    if define_failure(breaker, result)? {
-      CircuitBreakerShared::call_failed(breaker, origin);
+  settle_reported(&PARASITIC, || {
+    let counted = if define_failure(breaker, result)? {
+      CircuitBreakerShared::call_failed(breaker, origin)
     } else {
-      breaker.notify_call_success(start);
-      CircuitBreakerShared::call_succeeded(breaker, origin);
-    }
-    Ok(())
+      count_success(breaker, origin, start)
+    };
+    counted.map_err(CircuitBreakerRefusal::into_cause)
   });
 }
 
