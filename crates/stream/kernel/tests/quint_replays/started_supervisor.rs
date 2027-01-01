@@ -31,6 +31,12 @@ use super::drive::drive_until;
 /// Runs an empty island and waits for its start. `/system` starts the supervisor on a thread of its
 /// own; from then on `run_until_idle` drives the supervisor and its islands on this thread.
 pub(crate) fn await_supervisor(system: &mut ActorSystem, materializer: &StreamMaterializer) {
+  let started = run_empty_island(materializer);
+  assert!(drive_until(system, |_| started.load(Ordering::SeqCst)), "the stream supervisor starts");
+}
+
+/// Hands the supervisor an empty island, and returns the flag that the start of the island sets.
+pub(crate) fn run_empty_island(materializer: &StreamMaterializer) -> Arc<AtomicBool> {
   let started = Arc::new(AtomicBool::new(false));
   let flag = Arc::clone(&started);
   let mut stage = StageLogic::new(vec![], vec![]);
@@ -41,5 +47,5 @@ pub(crate) fn await_supervisor(system: &mut ActorSystem, materializer: &StreamMa
   });
   let island = materializer.materialize_interpreter(GraphInterpreter::new(vec![stage], vec![]), None);
   drop(island.expect("materialize the empty island"));
-  assert!(drive_until(system, |_| started.load(Ordering::SeqCst)), "the stream supervisor starts");
+  started
 }
