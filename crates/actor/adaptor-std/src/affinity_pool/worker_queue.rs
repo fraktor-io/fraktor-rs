@@ -28,18 +28,23 @@ use std::{
 use fraktor_actor_port::Runnable;
 
 use super::pool_state::PoolState;
+use crate::drop_one_by_one::DropOneByOne;
+
+#[cfg(test)]
+#[path = "worker_queue_test.rs"]
+mod tests;
 
 /// Bounded per-worker queue (`BoundedAffinityTaskQueue`,
 /// `AffinityPool.scala:102`).
 pub(super) struct WorkerQueue {
   capacity: usize,
-  tasks: Mutex<VecDeque<Runnable>>,
+  tasks: Mutex<DropOneByOne<VecDeque<Runnable>>>,
 }
 
 impl WorkerQueue {
   /// Creates an empty bounded queue with capacity `capacity`.
   pub(super) fn new(capacity: usize) -> Self {
-    Self { capacity, tasks: Mutex::new(VecDeque::with_capacity(capacity.min(512))) }
+    Self { capacity, tasks: Mutex::new(DropOneByOne(VecDeque::with_capacity(capacity.min(512)))) }
   }
 
   /// Attempts to enqueue `task` while `pool_state` still accepts tasks and the
@@ -60,7 +65,7 @@ impl WorkerQueue {
 
   /// Detaches and returns all queued tasks so the caller can drop them outside
   /// the queue lock.
-  pub(super) fn drain_all(&self) -> VecDeque<Runnable> {
+  pub(super) fn drain_all(&self) -> DropOneByOne<VecDeque<Runnable>> {
     let mut guard = self.tasks.lock().unwrap_or_else(PoisonError::into_inner);
     mem::take(&mut *guard)
   }

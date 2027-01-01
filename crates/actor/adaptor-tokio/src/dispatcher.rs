@@ -16,6 +16,7 @@
 
 //! The executor that runs the mailboxes of a dispatcher on Tokio.
 
+mod drop_one_by_one;
 mod lookout;
 mod run_queue;
 mod runtime_watch;

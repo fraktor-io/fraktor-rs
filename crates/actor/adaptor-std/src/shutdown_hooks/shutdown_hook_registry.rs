@@ -18,12 +18,7 @@
 //! shutdown hooks.
 
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
-use core::{
-  any::Any,
-  cell::Cell,
-  mem::{self, ManuallyDrop},
-  panic::AssertUnwindSafe,
-};
+use core::{cell::Cell, mem, panic::AssertUnwindSafe};
 use std::{
   panic,
   sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -31,6 +26,8 @@ use std::{
 };
 
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId};
+
+use crate::drop_one_by_one::{discard_unwind, DropOneByOne};
 
 #[cfg(test)]
 #[path = "shutdown_hook_registry_test.rs"]
@@ -55,12 +52,12 @@ enum Phase {
 struct RegistryState {
   next_id: u64,
   phase: Phase,
-  hooks: BTreeMap<ShutdownHookId, RegisteredHook>,
+  hooks: DropOneByOne<BTreeMap<ShutdownHookId, RegisteredHook>>,
 }
 
 impl RegistryState {
   const fn new() -> Self {
-    Self { next_id: 1, phase: Phase::Open, hooks: BTreeMap::new() }
+    Self { next_id: 1, phase: Phase::Open, hooks: DropOneByOne(BTreeMap::new()) }
   }
 }
 
@@ -145,7 +142,7 @@ impl ShutdownHookRegistry {
     let drained = mem::take(&mut state.hooks);
     drop(state);
 
-    run_concurrently(drained.into_values());
+    run_concurrently(drained.into_inner().into_values());
 
     self.lock_state().phase = Phase::Completed;
     self.completed.notify_all();
@@ -193,13 +190,4 @@ fn run_isolated(hook: Box<dyn FnOnce() + Send + 'static>) {
   set_running_hook(true);
   discard_unwind(panic::catch_unwind(AssertUnwindSafe(hook)));
   set_running_hook(false);
-}
-
-/// Discards a caught panic, whose payload may panic again while it drops.
-fn discard_unwind<T>(outcome: Result<T, Box<dyn Any + Send>>) {
-  if let Err(payload) = outcome {
-    if let Err(drop_failure) = panic::catch_unwind(AssertUnwindSafe(|| drop(payload))) {
-      let _leaked = ManuallyDrop::new(drop_failure);
-    }
-  }
 }

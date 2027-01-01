@@ -27,7 +27,7 @@ use std::sync::Mutex;
 
 use fraktor_actor_port::{Clock, Transport, WakeSignal};
 
-use crate::{condvar::CondvarSignal, SystemClock};
+use crate::{condvar::CondvarSignal, drop_one_by_one::DropOneByOne, SystemClock};
 
 use std::process;
 use std::sync::MutexGuard;
@@ -59,7 +59,7 @@ mod tests;
 /// envelopes; the crate that assembles the actor system carries them through it
 /// (#946, design §2.5).
 pub struct ChannelBoundary<E> {
-  queue: Mutex<VecDeque<E>>,
+  queue: Mutex<DropOneByOne<VecDeque<E>>>,
   arrived: Condvar,
   open: Mutex<bool>,
   pending: AtomicUsize,
@@ -71,7 +71,7 @@ impl<E> ChannelBoundary<E> {
   /// Creates a boundary whose two ends are held by this one object.
   pub fn new() -> Self {
     Self {
-      queue: Mutex::new(VecDeque::new()),
+      queue: Mutex::new(DropOneByOne::default()),
       arrived: Condvar::new(),
       open: Mutex::new(true),
       pending: AtomicUsize::new(0),
@@ -100,7 +100,7 @@ impl<E> ChannelBoundary<E> {
     process::exit(-1)
   }
 
-  fn lock_queue(&self) -> MutexGuard<'_, VecDeque<E>> {
+  fn lock_queue(&self) -> MutexGuard<'_, DropOneByOne<VecDeque<E>>> {
     self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
   }
 

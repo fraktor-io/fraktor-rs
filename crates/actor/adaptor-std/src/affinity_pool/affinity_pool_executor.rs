@@ -394,9 +394,7 @@ impl Shared {
   }
 
   fn drop_queued_tasks(slot: &WorkerSlot) {
-    for task in slot.queue.drain_all() {
-      drop(panic::catch_unwind(AssertUnwindSafe(|| drop(task))));
-    }
+    drop(slot.queue.drain_all());
   }
 
   fn on_worker_exit(shared: &Arc<Self>, slot_index: usize) {

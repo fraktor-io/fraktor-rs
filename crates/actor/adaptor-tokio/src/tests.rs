@@ -30,6 +30,10 @@ use std::{
 
 use tokio::runtime::{Builder, Runtime};
 
+mod bombs;
+
+pub(crate) use bombs::in_a_child_process;
+
 pub(crate) fn dilated(duration: Duration) -> Duration {
   let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
     .ok()

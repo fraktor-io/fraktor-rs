@@ -185,7 +185,7 @@ fn dispose(payload: PanicPayload) {
 /// The drop of a payload that is not a text may panic too. That second panic is
 /// stopped as well, and only its own payload stays in memory, because its drop
 /// could panic again.
-fn contain(act: impl FnOnce()) {
+pub(super) fn contain(act: impl FnOnce()) {
   if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(act)) {
     if payload.is::<&'static str>() || payload.is::<String>() {
       drop(payload);
