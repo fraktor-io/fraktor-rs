@@ -418,10 +418,10 @@ impl EventStream {
     }
   }
 
-  /// Names the caller's execution context for the logging guard: the one
-  /// the execution host names, or else the one the boundary names.
+  /// Names the caller's execution context for the logging guard, with the
+  /// boundary of the system (`execution_host::effective_context_id`).
   pub(crate) fn context(&self) -> Option<usize> {
-    execution_host::context_id().or_else(|| self.boundary.as_ref().and_then(|boundary| boundary.reentry_context_id()))
+    execution_host::effective_context_id(self.boundary.as_deref())
   }
 
   /// Starts the handle that turns unhandled messages into debug events.

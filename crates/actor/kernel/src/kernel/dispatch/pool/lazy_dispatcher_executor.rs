@@ -27,8 +27,8 @@ use core::time::Duration;
 
 use fraktor_actor_domain::dispatch::{CreationJoin, DispatcherLifecycle, LifecycleStep};
 use fraktor_actor_port::{
-  execution_context_id, execution_host, executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory,
-  ExecutionFailure, RejectedExecution, Runnable, RunnableVTable, WakeSignal,
+  execution_host, executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure,
+  RejectedExecution, Runnable, RunnableVTable, WakeSignal,
 };
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -36,6 +36,7 @@ use super::{refused_task::execute_twice, LazyDispatcherPrerequisites, Refusal};
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, SchedulerTask, TaskExecutor, WeakScheduler};
 use crate::kernel::dispatch::{calling_thread::CallerExecutor, MessageDispatcherInterceptor, DEFAULT_SHUTDOWN_TIMEOUT};
 use crate::kernel::drop_one_by_one::DropOneByOne;
+use crate::kernel::execution_host::effective_context_id;
 use crate::kernel::sync::{Arc, LockCell, Weak};
 
 #[cfg(test)]
@@ -260,7 +261,7 @@ impl LazyDispatcherExecutor {
   /// dispatcher has terminated, while attached execution-context tasks may
   /// recreate the executor after termination.
   fn executor_for(&self, allow_after_terminate: bool) -> Option<Arc<dyn DispatcherExecutor>> {
-    let context = execution_context_id();
+    let context = effective_context_id(None);
     let mut generation = None;
     loop {
       let access = self.state.with(|state| {

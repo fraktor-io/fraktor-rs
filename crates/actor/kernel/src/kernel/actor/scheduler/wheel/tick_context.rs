@@ -18,7 +18,7 @@
 
 use portable_atomic::{AtomicUsize, Ordering};
 
-use crate::kernel::execution_host::context_id;
+use crate::kernel::execution_host::effective_context_id;
 
 /// The value that names no execution context.
 const NO_CONTEXT: usize = usize::MAX;
@@ -35,7 +35,7 @@ impl TickContext {
   /// Returns the value that names the context of the caller. A platform that
   /// cannot tell its threads apart has one value for all of them.
   pub(crate) fn of_caller() -> usize {
-    context_id().unwrap_or(NO_CONTEXT)
+    effective_context_id(None).unwrap_or(NO_CONTEXT)
   }
 
   /// Notes that the caller begins a tick.
@@ -52,6 +52,6 @@ impl TickContext {
   /// cannot tell its threads apart answers `false`.
   pub(crate) fn is_here(&self) -> bool {
     let ticking = self.0.load(Ordering::Acquire);
-    ticking != NO_CONTEXT && context_id() == Some(ticking)
+    ticking != NO_CONTEXT && effective_context_id(None) == Some(ticking)
   }
 }

@@ -22,7 +22,6 @@ use alloc::vec::Vec;
 use core::mem;
 use core::time::Duration;
 
-use fraktor_actor_port::execution_context_id;
 use fraktor_actor_port::execution_host;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
@@ -36,7 +35,7 @@ use crate::kernel::dispatch::message_queue::CustomQueueUse;
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::message_queue::UnstartedOffer;
-use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
+use crate::kernel::execution_host::{catch_unwind, effective_context_id, ignore_unwind, resume_panic};
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, LockCell, ReentrantCell, SetOnce, SpinLockFactory};
 
@@ -47,7 +46,7 @@ mod tests;
 /// Returns whether senders can wait here for the start of an actor.
 pub(crate) fn host_can_block() -> bool {
   let host = execution_host();
-  execution_context_id().is_some() && host.new_wait_signal().is_some() && host.wait_time().is_some()
+  effective_context_id(None).is_some() && host.new_wait_signal().is_some() && host.wait_time().is_some()
 }
 
 /// The queue of an actor that `attachChild` created, until its guardian

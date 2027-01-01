@@ -4701,11 +4701,10 @@ impl SharedTables {
     }
   }
 
-  /// Returns the effective execution context ID, preferring the execution host
-  /// and falling back to the shard boundary's reentry context ID (matching
-  /// `GatedExecutor::declared_context`).
+  /// Names the caller's execution context with the boundary of this system
+  /// (`execution_host::effective_context_id`).
   pub(crate) fn effective_context_id(&self) -> Option<usize> {
-    execution_host::context_id().or_else(|| self.boundary_reentry_context_id()).filter(|context| *context != usize::MAX)
+    execution_host::effective_context_id(Some(&*self.boundary))
   }
 
   /// Returns the map key for per-context state in [`ExecutorState`].
@@ -6981,12 +6980,6 @@ impl SharedTables {
         );
       }
     }
-  }
-
-  /// Returns the execution context the system's boundary names for the
-  /// caller (`ShardBoundary::reentry_context_id`).
-  pub(crate) fn boundary_reentry_context_id(&self) -> Option<usize> {
-    self.boundary.reentry_context_id()
   }
 
   /// Releases the delivery count for an accepted notice that was removed.

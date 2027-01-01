@@ -24,7 +24,7 @@
 
 use alloc::boxed::Box;
 
-use fraktor_actor_port::{execution_context_id, execution_host, sync::LockFactory};
+use fraktor_actor_port::{execution_host, sync::LockFactory};
 
 use super::{super::executor_value::SharedTables, boxed_queue};
 use crate::kernel::{
@@ -36,6 +36,7 @@ use crate::kernel::{
     calling_thread::{CallingThreadQueue, ContextKeyFn},
     message_queue::{CustomQueue, MessageQueue, MessageQueueFactory},
   },
+  execution_host::effective_context_id,
   sync::Arc,
 };
 
@@ -98,11 +99,8 @@ impl SharedTables {
   /// Returns what names the calling context of a sender.
   fn context_key(&self) -> ContextKeyFn {
     let boundary = Arc::clone(&self.boundary);
-    Arc::from(Box::new(move || {
-      execution_context_id()
-        .or_else(|| boundary.reentry_context_id())
-        .filter(|context| *context != usize::MAX)
-        .unwrap_or(0)
-    }) as Box<dyn Fn() -> usize + Send + Sync>)
+    Arc::from(
+      Box::new(move || effective_context_id(Some(&*boundary)).unwrap_or(0)) as Box<dyn Fn() -> usize + Send + Sync>
+    )
   }
 }
