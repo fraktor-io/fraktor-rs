@@ -19,7 +19,10 @@
 use alloc::sync::Arc;
 use core::marker::PhantomData;
 
-use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef};
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef},
+  message::Message,
+};
 
 use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 
@@ -39,6 +42,10 @@ impl<T: 'static, U: Send + 'static> UpcastRef<T, U> {
 impl<T: 'static, U: Send + 'static> ActorRefImpl<U> for UpcastRef<T, U> {
   fn tell(&self, message: U) {
     self.inner.tell_any(ErasedMessage::new(message));
+  }
+
+  fn tell_made_from(&self, message: U, event: Message) {
+    self.inner.tell_any(ErasedMessage::new(message).made_from(event));
   }
 
   fn tell_boxed(&self, message: ErasedMessage) {

@@ -132,7 +132,7 @@ pub(super) fn listed_run(tables: &SharedTables) -> (Arc<Mailbox<ActorCell>>, Man
   let (limits, manual) = (RunLimits::new(Throughput::new(1)), Arc::downgrade(&tables.manual));
   let queue = Arc::new(UnboundedQueue::new(&StdLockFactory));
   let mailbox = Arc::new(
-    Mailbox::for_actor(queue, limits, manual, Arc::new(|_| {}))
+    Mailbox::for_actor(queue, limits, manual, Arc::new(|_, _| {}))
       .with_pool_slot(slot)
       .with_reservations(Arc::clone(&tables.reservations)),
   );

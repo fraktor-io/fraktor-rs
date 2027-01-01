@@ -143,8 +143,11 @@ fn tell_classic<U: Send + 'static>(message: ErasedMessage, target: &ClassicActor
     message.deliver(target);
     return;
   }
-  match message.into_box().downcast::<U>() {
-    | Ok(message) => target.tell(CarriedMessage::new(*message).into_message(), target.no_sender()),
+  let (message, event) = message.into_parts();
+  match message.downcast::<U>() {
+    | Ok(message) => {
+      target.tell(CarriedMessage::new(*message).into_message().made_from(event), target.no_sender());
+    },
     | Err(_) => panic!("a child whose messages are of type {} was sent a message of another type", type_name::<U>()),
   }
 }

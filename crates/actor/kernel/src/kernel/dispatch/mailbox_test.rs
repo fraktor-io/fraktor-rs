@@ -32,6 +32,7 @@ use crate::kernel::dispatch::balancing_dispatcher::BalancingTeam;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::Next;
+use crate::kernel::dispatch::mailbox::RefusedRoute;
 use crate::kernel::dispatch::mailbox::RunOutcome;
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
@@ -1041,7 +1042,7 @@ mod routed_startup_mbt_test {
 impl super::Refused {
   pub(crate) fn into_one(self) -> Envelope {
     match self {
-      | Self::One(envelope) | Self::TimedOut(envelope) => envelope,
+      | Self::Closed(envelope) | Self::Full(envelope) | Self::TimedOut(envelope) => envelope,
       | Self::Late(mut envelopes) => {
         assert_eq!(envelopes.len(), 1, "expected a single refused envelope, got {}", envelopes.len());
         envelopes.pop().expect("len is 1")
@@ -1051,7 +1052,7 @@ impl super::Refused {
 
   pub(crate) fn into_vec(self) -> Vec<Envelope> {
     match self {
-      | Self::One(envelope) | Self::TimedOut(envelope) => vec![envelope],
+      | Self::Closed(envelope) | Self::Full(envelope) | Self::TimedOut(envelope) => vec![envelope],
       | Self::Late(envelopes) => envelopes,
     }
   }
@@ -1115,9 +1116,9 @@ impl<C: MailboxCell> Mailbox<C> {
   /// the route a required argument of `with_queue` and `for_actor` (design
   /// section 4.1); a unit test passes a recorder where production passes the
   /// dead letter route.
-  pub(crate) fn recording_refused_route() -> Arc<dyn Fn(Envelope) + Send + Sync> {
+  pub(crate) fn recording_refused_route() -> Arc<RefusedRoute> {
     let refused: Arc<Mutex<Vec<Envelope>>> = Arc::new(Mutex::new(Vec::new()));
-    Arc::new(move |envelope: Envelope| {
+    Arc::new(move |envelope: Envelope, _| {
       refused.lock().unwrap().push(envelope);
     })
   }
@@ -1228,7 +1229,7 @@ fn late_drained_logger_queue_envelope_flushes_instead_of_dead_letters() {
 
   let dead_letters: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
   let dl_recorder = Arc::clone(&dead_letters);
-  let refused_route: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(move |env: Envelope| {
+  let refused_route: Arc<RefusedRoute> = Arc::new(move |env: Envelope, _| {
     if let Some(info) = env.message().downcast_ref::<Info>() {
       dl_recorder.lock().unwrap().push(info.message().unwrap_or_default().to_string());
     }
@@ -1363,7 +1364,7 @@ fn non_closing_queue_panic_after_close_drains_late_envelope_in_offer() {
 
   let routed: Arc<Mutex<Vec<u32>>> = Arc::new(Mutex::new(Vec::new()));
   let routed_recorder = Arc::clone(&routed);
-  let refused_route: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(move |env: Envelope| {
+  let refused_route: Arc<RefusedRoute> = Arc::new(move |env: Envelope, _| {
     if let Some(value) = env.message().downcast_ref::<u32>() {
       routed_recorder.lock().unwrap().push(*value);
     }
@@ -1414,7 +1415,7 @@ fn envelope_addressed_before_a_non_closing_queue_is_built_keeps_its_recipient_on
 
   let routed = Arc::new(Mutex::new(Vec::new()));
   let recorder = Arc::clone(&routed);
-  let refused_route: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(move |refused: Envelope| {
+  let refused_route: Arc<RefusedRoute> = Arc::new(move |refused: Envelope, _| {
     recorder.lock().unwrap().push((number(&refused), refused.into_parts().0));
   });
   let mailbox = Arc::new(

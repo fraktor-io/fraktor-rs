@@ -586,6 +586,25 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-187
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:40-45
+  SCN-ES-044:
+    quint_runs: [typed_event_stream_forwarder_contract::aFullMailboxMakesALetterOfADeadLetterTest, typed_event_stream_forwarder_contract::aFullMailboxMakesALetterOfAnyOtherEventTest, typed_event_stream_forwarder_contract::aClosedMailboxDropsADeadLetterTest, typed_event_stream_forwarder_contract::aClosedMailboxMakesALetterOfAnyOtherEventTest]
+    quint_invariants: [typed_event_stream_forwarder_contract::onlyAClosedMailboxDropsADeadLetter]
+    quint_actions: [typed_event_stream_forwarder_contract::fillUp, typed_event_stream_forwarder_contract::stop, typed_event_stream_forwarder_contract::takeAgain]
+    mbt_replays: [mbt-replays/typed-event-stream-forwarder.json, mbt-replays/typed-event-stream-forwarder-mutants.json]
+    rust_tests:
+      - crates/actor-testkit-typed/bundle/tests/event_stream_full_mailbox_test.rs::a_dead_letter_that_a_full_mailbox_refuses_is_the_message_of_another
+      - crates/actor-testkit-typed/bundle/tests/event_stream_full_mailbox_test.rs::every_event_that_a_full_mailbox_refuses_becomes_a_dead_letter
+      - crates/actor-testkit-typed/bundle/tests/event_stream_full_mailbox_test.rs::a_refused_event_of_the_typed_stream_counts_as_the_classic_event
+      - crates/actor-testkit-typed/bundle/tests/event_stream_full_mailbox_test.rs::a_subscriber_that_has_room_again_gets_the_next_dead_letter
+      - crates/actor-testkit-typed/bundle/tests/event_stream_full_mailbox_test.rs::a_dead_letter_left_in_the_mailbox_of_a_stopped_subscriber_is_dropped
+      - crates/actor-testkit-typed/bundle/tests/event_stream_full_mailbox_test.rs::a_publisher_on_the_only_thread_of_the_subscriber_returns
+      - crates/actor/bundle/tests/bounded_mailbox_overflow_test.rs::a_dead_letter_that_an_open_mailbox_has_no_room_for_is_published
+      - crates/actor/bundle/tests/bounded_mailbox_overflow_test.rs::a_dead_letter_for_a_stopped_actor_is_dropped
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:436-450
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:69-72
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:705-714
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
 negative_control_runs:
   event_stream_subscriptions_contract::bugDeclareWithoutInheritingBreaksTheInvariantTest:
     ears_ids: [EARS-ES-001]
@@ -988,6 +1007,14 @@ negative_control_runs:
   typed_event_stream_forwarder_contract::bugClassicHidesTheEventTest:
     ears_ids: [EARS-ES-037]
     breaks: [typed_event_stream_forwarder_contract::everyPickIsToldOnce]
+    mbt_replays: [mbt-replays/typed-event-stream-forwarder-mutants.json]
+  typed_event_stream_forwarder_contract::bugFullMailboxDropsTheDeadLetterTest:
+    ears_ids: [EARS-ES-039]
+    breaks: [typed_event_stream_forwarder_contract::onlyAClosedMailboxDropsADeadLetter]
+    mbt_replays: [mbt-replays/typed-event-stream-forwarder-mutants.json]
+  typed_event_stream_forwarder_contract::bugClosedMailboxKeepsTheDeadLetterTest:
+    ears_ids: [EARS-ES-039]
+    breaks: [typed_event_stream_forwarder_contract::onlyAClosedMailboxDropsADeadLetter]
     mbt_replays: [mbt-replays/typed-event-stream-forwarder-mutants.json]
   typed_event_stream_forwarder_contract::bugUnsubscribeLosesThePickedTest:
     ears_ids: [EARS-ES-038]

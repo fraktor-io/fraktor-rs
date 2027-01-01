@@ -22,6 +22,7 @@ use core::any::Any;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef},
   drop_one_by_one::DropOneByOne,
+  message::Message,
 };
 
 use super::ErasedMessage;
@@ -38,12 +39,27 @@ pub trait ActorRefImpl<T>: Send + Sync {
   /// Delivers `message` to the actor.
   fn tell(&self, message: T);
 
+  /// Delivers `message`, which was made from the dead letter `event`.
+  ///
+  /// If the actor does not take it, the kernel does with it what it does with `event`. A
+  /// reference that has no kernel actor behind it cannot subscribe to the event stream, and
+  /// keeps the default, which only delivers.
+  #[doc(hidden)]
+  fn tell_made_from(&self, message: T, event: Message) {
+    self.tell(message);
+    drop(event);
+  }
+
   /// Delivers through a typed view of a reference whose protocol is a boxed message.
   fn tell_boxed(&self, message: ErasedMessage)
   where
     T: From<Box<dyn Any + Send>>,
   {
-    self.tell(T::from(message.into_box()));
+    let (message, event) = message.into_parts();
+    match event {
+      | Some(event) => self.tell_made_from(T::from(message), event),
+      | None => self.tell(T::from(message)),
+    }
   }
 
   /// Delivers a type-erased `message` to the actor.

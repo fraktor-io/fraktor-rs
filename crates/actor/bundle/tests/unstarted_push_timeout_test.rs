@@ -18,6 +18,7 @@
 //! while the guardian moves what the actor was sent before its start into its mailbox
 //! (`RepointableActorRef.scala:222, 267-290`).
 
+use std::any::type_name;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -131,6 +132,16 @@ fn sends_during_the_move(
   limit: Duration,
   dispatcher: Option<&str>,
 ) -> (Vec<u32>, Vec<String>) {
+  sends_one_during_the_move(Message::new(2_u32), setting, limit, dispatcher)
+}
+
+/// The same with `second` in place of 2. A dead letter about a dead letter shows both.
+fn sends_one_during_the_move(
+  second: Message,
+  setting: Option<UnstartedPushTimeout>,
+  limit: Duration,
+  dispatcher: Option<&str>,
+) -> (Vec<u32>, Vec<String>) {
   let (reached, at_the_queue) = mpsc::channel();
   let (returned, released) = mpsc::channel();
   let stopping = Arc::new(StoppingType(Mutex::new(Some(Gate { reached, released, limit }))));
@@ -150,8 +161,11 @@ fn sends_during_the_move(
     move |_sender, message| {
       let letter = message.downcast_ref::<DeadLetter>();
       let number = letter.and_then(|letter| letter.message().downcast_ref::<u32>()).map(u32::to_string);
+      let inner = letter.and_then(|letter| letter.message().downcast_ref::<DeadLetter>());
+      let inner =
+        inner.and_then(|inner| inner.message().downcast_ref::<u32>()).map(|inner| format!("DeadLetter({inner})"));
       let warning = message.downcast_ref::<Warning>().and_then(|warning| warning.message().map(str::to_string));
-      reports.lock().unwrap().extend(number.or(warning.filter(|text| text.starts_with("dropping message"))));
+      reports.lock().unwrap().extend(number.or(inner).or(warning.filter(|text| text.starts_with("dropping message"))));
     }
   });
   system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
@@ -171,7 +185,7 @@ fn sends_during_the_move(
     let nobody = system.dead_letters();
     move || {
       at_the_queue.recv_timeout(dilated(5_000)).expect("the guardian moves the first message");
-      actor.tell(2_u32, nobody);
+      actor.tell(second, nobody);
       // The move no longer listens when it has gone on by itself.
       match returned.send(()) {
         | Ok(()) | Err(_) => {},
@@ -199,6 +213,17 @@ fn a_sender_to_the_calling_thread_gives_up_after_the_timeout_of_the_setup() {
   let reports = vec![WARNING.to_string(), 2.to_string()];
   let sent = sends_during_the_move(Some(setting), dilated(3_000), Some(CALLING_THREAD_DISPATCHER_ID));
   assert_eq!(sent, (vec![1], reports));
+}
+
+/// The dead letters get a `DeadLetter` about whatever the sender gives up on, also when that is a
+/// `DeadLetter`. Only the mailbox of a stopped actor drops one (`dispatch/Mailboxes.scala:69-72`).
+#[test]
+fn a_dead_letter_that_a_sender_gives_up_on_becomes_the_message_of_another_one() {
+  let setting = UnstartedPushTimeout::new(dilated(40));
+  let letter = Message::new(DeadLetter::new(2_u32, ActorRef::ignore(), ActorRef::ignore()));
+  let warning = WARNING.replace("u32", type_name::<DeadLetter>());
+  let sent = sends_one_during_the_move(letter, Some(setting), dilated(3_000), None);
+  assert_eq!(sent, (vec![1], vec![warning, "DeadLetter(2)".to_string()]));
 }
 
 #[test]

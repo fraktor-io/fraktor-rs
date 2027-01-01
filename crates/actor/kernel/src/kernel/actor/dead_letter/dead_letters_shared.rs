@@ -39,6 +39,7 @@ use crate::kernel::actor::ActorIdentity;
 use crate::kernel::actor::Identify;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Terminated;
+use crate::kernel::dispatch::mailbox::Refusal;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::event::EventStreamBusWeak;
 use crate::kernel::message::Message;
@@ -88,7 +89,7 @@ impl DeadLettersShared {
   /// `SuppressedDeadLetter` are never counted as fresh dead letters.
   /// `DeadLetter` itself does not mix in `DeadLetterSuppression`
   /// (`ActorRef.scala:564`): `route_undeliverable` drops a `DeadLetter`
-  /// explicitly to prevent loops, while an `ActorSelectionMessage` carrying
+  /// explicitly for a closed mailbox, while an `ActorSelectionMessage` carrying
   /// a `DeadLetter` wraps it in an outer `DeadLetter` (`ActorRef.scala:675-685`).
   /// `Kill` has no place here: Pekko's `Kill` does not mix in
   /// `DeadLetterSuppression` (`Actor.scala:61`), so an undeliverable `Kill`
@@ -195,20 +196,27 @@ impl DeadLettersShared {
   /// provider together with the mailbox clean-up rules: a `DeadLetter`
   /// addressed to a stopped actor is dropped, never published, so a
   /// subscriber that stopped while subscribed to dead letters cannot make
-  /// dead letters circulate for ever. Any other message is published once:
+  /// dead letters circulate for ever (`dispatch/Mailboxes.scala:69-72`). A
+  /// full mailbox of a live actor does not look at what it refuses, and the
+  /// `DeadLetter` becomes the message of another one
+  /// (`dispatch/Mailbox.scala:436-450`). Any other message is published once:
   /// a suppressed payload as a [`SuppressedDeadLetter`] naming the dead
   /// letters handle as the reference that processed it, and any other
   /// payload as a [`DeadLetter`] naming the actor it was addressed to.
   ///
   /// This and the other entries of the rules name `dead_letters` for a message
-  /// without a sender (`ActorRef.scala:661, 684, 695, 714`).
+  /// without a sender (`ActorRef.scala:661, 684, 695, 714`). They take a message
+  /// that was made from a dead letter for that dead letter, which is what a
+  /// subscriber of Pekko is told.
   pub(crate) fn route_undeliverable(
     &self,
     message: Message,
     sender: ActorRef,
     recipient: ActorRef,
+    refusal: Refusal,
     dead_letters: &ActorRef,
   ) {
+    let message = message.into_refused();
     let sender = sender.or_dead_letters(|| dead_letters.clone());
     // The mailbox of dead letters tells the dead letters handle a
     // `DeadLetter`, whose selection the handle unwraps (`Mailboxes.scala:71`,
@@ -220,7 +228,12 @@ impl DeadLettersShared {
     if Self::handle_watch(&message, dead_letters) {
       return;
     }
-    match RejectedEnvelopeRoute::decide(self.payload_class(&message)) {
+    let class = self.payload_class(&message);
+    let route = match refusal {
+      | Refusal::Closed => RejectedEnvelopeRoute::decide(class),
+      | Refusal::Full => RejectedEnvelopeRoute::decide_full(class),
+    };
+    match route {
       | RejectedEnvelopeRoute::Drop => {},
       | RejectedEnvelopeRoute::WrapInPlainDeadLetter => {
         if let Some(suppressed) = message.downcast_ref::<SuppressedDeadLetter>() {
@@ -230,7 +243,7 @@ impl DeadLettersShared {
           // to. Republishing it as a fresh `SuppressedDeadLetter` would fail
           // the same delivery again and circulate for ever; wrapped in a
           // `DeadLetter` it is dropped by the rule above when its own delivery
-          // fails, so the chain ends.
+          // finds a closed mailbox, so the chain ends.
           let suppressed = suppressed.clone();
           self.publish_dead_letter(DeadLetter::new(suppressed, sender, recipient), dead_letters);
         }
@@ -265,6 +278,7 @@ impl DeadLettersShared {
   /// The envelope of a remote provider is opened first, whether it comes as it is or in a `DeadLetter`
   /// (`RemoteActorRefProvider.scala:134-148`).
   pub(crate) fn route_at_dead_letters(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
+    let message = message.into_refused();
     let carried = message.downcast_ref::<DeadLetter>().map_or(&message, DeadLetter::message);
     let unwrapped = self.unwrapper.get().and_then(|unwrapper| unwrapper.unwrap(carried, dead_letters));
     let message = unwrapped.map_or(message, Message::new);
@@ -366,6 +380,7 @@ impl DeadLettersShared {
   /// published when it is an `Identify`, a selection or a suppressed payload.
   /// Each event names `empty` as the recipient.
   pub(crate) fn route_at_empty(&self, message: Message, sender: ActorRef, empty: ActorRef, dead_letters: &ActorRef) {
+    let message = message.into_refused();
     let sender = sender.or_dead_letters(|| dead_letters.clone());
     let dead = message.downcast_ref::<DeadLetter>().map(|dead| (dead.message().clone(), dead.sender().clone()));
     let in_dead_letter = dead.is_some();

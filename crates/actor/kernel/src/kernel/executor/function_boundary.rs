@@ -21,7 +21,6 @@ use portable_atomic::{AtomicBool, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::dead_letter::DeadLetter;
-use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::executor::{ArrivalNotice, SharedTables};
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
@@ -159,7 +158,7 @@ impl FunctionBoundary {
       // dead letters route itself drops one: wrapping it again and
       // handing it back would make a stopped subscriber of
       // AllDeadLetters receive its own dead letter forever.
-      if message.downcast_ref::<DeadLetter>().is_some() || message.downcast_ref::<SuppressedDeadLetter>().is_some() {
+      if message.dead_letter_event().is_some() {
         return self.drop_message(message);
       }
       let Some(dead_letters) = &self.dead_letters else {

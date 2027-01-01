@@ -209,7 +209,7 @@ impl Linked {
 }
 
 fn mailbox_of(queue: Arc<dyn MessageQueue>, executor: Weak<ManualExecutor<ActorCell>>) -> Mailbox<ActorCell> {
-  Mailbox::for_actor(queue, RunLimits::new(Throughput::new(5)), executor, Arc::new(|_| {}))
+  Mailbox::for_actor(queue, RunLimits::new(Throughput::new(5)), executor, Arc::new(|_, _| {}))
 }
 
 fn actor_of(id: u64, mailbox: &Arc<Mailbox<ActorCell>>) -> ActorRef {

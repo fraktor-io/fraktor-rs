@@ -100,7 +100,7 @@ impl MessageDispatcherInterceptor for Unregistering {
 pub(super) fn unregister_behind_register(faults: &Faults) {
   let limits = RunLimits::new(Throughput::new(1));
   let queue = Arc::new(UnboundedQueue::new(&StdLockFactory));
-  let mailbox = Arc::new(Mailbox::<ActorCell>::for_actor(queue, limits, Weak::new(), Arc::new(|_| {})));
+  let mailbox = Arc::new(Mailbox::<ActorCell>::for_actor(queue, limits, Weak::new(), Arc::new(|_, _| {})));
   let interceptor = Unregistering { mailbox: Arc::downgrade(&mailbox), faults: faults.clone() };
   let interceptor: Arc<dyn MessageDispatcherInterceptor> = Arc::new(interceptor);
   mailbox.observer.attach(Some(Arc::downgrade(&interceptor)), &system().dead_letters());

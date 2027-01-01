@@ -110,7 +110,7 @@ impl MailboxCell for Quiet {
 fn mailbox_on(custom: &Arc<CustomQueue>) -> Arc<Mailbox<Quiet>> {
   let limits = RunLimits::new(Throughput::new(5));
   let mailbox =
-    Mailbox::for_actor(Arc::new(Arc::clone(custom)), limits, Weak::new(), Arc::new(|_refused: Envelope| {}));
+    Mailbox::for_actor(Arc::new(Arc::clone(custom)), limits, Weak::new(), Arc::new(|_refused: Envelope, _| {}));
   Arc::new(mailbox.with_custom_queue(Some(Arc::clone(custom))))
 }
 
@@ -215,7 +215,7 @@ fn the_close_of_a_mailbox_lets_go_of_the_owner_that_the_queue_keeps() {
   assert!(is_there(&mark), "the caller routes what the mailbox held before the queue goes");
   drop(drain);
   assert!(!is_there(&mark) && !mailbox.awaits_queue(), "a closed mailbox waits for no queue");
-  let Err(Refused::One(refused)) = mailbox.enqueue(envelope(2)) else { panic!("a closed mailbox takes nothing") };
+  let Err(Refused::Closed(refused)) = mailbox.enqueue(envelope(2)) else { panic!("a closed mailbox takes nothing") };
   assert_eq!(numbers(&[refused]), [2]);
 }
 
@@ -307,7 +307,7 @@ fn an_attached_actor_gets_its_queue_with_its_owner_when_it_starts() {
     Arc::new(Arc::clone(&unstarted)),
     limits,
     Weak::new(),
-    Arc::new(|_refused: Envelope| {}),
+    Arc::new(|_refused: Envelope, _| {}),
   )
   .with_custom_queue(Some(Arc::clone(&custom)))
   .with_unstarted_queue(unstarted);

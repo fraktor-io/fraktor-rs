@@ -51,14 +51,14 @@ use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::{
   calling_thread::ManualExecutor,
-  mailbox::Mailbox,
+  mailbox::{Mailbox, RefusedRoute},
   message_queue::UnboundedQueue,
   pool::{DispatcherPool, LazyDispatcherExecutor, LazyDispatcherPrerequisites},
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, RunLimits, SystemMessage, Throughput,
   DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
 use crate::kernel::executor::ActorCell;
-use crate::kernel::message::{Envelope, Message};
+use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 use crate::kernel::tests::{dilated, ChannelBoundary, CondvarSignal, NoSystem};
 
@@ -400,7 +400,7 @@ fn dropped_bound_mailbox_without_close_still_unregisters_once() {
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
   manual.install_pool(pool, Arc::new(NoSystem));
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
-  let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
+  let refused: Arc<RefusedRoute> = Arc::new(|_, _| {});
   let mailbox = Arc::new(
     Mailbox::for_actor(queue, RunLimits::new(Throughput::new(5)), Arc::downgrade(&manual), refused)
       .with_pool_slot(Some(0)),
@@ -517,7 +517,7 @@ fn panicking_register_still_finishes_lifecycle_so_later_close_unregisters() {
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
   manual.install_pool(pool, Arc::new(NoSystem));
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
-  let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
+  let refused: Arc<RefusedRoute> = Arc::new(|_, _| {});
   let mailbox = Arc::new(
     Mailbox::for_actor(queue, RunLimits::new(Throughput::new(5)), Arc::downgrade(&manual), refused)
       .with_pool_slot(Some(0)),

@@ -23,6 +23,9 @@ import MailboxRouting.QueueUse
 #print axioms MailboxRouting.Proofs.suppressed_routed_as_suppressed_dead_letter
 #print axioms MailboxRouting.Proofs.each_tell_accounted_for
 #print axioms MailboxRouting.Proofs.mailbox_dead_letter_invariant
+#print axioms MailboxRouting.Proofs.dead_letter_enqueue_refines
+#print axioms MailboxRouting.Proofs.full_mailbox_drops_nothing
+#print axioms MailboxRouting.Proofs.full_and_closed_differ_in_a_dead_letter_only
 #print axioms MailboxRouting.Proofs.status_new_is_open
 #print axioms MailboxRouting.Proofs.status_closed_never_can_be_scheduled
 #print axioms MailboxRouting.Proofs.status_suspended_requires_system_messages

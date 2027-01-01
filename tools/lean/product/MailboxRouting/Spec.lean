@@ -4,6 +4,7 @@ dead-letter routing, the run that waits in its mailbox, the messages told to a r
 no actor, the status word of a mailbox, and the callers inside its queue, translated from:
 - `crates/actor/kernel/specs/interface/closed_mailbox_routing_contract.qnt`
 - `crates/actor/kernel/specs/interface/mailbox_dead_letter_routing_contract.qnt`
+- `crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt`
 - `crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt`
 - `crates/actor/kernel/specs/interface/empty_ref_routing_contract.qnt`
 - `crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt`
@@ -19,6 +20,7 @@ What is translated:
 | `closed_mailbox_routing.qnt` | `expectedLetter` | `expectedLetter` |
 | `closed_mailbox_routing.qnt` | `watchClosed`, `unwatchClosed`, `stopClosed`, `resumeClosed`, `recreateClosed` | `ClosedSystemOutcome`, `routeClosedSystem` |
 | `mailbox_dead_letter_routing.qnt` | `tellAccepted`, `tellOverflow`, `tellOverflowSuppressed`, `tellStopped`, `tellStoppedSuppressed` | `UserPayload`, `EnqueueOutcome`, `routeUserEnqueue` |
+| `typed_event_stream_forwarder_contract.qnt` | `lettersOf` of a `DeadLetter` | `lettersAboutADeadLetter` |
 | `dispatcher_direct_run_impl.qnt` | `waiting` of one mailbox | `WaitingRun` |
 | `dispatcher_direct_run_impl.qnt` | `start` | `WaitingRun.start` |
 | `dispatcher_direct_run_impl.qnt` | `submitted` | `WaitingRun.kept` |
@@ -135,6 +137,13 @@ def EnqueueInvariant (closed : Bool) (queueFull : Bool) (payload : UserPayload) 
     out = .published true (payload == .suppressed)
   else
     out = .accepted
+
+/-- `lettersOf` of `typed_event_stream_forwarder_contract.qnt` for a `DeadLetter`: how many dead letters
+come of one that a mailbox is told. The mailbox of a stopped actor is the one of the dead letters, which
+drops it (`dispatch/Mailboxes.scala:69-72`). A full mailbox makes a `DeadLetter` of whatever it refuses
+(`dispatch/Mailbox.scala:436-450`), and the dead letters publish that (`actor/ActorRef.scala:705-714`). -/
+def lettersAboutADeadLetter (closed : Bool) (queueFull : Bool) : Nat :=
+  if closed then 0 else if queueFull then 1 else 0
 
 /-- What `dispatcher_direct_run_impl.qnt` keeps of one mailbox: whether a run waits in it (`waiting`,
 where the model writes the name of a hand-over, and `0` for none). `inTable` tells whether the actor is

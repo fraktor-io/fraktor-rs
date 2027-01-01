@@ -18,7 +18,9 @@
 
 use core::marker::PhantomData;
 
-use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
+use fraktor_actor_kernel::kernel::{
+  actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef, message::Message,
+};
 
 use crate::internal::actor_ref::ActorRefImpl;
 
@@ -44,6 +46,10 @@ impl<T> ClassicMessageRef<T> {
 impl<T: Send + Sync + 'static> ActorRefImpl<T> for ClassicMessageRef<T> {
   fn tell(&self, message: T) {
     self.target.tell(message, self.target.no_sender());
+  }
+
+  fn tell_made_from(&self, message: T, event: Message) {
+    self.target.tell(Message::new(message).made_from(Some(event)), self.target.no_sender());
   }
 
   fn path(&self) -> &ActorPath {

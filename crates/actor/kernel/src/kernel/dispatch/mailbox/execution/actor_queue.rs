@@ -22,9 +22,11 @@ use fraktor_actor_port::PanicPayload;
 use super::{Mailbox, MailboxCell};
 use crate::kernel::{
   actor::actor_ref::ActorRef,
-  dispatch::message_queue::{ClassifiedEnvelope, CustomQueue, CustomQueueUse, MessageQueue, UnstartedQueue},
+  dispatch::{
+    mailbox::Refused,
+    message_queue::{ClassifiedEnvelope, CustomQueue, CustomQueueUse, MessageQueue, UnstartedQueue},
+  },
   execution_host,
-  message::Envelope,
   sync::Arc,
 };
 
@@ -76,23 +78,28 @@ impl<C: MailboxCell> Mailbox<C> {
   pub(crate) fn build_unstarted_queue(
     &self,
     owner: &ActorRef,
-    mut refused: impl FnMut(Envelope),
+    mut refused: impl FnMut(Refused),
     classify_failed: impl FnMut(PanicPayload),
   ) -> Option<PanicPayload> {
     let put = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| match &self.team {
       | Some(team) => team.put(classified),
       | None => real.enqueue_classified(classified),
     };
+    // The real queue knows that it has no room, and the mailbox whether it has closed.
+    let mut report = |outcome: Refused| match outcome {
+      | Refused::Full(envelope) => refused(Refused::one(envelope, self.refusal())),
+      | other => refused(other),
+    };
     let failure = self.unstarted.as_ref()?.build_and_move(
       owner,
       || self.status.is_closed(),
       || self.final_drain.has_run(),
       put,
-      &mut refused,
+      &mut report,
       classify_failed,
     );
     if let Some(team) = &self.team {
-      team.take_late().into_iter().for_each(&mut refused);
+      team.take_late().into_iter().for_each(|envelope| report(Refused::Closed(envelope)));
     }
     failure
   }

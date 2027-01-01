@@ -32,16 +32,17 @@ use core::{
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::{ActorRef as ClassicActorRef, ErasedClassicRefHandle};
 use fraktor_actor_kernel::kernel::actor::error::InvalidMessageError;
+use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::internal::{
   actor_ref::{ActorRefImpl, AnyActorRef, ErasedMessage, IgnoreRef, NarrowRef, NothingRef, UpcastRef},
-  adapter::classic::{tell_carried, ClassicRef, ErasedClassicHandleRef},
+  adapter::classic::{carry, ClassicRef, ErasedClassicHandleRef},
 };
 
 enum ActorRefInner<T> {
   /// Direct handle to a kernel actor, avoiding an extra `Arc<ClassicRef<T>>`
   /// heap allocation and virtual dispatch on every `tell`.
-  Classic { target: ErasedClassicRefHandle, tell: fn(&ErasedClassicRefHandle, T) },
+  Classic { target: ErasedClassicRefHandle, carry: fn(T) -> Message },
   /// Type-erased handle for testkit, narrowed, upcast, ignore, or custom refs.
   Dynamic(Arc<dyn ActorRefImpl<T>>),
 }
@@ -68,7 +69,7 @@ impl<T> ActorRef<T> {
     T: Send + 'static,
   {
     match ErasedClassicRefHandle::from_actor_ref(target.clone()) {
-      | Some(handle) => Self { inner: ActorRefInner::Classic { target: handle, tell: tell_carried::<T> } },
+      | Some(handle) => Self { inner: ActorRefInner::Classic { target: handle, carry: carry::<T> } },
       | None => Self::new(Arc::new(ClassicRef::new(target))),
     }
   }
@@ -79,8 +80,20 @@ impl<T> ActorRef<T> {
   #[inline]
   pub fn tell(&self, message: T) {
     match &self.inner {
-      | ActorRefInner::Classic { target, tell } => tell(target, message),
+      | ActorRefInner::Classic { target, carry } => target.tell_no_sender(carry(message)),
       | ActorRefInner::Dynamic(inner) => inner.tell(message),
+    }
+  }
+
+  /// Sends `message`, which was made from the dead letter `event`, to the actor.
+  ///
+  /// If the actor does not take it, the dead letters get `event` and not `message`, as a
+  /// subscriber of Pekko is told the event itself (`event/EventStream.scala:51-54`).
+  #[doc(hidden)]
+  pub fn tell_made_from(&self, message: T, event: Message) {
+    match &self.inner {
+      | ActorRefInner::Classic { target, carry } => target.tell_no_sender(carry(message).made_from(Some(event))),
+      | ActorRefInner::Dynamic(inner) => inner.tell_made_from(message, event),
     }
   }
 
@@ -136,7 +149,7 @@ impl<T> ActorRef<T> {
 impl<T: 'static> ActorRef<T> {
   fn as_dyn_impl(&self) -> Arc<dyn ActorRefImpl<T>> {
     match &self.inner {
-      | ActorRefInner::Classic { target, tell } => Arc::new(ErasedClassicHandleRef::new(target.clone(), *tell)),
+      | ActorRefInner::Classic { target, carry } => Arc::new(ErasedClassicHandleRef::new(target.clone(), *carry)),
       | ActorRefInner::Dynamic(inner) => Arc::clone(inner),
     }
   }
@@ -163,7 +176,7 @@ impl<T: 'static> ActorRef<T> {
   pub fn to_nothing(&self) -> ActorRef<Infallible> {
     match &self.inner {
       | ActorRefInner::Classic { target, .. } => {
-        ActorRef { inner: ActorRefInner::Classic { target: target.clone(), tell: tell_carried::<Infallible> } }
+        ActorRef { inner: ActorRefInner::Classic { target: target.clone(), carry: carry::<Infallible> } }
       },
       | ActorRefInner::Dynamic(inner) => ActorRef::new(Arc::new(NothingRef::new(inner.clone()))),
     }
@@ -234,7 +247,7 @@ impl ActorRef<Box<dyn Any + Send>> {
   pub(crate) fn typed_child<U: Send + 'static>(&self) -> ActorRef<U> {
     match &self.inner {
       | ActorRefInner::Classic { target, .. } => {
-        ActorRef { inner: ActorRefInner::Classic { target: target.clone(), tell: tell_carried::<U> } }
+        ActorRef { inner: ActorRefInner::Classic { target: target.clone(), carry: carry::<U> } }
       },
       | ActorRefInner::Dynamic(inner) => match inner.spawned_classic_child() {
         | Some(target) => ActorRef::from_classic(target),
@@ -247,7 +260,7 @@ impl ActorRef<Box<dyn Any + Send>> {
 impl<T> Clone for ActorRef<T> {
   fn clone(&self) -> Self {
     let inner = match &self.inner {
-      | ActorRefInner::Classic { target, tell } => ActorRefInner::Classic { target: target.clone(), tell: *tell },
+      | ActorRefInner::Classic { target, carry } => ActorRefInner::Classic { target: target.clone(), carry: *carry },
       | ActorRefInner::Dynamic(inner) => ActorRefInner::Dynamic(Arc::clone(inner)),
     };
     Self { inner }

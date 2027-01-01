@@ -35,6 +35,7 @@ use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::WeakActorSystem;
+use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::dispatch::message_queue::{
   ClassifiedEnvelope, MessagePriority, MessageQueue, UnboundedQueue, UnstartedOffer,
 };
@@ -337,7 +338,7 @@ fn blocking_move_unwind_in_put_settles_queue_and_wakes_external_sender() {
     thread::spawn(move || {
       let mut refused = Vec::new();
       let moved = catch_unwind(AssertUnwindSafe(|| {
-        let refuse = |kept: Envelope| refused.push(number(&kept));
+        let refuse = |kept: Refused| refused.push(number(&kept.into_one()));
         unstarted.build_and_move(
           &ActorRef::ignore(),
           || false,
@@ -389,7 +390,7 @@ fn non_blocking_move_unwind_in_put_settles_queue_and_clears_moving() {
     thread::spawn(move || {
       let mut refused = Vec::new();
       let moved = catch_unwind(AssertUnwindSafe(|| {
-        let refuse = |kept: Envelope| refused.push(number(&kept));
+        let refuse = |kept: Refused| refused.push(number(&kept.into_one()));
         unstarted.build_and_move(
           &ActorRef::ignore(),
           || false,
@@ -566,7 +567,7 @@ fn reports_of_move(
       || false,
       put,
       |refused| {
-        let value = number(&refused);
+        let value = number(&refused.into_one());
         reports.borrow_mut().push(Reported::Refused(value));
         assert!(panics_on_refusal != Some(value), "refused boom for {value}");
       },
@@ -792,7 +793,7 @@ fn a_look_after_the_takeover_takes_no_lock_of_the_start() {
         || false,
         || false,
         put,
-        |kept| refused.push(number(&kept)),
+        |kept| refused.push(number(&kept.into_one())),
         |_| {},
       ));
     }));

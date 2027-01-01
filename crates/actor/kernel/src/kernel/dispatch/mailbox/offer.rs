@@ -24,7 +24,7 @@ use portable_atomic::{fence, Ordering};
 
 use crate::kernel::{
   dispatch::{
-    mailbox::{own_queue::MailboxQueue, Mailbox, MailboxCell, MailboxRun, Refused},
+    mailbox::{own_queue::MailboxQueue, Mailbox, MailboxCell, MailboxRun, Refusal, Refused},
     message_queue::{ClassifiedEnvelope, UnstartedOffer},
     pool::SecondRefusal,
   },
@@ -91,11 +91,12 @@ impl<C: MailboxCell> Mailbox<C> {
   /// another look at the queue. So an executor at full throttle gets the idle member as well.
   pub(super) fn leave_to_team(&self, envelope: Envelope) {
     let Some(team) = &self.team else {
-      return self.route_refused(envelope);
+      return self.route_refused(envelope, self.refusal());
     };
     let refused = self.with_late_cleanup(true, || team.put_back(envelope)).err();
     self.routing.note_enqueue();
-    refused.into_iter().chain(self.take_late()).for_each(|envelope| self.route_refused(envelope));
+    refused.into_iter().for_each(|envelope| self.route_refused(envelope, self.refusal()));
+    self.take_late().into_iter().for_each(|envelope| self.route_refused(envelope, Refusal::Closed));
     team.reserve_idle(|| false).and_then(MailboxRun::hand_over);
   }
 
@@ -187,14 +188,14 @@ impl<C: MailboxCell> Mailbox<C> {
       let (offer, is_left) = self.offer(envelope, &leave);
       match offer {
         | Offer::Accepted => return Ok(is_left),
-        | Offer::Closed(refused) => return Err(Refused::One(refused)),
+        | Offer::Closed(refused) => return Err(Refused::Closed(refused)),
         | Offer::TimedOut(refused) => return Err(Refused::TimedOut(refused)),
         | Offer::LateDrained(late) => return Err(Refused::Late(late)),
         | Offer::Repointed(again) => envelope = again,
         | Offer::Full(refused) => {
           let closed = self.team.as_ref().map_or_else(|| self.status.is_closed(), |team| team.has_ended());
           if closed || !self.queue.wait_for_room(&mut spent) {
-            return Err(Refused::One(refused));
+            return Err(Refused::one(refused, self.refusal()));
           }
           envelope = refused;
         },
@@ -225,14 +226,14 @@ impl<C: MailboxCell> Mailbox<C> {
       }
       match outcome {
         | Offer::Accepted => return Ok(suspended),
-        | Offer::Closed(refused) => return Err(Refused::One(refused)),
+        | Offer::Closed(refused) => return Err(Refused::Closed(refused)),
         | Offer::TimedOut(refused) => return Err(Refused::TimedOut(refused)),
         | Offer::LateDrained(late) => return Err(Refused::Late(late)),
         | Offer::Repointed(again) => envelope = again,
         | Offer::Full(refused) => {
           let closed = mailbox.team.as_ref().map_or_else(|| mailbox.status.is_closed(), |team| team.has_ended());
           if closed || !mailbox.queue.wait_for_room(&mut spent) {
-            return Err(Refused::One(refused));
+            return Err(Refused::one(refused, mailbox.refusal()));
           }
           envelope = refused;
         },

@@ -25,7 +25,8 @@ pub(crate) enum UnstartedOffer {
   Accepted,
   /// The queue is closed; route to dead letters.
   Closed(Envelope),
-  /// The unstarted push timeout elapsed; warn and route to dead letters.
+  /// The unstarted push timeout elapsed while the start held the queue, which has not seen the
+  /// envelope; warn and route to dead letters (`RepointableActorRef.scala:281-288`).
   TimedOut(Envelope),
   /// The real queue took over after this envelope was classified by the temporary
   /// buffer; re-classify with the real queue and offer again.

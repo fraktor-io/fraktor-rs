@@ -99,6 +99,7 @@ mod event_stream_classic_subscription_test;
 mod event_stream_concurrent_reading_test;
 mod event_stream_concurrent_unsubscribe_test;
 mod event_stream_doc_test;
+mod event_stream_full_mailbox_test;
 mod event_stream_super_class_doc_test;
 mod event_stream_test;
 mod execution_context_test;

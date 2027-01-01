@@ -481,7 +481,7 @@ mod unwind {
         queue,
         limits,
         Arc::downgrade(&executor),
-        Arc::new(move |envelope: message::Envelope| {
+        Arc::new(move |envelope: message::Envelope, _| {
           refused.lock().unwrap().push(envelope);
         }),
       ));
@@ -705,7 +705,7 @@ mod single_system {
         queue,
         limits,
         Arc::downgrade(&executor),
-        Arc::new(|_| panic!("unexpected normal message rejection")),
+        Arc::new(|_, _| panic!("unexpected normal message rejection")),
       ));
       mailbox.install_cell(CellUnderTest(action));
       assert!(mailbox.enqueue(envelope(1)).is_ok());
@@ -1027,7 +1027,7 @@ mod close_cell_race {
       queue,
       RunLimits::new(Throughput::new(5)),
       Arc::downgrade(&executor),
-      Arc::new(|_| {}),
+      Arc::new(|_, _| {}),
     ));
     let dropped = StdArc::new(AtomicBool::new(false));
     mailbox.install_cell(TrackedCell { dropped: StdArc::clone(&dropped), on_invoke: None });
@@ -1052,7 +1052,7 @@ mod close_cell_race {
       queue,
       RunLimits::new(Throughput::new(5)),
       Arc::downgrade(&executor),
-      Arc::new(|_| {}),
+      Arc::new(|_, _| {}),
     ));
     let dropped = StdArc::new(AtomicBool::new(false));
     let mailbox_for_invoke = Arc::clone(&mailbox);
@@ -1082,7 +1082,7 @@ mod close_cell_race {
     let executor = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
     let mailbox = Arc::new(
-      Mailbox::for_actor(queue, RunLimits::new(Throughput::new(1)), Arc::downgrade(&executor), Arc::new(|_| {}))
+      Mailbox::for_actor(queue, RunLimits::new(Throughput::new(1)), Arc::downgrade(&executor), Arc::new(|_, _| {}))
         .with_reservations(Arc::clone(&tracker)),
     );
     let dropped = StdArc::new(AtomicBool::new(false));

@@ -21,6 +21,7 @@ use core::any::{Any, TypeId};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef},
   drop_one_by_one::DropOneByOne,
+  message::Message,
 };
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
@@ -47,8 +48,12 @@ impl<M: Send + 'static> ActorRefImpl<M> for ProbeRef<M> {
     self.actor.tell(ProbeCommand::Message(message));
   }
 
+  fn tell_made_from(&self, message: M, event: Message) {
+    self.actor.tell_made_from(ProbeCommand::Message(message), event);
+  }
+
   fn tell_any(&self, message: ErasedMessage) {
-    let message = message.into_box();
+    let (message, event) = message.into_parts();
     let typed = if TypeId::of::<M>() == TypeId::of::<Box<dyn Any + Send>>() {
       let wrapped: Box<dyn Any + Send> = Box::new(message);
       *wrapped.downcast::<M>().expect("M is Box<dyn Any + Send>")
@@ -63,7 +68,10 @@ impl<M: Send + 'static> ActorRefImpl<M> for ProbeRef<M> {
         },
       }
     };
-    self.tell(typed);
+    match event {
+      | Some(event) => self.tell_made_from(typed, event),
+      | None => self.tell(typed),
+    }
   }
 
   fn path(&self) -> &ActorPath {

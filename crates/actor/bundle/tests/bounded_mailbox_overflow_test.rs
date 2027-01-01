@@ -85,12 +85,12 @@ fn subscribe_dead_letters(system: &mut ActorSystem) -> Arc<Mutex<Vec<Seen>>> {
   let sink = Arc::clone(&log);
   let collector = system.function_ref("dead-letter-collector", move |_: Option<&ActorRef>, message: Message| {
     let seen = if let Some(letter) = message.downcast_ref::<DeadLetter>() {
-      let payload = letter
-        .message()
-        .downcast_ref::<&'static str>()
-        .copied()
-        .or_else(|| letter.message().downcast_ref::<Quiet>().map(|q| q.0));
-      Seen { kind: "DeadLetter", payload, sender: letter.sender().clone(), recipient: letter.recipient().clone() }
+      let inner = letter.message().downcast_ref::<DeadLetter>();
+      let kind = if inner.is_some() { "DeadLetterOfDeadLetter" } else { "DeadLetter" };
+      let refused = inner.map_or(letter.message(), DeadLetter::message);
+      let payload =
+        refused.downcast_ref::<&'static str>().copied().or_else(|| refused.downcast_ref::<Quiet>().map(|q| q.0));
+      Seen { kind, payload, sender: letter.sender().clone(), recipient: letter.recipient().clone() }
     } else if let Some(letter) = message.downcast_ref::<SuppressedDeadLetter>() {
       let payload = letter
         .message()
@@ -253,7 +253,9 @@ fn unbounded_mailbox_override_on_bounded_dispatcher_does_not_overflow() {
 
 // R5: overflow preserves sender (real actor or dead_letters), converts
 // DeadLetterSuppression payloads to SuppressedDeadLetter with recipient =
-// dead_letters, and drops nested DeadLetter without looping.
+// dead_letters, and publishes a refused DeadLetter as the message of another
+// one: no bounded queue looks at what it refuses (`dispatch/Mailbox.scala:436-450`),
+// and the dead letters publish it (`ActorRef.scala:705-714`).
 #[test]
 fn full_bounded_mailbox_preserves_sender_and_handles_dead_letter_suppression() {
   let mut settings = DispatchSettings::new();
@@ -283,9 +285,15 @@ fn full_bounded_mailbox_preserves_sender_and_handles_dead_letter_suppression() {
         kind: "DeadLetter",
         payload: Some("from-dead-letters"),
         sender: dead_letters_ref.clone(),
-        recipient: target,
+        recipient: target.clone(),
       },
-      Seen { kind: "SuppressedDeadLetter", payload: Some("quiet"), sender, recipient: dead_letters_ref },
+      Seen {
+        kind: "SuppressedDeadLetter",
+        payload: Some("quiet"),
+        sender: sender.clone(),
+        recipient: dead_letters_ref,
+      },
+      Seen { kind: "DeadLetterOfDeadLetter", payload: Some("nested"), sender, recipient: target },
     ]
   );
 
@@ -336,6 +344,89 @@ fn full_bounded_mailbox_still_accepts_stop_system_message_and_cleans_up() {
       Seen { kind: "DeadLetter", payload: Some("m2"), sender, recipient: target.clone() },
     ]
   );
+}
+
+// R7: a mailbox that is still open turns a DeadLetter away like any other
+// message, wherever it is full: at the send, when the guardian moves what the
+// actor was sent before its start (`RepointableActorRef.scala:242-246`), and
+// when a stash comes back (`dispatch/Mailbox.scala:642-650`).
+#[test]
+fn a_dead_letter_that_an_open_mailbox_has_no_room_for_is_published() {
+  let mut settings = DispatchSettings::new();
+  settings.define_dispatcher("bounded-2", MailboxDefinition::bounded(2, 2).with_push_timeout(PushTimeout::ZERO));
+  let mut system = system_with_settings(settings);
+  let dead_letters = subscribe_dead_letters(&mut system);
+  let target = system.actor_of(Props::new(|| ReturningStash).with_dispatcher("bounded-2"));
+  let sender = system.function_ref("sender", |_: Option<&ActorRef>, _: Message| {});
+  let refused = |payload| Seen {
+    kind: "DeadLetterOfDeadLetter",
+    payload: Some(payload),
+    sender: sender.clone(),
+    recipient: target.clone(),
+  };
+  let tell = |payload| target.tell(DeadLetter::new(payload, sender.clone(), target.clone()), sender.clone());
+
+  ["stashed", "stashed too", "moved"].into_iter().for_each(tell);
+  assert_eq!(snapshot(&dead_letters), [], "nothing is refused before the start");
+  system.run_until_idle();
+  assert_eq!(snapshot(&dead_letters), [refused("moved")], "the mailbox takes two");
+
+  target.tell("unstash", sender.clone());
+  tell("queued");
+  tell("sent");
+  assert_eq!(snapshot(&dead_letters), [refused("moved"), refused("sent")]);
+  system.run_until_idle();
+  assert_eq!(snapshot(&dead_letters), [refused("moved"), refused("sent"), refused("stashed")]);
+}
+
+/// Stashes every dead letter, and takes them back when it is told to.
+struct ReturningStash;
+
+impl Actor for ReturningStash {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<DeadLetter>() {
+      context.stash()?;
+    } else {
+      context.unstash_all();
+    }
+    Ok(())
+  }
+}
+
+// R8: the mailbox of a stopped actor drops a DeadLetter, whether it was there
+// when the actor stopped (`dispatch/Mailbox.scala:422-428`) or comes later
+// (`dispatch/Mailboxes.scala:69-72`), also when it was full.
+#[test]
+fn a_dead_letter_for_a_stopped_actor_is_dropped() {
+  let mut settings = DispatchSettings::new();
+  settings.define_dispatcher("bounded-2", MailboxDefinition::bounded(2, 0).with_push_timeout(PushTimeout::ZERO));
+  let mut system = system_with_settings(settings);
+  let dead_letters = subscribe_dead_letters(&mut system);
+  let target = system.actor_of(Props::new(|| StopsAtOnce).with_dispatcher("bounded-2"));
+  system.run_until_idle();
+  let sender = system.function_ref("sender", |_: Option<&ActorRef>, _: Message| {});
+  let tell = |payload| target.tell(DeadLetter::new(payload, sender.clone(), target.clone()), sender.clone());
+
+  target.tell("stop", sender.clone());
+  tell("left behind");
+  system.run_until_idle();
+  assert!(system.is_actor_terminated(&target));
+  tell("late");
+  target.tell("any other", sender.clone());
+  system.run_until_idle();
+
+  let other = Seen { kind: "DeadLetter", payload: Some("any other"), sender, recipient: target };
+  assert_eq!(snapshot(&dead_letters), [other]);
+}
+
+struct StopsAtOnce;
+
+impl Actor for StopsAtOnce {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    let own = context.self_ref();
+    context.stop(&own);
+    Ok(())
+  }
 }
 
 mod death_watch_retention {

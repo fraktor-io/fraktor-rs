@@ -160,9 +160,9 @@ use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::Next;
-use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::dispatch::mailbox::RunOutcome as MailboxOutcome;
+use crate::kernel::dispatch::mailbox::{Refusal, Refused, RefusedRoute};
 use crate::kernel::dispatch::message_queue::LoggerQueue;
 use crate::kernel::dispatch::pool::{ExecutorLink, LazyDispatcherExecutor, SecondRefusal};
 use crate::kernel::dispatch::CauseOrigin;
@@ -609,7 +609,7 @@ pub(crate) struct SharedTables {
   pub(super) dead_letters: Arc<ActorRef>,
   pub(super) dead_letters_shared: Arc<DeadLettersShared>,
   /// Where every mailbox of the system sends an envelope it turns away.
-  pub(super) refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
+  pub(super) refused_route: Arc<RefusedRoute>,
   /// Where every mailbox of the system sends a system message it turns away.
   pub(super) refused_system_route: SystemRoute,
   pub(super) scheduler: Arc<SystemScheduler>,
@@ -1242,7 +1242,7 @@ impl SharedTables {
         // the `Terminated` itself, which the dead letter rules suppress: the
         // internal system message never surfaces as a dead letter's payload.
         let notice = Terminated::new(actor, existence_confirmed, address_terminated);
-        self.route_undeliverable(Message::new(notice), recipient.clone(), recipient);
+        self.route_undeliverable(Message::new(notice), recipient.clone(), recipient, Refusal::Closed);
       },
       | (_, other) => {
         let dead_letters = self.dead_letters.as_ref().clone();
@@ -3059,7 +3059,7 @@ impl SharedTables {
       self.route_drained_system_message(message, head.clone());
     }
     Self::wake_teammate(mailbox);
-    self.publish_envelopes_to_dead_letters(drain.messages, head);
+    self.publish_envelopes_to_dead_letters(drain.messages, head, Refusal::Closed);
     self.run_termination_callbacks(head);
     drop(active_guard);
     drop(deferred);
@@ -3178,7 +3178,7 @@ impl SharedTables {
       self.route_drained_system_message(message, child.clone());
     }
     Self::wake_teammate(mailbox);
-    self.publish_envelopes_to_dead_letters(drain.messages, child);
+    self.publish_envelopes_to_dead_letters(drain.messages, child, Refusal::Closed);
     self.run_termination_callbacks(child);
     drop(active_guard);
     drop(deferred);
@@ -4467,14 +4467,19 @@ impl SharedTables {
   /// Publishes every envelope in `envelopes` as a dead letter for
   /// `recipient`, preserving each envelope's original sender.
   ///
-  /// Mirrors Pekko's `MessageQueue.cleanUp` (`dispatch/Mailbox.scala:422-428`),
-  /// which drains the queue without a `try` around each envelope: a panic ends
+  /// Mirrors Pekko's `MessageQueue.cleanUp` (`dispatch/Mailbox.scala:422-428`)
+  /// for a closed mailbox, which drains the queue without a `try` around each envelope: a panic ends
   /// the loop so envelopes behind it do not reach dead letters. They are only
   /// dropped, one by one, because their drops may panic as well.
-  fn publish_envelopes_to_dead_letters(&self, envelopes: DropOneByOne<Vec<Envelope>>, recipient: &ActorRef) {
+  fn publish_envelopes_to_dead_letters(
+    &self,
+    envelopes: DropOneByOne<Vec<Envelope>>,
+    recipient: &ActorRef,
+    refusal: Refusal,
+  ) {
     for envelope in envelopes {
       let (own, message, sender) = envelope.into_parts();
-      self.publish_dead_letter(message, sender, own.as_ref().unwrap_or(recipient));
+      self.publish_dead_letter(message, sender, own.as_ref().unwrap_or(recipient), refusal);
     }
   }
 
@@ -4522,7 +4527,7 @@ impl SharedTables {
       let sink = self.event_sink();
       LoggerQueue::flush_envelopes(drain.messages, log_level, sink.as_deref());
     } else {
-      self.publish_envelopes_to_dead_letters(drain.messages, &target);
+      self.publish_envelopes_to_dead_letters(drain.messages, &target, Refusal::Closed);
     }
     // A queue of the user's may keep the actor. It goes last, and outside every lock.
     drop(drain.queue);
@@ -4554,10 +4559,12 @@ impl SharedTables {
         }
       }
     };
+    // A mailbox that is open has no room for them (`dispatch/Mailbox.scala:642-650`).
+    let refusal = || mailbox.as_ref().map_or(Refusal::Closed, |mailbox| mailbox.refusal());
     let (overflow, remaining) = Self::split_stash_overflow(capacities, stash, backlog);
     let (overflow, remaining) = (DropOneByOne(overflow), DropOneByOne(remaining));
     count_refusals(&overflow);
-    self.publish_envelopes_to_dead_letters(overflow, owner);
+    self.publish_envelopes_to_dead_letters(overflow, owner, refusal());
     let refused = match &mailbox {
       | Some(mailbox) => {
         let remaining = remaining.into_iter().map(|envelope| mailbox.addressed(envelope, owner)).collect();
@@ -4570,7 +4577,7 @@ impl SharedTables {
       | None => remaining,
     };
     count_refusals(&refused);
-    self.publish_envelopes_to_dead_letters(refused, owner);
+    self.publish_envelopes_to_dead_letters(refused, owner, refusal());
 
     let Some(mailbox) = mailbox.filter(|mailbox| !mailbox.is_closed()) else {
       return;
@@ -7535,7 +7542,7 @@ impl MailboxCell for ActorCell {
   fn route_closed_messages(&mut self, mailbox: &Mailbox<Self>, rest: Vec<Envelope>) {
     let recipient = self.self_ref();
     match mailbox.executor().and_then(|executor| executor.system_tables()) {
-      | Some(shared) => shared.publish_envelopes_to_dead_letters(DropOneByOne(rest), &recipient),
+      | Some(shared) => shared.publish_envelopes_to_dead_letters(DropOneByOne(rest), &recipient, Refusal::Closed),
       | None => mailbox.route_refused_all(Refused::Late(rest), &recipient),
     }
   }

@@ -37,7 +37,10 @@ use crate::kernel::{
     actor_ref::{next_actor_id, ActorRef, DeadLettersEndpoint},
     dead_letter::{DeadLetter, DeadLettersShared},
   },
-  dispatch::SystemMessage,
+  dispatch::{
+    mailbox::{Refusal, RefusedRoute},
+    SystemMessage,
+  },
   event,
   executor::FunctionBoundary,
   message::{Envelope, Message},
@@ -88,8 +91,8 @@ impl SharedTables {
 
   /// Builds the route a refused envelope takes (issue #286): the dead
   /// letter rules, run on the sender's thread, as Pekko's dead letter
-  /// mailbox sends `DeadLetter(message, sender, receiver)` to `deadLetters`
-  /// from its `enqueue`. The route captures the routing state and the dead
+  /// mailbox and every full queue send `DeadLetter(message, sender, receiver)`
+  /// to `deadLetters` from their `enqueue`. The route captures the routing state and the dead
   /// letters handle once, when the system is created, and a routing passes
   /// the handle by reference, so routing one envelope clones no handle of
   /// the executor's and walks no way back. Every mailbox shares it, as
@@ -99,30 +102,27 @@ impl SharedTables {
   /// letter mailbox does: a stopped cell keeps it (`AbstractDispatcher.scala:282`)
   /// and its `enqueue` tells `deadLetters`, which publishes whatever the
   /// system's state (`Mailboxes.scala:54-55`, `ActorRef.scala:705-714`, #2017).
-  pub(super) fn dead_letter_route(
-    shared: Arc<DeadLettersShared>,
-    dead_letters: ActorRef,
-  ) -> Arc<dyn Fn(Envelope) + Send + Sync> {
-    Arc::from(Box::new(move |envelope: Envelope| {
+  pub(super) fn dead_letter_route(shared: Arc<DeadLettersShared>, dead_letters: ActorRef) -> Arc<RefusedRoute> {
+    Arc::from(Box::new(move |envelope: Envelope, refusal: Refusal| {
       let (recipient, message, sender) = envelope.into_parts();
       #[cfg(feature = "test-support")]
       if message.is::<ActorControl>() {
         return;
       }
       if let Some(recipient) = recipient {
-        shared.route_undeliverable(message, sender, recipient, &dead_letters);
+        shared.route_undeliverable(message, sender, recipient, refusal, &dead_letters);
       }
-    }) as Box<dyn Fn(Envelope) + Send + Sync>)
+    }) as Box<RefusedRoute>)
   }
 
   /// Routes `message` to dead letters through the shared rules, with the
   /// executor's dead letters handle as the destination of the routing.
-  pub(super) fn route_undeliverable(&self, message: Message, sender: ActorRef, recipient: ActorRef) {
+  pub(super) fn route_undeliverable(&self, message: Message, sender: ActorRef, recipient: ActorRef, refusal: Refusal) {
     #[cfg(feature = "test-support")]
     if message.is::<ActorControl>() {
       return;
     }
-    self.dead_letters_shared.route_undeliverable(message, sender, recipient, &self.dead_letters);
+    self.dead_letters_shared.route_undeliverable(message, sender, recipient, refusal, &self.dead_letters);
   }
 
   /// Routes `message`, told to `empty`, a reference whose path named no actor,
@@ -184,9 +184,18 @@ impl SharedTables {
   /// it was spawned, both unlimited when no definition applied.
   /// Publishes a [`DeadLetter`] for `message` on the event stream and
   /// hands the message to the dead letters handle.
-  pub(super) fn publish_dead_letter(&self, message: Message, sender: ActorRef, recipient: &ActorRef) {
+  ///
+  /// A `message` that is a dead letter, or was made from one, is dropped when the mailbox is
+  /// closed: `cleanUp` gives what a stopped actor leaves to the mailbox of the dead letters,
+  /// which drops it (`dispatch/Mailbox.scala:422-428`, `dispatch/Mailboxes.scala:69-72`). A full
+  /// mailbox does not look at what it refuses (`dispatch/Mailbox.scala:642-650`).
+  pub(super) fn publish_dead_letter(&self, message: Message, sender: ActorRef, recipient: &ActorRef, refusal: Refusal) {
     #[cfg(feature = "test-support")]
     if message.is::<ActorControl>() {
+      return;
+    }
+    let message = message.into_refused();
+    if refusal == Refusal::Closed && message.is::<DeadLetter>() {
       return;
     }
     let dead_letters = self.dead_letters();

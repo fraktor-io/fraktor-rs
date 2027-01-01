@@ -334,6 +334,15 @@
     "actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala": {
       "lines": 48
     },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala": {
+      "lines": 1111
+    },
+    "actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala": {
+      "lines": 1070
+    },
+    "actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala": {
+      "lines": 322
+    },
     "actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala": {
       "lines": 105
     },

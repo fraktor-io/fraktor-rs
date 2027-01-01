@@ -9838,9 +9838,12 @@
       "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#publish",
       "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#pick",
       "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#tell",
+      "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#fillUp",
+      "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#stop",
+      "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#takeAgain",
       "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt#invariant"
     ],
-    "scope": "Subscribe two typed actors, publish events of a class and of its declared subclass, unsubscribe and subscribe again on a real system, also while another thread is between picking the subscribers of an event and telling them: whoever was picked gets the event once, in publication order, and nobody else does."
+    "scope": "Subscribe two typed actors, publish events of a class and of its declared subclass, unsubscribe and subscribe again on a real system, also while another thread is between picking the subscribers of an event and telling them: whoever was picked gets the event once, in publication order, and nobody else does. One dead letter follows on any event that a full mailbox turns away, and on any that comes to a stopped actor unless it is a dead letter, which is dropped."
   },
   "typed-event-subclass-links": {
     "lean": [

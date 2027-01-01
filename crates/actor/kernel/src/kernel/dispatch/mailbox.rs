@@ -78,7 +78,9 @@ pub(crate) use next::Next;
 use offer::Offer;
 use own_queue::{MailboxQueue, OwnConsumer, OwnQueue, Seat};
 use processing_guard::ProcessingGuard;
+pub(crate) use refused::Refusal;
 pub(crate) use refused::Refused;
+pub(crate) use refused::RefusedRoute;
 pub(crate) use reservation_tracker::ReservationTracker;
 use routing_startup::RoutingStartup;
 pub(crate) use run::MailboxRun;
@@ -189,7 +191,7 @@ pub(crate) struct Mailbox<C> {
   limits: RunLimits,
   executor: Weak<ManualExecutor<C>>,
   reservations: Option<Arc<ReservationTracker>>,
-  refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
+  refused_route: Arc<RefusedRoute>,
   late_drain_route: Option<Arc<dyn Fn(Vec<Envelope>) + Send + Sync>>,
   refused_system_route: Option<Arc<dyn Fn(SystemMessage, ActorRef) + Send + Sync>>,
   /// Catches what a send to this mailbox throws. It never changes, so a sender
@@ -247,7 +249,7 @@ impl<C: MailboxCell> Mailbox<C> {
     queue: Arc<dyn MessageQueue>,
     limits: RunLimits,
     executor: Weak<ManualExecutor<C>>,
-    refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
+    refused_route: Arc<RefusedRoute>,
   ) -> Self {
     Self::with_queue(None, MailboxQueue::shared(queue), None, limits, executor, refused_route)
   }
@@ -257,7 +259,7 @@ impl<C: MailboxCell> Mailbox<C> {
     queue: OwnQueue,
     limits: RunLimits,
     executor: Weak<ManualExecutor<C>>,
-    refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
+    refused_route: Arc<RefusedRoute>,
   ) -> Self {
     Self::with_queue(None, MailboxQueue::Own(queue), None, limits, executor, refused_route)
   }
@@ -268,7 +270,7 @@ impl<C: MailboxCell> Mailbox<C> {
     team: Option<Arc<BalancingTeam<C>>>,
     limits: RunLimits,
     executor: Weak<ManualExecutor<C>>,
-    refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
+    refused_route: Arc<RefusedRoute>,
   ) -> Self {
     Self {
       status: MailboxStatus::new(),
@@ -423,7 +425,7 @@ impl<C: MailboxCell> Mailbox<C> {
     };
     match mailbox.at_start(envelope, routes_directly) {
       | Ok(Ok(envelope)) if !mailbox.is_closed() => Ok((Some(envelope), None)),
-      | Ok(Ok(envelope)) => Err(Refused::One(envelope)),
+      | Ok(Ok(envelope)) => Err(Refused::Closed(envelope)),
       | Err(envelope) => Err(Refused::TimedOut(envelope)),
       | Ok(Err(envelope)) => Self::send_after_routing_check(mailbox, buffering, envelope),
     }
@@ -446,7 +448,7 @@ impl<C: MailboxCell> Mailbox<C> {
       });
       let (offered, is_left) = step.map_err(|waited| Refused::TimedOut(waited.into_envelope()))?;
       match offered {
-        | Err(classified) if mailbox.is_closed() => return Err(Refused::One(classified.into_envelope())),
+        | Err(classified) if mailbox.is_closed() => return Err(Refused::Closed(classified.into_envelope())),
         | Err(classified) => break (Some(classified.into_envelope()), false),
         | Ok(result) => match result? {
           | Ok(to_route) => break (to_route, is_left),
@@ -465,14 +467,15 @@ impl<C: MailboxCell> Mailbox<C> {
     pointed_before: bool,
   ) -> Result<Result<Option<Envelope>, Envelope>, Refused> {
     if self.is_closed() {
-      return Err(Refused::One(classified.into_envelope()));
+      return Err(Refused::Closed(classified.into_envelope()));
     }
     if !buffering.load(Ordering::Acquire) {
       return Ok(Ok(Some(classified.into_envelope())));
     }
     match self.offer_classified_inside_buffering(classified, pointed_before) {
       | Offer::Accepted => Ok(Ok(None)),
-      | Offer::Closed(refused) | Offer::Full(refused) => Err(Refused::One(refused)),
+      | Offer::Closed(refused) => Err(Refused::Closed(refused)),
+      | Offer::Full(refused) => Err(Refused::one(refused, self.refusal())),
       | Offer::TimedOut(refused) => Err(Refused::TimedOut(refused)),
       | Offer::LateDrained(late) => Err(Refused::Late(late)),
       | Offer::Repointed(again) => Ok(Err(again)),

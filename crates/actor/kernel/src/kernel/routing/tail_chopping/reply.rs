@@ -24,7 +24,6 @@ use super::TailChoppingRequest;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
 use crate::kernel::actor::dead_letter::DeadLetter;
-use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::scheduler::InlineTaskExecutor;
 use crate::kernel::actor::Status;
@@ -127,7 +126,7 @@ impl TailChoppingReply {
     else {
       return;
     };
-    if rejected.is::<DeadLetter>() || rejected.is::<SuppressedDeadLetter>() {
+    if rejected.dead_letter_event().is_some() {
       return;
     }
     if let Some(recipient) = recipient {

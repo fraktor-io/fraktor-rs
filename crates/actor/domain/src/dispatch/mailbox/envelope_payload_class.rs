@@ -23,7 +23,7 @@
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub enum EnvelopePayloadClass {
-  /// A `DeadLetter` payload (dropped on undeliverable delivery to avoid loops).
+  /// A `DeadLetter` payload (dropped by a closed mailbox, published by a full one).
   DeadLetter,
   /// A `SuppressedDeadLetter` payload (wrapped once in a plain `DeadLetter`).
   SuppressedDeadLetter,

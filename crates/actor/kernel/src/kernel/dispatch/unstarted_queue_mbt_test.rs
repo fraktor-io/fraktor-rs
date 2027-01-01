@@ -432,7 +432,7 @@ impl MoveDriver {
       let mut refused = Vec::new();
       let thrown = mailbox.build_unstarted_queue(
         &ActorRef::ignore(),
-        |envelope| refused.push(i64::from(number(&envelope))),
+        |envelope| refused.push(i64::from(number(&envelope.into_one()))),
         |_| {},
       );
       assert!(thrown.is_none(), "the factory does not throw");

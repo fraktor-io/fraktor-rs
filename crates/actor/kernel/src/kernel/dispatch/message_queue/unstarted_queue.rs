@@ -29,6 +29,7 @@ use portable_atomic::{fence, AtomicBool, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::UnstartedPushTimeout;
+use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::CustomQueue;
 use crate::kernel::dispatch::message_queue::CustomQueueUse;
@@ -306,7 +307,7 @@ impl UnstartedQueue {
           }
         }
       },
-      | Err(rejected) => outcomes.refuse(rejected),
+      | Err(rejected) => outcomes.0.push(MoveOutcome::Refused(Refused::Full(rejected))),
     }
   }
 
@@ -334,7 +335,7 @@ impl UnstartedQueue {
     mailbox_is_closed: impl Fn() -> bool,
     mailbox_is_drained: impl Fn() -> bool,
     put: impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
-    mut refused: impl FnMut(Envelope),
+    mut refused: impl FnMut(Refused),
     mut classify_failed: impl FnMut(PanicPayload),
   ) -> Option<PanicPayload> {
     if self.has_real() {
@@ -598,7 +599,7 @@ impl QueueSource {
 
 /// What the move of an [`UnstartedQueue`] has to report about one envelope.
 enum MoveOutcome {
-  Refused(Envelope),
+  Refused(Refused),
   ClassifyFailed(PanicPayload),
 }
 
@@ -608,19 +609,20 @@ enum MoveOutcome {
 struct MoveOutcomes(Vec<MoveOutcome>);
 
 impl MoveOutcomes {
+  /// The mailbox has closed before it took `envelope`.
   fn refuse(&mut self, envelope: Envelope) {
-    self.0.push(MoveOutcome::Refused(envelope));
+    self.0.push(MoveOutcome::Refused(Refused::Closed(envelope)));
   }
 
   fn refuse_all(&mut self, envelopes: impl IntoIterator<Item = Envelope>) {
-    self.0.extend(envelopes.into_iter().map(MoveOutcome::Refused));
+    envelopes.into_iter().for_each(|envelope| self.refuse(envelope));
   }
 
   /// Reports every outcome in order, also after a report that panics, and hands
   /// back the first of these panics.
   fn report(
     self,
-    refused: &mut impl FnMut(Envelope),
+    refused: &mut impl FnMut(Refused),
     classify_failed: &mut impl FnMut(PanicPayload),
   ) -> Result<(), PanicPayload> {
     let mut result = Ok(());

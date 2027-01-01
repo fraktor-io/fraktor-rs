@@ -95,9 +95,9 @@ fn start_during_the_first_run(
   let refused = Arc::new(Mutex::new(Vec::new()));
   let route = {
     let refused = Arc::clone(&refused);
-    move |envelope: Envelope| refused.lock().unwrap().push(number(&envelope))
+    move |envelope: Envelope, _| refused.lock().unwrap().push(number(&envelope))
   };
-  let mailbox = attached_with(&bench, Arc::from(Box::new(route) as Box<dyn Fn(Envelope) + Send + Sync>));
+  let mailbox = attached_with(&bench, Arc::from(Box::new(route) as Box<RefusedRoute>));
   kept.iter().for_each(|value| send(&mailbox, *value));
 
   *queue.before.lock().unwrap() = Some({
@@ -106,7 +106,7 @@ fn start_during_the_first_run(
       if let Some(system) = system {
         assert!(mailbox.system_enqueue(system).is_ok(), "the member is open");
       }
-      let refused = |envelope| panic!("the team refuses {}", number(&envelope));
+      let refused = |refused: Refused| panic!("the team refuses {}", number(&refused.into_one()));
       assert!(mailbox.build_unstarted_queue(&ActorRef::ignore(), refused, |_| {}).is_none());
     })
   });

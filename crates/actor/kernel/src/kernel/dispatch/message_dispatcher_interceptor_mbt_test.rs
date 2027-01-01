@@ -48,13 +48,13 @@ use crate::kernel::{
   },
   dispatch::{
     calling_thread::ManualExecutor,
-    mailbox::Mailbox,
+    mailbox::{Mailbox, RefusedRoute},
     message_queue::UnboundedQueue,
     pool::{DispatcherPool, LazyDispatcherExecutor, LazyDispatcherPrerequisites},
     DispatcherPrerequisites, Dispatchers, RunLimits, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
   },
   executor::ActorCell,
-  message::{Envelope, Message},
+  message::Message,
   sync::{Arc, SpinLockFactory, Weak},
   tests::{dilated, ChannelBoundary, CondvarSignal},
 };
@@ -416,7 +416,7 @@ fn divergence_drop_unclosed_mailbox(states: &[State]) -> Option<Divergence> {
       | "init" | "initDropSkipsUnregister" | "installCell" | "exitRegister" => {},
       | "enterRegister" => {
         let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
-        let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
+        let refused: Arc<RefusedRoute> = Arc::new(|_, _| {});
         let mb = Arc::new(
           Mailbox::for_actor(
             queue,
@@ -500,7 +500,7 @@ fn divergence_close_before_register(states: &[State]) -> Option<Divergence> {
       | "init" | "initFailedSpawnUnregisters" | "initCloseBeforeRegisterSkipsUnregister" => {},
       | "installCell" => {
         let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
-        let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
+        let refused: Arc<RefusedRoute> = Arc::new(|_, _| {});
         let mb = Arc::new(
           Mailbox::for_actor(queue, RunLimits::new(Throughput::new(1)), Arc::downgrade(&manual), refused)
             .with_pool_slot(Some(0)),

@@ -274,8 +274,11 @@ impl ClosingDriver {
   fn build(&mut self) -> Result {
     self.built_late = self.closer != Closer::Open;
     let mut handed_back = Vec::new();
-    let thrown =
-      self.mailbox.build_unstarted_queue(&ActorRef::ignore(), |refused| handed_back.push(name_of(&refused)), |_| {});
+    let thrown = self.mailbox.build_unstarted_queue(
+      &ActorRef::ignore(),
+      |refused| handed_back.push(name_of(&refused.into_one())),
+      |_| {},
+    );
     if thrown.is_some() {
       return Err(mismatch("the build threw".into()).into());
     }
