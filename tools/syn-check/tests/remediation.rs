@@ -103,7 +103,7 @@ fn remediation_rejects_empty_and_whitespace() {
 fn every_registered_rule_has_non_empty_actionable_help() {
   let ids = syn_check::rule_ids();
   let helps = syn_check::rule_helps();
-  assert_eq!(ids.len(), 23);
+  assert_eq!(ids.len(), 24);
   assert!(ids.contains(&("function-complexity", true)));
   assert!(ids.contains(&("type-file-name", true)));
   assert_eq!(helps.len(), ids.len());
@@ -244,6 +244,9 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
 
   // 22. drop-isolated-field
   write_file(&root.join("crates/demo/kernel/src/queue.rs"), "struct Queue<T> { values: Vec<T> }\n");
+
+  // 23. raw-mdc-key-literal
+  write_file(&root.join("crates/demo/src/mdc.rs"), "const SOURCE: &str = \"pekkoSource\";\n");
 
   write_file(&root.join("crates/demo/src/complex.rs"), &format!("fn sample() {{ {} }}", "if true {} ".repeat(15)));
   let rules = syn_check::rule_ids().into_iter().map(|(id, _)| id.to_owned()).collect();

@@ -16,6 +16,7 @@ mod module_examples;
 pub(crate) mod module_wiring;
 mod no_compat_shim;
 mod port_adaptor_boundary;
+mod raw_mdc_key_literal;
 mod rustdoc;
 mod tell_self_sender;
 mod tests_location;
@@ -45,5 +46,6 @@ pub(crate) fn all() -> Vec<Box<dyn Rule>> {
     Box::new(exception_type_name::ExceptionTypeName),
     Box::new(generic_exception_usage::GenericExceptionUsage),
     Box::new(direct_context_id::DirectContextId),
+    Box::new(raw_mdc_key_literal::RawMdcKeyLiteral),
   ]
 }
