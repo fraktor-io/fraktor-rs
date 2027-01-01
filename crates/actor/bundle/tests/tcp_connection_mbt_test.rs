@@ -14,7 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `tcp_connection_contract.qnt` on the TCP extension in an actor system that the test drives.
+//! Replays `tcp_connection_contract.qnt` on the TCP extension in an actor system that the test drives, and the
+//! steps of a connect also in one that `StdRuntimeSetup` starts on threads of its own.
+//!
+//! Nobody drives the latter, whose `run_until_idle` and `run_one` panic. Its dispatchers and its scheduler alone
+//! bring `RetryFinishConnect` to the connection. A step on it ends when the network or the users show what the
+//! actors did.
 //!
 //! The network does nothing by itself. The replay says when it completes a request, how many bytes it takes
 //! and when it has closed a socket.
@@ -32,11 +37,11 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::num::NonZeroU32;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor::adaptor::{ChannelBoundary, StdRuntimeSetup};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -44,7 +49,7 @@ use fraktor_actor_kernel::kernel::{
     receive_timeout::ReceiveTimeout,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::ActorError,
-    Actor, ActorContext, Props,
+    Actor, ActorContext, ActorIdentity, Identify, Props,
   },
   bytes::byte_string::ByteString,
   io::{
@@ -63,6 +68,7 @@ use fraktor_actor_port::io::{
   IoEvent,
 };
 use fraktor_actor_port::Clock;
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -76,8 +82,10 @@ const SPEC: &str = "../kernel/specs/interface/tcp_connection_contract.qnt";
 const MODEL: &str = "tcp_connection_contract";
 /// The number of walks, and the steps of each.
 const WALKS: (usize, usize) = (40, 25);
-/// As [`WALKS`], for the mutant of the connects that are not finished. Its trace stays below 1 MiB (#4084).
-const PENDING_WALKS: (usize, usize) = (20, 12);
+/// As [`WALKS`], for the steps of a connect. Their traces stay below 1 MiB (#4084).
+const CONNECT_WALKS: (usize, usize) = (20, 12);
+/// The walks of [`CONNECT_WALKS`].
+const CONNECT_STEPS: [&str; 3] = ["connectStep", "mutantStepRetryForever", "mutantConnectStepRetryForever"];
 /// `BUFFER` and `RETRIES` of the model.
 const BUFFER: u32 = 2;
 const RETRIES: NonZeroU32 = NonZeroU32::MIN;
@@ -85,6 +93,33 @@ const RETRIES: NonZeroU32 = NonZeroU32::MIN;
 const CONNECTIONS: usize = 2;
 /// Longer than a connection waits before it looks at its connect again.
 const RETRY_IS_DUE: Duration = Duration::from_millis(50);
+
+/// Whose threads run the system of a walk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Home {
+  /// The thread of the test, which drives the system by hand and moves its clock.
+  Test,
+  /// The threads that the system starts for itself, by the clock of the host.
+  System,
+}
+
+fn dilated(time: Duration) -> Duration {
+  TestTimeFactor::from_env().dilated(time)
+}
+
+/// How long a system on threads of its own may take for one step.
+fn patience() -> Duration {
+  dilated(Duration::from_secs(20))
+}
+
+/// Waits until `is_done`, while other threads do the work.
+fn await_that(what: &str, mut is_done: impl FnMut() -> bool) {
+  let limit = Instant::now() + patience();
+  while !is_done() {
+    assert!(Instant::now() < limit, "{what}: nothing of it happens without a caller");
+    thread::sleep(dilated(Duration::from_millis(1)));
+  }
+}
 
 #[derive(Default)]
 struct HandClock(Mutex<Duration>);
@@ -104,6 +139,9 @@ impl Clock for HandClock {
 /// What a writer hears of its write.
 struct Ack(i32);
 
+/// Answers that a user of TCP has noted all that it was told before.
+struct Mark(mpsc::Sender<()>);
+
 /// An event: its receiver, the number of its sender, and what it says.
 type Notice = (String, i32, String);
 
@@ -118,6 +156,10 @@ struct Party {
 
 impl Actor for Party {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(Mark(noted)) = message.downcast_ref::<Mark>() {
+      noted.send(()).expect("the test waits for the mark");
+      return Ok(());
+    }
     let from = context.sender().path().name().to_string();
     self.told.lock().expect("no test panics with the notes").push((self.name.clone(), from, text(&message)));
     Ok(())
@@ -403,6 +445,7 @@ fn broken(phase: IoPhase) -> IoError {
 
 /// The actor system of one walk.
 struct Scene {
+  home: Home,
   system: ActorSystem,
   clock: Arc<HandClock>,
   net: TcpNet,
@@ -415,10 +458,17 @@ struct Scene {
 }
 
 impl Scene {
-  fn new(limit: NonZeroU32) -> Self {
+  fn new(home: Home, limit: NonZeroU32) -> Self {
+    const NAME: &str = "TcpConnectionMbt";
     let clock = Arc::<HandClock>::default();
-    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::<HandClock>::clone(&clock)));
-    let mut system = ActorSystem::with_setup("TcpConnectionMbt", Arc::new(ChannelBoundary::new()), setup);
+    let setup = ActorSystemSetup::empty();
+    let mut system = match home {
+      | Home::Test => {
+        let setup = setup.with_setup(ClockSetup::new(Arc::<HandClock>::clone(&clock)));
+        ActorSystem::with_setup(NAME, Arc::new(ChannelBoundary::new()), setup)
+      },
+      | Home::System => ActorSystem::create_with_setup(NAME, setup.with_setup(StdRuntimeSetup)).expect("a system"),
+    };
     let settings = TcpSettings::new()
       .with_max_channels(Some(limit))
       .with_selector_association_retries(0)
@@ -435,8 +485,56 @@ impl Scene {
     };
     let (commander, writer, closer) = (party("Commander"), party("Writer"), party("Closer"));
     let handlers = [party("Handler1"), party("Handler2")];
-    system.run_until_idle();
-    Self { system, clock, net, io, told, commander, writer, closer, handlers }
+    if home == Home::Test {
+      system.run_until_idle();
+    }
+    Self { home, system, clock, net, io, told, commander, writer, closer, handlers }
+  }
+
+  /// Has the actors do what they were given: the test drives them, or waits until `is_done` shows that they did
+  /// it on their own.
+  fn settle(&mut self, what: &str, is_done: impl Fn(&Self) -> bool) {
+    match self.home {
+      | Home::Test => self.system.run_until_idle(),
+      | Home::System => await_that(what, || is_done(self)),
+    }
+  }
+
+  fn is_told(&self) -> bool {
+    !self.told.lock().expect("no test panics with the notes").is_empty()
+  }
+
+  /// Whether the actor of the socket at `place` has told a user of it, looks at its connect again or closes it.
+  fn is_answered(&self, place: usize) -> bool {
+    let socket = &self.net.state().sockets[place];
+    self.is_told() || socket.starting.is_some() || socket.closing.is_some()
+  }
+
+  /// Waits for the end of the worker of a closed socket and for what it has told, in a system that runs itself.
+  ///
+  /// A worker tells its users in `post_stop` at the latest, before its mailbox is detached
+  /// (`FaultHandling.scala:254-261`). So they have all of it in their mailboxes when an `Identify` finds the
+  /// worker no more.
+  fn await_end_of(&mut self, place: usize) {
+    if self.home == Home::Test {
+      return;
+    }
+    let (answer, answers) = mpsc::channel();
+    let asker = self.system.function_ref(&format!("asker-{place}"), move |_sender, message| {
+      let identity = message.downcast_ref::<ActorIdentity>().expect("the answer to an Identify");
+      answer.send(identity.actor_ref().is_some()).expect("the test waits for the answer");
+    });
+    let worker = self.system.actor_selection_from_string(&format!("/system/IO-TCP/selectors/$a/{place}"));
+    await_that("the end of a worker", || {
+      worker.tell(Identify::new(place), asker.clone());
+      !answers.recv_timeout(patience()).expect("a selection answers an Identify")
+    });
+    let (noted, marks) = mpsc::channel();
+    let parties = [&self.commander, &self.writer, &self.closer].into_iter().chain(&self.handlers);
+    for party in parties {
+      party.tell(Mark(noted.clone()), party.no_sender());
+      marks.recv_timeout(patience()).expect("a user notes what it is told");
+    }
   }
 
   /// The sockets have the numbers of the workers that asked for them.
@@ -467,17 +565,28 @@ impl Scene {
   }
 
   fn command(&mut self, command: TcpCommand, host_opens: bool, refusal: IoPhase) {
-    self.net.state().refusal = (!host_opens).then(|| broken(refusal));
+    let mut state = self.net.state();
+    state.refusal = (!host_opens).then(|| broken(refusal));
+    let next = state.sockets.len();
+    drop(state);
     self.io.tell(command, self.commander.clone());
-    self.system.run_until_idle();
-    self.net.state().refusal = None;
+    self.settle("a command", |scene| {
+      scene.is_told() || scene.net.state().sockets.get(next).is_some_and(|socket| !socket.is_closed)
+    });
+    let mut state = self.net.state();
+    state.refusal = None;
+    let is_refused = state.sockets.get(next).is_some_and(|socket| socket.is_closed);
+    drop(state);
+    if is_refused {
+      self.await_end_of(next);
+    }
   }
 
   /// Sends to the worker that asked for the socket at `place`.
   fn tell<M: Send + Sync + 'static>(&mut self, place: usize, message: M, sender: &ActorRef) {
     let worker = self.system.actor_selection_from_string(&format!("/system/IO-TCP/selectors/$a/{place}"));
     worker.tell(message, sender.clone());
-    self.system.run_until_idle();
+    self.settle("a message to a connection", |scene| scene.is_answered(place));
   }
 
   /// Ends the request that a socket began with.
@@ -487,7 +596,7 @@ impl Scene {
     let (key, op) = (socket.key, socket.starting.take().expect("the model waits for the host"));
     drop(state);
     self.net.post([event(key, op)]);
-    self.system.run_until_idle();
+    self.settle("the end of a request", |scene| scene.is_answered(place));
   }
 
   fn ready(&mut self, number: usize, interest: Interest) {
@@ -534,15 +643,23 @@ impl Scene {
   fn closed(&mut self, place: usize) {
     let key = self.net.state().sockets[place].key;
     self.net.close(key);
-    self.system.run_until_idle();
+    self.settle("the end of a socket", |scene| scene.net.state().sockets[place].is_closed);
+    self.await_end_of(place);
   }
 
   /// Ends the system. No circle keeps the settings, the selector and the sockets, which have the network.
   fn end(self) {
-    let Self { mut system, clock, net, io, told, commander, writer, closer, handlers } = self;
-    drop(system.terminate());
-    system.run_until_idle();
-    drop((system, clock, io, told, commander, writer, closer, handlers));
+    let Self { home, mut system, clock, net, io, told, commander, writer, closer, handlers } = self;
+    let end = system.terminate();
+    match home {
+      | Home::Test => system.run_until_idle(),
+      | Home::System => drop(end.try_await_result(patience()).expect("the system ends without a caller")),
+    }
+    drop((end, system, clock, io, told, commander, writer, closer, handlers));
+    if home == Home::System {
+      // The threads of the system may still drop what they ran last.
+      await_that("the release of the network", || Arc::strong_count(&net.0) == 1);
+    }
     assert_eq!(Arc::strong_count(&net.0), 1, "only the test still has the network");
   }
 
@@ -598,6 +715,7 @@ fn phase(socket: &NetSocket, starting: &'static str, open: &'static str) -> &'st
 type Taken = BTreeSet<String>;
 
 struct RealTcp {
+  home: Home,
   scene: Option<Scene>,
   trail: Rc<RefCell<Trail>>,
   taken: Rc<RefCell<Taken>>,
@@ -623,7 +741,7 @@ impl ReplayDriver for RealTcp {
     self.taken.borrow_mut().insert(action.to_owned());
     if action == "init" {
       self.end_walk();
-      self.scene = Some(Scene::new(pick(step, "limit")?));
+      self.scene = Some(Scene::new(self.home, pick(step, "limit")?));
       return Ok(());
     }
     let scene = self.scene.as_mut().expect("a walk begins with a scene");
@@ -655,7 +773,14 @@ impl ReplayDriver for RealTcp {
         scene.system.run_until_idle();
       },
       | "rest" => scene.system.run_until_idle(),
+      // Nothing is left that the network or a user could show.
+      | "restAfterAnEnd" => {},
       | _ => step_of_connection(scene, action, step)?,
+    }
+    if self.home == Home::System && action == "connectPending" {
+      let place = scene.place(pick(step, "number")?);
+      let gives_up = scene.net.state().sockets[place].closing.is_some();
+      self.taken.borrow_mut().insert(if gives_up { "gives up" } else { "looks again" }.to_owned());
     }
     Ok(())
   }
@@ -674,8 +799,10 @@ fn step_of_connection(scene: &mut Scene, action: &str, step: &dyn StepView) -> R
     | "connected" => scene.complete(place, |key, op| IoEvent::Connected { key, op, remote: peer(), local: peer() }),
     | "connectPending" | "mutantRetryForever" => {
       scene.complete(place, |key, op| IoEvent::ConnectPending { key, op });
-      scene.clock.advance(RETRY_IS_DUE);
-      scene.system.run_until_idle();
+      if scene.home == Home::Test {
+        scene.clock.advance(RETRY_IS_DUE);
+        scene.system.run_until_idle();
+      }
     },
     | "connectBreaks" => {
       let error = broken(IoPhase::Connect);
@@ -756,12 +883,13 @@ impl Driver for RealTcp {
   }
 }
 
-/// Replays the walks of `step`. Returns the actions taken, and where the extension leaves the model.
-fn replay(step: &str, mode: ReplayMode) -> (Taken, Differences) {
+/// Replays the walks of `step` on systems of `home`. Returns the actions taken, and where the extension leaves the
+/// model.
+fn replay(home: Home, step: &str, mode: ReplayMode) -> (Taken, Differences) {
   let trail = Rc::<RefCell<Trail>>::default();
   let taken = Rc::<RefCell<Taken>>::default();
-  let driver = RealTcp { scene: None, trail: Rc::clone(&trail), taken: Rc::clone(&taken) };
-  let (samples, steps) = if step == "mutantStepRetryForever" { PENDING_WALKS } else { WALKS };
+  let driver = RealTcp { home, scene: None, trail: Rc::clone(&trail), taken: Rc::clone(&taken) };
+  let (samples, steps) = if CONNECT_STEPS.contains(&step) { CONNECT_WALKS } else { WALKS };
   let config = Config {
     test_name: format!("{MODEL}::{step}"),
     gen_config: RunConfig {
@@ -788,7 +916,7 @@ fn replay(step: &str, mode: ReplayMode) -> (Taken, Differences) {
 fn assert_matches_the_model(mode: ReplayMode) {
   let mut taken = Taken::new();
   for step in ["step", "transferStep", "closingStep", "capacityStep"] {
-    let (actions, differences) = replay(step, mode);
+    let (actions, differences) = replay(Home::Test, step, mode);
     assert!(differences.is_empty(), "the extension left the model in {step}: {differences:#?}");
     taken.extend(actions);
   }
@@ -919,10 +1047,35 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
   ];
   for (mutant, found) in broken {
     let step = mutant.replacen("mutant", "mutantStep", 1);
-    let (_, differences) = replay(&step, mode);
+    let (_, differences) = replay(Home::Test, &step, mode);
     let expected: Differences = found.iter().flat_map(|found| differences_after(mutant, found)).collect();
     assert_eq!(differences, expected, "{step}: where the extension leaves the model");
   }
+}
+
+/// The connection follows each step of a connect with nobody driving it: it looks again at one that is not
+/// finished, and gives up after the last retry.
+fn assert_connects_on_its_own(mode: ReplayMode) {
+  let (taken, differences) = replay(Home::System, "connectStep", mode);
+  assert!(differences.is_empty(), "the extension left the model on its own threads: {differences:#?}");
+  let actions =
+    ["init", "connect", "connected", "connectPending", "connectBreaks", "abort", "closed", "restAfterAnEnd"];
+  let ends_of_a_look = ["looks again", "gives up"];
+  let expected = actions.into_iter().chain(ends_of_a_look).map(str::to_owned).collect();
+  assert_eq!(taken, expected, "each action is taken, and a pending connect goes on in both ways");
+}
+
+/// Where the connection leaves the model that never gives up, when nobody drives it. It does so at the broken
+/// step and nowhere else.
+fn assert_gives_up_on_its_own(mode: ReplayMode) {
+  let (_, differences) = replay(Home::System, "mutantConnectStepRetryForever", mode);
+  let found: Ways<'_> = &[
+    &[("connections", "connecting, closed", "aborting, closed")],
+    &[("connections", "connecting, connecting", "aborting, connecting")],
+    &[("connections", "connecting, unused", "aborting, unused")],
+  ];
+  let expected: Differences = found.iter().flat_map(|found| differences_after("mutantRetryForever", found)).collect();
+  assert_eq!(differences, expected, "where the extension leaves the model on its own threads");
 }
 
 fn mode_of_the_run() -> ReplayMode {
@@ -939,6 +1092,28 @@ fn tcp_connection_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn tcp_connection_rejects_each_mutant() {
   assert_rejects_each_broken_model(mode_of_the_run());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn tcp_connection_matches_quint_spec_on_threads_that_nobody_drives() {
+  assert_connects_on_its_own(mode_of_the_run());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn tcp_connection_rejects_the_endless_retry_on_threads_that_nobody_drives() {
+  assert_gives_up_on_its_own(mode_of_the_run());
+}
+
+#[test]
+fn tcp_connection_matches_cached_walks_on_threads_that_nobody_drives() {
+  assert_connects_on_its_own(ReplayMode::Cache);
+}
+
+#[test]
+fn tcp_connection_rejects_the_cached_endless_retry_on_threads_that_nobody_drives() {
+  assert_gives_up_on_its_own(ReplayMode::Cache);
 }
 
 #[test]

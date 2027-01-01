@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/tcp_connection_contract.qnt",
+  "source": "crates/actor/bundle/tests/tcp_connection_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "tcp_connection_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "actor-tcp-connection-threads-mutants"
+  ],
+  "test": "tcp_connection_matches_quint_spec_on_threads_that_nobody_drives"
+}
