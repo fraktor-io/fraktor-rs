@@ -80,8 +80,12 @@ impl RoutedEndpoint {
   ///
   /// What the check of a management message read back stays one, whatever its type.
   pub(crate) fn is_management_message(message: &Message) -> bool {
-    message.is_for_routing_head()
-      || message.is_auto_received()
+    message.is_for_routing_head() || Self::is_of_management_type(message)
+  }
+
+  /// Returns whether the type of `message` is one that the head handles.
+  fn is_of_management_type(message: &Message) -> bool {
+    message.is_auto_received()
       || message.is::<ActorSelectionMessage>()
       || message.is::<GetRoutees>()
       || message.is::<AddRoutee>()
@@ -398,15 +402,16 @@ impl RoutedEndpoint {
 
   fn send_started(&self, recipient: &ActorRef, message: Message, sender: ActorRef) -> Result<(), ActorError> {
     // What is routed is verified where it arrives. The head's own cell verifies
-    // only what it handles itself (`RoutedActorCell.scala:145-150`).
-    let message = if Self::is_management_message(&message) {
+    // only what it handles itself (`RoutedActorCell.scala:145-150`). Each send looks at the
+    // message alone, so what an earlier router gave its head is routed like any other (#3738).
+    let message = if Self::is_of_management_type(&message) {
       match recipient.verified(&self.head_mailbox, message) {
-        | Some(message) if Self::is_management_message(&message) => message,
+        | Some(message) if Self::is_of_management_type(&message) => message,
         | Some(message) => message.for_routing_head(),
         | None => return Ok(()),
       }
     } else {
-      message
+      message.without_routing_head()
     };
     let mut to_route = None;
     recipient.catch_send(&self.head_mailbox, || {

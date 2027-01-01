@@ -25,8 +25,8 @@ use std::sync::{mpsc, Arc};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_system::ActorSystem, dead_letter::DeadLetter, setup::ActorSystemSetup, supervision::ActorError, Actor,
-    ActorContext, PoisonPill, Props, UnhandledMessage,
+    actor_ref::ActorRef, actor_system::ActorSystem, dead_letter::DeadLetter, setup::ActorSystemSetup,
+    supervision::ActorError, Actor, ActorContext, PoisonPill, Props, UnhandledMessage,
   },
   event::EventClass,
   message::Message,
@@ -83,7 +83,8 @@ impl Actor for Worker {
 
 fn system() -> ActorSystem {
   let serialization = SerializationSetup::new(|cx| {
-    let bound = vec![cx.types().register::<GetRoutees>("app.GetRoutees")];
+    let bound =
+      vec![cx.types().register::<GetRoutees>("app.GetRoutees"), cx.types().register::<&'static str>("app.Text")];
     vec![SerializerDetails::new("texts", Arc::new(Texts), bound)]
   });
   let settings = SerializationSettings::default().with_serialize_messages(true).with_no_verification_prefixes(&[]);
@@ -135,4 +136,69 @@ fn a_management_message_to_a_stopped_router_is_a_dead_letter_as_it_was_read() {
   let [letter] = letters.as_slice() else { panic!("one dead letter: {}", letters.len()) };
   assert_eq!(letter.message().downcast_ref::<&str>(), Some(&DECODED));
   assert_eq!(letter.message().payload_type_name(), core::any::type_name::<&str>());
+}
+
+/// Starts a router with one routee, which passes on what it receives.
+fn router(system: &mut ActorSystem) -> (ActorRef, mpsc::Receiver<Message>) {
+  let (sender, routed) = mpsc::channel();
+  let worker = Props::new(move || Worker(sender.clone()));
+  (system.actor_of(worker.with_router(RouterConfig::new(PoolKind::RoundRobin, 1))), routed)
+}
+
+/// Passes on every event of the type `E`.
+fn events_of<E: 'static>(system: &ActorSystem, name: &str) -> mpsc::Receiver<Message> {
+  let (sender, events) = mpsc::channel();
+  let listener = system.downgrade().function_ref(name, move |_, event| drop(sender.send(event)));
+  system.event_stream().subscribe(Some(listener), EventClass::of::<E>());
+  events
+}
+
+/// Asserts that a routee has the text, and that no head has left it unhandled.
+fn assert_routed(routed: &mpsc::Receiver<Message>, unhandled: &mpsc::Receiver<Message>) {
+  let routed: Vec<_> = routed.try_iter().collect();
+  assert_eq!(routed.iter().map(|it| it.downcast_ref::<&str>()).collect::<Vec<_>>(), [Some(&DECODED)]);
+  assert!(unhandled.try_iter().next().is_none(), "no head gets the text");
+}
+
+/// Each send asks `isManagementMessage` of the message it is given
+/// (`routing/RoutedActorCell.scala:145-150`), so what an earlier router gave its head is a message like
+/// any other to the next send (#3738). One of the routers still starts, and holds the message until then.
+#[test]
+fn what_a_head_left_unhandled_goes_to_a_routee_when_it_is_sent_again() {
+  let mut system = system();
+  let (first, routed_by_first) = router(&mut system);
+  let (second, routed_by_second) = router(&mut system);
+  let unhandled = events_of::<UnhandledMessage>(&system, "unhandled");
+  system.run_until_idle();
+  first.tell(GetRoutees, first.no_sender());
+  system.run_until_idle();
+  let event = unhandled.try_recv().expect("the head of the first router does not know the text");
+  let event = event.downcast_ref::<UnhandledMessage>().expect("an unhandled message");
+
+  let (starting, routed_by_starting) = router(&mut system);
+  for (target, routed) in [(first, routed_by_first), (second, routed_by_second), (starting, routed_by_starting)] {
+    target.tell(event.message().clone(), target.no_sender());
+    system.run_until_idle();
+    assert_routed(&routed, &unhandled);
+  }
+}
+
+/// The same holds of what a stopped router turned away.
+#[test]
+fn what_a_stopped_head_turned_away_goes_to_a_routee_of_the_next_router() {
+  let mut system = system();
+  let (first, _routed) = router(&mut system);
+  let (second, routed) = router(&mut system);
+  system.run_until_idle();
+  first.tell(PoisonPill, first.no_sender());
+  let letters = events_of::<DeadLetter>(&system, "letters");
+  let unhandled = events_of::<UnhandledMessage>(&system, "unhandled");
+  first.tell(GetRoutees, first.no_sender());
+  system.run_until_idle();
+  let letter = letters.try_recv().expect("the first router has stopped");
+  let letter = letter.downcast_ref::<DeadLetter>().expect("a dead letter");
+
+  second.tell(letter.message().clone(), second.no_sender());
+  system.run_until_idle();
+  assert_routed(&routed, &unhandled);
 }

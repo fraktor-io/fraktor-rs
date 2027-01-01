@@ -103,6 +103,10 @@ trait Payload: Any + Send + Sync {
   fn is_for_routing_head(&self) -> bool {
     false
   }
+  /// Returns the message without the mark that gives it to the head of a router, when it has one.
+  fn without_routing_head(&self) -> Option<Message> {
+    None
+  }
   /// Returns the dead letter that the message was made from, when it is marked with one.
   fn dead_letter_event(&self) -> Option<&Message> {
     None
@@ -602,6 +606,12 @@ impl Message {
   /// Returns whether it was made with [`for_routing_head`](Self::for_routing_head).
   pub(crate) fn is_for_routing_head(&self) -> bool {
     self.payload.is_for_routing_head()
+  }
+
+  /// Returns this message as one that is sent anew, which no router gives to its head for the sake of
+  /// [`for_routing_head`](Self::for_routing_head). Every other mark stays.
+  pub(crate) fn without_routing_head(self) -> Self {
+    self.payload.without_routing_head().unwrap_or(self)
   }
 
   /// Returns this message as one that was made from `event`, the result of
