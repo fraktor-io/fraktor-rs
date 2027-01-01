@@ -64,7 +64,8 @@ fn sums() -> AccumulateStage<i32, i32> {
 /// (`FlowScanSpec.scala:35-36`).
 fn scan(source: Source<i32, NotUsed>) -> Result<Vec<i32>, StreamError> {
   let fold = AccumulateStage::fold(Vec::new(), |all: &mut Vec<i32>, element: i32| all.push(element));
-  let result = source.via_stage(sums()).via_stage(fold).run_with(&head(), &stream_system()).expect("the stream runs");
+  let system = stream_system();
+  let result = source.via_stage(sums()).via_stage(fold).run_with(&head(), &system).expect("the stream runs");
   await_some("the scanned elements", || result.value())
 }
 
