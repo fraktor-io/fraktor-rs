@@ -43,7 +43,7 @@ use super::{
   typed_multi_map::{TypeFunction, TypedMultiMap},
   wildcard_index::WildcardIndex,
 };
-use crate::kernel::{drop_one_by_one::DropOneByOne, sync::SpinLockFactory};
+use crate::kernel::{drop_one_by_one::DropOneByOne, sync::SpinLockFactory, timing::clock::Clock as StampClock};
 
 /// Runs `body` in a child process of this binary, which must come to its end by itself.
 fn in_a_child_process(name: &str, body: fn(&Bombs)) {
@@ -149,6 +149,16 @@ pub(super) struct SecondsClock(pub(super) AtomicU64);
 impl Clock for SecondsClock {
   fn monotonic(&self) -> Duration {
     Duration::from_secs(self.0.load(AtomicOrdering::SeqCst))
+  }
+}
+
+impl StampClock for SecondsClock {
+  fn current_time(&self) -> i64 {
+    self.0.load(AtomicOrdering::SeqCst) as i64
+  }
+
+  fn earlier_time(&self, duration: Duration) -> i64 {
+    self.current_time() - duration.as_secs() as i64
   }
 }
 

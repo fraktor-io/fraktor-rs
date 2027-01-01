@@ -23,14 +23,18 @@ use core::{
 };
 
 use super::RecencyList;
-use fraktor_actor_port::Clock;
+use crate::kernel::timing::clock::Clock;
 
 use core::cmp;
 struct SecondsClock(AtomicU64);
 
 impl Clock for SecondsClock {
-  fn monotonic(&self) -> Duration {
-    Duration::from_secs(self.0.load(Ordering::SeqCst))
+  fn current_time(&self) -> i64 {
+    self.0.load(Ordering::SeqCst) as i64
+  }
+
+  fn earlier_time(&self, duration: Duration) -> i64 {
+    self.current_time() - duration.as_secs() as i64
   }
 }
 

@@ -2191,6 +2191,14 @@ inductive supervision.supervision_policy.SupervisionPolicy where
 | AllForOne : supervision.supervision_policy.SupervisionPolicy
 | OneForOne : Bool → supervision.supervision_policy.SupervisionPolicy
 
+/-- [fraktor_actor_domain::timing::clock_choice::ClockChoice]
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 27:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive timing.clock_choice.ClockChoice where
+| Nano : timing.clock_choice.ClockChoice
+| Scheduled : Std.U128 → timing.clock_choice.ClockChoice
+
 /-- [fraktor_actor_domain::timing::max_increment::MaxIncrement]
     Source: 'crates/actor/domain/src/timing/max_increment.rs', lines 28:0-28:29
     Visibility: public -/

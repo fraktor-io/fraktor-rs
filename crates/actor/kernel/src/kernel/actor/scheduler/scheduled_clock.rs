@@ -23,16 +23,17 @@ mod tests;
 use core::time::Duration;
 
 use fraktor_actor_domain::timing::{time_after_update, MaxIncrement};
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::Clock as RealTime;
 use portable_atomic::{AtomicBool, Ordering};
 
 use crate::kernel::actor::scheduler::{FnSchedulerTask, ScheduleError, Scheduler, SchedulerTask, TaskExecutor};
 use crate::kernel::sync::{arc_dyn, Arc, SharedU64};
+use crate::kernel::timing::clock::{to_nanos, Clock, NanoClock};
 
 /// A clock that reads the real time only once in an interval.
 ///
 /// Its users need no exact time, and the real clock may be slow. A call of
-/// [`current_time`](Self::current_time) adds one nanosecond to the time of the last update.
+/// [`current_time`](Clock::current_time) adds one nanosecond to the time of the last update.
 /// Many calls bring the time close to the next update, and then it stays until that update.
 /// The time never goes back.
 ///
@@ -40,7 +41,7 @@ use crate::kernel::sync::{arc_dyn, Arc, SharedU64};
 /// `System.nanoTime` may, so only the wrapping difference of two times has a meaning.
 ///
 /// Mirrors `org.apache.pekko.util.ScheduledClock` (`Clock.scala:77-121`). The real time is that
-/// of the given [`Clock`] in place of `System.nanoTime`.
+/// of the clock port in place of `System.nanoTime`.
 pub(crate) struct ScheduledClock {
   state: Arc<ClockState>,
 }
@@ -59,7 +60,7 @@ impl ScheduledClock {
     update_interval: Duration,
     scheduler: &dyn Scheduler,
     executor: Arc<dyn TaskExecutor>,
-    real_time: Arc<dyn Clock>,
+    real_time: Arc<dyn RealTime>,
   ) -> Result<Self, ScheduleError> {
     let state = Arc::new(ClockState::new(update_interval, real_time));
     let updated = Arc::clone(&state);
@@ -67,17 +68,19 @@ impl ScheduledClock {
     scheduler.schedule_with_fixed_delay(update_interval, update_interval, update, executor)?;
     Ok(Self { state })
   }
+}
 
+impl Clock for ScheduledClock {
   /// Returns the time in nanoseconds, which is one more than at the last call or update.
   ///
   /// The time stays when the calls have brought it close to the next update.
-  pub(crate) fn current_time(&self) -> i64 {
+  fn current_time(&self) -> i64 {
     self.state.count()
   }
 
   /// Returns the time `duration` before now, and does not add to the time.
-  pub(crate) fn earlier_time(&self, duration: Duration) -> i64 {
-    self.state.time().wrapping_sub(nanos(duration))
+  fn earlier_time(&self, duration: Duration) -> i64 {
+    self.state.time().wrapping_sub(to_nanos(duration))
   }
 }
 
@@ -87,16 +90,17 @@ struct ClockState {
   updated_time: SharedU64,
   max_increment: MaxIncrement,
   increment_reached: AtomicBool,
-  real_time: Arc<dyn Clock>,
+  real_time: NanoClock,
 }
 
 impl ClockState {
-  fn new(update_interval: Duration, real_time: Arc<dyn Clock>) -> Self {
-    let now = nanos(real_time.monotonic()) as u64;
+  fn new(update_interval: Duration, real_time: Arc<dyn RealTime>) -> Self {
+    let real_time = NanoClock::new(real_time);
+    let now = real_time.current_time() as u64;
     Self {
       time: SharedU64::new(now),
       updated_time: SharedU64::new(now),
-      max_increment: MaxIncrement::between_updates(nanos(update_interval)),
+      max_increment: MaxIncrement::between_updates(to_nanos(update_interval)),
       increment_reached: AtomicBool::new(false),
       real_time,
     }
@@ -130,7 +134,7 @@ impl ClockState {
   fn update(&self) {
     loop {
       let current = self.time();
-      let updated = time_after_update(current, nanos(self.real_time.monotonic()));
+      let updated = time_after_update(current, self.real_time.current_time());
       let exchange = |time| (time == current as u64).then_some(updated as u64);
       if self.time.fetch_update(Ordering::SeqCst, Ordering::SeqCst, exchange).is_ok() {
         self.updated_time.store(updated as u64, Ordering::SeqCst);
@@ -139,9 +143,4 @@ impl ClockState {
       }
     }
   }
-}
-
-/// `toNanos`, and the low 64 bits of a time that is further away.
-fn nanos(time: Duration) -> i64 {
-  time.as_nanos() as i64
 }

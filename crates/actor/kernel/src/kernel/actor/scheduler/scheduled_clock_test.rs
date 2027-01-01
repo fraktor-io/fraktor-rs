@@ -38,6 +38,7 @@ use crate::kernel::actor::scheduler::{
 };
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::dilated;
+use crate::kernel::timing::clock::Clock as _;
 
 /// `System.nanoTime`.
 struct NanoTime(Instant);

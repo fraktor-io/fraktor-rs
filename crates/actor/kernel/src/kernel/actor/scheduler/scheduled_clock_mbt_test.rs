@@ -47,6 +47,7 @@ use crate::kernel::actor::scheduler::{
 };
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_all_rejected, dilated, pick_i64, rejected_as_named};
+use crate::kernel::timing::clock::Clock as _;
 
 const SPEC: &str = "../../crates/actor/kernel/specs/boundary/scheduled_clock_boundary.qnt";
 const SEED: &str = "0x5c10c4";

@@ -978,6 +978,28 @@
     ],
     "scope": "\u4e26\u884c\u547c\u3073\u51fa\u3057\u3067\u540c\u3058\u578b\u4ed8\u304d\u30a2\u30c0\u30d7\u30bf\u3092\u8fd4\u3057\u3001\u30a2\u30c0\u30d7\u30bf\u306e\u7834\u68c4\u3068\u30af\u30e9\u30b7\u30c3\u30af\u7cfb\u306e\u7d42\u4e86\u3092\u533a\u5225\u3059\u308b\u3002"
   },
+  "clock-choice": {
+    "lean": [
+      "tools/lean/product/ScheduledClock/Proofs.lean#decide_refines",
+      "tools/lean/product/ScheduledClock/Proofs.lean#the_updates_keep_to_the_interval"
+    ],
+    "mbt": [
+      "clock-extension"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/clock_extension_contract.qnt#extensionFor"
+    ],
+    "scope": "Which clock pekko.scheduled-clock-interval gives (Clock.scala:45-48). Lean proves for every u128 that the scheduled clock is chosen exactly when the setting has a whole millisecond, and that the time between two updates is positive, at most the setting, and less than a millisecond below it. The replay starts real systems with the numbers around one millisecond (#3569)."
+  },
+  "clock-extension": {
+    "mbt": [
+      "clock-extension"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/clock_extension_contract.qnt#invariant"
+    ],
+    "scope": "The users of an actor system share one clock (Clock.scala:36-121). The replay starts real systems with an interval around one millisecond or with the default, and compares after each step the kind of the clock, its time, the answers of current_time and earlier_time, and whether ClockExtension::get and the id give the same clock, also after the end of the system. clock_extension_test covers an interval that the scheduler cannot wait, a scheduler of the user that refuses the update, a system without a clock, and that the clock goes with its system. system_clock_test has an actor build a RecencyList from this clock as Shard.scala:493 does (#3569)."
+  },
   "cluster-app-version-order": {
     "lean": [
       "tools/lean/product/ClusterDomain/Proofs.lean#compare_number_refines",

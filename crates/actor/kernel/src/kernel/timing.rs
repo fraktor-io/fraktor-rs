@@ -14,10 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Timeouts, duration formatting, and rate-limiting token buckets.
+//! Clocks, timeouts, duration formatting, and rate-limiting token buckets.
 //!
 //! Groups the timing-oriented modules ported from `org.apache.pekko.util`.
 
+pub mod clock;
 pub mod pretty_duration;
 pub mod timeout;
 pub mod token_bucket;

@@ -478,6 +478,7 @@ pub const fn fraktor_actor_domain::supervision::SupervisionFailureKind::is_initi
 pub const fn fraktor_actor_domain::supervision::SupervisionFailureKind::is_post_restart(self) -> bool	supervision-decision
 pub const fn fraktor_actor_domain::supervision::SupervisionPolicy::decide(self, failure: SupervisionFailureKind) -> SupervisionDirective	supervision-decision
 pub const fn fraktor_actor_domain::supervision::SupervisionPolicy::default_directive(failure: SupervisionFailureKind) -> SupervisionDirective	supervision-decision
+pub const fn fraktor_actor_domain::timing::ClockChoice::decide(interval_nanos: u128) -> Self	clock-choice
 pub const fn fraktor_actor_domain::timing::MaxIncrement::between_updates(interval: i64) -> Self	scheduled-clock-rules
 pub const fn fraktor_actor_domain::timing::MaxIncrement::is_reached(self, time: i64, updated_time: i64) -> bool	scheduled-clock-rules
 pub const fn fraktor_actor_domain::timing::time_after_update(current: i64, now: i64) -> i64	scheduled-clock-rules
@@ -571,6 +572,8 @@ pub const fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOr
 pub const fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jRecord::new(event: &'a dyn LogEvent) -> Self	slf4j-record
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::AlreadyCancelled::new() -> Self	gap-actor-time
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor::new() -> Self	gap-actor-time
+pub const fn fraktor_actor_kernel::kernel::actor::scheduler::clock::ScheduledClockInterval::duration(self) -> Duration	clock-extension
+pub const fn fraktor_actor_kernel::kernel::actor::scheduler::clock::ScheduledClockInterval::new(interval: Duration) -> Self	clock-extension
 pub const fn fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::as_str(self) -> &'static str	actor-protocol-override
 pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::actor_ref_provider(&self) -> Option<&ProviderSelection>	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::actor_ref_provider_factory(&self) -> Option<&Arc<dyn ActorRefProviderFactory>>	stored-value
@@ -3235,6 +3238,7 @@ pub enum fraktor_actor_domain::supervision::StrategySelection	supervision-decisi
 pub enum fraktor_actor_domain::supervision::SupervisionDirective	supervision-decision
 pub enum fraktor_actor_domain::supervision::SupervisionFailureKind	supervision-decision
 pub enum fraktor_actor_domain::supervision::SupervisionPolicy	supervision-decision
+pub enum fraktor_actor_domain::timing::ClockChoice	clock-choice
 pub enum fraktor_actor_kernel::kernel::actor::ProviderSelection	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::actor_selection::InvalidSelectionElementError	malformed-selection
 pub enum fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError	data-value
@@ -4814,6 +4818,7 @@ pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::execute(&se
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_failure(&self, _message: Option<&str>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_failure_with_cause(&self, message: Option<&str>, _cause_type: &'static str, _cause: Option<Box<dyn Any + Send>>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>)	dispatcher-execution-context
+pub fn fraktor_actor_kernel::kernel::actor::scheduler::clock::ClockExtension::get(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError>	clock-extension
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::extension::ExtensionScheduler::is_dedicated(&self) -> bool	extension-scheduler
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::and<T: Setup>(self, setup: T) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::empty() -> Self	gap-actor-config
@@ -5769,6 +5774,8 @@ pub fn fraktor_actor_kernel::kernel::text::version::UnsupportedFraktorVersion::l
 pub fn fraktor_actor_kernel::kernel::text::version::UnsupportedFraktorVersion::required_version(&self) -> &str	gap-collections
 pub fn fraktor_actor_kernel::kernel::text::version::Version::as_str(&self) -> &str	gap-collections
 pub fn fraktor_actor_kernel::kernel::text::version::Version::parse(text: &str) -> Result<Self, VersionParseError>	gap-collections
+pub fn fraktor_actor_kernel::kernel::timing::clock::Clock::current_time(&self) -> i64	clock-extension
+pub fn fraktor_actor_kernel::kernel::timing::clock::Clock::earlier_time(&self, duration: Duration) -> i64	clock-extension
 pub fn fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput::pretty(&self) -> String	pretty-duration
 pub fn fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput::pretty_with(&self, include_nanos: bool, precision: NonZeroUsize) -> String	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::timing::timeout::Timeout::duration(&self) -> Duration	gap-actor-time
@@ -10566,6 +10573,8 @@ pub fraktor_actor_domain::supervision::SupervisionPolicy::AllForOne	supervision-
 pub fraktor_actor_domain::supervision::SupervisionPolicy::Default	supervision-decision
 pub fraktor_actor_domain::supervision::SupervisionPolicy::OneForOne { restart_initialization_failures: bool }	supervision-decision
 pub fraktor_actor_domain::supervision::SupervisionPolicy::StopAlways	supervision-decision
+pub fraktor_actor_domain::timing::ClockChoice::Nano	clock-choice
+pub fraktor_actor_domain::timing::ClockChoice::Scheduled { update_nanos: u128 }	clock-choice
 pub fraktor_actor_domain::version::ManifestMismatch::highest: V	manifest-info
 pub fraktor_actor_domain::version::ManifestMismatch::related: Vec<(K, V)>	manifest-info
 pub fraktor_actor_domain::version::ManifestMismatch::updates: Vec<K>	manifest-info
@@ -13544,6 +13553,7 @@ pub mod fraktor_actor_kernel::kernel::actor::logging::slf4j	slf4j-record
 pub mod fraktor_actor_kernel::kernel::actor::logging::std_out	namespace
 pub mod fraktor_actor_kernel::kernel::actor::receive_timeout	namespace
 pub mod fraktor_actor_kernel::kernel::actor::scheduler	namespace
+pub mod fraktor_actor_kernel::kernel::actor::scheduler::clock	clock-extension
 pub mod fraktor_actor_kernel::kernel::actor::scheduler::extension	namespace
 pub mod fraktor_actor_kernel::kernel::actor::setup	namespace
 pub mod fraktor_actor_kernel::kernel::actor::supervision	namespace
@@ -13612,6 +13622,7 @@ pub mod fraktor_actor_kernel::kernel::text::glob	namespace
 pub mod fraktor_actor_kernel::kernel::text::helpers	namespace
 pub mod fraktor_actor_kernel::kernel::text::version	namespace
 pub mod fraktor_actor_kernel::kernel::timing	namespace
+pub mod fraktor_actor_kernel::kernel::timing::clock	clock-extension
 pub mod fraktor_actor_kernel::kernel::timing::pretty_duration	namespace
 pub mod fraktor_actor_kernel::kernel::timing::timeout	namespace
 pub mod fraktor_actor_kernel::kernel::timing::token_bucket	namespace
@@ -14226,6 +14237,9 @@ pub struct fraktor_actor_kernel::kernel::actor::scheduler::AtomicCancellable	gap
 pub struct fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask<F> where F: Fn() + Send + Sync	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler	gap-actor-time
+pub struct fraktor_actor_kernel::kernel::actor::scheduler::clock::ClockExtension	clock-extension
+pub struct fraktor_actor_kernel::kernel::actor::scheduler::clock::ClockExtensionId	clock-extension
+pub struct fraktor_actor_kernel::kernel::actor::scheduler::clock::ScheduledClockInterval	clock-extension
 pub struct fraktor_actor_kernel::kernel::actor::scheduler::extension::ExtensionScheduler	extension-scheduler
 pub struct fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup	gap-actor-config
@@ -15675,6 +15689,7 @@ pub trait fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithString
 pub trait fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer: Serializer	serialization-byte-arrays
 pub trait fraktor_actor_kernel::kernel::serialization::Serializer: Send + Sync + 'static	serialization-message-roundtrip
 pub trait fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest: Serializer	serialization-message-roundtrip
+pub trait fraktor_actor_kernel::kernel::timing::clock::Clock: Send + Sync	clock-extension
 pub trait fraktor_actor_port::AsyncWakeSignal: WakeSignal	gap-ports
 pub trait fraktor_actor_port::Clock: Send + Sync	gap-ports
 pub trait fraktor_actor_port::CompletionSignal: Send + Sync	typed-extension-initialization

@@ -25,13 +25,9 @@
 // The original's single case is kept as one test, with the original name as a
 // comment. Every step from time 1 to time 20 runs in the original order.
 //
-// The original drives the list with `RecencyListSpec.TestClock`, a
-// `RecencyList.Clock` that advances one second per `tick()` and answers
-// `earlierTime(duration)` as `currentTime() - duration.toSeconds`. The port's
-// clock is the kernel's monotonic `Clock` port, which reports a `Duration`
-// instead of a unitless `Long`. The list subtracts the window from that
-// `Duration` itself, so a test clock that reports whole seconds gives the same
-// window boundaries as the original's `earlierTime`.
+// The original drives the list with `TestClock` (`TestClock.scala:22-30`), a
+// `Clock` that advances one second per `tick()` and answers
+// `earlierTime(duration)` as `currentTime() - duration.toSeconds`, as here.
 //
 // Rust has no default arguments, so the original's `removeLeastRecent(n, skip)`
 // and `removeMostRecent(n, skip)` overloads are the `_skipping` methods.
@@ -46,22 +42,21 @@
 
 use alloc::{sync::Arc, vec, vec::Vec};
 use core::{
-  sync::atomic::{AtomicU64, Ordering},
+  sync::atomic::{AtomicI64, Ordering},
   time::Duration,
 };
 
-use fraktor_actor_port::Clock;
-
 use super::RecencyList;
+use crate::kernel::timing::clock::Clock;
 
-// The original's `RecencyListSpec.TestClock`: durations are always in seconds.
+// The original's `TestClock`: durations are always in seconds.
 struct TestClock {
-  time: AtomicU64,
+  time: AtomicI64,
 }
 
 impl TestClock {
   fn new() -> Self {
-    Self { time: AtomicU64::new(0) }
+    Self { time: AtomicI64::new(0) }
   }
 
   fn tick(&self) {
@@ -70,8 +65,12 @@ impl TestClock {
 }
 
 impl Clock for TestClock {
-  fn monotonic(&self) -> Duration {
-    Duration::from_secs(self.time.load(Ordering::SeqCst))
+  fn current_time(&self) -> i64 {
+    self.time.load(Ordering::SeqCst)
+  }
+
+  fn earlier_time(&self, duration: Duration) -> i64 {
+    self.current_time() - duration.as_secs() as i64
   }
 }
 

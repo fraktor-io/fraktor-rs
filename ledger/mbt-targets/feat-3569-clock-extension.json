@@ -1,0 +1,18 @@
+{
+  "issue": 3569,
+  "behavior": "The users of an actor system share one clock. The scheduler of the system updates it once in pekko.scheduled-clock-interval, 1 s by default, until the system ends. Less than one millisecond gives a clock that reads the real time, and a first lookup after the end fails (Pekko v2.0.0 Clock.scala:36-121)",
+  "spec": "crates/actor/kernel/specs/interface/clock_extension_contract.qnt",
+  "module": "clock_extension_contract",
+  "run": "theDefaultIsAScheduledClockTest",
+  "replay": "clock-extension",
+  "evidence": {
+    "operation": "Start an actor system with the interval that the walk picks or with none, look its clock up as its owner and as an actor by turns, read the time and an earlier time, move the real clock by hand, drive the system, and end it",
+    "observation": "After every step the kind of the clock, its time, the returned time, and whether all lookups gave the same clock are those of the spec. Each of the eight broken models differs at its own action, in the named fields",
+    "pending": {
+      "quint": "Locally, quint test passes all 15 runs and quint run finds no violation of the invariant in 2,000 walks of 12 steps. Apalache runs in CI; the URL of the job is filled in after the merge.",
+      "reach": "Locally, clock_extension_matches_quint_spec passes with quint 0.35.0, and clock_extension_matches_cached_walks replays the cached walks. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, clock_extension_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "This is a feature (#3569), so there is no commit before a fix."
+    }
+  }
+}

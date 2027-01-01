@@ -19,6 +19,7 @@
 mod already_cancelled;
 mod atomic_cancellable;
 mod cancellable;
+pub mod clock;
 pub mod extension;
 mod fn_scheduler_task;
 mod inline_task_executor;
@@ -28,10 +29,6 @@ mod repeat_control;
 mod repeating_message_task;
 mod round_up;
 mod schedule_error;
-#[cfg_attr(
-  not(test),
-  expect(dead_code, reason = "a port of a Pekko utility that no production code of the kernel uses yet (#1203)")
-)]
 mod scheduled_clock;
 mod scheduled_tasks;
 mod scheduler_log_event;
@@ -64,6 +61,7 @@ pub use repeat_control::RepeatControl;
 pub(crate) use repeating_message_task::RepeatingMessageTask;
 pub(crate) use round_up::{round_up, wheel_deadline_rounded};
 pub use schedule_error::ScheduleError;
+pub(crate) use scheduled_clock::ScheduledClock;
 pub(crate) use scheduler_log_event::SchedulerLogEvent;
 pub use scheduler_task::SchedulerTask;
 pub(crate) use system_scheduler::SystemScheduler;

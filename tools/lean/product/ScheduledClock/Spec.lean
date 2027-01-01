@@ -9,7 +9,17 @@
 | `mutantTimeGoesBack` | `mutantTakesTheRealTime` |
 | the numbers of the model in place of the difference | `mutantComparesTheNumbers` |
 
-The model counts from the start of a walk and its times do not end. A time here is a `Long`, which turns
+and which clock a system has, translated from
+`crates/actor/kernel/specs/interface/clock_extension_contract.qnt`:
+
+| `clock_extension_contract.qnt` | here |
+|---|---|
+| `extensionFor` | `choice` |
+| `MILLI` | `nanosPerMilli` |
+| `mutantShortIntervalIsScheduled` | `mutantShortIntervalIsScheduled` |
+| `mutantMillisecondIsTooShort` | `mutantMillisecondIsTooShort` |
+
+The first model counts from the start of a walk and its times do not end. A time here is a `Long`, which turns
 from the greatest number to the least (`Clock.scala:73, 96`). So two times are compared by `ahead`. -/
 
 namespace ScheduledClock.Spec
@@ -34,5 +44,27 @@ def mutantTakesTheRealTime (_current now : Int) : Int := now
 
 /-- An update that compares two times as numbers. -/
 def mutantComparesTheNumbers (current now : Int) : Int := max current now
+
+/-- The nanoseconds of a millisecond, the unit in which the setting is read (`Clock.scala:45`). -/
+def nanosPerMilli : Nat := 1000000
+
+/-- The clock of a system. -/
+inductive Choice where
+  /-- `NanoClock`. -/
+  | nano
+  /-- `ScheduledClock`, which is updated once in `millis` milliseconds. -/
+  | scheduled (millis : Nat)
+
+/-- A setting of at least one whole millisecond gives the scheduled clock (`Clock.scala:46-48`). -/
+def choice (interval : Nat) : Choice :=
+  if 0 < interval / nanosPerMilli then .scheduled (interval / nanosPerMilli) else .nano
+
+/-- A choice that does not read the setting in whole milliseconds. -/
+def mutantShortIntervalIsScheduled (interval : Nat) : Choice :=
+  if 0 < interval then .scheduled (interval / nanosPerMilli) else .nano
+
+/-- A choice that asks for more than one millisecond. -/
+def mutantMillisecondIsTooShort (interval : Nat) : Choice :=
+  if 1 < interval / nanosPerMilli then .scheduled (interval / nanosPerMilli) else .nano
 
 end ScheduledClock.Spec

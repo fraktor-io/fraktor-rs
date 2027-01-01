@@ -22,8 +22,8 @@ use core::{mem, time::Duration};
 
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
+use crate::kernel::timing::clock::Clock;
 use crate::kernel::user_value::UserValue;
-use fraktor_actor_port::Clock;
 
 #[cfg(test)]
 #[path = "recency_list_value_test.rs"]
@@ -42,10 +42,10 @@ mod tests;
 /// number and looks values up in an ordered map. Values therefore need `Ord`
 /// instead of a hash, and the operations take logarithmic time.
 ///
-/// Pekko's clock answers `earlierTime(duration)` in its own unit. The port
-/// reads the kernel's monotonic [`Clock`] port and subtracts the window from
-/// that [`Duration`] itself. A window that reaches before the clock's epoch
-/// covers every update.
+/// The list compares its stamps with what
+/// [`earlier_time`](Clock::earlier_time) of the clock answers, which does not
+/// count as an update. A window that reaches before the clock's epoch covers
+/// every update.
 pub(crate) struct RecencyList<A> {
   clock: Arc<dyn Clock>,
   next_sequence: u64,
@@ -55,7 +55,7 @@ pub(crate) struct RecencyList<A> {
 
 struct Entry<A> {
   value: A,
-  timestamp: Duration,
+  timestamp: i64,
 }
 
 impl<A: Ord + Clone> RecencyList<A> {
@@ -85,7 +85,7 @@ impl<A: Ord + Clone> RecencyList<A> {
   /// When the list already holds an equal value, it keeps the value it holds
   /// and only moves it, as Pekko keeps the existing node.
   pub(crate) fn update(&mut self, value: A) -> &mut Self {
-    let timestamp = self.clock.monotonic();
+    let timestamp = self.clock.current_time();
     let sequence = self.next_sequence;
     self.next_sequence += 1;
     let held = self.sequence_of.get_mut(&value).map(|held| mem::replace(held, sequence));
@@ -149,9 +149,7 @@ impl<A: Ord + Clone> RecencyList<A> {
   /// returns them from the least recent on. A value updated exactly
   /// `duration` before now stays.
   pub(crate) fn remove_least_recent_outside(&mut self, duration: Duration) -> Vec<A> {
-    let Some(earliest_kept) = self.clock.monotonic().checked_sub(duration) else {
-      return Vec::new();
-    };
+    let earliest_kept = self.clock.earlier_time(duration);
     let sequences: Vec<u64> = self
       .by_recency
       .iter()
@@ -165,12 +163,12 @@ impl<A: Ord + Clone> RecencyList<A> {
   /// returns them from the most recent on. A value updated exactly `duration`
   /// before now stays.
   pub(crate) fn remove_most_recent_within(&mut self, duration: Duration) -> Vec<A> {
-    let latest_kept = self.clock.monotonic().checked_sub(duration);
+    let latest_kept = self.clock.earlier_time(duration);
     let sequences: Vec<u64> = self
       .by_recency
       .iter()
       .rev()
-      .take_while(|(_, entry)| latest_kept.is_none_or(|latest_kept| entry.timestamp > latest_kept))
+      .take_while(|(_, entry)| entry.timestamp > latest_kept)
       .map(|(sequence, _)| *sequence)
       .collect();
     self.remove_sequences(sequences)

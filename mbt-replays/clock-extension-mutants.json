@@ -1,0 +1,21 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/clock_extension_contract.qnt",
+  "source": "crates/actor/bundle/tests/clock_extension_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "target_files": [
+    "crates/actor/domain/src/timing/clock_choice.rs",
+    "crates/actor/kernel/src/kernel/actor/scheduler/clock/clock_extension.rs",
+    "crates/actor/kernel/src/kernel/actor/scheduler/clock/clock_extension_id.rs",
+    "crates/actor/kernel/src/kernel/actor/scheduler/clock/scheduled_clock_interval.rs",
+    "crates/actor/kernel/src/kernel/actor/scheduler/scheduled_clock.rs",
+    "crates/actor/kernel/src/kernel/timing/clock/nano_clock.rs"
+  ],
+  "package": "fraktor-actor",
+  "target": "clock_extension_mbt_test",
+  "test": "clock_extension_rejects_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}
