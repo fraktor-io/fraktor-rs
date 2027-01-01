@@ -25,7 +25,10 @@ module handled_command_drop_rules {
 
   // fraktor-added: what becomes of the command. `OtherwiseWritten` is the other write of the kind: two
   // events at once, or the deletion of the state. `Recovered` is written, and the actor starts again
-  // before the next command. The serializer fails in `Refused`, and the adapter in `Unadapted`. The stash
+  // before the next command. The serializer fails in `Refused`, and the adapter in `Unadapted`. The event
+  // handler fails in `Unapplied`. Four functions fail with what the store gets already made: the tagger in
+  // `Untagged`, the manifest of the adapter in `Unnamed`, the clock in `Undated`, and the predicate for a
+  // snapshot in `Unjudged`. The handler of the user owns the state that it gets, and guards it. The stash
   // has room for one command in the last three: `Overstashed` is stashed by the handler, and so is another
   // one like it, and during the write of `Crowded` and `Discarded` two commands arrive. The strategy of the
   // user discards what finds the stash full in `Discarded`, and fails the actor in the other two.
@@ -36,6 +39,11 @@ module handled_command_drop_rules {
     | Refused
     | Unadapted
     | Crashed
+    | Unapplied
+    | Untagged
+    | Unnamed
+    | Undated
+    | Unjudged
     | Unhandled
     | Overstashed
     | Crowded
@@ -66,6 +74,11 @@ module handled_command_drop_rules {
     | Refused => Refusal
     | Unadapted => Crash
     | Crashed => Crash
+    | Unapplied => Crash
+    | Untagged => Crash
+    | Unnamed => Crash
+    | Undated => Crash
+    | Unjudged => Crash
     | Overstashed => Overflow
     | Crowded => Overflow
     | _ => Nothing
@@ -98,13 +111,30 @@ module handled_command_drop_rules {
 module handled_command_drop_boundary {
   import handled_command_drop_rules.*
 
-  // fraktor-added: every kind with every end, with quiet drops and with drops that panic.
+  // fraktor-added: the ends of an actor with events only. A state has no event handler, no tagger, no
+  // manifest and no predicate for a snapshot.
+  pure val ENDS_OF_EVENTS: Set[End] = Set(Unapplied, Untagged, Unnamed, Unjudged)
+
+  // fraktor-added: the ends of both kinds.
+  pure val ENDS_OF_BOTH: Set[End] = Set(
+    Written,
+    OtherwiseWritten,
+    Recovered,
+    Refused,
+    Unadapted,
+    Crashed,
+    Undated,
+    Unhandled,
+    Overstashed,
+    Crowded,
+    Discarded
+  )
+
+  // fraktor-added: every kind with every end that it has, with quiet drops and with drops that panic.
   pure val CASES: Set[Case] =
-    tuples(
-      Set(EventSourced, StateSourced),
-      Set(Written, OtherwiseWritten, Recovered, Refused, Unadapted, Crashed, Unhandled, Overstashed, Crowded, Discarded),
-      Set(false, true)
-    ).map(((k, e, d)) => { kind: k, end: e, dropsPanic: d })
+    tuples(Set(EventSourced, StateSourced), ENDS_OF_BOTH.union(ENDS_OF_EVENTS), Set(false, true))
+      .filter(((k, e, d)) => k == EventSourced or ENDS_OF_BOTH.contains(e))
+      .map(((k, e, d)) => { kind: k, end: e, dropsPanic: d })
 
   // fraktor-added: the input that a replay gives to an actor of its own.
   type Action = Init | Handle(Case)
@@ -167,6 +197,11 @@ module handled_command_drop_boundary {
     | _ => s
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:541-589
+  // fraktor-added: a function of the user other than the adapter fails, before the store has anything.
+  pure def prepared(s: State, c: Case): State =
+    if (ENDS_OF_EVENTS.contains(c.end) or c.end == Undated) failed(s, c, Crash) else s
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:54-72
   // fraktor-added: a command finds the stash full, and the strategy of the user fails the actor or discards
   // the command.
@@ -188,7 +223,8 @@ module handled_command_drop_boundary {
   // fraktor-added: everything that becomes of the commands.
   pure def handledAll(c: Case): State = {
     val behindHandler = decided(sent(c), c)
-    val behindStore = written(behindHandler, c)
+    val behindCallbacks = prepared(behindHandler, c)
+    val behindStore = written(behindCallbacks, c)
     val behindStash = stashed(behindStore, c)
     val behindDrops = released(behindStash, c)
     followed(behindDrops, c)
@@ -283,6 +319,28 @@ module handled_command_drop_boundary {
     .expect(state.told == Crash and state.followers == 0 and invariant)
     .then(handle({ kind: StateSourced, end: Crashed, dropsPanic: false }))
     .then(handle({ kind: StateSourced, end: Crashed, dropsPanic: true }))
+    .expect(state.told == Crash and state.followers == 0 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:541-589
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:617-640
+  run parentHearsOfCrashOfCallbackTest = init
+    .then(handle({ kind: EventSourced, end: Unapplied, dropsPanic: false }))
+    .then(handle({ kind: EventSourced, end: Unapplied, dropsPanic: true }))
+    .expect(state.told == Crash and state.followers == 0 and invariant)
+    .then(handle({ kind: EventSourced, end: Untagged, dropsPanic: false }))
+    .then(handle({ kind: EventSourced, end: Untagged, dropsPanic: true }))
+    .expect(state.told == Crash and state.followers == 0 and invariant)
+    .then(handle({ kind: EventSourced, end: Unnamed, dropsPanic: false }))
+    .then(handle({ kind: EventSourced, end: Unnamed, dropsPanic: true }))
+    .expect(state.told == Crash and state.followers == 0 and invariant)
+    .then(handle({ kind: EventSourced, end: Unjudged, dropsPanic: false }))
+    .then(handle({ kind: EventSourced, end: Unjudged, dropsPanic: true }))
+    .expect(state.told == Crash and state.followers == 0 and invariant)
+    .then(handle({ kind: EventSourced, end: Undated, dropsPanic: false }))
+    .then(handle({ kind: EventSourced, end: Undated, dropsPanic: true }))
+    .expect(state.told == Crash and state.followers == 0 and invariant)
+    .then(handle({ kind: StateSourced, end: Undated, dropsPanic: false }))
+    .then(handle({ kind: StateSourced, end: Undated, dropsPanic: true }))
     .expect(state.told == Crash and state.followers == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:251-255

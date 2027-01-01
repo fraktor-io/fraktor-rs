@@ -27,13 +27,14 @@ use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant, 
 const SPEC: &str = "specs/boundary/handled_command_drop_boundary.qnt";
 
 /// The runs, each with its number of states. Together they have every case.
-const RUNS: [(&str, usize); 9] = [
+const RUNS: [(&str, usize); 10] = [
   ("actorGoesOnBehindWriteTest", 5),
   ("actorGoesOnBehindOtherWriteTest", 5),
   ("actorGoesOnBehindRecoveryTest", 5),
   ("parentHearsOfRefusalTest", 5),
   ("parentHearsOfCrashOfAdapterTest", 5),
   ("parentHearsOfCrashOfHandlerTest", 5),
+  ("parentHearsOfCrashOfCallbackTest", 13),
   ("actorGoesOnBehindUnhandledCommandTest", 5),
   ("actorGoesOnBehindDiscardedCommandTest", 5),
   ("parentHearsOfFullStashTest", 9),
@@ -93,7 +94,17 @@ impl State<Commands> for Shown {
   }
 }
 
-const MUTANTS: [Mutant<'static>; 5] = [
+const MUTANTS: [Mutant<'static>; 6] = [
+  Mutant {
+    name: "BugPanicBehindCallbackEndsProcess",
+    run: "parentHearsOfCrashOfCallbackTest",
+    edits: &[(
+      "c.end == Undated) failed(s, c, Crash) else s",
+      "c.end == Undated) { ...failed(s, c, Crash), processRuns: not(c.dropsPanic) } else s",
+    )],
+    violates: ("processGoesOnNow", "handleAny"),
+    diverges: "parentHearsOfCrashOfCallbackTest step 2 Handle.processRuns: expected false, got true",
+  },
   Mutant {
     name: "BugPanicEndsProcess",
     run: "parentHearsOfRefusalTest",

@@ -236,8 +236,10 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
     // adapted or persisted (`Running.scala:541-550,629-636`).
     // Only a batch asks for the manifest before it applies the event (`Running.scala:548-550,620`).
     let manifest_first = (snapshot_sees == PredicateState::BeforeEvent).then(|| config.adapter.manifest(event));
+    // The handler owns the state from here on, so only the handler can guard the drop of it.
     state = UserValue::new((config.apply_event)(state.into_inner(), event, seq_nr));
-    let payload = config.adapter.adapt_to_journal(event);
+    // Four more callbacks run before the journal form is in its envelope, and each may panic.
+    let payload = UserValue::new(config.adapter.adapt_to_journal(event));
     let tags = (config.tagger)(&state, event);
     let manifest = manifest_first.unwrap_or_else(|| config.adapter.manifest(event));
     let manifest = if manifest.is_empty() { KernelArc::default() } else { KernelArc::from(manifest) };
@@ -253,7 +255,7 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
       manifest,
       tags,
       deleted: false,
-      payload,
+      payload: payload.into_inner(),
       sender: None,
     });
   }

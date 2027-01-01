@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::serialization::setup::{SerializationSetup, SerializerDetails};
 use fraktor_actor_kernel::kernel::serialization::{
@@ -43,7 +44,8 @@ use fraktor_persistence_testkit::memory::{InMemoryDurableStateStore, InMemoryJou
 use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
 use fraktor_persistence_typed_kernel::behavior::{Effect as EventEffect, EventSourcedBehavior};
 use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect as StateEffect};
-use fraktor_persistence_typed_kernel::{EventAdapter, SnapshotAdapter};
+use fraktor_persistence_typed_kernel::state::StateSourcedEffectorConfig;
+use fraktor_persistence_typed_kernel::{EventAdapter, EventSourcedEffectorConfig, SnapshotAdapter};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use serde::{Deserialize, Serialize};
 
@@ -84,6 +86,16 @@ pub(super) enum End {
   Unadapted,
   /// The handler panics.
   Crashed,
+  /// The event handler panics that gets the state and the event. A state has none.
+  Unapplied,
+  /// The tagger panics, with what the store gets already made. A state has none.
+  Untagged,
+  /// The adapter panics that names what it has made. A state has no such name.
+  Unnamed,
+  /// The clock panics, with what the store gets already made.
+  Undated,
+  /// The predicate for a snapshot panics, with what the store gets already made. A state has none.
+  Unjudged,
   /// The handler leaves the command unhandled.
   Unhandled,
   /// The handler stashes it, and another one like it finds the stash full.
@@ -95,18 +107,33 @@ pub(super) enum End {
 }
 
 impl End {
-  const ALL: [Self; 10] = [
+  const ALL: [Self; 15] = [
     Self::Written,
     Self::OtherwiseWritten,
     Self::Recovered,
     Self::Refused,
     Self::Unadapted,
     Self::Crashed,
+    Self::Unapplied,
+    Self::Untagged,
+    Self::Unnamed,
+    Self::Undated,
+    Self::Unjudged,
     Self::Unhandled,
     Self::Overstashed,
     Self::Crowded,
     Self::Discarded,
   ];
+
+  /// Whether an actor of `kind` has the function that fails.
+  fn is_of(self, kind: Kind) -> bool {
+    kind == Kind::EventSourced || !matches!(self, Self::Unapplied | Self::Untagged | Self::Unnamed | Self::Unjudged)
+  }
+
+  /// Panics when the function that fails is the one of `end`.
+  fn fail_in(self, end: Self) {
+    assert!(self != end, "{CRASH}");
+  }
 
   /// Whether the actor has room for one stashed command only.
   fn fills_stash(self) -> bool {
@@ -131,6 +158,7 @@ pub(super) struct Case {
 impl Case {
   pub(super) fn all() -> Vec<Self> {
     let ends = Kind::ALL.into_iter().flat_map(|kind| End::ALL.map(|end| (kind, end)));
+    let ends = ends.filter(|(kind, end)| end.is_of(*kind));
     ends.flat_map(|(kind, end)| [false, true].map(|drops_panic| Self { kind, end, drops_panic })).collect()
   }
 }
@@ -142,7 +170,7 @@ pub(super) enum Told {
   Nothing,
   /// The actor has failed with the refusal of the serializer.
   Refusal,
-  /// The actor has failed with the panic of its handler or of its adapter.
+  /// The actor has failed with the panic of one of its functions.
   Crash,
   /// The actor has failed with the overflow of its stash.
   Overflow,
@@ -274,12 +302,12 @@ struct State(#[expect(dead_code, reason = "the state only owns the value")] Valu
 
 /// Hands an event and a state to the store as they are, or panics.
 struct AsTheyAre {
-  panics: bool,
+  end: End,
 }
 
 impl AsTheyAre {
   fn write<T: Clone + Send + Sync + 'static>(&self, value: &T) -> Message {
-    assert!(!self.panics, "{CRASH}");
+    self.end.fail_in(End::Unadapted);
     Message::new(value.clone())
   }
 
@@ -291,6 +319,11 @@ impl AsTheyAre {
 impl EventAdapter<Event> for AsTheyAre {
   fn adapt_to_journal(&self, event: &Event) -> Message {
     self.write(event)
+  }
+
+  fn manifest(&self, _event: &Event) -> String {
+    self.end.fail_in(End::Unnamed);
+    String::new()
   }
 
   fn adapt_from_journal(&self, payload: &Message, _manifest: &str) -> Result<Vec<Event>, ActorError> {
@@ -374,14 +407,30 @@ fn event_sourced(notes: &Arc<Notes>, end: End) -> Behavior<Order> {
         handling.send_followers();
         EventEffect::persist(event()).into()
       },
-      | End::Written | End::Recovered | End::Refused | End::Unadapted => EventEffect::persist(event()).into(),
       | End::Crashed => panic!("{CRASH}"),
       | End::Unhandled => EventEffect::unhandled().into(),
+      | _ => EventEffect::persist(event()).into(),
     }
   };
+  let first_state = first_state(notes);
+  let apply = move |state: State, _: &Event| {
+    // The handler owns the state, so nobody else can keep the panic of its drop inside.
+    let mut state = DropOneByOne(Some(state));
+    end.fail_in(End::Unapplied);
+    state.take().expect("nobody else takes the state out")
+  };
+  let config = EventSourcedEffectorConfig::new("orders", first_state, apply, AsTheyAre { end })
+    .with_tagger(move |_| {
+      end.fail_in(End::Untagged);
+      Vec::new()
+    })
+    .with_snapshot_when(move |_, _, _| {
+      end.fail_in(End::Unjudged);
+      false
+    })
+    .with_clock(clock(end));
   let noted = noting(notes, decide);
-  let behavior = EventSourcedBehavior::new("orders", State(Value::new(notes, false)), noted, |state, _| state)
-    .event_adapter(AsTheyAre { panics: end == End::Unadapted });
+  let behavior = EventSourcedBehavior::from_config(config, move |state, order, _| noted(state, order));
   if end.fills_stash() {
     return behavior
       .with_stash_capacity(NonZeroU64::MIN)
@@ -405,15 +454,17 @@ fn state_sourced(notes: &Arc<Notes>, end: End, store: &InMemoryDurableStateStore
         handling.send_followers();
         StateEffect::persist(state()).into()
       },
-      | End::Written | End::Recovered | End::Refused | End::Unadapted => StateEffect::persist(state()).into(),
       | End::Crashed => panic!("{CRASH}"),
       | End::Unhandled => StateEffect::unhandled().into(),
+      | _ => StateEffect::persist(state()).into(),
     }
   };
-  let behavior = DurableStateBehavior::new("orders", State(Value::new(notes, false)), noting(notes, decide))
-    .snapshot_adapter(AsTheyAre { panics: end == End::Unadapted })
+  let config = StateSourcedEffectorConfig::new("orders", first_state(notes), AsTheyAre { end })
     .with_durable_state_store_plugin_id(PersistencePluginId::new("memory.state").expect("a name"))
-    .with_durable_state_store_plugin_config(DurableStateStoreSettings::new(move |_, _| Ok(store.clone())));
+    .with_durable_state_store_plugin_config(DurableStateStoreSettings::new(move |_, _| Ok(store.clone())))
+    .with_clock(clock(end));
+  let noted = noting(notes, decide);
+  let behavior = DurableStateBehavior::from_config(config, move |state, order, _| noted(state, order));
   if end.fills_stash() {
     let strategy = match end {
       | End::Discarded => TypedStashOverflowStrategy::Drop,
@@ -422,6 +473,20 @@ fn state_sourced(notes: &Arc<Notes>, end: End, store: &InMemoryDurableStateStore
     return behavior.with_stash_capacity(NonZeroU64::MIN).with_stash_overflow_strategy(strategy).into_behavior();
   }
   behavior.into_behavior()
+}
+
+/// Makes the state before the first command.
+fn first_state(notes: &Arc<Notes>) -> impl Fn() -> State + use<> {
+  let notes = Arc::clone(notes);
+  move || State(Value::new(&notes, false))
+}
+
+/// Dates what the store gets.
+fn clock(end: End) -> impl Fn() -> u64 {
+  move || {
+    end.fail_in(End::Undated);
+    0
+  }
 }
 
 /// Notes each command that `decide` has decided about.
