@@ -345,7 +345,10 @@ impl LogEvents {
     for _ in 0..2 {
       let printed = self.journal.count("printed");
       self.publish(publisher, value);
-      if publisher != Publisher::Log {
+      if publisher == Publisher::Log {
+        // `/user` starts the speaker on another thread, so its run may not be on its way yet.
+        self.wait_for_the_speaker();
+      } else {
         // The sink hears of the event in the run that lets go of it.
         self.journal.wait_for("printed", printed + 1);
       }
@@ -380,6 +383,11 @@ impl LogEvents {
     self.journal.wait_behind(entry, || {
       self.system.execution_context().execute(Box::new(move || journal.note(entry))).expect("the dispatcher runs");
     });
+  }
+
+  /// Waits until the speaker has handled every message that it has got so far.
+  fn wait_for_the_speaker(&self) {
+    self.journal.wait_behind("speaker answered", || self.speaker.tell(Ping, self.speaker.no_sender()));
   }
 
   /// Waits until the publishers and the logger are done with what they have got so far. The second
@@ -431,7 +439,7 @@ impl LogEvents {
 
   /// Returns whether the actors of the system still run.
   pub(crate) fn others_run(&self) -> bool {
-    self.journal.wait_behind("speaker answered", || self.speaker.tell(Ping, self.speaker.no_sender()));
+    self.wait_for_the_speaker();
     !self.system.is_terminated()
   }
 }
