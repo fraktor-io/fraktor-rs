@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask itf-cache <verify|generate>` (#2879, #2887, #2888): hash-verified ITF trace cache
-//! management.
+//! `xtask itf-cache <verify|generate|size-cap>` (#2879, #2887, #2888, #4084): hash-verified ITF
+//! trace cache management.
 
 mod domain;
 mod generate;
 mod layout_issue;
 mod manifest_dir;
 mod qnt_closure;
+mod size_cap;
 mod verify;
 
 use std::path::PathBuf;
@@ -14,12 +15,14 @@ use std::path::PathBuf;
 pub(crate) use domain::DEFAULT_MANIFEST_DIR_REL;
 use generate::{run_generate, GenerateOptions};
 pub(crate) use manifest_dir::read_manifest_dir;
+use size_cap::{run_size_cap, SizeCapOptions};
 use verify::{run_verify, VerifyOptions};
 
 const USAGE: &str = "usage:\n  xtask itf-cache verify [--root <dir>] [--manifest <rel-dir>] [--require-full-coverage] \
                      [--entry <id>]...\n  xtask itf-cache generate [--root <dir>] [--manifest <rel-dir>] [--quint-bin \
                      <path>] [--skip-mutants] [--mutant-spec <path> | --mutant-edits <json-path>] (--all | \
-                     <entry-or-spec>...)";
+                     <entry-or-spec>...)\n  xtask itf-cache size-cap [--root <dir>] [--base <git-ref> | --no-base] \
+                     [--write-lock]";
 
 pub fn execute(args: &[String]) -> Result<(), String> {
   let Some((sub, rest)) = args.split_first() else {
@@ -28,6 +31,7 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   match sub.as_str() {
     | "verify" => execute_verify(rest),
     | "generate" => execute_generate(rest),
+    | "size-cap" => execute_size_cap(rest),
     | other => Err(format!("unknown itf-cache subcommand `{other}`\n{USAGE}")),
   }
 }
@@ -126,4 +130,24 @@ fn execute_generate(args: &[String]) -> Result<(), String> {
     mutant_spec,
     mutant_edits,
   })
+}
+
+fn execute_size_cap(args: &[String]) -> Result<(), String> {
+  let mut options =
+    SizeCapOptions { root: PathBuf::from("."), base: None, no_base: false, write_lock: false };
+  let mut iter = args.iter();
+  while let Some(arg) = iter.next() {
+    let mut value = || iter.next().cloned().ok_or_else(|| format!("missing value for `{arg}`\n{USAGE}"));
+    match arg.as_str() {
+      | "--root" => options.root = PathBuf::from(value()?),
+      | "--base" => options.base = Some(value()?),
+      | "--no-base" => options.no_base = true,
+      | "--write-lock" => options.write_lock = true,
+      | other => return Err(format!("unknown argument `{other}`\n{USAGE}")),
+    }
+  }
+  if options.no_base && options.base.is_some() {
+    return Err(format!("`--base` and `--no-base` cannot be combined\n{USAGE}"));
+  }
+  run_size_cap(&options)
 }

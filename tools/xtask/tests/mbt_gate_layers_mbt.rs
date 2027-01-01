@@ -158,6 +158,7 @@ fn a_check_of_every_diff_needs_both_calls() {
     ("mbt", "mbt-replay-policy", "mbt-replay-policy"),
     ("spec-kind", "spec-kind", "spec-kind ."),
     ("qnt-spec-lint", "qnt-spec-lint", "qnt-spec-lint ."),
+    ("itf-cache-size-cap", "itf-cache size-cap", "itf-cache size-cap"),
   ] {
     let call = format!("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- {args}");
     for line in [format!("  {call}\n"), format!("queue_task \"{gate}\" \"xtask {name}\" {call}\n")] {

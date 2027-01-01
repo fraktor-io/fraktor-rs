@@ -56,3 +56,6 @@ import ItfCache
 #print axioms itf_cache_domain.Layout.append_prefix_iff
 #print axioms itf_cache_domain.Layout.slash_prefix_iff
 #print axioms itf_cache_domain.Layout.values_trace_root
+#print axioms itf_cache_domain.SizeCap.size_cap_verdict_iff
+#print axioms itf_cache_domain.SizeCap.ratchet_verdict_iff
+#print axioms itf_cache_domain.SizeCap.gate_bounds_every_trace

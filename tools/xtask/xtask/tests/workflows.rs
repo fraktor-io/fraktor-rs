@@ -198,6 +198,7 @@ fn only_xtask_checkers_run_as_cargo() {
   let mbt_replay_policy = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy";
   let spec_kind = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind .";
   let qnt_spec_lint = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- qnt-spec-lint .";
+  let size_cap = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache size-cap";
   let public_api = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage";
   let goal_complete_gate =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs";
@@ -220,6 +221,7 @@ fn only_xtask_checkers_run_as_cargo() {
     mbt_replay_policy,
     spec_kind,
     qnt_spec_lint,
+    size_cap,
     goal_complete_gate,
     r"cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask -- --exact \",
     &format!(r#"queue_task "public-api" "xtask public-api-coverage" {public_api}"#),
@@ -231,6 +233,7 @@ fn only_xtask_checkers_run_as_cargo() {
     &format!(r#"queue_task "mbt" "xtask mbt-replay-policy" {mbt_replay_policy}"#),
     &format!(r#"queue_task "spec-kind" "xtask spec-kind" {spec_kind}"#),
     &format!(r#"queue_task "qnt-spec-lint" "xtask qnt-spec-lint" {qnt_spec_lint}"#),
+    &format!(r#"queue_task "itf-cache-size-cap" "xtask itf-cache size-cap" {size_cap}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
     goal_complete_gate,

@@ -204,7 +204,7 @@ pub(super) fn distinct_entries<'de, D: Deserializer<'de>>(
 
 /// Collects the repository-relative path of every file under `dir_rel`, in order. A directory that
 /// does not exist holds none, because `[MISSING_TRACE]` reports each entry then.
-fn collect_files(root: &Path, dir_rel: &str, files: &mut Vec<String>) -> Result<(), String> {
+pub(super) fn collect_files(root: &Path, dir_rel: &str, files: &mut Vec<String>) -> Result<(), String> {
   let items = match fs::read_dir(root.join(dir_rel)) {
     | Ok(items) => items,
     | Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
