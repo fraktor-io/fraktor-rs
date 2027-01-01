@@ -19,13 +19,17 @@
 //! (`ActorSystem.scala:875-880, 987-996`, `Logging.scala:1238`). The timeout of the
 //! scheduler's `close` is thrown and not logged, so the dispatcher reports it without the
 //! filter (`AbstractDispatcher.scala:220-224`).
+//!
+//! #4006: each of these lines has the source and the class of the log of the system
+//! (`ActorSystem.scala:992-994`), and the filter is asked with them. The timeout has those of the
+//! dispatcher.
 
 use std::any;
 use std::thread;
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 
-use crate::support::{Allowed, LogLine, SystemLog, DISPATCHER};
+use crate::support::{Allowed, LogLine, Question, SystemLog, DISPATCHER, DISPATCHER_CLASS, SYSTEM_CLASS};
 
 const EVERYTHING: Allowed = Allowed { errors: true, warnings: true, infos: true };
 const NOTHING: Allowed = Allowed { errors: false, warnings: false, infos: false };
@@ -35,18 +39,30 @@ const THREAD_FAILED: &str = "exception on LARS’ timer thread";
 const THREAD_REPLACED: &str = "starting new LARS thread";
 const THREAD_NOT_REPLACED: &str = "LARS cannot start new thread, ship’s going down!";
 
-fn error(source: String, message: &str, cause: (&str, &str)) -> LogLine {
+/// An error in the log of the system.
+fn error(message: &str, cause: (&str, &str)) -> LogLine {
   let cause = Some((cause.0.to_owned(), Some(cause.1.to_owned())));
-  LogLine { level: LogLevel::Error, source, message: message.to_owned(), cause }
+  LogLine {
+    level: LogLevel::Error,
+    source: SystemLog::source(),
+    class: SYSTEM_CLASS,
+    message: message.to_owned(),
+    cause,
+  }
+}
+
+/// What the filter is asked for the log of the system.
+fn questions<const N: usize>(levels: [LogLevel; N]) -> [Question; N] {
+  levels.map(|level| Question { level, source: SystemLog::source(), class: None })
 }
 
 /// The error of the scheduler for a `panic!` with a plain text.
 fn scheduler_error(message: &str, panicked: &str) -> LogLine {
-  error(SystemLog::source_of_the_scheduler(), message, (any::type_name::<&'static str>(), panicked))
+  error(message, (any::type_name::<&'static str>(), panicked))
 }
 
 fn uncaught(thread: &str, cause: (&str, &str)) -> LogLine {
-  error(SystemLog::source_of_the_handler(), &format!("Uncaught error from thread [{thread}]"), cause)
+  error(&format!("Uncaught error from thread [{thread}]"), cause)
 }
 
 /// The error of the handler for the thread of the scheduler, which fails with the text of
@@ -58,7 +74,8 @@ fn thread_ended() -> LogLine {
 fn thread_replaced() -> LogLine {
   LogLine {
     level: LogLevel::Info,
-    source: SystemLog::source_of_the_scheduler(),
+    source: SystemLog::source(),
+    class: SYSTEM_CLASS,
     message: THREAD_REPLACED.to_owned(),
     cause: None,
   }
@@ -73,7 +90,7 @@ fn a_task_that_fails_on_close_is_not_logged_when_the_filter_refuses_errors() {
   log.end_with_a_failing_task();
 
   assert_eq!(log.take_lines(), []);
-  assert_eq!(log.take_asked(), [LogLevel::Error]);
+  assert_eq!(log.take_asked(), questions([LogLevel::Error]));
 }
 
 #[test]
@@ -83,7 +100,7 @@ fn a_task_that_fails_on_close_is_logged_when_the_filter_allows_errors() {
   log.end_with_a_failing_task();
 
   assert_eq!(log.take_lines(), [scheduler_error(TASK_FAILED, "the task failed on close")]);
-  assert_eq!(log.take_asked(), [LogLevel::Error]);
+  assert_eq!(log.take_asked(), questions([LogLevel::Error]));
 }
 
 /// `LightArrayRevolverScheduler.scala:307-316`.
@@ -94,7 +111,7 @@ fn a_failed_thread_is_not_logged_when_the_filter_refuses_errors() {
   log.fail_the_thread();
 
   assert_eq!(log.take_lines(), [thread_replaced()]);
-  assert_eq!(log.take_asked(), [LogLevel::Error, LogLevel::Info, LogLevel::Error]);
+  assert_eq!(log.take_asked(), questions([LogLevel::Error, LogLevel::Info, LogLevel::Error]));
 }
 
 #[test]
@@ -105,7 +122,7 @@ fn a_new_thread_is_not_logged_when_the_filter_refuses_infos() {
 
   let failed = scheduler_error(THREAD_FAILED, "the report failed");
   assert_eq!(log.take_lines(), [failed, thread_ended()]);
-  assert_eq!(log.take_asked(), [LogLevel::Error, LogLevel::Info, LogLevel::Error]);
+  assert_eq!(log.take_asked(), questions([LogLevel::Error, LogLevel::Info, LogLevel::Error]));
 }
 
 /// `LightArrayRevolverScheduler.scala:317-323`.
@@ -116,7 +133,7 @@ fn a_thread_without_a_successor_is_not_logged_when_the_filter_refuses_errors() {
   log.fail_the_last_thread();
 
   assert_eq!(log.take_lines(), []);
-  assert_eq!(log.take_asked(), [LogLevel::Error, LogLevel::Info, LogLevel::Error, LogLevel::Error]);
+  assert_eq!(log.take_asked(), questions([LogLevel::Error, LogLevel::Info, LogLevel::Error, LogLevel::Error]));
 }
 
 #[test]
@@ -131,10 +148,11 @@ fn a_thread_without_a_successor_is_logged_when_the_filter_allows_everything() {
     [
       scheduler_error(THREAD_FAILED, "the report failed"),
       thread_replaced(),
-      error(SystemLog::source_of_the_scheduler(), THREAD_NOT_REPLACED, refused),
+      error(THREAD_NOT_REPLACED, refused),
       thread_ended(),
     ]
   );
+  assert_eq!(log.take_asked(), questions([LogLevel::Error, LogLevel::Info, LogLevel::Error, LogLevel::Error]));
 }
 
 /// `AbstractDispatcher.scala:220-224`.
@@ -149,7 +167,8 @@ fn the_timeout_of_the_close_is_published_whatever_the_filter_says() {
     let [timed_out] = lines.as_slice() else { panic!("the timeout is the only line: {lines:?}") };
     let text = timed_out.message.clone();
     assert!(text.starts_with("Future timed out after ["), "{text}");
-    assert_eq!(*timed_out, error(DISPATCHER.to_owned(), &text, ("java.util.concurrent.TimeoutException", &text)));
+    let of_the_system = error(&text, ("java.util.concurrent.TimeoutException", &text));
+    assert_eq!(*timed_out, LogLine { source: DISPATCHER.to_owned(), class: DISPATCHER_CLASS, ..of_the_system });
     assert_eq!(log.take_asked(), [], "nobody asks the filter for a report of the dispatcher");
   }
 }
@@ -171,10 +190,14 @@ fn a_raised_tick_is_logged_only_when_the_filter_allows_warnings() {
   let allowed = SystemLog::start(EVERYTHING, true);
 
   assert_eq!(refused.take_lines(), []);
-  assert_eq!(refused.take_asked(), [LogLevel::Warning]);
+  assert_eq!(refused.take_asked(), questions([LogLevel::Warning]));
   let lines = allowed.take_lines();
   let [warning] = lines.as_slice() else { panic!("the warning is the only line: {lines:?}") };
-  assert_eq!((warning.level, &warning.source), (LogLevel::Warning, &SystemLog::source_of_the_scheduler()));
+  let message = warning.message.clone();
+  let expected =
+    LogLine { level: LogLevel::Warning, source: SystemLog::source(), class: SYSTEM_CLASS, message, cause: None };
+  assert_eq!(*warning, expected);
+  assert_eq!(allowed.take_asked(), questions([LogLevel::Warning]));
   assert!(warning.message.starts_with("requirement failed: minimum supported pekko.scheduler.tick-duration"));
 }
 
@@ -190,6 +213,6 @@ fn a_run_that_fails_uncaught_is_logged_only_when_the_filter_allows_errors() {
     log.fail_a_run();
 
     assert_eq!(log.take_lines(), expected);
-    assert_eq!(log.take_asked(), [LogLevel::Error]);
+    assert_eq!(log.take_asked(), questions([LogLevel::Error]));
   }
 }

@@ -32,6 +32,7 @@ use super::super::{
 };
 use crate::kernel::{
   actor::{
+    actor_system::configuration::SYSTEM_LOG_CLASS,
     logging::{Error, Info, LogEvent},
     scheduler::SchedulerLogEvent,
     supervision::ErrorCause,
@@ -42,8 +43,9 @@ use crate::kernel::{
 impl SharedTables {
   /// Publishes what the scheduler reports.
   ///
-  /// Pekko's `LightArrayRevolverScheduler` writes it to the system's log, whose
-  /// `error` and `info` ask the logging filter of the system first
+  /// Pekko's `LightArrayRevolverScheduler` writes it to the system's log, in the
+  /// name of the system. The `error` and `info` of that log ask the logging
+  /// filter of the system first
   /// (`LightArrayRevolverScheduler.scala:190-197, 307-323`,
   /// `ActorSystem.scala:987-996`, `Logging.scala:1238, 1400`). The
   /// `TimeoutException` that its `close` throws is no log line:
@@ -57,25 +59,14 @@ impl SharedTables {
         self.publish_timer_failure("exception on LARS’ timer thread", message, cause_type, payload);
       },
       | SchedulerLogEvent::DriverGoesOn => {
-        let source = self.root_guardian.path().to_string();
+        let source = self.own_log_source();
         if self.logging_filter.is_info_enabled(None, &source) {
-          self.publish_scheduler_info(Info::new(source, ACTOR_LOG_CLASS, "starting new LARS thread"));
+          self.publish_straight(Info::new(source, SYSTEM_LOG_CLASS, "starting new LARS thread"));
         }
       },
       | SchedulerLogEvent::DriverRestartFailed { message, cause_type, payload } => {
         self.publish_timer_failure("LARS cannot start new thread, ship’s going down!", message, cause_type, payload);
       },
-    }
-  }
-
-  fn publish_scheduler_info(&self, info: Info) {
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(info.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&info);
     }
   }
 
@@ -104,12 +95,12 @@ impl SharedTables {
     cause_type: &'static str,
     payload: FailurePayload,
   ) {
-    let source = self.root_guardian.path().to_string();
+    let source = self.own_log_source();
     let mut error = match message {
       | Some(message) => {
-        Error::with_cause_and_message(cause_type.to_string(), Some(message), source, ACTOR_LOG_CLASS, Some(text))
+        Error::with_cause_and_message(cause_type.to_string(), Some(message), source, SYSTEM_LOG_CLASS, Some(text))
       },
-      | None => Error::with_cause_name(cause_type, source, ACTOR_LOG_CLASS, text),
+      | None => Error::with_cause_name(cause_type, source, SYSTEM_LOG_CLASS, text),
     };
     if let Some(payload) = payload {
       error = error.with_captured_cause(ErrorCause::from_payload(payload));

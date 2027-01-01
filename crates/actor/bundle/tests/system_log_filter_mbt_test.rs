@@ -18,14 +18,15 @@
 //! `ActorSystem` whose scheduler runs on a thread of its own (#3990).
 //!
 //! The lines are the events that came to a subscriber of the event stream, and the
-//! questions are those that the filter of the user got.
+//! questions are those that the filter of the user got. Each has the source that the model
+//! gives it (#4006).
 
 mod support {
   mod replay_trail;
   mod spawner_boundary;
   mod system_log;
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
-  pub(super) use system_log::{Allowed, LogLine, SystemLog, DISPATCHER};
+  pub(super) use system_log::{Allowed, LogLine, Question, SystemLog, DISPATCHER, DISPATCHER_CLASS, SYSTEM_CLASS};
 }
 
 use std::cell::RefCell;
@@ -39,7 +40,8 @@ use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
-use support::{differences_after, Allowed, Compared, Differences, Fields, LogLine, SystemLog, Trail, DISPATCHER};
+use support::{differences_after, Allowed, Compared, Differences, Fields, LogLine, Question, SystemLog, Trail};
+use support::{DISPATCHER, DISPATCHER_CLASS, SYSTEM_CLASS};
 
 const SPEC: &str = "../kernel/specs/interface/system_log_filter_contract.qnt";
 const SEED: &str = "0x3990";
@@ -50,6 +52,7 @@ const MUTANT_SAMPLES: usize = 3;
 const MUTANT_STEPS: usize = 4;
 
 const NOTHING: Allowed = Allowed { errors: false, warnings: false, infos: false };
+const EVERYTHING: Allowed = Allowed { errors: true, warnings: true, infos: true };
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "tag")]
@@ -74,26 +77,23 @@ impl Line {
     Self::CloseTimedOut,
   ];
 
-  /// The level, the source and the beginning of the message of the event.
-  fn event(self) -> (LogLevel, String, &'static str) {
-    let scheduler = SystemLog::source_of_the_scheduler();
+  /// The level and the beginning of the message of the event.
+  fn event(self) -> (LogLevel, &'static str) {
     match self {
-      | Self::TickRaised => {
-        (LogLevel::Warning, scheduler, "requirement failed: minimum supported pekko.scheduler.tick-duration")
-      },
-      | Self::TaskFailed => (LogLevel::Error, scheduler, "exception while executing timer task"),
-      | Self::ThreadFailed => (LogLevel::Error, scheduler, "exception on LARS’ timer thread"),
-      | Self::ThreadReplaced => (LogLevel::Info, scheduler, "starting new LARS thread"),
-      | Self::ThreadNotReplaced => (LogLevel::Error, scheduler, "LARS cannot start new thread, ship’s going down!"),
-      | Self::Uncaught => (LogLevel::Error, SystemLog::source_of_the_handler(), "Uncaught error from thread ["),
-      | Self::CloseTimedOut => (LogLevel::Error, DISPATCHER.to_owned(), "Future timed out after ["),
+      | Self::TickRaised => (LogLevel::Warning, "requirement failed: minimum supported pekko.scheduler.tick-duration"),
+      | Self::TaskFailed => (LogLevel::Error, "exception while executing timer task"),
+      | Self::ThreadFailed => (LogLevel::Error, "exception on LARS’ timer thread"),
+      | Self::ThreadReplaced => (LogLevel::Info, "starting new LARS thread"),
+      | Self::ThreadNotReplaced => (LogLevel::Error, "LARS cannot start new thread, ship’s going down!"),
+      | Self::Uncaught => (LogLevel::Error, "Uncaught error from thread ["),
+      | Self::CloseTimedOut => (LogLevel::Error, "Future timed out after ["),
     }
   }
 
   fn of(line: &LogLine) -> Self {
     let is_the_event = |candidate: &Self| {
-      let (level, source, message) = candidate.event();
-      line.level == level && line.source == source && line.message.starts_with(message)
+      let (level, message) = candidate.event();
+      line.level == level && line.message.starts_with(message)
     };
     Self::ALL.into_iter().find(is_the_event).unwrap_or_else(|| panic!("the model has no such line: {line:?}"))
   }
@@ -121,11 +121,42 @@ impl Level {
   }
 }
 
-/// What the last action asked the filter and published.
+/// Who writes a line or asks the filter.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(tag = "tag")]
+enum Source {
+  #[serde(rename = "SystemSource")]
+  System,
+  #[serde(rename = "DispatcherSource")]
+  Dispatcher,
+  /// A source or a class that the model does not know.
+  #[serde(skip)]
+  Other(String),
+}
+
+impl Source {
+  fn of_line(line: &LogLine) -> Self {
+    match (line.source.as_str(), line.class) {
+      | (source, SYSTEM_CLASS) if source == SystemLog::source() => Self::System,
+      | (DISPATCHER, DISPATCHER_CLASS) => Self::Dispatcher,
+      | (source, class) => Self::Other(format!("line of {source}, class {class}")),
+    }
+  }
+
+  fn of_question(question: &Question) -> Self {
+    match (question.source.as_str(), question.class) {
+      | (source, None) if source == SystemLog::source() => Self::System,
+      | (source, class) => Self::Other(format!("question of {source}, class {class:?}")),
+    }
+  }
+}
+
+/// What the last action asked the filter and published, and from which sources.
 #[derive(Clone, Debug, Default, Deserialize)]
 struct Written {
   asked: Vec<Level>,
   lines: Vec<Line>,
+  sources: BTreeSet<Source>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -135,7 +166,11 @@ struct Observed {
 
 impl Fields for Observed {
   fn fields(&self) -> Vec<(&'static str, String)> {
-    vec![("asked", format!("{:?}", self.state.asked)), ("lines", format!("{:?}", self.state.lines))]
+    vec![
+      ("asked", format!("{:?}", self.state.asked)),
+      ("lines", format!("{:?}", self.state.lines)),
+      ("sources", format!("{:?}", self.state.sources)),
+    ]
   }
 }
 
@@ -186,9 +221,11 @@ impl LogDriver {
       self.written = Written::default();
       return;
     };
+    let (asked, lines) = (bench.log.take_asked(), bench.log.take_lines());
     self.written = Written {
-      asked: bench.log.take_asked().into_iter().map(Level::of).collect(),
-      lines: bench.log.take_lines().iter().map(Line::of).collect(),
+      asked: asked.iter().map(|question| Level::of(question.level)).collect(),
+      lines: lines.iter().map(Line::of).collect(),
+      sources: asked.iter().map(Source::of_question).chain(lines.iter().map(Source::of_line)).collect(),
     };
     let mut reached = self.reached.borrow_mut();
     reached.published.extend(self.written.lines.iter().map(|line| (*line, bench.is_allowed(*line))));
@@ -225,13 +262,22 @@ impl ReplayDriver for LogDriver {
         self.bench = Some(Bench::start(allowed, pick(step, "isTickRaised")?));
       },
       | "mutantStartRefusing" => self.bench = Some(Bench::start(NOTHING, false)),
+      | "mutantStartAllowing" => self.bench = Some(Bench::start(EVERYTHING, false)),
       | "mutantTickRaisedUnasked" => self.bench = Some(Bench::start(NOTHING, true)),
+      | "mutantTickRaisedByDispatcher" => self.bench = Some(Bench::start(EVERYTHING, true)),
       | "failRun" | "mutantUncaughtUnasked" => self.log()?.fail_a_run(),
-      | "failThread" | "mutantThreadFailedUnasked" | "mutantThreadReplacedUnasked" => self.log()?.fail_the_thread(),
+      | "failThread"
+      | "mutantThreadFailedUnasked"
+      | "mutantThreadReplacedUnasked"
+      | "mutantThreadFailedByDispatcher" => self.log()?.fail_the_thread(),
       | "failLastThread" | "mutantThreadNotReplacedUnasked" => self.log()?.fail_the_last_thread(),
       | "end" => self.log()?.end(),
-      | "endWithAFailingTask" | "mutantTaskFailedUnasked" => self.log()?.end_with_a_failing_task(),
-      | "endWithATaskThatRunsOn" | "mutantCloseTimedOutAsked" => self.log()?.end_with_a_task_that_runs_on(),
+      | "endWithAFailingTask" | "mutantTaskFailedUnasked" | "mutantTaskFailedAskedByDispatcher" => {
+        self.log()?.end_with_a_failing_task();
+      },
+      | "endWithATaskThatRunsOn" | "mutantCloseTimedOutAsked" | "mutantCloseTimedOutBySystem" => {
+        self.log()?.end_with_a_task_that_runs_on();
+      },
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
     self.read(action);
@@ -290,8 +336,8 @@ fn assert_matches_the_model(mode: ReplayMode) {
   assert_eq!(reached.refused, refused.map(str::to_owned).into(), "the filter refuses a line of each action");
 }
 
-/// Each broken model parts from the system at its own action, in what it asks and
-/// publishes.
+/// Each broken model that asks too little or too much parts from the system at its own
+/// action, in what it asks and publishes.
 fn assert_rejects_each_mutant(mode: ReplayMode) {
   let mutants = [
     ("TickRaisedUnasked", ("[]", "[Warning]"), ("[TickRaised]", "[]")),
@@ -307,11 +353,28 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
     ("CloseTimedOutAsked", ("[Error]", "[]"), ("[]", "[CloseTimedOut]")),
   ];
   for (name, asked, lines) in mutants {
-    let (step, action) = (format!("mutantStep{name}"), format!("mutant{name}"));
-    let (differences, _) = replay(&step, MUTANT_SAMPLES, MUTANT_STEPS, mode);
-    let found = [("asked", asked.0, asked.1), ("lines", lines.0, lines.1)];
-    assert_eq!(differences, differences_after(&action, &found), "{step} differs after `{action}`");
+    assert_rejects(name, &[("asked", asked.0, asked.1), ("lines", lines.0, lines.1)], mode);
   }
+}
+
+/// A broken model that gives a line or a question to the wrong source parts from the
+/// system in the source alone.
+fn assert_rejects_each_wrong_source(mode: ReplayMode) {
+  let mutants = [
+    ("TickRaisedByDispatcher", "{System, Dispatcher}", "{System}"),
+    ("TaskFailedAskedByDispatcher", "{Dispatcher}", "{System}"),
+    ("ThreadFailedByDispatcher", "{System, Dispatcher}", "{System}"),
+    ("CloseTimedOutBySystem", "{System}", "{Dispatcher}"),
+  ];
+  for (name, model, system) in mutants {
+    assert_rejects(name, &[("sources", model, system)], mode);
+  }
+}
+
+fn assert_rejects(name: &str, found: &[(&'static str, &str, &str)], mode: ReplayMode) {
+  let (step, action) = (format!("mutantStep{name}"), format!("mutant{name}"));
+  let (differences, _) = replay(&step, MUTANT_SAMPLES, MUTANT_STEPS, mode);
+  assert_eq!(differences, differences_after(&action, found), "{step} differs after `{action}`");
 }
 
 fn mode_of_the_run() -> ReplayMode {
@@ -328,6 +391,7 @@ fn system_log_filter_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn system_log_filter_rejects_each_mutant() {
   assert_rejects_each_mutant(mode_of_the_run());
+  assert_rejects_each_wrong_source(mode_of_the_run());
 }
 
 #[test]
@@ -338,4 +402,5 @@ fn system_log_filter_matches_cached_walks() {
 #[test]
 fn system_log_filter_rejects_each_cached_mutant() {
   assert_rejects_each_mutant(ReplayMode::Cache);
+  assert_rejects_each_wrong_source(ReplayMode::Cache);
 }

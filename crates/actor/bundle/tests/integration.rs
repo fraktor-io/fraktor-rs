@@ -39,7 +39,7 @@ mod support {
   pub(super) use signal::Signal;
   pub(super) use split_mix64::SplitMix64;
   pub(super) use stepped_scheduler::SteppedScheduler;
-  pub(super) use system_log::{Allowed, LogLine, SystemLog, DISPATCHER};
+  pub(super) use system_log::{Allowed, LogLine, Question, SystemLog, DISPATCHER, DISPATCHER_CLASS, SYSTEM_CLASS};
 }
 
 mod serialization_support {

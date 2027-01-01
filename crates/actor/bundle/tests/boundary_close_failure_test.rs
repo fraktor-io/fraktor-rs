@@ -141,6 +141,8 @@ fn count_termination_callbacks(system: &ActorSystem) -> Arc<AtomicUsize> {
 #[derive(Default)]
 struct ErrorSink {
   errors: Mutex<Vec<String>>,
+  /// The source and the class of each error.
+  sources: Mutex<Vec<(String, i32)>>,
 }
 
 impl ErrorSink {
@@ -152,6 +154,8 @@ impl ErrorSink {
 impl EventSink for ErrorSink {
   fn publish(&self, event: &dyn LogEvent) {
     if event.level() == LogLevel::Error {
+      let source = (event.log_source().to_string(), event.log_class());
+      self.sources.lock().expect("the sink lock is not poisoned").push(source);
       self
         .errors
         .lock()
@@ -329,6 +333,21 @@ fn a_caught_close_failure_is_logged_as_an_error() {
     sink.errors().into_iter().filter(|error| error.contains("the shard boundary failed to close")).collect();
   assert_eq!(errors.len(), 1, "the close failure is logged once as an Error: {errors:?}");
   assert!(errors[0].contains("the boundary's close is interrupted (attempt 0)"), "the log names the panic: {errors:?}");
+  drop_system(system);
+}
+
+/// The system itself closes its boundary, so the line has the source and the class of its own
+/// log (`ActorSystem.scala:992-994`) and not those of its root guardian (#4006).
+#[test]
+fn a_caught_close_failure_has_the_source_of_the_log_of_the_system() {
+  let (mut system, _boundary) = system_catching_with("CaughtCloseSource", ALWAYS);
+  let sink = Arc::new(ErrorSink::default());
+  system.set_event_sink(sink.clone());
+
+  system.terminate_and_run();
+
+  let expected = ("org.apache.pekko.actor.ActorSystemImpl(CaughtCloseSource)".to_string(), 0);
+  assert_eq!(*sink.sources.lock().expect("the sink lock is not poisoned"), [expected]);
   drop_system(system);
 }
 

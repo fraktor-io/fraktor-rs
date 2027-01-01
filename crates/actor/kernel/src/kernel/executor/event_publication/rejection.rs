@@ -40,7 +40,7 @@ use crate::kernel::{
   actor::supervision::ErrorCause,
   actor::{
     actor_ref::ActorRef,
-    actor_system::configuration::{system_log_source, SYSTEM_LOG_CLASS},
+    actor_system::configuration::SYSTEM_LOG_CLASS,
     logging::{
       empty_mdc,
       event_origin::EventThread,
@@ -98,7 +98,7 @@ impl SharedTables {
   /// stay empty only where the host cannot tell contexts apart either.
   pub(crate) fn report_uncaught_rejection(&self, refusal: SecondRefusal) {
     with_quiet_drop(refusal, |refusal| {
-      let source = system_log_source(self.root.root().address().system());
+      let source = self.own_log_source();
       if !self.logging_filter.is_error_enabled(None, &source) {
         return;
       }
