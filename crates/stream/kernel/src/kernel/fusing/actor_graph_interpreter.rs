@@ -32,7 +32,6 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::WeakActorSystem, supervision::ActorError, Actor, ActorContext},
   message::Message,
 };
-use fraktor_actor_port::execution_context_id;
 use fraktor_stream_domain::interpreter::{DriverResumeDecision, ShellEventBudget};
 use portable_atomic::{AtomicUsize, Ordering};
 
@@ -160,12 +159,11 @@ impl ActorShared {
   }
 
   /// Names the calling context as the kernel does: by the execution host, or else by the boundary
-  /// of the system. Only a host that names nobody costs a look at the system.
+  /// of the system ([`WeakActorSystem::caller_context_id`]). `None` before the actor has its
+  /// system, when no turn runs either.
   fn caller_context_id(&self) -> Option<usize> {
-    execution_context_id().or_else(|| {
-      let system = self.system.with(|system| system.clone());
-      system.and_then(|system| system.caller_context_id())
-    })
+    let system = self.system.with(|system| system.clone());
+    system.and_then(|system| system.caller_context_id())
   }
 
   /// Returns whether the caller runs inside a turn of the actor (`currentInterpreter.context eq self`,
