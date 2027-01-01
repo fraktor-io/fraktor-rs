@@ -37,7 +37,8 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  boundary::{Publisher, Subscriber, Subscription},
+  boundary::{ActorOutputBoundary, Subscriber, Subscription},
+  dsl::{Sink, Source},
   error::{AbruptTerminationError, StreamError},
   graph_ops::{ClosedGraph, GraphDsl, GraphStage},
   materializer::{SystemMaterializer, SystemMaterializerId},
@@ -218,9 +219,11 @@ fn unstarted_additional_supervisor_shuts_down_retained_boundaries_on_immediate_t
   // Create an additional materializer without driving `run_until_idle()` so its
   // `StreamSupervisor` child actor has not yet processed `Supervise` under `/system/Materializers`.
   let additional = sys_mat.create_additional_system_materializer().expect("additional materializer");
-  let publisher = additional.create_fanout_publisher::<u32>(&Attributes::none()).expect("fanout publisher");
   let abrupt_notified = Arc::new(AtomicBool::new(false));
-  publisher.subscribe(Arc::new(AbruptErrorSubscriber { abrupt_notified: abrupt_notified.clone() })).expect("subscribe");
+  let subscriber = Arc::new(AbruptErrorSubscriber { abrupt_notified: abrupt_notified.clone() });
+  Source::from_publisher(ActorOutputBoundary::<u32>::new())
+    .run_with(&Sink::from_subscriber(subscriber), &additional)
+    .expect("the stream runs");
   assert_eq!(additional.retained_count(), 1);
   assert!(!additional.is_shutdown());
 

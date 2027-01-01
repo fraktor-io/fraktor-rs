@@ -34,7 +34,7 @@ fn a_boundary_released_between_two_registries_is_reported_to_the_move() {
 fn release_follows_the_boundary_into_its_new_registry() {
   let target = Arc::new(RetainedRegistry::new());
   let resource = StdArc::new(());
-  let Ok(handle) = RetainedRegistry::try_retain_with_hooks(&target, resource.clone(), None, None) else {
+  let Ok(handle) = RetainedRegistry::try_retain(&target, resource.clone(), None) else {
     panic!("an open registry retains");
   };
   let moved = RetentionHandle::new(handle.id, Arc::downgrade(&Arc::new(RetainedRegistry::new())));

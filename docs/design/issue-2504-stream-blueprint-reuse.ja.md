@@ -328,7 +328,7 @@ main の `crates/stream/*/src` の `FnOnce`（`git grep` で 58 行。型の別�
 | fraktor の口（`file:line`） | 原典 | 残す理由 |
 |---|---|---|
 | `StageLogic::set_pre_start`・`set_post_stop`・`set_post_stop_fallible`（`K:kernel/stage/stage_logic.rs:180,186,194`） | 論理の `preStart`・`postStop`（`P:stage/GraphStage.scala:1681-1690`） | 1 つの論理の寿命で 1 回 |
-| `FanoutPublisherBridge::set_upstream_cancel_hook`（`K:kernel/boundary/fanout_publisher_bridge.rs:210`） | fraktor 独自 | 実体化した境目に 1 回 |
+| テストだけが使っていた fan-out の橋の `set_upstream_cancel_hook`（#4029 で削除） | fraktor 独自 | 実体化した境目に 1 回 |
 | `StreamError::catching`（`K:kernel/error/stream_error.rs:74`） | fraktor 独自 | その場で 1 回 |
 | `LockCell::with`（`K:kernel/sync/lock_cell.rs:54`） | fraktor 独自 | その場で 1 回 |
 | `TestPublisher::expect_event_pf`（`TK:src/testkit/test_publisher.rs:120`）・`TestSubscriber::expect_next_pf`（`TK:src/testkit/test_subscriber.rs:134`） | testkit の `expectEventPF`・`expectNextPF` | その場で 1 回 |
@@ -349,7 +349,7 @@ main の `crates/stream/*/src` の `FnOnce`（`git grep` で 58 行。型の別�
 | `Source::failed`（`source.rs:127`） | `Source.failed`（`P:scaladsl/Source.scala:602`） | 値 | 値のまま |
 | `Source::from_publisher`（`source.rs:145`） | `Source.fromPublisher`（`P:scaladsl/Source.scala:287`） | 外の資源 | 同じ publisher を使う。2 回目の購読の扱いは publisher が決め、原典と同じ |
 | `Sink::from_subscriber`（`K:kernel/dsl/sink.rs:62`） | `Sink.fromSubscriber`（`P:scaladsl/Sink.scala:179`） | 外の資源 | 同じ subscriber を使う |
-| `Sink::as_publisher`（`sink.rs:45`） | `Sink.asPublisher`（`P:scaladsl/Sink.scala:307`） | 値 | 変えない。`fanout = true` は main でも別の道（`FanoutPublisherBridge`）を求める |
+| `Sink::as_publisher`（`sink.rs:45`） | `Sink.asPublisher`（`P:scaladsl/Sink.scala:307`） | 値 | 変えない。`fanout = true` は main でも別の道（`FanoutPublisherBridgeStage`）を求める |
 | `Flow::from_function(f, mat)`（`K:kernel/dsl/flow.rs:37`） | `Flow.fromFunction(f)`（`P:scaladsl/Flow.scala:459`。値は `NotUsed`） | 関数、fraktor 独自の `mat` | `f` は `impl Fn(In) -> Out + Send + Sync`。`mat` は残し `Mat: Clone`（12 節の指摘 5 の U6 への反論）。公開の契約として「渡された `mat` を実体化ごとに `clone` する。同じものが要るときは共有の持ち手（`Arc` など）を渡し、実体化ごとに別の値が要るときは `Flow::from_materializer` の中で作る」と doc に書く |
 | `RecoverSource::single`・`from_vec`（`K:kernel/operators/recover_source.rs:56,62`） | `Source.single`・`Source.apply(seq)` | 値 | `T: Clone + Send + Sync`（段の設計図が持つため） |
 | `RecoverSource::from_iterator`（`recover_source.rs:68`） | `Source.fromIterator(f: () => Iterator)`（`P:scaladsl/Source.scala:300`） | **ファクトリ** | **ファクトリへ寄せ、源の設計図にする**：本体の source としても回復先としても使える再利用の源（試作の `IterSource`）。中身は `impl Fn() -> I + Send + Sync + 'static`。回復の関数（`RecoverWithStage`）は `RecoverSource` ではなくこの源の設計図を返し、回復の段が切り替えのたびに実体化し直す。`RecoverSource` は回復の段の中だけの型にする（第 3 版では `RecoverSource` は本体の source に使えなかった：試作の `compile_fail` の doctest。第 4 版の源は本体に使える：正の対の doctest、`v4_same_blueprint_runs_again_independently`） |

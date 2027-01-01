@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  boundary::{Publisher, Subscriber, Subscription},
+  boundary::{ActorOutputBoundary, Subscriber, Subscription},
   dsl::{Flow, Sink, Source},
   error::{AbruptTerminationError, StreamError},
   interpreter::{Connection, GraphInterpreter},
@@ -43,7 +43,7 @@ use fraktor_stream_kernel::kernel::{
   stage_actor::StreamSupervisor,
 };
 #[cfg(not(feature = "std"))]
-use fraktor_stream_kernel::kernel::{boundary::ActorOutputBoundary, stage::CancellationStrategy};
+use fraktor_stream_kernel::kernel::stage::CancellationStrategy;
 use no_std_reentry_verify::system;
 #[cfg(not(feature = "std"))]
 use support::HeldScheduler;
@@ -85,20 +85,27 @@ impl Subscriber<i32> for Seen {
 
 #[test]
 fn shutdown_continues_after_returned_subscriber_errors_without_unwinding() {
-  let mat = StreamMaterializer::defaults();
-  let first = mat.create_fanout_publisher(&Attributes::none()).expect("first publisher");
-  let second = mat.create_fanout_publisher(&Attributes::none()).expect("second publisher");
+  let mut actor_system = system("StreamShutdownNoStd");
+  let mat = materializer(&actor_system);
+  actor_system.run_until_idle();
   let subscribers = [Arc::new(Seen::default()), Arc::new(Seen::default()), Arc::new(Seen::default())];
-  for (publisher, subscriber) in [&first, &first, &second].into_iter().zip(&subscribers) {
+  let [first, second, direct] = &subscribers;
+  for subscriber in [first, second] {
+    let publisher =
+      Source::<i32, _>::never().run_with(&Sink::as_publisher(true), &mat).expect("the stream with a publisher runs");
     publisher.subscribe(subscriber.clone()).expect("subscribe");
   }
+  Source::from_publisher(ActorOutputBoundary::new())
+    .run_with(&Sink::from_subscriber(direct.clone()), &mat)
+    .expect("the stream without a stage runs");
+  actor_system.run_until_idle();
   mat.shutdown();
   mat.shutdown();
-  for subscriber in subscribers {
+  actor_system.run_until_idle();
+  for subscriber in &subscribers {
     assert_eq!(*subscriber.0.lock().expect("lock"), ["abrupt"]);
   }
   assert_eq!(mat.retained_count(), 0);
-  assert_eq!((first.subscriber_count(), second.subscriber_count()), (0, 0));
 }
 
 fn materializer(system: &ActorSystem) -> StreamMaterializer {

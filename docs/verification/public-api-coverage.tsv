@@ -8233,22 +8233,6 @@ pub fn fraktor_stream_kernel::kernel::boundary::BatchingActorInputBoundary::rece
 pub fn fraktor_stream_kernel::kernel::boundary::BatchingActorInputBoundary::receive_next(&mut self, element: T) -> Result<(), StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::BatchingActorInputBoundary::receive_subscribe(&mut self, subscription: Arc<dyn Subscription>)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::BatchingActorInputBoundary::try_new(capacity: u32) -> Result<Self, InputBufferError>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::abort(&self, error: StreamError)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::buffered_len(&self) -> usize	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::check_timeout(&self, elapsed_millis: u64)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::complete_upstream(&self)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::fail_upstream(&self, error: StreamError)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::is_stage_completed(&self) -> bool	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::is_stage_failed(&self) -> bool	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::new(initial_size: u32, max_size: u32, timeout_mode: SubscriptionTimeoutMode) -> Result<Arc<Self>, StreamError>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::on_subscription_timeout(&self)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::push_upstream(&self, elem: T) -> bool	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::set_upstream_cancel_hook(&self, hook: impl FnOnce() + Send + 'static)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::subscriber_count(&self) -> usize	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::timeout_millis(&self) -> u64	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::try_push_upstream(&self, elem: T) -> Result<(), T>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::warn_count(&self) -> u32	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::with_timeout(initial_size: u32, max_size: u32, timeout_mode: SubscriptionTimeoutMode, timeout_millis: u64) -> Result<Arc<Self>, StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::Publisher::subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError>	stream-boundary-signals
 pub fn fraktor_stream_kernel::kernel::boundary::SendBox::is_present(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::SendBox::take(&self) -> Option<T>	gap-stream-runtime
@@ -8894,8 +8878,6 @@ pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::label(&self) 
 pub fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::with_stage_errors_default_log_level_str(self, level: &str) -> Result<Self, StreamError>	stream-stage-error-log
 pub fn fraktor_stream_kernel::kernel::materializer::MaterializerState::stream_snapshots(materializer: &StreamMaterializer) -> Result<StreamSnapshotsFuture, StreamError>	stream-snapshot-collection
 pub fn fraktor_stream_kernel::kernel::materializer::MaterializerState::stream_snapshots_of_system(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<StreamSnapshotsFuture, StreamError>	stream-snapshot-collection
-pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::advance_subscription_timeouts(&self, elapsed_millis: u64)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::create_fanout_publisher<T: Clone + Send + Sync + 'static>(&self, attrs: &Attributes) -> Result<Arc<FanoutPublisherBridge<T>>, StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::default_attributes(&self) -> &Attributes	stream-materializer-default-attributes
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::defaults() -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::from_attributes(attributes: Attributes) -> Self	gap-stream-runtime
@@ -15265,7 +15247,6 @@ pub struct fraktor_stream_kernel::kernel::attributes::UnbatchedInputAttribute	st
 pub struct fraktor_stream_kernel::kernel::boundary::ActorOutputBoundary<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::boundary::BatchingActorInputBoundary<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::boundary::CancellingSubscriber<T>	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge<T: Clone + Send + Sync + 'static>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::boundary::NoopSubscription	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::boundary::SendBox<T: Send>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::boundary::VirtualPublisher<T>	gap-stream-runtime

@@ -277,7 +277,7 @@ impl<T: Send + 'static> RetainedPublisher<T> {
       let reason = StreamError::from_error(AbruptTerminationError::new("StreamMaterializer shut down abruptly"));
       RetainedSubState::abort_shared(&shared, reason);
     });
-    RetainedRegistry::try_retain_with_hooks(&registry, Arc::from(holder), Some(on_shutdown), None)
+    RetainedRegistry::try_retain(&registry, Arc::from(holder), Some(on_shutdown))
       .map_or_else(|_| self.without_registry(true), |retention| Ok(Some(retention)))
   }
 

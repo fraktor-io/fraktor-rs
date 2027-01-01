@@ -127,8 +127,6 @@ const STAGES: &[(Route, &str, Hold)] = &[
   (Route::PassesOn, "a retry that is done", operators::retry_is_done),
   (Route::Retries, "a retry", operators::retry_tries_again),
   (Route::NobodyWaits, "a processor that ends early", boundaries::processor_ends_early),
-  (Route::NobodyWaits, "a completed bridge that fails", boundaries::completed_bridge_fails),
-  (Route::NobodyWaits, "a completed bridge that is aborted", boundaries::completed_bridge_is_aborted),
 ];
 
 /// A stage that holds the values of its route.

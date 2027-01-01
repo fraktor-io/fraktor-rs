@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, error::ActorCreat
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{
-  retained_registry::{CleanupFn, Migration, TimeoutFn},
+  retained_registry::{CleanupFn, Migration},
   FlowNames, RegisterShellFn, RetainedRegistry, RetentionHandle,
 };
 use crate::kernel::{
@@ -32,8 +32,7 @@ use crate::kernel::{
     Attributes, DispatcherAttribute, InputBufferAttribute, StreamAttributes, SubscriptionTimeoutAttribute,
     SyncProcessingLimitAttribute,
   },
-  boundary::FanoutPublisherBridge,
-  error::{AbruptTerminationError, MaterializerError, StreamError},
+  error::{MaterializerError, StreamError},
   fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
   graph_ops::ClosedGraph,
   interpreter::GraphInterpreter,
@@ -532,7 +531,7 @@ impl StreamMaterializer {
     let stop_ref = actor_ref.clone();
     let on_shutdown: CleanupFn =
       Box::new(move || stop_ref.tell(ActorGraphInterpreterCommand::Shutdown, stop_ref.no_sender()));
-    match self.retain_boundary(Arc::new(actor_ref.clone()), Some(on_shutdown), None) {
+    match self.retain_boundary(Arc::new(actor_ref.clone()), Some(on_shutdown)) {
       | Ok(retention) => {
         release_on_stop(&stop_releases, Box::new(move || retention.release()));
         Ok(actor_ref)
@@ -596,48 +595,6 @@ impl StreamMaterializer {
     }
   }
 
-  /// Advances all active subscription-timeout timers retained by this materializer to
-  /// `elapsed_millis`, firing any expired timeout hooks strictly outside internal locks.
-  pub fn advance_subscription_timeouts(&self, elapsed_millis: u64) {
-    self.current_registry().advance_timeouts(elapsed_millis);
-  }
-
-  /// Creates and retains a [`FanoutPublisherBridge`] configured from merged attributes
-  /// (`self.default_attributes().and(attrs)`), wiring both materializer `shutdown()` abort
-  /// and `advance_subscription_timeouts` monitoring.
-  ///
-  /// # Errors
-  /// Returns an error if the buffer sizes are invalid or the materializer has shut down.
-  pub fn create_fanout_publisher<T: Clone + Send + Sync + 'static>(
-    &self,
-    attrs: &Attributes,
-  ) -> Result<Arc<FanoutPublisherBridge<T>>, StreamError> {
-    let merged = self.default_attributes.and(attrs);
-    let stream_attrs = merged.to_stream_attributes();
-    let bridge = FanoutPublisherBridge::with_timeout(
-      stream_attrs.input_buffer().initial(),
-      stream_attrs.input_buffer().max(),
-      stream_attrs.subscription_timeout_mode(),
-      stream_attrs.subscription_timeout_millis(),
-    )?;
-    let weak_for_shutdown = Arc::downgrade(&bridge);
-    let on_shutdown: CleanupFn = Box::new(move || {
-      if let Some(b) = weak_for_shutdown.upgrade() {
-        b.abort(StreamError::from_error(AbruptTerminationError::new("StreamMaterializer shut down abruptly")));
-      }
-    });
-    let weak_for_timeout = Arc::downgrade(&bridge);
-    let timeout_fn: Box<dyn Fn(u64) + Send + Sync> = Box::new(move |waited_millis| {
-      if let Some(b) = weak_for_timeout.upgrade() {
-        b.check_timeout(waited_millis);
-      }
-    });
-    let on_timeout: TimeoutFn = Arc::from(timeout_fn);
-    let retention = self.retain_boundary(bridge.clone(), Some(on_shutdown), Some(on_timeout))?;
-    bridge.set_retention(retention);
-    Ok(bridge)
-  }
-
   /// Returns `true` if this materializer has been shut down
   /// (`PhasedFusingActorMaterializer.scala:450`).
   #[must_use]
@@ -668,15 +625,13 @@ impl StreamMaterializer {
     self.adopter().map_or_else(|| self.shutdown_flag.clone(), |adopter| adopter.have_shut_down().clone())
   }
 
-  /// Retains `resource` with an abort hook for `shutdown()` and a hook for the subscription
-  /// timeout, until it is released through the returned handle.
+  /// Retains `resource` with an abort hook for `shutdown()`, until it is released through the returned handle.
   pub(crate) fn retain_boundary(
     &self,
     resource: Arc<dyn Any + Send + Sync>,
     on_shutdown: Option<CleanupFn>,
-    on_timeout: Option<TimeoutFn>,
   ) -> Result<Arc<RetentionHandle>, StreamError> {
-    match RetainedRegistry::try_retain_with_hooks(&self.registry, resource, on_shutdown, on_timeout) {
+    match RetainedRegistry::try_retain(&self.registry, resource, on_shutdown) {
       | Ok(retention) => Ok(retention),
       | Err(hook) => {
         if let Some(hook) = hook {
