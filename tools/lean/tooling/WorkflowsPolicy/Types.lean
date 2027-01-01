@@ -159,16 +159,17 @@ inductive short_checks.StepOutcome where
 | Missing : short_checks.StepOutcome
 
 /-- [workflows_domain::check_needs::CheckNeeds]
-    Source: 'workflows-domain/src/check_needs.rs', lines 11:0-17:1
+    Source: 'workflows-domain/src/check_needs.rs', lines 11:0-18:1
     Visibility: public -/
 structure check_needs.CheckNeeds where
   shards : short_checks.StepOutcome
   loom : short_checks.StepOutcome
   tests : short_checks.StepOutcome
   lints : short_checks.StepOutcome
+  lints_build : short_checks.StepOutcome
 
 /-- [workflows_domain::check_needs::CheckNeed]
-    Source: 'workflows-domain/src/check_needs.rs', lines 21:0-26:1
+    Source: 'workflows-domain/src/check_needs.rs', lines 22:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive check_needs.CheckNeed where
@@ -176,6 +177,7 @@ inductive check_needs.CheckNeed where
 | Loom : check_needs.CheckNeed
 | Tests : check_needs.CheckNeed
 | Lints : check_needs.CheckNeed
+| LintsBuild : check_needs.CheckNeed
 
 /-- [workflows_domain::check_tests_setup::SetupAction]
     Source: 'workflows-domain/src/check_tests_setup.rs', lines 10:0-19:1

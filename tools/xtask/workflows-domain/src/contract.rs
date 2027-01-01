@@ -27,6 +27,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "merge-group-tests", Job::Heavy),
   ("ci.yml", "merge-group-tests-gate", Job::Gate),
   ("ci.yml", "check-lints", Job::Heavy),
+  ("ci.yml", "check-lints-build", Job::Heavy),
   ("ci.yml", "check-tools", Job::Heavy),
   ("ci.yml", "check-tools-gate", Job::Gate),
   ("ci.yml", "check", Job::Gate),
@@ -103,14 +104,13 @@ pub const TOOLS_STEP_IF: [&str; 6] = [
 ];
 /// The condition of the feature tests of `check-tests-workspace`.
 pub const FIRST_SHARD_IF: &str = "${{ matrix.shard == 1 }}";
+/// The lint steps that compile most, in `check-lints-build`.
+pub const LINTS_BUILD: &[&str] = &["Docs", "Clippy", "KernelClippy", "Support"];
+/// The rest of them, in `check-lints`. Both lists together are the lints lane of `check-verify`.
 pub const LINTS: &[&str] = &[
-  "Docs",
-  "Clippy",
-  "KernelClippy",
   "Fmt",
   "Thumb",
   "Blocking",
-  "Support",
   "Lock",
   "Dependencies",
   "Architecture",

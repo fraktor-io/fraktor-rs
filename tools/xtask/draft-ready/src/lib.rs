@@ -95,6 +95,7 @@ fn ready_only_scalar_main_ci(name: &str) -> bool {
       | "Run CI / check-tests"
       | "Run CI / check-loom"
       | "Run CI / check-lints"
+      | "Run CI / check-lints-build"
       | "Run CI / itf-cache-verify"
       | "Run CI / itf-mbt-gate"
       | "Run CI / matrix-plan"

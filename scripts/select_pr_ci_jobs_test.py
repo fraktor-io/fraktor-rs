@@ -911,6 +911,7 @@ DOCS_SKIPPED_JOBS = (
     "check-tests-workspace",
     "check-loom",
     "check-lints",
+    "check-lints-build",
     "check-tools",
     "fast-gates",
     "fast-gates-aislop",
@@ -1057,7 +1058,7 @@ class CiWorkflowWiringTests(unittest.TestCase):
         # GitHub skips a required job whose need ended badly, and a skipped required check counts as good.
         tests, loom = self.jobs["check-tests"], self.jobs["check-loom"]
         self.assertEqual((tests["needs"], tests["if"]), (loom["needs"], loom["if"]))
-        needed = ("check-tests-workspace", "check-loom", "check-tests", "check-lints")
+        needed = ("check-tests-workspace", "check-loom", "check-tests", "check-lints", "check-lints-build")
         self.assertEqual(set(needed) - set(self.jobs["check"]["needs"]), set())
         all_true = {job: "true" for job in mod.HEAVY_JOBS}
         for event, outputs, jobs_in in (("pull_request", all_true, None), ("workflow_dispatch", None, "check")):

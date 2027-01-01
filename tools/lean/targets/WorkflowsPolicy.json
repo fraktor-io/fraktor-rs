@@ -7,6 +7,7 @@
     "tools/xtask/xtask/src/check_workflows/cargo_make.rs",
     "tools/xtask/xtask/src/check_workflows/check_tests_setup.rs",
     "tools/xtask/xtask/src/check_workflows/heavy_dispatch.rs",
+    "tools/xtask/xtask/src/check_workflows/lint_jobs.rs",
     "tools/xtask/xtask/src/check_workflows/publisher_queue.rs",
     "tools/xtask/xtask/src/check_workflows/registry_cache.rs",
     "tools/xtask/xtask/src/cargo_mutants.rs",

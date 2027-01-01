@@ -41,11 +41,15 @@ module workflows_policy_continue_on_error {
 
 module workflows_policy_check_needs_model {
   // What `check` of ci.yml reads about the jobs in front of it: how check-tests-workspace,
-  // check-loom, check-tests and check-lints ended, and the shards that check-tests-workspace had
-  // beside the number that matrix-plan named. `absent` stands for a job that `needs` does not name.
-  type Needs = { workspace: str, loom: str, tests: str, lints: str, planned: int, shards: int }
+  // check-loom, check-tests, check-lints and check-lints-build ended, and the shards that
+  // check-tests-workspace had beside the number that matrix-plan named. `absent` stands for a job
+  // that `needs` does not name.
+  type Needs = {
+    workspace: str, loom: str, tests: str, lints: str, lintsBuild: str, planned: int, shards: int
+  }
   pure val GREEN: Needs = {
-    workspace: "success", loom: "success", tests: "success", lints: "success", planned: 4, shards: 4
+    workspace: "success", loom: "success", tests: "success", lints: "success", lintsBuild: "success",
+    planned: 4, shards: 4
   }
   pure val checkNeedsCases: List[Needs] = [
     GREEN,
@@ -57,6 +61,8 @@ module workflows_policy_check_needs_model {
     { ...GREEN, tests: "skipped" }, { ...GREEN, tests: "absent" },
     { ...GREEN, lints: "failure" }, { ...GREEN, lints: "cancelled" },
     { ...GREEN, lints: "skipped" }, { ...GREEN, lints: "absent" },
+    { ...GREEN, lintsBuild: "failure" }, { ...GREEN, lintsBuild: "cancelled" },
+    { ...GREEN, lintsBuild: "skipped" }, { ...GREEN, lintsBuild: "absent" },
     // The matrix lost a shard, got one too many, or had a number that no plan gives.
     { ...GREEN, shards: 3 }, { ...GREEN, shards: 5 }, { ...GREEN, planned: 3, shards: 3 },
     { ...GREEN, planned: 1, shards: 1 },
@@ -69,12 +75,13 @@ module workflows_policy_check_needs_model {
     else if (needs.loom != "success") "check-loom"
     else if (needs.tests != "success") "check-tests"
     else if (needs.lints != "success") "check-lints"
+    else if (needs.lintsBuild != "success") "check-lints-build"
     else if (needs.shards != needs.planned or not(needs.planned.in(Set(1, 2, 4, 8, 16)))) "shards"
     else ""
   // `check` passes exactly when every job in front of it succeeded with every shard of the plan.
   pure val checkNeedsSafe: bool = checkNeedsCases.foldl(true, (safe, needs) => safe and
     ((refusedBy(needs) == "") iff and {
-      Set(needs.workspace, needs.loom, needs.tests, needs.lints) == Set("success"),
+      Set(needs.workspace, needs.loom, needs.tests, needs.lints, needs.lintsBuild) == Set("success"),
       Set(1, 2, 4, 8, 16).exists(count => needs.planned == count and needs.shards == count),
     }))
 }

@@ -33,6 +33,7 @@ const CHECK: Job = ready("check");
 const CHECK_TESTS_WORKSPACE: Job = ready("check-tests-workspace");
 const CHECK_LOOM: Job = ready("check-loom");
 const CHECK_LINTS: Job = ready("check-lints");
+const CHECK_LINTS_BUILD: Job = ready("check-lints-build");
 const CHECK_TOOLS: Job = selected("check-tools");
 const KERNEL_NO_STD: Job = selected("kernel-no-std");
 const NO_STD_REENTRY: Job = selected("no-std-reentry");
@@ -126,7 +127,7 @@ pub(super) const HEAVY_CHECKS: &[HeavyCheck] = &[
   left(
     "clippy of the other workspace crates and feature sets",
     Inputs::Product,
-    &[(CHECK_LINTS, "cargo clippy"), (CHECK_LINTS, "cargo clippy (kernel crate alone,")],
+    &[(CHECK_LINTS_BUILD, "cargo clippy"), (CHECK_LINTS_BUILD, "cargo clippy (kernel crate alone,")],
   ),
   left(
     "tests the change does not name, of every workspace crate",
@@ -143,7 +144,7 @@ pub(super) const HEAVY_CHECKS: &[HeavyCheck] = &[
       (CHECK_LOOM, "kernel loom tests (#1915)"),
     ],
   ),
-  left("doctests", Inputs::Product, &[(CHECK_LINTS, "Workspace doctests")]),
+  left("doctests", Inputs::Product, &[(CHECK_LINTS_BUILD, "Workspace doctests")]),
   left(
     "cargo check without std and for wasm32",
     Inputs::Product,
@@ -151,13 +152,16 @@ pub(super) const HEAVY_CHECKS: &[HeavyCheck] = &[
       (CHECK_LINTS, "cargo check (no_std, thumbv7em)"),
       (CHECK_LINTS, "cargo check (no_std, thumbv7em, blocking waits)"),
       (CHECK_LINTS, "cargo check (no_std, edge client)"),
-      (CHECK_LINTS, "wasm32 compile gate (#1711)"),
+      (CHECK_LINTS_BUILD, "wasm32 compile gate (#1711)"),
     ],
   ),
   left(
     "no-test-support verify (#440)",
     Inputs::Product,
-    &[(CHECK_LINTS, "no-test-support dependency tree (#440)"), (CHECK_LINTS, "no-test-support verify (#440)")],
+    &[
+      (CHECK_LINTS_BUILD, "no-test-support dependency tree (#440)"),
+      (CHECK_LINTS_BUILD, "no-test-support verify (#440)"),
+    ],
   ),
   left(
     "crate dependency directions, execution hosts, kernel source tests manifest",

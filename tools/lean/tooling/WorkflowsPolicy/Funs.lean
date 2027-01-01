@@ -727,7 +727,7 @@ def cargo_mutants.fault
   else ok (some cargo_mutants.Fault.BaselineFailed)
 
 /-- [workflows_domain::check_needs::succeeded]:
-    Source: 'workflows-domain/src/check_needs.rs', lines 40:0-42:1 -/
+    Source: 'workflows-domain/src/check_needs.rs', lines 43:0-45:1 -/
 def check_needs.succeeded
   (outcome : short_checks.StepOutcome) : Result Bool := do
   match outcome with
@@ -738,7 +738,7 @@ def check_needs.succeeded
   | short_checks.StepOutcome.Missing => ok false
 
 /-- [workflows_domain::check_needs::unmet_need]:
-    Source: 'workflows-domain/src/check_needs.rs', lines 45:0-57:1
+    Source: 'workflows-domain/src/check_needs.rs', lines 48:0-62:1
     Visibility: public -/
 def check_needs.unmet_need
   (needs : check_needs.CheckNeeds) :
@@ -755,7 +755,11 @@ def check_needs.unmet_need
       then
         let b3 ← check_needs.succeeded needs.lints
         if b3
-        then ok none
+        then
+          let b4 ← check_needs.succeeded needs.lints_build
+          if b4
+          then ok none
+          else ok (some check_needs.CheckNeed.LintsBuild)
         else ok (some check_needs.CheckNeed.Lints)
       else ok (some check_needs.CheckNeed.Tests)
     else ok (some check_needs.CheckNeed.Loom)

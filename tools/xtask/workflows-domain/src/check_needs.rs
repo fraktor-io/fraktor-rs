@@ -10,10 +10,11 @@ use crate::short_checks::StepOutcome;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CheckNeeds {
   /// `check-tests-workspace`, which succeeds only when every shard did.
-  pub shards: StepOutcome,
-  pub loom:   StepOutcome,
-  pub tests:  StepOutcome,
-  pub lints:  StepOutcome,
+  pub shards:      StepOutcome,
+  pub loom:        StepOutcome,
+  pub tests:       StepOutcome,
+  pub lints:       StepOutcome,
+  pub lints_build: StepOutcome,
 }
 
 /// One of these jobs.
@@ -23,6 +24,7 @@ pub enum CheckNeed {
   Loom,
   Tests,
   Lints,
+  LintsBuild,
 }
 
 impl CheckNeed {
@@ -33,6 +35,7 @@ impl CheckNeed {
       | Self::Loom => "check-loom",
       | Self::Tests => "check-tests",
       | Self::Lints => "check-lints",
+      | Self::LintsBuild => "check-lints-build",
     }
   }
 }
@@ -51,6 +54,8 @@ pub fn unmet_need(needs: CheckNeeds) -> Option<CheckNeed> {
     Some(CheckNeed::Tests)
   } else if !succeeded(needs.lints) {
     Some(CheckNeed::Lints)
+  } else if !succeeded(needs.lints_build) {
+    Some(CheckNeed::LintsBuild)
   } else {
     None
   }

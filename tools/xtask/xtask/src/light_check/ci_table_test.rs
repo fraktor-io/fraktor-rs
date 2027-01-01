@@ -55,11 +55,11 @@ fn every_listed_step_exists_and_runs_on_the_listed_events() {
 fn a_wrong_step_event_or_job_is_named() {
   let ci = workflow("ci.yml");
   let (clippy, step) = HEAVY_CHECKS.iter().find(|check| check.name.starts_with("clippy")).unwrap().ci[0];
-  assert_eq!(faults(&clippy, "gone", &ci), ["ci.yml check-lints `gone`: no such step"]);
+  assert_eq!(faults(&clippy, "gone", &ci), ["ci.yml check-lints-build `gone`: no such step"]);
   assert_eq!(faults(&Job { id: "gone", ..clippy }, step, &ci), ["ci.yml gone `cargo clippy`: no such job"]);
   assert_eq!(
     faults(&Job { merge_group: true, ..clippy }, step, &ci),
-    ["ci.yml check-lints `cargo clippy`: merge group is false in the workflow and true in the table"]
+    ["ci.yml check-lints-build `cargo clippy`: merge group is false in the workflow and true in the table"]
   );
 }
 
