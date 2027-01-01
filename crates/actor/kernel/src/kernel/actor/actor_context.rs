@@ -30,7 +30,7 @@ use crate::kernel::actor::behavior_stack::RunningRestore;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::{StashError, StashOverflowError};
 use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort};
-use crate::kernel::actor::logging::{ActorLogClass, Mdc};
+use crate::kernel::actor::logging::{ActorLogClass, LogLevel, Mdc};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::scheduler::{Cancellable, ScheduleError, Scheduler, TaskExecutor};
 use crate::kernel::actor::supervision::{ActorError, DeathPactError, FailureCause, SupervisorStrategy};
@@ -604,46 +604,18 @@ impl<'a> ActorContext<'a> {
     self.shared.children_of(self.self_ref)
   }
 
-  /// Publishes a warning that names this actor as its source.
+  /// Writes a line of this actor's own log at `level`, unless the logging filter
+  /// of the system refuses it. `line` is built only when it is published.
   ///
-  /// Mirrors `log.warning(...)` of an FSM subclass: the executor builds
-  /// a `Warning` whose source is this actor's path and offers it to the
-  /// event stream and the event sink.
-  pub(crate) fn publish_warning(&self, message: &str) {
-    let source = self.self_ref();
-    self.shared.publish_warning(&source, message);
+  /// Mirrors `ActorLogging.log` (`Actor.scala:344-351`), which an actor of the
+  /// kernel such as an FSM or a listener writes to.
+  pub(crate) fn log(&self, level: LogLevel, line: impl FnOnce() -> String) {
+    self.shared.log_of_actor(self.self_ref, level, line);
   }
 
-  /// Publishes an error without a cause that names this actor as its source.
-  ///
-  /// Mirrors `log.error(...)` of an FSM subclass: the executor builds
-  /// an `Error` without a cause (`Error.NoCause`) whose source is this
-  /// actor's path and offers it to the event stream and the event sink.
-  pub(crate) fn publish_error(&self, message: &str) {
-    let source = self.self_ref();
-    self.shared.publish_error(&source, message);
-  }
-
-  /// Returns whether the event stream's log level admits the debug level
-  /// ([`SharedTables::is_debug_enabled`]).
-  pub(crate) fn is_debug_enabled(&self) -> bool {
-    self.shared.is_debug_enabled()
-  }
-
-  /// Publishes a debug event that names this actor as its source, when
-  /// the event stream's log level admits the debug level.
-  ///
-  /// Mirrors `log.debug(...)` of a `LoggingFSM`: the actor's logging
-  /// adapter publishes only while `isDebugEnabled`, so a system whose
-  /// `pekko.loglevel` is above `DEBUG` publishes nothing. The event goes to
-  /// the event stream and the event sink, as the executor's other debug
-  /// events do, with this actor's class.
-  pub(crate) fn log_debug(&self, message: &str) {
-    if !self.is_debug_enabled() {
-      return;
-    }
-    let source = self.self_ref();
-    self.shared.publish_debug(&source, message);
+  /// Writes `line` with [`log`](Self::log) at the debug level.
+  pub(crate) fn log_debug(&self, line: &str) {
+    self.log(LogLevel::Debug, || String::from(line));
   }
 
   /// Returns the monotonic elapsed time from the system clock, when available.

@@ -21,6 +21,7 @@ use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::fsm::FsmTimerMode;
+use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{Cancellable, ScheduleError};
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
@@ -59,13 +60,11 @@ impl TimerPort {
     self.shared.upgrade().is_some_and(|shared| shared.debug_settings().fsm())
   }
 
-  /// Logs a line from the machine at the debug level. `line` is built only when
-  /// the level is on.
+  /// Writes a line of the log of the machine at the debug level. `line` is built
+  /// only when it is published.
   pub(super) fn log_debug(&self, line: impl FnOnce() -> String) {
     if let Some(shared) = self.shared.upgrade() {
-      if shared.is_debug_enabled() {
-        shared.publish_debug(&self.machine, &line());
-      }
+      shared.log_of_actor(&self.machine, LogLevel::Debug, line);
     }
   }
 }

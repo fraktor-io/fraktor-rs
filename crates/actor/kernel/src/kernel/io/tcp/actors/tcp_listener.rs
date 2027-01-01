@@ -18,6 +18,7 @@
 
 use alloc::boxed::Box;
 use alloc::format;
+use alloc::string::String;
 use core::net::SocketAddr;
 
 use fraktor_actor_domain::io::tcp::{AcceptCredit, AcceptStep};
@@ -38,6 +39,7 @@ use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
     dispatch_settings::{MailboxRequirement, MailboxSemantics},
+    logging::LogLevel,
     supervision::ActorError,
     Actor, ActorContext, Props,
   },
@@ -109,7 +111,8 @@ impl TcpListener {
   }
 
   fn bind_failed(&self, context: &mut ActorContext<'_>, cause: IoError) {
-    context.publish_error(&format!("Bind failed for TCP channel on endpoint [{}]: {cause}", self.bind.local()));
+    context
+      .log(LogLevel::Error, || format!("Bind failed for TCP channel on endpoint [{}]: {cause}", self.bind.local()));
     context.tell(&self.commander, self.command.failed(Some(cause)));
     let this = context.self_ref();
     context.stop(&this);
@@ -207,15 +210,17 @@ impl TcpListener {
         },
         | IoEvent::AcceptFailed { error, .. } => {
           self.asked = None;
-          context.publish_error(&format!("Accept error: could not accept new connection: {error}"));
+          context.log(LogLevel::Error, || format!("Accept error: could not accept new connection: {error}"));
           return self.end_turn(context);
         },
         | _ => {},
       }
     } else if let Some(FailedRegisterIncoming(socket)) = message.downcast_ref::<FailedRegisterIncoming>() {
-      context.publish_warning(
-        "Could not register incoming connection since selector capacity limit is reached, closing connection",
-      );
+      context.log(LogLevel::Warning, || {
+        String::from(
+          "Could not register incoming connection since selector capacity limit is reached, closing connection",
+        )
+      });
       drop(socket.take());
       return Ok(());
     }

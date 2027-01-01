@@ -132,7 +132,7 @@ impl BubbleWalker {
     };
     match (action, message) {
       | (BubbleWalkerAction::StopRoot, SystemMessage::Failed { failure, .. }) => {
-        system.publish_failure_event(Self::failure_of_the_root(&failure));
+        system.log_error_of_provider(|| Self::failure_of_the_root(&failure));
         system.stop(&failure.child);
       },
       | (BubbleWalkerAction::CompleteTermination, _) => system.root_guardian_ended(),
@@ -147,8 +147,8 @@ impl BubbleWalker {
   }
 
   fn report(path: &ActorPath, system: &SharedTables, text: &str) {
-    let text = format!("Actor[{path}] {text}");
-    system.publish_failure_event(Error::new(LOG_SOURCE.to_string(), ACTOR_LOG_CLASS, &text));
+    system
+      .log_error_of_provider(|| Error::new(LOG_SOURCE.to_string(), ACTOR_LOG_CLASS, &format!("Actor[{path}] {text}")));
   }
 
   /// The event that tells of the `failure` of `/`.

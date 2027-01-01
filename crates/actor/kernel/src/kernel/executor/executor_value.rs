@@ -108,6 +108,7 @@ use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::EventSink;
 use crate::kernel::actor::logging::LogClass;
+use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::logging::Warning;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutState;
 use crate::kernel::actor::scheduler::Cancellable;
@@ -602,9 +603,9 @@ pub(crate) struct SharedTables {
   pub(super) arrivals: Option<Arc<ArrivalNotice>>,
   pub(super) root: ActorPath,
   pub(super) event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
-  /// The filter that the system's own log asks (`ActorSystem.scala:987-994`). The
-  /// event stream lets go of it as its loggers stop, but the scheduler closes later
-  /// and still logs. It runs code of the user, so it is called with no lock held.
+  /// The filter that the logs of the system ask (`ActorSystem.scala:987-994`), also
+  /// after its loggers have stopped. It runs code of the user, so it is called with no
+  /// lock held.
   pub(super) logging_filter: Arc<dyn LoggingFilter>,
   pub(super) control_messages: Arc<LockCell<BTreeSet<TypeId>>>,
   pub(super) dead_letters: Arc<ActorRef>,
@@ -2531,16 +2532,18 @@ impl SharedTables {
   /// Publishes the provider shutdown notice when `/` stops a failing child
   /// guardian (`ActorRefProvider.scala:525-529`).
   fn publish_guardian_shutdown_notice(&self, failure: &Failure) {
-    let mut first = Error::with_cause_name(
-      failure.cause_name,
-      "LocalActorRefProvider".to_string(),
-      ACTOR_LOG_CLASS,
-      "guardian failed, shutting down system",
-    );
-    if let Some(cause) = failure.logged_value() {
-      first = first.with_captured_cause_of(failure.kind.to_domain(), cause);
-    }
-    self.publish_failure_event(first.with_nested_cause(Self::nested_cause(failure)));
+    self.log_error_of_provider(|| {
+      let mut first = Error::with_cause_name(
+        failure.cause_name,
+        "LocalActorRefProvider".to_string(),
+        ACTOR_LOG_CLASS,
+        "guardian failed, shutting down system",
+      );
+      if let Some(cause) = failure.logged_value() {
+        first = first.with_captured_cause_of(failure.kind.to_domain(), cause);
+      }
+      first.with_nested_cause(Self::nested_cause(failure))
+    });
   }
 
   /// Creates a selection for the string `path`, resolving a relative path
@@ -5220,36 +5223,27 @@ impl SharedTables {
     if kind == MessageKind::TimerTick {
       let header = TimerSchedulerImpl::extract_timer_msg(&message)?;
       let opened = match cell.intercept_timer_msg(header) {
-        | TimerInterceptOutcome::Deliver(opened) => opened,
+        | TimerInterceptOutcome::Deliver(opened) => Ok(opened),
         | TimerInterceptOutcome::Removed => {
-          if self.is_debug_enabled() {
-            self.publish_timer_debug(
-              &cell.self_ref(),
-              &format!("Received timer [{}] that has been removed, discarding", header.key),
-            );
-          }
-          return None;
+          Err(self.log_discarded_timer(|| format!("Received timer [{}] that has been removed, discarding", header.key)))
         },
-        | TimerInterceptOutcome::OldInstance => {
-          if self.is_debug_enabled() {
-            self.publish_timer_debug(
-              &cell.self_ref(),
-              &format!("Received timer [{}] from old restarted instance, discarding", header.key),
-            );
-          }
-          return None;
-        },
-        | TimerInterceptOutcome::OldGeneration { expected } => {
-          if self.is_debug_enabled() {
-            self.publish_timer_debug(
-              &cell.self_ref(),
-              &format!(
-                "Received timer [{}] from old generation [{}], expected generation [{}], discarding",
-                header.key, header.generation, expected
-              ),
-            );
-          }
-          return None;
+        | TimerInterceptOutcome::OldInstance => Err(
+          self
+            .log_discarded_timer(|| format!("Received timer [{}] from old restarted instance, discarding", header.key)),
+        ),
+        | TimerInterceptOutcome::OldGeneration { expected } => Err(self.log_discarded_timer(|| {
+          format!(
+            "Received timer [{}] from old generation [{}], expected generation [{}], discarding",
+            header.key, header.generation, expected
+          )
+        })),
+      };
+      let opened = match opened {
+        | Ok(opened) => opened,
+        | Err(HookOutcome::Completed) => return None,
+        | Err(failed) => {
+          let sender = sender.or_dead_letters(|| self.dead_letters());
+          return Some(Box::new((failed, None, FailedMessage::new(sender, message, cell.next_delivery()))));
         },
       };
       if let MessageKind::AutoReceived(kind) = MessageKind::of(&opened) {
@@ -5260,6 +5254,15 @@ impl SharedTables {
       return self.auto_receive_message(cell, mailbox, (message, kind), None, sender);
     }
     cell.receive(self, message, None, sender, self.raw_failure_catcher(), Some(&self.failure_descriptions))
+  }
+
+  /// Logs that a message of a timer is dropped. Pekko does so in `aroundReceive`
+  /// (`Timers.scala:51-63`), so a failure of a subscriber is one of the actor.
+  fn log_discarded_timer(&self, line: impl FnOnce() -> String) -> HookOutcome {
+    self.run_actor_hook(|| {
+      self.log_of_timers(LogLevel::Debug, line);
+      Ok(())
+    })
   }
 
   /// Handles a message that the cell receives itself, with its kind (Pekko's

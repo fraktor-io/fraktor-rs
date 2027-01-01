@@ -23,16 +23,17 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdo
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown;
 use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId};
-use crate::kernel::actor::logging::{Debug, Info, LogLevel, Warning};
+use crate::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
 use crate::kernel::executor::Executor;
 use crate::kernel::sync::{Arc, SpinLockFactory};
 
-/// The source the log lines of the coordinated shutdown name.
+/// The part of the system that the log lines of the coordinated shutdown name
+/// (`CoordinatedShutdown.scala:393`).
 const LOG_SOURCE: &str = "CoordinatedShutdown";
 
 /// The class the log lines of the coordinated shutdown carry, which is
 /// not an actor's.
-const LOG_CLASS: i32 = 0;
+const LOG_CLASS: LogClass = LogClass::new(0);
 
 /// The id of the [`CoordinatedShutdown`] extension of a system.
 ///
@@ -41,9 +42,10 @@ const LOG_CLASS: i32 = 0;
 /// `system.register_extension(&CoordinatedShutdownId)` is `CoordinatedShutdown(system)`.
 /// The extension reads the [`CoordinatedShutdownSettings`](super::settings::CoordinatedShutdownSettings) of the system's
 /// setup, or the defaults when the setup has none, and runs the phase
-/// timeouts on the system's scheduler. It publishes its log lines to the
-/// system's event stream. Creating it adds the task that terminates the
-/// system in the `actor-system-terminate` phase, as `init` does
+/// timeouts on the system's scheduler. It writes its log lines to the
+/// system's event stream, unless the logging filter of the system refuses
+/// them. Creating it adds the task that terminates the system in the
+/// `actor-system-terminate` phase, as `init` does
 /// (`CoordinatedShutdown.scala:216-236`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CoordinatedShutdownId;
@@ -63,15 +65,13 @@ impl CoordinatedShutdownId {
 
   pub(crate) fn create_from_weak(system: &WeakActorSystem, executor: &Executor) -> CoordinatedShutdown {
     let settings = executor.coordinated_shutdown_settings().cloned().unwrap_or_default();
-    let stream = executor.event_stream().map(|stream| stream.downgrade());
+    let publisher = executor.event_stream().map(|stream| {
+      let source = executor.log_source_of(LOG_SOURCE);
+      LogPublisher::with_filter(&stream, &source, LOG_CLASS, Arc::clone(executor.logging_filter()))
+    });
     let log: ShutdownLog = Arc::from(Box::new(move |level: LogLevel, message: String| {
-      let Some(stream) = &stream else {
-        return;
-      };
-      match level {
-        | LogLevel::Warning => stream.publish(Warning::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
-        | LogLevel::Debug => stream.publish(Debug::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
-        | _ => stream.publish(Info::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
+      if let Some(publisher) = &publisher {
+        publisher.publish_event(level, &message, None, None, || None);
       }
     }) as Box<dyn Fn(LogLevel, String) + Send + Sync>);
     let coordinated = CoordinatedShutdown::new(

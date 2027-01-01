@@ -32,6 +32,7 @@ use crate::kernel::actor::fsm::FsmTimeout;
 use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::fsm::Transition;
 use crate::kernel::actor::fsm::TransitionHandler;
+use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::ActorContext;
 
@@ -112,7 +113,7 @@ where
     // Pekko's `logTermination` publishes `log.error(msg.toString)` for a
     // failure cause and nothing for `Normal` or `Shutdown`.
     if let FsmStopReason::Failure(cause) = &reason {
-      context.publish_error(&cause.display_text());
+      context.log(LogLevel::Error, || cause.display_text());
     }
     self.stop_reason = Some(reason);
     self.timers.get_mut().cancel_all();

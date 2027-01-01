@@ -32,6 +32,7 @@ use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
     dispatch_settings::{MailboxRequirement, MailboxSemantics},
+    logging::LogLevel,
     supervision::ActorError,
     Actor, ActorContext, Props,
   },
@@ -91,7 +92,7 @@ impl UdpListener {
   fn bind_failed(&self, context: &mut ActorContext<'_>, cause: &IoError) {
     let this = context.self_ref();
     self.commander.send_message(self.command.failure_message(), this.clone());
-    context.publish_error(&format!("Failed to bind UDP channel to endpoint [{}]: {cause}", self.bind.local()));
+    context.log(LogLevel::Error, || format!("Failed to bind UDP channel to endpoint [{}]: {cause}", self.bind.local()));
     context.stop(&this);
   }
 

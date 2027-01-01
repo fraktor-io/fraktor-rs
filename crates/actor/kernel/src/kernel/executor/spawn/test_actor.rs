@@ -164,12 +164,13 @@ impl SharedTables {
       let path = parent.path().with_child(&child_name);
       let verified = self.verify_configuration(&props, &path)?;
       let plan = if props.has_router() { self.plan_mailbox_of(&props) } else { verified };
-      let message = format!(
-        "trying to attach child {} to unknown type of supervisor {}, this is not going to end well",
-        child_name,
-        parent.path(),
-      );
-      self.publish_error(&parent, &message);
+      self.log_error_of_system(|| {
+        format!(
+          "trying to attach child {} to unknown type of supervisor {}, this is not going to end well",
+          child_name,
+          parent.path(),
+        )
+      });
       handle.set_dispatcher_kind(dispatcher_kind);
       handle.set_dead_letters(self.dead_letters());
       return self.install_unparented_test_actor(path, props, plan, parent, handle);

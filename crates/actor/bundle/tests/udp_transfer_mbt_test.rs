@@ -17,10 +17,15 @@
 //! Replays `udp_transfer_contract.qnt` on the UDP extension in an actor system that the test drives.
 
 mod support {
+  mod kernel_log_filter_test;
+  mod log_line_scenes;
+  mod log_lines;
   mod replay_trail;
+  mod tcp_net;
   mod udp_net;
   mod udp_replay;
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
+  use tcp_net::TcpNet;
   pub(super) use udp_net::{Arrival, Taking, UdpNet};
   pub(super) use udp_replay::{
     broken, mode_of_the_run, peer, pick, Ack, Observed, Role, Scene, Subject, Taken, Target, Walks, WALKS,
