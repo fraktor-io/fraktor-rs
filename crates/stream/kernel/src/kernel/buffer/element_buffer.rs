@@ -22,21 +22,23 @@ use alloc::{
 };
 use core::{iter, mem};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use super::release_each;
 
 /// The elements that a stage holds back, oldest first (`Buffer`, `Buffers.scala:24-39`).
 ///
 /// It releases them one by one when it is cleared or dropped, whichever destructors panic.
 #[derive(Debug)]
-pub(crate) struct ElementBuffer<T>(VecDeque<T>);
+pub(crate) struct ElementBuffer<T>(DropOneByOne<VecDeque<T>>);
 
 impl<T> ElementBuffer<T> {
   pub(crate) const fn new() -> Self {
-    Self(VecDeque::new())
+    Self(DropOneByOne(VecDeque::new()))
   }
 
   pub(crate) fn with_capacity(capacity: usize) -> Self {
-    Self(VecDeque::with_capacity(capacity))
+    Self(DropOneByOne(VecDeque::with_capacity(capacity)))
   }
 
   pub(crate) fn len(&self) -> usize {
@@ -69,7 +71,7 @@ impl<T> ElementBuffer<T> {
 
   /// Hands all elements to the caller.
   pub(crate) fn take_all(&mut self) -> Vec<T> {
-    mem::take(&mut self.0).into()
+    mem::take(&mut *self.0).into()
   }
 
   /// Releases the `count` oldest elements.

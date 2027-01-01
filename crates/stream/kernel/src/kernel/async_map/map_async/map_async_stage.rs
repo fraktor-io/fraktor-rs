@@ -28,14 +28,17 @@ use fraktor_stream_domain::{
   supervision::SupervisionDirective,
 };
 
-use fraktor_actor_kernel::kernel::actor::logging::{LogLevel, LogPublisher};
+use fraktor_actor_kernel::kernel::{
+  actor::logging::{LogLevel, LogPublisher},
+  drop_one_by_one::DropOneByOne,
+};
 
 use super::{MapAsyncHolder, MapAsyncStatus};
 use crate::kernel::{
   async_map::{call_user, poll_user, FailureLog, StageFuture},
   async_time::protocol_failure,
   attributes::SupervisionStrategyAttribute,
-  buffer::{release, release_each},
+  buffer::release,
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -113,23 +116,17 @@ enum WakeAction<Out> {
 /// Every slot is in `free_slots`, in `order`, or leased to the element that `start` is polling for
 /// the first time. `order` is as long as `budget` says.
 struct OrderedBuffer<Out> {
-  slots: Vec<MapAsyncHolder<Out>>,
+  slots: DropOneByOne<Vec<MapAsyncHolder<Out>>>,
   order: VecDeque<usize>,
   free_slots: Vec<usize>,
   budget: InFlightBudget,
-}
-
-impl<Out> Drop for OrderedBuffer<Out> {
-  fn drop(&mut self) {
-    release_each(self.slots.drain(..));
-  }
 }
 
 impl<Out> OrderedBuffer<Out> {
   fn new(parallelism: MapAsyncParallelism) -> Self {
     let cap = usize::try_from(parallelism.get()).map_or(INITIAL_POOL_CAP, |wanted| wanted.min(INITIAL_POOL_CAP));
     Self {
-      slots: Vec::with_capacity(cap),
+      slots: DropOneByOne(Vec::with_capacity(cap)),
       order: VecDeque::with_capacity(cap),
       free_slots: Vec::with_capacity(cap),
       budget: InFlightBudget::new(parallelism),

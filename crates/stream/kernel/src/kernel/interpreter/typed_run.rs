@@ -19,12 +19,14 @@
 use alloc::{boxed::Box, collections::VecDeque};
 use core::any::Any;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use super::{
   element_cell::ElementCell, element_payload::ElementPayload, element_run::ElementRun, typed_cell::TypedCell,
 };
 
 /// A queue of elements of type `T`.
-pub(super) struct TypedRun<T>(VecDeque<T>);
+pub(super) struct TypedRun<T>(DropOneByOne<VecDeque<T>>);
 
 impl<T: Send + 'static> TypedRun<T> {
   /// Returns the queue to which `run` appends a `T`. An empty `run` of another type makes way for a
@@ -35,9 +37,9 @@ impl<T: Send + 'static> TypedRun<T> {
       if run.as_ref().is_some_and(|run| run.len() > 0) {
         return None;
       }
-      *run = Some(Box::new(Self(VecDeque::with_capacity(capacity))));
+      *run = Some(Box::new(Self(DropOneByOne(VecDeque::with_capacity(capacity)))));
     }
-    run.as_mut()?.as_any_mut().downcast_mut::<Self>().map(|run| &mut run.0)
+    run.as_mut()?.as_any_mut().downcast_mut::<Self>().map(|run| &mut *run.0)
   }
 }
 

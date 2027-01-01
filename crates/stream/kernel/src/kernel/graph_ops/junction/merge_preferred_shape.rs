@@ -18,18 +18,20 @@
 
 use alloc::vec::Vec;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use crate::kernel::shape::{Inlet, Outlet};
 
 /// One preferred inlet, one or more secondary inlets and one outlet of the same element type.
 pub struct MergePreferredShape<T> {
-  secondary: Vec<Inlet<T>>,
+  secondary: DropOneByOne<Vec<Inlet<T>>>,
   preferred: Inlet<T>,
   outlet: Outlet<T>,
 }
 
 impl<T> MergePreferredShape<T> {
   pub(super) const fn new(secondary: Vec<Inlet<T>>, preferred: Inlet<T>, outlet: Outlet<T>) -> Self {
-    Self { secondary, preferred, outlet }
+    Self { secondary: DropOneByOne(secondary), preferred, outlet }
   }
 
   /// Returns the preferred inlet.
@@ -51,7 +53,7 @@ impl<T> MergePreferredShape<T> {
   /// Returns the number of secondary inlets.
   #[must_use]
   pub const fn secondary_ports(&self) -> usize {
-    self.secondary.len()
+    self.secondary.0.len()
   }
 
   /// Returns the outlet.

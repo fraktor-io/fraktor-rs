@@ -18,6 +18,7 @@
 
 use alloc::collections::{BTreeMap, VecDeque};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_domain::async_slots::AsyncCallbackPhase;
 
 use super::FeedbackPromise;
@@ -34,7 +35,7 @@ pub(crate) type MakeInput = fn(usize, InputAction) -> AsyncInput;
 pub(crate) struct CallbackState<T> {
   pub(crate) phase: AsyncCallbackPhase,
   pub(crate) binding: Option<AsyncBinding>,
-  pub(crate) before_start: VecDeque<(T, TrackedFeedback, MakeInput)>,
+  pub(crate) before_start: DropOneByOne<VecDeque<(T, TrackedFeedback, MakeInput)>>,
   pub(crate) in_progress: BTreeMap<u64, FeedbackPromise>,
   next_feedback: u64,
 }
@@ -44,7 +45,7 @@ impl<T> CallbackState<T> {
     Self {
       phase: AsyncCallbackPhase::PreStart,
       binding: None,
-      before_start: VecDeque::new(),
+      before_start: DropOneByOne(VecDeque::new()),
       in_progress: BTreeMap::new(),
       next_feedback: 0,
     }

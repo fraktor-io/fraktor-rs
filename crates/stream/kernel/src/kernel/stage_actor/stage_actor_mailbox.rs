@@ -19,7 +19,7 @@
 use alloc::collections::VecDeque;
 use core::mem;
 
-use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
+use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, drop_one_by_one::DropOneByOne, message::Message};
 use fraktor_stream_domain::actor_interop::{StageActorDispatch, TellOutcome};
 
 use super::StageActorMailboxState;
@@ -40,7 +40,10 @@ pub(crate) struct StageActorMailbox {
 impl StageActorMailbox {
   pub(crate) fn new(binding: AsyncBinding) -> Self {
     Self {
-      state: LockCell::new(StageActorMailboxState { dispatch: StageActorDispatch::Idle, queue: VecDeque::new() }),
+      state: LockCell::new(StageActorMailboxState {
+        dispatch: StageActorDispatch::Idle,
+        queue: DropOneByOne(VecDeque::new()),
+      }),
       binding,
     }
   }
@@ -94,7 +97,7 @@ impl StageActorMailbox {
   }
 
   /// Stops the dispatch and returns the messages to release after unregistering the actor.
-  pub(crate) fn close(&self) -> VecDeque<(ActorRef, Message)> {
+  pub(crate) fn close(&self) -> DropOneByOne<VecDeque<(ActorRef, Message)>> {
     self.state.with(|state| {
       state.dispatch = state.dispatch.after_drain(state.queue.is_empty(), true);
       mem::take(&mut state.queue)

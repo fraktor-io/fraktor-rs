@@ -45,7 +45,7 @@ use crate::kernel::{
 
 const OUT: OutletId = OutletId::new(0);
 
-type ZipperFn<T, O> = dyn Fn(Vec<T>) -> Result<O, StreamError> + Send + Sync;
+pub(super) type ZipperFn<T, O> = dyn Fn(Vec<T>) -> Result<O, StreamError> + Send + Sync;
 
 /// Emits what the zipper makes of one element of each input, in the order of the inputs, once every input
 /// has an element and downstream pulled; completes when any input completes with no element waiting on it
@@ -86,7 +86,12 @@ impl<T: Send + 'static, O: Send + 'static> ZipWithN<T, O> {
   }
 
   fn from_zipper(input_ports: usize, zipper: Box<ZipperFn<T, O>>) -> Result<Self, JunctionConfigError> {
-    Ok(Self { input_ports: JunctionConfigError::any_port_count(input_ports)?, zipper: Arc::from(zipper) })
+    Ok(Self::with_ports(JunctionConfigError::any_port_count(input_ports)?, zipper))
+  }
+
+  /// Creates a zip whose number of inputs is checked already.
+  pub(super) fn with_ports(input_ports: u32, zipper: Box<ZipperFn<T, O>>) -> Self {
+    Self { input_ports, zipper: Arc::from(zipper) }
   }
 }
 

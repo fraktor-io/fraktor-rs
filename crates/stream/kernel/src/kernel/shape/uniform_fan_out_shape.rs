@@ -18,19 +18,21 @@
 
 use alloc::vec::Vec;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use super::{Inlet, Outlet};
 
 /// One inlet of the element type `In` and `N` outlets of the element type `Out`.
 pub struct UniformFanOutShape<In, Out = In> {
   inlet: Inlet<In>,
-  outlets: Vec<Outlet<Out>>,
+  outlets: DropOneByOne<Vec<Outlet<Out>>>,
 }
 
 impl<In, Out> UniformFanOutShape<In, Out> {
   /// Creates the shape of `inlet` and `outlets`.
   #[must_use]
   pub const fn new(inlet: Inlet<In>, outlets: Vec<Outlet<Out>>) -> Self {
-    Self { inlet, outlets }
+    Self { inlet, outlets: DropOneByOne(outlets) }
   }
 
   /// Returns the inlet.

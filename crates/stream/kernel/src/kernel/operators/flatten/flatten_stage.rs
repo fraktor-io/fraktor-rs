@@ -20,10 +20,12 @@
 use alloc::{boxed::Box, collections::VecDeque, vec};
 use core::{marker::PhantomData, num::NonZeroUsize};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use super::{FlattenInput, FlattenSubSource};
 use crate::kernel::{
   attributes::Attributes,
-  buffer::{release, release_each},
+  buffer::release,
   error::StreamError,
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -78,25 +80,13 @@ impl<T> Drop for Slot<T> {
 }
 
 struct Queue<T> {
-  slots: VecDeque<Slot<T>>,
+  slots: DropOneByOne<VecDeque<Slot<T>>>,
   /// The sources of a merge that hold an element, in the order in which the elements arrived
   /// (`queue`, `StreamOfStreams.scala:67,216-224`).
   ready: VecDeque<u64>,
   next_id: u64,
   width: NonZeroUsize,
   ordered: bool,
-}
-
-impl<T> Queue<T> {
-  fn release_slots(&mut self) {
-    release_each(self.slots.drain(..));
-  }
-}
-
-impl<T> Drop for Queue<T> {
-  fn drop(&mut self) {
-    self.release_slots();
-  }
 }
 
 impl<T: Send + 'static> Queue<T> {
@@ -344,7 +334,7 @@ impl<T: Send + 'static, S: FlattenInput<T>> FlowStage for FlattenStage<T, S> {
     let label = if self.ordered { "flattenConcat" } else { "flattenMerge" };
     let queue = SharedCore::new(
       Queue::<T> {
-        slots: VecDeque::new(),
+        slots: DropOneByOne(VecDeque::new()),
         ready: VecDeque::new(),
         next_id: 0,
         width: self.width,
@@ -360,7 +350,7 @@ impl<T: Send + 'static, S: FlattenInput<T>> FlowStage for FlattenStage<T, S> {
     logic.set_out_handler(0, Box::new(Output(queue.clone())));
     logic.set_post_stop_fallible(move || {
       queue.run(|q| {
-        q.release_slots();
+        q.slots.clear();
         Ok(())
       })
     });

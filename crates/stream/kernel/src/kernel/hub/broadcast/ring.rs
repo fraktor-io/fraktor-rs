@@ -19,11 +19,12 @@
 use alloc::vec::Vec;
 use core::mem;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use portable_atomic::{AtomicU32, Ordering};
 
 use super::{consumer_event::ConsumerEvent, hub_event::HubEvent};
 use crate::kernel::{
-  buffer::{release, release_each},
+  buffer::release,
   hub::hub_shared::HubShared,
   sync::{Arc, LockCell},
 };
@@ -50,21 +51,15 @@ impl<T> Clone for RingSlot<T> {
 
 /// A power of two of slots and the offset behind the newest one.
 pub(super) struct Ring<T> {
-  slots: LockCell<Vec<Option<RingSlot<T>>>>,
+  slots: LockCell<DropOneByOne<Vec<Option<RingSlot<T>>>>>,
   tail: AtomicU32,
   mask: u32,
-}
-
-impl<T> Drop for Ring<T> {
-  fn drop(&mut self) {
-    release_each(self.slots.with(mem::take));
-  }
 }
 
 impl<T> Ring<T> {
   pub(super) fn new(buffer_size: u32) -> Self {
     let slots = (0..buffer_size).map(|_| None).collect();
-    Self { slots: LockCell::new(slots), tail: AtomicU32::new(FIRST_OFFSET), mask: buffer_size - 1 }
+    Self { slots: LockCell::new(DropOneByOne(slots)), tail: AtomicU32::new(FIRST_OFFSET), mask: buffer_size - 1 }
   }
 
   pub(super) fn tail(&self) -> u32 {

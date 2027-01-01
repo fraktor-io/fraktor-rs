@@ -18,6 +18,7 @@
 
 use alloc::collections::VecDeque;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_domain::lifecycle::{AddedFollowUps, FollowUpsTail};
 
 use super::emission::Emission;
@@ -26,7 +27,7 @@ use crate::kernel::error::StreamError;
 /// The emission that handles the next pull, and what `followUps` leads to from there.
 #[derive(Default)]
 pub(crate) struct EmitQueue {
-  emissions: VecDeque<Emission>,
+  emissions: DropOneByOne<VecDeque<Emission>>,
   tail: FollowUpsTail,
   completions: usize,
 }

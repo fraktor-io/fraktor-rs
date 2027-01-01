@@ -18,15 +18,20 @@
 
 use alloc::vec::Vec;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_domain::traversal::{MatOpKind, MatStackDelta};
 
 use super::MatValue;
 use crate::kernel::error::StreamError;
 
+#[cfg(test)]
+#[path = "mat_value_stack_test.rs"]
+mod tests;
+
 /// Materialized values of the modules visited so far, with the proven depth of the stack.
 #[derive(Default)]
 pub(crate) struct MatValueStack {
-  values: Vec<MatValue>,
+  values: DropOneByOne<Vec<MatValue>>,
   depth: u32,
 }
 

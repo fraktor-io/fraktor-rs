@@ -19,6 +19,8 @@
 use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 use core::marker::PhantomData;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use super::{
   pull_future::PullPromise,
   sink_queue_with_cancel::{InboxPull, SinkQueueInput},
@@ -66,7 +68,7 @@ impl<T> QueueSinkStage<T> {
 
 struct QueueSinkState<T> {
   buffer: ElementBuffer<Result<Option<T>, StreamError>>,
-  current_requests: VecDeque<PullPromise<T>>,
+  current_requests: DropOneByOne<VecDeque<PullPromise<T>>>,
   max_buffer: usize,
   max_concurrent_pulls: usize,
 }
@@ -174,7 +176,7 @@ impl<T: Send + 'static> SinkStage for QueueSinkStage<T> {
     let state = SharedCore::new(
       QueueSinkState::<T> {
         buffer: ElementBuffer::new(),
-        current_requests: VecDeque::new(),
+        current_requests: DropOneByOne(VecDeque::new()),
         max_buffer: usize::try_from(max_buffer).unwrap_or(usize::MAX),
         max_concurrent_pulls: self.max_concurrent_pulls,
       },

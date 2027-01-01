@@ -23,7 +23,10 @@ use core::{
   task::{Poll, Waker},
 };
 
-use fraktor_actor_kernel::kernel::actor::logging::{LogLevel, LogPublisher};
+use fraktor_actor_kernel::kernel::{
+  actor::logging::{LogLevel, LogPublisher},
+  drop_one_by_one::DropOneByOne,
+};
 use fraktor_stream_domain::{
   async_slots::{InFlightBudget, MapAsyncParallelism},
   supervision::SupervisionDirective,
@@ -125,7 +128,7 @@ struct Slot<I, K, O> {
 }
 
 struct Buffer<I, K, O> {
-  slots: VecDeque<Slot<I, K, O>>,
+  slots: DropOneByOne<VecDeque<Slot<I, K, O>>>,
   completed: VecDeque<u64>,
   budget: InFlightBudget,
   next_id: u64,
@@ -345,7 +348,7 @@ impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> FlowS
     let decider = cx.inherited().supervision_decider();
     let failure_log = self.failure_log.resolve(cx);
     let shared = Arc::new(LockCell::new(Some(Buffer {
-      slots: VecDeque::new(),
+      slots: DropOneByOne(VecDeque::new()),
       completed: VecDeque::new(),
       budget: InFlightBudget::new(self.parallelism),
       next_id: 0,
