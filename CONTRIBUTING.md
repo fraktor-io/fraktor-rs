@@ -60,11 +60,11 @@ The [clean-room policy](docs/guides/porting-and-design.md#9-clean-room-policy-no
 Install Rust with [rustup](https://rustup.rs/). `rust-toolchain.toml` pins the toolchain, and `rustup` installs that version on first use. The check scripts also need `jq`, Node.js 22 or later, [`uv`](https://docs.astral.sh/uv/), and [`cargo-make`](https://github.com/sagiegurari/cargo-make).
 
 ```sh
-rustup target add thumbv7em-none-eabihf
+rustup target add thumbv7em-none-eabihf wasm32-unknown-unknown
 npm ci
 ```
 
-`npm ci` installs the pinned version of Quint among other tools.
+`check_pr.sh` stops if it needs one of these Rust targets and it is not installed. A change that affects `fraktor-edge` also needs `thumbv6m-none-eabi` and `thumbv8m.main-none-eabihf`. `npm ci` installs the pinned version of Quint among other tools.
 
 ## Check your change
 
