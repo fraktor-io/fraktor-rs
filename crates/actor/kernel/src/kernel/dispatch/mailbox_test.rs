@@ -1384,7 +1384,7 @@ fn non_closing_queue_panic_after_close_drains_late_envelope_in_offer() {
     let env = held_mailbox
       .addressed(Envelope::without_recipient(Message::new(42_u32), held_recipient.no_sender()), &held_recipient);
     catch_unwind(AssertUnwindSafe(|| {
-      drop(held_mailbox.offer(env));
+      drop(held_mailbox.offer(env, |_| false));
     }))
   });
 

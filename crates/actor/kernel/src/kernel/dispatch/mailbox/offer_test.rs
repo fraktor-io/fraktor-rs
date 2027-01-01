@@ -106,12 +106,15 @@ fn the_push_that_finds_the_actor_idle_makes_the_run_for_those_that_follow() {
   assert_eq!(push(&mailbox, 4), Ok(true), "the actor is idle again");
 }
 
+/// A push takes no lock, so only a send can leave its run to a start that may begin to hand on
+/// meanwhile (`RepointableActorRef.scala:267-281`, #3969).
 #[test]
-fn a_push_before_the_start_leaves_the_run_to_the_start() {
+fn a_push_before_the_start_comes_back_and_the_send_leaves_the_run_to_the_start() {
   let (mailbox, _) = plain();
   let mailbox = Arc::new(mailbox.with_deferred_start(true));
 
-  assert_eq!(push(&mailbox, 1), Ok(false), "the actor has not started");
+  assert_eq!(push(&mailbox, 1), Err(1), "the actor has not started");
+  assert!(matches!(Mailbox::send(&mailbox, envelope(1)), Ok(None)), "the mailbox is open");
   assert!(Mailbox::try_schedule_after_fence(&mailbox).is_none(), "nobody can make the run before the start");
   assert_eq!(mailbox.close().messages.iter().map(number).collect::<Vec<_>>(), [1], "the message waits on the queue");
 }

@@ -45,7 +45,10 @@ use core::{hint, time::Duration};
 use portable_atomic::{fence, AtomicBool, AtomicUsize, Ordering};
 
 use crate::kernel::{
-  actor::actor_ref::{ActorRef, CreatorKey},
+  actor::{
+    actor_ref::{ActorRef, CreatorKey},
+    actor_system::configuration::UnstartedPushTimeout,
+  },
   dispatch::{
     balancing_dispatcher::BalancingTeam,
     calling_thread::ManualExecutor,
@@ -194,8 +197,9 @@ pub(crate) struct Mailbox<C> {
   failure_catcher: Option<Arc<dyn FailureCatcher>>,
   pub(crate) verifies_sends: bool,
   unstarted: Option<Arc<UnstartedQueue>>,
-  /// The lock of a start that hands on without an `unstarted` queue. The start makes it when
-  /// it has something to hand on, so no other actor pays for it.
+  /// The lock of a start without an `unstarted` queue. The start makes it when it has
+  /// something to hand on, or a sender that comes before the end of it, so no other actor
+  /// pays for it.
   start_lock: SetOnce<ReentrantCell<()>>,
   /// How long a sender waits for `start_lock`.
   start_wait: Duration,
@@ -297,7 +301,7 @@ impl<C: MailboxCell> Mailbox<C> {
       verifies_sends: false,
       unstarted: None,
       start_lock: SetOnce::new(),
-      start_wait: Duration::ZERO,
+      start_wait: UnstartedPushTimeout::defaults().duration(),
       custom: None,
       creator: CreatorKey::new(),
       node: SetOnce::new(),
@@ -392,8 +396,9 @@ impl<C: MailboxCell> Mailbox<C> {
       }
       return Ok(Self::dispatch_calling_thread(mailbox, false));
     }
-    mailbox.enqueue(envelope)?;
-    Ok(Self::reserve_for_message(mailbox).and_then(MailboxRun::hand_over))
+    let is_left = mailbox.put(envelope, Self::leaves_run_to_start)?;
+    let run = if is_left { mailbox.reserve_teammate() } else { Self::reserve_for_message(mailbox) };
+    Ok(run.and_then(MailboxRun::hand_over))
   }
 
   /// Queues a normal router message during startup, or returns it for direct
@@ -405,12 +410,22 @@ impl<C: MailboxCell> Mailbox<C> {
     buffering: &AtomicBool,
     envelope: Envelope,
   ) -> Result<(Option<Envelope>, Option<SecondRefusal>), Refused> {
-    if !buffering.load(Ordering::Acquire)
-      || mailbox.empty_routing_queue_at(buffering).is_some_and(|enqueues| mailbox.open_routing_at(buffering, enqueues))
-    {
-      return if mailbox.is_closed() { Err(Refused::One(envelope)) } else { Ok((Some(envelope), None)) };
+    let routes_directly = |envelope| {
+      let is_open = !buffering.load(Ordering::Acquire)
+        || mailbox
+          .empty_routing_queue_at(buffering)
+          .is_some_and(|enqueues| mailbox.open_routing_at(buffering, enqueues));
+      if is_open {
+        Ok(envelope)
+      } else {
+        Err(envelope)
+      }
+    };
+    match mailbox.at_start(envelope, routes_directly) {
+      | Ok(Ok(envelope)) if !mailbox.is_closed() => Ok((Some(envelope), None)),
+      | Ok(Ok(envelope)) | Err(envelope) => Err(Refused::One(envelope)),
+      | Ok(Err(envelope)) => Self::send_after_routing_check(mailbox, buffering, envelope),
     }
-    Self::send_after_routing_check(mailbox, buffering, envelope)
   }
 
   fn send_after_routing_check(
@@ -418,24 +433,27 @@ impl<C: MailboxCell> Mailbox<C> {
     buffering: &AtomicBool,
     mut envelope: Envelope,
   ) -> Result<(Option<Envelope>, Option<SecondRefusal>), Refused> {
-    if !mailbox.waits_out_hand_on() {
-      return Err(Refused::One(envelope));
-    }
-    let to_route = loop {
+    let (to_route, is_left) = loop {
       let pointed_before = mailbox.is_pointed();
       let classified = mailbox.queue.classify(envelope);
-      match mailbox.routing.try_while_buffering(classified, |classified| {
-        mailbox.offer_while_buffering(buffering, classified, pointed_before)
-      }) {
+      let step = mailbox.at_start(classified, |classified| {
+        let offered = mailbox.routing.try_while_buffering(classified, |classified| {
+          mailbox.offer_while_buffering(buffering, classified, pointed_before)
+        });
+        let is_left = matches!(offered, Ok(Ok(Ok(None)))) && mailbox.leaves_run_to_start();
+        (offered, is_left)
+      });
+      let (offered, is_left) = step.map_err(|waited| Refused::One(waited.into_envelope()))?;
+      match offered {
         | Err(classified) if mailbox.is_closed() => return Err(Refused::One(classified.into_envelope())),
-        | Err(classified) => break Some(classified.into_envelope()),
+        | Err(classified) => break (Some(classified.into_envelope()), false),
         | Ok(result) => match result? {
-          | Ok(to_route) => break to_route,
+          | Ok(to_route) => break (to_route, is_left),
           | Err(again) => envelope = again,
         },
       }
     };
-    let refusal = if to_route.is_some() || mailbox.leaves_send_to_start() { None } else { Self::schedule(mailbox) };
+    let refusal = if to_route.is_some() || is_left { None } else { Self::schedule(mailbox) };
     Ok((to_route, refusal))
   }
 
@@ -472,12 +490,30 @@ impl<C: MailboxCell> Mailbox<C> {
     mailbox: &Arc<Self>,
     message: SystemMessage,
   ) -> Result<Option<SecondRefusal>, SystemMessage> {
-    mailbox.waits_out_hand_on_for_system();
-    mailbox.system_enqueue(message)?;
+    let is_left = mailbox.system_put(message)?;
+    Ok(if is_left { None } else { Self::dispatch_system(mailbox) })
+  }
+
+  /// Asks for the run of a system message that [`system_put`](Self::system_put) has not left
+  /// to the start of the actor.
+  pub(crate) fn dispatch_system(mailbox: &Arc<Self>) -> Option<SecondRefusal> {
     if mailbox.runs_on_calling_thread() {
-      return Ok(Self::dispatch_calling_thread(mailbox, true));
+      return Self::dispatch_calling_thread(mailbox, true);
     }
-    Ok(Self::schedule_for_system(mailbox))
+    Self::schedule_once(mailbox)
+  }
+
+  /// Puts a system message on its list and returns whether its run is left to the start of
+  /// the actor, as one step of it. It waits as long as it takes while the start hands on
+  /// (`RepointableActorRef.scala:292-304`).
+  ///
+  /// # Errors
+  ///
+  /// Hands the message back when [`system_enqueue`](Self::system_enqueue) does.
+  pub(crate) fn system_put(&self, message: SystemMessage) -> Result<bool, SystemMessage> {
+    let _entered = if self.started.is_over() { None } else { self.enter_start_lock() };
+    self.system_enqueue(message)?;
+    Ok(self.leaves_run_to_start())
   }
 
   /// Dispatches a calling-thread mailbox on the sending thread, waiting for
@@ -769,23 +805,40 @@ impl<C: MailboxCell> Mailbox<C> {
   /// first run can still be under way then, and looks at the system messages once more before it
   /// hands the member a message of its own.
   pub(crate) fn start(mailbox: &Arc<Self>, replace: impl FnOnce(), hand_on: impl Fn(&Arc<Self>)) -> bool {
-    if mailbox.is_started() {
-      return true;
+    Self::start_and_then(mailbox, replace, hand_on, None::<fn()>)
+  }
+
+  /// Does what [`start`](Self::start) does for the head of a pool. `rest` hands on what the
+  /// pool itself has held, once the actor has started, and is a part of the start: a pool has
+  /// one `UnstartedCell` for both (`RepointableActorRef.scala:112-133`, #3969). It does not run
+  /// when the executor has refused the first run.
+  pub(crate) fn start_and_then(
+    mailbox: &Arc<Self>,
+    replace: impl FnOnce(),
+    hand_on: impl Fn(&Arc<Self>),
+    rest: Option<impl FnOnce()>,
+  ) -> bool {
+    let is_attached = if mailbox.is_started() {
+      true
+    } else {
+      mailbox.observer.notify_registered();
+      if mailbox.runs_on_calling_thread() {
+        Self::start_on_calling_thread(mailbox)
+      } else if !mailbox.put_create() {
+        replace();
+        true
+      } else if Self::attach(mailbox).is_some() {
+        false
+      } else {
+        replace();
+        Self::hand_on_sends(mailbox, hand_on, rest);
+        return true;
+      }
+    };
+    if let Some(rest) = rest.filter(|_| is_attached) {
+      rest();
     }
-    mailbox.observer.notify_registered();
-    if mailbox.runs_on_calling_thread() {
-      return Self::start_on_calling_thread(mailbox);
-    }
-    if !mailbox.put_create() {
-      replace();
-      return true;
-    }
-    if Self::attach(mailbox).is_some() {
-      return false;
-    }
-    replace();
-    Self::hand_on_sends(mailbox, hand_on);
-    true
+    is_attached
   }
 
   // Pekko makes the actor's cell, and with it `Create`, only now too, and then

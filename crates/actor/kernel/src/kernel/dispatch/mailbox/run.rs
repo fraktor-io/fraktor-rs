@@ -259,11 +259,6 @@ impl StartMark {
     self.0.load(Ordering::Acquire) >= Self::HANDING_ON
   }
 
-  /// Returns whether the start hands on now.
-  pub(super) fn is_handing_on(&self) -> bool {
-    self.0.load(Ordering::Acquire) == Self::HANDING_ON
-  }
-
   /// Returns whether the start is over, so that a send has nothing to wait for.
   pub(super) fn is_over(&self) -> bool {
     self.0.load(Ordering::Acquire) == Self::STARTED
@@ -336,8 +331,10 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Ends the start of an actor whose dispatcher has taken its first run: calls `hand_on`
   /// for each send that was left to the start, while other contexts that send wait
   /// (`UnstartedCell.replaceWith`, `RepointableActorRef.scala:224-250`).
-  pub(super) fn hand_on_sends(mailbox: &Arc<Self>, hand_on: impl Fn(&Arc<Self>)) {
-    if mailbox.started.publish_if_nothing_waits() {
+  ///
+  /// `rest` is what the start of a pool hands on besides, and is a part of it.
+  pub(super) fn hand_on_sends(mailbox: &Arc<Self>, hand_on: impl Fn(&Arc<Self>), rest: Option<impl FnOnce()>) {
+    if rest.is_none() && mailbox.started.publish_if_nothing_waits() {
       return;
     }
     let _senders_wait = mailbox.enter_start_lock();
@@ -345,72 +342,57 @@ impl<C: MailboxCell> Mailbox<C> {
     for _ in 0..mailbox.started.begin_handing_on() {
       hand_on(mailbox);
     }
-  }
-
-  /// Waits while another context hands on what was left to the start of this actor, as a
-  /// send waits for the lock of the `UnstartedCell` (`RepointableActorRef.scala:267-290`).
-  /// Returns `false` when `pekko.actor.unstarted-push-timeout` runs out first.
-  pub(crate) fn waits_out_hand_on(&self) -> bool {
-    self.started.is_over() || self.waits_out_start_lock()
-  }
-
-  /// Does the same for a system message, which must not be lost and so waits as long as it
-  /// takes (`RepointableActorRef.scala:292-304`).
-  pub(crate) fn waits_out_hand_on_for_system(&self) {
-    if !self.started.is_over() {
-      self.waits_out_start_lock_for_system();
+    if let Some(rest) = rest {
+      rest();
     }
   }
 
-  /// Leaves the run for a message just put on the queue to the start of the actor, if that is
-  /// still to come, and returns whether it did. If not, it waits while another context hands on.
+  /// Does one `step` of a send while the start of this actor can neither begin nor go on
+  /// handing on. The look at the start, the queue and the run that is left to the start are
+  /// one step so, as under the lock of the `UnstartedCell` (`RepointableActorRef.scala:267-281`,
+  /// #3969). Once the start is over, no send takes the lock.
   ///
-  /// The lock of the `UnstartedCell` covers the look at the start and the queue as one step
-  /// (`RepointableActorRef.scala:267-281`). Here the start can begin to hand on between the
-  /// two, and the sender would then run what has waited on its own context.
-  pub(super) fn leaves_send_to_start(&self) -> bool {
+  /// # Errors
+  ///
+  /// Hands `item` back, and does nothing with it, when another context holds the lock for
+  /// longer than `pekko.actor.unstarted-push-timeout` (`:282-289`).
+  pub(super) fn at_start<T, R>(&self, item: T, step: impl FnOnce(T) -> R) -> Result<R, T> {
     if self.started.is_over() {
-      return false;
+      return Ok(step(item));
     }
-    let is_left = self.leaves_run_to_start();
-    if !is_left {
-      // The message is on the queue already. After the limit its sender asks for the run anyway.
-      self.waits_out_start_lock();
-    }
-    is_left
+    self.within_start_lock(item, step)
   }
 
-  /// Waits while another context holds the lock of the start, also when the start of this
-  /// actor is over, as it is for the head of a pool while the pool hands on what it held.
-  /// Returns `false` when `pekko.actor.unstarted-push-timeout` runs out first.
-  pub(crate) fn waits_out_start_lock(&self) -> bool {
-    self.start_lock().is_none_or(|(lock, limit)| lock.enter_within(limit).is_some())
+  /// Does the same also when the start of this actor is over.
+  #[cold]
+  pub(crate) fn within_start_lock<T, R>(&self, item: T, step: impl FnOnce(T) -> R) -> Result<R, T> {
+    let Some((lock, limit)) = self.start_lock() else {
+      return Ok(step(item));
+    };
+    let Some(_entered) = lock.enter_within(limit) else {
+      return Err(item);
+    };
+    Ok(step(item))
   }
 
-  /// Does the same for a system message, without a limit.
-  pub(crate) fn waits_out_start_lock_for_system(&self) {
-    drop(self.start_lock().map(|(lock, _)| lock.enter()));
-  }
-
-  /// Takes the lock of the start, which other contexts that send to this actor wait for.
+  /// Takes the lock of the start, however long that takes, for the start itself and for a
+  /// system message, which must not be lost (`RepointableActorRef.scala:224-250`, `:292-304`).
   /// Returns `None` on a host that cannot block, where nobody waits.
-  ///
-  /// Whoever sends before the lock is there leaves its message to the start, as a sender
-  /// does that comes before `replaceWith`.
   pub(crate) fn enter_start_lock(&self) -> Option<Entered<'_, ()>> {
-    if self.unstarted.is_none() && self.start_lock.get().is_none() && host_can_block() {
-      let lock = ReentrantCell::by_name(SpinLockFactory.new_lock(), "Mailbox::start_lock", ());
-      drop(self.start_lock.set(Box::new(lock)));
-    }
     self.start_lock().map(|(lock, _)| lock.enter())
   }
 
-  /// Returns the lock of a start that hands on, and how long a sender waits for it.
+  /// Returns the lock of the start, and how long a sender waits for it. Whoever needs it first
+  /// makes it, unless it came with the `unstarted` queue.
   fn start_lock(&self) -> Option<(&ReentrantCell<()>, Duration)> {
-    match &self.unstarted {
-      | Some(unstarted) => unstarted.start_lock(),
-      | None => self.start_lock.get().map(|lock| (lock, self.start_wait)),
+    if let Some(unstarted) = &self.unstarted {
+      return unstarted.start_lock();
     }
+    if self.start_lock.get().is_none() && host_can_block() {
+      let lock = ReentrantCell::by_name(SpinLockFactory.new_lock(), "Mailbox::start_lock", ());
+      drop(self.start_lock.set(Box::new(lock)));
+    }
+    self.start_lock.get().map(|lock| (lock, self.start_wait))
   }
 
   /// Reserves the mailbox and, when this call wins, hands the run to the
@@ -451,18 +433,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// of an idle one of its balancing team when this one cannot be reserved
   /// (`BalancingDispatcher.dispatch`, `BalancingDispatcher.scala:106-109`).
   pub(crate) fn reserve_for_message(mailbox: &Arc<Self>) -> Option<MailboxRun<C>> {
-    let run = if mailbox.leaves_send_to_start() { None } else { Self::try_schedule(mailbox) };
-    run.or_else(|| mailbox.reserve_teammate())
-  }
-
-  /// Asks for the run of a system message just put on its list, once another context has
-  /// handed on what was left to the start of this actor.
-  pub(crate) fn schedule_for_system(mailbox: &Arc<Self>) -> Option<SecondRefusal> {
-    if mailbox.leaves_run_to_start() {
-      return None;
-    }
-    mailbox.waits_out_hand_on_for_system();
-    Self::schedule(mailbox)
+    Self::try_schedule(mailbox).or_else(|| mailbox.reserve_teammate())
   }
 
   /// Asks for the run of a message that has waited for the start, as a send does.

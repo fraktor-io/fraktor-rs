@@ -67,6 +67,8 @@ pub mod set_once;
 #[cfg(loom)]
 pub mod shutdown_wake;
 #[cfg(loom)]
+pub mod start_hand_on;
+#[cfg(loom)]
 pub mod system_list;
 #[cfg(loom)]
 pub mod team_wake_up;

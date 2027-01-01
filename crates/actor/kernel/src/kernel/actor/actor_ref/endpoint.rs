@@ -19,7 +19,7 @@
 use crate::kernel::actor::actor_ref::{ActorRef, RemoteRefEndpoint, WeakActorRef};
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::WaitDrivers;
-use crate::kernel::dispatch::{mailbox::Mailbox, SystemMessage};
+use crate::kernel::dispatch::{mailbox::Mailbox, pool::SecondRefusal, SystemMessage};
 use crate::kernel::executor::function_ref::FunctionRefState;
 use crate::kernel::executor::ActorCell;
 use crate::kernel::executor::BoundaryGate;
@@ -100,11 +100,20 @@ impl Endpoint {
     }
   }
 
-  /// Waits with a system message while another context hands on what a router has held
-  /// during its start.
-  pub(crate) fn waits_out_start_for_system(&self) {
-    if let Self::Routed(routed) = self {
-      routed.waits_out_start_for_system();
+  /// Sends a system message to `mailbox`, which is the one of this endpoint
+  /// ([`Mailbox::system_send`]).
+  ///
+  /// # Errors
+  ///
+  /// Hands the message back when the mailbox is closed.
+  pub(crate) fn system_send(
+    &self,
+    mailbox: &Arc<Mailbox<ActorCell>>,
+    message: SystemMessage,
+  ) -> Result<Option<SecondRefusal>, SystemMessage> {
+    match self {
+      | Self::Routed(routed) => routed.system_send(mailbox, message),
+      | _ => Mailbox::system_send(mailbox, message),
     }
   }
 

@@ -705,14 +705,15 @@ impl ActorRef {
   /// does not take it back.
   fn send_system_to(&self, mailbox: &Arc<Mailbox<ActorCell>>, message: SystemMessage) -> bool {
     let mut queued = false;
-    self.endpoint().waits_out_start_for_system();
-    mailbox.waits_out_hand_on_for_system();
-    self.catch_send(mailbox, || match mailbox.system_enqueue(message) {
-      | Ok(()) => {
-        queued = true;
-        self.report_refusal(Mailbox::schedule_for_system(mailbox), mailbox);
-      },
-      | Err(refused) => mailbox.route_refused_system(refused, self.clone()),
+    self.catch_send(mailbox, || {
+      queued = true;
+      match self.endpoint().system_send(mailbox, message) {
+        | Ok(refusal) => self.report_refusal(refusal, mailbox),
+        | Err(refused) => {
+          queued = false;
+          mailbox.route_refused_system(refused, self.clone());
+        },
+      }
     });
     queued
   }

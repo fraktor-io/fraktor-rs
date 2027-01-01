@@ -35,7 +35,7 @@ use crate::kernel::{
     actor_ref::ActorRef,
     actor_system::RejectedExecutionError,
     error::ConfigurationError,
-    supervision::{ActorError, ErrorCause, FailureKind},
+    supervision::{ErrorCause, FailureKind},
   },
   dispatch::{mailbox::Mailbox, Failure},
   execution_host::catch_unwind,
@@ -169,25 +169,23 @@ impl SharedTables {
     // `cell.start()` is outside the `try` of `point`. When it throws, the child stays
     // unstarted and nobody starts it again (`RepointableActorRef.scala:112-135`, #3039).
     let pending_pool = pool.map(|plan| self.start_planned_pool(child, *plan)).transpose()?;
-    let start = || Mailbox::start(mailbox, replace, hand_on);
-    let attached = catch_unwind(|| child.open_routing_if_empty_after(start));
+    let Some(endpoint) = pending_pool else {
+      let attached = child.open_routing_if_empty_after(|| Mailbox::start(mailbox, replace, hand_on));
+      return if attached { Ok(()) } else { Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected())) };
+    };
+    // Only route held messages after the head is scheduled. When the routing
+    // throws, the head and its routees go on and the parent fails with what was
+    // thrown (`RepointableActorRef.scala:129-131, 224-250`, #2652).
+    let enqueues = endpoint.prepare_routing_open();
+    let mut routed = Ok(());
+    let rest = || routed = endpoint.finish_start(enqueues);
+    let attached = catch_unwind(|| Mailbox::start_and_then(mailbox, replace, hand_on, Some(rest)));
     if !matches!(attached, Ok(true)) {
-      if let Some(endpoint) = &pending_pool {
-        endpoint.return_held_to_head();
-      }
+      endpoint.return_held_to_head();
     }
     if !attached.map_err(StartFailure::Thrown)? {
       return Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected()));
     }
-    // Only route held messages after the head is scheduled. When the routing
-    // throws, the head and its routees go on and the parent fails with what was
-    // thrown (`RepointableActorRef.scala:129-131, 224-250`, #2652).
-    if let Some(endpoint) = pending_pool {
-      if let Err(payload) = ActorError::catch(|| endpoint.started()) {
-        endpoint.abandon_holding();
-        return Err(StartFailure::Thrown(payload));
-      }
-    }
-    Ok(())
+    routed.map_err(StartFailure::Thrown)
   }
 }

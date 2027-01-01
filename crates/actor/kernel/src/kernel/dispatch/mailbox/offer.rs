@@ -120,14 +120,14 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Puts `envelope` on the queue if nothing of the user's runs on the way: the
   /// queue is [plain](Self::with_plain_queue), no interceptor looks on, and
-  /// neither the start of an attached actor nor the head of a router keeps
+  /// neither the start of the actor nor the head of a router keeps
   /// messages back. Such a push cannot throw, so the sender makes it without the
   /// failure catcher that stands for the `catch` around every send of Pekko
   /// (`actor/dungeon/Dispatch.scala:172-179`).
   ///
   /// Returns whether the mailbox may need a run, which
   /// [`dispatch_pushed`](Self::dispatch_pushed) makes. If not, the run that has
-  /// the scheduled bit already finds the envelope, or the start of the actor.
+  /// the scheduled bit already finds the envelope.
   ///
   /// # Errors
   ///
@@ -137,7 +137,7 @@ impl<C: MailboxCell> Mailbox<C> {
     let is_plain = self.queue.is_plain()
       && !self.observer.is_bound()
       && self.routing.is_open()
-      && !self.started.is_handing_on()
+      && self.started.is_over()
       && self.unstarted.as_ref().is_none_or(|unstarted| unstarted.is_settled());
     if !is_plain {
       return Err(envelope);
@@ -145,7 +145,7 @@ impl<C: MailboxCell> Mailbox<C> {
     self.queue.enqueue(envelope)?;
     // The fence of `try_schedule`, between the push and what this reads.
     fence(Ordering::SeqCst);
-    Ok(!self.leaves_send_to_start() && !self.status.is_scheduled())
+    Ok(!self.status.is_scheduled())
   }
 
   /// Hands a run to the dispatcher when this call wins the scheduled bit, after
@@ -169,14 +169,21 @@ impl<C: MailboxCell> Mailbox<C> {
   /// still full once its push time-out has run out. The caller sends every
   /// returned envelope to dead letters.
   pub(crate) fn enqueue(&self, envelope: Envelope) -> Result<(), Refused> {
-    if !self.waits_out_hand_on() {
-      return Err(Refused::One(envelope));
-    }
+    self.put(envelope, |_| false).map(drop)
+  }
+
+  /// Does what [`enqueue`](Self::enqueue) does, and asks `leave` whether the run of the message
+  /// is left to the start of the actor, which it then returns ([`offer`](Self::offer)).
+  ///
+  /// A sender waits for room between two offers, so a full queue does not keep the start from
+  /// going on.
+  pub(super) fn put(&self, envelope: Envelope, leave: impl Fn(&Self) -> bool) -> Result<bool, Refused> {
     let mut spent = Duration::ZERO;
     let mut envelope = envelope;
     loop {
-      match self.offer(envelope) {
-        | Offer::Accepted => return Ok(()),
+      let (offer, is_left) = self.offer(envelope, &leave);
+      match offer {
+        | Offer::Accepted => return Ok(is_left),
         | Offer::Closed(refused) => return Err(Refused::One(refused)),
         | Offer::LateDrained(late) => return Err(Refused::Late(late)),
         | Offer::Repointed(again) => envelope = again,
@@ -228,16 +235,24 @@ impl<C: MailboxCell> Mailbox<C> {
     }
   }
 
-  /// Offers a normal message once without holding any mailbox lock: a closed
-  /// mailbox turns it away, and an open one hands it directly to the queue.
-  pub(super) fn offer(&self, envelope: Envelope) -> Offer {
+  /// Offers a normal message once: a closed mailbox turns it away, and an open one hands it
+  /// directly to the queue. Once the queue has it, `leave` says whether the run of it is left
+  /// to the start of the actor. Both are one step of the start, and no other mailbox lock is
+  /// held. A sender that waits too long for the start gets the message back as from a closed
+  /// mailbox, whose queue has not seen it.
+  pub(super) fn offer(&self, envelope: Envelope, leave: impl Fn(&Self) -> bool) -> (Offer, bool) {
     // Read before the queue classifies the envelope, so that the queue that
     // classified it is the one that takes it.
     let pointed_before = self.is_pointed();
     // The queue may run a function the user gave it; it runs here, outside
     // every lock (invariant I16).
-    let envelope = self.queue.classify(envelope);
-    self.offer_classified(envelope, pointed_before)
+    let classified = self.queue.classify(envelope);
+    let step = self.at_start(classified, |classified| {
+      let offer = self.offer_classified(classified, pointed_before);
+      let is_left = matches!(offer, Offer::Accepted) && leave(self);
+      (offer, is_left)
+    });
+    step.unwrap_or_else(|waited| (Offer::Closed(waited.into_envelope()), false))
   }
 
   fn offer_classified(&self, envelope: ClassifiedEnvelope, pointed_before: bool) -> Offer {

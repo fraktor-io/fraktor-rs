@@ -279,7 +279,7 @@ impl PushWaitDriver {
       },
     };
     let offered = name(&envelope);
-    let (next, kept) = match self.mailbox.offer(envelope) {
+    let (next, kept) = match self.mailbox.offer(envelope, |_| false).0 {
       | Offer::Accepted => {
         self.queued.push_back(offered);
         (Phase::Done, None)
