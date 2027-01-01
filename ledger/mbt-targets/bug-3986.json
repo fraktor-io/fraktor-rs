@@ -1,0 +1,18 @@
+{
+  "issue": 3986,
+  "behavior": "A value that no actor takes is dropped on the thread of the sender, and a panic of that drop never reaches the sender. This holds for an event of EventStream::publish and ActorEventBus::publish, for a message to ActorRef::ignore and to a missing sender, for a reference to a missing path, a selection and the dead letters whose system is gone, for a dead letter to a stopped function, and for a selection that ends without a receiver behind a pattern, at /temp itself, or with an Identify. It also holds for a message to all routees of a router, to a group or a routee that is none, and to the listeners of a broadcaster. A running system logs the panic as one Error. Where no system is there, it stays inside without a word. The panic of a subscriber or a routee still reaches the sender (Pekko v2.0.0 EventStream.scala:51-54, EventBus.scala:174-187,395-400, ActorRef.scala:487,656-679,708-714,740-777,833-839, ActorSelection.scala:208-271, AbstractDispatcher.scala:93-102, Router.scala:76-139, ScatterGatherFirstCompleted.scala:59-77, Listeners.scala:58-61)",
+  "spec": "crates/actor/kernel/specs/boundary/unsubscribed_or_orphan_drop_boundary.qnt",
+  "module": "unsubscribed_or_orphan_drop_boundary",
+  "run": "pathBehindSystemFailsNobodyTest",
+  "replay": "orphan-drop",
+  "evidence": {
+    "operation": "A value whose drop panics or not goes along each of the 19 ways on a real actor system, in a child process. Nobody subscribes to it, a subscriber hears of it, or that subscriber panics. The reader of the log only reads, panics, or publishes a value of the same kind at each error",
+    "observation": "The value is gone once. The sender sees the panic of a subscriber and no other. The log of a running system has one error for a drop that panics, and none without a system. The value that the reader of the log publishes is gone once and makes no further error. The 26 broken models, one of them for each way at least, differ at their own action in the panic that the sender sees, in the errors, in the values of the reader, or in the drop",
+    "pending": {
+      "quint": "Locally, quint test passes all 48 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, orphan_drop_matches_the_cached_walks passes, and its walks send all 118 values. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, orphan_drop_rejects_the_cached_mutants names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at f8f36a0be9, 26 of the 28 regression tests of orphan_drop_mbt_test fail, and both cached replays. The two that pass are the event of a stream whose system is gone and the error whose own cause panics, which main contains already. The URL of a CI job is not available for that state."
+    }
+  }
+}

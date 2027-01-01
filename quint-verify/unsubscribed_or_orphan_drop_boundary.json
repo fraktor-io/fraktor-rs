@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/unsubscribed_or_orphan_drop_boundary.qnt",
+  "main": "unsubscribed_or_orphan_drop_boundary",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 60,
+  "full_max_steps": 2,
+  "full_timeout_sec": 120
+}
