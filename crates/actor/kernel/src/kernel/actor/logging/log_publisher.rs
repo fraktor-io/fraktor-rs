@@ -30,7 +30,7 @@ use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::{
   empty_mdc, ActorLogClass, Debug, Error, Info, LogClass, LogEvent, LogLevel, LogMarker, Mdc, Warning,
 };
-use crate::kernel::actor::supervision::{ErrorCause, FailureCause};
+use crate::kernel::actor::supervision::{ErrorCause, FailureCause, NoStackTrace};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::event::EventStream;
 use crate::kernel::event::EventStreamBus;
@@ -394,6 +394,27 @@ impl LogPublisher {
     C: fmt::Debug + fmt::Display + Send + Sync + 'static,
     A: fmt::Display,
   {
+    self.publish_error(cause, template, args, |event| event);
+  }
+
+  /// Publishes what [`error`](Self::error) does for a `cause` that is logged without a
+  /// stack trace.
+  ///
+  /// `Logging.stackTraceFor` asks the class of the cause (`Logging.scala:1167`), which
+  /// [`error`](Self::error) cannot do for a type of another crate.
+  pub fn error_no_stack_trace<C, A>(&self, cause: Arc<C>, template: &str, args: &[A])
+  where
+    C: NoStackTrace + fmt::Debug + fmt::Display + Send + Sync + 'static,
+    A: fmt::Display,
+  {
+    self.publish_error(cause, template, args, Error::without_stack_trace);
+  }
+
+  fn publish_error<C, A>(&self, cause: Arc<C>, template: &str, args: &[A], finish: fn(Error) -> Error)
+  where
+    C: fmt::Debug + fmt::Display + Send + Sync + 'static,
+    A: fmt::Display,
+  {
     with_quiet_drop(cause, |cause| {
       if !self.is_error_enabled() {
         return;
@@ -406,7 +427,7 @@ impl LogPublisher {
       if let Some(name) = &self.logger_name {
         event = event.with_logger_name(name.clone());
       }
-      self.publish(event);
+      self.publish(finish(event));
     });
   }
 
@@ -462,6 +483,25 @@ impl LogPublisher {
     C: fmt::Debug + fmt::Display + 'static,
     A: fmt::Display,
   {
+    self.publish_warning(cause, template, args, |event| event);
+  }
+
+  /// Publishes what [`warning_with_cause`](Self::warning_with_cause) does for a `cause`
+  /// that is logged without a stack trace, as
+  /// [`error_no_stack_trace`](Self::error_no_stack_trace) does.
+  pub fn warning_no_stack_trace<C, A>(&self, cause: C, template: &str, args: &[A])
+  where
+    C: NoStackTrace + fmt::Debug + fmt::Display + 'static,
+    A: fmt::Display,
+  {
+    self.publish_warning(cause, template, args, Warning::without_stack_trace);
+  }
+
+  fn publish_warning<C, A>(&self, cause: C, template: &str, args: &[A], finish: fn(Warning) -> Warning)
+  where
+    C: fmt::Debug + fmt::Display + 'static,
+    A: fmt::Display,
+  {
     with_quiet_drop(cause, |cause| {
       if !self.is_warning_enabled() {
         return;
@@ -475,7 +515,7 @@ impl LogPublisher {
       if let Some(name) = &self.logger_name {
         event = event.with_logger_name(name.clone());
       }
-      self.publish(event);
+      self.publish(finish(event));
     });
   }
 

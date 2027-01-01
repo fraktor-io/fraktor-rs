@@ -68,15 +68,7 @@ pub(crate) fn protected<T: Send + 'static>(
   call: impl PortFuture<Output = Outcome<T>> + 'static,
 ) -> impl Future<Output = Outcome<T>> + Send + 'static {
   let protected = breaker.call_with_circuit_breaker(|| Ok(start(guard, call, dispatcher)));
-  async move {
-    protected.await.map_err(|error| match error {
-      | CircuitBreakerError::Failed(cause) | CircuitBreakerError::Panicked(cause) => cause,
-      | CircuitBreakerError::Open(open) => open.into(),
-      | CircuitBreakerError::Timeout(timeout) => timeout.into(),
-      | CircuitBreakerError::Unscheduled(refusal) => refusal.into(),
-      | CircuitBreakerError::Refused(refusal) => refusal.into_cause(),
-    })
-  }
+  async move { protected.await.map_err(CircuitBreakerError::into_actor_error) }
 }
 
 /// Runs `call` past the breaker, but gives it up after `limit`, so that a write

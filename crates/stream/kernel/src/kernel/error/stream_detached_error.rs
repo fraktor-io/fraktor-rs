@@ -19,6 +19,8 @@
 use core::error;
 use core::fmt;
 
+use fraktor_actor_kernel::kernel::actor::supervision::NoStackTrace;
+
 /// Signals that the target stream stage or publisher is no longer attached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamDetachedError;
@@ -30,3 +32,6 @@ impl fmt::Display for StreamDetachedError {
 }
 
 impl error::Error for StreamDetachedError {}
+
+/// The original mixes in `NoStackTrace` (`StreamDetachedException.scala:22`).
+impl NoStackTrace for StreamDetachedError {}

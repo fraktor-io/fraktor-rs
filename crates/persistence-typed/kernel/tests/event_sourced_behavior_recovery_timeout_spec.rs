@@ -26,7 +26,7 @@ mod event_sourced_behavior {
 use std::time::Duration;
 
 use event_sourced_behavior::{step, stepping_journal, stepping_test_kit};
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behavior};
 use fraktor_persistence_kernel::journal::JournalSettings;
 use fraktor_persistence_testkit::dilated;
@@ -94,7 +94,11 @@ fn fail_recovery_if_timeout_is_not_met_when_recovering() {
       step(&kit, &journal);
 
       match probe.receive_message_within(Duration::from_secs(10)) {
-        | Seen::RecoveryFailed(cause) => assert!(cause.is::<RecoveryTimedOutError>(), "{cause}"),
+        | Seen::RecoveryFailed(cause) => {
+          assert!(cause.is::<RecoveryTimedOutError>(), "{cause}");
+          // `RecoveryTimedOut` mixes in `NoStackTrace` (PersistentActor.scala:116, #4051).
+          assert!(FailureCause::from(cause).leaves_out_stack_trace());
+        },
         | Seen::Persisted(command) => panic!("[{command}] was persisted during the recovery"),
       }
       probe.expect_terminated(&replaying);

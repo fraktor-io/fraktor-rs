@@ -21,7 +21,7 @@ use alloc::{format, string::String};
 use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
 
 use crate::kernel::{
-  attributes::LogLevelsAttribute, error::StreamError, stage::CreateContext, stage_actor::StreamSupervisor, sync::Arc,
+  attributes::LogLevelsAttribute, error::StreamError, stage::CreateContext, stage_actor::StreamSupervisor,
 };
 
 /// The logger of a stage. A stage outside an actor system logs nothing.
@@ -65,8 +65,9 @@ impl BackoffLog {
     let message = message();
     let args = [message.as_str()];
     match (level, cause) {
-      | (LogLevel::Error, Some(cause)) => log.error(Arc::new(cause.clone()), "{}", &args),
-      | (LogLevel::Warning, Some(cause)) => log.warning_with_cause(cause.clone(), "{}", &args),
+      // A warning leaves a `NoStackTrace` out (`RestartFlow.scala:241-244`).
+      | (LogLevel::Warning, Some(cause)) if cause.is_no_stack_trace() => log.log(level, "{}", &args),
+      | (_, Some(cause)) => cause.log_to(log, level, "{}", &args),
       | _ => log.log(level, "{}", &args),
     }
   }

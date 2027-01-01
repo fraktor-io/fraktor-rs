@@ -1,0 +1,18 @@
+{
+  "issue": 4051,
+  "behavior": "StdOutLogger prints the class and the message alone for the NoStackTrace exceptions of Pekko that an actor passes on: the refusal and the timeout of a circuit breaker, the error of a StatusReply, an overflow of the stash and a refused Java serialization",
+  "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+  "module": "log_stack_trace_contract",
+  "run": "passedOnTest",
+  "replay": "log-stack-trace",
+  "evidence": {
+    "operation": "A real actor fails in receive, in pre_start and in post_restart with each of these errors, and an Error event of the cause that its supervisor received is printed",
+    "observation": "The cause raised in receive is printed as its class and message, and the two wrappers are printed with a stack trace",
+    "pending": {
+      "quint": "Locally, quint typecheck and the 6 runs of quint test pass; no CI run is recorded yet",
+      "reach": "Locally, log_stack_trace_matches_cached_walks passes at time factors 1 and 3 and raises every value at Receive, Initialization and Restart; no CI run is recorded yet",
+      "rust": "Locally, log_stack_trace_rejects_each_cached_mutant stops where mutantPassedOnWithStackTrace prints StackTrace and the logger ClassAndMessage; no CI run is recorded yet",
+      "before_fix": "Locally, with the recognition of these errors and the mark switched off, log_stack_trace_matches_cached_walks fails; no CI run is recorded"
+    }
+  }
+}

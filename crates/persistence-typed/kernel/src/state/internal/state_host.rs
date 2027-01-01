@@ -79,7 +79,7 @@ where
       | StateReply::RecoveryTimeout => {
         let timeout = self.cell.recovery_timeout();
         let cause = RecoveryTimedOutError::new(format!("Recovery timed out, didn't get state within {timeout:?}"));
-        self.fail_recovery(ctx, StateEffectorEvent::RecoveryTimedOut, cause.into())
+        self.fail_recovery(ctx, StateEffectorEvent::RecoveryTimedOut, ActorError::no_stack_trace(cause))
       },
       | StateReply::Written(Ok(())) => self.on_written(ctx),
       | StateReply::Written(Err(failure)) => self.on_write_failed(failure),

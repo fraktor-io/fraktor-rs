@@ -208,7 +208,11 @@ impl<T: Send + 'static> InOutHandler for LogWithMarkerCore<T> {
         if let Some(logger) = &self.logger {
           if LogLevelsPolicy::attaches_cause_object(level_kind) {
             let msg = format!("[{}] Upstream failed.", self.name);
-            logger.error_with_cause(Arc::new(error.clone()), "{}", &[msg.as_str()]);
+            if error.is_no_stack_trace() {
+              logger.error_no_stack_trace(Arc::new(error.clone()), "{}", &[msg.as_str()]);
+            } else {
+              logger.error_with_cause(Arc::new(error.clone()), "{}", &[msg.as_str()]);
+            }
           } else {
             let msg = format!("[{}] Upstream failed, cause: {}: {}", self.name, error.simple_type_name(), error);
             logger.log(LogLevelsAttribute::kind_to_level(level_kind), "{}", &[msg.as_str()]);

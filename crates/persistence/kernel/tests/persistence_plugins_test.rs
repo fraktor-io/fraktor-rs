@@ -54,7 +54,7 @@ use fraktor_actor_kernel::kernel::{
     dispatch_settings::DispatchSettings,
     extension::ExtensionError,
     setup::{ActorSystemSetup, Setup},
-    supervision::ActorError,
+    supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
   dispatch::{DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
@@ -484,6 +484,9 @@ fn journal_timeout_does_not_finish_the_storage_call() {
       panic!("expected a timed out write");
     };
     assert!(cause.is::<TimeoutError>(), "{cause}");
+    // The timeout of the breaker mixes in `NoStackTrace` (CircuitBreaker.scala:727, #4051). That of the second
+    // write, which bypasses the breaker, is a plain `TimeoutException` (AsyncWriteJournal.scala:91-93).
+    assert_eq!(FailureCause::from(cause).leaves_out_stack_trace(), id == 1);
     let term = system.terminate();
     let early = term.try_await_result(factor.dilated(Duration::from_millis(100))).is_ok();
     store.release(id, true);

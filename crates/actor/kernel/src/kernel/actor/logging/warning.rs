@@ -123,6 +123,14 @@ impl Warning {
     }
   }
 
+  /// Returns this event for a cause that is a
+  /// [`NoStackTrace`](crate::kernel::actor::supervision::NoStackTrace).
+  #[must_use]
+  pub(crate) const fn without_stack_trace(mut self) -> Self {
+    self.cause_is_no_stack_trace = true;
+    self
+  }
+
   /// Creates a warning event carrying the cause metadata and type from `cause`.
   pub fn with_failure_cause(cause: &FailureCause, log_source: String, log_class: i32, message: &str) -> Self {
     let cause_name = Some(cause.logged_name().to_string());

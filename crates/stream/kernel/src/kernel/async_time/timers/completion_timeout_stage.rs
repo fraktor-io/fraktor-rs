@@ -45,7 +45,7 @@ struct CompletionTimer {
 
 impl TimerHandler for CompletionTimer {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
-    cx.fail_stage(StreamError::from_error(StreamTimeoutError::new(StreamTimeoutKind::Completion, self.timeout)));
+    cx.fail_stage(StreamError::no_stack_trace(StreamTimeoutError::new(StreamTimeoutKind::Completion, self.timeout)));
     Ok(())
   }
 }

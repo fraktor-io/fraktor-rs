@@ -242,7 +242,7 @@ impl<T: Send + 'static> SourceStage for QueueSourceStage<T> {
     logic.set_out_handler(0, Box::new(QueueOutHandler(state)));
     let stop_watch = watch_completion.clone();
     logic.set_post_stop_fallible(move || {
-      stop_watch.complete(Err(StreamError::from_error(StreamDetachedError)));
+      stop_watch.complete(Err(StreamError::no_stack_trace(StreamDetachedError)));
       Ok(())
     });
     Ok((logic, SourceQueueWithComplete::new(callback, watch_completion)))

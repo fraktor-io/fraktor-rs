@@ -28,5 +28,8 @@
 /// [`ActorError::no_stack_trace`](super::ActorError::no_stack_trace) or
 /// [`ActorError::custom_no_stack_trace`](super::ActorError::custom_no_stack_trace)
 /// makes the failure. The `?` operator, `ActorError::from` and a panic with the
-/// bare error do not see the mark, and the error is logged with a stack trace.
+/// bare error do not see the mark, and the error is logged with a stack trace. The
+/// `NoStackTrace` errors that the kernel itself gives to an actor, such as a
+/// [`StashOverflowError`](crate::kernel::actor::error::StashOverflowError), are known
+/// without the mark, except in a panic with the bare error.
 pub trait NoStackTrace {}

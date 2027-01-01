@@ -287,6 +287,15 @@ impl Error {
     }
   }
 
+  /// Returns this event without the stack trace of its cause, which is a
+  /// [`NoStackTrace`](crate::kernel::actor::supervision::NoStackTrace).
+  #[must_use]
+  pub(crate) fn without_stack_trace(mut self) -> Self {
+    self.cause_is_no_stack_trace = true;
+    self.cause_stack_trace = None;
+    self
+  }
+
   /// Returns this event carrying `cause` as the concrete value the failure
   /// threw.
   ///
@@ -310,8 +319,7 @@ impl Error {
   #[must_use]
   pub(crate) fn with_captured_cause_of(mut self, kind: SupervisionFailureKind, cause: ErrorCause) -> Self {
     if StackTraceDecision::leaves_out(kind, cause.payload()) {
-      self.cause_is_no_stack_trace = true;
-      self.cause_stack_trace = None;
+      self = self.without_stack_trace();
     }
     self.nested_cause = cause.below().cloned();
     self.cause_kind = LoggedCause::Real;

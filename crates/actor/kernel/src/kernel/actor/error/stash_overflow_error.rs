@@ -24,6 +24,8 @@ use alloc::string::String;
 use core::error;
 use core::fmt;
 
+use crate::kernel::actor::supervision::NoStackTrace;
+
 /// The failure of one `stash()` call whose stash is already at capacity.
 ///
 /// Mirrors `org.apache.pekko.actor.StashOverflowException`. Pekko throws
@@ -55,3 +57,6 @@ impl fmt::Display for StashOverflowError {
 }
 
 impl error::Error for StashOverflowError {}
+
+/// Mirrors `StashOverflowException(..) extends PekkoException(..) with NoStackTrace` (`Stash.scala:282-284`).
+impl NoStackTrace for StashOverflowError {}

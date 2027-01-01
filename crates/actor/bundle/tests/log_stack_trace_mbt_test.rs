@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-path `quint-connect` MBT replay of
-//! `crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt` (#2743, #3979).
+//! `crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt` (#2743, #3979, #4051).
 //!
 //! Each step fails a real actor, takes the cause that its supervisor's decider
 //! received, and prints an `Error` event of it: with `StdOutLogger`, and with the
@@ -30,6 +30,7 @@ use std::{
   process::{Child, ChildStdin, ChildStdout, Command, Stdio},
   rc::Rc,
   sync::{Arc, Mutex},
+  time::Duration,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -37,13 +38,18 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
-    error::ActorKilledError,
+    error::{ActorKilledError, StashError, StashOverflowError},
     logging::{std_out::StdOutLogger, Error, EventSink},
     supervision::{ActorError, FailureCause, NoStackTrace, SupervisorStrategy},
     Actor, ActorContext, Kill, Props,
   },
   message::Message,
-  routing::AskTimeoutError,
+  pattern::{
+    circuit_breaker::error::{CircuitBreakerError, CircuitBreakerOpenError},
+    StatusReply,
+  },
+  routing::{AskTimeoutError, TimeoutError},
+  serialization::{SerializationError, SerializationErrorKind},
 };
 use fraktor_testkit::event_filter::EventSinkRegistry;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
@@ -82,9 +88,28 @@ enum Value {
   AskTimeout,
   MyCause,
   Unknown,
+  BreakerOpen,
+  BreakerTimeout,
+  StatusError,
+  StashOverflow,
+  JavaSerialization,
 }
 
-const VALUES: [Value; 4] = [Value::ActorKilled, Value::AskTimeout, Value::MyCause, Value::Unknown];
+/// What an actor passes on, and Pekko raises as a `NoStackTrace` of its own (#4051).
+const PASSED_ON: [Value; 5] =
+  [Value::BreakerOpen, Value::BreakerTimeout, Value::StatusError, Value::StashOverflow, Value::JavaSerialization];
+
+const VALUES: [Value; 9] = [
+  Value::ActorKilled,
+  Value::AskTimeout,
+  Value::MyCause,
+  Value::Unknown,
+  Value::BreakerOpen,
+  Value::BreakerTimeout,
+  Value::StatusError,
+  Value::StashOverflow,
+  Value::JavaSerialization,
+];
 
 impl Value {
   fn raise(self) -> ActorError {
@@ -93,7 +118,26 @@ impl Value {
       | Self::AskTimeout => ActorError::from(AskTimeoutError::new("raised")),
       | Self::MyCause => ActorError::no_stack_trace(MyCause),
       | Self::Unknown => ActorError::custom("raised"),
+      | Self::BreakerOpen => Self::refused(CircuitBreakerError::Open(CircuitBreakerOpenError::new(Duration::ZERO))),
+      | Self::BreakerTimeout => Self::refused(CircuitBreakerError::Timeout(TimeoutError::new("raised"))),
+      | Self::StatusError => Self::passed_on(StatusReply::<Message>::error_message("raised").into_result()),
+      | Self::StashOverflow => Self::passed_on::<(), _>(Err(StashError::from(StashOverflowError::new(1)))),
+      | Self::JavaSerialization => Self::passed_on::<(), _>(Err(SerializationError::new(
+        SerializationErrorKind::JavaSerializationDisabled,
+        "raised",
+      ))),
     }
+  }
+
+  /// The failure of a call through a breaker, as an actor raises it.
+  fn refused(error: CircuitBreakerError<ActorError>) -> ActorError {
+    error.into_actor_error()
+  }
+
+  /// What `?` makes of the error of `result`.
+  fn passed_on<T, E: error::Error + Send + Sync + 'static>(result: Result<T, E>) -> ActorError {
+    let raise = || -> Result<T, ActorError> { Ok(result?) };
+    raise().err().expect("the result is an error")
   }
 }
 
@@ -446,6 +490,7 @@ impl ItfReplayDriver for ReplayDriver {
       | "init" => self.printed = self.printer.print(None),
       | "mutantValueBeforeWrapper" => self.log(Origin::Initialization, Value::AskTimeout),
       | "mutantOnlyPekkosOwn" => self.log(Origin::Receive, Value::MyCause),
+      | "mutantPassedOnWithStackTrace" => self.log(Origin::Receive, Value::StashOverflow),
       | "log" | "step" => self.log(pick(step, "origin")?, pick(step, "value")?),
       | other => panic!("unexpected Quint action: {other}"),
     }
@@ -504,13 +549,16 @@ fn mode_of_the_run() -> ReplayMode {
 }
 
 fn assert_matches_the_model(printer: Printer, mode: ReplayMode) {
-  let trail = replay(printer, "step", 5, 30, mode);
+  let trail = replay(printer, "step", 10, 30, mode);
   assert!(trail.steps_replayed >= 30, "the walks replay steps: {}", trail.steps_replayed);
   for origin in [Origin::Receive, Origin::Initialization, Origin::Restart] {
     assert!(
       trail.raised.contains(&(origin, Value::MyCause)),
       "the walks raise a `NoStackTrace` of their own: {origin:?}"
     );
+  }
+  for value in PASSED_ON {
+    assert!(trail.raised.contains(&(Origin::Receive, value)), "the walks pass on {value:?}");
   }
   assert_eq!(trail.differences, Differences::new());
 }
@@ -528,6 +576,11 @@ fn assert_rejects_a_wrapper_told_by_its_value(mode: ReplayMode) {
 // Negative control: a rule that knows only the `NoStackTrace` exceptions of Pekko itself (#3979).
 fn assert_rejects_a_rule_of_pekkos_own_exceptions(mode: ReplayMode) {
   assert_rejects("mutantOnlyPekkosOwn", Printed::StackTrace, Printed::ClassAndMessage, mode);
+}
+
+// Negative control: a rule that forgets the exceptions of Pekko that an actor passes on (#4051).
+fn assert_rejects_a_rule_without_what_is_passed_on(mode: ReplayMode) {
+  assert_rejects("mutantPassedOnWithStackTrace", Printed::StackTrace, Printed::ClassAndMessage, mode);
 }
 
 #[test]
@@ -549,6 +602,12 @@ fn log_stack_trace_rejects_a_rule_of_pekkos_own_exceptions() {
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn log_stack_trace_rejects_a_rule_without_what_is_passed_on() {
+  assert_rejects_a_rule_without_what_is_passed_on(mode_of_the_run());
+}
+
+#[test]
 fn log_stack_trace_matches_cached_walks() {
   assert_matches_the_model(Printer::StdOutLogger, ReplayMode::Cache);
 }
@@ -557,6 +616,7 @@ fn log_stack_trace_matches_cached_walks() {
 fn log_stack_trace_rejects_each_cached_mutant() {
   assert_rejects_a_wrapper_told_by_its_value(ReplayMode::Cache);
   assert_rejects_a_rule_of_pekkos_own_exceptions(ReplayMode::Cache);
+  assert_rejects_a_rule_without_what_is_passed_on(ReplayMode::Cache);
 }
 
 // `TestEventListener` prints an event that no filter matches through
@@ -580,7 +640,7 @@ fn event_sink_registry_log_stack_trace_rejects_the_class_below_the_event() {
   let on_a_new_line: fn(String) -> String = |text| text.replacen(" message (", " message\n(", 1);
   let without_frames: fn(String) -> String = |text| text.lines().take(2).collect::<Vec<_>>().join("\n");
   for (change, model) in [(on_a_new_line, Printed::ClassAndMessage), (without_frames, Printed::StackTrace)] {
-    let trail = replay(Printer::EventSink(SinkProcess::start(), change), "step", 5, 30, mode_of_the_run());
+    let trail = replay(Printer::EventSink(SinkProcess::start(), change), "step", 10, 30, mode_of_the_run());
     let mut found: Vec<_> =
       trail.differences.into_iter().map(|(_, action, model, printed)| (action, model, printed)).collect();
     found.dedup();

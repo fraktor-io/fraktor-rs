@@ -18,6 +18,8 @@
 
 use core::{error::Error, fmt, time::Duration};
 
+use fraktor_actor_kernel::kernel::actor::supervision::NoStackTrace;
+
 /// What did not arrive within `recovery-event-timeout`.
 ///
 /// Mirrors `RecoveryTimedOut` (`PersistentActor.scala:116`).
@@ -50,3 +52,5 @@ impl fmt::Display for RecoveryTimedOutError {
 }
 
 impl Error for RecoveryTimedOutError {}
+
+impl NoStackTrace for RecoveryTimedOutError {}

@@ -20,6 +20,8 @@ use alloc::string::String;
 use core::error::Error;
 use core::fmt;
 
+use crate::kernel::actor::supervision::NoStackTrace;
+
 /// The concrete error carried by a text-based `StatusReply`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ErrorMessage(pub(super) String);
@@ -43,3 +45,6 @@ impl fmt::Display for ErrorMessage {
 }
 
 impl Error for ErrorMessage {}
+
+/// Mirrors `ErrorMessage(..) extends RuntimeException(..) with NoStackTrace` (`StatusReply.scala:182-184`).
+impl NoStackTrace for ErrorMessage {}

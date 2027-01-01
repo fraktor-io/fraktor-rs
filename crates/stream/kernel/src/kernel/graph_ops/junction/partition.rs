@@ -126,7 +126,7 @@ impl<T: Send + 'static> InHandler for PartitionInHandler<T> {
     let routed = chosen.and_then(|index| match PartitionTarget::classify(index, ports) {
       | PartitionTarget::Route(target) => Ok(usize::try_from(target).unwrap_or(usize::MAX)),
       | PartitionTarget::OutOfBounds => {
-        Err(StreamError::from_error(PartitionOutOfBoundsError::new(index, self.output_ports, type_name::<T>())))
+        Err(StreamError::no_stack_trace(PartitionOutOfBoundsError::new(index, self.output_ports, type_name::<T>())))
       },
     });
     let index = match routed {

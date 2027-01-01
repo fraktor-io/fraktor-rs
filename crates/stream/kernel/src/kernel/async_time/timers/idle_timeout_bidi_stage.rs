@@ -108,7 +108,7 @@ struct DeadlineCheck {
 impl TimerHandler for DeadlineCheck {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
     if self.joint.is_expired() {
-      cx.fail_stage(StreamError::from_error(StreamTimeoutError::new(StreamTimeoutKind::Idle, self.timeout)));
+      cx.fail_stage(StreamError::no_stack_trace(StreamTimeoutError::new(StreamTimeoutKind::Idle, self.timeout)));
     }
     Ok(())
   }

@@ -19,6 +19,7 @@
 use alloc::{boxed::Box, string::String};
 use core::{
   any::{Any, TypeId},
+  error::Error,
   fmt,
 };
 
@@ -26,11 +27,13 @@ use fraktor_actor_domain::event::CausePayload;
 use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::{
-  actor::error::{ActorInitializationError, ActorKilledError},
+  actor::error::{ActorInitializationError, ActorKilledError, StashError, StashOverflowError},
   actor::supervision::{ActorError, CauseReadBusy, DeathPactError, FailureCause},
   execution_host::DropBoth,
+  pattern::{circuit_breaker::error::CircuitBreakerOpenError, ErrorMessage, StatusAskError},
   quiet_drop::QuietDrop,
   routing::AskTimeoutError,
+  serialization::{SerializationError, SerializationErrorKind},
   sync::{Arc, LockCell, SpinLockFactory},
 };
 
@@ -196,12 +199,42 @@ impl ErrorCause {
     }
   }
 
+  /// Returns whether the kernel gave `value` to an actor as one of the exceptions
+  /// that Pekko raises with `NoStackTrace`.
+  ///
+  /// An actor passes such an error on with `?`, which does not see a mark. These are
+  /// `CircuitBreakerOpenException` (`CircuitBreaker.scala:1084-1088`),
+  /// `StashOverflowException` (`Stash.scala:282-284`), `JavaSerializationException`
+  /// (`Serializer.scala:425`) and `StatusReply.ErrorMessage`
+  /// (`StatusReply.scala:182-184`), the last one also behind the shared pointer that a
+  /// failed reply gives. The other failures of `stash` and of a serializer have a
+  /// stack trace.
+  pub(crate) fn is_passed_on_no_stack_trace(value: &dyn Any) -> bool {
+    if let Some(error) = value.downcast_ref::<StashError>() {
+      return matches!(error, StashError::Overflow(_));
+    }
+    if let Some(error) = value.downcast_ref::<SerializationError>() {
+      return error.kind() == SerializationErrorKind::JavaSerializationDisabled;
+    }
+    let reply = match value.downcast_ref::<StatusAskError>() {
+      | Some(StatusAskError::Reply(error)) => Some(error),
+      | _ => value.downcast_ref::<Arc<dyn Error + Send + Sync>>(),
+    };
+    reply.is_some_and(|error| error.is::<ErrorMessage>())
+      || value.is::<ErrorMessage>()
+      || value.is::<StashOverflowError>()
+      || value.is::<CircuitBreakerOpenError>()
+  }
+
   /// Returns whether the value was declared a
   /// [`NoStackTrace`](crate::kernel::actor::supervision::NoStackTrace) when its
-  /// [`ActorError`] was made.
+  /// [`ActorError`] was made, or is one that the kernel gave to the actor.
   fn is_marked_no_stack_trace(&self) -> bool {
     match self {
-      | Self::Shared { no_stack_trace, .. } => *no_stack_trace,
+      | Self::Shared { value, no_stack_trace } => {
+        let value: &(dyn Any + Send + Sync) = value.as_ref();
+        *no_stack_trace || Self::is_passed_on_no_stack_trace(value)
+      },
       | Self::Captured { .. } => false,
       | Self::Caused(values) => values.first().is_some_and(|thrown| thrown.is_marked_no_stack_trace()),
     }

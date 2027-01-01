@@ -206,6 +206,12 @@ impl ActorError {
   /// Mirrors an exception that mixes in `NoStackTrace` (`Logging.scala:1167`). In
   /// everything else the failure is the one that [`From`] makes of `error`.
   pub fn no_stack_trace<E: Error + NoStackTrace + Send + Sync + 'static>(error: E) -> Self {
+    Self::marked(error)
+  }
+
+  /// Creates what [`no_stack_trace`](Self::no_stack_trace) does for one `error` of a
+  /// type that is not always a [`NoStackTrace`].
+  pub(crate) fn marked<E: Error + Send + Sync + 'static>(error: E) -> Self {
     Self::from_value(error, const { &Self::error_vtable::<E, true>() })
   }
 

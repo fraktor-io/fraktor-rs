@@ -276,7 +276,7 @@ where
       if self.cell.is_replaying_snapshot() {
         let msg =
           format!("Recovery timed out, didn't get snapshot within {:?}", self.cell.setup.recovery_event_timeout);
-        return self.fail_snapshot_recovery(ctx, RecoveryTimedOutError::new(msg).into());
+        return self.fail_snapshot_recovery(ctx, ActorError::no_stack_trace(RecoveryTimedOutError::new(msg)));
       }
       return Ok(Behaviors::same());
     }
@@ -288,7 +288,7 @@ where
           self.cell.setup.recovery_event_timeout,
           self.cell.seq_nr()
         );
-        self.fail_event_recovery(ctx, RecoveryTimedOutError::new(msg).into())
+        self.fail_event_recovery(ctx, ActorError::no_stack_trace(RecoveryTimedOutError::new(msg)))
       },
       | None => Ok(Behaviors::same()),
     }

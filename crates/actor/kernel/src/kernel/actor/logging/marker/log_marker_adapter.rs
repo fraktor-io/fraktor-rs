@@ -25,6 +25,7 @@ use crate::kernel::actor::logging::filter::DefaultLoggingFilter;
 use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::log_publisher::format_template;
 use crate::kernel::actor::logging::{Debug, Error, Info, LogClass, LogLevel, LogMarker, Warning};
+use crate::kernel::actor::supervision::NoStackTrace;
 use crate::kernel::event::EventStream;
 use crate::kernel::sync::Arc;
 
@@ -162,9 +163,28 @@ impl LogMarkerAdapter {
     if !self.filter.is_error_enabled(None, &self.log_source) {
       return;
     }
+    self.event_stream.publish(self.error_event(cause, template, args));
+  }
+
+  /// Publishes what [`error_with_cause`](Self::error_with_cause) does for a `cause` that is
+  /// logged without a stack trace (`Logging.scala:1167`).
+  pub fn error_no_stack_trace<C, A>(&self, cause: Arc<C>, template: &str, args: &[A])
+  where
+    C: NoStackTrace + fmt::Debug + fmt::Display + Send + Sync + 'static,
+    A: fmt::Display,
+  {
+    if self.filter.is_error_enabled(None, &self.log_source) {
+      self.event_stream.publish(self.error_event(cause, template, args).without_stack_trace());
+    }
+  }
+
+  fn error_event<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) -> Error
+  where
+    C: fmt::Debug + fmt::Display + Send + Sync + 'static,
+    A: fmt::Display,
+  {
     let message = format_template(template, args);
-    let event = Error::with_shared_cause(cause, self.log_source.clone(), self.log_class.value(), &message);
-    self.event_stream.publish(event);
+    Error::with_shared_cause(cause, self.log_source.clone(), self.log_class.value(), &message)
   }
 
   fn is_enabled(&self, level: LogLevel) -> bool {

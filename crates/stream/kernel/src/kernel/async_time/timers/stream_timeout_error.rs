@@ -19,6 +19,8 @@
 use alloc::{format, string::String};
 use core::{error::Error, fmt, time::Duration};
 
+use fraktor_actor_kernel::kernel::actor::supervision::NoStackTrace;
+
 use super::{coarsest_duration, StreamTimeoutKind};
 
 /// Signals that a timeout operator failed the stream, with the original's message.
@@ -62,3 +64,6 @@ impl fmt::Display for StreamTimeoutError {
 }
 
 impl Error for StreamTimeoutError {}
+
+/// The original mixes in `NoStackTrace` (`StreamTimeoutException.scala:32`).
+impl NoStackTrace for StreamTimeoutError {}

@@ -21,6 +21,8 @@ use core::error::Error;
 use core::fmt;
 use core::time::Duration;
 
+use crate::kernel::actor::supervision::NoStackTrace;
+
 /// The failure of a call made while the breaker is open, or while a half-open
 /// breaker already lets its probe through.
 ///
@@ -76,3 +78,5 @@ impl fmt::Display for CircuitBreakerOpenError {
 }
 
 impl Error for CircuitBreakerOpenError {}
+
+impl NoStackTrace for CircuitBreakerOpenError {}
