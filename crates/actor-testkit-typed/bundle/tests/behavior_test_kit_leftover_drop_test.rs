@@ -251,3 +251,45 @@ fn a_cancelled_timer_drops_its_key_and_its_message() {
     assert!(matches!(kit.retrieve_effect(), Effect::TimerCancelled(_)), "the kit goes on");
   });
 }
+
+/// Another adapter for the same type takes the place of the first one, which then goes before it.
+#[test]
+fn a_replaced_message_adapter_drops_what_its_function_holds() {
+  in_a_child_process("a_replaced_message_adapter_drops_what_its_function_holds", || {
+    let drops = Drops::default();
+    let mut kit = BehaviorTestKit::new(Behaviors::receive(|ctx, held: Held| {
+      ctx.message_adapter(move |_: u8| held.clone());
+      Behaviors::same()
+    }));
+    kit.run(Held(drops.clone()));
+    drop(kit.retrieve_all_effects());
+
+    drops.arm();
+    kit.run(Held(drops.clone()));
+
+    assert_eq!(drops.count(), 1, "only the first function goes");
+    assert!(matches!(kit.retrieve_effect(), Effect::MessageAdapter(_)), "the kit goes on");
+    drop(kit);
+    assert_eq!(drops.count(), 2, "the second function goes with the kit");
+  });
+}
+
+#[test]
+fn message_adapters_of_a_kit_drop_what_their_functions_hold() {
+  in_a_child_process("message_adapters_of_a_kit_drop_what_their_functions_hold", || {
+    let drops = Drops::default();
+    let mut kit = BehaviorTestKit::new(Behaviors::receive(|ctx, held: Held| {
+      let second = held.clone();
+      ctx.message_adapter(move |_: u8| held.clone());
+      ctx.message_adapter(move |_: u16| second.clone());
+      Behaviors::same()
+    }));
+    kit.run(Held(drops.clone()));
+    drop(kit.retrieve_all_effects());
+
+    drops.arm();
+    drop(kit);
+
+    assert_eq!(drops.count(), 2, "both functions go once");
+  });
+}
