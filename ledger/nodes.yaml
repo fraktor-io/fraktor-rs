@@ -34688,7 +34688,10 @@ nodes:
   status: green
   triage:
     kind: ported
-    reason: null
+    reason: >-
+      Both upstream cases are ported. The map case runs on the actor system through run_script of
+      tests/scripted_test.rs, not through the ScriptRunner of the test kit. The tests of that
+      file check the prefetch and every refill batch of the input boundary on the same path.
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
