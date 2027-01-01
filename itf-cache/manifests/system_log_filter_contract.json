@@ -11,8 +11,8 @@
       "max_samples": 30,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "30c699eb2f628ba425db8254e82876b2ce1ac15b4b111cb6963b3ef8b6210cdf"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "024a6b3013e1e6cf6e7d42bee8728bbdd8f4a0af9d85f011e67896e119a07a19"
     },
     "system_log_filter_contract/mutantStepCloseTimedOutAsked": {
       "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
@@ -25,8 +25,8 @@
       "max_samples": 3,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "fef9608a1cff731969bceb413e252bad188e84417fca0a00b20d8e37a986cdc1"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "9c8f08a15419ad4b93f8530d83e0b45d7f7fa85fea061a9049593af712ee97fc"
     },
     "system_log_filter_contract/mutantStepCloseTimedOutBySystem": {
       "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
@@ -39,8 +39,78 @@
       "max_samples": 3,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "2bf57d1096a04b90ab6178d92d231b7f10a6ffd8a63addcbc021105595426044"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "824bd6634f6a09592e3fd1539db6398fb36a3f831ec210ce1f78bccb52873536"
+    },
+    "system_log_filter_contract/mutantStepLaterListenersRun": {
+      "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
+      "trace": "itf-cache/traces/system_log_filter_contract/mutantStepLaterListenersRun.itf.json",
+      "kind": "run",
+      "main": "system_log_filter_contract",
+      "init": "init",
+      "step": "mutantStepLaterListenersRun",
+      "seed": "0x3990",
+      "max_samples": 3,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "8f99036ed1f1dea97c782ea8807c6eceb2f62ea72d9527600885f6fc1ee702d7"
+    },
+    "system_log_filter_contract/mutantStepListenerIsReported": {
+      "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
+      "trace": "itf-cache/traces/system_log_filter_contract/mutantStepListenerIsReported.itf.json",
+      "kind": "run",
+      "main": "system_log_filter_contract",
+      "init": "init",
+      "step": "mutantStepListenerIsReported",
+      "seed": "0x3990",
+      "max_samples": 3,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "2be74f4af7c5b4d2976d204dceec9042c6addda0c432763a71193fc2936d024c"
+    },
+    "system_log_filter_contract/mutantStepRefusalIsReported": {
+      "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
+      "trace": "itf-cache/traces/system_log_filter_contract/mutantStepRefusalIsReported.itf.json",
+      "kind": "run",
+      "main": "system_log_filter_contract",
+      "init": "init",
+      "step": "mutantStepRefusalIsReported",
+      "seed": "0x3990",
+      "max_samples": 3,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "b54aff5999b78b02f629a0f62dbd25c539c7cd383e6e196b0345f4c45efc54c6"
+    },
+    "system_log_filter_contract/mutantStepRoundGoesOn": {
+      "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
+      "trace": "itf-cache/traces/system_log_filter_contract/mutantStepRoundGoesOn.itf.json",
+      "kind": "run",
+      "main": "system_log_filter_contract",
+      "init": "init",
+      "step": "mutantStepRoundGoesOn",
+      "seed": "0x3990",
+      "max_samples": 3,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "e250119b7ac69c86eaf87c43fdfdd83aa8726ddb0a6de28339c4baaf70ef43ae"
+    },
+    "system_log_filter_contract/mutantStepRoundIsLoggedTwice": {
+      "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
+      "trace": "itf-cache/traces/system_log_filter_contract/mutantStepRoundIsLoggedTwice.itf.json",
+      "kind": "run",
+      "main": "system_log_filter_contract",
+      "init": "init",
+      "step": "mutantStepRoundIsLoggedTwice",
+      "seed": "0x3990",
+      "max_samples": 3,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "c524e2042457332c5131bdf3abf588ecb61b08d64a6517d983e51d9d29a0dda1"
     },
     "system_log_filter_contract/mutantStepTaskFailedAskedByDispatcher": {
       "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
@@ -53,8 +123,8 @@
       "max_samples": 3,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "113f1cebb1a852fc81929de90ee4b03908da7202f29a54797fa338cfc2b1ccf5"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "ac66d28ef34e1d86af435e5dad3dbc7837d50947079f80b684a3929f71e64a1f"
     },
     "system_log_filter_contract/mutantStepTaskFailedUnasked": {
       "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
@@ -67,8 +137,8 @@
       "max_samples": 3,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "8422321a5c303f31aa5f15125c2d52b03dc3721bcbd1b713e8e9b6abfabbe2da"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "1248c7ffd87737e05deabb35306df4eb3429d8c1431d2579717a52b6f8e3f615"
     },
     "system_log_filter_contract/mutantStepThreadFailedByDispatcher": {
       "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
@@ -81,8 +151,8 @@
       "max_samples": 3,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "fc0984b98b4cf535485d458f9d1212dcd25009d86459431cea9025caccddad88"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "5211c360b66a1a5d74a6f0b43308837f3d1de9b1541608a2bc8f43b99e0d2478"
     },
     "system_log_filter_contract/mutantStepThreadFailedUnasked": {
       "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
@@ -95,8 +165,8 @@
       "max_samples": 3,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "3bda9059ac40dd449c18bb21ee8c5b15ad1473aeeb89dc18243858e03db4b5ab"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "fa1e750856e576ca92a2fbd3ea0965948f4935dee09d3ec415a597453b8e48c5"
     },
     "system_log_filter_contract/mutantStepThreadNotReplacedUnasked": {
       "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
@@ -109,8 +179,8 @@
       "max_samples": 3,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "09b5214b2b784371d41b6a05c4cfc410390fcec4fffb99770bfb63c77e18c4d0"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "da35f1f5421d8f7a8b4c7a671ecd457d3adf6f0497ff1502be2be0a60e856c0e"
     },
     "system_log_filter_contract/mutantStepThreadReplacedUnasked": {
       "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
@@ -123,8 +193,8 @@
       "max_samples": 3,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "67f3937ffcf809ddd90573069f9a0d20a3aa1957c345c382d7c87e27cac8b588"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "294669a7da99757d6fdaf5099b7b954bc5ea016c7bd2afde53906ffcd80ef1f1"
     },
     "system_log_filter_contract/mutantStepTickRaisedByDispatcher": {
       "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
@@ -137,8 +207,8 @@
       "max_samples": 3,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "73250db6c497ff0a9e503c24d3ae5ed282ec599056528037d076634e62f8ec5f"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "9fddb6b71036e28e085ccb5972aae197977319c29c09ea34c2e9411215283c90"
     },
     "system_log_filter_contract/mutantStepTickRaisedUnasked": {
       "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
@@ -151,8 +221,22 @@
       "max_samples": 3,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "63aa124158bfeea674a9751ad6be1c3ff514a5ed9f6796c89ea477ab38a2e4c8"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "2877426ed4645d2916ae845e75946bb3c2b9c5eed0c7b6ed113dd75ae2f5fc5f"
+    },
+    "system_log_filter_contract/mutantStepUncaughtIsLost": {
+      "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
+      "trace": "itf-cache/traces/system_log_filter_contract/mutantStepUncaughtIsLost.itf.json",
+      "kind": "run",
+      "main": "system_log_filter_contract",
+      "init": "init",
+      "step": "mutantStepUncaughtIsLost",
+      "seed": "0x3990",
+      "max_samples": 3,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "d695b3349cfd7df4f59d10b15f45464667bfe9fbc182bbed8ffa3b19607cc218"
     },
     "system_log_filter_contract/mutantStepUncaughtUnasked": {
       "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
@@ -165,8 +249,22 @@
       "max_samples": 3,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "1b341b1994fdc73c820cdf9a714c4420bc30621c8e60a23120ba9df6c2bfdfc3",
-      "itf_json_hash": "280cf361ba657ad9e56bdee9f3a27394c6a5712e4ac5d012f1bc1a98b81aca1b"
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "4bc2399332ee7083fcc7badbca940951bd34d6a67bfb1e0104b01b81e7c67a36"
+    },
+    "system_log_filter_contract/workStep": {
+      "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
+      "trace": "itf-cache/traces/system_log_filter_contract/workStep.itf.json",
+      "kind": "run",
+      "main": "system_log_filter_contract",
+      "init": "init",
+      "step": "workStep",
+      "seed": "0x3990",
+      "max_samples": 24,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "3d4777ab88e9bbf6fb0b3b4ca3926322906da806563a5662200f5487b286050f",
+      "itf_json_hash": "e40ae3011b56483e160a97d499126c84bfc9d5659684be3dd5697d2cfc879626"
     }
   }
 }
