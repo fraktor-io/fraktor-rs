@@ -18,6 +18,7 @@
 
 use alloc::{collections::VecDeque, string::String, vec::Vec};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_persistence_domain::{PersistenceIdScan, QueryCursor};
 use fraktor_persistence_port::{
   read_journal::{QueryPage, ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
@@ -116,7 +117,8 @@ fn by_id<P: Pages>(port: P, live: bool, id: PersistenceId, from: u64, to: u64) -
           (next, upper) = QueryCursor::after_row(row.sequence_nr, to);
           Ok((row, (next, to), upper))
         })
-        .collect()
+        .collect::<Result<_, _>>()
+        .map(DropOneByOne)
     }
   })
 }
@@ -194,7 +196,8 @@ where
           let upper = last.as_ref() == Some(&previous);
           Ok((row, (previous.clone(), bound.clone()), upper))
         })
-        .collect()
+        .collect::<Result<_, _>>()
+        .map(DropOneByOne)
     }
   })
 }
@@ -224,7 +227,8 @@ fn current_ids<P: Pages>(port: P) -> Source<PersistenceId> {
           cursor = Some(id.clone());
           Ok((id, (cursor.clone(), bound.clone()), false))
         })
-        .collect()
+        .collect::<Result<_, _>>()
+        .map(DropOneByOne)
     }
   })
 }
@@ -244,7 +248,7 @@ async fn discover<P: Pages>(port: P, delivered: DeliveredIds, limit: usize) -> P
   loop {
     let names = port.ids(scan.as_ref().map(PersistenceId::as_str), None, limit).await?.rows;
     let rows = names.len();
-    let mut fresh = VecDeque::new();
+    let mut fresh = DropOneByOne(VecDeque::new());
     for name in names {
       let id = PersistenceId::new(name).ok_or_else(invalid)?;
       if !QueryCursor::advances(scan.is_none(), true, scan.as_ref().is_some_and(|prev| prev < &id), false, false) {

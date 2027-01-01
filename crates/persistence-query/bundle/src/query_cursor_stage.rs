@@ -25,6 +25,7 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_persistence_domain::QueryCursor;
 use fraktor_persistence_port::{read_journal::ReadJournalError, PortFuture};
 use fraktor_stream_kernel::kernel::{
@@ -43,7 +44,7 @@ use crate::{page_call::PageCall, resume::Resume, ReadJournalSettings};
 const OUT: OutletId = OutletId::new(0);
 
 /// Each row carries its resume token and whether it is the last one of the query.
-pub(crate) type Page<T, K> = Result<VecDeque<(T, K, bool)>, ReadJournalError>;
+pub(crate) type Page<T, K> = Result<DropOneByOne<VecDeque<(T, K, bool)>>, ReadJournalError>;
 
 struct QueryCursorStage<T, C, F> {
   start: C,
@@ -84,7 +85,7 @@ struct Driver<T, C: Resume, F> {
   cursor: C,
   delivered: u64,
   generation: u64,
-  rows: VecDeque<(T, C::Token, bool)>,
+  rows: DropOneByOne<VecDeque<(T, C::Token, bool)>>,
   pending: Option<(PageCall<F>, Waker, AsyncCallback<u64>)>,
   timers: Option<StageTimers>,
 }
@@ -245,7 +246,7 @@ where
       cursor: self.start.clone(),
       delivered: 0,
       generation: 0,
-      rows: VecDeque::new(),
+      rows: DropOneByOne::default(),
       pending: None,
       timers: timers.clone(),
     };
