@@ -43,7 +43,7 @@ use crate::kernel::{
   },
   event,
   executor::FunctionBoundary,
-  message::{Envelope, Message},
+  message::{Envelope, Message, UntakenMessage},
   sync::{Arc, Weak},
 };
 
@@ -190,6 +190,9 @@ impl SharedTables {
   /// which drops it (`dispatch/Mailbox.scala:422-428`, `dispatch/Mailboxes.scala:69-72`). A full
   /// mailbox does not look at what it refuses (`dispatch/Mailbox.scala:642-650`). A panic of that
   /// drop stays inside, so the messages behind it still reach the dead letters.
+  ///
+  /// Any other message is held until it is published, and dropped here. A panic of that drop ends
+  /// the loop of the caller, and is not logged as the one of a message that somebody sent.
   pub(super) fn publish_dead_letter(&self, message: Message, sender: ActorRef, recipient: &ActorRef, refusal: Refusal) {
     #[cfg(feature = "test-support")]
     if message.is::<ActorControl>() {
@@ -201,7 +204,9 @@ impl SharedTables {
       return Self::drop_untaken(message, || dead_letters.system_tables());
     }
     let sender = sender.or_dead_letters(|| dead_letters.clone());
+    let held = UntakenMessage::new(message.clone(), || dead_letters.system_tables());
     let wrapped = DeadLetter::from_message(message, sender.clone(), recipient.clone());
     dead_letters.send_message(Message::new(wrapped), sender);
+    held.give_to(drop);
   }
 }

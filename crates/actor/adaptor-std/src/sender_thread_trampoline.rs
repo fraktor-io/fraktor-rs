@@ -20,10 +20,16 @@
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use fraktor_actor_port::{DeadLetterJob, DeadLetterTrampoline};
 
 use core::mem;
+
+#[cfg(test)]
+#[path = "sender_thread_trampoline_test.rs"]
+mod tests;
+
 thread_local! {
   static RUNNING: Cell<bool> = const { Cell::new(false) };
   static QUEUE: RefCell<VecDeque<DeadLetterJob>> = const { RefCell::new(VecDeque::new()) };
@@ -94,13 +100,24 @@ impl DeadLetterTrampoline for SenderThreadTrampoline {
 /// publication on the thread queued for ever. The queued jobs are taken
 /// out of the thread-local first and dropped after the borrow ends:
 /// dropping one inside the borrow could re-enter this trampoline and
-/// borrow the queue again.
+/// borrow the queue again. Each job goes by itself, because a second panic
+/// during the unwind would end the process.
 struct ThreadGuard;
 
 impl Drop for ThreadGuard {
   fn drop(&mut self) {
     if let Ok(()) = RUNNING.try_with(|running| running.set(false)) {}
     let queued = QUEUE.try_with(|queue| mem::take(&mut *queue.borrow_mut())).ok();
-    drop(queued);
+    queued.into_iter().flatten().for_each(drop_quietly);
+  }
+}
+
+/// Drops `job`, and keeps the panic of that drop inside. What it carries may panic as it is
+/// dropped as well.
+fn drop_quietly(job: DeadLetterJob) {
+  if let Err(payload) = catch_unwind(AssertUnwindSafe(|| drop(job))) {
+    if let Err(second) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
+      mem::forget(second);
+    }
   }
 }

@@ -29,19 +29,27 @@ use crate::kernel::sync::Arc;
 /// (`ActorRef.scala:656-692`). Rust drops it on the thread of its holder, and the `Drop` of a user
 /// may panic. So this holder drops what nobody has taken through [`SharedTables::drop_untaken`],
 /// whichever way the holder is left, also while another panic unwinds.
-pub(crate) struct UntakenMessage<'a> {
+///
+/// `S` finds the system. A holder that waits for another turn owns it, and the others borrow it.
+pub(crate) struct UntakenMessage<S: Fn() -> Option<Arc<SharedTables>>> {
   message: Option<Message>,
-  system: &'a dyn Fn() -> Option<Arc<SharedTables>>,
+  system: S,
 }
 
-impl<'a> UntakenMessage<'a> {
+/// What finds the system of a message that goes on from one function to the next.
+pub(crate) type SystemOf<'a> = &'a dyn Fn() -> Option<Arc<SharedTables>>;
+
+impl<S: Fn() -> Option<Arc<SharedTables>>> UntakenMessage<S> {
   /// Holds `message`. `system` finds the system that logs a panic of its drop, while it is there.
-  pub(crate) const fn new(message: Message, system: &'a dyn Fn() -> Option<Arc<SharedTables>>) -> Self {
+  pub(crate) const fn new(message: Message, system: S) -> Self {
     Self { message: Some(message), system }
   }
 
   /// Returns a second handle of the same message, which has to find its own receiver.
-  pub(crate) fn share(&self) -> Self {
+  pub(crate) fn share(&self) -> Self
+  where
+    S: Copy,
+  {
     Self { message: self.message.clone(), system: self.system }
   }
 
@@ -70,10 +78,10 @@ impl<'a> UntakenMessage<'a> {
   }
 }
 
-impl Drop for UntakenMessage<'_> {
+impl<S: Fn() -> Option<Arc<SharedTables>>> Drop for UntakenMessage<S> {
   fn drop(&mut self) {
     if let Some(message) = self.message.take() {
-      SharedTables::drop_untaken(message, self.system);
+      SharedTables::drop_untaken(message, &self.system);
     }
   }
 }

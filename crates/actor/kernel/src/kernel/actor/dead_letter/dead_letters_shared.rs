@@ -42,7 +42,7 @@ use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::mailbox::Refusal;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::event::EventStreamBusWeak;
-use crate::kernel::message::Message;
+use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::pattern::backoff::{ResetRestartCount, StartChild};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_domain::dispatch::mailbox::{
@@ -208,6 +208,11 @@ impl DeadLettersShared {
   /// without a sender (`ActorRef.scala:661, 684, 695, 714`). They take a message
   /// that was made from a dead letter for that dead letter, which is what a
   /// subscriber of Pekko is told.
+  ///
+  /// Each entry keeps a handle of the message behind everything that it does,
+  /// also when a subscriber panics. Nobody else may have kept it, and Pekko
+  /// leaves it to the garbage collector then, which fails nobody. So a panic
+  /// of its drop stays inside, and the system of `dead_letters` logs it.
   pub(crate) fn route_undeliverable(
     &self,
     message: Message,
@@ -217,18 +222,30 @@ impl DeadLettersShared {
     dead_letters: &ActorRef,
   ) {
     let message = message.into_refused(dead_letters);
+    UntakenMessage::new(message, || dead_letters.system_tables())
+      .lend(|message| self.take_undeliverable(message, sender, recipient, refusal, dead_letters));
+  }
+
+  fn take_undeliverable(
+    &self,
+    message: &Message,
+    sender: ActorRef,
+    recipient: ActorRef,
+    refusal: Refusal,
+    dead_letters: &ActorRef,
+  ) {
     let sender = sender.or_dead_letters(|| dead_letters.clone());
     // The mailbox of dead letters tells the dead letters handle a
     // `DeadLetter`, whose selection the handle unwraps (`Mailboxes.scala:71`,
     // `ActorRef.scala:705-714`).
     if message.is::<ActorSelectionMessage>() {
-      self.special_handle_at_dead_letters(&message, sender, dead_letters);
+      self.special_handle_at_dead_letters(message, sender, dead_letters);
       return;
     }
-    if Self::handle_watch(&message, dead_letters) {
+    if Self::handle_watch(message, dead_letters) {
       return;
     }
-    let class = self.payload_class(&message);
+    let class = self.payload_class(message);
     let route = match refusal {
       | Refusal::Closed => RejectedEnvelopeRoute::decide(class),
       | Refusal::Full => RejectedEnvelopeRoute::decide_full(class),
@@ -258,10 +275,11 @@ impl DeadLettersShared {
         }
       },
       | RejectedEnvelopeRoute::PublishSuppressedDeadLetter => {
-        self.publish(SuppressedDeadLetter::from_message(message, sender, dead_letters.clone()));
+        let event = SuppressedDeadLetter::from_message(message.clone(), sender, dead_letters.clone());
+        self.publish(event, dead_letters);
       },
       | RejectedEnvelopeRoute::PublishPlainDeadLetter => {
-        self.publish_dead_letter(DeadLetter::from_message(message, sender, recipient), dead_letters);
+        self.publish_dead_letter(DeadLetter::from_message(message.clone(), sender, recipient), dead_letters);
       },
     }
   }
@@ -279,9 +297,18 @@ impl DeadLettersShared {
   /// (`RemoteActorRefProvider.scala:134-148`).
   pub(crate) fn route_at_dead_letters(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
     let message = message.into_refused(dead_letters);
-    let carried = message.downcast_ref::<DeadLetter>().map_or(&message, DeadLetter::message);
-    let unwrapped = self.unwrapper.get().and_then(|unwrapper| unwrapper.unwrap(carried, dead_letters));
-    let message = unwrapped.map_or(message, Message::new);
+    let system = || dead_letters.system_tables();
+    UntakenMessage::new(message, system).lend(|message| {
+      let carried = message.downcast_ref::<DeadLetter>().map_or(message, DeadLetter::message);
+      match self.unwrapper.get().and_then(|unwrapper| unwrapper.unwrap(carried, dead_letters)) {
+        | Some(unwrapped) => UntakenMessage::new(Message::new(unwrapped), system)
+          .lend(|message| self.take_at_dead_letters(message, sender, dead_letters)),
+        | None => self.take_at_dead_letters(message, sender, dead_letters),
+      }
+    });
+  }
+
+  fn take_at_dead_letters(&self, message: &Message, sender: ActorRef, dead_letters: &ActorRef) {
     let sender = sender.or_dead_letters(|| dead_letters.clone());
     if let Some(dead) = message.downcast_ref::<DeadLetter>() {
       let dead = dead.clone();
@@ -291,10 +318,10 @@ impl DeadLettersShared {
       self.publish_dead_letter(dead, dead_letters);
       return;
     }
-    if self.special_handle_at_dead_letters(&message, sender.clone(), dead_letters) {
+    if self.special_handle_at_dead_letters(message, sender.clone(), dead_letters) {
       return;
     }
-    self.publish_dead_letter(DeadLetter::from_message(message, sender, dead_letters.clone()), dead_letters);
+    self.publish_dead_letter(DeadLetter::from_message(message.clone(), sender, dead_letters.clone()), dead_letters);
   }
 
   /// Does what `nobody`, a reference that names no actor or the dead letters handle, does with a
@@ -341,7 +368,8 @@ impl DeadLettersShared {
         return true;
       }
       if self.is_suppressed(selection.message()) {
-        self.publish(SuppressedDeadLetter::from_message(selection.message().clone(), sender, dead_letters.clone()));
+        let event = SuppressedDeadLetter::from_message(selection.message().clone(), sender, dead_letters.clone());
+        self.publish(event, dead_letters);
       } else {
         self.publish_dead_letter(
           DeadLetter::from_message(selection.message().clone(), sender, dead_letters.clone()),
@@ -351,7 +379,8 @@ impl DeadLettersShared {
       return true;
     }
     if self.is_suppressed(message) {
-      self.publish(SuppressedDeadLetter::from_message(message.clone(), sender, dead_letters.clone()));
+      let event = SuppressedDeadLetter::from_message(message.clone(), sender, dead_letters.clone());
+      self.publish(event, dead_letters);
       return true;
     }
     false
@@ -368,7 +397,8 @@ impl DeadLettersShared {
   pub(crate) fn route_unresolved(&self, message: Message, sender: ActorRef, empty: ActorRef, dead_letters: &ActorRef) {
     let sender = sender.or_dead_letters(|| dead_letters.clone());
     let route = EmptyReferenceRoute::decide(false, SelectionCarriage::Selected, self.payload_class(&message));
-    self.take_empty_route(route, message, sender, empty, dead_letters);
+    UntakenMessage::new(message, || dead_letters.system_tables())
+      .lend(|message| self.take_empty_route(route, message, sender, empty, dead_letters));
   }
 
   /// Routes a message told to `empty`, a reference whose path named no actor.
@@ -381,20 +411,25 @@ impl DeadLettersShared {
   /// Each event names `empty` as the recipient.
   pub(crate) fn route_at_empty(&self, message: Message, sender: ActorRef, empty: ActorRef, dead_letters: &ActorRef) {
     let message = message.into_refused(dead_letters);
+    UntakenMessage::new(message, || dead_letters.system_tables())
+      .lend(|message| self.take_at_empty(message, sender, empty, dead_letters));
+  }
+
+  fn take_at_empty(&self, message: &Message, sender: ActorRef, empty: ActorRef, dead_letters: &ActorRef) {
     let sender = sender.or_dead_letters(|| dead_letters.clone());
-    let dead = message.downcast_ref::<DeadLetter>().map(|dead| (dead.message().clone(), dead.sender().clone()));
+    let dead = message.downcast_ref::<DeadLetter>().map(|dead| (dead.message(), dead.sender().clone()));
     let in_dead_letter = dead.is_some();
     let (message, sender) = dead.unwrap_or((message, sender));
-    if Self::handle_watch(&message, &empty) {
+    if Self::handle_watch(message, &empty) {
       return;
     }
     let selected = message.downcast_ref::<ActorSelectionMessage>().map(|selection| {
       let carriage =
         if selection.wildcard_fan_out() { SelectionCarriage::FannedOut } else { SelectionCarriage::Selected };
-      (carriage, selection.message().clone())
+      (carriage, selection.message())
     });
     let (carriage, message) = selected.unwrap_or((SelectionCarriage::Direct, message));
-    let route = EmptyReferenceRoute::decide(in_dead_letter, carriage, self.payload_class(&message));
+    let route = EmptyReferenceRoute::decide(in_dead_letter, carriage, self.payload_class(message));
     self.take_empty_route(route, message, sender, empty, dead_letters);
   }
 
@@ -404,14 +439,15 @@ impl DeadLettersShared {
   /// `EmptyLocalActorRef.sendSystemMessage` names `deadLetters` as the sender
   /// and itself as the recipient (`ActorRef.scala:651-654, 688-696`).
   pub(crate) fn publish_system_at_nobody(&self, message: SystemMessage, nobody: ActorRef, dead_letters: &ActorRef) {
-    self.publish(SuppressedDeadLetter::from_message(Message::with_display(message), dead_letters.clone(), nobody));
+    let event = SuppressedDeadLetter::from_message(Message::with_display(message), dead_letters.clone(), nobody);
+    self.publish(event, dead_letters);
   }
 
   /// Does what `route` says with `message` for the reference `empty`.
   fn take_empty_route(
     &self,
     route: EmptyReferenceRoute,
-    message: Message,
+    message: &Message,
     sender: ActorRef,
     empty: ActorRef,
     dead_letters: &ActorRef,
@@ -424,10 +460,10 @@ impl DeadLettersShared {
         }
       },
       | EmptyReferenceRoute::PublishSuppressedDeadLetter => {
-        self.publish(SuppressedDeadLetter::from_message(message, sender, empty));
+        self.publish(SuppressedDeadLetter::from_message(message.clone(), sender, empty), dead_letters);
       },
       | EmptyReferenceRoute::PublishPlainDeadLetter => {
-        self.publish_dead_letter(DeadLetter::from_message(message, sender, empty), dead_letters);
+        self.publish_dead_letter(DeadLetter::from_message(message.clone(), sender, empty), dead_letters);
       },
     }
   }
@@ -459,28 +495,54 @@ impl DeadLettersShared {
     dead_letters: &ActorRef,
   ) {
     if ClosedSystemMessageRoute::is_suppressed_system_dead_letter(message.closed_kind()) {
-      self.publish(SuppressedDeadLetter::from_message(Message::with_display(message), recipient, dead_letters.clone()));
+      let message = Message::with_display(message);
+      self.publish(SuppressedDeadLetter::from_message(message, recipient, dead_letters.clone()), dead_letters);
     } else {
       let dead = DeadLetter::from_message(Message::with_display(message), recipient.clone(), recipient);
       self.publish_dead_letter(dead, dead_letters);
     }
   }
 
-  fn publish<E: Any + Send + Sync>(&self, event: E) {
+  /// Publishes `event` through the trampoline.
+  fn publish<E: Any + Send + Sync>(&self, event: E, dead_letters: &ActorRef) {
+    self.publish_then(event, dead_letters, |_| {});
+  }
+
+  /// Publishes `event` through the trampoline, and lends it to `then` behind the
+  /// subscribers.
+  ///
+  /// The trampoline may run this behind another publication, when the send has
+  /// returned, or may drop it without a run, when a subscriber before it panics.
+  /// So the publication holds the event as the entries of the rules hold the
+  /// message.
+  fn publish_then<E: Any + Send + Sync>(
+    &self,
+    event: E,
+    dead_letters: &ActorRef,
+    then: impl FnOnce(&Message) + Send + 'static,
+  ) {
+    let dead_letters = dead_letters.clone();
+    let event = UntakenMessage::new(Message::new(event), move || dead_letters.system_tables());
     let Some(bus) = self.bus.get().cloned() else {
       return;
     };
+    let job = move || {
+      event.lend(|event| {
+        bus.deliver::<E>(event);
+        then(event);
+      });
+    };
     let trampoline = self.trampoline.with(|trampoline| trampoline.clone());
     match trampoline {
-      | Some(trampoline) => trampoline.run(Box::new(move || bus.publish(event))),
-      | None => bus.publish(event),
+      | Some(trampoline) => trampoline.run(Box::new(job)),
+      | None => job(),
     }
   }
 
   /// Publishes `dead`.
   #[cfg(not(feature = "test-support"))]
-  fn publish_dead_letter(&self, dead: DeadLetter, _local_dead_letters: &ActorRef) {
-    self.publish(dead);
+  fn publish_dead_letter(&self, dead: DeadLetter, dead_letters: &ActorRef) {
+    self.publish(dead, dead_letters);
   }
 
   /// Publishes `dead` and hands it to the installed event sink, with its
@@ -491,27 +553,15 @@ impl DeadLettersShared {
   /// a subscriber would. A `Terminate` is not handed over: Pekko's
   /// `TestEventListener` skips it (`TestEventListener.scala:571`).
   #[cfg(feature = "test-support")]
-  fn publish_dead_letter(&self, dead: DeadLetter, local_dead_letters: &ActorRef) {
+  fn publish_dead_letter(&self, dead: DeadLetter, dead_letters: &ActorRef) {
     let sink = self.sink.with(|sink| sink.clone());
-    let Some(sink) = sink else {
-      self.publish(dead);
-      return;
+    let Some((sink, kind)) = sink.zip(DeadLetterKind::classify(&dead, dead_letters)) else {
+      return self.publish(dead, dead_letters);
     };
-    let Some(kind) = DeadLetterKind::classify(&dead, local_dead_letters) else {
-      self.publish(dead);
-      return;
-    };
-    let Some(bus) = self.bus.get().cloned() else {
-      return;
-    };
-    let job = move || {
-      bus.publish(dead.clone());
-      sink.publish_dead_letter(&dead, kind);
-    };
-    let trampoline = self.trampoline.with(|trampoline| trampoline.clone());
-    match trampoline {
-      | Some(trampoline) => trampoline.run(Box::new(job)),
-      | None => job(),
-    }
+    self.publish_then(dead, dead_letters, move |event| {
+      if let Some(dead) = event.downcast_ref::<DeadLetter>() {
+        sink.publish_dead_letter(dead, kind);
+      }
+    });
   }
 }
