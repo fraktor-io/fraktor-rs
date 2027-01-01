@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Workspace Rust
-description: Install the repository toolchain in a private runner directory before any Rust consumer.
+description: Select the repository toolchain, preinstalled read-only or installed in a private runner directory, before any Rust consumer.
 inputs:
   components:
     description: Comma-separated Rust components
@@ -11,10 +11,96 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Isolate rustup from other jobs
+    # A runner host may mount a rustup home read-only and name it in FRAKTOR_PREINSTALLED_RUSTUP_HOME.
+    # This step only reads files there. A tree that lacks anything the job asks for is not used at all.
+    # RUSTUP_HOME is the private directory either way, and a preinstalled toolchain is linked into it:
+    # no-std-reentry (ci.yml) and verify (lean-verify.yml) install a nightly after this action, and
+    # rustup cannot install anything into a read-only home.
+    - name: Look for a preinstalled toolchain
+      id: preinstalled
       shell: bash
-      run: printf 'RUSTUP_HOME=%s\n' "$RUNNER_TEMP/workspace-rust" >> "$GITHUB_ENV"
+      working-directory: ${{ github.workspace }}
+      env:
+        COMPONENTS: ${{ inputs.components }}
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        channel=$(sed -n 's/^channel = "\([^"]*\)".*/\1/p' rust-toolchain.toml)
+        if [ -z "$channel" ]; then
+          echo '::error::workspace-rust: rust-toolchain.toml names no channel' >&2
+          exit 1
+        fi
+
+        private="$RUNNER_TEMP/workspace-rust"
+        install_instead() {
+          echo "workspace-rust: installing Rust $channel in a private directory ($1)"
+          # rustup would follow a link of an earlier call in this job and write to the read-only tree.
+          # The settings of that call name the linked toolchain as the default, so they go with it.
+          if [ -d "$private/toolchains" ] && [ -n "$(find "$private/toolchains" -maxdepth 1 -type l)" ]; then
+            find "$private/toolchains" -maxdepth 1 -type l -exec rm -f {} +
+            rm -f "$private/settings.toml"
+          fi
+          printf 'RUSTUP_HOME=%s\n' "$private" >> "$GITHUB_ENV"
+          echo 'hit=false' >> "$GITHUB_OUTPUT"
+          exit 0
+        }
+
+        home="${FRAKTOR_PREINSTALLED_RUSTUP_HOME:-}"
+        [ -n "$home" ] || install_instead 'FRAKTOR_PREINSTALLED_RUSTUP_HOME unset'
+        [ -d "$home" ] || install_instead "missing preinstalled rustup home: $home"
+        # The link below needs an absolute path.
+        home=$(CDPATH='' cd -- "$home" && pwd -P) || install_instead 'preinstalled rustup home cannot be entered'
+
+        platform="$(uname -s) $(uname -m)"
+        case "$platform" in
+          'Linux x86_64') host=x86_64-unknown-linux-gnu ;;
+          'Linux aarch64' | 'Linux arm64') host=aarch64-unknown-linux-gnu ;;
+          'Darwin x86_64') host=x86_64-apple-darwin ;;
+          'Darwin arm64') host=aarch64-apple-darwin ;;
+          *) install_instead "unsupported host: $platform" ;;
+        esac
+
+        toolchain="$home/toolchains/$channel-$host"
+        rustlib="$toolchain/lib/rustlib"
+        program() { [ -f "$1" ] && [ -x "$1" ]; }
+        listed() { grep -qFx -- "$1" "$rustlib/components" 2>/dev/null; }
+
+        [ -d "$toolchain" ] || install_instead "missing toolchain dir: $toolchain"
+        for name in rustc cargo; do
+          program "$toolchain/bin/$name" || install_instead "missing program: $toolchain/bin/$name"
+        done
+
+        read -r -a components <<< "${COMPONENTS//[,$'\n']/ }"
+        for component in "${components[@]}"; do
+          case "$component" in
+            rustfmt) program "$toolchain/bin/rustfmt" && program "$toolchain/bin/cargo-fmt" ;;
+            clippy) program "$toolchain/bin/cargo-clippy" && program "$toolchain/bin/clippy-driver" ;;
+            llvm-tools | llvm-tools-preview) program "$rustlib/$host/bin/llvm-profdata" ;;
+            # rustup lists a component with its host, except one for all hosts such as rust-src.
+            *) listed "$component-$host" || listed "$component-preview-$host" \
+              || listed "$component" || listed "$component-preview" ;;
+          esac || install_instead "missing component: $component"
+        done
+
+        read -r -a targets <<< "${TARGETS//$'\n'/ }"
+        for target in "${targets[@]}"; do
+          listed "rust-std-$target" && compgen -G "$rustlib/$target/lib/libcore-*.rlib" > /dev/null \
+            || install_instead "missing target: $target"
+        done
+
+        echo "workspace-rust: reusing the preinstalled read-only Rust $channel for $host without a download" \
+          "(components: ${components[*]:-none}; targets: ${targets[*]:-none})"
+        # An earlier call in this job may have left a link or an installed toolchain here.
+        link="$private/toolchains/$channel-$host"
+        mkdir -p "$private/toolchains"
+        [ -L "$link" ] || rm -rf "$link"
+        ln -sfn "$toolchain" "$link"
+        # The default toolchain that `rustup toolchain install` sets in an empty home. RUSTUP_TOOLCHAIN would
+        # outrank every rust-toolchain file, outlive a later call, and change the cache key of rust-cache.
+        printf '%s\n' 'version = "12"' "default_toolchain = \"$channel-$host\"" > "$private/settings.toml"
+        printf 'RUSTUP_HOME=%s\n' "$private" >> "$GITHUB_ENV"
+        echo 'hit=true' >> "$GITHUB_OUTPUT"
     - name: Install the pinned release
+      if: steps.preinstalled.outputs.hit != 'true'
       shell: bash
       working-directory: ${{ github.workspace }}
       env:
@@ -23,7 +109,7 @@ runs:
         channel=$(sed -n 's/^channel = "\([^"]*\)".*/\1/p' rust-toolchain.toml)
         rustup toolchain install "$channel" --no-self-update --profile minimal --component "$COMPONENTS"
     - name: Install cross targets
-      if: inputs.targets != ''
+      if: steps.preinstalled.outputs.hit != 'true' && inputs.targets != ''
       shell: bash
       env:
         TARGETS: ${{ inputs.targets }}
