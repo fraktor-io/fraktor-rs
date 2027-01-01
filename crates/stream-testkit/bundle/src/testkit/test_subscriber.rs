@@ -370,12 +370,17 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
   /// Asserts that the next events are `OnNext` of each element of `all`, in order
   /// (`TestSubscriber.ManualProbe#expectNextN(all)`).
   ///
+  /// It pulls one element at a time, and none behind the one that fails. The iterator then drops the rest in
+  /// one go, which aborts the process if the drops of two elements panic. A test that has such elements hands
+  /// them over in a [`DropOneByOne`].
+  ///
   /// # Panics
   ///
   /// Panics if an event does not arrive before the default timeout or does not equal the next
   /// expected `OnNext`.
   pub fn expect_next_n_elements(&self, all: impl IntoIterator<Item = T>) -> &Self {
-    for expected in DropOneByOne(Vec::from_iter(all)) {
+    let mut all = DropOneByOne(Some(all.into_iter()));
+    while let Some(expected) = all.as_mut().and_then(Iterator::next) {
       self.expect_next(expected);
     }
     self

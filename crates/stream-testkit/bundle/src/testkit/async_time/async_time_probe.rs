@@ -652,8 +652,13 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   }
 
   /// Asserts the next downstream signals are `elements` in order (`expectNextN`).
+  ///
+  /// It pulls one element at a time, and none behind the one that fails. The iterator then drops the rest in
+  /// one go, which aborts the process if the drops of two elements panic. A test that has such elements hands
+  /// them over in a [`DropOneByOne`].
   pub fn expect_next_n(&mut self, elements: impl IntoIterator<Item = T>) -> &mut Self {
-    for element in DropOneByOne(Vec::from_iter(elements)) {
+    let mut elements = DropOneByOne(Some(elements.into_iter()));
+    while let Some(element) = elements.as_mut().and_then(Iterator::next) {
       self.expect_next(element);
     }
     self

@@ -30,6 +30,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   boundary::{Publisher, Subscriber},
@@ -89,6 +90,26 @@ const fn calm(id: i32) -> Held {
 
 const fn hostile(id: i32) -> Held {
   Held { id, is_hostile: true }
+}
+
+/// Expected elements that hold a hostile value themselves, and of which a probe may pull only the first.
+struct LastPull {
+  first: Option<Held>,
+  _own: Held,
+}
+
+impl LastPull {
+  const fn of(first: Held) -> Self {
+    Self { first: Some(first), _own: hostile(9) }
+  }
+}
+
+impl Iterator for LastPull {
+  type Item = Held;
+
+  fn next(&mut self) -> Option<Held> {
+    Some(self.first.take().expect("the probe pulls no element behind the one that fails"))
+  }
 }
 
 fn error(held: Held) -> StreamError {
@@ -199,6 +220,11 @@ failing_calls! {
   subscriber_next_n_elements_rest: subscriber([calm(1)], None),
     |probe| probe.expect_next_n_elements([calm(2), hostile(3)])
     => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)";
+  subscriber_next_n_lazy: subscriber([calm(1)], None), |probe| probe.expect_next_n_elements(LastPull::of(hostile(2)))
+    => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)";
+  subscriber_next_n_guarded_rest: subscriber([calm(1)], None),
+    |probe| probe.expect_next_n_elements(DropOneByOne(vec![calm(2), hostile(3), hostile(4)]))
+    => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)";
   subscriber_next_or_error_expected: subscriber([calm(1)], None),
     |probe| probe.expect_next_or_error(hostile(2), &error(calm(7)))
     => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)";
@@ -235,6 +261,11 @@ failing_calls! {
     => "expected onNext(1), got Some(Complete)";
   linear_next_n_rest: linear([calm(1)], None), |probe| probe.expect_next_n([calm(2), hostile(3)])
     => "assertion `left == right` failed\n  left: 1\n right: 2";
+  linear_next_n_lazy: linear([calm(1)], None), |probe| probe.expect_next_n(LastPull::of(hostile(2)))
+    => "assertion `left == right` failed\n  left: 1\n right: 2";
+  linear_next_n_guarded_rest: linear([calm(1)], None),
+    |probe| probe.expect_next_n(DropOneByOne(vec![calm(2), hostile(3), hostile(4)]))
+    => "assertion `left == right` failed\n  left: 1\n right: 2";
   linear_request_next_expected:
     LinearStreamProbe::<Held, Held>::manual_to_sink(Vec::new(), &ForeachSink::<Held>::new(drop), &Attributes::none()).0,
     |probe| probe.request_next(hostile(1))
@@ -263,6 +294,11 @@ failing_calls! {
   timed_next_received: timed([hostile(1)], None), |probe| probe.expect_next(calm(2))
     => "assertion `left == right` failed: unexpected element\n  left: 1\n right: 2";
   timed_next_n_rest: timed([calm(1)], None), |probe| probe.expect_next_n([calm(2), hostile(3)])
+    => "assertion `left == right` failed: unexpected element\n  left: 1\n right: 2";
+  timed_next_n_lazy: timed([calm(1)], None), |probe| probe.expect_next_n(LastPull::of(hostile(2)))
+    => "assertion `left == right` failed: unexpected element\n  left: 1\n right: 2";
+  timed_next_n_guarded_rest: timed([calm(1)], None),
+    |probe| probe.expect_next_n(DropOneByOne(vec![calm(2), hostile(3), hostile(4)]))
     => "assertion `left == right` failed: unexpected element\n  left: 1\n right: 2";
   timed_complete_received: timed([hostile(1)], None), |probe| probe.expect_complete()
     => "expected completion, got Some(Next(1))";
