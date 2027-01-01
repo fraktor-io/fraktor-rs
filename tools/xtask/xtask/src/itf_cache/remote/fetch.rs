@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use itf_cache_domain::{source_verdict, SourceFacts, SourceVerdict};
+use itf_cache_domain::{advance, source_verdict, SourceFacts, SourceVerdict};
 use tempfile::NamedTempFile;
 
 use super::{
@@ -117,23 +117,20 @@ pub(super) fn run_fetch(options: &FetchOptions) -> Result<(), String> {
   let already_local = total - missing.len();
 
   let use_network = !options.offline && !missing.is_empty();
-  let mut bucket = if use_network { healthy_bucket(options) } else { None };
-  let mut mirror_available = !options.mirror_url.is_empty();
-  // Every source is asked once, and the verdict on what is still missing names the next one.
+  let bucket = if use_network { healthy_bucket(options) } else { None };
+  let mut facts = SourceFacts {
+    already_local:    missing.is_empty(),
+    offline:          options.offline,
+    s3_available:     bucket.is_some(),
+    mirror_available: !options.mirror_url.is_empty(),
+  };
+  // `advance` uses up the source that was asked, and the verdict on the rest names the next one.
   loop {
-    let facts = SourceFacts {
-      already_local: missing.is_empty(),
-      offline: options.offline,
-      s3_available: bucket.is_some(),
-      mirror_available,
-    };
-    missing = match (source_verdict(facts), bucket.take()) {
+    let verdict = source_verdict(facts);
+    missing = match (verdict, bucket) {
       | (SourceVerdict::NoOp, _) => break,
       | (SourceVerdict::FetchS3, Some(bucket)) => fetch_s3(options, &catalogue, bucket, missing)?,
-      | (SourceVerdict::FetchMirror, _) => {
-        mirror_available = false;
-        fetch_mirror(options, &catalogue, missing)?
-      },
+      | (SourceVerdict::FetchMirror, _) => fetch_mirror(options, &catalogue, missing)?,
       | (SourceVerdict::FailMissing | SourceVerdict::FetchS3, _) => {
         for trace in &missing {
           eprintln!("[MISSING_TRACE] `{}` ({})", trace.path, trace.hash);
@@ -142,6 +139,7 @@ pub(super) fn run_fetch(options: &FetchOptions) -> Result<(), String> {
         return Err(format!("itf-cache fetch: {} of {total} trace(s) are missing: {reason}", missing.len()));
       },
     };
+    facts = advance(facts, verdict, missing.is_empty());
   }
   println!("itf-cache fetch: ok ({} fetched, {already_local} already local)", total - already_local);
   Ok(())

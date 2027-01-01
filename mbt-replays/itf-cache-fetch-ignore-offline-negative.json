@@ -1,0 +1,17 @@
+{
+  "spec": "tools/xtask/specs/boundary/itf_cache_fetch_boundary.qnt",
+  "source": "tools/xtask/tests/itf_cache_fetch_mbt.rs",
+  "layer": "domain",
+  "target_crate": "itf-cache-domain",
+  "target_files": [
+    "tools/xtask/itf-cache-domain/src/fetch_source.rs",
+    "tools/xtask/xtask/src/itf_cache/remote/fetch.rs"
+  ],
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "itf_cache_fetch_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "test": "ask_a_source_offline_diverges",
+  "role": "negative"
+}
