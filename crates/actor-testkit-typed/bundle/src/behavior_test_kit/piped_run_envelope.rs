@@ -21,9 +21,14 @@ use std::{
   sync::{Arc, Mutex, PoisonError},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_typed_kernel::context::PipedAdaptation;
 
 use crate::behavior_test_kit::stubbed::StubbedPipe;
+
+#[cfg(test)]
+#[path = "piped_run_envelope_test.rs"]
+mod tests;
 
 /// The adaptation a run of a piped future leaves when the future is ready.
 pub(crate) type ReadySlot = Arc<Mutex<Option<PipedAdaptation<Box<dyn Any + Send>>>>>;
@@ -44,12 +49,12 @@ impl PipedRunEnvelope {
   }
 
   /// Polls the future at most once and returns its adaptation when it was
-  /// ready.
-  pub(crate) fn poll(mut self) -> Option<PipedAdaptation<Box<dyn Any + Send>>> {
+  /// ready. The adaptation belongs to the kit until it is run.
+  pub(crate) fn poll(mut self) -> DropOneByOne<Option<PipedAdaptation<Box<dyn Any + Send>>>> {
     if let Some(run) = self.run.take() {
       run();
     }
-    self.ready.lock().unwrap_or_else(PoisonError::into_inner).take()
+    DropOneByOne(self.ready.lock().unwrap_or_else(PoisonError::into_inner).take())
   }
 }
 

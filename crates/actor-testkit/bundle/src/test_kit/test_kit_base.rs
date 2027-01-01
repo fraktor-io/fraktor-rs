@@ -315,12 +315,12 @@ impl TestKitBase {
   ///
   /// Mirrors `TestKitBase.expectMsgAllOf_internal`: every entry must equal a
   /// received message, and every received message an entry, in any order.
-  pub(crate) fn expect_msg_all_of<E>(&mut self, max: Duration, expected: &[&E]) -> Vec<Message>
+  pub(crate) fn expect_msg_all_of<E>(&mut self, max: Duration, expected: &[&E]) -> DropOneByOne<Vec<Message>>
   where
     E: ?Sized + Debug,
     Message: PartialEq<E>,
   {
-    // The messages belong to the kit until the call returns.
+    // The messages belong to the kit until a public method returns them.
     let received: Vec<Message> =
       self.receive_n(expected.len(), max).iter().map(|received| received.message().clone()).collect();
     let received = DropOneByOne(received);
@@ -332,7 +332,7 @@ impl TestKitBase {
         if unexpected.is_empty() { String::new() } else { format!("found unexpected {unexpected:?}") };
       panic!("{missing_part}{unexpected_part}");
     }
-    received.into_inner()
+    received
   }
 
   /// Waits for the next message and returns it when it is of one of `classes`.
@@ -452,8 +452,12 @@ impl TestKitBase {
   /// class" from "conforming class"; Rust has no subtyping between the values a
   /// message carries, so both checks reduce to "the message has the tagged
   /// type".
-  pub(crate) fn expect_msg_all_class_of<T: Any + Clone>(&mut self, max: Duration, classes: &[ClassOf<T>]) -> Vec<T> {
-    // The messages and the clones belong to the kit until the call returns.
+  pub(crate) fn expect_msg_all_class_of<T: Any + Clone>(
+    &mut self,
+    max: Duration,
+    classes: &[ClassOf<T>],
+  ) -> DropOneByOne<Vec<T>> {
+    // The messages and the clones belong to the kit until a public method returns them.
     let received = self.receive_n(classes.len(), max);
     let missing: Vec<&ClassOf<T>> =
       classes.iter().filter(|class| !received.iter().any(|message| class.matches(message.message()))).collect();
@@ -470,7 +474,7 @@ impl TestKitBase {
     let unexpected_part =
       if unexpected.is_empty() { String::new() } else { format!("found non-matching object(s) {unexpected:?}") };
     assert!(missing.is_empty() && unexpected.is_empty(), "{missing_part}{unexpected_part}");
-    values.into_inner()
+    values
   }
 
   /// Waits until `max` for no message at all.

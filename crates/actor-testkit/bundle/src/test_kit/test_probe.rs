@@ -262,7 +262,7 @@ impl TestProbe {
     Message: PartialEq<E>,
   {
     let max = self.default_timeout();
-    self.base.expect_msg_all_of(max, expected)
+    self.base.expect_msg_all_of(max, expected).into_inner()
   }
 
   /// Waits at most `max` for one message per entry in `expected`, in any order.
@@ -272,7 +272,7 @@ impl TestProbe {
     Message: PartialEq<E>,
   {
     let max = self.base.settings().dilated(max);
-    self.base.expect_msg_all_of(max, expected)
+    self.base.expect_msg_all_of(max, expected).into_inner()
   }
 
   /// Waits for the next message and returns it when it is of one of `classes`.

@@ -198,7 +198,7 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
     let raw = self.context.self_inbox().receive_raw();
     match raw.downcast::<PipedRunEnvelope>() {
       | Ok(envelope) => {
-        if let Some(adapt) = envelope.poll() {
+        if let Some(adapt) = envelope.poll().into_inner() {
           self.run_any(Box::new(AdaptPiped::new(adapt)));
         } else {
           self.run_tasks();
