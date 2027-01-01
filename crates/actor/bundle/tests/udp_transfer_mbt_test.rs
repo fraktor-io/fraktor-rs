@@ -20,6 +20,7 @@ mod support {
   mod kernel_log_filter_test;
   mod log_line_scenes;
   mod log_lines;
+  mod logging_adapter_lines_mbt_test;
   mod replay_trail;
   mod tcp_net;
   mod udp_net;
