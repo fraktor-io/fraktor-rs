@@ -210,6 +210,42 @@ fn the_first_request_is_the_size_of_the_input_buffer() {
   }
 }
 
+/// Lets the input boundary refill `max` times and expects `batch` as the size of every refill, the first time
+/// after `batch` elements. Refills that come too early add up to at least one request too many.
+fn expect_refills(max: u32, batch: i64) {
+  let system = StreamSystem::with_attributes(Attributes::input_buffer(1, max).expect("a valid buffer"));
+  let runner = ActorScriptRunner::new(&system, Script::<i64, i64>::new([(vec![1], vec![1])]), |flow| flow);
+  let refills = i64::from(max);
+  runner.downstream_subscription.request(refills * batch).expect("request");
+  assert_eq!(runner.upstream.expect_event(), PublisherEvent::RequestMore(i64::from(max)), "prefetch");
+  for refill in 0..refills {
+    for element in refill * batch..(refill + 1) * batch {
+      runner.upstream.send_next(element);
+      runner.downstream.expect_next(element);
+    }
+    assert_eq!(runner.upstream.expect_event(), PublisherEvent::RequestMore(batch), "refill {refill}");
+  }
+  runner.upstream.send_complete();
+  runner.downstream.expect_complete();
+  assert_eq!(runner.upstream.receive_within(Duration::ZERO), [], "requests beyond the refills");
+}
+
+/// Each refill requests half of the input buffer, and at least one element, once that many elements have left
+/// it (`ActorGraphInterpreter.scala:174-175,214-218`).
+#[test]
+fn each_refill_is_half_of_the_input_buffer() {
+  for (max, batch) in [(1, 1), (2, 1), (4, 2), (16, 8)] {
+    expect_refills(max, batch);
+  }
+}
+
+/// Negative control: a boundary that refills half of its buffer fails where the whole buffer is expected.
+#[test]
+#[should_panic(expected = "refill 0")]
+fn a_refill_of_another_size_is_detected() {
+  expect_refills(16, 16);
+}
+
 /// Negative control: an operator that produces another element than the script fails the run.
 #[test]
 #[should_panic(expected = "unexpected output")]
