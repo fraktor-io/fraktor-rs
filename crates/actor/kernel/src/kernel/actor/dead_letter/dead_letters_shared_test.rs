@@ -133,7 +133,7 @@ fn new_executor() -> Executor {
 /// carries. The bus is returned so the weak handle the shared state keeps can
 /// upgrade for the life of the test.
 fn shared_with_reports(executor: &mut Executor) -> (Arc<DeadLettersShared>, EventStreamBus, Arc<Mutex<Vec<Routed>>>) {
-  let shared = Arc::new(DeadLettersShared::new());
+  let shared = Arc::new(DeadLettersShared::new(Arc::default()));
   let bus = EventStreamBus::new();
   shared.set_bus(bus.downgrade());
   let delivered: Arc<Mutex<Vec<Routed>>> = Arc::new(Mutex::new(Vec::new()));
@@ -276,7 +276,7 @@ type DeadLetterBuckets = (Arc<Mutex<Vec<DeadLetter>>>, Arc<Mutex<Vec<SuppressedD
 fn shared_with_dead_letter_buckets(
   executor: &mut Executor,
 ) -> (Arc<DeadLettersShared>, EventStreamBus, DeadLetterBuckets) {
-  let shared = Arc::new(DeadLettersShared::new());
+  let shared = Arc::new(DeadLettersShared::new(Arc::default()));
   let bus = EventStreamBus::new();
   shared.set_bus(bus.downgrade());
   let dead_letters: Arc<Mutex<Vec<DeadLetter>>> = Arc::new(Mutex::new(Vec::new()));
