@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-path `quint-connect` MBT replay of
-//! `crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt` (#2743).
+//! `crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt` (#2743, #3979).
 //!
 //! Each step fails a real actor, takes the cause that its supervisor's decider
 //! received, and prints an `Error` event of it: with `StdOutLogger`, and with the
@@ -25,7 +25,7 @@
 
 use std::{
   cell::RefCell,
-  env,
+  env, error, fmt,
   io::{self, BufRead, BufReader, Write},
   process::{Child, ChildStdin, ChildStdout, Command, Stdio},
   rc::Rc,
@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::{
     actor_system::ActorSystem,
     error::ActorKilledError,
     logging::{std_out::StdOutLogger, Error, EventSink},
-    supervision::{ActorError, FailureCause, SupervisorStrategy},
+    supervision::{ActorError, FailureCause, NoStackTrace, SupervisorStrategy},
     Actor, ActorContext, Kill, Props,
   },
   message::Message,
@@ -48,7 +48,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_testkit::event_filter::EventSinkRegistry;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{
-  runner::{run_test, Config as TestRunner, RunConfig},
+  runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result as QuintResult, State, Step,
 };
 use serde::Deserialize;
@@ -80,20 +80,37 @@ const ORIGINS: [Origin; 5] =
 enum Value {
   ActorKilled,
   AskTimeout,
+  MyCause,
   Unknown,
 }
 
-const VALUES: [Value; 3] = [Value::ActorKilled, Value::AskTimeout, Value::Unknown];
+const VALUES: [Value; 4] = [Value::ActorKilled, Value::AskTimeout, Value::MyCause, Value::Unknown];
 
 impl Value {
   fn raise(self) -> ActorError {
     match self {
       | Self::ActorKilled => ActorError::from(ActorKilledError::new("raised")),
       | Self::AskTimeout => ActorError::from(AskTimeoutError::new("raised")),
+      | Self::MyCause => ActorError::no_stack_trace(MyCause),
       | Self::Unknown => ActorError::custom("raised"),
     }
   }
 }
+
+/// `class MyCause(msg: String) extends RuntimeException(msg) with NoStackTrace`
+/// (`LoggerSpec.scala:331`).
+#[derive(Debug)]
+struct MyCause;
+
+impl fmt::Display for MyCause {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("raised")
+  }
+}
+
+impl error::Error for MyCause {}
+
+impl NoStackTrace for MyCause {}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
@@ -353,6 +370,8 @@ struct Trail {
   step: usize,
   action: String,
   steps_replayed: usize,
+  /// What each step raised, and where.
+  raised: Vec<(Origin, Value)>,
   differences: Differences,
 }
 
@@ -398,6 +417,7 @@ impl ReplayDriver {
   }
 
   fn log(&mut self, origin: Origin, value: Value) {
+    self.trail.borrow_mut().raised.push((origin, value));
     self.printed = self.printer.print(Some((origin, value)));
   }
 }
@@ -425,6 +445,7 @@ impl ItfReplayDriver for ReplayDriver {
     match action {
       | "init" => self.printed = self.printer.print(None),
       | "mutantValueBeforeWrapper" => self.log(Origin::Initialization, Value::AskTimeout),
+      | "mutantOnlyPekkosOwn" => self.log(Origin::Receive, Value::MyCause),
       | "log" | "step" => self.log(pick(step, "origin")?, pick(step, "value")?),
       | other => panic!("unexpected Quint action: {other}"),
     }
@@ -454,10 +475,10 @@ impl State<ReplayDriver> for Observed {
   }
 }
 
-fn replay(printer: Printer, step: &str, max_samples: usize, max_steps: usize) -> Trail {
+fn replay(printer: Printer, step: &str, max_samples: usize, max_steps: usize, mode: ReplayMode) -> Trail {
   let driver = ReplayDriver::new(printer);
   let trail = Rc::clone(&driver.trail);
-  let config = TestRunner {
+  let config = Config {
     test_name: format!("log_stack_trace {step}"),
     gen_config: RunConfig {
       spec: String::from(SPEC),
@@ -469,7 +490,7 @@ fn replay(printer: Printer, step: &str, max_samples: usize, max_steps: usize) ->
       seed: String::from(SEED),
     },
   };
-  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+  if mode == ReplayMode::Cache {
     ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
   } else {
     run_test(driver, config)
@@ -478,21 +499,64 @@ fn replay(printer: Printer, step: &str, max_samples: usize, max_steps: usize) ->
   Rc::into_inner(trail).expect("replay finished").into_inner()
 }
 
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn log_stack_trace_matches_quint() {
-  let trail = replay(Printer::StdOutLogger, "step", 5, 30);
+fn mode_of_the_run() -> ReplayMode {
+  ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE")
+}
+
+fn assert_matches_the_model(printer: Printer, mode: ReplayMode) {
+  let trail = replay(printer, "step", 5, 30, mode);
   assert!(trail.steps_replayed >= 30, "the walks replay steps: {}", trail.steps_replayed);
+  for origin in [Origin::Receive, Origin::Initialization, Origin::Restart] {
+    assert!(
+      trail.raised.contains(&(origin, Value::MyCause)),
+      "the walks raise a `NoStackTrace` of their own: {origin:?}"
+    );
+  }
   assert_eq!(trail.differences, Differences::new());
 }
 
+fn assert_rejects(mutant: &str, modelled: Printed, printed: Printed, mode: ReplayMode) {
+  let trail = replay(Printer::StdOutLogger, mutant, 1, 1, mode);
+  assert_eq!(trail.differences, [(1, String::from(mutant), modelled, printed)], "the model is not Pekko's");
+}
+
 // Negative control: a wrapper that is told by the value it was raised around.
+fn assert_rejects_a_wrapper_told_by_its_value(mode: ReplayMode) {
+  assert_rejects("mutantValueBeforeWrapper", Printed::ClassAndMessage, Printed::StackTrace, mode);
+}
+
+// Negative control: a rule that knows only the `NoStackTrace` exceptions of Pekko itself (#3979).
+fn assert_rejects_a_rule_of_pekkos_own_exceptions(mode: ReplayMode) {
+  assert_rejects("mutantOnlyPekkosOwn", Printed::StackTrace, Printed::ClassAndMessage, mode);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn log_stack_trace_matches_quint() {
+  assert_matches_the_model(Printer::StdOutLogger, mode_of_the_run());
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn log_stack_trace_rejects_a_wrapper_told_by_its_value() {
-  let trail = replay(Printer::StdOutLogger, "mutantValueBeforeWrapper", 1, 1);
-  let expected = (1, String::from("mutantValueBeforeWrapper"), Printed::ClassAndMessage, Printed::StackTrace);
-  assert_eq!(trail.differences, [expected], "the model leaves out the trace that Pekko prints");
+  assert_rejects_a_wrapper_told_by_its_value(mode_of_the_run());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn log_stack_trace_rejects_a_rule_of_pekkos_own_exceptions() {
+  assert_rejects_a_rule_of_pekkos_own_exceptions(mode_of_the_run());
+}
+
+#[test]
+fn log_stack_trace_matches_cached_walks() {
+  assert_matches_the_model(Printer::StdOutLogger, ReplayMode::Cache);
+}
+
+#[test]
+fn log_stack_trace_rejects_each_cached_mutant() {
+  assert_rejects_a_wrapper_told_by_its_value(ReplayMode::Cache);
+  assert_rejects_a_rule_of_pekkos_own_exceptions(ReplayMode::Cache);
 }
 
 // `TestEventListener` prints an event that no filter matches through
@@ -500,9 +564,12 @@ fn log_stack_trace_rejects_a_wrapper_told_by_its_value() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn event_sink_registry_log_stack_trace_matches_quint() {
-  let trail = replay(Printer::EventSink(SinkProcess::start(), |text| text), "step", 5, 30);
-  assert!(trail.steps_replayed >= 30, "the walks replay steps: {}", trail.steps_replayed);
-  assert_eq!(trail.differences, Differences::new());
+  assert_matches_the_model(Printer::EventSink(SinkProcess::start(), |text| text), mode_of_the_run());
+}
+
+#[test]
+fn event_sink_registry_log_stack_trace_matches_cached_walks() {
+  assert_matches_the_model(Printer::EventSink(SinkProcess::start(), |text| text), ReplayMode::Cache);
 }
 
 // Negative control: the registry with a `NoStackTrace` on a line of its own, and
@@ -513,7 +580,7 @@ fn event_sink_registry_log_stack_trace_rejects_the_class_below_the_event() {
   let on_a_new_line: fn(String) -> String = |text| text.replacen(" message (", " message\n(", 1);
   let without_frames: fn(String) -> String = |text| text.lines().take(2).collect::<Vec<_>>().join("\n");
   for (change, model) in [(on_a_new_line, Printed::ClassAndMessage), (without_frames, Printed::StackTrace)] {
-    let trail = replay(Printer::EventSink(SinkProcess::start(), change), "step", 5, 30);
+    let trail = replay(Printer::EventSink(SinkProcess::start(), change), "step", 5, 30, mode_of_the_run());
     let mut found: Vec<_> =
       trail.differences.into_iter().map(|(_, action, model, printed)| (action, model, printed)).collect();
     found.dedup();

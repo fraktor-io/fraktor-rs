@@ -18,8 +18,14 @@ use super::CauseClass;
 use crate::event::{CausePayload, StackTraceDecision};
 use crate::supervision::SupervisionFailureKind;
 
-const PAYLOADS: [CausePayload; 4] =
-  [CausePayload::ActorKilled, CausePayload::DeathPact, CausePayload::AskTimeout, CausePayload::Other];
+/// Every payload, and whether its own class is a `NoStackTrace`.
+const PAYLOADS: [(CausePayload, Option<&str>, bool); 5] = [
+  (CausePayload::ActorKilled, Some("ActorKilledException"), true),
+  (CausePayload::DeathPact, Some("DeathPactException"), true),
+  (CausePayload::AskTimeout, Some("AskTimeoutException"), true),
+  (CausePayload::ApplicationNoStackTrace, None, true),
+  (CausePayload::Other, None, false),
+];
 
 #[test]
 fn a_kind_that_pekko_raises_as_one_exception_decides_whatever_the_value_is() {
@@ -29,7 +35,7 @@ fn a_kind_that_pekko_raises_as_one_exception_decides_whatever_the_value_is() {
     (SupervisionFailureKind::Killed, "ActorKilledException", true),
     (SupervisionFailureKind::DeathPact, "DeathPactException", true),
   ] {
-    for payload in PAYLOADS {
+    for (payload, ..) in PAYLOADS {
       assert_eq!(CauseClass::of_failure(kind, payload).map(CauseClass::name), Some(name));
       assert_eq!(StackTraceDecision::leaves_out(kind, payload), no_stack_trace, "{name}");
     }
@@ -39,14 +45,9 @@ fn a_kind_that_pekko_raises_as_one_exception_decides_whatever_the_value_is() {
 #[test]
 fn the_value_decides_for_a_failure_that_the_actor_raised_itself() {
   for kind in [SupervisionFailureKind::MessageHandling, SupervisionFailureKind::NonException] {
-    for (payload, name) in PAYLOADS.into_iter().zip([
-      Some("ActorKilledException"),
-      Some("DeathPactException"),
-      Some("AskTimeoutException"),
-      None,
-    ]) {
+    for (payload, name, no_stack_trace) in PAYLOADS {
       assert_eq!(CauseClass::of_failure(kind, payload).map(CauseClass::name), name);
-      assert_eq!(StackTraceDecision::leaves_out(kind, payload), name.is_some(), "{name:?}");
+      assert_eq!(StackTraceDecision::leaves_out(kind, payload), no_stack_trace, "{name:?}");
     }
   }
 }

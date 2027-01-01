@@ -21,6 +21,7 @@ use core::any::{self, Any, TypeId};
 use core::fmt;
 
 use fraktor_actor_domain::event::{CauseClass, CausePayload, StackTraceDecision};
+use fraktor_actor_domain::supervision::SupervisionFailureKind;
 
 use crate::kernel::{
   actor::actor_path::ActorPath,
@@ -258,12 +259,36 @@ impl FailureCause {
 
   /// Returns whether a log event leaves out the stack trace of this cause, as
   /// `Logging.stackTraceFor` does for a `NoStackTrace` (Logging.scala:1165-1174).
-  pub(crate) fn leaves_out_stack_trace(&self) -> bool {
+  ///
+  /// These are the `NoStackTrace` exceptions of Pekko that the kernel raises, and
+  /// the errors that were made with [`ActorError::no_stack_trace`] or
+  /// [`ActorError::custom_no_stack_trace`]. A wrapper such as
+  /// `ActorInitializationException` has a stack trace whatever it was raised
+  /// around.
+  pub fn leaves_out_stack_trace(&self) -> bool {
     StackTraceDecision::leaves_out(self.kind().to_domain(), self.payload())
   }
 
-  /// Returns which of the kernel's own exceptions the value of this cause is, or
-  /// the recorded type where the value itself was not kept.
+  /// Returns whether a log event leaves out the stack trace of `cause`, a value
+  /// that an application logs.
+  pub(crate) fn value_leaves_out_stack_trace<C: 'static>(cause: &C) -> bool {
+    let value: &dyn Any = cause;
+    match value.downcast_ref::<ActorError>() {
+      | Some(error) => Self::from_actor_error(error.clone()).leaves_out_stack_trace(),
+      | None => Self::name_leaves_out_stack_trace(any::type_name::<C>()),
+    }
+  }
+
+  /// Returns whether a log event leaves out the stack trace of a cause of the
+  /// class `name`, the simple name of an exception of Pekko or the full name of a
+  /// Rust type.
+  pub(crate) fn name_leaves_out_stack_trace(name: &str) -> bool {
+    StackTraceDecision::is_no_stack_trace(name.as_bytes())
+      || StackTraceDecision::leaves_out(SupervisionFailureKind::MessageHandling, Self::payload_of_type(name))
+  }
+
+  /// Returns what the kernel knows of the class of the value, or of the recorded
+  /// type where the value itself was not kept.
   fn payload(&self) -> CausePayload {
     match self.value().map_or(CausePayload::Other, ErrorCause::payload) {
       | CausePayload::Other => self.cause_type().map_or(CausePayload::Other, Self::payload_of_type),

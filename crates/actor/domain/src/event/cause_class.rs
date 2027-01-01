@@ -40,7 +40,7 @@ pub enum CauseClass {
 
 impl CauseClass {
   /// Returns the class of a failure of `kind` whose value is `payload`, or
-  /// `None` when neither tells it.
+  /// `None` when neither tells it, as for every class of an application.
   ///
   /// A kind that Pekko raises as one exception decides first; the value decides
   /// for a failure that the actor raised itself.
@@ -54,7 +54,7 @@ impl CauseClass {
         | CausePayload::ActorKilled => Some(Self::ActorKilled),
         | CausePayload::DeathPact => Some(Self::DeathPact),
         | CausePayload::AskTimeout => Some(Self::AskTimeout),
-        | CausePayload::Other => None,
+        | CausePayload::ApplicationNoStackTrace | CausePayload::Other => None,
       },
     }
   }

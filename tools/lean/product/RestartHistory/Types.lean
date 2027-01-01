@@ -951,13 +951,14 @@ inductive supervision.supervision_failure_kind.SupervisionFailureKind where
 | NonException : supervision.supervision_failure_kind.SupervisionFailureKind
 
 /-- [fraktor_actor_domain::event::cause_payload::CausePayload]
-    Source: 'crates/actor/domain/src/event/cause_payload.rs', lines 23:0-32:1
+    Source: 'crates/actor/domain/src/event/cause_payload.rs', lines 24:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive event.cause_payload.CausePayload where
 | ActorKilled : event.cause_payload.CausePayload
 | DeathPact : event.cause_payload.CausePayload
 | AskTimeout : event.cause_payload.CausePayload
+| ApplicationNoStackTrace : event.cause_payload.CausePayload
 | Other : event.cause_payload.CausePayload
 
 /-- [fraktor_actor_domain::event::event_filter_decision::EventFilterDecision]

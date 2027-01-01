@@ -30,7 +30,7 @@ use core::{
 use fraktor_actor_port::PanicPayload;
 
 use crate::kernel::{
-  actor::supervision::{ErrorCause, FailureCause, FailureDescriptions},
+  actor::supervision::{ErrorCause, FailureCause, FailureDescriptions, NoStackTrace},
   execution_host::catch_unwind,
   sync::Arc,
 };
@@ -45,6 +45,8 @@ struct ErrorVTable {
   display: fn(&(dyn Any + Send + Sync), &mut fmt::Formatter<'_>) -> fmt::Result,
   debug: fn(&(dyn Any + Send + Sync), &mut fmt::Formatter<'_>) -> fmt::Result,
   as_error: fn(&(dyn Any + Send + Sync)) -> Option<&(dyn Error + Send + Sync + 'static)>,
+  /// Whether the type was declared a [`NoStackTrace`] when the failure was made.
+  no_stack_trace: bool,
 }
 
 /// Internal `core::error::Error` wrapper for ad-hoc text errors created via
@@ -78,6 +80,7 @@ impl PanicPayloadHolder {
     display: |any, formatter| formatter.write_str(Self::text(any)),
     debug: |any, formatter| formatter.write_str(Self::text(any)),
     as_error: |_| None,
+    no_stack_trace: false,
   };
 
   fn text(any: &(dyn Any + Send + Sync)) -> &str {
@@ -189,23 +192,63 @@ impl ActorError {
   /// [`is::<T>`](Self::is), [`downcast_ref::<T>`](Self::downcast_ref), and
   /// `FailureCause::is::<T>` / `with_ref::<T>` match `T` directly.
   pub fn custom<T: Any + Send + Sync + fmt::Display + fmt::Debug + 'static>(value: T) -> Self {
-    const fn vtable_for<T: Any + Send + Sync + fmt::Display + fmt::Debug + 'static>() -> &'static ErrorVTable {
-      &ErrorVTable {
-        cause_type: any::type_name::<T>,
-        display: |any, formatter| match any.downcast_ref::<T>() {
-          | Some(concrete) => fmt::Display::fmt(concrete, formatter),
-          | None => formatter.write_str(any::type_name::<T>()),
-        },
-        debug: |any, formatter| match any.downcast_ref::<T>() {
-          | Some(concrete) => fmt::Debug::fmt(concrete, formatter),
-          | None => formatter.write_str(any::type_name::<T>()),
-        },
-        as_error: |_| None,
-      }
-    }
+    Self::from_value(value, const { &Self::custom_vtable::<T, false>() })
+  }
 
+  /// Creates an [`ActorError`] carrying `error`, which a logger prints without a
+  /// stack trace.
+  ///
+  /// Mirrors an exception that mixes in `NoStackTrace` (`Logging.scala:1167`). In
+  /// everything else the failure is the one that [`From`] makes of `error`.
+  pub fn no_stack_trace<E: Error + NoStackTrace + Send + Sync + 'static>(error: E) -> Self {
+    Self::from_value(error, const { &Self::error_vtable::<E, true>() })
+  }
+
+  /// Creates an [`ActorError`] carrying an arbitrary concrete value `T` that does
+  /// not necessarily implement `core::error::Error`, and that a logger prints
+  /// without a stack trace.
+  ///
+  /// Mirrors an exception that mixes in `NoStackTrace` (`Logging.scala:1167`). In
+  /// everything else the failure is the one that [`custom`](Self::custom) makes of
+  /// `value`.
+  pub fn custom_no_stack_trace<T: Any + NoStackTrace + Send + Sync + fmt::Display + fmt::Debug + 'static>(
+    value: T,
+  ) -> Self {
+    Self::from_value(value, const { &Self::custom_vtable::<T, true>() })
+  }
+
+  fn from_value<T: Any + Send + Sync>(value: T, vtable: &'static ErrorVTable) -> Self {
     let boxed: Box<dyn Any + Send + Sync> = Box::new(value);
-    Self { value: Arc::from(boxed), vtable: vtable_for::<T>() }
+    Self { value: Arc::from(boxed), vtable }
+  }
+
+  const fn custom_vtable<T, const NO_STACK_TRACE: bool>() -> ErrorVTable
+  where
+    T: Any + Send + Sync + fmt::Display + fmt::Debug + 'static,
+  {
+    ErrorVTable {
+      cause_type: any::type_name::<T>,
+      display: |any, formatter| match any.downcast_ref::<T>() {
+        | Some(concrete) => fmt::Display::fmt(concrete, formatter),
+        | None => formatter.write_str(any::type_name::<T>()),
+      },
+      debug: |any, formatter| match any.downcast_ref::<T>() {
+        | Some(concrete) => fmt::Debug::fmt(concrete, formatter),
+        | None => formatter.write_str(any::type_name::<T>()),
+      },
+      as_error: |_| None,
+      no_stack_trace: NO_STACK_TRACE,
+    }
+  }
+
+  const fn error_vtable<E, const NO_STACK_TRACE: bool>() -> ErrorVTable
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    ErrorVTable {
+      as_error: |any| any.downcast_ref::<E>().map(|concrete| concrete as &(dyn Error + Send + Sync + 'static)),
+      ..Self::custom_vtable::<E, NO_STACK_TRACE>()
+    }
   }
 
   /// Converts a boxed panic payload caught by an `ExecutionHost` into an
@@ -423,7 +466,9 @@ impl ActorError {
     };
     let thrown = match self.thrown().downcast_ref::<PanicPayloadHolder>() {
       | Some(holder) => holder.cause.clone(),
-      | None => ErrorCause::Shared(Arc::clone(self.thrown_value())),
+      | None => {
+        ErrorCause::Shared { value: Arc::clone(self.thrown_value()), no_stack_trace: self.vtable.no_stack_trace }
+      },
     };
     thrown.with_below(below)
   }
@@ -431,23 +476,7 @@ impl ActorError {
 
 impl<E: Error + Send + Sync + 'static> From<E> for ActorError {
   fn from(error: E) -> Self {
-    const fn vtable_for<E: Error + Send + Sync + 'static>() -> &'static ErrorVTable {
-      &ErrorVTable {
-        cause_type: any::type_name::<E>,
-        display: |any, formatter| match any.downcast_ref::<E>() {
-          | Some(concrete) => fmt::Display::fmt(concrete, formatter),
-          | None => formatter.write_str(any::type_name::<E>()),
-        },
-        debug: |any, formatter| match any.downcast_ref::<E>() {
-          | Some(concrete) => fmt::Debug::fmt(concrete, formatter),
-          | None => formatter.write_str(any::type_name::<E>()),
-        },
-        as_error: |any| any.downcast_ref::<E>().map(|concrete| concrete as &(dyn Error + Send + Sync + 'static)),
-      }
-    }
-
-    let boxed: Box<dyn Any + Send + Sync> = Box::new(error);
-    Self { value: Arc::from(boxed), vtable: vtable_for::<E>() }
+    Self::from_value(error, const { &Self::error_vtable::<E, false>() })
   }
 }
 

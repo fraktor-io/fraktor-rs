@@ -119,6 +119,19 @@ pub trait LogEvent {
     None
   }
 
+  /// Returns whether the cause is a `NoStackTrace`, which a logger writes as its
+  /// class and its message alone.
+  ///
+  /// Mirrors the type test `case _: NoStackTrace` of `Logging.stackTraceFor`
+  /// (`event/Logging.scala:1167`). It answers from the cause itself, so it holds
+  /// also on a host that cannot walk its stack, where
+  /// [`cause_stack_trace`](Self::cause_stack_trace) is `None` for every cause. An
+  /// event without a cause, or with `Error.NoCause`, answers `false`; that is the
+  /// business of [`logged_cause`](Self::logged_cause). The default is `false`.
+  fn cause_is_no_stack_trace(&self) -> bool {
+    false
+  }
+
   /// Returns the failure that the cause was raised around, or `None` when the
   /// cause has none or the event has no cause.
   ///
