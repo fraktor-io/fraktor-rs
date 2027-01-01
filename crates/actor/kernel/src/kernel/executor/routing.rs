@@ -524,7 +524,7 @@ impl SharedTables {
       settle_unwind(|| drop(props), || mailbox.close_after_failed_creation());
       let head_ref = ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed));
       let head_ref = self
-        .finish_new_head(head_ref, &routed, parent.as_ref(), origin)
+        .finish_new_head(head_ref, &routed, parent.as_ref())
         .map_err(|payload| Self::refuse_queue(problem.clone(), payload))?;
       // The head has its routees before it starts (`routing/RoutedActorCell.scala:114-128`), which its
       // parent may do before this creation goes on.
@@ -551,7 +551,9 @@ impl SharedTables {
       })?;
       // What the mailbox type sent to the head goes on once the head has started
       // (`RepointableActorRef.scala:129-131, 224-250`).
-      return routed.finish_start(None).map(|()| started).map_err(|payload| {
+      // A parent that starts the head later does that itself.
+      let sent_on = if origin.is_deferred() { Ok(()) } else { routed.finish_start() };
+      return sent_on.map(|()| started).map_err(|payload| {
         self.leave_started_router_head(&head_ref_for_abort, parent_for_cleanup.as_ref());
         Self::refuse_queue(problem, payload).into()
       });
@@ -604,7 +606,7 @@ impl SharedTables {
     settle_unwind(|| drop(props), || mailbox.close_after_failed_creation());
     let head_ref = ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed));
     let head_ref = self
-      .finish_new_head(head_ref, &routed, parent.as_ref(), origin)
+      .finish_new_head(head_ref, &routed, parent.as_ref())
       .map_err(|payload| Self::refuse_queue(problem.clone(), payload))?;
     // A parent that starts the head later finds the plan in the head's entry.
     let (waiting, first) = if origin.is_deferred() {
@@ -628,7 +630,11 @@ impl SharedTables {
       // an attached pool makes in the turn of its parent.
       .with_child_names_after(count);
     let Some(first) = first else {
-      return self.install_actor(head, parent, strategy, origin, recheck_parent);
+      return settle_unwind(
+        || self.install_actor(head, parent, strategy, origin, recheck_parent),
+        || routed.abandon_holding(),
+      )
+      .inspect_err(|_| routed.abandon_holding());
     };
     self.start_new_pool(head, first, parent, &strategy, origin, recheck_parent).map_err(|failure| match failure {
       | RouterPartFailure::Thrown(payload) => Self::refuse_queue(problem, payload).into(),
@@ -637,10 +643,9 @@ impl SharedTables {
   }
 
   /// Finishes the reference of a new router head and makes its queue, as
-  /// [`finish_new_ref`](Self::finish_new_ref) does. What the mailbox type of the user's
-  /// sends to the head is held until the start is over, as the `UnstartedCell` of every
-  /// router keeps it (`RepointableActorRef.scala:95-104,112-133`). A head that its parent
-  /// starts later keeps it in its mailbox.
+  /// [`finish_new_ref`](Self::finish_new_ref) does. From here on the router holds what it is
+  /// sent, also by the mailbox type of the user's, until its start is over, as the
+  /// `UnstartedCell` of every router keeps it (`RepointableActorRef.scala:95-104,112-133`, #4034).
   ///
   /// # Errors
   ///
@@ -650,17 +655,11 @@ impl SharedTables {
     head: ActorRef,
     routed: &RoutedEndpoint,
     parent: Option<&ActorRef>,
-    origin: SpawnOrigin,
   ) -> Result<ActorRef, PanicPayload> {
     let head = head.with_kind(ActorRefKind::RouterHead).with_parent(parent.unwrap_or_else(|| self.user_guardian()));
     let mailbox = routed.head_mailbox();
-    if mailbox.awaits_queue() {
-      routed.hold_until_started(&head);
-    }
+    routed.hold_until_started(&head);
     mailbox.make_queue(&head).inspect_err(|_| routed.abandon_holding())?;
-    if origin.is_deferred() {
-      routed.return_held_to_head();
-    }
     Ok(head)
   }
 
@@ -725,7 +724,7 @@ impl SharedTables {
     // (`RepointableActorRef.scala:129-131, 224-250`, #2652).
     let mut routed = Ok(());
     let started = RouterPartFailure::of(|| {
-      let rest = || routed = endpoint.finish_start(None);
+      let rest = || routed = endpoint.finish_start();
       if Mailbox::start_and_then(&mailbox, || {}, |mailbox| head_ref.hand_on_waiting(mailbox), Some(rest)) {
         Ok(())
       } else {
@@ -942,19 +941,15 @@ impl SharedTables {
   ///
   /// When that fails, the unstarted head keeps what it holds, as the `UnstartedCell`
   /// that nothing replaces does (`RepointableActorRef.scala:112-135`, #3039).
-  pub(super) fn start_planned_pool(
-    &self,
-    head: &ActorRef,
-    plan: PoolPlan,
-  ) -> Result<Arc<RoutedEndpoint>, StartFailure> {
+  pub(super) fn start_planned_pool(&self, head: &ActorRef, plan: PoolPlan) -> Result<(), StartFailure> {
     let PoolPlan { endpoint, head_dispatcher, routee_props, count } = plan;
-    let routees =
-      self.prepare_pool_routees(head, &head_dispatcher, &routee_props, count).map_err(StartFailure::Configuration)?;
-    let pool = PoolRoutees { endpoint: Arc::clone(&endpoint), routees, routee_props: Box::new(routee_props) };
-    if let Err(failure) = self.start_pool_routees_holding(head, pool) {
-      endpoint.return_held_to_head();
-      return Err(failure.into());
-    }
-    Ok(endpoint)
+    let started = self
+      .prepare_pool_routees(head, &head_dispatcher, &routee_props, count)
+      .map_err(StartFailure::Configuration)
+      .and_then(|routees| {
+        let pool = PoolRoutees { endpoint: Arc::clone(&endpoint), routees, routee_props: Box::new(routee_props) };
+        self.start_pool_routees_holding(head, pool).map_err(StartFailure::from)
+      });
+    started.inspect_err(|_| endpoint.return_held_to_head())
   }
 }

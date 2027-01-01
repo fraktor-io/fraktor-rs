@@ -749,25 +749,12 @@ impl<C: MailboxCell> Mailbox<C> {
     true
   }
 
-  /// Snapshots whether the startup queue is empty before `point_and_enqueue_create`
-  /// runs, while keeping `buffering` set until [`finish_routing_open`](Self::finish_routing_open).
-  pub(crate) fn prepare_routing_open(&self, buffering: &AtomicBool) -> Option<u64> {
-    if !buffering.load(Ordering::Acquire) {
-      return None;
-    }
-    let enqueues = self.routing.snapshot_if_idle()?;
-    (!self.has_messages()).then_some(enqueues)
-  }
-
-  /// Clears `buffering` after startup succeeds, unless a normal message arrived
-  /// or the mailbox closed since `enqueues` was recorded. The head then routes directly,
-  /// as Pekko's `RepointableActorRef` swaps in the routed cell once `replaceWith` finds
-  /// the unstarted queue empty (`RepointableActorRef.scala:224-250`).
-  pub(crate) fn finish_routing_open(&self, buffering: &AtomicBool, enqueues: u64) {
-    if self.is_closed() {
-      return;
-    }
-    if self.routing.try_open_at(enqueues) {
+  /// Opens the direct routing of a router whose head has just started, unless it has closed.
+  /// The router has held every message until now, so none for its routees lies in this mailbox
+  /// (`RepointableActorRef.scala:129-131`, `:224-250`).
+  pub(crate) fn open_routing(&self, buffering: &AtomicBool) {
+    if buffering.load(Ordering::Acquire) && !self.is_closed() {
+      self.routing.open_now();
       buffering.store(false, Ordering::Release);
     }
   }

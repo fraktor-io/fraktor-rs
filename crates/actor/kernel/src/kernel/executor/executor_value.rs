@@ -3131,6 +3131,8 @@ impl SharedTables {
     let active_guard = OrphanedStoppingGuard { shared: self, key: child.key() };
     drop(node.take_deferred_pool());
     let mut drain = self.close_mailbox_of_aborted(child, mailbox);
+    // A router has held what it was sent, and nobody starts it any more (#4034).
+    drain.messages.extend(child.take_held());
     let parent = drain.cell.as_ref().and_then(|cell| cell.parent()).unwrap_or_else(|| self.user_guardian().clone());
     let finish_aborted_child = || {
       let removed =
@@ -5607,7 +5609,10 @@ impl SharedTables {
 
   fn close_actor_mailbox_for_stop_all(actor: &ActorRef) -> Option<CloseDrain<ActorCell>> {
     // A run on another thread may have the actor.
-    let drain = actor.mailbox_endpoint().map(|mailbox| mailbox.cut_off());
+    let mut drain = actor.mailbox_endpoint().map(|mailbox| mailbox.cut_off());
+    if let Some(drain) = &mut drain {
+      drain.messages.extend(actor.take_held());
+    }
     drop(actor.actor_node().and_then(|node| node.take_deferred_pool()));
     drain
   }

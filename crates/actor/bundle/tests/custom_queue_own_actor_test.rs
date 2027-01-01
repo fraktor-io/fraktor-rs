@@ -48,6 +48,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::routing::management::GetRoutees;
 use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
@@ -435,8 +436,9 @@ fn calling_thread_enqueue_may_watch_its_actor() {
 }
 
 /// A custom queue on a `CallingThreadDispatcher` router head may stop its own
-/// router while startup buffering is still active (`RoutingStartup`), without
-/// holding any mailbox lock around the queue call (#2439).
+/// router while the guardian hands on what the router has held, without
+/// holding any mailbox lock around the queue call (#2439). The head gets only
+/// the management messages of them (`RoutedActorCell.scala:145-150`, #4034).
 #[test]
 fn calling_thread_router_head_enqueue_may_stop_its_actor() {
   in_a_child_process("calling_thread_router_head_enqueue_may_stop_its_actor", || {
@@ -451,7 +453,7 @@ fn calling_thread_router_head_enqueue_may_stop_its_actor() {
     watcher.tell(router.clone(), stage.system.dead_letters());
     stage.expect("watching");
     stage.arm(At::Enqueue, Send::Stop);
-    stage.tell(&router, "buffered-for-router");
+    router.tell(GetRoutees, stage.system.dead_letters());
     drop(start);
     stage.expect("terminated");
   });

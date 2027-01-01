@@ -23,7 +23,7 @@ mod resize;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use portable_atomic::AtomicBool;
+use portable_atomic::{AtomicBool, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ActorSelectionMessage;
@@ -197,18 +197,6 @@ impl RoutedEndpoint {
     self.router.with(|router| Arc::clone(router))
   }
 
-  /// Snapshots an empty startup queue before pointing the head while keeping
-  /// direct routing closed.
-  pub(crate) fn prepare_routing_open(&self) -> Option<u64> {
-    self.head_mailbox.prepare_routing_open(&self.buffer_until_idle)
-  }
-
-  /// Opens direct routing after pointing succeeds if nothing arrived since
-  /// `enqueues`.
-  pub(crate) fn finish_routing_open(&self, enqueues: u64) {
-    self.head_mailbox.finish_routing_open(&self.buffer_until_idle, enqueues);
-  }
-
   /// Holds what a router is sent while it starts, whatever its kind, as the
   /// `UnstartedCell` queues every message (`RepointableActorRef.scala:267-290`).
   /// A running router sends management messages to the head and routes normal
@@ -292,13 +280,14 @@ impl RoutedEndpoint {
     self.starting.with(|starting| starting.as_ref().map_or(0, HeldMessages::len))
   }
 
-  /// Holds the messages sent from now until [`started`](Self::started),
-  /// while the pool starts its routees and runs its initial resize.
+  /// Holds the messages sent from now until [`started`](Self::started): of a router that its
+  /// parent starts later from the moment its reference exists, and of any other one while it
+  /// makes the queue of its head, starts its routees and runs its initial resize.
   ///
   /// Mirrors the `UnstartedCell` that queues what is sent to a router until
   /// `RoutedActorCell.start` has returned, `preSuperStart` included, and
   /// `replaceWith` hands the queue to the started cell
-  /// (`RepointableActorRef.scala:112-133`). A router that holds already goes on.
+  /// (`RepointableActorRef.scala:95-133`). A router that holds already goes on.
   pub(crate) fn hold_until_started(&self, pool: &ActorRef) {
     let mut held = Some(HeldMessages::new(pool.clone()));
     self.starting.with(|starting| {
@@ -341,23 +330,23 @@ impl RoutedEndpoint {
     }
   }
 
-  /// Ends the start of a pool whose head has just started: opens its routing, unless something
-  /// has come to the head since `enqueues`, and sends on what is held. An error of the pool's
-  /// resizer ends that, and what is still held is lost.
+  /// Ends the start of a router whose head has just started: opens its routing and sends on what
+  /// is held, on this thread, which is the one of the parent (`RepointableActorRef.scala:129-131`,
+  /// `:242-246`, `RoutedActorCell.scala:145-150`, #4034). An error of the pool's resizer ends that,
+  /// and what is still held is lost.
   ///
   /// # Errors
   ///
   /// Returns what the resizer threw.
-  pub(crate) fn finish_start(&self, enqueues: Option<u64>) -> Result<(), PanicPayload> {
-    if let Some(enqueues) = enqueues {
-      self.finish_routing_open(enqueues);
-    }
+  pub(crate) fn finish_start(&self) -> Result<(), PanicPayload> {
+    self.head_mailbox.open_routing(&self.buffer_until_idle);
     ActorError::catch(|| self.started()).inspect_err(|_| self.abandon_holding())
   }
 
   /// Gives what is held to the head that did not start, and stops holding. An
   /// unstarted head keeps the messages in its mailbox, and a closed one sends
-  /// them to dead letters.
+  /// them to dead letters. A head whose queue factory threw is a plain cell that
+  /// starts and fails, and the messages die with it (`RepointableActorRef.scala:112-121`).
   pub(crate) fn return_held_to_head(&self) {
     if let Err(failure) = ActorError::catch(|| self.started()) {
       drop(DropOneByOne(Some(failure)));
@@ -376,6 +365,21 @@ impl RoutedEndpoint {
     }
   }
 
+  /// Takes what is held out of a router that never starts, once its mailbox has closed, and
+  /// stops holding. Whoever sends after that finds the closed mailbox.
+  pub(crate) fn take_held(&self) -> DropOneByOne<Vec<Envelope>> {
+    let held = self.starting.with(Option::take);
+    let messages = held.map(|mut held| held.take().messages).unwrap_or_default();
+    DropOneByOne(messages.into_iter().map(|(message, sender)| Envelope::without_recipient(message, sender)).collect())
+  }
+
+  /// Returns whether the head is a plain cell, because its queue factory threw. It gets every
+  /// message itself then and routes none (`RepointableActorRef.scala:112-121`).
+  fn is_head_plain(&self) -> bool {
+    self.buffer_until_idle.load(Ordering::Acquire)
+      && self.head_mailbox.unstarted_queue().is_some_and(|queue| queue.has_failed())
+  }
+
   fn send_started(&self, recipient: &ActorRef, message: Message, sender: ActorRef) -> Result<(), ActorError> {
     // What is routed is verified where it arrives. The head's own cell verifies
     // only what it handles itself (`RoutedActorCell.scala:145-150`).
@@ -391,7 +395,7 @@ impl RoutedEndpoint {
     let mut to_route = None;
     recipient.catch_send(&self.head_mailbox, || {
       let envelope = self.head_mailbox.addressed(Envelope::without_recipient(message, sender), recipient);
-      let result = if Self::is_management_message(envelope.message()) {
+      let result = if Self::is_management_message(envelope.message()) || self.is_head_plain() {
         self.head_mailbox.observer.dispatch(recipient);
         Mailbox::send(&self.head_mailbox, envelope).map(|refusal| (None, refusal))
       } else {

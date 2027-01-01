@@ -381,7 +381,6 @@ fn send_while_handing_on(placed: Placed, limit: UnstartedPushTimeout, late: Late
   };
   let mut sender = (late == Late::MessageFromBefore).then(|| send_to(&top_level));
   guardian_go_on.send(()).unwrap();
-  // What a pool gets before its start has begun is still routed by the thread of its head.
   let actor = begun.recv_timeout(wait).expect("the start has begun");
   actor.tell(KEPT, actor.no_sender());
   if sender.is_none() && late.place().is_some() {
@@ -453,15 +452,14 @@ fn a_sender_at_the_queue_asks_for_no_run_when_its_limit_runs_out() {
 }
 
 /// A send that began before the start takes the lock like any other, so it does not matter what
-/// the sender saw first (`RepointableActorRef.scala:136-142`, `:267-290`).
+/// the sender saw first (`RepointableActorRef.scala:136-142`, `:267-290`). A router has no such
+/// send: it holds a message from before its start at once (`attached_start_order_mbt_test.rs`).
 #[test]
 fn a_send_from_before_the_start_waits_for_the_hand_on() {
-  for placed in [Placed::Alone, Placed::InAPool] {
-    let late = send_while_handing_on(placed, UnstartedPushTimeout::default(), Late::MessageFromBefore);
-    assert!(!late.is_early, "{placed:?}: the sender waits until the kept messages are handed on");
-    assert!(late.handed_over > 0, "{placed:?}: the sender hands its own message over");
-    assert_eq!((late.handled, late.reports), (vec![KEPT, LATER], vec![]), "{placed:?}");
-  }
+  let late = send_while_handing_on(Placed::Alone, UnstartedPushTimeout::default(), Late::MessageFromBefore);
+  assert!(!late.is_early, "the sender waits until the kept messages are handed on");
+  assert!(late.handed_over > 0, "the sender hands its own message over");
+  assert_eq!((late.handled, late.reports), (vec![KEPT, LATER], vec![]));
 }
 
 /// The cell of a pool takes the place of an `UnstartedCell` in the same way, so a sender
@@ -497,8 +495,7 @@ fn a_system_message_waits_for_the_hand_on_without_a_limit() {
 #[test]
 fn a_sender_that_waits_too_long_for_the_hand_on_gives_its_message_up() {
   let now = [Placed::Alone, Placed::InAPool, Placed::InAChildPool].map(|placed| (placed, Late::Message));
-  let from_before = [Placed::Alone, Placed::InAPool].map(|placed| (placed, Late::MessageFromBefore));
-  for (placed, late) in now.into_iter().chain(from_before) {
+  for (placed, late) in now.into_iter().chain([(Placed::Alone, Late::MessageFromBefore)]) {
     let case = format!("{placed:?}, {late:?}");
     let late = send_while_handing_on(placed, UnstartedPushTimeout::new(Duration::from_millis(1)), late);
     assert!(late.is_early, "{case}: the sender does not wait for the end of the start");
