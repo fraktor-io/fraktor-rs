@@ -517,7 +517,7 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:538-562
   SCN-MBX-044:
     quint_runs: [unstarted_queue_impl::externalWaiterLandsBehindMovedAndReentrantTest, unstarted_queue_impl::aCloseDuringTheMoveDoesNotWaitTest, unstarted_queue_impl::aMoveThatEndsDuringTheCloseTest, unstarted_queue_impl::aSendAfterACloseDuringTheMoveIsRefusedTest, unstarted_queue_impl::aCloseBeforeTheMoveLeavesNothingTest, unstarted_queue_impl::aMoveThatBeginsDuringTheCloseTest]
-    quint_invariants: [unstarted_queue_impl::contractKept, unstarted_queue_impl::firstInFirstOut, unstarted_queue_impl::nothingLeftBehind, unstarted_queue_impl::refusedOnlyOnceClosed]
+    quint_invariants: [unstarted_queue_impl::contractKept, unstarted_queue_impl::firstInFirstOut, unstarted_queue_impl::nothingLeftBehind, unstarted_queue_impl::refusedOnlyOnceClosed, unstarted_queue_impl::externalSenderWaits]
     quint_actions: [unstarted_queue_impl::send, unstarted_queue_impl::startExternalSend, unstarted_queue_impl::reentrantSend, unstarted_queue_impl::beginMove, unstarted_queue_impl::putOnTheQueue, unstarted_queue_impl::advanceMove, unstarted_queue_impl::close, unstarted_queue_impl::drain, unstarted_queue_impl::takeFirst]
     mbt_replays: [mbt-replays/unstarted-queue.json]
     rust_tests:
@@ -928,6 +928,11 @@ negative_control_runs:
   unstarted_queue_impl::dropReentrantSendTest:
     ears_ids: [EARS-MBX-030]
     breaks: [unstarted_queue_impl::refusedOnlyOnceClosed]
+    mbt_replays: [mbt-replays/unstarted-queue-mutants.json]
+    rust_tests: [crates/actor/kernel/src/kernel/dispatch/unstarted_queue_mbt_test.rs::unstarted_queue_mbt_rejects_each_mutant]
+  unstarted_queue_impl::refuseWithoutTheLockTest:
+    ears_ids: [EARS-MBX-030]
+    breaks: [unstarted_queue_impl::externalSenderWaits]
     mbt_replays: [mbt-replays/unstarted-queue-mutants.json]
     rust_tests: [crates/actor/kernel/src/kernel/dispatch/unstarted_queue_mbt_test.rs::unstarted_queue_mbt_rejects_each_mutant]
   unbounded_queue_impl::ignoreAChangedFrontTest:
