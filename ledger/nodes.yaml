@@ -37558,7 +37558,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "18 of 24 cases are ported on the production operators. Six are open. InterpreterSpec.scala:94 and 119 only need to be ported: FilterStage pulls in preStart and holds one element as Filter does (Ops.scala:105-140). Lines 144, 161 and 528 expect Cancel(StageWasCompleted) (GraphStage.scala:926); complete_stage cancels with None, which also stands for NoMoreElementsNeeded (#73, docs/pekko-differences/73-stage-was-completed-cancel-cause.yaml). Line 501 expects the logged IllegalArgumentException `Cannot pull closed port` (GraphStage.scala:745); StreamError::from_protocol makes a message error `port protocol violation: CannotPullClosedPort`."
+    reason: "18 of 24 cases are ported on the production operators. Six are open. InterpreterSpec.scala:94 and 119 only need to be ported: FilterStage pulls in preStart and holds one element as Filter does (Ops.scala:105-140). Lines 144, 161 and 528 expect Cancel(StageWasCompleted) (GraphStage.scala:926); complete_stage cancels with None, which also stands for NoMoreElementsNeeded (#73, docs/pekko-differences/73-stage-was-completed-cancel-cause.yaml). Line 501 expects the logged IllegalArgumentException `Cannot pull closed port` (GraphStage.scala:745); StreamError::from_protocol makes a message error `port protocol violation: CannotPullClosedPort` (#4173, docs/pekko-differences/4173-port-protocol-error-type-and-text.yaml)."
   needs:
     testkit: ['extends-stream-spec', 'event-filter']
     premise_flags: []
@@ -38065,7 +38065,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "#1888: linear_traversal_builder_spec.rs has 29 of the 56 cases with the exact Pekko assertions. 22 cases fail only on the order of the visit: Pekko prepends the appended module, so it creates the downstream stage first (TraversalBuilder.scala:1113-1114, PhasedFusingActorMaterializer.scala:739-743), and GraphDsl creates the upstream stage first, which shifts every slot and the order of attributesAssignments. Their connections and attributes are checked without the order in tests_not_counted. The 5 island cases (LinearTraversalBuilderSpec.scala:806-918) are not ported yet. GraphFragment::make_island and ClosedGraph::traversal offer what they need. The 2 pending cases (LinearTraversalBuilderSpec.scala:286-288) are not in the total."
+    reason: "#1888: linear_traversal_builder_spec.rs has 29 of the 56 cases with the exact Pekko assertions. 22 cases fail only on the order of the visit: Pekko prepends the appended module, so it creates the downstream stage first (TraversalBuilder.scala:1113-1114, PhasedFusingActorMaterializer.scala:739-743), and GraphDsl creates the upstream stage first, which shifts every slot and the order of attributesAssignments (#4174, docs/pekko-differences/4174-linear-graph-stage-creation-order.yaml). Their connections and attributes are checked without the order in tests_not_counted. The 5 island cases (LinearTraversalBuilderSpec.scala:806-918) are not ported yet. GraphFragment::make_island and ClosedGraph::traversal offer what they need. The 2 pending cases (LinearTraversalBuilderSpec.scala:286-288) are not in the total."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'stream-testkit']
     premise_flags: []

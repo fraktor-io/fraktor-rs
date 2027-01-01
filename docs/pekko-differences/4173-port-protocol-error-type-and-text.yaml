@@ -1,0 +1,18 @@
+category: Temporary (to be brought back to upstream)
+topic: The error of a stage that breaks the pull and push protocol of a port
+pekko_source: '`stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:745-746,888-890`'
+current_behavior: >-
+  In Pekko, `pull` and `push` throw an `IllegalArgumentException` that names the port, for example
+  `Cannot pull closed port (<inlet>)`. The interpreter logs it and fails the stage with it
+  (`GraphInterpreter.scala:454-473`), so the downstream receives that type and that text.
+  In fraktor, `StageContext::pull` and `push` return a `PortProtocolError`, and
+  `StreamError::from_protocol` turns it into an error that is only a message, such as
+  `port protocol violation: CannotPullClosedPort`. The log and the downstream get neither the type
+  nor the text of Pekko, and no port is named.
+  One upstream case observes the difference and is not counted as ported: `InterpreterSpec.scala:501`.
+issue: '#4173'
+resolution_plan: >-
+  Let `StreamError::from_protocol` build the typed `IllegalArgumentError` with the text of Pekko and
+  the name of the port. This follows the policy of #3040 for a failure inside a stage callback. The
+  same change ports the case and deletes this entry.
+status: open
