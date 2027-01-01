@@ -27,6 +27,7 @@ use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
 use crate::loom_lock_factory::LoomLockFactory;
+use crate::numbered_envelope::handed_back;
 use fraktor_actor_domain::actor::Address;
 
 /// The files whose atomics loom sees in these models.
@@ -87,7 +88,7 @@ pub fn wait_for_room_while_taken_and_closed(version: Version) {
     thread::spawn(move || {
       let mut refused = Vec::new();
       if let Err(back) = mailbox.enqueue(envelope(2)) {
-        back.for_each(|envelope| refused.push(number(&envelope)));
+        refused.extend(handed_back(back).iter().map(number));
       }
       refused
     })

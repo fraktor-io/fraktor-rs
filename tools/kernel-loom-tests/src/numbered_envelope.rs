@@ -2,12 +2,16 @@
 
 //! Envelopes that a model tells apart by a number.
 
+use alloc::vec;
+use alloc::vec::Vec;
+
 use loom::cell::UnsafeCell;
 
 use fraktor_actor_domain::actor::Address;
 
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
+use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::Arc;
@@ -34,4 +38,12 @@ pub(crate) fn number(envelope: &Envelope) -> u32 {
   let message = envelope.message().downcast_ref::<Numbered>().expect("a numbered message");
   // SAFETY: nobody writes the number once the message is shared.
   message.0.with(|number| unsafe { *number })
+}
+
+/// Returns every envelope that the mailbox handed back to a sender.
+pub(crate) fn handed_back(refused: Refused) -> Vec<Envelope> {
+  match refused {
+    | Refused::One(envelope) | Refused::TimedOut(envelope) => vec![envelope],
+    | Refused::Late(envelopes) => envelopes,
+  }
 }

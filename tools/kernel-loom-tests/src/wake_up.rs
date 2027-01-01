@@ -30,7 +30,7 @@ use crate::kernel::executor::SettleAttention;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, Weak};
 use crate::loom_lock_factory::LoomLockFactory;
-use crate::numbered_envelope::{number, numbered};
+use crate::numbered_envelope::{handed_back, number, numbered};
 
 /// The files whose atomics loom sees in these models.
 pub const WATCHED: &[&str] = &["sync/atomic_list.rs", "mailbox/status.rs", "mailbox/reservation_tracker.rs"];
@@ -87,7 +87,7 @@ pub fn a_message_comes_while_the_mailbox_closes() {
     thread::spawn(move || {
       let mut refused = Vec::new();
       if let Err(back) = mailbox.enqueue(numbered(1)) {
-        back.for_each(|envelope| refused.push(number(&envelope)));
+        refused.extend(handed_back(back).iter().map(number));
       }
       refused
     })
