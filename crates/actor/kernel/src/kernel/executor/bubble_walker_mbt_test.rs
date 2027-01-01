@@ -30,6 +30,7 @@ use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config as DriverConfig, Driver, Result as ReplayResult, State, Step};
 use serde::Deserialize;
 
+use super::non_user_guardian_failure_test::error_stream;
 use super::pooled_ticket_test::{executor_under, Handling, HeldPool};
 use super::{
   ActorRef, Arc, AtomicUsize, ChannelBoundary, EventSink, Executor, Failure, FailureKind, Kill, LockFactory, Mutex,
@@ -159,6 +160,9 @@ impl Scene {
     let locks: Arc<dyn LockFactory> = Arc::new(SectionLocks::default());
     let system = executor_under(None, "Home", &Arc::new(ChannelBoundary::new()), dispatchers, locks);
     let log = Arc::new(WalkerLog::default());
+    // The log of the provider asks the level of the event stream (`ActorRefProvider.scala:411-412`), which is
+    // off until somebody sets it (`event/Logging.scala:53`).
+    system.set_event_stream(error_stream(&system, &system));
     system.set_event_sink(log.clone());
     let actor = has_actor.then(|| {
       system.try_spawn_system_actor(Props::empty().with_dispatcher("actor"), "actor").expect("the actor starts")

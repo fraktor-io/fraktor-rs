@@ -73,7 +73,7 @@ fn failure(child: &ActorRef, message: &str, payload: Option<ErrorCause>) -> Box<
 }
 
 /// An event stream for errors, whose level the log of the provider asks. An executor of a test has none.
-fn error_stream(executor: &Executor, handle: &Arc<Executor>) -> EventStream {
+pub(super) fn error_stream(executor: &Executor, handle: &Arc<Executor>) -> EventStream {
   let stream = EventStream::new(
     WeakActorSystem::new(
       "DeathWatch".to_string(),
