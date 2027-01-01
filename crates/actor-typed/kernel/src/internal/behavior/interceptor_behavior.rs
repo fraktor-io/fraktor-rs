@@ -245,6 +245,21 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
     self.deduplicate(result, ctx)
   }
 
+  fn receive_last_signal_below(
+    &self,
+    depth: usize,
+    ctx: &mut dyn ActorContext<O>,
+    signal: &Signal,
+  ) -> Result<(), ActorError> {
+    let Some(erased) = ctx.as_erased_context() else {
+      return Err(BehaviorProtocolError::MissingErasedContext.into());
+    };
+    let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+    let changes_type = TypeId::of::<O>() != TypeId::of::<I>();
+    let mut view = ErasedContextView::<I>::with_nested(erased, &self.nested, Some(&rewrap), changes_type);
+    self.nested.interpret_last_signal_below(depth, &mut view, signal)
+  }
+
   fn receive_supervisor_signal(
     &self,
     ctx: &mut dyn ActorContext<O>,

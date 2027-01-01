@@ -323,7 +323,7 @@ fn restart_stash_matches_quint_spec_on_threads() {
 fn rejects_each_mutant<R: Run>() {
   // The action, and the fields that differ after it.
   type Way = (&'static str, &'static [&'static str]);
-  let expected: [(&str, &[Way]); 8] = [
+  let expected: [(&str, &[Way]); 9] = [
     // Only the actor sends the rest of the stash to the dead letters.
     ("DropsTheRest", &[("mutantRestart", &["dead"])]),
     // Only the actor publishes the message that it leaves unhandled.
@@ -345,6 +345,9 @@ fn rejects_each_mutant<R: Run>() {
     // The supervisor of the model sends `PreRestart` through itself, and handles
     // its failure with a second one.
     ("SignalsThroughItself", &[("mutantTell", &["signals"])]),
+    // The signal of the model passes the interceptor and the second supervisor,
+    // which starts the behavior again when it fails at the signal (#3994).
+    ("SignalsFromOutside", &[("mutantTell", &["signals"]), ("mutantTell", &["signals", "starts"])]),
   ];
   for (mutant, ways) in expected {
     let found = replay::<R>(&format!("mutantStep{mutant}")).divergences;

@@ -94,4 +94,11 @@ impl<T: 'static> ActorAdapterColdState<T> {
       erased_self_ref: OnceCell::new(),
     }
   }
+
+  /// Returns how many interceptors of `on_failure` are around the behavior that the unstash ran, or
+  /// `None` when no unstash keeps one.
+  pub(crate) fn kept_behavior_depth(&self) -> Option<usize> {
+    let around = self.nested_on_failure.iter().map(|(depth, _)| *depth).max();
+    self.on_failure.is_some().then(|| around.unwrap_or(0))
+  }
 }

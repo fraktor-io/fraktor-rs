@@ -52,6 +52,15 @@ pub(crate) trait ErasedInterceptorBehavior<O: 'static>: Send + Sync {
   /// Delivers a signal through `around_signal`.
   fn receive_signal(&self, ctx: &mut dyn ActorContext<O>, signal: &Signal) -> Result<Behavior<O>, ActorError>;
 
+  /// Delivers the last signal of an actor to the behavior `depth` interceptors below the nested one, past
+  /// this interceptor and the ones between.
+  fn receive_last_signal_below(
+    &self,
+    depth: usize,
+    ctx: &mut dyn ActorContext<O>,
+    signal: &Signal,
+  ) -> Result<(), ActorError>;
+
   /// Delivers an internal supervision signal through `around_supervisor_signal`.
   fn receive_supervisor_signal(
     &self,

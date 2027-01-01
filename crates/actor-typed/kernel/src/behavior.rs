@@ -499,6 +499,27 @@ impl<T: 'static> Behavior<T> {
     Ok(result)
   }
 
+  /// Lets the behavior below `depth` interceptors handle its last `signal`, or the innermost one when
+  /// there are fewer. None of these interceptors sees the signal or handles a failure at it.
+  ///
+  /// Mirrors `Behavior.interpretSignal(e.behavior, ctx, PreRestart)` (`Supervision.scala:320-333`): the
+  /// behavior of an `UnstashException` has nothing of the stack around it.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorError`] as [`Self::interpret_signal`] does.
+  pub(crate) fn interpret_last_signal_below(
+    &self,
+    depth: usize,
+    ctx: &mut dyn ActorContext<T>,
+    signal: &Signal,
+  ) -> Result<(), ActorError> {
+    match &self.kind {
+      | Kind::Intercepted(intercepted) if depth > 0 => intercepted.receive_last_signal_below(depth - 1, ctx, signal),
+      | _ => self.interpret_signal(ctx, signal).map(|answer| answer.release_for(ctx)),
+    }
+  }
+
   /// Delivers an internal [`SupervisorSignal`] through any active supervision
   /// interceptors in this behavior stack.
   ///

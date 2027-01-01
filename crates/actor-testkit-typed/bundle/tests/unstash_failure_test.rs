@@ -345,8 +345,10 @@ impl BehaviorInterceptor<&'static str, &'static str> for SignalRecorder {
   }
 }
 
+/// The behavior of an `UnstashException` has no interceptor around it, and `ActorAdapter` installs it
+/// before it sends `PostStop` (`StashBufferImpl.scala:204-212`, `ActorAdapter.scala:156-166, 329-339`).
 #[test]
-fn homogeneous_interceptor_receives_post_stop_after_unstash_panic_and_stop_supervisor() {
+fn homogeneous_interceptor_sees_no_post_stop_after_unstash_panic_and_stop_supervisor() {
   let kit = ActorTestKit::new("unstash-interceptor-rewrap");
   for supervised in [false, true] {
     let events = kit.create_test_probe::<String>();
@@ -375,7 +377,6 @@ fn homogeneous_interceptor_receives_post_stop_after_unstash_panic_and_stop_super
     };
     let actor = kit.spawn(Behaviors::intercept(move || SignalRecorder(outer_probe.clone()), core));
     actor.tell("boom");
-    events.expect_message(String::from("outer-post-stop"));
     events.expect_message(String::from("inner-post-stop"));
     events.expect_terminated(&actor);
   }

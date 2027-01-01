@@ -547,6 +547,10 @@ impl erased::ErasedActorContext for ReplayContext {
     erased::ErasedActorContext::take_behavior_on_failure_erased(&mut self.inner, expected_type)
   }
 
+  fn kept_behavior_depth(&self) -> Option<usize> {
+    erased::ErasedActorContext::kept_behavior_depth(&self.inner)
+  }
+
   fn keep_nested_behavior_on_failure_erased(
     &mut self,
     nested_layers: Vec<(usize, Box<dyn any::Any + Send>)>,

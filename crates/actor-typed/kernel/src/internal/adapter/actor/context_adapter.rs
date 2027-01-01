@@ -803,6 +803,10 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     }
   }
 
+  fn kept_behavior_depth(&self) -> Option<usize> {
+    self.state.cold().and_then(|cold| cold.kept_behavior_depth())
+  }
+
   fn forget_behavior_on_failure(&mut self) {
     ActorContext::forget_behavior_on_failure(self);
   }

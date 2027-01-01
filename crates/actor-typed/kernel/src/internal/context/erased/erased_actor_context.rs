@@ -276,6 +276,14 @@ pub trait ErasedActorContext {
     self.keep_behavior_on_failure_erased(outer)
   }
 
+  /// Returns the nesting depth of the unstash that keeps its behavior for failure recovery, or `None`
+  /// when none does.
+  ///
+  /// The behavior that the unstash ran is that many interceptors below the one of the actor.
+  fn kept_behavior_depth(&self) -> Option<usize> {
+    None
+  }
+
   /// Forgets any behavior kept for failure recovery.
   fn forget_behavior_on_failure(&mut self) {}
 

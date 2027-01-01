@@ -49,6 +49,7 @@ use crate::{
       AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage,
     },
     behavior::PartialAnyReceive,
+    context::erased::ErasedContextView,
     supervision::{SupervisorSignal, TypedActorFailedError},
     timer::{actor::ActorTimersHandle, TimerMsg},
     UserDrop,
@@ -68,10 +69,10 @@ use crate::{
 /// it ran before, which is sent `PostStop` once the actor has stopped, as
 /// Pekko's `ComposedStoppingBehavior` does. A typed parent stops a child
 /// that fails: a typed behavior restarts or resumes itself, in its own
-/// actor, under `Behaviors.supervise`. Before it sends `PreRestart` or
-/// `PostStop`, the actor moves on to the behavior a stash kept while it handed
-/// that behavior a message that failed, as Pekko's `handleUnstashException`
-/// installs it.
+/// actor, under `Behaviors.supervise`. When a behavior fails at a message that
+/// a stash handed it, `PreRestart` or `PostStop` goes to that behavior, past
+/// every interceptor and supervisor around it, as Pekko's
+/// `handleUnstashException` installs it without them.
 ///
 /// An actor started through the public adapter, from a classic parent or a
 /// classic system, also takes a message of its own type that a classic
@@ -520,16 +521,41 @@ impl<T: Send + 'static> ActorAdapter<T> {
     }
   }
 
-  /// Moves on to the behavior a failed unstash left behind.
+  /// Moves on to the behavior a failed unstash left behind, and returns the number of interceptors that
+  /// are still around the one that the unstash ran.
   ///
-  /// Mirrors `ActorAdapter.handleUnstashException`.
-  fn install_behavior_on_failure(&mut self, classic: &ClassicActorContext<'_>) {
-    if let Some(cold) = self.state.cold_mut() {
-      cold.nested_on_failure.clear();
-      if let Some(failed) = cold.on_failure.take() {
-        self.move_on_to(classic, failed);
-      }
+  /// Mirrors `ActorAdapter.handleUnstashException`. There the behavior of the `UnstashException` has none
+  /// of them around it. Here they stay because one of them may change the message type, and the signal
+  /// goes past them.
+  fn install_behavior_on_failure(&mut self, classic: &ClassicActorContext<'_>) -> usize {
+    let Some(cold) = self.state.cold_mut() else {
+      return 0;
+    };
+    let around = cold.kept_behavior_depth().unwrap_or(0);
+    cold.nested_on_failure.clear();
+    if let Some(failed) = cold.on_failure.take() {
+      self.move_on_to(classic, failed);
     }
+    around
+  }
+
+  /// Sends `signal`, after which the actor ends or starts again, to the behavior that a failed unstash
+  /// ran, and without one to the behavior of the actor.
+  ///
+  /// That behavior is the current one then (`ActorAdapter.scala:156-166`), so a context whose current
+  /// behavior hides the stack around it goes with the signal.
+  fn interpret_last_signal(
+    &mut self,
+    classic: &mut ClassicActorContext<'_>,
+    signal: &Signal,
+  ) -> Result<(), ActorError> {
+    let around = self.install_behavior_on_failure(classic);
+    let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
+    if around == 0 {
+      return self.behavior.interpret_last_signal_below(0, &mut context, signal);
+    }
+    let mut inside = ErasedContextView::with_current(&mut context, &self.behavior);
+    self.behavior.interpret_last_signal_below(around, &mut inside, signal)
   }
 
   fn terminated(terminated: &ClassicTerminated, cause: Option<FailureCause>) -> Signal {
@@ -716,31 +742,24 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     _message: Option<&Message>,
   ) -> Result<(), ActorError> {
     self.cancel_timers();
-    self.install_behavior_on_failure(classic);
-    let result = {
-      let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
-      self.behavior.interpret_signal(&mut context, &Signal::PreRestart)
-    };
+    let result = self.interpret_last_signal(classic, &Signal::PreRestart);
     self.move_on_to(classic, Behaviors::stopped());
-    result.map(|answer| self.release(classic, answer))
+    result
   }
 
   fn post_stop_with_context(&mut self, classic: &mut ClassicActorContext<'_>) -> Result<(), ActorError> {
     self.cancel_timers();
-    self.install_behavior_on_failure(classic);
-    let result = if !self.behavior.is_deferred() {
-      let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
-      self.behavior.interpret_signal(&mut context, &Signal::PostStop)
-    } else {
-      Ok(Behaviors::stopped())
-    };
+    // A behavior that has not started gets no signal (`ActorAdapter.scala:329-339`), and a failed
+    // unstash in the first start installs nothing (`ActorAdapter.scala:303-311`).
+    let result =
+      if self.behavior.is_deferred() { Ok(()) } else { self.interpret_last_signal(classic, &Signal::PostStop) };
     self.move_on_to(classic, Behaviors::stopped());
     // `ComposedStoppingBehavior` runs the callback only after a successful `PostStop`.
     let callback = self.state.cold_mut().and_then(|cold| cold.post_stop_callback.take());
-    if let (Ok(_), Some(callback)) = (&result, callback) {
+    if let (Ok(()), Some(callback)) = (&result, callback) {
       callback();
     }
-    result.map(|answer| self.release(classic, answer))
+    result
   }
 
   fn supervisor_strategy(&self) -> SupervisorStrategy {

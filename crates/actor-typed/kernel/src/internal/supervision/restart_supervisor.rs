@@ -42,6 +42,7 @@ use crate::{
   context::{ActorContext, EffectorScope},
   internal::supervision::{CaughtFailure, FailureMatcher, RestartSupervisorError, StashedInput, SupervisorSignal},
   logging::LogLevel,
+  stash::UnstashError,
 };
 
 use crate::internal::context::erased::ErasedContextView;
@@ -220,7 +221,8 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     );
   }
 
-  /// Sends `PreRestart` to `target`, and logs `failure` after it.
+  /// Sends `PreRestart` after `failure`, and logs `failure` after it. `nested` is the behavior below
+  /// this supervisor, or `None` when the supervisor itself started a behavior or handed its stash out.
   ///
   /// `handleException` signals before `prepareRestart` logs
   /// (`Supervision.scala:348-361`), so a behavior gets `PreRestart` also when
@@ -228,17 +230,20 @@ impl<T: Send + 'static> RestartSupervisor<T> {
   fn signal_pre_restart_and_log(
     &self,
     ctx: &mut dyn ActorContext<T>,
-    target: Option<Behavior<T>>,
+    nested: Option<&Behavior<T>>,
     count_for_log: u32,
     failure: &CaughtFailure,
   ) {
-    if let Some(target) = target {
-      if let Err(pre_err) = FailureMatcher::run_intercepted(|| target.interpret_signal(ctx, &Signal::PreRestart)) {
+    if let Some((target, around)) = Self::take_pre_restart_target(ctx, failure.error(), nested) {
+      let signal = || target.interpret_last_signal_below(around, ctx, &Signal::PreRestart);
+      if let Err(pre_err) = FailureMatcher::run_intercepted(signal) {
         let pre_err = CaughtFailure::new(pre_err);
         let logger = ctx.log();
         let described = logger.describe_failure(pre_err.error()).unwrap_or_else(|| pre_err.error().clone());
         logger.log(LogLevel::Error, "failure during PreRestart", Some(FailureCause::from(described)), None);
       }
+      // What an unstash at `PreRestart` keeps goes with its failure, which nobody handles.
+      ctx.forget_behavior_on_failure();
     }
     self.log_restart_failure(ctx, count_for_log, failure);
   }
@@ -504,37 +509,51 @@ impl<T: Send + 'static> RestartSupervisor<T> {
         Ok(Behavior::failed(failure.into_error()))
       },
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
-        let target = ctx.take_behavior_on_failure();
-        self.signal_pre_restart_and_log(ctx, target, count_for_log, &failure);
+        self.signal_pre_restart_and_log(ctx, None, count_for_log, &failure);
         self.prepare_restart(ctx, !synchronous)
       },
     }
   }
 
-  /// Takes the behavior that gets `PreRestart` after a failure, without this supervisor around it.
+  /// Takes the behavior that gets `PreRestart` after `error`, and the number of interceptors around it
+  /// that the signal goes past.
   ///
-  /// Mirrors the `signalRestart` of `handleSignalException` and `handleReceiveException`
-  /// (`Supervision.scala:317-334`), which signals the behavior of an `UnstashException`. No supervisor
-  /// is around that one (`StashBufferImpl.scala:204-212`).
-  ///
-  /// Here an unstash keeps the behavior that it ran once for each interceptor around it. The one that
-  /// it keeps for `ctx` has this supervisor around it, which would handle a failure during `PreRestart`
-  /// as a new one. So the one below is the target.
-  ///
-  /// `nested` is the behavior below this supervisor. It is `None` when the supervisor hands out its own
-  /// stash: that unstash runs in `ctx` itself, and what it keeps there has no supervisor around it.
-  fn take_pre_restart_target(ctx: &mut dyn ActorContext<T>, nested: Option<&Behavior<T>>) -> Option<Behavior<T>> {
+  /// Mirrors the `signalRestart` of `handleSignalException`, `handleReceiveException` and
+  /// `restartCompleted` (`Supervision.scala:317-334, 417-422`). They signal the behavior of an
+  /// `UnstashException`, which has no interceptor and no supervisor of the stack around it
+  /// (`StashBufferImpl.scala:204-212`). After any other failure the signal goes to `nested`, through
+  /// what is in there, and to nobody when this supervisor itself ran the behavior.
+  fn take_pre_restart_target(
+    ctx: &mut dyn ActorContext<T>,
+    error: &ActorError,
+    nested: Option<&Behavior<T>>,
+  ) -> Option<(Behavior<T>, usize)> {
+    let unstashed = if UnstashError::is_around(error) { Self::take_unstashed(ctx, nested.is_some()) } else { None };
     let Some(nested) = nested else {
-      return ctx.take_behavior_on_failure();
+      return unstashed;
     };
-    let below = ctx.as_erased_context().and_then(|erased| {
-      let depth = erased.nesting_depth() + 1;
-      erased.take_nested_behavior_on_failure_erased(TypeId::of::<Behavior<T>>(), depth)
-    });
     // What an unstash outside this supervisor keeps is not the target, and must not stay behind.
     ctx.forget_behavior_on_failure();
-    let unstashed = below.and_then(|kept| kept.downcast::<Behavior<T>>().ok()).map(|kept| *kept);
-    unstashed.or_else(|| Some(nested.clone()))
+    unstashed.or_else(|| Some((nested.clone(), 0)))
+  }
+
+  /// Takes the kept behavior that an unstash ran `is_nested` in the behavior below this supervisor or in
+  /// `ctx` itself, and the number of interceptors around it.
+  ///
+  /// An unstash keeps its behavior once for each interceptor around it. This takes the one of this
+  /// supervisor's message type with the fewest of them, which the signal then goes past. It answers
+  /// `None` for what an unstash further out keeps.
+  fn take_unstashed(ctx: &mut dyn ActorContext<T>, is_nested: bool) -> Option<(Behavior<T>, usize)> {
+    let erased = ctx.as_erased_context()?;
+    let depth = erased.nesting_depth() + usize::from(is_nested);
+    let around = erased.kept_behavior_depth()?.checked_sub(depth)?;
+    let kept = if is_nested {
+      let kept = erased.take_nested_behavior_on_failure_erased(TypeId::of::<Behavior<T>>(), depth)?;
+      *kept.downcast::<Behavior<T>>().ok()?
+    } else {
+      ctx.take_behavior_on_failure()?
+    };
+    Some((kept, around))
   }
 
   fn handle_runtime_failure(
@@ -573,8 +592,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
         Ok(Behavior::failed(failure.into_error()))
       },
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
-        let target = Self::take_pre_restart_target(ctx, failed_behavior);
-        self.signal_pre_restart_and_log(ctx, target, count_for_log, &failure);
+        self.signal_pre_restart_and_log(ctx, failed_behavior, count_for_log, &failure);
         self.prepare_restart(ctx, true)
       },
     }

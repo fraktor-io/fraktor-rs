@@ -278,7 +278,8 @@ impl<T: 'static> StashBuffer<T> {
   /// until that behavior returns, the call keeps the behavior with the actor,
   /// unless an unstash further out already keeps one. If the actor instance
   /// is later sent `PreRestart` or `PostStop`, the kept behavior gets it, as
-  /// Pekko's `UnstashException` carries it. A failure outside that span, such
+  /// Pekko's `UnstashException` carries it, and no interceptor or supervisor
+  /// around the unstash sees it. A failure outside that span, such
   /// as one in the start of a behavior, keeps nothing new.
   ///
   /// Panics before delivering a head that is lent to a reader. For example,
