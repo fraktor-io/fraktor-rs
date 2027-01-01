@@ -29,6 +29,7 @@ use fraktor_actor_kernel::kernel::{
     extension::ExtensionError,
     logging::{LogClass, LogLevel, LogPublisher},
   },
+  drop_one_by_one::DropOneByOne,
   message::Message,
   serialization::{SerializableType, SerializableTypes, Serialization, SerializationExtension},
   sync::{Arc, LendCell},
@@ -48,7 +49,7 @@ const ROOT_TYPE: &str = "java.lang.Object";
 pub struct EventAdapters {
   serialization: Arc<Serialization>,
   /// Subtypes come before their supertypes.
-  bindings: Vec<(BoundType, EventAdapter)>,
+  bindings: DropOneByOne<Vec<(BoundType, EventAdapter)>>,
   found: LendCell<RefCell<Found>>,
   log: Option<LogPublisher>,
 }
@@ -62,8 +63,8 @@ enum BoundType {
 /// The adapter of every type that was looked up.
 #[derive(Default)]
 struct Found {
-  registered: BTreeMap<String, EventAdapter>,
-  unregistered: BTreeMap<TypeId, EventAdapter>,
+  registered: DropOneByOne<BTreeMap<String, EventAdapter>>,
+  unregistered: DropOneByOne<BTreeMap<TypeId, EventAdapter>>,
 }
 
 impl EventAdapters {
@@ -82,11 +83,11 @@ impl EventAdapters {
   pub fn new(system: &WeakActorSystem, settings: &EventAdapterSettings) -> Result<Self, EventAdaptersError> {
     settings.check()?;
     let serialization = system.extension(&SerializationExtension)?;
-    let mut adapters = BTreeMap::new();
+    let mut adapters = DropOneByOne(BTreeMap::new());
     for (name, create) in settings.adapters.iter() {
       adapters.insert(name.as_str(), create(system)?);
     }
-    let mut bindings = Vec::new();
+    let mut bindings = DropOneByOne(Vec::new());
     let mut found = Found::default();
     for (type_name, bound) in &settings.bindings {
       let ty = BoundType::named(type_name, serialization.types())?;
