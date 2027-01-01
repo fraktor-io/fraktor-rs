@@ -14,6 +14,10 @@
 // Element `n` is the n-th one that a buffer takes. The publisher on top of the ring buffer is in
 // `fanout_publisher_sink_contract.qnt` and `fanout_rejection_contract.qnt`, and how the ring buffer finds its oldest
 // reader in `ring_buffer_readers_impl.qnt`.
+//
+// `kept` is inductive: a step from any state that satisfies it ends in one that does. So `step` asserts it for the
+// state that it starts from, and the solver need not derive it from the history. That hides nothing, because
+// `invariant` is checked at init and after every step.
 module fanout_ring_buffer_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:42
   pure val FIXED_QUEUE_SIZE = 128
@@ -281,23 +285,27 @@ module fanout_ring_buffer_contract {
   // fraktor-added: nobody calls a buffer, so the model never runs out of steps.
   action idle: bool = all { state' = { ...state, answer: Nothing }, lastAction' = Idle }
 
+  // The assertion repeats what the check of the state before has established.
   // fraktor-added: next-state relation of the model.
   action step: bool = {
     nondet wanted = oneOf(SIZES)
     nondet maxFixed = oneOf(MAX_FIXED_SIZES)
     nondet who = oneOf(Set(First, Second))
-    any {
-      selectBufferKind(wanted, maxFixed),
-      selectZeroSizeBuffer,
-      bufWrite,
-      bufWriteRejectedFull,
-      bufAddCursor(who),
-      bufRead(who),
-      bufRemoveCursor(who),
-      bufEnqueue,
-      bufDequeue,
-      bufModuloRebase,
-      idle,
+    all {
+      assert(kept),
+      any {
+        selectBufferKind(wanted, maxFixed),
+        selectZeroSizeBuffer,
+        bufWrite,
+        bufWriteRejectedFull,
+        bufAddCursor(who),
+        bufRead(who),
+        bufRemoveCursor(who),
+        bufEnqueue,
+        bufDequeue,
+        bufModuloRebase,
+        idle,
+      },
     }
   }
 
@@ -363,8 +371,26 @@ module fanout_ring_buffer_contract {
     lastAction.in(Set(BufDequeue, BufModuloRebase)) implies state.answer == Gave(state.fixedGiven),
   }
 
+  // The slots between the two indices have the elements that the buffer has not given yet, in their order.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:72-120
+  val fixedSlotsKeepTheOrder: bool = and {
+    0 <= state.fixed.readIdx,
+    0 <= fixedUsed(state) and fixedUsed(state) <= MODULO_SIZE,
+    0.to(MODULO_SIZE - 1).forall(behind => behind < fixedUsed(state) implies
+      state.fixed.slots.get((state.fixed.readIdx + behind) % MODULO_SIZE) == state.fixedGiven + behind + 1),
+  }
+
+  // fraktor-added: what holds whatever the sizes of the last choice were. The last rule closes it under every action.
+  val kept: bool = and { ringSizeWithinMaxAndCursorOrder, ringGrowthPreservesCount, fixedSlotsKeepTheOrder }
+
+  // This is the choice of the buffer, and `kept` once for a ring buffer that has not grown and once for one that has.
+  // Apalache asks the solver once for each part of a conjunction, so it does not ask for every rule of `kept`.
   // fraktor-added: everything that the model promises.
-  val invariant: bool = and { bufferSelectionMatchesPekko, ringSizeWithinMaxAndCursorOrder, ringGrowthPreservesCount }
+  val invariant: bool = and {
+    bufferSelectionMatchesPekko,
+    state.capacity == INITIAL_CAPACITY implies kept,
+    state.capacity != INITIAL_CAPACITY implies kept,
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala:147-165
   run theSizeSelectsTheBufferTest = init

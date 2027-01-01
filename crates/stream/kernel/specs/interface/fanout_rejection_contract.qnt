@@ -13,6 +13,10 @@
 // Every step runs until the graph rests. A subscriber asks for one element at a time, and the sender gives only
 // what somebody has asked for, so no element waits in front of the stage. The subscribers that keep the rules,
 // the completion, the failure, and the timeout are in `fanout_publisher_sink_contract.qnt`.
+//
+// `kept` is inductive: a step from any state that satisfies it ends in one that does. So `step` asserts it for the
+// state that it starts from, and the solver need not derive it from the history. That hides nothing, because
+// `invariant` is checked at init and after every step.
 module fanout_rejection_contract {
   // fraktor-added: the subscribers of the model. They subscribe in this order.
   pure val SUBSCRIBERS = Set(0, 1, 2)
@@ -117,7 +121,8 @@ module fanout_rejection_contract {
   // The subscriber that throws hears nothing more, and then the end of the stream that is not reached throws as well.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:133-151
   pure def refusedFromBuffer(s: State, who: int): State = {
-    val rest = unregistered(threw(s, who), who)
+    val noted = threw(s, who)
+    val rest = unregistered(noted, who)
     if (anybody(rest)) stopped(rest) else rest
   }
 
@@ -146,21 +151,37 @@ module fanout_rejection_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:72-88
   pure def subscribed(s: State, who: int, manner: Manner): State =
     if (s.publisher != Accepting) turnedAway(s, who)
-    else if (manner == AsksAtOnce) requested(added(s, who, manner), who)
-    else added(s, who, manner)
+    else {
+      val there = added(s, who, manner)
+      if (manner == AsksAtOnce) requested(there, who) else there
+    }
 
   // fraktor-added: the newest subscriber that throws when the next element comes, or -1.
   pure def newestThrower(s: State): int =
     SUBSCRIBERS.fold(-1, (found, who) =>
       if (who > found and s.cursors.get(who).demand > 0 and s.cursors.get(who).manner == Throws) who else found)
 
+  // fraktor-added: the subscriber has asked for the next element, and nobody throws before its turn.
+  pure def isServed(s: State, thrower: int, who: int): bool = who > thrower and s.cursors.get(who).demand > 0
+
   // The newest subscriber is the head of the list, so it gets the element first. An exception ends the round.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:178-199
   pure def pushed(s: State): State = {
     val thrower = newestThrower(s)
-    val served = SUBSCRIBERS.fold({ ...s, written: s.written + 1 }, (given, who) =>
-      if (who > thrower and s.cursors.get(who).demand > 0) received(given, who) else given)
-    if (thrower < 0) served else stopped(threw(served, thrower))
+    val served = {
+      ...s,
+      written: s.written + 1,
+      seen: SUBSCRIBERS.mapBy(who =>
+        if (isServed(s, thrower, who)) { ...s.seen.get(who), got: s.seen.get(who).got + 1 } else s.seen.get(who)),
+      cursors: SUBSCRIBERS.mapBy(who =>
+        if (isServed(s, thrower, who)) { ...s.cursors.get(who), at: s.cursors.get(who).at + 1, demand: 0 }
+        else s.cursors.get(who)),
+    }
+    if (thrower < 0) served
+    else {
+      val noted = threw(served, thrower)
+      stopped(noted)
+    }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:92-95
@@ -203,11 +224,15 @@ module fanout_rejection_contract {
   // fraktor-added: nobody does anything, so the model never runs out of steps.
   action idle: bool = all { state' = state, lastAction' = Idle }
 
+  // The assertion repeats what the check of the state before has established.
   // fraktor-added: next-state relation of the model.
   action step: bool = {
     nondet who = oneOf(SUBSCRIBERS)
     nondet manner = oneOf(Set(Patient, AsksAtOnce, Throws))
-    any { subscribe(who, manner), request(who), leave(who), senderGives, idle }
+    all {
+      assert(kept),
+      any { subscribe(who, manner), request(who), leave(who), senderGives, idle },
+    }
   }
 
   // fraktor-added: negative control, the stage serves the request while `onSubscribe` still runs.
@@ -272,14 +297,50 @@ module fanout_rejection_contract {
     state.publisher != Accepting implies not(anybody(state)),
   }
 
-  // fraktor-added: everything that the model promises.
-  val invariant: bool = and {
+  // fraktor-added: the counts of the model stay within its bounds.
+  val countsStayInBounds: bool = and {
+    0 <= state.written and state.written <= MAX_GIVEN,
+    state.joined.in(Set(0, 1, 2, 3)),
+  }
+
+  // fraktor-added: nobody is known before it has subscribed, and everybody has heard something after that.
+  val theyComeInOrder: bool = SUBSCRIBERS.forall(who =>
+    if (who < state.joined) state.seen.get(who).phase != Absent
+    else state.seen.get(who).phase == Absent and not(state.seen.get(who).threw) and not(registered(state, who)))
+
+  // Only who has read everything waits for an element, and who is registered has heard of no end.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:114-159
+  val cursorsFitTheStage: bool = SUBSCRIBERS.forall(who => and {
+    registered(state, who) implies (state.seen.get(who).phase == Subscribed and not(state.seen.get(who).threw)),
+    0 <= state.cursors.get(who).at and state.cursors.get(who).at <= state.written,
+    state.cursors.get(who).demand.in(Set(0, 1)),
+    state.cursors.get(who).demand == 1 implies
+      (registered(state, who) and state.cursors.get(who).at == state.written),
+  })
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:262-280
+  val anOpenPublisherHasASubscriber: bool =
+    (state.publisher == Accepting and state.joined > 0) implies anybody(state)
+
+  // fraktor-added: what holds whatever the last step was. The last four rules close it under every action.
+  val kept: bool = and {
     theSubscriptionComesFirst,
     aRefusalEndsTheStream,
     nobodyElseWaitsForever,
-    aPushLeavesNobodySilent,
     aStopHasAWitness,
     aClosedPublisherHasCancelled,
+    countsStayInBounds,
+    theyComeInOrder,
+    cursorsFitTheStage,
+    anOpenPublisherHasASubscriber,
+  }
+
+  // This is `kept` and the rule about the last step, once for an open publisher and once for a closed one. Apalache
+  // asks the solver once for each part of a conjunction, so it does not ask for every rule.
+  // fraktor-added: everything that the model promises.
+  val invariant: bool = and {
+    state.publisher == Accepting implies (kept and aPushLeavesNobodySilent),
+    state.publisher != Accepting implies (kept and aPushLeavesNobodySilent),
   }
 
   // The subscriber throws at an element that has waited for it. The others get the end of the stage.
