@@ -4351,25 +4351,33 @@ impl SharedTables {
   pub(super) fn publish_failed_drop(&self, target: &ActorRef, failure: ActorHookFailure) {
     let ActorHookFailure { message, cause_type, cause, .. } = failure;
     let cause = cause.map(ErrorCause::from_actor_error);
-    self.publish_cell_failure(target, cause_type, message.as_deref(), cause.clone());
-    self.drop_published(target, cause);
+    let errors = Self::errors_to_publish(cause.as_ref());
+    self.publish_cell_failure(target, cause_type, message.as_deref(), cause);
+    self.drop_published(target, errors);
   }
 
-  /// Drops `cause`, which an event of `target` has told of and no supervisor gets, each of its
-  /// errors by itself.
+  /// Shares the errors of `cause`, each by itself, with the event that is about to tell of them.
+  ///
+  /// The event then takes none of them along. When the log panics, they go in its unwind without a
+  /// word, and that panic reaches the caller.
+  fn errors_to_publish(cause: Option<&ErrorCause>) -> KeptValues<Leftover> {
+    KeptValues::new(cause.cloned().into_iter().flat_map(Leftover::of_error).collect())
+  }
+
+  /// Drops `errors`, which an event of `target` has told of and no supervisor gets, one by one.
   ///
   /// The `Error` of a drop that panics carries no value. The payload of that panic may panic again
   /// as it is dropped, and so on without an end.
-  fn drop_published(&self, target: &ActorRef, cause: Option<ErrorCause>) {
-    let errors = cause.into_iter().flat_map(Leftover::of_error);
+  fn drop_published(&self, target: &ActorRef, errors: KeptValues<Leftover>) {
     execution_host::drop_each_with(errors, |error| {
       let dropped = self.run_actor_hook(move || {
         drop(error);
         Ok(())
       });
       if let HookOutcome::Failed(failure) = dropped {
-        self.publish_cell_failure(target, failure.cause_type, failure.message.as_deref(), None);
-        execution_host::ignore_unwind(|| drop(failure));
+        execution_host::with_quiet_drop(failure, |failure| {
+          self.publish_cell_failure(target, failure.cause_type, failure.message.as_deref(), None);
+        });
       }
     });
   }
@@ -6439,17 +6447,17 @@ impl SharedTables {
         message.as_deref(),
       );
       let pre_cause = pre_cause.map(ErrorCause::from_actor_error);
+      let errors = Self::errors_to_publish(pre_cause.as_ref());
       if let Some(captured) = pre_cause.clone() {
         // `PreRestartException` is an `ActorInitializationException` (Actor.scala:233-241).
         event = event.with_captured_cause_of(SupervisionFailureKind::Initialization, captured);
       }
-      let link =
-        CauseLink::thrown_with_type(FailureKind::MessageHandling, message, Some(cause_type), pre_cause.clone());
+      let link = CauseLink::thrown_with_type(FailureKind::MessageHandling, message, Some(cause_type), pre_cause);
       let event = event.with_nested_cause(Some(FailureCause::from_chain(vec![link])));
       // `faultRecreate` logs it through `ActorCell.publish`
       // (dungeon/FaultHandling.scala:105-108).
       self.publish_as_cell(event);
-      self.drop_published(&target, pre_cause);
+      self.drop_published(&target, errors);
     }
     self.release_failed_message(cell, &target);
     if !mailbox.is_suspended() {
