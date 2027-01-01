@@ -208,7 +208,7 @@ impl FileDurableStateCore {
 
   fn publish(&self, slot: &StoredSlot) {
     if let Some(tag) = slot.tag() {
-      locked(&self.index).publish(&slot.persistence_id, slot.offset, tag);
+      locked(&self.index).record(&slot.persistence_id, slot.offset, tag);
     }
   }
 
@@ -369,7 +369,7 @@ fn read_index(root: &Path) -> io::Result<ChangeIndex> {
       let slot = decode_slot(&fs::read(&path)?)?;
       index.recover(slot.offset);
       if let Some(tag) = slot.tag() {
-        index.publish(&slot.persistence_id, slot.offset, tag);
+        index.record(&slot.persistence_id, slot.offset, tag);
       }
     }
   }
