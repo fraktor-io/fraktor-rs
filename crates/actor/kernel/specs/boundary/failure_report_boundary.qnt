@@ -12,6 +12,11 @@
 // scheduler and the uncaught exception handler have nobody above them, so what the handler throws
 // there reaches no actor.
 //
+// A new actor keeps what it is sent until its parent has started it. The parent starts it first, and
+// then sends the kept messages on, each with a run of its own. So an executor that refuses the start
+// fails the parent before any of them is sent. What the handler throws at the report of one of them
+// fails the parent as well, and what was kept behind that message is lost.
+//
 // The publication of an event is a send to each subscriber. A typed subscriber gets the event in a
 // form of its own. The send of that form fails as any other, and is reported once.
 //
@@ -22,7 +27,8 @@
 // whoever runs the task, here the caller that hands it over.
 //
 // The thrown value is a value of the user, and its `Drop` may panic. That panic never reaches
-// anybody, also not while the panic of the handler unwinds, where it would end the process.
+// anybody, also not while the panic of the handler unwinds, where it would end the process. A
+// platform may keep nothing of what it has caught. The failure counts all the same.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-179, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:58-64, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:91-102, actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:541-544, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:579-581, actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:100-116, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-276, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-133, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250, actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-880, actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:327-345, actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
@@ -40,7 +46,10 @@ module failure_report_rules {
     | OwnNotice
     | FailedNotice
     | TimedSend
+    | UnkeptNotice
     | HeldSend
+    | RefusedStart
+    | RefusedHandOn
     | LeftMessage
     | UncaughtError
 
@@ -53,8 +62,18 @@ module failure_report_rules {
   // fraktor-added: what comes back to a sender outside the system.
   type Raised = NoPanic | ByHandler | ByFailure
 
+  // fraktor-added: what the guardian fails with, which is the parent of the actor.
+  type Guardian = Unharmed | FailsByRefusal | FailsByHandler
+
   // fraktor-added: what becomes of the actor or the system that the failure met.
-  type Fate = GoesOn | Restarts | Suspended | StopsInEmergency | Stopped | EndsWithSystem
+  type Fate =
+    | GoesOn
+    | Restarts
+    | Suspended
+    | StopsInEmergency
+    | Stopped
+    | NeverStarts
+    | EndsWithSystem
 
   // fraktor-added: what a failure and its report show outside.
   type Contract = {
@@ -68,6 +87,8 @@ module failure_report_rules {
     starts: int,
     stops: int,
     emergencies: int,
+    guardian: Guardian,
+    heldHandled: int,
     nextHandled: int,
     othersHandled: int,
   }
@@ -80,19 +101,30 @@ module failure_report_rules {
   pure def carriesValue(source: Source): bool = source != FailedCheck
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:541-544
-  pure def failsTheActor(source: Source): bool = source == ActorSend or source == OwnNotice
+  pure def failsTheActor(source: Source): bool = Set(ActorSend, OwnNotice, UnkeptNotice).contains(source)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-133
+  pure def failsBehindStart(source: Source): bool = Set(HeldSend, RefusedHandOn).contains(source)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-133
+  pure def waitsForStart(source: Source): bool = failsBehindStart(source) or source == RefusedStart
+
+  // fraktor-added: how many messages wait for the start that an executor then refuses a run for.
+  pure val KEPT: int = 2
 
   // fraktor-added: what the report means for the actor, by who stands above it.
   pure def fateOf(source: Source, handler: Handler): Fate =
     if (source == LeftMessage) Stopped
+    else if (source == RefusedStart) NeverStarts
     else if (source == FailedNotice) (if (handler == Panics) StopsInEmergency else Suspended)
     else if (handler == Returns) GoesOn
     else if (failsTheActor(source)) Restarts
-    else if (source == HeldSend) EndsWithSystem
+    else if (failsBehindStart(source)) EndsWithSystem
     else GoesOn
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:91-102
-  pure def failureIsReportedOnce(c: Contract): bool = c.reports == (if (c.hasFailed) 1 else 0)
+  pure def failureIsReportedOnce(c: Contract): bool =
+    c.reports == (if (c.hasFailed and c.source != RefusedStart) 1 else 0)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148
   pure def handlerPanicReachesSender(c: Contract): bool =
@@ -113,8 +145,29 @@ module failure_report_rules {
       | Suspended => c.starts == 1 and c.stops == 0 and c.emergencies == 0
       | StopsInEmergency => c.starts == 1 and c.stops == 1 and c.emergencies == 1
       | Stopped => c.starts == 1 and c.stops == 1 and c.emergencies == 0
+      | NeverStarts => c.starts == 0 and c.stops == 0 and c.emergencies == 0
       | EndsWithSystem => c.starts == 1 and c.stops == 1 and c.emergencies == 0
     }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:129-131
+  pure def guardianFailsWithFirst(c: Contract): bool = {
+    val fate = fateOf(c.source, c.handler)
+    c.guardian == (
+      if (not(c.hasFailed)) Unharmed
+      else if (fate == NeverStarts) FailsByRefusal
+      else if (fate == EndsWithSystem) FailsByHandler
+      else Unharmed
+    )
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
+  pure def nothingIsSentBehindPanic(c: Contract): bool =
+    c.heldHandled == (
+      if (c.hasFailed and c.source == RefusedHandOn and c.handler == Returns) KEPT else 0
+    )
+
+  // fraktor-added: whether the failure of the guardian has ended the system.
+  pure def endsTheSystem(fate: Fate): bool = fate == EndsWithSystem or fate == NeverStarts
 
   // fraktor-added: an actor that goes on or restarts takes what comes next.
   pure def nextIsHandled(c: Contract): bool = {
@@ -125,15 +178,17 @@ module failure_report_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-880
   pure def othersGoOn(c: Contract): bool =
     c.isFollowed implies
-      c.othersHandled == (if (fateOf(c.source, c.handler) == EndsWithSystem) 0 else 1)
+      c.othersHandled == (if (endsTheSystem(fateOf(c.source, c.handler))) 0 else 1)
 
-  // fraktor-added: all seven rules together.
+  // fraktor-added: all nine rules together.
   pure def contractHolds(c: Contract): bool = and {
     failureIsReportedOnce(c),
     handlerPanicReachesSender(c),
     dropStaysInside(c),
     valueIsGone(c),
     actorMeetsItsFate(c),
+    guardianFailsWithFirst(c),
+    nothingIsSentBehindPanic(c),
     nextIsHandled(c),
     othersGoOn(c),
   }
@@ -153,7 +208,10 @@ module failure_report_boundary {
     OwnNotice,
     FailedNotice,
     TimedSend,
+    UnkeptNotice,
     HeldSend,
+    RefusedStart,
+    RefusedHandOn,
     LeftMessage,
     UncaughtError,
   )
@@ -173,6 +231,8 @@ module failure_report_boundary {
     starts: int,
     stops: int,
     emergencies: int,
+    guardian: Guardian,
+    heldHandled: int,
     nextHandled: int,
     othersHandled: int,
   }
@@ -192,6 +252,8 @@ module failure_report_boundary {
     starts: 0,
     stops: 0,
     emergencies: 0,
+    guardian: Unharmed,
+    heldHandled: 0,
     nextHandled: 0,
     othersHandled: 0,
   }
@@ -208,13 +270,18 @@ module failure_report_boundary {
     starts: s.starts,
     stops: s.stops,
     emergencies: s.emergencies,
+    guardian: s.guardian,
+    heldHandled: s.heldHandled,
     nextHandled: s.nextHandled,
     othersHandled: s.othersHandled,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:91-102
-  pure def reported(s: State): State =
-    { ...s, progress: Failed, reports: s.reports + 1, dropped: if (carriesValue(s.source)) 1 else 0 }
+  pure def reported(s: State): State = { ...s, reports: s.reports + 1 }
+
+  // fraktor-added: the thing has failed, and the value that it threw is gone.
+  pure def thrownAway(s: State): State =
+    { ...s, progress: Failed, dropped: if (carriesValue(s.source)) 1 else 0 }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:541-544
   pure def restarted(s: State): State = { ...s, starts: s.starts + 1, stops: s.stops + 1 }
@@ -226,18 +293,27 @@ module failure_report_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-133
   pure def heldActorStarted(s: State): State = { ...s, starts: s.starts + 1 }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:129-131
+  pure def startRefused(s: State): State = { ...s, guardian: FailsByRefusal }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
+  pure def keptSentOn(s: State): State =
+    { ...s, heldHandled: if (s.handler == Returns) KEPT else s.heldHandled }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:327-345
   pure def actorStopped(s: State): State = { ...s, stops: s.stops + 1 }
 
-  // fraktor-added: the system ends, and every actor of it stops.
-  pure def systemEnded(s: State): State = { ...s, stops: s.stops + 1 }
+  // fraktor-added: the guardian fails, so the system ends and every actor of it stops.
+  pure def systemEnded(s: State): State = { ...s, stops: s.stops + 1, guardian: FailsByHandler }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-179
   pure def handlerPanicked(s: State): State = match s.source {
     | ActorSend => restarted(s)
     | OwnNotice => restarted(s)
+    | UnkeptNotice => restarted(s)
     | FailedNotice => stoppedInEmergency(s)
     | HeldSend => systemEnded(s)
+    | RefusedHandOn => systemEnded(s)
     | TimedSend => s
     | LeftMessage => s
     | UncaughtError => s
@@ -247,14 +323,19 @@ module failure_report_boundary {
   // fraktor-added: what goes on in any case, whatever the handler does.
   pure def met(s: State): State = match s.source {
     | HeldSend => heldActorStarted(s)
+    | RefusedHandOn => keptSentOn(heldActorStarted(s))
     | LeftMessage => actorStopped(s)
     | _ => s
   }
 
   // fraktor-added: the failure, its report, and what comes of the panic of the handler.
   pure def failed(s: State): State = {
-    val behind = met(reported(s))
-    if (s.handler == Panics) handlerPanicked(behind) else behind
+    val thrown = thrownAway(s)
+    if (s.source == RefusedStart) startRefused(thrown)
+    else {
+      val behind = met(reported(thrown))
+      if (s.handler == Panics) handlerPanicked(behind) else behind
+    }
   }
 
   // fraktor-added: whether the actor still takes a message behind the failure.
@@ -268,7 +349,7 @@ module failure_report_boundary {
     ...s,
     progress: Followed,
     nextHandled: if (takesNext(s)) s.nextHandled + 1 else s.nextHandled,
-    othersHandled: if (fateOf(s.source, s.handler) == EndsWithSystem) 0 else 1,
+    othersHandled: if (endsTheSystem(fateOf(s.source, s.handler))) 0 else 1,
   }
 
   // fraktor-added: the system runs, and is about to fail in this way.
@@ -282,7 +363,7 @@ module failure_report_boundary {
   // fraktor-added: no system yet.
   action init: bool = state' = initial
 
-  // fraktor-added: starts a system. A guardian has not started the actor of a held send yet.
+  // fraktor-added: starts a system. A guardian has not started an actor that is sent something before its start.
   action startWith(source: Source, handler: Handler, thrown: Thrown): bool = all {
     state.progress == Unstarted,
     state' = {
@@ -291,7 +372,7 @@ module failure_report_boundary {
       source: source,
       handler: handler,
       thrown: thrown,
-      starts: if (source == HeldSend) 0 else 1,
+      starts: if (waitsForStart(source)) 0 else 1,
     },
   }
 
@@ -402,6 +483,24 @@ module failure_report_boundary {
     state' = { ...failed(state), starts: 0, stops: 0 },
   }
 
+  // fraktor-added: negative control, a kept message is sent before the executor refuses the start.
+  action mutantSendsBeforeRefusal: bool = all {
+    isAbout(state, RefusedStart, Panics, Quiet),
+    state' = { ...failed(state), reports: 1, guardian: FailsByHandler },
+  }
+
+  // fraktor-added: negative control, the messages behind the panic of the handler are sent on all the same.
+  action mutantSendsBehindPanic: bool = all {
+    isAbout(state, RefusedHandOn, Panics, Quiet),
+    state' = { ...failed(state), heldHandled: KEPT },
+  }
+
+  // fraktor-added: negative control, a failure without its value does not count.
+  action mutantIgnoresUnkeptFailure: bool = all {
+    isAbout(state, UnkeptNotice, Panics, Quiet),
+    state' = { ...failed(state), starts: 1, stops: 0 },
+  }
+
   // fraktor-added: negative control, the panic of the handler leaves the run of an actor that has stopped.
   action mutantLeavesRunOfStoppedActor: bool = all {
     isAbout(state, LeftMessage, Panics, Quiet),
@@ -505,6 +604,27 @@ module failure_report_boundary {
     goOn,
   }
 
+  // fraktor-added: walks that take `mutantSendsBeforeRefusal`.
+  action mutantStepSendsBeforeRefusal: bool = any {
+    startWith(RefusedStart, Panics, Quiet),
+    mutantSendsBeforeRefusal,
+    goOn,
+  }
+
+  // fraktor-added: walks that take `mutantSendsBehindPanic`.
+  action mutantStepSendsBehindPanic: bool = any {
+    startWith(RefusedHandOn, Panics, Quiet),
+    mutantSendsBehindPanic,
+    goOn,
+  }
+
+  // fraktor-added: walks that take `mutantIgnoresUnkeptFailure`.
+  action mutantStepIgnoresUnkeptFailure: bool = any {
+    startWith(UnkeptNotice, Panics, Quiet),
+    mutantIgnoresUnkeptFailure,
+    goOn,
+  }
+
   // fraktor-added: walks that take `mutantLeavesRunOfStoppedActor`.
   action mutantStepLeavesRunOfStoppedActor: bool = any {
     startWith(LeftMessage, Panics, Quiet),
@@ -597,6 +717,34 @@ module failure_report_boundary {
     .expect(state.starts == 1 and state.stops == 1 and invariant)
     .then(goOn)
     .expect(state.nextHandled == 0 and state.othersHandled == 0 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:129-131
+  run refusedStartSendsNothingTest = init
+    .then(startWith(RefusedStart, Panics, PanicsInDrop))
+    .then(raiseFailure)
+    .expect(state.reports == 0 and state.guardian == FailsByRefusal and state.starts == 0 and invariant)
+    .then(goOn)
+    .expect(state.nextHandled == 0 and state.othersHandled == 0 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
+  run handlerPanicAtRefusedRunLosesTheRestTest = init
+    .then(startWith(RefusedHandOn, Panics, PanicsInDrop))
+    .then(raiseFailure)
+    .expect(state.heldHandled == 0 and state.guardian == FailsByHandler and state.stops == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
+  run refusedRunDoesNotKeepTheRestTest = init
+    .then(startWith(RefusedHandOn, Returns, PanicsInDrop))
+    .then(raiseFailure)
+    .expect(state.heldHandled == KEPT and state.guardian == Unharmed and state.reports == 1 and invariant)
+    .then(goOn)
+    .expect(state.nextHandled == 1 and state.othersHandled == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:541-544
+  run handlerPanicWithoutValueFailsWatcherTest = init
+    .then(startWith(UnkeptNotice, Panics, PanicsInDrop))
+    .then(raiseFailure)
+    .expect(state.starts == 2 and state.stops == 1 and state.dropped == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
   run handlerPanicAtTypedEventReachesPublisherTest = init
@@ -692,6 +840,24 @@ module failure_report_boundary {
   run mutantHeldActorNeverStartsTest = init
     .then(startWith(HeldSend, Panics, Quiet))
     .then(mutantHeldActorNeverStarts)
+    .expect(not(actorMeetsItsFate(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `guardianFailsWithFirst`.
+  run mutantSendsBeforeRefusalTest = init
+    .then(startWith(RefusedStart, Panics, Quiet))
+    .then(mutantSendsBeforeRefusal)
+    .expect(not(guardianFailsWithFirst(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `nothingIsSentBehindPanic`.
+  run mutantSendsBehindPanicTest = init
+    .then(startWith(RefusedHandOn, Panics, Quiet))
+    .then(mutantSendsBehindPanic)
+    .expect(not(nothingIsSentBehindPanic(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `actorMeetsItsFate`.
+  run mutantIgnoresUnkeptFailureTest = init
+    .then(startWith(UnkeptNotice, Panics, Quiet))
+    .then(mutantIgnoresUnkeptFailure)
     .expect(not(actorMeetsItsFate(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `failureIsReportedOnce`.
