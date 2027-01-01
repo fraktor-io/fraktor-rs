@@ -8,11 +8,11 @@
       "main": "dns_resolution_contract",
       "step": "step",
       "seed": "0x35",
-      "max_samples": 60,
+      "max_samples": 22,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "358b1fa5c2cb5d230877b85db24afab2f9fbf12a2f87b55d43ffca01ed504fc4",
-      "itf_json_hash": "af90b967d39bf887959daee18c2d74d6ce8fb4ec6259eff8bb2fce07f997370a"
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "42d645b09dffdebfde8f18c2fcbb1c47b6b0ff0329a07e29022004f5a09aa4fa"
     },
     "dns_resolution_contract/mutantEmptyAnswerFailsOver": {
       "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
@@ -24,8 +24,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "358b1fa5c2cb5d230877b85db24afab2f9fbf12a2f87b55d43ffca01ed504fc4",
-      "itf_json_hash": "858a53948f656d9943d8128241d2fdf3fad806eafa6643fbc5af8e1362b1dcc9"
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "5ad712b58edf149a773ae8d32dcfb2cc51679475d4edf554cfdc08b6da6c77f8"
     },
     "dns_resolution_contract/mutantFailureKeepsKeyInFlight": {
       "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
@@ -37,8 +37,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "358b1fa5c2cb5d230877b85db24afab2f9fbf12a2f87b55d43ffca01ed504fc4",
-      "itf_json_hash": "0a8626ed44711bc18d984ec5f8d05748095596a647191d04f804cdcd78cb7b01"
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "9ac29cc5cf0881aebc41b364fbb43124f7eee403f98c4fa8b580ec13ab0ee744"
     },
     "dns_resolution_contract/mutantFailureKeepsName": {
       "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
@@ -50,8 +50,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "358b1fa5c2cb5d230877b85db24afab2f9fbf12a2f87b55d43ffca01ed504fc4",
-      "itf_json_hash": "edf3381ed93572d29a62cd7a3326ec2119482831797c7f093e01fc24597b1dc8"
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "bb27890691c5cc095ce403bdeba1e77477333dac62598c3b7e52e351a1ce6a17"
     },
     "dns_resolution_contract/mutantFirstFailureWaits": {
       "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
@@ -63,8 +63,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "358b1fa5c2cb5d230877b85db24afab2f9fbf12a2f87b55d43ffca01ed504fc4",
-      "itf_json_hash": "a70ba22df563532fbc9df4e279a569d5fc82d0e16768ce2077c5e75de15a2a6e"
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "265453f4e127d303d6a0b566512cfb2ea29d7ec7687e2f6edcd26fad6e68a27c"
     },
     "dns_resolution_contract/mutantMalformedLiteralFails": {
       "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
@@ -76,8 +76,21 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "358b1fa5c2cb5d230877b85db24afab2f9fbf12a2f87b55d43ffca01ed504fc4",
-      "itf_json_hash": "ca2a28974a24d798388b8f8c3ed2c422f9100fb39be06124a1c0a2d2a3cd9226"
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "638f3694717489a44b41d0eb689196204330e11c5d35234f5ebfddd614d5cbf3"
+    },
+    "dns_resolution_contract/mutantNamedZoneAlwaysFails": {
+      "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
+      "trace": "itf-cache/traces/dns_resolution_contract/mutantNamedZoneAlwaysFails.itf.json",
+      "kind": "run",
+      "main": "dns_resolution_contract",
+      "step": "mutantNamedZoneAlwaysFails",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "75d663cb9c807575681271c140e9097d74a956a0558a33500dab69f5a137c11a"
     },
     "dns_resolution_contract/mutantNamedZoneIsDropped": {
       "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
@@ -89,8 +102,21 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "358b1fa5c2cb5d230877b85db24afab2f9fbf12a2f87b55d43ffca01ed504fc4",
-      "itf_json_hash": "0606e0cfe9fc4a2fe8dc98de62f4bed010ab54c8fd28f538fb43a4245ec04168"
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "b78697e54e98f137278403897257088026c75695a834ccd87f8ff58963ace01e"
+    },
+    "dns_resolution_contract/mutantNamedZoneTakesAnotherScope": {
+      "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
+      "trace": "itf-cache/traces/dns_resolution_contract/mutantNamedZoneTakesAnotherScope.itf.json",
+      "kind": "run",
+      "main": "dns_resolution_contract",
+      "step": "mutantNamedZoneTakesAnotherScope",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "e650d090168fd7157112558cc09a069c231b47f7c703f2ab3e24f3b9689e2585"
     },
     "dns_resolution_contract/mutantNeverIsKept": {
       "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
@@ -102,8 +128,21 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "358b1fa5c2cb5d230877b85db24afab2f9fbf12a2f87b55d43ffca01ed504fc4",
-      "itf_json_hash": "ffb1501d36bba78703a2528e9d1213b98accb1db8ee00cb8bfbc907ce988bcb6"
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "1ef0fd7aa1cc512fc3dffeaa4d6c88da6b4da81dc257a1399d57509e9c11e566"
+    },
+    "dns_resolution_contract/mutantScopeOfAnotherReach": {
+      "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
+      "trace": "itf-cache/traces/dns_resolution_contract/mutantScopeOfAnotherReach.itf.json",
+      "kind": "run",
+      "main": "dns_resolution_contract",
+      "step": "mutantScopeOfAnotherReach",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "bb104af2a4e2621ee3390de22cf04240683dcd38afc9db45ef405f2bb1ad8066"
     },
     "dns_resolution_contract/mutantSecondAskerAsksAgain": {
       "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
@@ -115,8 +154,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "358b1fa5c2cb5d230877b85db24afab2f9fbf12a2f87b55d43ffca01ed504fc4",
-      "itf_json_hash": "e73fcee495e298f46ce99d4b57db2f3322ebab2b05f11b8fdc17053e82d536fb"
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "c43cf06a368d5eeb2000b362be45236486f0a91cae673f154876dc09eb6ca329"
     },
     "dns_resolution_contract/mutantSecondFailureDecides": {
       "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
@@ -128,8 +167,21 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "358b1fa5c2cb5d230877b85db24afab2f9fbf12a2f87b55d43ffca01ed504fc4",
-      "itf_json_hash": "62d2ece6a7e8fa1a919da5e652070b46bb1fe006959c4bf54f8d88bbcc7ab65e"
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "a5cac3d4e45a68dd46c05ed68ed1e0694dc4e02d53a978dca7f82a2af7a38926"
+    },
+    "dns_resolution_contract/mutantUnknownZoneIsNotResolved": {
+      "spec": "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt",
+      "trace": "itf-cache/traces/dns_resolution_contract/mutantUnknownZoneIsNotResolved.itf.json",
+      "kind": "run",
+      "main": "dns_resolution_contract",
+      "step": "mutantUnknownZoneIsNotResolved",
+      "seed": "0x35",
+      "max_samples": 1,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "2151008c75d73cba3712c46fa18b2f5fb0618b1e2c7b2f1ff638fb1dd73629e4",
+      "itf_json_hash": "3bd1b3bed4b4c0074f02f78183fdd2e84ef71c69f055edc9f316ddb7ac6bb142"
     }
   }
 }

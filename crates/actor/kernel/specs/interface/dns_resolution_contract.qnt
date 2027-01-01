@@ -18,10 +18,9 @@
 // spec: actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolverSpec.scala:57-490
 // Differences: none.
 //
-// Temporary, approved (2026-12-30, #3715): Pekko looks the zone of `fe80::1%lo0` up among the network
-// interfaces of the host and answers with that address. This kernel has no access to them, so the resolution
-// fails with `ResolveFailed` until #3715 gives it the scope ids. A zone that is a number is kept, as in Pekko.
-// Recorded in `docs/pekko-differences/3715-dns-named-ipv6-zone.yaml`.
+// Pekko gives a literal to `InetAddress.getByName`, which looks a zone that is no number up among the network
+// interfaces of the host. The interfaces of the model are fixed. A name without an IPv6 address stands for
+// an interface that is not there as well, since both fail alike.
 module dns_resolution_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolverSpec.scala:51
   pure val LAST_SERVER = 1
@@ -31,6 +30,21 @@ module dns_resolution_contract {
 
   // fraktor-added: bound of the askers that wait for one key.
   pure val MAX_WAITERS = 2
+
+  // fraktor-added: the number of the numeric zone. No interface of the model has this index.
+  pure val NUMERIC_ZONE = 3
+
+  // fraktor-added: a zone that gives a scope id.
+  pure val LINK_ZONE: Immediate = NamedZone({ address: LinkLocal, interface: LinkOnly })
+
+  // fraktor-added: a zone that no interface has.
+  pure val UNKNOWN_NAME: ZonedName = { address: LinkLocal, interface: NoInterface }
+
+  // fraktor-added: the literal with that zone.
+  pure val UNKNOWN_ZONE: Immediate = NamedZone(UNKNOWN_NAME)
+
+  // fraktor-added: a zone whose interface has no address of the type that the literal needs.
+  pure val UNFIT_ZONE: Immediate = NamedZone({ address: SiteLocal, interface: LinkOnly })
 
   // fraktor-added: a key that nobody asked for.
   pure val EMPTY_SLOT: Slot = {
@@ -59,10 +73,27 @@ module dns_resolution_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:61-76
-  type Immediate = Localhost | Literal | NumericZone | NamedZone | MalformedLiteral
+  type Immediate = Localhost | Literal | NumericZone | NamedZone(ZonedName) | MalformedLiteral
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
-  type AtOnce = NothingAtOnce | AddressOf(Immediate) | FailureOf(Immediate) | UnknownHost(Immediate)
+  // The types of address that the documentation of `Inet6Address` tells apart.
+  type Reach = LinkLocal | SiteLocal | OtherReach
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
+  // The interface that a zone names, by the addresses that it has.
+  type Interface = NoInterface | LinkOnly | SiteOnly | OtherOnly | EveryReach
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
+  type ZonedName = { address: Reach, interface: Interface }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
+  type Scope = NoScope | ScopeId(int)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
+  type Address = { name: Immediate, scope: Scope }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
+  type AtOnce = NothingAtOnce | AddressOf(Address) | FailureOf(Immediate) | UnknownHost(Immediate)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:82-83
   type Policies = { keepsRecords: bool, keepsEmpty: bool }
@@ -200,17 +231,53 @@ module dns_resolution_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
   // After a percent sign the pattern requires a nonempty zone. A numeric scope fits a signed Int.
-  pure def scopedLiteral(whole: bool, mapped: bool, decimal: bool, number: int): Immediate =
+  pure def scopedLiteral(whole: bool, mapped: bool, decimal: bool, number: int, zoned: ZonedName): Immediate =
     if (not(whole) or mapped) MalformedLiteral
     else if (decimal and 0 <= number and number <= 2147483647) NumericZone
-    else NamedZone
+    else NamedZone(zoned)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
+  // The prefixes `fe80::/10` and `fec0::/10`, by the first two octets.
+  pure def reachOf(first: int, second: int): Reach =
+    if (first == 254 and 128 <= second and second < 192) LinkLocal
+    else if (first == 254 and 192 <= second) SiteLocal
+    else OtherReach
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
+  // An address that is local to a link or a site needs an address of its own type on the interface.
+  pure def takesScopeOf(address: Reach, ofInterface: Reach): bool = address == OtherReach or address == ofInterface
+
+  // fraktor-added: the addresses of the interfaces of the model.
+  pure def reachesOf(interface: Interface): Set[Reach] = match interface {
+    | NoInterface => Set()
+    | LinkOnly => Set(LinkLocal)
+    | SiteOnly => Set(SiteLocal)
+    | OtherOnly => Set(OtherReach)
+    | EveryReach => Set(LinkLocal, SiteLocal, OtherReach)
+  }
+
+  // fraktor-added: the index of each interface of the model, which is the scope id of its addresses.
+  pure def indexOf(interface: Interface): int = match interface {
+    | NoInterface => 0
+    | LinkOnly => 11
+    | SiteOnly => 12
+    | OtherOnly => 13
+    | EveryReach => 14
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
+  pure def hasScope(zoned: ZonedName): bool =
+    reachesOf(zoned.interface).exists(reach => takesScopeOf(zoned.address, reach))
+
+  // fraktor-added: an address with a scope.
+  pure def scoped(name: Immediate, id: int): AtOnce = AddressOf({ name: name, scope: ScopeId(id) })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
   pure def repliedAtOnce(name: Immediate): AtOnce = match name {
-    | Localhost => AddressOf(name)
-    | Literal => AddressOf(name)
-    | NumericZone => AddressOf(name)
-    | NamedZone => FailureOf(name)
+    | Localhost => AddressOf({ name: name, scope: NoScope })
+    | Literal => AddressOf({ name: name, scope: NoScope })
+    | NumericZone => scoped(name, NUMERIC_ZONE)
+    | NamedZone(zoned) => if (hasScope(zoned)) scoped(name, indexOf(zoned.interface)) else UnknownHost(name)
     | MalformedLiteral => UnknownHost(name)
   }
 
@@ -285,8 +352,15 @@ module dns_resolution_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
   action resolveAtOnce: bool = {
-    nondet name = Set(Localhost, Literal, NumericZone, NamedZone, MalformedLiteral).oneOf()
+    nondet name = Set(Localhost, Literal, NumericZone, MalformedLiteral).oneOf()
     state' = withAtOnce(state, name)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
+  action resolveNamedZone: bool = {
+    nondet address = Set(LinkLocal, SiteLocal, OtherReach).oneOf()
+    nondet interface = Set(NoInterface, LinkOnly, SiteOnly, OtherOnly, EveryReach).oneOf()
+    state' = withAtOnce(state, NamedZone({ address: address, interface: interface }))
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:371-388
@@ -314,7 +388,7 @@ module dns_resolution_contract {
   action timeout: bool = state' = withTimeout(state)
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { resolve, resolveAtOnce, answer, failure, timeout }
+  action step: bool = any { resolve, resolveAtOnce, resolveNamedZone, answer, failure, timeout }
 
   // fraktor-added: negative control, an empty answer goes to the next server.
   action mutantEmptyAnswerFailsOver: bool = {
@@ -372,7 +446,23 @@ module dns_resolution_contract {
   }
 
   // fraktor-added: negative control, a zone that is a name is dropped from the address.
-  action mutantNamedZoneIsDropped: bool = state' = { ...quietState(initial), atOnce: AddressOf(NamedZone) }
+  action mutantNamedZoneIsDropped: bool =
+    state' = { ...quietState(initial), atOnce: AddressOf({ name: LINK_ZONE, scope: NoScope }) }
+
+  // fraktor-added: negative control, a zone that is a name always fails.
+  action mutantNamedZoneAlwaysFails: bool = state' = { ...quietState(initial), atOnce: FailureOf(LINK_ZONE) }
+
+  // fraktor-added: negative control, an address gets the scope id of another interface.
+  action mutantNamedZoneTakesAnotherScope: bool =
+    state' = { ...quietState(initial), atOnce: scoped(LINK_ZONE, indexOf(EveryReach)) }
+
+  // fraktor-added: negative control, a zone that names no interface fails like a name that is not resolved.
+  action mutantUnknownZoneIsNotResolved: bool =
+    state' = { ...quietState(initial), atOnce: FailureOf(UNKNOWN_ZONE) }
+
+  // fraktor-added: negative control, a site-local address takes the scope id of a link-local one.
+  action mutantScopeOfAnotherReach: bool =
+    state' = { ...quietState(initial), atOnce: scoped(UNFIT_ZONE, indexOf(LinkOnly)) }
 
   // fraktor-added: negative control, a literal that is no address fails like a name that is not resolved.
   action mutantMalformedLiteralFails: bool = state' = { ...quietState(initial), atOnce: FailureOf(MalformedLiteral) }
@@ -416,10 +506,12 @@ module dns_resolution_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolverSpec.scala:170-192
   run literalsNeedNoQuestionTest = init
-    .then(state' = initial.withAtOnce(scopedLiteral(true, false, true, 3)))
-    .expect(state == { ...initial, atOnce: AddressOf(NumericZone) } and invariant)
-    .then(state' = state.withAtOnce(scopedLiteral(true, false, false, 0)))
-    .expect(state == { ...initial, atOnce: FailureOf(NamedZone) } and invariant)
+    .then(state' = initial.withAtOnce(scopedLiteral(true, false, true, 3, UNKNOWN_NAME)))
+    .expect(state == { ...initial, atOnce: scoped(NumericZone, 3) } and invariant)
+    .then(state' = state.withAtOnce(scopedLiteral(true, false, false, 0, UNKNOWN_NAME)))
+    .expect(state == { ...initial, atOnce: UnknownHost(UNKNOWN_ZONE) } and invariant)
+    .then(state' = state.withAtOnce(LINK_ZONE))
+    .expect(state == { ...initial, atOnce: scoped(LINK_ZONE, 11) } and invariant)
     .then(state' = state.withAtOnce(v4Literal(true, 256)))
     .expect(state == { ...initial, atOnce: UnknownHost(MalformedLiteral) } and invariant)
 
@@ -427,10 +519,19 @@ module dns_resolution_contract {
   run literalBoundariesTest = init.expect(and {
     not(v4Field(0, true)), v4Field(1, true), v4Field(3, true), not(v4Field(4, true)), not(v4Field(1, false)),
     v4Literal(true, 255) == Literal, v4Literal(false, 0) == MalformedLiteral,
-    scopedLiteral(true, false, true, 2147483647) == NumericZone,
-    scopedLiteral(true, false, true, 2147483648) == NamedZone,
-    scopedLiteral(true, true, true, 1) == MalformedLiteral,
-    scopedLiteral(false, false, false, 0) == MalformedLiteral,
+    scopedLiteral(true, false, true, 2147483647, UNKNOWN_NAME) == NumericZone,
+    scopedLiteral(true, false, true, 2147483648, UNKNOWN_NAME) == UNKNOWN_ZONE,
+    scopedLiteral(true, true, true, 1, UNKNOWN_NAME) == MalformedLiteral,
+    scopedLiteral(false, false, false, 0, UNKNOWN_NAME) == MalformedLiteral,
+  })
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:104-119
+  run scopeBoundariesTest = init.expect(and {
+    reachOf(254, 127) == OtherReach, reachOf(254, 128) == LinkLocal, reachOf(254, 191) == LinkLocal,
+    reachOf(254, 192) == SiteLocal, reachOf(254, 255) == SiteLocal, reachOf(255, 128) == OtherReach,
+    not(hasScope({ address: SiteLocal, interface: LinkOnly })), hasScope({ address: SiteLocal, interface: EveryReach }),
+    not(hasScope({ address: LinkLocal, interface: OtherOnly })), hasScope({ address: OtherReach, interface: LinkOnly }),
+    not(hasScope({ address: OtherReach, interface: NoInterface })),
   })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/dns/internal/AsyncDnsResolver.scala:382-402
@@ -470,9 +571,25 @@ module dns_resolution_contract {
   // fraktor-added: the negative control breaks the invariant.
   run mutantNeverIsKeptTest = init.then(mutantNeverIsKept).expect(not(invariant))
 
-  // fraktor-added: the negative control answers a name that has to fail.
+  // fraktor-added: the negative control loses the scope id.
   run mutantNamedZoneIsDroppedTest = init.then(mutantNamedZoneIsDropped)
-    .expect(state.atOnce != initial.withAtOnce(NamedZone).atOnce)
+    .expect(state.atOnce != initial.withAtOnce(LINK_ZONE).atOnce)
+
+  // fraktor-added: the negative control fails a name that has an address.
+  run mutantNamedZoneAlwaysFailsTest = init.then(mutantNamedZoneAlwaysFails)
+    .expect(state.atOnce != initial.withAtOnce(LINK_ZONE).atOnce)
+
+  // fraktor-added: the negative control gives another scope id.
+  run mutantNamedZoneTakesAnotherScopeTest = init.then(mutantNamedZoneTakesAnotherScope)
+    .expect(state.atOnce != initial.withAtOnce(LINK_ZONE).atOnce)
+
+  // fraktor-added: the negative control gives the asker another failure than Pekko.
+  run mutantUnknownZoneIsNotResolvedTest = init.then(mutantUnknownZoneIsNotResolved)
+    .expect(state.atOnce != initial.withAtOnce(UNKNOWN_ZONE).atOnce)
+
+  // fraktor-added: the negative control answers a name that has to fail.
+  run mutantScopeOfAnotherReachTest = init.then(mutantScopeOfAnotherReach)
+    .expect(state.atOnce != initial.withAtOnce(UNFIT_ZONE).atOnce)
 
   // fraktor-added: the negative control gives the asker another failure than Pekko.
   run mutantMalformedLiteralFailsTest = init.then(mutantMalformedLiteralFails)
