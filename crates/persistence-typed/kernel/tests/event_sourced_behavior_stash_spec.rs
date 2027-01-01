@@ -525,9 +525,9 @@ fn discard_when_full(limit: u64, configure: fn(Toggle) -> Toggle) {
   probe.expect_message("pong".to_owned());
 }
 
-/// `EventSourcedBehaviorStashSpec.scala:588-617`. The original lowers the default to 500 in its
-/// configuration. fraktor reads no such setting
-/// (`docs/pekko-differences/2560-stash-capacity-from-configuration.yaml`), so the default itself fills up.
+/// `EventSourcedBehaviorStashSpec.scala:588-617`. The original lowers `stash-capacity` to 500 in its
+/// configuration (`:52`) and reads the limit from there (`:600`). fraktor reads no such setting
+/// (`docs/pekko-differences/2560-stash-capacity-from-configuration.yaml`), so the default of 4096 fills up.
 #[test]
 fn discard_when_stash_has_reached_limit_with_default_dropped_setting() {
   discard_when_full(DEFAULT_STASH_CAPACITY, |behavior| behavior);
@@ -539,8 +539,10 @@ fn discard_when_custom_stash_buffer_has_reached_limit_with_default_dropped_setti
   discard_when_full(100, |behavior| behavior.with_stash_capacity(100.try_into().expect("not zero")));
 }
 
-/// `EventSourcedBehaviorStashSpec.scala:652-692`. The behavior itself names the strategy, which the
-/// original sets for the whole system.
+/// `EventSourcedBehaviorStashSpec.scala:652-692`. The original sets `stash-overflow-strategy=fail` for the
+/// whole system (`:657`) and a capacity of 500 (`:683`). fraktor reads neither setting
+/// (`docs/pekko-differences/2560-stash-capacity-from-configuration.yaml`), so the behavior itself names the
+/// strategy, and the default capacity of 4096 fills up.
 #[test]
 fn fail_when_stash_has_reached_limit_if_configured_to_fail() {
   let kit = chaos_test_kit("EventSourcedBehaviorStashSpec-stash-overflow-fail");
