@@ -275,9 +275,12 @@ impl StartMark {
     self.is_started() || self.0.fetch_add(0, Ordering::AcqRel) >= Self::HANDING_ON
   }
 
-  /// Marks the actor as one that has not started, with no send left to its start.
+  /// Marks the actor as one that has not started. One that is held already keeps the sends left
+  /// to its start: whoever made them asks for no run, and there is one `UnstartedCell` from
+  /// `initialize` until `point` replaces it (`RepointableActorRef.scala:95-104`, `:112-133`).
   pub(super) fn hold(&self) {
-    self.0.store(0, Ordering::Release);
+    let before = self.0.compare_exchange(Self::STARTED, 0, Ordering::AcqRel, Ordering::Acquire);
+    debug_assert!(before != Err(Self::HANDING_ON), "nobody holds an actor whose start hands on");
   }
 
   /// Leaves the run for a send to the start of the actor. Returns `false` when the actor
