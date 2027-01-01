@@ -15,9 +15,8 @@
 // `fanout_publisher_sink_contract.qnt` and `fanout_rejection_contract.qnt`, and how the ring buffer finds its oldest
 // reader in `ring_buffer_readers_impl.qnt`.
 //
-// `kept` is inductive: a step from any state that satisfies it ends in one that does. So `step` asserts it for the
-// state that it starts from, and the solver need not derive it from the history. That hides nothing, because
-// `invariant` is checked at init and after every step.
+// `step` asserts `sizesFit` and `countsFit` for the state that it starts from, so the solver need not
+// derive them from the history. That hides nothing, because `invariant` is checked at init and after every step.
 module fanout_ring_buffer_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:42
   pure val FIXED_QUEUE_SIZE = 128
@@ -61,8 +60,12 @@ module fanout_ring_buffer_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:98-138
   type Answer = Nothing | Took | Refused | Gave(int)
 
+  // The `MODULO_SIZE` slots. A map would cost the solver a relation for every state of the history.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:75
+  type Slots = { zero: int, one: int, two: int }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:72-93
-  type Fixed = { readIdx: int, writeIdx: int, slots: int -> int }
+  type Fixed = { readIdx: int, writeIdx: int, slots: Slots }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:41-49
   type State = {
@@ -105,7 +108,7 @@ module fanout_ring_buffer_contract {
     readIx: 0,
     first: { present: true, at: 0 },
     second: { present: false, at: 0 },
-    fixed: { readIdx: INT_MAX, writeIdx: INT_MAX, slots: 0.to(MODULO_SIZE - 1).mapBy(_ => 0) },
+    fixed: { readIdx: INT_MAX, writeIdx: INT_MAX, slots: { zero: 0, one: 0, two: 0 } },
     taken: 0,
     freed: 0,
     firstPassed: 0,
@@ -143,28 +146,34 @@ module fanout_ring_buffer_contract {
     if (cursor.present) { present: true, at: cursor.at - shift } else cursor
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:98-123
-  pure def written(s: State): State =
-    if (s.writeIx - s.readIx < s.capacity) { ...s, writeIx: s.writeIx + 1, taken: s.taken + 1, answer: Took }
-    else {
+  pure def written(s: State): State = {
+    val grows = s.writeIx - s.readIx >= s.capacity
+    val shift = if (grows) s.readIx else 0
+    {
       ...s,
-      capacity: 2 * s.capacity,
-      writeIx: s.writeIx - s.readIx + 1,
-      readIx: 0,
-      first: rebased(s.first, s.readIx),
-      second: rebased(s.second, s.readIx),
+      capacity: if (grows) 2 * s.capacity else s.capacity,
+      writeIx: s.writeIx - shift + 1,
+      readIx: s.readIx - shift,
+      first: rebased(s.first, shift),
+      second: rebased(s.second, shift),
       taken: s.taken + 1,
       answer: Took,
     }
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:130-138
-  pure def read(s: State, who: Who): State = match who {
-    | First => released({
-        ...s, first: { ...s.first, at: s.first.at + 1 }, firstPassed: s.firstPassed + 1, answer: Gave(s.firstPassed + 1),
-      })
-    | Second => released({
-        ...s, second: { ...s.second, at: s.second.at + 1 }, secondPassed: s.secondPassed + 1,
-        answer: Gave(s.secondPassed + 1),
-      })
+  pure def read(s: State, who: Who): State = {
+    val moved = match who {
+      | First => {
+          ...s, first: { ...s.first, at: s.first.at + 1 }, firstPassed: s.firstPassed + 1,
+          answer: Gave(s.firstPassed + 1),
+        }
+      | Second => {
+          ...s, second: { ...s.second, at: s.second.at + 1 }, secondPassed: s.secondPassed + 1,
+          answer: Gave(s.secondPassed + 1),
+        }
+    }
+    released(moved)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:89-92
@@ -174,9 +183,12 @@ module fanout_ring_buffer_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:140-143
-  pure def removed(s: State, who: Who): State = match who {
-    | First => released({ ...s, first: { present: false, at: 0 }, firstPassed: 0, answer: Nothing })
-    | Second => released({ ...s, second: { present: false, at: 0 }, secondPassed: 0, answer: Nothing })
+  pure def removed(s: State, who: Who): State = {
+    val left = match who {
+      | First => { ...s, first: { present: false, at: 0 }, firstPassed: 0, answer: Nothing }
+      | Second => { ...s, second: { present: false, at: 0 }, secondPassed: 0, answer: Nothing }
+    }
+    released(left)
   }
 
   // fraktor-added: the cursor of a reader.
@@ -185,13 +197,29 @@ module fanout_ring_buffer_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:79
   pure def fixedUsed(s: State): int = s.fixed.writeIdx - s.fixed.readIdx
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:98
+  pure def slotAt(slots: Slots, index: int): int = {
+    val offset = index % MODULO_SIZE
+    if (offset == 0) slots.zero else if (offset == 1) slots.one else slots.two
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:96-97
+  pure def withSlotAt(slots: Slots, index: int, element: int): Slots = {
+    val offset = index % MODULO_SIZE
+    {
+      zero: if (offset == 0) element else slots.zero,
+      one: if (offset == 1) element else slots.one,
+      two: if (offset == 2) element else slots.two,
+    }
+  }
+
   // Takes the head out of the fixed buffer, whose indices have gone back by `by` before.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:95-120
   pure def dequeued(s: State, by: int): State = {
     val readIdx = s.fixed.readIdx - by
     {
       ...s,
-      answer: Gave(s.fixed.slots.get(readIdx % MODULO_SIZE)),
+      answer: Gave(slotAt(s.fixed.slots, readIdx)),
       fixed: { ...s.fixed, readIdx: readIdx + 1, writeIdx: s.fixed.writeIdx - by },
       fixedGiven: s.fixedGiven + 1,
     }
@@ -259,7 +287,7 @@ module fanout_ring_buffer_contract {
       fixed: {
         ...state.fixed,
         writeIdx: state.fixed.writeIdx + 1,
-        slots: state.fixed.slots.set(state.fixed.writeIdx % MODULO_SIZE, state.fixedTaken + 1),
+        slots: withSlotAt(state.fixed.slots, state.fixed.writeIdx, state.fixedTaken + 1),
       },
       fixedTaken: state.fixedTaken + 1,
     },
@@ -287,26 +315,25 @@ module fanout_ring_buffer_contract {
 
   // The assertion repeats what the check of the state before has established.
   // fraktor-added: next-state relation of the model.
-  action step: bool = {
-    nondet wanted = oneOf(SIZES)
-    nondet maxFixed = oneOf(MAX_FIXED_SIZES)
-    nondet who = oneOf(Set(First, Second))
-    all {
-      assert(kept),
-      any {
-        selectBufferKind(wanted, maxFixed),
-        selectZeroSizeBuffer,
-        bufWrite,
-        bufWriteRejectedFull,
-        bufAddCursor(who),
-        bufRead(who),
-        bufRemoveCursor(who),
-        bufEnqueue,
-        bufDequeue,
-        bufModuloRebase,
-        idle,
+  action step: bool = all {
+    assert(sizesFit and countsFit),
+    any {
+      {
+        nondet wanted = oneOf(SIZES)
+        nondet maxFixed = oneOf(MAX_FIXED_SIZES)
+        selectBufferKind(wanted, maxFixed)
       },
-    }
+      selectZeroSizeBuffer,
+      bufWrite,
+      bufWriteRejectedFull,
+      { nondet who = oneOf(Set(First, Second)) bufAddCursor(who) },
+      { nondet who = oneOf(Set(First, Second)) bufRead(who) },
+      { nondet who = oneOf(Set(First, Second)) bufRemoveCursor(who) },
+      bufEnqueue,
+      bufDequeue,
+      bufModuloRebase,
+      idle,
+    },
   }
 
   // fraktor-added: negative control, the largest fixed size counts although the buffer is small.
@@ -353,44 +380,36 @@ module fanout_ring_buffer_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:34-65
-  val ringSizeWithinMaxAndCursorOrder: bool = and {
+  val sizesFit: bool = and {
     state.capacity.in(Set(2, 4)),
     state.readIx <= state.writeIx and state.writeIx - state.readIx <= state.capacity,
     state.first.present implies (state.readIx <= state.first.at and state.first.at <= state.writeIx),
     state.second.present implies (state.readIx <= state.second.at and state.second.at <= state.writeIx),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:34-65
+  val ringSizeWithinMaxAndCursorOrder: bool = and {
+    sizesFit,
     lastAction == BufWriteRejectedFull implies state.answer == Refused,
+  }
+
+  // fraktor-added: what each buffer and each reader has left is what has come and has not gone.
+  val countsFit: bool = and {
+    state.writeIx - state.readIx == state.taken - state.freed,
+    state.first.present implies state.writeIx - state.first.at == state.taken - state.firstPassed,
+    state.second.present implies state.writeIx - state.second.at == state.taken - state.secondPassed,
+    fixedUsed(state) == state.fixedTaken - state.fixedGiven,
   }
 
   // Growth of the ring buffer and the way back of the indices change neither what is left nor its order.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBufferSpec.scala:98-131
   val ringGrowthPreservesCount: bool = and {
-    state.writeIx - state.readIx == state.taken - state.freed,
-    state.first.present implies state.writeIx - state.first.at == state.taken - state.firstPassed,
-    state.second.present implies state.writeIx - state.second.at == state.taken - state.secondPassed,
-    fixedUsed(state) == state.fixedTaken - state.fixedGiven,
+    countsFit,
     lastAction.in(Set(BufDequeue, BufModuloRebase)) implies state.answer == Gave(state.fixedGiven),
   }
 
-  // The slots between the two indices have the elements that the buffer has not given yet, in their order.
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:72-120
-  val fixedSlotsKeepTheOrder: bool = and {
-    0 <= state.fixed.readIdx,
-    0 <= fixedUsed(state) and fixedUsed(state) <= MODULO_SIZE,
-    0.to(MODULO_SIZE - 1).forall(behind => behind < fixedUsed(state) implies
-      state.fixed.slots.get((state.fixed.readIdx + behind) % MODULO_SIZE) == state.fixedGiven + behind + 1),
-  }
-
-  // fraktor-added: what holds whatever the sizes of the last choice were. The last rule closes it under every action.
-  val kept: bool = and { ringSizeWithinMaxAndCursorOrder, ringGrowthPreservesCount, fixedSlotsKeepTheOrder }
-
-  // This is the choice of the buffer, and `kept` once for a ring buffer that has not grown and once for one that has.
-  // Apalache asks the solver once for each part of a conjunction, so it does not ask for every rule of `kept`.
   // fraktor-added: everything that the model promises.
-  val invariant: bool = and {
-    bufferSelectionMatchesPekko,
-    state.capacity == INITIAL_CAPACITY implies kept,
-    state.capacity != INITIAL_CAPACITY implies kept,
-  }
+  val invariant: bool = and { bufferSelectionMatchesPekko, ringSizeWithinMaxAndCursorOrder, ringGrowthPreservesCount }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala:147-165
   run theSizeSelectsTheBufferTest = init

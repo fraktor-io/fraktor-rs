@@ -17,10 +17,7 @@
 //! Replays `specs/interface/fanout_rejection_contract.qnt` on `Sink::as_publisher(true)` in a running graph, with
 //! subscribers that refuse an element or ask from inside `on_subscribe`.
 
-use std::{
-  collections::BTreeMap,
-  sync::{Arc, Mutex, MutexGuard},
-};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -33,7 +30,6 @@ use fraktor_stream_kernel::kernel::{
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 
 use crate::{
   mbt_support_test::{
@@ -57,19 +53,19 @@ const RUNS: &[(&str, usize)] = &[
 const MUTANTS: &[(&str, &str)] = &[
   (
     "mutantServesInsideTheSubscriptionTest",
-    r#"step 4 Subscribe.seen.2: expected {"early":1,"got":1,"phase":{"tag":"Subscribed"},"threw":false}, got {"early":0,"got":1,"phase":{"tag":"Subscribed"},"threw":false}"#,
+    r#"step 4 Subscribe.third: expected {"early":1,"got":1,"phase":{"tag":"Subscribed"},"threw":false}, got {"early":0,"got":1,"phase":{"tag":"Subscribed"},"threw":false}"#,
   ),
   (
     "mutantRefusalSparesTheOthersTest",
-    r#"step 5 Request.seen.1: expected {"early":0,"got":1,"phase":{"tag":"Subscribed"},"threw":false}, got {"early":0,"got":1,"phase":{"tag":"GotStop"},"threw":false}"#,
+    r#"step 5 Request.second: expected {"early":0,"got":1,"phase":{"tag":"Subscribed"},"threw":false}, got {"early":0,"got":1,"phase":{"tag":"GotStop"},"threw":false}"#,
   ),
   (
     "mutantTheLastRefusalStopsTest",
-    r#"step 7 Subscribe.seen.2: expected {"early":0,"got":0,"phase":{"tag":"GotStop"},"threw":false}, got {"early":0,"got":0,"phase":{"tag":"GotShutdown"},"threw":false}"#,
+    r#"step 7 Subscribe.third: expected {"early":0,"got":0,"phase":{"tag":"GotStop"},"threw":false}, got {"early":0,"got":0,"phase":{"tag":"GotShutdown"},"threw":false}"#,
   ),
   (
     "mutantAPushedRefusalIsSilentTest",
-    r#"step 5 SenderGives.seen.1: expected {"early":0,"got":0,"phase":{"tag":"Subscribed"},"threw":true}, got {"early":0,"got":0,"phase":{"tag":"GotStop"},"threw":true}"#,
+    r#"step 5 SenderGives.second: expected {"early":0,"got":0,"phase":{"tag":"Subscribed"},"threw":true}, got {"early":0,"got":0,"phase":{"tag":"GotStop"},"threw":true}"#,
   ),
 ];
 
@@ -114,18 +110,11 @@ struct Seen {
 
 /// The part of the state of the spec that the sender and the subscribers see.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(into = "BTreeMap<String, Value>")]
 struct Sights {
   sender: Sender,
-  seen: BTreeMap<u8, Seen>,
-}
-
-/// A field for each subscriber, so that a divergence names the one that it is about.
-impl From<Sights> for BTreeMap<String, Value> {
-  fn from(sights: Sights) -> Self {
-    let seen = sights.seen.into_iter().map(|(who, seen)| (format!("seen.{who}"), json!(seen)));
-    seen.chain([("sender".to_owned(), json!(sights.sender))]).collect()
-  }
+  first: Seen,
+  second: Seen,
+  third: Seen,
 }
 
 #[derive(Default)]
@@ -258,7 +247,8 @@ impl ReplayDriver for Fanout {
 
   fn observe_state(&self) -> QuintResult<Self::State> {
     let sender = if self.sender.sight().output_end.is_some() { Sender::Cancelled } else { Sender::Sending };
-    Ok(Sights { sender, seen: (0..).zip(self.readers.iter().map(|reader| *reader.seen())).collect() })
+    let [first, second, third] = self.readers.each_ref().map(|reader| *reader.seen());
+    Ok(Sights { sender, first, second, third })
   }
 }
 
