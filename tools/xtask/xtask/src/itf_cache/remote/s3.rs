@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 
 use super::{
   curl::{send, Patience, Request, Transfer, NULL_DEVICE},
+  redact::Redactor,
   sigv4::{authorization, Credentials, SignedRequest},
 };
 use crate::{
@@ -26,6 +27,7 @@ pub(super) struct Bucket {
   name:        String,
   region:      String,
   credentials: Credentials,
+  redactor:    Redactor,
 }
 
 /// The `Host` header for an endpoint `http[s]://<host>[:<port>]`.
@@ -37,7 +39,7 @@ fn host_of(endpoint: &str) -> Result<String, String> {
   };
   let allowed = |c: char| c.is_ascii_alphanumeric() || "-.:[]".contains(c);
   if authority.is_empty() || !authority.chars().all(allowed) {
-    return Err(format!("the S3 endpoint must be `http[s]://<host>[:<port>]`, got `{endpoint}`"));
+    return Err("the S3 endpoint must be `http[s]://<host>[:<port>]`; its value is not shown".to_owned());
   }
   Ok(authority.strip_suffix(default_port).unwrap_or(authority).to_owned())
 }
@@ -66,7 +68,14 @@ impl Bucket {
     if !plain(name) || !plain(region) {
       return Err(format!("invalid S3 bucket `{name}` or region `{region}`"));
     }
-    Ok(Self { host: host_of(&endpoint)?, endpoint, name: name.to_owned(), region: region.to_owned(), credentials })
+    let (host, redactor) = (host_of(&endpoint)?, Redactor::new(&endpoint, &credentials));
+    Ok(Self { endpoint, host, name: name.to_owned(), region: region.to_owned(), credentials, redactor })
+  }
+
+  /// Sends `request`. Every error of a request to the bucket leaves through here, without the
+  /// address and the credentials.
+  fn send(&self, request: &Request<'_>) -> Result<u16, String> {
+    send(request).map_err(|err| self.redactor.redact(&err))
   }
 
   /// Asks the health probe of MinIO whether the endpoint can serve requests.
@@ -75,9 +84,9 @@ impl Bucket {
     // `GET`, as MinIO documents the probe. Its body is empty.
     let transfer = Transfer::Download(Path::new(NULL_DEVICE));
     let request = Request { url: &url, headers: &[], transfer, patience: Patience::Probe, redirects: false };
-    match send(&request)? {
+    match self.send(&request)? {
       | 200 => Ok(()),
-      | status => Err(format!("{url}: status {status}")),
+      | status => Err(self.redactor.redact(&format!("{url}: status {status}"))),
     }
   }
 
@@ -93,7 +102,7 @@ impl Bucket {
     let signature = authorization(&signed, &self.credentials, &self.region);
     let headers = [covered[1], covered[2], ("Authorization", signature.as_str())];
     let url = format!("{}{path}", self.endpoint);
-    send(&Request { url: &url, headers: &headers, transfer, patience: Patience::Transfer, redirects: false })
+    self.send(&Request { url: &url, headers: &headers, transfer, patience: Patience::Transfer, redirects: false })
   }
 
   /// Downloads `key` and returns the status. Only 200 leaves the object in `target`.
