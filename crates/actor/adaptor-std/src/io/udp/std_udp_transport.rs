@@ -19,7 +19,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use fraktor_actor_port::io::errors::{IoError, IoPhase};
+use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
 use fraktor_actor_port::io::ids::{ChannelKey, OperationId, SelectorId};
 use fraktor_actor_port::io::udp::{UdpOpenRequest, UdpSocketChannel, UdpTransport};
 use fraktor_actor_port::io::{IoEvent, IoEventSink, IoSelector};
@@ -31,6 +31,9 @@ use crate::io::sys::closed_error;
 /// UDP on the sockets of the operating system. Each selector has a thread of its own.
 ///
 /// A socket for a [`SimpleSender`](UdpOpenRequest::SimpleSender) reaches IPv4 and IPv6 where the host has both.
+///
+/// A selector keeps its id until it is shut down, and the transport opens no other one with that id. Actor systems
+/// number their selectors from 0, so each of them needs a transport of its own.
 #[derive(Default)]
 pub struct StdUdpTransport {
   selectors: Mutex<BTreeMap<SelectorId, Weak<SelectorCore>>>,
@@ -46,15 +49,29 @@ impl StdUdpTransport {
   fn selector(&self, id: SelectorId) -> Option<Arc<SelectorCore>> {
     self.selectors.lock().unwrap_or_else(PoisonError::into_inner).get(&id)?.upgrade()
   }
+
+  /// Gives `id` to `core`, unless a selector has it that runs. Otherwise the sockets of that one would go to `core`.
+  fn claim(&self, id: SelectorId, core: &Arc<SelectorCore>) -> Result<(), IoError> {
+    let mut selectors = self.selectors.lock().unwrap_or_else(PoisonError::into_inner);
+    selectors.retain(|_, core| core.strong_count() > 0);
+    let holder = selectors.get(&id).and_then(Weak::upgrade);
+    let is_free = holder.as_ref().is_none_or(|holder| !holder.is_running());
+    if is_free {
+      selectors.insert(id, Arc::downgrade(core));
+    }
+    drop(selectors);
+    if is_free {
+      return Ok(());
+    }
+    let description = format!("the transport has a selector {} that runs", id.number());
+    Err(IoError::new(IoErrorKind::Other, IoPhase::Open).with_description(description))
+  }
 }
 
 impl UdpTransport for StdUdpTransport {
   fn open_selector(&self, id: SelectorId, sink: Box<dyn IoEventSink>) -> Result<Box<dyn IoSelector>, IoError> {
     let selector = StdIoSelector::open(id, sink)?;
-    let mut selectors = self.selectors.lock().unwrap_or_else(PoisonError::into_inner);
-    selectors.retain(|_, core| core.strong_count() > 0);
-    selectors.insert(id, Arc::downgrade(selector.core()));
-    drop(selectors);
+    self.claim(id, selector.core())?;
     Ok(Box::new(selector))
   }
 

@@ -86,6 +86,11 @@ impl SelectorCore {
     self.inbox.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
+  /// Whether the selector takes requests. Its thread may still run when it no longer does.
+  pub fn is_running(&self) -> bool {
+    !self.inbox().is_closing
+  }
+
   /// Asks for the place of a socket, before one is opened. A selector that has ended refuses.
   pub fn reserve(&self, key: ChannelKey, phase: IoPhase) -> Result<Reservation<'_>, IoError> {
     let mut inbox = self.inbox();

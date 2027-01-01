@@ -28,7 +28,7 @@ mod std_io {
   use bench::{read, Bench, ANY, SELECTOR};
   use event_log::EventLog;
   use opened::Opened;
-  use selector_scene::{RealSelector, Server};
+  use selector_scene::{RealSelector, Server, Watch};
 }
 mod support {
   mod replay_trail;

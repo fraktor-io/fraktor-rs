@@ -17,12 +17,15 @@
 //! Replays `std_io_selector_boundary.qnt` on real sockets of the loopback, and its broken models.
 
 use std::collections::BTreeSet;
+use std::net::TcpListener;
 use std::rc::Rc;
 
+use fraktor_actor_port::io::ids::ChannelKey;
+use fraktor_actor_port::io::IoEvent;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayMode};
 use quint_connect::runner::{run_test, Config, RunConfig};
 
-use super::{Opened, RealSelector, Server};
+use super::{Opened, RealSelector, Server, Watch, ANY, SELECTOR};
 use crate::support::Differences;
 
 const SPEC: &str = "specs/boundary/std_io_selector_boundary.qnt";
@@ -113,6 +116,7 @@ fn assert_matches_the_model(mode: ReplayMode, opened: &'static Opened) {
     "finishClientAgain",
     "closeClient",
     "connectClientAfterEnd",
+    "openSelectorAgain",
   ];
   assert_eq!(taken, actions.map(str::to_owned).into(), "each action is taken");
   assert_keeps_the_budget(opened);
@@ -136,6 +140,7 @@ fn assert_rejects_each_broken_model(mode: ReplayMode, opened: &'static Opened) {
     ("mutantConnectTwice", &[("told", "ClientConnected", "ClientConnectFailed")]),
     ("mutantOpenAfterEnd", &[("refusal", "NotRefused", "SelectorEnded"), ("told", "DatagramsBound", "")]),
     ("mutantOpenBeforeAsking", &[("refusal", "AddressInUse", "SelectorEnded")]),
+    ("mutantReplaceSelector", &[("refusal", "NotRefused", "SelectorInUse")]),
   ] {
     let step = mutant.replacen("mutant", "mutantStep", 1);
     let (_, differences) = replay(&step, mode, &server, opened);
@@ -148,6 +153,25 @@ fn assert_rejects_each_broken_model(mode: ReplayMode, opened: &'static Opened) {
 fn assert_keeps_the_budget(opened: &Opened) {
   eprintln!("until now {opened}");
   opened.assert_at_most(2_500, 800, 600);
+}
+
+/// A selector that tells of its datagram socket before it closes its listener is caught.
+#[test]
+fn notices_a_listener_that_is_open_when_the_end_is_told() {
+  let watch = Watch::default();
+  let listener = TcpListener::bind(ANY).expect("a free port");
+  watch.listens(Some(listener.local_addr().expect("a bound socket")));
+  let closed = IoEvent::Closed { key: ChannelKey::new(SELECTOR, 0, 0) };
+  watch.hears(&closed);
+  assert!(!watch.take_left_open(), "the selector goes on");
+  watch.expects_the_end();
+  watch.hears(&closed);
+  assert!(watch.take_left_open(), "the listener is open");
+
+  drop(listener);
+  watch.expects_the_end();
+  watch.hears(&closed);
+  assert!(!watch.take_left_open(), "the listener is closed");
 }
 
 fn mode_of_the_run() -> ReplayMode {
