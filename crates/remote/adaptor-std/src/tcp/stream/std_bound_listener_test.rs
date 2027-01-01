@@ -17,6 +17,7 @@
 use std::{
   env,
   net::{TcpListener, TcpStream},
+  panic::panic_any,
   sync::mpsc::{channel, Receiver, Sender},
   task::{Context, Poll, Wake, Waker},
   thread::Thread,
@@ -223,6 +224,38 @@ fn the_end_of_a_listener_tells_of_its_panic() {
   accepts.recv_timeout(dilated(Duration::from_secs(10))).expect("an accepted connection");
   wait(listener.unbind());
   assert_eq!(errors(&recorder), 1, "{:?}", recorder.events());
+}
+
+/// The payload of a panic whose own drop panics.
+struct FrailPayload;
+
+impl Drop for FrailPayload {
+  fn drop(&mut self) {
+    panic!("the payload fails (expected)");
+  }
+}
+
+struct PanicsTwice;
+
+impl ConnectionAcceptor for PanicsTwice {
+  fn accepted(&self, _: Box<dyn RemoteTcpIncomingPort>) {
+    panic_any(FrailPayload);
+  }
+}
+
+/// The payload belongs to the acceptor, and its drop must not take the report and the end of the listener along (#4090).
+#[test]
+fn the_end_of_a_listener_survives_the_payload_of_its_panic() {
+  let (listener, recorder) = bind();
+  let address = listener.address;
+  listener.listen(Box::new(PanicsTwice)).expect("it listens");
+  // The acceptor may reset the connection before the call comes back.
+  drop(TcpStream::connect(address));
+  wait_until_free(address);
+  wait(listener.unbind());
+  assert_eq!(errors(&recorder), 1, "{:?}", recorder.events());
+  drop(listener);
+  assert_eq!(errors(&recorder), 1, "the thread has ended without another panic: {:?}", recorder.events());
 }
 
 /// A listener whose thread is inside its acceptor. A send, or the drop of the sender, lets the thread go on.

@@ -18,7 +18,7 @@
 
 use std::{
   future::Future,
-  mem::replace,
+  mem::{forget, replace},
   net::SocketAddr,
   panic::{catch_unwind, AssertUnwindSafe},
   pin::Pin,
@@ -136,8 +136,12 @@ impl Drop for StdBoundListener {
 fn serve(held: HeldListener, acceptor: &dyn ConnectionAcceptor, is_closed: &AtomicBool, recorder: &Recorder) {
   let accepts = AssertUnwindSafe(|| accept_all(&held.listener, acceptor, is_closed, recorder));
   // Who waits for the address finds the error reported already.
-  if catch_unwind(accepts).is_err() {
+  if let Err(payload) = catch_unwind(accepts) {
     recorder.transport_error(&held.listener.local_addr().to_string(), PANICKED);
+    // The payload is a value of the acceptor, so its drop may panic too, and the payload of that panic as well.
+    if let Err(second) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
+      forget(second);
+    }
   }
   held.close(&**recorder);
 }
