@@ -21,6 +21,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{error::StreamError, graph_ops::GraphDsl, stage::MaterializationEnv};
 use fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource;
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, GraphSinkProbe, InterpreterTestEvent};
@@ -49,7 +50,7 @@ struct Graph {
 
 impl Graph {
   fn new(source: GraphTerminalSource<i32>) -> Self {
-    let events = Arc::new(Mutex::new(Vec::new()));
+    let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
     let mut builder = GraphDsl::new();
     let outlet = builder.add(source);
     let inlet = builder.add(GraphSinkProbe::new("out", events.clone()));

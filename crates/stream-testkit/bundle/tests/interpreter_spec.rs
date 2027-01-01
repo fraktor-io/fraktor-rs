@@ -34,6 +34,7 @@ use std::{
   sync::{Arc, LazyLock, Mutex},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
   attributes::Attributes,
@@ -136,7 +137,7 @@ impl OneBounded {
   fn wire<In: Send + 'static, Out: Debug + Send + 'static>(
     connect: impl FnOnce(&mut GraphDsl, Outlet<In>, Inlet<Out>),
   ) -> Self {
-    let events = Arc::new(Mutex::new(Vec::new()));
+    let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
     let mut builder = GraphDsl::new();
     let source = builder.add(GraphSourceProbe::<In>::new(UPSTREAM, events.clone()));
     let sink = builder.add(GraphSinkProbe::<Out>::new(DOWNSTREAM, events.clone()));

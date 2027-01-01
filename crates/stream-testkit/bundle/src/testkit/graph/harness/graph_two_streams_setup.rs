@@ -18,6 +18,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   graph_ops::GraphDsl,
   shape::{Inlet, Outlet},
@@ -48,7 +49,7 @@ impl GraphTwoStreamsSetup {
     right: GraphTwoStreamsPublisher,
     fixture: impl FnOnce(&mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>),
   ) -> Self {
-    let log = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
     let mut b = GraphDsl::new();
     let (left_in, right_in, out) = fixture(&mut b);
     let left_out = left.add_to(&mut b);
@@ -65,7 +66,7 @@ impl GraphTwoStreamsSetup {
   }
 
   /// Requests one element and returns the events recorded since the previous call.
-  pub fn request(&mut self) -> Vec<InterpreterTestEvent> {
+  pub fn request(&mut self) -> DropOneByOne<Vec<InterpreterTestEvent>> {
     if self.kit.interpreter().stage(self.subscriber).is_finalized() {
       return self.kit.last_events();
     }
@@ -74,13 +75,13 @@ impl GraphTwoStreamsSetup {
   }
 
   /// Returns the events recorded since the previous call.
-  pub fn events(&mut self) -> Vec<InterpreterTestEvent> {
+  pub fn events(&mut self) -> DropOneByOne<Vec<InterpreterTestEvent>> {
     self.kit.step_all();
     self.kit.last_events()
   }
 
   /// Requests up to `n` elements one at a time and returns every event recorded meanwhile.
-  pub fn request_n(&mut self, n: usize) -> Vec<InterpreterTestEvent> {
+  pub fn request_n(&mut self, n: usize) -> DropOneByOne<Vec<InterpreterTestEvent>> {
     let mut events = self.events();
     for _ in 0..n {
       events.extend(self.request());

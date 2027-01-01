@@ -123,13 +123,13 @@ fn propagate_cancel_if_enqueued_immediately_after_pull() {
 
   let mut kit = GraphInterpreterSpecKit::one_bounded::<i32>(vec![stage]);
   kit.request_downstream(2, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
 
   kit.push_upstream(0, 0_i32, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("downstream"), String::from("0"))]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("downstream"), String::from("0"))]);
 
   kit.request_downstream(2, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::Cancel(String::from("upstream"), None)]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::Cancel(String::from("upstream"), None)]);
 }
 
 #[test]
@@ -140,11 +140,11 @@ fn propagate_complete_if_enqueued_immediately_after_push() {
 
   let mut kit = GraphInterpreterSpecKit::one_bounded::<i32>(vec![stage]);
   kit.request_downstream(2, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
 
   kit.push_upstream(0, 1_i32, 16);
   assert_eq!(
-    kit.last_events(),
+    *kit.last_events(),
     vec![
       InterpreterTestEvent::OnNext(String::from("downstream"), String::from("1")),
       InterpreterTestEvent::OnComplete(String::from("downstream")),
@@ -160,7 +160,7 @@ fn propagate_failure_if_enqueued_immediately_after_push() {
 
   let mut kit = GraphInterpreterSpecKit::one_bounded::<i32>(vec![stage]);
   kit.request_downstream(2, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
 
   kit.push_upstream(0, 1_i32, 16);
   let events = kit.last_events();

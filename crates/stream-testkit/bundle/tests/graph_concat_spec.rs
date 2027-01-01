@@ -24,6 +24,7 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   graph_ops::{junction::Concat, GraphDsl},
   shape::{Inlet, Outlet},
@@ -60,7 +61,7 @@ fn nonempty() -> Publisher {
 
 #[test]
 fn work_in_the_happy_case() {
-  let log = Arc::new(Mutex::new(Vec::new()));
+  let log = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let mut b = GraphDsl::new();
   let concat1 = b.add_with_detached_inputs(Concat::<i32>::new(2).unwrap()).unwrap();
   let concat2 = b.add_with_detached_inputs(Concat::<i32>::new(2).unwrap()).unwrap();
@@ -87,42 +88,42 @@ fn work_in_the_happy_case() {
 
 #[test]
 fn work_with_two_immediately_completed_publishers() {
-  assert_eq!(Setup::new(Publisher::Completed, Publisher::Completed, fixture).events(), vec![complete()]);
+  assert_eq!(*Setup::new(Publisher::Completed, Publisher::Completed, fixture).events(), vec![complete()]);
 }
 
 #[test]
 fn work_with_two_delayed_completed_publishers() {
-  assert_eq!(Setup::new(Publisher::SoonToComplete, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
+  assert_eq!(*Setup::new(Publisher::SoonToComplete, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
 }
 
 #[test]
 fn work_with_one_immediately_completed_and_one_delayed_completed_publisher() {
-  assert_eq!(Setup::new(Publisher::Completed, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
+  assert_eq!(*Setup::new(Publisher::Completed, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
 }
 
 #[test]
 fn work_with_two_immediately_failed_publishers() {
-  assert_eq!(Setup::new(Publisher::Failed, Publisher::Failed, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::Failed, Publisher::Failed, fixture).events(), vec![error()]);
 }
 
 #[test]
 fn work_with_two_delayed_failed_publishers() {
-  assert_eq!(Setup::new(Publisher::SoonToFail, Publisher::SoonToFail, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::SoonToFail, Publisher::SoonToFail, fixture).events(), vec![error()]);
 }
 
 #[test]
 fn work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_1() {
-  assert_eq!(Setup::new(Publisher::SoonToFail, Publisher::Failed, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::SoonToFail, Publisher::Failed, fixture).events(), vec![error()]);
 }
 
 #[test]
 fn work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_2() {
-  assert_eq!(Setup::new(Publisher::Failed, Publisher::SoonToFail, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::Failed, Publisher::SoonToFail, fixture).events(), vec![error()]);
 }
 
 fn expect_one_to_four(left: Publisher, right: Publisher) {
   let mut setup = Setup::new(left, right, fixture);
-  assert_eq!(setup.request_n(5), vec![next(1), next(2), next(3), next(4), complete()]);
+  assert_eq!(*setup.request_n(5), vec![next(1), next(2), next(3), next(4), complete()]);
 }
 
 #[test]
@@ -137,7 +138,7 @@ fn work_with_one_delayed_completed_and_one_nonempty_publisher() {
   expect_one_to_four(nonempty(), Publisher::SoonToComplete);
 }
 
-fn expect_prefix_then_error(events: Vec<InterpreterTestEvent>) {
+fn expect_prefix_then_error(events: DropOneByOne<Vec<InterpreterTestEvent>>) {
   let error_at = events.iter().position(|event| *event == error()).expect("error is signalled");
   assert_eq!(error_at, events.len() - 1, "nothing follows the error: {events:?}");
   let prefix: Vec<_> = (1..=4).map(next).take(error_at).collect();
@@ -146,7 +147,7 @@ fn expect_prefix_then_error(events: Vec<InterpreterTestEvent>) {
 
 #[test]
 fn work_with_one_immediately_failed_and_one_nonempty_publisher() {
-  assert_eq!(Setup::new(Publisher::Failed, nonempty(), fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::Failed, nonempty(), fixture).events(), vec![error()]);
   expect_prefix_then_error(Setup::new(nonempty(), Publisher::Failed, fixture).request_n(5));
 }
 
@@ -157,12 +158,12 @@ fn work_with_one_nonempty_and_one_delayed_failed_publisher() {
 
 #[test]
 fn work_with_one_delayed_failed_and_one_nonempty_publisher() {
-  assert_eq!(Setup::new(Publisher::SoonToFail, nonempty(), fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::SoonToFail, nonempty(), fixture).events(), vec![error()]);
 }
 
 #[test]
 fn correctly_handle_async_errors_in_secondary_upstream() {
-  let log = Arc::new(Mutex::new(Vec::new()));
+  let log = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let mut b = GraphDsl::new();
   let concat = fixture(&mut b);
   let first = b.add(GraphVecSource::new([1, 2, 3]));

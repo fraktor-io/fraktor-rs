@@ -21,6 +21,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::GraphStage,
@@ -35,14 +36,14 @@ use super::{GraphInterpreterSpecKit, InterpreterTestEvent};
 /// [`GraphInterpreterSpecKit::push_upstream`].
 pub struct GraphSourceProbe<T> {
   label: String,
-  log: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+  log: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
   _marker: PhantomData<fn() -> T>,
 }
 
 impl<T> GraphSourceProbe<T> {
   /// Creates a probe named `label` recording into `log`.
   #[must_use]
-  pub fn new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self {
+  pub fn new(label: impl Into<String>, log: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> Self {
     Self { label: label.into(), log, _marker: PhantomData }
   }
 }

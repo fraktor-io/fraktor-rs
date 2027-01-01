@@ -31,6 +31,7 @@ use std::{
   sync::{Arc, LazyLock, Mutex},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   error::{NoMoreElementsNeededError, StreamError},
   interpreter::Connection,
@@ -117,10 +118,10 @@ fn cancelled() -> InterpreterTestEvent {
 }
 
 /// `DownstreamPortProbe`, which leaves the element in the port (`GraphInterpreterSpecKit.scala:469-493`).
-struct UngrabbedIn(Arc<Mutex<Vec<InterpreterTestEvent>>>);
+struct UngrabbedIn(Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>);
 
 impl UngrabbedIn {
-  fn probe(connection: usize, events: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> StageLogic {
+  fn probe(connection: usize, events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> StageLogic {
     let mut logic = StageLogic::new(vec![connection], vec![]);
     logic.set_in_handler(0, Box::new(Self(events)));
     logic
@@ -199,9 +200,9 @@ impl Ports {
   fn with_probes(
     chasing: bool,
     keep_going: bool,
-    probe: impl FnOnce(usize, Arc<Mutex<Vec<InterpreterTestEvent>>>) -> StageLogic,
+    probe: impl FnOnce(usize, Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> StageLogic,
   ) -> Self {
-    let events = Arc::new(Mutex::new(Vec::new()));
+    let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
     let mut stages = vec![GraphInterpreterSpecKit::upstream_probe("out", 0, events.clone())];
     if chasing {
       let mut propagate = StageLogic::new(vec![0], vec![1]);
@@ -285,7 +286,7 @@ impl Ports {
   /// `lastEvents() should be(Set(expected))`.
   #[track_caller]
   fn expect_events(&mut self, expected: &[InterpreterTestEvent]) {
-    assert_eq!(self.kit.last_events(), expected, "chasing = {}", self.chasing);
+    assert_eq!(*self.kit.last_events(), expected, "chasing = {}", self.chasing);
   }
 
   /// Exactly the flags in `expected` hold.

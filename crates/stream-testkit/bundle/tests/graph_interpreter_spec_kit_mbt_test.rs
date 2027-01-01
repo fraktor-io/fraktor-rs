@@ -22,6 +22,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{GraphDsl, GraphStage},
@@ -86,7 +87,7 @@ fn observe(recorded: InterpreterTestEvent, error: &StreamError) -> Event {
 }
 
 fn graph_probes() -> GraphInterpreterSpecKit {
-  let log = Arc::new(Mutex::new(Vec::new()));
+  let log = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let mut graph = GraphDsl::new();
   // Leave connection zero idle to detect a sink bound to the wrong connection.
   for (source, sink) in [("idle-source", "idle-sink"), ("upstream", "downstream")] {
@@ -151,7 +152,7 @@ fn replay(json: &str) -> Result<(), Box<Divergence>> {
           return Err(Box::new(Divergence { run: name, step, action: row.action, actual, expected: row.state }));
         }
         kit.step_all();
-        assert_eq!(kit.last_events(), Vec::new(), "{name} step {step} emitted extra events");
+        assert_eq!(*kit.last_events(), Vec::new(), "{name} step {step} emitted extra events");
       }
     }
   }

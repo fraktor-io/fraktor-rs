@@ -20,6 +20,7 @@ extern crate fraktor_actor;
 
 use std::{sync::Arc, time::Duration};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -113,7 +114,7 @@ impl ProbedOrElse {
     self.kit.fail_upstream(self.input[input], error, LIMIT);
   }
 
-  fn events(&mut self) -> Vec<InterpreterTestEvent> {
+  fn events(&mut self) -> DropOneByOne<Vec<InterpreterTestEvent>> {
     self.kit.last_events()
   }
 }
@@ -132,13 +133,13 @@ fn pass_elements_from_the_second_input_if_the_first_is_empty() {
 fn pass_primary_through_and_cancel_secondary() {
   let mut s = ProbedOrElse::new();
   s.request();
-  assert_eq!(s.events(), [RequestOne("primary".into())]);
+  assert_eq!(*s.events(), [RequestOne("primary".into())]);
   s.push(0, 1);
   let events = s.events();
   assert!(events.contains(&OnNext("out".into(), "1".into())));
   assert!(events.contains(&Cancel("secondary".into(), None)));
   s.complete(0);
-  assert_eq!(s.events(), [OnComplete("out".into())]);
+  assert_eq!(*s.events(), [OnComplete("out".into())]);
 }
 
 #[test]
@@ -146,30 +147,30 @@ fn completes_after_primary_emits_even_while_fallback_cancellation_is_pending() {
   let strategy = CancellationStrategy::after_delay(Duration::from_millis(500), CancellationStrategy::PropagateFailure);
   let mut s = ProbedOrElse::with_cancellation_strategy(strategy);
   s.request();
-  assert_eq!(s.events(), [RequestOne("primary".into())]);
+  assert_eq!(*s.events(), [RequestOne("primary".into())]);
   s.push(0, 1);
-  assert_eq!(s.events(), [OnNext("out".into(), "1".into())]);
+  assert_eq!(*s.events(), [OnNext("out".into(), "1".into())]);
   s.request();
-  assert_eq!(s.events(), [RequestOne("primary".into())]);
+  assert_eq!(*s.events(), [RequestOne("primary".into())]);
   s.complete(0);
-  assert_eq!(s.events(), [OnComplete("out".into())]);
+  assert_eq!(*s.events(), [OnComplete("out".into())]);
   let [(stage, inlet)] = s.kit.interpreter().pending_cancellation_timers().try_into().unwrap();
   assert!(s.kit.interpreter_mut().fire_cancellation_timer(stage, inlet));
   s.kit.step_all();
-  assert_eq!(s.events(), [Cancel("secondary".into(), None)]);
+  assert_eq!(*s.events(), [Cancel("secondary".into(), None)]);
 }
 
 #[test]
 fn switch_pending_demand_to_secondary_after_empty_primary() {
   let mut s = ProbedOrElse::new();
   s.request();
-  assert_eq!(s.events(), [RequestOne("primary".into())]);
+  assert_eq!(*s.events(), [RequestOne("primary".into())]);
   s.complete(0);
-  assert_eq!(s.events(), [RequestOne("secondary".into())]);
+  assert_eq!(*s.events(), [RequestOne("secondary".into())]);
   s.push(1, 4);
-  assert_eq!(s.events(), [OnNext("out".into(), "4".into())]);
+  assert_eq!(*s.events(), [OnNext("out".into(), "4".into())]);
   s.complete(1);
-  assert_eq!(s.events(), [OnComplete("out".into())]);
+  assert_eq!(*s.events(), [OnComplete("out".into())]);
 }
 
 #[test]
@@ -181,12 +182,12 @@ fn pass_secondary_when_primary_is_lazy_empty() {
 fn pass_all_requested_elements_from_secondary() {
   let mut s = ProbedOrElse::new();
   s.request();
-  assert_eq!(s.events(), [RequestOne("primary".into())]);
+  assert_eq!(*s.events(), [RequestOne("primary".into())]);
   s.complete(0);
   for value in 1..=3 {
-    assert_eq!(s.events(), [RequestOne("secondary".into())]);
+    assert_eq!(*s.events(), [RequestOne("secondary".into())]);
     s.push(1, value);
-    assert_eq!(s.events(), [OnNext("out".into(), value.to_string())]);
+    assert_eq!(*s.events(), [OnNext("out".into(), value.to_string())]);
     s.request();
   }
   s.complete(1);
@@ -199,7 +200,7 @@ fn complete_when_both_inputs_complete_without_elements() {
   s.complete(0);
   assert!(s.events().is_empty());
   s.complete(1);
-  assert_eq!(s.events(), [OnComplete("out".into())]);
+  assert_eq!(*s.events(), [OnComplete("out".into())]);
 }
 
 #[test]
@@ -208,7 +209,7 @@ fn complete_when_secondary_then_primary_complete_without_elements() {
   s.complete(1);
   assert!(s.events().is_empty());
   s.complete(0);
-  assert_eq!(s.events(), [OnComplete("out".into())]);
+  assert_eq!(*s.events(), [OnComplete("out".into())]);
 }
 
 #[test]
@@ -216,10 +217,10 @@ fn continue_passing_primary_when_secondary_completes() {
   let mut s = ProbedOrElse::new();
   s.request();
   s.complete(1);
-  assert_eq!(s.events(), [RequestOne("primary".into())]);
+  assert_eq!(*s.events(), [RequestOne("primary".into())]);
   s.push(0, 1);
   s.complete(0);
-  assert_eq!(s.events(), [OnNext("out".into(), "1".into()), OnComplete("out".into())]);
+  assert_eq!(*s.events(), [OnNext("out".into(), "1".into()), OnComplete("out".into())]);
 }
 
 fn fail_without_fallback(input: usize, cancelled: &str) {

@@ -20,7 +20,7 @@ use std::{
   future::Future,
   num::NonZeroUsize,
   pin::Pin,
-  sync::{Arc, Mutex},
+  sync::Arc,
   task::{Context, Poll, Waker},
 };
 
@@ -70,7 +70,7 @@ fn snapshot(system: &mut ActorSystem, materializer: &StreamMaterializer) -> Vec<
 
 /// A source that neither emits nor completes (`Source.maybe` without its element).
 fn maybe(builder: &mut GraphDsl) -> Outlet<String> {
-  builder.add(GraphSourceProbe::<String>::new("maybe", Arc::new(Mutex::new(Vec::new()))))
+  builder.add(GraphSourceProbe::<String>::new("maybe", Arc::default()))
 }
 
 fn four_operators() -> ClosedGraph<NotUsed> {

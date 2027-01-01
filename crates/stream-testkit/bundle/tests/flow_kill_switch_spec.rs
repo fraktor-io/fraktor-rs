@@ -32,6 +32,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -122,7 +123,7 @@ fn unique_kill_switch_must_fail_a_stream_if_requested() {
 
 #[test]
 fn unique_kill_switch_must_work_if_used_multiple_times_in_a_flow() {
-  let events: Arc<Mutex<Vec<InterpreterTestEvent>>> = Arc::new(Mutex::new(Vec::new()));
+  let events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>> = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let mut b = GraphDsl::new();
   let src = b.add(GraphSourceProbe::<i32>::new("src", events.clone()));
   let single_blueprint = StageRef::from(TypedFlow::new(KillSwitches::single::<i32>()));
@@ -310,7 +311,7 @@ fn shared_kill_switch_must_should_not_cause_problems_if_switch_is_shutdown_after
 fn shared_kill_switch_must_provide_flows_that_materialize_to_its_owner_kill_switch() {
   let switch = KillSwitches::shared("switch");
   let mut b = GraphDsl::new();
-  let maybe = b.add(GraphSourceProbe::<i32>::new("maybe", Arc::new(Mutex::new(Vec::new()))));
+  let maybe = b.add(GraphSourceProbe::<i32>::new("maybe", Arc::new(Mutex::new(DropOneByOne(Vec::new())))));
   let (flow, owner) = b.add_mat::<TypedFlow<_>>(TypedFlow::new(switch.flow::<i32>()));
   let (sink, completion) = b.add_mat(GraphSeqSink::<i32>::new());
   b.connect(maybe, flow.inlet()).unwrap();
@@ -530,7 +531,7 @@ fn shared_kill_switch_names_itself_and_the_flows_it_hands_out() {
 #[test]
 fn single_bidi_kill_switch_must_stop_both_directions_and_isolate_independent_materializations() {
   let blueprint = BidiFlow::from_stage(KillSwitches::single_bidi::<i32, String>());
-  let events: Arc<Mutex<Vec<InterpreterTestEvent>>> = Arc::new(Mutex::new(Vec::new()));
+  let events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>> = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
 
   let mut b = GraphDsl::new();
   let src_a1 = b.add(GraphSourceProbe::<i32>::new("src_a1", events.clone()));
@@ -596,7 +597,7 @@ fn single_bidi_kill_switch_must_stop_both_directions_and_isolate_independent_mat
 #[test]
 fn shared_kill_switch_flow_bidi_must_abort_both_directions_together_with_flow() {
   let switch = KillSwitches::shared("shared-bidi");
-  let events: Arc<Mutex<Vec<InterpreterTestEvent>>> = Arc::new(Mutex::new(Vec::new()));
+  let events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>> = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
 
   let mut b = GraphDsl::new();
   let src1 = b.add(GraphSourceProbe::<i32>::new("src1", events.clone()));

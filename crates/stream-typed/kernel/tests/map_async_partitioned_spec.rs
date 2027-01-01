@@ -24,6 +24,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   async_map::map_async_partitioned::{
     MapAsyncPartitionedStage,
@@ -231,7 +232,7 @@ fn applicable_to_flow_with_context() {
 }
 
 fn junction(order: PartitionOrder) {
-  let events = Arc::new(Mutex::new(Vec::new()));
+  let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let mut b = GraphDsl::new();
   let junction = b.add(Concat::<(i32, i32)>::new(2).unwrap());
   let stage = b.add(TypedFlow::new(

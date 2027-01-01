@@ -28,6 +28,7 @@ use std::{
   },
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::Flow,
@@ -63,12 +64,12 @@ fn on_next(sink: &str, element: impl Debug) -> InterpreterTestEvent {
 /// The `builder(..)` of `TestSetup`: the graph and the log that its probes share.
 struct Assembly {
   graph: GraphDsl,
-  events: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+  events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
 }
 
 impl Assembly {
   fn new() -> Self {
-    Self { graph: GraphDsl::new(), events: Arc::new(Mutex::new(Vec::new())) }
+    Self { graph: GraphDsl::new(), events: Arc::new(Mutex::new(DropOneByOne(Vec::new()))) }
   }
 
   fn add<G: GraphStage>(&mut self, stage: G) -> G::Shape {
@@ -171,7 +172,7 @@ fn identity_logic(in_c: usize, out_c: usize) -> StageLogic {
 
 /// `source ~> identity ~> sink`, whose stages are 0, 1 and 2.
 fn identity_between_probes() -> Running {
-  let events = Arc::new(Mutex::new(Vec::new()));
+  let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let source = GraphInterpreterSpecKit::upstream_probe("source", 0, events.clone());
   let sink = GraphInterpreterSpecKit::downstream_probe::<i32>("sink", 1, events.clone());
   let connections = vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))];
@@ -446,7 +447,7 @@ fn release_all_stage_references_when_finishing_an_active_interpreter() {
 #[test]
 fn snapshot_connections_whose_stage_ids_cannot_be_resolved() {
   for owner in [None, Some((3, 0))] {
-    let events = Arc::new(Mutex::new(Vec::new()));
+    let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
     let source = GraphInterpreterSpecKit::upstream_probe("source", 0, events.clone());
     let sink = GraphInterpreterSpecKit::downstream_probe::<i32>("sink", 1, events.clone());
     let connections = vec![Connection::new(owner, owner), Connection::new(Some((1, 0)), Some((2, 0)))];
@@ -486,7 +487,7 @@ fn release_references_after_cascading_stage_completion() {
 
 #[test]
 fn suspend_and_resume_on_event_limit() {
-  let events = Arc::new(Mutex::new(Vec::new()));
+  let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let src = GraphInterpreterSpecKit::upstream_probe("source", 0, events.clone());
   let id0 = identity_logic(0, 1);
   let id1 = identity_logic(1, 2);
@@ -508,7 +509,7 @@ fn suspend_and_resume_on_event_limit() {
   assert!(kit.interpreter().is_suspended());
   kit.step_all();
   assert!(!kit.interpreter().is_suspended());
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("source"))]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("source"))]);
 }
 
 #[test]
@@ -532,7 +533,7 @@ fn enforce_fuzzing_zero_chase_and_reject_init_after_finish() {
   // - Without fuzzing (chase_limit=16), chasing reaches upstream within execute(2).
   // - With fuzzing + with_chase_limit(16), chase is forced to 0 so final pull stays queued.
   let make_chain = |fuzz: bool| {
-    let events = Arc::new(Mutex::new(Vec::new()));
+    let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
     let src = GraphInterpreterSpecKit::upstream_probe("u0", 0, events.clone());
     let id0 = identity_logic(0, 1);
     let id1 = identity_logic(1, 2);
@@ -553,7 +554,7 @@ fn enforce_fuzzing_zero_chase_and_reject_init_after_finish() {
   let (mut normal, normal_events) = make_chain(false);
   normal.execute(2);
   assert!(!normal.is_suspended());
-  assert_eq!(*normal_events.lock().unwrap(), vec![InterpreterTestEvent::RequestOne(String::from("u0"))]);
+  assert_eq!(**normal_events.lock().unwrap(), vec![InterpreterTestEvent::RequestOne(String::from("u0"))]);
 
   let (mut fuzzed, fuzzed_events) = make_chain(true);
   assert_eq!(fuzzed.execute(2), 2);
@@ -632,7 +633,7 @@ impl OutHandler for LazyRepeatOut {
 
 #[test]
 fn consume_emit_multiple_lazily_and_release_custom_decider_on_finish() {
-  let events = Arc::new(Mutex::new(Vec::new()));
+  let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let captured = Arc::new(AtomicUsize::new(1));
   let weak_captured = Arc::downgrade(&captured);
   let mut src = StageLogic::new(vec![], vec![0]);
@@ -649,10 +650,10 @@ fn consume_emit_multiple_lazily_and_release_custom_decider_on_finish() {
     GraphInterpreterSpecKit::uninitialized(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))], events);
   kit.init();
   kit.request_downstream(1, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("d0"), String::from("5"))]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("d0"), String::from("5"))]);
   kit.clear_events();
   kit.request_downstream(1, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("d0"), String::from("5"))]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("d0"), String::from("5"))]);
 
   assert!(weak_captured.upgrade().is_some());
   kit.interpreter_mut().finish();
@@ -689,7 +690,7 @@ fn consume_emit_multiple_lazily_and_release_custom_decider_on_finish() {
       Ok(())
     }
   }
-  let fifo_events = Arc::new(Mutex::new(Vec::new()));
+  let fifo_events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let mut fifo_src = StageLogic::new(vec![], vec![0]);
   fifo_src.set_out_handler(0, Box::new(InterleavedEmitOut));
   let fifo_sink = GraphInterpreterSpecKit::downstream_probe::<i32>("d0", 0, fifo_events.clone());
@@ -736,7 +737,7 @@ fn consume_emit_multiple_lazily_and_release_custom_decider_on_finish() {
       Ok(())
     }
   }
-  let panic_events = Arc::new(Mutex::new(Vec::new()));
+  let panic_events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let mut panic_src = StageLogic::new(vec![], vec![0]);
   panic_src.set_out_handler(0, Box::new(PanickingLazyOut));
   let panic_sink = GraphInterpreterSpecKit::downstream_probe::<i32>("d0", 0, panic_events.clone());

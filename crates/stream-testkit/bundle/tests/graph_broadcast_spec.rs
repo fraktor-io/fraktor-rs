@@ -24,6 +24,7 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   graph_ops::{
     junction::{Broadcast, JunctionConfigError},
@@ -34,12 +35,12 @@ use fraktor_stream_kernel::kernel::{
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphVecSource};
 
-type Log = Arc<Mutex<Vec<InterpreterTestEvent>>>;
+type Log = Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>;
 
 const LIMIT: usize = 10_000;
 
 fn log() -> Log {
-  Arc::new(Mutex::new(Vec::new()))
+  Arc::new(Mutex::new(DropOneByOne(Vec::new())))
 }
 
 fn run(b: GraphDsl, log: Log) -> GraphInterpreterSpecKit {
@@ -78,17 +79,17 @@ fn broadcast_to_other_subscriber() {
   let mut kit = run(b, log);
 
   kit.request_downstream(c1.stage(), LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c1", 1)]);
+  assert_eq!(*kit.last_events(), vec![next("c1", 1)]);
   kit.request_downstream(c2.stage(), LIMIT);
   kit.request_downstream(c2.stage(), LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c2", 1), next("c2", 2)]);
+  assert_eq!(*kit.last_events(), vec![next("c2", 1), next("c2", 2)]);
   kit.step_all();
   assert!(kit.last_events().is_empty(), "c1 and c2 expect no further message");
   kit.request_downstream(c1.stage(), LIMIT);
   kit.request_downstream(c1.stage(), LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c1", 2), next("c1", 3), complete("c1")]);
+  assert_eq!(*kit.last_events(), vec![next("c1", 2), next("c1", 3), complete("c1")]);
   kit.request_downstream(c2.stage(), LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c2", 3), complete("c2")]);
+  assert_eq!(*kit.last_events(), vec![next("c2", 3), complete("c2")]);
 }
 
 #[test]
@@ -165,7 +166,7 @@ fn produce_to_other_even_though_downstream_cancels() {
   for _ in 0..3 {
     kit.request_downstream(c2, LIMIT);
   }
-  assert_eq!(kit.last_events(), vec![next("c2", 1), next("c2", 2), next("c2", 3), complete("c2")]);
+  assert_eq!(*kit.last_events(), vec![next("c2", 1), next("c2", 2), next("c2", 3), complete("c2")]);
 }
 
 #[test]
@@ -175,7 +176,7 @@ fn produce_to_downstream_even_though_other_cancels() {
   for _ in 0..3 {
     kit.request_downstream(c1, LIMIT);
   }
-  assert_eq!(kit.last_events(), vec![next("c1", 1), next("c1", 2), next("c1", 3), complete("c1")]);
+  assert_eq!(*kit.last_events(), vec![next("c1", 1), next("c1", 2), next("c1", 3), complete("c1")]);
 }
 
 fn two_way_with_probe_source(
@@ -199,17 +200,17 @@ fn cancel_upstream_when_downstreams_cancel() {
   let (mut kit, p1, c1, c2) = two_way_with_probe_source(false, &[]);
   kit.request_downstream(c1, LIMIT);
   kit.request_downstream(c2, LIMIT);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne("p1".into())]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::RequestOne("p1".into())]);
   kit.push_upstream(p1, 1, LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c1", 1), next("c2", 1)]);
+  assert_eq!(*kit.last_events(), vec![next("c1", 1), next("c2", 1)]);
   kit.request_downstream(c1, LIMIT);
   kit.request_downstream(c2, LIMIT);
   kit.push_upstream(p1, 2, LIMIT);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne("p1".into()), next("c1", 2), next("c2", 2)]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::RequestOne("p1".into()), next("c1", 2), next("c2", 2)]);
   kit.cancel_downstream(c1, None, LIMIT);
   assert!(kit.last_events().is_empty(), "one running output keeps upstream open");
   kit.cancel_downstream(c2, None, LIMIT);
-  assert_eq!(kit.last_events(), vec![cancel("p1")]);
+  assert_eq!(*kit.last_events(), vec![cancel("p1")]);
 }
 
 #[test]
@@ -233,7 +234,7 @@ fn pass_along_early_cancellation() {
   let mut kit = run(b, log);
   kit.cancel_downstream(c1, None, LIMIT);
   kit.cancel_downstream(c2, None, LIMIT);
-  assert_eq!(kit.last_events(), vec![cancel("up")]);
+  assert_eq!(*kit.last_events(), vec![cancel("up")]);
 }
 
 #[test]
@@ -262,14 +263,14 @@ fn also_to_must_broadcast() {
 fn cancel_if_also_to_side_branch_cancels() {
   let (mut kit, _p1, _main, side) = two_way_with_probe_source(true, &[]);
   kit.cancel_downstream(side, None, LIMIT);
-  assert_eq!(kit.last_events(), vec![cancel("p1"), complete("c1")]);
+  assert_eq!(*kit.last_events(), vec![cancel("p1"), complete("c1")]);
 }
 
 #[test]
 fn cancel_if_also_to_main_branch_cancels() {
   let (mut kit, _p1, main, _side) = two_way_with_probe_source(true, &[]);
   kit.cancel_downstream(main, None, LIMIT);
-  assert_eq!(kit.last_events(), vec![cancel("p1"), complete("c2")]);
+  assert_eq!(*kit.last_events(), vec![cancel("p1"), complete("c2")]);
 }
 
 #[test]
@@ -280,7 +281,7 @@ fn continue_to_remaining_outputs_when_a_non_eager_output_cancels() {
     kit.request_downstream(side, LIMIT);
     kit.push_upstream(publisher, value, LIMIT);
     assert_eq!(
-      kit.last_events(),
+      *kit.last_events(),
       vec![InterpreterTestEvent::RequestOne("p1".into()), next("c1", value), next("c2", value)]
     );
   }
@@ -288,9 +289,9 @@ fn continue_to_remaining_outputs_when_a_non_eager_output_cancels() {
   assert!(kit.last_events().is_empty(), "a non-eager output does not tear the stage down");
   kit.request_downstream(main, LIMIT);
   kit.push_upstream(publisher, 3, LIMIT);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne("p1".into()), next("c1", 3)]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::RequestOne("p1".into()), next("c1", 3)]);
   kit.complete_upstream(publisher, LIMIT);
-  assert_eq!(kit.last_events(), vec![complete("c1")]);
+  assert_eq!(*kit.last_events(), vec![complete("c1")]);
 }
 
 #[test]

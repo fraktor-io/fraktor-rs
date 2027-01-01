@@ -36,6 +36,7 @@ use fraktor_stream_kernel::kernel::{
   boundary::{Publisher, Subscriber},
   error::StreamError,
   graph_ops::GraphDsl,
+  interpreter::{Connection, GraphInterpreter},
   operators::sink::ForeachSink,
   stage::MaterializationEnv,
   sync::Arc,
@@ -202,6 +203,54 @@ fn cancelled() -> LinearStreamProbe<Held, Held> {
   let mut probe = LinearStreamProbe::manual(Vec::new(), &Attributes::none());
   probe.cancel(Some(error(hostile(1))));
   probe
+}
+
+/// A kit whose log alone still holds the hostile errors of `failures` and of `causes`. The probes of other
+/// kits have recorded them: each failure as `OnError`, and each cause as `Cancel`.
+fn recorded(failures: &[i32], causes: &[i32]) -> GraphInterpreterSpecKit {
+  let empty = GraphInterpreterSpecKit::from_interpreter(GraphInterpreter::new(Vec::new(), Vec::new()), Arc::default());
+  let connected = || {
+    let stages = vec![
+      GraphInterpreterSpecKit::upstream_probe("upstream", 0, empty.event_log()),
+      GraphInterpreterSpecKit::downstream_probe::<Held>("downstream", 0, empty.event_log()),
+    ];
+    GraphInterpreterSpecKit::new(stages, vec![Connection::new(Some((0, 0)), Some((1, 0)))], empty.event_log())
+  };
+  failures.iter().for_each(|id| connected().fail_upstream(0, error(hostile(*id)), 10));
+  causes.iter().for_each(|id| connected().cancel_downstream(1, Some(error(hostile(*id))), 10));
+  assert_eq!(empty.event_log().lock().unwrap().len(), failures.len() + causes.len());
+  empty
+}
+
+/// Runs `release` on a kit that has recorded four hostile errors. Without a failed assertion, it takes two
+/// panicking drops to abort the process.
+fn releases_the_recorded_errors(name: &str, release: fn(GraphInterpreterSpecKit)) {
+  let kit = recorded(&[1, 2], &[3, 4]);
+  ARMED.store(true, Ordering::SeqCst);
+  let outcome = panic::catch_unwind(AssertUnwindSafe(|| release(kit)));
+  ARMED.store(false, Ordering::SeqCst);
+  assert!(outcome.is_ok(), "{name}: the panic of a drop leaves the event log");
+}
+
+#[test]
+fn graph_log_dropped_with_hostile_errors() {
+  in_a_child_process("panicking_drop_test::graph_log_dropped_with_hostile_errors", || {
+    releases_the_recorded_errors("drop", drop);
+  });
+}
+
+#[test]
+fn graph_log_cleared_with_hostile_errors() {
+  in_a_child_process("panicking_drop_test::graph_log_cleared_with_hostile_errors", || {
+    releases_the_recorded_errors("clear_events", |mut kit| kit.clear_events());
+  });
+}
+
+#[test]
+fn graph_last_events_dropped_with_hostile_errors() {
+  in_a_child_process("panicking_drop_test::graph_last_events_dropped_with_hostile_errors", || {
+    releases_the_recorded_errors("last_events", |mut kit| drop(kit.last_events()));
+  });
 }
 
 failing_calls! {
@@ -381,4 +430,22 @@ failing_calls! {
       let _result = result.take();
       panic!("the test fails")
     } => "the test fails";
+  graph_recorded_failure: Some(recorded(&[1], &[])), |kit| {
+      let _kit = kit.take();
+      panic!("the test fails")
+    } => "the test fails";
+  graph_last_events_with_a_failure: recorded(&[1], &[]), |kit| {
+      let events = kit.last_events();
+      assert!(events.is_empty(), "expected no event, got {events:?}");
+    } => "expected no event, got ";
+  graph_last_events_with_a_cause: recorded(&[], &[1]), |kit| {
+      let events = kit.last_events();
+      assert!(events.is_empty(), "expected no event, got {events:?}");
+    } => "expected no event, got ";
+  graph_last_events_of_a_running_kit: (), |_state| {
+      let mut kit = GraphInterpreterSpecKit::one_bounded::<Held>(Vec::new());
+      kit.fail_upstream(0, error(hostile(1)), 10);
+      let events = kit.last_events();
+      assert!(events.is_empty(), "expected no event, got {events:?}");
+    } => "expected no event, got ";
 }

@@ -20,6 +20,7 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{GraphDsl, GraphFlow, GraphFragment},
@@ -31,7 +32,7 @@ use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;
 use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::{self, Cancel, OnComplete, OnError};
 use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSinkProbe, GraphSourceProbe};
 
-type EventLog = Arc<Mutex<Vec<InterpreterTestEvent>>>;
+type EventLog = Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>;
 
 const LIMIT: usize = 1000;
 const OUTER: usize = 0;

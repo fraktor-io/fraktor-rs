@@ -27,6 +27,7 @@ use std::{
   },
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   interpreter::Connection,
@@ -110,7 +111,7 @@ impl OutHandler for FailingOut {
 }
 
 fn failing_setup(fail_in_pre_start: bool, fail_in_post_stop: bool) -> (GraphInterpreterSpecKit, Arc<AtomicBool>) {
-  let events = Arc::new(Mutex::new(Vec::new()));
+  let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let fail_next = Arc::new(AtomicBool::new(false));
   let upstream = GraphInterpreterSpecKit::upstream_probe("upstream", 0, events.clone());
   let downstream = GraphInterpreterSpecKit::downstream_probe::<i32>("downstream", 1, events.clone());
@@ -147,7 +148,7 @@ fn failing_setup(fail_in_pre_start: bool, fail_in_post_stop: bool) -> (GraphInte
 #[test]
 fn handle_failure_on_on_pull() {
   let (mut kit, fail_next) = failing_setup(false, false);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::PreStart(String::from("stage"))]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::PreStart(String::from("stage"))]);
 
   fail_next.store(true, Ordering::SeqCst);
   kit.request_downstream(2, 16);

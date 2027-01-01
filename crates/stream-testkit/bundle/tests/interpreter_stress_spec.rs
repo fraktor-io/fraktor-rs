@@ -32,6 +32,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
   attributes::Attributes,
@@ -85,7 +86,7 @@ impl OneBounded {
 
   /// A chain of the given operators.
   fn wired<'a>(operators: impl IntoIterator<Item = &'a Flow<Element, Element, NotUsed>>) -> Self {
-    let events = Arc::new(Mutex::new(Vec::new()));
+    let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
     let mut graph = GraphDsl::new();
     let upstream = graph.add(GraphSourceProbe::<Element>::new("upstream", events.clone()));
     let mut outlet = upstream;
