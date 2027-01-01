@@ -39,4 +39,23 @@ inductive event.logged_cause.LoggedCause where
 | NoCause : event.logged_cause.LoggedCause
 | Real : event.logged_cause.LoggedCause
 
+/-- [fraktor_actor_domain::event::logger_name_source::LoggerNameSource]
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 25:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event.logger_name_source.LoggerNameSource where
+| Explicit : event.logger_name_source.LoggerNameSource
+| LogClass : event.logger_name_source.LoggerNameSource
+| LogSource : event.logger_name_source.LoggerNameSource
+
+/-- [fraktor_actor_domain::event::message_source::MessageSource]
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 27:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event.message_source.MessageSource where
+| Event : event.message_source.MessageSource
+| Throwable : event.message_source.MessageSource
+| NullArgument : event.message_source.MessageSource
+| Missing : event.message_source.MessageSource
+
 end fraktor_actor_domain

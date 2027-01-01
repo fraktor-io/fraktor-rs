@@ -25,6 +25,12 @@ set of test kit conditions:
 kind of event, every cause, and every text, and `every_event_has_an_input` that these inputs stand for
 every event of the model. So the theorems about `Typed.thrown` hold for the extracted function.
 
+`MessageSource::of` and `LoggerNameSource::of` are extracted as well, and `Slf4jRecord` of the kernel calls
+them for both loggers. `message_source_refines_typed` and `message_source_refines_tracing` prove that the
+text that `MessageSource` names is the message of each model. `logger_name_source_refines` proves the choice
+of the logger name. `mdc_keys_are_the_names_of_pekko` and `mdc_keys_are_distinct` are about `MdcKeys`: no
+value that the logger puts in the MDC replaces another one of its own.
+
 The rest of the Rust code is checked against the same models step by step by the replays the Spec names.
 -/
 import Slf4jMessage.Funs
@@ -163,6 +169,61 @@ theorem every_event_has_an_input (event : Event) :
   obtain ⟨kind, rfl⟩ := hLevel
   obtain ⟨logged, rfl⟩ := hCause
   exact ⟨kind, logged, rfl⟩
+
+open fraktor_actor_domain.event.message_source fraktor_actor_domain.event.logger_name_source
+open fraktor_actor_domain.event.mdc_keys
+
+/-- The text that a source of the message stands for. -/
+def textOf (message causeMessage : Text) : MessageSource → Text
+  | .Event => message
+  | .Throwable => causeMessage
+  | .NullArgument => .null
+  | .Missing => .missing
+
+/-- The extracted decision never fails, and it names the message of the typed model, for every event. -/
+theorem message_source_refines_typed (kind : LogEventKind) (cause : LoggedCause) (message causeMessage : Text) :
+    MessageSource.of kind cause (decide (message ≠ .missing)) (decide (causeMessage ≠ .missing))
+      ⦃ source => textOf message causeMessage source =
+        Typed.converted ⟨levelOf kind, message, causeOf cause, causeMessage⟩ ⦄ := by
+  cases kind <;> cases cause <;> cases message <;> cases causeMessage <;>
+    simp [MessageSource.of, ThrowableDecision.has_throwable, textOf, Typed.converted, levelOf, causeOf]
+
+/-- The same decision names the message of the tracing model, where a missing text is written as `null`. -/
+theorem message_source_refines_tracing (kind : LogEventKind) (cause : LoggedCause) (message causeMessage : Text) :
+    MessageSource.of kind cause (decide (message ≠ .missing)) (decide (causeMessage ≠ .missing))
+      ⦃ source => Tracing.written (textOf message causeMessage source) =
+        Tracing.logged ⟨levelOf kind, message, causeOf cause, causeMessage⟩ ⦄ := by
+  cases kind <;> cases cause <;> cases message <;> cases causeMessage <;>
+    simp [MessageSource.of, ThrowableDecision.has_throwable, textOf, Tracing.written, Tracing.logged,
+      Tracing.slf4jMessage, levelOf, causeOf]
+
+/-- The name that a source of the logger name stands for. -/
+def nameOf {Name : Type} (ownName logClass : Option Name) (logSource : Name) : LoggerNameSource → Option Name
+  | .Explicit => ownName
+  | .LogClass => logClass
+  | .LogSource => some logSource
+
+/-- The extracted decision never fails, and the source that it names has a name, the one of Pekko. -/
+theorem logger_name_source_refines {Name : Type} (ownName logClass : Option Name) (logSource : Name) :
+    LoggerNameSource.of ownName.isSome logClass.isSome
+      ⦃ source => nameOf ownName logClass logSource source = some (loggerName ownName logClass logSource) ⦄ := by
+  cases ownName <;> cases logClass <;> simp [LoggerNameSource.of, nameOf, loggerName]
+
+/-- The bytes of each extracted key, in the order of `mdcKeys`. -/
+def extractedKeys : List (List Nat) :=
+  [MdcKeys.SOURCE, MdcKeys.THREAD, MdcKeys.TIMESTAMP, MdcKeys.ACTOR_SYSTEM, MdcKeys.ADDRESS, MdcKeys.UID].map
+    fun key => key.val.map (·.val)
+
+/-- Each constant is the name that Pekko gives the value. -/
+theorem mdc_keys_are_the_names_of_pekko :
+    extractedKeys = mdcKeys.map fun key => key.toUTF8.toList.map (·.toNat) := by
+  unfold extractedKeys MdcKeys.SOURCE MdcKeys.THREAD MdcKeys.TIMESTAMP MdcKeys.ACTOR_SYSTEM MdcKeys.ADDRESS MdcKeys.UID
+  decide +kernel
+
+/-- No key is the same as another one. -/
+theorem mdc_keys_are_distinct : extractedKeys.Nodup := by
+  rw [mdc_keys_are_the_names_of_pekko]
+  decide +kernel
 
 end Extracted
 

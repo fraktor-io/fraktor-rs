@@ -88,6 +88,20 @@ def event.cause_class.CauseClass.is_no_stack_trace
   | event.cause_class.CauseClass.DeathPact => ok true
   | event.cause_class.CauseClass.AskTimeout => ok true
 
+/-- [fraktor_actor_domain::event::cause_class::{fraktor_actor_domain::event::cause_class::CauseClass}::ALL]
+    Source: 'crates/actor/domain/src/event/cause_class.rs', lines 82:2-83:105
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.cause_class.CauseClass.ALL
+  : Array event.cause_class.CauseClass 5#usize :=
+  Array.make 5#usize [
+    event.cause_class.CauseClass.ActorInitialization,
+    event.cause_class.CauseClass.PostRestart,
+    event.cause_class.CauseClass.ActorKilled,
+    event.cause_class.CauseClass.DeathPact,
+    event.cause_class.CauseClass.AskTimeout
+    ]
+
 /-- [fraktor_actor_domain::event::stack_trace_decision::{fraktor_actor_domain::event::stack_trace_decision::StackTraceDecision}::leaves_out]:
     Source: 'crates/actor/domain/src/event/stack_trace_decision.rs', lines 39:2-44:3
     Visibility: public -/

@@ -2,6 +2,9 @@
   "rust_paths": [
     "crates/actor/domain/src/event/log_event_kind.rs",
     "crates/actor/domain/src/event/logged_cause.rs",
+    "crates/actor/domain/src/event/logger_name_source.rs",
+    "crates/actor/domain/src/event/mdc_keys.rs",
+    "crates/actor/domain/src/event/message_source.rs",
     "crates/actor/domain/src/event/throwable_decision.rs",
     "crates/actor/bundle/src/adaptor/tracing_logger.rs",
     "crates/actor-testkit-typed/bundle/src/logging_test_kit/logging_event.rs",
@@ -16,7 +19,7 @@
   "axioms_file": "product/Slf4jMessage/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/domain",
-    "start_from": "crate::event::throwable_decision::ThrowableDecision::has_throwable",
+    "start_from": "crate::event::throwable_decision::ThrowableDecision::has_throwable,crate::event::message_source::MessageSource::of,crate::event::logger_name_source::LoggerNameSource::of,crate::event::mdc_keys::MdcKeys::SOURCE,crate::event::mdc_keys::MdcKeys::THREAD,crate::event::mdc_keys::MdcKeys::TIMESTAMP,crate::event::mdc_keys::MdcKeys::ACTOR_SYSTEM,crate::event::mdc_keys::MdcKeys::ADDRESS,crate::event::mdc_keys::MdcKeys::UID",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"
