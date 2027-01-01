@@ -36,7 +36,7 @@ pub(crate) struct ActiveTimers {
 
 impl ActiveTimers {
   /// Reads the variable.
-  pub(crate) fn read(&self) -> TimerMap {
+  pub(crate) fn snapshot(&self) -> TimerMap {
     self.timers.lock().unwrap_or_else(PoisonError::into_inner).clone()
   }
 
