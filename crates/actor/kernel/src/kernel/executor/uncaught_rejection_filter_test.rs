@@ -20,7 +20,7 @@ use super::*;
 
 use crate::kernel::actor::logging::filter::{LoggingFilter, LoggingFilterSetup};
 use crate::kernel::actor::logging::{ActorLogClass, LogEvent};
-use crate::kernel::dispatch::pool::SecondRefusal;
+use crate::kernel::dispatch::pool::{Refusal, SecondRefusal};
 use fraktor_actor_port::{RejectedExecution, Runnable};
 
 /// Refuses every level.
@@ -68,8 +68,8 @@ fn an_uncaught_rejection_asks_the_filter_of_the_system_after_its_loggers_have_st
   system.set_event_sink(Arc::clone(&texts) as Arc<dyn EventSink>);
   drop(system.event_stream().stop_default_loggers());
 
-  let refusal = SecondRefusal::new(RejectedExecution::new(Runnable::new(|| {})));
-  system.executor_for_test().report_uncaught_rejection(refusal);
+  let (_task, refusal) = Refusal::split(RejectedExecution::new(Runnable::new(|| {})));
+  system.executor_for_test().report_uncaught_rejection(SecondRefusal::new(refusal));
 
   assert_eq!(*texts.0.lock().unwrap(), Vec::<String>::new());
 }
