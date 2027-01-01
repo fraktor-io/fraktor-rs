@@ -40,9 +40,11 @@ use crate::kernel::actor::extension::{
   ExtensionStartup, ExtensionWaiter, PendingExtension,
 };
 use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::executor::{Executor, ShardBoundary};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
+use crate::kernel::UserValue;
 
 struct ActorSystemExtensions {
   entries: LockCell<BTreeMap<ExtensionKey, ExtensionEntry>>,
@@ -221,9 +223,12 @@ impl ExtensionRegistry for ActorSystemExtensions {
 
 impl Drop for ActorSystemExtensions {
   /// Drops the adapter after the extensions, which may use it as they go.
+  ///
+  /// Each of them goes by itself, and its panic stays inside. Pekko leaves them to the garbage
+  /// collector (`ActorSystem.scala:1202`), which fails nobody.
   fn drop(&mut self) {
-    let mut entries = self.entries.with(mem::take);
-    let adapter = entries.remove(&ExtensionKey::of_type::<AdapterKey>());
+    let mut entries = DropOneByOne(self.entries.with(mem::take));
+    let adapter = DropOneByOne(entries.remove(&ExtensionKey::of_type::<AdapterKey>()));
     drop(entries);
     drop(adapter);
   }
@@ -368,6 +373,9 @@ impl dyn ExtensionRegistry {
       | Ok(extension) => ExtensionEntry::Created(Arc::from(Box::new(extension) as Box<dyn Any + Send + Sync>)),
       | Err(error) => ExtensionEntry::Failed(error),
     };
+    // An earlier failure stays in the table, and the caller gets it. The extension that came too late
+    // goes here, and its panic must not take the place of that failure.
+    let entry = UserValue::new(entry);
     Self::result::<E>(self.publish(key, &entry))
   }
 
