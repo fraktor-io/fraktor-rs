@@ -67,7 +67,7 @@ enum Operator {
 }
 
 impl Operator {
-  /// Pekko's `Recover` and `RecoverWith` ask no decider (`Ops.scala:279-326`, `Ops.scala:2355-2441`).
+  /// Pekko's `Recover` and `RecoverWith` ask no decider (`Ops.scala:279-318`, `Ops.scala:2355-2441`).
   const fn is_supervised(self) -> bool {
     matches!(self, Self::Expand | Self::Foreach)
   }
