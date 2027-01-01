@@ -7318,6 +7318,16 @@
     ],
     "scope": "Sink::foreach_async calls the function for each element, asks the upstream while fewer futures run than the parallelism, and completes its value after the upstream and the last future. A failure of the function or of its future stops the stream or skips the element as the strategy says, a failure of the upstream does not wait for the futures, and a parallelism below one is refused. What an abrupt stop does to the value is not covered."
   },
+  "stream-foreach-sink": {
+    "mbt": [
+      "stream-foreach-sink",
+      "stream-foreach-sink-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/foreach_sink_contract.qnt#invariant"
+    ],
+    "scope": "ForeachSink calls the procedure for each element and completes its value after the last call when the upstream completes. A failure of the upstream, a failure of the procedure under the stopping strategy, and a shutdown of the materializer fail the value. The resuming and the restarting strategy drop the element and go on."
+  },
   "stream-last-reduce-sink": {
     "mbt": [
       "stream-last-reduce-sink",
@@ -8060,9 +8070,13 @@
     ],
     "scope": "Classic Sink \u306e\u6570\u5024 ACK \u306f\u3001\u4e21\u5074\u3092\u5e83\u3044\u578b\u3078\u5909\u3048\u3066\u5024\u3067\u6bd4\u3079\u308b\u3002\u6574\u6570\u306f Float\u30fbDouble \u30781\u56de\u3060\u3051\u6700\u8fd1\u63a5\u5076\u6570\u3067\u4e38\u3081\u3001f32 \u306f f64 \u3078\u5024\u3092\u4fdd\u3063\u3066\u5e83\u3052\u3001NaN \u306f\u3069\u308c\u3068\u3082\u7b49\u3057\u304f\u306a\u304f \u00b10 \u306f\u7b49\u3057\u3044\u3002"
   },
-  "stream-operator-builders-pending": {
-    "exclude": "pending-issue:#1296",
-    "reason": "No replay, PBT or proof drives the with_attributes builders of ExpandStage, RecoverStage, RecoverWithStage and ForeachSink, the empty and failing-materialization recovery sources, or ForeachSink. Only example tests cover them. #1296 adds MBT for Sink.foreach and for recovery into the empty and failing sources, and PBT or MBT evidence for the attribute merge of the four builders."
+  "stream-operator-attributes": {
+    "pbt": [
+      "crates/stream/kernel/tests/operator_attributes_property_test.rs#the_attributes_of_the_builders_reach_the_stage_logic_before_those_of_the_graph",
+      "crates/stream/kernel/tests/operator_attributes_property_test.rs#a_builder_that_drops_or_reorders_attributes_is_rejected",
+      "crates/stream/kernel/tests/operator_attributes_property_test.rs#the_generated_sets_reject_each_mutant"
+    ],
+    "scope": "One call of with_attributes on ExpandStage, RecoverStage, RecoverWithStage and ForeachSink: for generated attribute sets of the operator and of the graph around it, the materialized stage logic has the cancellation strategy, and for the two supervised operators the supervision strategy, that was added last to the operator, or else to the graph. Builders that drop the attributes of the operator, that let the graph win, or that forget the graph are rejected for each operator. What a second call of with_attributes does to the first set is not covered."
   },
   "stream-or-else-input-decision": {
     "lean": [
@@ -8202,7 +8216,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/recover_with_future_contract.qnt#invariant"
     ],
-    "scope": "A Source.future alternative of recoverWithRetries: a completed future gives its element without counting an attempt, a failed one counts an attempt and is recovered again at once, and a pending one counts an attempt and runs as a source of its own that the end of the stream lets go."
+    "scope": "Alternatives of recoverWithRetries. Source.future: a completed future gives its element without counting an attempt, a failed one counts an attempt and is recovered again at once, and a pending one counts an attempt and runs as a source of its own that the end of the stream lets go. RecoverSource::empty completes the stream without a demand, and RecoverSource::failing_materialization fails it with the error of the materialization, which is not recovered again. What the interpreter logs for a failed materialization is not covered."
   },
   "stream-ref-pairing": {
     "mbt": [

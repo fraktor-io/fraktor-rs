@@ -2662,9 +2662,9 @@ pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::Take
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink::new(limit: usize) -> Self	stream-basic-sources-sinks
 pub const fn fraktor_stream_kernel::kernel::operators::flatten::FlattenStage::concat(parallelism: NonZeroUsize) -> Self	stream-substream-flatten-concat
 pub const fn fraktor_stream_kernel::kernel::operators::flatten::FlattenStage::merge(breadth: NonZeroUsize) -> Self	stream-substream-flatten-concat
-pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::empty() -> Self	stream-operator-builders-pending
+pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::empty() -> Self	stream-recover-with-future
 pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failed(error: StreamError) -> Self	stream-basic-sources-sinks
-pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failing_materialization(error: StreamError) -> Self	stream-operator-builders-pending
+pub const fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::failing_materialization(error: StreamError) -> Self	stream-recover-with-future
 pub const fn fraktor_stream_kernel::kernel::operators::sink::CountSink::new() -> Self	stream-sink-combinators
 pub const fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage::new() -> Self	stream-switch-map
 pub const fn fraktor_stream_kernel::kernel::operators::value_presented::FailedSource::failure(&self) -> &StreamError	stream-source-finders
@@ -8976,7 +8976,7 @@ pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::extrapolat
 pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::new<I>(expander: impl Fn(In) -> I + Send + Sync + 'static) -> Self where I: IntoIterator<Item = Out> + 'static, I::IntoIter: Send + 'static	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::try_extrapolate<I, E>(extrapolator: impl Fn(&T) -> Result<I, E> + Send + Sync + 'static, initial: Option<T>) -> Self where I: IntoIterator<Item = Result<T, E>> + 'static, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::try_new<I, E>(expander: impl Fn(In) -> Result<I, E> + Send + Sync + 'static) -> Self where I: IntoIterator<Item = Result<Out, E>> + 'static, I::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-builders-pending
+pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-attributes
 pub fn fraktor_stream_kernel::kernel::operators::filter::FilterStage::new(p: impl Fn(&T) -> bool + Send + Sync + 'static) -> Self	stream-filter
 pub fn fraktor_stream_kernel::kernel::operators::filter::FilterStage::try_new<E>(p: impl Fn(&T) -> Result<bool, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-filter
 pub fn fraktor_stream_kernel::kernel::operators::flatten::FlattenInput::run_into(self, sink: SubSink<T>, cx: &StageContext<'_>, attributes: &Attributes) -> Result<(), StreamError>	stream-flat-map-concat
@@ -8996,12 +8996,12 @@ pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::from_ve
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::future<F>(create: impl Fn() -> F + Send + Sync + 'static) -> Self where F: Future<Output = Result<T, StreamError>> + Send + 'static	stream-recover-with-future
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::single(element: T) -> Self where T: Clone + Sync	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverStage::new(pf: impl Fn(&StreamError) -> Option<T> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-builders-pending
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-attributes
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage::new(pf: impl Fn(&StreamError) -> Option<RecoverSource<T>> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-builders-pending
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-attributes
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage::with_retries(max_retries: i32, pf: impl Fn(&StreamError) -> Option<RecoverSource<T>> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::sink::ForeachSink::new(f: impl Fn(T) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::operators::sink::ForeachSink::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-builders-pending
+pub fn fraktor_stream_kernel::kernel::operators::sink::ForeachSink::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-attributes
 pub fn fraktor_stream_kernel::kernel::operators::sink::SinkCompletion::is_completed(&self) -> bool	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::sink::SinkCompletion::value(&self) -> Option<Result<(), StreamError>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatAccumulator::apply(&mut self, element: In) -> Result<StatefulMapConcatElements<Out>, StreamError>	stream-stateful-map-concat
@@ -15429,7 +15429,7 @@ pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverSource<T>	s
 pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverStage<T>	stream-supervision-recovery
 pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverWithStage<T>	stream-supervision-recovery
 pub struct fraktor_stream_kernel::kernel::operators::sink::CountSink<T>	stream-sink-combinators
-pub struct fraktor_stream_kernel::kernel::operators::sink::ForeachSink<T>	stream-operator-builders-pending
+pub struct fraktor_stream_kernel::kernel::operators::sink::ForeachSink<T>	stream-foreach-sink
 pub struct fraktor_stream_kernel::kernel::operators::sink::SinkCompletion	stream-map-async
 pub struct fraktor_stream_kernel::kernel::operators::stateful_map_concat::StatefulMapConcatStage<In, Out: 'static>	stream-stateful-map-concat
 pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage<T, M = NotUsed>	stream-switch-map
