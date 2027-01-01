@@ -105,7 +105,7 @@ pub fn wait_for_room_while_taken_and_closed(version: Version) {
 }
 
 fn mailbox(queue: Arc<dyn MessageQueue>) -> Mailbox<NoCell> {
-  Mailbox::for_actor(queue, RunLimits::new(Throughput::new(1)), Weak::new(), Arc::new(|_refused: Envelope| {}))
+  Mailbox::for_actor(queue, RunLimits::new(Throughput::new(1)), Weak::new(), Arc::new(|_refused, _refusal| {}))
 }
 
 /// The cell of a mailbox that no run reaches: the models only send, take

@@ -213,7 +213,7 @@ fn member_on(
     Arc::clone(team.queue()),
     RunLimits::new(Throughput::new(1)),
     executor,
-    Arc::new(|_refused: Envelope| {}),
+    Arc::new(|_refused, _refusal| {}),
   )
   .with_team(Some(Arc::clone(team)));
   mailbox.install_cell(worker);
@@ -239,7 +239,7 @@ fn attached_as(
     Arc::new(Arc::clone(&unstarted)),
     RunLimits::new(Throughput::new(1)),
     executor,
-    Arc::new(|_refused: Envelope| {}),
+    Arc::new(|_refused, _refusal| {}),
   )
   .with_team(Some(Arc::clone(team)))
   .with_unstarted_queue(unstarted)

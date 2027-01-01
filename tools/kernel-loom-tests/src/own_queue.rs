@@ -366,7 +366,7 @@ impl World {
       OwnQueue::new(true),
       RunLimits::new(Throughput::new(throughput)),
       Weak::new(),
-      Arc::new(|_refused: Envelope| {}),
+      Arc::new(|_refused, _refusal| {}),
     );
     mailbox.install_cell(Recorder { handled: Arc::clone(&handled), dead: Arc::clone(&dead), on_message });
     assert!(!mailbox.is_closed() && mailbox.link().is_none(), "nobody has run the mailbox");
