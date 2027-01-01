@@ -17,7 +17,9 @@
 //! Journal operations intercepted by [`ProcessingPolicy`](super::ProcessingPolicy)
 //! (`EventStorage.scala:185-226`).
 
-use fraktor_actor_kernel::kernel::message::Message;
+use std::mem;
+
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, message::Message};
 
 /// Journal operation inspected by [`crate::kit::PersistenceTestKit`] policies
 /// (`EventStorage.scala:185-226`).
@@ -31,4 +33,14 @@ pub enum JournalOperation {
   ReadSeqNum,
   /// Logical deletion up to `to_sequence_nr` (`DeleteEvents`).
   DeleteEvents(u64),
+}
+
+impl Drop for JournalOperation {
+  /// Drops one event at a time and keeps the panic of each event inside.
+  fn drop(&mut self) {
+    match self {
+      | Self::WriteEvents(events) | Self::ReadEvents(events) => drop(DropOneByOne(mem::take(events))),
+      | Self::ReadSeqNum | Self::DeleteEvents(_) => {},
+    }
+  }
 }
