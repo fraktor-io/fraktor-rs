@@ -105,6 +105,7 @@ use crate::kernel::actor::error::ActorInitializationError;
 use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::error::ActorSpawnError;
 use crate::kernel::actor::error::WatchMessageMismatchError;
+use crate::kernel::actor::logging::empty_mdc;
 use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::EventSink;
@@ -223,7 +224,7 @@ use core::any::TypeId;
 use core::cell::Cell;
 use core::mem;
 use core::mem::ManuallyDrop;
-use core::ops::Deref;
+use core::ops::{ControlFlow, Deref};
 use core::slice;
 
 /// The cause name Pekko reports when `Kill` ends an actor.
@@ -1867,13 +1868,6 @@ impl SharedTables {
     )
   }
 
-  /// Reports `error`, whose cause is the caught `payload`, under `catcher`,
-  /// and lets go of what a subscriber raises at it.
-  pub(super) fn report_caught_failure(&self, error: Error, payload: FailurePayload, catcher: &dyn FailureCatcher) {
-    let raised = Self::publish_caught_failure(|| error, payload, catcher, |error| self.report_dispatch_failure(error));
-    drop(raised.map(UserValue::new));
-  }
-
   /// Has `publish` publish the event of `make_error`, whose cause is the caught `payload`. Both run
   /// under `catcher`. Returns what either of them raised.
   ///
@@ -2947,7 +2941,8 @@ impl SharedTables {
   }
 
   /// Handles a system message in the run of `cell` (Pekko's
-  /// `ActorCell.systemInvoke`).
+  /// `ActorCell.systemInvoke`). What the handling of one panics with fails the actor alone
+  /// (`ActorCell.scala:541-544`).
   fn system_invoke(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, message: SystemMessage) {
     let mut next = Some(message);
     let mut queue: VecDeque<SystemMessage> = VecDeque::new();
@@ -2959,7 +2954,7 @@ impl SharedTables {
       // Only this loop sets messages aside for `cell`, so a cell that has
       // none before a message has none after it.
       let before = cell.has_system_stash().then(|| Self::stash_level(cell, mailbox));
-      self.handle_system(cell, mailbox, message);
+      self.handle_system_catching(cell, mailbox, message);
       if queue.is_empty() && before.is_none() {
         return;
       }
@@ -2982,18 +2977,6 @@ impl SharedTables {
     }
   }
 
-  /// Sends every remaining system message of a terminated actor's local
-  /// replay queue to dead letters in the order they came (Pekko's
-  /// `ActorCell.sendAllToDeadLetters`, `ActorCell.scala:506-513`). Pekko
-  /// has no sender in scope there, so each message reaches the dead letters
-  /// handle as both sender and recipient.
-  fn send_all_system_to_dead_letters(&self, mut messages: VecDeque<SystemMessage>) {
-    let dead_letters = self.dead_letters.as_ref().clone();
-    while let Some(message) = messages.pop_front() {
-      self.route_drained_system_message(message, dead_letters.clone());
-    }
-  }
-
   /// Returns how much of its system queue `cell` must set aside.
   fn stash_level(cell: &ActorCell, mailbox: &Mailbox<ActorCell>) -> SystemStashLevel {
     let waits = cell.self_ref().children_hub().is_some_and(|hub| hub.waits_for_children());
@@ -3005,6 +2988,23 @@ impl SharedTables {
   fn should_stash(cell: &ActorCell, mailbox: &Mailbox<ActorCell>, message: &SystemMessage) -> bool {
     let kind = message.closed_kind();
     SystemStashLevel::can_stash(kind) && Self::stash_level(cell, mailbox).should_stash(kind)
+  }
+
+  /// Handles `message`, and fails the actor with what that panics with. Without a failure
+  /// catcher the kernel cannot catch, and the panic leaves the run.
+  fn handle_system_catching(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, message: SystemMessage) {
+    let Some(catcher) = self.failure_catcher() else {
+      return self.handle_system(cell, mailbox, message);
+    };
+    let mut message = Some(message);
+    let handled = catcher.run(&mut || {
+      if let Some(message) = message.take() {
+        self.handle_system(cell, mailbox, message);
+      }
+    });
+    if let RunOutcome::Failed { payload: Some(payload), .. } = handled {
+      self.fail_with_panic(cell, mailbox, payload);
+    }
   }
 
   /// Handles one system message that the run of `cell` takes.
@@ -3553,10 +3553,11 @@ impl SharedTables {
           | Ok(()) => queued = true,
           | Err(refused) => mailbox.route_refused_all(refused, &self_ref),
         }
+        None
       });
       if queued {
         self.count_queued_notice(cell.watching(), mailbox, &key);
-        self_ref.catch_send(mailbox, || self_ref.report_refusal(Self::wake_teammate(mailbox), mailbox));
+        self_ref.catch_send(mailbox, || Self::wake_teammate(mailbox));
       }
     }
     self.handle_child_terminated(cell, mailbox, &actor);
@@ -3773,8 +3774,11 @@ impl SharedTables {
       return;
     };
     target.catch_send(&mailbox, || match target.endpoint().system_send(&mailbox, SystemMessage::Terminate) {
-      | Ok(refusal) => target.report_refusal(refusal, &mailbox),
-      | Err(message) => self.route_closed_system_message(message, target.clone()),
+      | Ok(refusal) => refusal,
+      | Err(message) => {
+        self.route_closed_system_message(message, target.clone());
+        None
+      },
     });
   }
 
@@ -3882,6 +3886,14 @@ impl SharedTables {
   /// does not skip the steps behind it, and is handed to `handle_invoke_failure`
   /// as `ActorCell.systemInvoke` catches it (`actor/ActorCell.scala:527-544`).
   fn finish_terminate(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) {
+    if let Some(failure) = self.run_finish_terminate(cell, mailbox) {
+      self.fail_finish_terminate(cell, mailbox, cell.self_ref(), failure);
+    }
+  }
+
+  /// Runs every step of [`finish_terminate`](Self::finish_terminate), and returns what the
+  /// last one that failed threw.
+  fn run_finish_terminate(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) -> Option<RunOutcome> {
     let target = cell.self_ref();
     let sender = cell.failed_sender();
     let parent = cell.parent();
@@ -3991,10 +4003,7 @@ impl SharedTables {
       });
     }
     drop(cleanup);
-
-    if let Some(failure) = deferred_failure {
-      self.fail_finish_terminate(cell, mailbox, target, failure);
-    }
+    deferred_failure
   }
 
   /// Hands what a step of [`finish_terminate`](Self::finish_terminate) threw to
@@ -4036,6 +4045,9 @@ impl SharedTables {
   /// `post_stop` on a catcherless boundary before `queued_to_dead_letters`),
   /// detaches the terminated actor from its parent if notification did not run,
   /// and finalizes its per-actor node.
+  ///
+  /// Something has failed already when a send is left for here, and it may be unwinding. So
+  /// the panic of a log handler at the report of such a send stays inside.
   #[expect(clippy::too_many_arguments, reason = "unwind cleanup mirrors the remaining finish_terminate flags")]
   fn finish_terminate_cleanup(
     &self,
@@ -4059,31 +4071,33 @@ impl SharedTables {
     }
     target.clear_routed_routees();
     if !function_refs_closed {
-      self.close_and_stop_function_refs_of(target);
+      execution_host::ignore_unwind(|| self.close_and_stop_function_refs_of(target));
     }
     self.clear_receive_timeout(cell);
     self.finalize_actor_node(target);
     if !parent_notified {
-      if is_root {
-        self.send_system_message(
-          &self.root_guardian_parent,
-          SystemMessage::DeathWatchNotification {
-            actor: target.clone(),
-            existence_confirmed: true,
-            address_terminated: false,
-          },
-        );
-        parent_notified_via_dwn = true;
-      } else {
-        let mut notified = false;
-        parent_notified_via_dwn = self.finish_terminate_notify_parent(cell, target, parent, &mut notified);
-      }
+      execution_host::ignore_unwind(|| {
+        if is_root {
+          self.send_system_message(
+            &self.root_guardian_parent,
+            SystemMessage::DeathWatchNotification {
+              actor: target.clone(),
+              existence_confirmed: true,
+              address_terminated: false,
+            },
+          );
+          parent_notified_via_dwn = true;
+        } else {
+          let mut notified = false;
+          parent_notified_via_dwn = self.finish_terminate_notify_parent(cell, target, parent, &mut notified);
+        }
+      });
     }
     if !watchers_notified {
-      self.tell_watchers_we_died(cell, parent_notified_via_dwn);
+      execution_host::ignore_unwind(|| self.tell_watchers_we_died(cell, parent_notified_via_dwn));
     }
     if !unwatched {
-      self.unwatch_watched_actors(cell);
+      execution_host::ignore_unwind(|| self.unwatch_watched_actors(cell));
     }
     if is_root || self.is_guardian(target) {
       self.release_abandoned_dead_end();
@@ -5966,7 +5980,8 @@ impl SharedTables {
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
   }
 
-  /// Handles a failure of `cell` inside its own run (Pekko's `handleInvokeFailure`).
+  /// Handles a failure of `cell` inside its own run (Pekko's `handleInvokeFailure`). When
+  /// that throws as well, the actor [stops](Self::stop_in_emergency).
   pub(super) fn handle_invoke_failure(
     &self,
     cell: &mut ActorCell,
@@ -5988,7 +6003,24 @@ impl SharedTables {
     failure.escalation = cell.is_escalation();
     let mut spared = suspend_exclusions.to_vec();
     spared.extend(skip_child);
-    self.send_all(SupervisionSends::suspend(self.children_of(&self_ref), &spared));
+    let cause_type = failure.cause_type;
+    let Some(catcher) = self.failure_catcher() else {
+      return self.tell_of_failure(cell, failure, &spared);
+    };
+    let mut failure = Some(failure);
+    let told = catcher.run(&mut || {
+      if let Some(failure) = failure.take() {
+        self.tell_of_failure(cell, failure, &spared);
+      }
+    });
+    if matches!(told, RunOutcome::Failed { .. }) {
+      self.stop_in_emergency(cell, mailbox, cause_type, told, catcher);
+    }
+  }
+
+  /// Suspends the children of `cell` but `spared`, and tells its parent of `failure`.
+  fn tell_of_failure(&self, cell: &ActorCell, failure: Failure, spared: &[ActorRef]) {
+    self.send_all(SupervisionSends::suspend(self.children_of(&cell.self_ref()), spared));
     // A supervisor without a cell (a function reference, `deadLetters`, an ask
     // reply reference) ignores `Failed` (`ActorRef.scala:875-883`), leaving the
     // failed child suspended until somebody stops it. The parent of `/` is the
@@ -6004,6 +6036,49 @@ impl SharedTables {
       }
     } else {
       self.drop_failure(cell, failure);
+    }
+  }
+
+  /// Stops `cell`, whose failure of the type `cause_type` could not be handled because of
+  /// `thrown` (`dungeon/FaultHandling.scala:236-245`).
+  ///
+  /// What the stop throws leaves the run in Pekko, where the uncaught exception handler logs
+  /// it. An actor that has ended already has nothing left to stop.
+  fn stop_in_emergency(
+    &self,
+    cell: &mut ActorCell,
+    mailbox: &Mailbox<ActorCell>,
+    cause_type: &str,
+    thrown: RunOutcome,
+    catcher: &dyn FailureCatcher,
+  ) {
+    let RunOutcome::Failed { message, cause_type: thrown_type, payload } = thrown else {
+      return;
+    };
+    let self_ref = cell.self_ref();
+    let text = format!("emergency stop: exception in failure handling for {cause_type}");
+    let source = self_ref.path().to_string();
+    let mut error =
+      Error::with_cause_and_message(String::from(thrown_type), message, source, ACTOR_LOG_CLASS, Some(text.as_str()))
+        .with_diagnostics(empty_mdc(), self.actor_log_class(&self_ref));
+    let cause = payload.map(ErrorCause::from_payload);
+    let errors = Self::errors_to_publish(cause.as_ref());
+    if let Some(cause) = cause {
+      error = error.with_captured_cause(cause);
+    }
+    self.publish_as_cell(error);
+    self.drop_published(&self_ref, errors);
+    if mailbox.has_ended() {
+      return;
+    }
+    let stopped = catcher.run(&mut || self.children_of(&self_ref).iter().for_each(|child| self.stop(child)));
+    // The later failure takes the place of the earlier one, as in a `finally` block.
+    let mut thrown = DropOneByOne(Some(stopped));
+    if let Some(finished) = self.run_finish_terminate(cell, mailbox) {
+      drop(DropOneByOne(thrown.replace(finished)));
+    }
+    if let Some(thrown) = thrown.take() {
+      self.report_uncaught_error(thrown, catcher);
     }
   }
 
@@ -7640,9 +7715,8 @@ impl MailboxCell for ActorCell {
     shared: &mut &SharedTables,
     _mailbox: &Mailbox<Self>,
     message: SystemMessage,
-  ) {
-    let recipient = self.self_ref();
-    shared.route_drained_system_message(message, recipient);
+  ) -> ControlFlow<()> {
+    shared.drain_to_dead_letters(message, self.self_ref())
   }
 
   fn route_closed_messages(&mut self, mailbox: &Mailbox<Self>, rest: Vec<Envelope>) {

@@ -53,6 +53,7 @@ use crate::kernel::{
 };
 
 mod debug;
+mod failed_drain;
 mod failed_drop;
 mod log_lines;
 mod rejection;
@@ -107,15 +108,18 @@ impl SharedTables {
   /// receiver does in Pekko (`actor/dungeon/Dispatch.scala:136-148`): an error
   /// with the path of the receiver, whose cause is what was caught. A completed
   /// send reports nothing.
-  pub(crate) fn report_failed_send(&self, receiver: &ActorRef, failure: RunOutcome, catcher: &dyn FailureCatcher) {
+  ///
+  /// The report stands in the `catch` of the send, so what a subscriber panics with goes on
+  /// to the sender (`dispatch/AbstractDispatcher.scala:91-102`, #3991).
+  pub(crate) fn report_failed_send(&self, receiver: &ActorRef, failure: RunOutcome) {
     let RunOutcome::Failed { message, cause_type, payload } = failure else {
       return;
     };
-    let source = receiver.path().to_string();
-    let error =
-      Error::with_cause_and_message(String::from(cause_type), message, source, ACTOR_LOG_CLASS, Some(FAILED_SEND))
-        .with_diagnostics(empty_mdc(), self.actor_log_class(receiver));
-    self.report_caught_failure(error, payload, catcher);
+    let mut error = self.failed_send(receiver, String::from(cause_type), message);
+    if let Some(payload) = payload {
+      error = error.with_captured_cause(ErrorCause::from_payload(payload));
+    }
+    self.report_dispatch_failure(error);
   }
 
   /// Reports a message to `receiver` that could not be written and read back,
@@ -123,12 +127,8 @@ impl SharedTables {
   /// threw: Pekko throws the failure of the check inside the same send.
   pub(crate) fn report_failed_check(&self, receiver: &ActorRef, failure: SerializationCheckFailed) {
     let cause_type = String::from(any::type_name::<SerializationCheckFailed>());
-    let source = receiver.path().to_string();
-    let error =
-      Error::with_cause_and_message(cause_type, Some(failure.to_string()), source, ACTOR_LOG_CLASS, Some(FAILED_SEND))
-        .with_diagnostics(empty_mdc(), self.actor_log_class(receiver))
-        .with_captured_cause(ErrorCause::from_shared_arc(Arc::new(failure)));
-    self.report_dispatch_failure(error);
+    let error = self.failed_send(receiver, cause_type, Some(failure.to_string()));
+    self.report_dispatch_failure(error.with_captured_cause(ErrorCause::from_shared_arc(Arc::new(failure))));
   }
 
   /// Reports a raw [`PanicPayload`] caught while sending or migrating an
@@ -139,16 +139,14 @@ impl SharedTables {
   /// `actor/dungeon/Dispatch.scala:136-148,172-179`).
   pub(crate) fn report_failed_send_payload(&self, receiver: &ActorRef, payload: PanicPayload) {
     let (cause_type, message) = describe_panic_payload(payload.as_ref());
-    if let Some(catcher) = self.failure_catcher() {
-      self.report_failed_send(receiver, RunOutcome::Failed { message, cause_type, payload: Some(payload) }, catcher);
-      return;
-    }
+    self.report_failed_send(receiver, RunOutcome::Failed { message, cause_type, payload: Some(payload) });
+  }
+
+  /// The error of a send to `receiver` that failed.
+  fn failed_send(&self, receiver: &ActorRef, cause_type: String, message: Option<String>) -> Error {
     let source = receiver.path().to_string();
-    let error =
-      Error::with_cause_and_message(String::from(cause_type), message, source, ACTOR_LOG_CLASS, Some(FAILED_SEND))
-        .with_diagnostics(empty_mdc(), self.actor_log_class(receiver))
-        .with_captured_cause(ErrorCause::from_payload(payload));
-    self.report_dispatch_failure(error);
+    Error::with_cause_and_message(cause_type, message, source, ACTOR_LOG_CLASS, Some(FAILED_SEND))
+      .with_diagnostics(empty_mdc(), self.actor_log_class(receiver))
   }
 
   /// Returns the event stream of the system, if one is set.

@@ -567,7 +567,8 @@ impl ActorRef {
   }
 
   /// Runs `send`, a send to this actor through `mailbox`, and logs a panic in
-  /// it, which so never reaches the sender.
+  /// it, which so never reaches the sender. The panic of a log handler at that
+  /// report does (#3991).
   ///
   /// Mirrors `catch handleException` around every send of Pekko's cell
   /// (`actor/dungeon/Dispatch.scala:136-179,226-228`): the classification of
@@ -577,23 +578,30 @@ impl ActorRef {
   /// the sender (`NonFatal`, line 142). A Rust panic does not say whether it is
   /// fatal, so this catches every panic. Without a failure catcher the kernel
   /// cannot catch, and the panic unwinds to the sender.
-  pub(crate) fn catch_send(&self, mailbox: &Mailbox<ActorCell>, send: impl FnOnce()) {
+  ///
+  /// `send` returns the refusal of the run that it asked for. The dispatcher throws that one,
+  /// so it is [reported](Self::report_refusal) here as well, outside the catch. A log handler
+  /// that panics at that report would else be reported as another failed send.
+  pub(crate) fn catch_send(&self, mailbox: &Mailbox<ActorCell>, send: impl FnOnce() -> Option<SecondRefusal>) {
     // The mailbox of a router keeps a system message for the start (`RepointableActorRef.scala:292-303`).
     if mailbox.awaits_queue() && !matches!(self.endpoint(), Endpoint::Routed(_)) {
       return self.report_send_without_queue(mailbox);
     }
     let Some(catcher) = mailbox.failure_catcher() else {
-      return mailbox.refuse_late_on_unwind(self, send);
+      return self.report_refusal(mailbox.refuse_late_on_unwind(self, send), mailbox);
     };
     let mut send = Some(send);
+    let mut refusal = None;
     let outcome = catcher.run(&mut || {
       if let Some(send) = send.take() {
-        send();
+        refusal = send();
       }
     });
     if matches!(outcome, RunOutcome::Failed { .. }) {
       mailbox.refuse_late(self);
       self.report_failed_send(mailbox, outcome, catcher);
+    } else {
+      self.report_refusal(refusal, mailbox);
     }
   }
 
@@ -614,7 +622,7 @@ impl ActorRef {
   fn report_failed_send(&self, mailbox: &Mailbox<ActorCell>, failure: RunOutcome, catcher: &dyn FailureCatcher) {
     let shared = mailbox.executor().and_then(|executor| executor.system_tables());
     match (shared, failure) {
-      | (Some(shared), failure) => shared.report_failed_send(self, failure, catcher),
+      | (Some(shared), failure) => shared.report_failed_send(self, failure),
       | (None, RunOutcome::Failed { payload: Some(payload), .. }) => SharedTables::drop_caught(payload, catcher),
       | (None, _) => {},
     }
@@ -623,7 +631,7 @@ impl ActorRef {
   /// Reports the `refusal`, if there is one, of the run for a message that was
   /// sent to this actor and queued in `mailbox`, as Pekko's cell catches the
   /// rejection of its own sends (`actor/dungeon/Dispatch.scala:136-179`).
-  pub(crate) fn report_refusal(&self, refusal: Option<SecondRefusal>, mailbox: &Mailbox<ActorCell>) {
+  fn report_refusal(&self, refusal: Option<SecondRefusal>, mailbox: &Mailbox<ActorCell>) {
     let Some(refusal) = refusal else {
       return;
     };
@@ -637,14 +645,14 @@ impl ActorRef {
   /// the next message asks again (`RepointableActorRef.scala:224-250`,
   /// `actor/dungeon/Dispatch.scala:136-179`).
   pub(crate) fn hand_on_waiting(&self, mailbox: &Arc<Mailbox<ActorCell>>) {
-    self.catch_send(mailbox, || self.report_refusal(Mailbox::schedule_for_message(mailbox), mailbox));
+    self.catch_send(mailbox, || Mailbox::schedule_for_message(mailbox));
   }
 
   /// Does the same for a system message that waited. It is for this actor alone, so it wakes
   /// nobody else of a balancing team (`Dispatcher.scala:94-98`, where `BalancingDispatcher`
   /// changes only `dispatch`).
   pub(crate) fn hand_on_waiting_system(&self, mailbox: &Arc<Mailbox<ActorCell>>) {
-    self.catch_send(mailbox, || self.report_refusal(Mailbox::schedule(mailbox), mailbox));
+    self.catch_send(mailbox, || Mailbox::schedule(mailbox));
   }
 
   /// Sends a system message to this actor's mailbox or boundary system route
@@ -716,10 +724,11 @@ impl ActorRef {
     self.catch_send(mailbox, || {
       queued = true;
       match self.endpoint().system_send(mailbox, message) {
-        | Ok(refusal) => self.report_refusal(refusal, mailbox),
+        | Ok(refusal) => refusal,
         | Err(refused) => {
           queued = false;
           mailbox.route_refused_system(refused, self.clone());
+          None
         },
       }
     });

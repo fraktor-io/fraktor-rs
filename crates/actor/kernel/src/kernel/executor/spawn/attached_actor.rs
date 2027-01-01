@@ -265,8 +265,11 @@ impl SharedTables {
   /// cell of the child catches what that throws (`dungeon/Dispatch.scala:151-153`).
   fn suspend_new_child(mailbox: &Arc<Mailbox<ActorCell>>, child: &ActorRef) {
     child.catch_send(mailbox, || match Mailbox::system_send(mailbox, SystemMessage::Suspend) {
-      | Ok(refusal) => child.report_refusal(refusal, mailbox),
-      | Err(refused) => mailbox.route_refused_system(refused, child.clone()),
+      | Ok(refusal) => refusal,
+      | Err(refused) => {
+        mailbox.route_refused_system(refused, child.clone());
+        None
+      },
     });
   }
 

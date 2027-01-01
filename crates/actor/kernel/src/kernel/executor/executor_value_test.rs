@@ -7706,7 +7706,8 @@ mod closed_mailbox_system_messages {
   use crate::kernel::execution_host::DropBoth;
   use alloc::boxed::Box;
   use alloc::format;
-  use core::any;
+  use alloc::string::String;
+  use core::any::{self, Any};
   use core::time::Duration;
   use fraktor_actor_domain::actor::Address;
   use std::sync::atomic::{AtomicUsize, Ordering};
@@ -7724,6 +7725,7 @@ mod closed_mailbox_system_messages {
   use crate::kernel::actor::dead_letter::DeadLetterSettings;
   use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
   use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition};
+  use crate::kernel::actor::logging::{EventSink, LogEvent};
   use crate::kernel::actor::supervision::FailureKind;
   use crate::kernel::actor::supervision::SupervisorStrategy;
   use crate::kernel::actor::Actor;
@@ -8317,6 +8319,48 @@ mod closed_mailbox_system_messages {
     assert!(matches!(second.message().downcast_ref::<SystemMessage>(), Some(SystemMessage::Suspend)));
     assert_eq!(second.sender(), &dead_letters);
     assert_eq!(second.recipient(), &dead_letters);
+  }
+
+  // Issue #3991: what a listener throws at a remaining message leaves the replay with the rest of its
+  // messages, and the uncaught exception handler logs it (`ActorCell.scala:506-513, 550`,
+  // `ActorSystem.scala:875-880`). The system goes on. A function throws into the publication itself.
+  #[test]
+  fn what_a_listener_throws_at_a_remaining_replay_message_does_not_end_the_system() {
+    struct Logs(Arc<Mutex<Vec<String>>>);
+    impl EventSink for Logs {
+      fn publish(&self, event: &dyn LogEvent) {
+        self.0.lock().unwrap().push(event.message().unwrap_or_default().into());
+      }
+
+      fn as_any(&self) -> &(dyn Any + Send + Sync) {
+        self
+      }
+    }
+
+    let (executor, bus) = with_dead_letter_bus(catching_executor("PanickingReplayTail"));
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    executor.set_event_sink(Arc::new(Logs(Arc::clone(&logs))));
+    let listener = executor.function_ref("listener", |_, _| panic!("the listener fails (expected)"));
+    bus.subscribe(Some(listener), EventClass::of::<DeadLetter>());
+    let actor = executor.try_spawn_user(Props::new(|| Sink), None).unwrap();
+    let other = executor.try_spawn_user(Props::new(|| Sink), None).unwrap();
+    executor.send_system(&actor, SystemMessage::Suspend);
+    executor.run_until_idle();
+    let set_aside = |cell: &mut ActorCell| {
+      cell.push_system_stash(SystemMessage::Terminate);
+      cell.push_system_stash(SystemMessage::Resume { cause: None });
+      cell.push_system_stash(SystemMessage::Suspend);
+    };
+    executor.mailbox_of(&actor).and_then(|mailbox| mailbox.with_cell_mut(set_aside)).expect("actor is alive");
+
+    executor.send_system(&actor, SystemMessage::Resume { cause: None });
+    executor.run_until_idle();
+
+    assert!(!executor.has_entry(&actor), "the actor has stopped");
+    assert!(executor.has_entry(&other), "the other actor goes on");
+    let logs = logs.lock().unwrap();
+    assert_eq!(logs.len(), 1, "the rest of the replay is lost: {logs:?}");
+    assert!(logs[0].starts_with("Uncaught error from thread ["), "{logs:?}");
   }
 
   // Issue #445 (RED -> GREEN): remaining suppressed system messages

@@ -106,7 +106,7 @@ impl ErasedClassicRefHandle {
           | Ok(false) => return,
           | Ok(true) => {
             let target = self.to_classic();
-            target.catch_send(mailbox, || target.report_refusal(Mailbox::dispatch_pushed(mailbox), mailbox));
+            target.catch_send(mailbox, || Mailbox::dispatch_pushed(mailbox));
             return;
           },
           | Err(envelope) => {

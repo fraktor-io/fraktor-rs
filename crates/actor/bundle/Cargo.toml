@@ -908,3 +908,8 @@ required-features = ["std"]
 name = "supervised_failure_mbt_test"
 path = "tests/supervised_failure_mbt_test.rs"
 required-features = ["std"]
+
+[[test]]
+name = "failure_report_mbt_test"
+path = "tests/failure_report_mbt_test.rs"
+required-features = ["std"]

@@ -57,12 +57,14 @@ use crate::kernel::{
 };
 
 mod attached_actor;
+mod first_panic;
 mod start_failure;
 mod supervise;
 mod system_actor;
 #[cfg(feature = "test-support")]
 mod test_actor;
 
+pub(super) use first_panic::FirstPanic;
 pub(super) use start_failure::StartFailure;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

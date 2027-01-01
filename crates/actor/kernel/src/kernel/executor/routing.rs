@@ -34,7 +34,7 @@ use super::{
   child_names::ChildNames,
   dispatcher_mailbox::{BuiltMailbox, DispatcherLookup},
   executor_value::SharedTables,
-  spawn::{Draft, NewActor, SpawnOrigin, StartFailure},
+  spawn::{Draft, FirstPanic, NewActor, SpawnOrigin, StartFailure},
 };
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -552,7 +552,7 @@ impl SharedTables {
       // What the mailbox type sent to the head goes on once the head has started
       // (`RepointableActorRef.scala:129-131, 224-250`).
       // A parent that starts the head later does that itself.
-      let sent_on = if origin.is_deferred() { Ok(()) } else { routed.finish_start() };
+      let sent_on = if origin.is_deferred() { Ok(()) } else { routed.finish_start(None) };
       return sent_on.map(|()| started).map_err(|payload| {
         self.leave_started_router_head(&head_ref_for_abort, parent_for_cleanup.as_ref());
         Self::refuse_queue(problem, payload).into()
@@ -724,10 +724,15 @@ impl SharedTables {
     }
     // The held messages are routed once the head is scheduled
     // (`RepointableActorRef.scala:129-131, 224-250`, #2652).
+    //
+    // A log handler that panics at the report of a failed send to the started head comes out of
+    // the same `replaceWith` (#3991).
+    let by_handler = FirstPanic::default();
     let mut routed = Ok(());
     let started = RouterPartFailure::of(|| {
-      let rest = || routed = endpoint.finish_start();
-      if Mailbox::start_and_then(&mailbox, || {}, |mailbox| head_ref.hand_on_waiting(mailbox), Some(rest)) {
+      let hand_on = |mailbox: &_| by_handler.keep(|| head_ref.hand_on_waiting(mailbox));
+      let rest = || routed = endpoint.finish_start(by_handler.take());
+      if Mailbox::start_and_then(&mailbox, || {}, hand_on, Some(rest)) {
         Ok(())
       } else {
         Err(RejectedExecutionError::execution_rejected().into())

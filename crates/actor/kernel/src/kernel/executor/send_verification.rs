@@ -99,7 +99,7 @@ impl ActorRef {
     };
     match mailbox.push_plainly(Envelope::without_recipient(message, sender)) {
       | Ok(false) => {},
-      | Ok(true) => self.catch_send(mailbox, || self.report_refusal(Mailbox::dispatch_pushed(mailbox), mailbox)),
+      | Ok(true) => self.catch_send(mailbox, || Mailbox::dispatch_pushed(mailbox)),
       | Err(envelope) => self.send_rejected_plain_envelope(mailbox, envelope),
     }
   }
@@ -109,8 +109,11 @@ impl ActorRef {
     self.catch_send(mailbox, || {
       mailbox.observer.dispatch(self);
       match Mailbox::send(mailbox, mailbox.addressed(envelope, self)) {
-        | Ok(refusal) => self.report_refusal(refusal, mailbox),
-        | Err(refused) => mailbox.route_refused_all(refused, self),
+        | Ok(refusal) => refusal,
+        | Err(refused) => {
+          mailbox.route_refused_all(refused, self);
+          None
+        },
       }
     });
   }
@@ -143,10 +146,11 @@ impl ActorRef {
       return Some(message);
     };
     let mut verified = None;
-    self.catch_send(mailbox, || match shared.verify_send(message) {
-      | Ok(message) => verified = Some(message),
-      | Err(failure) => shared.report_failed_check(self, failure),
+    self.catch_send(mailbox, || {
+      verified = Some(shared.verify_send(message));
+      None
     });
-    verified
+    // Outside the catch, which would report the panic of a log handler as another failed send.
+    verified?.map_err(|failure| shared.report_failed_check(self, failure)).ok()
   }
 }
