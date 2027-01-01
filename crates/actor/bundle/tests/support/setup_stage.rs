@@ -22,11 +22,11 @@ use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, Setup};
 use serde::Deserialize;
 
 use super::bystander::Bystander;
-use super::panicking_setup::{Drops, PanickingSetup};
+use super::panicking_setup::{Drops, FailingSource, OwnPanic, PanickingSetup};
 
 type FirstSetup = PanickingSetup<1, false>;
 type SecondSetup = PanickingSetup<2, false>;
@@ -57,8 +57,23 @@ pub enum End {
   SystemGone,
 }
 
-/// The panic of the owner of a set.
-struct OwnPanic;
+/// Where a setup stands that fails as it joins a set.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "tag")]
+pub enum Join {
+  /// It is added to the set that is there.
+  WithSetup,
+  /// It is the first of three that make a set.
+  HeadOfThree,
+  /// It is the second of three that make a set.
+  MiddleOfThree,
+  /// It is the last of three that make a set.
+  TailOfThree,
+  /// Another setup is added to it.
+  LeftOfAnd,
+  /// It is added to another setup.
+  RightOfAnd,
+}
 
 /// The owner of a set, and what it sees.
 pub struct Stage {
@@ -103,14 +118,69 @@ impl Stage {
 
   /// Adds a new setup of `kind`.
   pub fn add(&mut self, kind: Kind) {
-    self.added += 1;
-    let (set, number, drops) = (self.take_set(), self.added, self.drops.clone());
+    let (set, number, drops) = (self.take_set(), self.number(), self.drops.clone());
     self.set = self.called(|| match kind {
       | Kind::First => set.with_setup(FirstSetup::new(number, &drops)),
       | Kind::Second => set.with_setup(SecondSetup::new(number, &drops)),
       | Kind::OneRuntime => set.with_setup(OneRuntimeSetup::new(number, &drops)),
       | Kind::OtherRuntime => set.with_setup(OtherRuntimeSetup::new(number, &drops)),
     });
+  }
+
+  /// Counts a new setup, and returns its number.
+  fn number(&mut self) -> usize {
+    self.added += 1;
+    self.added
+  }
+
+  /// Makes the set from a setup and a later one of `kind`.
+  pub fn make_from_setups(&mut self, kind: Kind) {
+    let (one, two, drops) = (self.number(), self.number(), self.drops.clone());
+    let setups: [Arc<dyn Setup>; 2] = match kind {
+      | Kind::First => [Arc::new(FirstSetup::new(one, &drops)), Arc::new(FirstSetup::new(two, &drops))],
+      | Kind::Second => [Arc::new(FirstSetup::new(one, &drops)), Arc::new(SecondSetup::new(two, &drops))],
+      | Kind::OneRuntime => [Arc::new(OneRuntimeSetup::new(one, &drops)), Arc::new(OneRuntimeSetup::new(two, &drops))],
+      | Kind::OtherRuntime => {
+        [Arc::new(OneRuntimeSetup::new(one, &drops)), Arc::new(OtherRuntimeSetup::new(two, &drops))]
+      },
+    };
+    self.set = self.called(|| ActorSystemSetup::from_setups(setups));
+  }
+
+  /// Makes the set from a setup that a later one of `kind` is added to.
+  pub fn make_with_and(&mut self, kind: Kind) {
+    let (one, two, drops) = (self.number(), self.number(), self.drops.clone());
+    self.set = self.called(|| match kind {
+      | Kind::First => FirstSetup::new(one, &drops).and(FirstSetup::new(two, &drops)),
+      | Kind::Second => FirstSetup::new(one, &drops).and(SecondSetup::new(two, &drops)),
+      | Kind::OneRuntime => OneRuntimeSetup::new(one, &drops).and(OneRuntimeSetup::new(two, &drops)),
+      | Kind::OtherRuntime => OneRuntimeSetup::new(one, &drops).and(OtherRuntimeSetup::new(two, &drops)),
+    });
+  }
+
+  /// Lets a setup at `join` fail as the set asks it for a runtime. The caller gets no set.
+  pub fn fail_to_join(&mut self, join: Join) {
+    let (set, drops) = (self.take_set(), self.drops.clone());
+    let failing = FailingSource::new(self.number(), &drops);
+    self.set = match join {
+      | Join::WithSetup => self.called(|| set.with_setup(failing)),
+      | Join::LeftOfAnd | Join::RightOfAnd => {
+        let first = FirstSetup::new(self.number(), &drops);
+        let is_left = matches!(join, Join::LeftOfAnd);
+        self.called(|| if is_left { failing.and(first) } else { first.and(failing) })
+      },
+      | Join::HeadOfThree | Join::MiddleOfThree | Join::TailOfThree => {
+        let first: Arc<dyn Setup> = Arc::new(FirstSetup::new(self.number(), &drops));
+        let second: Arc<dyn Setup> = Arc::new(SecondSetup::new(self.number(), &drops));
+        let failing: Arc<dyn Setup> = Arc::new(failing);
+        let setups = match join {
+          | Join::HeadOfThree => [failing, first, second],
+          | Join::MiddleOfThree => [first, failing, second],
+          | _ => [first, second, failing],
+        };
+        self.called(|| ActorSystemSetup::from_setups(setups))
+      },
+    };
   }
 
   /// The set, which a running system holds.
@@ -183,7 +253,7 @@ impl Stage {
     self.caller_panics
   }
 
-  /// How many panics of its own the owner got back.
+  /// How many panics of its own, or of a setup that failed as it joined, the owner got back.
   pub fn own_panics(&self) -> usize {
     self.own_panics
   }

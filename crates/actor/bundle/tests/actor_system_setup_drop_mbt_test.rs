@@ -24,7 +24,7 @@ mod support {
   mod setup_stage;
 
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
-  pub(super) use setup_stage::{End, Kind, Stage};
+  pub(super) use setup_stage::{End, Join, Kind, Stage};
 }
 
 use std::cell::RefCell;
@@ -38,13 +38,13 @@ use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Config as DriverConfig, Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
-use support::{differences_after, Compared, Differences, End, Fields, Kind, Stage, Trail};
+use support::{differences_after, Compared, Differences, End, Fields, Join, Kind, Stage, Trail};
 
 const SPEC: &str = "../kernel/specs/boundary/actor_system_setup_drop_boundary.qnt";
 const MAIN: &str = "actor_system_setup_drop_boundary";
-const SEED: &str = "0x4018";
+const SEED: &str = "0x4119";
 /// Enough walks for every setup to replace another one, and for every end to drop several setups.
-const WALKS: (usize, usize) = (200, 8);
+const WALKS: (usize, usize) = (220, 8);
 /// Enough walks for a broken model to show itself for every type and every end.
 const WALKS_OF_MUTANT: (usize, usize) = (40, 4);
 
@@ -118,6 +118,26 @@ impl SetDriver {
         let kind = picked(step, "kind")?;
         stage.add(kind);
         return Ok(format!("{action} {kind:?}"));
+      },
+      | "fromSetups" | "setupAnd" => {
+        let kind = picked(step, "kind")?;
+        if action == "setupAnd" {
+          stage.make_with_and(kind);
+        } else {
+          stage.make_from_setups(kind);
+        }
+        return Ok(format!("{action} {kind:?}"));
+      },
+      | "failToJoin" => {
+        let (join, dropped): (Join, _) = (picked(step, "join")?, stage.dropped());
+        stage.fail_to_join(join);
+        let others = stage.dropped() - dropped - 1;
+        return Ok(format!("failToJoin {join:?}: {} more", if others > 1 { "several" } else { "at most one" }));
+      },
+      | "mutantInputPanicAborts" | "mutantFailureLeavesInputs" | "mutantDropHidesFailure" => {
+        let join: Join = picked(step, "join")?;
+        stage.fail_to_join(join);
+        return Ok(format!("{action} {join:?}"));
       },
       | "replace" => {
         let (kind, held, dropped): (Kind, _, _) = (picked(step, "kind")?, stage.held(), stage.dropped());
@@ -223,11 +243,18 @@ fn each(action: &str, picks: &[&str]) -> Taken {
 
 const KINDS: [&str; 4] = ["First", "Second", "OneRuntime", "OtherRuntime"];
 const ENDS: [&str; 4] = ["Unused", "Unwound", "Refused", "SystemGone"];
+const JOINS: [&str; 6] = ["WithSetup", "HeadOfThree", "MiddleOfThree", "TailOfThree", "LeftOfAnd", "RightOfAnd"];
 
 fn matches_the_spec(mode: ReplayMode) {
   let (differences, taken) = replay(mode, "step", WALKS);
   assert_eq!(differences, Differences::new(), "the setups go as {MAIN}.qnt says");
   let mut every = each("add", &KINDS);
+  every.extend(each("fromSetups", &KINDS));
+  every.extend(each("setupAnd", &KINDS));
+  every.extend(
+    ["WithSetup", "HeadOfThree", "MiddleOfThree", "TailOfThree"].map(|join| format!("failToJoin {join}: several more")),
+  );
+  every.extend(["WithSetup", "LeftOfAnd", "RightOfAnd"].map(|join| format!("failToJoin {join}: at most one more")));
   for owner in ["the set alone", "the copy too"] {
     every.extend(KINDS.map(|kind| format!("replace {kind}: its type, {owner}")));
     every.extend(["OneRuntime", "OtherRuntime"].map(|kind| format!("replace {kind}: another type, {owner}")));
@@ -236,7 +263,10 @@ fn matches_the_spec(mode: ReplayMode) {
     every.extend(ENDS.map(|end| format!("finish {end}: {drops}")));
   }
   every.extend(["init", "takeCopy", "dropCopy", "start", "rest"].map(String::from));
-  assert_eq!(taken, every, "the walks replace every setup, and drop several setups in every way");
+  assert_eq!(
+    taken, every,
+    "the walks replace every setup, let one fail at every place, and drop several setups in every way"
+  );
 }
 
 type ExpectedDiff = (&'static str, &'static str, &'static str);
@@ -245,7 +275,7 @@ type ExpectedDiff = (&'static str, &'static str, &'static str);
 /// the model all the fields that differ there.
 type Mutant = (&'static str, &'static [&'static str], &'static [&'static [ExpectedDiff]]);
 
-const MUTANTS: [Mutant; 5] = [
+const MUTANTS: [Mutant; 8] = [
   ("SecondPanicAborts", &ENDS, &[&[("othersRun", "false", "true")]]),
   ("PanicLeavesRest", &ENDS, &[&[("dropped", "1", "2")]]),
   (
@@ -267,6 +297,9 @@ const MUTANTS: [Mutant; 5] = [
     ],
   ),
   ("CopyLosesSetup", &KINDS, &[&[("dropped", "1", "0")]]),
+  ("InputPanicAborts", &JOINS, &[&[("othersRun", "false", "true")]]),
+  ("FailureLeavesInputs", &JOINS, &[&[("dropped", "1", "2")], &[("dropped", "1", "3")]]),
+  ("DropHidesFailure", &JOINS, &[&[("callerPanics", "1", "0"), ("ownPanics", "0", "1")]]),
 ];
 
 fn rejects(mode: ReplayMode, mutant: &str, expected_taken: &Taken, expected: &[&[ExpectedDiff]]) {
