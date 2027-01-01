@@ -70,3 +70,21 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:98-99
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:134-139
+- id: EARS-SWL-010
+  parent: SRS-SWL-001
+  pattern: unwanted
+  text: もし GroupedAdjacentByWeighted のキーの比較が失敗した場合、ステージは監督の判定を求めず、起きたエラーそのものでストリームを失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:81-91
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:107
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:472
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:509-512
+- id: EARS-SWL-011
+  parent: SRS-SWL-001
+  pattern: unwanted
+  text: もし GroupedAdjacentByWeighted の関数またはキーの比較が失敗した場合、ステージは手放す要素とキーを 1 つずつ解放し、解放中の失敗が別の失敗と重ならないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:61-109
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:134-139
