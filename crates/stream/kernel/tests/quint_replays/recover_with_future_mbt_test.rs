@@ -19,6 +19,8 @@
 
 use std::{
   collections::VecDeque,
+  error::Error,
+  fmt,
   future::Future,
   iter,
   pin::Pin,
@@ -57,6 +59,13 @@ const RUNS: &[(&str, usize)] = &[
   ("noMatchForAFailedPromiseTest", 3),
   ("leavingLetsTheFutureGoTest", 4),
   ("noAttemptIsAllowedTest", 2),
+  ("emptySourceTest", 2),
+  ("failedFuturesThenTheEmptySourceTest", 3),
+  ("theEmptySourceFollowsAFailedPromiseTest", 4),
+  ("noAttemptIsLeftForTheEmptySourceTest", 3),
+  ("brokenSourceTest", 3),
+  ("aBrokenSourceIsNotRecoveredTest", 3),
+  ("aBrokenSourceFollowsAFailedPromiseTest", 4),
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
@@ -100,6 +109,37 @@ const MUTANTS: &[Mutant<'_>] = &[
     violates: ("waitsOnlyWhileRunning", "downstreamLeaves"),
     diverges: "leavingLetsTheFutureGoTest step 3 DownstreamLeaves.waiting: expected true, got false",
   },
+  Mutant {
+    name: "BugTheEmptySourceIsNoMatch",
+    run: "emptySourceTest",
+    edits: &[("| EmptySource => completedByTheEmptySource(asked)", "| EmptySource => failed(asked)")],
+    violates: ("theEmptySourceCompletes", "upstreamFails"),
+    diverges: r#"emptySourceTest step 1 UpstreamFails.phase: expected {"tag":"Failed"}, got {"tag":"Completed"}"#,
+  },
+  Mutant {
+    name: "BugTheEmptySourceWaitsForTheDemand",
+    run: "emptySourceTest",
+    edits: &[(
+      "| EmptySource => completedByTheEmptySource(asked)",
+      "| EmptySource => if (asked.asked) completedByTheEmptySource(asked) else asked",
+    )],
+    violates: ("theEmptySourceCompletes", "upstreamFails"),
+    diverges: r#"emptySourceTest step 1 UpstreamFails.phase: expected {"tag":"Running"}, got {"tag":"Completed"}"#,
+  },
+  Mutant {
+    name: "BugABrokenSourceFailsWithTheOldError",
+    run: "brokenSourceTest",
+    edits: &[("| BrokenSource => failedToStart(asked)", "| BrokenSource => failed(counted(asked))")],
+    violates: ("aBrokenSourceFailsWithItsError", "upstreamFails"),
+    diverges: r#"brokenSourceTest step 2 UpstreamFails.phase: expected {"tag":"Failed"}, got {"tag":"FailedToStart"}"#,
+  },
+  Mutant {
+    name: "BugABrokenSourceIsTheEmptyOne",
+    run: "aBrokenSourceFollowsAFailedPromiseTest",
+    edits: &[("| BrokenSource => failedToStart(asked)", "| BrokenSource => completedByTheEmptySource(asked)")],
+    violates: ("aBrokenSourceFailsWithItsError", "upstreamFails"),
+    diverges: r#"aBrokenSourceFollowsAFailedPromiseTest step 3 PromiseFails.phase: expected {"tag":"Completed"}, got {"tag":"FailedToStart"}"#,
+  },
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -108,6 +148,7 @@ enum Phase {
   Running,
   Completed,
   Failed,
+  FailedToStart,
   Left,
 }
 
@@ -125,6 +166,8 @@ enum Answer {
   Resolved,
   Unresolved,
   NoMatch,
+  EmptySource,
+  BrokenSource,
   /// A future that has failed already. The spec gives their number.
   #[serde(skip)]
   Failed,
@@ -133,6 +176,18 @@ enum Answer {
 fn error() -> StreamError {
   StreamError::from_message("a failure")
 }
+
+/// The error of a source whose materialization fails.
+#[derive(Debug)]
+struct NotStarted;
+
+impl fmt::Display for NotStarted {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("the source does not start")
+  }
+}
+
+impl Error for NotStarted {}
 
 /// The one future that has not completed yet.
 #[derive(Default)]
@@ -195,6 +250,8 @@ fn answer(script: &Shared) -> Option<RecoverSource<u32>> {
       Some(RecoverSource::future(move || PromisedFuture::new(script.clone())))
     },
     | Answer::NoMatch => None,
+    | Answer::EmptySource => Some(RecoverSource::empty()),
+    | Answer::BrokenSource => Some(RecoverSource::failing_materialization(StreamError::from_error(NotStarted))),
   }
 }
 
@@ -261,7 +318,10 @@ impl Bench {
       phase: match receiver.input_end {
         | None => Phase::Running,
         | Some("completed") => Phase::Completed,
-        | Some("failed") => Phase::Failed,
+        | Some("failed") => match &receiver.failure {
+          | Some(failure) if failure.downcast_ref::<NotStarted>().is_some() => Phase::FailedToStart,
+          | _ => Phase::Failed,
+        },
         | Some(_) => Phase::Left,
       },
       waiting: script.promise.alive,
