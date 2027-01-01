@@ -874,3 +874,8 @@ required-features = ["std"]
 name = "orphan_drop_mbt_test"
 path = "tests/orphan_drop_mbt_test.rs"
 required-features = ["std"]
+
+[[test]]
+name = "supervised_failure_mbt_test"
+path = "tests/supervised_failure_mbt_test.rs"
+required-features = ["std"]

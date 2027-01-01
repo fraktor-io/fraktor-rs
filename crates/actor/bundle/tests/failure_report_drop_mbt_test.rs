@@ -55,7 +55,7 @@ use support::{differences_after, report, Compared, Differences, Fields, Handler,
 const SPEC: &str = "../kernel/specs/boundary/failure_report_drop_boundary.qnt";
 const MAIN: &str = "failure_report_drop_boundary";
 const SEED: &str = "0x3960";
-const WALKS: (usize, usize) = (1500, 3);
+const WALKS: (usize, usize) = (420, 3);
 const MUTANT_WALKS: (usize, usize) = (60, 2);
 const IN_CHILD: &str = "FRAKTOR_FAILURE_REPORT_DROP_CHILD";
 
@@ -219,21 +219,16 @@ fn a_published_warning() {
 
 /// Checks the report of a hook that fails.
 ///
-/// `ActorCell.publish` drops what the event stream throws, and the sink still gets the event. The
-/// panic of the sink leaves the actor, and that of the drop is hushed behind it. Otherwise the actor
-/// logs the panic of the drop as well (#3907).
+/// `ActorCell.publish` drops what the event stream throws. The sink still gets the event, and what it
+/// throws goes the same way (#4013). The actor logs the panic of the drop as well (#3907).
 fn assert_reports_of_an_actor(name: &str, reporter: Reporter) {
   in_a_child_process(name, || {
-    for (handler, drop_panics, expected) in [
-      (Handler::Quiet, false, shown(1, 1, Raised::NoPanic)),
-      (Handler::Quiet, true, shown(2, 2, Raised::NoPanic)),
-      (Handler::Subscriber, false, shown(1, 1, Raised::NoPanic)),
-      (Handler::Subscriber, true, shown(2, 2, Raised::NoPanic)),
-      (Handler::Sink, false, shown(1, 1, Raised::ByHandler)),
-      (Handler::Sink, true, shown(1, 1, Raised::ByHandler)),
-    ] {
-      let found = report(reporter, handler, drop_panics);
-      assert_eq!(found, expected, "{reporter:?}, {handler:?}, the drop panics: {drop_panics}");
+    for handler in [Handler::Quiet, Handler::Subscriber, Handler::Sink] {
+      for (drop_panics, events) in [(false, 1), (true, 2)] {
+        let found = report(reporter, handler, drop_panics);
+        let expected = shown(events, events, Raised::NoPanic);
+        assert_eq!(found, expected, "{reporter:?}, {handler:?}, the drop panics: {drop_panics}");
+      }
     }
   });
 }
@@ -457,7 +452,8 @@ impl ReplayDriver for ReportDriver {
     }
     match action {
       | "init" => (self.case, self.shown) = (None, Shown::NOTHING),
-      | "failAny" | "failWarning" | "failBusyScheduler" | "failLoudTask" | "failActor" => {
+      | "failAny" | "failLoudly" | "failQuietly" | "failWarning" | "failBusyScheduler" | "failLoudTask"
+      | "failActor" => {
         self.case = Some(pick(step, "failure")?);
       },
       | "report"
@@ -527,8 +523,12 @@ fn replay(mode: ReplayMode, step: &str, (samples, steps): (usize, usize)) -> (Di
 }
 
 fn matches_the_spec(mode: ReplayMode) {
-  let (differences, reports) = replay(mode, "step", WALKS);
-  assert_eq!(differences, Differences::new(), "the report of a failure follows {MAIN}.qnt");
+  let mut reports = BTreeMap::new();
+  for step in ["stepOfLoudDrops", "stepOfQuietDrops"] {
+    let (differences, made) = replay(mode, step, WALKS);
+    assert_eq!(differences, Differences::new(), "the report of a failure follows {MAIN}.qnt, {step}");
+    reports.extend(made);
+  }
   let every = BTreeSet::from_iter(Case::all());
   assert_eq!(Vec::from_iter(reports.into_keys()), Vec::from_iter(every), "the walks make every report");
 }

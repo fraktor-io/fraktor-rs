@@ -245,7 +245,9 @@ impl SharedTables {
   /// what the event stream throws: a subscriber called on the spot that
   /// fails fails neither the actor that logs nor the system, and the
   /// subscribers after it miss the event, as `EventBus.publish` stops at the
-  /// one that threw. Without a failure catcher the kernel cannot catch, and
+  /// one that threw. The sink stands for one more part of the log, so its
+  /// failure goes the same way, and it gets the event whatever the stream did
+  /// (#4013). Without a failure catcher the kernel cannot catch, and
   /// the failure unwinds as any actor's does. A log event Pekko publishes
   /// straight to `system.eventStream` goes through
   /// [`Self::publish_failure_event`] instead, which drops nothing.
@@ -255,28 +257,24 @@ impl SharedTables {
 
   fn lend_as_cell<E: LogEvent + Clone + Send + Sync + 'static>(&self, event: &E) {
     let stream = self.inner.with(|s| s.event_stream.clone());
-    let catcher = self.failure_catcher();
     if let Some(stream) = stream {
-      match catcher {
-        | Some(catcher) => {
-          let mut pending = Some(event.clone());
-          let outcome = catcher.run(&mut || {
-            if let Some(pending) = pending.take() {
-              stream.publish(pending);
-            }
-          });
-          // The failure is dropped outside every lock, its payload under the
-          // catcher, so a value whose `Drop` panics does not unwind either.
-          if let RunOutcome::Failed { payload: Some(payload), .. } = outcome {
-            Self::drop_caught(payload, catcher);
-          }
-        },
-        | None => stream.publish(event.clone()),
-      }
+      self.swallow(|| stream.publish(event.clone()));
     }
     let sink = self.event_sink.with(|sink| sink.clone());
     if let Some(sink) = sink {
-      sink.publish(event);
+      self.swallow(|| sink.publish(event));
+    }
+  }
+
+  /// Runs `publish`, and drops what it throws when the system has a catcher.
+  fn swallow(&self, publish: impl Fn()) {
+    let Some(catcher) = self.failure_catcher() else {
+      return publish();
+    };
+    // The failure is dropped outside every lock, its payload under the
+    // catcher, so a value whose `Drop` panics does not unwind either.
+    if let RunOutcome::Failed { payload: Some(payload), .. } = catcher.run(&mut || publish()) {
+      Self::drop_caught(payload, catcher);
     }
   }
 

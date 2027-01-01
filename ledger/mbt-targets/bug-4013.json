@@ -1,0 +1,18 @@
+{
+  "issue": 4013,
+  "behavior": "A supervised failure costs an actor exactly the answer of its supervisor. A panic of the event sink at the log event of the failure stays inside the log, as a panic of a subscriber does, so the supervisor applies its answer and the other actors go on. The value of the failure drops wherever its last owner lets go of it, and a panic of that drop fails nobody: neither the supervisor, nor the actor that restarts, nor a parent that lets go of it with its next message. The log hears of that panic as one more Error (#3907). Both at once do not end the process (Pekko v2.0.0 FaultHandling.scala:365-394,404-427, ActorCell.scala:747-750,569-585, dungeon/FaultHandling.scala:91-120,278-303,305-326)",
+  "spec": "crates/actor/kernel/specs/boundary/supervised_failure_boundary.qnt",
+  "module": "supervised_failure_boundary",
+  "run": "sinkPanicRestartsOnceTest",
+  "replay": "supervised-failure",
+  "evidence": {
+    "operation": "An actor of a real actor system fails, in a child process for each of 72 cases: it panics with the value or returns it, the log is quiet or its subscriber or its sink panics at every event, and the drop of the value panics or not. The actor is a top-level one that the guardian restarts, one whose post_restart fails as well, or the child of a parent that resumes, restarts, stops or escalates. Then every actor gets one more message",
+    "observation": "Behind the start, the failure and the last message, the replay compares how often the actor was made and stopped, how many events the subscriber and the sink have received, how many failures are gone, which actors still handle a message, and whether the system still runs. The 8 broken models differ at their own action: in the end of the system, in an event, in the number of starts, or in a failure that stays",
+    "pending": {
+      "quint": "Locally, quint test passes all 14 runs, and quint verify finds no violation within 3 steps. The URL of the CI job is filled in after the merge.",
+      "reach": "Locally, supervised_failure_matches_the_cached_walks passes, and its walks take all 72 cases. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, supervised_failure_rejects_the_cached_mutants names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at 126629dc7d, the process leaves with the fatal status 255 in the 24 of the 72 cases where the sink panics, and 10 of the 12 tests of supervised_failure_mbt_test fail. The URL of a CI job is not available for that state."
+    }
+  }
+}
