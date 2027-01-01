@@ -55,7 +55,7 @@ use support::{differences_after, report, Compared, Differences, Fields, Handler,
 const SPEC: &str = "../kernel/specs/boundary/failure_report_drop_boundary.qnt";
 const MAIN: &str = "failure_report_drop_boundary";
 const SEED: &str = "0x3960";
-const WALKS: (usize, usize) = (1000, 3);
+const WALKS: (usize, usize) = (1500, 3);
 const MUTANT_WALKS: (usize, usize) = (60, 2);
 const IN_CHILD: &str = "FRAKTOR_FAILURE_REPORT_DROP_CHILD";
 
@@ -217,15 +217,35 @@ fn a_published_warning() {
   assert_reports("a_published_warning", Reporter::PublishedWarning, &FILTER_AND_STREAM);
 }
 
-/// `ActorCell.publish` drops what the event stream throws, and the sink still gets the event.
+/// Checks the report of a hook that fails.
+///
+/// `ActorCell.publish` drops what the event stream throws, and the sink still gets the event. The
+/// panic of the sink leaves the actor, and that of the drop is hushed behind it. Otherwise the actor
+/// logs the panic of the drop as well (#3907).
+fn assert_reports_of_an_actor(name: &str, reporter: Reporter) {
+  in_a_child_process(name, || {
+    for (handler, drop_panics, expected) in [
+      (Handler::Quiet, false, shown(1, 1, Raised::NoPanic)),
+      (Handler::Quiet, true, shown(2, 2, Raised::NoPanic)),
+      (Handler::Subscriber, false, shown(1, 1, Raised::NoPanic)),
+      (Handler::Subscriber, true, shown(2, 2, Raised::NoPanic)),
+      (Handler::Sink, false, shown(1, 1, Raised::ByHandler)),
+      (Handler::Sink, true, shown(1, 1, Raised::ByHandler)),
+    ] {
+      let found = report(reporter, handler, drop_panics);
+      assert_eq!(found, expected, "{reporter:?}, {handler:?}, the drop panics: {drop_panics}");
+    }
+  });
+}
+
 #[test]
 fn the_last_hook_of_an_actor() {
-  let expected = [
-    (Handler::Quiet, shown(1, 1, Raised::NoPanic)),
-    (Handler::Subscriber, shown(1, 1, Raised::NoPanic)),
-    (Handler::Sink, shown(1, 1, Raised::ByHandler)),
-  ];
-  assert_reports("the_last_hook_of_an_actor", Reporter::StoppedActor, &expected);
+  assert_reports_of_an_actor("the_last_hook_of_an_actor", Reporter::StoppedActor);
+}
+
+#[test]
+fn the_hook_before_the_restart_of_an_actor() {
+  assert_reports_of_an_actor("the_hook_before_the_restart_of_an_actor", Reporter::RestartedActor);
 }
 
 /// Nobody hears of a panic in the handler of uncaught failures (`ActorSystem.scala:875-880`), as Java
@@ -296,7 +316,7 @@ fn an_executor_that_fails_to_shut_down() {
 }
 
 /// The event stream logs an event whose drop panics, which is no failure that somebody reports (#3986).
-/// Every other reporter keeps the panic of the drop inside without a word.
+/// Besides an actor, every other reporter keeps the panic of the drop inside without a word.
 #[test]
 fn an_event_of_the_user() {
   in_a_child_process("an_event_of_the_user", || {
@@ -334,6 +354,7 @@ impl Case {
       (Reporter::BusyScheduler, logged),
       (Reporter::SchedulerOfLoudTask, logged),
       (Reporter::StoppedActor, sent),
+      (Reporter::RestartedActor, sent),
       (Reporter::RefusedMailbox, sent),
       (Reporter::RefusedRun, logged),
       (Reporter::UncaughtRun, logged),
@@ -436,7 +457,9 @@ impl ReplayDriver for ReportDriver {
     }
     match action {
       | "init" => (self.case, self.shown) = (None, Shown::NOTHING),
-      | "failAny" | "failWarning" | "failBusyScheduler" | "failLoudTask" => self.case = Some(pick(step, "failure")?),
+      | "failAny" | "failWarning" | "failBusyScheduler" | "failLoudTask" | "failActor" => {
+        self.case = Some(pick(step, "failure")?);
+      },
       | "report"
       | "mutantPanicsMeet"
       | "mutantHandlerPanicIsLost"
@@ -446,7 +469,8 @@ impl ReplayDriver for ReportDriver {
       | "mutantWarningIsLost"
       | "mutantWaitingTaskStays"
       | "mutantWaitingTaskAborts"
-      | "mutantLoudTaskHidesFailure" => self.report(),
+      | "mutantLoudTaskHidesFailure"
+      | "mutantActorHushesDrop" => self.report(),
       | "rest" => {},
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -512,7 +536,7 @@ fn matches_the_spec(mode: ReplayMode) {
 type ExpectedDiff = (&'static str, &'static str, &'static str);
 
 fn rejects_each_mutant(mode: ReplayMode) {
-  let mutants: [(&str, &[ExpectedDiff]); 9] = [
+  let mutants: [(&str, &[ExpectedDiff]); 10] = [
     ("PanicsMeet", &[("raised", "Aborted", "ByHandler")]),
     ("HandlerPanicIsLost", &[("raised", "NoPanic", "ByHandler")]),
     ("DropPanicGoesOn", &[("raised", "ByDrop", "NoPanic")]),
@@ -525,6 +549,7 @@ fn rejects_each_mutant(mode: ReplayMode) {
       "LoudTaskHidesFailure",
       &[("received", "0", "1"), ("sunk", "0", "1"), ("dropped", "0", "1"), ("raised", "ByDrop", "NoPanic")],
     ),
+    ("ActorHushesDrop", &[("received", "1", "2"), ("sunk", "1", "2")]),
   ];
   for (mutant, expected) in mutants {
     let (differences, _) = replay(mode, &format!("mutantStep{mutant}"), MUTANT_WALKS);

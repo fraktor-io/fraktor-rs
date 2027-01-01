@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, Scheduler, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
@@ -104,6 +104,8 @@ pub(crate) enum Reporter {
   StoppedActor,
   /// A run of an actor that has failed where no supervisor answers for it.
   UncaughtRun,
+  /// An actor whose hook before a restart has failed.
+  RestartedActor,
 }
 
 /// Which part of the log panics, or refuses the event.
@@ -170,6 +172,14 @@ impl Log {
     }
   }
 
+  /// Counts an event in `place`. What comes before the failure, such as the one that an actor
+  /// restarts for, is none of its report.
+  fn count(&self, place: &AtomicUsize) {
+    if self.armed.load(Ordering::SeqCst) {
+      place.fetch_add(1, Ordering::SeqCst);
+    }
+  }
+
   /// Only the first place looks at the failure: a refused mailbox makes two reports.
   fn pass(&self, place: Handler) {
     if !self.armed.load(Ordering::SeqCst) {
@@ -187,7 +197,7 @@ impl Log {
 impl EventSink for Log {
   fn publish(&self, event: &dyn LogEvent) {
     if event.level() <= LogLevel::Warning && event.has_throwable() {
-      self.sunk.fetch_add(1, Ordering::SeqCst);
+      self.count(&self.sunk);
       self.pass(Handler::Sink);
     }
   }
@@ -407,6 +417,29 @@ impl MessageEnvelope for Timeless {
   }
 }
 
+/// An actor that fails for its first message, and then in the hook before its restart.
+struct Restarting {
+  fault: Option<Fault>,
+  log: Arc<Log>,
+}
+
+impl Actor for Restarting {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Err(ActorError::message("expected failure of a message"))
+  }
+
+  fn pre_restart(
+    &mut self,
+    _context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    let fault = self.fault.take().expect("the actor restarts once");
+    self.log.armed.store(true, Ordering::SeqCst);
+    panic_any(fault)
+  }
+}
+
 /// What a report has shown.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -505,7 +538,7 @@ fn start(log: &Arc<Log>, threads: &Threads, reporter: Reporter) -> ActorSystem {
   let subscriber = system.function_ref("subscriber", move |_: Option<&ActorRef>, message: Message| {
     let is_error = message.downcast_ref::<Error>().is_some_and(LogEvent::has_throwable);
     if is_error || message.is::<Warning>() || message.is::<Fault>() {
-      received.received.fetch_add(1, Ordering::SeqCst);
+      received.count(&received.received);
       received.pass(Handler::Subscriber);
     }
   });
@@ -634,6 +667,15 @@ fn hand_over(system: &mut ActorSystem, log: &Arc<Log>, threads: &Threads, report
       system.run_until_idle();
       arm();
       actor.tell(Message::from_envelope(Timeless(Mutex::new(Some(fault)))), actor.no_sender());
+      system.run_until_idle();
+    },
+    | Reporter::RestartedActor => {
+      let (fault, log) = (Mutex::new(Some(fault)), Arc::clone(log));
+      let actor = system.actor_of(Props::new(move || {
+        let fault = fault.lock().expect("no panic holds it").take();
+        Restarting { fault, log: Arc::clone(&log) }
+      }));
+      actor.tell((), actor.no_sender());
       system.run_until_idle();
     },
   }
