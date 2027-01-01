@@ -26,16 +26,22 @@ struct Failure {
   message: Option<&'static str>,
   cause_name: Option<&'static str>,
   cause_message: Option<&'static str>,
+  is_no_stack_trace: bool,
   mdc: Mdc,
 }
 
 impl Failure {
   fn new(message: Option<&'static str>, cause_name: Option<&'static str>, cause_message: Option<&'static str>) -> Self {
-    Self { source: SOURCE, message, cause_name, cause_message, mdc: empty_mdc() }
+    Self { source: SOURCE, message, cause_name, cause_message, is_no_stack_trace: false, mdc: empty_mdc() }
   }
 
   fn from(mut self, source: &'static str) -> Self {
     self.source = source;
+    self
+  }
+
+  fn marked_as_no_stack_trace(mut self) -> Self {
+    self.is_no_stack_trace = true;
     self
   }
 }
@@ -68,6 +74,10 @@ impl LogEvent for Failure {
   fn cause_message(&self) -> Option<&str> {
     self.cause_message
   }
+
+  fn cause_is_no_stack_trace(&self) -> bool {
+    self.is_no_stack_trace
+  }
 }
 
 // TestEventListener.scala:332-337: an error whose message and cause message are
@@ -85,6 +95,16 @@ fn a_no_stack_trace_error_without_either_message_matches_any_source_and_text() {
     Some("ActorKilledException"),
     None
   )));
+}
+
+// An exception of an application that mixes in `NoStackTrace` has an empty stack trace as well.
+#[test]
+fn an_application_no_stack_trace_without_either_message_matches_any_source_and_text() {
+  let filter = EventFilter::error().with_source(OTHER_SOURCE).with_message("something else");
+
+  let plain = Failure::new(None, Some("app::MyCause"), None);
+  assert!(!filter.apply(&plain));
+  assert!(filter.apply(&plain.marked_as_no_stack_trace()));
 }
 
 #[test]

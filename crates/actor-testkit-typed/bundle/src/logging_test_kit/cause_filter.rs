@@ -34,6 +34,11 @@ use crate::logging_test_kit::LoggingEvent;
 /// cause stays accepted whatever subclasses a test declares.
 const WRAPPING_CAUSES: [&str; 3] = ["ActorInitializationException", "PreRestartException", "PostRestartException"];
 
+/// The class of the causes that a logger prints without a stack trace.
+///
+/// Mirrors `scala.util.control.NoStackTrace`.
+const NO_STACK_TRACE: &str = "NoStackTrace";
+
 /// The cause a [`LoggingTestKit`](super::LoggingTestKit) asks of an event.
 ///
 /// Mirrors the `cause: Option[Class[? <: Throwable]]` of `LoggingTestKitImpl`,
@@ -60,7 +65,9 @@ impl CauseFilter {
   ///
   /// A named filter compares the cause's name and, for a cause whose type is
   /// in `typed_causes`, that type's name: the kernel names a cause value by
-  /// its `Debug` text, which is not the name its type has in `hierarchy`.
+  /// its `Debug` text, which is not the name its type has in `hierarchy`. A
+  /// cause that the event itself calls a `NoStackTrace` is an instance of that
+  /// class as well, so this filter and the loggers cannot disagree on it.
   pub(crate) fn accepts(
     &self,
     event: &LoggingEvent,
@@ -78,6 +85,7 @@ impl CauseFilter {
           .and_then(|id| typed_causes.iter().find(|(typed, _)| *typed == id).map(|(_, type_name)| *type_name));
         event.cause_name().is_some_and(|actual| hierarchy.is_instance(actual, name))
           || type_name.is_some_and(|actual| hierarchy.is_instance(actual, name))
+          || (event.cause_is_no_stack_trace() && hierarchy.is_instance(NO_STACK_TRACE, name))
       },
     }
   }

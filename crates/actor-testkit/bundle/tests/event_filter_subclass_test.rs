@@ -19,12 +19,15 @@
 //! (Pekko `TestEventListener.scala:332-338,567,593-599`,
 //! `SupervisorMiscSpec.scala:46`).
 
-use fraktor_actor_kernel::kernel::actor::logging::EventSink;
+use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent};
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause, NoStackTrace};
 use fraktor_actor_kernel::kernel::actor::{logging, Kill, Props};
 use fraktor_testkit::event_filter::CauseHierarchy;
 use fraktor_testkit::event_filter::EventFilter;
 use fraktor_testkit::event_filter::EventSinkRegistry;
 use fraktor_testkit::fraktorspec::FraktorSpec;
+
+use std::fmt;
 
 const LOG_SOURCE: &str = "pekko://EventFilterSubclassTest/user/test";
 
@@ -306,5 +309,33 @@ fn builtin_no_stack_trace_mixins_match_no_stack_trace_filter() {
       !EventFilter::typed("NoStackTrace").apply(&event),
       "EventFilter::typed(\"NoStackTrace\") must not match {cause}"
     );
+  }
+}
+
+/// `class MyCause(msg: String) extends RuntimeException(msg) with NoStackTrace`
+/// (LoggerSpec.scala:331).
+#[derive(Debug)]
+struct MyCause;
+
+impl fmt::Display for MyCause {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("details")
+  }
+}
+
+impl NoStackTrace for MyCause {}
+
+// TestEventListener.scala:332-338: `throwable.isInstance(cause)`, which the event answers for a
+// type that no hierarchy knows.
+#[test]
+fn an_application_error_is_a_no_stack_trace_exactly_when_it_is_logged_as_one() {
+  for (error, is_no_stack_trace) in
+    [(ActorError::custom_no_stack_trace(MyCause), true), (ActorError::custom(MyCause), false)]
+  {
+    let cause = FailureCause::from_actor_error(error);
+    let event = logging::Error::with_failure_cause(&cause, LOG_SOURCE.to_string(), 3, "failure");
+    assert_eq!(EventFilter::typed("NoStackTrace").apply(&event), is_no_stack_trace);
+    assert_eq!(event.cause_stack_trace().is_none(), is_no_stack_trace);
+    assert!(!EventFilter::typed("RuntimeException").apply(&event));
   }
 }

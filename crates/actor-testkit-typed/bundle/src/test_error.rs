@@ -18,11 +18,17 @@
 
 use std::{error, fmt};
 
+use fraktor_actor_kernel::kernel::actor::supervision::NoStackTrace;
+
 /// A predefined failure that a test can raise, with `panic_any`, or log as a
 /// cause.
 ///
 /// Mirrors `org.apache.pekko.actor.testkit.typed.TestException`, a
-/// `RuntimeException` without a stack trace.
+/// `RuntimeException` without a stack trace. An actor that fails with
+/// [`ActorError::no_stack_trace`](fraktor_actor_kernel::kernel::actor::supervision::ActorError::no_stack_trace)
+/// of it is logged without one. With `panic_any` or the `?` operator it has the
+/// stack trace of every other error, because Rust cannot tell there that the type
+/// is a [`NoStackTrace`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TestError {
   message: String,
@@ -47,3 +53,6 @@ impl fmt::Display for TestError {
 }
 
 impl error::Error for TestError {}
+
+/// `TestException.scala:21`.
+impl NoStackTrace for TestError {}

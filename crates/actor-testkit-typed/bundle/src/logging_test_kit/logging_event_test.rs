@@ -25,7 +25,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    logging::{Debug, Error, Info, LogClass, LogPublisher, Mdc, MdcValue, Warning},
+    logging::{Debug, Error, Info, LogClass, LogEvent, LogPublisher, Mdc, MdcValue, Warning},
     supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
@@ -203,7 +203,6 @@ fn a_custom_predicate_tells_a_missing_source_thread_apart() {
     assert_eq!(kit.matches(&event_on(thread_name, source_thread)), matches, "{thread_name:?}, {source_thread:?}");
   }
 }
-
 /// `TestAppender` reads the MDC that `Slf4jLogger` has filled with the
 /// `String.valueOf` of each value (TestAppender.scala:96-98,
 /// Slf4jLogger.scala:153), so a `null` is the text `null` and a string is itself.
@@ -227,5 +226,35 @@ fn a_converted_event_has_the_text_of_each_value_of_the_diagnostic_context() {
 
       assert_eq!(event.mdc().get("ticketDesc").map(String::as_str), Some(text), "{:?}", event.level());
     }
+  }
+}
+
+// `TestException` mixes in `NoStackTrace` (TestException.scala:21). The filter asks the event, as
+// `StdOutLogger` does, so a failure that lost the mark is no `NoStackTrace` for either of them.
+#[test]
+fn a_filter_calls_a_test_error_a_no_stack_trace_exactly_when_the_loggers_do() {
+  for (error, is_no_stack_trace) in
+    [(ActorError::no_stack_trace(TestError::new("boom")), true), (ActorError::from(TestError::new("boom")), false)]
+  {
+    let cause = FailureCause::from(error);
+    let error = Error::with_failure_cause(&cause, source(), 0, "failed");
+    assert_eq!(error.cause_stack_trace().is_none(), is_no_stack_trace);
+    for (level, message) in [
+      (LogLevel::Error, Message::new(error)),
+      (LogLevel::Warn, Message::new(Warning::with_failure_cause(&cause, source(), 0, "failed"))),
+      (LogLevel::Trace, Message::new(TraceLogEvent::with_failure_cause(&cause, source(), "failed"))),
+    ] {
+      let event = converted(message);
+      let accepts = |class: &str| LoggingTestKit::empty().with_cause_named(class).matches(&event);
+      assert_eq!(accepts("NoStackTrace"), is_no_stack_trace, "{level:?}");
+      assert!(accepts("RuntimeException") && !accepts("IllegalStateException"), "{level:?}");
+    }
+  }
+}
+
+#[test]
+fn an_event_without_a_throwable_has_no_cause_without_a_stack_trace() {
+  for message in [Message::new(Error::new(source(), 0, "failed")), Message::new(Warning::new(source(), 0, "failed"))] {
+    assert!(!LoggingTestKit::empty().with_cause_named("NoStackTrace").matches(&converted(message)));
   }
 }

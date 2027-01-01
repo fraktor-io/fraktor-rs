@@ -53,9 +53,8 @@ impl LoggingTestKit {
   /// Mirrors `LoggingTestKit.empty`: one occurrence, and excess events fail.
   pub fn empty() -> Self {
     let mut hierarchy = CauseHierarchy::with_builtin();
-    // `TestException extends RuntimeException with NoStackTrace`.
+    // `TestException extends RuntimeException`. Its `NoStackTrace` is told by the event.
     hierarchy.declare_subclass(type_name::<TestError>(), "RuntimeException");
-    hierarchy.declare_subclass(type_name::<TestError>(), "NoStackTrace");
     Self {
       occurrences: 1,
       log_level: None,
