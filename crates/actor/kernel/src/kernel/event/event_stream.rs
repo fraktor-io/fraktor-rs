@@ -286,8 +286,8 @@ impl EventStream {
     self.add(&Subscriber::told(EventStreamBus::require_subscriber(subscriber)), event_class)
   }
 
-  /// Subscribes `subscriber` to `event_class`, and gives it each event through
-  /// `hand_over` instead of a plain `tell`.
+  /// Subscribes `subscriber` to `event_class`, and tells it what `convert` makes
+  /// of each event instead of the event. It is told nothing when that is `None`.
   ///
   /// This is [`Self::subscribe`] for an actor that reads an event in a form of
   /// its own, such as a typed actor. Pekko tells every actor the event object
@@ -295,10 +295,10 @@ impl EventStream {
   /// subscriber is the actor all the same: the stream picks it once for an
   /// event, watches it, and removes it with [`Self::unsubscribe_all`].
   ///
-  /// `hand_over` runs on the thread of the publisher, as `subscriber ! event`
-  /// does. A publication that has picked the actor runs the `hand_over` of the
+  /// `convert` runs on the thread of the publisher, as `subscriber ! event`
+  /// does. A publication that has picked the actor runs the `convert` of the
   /// subscription it was picked for, also when the actor unsubscribes or
-  /// subscribes anew before its turn. A panic of `hand_over` is logged with the
+  /// subscribes anew before its turn. A panic of `convert` is logged with the
   /// path of the actor and goes no further, as one of a send to the actor.
   ///
   /// # Panics
@@ -309,9 +309,9 @@ impl EventStream {
     &self,
     subscriber: ActorRef,
     event_class: EventClass,
-    hand_over: impl Fn(&Message) + Send + Sync + 'static,
+    convert: impl Fn(&Message) -> Option<Message> + Send + Sync + 'static,
   ) -> bool {
-    self.add(&Subscriber::handed(subscriber, self.system().clone(), hand_over), event_class)
+    self.add(&Subscriber::handed(subscriber, self.system().clone(), convert), event_class)
   }
 
   fn add(&self, subscriber: &Subscriber, event_class: EventClass) -> bool {

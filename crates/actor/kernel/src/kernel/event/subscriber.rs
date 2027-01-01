@@ -26,9 +26,12 @@ use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
-/// Hands an event to one subscriber in the form that the subscriber reads.
+/// Makes the message that a subscriber reads of an event.
+type Convert = dyn Fn(&Message) -> Option<Message> + Send + Sync;
+
+/// How one subscriber gets an event in a form of its own.
 struct Delivery {
-  hand_over: Box<dyn Fn(&Message) + Send + Sync>,
+  convert: Box<Convert>,
   system: WeakActorSystem,
 }
 
@@ -57,13 +60,13 @@ impl Subscriber {
     Self { actor, delivery: None }
   }
 
-  /// An actor of `system` that gets each event through `hand_over`.
+  /// An actor of `system` that is told what `convert` makes of each event.
   pub(super) fn handed(
     actor: ActorRef,
     system: WeakActorSystem,
-    hand_over: impl Fn(&Message) + Send + Sync + 'static,
+    convert: impl Fn(&Message) -> Option<Message> + Send + Sync + 'static,
   ) -> Self {
-    Self { actor, delivery: Some(Arc::new(Delivery { hand_over: Box::new(hand_over), system })) }
+    Self { actor, delivery: Some(Arc::new(Delivery { convert: Box::new(convert), system })) }
   }
 
   pub(super) const fn actor(&self) -> &ActorRef {
@@ -99,7 +102,8 @@ impl PartialEq<ActorRef> for Subscriber {
 }
 
 impl Delivery {
-  /// Hands `message` to `actor`, and logs a panic of the conversion as one of the send.
+  /// Tells `actor` the event in `message` in its own form, and logs a panic of the conversion as
+  /// one of the send.
   ///
   /// Pekko's cell catches what a send to its actor throws
   /// (`actor/dungeon/Dispatch.scala:136-179`), so neither the publisher nor the
@@ -107,21 +111,32 @@ impl Delivery {
   /// its messages, before the conversion hides it.
   fn run(&self, actor: &ActorRef, message: &Message) {
     if !message.is::<DeadLetter>() {
-      return self.convert(actor, message);
+      return self.send(actor, message);
     }
     if let Some(letter) = actor.verified_letter(message) {
-      self.convert(actor, &letter);
+      self.send(actor, &letter);
     }
   }
 
-  fn convert(&self, actor: &ActorRef, message: &Message) {
+  /// The send reports its own failure. What a log handler throws at that report goes on to the
+  /// publisher, so only the conversion is caught here (`event/EventStream.scala:51-54`,
+  /// `actor/dungeon/Dispatch.scala:136-148`, #3991).
+  fn send(&self, actor: &ActorRef, message: &Message) {
+    if let Some(converted) = self.converted(actor, message) {
+      actor.tell(converted, actor.no_sender());
+    }
+  }
+
+  fn converted(&self, actor: &ActorRef, message: &Message) -> Option<Message> {
     let system = self.system.upgrade_optional();
     let Some((system, catcher)) = system.as_ref().and_then(|system| Some((system, system.failure_catcher()?))) else {
-      return (self.hand_over)(message);
+      return (self.convert)(message);
     };
-    let outcome = catcher.run(&mut || (self.hand_over)(message));
+    let mut converted = None;
+    let outcome = catcher.run(&mut || converted = (self.convert)(message));
     if matches!(outcome, RunOutcome::Failed { .. }) {
       system.report_failed_send(actor, outcome);
     }
+    converted
   }
 }

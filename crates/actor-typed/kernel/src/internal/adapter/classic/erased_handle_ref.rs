@@ -45,8 +45,16 @@ impl<T: 'static> ActorRefImpl<T> for ErasedClassicHandleRef<T> {
     self.target.tell_no_sender((self.carry)(message));
   }
 
-  fn tell_made_from(&self, message: T, event: Message) {
-    self.target.tell_no_sender((self.carry)(message).made_from(Some(event)));
+  fn envelope(&self, message: T) -> Option<Message> {
+    Some((self.carry)(message))
+  }
+
+  fn envelope_boxed(&self, message: ErasedMessage) -> Option<Message> {
+    Some(message.into_message())
+  }
+
+  fn envelope_any(&self, message: ErasedMessage) -> Option<Message> {
+    Some(message.into_message())
   }
 
   fn tell_boxed(&self, message: ErasedMessage) {

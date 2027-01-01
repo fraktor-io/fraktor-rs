@@ -44,8 +44,12 @@ impl<T: From<U> + 'static, U: 'static> ActorRefImpl<U> for NarrowRef<T, U> {
     self.inner.tell(T::from(message));
   }
 
-  fn tell_made_from(&self, message: U, event: Message) {
-    self.inner.tell_made_from(T::from(message), event);
+  fn envelope(&self, message: U) -> Option<Message> {
+    self.inner.envelope(T::from(message))
+  }
+
+  fn envelope_any(&self, message: ErasedMessage) -> Option<Message> {
+    self.inner.envelope_any(message)
   }
 
   fn tell_any(&self, message: ErasedMessage) {

@@ -27,8 +27,6 @@ use crate::internal::{adapter::carried::ErasedCarriedMessage, context::erased::E
 pub struct ErasedMessage {
   payload: Box<dyn Any + Send>,
   name: &'static str,
-  /// The dead letter that the message was made from.
-  event: Option<Message>,
 }
 
 impl ErasedMessage {
@@ -37,21 +35,20 @@ impl ErasedMessage {
   /// Of a `Box<dyn Any + Send>` it can only capture the name of the box. Whoever boxes a message
   /// passes its own type here instead, as [`ActorRef::tell_erased`](crate::actor_ref::ActorRef::tell_erased) does.
   pub fn new<T: Send + 'static>(message: T) -> Self {
-    Self { payload: ErasedContextView::<T>::erase_message(message), name: type_name::<T>(), event: None }
+    Self { payload: ErasedContextView::<T>::erase_message(message), name: type_name::<T>() }
   }
 
-  /// Marks the message as made from the dead letter `event`.
-  pub(crate) fn made_from(self, event: Message) -> Self {
-    Self { event: Some(event), ..self }
+  /// Takes the payload.
+  pub fn into_payload(self) -> Box<dyn Any + Send> {
+    self.payload
   }
 
-  /// Takes the payload and the dead letter that it was made from.
-  pub fn into_parts(self) -> (Box<dyn Any + Send>, Option<Message>) {
-    (self.payload, self.event)
+  /// Puts the message in the envelope that carries it to an actor of the kernel.
+  pub(crate) fn into_message(self) -> Message {
+    ErasedCarriedMessage::erased(self.payload, self.name).into_message()
   }
 
   pub(crate) fn deliver(self, target: &ClassicActorRef) {
-    let message = ErasedCarriedMessage::erased(self.payload, self.name).into_message();
-    target.tell(message.made_from(self.event), target.no_sender());
+    target.tell(self.into_message(), target.no_sender());
   }
 }

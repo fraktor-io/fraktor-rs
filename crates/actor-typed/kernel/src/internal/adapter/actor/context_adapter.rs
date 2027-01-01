@@ -112,7 +112,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     let mut ask = anchor.ask_with_reply_to_via(
       Timeout::new(timeout),
       request.request_type_name(),
-      |replier| request.create(ActorRef::new(Arc::new(ErasedClassicRef::new(replier, ErasedMessage::deliver)))),
+      |replier| request.create(ActorRef::new(Arc::new(ErasedClassicRef::new(replier, ErasedMessage::into_message)))),
       |send| {
         sent = true;
         drop(send());
@@ -256,7 +256,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
       | Some(name) => self.classic.actor_of(classic_props, name).unwrap_or_else(|error| panic!("{error}")),
       | None => self.classic.actor_of_anonymous(classic_props),
     };
-    ActorRef::new(Arc::new(ErasedClassicRef::spawned(child, behavior.tell_classic())))
+    ActorRef::new(Arc::new(ErasedClassicRef::spawned(child, behavior.carry())))
   }
 
   /// Starts a classic child under `name`, or under the name the kernel
@@ -518,7 +518,8 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
 
 impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   fn self_ref(&self) -> ActorRef<Box<dyn Any + Send>> {
-    let make = || ActorRef::new(Arc::new(ErasedClassicRef::spawned(self.classic.self_ref(), ErasedMessage::deliver)));
+    let make =
+      || ActorRef::new(Arc::new(ErasedClassicRef::spawned(self.classic.self_ref(), ErasedMessage::into_message)));
     self.state.ensure_cold().erased_self_ref.get_or_init(make).clone()
   }
 
@@ -685,7 +686,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
         self_classic.tell(AdaptMessage::new(move || adapt(payload)), self_classic.no_sender());
       }
     });
-    ActorRef::new(Arc::new(ErasedClassicRef::new(func_ref.as_actor_ref(), ErasedMessage::deliver)))
+    ActorRef::new(Arc::new(ErasedClassicRef::new(func_ref.as_actor_ref(), ErasedMessage::into_message)))
   }
 
   fn message_adapter_erased(
@@ -706,7 +707,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     let func_ref = self.classic.add_function_ref_with_name("adapter", move |_sender, msg| {
       self_classic.tell(AdaptWithRegisteredMessageAdapter::new(msg), self_classic.no_sender());
     });
-    let created = ActorRef::new(Arc::new(ErasedClassicRef::new(func_ref.as_actor_ref(), ErasedMessage::deliver)));
+    let created = ActorRef::new(Arc::new(ErasedClassicRef::new(func_ref.as_actor_ref(), ErasedMessage::into_message)));
     self.state.ensure_cold_mut().message_adapter_ref = Some(created.clone());
     created
   }

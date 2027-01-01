@@ -5261,7 +5261,7 @@ pub fn fraktor_actor_kernel::kernel::event::EventStream::start_default_loggers(&
 pub fn fraktor_actor_kernel::kernel::event::EventStream::start_unhandled_message_forwarder(&self)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::start_unsubscriber(&self)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::subscribe(&self, subscriber: Option<ActorRef>, event_class: EventClass) -> bool	gap-actor-event
-pub fn fraktor_actor_kernel::kernel::event::EventStream::subscribe_handing_over(&self, subscriber: ActorRef, event_class: EventClass, hand_over: impl Fn(&Message) + Send + Sync + 'static) -> bool	typed-event-stream
+pub fn fraktor_actor_kernel::kernel::event::EventStream::subscribe_handing_over(&self, subscriber: ActorRef, event_class: EventClass, convert: impl Fn(&Message) -> Option<Message> + Send + Sync + 'static) -> bool	typed-event-stream
 pub fn fraktor_actor_kernel::kernel::event::EventStream::unsubscribe(&self, subscriber: Option<ActorRef>, event_class: EventClass) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::unsubscribe_all(&self, subscriber: Option<ActorRef>)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStreamBus::new() -> Self	gap-actor-event
@@ -5933,13 +5933,13 @@ pub fn fraktor_actor_typed_domain::timer::TimerGeneration::allocate(self) -> Opt
 pub fn fraktor_actor_typed_domain::timer::TimerGeneration::initial() -> Self	typed-timer-generation
 pub fn fraktor_actor_typed_domain::timer::TimerInterceptDecision::decide(expected_owner: usize, msg_owner: usize, active_generation: u64, msg_generation: u64, repeat: bool) -> Self	typed-timer-intercept-decision
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::envelope(&self, message: T) -> Option<Message>	typed-event-stream
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::narrow<U: 'static>(&self) -> ActorRef<U> where T: From<U>	typed-event-stream
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::new(inner: Arc<dyn ActorRefImpl<T>>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::tell_erased<M: Send + 'static>(&self, message: M)	serialize-messages-verification
-pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::tell_made_from(&self, message: T, event: Message)	typed-event-stream
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::to_nothing(&self) -> ActorRef<Infallible>	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageError>	typed-try-tell
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::uid(&self) -> i32	gap-typed-runtime
@@ -6264,14 +6264,16 @@ pub fn fraktor_actor_typed_kernel::extension::TypedExtensionsSetup::with_extensi
 pub fn fraktor_actor_typed_kernel::extension::TypedExtensionsSetup::with_library_extension<E: ExtensionId>(self, id: E) -> Self	typed-extensions
 pub fn fraktor_actor_typed_kernel::extension::TypedExtensionsSetup::with_library_extension_result<E: ExtensionId>(mut self, id: Result<E, ExtensionError>) -> Self	typed-extensions
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::envelope(&self, message: T) -> Option<Message>	typed-event-stream
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::envelope_any(&self, message: ErasedMessage) -> Option<Message>	typed-event-stream
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::envelope_boxed(&self, message: ErasedMessage) -> Option<Message> where T: From<Box<dyn Any + Send>>	typed-event-stream
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::spawned_classic_child(&self) -> Option<ClassicActorRef>	stored-value
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_any(&self, message: ErasedMessage)	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_boxed(&self, message: ErasedMessage) where T: From<Box<dyn Any + Send>>	serialize-messages-verification
-pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_made_from(&self, message: T, event: Message)	typed-event-stream
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::uid(&self) -> i32	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::into_parts(self) -> (Box<dyn Any + Send>, Option<Message>)	serialize-messages-verification
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::into_payload(self) -> Box<dyn Any + Send>	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::new<T: Send + 'static>(message: T) -> Self	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::cancel_all_timers(&mut self)	erased-actor-context-replayed

@@ -111,6 +111,7 @@ impl TwoWays {
     let counted = Arc::clone(&by_hand);
     let handed = Subscriber::handed(actor.clone(), system.downgrade(), move |_| {
       counted.fetch_add(1, Ordering::SeqCst);
+      None
     });
     Self { told: Subscriber::told(actor.clone()), actor, handed, by_tell, by_hand, _system: system }
   }

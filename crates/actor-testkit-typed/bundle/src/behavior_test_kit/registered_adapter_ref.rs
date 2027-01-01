@@ -48,7 +48,7 @@ impl ActorRefImpl<Box<dyn Any + Send>> for RegisteredAdapterRef {
   /// Queues a message of any type. Pekko's reference takes `Any`, and the actor looks for the adapter when it
   /// takes the message (`ActorContextImpl.scala:326-328`).
   fn tell_any(&self, message: ErasedMessage) {
-    let (message, _) = message.into_parts();
+    let message = message.into_payload();
     self.tell(message);
   }
 
