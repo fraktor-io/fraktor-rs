@@ -22,7 +22,7 @@ use portable_atomic::{AtomicBool, Ordering};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
-use crate::kernel::executor::ArrivalNotice;
+use crate::kernel::executor::{ArrivalNotice, SharedTables};
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
@@ -145,6 +145,11 @@ impl FunctionBoundary {
   }
 
   /// Runs the handler with `envelope` on this thread, the sender's.
+  ///
+  /// A function without a handler drops what it does not pass on. That fails nobody, as in Pekko, where
+  /// `MinimalActorRef.!` does nothing (`ActorRef.scala:487`). The system of the dead letters logs a panic
+  /// of that drop. A function without dead letters, such as that of [`ActorRef::ignore`] or of a missing
+  /// sender, belongs to no system, so there it stays inside.
   pub(crate) fn tell(&self, envelope: Envelope) {
     let handler =
       if self.open.load(Ordering::Acquire) { self.handler.with(|slot| slot.as_ref().map(Arc::clone)) } else { None };
@@ -155,10 +160,10 @@ impl FunctionBoundary {
       // handing it back would make a stopped subscriber of
       // AllDeadLetters receive its own dead letter forever.
       if message.downcast_ref::<DeadLetter>().is_some() || message.downcast_ref::<SuppressedDeadLetter>().is_some() {
-        return;
+        return self.drop_message(message);
       }
       let Some(dead_letters) = &self.dead_letters else {
-        return;
+        return self.drop_message(message);
       };
       // Pekko's `deadLetterMessageHandler` tells `deadLetters` the `null`
       // sender, and the dead letter then names `deadLetters` as its sender.
@@ -186,6 +191,10 @@ impl FunctionBoundary {
     if let Some(arrivals) = &self.arrivals {
       arrivals.notify();
     }
+  }
+
+  fn drop_message(&self, message: Message) {
+    SharedTables::drop_untaken(message, || self.dead_letters.as_ref().and_then(ActorRef::system_tables));
   }
 
   /// Stops the function from running its handler for what comes later.

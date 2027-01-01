@@ -23,6 +23,7 @@ use fraktor_actor_port::sync::RawLock;
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::WaitDrivers;
+use crate::kernel::execution_host;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, Weak};
@@ -116,7 +117,8 @@ impl BoundaryGate {
 
   /// Hands `message`, told to `nobody`, a reference that names no actor, to
   /// the dead letter rules of the system on the sender's thread, and drops it
-  /// when the system is gone.
+  /// when the system is gone. Nobody is left then to log a panic of that drop,
+  /// and it stays inside.
   ///
   /// The rules publish through the system's trampoline, as for a message to a
   /// stopped actor. With the kernel's own, a `DeadLetter` that meets a
@@ -127,8 +129,9 @@ impl BoundaryGate {
   /// (`ActorRef.scala:650-692`) and does not ask whether the system has
   /// terminated, so this does not read the gate.
   pub(crate) fn send_to_nobody(&self, nobody: &ActorRef, message: Message, sender: ActorRef) {
-    if let Some(tables) = self.system_tables() {
-      tables.route_at_empty(message, sender, nobody.clone());
+    match self.system_tables() {
+      | Some(tables) => tables.route_at_empty(message, sender, nobody.clone()),
+      | None => execution_host::ignore_unwind(|| drop(message)),
     }
   }
 }

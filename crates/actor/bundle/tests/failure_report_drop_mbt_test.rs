@@ -295,11 +295,18 @@ fn an_executor_that_fails_to_shut_down() {
   assert_reports("an_executor_that_fails_to_shut_down", Reporter::TerminatedSystem, &expected);
 }
 
+/// The event stream logs an event whose drop panics, which is no failure that somebody reports (#3986).
+/// Every other reporter keeps the panic of the drop inside without a word.
 #[test]
 fn an_event_of_the_user() {
-  let expected =
-    [(Handler::Quiet, shown(1, 0, Raised::NoPanic)), (Handler::Subscriber, shown(1, 0, Raised::ByHandler))];
-  assert_reports("an_event_of_the_user", Reporter::EventStream, &expected);
+  in_a_child_process("an_event_of_the_user", || {
+    for (handler, raised) in [(Handler::Subscriber, Raised::ByHandler), (Handler::Quiet, Raised::NoPanic)] {
+      for (drop_panics, expected) in [(false, shown(1, 0, raised)), (true, shown(2, 1, raised))] {
+        let shown = report(Reporter::EventStream, handler, drop_panics);
+        assert_eq!(shown, expected, "{handler:?}, the drop panics: {drop_panics}");
+      }
+    }
+  });
 }
 
 /// A report that a walk of the model asks for.

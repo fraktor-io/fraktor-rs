@@ -28,7 +28,7 @@ use core::any::TypeId;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::event::EventClass;
-use crate::kernel::execution_host::with_quiet_drop;
+use crate::kernel::execution_host::{ignore_unwind, with_quiet_drop};
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
@@ -127,29 +127,21 @@ impl EventStreamBus {
   /// `EventStream.publish` sends `subscriber ! event` from outside any actor
   /// (`EventStream.scala:51-54`).
   pub fn publish<E: Any + Send + Sync>(&self, event: E) {
-    Self::publish_through(&self.state, event);
+    with_quiet_drop(Message::new(event), |message| self.deliver::<E>(message));
   }
 
-  /// Publishes `event` through an already-promoted handle to the shared state.
-  ///
-  /// A subscriber that the table itself retains must not hold the table by a
-  /// strong reference, or the two would keep each other alive after the stream
-  /// is gone. The unhandled-message forwarder is such a subscriber: it keeps
-  /// only the weak handle from [`EventStreamBus::downgrade`], upgrades it while
-  /// delivering, and publishes through the promoted state. The class
-  /// resolution and recipient collection are the same as [`EventStreamBus::publish`].
-  fn publish_through<E: Any + Send + Sync>(state: &LockCell<BusState>, event: E) {
-    with_quiet_drop(Message::new(event), |message| {
-      let class = if TypeId::of::<E>() == TypeId::of::<Message>() {
-        EventClass::of_type_id(message.payload_type_id())
-      } else {
-        EventClass::of::<E>()
-      };
-      let recipients = state.with(|state| state.recipients_of(class));
-      for recipient in recipients {
-        recipient.tell(message.clone(), recipient.no_sender());
-      }
-    });
+  /// Hands `message`, which was made from an `E`, to every subscriber of its
+  /// class. The caller keeps it, and decides what a panic of its drop does.
+  pub(super) fn deliver<E: Any>(&self, message: &Message) {
+    let class = if TypeId::of::<E>() == TypeId::of::<Message>() {
+      EventClass::of_type_id(message.payload_type_id())
+    } else {
+      EventClass::of::<E>()
+    };
+    let recipients = self.state.with(|state| state.recipients_of(class));
+    for recipient in recipients {
+      recipient.tell(message.clone(), recipient.no_sender());
+    }
   }
 
   /// Returns a weak handle to the shared state of this table.
@@ -209,12 +201,14 @@ impl EventStreamBusWeak {
   /// Publishes `event` to the subscribers of its class while the table is alive.
   ///
   /// Does nothing once the table has been dropped, so a late delivery neither
-  /// panics nor reaches the subscribers of a stream that is gone.
+  /// panics nor reaches the subscribers of a stream that is gone. The event is
+  /// dropped then, and a panic of that drop stays inside, because no system is
+  /// left to log it.
   pub(crate) fn publish<E: Any + Send + Sync>(&self, event: E) {
-    let Some(bus) = self.upgrade() else {
-      return;
-    };
-    bus.publish(event);
+    match self.upgrade() {
+      | Some(bus) => bus.publish(event),
+      | None => ignore_unwind(|| drop(event)),
+    }
   }
 }
 

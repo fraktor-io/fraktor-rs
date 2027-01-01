@@ -28,7 +28,7 @@ use crate::kernel::actor::logging::Debug;
 use crate::kernel::actor::Terminated;
 use crate::kernel::event::actor_event_bus_mappings::{Mappings, SharedMappings};
 use crate::kernel::event::EventStream;
-use crate::kernel::message::Message;
+use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
 use fraktor_actor_domain::event::NotificationSequence;
@@ -235,10 +235,12 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
   pub fn publish(&mut self, event: &E) {
     self.mappings.refresh(&mut self.seen);
     let classifier = (self.classify)(event);
-    let message = Message::new(event.clone());
-    for recipient in self.seen.subscribers_of(&classifier) {
-      recipient.tell(message.clone(), recipient.no_sender());
-    }
+    let system = || self.system.boundary_gate()?.system_tables();
+    UntakenMessage::new(Message::new(event.clone()), &system).lend(|message| {
+      for recipient in self.seen.subscribers_of(&classifier) {
+        recipient.tell(message.clone(), recipient.no_sender());
+      }
+    });
   }
 
   /// Returns the name the bus reports in its debug events.

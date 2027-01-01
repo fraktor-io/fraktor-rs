@@ -52,6 +52,7 @@ use crate::kernel::{
 };
 
 mod debug;
+mod failed_drop;
 mod rejection;
 mod scheduler;
 

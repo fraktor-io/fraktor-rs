@@ -24,6 +24,9 @@
 // Each handler panics once. The report of a refusal at the sender then works, as it does in Pekko
 // for a handler that fails for the first report only.
 //
+// An event of the user is no failure that somebody reports. So the event stream logs the panic of its
+// drop as one `Error`, which the subscribers of `Error` and the sink hear of (#3986).
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:55-102, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:220-224, actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54, actor/src/main/scala/org/apache/pekko/event/Logging.scala:1238-1249, actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-880, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:747-750, actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1351-1354, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148, actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171, actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-272, actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:188-205
 // spec: actor-tests/src/test/scala/org/apache/pekko/dispatch/DispatchFailureReportingSpec.scala:212-229
@@ -70,6 +73,7 @@ module failure_report_drop_rules {
   type Contract = {
     reporter: Reporter,
     handler: Handler,
+    dropPanics: bool,
     isReported: bool,
     received: int,
     sunk: int,
@@ -144,6 +148,10 @@ module failure_report_drop_rules {
     c.otherDropped == (if (c.isReported and hasOther) 1 else 0)
   }
 
+  // fraktor-added: the event stream logs the panic of the drop behind the subscribers, also when one of
+  // them has panicked. Every other reporter keeps it inside without a word.
+  pure def logsDrop(reporter: Reporter, dropPanics: bool): bool = reporter == EventStream and dropPanics
+
   // fraktor-added: how many events the report brings to the log. A refusal is reported twice, and
   // so is the failure of each of two tasks, unless the panic of a handler ends the reporter before.
   pure def eventsOf(c: Contract): int = {
@@ -155,12 +163,14 @@ module failure_report_drop_rules {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
   pure def subscriberHears(c: Contract): bool =
-    c.isReported implies c.received == (if (hasSubscriber(c.reporter)) eventsOf(c) else 0)
+    c.isReported implies c.received == (if (hasSubscriber(c.reporter)) eventsOf(c) else 0) +
+      (if (logsDrop(c.reporter, c.dropPanics)) 1 else 0)
 
   // fraktor-added: the sink comes behind the event stream, whose panic keeps one event from it.
   pure def sinkHears(c: Contract): bool = {
     val kept = if (c.handler == Subscriber and not(cellCatches(c.reporter, c.handler))) 1 else 0
-    c.isReported implies c.sunk == (if (hasSink(c.reporter)) eventsOf(c) - kept else 0)
+    c.isReported implies c.sunk == (if (hasSink(c.reporter)) eventsOf(c) - kept else 0) +
+      (if (logsDrop(c.reporter, c.dropPanics)) 1 else 0)
   }
 
   // fraktor-added: all six rules together.
@@ -245,6 +255,7 @@ module failure_report_drop_boundary {
   pure def view(s: State): Contract = {
     reporter: s.reporter,
     handler: s.handler,
+    dropPanics: s.dropPanics,
     isReported: s.progress == Reported,
     received: s.received,
     sunk: s.sunk,
@@ -288,15 +299,18 @@ module failure_report_drop_boundary {
     else s
 
   // fraktor-added: the report is over. The failure goes, and so does the task that still waits.
-  // Nobody hears of a panic of their drops. The value that a failed task keeps goes before the log is
+  // Only the event stream logs a panic of their drops. The value that a failed task keeps goes before the log is
   // asked. The dispatcher asks no filter about the end of a run, but the log of the system does.
   pure def reported(s: State): State = {
     val behindTask = if (s.reporter == SchedulerOfLoudTask) { ...s, otherDropped: 1 } else s
     val asksLater = s.reporter == RefusedRun and (s.handler == Filter or s.handler == Refusal)
     val first = logged(behindTask, if (asksLater) Quiet else s.handler)
     val last = loggedAgain(first)
+    val lines = if (logsDrop(s.reporter, s.dropPanics)) 1 else 0
     {
       ...last,
+      received: last.received + lines,
+      sunk: last.sunk + lines,
       progress: Reported,
       dropped: 1,
       otherDropped: if (s.reporter == BusyScheduler) 1 else last.otherDropped,
@@ -549,6 +563,13 @@ module failure_report_drop_boundary {
     .then(failWith({ reporter: UncaughtRun, handler: Filter, dropPanics: true }))
     .then(report)
     .expect(state.raised == NoPanic and state.received == 0 and state.dropped == 1 and invariant)
+
+  // fraktor-added: the log hears of the drop of an event, and the publisher of its subscriber (#3986).
+  run eventStreamLogsDropTest = init
+    .then(failWith({ reporter: EventStream, handler: Subscriber, dropPanics: true }))
+    .then(report)
+    .expect(state.raised == ByHandler and state.received == 2 and state.sunk == 1)
+    .expect(state.dropped == 1 and invariant)
 
   // fraktor-added: the panic of a drop alone changes nothing.
   run quietLogHearsNothingOfDropTest = init

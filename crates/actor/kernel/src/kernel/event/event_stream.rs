@@ -49,7 +49,7 @@ use crate::kernel::{
   },
   execution_host,
   executor::{BoundaryGate, ShardBoundary},
-  message::Message,
+  message::{Message, UntakenMessage},
   sync::{Arc, LockCell, ReentrantCell, SetOnce, SpinLockFactory},
 };
 
@@ -203,8 +203,15 @@ impl EventStream {
   /// Mirrors `EventStream.publish`: each matching subscriber receives the
   /// event. The event keeps its concrete type on the way, so a subscriber can
   /// name `E` and recover it.
+  ///
+  /// The panic of a subscriber reaches the caller, as an exception does in Pekko
+  /// (`EventStream.scala:51-54`). The event is dropped behind the subscribers
+  /// when none of them keeps it. A panic of that drop reaches nobody, because
+  /// Pekko leaves the event to the garbage collector: the system publishes it
+  /// as one [`Error`]. The stream of a system that is gone keeps it inside.
   pub fn publish<E: Any + Send + Sync>(&self, event: E) {
-    self.bus.publish(event);
+    let system = || self.owner.get()?.system.boundary_gate()?.system_tables();
+    UntakenMessage::new(Message::new(event), &system).lend(|message| self.bus.deliver::<E>(message));
   }
 
   /// Returns a function that reads the level the default loggers listen to,
