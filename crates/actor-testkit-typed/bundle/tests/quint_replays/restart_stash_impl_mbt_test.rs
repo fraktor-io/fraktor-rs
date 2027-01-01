@@ -106,9 +106,15 @@ impl ReplayDriver for RestartStashSteps {
       },
       | "handOut" => shown.is_taken = false,
       | "unstash" => shown.show_taken(),
-      | "interpret" | "supervise" | "postStop" | "discard" | "end" | "mutantSignalItself" | "mutantMatchEveryLayer" => {
-        shown.show_next();
-      },
+      | "interpret"
+      | "supervise"
+      | "postStop"
+      | "discard"
+      | "end"
+      | "mutantSignalItself"
+      | "mutantPreRestartFromOutside"
+      | "mutantPostStopFromOutside"
+      | "mutantMatchEveryLayer" => shown.show_next(),
       | "finishHandOut"
       | "failInside"
       | "leaveUnstash"
@@ -204,9 +210,12 @@ fn restart_stash_impl_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn restart_stash_impl_rejects_each_mutant() {
   // The broken action, the step at which it shows, and the fields that differ there.
-  let expected: [(&str, &str, &[&str]); 5] = [
+  let expected: [(&str, &str, &[&str]); 7] = [
     // Only the supervisor of the model signals twice.
     ("SignalItself", "mutantSignalItself", &["signals"]),
+    // Only the interceptor of the model sees the signal (#3994).
+    ("PreRestartFromOutside", "mutantPreRestartFromOutside", &["signals"]),
+    ("PostStopFromOutside", "mutantPostStopFromOutside", &["signals"]),
     // The model restarts the behavior, and the actor stops.
     ("MatchEveryLayer", "mutantMatchEveryLayer", &["signals"]),
     // The model sends `PostStop` to the behavior of the innermost unstash.

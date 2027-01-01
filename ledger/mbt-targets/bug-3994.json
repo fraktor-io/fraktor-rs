@@ -1,0 +1,18 @@
+{
+  "issue": 3994,
+  "behavior": "A behavior that fails at a message from an unstash gets PreRestart or PostStop itself, past every interceptor and supervisor around it, so none of them sees the signal or handles a failure at it (Pekko v2.0.0 typed/internal/StashBufferImpl.scala:204-212, Supervision.scala:317-334, adapter/ActorAdapter.scala:156-166, 329-339)",
+  "spec": "crates/actor-typed/kernel/specs/interface/restart_stash_contract.qnt",
+  "module": "restart_stash_contract",
+  "run": "aFailureAtPreRestartReachesNoSecondSupervisorTest",
+  "replay": "typed-restart-stash",
+  "evidence": {
+    "operation": "An actor with a second supervisor and an interceptor below the first supervisor hands a message from its stash to a behavior that fails at it and panics at its last signal with the type of the second supervisor, on a manual clock and on worker threads",
+    "observation": "The signals with what the interceptor saw of each, the starts, the messages, the stop and the cause that the parent sees agree with 400 random walks of the spec. The broken rule SignalsFromOutside differs at mutantTell, in the signals. restart_stash_impl.qnt has the same defect as two steps inside the turn, mutantPreRestartFromOutside and mutantPostStopFromOutside, which differ in the signals as well",
+    "pending": {
+      "quint": "Locally, quint test passes all 25 runs of the contract and all 13 of restart_stash_impl.qnt, and 5000 random walks of each keep its invariant. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, restart_stash_matches_quint_spec and restart_stash_impl_matches_quint_spec pass, and their walks take every action, tellDeep, tellNested and tellUntidy included. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, restart_stash_rejects_each_mutant and restart_stash_impl_rejects_each_mutant name the action and the field of each broken rule and step. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the typed kernel of main at 031e0f112b, the replay differs after tellDeep and tellNested in the signals and the starts on the manual clock, and eleven of the fourteen tests of unstash_signal_target_test fail. The other three are controls, in which the signal passes the interceptor or nobody gets one. The URL of a CI job is not available for that state."
+    }
+  }
+}

@@ -971,6 +971,11 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
     }
   }
 
+  fn kept_behavior_depth(&self) -> Option<usize> {
+    let around = self.nested_on_failure.iter().map(|(depth, _)| *depth).max();
+    self.on_failure.is_some().then(|| around.unwrap_or(0))
+  }
+
   fn forget_behavior_on_failure(&mut self) {
     ActorContext::forget_behavior_on_failure(self);
   }

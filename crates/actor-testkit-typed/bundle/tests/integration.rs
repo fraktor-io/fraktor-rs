@@ -201,5 +201,6 @@ mod typed_watching_classic_test;
 mod unmatched_panic_description_test;
 mod unstash_failure_test;
 mod unstash_pre_restart_failure_test;
+mod unstash_signal_target_test;
 mod watch_spec;
 mod watch_test;

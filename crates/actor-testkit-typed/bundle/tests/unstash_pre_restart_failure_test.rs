@@ -40,31 +40,31 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestError};
 
-const BACKOFF: Duration = Duration::from_millis(100);
+pub(crate) const BACKOFF: Duration = Duration::from_millis(100);
 const LONG: Duration = Duration::from_secs(3600);
 
 /// A message of another type than that of the behavior.
 #[derive(Clone)]
-struct Text(&'static str);
+pub(crate) struct Text(pub(crate) &'static str);
 
-type Events = mpsc::Sender<String>;
+pub(crate) type Events = mpsc::Sender<String>;
 
-fn tell(events: &Events, event: &str) {
+pub(crate) fn tell(events: &Events, event: &str) {
   // Nobody listens any more as the system of a finished test closes.
   drop(events.send(event.to_owned()));
 }
 
-fn restart() -> SupervisorStrategy {
+pub(crate) fn restart() -> SupervisorStrategy {
   SupervisorStrategy::restart().with_log_level(LogLevel::Warn).into()
 }
 
 /// Lets the behavior restart `limit` times.
-fn limited(limit: u32) -> SupervisorStrategy {
+pub(crate) fn limited(limit: u32) -> SupervisorStrategy {
   SupervisorStrategy::restart().with_limit(limit, LONG).with_log_level(LogLevel::Warn).into()
 }
 
 /// Its log shows the number of the failure, which counts the restarts.
-fn backoff() -> SupervisorStrategy {
+pub(crate) fn backoff() -> SupervisorStrategy {
   let strategy = SupervisorStrategy::restart_with_backoff(BACKOFF, BACKOFF, 0.0).with_reset_backoff_after(LONG);
   strategy.with_log_level(LogLevel::Warn).into()
 }
@@ -84,7 +84,7 @@ fn failing(events: Events) -> Behavior<&'static str> {
 }
 
 /// Stashes each message but `ping`, and hands it to `inner`.
-fn unstashing_into(events: Events, inner: Behavior<&'static str>) -> Behavior<&'static str> {
+pub(crate) fn unstashing_into(events: Events, inner: Behavior<&'static str>) -> Behavior<&'static str> {
   Behaviors::with_stash(1, move |stash| {
     tell(&events, "started");
     let (events, inner) = (events.clone(), inner.clone());
@@ -100,7 +100,7 @@ fn unstashing_into(events: Events, inner: Behavior<&'static str>) -> Behavior<&'
 }
 
 /// An actor, and what it, its supervisors and the logger do in turn.
-struct Running<T: 'static> {
+pub(crate) struct Running<T: 'static> {
   _kit: ActorTestKit,
   time: ManualTime,
   actor: ActorRef<T>,
@@ -108,7 +108,7 @@ struct Running<T: 'static> {
 }
 
 impl<T: Clone + Send + 'static> Running<T> {
-  fn start(name: &str, behavior: impl FnOnce(Events) -> Behavior<T>) -> Self {
+  pub(crate) fn start(name: &str, behavior: impl FnOnce(Events) -> Behavior<T>) -> Self {
     let (sender, events) = mpsc::channel();
     let kit = ActorTestKit::with_setup(name, ManualTime::config());
     let time = ManualTime::from_system(kit.system());
@@ -133,7 +133,7 @@ impl<T: Clone + Send + 'static> Running<T> {
   /// What happens while the clock moves by `amount`, in the order of the text.
   ///
   /// The order of the signal and the logs belongs to #3961.
-  fn after(&self, amount: Duration) -> Vec<String> {
+  pub(crate) fn after(&self, amount: Duration) -> Vec<String> {
     self.time.time_passes(amount);
     self.time.time_passes(Duration::ZERO);
     let mut events: Vec<_> = self.events.try_iter().collect();
@@ -141,7 +141,7 @@ impl<T: Clone + Send + 'static> Running<T> {
     events
   }
 
-  fn after_message(&self, message: T) -> Vec<String> {
+  pub(crate) fn after_message(&self, message: T) -> Vec<String> {
     self.actor.tell(message);
     self.after(Duration::ZERO)
   }

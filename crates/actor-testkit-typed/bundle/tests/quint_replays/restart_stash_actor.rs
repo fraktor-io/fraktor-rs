@@ -18,6 +18,8 @@
 //! run, and the events that a user sees of it, in their order.
 
 use std::{
+  error::Error,
+  fmt, mem,
   panic::panic_any,
   result,
   sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -34,7 +36,10 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, Signal as ActorSignal, SupervisorStrategy},
+  behavior::{
+    Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal as ActorSignal, SignalTarget,
+    SupervisorStrategy,
+  },
   context::ActorContext,
   eventstream::DeadLetter as TypedDeadLetter,
   stash::StashBuffer,
@@ -78,11 +83,25 @@ pub(crate) enum Signal {
   PostStop,
 }
 
-/// A signal, and the behavior that got it.
+impl Signal {
+  /// The last signal that `signal` is, if it is one.
+  fn of(signal: &ActorSignal) -> Option<Self> {
+    match signal {
+      | ActorSignal::PreRestart => Some(Self::PreRestart),
+      | ActorSignal::PostStop => Some(Self::PostStop),
+      | _ => None,
+    }
+  }
+}
+
+/// A signal, the behavior that got it, and whether the interceptor around the
+/// behavior of the actor saw it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Sent {
   pub(crate) signal: Signal,
   pub(crate) to: i64,
+  pub(crate) is_intercepted: bool,
 }
 
 /// The cause that the parent sees.
@@ -130,12 +149,50 @@ impl Input {
   }
 }
 
-/// Whether a behavior panics at `PreRestart`, with the type that its supervisor
-/// handles.
+/// What a behavior panics with at its last signal, if it does.
 #[derive(Clone, Copy, PartialEq)]
 enum Cleanup {
   Works,
-  Panics,
+  /// The type that the supervisor with the backoff handles.
+  PanicsAsAMessage,
+  /// The type that the second supervisor handles.
+  PanicsOtherwise,
+}
+
+/// What only the second supervisor handles. No message fails with it.
+#[derive(Debug)]
+struct CleanupError;
+
+impl fmt::Display for CleanupError {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("no cleanup")
+  }
+}
+
+impl Error for CleanupError {}
+
+/// Notes each last signal that passes it on its way to the behavior of the actor.
+struct Interceptor(SharedRecord);
+
+impl BehaviorInterceptor<Input, Input> for Interceptor {
+  fn around_receive(
+    &self,
+    ctx: &mut dyn ActorContext<Input>,
+    message: Input,
+    target: &ReceiveTarget<'_, Input>,
+  ) -> result::Result<PartialReceive<Input>, ActorError> {
+    target.apply(ctx, message)
+  }
+
+  fn around_signal(
+    &self,
+    ctx: &mut dyn ActorContext<Input>,
+    signal: &ActorSignal,
+    target: &SignalTarget<'_, Input>,
+  ) -> result::Result<Behavior<Input>, ActorError> {
+    self.0.lock().is_intercepted |= Signal::of(signal).is_some();
+    target.apply(ctx, signal)
+  }
 }
 
 #[derive(Default)]
@@ -146,6 +203,8 @@ struct Record {
   declined: Vec<i64>,
   /// Whether the next start answers `stopped`.
   starts_as_stopped: bool,
+  /// Whether the interceptor has seen the signal that a behavior gets next.
+  is_intercepted: bool,
 }
 
 impl Record {
@@ -185,6 +244,13 @@ impl SharedRecord {
     self.lock().events.push(event);
   }
 
+  /// Notes that the behavior `to` gets `signal`.
+  fn note_signal(&self, signal: Signal, to: i64) {
+    let mut record = self.lock();
+    let is_intercepted = mem::take(&mut record.is_intercepted);
+    record.events.push(Event::Signalled(Sent { signal, to, is_intercepted }));
+  }
+
   /// Sets how the next start answers, and returns how often the actor has started.
   pub(crate) fn begins_next_as(&self, begin: Begin) -> usize {
     let mut record = self.lock();
@@ -201,8 +267,16 @@ impl SharedRecord {
     record.starts() > starts
   }
 
-  /// The supervised actor.
+  /// The supervised actor. The supervisor that waits for the backoff is the outermost one.
   fn supervised(&self) -> Behavior<Input> {
+    let interceptor = self.clone();
+    Behaviors::intercept(move || Interceptor(interceptor.clone()), self.started())
+      .on_failure::<CleanupError>(SupervisorStrategy::restart())
+      .on_failure::<TestError>(self.strategy.clone())
+  }
+
+  /// The behavior of the actor, which notes that it starts.
+  fn started(&self) -> Behavior<Input> {
     let shared = self.clone();
     Behaviors::with_stash(1, move |stash| {
       let starts_as_stopped = {
@@ -217,7 +291,6 @@ impl SharedRecord {
         shared.behavior(1, stash, Cleanup::Works)
       }
     })
-    .on_failure::<TestError>(self.strategy.clone())
   }
 
   /// The behavior `number` of one start; 0 is the one that takes the messages
@@ -227,19 +300,18 @@ impl SharedRecord {
     Behaviors::try_receive_with_signal(
       move |ctx: &mut dyn ActorContext<Input>, input: Input| record.handle(ctx, number, &stash, input),
       move |_ctx, signal: &ActorSignal| {
-        let seen = match signal {
-          | ActorSignal::PreRestart => Signal::PreRestart,
-          | ActorSignal::PostStop => Signal::PostStop,
-          | _ => return Ok(Behaviors::unhandled()),
+        let Some(seen) = Signal::of(signal) else {
+          return Ok(Behaviors::unhandled());
         };
-        signalled.note(Event::Signalled(Sent { signal: seen, to: number }));
+        signalled.note_signal(seen, number);
         if let (Signal::PreRestart, Some(pool)) = (seen, &signalled.holds) {
           pool.hold_run();
         }
-        if seen == Signal::PreRestart && cleanup == Cleanup::Panics {
-          panic_any(TestError::new("no cleanup"));
+        match cleanup {
+          | Cleanup::Works => Ok(Behaviors::same()),
+          | Cleanup::PanicsAsAMessage => panic_any(TestError::new("no cleanup")),
+          | Cleanup::PanicsOtherwise => panic_any(CleanupError),
         }
-        Ok(Behaviors::same())
       },
     )
   }
@@ -265,7 +337,7 @@ impl SharedRecord {
       | Kind::Fail => Err(ActorError::from(TestError::new("fail"))),
       | Kind::Nested | Kind::Untidy | Kind::Deep => {
         let kind = if input.kind == Kind::Deep { Kind::Nested } else { Kind::Fail };
-        let cleanup = if input.kind == Kind::Untidy { Cleanup::Panics } else { Cleanup::Works };
+        let cleanup = if input.kind == Kind::Untidy { Cleanup::PanicsAsAMessage } else { Cleanup::PanicsOtherwise };
         stash.stash(Input { id: input.id, kind });
         Ok(stash.unstash_all(ctx, self.behavior(if number > 0 { 0 } else { number - 1 }, stash.clone(), cleanup)))
       },

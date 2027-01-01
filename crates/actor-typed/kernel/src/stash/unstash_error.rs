@@ -30,8 +30,8 @@ use crate::{behavior::Behavior, context::ActorContext, internal::supervision::Fa
 /// Mirrors `UnstashException` (`StashBufferImpl.scala:270-295`). Each unstash
 /// adds one layer. A supervisor, its log, and the actor adapter each look
 /// below one layer only, so a failure two unstashes deep shows them the inner
-/// layer. The behavior itself stays with the actor context, which signals
-/// `PreRestart` or `PostStop` to it.
+/// layer. The behavior itself stays with the actor context. It gets
+/// `PreRestart` or `PostStop` past everything around the unstash.
 ///
 /// Pekko's class is `private[pekko]`, and a user reaches the failure below with
 /// `Throwable.getCause`, as here with [`ActorError::cause`].
@@ -63,6 +63,11 @@ impl UnstashError {
   /// Mirrors `UnstashException.unwrap`.
   pub(crate) fn unwrap(error: &ActorError) -> &ActorError {
     error.downcast_ref::<Self>().map_or(error, |layer| &layer.cause)
+  }
+
+  /// Returns whether `error` left an unstash, as an `UnstashException` does.
+  pub(crate) fn is_around(error: &ActorError) -> bool {
+    error.is::<Self>()
   }
 
   /// Runs `body`, in which the behavior of an actor handles one input, and

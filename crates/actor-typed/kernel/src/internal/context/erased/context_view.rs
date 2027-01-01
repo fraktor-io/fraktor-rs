@@ -634,6 +634,10 @@ impl<U: Send + 'static> ErasedActorContext for ErasedContextView<'_, U> {
     self.erased.keep_nested_behavior_on_failure_erased(nested_layers, rewrapped)
   }
 
+  fn kept_behavior_depth(&self) -> Option<usize> {
+    self.erased.kept_behavior_depth()
+  }
+
   fn forget_behavior_on_failure(&mut self) {
     self.erased.forget_behavior_on_failure();
   }
