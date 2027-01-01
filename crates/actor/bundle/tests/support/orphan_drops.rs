@@ -14,21 +14,25 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Values that nobody takes, whose `Drop` may panic on the thread of the sender (#3986).
+//! Values that nobody takes, whose `Drop` may panic on the thread of the sender (#3986, #3953).
 
+use std::any::Any;
 use std::fmt;
 use std::mem::ManuallyDrop;
 use std::panic::{catch_unwind, panic_any, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_adaptor_std::SenderThreadTrampoline;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
-use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LoggerSpec, LoggersSetup};
+use fraktor_actor_kernel::kernel::actor::dead_letter::{
+  DeadLetter, DeadLetterLogLimit, DeadLetterSettings, DeadLetterSuppression, SuppressedDeadLetter,
+};
+use fraktor_actor_kernel::kernel::actor::logging::{Error, EventSink, LogEvent, LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Identify, Props};
@@ -50,6 +54,9 @@ pub(crate) const LOGGED: &str = "swallowing the panic of a value that was droppe
 
 /// A time that no test waits for.
 const NEVER: Duration = Duration::from_secs(3600);
+
+/// How many values a subscriber raises. Two that panic in one go end the process.
+pub(crate) const LETTERS: usize = 2;
 
 /// The way that the value goes, at whose end the kernel drops it on the thread of the sender.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
@@ -97,6 +104,22 @@ pub(crate) enum Route {
   SelectedRoutees,
   /// `Routee::NoRoutee`, without a router.
   NoRoutee,
+  /// An actor that has stopped. The ways from here on end in the dead letters of a running system.
+  StoppedActor,
+  /// The dead letters.
+  DeadLettersMessage,
+  /// The dead letters, inside a `DeadLetter`.
+  WrappedDeadLetter,
+  /// A function that has stopped.
+  StoppedFunctionMessage,
+  /// A reference to a path without an actor.
+  MissingPath,
+  /// A selection without an actor.
+  MissingSelection,
+  /// The dead letters, for a type that is registered for suppression.
+  SuppressedMessage,
+  /// `WrappedDeadLetter` in a system with the trampoline of the standard library.
+  SenderThreadLetter,
 }
 
 /// What the listener does, which hears of the value or of its failed drop.
@@ -113,6 +136,20 @@ pub(crate) enum Listener {
   LogPanics,
   /// Nobody hears of the value. The reader of the log publishes one more value like it at each error.
   LogPublishes,
+  /// A subscriber tells a stopped actor [`LETTERS`] more values when it hears of the first one.
+  RaisesLetters,
+  /// The same, and it panics behind that.
+  RaisesAndPanics,
+}
+
+impl Listener {
+  fn panics_at_value(self) -> bool {
+    matches!(self, Self::Panics | Self::RaisesAndPanics)
+  }
+
+  fn raises_letters(self) -> bool {
+    matches!(self, Self::RaisesLetters | Self::RaisesAndPanics)
+  }
 }
 
 /// Which panic has reached the sender.
@@ -151,17 +188,20 @@ pub(crate) struct Shown {
   pub(crate) dropped: usize,
   /// How many values of the reader of the log are gone.
   pub(crate) answers: usize,
+  /// How many values that the subscriber has raised are gone.
+  pub(crate) letters: usize,
   /// Which panic has reached the sender.
   pub(crate) raised: Raised,
 }
 
 impl Shown {
-  pub(crate) const NOTHING: Self = Self { heard: 0, errors: 0, dropped: 0, answers: 0, raised: Raised::NoPanic };
+  pub(crate) const NOTHING: Self =
+    Self { heard: 0, errors: 0, dropped: 0, answers: 0, letters: 0, raised: Raised::NoPanic };
 
   /// Reads the line that a child process has written.
   pub(crate) fn parse(line: &str) -> Self {
     let words: Vec<_> = line.split_whitespace().collect();
-    let [heard, errors, dropped, answers, raised] = words[..] else {
+    let [heard, errors, dropped, answers, letters, raised] = words[..] else {
       panic!("not a result: {line}");
     };
     let count = |word: &str| word.parse().expect("a count");
@@ -171,6 +211,7 @@ impl Shown {
       errors: count(errors),
       dropped: count(dropped),
       answers: count(answers),
+      letters: count(letters),
       raised: panics.into_iter().find(|of| format!("{of:?}") == raised).expect("a panic, or none"),
     }
   }
@@ -179,8 +220,8 @@ impl Shown {
 /// The line in which a child process tells its parent what [`Shown::parse`] reads.
 impl fmt::Display for Shown {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    let Self { heard, errors, dropped, answers, raised } = self;
-    write!(f, "{heard} {errors} {dropped} {answers} {raised:?}")
+    let Self { heard, errors, dropped, answers, letters, raised } = self;
+    write!(f, "{heard} {errors} {dropped} {answers} {letters} {raised:?}")
   }
 }
 
@@ -199,6 +240,9 @@ impl Drop for Value {
     }
   }
 }
+
+/// It takes effect in a system that has registered the type.
+impl DeadLetterSuppression for Value {}
 
 /// A logic that gives each message to all routees of a router, or to none of them.
 struct Group {
@@ -223,6 +267,17 @@ impl Actor for Idle {
   }
 }
 
+/// A sink that only takes what the system hands to it.
+struct Sink;
+
+impl EventSink for Sink {
+  fn publish(&self, _event: &dyn LogEvent) {}
+
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
+    self
+  }
+}
+
 /// What the listeners and the drops of the values have counted.
 #[derive(Default)]
 struct Counts {
@@ -230,13 +285,24 @@ struct Counts {
   errors: AtomicUsize,
   dropped: Arc<AtomicUsize>,
   answers: Arc<AtomicUsize>,
+  letters: Arc<AtomicUsize>,
 }
 
 /// Sends one value along `route`, whose drop panics when `drop_panics` says so, and returns what it has shown.
 /// Everything runs on this thread: the listeners are functions.
 pub(crate) fn send(route: Route, listener: Listener, drop_panics: bool) -> Shown {
+  send_in(route, listener, drop_panics, |_| {})
+}
+
+/// The same in a system with an event sink, which is handed each dead letter behind the subscribers.
+pub(crate) fn send_beside_a_sink(route: Route, listener: Listener, drop_panics: bool) -> Shown {
+  send_in(route, listener, drop_panics, |system| system.set_event_sink(Arc::new(Sink)))
+}
+
+fn send_in(route: Route, listener: Listener, drop_panics: bool, prepare: fn(&ActorSystem)) -> Shown {
   let counts = Arc::new(Counts::default());
   let system = start(&counts, listener, drop_panics);
+  prepare(&system);
   let value = Value { panics: drop_panics, dropped: Arc::clone(&counts.dropped) };
   let outcome = send_along(route, listener, system, &counts, value);
   Shown {
@@ -244,14 +310,17 @@ pub(crate) fn send(route: Route, listener: Listener, drop_panics: bool) -> Shown
     errors: counts.errors.load(Ordering::SeqCst),
     dropped: counts.dropped.load(Ordering::SeqCst),
     answers: counts.answers.load(Ordering::SeqCst),
+    letters: counts.letters.load(Ordering::SeqCst),
     raised: Raised::of(outcome),
   }
 }
 
 /// Creates a system whose loggers are no actors, so that the thread of the caller runs and drops everything.
+/// The listener for dead letters is one too. It would keep the value, and is off.
 fn new_system() -> ActorSystem {
   let setup = ActorSystemSetup::empty()
-    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
+    .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None));
   ActorSystem::with_setup("OrphanDrops", Arc::new(ChannelBoundary::new()), setup)
 }
 
@@ -291,7 +360,8 @@ fn start(counts: &Arc<Counts>, listener: Listener, drop_panics: bool) -> ActorSy
         let stream = weak.event_stream().expect("the system runs");
         stream.publish(Value { panics: drop_panics, dropped: Arc::clone(&counts.answers) });
       },
-      | Listener::Nobody | Listener::Hears | Listener::Panics => {},
+      | Listener::Nobody | Listener::Hears | Listener::Panics | Listener::RaisesLetters | Listener::RaisesAndPanics => {
+      },
     }
   });
   assert!(system.event_stream().subscribe(Some(reader), EventClass::of::<Error>()), "it is a new subscription");
@@ -310,6 +380,45 @@ fn subscriber(system: &mut ActorSystem, listener: Listener, counts: &Arc<Counts>
       }
     })
   })
+}
+
+/// Subscribes the function that hears of each dead letter, where `listener` is one.
+fn hear_letters(system: &mut ActorSystem, listener: Listener, counts: &Arc<Counts>, panics: bool) {
+  if !listener.panics_at_value() && !listener.raises_letters() && listener != Listener::Hears {
+    return;
+  }
+  let stopped = stopped_actor(system);
+  let (counts, raises) = (Arc::clone(counts), AtomicBool::new(listener.raises_letters()));
+  let subscriber = system.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
+    let letter = message.downcast_ref::<DeadLetter>().map(DeadLetter::message);
+    let value = letter.or_else(|| message.downcast_ref::<SuppressedDeadLetter>().map(SuppressedDeadLetter::message));
+    // The end of a system leaves letters of its own.
+    if !value.is_some_and(Message::is::<Value>) {
+      return;
+    }
+    counts.heard.fetch_add(1, Ordering::SeqCst);
+    if raises.swap(false, Ordering::SeqCst) {
+      for _ in 0..LETTERS {
+        stopped.tell(Value { panics, dropped: Arc::clone(&counts.letters) }, stopped.no_sender());
+      }
+    }
+    if listener.panics_at_value() {
+      panic_any(LISTENER_PANIC);
+    }
+  });
+  for letters in [EventClass::of::<DeadLetter>(), EventClass::of::<SuppressedDeadLetter>()] {
+    assert!(system.event_stream().subscribe(Some(subscriber.clone()), letters), "it is a new subscription");
+  }
+}
+
+/// Returns an actor that has stopped.
+fn stopped_actor(system: &mut ActorSystem) -> ActorRef {
+  let actor = system.try_actor_of(Props::new(|| Idle), None).expect("a name of its own");
+  system.run_until_idle();
+  system.stop(&actor);
+  system.run_until_idle();
+  assert!(actor.is_terminated(), "the actor has stopped");
+  actor
 }
 
 /// Drops `system`, and waits until no thread of it holds the rest of it.
@@ -433,5 +542,50 @@ fn send_along(
       let selection = system.actor_selection_from_string("/user/missing");
       catch_unwind(AssertUnwindSafe(|| selection.tell(Identify::new(value), ActorRef::ignore().no_sender())))
     },
+    | Route::StoppedActor
+    | Route::DeadLettersMessage
+    | Route::WrappedDeadLetter
+    | Route::StoppedFunctionMessage
+    | Route::MissingPath
+    | Route::MissingSelection
+    | Route::SuppressedMessage
+    | Route::SenderThreadLetter => {
+      hear_letters(&mut system, listener, counts, value.panics);
+      send_to_dead_letters(route, &mut system, value)
+    },
   }
+}
+
+/// Brings `value` to the dead letters of `system`, and returns the panic that has come back.
+fn send_to_dead_letters(route: Route, system: &mut ActorSystem, value: Value) -> thread::Result<()> {
+  let missing = "/user/missing";
+  let dead_letters = system.dead_letters();
+  let target = match route {
+    | Route::StoppedActor => stopped_actor(system),
+    | Route::StoppedFunctionMessage => {
+      let function = system.function_ref("stopped", |_: Option<&ActorRef>, _: Message| panic!("it has stopped"));
+      system.stop(&function);
+      function
+    },
+    | Route::MissingPath => system.resolve_actor_ref_str(&format!("fraktor://OrphanDrops{missing}")),
+    | Route::MissingSelection => {
+      let selection = system.actor_selection_from_string(missing);
+      return catch_unwind(AssertUnwindSafe(|| selection.tell(value, dead_letters.no_sender())));
+    },
+    | Route::SuppressedMessage => {
+      system.register_dead_letter_suppression::<Value>();
+      dead_letters
+    },
+    | _ => dead_letters,
+  };
+  if route == Route::SenderThreadLetter {
+    system.set_dead_letter_trampoline(Arc::new(SenderThreadTrampoline::new()));
+  }
+  let message = match route {
+    | Route::WrappedDeadLetter | Route::SenderThreadLetter => {
+      Message::new(DeadLetter::new(value, target.clone(), target.clone()))
+    },
+    | _ => Message::new(value),
+  };
+  catch_unwind(AssertUnwindSafe(|| target.tell(message, target.no_sender())))
 }
