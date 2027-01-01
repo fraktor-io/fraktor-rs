@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  iter,
+};
 
 use quote::ToTokens;
 use syn::{
@@ -341,7 +344,7 @@ const BY_VALUE_CONTAINERS: [&str; 16] = [
 /// A `Runnable` held by value brings [`OWNED_RUNNABLE`]; one behind a reference
 /// does not, since dropping the reference runs nothing. A key that the user may
 /// extend brings [`USER_KEY`], and a map or a set that looks one up
-/// [`KEYED_BY_USER`].
+/// [`KEYED_BY_USER`], which only a wrapper of that one map hands on.
 fn carried_traits(
   ty: &Type,
   scope: &ResolveScope,
@@ -405,22 +408,37 @@ fn carried_traits(
         })
         .collect();
       let keyed = held.first().is_some_and(|key| user_key::keyed_by_user(&container, key));
-      held.into_iter().flatten().chain(keyed.then(|| KEYED_BY_USER.to_string())).collect()
+      let forwards = user_key::forwards_to_its_map(&container);
+      let inner = held.into_iter().flatten().filter(|name| forwards || name != KEYED_BY_USER);
+      inner.chain(keyed.then(|| KEYED_BY_USER.to_string())).collect()
     },
     | Type::Reference(reference) => {
       let mut carried = carried_traits(&reference.elem, scope, by_param, facts, depth);
       carried.remove(OWNED_RUNNABLE);
       carried
     },
-    | Type::Slice(slice) => carried_traits(&slice.elem, scope, by_param, facts, depth),
-    | Type::Array(array) => carried_traits(&array.elem, scope, by_param, facts, depth),
+    | Type::Slice(slice) => carried_in_a_list(iter::once(slice.elem.as_ref()), scope, by_param, facts, depth),
+    | Type::Array(array) => carried_in_a_list(iter::once(array.elem.as_ref()), scope, by_param, facts, depth),
     | Type::Paren(paren) => carried_traits(&paren.elem, scope, by_param, facts, depth),
     | Type::Group(group) => carried_traits(&group.elem, scope, by_param, facts, depth),
-    | Type::Tuple(tuple) => {
-      tuple.elems.iter().flat_map(|elem| carried_traits(elem, scope, by_param, facts, depth)).collect()
-    },
+    | Type::Tuple(tuple) => carried_in_a_list(tuple.elems.iter(), scope, by_param, facts, depth),
     | _ => BTreeSet::new(),
   }
+}
+
+/// What the elements of a slice, an array or a tuple carry. A map among them is
+/// not the list itself, so [`KEYED_BY_USER`] stays behind.
+fn carried_in_a_list<'t>(
+  elems: impl Iterator<Item = &'t Type>,
+  scope: &ResolveScope,
+  by_param: &BTreeMap<String, BTreeSet<String>>,
+  facts: &FileFacts,
+  depth: usize,
+) -> BTreeSet<String> {
+  let mut carried: BTreeSet<String> =
+    elems.flat_map(|elem| carried_traits(elem, scope, by_param, facts, depth)).collect();
+  carried.remove(KEYED_BY_USER);
+  carried
 }
 
 /// How deep aliases of aliases are followed. Rust rejects a cycle of aliases;

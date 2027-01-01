@@ -83,10 +83,6 @@ struct Binding {
   /// For a guard, the fields read on the way to the lock it took
   /// (`event_sink` in `let slot = self.event_sink.lock();`).
   fields: Vec<FieldUse>,
-  /// For a guard or a place under a lock, the field whose contents the name
-  /// stands for (`modes` in `let modes = &mut state.modes;`). `None` when it
-  /// stands for something read out of them (`modes.get_mut(key)`).
-  contents: Option<FieldUse>,
   /// Function parameter whose owned closure value this binding carries
   /// (`let boxed = Box::new(callback);` maps `boxed` to `callback`).
   origin_param: Option<String>,
@@ -145,8 +141,7 @@ impl<'c, 's> Scan<'c, 's> {
       if name.is_none() {
         self.shadow(&local.pat);
       }
-      let contents = self.contents_of(&init.expr);
-      self.bindings.push(Binding { name, kind: BindingKind::SectionPlace, fields, contents, origin_param: None });
+      self.bindings.push(Binding { name, kind: BindingKind::SectionPlace, fields, origin_param: None });
       return;
     } else {
       BindingKind::Value
@@ -166,8 +161,7 @@ impl<'c, 's> Scan<'c, 's> {
       Vec::new()
     };
     if name.is_some() || kind != BindingKind::Value {
-      let contents = if kind == BindingKind::Value { None } else { self.contents_of(&init.expr) };
-      self.bindings.push(Binding { name, kind, fields, contents, origin_param });
+      self.bindings.push(Binding { name, kind, fields, origin_param });
     }
   }
 
@@ -229,7 +223,6 @@ impl<'c, 's> Scan<'c, 's> {
         name: Some(name),
         kind: BindingKind::Value,
         fields: Vec::new(),
-        contents: None,
         origin_param: None,
       });
     }
@@ -283,8 +276,7 @@ impl<'c, 's> Scan<'c, 's> {
   /// to a binding of that block: a value that takes a lock makes it hold a
   /// guard again, and a value that plainly holds none (see [`holds_no_guard`])
   /// drops the guard it held. Any other value leaves it held. Like `release`,
-  /// it leaves the guards of enclosing blocks as they are. The name stands for
-  /// the contents of the field that the new value reads, if any. A binding of a
+  /// it leaves the guards of enclosing blocks as they are. A binding of a
   /// closure literal, in any block, stops being one once anything but a
   /// closure literal is assigned to it.
   fn relock(&mut self, outer: usize, expr: &Expr) {
@@ -300,7 +292,6 @@ impl<'c, 's> Scan<'c, 's> {
     // A borrow into a temporary guard lives only to the end of an assignment;
     // only a `let` extends it.
     let holds_guard = !matches!(assign.right.as_ref(), Expr::Reference(_)) && self.yields_guard(&assign.right);
-    let contents = self.contents_of(&assign.right);
     let new_origin = section_drop::expr_carries_param(&assign.right, &|ident| self.resolve_origin(ident));
     let Some(index) = self.bindings.iter().rposition(|binding| binding.name.as_deref() == Some(name.as_str())) else {
       return;
@@ -323,7 +314,6 @@ impl<'c, 's> Scan<'c, 's> {
     } else if binding.kind == BindingKind::Guard && holds_no_guard(&assign.right) {
       binding.kind = BindingKind::Value;
     }
-    binding.contents = contents.filter(|_| binding.kind != BindingKind::Value);
   }
 
   /// The field whose old value an assignment to `place` drops under the
@@ -342,17 +332,16 @@ impl<'c, 's> Scan<'c, 's> {
       .map(|field| format!("代入で置き換えた `{field}` の古い値の `Drop`（取り出してガードの外で落とす）"))
   }
 
-  /// The field whose contents `expr` is, read right there or through a local
-  /// name that stands for them.
-  fn contents_of(&self, expr: &Expr) -> Option<FieldUse> {
-    user_key::contents_field(expr, |name| {
-      self.bindings.iter().rev().find(|binding| binding.name.as_deref() == Some(name))?.contents.clone()
-    })
-  }
-
   /// Whether a binding in scope hides a parameter named `name`.
   fn shadows(&self, name: &str) -> bool {
     self.bindings.iter().any(|binding| binding.name.as_deref() == Some(name))
+  }
+
+  /// Whether a `with` section with no guard of its own must not take `name` for
+  /// the parameter of that name: a binding in scope hides it. Under a guard the
+  /// name alone decides (`|(key, ..)| *key == send_key`).
+  fn hides_in_section(&self, name: &str, guarded: bool) -> bool {
+    !guarded && self.shadows(name)
   }
 
   /// Reports, inside a `with` section with no guard of its own, a parameter
@@ -405,8 +394,10 @@ impl<'c, 's> Scan<'c, 's> {
       | Expr::Binary(binary) => {
         let left = self.expr(&binary.left, locked);
         let right = self.expr(&binary.right, locked || left);
-        if locked || left || right || self.sections > 0 {
-          self.report_with(binary.op.span(), user_call::binary(binary, self.cx));
+        let guarded = locked || left || right;
+        if guarded || self.sections > 0 {
+          let what = user_call::binary(binary, self.cx, &|name| self.hides_in_section(name, guarded));
+          self.report_with(binary.op.span(), what);
         }
         left || right
       },
@@ -530,13 +521,15 @@ impl<'c, 's> Scan<'c, 's> {
     if let Some(task) = user_call::run_receiver(call).filter(|task| self.is_runnable(task)) {
       self.report_runnable(task, call.method.span(), RUNNABLE_RUN, locked || made);
     }
-    if locked || made || self.sections > 0 {
-      let what = user_call::method(call, self.cx)
+    let guarded = locked || made;
+    if guarded || self.sections > 0 {
+      let hidden = |name: &str| self.hides_in_section(name, guarded);
+      let what = user_call::method(call, self.cx, &hidden)
         .or_else(|| publication::method(call))
-        .or_else(|| user_key::lookup(call, self.contents_of(&call.receiver).as_ref(), self.cx));
+        .or_else(|| user_key::lookup(call, self.cx, &hidden));
       self.report_with(call.method.span(), what);
     }
-    if locked || made {
+    if guarded {
       if !STORING_METHODS.contains(&call.method.to_string().as_str()) {
         self.report_closure_arguments(call.args.iter());
       }
@@ -567,7 +560,6 @@ impl<'c, 's> Scan<'c, 's> {
           name: Some(place),
           kind: BindingKind::SectionPlace,
           fields: fields.clone(),
-          contents: self.contents_of(&call.receiver),
           origin_param: None,
         });
       }
