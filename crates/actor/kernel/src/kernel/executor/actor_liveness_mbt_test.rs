@@ -860,6 +860,16 @@ fn ends_too_early(ended: &LivenessState, lives: &LivenessState) -> bool {
     && (!lives.seen.actor.said_ended && lives.actor.live)
 }
 
+/// Whether `rust` called an actor live again after it had called it ended, in a run that is over.
+///
+/// A restarted actor drops what it was restarted for in a frame of its own, behind `post_restart`
+/// (#3907). Once a forced end has cut that run off, a question that knows only frames hears the end
+/// ahead of this frame and a live actor in it, both on the way to one place.
+fn takes_back_the_end_of_a_run_that_is_over(model: &LivenessState, rust: &LivenessState) -> bool {
+  [model, rust].iter().all(|state| state.actor.at == OVER && state.seen.actor.said_ended && !state.actor.live)
+    && (!model.seen.actor.end_taken_back && rust.seen.actor.end_taken_back)
+}
+
 /// Whether `lives` calls an actor live in a run whose start was given up, which
 /// `ended` calls ended.
 fn lives_on_after_its_end_was_told(lives: &LivenessState, ended: &LivenessState) -> bool {
@@ -937,7 +947,8 @@ fn actor_liveness_mbt_rejects_each_broken_question() {
   let calls_an_ended_actor_live: Differs = |model, rust| !model.actor.live && rust.actor.live;
   let calls_a_running_guardian_ended: Differs =
     |model, rust| model.guardian_live && !rust.guardian_live && !rust.guardian_closed;
-  let forgets_the_run_that_was_cut_off: Differs = |model, rust| ends_too_early(rust, model);
+  let forgets_the_run_that_was_cut_off: Differs =
+    |model, rust| ends_too_early(rust, model) || takes_back_the_end_of_a_run_that_is_over(model, rust);
   let lives_on_in_a_frame: Differs = |model, rust| {
     [MESSAGE, HOOK, PRE_RESTART, POST_RESTART].contains(&rust.actor.at.as_str())
       && lives_on_after_its_end_was_told(rust, model)
