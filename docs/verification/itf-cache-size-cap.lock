@@ -66,7 +66,6 @@ itf-cache/traces/dispatcher_direct_run_impl/replayInit__replayStep.itf.json 8414
 itf-cache/traces/dispatcher_direct_run_refusal_impl/replayInit__replayStep.itf.json 3506990
 itf-cache/traces/dispatcher_direct_run_turn_impl/replayInit__replayStep.itf.json 3506840
 itf-cache/traces/dns_request_ids_contract/init.itf.json 1388238
-itf-cache/traces/dns_resolution_contract/init.itf.json 2300191
 itf-cache/traces/double_linked_list_impl/double_linked_list_append_first.itf.json 2455586
 itf-cache/traces/double_linked_list_test_impl/fixed.itf.json 2456246
 itf-cache/traces/edge_frame_stream/initKeepsHeaderOfTakenFrame.itf.json 1101259
