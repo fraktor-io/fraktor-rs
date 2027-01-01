@@ -11,8 +11,8 @@
       "max_samples": 24,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "f7fe76b3510a0b6bbb67c222c15052b69ee514a98b2324c590ea11e78ec219d4",
-      "itf_json_hash": "d8f0570ac3edeeb2ad88c9165d7a33e6702f26c6ba54a52fdfba922a0d53935a"
+      "qnt_closure_hash": "3bf0129201bbd1277a9a56fdf04856e3c048761ee027d941fbd7c029fdeb9d69",
+      "itf_json_hash": "ed1afde7ce6fe7a3f9b3e30c3e076cb8217d29843ce3a3ae5d5f96e73d34396c"
     },
     "remote_peer_subject_verifier_contract/mutantStepIgnoreAlternativeNames": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
@@ -24,8 +24,8 @@
       "max_samples": 24,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "f7fe76b3510a0b6bbb67c222c15052b69ee514a98b2324c590ea11e78ec219d4",
-      "itf_json_hash": "140ff47f9df0d9742b1097bd1001ac47e6034cfd11c305aa6037841f79b3d6d5"
+      "qnt_closure_hash": "3bf0129201bbd1277a9a56fdf04856e3c048761ee027d941fbd7c029fdeb9d69",
+      "itf_json_hash": "8098cce619d505f87421a1d2c254942cad0cd90585dbd04e80f9499ae3d1316c"
     },
     "remote_peer_subject_verifier_contract/mutantStepIgnoreCommonName": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
@@ -37,8 +37,8 @@
       "max_samples": 24,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "f7fe76b3510a0b6bbb67c222c15052b69ee514a98b2324c590ea11e78ec219d4",
-      "itf_json_hash": "c51edd85ea61e5dd74b7af7cc713838e209380b936abb60bb36672e49b284189"
+      "qnt_closure_hash": "3bf0129201bbd1277a9a56fdf04856e3c048761ee027d941fbd7c029fdeb9d69",
+      "itf_json_hash": "a9dc0bec0e3e0770caf3db5352f04ec947cdacbe336831b3290bd751e7915c53"
     },
     "remote_peer_subject_verifier_contract/mutantStepSkipClient": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
@@ -50,8 +50,8 @@
       "max_samples": 24,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "f7fe76b3510a0b6bbb67c222c15052b69ee514a98b2324c590ea11e78ec219d4",
-      "itf_json_hash": "304699814d474949b9123323b9e11c831302cd6c3da585f10c109af6ae87e256"
+      "qnt_closure_hash": "3bf0129201bbd1277a9a56fdf04856e3c048761ee027d941fbd7c029fdeb9d69",
+      "itf_json_hash": "bad7255a93316e5273e399394cbffe5626599a69a392442eee22ac5db3a652f7"
     },
     "remote_peer_subject_verifier_contract/mutantStepSkipServer": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
@@ -63,8 +63,8 @@
       "max_samples": 24,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "f7fe76b3510a0b6bbb67c222c15052b69ee514a98b2324c590ea11e78ec219d4",
-      "itf_json_hash": "2eec5485a17b494f4be21bd1fb360d156715e474b5267308cb304d129484079a"
+      "qnt_closure_hash": "3bf0129201bbd1277a9a56fdf04856e3c048761ee027d941fbd7c029fdeb9d69",
+      "itf_json_hash": "adc72ab8a2cae89277bf9a75155cfa64eef898a6ba10b87802b1605efbffcfdd"
     },
     "remote_peer_subject_verifier_contract/mutantStepSpareOfClient": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
@@ -76,8 +76,8 @@
       "max_samples": 24,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "f7fe76b3510a0b6bbb67c222c15052b69ee514a98b2324c590ea11e78ec219d4",
-      "itf_json_hash": "35f6bbc971ae415eaf35c5ca0867431865ab064f8b782ffe134d14539c31173b"
+      "qnt_closure_hash": "3bf0129201bbd1277a9a56fdf04856e3c048761ee027d941fbd7c029fdeb9d69",
+      "itf_json_hash": "cc7bfccdd41ba7262b9cef3f76aca79ef3d549ae9017ab0181d8e3f377da1ed0"
     },
     "remote_peer_subject_verifier_contract/mutantStepSpareOfServer": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
@@ -89,8 +89,34 @@
       "max_samples": 24,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "f7fe76b3510a0b6bbb67c222c15052b69ee514a98b2324c590ea11e78ec219d4",
-      "itf_json_hash": "edd529d3b84c9ba912fac559d917dc5d82ba1e61a336b2e45b943103232b5e94"
+      "qnt_closure_hash": "3bf0129201bbd1277a9a56fdf04856e3c048761ee027d941fbd7c029fdeb9d69",
+      "itf_json_hash": "1c6046022e1652660f25953e85b0b61dbcd1e60c50b88e179157fff8f440fb8b"
+    },
+    "remote_peer_subject_verifier_contract/mutantStepTakeFirstCommonName": {
+      "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
+      "trace": "itf-cache/traces/remote_peer_subject_verifier_contract/mutantStepTakeFirstCommonName.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepTakeFirstCommonName",
+      "seed": "0x509",
+      "max_samples": 24,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "3bf0129201bbd1277a9a56fdf04856e3c048761ee027d941fbd7c029fdeb9d69",
+      "itf_json_hash": "440bb5d8b278ed5a2e331049b370fc4561d94be67abd12a96a9181427717df03"
+    },
+    "remote_peer_subject_verifier_contract/mutantStepTakeLastOfEqualNames": {
+      "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
+      "trace": "itf-cache/traces/remote_peer_subject_verifier_contract/mutantStepTakeLastOfEqualNames.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepTakeLastOfEqualNames",
+      "seed": "0x509",
+      "max_samples": 24,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "3bf0129201bbd1277a9a56fdf04856e3c048761ee027d941fbd7c029fdeb9d69",
+      "itf_json_hash": "005056feaa1f22c679987df8433d99723c03cd14a8cbbefce3e42178b426ac6c"
     },
     "remote_peer_subject_verifier_contract/mutantStepWantAllNames": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
@@ -102,8 +128,8 @@
       "max_samples": 24,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "f7fe76b3510a0b6bbb67c222c15052b69ee514a98b2324c590ea11e78ec219d4",
-      "itf_json_hash": "a0047fa88af96fd75e101181ca2817501875ebdbb37329f8c0314b291778747a"
+      "qnt_closure_hash": "3bf0129201bbd1277a9a56fdf04856e3c048761ee027d941fbd7c029fdeb9d69",
+      "itf_json_hash": "80122608f869d55067f03525ba51d6ebbb9521acf86a3e81b6b00c16f71bc210"
     },
     "remote_peer_subject_verifier_contract/step": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt",
@@ -115,8 +141,8 @@
       "max_samples": 24,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "f7fe76b3510a0b6bbb67c222c15052b69ee514a98b2324c590ea11e78ec219d4",
-      "itf_json_hash": "e9f60aa1c9698048a82718ac9ffc5ba0964b4bc5c9fe344b42cb07197d17974b"
+      "qnt_closure_hash": "3bf0129201bbd1277a9a56fdf04856e3c048761ee027d941fbd7c029fdeb9d69",
+      "itf_json_hash": "00fa38b9332800a9039f65e886466a10bac39b0e0a175fe7226031a4759c6a13"
     }
   }
 }

@@ -22,6 +22,7 @@ use fraktor_remote_adaptor_std::{
   tls::{RustlsEngineProvider, SslCredentials, SslSettings},
   RecordingFlightRecorder,
 };
+use fraktor_remote_domain::tls::DerElement;
 use rcgen::{
   date_time_ymd, BasicConstraints, Certificate, CertificateParams, DistinguishedName, DnType, Ia5String, IsCa, KeyPair,
   SanType,
@@ -53,6 +54,23 @@ impl Authority {
     let certificate = params.signed_by(&key, &self.certificate, &self.key).expect("certificate");
     Identity { certificate: certificate.der().clone(), key: key.serialize_der() }
   }
+
+  /// The certificate with these common names in one relative distinguished name as its subject. rcgen gives every
+  /// attribute a relative distinguished name of its own.
+  fn reissue(&self, certificate: &[u8], common_names: &[String]) -> CertificateDer<'static> {
+    /// Where the subject is in a `TBSCertificate` with a version (RFC 5280, 4.1).
+    const SUBJECT: usize = 5;
+    let parts = elements(content(certificate));
+    let mut body: Vec<_> = elements(content(parts[0])).into_iter().map(<[u8]>::to_vec).collect();
+    let attribute = |name: &String| der(0x30, &[&[0x06, 3, 0x55, 4, 3], &*der(0x0C, name.as_bytes())].concat());
+    body[SUBJECT] = der(0x30, &der(0x31, &common_names.iter().map(attribute).collect::<Vec<_>>().concat()));
+    let body = der(0x30, &body.concat());
+    let key = PrivateKeyDer::Pkcs8(self.key.serialize_der().into());
+    let key = crypto().key_provider.load_private_key(key).expect("the key of the authority");
+    let signer = key.choose_scheme(&[SignatureScheme::ECDSA_NISTP256_SHA256]).expect("an ECDSA key");
+    let signature = [&[0], &*signer.sign(&body).expect("a signature")].concat();
+    der(0x30, &[&*body, parts[1], &der(0x03, &signature)].concat()).into()
+  }
 }
 
 /// A certificate with its private key.
@@ -69,6 +87,35 @@ impl Identity {
   fn private_key(&self) -> PrivateKeyDer<'static> {
     PrivateKeyDer::Pkcs8(self.key.clone().into())
   }
+}
+
+/// The content of the element in DER at the start of `bytes`.
+fn content(bytes: &[u8]) -> &[u8] {
+  let element = DerElement::read(bytes).expect("an element in DER");
+  &bytes[element.start..element.end]
+}
+
+/// The elements in DER that `bytes` consist of, each with its tag and length.
+fn elements(mut bytes: &[u8]) -> Vec<&[u8]> {
+  let mut elements = Vec::new();
+  while !bytes.is_empty() {
+    let (element, rest) = bytes.split_at(DerElement::read(bytes).expect("an element in DER").end);
+    elements.push(element);
+    bytes = rest;
+  }
+  elements
+}
+
+/// One element in DER.
+fn der(tag: u8, content: &[u8]) -> Vec<u8> {
+  let length = u16::try_from(content.len()).expect("a content below 64 KiB");
+  let [high, low] = length.to_be_bytes();
+  let head = match length {
+    | 0..128 => vec![tag, low],
+    | 128..256 => vec![tag, 0x81, low],
+    | _ => vec![tag, 0x82, high, low],
+  };
+  [&head, content].concat()
 }
 
 fn crypto() -> Arc<CryptoProvider> {
@@ -136,16 +183,21 @@ impl Certificates {
     }
   }
 
-  /// A new identity with these names. `uris` become alternative names that are no DNS names.
-  pub(crate) fn issue(&self, common_name: Option<&str>, dns_names: &[String], uris: &[String]) -> Identity {
+  /// A new identity with these names. All common names are in one relative distinguished name. `uris` become
+  /// alternative names that are no DNS names.
+  pub(crate) fn issue(&self, common_names: &[String], dns_names: &[String], uris: &[String]) -> Identity {
     let mut params = CertificateParams::new(dns_names).expect("valid names");
     params.distinguished_name = DistinguishedName::new();
-    if let Some(name) = common_name {
+    if let [name] = common_names {
       params.distinguished_name.push(DnType::CommonName, name);
     }
     let uris = uris.iter().map(|uri| SanType::URI(Ia5String::try_from(uri.as_str()).expect("ASCII")));
     params.subject_alt_names.extend(uris);
-    self.authority.issue(params)
+    let mut identity = self.authority.issue(params);
+    if common_names.len() > 1 {
+      identity.certificate = self.authority.reissue(&identity.certificate, common_names);
+    }
+    identity
   }
 
   /// The engines of a node with the certificate `own` and these settings.

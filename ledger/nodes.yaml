@@ -30190,6 +30190,12 @@ nodes:
     - test: among_the_common_names_of_one_place_the_value_that_sorts_first_counts
       kind: auxiliary
       reason: 'X509Readers.scala:33-36 (docs/decisions/ledger-schema-draft.md).'
+    - test: the_upper_case_is_the_one_of_java_for_every_character
+      kind: auxiliary
+      reason: 'X509Readers.scala:33-36 (docs/decisions/ledger-schema-draft.md).'
+    - test: a_character_without_upper_case_in_java_sorts_as_itself
+      kind: auxiliary
+      reason: 'X509Readers.scala:33-36 (docs/decisions/ledger-schema-draft.md).'
     - test: a_common_name_of_any_text_type_is_read
       kind: auxiliary
       reason: 'X509Readers.scala:33-36 (docs/decisions/ledger-schema-draft.md).'

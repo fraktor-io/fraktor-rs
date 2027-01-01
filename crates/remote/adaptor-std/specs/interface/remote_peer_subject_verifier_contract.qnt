@@ -8,6 +8,10 @@
 // The subject names of a certificate are its common name, if it has one, and its alternative names of the kind DNS.
 // Names of other kinds do not count. The trust managers have accepted the certificates of both sides already.
 //
+// Of several common names in one relative distinguished name, only the one counts that `Rdn.getValue` tells: the one
+// whose text in upper case sorts first, and of two that differ only in case the one that comes first in the
+// certificate. The public documentation of `Rdn` leaves this order open. It is what a JVM of version 26 or 27 shows.
+//
 // The protocol is TLSv1.3, so the client judges first. When it refuses the server, the server never gets to its own
 // question. Either side may be a node without this check (`NoopSessionVerifier`), which takes every peer. Only then
 // does the check of the other side decide, because two nodes with the check always agree.
@@ -16,8 +20,8 @@
 // node are made of one certificate. A node of fraktor may show one certificate as a server and another one as a
 // client. The one that it does not show in a handshake has no say in it.
 //
-// Left out: a common name that shares its relative distinguished name with other attributes, and certificates that
-// cannot be read. The unit tests of the reader have them.
+// Left out: a common name that shares its relative distinguished name with attributes of other types, how texts sort
+// beyond the names here, and certificates that cannot be read. The unit tests of the reader have them.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/X509Readers.scala:31-53, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/SessionVerifier.scala:27-79, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/RotatingKeysSSLEngineProvider.scala:108-119, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/RotatingKeysSSLEngineProvider.scala:171-176, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-150
@@ -29,6 +33,12 @@ module remote_peer_subject_verifier_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ssl/PeerSubjectVerifierSpec.scala:30-36
   pure val NAMES = Set("one.example.com", "two.example.com", "example.com")
+
+  // fraktor-added: in the order of the certificate, the common name that sorts first comes second.
+  pure val ALIAS_SECOND: CommonName = Several({ first: "example.com", second: "alias.example.com" })
+
+  // fraktor-added: two common names that differ only in case.
+  pure val SAME_BUT_CASE: CommonName = Several({ first: "EXAMPLE.COM", second: "example.com" })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ssl/PeerSubjectVerifierSpec.scala:30-33
   pure val EXAMPLE_ONE: Certificate = {
@@ -65,7 +75,7 @@ module remote_peer_subject_verifier_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/X509Readers.scala:32-36
-  type CommonName = Named(str) | NoCommonName
+  type CommonName = Named(str) | Several({ first: str, second: str }) | NoCommonName
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/X509Readers.scala:38-50
   type Certificate = { commonName: CommonName, dnsNames: Set[str], otherNames: Set[str] }
@@ -106,10 +116,15 @@ module remote_peer_subject_verifier_contract {
   // fraktor-added: the state before the first handshake.
   pure val initial: State = { outcome: Idle, peerNames: Set(), ownNames: Set(), connections: 0, offer: SAME }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/X509Readers.scala:32-36
+  // The place of a name of `Several` in the order of the texts in upper case.
+  pure def rank(name: str): int = if (name == "alias.example.com") 0 else 1
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/X509Readers.scala:31-53
   pure def subjectNames(certificate: Certificate): Set[str] = {
     val commonName = match certificate.commonName {
       | Named(name) => Set(name)
+      | Several(names) => Set(if (rank(names.second) < rank(names.first)) names.second else names.first)
       | NoCommonName => Set()
     }
     commonName.union(certificate.dnsNames)
@@ -117,7 +132,15 @@ module remote_peer_subject_verifier_contract {
 
   // fraktor-added: `name` stands in the certificate as a subject name.
   pure def isSubject(certificate: Certificate, name: str): bool =
-    certificate.commonName == Named(name) or certificate.dnsNames.contains(name)
+    certificate.dnsNames.contains(name) or match certificate.commonName {
+      | Named(only) => name == only
+      | Several(names) => and {
+        Set(names.first, names.second).contains(name),
+        Set(names.first, names.second).forall(other => rank(name) <= rank(other)),
+        name == names.first or rank(name) != rank(names.first),
+      }
+      | NoCommonName => false
+    }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/SessionVerifier.scala:67-69
   pure def shares(own: Set[str], peer: Set[str]): bool = own.exists(name => peer.contains(name))
@@ -149,14 +172,28 @@ module remote_peer_subject_verifier_contract {
   pure def connected(s: State, offer: Offer): State =
     judged(s, offer, subjectNames(offer.client), subjectNames(offer.server))
 
+  // fraktor-added: the certificate as a reader sees it that takes the first of several common names.
+  pure def firstOnly(certificate: Certificate): Certificate = match certificate.commonName {
+    | Several(names) => { ...certificate, commonName: Named(names.first) }
+    | _ => certificate
+  }
+
+  // fraktor-added: the certificate as a reader sees it that goes through several common names from the last one on.
+  pure def backwards(certificate: Certificate): Certificate = match certificate.commonName {
+    | Several(names) => { ...certificate, commonName: Several({ first: names.second, second: names.first }) }
+    | _ => certificate
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/RotatingKeysSSLEngineProvider.scala:82-83
   action init: bool = state' = initial
 
   // fraktor-added: a handshake of the model or of a broken copy of it; `change` is what the copy does to its result,
   // and the state keeps the certificates that the two sides really have.
   action handshake(change: (Offer, State) => State): bool = {
-    nondet clientName = Set(NoCommonName, Named("one.example.com"), Named("example.com")).oneOf()
-    nondet serverName = Set(NoCommonName, Named("two.example.com"), Named("example.com")).oneOf()
+    nondet clientName =
+      Set(NoCommonName, Named("one.example.com"), Named("example.com"), ALIAS_SECOND, SAME_BUT_CASE).oneOf()
+    nondet serverName =
+      Set(NoCommonName, Named("two.example.com"), Named("example.com"), ALIAS_SECOND, SAME_BUT_CASE).oneOf()
     nondet clientDns = NAMES.powerset().oneOf()
     nondet serverDns = NAMES.powerset().oneOf()
     nondet clientOther = Set(Set(), Set("example.com")).oneOf()
@@ -205,6 +242,20 @@ module remote_peer_subject_verifier_contract {
     server: { ...offer.server, commonName: NoCommonName },
   }))
 
+  // fraktor-added: negative control, a reader that takes the first of several common names in the certificate (#3686).
+  action mutantTakeFirstCommonName: bool = handshake((offer, after) => connected(state, {
+    ...offer,
+    client: firstOnly(offer.client),
+    server: firstOnly(offer.server),
+  }))
+
+  // fraktor-added: negative control, a reader that takes the last of the common names that sort alike.
+  action mutantTakeLastOfEqualNames: bool = handshake((offer, after) => connected(state, {
+    ...offer,
+    client: backwards(offer.client),
+    server: backwards(offer.server),
+  }))
+
   // fraktor-added: negative control, a reader that takes alternative names of every kind.
   action mutantCountOtherNames: bool = handshake((offer, after) => connected(state, {
     ...offer,
@@ -251,6 +302,12 @@ module remote_peer_subject_verifier_contract {
   // fraktor-added: the walks of `mutantIgnoreCommonName`.
   action mutantStepIgnoreCommonName: bool = any { reconnect, mutantIgnoreCommonName }
 
+  // fraktor-added: the walks of `mutantTakeFirstCommonName`.
+  action mutantStepTakeFirstCommonName: bool = any { reconnect, mutantTakeFirstCommonName }
+
+  // fraktor-added: the walks of `mutantTakeLastOfEqualNames`.
+  action mutantStepTakeLastOfEqualNames: bool = any { reconnect, mutantTakeLastOfEqualNames }
+
   // fraktor-added: the walks of `mutantCountOtherNames`.
   action mutantStepCountOtherNames: bool = any { reconnect, mutantCountOtherNames }
 
@@ -271,7 +328,8 @@ module remote_peer_subject_verifier_contract {
 
   // fraktor-added: one of the names is a subject name of both sides of the last handshake.
   val haveCommonSubject: bool =
-    NAMES.exists(name => isSubject(state.offer.client, name) and isSubject(state.offer.server, name))
+    NAMES.union(Set("alias.example.com", "EXAMPLE.COM"))
+      .exists(name => isSubject(state.offer.client, name) and isSubject(state.offer.server, name))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ssl/PeerSubjectVerifierSpec.scala:41-47
   val verifiedSessionsShareAName: bool =
@@ -342,5 +400,13 @@ module remote_peer_subject_verifier_contract {
     subjectNames({ ...ISLAND, dnsNames: Set() }) == Set("one.example.com"),
     subjectNames({ commonName: NoCommonName, dnsNames: Set(), otherNames: Set("example.com") }) == Set(),
     not(shares(Set(), Set())),
+  })
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/X509Readers.scala:32-36
+  run severalCommonNamesTest = init.expect(and {
+    subjectNames({ ...ISLAND, commonName: ALIAS_SECOND, dnsNames: Set() }) == Set("alias.example.com"),
+    subjectNames(backwards({ ...ISLAND, commonName: ALIAS_SECOND, dnsNames: Set() })) == Set("alias.example.com"),
+    subjectNames({ ...ISLAND, commonName: SAME_BUT_CASE, dnsNames: Set() }) == Set("EXAMPLE.COM"),
+    subjectNames(backwards({ ...ISLAND, commonName: SAME_BUT_CASE, dnsNames: Set() })) == Set("example.com"),
   })
 }
