@@ -13,6 +13,8 @@ const LOCK: &str = "tools/syn-check/drop-isolation.lock";
 const OWN_LOCK: &str = include_str!("../drop-isolation.lock");
 const FILE: &str = "crates/demo/kernel/src/queue.rs";
 const ROW: &str = "drop-isolated-field crates/demo/kernel/src/queue.rs";
+const KIT: &str = "crates/demo-testkit/bundle/src/inbox.rs";
+const KIT_ROW: &str = "testkit-assertion-drop crates/demo-testkit/bundle/src/inbox.rs";
 
 struct Sandbox(PathBuf);
 
@@ -44,9 +46,21 @@ impl Sandbox {
     self
   }
 
+  /// Gives the candidate a test kit with `count` takers, each of which is a finding.
+  fn kit(self, count: usize) -> Self {
+    let path = self.0.join("candidate").join(KIT);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let takers: String = (0..count).map(|index| format!("  fn take{index}(&self) -> Option<T> {{ None }}\n")).collect();
+    fs::write(path, format!("impl<T> Inbox<T> {{\n{takers}}}\n")).unwrap();
+    self
+  }
+
   fn run(&self, args: &[&str], github: Option<&str>) -> process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_syn-check"));
-    command.current_dir(self.0.join("candidate")).args(["--rules", "drop-isolated-field"]).args(args);
+    command
+      .current_dir(self.0.join("candidate"))
+      .args(["--rules", "drop-isolated-field,testkit-assertion-drop"])
+      .args(args);
     command.env_remove("GITHUB_ACTIONS");
     if let Some(value) = github {
       command.env("GITHUB_ACTIONS", value);
@@ -87,6 +101,12 @@ fn row(count: u32) -> String {
 fn found(count: usize, note: &str) -> Vec<String> {
   let message = "holds a collection of user values outside `DropOneByOne`";
   (0..count).map(|index| format!("{FILE}: field `f{index}` of `Queue` {message}{note}")).collect()
+}
+
+/// The findings of [`Sandbox::kit`], each with `note` behind it.
+fn taken(count: usize, note: &str) -> Vec<String> {
+  let message = "hands out user values outside `DropOneByOne`";
+  (0..count).map(|index| format!("{KIT}: `take{index}` {message}{note}")).collect()
 }
 
 fn at_lock(problem: &str) -> Vec<String> {
@@ -201,6 +221,38 @@ fn the_checker_of_the_base_skips_the_rows_of_a_later_rule() {
   // A lock with such rows only is not empty.
   let later = Sandbox::new(None, Some("later-rule crates/demo/kernel/src/other.rs 1 #1\n")).file(FILE, 0);
   assert_eq!(later.judged(), (Some(0), vec![], vec![], String::new()));
+}
+
+/// Each verdict for `testkit-assertion-drop`, whose rows stand next to those of the other rule.
+#[test]
+fn the_rows_of_the_test_kit_rule_follow_the_same_ratchet() {
+  let lock = |count: u32| format!("{}{KIT_ROW} {count} #4091\n", row(1));
+  let judged = |base: &str, candidate: &str, count| {
+    let (code, errors, warnings, stderr) = Sandbox::new(Some(base), Some(candidate)).file(FILE, 1).kit(count).judged();
+    assert_eq!(stderr, "");
+    (code, errors, warnings)
+  };
+  let tracked = |count| [found(1, " (tracked in #4089)"), taken(count, " (tracked in #4091)")].concat();
+  assert_eq!(judged(&lock(2), &lock(2), 2), (Some(0), vec![], tracked(2)), "clean");
+  assert_eq!(judged(&row(1), &row(1), 2), (Some(1), taken(2, ""), tracked(0)), "overflow");
+  let growth = taken(3, " (3 findings, the lock has 2)");
+  assert_eq!(judged(&lock(2), &lock(2), 3), (Some(1), growth, tracked(0)), "growth");
+  let left = at_lock(&format!("row `{KIT} 2` has 1 findings left"));
+  assert_eq!(judged(&lock(2), &lock(2), 1), (Some(1), left, tracked(1)), "tighten");
+  let stale = at_lock(&format!("row `{KIT} 2` has no finding left"));
+  assert_eq!(judged(&lock(2), &lock(2), 0), (Some(1), stale, tracked(0)), "stale");
+  let new = at_lock(&format!("row `{KIT} 2` is absent from the base lock"));
+  assert_eq!(judged(&row(1), &lock(2), 2), (Some(1), new, tracked(2)), "new");
+  let raised = at_lock(&format!("row `{KIT} 2` is above the 1 of the base lock"));
+  assert_eq!(judged(&lock(1), &lock(2), 2), (Some(1), raised, tracked(2)), "raised");
+
+  let annotated = Sandbox::new(Some(&lock(2)), Some(&lock(2))).file(FILE, 1).kit(2);
+  let args = ["--cohesion-base-lock", "../base/tools/syn-check/cohesion.lock", "crates"];
+  let annotation = |rule: &str, count| format!("::warning title={rule}::{LOCK}: {count} findings are left\n");
+  assert_eq!(
+    String::from_utf8(annotated.run(&args, Some("true")).stderr).unwrap(),
+    annotation("drop-isolated-field", 1) + &annotation("testkit-assertion-drop", 2)
+  );
 }
 
 #[test]

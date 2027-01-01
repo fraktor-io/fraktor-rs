@@ -82,3 +82,7 @@ drop-isolated-field crates/stream/kernel/src/kernel/stage/read_n.rs 1 #4091
 drop-isolated-field crates/stream/kernel/src/kernel/stage_actor/stage_actor_mailbox_state.rs 1 #4091
 drop-isolated-field crates/stream/kernel/src/kernel/substream/group_by_stage.rs 3 #4091
 drop-isolated-field crates/stream/kernel/src/kernel/traversal/mat_value_stack.rs 1 #4091
+testkit-assertion-drop crates/actor-testkit/bundle/src/test_actor_ref/test_actor_ref_impl.rs 1 #4089
+testkit-assertion-drop crates/actor-testkit/bundle/src/test_kit/test_kit_base.rs 2 #4089
+testkit-assertion-drop crates/actor-testkit-typed/bundle/src/behavior_test_kit/piped_run_envelope.rs 1 #4089
+testkit-assertion-drop crates/actor-testkit-typed/bundle/src/test_probe/test_probe_impl.rs 1 #4089
