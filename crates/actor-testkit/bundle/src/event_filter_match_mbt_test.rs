@@ -14,24 +14,26 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::{any, error::Error as StdError, fmt, io, sync::Arc};
+use std::{any, error::Error as StdError, fmt, io, path::Path, sync::Arc};
 
 use fraktor_actor_kernel::kernel::actor::{
   logging::{Error, Warning},
   supervision::{ActorError, FailureCause},
 };
-use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
 use crate::{
   event_filter::{EventFilter, EventSinkRegistry},
   fraktorspec::FraktorSpec,
-  tests::{assert_invariant_rejects, assert_rejects_mutants, pick, run_mbt, MbtMutant},
+  tests::{assert_invariant_rejects, assert_rejects_cached_mutants, assert_rejects_mutants, pick, run_mbt, MbtMutant},
 };
 
 const SPEC: &str = "specs/interface/event_filter_match_contract.qnt";
-const SEED: &str = "0x1408";
+/// A seed whose walks let a filter take an ask timeout by each of its four classes, and whose walks of
+/// each mutant differ from the implementation.
+const SEED: &str = "0xcfc0641d";
 const SAMPLES: usize = 64;
 const STEPS: usize = 8;
 const SUBJECT: &str = "pekko://EventFilterMatchMbt/user/subject";
@@ -103,6 +105,7 @@ enum CauseKind {
   CalledNoCause,
   Killed,
   IllegalState,
+  AskTimeout,
 }
 
 impl CauseKind {
@@ -116,6 +119,11 @@ impl CauseKind {
       | (CauseKind::CalledNoCause, None) => Error::with_cause_name("NoCause", source, 0, text),
       | (CauseKind::Killed, None) => Error::with_cause_name("ActorKilledException", source, 0, text),
       | (CauseKind::IllegalState, None) => Error::with_cause_name("IllegalStateException", source, 0, text),
+      | (CauseKind::AskTimeout, None) => Error::with_cause_name("AskTimeoutException", source, 0, text),
+      | (CauseKind::AskTimeout, Some(cause_text)) => {
+        let failure = FailureCause::from_actor_error(ActorError::from(AskTimeoutCause(cause_text)));
+        Error::with_failure_cause(&failure, source, 0, text)
+      },
       | (CauseKind::CalledNoCause, Some(cause_text)) => {
         let failure = FailureCause::from_actor_error(ActorError::from(NoCause(cause_text)));
         Error::with_failure_cause(&failure, source, 0, text)
@@ -167,6 +175,17 @@ impl fmt::Display for IllegalStateCause {
 
 impl StdError for IllegalStateCause {}
 
+#[derive(Debug)]
+struct AskTimeoutCause(&'static str);
+
+impl fmt::Display for AskTimeoutCause {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(self.0)
+  }
+}
+
+impl StdError for AskTimeoutCause {}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(tag = "tag")]
 enum FilterCause {
@@ -175,6 +194,10 @@ enum FilterCause {
   IsCalledNoCause,
   IsKilled,
   IsIllegalState,
+  IsAskTimeout,
+  IsTimeout,
+  IsException,
+  IsNoStackTrace,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -203,6 +226,10 @@ impl ModelFilter {
       | (Level::Error, FilterCause::IsCalledNoCause) => EventFilter::typed("NoCause"),
       | (Level::Error, FilterCause::IsKilled) => EventFilter::typed("ActorKilledException"),
       | (Level::Error, FilterCause::IsIllegalState) => EventFilter::typed("IllegalStateException"),
+      | (Level::Error, FilterCause::IsAskTimeout) => EventFilter::typed("AskTimeoutException"),
+      | (Level::Error, FilterCause::IsTimeout) => EventFilter::typed("TimeoutException"),
+      | (Level::Error, FilterCause::IsException) => EventFilter::typed("Exception"),
+      | (Level::Error, FilterCause::IsNoStackTrace) => EventFilter::typed("NoStackTrace"),
     };
     let filter = match self.source {
       | FilterSource::AnySource => filter,
@@ -252,6 +279,7 @@ impl World {
     spec.declare_cause_subclass(any::type_name::<NoCause>(), "NoCause");
     spec.declare_cause_subclass(any::type_name::<KilledCause>(), "ActorKilledException");
     spec.declare_cause_subclass(any::type_name::<IllegalStateCause>(), "IllegalStateException");
+    spec.declare_cause_subclass(any::type_name::<AskTimeoutCause>(), "AskTimeoutException");
     let sink = spec.system().event_sink().expect("the spec system has an event sink");
     let registry =
       Arc::new(sink.as_any().downcast_ref::<EventSinkRegistry>().expect("the spec uses an EventSinkRegistry").clone());
@@ -371,9 +399,18 @@ fn event_filter_match_matches_quint_spec() {
 }
 
 #[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn event_filter_match_rejects_the_pre_null_matching() {
-  let mutants: [MbtMutant<CheckState>; 6] = [
+fn event_filter_match_follows_the_cached_walks() {
+  ItfRunner::replay_entry(
+    Path::new(env!("CARGO_MANIFEST_DIR")),
+    "event_filter_match_contract/init",
+    MatchDriver::default(),
+  )
+  .expect("EventFilter matches an event exactly when the spec does");
+}
+
+/// The broken versions of the spec, each with the difference that the replay finds first.
+fn mutants() -> [MbtMutant<CheckState>; 8] {
+  [
     MbtMutant {
       name: "event_filter_reads_a_missing_message_as_empty",
       from: "if (text == log::Missing) log::Null else text",
@@ -422,7 +459,44 @@ fn event_filter_match_rejects_the_pre_null_matching() {
         model.state.event_filter.cause == FilterCause::IsCalledNoCause && model.state.matched && !rust.state.matched
       },
     },
-  ];
+    MbtMutant {
+      name: "event_filter_drops_the_timeout_parent_of_an_ask_timeout",
+      from: "    | IsTimeout => event.cause == AskTimeout\n    | IsException => Set(Killed, IllegalState, AskTimeout).contains(event.cause)\n",
+      to: "    | IsTimeout => false\n    | IsException => Set(Killed, IllegalState).contains(event.cause)\n",
+      at: "step",
+      differs: |model, rust| {
+        model.state.event.cause == CauseKind::AskTimeout
+          && matches!(model.state.event_filter.cause, FilterCause::IsTimeout | FilterCause::IsException)
+          && !model.state.matched
+          && rust.state.matched
+      },
+    },
+    // A cause without a message is known by its name alone, and its event tells that it is a
+    // `NoStackTrace`. Only the hierarchy tells it of a cause of another type.
+    MbtMutant {
+      name: "event_filter_drops_the_no_stack_trace_parent_of_an_ask_timeout",
+      from: "| IsNoStackTrace => noStackTrace(event.cause)",
+      to: "| IsNoStackTrace =>\n      noStackTrace(event.cause) and (event.cause != AskTimeout or event.causeMessage == log::Missing)",
+      at: "step",
+      differs: |model, rust| {
+        model.state.event.cause == CauseKind::AskTimeout
+          && model.state.event_filter.cause == FilterCause::IsNoStackTrace
+          && !model.state.matched
+          && rust.state.matched
+      },
+    },
+  ]
+}
+
+#[test]
+fn event_filter_match_rejects_each_cached_mutant() {
+  assert_rejects_cached_mutants::<MatchDriver>(SPEC, SEED, SAMPLES, STEPS, &mutants());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn event_filter_match_rejects_the_pre_null_matching() {
+  let mutants = mutants();
   assert_rejects_mutants::<MatchDriver>(SPEC, SEED, SAMPLES, STEPS, &mutants);
   for mutant in &mutants {
     assert_invariant_rejects(SPEC, SEED, STEPS, mutant);

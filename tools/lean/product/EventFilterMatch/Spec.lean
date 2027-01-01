@@ -20,6 +20,8 @@ What is translated:
 | `levelMustAgree`                          | `LevelMustAgree`                      |
 | `causeTypeComesFirst`                     | `CauseTypeComesFirst`                 |
 | `aClassAcceptsItselfAlone`                | `AClassAcceptsItselfAlone`            |
+| `anAskTimeoutIsEachOfItsClasses`          | `AnAskTimeoutIsEachOfItsClasses`      |
+| `aParentAcceptsItsSubclassesAlone`        | `AParentAcceptsItsSubclassesAlone`    |
 | `noStackTraceWithoutMessagesMatches`      | `NoStackTraceWithoutMessagesMatches`  |
 | `ordinaryCauseWithoutMessagesReadsNull`   | `OrdinaryCauseWithoutMessagesReadsNull` |
 | `missingMessageReadsAsNull`               | `MissingMessageReadsAsNull`           |
@@ -57,6 +59,7 @@ inductive Cause where
   | calledNoCause
   | killed
   | illegalState
+  | askTimeout
   deriving DecidableEq, Repr
 
 inductive FilterCause where
@@ -65,6 +68,10 @@ inductive FilterCause where
   | isCalledNoCause
   | isKilled
   | isIllegalState
+  | isAskTimeout
+  | isTimeout
+  | isException
+  | isNoStackTrace
   deriving DecidableEq, Repr
 
 inductive Mode where
@@ -94,6 +101,7 @@ def noStackTrace : Cause → Bool
   | .calledNoCause => false
   | .killed => true
   | .illegalState => false
+  | .askTimeout => true
 
 /-- `EventFilter.doMatch`: a `null` message is compared as `"null"`. -/
 def rendered (text : Text) : Text :=
@@ -118,6 +126,10 @@ def causeMatches (filter : Filter) (event : Event) : Bool :=
   | .isCalledNoCause => event.cause == .calledNoCause
   | .isKilled => event.cause == .killed
   | .isIllegalState => event.cause == .illegalState
+  | .isAskTimeout => event.cause == .askTimeout
+  | .isTimeout => event.cause == .askTimeout
+  | .isException => event.cause == .killed || event.cause == .illegalState || event.cause == .askTimeout
+  | .isNoStackTrace => noStackTrace event.cause
 
 def isError : Level → Bool
   | .error => true
@@ -146,7 +158,25 @@ def AClassAcceptsItselfAlone (filter : Filter) (event : Event) : Prop :=
   isError filter.level = true → eventMatches filter event = true →
     (filter.cause = .isCalledNoCause → event.cause = .calledNoCause) ∧
     (filter.cause = .isKilled → event.cause = .killed) ∧
-    (filter.cause = .isIllegalState → event.cause = .illegalState)
+    (filter.cause = .isIllegalState → event.cause = .illegalState) ∧
+    (filter.cause = .isAskTimeout → event.cause = .askTimeout)
+
+/-- `class AskTimeoutException(..) extends TimeoutException(message) with NoStackTrace`
+(AskSupport.scala:39): a filter for any of its classes takes it where the source and the text
+match. -/
+def AnAskTimeoutIsEachOfItsClasses (filter : Filter) (event : Event) : Prop :=
+  isError filter.level = true → isError event.level = true →
+    (filter.cause = .isAskTimeout ∨ filter.cause = .isTimeout ∨ filter.cause = .isException ∨
+      filter.cause = .isNoStackTrace) →
+    event.cause = .askTimeout → sourceMatches filter event = true →
+    textMatches filter event.message = true → eventMatches filter event = true
+
+/-- A filter for a class above others takes no cause outside of it (TestEventListener.scala:334). -/
+def AParentAcceptsItsSubclassesAlone (filter : Filter) (event : Event) : Prop :=
+  isError filter.level = true → eventMatches filter event = true →
+    (filter.cause = .isTimeout → event.cause = .askTimeout) ∧
+    (filter.cause = .isException → event.cause ≠ .noCause ∧ event.cause ≠ .calledNoCause) ∧
+    (filter.cause = .isNoStackTrace → event.cause ≠ .calledNoCause ∧ event.cause ≠ .illegalState)
 
 def NoStackTraceWithoutMessagesMatches (filter : Filter) (event : Event) : Prop :=
   filter.level = event.level → isError filter.level = true → causeMatches filter event = true →
