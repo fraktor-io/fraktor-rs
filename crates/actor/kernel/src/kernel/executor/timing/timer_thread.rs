@@ -29,12 +29,14 @@ use crate::kernel::execution_context::TaskReportPanic;
 /// Such a task hands the work of an actor or a router on to its dispatcher, and reports one that
 /// refuses it. In Pekko the scheduler does both itself, and a throw of the log handler ends the
 /// timer thread (`LightArrayRevolverScheduler.scala:307-330,403-414`). The task raises that throw
-/// with [`TaskReportPanic`], which goes on from here.
+/// with [`TaskReportPanic`], which goes on from here. So `execute` lets every panic through, unlike
+/// that of an [`InlineTaskExecutor`], and the scheduler around it has it reported.
 pub(super) struct TimerThread;
 
 impl TaskExecutor for TimerThread {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
-    InlineTaskExecutor::new().execute(task)
+    task();
+    Ok(())
   }
 
   fn report_failure(&self, message: Option<&str>) {

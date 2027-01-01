@@ -27,7 +27,7 @@ mod support {
   mod replay_trail;
   mod spawner_boundary;
   mod system_log;
-  pub(super) use failing_work::{Deed, Notifier, Work};
+  pub(super) use failing_work::{Deed, InPlace, Notifier, Work};
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
   pub(super) use system_log::{
     Allowed, LogLine, Question, SystemLog, DISPATCHER, DISPATCHER_CLASS, INVOCATION, SYSTEM_CLASS,
@@ -47,8 +47,8 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use support::{
-  differences_after, Allowed, Compared, Deed, Differences, Fields, LogLine, Notifier, Question, SystemLog, Trail, Work,
-  DISPATCHER, DISPATCHER_CLASS, INVOCATION, SYSTEM_CLASS,
+  differences_after, Allowed, Compared, Deed, Differences, Fields, InPlace, LogLine, Notifier, Question, SystemLog,
+  Trail, Work, DISPATCHER, DISPATCHER_CLASS, INVOCATION, SYSTEM_CLASS,
 };
 
 const SPEC: &str = "../kernel/specs/interface/system_log_filter_contract.qnt";
@@ -56,7 +56,7 @@ const SEED: &str = "0x3990";
 const SAMPLES: usize = 30;
 const STEPS: usize = 12;
 /// The walks of `workStep`, which reach each failing work and each refusal with and without the filter.
-const WORK_SAMPLES: usize = 24;
+const WORK_SAMPLES: usize = 52;
 /// A mutant shows at its first step, so its walks are few and short.
 const MUTANT_SAMPLES: usize = 3;
 const MUTANT_STEPS: usize = 4;
@@ -220,6 +220,8 @@ struct Reached {
   refused: BTreeSet<String>,
   /// The work that failed, whether the log handler was broken, and whether the filter lets an error pass.
   failed: BTreeSet<(Work, bool, bool)>,
+  /// The work that failed on the thread of its caller.
+  failed_in_place: BTreeSet<InPlace>,
   /// Who notified the listeners that were refused, and whether the filter lets an error pass.
   notified: BTreeSet<(Notifier, bool)>,
 }
@@ -261,6 +263,11 @@ impl LogDriver {
     let errors = self.bench.as_ref().is_some_and(|bench| bench.allowed.errors);
     self.reached.borrow_mut().failed.insert((work, is_handler_broken, errors));
     Ok(deed)
+  }
+
+  fn fail_in_place(&mut self, work: InPlace) -> QuintResult<Deed> {
+    self.reached.borrow_mut().failed_in_place.insert(work);
+    Ok(self.log()?.fail_in_place(work))
   }
 
   fn refuse_listener(&mut self, by: Notifier) -> QuintResult<Deed> {
@@ -343,10 +350,13 @@ impl ReplayDriver for LogDriver {
         self.log()?.end_with_a_task_that_runs_on();
       },
       | "failWork" => deed = self.fail_work(pick(step, "work")?, pick(step, "isHandlerBroken")?)?,
+      | "failInPlace" => deed = self.fail_in_place(pick(step, "inPlace")?)?,
       | "refuseListener" => deed = self.refuse_listener(pick(step, "by")?)?,
       | "mutantUncaughtIsLost" => deed = self.fail_work(Work::ThreadPoolTask, true)?,
       | "mutantRoundIsLoggedTwice" | "mutantRoundGoesOn" => deed = self.fail_work(Work::RepeatingRound, true)?,
       | "mutantListenerIsReported" => deed = self.fail_work(Work::BreakerListener, true)?,
+      | "mutantListenerFailsItsCaller" => deed = self.fail_in_place(InPlace::Listener)?,
+      | "mutantRoundFailsItsCaller" => deed = self.fail_in_place(InPlace::Round)?,
       | "mutantLaterListenersRun" | "mutantRefusalIsReported" => deed = self.refuse_listener(Notifier::Fail)?,
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -420,6 +430,7 @@ fn assert_failing_work_matches_the_model(mode: ReplayMode) {
   ];
   let failed = works.into_iter().flat_map(|work| both.map(|broken| both.map(|errors| (work, broken, errors))));
   assert_eq!(reached.failed, failed.flatten().collect(), "each work fails with each log handler and each filter");
+  assert_eq!(reached.failed_in_place, [InPlace::Round, InPlace::Listener].into(), "each work fails in place");
   let notifiers = [
     Notifier::Fail,
     Notifier::Succeed,
@@ -454,7 +465,7 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
   for (name, asked, lines) in mutants {
     assert_rejects(name, &[("asked", asked.0, asked.1), ("lines", lines.0, lines.1)], mode);
   }
-  let mutants_of_work: [(&str, &[FieldDifference]); 6] = [
+  let mutants_of_work: [(&str, &[FieldDifference]); 8] = [
     ("UncaughtIsLost", &[("asked", "[]", "[Error]"), ("sources", "{Invocation}", "{System, Invocation}")]),
     ("RoundIsLoggedTwice", &[("lines", "[InvocationFailed, InvocationFailed]", "[InvocationFailed]")]),
     ("RoundGoesOn", &[("rounds", "2", "1")]),
@@ -466,6 +477,8 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
         ("sources", "{Dispatcher}", "{System, Invocation}"),
       ],
     ),
+    ("ListenerFailsItsCaller", &[("offered", "1", "2"), ("isTold", "true", "false")]),
+    ("RoundFailsItsCaller", &[("isTold", "true", "false")]),
     ("LaterListenersRun", &[("offered", "2", "1")]),
     (
       "RefusalIsReported",

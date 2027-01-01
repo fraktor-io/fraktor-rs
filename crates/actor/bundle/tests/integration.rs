@@ -32,7 +32,7 @@ mod support {
   mod system_log;
 
   pub(super) use circuit_breaker_identified_cases::identified_cases;
-  pub(super) use failing_work::{Notifier, Work};
+  pub(super) use failing_work::{InPlace, Notifier, Work};
   pub(super) use gzip::gzip;
   pub(super) use held_dispatcher::HeldDispatcher;
   pub(super) use idle_scheduler::IdleScheduler;
@@ -256,6 +256,7 @@ mod independent_watch_compatibility;
 mod index_model_test;
 mod index_spec;
 mod inet_socket_option_spec;
+mod inline_task_executor_test;
 mod java_api_exclusion_equivalents_test;
 mod java_api_test;
 mod java_api_test_base;
