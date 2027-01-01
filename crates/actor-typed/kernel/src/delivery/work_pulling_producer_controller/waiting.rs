@@ -16,11 +16,7 @@
 
 //! A work pulling producer controller that waits for its producer or its durable queue.
 
-use alloc::{
-  collections::{BTreeMap, VecDeque},
-  format,
-  string::String,
-};
+use alloc::{collections::VecDeque, format, string::String};
 use core::mem;
 
 use fraktor_actor_kernel::kernel::{
@@ -132,7 +128,7 @@ impl<T: Clone + Send + Sync + 'static> Waiting<T> {
       request_next: RequestNext { send_next_to, ask_next_to },
       stash: mem::take(&mut self.stash),
       current_seq_nr: loaded.current_seq_nr,
-      workers: BTreeMap::new(),
+      workers: DropOneByOne::default(),
       storing: DropOneByOne::default(),
       producer,
       requested: false,

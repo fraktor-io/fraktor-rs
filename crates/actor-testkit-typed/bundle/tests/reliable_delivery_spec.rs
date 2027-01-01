@@ -41,6 +41,7 @@ mod reliable_delivery_retry_test;
 mod reliable_delivery_threads;
 mod reliable_delivery_walk;
 mod reliable_delivery_window_mbt_test;
+mod work_pulling_drop_test;
 mod work_pulling_path;
 mod work_pulling_spec;
 

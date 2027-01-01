@@ -61,7 +61,7 @@ pub(super) struct Work<T: 'static> {
   /// Sequence number of the next message in the durable queue. It stays the same without one.
   pub(super) current_seq_nr: u64,
   /// By the `producer_id` of their producer controllers.
-  pub(super) workers: BTreeMap<String, Worker<T>>,
+  pub(super) workers: DropOneByOne<BTreeMap<String, Worker<T>>>,
   /// By sequence number in the durable queue.
   pub(super) storing: DropOneByOne<BTreeMap<u64, Storing<T>>>,
   pub(super) producer: ActorRef<RequestNext<T>>,
@@ -399,7 +399,7 @@ impl<T: Clone + Send + Sync + 'static> Work<T> {
       .cloned()
       .collect();
     let gone = self.workers.extract_if(.., |_, worker| !current.contains(&worker.consumer_controller));
-    let removed: Vec<_> = gone.collect();
+    let removed: DropOneByOne<Vec<_>> = DropOneByOne(gone.collect());
     for consumer in added {
       self.add_worker(ctx, consumer);
     }
