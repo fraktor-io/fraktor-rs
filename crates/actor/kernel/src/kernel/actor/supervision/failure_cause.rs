@@ -19,6 +19,7 @@
 use alloc::{string::String, vec::Vec};
 use core::any::{self, Any, TypeId};
 use core::fmt;
+use core::iter::{self, Successors};
 
 use fraktor_actor_domain::event::{CauseClass, CausePayload, StackTraceDecision};
 use fraktor_actor_domain::supervision::SupervisionFailureKind;
@@ -27,7 +28,7 @@ use crate::kernel::{
   actor::actor_path::ActorPath,
   actor::error::ActorKilledError,
   actor::supervision::{ActorError, CauseReadBusy, DeathPactError, ErrorCause, FailureKind},
-  drop_one_by_one::DropOneByOne,
+  drop_one_by_one::{DropOneByOne, FailureChain},
   routing::AskTimeoutError,
   sync::Arc,
 };
@@ -158,7 +159,7 @@ impl FailureCause {
 
   /// Returns every failure that this one keeps alive, each of them with nothing below it, in the
   /// order of [`links`](Self::links).
-  pub(crate) fn taken_apart(self) -> Vec<Self> {
+  fn taken_apart(self) -> Vec<Self> {
     self.links().into_iter().map(|link| Self::from_chain(vec![link.alone()])).collect()
   }
 
@@ -347,6 +348,26 @@ impl FailureCause {
 impl From<ActorError> for FailureCause {
   fn from(error: ActorError) -> Self {
     Self::from_actor_error(error)
+  }
+}
+
+impl IntoIterator for FailureChain<ActorError> {
+  type IntoIter = Successors<ActorError, fn(&ActorError) -> Option<ActorError>>;
+  type Item = ActorError;
+
+  fn into_iter(self) -> Self::IntoIter {
+    iter::successors(self.into_outermost(), |failure| failure.cause().cloned())
+  }
+}
+
+impl IntoIterator for FailureChain<FailureCause> {
+  type IntoIter = vec::IntoIter<FailureCause>;
+  type Item = FailureCause;
+
+  /// Hands out each failure with nothing below it: neither a [`cause`](FailureCause::cause) nor an
+  /// [`original_cause`](FailureCause::original_cause).
+  fn into_iter(self) -> Self::IntoIter {
+    self.into_outermost().map_or_else(Vec::new, FailureCause::taken_apart).into_iter()
   }
 }
 

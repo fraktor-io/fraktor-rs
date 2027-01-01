@@ -2,7 +2,7 @@
 
 The kernel names the context that calls it by the execution host, or else by the boundary of the actor system (`ShardBoundary::reentry_context_id`). A host without threads names nobody, so there only the boundary tells two contexts apart. Code that asks the host alone misses that name.
 
-One function of the actor kernel puts the two sources together: `effective_context_id` in `crates/actor/kernel/src/kernel/execution_host.rs`. It takes the name of the host from `OwnerRecord::caller` in `kernel/sync/owner_record.rs`, the lock record below it. `kernel/sync` is the foundation of the kernel and must not depend on `execution_host.rs`, which knows `ShardBoundary` (`tools/actor-architecture/tests/dependency_directions`). So the locks there ask the host themselves. This rule rejects every other question to the host.
+One function of the actor kernel puts the two sources together: `effective_context_id` in `crates/actor/kernel/src/kernel/execution_host.rs`. It takes the name of the host from `OwnerRecord::caller` in `kernel/sync/owner_record.rs`, the lock record below it. The caller hands in how its `ShardBoundary` names the context, because `execution_host.rs` lies below the executor. `kernel/sync` lies below `execution_host.rs` in turn and must not depend on it. So the locks there ask the host themselves. This rule rejects every other question to the host.
 
 ## Why a rule
 
@@ -36,7 +36,7 @@ It reads the arguments of a macro call when they parse as expressions. It expand
 
 ## How to fix a finding
 
-- In the actor kernel, call `effective_context_id(Some(&*boundary))`. Pass `None` only where no boundary is at hand, and then on both sides of the comparison.
+- In the actor kernel, call `effective_context_id(Some(&|| boundary.reentry_context_id()))`. Pass `None` only where no boundary is at hand, and then on both sides of the comparison.
 - In another crate, call `WeakActorSystem::caller_context_id`.
 
 ## What it does not see

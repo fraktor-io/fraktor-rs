@@ -39,7 +39,7 @@ impl Rule for DirectContextId {
   }
 
   fn help(&self) -> &'static str {
-    "Inside the actor kernel, call `crate::kernel::execution_host::effective_context_id(Some(&*boundary))`, or `effective_context_id(None)` where no `ShardBoundary` is at hand. In another crate, call `WeakActorSystem::caller_context_id`. To read the context that a log event recorded, name the trait: `LogEvent::context_id(event)`."
+    "Inside the actor kernel, call `crate::kernel::execution_host::effective_context_id(Some(&|| boundary.reentry_context_id()))`, or `effective_context_id(None)` where no `ShardBoundary` is at hand. In another crate, call `WeakActorSystem::caller_context_id`. To read the context that a log event recorded, name the trait: `LogEvent::context_id(event)`."
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {

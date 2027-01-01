@@ -163,7 +163,7 @@ impl InternalTaskExecutor {
 
   /// Names the calling context (`execution_host::effective_context_id`).
   fn effective_context(&self) -> Option<usize> {
-    effective_context_id(Some(&*self.boundary))
+    effective_context_id(Some(&|| self.boundary.reentry_context_id()))
   }
 
   /// Returns whether at least one queued task awaits draining.
@@ -323,7 +323,7 @@ impl InternalTaskExecutor {
       let this = self.this.clone();
       let ticket = Runnable::new(move || {
         let manual = ticket_manual.upgrade();
-        let ticket_context = effective_context_id(Some(&*ticket_boundary));
+        let ticket_context = effective_context_id(Some(&|| ticket_boundary.reentry_context_id()));
         let same_call = (ticket_in_execute.load(Ordering::Acquire)
           && (submitter.is_none() || ticket_context == submitter))
           || manual

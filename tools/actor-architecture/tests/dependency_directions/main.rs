@@ -29,6 +29,8 @@ const ACTOR_CRATES: &[&str] =
 const FOUNDATIONS: &[&str] = &[
   "bytes",
   "collections",
+  "drop_one_by_one",
+  "execution_host",
   "id_allocator",
   "io/buffer_allocation_error",
   "io/buffer_lease",
@@ -37,6 +39,8 @@ const FOUNDATIONS: &[&str] = &[
   "sync",
   "text",
   "timing",
+  "user_slot",
+  "user_value",
 ];
 
 #[test]

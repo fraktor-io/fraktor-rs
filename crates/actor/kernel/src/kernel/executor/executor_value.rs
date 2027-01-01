@@ -4787,7 +4787,7 @@ impl SharedTables {
   /// Names the caller's execution context with the boundary of this system
   /// (`execution_host::effective_context_id`).
   pub(crate) fn effective_context_id(&self) -> Option<usize> {
-    execution_host::effective_context_id(Some(&*self.boundary))
+    execution_host::effective_context_id(Some(&|| self.boundary.reentry_context_id()))
   }
 
   /// Returns the map key for per-context state in [`ExecutorState`].

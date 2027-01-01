@@ -31,7 +31,6 @@ use core::mem;
 use core::time::Duration;
 
 use crate::kernel::drop_one_by_one::DropOneByOne;
-use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::OwnerRecord;
 
 /// Runs `body`, and returns its payload instead when it unwinds.
@@ -163,7 +162,9 @@ pub(crate) fn resume_panic(payload: PanicPayload) -> ! {
 }
 
 /// Names the caller's execution context: by the execution host (on `std`, the
-/// thread), or else by `boundary` (`ShardBoundary::reentry_context_id`).
+/// thread), or else by `boundary`, which answers with `ShardBoundary::reentry_context_id`.
+/// It is asked only when the host names nobody. It is a function, because this module lies below
+/// the executor and does not know its boundary.
 ///
 /// Returns `None` when neither names it, and never `Some(usize::MAX)`, the
 /// number that names no context (`ExecutionHost::context_id`).
@@ -175,8 +176,8 @@ pub(crate) fn resume_panic(payload: PanicPayload) -> ! {
 /// boundary and ask the host themselves (`OwnerRecord::caller`). `syn-check`'s
 /// `direct-context-id` rejects a direct question to the host everywhere else.
 #[inline]
-pub(crate) fn effective_context_id(boundary: Option<&dyn ShardBoundary>) -> Option<usize> {
-  OwnerRecord::caller().or_else(|| OwnerRecord::named(boundary.and_then(|boundary| boundary.reentry_context_id())))
+pub(crate) fn effective_context_id(boundary: Option<&dyn Fn() -> Option<usize>>) -> Option<usize> {
+  OwnerRecord::caller().or_else(|| OwnerRecord::named(boundary.and_then(|boundary| boundary())))
 }
 
 /// Draws a random number from the host's source of randomness.
