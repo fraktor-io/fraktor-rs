@@ -32,7 +32,7 @@ drop-isolated-field crates/actor/kernel/src/kernel/dispatch/message_queue/contro
 drop-isolated-field crates/actor/kernel/src/kernel/dispatch/message_queue/logger_queue.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/dispatch/message_queue/single_consumer.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/dispatch/message_queue/unbounded_queue.rs 1 #4089
-drop-isolated-field crates/actor/kernel/src/kernel/dispatch/message_queue/unstarted_queue.rs 3 #4089
+drop-isolated-field crates/actor/kernel/src/kernel/dispatch/message_queue/unstarted_queue.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/dispatch/pool/execution_context_executor.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/event/lookup_event_bus.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/event/scanning_event_bus.rs 1 #4089

@@ -53,6 +53,8 @@ pub(super) enum At {
   Put,
   /// Inside the queue, which holds the message.
   HasPut,
+  /// Inside the log handler that gets the report of a failed send.
+  Report,
   /// Inside `drain`, before the queue gives anything away.
   Drain,
   /// Inside `drain`, after the queue emptied itself and before returning.

@@ -1,0 +1,18 @@
+{
+  "issue": 4012,
+  "behavior": "What a top-level actor is sent before its guardian starts it waits in the start, and the guardian sends it on one message at a time. A message that the queue of the actor refuses with a panic is one failed send with its own report. The actor starts all the same and handles the messages behind it. When a log handler panics at that report, the move ends there, the real queue takes over, and nobody gets the messages behind the failed one (Pekko v2.0.0 actor/RepointableActorRef.scala:224-250, actor/dungeon/Dispatch.scala:136-148,172-179)",
+  "spec": "crates/actor/kernel/specs/impl/unstarted_queue_takeover_impl.qnt",
+  "module": "unstarted_queue_takeover_impl",
+  "run": "aFailedSendCostsOneMessageTest",
+  "replay": "unstarted-queue-takeover",
+  "evidence": {
+    "operation": "Send messages to a mailbox before, during and after the move of its guardian, on a host that can block and on one that cannot. Let the queue of the actor panic at any of the moved messages, stop the guardian inside the report of each failed send, send and close from there, and let the log handler panic there",
+    "observation": "The phase of the guardian, the content of the real queue, the dead letters, the number of reports and what the actor handles match the model after each step",
+    "pending": {
+      "quint": "Locally, quint test passes the 14 runs of the module. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, unstarted_queue_takeover_matches_the_cached_walks passes, and it asserts that the 100 walks take every action on both hosts. The CI job URL of unstarted_queue_takeover_matches_quint_spec is filled in after merge.",
+      "rust": "Locally, unstarted_queue_takeover_rejects_each_cached_mutant names the action, the field, the step and both values of mutantMoveOnFailingEndsTheStart (turn) and mutantReportThrowsBehindTheMove (real). The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay stops at beginFailing in step 1 of trace 2. The panic of the queue leaves the move, and no report comes."
+    }
+  }
+}

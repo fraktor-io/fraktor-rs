@@ -11,7 +11,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `specs/impl/unstarted_queue_takeover_impl.qnt` on the real mailbox of
-//! a top-level actor (#2945).
+//! a top-level actor (#2945, #4012).
 //!
 //! The guardian's turn is `Mailbox::build_unstarted_queue` with `Mailbox::point`
 //! after it, on a thread that stops after each message it has put on the real
@@ -19,12 +19,17 @@
 //! front of the first lock of the queue of the start, where it has read that the
 //! real queue has not taken over.
 //!
+//! At `beginFailing` and `moveOnFailing` the real queue panics for the next message.
+//! The guardian then stops inside the report of that send, where the replay can send,
+//! close, and let the log handler panic (`reportThrows`).
+//!
 //! After each step the replay asks the mailbox for its messages. The queue of the
 //! start gets its locks from `SectionLocks`, so the replay sees whether that look,
 //! or the run before it, took one of them.
 //!
 //! `buffer`, `late` and `hand` are not compared, as nothing outside the queue can
-//! tell them apart. `look` has the count of the first two.
+//! tell them apart. `look` has the count of the first two. `unsent` is not compared
+//! either, as nobody has these messages: they are missing from every other place.
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use alloc::{
@@ -38,13 +43,14 @@ use alloc::{
 use core::{cell::RefCell, fmt, mem, result};
 use std::{
   collections::BTreeSet,
-  panic::resume_unwind,
+  panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
   sync::{
     atomic::{AtomicBool, Ordering},
     Mutex, OnceLock,
   },
 };
 
+use fraktor_actor_port::PanicPayload;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -54,6 +60,7 @@ use serde::Deserialize;
 
 use super::queue_stops_test::{mismatch, stop, At, Stopping};
 use super::{envelope, number, Mailbox};
+use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::dispatch::mailbox::{own_queue::Seat, MailboxCell, MailboxRun, Next, RunOutcome};
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, UnboundedQueue, UnstartedQueue};
 use crate::kernel::dispatch::{RunLimits, SystemMessage, Throughput};
@@ -65,7 +72,7 @@ const SPEC: &str = "../../crates/actor/kernel/specs/impl/unstarted_queue_takeove
 const MAIN: &str = "unstarted_queue_takeover_impl";
 const SEED: &str = "0x2945";
 // How many walks a replay has, and how many steps a walk.
-const WALKS: (usize, usize) = (60, 16);
+const WALKS: (usize, usize) = (100, 16);
 const BROKEN_WALKS: (usize, usize) = (12, 10);
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
@@ -80,6 +87,7 @@ enum Host {
 enum Turn {
   Waiting,
   Moving,
+  Reporting,
   Ended,
 }
 
@@ -117,11 +125,12 @@ struct Seen {
   sender: Sender,
   handled: Vec<u32>,
   dead: BTreeSet<u32>,
+  reports: usize,
   look: Look,
 }
 
 impl Seen {
-  fn fields(&self) -> [(&'static str, String); 10] {
+  fn fields(&self) -> [(&'static str, String); 11] {
     // The kernel's own queue, which a factory that throws leaves, shows only how many it holds.
     let real = if self.factory == Factory::Threw { format!("{}", self.real.len()) } else { format!("{:?}", self.real) };
     [
@@ -134,6 +143,7 @@ impl Seen {
       ("sender", format!("{:?}", self.sender)),
       ("handled", format!("{:?}", self.handled)),
       ("dead", format!("{:?}", self.dead)),
+      ("reports", self.reports.to_string()),
       ("look", format!("{:?}", self.look)),
     ]
   }
@@ -167,14 +177,44 @@ impl MailboxCell for Receiver {
   fn system_invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _message: SystemMessage) {}
 }
 
+/// What the log handler of the replay panics with.
+const LOG_PANIC: &str = "the log handler panics";
+
 /// The queue that the factory of the actor builds. The guardian stops in it after
 /// each message, and sends what the replay left `inside`, as a queue of the user may.
+/// It panics at the next message once `refuses` is set.
+///
+/// It is the log handler as well, where the guardian does the same with each report.
 struct RealQueue {
   queue: UnboundedQueue,
   holds: Mutex<Vec<u32>>,
+  refuses: AtomicBool,
+  reported: Mutex<Vec<u32>>,
+  log_panics: AtomicBool,
   inside: Mutex<Option<u32>>,
   mailbox: OnceLock<Weak<Mailbox<Receiver>>>,
   dead: Dead,
+}
+
+impl RealQueue {
+  /// Stops the guardian `at` its place, and sends from there what the replay left `inside`.
+  fn stop_and_send(&self, at: At) {
+    while stop(at) {
+      let Some(message) = self.inside.lock().unwrap().take() else { break };
+      let mailbox = self.mailbox.get().and_then(Weak::upgrade).expect("the mailbox of the queue");
+      send_to(&mailbox, message, &self.dead);
+    }
+  }
+
+  /// Gets the report of a send that failed with the number of its message.
+  fn report(&self, thrown: PanicPayload) {
+    let message = *thrown.downcast::<u32>().expect("what the queue panicked with");
+    self.reported.lock().unwrap().push(message);
+    self.stop_and_send(At::Report);
+    if self.log_panics.swap(false, Ordering::SeqCst) {
+      resume_unwind(Box::new(LOG_PANIC));
+    }
+  }
 }
 
 impl MessageQueue for RealQueue {
@@ -185,13 +225,12 @@ impl MessageQueue for RealQueue {
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> result::Result<(), Envelope> {
     let envelope = envelope.into_envelope();
     let given = number(&envelope);
+    if self.refuses.swap(false, Ordering::SeqCst) {
+      resume_unwind(Box::new(given));
+    }
     self.queue.enqueue(envelope)?;
     self.holds.lock().unwrap().push(given);
-    while stop(At::HasPut) {
-      let Some(message) = self.inside.lock().unwrap().take() else { break };
-      let mailbox = self.mailbox.get().and_then(Weak::upgrade).expect("the mailbox of the queue");
-      send_to(&mailbox, message, &self.dead);
-    }
+    self.stop_and_send(At::HasPut);
     Ok(())
   }
 
@@ -222,7 +261,7 @@ impl MessageQueue for RealQueue {
 /// One walk: a top-level actor, from before its start.
 struct World {
   // The guardian goes before the sender, which may wait for a lock that it holds.
-  guardian: Option<Stopping<Vec<u32>>>,
+  guardian: Option<(At, Stopping<Vec<u32>>)>,
   sender: Option<(u32, Steps)>,
   mailbox: Arc<Mailbox<Receiver>>,
   /// The run that keeps the scheduled bit, as messages are left.
@@ -244,6 +283,9 @@ impl World {
     let real = Arc::new(RealQueue {
       queue: UnboundedQueue::new(&SpinLockFactory),
       holds: Mutex::default(),
+      refuses: AtomicBool::new(false),
+      reported: Mutex::default(),
+      log_panics: AtomicBool::new(false),
       inside: Mutex::default(),
       mailbox: OnceLock::new(),
       dead: Arc::clone(&dead),
@@ -284,14 +326,14 @@ impl World {
   }
 
   /// On a host that can block, only the guardian itself gets a message in during
-  /// the move, from inside the queue of the user.
+  /// the move, from inside the queue or the log handler of the user.
   fn send(&mut self) -> Result {
     self.sent += 1;
     match &self.guardian {
-      | Some(guardian) if self.host == Host::CanBlock => {
+      | Some((at, guardian)) if self.host == Host::CanBlock => {
         *self.real.inside.lock().unwrap() = Some(self.sent);
         match guardian.goes_on()? {
-          | Some(At::HasPut) => Ok(()),
+          | Some(back) if back == *at => Ok(()),
           | other => Err(mismatch(format!("the guardian is at {other:?} after its own send")).into()),
         }
       },
@@ -316,30 +358,32 @@ impl World {
 
   fn begin(&mut self, throws: bool) -> Result {
     self.throws.store(throws, Ordering::SeqCst);
-    let mailbox = Arc::clone(&self.mailbox);
-    self.follow(Stopping::start(&[At::HasPut], move || {
+    let (mailbox, real) = (Arc::clone(&self.mailbox), Arc::clone(&self.real));
+    self.follow(Stopping::start(&[At::HasPut, At::Report], move || {
       let mut refused = Vec::new();
-      drop(mailbox.build_unstarted_queue(
-        &ActorRef::ignore(),
-        |envelope| refused.push(number(&envelope.into_one())),
-        drop,
-      ));
+      let moved = catch_unwind(AssertUnwindSafe(|| {
+        let refuse = |envelope: Refused| refused.push(number(&envelope.into_one()));
+        drop(mailbox.build_unstarted_queue(&ActorRef::ignore(), refuse, |thrown| real.report(thrown)));
+      }));
+      if let Err(thrown) = moved {
+        assert_eq!(thrown.downcast_ref(), Some(&LOG_PANIC), "only a log handler ends the move");
+      }
       mailbox.point();
       refused
     }))
   }
 
   fn move_on(&mut self) -> Result {
-    let guardian = self.guardian.take().ok_or_else(|| mismatch("the guardian does not move".into()))?;
+    let (_, guardian) = self.guardian.take().ok_or_else(|| mismatch("the guardian does not move".into()))?;
     guardian.resume()?;
     self.follow(guardian)
   }
 
-  /// Waits until the guardian has put one more message on the real queue, or has
-  /// started the actor.
+  /// Waits until the guardian has put one more message on the real queue, reports
+  /// that it could not, or has started the actor.
   fn follow(&mut self, guardian: Stopping<Vec<u32>>) -> Result {
-    if guardian.next_stop()?.is_some() {
-      self.guardian = Some(guardian);
+    if let Some(at) = guardian.next_stop()? {
+      self.guardian = Some((at, guardian));
     } else {
       self.dead.lock().unwrap().extend(guardian.ends()?);
     }
@@ -376,7 +420,19 @@ impl World {
       },
       | "begin" => self.begin(false)?,
       | "beginThrowing" => self.begin(true)?,
+      | "beginFailing" => {
+        self.real.refuses.store(true, Ordering::SeqCst);
+        self.begin(false)?;
+      },
       | "moveOn" | "mutantMoveOnTakesOverEarly" | "mutantMoveOnLooksAtTheStart" => self.move_on()?,
+      | "moveOnFailing" | "mutantMoveOnFailingEndsTheStart" => {
+        self.real.refuses.store(true, Ordering::SeqCst);
+        self.move_on()?;
+      },
+      | "reportThrows" | "mutantReportThrowsBehindTheMove" => {
+        self.real.log_panics.store(true, Ordering::SeqCst);
+        self.move_on()?;
+      },
       | "runOnce" => self.run_once()?,
       | "close" => self.close(),
       | other => return Err(mismatch(format!("unexpected action `{other}`")).into()),
@@ -401,6 +457,7 @@ impl World {
     Seen {
       turn: match (start.has_real(), &self.guardian) {
         | (false, _) => Turn::Waiting,
+        | (true, Some((At::Report, _))) => Turn::Reporting,
         | (true, Some(_)) => Turn::Moving,
         | (true, None) => Turn::Ended,
       },
@@ -421,6 +478,7 @@ impl World {
         .or_else(|| self.mailbox.with_cell(handled))
         .unwrap_or_default(),
       dead: self.dead.lock().unwrap().clone(),
+      reports: self.real.reported.lock().unwrap().len(),
       look,
     }
   }
@@ -583,8 +641,21 @@ fn replay(step: &str, (samples, steps): (usize, usize), mode: ReplayMode) -> Wal
 fn matches_the_model(mode: ReplayMode) {
   let walks = replay("step", WALKS, mode);
   assert!(walks.divergences.is_empty(), "the mailbox left the model: {:#?}", walks.divergences);
-  let actions =
-    ["begin", "beginSend", "beginThrowing", "close", "endSend", "moveOn", "runOnce", "send", "sendSystem", "start"];
+  let actions = [
+    "begin",
+    "beginFailing",
+    "beginSend",
+    "beginThrowing",
+    "close",
+    "endSend",
+    "moveOn",
+    "moveOnFailing",
+    "reportThrows",
+    "runOnce",
+    "send",
+    "sendSystem",
+    "start",
+  ];
   assert_eq!(walks.actions.into_iter().collect::<Vec<_>>(), actions);
   assert_eq!(walks.came_late.into_iter().collect::<Vec<_>>(), [Host::CanBlock, Host::CannotBlock]);
 }
@@ -597,6 +668,8 @@ fn rejects_each_mutant(mode: ReplayMode) {
     ("mutantStepOvertakes", "mutantSendOvertakes", "real", 2, "[1, 3]", "[1]"),
     ("mutantStepTakesOverEarly", "mutantMoveOnTakesOverEarly", "turn", 2, "Ended", "Moving"),
     ("mutantStepLooksAtTheStart", "mutantMoveOnLooksAtTheStart", "look", 3, asks, asks_nobody),
+    ("mutantStepFailureEndsTheStart", "mutantMoveOnFailingEndsTheStart", "turn", 2, "Ended", "Reporting"),
+    ("mutantStepReportsBehindTheMove", "mutantReportThrowsBehindTheMove", "real", 3, "[2, 3]", "[]"),
   ] {
     let divergences = replay(walk, BROKEN_WALKS, mode).divergences;
     let places: BTreeSet<_> = divergences.iter().map(|it| (it.action.as_str(), it.field)).collect();
