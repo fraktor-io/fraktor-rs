@@ -22,6 +22,9 @@ const OWNERS: &str = "check-tools-owners";
 /// What the matrix adds to the condition of its job.
 const HAS_PLAN: &str = " && needs.matrix-plan.result == 'success' }}";
 
+/// What the condition of the full check asks of `pr-ci-jobs`. `matrix-plan` runs beside that job.
+const NOT_DOCS_ONLY: &str = " && needs.pr-ci-jobs.outputs.docs-only != 'true'";
+
 /// Whether the condition of a job is `condition` and a plan.
 pub(super) fn needs_plan(job: &Value, condition: &str) -> bool {
   job["if"].as_str().and_then(|text| text.strip_suffix(HAS_PLAN)) == condition.strip_suffix(" }}")
@@ -46,7 +49,7 @@ pub(super) fn planned_matrices(ci: &Value) -> Check {
   if !plans_every_matrix(&jobs["matrix-plan"]) {
     return Err(
       "ci.yml: matrix-plan must run `xtask matrix-plan` once with the repository variable of each planned matrix, \
-       under the condition of the full check, and give its outputs"
+       beside pr-ci-jobs under the other conditions of the full check, and give its outputs"
         .into(),
     );
   }
@@ -80,8 +83,8 @@ fn plans_every_matrix(plan: &Value) -> bool {
   let step = plan["steps"].as_array().and_then(|steps| steps.last());
   step.is_some_and(|step| {
     step["id"] == "plan" && step.get("if").is_none() && step["env"] == env && exact_single_command(step, PLAN_CMD)
-  }) && plan["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
-    && plan["if"] == SELECT
+  }) && plan["needs"] == json!(["schedule-gate"])
+    && plan["if"] == SELECT.replacen(NOT_DOCS_ONLY, "", 1)
     && plan["outputs"] == outputs
     && no_step_continues_on_error(plan)
 }

@@ -262,10 +262,12 @@ jobs:
   # or 16, and any other value fails this job. Without a variable the measured weights of the work
   # give it, at most 8 (`check_domain::matrix_plan`). A variable takes effect with the next run,
   # without a pull request. It runs on every event that runs one of the matrices, so it cannot be a
-  # step of pr-ci-jobs, which the hourly run skips.
+  # step of pr-ci-jobs, which the hourly run skips. It runs beside pr-ci-jobs, because nothing that
+  # job selects changes the plan. A documentation-only change therefore plans shards that no matrix
+  # uses: the matrices themselves still need pr-ci-jobs.
   matrix-plan:
-    needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest
     timeout-minutes: 10

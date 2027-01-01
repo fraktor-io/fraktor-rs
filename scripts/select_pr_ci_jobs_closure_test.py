@@ -22,6 +22,8 @@ import select_pr_ci_jobs as mod  # noqa: E402
 
 DEPENDENCY_KINDS = ("dependencies", "build-dependencies", "dev-dependencies")
 SKIPPED_FAMILIES = ("persistence", "remote", "cluster")
+# no-std-reentry builds it too. PATH_RULES has no row for it, so that a change of it runs every heavy job.
+TOOL_WITHOUT_A_ROW = "tools/wasm-browser-prototype"
 
 
 def tools_of_heavy_jobs() -> dict[str, frozenset[str]]:
@@ -115,7 +117,7 @@ class StandaloneToolClosureTests(unittest.TestCase):
         crates = skipped_crates(mod.ROOT)
         for family in SKIPPED_FAMILIES:
             self.assertTrue(any(path.startswith(f"crates/{family}") for path in crates), family)
-        for tool in tools_of_heavy_jobs():
+        for tool in (*tools_of_heavy_jobs(), TOOL_WITHOUT_A_ROW):
             with self.subTest(tool=tool):
                 self.assertEqual(closure(mod.ROOT, tool, dev_of_crates=True) & set(crates), set())
 
