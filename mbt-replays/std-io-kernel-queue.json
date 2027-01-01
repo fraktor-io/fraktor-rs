@@ -1,0 +1,20 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/boundary/std_io_kernel_queue_boundary.qnt",
+  "source": "crates/actor/adaptor-std/src/io/sys/host_waits_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "target_files": [
+    "crates/actor/adaptor-std/src/io/sys/kernel_queue.rs",
+    "crates/actor/domain/src/io/host/host_waits.rs"
+  ],
+  "role": "positive",
+  "negative_controls": [
+    "std-io-kernel-queue-mutants"
+  ],
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-std",
+  "target": "fraktor_actor_adaptor_std",
+  "job": "quint",
+  "step": "Std adaptor MBT",
+  "test": "io::sys::host_waits_mbt_test::std_io_kernel_queue_matches_quint_spec"
+}

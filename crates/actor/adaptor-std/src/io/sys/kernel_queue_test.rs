@@ -16,16 +16,20 @@
 
 //! What the group of sockets keeps of the answers of an Apple kernel. The sockets are of the Unix domain only.
 
+use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use fraktor_actor_domain::io::host::{HostAnswer, HostWaits, WaitChange};
 use fraktor_actor_domain::io::Readiness;
 use fraktor_actor_port::io::ids::{ChannelKey, SelectorId};
 use libc::{EINVAL, ENOENT, ENOMEM, EVFILT_READ, EVFILT_WRITE, EV_ADD, EV_DELETE, EV_ERROR, EV_ONESHOT};
 use socket2::Socket;
 
-use super::{apply, change, Event, SocketSet};
+use super::{apply, change, side, Event, SocketSet};
+use crate::io::sys::host_waits_mbt_test::{Group, Host, Kernel, Queue, Waited};
 use crate::io::unix_pair_test::pair;
+use crate::tests::dilated;
 
 const NOTHING: Readiness = Readiness { read: false, write: false };
 const READ: Readiness = Readiness { read: true, write: false };
@@ -37,7 +41,7 @@ const KEY: ChannelKey = ChannelKey::new(SelectorId::new(1), 0, 0);
 /// What the kernel holds of `socket` as `set` knows it, and whether the next wait asks the kernel again.
 fn state(set: &SocketSet, socket: &Socket) -> (Readiness, bool) {
   let descriptor = socket.as_raw_fd();
-  (set.asked[&descriptor].held, set.changed.contains(&descriptor))
+  (set.asked[&descriptor].waits.held, set.changed.contains(&descriptor))
 }
 
 /// The receipt of `change` with no more than `kqueue(2)` promises: `EV_ERROR` in the flags, and the error in `data`.
@@ -55,6 +59,96 @@ fn takes_from_the_kernel(set: &SocketSet, socket: &Socket, filter: i16) -> bool 
       false
     },
   }
+}
+
+impl Queue {
+  /// Hands over what has changed as `SocketSet::wait` does, and writes the receipts that `kernel` stands for. A
+  /// change that it accepts is made in the real queue.
+  fn hand_over(&mut self, kernel: Kernel) {
+    let changes = self.set.changes();
+    let answers = changes.iter().enumerate().map(|(place, event)| {
+      let wanted = if event.flags & EV_ADD != 0 { WaitChange::Add } else { WaitChange::Remove };
+      (*event, kernel.answer(place, side(event.filter), wanted))
+    });
+    let mut receipts = Vec::new();
+    for (event, answer) in answers {
+      match answer {
+        | HostAnswer::Accepted => receipts.extend(apply(&self.set.queue, &[event]).expect("the queue is open")),
+        | HostAnswer::Refused => receipts.push(receipt(event, ENOMEM)),
+        | HostAnswer::Missing => break,
+      }
+    }
+    self.set.note(&changes, &receipts);
+  }
+}
+
+impl Host for Queue {
+  fn open() -> Self {
+    let (set, _waker) = SocketSet::open().expect("an empty group");
+    let (socket, peer) = pair();
+    let mut queue = Self { set, _waker, socket, peer };
+    queue.ask(NOTHING);
+    queue
+  }
+
+  fn ask(&mut self, waits: Readiness) {
+    self.set.ask(KEY, &self.socket, waits);
+  }
+
+  fn peer_sends(&mut self) {
+    self.peer.write_all(&[1]).expect("there is room");
+  }
+
+  fn take_input(&mut self) {
+    assert_eq!(self.socket.read(&mut [0; 2]).expect("a byte is there"), 1);
+  }
+
+  /// Waits for real. Only a kernel that lacks memory or says nothing has its receipts written here.
+  fn wait(&mut self, kernel: Kernel, limit: Duration) -> Waited {
+    let found = match kernel {
+      | Kernel::Obeys => self.set.wait(Duration::ZERO),
+      | Kernel::HasForgotten => {
+        for event in self.set.changes().into_iter().filter(|event| event.flags & EV_DELETE != 0) {
+          assert!(takes_from_the_kernel(&self.set, &self.socket, event.filter), "the kernel waited for it");
+        }
+        self.set.wait(Duration::ZERO)
+      },
+      | Kernel::LacksMemory(_) | Kernel::Answers(_) => {
+        self.hand_over(kernel);
+        self.set.collect(Duration::ZERO)
+      },
+    };
+    let told = found.expect("the host waits").remove(&KEY).unwrap_or_default();
+    Waited { told, limit: HostWaits::longest(limit, !self.set.changed.is_empty()) }
+  }
+
+  /// Asks the kernel what it waits for by taking it away. What was there is put back.
+  fn group(&self) -> Group {
+    let descriptor = self.socket.as_raw_fd();
+    let [read, write] = [EVFILT_READ, EVFILT_WRITE].map(|filter| {
+      let is_hosted = takes_from_the_kernel(&self.set, &self.socket, filter);
+      if is_hosted {
+        let again = apply(&self.set.queue, &[change(descriptor, filter, EV_ADD | EV_ONESHOT)]);
+        assert_eq!(again.expect("the queue is open")[0].data as i32, 0, "the kernel waits again");
+      }
+      is_hosted
+    });
+    let is_changed = self.set.changed.contains(&descriptor);
+    Group { waits: self.set.asked[&descriptor].waits, hosted: Readiness { read, write }, is_changed }
+  }
+}
+
+/// The wait itself has to end early, and not only to know that it should.
+#[test]
+fn looks_again_soon_while_the_kernel_refuses() {
+  let (mut set, _waker) = SocketSet::open().expect("an empty group");
+  // SAFETY: `kqueue` takes nothing, and nobody else has the new descriptor.
+  let refused = Socket::from(unsafe { OwnedFd::from_raw_fd(libc::kqueue()) });
+  set.ask(KEY, &refused, WRITE);
+  let (limit, start) = (dilated(Duration::from_secs(5)), Instant::now());
+  assert!(set.wait(limit).expect("the host waits").is_empty());
+  assert!(start.elapsed() < limit, "it waited as long as it may");
+  assert_eq!(state(&set, &refused), (NOTHING, true), "the request is left");
 }
 
 #[test]

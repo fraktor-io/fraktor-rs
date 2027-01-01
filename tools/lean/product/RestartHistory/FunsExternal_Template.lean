@@ -326,6 +326,13 @@ axiom core.time.Duration.Insts.CoreCmpPartialOrdDuration.partial_cmp
 @[rust_fun "core::time::{core::time::Duration}::from_secs"]
 axiom core.time.Duration.from_secs : Std.U64 → Result core.time.Duration
 
+/-- [core::time::{core::time::Duration}::from_millis]:
+    Source: '/rustc/library/core/src/time.rs', lines 326:4-326:53
+    Name pattern: [core::time::{core::time::Duration}::from_millis]
+    Visibility: public -/
+@[rust_fun "core::time::{core::time::Duration}::from_millis"]
+axiom core.time.Duration.from_millis : Std.U64 → Result core.time.Duration
+
 /-- [core::time::{core::time::Duration}::from_nanos]:
     Source: '/rustc/library/core/src/time.rs', lines 383:4-383:51
     Name pattern: [core::time::{core::time::Duration}::from_nanos]
