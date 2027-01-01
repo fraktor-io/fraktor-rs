@@ -85,6 +85,15 @@ scenarios:
     - conflateUpstreamFailureTest
     - batchDeferAndReseedTest
     - conflateZeroCostTest
+    - batchCompletesWithNothingHeldTest
+    - batchCompletesAfterHeldBatchTest
+    - batchCompletesAfterPendingElementTest
+    - batchCompletesAfterReseedTest
+    - batchDrainSeedStopTest
+    - batchDrainSeedResumeTest
+    - batchDrainSeedRestartTest
+    - conflateCompletesWithNothingHeldTest
+    - conflateCompletesAfterHeldAggregateTest
     quint_invariants:
     - resumeKeepsBatch
     - failuresRespectStrategy
@@ -92,6 +101,9 @@ scenarios:
     - batchPendingBackpressures
     - batchPreservesPendingOnFlush
     - conflateNeverBackpressures
+    - batchDrainsBeforeComplete
+    - batchPreservesPendingOnDrain
+    - drainFailureEndsStream
     quint_actions:
     - batchPushCostFail
     - batchPushSeedFail
@@ -105,6 +117,10 @@ scenarios:
     - batchPullFlush
     - conflatePush
     - conflatePull
+    - batchUpstreamComplete
+    - batchPullDrain
+    - batchPullDrainSeedFail
+    - conflateUpstreamComplete
     mbt_replays:
     - mbt-replays/stream-rate-buffer-ops.json
     rust_tests:
@@ -119,6 +135,7 @@ scenarios:
     - crates/stream/kernel/tests/quint_replays/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_rejects_mutants
     - crates/stream-testkit/bundle/tests/flow_batch_spec.rs::backpressure_subscriber_when_upstream_is_slower
     - crates/stream-testkit/bundle/tests/flow_batch_spec.rs::restart_and_continue_when_pending_element_cost_fn_throws_during_flush
+    - crates/stream-testkit/bundle/tests/flow_batch_spec.rs::complete_when_pending_seed_throws_at_end_of_stream_and_supervision_is_restart
     - crates/stream-testkit/bundle/tests/flow_batch_weighted_spec.rs::not_aggregate_heavy_elements
     - crates/stream-testkit/bundle/tests/flow_conflate_spec.rs::conflate_elements_while_downstream_is_silent
     - crates/stream-testkit/bundle/tests/flow_conflate_spec.rs::resume_when_aggregate_throws_and_a_resuming_decider_is_used
@@ -208,6 +225,22 @@ negative_control_runs:
     breaks: [failuresKeepTheirInstance]
     mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
   batchUpstreamFailureTest:
+    ears_ids: [EARS-SRB-006]
+    breaks: [failuresKeepTheirInstance]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
+  batchCompletesAfterPendingElementTest:
+    ears_ids: [EARS-SRB-004]
+    breaks: [batchPreservesPendingOnDrain]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
+  batchCompletesAfterHeldBatchTest:
+    ears_ids: [EARS-SRB-004]
+    breaks: [batchDrainsBeforeComplete]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
+  conflateCompletesAfterHeldAggregateTest:
+    ears_ids: [EARS-SRB-004]
+    breaks: [batchDrainsBeforeComplete]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
+  batchDrainSeedStopTest:
     ears_ids: [EARS-SRB-006]
     breaks: [failuresKeepTheirInstance]
     mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
