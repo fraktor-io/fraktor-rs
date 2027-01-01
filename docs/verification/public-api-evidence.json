@@ -5572,7 +5572,7 @@
       "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt#refusedSessionsShareNoName",
       "crates/remote/adaptor-std/specs/interface/remote_peer_subject_verifier_contract.qnt#verifiedSessionsShareAName"
     ],
-    "scope": "The verifier that compares the names of the peer's certificate with the own ones. The theorems give the verdict for every list of names. A walk presents certificates with one name, several names, and none to loopback sessions of the std and the Tokio adaptor, with the verifier on either side and another certificate for the role that a side does not play, and has a negative control for each rule. Example tests cover the reasons of a refusal and certificates that cannot be read."
+    "scope": "The verifier that compares the names of the peer's certificate with the own ones. The theorems give the verdict for every list of names. A walk presents certificates with one name, several names, two common names in one relative distinguished name, and none to loopback sessions of the std and the Tokio adaptor, with the verifier on either side and another certificate for the role that a side does not play, and has a negative control for each rule. Example tests cover the reasons of a refusal and certificates that cannot be read."
   },
   "remote-tls-session": {
     "mbt": [

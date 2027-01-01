@@ -37,7 +37,8 @@ use super::{
 
 /// What one side brings to the handshake.
 struct Node {
-  common_name: Option<String>,
+  /// All in one relative distinguished name, in the order of the certificate.
+  common_names: Vec<String>,
   dns_names: Vec<String>,
   other_names: Vec<String>,
   spare: Spare,
@@ -59,7 +60,7 @@ enum Role {
   Server,
 }
 
-/// A value of a sum type with at most a text in it.
+/// A value of a sum type.
 #[derive(Deserialize)]
 struct Variant {
   tag: String,
@@ -70,7 +71,7 @@ impl Node {
   fn new(common_name: &str, dns_names: &[&str]) -> Self {
     let dns_names = dns_names.iter().copied().map(ToOwned::to_owned).collect();
     Self {
-      common_name: Some(common_name.to_owned()),
+      common_names: vec![common_name.to_owned()],
       dns_names,
       other_names: Vec::new(),
       spare: Spare::Shown,
@@ -80,10 +81,16 @@ impl Node {
 
   fn pick(picks: &Picks<'_>, side: &str) -> Self {
     let name: Variant = picks.get(&format!("{side}Name"));
+    let text = |value: &Value| value.as_str().expect("a name").to_owned();
     let verifier: Variant = picks.get(&format!("{side}Verifier"));
     let spare: Variant = picks.get(&format!("{side}Spare"));
     Self {
-      common_name: name.value.as_str().filter(|_| name.tag == "Named").map(ToOwned::to_owned),
+      common_names: match name.tag.as_str() {
+        | "NoCommonName" => Vec::new(),
+        | "Named" => vec![text(&name.value)],
+        | "Several" => ["first", "second"].map(|place| text(&name.value[place])).into(),
+        | other => panic!("no common name of the spec: {other}"),
+      },
       dns_names: picks.get(&format!("{side}Dns")),
       other_names: picks.get(&format!("{side}Other")),
       spare: match spare.tag.as_str() {
@@ -97,7 +104,7 @@ impl Node {
   }
 
   fn certificate(&self, certificates: &Certificates) -> Identity {
-    certificates.issue(self.common_name.as_deref(), &self.dns_names, &self.other_names)
+    certificates.issue(&self.common_names, &self.dns_names, &self.other_names)
   }
 
   /// The engines of this node, which plays `role` in a handshake with `peer`. The engine for the other role is not
@@ -112,7 +119,7 @@ impl Node {
     let spare = match self.spare {
       | Spare::Shown => verifier(&shown),
       | Spare::LikeThePeer => verifier(&peer.certificate(certificates)),
-      | Spare::LikeNobody => verifier(&certificates.issue(Some("nobody.example.com"), &[], &[])),
+      | Spare::LikeNobody => verifier(&certificates.issue(&["nobody.example.com".to_owned()], &[], &[])),
     };
     match role {
       | Role::Client => engines.with_peer_subject_verifiers(spare, verifier(&shown)),
@@ -225,6 +232,8 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
   for name in [
     "IgnoreAlternativeNames",
     "IgnoreCommonName",
+    "TakeFirstCommonName",
+    "TakeLastOfEqualNames",
     "CountOtherNames",
     "SkipClient",
     "SkipServer",

@@ -22,7 +22,7 @@ use std::collections::BTreeSet;
 use fraktor_remote_port::tls::TlsError;
 use rcgen::{CertificateParams, DistinguishedName, DnType, Ia5String, KeyPair, SanType};
 
-use super::{super::tls_resources_test::load_cert, get_all_subject_names};
+use super::{super::tls_resources_test::load_cert, get_all_subject_names, upper_case, UNCHANGED_BY_JAVA};
 
 const COMMON_NAME: &[u8] = &[0x55, 4, 3];
 const COUNTRY: &[u8] = &[0x55, 4, 6];
@@ -154,6 +154,9 @@ fn among_the_common_names_of_one_place_the_value_that_sorts_first_counts() {
     (vec![text("#040111"), (0x04, b"\x11")], Some("#040111")),
     (vec![(0x04, b"\x11"), text("#040111")], None),
     (vec![(0x1C, b"\0\0\0!"), text("\"")], Some("\"")),
+    // A lone surrogate takes the character after it along, and a last odd byte counts.
+    (vec![(0x1E, b"\xD8\0\0x"), text("\u{FFFD}A")], Some("\u{FFFD}")),
+    (vec![(0x1E, b"\0ce"), text("C")], Some("C")),
   ] {
     let common_names: Vec<_> = values.iter().map(|&(tag, value)| attribute(COMMON_NAME, tag, value)).collect();
     let with = |kind| [common_names.as_slice(), &[attribute(kind, 0x13, b"US")]].concat();
@@ -163,6 +166,40 @@ fn among_the_common_names_of_one_place_the_value_that_sorts_first_counts() {
       assert_eq!(get_all_subject_names(&certificate(&subject, None)), Ok(expected.clone()), "{values:?}");
     }
     assert_eq!(get_all_subject_names(&certificate(&[with(COUNTRY)], None)), Ok(names([])), "{values:?} and a country");
+  }
+}
+
+/// The table of `String.toUpperCase(Locale.ROOT)` on Temurin 26.0.2 and 27: how many characters it changes, and the
+/// FNV-1a hash of the UTF-16 code units of each of them and its upper case. It fails when a new version of Rust changes
+/// more characters than Java.
+#[test]
+fn the_upper_case_is_the_one_of_java_for_every_character() {
+  let (mut changed, mut hash) = (0, 0xCBF2_9CE4_8422_2325_u64);
+  for character in char::MIN..=char::MAX {
+    let text = character.to_string();
+    let upper = upper_case(&text);
+    if upper != text {
+      changed += 1;
+      for unit in text.encode_utf16().chain(upper.encode_utf16()) {
+        hash = (hash ^ u64::from(unit)).wrapping_mul(0x0100_0000_01B3);
+      }
+    }
+  }
+  assert_eq!((changed, hash), (1580, 0xC040_6AD6_4389_FFD3));
+}
+
+/// On Temurin 26.0.2 and 27 none of these characters is equal to what Rust has as its upper case.
+#[test]
+fn a_character_without_upper_case_in_java_sorts_as_itself() {
+  for character in UNCHANGED_BY_JAVA {
+    let (own, mapped) = (character.to_string(), character.to_uppercase().to_string());
+    assert_ne!(own, mapped, "Rust has an upper case");
+    let expected = if character < '\u{10000}' { &own } else { &mapped };
+    for order in [[&own, &mapped], [&mapped, &own]] {
+      let subject = [order.map(|name| attribute(COMMON_NAME, 0x0C, name.as_bytes())).into()];
+      let found = get_all_subject_names(&certificate(&subject, None));
+      assert_eq!(found, Ok(names([expected.as_str()])), "{:x}", u32::from(character));
+    }
   }
 }
 
@@ -180,6 +217,13 @@ fn a_common_name_of_any_text_type_is_read() {
     (0x1C, b"\0\0\0c\0\0\x65\xE5\0\x01\xF3\x0D", Some("c\u{65E5}\u{1F30D}")),
     (0x1E, b"\x00c\x65\xE5", Some("c\u{65E5}")),
     (0x1E, b"\xD8\0x", Some("\u{FFFD}")),
+    (0x1E, b"\xD8\0\0x", Some("\u{FFFD}")),
+    (0x1E, b"\0x\xD8\0\0y\0z", Some("x\u{FFFD}z")),
+    (0x1E, b"\xD8\0\xD8\0\0x", Some("\u{FFFD}x")),
+    (0x1E, b"\xD8\0\xD8\0\xDC\0", Some("\u{FFFD}\u{FFFD}")),
+    (0x1E, b"\xDC\0\0x", Some("\u{FFFD}x")),
+    (0x1E, b"\0ce", Some("c\u{FFFD}")),
+    (0x1E, b"c", Some("\u{FFFD}")),
     // A NumericString, a VisibleString, and an OCTET STRING.
     (0x12, b"cn", None),
     (0x1A, b"cn", None),

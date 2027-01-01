@@ -40,6 +40,30 @@ const EXTENSIONS: u8 = 0xA3;
 const SUBJECT_ALTERNATIVE_NAME: ExactBytes<'_> = ExactBytes::new(&[0x55, 0x1D, 0x11]);
 /// `dNSName` of a `GeneralName`, the one kind of alternative name that counts.
 const DNS_NAME: u8 = 0x82;
+/// The characters that have an upper case in Rust 1.100.1 and none on Temurin 26.0.2 and 27.
+const UNCHANGED_BY_JAVA: [char; 21] = [
+  '\u{277}',
+  '\u{27C}',
+  '\u{AB4B}',
+  '\u{AB4C}',
+  '\u{1DF41}',
+  '\u{1DF49}',
+  '\u{1DF4B}',
+  '\u{1DF4E}',
+  '\u{1DF52}',
+  '\u{1DF69}',
+  '\u{1DF6B}',
+  '\u{1DF6D}',
+  '\u{1DF6F}',
+  '\u{1DF73}',
+  '\u{1DF75}',
+  '\u{1DF77}',
+  '\u{1DF79}',
+  '\u{1DF7B}',
+  '\u{1DF7D}',
+  '\u{1DF7F}',
+  '\u{1DF95}',
+];
 
 /// Reads the common name and the DNS names among the subject alternative names of a certificate in DER form.
 ///
@@ -96,9 +120,22 @@ fn sort_key(tag: u8, value: &[u8], encoded: &[u8]) -> Vec<u16> {
       let digits: Vec<_> = encoded.iter().map(|byte| format!("{byte:02x}")).collect();
       format!("#{}", digits.concat())
     },
-    | Some(encoding) => decode(encoding, value).to_uppercase(),
+    | Some(encoding) => upper_case(&decode(encoding, value)),
   };
   text.encode_utf16().collect()
+}
+
+/// `String.toUpperCase(Locale.ROOT)` of Java 26 and 27.
+fn upper_case(text: &str) -> String {
+  let mut upper = String::with_capacity(text.len());
+  for character in text.chars() {
+    if UNCHANGED_BY_JAVA.contains(&character) {
+      upper.push(character);
+    } else {
+      upper.extend(character.to_uppercase());
+    }
+  }
+  upper
 }
 
 fn add_alternative_names(extensions: &[u8], names: &mut BTreeSet<String>) -> Result<(), TlsError> {
@@ -135,11 +172,23 @@ fn decode(encoding: CommonNameEncoding, value: &[u8]) -> String {
       .map(u32::from_be_bytes)
       .map(|point| char::from_u32(point).expect("CommonNameEncoding checked every scalar"))
       .collect(),
-    | CommonNameEncoding::Utf16Be => {
-      let units = value.as_chunks().0.iter().copied().map(u16::from_be_bytes);
-      char::decode_utf16(units).map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
-    },
+    | CommonNameEncoding::Utf16Be => utf16(value),
   }
+}
+
+/// A high surrogate takes the next code unit along, also when that is no low surrogate and both become one replacement
+/// character. A last odd byte is replaced as well, alone or with the high surrogate in front of it.
+fn utf16(mut value: &[u8]) -> String {
+  let mut text = String::new();
+  while !value.is_empty() {
+    let is_high_surrogate = matches!(value, [0xD8..=0xDB, _, ..]);
+    let length = if is_high_surrogate { 4 } else { 2 };
+    let (character, rest) = value.split_at(length.min(value.len()));
+    let units = character.as_chunks().0.iter().copied().map(u16::from_be_bytes);
+    text.push(char::decode_utf16(units).next().and_then(Result::ok).unwrap_or(char::REPLACEMENT_CHARACTER));
+    value = rest;
+  }
+  text
 }
 
 fn latin1(value: &[u8]) -> String {
