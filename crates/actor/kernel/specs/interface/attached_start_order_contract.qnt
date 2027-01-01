@@ -9,6 +9,10 @@
 // message after the other, and it holds a lock meanwhile. Whoever sends before that leaves the message with the
 // guardian. Whoever sends meanwhile waits for the lock and then hands the message to the dispatcher itself (#3969).
 //
+// The wait for a message has a limit, `pekko.actor.unstarted-push-timeout`. When it runs out, the message goes to the
+// dead letters. It is on no queue then, and its sender asks for no run. A system message must not be lost, so its
+// sender waits without a limit. The guardian sends on the system messages that have waited ahead of the others.
+//
 // The same holds for a pool, whose routees start before its head does. What waits is routed behind that, and an actor
 // of the pool sends "itself" a message by way of the pool.
 //
@@ -16,6 +20,7 @@
 // impl: actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-137
 // impl: actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
 // impl: actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-290
+// impl: actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-304
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:80-84
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
 // impl: actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-128
@@ -26,8 +31,13 @@
 // The dispatcher runs each task on the thread that hands it over, before `execute` returns. The guardian stops
 // behind each `execute` until the next step. So every state is one that a sender can meet.
 //
-// Left out: a sender that waits longer than `pekko.actor.unstarted-push-timeout`, whose message becomes a dead
-// letter, system messages, and a dispatcher that refuses a task (`rejected_actor_start_contract.qnt`).
+// The head of a pool takes the system messages, on a dispatcher whose threads are its own. So they ask for no task of
+// the dispatcher above, and the guardian does not stop behind them.
+//
+// The limit is either longer than the guardian takes, or so short that it runs out while the guardian sends on.
+//
+// Left out: the `Warning` beside the dead letter (`RepointableActorRef.scala:282-289`), and a dispatcher that refuses
+// a task (`rejected_actor_start_contract.qnt`).
 module attached_start_order_contract {
   // fraktor-added: bound of the messages that the senders of one run of the model send.
   pure val MAX_SENDS = 4
@@ -37,30 +47,48 @@ module attached_start_order_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-137
   type Phase = Creating | Created | HandingOn | Started
 
-  // The actor sends itself a `Plain` message when it handles an `Echo`.
-  // fraktor-added: the two messages of the model.
-  type Msg = Plain | Echo
+  // The actor sends itself a `Plain` message when it handles an `Echo`. `System` is a system message.
+  // fraktor-added: the three messages of the model.
+  type Msg = Plain | Echo | System
 
   // How many messages the actor has handled, how many tasks the guardian and the senders have given the dispatcher,
-  // and whether a sender waits. The run that creates the actor does not count.
+  // whether a sender waits, how many system messages are handled, and how many messages are dead letters. The run that
+  // creates the actor does not count.
   // fraktor-added: what a user can see.
-  type Seen = { handled: int, byGuardian: int, bySender: int, waits: bool }
+  type Seen = { handled: int, byGuardian: int, bySender: int, waits: bool, system: int, dead: int }
 
-  // `kept` is the queue of the `UnstartedCell`, and `held` has the message of a sender that waits for its lock.
+  // `kept` is the queue of the `UnstartedCell`, `keptSystem` is the length of its `sysmsgQueue`, and `held` has the
+  // message of a sender that waits for its lock. `isShort` says whether the limit of that wait runs out.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:209-222
-  type State = { phase: Phase, kept: List[Msg], held: List[Msg], sent: int, seen: Seen }
+  type State = {
+    isShort: bool,
+    phase: Phase,
+    kept: List[Msg],
+    keptSystem: int,
+    held: List[Msg],
+    sent: int,
+    systemSent: int,
+    seen: Seen,
+  }
 
   // fraktor-added: the one state variable.
   var state: State
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:97-105
-  pure val initial: State = {
+  pure def initial(isShort: bool): State = {
+    isShort: isShort,
     phase: Creating,
     kept: [],
+    keptSystem: 0,
     held: [],
     sent: 0,
-    seen: { handled: 0, byGuardian: 0, bySender: 0, waits: false },
+    systemSent: 0,
+    seen: { handled: 0, byGuardian: 0, bySender: 0, waits: false, system: 0, dead: 0 },
   }
+
+  // fraktor-added: what a user can see while no system message and no dead letter is there.
+  pure def seenOf(handled: int, byGuardian: int, bySender: int, waits: bool): Seen =
+    { handled: handled, byGuardian: byGuardian, bySender: bySender, waits: waits, system: 0, dead: 0 }
 
   // What an actor that has started handles in the run for `msg`. Its own message comes in the same run.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-295
@@ -74,39 +102,77 @@ module attached_start_order_contract {
     seen: { ...s.seen, handled: s.seen.handled + handledFor(msg), bySender: s.seen.bySender + 1, waits: false },
   }
 
+  // The limit has run out, and the message is nowhere but in the dead letters.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:282-289
+  pure def givenUp(s: State): State = { ...s, seen: { ...s.seen, dead: s.seen.dead + 1 } }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-290
   pure def sentIn(s: State, msg: Msg): State = {
     pure val counted = { ...s, sent: s.sent + 1 }
     match s.phase {
       | Creating => { ...counted, kept: s.kept.append(msg) }
       | Created => { ...counted, kept: s.kept.append(msg) }
-      | HandingOn => { ...counted, held: [msg], seen: { ...s.seen, waits: true } }
+      | HandingOn => if (s.isShort) givenUp(counted) else { ...counted, held: [msg], seen: { ...s.seen, waits: true } }
       | Started => dispatchedBySender(counted, msg)
     }
   }
+
+  // The cell that has started takes `count` system messages.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:94-98
+  pure def systemHandled(s: State, count: int): State = { ...s, seen: { ...s.seen, system: s.seen.system + count } }
+
+  // The wait for the lock has no limit here.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-304
+  pure def systemSentIn(s: State): State = {
+    pure val counted = { ...s, sent: s.sent + 1, systemSent: s.systemSent + 1 }
+    match s.phase {
+      | Creating => { ...counted, keptSystem: s.keptSystem + 1 }
+      | Created => { ...counted, keptSystem: s.keptSystem + 1 }
+      | HandingOn => { ...counted, held: [System], seen: { ...s.seen, waits: true } }
+      | Started => systemHandled(counted, 1)
+    }
+  }
+
+  // The guardian empties the `sysmsgQueue` before it turns to the next message.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:227-240
+  pure def systemMessagesHandedOn(s: State): State = { ...systemHandled(s, s.keptSystem), keptSystem: 0 }
 
   // The guardian sends the next message on. What the actor sends itself meanwhile is on its own thread, so it enters
   // the lock and waits behind the others.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:242-246
   pure def handedOn(s: State): State = {
     pure val rest = s.kept.tail()
+    pure val emptied = systemMessagesHandedOn(s)
     {
-      ...s,
+      ...emptied,
       phase: HandingOn,
       kept: if (s.kept.head() == Echo) rest.append(Plain) else rest,
-      seen: { ...s.seen, handled: s.seen.handled + 1, byGuardian: s.seen.byGuardian + 1 },
+      seen: { ...emptied.seen, handled: s.seen.handled + 1, byGuardian: s.seen.byGuardian + 1 },
     }
   }
 
   // The started cell takes over, and the lock is free for the sender that waits.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:247-249
   pure def takenOver(s: State): State = {
-    pure val started = { ...s, phase: Started }
-    if (s.held == []) started else dispatchedBySender(started, s.held.head())
+    pure val started = { ...systemMessagesHandedOn(s), phase: Started }
+    if (s.held == []) {
+      started
+    } else if (s.held.head() == System) {
+      pure val handled = systemHandled(started, 1)
+      { ...handled, held: [], seen: { ...handled.seen, waits: false } }
+    } else {
+      dispatchedBySender(started, s.held.head())
+    }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:718-719
-  action init: bool = state' = initial
+  action initWith(isShort: bool): bool = state' = initial(isShort)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:222
+  action init: bool = {
+    nondet isShort = oneOf(Set(false, true))
+    initWith(isShort)
+  }
 
   // fraktor-added: a sender sends one message, unless another one still waits.
   action send(msg: Msg): bool = all {
@@ -120,6 +186,13 @@ module attached_start_order_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-290
   action sendEcho: bool = send(Echo)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-304
+  action sendSystem: bool = all {
+    state.sent < MAX_SENDS,
+    state.held == [],
+    state' = systemSentIn(state),
+  }
 
   // The first run ends. The cell has none of the messages that wait, so the run handles none.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:129-131
@@ -143,7 +216,7 @@ module attached_start_order_contract {
   }
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { sendPlain, sendEcho, endFirstRun, guardianGoesOn, rest }
+  action step: bool = any { sendPlain, sendEcho, sendSystem, endFirstRun, guardianGoesOn, rest }
 
   // The guardian has not started to send on what waits, and the actor has some of it already.
   // fraktor-added: negative control, a first run that handles what has waited (#3969).
@@ -159,6 +232,7 @@ module attached_start_order_contract {
   // fraktor-added: negative control, a sender that leaves its message with a guardian that is sending on (#3969).
   action mutantSenderDoesNotWait: bool = all {
     state.phase == HandingOn,
+    not(state.isShort),
     state.sent < MAX_SENDS,
     state.held == [],
     state' = { ...state, kept: state.kept.append(Plain), sent: state.sent + 1 },
@@ -167,11 +241,41 @@ module attached_start_order_contract {
   // fraktor-added: next-state relation with `mutantSenderDoesNotWait`.
   action mutantSenderDoesNotWaitStep: bool = any { step, mutantSenderDoesNotWait }
 
+  // fraktor-added: negative control, a sender that asks for its run although its limit has run out (#3969).
+  action mutantLateSenderDispatches: bool = all {
+    state.phase == HandingOn,
+    state.isShort,
+    state.held == [],
+    { ...state.seen, system: 0 } == seenOf(1, 1, 0, false),
+    state.sent < MAX_SENDS,
+    state' = dispatchedBySender({ ...state, sent: state.sent + 1 }, Plain),
+  }
+
+  // fraktor-added: next-state relation with `mutantLateSenderDispatches`.
+  action mutantLateSenderDispatchesStep: bool = any { step, mutantLateSenderDispatches }
+
+  // fraktor-added: negative control, a system message that does not wait for the guardian (#3969).
+  action mutantSystemMessageDoesNotWait: bool = all {
+    state.phase == HandingOn,
+    state.seen.system == 0,
+    state.sent < MAX_SENDS,
+    state.held == [],
+    state' = systemHandled({ ...state, sent: state.sent + 1, systemSent: state.systemSent + 1 }, 1),
+  }
+
+  // fraktor-added: next-state relation with `mutantSystemMessageDoesNotWait`.
+  action mutantSystemMessageDoesNotWaitStep: bool = any { step, mutantSystemMessageDoesNotWait }
+
   // fraktor-added: negative control, a guardian that gives the actor everything with one task.
   action mutantOneTaskForAll: bool = all {
     state.phase == Created,
     state.kept == [Plain, Plain],
-    state' = { ...state, phase: HandingOn, kept: [], seen: { ...state.seen, handled: 2, byGuardian: 1 } },
+    state' = {
+      ...systemMessagesHandedOn(state),
+      phase: HandingOn,
+      kept: [],
+      seen: { ...systemMessagesHandedOn(state).seen, handled: 2, byGuardian: 1 },
+    },
   }
 
   // fraktor-added: next-state relation with `mutantOneTaskForAll`.
@@ -194,10 +298,24 @@ module attached_start_order_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:242-249
-  val nothingIsLeftBehind: bool = state.phase == Started implies state.kept == []
+  val nothingIsLeftBehind: bool = state.phase == Started implies (state.kept == [] and state.keptSystem == 0)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-304
+  val noSystemMessageIsLost: bool = {
+    val waiting = if (state.held == [System]) 1 else 0
+    state.systemSent == state.seen.system + state.keptSystem + waiting
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:282-289
+  val onlyAShortLimitRunsOut: bool = and {
+    state.seen.dead > 0 implies state.isShort,
+    state.isShort implies (state.held == [] or state.held == [System]),
+  }
 
   // fraktor-added: entry point for bounded verification.
   val invariant: bool = and {
+    noSystemMessageIsLost,
+    onlyAShortLimitRunsOut,
     nothingIsHandledBeforeTheStart,
     oneTaskForEachKept,
     sendersWaitOnlyForTheLock,
@@ -205,30 +323,47 @@ module attached_start_order_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-290
-  run lateSenderHandsItsMessageOverTest = init
+  run lateSenderHandsItsMessageOverTest = initWith(false)
     .then(sendPlain)
     .then(endFirstRun).expect(state.seen.handled == 0 and invariant)
-    .then(guardianGoesOn).expect(state.seen == { handled: 1, byGuardian: 1, bySender: 0, waits: false } and invariant)
-    .then(sendPlain).expect(state.seen == { handled: 1, byGuardian: 1, bySender: 0, waits: true } and invariant)
-    .then(guardianGoesOn).expect(state.seen == { handled: 2, byGuardian: 1, bySender: 1, waits: false } and invariant)
+    .then(guardianGoesOn).expect(state.seen == seenOf(1, 1, 0, false) and invariant)
+    .then(sendPlain).expect(state.seen == seenOf(1, 1, 0, true) and invariant)
+    .then(guardianGoesOn).expect(state.seen == seenOf(2, 1, 1, false) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:282-289
+  run senderThatWaitsTooLongGivesItsMessageUpTest = initWith(true)
+    .then(sendPlain).then(endFirstRun).then(guardianGoesOn)
+    .then(sendPlain).expect(state.seen == { ...seenOf(1, 1, 0, false), dead: 1 } and invariant)
+    .then(guardianGoesOn).expect(state.seen == { ...seenOf(1, 1, 0, false), dead: 1 } and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-304
+  run systemMessageWaitsWithoutALimitTest = initWith(true)
+    .then(sendSystem).then(sendPlain).then(endFirstRun).expect(state.seen.system == 0 and invariant)
+    .then(guardianGoesOn).expect(state.seen == { ...seenOf(1, 1, 0, false), system: 1 } and invariant)
+    .then(sendSystem).expect(state.seen == { ...seenOf(1, 1, 0, true), system: 1 } and invariant)
+    .then(guardianGoesOn).expect(state.seen == { ...seenOf(1, 1, 0, false), system: 2 } and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:242-246
-  run echoOfAKeptMessageWaitsBehindTheOthersTest = init
+  run echoOfAKeptMessageWaitsBehindTheOthersTest = initWith(false)
     .then(sendEcho).then(sendPlain).then(endFirstRun)
     .then(guardianGoesOn).expect(state.kept == [Plain, Plain] and state.seen.handled == 1 and invariant)
     .then(guardianGoesOn).then(guardianGoesOn).then(guardianGoesOn)
     .expect(state.phase == Started and state.seen.handled == 3 and state.seen.byGuardian == 3 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-275
-  run senderBehindTheStartHandsItsMessageOverTest = init
+  run senderBehindTheStartHandsItsMessageOverTest = initWith(true)
     .then(endFirstRun).then(guardianGoesOn).then(sendEcho)
-    .expect(state.seen == { handled: 2, byGuardian: 0, bySender: 1, waits: false } and invariant)
+    .expect(state.seen == seenOf(2, 0, 1, false) and invariant)
 
   // fraktor-added: each negative control ends elsewhere than the rule that it breaks.
-  run mutantsPartFromTheRulesTest = init
+  run mutantsPartFromTheRulesTest = initWith(false)
     .then(sendPlain).then(mutantFirstRunTakesKept).expect(not(nothingIsHandledBeforeTheStart))
-    .then(init).then(sendPlain).then(sendPlain).then(endFirstRun)
+    .then(initWith(false)).then(sendPlain).then(sendPlain).then(endFirstRun)
     .then(mutantOneTaskForAll).expect(not(oneTaskForEachKept))
-    .then(init).then(sendPlain).then(endFirstRun).then(guardianGoesOn)
+    .then(initWith(false)).then(sendPlain).then(endFirstRun).then(guardianGoesOn)
     .then(mutantSenderDoesNotWait).expect(state.seen.waits != sentIn({ ...state, sent: 1 }, Plain).seen.waits)
+    .then(initWith(true)).then(sendPlain).then(endFirstRun).then(guardianGoesOn)
+    .then(mutantLateSenderDispatches).expect(not(oneTaskForEachKept) and state.seen.dead == 0)
+    .then(initWith(true)).then(sendPlain).then(endFirstRun).then(guardianGoesOn)
+    .then(mutantSystemMessageDoesNotWait).expect(state.seen.system == 1 and not(state.seen.waits))
 }

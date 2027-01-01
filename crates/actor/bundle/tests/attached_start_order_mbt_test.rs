@@ -19,6 +19,8 @@
 //!
 //! The default dispatcher runs each task on the thread that hands it over. The thread of the guardian
 //! stops behind each task until the next step, so the start stands still in every state of the model.
+//!
+//! A system message is the `Watch` of a new watcher. The head of the pool reports that it has handled it.
 
 mod support {
   mod replay_trail;
@@ -38,12 +40,16 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::{DebugSettings, UnstartedPushTimeout};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings};
+use fraktor_actor_kernel::kernel::actor::logging::{Debug as DebugEvent, LogEvent};
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
-use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, INTERNAL_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, SystemMessage, INTERNAL_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
 use fraktor_actor_port::ExecutionFailure;
@@ -57,6 +63,9 @@ use support::{differences_after, Compared, Differences, Fields, Trail};
 
 /// Longer than any step takes.
 const LIMIT: Duration = Duration::from_secs(10);
+/// The name of the pool, and how the names of its watchers begin.
+const POOL: &str = "pool";
+const WATCHER: &str = "watcher";
 /// How long a sender has to return before it counts as one that waits.
 const WAITS_BEHIND: Duration = Duration::from_millis(20);
 
@@ -66,12 +75,15 @@ struct Progress {
   guardian: Option<ThreadId>,
   senders: HashSet<ThreadId>,
   /// Whether the next task is for the `Watch` that the head of a pool sends its first actor
-  /// (`RoutedActorCell.scala:69-73`). System messages are no part of the model.
+  /// (`RoutedActorCell.scala:69-73`). The model has only the system messages that are sent to the pool.
   watch_is_next: bool,
   may_create: bool,
   handled: usize,
   by_guardian: usize,
   by_sender: usize,
+  /// How many watchers the head of the pool has reported.
+  system: usize,
+  dead: usize,
   /// How often the guardian has stopped behind a task. The first task creates the actor.
   stops: usize,
   /// How often the guardian may go on.
@@ -134,6 +146,7 @@ impl TaskExecutor for StopsTheGuardian {
 enum Msg {
   Plain,
   Echo,
+  System,
 }
 
 /// The actor of the pool.
@@ -163,17 +176,27 @@ struct Scene {
   system: ActorSystem,
   shared: Arc<Shared>,
   actor: ActorRef,
-  waiting: Option<JoinHandle<()>>,
+  /// Whether the limit of a sender runs out while the guardian hands on.
+  is_short: bool,
+  /// How many system messages have been sent.
+  system_sent: usize,
+  waiting: Option<(Msg, JoinHandle<()>)>,
 }
 
 impl Scene {
-  fn start() -> Self {
+  fn start(is_short: bool) -> Self {
     let shared = Arc::new(Shared::default());
     let context = Arc::new(StopsTheGuardian(Arc::clone(&shared)));
+    let limit = if is_short { Duration::from_millis(1) } else { UnstartedPushTimeout::defaults().duration() };
     let setup = ActorSystemSetup::empty()
+      .with_setup(UnstartedPushTimeout::new(TestTimeFactor::from_env().dilated(limit)))
+      // The listener that logs dead letters would be a task on the thread of the sender.
+      .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
+      .with_setup(DebugSettings::defaults().with_lifecycle(true))
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(BootstrapSetup::new().with_default_execution_context(context));
     let mut system = ActorSystem::with_setup("AttachedStartOrderMbt", Arc::new(ChannelBoundary::new()), setup);
+    Self::listen(&mut system, &shared);
     shared.change(|progress| progress.watch_is_next = true);
     let created = Arc::clone(&shared);
     let counter = Props::new(move || {
@@ -183,7 +206,7 @@ impl Scene {
     });
     // The head has a dispatcher of its own, whose tasks do not count.
     let pool = RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(INTERNAL_DISPATCHER_ID);
-    let actor = system.actor_of(counter.with_router(pool));
+    let actor = system.actor_of_named(counter.with_router(pool), POOL).expect("a free name");
     let over = Arc::clone(&shared);
     let next = Props::new(move || {
       over.change(|progress| progress.start_is_over = true);
@@ -192,22 +215,65 @@ impl Scene {
     system.actor_of(next.with_dispatcher(INTERNAL_DISPATCHER_ID));
     // What a pool gets before its start has begun is still routed by the thread of its head.
     shared.wait_until(|progress| progress.guardian.is_some());
-    Self { system, shared, actor, waiting: None }
+    Self { system, shared, actor, is_short, system_sent: 0, waiting: None }
+  }
+
+  /// Counts the watchers that the pool reports, and the dead letters.
+  fn listen(system: &mut ActorSystem, shared: &Arc<Shared>) {
+    let shared = Arc::clone(shared);
+    let listener = system.function_ref("listener", move |_sender, message| {
+      let is_watched = message.downcast_ref::<DebugEvent>().is_some_and(|event| {
+        let of_the_pool = event.log_source().ends_with(&format!("/{POOL}"));
+        of_the_pool && event.message().is_some_and(|text| text.contains("now watched by") && text.contains(WATCHER))
+      });
+      let is_dead = message.downcast_ref::<DeadLetter>().is_some_and(|letter| letter.message().is::<Msg>());
+      if is_watched || is_dead {
+        shared.change(|progress| {
+          progress.system += usize::from(is_watched);
+          progress.dead += usize::from(is_dead);
+        });
+      }
+    });
+    system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DebugEvent>());
+    system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
   }
 
   fn send(&mut self, msg: Msg) {
     let (shared, actor) = (Arc::clone(&self.shared), self.actor.clone());
+    let watcher = matches!(msg, Msg::System).then(|| {
+      self.system_sent += 1;
+      self.system.function_ref(&format!("{WATCHER}-{}", self.system_sent), |_, _| {})
+    });
     let sender = thread::spawn(move || {
       shared.change(|progress| {
         progress.senders.insert(thread::current().id());
       });
-      actor.tell(msg, actor.no_sender());
+      match watcher {
+        | Some(watcher) => {
+          let watch = SystemMessage::Watch { watchee: actor.clone(), watcher };
+          assert!(matches!(actor.send_system_message(watch), Ok(true)), "the pool takes the system message");
+        },
+        | None => actor.tell(msg, actor.no_sender()),
+      }
     });
     let is_handing_on = {
       let progress = self.shared.progress.lock().unwrap();
       progress.by_guardian > 0 && !progress.start_is_over
     };
-    self.waiting = Self::returned(sender, if is_handing_on { WAITS_BEHIND } else { LIMIT });
+    let gives_up = self.is_short && !matches!(msg, Msg::System);
+    let limit = if is_handing_on && !gives_up { WAITS_BEHIND } else { LIMIT };
+    self.waiting = Self::returned(sender, limit).map(|sender| (msg, sender));
+    self.wait_for_the_head();
+  }
+
+  /// Waits until the head has handled each system message that its senders have brought it since
+  /// the guardian began to hand on. Its dispatcher has threads of its own.
+  fn wait_for_the_head(&self) {
+    let waiting = usize::from(matches!(self.waiting, Some((Msg::System, _))));
+    self.shared.wait_for(|progress| {
+      let has_the_head = progress.by_guardian > 0 || progress.start_is_over;
+      !has_the_head || progress.system + waiting >= self.system_sent
+    });
   }
 
   /// Waits for `sender` to return, and hands it back when it has not within `limit`.
@@ -233,8 +299,10 @@ impl Scene {
     self.shared.change(|progress| progress.steps = stops);
     let is_at_rest = self.shared.wait_for(|progress| progress.stops > stops || progress.start_is_over);
     if self.shared.progress.lock().unwrap().start_is_over {
-      self.waiting = self.waiting.take().and_then(|sender| Self::returned(sender, LIMIT));
+      let waited = self.waiting.take();
+      self.waiting = waited.and_then(|(msg, sender)| Some((msg, Self::returned(sender, LIMIT)?)));
     }
+    self.wait_for_the_head();
     is_at_rest
   }
 
@@ -245,6 +313,8 @@ impl Scene {
       by_guardian: progress.by_guardian,
       by_sender: progress.by_sender,
       waits: self.waiting.is_some(),
+      system: progress.system,
+      dead: progress.dead,
     }
   }
 }
@@ -252,7 +322,7 @@ impl Scene {
 impl Drop for Scene {
   fn drop(&mut self) {
     self.shared.change(|progress| (progress.may_create, progress.steps) = (true, usize::MAX));
-    if let Some(sender) = self.waiting.take() {
+    if let Some((_, sender)) = self.waiting.take() {
       drop(sender.join());
     }
     self.system.terminate_and_run();
@@ -267,6 +337,8 @@ struct Seen {
   by_guardian: usize,
   by_sender: usize,
   waits: bool,
+  system: usize,
+  dead: usize,
 }
 
 impl Fields for Seen {
@@ -276,6 +348,8 @@ impl Fields for Seen {
       ("byGuardian", self.by_guardian.to_string()),
       ("bySender", self.by_sender.to_string()),
       ("waits", self.waits.to_string()),
+      ("system", self.system.to_string()),
+      ("dead", self.dead.to_string()),
     ]
   }
 }
@@ -302,17 +376,22 @@ impl ReplayDriver for StartDriver {
     }
     self.actions.borrow_mut().insert(action.to_string());
     if action == "init" {
-      self.scene = Some(Scene::start());
+      let pick = step.nondet_pick("isShort").ok_or_else(|| io::Error::other("a walk picks `isShort`"))?;
+      self.scene = Some(Scene::start(bool::deserialize(pick.clone())?));
       return Ok(());
     }
     let scene = self.scene.as_mut().ok_or_else(|| io::Error::other("a walk starts with `init`"))?;
     let is_at_rest = match action {
-      | "sendPlain" | "mutantSenderDoesNotWait" => {
+      | "sendPlain" | "mutantSenderDoesNotWait" | "mutantLateSenderDispatches" => {
         scene.send(Msg::Plain);
         true
       },
       | "sendEcho" => {
         scene.send(Msg::Echo);
+        true
+      },
+      | "sendSystem" | "mutantSystemMessageDoesNotWait" => {
+        scene.send(Msg::System);
         true
       },
       | "endFirstRun" | "mutantFirstRunTakesKept" => scene.end_first_run(),
@@ -385,7 +464,7 @@ fn mode_of_the_run() -> ReplayMode {
 fn assert_matches_the_model(mode: ReplayMode) {
   let (actions, differences) = replay("step", mode);
   assert_eq!(differences, Differences::new(), "the system leaves the model");
-  let every_action = ["init", "sendPlain", "sendEcho", "endFirstRun", "guardianGoesOn", "rest"];
+  let every_action = ["init", "sendPlain", "sendEcho", "sendSystem", "endFirstRun", "guardianGoesOn", "rest"];
   assert_eq!(actions, every_action.map(String::from).into());
 }
 
@@ -395,6 +474,14 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
 
   let (_, differences) = replay("mutantSenderDoesNotWaitStep", mode);
   assert_eq!(differences, differences_after("mutantSenderDoesNotWait", &[("waits", "false", "true")]));
+
+  let (_, differences) = replay("mutantLateSenderDispatchesStep", mode);
+  let sent_late = [("bySender", "1", "0"), ("dead", "0", "1"), ("handled", "2", "1")];
+  assert_eq!(differences, differences_after("mutantLateSenderDispatches", &sent_late));
+
+  let (_, differences) = replay("mutantSystemMessageDoesNotWaitStep", mode);
+  let handled_early = [("system", "1", "0"), ("waits", "false", "true")];
+  assert_eq!(differences, differences_after("mutantSystemMessageDoesNotWait", &handled_early));
 
   let (_, differences) = replay("mutantOneTaskForAllStep", mode);
   assert_eq!(differences, differences_after("mutantOneTaskForAll", &[("handled", "2", "1")]));
