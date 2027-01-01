@@ -3004,10 +3004,9 @@
   "persistence-classic-context-operations": {
     "pbt": [
       "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_context_operations_write_recover_and_answer",
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_plugin_ids_choose_the_plugins",
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/recovery_operations_test.rs#a_recovery_may_save_and_delete_snapshots"
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_plugin_ids_choose_the_plugins"
     ],
-    "scope": "Real actors, for every pair of batch sizes from none to three events: the batch writes, the snapshot requests (answered by the store that refuses them), the queries of both contexts, the plugin ids, and what RecoveryContext refuses during a replay and allows on RecoveryCompleted. For one to three stored events, and at every event of the recovery and RecoveryCompleted: the snapshot requests of RecoveryContext reach a store that accepts them, and their replies come after the recovery (#3695). A snapshot store that accepts the requests of CommandContext is not covered here."
+    "scope": "Real actors, for every pair of batch sizes from none to three events: the batch writes, the snapshot requests (answered by the store that refuses them), the queries of both contexts, the plugin ids, and what RecoveryContext refuses during a replay and allows on RecoveryCompleted. A snapshot store that accepts the requests of CommandContext is not covered here."
   },
   "persistence-classic-eventsourced": {
     "mbt": [
@@ -3552,6 +3551,18 @@
       "crates/persistence/kernel/specs/interface/persistence_recovery_permitter_contract.qnt#invariant"
     ],
     "scope": "Clean-room interface model and real-path quint-connect MBT replay (with negative-control mutants) verify RecoveryPermitter permit bounds, FIFO pending queue, watch/unwatch lifecycle, premature termination cleanup, and negative-permit error handling, backed by the ported RecoveryPermitterSpec."
+  },
+  "persistence-recovery-snapshot-requests": {
+    "mbt": [
+      "persistence-recovery-snapshot-requests"
+    ],
+    "pbt": [
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/recovery_operations_test.rs#a_recovery_may_save_and_delete_snapshots"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_recovery_snapshot_requests_contract.qnt#invariant"
+    ],
+    "scope": "A real EventsourcedActor follows the contract in what save_snapshot, delete_snapshot and delete_snapshots of RecoveryContext ask of the snapshot store at a replayed event and at RecoveryCompleted, and in the replies, which wait for the end of the recovery. The store accepts every request. The ordinary test covers one to three stored events and criteria with all four bounds."
   },
   "persistence-redelivery": {
     "lean": [

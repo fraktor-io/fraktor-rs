@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/kernel/specs/interface/persistence_recovery_snapshot_requests_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/recovery_snapshot_requests_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-recovery-snapshot-requests-mutants"
+  ],
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "recovery_snapshot_requests_mbt_test::a_recovering_actor_asks_its_snapshot_store_as_the_model_says"
+}
