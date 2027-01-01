@@ -55,6 +55,7 @@ pub struct LoggingEvent {
   cause_name: Option<String>,
   cause_message: Option<String>,
   cause_type_id: Option<TypeId>,
+  cause_is_no_stack_trace: bool,
   mdc: BTreeMap<String, String>,
 }
 
@@ -75,6 +76,7 @@ impl LoggingEvent {
       cause_name: None,
       cause_message: None,
       cause_type_id: None,
+      cause_is_no_stack_trace: false,
       mdc: BTreeMap::new(),
     }
   }
@@ -89,6 +91,7 @@ impl LoggingEvent {
     self.cause_name = Some(type_name::<C>().to_owned());
     self.cause_message = None;
     self.cause_type_id = Some(TypeId::of::<C>());
+    self.cause_is_no_stack_trace = false;
     self
   }
 
@@ -100,6 +103,7 @@ impl LoggingEvent {
     self.cause_name = Some(cause_name.into());
     self.cause_message = None;
     self.cause_type_id = None;
+    self.cause_is_no_stack_trace = false;
     self
   }
 
@@ -185,6 +189,7 @@ impl LoggingEvent {
       cause_name: cause_name.map(str::to_owned),
       cause_message: cause_message.map(str::to_owned),
       cause_type_id: event.cause_type_id().filter(|_| has_throwable),
+      cause_is_no_stack_trace: has_throwable && event.cause_is_no_stack_trace(),
       mdc,
     }
   }
@@ -230,6 +235,7 @@ impl LoggingEvent {
       cause_name: event.cause_name().map(str::to_owned),
       cause_message: event.cause_message().map(str::to_owned),
       cause_type_id: event.cause_type_id(),
+      cause_is_no_stack_trace: event.cause_is_no_stack_trace(),
       mdc,
     }
   }
@@ -303,6 +309,14 @@ impl LoggingEvent {
   /// whose type is known.
   pub const fn cause_type_id(&self) -> Option<TypeId> {
     self.cause_type_id
+  }
+
+  /// Returns whether the event was logged with a cause that is a `NoStackTrace`.
+  ///
+  /// The event of the kernel answers, as it does for the loggers. An event that is
+  /// made by hand does not know it of a cause given by its type or name.
+  pub(crate) const fn cause_is_no_stack_trace(&self) -> bool {
+    self.cause_is_no_stack_trace
   }
 
   /// Returns the diagnostic context of the event.

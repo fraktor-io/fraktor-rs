@@ -253,7 +253,8 @@ impl EventFilter {
   /// matches whatever the source and text, as Pekko's does for a `null` message,
   /// a `null` cause message and an empty stack trace; a Rust cause carries no
   /// stack trace, so the port reads the empty stack trace from the cause's place
-  /// under `NoStackTrace` in `hierarchy`. Otherwise a named source must equal the
+  /// under `NoStackTrace` in `hierarchy`, or from the event, which tells whether
+  /// the cause is one. Otherwise a named source must equal the
   /// event's source whole, and the text is compared against the event's message
   /// and, for an error, also against its cause's message, each written as
   /// `"null"` when `None`.
@@ -278,7 +279,7 @@ impl EventFilter {
       | None => EventFilterDecision::cause_name_matches(false, false, false),
       | Some(FilterCause::NoCause) => EventFilterDecision::cause_name_matches(true, true, false),
       | Some(FilterCause::Named(name)) => {
-        let is_instance = hierarchy.is_instance(cause_class(event), name);
+        let is_instance = is_cause_instance(event, hierarchy, name);
         EventFilterDecision::cause_name_matches(true, false, is_instance)
       },
     };
@@ -291,7 +292,7 @@ impl EventFilter {
     let message_missing = event.message().is_none();
     let cause_message_missing = event.cause_message().is_none();
     let is_no_stack_trace =
-      message_missing && cause_message_missing && hierarchy.is_instance(cause_class(event), NO_STACK_TRACE);
+      message_missing && cause_message_missing && is_cause_instance(event, hierarchy, NO_STACK_TRACE);
     EventFilterDecision::is_fast_throw(message_missing, cause_message_missing, is_no_stack_trace)
   }
 
@@ -378,4 +379,12 @@ fn cause_class(event: &dyn LogEvent) -> &str {
     | LoggedCause::Absent | LoggedCause::NoCause => NO_STACK_TRACE,
     | LoggedCause::Real => event.cause_name().unwrap_or(THROWABLE),
   }
+}
+
+/// Returns whether the cause of `event` is an instance of `class`: by its place
+/// in `hierarchy`, or because the event itself calls it a `NoStackTrace`, as it
+/// does for the loggers.
+fn is_cause_instance(event: &dyn LogEvent, hierarchy: &CauseHierarchy, class: &str) -> bool {
+  hierarchy.is_instance(cause_class(event), class)
+    || (event.cause_is_no_stack_trace() && hierarchy.is_instance(NO_STACK_TRACE, class))
 }
