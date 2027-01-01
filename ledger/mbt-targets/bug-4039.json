@@ -1,0 +1,18 @@
+{
+  "issue": 4039,
+  "behavior": "A persistent actor whose command, events and states panic as they are dropped does with the command what it would do otherwise. The parent hears of the refusal of the serializer, of the panic of the handler or the adapter, or of a full stash, and of no drop. An actor that has not failed handles the next command, nobody keeps a command, and the process goes on. This holds for an event-sourced and a state-sourced actor, for a write, the other write of each kind, a recovery, an unhandled command and a stash that is full, whose strategy fails the actor or discards the command (Pekko v2.0.0 state/internal/Running.scala:200-213,334-337, internal/Running.scala:536-592,843-867, internal/StashManagement.scala:54-72, state/internal/DurableStateStoreInteractions.scala:49-67)",
+  "spec": "crates/persistence-typed/kernel/specs/boundary/handled_command_drop_boundary.qnt",
+  "module": "handled_command_drop_boundary",
+  "run": "parentHearsOfRefusalTest",
+  "replay": "handled-command-drop",
+  "evidence": {
+    "operation": "In a child process, a real actor system on the channel boundary starts a persistent actor of each kind and sends it two commands, or three for a full stash. The first one is written, written in the other way of the kind, recovered by a new incarnation, refused by the serializer, stopped by the adapter or by the handler, left unhandled, or followed by one that finds the stash full. The values are quiet, or each command, event and state panics whenever a copy of it is dropped, from the start of the actor to the end of the system",
+    "observation": "The parent is told of the failure itself or of nothing, the second command is handled unless the actor has failed, no command is left, and the child process ends with success. The 5 broken models differ at the step with the panicking drops in the end of the process, the failure that the parent hears of, the next command, or a command that stays",
+    "pending": {
+      "quint": "Locally, quint test passes all 9 runs of this spec. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, handled_commands_follow_the_spec passes, and its runs have all 40 cases. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, handled_commands_reject_broken_specs names the step and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at 4f404702aa, 18 regression tests of handled_command_drop_mbt_test fail: 16 child processes end with exit status 255, among them the reproduction of the issue, and 2 with SIGABRT. The 2 tests of a stash that discards the command came later and were not run against that code. The URL of a CI job is not available for that state."
+    }
+  }
+}

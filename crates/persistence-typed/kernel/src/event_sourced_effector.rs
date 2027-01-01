@@ -213,14 +213,14 @@ where
     snapshot_sees: PredicateState,
     on_persisted: PersistContinuation<E, M>,
   ) -> Result<Behavior<M>, ActorError> {
-    let events = DropOneByOne(events);
+    let (events, mut on_persisted) = (DropOneByOne(events), DropOneByOne(Some(on_persisted)));
     let cell = self.cell.upgrade().ok_or(EffectorError::NotReady)?;
     cell.ensure_ready()?;
     if events.is_empty() {
       cell.settle_seq_nr();
+      let on_persisted = on_persisted.take().ok_or(EffectorError::NotReady)?;
       return on_persisted(ctx, events.into_inner());
     }
-    let on_persisted = DropOneByOne(Some(on_persisted));
     let (state, new_seq_nr, should_snapshot, reprs) = apply_and_build_reprs(&cell, &events, snapshot_sees)?;
     let expected_events = reprs.len();
     let payload: Vec<_> = reprs.into_iter().map(KernelArc::new).collect();

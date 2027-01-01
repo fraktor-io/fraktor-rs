@@ -20,7 +20,9 @@
 use alloc::{boxed::Box, format, sync::Arc, vec::Vec};
 use core::{any::Any, mem};
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, message::Message};
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::ActorError, drop_one_by_one::DropOneByOne, message::Message, UserValue,
+};
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed_kernel::{
   adapter::typed::TypedActorContextOps,
@@ -330,7 +332,9 @@ where
       | Ok(events) => events,
       | Err(cause) => return self.fail_event_recovery(ctx, cause),
     };
-    for event in events {
+    for event in DropOneByOne(events) {
+      // The state has the event now, and the end of it fails no recovery.
+      let event = UserValue::new(event);
       self.cell.record_replayed_event();
       if let Err(cause) = self.fold_replayed_event(&event, repr.sequence_nr) {
         return self.fail_event_recovery(ctx, cause);

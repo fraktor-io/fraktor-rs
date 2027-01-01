@@ -21,6 +21,7 @@ use alloc::vec::Vec;
 
 use fraktor_actor_kernel::kernel::{
   actor::{scheduler::Cancellable, supervision::ActorError},
+  drop_one_by_one::DropOneByOne,
   message::Message,
   sync::Arc as KernelArc,
   UserValue,
@@ -202,6 +203,10 @@ pub(crate) fn start_recovery_timer<S, E, M: 'static>(
   Ok(())
 }
 
+/// The state with the events of a write, its sequence number, whether it takes a snapshot, and what the
+/// journal gets.
+type BuiltWrite<S> = (UserValue<S>, u64, SnapshotAfterPersist, DropOneByOne<Vec<PersistentRepr>>);
+
 /// Encodes `events` into a `PersistentRepr` sequence while applying `apply_event` and evaluating
 /// `tagger` and `should_snapshot` (`Running.scala:544-585,593-657`).
 ///
@@ -213,13 +218,14 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
   cell: &EffectorCell<S, E, M>,
   events: &[E],
   snapshot_sees: PredicateState,
-) -> Result<(UserValue<S>, u64, SnapshotAfterPersist, Vec<PersistentRepr>), EffectorError> {
+) -> Result<BuiltWrite<S>, EffectorError> {
   let config = &cell.setup.config;
   let committed = cell.state().ok_or(EffectorError::NotReady)?;
+  // Every callback may panic while both values are here.
   let mut state = UserValue::new(S::clone(&committed));
   let mut seq_nr = cell.seq_nr();
   let mut should_snapshot = SnapshotAfterPersist::NoSnapshot;
-  let mut reprs = Vec::with_capacity(events.len());
+  let mut reprs = DropOneByOne(Vec::with_capacity(events.len()));
   for event in events {
     seq_nr = seq_nr.saturating_add(1);
     cell.set_current_seq_nr(seq_nr);

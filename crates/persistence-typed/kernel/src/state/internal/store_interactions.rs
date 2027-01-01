@@ -27,6 +27,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   pattern::detached::DetachedFuture,
   sync::Arc as KernelArc,
+  UserValue,
 };
 use fraktor_actor_typed_kernel::{
   adapter::typed::TypedActorContextOps,
@@ -95,7 +96,7 @@ pub(crate) fn begin_write<S, M: 'static>(
   ctx: &mut dyn ActorContext<M>,
   cell: &StateCell<S, M>,
   event: StateEffectorEvent,
-  value: Option<Message>,
+  value: Option<UserValue<Message>>,
   write: PendingWrite<S, M>,
 ) -> Result<Behavior<M>, ActorError> {
   let Some(proposed) = cell.step(event).proposed_revision else {
@@ -117,7 +118,10 @@ pub(crate) fn begin_write<S, M: 'static>(
     | Some(value) => {
       let config = cell.config();
       let (tag, timestamp_millis) = (config.tag.clone(), (config.clock)());
-      let call = async move { store.upsert_object(persistence_id, revision, value, tag, timestamp_millis).await };
+      let call = async move {
+        let value = value.into_inner();
+        store.upsert_object(persistence_id, revision, value, tag, timestamp_millis).await
+      };
       pipe_to_self(ctx, cell, call, written)?;
     },
     | None => {

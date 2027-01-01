@@ -18,7 +18,7 @@
 
 use alloc::{sync::Arc, vec::Vec};
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
@@ -42,7 +42,7 @@ pub(super) fn run_effect<M, S>(
   effector: &StateSourcedEffector<S, M>,
   stash: &Arc<UserStash<M>>,
   settings: &PersistenceConfig,
-  command: M,
+  command: UserValue<M>,
   effect: Effect<S>,
 ) -> Result<Behavior<M>, ActorError>
 where
@@ -53,11 +53,11 @@ where
   let plan = EffectPlan::of(primary);
   match plan.command {
     | CommandDisposition::Consumed => drop(command),
-    | CommandDisposition::Unhandled => ctx.on_unhandled(command),
+    | CommandDisposition::Unhandled => ctx.on_unhandled(command.into_inner()),
     | CommandDisposition::Stashed if stash.buffer.is_full() => {
-      handle_typed_stash_overflow(ctx, settings, Input::Command(command))?;
+      handle_typed_stash_overflow(ctx, settings, Input::Command(command.into_inner()))?;
     },
-    | CommandDisposition::Stashed => stash.buffer.try_stash(command)?,
+    | CommandDisposition::Stashed => stash.buffer.try_stash(command.into_inner())?,
   }
   let stash = Arc::clone(stash);
   match plan.store {

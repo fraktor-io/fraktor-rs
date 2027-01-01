@@ -111,11 +111,14 @@ impl<T: 'static> StashBuffer<T> {
   /// # Errors
   ///
   /// Returns [`StashOverflowError`] when the buffer is full; the buffer
-  /// stays as it was.
+  /// stays as it was. A panic of the drop of `message` does not take its place.
   pub fn try_stash(&self, message: T) -> Result<(), StashOverflowError> {
     let mut state = self.lock();
     if state.messages.len() == state.capacity {
-      return Err(StashOverflowError::new::<T>(state.capacity));
+      let overflow = StashOverflowError::new::<T>(state.capacity);
+      drop(state);
+      drop(DropOneByOne(Some(message)));
+      return Err(overflow);
     }
     let key = state.next_key;
     state.next_key += 1;

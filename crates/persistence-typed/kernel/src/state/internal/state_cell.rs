@@ -166,7 +166,8 @@ impl<S, M: 'static> StateCell<S, M> {
     lent.state.as_deref().map(read)
   }
 
-  /// Replaces the visible state. The old one is dropped without a lock.
+  /// Replaces the visible state. The old one is dropped without a lock, and keeps its panic inside:
+  /// the store has confirmed the new one, and the actor goes on with it.
   pub(super) fn show(&self, state: UserValue<S>) {
     let previous = self.visible.lock().replace(state);
     drop(previous);
@@ -213,7 +214,7 @@ impl<S, M: 'static> StateCell<S, M> {
 
   pub(super) fn set_current(&self, behavior: Behavior<M>) {
     let previous = self.meta.lock().current.replace(behavior);
-    drop(previous);
+    drop(DropOneByOne(previous));
   }
 
   pub(super) fn set_recovery_timer(&self, timer: KernelArc<dyn Cancellable>) {

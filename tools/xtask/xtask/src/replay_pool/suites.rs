@@ -435,6 +435,13 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(1),
+    group:  Group::Persistence,
+    step:   "Persistence typed handled command drop MBT",
+    args:   &["-p", "fraktor-persistence-typed-kernel", "--test", "handled_command_drop_mbt_test"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(2),
     group:  Group::Edge,
     step:   "Edge TCP gateway MBT",

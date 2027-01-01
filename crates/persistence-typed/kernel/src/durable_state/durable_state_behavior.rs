@@ -213,6 +213,8 @@ where
       StateSourcedEffector::behavior_with_user_stash(Arc::clone(&config), Some(stash), move |ctx, _, effector| {
         let (handler, stash, settings) = (Arc::clone(&handler), Arc::clone(&commands), Arc::clone(&settings));
         let running = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<M>, command: M| {
+          // The handler may panic, and a second panic would end the process.
+          let command = UserValue::new(command);
           let effect = effector.with_state(ctx, |state| handler(state, &command, &effector))?;
           run_effect(ctx, &effector, &stash, &settings.persistence, command, effect)
         });

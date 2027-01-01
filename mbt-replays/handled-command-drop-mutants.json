@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence-typed/kernel/specs/boundary/handled_command_drop_boundary.qnt",
+  "source": "crates/persistence-typed/kernel/tests/handled_command_drop/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-typed-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-typed-kernel",
+  "target": "handled_command_drop_mbt_test",
+  "test": "handled_command_drop::replay::handled_commands_reject_broken_specs",
+  "job": "quint",
+  "step": "Persistence typed handled command drop MBT"
+}
