@@ -35,7 +35,8 @@ use fraktor_actor_port::sync::LockFactory;
 ///
 /// Mirrors `org.apache.pekko.event.LoggerMailbox`: normal operation is an
 /// unbounded FIFO queue without deque support, and [`clean_up`](Self::clean_up)
-/// drains every remaining message and forwards each [`LogEvent`] whose level
+/// drains every remaining message and forwards each
+/// [`LogEvent`](crate::kernel::actor::logging::LogEvent) whose level
 /// is within the active [`LogLevel`] to the configured [`EventSink`], or to
 /// [`StandardOutLogger`] when no sink is installed, skipping out-of-level and
 /// non-log messages rather than routing them to dead letters
@@ -50,7 +51,8 @@ impl LoggerQueue {
     Self { envelopes: LockCell::new(locks.new_lock(), "LoggerQueue::envelopes", DropOneByOne::default()) }
   }
 
-  /// Drains all remaining envelopes and emits every [`LogEvent`] with
+  /// Drains all remaining envelopes and emits every
+  /// [`LogEvent`](crate::kernel::actor::logging::LogEvent) with
   /// `event.level() <= log_level` to `sink`, or to [`StandardOutLogger`] when
   /// `sink` is `None`.
   ///
@@ -61,7 +63,8 @@ impl LoggerQueue {
     Self::flush_envelopes(DropOneByOne(self.drain()), log_level, sink);
   }
 
-  /// Emits every [`LogEvent`] in `envelopes` with `event.level() <= log_level`
+  /// Emits every [`LogEvent`](crate::kernel::actor::logging::LogEvent) in
+  /// `envelopes` with `event.level() <= log_level`
   /// to `sink`, or to [`StandardOutLogger`] when `sink` is `None`, outside any
   /// queue or mailbox lock (`LoggerMailbox.scala:52-74`).
   ///
