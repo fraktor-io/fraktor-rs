@@ -50,7 +50,7 @@ impl ChangeIndex {
   }
 
   /// Replaces the change of `pid`.
-  pub(crate) fn publish(&mut self, pid: &str, offset: u64, tag: &str) {
+  pub(crate) fn record(&mut self, pid: &str, offset: u64, tag: &str) {
     let (pid, replaced) =
       self.places.remove_entry(pid).map_or_else(|| (Arc::from(pid), None), |(pid, place)| (pid, Some(place)));
     if let Some(place) = replaced {
