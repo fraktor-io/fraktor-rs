@@ -62,6 +62,20 @@ pub(crate) fn assert_rejects_mutants<D>(
   assert_rejects_mutants_with_start::<D>(spec, (seed, samples, steps), mutants, mbt_support_test::default_trace_start);
 }
 
+/// [`assert_rejects_mutants`] on the walks of the ITF cache, which needs no Quint.
+pub(crate) fn assert_rejects_cached_mutants<D>(
+  spec: &str,
+  seed: &str,
+  samples: usize,
+  steps: usize,
+  mutants: &[MbtMutant<<D as Driver>::State>],
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State> + Default,
+{
+  let start = mbt_support_test::default_trace_start;
+  assert_rejects_mutants_in::<D>(ReplayMode::Cache, spec, (seed, samples, steps), mutants, start);
+}
+
 /// [`assert_rejects_mutants`] with an explicit trace-start predicate.
 pub(crate) fn assert_rejects_mutants_with_start<D>(
   spec: &str,
@@ -71,22 +85,35 @@ pub(crate) fn assert_rejects_mutants_with_start<D>(
 ) where
   D: Driver + ReplayDriver<State = <D as Driver>::State> + Default,
 {
-  let cache_mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache;
+  let mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE");
+  assert_rejects_mutants_in::<D>(mode, spec, (seed, samples, steps), mutants, is_trace_start);
+}
+
+fn assert_rejects_mutants_in<D>(
+  mode: ReplayMode,
+  spec: &str,
+  (seed, samples, steps): (&str, usize, usize),
+  mutants: &[MbtMutant<<D as Driver>::State>],
+  is_trace_start: fn(&dyn StepView) -> bool,
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State> + Default,
+{
+  let cache_mode = mode == ReplayMode::Cache;
   for &MbtMutant { name, from, to, at, differs } in mutants {
     let mutant = mbt_support_test::Mutant::new(name, spec, from, to);
+    let config = Config {
+      test_name: String::from(name),
+      gen_config: RunConfig {
+        spec: String::from(mutant.spec()),
+        main: None,
+        init: None,
+        step: None,
+        max_samples: Some(samples),
+        max_steps: Some(steps),
+        seed: String::from(seed),
+      },
+    };
     let expected_traces = if cache_mode {
-      let config = Config {
-        test_name: String::from(name),
-        gen_config: RunConfig {
-          spec: String::from(mutant.spec()),
-          main: None,
-          init: None,
-          step: None,
-          max_samples: Some(samples),
-          max_steps: Some(steps),
-          seed: String::from(seed),
-        },
-      };
       Some(
         ItfRunner::verified_trace_count_for_config(env!("CARGO_MANIFEST_DIR"), &config)
           .unwrap_or_else(|err| panic!("{name}: failed to verify cached trace count: {err:#}")),
@@ -96,7 +123,11 @@ pub(crate) fn assert_rejects_mutants_with_start<D>(
     };
     let expectation = mbt_support_test::RejectionExpectation { at: &[at], differs, is_trace_start, expected_traces };
     mbt_support_test::assert_rejected_with_expectation(name, D::default(), expectation, |driver| {
-      mbt_support_test::run_mbt(name, mutant.spec(), seed, samples, steps, driver)
+      if cache_mode {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+      } else {
+        mbt_support_test::run_mbt(name, mutant.spec(), seed, samples, steps, driver)
+      }
     });
   }
 }

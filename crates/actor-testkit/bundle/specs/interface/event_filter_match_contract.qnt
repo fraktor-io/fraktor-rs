@@ -5,7 +5,7 @@
 // Whether an `EventFilter` matches one log event (#1408, #3939).
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:150-157, testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:332-339, testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:392-397
+// impl: testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:150-157, testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:332-339, testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:392-397, actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:39
 // spec: testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala:23-75
 // Differences: none.
 //
@@ -18,6 +18,9 @@
 //   of the testkit.
 // - `Error.NoCause` is told by the identity of its class. A cause that is only
 //   called `NoCause` is an ordinary one, and a filter for it accepts no other.
+// - A filter for a class accepts the causes of its subclasses, as
+//   `Class.isInstance` does. `AskTimeoutException` is the cause with two
+//   parents, `TimeoutException` and `NoStackTrace`.
 // - The texts are the few that the cases need: "boom", "null" and "". The text
 //   of a filter is compared whole (`Exact`), as a prefix (`Prefix`) or not at
 //   all (`AnyText`). The prefix of "boom" is "bo", of "null" is "nu" and of ""
@@ -39,13 +42,19 @@ module event_filter_match_contract {
   pure val SOURCES = Set(Subject, Other)
 
   // fraktor-added: every cause of an event.
-  pure val CAUSES = Set(NoCause, CalledNoCause, Killed, IllegalState)
+  pure val CAUSES = Set(NoCause, CalledNoCause, Killed, IllegalState, AskTimeout)
 
   // fraktor-added: every source that a filter asks for.
   pure val FILTER_SOURCES = Set(AnySource, OnlySubject, OnlyOther)
 
   // fraktor-added: every type of cause that a filter asks for.
-  pure val FILTER_CAUSES = Set(AnyCause, IsNoCause, IsCalledNoCause, IsKilled, IsIllegalState)
+  pure val FILTER_CAUSES = Set(
+    AnyCause, IsNoCause, IsCalledNoCause, IsKilled, IsIllegalState, IsAskTimeout, IsTimeout, IsException, IsNoStackTrace
+  )
+
+  // `AskTimeoutException`, and the classes above it that a filter asks for.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:39
+  pure val ASK_TIMEOUT_CLASSES = Set(IsAskTimeout, IsTimeout, IsException, IsNoStackTrace)
 
   // fraktor-added: every way to compare a text.
   pure val COMPARISONS = Set(Exact, Prefix, AnyText)
@@ -66,6 +75,14 @@ module event_filter_match_contract {
   pure val OTHER_BOOM_FILTER: Filter =
     { level: log::Error, source: OnlyOther, cause: AnyCause, mode: Exact, text: log::Boom }
 
+  // fraktor-added: an error of an ask that timed out.
+  pure val ASK_TIMEOUT_ERROR: Event =
+    { level: log::Error, source: Subject, message: log::Boom, cause: AskTimeout, causeMessage: log::Boom }
+
+  // fraktor-added: a filter for the class of that cause, which asks for its text.
+  pure val ASK_TIMEOUT_FILTER: Filter =
+    { level: log::Error, source: AnySource, cause: IsAskTimeout, mode: Exact, text: log::Boom }
+
   // fraktor-added: a warning without a message.
   pure val SILENT_WARNING: Event = { ...EMPTY_WARNING, message: log::Missing }
 
@@ -80,12 +97,22 @@ module event_filter_match_contract {
 
   // `NoCause` is `Error.NoCause`. `Killed` is an exception that extends
   // `NoStackTrace` as well. `IllegalState` has a stack trace, and so has
-  // `CalledNoCause`, a class of an application with the name of `NoCause`.
+  // `CalledNoCause`, a class of an application with the name of `NoCause` that
+  // extends `Throwable` alone. `AskTimeout` is `AskTimeoutException`.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:823-869
-  type ErrorCause = NoCause | CalledNoCause | Killed | IllegalState
+  type ErrorCause = NoCause | CalledNoCause | Killed | IllegalState | AskTimeout
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:326
-  type FilterCause = AnyCause | IsNoCause | IsCalledNoCause | IsKilled | IsIllegalState
+  type FilterCause =
+    | AnyCause
+    | IsNoCause
+    | IsCalledNoCause
+    | IsKilled
+    | IsIllegalState
+    | IsAskTimeout
+    | IsTimeout
+    | IsException
+    | IsNoStackTrace
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:144-145
   type Comparison = Exact | Prefix | AnyText
@@ -116,6 +143,7 @@ module event_filter_match_contract {
     | CalledNoCause => false
     | Killed => true
     | IllegalState => false
+    | AskTimeout => true
   }
 
   // `if (msg != null) msg.toString else "null"`.
@@ -144,6 +172,10 @@ module event_filter_match_contract {
     | IsCalledNoCause => event.cause == CalledNoCause
     | IsKilled => event.cause == Killed
     | IsIllegalState => event.cause == IllegalState
+    | IsAskTimeout => event.cause == AskTimeout
+    | IsTimeout => event.cause == AskTimeout
+    | IsException => Set(Killed, IllegalState, AskTimeout).contains(event.cause)
+    | IsNoStackTrace => noStackTrace(event.cause)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:333-337
@@ -220,6 +252,27 @@ module event_filter_match_contract {
     state.eventFilter.cause == IsCalledNoCause implies state.event.cause == CalledNoCause,
     state.eventFilter.cause == IsKilled implies state.event.cause == Killed,
     state.eventFilter.cause == IsIllegalState implies state.event.cause == IllegalState,
+    state.eventFilter.cause == IsAskTimeout implies state.event.cause == AskTimeout,
+  }
+
+  // `class AskTimeoutException(..) extends TimeoutException(message) with NoStackTrace`:
+  // a filter for any of its classes takes it where the source and the text match.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:39
+  val anAskTimeoutIsEachOfItsClasses: bool = (and {
+    isError(state.eventFilter.level),
+    isError(state.event.level),
+    ASK_TIMEOUT_CLASSES.contains(state.eventFilter.cause),
+    state.event.cause == AskTimeout,
+    sourceMatches(state.eventFilter, state.event),
+    textMatches(state.eventFilter, state.event.message),
+  }) implies state.matched
+
+  // A filter for a class above others takes no cause outside of it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:334
+  val aParentAcceptsItsSubclassesAlone: bool = (isError(state.eventFilter.level) and state.matched) implies and {
+    state.eventFilter.cause == IsTimeout implies state.event.cause == AskTimeout,
+    state.eventFilter.cause == IsException implies not(Set(NoCause, CalledNoCause).contains(state.event.cause)),
+    state.eventFilter.cause == IsNoStackTrace implies not(Set(CalledNoCause, IllegalState).contains(state.event.cause)),
   }
 
   // Two missing messages and an empty stack trace match whatever the source and the text.
@@ -262,6 +315,8 @@ module event_filter_match_contract {
     levelMustAgree,
     causeTypeComesFirst,
     aClassAcceptsItselfAlone,
+    anAskTimeoutIsEachOfItsClasses,
+    aParentAcceptsItsSubclassesAlone,
     noStackTraceWithoutMessagesMatches,
     ordinaryCauseWithoutMessagesReadsNull,
     missingMessageReadsAsNull,
@@ -299,6 +354,18 @@ module event_filter_match_contract {
       { ...SILENT_ERROR, cause: CalledNoCause }
     ))
     .expect(state.matched and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:39
+  run anAskTimeoutIsEachOfItsClassesTest = init
+    .then(apply(ASK_TIMEOUT_FILTER, ASK_TIMEOUT_ERROR)).expect(state.matched and invariant)
+    .then(apply({ ...ASK_TIMEOUT_FILTER, cause: IsTimeout }, ASK_TIMEOUT_ERROR)).expect(state.matched and invariant)
+    .then(apply({ ...ASK_TIMEOUT_FILTER, cause: IsException }, ASK_TIMEOUT_ERROR)).expect(state.matched and invariant)
+    .then(apply({ ...ASK_TIMEOUT_FILTER, cause: IsNoStackTrace }, ASK_TIMEOUT_ERROR))
+    .expect(state.matched and invariant)
+    .then(apply({ ...ASK_TIMEOUT_FILTER, cause: IsTimeout }, { ...ASK_TIMEOUT_ERROR, cause: IllegalState }))
+    .expect(not(state.matched) and invariant)
+    .then(apply({ ...ASK_TIMEOUT_FILTER, cause: IsKilled }, ASK_TIMEOUT_ERROR))
+    .expect(not(state.matched) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:336
   run oneMissingMessageIsComparedThroughTheOtherTest = init

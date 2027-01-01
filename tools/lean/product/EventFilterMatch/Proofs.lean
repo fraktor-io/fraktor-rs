@@ -7,6 +7,8 @@ Proofs that the matching rule of `EventFilter` satisfies the invariants of
 | `levelMustAgree`                        | `level_must_agree`                             |
 | `causeTypeComesFirst`                   | `cause_type_comes_first`                       |
 | `aClassAcceptsItselfAlone`              | `a_class_accepts_itself_alone`                 |
+| `anAskTimeoutIsEachOfItsClasses`        | `an_ask_timeout_is_each_of_its_classes`        |
+| `aParentAcceptsItsSubclassesAlone`      | `a_parent_accepts_its_subclasses_alone`        |
 | `noStackTraceWithoutMessagesMatches`    | `no_stack_trace_without_messages_matches`      |
 | `ordinaryCauseWithoutMessagesReadsNull` | `ordinary_cause_without_messages_reads_null`   |
 | `missingMessageReadsAsNull`             | `missing_message_reads_as_null`                |
@@ -47,7 +49,26 @@ theorem a_class_accepts_itself_alone (filter : Filter) (event : Event) :
   unfold eventMatches at hMatches
   simp only [hError, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hMatches
   have hCause := hMatches.1.2
-  refine ⟨?_, ?_, ?_⟩ <;> intro h <;> simpa [causeMatches, h] using hCause
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> intro h <;> simpa [causeMatches, h] using hCause
+
+theorem an_ask_timeout_is_each_of_its_classes (filter : Filter) (event : Event) :
+    AnAskTimeoutIsEachOfItsClasses filter event := by
+  intro hFilter hEvent hClass hCause hSource hText
+  have hLevel : filter.level = event.level := by
+    cases hf : filter.level <;> cases he : event.level <;> simp_all [isError]
+  have hMatches : causeMatches filter event = true := by
+    rcases hClass with h | h | h | h <;> simp [causeMatches, h, hCause, noStackTrace]
+  unfold eventMatches
+  simp [hLevel, hMatches, hSource, hText]
+
+theorem a_parent_accepts_its_subclasses_alone (filter : Filter) (event : Event) :
+    AParentAcceptsItsSubclassesAlone filter event := by
+  intro hError hMatches
+  unfold eventMatches at hMatches
+  simp only [hError, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hMatches
+  have hCause := hMatches.1.2
+  refine ⟨?_, ?_, ?_⟩ <;> intro h <;> cases hc : event.cause <;>
+    simp_all [causeMatches, noStackTrace]
 
 theorem no_stack_trace_without_messages_matches (filter : Filter) (event : Event) :
     NoStackTraceWithoutMessagesMatches filter event := by
