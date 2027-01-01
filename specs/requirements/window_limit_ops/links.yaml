@@ -108,6 +108,26 @@ scenarios:
     - crates/stream-testkit/bundle/tests/flow_grouped_adjacent_by_weighted_spec.rs::fail_when_grouped_adjacent_by_key_function_throws_and_supervision_decides_to_stop
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:61-100
+  SCN-SWL-005:
+    quint_runs:
+    - adjacentComparisonErrorFailsTest
+    - adjacentComparisonErrorAfterAResumedOneTest
+    quint_invariants:
+    - adjacentComparisonErrorFailsTheStage
+    - adjacentLosesOnlyWhatTheErrorTakes
+    - adjacentReleasesNeverMeet
+    quint_actions:
+    - gaComparisonFails
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors.json]
+    rust_tests:
+    - crates/stream/kernel/tests/grouped_adjacent_errors_mbt_test.rs::grouped_adjacent_errors_replay_the_runs
+    - crates/stream/kernel/tests/grouped_adjacent_drop_test.rs::a_panicking_comparison_fails_the_stage_without_its_key
+    - crates/stream/kernel/tests/grouped_adjacent_drop_test.rs::a_panicking_comparison_fails_the_stage_without_its_element
+    - crates/stream/kernel/tests/grouped_adjacent_drop_test.rs::a_panicking_comparison_fails_the_stage_without_any_value
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:61-109
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:509-512
 negative_control_runs:
   bugAcceptZeroConfigTest:
     ears_ids:
@@ -192,6 +212,30 @@ negative_control_runs:
     - EARS-SWL-009
     breaks:
     - adjacentOnlyResumeKeepsTheGroup
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
+  bugAdjacentComparisonAsksTheDeciderTest:
+    ears_ids:
+    - EARS-SWL-010
+    breaks:
+    - adjacentComparisonErrorFailsTheStage
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
+  bugAdjacentComparisonSubstitutesTheErrorTest:
+    ears_ids:
+    - EARS-SWL-010
+    breaks:
+    - adjacentComparisonErrorFailsTheStage
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
+  bugAdjacentComparisonLeaksTheElementTest:
+    ears_ids:
+    - EARS-SWL-011
+    breaks:
+    - adjacentLosesOnlyWhatTheErrorTakes
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
+  bugAdjacentComparisonReleasesMeetTest:
+    ears_ids:
+    - EARS-SWL-011
+    breaks:
+    - adjacentReleasesNeverMeet
     mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedSpec.scala

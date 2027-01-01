@@ -327,6 +327,9 @@
     "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DropRepeated.scala": {
       "lines": 78
     },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala": {
+      "lines": 985
+    },
     "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala": {
       "lines": 191
     },

@@ -6,6 +6,7 @@
 // Sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:148-218,353-406,757-946
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:35-191
+//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485,509-512
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DropRepeated.scala:34-78
 //   - stream/src/main/scala/org/apache/pekko/stream/StreamLimitReachedException.scala:16
 //   - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:23-61
@@ -28,14 +29,15 @@ module window_limit_ops {
   // Intersperse state: 0=BeforeStart, 1=AfterFirst, 2=Ended
   var intersperseState: int
   var intersperseInputCount: int
-  // GroupedAdjacent: the errors of its key and cost functions, and what the decider and the downstream got of them
+  // GroupedAdjacent: the errors of its key and cost functions and of the comparison of two keys, what the decider and
+  // the downstream got of them, and the elements that went without a group
   var adjacent: AdjacentErrors
 
   // Supervision.scala:23-61
   type Directive = Stop | Resume | Restart
 
-  // GroupedAdjacentByWeighted.scala:35-38 — `costFn` and `f`.
-  type UserFunction = CostFunction | KeyFunction
+  // GroupedAdjacentByWeighted.scala:35-38,107 — `costFn`, `f`, and the `equals` of a key that `f` returned.
+  type UserFunction = CostFunction | KeyFunction | KeyComparison
 
   // One instance of an error: the function that raised it, and its position among the errors of the run.
   type UserError = { function: UserFunction, number: int }
@@ -50,21 +52,32 @@ module window_limit_ops {
     | PushNewKey
     | Complete
     | FunctionFails({ function: UserFunction, directive: Directive, held: int })
+    | ComparisonFails({ held: int })
 
-  // `sizes` has the length of each emitted group.
+  // `sizes` has the length of each emitted group. `released` counts the elements that the last step let go of without a
+  // group.
+  // The JVM has no destructors: Pekko clears a reference, and no code of the user runs. In Rust the release of an element
+  // or a key runs such code, and that may panic. A second panic while the first one unwinds would end the process. `met`
+  // counts the releases that would have panicked while another panic, also the one of a user function, was unwinding.
   type AdjacentErrors = {
     raised: int,
     judged: List[UserError],
     received: Received,
     sizes: List[int],
+    released: int,
+    met: int,
     lastAction: AdjacentStep,
   }
 
-  pure val NO_ERRORS: AdjacentErrors = { raised: 0, judged: [], received: NoError, sizes: [], lastAction: Start }
+  pure val NO_ERRORS: AdjacentErrors =
+    { raised: 0, judged: [], received: NoError, sizes: [], released: 0, met: 0, lastAction: Start }
 
   // A step without an error, which emits a group of `flushed` elements unless that is 0.
   pure def movedOn(before: AdjacentErrors, taken: AdjacentStep, flushed: int): AdjacentErrors =
-    { ...before, sizes: if (flushed > 0) before.sizes.append(flushed) else before.sizes, lastAction: taken }
+    { ...before,
+      sizes: if (flushed > 0) before.sizes.append(flushed) else before.sizes,
+      released: 0,
+      lastAction: taken }
 
   // GroupedAdjacentByWeighted.scala:66-67,79-80,96-97 — the decider gets the error that the function raised, and the
   // downstream gets that same error when the decider stops the stage.
@@ -74,8 +87,19 @@ module window_limit_ops {
       raised: before.raised + 1,
       judged: before.judged.append(error),
       received: if (directive == Stop) Got(error) else before.received,
+      released: if (directive == Resume) 1 else held + 1,
       lastAction: FunctionFails({ function: function, directive: directive, held: held }) }
   }
+
+  // GroupedAdjacentByWeighted.scala:81-91,107 and GraphInterpreter.scala:472,509-512 — `elemKey != key` is outside both
+  // `try` blocks of `onPush`. So its error goes to the interpreter, which fails the stage with it. The decider never
+  // gets it, and neither the element nor the open group gets to the downstream.
+  pure def comparisonFailed(before: AdjacentErrors, held: int): AdjacentErrors =
+    { ...before,
+      raised: before.raised + 1,
+      received: Got({ function: KeyComparison, number: before.raised + 1 }),
+      released: held + 1,
+      lastAction: ComparisonFails({ held: held }) }
 
   action init: bool =
     nondet mode = oneOf(Set(0, 1, 2, 3, 4, 5, 6))
@@ -160,6 +184,17 @@ module window_limit_ops {
     preCompleteBufLen' = preCompleteBufLen, flushedOnComplete' = flushedOnComplete,
     intersperseState' = intersperseState, intersperseInputCount' = intersperseInputCount,
     adjacent' = failedWith(adjacent, function, directive, bufLen),
+  }
+
+  // GroupedAdjacentByWeighted.scala:81-91,107 — the keys are compared once a group is open, whatever the weight is.
+  action gaComparisonFails: bool = all {
+    opMode == 1, phase == 0, bufLen > 0, adjacent.raised < 2,
+    opMode' = opMode, phase' = 2, paramN' = paramN, paramStep' = paramStep,
+    curWeight' = 0, bufLen' = 0, limitLeft' = limitLeft,
+    emittedCount' = emittedCount, droppedCount' = droppedCount,
+    preCompleteBufLen' = preCompleteBufLen, flushedOnComplete' = flushedOnComplete,
+    intersperseState' = intersperseState, intersperseInputCount' = intersperseInputCount,
+    adjacent' = comparisonFailed(adjacent, bufLen),
   }
 
   // GroupedAdjacentByWeighted.scala:96 — the decider may answer each error in its own way.
@@ -283,6 +318,7 @@ module window_limit_ops {
     gaPushNewKey,
     gaComplete,
     gaAnyFunctionFails,
+    gaComparisonFails,
     slidingPush,
     slidingComplete,
     limitPush,
@@ -318,16 +354,16 @@ module window_limit_ops {
       else emittedCount == 2 * intersperseInputCount + 1
     )
 
-  // GroupedAdjacentByWeighted.scala:66-67,79-80,96 — the decider gets every error once, in its order.
+  // GroupedAdjacentByWeighted.scala:66-67,79-80,96 — the decider gets every error of a function once, in its order.
   val adjacentDeciderGetsTheRaisedError: bool =
-    opMode == 1 implies and {
-      adjacent.judged.length() == adjacent.raised,
-      match adjacent.lastAction {
-        | FunctionFails(failure) =>
-          adjacent.judged.length() > 0 and
-            adjacent.judged[adjacent.judged.length() - 1] == { function: failure.function, number: adjacent.raised }
-        | _ => true
-      },
+    opMode == 1 implies match adjacent.lastAction {
+      | FunctionFails(failure) => and {
+          adjacent.judged.length() == adjacent.raised,
+          adjacent.judged.length() > 0,
+          adjacent.judged[adjacent.judged.length() - 1] == { function: failure.function, number: adjacent.raised },
+        }
+      | ComparisonFails(_) => true
+      | _ => adjacent.judged.length() == adjacent.raised
     }
 
   // GroupedAdjacentByWeighted.scala:97 — Stop alone fails the stage, and with the error that was raised last.
@@ -337,8 +373,34 @@ module window_limit_ops {
         if (failure.directive == Stop)
           phase == 2 and adjacent.received == Got({ function: failure.function, number: adjacent.raised })
         else phase == 0 and adjacent.received == NoError
+      | ComparisonFails(_) => true
       | _ => phase != 2 and adjacent.received == NoError
     }
+
+  // GroupedAdjacentByWeighted.scala:81-91,107 and GraphInterpreter.scala:472,509-512 — an error of the comparison of two
+  // keys fails the stage with that same error, and the decider has no say.
+  val adjacentComparisonErrorFailsTheStage: bool =
+    opMode == 1 implies match adjacent.lastAction {
+      | ComparisonFails(_) => and {
+          phase == 2,
+          adjacent.received == Got({ function: KeyComparison, number: adjacent.raised }),
+          adjacent.judged.length() == adjacent.raised - 1,
+        }
+      | _ => true
+    }
+
+  // GroupedAdjacentByWeighted.scala:97-99,134-139 — an error takes the element with it, and all but Resume the open
+  // group too. Nothing else loses an element.
+  val adjacentLosesOnlyWhatTheErrorTakes: bool =
+    opMode == 1 implies match adjacent.lastAction {
+      | FunctionFails(failure) => adjacent.released == (if (failure.directive == Resume) 1 else failure.held + 1)
+      | ComparisonFails(failure) => bufLen == 0 and adjacent.released == failure.held + 1
+      | _ => adjacent.released == 0
+    }
+
+  // The elements and the keys go one by one, so that no two panics meet.
+  val adjacentReleasesNeverMeet: bool =
+    opMode == 1 implies adjacent.met == 0
 
   // GroupedAdjacentByWeighted.scala:98-99,134-139 — only Resume keeps the open group, and without the element.
   val adjacentOnlyResumeKeepsTheGroup: bool =
@@ -362,6 +424,9 @@ module window_limit_ops {
     adjacentStopDeliversTheRaisedError,
     adjacentOnlyResumeKeepsTheGroup,
     adjacentGroupsAreCounted,
+    adjacentComparisonErrorFailsTheStage,
+    adjacentLosesOnlyWhatTheErrorTakes,
+    adjacentReleasesNeverMeet,
   }
 
   // --- Negative-control defect actions (not in step) ---
@@ -499,6 +564,54 @@ module window_limit_ops {
     preCompleteBufLen' = preCompleteBufLen, flushedOnComplete' = flushedOnComplete,
     intersperseState' = intersperseState, intersperseInputCount' = intersperseInputCount,
     adjacent' = failedWith(adjacent, KeyFunction, Restart, bufLen),
+  }
+
+  // The comparison is supervised like the two functions, and Resume skips the element.
+  action bugAdjacentComparisonAsksTheDecider: bool = all {
+    opMode == 1, phase == 0, bufLen > 0,
+    opMode' = opMode, phase' = 0, paramN' = paramN, paramStep' = paramStep,
+    curWeight' = curWeight, bufLen' = bufLen, limitLeft' = limitLeft,
+    emittedCount' = emittedCount, droppedCount' = droppedCount,
+    preCompleteBufLen' = preCompleteBufLen, flushedOnComplete' = flushedOnComplete,
+    intersperseState' = intersperseState, intersperseInputCount' = intersperseInputCount,
+    adjacent' = { ...comparisonFailed(adjacent, bufLen),
+      judged: adjacent.judged.append({ function: KeyComparison, number: adjacent.raised + 1 }),
+      received: NoError,
+      released: 1 },
+  }
+
+  // The downstream gets another instance than the one that the comparison raised.
+  action bugAdjacentComparisonSubstitutesTheError: bool = all {
+    opMode == 1, phase == 0, bufLen > 0,
+    opMode' = opMode, phase' = 2, paramN' = paramN, paramStep' = paramStep,
+    curWeight' = 0, bufLen' = 0, limitLeft' = limitLeft,
+    emittedCount' = emittedCount, droppedCount' = droppedCount,
+    preCompleteBufLen' = preCompleteBufLen, flushedOnComplete' = flushedOnComplete,
+    intersperseState' = intersperseState, intersperseInputCount' = intersperseInputCount,
+    adjacent' = { ...comparisonFailed(adjacent, bufLen),
+      received: Got({ function: KeyComparison, number: adjacent.raised + 2 }) },
+  }
+
+  // The element is never released.
+  action bugAdjacentComparisonLeaksTheElement: bool = all {
+    opMode == 1, phase == 0, bufLen > 0,
+    opMode' = opMode, phase' = 2, paramN' = paramN, paramStep' = paramStep,
+    curWeight' = 0, bufLen' = 0, limitLeft' = limitLeft,
+    emittedCount' = emittedCount, droppedCount' = droppedCount,
+    preCompleteBufLen' = preCompleteBufLen, flushedOnComplete' = flushedOnComplete,
+    intersperseState' = intersperseState, intersperseInputCount' = intersperseInputCount,
+    adjacent' = { ...comparisonFailed(adjacent, bufLen), released: bufLen },
+  }
+
+  // The element and its key are released while the panic of the comparison unwinds (#4148).
+  action bugAdjacentComparisonReleasesMeet: bool = all {
+    opMode == 1, phase == 0, bufLen > 0,
+    opMode' = opMode, phase' = 2, paramN' = paramN, paramStep' = paramStep,
+    curWeight' = 0, bufLen' = 0, limitLeft' = limitLeft,
+    emittedCount' = emittedCount, droppedCount' = droppedCount,
+    preCompleteBufLen' = preCompleteBufLen, flushedOnComplete' = flushedOnComplete,
+    intersperseState' = intersperseState, intersperseInputCount' = intersperseInputCount,
+    adjacent' = { ...comparisonFailed(adjacent, bufLen), met: 2 },
   }
 
   // --- Witness runs ---
@@ -704,6 +817,34 @@ module window_limit_ops {
       .then(gaFunctionFails(CostFunction, Stop))
       .expect(phase == 2 and adjacent.received == Got({ function: CostFunction, number: 2 }) and invariant)
 
+  // GroupedAdjacentByWeighted.scala:81-91,107 — the second element of a group, which fits into the weight.
+  run adjacentComparisonErrorFailsTest =
+    all {
+      opMode' = 1, phase' = 0, paramN' = 2, paramStep' = 1,
+      curWeight' = 0, bufLen' = 0, limitLeft' = 2, emittedCount' = 0,
+      droppedCount' = 0, preCompleteBufLen' = 0, flushedOnComplete' = false,
+      intersperseState' = 0, intersperseInputCount' = 0, adjacent' = NO_ERRORS,
+    }
+      .then(gaPushSameOrOverflow)
+      .then(gaComparisonFails)
+      .expect(phase == 2 and adjacent.received == Got({ function: KeyComparison, number: 1 }) and emittedCount == 0 and invariant)
+      .expect(adjacent.judged == [] and adjacent.released == 2)
+
+  // GroupedAdjacentByWeighted.scala:96-98,107 — a decider that has resumed after an error gets no say in the next one.
+  run adjacentComparisonErrorAfterAResumedOneTest =
+    all {
+      opMode' = 1, phase' = 0, paramN' = 2, paramStep' = 1,
+      curWeight' = 0, bufLen' = 0, limitLeft' = 2, emittedCount' = 0,
+      droppedCount' = 0, preCompleteBufLen' = 0, flushedOnComplete' = false,
+      intersperseState' = 0, intersperseInputCount' = 0, adjacent' = NO_ERRORS,
+    }
+      .then(gaPushSameOrOverflow)
+      .then(gaPushSameOrOverflow)
+      .then(gaFunctionFails(KeyFunction, Resume))
+      .then(gaComparisonFails)
+      .expect(phase == 2 and adjacent.received == Got({ function: KeyComparison, number: 2 }) and emittedCount == 0 and invariant)
+      .expect(adjacent.judged == [{ function: KeyFunction, number: 1 }] and adjacent.released == 3)
+
   // --- Negative-control runs ---
 
   run bugAcceptZeroConfigTest =
@@ -848,4 +989,48 @@ module window_limit_ops {
       .then(bugAdjacentRestartKeepsTheGroup)
       .expect(not(adjacentOnlyResumeKeepsTheGroup))
       .then(gaComplete)
+
+  run bugAdjacentComparisonAsksTheDeciderTest =
+    all {
+      opMode' = 1, phase' = 0, paramN' = 2, paramStep' = 1,
+      curWeight' = 0, bufLen' = 0, limitLeft' = 2, emittedCount' = 0,
+      droppedCount' = 0, preCompleteBufLen' = 0, flushedOnComplete' = false,
+      intersperseState' = 0, intersperseInputCount' = 0, adjacent' = NO_ERRORS,
+    }
+      .then(gaPushSameOrOverflow)
+      .then(bugAdjacentComparisonAsksTheDecider)
+      .expect(not(adjacentComparisonErrorFailsTheStage))
+
+  run bugAdjacentComparisonSubstitutesTheErrorTest =
+    all {
+      opMode' = 1, phase' = 0, paramN' = 2, paramStep' = 1,
+      curWeight' = 0, bufLen' = 0, limitLeft' = 2, emittedCount' = 0,
+      droppedCount' = 0, preCompleteBufLen' = 0, flushedOnComplete' = false,
+      intersperseState' = 0, intersperseInputCount' = 0, adjacent' = NO_ERRORS,
+    }
+      .then(gaPushSameOrOverflow)
+      .then(bugAdjacentComparisonSubstitutesTheError)
+      .expect(not(adjacentComparisonErrorFailsTheStage))
+
+  run bugAdjacentComparisonLeaksTheElementTest =
+    all {
+      opMode' = 1, phase' = 0, paramN' = 2, paramStep' = 1,
+      curWeight' = 0, bufLen' = 0, limitLeft' = 2, emittedCount' = 0,
+      droppedCount' = 0, preCompleteBufLen' = 0, flushedOnComplete' = false,
+      intersperseState' = 0, intersperseInputCount' = 0, adjacent' = NO_ERRORS,
+    }
+      .then(gaPushSameOrOverflow)
+      .then(bugAdjacentComparisonLeaksTheElement)
+      .expect(not(adjacentLosesOnlyWhatTheErrorTakes))
+
+  run bugAdjacentComparisonReleasesMeetTest =
+    all {
+      opMode' = 1, phase' = 0, paramN' = 2, paramStep' = 1,
+      curWeight' = 0, bufLen' = 0, limitLeft' = 2, emittedCount' = 0,
+      droppedCount' = 0, preCompleteBufLen' = 0, flushedOnComplete' = false,
+      intersperseState' = 0, intersperseInputCount' = 0, adjacent' = NO_ERRORS,
+    }
+      .then(gaPushSameOrOverflow)
+      .then(bugAdjacentComparisonReleasesMeet)
+      .expect(not(adjacentReleasesNeverMeet))
 }
