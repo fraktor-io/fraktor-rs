@@ -43,6 +43,7 @@ use core::any::{self, Any, TypeId};
 use core::fmt;
 
 use crate::kernel::actor::{
+  actor_ref::ActorRef,
   actor_selection::ActorSelectionMessage,
   dead_letter::{DeadLetter, SuppressedDeadLetter},
   death_watch::AddressTerminated,
@@ -50,6 +51,7 @@ use crate::kernel::actor::{
   Kill, PoisonPill, Terminated,
 };
 use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::executor::SharedTables;
 use crate::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashable};
 use crate::kernel::sync::{arc_dyn, Arc};
 
@@ -627,8 +629,15 @@ impl Message {
   }
 
   /// Returns what the dead letters get of this message: the dead letter it was made from, or itself.
-  pub(crate) fn into_refused(self) -> Self {
-    self.payload.dead_letter_event().cloned().unwrap_or(self)
+  ///
+  /// Nobody takes the message that was made from it, so a panic of its drop stays inside, and the
+  /// system of `dead_letters` logs it.
+  pub(crate) fn into_refused(self, dead_letters: &ActorRef) -> Self {
+    let Some(event) = self.payload.dead_letter_event().cloned() else {
+      return self;
+    };
+    SharedTables::drop_untaken(self, || dead_letters.system_tables());
+    event
   }
 
   /// Calls `inspect` with a borrow of the concrete payload as `dyn Any`.

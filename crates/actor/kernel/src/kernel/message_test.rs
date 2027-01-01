@@ -283,7 +283,7 @@ fn routing_head_wrapping_envelope_preserves_owned_extraction() {
 fn a_message_made_from_a_dead_letter_reads_as_itself_and_is_refused_as_the_dead_letter() {
   let nobody = ActorRef::ignore().no_sender();
   let letter = Message::new(DeadLetter::new("undelivered", nobody.clone(), nobody.clone()));
-  let suppressed = Message::new(SuppressedDeadLetter::new("undelivered", nobody.clone(), nobody));
+  let suppressed = Message::new(SuppressedDeadLetter::new("undelivered", nobody.clone(), nobody.clone()));
   for event in [letter, suppressed] {
     let made = Message::from_envelope(CustomEnvelope(7)).made_from(event.dead_letter_event());
     assert_eq!(made.downcast_ref::<CustomEnvelope>(), Some(&CustomEnvelope(7)));
@@ -292,23 +292,41 @@ fn a_message_made_from_a_dead_letter_reads_as_itself_and_is_refused_as_the_dead_
 
     // What is made from it in turn, as behind a message adapter, keeps the first dead letter.
     let again = Message::new(8_u32).made_from(made.dead_letter_event());
-    assert!(again.for_routing_head().into_refused().is_same_object(&event));
+    assert!(again.for_routing_head().into_refused(&nobody).is_same_object(&event));
 
     let shared = made.clone();
     let returned = made.try_into_inner::<CustomEnvelope>().expect_err("another handle shares the message");
     drop(shared);
-    assert!(returned.clone().into_refused().is_same_object(&event));
+    assert!(returned.clone().into_refused(&nobody).is_same_object(&event));
     assert_eq!(returned.try_into_inner::<CustomEnvelope>().ok(), Some(CustomEnvelope(7)));
   }
 }
 
 #[test]
 fn a_message_made_from_any_other_event_is_refused_as_itself() {
+  let nobody = ActorRef::ignore();
   let event = Message::new("an event");
   let message = Message::new(7_u32);
   let made = message.clone().made_from(event.dead_letter_event());
   assert!(made.is_same_object(&message));
-  assert!(made.into_refused().is_same_object(&message));
+  assert!(made.into_refused(&nobody).is_same_object(&message));
+}
+
+/// A value whose drop panics.
+struct Unruly;
+
+impl Drop for Unruly {
+  fn drop(&mut self) {
+    panic!("the drop panics (expected)");
+  }
+}
+
+#[test]
+fn a_refused_message_keeps_the_panic_of_its_drop_from_the_dead_letter() {
+  let nobody = ActorRef::ignore();
+  let letter = Message::new(DeadLetter::new("undelivered", nobody.clone(), nobody.clone()));
+  let made = Message::new(Unruly).made_from(letter.dead_letter_event());
+  assert!(made.into_refused(&nobody).is_same_object(&letter));
 }
 
 #[cfg(target_has_atomic = "ptr")]
