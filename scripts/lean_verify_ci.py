@@ -8,6 +8,9 @@ Subcommands:
   diff           Compare committed Lean files with regenerated Lean files.
   sync-generated Copy regenerated non-template Lean files into tools/lean/ if changed.
   verify-proofs  Run `lake build` and axiom checks for selected targets.
+
+`extract` and `verify-proofs` work on several targets at a time, at most LEAN_NUM_THREADS. Every
+target runs even after another one failed, and the output keeps the order of the targets.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ WORKFLOW_SHARED_PATHS = (
     ".github/workflows/lean-verify.yml",
     "scripts/fetch_aeneas_release.py",
     "scripts/lean_verify_ci.py",
+    "scripts/lean_verify_ci_parallel.py",
 )
 TARGET_KEYS = frozenset(
     {"rust_paths", "lean_paths", "axioms_file", "depends_on", "extract", "src_dir", "roots", "default_target", "group"}
@@ -186,6 +190,8 @@ def parse_target_names(targets_json: str) -> list[str]:
         raise ValueError(f"invalid --targets-json: {exc}") from exc
     if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
         raise ValueError("--targets-json must be a JSON array of target names")
+    if len(set(names)) != len(names):
+        raise ValueError("--targets-json names a target twice")
     return names
 
 
@@ -249,24 +255,17 @@ def cmd_changes(args: argparse.Namespace) -> int:
 
 
 def cmd_extract(args: argparse.Namespace) -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lean_verify_ci_parallel  # noqa: PLC0415
+
+    budget = lean_verify_ci_parallel.thread_budget(os.environ, os.cpu_count())
     all_targets = load_targets(args.root)
-    targets = resolve_extract_targets(all_targets, parse_target_names(args.targets_json))
+    resolved = resolve_extract_targets(all_targets, parse_target_names(args.targets_json))
+    targets = [target for target in resolved if target.get("extract")]
+    workers = lean_verify_ci_parallel.worker_count(budget, args.jobs, len(targets))
     out_dir = args.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    aeneas_dir = args.aeneas_dir.resolve()
-    charon = aeneas_dir / "charon"
-    aeneas = aeneas_dir / "aeneas"
-    for target in targets:
-        ext = target.get("extract")
-        if not ext:
-            continue
-        llbc_path = out_dir / ext["llbc_name"]
-        charon_cmd = build_charon_command(charon, target, llbc_path)
-        subprocess.run(charon_cmd, cwd=args.root / ext["crate_dir"], check=True)
-        gen_dir = gen_dir_for(out_dir, target)
-        aeneas_cmd = build_aeneas_command(aeneas, target, llbc_path, gen_dir)
-        subprocess.run(aeneas_cmd, cwd=out_dir, check=True)
-    return 0
+    return lean_verify_ci_parallel.extract_targets(args.root, args.aeneas_dir.resolve(), out_dir, targets, workers)
 
 
 def diff_targets(root: Path, targets: list[dict], out_dir: Path, diff_file: Path) -> bool:
@@ -337,13 +336,17 @@ def cmd_sync_generated(args: argparse.Namespace) -> int:
 
 
 def cmd_verify_proofs(args: argparse.Namespace) -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import check_lean_axioms_isolation  # noqa: PLC0415
+    import lean_verify_ci_parallel  # noqa: PLC0415
+
+    budget = lean_verify_ci_parallel.thread_budget(os.environ, os.cpu_count())
     all_targets = load_targets(args.root)
     targets = resolve_targets(all_targets, parse_target_names(args.targets_json))
     if not targets:
         return 0
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import check_lean_axioms_isolation  # noqa: PLC0415
-
+    checked = [target for target in targets if target.get("axioms_file")]
+    workers = lean_verify_ci_parallel.worker_count(budget, args.jobs, len(checked))
     if violations := check_lean_axioms_isolation.check_all(args.root, selected_names={t["name"] for t in targets}):
         sys.stderr.writelines(f"::error::{v.format()}\n" for v in violations)
         return 1
@@ -370,28 +373,9 @@ def cmd_verify_proofs(args: argparse.Namespace) -> int:
         sys.stderr.write("::error::Lean proof uses sorry\n")
         return 1
 
-    for target in targets:
-        axioms_file = target.get("axioms_file")
-        if not axioms_file:
-            continue
-        ax_res = subprocess.run(
-            ["lake", "env", "lean", axioms_file],
-            cwd=lean_dir,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            check=False,
-        )
-        (out_dir / f"{target['name']}_axioms.txt").write_text(ax_res.stdout, encoding="utf-8")
-        sys.stdout.write(ax_res.stdout)
-        if ax_res.returncode != 0:
-            return ax_res.returncode
-        errors = check_axioms_output(ax_res.stdout)
-        if errors:
-            sys.stderr.write(f"::error::{target['name']} axioms check failed: {'; '.join(errors)}\n")
-            return 1
-    return 0
+    # The workers together keep to the thread budget of the single `lake build` above.
+    axiom_env = {**env, "LEAN_NUM_THREADS": str(max(1, budget // workers))}
+    return lean_verify_ci_parallel.verify_axioms(checked, lean_dir, out_dir, axiom_env, workers)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -419,6 +403,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--out-dir", type=Path, required=True)
         if extra is not None:
             p.add_argument(extra, type=Path, required=True)
+        if func in (cmd_extract, cmd_verify_proofs):
+            p.add_argument("--jobs", help="targets at a time (default: LEAN_NUM_THREADS)")
         p.set_defaults(func=func)
 
     return parser

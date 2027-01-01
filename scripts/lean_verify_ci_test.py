@@ -4,18 +4,24 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lean_verify_ci  # noqa: E402
+import lean_verify_ci_parallel  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -104,6 +110,7 @@ class TargetSelectionTests(unittest.TestCase):
             "tools/lean/lakefile.lean",
             "scripts/fetch_aeneas_release.py",
             "scripts/lean_verify_ci.py",
+            "scripts/lean_verify_ci_parallel.py",
             ".github/workflows/lean-verify.yml",
         ):
             with self.subTest(path=path):
@@ -368,6 +375,293 @@ class DiffSyncAxiomsAndGateTests(unittest.TestCase):
         self.assertEqual(jobs["gate"]["needs"], ["changes", "verify"])
         self.assertNotIn("merge-group-precondition", jobs)
         self.assertNotIn("record-precondition", jobs)
+
+
+OK_AXIOMS = "'T.ok' depends on axioms: [propext]\n"
+TIMEOUT = 10
+
+
+class WorkerCountTests(unittest.TestCase):
+    def test_lean_num_threads_sets_the_budget_whatever_the_host_has(self) -> None:
+        for raw, expected in (("1", 1), ("4", 4), ("20", 20)):
+            with self.subTest(raw=raw):
+                self.assertEqual(lean_verify_ci_parallel.thread_budget({"LEAN_NUM_THREADS": raw}, 2), expected)
+
+    def test_without_lean_num_threads_the_budget_is_small(self) -> None:
+        for cpus, expected in ((None, 1), (1, 1), (2, 2), (4, 4), (128, 4)):
+            with self.subTest(cpus=cpus):
+                self.assertEqual(lean_verify_ci_parallel.thread_budget({}, cpus), expected)
+
+    def test_a_value_that_is_no_positive_integer_is_refused(self) -> None:
+        for raw in ("", "0", "-1", "+2", "04", "1.5", "four", " 4", "4\n", "\u0664", "1" * 30):
+            with self.subTest(raw=raw):
+                with self.assertRaisesRegex(ValueError, "LEAN_NUM_THREADS must be a positive integer"):
+                    lean_verify_ci_parallel.thread_budget({"LEAN_NUM_THREADS": raw}, 4)
+                with self.assertRaisesRegex(ValueError, "--jobs must be a positive integer"):
+                    lean_verify_ci_parallel.worker_count(4, raw, 10)
+
+    def test_workers_are_bounded_by_the_targets_and_the_cap(self) -> None:
+        cases = (
+            (4, None, 220, 4),
+            (4, None, 3, 3),
+            (4, None, 0, 1),
+            (4, "1", 220, 1),
+            (4, "8", 220, 8),
+            (999_999, None, 220, lean_verify_ci_parallel.MAX_JOBS),
+            (4, "999999", 220, lean_verify_ci_parallel.MAX_JOBS),
+        )
+        for budget, jobs, tasks, expected in cases:
+            with self.subTest(budget=budget, jobs=jobs, tasks=tasks):
+                self.assertEqual(lean_verify_ci_parallel.worker_count(budget, jobs, tasks), expected)
+
+
+class IsolatedPathsTests(unittest.TestCase):
+    def test_no_two_targets_write_the_same_path(self) -> None:
+        # Negative control: several targets share one llbc_name, so one directory for all would collide.
+        targets = lean_verify_ci.load_targets(ROOT)
+        extracted = [t for t in targets if t.get("extract")]
+        llbc_names = [t["extract"]["llbc_name"] for t in extracted]
+        self.assertLess(len(set(llbc_names)), len(llbc_names))
+
+        out = Path("/out")
+        written = [lean_verify_ci_parallel.llbc_path_for(out, t).parent for t in extracted]
+        written += [lean_verify_ci.gen_dir_for(out, t) for t in extracted]
+        written += [out / f"{t['name']}_axioms.txt" for t in targets]
+        self.assertEqual(len({str(path).casefold() for path in written}), len(written))
+        for path in written:
+            self.assertEqual(path.parent, out)
+
+    def test_the_llbc_file_keeps_the_name_that_aeneas_reads(self) -> None:
+        target = {"name": "T", "extract": {"llbc_name": "Generated.llbc"}}
+        self.assertEqual(
+            lean_verify_ci_parallel.llbc_path_for(Path("/out"), target), Path("/out/llbc_T/Generated.llbc")
+        )
+
+
+class FakeTools:
+    """Stands in for `subprocess.run`: `tool` answers (exit code, output) for a target and a program."""
+
+    def __init__(self, tool) -> None:
+        self.tool = tool
+        self.lock = threading.Lock()
+        self.calls: list[tuple[str, str]] = []
+        self.threads: list[str | None] = []
+        self.running: dict[str, int] = {}
+        self.peak: dict[str, int] = {}
+
+    def run(self, cmd: list[str], *, env=None, **_kwargs) -> subprocess.CompletedProcess:
+        if cmd[:2] == ["lake", "build"]:
+            program, name = "build", ",".join(cmd[2:])
+        elif cmd[:3] == ["lake", "env", "lean"]:
+            program, name = "lean", Path(cmd[3]).parent.name
+        elif Path(cmd[0]).name == "charon":
+            program, name = "charon", Path(cmd[cmd.index("--dest-file") + 1]).parent.name.removeprefix("llbc_")
+        else:
+            program, name = "aeneas", Path(cmd[-1]).parent.name.removeprefix("llbc_")
+        with self.lock:
+            self.calls.append((program, name))
+            if program == "lean":
+                self.threads.append(env["LEAN_NUM_THREADS"])
+            self.running[program] = self.running.get(program, 0) + 1
+            self.peak[program] = max(self.peak.get(program, 0), self.running[program])
+        try:
+            code, output = self.tool(program, name)
+        finally:
+            with self.lock:
+                self.running[program] -= 1
+        return subprocess.CompletedProcess(cmd, code, output)
+
+    def names(self, program: str) -> list[str]:
+        return sorted(name for called, name in self.calls if called == program)
+
+
+class ParallelRunTests(unittest.TestCase):
+    NAMES = ("A", "B", "C", "D", "E")
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "repo"
+        self.out_dir = Path(tmp.name) / "out"
+        for name in self.NAMES:
+            extract = {"crate_dir": "crates/k", "llbc_name": "Generated.llbc", "cargo_args": ["--lib"]}
+            target = {
+                "rust_paths": [],
+                "lean_paths": [f"tools/lean/{name}/*"],
+                "axioms_file": f"{name}/Axioms.lean",
+                "extract": {**extract, "generated_files": []},
+            }
+            write(self.root, f"tools/lean/targets/{name}.json", json.dumps(target))
+            write(self.root, f"tools/lean/{name}/Axioms.lean", "")
+
+    def run_command(self, command: str, tool, *, threads: str = "2", names=NAMES, jobs: str | None = None):
+        fake = FakeTools(tool)
+        argv = ["--root", str(self.root), command, "--targets-json", json.dumps(names), "--out-dir", str(self.out_dir)]
+        argv += ["--aeneas-dir", str(self.root / ".aeneas")] if command == "extract" else []
+        argv += ["--jobs", jobs] if jobs else []
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(subprocess, "run", fake.run),
+            mock.patch.dict(os.environ, {"LEAN_NUM_THREADS": threads}),
+            mock.patch("check_lean_axioms_isolation.check_all", return_value=[]),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = lean_verify_ci.main(argv)
+        return code, out.getvalue(), err.getvalue(), fake
+
+    def test_every_target_has_its_axioms_checked(self) -> None:
+        def tool(program: str, name: str) -> tuple[int, str]:
+            return 0, "" if program == "build" else f"'{name}.t' depends on axioms: [propext]\n"
+
+        for threads in ("1", "3", "64"):
+            with self.subTest(threads=threads):
+                code, out, err, fake = self.run_command("verify-proofs", tool, threads=threads)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(fake.names("lean"), list(self.NAMES))
+                self.assertEqual(out, "".join(f"'{n}.t' depends on axioms: [propext]\n" for n in self.NAMES))
+                self.assertLessEqual(fake.peak["lean"], int(threads))
+                for name in self.NAMES:
+                    saved = (self.out_dir / f"{name}_axioms.txt").read_text(encoding="utf-8")
+                    self.assertEqual(saved, f"'{name}.t' depends on axioms: [propext]\n")
+
+    def test_the_axiom_checks_overlap_and_share_the_thread_budget(self) -> None:
+        both = threading.Barrier(2)
+
+        def tool(program: str, _name: str) -> tuple[int, str]:
+            if program == "lean":
+                both.wait(TIMEOUT)
+            return 0, OK_AXIOMS
+
+        code, _, err, fake = self.run_command("verify-proofs", tool, threads="8", names=("A", "B"))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(fake.threads, ["4", "4"])
+
+    def test_failed_axiom_checks_are_all_reported_in_target_order(self) -> None:
+        last_failed = threading.Event()
+
+        def tool(program: str, name: str) -> tuple[int, str]:
+            if program == "build":
+                return 0, ""
+            if name == "B":
+                self.assertTrue(last_failed.wait(TIMEOUT))
+                return 7, "B.lean: unknown constant\n"
+            if name == "D":
+                return 0, "'D.t' depends on axioms: [sneaky]\n"
+            if name == "E":
+                last_failed.set()
+                return 9, "E.lean: unknown constant\n"
+            return 0, OK_AXIOMS
+
+        code, out, err, fake = self.run_command("verify-proofs", tool)
+        self.assertEqual(code, 7)
+        self.assertEqual(fake.names("lean"), list(self.NAMES))
+        self.assertEqual(
+            err.splitlines(),
+            [
+                "::error::B axioms check failed: lean exited with 7",
+                "::error::D axioms check failed: D.t: non-standard axiom sneaky",
+                "::error::E axioms check failed: lean exited with 9",
+            ],
+        )
+        self.assertLess(out.index("B.lean: unknown constant"), out.index("'D.t' depends on axioms: [sneaky]"))
+        self.assertLess(out.index("'D.t' depends on axioms: [sneaky]"), out.index("E.lean: unknown constant"))
+
+    def test_one_target_without_an_axiom_line_fails_the_run(self) -> None:
+        for silent in self.NAMES:
+            with self.subTest(silent=silent):
+                code, _, err, _ = self.run_command(
+                    "verify-proofs", lambda _p, n, s=silent: (0, "" if n == s else OK_AXIOMS)
+                )
+                self.assertEqual(code, 1)
+                self.assertEqual(err, f"::error::{silent} axioms check failed: no theorem axiom declarations found\n")
+
+    def test_a_failed_build_checks_no_axioms(self) -> None:
+        code, _, _, fake = self.run_command("verify-proofs", lambda _p, _n: (3, "build failed\n"))
+        self.assertEqual(code, 3)
+        self.assertEqual(fake.names("lean"), [])
+
+    def test_extract_overlaps_aeneas_and_never_charon(self) -> None:
+        both = threading.Barrier(2)
+
+        def tool(program: str, _name: str) -> tuple[int, str]:
+            if program == "aeneas":
+                both.wait(TIMEOUT)
+            else:
+                time.sleep(0.02)
+            return 0, ""
+
+        code, _, err, fake = self.run_command("extract", tool, names=("A", "B", "C", "D"))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(fake.peak, {"charon": 1, "aeneas": 2})
+        self.assertEqual(fake.names("charon"), ["A", "B", "C", "D"])
+        self.assertEqual(fake.names("aeneas"), ["A", "B", "C", "D"])
+
+    def test_failed_extractions_are_all_reported_in_target_order(self) -> None:
+        last_failed = threading.Event()
+
+        def tool(program: str, name: str) -> tuple[int, str]:
+            if (program, name) == ("aeneas", "A"):
+                self.assertTrue(last_failed.wait(TIMEOUT))
+                return 2, "aeneas A broke\n"
+            if (program, name) == ("charon", "C"):
+                last_failed.set()
+                return 101, "charon C broke\n"
+            return 0, f"{program} {name}\n"
+
+        code, out, err, fake = self.run_command("extract", tool)
+        self.assertEqual(code, 1)
+        self.assertEqual(err.splitlines(), ["::error::A: aeneas exited with 2", "::error::C: charon exited with 101"])
+        self.assertEqual(
+            out.splitlines(),
+            ["charon A", "aeneas A broke", "charon B", "aeneas B", "charon C broke"]
+            + ["charon D", "aeneas D", "charon E", "aeneas E"],
+        )
+        self.assertEqual(fake.names("charon"), list(self.NAMES))
+        self.assertEqual(fake.names("aeneas"), ["A", "B", "D", "E"])
+
+    def test_the_script_loads_without_its_sibling_modules(self) -> None:
+        # lean-clean-check.yml checks out lean_verify_ci.py without lean_verify_ci_parallel.py.
+        script = write(self.root, "alone/lean_verify_ci.py", Path(lean_verify_ci.__file__).read_text(encoding="utf-8"))
+        cmd = [sys.executable, str(script), "--root", str(self.root), "changes", "--event", "schedule"]
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertIn(f"targets={json.dumps(self.NAMES, separators=(',', ':'))}", result.stdout)
+
+    def test_a_missing_program_fails_every_target(self) -> None:
+        def tool(_program: str, _name: str) -> tuple[int, str]:
+            raise FileNotFoundError("no charon here")
+
+        code, out, err, _ = self.run_command("extract", tool, names=("A", "B"))
+        self.assertEqual(code, 1)
+        self.assertEqual(out.count("no charon here"), 2)
+        self.assertEqual(err, "::error::A: charon exited with 127\n::error::B: charon exited with 127\n")
+
+    def test_bad_settings_stop_before_any_program_runs(self) -> None:
+        for command in ("extract", "verify-proofs"):
+            for settings in ({"threads": "0"}, {"threads": ""}, {"jobs": "-1"}, {"names": ("A", "A")}):
+                with self.subTest(command=command, settings=settings):
+                    code, _, err, fake = self.run_command(command, lambda _p, _n: (0, OK_AXIOMS), **settings)
+                    self.assertEqual(code, 2)
+                    self.assertTrue(err.startswith("error: "), err)
+                    self.assertEqual(fake.calls, [])
+
+    def test_leaving_early_starts_no_further_target(self) -> None:
+        started: list[str] = []
+        release = threading.Event()
+
+        def task(target: dict) -> tuple:
+            started.append(target["name"])
+            if target["name"] != "A":
+                release.wait(TIMEOUT)
+            return ()
+
+        targets = [{"name": name} for name in self.NAMES]
+        with self.assertRaises(KeyboardInterrupt), lean_verify_ci_parallel.map_targets(task, targets, 1) as results:
+            next(results)
+            threading.Timer(1, release.set).start()
+            raise KeyboardInterrupt
+        self.assertNotIn("E", started)
 
 
 if __name__ == "__main__":
