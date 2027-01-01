@@ -166,6 +166,10 @@ impl<T: Any + Send + Sync + Clone> ActorRefSource<T> {
 impl<T: Any + Send + Sync + Clone> SourceStage for ActorRefSource<T> {
   type Mat = ActorRef;
 
+  fn initial_attributes(&self) -> Attributes {
+    Attributes::name("actorRefSource")
+  }
+
   fn create_logic_and_materialized_value(
     &self,
     out_conn: usize,

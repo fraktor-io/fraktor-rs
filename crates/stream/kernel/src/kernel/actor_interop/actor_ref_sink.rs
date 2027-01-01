@@ -28,8 +28,9 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 
-use super::{PlainSinkCore, PlainSinkSignal, SinkDelivery};
+use super::{PlainSinkCore, PlainSinkSignal, SinkDelivery, StageTarget};
 use crate::kernel::{
+  attributes::Attributes,
   error::{AbruptStageTerminationError, StreamError},
   operators::{SharedCore, SinkStage},
   shape::InletId,
@@ -45,7 +46,7 @@ const LABEL: &str = "ActorRefSink";
 /// A reusable sink that sends each element to `target`, then the completion or failure message; it
 /// completes when `target` terminates.
 pub struct ActorRefSink<T> {
-  target: ActorRef,
+  target: StageTarget,
   deliver: SinkDelivery<T>,
 }
 
@@ -98,7 +99,7 @@ impl<T: Any + Send + Sync> ActorRefSink<T> {
     on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static,
   ) -> Self {
     let recipient = target.clone();
-    Self::from_delivery(target, move |signal| {
+    Self::from_delivery(StageTarget::from(target), move |signal| {
       let message = match signal {
         | PlainSinkSignal::Element(element) => Message::new(element),
         | PlainSinkSignal::Complete => on_complete_message.clone(),
@@ -116,7 +117,7 @@ impl<T: Any + Send + Sync> ActorRefSink<T> {
   /// puts its messages in an envelope or converts them, so its own `tell` has to send them.
   #[must_use]
   pub fn with_delivery(
-    target: ActorRef,
+    target: impl Into<StageTarget>,
     tell: impl Fn(T) + Send + Sync + 'static,
     on_complete_message: T,
     on_failure_message: impl Fn(StreamError) -> T + Send + Sync + 'static,
@@ -124,7 +125,7 @@ impl<T: Any + Send + Sync> ActorRefSink<T> {
   where
     T: Clone,
   {
-    Self::from_delivery(target, move |signal| {
+    Self::from_delivery(target.into(), move |signal| {
       tell(match signal {
         | PlainSinkSignal::Element(element) => element,
         | PlainSinkSignal::Complete => on_complete_message.clone(),
@@ -133,7 +134,7 @@ impl<T: Any + Send + Sync> ActorRefSink<T> {
     })
   }
 
-  fn from_delivery(target: ActorRef, deliver: impl Fn(PlainSinkSignal<T>) + Send + Sync + 'static) -> Self {
+  fn from_delivery(target: StageTarget, deliver: impl Fn(PlainSinkSignal<T>) + Send + Sync + 'static) -> Self {
     let boxed: Box<dyn Fn(PlainSinkSignal<T>) + Send + Sync> = Box::new(deliver);
     Self { target, deliver: Arc::from(boxed) }
   }
@@ -142,12 +143,22 @@ impl<T: Any + Send + Sync> ActorRefSink<T> {
 impl<T: Any + Send + Sync> SinkStage for ActorRefSink<T> {
   type Mat = NotUsed;
 
+  fn initial_attributes(&self) -> Attributes {
+    Attributes::name("actorRefSink")
+  }
+
   fn create_logic_and_materialized_value(
     &self,
     in_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let core = SharedCore::new(PlainSinkCore::new(self.target.clone(), self.deliver.clone()), LABEL);
+    self.target.materialize(cx, |target| Ok((self.create_logic(target, in_conn, cx), NotUsed)))
+  }
+}
+
+impl<T: Any + Send + Sync> ActorRefSink<T> {
+  fn create_logic(&self, target: ActorRef, in_conn: usize, cx: &CreateContext<'_>) -> StageLogic {
+    let core = SharedCore::new(PlainSinkCore::new(target, self.deliver.clone()), LABEL);
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label(LABEL);
     logic.set_attributes(cx.inherited());
@@ -179,6 +190,6 @@ impl<T: Any + Send + Sync> SinkStage for ActorRefSink<T> {
       });
     });
     logic.set_in_handler(0, Box::new(PlainSinkInHandler { core }));
-    Ok((logic, NotUsed))
+    logic
   }
 }

@@ -34,6 +34,7 @@ mod plain_sink_core;
 mod plain_sink_signal;
 mod source_core;
 mod source_element;
+mod stage_target;
 mod watch_stage;
 
 pub use actor_interop_error::ActorInteropError;
@@ -52,4 +53,5 @@ use plain_sink_core::{PlainSinkCore, SinkDelivery};
 use plain_sink_signal::PlainSinkSignal;
 use source_core::SourceCore;
 use source_element::SourceElement;
+pub use stage_target::StageTarget;
 pub use watch_stage::WatchStage;
