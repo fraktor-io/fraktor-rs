@@ -74,7 +74,7 @@ fn allow_for_timeout_and_later_connect() {
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | other => panic!("expected AcceptedResponse on system A, got {other:?}"),
   };
-  assert_eq!(flushed, vec!["hello2"]);
+  assert_eq!(*flushed, vec!["hello2"]);
   assert!(system_b.association_by_address(addr_a.address()).is_some(), "B knows A");
   assert_eq!(system_b.evaluate_inbound(addr_a.uid()), InboundDeliveryDecision::Deliver);
 

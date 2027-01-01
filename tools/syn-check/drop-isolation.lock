@@ -53,7 +53,6 @@ drop-isolated-field crates/persistence/kernel/src/delivery/redelivery_tick.rs 2 
 drop-isolated-field crates/persistence/kernel/src/journal/protocol/write_messages.rs 1 #4092
 drop-isolated-field crates/persistence-testkit/bundle/src/kit/journal_operation.rs 2 #4092
 drop-isolated-field crates/persistence-testkit/bundle/src/memory/pending_port_future.rs 1 #4092
-drop-isolated-field crates/remote/kernel/src/kernel/association/handshake_inbound_outcome.rs 2 #4090
 drop-isolated-field crates/stream/kernel/src/kernel/async_map/map_async/map_async_stage.rs 1 #4091
 drop-isolated-field crates/stream/kernel/src/kernel/async_map/map_async_partitioned/map_async_partitioned_stage.rs 1 #4091
 drop-isolated-field crates/stream/kernel/src/kernel/async_map/map_async_unordered/map_async_unordered_stage.rs 1 #4091

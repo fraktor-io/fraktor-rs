@@ -70,7 +70,7 @@ fn be_retried_during_handshake_timeout_without_message_loss() {
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | other => panic!("expected AcceptedResponse on system A, got {other:?}"),
   };
-  assert_eq!(flushed, vec!["hello"]);
+  assert_eq!(*flushed, vec!["hello"]);
 
   assert!(system_b.association_by_address(addr_a.address()).is_some(), "B knows A");
   assert_eq!(system_b.evaluate_inbound(addr_a.uid()), InboundDeliveryDecision::Deliver);

@@ -232,7 +232,7 @@ fn run_real_alias_exchange(
   let after_timeout = hs.timeout.as_nanos() as u64 + 1_000_000_000;
   let tick = reg_a.on_tick(after_timeout);
   let orphaned = !tick.timed_out().is_empty() || !tick.dead_letters().is_empty() || reg_a.association(2).is_some();
-  let flushed_ok = flushed == vec!["payload"];
+  let flushed_ok = *flushed == vec!["payload"];
   let active = if flushed_ok && !orphaned {
     let next = reg_a.send(dialed_addr, "follow-up", after_timeout + 1);
     assert!(next.handshake_req().is_none() && next.delivered() == ["follow-up"]);
@@ -556,7 +556,7 @@ fn assert_complete_alias_exchange(
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | other => panic!("expected AcceptedResponse, got {other:?}"),
   };
-  assert_eq!(flushed, vec!["queued-1", "queued-2"]);
+  assert_eq!(*flushed, vec!["queued-1", "queued-2"]);
   assert_eq!(reg_a.association(first.association_id()).map(|a| a.phase()), Some(HandshakePhase::Completed));
   assert_eq!(reg_a.association(first.association_id()).and_then(|a| a.peer_uid()), Some(responder_local.uid()));
   assert!(reg_a.association(2).is_none(), "no duplicate association may be created");
@@ -617,7 +617,7 @@ fn alias_handshake_simultaneous_open_and_established_send_reuse_association() {
     | HandshakeInboundOutcome::AcceptedRequest { flushed, .. } => flushed,
     | other => panic!("expected AcceptedRequest, got {other:?}"),
   };
-  assert_eq!(flushed, vec!["sim-open"]);
+  assert_eq!(*flushed, vec!["sim-open"]);
   assert!(reg_a.association(2).is_none());
   assert_eq!(reg_a.association(pending.association_id()).map(|a| a.phase()), Some(HandshakePhase::Completed));
 
@@ -728,7 +728,7 @@ fn fraktor_only_initiator_reuses_established_and_pending_associations_for_outbou
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | other => panic!("expected AcceptedResponse, got {other:?}"),
   };
-  assert_eq!(flushed, vec!["canonical-1"]);
+  assert_eq!(*flushed, vec!["canonical-1"]);
   let alias_send = reg_a.send(pekko_b.clone(), "alias-2", 3);
   assert_eq!(alias_send.association_id(), first.association_id());
   assert!(alias_send.handshake_req().is_none() && alias_send.delivered() == ["alias-2"]);
@@ -760,7 +760,7 @@ fn fraktor_only_initiator_reuses_established_and_pending_associations_for_outbou
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | other => panic!("expected AcceptedResponse, got {other:?}"),
   };
-  assert_eq!(flushed_both, vec!["p-canonical", "p-alias"]);
+  assert_eq!(*flushed_both, vec!["p-canonical", "p-alias"]);
   assert!(pending_a.on_tick(timeout_nanos).timed_out().is_empty());
 
   // Inbound canonical handshake -> outbound alias reuses association on Fraktor-only initiator.
@@ -787,7 +787,7 @@ fn fraktor_only_initiator_reuses_established_and_pending_associations_for_outbou
     | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
     | other => panic!("expected AcceptedResponse, got {other:?}"),
   };
-  assert_eq!(recovered, vec!["recovered"]);
+  assert_eq!(*recovered, vec!["recovered"]);
   let reused = recovery_a.send(pekko_b, "after-recovery", timeout_nanos + 3);
   assert_eq!(reused.association_id(), 2);
   assert!(reused.handshake_req().is_none() && reused.delivered() == ["after-recovery"]);

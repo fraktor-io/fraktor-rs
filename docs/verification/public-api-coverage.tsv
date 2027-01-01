@@ -12428,8 +12428,8 @@ pub fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError::AlreadyIn
 pub fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError::Full	data-value
 pub fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError::NotInjected	data-value
 pub fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError::Stopped	data-value
-pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::AcceptedRequest { completion: HandshakeCompletion, reply: HandshakeRsp, flushed: Vec<M> }	remote-association-state
-pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::AcceptedResponse { completion: HandshakeCompletion, flushed: Vec<M> }	remote-association-state
+pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::AcceptedRequest { completion: HandshakeCompletion, reply: HandshakeRsp, flushed: DropOneByOne<Vec<M>> }	remote-association-state
+pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::AcceptedResponse { completion: HandshakeCompletion, flushed: DropOneByOne<Vec<M>> }	remote-association-state
 pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::DeniedUnknownLocalAddress	remote-association-state
 pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::Rejected { completion: HandshakeCompletion, quarantined_notice: Option<Quarantined> }	remote-association-state
 pub fraktor_remote_kernel::kernel::association::RoutedHandshakeItem::HandshakeReq(HandshakeReq)	remote-association-state
