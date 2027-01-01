@@ -31,7 +31,7 @@
 
 extern crate fraktor_actor;
 
-use std::fmt::Debug;
+use std::{error::Error, fmt, fmt::Debug};
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -67,6 +67,18 @@ fn grouped_adjacent_by<T: Send + 'static, K: PartialEq + Send + 'static>(
 ) -> Flow<T, Vec<T>, NotUsed> {
   grouped_adjacent_by_weighted(key, LONG_MAX, |_| 1)
 }
+
+/// `RuntimeException`, which the functions throw.
+#[derive(Debug)]
+struct RuntimeException(&'static str);
+
+impl fmt::Display for RuntimeException {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for RuntimeException {}
 
 /// `groupedAdjacentByWeighted(_ => "k", 2)(elem => if (elem == 2) throw ex else 1L)`.
 fn cost_raises_on_two(ex: &StreamError) -> Flow<i32, Vec<i32>, NotUsed> {
@@ -188,7 +200,7 @@ fn be_able_to_handle_single_heavy_weighted_element() {
 /// (`FlowGroupedAdjacentByWeightedSpec.scala:99-107`).
 #[test]
 fn fail_when_cost_fn_throws_and_supervision_decides_to_stop() {
-  let ex = StreamError::from_message("cost boom");
+  let ex = StreamError::from_error(RuntimeException("cost boom"));
   let source = Source::from_vec(vec![1, 2, 3]).via(cost_raises_on_two(&ex));
   expect_failure(&supervised(source, SupervisionDecider::stopping()), &ex);
 }
@@ -197,7 +209,7 @@ fn fail_when_cost_fn_throws_and_supervision_decides_to_stop() {
 /// (`FlowGroupedAdjacentByWeightedSpec.scala:109-116`).
 #[test]
 fn fail_when_cost_fn_throws_with_default_supervision_strategy() {
-  let ex = StreamError::from_message("cost boom");
+  let ex = StreamError::from_error(RuntimeException("cost boom"));
   expect_failure(&Source::from_vec(vec![1, 2, 3]).via(cost_raises_on_two(&ex)), &ex);
 }
 
@@ -221,7 +233,7 @@ fn restart_when_cost_fn_throws_and_drop_current_in_progress_group() {
 /// (`FlowGroupedAdjacentByWeightedSpec.scala:141-149`).
 #[test]
 fn fail_when_grouped_adjacent_by_key_function_throws_and_supervision_decides_to_stop() {
-  let ex = StreamError::from_message("key boom");
+  let ex = StreamError::from_error(RuntimeException("key boom"));
   let source = Source::from_vec(vec![1, 1, 2, 3]).via(key_raises_on_two(&ex));
   expect_failure(&supervised(source, SupervisionDecider::stopping()), &ex);
 }

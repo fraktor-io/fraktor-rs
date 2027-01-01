@@ -22,7 +22,7 @@
 
 extern crate fraktor_actor;
 
-use std::{collections::BTreeMap, ops::RangeInclusive, time::Duration};
+use std::{collections::BTreeMap, error::Error, fmt, ops::RangeInclusive, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   async_time::{
@@ -75,9 +75,26 @@ fn source(range: RangeInclusive<i32>) -> Vec<Result<i32, StreamError>> {
   range.map(Ok).collect()
 }
 
-fn boom(n: i32, at: i32) -> Result<i32, StreamError> {
+/// `RuntimeException` (`FlowThrottleSpec.scala:341`).
+#[derive(Debug)]
+struct RuntimeException(&'static str);
+
+impl fmt::Display for RuntimeException {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for RuntimeException {}
+
+fn ex() -> StreamError {
+  StreamError::from_error(RuntimeException("boom"))
+}
+
+/// `n => if (n == at) throw ex else 1`.
+fn throw_at(n: i32, at: i32, ex: &StreamError) -> Result<i32, StreamError> {
   if n == at {
-    Err(StreamError::from_message("boom"))
+    Err(ex.clone())
   } else {
     Ok(1)
   }
@@ -388,27 +405,33 @@ fn throttle_for_various_cost_elements_must_properly_combine_shape_and_enforce_mo
 #[test]
 fn throttle_for_various_cost_elements_must_stop_on_cost_calculation_function_exception_with_explicit_stopping_decider()
 {
-  let stage = ThrottleStage::new(1, Duration::from_secs(1), 100, |n: &i32| boom(*n, 3), Shaping)
+  let ex = ex();
+  let thrown = ex.clone();
+  let stage = ThrottleStage::new(1, Duration::from_secs(1), 100, move |n: &i32| throw_at(*n, 3, &thrown), Shaping)
     .expect("valid rate")
     .with_supervision_decider(SupervisionDecider::stopping());
   let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(source(1..=5), ops(vec![throttle_with(stage)]));
   probe.request(5).expect_next_n([1, 2]);
-  assert_eq!(probe.expect_error().to_string(), "boom");
+  let error = probe.expect_error();
+  assert!(error.same_instance(&ex), "expected {ex:?}, got {error:?}");
 }
 
 #[test]
 fn throttle_for_various_cost_elements_must_stop_on_cost_calculation_function_exception_by_default() {
+  let ex = ex();
+  let thrown = ex.clone();
   let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(
     source(1..=5),
-    ops(vec![throttle_cost(1, Duration::from_secs(1), 100, |n| boom(*n, 3), Shaping)]),
+    ops(vec![throttle_cost(1, Duration::from_secs(1), 100, move |n| throw_at(*n, 3, &thrown), Shaping)]),
   );
   probe.request(5).expect_next_n([1, 2]);
-  assert_eq!(probe.expect_error().to_string(), "boom");
+  let error = probe.expect_error();
+  assert!(error.same_instance(&ex), "expected {ex:?}, got {error:?}");
 }
 
 fn supervised(decider: SupervisionDecider, at: i32, mode: ThrottleMode) -> Build {
   throttle_with(
-    ThrottleStage::new(1, Duration::from_secs(1), 100, move |n: &i32| boom(*n, at), mode)
+    ThrottleStage::new(1, Duration::from_secs(1), 100, move |n: &i32| throw_at(*n, at, &ex()), mode)
       .expect("valid rate")
       .with_supervision_decider(decider),
   )

@@ -24,6 +24,7 @@
 extern crate fraktor_actor;
 
 use std::{
+  error::Error,
   fmt,
   future::{ready, Future},
   sync::{Arc, Mutex},
@@ -45,8 +46,20 @@ fn ms(millis: u64) -> Duration {
   Duration::from_millis(millis)
 }
 
-fn te(message: &str) -> StreamError {
-  StreamError::from_message(message)
+/// `TE` (`Utils.scala:31`).
+#[derive(Debug)]
+struct Te(&'static str);
+
+impl fmt::Display for Te {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for Te {}
+
+fn te(message: &'static str) -> StreamError {
+  StreamError::from_error(Te(message))
 }
 
 fn scan_async<In, Out, Fut>(
@@ -85,14 +98,24 @@ fn expect_error_message<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 's
   }
 }
 
+/// `expectError(expected)`.
+fn expect_error<S: Send + 'static>(probe: &mut AsyncTimeProbe<S, i32>, expected: &StreamError) {
+  match probe.next_signal() {
+    | Some(AsyncTimeSignal::Error(error)) => {
+      assert!(error.same_instance(expected), "expected {expected:?}, got {error:?}");
+    },
+    | other => panic!("expected the failure {expected:?}, got {other:?}"),
+  }
+}
+
 /// `whenFailedScan`: the scan function itself fails for a negative element.
 fn when_failed_scan(
   elements_in: &[i32],
   zero: i32,
-  error: &str,
+  error: &StreamError,
   decider: SupervisionDecider,
 ) -> AsyncTimeProbe<i32, i32> {
-  let error = te(error);
+  let error = error.clone();
   let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(
     elements(elements_in.to_vec()),
     scan_async(zero, decider, move |acc: i32, next: i32| {
@@ -111,10 +134,10 @@ fn when_failed_scan(
 fn when_failed_future(
   elements_in: &[i32],
   zero: i32,
-  error: &str,
+  error: &StreamError,
   decider: SupervisionDecider,
 ) -> AsyncTimeProbe<i32, i32> {
-  let error = te(error);
+  let error = error.clone();
   let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(
     elements(elements_in.to_vec()),
     scan_async(zero, decider, move |acc: i32, next: i32| {
@@ -184,8 +207,9 @@ fn a_scan_async_must_fail_after_zero_element_has_been_consumed() {
       Ok(ready(Ok(acc + n)))
     }));
   probe.request(10).expect_next(0);
-  probe.send_error(te("bang"));
-  expect_error_message(&mut probe, "bang");
+  let bang = te("bang");
+  probe.send_error(bang.clone());
+  expect_error(&mut probe, &bang);
 }
 
 // A ScanAsync must: work with a single source
@@ -242,12 +266,15 @@ fn a_scan_async_must_work_with_slow_futures() {
 // A ScanAsync must: throw error with a failed source
 #[test]
 fn a_scan_async_must_throw_error_with_a_failed_source() {
-  let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(vec![Err(te("failed source"))], sum_scan_flow());
+  let expected = te("failed source");
+  let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(vec![Err(expected.clone())], sum_scan_flow());
   probe.request(2);
-  // `expectNextOrError(0, expected)`: the source fails before the zero element is pulled.
+  // `expectNextOrError(0, expected)`. When the zero element comes first, the failure has to follow it.
   match probe.next_signal() {
-    | Some(AsyncTimeSignal::Next(0)) => {},
-    | Some(AsyncTimeSignal::Error(error)) => assert_eq!(error.to_string(), "failed source"),
+    | Some(AsyncTimeSignal::Next(0)) => expect_error(&mut probe, &expected),
+    | Some(AsyncTimeSignal::Error(error)) => {
+      assert!(error.same_instance(&expected), "expected {expected:?}, got {error:?}");
+    },
     | other => panic!("expected the zero element or the failure, got {other:?}"),
   }
 }
@@ -256,7 +283,7 @@ fn a_scan_async_must_throw_error_with_a_failed_source() {
 // "skip error values with a failed scan"
 #[test]
 fn a_scan_async_with_the_restarting_decider_should_skip_error_values_with_a_failed_scan() {
-  when_failed_scan(&[1, -1, 1], 0, "non fatal exception", SupervisionDecider::restarting())
+  when_failed_scan(&[1, -1, 1], 0, &te("non fatal exception"), SupervisionDecider::restarting())
     .expect_next(1)
     .expect_next(1)
     .expect_complete();
@@ -266,7 +293,7 @@ fn a_scan_async_with_the_restarting_decider_should_skip_error_values_with_a_fail
 // "emit zero with a failed future"
 #[test]
 fn a_scan_async_with_the_restarting_decider_should_emit_zero_with_a_failed_future() {
-  when_failed_future(&[1, -1, 1], 0, "non fatal exception", SupervisionDecider::restarting())
+  when_failed_future(&[1, -1, 1], 0, &te("non fatal exception"), SupervisionDecider::restarting())
     .expect_next(1)
     .expect_next(1)
     .expect_complete();
@@ -300,7 +327,7 @@ fn a_scan_async_with_the_restarting_decider_should_complete_before_the_failed_fu
 // "skip values with a failed scan"
 #[test]
 fn a_scan_async_with_the_resuming_decider_should_skip_values_with_a_failed_scan() {
-  when_failed_scan(&[1, -1, 1], 0, "non fatal exception", SupervisionDecider::resuming())
+  when_failed_scan(&[1, -1, 1], 0, &te("non fatal exception"), SupervisionDecider::resuming())
     .expect_next(1)
     .expect_next(2)
     .expect_complete();
@@ -310,7 +337,7 @@ fn a_scan_async_with_the_resuming_decider_should_skip_values_with_a_failed_scan(
 // "skip values with a failed future"
 #[test]
 fn a_scan_async_with_the_resuming_decider_should_skip_values_with_a_failed_future() {
-  when_failed_future(&[1, -1, 1], 0, "non fatal exception", SupervisionDecider::resuming())
+  when_failed_future(&[1, -1, 1], 0, &te("non fatal exception"), SupervisionDecider::resuming())
     .expect_next(1)
     .expect_next(2)
     .expect_complete();
@@ -344,17 +371,18 @@ fn a_scan_async_with_the_resuming_decider_should_complete_before_the_failed_futu
 // "throw error with a failed scan function"
 #[test]
 fn a_scan_async_with_the_stopping_decider_should_throw_error_with_a_failed_scan_function() {
-  let mut probe = when_failed_scan(&[-1], 0, "failed scan function", SupervisionDecider::stopping());
-  expect_error_message(&mut probe, "failed scan function");
+  let expected = te("failed scan function");
+  let mut probe = when_failed_scan(&[-1], 0, &expected, SupervisionDecider::stopping());
+  expect_error(&mut probe, &expected);
 }
 
 // under "A ScanAsync must with the stopping decider should"
 // "throw error with a failed future"
 #[test]
 fn a_scan_async_with_the_stopping_decider_should_throw_error_with_a_failed_future() {
-  let message = "failed future generated from scan function";
-  let mut probe = when_failed_future(&[-1], 0, message, SupervisionDecider::stopping());
-  expect_error_message(&mut probe, message);
+  let expected = te("failed future generated from scan function");
+  let mut probe = when_failed_future(&[-1], 0, &expected, SupervisionDecider::stopping());
+  expect_error(&mut probe, &expected);
 }
 
 // under "A ScanAsync must with the stopping decider should"

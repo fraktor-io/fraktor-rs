@@ -173,7 +173,8 @@ fn be_invoked_once_on_downstream_cancellation_on_failure() {
     &sink,
     &Attributes::none(),
   );
-  assert_eq!(outcome_of(&outcome), Some(Err(String::from("Boom!"))));
+  let error = outcome.value().expect("the stream has ended").expect_err("the stream fails");
+  assert_eq!(error.downcast_ref().map(|TestError(message)| *message), Some("Boom!"), "{error:?}");
   let calls = calls.lock().unwrap();
   assert_eq!(calls.len(), 1);
   assert!(!calls[0].1, "failure cancellation is not normal");

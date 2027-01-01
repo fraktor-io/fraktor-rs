@@ -23,6 +23,7 @@
 extern crate fraktor_actor;
 
 use std::{
+  error::Error,
   fmt,
   future::{ready, Future},
   mem,
@@ -49,8 +50,20 @@ fn ms(millis: u64) -> Duration {
   Duration::from_millis(millis)
 }
 
+/// `TE` (`Utils.scala:31`).
+#[derive(Debug)]
+struct Te(String);
+
+impl fmt::Display for Te {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(&self.0)
+  }
+}
+
+impl Error for Te {}
+
 fn te(message: &str) -> StreamError {
-  StreamError::from_message(message)
+  StreamError::from_error(Te(message.into()))
 }
 
 fn map_async<In, Out, Fut>(
@@ -554,10 +567,11 @@ fn a_flow_with_map_async_must_not_run_more_futures_than_configured() {
   probe.expect_complete();
 }
 
+/// `case TE("this has gone too far") => failCount.incrementAndGet(); Supervision.resume`.
 fn counting_decider(fail_count: &Arc<AtomicUsize>) -> SupervisionDecider {
   let fail_count = fail_count.clone();
   SupervisionDecider::on_error_continue(
-    |error| error.to_string() == "this has gone too far",
+    |error| error.downcast_ref().is_some_and(|Te(message)| message == "this has gone too far"),
     move |_error| {
       fail_count.fetch_add(1, Ordering::SeqCst);
     },

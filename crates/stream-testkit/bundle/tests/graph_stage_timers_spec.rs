@@ -23,6 +23,8 @@
 extern crate fraktor_actor;
 
 use std::{
+  error::Error,
+  fmt,
   fmt::Debug,
   sync::{mpsc, Arc, Mutex},
   time::Duration,
@@ -239,30 +241,45 @@ fn graph_stage_timer_support_must_produce_scheduled_ticks_as_expected() {
   probe.send_complete().expect_complete();
 }
 
-struct ThrowingTimer;
+/// `TE` (`Utils.scala:31`).
+#[derive(Debug)]
+struct Te(&'static str);
+
+impl fmt::Display for Te {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for Te {}
+
+struct ThrowingTimer(StreamError);
 
 impl TimerHandler for ThrowingTimer {
   fn on_timer(&mut self, _cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
-    Err(StreamError::from_message("Expected exception to the rule"))
+    Err(self.0.clone())
   }
 }
 
 #[test]
 fn graph_stage_timer_support_must_propagate_error_if_on_timer_throws_an_exception() {
+  let exception = StreamError::from_error(Te("Expected exception to the rule"));
+  let thrown = exception.clone();
   let throwing = |chain: AsyncTimeChain| {
-    chain.via(|id, i, o, registry: &StageTimerRegistry| {
+    chain.via(move |id, i, o, registry: &StageTimerRegistry| {
       let mut logic = StageLogic::new(vec![i], vec![o]);
       let timers = registry.stage_timers(id);
       logic.set_pre_start(move |_| timers.schedule_once(TICK, ms(100)).map_err(StreamError::from_error));
       logic.set_in_handler(0, Box::new(IgnoreIn));
       logic.set_out_handler(0, Box::new(PullIn));
-      registry.install(&mut logic, id, Box::new(ThrowingTimer));
+      registry.install(&mut logic, id, Box::new(ThrowingTimer(thrown)));
       logic
     })
   };
   let mut probe = AsyncTimeProbe::<i32, i32>::manual(throwing);
   probe.request(1);
-  assert_eq!(probe.expect_error().to_string(), "Expected exception to the rule");
+  let error = probe.expect_error();
+  assert!(error.same_instance(&exception), "expected {exception:?}, got {error:?}");
 }
 
 fn timed_stage(registry: &StageTimerRegistry, handler: impl TimerHandler + 'static) -> GraphInterpreter {

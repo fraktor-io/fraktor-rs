@@ -18,7 +18,7 @@
 
 extern crate fraktor_actor;
 
-use std::{error::Error, fmt, sync::Arc};
+use std::{error::Error, fmt, panic::panic_any, sync::Arc};
 
 use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
@@ -43,6 +43,7 @@ macro_rules! test_error {
 }
 
 test_error!(TestError);
+test_error!(Boom);
 test_error!(IndexOutOfBoundsException);
 
 fn throw_at(at: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
@@ -50,27 +51,33 @@ fn throw_at(at: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
 }
 
 fn boom() -> StreamError {
-  StreamError::from_message("BOOM!")
+  StreamError::from_error(Boom("BOOM!"))
 }
 
 #[test]
 fn map_error_when_there_is_a_handler() {
+  let boom = boom();
+  let mapped = boom.clone();
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements(
     (1..=4).collect(),
-    vec![throw_at(3), Arc::new(MapErrorStage::<i32>::new(|_| Some(boom())))],
+    vec![throw_at(3), Arc::new(MapErrorStage::<i32>::new(move |_| Some(mapped.clone())))],
   );
   probe.request(3).expect_next(1).expect_next(2);
-  assert_eq!(probe.expect_error().to_string(), "BOOM!");
+  let error = probe.expect_error();
+  assert!(error.same_instance(&boom), "expected {boom:?}, got {error:?}");
 }
 
 #[test]
 fn fail_the_stream_with_exception_thrown_in_handler() {
+  let boom = boom();
+  let thrown = boom.clone();
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements(
     (1..=3).collect(),
-    vec![throw_at(2), Arc::new(MapErrorStage::<i32>::new(|_| panic!("BOOM!")))],
+    vec![throw_at(2), Arc::new(MapErrorStage::<i32>::new(move |_| panic_any(thrown.clone())))],
   );
   probe.request_next(1).request(1);
-  assert_eq!(probe.expect_error().to_string(), "BOOM!");
+  let error = probe.expect_error();
+  assert!(error.same_instance(&boom), "expected {boom:?}, got {error:?}");
 }
 
 #[test]

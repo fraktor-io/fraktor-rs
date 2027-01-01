@@ -23,7 +23,10 @@
 extern crate fraktor_actor;
 
 use std::{
+  error::Error,
+  fmt,
   fmt::Debug,
+  panic::panic_any,
   sync::{Arc, LazyLock},
 };
 
@@ -36,15 +39,29 @@ use fraktor_stream_kernel::kernel::{
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
+/// `RuntimeException` (`FlowSupervisionSpec.scala:30`).
+#[derive(Debug)]
+struct RuntimeException(&'static str);
+
+impl fmt::Display for RuntimeException {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for RuntimeException {}
+
+static EXC: LazyLock<StreamError> = LazyLock::new(|| StreamError::from_error(RuntimeException("simulated exc")));
+
 static FAILING_MAP: LazyLock<MapStage<i32, i32>> =
-  LazyLock::new(|| MapStage::new(|n: i32| if n == 3 { panic!("simulated exc") } else { n }));
+  LazyLock::new(|| MapStage::new(|n: i32| if n == 3 { panic_any(EXC.clone()) } else { n }));
 
 fn source_elements() -> Vec<i32> {
   (1..=5).chain(1..=5).collect()
 }
 
-fn run(map: MapStage<i32, i32>) -> Result<Vec<i32>, String> {
-  run_elements(source_elements(), map).map_err(|e| e.to_string())
+fn run(map: MapStage<i32, i32>) -> Result<Vec<i32>, StreamError> {
+  run_elements(source_elements(), map)
 }
 
 fn run_elements<T: Debug + PartialEq + Send + 'static>(
@@ -57,19 +74,20 @@ fn run_elements<T: Debug + PartialEq + Send + 'static>(
 
 #[test]
 fn stop_and_complete_stream_with_failure_by_default() {
-  assert_eq!(run(FAILING_MAP.clone()), Err(String::from("simulated exc")));
+  let error = run(FAILING_MAP.clone()).expect_err("the stream fails");
+  assert!(error.same_instance(&EXC), "expected {:?}, got {error:?}", *EXC);
 }
 
 #[test]
 fn support_resume() {
   let map = FAILING_MAP.clone().with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
-  assert_eq!(run(map), Ok(vec![1, 2, 4, 5, 1, 2, 4, 5]));
+  assert_eq!(run(map).expect("the element is dropped"), vec![1, 2, 4, 5, 1, 2, 4, 5]);
 }
 
 #[test]
 fn support_restart() {
   let map = FAILING_MAP.clone().with_attributes(Attributes::supervision_strategy(SupervisionDecider::restarting()));
-  assert_eq!(run(map), Ok(vec![1, 2, 4, 5, 1, 2, 4, 5]));
+  assert_eq!(run(map).expect("the element is dropped"), vec![1, 2, 4, 5, 1, 2, 4, 5]);
 }
 
 #[test]
