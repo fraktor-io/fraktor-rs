@@ -20,7 +20,7 @@ use alloc::string::ToString;
 
 use crate::kernel::{
   actor::{
-    actor_ref::ActorRef,
+    actor_ref::{ActorRef, Endpoint},
     dead_letter::DeadLetter,
     extension::{ExtensionEntry, ExtensionKey, ExtensionRegistrationMode},
   },
@@ -124,6 +124,17 @@ impl ActorRef {
       return self.verify_send(mailbox, message);
     }
     Some(message)
+  }
+
+  /// Returns `letter` as the send of it to this actor would queue it, or `None` when it failed the check.
+  ///
+  /// For a subscriber that is handed a message made from the letter: that message does not show what the
+  /// letter is about, which is what the check reads (`actor/dungeon/Dispatch.scala:181-207`).
+  pub(crate) fn verified_letter(&self, letter: &Message) -> Option<Message> {
+    match self.endpoint() {
+      | Endpoint::Mailbox(mailbox) => self.verified(mailbox, letter.clone()),
+      | _ => Some(letter.clone()),
+    }
   }
 
   #[cold]

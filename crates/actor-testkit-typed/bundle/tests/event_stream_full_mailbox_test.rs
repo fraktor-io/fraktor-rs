@@ -43,7 +43,7 @@ use fraktor_actor_kernel::kernel::{
       SuppressedDeadLetter as ClassicSuppressedDeadLetter,
     },
     setup::ActorSystemSetup,
-    Dropped as ClassicDropped, UnhandledMessage as ClassicUnhandledMessage,
+    Dropped as ClassicDropped, NoSerializationVerificationNeeded, UnhandledMessage as ClassicUnhandledMessage,
   },
   event::{EventClass, EventStream as ClassicEventStream},
   message::Message,
@@ -66,6 +66,11 @@ use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use crate::support::{dispatchers, setup};
 
 const ONE_THREAD: &str = "one-thread-dispatcher";
+
+/// What the events are about. The check of a letter opens it and asks for a serializer of this.
+struct Unchecked;
+
+impl NoSerializationVerificationNeeded for Unchecked {}
 
 #[derive(Clone, Debug, PartialEq)]
 enum Got {
@@ -267,11 +272,11 @@ impl Scene {
   }
 
   fn dead_letter(&self) -> ClassicDeadLetter {
-    ClassicDeadLetter::new((), self.nobody(), self.nobody())
+    ClassicDeadLetter::new(Unchecked, self.nobody(), self.nobody())
   }
 
   fn suppressed(&self) -> ClassicSuppressedDeadLetter {
-    ClassicSuppressedDeadLetter::new((), self.nobody(), self.nobody())
+    ClassicSuppressedDeadLetter::new(Unchecked, self.nobody(), self.nobody())
   }
 
   /// Publishes each other kind of dead letter on the classic stream, and returns what came of each.
@@ -451,6 +456,7 @@ impl Serializer for Codec {
 fn a_dead_letter_that_was_written_and_read_back_is_still_one() {
   let serialization = SerializationSetup::new(|cx| {
     let bound = cx.types().register_cloneable::<Got>("full-mailbox.Got");
+    cx.types().register_no_verification::<Unchecked>("full-mailbox.Unchecked");
     vec![SerializerDetails::new("codec", Arc::new(Codec), vec![bound])]
   });
   let verifying = setup(dispatchers())
