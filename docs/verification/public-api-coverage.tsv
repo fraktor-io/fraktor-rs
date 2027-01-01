@@ -6770,12 +6770,16 @@ pub fn fraktor_persistence_kernel::classic::RecoveryContext::actor_context(&self
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::confirm_delivery(&mut self, delivery_id: u64) -> bool	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::defer<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::defer_async<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::delete_messages(&self, to_sequence_nr: u64)	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::delete_snapshot(&self, sequence_nr: u64)	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::delete_snapshots(&self, criteria: SnapshotSelectionCriteria)	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::deliver(&mut self, destination: ActorPath, build_message: impl FnOnce(u64) -> Message) -> Result<(), DeliveryError>	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::deliver_to_selection(&mut self, selection: &ActorSelection, build_message: impl FnOnce(u64) -> Message) -> Result<(), DeliveryError>	persistence-at-least-once-destination
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::get_delivery_snapshot(&self) -> Option<DeliverySnapshot<ActorPath, Message>>	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::number_of_unconfirmed(&self) -> u64	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::persist<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::persist_async<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError> where F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::RecoveryContext::save_snapshot(&self, snapshot: Message)	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::self_ref(&self) -> ActorRef	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<ActorPath, Message>)	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::complete_recovery(&mut self, now: u64) -> RedeliveryTick<D, M> where D: Clone, M: Clone	persistence-state-and-delivery
