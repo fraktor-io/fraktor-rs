@@ -1,0 +1,18 @@
+{
+  "issue": 3992,
+  "behavior": "The Classic kernel drops a failure that nobody is left to report, and keeps the panic of that drop inside. An executor that refuses a task gets it a second time, the pass over the parked tickets goes on with the other slots, and the system hears of an internal task whose ticket the pool did not take. The same holds for a failure of an executor whose list, mailbox or system is over, for the probes that ask an executor without reporting its answer, and for a caught panic of other code of the user that no log gets: the next expiry, notice, close task, scheduler thread or message follows. It also holds for a failure that supervision has logged and that the restart of the actor has last: the actor takes its next message (Pekko v2.0.0 AbstractDispatcher.scala:55-64,220-224, Dispatcher.scala:103-118,146-171, Mailbox.scala:262-272, CoordinatedShutdown.scala:717, LightArrayRevolverScheduler.scala:188-210,223-228,307-329, FaultHandling.scala:92-119,247-276,278-303, ActorCell.scala:668, RepointableActorRef.scala:224-250)",
+  "spec": "crates/actor/kernel/specs/boundary/unreported_failure_drop_boundary.qnt",
+  "module": "unreported_failure_drop_boundary",
+  "run": "passGoesOnBehindRefusalTest",
+  "replay": "unreported-failure-drop",
+  "evidence": {
+    "operation": "Code of the user fails at each of the 36 places of the real kernel, in a child process: an executor refuses a task with a cause, gets no thread for it, or panics, once the list, the mailbox or the system is over, or before a second try. An interceptor, an expiry, a watcher, a log, a close task, a boundary, a resizer, a queue or an actor panics where no log gets the value. An actor fails with a panic or an error and is restarted. The drop of the failure panics or not. The pass over the parked tickets comes with each set of its three slots that refuse",
+    "observation": "The failure is dropped once, no panic leaves the place, and the work behind the failure goes on. The 36 broken models drop plainly at one place each, and differ at their own action in the panic that leaves the place, in the work that is lost, and for the pass in the failures of the later slots",
+    "pending": {
+      "quint": "Locally, quint test passes all 42 runs and quint verify finds no error. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, unreported_failure_drop_matches_the_cached_walks passes, and its walks come to all 86 cases. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, unreported_failure_drop_rejects_the_cached_mutants names the action and the difference of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at 196762029d, every place lets the panic out or ends the process, and the six child-process tests of the places fail. The URL of a CI job is not available for that state."
+    }
+  }
+}

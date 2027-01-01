@@ -108,6 +108,8 @@ mod system_guardian_mbt_test;
 mod tick_duration_warning_test;
 mod unnamed_child_names_test;
 #[cfg(feature = "test-support")]
+mod unreported_failure_drop_mbt_test;
+#[cfg(feature = "test-support")]
 mod unreported_failure_drop_test;
 #[cfg(feature = "test-support")]
 mod unreported_panic_sites_test;
