@@ -28,6 +28,9 @@
 // further, and the failure of that second unstash ends at the guard. And a behavior may answer the
 // failure of its unstash with one of its own, which then has no layer (#4063).
 //
+// A behavior may also unstash a message twice in one turn, and hand on either of the two failures. Each
+// of them has a layer with its own behavior, which gets the signal (#4063).
+//
 // Left out:
 // - A stash that overflows, which `typed_supervision_contract.qnt` has.
 // - The log of a failure, which `restart_signal_log_order_contract.qnt` has.
@@ -45,9 +48,12 @@ module restart_stash_rules {
   // last signal as well. `Guarded` unstashes into the next behavior of the actor, which has a guard
   // around it, and that one into a behavior that fails with the type of the guard, and at its last
   // signal as `Nested` does. `Replace` unstashes into a behavior that fails as that of `Nested` does, and
-  // answers the failure with one as that of `Escape`.
+  // answers the failure with one as that of `Escape`. `Earlier` and `Later` unstash into one behavior,
+  // catch its failure, and unstash into a second one. Each of the two does what that of `Nested` does.
+  // `Earlier` then hands on the failure of the first one, and `Later` that of the second one.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:192-230
   type Kind = Work | Become | Decline | Stop | Fail | Escape | Nested | Untidy | Deep | Guarded | Replace
+    | Earlier | Later
 
   // Where a message ends: a behavior took it, also one that stopped or failed at it, it was published
   // as unhandled, or it went to the dead letters.
@@ -61,8 +67,8 @@ module restart_stash_rules {
   type Signal = PreRestart | PostStop
 
   // `to` counts the behaviors of one start from 1. The behavior that a message is unstashed into is 0,
-  // and the one that this one unstashes into is -1. `isIntercepted` says that the interceptor around the
-  // behavior of the actor saw the signal.
+  // and the one of a second unstash, inside the first one or after it, is -1. `isIntercepted` says that
+  // the interceptor around the behavior of the actor saw the signal.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:320-324
   type Sent = { signal: Signal, to: int, isIntercepted: bool }
 
@@ -99,8 +105,15 @@ module restart_stash_rules {
       | Deep => 2
       | Nested => 1
       | Untidy => 1
+      | Earlier => 1
+      | Later => 1
       | _ => 0
     }
+
+  // The behavior of the outermost layer that the behaviors themselves put around a failure. Each of two
+  // failures in one turn has its own.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:204-212
+  pure def unstashedBy(kind: Kind): int = if (kind == Later) -1 else 0
 
   // The layers around a failure. The hand-out of a restart adds one as well.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:407-411
@@ -127,7 +140,7 @@ module restart_stash_rules {
     val isInside = kind == Guarded or (ownUnstashes(kind) > 0 and not(isHandedOut))
     {
       signal: if (kind == Guarded or isRestartDue(kind, isHandedOut)) PreRestart else PostStop,
-      to: if (isInside) 0 else current,
+      to: if (isInside) unstashedBy(kind) else current,
       isIntercepted: not(isInside),
     }
   }
@@ -212,9 +225,16 @@ module restart_stash_contract {
   // fraktor-added: bound of the messages in one walk.
   pure val MAX_TOLD = 5
 
+  // fraktor-added: one kind for each way in which a message ends. Apalache needs more time for each kind.
+  pure val DISTINCT_KINDS: Set[Kind] =
+    Set(Work, Become, Decline, Stop, Fail, Escape, Nested, Deep, Guarded, Replace, Later)
+
+  // fraktor-added: the kinds that end as `Nested` does, unless a mutant breaks a rule.
+  // `someKindsEndAsNestedTest` compares them.
+  pure val LIKE_NESTED: Set[Kind] = Set(Untidy, Earlier)
+
   // fraktor-added: every kind of message.
-  pure val KINDS: Set[Kind] =
-    Set(Work, Become, Decline, Stop, Fail, Escape, Nested, Untidy, Deep, Guarded, Replace)
+  pure val KINDS: Set[Kind] = DISTINCT_KINDS.union(LIKE_NESTED)
 
   // The setup of the restarted behavior answers with a behavior that runs, or with `stopped`.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:243-248
@@ -223,7 +243,7 @@ module restart_stash_contract {
   // fraktor-added: the rules of Pekko, and each rule that a mutant breaks.
   type Rule = AsPekko | DropsTheRest | SilentUnhandled | ForgetsTheFailedBehavior | SignalsTheInnermost
     | LosesTheType | SeesEveryLayer | KeepsTheLayer | SignalsThroughItself | SignalsFromOutside
-    | MissesTheUnstash | SignalsTheReplaced
+    | MissesTheUnstash | SignalsTheReplaced | SignalsTheOther
 
   // How a turn goes on after a message. `Failed` is a failure below the supervisor, and `Escaped` one
   // past it.
@@ -275,7 +295,8 @@ module restart_stash_contract {
     val expected = signalDue(kind, isHandedOut, turn.behavior)
     val isFromOutside = own > 0 and not(isHandedOut) and rule == SignalsFromOutside
     val target = {
-      if (rule == SignalsTheInnermost and own > 0) 1 - own
+      if (rule == SignalsTheInnermost and own > 0) unstashedBy(kind) + 1 - own
+      else if (rule == SignalsTheOther and (kind == Earlier or kind == Later) and not(isHandedOut)) -1 - expected.to
       else if (rule == MissesTheUnstash and kind == Guarded) turn.behavior + 1
       else if (rule == SignalsTheReplaced and kind == Replace and not(isHandedOut)) 0
       else expected.to
@@ -435,6 +456,13 @@ module restart_stash_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:156-166
   action tellReplace: bool = tellBy(Replace, AsPekko)
 
+  // The behavior of the first unstash gets the signal, also if a second one has failed since then.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:326-334
+  action tellEarlier: bool = tellBy(Earlier, AsPekko)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:326-334
+  action tellLater: bool = tellBy(Later, AsPekko)
+
   // The backoff ends.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:396-423
   action restart: bool = all {
@@ -449,9 +477,9 @@ module restart_stash_contract {
     state' = afterStoppedStart(state),
   }
 
-  // fraktor-added: picks what the behavior does with the message.
+  // fraktor-added: picks what the behavior does with the message. `walk` takes the other kinds as well.
   action tell: bool = {
-    nondet kind = KINDS.oneOf()
+    nondet kind = DISTINCT_KINDS.oneOf()
     tellBy(kind, AsPekko)
   }
 
@@ -476,6 +504,8 @@ module restart_stash_contract {
     tellDeep,
     tellGuarded,
     tellReplace,
+    tellEarlier,
+    tellLater,
     restart,
     restartStopped,
   }
@@ -538,6 +568,11 @@ module restart_stash_contract {
   // has replaced (#4063).
   action mutantStepSignalsTheReplaced: bool =
     any { walk, mutantTell(SignalsTheReplaced), mutantRestart(SignalsTheReplaced) }
+
+  // fraktor-added: next-state relation of a signal to the behavior of the one of two failures that the
+  // behavior has not handed on (#4063).
+  action mutantStepSignalsTheOther: bool =
+    any { walk, mutantTell(SignalsTheOther), mutantRestart(SignalsTheOther) }
 
   // The messages that wait are those that a user has told the actor and has not seen again.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:282-296
@@ -712,6 +747,41 @@ module restart_stash_contract {
       invariant,
     })
 
+  // Two unstashes of one turn fail. The signal goes to the behavior of the failure that goes on.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:326-334
+  run eitherOfTwoFailuresSignalsItsOwnBehaviorTest = init
+    .then(tellEarlier)
+    .expect(and {
+      state.contract.seen.signals == [{ signal: PreRestart, to: 0, isIntercepted: false }],
+      state.contract.due,
+      invariant,
+    })
+    .then(restart).then(tellLater)
+    .expect(and {
+      state.contract.seen.signals[1] == { signal: PreRestart, to: -1, isIntercepted: false },
+      state.contract.due,
+      invariant,
+    })
+
+  // The hand-out of a restart is one more unstash around either failure.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:407-422
+  run oneOfTwoFailuresInAHandedOutMessageTest = init
+    .then(tellFail).then(tellLater).then(restart)
+    .expect(and {
+      state.contract.seen.signals[1] == { signal: PostStop, to: 1, isIntercepted: true },
+      state.contract.seen.stopped and state.contract.seen.cause == UnstashLayer,
+      invariant,
+    })
+
+  // fraktor-added: `tell` may leave these kinds out.
+  run someKindsEndAsNestedTest = init
+    .then(tellBecome)
+    .expect(LIKE_NESTED.forall(kind => Set(false, true).forall(isHandedOut => {
+      val turn = { behavior: state.behavior, outcome: Alive, rest: [], contract: toldOne(state.contract) }
+      afterInput(turn, nextInput(state, kind), isHandedOut, AsPekko)
+        == afterInput(turn, nextInput(state, Nested), isHandedOut, AsPekko)
+    })))
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:156-166
   run oneLayerShowsTheParentTheFailureTest = init
     .then(tellFail).then(tellEscape).then(restart)
@@ -796,4 +866,14 @@ module restart_stash_contract {
   run mutantSignalsTheReplacedTest = init
     .then(tellBy(Replace, SignalsTheReplaced))
     .expect(state.contract.seen.signals == [{ signal: PostStop, to: 0, isIntercepted: false }] and not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantSignalsTheOtherForTheEarlierTest = init
+    .then(tellBy(Earlier, SignalsTheOther))
+    .expect(state.contract.seen.signals == [{ signal: PreRestart, to: -1, isIntercepted: false }] and not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantSignalsTheOtherForTheLaterTest = init
+    .then(tellBy(Later, SignalsTheOther))
+    .expect(state.contract.seen.signals == [{ signal: PreRestart, to: 0, isIntercepted: false }] and not(invariant))
 }

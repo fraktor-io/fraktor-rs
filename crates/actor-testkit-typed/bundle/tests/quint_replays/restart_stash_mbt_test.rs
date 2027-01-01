@@ -234,6 +234,8 @@ impl<R: Run> ReplayDriver for RestartStash<R> {
       | "tellDeep" => run.tell(Kind::Deep),
       | "tellGuarded" => run.tell(Kind::Guarded),
       | "tellReplace" => run.tell(Kind::Replace),
+      | "tellEarlier" => run.tell(Kind::Earlier),
+      | "tellLater" => run.tell(Kind::Later),
       | "restart" => run.restart(Begin::Runs),
       | "restartStopped" => run.restart(Begin::StartsStopped),
       | "mutantTell" => run.tell(pick(step, "kindOfMutant")?),
@@ -300,9 +302,11 @@ fn matches<R: Run>() {
     "tellBecome",
     "tellDecline",
     "tellDeep",
+    "tellEarlier",
     "tellEscape",
     "tellFail",
     "tellGuarded",
+    "tellLater",
     "tellNested",
     "tellReplace",
     "tellStop",
@@ -328,7 +332,7 @@ fn restart_stash_matches_quint_spec_on_threads() {
 fn rejects_each_mutant<R: Run>() {
   // The action, and the fields that differ after it.
   type Way = (&'static str, &'static [&'static str]);
-  let expected: [(&str, &[Way]); 11] = [
+  let expected: [(&str, &[Way]); 12] = [
     // Only the actor sends the rest of the stash to the dead letters.
     ("DropsTheRest", &[("mutantRestart", &["dead"])]),
     // Only the actor publishes the message that it leaves unhandled.
@@ -357,6 +361,8 @@ fn rejects_each_mutant<R: Run>() {
     ("MissesTheUnstash", &[("mutantTell", &["signals"]), ("mutantRestart", &["signals"])]),
     // `PostStop` of the model goes to a behavior whose failure is gone (#4063).
     ("SignalsTheReplaced", &[("mutantTell", &["signals"])]),
+    // The model signals the behavior of the failure that was not handed on (#4063).
+    ("SignalsTheOther", &[("mutantTell", &["signals"])]),
   ];
   for (mutant, ways) in expected {
     let found = replay::<R>(&format!("mutantStep{mutant}")).divergences;

@@ -68,6 +68,8 @@ pub(crate) enum Kind {
   Deep,
   Guarded,
   Replace,
+  Earlier,
+  Later,
 }
 
 /// How the behavior starts after the backoff.
@@ -313,7 +315,7 @@ impl SharedRecord {
   }
 
   /// The behavior `number` of one start; 0 is the one that takes the messages
-  /// a behavior unstashes itself, and -1 the one that 0 unstashes into.
+  /// a behavior unstashes itself, and -1 the one of a second unstash, inside the first one or after it.
   fn behavior(&self, number: i64, stash: StashBuffer<Input>, cleanup: Cleanup) -> Behavior<Input> {
     let (record, signalled) = (self.clone(), self.clone());
     Behaviors::try_receive_with_signal(
@@ -375,6 +377,18 @@ impl SharedRecord {
         stash.stash(Input { kind: Kind::Fail, ..input });
         let replaced = stash.try_unstash_all(ctx, self.behavior(0, stash.clone(), Cleanup::PanicsOtherwise));
         replaced.map_err(|_| ActorError::custom(OTHER_FAILURE))
+      },
+      | Kind::Earlier | Kind::Later => {
+        let mut fail_in = |number| {
+          stash.stash(Input { kind: Kind::Fail, ..input.clone() });
+          stash.try_unstash_all(ctx, self.behavior(number, stash.clone(), Cleanup::PanicsOtherwise))
+        };
+        let (earlier, later) = (fail_in(0), fail_in(-1));
+        if input.kind == Kind::Earlier {
+          earlier
+        } else {
+          later
+        }
       },
       | Kind::Escape | Kind::Decline => Err(ActorError::custom(OTHER_FAILURE)),
     }
