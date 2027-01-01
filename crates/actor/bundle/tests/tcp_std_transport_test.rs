@@ -52,8 +52,12 @@ const LARGE: usize = 4 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Written;
 
+/// The longest wait of a method that scales it by the time factor itself.
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// The longest wait of a method that takes it as it is.
 fn wait() -> Duration {
-  TestTimeFactor::from_env().dilated(Duration::from_secs(20))
+  TestTimeFactor::from_env().dilated(LIMIT)
 }
 
 /// Tells the test that a selector has released its sink, which it does after its last socket has closed.
@@ -219,7 +223,7 @@ impl Setup {
     let mut watcher = self.probe();
     for actor in actors {
       watcher.watch(actor);
-      watcher.expect_terminated(actor, wait());
+      watcher.expect_terminated(actor, LIMIT);
     }
   }
 }
@@ -239,17 +243,17 @@ fn carry(bytes: &[u8], (from, writer): &mut Side, reader: &mut TestProbe) {
   writer.send(from, TcpCommand::Write(WriteCommand::from(write)));
   let mut received = Vec::new();
   while received.len() < bytes.len() {
-    match reader.expect_msg_type_within::<TcpEvent>(wait()) {
+    match reader.expect_msg_type_within::<TcpEvent>(LIMIT) {
       | TcpEvent::Received(part) => received.extend(part.to_vec()),
       | other => panic!("{other:?} has no bytes"),
     }
   }
   assert!(received == bytes, "the bytes come in their order");
-  assert_eq!(writer.expect_msg_type_within::<Written>(wait()), Written);
+  assert_eq!(writer.expect_msg_type_within::<Written>(LIMIT), Written);
 }
 
 fn expect_end(probe: &mut TestProbe) -> ConnectionClosed {
-  probe.expect_msg_type_within::<ConnectionClosed>(wait())
+  probe.expect_msg_type_within::<ConnectionClosed>(LIMIT)
 }
 
 // Ported from: actor-tests/src/test/scala/org/apache/pekko/io/TcpIntegrationSpec.scala

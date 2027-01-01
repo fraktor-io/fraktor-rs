@@ -34,6 +34,10 @@ use crate::io::sys::{io_error, SocketSet};
 use crate::io::tcp::{self, StdAcceptedStream, StdListenerChannel, StdStreamChannel};
 use crate::StdThreadSpawner;
 
+#[cfg(all(test, target_vendor = "apple"))]
+#[path = "std_io_selector_test.rs"]
+mod tests;
+
 /// A selector on a thread of its own, as the `pinned-dispatcher` of `pekko.io` gives it. A drop shuts it down.
 pub struct StdIoSelector {
   core: Arc<SelectorCore>,

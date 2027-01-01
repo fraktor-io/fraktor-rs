@@ -22,8 +22,6 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::panic::panic_any;
 use std::sync::mpsc::channel;
 use std::sync::{Arc, OnceLock};
-#[cfg(target_vendor = "apple")]
-use std::thread::sleep;
 use std::time::Duration;
 
 use super::{read, Bench, ANY};
@@ -34,8 +32,6 @@ use fraktor_actor_port::io::ids::{ChannelKey, OperationId};
 #[cfg(unix)]
 use fraktor_actor_port::io::options::InetSocketOption;
 use fraktor_actor_port::io::options::SocketOptions;
-#[cfg(target_vendor = "apple")]
-use fraktor_actor_port::io::options::TcpSocketOption;
 use fraktor_actor_port::io::requests::{AcceptMode, CloseMode, ConnectRequest, FilePath, Interest, ListenRequest};
 use fraktor_actor_port::io::{AcceptedTcpStream, IoEvent, TcpTransport};
 
@@ -262,30 +258,6 @@ fn leaves_nothing_of_a_connect_whose_local_address_is_taken() {
   assert_eq!((error.kind(), error.phase()), (IoErrorKind::AddressInUse, IoPhase::Bind));
   let error = bench.selector.finish_connect(key, bench.op()).expect_err("nothing is left of it");
   assert_eq!((error.kind(), error.phase()), (IoErrorKind::Closed, IoPhase::Connect));
-  bench.is_quiet();
-}
-
-/// Darwin configures no socket whose peer has gone, so an option of an adopted socket fails there.
-#[cfg(target_vendor = "apple")]
-#[test]
-fn leaves_nothing_of_a_connection_whose_option_fails() {
-  let bench = Bench::tcp();
-  let (_, listener, address) = bench.listen(ANY);
-  let gone = Bench::tcp();
-  let (peer_key, _stream) = gone.connect(address);
-  let op = bench.op();
-  listener.accept(op, AcceptMode::Wait).expect("the listener is open");
-  let event = bench.log.next();
-  let IoEvent::Accepted { accepted, .. } = event else { panic!("{event:?} is no connection") };
-  let stream = bench.selector.take_accepted(accepted).expect("nobody took it");
-  gone.close(peer_key, CloseMode::Abort);
-  // The reset is on its way over the loopback.
-  sleep(dilated(Duration::from_millis(50)));
-  let (key, options) = (bench.key(), [TcpSocketOption::KeepAlive(true)].into_iter().collect());
-  let Err(error) = bench.selector.adopt(key, bench.op(), stream, options) else { panic!("the peer has gone") };
-  assert_eq!(error.phase(), IoPhase::Configure);
-  let error = bench.selector.set_interest(key, Interest::Read, None).expect_err("nothing is left of it");
-  assert_eq!(error.kind(), IoErrorKind::Closed);
   bench.is_quiet();
 }
 
