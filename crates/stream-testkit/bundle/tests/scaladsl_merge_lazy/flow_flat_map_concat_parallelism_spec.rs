@@ -66,12 +66,12 @@ use crate::{
 /// The `patience` of the spec (`FlowFlatMapConcatParallelismSpec.scala:45-48`).
 const PATIENCE: Duration = Duration::from_secs(60);
 /// `checkValues` (`FlowFlatMapConcatParallelismSpec.scala:54`).
-const CHECK_VALUES: [usize; 8] = [1, 2, 4, 8, 16, 32, 64, 128];
+pub(super) const CHECK_VALUES: [usize; 8] = [1, 2, 4, 8, 16, 32, 64, 128];
 const SOURCES: usize = 100_000;
 
 /// `BoomException`.
 #[derive(Debug, PartialEq, Eq)]
-struct BoomError;
+pub(super) struct BoomError;
 
 impl fmt::Display for BoomError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -94,7 +94,7 @@ impl fmt::Display for OrderError {
 impl Error for OrderError {}
 
 /// `ThreadLocalRandom.current().nextInt(low, end)`.
-fn next_int(low: usize, end: usize) -> usize {
+pub(super) fn next_int(low: usize, end: usize) -> usize {
   low + (RandomState::new().build_hasher().finish() % (end - low) as u64) as usize
 }
 
@@ -114,7 +114,7 @@ fn concat_all(parallelism: usize, sources: Vec<Source<i32>>) -> Source<i32> {
 }
 
 /// `Source.future(future)`. `None` is the `null` of the original.
-fn future<F>(create: impl Fn() -> F + Send + Sync + 'static) -> Source<i32>
+pub(super) fn future<F>(create: impl Fn() -> F + Send + Sync + 'static) -> Source<i32>
 where
   F: Future<Output = Result<Option<i32>, StreamError>> + Send + 'static,
 {
@@ -122,7 +122,7 @@ where
 }
 
 /// `Source.future(Future.successful(element))`.
-fn successful(element: Option<i32>) -> Source<i32> {
+pub(super) fn successful(element: Option<i32>) -> Source<i32> {
   future(move || ready(Ok(element)))
 }
 
@@ -135,7 +135,7 @@ impl SchedulerTask for Complete {
 }
 
 /// `Source.future(after(1.millis)(Future.successful(element)))`. The time runs from this call on.
-fn after_a_millisecond(mat: &mut StreamSystem, element: Option<i32>) -> Source<i32> {
+pub(super) fn after_a_millisecond(mat: &mut StreamSystem, element: Option<i32>) -> Source<i32> {
   let promise = TestPromise::new();
   let task = Arc::new(Complete(promise.clone(), element));
   let executor = mat.actors().execution_context();
@@ -147,7 +147,7 @@ fn after_a_millisecond(mat: &mut StreamSystem, element: Option<i32>) -> Source<i
 /// `Source.lazySingle(create)`, or `Source.lazyFuture` of a future that has completed with the element.
 /// Both call `create` at the first pull and complete with the element (`LazySingleSource.scala:39-45`,
 /// `LazyFutureSource.scala:45-60`), as `Source.lazySource` of a future source does.
-fn lazy(create: impl Fn() -> Option<i32> + Send + Sync + 'static) -> Source<i32> {
+pub(super) fn lazy(create: impl Fn() -> Option<i32> + Send + Sync + 'static) -> Source<i32> {
   source_of(LazySource::new(move || Ok(successful(create())))).map_materialized_value(|_| NotUsed)
 }
 
@@ -157,20 +157,20 @@ fn opened(element: i32) -> Source<i32> {
 }
 
 /// `source.runWith(toSeq).futureValue`, where `toSeq` is `grouped(1000)` to `Sink.head`.
-fn to_seq(source: Source<i32>, mat: &StreamSystem) -> Vec<i32> {
+pub(super) fn to_seq(source: Source<i32>, mat: &StreamSystem) -> Vec<i32> {
   let first = source.via(grouped(1000)).run_with(&head(), mat).expect("the stream runs");
   await_some_within(PATIENCE, "the first group", || first.value()).expect("the stream succeeds")
 }
 
 /// `source.runWith(Sink.seq).map(_.sum).futureValue`.
-fn sum(source: &Source<i32>, mat: &StreamSystem) -> i64 {
+pub(super) fn sum(source: &Source<i32>, mat: &StreamSystem) -> i64 {
   let elements = source.run_with(&sink_of(TakeLastSink::new(usize::MAX)), mat).expect("the stream runs");
   let elements: Vec<i32> =
     await_some_within(PATIENCE, "the end of the stream", || elements.value()).expect("the stream succeeds");
   elements.into_iter().map(i64::from).sum()
 }
 
-fn run_with_probe(source: &Source<i32>, mat: &StreamSystem) -> Arc<TestSubscriber<i32>> {
+pub(super) fn run_with_probe(source: &Source<i32>, mat: &StreamSystem) -> Arc<TestSubscriber<i32>> {
   source.run_with(&TestSink::probe(), mat).expect("the stream runs")
 }
 
@@ -180,7 +180,7 @@ fn quiet_second() {
 }
 
 /// The check after every case (`StreamSpec.scala:59-69`).
-fn assert_no_stage_left(mat: &StreamSystem) {
+pub(super) fn assert_no_stage_left(mat: &StreamSystem) {
   StreamTestKit::assert_all_stages_stopped(mat, || ());
 }
 
@@ -215,10 +215,10 @@ fn presented(mat: &mut StreamSystem, kind: usize, element: i32) -> Source<i32> {
 }
 
 /// `generateRandomValuePresentedSources` (`FlowFlatMapConcatParallelismSpec.scala:75-89`).
-fn random_sources(mat: &mut StreamSystem) -> (i64, Vec<Source<i32>>) {
+pub(super) fn random_sources(mat: &mut StreamSystem, count: usize) -> (i64, Vec<Source<i32>>) {
   let mut sum = 0;
-  let mut sources = Vec::with_capacity(SOURCES);
-  for _ in 0..SOURCES {
+  let mut sources = Vec::with_capacity(count);
+  for _ in 0..count {
     let kind = next_int(1, 10);
     if kind > 5 {
       sources.push(Source::empty());
@@ -242,7 +242,7 @@ fn sequenced_sources(mat: &mut StreamSystem) -> (i64, Vec<Source<i32>>) {
 fn work_with_generated_value_presented_sources_with_parallelism() {
   let mut mat = stream_system();
   for parallelism in CHECK_VALUES {
-    let (expected, sources) = random_sources(&mut mat);
+    let (expected, sources) = random_sources(&mut mat, SOURCES);
     assert_eq!(sum(&concat_all(parallelism, sources), &mat), expected, "{parallelism}");
     assert_no_stage_left(&mat);
   }
@@ -275,7 +275,7 @@ fn work_with_generated_value_sequenced_sources_with_parallelism() {
 }
 
 /// `onErrorComplete[BoomException]()`.
-fn on_boom_complete() -> Flow<i32, i32, NotUsed> {
+pub(super) fn on_boom_complete() -> Flow<i32, i32, NotUsed> {
   let stage = OnErrorCompleteStage::<i32>::matching(|error| error.downcast_ref::<BoomError>().is_some());
   Flow::from_graph(GraphFragment::from_stage(StageBlueprint::new(
     (1, 1),

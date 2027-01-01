@@ -33789,10 +33789,10 @@ nodes:
     module: stream-tests
     class: FlowFlattenMergeSpec
     test_cases_approx: 18
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "9 of 26 cases ported, and they pass: those about the inner sources that FlattenMerge reads without running them (FlowFlattenMergeSpec.scala:230-416). Flow has no flatMapMerge yet, so the spec wires map(f).via(new FlattenMerge(breadth)) as Flow.scala:2861-2862 does. The 15 cases of :53-228 about breadth, failures, cancellation, and attributes are not ported yet, and the 2 cases of :418-454 need Source.fromJavaStream, which reads a java.util.stream.Stream."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'test-latch', 'within', 'stream-testkit']
     premise_flags: []
@@ -33800,13 +33800,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 26
+    ported: 9
+    passing: 9
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_merge_lazy/flow_flatten_merge_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
   name: stream-tests:FlowFoldAsyncSpec
