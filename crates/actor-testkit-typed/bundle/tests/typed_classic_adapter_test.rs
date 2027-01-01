@@ -23,9 +23,10 @@
 //!   (`ActorAdapter.scala:244-265`).
 //! - A typed actor started through the adapter stops itself when its
 //!   behavior fails, without failing to its classic parent, as
-//!   `rethrowTypedFailure = false` makes it (`ActorAdapter.scala:172-176`),
-//!   and the behavior a failed unstash left behind is the one sent
-//!   `PostStop`.
+//!   `rethrowTypedFailure = false` makes it (`ActorAdapter.scala:172-176`).
+//!   Nothing is thrown then, so `handleUnstashException`
+//!   (`ActorAdapter.scala:156-166`) installs no behavior after a failed
+//!   unstash, and `PostStop` goes to the behavior of the actor.
 //! - A typed child a classic parent starts through the adapter, anonymous
 //!   or named, is stopped without consulting the parent when its message
 //!   adapter's function fails (`MessageAdaptionFailure`,
@@ -221,7 +222,7 @@ fn a_named_adapted_typed_child_stops_itself_without_failing_to_its_classic_paren
 }
 
 #[test]
-fn an_adapted_typed_actor_that_stops_itself_sends_post_stop_to_the_behavior_a_failed_unstash_left() {
+fn an_adapted_typed_actor_that_stops_itself_sends_post_stop_to_its_own_behavior_after_a_failed_unstash() {
   let mut spec = FraktorSpec::new("AdapterUnstashFailure");
   let mut probe = TestProbe::new(spec.system_mut());
   let signal_ref = probe.ref_handle().to_typed::<&'static str>();
@@ -264,7 +265,7 @@ fn an_adapted_typed_actor_that_stops_itself_sends_post_stop_to_the_behavior_a_fa
   let actor = spec.system_mut().spawn_anonymous(behavior, &Props::empty());
   actor.tell("boom");
   actor.tell("go");
-  probe.expect_msg("active_post_stop");
+  probe.expect_msg("outer_post_stop");
   spec.terminate();
 }
 
