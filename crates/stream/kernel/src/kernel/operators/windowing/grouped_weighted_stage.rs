@@ -19,6 +19,7 @@
 use alloc::{boxed::Box, format, string::String, vec, vec::Vec};
 use core::fmt;
 
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_stream_domain::buffering::{GroupStep, GroupWeight};
 
 use crate::kernel::{
@@ -84,9 +85,11 @@ impl<T: Send + 'static> GroupedWeightedStage<T> {
     cost: impl Fn(&T) -> i64 + Send + Sync + 'static,
     describe: fn(&T) -> String,
   ) -> Result<Self, IllegalArgumentError> {
+    // A panic in the drop of what the function owns must not take the place of the refusal.
+    let cost = UserValue::new(cost);
     let empty = GroupWeight::new(min_weight)
       .ok_or_else(|| IllegalArgumentError::requirement_failed("minWeight must be greater than 0"))?;
-    let cost = Arc::from(Box::new(cost) as Box<dyn Fn(&T) -> i64 + Send + Sync>);
+    let cost = Arc::from(Box::new(cost.into_inner()) as Box<dyn Fn(&T) -> i64 + Send + Sync>);
     Ok(Self { empty, cost, describe })
   }
 }

@@ -19,6 +19,8 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::error::Error;
 
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
+
 use crate::kernel::{
   buffer::{release, release_each, ElementBuffer},
   error::StreamError,
@@ -43,15 +45,18 @@ const OUT: OutletId = OutletId::new(0);
 /// panic or an `Err` of [`try_new`](Self::try_new), goes through the supervision decider: `Resume`
 /// skips the element, `Restart` also drops the open group, and `Stop` fails the stage with that
 /// failure. The supervision strategy comes from the inherited attributes.
+///
+/// A panic of the comparison of two keys fails the stage without the decider, as it is outside both
+/// `try` blocks of Pekko (`GroupedAdjacentByWeighted.scala:61-109`, `GraphInterpreter.scala:509-512`).
 pub struct GroupedAdjacentByWeightedStage<T, K> {
-  key: Arc<KeyFn<T, K>>,
+  key: UserValue<Arc<KeyFn<T, K>>>,
   max_weight: u64,
-  cost: Arc<CostFn<T>>,
+  cost: UserValue<Arc<CostFn<T>>>,
 }
 
 impl<T, K> Clone for GroupedAdjacentByWeightedStage<T, K> {
   fn clone(&self) -> Self {
-    Self { key: self.key.clone(), max_weight: self.max_weight, cost: self.cost.clone() }
+    Self { key: UserValue::new(self.key.clone()), max_weight: self.max_weight, cost: UserValue::new(self.cost.clone()) }
   }
 }
 
@@ -95,17 +100,19 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> GroupedAdjacentByWeighted
   }
 
   fn from_functions(key: Box<KeyFn<T, K>>, max_weight: u64, cost: Box<CostFn<T>>) -> Self {
+    // The refusal unwinds through both functions, and what they own may panic when it is dropped.
+    let (key, cost) = (UserValue::new(Arc::from(key)), UserValue::new(Arc::from(cost)));
     assert!(max_weight > 0, "maxWeight must be greater than 0");
-    Self { key: Arc::from(key), max_weight, cost: Arc::from(cost) }
+    Self { key, max_weight, cost }
   }
 }
 
 struct GroupedAdjacentInHandler<T, K> {
   stage: GroupedAdjacentByWeightedStage<T, K>,
-  decider: SupervisionDecider,
+  decider: UserValue<SupervisionDecider>,
   group: ElementBuffer<T>,
   weight: u64,
-  current: Option<K>,
+  current: DropOneByOne<Option<K>>,
 }
 
 impl<T: Send + 'static, K: PartialEq + Send + 'static> GroupedAdjacentInHandler<T, K> {
@@ -123,13 +130,13 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> GroupedAdjacentInHandler<
 
   fn reset(&mut self) -> Vec<T> {
     self.weight = 0;
-    release(self.current.take());
+    self.current.clear();
     self.group.take_all()
   }
 
   fn starts_new_group(&self, key: &K, cost: u64) -> bool {
-    match &self.current {
-      | Some(current) => current != key || self.weight.saturating_add(cost) > self.stage.max_weight,
+    match &*self.current {
+      | Some(current) => key != current || self.weight.saturating_add(cost) > self.stage.max_weight,
       | None => cost > self.stage.max_weight,
     }
   }
@@ -137,39 +144,40 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> GroupedAdjacentInHandler<
 
 impl<T: Send + 'static, K: PartialEq + Send + 'static> InHandler for GroupedAdjacentInHandler<T, K> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let elem = cx.grab::<T>(IN)?;
+    // Each way out of here drops the element and the key apart, and no panic unwinds through them.
+    let elem = UserValue::new(cx.grab::<T>(IN)?);
     let cost = match StreamError::catching(|| (self.stage.cost)(&elem)).unwrap_or_else(Err) {
       | Ok(cost) => cost,
       | Err(error) => {
-        release(elem);
+        drop(elem);
         return self.supervise(cx, error);
       },
     };
     let key = match StreamError::catching(|| (self.stage.key)(&elem)).unwrap_or_else(Err) {
-      | Ok(key) => key,
+      | Ok(key) => UserValue::new(key),
       | Err(error) => {
-        release(elem);
+        drop(elem);
         return self.supervise(cx, error);
       },
     };
     if cost >= self.stage.max_weight && self.group.is_empty() {
-      release(key);
-      return cx.push(OUT, vec![elem]).map_err(StreamError::from_protocol);
+      drop(key);
+      return cx.push(OUT, vec![elem.into_inner()]).map_err(StreamError::from_protocol);
     }
-    if self.starts_new_group(&key, cost) {
+    if StreamError::catching(|| self.starts_new_group(&key, cost))? {
       if !self.group.is_empty() {
         let group = self.reset();
         cx.emit(OUT, group).map_err(StreamError::from_protocol)?;
       }
       if cost > self.stage.max_weight {
-        release(key);
-        cx.emit(OUT, vec![elem]).map_err(StreamError::from_protocol)?;
+        drop(key);
+        cx.emit(OUT, vec![elem.into_inner()]).map_err(StreamError::from_protocol)?;
         return pull_if_needed(cx);
       }
     }
-    self.group.push_back(elem);
+    self.group.push_back(elem.into_inner());
     self.weight = self.weight.saturating_add(cost);
-    release(self.current.replace(key));
+    release(self.current.replace(key.into_inner()));
     pull_if_needed(cx)
   }
 
@@ -214,8 +222,13 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> FlowStage for GroupedAdja
     logic.set_label("groupedAdjacentByWeighted");
     logic.set_supervision_decider(decider.clone());
     logic.set_attributes(effective);
-    let handler =
-      GroupedAdjacentInHandler { stage: self.clone(), decider, group: ElementBuffer::new(), weight: 0, current: None };
+    let handler = GroupedAdjacentInHandler {
+      stage: self.clone(),
+      decider: UserValue::new(decider),
+      group: ElementBuffer::new(),
+      weight: 0,
+      current: DropOneByOne(None),
+    };
     logic.set_in_handler(0, Box::new(handler));
     logic.set_out_handler(0, Box::new(GroupedAdjacentOutHandler));
     Ok((logic, NotUsed))
