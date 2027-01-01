@@ -126,6 +126,7 @@ mod hub_release_spec;
 mod hub_spec;
 mod hub_streams;
 mod instrumentation_points_spec;
+mod interpreter_event_log_test;
 mod interpreter_spec;
 mod interpreter_stress_spec;
 mod interpreter_supervision_spec;

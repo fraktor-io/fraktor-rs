@@ -24,6 +24,7 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   graph_ops::{junction::MergePrioritized, GraphDsl},
   shape::{Inlet, Outlet},
@@ -50,41 +51,41 @@ fn error() -> InterpreterTestEvent {
 
 #[test]
 fn work_with_two_immediately_completed_publishers() {
-  assert_eq!(Setup::new(Publisher::Completed, Publisher::Completed, fixture).events(), vec![complete()]);
+  assert_eq!(*Setup::new(Publisher::Completed, Publisher::Completed, fixture).events(), vec![complete()]);
 }
 
 #[test]
 fn work_with_two_delayed_completed_publishers() {
-  assert_eq!(Setup::new(Publisher::SoonToComplete, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
+  assert_eq!(*Setup::new(Publisher::SoonToComplete, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
 }
 
 #[test]
 fn work_with_one_immediately_completed_and_one_delayed_completed_publisher() {
-  assert_eq!(Setup::new(Publisher::Completed, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
+  assert_eq!(*Setup::new(Publisher::Completed, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
 }
 
 #[test]
 fn work_with_two_immediately_failed_publishers() {
-  assert_eq!(Setup::new(Publisher::Failed, Publisher::Failed, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::Failed, Publisher::Failed, fixture).events(), vec![error()]);
 }
 
 #[test]
 fn work_with_two_delayed_failed_publishers() {
-  assert_eq!(Setup::new(Publisher::SoonToFail, Publisher::SoonToFail, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::SoonToFail, Publisher::SoonToFail, fixture).events(), vec![error()]);
 }
 
 #[test]
 fn work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_1() {
-  assert_eq!(Setup::new(Publisher::SoonToFail, Publisher::Failed, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::SoonToFail, Publisher::Failed, fixture).events(), vec![error()]);
 }
 
 #[test]
 fn work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_2() {
-  assert_eq!(Setup::new(Publisher::Failed, Publisher::SoonToFail, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::Failed, Publisher::SoonToFail, fixture).events(), vec![error()]);
 }
 
 fn three_source_merge(sources: [Vec<i32>; 3], priorities: &[u64], take: usize) -> Vec<i32> {
-  let log = Arc::new(Mutex::new(Vec::new()));
+  let log = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let mut b = GraphDsl::new();
   let merge = b.add(MergePrioritized::<i32>::new(priorities, false).unwrap());
   for (index, elements) in sources.into_iter().enumerate() {

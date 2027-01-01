@@ -20,6 +20,7 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   graph_ops::{junction::WireTap, GraphDsl},
   stage::MaterializationEnv,
@@ -40,7 +41,7 @@ struct ProbedTap {
 
 impl ProbedTap {
   fn new(count: i32) -> Self {
-    let events = Arc::new(Mutex::new(Vec::new()));
+    let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
     let mut b = GraphDsl::new();
     let source = b.add(GraphVecSource::new(1..=count));
     let junction = b.add(WireTap::new());
@@ -69,7 +70,7 @@ impl ProbedTap {
     self.kit.cancel_downstream(self.tap, None, LIMIT);
   }
 
-  fn events(&mut self) -> Vec<InterpreterTestEvent> {
+  fn events(&mut self) -> DropOneByOne<Vec<InterpreterTestEvent>> {
     self.kit.last_events()
   }
 }
@@ -101,10 +102,10 @@ fn wire_tap_keeps_only_the_latest_undemanded_element() {
   let mut s = ProbedTap::new(6);
   for value in 1..=3 {
     s.pull_main();
-    assert_eq!(s.events(), [next("main", value)]);
+    assert_eq!(*s.events(), [next("main", value)]);
   }
   s.pull_tap();
-  assert_eq!(s.events(), [next("tap", 3)]);
+  assert_eq!(*s.events(), [next("tap", 3)]);
   for value in 4..=6 {
     s.pull_tap();
     s.pull_main();
@@ -123,7 +124,7 @@ fn wire_tap_must_cancel_if_main_sink_cancels() {
   let mut s = ProbedTap::new(6);
   s.pull_tap();
   s.cancel_main();
-  assert_eq!(s.events(), [OnComplete("tap".into())]);
+  assert_eq!(*s.events(), [OnComplete("tap".into())]);
 }
 
 #[test]

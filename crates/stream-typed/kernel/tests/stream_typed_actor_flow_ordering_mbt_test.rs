@@ -23,6 +23,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::{actor::ClassicActorSystemProvider, timing::timeout::Timeout};
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_stream_kernel::kernel::{
@@ -82,7 +83,7 @@ impl Row {
 
 #[derive(Clone)]
 struct Ask(usize, ActorRef<usize>);
-type Events = Arc<Mutex<Vec<InterpreterTestEvent>>>;
+type Events = Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>;
 struct Replay {
   kit: ActorTestKit,
   sup: StreamSupervisor,
@@ -191,7 +192,7 @@ fn replay(json: &str) -> Option<(usize, String, Vec<InterpreterTestEvent>, Vec<I
   let mut difference = None;
   for (index, row) in rows.iter().enumerate() {
     stream.step(row);
-    let actual = stream.events.lock().unwrap().clone();
+    let actual = stream.events.lock().unwrap().to_vec();
     let expected = row.expected();
     if actual != expected {
       difference = Some((index, row.action.clone(), expected, actual));
@@ -234,7 +235,7 @@ fn a_later_reply_waits_for_the_head() {
   stream.pull();
   stream.i.execute(1000);
   assert_eq!(
-    *stream.events.lock().unwrap(),
+    **stream.events.lock().unwrap(),
     vec![
       InterpreterTestEvent::OnNext("sink".into(), "(1, 1)".into()),
       InterpreterTestEvent::OnNext("sink".into(), "(2, 2)".into()),

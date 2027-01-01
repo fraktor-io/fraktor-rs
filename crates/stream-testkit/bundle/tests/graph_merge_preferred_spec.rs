@@ -50,37 +50,37 @@ fn error() -> InterpreterTestEvent {
 
 #[test]
 fn work_with_two_immediately_completed_publishers() {
-  assert_eq!(Setup::new(Publisher::Completed, Publisher::Completed, fixture).events(), vec![complete()]);
+  assert_eq!(*Setup::new(Publisher::Completed, Publisher::Completed, fixture).events(), vec![complete()]);
 }
 
 #[test]
 fn work_with_two_delayed_completed_publishers() {
-  assert_eq!(Setup::new(Publisher::SoonToComplete, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
+  assert_eq!(*Setup::new(Publisher::SoonToComplete, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
 }
 
 #[test]
 fn work_with_one_immediately_completed_and_one_delayed_completed_publisher() {
-  assert_eq!(Setup::new(Publisher::Completed, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
+  assert_eq!(*Setup::new(Publisher::Completed, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
 }
 
 #[test]
 fn work_with_two_immediately_failed_publishers() {
-  assert_eq!(Setup::new(Publisher::Failed, Publisher::Failed, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::Failed, Publisher::Failed, fixture).events(), vec![error()]);
 }
 
 #[test]
 fn work_with_two_delayed_failed_publishers() {
-  assert_eq!(Setup::new(Publisher::SoonToFail, Publisher::SoonToFail, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::SoonToFail, Publisher::SoonToFail, fixture).events(), vec![error()]);
 }
 
 #[test]
 fn work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_1() {
-  assert_eq!(Setup::new(Publisher::SoonToFail, Publisher::Failed, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::SoonToFail, Publisher::Failed, fixture).events(), vec![error()]);
 }
 
 #[test]
 fn work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_2() {
-  assert_eq!(Setup::new(Publisher::Failed, Publisher::SoonToFail, fixture).events(), vec![error()]);
+  assert_eq!(*Setup::new(Publisher::Failed, Publisher::SoonToFail, fixture).events(), vec![error()]);
 }
 
 /// The first group of `size` elements that a merge of `preferred` and three `secondary` sources gives.

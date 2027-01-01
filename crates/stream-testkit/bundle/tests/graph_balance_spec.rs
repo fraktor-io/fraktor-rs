@@ -23,6 +23,7 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   graph_ops::{junction::Balance, GraphDsl, StageRef},
   shape::UniformFanOutShape,
@@ -32,12 +33,12 @@ use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphVecSource};
 
-type Log = Arc<Mutex<Vec<InterpreterTestEvent>>>;
+type Log = Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>;
 
 const LIMIT: usize = 10_000;
 
 fn log() -> Log {
-  Arc::new(Mutex::new(Vec::new()))
+  Arc::new(Mutex::new(DropOneByOne(Vec::new())))
 }
 
 fn run(b: GraphDsl, log: Log) -> GraphInterpreterSpecKit {
@@ -96,10 +97,10 @@ fn with_probe_source(balance: Balance<i32>) -> (GraphInterpreterSpecKit, usize, 
 fn balance_between_subscribers_which_signal_demand() {
   let (mut kit, c) = with_vec_source(vec![1, 2, 3], Balance::new(2, false).unwrap());
   kit.request_downstream(c[0], LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c1", 1)]);
+  assert_eq!(*kit.last_events(), vec![next("c1", 1)]);
   kit.request_downstream(c[1], LIMIT);
   kit.request_downstream(c[1], LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c2", 2), next("c2", 3), complete("c1"), complete("c2")]);
+  assert_eq!(*kit.last_events(), vec![next("c2", 2), next("c2", 3), complete("c1"), complete("c2")]);
 }
 
 #[test]
@@ -109,7 +110,7 @@ fn support_waiting_for_demand_from_all_downstream_subscriptions() {
   assert!(kit.last_events().is_empty(), "s1 waits for demand from s2");
   kit.request_downstream(s[1], LIMIT);
   kit.request_downstream(s[1], LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c1", 1), next("c2", 2), next("c2", 3), complete("c1"), complete("c2")]);
+  assert_eq!(*kit.last_events(), vec![next("c1", 1), next("c2", 2), next("c2", 3), complete("c1"), complete("c2")]);
 }
 
 #[test]
@@ -119,9 +120,9 @@ fn support_waiting_for_demand_from_all_non_cancelled_downstream_subscriptions() 
   kit.request_downstream(s[1], LIMIT);
   assert!(kit.last_events().is_empty(), "s3 has not signalled demand yet");
   kit.cancel_downstream(s[2], None, LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c1", 1), next("c2", 2)]);
+  assert_eq!(*kit.last_events(), vec![next("c1", 1), next("c2", 2)]);
   kit.request_downstream(s[1], LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c2", 3), complete("c1"), complete("c2")]);
+  assert_eq!(*kit.last_events(), vec![next("c2", 3), complete("c1"), complete("c2")]);
 }
 
 #[test]
@@ -205,7 +206,7 @@ fn produce_to_second_even_though_first_cancels() {
   for _ in 0..3 {
     kit.request_downstream(c[1], LIMIT);
   }
-  assert_eq!(kit.last_events(), vec![next("c2", 1), next("c2", 2), next("c2", 3), complete("c2")]);
+  assert_eq!(*kit.last_events(), vec![next("c2", 1), next("c2", 2), next("c2", 3), complete("c2")]);
 }
 
 #[test]
@@ -215,23 +216,23 @@ fn produce_to_first_even_though_second_cancels() {
   for _ in 0..3 {
     kit.request_downstream(c[0], LIMIT);
   }
-  assert_eq!(kit.last_events(), vec![next("c1", 1), next("c1", 2), next("c1", 3), complete("c1")]);
+  assert_eq!(*kit.last_events(), vec![next("c1", 1), next("c1", 2), next("c1", 3), complete("c1")]);
 }
 
 #[test]
 fn cancel_upstream_when_all_downstreams_cancel_if_eager_cancel_is_false() {
   let (mut kit, p1, c) = with_probe_source(Balance::new(2, false).unwrap());
   kit.request_downstream(c[0], LIMIT);
-  assert_eq!(kit.last_events(), vec![request("p1")]);
+  assert_eq!(*kit.last_events(), vec![request("p1")]);
   kit.push_upstream(p1, 1, LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c1", 1)]);
+  assert_eq!(*kit.last_events(), vec![next("c1", 1)]);
   kit.request_downstream(c[1], LIMIT);
   kit.push_upstream(p1, 2, LIMIT);
-  assert_eq!(kit.last_events(), vec![request("p1"), next("c2", 2)]);
+  assert_eq!(*kit.last_events(), vec![request("p1"), next("c2", 2)]);
   kit.cancel_downstream(c[0], None, LIMIT);
   assert!(kit.last_events().is_empty(), "one running output keeps upstream open");
   kit.cancel_downstream(c[1], None, LIMIT);
-  assert_eq!(kit.last_events(), vec![cancel("p1")]);
+  assert_eq!(*kit.last_events(), vec![cancel("p1")]);
 }
 
 #[test]
@@ -241,9 +242,9 @@ fn cancel_upstream_when_any_downstream_cancel_if_eager_cancel_is_true() {
   kit.push_upstream(p1, 1, LIMIT);
   kit.request_downstream(c[1], LIMIT);
   kit.push_upstream(p1, 2, LIMIT);
-  assert_eq!(kit.last_events(), vec![request("p1"), next("c1", 1), request("p1"), next("c2", 2)]);
+  assert_eq!(*kit.last_events(), vec![request("p1"), next("c1", 1), request("p1"), next("c2", 2)]);
   kit.cancel_downstream(c[0], None, LIMIT);
-  assert_eq!(kit.last_events(), vec![cancel("p1"), complete("c2")]);
+  assert_eq!(*kit.last_events(), vec![cancel("p1"), complete("c2")]);
 }
 
 #[test]
@@ -251,13 +252,13 @@ fn not_push_output_twice() {
   let (mut kit, p1, c) = with_probe_source(Balance::new(2, false).unwrap());
   kit.request_downstream(c[0], LIMIT);
   kit.push_upstream(p1, 1, LIMIT);
-  assert_eq!(kit.last_events(), vec![request("p1"), next("c1", 1)]);
+  assert_eq!(*kit.last_events(), vec![request("p1"), next("c1", 1)]);
   kit.request_downstream(c[1], LIMIT);
   kit.cancel_downstream(c[1], None, LIMIT);
   kit.push_upstream(p1, 2, LIMIT);
-  assert_eq!(kit.last_events(), vec![request("p1")], "the element for the cancelled output is not pushed");
+  assert_eq!(*kit.last_events(), vec![request("p1")], "the element for the cancelled output is not pushed");
   kit.cancel_downstream(c[0], None, LIMIT);
-  assert_eq!(kit.last_events(), vec![cancel("p1")]);
+  assert_eq!(*kit.last_events(), vec![cancel("p1")]);
 }
 
 #[test]
@@ -267,10 +268,10 @@ fn not_dequeue_from_empty_outlet_buffer() {
   kit.cancel_downstream(c[0], None, LIMIT);
   kit.request_downstream(c[1], LIMIT);
   kit.cancel_downstream(c[1], None, LIMIT);
-  assert_eq!(kit.last_events(), vec![request("p1")]);
+  assert_eq!(*kit.last_events(), vec![request("p1")]);
   kit.push_upstream(p1, 1, LIMIT);
   kit.request_downstream(c[2], LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c3", 1)]);
+  assert_eq!(*kit.last_events(), vec![next("c3", 1)]);
   kit.cancel_downstream(c[2], None, LIMIT);
-  assert_eq!(kit.last_events(), vec![cancel("p1")]);
+  assert_eq!(*kit.last_events(), vec![cancel("p1")]);
 }

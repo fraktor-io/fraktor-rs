@@ -28,6 +28,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Sink, Source},
   error::{NoMoreElementsNeededError, StreamError},
@@ -312,7 +313,7 @@ fn not_double_terminate_a_single_stage() {
   pass_through.set_label("passThrough");
   pass_through.set_in_handler(0, Box::new(PassThrough));
   pass_through.set_out_handler(0, Box::new(PassThrough));
-  let events = Arc::new(Mutex::new(Vec::new()));
+  let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let connect = |from, to| Connection::new(Some((from, 0)), Some((to, 0)));
   let mut kit = GraphInterpreterSpecKit::new(
     vec![

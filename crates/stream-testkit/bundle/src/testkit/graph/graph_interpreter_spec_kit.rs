@@ -22,7 +22,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_actor_kernel::kernel::UserValue;
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
@@ -33,14 +33,20 @@ use fraktor_stream_kernel::kernel::{
 use super::InterpreterTestEvent;
 
 use std::mem;
+
+/// Adds `event` to `log`. The caller has made the event, so that no code of the user runs under the lock.
+fn record(log: &Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>, event: InterpreterTestEvent) {
+  log.lock().unwrap_or_else(|e| e.into_inner()).push(event);
+}
+
 struct ProbeOutHandler {
   label: String,
-  log: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+  log: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
 }
 
 impl OutHandler for ProbeOutHandler {
   fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.log.lock().unwrap_or_else(|e| e.into_inner()).push(InterpreterTestEvent::RequestOne(self.label.clone()));
+    record(&self.log, InterpreterTestEvent::RequestOne(self.label.clone()));
     Ok(())
   }
 
@@ -49,35 +55,31 @@ impl OutHandler for ProbeOutHandler {
     _cx: &mut StageContext<'_>,
     cause: Option<StreamError>,
   ) -> Result<(), StreamError> {
-    self.log.lock().unwrap_or_else(|e| e.into_inner()).push(InterpreterTestEvent::Cancel(self.label.clone(), cause));
+    record(&self.log, InterpreterTestEvent::Cancel(self.label.clone(), cause));
     Ok(())
   }
 }
 
 struct ProbeInHandler<T> {
   label: String,
-  log: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+  log: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
   _marker: PhantomData<fn() -> T>,
 }
 
 impl<T: fmt::Debug + Send + 'static> InHandler for ProbeInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(InletId::new(0))?;
-    self
-      .log
-      .lock()
-      .unwrap_or_else(|e| e.into_inner())
-      .push(InterpreterTestEvent::OnNext(self.label.clone(), format!("{elem:?}")));
+    record(&self.log, InterpreterTestEvent::OnNext(self.label.clone(), format!("{elem:?}")));
     Ok(())
   }
 
   fn on_upstream_finish(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.log.lock().unwrap_or_else(|e| e.into_inner()).push(InterpreterTestEvent::OnComplete(self.label.clone()));
+    record(&self.log, InterpreterTestEvent::OnComplete(self.label.clone()));
     Ok(())
   }
 
   fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    self.log.lock().unwrap_or_else(|e| e.into_inner()).push(InterpreterTestEvent::OnError(self.label.clone(), error));
+    record(&self.log, InterpreterTestEvent::OnError(self.label.clone(), error));
     Ok(())
   }
 }
@@ -86,7 +88,7 @@ impl<T: fmt::Debug + Send + 'static> InHandler for ProbeInHandler<T> {
 /// (`GraphInterpreterSpecKit.scala`).
 pub struct GraphInterpreterSpecKit {
   interpreter: GraphInterpreter,
-  events: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+  events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
 }
 
 impl GraphInterpreterSpecKit {
@@ -96,7 +98,7 @@ impl GraphInterpreterSpecKit {
   pub fn new(
     stages: Vec<StageLogic>,
     connections: Vec<Connection>,
-    events: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+    events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
   ) -> Self {
     let mut interpreter = GraphInterpreter::new(stages, connections);
     interpreter.init();
@@ -105,7 +107,10 @@ impl GraphInterpreterSpecKit {
 
   /// Wraps an already materialized [`GraphInterpreter`] with `events` and runs `init()`.
   #[must_use]
-  pub fn from_interpreter(mut interpreter: GraphInterpreter, events: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self {
+  pub fn from_interpreter(
+    mut interpreter: GraphInterpreter,
+    events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
+  ) -> Self {
     interpreter.init();
     Self { interpreter, events }
   }
@@ -114,7 +119,7 @@ impl GraphInterpreterSpecKit {
   #[must_use]
   pub fn from_uninitialized_interpreter(
     interpreter: GraphInterpreter,
-    events: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+    events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
   ) -> Self {
     Self { interpreter, events }
   }
@@ -125,7 +130,7 @@ impl GraphInterpreterSpecKit {
   pub fn uninitialized(
     stages: Vec<StageLogic>,
     connections: Vec<Connection>,
-    events: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+    events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
   ) -> Self {
     Self { interpreter: GraphInterpreter::new(stages, connections), events }
   }
@@ -133,7 +138,7 @@ impl GraphInterpreterSpecKit {
   /// Builds a linear `UpstreamProbe -> middle... -> DownstreamProbe<T>` setup (`OneBoundedSetup`).
   #[must_use]
   pub fn one_bounded<T: fmt::Debug + Send + 'static>(middle: Vec<StageLogic>) -> Self {
-    let events = Arc::new(Mutex::new(Vec::new()));
+    let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
     let mut stages = Vec::with_capacity(middle.len() + 2);
     let mut connections = Vec::with_capacity(middle.len() + 1);
     stages.push(Self::upstream_probe("upstream", 0, events.clone()));
@@ -154,7 +159,7 @@ impl GraphInterpreterSpecKit {
   pub fn upstream_probe(
     label: impl Into<String>,
     out_conn: usize,
-    log: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+    log: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
   ) -> StageLogic {
     let label = label.into();
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
@@ -168,7 +173,7 @@ impl GraphInterpreterSpecKit {
   pub fn downstream_probe<T: fmt::Debug + Send + 'static>(
     label: impl Into<String>,
     in_conn: usize,
-    log: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+    log: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
   ) -> StageLogic {
     let label = label.into();
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
@@ -254,19 +259,23 @@ impl GraphInterpreterSpecKit {
   }
 
   /// Drains and returns all recorded events since the previous call (`lastEvents()`).
-  pub fn last_events(&mut self) -> Vec<InterpreterTestEvent> {
+  ///
+  /// The events hold errors of the user, whose drops may panic. So they stay in the guard while a test
+  /// asserts on them.
+  pub fn last_events(&mut self) -> DropOneByOne<Vec<InterpreterTestEvent>> {
     let mut guard = self.events.lock().unwrap_or_else(|e| e.into_inner());
     mem::take(&mut *guard)
   }
 
-  /// Discards all buffered events (`clearEvents()`).
+  /// Discards all buffered events (`clearEvents()`), once the log is unlocked again: the drop of an error
+  /// may look at it.
   pub fn clear_events(&mut self) {
-    self.events.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    drop(self.last_events());
   }
 
   /// Returns a shared handle to the event log.
   #[must_use]
-  pub fn event_log(&self) -> Arc<Mutex<Vec<InterpreterTestEvent>>> {
+  pub fn event_log(&self) -> Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>> {
     self.events.clone()
   }
 

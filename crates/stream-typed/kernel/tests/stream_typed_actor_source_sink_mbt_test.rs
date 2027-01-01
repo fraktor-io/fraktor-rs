@@ -32,6 +32,7 @@ use std::{
   time::{Duration, Instant},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef as ClassicActorRef, ClassicActorSystemProvider},
   timing::timeout::Timeout,
@@ -232,7 +233,7 @@ fn await_bridge_stopped(sup: &StreamSupervisor, i: &mut GraphInterpreter, bridge
   });
 }
 type EvQueue = Arc<Mutex<VecDeque<SrcEv>>>;
-type UpLog = Arc<Mutex<Vec<InterpreterTestEvent>>>;
+type UpLog = Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>;
 type SrcRt = (GraphInterpreter, ActorRef<SrcMsg>, EvQueue, Option<TestProbe<String>>, Option<ClassicActorRef>);
 
 #[derive(Default)]

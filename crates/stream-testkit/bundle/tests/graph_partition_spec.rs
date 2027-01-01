@@ -25,6 +25,7 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{
@@ -37,12 +38,12 @@ use fraktor_stream_kernel::kernel::{
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphVecSource};
 
-type Log = Arc<Mutex<Vec<InterpreterTestEvent>>>;
+type Log = Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>;
 
 const LIMIT: usize = 10_000;
 
 fn log() -> Log {
-  Arc::new(Mutex::new(Vec::new()))
+  Arc::new(Mutex::new(DropOneByOne(Vec::new())))
 }
 
 fn run(b: GraphDsl, log: Log) -> GraphInterpreterSpecKit {
@@ -156,7 +157,7 @@ fn complete_stage_after_upstream_completes() {
     kit.request_downstream(c2, LIMIT);
   }
   assert_eq!(
-    kit.last_events(),
+    *kit.last_events(),
     vec![
       next_str("c2", "this"),
       next_str("c2", "is"),
@@ -189,7 +190,7 @@ fn remember_first_pull_even_though_first_element_targeted_another_out() {
   kit.request_downstream(c1, LIMIT);
   assert!(kit.last_events().is_empty(), "6 waits for c2");
   kit.request_downstream(c2, LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c2", 6), next("c1", 3), complete("c1"), complete("c2")]);
+  assert_eq!(*kit.last_events(), vec![next("c2", 6), next("c1", 3), complete("c1"), complete("c2")]);
 }
 
 fn buffered_probe_graph(eager_cancel: bool) -> (GraphInterpreterSpecKit, usize, usize, usize) {
@@ -219,7 +220,7 @@ fn cancel_upstream_when_all_downstreams_cancel_if_eager_cancel_is_false() {
   kit.push_upstream(p1, 1, LIMIT);
   kit.push_upstream(p1, 8, LIMIT);
   assert_eq!(
-    kit.last_events(),
+    *kit.last_events(),
     vec![
       next("c1", 1),
       InterpreterTestEvent::RequestOne("p1".into()),
@@ -229,13 +230,13 @@ fn cancel_upstream_when_all_downstreams_cancel_if_eager_cancel_is_false() {
   );
   kit.request_downstream(c1, LIMIT);
   kit.push_upstream(p1, 2, LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c1", 2), InterpreterTestEvent::RequestOne("p1".into())]);
+  assert_eq!(*kit.last_events(), vec![next("c1", 2), InterpreterTestEvent::RequestOne("p1".into())]);
   kit.cancel_downstream(c1, None, LIMIT);
   kit.request_downstream(c2, LIMIT);
   kit.push_upstream(p1, 9, LIMIT);
-  assert_eq!(kit.last_events(), vec![next("c2", 9), InterpreterTestEvent::RequestOne("p1".into())]);
+  assert_eq!(*kit.last_events(), vec![next("c2", 9), InterpreterTestEvent::RequestOne("p1".into())]);
   kit.cancel_downstream(c2, None, LIMIT);
-  assert_eq!(kit.last_events(), vec![cancel("p1")]);
+  assert_eq!(*kit.last_events(), vec![cancel("p1")]);
 }
 
 #[test]
@@ -261,7 +262,7 @@ fn handle_upstream_completes_and_downstream_cancel() {
   assert_eq!(of(&events, "c2"), vec![next_str("c2", "c")]);
   kit.request_downstream(c1, LIMIT);
   kit.cancel_downstream(c2, None, LIMIT);
-  assert_eq!(kit.last_events(), vec![complete("c1")]);
+  assert_eq!(*kit.last_events(), vec![complete("c1")]);
 }
 
 #[test]
@@ -270,7 +271,7 @@ fn handle_upstream_completes_and_downstream_pulls() {
   kit.request_downstream(c1, LIMIT);
   kit.request_downstream(c1, LIMIT);
   kit.request_downstream(c1, LIMIT);
-  assert_eq!(kit.last_events(), vec![next_str("c1", "a"), next_str("c1", "b")]);
+  assert_eq!(*kit.last_events(), vec![next_str("c1", "a"), next_str("c1", "b")]);
   kit.request_downstream(c2, LIMIT);
   let events = kit.last_events();
   assert_eq!(of(&events, "c1"), vec![complete("c1")]);
@@ -384,7 +385,7 @@ fn divert_to_must_send_matching_elements_to_the_sink() {
   kit.request_downstream(even, LIMIT);
   assert!(kit.last_events().is_empty(), "1 waits for odd");
   kit.request_downstream(odd, LIMIT);
-  assert_eq!(kit.last_events(), vec![next("odd", 1), next("even", 2), complete("even"), complete("odd")]);
+  assert_eq!(*kit.last_events(), vec![next("odd", 1), next("even", 2), complete("even"), complete("odd")]);
 }
 
 #[test]
@@ -394,7 +395,7 @@ fn divert_to_must_cancel_when_any_of_the_downstreams_cancel() {
   let mut kit = run(b, log);
   kit.request_downstream(even, LIMIT);
   kit.push_upstream(publisher, 2, LIMIT);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne("pub".into()), next("even", 2)]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::RequestOne("pub".into()), next("even", 2)]);
   kit.cancel_downstream(odd, None, LIMIT);
-  assert_eq!(kit.last_events(), vec![cancel("pub"), complete("even")]);
+  assert_eq!(*kit.last_events(), vec![cancel("pub"), complete("even")]);
 }

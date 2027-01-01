@@ -34,6 +34,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   async_time::{StageTimers, TimerHandler, TimerKey},
   attributes::Attributes,
@@ -96,7 +97,7 @@ impl OutHandler for FanOutOut {
 
 /// `TestSetup`: `inProbe ~> TestFanOut ~> (out1Probe, out2Probe)` with the graph-level strategy.
 fn setup(strategy: CancellationStrategy) -> GraphInterpreterSpecKit {
-  let events = Arc::new(Mutex::new(Vec::new()));
+  let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let waiting = Arc::new(AtomicUsize::new(2));
   let mut upstream = GraphInterpreterSpecKit::upstream_probe("in", 0, events.clone());
   let mut fan_out = StageLogic::new(vec![0], vec![1, 2]);
@@ -118,10 +119,10 @@ fn setup(strategy: CancellationStrategy) -> GraphInterpreterSpecKit {
   // Some basic testing that data flows.
   kit.request_downstream(OUT1, LIMIT);
   kit.request_downstream(OUT2, LIMIT);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("in"))]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("in"))]);
   kit.push_upstream(IN, 42, LIMIT);
   assert_eq!(
-    kit.last_events(),
+    *kit.last_events(),
     vec![
       InterpreterTestEvent::OnNext(String::from("out1"), String::from("42")),
       InterpreterTestEvent::OnNext(String::from("out2"), String::from("42")),
@@ -182,7 +183,7 @@ fn te() -> StreamError {
 fn complete_stage_completes_if_no_failure_cancellation() {
   let mut kit = setup(CancellationStrategy::CompleteStage);
   cancel_out1(&mut kit, None);
-  assert_eq!(kit.last_events(), vec![cancel(None), out2_complete()]);
+  assert_eq!(*kit.last_events(), vec![cancel(None), out2_complete()]);
 }
 
 #[test]
@@ -190,7 +191,7 @@ fn complete_stage_completes_and_propagates_cause_if_failure_cancellation() {
   let mut kit = setup(CancellationStrategy::CompleteStage);
   let error = te();
   cancel_out1(&mut kit, Some(error.clone()));
-  assert_eq!(kit.last_events(), vec![cancel(Some(&error)), out2_complete()]);
+  assert_eq!(*kit.last_events(), vec![cancel(Some(&error)), out2_complete()]);
 }
 
 #[test]
@@ -207,14 +208,14 @@ fn fail_stage_fails_if_failure_cancellation() {
   let mut kit = setup(CancellationStrategy::FailStage);
   let error = te();
   cancel_out1(&mut kit, Some(error.clone()));
-  assert_eq!(kit.last_events(), vec![cancel(Some(&error)), out2_error(&error)]);
+  assert_eq!(*kit.last_events(), vec![cancel(Some(&error)), out2_error(&error)]);
 }
 
 #[test]
 fn propagate_failure_completes_if_no_failure() {
   let mut kit = setup(CancellationStrategy::PropagateFailure);
   cancel_out1(&mut kit, None);
-  assert_eq!(kit.last_events(), vec![cancel(None), out2_complete()]);
+  assert_eq!(*kit.last_events(), vec![cancel(None), out2_complete()]);
 }
 
 #[test]
@@ -222,7 +223,7 @@ fn propagate_failure_propagates_failure() {
   let mut kit = setup(CancellationStrategy::PropagateFailure);
   let error = te();
   cancel_out1(&mut kit, Some(error.clone()));
-  assert_eq!(kit.last_events(), vec![cancel(Some(&error)), out2_error(&error)]);
+  assert_eq!(*kit.last_events(), vec![cancel(Some(&error)), out2_error(&error)]);
 }
 
 fn after_delay_fail_stage() -> CancellationStrategy {
@@ -243,11 +244,11 @@ fn after_delay_prevents_further_elements_from_coming_through() {
   let mut kit = setup(after_delay_fail_stage());
   kit.request_downstream(OUT1, LIMIT);
   kit.request_downstream(OUT2, LIMIT);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("in"))]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("in"))]);
   cancel_out1(&mut kit, None);
   kit.push_upstream(IN, 123, LIMIT);
   // Cancellation has not propagated yet, so the element still reaches out2 but not out1.
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("out2"), String::from("123"))]);
+  assert_eq!(*kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("out2"), String::from("123"))]);
   elapse_delays(&mut kit);
   expect_no_more_elements_needed(&kit.last_events());
 }
@@ -265,7 +266,7 @@ impl InHandler for CountPushes {
 /// A sink that cancelled its inlet under `AfterDelay` before the requested element arrived. The
 /// element is a clone of `element`, so its count tells whether the stream still holds it.
 fn element_arrives_during_the_delay(element: &Arc<i32>) -> (GraphInterpreterSpecKit, Arc<AtomicUsize>) {
-  let events = Arc::new(Mutex::new(Vec::new()));
+  let events = Arc::new(Mutex::new(DropOneByOne(Vec::new())));
   let pushes = Arc::new(AtomicUsize::new(0));
   let upstream = GraphInterpreterSpecKit::upstream_probe("in", 0, events.clone());
   let mut sink = StageLogic::new(vec![0], vec![]);
@@ -312,7 +313,7 @@ fn after_delay_discards_the_element_when_the_timer_fires() {
   let (mut kit, _) = element_arrives_during_the_delay(&element);
   assert_eq!(Arc::strong_count(&element), 2, "the inlet holds the element");
   elapse_delays(&mut kit);
-  assert_eq!(kit.last_events(), vec![cancel(None)]);
+  assert_eq!(*kit.last_events(), vec![cancel(None)]);
   assert!(!sink_has_element(&mut kit));
   assert_eq!(Arc::strong_count(&element), 1);
 }

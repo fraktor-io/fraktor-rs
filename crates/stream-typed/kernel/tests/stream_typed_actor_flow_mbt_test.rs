@@ -23,6 +23,7 @@ use std::{
   time::{Duration, Instant},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::{
   actor::ClassicActorSystemProvider,
   pattern::{ErrorMessage, StatusReply},
@@ -244,7 +245,7 @@ struct Run {
   i: GraphInterpreter,
   sink: usize,
   log: Sink,
-  upstream: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+  upstream: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>,
   contexts: Vec<Weak<usize>>,
 }
 

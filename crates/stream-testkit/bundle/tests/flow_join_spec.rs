@@ -23,6 +23,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
   attributes::Attributes,
@@ -47,7 +48,7 @@ use super::{interpreter_spec::grouped, stream_system::StreamSystem};
 const LIMIT: usize = 1_000;
 const TRAVELER: &str = "lonely traveler";
 type Travel = &'static str;
-type EventLog = Arc<Mutex<Vec<InterpreterTestEvent>>>;
+type EventLog = Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>;
 
 fn run_cycle<M: Send + 'static>(flow: GraphFlow<Travel, Travel, M>, events: EventLog) -> (GraphInterpreterSpecKit, M) {
   let mut builder = GraphDsl::new();
