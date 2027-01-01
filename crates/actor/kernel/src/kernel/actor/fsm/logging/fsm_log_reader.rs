@@ -20,6 +20,7 @@ use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
 use crate::kernel::actor::fsm::logging::FsmLogEntry;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -28,7 +29,7 @@ use fraktor_actor_port::sync::LockFactory;
 mod tests;
 
 /// The entries of a rolling log, oldest first, shared by its handles.
-type SharedEntries<S, D> = Arc<LockCell<VecDeque<Arc<FsmLogEntry<S, D>>>>>;
+type SharedEntries<S, D> = Arc<LockCell<DropOneByOne<VecDeque<Arc<FsmLogEntry<S, D>>>>>>;
 
 /// A handle to the rolling event log of a logging
 /// [`Fsm`](crate::kernel::actor::fsm::Fsm).
@@ -55,7 +56,7 @@ impl<S, D> Clone for FsmLogReader<S, D> {
 impl<S, D> FsmLogReader<S, D> {
   /// Creates an empty log that keeps the latest `depth` entries.
   pub(crate) fn new(depth: usize) -> Self {
-    let entries = VecDeque::with_capacity(depth);
+    let entries = DropOneByOne(VecDeque::with_capacity(depth));
     Self { depth, entries: Arc::new(LockCell::new(SpinLockFactory.new_lock(), "FsmLogReader::entries", entries)) }
   }
 
@@ -94,8 +95,14 @@ impl<S: Clone, D: Clone> FsmLogReader<S, D> {
   /// event being handled is the last one.
   pub fn get_log(&self) -> Vec<FsmLogEntry<S, D>> {
     // Only the shared entries are taken under the lock; the state and
-    // data are copied after it is released.
-    let entries: Vec<Arc<FsmLogEntry<S, D>>> = self.entries.with(|entries| entries.iter().cloned().collect());
-    entries.iter().map(|entry| FsmLogEntry::clone(entry)).collect()
+    // data are copied after it is released. A copy may panic, and the
+    // others then go while that panic unwinds.
+    let entries: DropOneByOne<Vec<Arc<FsmLogEntry<S, D>>>> =
+      DropOneByOne(self.entries.with(|entries| entries.iter().cloned().collect()));
+    let mut copies = DropOneByOne(Vec::with_capacity(entries.len()));
+    for entry in entries.iter() {
+      copies.push(FsmLogEntry::clone(entry));
+    }
+    copies.into_inner()
   }
 }

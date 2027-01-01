@@ -25,19 +25,20 @@ use crate::kernel::{
     logging::{Debug, Error, Info, LogLevel, LogPublisher, Warning},
   },
   bytes::byte_string::ByteString,
+  drop_one_by_one::DropOneByOne,
   sync::Arc,
 };
 
 use super::{
   primitive_serializers::{BooleanSerializer, ByteStringSerializer, IntSerializer, LongSerializer, StringSerializer},
-  serializer_lookup::{Binding, DisabledJavaSerializer, SerializerLookup},
+  serializer_lookup::{Bindings, DisabledJavaSerializer, SerializerLookup},
   serializer_registry::SerializerRegistry,
   setup::{SerializationSetup, SerializationSetupError, SerializerDetails, SerializerFactoryContext},
   ByteArraySerializer, SerializableTypes, Serialization, SerializationExtension, SerializationSettings, Serializer,
   SerializerId,
 };
 
-type SerializersByAlias = BTreeMap<String, Arc<dyn Serializer>>;
+type SerializersByAlias = DropOneByOne<BTreeMap<String, Arc<dyn Serializer>>>;
 // The class name of a built-in serializer, its key in `serialization-identifiers`,
 // and how to create it with the configured identifier.
 type BuiltIn = (&'static str, &'static str, fn(SerializerId) -> Box<dyn Serializer>);
@@ -57,7 +58,7 @@ impl SerializationBuilder {
     let mut cx =
       SerializerFactoryContext { system, types: &mut types, settings: &config, reference_bindings: Vec::new() };
 
-    let details = setup.as_ref().map_or_else(Vec::new, |setup| setup.create(&mut cx));
+    let details = setup.as_ref().map_or_else(DropOneByOne::default, |setup| setup.create(&mut cx));
     Self::check_creation(&cx)?;
     let serializers = Self::serializers(&config, setup.as_ref(), &mut cx, &details, &log)?;
     let rows = config.bindings.iter().chain(&cx.reference_bindings);
@@ -82,7 +83,7 @@ impl SerializationBuilder {
     details: &[SerializerDetails],
     log: &LogPublisher,
   ) -> Result<SerializersByAlias, ExtensionError> {
-    let mut serializers = BTreeMap::new();
+    let mut serializers = SerializersByAlias::default();
     let mut java = None;
     for (alias, name) in &config.serializers {
       let serializer = if name == DisabledJavaSerializer::JAVA_NAME {
@@ -94,7 +95,10 @@ impl SerializationBuilder {
       Self::check_creation(cx)?;
       serializers.insert(alias.clone(), serializer);
     }
-    serializers.extend(details.iter().map(|detail| (detail.alias.clone(), Arc::clone(&detail.serializer))));
+    for detail in details {
+      // A serializer of the settings with the same alias goes here, and a panic of its drop stays inside.
+      drop(DropOneByOne(serializers.insert(detail.alias.clone(), Arc::clone(&detail.serializer))));
+    }
     Ok(serializers)
   }
 
@@ -203,9 +207,9 @@ impl SerializationBuilder {
     rows: impl Iterator<Item = &'a (String, String)>,
     types: &SerializableTypes,
     serializers: &SerializersByAlias,
-    details: Vec<SerializerDetails>,
-  ) -> Result<Vec<Binding>, ExtensionError> {
-    let mut bindings = Vec::new();
+    details: DropOneByOne<Vec<SerializerDetails>>,
+  ) -> Result<Bindings, ExtensionError> {
+    let mut bindings = Bindings::default();
     for (name, alias) in rows {
       if alias == "none" {
         continue;
@@ -230,8 +234,8 @@ impl SerializationBuilder {
 
   // Orders bindings so subtypes always precede their supertypes, matching
   // Pekko's `Serialization.sort` (`Serialization.scala:510-523`).
-  fn sort_bindings(bindings: Vec<Binding>, types: &SerializableTypes) -> Vec<Binding> {
-    let mut sorted: Vec<Binding> = Vec::with_capacity(bindings.len());
+  fn sort_bindings(bindings: Bindings, types: &SerializableTypes) -> Bindings {
+    let mut sorted: Bindings = DropOneByOne(Vec::with_capacity(bindings.len()));
     for entry in bindings {
       let position = sorted.iter().position(|(existing, _)| {
         types.is_assignable_from(existing, &entry.0)

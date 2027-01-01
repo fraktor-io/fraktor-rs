@@ -40,7 +40,9 @@ use crate::kernel::actor::test_support::fsm::{
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::{actor_ref::ActorRef, supervision::ActorError};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Message;
+use crate::kernel::UserValue;
 
 use crate::kernel::actor::fsm::logging::LogRecorder;
 #[cfg(feature = "test-support")]
@@ -109,6 +111,10 @@ mod tests;
 type StateFunction<S, D> =
   Box<dyn FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError> + Send>;
 
+/// A state function with the state it is for. They go together, so the state
+/// keeps the panic of its drop inside.
+type NamedStateFunction<S, D> = (UserValue<S>, StateFunction<S, D>);
+
 /// A transition handler: hears every reported move from one state to another,
 /// with the data before and after the move.
 type PlainTransitionHandler<S, D> = Box<dyn FnMut(&mut ActorContext<'_>, &S, &S, &D, &D) + Send>;
@@ -164,9 +170,9 @@ struct ListenerTerminated(ActorRef);
 /// control messages start and cancel the same timers.
 pub struct Fsm<S, D> {
   current: Option<(S, D)>,
-  state_functions: Vec<(S, StateFunction<S, D>)>,
-  state_timeouts: Vec<(S, Option<Duration>)>,
-  transition_handlers: Vec<TransitionHandler<S, D>>,
+  state_functions: DropOneByOne<Vec<NamedStateFunction<S, D>>>,
+  state_timeouts: DropOneByOne<Vec<(S, Option<Duration>)>>,
+  transition_handlers: DropOneByOne<Vec<TransitionHandler<S, D>>>,
   termination_handler: Option<TerminationHandler<S, D>>,
   unhandled_function: Option<StateFunction<S, D>>,
   listeners: Vec<ActorRef>,
@@ -195,9 +201,9 @@ where
   pub fn new(context: &ActorContext<'_>) -> Self {
     Self {
       current: None,
-      state_functions: Vec::new(),
-      state_timeouts: Vec::new(),
-      transition_handlers: Vec::new(),
+      state_functions: DropOneByOne::default(),
+      state_timeouts: DropOneByOne::default(),
+      transition_handlers: DropOneByOne::default(),
       termination_handler: None,
       unhandled_function: None,
       listeners: Vec::new(),
@@ -258,7 +264,7 @@ where
       sync::Arc::from(copy)
     });
     handle.install(self.current.as_ref().map(|(state, data)| (state, data)), cloner);
-    let state_names: Vec<S> = self.state_functions.iter().map(|(name, _)| name.clone()).collect();
+    let state_names: Vec<S> = self.state_functions.iter().map(|(name, _)| S::clone(name)).collect();
     handle.set_state_names(state_names);
     let noted = handle.clone();
     self.timers.get_mut().report_to(Box::new(move |name, active| noted.set_timer_active(name, active)));
@@ -288,7 +294,7 @@ where
       + Send
       + 'static,
   {
-    self.state_functions.push((state, Box::new(function)));
+    self.add_state_function(state, Box::new(function));
   }
 
   /// Adds a state function for `state`, with the state's own timeout.
@@ -322,7 +328,11 @@ where
       },
       | None => self.state_timeouts.push((state.clone(), timeout)),
     }
-    self.state_functions.push((state, Box::new(function)));
+    self.add_state_function(state, Box::new(function));
+  }
+
+  fn add_state_function(&mut self, state: S, function: StateFunction<S, D>) {
+    self.state_functions.push((UserValue::new(state), function));
   }
 
   /// Adds a handler that hears every reported transition together with
@@ -430,7 +440,7 @@ where
   }
 
   fn has_state(&self, state: &S) -> bool {
-    self.state_functions.iter().any(|(name, _)| name == state)
+    self.state_functions.iter().any(|(name, _)| **name == *state)
   }
 
   /// Formats a state for missing-state errors and unhandled-event warnings.
@@ -600,7 +610,7 @@ where
     }
     let view = FsmView::new(self.listeners.len(), state.clone(), &self.timers);
     let mut result = None;
-    for (_, function) in self.state_functions.iter_mut().filter(|(name, _)| name == &state) {
+    for (_, function) in self.state_functions.iter_mut().filter(|(name, _)| **name == state) {
       if let Some(next) = function(context, &view, event, data)? {
         result = Some(next);
         break;

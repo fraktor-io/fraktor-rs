@@ -82,8 +82,13 @@ impl SerializationSetup {
   }
 
   /// Runs the functions of the setup, and returns the serializers with their bindings.
-  pub(in super::super) fn create(&self, cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializerDetails> {
-    self.create.iter().flat_map(|create| create(cx)).collect()
+  pub(in super::super) fn create(&self, cx: &mut SerializerFactoryContext<'_>) -> DropOneByOne<Vec<SerializerDetails>> {
+    // A function may panic, and the serializers of the functions before it then go while that panic unwinds.
+    let mut details = DropOneByOne::<Vec<SerializerDetails>>::default();
+    for create in self.create.iter() {
+      details.extend(create(cx));
+    }
+    details
   }
 
   /// Returns the factory that is registered under `name`.

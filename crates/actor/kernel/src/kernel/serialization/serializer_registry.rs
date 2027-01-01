@@ -20,18 +20,18 @@ use alloc::{boxed::Box, collections::BTreeMap, string::String};
 
 use fraktor_actor_domain::serialization::SerializerIdVerdict;
 
-use crate::kernel::sync::Arc;
+use crate::kernel::{drop_one_by_one::DropOneByOne, sync::Arc};
 
 use super::{setup::SerializationSetupError, NullSerializer, Serializer, SerializerId};
 
 pub(super) struct SerializerRegistry {
-  by_id: BTreeMap<SerializerId, Arc<dyn Serializer>>,
+  by_id: DropOneByOne<BTreeMap<SerializerId, Arc<dyn Serializer>>>,
 }
 
 impl SerializerRegistry {
   pub(super) fn new() -> Self {
     let null = Arc::from(Box::new(NullSerializer) as Box<dyn Serializer>);
-    Self { by_id: BTreeMap::from([(SerializerId::NULL, null)]) }
+    Self { by_id: DropOneByOne(BTreeMap::from([(SerializerId::NULL, null)])) }
   }
 
   pub(super) fn get(&self, id: SerializerId) -> Option<&Arc<dyn Serializer>> {

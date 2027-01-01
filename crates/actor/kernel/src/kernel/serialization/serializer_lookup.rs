@@ -33,6 +33,7 @@ use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::{
   actor::logging::{LogLevel, LogMarker, LogPublisher},
+  drop_one_by_one::DropOneByOne,
   sync::{Arc, LockCell, SpinLockFactory},
 };
 
@@ -43,8 +44,10 @@ use super::{
 
 /// A type and the serializer that is bound to it.
 pub(super) type Binding = (SerializableType, Arc<dyn Serializer>);
+/// Bindings in the order of the search.
+pub(super) type Bindings = DropOneByOne<Vec<Binding>>;
 /// The answers by the identity and the name of the type.
-type Answers = BTreeMap<(Option<TypeId>, Arc<str>), Arc<dyn Serializer>>;
+type Answers = DropOneByOne<BTreeMap<(Option<TypeId>, Arc<str>), Arc<dyn Serializer>>>;
 
 const PEKKO_PREFIX: &str = "org.apache.pekko.";
 const JAVA_LANG_PREFIX: &str = "java.lang.";
@@ -59,7 +62,7 @@ const NOT_BY_PEKKO: &str = "Using serializer [{}] for message [{}]. Note that th
 
 /// Pekko's `bindings` and `serializerMap` (`Serialization.scala:304-370`, `:528-529`).
 pub(super) struct SerializerLookup {
-  bindings: Vec<Binding>,
+  bindings: Bindings,
   answers: LockCell<Answers>,
   warnings: SerializerWarnings,
   log: LogPublisher,
@@ -67,16 +70,17 @@ pub(super) struct SerializerLookup {
 
 impl SerializerLookup {
   /// Takes the bindings in their order, and warns of each that Pekko did not implement.
-  pub(super) fn new(bindings: Vec<Binding>, settings: &SerializationSettings, log: LogPublisher) -> Self {
+  pub(super) fn new(bindings: Bindings, settings: &SerializationSettings, log: LogPublisher) -> Self {
     // A type that is bound twice keeps the later one, as in Pekko, whose map takes them in this order.
-    let answers = bindings.iter().map(|(ty, serializer)| (Self::key(ty), Arc::clone(serializer))).collect();
+    let mut answers = Answers::default();
+    answers.extend(bindings.iter().map(|(ty, serializer)| (Self::key(ty), Arc::clone(serializer))));
     let warnings = SerializerWarnings::new(
       settings.warn_about_java_serializer_usage,
       settings.warn_on_no_serialization_verification,
     );
     let answers = LockCell::new(SpinLockFactory.new_lock(), "SerializerLookup::answers", answers);
     let lookup = Self { bindings, answers, warnings, log };
-    for (ty, serializer) in &lookup.bindings {
+    for (ty, serializer) in lookup.bindings() {
       lookup.warn_of_foreign(ty.name(), serializer.as_ref());
     }
     lookup
