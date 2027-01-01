@@ -1,6 +1,6 @@
 // Lookups of a generic key under a guard and in a `with` section: the key that is given decides, or the map.
 use core::hash::Hash;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use spin::Mutex;
 
@@ -8,6 +8,8 @@ pub struct Registry<K, V> {
   entries: Mutex<HashMap<K, V>>,
   sorted: LockCell<BTreeMap<K, V>>,
   nested: Mutex<Nested<K>>,
+  seen: Mutex<HashSet<K>>,
+  ordered: LockCell<BTreeSet<K>>,
 }
 
 pub struct Nested<K> {
@@ -36,6 +38,13 @@ impl<K: Hash + Eq + Ord, V> Registry<K, V> {
     let lists = &mut nested.lists;
     let list = lists.get_mut(&requests.first()?.wanted)?; // reported
     list.get(0).copied()
+  }
+
+  pub fn in_a_set(&self, requests: &[Request<K>]) -> Option<bool> {
+    let first = requests.first()?;
+    let seen = self.seen.lock();
+    let known = seen.contains(&first.wanted); // reported
+    Some(known || self.ordered.with(|ordered| ordered.contains(&first.wanted))) // reported
   }
 
   pub fn temporary(&self, key: &K) -> Option<V> {
