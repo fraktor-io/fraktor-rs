@@ -108,6 +108,11 @@ const RUNS: &[(&str, usize)] = &[
   ("aFailureReleasesTheContextsOfAGroupTest", 7),
   ("aDroppedRingReleasesEveryElementTest", 7),
   ("theLastReaderReleasesEveryElementTest", 7),
+  ("anAbandonedMaterializationReleasesEveryValueTest", 7),
+  ("anAbandonedGraphReleasesEveryValueTest", 7),
+  ("aStageThatNeverRanReleasesEveryInHandlerTest", 7),
+  ("aStageThatNeverRanReleasesEveryOutHandlerTest", 7),
+  ("aSourceThatNeverRanReleasesEveryElementTest", 7),
   ("onePanicKeepsNoQuietElementTest", 7),
   ("onePanicKeepsNoLastSignalTest", 7),
   ("quietElementsGoWithoutAPanicTest", 7),
@@ -160,6 +165,57 @@ const MUTANTS: &[Mutant<'_>] = &[
     )],
     violates: ("noTwoPanicsMeet", "releasePanics"),
     diverges: "aCancelReleasesAPartitionAndItsRunningAnswersTest step 3 ReleasePanics.met: expected 1, got 0",
+  },
+  // The same for what is abandoned before it has run.
+  Mutant {
+    name: "BugTheMatValueStackIsDroppedInBulk",
+    run: "anAbandonedMaterializationReleasesEveryValueTest",
+    edits: &[(
+      NOT_MET,
+      "      ended: s.seen.ended,\n      met: if (s.route == MatValueStack and panics and s.seen.panicked != Set()) s.seen.met + 1 else s.seen.met,\n",
+    )],
+    violates: ("noTwoPanicsMeet", "releasePanics"),
+    diverges: "anAbandonedMaterializationReleasesEveryValueTest step 3 ReleasePanics.met: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugTheMatSlotsAreDroppedInBulk",
+    run: "anAbandonedGraphReleasesEveryValueTest",
+    edits: &[(
+      NOT_MET,
+      "      ended: s.seen.ended,\n      met: if (s.route == MatSlots and panics and s.seen.panicked != Set()) s.seen.met + 1 else s.seen.met,\n",
+    )],
+    violates: ("noTwoPanicsMeet", "releasePanics"),
+    diverges: "anAbandonedGraphReleasesEveryValueTest step 3 ReleasePanics.met: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugTheInHandlersAreDroppedInBulk",
+    run: "aStageThatNeverRanReleasesEveryInHandlerTest",
+    edits: &[(
+      NOT_MET,
+      "      ended: s.seen.ended,\n      met: if (s.route == StageInHandlers and panics and s.seen.panicked != Set()) s.seen.met + 1 else s.seen.met,\n",
+    )],
+    violates: ("noTwoPanicsMeet", "releasePanics"),
+    diverges: "aStageThatNeverRanReleasesEveryInHandlerTest step 3 ReleasePanics.met: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugTheOutHandlersAreDroppedInBulk",
+    run: "aStageThatNeverRanReleasesEveryOutHandlerTest",
+    edits: &[(
+      NOT_MET,
+      "      ended: s.seen.ended,\n      met: if (s.route == StageOutHandlers and panics and s.seen.panicked != Set()) s.seen.met + 1 else s.seen.met,\n",
+    )],
+    violates: ("noTwoPanicsMeet", "releasePanics"),
+    diverges: "aStageThatNeverRanReleasesEveryOutHandlerTest step 3 ReleasePanics.met: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugTheIterableSourceIsDroppedInBulk",
+    run: "aSourceThatNeverRanReleasesEveryElementTest",
+    edits: &[(
+      NOT_MET,
+      "      ended: s.seen.ended,\n      met: if (s.route == IterableDropped and panics and s.seen.panicked != Set()) s.seen.met + 1 else s.seen.met,\n",
+    )],
+    violates: ("noTwoPanicsMeet", "releasePanics"),
+    diverges: "aSourceThatNeverRanReleasesEveryElementTest step 3 ReleasePanics.met: expected 1, got 0",
   },
   Mutant {
     name: "BugStopAfterFirstPanic",
@@ -259,7 +315,7 @@ impl ReplayDriver for Releasing {
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
       | "Begin" => *self = Self::new(self.fill, pick(step, "route"), &pick(step, "brittle")),
-      | "LetGo" => self.let_go(),
+      | "LetGo" | "Abandon" => self.let_go(),
       | "Release" | "ReleasePanics" | "Finish" => self.read_next(),
       // The model has ended, and so must the journal.
       | "Idle" => {
@@ -312,6 +368,15 @@ fn signals_first(_: Owner, values: [Marked; 3], journal: &Journal) -> End {
   })
 }
 
+/// A broken owner: it holds the values in a plain collection, as the abandoned owners did before #4091.
+fn drops_in_bulk(_: Owner, values: [Marked; 3], _: &Journal) -> End {
+  let values = Vec::from(values);
+  Box::new(move |_| {
+    drop(values);
+    true
+  })
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn stream_buffer_release_replays_the_runs() {
@@ -348,5 +413,20 @@ fn stream_buffer_release_rejects_an_owner_that_signals_first() {
     ("quietElementsGoWithoutAPanicTest", "step 2 Release.ended: expected false, got true"),
   ];
   let broken = || Releasing::new(signals_first, Owner::InputBoundary, &BTreeSet::new());
+  assert_rejects_cached_run_mutants(CACHE, &divergences, broken);
+}
+
+/// The replay of each abandoned owner notices a collection that drops its values in one go.
+#[test]
+fn stream_buffer_release_rejects_an_abandoned_owner_that_drops_in_bulk() {
+  let met = "step 3 ReleasePanics.met: expected 0, got 1";
+  let divergences = [
+    ("anAbandonedMaterializationReleasesEveryValueTest", met),
+    ("anAbandonedGraphReleasesEveryValueTest", met),
+    ("aStageThatNeverRanReleasesEveryInHandlerTest", met),
+    ("aStageThatNeverRanReleasesEveryOutHandlerTest", met),
+    ("aSourceThatNeverRanReleasesEveryElementTest", met),
+  ];
+  let broken = || Releasing::new(drops_in_bulk, Owner::InputBoundary, &BTreeSet::new());
   assert_rejects_cached_run_mutants(CACHE, &divergences, broken);
 }

@@ -5,8 +5,8 @@
 // How a stage or a boundary lets go of a buffer of elements when it is cancelled, fails or overflows.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:596-603, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:226-238, stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:173-173, stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:108-112, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:145-152, stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:191-195, stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:69-74, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1444, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:712-723, stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:174-177, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:891-946, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:248-259, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:437-440, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:527-535, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:887-920, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-587, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:517-525, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:951-958, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-973, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:974-984, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:137-144, stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:184-186, stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:100-106, stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:86-92, stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:93-99, stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-74, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1260-1266, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-364, stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:141-184, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:917-920, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:124-137, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:423-428, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:416-421, stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:327-327, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:101-105, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IterableSource.scala:43-46, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:810-810, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:53-53, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:87-94, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:361-366, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1374-1374, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1523-1523, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1522-1526, stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:113-113, stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:112-113, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1517-1528, stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContextOps.scala:390-394, stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:141-165
-// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala:150-180, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:112-122, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:222-248, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:180-191, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala:427-442, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala:312-327, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala:484-504, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala:196-200
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:596-603, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:226-238, stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:173-173, stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:108-112, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:145-152, stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:191-195, stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:69-74, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1444, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:712-723, stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:174-177, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:891-946, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:248-259, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:437-440, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:527-535, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:887-920, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-587, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:517-525, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:951-958, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-973, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:974-984, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:137-144, stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:184-186, stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:100-106, stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:86-92, stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:93-99, stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-74, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1260-1266, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-364, stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:141-184, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:917-920, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:124-137, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:423-428, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:416-421, stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:327-327, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:101-105, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IterableSource.scala:43-46, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:810-810, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:53-53, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:87-94, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:361-366, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1374-1374, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1523-1523, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1522-1526, stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:113-113, stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:112-113, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1517-1528, stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContextOps.scala:390-394, stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:141-165, stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:517-538, stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:741-743, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:580-580, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IterableSource.scala:33-33, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1731-1732
+// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala:150-180, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:112-122, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:222-248, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:180-191, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala:427-442, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala:312-327, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala:484-504, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala:196-200, stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala:238-249
 // Differences: none.
 //
 // Three values wait in one buffer until its owner lets go of all of them. Which owner that is depends on the route.
@@ -17,6 +17,9 @@
 // promise that it completes, or the demand after an overflow. The spec therefore takes the elements one by one, with a
 // transition of its own for a release that panics. A second panic while the first one unwinds would end the process,
 // so no two of them may meet. The order of the elements is not a part of the contract.
+//
+// What is given up before it has run goes in the same way: the materialized values and the handlers of a
+// materialization that fails, which tells its caller of the failure, and the blueprint of a source.
 module stream_buffer_release_contract {
   // fraktor-added: everything that the buffer holds.
   pure val VALUES: Set[Value] = Set(First, Second, Third)
@@ -34,8 +37,12 @@ module stream_buffer_release_contract {
     SinkQueue, BackpressureSink, RecoverSource, GroupedWeighted, GroupedAdjacent, FlatMapPrefix, PrefixAndTail,
     MapAsync, MapAsyncUnordered, MapAsyncUnorderedRunning,
     MapAsyncPartitioned, MapAsyncPartitionedRunning, Ask, GroupedElements, GroupedContexts, RingDropped,
-    RingReader,
+    RingReader, MatValueStack, MatSlots, StageInHandlers, StageOutHandlers, IterableDropped,
   )
+
+  // The routes on which the owner has not run yet, and is abandoned: no cancellation, failure or overflow reaches it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:517-538
+  pure val ABANDONED: Set[Route] = Set(MatValueStack, MatSlots, StageInHandlers, StageOutHandlers, IterableDropped)
 
   // The routes on which nobody is told that the owner has let go: a queue whose later offers are refused, `takeLast`
   // whose promise stays open when it is stopped, `groupBy` that is stopped, a source without an upstream, and an
@@ -43,7 +50,7 @@ module stream_buffer_release_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:141-184
   pure val SILENT: Set[Route] = Set(
     OutputDropped, InputDropped, BoundedQueueCancelled, BoundedQueueStopped, TakeLastStopped, RecoverSource,
-    GroupByStopped, RingDropped, RingReader,
+    GroupByStopped, RingDropped, RingReader, IterableDropped,
   )
 
   // fraktor-added: the elements of the buffer.
@@ -62,6 +69,9 @@ module stream_buffer_release_contract {
   // `GroupByBooked` for the keys of their timeouts, `GroupByRetired` for the keys of ended substreams,
   // `GroupByHandlers` and `GroupByStopped` for what the handlers of open substreams hold, and
   // `GroupedElements` and `GroupedContexts` for `grouped` of a flow with context.
+  // The last five have not run: the materialized values of the stages in front of one that cannot be created, on the
+  // stack of the traversal (`MatValueStack`) and in the slots of a graph builder (`MatSlots`), the handlers that a stage
+  // has set for its inlets or its outlets when its creation fails, and a source of elements that is there already.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:596-603
   type Route =
     | OutputElements
@@ -127,6 +137,11 @@ module stream_buffer_release_contract {
     | GroupedContexts
     | RingDropped
     | RingReader
+    | MatValueStack
+    | MatSlots
+    | StageInHandlers
+    | StageOutHandlers
+    | IterableDropped
 
   // fraktor-added: the owner is open, lets go of its elements, or is done with it.
   type Phase = Open | Releasing | Over
@@ -143,6 +158,7 @@ module stream_buffer_release_contract {
   type Action =
     | Begin({ route: Route, brittle: Set[Value] })
     | LetGo
+    | Abandon
     | Release({ value: Value })
     | ReleasePanics({ value: Value })
     | Finish
@@ -213,7 +229,21 @@ module stream_buffer_release_contract {
 
   // The owner is cancelled, fails or overflows.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:231-238
-  action letGo: bool = all { state.phase == Open, state' = lettingGo(state), lastAction' = LetGo }
+  action letGo: bool = all {
+    state.phase == Open,
+    not(ABANDONED.contains(state.route)),
+    state' = lettingGo(state),
+    lastAction' = LetGo,
+  }
+
+  // The materialization fails at a later stage or in the creation of the stage itself, or nobody runs the blueprint.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:517-538
+  action abandon: bool = all {
+    state.phase == Open,
+    ABANDONED.contains(state.route),
+    state' = lettingGo(state),
+    lastAction' = Abandon,
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:108-112
   action release(value: Value): bool = all {
@@ -250,7 +280,7 @@ module stream_buffer_release_contract {
   // fraktor-added: the owner lets go of its buffer, of one element, or gives its last signal.
   action step: bool = {
     nondet value = VALUES.oneOf()
-    any { letGo, release(value), releasePanics(value), finish, idle }
+    any { letGo, abandon, release(value), releasePanics(value), finish, idle }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:108-112
@@ -845,6 +875,51 @@ module stream_buffer_release_contract {
     .then(releasePanics(Third)).expect(invariant)
     .then(finish).expect(invariant)
     .then(idle).expect(invariant and state.seen.released == VALUES)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:517-538
+  run anAbandonedMaterializationReleasesEveryValueTest = initWith(MatValueStack, VALUES)
+    .then(abandon).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(releasePanics(Second)).expect(invariant)
+    .then(releasePanics(Third)).expect(invariant)
+    .then(finish).expect(invariant)
+    .then(idle).expect(invariant and state.seen.released == VALUES and state.seen.ended)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1731-1732
+  run anAbandonedGraphReleasesEveryValueTest = initWith(MatSlots, VALUES)
+    .then(abandon).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(releasePanics(Second)).expect(invariant)
+    .then(releasePanics(Third)).expect(invariant)
+    .then(finish).expect(invariant)
+    .then(idle).expect(invariant and state.seen.released == VALUES and state.seen.ended)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:580-580
+  run aStageThatNeverRanReleasesEveryInHandlerTest = initWith(StageInHandlers, VALUES)
+    .then(abandon).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(releasePanics(Second)).expect(invariant)
+    .then(releasePanics(Third)).expect(invariant)
+    .then(finish).expect(invariant)
+    .then(idle).expect(invariant and state.seen.released == VALUES and state.seen.ended)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:580-580
+  run aStageThatNeverRanReleasesEveryOutHandlerTest = initWith(StageOutHandlers, VALUES)
+    .then(abandon).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(releasePanics(Second)).expect(invariant)
+    .then(releasePanics(Third)).expect(invariant)
+    .then(finish).expect(invariant)
+    .then(idle).expect(invariant and state.seen.released == VALUES and state.seen.ended)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IterableSource.scala:33-33
+  run aSourceThatNeverRanReleasesEveryElementTest = initWith(IterableDropped, VALUES)
+    .then(abandon).expect(invariant)
+    .then(releasePanics(First)).expect(invariant)
+    .then(releasePanics(Second)).expect(invariant)
+    .then(releasePanics(Third)).expect(invariant)
+    .then(finish).expect(invariant)
+    .then(idle).expect(invariant and state.seen.released == VALUES and not(state.seen.ended))
 
   // fraktor-added: one panic between two quiet elements keeps none of them.
   run onePanicKeepsNoQuietElementTest = initWith(BoundedBuffer, Set(Second))

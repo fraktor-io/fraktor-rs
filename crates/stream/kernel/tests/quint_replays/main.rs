@@ -18,6 +18,7 @@
 
 extern crate fraktor_actor;
 
+mod abandoned_owner;
 mod accumulator_probe;
 mod actor_graph_interpreter_driver_lifecycle_mbt_test;
 mod actor_graph_interpreter_driver_mbt_test;

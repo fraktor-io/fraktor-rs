@@ -150,6 +150,11 @@ releases! {
   source_queue_drops_tail_releases_its_elements_one_by_one: SourceQueueDropsTail,
   ring_dropped_releases_its_elements_one_by_one: RingDropped,
   ring_reader_releases_its_elements_one_by_one: RingReader,
+  mat_value_stack_releases_its_values_one_by_one: MatValueStack,
+  mat_slots_releases_its_values_one_by_one: MatSlots,
+  stage_in_handlers_releases_its_values_one_by_one: StageInHandlers,
+  stage_out_handlers_releases_its_values_one_by_one: StageOutHandlers,
+  iterable_dropped_releases_its_elements_one_by_one: IterableDropped,
 }
 
 #[cfg(feature = "blocking-api")]
