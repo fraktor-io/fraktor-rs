@@ -282,7 +282,11 @@ fn every_trigger_rule_of_the_workspace_shards_is_required() {
     ),
     ("docs-only=true", " && needs.pr-ci-jobs.outputs.docs-only != 'true'", ""),
     ("schedule", " && needs.schedule-gate.outputs.defer != 'true'", ""),
-    ("nightly schedule", "github.event.schedule == '17 3 * * *' || ", ""),
+    (
+      "nightly schedule",
+      "(needs.schedule-gate.result == 'success'",
+      "github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success'",
+    ),
     ("Draft PR", " && github.event.pull_request.", " && !github.event.pull_request."),
   ] {
     assert_eq!(condition.matches(from).count(), 1, "{rule}");
@@ -1040,7 +1044,7 @@ const CHECK_TESTS_SETUP: &str = "      - uses: Swatinem/rust-cache@d1527c8f67ef9
         with:
           shared-key: check-tests-xtask
           cache-targets: false
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
           workspaces: tools/xtask
       - uses: ./.github/actions/cargo-build-jobs
 ";
@@ -2551,6 +2555,9 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "format('CI hourly {0}', github.sha)", "format('CI Hourly {0}', github.sha)", "ci.yml: run-name differs from CI_RUN_NAME, which xtask heavy-due reads (#1349)"),
     (ci, "        type: boolean\n        default: false\n", "        type: boolean\n        default: true\n", "ci.yml: the hourly dispatch input is missing or not a boolean that defaults to false (#1349)"),
     (".github/workflows/lean-verify.yml", "  workflow_dispatch:\n", "", "lean-verify.yml: heavy-dispatch.yml cannot dispatch it without inputs (#1349)"),
+    (ci, "  check-lints:\n", "  check-lints:\n    name: lints\n", "ci.yml: the heavy job `check-lints` is missing or renamed, which heavy-dispatch.yml and xtask heavy-due match (#2173)"),
+    (".github/workflows/lean-verify.yml", "    name: Lean proofs\n", "    name: Lean\n", "lean-verify.yml: the heavy job `Lean proofs` is missing or renamed, which heavy-dispatch.yml and xtask heavy-due match (#2173)"),
+    (quint, "    name: Quint Verify (hourly ${{ matrix.shard }}/24)\n", "    name: Quint Verify (${{ matrix.shard }}/24)\n", "quint-verify.yml: the heavy job `Quint Verify (hourly ` is missing or renamed, which heavy-dispatch.yml and xtask heavy-due match (#2173)"),
     (".github/workflows/main-smoke.yml", "name: Main Smoke\n", "name: Main smoke\n", "main-smoke.yml: heavy-dispatch.yml starts on a workflow named Main Smoke (#1349)"),
     (quint, "        required: false\n        default: \"\"\n", "        required: false\n        default: \"all\"\n", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),
     (quint, "      || github.event_name == 'workflow_dispatch' && inputs.spec == '')\n", "      )\n", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),

@@ -1652,17 +1652,10 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             for event_name in ("pull_request", "merge_group", "workflow_dispatch"):
                 ctx = {"github": {"event_name": event_name, "event": {}}, "inputs": {}}
                 self.assertFalse(evaluate(job["if"], ctx), (wf_name, event_name))
-        # Daily platform schedule (17 3 * * *) must never be deferred by ci.yml schedule-gate.
-        ci_gate = self.ci["jobs"]["schedule-gate"]
-        self.assertFalse(
-            evaluate(ci_gate["if"], {"github": {"event_name": "schedule", "event": {"schedule": "17 3 * * *"}}})
-        )
-        self.assertTrue(
-            evaluate(
-                ci_gate["if"],
-                {"github": {"event_name": "schedule", "event": {"schedule": "17 0,6,9,12,15,18,21 * * *"}}},
-            )
-        )
+        # Both crons of ci.yml ask the gate: the daily run takes the runners of pull requests too.
+        for cron in ("17 3 * * *", "17 0,6,9,12,15,18,21 * * *"):
+            ctx = {"github": {"event_name": "schedule", "event": {"schedule": cron}}}
+            self.assertTrue(evaluate(self.ci["jobs"]["schedule-gate"]["if"], ctx), cron)
 
         def eval_if(expr: str, ctx: dict) -> bool:
             cond = str(expr)
@@ -1670,18 +1663,24 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 cond = cond.replace(call, value)
             return bool(evaluate(cond, ctx))
 
-        # Daily platform jobs run on 17 3 * * * even when schedule-gate is skipped.
-        daily_ctx = {
-            "github": {"event_name": "schedule", "event": {"schedule": "17 3 * * *"}},
-            "inputs": {"jobs": "all", "hourly": False},
-            "needs": {
-                "pr-ci-jobs": {"outputs": {"docs-only": "", "execution-host-link-check": ""}},
-                "schedule-gate": {"result": "skipped", "outputs": {"defer": ""}},
-                "matrix-plan": {"result": "success"},
-            },
-        }
-        for job_id in ("windows", "id-allocator", "execution-host-link-check", "check-tests-workspace", "check-loom"):
-            self.assertTrue(eval_if(self.ci["jobs"][job_id]["if"], daily_ctx), job_id)
+        # The platform jobs of the daily run start whatever the gate says, and its other jobs only
+        # when the gate found no waiting pull request.
+        platform = ("windows", "id-allocator", "execution-host-link-check")
+        for result, defer in (("success", "false"), ("success", "true"), ("failure", ""), ("skipped", "")):
+            daily_ctx = {
+                "github": {"event_name": "schedule", "event": {"schedule": "17 3 * * *"}},
+                "inputs": {"jobs": "all", "hourly": False},
+                "needs": {
+                    "pr-ci-jobs": {"outputs": {"docs-only": "", "execution-host-link-check": ""}},
+                    "schedule-gate": {"result": result, "outputs": {"defer": defer}},
+                    "matrix-plan": {"result": "success"},
+                },
+            }
+            for job_id in platform:
+                self.assertTrue(eval_if(self.ci["jobs"][job_id]["if"], daily_ctx), (job_id, result, defer))
+            for job_id in ("check-tests-workspace", "check-loom", "check-lints", "fast-gates", "quint-parts"):
+                ran = eval_if(self.ci["jobs"][job_id]["if"], daily_ctx)
+                self.assertEqual(ran, (result, defer) == ("success", "false"), (job_id, result, defer))
         # 3-hour scheduled runs fail closed when schedule-gate fails (result == 'failure', defer == '').
         failed_ci_ctx = {
             "github": {"event_name": "schedule", "event": {"schedule": "17 0,6,9,12,15,18,21 * * *"}},
@@ -1739,6 +1738,38 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         self.assertEqual(lean_changes["permissions"], {"actions": "read", "contents": "read"})
         defer_step = next(s for s in lean_changes["steps"] if s.get("id") == "defer")
         self.assertEqual(defer_step["if"], "github.event_name == 'schedule'")
+
+    def test_schedule_gate_counts_pull_requests_and_merge_groups_together(self):
+        # Two pull request runs and one merge group run filled the runners on 2027-01-01, and main started beside them.
+        main_ci = ".github/workflows/main-pr-ci.yml"
+        for name in ("ci.yml", "quint-verify.yml"):
+            (step,) = [step for step in load(name)["jobs"]["schedule-gate"]["steps"] if step.get("id") == "defer"]
+            for queued_pr, queued_mq, running_pr, running_mq, defer in (
+                (0, 0, 0, 0, False),
+                (1, 0, 0, 0, True),
+                (0, 1, 0, 0, True),
+                (0, 0, 2, 0, False),
+                (0, 0, 1, 1, False),
+                (0, 0, 2, 1, True),
+                (0, 0, 0, 3, True),
+                (0, 0, 3, 0, True),
+            ):
+                counts = {
+                    "event=pull_request&status=queued": queued_pr,
+                    "event=merge_group&status=queued": queued_mq,
+                    "event=pull_request&status=in_progress": running_pr,
+                    "event=merge_group&status=in_progress": running_mq,
+                }
+                with self.subTest(workflow=name, counts=counts), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    for query, count in counts.items():
+                        # A run of another workflow never counts.
+                        runs = [{"path": main_ci}] * count + [{"path": ".github/workflows/cla.yml"}]
+                        (root / query).write_text(json.dumps({"workflow_runs": runs}))
+                    gh = 'gh() { local q="${2#*\\?}"; jq -r "$4" "$MOCK/${q%&per_page=100}"; }\n'
+                    env = {**os.environ, "MOCK": tmp, "GH_REPO": "o/r", "GITHUB_OUTPUT": f"{tmp}/out"}
+                    subprocess.run(["bash", "-c", gh + step["run"]], env=env, check=True, capture_output=True)
+                    self.assertEqual((root / "out").read_text(), f"defer={str(defer).lower()}\n")
 
     def test_the_fast_gates_result_is_the_last_step_wired_to_the_gate(self):
         for name, step in (("fast-gates", "gates"), ("fast-gates-aislop", "aislop")):

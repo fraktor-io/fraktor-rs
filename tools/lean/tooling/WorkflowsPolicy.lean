@@ -302,62 +302,6 @@ theorem merge_group_linux_jobs_never_wait_for_github (d : routing.Draft) (o : ro
       (hostedKind j = false → onPool x = true) := by
   cases j <;> exact ⟨_, rfl, by simp [onPool, hostedKind]⟩
 
-/-- The first hourly heavy run is always due (#1349). -/
-theorem heavy_first_run_due : heavy.heavy_run_due none = ok true := by rfl
-
-/-- After the interval, a moved head runs unless the last run is still going. -/
-theorem heavy_changed_head_runs (o : heavy.last_outcome.LastOutcome)
-    (h : o ≠ heavy.last_outcome.LastOutcome.Running) :
-    heavy.heavy_run_due (some ⟨false, o, true⟩) = ok true := by
-  cases o <;> first | rfl | exact absurd rfl h
-
-/-- An unchanged head after a success never runs again. -/
-theorem heavy_unchanged_success_never_runs (e : Bool) :
-    heavy.heavy_run_due (some ⟨true, heavy.last_outcome.LastOutcome.Succeeded, e⟩) = ok false := by
-  cases e <;> rfl
-
-/-- A failed last run reruns once the interval has passed, on the same or a moved head. -/
-theorem heavy_failure_reruns (same : Bool) :
-    heavy.heavy_run_due (some ⟨same, heavy.last_outcome.LastOutcome.Failed, true⟩) = ok true := by
-  cases same <;> rfl
-
-/-- Nothing runs before the interval has passed, or while the last run is still going. -/
-theorem heavy_waits (same : Bool) (o : heavy.last_outcome.LastOutcome) :
-    heavy.heavy_run_due (some ⟨same, o, false⟩) = ok false ∧
-      heavy.heavy_run_due (some ⟨same, heavy.last_outcome.LastOutcome.Running, true⟩) = ok false := by
-  cases same <;> cases o <;> exact ⟨rfl, rfl⟩
-
-/-- `heavy_run_due` is total, so every hourly workflow always receives a boolean verdict (#1558). -/
-theorem heavy_run_due_total (last : Option heavy.last_heavy_run.LastHeavyRun) :
-    ∃ b, heavy.heavy_run_due last = ok b := by
-  cases last with
-  | none => exact ⟨true, rfl⟩
-  | some r =>
-    obtain ⟨s, o, e⟩ := r
-    cases s <;> cases o <;> cases e <;> exact ⟨_, rfl⟩
-
-/-- `HourlyRuns.due` decides each hourly workflow from its own run history alone (#1558). -/
-theorem heavy_runs_due_per_workflow (c l q : Option heavy.last_heavy_run.LastHeavyRun)
-    (bc bl bq : Bool)
-    (hc : heavy.heavy_run_due c = ok bc)
-    (hl : heavy.heavy_run_due l = ok bl)
-    (hq : heavy.heavy_run_due q = ok bq) :
-    heavy.hourly_runs.HourlyRuns.due ⟨c, l, q⟩ = ok ⟨bc, bl, bq⟩ := by
-  unfold heavy.hourly_runs.HourlyRuns.due
-  simp [hc, hl, hq]
-
-/-- Failing or absent `ci.yml` runs never cause Lean Verify or Quint Verify to dispatch while their
-own interval has not elapsed (#1558). -/
-theorem heavy_runs_due_independent_of_ci (c : Option heavy.last_heavy_run.LastHeavyRun)
-    (sl sq : Bool) (ol oq : heavy.last_outcome.LastOutcome) :
-    ∃ bc, heavy.hourly_runs.HourlyRuns.due ⟨c, some ⟨sl, ol, false⟩, some ⟨sq, oq, false⟩⟩ =
-      ok ⟨bc, false, false⟩ := by
-  obtain ⟨bc, hbc⟩ := heavy_run_due_total c
-  refine ⟨bc, ?_⟩
-  have hl : heavy.heavy_run_due (some ⟨sl, ol, false⟩) = ok false := (heavy_waits sl ol).1
-  have hq : heavy.heavy_run_due (some ⟨sq, oq, false⟩) = ok false := (heavy_waits sq oq).1
-  exact heavy_runs_due_per_workflow c _ _ bc false false hbc hl hq
-
 /-! CI Success pin (#1269, G5). main's required status checks are accepted only when CI Success is
 the only one and is pinned to the App that publishes it. -/
 
@@ -1583,6 +1527,279 @@ theorem heavy_interval_too_soon_rejected (minutes : Std.U64) (h : minutes.val < 
   intro b hb
   rw [hb]
   exact decide_eq_false (by scalar_tac)
+
+private theorem heavy_overdue_spec (minutes : Std.U64) :
+    heavy.overdue minutes = ok (decide (minutes.val ≥ 12 * 60)) := by
+  apply spec_const_eq_ok
+  have hlimit : heavy.HEAVY_OVERDUE_MINUTES ⦃ limit => limit.val = 12 * 60 ⦄ := by
+    unfold heavy.HEAVY_OVERDUE_MINUTES
+    step as ⟨limit, h⟩
+    scalar_tac
+  unfold heavy.overdue
+  step with hlimit as ⟨limit, h⟩
+  by_cases hm : minutes.val ≥ 12 * 60
+  · have h1 : minutes ≥ limit := by scalar_tac
+    simp [hm, h1]
+  · have h1 : ¬ (minutes ≥ limit) := by scalar_tac
+    simp [hm, h1]
+
+/-! One round of heavy-dispatch.yml (#1349, #1558). The theorems say what the promises of
+tools/xtask/specs/heavy_dispatch.qnt say, for every age of a run and every load of pull requests. -/
+
+/-- `needsCheck` of the model: main moved, the last run failed, or there was none. -/
+def heavyNeedsCheck : Option heavy.last_heavy_run.LastHeavyRun → Bool
+  | none => true
+  | some ⟨_, .Running, _⟩ => false
+  | some ⟨same, .Succeeded, _⟩ => !same
+  | some ⟨_, .Failed, _⟩ => true
+
+/-- `waited` of the model: the last run started at least `limit` minutes ago, or there was none. -/
+def heavyWaited (last : Option heavy.last_heavy_run.LastHeavyRun) (limit : Nat) : Bool :=
+  match last with
+  | none => true
+  | some run => decide (run.minutes.val ≥ limit)
+
+def heavyRunning : Option heavy.last_heavy_run.LastHeavyRun → Bool
+  | some ⟨_, .Running, _⟩ => true
+  | _ => false
+
+/-- Minutes since the last run started. A workflow that never ran has waited longest. -/
+def heavyAge : Option heavy.last_heavy_run.LastHeavyRun → Std.U64
+  | none => core.num.U64.MAX
+  | some run => run.minutes
+
+/-- A workflow is due exactly when it needs a check and the interval has passed. -/
+theorem heavy_run_due_iff (last : Option heavy.last_heavy_run.LastHeavyRun) :
+    heavy.heavy_run_due last = ok (heavyNeedsCheck last && heavyWaited last (180 - 5)) := by
+  cases last with
+  | none => rfl
+  | some run =>
+    obtain ⟨same, outcome, minutes⟩ := run
+    by_cases h : minutes.val ≥ 180 - 5
+    · have he := (heavy_interval_floor minutes).2 h
+      cases outcome <;> cases same <;> simp [heavy.heavy_run_due, he, heavyNeedsCheck, heavyWaited, h]
+    · have he := heavy_interval_too_soon_rejected minutes (by scalar_tac)
+      cases outcome <;> cases same <;> simp [heavy.heavy_run_due, he, heavyNeedsCheck, heavyWaited, h]
+
+/-- The first hourly heavy run is always due (#1349). -/
+theorem heavy_first_run_due : heavy.heavy_run_due none = ok true := by rfl
+
+/-- After the interval, a moved head runs unless the last run is still going. -/
+theorem heavy_changed_head_runs (o : heavy.last_outcome.LastOutcome) (minutes : Std.U64)
+    (h : o ≠ heavy.last_outcome.LastOutcome.Running) (hm : minutes.val ≥ 180 - 5) :
+    heavy.heavy_run_due (some ⟨false, o, minutes⟩) = ok true := by
+  rw [heavy_run_due_iff]
+  cases o <;> simp_all [heavyNeedsCheck, heavyWaited]
+
+/-- An unchanged head after a success never runs again, however long ago it ran. -/
+theorem heavy_unchanged_success_never_runs (minutes : Std.U64) :
+    heavy.heavy_run_due (some ⟨true, heavy.last_outcome.LastOutcome.Succeeded, minutes⟩) = ok false := by
+  rw [heavy_run_due_iff]; rfl
+
+/-- A failed last run reruns once the interval has passed, on the same or a moved head. -/
+theorem heavy_failure_reruns (same : Bool) (minutes : Std.U64) (hm : minutes.val ≥ 180 - 5) :
+    heavy.heavy_run_due (some ⟨same, heavy.last_outcome.LastOutcome.Failed, minutes⟩) = ok true := by
+  rw [heavy_run_due_iff]
+  simp [heavyNeedsCheck, heavyWaited, hm]
+
+/-- Nothing runs before the interval has passed, or while the last run is still going. -/
+theorem heavy_waits (same : Bool) (o : heavy.last_outcome.LastOutcome) (minutes : Std.U64)
+    (h : minutes.val < 180 - 5 ∨ o = heavy.last_outcome.LastOutcome.Running) :
+    heavy.heavy_run_due (some ⟨same, o, minutes⟩) = ok false := by
+  rw [heavy_run_due_iff]
+  rcases h with h | rfl
+  · have : ¬ (minutes.val ≥ 180 - 5) := by scalar_tac
+    simp [heavyWaited, this]
+  · rfl
+
+/-- `heavy_run_due` is total, so every hourly workflow always receives a boolean verdict (#1558). -/
+theorem heavy_run_due_total (last : Option heavy.last_heavy_run.LastHeavyRun) :
+    ∃ b, heavy.heavy_run_due last = ok b := ⟨_, heavy_run_due_iff last⟩
+
+/-- A workflow is overdue exactly from 12 hours on. A longer limit breaks this proof. -/
+theorem heavy_overdue_floor (minutes : Std.U64) :
+    heavy.overdue minutes = ok true ↔ minutes.val ≥ 12 * 60 := by
+  rw [heavy_overdue_spec]
+  simp
+
+/-- `mayStart` of the model: pull requests go first until the workflow is overdue. -/
+def heavyMayStart (last : Option heavy.last_heavy_run.LastHeavyRun) (busy : Bool) : Bool :=
+  heavyNeedsCheck last && heavyWaited last (if busy then 12 * 60 else 180 - 5)
+
+private def heavyWait (last : Option heavy.last_heavy_run.LastHeavyRun) (busy : Bool) : Option Std.U64 :=
+  if heavyMayStart last busy then some (heavyAge last) else none
+
+private def heavyFirst : Option Std.U64 → Option Std.U64 → Bool
+  | none, _ => false
+  | some _, none => true
+  | some a, some b => decide (a ≥ b)
+
+private theorem heavy_waited_eq (last : Option heavy.last_heavy_run.LastHeavyRun) (busy : Bool) :
+    heavy.hourly_runs.waited last busy = ok (heavyWait last busy) := by
+  cases last with
+  | none => cases busy <;> rfl
+  | some run =>
+    unfold heavy.hourly_runs.waited
+    simp only [heavy_run_due_iff, heavy_overdue_spec]
+    by_cases h1 : run.minutes.val ≥ 180 - 5 <;> by_cases h2 : run.minutes.val ≥ 12 * 60 <;>
+      cases hn : heavyNeedsCheck (some run) <;> cases busy <;>
+      first
+        | (exfalso; scalar_tac)
+        | simp [heavyWait, heavyMayStart, heavyAge, heavyWaited, hn, h1, h2]
+
+private theorem heavy_running_eq (last : Option heavy.last_heavy_run.LastHeavyRun) :
+    heavy.hourly_runs.running last = ok (heavyRunning last) := by
+  rcases last with _ | ⟨same, outcome, minutes⟩
+  · rfl
+  · cases outcome <;> rfl
+
+private theorem heavy_goes_first_eq (a b : Option Std.U64) :
+    heavy.hourly_runs.goes_first a b = ok (heavyFirst a b) := by
+  cases a <;> cases b <;> rfl
+
+private theorem heavy_due_eq (c l q : Option heavy.last_heavy_run.LastHeavyRun) (busy : Bool) :
+    heavy.hourly_runs.HourlyRuns.due ⟨c, l, q⟩ busy = ok (
+      let ci := heavyFirst (heavyWait c busy) (heavyWait l busy) &&
+        heavyFirst (heavyWait c busy) (heavyWait q busy)
+      let lean := !ci && heavyFirst (heavyWait l busy) (heavyWait q busy)
+      let quint := !ci && !lean && heavyFirst (heavyWait q busy) none
+      if heavyRunning c || heavyRunning l || heavyRunning q then ⟨false, false, false⟩
+      else ⟨ci, lean, quint⟩) := by
+  unfold heavy.hourly_runs.HourlyRuns.due
+  simp only [heavy_running_eq, heavy_waited_eq, heavy_goes_first_eq]
+  cases heavyRunning c <;> cases heavyRunning l <;> cases heavyRunning q <;> simp
+  cases heavyFirst (heavyWait c busy) (heavyWait l busy) <;>
+    cases heavyFirst (heavyWait c busy) (heavyWait q busy) <;>
+    cases heavyFirst (heavyWait l busy) (heavyWait q busy) <;> simp
+
+/-- Every round ends with a verdict. -/
+theorem heavy_round_total (runs : heavy.hourly_runs.HourlyRuns) (busy : Bool) :
+    ∃ v, heavy.hourly_runs.HourlyRuns.due runs busy = ok v := ⟨_, heavy_due_eq _ _ _ busy⟩
+
+/-- One round starts at most one of the three workflows (`atMostOneStarts`). -/
+theorem heavy_round_starts_at_most_one (runs : heavy.hourly_runs.HourlyRuns) (busy : Bool)
+    (v : heavy.hourly_verdicts.HourlyVerdicts)
+    (h : heavy.hourly_runs.HourlyRuns.due runs busy = ok v) :
+    [v.ci, v.lean, v.quint].count true ≤ 1 := by
+  obtain ⟨c, l, q⟩ := runs
+  rw [heavy_due_eq] at h
+  simp only [ok.injEq] at h
+  subst h
+  split
+  · decide
+  · generalize (heavyFirst (heavyWait c busy) (heavyWait l busy) &&
+      heavyFirst (heavyWait c busy) (heavyWait q busy)) = ci
+    generalize heavyFirst (heavyWait l busy) (heavyWait q busy) = lean
+    generalize heavyFirst (heavyWait q busy) none = quint
+    revert ci lean quint
+    decide
+
+/-- No round starts a workflow while one of the three is running (`noneBesideARunningOne`). -/
+theorem heavy_round_waits_for_a_running_one (c l q : Option heavy.last_heavy_run.LastHeavyRun)
+    (busy : Bool) (h : heavyRunning c = true ∨ heavyRunning l = true ∨ heavyRunning q = true) :
+    heavy.hourly_runs.HourlyRuns.due ⟨c, l, q⟩ busy = ok ⟨false, false, false⟩ := by
+  rw [heavy_due_eq]
+  rcases h with h | h | h <;> simp [h]
+
+private theorem heavy_first_may (a b : Option heavy.last_heavy_run.LastHeavyRun) (busy : Bool)
+    (h : heavyFirst (heavyWait a busy) (heavyWait b busy) = true) :
+    heavyMayStart a busy = true ∧ (heavyMayStart b busy = true → (heavyAge a).val ≥ (heavyAge b).val) := by
+  unfold heavyWait at h
+  cases ha : heavyMayStart a busy <;> cases hb : heavyMayStart b busy <;>
+    simp_all [heavyFirst]
+
+private theorem heavy_first_alone (a : Option heavy.last_heavy_run.LastHeavyRun) (busy : Bool) :
+    heavyFirst (heavyWait a busy) none = heavyMayStart a busy := by
+  unfold heavyWait
+  cases heavyMayStart a busy <;> rfl
+
+private theorem heavy_first_refused (a b : Option heavy.last_heavy_run.LastHeavyRun) (busy : Bool)
+    (ha : heavyMayStart a busy = true)
+    (h : heavyFirst (heavyWait a busy) (heavyWait b busy) = false) :
+    heavyMayStart b busy = true ∧ (heavyAge b).val > (heavyAge a).val := by
+  unfold heavyWait at h
+  cases hb : heavyMayStart b busy <;> simp_all [heavyFirst]
+
+/-- The workflow that starts needs a check and has waited for the interval, or for 12 hours while
+pull requests wait for runners (`onlyWhatNeedsACheck`, `pullRequestsGoFirst`). Every other workflow
+that could start too has waited no longer (`longestWaitGoesFirst`). -/
+theorem heavy_round_starts_the_longest_wait (c l q : Option heavy.last_heavy_run.LastHeavyRun)
+    (busy : Bool) (v : heavy.hourly_verdicts.HourlyVerdicts)
+    (h : heavy.hourly_runs.HourlyRuns.due ⟨c, l, q⟩ busy = ok v)
+    (started : Option heavy.last_heavy_run.LastHeavyRun)
+    (hs : (v.ci = true ∧ started = c) ∨ (v.lean = true ∧ started = l) ∨ (v.quint = true ∧ started = q)) :
+    heavyMayStart started busy = true ∧
+      ∀ other ∈ [c, l, q], heavyMayStart other busy = true →
+        (heavyAge started).val ≥ (heavyAge other).val := by
+  rw [heavy_due_eq] at h
+  simp only [ok.injEq] at h
+  subst h
+  split at hs
+  · simp at hs
+  · have hcl := heavy_first_may c l busy
+    have hcq := heavy_first_may c q busy
+    have hlq := heavy_first_may l q busy
+    have hcl' := heavy_first_refused c l busy
+    have hcq' := heavy_first_refused c q busy
+    have hlq' := heavy_first_refused l q busy
+    simp only [heavy_first_alone] at hs
+    generalize heavyFirst (heavyWait c busy) (heavyWait l busy) = cl at *
+    generalize heavyFirst (heavyWait c busy) (heavyWait q busy) = cq at *
+    generalize heavyFirst (heavyWait l busy) (heavyWait q busy) = lq at *
+    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+    rcases hs with ⟨hv, hst⟩ | ⟨hv, hst⟩ | ⟨hv, hst⟩ <;> rw [hst] <;> clear hst <;>
+      generalize heavyMayStart c busy = mc at * <;>
+      generalize heavyMayStart l busy = ml at * <;>
+      generalize heavyMayStart q busy = mq at * <;>
+      cases cl <;> cases cq <;> cases lq <;> cases mc <;> cases ml <;> cases mq <;>
+      simp_all <;> scalar_tac
+
+/-- A round starts a workflow whenever one may start and none is running, so a workflow that is 12
+hours old starts under any load of pull requests (`overdueStarts`, `quietStarts`). -/
+theorem heavy_round_starts_something (c l q : Option heavy.last_heavy_run.LastHeavyRun) (busy : Bool)
+    (hr : heavyRunning c = false ∧ heavyRunning l = false ∧ heavyRunning q = false)
+    (hm : ∃ w ∈ [c, l, q], heavyNeedsCheck w = true ∧
+      heavyWaited w (if busy then 12 * 60 else 180 - 5) = true) :
+    ∃ v, heavy.hourly_runs.HourlyRuns.due ⟨c, l, q⟩ busy = ok v ∧
+      (v.ci = true ∨ v.lean = true ∨ v.quint = true) := by
+  rw [heavy_due_eq]
+  refine ⟨_, rfl, ?_⟩
+  obtain ⟨hc, hl, hq⟩ := hr
+  have hcl := heavy_first_refused c l busy
+  have hcq := heavy_first_refused c q busy
+  have hlq := heavy_first_refused l q busy
+  have hm : heavyMayStart c busy = true ∨ heavyMayStart l busy = true ∨ heavyMayStart q busy = true := by
+    simpa [heavyMayStart] using hm
+  simp only [hc, hl, hq, heavy_first_alone, Bool.or_self, Bool.false_eq_true, ite_false]
+  generalize heavyFirst (heavyWait c busy) (heavyWait l busy) = cl at *
+  generalize heavyFirst (heavyWait c busy) (heavyWait q busy) = cq at *
+  generalize heavyFirst (heavyWait l busy) (heavyWait q busy) = lq at *
+  generalize heavyMayStart c busy = mc at *
+  generalize heavyMayStart l busy = ml at *
+  generalize heavyMayStart q busy = mq at *
+  cases cl <;> cases cq <;> cases lq <;> cases mc <;> cases ml <;> cases mq <;> simp_all
+
+/-- Failing or absent `ci.yml` runs never cause Lean Verify or Quint Verify to dispatch while their
+own interval has not elapsed (#1558). -/
+theorem heavy_runs_due_independent_of_ci (c : Option heavy.last_heavy_run.LastHeavyRun)
+    (sl sq : Bool) (ol oq : heavy.last_outcome.LastOutcome) (ml mq : Std.U64) (busy : Bool)
+    (hl : ml.val < 180 - 5) (hq : mq.val < 180 - 5) :
+    ∃ bc, heavy.hourly_runs.HourlyRuns.due ⟨c, some ⟨sl, ol, ml⟩, some ⟨sq, oq, mq⟩⟩ busy =
+      ok ⟨bc, false, false⟩ := by
+  have early : ∀ (s : Bool) (o : heavy.last_outcome.LastOutcome) (m : Std.U64), m.val < 180 - 5 →
+      heavyWait (some ⟨s, o, m⟩) busy = none := by
+    intro s o m hm
+    have h1 : ¬ (m.val ≥ 180 - 5) := by scalar_tac
+    have h2 : ¬ (m.val ≥ 12 * 60) := by scalar_tac
+    cases busy <;> simp [heavyWait, heavyMayStart, heavyWaited, h1, h2]
+  rw [heavy_due_eq, early sl ol ml hl, early sq oq mq hq]
+  have idle : heavyFirst none none = false := rfl
+  cases heavyRunning c <;> cases heavyRunning (some ⟨sl, ol, ml⟩) <;>
+    cases heavyRunning (some ⟨sq, oq, mq⟩) <;>
+    cases hc : heavyFirst (heavyWait c busy) none <;>
+    first
+      | (refine ⟨false, ?_⟩; simp [idle]; done)
+      | (refine ⟨true, ?_⟩; simp [idle])
 
 /-- A consolidated short-checks job runs iff at least one of the four checks is selected (#2187). -/
 theorem short_checks_job_runs_spec (sel : short_checks.ShortCheckSelection) :

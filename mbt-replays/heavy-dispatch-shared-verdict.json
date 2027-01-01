@@ -10,14 +10,12 @@
     "tools/xtask/xtask/src/check_workflows.rs",
     "tools/xtask/xtask/src/check_workflows/heavy_dispatch.rs"
   ],
-  "role": "negative",
-  "mode": "fixture",
-  "negative_controls": [],
+  "mode": "quint-connect",
   "manifest": "tools/xtask/Cargo.toml",
   "target": "heavy_dispatch_mbt",
-  "test": "rejects_a_shared_verdict_after_ci_dispatch_fails",
   "job": "check",
   "step": "Workflow replays",
-  "fixture": "tools/xtask/xtask/tests/data/heavy_dispatch.json",
-  "generator": "tools/xtask/examples/heavy_dispatch_trace.rs"
+  "test": "rejects_a_shared_verdict",
+  "role": "negative",
+  "negative_controls": []
 }

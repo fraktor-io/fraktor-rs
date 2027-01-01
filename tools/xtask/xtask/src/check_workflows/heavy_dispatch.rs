@@ -5,21 +5,26 @@ use serde_json::{json, Value};
 use workflows_domain::{CI_RUN_NAME, QUINT_VERIFY_HOURLY_IF};
 
 use super::Check;
+use crate::heavy_dispatch::{CI_HEAVY_JOB, LEAN_HEAVY_JOB, QUINT_HEAVY_JOB_PREFIX};
 
-const LEAN_DISPATCH_RUN: &str = "\
-runs=$(gh api \"repos/$GH_REPO/actions/workflows/lean-verify.yml/runs?branch=main&event=schedule&per_page=10\")
-if jq -e --argjson since \"$LAST_SCHEDULE_ID\" 'any(.workflow_runs[]; .id > $since or .status != \"completed\")' <<<\"$runs\" >/dev/null; then
-  exit 0
-fi
-echo \"attempted=true\" >> \"$GITHUB_OUTPUT\"
-gh workflow run lean-verify.yml --ref main";
+const LEAN_DISPATCH_RUN: &str = r#"runs=$(gh api "repos/$GH_REPO/actions/workflows/lean-verify.yml/runs?branch=main&event=schedule&per_page=10")
+candidates=$(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | select((.id | type == "number") and (.id > $since or .status != "completed")) | "\(.id)\t\(.status // "")"' <<<"$runs")
+while IFS=$'\t' read -r id status; do
+  [[ -n "$id" ]] || continue
+  jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
+  if jq -e --arg status "$status" '[.jobs[] | select(.name == "Lean proofs") | .conclusion != "skipped"] | if length == 0 then $status != "completed" else any end' <<<"$jobs" >/dev/null; then
+    exit 0
+  fi
+done <<<"$candidates"
+echo "attempted=true" >> "$GITHUB_OUTPUT"
+gh workflow run lean-verify.yml --ref main"#;
 
 const QUINT_DISPATCH_RUN: &str = r#"runs=$(gh api "repos/$GH_REPO/actions/workflows/quint-verify.yml/runs?branch=main&event=schedule&per_page=10")
 candidates=$(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | select((.id | type == "number") and (.id > $since or .status != "completed")) | "\(.id)\t\(.status // "")"' <<<"$runs")
 while IFS=$'\t' read -r id status; do
   [[ -n "$id" ]] || continue
   jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
-  if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or any(.jobs[]; ((.name | startswith("Quint Verify (hourly ")) or .name == "Defer scheduled Quint Verify when PR CI is waiting") and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
+  if jq -e --arg status "$status" '[.jobs[] | select(.name | startswith("Quint Verify (hourly ")) | .conclusion != "skipped"] | if length == 0 then $status != "completed" else any end' <<<"$jobs" >/dev/null; then
     exit 0
   fi
 done <<<"$candidates"
@@ -32,7 +37,7 @@ candidates=$(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | selec
 while IFS=$'\t' read -r id status; do
   [[ -n "$id" ]] || continue
   jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
-  if jq -e --arg status "$status" '((.jobs | length == 0) and $status != "completed") or ((.jobs | length > 0) and (any(.jobs[]; (.name == "windows" or .name == "id-allocator" or .name == "execution-host-link-check") and .conclusion != "skipped") | not))' <<<"$jobs" >/dev/null; then
+  if jq -e --arg status "$status" '[.jobs[] | select(.name == "check-lints") | .conclusion != "skipped"] | if length == 0 then $status != "completed" else any end' <<<"$jobs" >/dev/null; then
     exit 0
   fi
 done <<<"$candidates"
@@ -107,6 +112,38 @@ fn notify_job_ok(job: &Value, started_output: &str, url_output: &str) -> bool {
         "RUN_URL": format!("${{{{ needs.dispatch.outputs.{url_output} }}}}"),
       })
     && steps[0]["run"] == r#"gh workflow run quint-net.yml --ref main -f run_url="${RUN_URL:?}""#
+}
+
+/// The jobs by whose names `heavy-dispatch.yml` and `xtask heavy-due` tell a run that checked main
+/// from one whose heavy jobs were deferred.
+fn heavy_jobs_named(ci: &Value) -> Check {
+  let read = |name: &str| -> Result<Value, Box<dyn std::error::Error>> {
+    pr_signal_yaml::parse(&fs::read(Path::new(".github/workflows").join(name))?)
+  };
+  let (lean, quint) = (read("lean-verify.yml")?, read("quint-verify.yml")?);
+  let lints = &ci["jobs"][CI_HEAVY_JOB];
+  for (file, job, named) in [
+    ("ci.yml", CI_HEAVY_JOB, lints.is_object() && lints.get("name").is_none()),
+    ("lean-verify.yml", LEAN_HEAVY_JOB, lean["jobs"]["verify"]["name"] == LEAN_HEAVY_JOB),
+    (
+      "quint-verify.yml",
+      QUINT_HEAVY_JOB_PREFIX,
+      quint["jobs"]["quint-verify-hourly"]["name"]
+        .as_str()
+        .is_some_and(|name| name.starts_with(QUINT_HEAVY_JOB_PREFIX)),
+    ),
+  ] {
+    if !named {
+      return Err(
+        format!(
+          "{file}: the heavy job `{job}` is missing or renamed, which heavy-dispatch.yml and xtask heavy-due match \
+           (#2173)"
+        )
+        .into(),
+      );
+    }
+  }
+  Ok(())
 }
 
 // heavy-dispatch.yml starts each hourly heavy workflow of main from each completed Main Smoke run,
@@ -213,24 +250,18 @@ pub(super) fn check(ci: &Value) -> Check {
       return Err(format!("{name}: heavy-dispatch.yml cannot dispatch it without inputs (#1349)").into());
     }
     // Quint Verify is dispatched without a spec, and only an empty spec selects the hourly shards.
-    if name == "quint-verify.yml" {
-      if doc["on"]["workflow_dispatch"]["inputs"]["spec"]["default"] != ""
-        || text(&doc["jobs"]["quint-verify-hourly"]["if"]).as_deref() != Some(QUINT_VERIFY_HOURLY_IF)
-      {
-        return Err(
-          "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml \
-           relies on (#1349)"
-            .into(),
-        );
-      }
-      if doc["jobs"]["schedule-gate"]["name"] != "Defer scheduled Quint Verify when PR CI is waiting" {
-        return Err(
-          "quint-verify.yml: schedule-gate job name changed, which heavy-dispatch.yml and xtask heavy-due match (#2173)"
-            .into(),
-        );
-      }
+    if name == "quint-verify.yml"
+      && (doc["on"]["workflow_dispatch"]["inputs"]["spec"]["default"] != ""
+        || text(&doc["jobs"]["quint-verify-hourly"]["if"]).as_deref() != Some(QUINT_VERIFY_HOURLY_IF))
+    {
+      return Err(
+        "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml \
+         relies on (#1349)"
+          .into(),
+      );
     }
   }
+  heavy_jobs_named(ci)?;
   if !Path::new(".github/workflows/quint-net.yml").is_file() {
     return Err("missing quint-net.yml".into());
   }

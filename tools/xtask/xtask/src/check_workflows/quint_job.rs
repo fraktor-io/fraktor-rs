@@ -215,7 +215,10 @@ pub(super) fn quint_job_structural(job: &Value) -> bool {
       && s.get("if").is_none()
       && exact_single_command(s, RAN_OUTPUT_CMD)
   });
+  // The parts run on main only and share the runners of pull requests.
+  let strategy_ok = job["strategy"]["fail-fast"] == false && job["strategy"]["max-parallel"] == 4;
   no_hidden_continue
+    && strategy_ok
     && setup_ok
     && specs_ok
     && mutants_ok

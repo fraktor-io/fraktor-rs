@@ -70,7 +70,7 @@ fn audit_workflows(root: &Path) -> Result<(), String> {
     "FRAKTOR_MBT_MODE: cache",
     "FRAKTOR_MBT_MODE: live",
     "itf-cache verify --require-full-coverage",
-    "if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}",
+    "if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}",
     "if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}",
   ])?;
   check_wf(root, "main-pr-ci.yml", &[

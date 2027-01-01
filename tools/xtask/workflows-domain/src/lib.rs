@@ -57,12 +57,16 @@ pub fn accepts_workflow(p: &Policy) -> bool {
     && p.lints
 }
 
+/// The event part of the `save-if` of a job that runs in every hourly run of ci.yml on main.
+const HOURLY_CACHE_EVENT: &str = "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && \
+                                  inputs.hourly && github.triggering_actor == 'github-actions[bot]')";
+
 /// Accept only repository-local actions or external actions pinned to a commit.
 pub fn action_allowed(policy: &Policy, uses: &str, save: Option<&str>) -> bool {
   let (name, revision) = uses.split_once('@').unwrap_or((uses, ""));
   let cache = name.eq_ignore_ascii_case("Swatinem/rust-cache") && save != Some("false");
   let guard =
-    save.and_then(|s| s.strip_prefix("${{ ")).and_then(|s| s.strip_suffix(" }}")).and_then(|s| s.split_once(" && "));
+    save.and_then(|s| s.strip_prefix("${{ ")).and_then(|s| s.strip_suffix(" }}")).and_then(|s| s.rsplit_once(" && "));
   let (event, reference) = guard.unwrap_or_default();
   accepts_workflow(&Policy {
     external: !name.starts_with("./"),
@@ -70,9 +74,11 @@ pub fn action_allowed(policy: &Policy, uses: &str, save: Option<&str>) -> bool {
     lower_hex: revision.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
     cache_write: cache || policy.cache_write,
     // A cache is written only by a run on main: main-smoke.yml on push, ci.yml on its hourly
-    // schedule (#1217).
+    // schedule and the hourly run that GitHub Actions dispatches in its place (#1217, #1349).
     push: if cache {
-      event == "github.event_name == 'push'" || event == "github.event_name == 'schedule'"
+      event == "github.event_name == 'push'"
+        || event == "github.event_name == 'schedule'"
+        || event == HOURLY_CACHE_EVENT
     } else {
       policy.push
     },

@@ -658,7 +658,7 @@ pub(super) fn gate_structural(caller: &Value) -> bool {
     && run.contains("if [[ \"$QUINT_PR_CHECKS_NEEDED\" != false && \"$QUINT_PR_CHECKS_RAN\" != true ]]; then")
 }
 
-const KERNEL_NO_STD_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && (needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}";
+const KERNEL_NO_STD_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && (needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}";
 
 fn non_empty_lines(run: &str) -> Vec<&str> {
   run.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect()

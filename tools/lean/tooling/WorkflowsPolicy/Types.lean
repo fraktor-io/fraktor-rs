@@ -226,12 +226,12 @@ inductive heavy.last_outcome.LastOutcome where
 | Failed : heavy.last_outcome.LastOutcome
 
 /-- [workflows_domain::heavy::last_heavy_run::LastHeavyRun]
-    Source: 'workflows-domain/src/heavy/last_heavy_run.rs', lines 8:0-14:1
+    Source: 'workflows-domain/src/heavy/last_heavy_run.rs', lines 9:0-15:1
     Visibility: public -/
 structure heavy.last_heavy_run.LastHeavyRun where
   same_head : Bool
   outcome : heavy.last_outcome.LastOutcome
-  interval_elapsed : Bool
+  minutes : Std.U64
 
 /-- [workflows_domain::heavy::hourly_runs::HourlyRuns]
     Source: 'workflows-domain/src/heavy/hourly_runs.rs', lines 8:0-12:1
@@ -242,7 +242,7 @@ structure heavy.hourly_runs.HourlyRuns where
   quint : Option heavy.last_heavy_run.LastHeavyRun
 
 /-- [workflows_domain::heavy::hourly_verdicts::HourlyVerdicts]
-    Source: 'workflows-domain/src/heavy/hourly_verdicts.rs', lines 6:0-10:1
+    Source: 'workflows-domain/src/heavy/hourly_verdicts.rs', lines 7:0-11:1
     Visibility: public -/
 structure heavy.hourly_verdicts.HourlyVerdicts where
   ci : Bool
@@ -267,7 +267,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 99:0-104:1
+    Source: 'workflows-domain/src/lib.rs', lines 105:0-110:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -276,7 +276,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 108:0-118:1
+    Source: 'workflows-domain/src/lib.rs', lines 114:0-124:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -286,7 +286,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 137:0-141:1
+    Source: 'workflows-domain/src/lib.rs', lines 143:0-147:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -294,7 +294,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 145:0-153:1
+    Source: 'workflows-domain/src/lib.rs', lines 151:0-159:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -303,7 +303,7 @@ inductive MainCadenceFault where
 | SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::LeanQueueFault]
-    Source: 'workflows-domain/src/lib.rs', lines 170:0-177:1
+    Source: 'workflows-domain/src/lib.rs', lines 176:0-183:1
     Visibility: public -/
 @[discriminant isize]
 inductive LeanQueueFault where
@@ -312,7 +312,7 @@ inductive LeanQueueFault where
 | Pending : LeanQueueFault
 
 /-- [workflows_domain::BaseSynFault]
-    Source: 'workflows-domain/src/lib.rs', lines 193:0-199:1
+    Source: 'workflows-domain/src/lib.rs', lines 199:0-205:1
     Visibility: public -/
 @[discriminant isize]
 inductive BaseSynFault where

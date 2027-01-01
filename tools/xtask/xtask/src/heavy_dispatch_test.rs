@@ -13,8 +13,8 @@ use tempfile::tempdir;
 use workflows_domain::heavy::{heavy_run_due, HourlyVerdicts, LastHeavyRun, LastOutcome};
 
 use super::{
-  decide_all, decide_snapshot, epoch, find_last_run, settle_workflows, DecisionSnapshot, HeavyEnv, HourlyWorkflow,
-  RunsPage, SETTLE_READINGS,
+  decide_snapshot, epoch, find_last_run, settle_workflows, DecisionSnapshot, HeavyEnv, HourlyWorkflow, RunsPage,
+  SETTLE_READINGS,
 };
 
 const HEAD: &str = "1111111111111111111111111111111111111111";
@@ -145,19 +145,27 @@ fn pr_run(id: u64, head: &str, started: &str) -> Value {
 
 fn ci_hourly_jobs() -> Vec<Value> {
   vec![
-    json!({"name": "check", "status": "completed", "conclusion": "success"}),
+    json!({"name": "check-lints", "status": "completed", "conclusion": "success"}),
     json!({"name": "windows", "status": "completed", "conclusion": "skipped"}),
     json!({"name": "id-allocator", "status": "completed", "conclusion": "skipped"}),
     json!({"name": "kernel-no-std", "status": "completed", "conclusion": "success"}),
   ]
 }
 
+/// The jobs of a daily run whose heavy jobs the gate deferred.
 fn ci_daily_platform_jobs() -> Vec<Value> {
   vec![
-    json!({"name": "check", "status": "completed", "conclusion": "success"}),
+    json!({"name": "check-lints", "status": "completed", "conclusion": "skipped"}),
     json!({"name": "windows", "status": "completed", "conclusion": "success"}),
     json!({"name": "id-allocator", "status": "completed", "conclusion": "success"}),
     json!({"name": "execution-host-link-check", "status": "completed", "conclusion": "success"}),
+  ]
+}
+
+fn lean_jobs() -> Vec<Value> {
+  vec![
+    json!({"name": "Detect Lean Changes", "status": "completed", "conclusion": "success"}),
+    json!({"name": "Lean proofs", "status": "completed", "conclusion": "success"}),
   ]
 }
 
@@ -199,7 +207,7 @@ fn last_run_is_the_newest_hourly_schedule_or_trusted_hourly_dispatch_on_main() {
   env.push_runs(HourlyWorkflow::Ci, runs.clone());
   assert_eq!(
     find_last_run(&mut env, HourlyWorkflow::Ci, HEAD, now).unwrap(),
-    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Failed, interval_elapsed: true }),
+    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Failed, minutes: 180 }),
   );
   env.push_runs(HourlyWorkflow::Ci, runs[..2].to_vec());
   assert_eq!(find_last_run(&mut env, HourlyWorkflow::Ci, HEAD, now).unwrap(), None);
@@ -211,7 +219,7 @@ fn last_run_is_the_newest_hourly_schedule_or_trusted_hourly_dispatch_on_main() {
   );
   assert_eq!(
     find_last_run(&mut env, HourlyWorkflow::Ci, HEAD, now).unwrap(),
-    Some(LastHeavyRun { same_head: false, outcome: LastOutcome::Running, interval_elapsed: false }),
+    Some(LastHeavyRun { same_head: false, outcome: LastOutcome::Running, minutes: 30 }),
   );
 }
 
@@ -228,11 +236,16 @@ fn non_hourly_schedules_do_not_suppress_hourly_runs() {
   env.set_jobs(102, ci_daily_platform_jobs());
   env.push_runs(HourlyWorkflow::Ci, vec![cron_run(102, HEAD, "completed", Some("success"), "2026-12-18T19:55:00Z")]);
 
-  // Lean has only an hourly schedule (`17 * * * *`), which succeeded 5 minutes ago and suppresses Lean.
+  // Lean has only an hourly schedule (`17 * * * *`), which succeeded 5 minutes ago and suppresses
+  // Lean.
+  env.set_jobs(103, lean_jobs());
   env.push_runs(HourlyWorkflow::Lean, vec![cron_run(103, HEAD, "completed", Some("success"), "2026-12-18T19:55:00Z")]);
 
+  // Neither ci.yml nor Quint Verify has an hourly run, and one round starts only the first of them.
   let snapshot = decide_snapshot(&mut env, HEAD).unwrap();
-  assert_eq!(snapshot.verdicts, HourlyVerdicts { ci: true, lean: false, quint: true });
+  assert_eq!(snapshot.verdicts, HourlyVerdicts { ci: true, lean: false, quint: false });
+  env.push_runs(HourlyWorkflow::Quint, vec![cron_run(101, HEAD, "completed", Some("success"), "2026-12-18T19:55:00Z")]);
+  assert_eq!(find_last_run(&mut env, HourlyWorkflow::Quint, HEAD, now).unwrap(), None);
 
   // A bot-dispatched Quint Full run also does not suppress hourly Quint shards.
   env.set_jobs(104, quint_weekly_full_jobs());
@@ -255,7 +268,7 @@ fn lean_and_quint_recognize_hourly_schedule_and_bot_dispatch() {
   ]);
   assert_eq!(
     find_last_run(&mut env, HourlyWorkflow::Lean, HEAD, now).unwrap(),
-    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, interval_elapsed: false }),
+    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, minutes: 5 }),
   );
 
   // Hourly Quint schedule run with active hourly shards is recognized, skipping an earlier weekly Full run.
@@ -267,7 +280,7 @@ fn lean_and_quint_recognize_hourly_schedule_and_bot_dispatch() {
   ]);
   assert_eq!(
     find_last_run(&mut env, HourlyWorkflow::Quint, HEAD, now).unwrap(),
-    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, interval_elapsed: false }),
+    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, minutes: 37 }),
   );
 }
 
@@ -281,7 +294,7 @@ fn pagination_finds_hourly_run_beyond_first_100_entries() {
   env.push_page(HourlyWorkflow::Ci, page2, false);
 
   let found = find_last_run(&mut env, HourlyWorkflow::Ci, HEAD, now).unwrap();
-  assert_eq!(found, Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, interval_elapsed: false }));
+  assert_eq!(found, Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, minutes: 20 }));
   assert!(!heavy_run_due(found));
   assert_eq!(env.queried_pages, vec![(HourlyWorkflow::Ci, 1), (HourlyWorkflow::Ci, 2)]);
 }
@@ -322,17 +335,18 @@ fn the_next_round_reads_the_run_a_round_dispatched_as_running_and_skips() {
   after.extend(before);
   env.push_runs(HourlyWorkflow::Ci, after);
   let seen = find_last_run(&mut env, HourlyWorkflow::Ci, HEAD, now).unwrap();
-  assert_eq!(seen, Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, interval_elapsed: false }));
+  assert_eq!(seen, Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, minutes: 0 }));
   assert!(!heavy_run_due(seen), "the second round skips");
 }
 
 #[test]
-fn decide_snapshot_decides_each_workflow_independently_and_captures_schedule_ids() {
+fn decide_snapshot_waits_for_a_running_workflow_and_captures_schedule_ids() {
   let now = epoch("2026-12-18T20:00:30Z").unwrap();
   let mut env = FakeEnv::new(now);
   env.set_schedule_id(HourlyWorkflow::Ci, 501);
   env.set_schedule_id(HourlyWorkflow::Lean, 502);
   env.set_schedule_id(HourlyWorkflow::Quint, 503);
+  env.set_jobs(502, lean_jobs());
   env.push_runs(HourlyWorkflow::Ci, Vec::new());
   env.push_runs(HourlyWorkflow::Lean, vec![cron_run(502, HEAD, "completed", Some("success"), "2026-12-18T19:17:00Z")]);
   env.set_jobs(504, quint_hourly_jobs());
@@ -346,8 +360,9 @@ fn decide_snapshot_decides_each_workflow_independently_and_captures_schedule_ids
   )]);
 
   let snapshot = decide_snapshot(&mut env, HEAD).unwrap();
+  // Quint Verify is running, so ci.yml waits for a later round although it never ran.
   assert_eq!(snapshot, DecisionSnapshot {
-    verdicts:          HourlyVerdicts { ci: true, lean: false, quint: false },
+    verdicts:          HourlyVerdicts { ci: false, lean: false, quint: false },
     ci_schedule_id:    501,
     lean_schedule_id:  502,
     quint_schedule_id: 503,
@@ -424,13 +439,6 @@ fn settle_rejects_empty_attempted_list_and_propagates_listing_errors() {
   let err = settle_workflows(&mut env, HEAD, &[HourlyWorkflow::Ci], 3).unwrap_err().to_string();
   assert!(err.contains("api 502"), "{err}");
   assert!(env.pauses.is_empty());
-}
-
-#[test]
-fn decide_all_parses_per_workflow_cases() {
-  let args =
-    vec!["ci=none:same:0".to_owned(), "lean=running:same:0".to_owned(), "quint=succeeded:changed:175".to_owned()];
-  assert_eq!(decide_all(&args).unwrap(), HourlyVerdicts { ci: true, lean: false, quint: true });
 }
 
 fn dispatch_step_script(step_id: &str) -> String {
@@ -579,7 +587,7 @@ fn non_completed_scheduled_runs_with_empty_jobs_defer_dispatch_until_classified(
 #[test]
 fn dispatch_script_defers_for_non_completed_empty_job_schedules_but_not_completed_ones() {
   let empty_jobs = r#"{"jobs":[]}"#;
-  for step_id in ["quint", "ci"] {
+  for step_id in ["lean", "quint", "ci"] {
     for status in ["queued", "in_progress", "waiting", "pending", "requested"] {
       for run_id in [99, 105] {
         let runs = json!({"workflow_runs": [{"id": run_id, "status": status}]}).to_string();
@@ -598,7 +606,7 @@ fn dispatch_script_defers_for_non_completed_empty_job_schedules_but_not_complete
     let (ok, outputs, log) = run_dispatch_script(step_id, "100", completed_empty, empty_jobs, 0);
     assert!(ok, "{step_id} completed empty run failed");
     assert!(outputs.contains("attempted=true\n"), "{step_id} must dispatch for completed empty run: {outputs}");
-    assert!(outputs.contains("started=true\n"), "{step_id} must record started: {outputs}");
+    assert_eq!(outputs.contains("started=true\n"), step_id != "lean", "only Quint Net needs the run: {outputs}");
     assert!(log.contains("workflow run"), "{step_id} must invoke gh workflow run: {log}");
 
     // When a completed empty run precedes a queued empty run, the queued run still defers dispatch.
@@ -611,63 +619,91 @@ fn dispatch_script_defers_for_non_completed_empty_job_schedules_but_not_complete
 }
 
 #[test]
-fn decide_snapshot_defers_all_workflows_when_pr_ci_is_busy() {
+fn busy_pull_request_ci_defers_every_workflow_until_one_is_overdue() {
   let now = epoch("2026-12-18T20:00:00Z").unwrap();
-  let mut env = FakeEnv::new(now);
-  env.pr_ci_busy = true;
-  env.set_schedule_id(HourlyWorkflow::Ci, 10);
-  env.set_schedule_id(HourlyWorkflow::Lean, 20);
-  env.set_schedule_id(HourlyWorkflow::Quint, 30);
-  let snapshot = decide_snapshot(&mut env, HEAD).unwrap();
-  assert_eq!(snapshot, DecisionSnapshot {
-    verdicts:          HourlyVerdicts { ci: false, lean: false, quint: false },
-    ci_schedule_id:    10,
-    lean_schedule_id:  20,
-    quint_schedule_id: 30,
-  });
-  assert!(env.queried_pages.is_empty(), "must skip workflow listing when PR CI is busy");
+  let old_head = "2222222222222222222222222222222222222222";
+  for (started, overdue) in [("2026-12-18T08:01:00Z", false), ("2026-12-18T08:00:00Z", true)] {
+    let mut env = FakeEnv::new(now);
+    env.pr_ci_busy = true;
+    for (workflow, id) in [(HourlyWorkflow::Ci, 10), (HourlyWorkflow::Lean, 20), (HourlyWorkflow::Quint, 30)] {
+      env.set_schedule_id(workflow, id);
+    }
+    env.set_jobs(21, lean_jobs());
+    env.set_jobs(31, quint_hourly_jobs());
+    let run = |id, started| bot_dispatch(id, "CI hourly 2222", old_head, "completed", Some("success"), started);
+    env.push_runs(HourlyWorkflow::Ci, vec![run(11, "2026-12-18T10:00:00Z")]);
+    env.push_runs(HourlyWorkflow::Lean, vec![run(21, started)]);
+    env.push_runs(HourlyWorkflow::Quint, vec![run(31, "2026-12-18T12:00:00Z")]);
+    assert_eq!(decide_snapshot(&mut env, HEAD).unwrap(), DecisionSnapshot {
+      verdicts:          HourlyVerdicts { ci: false, lean: overdue, quint: false },
+      ci_schedule_id:    10,
+      lean_schedule_id:  20,
+      quint_schedule_id: 30,
+    });
+  }
+}
+
+/// The heavy and the other jobs of a cron run of `step_id` whose gate deferred the heavy ones.
+fn deferred_jobs(step_id: &str) -> Vec<Value> {
+  match step_id {
+    | "ci" => ci_daily_platform_jobs(),
+    | "lean" => vec![
+      json!({"name": "Detect Lean Changes", "conclusion": "success"}),
+      json!({"name": "Lean proofs", "conclusion": "skipped"}),
+    ],
+    | _ => vec![
+      json!({"name": "Defer scheduled Quint Verify when PR CI is waiting", "conclusion": "success"}),
+      json!({"name": "Quint Verify (hourly 1/24)", "conclusion": "skipped"}),
+    ],
+  }
 }
 
 #[test]
-fn deferred_scheduled_quint_run_covers_hourly_slot_in_due_and_dispatch() {
+fn a_deferred_cron_run_neither_covers_the_slot_nor_blocks_a_dispatch() {
   let now = epoch("2026-12-18T20:00:00Z").unwrap();
-  let deferred_jobs = vec![
-    json!({"name": "Defer scheduled Quint Verify when PR CI is waiting", "conclusion": "success"}),
-    json!({"name": "Quint Verify (hourly 1/24)", "conclusion": "skipped"}),
-  ];
+  for workflow in HourlyWorkflow::ALL {
+    let step_id = workflow.key();
+    let mut env = FakeEnv::new(now);
+    env.set_jobs(301, deferred_jobs(step_id));
+    env.set_jobs(300, [ci_hourly_jobs(), lean_jobs(), quint_hourly_jobs()].concat());
+    env.push_runs(workflow, vec![
+      cron_run(301, HEAD, "completed", Some("success"), "2026-12-18T19:50:00Z"),
+      cron_run(300, HEAD, "completed", Some("failure"), "2026-12-18T06:00:00Z"),
+    ]);
+    assert_eq!(
+      find_last_run(&mut env, workflow, HEAD, now).unwrap(),
+      Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Failed, minutes: 840 }),
+      "{step_id}: the last run is the one whose heavy jobs ran",
+    );
+
+    let newer = r#"{"workflow_runs":[{"id":105,"status":"completed"}]}"#;
+    let jobs = json!({"jobs": deferred_jobs(step_id)}).to_string();
+    let (ok, outputs, log) = run_dispatch_script(step_id, "100", newer, &jobs, 0);
+    assert!(ok, "{step_id}");
+    assert!(outputs.contains("attempted=true\n"), "{step_id}: {outputs}");
+    assert!(log.contains("workflow run"), "{step_id}: {log}");
+  }
+}
+
+#[test]
+fn a_daily_run_covers_the_slot_only_when_its_heavy_jobs_ran() {
+  let now = epoch("2026-12-18T20:00:00Z").unwrap();
   let mut env = FakeEnv::new(now);
-  env.set_jobs(301, deferred_jobs);
-  env.push_runs(HourlyWorkflow::Quint, vec![cron_run(301, HEAD, "completed", Some("success"), "2026-12-18T19:50:00Z")]);
-  assert_eq!(
-    find_last_run(&mut env, HourlyWorkflow::Quint, HEAD, now).unwrap(),
-    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Succeeded, interval_elapsed: false }),
-    "deferred scheduled Quint Verify run must cover the hourly slot",
-  );
-
-  // A newer deferred scheduled Quint Verify run also suppresses dispatch in heavy-dispatch.yml.
-  let deferred_jobs_json = json!({
-    "jobs": [
-      {"name": "Defer scheduled Quint Verify when PR CI is waiting", "conclusion": "success"},
-      {"name": "Quint Verify (hourly 1/24)", "conclusion": "skipped"},
-    ]
-  })
-  .to_string();
-  let newer_completed = r#"{"workflow_runs":[{"id":105,"status":"completed"}]}"#;
-  let (ok, outputs, log) = run_dispatch_script("quint", "100", newer_completed, &deferred_jobs_json, 0);
-  assert!(ok, "deferred quint dispatch script failed");
-  assert!(outputs.is_empty(), "deferred quint schedule must suppress dispatch: {outputs}");
-  assert!(!log.contains("workflow run"), "deferred quint schedule must not invoke gh workflow run: {log}");
-
-  // Weekly Full schedule has schedule-gate skipped and must still NOT suppress hourly dispatch.
-  let weekly_full_json = json!({
-    "jobs": [
-      {"name": "Defer scheduled Quint Verify when PR CI is waiting", "conclusion": "skipped"},
-      {"name": "Quint Full specs", "conclusion": "success"},
-    ]
-  })
-  .to_string();
-  let (ok, outputs, log) = run_dispatch_script("quint", "100", newer_completed, &weekly_full_json, 0);
-  assert!(ok, "weekly full quint dispatch script failed");
-  assert!(outputs.contains("attempted=true\n"), "weekly full schedule must not suppress hourly dispatch: {outputs}");
-  assert!(log.contains("workflow run"), "weekly full schedule must still allow dispatch: {log}");
+  let ran = json!({"name": "check-lints", "status": "completed", "conclusion": "success"});
+  let running = json!({"name": "check-lints", "status": "in_progress", "conclusion": null});
+  for (heavy, status, conclusion, outcome) in
+    [(ran, "completed", Some("success"), LastOutcome::Succeeded), (running, "in_progress", None, LastOutcome::Running)]
+  {
+    let platform = json!({"name": "windows", "status": "completed", "conclusion": "success"});
+    env.set_jobs(401, vec![platform.clone(), heavy.clone()]);
+    env.push_runs(HourlyWorkflow::Ci, vec![cron_run(401, HEAD, status, conclusion, "2026-12-18T19:50:00Z")]);
+    assert_eq!(
+      find_last_run(&mut env, HourlyWorkflow::Ci, HEAD, now).unwrap(),
+      Some(LastHeavyRun { same_head: true, outcome, minutes: 10 }),
+    );
+    let newer = json!({"workflow_runs": [{"id": 105, "status": status}]}).to_string();
+    let jobs = json!({"jobs": [platform, heavy]}).to_string();
+    let (ok, outputs, log) = run_dispatch_script("ci", "100", &newer, &jobs, 0);
+    assert!(ok && outputs.is_empty() && !log.contains("workflow run"), "{outputs} {log}");
+  }
 }

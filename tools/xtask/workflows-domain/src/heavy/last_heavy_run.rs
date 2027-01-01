@@ -3,12 +3,13 @@
 
 use super::LastOutcome;
 
-/// The last hourly heavy run of one workflow observed on `main`.
+/// The last hourly heavy run of one workflow observed on `main` whose heavy jobs ran or may still
+/// run. A cron run whose heavy jobs were deferred checked nothing, so it is not one.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LastHeavyRun {
   /// The last run checked the commit main points at now.
-  pub same_head:        bool,
-  pub outcome:          LastOutcome,
-  /// `HEAVY_INTERVAL_MINUTES` have passed since the last run started.
-  pub interval_elapsed: bool,
+  pub same_head: bool,
+  pub outcome:   LastOutcome,
+  /// Whole minutes since the last run started. `interval_elapsed` and `overdue` read it.
+  pub minutes:   u64,
 }
