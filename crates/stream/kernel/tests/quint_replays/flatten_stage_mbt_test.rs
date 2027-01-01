@@ -27,7 +27,7 @@ use std::{
   result,
   sync::{
     atomic::{AtomicUsize, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, Weak,
   },
 };
 
@@ -36,9 +36,11 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::Source,
   error::StreamError,
+  graph_ops::GraphFragment,
   interpreter::{Connection, GraphInterpreter},
   operators::{
     flatten::{FlattenInput, FlattenStage, FlattenSubSource, PresentedInner},
+    value_presented::IterableSource,
     FlowStage, SinkStage,
   },
   shape::{InletId, OutletId},
@@ -225,8 +227,15 @@ fn drain_inner_out(st: &mut InnerState, cx: &mut StageContext<'_>) -> result::Re
 /// An inner source as the stage gets it. The spec does not count the stand-in of a future that is not there yet,
 /// because Pekko waits for it without running it.
 enum Given {
-  Runs { source: FlattenSubSource<Option<usize>>, counted: bool },
-  Shows(Box<Source<Option<usize>>>),
+  Runs {
+    source: FlattenSubSource<Option<usize>>,
+    counted: bool,
+  },
+  /// The stage holds the token as long as it holds the elements, so the token shows whether a slot is free again.
+  Shows {
+    source: Box<Source<Option<usize>>>,
+    token: Arc<()>,
+  },
 }
 
 struct Inner {
@@ -235,12 +244,14 @@ struct Inner {
   ran: Arc<AtomicUsize>,
 }
 
-/// Hides how many elements there are, so that the stage has to look for the next one to find the end.
-fn without_length(presented: PresentedInner<Option<usize>>) -> PresentedInner<Option<usize>> {
+/// Hides how many elements there are, so that the stage has to look for the next one to find the end. The elements
+/// carry the token.
+fn without_length(presented: PresentedInner<Option<usize>>, token: Arc<()>) -> PresentedInner<Option<usize>> {
   match presented {
-    | PresentedInner::Elements(mut elements) => {
-      PresentedInner::Elements(Box::new(iter::from_fn(move || elements.next())))
-    },
+    | PresentedInner::Elements(mut elements) => PresentedInner::Elements(Box::new(iter::from_fn(move || {
+      let _held = &token;
+      elements.next()
+    }))),
     | other => other,
   }
 }
@@ -249,7 +260,9 @@ impl FlattenInput<Option<usize>> for Inner {
   fn value_presented(&self) -> Option<PresentedInner<Option<usize>>> {
     match &self.given {
       | Given::Runs { source, .. } => source.value_presented(),
-      | Given::Shows(source) => source.value_presented().map(without_length),
+      | Given::Shows { source, token } => {
+        source.value_presented().map(|presented| without_length(presented, token.clone()))
+      },
     }
   }
 
@@ -264,7 +277,7 @@ impl FlattenInput<Option<usize>> for Inner {
         self.ran.fetch_add(usize::from(counted), Ordering::SeqCst);
         source.run_into(sink, cx, attributes)
       },
-      | Given::Shows(source) => {
+      | Given::Shows { source, .. } => {
         self.ran.fetch_add(1, Ordering::SeqCst);
         source.run_into(sink, cx, attributes)
       },
@@ -279,11 +292,18 @@ struct InnerSource {
   active: bool,
   /// How many elements it shows, if it is read and not run.
   shows: usize,
+  /// What the stage holds of a source that it reads ([`Given::Shows`]).
+  held: Option<Weak<()>>,
   /// Whether another source was before it when it came.
   waited: bool,
 }
 
 impl InnerSource {
+  /// Notes that a source is over and has left. Of a source that is read, the token shows that itself.
+  fn leave(&mut self) {
+    self.active &= self.held.is_some();
+  }
+
   fn pump(&self) {
     let mut guard = self.graph.lock().unwrap();
     if let Some(graph) = guard.as_mut() {
@@ -386,12 +406,18 @@ impl Probe {
         src.active = false;
       }
     }
-    // What a source still shows is what the receiver has not got of it.
+    // What a source still shows is what the receiver has not got of it. It has its slot until the stage drops it.
     for id in 0..self.sources.len() {
-      if self.sources[id].shows > 0 {
-        let left = self.sources[id].shows - self.emitted(id);
-        self.sources[id].active &= left > 0;
-        self.sources[id].kind = if left == 1 { Slot::ShowsOne } else { Slot::ShowsTwo };
+      if let Some(held) = self.sources[id].held.as_ref().map(Weak::strong_count) {
+        if held == 0 {
+          self.sources[id].active = false;
+          continue;
+        }
+        self.sources[id].kind = match self.sources[id].shows - self.emitted(id) {
+          | 0 => Slot::Ended,
+          | 1 => Slot::ShowsOne,
+          | _ => Slot::ShowsTwo,
+        };
       }
     }
   }
@@ -405,19 +431,19 @@ impl Probe {
     let id = self.sources.len();
     let waited = !self.active().is_empty();
     let source = source.unwrap_or_else(|| Source::from_vec(vec![Some(id); shows]));
-    let given = Inner { given: Given::Shows(Box::new(source)), ran: self.ran.clone() };
+    let token = Arc::new(());
+    let held = Some(Arc::downgrade(&token));
+    let given = Inner { given: Given::Shows { source: Box::new(source), token }, ran: self.ran.clone() };
     self.graph.with_stage_context(0, |cx| cx.push(OUT, given)).unwrap().expect("a source that the stage wants");
-    if shows > 0 {
-      let kind = Slot::ShowsOne;
-      self.sources.push(InnerSource {
-        kind,
-        state: Arc::default(),
-        graph: Arc::default(),
-        active: true,
-        shows,
-        waited,
-      });
-    }
+    self.sources.push(InnerSource {
+      kind: Slot::ShowsOne,
+      state: Arc::default(),
+      graph: Arc::default(),
+      active: true,
+      shows,
+      held,
+      waited,
+    });
     self.pump_all();
   }
 
@@ -432,6 +458,7 @@ impl Probe {
         graph: Arc::default(),
         active: true,
         shows: 0,
+        held: None,
         waited,
       });
     }
@@ -471,7 +498,7 @@ impl Probe {
     let accepted = self.graph.with_stage_context(0, |cx| cx.push(OUT, given)).unwrap().is_ok();
     if accepted {
       self.attached += usize::from(counted);
-      self.sources.push(InnerSource { kind, state, graph: graph_slot, active: true, shows: 0, waited });
+      self.sources.push(InnerSource { kind, state, graph: graph_slot, active: true, shows: 0, held: None, waited });
     }
     self.pump_all();
     accepted
@@ -511,7 +538,7 @@ impl Probe {
     // gave its last element just now waits for the next request.
     for id in before {
       if matches!(self.sources[id].kind, Slot::Ended | Slot::FailedInside) {
-        self.sources[id].active = false;
+        self.sources[id].leave();
       } else {
         break;
       }
@@ -558,13 +585,20 @@ impl Probe {
     let count = self.signals.lock().unwrap().values.len();
     match action {
       | "SelectConcatOrderMode" => *self = Self::new(true, 2),
-      | "DownstreamPull" | "BugMergeServesTheFirstSlot" | "BugMergeDrainsAShownSource" => self.request(),
+      | "DownstreamPull"
+      | "BugMergeServesTheFirstSlot"
+      | "BugMergeDrainsAShownSource"
+      | "BugConcatSkipsAnEmptyIterable" => self.request(),
       | "AttachSubSinkSource" | "BugConcatAsksWaitingSource" => assert!(self.attach(Slot::Runs)),
       | "AddPendingFutureSource" => assert!(self.attach(Slot::Pending)),
       | "AddEmptySource" => self.show(0, Some(Source::empty())),
       | "AddWrappedEmptySource" => self.show(0, Some(Source::empty().named("wrapped"))),
       | "AddSingleSource" | "BugShownSourceRuns" | "BugEmittedSingleKeepsItsSlot" => self.show(1, None),
       | "AddIterableSource" => self.show(2, None),
+      | "AddEmptyIterableSource" => {
+        let empty = GraphFragment::from_stage(IterableSource::new(vec![]));
+        self.show(0, Some(Source::from_graph(empty)));
+      },
       | "AddFailedSource" | "BugMergeQueuesAShownFailure" | "BugConcatFailsForAShownFailureBehindAnother" => {
         self.show_failure();
       },
@@ -577,7 +611,7 @@ impl Probe {
         if self.ordered && self.signals.lock().unwrap().demand {
           for next in self.active() {
             if self.sources[next].kind == Slot::Ended {
-              self.sources[next].active = false;
+              self.sources[next].leave();
             } else {
               break;
             }
@@ -804,6 +838,9 @@ fn flatten_runs_replay_on_stage() {
     "flattenMergeRotatesShownSourcesTest",
     "flattenConcatDrainsShownSourcesTest",
     "flattenMergeMixesShownAndRunningSourcesTest",
+    "flattenMergeGivesBackTheSlotOfAnEmittedSingleTest",
+    "flattenMergeDropsAnEmptyIterableTest",
+    "flattenConcatKeepsAnEmptyIterableUntilTheNextRequestTest",
     "flattenConcatAsksTheSourceBehindAShownOneTest",
     "flattenMergeFailsAtOnceForAShownFailureTest",
     "flattenConcatQueuesAShownFailureTest",
@@ -842,6 +879,7 @@ fn flatten_walks_replay_on_stage() {
     },
   };
   let expected = [
+    "AddEmptyIterableSource",
     "AddEmptySource",
     "AddFailedSource",
     "AddIterableSource",
@@ -892,7 +930,7 @@ fn flatten_rejects_broken_modes() {
       &["headHeld", "requested0", "requested1", "servedOutOfTurn", "tailFirst", "tailHeld"],
     ),
     ("BugShownSourceRuns", &["ranCount"]),
-    ("BugEmittedSingleKeepsItsSlot", &["slot0"]),
+    ("BugEmittedSingleKeepsItsSlot", &["slot1", "upstreamPulled"]),
     (
       "BugMergeQueuesAShownFailure",
       &["downstreamAvailable", "requested0", "slot0", "slot1", "stageFailed", "upstreamClosed"],
@@ -902,6 +940,7 @@ fn flatten_rejects_broken_modes() {
       &["downstreamAvailable", "endedLeftEarly", "requested0", "slot0", "slot1", "stageFailed", "upstreamClosed"],
     ),
     ("BugMergeDrainsAShownSource", &["servedOutOfTurn", "slot0", "slot1", "tailHeld", "upstreamPulled"]),
+    ("BugConcatSkipsAnEmptyIterable", &["endedLeftEarly", "headPromoted", "slot0", "stageCompleted"]),
   ] {
     let (outcome, log) = replay_run(&format!("b{}Test", &mutant[1..]));
     assert_every_divergence(mutant, outcome, log, &[Divergence::new(mutant, fields)]);

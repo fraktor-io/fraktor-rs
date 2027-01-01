@@ -111,6 +111,7 @@ scenarios:
     - flattenConcatFailedWaitingSourceTest
     - flattenConcatCannotFailBehindEndedSourceTest
     - flattenConcatHeadFailsWhileHoldingElementTest
+    - flattenConcatKeepsAnEmptyIterableUntilTheNextRequestTest
     - bugFailAfterEmittingHeldElementTest
     quint_invariants:
     - requestNeverWaitsAtAHeadThatIsReady
@@ -118,6 +119,7 @@ scenarios:
     - headHeldConsistent
     - noEmitAfterHeadFailure
     quint_actions:
+    - addEmptyIterableSource
     - waitingSourceEnds
     - waitingSourceFails
     - headHoldsElement
@@ -151,6 +153,8 @@ scenarios:
     - flattenMergeRotatesShownSourcesTest
     - flattenConcatDrainsShownSourcesTest
     - flattenMergeMixesShownAndRunningSourcesTest
+    - flattenMergeGivesBackTheSlotOfAnEmittedSingleTest
+    - flattenMergeDropsAnEmptyIterableTest
     - flattenConcatAsksTheSourceBehindAShownOneTest
     - flattenConcatShownElementBehindANullFutureTest
     quint_invariants:
@@ -164,6 +168,7 @@ scenarios:
     - addWrappedEmptySource
     - addSingleSource
     - addIterableSource
+    - addEmptyIterableSource
     mbt_replays: [mbt-replays/stream-substream-flatten-concat.json, mbt-replays/stream-substream-flatten-concat-walks.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::flatten_runs_replay_on_stage
@@ -273,6 +278,12 @@ negative_control_runs:
     - EARS-SFC-009
     breaks:
     - mergeServesArrivalOrder
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugConcatSkipsAnEmptyIterableTest:
+    ears_ids:
+    - EARS-SFC-007
+    breaks:
+    - endedSourceLeavesOnRequest
     mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
   bugMergeQueuesAShownFailureTest:
     ears_ids:
@@ -617,3 +628,10 @@ gaps:
   kind: unported-stage7
   issue: '#76'
   note: 段 7A は順方向仕様鎖と Quint のみ。Rust 実装・Lean 4 証明・Spec 移植は段 7D で実施
+- id: GAP-SFC-002
+  kind: verification-depth
+  issue: '#4141'
+  ears_ids:
+  - EARS-SFC-007
+  - EARS-SFC-009
+  note: 有界検証の深さは定期実行で 6 段、週次の全体実行で 8 段。7 段と 8 段は週次だけが調べ、9 段以上は名前付き run と 16 段の乱択歩行だけが調べる

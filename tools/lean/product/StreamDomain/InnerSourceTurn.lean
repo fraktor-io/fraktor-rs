@@ -8,7 +8,7 @@ When `FlattenMerge` and `FlattenConcat` turn to an inner source that shows what 
 |---|---|---|
 | `elements_go_at_once_iff_nothing_is_before_them` | `crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt` | `singleAdded`, `iterableAdded`, `noReentrantDoublePush`, `concatPreservesHeadOrder` |
 | `elements_are_never_lost` | `crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt` | `singleAdded`, `iterableAdded` |
-| `only_a_concatenation_gives_an_empty_source_a_slot` | `crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt` | `mergeKeepsNoSourceThatIsOver` |
+| `only_a_concatenation_gives_an_empty_source_a_slot` | `crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt` | `emptyIterableAdded`, `addEmptyIterableSource` |
 | `a_merge_never_waits_with_a_failure` | `crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt` | `failureAdded` (`Merge`), `mergeKeepsNoSourceThatIsOver` |
 | `a_concatenation_fails_exactly_when_it_would_emit` | `crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt` | `failureAdded` (`Concat`), `endedSourceLeavesOnRequest` |
 | `a_failure_is_never_dropped` | `crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt` | `failureAdded` |
