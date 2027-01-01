@@ -51,7 +51,6 @@ drop-isolated-field crates/persistence/kernel/src/classic/unconfirmed_warning.rs
 drop-isolated-field crates/persistence/kernel/src/delivery/delivery_snapshot.rs 1 #4092
 drop-isolated-field crates/persistence/kernel/src/delivery/redelivery_tick.rs 2 #4092
 drop-isolated-field crates/persistence/kernel/src/journal/protocol/write_messages.rs 1 #4092
-drop-isolated-field crates/persistence-query/bundle/src/query_cursor_stage.rs 2 #4092
 drop-isolated-field crates/persistence-testkit/bundle/src/kit/journal_operation.rs 2 #4092
 drop-isolated-field crates/persistence-testkit/bundle/src/memory/pending_port_future.rs 1 #4092
 drop-isolated-field crates/remote/kernel/src/kernel/association/handshake_inbound_outcome.rs 2 #4090
