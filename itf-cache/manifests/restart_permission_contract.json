@@ -10,7 +10,7 @@
       "max_samples": 5,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "fcd7fa64ad86c71ec25b7b25708c245f3054a33832a0f19218e30a64c9177bac",
+      "qnt_closure_hash": "06c95c3411742eeee4271f7920f4b8859e148a6b2fbec320c390782acc0c8c3e",
       "itf_json_hash": "0ff12079c65c12986d2569105b3494501d74af25022449e48a273810498a78ea"
     },
     "restart_permission_contract/restart_permission_matches_quint_spec_exclusive": {
@@ -21,7 +21,7 @@
       "max_samples": 120,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "fcd7fa64ad86c71ec25b7b25708c245f3054a33832a0f19218e30a64c9177bac",
+      "qnt_closure_hash": "06c95c3411742eeee4271f7920f4b8859e148a6b2fbec320c390782acc0c8c3e",
       "itf_json_hash": "5f29c37388d2a08268f328a842ab497a1e6345eb486969bb3451ced6e3f56353"
     },
     "restart_permission_contract/restart_permission_matches_quint_spec_no-reset": {
@@ -32,7 +32,7 @@
       "max_samples": 120,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "fcd7fa64ad86c71ec25b7b25708c245f3054a33832a0f19218e30a64c9177bac",
+      "qnt_closure_hash": "06c95c3411742eeee4271f7920f4b8859e148a6b2fbec320c390782acc0c8c3e",
       "itf_json_hash": "c588a50506f8f2cc114c70ae1c408c957518659466180a4dd99ffa6f960310ef"
     },
     "restart_permission_contract/restart_permission_matches_quint_spec_plain-no-count": {
@@ -43,7 +43,7 @@
       "max_samples": 120,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "fcd7fa64ad86c71ec25b7b25708c245f3054a33832a0f19218e30a64c9177bac",
+      "qnt_closure_hash": "06c95c3411742eeee4271f7920f4b8859e148a6b2fbec320c390782acc0c8c3e",
       "itf_json_hash": "cd1a27bcb6c2b914bfb55fa10467341c77dd1a4b7cf738839cd4356d22716899"
     },
     "restart_permission_contract/restart_permission_matches_quint_spec_window-unlimited": {
@@ -54,7 +54,7 @@
       "max_samples": 120,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "fcd7fa64ad86c71ec25b7b25708c245f3054a33832a0f19218e30a64c9177bac",
+      "qnt_closure_hash": "06c95c3411742eeee4271f7920f4b8859e148a6b2fbec320c390782acc0c8c3e",
       "itf_json_hash": "901e88de4bad33c8d754fd4dcfa6dc29fd67ae7517c9fad89d04fde7a73ad549"
     },
     "restart_permission_contract/restart_permission_matches_quint_spec_zero-allows": {
@@ -65,7 +65,7 @@
       "max_samples": 120,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "fcd7fa64ad86c71ec25b7b25708c245f3054a33832a0f19218e30a64c9177bac",
+      "qnt_closure_hash": "06c95c3411742eeee4271f7920f4b8859e148a6b2fbec320c390782acc0c8c3e",
       "itf_json_hash": "cebe0c374d977190afa97ab031104369fa28487978aa6417d9bcf7ad5c009565"
     }
   }

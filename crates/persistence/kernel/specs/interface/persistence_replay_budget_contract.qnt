@@ -1,20 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 //
-// Licensed to the Apache Software Foundation (ASF) under one or more
-// license agreements; and to You under the Apache License, version 2.0:
-//
-//   https://www.apache.org/licenses/LICENSE-2.0
-//
-// This file is part of the Apache Pekko project, which was derived from Akka.
-//
-// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
-//
-// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
-// at the repository root.
-//
-// This file has been modified from the Apache Pekko original.
-
 // The limit `replay_max` and mid-replay deletion of a recovery that replays in batches (#2424, #2570).
 //
 // Apache Pekko v2.0.0, persistence/src/main/scala/org/apache/pekko/persistence/journal:

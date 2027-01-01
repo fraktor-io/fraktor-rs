@@ -11,7 +11,7 @@
       "max_samples": 40,
       "max_steps": 9,
       "mbt": true,
-      "qnt_closure_hash": "c8587b53a6052d09dd601cfa1d70a1026ebe77c1f15c41be5dcdadff60ceef59",
+      "qnt_closure_hash": "e6ff834c6eb750effa65d11c90c96f7ef59c826b801d75dc3ec10ef017809dd3",
       "itf_json_hash": "ee93ff786ca182da544e7298dc6ff30f3e5e2428dc8d885d4c1991fcf2761ad6"
     }
   }

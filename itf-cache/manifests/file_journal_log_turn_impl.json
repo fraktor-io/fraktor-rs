@@ -11,7 +11,7 @@
       "max_samples": 15,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "55aa9bab3be25ac99cd9c2731fe046e2e5ad62d95be7342f6e8877d7c403e306",
+      "qnt_closure_hash": "324bc96cc7ded0b9cab7644f2c64d4d1f3ae533d6c2f8d525896cf73f9e4a92a",
       "itf_json_hash": "c157dc265f30a8d3766e4495a23d1c3713bf4640ad0891b6aa7fc4c1ee06c371"
     },
     "file_journal_log_turn_impl/mutantSharedStep": {
@@ -24,7 +24,7 @@
       "max_samples": 15,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "55aa9bab3be25ac99cd9c2731fe046e2e5ad62d95be7342f6e8877d7c403e306",
+      "qnt_closure_hash": "324bc96cc7ded0b9cab7644f2c64d4d1f3ae533d6c2f8d525896cf73f9e4a92a",
       "itf_json_hash": "176ecbb70bce620ba2e68f7e28113f07d8abf673e40177885c4e5f0cfdce4335"
     },
     "file_journal_log_turn_impl/mutantWakeStep": {
@@ -37,7 +37,7 @@
       "max_samples": 15,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "55aa9bab3be25ac99cd9c2731fe046e2e5ad62d95be7342f6e8877d7c403e306",
+      "qnt_closure_hash": "324bc96cc7ded0b9cab7644f2c64d4d1f3ae533d6c2f8d525896cf73f9e4a92a",
       "itf_json_hash": "3419da18085d21066fb9e5b79f0fa10be32cd259bcd2e94e396cb20b92239ef7"
     },
     "file_journal_log_turn_impl/mutantWriteStep": {
@@ -50,7 +50,7 @@
       "max_samples": 15,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "55aa9bab3be25ac99cd9c2731fe046e2e5ad62d95be7342f6e8877d7c403e306",
+      "qnt_closure_hash": "324bc96cc7ded0b9cab7644f2c64d4d1f3ae533d6c2f8d525896cf73f9e4a92a",
       "itf_json_hash": "27b5b8d11b777de553f836a659c47edd4608fe96fcf7ec99b5947be5ae4cb526"
     },
     "file_journal_log_turn_impl/step": {
@@ -63,7 +63,7 @@
       "max_samples": 15,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "55aa9bab3be25ac99cd9c2731fe046e2e5ad62d95be7342f6e8877d7c403e306",
+      "qnt_closure_hash": "324bc96cc7ded0b9cab7644f2c64d4d1f3ae533d6c2f8d525896cf73f9e4a92a",
       "itf_json_hash": "3dce959ad8880f256d500dcc19b547d1da439dae6f519d7ced0046c063ffa2ce"
     }
   }

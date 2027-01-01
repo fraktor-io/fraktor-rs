@@ -2,20 +2,6 @@
 // spec-kind: impl
 // spec-version: 0.2.0
 //
-// Licensed to the Apache Software Foundation (ASF) under one or more
-// license agreements; and to You under the Apache License, version 2.0:
-//
-//   https://www.apache.org/licenses/LICENSE-2.0
-//
-// This file is part of the Apache Pekko project, which was derived from Akka.
-//
-// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
-//
-// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
-// at the repository root.
-//
-// This file has been modified from the Apache Pekko original.
-
 // The bookkeeping of `GroupByStage` and `SplitStage` behind the contract of
 // `substream_groupby_split_contract.qnt`: the subscription timers and their keys, the counter of first
 // elements, the set of substreams that had to wait for `out`, `setKeepGoing`, and the pulls of `in`.

@@ -10,7 +10,7 @@
       "max_samples": 25,
       "max_steps": 18,
       "mbt": true,
-      "qnt_closure_hash": "f36cd71867134e2dc7e273aac6426c931e739aaadd4ce9b5204f72c83f77bb81",
+      "qnt_closure_hash": "44519ee8884bf7bdefd252d9396cc0c162b867a95242c37ad7b7e5ac8e5f3ec4",
       "itf_json_hash": "232b7b75203ad1e403dbf454c4f3f598485f303bfa49e4699557e5a1d29b71d8"
     },
     "local_snapshot_store_load_contract/initCountForeignAsAttempt": {
@@ -22,7 +22,7 @@
       "max_samples": 20,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "f36cd71867134e2dc7e273aac6426c931e739aaadd4ce9b5204f72c83f77bb81",
+      "qnt_closure_hash": "44519ee8884bf7bdefd252d9396cc0c162b867a95242c37ad7b7e5ac8e5f3ec4",
       "itf_json_hash": "c1570efd0d99ebaff8449b1d035e86c0c1d4b9ce9325644cc5bf06f2e82debe0"
     },
     "local_snapshot_store_load_contract/initFailOnFirstDamaged": {
@@ -34,7 +34,7 @@
       "max_samples": 20,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "f36cd71867134e2dc7e273aac6426c931e739aaadd4ce9b5204f72c83f77bb81",
+      "qnt_closure_hash": "44519ee8884bf7bdefd252d9396cc0c162b867a95242c37ad7b7e5ac8e5f3ec4",
       "itf_json_hash": "c8ceebafbfd64370b4e0d82f0aaa071d775c782359bde14caba9c8814ce717c0"
     },
     "local_snapshot_store_load_contract/initNeverRelist": {
@@ -46,7 +46,7 @@
       "max_samples": 35,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "f36cd71867134e2dc7e273aac6426c931e739aaadd4ce9b5204f72c83f77bb81",
+      "qnt_closure_hash": "44519ee8884bf7bdefd252d9396cc0c162b867a95242c37ad7b7e5ac8e5f3ec4",
       "itf_json_hash": "03399fc8ec36fb09590f870e64f266f34b44349627b9c06df691821aa59ebc7b"
     },
     "local_snapshot_store_load_contract/relistStep": {
@@ -59,7 +59,7 @@
       "max_samples": 35,
       "max_steps": 18,
       "mbt": true,
-      "qnt_closure_hash": "f36cd71867134e2dc7e273aac6426c931e739aaadd4ce9b5204f72c83f77bb81",
+      "qnt_closure_hash": "44519ee8884bf7bdefd252d9396cc0c162b867a95242c37ad7b7e5ac8e5f3ec4",
       "itf_json_hash": "033be11e346b8f2d8a8bb232fd9bacc71f754b4f9e2e543692626f971571dcdf"
     }
   }
