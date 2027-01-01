@@ -13,20 +13,26 @@
 // So each call drops what it holds by itself and keeps the panics inside. The test fails with the
 // message of the call. What the call did not take goes with its owner, while the same failure unwinds.
 //
+// One call gives the values no reason to go: `child_test_kit` of a child whose behavior is under
+// `transform_messages`. The child has recorded values of the inner type. Pekko compares the reference
+// and returns the test kit, so the call must not fail, and the values stay with their owner (#4062).
+//
 // `test_kit_queue_drop_boundary.qnt` is about the owners of waiting values, and when they end. This
 // model is about one call each, and has one broken model for each call.
 //
 // `expect_effect` and `expect_effect_matching` hold an effect, and are no calls of this model (#3993).
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:45-51, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:88-114, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:172-183, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:219-225, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:265-275, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:300-332, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:828-836, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:205-209, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/BehaviorTestKitImpl.scala:219-230, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/Effect.scala:55-92, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/Effect.scala:220, testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:105-117
+// impl: actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:45-51, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:88-114, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:172-183, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:219-225, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:265-275, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:300-332, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:828-836, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:205-209, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:175-189, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:268-279, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/BehaviorTestKitImpl.scala:219-230, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/EffectfulActorContext.scala:138-209, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:316-333, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/Effect.scala:55-92, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/Effect.scala:220, testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:105-117
 // spec: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/TestProbeSpec.scala:137-157, actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/BehaviorTestKitSpec.scala:422
 // Differences: a value may fail as it is dropped, which the garbage collector never does.
 module assertion_message_drop_rules {
   // fraktor-added: what the test binary sees of one test. `made` counts the values of the test, `held`
-  // those that the call or its owner still has, and `dropped` those that were dropped.
+  // those that the call or its owner still has, and `dropped` those that were dropped. `mayFail` tells
+  // whether Pekko lets the call of the test fail.
   type Contract = {
     isOver: bool,
+    mayFail: bool,
     made: int,
     held: int,
     dropped: int,
@@ -45,14 +51,19 @@ module assertion_message_drop_rules {
   // fraktor-added: the test fails with the message of its call, and no panic of a value takes its place.
   pure def everyFailureIsShown(c: Contract): bool = c.shown == c.failures
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:205-209
+  // fraktor-added: a call that Pekko answers does not fail.
+  pure def noAnswerIsRefused(c: Contract): bool = c.failures > 0 implies c.mayFail
+
   // fraktor-added: the other tests of the binary run.
   pure def binaryGoesOn(c: Contract): bool = c.testsGoOn
 
-  // fraktor-added: all four rules together.
+  // fraktor-added: all five rules together.
   pure def contractHolds(c: Contract): bool = and {
     noValueGoesTwice(c),
     noValueStays(c),
     everyFailureIsShown(c),
+    noAnswerIsRefused(c),
     binaryGoesOn(c),
   }
 }
@@ -63,27 +74,32 @@ module assertion_message_drop_boundary {
   // fraktor-added: the most values that wait. With two, one may stay behind the call.
   pure val MAX_WAITING: int = 2
 
-  // fraktor-added: the calls that take every value that waits. An inbox for a reply goes with its
-  // replies, and a child with its effects.
+  // fraktor-added: the calls that take every value that waits. An inbox for a reply goes with its replies.
   pure val TAKES_ALL: Set[Call] = Set(ReplyIsOther, ReplyIsUnexpected, FisherFails, FishingTimesOut,
-    ProbeReceivesTooFew, ClassicProbeReceivesTooFew, ChildKeepsOtherType)
+    ProbeReceivesTooFew, ClassicProbeReceivesTooFew)
 
   // fraktor-added: the calls that take the oldest value, if there is one.
-  pure val TAKES_ONE: Set[Call] = Set(InboxFindsOther, ProbeFindsOther, ProbeFindsMessage)
+  pure val TAKES_ONE: Set[Call] = Set(InboxFindsOther, ProbeFindsOther, ProbeFindsMessage, AdapterRefusesOther)
 
-  // fraktor-added: the calls that fail only because a value waits.
-  pure val NEEDS_ONE: Set[Call] = Set(ReplyIsUnexpected, ProbeFindsMessage, FisherFails, ChildKeepsOtherType)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:205-209
+  // fraktor-added: the calls that take no value and return. Their values stay with the child.
+  pure val RETURNS: Set[Call] = Set(ChildKeepsOtherType, ChildKeepsOtherTimeout, ChildKeepsOtherTimer,
+    ChildKeepsOtherUnhandled)
+
+  // fraktor-added: the calls that are about a value that waits.
+  pure val NEEDS_ONE: Set[Call] =
+    Set(ReplyIsUnexpected, ProbeFindsMessage, FisherFails, AdapterRefusesOther).union(RETURNS)
 
   // fraktor-added: the calls that the test gives a value, or that make one: the expected message, an answer, the
   // input or the output of a mapping, or the message for an actor.
   pure val BRINGS_ONE: Set[Call] = Set(InboxFindsOther, ReplyIsOther, ProbeFindsOther, AskIsOver,
-    AnswerHasOtherType, AnswerMapsToOtherType, InputHasOtherType, InputMapsToOtherType, AdapterRefusesOther,
-    ActorHasStopped, ActorIsBusy, SystemIsGone)
+    AnswerHasOtherType, AnswerMapsToOtherType, InputHasOtherType, InputMapsToOtherType,
+    SpawnedAdapterRefusesOther, ActorHasStopped, ActorIsBusy, SystemIsGone)
 
   // fraktor-added: every call of the model.
-  pure val CALLS: Set[Call] = TAKES_ALL.union(TAKES_ONE).union(BRINGS_ONE)
+  pure val CALLS: Set[Call] = TAKES_ALL.union(TAKES_ONE).union(BRINGS_ONE).union(RETURNS)
 
-  // fraktor-added: a call that fails while it holds values.
+  // fraktor-added: a call that fails while it holds values, or that must return although values wait.
   // - `InboxFindsOther`: `TestInbox::expect_message`, `ReplyIsOther` and `ReplyIsUnexpected`:
   //   `ReplyInbox::expect_reply` and `expect_no_reply`.
   // - `ProbeFindsOther`, `ProbeFindsMessage`, `FisherFails`, `FishingTimesOut`, `ProbeReceivesTooFew`:
@@ -92,8 +108,13 @@ module assertion_message_drop_boundary {
   // - `AskIsOver`, `AnswerHasOtherType`, `AnswerMapsToOtherType`: `respond_with` and `adapt_response` of an
   //   ask that a behavior has started.
   // - `InputHasOtherType`, `InputMapsToOtherType`: `adapt` of a message adapter.
-  // - `AdapterRefusesOther`: `tell` of the reference that a message adapter has returned.
-  // - `ChildKeepsOtherType`: `child_test_kit` of a child that has recorded a message of another type.
+  // - `AdapterRefusesOther`: `run_one` of a kit whose inbox has messages from the reference of a message
+  //   adapter. The behavior has registered no adapter for their type.
+  // - `SpawnedAdapterRefusesOther`: `tell` of the reference of a spawned message adapter, whose function takes
+  //   another type.
+  // - `ChildKeepsOtherType`, `ChildKeepsOtherTimeout`, `ChildKeepsOtherTimer`, `ChildKeepsOtherUnhandled`:
+  //   `child_test_kit` of a child whose inner behavior has given messages of another type to `watch_with`,
+  //   to `set_receive_timeout` and to timers, or has left them unhandled.
   // - `ActorHasStopped`, `ActorIsBusy`, `SystemIsGone`: `TestActorRef::receive`.
   type Call =
     | InboxFindsOther
@@ -111,14 +132,19 @@ module assertion_message_drop_boundary {
     | InputHasOtherType
     | InputMapsToOtherType
     | AdapterRefusesOther
+    | SpawnedAdapterRefusesOther
     | ChildKeepsOtherType
+    | ChildKeepsOtherTimeout
+    | ChildKeepsOtherTimer
+    | ChildKeepsOtherUnhandled
     | ActorHasStopped
     | ActorIsBusy
     | SystemIsGone
 
-  // fraktor-added: how far the test is. `Holding` is the time between the taking and the failure, and
-  // `Unwinding` the time between the failure and the end of the test.
-  type Progress = Idle | Waiting | Holding | Unwinding | Over
+  // fraktor-added: how far the test is. `Holding` is the time between the taking and the end of the call,
+  // `Unwinding` the time between a failure and the end of the test, and `Returned` the same time after a
+  // call that has returned.
+  type Progress = Idle | Waiting | Holding | Unwinding | Returned | Over
 
   // fraktor-added: one test, and what the test binary has seen of it. `waiting` counts the values that the
   // owner has, and `inHand` those of the call.
@@ -153,6 +179,7 @@ module assertion_message_drop_boundary {
   // fraktor-added: projects the state into the boundary contract.
   pure def view(s: State): Contract = {
     isOver: s.progress == Over,
+    mayFail: not(s.call.in(RETURNS)),
     made: s.made,
     held: s.waiting + s.inHand,
     dropped: s.dropped,
@@ -163,7 +190,7 @@ module assertion_message_drop_boundary {
 
   // fraktor-added: whether `call` can fail while `waiting` values wait.
   pure def canWait(call: Call, waiting: int): bool = and {
-    waiting > 0 implies call.in(TAKES_ALL.union(TAKES_ONE)),
+    waiting > 0 implies call.in(TAKES_ALL.union(TAKES_ONE).union(RETURNS)),
     call.in(NEEDS_ONE) implies waiting > 0,
   }
 
@@ -225,17 +252,27 @@ module assertion_message_drop_boundary {
   // fraktor-added: the check fails.
   action refuse: bool = all {
     state.progress == Holding,
+    not(state.call.in(RETURNS)),
     state' = failed(state),
   }
 
-  // fraktor-added: the failure leaves the test. The owner goes, with the values that the call did not take.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:205-209
+  // fraktor-added: the call returns, and has dropped nothing.
+  action answer: bool = all {
+    state.progress == Holding,
+    state.call.in(RETURNS),
+    state' = { ...state, progress: Returned },
+  }
+
+  // fraktor-added: the test ends, by its failure or after the call has returned. The owner goes, with the
+  // values that the call did not take.
   action leave: bool = all {
-    state.progress == Unwinding,
+    state.progress.in(Set(Unwinding, Returned)),
     state' = { ...state, progress: Over, dropped: state.dropped + state.waiting, waiting: 0 },
   }
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { begin, take, refuse, leave }
+  action step: bool = any { begin, take, refuse, answer, leave }
 
   // fraktor-added: the defect of #4003. The call fails, the panic of a value in its hand meets the unwind, and
   // the process ends.
@@ -244,6 +281,14 @@ module assertion_message_drop_boundary {
     state.call == call,
     state.inHand > 0,
     state' = { ...failed(state), testsGoOn: false },
+  }
+
+  // fraktor-added: the defect of #4062. The call refuses a child that Pekko gives out, and the values of the
+  // child go as it fails.
+  action refuseIn(call: Call): bool = all {
+    state.progress == Holding,
+    state.call == call,
+    state' = failed({ ...state, inHand: state.waiting, waiting: 0 }),
   }
 
   // fraktor-added: negative control, a call whose panicking value takes the place of its message.
@@ -309,11 +354,23 @@ module assertion_message_drop_boundary {
   // fraktor-added: negative control, `MessageAdapter::adapt` drops an output of another type.
   action mutantInputMapsToOtherType: bool = abortIn(InputMapsToOtherType)
 
-  // fraktor-added: negative control, the reference of an adapter drops the message that it refuses.
+  // fraktor-added: negative control, `run_one` drops the message that no adapter takes as its failure unwinds.
   action mutantAdapterRefusesOther: bool = abortIn(AdapterRefusesOther)
 
-  // fraktor-added: negative control, `child_test_kit` drops the message of another type that the child has.
-  action mutantChildKeepsOtherType: bool = abortIn(ChildKeepsOtherType)
+  // fraktor-added: negative control, a spawned adapter drops the message that its function does not take.
+  action mutantSpawnedAdapterRefusesOther: bool = abortIn(SpawnedAdapterRefusesOther)
+
+  // fraktor-added: negative control, `child_test_kit` refuses a message of `watch_with` of another type.
+  action mutantChildKeepsOtherType: bool = refuseIn(ChildKeepsOtherType)
+
+  // fraktor-added: negative control, `child_test_kit` refuses a message of a receive timeout of another type.
+  action mutantChildKeepsOtherTimeout: bool = refuseIn(ChildKeepsOtherTimeout)
+
+  // fraktor-added: negative control, `child_test_kit` refuses a message of a timer of another type.
+  action mutantChildKeepsOtherTimer: bool = refuseIn(ChildKeepsOtherTimer)
+
+  // fraktor-added: negative control, `child_test_kit` refuses an unhandled message of another type.
+  action mutantChildKeepsOtherUnhandled: bool = refuseIn(ChildKeepsOtherUnhandled)
 
   // fraktor-added: negative control, `TestActorRef::receive` drops the message for a stopped actor.
   action mutantActorHasStopped: bool = abortIn(ActorHasStopped)
@@ -325,7 +382,7 @@ module assertion_message_drop_boundary {
   action mutantSystemIsGone: bool = abortIn(SystemIsGone)
 
   // fraktor-added: walks whose tests all make `call`, so that few of them are enough to see it fail.
-  action stepWith(call: Call): bool = any { beginWith(Set(call)), take, refuse, leave }
+  action stepWith(call: Call): bool = any { beginWith(Set(call)), take, refuse, answer, leave }
 
   // fraktor-added: walks that may take the mutant.
   action mutantStepMessageIsHidden: bool = any { step, mutantMessageIsHidden }
@@ -385,7 +442,22 @@ module assertion_message_drop_boundary {
   action mutantStepAdapterRefusesOther: bool = any { stepWith(AdapterRefusesOther), mutantAdapterRefusesOther }
 
   // fraktor-added: walks that may take the mutant.
+  action mutantStepSpawnedAdapterRefusesOther: bool =
+    any { stepWith(SpawnedAdapterRefusesOther), mutantSpawnedAdapterRefusesOther }
+
+  // fraktor-added: walks that may take the mutant.
   action mutantStepChildKeepsOtherType: bool = any { stepWith(ChildKeepsOtherType), mutantChildKeepsOtherType }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepChildKeepsOtherTimeout: bool =
+    any { stepWith(ChildKeepsOtherTimeout), mutantChildKeepsOtherTimeout }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepChildKeepsOtherTimer: bool = any { stepWith(ChildKeepsOtherTimer), mutantChildKeepsOtherTimer }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepChildKeepsOtherUnhandled: bool =
+    any { stepWith(ChildKeepsOtherUnhandled), mutantChildKeepsOtherUnhandled }
 
   // fraktor-added: walks that may take the mutant.
   action mutantStepActorHasStopped: bool = any { stepWith(ActorHasStopped), mutantActorHasStopped }
@@ -434,13 +506,32 @@ module assertion_message_drop_boundary {
     .expect(state.dropped == 1 and state.shown == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/BehaviorTestKitImpl.scala:219-230
-  // fraktor-added: the reference refuses the message at once. Pekko does so when the behavior takes it.
-  run adapterRefusesOtherTest = init.then(waitFor(AdapterRefusesOther, 0)).then(take).then(refuse)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:175-189
+  // fraktor-added: the reference puts both messages into the inbox. The behavior fails as it takes the first
+  // one, and the second one goes with the inbox.
+  run adapterRefusesOtherTest = init.then(waitFor(AdapterRefusesOther, 2)).then(take).then(refuse)
+    .expect(state.dropped == 1 and state.waiting == 1 and state.shown == 1 and invariant)
+    .then(leave)
+    .expect(state.dropped == 2 and state.testsGoOn and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:175-189
+  // fraktor-added: the function of a spawned adapter runs as the test sends, so the sending fails.
+  run spawnedAdapterRefusesOtherTest = init.then(waitFor(SpawnedAdapterRefusesOther, 0)).then(take).then(refuse)
     .expect(state.dropped == 1 and state.shown == 1 and invariant)
 
-  // fraktor-added: the record of a child goes with it, one value by itself and the other one beside.
-  run childKeepsOtherTypeTest = init.then(waitFor(ChildKeepsOtherType, 2)).then(take).then(refuse)
-    .expect(state.dropped == 2 and state.waiting == 0 and state.shown == 1 and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:205-209
+  // fraktor-added: the test gets the test kit of the child, which has both values until the test ends.
+  run childKeepsOtherTypeTest = init.then(waitFor(ChildKeepsOtherType, 2)).then(take).then(answer)
+    .expect(state.dropped == 0 and state.waiting == 2 and state.failures == 0 and invariant)
+    .then(leave)
+    .expect(state.dropped == 2 and state.testsGoOn and invariant)
+
+  // fraktor-added: a call that refuses such a child breaks the contract, although no value is lost.
+  run refusedChildTest = init
+    .then(waitFor(ChildKeepsOtherTimer, 1))
+    .then(take)
+    .then(mutantChildKeepsOtherTimer)
+    .expect(not(invariant) and state.testsGoOn and state.dropped == 1)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:112-117
   run actorHasStoppedTest = init.then(waitFor(ActorHasStopped, 0)).then(take).then(refuse)
