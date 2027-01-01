@@ -276,12 +276,13 @@ fn an_error_stays_a_no_stack_trace_on_every_way_to_a_cause() {
       ("with_cause", caused.clone()),
       ("with_cause twice", caused.clone().with_cause(ActorError::message("last"))),
       ("from_source", reopened),
-      ("from_panic_payload", ActorError::from_panic_payload(Box::new(error.clone()))),
-      ("from_panic_payload with a cause", ActorError::from_panic_payload(Box::new(caused.clone()))),
+      ("from_panic_payload", ActorError::from_panic_payload(Box::new(error))),
+      ("from_panic_payload with a cause", ActorError::from_panic_payload(Box::new(caused))),
     ] {
       let cause = FailureCause::from_actor_error(error.clone());
+      let cloned = cause.clone();
       assert!(cause.is::<Marked>() && cause.leaves_out_stack_trace(), "{way}");
-      assert!(cause.clone().leaves_out_stack_trace(), "{way}");
+      assert!(cloned.leaves_out_stack_trace(), "{way}");
       let value = ErrorCause::from_payload(Box::new(error));
       for (kind, leaves_out) in [
         (FailureKind::MessageHandling, true),
