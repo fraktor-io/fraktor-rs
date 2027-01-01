@@ -178,24 +178,30 @@ fn maybe(rng: &mut SplitMix64, items: &[&str]) -> Option<String> {
   (rng.below(3) != 0).then(|| pick(rng, items).to_owned())
 }
 
-/// Draws an MDC with integer values and with strings that are held as a `String`
-/// or as a `&'static str`, and the text Pekko's `toString` gives each value.
+/// Draws an MDC with integers, strings and the `null` of an absent string, and
+/// the text Scala's string interpolation gives each value (Logging.scala:1092-1097).
+/// A string is held in each of the types that a caller holds one in.
 fn draw_mdc(rng: &mut SplitMix64) -> (Mdc, BTreeMap<String, String>) {
+  const STRINGS: [&str; 6] = ["alice", "", "x y", "[b]", "null", "\"quoted\""];
   let mut mdc = Mdc::new();
   let mut text = BTreeMap::new();
   for _ in 0..rng.below(4) {
     let key = pick(rng, &["requestId", "user", "zone", "a"]).to_owned();
-    let value: &'static str = pick(rng, &["alice", "", "x y", "[b]"]);
-    let (value, value_text) = match rng.below(4) {
-      | 0 => (MdcValue::from(value), value.to_owned()),
-      | 1 => (MdcValue::new(value), value.to_owned()),
+    let string = STRINGS[usize::try_from(rng.below(STRINGS.len() as u64)).expect("an index")];
+    let (value, written) = match rng.below(7) {
+      | 0 => (MdcValue::from(string), string.to_owned()),
+      | 1 => (MdcValue::new(string), string.to_owned()),
+      | 2 => (MdcValue::new(Some(string.to_owned())), string.to_owned()),
+      | 3 => (MdcValue::new(Some(string)), string.to_owned()),
+      | 4 => (MdcValue::new(None::<String>), "null".to_owned()),
+      | 5 => (MdcValue::new(None::<&'static str>), "null".to_owned()),
       | _ => {
-        let value = i32::try_from(rng.below(2_001)).expect("a small number") - 1_000;
-        (MdcValue::from(value), value.to_string())
+        let number = i32::try_from(rng.below(2_001)).expect("a small number") - 1_000;
+        (MdcValue::from(number), number.to_string())
       },
     };
     mdc.insert(key.clone(), value);
-    text.insert(key, value_text);
+    text.insert(key, written);
   }
   (mdc, text)
 }
@@ -357,6 +363,31 @@ fn std_out_logger_prints_the_line_of_pekko_for_random_events() {
     let logger = Capture::default();
     let departure = first_departure(seed, &logger, |logger| logger.lines.borrow().clone());
     assert_eq!(departure, None, "seed {seed:#x}: (case, drawn, Pekko's line, printed line)");
+  }
+}
+
+// The values of Slf4jLoggerSpec "Support null values in custom MDC" (Slf4jLoggerSpec.scala:202-214) and
+// "put custom MDC values when specified" (:179-192), written by `StdOutLogger.formatMDC`
+// (Logging.scala:1092-1097): nothing for an empty MDC, `[key:value]` for each entry of another.
+#[test]
+fn std_out_logger_writes_a_null_mdc_value_as_null_and_a_string_as_its_text() {
+  let number = || ("ticketNumber", MdcValue::from(3671_i32));
+  let description = |value| ("ticketDesc", value);
+  for (entries, expected) in [
+    (vec![], ""),
+    (vec![description(MdcValue::new(None::<String>))], "[ticketDesc:null]"),
+    (vec![number(), description(MdcValue::new(None::<String>))], "[ticketDesc:null][ticketNumber:3671]"),
+    (vec![number(), description(MdcValue::new(None::<&'static str>))], "[ticketDesc:null][ticketNumber:3671]"),
+    (vec![description(MdcValue::new(Some("Custom MDC Values".to_owned())))], "[ticketDesc:Custom MDC Values]"),
+    (vec![description(MdcValue::new(Some("Custom MDC Values")))], "[ticketDesc:Custom MDC Values]"),
+    (vec![description(MdcValue::new("Custom MDC Values"))], "[ticketDesc:Custom MDC Values]"),
+    (vec![description(MdcValue::from("Custom MDC Values"))], "[ticketDesc:Custom MDC Values]"),
+  ] {
+    let mdc: Mdc = entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect();
+    let logger = Capture::default();
+    logger.print(&Info::new("src".to_owned(), 0, "message").with_diagnostics(mdc, None));
+    let lines = logger.lines.borrow();
+    assert!(lines[0].ends_with(&format!(" [src]{expected} message")), "expected `{expected}` in `{}`", lines[0]);
   }
 }
 
