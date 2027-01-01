@@ -27,6 +27,7 @@ use portable_atomic::{AtomicU64, Ordering};
 use crate::kernel::id_allocator::IdAllocator;
 
 use super::{DoubleLinkedListError, NodeId};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 
 #[cfg(test)]
 #[path = "double_linked_list_value_test.rs"]
@@ -92,7 +93,7 @@ struct Node<A> {
 }
 
 struct NodeArena<A> {
-  slots: Vec<Slot<A>>,
+  slots: DropOneByOne<Vec<Slot<A>>>,
   free_slots: Vec<usize>,
   list: u64,
   next_id: u64,
@@ -100,7 +101,7 @@ struct NodeArena<A> {
 
 impl<A> NodeArena<A> {
   const fn new(list: u64) -> Self {
-    Self { slots: Vec::new(), free_slots: Vec::new(), list, next_id: 0 }
+    Self { slots: DropOneByOne(Vec::new()), free_slots: Vec::new(), list, next_id: 0 }
   }
 
   fn locate(&self, id: NodeId) -> Option<SlotIndex> {
@@ -178,7 +179,7 @@ impl<A> NodeArena<A> {
   }
 
   fn release_all(&mut self) {
-    self.slots = Vec::new();
+    self.slots = DropOneByOne(Vec::new());
     self.free_slots = Vec::new();
   }
 }

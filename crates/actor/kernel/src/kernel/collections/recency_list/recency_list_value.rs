@@ -18,9 +18,11 @@
 //! updated.
 
 use alloc::{collections::BTreeMap, vec::Vec};
-use core::time::Duration;
+use core::{mem, time::Duration};
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
+use crate::kernel::user_value::UserValue;
 use fraktor_actor_port::Clock;
 
 #[cfg(test)]
@@ -47,8 +49,8 @@ mod tests;
 pub(crate) struct RecencyList<A> {
   clock: Arc<dyn Clock>,
   next_sequence: u64,
-  sequence_of: BTreeMap<A, u64>,
-  by_recency: BTreeMap<u64, Entry<A>>,
+  sequence_of: DropOneByOne<BTreeMap<A, u64>>,
+  by_recency: DropOneByOne<BTreeMap<u64, Entry<A>>>,
 }
 
 struct Entry<A> {
@@ -59,7 +61,7 @@ struct Entry<A> {
 impl<A: Ord + Clone> RecencyList<A> {
   /// Creates an empty list that stamps updates with the given clock.
   pub(crate) fn new(clock: Arc<dyn Clock>) -> Self {
-    Self { clock, next_sequence: 0, sequence_of: BTreeMap::new(), by_recency: BTreeMap::new() }
+    Self { clock, next_sequence: 0, sequence_of: DropOneByOne::default(), by_recency: DropOneByOne::default() }
   }
 
   /// Returns the number of values in the list.
@@ -86,18 +88,23 @@ impl<A: Ord + Clone> RecencyList<A> {
     let timestamp = self.clock.monotonic();
     let sequence = self.next_sequence;
     self.next_sequence += 1;
-    let value = match self.sequence_of.insert(value.clone(), sequence) {
-      | Some(previous) => self.by_recency.remove(&previous).map_or(value, |held| held.value),
-      | None => value,
-    };
-    self.by_recency.insert(sequence, Entry { value, timestamp });
+    let held = self.sequence_of.get_mut(&value).map(|held| mem::replace(held, sequence));
+    let held = held.and_then(|previous| self.by_recency.remove(&previous));
+    if let Some(held) = held {
+      self.by_recency.insert(sequence, Entry { timestamp, ..held });
+      drop(UserValue::new(value));
+    } else {
+      self.sequence_of.insert(value.clone(), sequence);
+      self.by_recency.insert(sequence, Entry { value, timestamp });
+    }
     self
   }
 
   /// Removes the value if the list holds it.
   pub(crate) fn remove(&mut self, value: &A) -> &mut Self {
-    if let Some(sequence) = self.sequence_of.remove(value) {
-      self.by_recency.remove(&sequence);
+    let removed = DropOneByOne(self.sequence_of.remove_entry(value));
+    if let Some((_, sequence)) = &*removed {
+      drop(DropOneByOne(self.by_recency.remove(sequence)));
     }
     self
   }
@@ -174,7 +181,7 @@ impl<A: Ord + Clone> RecencyList<A> {
       .into_iter()
       .filter_map(|sequence| self.by_recency.remove(&sequence))
       .map(|entry| {
-        self.sequence_of.remove(&entry.value);
+        drop(DropOneByOne(self.sequence_of.remove_entry(&entry.value)));
         entry.value
       })
       .collect()

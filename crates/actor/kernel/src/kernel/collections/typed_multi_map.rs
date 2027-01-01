@@ -35,6 +35,8 @@ use core::{
 
 use value_set::ValueSet;
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
+
 #[cfg(test)]
 #[path = "typed_multi_map_test.rs"]
 mod tests;
@@ -49,6 +51,25 @@ mod tests;
 /// leaves this one as it was.
 ///
 /// ```
+/// # use fraktor_actor_port::ExecutionHost;
+/// # struct Host;
+/// # impl ExecutionHost for Host {
+/// #   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), Box<dyn core::any::Any + Send>> {
+/// #     body();
+/// #     Ok(())
+/// #   }
+/// #   fn resume(&self, _payload: Box<dyn core::any::Any + Send>) -> ! {
+/// #     panic!("resumed")
+/// #   }
+/// #   fn context_id(&self) -> Option<usize> {
+/// #     None
+/// #   }
+/// #
+/// #   fn random_u64(&self) -> u64 {
+/// #     0x5eed
+/// #   }
+/// # }
+/// # fraktor_actor_port::define_execution_host!(Host);
 /// use core::{any::Any, borrow::Borrow, fmt::Debug, marker::PhantomData};
 /// use fraktor_actor_kernel::kernel::collections::typed_multi_map::{TypeFunction, TypedMultiMap};
 ///
@@ -77,7 +98,7 @@ mod tests;
 /// Key types that borrow equal `T`s name the same entry. They should select
 /// the same value type because [`get`](Self::get) visits the entire set.
 pub struct TypedMultiMap<T, F> {
-  map: BTreeMap<T, ValueSet>,
+  map: DropOneByOne<BTreeMap<T, ValueSet>>,
   function: PhantomData<fn() -> F>,
 }
 
@@ -87,7 +108,7 @@ impl<T, F> TypedMultiMap<T, F> {
   /// Corresponds to Pekko's `TypedMultiMap.empty`.
   #[must_use]
   pub const fn empty() -> Self {
-    Self::over(BTreeMap::new())
+    Self::over(DropOneByOne(BTreeMap::new()))
   }
 
   /// Returns the keys of the map, in ascending order.
@@ -100,7 +121,7 @@ impl<T, F> TypedMultiMap<T, F> {
     self.map.keys()
   }
 
-  const fn over(map: BTreeMap<T, ValueSet>) -> Self {
+  const fn over(map: DropOneByOne<BTreeMap<T, ValueSet>>) -> Self {
     Self { map, function: PhantomData }
   }
 }
@@ -128,6 +149,25 @@ impl<T: Clone + Ord, F> TypedMultiMap<T, F> {
   /// because of the type of its value:
   ///
   /// ```
+  /// # use fraktor_actor_port::ExecutionHost;
+  /// # struct Host;
+  /// # impl ExecutionHost for Host {
+  /// #   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), Box<dyn core::any::Any + Send>> {
+  /// #     body();
+  /// #     Ok(())
+  /// #   }
+  /// #   fn resume(&self, _payload: Box<dyn core::any::Any + Send>) -> ! {
+  /// #     panic!("resumed")
+  /// #   }
+  /// #   fn context_id(&self) -> Option<usize> {
+  /// #     None
+  /// #   }
+  /// #
+  /// #   fn random_u64(&self) -> u64 {
+  /// #     0x5eed
+  /// #   }
+  /// # }
+  /// # fraktor_actor_port::define_execution_host!(Host);
   /// # use core::borrow::Borrow;
   /// # use fraktor_actor_kernel::kernel::collections::typed_multi_map::{TypeFunction, TypedMultiMap};
   /// # struct Key(u32);
@@ -174,7 +214,7 @@ impl<T: Clone + Ord, F> TypedMultiMap<T, F> {
     let entries = self.map.iter().filter_map(|(key, values)| {
       ValueSet::without_value(Some(values), value).map(|remaining| (key.clone(), remaining))
     });
-    Self::over(entries.collect())
+    Self::over(DropOneByOne(entries.collect()))
   }
 
   /// Returns a map that has `key` and all its values removed.
@@ -209,6 +249,25 @@ impl<T: Clone + Ord, F> TypedMultiMap<T, F> {
   /// because of the type of its value:
   ///
   /// ```
+  /// # use fraktor_actor_port::ExecutionHost;
+  /// # struct Host;
+  /// # impl ExecutionHost for Host {
+  /// #   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), Box<dyn core::any::Any + Send>> {
+  /// #     body();
+  /// #     Ok(())
+  /// #   }
+  /// #   fn resume(&self, _payload: Box<dyn core::any::Any + Send>) -> ! {
+  /// #     panic!("resumed")
+  /// #   }
+  /// #   fn context_id(&self) -> Option<usize> {
+  /// #     None
+  /// #   }
+  /// #
+  /// #   fn random_u64(&self) -> u64 {
+  /// #     0x5eed
+  /// #   }
+  /// # }
+  /// # fraktor_actor_port::define_execution_host!(Host);
   /// # use core::borrow::Borrow;
   /// # use fraktor_actor_kernel::kernel::collections::typed_multi_map::{TypeFunction, TypedMultiMap};
   /// # struct Key(u32);
@@ -293,6 +352,6 @@ impl<T: Hash, F> Hash for TypedMultiMap<T, F> {
 
 impl<T: fmt::Debug, F> fmt::Debug for TypedMultiMap<T, F> {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    formatter.debug_tuple("TypedMultiMap").field(&self.map).finish()
+    formatter.debug_tuple("TypedMultiMap").field(&*self.map).finish()
   }
 }

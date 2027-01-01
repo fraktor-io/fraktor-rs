@@ -24,7 +24,10 @@ mod message_buffer_map;
 
 pub use message_buffer_map::MessageBufferMap;
 
-use alloc::collections::VecDeque;
+use alloc::{collections::VecDeque, vec::Vec};
+use core::fmt;
+
+use crate::kernel::user_value::UserValue;
 
 /// A first-in-first-out buffer of `(message, sender)` pairs.
 ///
@@ -34,9 +37,26 @@ use alloc::collections::VecDeque;
 /// on a `VecDeque`, so the original's manual link keeping has no counterpart
 /// here. [`head`](Self::head) returns an `Option` where the original returns
 /// `(null, null)` for an empty buffer.
-#[derive(Debug, Clone)]
 pub struct MessageBuffer<M, S> {
-  entries: VecDeque<(M, S)>,
+  // An entry holds two values of the user side by side, so each keeps the panic of its drop inside.
+  entries: VecDeque<(UserValue<M>, UserValue<S>)>,
+}
+
+impl<M: Clone, S: Clone> Clone for MessageBuffer<M, S> {
+  fn clone(&self) -> Self {
+    let copies = self.entries.iter().map(|(message, sender)| {
+      let message = UserValue::new(M::clone(message));
+      (message, UserValue::new(S::clone(sender)))
+    });
+    Self { entries: copies.collect() }
+  }
+}
+
+impl<M: fmt::Debug, S: fmt::Debug> fmt::Debug for MessageBuffer<M, S> {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    let entries: Vec<(&M, &S)> = self.entries.iter().map(|(message, sender)| (&**message, &**sender)).collect();
+    formatter.debug_struct("MessageBuffer").field("entries", &entries).finish()
+  }
 }
 
 impl<M, S> Default for MessageBuffer<M, S> {
@@ -67,7 +87,7 @@ impl<M, S> MessageBuffer<M, S> {
   /// Appends `(message, sender)` at the tail and returns the buffer, so
   /// calls can be chained as in the original.
   pub fn append(&mut self, message: M, sender: S) -> &mut Self {
-    self.entries.push_back((message, sender));
+    self.entries.push_back((UserValue::new(message), UserValue::new(sender)));
     self
   }
 
@@ -81,7 +101,7 @@ impl<M, S> MessageBuffer<M, S> {
   /// is empty.
   #[must_use]
   pub fn head(&self) -> Option<(&M, &S)> {
-    self.entries.front().map(|(message, sender)| (message, sender))
+    self.entries.front().map(|(message, sender)| (&**message, &**sender))
   }
 
   /// Calls `f` once for every entry, in the order they were appended.

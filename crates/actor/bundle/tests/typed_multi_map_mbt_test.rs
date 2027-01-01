@@ -34,6 +34,8 @@ use std::{
   rc::Rc,
 };
 
+// Link the execution host: the map keeps the panic of each drop inside.
+use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::collections::typed_multi_map::{TypeFunction, TypedMultiMap};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

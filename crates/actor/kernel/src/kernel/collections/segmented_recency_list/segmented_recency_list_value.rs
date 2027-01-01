@@ -21,6 +21,7 @@ use alloc::{collections::BTreeMap, vec::Vec};
 use core::time::Duration;
 
 use super::SegmentedRecencyListError;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
 use fraktor_actor_port::Clock;
 
@@ -51,8 +52,8 @@ mod tests;
 /// takes `O(k log n)` instead of Pekko's `O(k)`.
 pub(crate) struct SegmentedRecencyList<A> {
   limits: SegmentLimits,
-  segments: Vec<BTreeMap<u64, A>>,
-  nodes: BTreeMap<A, Node>,
+  segments: Vec<DropOneByOne<BTreeMap<u64, A>>>,
+  nodes: DropOneByOne<BTreeMap<A, Node>>,
   overall: Option<OverallRecency<A>>,
   next_sequence: u64,
 }
@@ -100,7 +101,7 @@ impl SegmentLimits {
 
 struct OverallRecency<A> {
   clock: Arc<dyn Clock>,
-  by_recency: BTreeMap<u64, Stamped<A>>,
+  by_recency: DropOneByOne<BTreeMap<u64, Stamped<A>>>,
 }
 
 struct Stamped<A> {
@@ -127,10 +128,10 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   pub(crate) fn new(limits: &[usize], clock: Option<Arc<dyn Clock>>) -> Result<Self, SegmentedRecencyListError> {
     let limits = SegmentLimits::new(limits)?;
     Ok(Self {
-      segments: (0..limits.segment_count()).map(|_| BTreeMap::new()).collect(),
+      segments: (0..limits.segment_count()).map(|_| DropOneByOne::default()).collect(),
       limits,
-      nodes: BTreeMap::new(),
-      overall: clock.map(|clock| OverallRecency { clock, by_recency: BTreeMap::new() }),
+      nodes: DropOneByOne::default(),
+      overall: clock.map(|clock| OverallRecency { clock, by_recency: DropOneByOne::default() }),
       next_sequence: 0,
     })
   }
@@ -222,17 +223,15 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
     let Some(earliest_kept) = overall.clock.monotonic().checked_sub(duration) else {
       return Ok(Vec::new());
     };
-    let expired: Vec<A> = overall
+    let expired: Vec<Node> = overall
       .by_recency
       .values()
       .take_while(|stamped| stamped.timestamp < earliest_kept)
-      .map(|stamped| stamped.value.clone())
+      .filter_map(|stamped| self.nodes.get(&stamped.value).copied())
       .collect();
     let mut removed = Vec::with_capacity(expired.len());
-    for value in expired {
-      if let Some(node) = self.nodes.get(&value).copied() {
-        removed.extend(self.remove_placed(node.level, node.sequence));
-      }
+    for node in expired {
+      removed.extend(self.remove_placed(node.level, node.sequence));
     }
     Ok(removed)
   }
@@ -330,10 +329,10 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
 
   fn remove_placed(&mut self, level: usize, sequence: u64) -> Option<A> {
     let value = self.segments[level].remove(&sequence)?;
-    if let Some(node) = self.nodes.remove(&value) {
-      if let Some(overall) = &mut self.overall {
-        overall.by_recency.remove(&node.overall_sequence);
-      }
+    // The caller gets this value, and no panic of the copies.
+    let copy = DropOneByOne(self.nodes.remove_entry(&value));
+    if let (Some((_, node)), Some(overall)) = (&*copy, &mut self.overall) {
+      drop(DropOneByOne(overall.by_recency.remove(&node.overall_sequence)));
     }
     Some(value)
   }

@@ -20,6 +20,7 @@ use alloc::{collections::BinaryHeap, vec::Vec};
 use core::cmp::{Ordering, Reverse};
 
 use super::backing_queue::BackingQueue;
+use crate::kernel::user_value::UserValue;
 
 #[cfg(test)]
 #[path = "priority_backing_queue_test.rs"]
@@ -31,7 +32,8 @@ mod tests;
 /// elements then leave in the order they came (`PriorityQueueStabilizer`).
 /// Without stability the order of equal elements is unspecified, as in Java.
 pub struct PriorityBackingQueue<E> {
-  entries: BinaryHeap<Reverse<Ranked<E>>>,
+  // Each element keeps the panic of its drop inside, so the heap may drop several in one go.
+  entries: BinaryHeap<Reverse<Ranked<UserValue<E>>>>,
   next_seq: u64,
   stable: bool,
 }
@@ -43,24 +45,24 @@ struct Ranked<E> {
   seq: u64,
 }
 
-impl<E: Ord> PartialEq for Ranked<E> {
+impl<E: Ord> PartialEq for Ranked<UserValue<E>> {
   fn eq(&self, other: &Self) -> bool {
     self.cmp(other) == Ordering::Equal
   }
 }
 
-impl<E: Ord> Eq for Ranked<E> {}
+impl<E: Ord> Eq for Ranked<UserValue<E>> {}
 
-impl<E: Ord> PartialOrd for Ranked<E> {
+impl<E: Ord> PartialOrd for Ranked<UserValue<E>> {
   fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
     Some(self.cmp(other))
   }
 }
 
-impl<E: Ord> Ord for Ranked<E> {
+impl<E: Ord> Ord for Ranked<UserValue<E>> {
   // `WrappedElementComparator`: the element first, then the arrival.
   fn cmp(&self, other: &Self) -> Ordering {
-    self.element.cmp(&other.element).then(self.seq.cmp(&other.seq))
+    E::cmp(&self.element, &other.element).then(self.seq.cmp(&other.seq))
   }
 }
 
@@ -98,19 +100,19 @@ impl<E: Ord> BackingQueue<E> for PriorityBackingQueue<E> {
   fn offer(&mut self, element: E) -> Result<(), E> {
     let seq = if self.stable { self.next_seq } else { 0 };
     self.next_seq = self.next_seq.wrapping_add(1);
-    self.entries.push(Reverse(Ranked { element, seq }));
+    self.entries.push(Reverse(Ranked { element: UserValue::new(element), seq }));
     Ok(())
   }
 
   fn poll(&mut self) -> Option<E> {
-    self.entries.pop().map(|Reverse(ranked)| ranked.element)
+    self.entries.pop().map(|Reverse(ranked)| ranked.element.into_inner())
   }
 
   fn peek(&self) -> Option<E>
   where
     E: Clone,
   {
-    self.entries.peek().map(|Reverse(ranked)| ranked.element.clone())
+    self.entries.peek().map(|Reverse(ranked)| E::clone(&ranked.element))
   }
 
   fn size(&self) -> usize {
@@ -145,8 +147,8 @@ impl<E: Ord> BackingQueue<E> for PriorityBackingQueue<E> {
   where
     E: Clone,
   {
-    let mut ranked: Vec<&Ranked<E>> = self.entries.iter().map(|Reverse(ranked)| ranked).collect();
+    let mut ranked: Vec<&Ranked<UserValue<E>>> = self.entries.iter().map(|Reverse(ranked)| ranked).collect();
     ranked.sort();
-    ranked.into_iter().map(|ranked| ranked.element.clone()).collect()
+    ranked.into_iter().map(|ranked| E::clone(&ranked.element)).collect()
   }
 }

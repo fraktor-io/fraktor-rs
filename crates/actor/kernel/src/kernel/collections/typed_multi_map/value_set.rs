@@ -26,12 +26,13 @@ use core::{
 use fraktor_actor_domain::collections::MappingRemoval;
 
 use super::erased_value::ErasedValue;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
 
 /// An immutable set of values, which can have several types. Clones share the
 /// values.
 #[derive(Clone, Default)]
-pub(super) struct ValueSet(Arc<Vec<Arc<dyn ErasedValue>>>);
+pub(super) struct ValueSet(Arc<DropOneByOne<Vec<Arc<dyn ErasedValue>>>>);
 
 impl ValueSet {
   pub(super) fn values<V: Any>(&self) -> impl Iterator<Item = &V> {
@@ -49,7 +50,7 @@ impl ValueSet {
     if self.contains(&value) {
       return self;
     }
-    let mut values = Vec::clone(&self.0);
+    let mut values = DropOneByOne::clone(&self.0);
     values.push(Arc::from(Box::new(value) as Box<dyn ErasedValue>));
     Self(Arc::new(values))
   }
@@ -61,7 +62,8 @@ impl ValueSet {
       | MappingRemoval::Unchanged => entry.cloned(),
       | MappingRemoval::RemoveKey => None,
       | MappingRemoval::RemoveValue => {
-        entry.map(|set| Self(Arc::new(set.0.iter().filter(|held| !held.is_equal_to(value)).cloned().collect())))
+        let remaining = |set: &Self| set.0.iter().filter(|held| !held.is_equal_to(value)).cloned().collect();
+        entry.map(|set| Self(Arc::new(DropOneByOne(remaining(set)))))
       },
     }
   }
