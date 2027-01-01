@@ -89,7 +89,7 @@ impl<M: Clone + Send + Sync + 'static, E: 'static> StubbedTimerScheduler<M, E> {
     let send_key = key.clone();
     let active_timers = self.active_timers.clone();
     let send_action: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-      let named = active_timers.read().get(&send_key).cloned();
+      let named = active_timers.snapshot().get(&send_key).cloned();
       if let Some(timer) = named {
         if timer.mode == TimerMode::SingleMode {
           remove(&active_timers, &send_key);
@@ -101,8 +101,8 @@ impl<M: Clone + Send + Sync + 'static, E: 'static> StubbedTimerScheduler<M, E> {
     let deliver = Arc::clone(&self.deliver);
     let entry_msg = Arc::clone(&msg_arc);
     let timer = ActiveTimer::new(Arc::new(move || deliver(&entry_msg)), mode);
-    let overriding = self.active_timers.read().get(&key).is_some();
-    let before = self.active_timers.read();
+    let overriding = self.active_timers.snapshot().get(&key).is_some();
+    let before = self.active_timers.snapshot();
     let last = self.active_timers.replace(before.updated(&key, timer));
     let effect = TimerScheduled::new(key, recorded_msg, (delay, mode, overriding), send_action);
     self.effects.push(Effect::TimerScheduled(effect));
@@ -113,7 +113,7 @@ impl<M: Clone + Send + Sync + 'static, E: 'static> StubbedTimerScheduler<M, E> {
 
 /// Mirrors `activeTimers -= key`.
 fn remove(active_timers: &ActiveTimers, key: &TimerKey) {
-  let before = active_timers.read();
+  let before = active_timers.snapshot();
   let last = active_timers.replace(before.removed(key));
   drop((before, last));
 }
@@ -157,11 +157,11 @@ impl<M: Clone + Send + Sync + 'static, E: Send + 'static> TimerSchedulerImpl<M> 
   }
 
   fn is_timer_active(&self, key: &TimerKey) -> bool {
-    self.active_timers.read().get(key).is_some()
+    self.active_timers.snapshot().get(key).is_some()
   }
 
   fn cancel(&self, key: &TimerKey) {
-    if self.active_timers.read().get(key).is_some() {
+    if self.active_timers.snapshot().get(key).is_some() {
       self.effects.push(Effect::TimerCancelled(key.clone()));
       remove(&self.active_timers, key);
     }
