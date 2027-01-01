@@ -32,6 +32,7 @@ use crate::{
   context::ActorContext,
   internal::supervision::{CaughtFailure, FailureMatcher, SupervisorSignal},
   logging::LogLevel,
+  stash::UnstashError,
 };
 
 /// Resumes message processing with the current behavior (or the stashed
@@ -52,15 +53,15 @@ impl<T: 'static> ResumeSupervisor<T> {
     Self { matcher, logging_enabled, log_level, _marker: PhantomData }
   }
 
+  /// Goes on with the behavior that an unstash ran if `error` is the failure of that unstash, and with
+  /// the current one after any other failure (`Supervision.scala:173-182`).
   fn handle_error(&self, ctx: &mut dyn ActorContext<T>, error: ActorError) -> Result<Behavior<T>, ActorError> {
     let failure = CaughtFailure::new(error);
     if self.matcher.matches(failure.error()) {
       FailureMatcher::log_failure(ctx, self.logging_enabled, self.log_level, "ResumeSupervisor", None, &failure);
-      if let Some(unstash_behavior) = ctx.take_behavior_on_failure() {
-        Ok(unstash_behavior)
-      } else {
-        Ok(Behaviors::same())
-      }
+      let unstashed =
+        if UnstashError::recall_behavior(ctx, failure.error()) { ctx.take_behavior_on_failure() } else { None };
+      Ok(unstashed.unwrap_or_else(Behaviors::same))
     } else {
       Err(failure.into_error())
     }

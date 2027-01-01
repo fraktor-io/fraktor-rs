@@ -282,20 +282,16 @@ pub trait ActorContext<T: 'static> {
   /// Mirrors `ActorContext.setLoggerName`.
   fn set_logger_name(&mut self, name: &str);
 
-  /// Keeps `behavior` as the behavior of the actor should the message a
-  /// stash hands it now fail, unless an unstash further out already keeps
-  /// one, and answers whether it kept it.
+  /// Keeps `behavior` as the one that failed at a message of a stash, unless
+  /// the context already keeps one, and answers whether it kept it.
   ///
   /// Mirrors the behavior Pekko's `UnstashException` carries out of
   /// `StashBufferImpl.unstash`, which `ActorAdapter` installs before it
   /// rethrows the cause, so that `PreRestart` and `PostStop` reach the
-  /// behavior that failed, past every interceptor around it. The outermost
-  /// unstash wraps the failure last, so its behavior is the one installed. A
-  /// typed actor cannot catch the panic without `std`, so a stash keeps the
-  /// behavior before the message and calls
-  /// [`forget_behavior_on_failure`](Self::forget_behavior_on_failure) once the
-  /// message is handled. A context with no actor behind it, such as the
-  /// stubbed one of the test kit, keeps nothing.
+  /// behavior that failed, past every interceptor around it. An unstash keeps
+  /// the behavior after the failure and ties it to that failure, so each one
+  /// of several failures has its own. Who handles a failure recalls the
+  /// behavior of that one. A context with no actor behind it keeps nothing.
   fn keep_behavior_on_failure(&mut self, _behavior: &Behavior<T>) -> bool {
     false
   }

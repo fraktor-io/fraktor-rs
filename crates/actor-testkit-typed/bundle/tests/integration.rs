@@ -203,6 +203,7 @@ mod typed_supervising_classic_spec;
 mod typed_watching_classic_spec;
 mod typed_watching_classic_test;
 mod unmatched_panic_description_test;
+mod unstash_failure_at_hand_test;
 mod unstash_failure_test;
 mod unstash_pre_restart_failure_test;
 mod unstash_signal_target_test;

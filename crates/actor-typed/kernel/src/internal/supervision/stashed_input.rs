@@ -116,9 +116,9 @@ impl<T: Send + 'static> StashedInput<T> {
   ///
   /// Follows the steps of `StashBufferImpl.interpretUnstashedMessages`
   /// (`StashBufferImpl.scala:192-257`): the inputs behind one that stops the
-  /// actor go to the dead letters, and while a behavior handles an input the
-  /// context keeps it, so that a failure, which gets the layer of an
-  /// [`UnstashError`], signals `PreRestart` or `PostStop` to it. A
+  /// actor go to the dead letters, and a failure gets the layer of an
+  /// [`UnstashError`], with which the context keeps the behavior for
+  /// `PreRestart` or `PostStop`. A
   /// `StashBuffer` itself needs messages of one type that are `Clone`, which
   /// these inputs are not.
   ///
@@ -137,11 +137,7 @@ impl<T: Send + 'static> StashedInput<T> {
         return Ok(behavior);
       };
       let current = behavior;
-      let kept = ctx.keep_behavior_on_failure(&current);
       let next = UnstashError::wrapping(ctx, &current, |ctx| input.interpret(ctx, &current))?;
-      if kept {
-        ctx.forget_behavior_on_failure();
-      }
       // The behavior that handled an input has started what it answered, so
       // this only resolves `same` and `unhandled`.
       behavior = if next.is_alive() { next.canonicalize(&current, ctx)? } else { next };

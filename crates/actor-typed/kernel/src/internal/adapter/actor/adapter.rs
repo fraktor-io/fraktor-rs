@@ -49,14 +49,14 @@ use crate::{
       AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage,
     },
     behavior::PartialAnyReceive,
-    context::erased::ErasedContextView,
+    context::erased::{ErasedContextView, FailedUnstash},
     supervision::{SupervisorSignal, TypedActorFailedError},
     timer::{actor::ActorTimersHandle, TimerMsg},
     UserDrop,
   },
   logging::{ActorLogger, LogLevel},
   props::{DispatcherSelector, MailboxSelector, Props as TypedProps},
-  stash::UnstashError,
+  stash::{CaughtFailure, UnstashError},
 };
 
 /// A kernel actor that lets a typed behavior handle its messages and
@@ -205,12 +205,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// it. The caller [discards](ClassicActorContext::discard) one that nobody has
   /// taken.
   fn handle_message(&mut self, classic: &mut ClassicActorContext<'_>, slot: &mut Option<T>) -> Result<(), ActorError> {
-    UnstashError::unwrapping(|| self.interpret_message(classic, slot))
+    let outcome = UnstashError::catching(|| self.interpret_message(classic, slot));
+    outcome.map_err(|failure| self.handle_failure(classic, failure))
   }
 
   /// Handles `message`, which has come in no envelope of its own.
   fn handle_owned(&mut self, classic: &mut ClassicActorContext<'_>, message: T) -> Result<(), ActorError> {
-    UnstashError::unwrapping(|| self.interpret_owned(classic, message))
+    let outcome = UnstashError::catching(|| self.interpret_owned(classic, message));
+    outcome.map_err(|failure| self.handle_failure(classic, failure))
   }
 
   fn interpret_owned(&mut self, classic: &mut ClassicActorContext<'_>, message: T) -> Result<(), ActorError> {
@@ -242,7 +244,8 @@ impl<T: Send + 'static> ActorAdapter<T> {
     classic: &mut ClassicActorContext<'_>,
     message: Box<dyn Any + Send>,
   ) -> Result<(), ActorError> {
-    UnstashError::unwrapping(|| self.interpret_any_message(classic, message))
+    let outcome = UnstashError::catching(|| self.interpret_any_message(classic, message));
+    outcome.map_err(|failure| self.handle_failure(classic, failure))
   }
 
   fn interpret_any_message(
@@ -282,7 +285,8 @@ impl<T: Send + 'static> ActorAdapter<T> {
     classic: &mut ClassicActorContext<'_>,
     message: Message,
   ) -> Result<(), ActorError> {
-    UnstashError::unwrapping(|| self.interpret_type_mismatch(classic, message))
+    let outcome = UnstashError::catching(|| self.interpret_type_mismatch(classic, message));
+    outcome.map_err(|failure| self.handle_failure(classic, failure))
   }
 
   fn interpret_type_mismatch(
@@ -383,7 +387,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
     });
     match caught {
       | Ok(()) => Ok(()),
-      | Err(failure) if adapted => Err(UnstashError::unwrap_caught(failure)),
+      | Err(failure) if adapted => Err(self.handle_failure(classic, failure)),
       | Err(failure) => self.adaption_failed(classic, failure.into_error()),
     }
   }
@@ -398,7 +402,8 @@ impl<T: Send + 'static> ActorAdapter<T> {
   }
 
   fn handle_signal(&mut self, classic: &mut ClassicActorContext<'_>, signal: &Signal) -> Result<(), ActorError> {
-    UnstashError::unwrapping(|| self.interpret_signal(classic, signal))
+    let outcome = UnstashError::catching(|| self.interpret_signal(classic, signal));
+    outcome.map_err(|failure| self.handle_failure(classic, failure))
   }
 
   fn interpret_signal(&mut self, classic: &mut ClassicActorContext<'_>, signal: &Signal) -> Result<(), ActorError> {
@@ -414,7 +419,8 @@ impl<T: Send + 'static> ActorAdapter<T> {
     classic: &mut ClassicActorContext<'_>,
     signal: SupervisorSignal,
   ) -> Result<(), ActorError> {
-    UnstashError::unwrapping(|| self.interpret_supervisor_signal(classic, signal))
+    let outcome = UnstashError::catching(|| self.interpret_supervisor_signal(classic, signal));
+    outcome.map_err(|failure| self.handle_failure(classic, failure))
   }
 
   fn interpret_supervisor_signal(
@@ -450,6 +456,9 @@ impl<T: Send + 'static> ActorAdapter<T> {
       | NextBehaviorStep::Fail => {
         if let Some(cause) = next.failed_cause() {
           if self.rethrow_typed_failure {
+            // An unstash may have put its layer around the cause below the supervisor that handled it
+            // (`ActorAdapter.scala:160-162`).
+            self.recall_behavior_of_failure(classic, cause);
             let cause = UnstashError::unwrap(cause);
             let described = classic.system().describe_failure(cause).unwrap_or_else(|| cause.clone());
             return Err(ActorError::from(TypedActorFailedError::new(described)));
@@ -506,6 +515,37 @@ impl<T: Send + 'static> ActorAdapter<T> {
     }
   }
 
+  /// Takes one layer off the failure of an input, and keeps the behavior of the unstash that it has
+  /// left, if any, for the last signal.
+  ///
+  /// Mirrors `ActorAdapter.handleUnstashException` (`ActorAdapter.scala:156-166`), which installs a
+  /// behavior only for an `UnstashException`. [`Self::next`] has looked into a
+  /// [`TypedActorFailedError`] already. A panic with anything else goes on as it is.
+  #[cold]
+  fn handle_failure(&mut self, classic: &ClassicActorContext<'_>, failure: CaughtFailure) -> ActorError {
+    match failure.error() {
+      | Some(error) if error.is::<TypedActorFailedError>() => {},
+      | Some(error) => self.recall_behavior_of_failure(classic, error),
+      | None => self.clear_behavior_on_failure(classic),
+    }
+    UnstashError::unwrap_caught(failure)
+  }
+
+  /// Keeps the behavior of the unstash that `error` has left for the last signal, and forgets every
+  /// other one.
+  fn recall_behavior_of_failure(&mut self, classic: &ClassicActorContext<'_>, error: &ActorError) {
+    let recalled = UnstashError::identity(error).zip(self.state.cold_mut()).and_then(|(failure, cold)| {
+      FailedUnstash::recall(&mut cold.failed_unstashes, failure, &mut cold.on_failure, &mut cold.nested_on_failure);
+      Some((cold.on_failure.take()?, mem::take(&mut cold.nested_on_failure)))
+    });
+    self.clear_behavior_on_failure(classic);
+    if let Some((behavior, layers)) = recalled {
+      let cold = self.state.ensure_cold_mut();
+      cold.on_failure.0 = Some(behavior);
+      cold.nested_on_failure = layers;
+    }
+  }
+
   /// Forgets the behaviors a failed unstash left behind. Nearly every input finds
   /// none, so it asks first instead of dropping what is not there.
   #[inline]
@@ -514,7 +554,15 @@ impl<T: Send + 'static> ActorAdapter<T> {
       if !cold.nested_on_failure.is_empty() {
         cold.nested_on_failure.clear();
       }
-      if let Some(left_behind) = cold.on_failure.take() {
+      let left_behind = cold.on_failure.take();
+      if !cold.failed_unstashes.is_empty() {
+        let failed_unstashes = mem::take(&mut cold.failed_unstashes);
+        failed_unstashes
+          .into_iter()
+          .filter_map(FailedUnstash::into_behavior)
+          .for_each(|behavior| self.release(classic, behavior));
+      }
+      if let Some(left_behind) = left_behind {
         self.release(classic, left_behind);
       }
     }

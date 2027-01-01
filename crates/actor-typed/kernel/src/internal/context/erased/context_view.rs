@@ -642,6 +642,14 @@ impl<U: Send + 'static> ErasedActorContext for ErasedContextView<'_, U> {
     self.erased.forget_behavior_on_failure();
   }
 
+  fn tie_behavior_to_failure(&mut self, failure: &Arc<()>) {
+    self.erased.tie_behavior_to_failure(failure);
+  }
+
+  fn recall_behavior_of_failure(&mut self, failure: &Arc<()>) {
+    self.erased.recall_behavior_of_failure(failure);
+  }
+
   fn take_behavior_on_failure_erased(&mut self, expected_type: TypeId) -> Option<Box<dyn Any>> {
     self.erased.take_behavior_on_failure_erased(expected_type)
   }

@@ -66,6 +66,8 @@ pub(crate) enum Kind {
   Nested,
   Untidy,
   Deep,
+  Guarded,
+  Replace,
 }
 
 /// How the behavior starts after the backoff.
@@ -141,11 +143,13 @@ pub(crate) enum Event {
 pub(crate) struct Input {
   id: i64,
   kind: Kind,
+  /// Whether the behavior below a guard gets the message, which the one of the actor has taken.
+  is_guarded: bool,
 }
 
 impl Input {
   pub(crate) fn new(id: i64, kind: Kind) -> Self {
-    Self { id, kind }
+    Self { id, kind, is_guarded: false }
   }
 }
 
@@ -170,6 +174,18 @@ impl fmt::Display for CleanupError {
 }
 
 impl Error for CleanupError {}
+
+/// What only a guard handles, which is a supervisor inside an unstash.
+#[derive(Debug)]
+struct GuardedError;
+
+impl fmt::Display for GuardedError {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("a failure for the guard")
+  }
+}
+
+impl Error for GuardedError {}
 
 /// Notes each last signal that passes it on its way to the behavior of the actor.
 struct Interceptor(SharedRecord);
@@ -205,6 +221,8 @@ struct Record {
   starts_as_stopped: bool,
   /// Whether the interceptor has seen the signal that a behavior gets next.
   is_intercepted: bool,
+  /// Whether a guard sends the next signal. The actor itself does not restart then.
+  is_guard_next: bool,
 }
 
 impl Record {
@@ -244,11 +262,12 @@ impl SharedRecord {
     self.lock().events.push(event);
   }
 
-  /// Notes that the behavior `to` gets `signal`.
-  fn note_signal(&self, signal: Signal, to: i64) {
+  /// Notes that the behavior `to` gets `signal`, and tells whether a guard has sent it.
+  fn note_signal(&self, signal: Signal, to: i64) -> bool {
     let mut record = self.lock();
     let is_intercepted = mem::take(&mut record.is_intercepted);
     record.events.push(Event::Signalled(Sent { signal, to, is_intercepted }));
+    mem::take(&mut record.is_guard_next)
   }
 
   /// Sets how the next start answers, and returns how often the actor has started.
@@ -303,8 +322,8 @@ impl SharedRecord {
         let Some(seen) = Signal::of(signal) else {
           return Ok(Behaviors::unhandled());
         };
-        signalled.note_signal(seen, number);
-        if let (Signal::PreRestart, Some(pool)) = (seen, &signalled.holds) {
+        let is_of_a_guard = signalled.note_signal(seen, number);
+        if let (Signal::PreRestart, false, Some(pool)) = (seen, is_of_a_guard, &signalled.holds) {
           pool.hold_run();
         }
         match cleanup {
@@ -327,7 +346,7 @@ impl SharedRecord {
       self.lock().declined.push(input.id);
       return Ok(Behaviors::unhandled());
     }
-    if number > 0 {
+    if number > 0 && !input.is_guarded {
       self.note(Event::Handled(input.id));
     }
     match input.kind {
@@ -338,8 +357,24 @@ impl SharedRecord {
       | Kind::Nested | Kind::Untidy | Kind::Deep => {
         let kind = if input.kind == Kind::Deep { Kind::Nested } else { Kind::Fail };
         let cleanup = if input.kind == Kind::Untidy { Cleanup::PanicsAsAMessage } else { Cleanup::PanicsOtherwise };
-        stash.stash(Input { id: input.id, kind });
+        stash.stash(Input { kind, ..input });
         Ok(stash.unstash_all(ctx, self.behavior(if number > 0 { 0 } else { number - 1 }, stash.clone(), cleanup)))
+      },
+      | Kind::Guarded if number == 0 => Err(ActorError::from(GuardedError)),
+      | Kind::Guarded if input.is_guarded => {
+        self.lock().is_guard_next = true;
+        stash.stash(input);
+        stash.try_unstash_all(ctx, self.behavior(0, stash.clone(), Cleanup::PanicsOtherwise))
+      },
+      | Kind::Guarded => {
+        stash.stash(Input { is_guarded: true, ..input });
+        let below = self.behavior(number + 1, stash.clone(), Cleanup::Works);
+        stash.try_unstash_all(ctx, below.on_failure::<GuardedError>(SupervisorStrategy::restart()))
+      },
+      | Kind::Replace => {
+        stash.stash(Input { kind: Kind::Fail, ..input });
+        let replaced = stash.try_unstash_all(ctx, self.behavior(0, stash.clone(), Cleanup::PanicsOtherwise));
+        replaced.map_err(|_| ActorError::custom(OTHER_FAILURE))
       },
       | Kind::Escape | Kind::Decline => Err(ActorError::custom(OTHER_FAILURE)),
     }

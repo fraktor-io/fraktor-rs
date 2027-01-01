@@ -284,8 +284,17 @@ pub trait ErasedActorContext {
     None
   }
 
-  /// Forgets any behavior kept for failure recovery.
+  /// Forgets any behavior kept for failure recovery. One that is
+  /// [tied to a failure](Self::tie_behavior_to_failure) stays.
   fn forget_behavior_on_failure(&mut self) {}
+
+  /// Ties the behavior kept for failure recovery to `failure`, so that the
+  /// context can keep another one for another failure.
+  fn tie_behavior_to_failure(&mut self, _failure: &Arc<()>) {}
+
+  /// Keeps the behavior that is tied to `failure` for failure recovery again,
+  /// in place of any other, or none when `failure` has none.
+  fn recall_behavior_of_failure(&mut self, _failure: &Arc<()>) {}
 
   /// Takes and clears the behavior kept for failure recovery when its runtime
   /// type matches `expected_type`.

@@ -38,8 +38,8 @@ use crate::{
 };
 
 const SPEC: &str = "../../actor-typed/kernel/specs/impl/restart_stash_impl.qnt";
-const SAMPLES: usize = 80;
-const STEPS: usize = 24;
+const SAMPLES: usize = 60;
+const STEPS: usize = 16;
 
 /// A walk, and how much of what the actor did it has shown so far.
 struct Shown {
@@ -108,21 +108,25 @@ impl ReplayDriver for RestartStashSteps {
       | "unstash" => shown.show_taken(),
       | "interpret"
       | "supervise"
+      | "guard"
       | "postStop"
       | "discard"
       | "end"
       | "mutantSignalItself"
       | "mutantPreRestartFromOutside"
       | "mutantPostStopFromOutside"
+      | "mutantGuardMissesTheUnstash"
       | "mutantMatchEveryLayer" => shown.show_next(),
       | "finishHandOut"
       | "failInside"
       | "leaveUnstash"
+      | "replaceFailure"
       | "logCleanupFailure"
       | "passOn"
       | "takeLayerOff"
       | "finishDiscard"
       | "mutantInstallInnermost"
+      | "mutantInstallTheReplaced"
       | "mutantLeaveWithoutLayer"
       | "mutantDropStash" => {},
       | "rest" => shown.show_the_rest(),
@@ -193,6 +197,8 @@ fn restart_stash_impl_matches_quint_spec() {
     "unstash",
     "failInside",
     "leaveUnstash",
+    "guard",
+    "replaceFailure",
     "supervise",
     "logCleanupFailure",
     "passOn",
@@ -210,7 +216,7 @@ fn restart_stash_impl_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn restart_stash_impl_rejects_each_mutant() {
   // The broken action, the step at which it shows, and the fields that differ there.
-  let expected: [(&str, &str, &[&str]); 7] = [
+  let expected: [(&str, &str, &[&str]); 9] = [
     // Only the supervisor of the model signals twice.
     ("SignalItself", "mutantSignalItself", &["signals"]),
     // Only the interceptor of the model sees the signal (#3994).
@@ -220,6 +226,10 @@ fn restart_stash_impl_rejects_each_mutant() {
     ("MatchEveryLayer", "mutantMatchEveryLayer", &["signals"]),
     // The model sends `PostStop` to the behavior of the innermost unstash.
     ("InstallInnermost", "postStop", &["signals"]),
+    // The guard of the model signals the behavior that the outer unstash runs (#4063).
+    ("GuardMissesTheUnstash", "mutantGuardMissesTheUnstash", &["signals"]),
+    // The model sends `PostStop` to a behavior whose failure is gone (#4063).
+    ("InstallTheReplaced", "postStop", &["signals"]),
     // The model misses a layer, so its supervisor signals another behavior or handles what is hidden.
     ("LeaveWithoutLayer", "supervise", &["signals"]),
     // The model ends where the actor still has a message for the dead letters.

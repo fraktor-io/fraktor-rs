@@ -6376,6 +6376,17 @@
     ],
     "scope": "\u5bb9\u91cf 3 \u3092 [1, 2, 3] \u3067\u57cb\u3081\u308b\u3068\u3001try_stash(4) \u306f Err(StashOverflowError) \u3092\u8fd4\u3059\u3002\u7d9a\u304f for_each \u306e\u5217\u306f [1, 2, 3] \u306e\u307e\u307e\u3067\u3001unstash_all \u306f 1\u30012\u30013 \u306e\u9806\u306b\u914d\u9001\u3057\u3066\u7a7a\u306b\u3059\u308b\u3002\u5b9f ActorSystem \u3067 stash_buffer_replays_overflow_and_preservation \u304c\u7167\u5408\u3059\u308b\u3002\u5185\u90e8\u306e\u6e80\u676f\u5224\u5b9a\u3092\u7a7a\u304d\u5bb9\u91cf\u306e\u8a08\u7b97\u306b\u66ff\u3048\u305f\u5bfe\u7167\u3067\u3082\u540c\u3058\u516c\u958b\u89b3\u6e2c\u3092\u5f97\u305f\uff08docs/design/srs-ears-gherkin-pilot.md \u306e\u300cStashBuffer \u306e\u516c\u958b\u89b3\u6e2c\u3068\u5bfe\u7167\u300d\uff09\u3002"
   },
+  "unstash-failure-at-hand": {
+    "pbt": [
+      "crates/actor-testkit-typed/bundle/tests/unstash_failure_at_hand_test.rs#a_signal_after_two_failed_unstashes_goes_to_the_behavior_of_the_one_handed_on",
+      "crates/actor-testkit-typed/bundle/tests/unstash_failure_at_hand_test.rs#a_behavior_test_kit_resumes_with_the_behavior_of_the_failure_handed_on"
+    ],
+    "quint": [
+      "crates/actor-typed/kernel/specs/interface/restart_stash_contract.qnt#invariant",
+      "crates/actor-typed/kernel/specs/interface/restart_stash_contract.qnt#aGuardSignalsTheUnstashBelowItselfTest"
+    ],
+    "scope": "A failed unstash ties its behavior to its own failure, and a supervisor or the actor adapter recalls the one of the failure that it holds. The restart_stash replay has a supervisor inside an unstash and a failure that replaces the one of an unstash. The tests of unstash_failure_at_hand_test.rs hand on the earlier or the later of two failures, also in the stubbed context of BehaviorTestKit."
+  },
   "stash-unstash-failure": {
     "pbt": [
       "crates/actor-testkit-typed/bundle/tests/unstash_failure_test.rs#a_described_panic_keeps_its_text_through_an_unstash",

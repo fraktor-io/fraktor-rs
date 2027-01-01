@@ -18,10 +18,13 @@
 
 mod context_view;
 mod erased_actor_context;
+mod failed_unstash;
 mod timer_scheduler_view;
 
 pub(crate) use context_view::ErasedContextView;
 #[doc(hidden)]
 pub use context_view::RewrapBehaviorFn;
 pub use erased_actor_context::ErasedActorContext;
+#[doc(hidden)]
+pub use failed_unstash::FailedUnstash;
 pub(crate) use timer_scheduler_view::ErasedTimerSchedulerView;

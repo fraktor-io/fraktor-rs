@@ -277,13 +277,12 @@ impl<T: 'static> StashBuffer<T> {
   /// one layer, as Pekko's `UnstashException`. A supervisor and the parent see
   /// the type below one layer (`Supervision.scala:78-79`,
   /// `ActorAdapter.scala:156-166`), so not that of a failure inside an unstash
-  /// that another unstash started. From just before it hands a behavior a message
-  /// until that behavior returns, the call keeps the behavior with the actor,
-  /// unless an unstash further out already keeps one. If the actor instance
-  /// is later sent `PreRestart` or `PostStop`, the kept behavior gets it, as
+  /// that another unstash started. The call keeps the behavior that failed with
+  /// the actor, tied to this failure. If this
+  /// failure causes a `PreRestart` or `PostStop`, the kept behavior gets it, as
   /// Pekko's `UnstashException` carries it, and no interceptor or supervisor
-  /// around the unstash sees it. A failure outside that span, such
-  /// as one in the start of a behavior, keeps nothing new.
+  /// around the unstash sees it. A failure that the caller puts in place of this
+  /// one has no such behavior, and neither has one in the start of a behavior.
   ///
   /// Panics before delivering a head that is lent to a reader. For example,
   /// suppose the buffer holds `[1, 2]` and an [`exists`](Self::exists)
@@ -318,9 +317,9 @@ impl<T: 'static> StashBuffer<T> {
   ///
   /// Returns [`ActorError`] when starting, interpreting, or canonicalizing a
   /// behavior fails, and with [`BehaviorProtocolError::UnhandledUnstashStart`]
-  /// when `behavior` starts as `unhandled`. When message handling returns `Err`, the active behavior
-  /// remains registered via `keep_behavior_on_failure` for `PreRestart` /
-  /// `PostStop` delivery.
+  /// when `behavior` starts as `unhandled`. The error of a behavior that handles a message names that
+  /// behavior for `PreRestart` and `PostStop`, as [`Self::unstash`] says. Hand on the error itself to
+  /// keep that.
   pub fn try_unstash(
     &self,
     ctx: &mut dyn ActorContext<T>,
@@ -461,11 +460,7 @@ impl<T: 'static> StashBuffer<T> {
       };
       remaining -= 1;
       let message = wrap(stashed);
-      let kept = ctx.keep_behavior_on_failure(&started);
       let result = UnstashError::wrapping(ctx, &started, |ctx| started.interpret_message(ctx, message.clone()))?;
-      if kept {
-        ctx.forget_behavior_on_failure();
-      }
       let next = Self::settle(ctx, &started, message, result);
       if !next.is_alive() {
         self.send_rest_to_dead_letters(ctx, remaining, wrap);
