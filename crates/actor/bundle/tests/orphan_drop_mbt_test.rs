@@ -167,6 +167,14 @@ const RAISED_AT_STOPPED_ACTOR: [(Listener, Shown, Shown); 2] = [
   (Listener::RaisesAndPanics, with_letters(1, 1, Raised::NoPanic), with_letters(1, 2 + LETTERS, Raised::NoPanic)),
 ];
 
+/// The subscriber runs the clean-up of a mailbox. What the mailbox has left waits behind the publication, as
+/// raised letters do. So no panic ends the clean-up, and each one is logged.
+const CLEANED_UP: [(Listener, Shown, Shown); 2] =
+  [(Listener::CleansUp, RAISED[0].1, RAISED[0].2), (Listener::CleansUpAndPanics, RAISED[1].1, RAISED[1].2)];
+
+const CLEANED_UP_AT_STOPPED_ACTOR: [(Listener, Shown, Shown); 2] =
+  [CLEANED_UP[0], (Listener::CleansUpAndPanics, RAISED_AT_STOPPED_ACTOR[1].1, RAISED_AT_STOPPED_ACTOR[1].2)];
+
 const fn with_letters(heard: usize, errors: usize, raised: Raised) -> Shown {
   Shown { letters: LETTERS, ..shown(heard, errors, raised) }
 }
@@ -430,6 +438,23 @@ fn letters_that_a_subscriber_raises_at_a_stopped_actor() {
   assert_shows("letters_that_a_subscriber_raises_at_a_stopped_actor", Route::StoppedActor, &RAISED_AT_STOPPED_ACTOR);
 }
 
+#[test]
+fn a_mailbox_that_is_cleaned_up_in_a_publication() {
+  assert_shows("a_mailbox_that_is_cleaned_up_in_a_publication", Route::WrappedDeadLetter, &CLEANED_UP);
+}
+
+#[test]
+fn a_mailbox_that_is_cleaned_up_in_a_publication_on_the_thread_of_the_sender() {
+  let name = "a_mailbox_that_is_cleaned_up_in_a_publication_on_the_thread_of_the_sender";
+  assert_shows(name, Route::SenderThreadLetter, &CLEANED_UP);
+}
+
+#[test]
+fn a_mailbox_that_is_cleaned_up_in_a_publication_of_a_stopped_actor() {
+  let name = "a_mailbox_that_is_cleaned_up_in_a_publication_of_a_stopped_actor";
+  assert_shows(name, Route::StoppedActor, &CLEANED_UP_AT_STOPPED_ACTOR);
+}
+
 /// The event sink of a system is handed each dead letter behind the subscribers, in the same publication.
 #[test]
 fn dead_letters_beside_an_event_sink() {
@@ -490,6 +515,8 @@ impl Case {
       Listener::LogPublishes,
       Listener::RaisesLetters,
       Listener::RaisesAndPanics,
+      Listener::CleansUp,
+      Listener::CleansUpAndPanics,
     ];
     let listeners: [(Route, &[Listener]); 29] = [
       (Route::PublishedEvent, &heard),
@@ -572,6 +599,9 @@ impl Fields for Shown {
   }
 }
 
+/// The steps of the model that send the value. In the second one a subscriber runs the clean-up of a mailbox.
+const SENDS: [&str; 2] = ["send", "cleanUpInPublication"];
+
 struct DropDriver {
   case: Option<Case>,
   shown: Shown,
@@ -595,9 +625,9 @@ impl ReplayDriver for DropDriver {
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     let action = step.action_taken();
     // A difference behind a send names the value. The broken steps have names of their own.
-    let place = match self.case.filter(|_| action == "send") {
+    let place = match self.case.filter(|_| SENDS.contains(&action)) {
       | Some(Case { route, listener, drop_panics }) => {
-        format!("send by {route:?} to {listener:?}, the drop panics: {drop_panics}")
+        format!("{action} by {route:?} to {listener:?}, the drop panics: {drop_panics}")
       },
       | None => action.to_string(),
     };
@@ -606,11 +636,11 @@ impl ReplayDriver for DropDriver {
     }
     match action {
       | "init" => (self.case, self.shown) = (None, Shown::NOTHING),
-      | "prepareAny" | "prepareLoud" | "prepareFor" | "prepareBurst" | "prepareAlong" => {
+      | "prepareAny" | "prepareLoud" | "prepareFor" | "prepareBurst" | "prepareCleanup" | "prepareAlong" => {
         self.case = Some(pick(step, "parcel")?);
       },
       | "rest" => {},
-      | action if action == "send" || MUTANTS.iter().any(|(mutant, _)| action == format!("mutant{mutant}")) => {
+      | action if SENDS.contains(&action) || MUTANTS.iter().any(|(mutant, _)| action == format!("mutant{mutant}")) => {
         let case = self.case.expect("the walk has a value");
         self.shown = *self.sent.borrow_mut().entry(case).or_insert_with(|| case.send_in_a_child());
       },
@@ -686,7 +716,7 @@ const ESCAPES: &[ExpectedDiff] = &[("raised", "ByDrop", "NoPanic")];
 const ESCAPES_UNLOGGED: &[ExpectedDiff] = &[("raised", "ByDrop", "NoPanic"), ("errors", "0", "1")];
 
 /// Each broken step of the model, with the fields in which the kernel differs from it.
-const MUTANTS: [(&str, &[ExpectedDiff]); 41] = [
+const MUTANTS: [(&str, &[ExpectedDiff]); 44] = [
   ("PublishedEventEscapes", ESCAPES_UNLOGGED),
   ("StreamBehindSystemEscapes", ESCAPES),
   ("BusEventEscapes", ESCAPES_UNLOGGED),
@@ -720,6 +750,9 @@ const MUTANTS: [(&str, &[ExpectedDiff]); 41] = [
   ("ThreadQueueGoesAtOnce", &[("raised", "Aborted", "ByListener")]),
   ("QueueIsSilent", &[("errors", "1", "3")]),
   ("QueueStays", &[("errors", "1", "3"), ("letters", "0", "2")]),
+  ("CleanupEndsEarly", &[("heard", "2", "3"), ("errors", "1", "3")]),
+  ("CleanupIsSilent", &[("errors", "1", "3")]),
+  ("CleanupGoesAtOnce", &[("raised", "Aborted", "ByListener")]),
   ("CellPassesPanicOn", &[("raised", "ByListener", "NoPanic"), ("errors", "1", "2")]),
   ("DropIsSilent", &[("errors", "0", "1")]),
   ("DropIsLoggedTwice", &[("errors", "2", "1")]),

@@ -193,6 +193,10 @@ impl SharedTables {
   ///
   /// Any other message is held until it is published, and dropped here. A panic of that drop ends
   /// the loop of the caller, and is not logged as the one of a message that somebody sent.
+  ///
+  /// On a thread that already publishes a dead letter, the message waits in the trampoline. Its
+  /// publication drops it then, and contains and logs the panic. So the loop goes on
+  /// (`unsubscribed_or_orphan_drop_boundary`, `cleanUpInPublication`).
   pub(super) fn publish_dead_letter(&self, message: Message, sender: ActorRef, recipient: &ActorRef, refusal: Refusal) {
     #[cfg(feature = "test-support")]
     if message.is::<ActorControl>() {
