@@ -30,8 +30,13 @@
 use core::{any::TypeId, time::Duration};
 use std::{
   any::Any,
-  panic::{catch_unwind, AssertUnwindSafe},
-  sync::{Arc, Mutex},
+  env,
+  panic::{catch_unwind, panic_any, AssertUnwindSafe},
+  process::Command,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
   thread,
 };
 
@@ -114,6 +119,35 @@ impl Drop for TimelessDropPanic {
   }
 }
 
+/// Counts its drop, and panics in it.
+struct LoudDrop(Arc<AtomicUsize>);
+
+impl Drop for LoudDrop {
+  fn drop(&mut self) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    panic!("expected panic of a drop");
+  }
+}
+
+/// Panics with a value whose drop panics when the receive timeout is looked at, and keeps another
+/// value for its own drop.
+struct LoudTimeless {
+  failure: Arc<AtomicUsize>,
+  _kept: Option<LoudDrop>,
+}
+
+impl MessageEnvelope for LoudTimeless {
+  type Message = String;
+
+  fn message_type_id(&self) -> TypeId {
+    TypeId::of::<String>()
+  }
+
+  fn receive_timeout_type_id(&self) -> TypeId {
+    panic_any(LoudDrop(Arc::clone(&self.failure)))
+  }
+}
+
 /// Records its starts and what it handles, and stashes an envelope.
 struct Recorder {
   record: Record,
@@ -192,6 +226,11 @@ fn receive_between(timeout: ReceiveTimeoutSetting) -> (Vec<String>, Vec<String>)
 
 /// Does that in a system whose log has `level`.
 fn receive_between_at(level: LogLevel, timeout: ReceiveTimeoutSetting) -> (Vec<String>, Vec<String>) {
+  receive_around(level, timeout, Message::from_envelope(Timeless))
+}
+
+/// Does that with `envelope` between the two messages.
+fn receive_around(level: LogLevel, timeout: ReceiveTimeoutSetting, envelope: Message) -> (Vec<String>, Vec<String>) {
   // A panic that ends the system shows in this process instead of ending it.
   let setup = ActorSystemSetup::empty()
     .with_setup(FatalErrorSettings::new(false))
@@ -203,7 +242,7 @@ fn receive_between_at(level: LogLevel, timeout: ReceiveTimeoutSetting) -> (Vec<S
   let recorder = Arc::clone(&record);
   let actor = system.actor_of(Props::new(move || Recorder { record: Arc::clone(&recorder), timeout }));
   actor.tell("before", actor.no_sender());
-  actor.tell(Message::from_envelope(Timeless), actor.no_sender());
+  actor.tell(envelope, actor.no_sender());
   actor.tell("after", actor.no_sender());
   system.run_until_idle();
   assert!(!system.is_terminated(), "the system goes on");
@@ -233,6 +272,56 @@ fn an_uncaught_error_is_not_logged_at_the_level_off() {
   let (record, errors) = receive_between_at(LogLevel::Off, timeout);
   assert_eq!(record, ["started", "before", "after"]);
   assert_eq!(errors, Vec::<String>::new());
+}
+
+const IN_CHILD: &str = "FRAKTOR_MESSAGE_ENVELOPE_PANIC_CHILD";
+
+/// Runs `body` in a child process of this binary, which must come to its end by itself: two panics
+/// at once end the process.
+fn in_a_child_process(name: &str, body: impl FnOnce()) {
+  if env::var_os(IN_CHILD).is_some() {
+    return body();
+  }
+  let (_, module) = module_path!().split_once("::").expect("a module of the test binary");
+  let path = format!("{module}::{name}");
+  let output = Command::new(env::current_exe().expect("the path of this test binary"))
+    .args(["--exact", &path, "--nocapture"])
+    .env(IN_CHILD, "1")
+    .output()
+    .expect("the test binary runs again");
+  let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+  assert!(output.status.success(), "{name} ended with {}:\n{stdout}\n{stderr}", output.status);
+  assert!(stdout.contains("1 passed"), "the child ran no test:\n{stdout}\n{stderr}");
+}
+
+/// Sends an envelope that panics with a loud value, and keeps another one when `keeps` says so.
+/// Each value goes once, its panic stays inside, and the actor goes on, whether the log of the
+/// system takes the failure or its level hides it.
+fn assert_loud_values_stay_inside(level: LogLevel, keeps: bool) {
+  let (failure, kept) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+  let envelope = LoudTimeless { failure: Arc::clone(&failure), _kept: keeps.then(|| LoudDrop(Arc::clone(&kept))) };
+  let timeout = ReceiveTimeoutSetting::Finite(Duration::from_secs(3600));
+  let (record, errors) = receive_around(level, timeout, Message::from_envelope(envelope));
+  assert_eq!(record, ["started", "before", "after"], "{level:?}");
+  assert_eq!(errors.len(), usize::from(level == LogLevel::Error), "{level:?}: {errors:?}");
+  let dropped = (failure.load(Ordering::SeqCst), kept.load(Ordering::SeqCst));
+  assert_eq!(dropped, (1, usize::from(keeps)), "{level:?}");
+}
+
+#[test]
+fn a_failure_that_the_level_off_hides_stays_inside_as_it_is_dropped() {
+  for level in [LogLevel::Error, LogLevel::Off] {
+    assert_loud_values_stay_inside(level, false);
+  }
+}
+
+#[test]
+fn a_lost_envelope_and_its_hidden_failure_may_both_panic_as_they_are_dropped() {
+  in_a_child_process("a_lost_envelope_and_its_hidden_failure_may_both_panic_as_they_are_dropped", || {
+    for level in [LogLevel::Error, LogLevel::Off] {
+      assert_loud_values_stay_inside(level, true);
+    }
+  });
 }
 
 #[test]
