@@ -10690,6 +10690,13 @@
     ],
     "scope": "The warnings about the Java serializer and about a serializer from outside Pekko, for every setting and class."
   },
+  "system-network-interfaces": {
+    "pbt": [
+      "crates/actor/adaptor-std/src/dns/system_network_interfaces_test.rs#every_interface_of_the_host_gives_its_own_index_and_no_longer_name_does",
+      "crates/actor/adaptor-std/src/dns/system_network_interfaces_test.rs#a_name_that_no_interface_has_finds_nothing"
+    ],
+    "scope": "For every network interface of the Unix host that runs the test, the scope id of each address is the index that if_indextoname knows the interface by, and a name that no interface has finds nothing. The Windows list is checked by windows_ip_helper_test with native structures."
+  },
   "dns-resolution": {
     "lean": [
       "tools/lean/product/DnsResolution/Proofs.lean#search_candidates_total_and_ordered",
@@ -10707,7 +10714,9 @@
       "tools/lean/product/DnsResolution/LiteralProofs.lean#ipv6_refines",
       "tools/lean/product/DnsResolution/LiteralProofs.lean#line_end_refines",
       "tools/lean/product/DnsResolution/LiteralProofs.lean#white_space_refines",
-      "tools/lean/product/DnsResolution/LiteralProofs.lean#suffix_refines"
+      "tools/lean/product/DnsResolution/LiteralProofs.lean#suffix_refines",
+      "tools/lean/product/DnsResolution/LiteralProofs.lean#address_scope_refines",
+      "tools/lean/product/DnsResolution/LiteralProofs.lean#takes_scope_id_refines"
     ],
     "mbt": [
       "actor-async-dns-resolver"
@@ -10719,9 +10728,12 @@
       "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#v4Field",
       "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#v4Literal",
       "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#scopedLiteral",
-      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#repliedAtOnce"
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#repliedAtOnce",
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#reachOf",
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#takesScopeOf",
+      "crates/actor/kernel/specs/interface/dns_resolution_contract.qnt#hasScope"
     ],
-    "scope": "Lean proves candidate order, server failover and resolution outcomes for every dot count, ndots value, number of search domains and number of servers. It also proves how NumericName classifies decoded IPv4 and IPv6 literals and zones, how QuestionKind selects address families and when AnswerCache selects a positive write, a negative write or no write. The MBT drives AsyncDnsResolver with its mailbox, timers and SimpleDnsCache. It compares address and SRV questions, cached answers and each asker's reply after every step. Negative controls detect incorrect retries, duplicate questions, unwanted cache writes and wrong replies for named zones and malformed literals."
+    "scope": "Lean proves candidate order, server failover and resolution outcomes for every dot count, ndots value, number of search domains and number of servers. It also proves how NumericName classifies decoded IPv4 and IPv6 literals and zones, which addresses of an interface lend their scope id to a literal, how QuestionKind selects address families and when AnswerCache selects a positive write, a negative write or no write. The MBT drives AsyncDnsResolver with its mailbox, timers and SimpleDnsCache. It compares address and SRV questions, cached answers and each asker's reply after every step. Negative controls detect incorrect retries, duplicate questions, unwanted cache writes and wrong scope ids and failures for named zones, and wrong replies for malformed literals."
   },
   "dns-request-ids": {
     "lean": [

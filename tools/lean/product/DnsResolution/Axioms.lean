@@ -16,5 +16,7 @@ import DnsResolution
 #print axioms DnsResolution.Proofs.line_end_refines
 #print axioms DnsResolution.Proofs.white_space_refines
 #print axioms DnsResolution.Proofs.suffix_refines
+#print axioms DnsResolution.Proofs.address_scope_refines
+#print axioms DnsResolution.Proofs.takes_scope_id_refines
 #print axioms DnsResolution.Proofs.address_questions
 #print axioms DnsResolution.Proofs.cache_selection

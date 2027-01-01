@@ -1,6 +1,7 @@
 {
   "rust_paths": [
     "crates/actor/domain/src/dns/resolution.rs",
+    "crates/actor/domain/src/dns/resolution/address_scope.rs",
     "crates/actor/domain/src/dns/resolution/answer_cache.rs",
     "crates/actor/domain/src/dns/resolution/attempt_replies.rs",
     "crates/actor/domain/src/dns/resolution/attempt_verdict.rs",
@@ -21,7 +22,7 @@
   "axioms_file": "product/DnsResolution/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/domain",
-    "start_from": "crate::dns::resolution::search_plan::SearchPlan::new,crate::dns::resolution::search_plan::SearchPlan::candidate,crate::dns::resolution::resolution_cursor::ResolutionCursor::candidate,crate::dns::resolution::resolution_cursor::ResolutionCursor::server,crate::dns::resolution::resolution_state::ResolutionState::start,crate::dns::resolution::resolution_state::ResolutionState::after_answer,crate::dns::resolution::resolution_state::ResolutionState::after_failure,crate::dns::resolution::attempt_replies::AttemptReplies::new,crate::dns::resolution::attempt_replies::AttemptReplies::verdict,crate::dns::resolution::numeric_name::NumericName::ipv4,crate::dns::resolution::numeric_name::NumericName::ipv6,crate::dns::resolution::numeric_name::field,crate::dns::resolution::numeric_name::valid_suffix,crate::dns::resolution::numeric_name::is_line_end,crate::dns::resolution::numeric_name::is_white_space,crate::dns::resolution::zone::Zone::after_percent,crate::dns::resolution::answer_cache::AnswerCache::for_answer,crate::dns::resolution::question_kind::QuestionKind::addresses",
+    "start_from": "crate::dns::resolution::search_plan::SearchPlan::new,crate::dns::resolution::search_plan::SearchPlan::candidate,crate::dns::resolution::resolution_cursor::ResolutionCursor::candidate,crate::dns::resolution::resolution_cursor::ResolutionCursor::server,crate::dns::resolution::resolution_state::ResolutionState::start,crate::dns::resolution::resolution_state::ResolutionState::after_answer,crate::dns::resolution::resolution_state::ResolutionState::after_failure,crate::dns::resolution::attempt_replies::AttemptReplies::new,crate::dns::resolution::attempt_replies::AttemptReplies::verdict,crate::dns::resolution::numeric_name::NumericName::ipv4,crate::dns::resolution::numeric_name::NumericName::ipv6,crate::dns::resolution::numeric_name::field,crate::dns::resolution::numeric_name::valid_suffix,crate::dns::resolution::numeric_name::is_line_end,crate::dns::resolution::numeric_name::is_white_space,crate::dns::resolution::zone::Zone::after_percent,crate::dns::resolution::address_scope::AddressScope::of,crate::dns::resolution::address_scope::AddressScope::takes_scope_id_of,crate::dns::resolution::answer_cache::AnswerCache::for_answer,crate::dns::resolution::question_kind::QuestionKind::addresses",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

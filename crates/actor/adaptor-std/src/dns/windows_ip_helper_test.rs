@@ -21,6 +21,7 @@
 //! configuration.
 
 use alloc::vec;
+use alloc::vec::Vec;
 use core::{
   net::{Ipv6Addr, SocketAddr},
   ptr,
@@ -28,7 +29,7 @@ use core::{
 
 use windows_sys::Win32::{
   NetworkManagement::{
-    IpHelper::{IP_ADAPTER_ADDRESSES_LH, IP_ADAPTER_DNS_SERVER_ADDRESS_XP},
+    IpHelper::{IP_ADAPTER_ADDRESSES_LH, IP_ADAPTER_DNS_SERVER_ADDRESS_XP, IP_ADAPTER_UNICAST_ADDRESS_LH},
     Ndis::{IfOperStatusDown, IfOperStatusUp},
   },
   Networking::WinSock::{
@@ -37,7 +38,7 @@ use windows_sys::Win32::{
   },
 };
 
-use super::{adapters, socket_address};
+use super::{adapters, ipv6_addresses, socket_address};
 use crate::dns::windows_adapter::WindowsAdapter;
 
 fn addr(text: &str) -> SocketAddr {
@@ -178,4 +179,38 @@ fn a_dns_server_whose_reported_length_is_too_short_is_skipped_in_the_list() {
 #[test]
 fn an_empty_adapter_list_has_no_adapters() {
   assert_eq!(unsafe { adapters(ptr::null()) }, vec![]);
+}
+
+// Only the IPv6 addresses of the interface with the index are read, in order.
+#[test]
+fn the_ipv6_addresses_of_one_interface_are_read_in_order() {
+  let mut first_v6 = ipv6("fe80::1", 0, 7);
+  let mut second_v6 = ipv6("2001:db8::1", 0, 0);
+  let mut other_v6 = ipv6("fe80::2", 0, 8);
+  let unicast = |address: &mut SOCKADDR_IN6, next| IP_ADAPTER_UNICAST_ADDRESS_LH {
+    Address: SOCKET_ADDRESS {
+      lpSockaddr: ptr::from_mut(address).cast(),
+      iSockaddrLength: i32::try_from(size_of::<SOCKADDR_IN6>()).expect("a socket address length"),
+    },
+    Next: next,
+    ..Default::default()
+  };
+  let mut second_node = unicast(&mut second_v6, ptr::null_mut());
+  let mut first_node = unicast(&mut first_v6, ptr::from_mut(&mut second_node));
+  let mut other_node = unicast(&mut other_v6, ptr::null_mut());
+  let mut wanted = IP_ADAPTER_ADDRESSES_LH {
+    Ipv6IfIndex: 7,
+    FirstUnicastAddress: ptr::from_mut(&mut first_node),
+    ..Default::default()
+  };
+  let other = IP_ADAPTER_ADDRESSES_LH {
+    Ipv6IfIndex: 8,
+    FirstUnicastAddress: ptr::from_mut(&mut other_node),
+    Next: ptr::from_mut(&mut wanted),
+    ..Default::default()
+  };
+
+  let expected = ["fe80::1", "2001:db8::1"].map(|text| text.parse::<Ipv6Addr>().expect("an IPv6 literal"));
+  assert_eq!(unsafe { ipv6_addresses(ptr::from_ref(&other), 7) }, expected);
+  assert_eq!(unsafe { ipv6_addresses(ptr::from_ref(&other), 9) }, Vec::<Ipv6Addr>::new());
 }

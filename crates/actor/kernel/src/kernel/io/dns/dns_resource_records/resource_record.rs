@@ -47,8 +47,8 @@ pub enum ResourceRecord {
     ttl: Ttl,
     /// The address.
     ip: Ipv6Addr,
-    /// The number of the zone of the address, when it was given one, as in `fe80::1%1`. A name server never
-    /// gives one.
+    /// The number of the zone of the address, when it was given one, as in `fe80::1%1`, or the scope id of the
+    /// network interface that the zone names, as in `fe80::1%eth0`. A name server never gives one.
     scope_id: Option<u32>,
   },
   /// Another name for the name.

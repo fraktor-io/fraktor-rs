@@ -25,8 +25,7 @@ use core::net::SocketAddr;
 
 /// The reason why the askers for a name get a failure.
 ///
-/// Mirrors `AsyncDnsResolver.ResolveFailedException`. It is also the failure of an IPv6 address whose zone
-/// is the name of a network interface, which the kernel cannot look up.
+/// Mirrors `AsyncDnsResolver.ResolveFailedException`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolveFailed {
   message: String,
@@ -37,11 +36,6 @@ impl ResolveFailed {
   pub(super) fn with_name_servers(name: &str, name_servers: &[SocketAddr]) -> Self {
     let name_servers: Vec<String> = name_servers.iter().map(ToString::to_string).collect();
     Self { message: format!("Failed to resolve {name} with nameservers [{}]", name_servers.join(", ")) }
-  }
-
-  /// The zone of the address `name` is no number, so no name server is asked.
-  pub(super) fn named_zone(name: &str) -> Self {
-    Self { message: format!("Failed to resolve {name}: its zone is not a number") }
   }
 }
 

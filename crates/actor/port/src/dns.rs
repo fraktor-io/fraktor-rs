@@ -14,14 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The port for the host's DNS configuration, and the parsing of
+//! The ports for the host's DNS configuration and its network interfaces, and the parsing of
 //! `resolv.conf` and of a name server's address.
 
 mod host_dns_configuration;
 mod nameserver_address_error;
 mod nameserver_address_parser;
+mod network_interfaces;
 pub mod resolv_conf;
 
 pub use host_dns_configuration::HostDnsConfiguration;
 pub use nameserver_address_error::NameserverAddressError;
 pub use nameserver_address_parser::parse_nameserver_address;
+pub use network_interfaces::NetworkInterfaces;

@@ -14,13 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The host's DNS configuration as the standard library reads it, and the
-//! platforms it cannot read it on.
+//! The host's DNS configuration and its network interfaces as the operating
+//! system gives them, and the platforms the configuration cannot be read on.
 
 mod system_host_dns_configuration;
+mod system_network_interfaces;
 mod unsupported_host_dns_platform_error;
 mod windows_adapter;
 mod windows_ip_helper;
 
 pub use system_host_dns_configuration::SystemHostDnsConfiguration;
+pub use system_network_interfaces::SystemNetworkInterfaces;
 pub use unsupported_host_dns_platform_error::UnsupportedHostDnsPlatformError;

@@ -20,7 +20,7 @@
 //! clients only note what they get, and the walk replies in their name.
 
 use std::mem::take;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::io::dns::settings::{
 use fraktor_actor_kernel::kernel::io::dns::SimpleDnsCache;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
-use fraktor_actor_port::dns::{resolv_conf::ResolvConf, HostDnsConfiguration};
+use fraktor_actor_port::dns::{resolv_conf::ResolvConf, HostDnsConfiguration, NetworkInterfaces};
 use fraktor_actor_port::id::IdGenerator;
 use fraktor_actor_port::Clock;
 
@@ -52,6 +52,25 @@ impl HostDnsConfiguration for NoHost {
 
   fn resolv_conf(&self) -> Option<ResolvConf> {
     None
+  }
+}
+
+/// The interfaces of `dns_resolution_contract.qnt`, each with its index. `every` has the address last that a
+/// site-local literal needs.
+struct ModelInterfaces;
+
+impl NetworkInterfaces for ModelInterfaces {
+  fn ipv6_addresses(&self, name: &str) -> Vec<(Ipv6Addr, u32)> {
+    let link_local = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 9);
+    let site_local = Ipv6Addr::new(0xfec0, 0, 0, 0, 0, 0, 0, 9);
+    let other = Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 9);
+    match name {
+      | "link" => vec![(link_local, 11)],
+      | "site" => vec![(site_local, 12)],
+      | "other" => vec![(other, 13)],
+      | "every" => vec![(other, 14), (link_local, 14), (site_local, 14)],
+      | _ => Vec::new(),
+    }
   }
 }
 
@@ -108,8 +127,8 @@ impl DnsResolverWalk {
       .collect();
     let clock: Arc<dyn Clock> = Arc::<SteppedScheduler>::clone(&scheduler);
     let cache = Arc::new(SimpleDnsCache::new(clock, &SpinLockFactory));
-    let props =
-      AsyncDnsResolver::props(Arc::new(values(settings)), Arc::clone(&cache), move |_, _| clients.clone(), ids);
+    let (settings, interfaces) = (Arc::new(values(settings)), Arc::new(ModelInterfaces));
+    let props = AsyncDnsResolver::props(settings, Arc::clone(&cache), move |_, _| clients.clone(), ids, interfaces);
     let resolver = system.actor_of(props);
     system.run_until_idle();
     Self { system, scheduler, resolver, cache, asked, askers }

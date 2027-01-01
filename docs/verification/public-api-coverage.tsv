@@ -236,6 +236,8 @@ pub const fn fraktor_actor_domain::dns::EnhancedDoubleHash::next(self) -> Self	d
 pub const fn fraktor_actor_domain::dns::request_ids::IdDraws::for_one_question() -> Self	dns-request-ids
 pub const fn fraktor_actor_domain::dns::request_ids::IdDraws::take(self) -> Option<Self>	dns-request-ids
 pub const fn fraktor_actor_domain::dns::request_ids::QuestionStep::after(outcome: QuestionOutcome) -> Self	dns-request-ids
+pub const fn fraktor_actor_domain::dns::resolution::AddressScope::of(address: [u8; 16]) -> Self	dns-resolution
+pub const fn fraktor_actor_domain::dns::resolution::AddressScope::takes_scope_id_of(self, of_interface: Self) -> bool	dns-resolution
 pub const fn fraktor_actor_domain::dns::resolution::AnswerCache::for_answer(empty: bool, negative_never: bool) -> Self	dns-resolution
 pub const fn fraktor_actor_domain::dns::resolution::AttemptReplies::new(first: QuestionReply, second: QuestionReply) -> Self	dns-resolution
 pub const fn fraktor_actor_domain::dns::resolution::AttemptReplies::verdict(self) -> AttemptVerdict	dns-resolution
@@ -3136,6 +3138,7 @@ pub enum fraktor_actor_domain::dispatch::mailbox::SystemStashLevel	system-stash-
 pub enum fraktor_actor_domain::dns::CacheLifetime	simple-dns-cache
 pub enum fraktor_actor_domain::dns::request_ids::QuestionOutcome	dns-request-ids
 pub enum fraktor_actor_domain::dns::request_ids::QuestionStep	dns-request-ids
+pub enum fraktor_actor_domain::dns::resolution::AddressScope	dns-resolution
 pub enum fraktor_actor_domain::dns::resolution::AnswerCache	dns-resolution
 pub enum fraktor_actor_domain::dns::resolution::AttemptVerdict	dns-resolution
 pub enum fraktor_actor_domain::dns::resolution::NumericName	dns-resolution
@@ -5325,7 +5328,7 @@ pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::new(name: 
 pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::records(&self) -> &[ResourceRecord]	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::socket_address(&self, port: u16) -> Option<SocketAddr>	io-udp-transfer
 pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::with_additional_records(mut self, additional_records: Vec<ResourceRecord>) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::io::dns::resolver::AsyncDnsResolver::props<F>(settings: Arc<DnsSettingsValues>, cache: Arc<SimpleDnsCache>, client_factory: F, id_generator: Arc<dyn IdGenerator>) -> Props where F: Fn(&mut ActorContext<'_>, &[SocketAddr]) -> Vec<ActorRef> + Send + Sync + 'static	dns-resolution
+pub fn fraktor_actor_kernel::kernel::io::dns::resolver::AsyncDnsResolver::props<F>(settings: Arc<DnsSettingsValues>, cache: Arc<SimpleDnsCache>, client_factory: F, id_generator: Arc<dyn IdGenerator>, interfaces: Arc<dyn NetworkInterfaces>) -> Props where F: Fn(&mut ActorContext<'_>, &[SocketAddr]) -> Vec<ActorRef> + Send + Sync + 'static	dns-resolution
 pub fn fraktor_actor_kernel::kernel::io::dns::resolver::TcpDnsClient::decode_length(data: &ByteString) -> Option<usize>	dns-tcp-frame
 pub fn fraktor_actor_kernel::kernel::io::dns::resolver::TcpDnsClient::encode_length(length: usize) -> ByteString	dns-tcp-frame
 pub fn fraktor_actor_kernel::kernel::io::dns::resolver::TcpDnsClient::props(tcp: ActorRef, name_server: SocketAddr, answer_recipient: ActorRef) -> Props	dns-tcp-client
@@ -5830,6 +5833,7 @@ pub fn fraktor_actor_port::WakeSignalFactory::new_signal(&self) -> Box<dyn WakeS
 pub fn fraktor_actor_port::compression::GzipInflater::read(&mut self, buffer: &mut [u8]) -> Result<usize, InflateError>	serialization-gzip-framing
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::name_servers(&self) -> Option<Vec<SocketAddr>>	gap-ports
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::resolv_conf(&self) -> Option<ResolvConf>	gap-ports
+pub fn fraktor_actor_port::dns::NetworkInterfaces::ipv6_addresses(&self, name: &str) -> Vec<(Ipv6Addr, u32)>	dns-resolution
 pub fn fraktor_actor_port::dns::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	gap-ports
 pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::ndots(&self) -> i32	stored-value
 pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::new(search: Vec<String>, ndots: i32) -> Self	data-value
@@ -10163,6 +10167,9 @@ pub fraktor_actor_domain::dns::request_ids::QuestionOutcome::Unexpected	dns-requ
 pub fraktor_actor_domain::dns::request_ids::QuestionStep::AskAgain	dns-request-ids
 pub fraktor_actor_domain::dns::request_ids::QuestionStep::FailAndDrop	dns-request-ids
 pub fraktor_actor_domain::dns::request_ids::QuestionStep::ReleaseAndAnswer	dns-request-ids
+pub fraktor_actor_domain::dns::resolution::AddressScope::LinkLocal	dns-resolution
+pub fraktor_actor_domain::dns::resolution::AddressScope::Other	dns-resolution
+pub fraktor_actor_domain::dns::resolution::AddressScope::SiteLocal	dns-resolution
 pub fraktor_actor_domain::dns::resolution::AnswerCache::Negative	dns-resolution
 pub fraktor_actor_domain::dns::resolution::AnswerCache::Positive	dns-resolution
 pub fraktor_actor_domain::dns::resolution::AnswerCache::Skip	dns-resolution
@@ -10171,7 +10178,7 @@ pub fraktor_actor_domain::dns::resolution::AttemptVerdict::FirstFailed	dns-resol
 pub fraktor_actor_domain::dns::resolution::AttemptVerdict::Pending	dns-resolution
 pub fraktor_actor_domain::dns::resolution::AttemptVerdict::SecondFailed	dns-resolution
 pub fraktor_actor_domain::dns::resolution::NumericName::Malformed	dns-resolution
-pub fraktor_actor_domain::dns::resolution::NumericName::NamedZone	dns-resolution
+pub fraktor_actor_domain::dns::resolution::NumericName::NamedZone([u8; 16])	dns-resolution
 pub fraktor_actor_domain::dns::resolution::NumericName::V4([u8; 4])	dns-resolution
 pub fraktor_actor_domain::dns::resolution::NumericName::V6([u8; 16], Option<u32>)	dns-resolution
 pub fraktor_actor_domain::dns::resolution::QuestionKind::Ipv4	dns-resolution
@@ -13956,6 +13963,7 @@ pub struct fraktor_actor_adaptor_std::condvar::CondvarQueueConditionFactory	std-
 pub struct fraktor_actor_adaptor_std::condvar::CondvarSignal	std-condvar-signal
 pub struct fraktor_actor_adaptor_std::condvar::CondvarSignalFactory	std-condvar-factories
 pub struct fraktor_actor_adaptor_std::dns::SystemHostDnsConfiguration	gap-host-sync
+pub struct fraktor_actor_adaptor_std::dns::SystemNetworkInterfaces	system-network-interfaces
 pub struct fraktor_actor_adaptor_std::dns::UnsupportedHostDnsPlatformError	gap-host-sync
 pub struct fraktor_actor_adaptor_std::id::RandomIdGenerator	gap-host-sync
 pub struct fraktor_actor_adaptor_std::io::tcp::StdTcpTransport	std-io-tcp
@@ -15657,6 +15665,7 @@ pub trait fraktor_actor_port::WakeSignal: Send + Sync	gap-ports
 pub trait fraktor_actor_port::WakeSignalFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::compression::GzipInflater	serialization-gzip-framing
 pub trait fraktor_actor_port::dns::HostDnsConfiguration	gap-ports
+pub trait fraktor_actor_port::dns::NetworkInterfaces: Send + Sync	dns-resolution
 pub trait fraktor_actor_port::id::IdGenerator: Send + Sync	gap-ports
 pub trait fraktor_actor_port::io::AcceptedTcpStream: Any + Send + Sync	io-tcp-connection
 pub trait fraktor_actor_port::io::FileTransferChannel: Send + Sync	io-transport-port-pending

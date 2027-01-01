@@ -20,6 +20,61 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_domain
 
+/-- [fraktor_actor_domain::dns::resolution::address_scope::AddressScope]
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 29:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.address_scope.AddressScope where
+| LinkLocal : dns.resolution.address_scope.AddressScope
+| SiteLocal : dns.resolution.address_scope.AddressScope
+| Other : dns.resolution.address_scope.AddressScope
+
+/-- [fraktor_actor_domain::dns::resolution::address_scope::{fraktor_actor_domain::dns::resolution::address_scope::AddressScope}::of]:
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 41:2-47:3
+    Visibility: public -/
+def dns.resolution.address_scope.AddressScope.of
+  (address : Array Std.U8 16#usize) :
+  Result dns.resolution.address_scope.AddressScope
+  := do
+  let i ← Array.index_usize address 0#usize
+  let i1 ← Array.index_usize address 1#usize
+  match i with
+  | 254#uscalar =>
+    if 128#u8 <= i1
+    then
+      if i1 <= 191#u8
+      then ok dns.resolution.address_scope.AddressScope.LinkLocal
+      else
+        if 192#u8 <= i1
+        then ok dns.resolution.address_scope.AddressScope.SiteLocal
+        else ok dns.resolution.address_scope.AddressScope.Other
+    else
+      if 192#u8 <= i1
+      then ok dns.resolution.address_scope.AddressScope.SiteLocal
+      else ok dns.resolution.address_scope.AddressScope.Other
+  | _ => ok dns.resolution.address_scope.AddressScope.Other
+
+/-- [fraktor_actor_domain::dns::resolution::address_scope::{fraktor_actor_domain::dns::resolution::address_scope::AddressScope}::takes_scope_id_of]:
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 52:2-58:3
+    Visibility: public -/
+def dns.resolution.address_scope.AddressScope.takes_scope_id_of
+  (self : dns.resolution.address_scope.AddressScope)
+  (of_interface : dns.resolution.address_scope.AddressScope) :
+  Result Bool
+  := do
+  match self with
+  | dns.resolution.address_scope.AddressScope.LinkLocal =>
+    match of_interface with
+    | dns.resolution.address_scope.AddressScope.LinkLocal => ok true
+    | dns.resolution.address_scope.AddressScope.SiteLocal => ok false
+    | dns.resolution.address_scope.AddressScope.Other => ok false
+  | dns.resolution.address_scope.AddressScope.SiteLocal =>
+    match of_interface with
+    | dns.resolution.address_scope.AddressScope.LinkLocal => ok false
+    | dns.resolution.address_scope.AddressScope.SiteLocal => ok true
+    | dns.resolution.address_scope.AddressScope.Other => ok false
+  | dns.resolution.address_scope.AddressScope.Other => ok true
+
 /-- [fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache]
     Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 21:0-28:1
     Visibility: public -/
@@ -123,7 +178,7 @@ inductive dns.resolution.numeric_name.NumericName where
   Array Std.U8 16#usize →
   Option Std.U32 →
   dns.resolution.numeric_name.NumericName
-| NamedZone : dns.resolution.numeric_name.NumericName
+| NamedZone : Array Std.U8 16#usize → dns.resolution.numeric_name.NumericName
 | Malformed : dns.resolution.numeric_name.NumericName
 
 /-- [fraktor_actor_domain::dns::resolution::numeric_name::{fraktor_actor_domain::dns::resolution::numeric_name::NumericName}::ipv4]:
@@ -215,7 +270,8 @@ def dns.resolution.numeric_name.NumericName.ipv6
         if whole
         then
           match mapped with
-          | none => ok (some dns.resolution.numeric_name.NumericName.NamedZone)
+          | none =>
+            ok (some (dns.resolution.numeric_name.NumericName.NamedZone ip))
           | some _ =>
             ok (some dns.resolution.numeric_name.NumericName.Malformed)
         else ok (some dns.resolution.numeric_name.NumericName.Malformed)

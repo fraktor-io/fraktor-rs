@@ -34,9 +34,9 @@ pub enum NumericName {
   V4([u8; 4]),
   /// An IPv6 address and the number of its zone.
   V6([u8; 16], Option<u32>),
-  /// An IPv6 address whose zone is no number. It may be the name of a network interface, which the kernel
-  /// cannot look up.
-  NamedZone,
+  /// An IPv6 address whose zone is no number. The text after the percent sign may be the name of a network
+  /// interface.
+  NamedZone([u8; 16]),
   /// No address, such as `256.1.1.1`.
   Malformed,
 }
@@ -131,7 +131,7 @@ impl NumericName {
       | (Zone::Absent, Some(v4)) => Some(Self::V4(v4)),
       | (Zone::Absent, None) => Some(Self::V6(ip, None)),
       | (_, Some(_)) => Some(Self::Malformed),
-      | (Zone::Named, None) => Some(Self::NamedZone),
+      | (Zone::Named, None) => Some(Self::NamedZone(ip)),
       | (Zone::Number(number), None) => Some(Self::V6(ip, Some(number))),
     }
   }
