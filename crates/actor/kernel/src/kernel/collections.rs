@@ -69,5 +69,5 @@ pub mod typed_multi_map;
 #[cfg(test)]
 pub(crate) mod user_value_drop_test;
 #[cfg(test)]
-mod value_drop_mbt_test;
+pub(crate) mod value_drop_mbt_test;
 pub mod wildcard_index;

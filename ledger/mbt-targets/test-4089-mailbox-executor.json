@@ -1,0 +1,18 @@
+{
+  "issue": 4089,
+  "behavior": "The parts of the actor kernel in which values of the user wait drop them one by one and keep the panic of each drop inside. That holds for the two lists and the buffer of a mailbox, the messages that a sender takes out of a queue whose mailbox has closed, the messages that come while the start of an actor hands on what was kept, the tasks that wait for the outermost call of their caller, the system messages of a supervision decision, and the stash, the failures of children, the system messages set aside, the finished messages and the deferred replies of a cell. It also holds while the owner, or whoever got the first value, panics. No such panic reaches the caller or takes the place of the other panic, no two of them meet, and no value stays behind. Pekko v2.0.0 leaves the values to the garbage collector (actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:741-745)",
+  "spec": "crates/actor/kernel/specs/boundary/actor_mailbox_executor_drop_boundary.qnt",
+  "module": "actor_mailbox_executor_drop_boundary",
+  "run": "aFailedSendEndsTheLoopTest",
+  "replay": "actor-mailbox-executor-drop",
+  "evidence": {
+    "operation": "Something is put in up to three times at each of the 12 real places, and every value panics as it is dropped. The owner then goes unused or behind a panic of its own. The late messages of a closed mailbox, the messages that came during a start, and the sends of a supervision decision are also handed on to a receiver that keeps the first one and panics",
+    "observation": "The values that are still alive, the panics that meet another one with no catch between them, and the panics that reach the caller or hide the other panic all follow the model. The walks bring every place to each of its ends with several values. The six broken models differ at their own action and in the fields that it is about",
+    "pending": {
+      "quint": "Locally, quint test passes all 9 runs and the invariant holds in 20,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, actor_mailbox_executor_drop_mbt passes live and from the cache. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, actor_mailbox_executor_drop_mbt_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the product files of main at c3191db241 the cached replay fails at step 4 of trace 3: two panics meet, and one reaches the caller. With the same files, 7 of the 15 drop tests that run in a child process end with SIGABRT. The URL of a CI job is not available for that state."
+    }
+  }
+}

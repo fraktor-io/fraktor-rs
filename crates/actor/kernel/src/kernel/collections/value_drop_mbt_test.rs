@@ -41,12 +41,10 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use self::{
-  brittle_test::{Brittle, OwnPanic, Values},
-  subjects_test::{let_go, subject, Kind, Phase, Put, Removal, Subject},
-};
+use self::subjects_test::{let_go, subject, Kind, Phase, Put, Removal, Subject};
 use crate::kernel::execution_host::catch_unwind;
 use crate::kernel::tests::{assert_all_rejected, pick_enum, pick_value, rejected_as_named, resolve_seed};
+pub(crate) use brittle_test::{Brittle, OwnPanic, Values};
 
 const SPEC: &str = "../../crates/actor/kernel/specs/boundary/collection_value_drop_boundary.qnt";
 const MAIN: &str = "collection_value_drop_boundary";
