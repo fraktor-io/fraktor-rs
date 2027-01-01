@@ -35,7 +35,7 @@ Two single values side by side are as dangerous as a collection (#3934, #4028), 
 - a scalar, a `String` or a `&str`
 - a field named in `inert`, whose drop runs no code of the user or which isolates its own values
 
-A new field therefore fails until somebody decides. A guarded file or type that is gone is a finding too. CI also judges a change by the table of its base commit, so a new name in `inert` must land before the change in `crates/` that needs it.
+A new field therefore fails until somebody decides. A guarded file or type that is gone is a finding too. CI also runs the base commit's binary against candidate files (`scripts/syn_check_at_base.sh`), so a new name in `inert` must land before the change in `crates/` that needs it. Moving a guarded type likewise takes two PRs: first remove the old `GUARDED` entry in a `tools/syn-check`-only PR (the old file still exists, so the base check passes), then move the file in `crates/` and re-add the `GUARDED` entry at the new path in the second PR (the base binary no longer expects the old path, and the candidate enforces the new path).
 
 | Type | File |
 |---|---|

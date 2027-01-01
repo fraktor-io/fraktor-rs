@@ -91,7 +91,7 @@ impl Rule for DropIsolatedField {
   }
 
   fn help(&self) -> &'static str {
-    "Hold the collection in `DropOneByOne` (`fraktor_actor_kernel::kernel::drop_one_by_one`), also where another collection or a `UserValue` is around it. In a guarded type, hold the value in `DropOneByOne` or `UserValue`, or name a field that drops no code of the user in `inert` of `GUARDED` (tools/syn-check/src/rules/drop_isolated_field.rs). A guarded type that moves takes its entry with it."
+    "Hold the collection in `DropOneByOne` (`fraktor_actor_kernel::kernel::drop_one_by_one`), also where another collection or a `UserValue` is around it. In a guarded type, hold the value in `DropOneByOne` or `UserValue`, or name a field that drops no code of the user in `inert` of `GUARDED` (tools/syn-check/src/rules/drop_isolated_field.rs). Because `syn checker at the base` checks candidate files against the base binary's `GUARDED` table, move a guarded type in two PRs: first remove the old `GUARDED` entry in a `tools/syn-check`-only PR, then move the file and re-add its `GUARDED` entry at the new path."
   }
 
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
