@@ -38,7 +38,7 @@ use fraktor_stream_kernel::kernel::{
   async_time::{StageTimers, TimerHandler, TimerKey},
   attributes::Attributes,
   dsl::{Flow, Source},
-  error::StreamError,
+  error::{NoMoreElementsNeededError, StreamError},
   flow_control::{KillSwitch, KillSwitches, SharedKillSwitch},
   graph_ops::{BidiFlow, GraphFlow, GraphStage},
   interpreter::Connection,
@@ -69,7 +69,6 @@ const LIMIT: usize = 1_000;
 const IN: usize = 0;
 const OUT1: usize = 2;
 const OUT2: usize = 3;
-const NO_MORE: &str = "No more elements needed";
 
 struct FanOutIn;
 
@@ -149,16 +148,30 @@ fn elapse_delays(kit: &mut GraphInterpreterSpecKit) {
   }
 }
 
-fn cancel(cause: Option<&str>) -> InterpreterTestEvent {
-  InterpreterTestEvent::Cancel(String::from("in"), cause.map(String::from))
+fn cancel(cause: Option<&StreamError>) -> InterpreterTestEvent {
+  InterpreterTestEvent::Cancel(String::from("in"), cause.cloned())
 }
 
 fn out2_complete() -> InterpreterTestEvent {
   InterpreterTestEvent::OnComplete(String::from("out2"))
 }
 
-fn out2_error(message: &str) -> InterpreterTestEvent {
-  InterpreterTestEvent::OnError(String::from("out2"), String::from(message))
+fn out2_error(error: &StreamError) -> InterpreterTestEvent {
+  InterpreterTestEvent::OnError(String::from("out2"), error.clone())
+}
+
+/// `expectCancellationWithCause(NoMoreElementsNeeded)` and `expectError(NoMoreElementsNeeded)`, in any order. The stage
+/// makes this cause itself, so only its type is known here.
+#[track_caller]
+fn expect_no_more_elements_needed(events: &[InterpreterTestEvent]) {
+  let ([InterpreterTestEvent::Cancel(inlet, Some(cause)), InterpreterTestEvent::OnError(outlet, error)]
+  | [InterpreterTestEvent::OnError(outlet, error), InterpreterTestEvent::Cancel(inlet, Some(cause))]) = events
+  else {
+    panic!("expected a cancellation with a cause and a failure, got {events:?}");
+  };
+  assert_eq!((inlet.as_str(), outlet.as_str()), ("in", "out2"));
+  assert!(cause.downcast_ref::<NoMoreElementsNeededError>().is_some(), "{events:?}");
+  assert!(error.downcast_ref::<NoMoreElementsNeededError>().is_some(), "{events:?}");
 }
 
 fn te() -> StreamError {
@@ -175,22 +188,26 @@ fn complete_stage_completes_if_no_failure_cancellation() {
 #[test]
 fn complete_stage_completes_and_propagates_cause_if_failure_cancellation() {
   let mut kit = setup(CancellationStrategy::CompleteStage);
-  cancel_out1(&mut kit, Some(te()));
-  assert_eq!(kit.last_events(), vec![cancel(Some("This is a TestException")), out2_complete()]);
+  let error = te();
+  cancel_out1(&mut kit, Some(error.clone()));
+  assert_eq!(kit.last_events(), vec![cancel(Some(&error)), out2_complete()]);
 }
 
 #[test]
 fn fail_stage_fails_if_no_failure_cancellation() {
   let mut kit = setup(CancellationStrategy::FailStage);
   cancel_out1(&mut kit, None);
-  assert_eq!(kit.last_events(), vec![cancel(Some(NO_MORE)), out2_error(NO_MORE)]);
+  let events = kit.last_events();
+  expect_no_more_elements_needed(&events);
+  assert!(matches!(events[0], InterpreterTestEvent::Cancel(..)), "the cancellation comes first, got {events:?}");
 }
 
 #[test]
 fn fail_stage_fails_if_failure_cancellation() {
   let mut kit = setup(CancellationStrategy::FailStage);
-  cancel_out1(&mut kit, Some(te()));
-  assert_eq!(kit.last_events(), vec![cancel(Some("This is a TestException")), out2_error("This is a TestException")]);
+  let error = te();
+  cancel_out1(&mut kit, Some(error.clone()));
+  assert_eq!(kit.last_events(), vec![cancel(Some(&error)), out2_error(&error)]);
 }
 
 #[test]
@@ -203,8 +220,9 @@ fn propagate_failure_completes_if_no_failure() {
 #[test]
 fn propagate_failure_propagates_failure() {
   let mut kit = setup(CancellationStrategy::PropagateFailure);
-  cancel_out1(&mut kit, Some(te()));
-  assert_eq!(kit.last_events(), vec![cancel(Some("This is a TestException")), out2_error("This is a TestException")]);
+  let error = te();
+  cancel_out1(&mut kit, Some(error.clone()));
+  assert_eq!(kit.last_events(), vec![cancel(Some(&error)), out2_error(&error)]);
 }
 
 fn after_delay_fail_stage() -> CancellationStrategy {
@@ -217,9 +235,7 @@ fn after_delay_applies_given_strategy_after_delay() {
   cancel_out1(&mut kit, None);
   assert!(kit.last_events().is_empty(), "nothing propagates before the delay elapses");
   elapse_delays(&mut kit);
-  let events = kit.last_events();
-  assert!(events.contains(&cancel(Some(NO_MORE))), "{events:?}");
-  assert!(events.contains(&out2_error(NO_MORE)), "{events:?}");
+  expect_no_more_elements_needed(&kit.last_events());
 }
 
 #[test]
@@ -233,9 +249,7 @@ fn after_delay_prevents_further_elements_from_coming_through() {
   // Cancellation has not propagated yet, so the element still reaches out2 but not out1.
   assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("out2"), String::from("123"))]);
   elapse_delays(&mut kit);
-  let events = kit.last_events();
-  assert!(events.contains(&cancel(Some(NO_MORE))), "{events:?}");
-  assert!(events.contains(&out2_error(NO_MORE)), "{events:?}");
+  expect_no_more_elements_needed(&kit.last_events());
 }
 
 /// Asks for one element and counts the pushes that reach it.

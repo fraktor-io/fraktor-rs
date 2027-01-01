@@ -18,9 +18,13 @@
 
 extern crate fraktor_actor;
 
-use std::sync::{
-  atomic::{AtomicBool, Ordering},
-  Arc, Mutex,
+use std::{
+  error::Error,
+  fmt,
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, LazyLock, Mutex,
+  },
 };
 
 use fraktor_stream_kernel::kernel::{
@@ -31,6 +35,29 @@ use fraktor_stream_kernel::kernel::{
 };
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
+/// `TE` (`Utils.scala:31`).
+#[derive(Debug)]
+struct Te(&'static str);
+
+impl fmt::Display for Te {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for Te {}
+
+/// `testException` (`GraphInterpreterSpecKit.scala:525`). The interpreter hands it on, so the events hold this instance.
+static TEST_EXCEPTION: LazyLock<StreamError> = LazyLock::new(|| StreamError::from_error(Te("test")));
+
+fn cancelled() -> InterpreterTestEvent {
+  InterpreterTestEvent::Cancel(String::from("upstream"), Some(TEST_EXCEPTION.clone()))
+}
+
+fn failed() -> InterpreterTestEvent {
+  InterpreterTestEvent::OnError(String::from("downstream"), TEST_EXCEPTION.clone())
+}
+
 struct FailingIn {
   fail_next: Arc<AtomicBool>,
 }
@@ -38,7 +65,7 @@ struct FailingIn {
 impl InHandler for FailingIn {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if self.fail_next.swap(false, Ordering::SeqCst) {
-      return Err(StreamError::from_message("testException"));
+      return Err(TEST_EXCEPTION.clone());
     }
     let elem = cx.grab::<i32>(InletId::new(0))?;
     cx.push(OutletId::new(0), elem).map_err(|_| StreamError::from_message("push failed"))
@@ -46,7 +73,7 @@ impl InHandler for FailingIn {
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if self.fail_next.swap(false, Ordering::SeqCst) {
-      return Err(StreamError::from_message("testException"));
+      return Err(TEST_EXCEPTION.clone());
     }
     cx.complete_stage();
     Ok(())
@@ -54,7 +81,7 @@ impl InHandler for FailingIn {
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
     if self.fail_next.swap(false, Ordering::SeqCst) {
-      return Err(StreamError::from_message("testException"));
+      return Err(TEST_EXCEPTION.clone());
     }
     cx.fail_stage(error);
     Ok(())
@@ -68,14 +95,14 @@ struct FailingOut {
 impl OutHandler for FailingOut {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if self.fail_next.swap(false, Ordering::SeqCst) {
-      return Err(StreamError::from_message("testException"));
+      return Err(TEST_EXCEPTION.clone());
     }
     cx.pull(InletId::new(0)).map_err(|_| StreamError::from_message("pull failed"))
   }
 
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
     if self.fail_next.swap(false, Ordering::SeqCst) {
-      return Err(StreamError::from_message("testException"));
+      return Err(TEST_EXCEPTION.clone());
     }
     cx.cancel(InletId::new(0), cause);
     Ok(())
@@ -95,7 +122,7 @@ fn failing_setup(fail_in_pre_start: bool, fail_in_post_stop: bool) -> (GraphInte
   let ev_pre = events.clone();
   stage.set_pre_start(move |_| {
     if fail_in_pre_start {
-      return Err(StreamError::from_message("testException"));
+      return Err(TEST_EXCEPTION.clone());
     }
     ev_pre.lock().unwrap().push(InterpreterTestEvent::PreStart(String::from("stage")));
     Ok(())
@@ -125,8 +152,8 @@ fn handle_failure_on_on_pull() {
   fail_next.store(true, Ordering::SeqCst);
   kit.request_downstream(2, 16);
   let evs = kit.last_events();
-  assert!(evs.contains(&InterpreterTestEvent::Cancel(String::from("upstream"), Some(String::from("testException")))));
-  assert!(evs.contains(&InterpreterTestEvent::OnError(String::from("downstream"), String::from("testException"))));
+  assert!(evs.contains(&cancelled()));
+  assert!(evs.contains(&failed()));
   assert!(evs.contains(&InterpreterTestEvent::PostStop(String::from("stage"))));
 }
 
@@ -140,8 +167,8 @@ fn handle_failure_on_on_push() {
   fail_next.store(true, Ordering::SeqCst);
   kit.push_upstream(0, 0_i32, 16);
   let evs = kit.last_events();
-  assert!(evs.contains(&InterpreterTestEvent::Cancel(String::from("upstream"), Some(String::from("testException")))));
-  assert!(evs.contains(&InterpreterTestEvent::OnError(String::from("downstream"), String::from("testException"))));
+  assert!(evs.contains(&cancelled()));
+  assert!(evs.contains(&failed()));
   assert!(evs.contains(&InterpreterTestEvent::PostStop(String::from("stage"))));
 }
 
@@ -156,7 +183,7 @@ fn handle_failure_on_on_pull_while_cancel_is_pending() {
   fail_next.store(true, Ordering::SeqCst);
   kit.step_all();
   let evs = kit.last_events();
-  assert!(evs.contains(&InterpreterTestEvent::Cancel(String::from("upstream"), Some(String::from("testException")))));
+  assert!(evs.contains(&cancelled()));
   assert!(evs.contains(&InterpreterTestEvent::PostStop(String::from("stage"))));
   assert!(!evs.iter().any(|e| matches!(e, InterpreterTestEvent::OnError(_, _))));
 }
@@ -175,7 +202,7 @@ fn handle_failure_on_on_push_while_complete_is_pending() {
   fail_next.store(true, Ordering::SeqCst);
   kit.step_all();
   let evs = kit.last_events();
-  assert!(evs.contains(&InterpreterTestEvent::OnError(String::from("downstream"), String::from("testException"))));
+  assert!(evs.contains(&failed()));
   assert!(evs.contains(&InterpreterTestEvent::PostStop(String::from("stage"))));
 }
 
@@ -186,7 +213,7 @@ fn handle_failure_on_on_upstream_finish() {
   fail_next.store(true, Ordering::SeqCst);
   kit.complete_upstream(0, 16);
   let evs = kit.last_events();
-  assert!(evs.contains(&InterpreterTestEvent::OnError(String::from("downstream"), String::from("testException"))));
+  assert!(evs.contains(&failed()));
   assert!(evs.contains(&InterpreterTestEvent::PostStop(String::from("stage"))));
 }
 
@@ -195,9 +222,9 @@ fn handle_failure_on_on_upstream_failure() {
   let (mut kit, fail_next) = failing_setup(false, false);
   kit.clear_events();
   fail_next.store(true, Ordering::SeqCst);
-  kit.fail_upstream(0, StreamError::from_message("another exception"), 16);
+  kit.fail_upstream(0, StreamError::from_error(Te("another exception")), 16);
   let evs = kit.last_events();
-  assert!(evs.contains(&InterpreterTestEvent::OnError(String::from("downstream"), String::from("testException"))));
+  assert!(evs.contains(&failed()));
   assert!(evs.contains(&InterpreterTestEvent::PostStop(String::from("stage"))));
 }
 
@@ -208,7 +235,7 @@ fn handle_failure_on_on_downstream_finish() {
   fail_next.store(true, Ordering::SeqCst);
   kit.cancel_downstream(2, None, 16);
   let evs = kit.last_events();
-  assert!(evs.contains(&InterpreterTestEvent::Cancel(String::from("upstream"), Some(String::from("testException")))));
+  assert!(evs.contains(&cancelled()));
   assert!(evs.contains(&InterpreterTestEvent::PostStop(String::from("stage"))));
 }
 
@@ -217,8 +244,8 @@ fn handle_failure_in_pre_start() {
   let (mut kit, _) = failing_setup(true, false);
   kit.step_all();
   let evs = kit.last_events();
-  assert!(evs.contains(&InterpreterTestEvent::Cancel(String::from("upstream"), Some(String::from("testException")))));
-  assert!(evs.contains(&InterpreterTestEvent::OnError(String::from("downstream"), String::from("testException"))));
+  assert!(evs.contains(&cancelled()));
+  assert!(evs.contains(&failed()));
   assert!(evs.contains(&InterpreterTestEvent::PostStop(String::from("stage"))));
 }
 

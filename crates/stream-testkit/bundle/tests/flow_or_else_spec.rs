@@ -109,8 +109,8 @@ impl ProbedOrElse {
     self.kit.complete_upstream(self.input[input], LIMIT);
   }
 
-  fn fail(&mut self, input: usize) {
-    self.kit.fail_upstream(self.input[input], StreamError::from_message("input failed"), LIMIT);
+  fn fail(&mut self, input: usize, error: StreamError) {
+    self.kit.fail_upstream(self.input[input], error, LIMIT);
   }
 
   fn events(&mut self) -> Vec<InterpreterTestEvent> {
@@ -224,10 +224,11 @@ fn continue_passing_primary_when_secondary_completes() {
 
 fn fail_without_fallback(input: usize, cancelled: &str) {
   let mut s = ProbedOrElse::new();
-  s.fail(input);
+  let error = StreamError::from_message("input failed");
+  s.fail(input, error.clone());
   let events = s.events();
-  assert!(events.contains(&OnError("out".into(), "input failed".into())));
-  assert!(events.contains(&Cancel(cancelled.into(), Some("input failed".into()))));
+  assert!(events.contains(&OnError("out".into(), error.clone())));
+  assert!(events.contains(&Cancel(cancelled.into(), Some(error))));
 }
 
 #[test]

@@ -25,7 +25,6 @@ extern crate fraktor_actor;
 use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
-  error::StreamError,
   graph_ops::{junction::Concat, GraphDsl},
   shape::{Inlet, Outlet},
   stage::MaterializationEnv,
@@ -52,7 +51,7 @@ fn complete() -> InterpreterTestEvent {
 }
 
 fn error() -> InterpreterTestEvent {
-  InterpreterTestEvent::OnError(Setup::SUBSCRIBER.into(), Publisher::TEST_EXCEPTION.into())
+  InterpreterTestEvent::OnError(Setup::SUBSCRIBER.into(), Publisher::test_exception())
 }
 
 fn nonempty() -> Publisher {
@@ -182,6 +181,6 @@ fn correctly_handle_async_errors_in_secondary_upstream() {
   let nexts: Vec<_> =
     events.iter().filter(|event| matches!(event, InterpreterTestEvent::OnNext(..))).cloned().collect();
   assert_eq!(nexts, vec![next(1), next(2), next(3)]);
-  kit.fail_upstream(promise.stage(), StreamError::from_message(Publisher::TEST_EXCEPTION), LIMIT);
+  kit.fail_upstream(promise.stage(), Publisher::test_exception(), LIMIT);
   assert!(kit.last_events().contains(&error()));
 }

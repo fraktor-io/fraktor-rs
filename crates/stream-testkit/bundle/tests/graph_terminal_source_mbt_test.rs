@@ -74,7 +74,7 @@ impl Graph {
       .iter()
       .map(|event| match event {
         | InterpreterTestEvent::OnComplete(label) if label == "out" => String::from("complete"),
-        | InterpreterTestEvent::OnError(label, message) if label == "out" => format!("error:{message}"),
+        | InterpreterTestEvent::OnError(label, error) if label == "out" => format!("error:{error}"),
         | other => panic!("unexpected event {other:?}"),
       })
       .collect();

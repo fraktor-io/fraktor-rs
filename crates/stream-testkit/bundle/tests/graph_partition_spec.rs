@@ -324,13 +324,12 @@ fn must_fail_stage_if_partitioner_outcome_is_out_of_bound() {
   b.connect(partition.out(1), ignore).unwrap();
   let mut kit = run(b, log);
   kit.request_downstream(c1.stage(), LIMIT);
-  assert_eq!(
-    kit.last_events(),
-    vec![InterpreterTestEvent::OnError(
-      "c1".into(),
-      "partitioner must return an index in the range [0,1]. returned: [-1] for input [i32].".into()
-    )]
-  );
+  let events = kit.last_events();
+  let [InterpreterTestEvent::OnError(label, error)] = &events[..] else {
+    panic!("expected a failure, got {events:?}");
+  };
+  assert_eq!(label, "c1");
+  assert_eq!(error.to_string(), "partitioner must return an index in the range [0,1]. returned: [-1] for input [i32].");
 }
 
 #[test]

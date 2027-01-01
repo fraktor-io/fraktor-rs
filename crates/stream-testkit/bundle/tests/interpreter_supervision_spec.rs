@@ -24,7 +24,7 @@
 
 extern crate fraktor_actor;
 
-use std::{error::Error, fmt, iter};
+use std::{error::Error, fmt, iter, sync::LazyLock};
 
 use fraktor_stream_kernel::kernel::{
   dsl::Flow,
@@ -49,6 +49,9 @@ impl fmt::Display for TestError {
 
 impl Error for TestError {}
 
+/// `val TE` (`InterpreterSupervisionSpec.scala:25`): the one instance that the stages throw and the events hold.
+static TE: LazyLock<StreamError> = LazyLock::new(|| StreamError::from_error(TestError));
+
 fn map(f: impl Fn(i32) -> i32 + Send + Sync + 'static) -> Flow<i32, i32, NotUsed> {
   Flow::from_function(f)
 }
@@ -58,12 +61,12 @@ fn map_unless(
   fails: impl Fn(i32) -> bool + Send + Sync + 'static,
   f: impl Fn(i32) -> i32 + Send + Sync + 'static,
 ) -> Flow<i32, i32, NotUsed> {
-  let checked = MapStage::try_new(move |x| if fails(x) { Err(TestError) } else { Ok(f(x)) });
+  let checked = MapStage::try_new(move |x| if fails(x) { Err(TE.clone()) } else { Ok(f(x)) });
   Flow::from_graph(GraphFlow::from_flow_stage(checked))
 }
 
 /// `Iterator(in) ++ Iterator.continually(-math.abs(in))`.
-fn once_then_negated(x: i32) -> impl Iterator<Item = Result<i32, TestError>> {
+fn once_then_negated(x: i32) -> impl Iterator<Item = Result<i32, StreamError>> {
   iter::once(Ok(x)).chain(iter::repeat_with(move || Ok(-x.abs())))
 }
 
@@ -72,8 +75,8 @@ fn once_then_negated(x: i32) -> impl Iterator<Item = Result<i32, TestError>> {
 fn handle_external_failure() {
   let mut s = OneBounded::new(map(|x| x + 1));
   s.expect_events(&[]);
-  s.on_error(StreamError::from_error(TestError));
-  s.expect_events(&[on_error("TE")]);
+  s.on_error(TE.clone());
+  s.expect_events(&[on_error(&TE)]);
 }
 
 /// Interpreter error handling must: emit failure when op throws (`InterpreterSupervisionSpec.scala:38`).
@@ -87,7 +90,7 @@ fn emit_failure_when_op_throws() {
   s.request_one();
   s.expect_events(&[request_one()]);
   s.on_next(0); // boom
-  s.expect_events(&[cancel("TE"), on_error("TE")]);
+  s.expect_events(&[cancel(&TE), on_error(&TE)]);
 }
 
 /// Interpreter error handling must: emit failure when op throws in middle of the chain (`InterpreterSupervisionSpec.scala:50`).
@@ -101,7 +104,7 @@ fn emit_failure_when_op_throws_in_middle_of_the_chain() {
   s.request_one();
   s.expect_events(&[request_one()]);
   s.on_next(-1); // boom
-  s.expect_events(&[cancel("TE"), on_error("TE")]);
+  s.expect_events(&[cancel(&TE), on_error(&TE)]);
 }
 
 /// Interpreter error handling must: resume when Map throws (`InterpreterSupervisionSpec.scala:66`).
@@ -187,7 +190,7 @@ fn complete_after_resume_when_map_throws_before_grouped() {
 #[test]
 fn fail_when_expand_seed_throws() {
   let mut s =
-    OneBounded::new(expand(ExpandStage::try_new(|x| if x == 2 { Err(TestError) } else { Ok(once_then_negated(x)) })));
+    OneBounded::new(expand(ExpandStage::try_new(|x| if x == 2 { Err(TE.clone()) } else { Ok(once_then_negated(x)) })));
   s.expect_events(&[request_one()]);
   s.on_next(1);
   s.expect_events(&[]);
@@ -198,5 +201,5 @@ fn fail_when_expand_seed_throws() {
   s.request_one();
   s.expect_events(&[on_next(-1)]);
   s.on_next(2); // boom
-  s.expect_events(&[on_error("TE"), cancel("TE")]);
+  s.expect_events(&[on_error(&TE), cancel(&TE)]);
 }

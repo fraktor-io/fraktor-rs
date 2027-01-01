@@ -31,7 +31,7 @@ use std::{
   fmt::Debug,
   iter,
   marker::PhantomData,
-  sync::{Arc, Mutex},
+  sync::{Arc, LazyLock, Mutex},
 };
 
 use fraktor_stream_kernel::kernel::{
@@ -72,17 +72,21 @@ pub(super) fn on_complete() -> InterpreterTestEvent {
   InterpreterTestEvent::OnComplete(DOWNSTREAM.into())
 }
 
-pub(super) fn on_error(cause: &str) -> InterpreterTestEvent {
-  InterpreterTestEvent::OnError(DOWNSTREAM.into(), cause.into())
+pub(super) fn on_error(cause: &StreamError) -> InterpreterTestEvent {
+  InterpreterTestEvent::OnError(DOWNSTREAM.into(), cause.clone())
 }
 
-pub(super) fn cancel(cause: &str) -> InterpreterTestEvent {
-  InterpreterTestEvent::Cancel(UPSTREAM.into(), Some(cause.into()))
+pub(super) fn cancel(cause: &StreamError) -> InterpreterTestEvent {
+  InterpreterTestEvent::Cancel(UPSTREAM.into(), Some(cause.clone()))
 }
+
+/// `SubscriptionWithCancelException.NoMoreElementsNeeded`, which is one object.
+static NO_MORE_ELEMENTS_NEEDED: LazyLock<StreamError> =
+  LazyLock::new(|| StreamError::from_error(NoMoreElementsNeededError));
 
 /// `Cancel(SubscriptionWithCancelException.NoMoreElementsNeeded)`.
 fn cancel_no_more_elements_needed() -> InterpreterTestEvent {
-  cancel(&NoMoreElementsNeededError.to_string())
+  cancel(&NO_MORE_ELEMENTS_NEEDED)
 }
 
 /// `OneBoundedSetup`: operators between an upstream and a downstream probe on one interpreter
@@ -180,8 +184,7 @@ impl OneBounded {
   }
 
   pub(super) fn cancel(&mut self) {
-    let cause = StreamError::from_error(NoMoreElementsNeededError);
-    self.kit.cancel_downstream(self.downstream, Some(cause), LIMIT);
+    self.kit.cancel_downstream(self.downstream, Some(NO_MORE_ELEMENTS_NEEDED.clone()), LIMIT);
   }
 
   /// How many stages caught a failure of their `postStop`.

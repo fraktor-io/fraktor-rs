@@ -101,11 +101,8 @@ impl CoupledGraph {
     self.execute();
   }
 
-  fn fail(&mut self, source: usize, message: &str) {
-    self
-      .graph
-      .with_stage_context(self.sources[source], |cx| cx.fail(OutletId::new(0), StreamError::from_message(message)))
-      .unwrap();
+  fn fail(&mut self, source: usize, error: &StreamError) {
+    self.graph.with_stage_context(self.sources[source], |cx| cx.fail(OutletId::new(0), error.clone())).unwrap();
     self.execute();
   }
 
@@ -114,15 +111,15 @@ impl CoupledGraph {
     assert!(self.graph.is_completed());
   }
 
-  fn expect_cancel(&self, source: usize, cause: Option<&str>) {
+  fn expect_cancel(&self, source: usize, cause: Option<&StreamError>) {
     let label = ["outer source", "wrapped source"][source];
-    let expected = Cancel(label.into(), cause.map(str::to_owned));
+    let expected = Cancel(label.into(), cause.cloned());
     assert!(self.source_events[source].lock().unwrap().contains(&expected));
   }
 
-  fn expect_outer_terminal(&self, failure: Option<&str>) {
+  fn expect_outer_terminal(&self, failure: Option<&StreamError>) {
     let expected = match failure {
-      | Some(message) => OnError("outer sink".into(), message.into()),
+      | Some(error) => OnError("outer sink".into(), error.clone()),
       | None => OnComplete("outer sink".into()),
     };
     assert!(self.outer_sink_events.lock().unwrap().contains(&expected));
@@ -146,7 +143,7 @@ fn cancelled_wrapped_sink_cancels_wrapped_source() {
 #[test]
 fn failing_wrapped_source_fails_wrapped_sink() {
   let mut stream = CoupledGraph::new();
-  stream.fail(WRAPPED, "BOOM!");
+  stream.fail(WRAPPED, &StreamError::from_message("BOOM!"));
   assert_eq!(stream.wrapped_sink.terminal(), Some(Err("BOOM!".to_owned())));
 }
 
@@ -167,7 +164,7 @@ fn support_usage_with_graphs() {
 /// ends its promise with `None`.
 #[test]
 fn test_interpreter_effects_table() {
-  const BOOM: &str = "Boom";
+  let boom = StreamError::from_message("Boom");
   for source in [OUTER, WRAPPED] {
     let mut stream = CoupledGraph::new();
     stream.complete(source);
@@ -176,10 +173,10 @@ fn test_interpreter_effects_table() {
     stream.expect_cancel(1 - source, None);
 
     let mut stream = CoupledGraph::new();
-    stream.fail(source, BOOM);
-    assert_eq!(stream.wrapped_sink.terminal(), Some(Err(BOOM.into())));
-    stream.expect_outer_terminal(Some(BOOM));
-    stream.expect_cancel(1 - source, Some(BOOM));
+    stream.fail(source, &boom);
+    assert_eq!(stream.wrapped_sink.terminal(), Some(Err("Boom".to_owned())));
+    stream.expect_outer_terminal(Some(&boom));
+    stream.expect_cancel(1 - source, Some(&boom));
   }
 
   let mut stream = CoupledGraph::new();

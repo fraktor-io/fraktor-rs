@@ -16,9 +16,14 @@
 
 //! Upstream kinds of Pekko's `BaseGraphTwoStreamsSetup` (#1891).
 
+use std::sync::LazyLock;
+
 use fraktor_stream_kernel::kernel::{error::StreamError, graph_ops::GraphDsl, shape::Outlet};
 
 use super::{GraphTerminalSource, GraphVecSource};
+
+/// `val TestException` (`BaseTwoStreamsSetup.scala:31`), the one instance that every failing upstream raises.
+static TEST_EXCEPTION: LazyLock<StreamError> = LazyLock::new(|| StreamError::from_message("test"));
 
 /// One upstream of a two-stream junction test (`BaseGraphTwoStreamsSetup.scala:31-45`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,26 +32,28 @@ pub enum GraphTwoStreamsPublisher {
   Completed,
   /// Completes at its first pull (`soonToCompletePublisher`).
   SoonToComplete,
-  /// Fails with `GraphTwoStreamsPublisher::TEST_EXCEPTION` at once (`failedPublisher`).
+  /// Fails with [`test_exception`](Self::test_exception) at once (`failedPublisher`).
   Failed,
-  /// Fails with `GraphTwoStreamsPublisher::TEST_EXCEPTION` at its first pull (`soonToFailPublisher`).
+  /// Fails with [`test_exception`](Self::test_exception) at its first pull (`soonToFailPublisher`).
   SoonToFail,
   /// Emits the elements and completes (`nonemptyPublisher`).
   Nonempty(Vec<i32>),
 }
 
 impl GraphTwoStreamsPublisher {
-  /// Message of `BaseGraphTwoStreamsSetup.TestException`.
-  pub const TEST_EXCEPTION: &'static str = "test";
+  /// `BaseTwoStreamsSetup.TestException`, always the same instance.
+  #[must_use]
+  pub fn test_exception() -> StreamError {
+    TEST_EXCEPTION.clone()
+  }
 
   /// Adds the upstream stage to `b` and returns its outlet.
   pub fn add_to(self, b: &mut GraphDsl) -> Outlet<i32> {
-    let error = || StreamError::from_message(Self::TEST_EXCEPTION);
     match self {
       | Self::Completed => b.add(GraphTerminalSource::completed(false)),
       | Self::SoonToComplete => b.add(GraphTerminalSource::completed(true)),
-      | Self::Failed => b.add(GraphTerminalSource::failed(error(), false)),
-      | Self::SoonToFail => b.add(GraphTerminalSource::failed(error(), true)),
+      | Self::Failed => b.add(GraphTerminalSource::failed(Self::test_exception(), false)),
+      | Self::SoonToFail => b.add(GraphTerminalSource::failed(Self::test_exception(), true)),
       | Self::Nonempty(elements) => b.add(GraphVecSource::new(elements)),
     }
   }

@@ -76,7 +76,7 @@ fn observe(recorded: InterpreterTestEvent, error: &StreamError) -> Event {
     | InterpreterTestEvent::RequestOne(label) => event("RequestOne", label, 0),
     | InterpreterTestEvent::OnNext(label, value) => event("OnNext", label, value.parse().expect("an i32 element")),
     | InterpreterTestEvent::OnComplete(label) => event("OnComplete", label, 0),
-    | InterpreterTestEvent::OnError(label, message) if message == error.to_string() => event("OnError", label, 0),
+    | InterpreterTestEvent::OnError(label, failure) if failure.same_instance(error) => event("OnError", label, 0),
     | InterpreterTestEvent::OnError(label, _) => event("OnErrorOther", label, 0),
     | InterpreterTestEvent::Cancel(label, None) => event("Cancel", label, 0),
     | InterpreterTestEvent::Cancel(label, Some(_)) => event("CancelWithCause", label, 0),
