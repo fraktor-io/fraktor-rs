@@ -40,11 +40,12 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
   JvmExitReason, Reason, ShutdownPhase,
 };
 use crate::kernel::actor::actor_system::system_platform::SystemPlatform;
-use crate::kernel::actor::actor_system::{termination::TerminationFuture, WeakActorSystem};
+use crate::kernel::actor::actor_system::termination::{TerminationFailure, TerminationFuture};
+use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::extension::{Extension, ExtensionError};
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{AlreadyCancelled, Cancellable, Scheduler, TaskExecutor};
-use crate::kernel::actor::ClassicActorSystemProvider;
+use crate::kernel::actor::{ClassicActorSystemProvider, Terminated};
 use crate::kernel::execution_host::catch_unwind;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::execution_host::wait_time;
@@ -223,7 +224,7 @@ impl CoordinatedShutdown {
             Ok(())
           },
           | SystemTerminateDecision::TerminateOnly => {
-            terminate_system(&system, &shared, when_terminated).await;
+            terminate_system(&system, &shared, when_terminated).await?;
             Ok(())
           },
           | SystemTerminateDecision::TerminateAndExit => {
@@ -232,7 +233,9 @@ impl CoordinatedShutdown {
             // fatal in Pekko (docs/pekko-differences/2399-refused-thread.yaml).
             #[cfg(feature = "blocking-api")]
             exit.spawn_timeout_exit_waiter(&when_terminated, wait_time())?;
-            terminate_system(&system, &shared, when_terminated).await;
+            // A failed end fails the task and leaves the process running, as
+            // `whenTerminated.map` skips the exit (`CoordinatedShutdown.scala:266-269`).
+            terminate_system(&system, &shared, when_terminated).await?;
             if SystemTerminateDecision::should_exit_now(true, is_running_jvm_hook()) {
               exit.exit_now();
             }
@@ -708,12 +711,20 @@ pub(super) fn finite_duration(duration: Duration) -> String {
 
 /// Calls `final_terminate` on `system` and awaits `when_terminated`, recording
 /// any unwind payload for the driving call to resume.
-async fn terminate_system(system: &WeakActorSystem, shared: &Weak<Shared>, when_terminated: TerminationFuture) {
+///
+/// # Errors
+///
+/// Returns the failure of the end of the system.
+async fn terminate_system(
+  system: &WeakActorSystem,
+  shared: &Weak<Shared>,
+  when_terminated: TerminationFuture,
+) -> Result<Terminated, TerminationFailure> {
   if let Err(payload) = catch_unwind(|| system.final_terminate()) {
     if let Some(shared) = shared.upgrade() {
       let replaced = shared.termination_panic.with(|slot| slot.replace(payload));
       drop(replaced);
     }
   }
-  when_terminated.await;
+  when_terminated.await
 }

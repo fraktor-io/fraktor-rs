@@ -129,7 +129,9 @@ impl DeliverySpec {
   /// Ends the system before the directory of its snapshots goes.
   pub fn stop(self) {
     let Self { system, snapshots } = self;
-    drive_port_future(system.terminate(), dilated(EXPECT)).expect("the system ends");
+    drive_port_future(system.terminate(), dilated(EXPECT))
+      .expect("the system ends")
+      .expect("no report of the end failed");
     drop(snapshots);
   }
 }

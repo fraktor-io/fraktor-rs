@@ -260,7 +260,9 @@ fn start(journal: &InMemoryJournal, snapshots: &Path, optional: bool) -> ActorSy
 }
 
 fn end(system: &ActorSystem) {
-  drive_port_future(system.terminate(), dilated(TIMEOUT)).expect("the system ends");
+  drive_port_future(system.terminate(), dilated(TIMEOUT))
+    .expect("the system ends")
+    .expect("no report of the end failed");
 }
 
 /// Returns a journal with the events of the entity.

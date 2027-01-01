@@ -49,6 +49,7 @@ use crate::kernel::{
   message::Message,
   serialization::verification::SerializationCheckFailed,
   sync::Arc,
+  user_value::UserValue,
 };
 
 mod debug;
@@ -91,7 +92,8 @@ impl SharedTables {
       EventThread::current().map(EventThread::into_label).unwrap_or_default()
     );
     let error = Error::with_cause_and_message(String::from(cause_type), message, source, SYSTEM_LOG_CLASS, Some(&text));
-    Self::publish_caught_failure(error, payload, catcher, |error| self.publish_failure_event(error));
+    let raised = Self::publish_caught_failure(error, payload, catcher, |error| self.publish_failure_event(error));
+    drop(raised.map(UserValue::new));
   }
 
   /// Reports `failure`, what a send to `receiver` threw, as the cell of the

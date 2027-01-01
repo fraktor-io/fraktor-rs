@@ -414,6 +414,7 @@ impl LiveSystem {
           self.host.take_pump_requested();
           return;
         },
+        | Poll::Ready(DriveEnd::Failed(failure)) => panic!("no report of the end fails: {failure}"),
         | Poll::Ready(DriveEnd::Released) => {
           self.driver_end = DriverEnd::DriveReleased;
           self.host.take_pump_requested();

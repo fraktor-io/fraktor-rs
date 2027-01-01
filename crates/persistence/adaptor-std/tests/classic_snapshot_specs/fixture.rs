@@ -204,7 +204,9 @@ impl SnapshotSpec {
   }
 
   pub fn stop(self) {
-    drive_port_future(self.system.terminate(), dilated(EXPECT)).expect("the system ends");
+    drive_port_future(self.system.terminate(), dilated(EXPECT))
+      .expect("the system ends")
+      .expect("no report of the end failed");
   }
 }
 

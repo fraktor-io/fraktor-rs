@@ -199,6 +199,13 @@ scenarios:
     - termination_callback_end_contract::registerOnTerminationRejectedAfterEndTest
     - termination_callback_end_contract::registerOnTerminationDuringShutdownTest
     - termination_callback_end_contract::registerOnTerminationFailureReportedTest
+    - termination_callback_end_contract::schedulerFailureReportedTest
+    - termination_callback_end_contract::handlerWithoutAReportTest
+    - termination_callback_end_contract::handlerPanicFailsTheEndTest
+    - termination_callback_end_contract::handlerPanicInANestedRunTest
+    - termination_callback_end_contract::lastHandlerPanicFailsTheEndTest
+    - termination_callback_end_contract::handlerPanicAtSchedulerFailsTheEndTest
+    - termination_callback_end_contract::handlerPanicAtSchedulerComesLastTest
     - system_termination_contract::callbacksRunInReverseTest
     - system_termination_contract::aCallbackIsRefusedAfterTheEndTest
     - system_termination_contract::aCallbackThatRegistersAnotherIsRefusedTest
@@ -207,6 +214,7 @@ scenarios:
     - termination_callback_end_contract::registeredCallbacksRunOnlyOnEnd
     - termination_callback_end_contract::postTerminationRegistrationRejected
     - termination_callback_end_contract::callbackFailureReportedOnceAndReturns
+    - termination_callback_end_contract::onlyHandlerPanicFailsTheEnd
     - system_termination_contract::runsTheCallbacksAtTheEnd
     - system_termination_contract::refusesCallbacksOfCallbacks
     - system_termination_contract::contractKept
@@ -215,6 +223,7 @@ scenarios:
     - termination_callback_end_contract::registerCb2
     - termination_callback_end_contract::registerAfterEnd
     - termination_callback_end_contract::registerCbFail
+    - termination_callback_end_contract::registerCbFail2
     - system_termination_contract::registerCallback
     mbt_replays:
     - mbt-replays/termination-callback-end.json
@@ -223,12 +232,17 @@ scenarios:
     rust_tests:
     - crates/actor/bundle/tests/termination_callback_end_replay_test.rs::termination_callback_end_replays_positive_runs
     - crates/actor/bundle/tests/system_termination_test.rs::issue578_a_panicking_system_termination_callback_is_reported_and_the_end_returns
+    - crates/actor/bundle/tests/failed_end_report_test.rs::the_end_fails_with_the_panic_of_the_handler_and_the_other_callbacks_still_run
+    - crates/actor/bundle/tests/failed_end_report_test.rs::a_scheduler_that_fails_to_stop_is_reported_last_and_decides
+    - crates/actor/bundle/tests/failed_end_report_test.rs::a_handler_without_a_report_lets_the_system_end_normally
     - crates/actor/bundle/tests/actor_system_spec.rs::runs_termination_callbacks_in_order
     - crates/actor/bundle/tests/actor_system_spec.rs::rejects_termination_callback_when_already_terminated
     - crates/actor/bundle/tests/actor_system_spec.rs::runs_or_rejects_termination_callback_when_shutting_down
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:650-665
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1115-1119
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1335-1363
+    - actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:220-224
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:215-235
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:266-289
   SCN-LC-005:
@@ -1307,6 +1321,51 @@ negative_control_runs:
     - mbt-replays/termination-callback-end-defects.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
+  termination_callback_end_contract::bugHandlerPanicLostTest:
+    ears_ids:
+    - EARS-LC-004
+    breaks:
+    - termination_callback_end_contract::onlyHandlerPanicFailsTheEnd
+    mbt_replays:
+    - mbt-replays/termination-callback-end-defects.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1335-1363
+  termination_callback_end_contract::bugHandlerPanicAtSchedulerLostTest:
+    ears_ids:
+    - EARS-LC-004
+    breaks:
+    - termination_callback_end_contract::onlyHandlerPanicFailsTheEnd
+    mbt_replays:
+    - mbt-replays/termination-callback-end-defects.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1335-1363
+  termination_callback_end_contract::bugCallbackPanicFailsTheEndTest:
+    ears_ids:
+    - EARS-LC-004
+    breaks:
+    - termination_callback_end_contract::onlyHandlerPanicFailsTheEnd
+    mbt_replays:
+    - mbt-replays/termination-callback-end-defects.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1335-1363
+  termination_callback_end_contract::bugHandlerPanicStopsTheCallbacksTest:
+    ears_ids:
+    - EARS-LC-004
+    breaks:
+    - termination_callback_end_contract::registeredCallbacksRunInReverseOrder
+    mbt_replays:
+    - mbt-replays/termination-callback-end-defects.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1335-1363
+  termination_callback_end_contract::bugFirstHandlerPanicFailsTheEndTest:
+    ears_ids:
+    - EARS-LC-004
+    breaks:
+    - termination_callback_end_contract::onlyHandlerPanicFailsTheEnd
+    mbt_replays:
+    - mbt-replays/termination-callback-end-defects.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1335-1363
   system_termination_contract::bugNobodyRunsItsPostStopTest:
     ears_ids:
     - EARS-LC-006

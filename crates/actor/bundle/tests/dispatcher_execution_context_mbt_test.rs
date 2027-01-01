@@ -1257,6 +1257,9 @@ fn a_system_on_tokio_with_an_empty_setup_runs_execution_context_off_caller() {
     );
     release_tx.send(()).expect("release worker");
     done_rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("task finished");
-    timeout(TestTimeFactor::from_env().dilated(WAIT), system.terminate()).await.expect("the system ends");
+    timeout(TestTimeFactor::from_env().dilated(WAIT), system.terminate())
+      .await
+      .expect("the system ends")
+      .expect("no report of the end failed");
   });
 }

@@ -1,0 +1,18 @@
+{
+  "issue": 3999,
+  "behavior": "When a log handler panics while it takes the report of a failed termination callback, or of a scheduler that fails to stop, the callbacks left still run and when_terminated fails with what the handler raised. The last failed report decides, and the scheduler reports behind every callback. A callback that panics without a panic of the handler leaves the end a success (Pekko v2.0.0 ActorSystem.scala:1093,1335-1363, AbstractDispatcher.scala:91-102,220-224)",
+  "spec": "crates/actor/kernel/specs/interface/termination_callback_end_contract.qnt",
+  "module": "termination_callback_end_contract",
+  "run": "handlerPanicFailsTheEndTest",
+  "replay": "termination-callback-end",
+  "evidence": {
+    "operation": "A real actor system ends by a drive from outside or inside a termination notice. Up to four callbacks are registered, two of which panic, the scheduler fails to stop or not, and the event sink of the user counts the reports and panics in each or in none",
+    "observation": "The callbacks that ran and their order, the number of reports, the outcome of when_terminated with the text of its failure, the wakes of a waiting future, and whether the drive unwinds. The system shows the state of the model after each step of the 18 runs, and the 10 broken runs part from it at their own action and in their own fields",
+    "pending": {
+      "quint": "Locally, quint test passes all 28 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, termination_callback_end_replays_positive_runs passes from the cache and live. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, termination_callback_end_rejects_mutants names the action and the fields of each broken run. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at a5b1950efd, the five runs in which the handler panics at a report end with the outcome Completed instead of HandlerPanic. The URL of a CI job is not available for that state."
+    }
+  }
+}

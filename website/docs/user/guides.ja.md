@@ -82,7 +82,7 @@ use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 async fn main() -> Result<(), Box<dyn Error>> {
   let system = ActorSystem::create_with_setup(hello_world(), "hello", TokioRuntimeSetup::try_current()?)?;
   system.tell(String::from("fraktor"));
-  system.when_terminated().await;
+  system.when_terminated().await?;
   Ok(())
 }
 ```
@@ -115,6 +115,7 @@ loop {
   match pump.pump() {
     Poll::Pending => pump_signal.wait().await,
     Poll::Ready(DriveEnd::Terminated(_)) | Poll::Ready(DriveEnd::Released) => break,
+    Poll::Ready(DriveEnd::Failed(failure)) => return Err(failure.into()),
   }
 }
 ```
@@ -139,6 +140,7 @@ let mut pump = WasmPump::attach(&system)?;
 match pump.pump() {
   Poll::Pending => {}
   Poll::Ready(DriveEnd::Terminated(_)) | Poll::Ready(DriveEnd::Released) => {}
+  Poll::Ready(DriveEnd::Failed(failure)) => report(&failure),
 }
 ```
 
@@ -184,8 +186,8 @@ Rust のプロセスは、バックグラウンドスレッドでアクターシ
 ### `terminate()`、`when_terminated()`、`close()`
 
 - `system.terminate()` は協調シャットダウンを開始して `TerminationFuture` を返します。2 回目以降の呼び出しも同じ future を返します。終了はユーザーメッセージより先に処理されるシステムメッセージを使うため、`tell()` の直後に `terminate()` を呼ぶとユーザーメッセージが処理される前に終了することがあります。これは Pekko と同じ挙動です。
-- `system.when_terminated()` は、ルートガーディアンが停止して終了コールバックがすべて完了すると完了する `TerminationFuture` を返します。`std` では `await_result(timeout)` または `try_await_result(timeout)` で同期待機し、Tokio では `system.when_terminated().await` で非同期待機します。
-- `system.close()` は `terminate()` を呼び、`close-actor-system-timeout`（既定 60 秒）を上限に完了を待ちます。
+- `system.when_terminated()` は、ルートガーディアンが停止して終了コールバックがすべて完了すると完了する `TerminationFuture` を返します。`std` では `await_result(timeout)` または `try_await_result(timeout)` で同期待機し、Tokio では `system.when_terminated().await` で非同期待機します。正常に終われば `Ok(Terminated)` で完了します。終了コールバックの失敗、またはスケジューラの停止の失敗を報告している途中でログの受け手（システムに設定した `EventSink`）が panic すると、残りのコールバックは最後まで動き、future はその panic を持つ `TerminationFailure` で失敗します。これは Pekko と同じ挙動です。
+- `system.close()` は `terminate()` を呼び、`close-actor-system-timeout`（既定 60 秒）を上限に完了を待ちます。上限を過ぎると `TerminationWaitError::WaitTimedOut` を、`when_terminated()` が失敗すると `TerminationWaitError::Failed` を返します。
 - ルートガーディアン `/` 自身が失敗した場合（`/` に `Kill` を送った場合など）は、すべてのアクターが止まる一方で `when_terminated()` は完了しません。これは Pekko と同じ挙動です。ユーザーガーディアンや子アクターの失敗ではシステムは通常どおり終了します。
 
 ### `Drop` による終了処理

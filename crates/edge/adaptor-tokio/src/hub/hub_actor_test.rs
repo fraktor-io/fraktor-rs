@@ -86,7 +86,7 @@ impl Fixture {
   }
 
   async fn stop(self) {
-    self.system.terminate().await;
+    self.system.terminate().await.expect("the system ends");
   }
 }
 

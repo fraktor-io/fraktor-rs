@@ -155,7 +155,8 @@ impl WasmPump {
   /// Returns [`Poll::Pending`] while the system remains active, having either
   /// requested another pump (when more work is ready) or armed a wait on its
   /// [`HostWakeSignal`] (when idle). Returns [`Poll::Ready`] with
-  /// [`DriveEnd::Terminated`] once `when_terminated` completes, or
+  /// [`DriveEnd::Terminated`] once `when_terminated` completes,
+  /// [`DriveEnd::Failed`] when it fails with the panic of a log handler, or
   /// [`DriveEnd::Released`] if the system was forcibly released without
   /// completing `when_terminated` (such as after a root guardian failure and
   /// owner drop).

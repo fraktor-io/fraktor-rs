@@ -687,6 +687,12 @@ impl ActorSystem {
   /// guardian itself, such as a `Kill` for it, every actor stops, and the future
   /// never completes (`ActorRefProvider.scala:462`, `:483-491`).
   ///
+  /// The future fails with a
+  /// [`TerminationFailure`](crate::kernel::actor::actor_system::termination::TerminationFailure)
+  /// when a log handler panics at the report of a termination callback, or of
+  /// the scheduler that stops behind the callbacks (`ActorSystem.scala:1093`,
+  /// `:1335-1363`, `AbstractDispatcher.scala:220-224`).
+  ///
   /// The call only copies a handle: it does not borrow the executor, so it
   /// can be taken from inside `receive` or after the system has been dropped.
   ///

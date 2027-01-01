@@ -288,7 +288,7 @@ impl Drop for World {
   fn drop(&mut self) {
     self.go.clear();
     let ended = self.runtime.block_on(async { timeout(limit(), self.system.terminate()).await });
-    ended.expect("the system ends within the limit");
+    ended.expect("the system ends within the limit").expect("no report of the end failed");
   }
 }
 

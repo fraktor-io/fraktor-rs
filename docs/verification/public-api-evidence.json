@@ -9305,6 +9305,16 @@
     "exclude": "pure-dto-accessor",
     "reason": "Target-portable reference-counted pointer type alias selecting alloc::sync::Arc or portable_atomic_util::Arc by target_has_atomic; carries no runtime state or branching logic of its own."
   },
+  "termination-failure": {
+    "mbt": [
+      "termination-callback-end"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/termination_callback_end_contract.qnt#onlyHandlerPanicFailsTheEnd",
+      "crates/actor/kernel/specs/interface/termination_callback_end_contract.qnt#registeredCallbacksRunInReverseOrder"
+    ],
+    "scope": "A log handler that panics as it takes the report of a failed termination callback, or of a scheduler that fails to stop, fails the end of the system with that panic. The callbacks left still run, and the last failed report decides. The replay reads TerminationFuture::result and the cause after every step. The tests of failed_end_report_test.rs and termination_future_test.rs read the same failure from DriveEnd::Failed and TerminationWaitError::Failed, which the replay does not read."
+  },
   "termination-future-await": {
     "mbt": [
       "supervisor-misc-lifecycle"

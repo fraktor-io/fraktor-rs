@@ -67,7 +67,7 @@ fn start(runtime: &Runtime, name: &str, setup: ActorSystemSetup) -> ActorSystem 
 
 fn end(runtime: &Runtime, system: &ActorSystem) {
   let ended = runtime.block_on(async { timeout(limit(), system.terminate()).await });
-  ended.expect("the system ends within the limit");
+  ended.expect("the system ends within the limit").expect("the system ends without a failure");
 }
 
 /// Tells its peer that it is inside `receive`, and waits there for the same from its peer.

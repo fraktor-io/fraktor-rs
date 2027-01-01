@@ -250,7 +250,6 @@ crates/actor/kernel/specs/interface/tail_chopping_router_contract.qnt  # moved f
 crates/actor/kernel/specs/interface/temp_container_contract.qnt  # moved from crates/actor/bundle/specs/interface/temp_container_contract.qnt
 crates/actor/kernel/specs/interface/terminate_from_receive_contract.qnt  # moved from crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt
 crates/actor/kernel/specs/interface/terminated_system_operations_contract.qnt  # moved from crates/actor/bundle/specs/interface/terminated_system_operations_contract.qnt
-crates/actor/kernel/specs/interface/termination_callback_end_contract.qnt  # moved from crates/actor/bundle/specs/interface/termination_callback_end_contract.qnt
 crates/actor/kernel/specs/interface/test_fsm_ref_contract.qnt  # moved from crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt
 crates/actor/kernel/specs/interface/thread_names_contract.qnt  # moved from crates/actor/bundle/specs/interface/thread_names_contract.qnt
 crates/actor/kernel/specs/interface/token_bucket_contract.qnt  # moved from crates/actor/bundle/specs/interface/token_bucket_contract.qnt

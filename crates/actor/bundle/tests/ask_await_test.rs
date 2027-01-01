@@ -338,7 +338,10 @@ mod on_tokio {
       let pending = timeout(dilated(Duration::from_millis(50)), silent.ask("ping")).await;
       assert!(pending.is_err(), "an ask without a deadline stays pending");
 
-      timeout(dilated(WAIT), system.terminate()).await.expect("the system ends within the limit");
+      timeout(dilated(WAIT), system.terminate())
+        .await
+        .expect("the system ends within the limit")
+        .expect("the system ends without a failure");
     });
   }
 }

@@ -89,7 +89,7 @@ use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
 use crate::kernel::actor::actor_system::configuration::UnstartedPushTimeout;
 use crate::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings;
-use crate::kernel::actor::actor_system::termination::TerminationFuture;
+use crate::kernel::actor::actor_system::termination::{TerminationFailure, TerminationFuture};
 use crate::kernel::actor::actor_system::RejectedExecutionError;
 use crate::kernel::actor::actor_system::SystemParts;
 use crate::kernel::actor::actor_system::SystemPlatform;
@@ -199,6 +199,7 @@ use crate::kernel::sync::Arc;
 use crate::kernel::sync::LockCell;
 use crate::kernel::sync::SpinLockFactory;
 use crate::kernel::sync::Weak;
+use crate::kernel::user_value::UserValue;
 
 #[cfg(test)]
 #[path = "executor_value_test.rs"]
@@ -1836,14 +1837,15 @@ impl SharedTables {
   /// the exception to `reportFailure` instead of to the caller
   /// (`ActorSystem.scala:1351`, `AbstractDispatcher.scala:220-224`). The
   /// report runs under `catcher`, so a subscriber that panics does not cut the
-  /// remaining callbacks short either.
+  /// remaining callbacks short either. Returns what the subscriber raised.
+  #[must_use]
   fn report_termination_callback_failure(
     &self,
     message: Option<String>,
     cause_type: &'static str,
     payload: FailurePayload,
     catcher: &dyn FailureCatcher,
-  ) {
+  ) -> Option<ActorError> {
     let error = Error::with_cause_and_message(
       String::from(cause_type),
       message.clone(),
@@ -1851,27 +1853,31 @@ impl SharedTables {
       ACTOR_LOG_CLASS,
       message.as_deref(),
     );
-    self.report_caught_failure(error, payload, catcher);
+    Self::publish_caught_failure(error, payload, catcher, |error| self.report_dispatch_failure(error))
   }
 
-  /// Reports `error`, whose cause is the caught `payload`, under `catcher`.
+  /// Reports `error`, whose cause is the caught `payload`, under `catcher`,
+  /// and lets go of what a subscriber raises at it.
   pub(super) fn report_caught_failure(&self, error: Error, payload: FailurePayload, catcher: &dyn FailureCatcher) {
-    Self::publish_caught_failure(error, payload, catcher, |error| self.report_dispatch_failure(error));
+    let raised = Self::publish_caught_failure(error, payload, catcher, |error| self.report_dispatch_failure(error));
+    drop(raised.map(UserValue::new));
   }
 
-  /// Has `publish` publish `error`, whose cause is the caught `payload`, under `catcher`.
+  /// Has `publish` publish `error`, whose cause is the caught `payload`, under `catcher`,
+  /// and returns what a subscriber raised at it.
   ///
   /// The report publishes a clone, and this frame keeps the event that owns
   /// the caught payload until the publication has returned or unwound. An
   /// unwinding subscriber then never drops the last owner, so a payload whose
   /// `Drop` panics cannot panic during that unwind; the kept owner is dropped
   /// afterwards under `catcher` as well.
+  #[must_use]
   pub(super) fn publish_caught_failure(
     mut error: Error,
     payload: FailurePayload,
     catcher: &dyn FailureCatcher,
     publish: impl Fn(Error),
-  ) {
+  ) -> Option<ActorError> {
     if let Some(payload) = payload {
       error = error.with_captured_cause(ErrorCause::from_payload(payload));
     }
@@ -1881,12 +1887,30 @@ impl SharedTables {
         publish(error.clone());
       }
     });
-    if let RunOutcome::Failed { payload: Some(payload), .. } = published {
-      Self::drop_caught(payload, catcher);
-    }
     let released = catcher.run(&mut || drop(owner.take()));
     if let RunOutcome::Failed { payload: Some(payload), .. } = released {
       Self::drop_caught(payload, catcher);
+    }
+    Self::raised(published)
+  }
+
+  /// Returns what the body of `outcome` raised.
+  fn raised(outcome: RunOutcome) -> Option<ActorError> {
+    match outcome {
+      | RunOutcome::Completed => None,
+      | RunOutcome::Failed { message, cause_type, payload } => {
+        // A catcher that keeps no payload still gives its name and its text.
+        let payload = payload.unwrap_or_else(|| Box::new(()));
+        Some(ActorError::from_caught_panic(payload, cause_type, message.as_deref()))
+      },
+    }
+  }
+
+  /// Lets the end of the system fail with what a log handler raised at a report
+  /// of the end, if it raised something.
+  fn fail_termination(&self, raised: Option<ActorError>) {
+    if let Some(cause) = raised {
+      self.termination.fail(TerminationFailure::new(cause));
     }
   }
 
@@ -4704,7 +4728,8 @@ impl SharedTables {
     match self.failure_catcher() {
       | Some(catcher) => {
         if let RunOutcome::Failed { message, cause_type, payload } = catcher.run(&mut || callback()) {
-          self.report_termination_callback_failure(message, cause_type, payload, catcher);
+          let raised = self.report_termination_callback_failure(message, cause_type, payload, catcher);
+          drop(raised.map(UserValue::new));
         }
       },
       | None => callback(),
@@ -5632,45 +5657,46 @@ impl SharedTables {
   }
 
   /// Asks the boundary the system was created with to close, once.
+  ///
+  /// A failed close is reported like a failed termination callback, so a log
+  /// handler that panics at the report lets the end of the system fail.
   fn close_boundary_once(&self) {
-    let first = self.inner.with(|s| !mem::replace(&mut s.boundary_close_attempted, true));
-    let catcher = self.failure_catcher();
-    if !first {
+    if self.inner.with(|s| mem::replace(&mut s.boundary_close_attempted, true)) {
       return;
     }
     let boundary = &self.boundary;
-    let outcome = match catcher {
-      | Some(catcher) => catcher.run(&mut || boundary.close()),
-      | None => {
-        boundary.close();
-        RunOutcome::Completed
-      },
+    let Some(catcher) = self.failure_catcher() else {
+      boundary.close();
+      return;
     };
-    if let RunOutcome::Failed { message, payload, .. } = outcome {
-      // The log gets the text.
-      drop(DropOneByOne(payload));
-      let error = match message {
-        | Some(message) => format!("the shard boundary failed to close: {message}"),
-        | None => String::from("the shard boundary failed to close"),
-      };
-      self.publish_error(&self.root_guardian, &error);
-    }
+    let RunOutcome::Failed { message, payload, .. } = catcher.run(&mut || boundary.close()) else {
+      return;
+    };
+    // The log gets the text.
+    drop(DropOneByOne(payload));
+    let error = match message {
+      | Some(message) => format!("the shard boundary failed to close: {message}"),
+      | None => String::from("the shard boundary failed to close"),
+    };
+    let reported = catcher.run(&mut || self.publish_error(&self.root_guardian, &error));
+    self.fail_termination(Self::raised(reported));
   }
 
   /// Closes the scheduler once, after the last termination callback and before
   /// `when_terminated` completes (`ActorSystem.scala:1093`,
   /// `AbstractDispatcher.scala:245-259, 287-305`), and then shuts the
   /// executors of the dispatchers down. An error of the scheduler is published
-  /// like a panic of its `close`.
+  /// like a panic of its `close`, and a log handler that panics at it fails the
+  /// end as well.
   fn stop_scheduler_only(&self) {
     if !self.inner.with(|s| !mem::replace(&mut s.scheduler_stopped, true)) {
       return;
     }
-    self.report_unwind(|| {
-      if let Err(error) = self.scheduler.close() {
-        self.publish_scheduler_close_error(error);
-      }
-    });
+    let mut failed = None;
+    self.report_unwind(|| failed = self.scheduler.close().err());
+    if let Some(error) = failed {
+      self.report_end(|| self.publish_scheduler_close_error(error));
+    }
     self.report_unwind(|| {
       if let Some(pool) = self.manual.pool() {
         pool.shutdown();
@@ -5696,22 +5722,34 @@ impl SharedTables {
 
   /// Runs `step`, and reports a panic as the default dispatcher reports a
   /// termination callback that throws (`ActorSystem.scala:1354`). It never
-  /// unwinds, so the end may run it while its caller's thread unwinds.
+  /// unwinds, so the end may run it while its caller's thread unwinds. When the
+  /// report panics, the end of the system fails with that panic.
+  ///
+  /// This frame keeps the event that owns the caught payload until the report
+  /// has returned or unwound, as
+  /// [`publish_caught_failure`](Self::publish_caught_failure) does.
   fn report_unwind(&self, step: impl FnOnce()) {
     let Err(payload) = catch_unwind(step) else {
       return;
     };
-    execution_host::ignore_unwind(|| {
-      let (cause_type, message) = execution_host::describe_panic_payload(payload.as_ref());
-      let error = Error::with_cause_and_message(
-        String::from(cause_type),
-        message.clone(),
-        String::from(DISPATCHER_LOG_SOURCE),
-        ACTOR_LOG_CLASS,
-        message.as_deref(),
-      );
-      self.report_dispatch_failure(error.with_captured_cause(ErrorCause::from_payload(payload)));
-    });
+    let (cause_type, message) = execution_host::describe_panic_payload(payload.as_ref());
+    let error = Error::with_cause_and_message(
+      String::from(cause_type),
+      message.clone(),
+      String::from(DISPATCHER_LOG_SOURCE),
+      ACTOR_LOG_CLASS,
+      message.as_deref(),
+    )
+    .with_captured_cause(ErrorCause::from_payload(payload));
+    self.report_end(|| self.report_dispatch_failure(error.clone()));
+    execution_host::ignore_unwind(|| drop(error));
+  }
+
+  /// Runs `report`, which reports a failure of the end, and lets the end of the
+  /// system fail with what it raises. It never unwinds.
+  fn report_end(&self, report: impl FnOnce()) {
+    let raised = catch_unwind(report).err().map(ActorError::from_panic_payload);
+    execution_host::ignore_unwind(|| self.fail_termination(raised));
   }
 
   /// Returns whether the system enables process exit on fatal errors.
@@ -7115,7 +7153,8 @@ impl Executor {
   /// Runs the system termination callbacks, the last registered first. One
   /// that panics under the failure catcher is reported and the rest still
   /// run, as each Pekko callback runs in its own `Future.andThen`
-  /// (`ActorSystem.scala:1335-1363`).
+  /// (`ActorSystem.scala:1335-1363`). When the report panics as well, the rest
+  /// still run, and the end of the system fails with that panic.
   fn run_system_termination_callbacks(
     shared: &SharedTables,
     mut callbacks: DropOneByOne<Vec<SystemTerminationCallback>>,
@@ -7130,7 +7169,8 @@ impl Executor {
             }
           };
           if let RunOutcome::Failed { message, cause_type, payload } = catcher.run(&mut body) {
-            shared.report_termination_callback_failure(message, cause_type, payload, catcher);
+            let raised = shared.report_termination_callback_failure(message, cause_type, payload, catcher);
+            shared.fail_termination(raised);
           }
         },
         | None => callback(),

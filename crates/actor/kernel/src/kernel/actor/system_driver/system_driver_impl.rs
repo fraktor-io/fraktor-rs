@@ -73,11 +73,11 @@ impl SystemDriver {
   /// the system has terminated or been forcibly released.
   pub fn step(&mut self) -> DriveStep {
     if let Some(outcome) = self.when_terminated.result() {
-      return DriveStep::Finished(DriveEnd::Terminated(outcome));
+      return DriveStep::Finished(DriveEnd::from(outcome));
     }
     let Some(executor) = self.weak.upgrade_optional() else {
       return DriveStep::Finished(match self.when_terminated.result() {
-        | Some(outcome) => DriveEnd::Terminated(outcome),
+        | Some(outcome) => DriveEnd::from(outcome),
         | None => DriveEnd::Released,
       });
     };
@@ -87,7 +87,7 @@ impl SystemDriver {
     let progressed = WeakActorSystem::take_turn(&executor);
     let catching_up = executor.scheduler_is_catching_up();
     if let Some(outcome) = self.when_terminated.result() {
-      return DriveStep::Finished(DriveEnd::Terminated(outcome));
+      return DriveStep::Finished(DriveEnd::from(outcome));
     }
     if executor.is_released_without_completion() {
       return DriveStep::Finished(DriveEnd::Released);
@@ -103,12 +103,12 @@ impl SystemDriver {
   /// termination and forced release while the system is still alive.
   pub fn poll_end(&mut self, context: &mut Context<'_>) -> Poll<DriveEnd> {
     if let Some(outcome) = self.when_terminated.register_driver_waker(context.waker()) {
-      return Poll::Ready(DriveEnd::Terminated(outcome));
+      return Poll::Ready(DriveEnd::from(outcome));
     }
     let Some(executor) = self.weak.upgrade_optional() else {
       self.when_terminated.clear_driver_waker();
       return Poll::Ready(match self.when_terminated.result() {
-        | Some(outcome) => DriveEnd::Terminated(outcome),
+        | Some(outcome) => DriveEnd::from(outcome),
         | None => DriveEnd::Released,
       });
     };
@@ -117,7 +117,7 @@ impl SystemDriver {
       return Poll::Ready(DriveEnd::Released);
     }
     if let Some(outcome) = self.when_terminated.result() {
-      return Poll::Ready(DriveEnd::Terminated(outcome));
+      return Poll::Ready(DriveEnd::from(outcome));
     }
     Poll::Pending
   }

@@ -269,7 +269,10 @@ mod on_tokio {
       let outcome = timeout(dilated(LONG), future).await.expect("the ask has ended");
       assert_timed_out(&outcome);
       assert_eq!(asked.letters(1), 1, "the late reply is one dead letter");
-      timeout(dilated(LONG), system.terminate()).await.expect("the system ends within the limit");
+      timeout(dilated(LONG), system.terminate())
+        .await
+        .expect("the system ends within the limit")
+        .expect("the system ends without a failure");
     });
   }
 }

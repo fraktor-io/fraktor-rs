@@ -293,10 +293,10 @@ impl ReplayHarness {
           if self.use_weak_terminate { self.system.downgrade().terminate() } else { self.system.terminate() };
         self.system.run_until_idle();
         if let Some(t) = self.when_terminated.result() {
-          self.terminated_from_wt = Some(t);
+          self.terminated_from_wt = Some(t.expect("no report of the end failed"));
         }
         if let Some(t) = future.result() {
-          self.terminated_from_term = Some(t);
+          self.terminated_from_term = Some(t.expect("no report of the end failed"));
         }
         self.terminate_future = Some(future);
       },

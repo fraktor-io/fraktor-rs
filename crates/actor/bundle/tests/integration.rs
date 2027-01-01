@@ -201,6 +201,7 @@ mod explicit_ask_spec;
 mod extension_scheduler_test;
 mod extension_spec;
 mod external_child_spawn_regression_test;
+mod failed_end_report_test;
 mod failed_root_guardian_test;
 mod failed_start_test;
 mod fork_join_pool_starvation_spec;
