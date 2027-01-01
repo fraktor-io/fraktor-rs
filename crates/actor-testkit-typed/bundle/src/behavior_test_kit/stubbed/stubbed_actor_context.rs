@@ -451,7 +451,10 @@ impl StubbedActorContext<Box<dyn Any + Send>> {
     let self_ref = self_inbox.actor_ref().clone();
     let typed = move |message: Box<dyn Any + Send>| match message.downcast::<U>() {
       | Ok(message) => *message,
-      | Err(_) => panic!("{:?} does not take messages of {}", self_ref, type_name::<U>()),
+      | Err(other) => {
+        let _other = KeptValue::new(other);
+        panic!("{:?} does not take messages of {}", self_ref, type_name::<U>())
+      },
     };
     // A timer scheduler the child made while it started keeps recording into
     // the erased queue, which from now on forwards to the typed one.

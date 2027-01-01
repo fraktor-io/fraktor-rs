@@ -2599,9 +2599,15 @@ impl SharedTables {
     }
   }
 
-  /// Runs `target`'s behaviour once with `message`, outside its mailbox.
+  /// Runs `target`'s behaviour once with `message`, outside its mailbox. Until the behaviour takes it,
+  /// `message` keeps the panic of its drop inside, so that a call that fails ends no process.
   #[cfg(feature = "test-support")]
-  pub(crate) fn receive_directly(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome {
+  pub(crate) fn receive_directly(
+    &self,
+    target: &ActorRef,
+    message: DropOneByOne<Option<Message>>,
+    sender: ActorRef,
+  ) -> RunOutcome {
     assert!(!self.is_terminated(), "underlying actor is terminated");
     self.receive_directly_in_run(target, message, sender)
   }
@@ -2610,7 +2616,12 @@ impl SharedTables {
   /// as a run so that a run nested in its `receive` leaves the end of the
   /// system to this call.
   #[cfg(feature = "test-support")]
-  fn receive_directly_in_run(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome {
+  fn receive_directly_in_run(
+    &self,
+    target: &ActorRef,
+    message: DropOneByOne<Option<Message>>,
+    sender: ActorRef,
+  ) -> RunOutcome {
     let mailbox = self.mailbox_of(target);
     let ctd_guard = mailbox.as_ref().map(|mailbox| self.lock_calling_thread(mailbox));
     // Read under the lock: the run waited for may have stopped the actor.
@@ -2654,7 +2665,7 @@ impl SharedTables {
     mailbox: &Arc<Mailbox<ActorCell>>,
     ctd_guard: CtdLockGuard<'_>,
     taken: TakenCell<'_>,
-    message: Message,
+    mut message: DropOneByOne<Option<Message>>,
     sender: ActorRef,
   ) -> RunOutcome {
     let fatal = FatalTerminateOnUnwind::new(self);
@@ -2676,6 +2687,7 @@ impl SharedTables {
       }
     }
     let catcher = self.raw_failure_catcher();
+    let message = message.take().expect("only the behaviour takes the message");
     let outcome = match cell.receive(self, message, None, sender, catcher, Some(&self.failure_descriptions)) {
       | Some(failure) => match *failure {
         | (HookOutcome::Failed(_), Some(exception), _) => RunOutcome::Failed {
@@ -2796,7 +2808,7 @@ impl SharedTables {
     }
     let sender = self.dead_letters();
     let sync_frame = self.enter_sync_frame(target.key());
-    let outcome = self.receive_directly(target, message, sender);
+    let outcome = self.receive_directly(target, DropOneByOne(Some(message)), sender);
     self.settle_sync_set_state(target, sync_frame, outcome, &reply)
   }
 
@@ -2822,7 +2834,7 @@ impl SharedTables {
     };
     let sender = self.dead_letters();
     let sync_frame = self.enter_sync_frame(target.key());
-    let outcome = self.receive_taken(target, &mailbox, ctd_guard, cell, message, sender);
+    let outcome = self.receive_taken(target, &mailbox, ctd_guard, cell, DropOneByOne(Some(message)), sender);
     Ok(self.settle_sync_set_state(target, sync_frame, outcome, &reply))
   }
 

@@ -40,7 +40,7 @@ pub(super) fn failure_of(test: impl FnOnce()) -> String {
 }
 
 /// The message of a panic.
-pub(super) fn text_of(panic: Box<dyn Any + Send>) -> String {
+pub(crate) fn text_of(panic: Box<dyn Any + Send>) -> String {
   match panic.downcast::<String>() {
     | Ok(text) => *text,
     | Err(panic) => (*panic.downcast::<&str>().expect("the message of a panic is a text")).to_owned(),

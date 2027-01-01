@@ -19,7 +19,10 @@
 use alloc::boxed::Box;
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef},
+  drop_one_by_one::DropOneByOne,
+};
 
 use super::ErasedMessage;
 
@@ -52,7 +55,9 @@ pub trait ActorRefImpl<T>: Send + Sync {
   /// # Panics
   ///
   /// Panics on reference implementations that do not accept erased messages.
-  fn tell_any(&self, _message: ErasedMessage) {
+  fn tell_any(&self, message: ErasedMessage) {
+    // The message goes as the panic unwinds, and its drop may panic, too.
+    let _message = DropOneByOne(Some(message));
     panic!("actor ref {} does not accept erased messages", self.path());
   }
 

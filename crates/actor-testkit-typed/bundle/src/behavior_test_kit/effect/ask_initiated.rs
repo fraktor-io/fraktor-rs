@@ -35,7 +35,7 @@ use fraktor_actor_typed_kernel::{
   context::{AskRequest, ErasedAskResponseMapper},
 };
 
-use crate::behavior_test_kit::BehaviorTestKit;
+use crate::behavior_test_kit::{kept_value::KeptValue, BehaviorTestKit};
 use std::any;
 
 /// An ask initiated by a behavior through `ActorContext::ask`.
@@ -176,6 +176,8 @@ impl<T: 'static> AskInitiated<T> {
   /// Panics if this effect was created with [`Self::expected`] or if `Res`
   /// does not match the ask's response type.
   pub fn adapt_response_erased<Res: Send + 'static>(&self, response: Res) -> Box<dyn Any + Send> {
+    // The response belongs to the ask until the mapper of the user takes it.
+    let response = KeptValue::new(response);
     assert_eq!(
       TypeId::of::<Res>(),
       self.response_type,
@@ -184,7 +186,7 @@ impl<T: 'static> AskInitiated<T> {
       std::any::type_name::<Res>()
     );
     let mapper = self.mapper();
-    mapper(Ok(Box::new(response)))
+    mapper(Ok(Box::new(response.into_inner())))
   }
 
   /// Maps a default ask timeout into a behavior message `T` without completing
@@ -238,8 +240,9 @@ impl<T: 'static> AskInitiated<T> {
   where
     T: Send,
   {
+    let response = KeptValue::new(response);
     self.mark_completed();
-    let adapted = self.adapt_response_erased(response);
+    let adapted = self.adapt_response_erased(response.into_inner());
     testkit.run_any(adapted);
   }
 
@@ -269,7 +272,10 @@ impl<T: 'static> AskInitiated<T> {
     } else {
       match erased.downcast::<T>() {
         | Ok(typed) => *typed,
-        | Err(_) => panic!("ask produced a message of another type (expected {})", std::any::type_name::<T>()),
+        | Err(other) => {
+          let _other = KeptValue::new(other);
+          panic!("ask produced a message of another type (expected {})", std::any::type_name::<T>())
+        },
       }
     }
   }

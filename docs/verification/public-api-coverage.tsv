@@ -6212,7 +6212,7 @@ pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::classic_re
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::spawned_classic_child(&self) -> Option<ClassicActorRef>	stored-value
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell(&self, message: T)	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_any(&self, _message: ErasedMessage)	serialize-messages-verification
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_any(&self, message: ErasedMessage)	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_boxed(&self, message: ErasedMessage) where T: From<Box<dyn Any + Send>>	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::uid(&self) -> i32	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::into_box(self) -> Box<dyn Any + Send>	serialize-messages-verification

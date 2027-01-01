@@ -10552,7 +10552,9 @@ mod stage4c2_tests {
     let dead_letters = shared.dead_letters();
     let runner_shared = Arc::clone(&shared);
     let runner_actor = actor;
-    let runner = thread::spawn(move || runner_shared.receive_directly(&runner_actor, Message::new("go"), dead_letters));
+    let runner = thread::spawn(move || {
+      runner_shared.receive_directly(&runner_actor, DropOneByOne(Some(Message::new("go"))), dead_letters)
+    });
 
     if let Err(error) = entered_rx.recv_timeout(dilated(RECEIVE_ENTER_TIMEOUT)) {
       drop(release_tx);
