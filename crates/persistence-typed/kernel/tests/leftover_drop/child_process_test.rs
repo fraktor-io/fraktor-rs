@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! What a persistent actor leaves behind when it stops or restarts, if the drops of the values panic
-//! (#3933, #3906), and how it goes on when the drop of a state that it replaces does (#3997).
+//! (#3933, #3906), and how it goes on when the drop of a state that it replaces does (#3997), or that of
+//! an event that it replays (#4016).
 //!
 //! A second panic while the first one unwinds would abort the process. So every case runs in a child
 //! process of this binary, whose end is part of the check. Pekko leaves such values to the garbage
@@ -23,7 +24,8 @@
 //! (`EventSourcedBehaviorImpl.scala:237-242`, `DurableStateBehaviorImpl.scala:165-171`), and no failure
 //! keeps the end of an actor from its parent and its watchers (`dungeon/FaultHandling.scala:247-276`).
 //! A confirmed write only replaces a reference to the state, and the side effects, the snapshot and the
-//! waiting commands follow (`Running.scala:810-839`, `state/internal/Running.scala:321-332`).
+//! waiting commands follow (`Running.scala:810-839`, `state/internal/Running.scala:321-332`). A recovery
+//! forgets a replayed event after the event handler (`ReplayingEvents.scala:138-199`).
 
 use std::env;
 use std::process::{self, Command};
@@ -556,4 +558,49 @@ fn event_sourced_fails_to_start() {
 #[test]
 fn state_sourced_fails_to_start() {
   in_a_child_process("state_sourced_fails_to_start", || start_fails(Kind::StateSourced));
+}
+
+/// Each event goes after its turn, and the recovery ends (`ReplayingEvents.scala:138-199`).
+fn replay_goes_on(events: usize) {
+  let stage = Stage::with_stored_events(events, false);
+  (0..2).for_each(|_| stage.keep_command());
+  stage.replay();
+  assert_eq!(stage.pre_restarts(), 0, "the recovery does not fail");
+  assert_eq!(stage.notes.dropped(Owner::Replayed), events, "every replayed event goes once");
+  assert_eq!(stage.handled(), 2, "the waiting commands follow");
+  assert!(!stage.waits_for_store(), "the recovery has ended");
+  stage.stop();
+  assert_eq!(stage.notes.dropped(Owner::State), 1, "the state that the events made goes once");
+  assert_stopped(&stage, 1);
+}
+
+#[test]
+fn event_sourced_replays_one_event() {
+  in_a_child_process("event_sourced_replays_one_event", || replay_goes_on(1));
+}
+
+#[test]
+fn event_sourced_replays_two_events_of_one_stored_event() {
+  in_a_child_process("event_sourced_replays_two_events_of_one_stored_event", || replay_goes_on(2));
+}
+
+/// The event handler fails for the first event. The recovery fails with that cause, and the events go
+/// (`ReplayingEvents.scala:190-193,266-291`).
+fn replay_fails_by_its_handler(events: usize) {
+  let stage = Stage::with_stored_events(events, true);
+  stage.replay();
+  assert_eq!(stage.notes.dropped(Owner::Replayed), events, "every replayed event goes once");
+  assert_eq!(stage.handler_errors(), 1, "the supervisor sees the failure of the event handler");
+  assert_eq!(stage.errors(), 0, "nobody hears of the panics of the drops");
+  assert_restarted(&stage);
+}
+
+#[test]
+fn event_sourced_fails_by_its_handler_for_one_replayed_event() {
+  in_a_child_process("event_sourced_fails_by_its_handler_for_one_replayed_event", || replay_fails_by_its_handler(1));
+}
+
+#[test]
+fn event_sourced_fails_by_its_handler_for_two_replayed_events() {
+  in_a_child_process("event_sourced_fails_by_its_handler_for_two_replayed_events", || replay_fails_by_its_handler(2));
 }
