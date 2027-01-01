@@ -61,7 +61,7 @@ inductive LiteralResult where
   | ipv4 (octets : List Nat)
   | ipv6 (octets : List Nat) (scope : Option Nat)
   | unknownHost
-  | namedZone
+  | namedZone (octets : List Nat)
 
 /-- `v4Field` and `v4Literal` (`:161-162`). A pattern mismatch goes to DNS. A match outside the
 address range fails immediately. The decimal fields retain their order and value. -/
@@ -79,7 +79,7 @@ inductive Scope where
   | named
   | number (id : Nat)
 
-/-- `scopedLiteral` after decoding an optional decimal (`:104-119`, #3715). -/
+/-- `scopedLiteral` after decoding an optional decimal (`:104-119`). -/
 def scopeOf (len : Nat) (decimal : Bool) (value : Option Nat) : Scope :=
   if len = 0 then .empty
   else match value with
@@ -97,9 +97,27 @@ def v6Result (address mapped : Option (List Nat)) (scope : Scope) (suffixMatches
   | _, some _, _, _, _ => .unknownHost
   | some bytes, none, .absent, _, _ => .ipv6 bytes none
   | some bytes, none, .number n, _, _ => .ipv6 bytes (some n)
-  | _, none, .named, _, _ => .namedZone
+  | some bytes, none, .named, _, _ => .namedZone bytes
 
 /-- Unicode line terminators other than CR and LF in the address pattern (`:164-166`). -/
 def unicodeBreak (c : Nat) : Prop := c = 0x85 ∨ c = 0x2028 ∨ c = 0x2029
+
+/-- `Reach`: how far an address reaches, which is the "address type" of `Inet6Address`. -/
+inductive Reach where
+  | linkLocal
+  | siteLocal
+  | other
+  deriving DecidableEq
+
+/-- `reachOf` (`:104-119`), from the prefixes `fe80::/10` and `fec0::/10` of RFC 4291, section 2.4, and
+RFC 3513, section 2.5.6. The first ten bits are the first octet and the upper two bits of the second. -/
+def reachOf (first second : Nat) : Reach :=
+  if first * 4 + second / 64 = 0xfe80 / 64 then .linkLocal
+  else if first * 4 + second / 64 = 0xfec0 / 64 then .siteLocal
+  else .other
+
+/-- `takesScopeOf` (`:104-119`): an address that is local to a link or a site takes the scope id of an
+interface only from an address of the same type. -/
+def takesScopeOf (address ofInterface : Reach) : Prop := address = .other ∨ address = ofInterface
 
 end DnsResolution.Spec

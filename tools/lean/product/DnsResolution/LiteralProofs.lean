@@ -2,7 +2,7 @@ import DnsResolution.Generated
 import DnsResolution.Spec
 /-
 From `crates/actor/kernel/specs/interface/dns_resolution_contract.qnt`, `resolve`, `v4Field`,
-`v4Literal`, `scopedLiteral` and `repliedAtOnce`. The inputs are the lexical observations and
+`v4Literal`, `scopedLiteral`, `reachOf`, `takesScopeOf` and `repliedAtOnce`. The inputs are the lexical observations and
 decoded bytes supplied by Rust's string and address APIs. Split on pattern membership before
 validating the address. The range bound ensures that narrowing preserves every octet.
 -/
@@ -10,13 +10,13 @@ validating the address. The range bound ensures that narrowing preserves every o
 namespace DnsResolution.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_domain DnsResolution.Spec
-open dns.resolution.numeric_name dns.resolution.zone
+open dns.resolution.numeric_name dns.resolution.zone dns.resolution.address_scope
 
 def resultOf : Option NumericName → LiteralResult
   | none => .lookup
   | some (.V4 bytes) => .ipv4 (bytes.val.map (·.val))
   | some (.V6 bytes scope) => .ipv6 (bytes.val.map (·.val)) (scope.map (·.val))
-  | some .NamedZone => .namedZone
+  | some (.NamedZone bytes) => .namedZone (bytes.val.map (·.val))
   | some .Malformed => .unknownHost
 
 def scopeMeaning : Zone → Scope
@@ -117,5 +117,38 @@ theorem suffix_refines (first : Option U32) (more : Bool) :
   rename_i h133 h8232 h8233
   simp only [UScalar.eq_equiv] at h133 h8232 h8233
   exact ⟨h133, h8232, h8233⟩
+
+def reachMeaning : AddressScope → Reach
+  | .LinkLocal => .linkLocal
+  | .SiteLocal => .siteLocal
+  | .Other => .other
+
+theorem address_scope_refines (address : Aeneas.Std.Array U8 16#usize) :
+    AddressScope.of address
+      ⦃ scope => reachMeaning scope = reachOf (address.val[0]!).val (address.val[1]!).val ⦄ := by
+  unfold AddressScope.of
+  step as ⟨first, hFirst⟩
+  step as ⟨second, hSecond⟩
+  have h1 : (address.val[0]!).val = first.val := by simp [hFirst]
+  have h2 : (address.val[1]!).val = second.val := by simp [hSecond]
+  rw [h1, h2]
+  unfold reachOf
+  split
+  · have h254 : (254#8#uscalar : U8).val = 254 := rfl
+    rw [h254]
+    repeat' split
+    all_goals simp only [WP.spec_ok, reachMeaning]
+    all_goals scalar_tac
+  · rename_i hOther
+    have hNe : first.val ≠ 254 := fun e => hOther (UScalar.eq_of_val_eq e)
+    simp only [WP.spec_ok, reachMeaning]
+    repeat' split
+    all_goals first | rfl | scalar_tac
+
+theorem takes_scope_id_refines (address ofInterface : AddressScope) :
+    AddressScope.takes_scope_id_of address ofInterface
+      ⦃ yes => yes = true ↔ takesScopeOf (reachMeaning address) (reachMeaning ofInterface) ⦄ := by
+  cases address <;> cases ofInterface <;>
+    simp [AddressScope.takes_scope_id_of, WP.spec_ok, reachMeaning, takesScopeOf]
 
 end DnsResolution.Proofs

@@ -30,8 +30,6 @@
 
 use alloc::{string::String, vec::Vec};
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
-#[cfg(unix)]
-use std::ffi::CString;
 use std::{fs, path::PathBuf};
 
 use fraktor_actor_port::dns::{
@@ -39,7 +37,10 @@ use fraktor_actor_port::dns::{
   HostDnsConfiguration,
 };
 
-use super::{windows_adapter::WindowsAdapter, windows_ip_helper, UnsupportedHostDnsPlatformError};
+use super::{
+  system_network_interfaces::interface_index, windows_adapter::WindowsAdapter, windows_ip_helper,
+  UnsupportedHostDnsPlatformError,
+};
 
 #[cfg(test)]
 #[path = "system_host_dns_configuration_test.rs"]
@@ -182,22 +183,5 @@ fn resolve_zone_id(zone: &str) -> Option<u32> {
   if zone.bytes().all(|byte| byte.is_ascii_digit()) {
     return zone.parse::<u32>().ok();
   }
-  resolve_interface_index(zone)
-}
-
-#[cfg(unix)]
-fn resolve_interface_index(zone: &str) -> Option<u32> {
-  let c_zone = CString::new(zone).ok()?;
-  // SAFETY: `c_zone` is a valid NUL-terminated C string for the duration of the call.
-  let index = unsafe { libc::if_nametoindex(c_zone.as_ptr()) };
-  if index == 0 {
-    None
-  } else {
-    Some(index)
-  }
-}
-
-#[cfg(not(unix))]
-fn resolve_interface_index(_zone: &str) -> Option<u32> {
-  None
+  interface_index(zone)
 }

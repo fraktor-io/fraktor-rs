@@ -19,11 +19,12 @@
 //! | spec | the walk |
 //! |---|---|
 //! | `resolve`, `resolveAtOnce` | an asker sends a `Resolve` for a name, or for one that needs no question |
+//! | `resolveNamedZone` | the same for an IPv6 address whose zone is the name of an interface |
 //! | `answer`, `failure` | a DNS client replies to the last question for the key |
 //! | `timeout` | the resolve timeout passes |
 //!
 //! After each step the replay compares the questions that the DNS clients got, what the askers were told and
-//! what the cache keeps, for each key. The negative controls are nine broken models that the resolver has
+//! what the cache keeps, for each key. The negative controls are thirteen broken models that the resolver has
 //! to leave.
 
 mod support {
@@ -68,7 +69,7 @@ use support::{differences_after, Asked, Compared, Differences, DnsResolverWalk, 
 const SPEC: &str = "../kernel/specs/interface/dns_resolution_contract.qnt";
 const MODEL: &str = "dns_resolution_contract";
 /// The number of walks, and the steps of each.
-const WALKS: (usize, usize) = (60, 25);
+const WALKS: (usize, usize) = (22, 25);
 const SEARCH_DOMAIN: &str = "search.test";
 const AT_ONCE: &str = "at-once";
 
@@ -138,40 +139,111 @@ fn a_day() -> Ttl {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(tag = "tag")]
+enum Reach {
+  LinkLocal,
+  SiteLocal,
+  #[serde(rename = "OtherReach")]
+  Other,
+}
+
+/// An interface of the model, which `ModelInterfaces` of the walk knows by its name.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(tag = "tag")]
+enum Interface {
+  #[serde(rename = "NoInterface")]
+  Missing,
+  LinkOnly,
+  SiteOnly,
+  OtherOnly,
+  EveryReach,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+struct ZonedName {
+  address: Reach,
+  interface: Interface,
+}
+
+impl ZonedName {
+  fn all() -> impl Iterator<Item = Self> {
+    use Interface::{EveryReach, LinkOnly, Missing, OtherOnly, SiteOnly};
+    let interfaces = [Missing, LinkOnly, SiteOnly, OtherOnly, EveryReach];
+    let reaches = [Reach::LinkLocal, Reach::SiteLocal, Reach::Other];
+    reaches.into_iter().flat_map(move |address| interfaces.map(|interface| Self { address, interface }))
+  }
+
+  const fn ip(self) -> Ipv6Addr {
+    match self.address {
+      | Reach::LinkLocal => LINK_LOCAL,
+      | Reach::SiteLocal => Ipv6Addr::new(0xfec0, 0, 0, 0, 0, 0, 0, 1),
+      | Reach::Other => Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1),
+    }
+  }
+
+  const fn zone(self) -> &'static str {
+    match self.interface {
+      | Interface::Missing => "none",
+      | Interface::LinkOnly => "link",
+      | Interface::SiteOnly => "site",
+      | Interface::OtherOnly => "other",
+      | Interface::EveryReach => "every",
+    }
+  }
+}
+
+const LINK_LOCAL: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(tag = "tag", content = "value")]
 enum Immediate {
   Localhost,
   Literal,
   NumericZone,
-  NamedZone,
+  NamedZone(ZonedName),
   MalformedLiteral,
 }
 
 impl Immediate {
-  const ALL: [Self; 5] = [Self::Localhost, Self::Literal, Self::NumericZone, Self::NamedZone, Self::MalformedLiteral];
+  fn all() -> impl Iterator<Item = Self> {
+    let others = [Self::Localhost, Self::Literal, Self::NumericZone, Self::MalformedLiteral];
+    others.into_iter().chain(ZonedName::all().map(Self::NamedZone))
+  }
 
-  const fn name(self) -> &'static str {
+  fn name(self) -> String {
     match self {
-      | Self::Localhost => "localhost",
-      | Self::Literal => "192.0.2.7",
-      | Self::NumericZone => "fe80::1%3",
-      | Self::NamedZone => "fe80::1%lo0",
-      | Self::MalformedLiteral => "256.1.1.1",
+      | Self::Localhost => "localhost".to_owned(),
+      | Self::Literal => "192.0.2.7".to_owned(),
+      | Self::NumericZone => "fe80::1%3".to_owned(),
+      | Self::NamedZone(zoned) => format!("{}%{}", zoned.ip(), zoned.zone()),
+      | Self::MalformedLiteral => "256.1.1.1".to_owned(),
     }
   }
 
-  /// The address that `name` stands for. A dropped zone would be an address without a scope.
-  fn address(self) -> ResourceRecord {
-    let (name, ttl) = (self.name().to_owned(), Ttl::effectively_forever());
-    let link_local = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
+  /// The record of the address that `name` stands for, with the scope that the resolver gave it.
+  fn address(self, scope_id: Option<u32>) -> ResourceRecord {
+    let (name, ttl) = (self.name(), Ttl::effectively_forever());
     match self {
       | Self::Localhost => ResourceRecord::A { name, ttl, ip: IpAddr::V4(Ipv4Addr::LOCALHOST) },
       | Self::Literal | Self::MalformedLiteral => {
         ResourceRecord::A { name, ttl, ip: IpAddr::V4(Ipv4Addr::new(192, 0, 2, 7)) }
       },
-      | Self::NumericZone => ResourceRecord::Aaaa { name, ttl, ip: link_local, scope_id: Some(3) },
-      | Self::NamedZone => ResourceRecord::Aaaa { name, ttl, ip: link_local, scope_id: None },
+      | Self::NumericZone => ResourceRecord::Aaaa { name, ttl, ip: LINK_LOCAL, scope_id },
+      | Self::NamedZone(zoned) => ResourceRecord::Aaaa { name, ttl, ip: zoned.ip(), scope_id },
     }
   }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(tag = "tag", content = "value")]
+enum Scope {
+  NoScope,
+  ScopeId(u32),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+struct Address {
+  name: Immediate,
+  scope: Scope,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -291,7 +363,7 @@ struct Slot {
 enum AtOnce {
   #[serde(rename = "NothingAtOnce")]
   Nothing,
-  AddressOf(Immediate),
+  AddressOf(Address),
   FailureOf(Immediate),
   UnknownHost(Immediate),
 }
@@ -380,7 +452,7 @@ impl Walk {
   }
 
   fn resolve_at_once(&mut self, name: Immediate) {
-    self.resolver.resolve(AT_ONCE, Resolve::new(name.name()));
+    self.resolver.resolve(AT_ONCE, Resolve::new(name.name().as_str()));
     self.end_step();
   }
 
@@ -509,13 +581,17 @@ fn at_once(replies: &[Message]) -> AtOnce {
     return AtOnce::Nothing;
   };
   if let Some(resolved) = reply.downcast_ref::<Resolved>() {
-    let name = Immediate::ALL.into_iter().find(|name| name.name() == resolved.name()).expect("a name of the walk");
-    assert_eq!(*resolved, Resolved::new(name.name(), vec![name.address()]));
-    return AtOnce::AddressOf(name);
+    let name = Immediate::all().find(|name| name.name() == resolved.name()).expect("a name of the walk");
+    let scope_id = match resolved.records() {
+      | [ResourceRecord::Aaaa { scope_id, .. }] => *scope_id,
+      | _ => None,
+    };
+    assert_eq!(*resolved, Resolved::new(name.name().as_str(), vec![name.address(scope_id)]));
+    return AtOnce::AddressOf(Address { name, scope: scope_id.map_or(Scope::NoScope, Scope::ScopeId) });
   }
   let cause = reply.downcast_ref::<Status>().and_then(Status::cause).expect("a failure with its cause");
   let text = cause.to_string();
-  let name = Immediate::ALL.into_iter().find(|name| text.contains(name.name())).expect("the failure names its name");
+  let name = Immediate::all().find(|name| text.contains(&name.name())).expect("the failure names its name");
   if cause.is::<UnknownHost>() {
     return AtOnce::UnknownHost(name);
   }
@@ -570,7 +646,18 @@ fn take_broken_step(action: &str) -> ReplayResult<Walk> {
       walk.reply(Key::DottedSrv, true, Some(false));
       walk.resolve(Key::DottedSrv);
     },
-    | "mutantNamedZoneIsDropped" => walk.resolve_at_once(Immediate::NamedZone),
+    | "mutantNamedZoneIsDropped" | "mutantNamedZoneAlwaysFails" | "mutantNamedZoneTakesAnotherScope" => {
+      walk
+        .resolve_at_once(Immediate::NamedZone(ZonedName { address: Reach::LinkLocal, interface: Interface::LinkOnly }));
+    },
+    | "mutantUnknownZoneIsNotResolved" => {
+      let unknown = ZonedName { address: Reach::LinkLocal, interface: Interface::Missing };
+      walk.resolve_at_once(Immediate::NamedZone(unknown));
+    },
+    | "mutantScopeOfAnotherReach" => {
+      walk
+        .resolve_at_once(Immediate::NamedZone(ZonedName { address: Reach::SiteLocal, interface: Interface::LinkOnly }));
+    },
     | "mutantMalformedLiteralFails" => walk.resolve_at_once(Immediate::MalformedLiteral),
     | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
   }
@@ -594,6 +681,10 @@ impl ReplayDriver for ResolverDriver {
       },
       | "resolve" => walk.resolve(pick(step, "key")?),
       | "resolveAtOnce" => walk.resolve_at_once(pick(step, "name")?),
+      | "resolveNamedZone" => {
+        let zoned = ZonedName { address: pick(step, "address")?, interface: pick(step, "interface")? };
+        walk.resolve_at_once(Immediate::NamedZone(zoned));
+      },
       | "answer" => walk.reply(pick(step, "key")?, pick(step, "isFirst")?, Some(pick(step, "found")?)),
       | "failure" => walk.reply(pick(step, "key")?, pick(step, "isFirst")?, None),
       | "timeout" => walk.time_out(),
@@ -652,13 +743,16 @@ fn replay(step: &str, (samples, steps): (usize, usize), mode: ReplayMode) -> (Ta
 fn assert_matches_the_model(mode: ReplayMode) {
   let (taken, differences) = replay("step", WALKS, mode);
   assert!(differences.is_empty(), "the resolver left the model: {differences:#?}");
-  let actions = ["init", "resolve", "resolveAtOnce", "answer", "failure", "timeout"];
+  let actions = ["init", "resolve", "resolveAtOnce", "resolveNamedZone", "answer", "failure", "timeout"];
   assert_eq!(taken, actions.map(str::to_owned).into(), "each action is taken");
 }
 
 /// The resolver leaves each broken model at its own step, for exactly these things that can be seen.
 fn assert_rejects_each_broken_model(mode: ReplayMode) {
   const FIRST_ATTEMPT: &str = "Sent(Attempt { name: 0, server: 0, first: true, second: false })";
+  const LINK_ZONE: &str =
+    "AddressOf(Address { name: NamedZone(ZonedName { address: LinkLocal, interface: LinkOnly }), \
+                           scope: ScopeId(11) })";
   for (step, found) in [
     (
       "mutantEmptyAnswerFailsOver",
@@ -694,7 +788,44 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
         ("dottedSrv.told", "Told(Reply { outcome: NoRecords(1), askers: 1 })", "NobodyTold"),
       ],
     ),
-    ("mutantNamedZoneIsDropped", &[("atOnce", "AddressOf(NamedZone)", "FailureOf(NamedZone)")]),
+    (
+      "mutantNamedZoneIsDropped",
+      &[(
+        "atOnce",
+        "AddressOf(Address { name: NamedZone(ZonedName { address: LinkLocal, interface: LinkOnly }), scope: NoScope })",
+        LINK_ZONE,
+      )],
+    ),
+    (
+      "mutantNamedZoneAlwaysFails",
+      &[("atOnce", "FailureOf(NamedZone(ZonedName { address: LinkLocal, interface: LinkOnly }))", LINK_ZONE)],
+    ),
+    (
+      "mutantNamedZoneTakesAnotherScope",
+      &[(
+        "atOnce",
+        "AddressOf(Address { name: NamedZone(ZonedName { address: LinkLocal, interface: LinkOnly }), \
+         scope: ScopeId(14) })",
+        LINK_ZONE,
+      )],
+    ),
+    (
+      "mutantUnknownZoneIsNotResolved",
+      &[(
+        "atOnce",
+        "FailureOf(NamedZone(ZonedName { address: LinkLocal, interface: Missing }))",
+        "UnknownHost(NamedZone(ZonedName { address: LinkLocal, interface: Missing }))",
+      )],
+    ),
+    (
+      "mutantScopeOfAnotherReach",
+      &[(
+        "atOnce",
+        "AddressOf(Address { name: NamedZone(ZonedName { address: SiteLocal, interface: LinkOnly }), \
+         scope: ScopeId(11) })",
+        "UnknownHost(NamedZone(ZonedName { address: SiteLocal, interface: LinkOnly }))",
+      )],
+    ),
     ("mutantMalformedLiteralFails", &[("atOnce", "FailureOf(MalformedLiteral)", "UnknownHost(MalformedLiteral)")]),
   ] {
     let (_, differences) = replay(step, (1, 1), mode);

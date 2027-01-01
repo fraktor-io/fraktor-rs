@@ -34,6 +34,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
+use fraktor_actor_adaptor_std::dns::SystemNetworkInterfaces;
 use fraktor_actor_adaptor_std::id::RandomIdGenerator;
 use fraktor_actor_adaptor_std::SystemClock;
 use fraktor_actor_kernel::kernel::{
@@ -113,7 +114,13 @@ pub fn dns() -> DnsExtensionId {
   let ask = |context: &mut ActorContext<'_>, _: &[SocketAddr]| {
     vec![context.actor_of(Props::new(|| NoNames), "client").expect("the resolver has no other child of the name")]
   };
-  let resolver = AsyncDnsResolver::props(Arc::new(settings), Arc::clone(&cache), ask, Arc::new(ids));
+  let resolver = AsyncDnsResolver::props(
+    Arc::new(settings),
+    Arc::clone(&cache),
+    ask,
+    Arc::new(ids),
+    Arc::new(SystemNetworkInterfaces),
+  );
   DnsExtensionId::new(cache, resolver)
 }
 

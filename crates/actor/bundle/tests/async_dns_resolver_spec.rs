@@ -45,10 +45,13 @@ use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use core::time::Duration;
 use std::collections::{BTreeSet, VecDeque};
 use std::io;
+#[cfg(unix)]
+use std::net::UdpSocket;
 use std::slice::from_ref;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use fraktor_actor_adaptor_std::dns::SystemNetworkInterfaces;
 use fraktor_actor_adaptor_std::id::RandomIdGenerator;
 use fraktor_actor_adaptor_std::SystemClock;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
@@ -56,7 +59,7 @@ use fraktor_actor_kernel::kernel::actor::{ActorContext, Props, Status};
 use fraktor_actor_kernel::kernel::io::dns::client::{Answer, DnsQuestion, DropRequest, Dropped, DuplicateId};
 use fraktor_actor_kernel::kernel::io::dns::dns_protocol::{RequestType, Resolve, Resolved};
 use fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord;
-use fraktor_actor_kernel::kernel::io::dns::resolver::{AsyncDnsResolver, ResolveFailed};
+use fraktor_actor_kernel::kernel::io::dns::resolver::{AsyncDnsResolver, ResolveFailed, UnknownHost};
 use fraktor_actor_kernel::kernel::io::dns::settings::{
   DnsSettingsConfig, DnsSettingsValues, NameserversSetting, NdotsSetting, SearchDomainsSetting, Ttl, TtlSetting,
 };
@@ -155,7 +158,9 @@ impl Setup {
   fn resolver(&mut self, clients: Vec<ActorRef>, config: &DnsSettingsConfig, ids: Arc<dyn IdGenerator>) -> ActorRef {
     let settings = DnsSettingsValues::new(config, &NoHost).expect("the configuration names every value");
     let cache = SimpleDnsCache::new(Arc::new(SystemClock::new()), &SpinLockFactory);
-    let props = AsyncDnsResolver::props(Arc::new(settings), Arc::new(cache), move |_, _| clients.clone(), ids);
+    let interfaces = Arc::new(SystemNetworkInterfaces);
+    let props =
+      AsyncDnsResolver::props(Arc::new(settings), Arc::new(cache), move |_, _| clients.clone(), ids, interfaces);
     self.spec.system_mut().actor_of(props)
   }
 
@@ -380,6 +385,52 @@ fn response_immediately_for_ipv6_address() {
   setup.end();
 }
 
+// Not in the original. `AsyncDnsResolver.scala:106-119`: `InetAddress.getByName` looks a zone that is no
+// number up among the network interfaces of the host. Every Unix has a loopback interface.
+#[cfg(unix)]
+#[test]
+fn a_zone_that_names_an_interface_of_the_host_becomes_its_scope_id() {
+  if UdpSocket::bind((Ipv6Addr::LOCALHOST, 0)).is_err() {
+    // A container may have no IPv6 at all.
+    return;
+  }
+  let mut setup = Setup::new();
+  let r = setup.default_resolver();
+  let name = if cfg!(target_os = "linux") { "::2%lo" } else { "::2%lo0" };
+  setup.ask(&r, Resolve::new(name));
+  let ip = Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 2);
+  let record = ResourceRecord::Aaaa { name: name.into(), ttl: Ttl::effectively_forever(), ip, scope_id: Some(1) };
+  setup.expect_resolved(name, &[record]);
+  setup.dns_client1.expect_no_message(dilated(50));
+  setup.end();
+}
+
+// Not in the original. `AsyncDnsResolver.scala:114-115`: the asker gets the `UnknownHostException` of
+// `InetAddress.getByName`.
+#[test]
+fn a_zone_that_names_no_interface_is_an_unknown_host() {
+  let mut setup = Setup::new();
+  let r = setup.default_resolver();
+  setup.ask(&r, Resolve::new("fe80::1%nosuch-fraktor"));
+  let failure: Status = setup.sender_probe.expect_msg_type();
+  assert!(failure.cause().is_some_and(|cause| cause.is::<UnknownHost>()), "{failure:?}");
+  setup.dns_client1.expect_no_message(dilated(50));
+  setup.end();
+}
+
+// Not in the original. `AsyncDnsResolver.scala:106-119`: the host is not asked for a zone that is a number.
+#[test]
+fn a_zone_that_is_a_number_is_kept() {
+  let mut setup = Setup::new();
+  let r = setup.default_resolver();
+  let name = "fe80::1%4294967";
+  setup.ask(&r, Resolve::new(name));
+  let ip = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
+  let ttl = Ttl::effectively_forever();
+  setup.expect_resolved(name, &[ResourceRecord::Aaaa { name: name.into(), ttl, ip, scope_id: Some(4_294_967) }]);
+  setup.end();
+}
+
 // "return additional records for SRV requests"
 #[test]
 fn return_additional_records_for_srv_requests() {
@@ -485,7 +536,8 @@ fn a_dns_client_with_the_name_of_the_id_injector_stops_the_resolver() {
   let make_client = |context: &mut ActorContext<'_>, _: &[SocketAddr]| {
     vec![context.actor_of(Props::empty(), "requestIdInjector").expect("the first child of that name")]
   };
-  let props = AsyncDnsResolver::props(Arc::new(settings), Arc::new(cache), make_client, random_ids());
+  let interfaces = Arc::new(SystemNetworkInterfaces);
+  let props = AsyncDnsResolver::props(Arc::new(settings), Arc::new(cache), make_client, random_ids(), interfaces);
   let r = setup.spec.system_mut().actor_of(props);
   setup.sender_probe.watch(&r);
   setup.sender_probe.expect_terminated(&r, Duration::from_secs(3));

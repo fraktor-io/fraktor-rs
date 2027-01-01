@@ -32,7 +32,10 @@ fn v6(text: &str, scope_id: Option<u32>) -> NumericName {
 }
 
 const MALFORMED: Option<NumericName> = Some(NumericName::Malformed);
-const NAMED_ZONE: Option<NumericName> = Some(NumericName::NamedZone);
+
+fn named_zone(text: &str) -> NumericName {
+  NumericName::NamedZone(text.parse::<Ipv6Addr>().expect("an IPv6 address").octets())
+}
 
 #[test]
 fn an_ipv4_address_is_read_in_decimal() {
@@ -84,11 +87,11 @@ fn the_number_of_a_zone_is_kept() {
 fn any_other_zone_is_a_name() {
   let names = ["+1", "-1", "2147483648", "4294967296", "1a", "1 ", " 1", "0x1", "a b", "1%2", "nosuch", "lo0", "eth0"];
   for zone in names {
-    assert_eq!(NumericName::parse(&alloc::format!("fe80::1%{zone}")), NAMED_ZONE, "{zone:?}");
+    assert_eq!(NumericName::parse(&alloc::format!("fe80::1%{zone}")), Some(named_zone("fe80::1")), "{zone:?}");
   }
   assert_eq!(NumericName::parse("fe80::1%1\n"), MALFORMED);
   assert_eq!(NumericName::parse("fe80::1%lo0\n"), MALFORMED);
-  assert_eq!(NumericName::parse("fe80::1%Å"), NAMED_ZONE);
+  assert_eq!(NumericName::parse("fe80::1%Å"), Some(named_zone("fe80::1")));
   assert_eq!(NumericName::parse("fe80::1%Å\u{85}"), MALFORMED);
   assert_eq!(NumericName::parse("fe80::1%Å\u{2028}1"), None);
 }

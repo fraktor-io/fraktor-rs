@@ -16,6 +16,7 @@
 
 //! Which name is asked for next, and of which name server, until a resolution ends.
 
+mod address_scope;
 mod answer_cache;
 mod attempt_replies;
 mod attempt_verdict;
@@ -28,6 +29,7 @@ mod search_candidate;
 mod search_plan;
 mod zone;
 
+pub use address_scope::AddressScope;
 pub use answer_cache::AnswerCache;
 pub use attempt_replies::AttemptReplies;
 pub use attempt_verdict::AttemptVerdict;

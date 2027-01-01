@@ -37,7 +37,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use fraktor_actor_domain::dns::resolution::{AnswerCache, NumericName};
+use fraktor_actor_domain::dns::resolution::{AddressScope, AnswerCache, NumericName};
+use fraktor_actor_port::dns::NetworkInterfaces;
 use fraktor_actor_port::id::IdGenerator;
 
 use super::dns_resolution_actor::DnsResolutionActor;
@@ -57,7 +58,8 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
 /// Answers each [`Resolve`] with a [`Resolved`], or with a [`Status::failure`] of a [`ResolveFailed`]. A name
-/// that is written like an address and is none fails with an [`UnknownHost`].
+/// that is written like an address and is none fails with an [`UnknownHost`], and so does an IPv6 address whose
+/// zone names no network interface.
 ///
 /// Mirrors `org.apache.pekko.io.dns.internal.AsyncDnsResolver`. An answer in the cache is given at once,
 /// and so are `localhost` and a name that is written as an address. Every other name is asked for, first
@@ -68,6 +70,7 @@ use crate::kernel::sync::Arc;
 pub struct AsyncDnsResolver {
   settings: Arc<DnsSettingsValues>,
   cache: Arc<SimpleDnsCache>,
+  interfaces: Arc<dyn NetworkInterfaces>,
   resolvers: Arc<Vec<ActorRef>>,
   /// The error is reported by `pre_start`, so a running resolver has the injector.
   request_id_injector: Result<ActorRef, ActorCreationError>,
@@ -81,6 +84,7 @@ impl AsyncDnsResolver {
   ///
   /// `client_factory` makes one DNS client for each name server of `settings`, as children of the resolver.
   /// A resolver without a client fails every name that it has to ask for.
+  /// `interfaces` give the scope id of an address whose zone is a name, such as `fe80::1%eth0`.
   /// The resolver fails its start when `client_factory` has given a child the name `requestIdInjector`,
   /// which it needs for a child of its own.
   pub fn props<F>(
@@ -88,6 +92,7 @@ impl AsyncDnsResolver {
     cache: Arc<SimpleDnsCache>,
     client_factory: F,
     id_generator: Arc<dyn IdGenerator>,
+    interfaces: Arc<dyn NetworkInterfaces>,
   ) -> Props
   where
     F: Fn(&mut ActorContext<'_>, &[SocketAddr]) -> Vec<ActorRef> + Send + Sync + 'static,
@@ -107,6 +112,7 @@ impl AsyncDnsResolver {
       Self {
         settings: Arc::clone(&settings),
         cache: Arc::clone(&cache),
+        interfaces: Arc::clone(&interfaces),
         resolvers,
         request_id_injector,
         in_flight: BTreeMap::new(),
@@ -147,14 +153,30 @@ impl AsyncDnsResolver {
     let asker = context.sender();
     let (name, ttl) = (request.name().to_string(), Ttl::effectively_forever());
     let record = match numeric {
-      | NumericName::V4(ip) => ResourceRecord::A { name, ttl, ip: IpAddr::V4(ip.into()) },
-      | NumericName::V6(ip, scope_id) => ResourceRecord::Aaaa { name, ttl, ip: ip.into(), scope_id },
-      | NumericName::NamedZone => return context.tell(&asker, Status::failure(ResolveFailed::named_zone(&name))),
-      | NumericName::Malformed => return context.tell(&asker, Status::failure(UnknownHost::new(&name))),
+      | NumericName::V4(ip) => Some(ResourceRecord::A { name, ttl, ip: IpAddr::V4(ip.into()) }),
+      | NumericName::V6(ip, scope_id) => Some(ResourceRecord::Aaaa { name, ttl, ip: ip.into(), scope_id }),
+      | NumericName::NamedZone(ip) => {
+        let scope_id = self.scope_id_of_zone(&name, ip);
+        scope_id.map(|id| ResourceRecord::Aaaa { name, ttl, ip: ip.into(), scope_id: Some(id) })
+      },
+      | NumericName::Malformed => None,
+    };
+    let Some(record) = record else {
+      return context.tell(&asker, Status::failure(UnknownHost::new(request.name())));
     };
     let resolved = Arc::new(Resolved::new(request.name(), vec![record]));
     self.cache.put(request.clone(), Arc::clone(&resolved), CachePolicy::Ttl(ttl));
     context.tell(&asker, Resolved::clone(&resolved));
+  }
+
+  /// Looks the zone of `name` up among the network interfaces. An interface without an address whose scope id
+  /// is good for `ip` counts as none.
+  fn scope_id_of_zone(&self, name: &str, ip: [u8; 16]) -> Option<u32> {
+    let (_, zone) = name.split_once('%')?;
+    let scope = AddressScope::of(ip);
+    let addresses = self.interfaces.ipv6_addresses(zone);
+    let fitting = addresses.iter().find(|(address, _)| scope.takes_scope_id_of(AddressScope::of(address.octets())));
+    fitting.map(|(_, scope_id)| *scope_id)
   }
 
   fn resolution_ended(&mut self, context: &mut ActorContext<'_>, ended: &ResolutionAnswer) {

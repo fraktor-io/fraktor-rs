@@ -29,8 +29,8 @@ use windows_sys::Win32::{
   Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_NO_DATA, ERROR_SUCCESS},
   NetworkManagement::{
     IpHelper::{
-      GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_FRIENDLY_NAME, GAA_FLAG_SKIP_MULTICAST,
-      GAA_FLAG_SKIP_UNICAST, IP_ADAPTER_ADDRESSES_LH,
+      GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_FRIENDLY_NAME,
+      GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_UNICAST, IP_ADAPTER_ADDRESSES_LH,
     },
     Ndis::IfOperStatusUp,
   },
@@ -57,6 +57,21 @@ pub(super) fn read_adapters() -> Option<Vec<WindowsAdapter>> {
 #[cfg(windows)]
 pub(super) fn read_adapters() -> Option<Vec<WindowsAdapter>> {
   let flags = GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_FRIENDLY_NAME;
+  // SAFETY: `read_list` passes the head of a valid list.
+  read_list(AF_UNSPEC, flags, |first| unsafe { adapters(first) })
+}
+
+/// Reads the IPv6 addresses of the interface with this index. Returns `None` when Windows gives no list.
+#[cfg(windows)]
+pub(super) fn read_ipv6_addresses(index: u32) -> Option<Vec<Ipv6Addr>> {
+  let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_SKIP_FRIENDLY_NAME;
+  // SAFETY: `read_list` passes the head of a valid list.
+  read_list(AF_INET6, flags, |first| unsafe { ipv6_addresses(first, index) })
+}
+
+/// Gives `read` the list of `GetAdaptersAddresses`, which lives until `read` returns.
+#[cfg(windows)]
+fn read_list<T>(family: u16, flags: u32, read: impl Fn(*const IP_ADAPTER_ADDRESSES_LH) -> Vec<T>) -> Option<Vec<T>> {
   let elem_size = size_of::<IP_ADAPTER_ADDRESSES_LH>();
   let mut requested_bytes = INITIAL_BUFFER_BYTES;
 
@@ -71,7 +86,7 @@ pub(super) fn read_adapters() -> Option<Vec<WindowsAdapter>> {
     // SAFETY: `buffer` is aligned for `IP_ADAPTER_ADDRESSES_LH` and has `out_buf_len` writable bytes.
     let status = unsafe {
       GetAdaptersAddresses(
-        u32::from(AF_UNSPEC),
+        u32::from(family),
         flags,
         ptr::null(),
         buffer.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>(),
@@ -84,9 +99,8 @@ pub(super) fn read_adapters() -> Option<Vec<WindowsAdapter>> {
         if out_buf_len == 0 {
           return Some(Vec::new());
         }
-        // SAFETY: `GetAdaptersAddresses` succeeded and populated a valid linked list inside `buffer`.
-        let parsed = unsafe { adapters(buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>()) };
-        return Some(parsed);
+        // `GetAdaptersAddresses` succeeded and populated a valid linked list inside `buffer`.
+        return Some(read(buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>()));
       },
       | ERROR_NO_DATA => return Some(Vec::new()),
       | ERROR_BUFFER_OVERFLOW => {
@@ -131,6 +145,36 @@ unsafe fn adapters(first: *const IP_ADAPTER_ADDRESSES_LH) -> Vec<WindowsAdapter>
     }
 
     result.push(WindowsAdapter::new(up, dns_servers));
+    current = adapter.Next.cast_const();
+  }
+
+  result
+}
+
+#[cfg(windows)]
+unsafe fn ipv6_addresses(first: *const IP_ADAPTER_ADDRESSES_LH, index: u32) -> Vec<Ipv6Addr> {
+  let mut result = Vec::new();
+  let mut current = first;
+
+  while !current.is_null() {
+    // SAFETY: Caller guarantees `first` and every non-null `Next` pointer reference valid
+    // `IP_ADAPTER_ADDRESSES_LH` structures for the duration of this traversal.
+    let adapter = unsafe { &*current };
+    let mut entry = if adapter.Ipv6IfIndex == index { adapter.FirstUnicastAddress.cast_const() } else { ptr::null() };
+
+    while !entry.is_null() {
+      // SAFETY: Caller guarantees every non-null unicast entry pointer references a valid
+      // `IP_ADAPTER_UNICAST_ADDRESS_LH` structure.
+      let unicast = unsafe { &*entry };
+      let length = usize::try_from(unicast.Address.iSockaddrLength).unwrap_or(0);
+      // SAFETY: `lpSockaddr` is null or valid for `length` bytes as reported by Win32.
+      if let Some(SocketAddr::V6(address)) = unsafe { socket_address(unicast.Address.lpSockaddr.cast_const(), length) }
+      {
+        result.push(*address.ip());
+      }
+      entry = unicast.Next.cast_const();
+    }
+
     current = adapter.Next.cast_const();
   }
 

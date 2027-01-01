@@ -20,7 +20,8 @@ use alloc::string::{String, ToString};
 use core::error::Error;
 use core::fmt;
 
-/// A name is written like an address and is none, such as `256.1.1.1`. No name server is asked for it.
+/// A name is written like an address and is none, such as `256.1.1.1`, or its zone names no network interface
+/// of the host that can have the address, such as `fe80::1%nosuch`. No name server is asked for it.
 ///
 /// Mirrors the `UnknownHostException` that the askers of `AsyncDnsResolver` get for such a name, and that
 /// differs from the [`ResolveFailed`](super::ResolveFailed) of a name that the name servers do not resolve.
