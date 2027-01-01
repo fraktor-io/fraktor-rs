@@ -7,12 +7,12 @@
   "replay": "tokio-dispatcher-end",
   "evidence": {
     "operation": "Start the pinned executor on a real runtime, submit tasks, and let the running one panic while the system keeps its report open. End reports, the runtime and the executor in any order. Do the same in a process whose system starts no second thread",
-    "observation": "After each action the executor has the worker, the running and waiting tasks and the open reports of the model, and each panic is reported under the name of the thread of its task. An executor that reports first, one that loses its worker, and one that ends after its report each leave the model at the action and in the field that the test names, and so do the three broken models",
+    "observation": "After each action the executor has the worker, the running and waiting tasks and the open reports of the model, and each panic is reported under the name of the thread of its task. An executor that drops a panic unreported, one that reports first, one that loses its worker, and one that ends after its report each leave the model, and so do the three broken models. The test plays all 40 walks of each of them and counts at which action and in which field each walk first leaves",
     "pending": {
       "quint": "Locally, quint test passes the 17 runs with quint 0.35.0; no CI run is recorded yet",
       "reach": "Locally, the replay passes from the cache and live; the walks without a second thread are replayed from the cache only, because Quint itself needs threads. No CI run is recorded yet",
-      "rust": "Locally, the replay names the action and the field of each broken executor and each broken model; no CI run is recorded yet",
-      "before_fix": "Locally, the worker that the pinned executor had before the fix, which reports first, leaves the model at a submit behind failTask: the task should run while the report is open, and does not; no CI run is recorded"
+      "rust": "Locally, the replay names the first action and field in which each walk of a broken executor or a broken model leaves, and how many walks do so; no CI run is recorded yet",
+      "before_fix": "Locally, the worker that the pinned executor had before the fix, which catches a panic and drops it without a report (worker.rs:126-130 at 620a77ce8c), leaves the model at failTask in each of the 18 walks in which a task panics: the model has an open report and the executor has none. This is the control DropsPanic; no CI run is recorded"
     }
   }
 }
