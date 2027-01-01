@@ -121,12 +121,15 @@ impl ReplayDriver for RestartStashSteps {
       | "failInside"
       | "leaveUnstash"
       | "replaceFailure"
+      | "unstashAgain"
+      | "pickFailure"
       | "logCleanupFailure"
       | "passOn"
       | "takeLayerOff"
       | "finishDiscard"
       | "mutantInstallInnermost"
       | "mutantInstallTheReplaced"
+      | "mutantPickTheOther"
       | "mutantLeaveWithoutLayer"
       | "mutantDropStash" => {},
       | "rest" => shown.show_the_rest(),
@@ -199,6 +202,8 @@ fn restart_stash_impl_matches_quint_spec() {
     "leaveUnstash",
     "guard",
     "replaceFailure",
+    "unstashAgain",
+    "pickFailure",
     "supervise",
     "logCleanupFailure",
     "passOn",
@@ -216,7 +221,7 @@ fn restart_stash_impl_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn restart_stash_impl_rejects_each_mutant() {
   // The broken action, the step at which it shows, and the fields that differ there.
-  let expected: [(&str, &str, &[&str]); 9] = [
+  let expected: [(&str, &str, &[&str]); 10] = [
     // Only the supervisor of the model signals twice.
     ("SignalItself", "mutantSignalItself", &["signals"]),
     // Only the interceptor of the model sees the signal (#3994).
@@ -230,6 +235,8 @@ fn restart_stash_impl_rejects_each_mutant() {
     ("GuardMissesTheUnstash", "mutantGuardMissesTheUnstash", &["signals"]),
     // The model sends `PostStop` to a behavior whose failure is gone (#4063).
     ("InstallTheReplaced", "postStop", &["signals"]),
+    // The model goes on with the behavior of the failure that was not handed on (#4063).
+    ("PickTheOther", "supervise", &["signals"]),
     // The model misses a layer, so its supervisor signals another behavior or handles what is hidden.
     ("LeaveWithoutLayer", "supervise", &["signals"]),
     // The model ends where the actor still has a message for the dead letters.

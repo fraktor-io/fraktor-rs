@@ -1,18 +1,18 @@
 {
   "issue": 4063,
-  "behavior": "PreRestart and PostStop go to the behavior of the failure at hand: a supervisor that an unstash runs signals the behavior of the unstash below itself and not the one of the unstash around it, and a failure that takes the place of the one of an unstash signals the behavior of the actor (Pekko v2.0.0 typed/internal/StashBufferImpl.scala:204-212, Supervision.scala:173-182, 317-334, adapter/ActorAdapter.scala:156-166)",
+  "behavior": "PreRestart and PostStop go to the behavior of the failure at hand: a supervisor that an unstash runs signals the behavior of the unstash below itself and not the one of the unstash around it, and a failure that takes the place of the one of an unstash signals the behavior of the actor, and after two failed unstashes in one turn the behavior of the failure that is handed on gets the signal (Pekko v2.0.0 typed/internal/StashBufferImpl.scala:204-212, Supervision.scala:173-182, 317-334, adapter/ActorAdapter.scala:156-166)",
   "spec": "crates/actor-typed/kernel/specs/interface/restart_stash_contract.qnt",
   "module": "restart_stash_contract",
   "run": "aGuardSignalsTheUnstashBelowItselfTest",
   "replay": "typed-restart-stash",
   "evidence": {
-    "operation": "An actor hands a message from its stash to a behavior under a restart supervisor of its own, whose behavior hands out a message that fails, and an actor catches the failure of its unstash and fails with another one, on a manual clock and on worker threads",
-    "observation": "The signals, the starts, the messages, the stop and the cause that the parent sees agree with 200 random walks of the spec. The broken rules MissesTheUnstash and SignalsTheReplaced differ at mutantTell, in the signals. restart_stash_impl.qnt has the same two defects as steps inside the turn, mutantGuardMissesTheUnstash and mutantInstallTheReplaced, which differ in the signals as well",
+    "operation": "An actor hands a message from its stash to a behavior under a restart supervisor of its own, whose behavior hands out a message that fails, an actor catches the failure of its unstash and fails with another one, and an actor unstashes twice in one turn and hands on either of the two failures, on a manual clock and on worker threads",
+    "observation": "The signals, the starts, the messages, the stop and the cause that the parent sees agree with 200 random walks of the spec. The broken rules MissesTheUnstash, SignalsTheReplaced and SignalsTheOther differ at mutantTell, in the signals. restart_stash_impl.qnt has the same three defects as steps inside the turn, mutantGuardMissesTheUnstash, mutantInstallTheReplaced and mutantPickTheOther, which differ in the signals as well",
     "pending": {
-      "quint": "Locally, quint test passes all 30 runs of the contract and all 17 of restart_stash_impl.qnt, and 5,000 random walks of each keep its invariant. The URL of the CI job for Apalache is filled in after the merge.",
-      "reach": "Locally, restart_stash_matches_quint_spec and restart_stash_impl_matches_quint_spec pass, and their walks take every action, tellGuarded, tellReplace, guard and replaceFailure included. The URL of the CI job is filled in after the merge.",
+      "quint": "Locally, quint test passes all 35 runs of the contract and all 20 of restart_stash_impl.qnt, and 5,000 random walks of each keep its invariant. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, restart_stash_matches_quint_spec and restart_stash_impl_matches_quint_spec pass, and their walks take every action, tellGuarded, tellReplace, tellEarlier, tellLater, guard, replaceFailure, unstashAgain and pickFailure included. The URL of the CI job is filled in after the merge.",
       "rust": "Locally, restart_stash_rejects_each_mutant and restart_stash_impl_rejects_each_mutant name the action and the field of each broken rule and step. The URL of the CI job is filled in after the merge.",
-      "before_fix": "Locally, with the typed kernel of main at 128f09b3ab, all six replays of the two specs differ in the signals, and eleven of the fourteen tests of unstash_failure_at_hand_test fail. The other three are controls, in which PostStop goes to the behavior of an outer unstash. The URL of a CI job is not available for that state."
+      "before_fix": "Locally, with the typed kernel of main at 128f09b3ab, all six replays of the two specs differ in the signals, and eleven of the fourteen tests of a signal target in unstash_failure_at_hand_test fail. The other three are controls, in which PostStop goes to the behavior of an outer unstash. The URL of a CI job is not available for that state."
     }
   }
 }
