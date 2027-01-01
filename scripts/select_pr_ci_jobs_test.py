@@ -1012,9 +1012,9 @@ class CiWorkflowWiringTests(unittest.TestCase):
     def test_check_tests_runs_only_after_both_test_jobs_succeeded(self) -> None:
         # GitHub reports a skipped need as neither failed nor successful, so only `success` counts.
         all_true = {job: "true" for job in mod.HEAVY_JOBS}
-        jobs = ("check-tests-workspace-gate", "check-loom")
+        jobs = ("check-tests-workspace", "check-loom")
         for event, outputs, jobs_in in (("pull_request", all_true, None), ("workflow_dispatch", None, "check")):
-            results = {f"needs.{job}.result": "success" for job in ("check-tests-workspace", *jobs)}
+            results = {f"needs.{job}.result": "success" for job in ("matrix-plan", *jobs)}
             context = {**_context(event, outputs, jobs_in, "false" if outputs else None), **results}
             self.assertTrue(self._runs("check-tests", context), event)
             for job in jobs:
@@ -1202,8 +1202,9 @@ class CiWorkflowWiringTests(unittest.TestCase):
         )
         self.assertIn("  skip_npm=1\n  if selected aislop; then\n    skip_npm=0\n  fi\n", script)
         self.assertNotIn("aislop", select_fast_gates.select_gates(False, docs_only=True))
+        steps = [*self.jobs["check-tests"]["steps"], *self.jobs["check-loom"]["steps"]]
         for step_name in ("Verify merge group parents", "Ignored tests name no issue this PR closes (#1557)"):
-            check_step = next(step for step in self.jobs["check-tests"]["steps"] if step.get("name") == step_name)
+            check_step = next(step for step in steps if step.get("name") == step_name)
             docs_step = next(step for step in docs_check["steps"] if step.get("name") == step_name)
             self.assertEqual(docs_step, check_step, step_name)
 

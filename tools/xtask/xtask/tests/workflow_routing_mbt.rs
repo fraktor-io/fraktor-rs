@@ -287,10 +287,11 @@ fn rejects_an_hourly_route_that_trusts_any_actor() {
   assert_eq!(trace_dispatch_runner("trusted"), "fraktor-pr", "the trusted hourly dispatch takes the pool in the model");
   let actor_guard = " && github.triggering_actor == 'github-actions[bot]'";
   assert_eq!(
-    reject("ci.yml", "check-tests", |runs_on| runs_on.replacen(actor_guard, "", 1)),
+    reject("ci.yml", "check-tests-workspace", |runs_on| runs_on.replacen(actor_guard, "", 1)),
     (
       Some(1),
-      "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)".to_owned()
+      "ci.yml: job check-tests-workspace runs-on is not the heavy route of the workflow routing table (#1319)"
+        .to_owned()
     ),
   );
 }
@@ -301,10 +302,11 @@ fn rejects_an_hourly_route_that_trusts_any_ref() {
   assert_eq!(trace_dispatch_runner("none"), "ubuntu-latest", "an untrusted dispatch stays hosted in the model");
   let ref_guard = " && github.ref == 'refs/heads/main'";
   assert_eq!(
-    reject("ci.yml", "check-tests", |runs_on| runs_on.replacen(ref_guard, "", 1)),
+    reject("ci.yml", "check-tests-workspace", |runs_on| runs_on.replacen(ref_guard, "", 1)),
     (
       Some(1),
-      "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)".to_owned()
+      "ci.yml: job check-tests-workspace runs-on is not the heavy route of the workflow routing table (#1319)"
+        .to_owned()
     ),
   );
 }
@@ -327,10 +329,11 @@ fn rejects_a_draft_heavy_job_routed_to_the_pool() {
   assert_eq!(trace_runner("draft", "same-repository", "heavy"), "ubuntu-latest", "a Draft stays hosted in the model");
   let draft_guard = "\n        && !github.event.pull_request.draft";
   assert_eq!(
-    reject("ci.yml", "check-tests", |runs_on| runs_on.replacen(draft_guard, "", 1)),
+    reject("ci.yml", "check-tests-workspace", |runs_on| runs_on.replacen(draft_guard, "", 1)),
     (
       Some(1),
-      "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)".to_owned()
+      "ci.yml: job check-tests-workspace runs-on is not the heavy route of the workflow routing table (#1319)"
+        .to_owned()
     ),
   );
 }

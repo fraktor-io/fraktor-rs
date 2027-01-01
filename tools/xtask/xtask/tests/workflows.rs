@@ -301,7 +301,7 @@ fn single_layout_digests_match_the_split_steps() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
   let ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(repo.join(".github/workflows/ci.yml")).unwrap()).unwrap();
   let mut split = vec![];
-  for job in ["check-tests", "check-tests-workspace", "check-lints", "check-tools"] {
+  for job in ["check-tests", "check-tests-workspace", "check-loom", "check-lints", "check-tools"] {
     for step in ci["jobs"][job]["steps"].as_array().unwrap() {
       let mut step = step.clone();
       if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
@@ -1015,7 +1015,7 @@ const ITF_MBT_CADENCE: &str = "ci.yml: itf-mbt must run cached ITF MBT replay on
 const ITF_MBT_MATRIX: &str = "ci.yml: itf-mbt must take its matrix from matrix-plan, and itf-mbt-gate must require every \
                               shard of it";
 const WORKSPACE_MATRIX: &str = "ci.yml: check-tests-workspace must take its matrix from matrix-plan, and \
-                                check-tests-workspace-gate must require every shard of it";
+                                check-tests must require every shard of it";
 const TOOLS_MATRIX: &str = "ci.yml: check-tools must take its matrix from matrix-plan, and check-tools-gate must require \
                             every shard of it";
 const MATRIX_PLAN: &str = "ci.yml: matrix-plan must run `xtask matrix-plan` once with the repository variable of each \
@@ -1488,6 +1488,31 @@ fn workflow_and_local_drift_are_rejected() {
       "          TESTS_RESULT: success\n",
       WORKSPACE_MATRIX,
     ),
+    // check-tests requires every shard itself, before it reads what the shards uploaded.
+    (
+      ci,
+      "          SHARDS_JSON: ${{ needs.matrix-plan.outputs.check-tests-workspace-shards-json }}\n",
+      "          SHARDS_JSON: \"[1]\"\n",
+      WORKSPACE_MATRIX,
+    ),
+    (
+      ci,
+      "      - name: Require every check-tests-workspace shard\n",
+      "      - name: Require every check-tests-workspace shard\n        if: ${{ github.event_name == 'schedule' }}\n",
+      WORKSPACE_MATRIX,
+    ),
+    (
+      ci,
+      "      - name: Require every check-tests-workspace shard\n",
+      "      - name: Require every check-tests-workspace shard\n        continue-on-error: true\n",
+      WORKSPACE_MATRIX,
+    ),
+    (
+      ci,
+      "needs: [pr-ci-jobs, matrix-plan, check-tests-workspace, check-loom]",
+      "needs: [pr-ci-jobs, matrix-plan, check-loom]",
+      WORKSPACE_MATRIX,
+    ),
     (
       ci,
       "        shard: ${{ fromJSON(needs.matrix-plan.outputs.check-tools-shards-json) }}\n",
@@ -1515,7 +1540,7 @@ fn workflow_and_local_drift_are_rejected() {
       "\"$RUNNER_TEMP/mbt-test-lists/workspace.json\" \"$RUNNER_TEMP/check-tests-shards\" \"1\"",
       "layout=false",
     ),
-    (ci, "needs.check-tests-workspace-gate.result == 'success' && ", "", "layout=false"),
+    (ci, "needs.check-tests-workspace.result == 'success' && ", "", "layout=false"),
     (
       ci,
       "check-run --merge-shards --inventory \"$RUNNER_TEMP/cargo-inventory.json\"",
@@ -1613,11 +1638,36 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "needs.check-loom.result == 'success'", "needs.check-loom.result != 'failure'", "layout=false"),
     (
       ci,
-      "needs: [pr-ci-jobs, matrix-plan, check-tests-workspace-gate, check-loom]",
-      "needs: [pr-ci-jobs, matrix-plan, check-tests-workspace-gate]",
+      "needs: [pr-ci-jobs, matrix-plan, check-tests-workspace, check-loom]",
+      "needs: [pr-ci-jobs, matrix-plan, check-tests-workspace]",
       "layout=false",
     ),
     (ci, KERNEL_LOOM, "", "expected reviewed step: kernel loom tests (#1915)"),
+    // check-loom runs the checks of a pull request that need no shard.
+    (
+      ci,
+      "        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}\n",
+      "        if: ${{ github.event_name == 'merge_group' }}\n",
+      "expected reviewed step: Verify PR test merge parents",
+    ),
+    (
+      ci,
+      "          bash scripts/verify_pr_test_merge.sh \"$GITHUB_SHA\"",
+      "          bash scripts/verify_pr_test_merge.sh \"$HEAD_SHA\"",
+      "expected reviewed step: Verify PR test merge parents",
+    ),
+    (
+      ci,
+      "          python3 scripts/check_ignored_tests.py --annotate \"${args[@]}\"\n",
+      "          python3 scripts/check_ignored_tests.py --annotate \"${args[@]}\" || true\n",
+      "expected reviewed step: Ignored tests name no issue this PR closes (#1557)",
+    ),
+    (
+      ci,
+      "          python3 scripts/report_qnt_gaps_test.py\n",
+      "",
+      "expected reviewed step: Report Quint and MBT gaps",
+    ),
     (
       ci,
       KERNEL_LOOM,
@@ -2015,7 +2065,7 @@ fn workflow_and_local_drift_are_rejected() {
       "        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && \
        github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n",
       "",
-      "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)",
+      "ci.yml: job check-tests-workspace runs-on is not the heavy route of the workflow routing table (#1319)",
     ),
     (
       ci,
@@ -2514,8 +2564,15 @@ fn workflow_and_local_drift_are_rejected() {
       "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check",
       "lean-verify.yml: veil-verify steps changed (#1353)",
     ),
-    (ci, " && github.triggering_actor == 'github-actions[bot]'", "", "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)"),
-    (ci, " && github.ref == 'refs/heads/main' && github.triggering_actor", " && github.triggering_actor", "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)"),
+    (ci, " && github.triggering_actor == 'github-actions[bot]'", "", "invalid pin or cache policy for Swatinem/rust-cache@"),
+    (ci, " && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]'", " && github.ref == 'refs/heads/main'", "ci.yml: job check-tests-workspace runs-on is not the heavy route of the workflow routing table (#1319)"),
+    (
+      ci,
+      "    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).\n    runs-on: ubuntu-latest\n",
+      "    runs-on: [self-hosted, linux, fraktor, fraktor-pr]\n",
+      "ci.yml: job check-tests runs-on is not the gate route of the workflow routing table (#1319)",
+    ),
+    (ci, " && github.ref == 'refs/heads/main' && github.triggering_actor", " && github.triggering_actor", "ci.yml: job check-tests-workspace runs-on is not the heavy route of the workflow routing table (#1319)"),
     (ci, "github.event_name != 'schedule' && !inputs.hourly ||", "github.event_name != 'schedule' ||", "routing=false"),
     (".github/workflows/heavy-dispatch.yml", "  group: heavy-dispatch\n", "  group: ${{ format('heavy-dispatch-{0}', github.run_id) }}\n", "heavy-dispatch.yml: the rounds must share the heavy-dispatch concurrency group with queue: max, or two rounds started seconds apart both start an hourly run (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "  queue: max\n", "", "heavy-dispatch.yml: the rounds must share the heavy-dispatch concurrency group with queue: max, or two rounds started seconds apart both start an hourly run (#1349)"),

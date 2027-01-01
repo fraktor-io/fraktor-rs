@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #![cfg(unix)]
 //! Replays `tools/xtask/specs/boundary/matrix_plan_boundary.qnt` on `xtask matrix-plan`, on
-//! `check_domain::matrix_plan`, and on the gate job of each planned matrix of `ci.yml`.
+//! `check_domain::matrix_plan`, and on the join of each planned matrix of `ci.yml`: the job
+//! `<matrix>-gate`, or for `check-tests-workspace` the first check of `check-tests`.
 //!
 //! The command gets the variable of the model, and the domain the weights of the model, because
 //! the command reads the weights of the repository. The script of the gate job runs with bash and
@@ -481,6 +482,7 @@ fn the_gate_step_alone_refuses_every_other_input() {
       ("success", "2", "[1,2,3,4]"),
       ("success", "3", "[1,2,3]"),
       ("success", "4", "[1,2,2,4]"),
+      ("success", "4", "[1,2,3,4,5]"),
     ] {
       let ran = run_gate(&script, result, count, shards);
       assert!(!ran.success, "{job}: {result:?} {count:?} {shards:?}");
