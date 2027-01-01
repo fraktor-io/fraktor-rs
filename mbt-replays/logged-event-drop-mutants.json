@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/logged_event_drop_boundary.qnt",
+  "source": "crates/actor/bundle/tests/logged_event_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "logged_event_drop_mbt_test",
+  "test": "logged_event_drop_rejects_each_mutant",
+  "job": "quint",
+  "step": "Logged event drop MBT"
+}

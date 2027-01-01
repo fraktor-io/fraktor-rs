@@ -800,6 +800,11 @@ path = "tests/handled_message_drop_mbt_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "logged_event_drop_mbt_test"
+path = "tests/logged_event_drop_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "guardian_mailbox_acceptance_test"
 path = "tests/guardian_mailbox_acceptance_test.rs"
 required-features = ["std"]
