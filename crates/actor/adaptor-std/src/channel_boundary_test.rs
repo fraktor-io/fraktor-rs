@@ -16,7 +16,7 @@
 
 //! Unit tests for [`ChannelBoundary`](super::ChannelBoundary).
 
-use crate::tests::dilated;
+use crate::tests::{dilated, in_a_child_process};
 use core::time::Duration;
 use std::sync::mpsc;
 use std::sync::Arc;
@@ -115,4 +115,16 @@ fn a_short_poll_within_keeps_its_max_while_another_thread_waits_long() {
 #[test]
 fn a_poll_does_not_wait_for_another_thread_that_waits_long() {
   poll_while_another_thread_waits(|boundary| boundary.poll());
+}
+
+/// A value of the user may panic as it goes, which fails nobody in Pekko (#4089).
+#[test]
+fn the_values_that_nobody_took_keep_their_panics_inside() {
+  in_a_child_process(module_path!(), "the_values_that_nobody_took_keep_their_panics_inside", |bombs| {
+    bombs.go_with(3, || {
+      let boundary = ChannelBoundary::new();
+      (0..3).for_each(|_| boundary.post(bombs.bomb()));
+      boundary
+    });
+  });
 }

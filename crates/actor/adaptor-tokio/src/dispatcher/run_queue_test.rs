@@ -24,7 +24,7 @@ use fraktor_actor_port::Runnable;
 use tokio::runtime::Builder;
 
 use super::{Next, RunQueue, Sight};
-use crate::dispatcher::thread_starter::ThreadStarter;
+use crate::{dispatcher::thread_starter::ThreadStarter, tests::in_a_child_process};
 
 /// A queue that a thread can take over from its one worker.
 fn rescuable() -> RunQueue {
@@ -63,4 +63,22 @@ fn the_lookout_ends_once_a_thread_takes_over() {
   assert_eq!(queue.watch(Duration::ZERO), Sight::Waiting);
   assert!(queue.leave().is_some());
   assert_eq!(queue.watch(Duration::ZERO), Sight::Over);
+}
+
+/// What a task holds may panic as it goes, which fails nobody in Pekko (#4089).
+#[test]
+fn the_tasks_that_nobody_ran_keep_their_panics_inside() {
+  in_a_child_process(module_path!(), "the_tasks_that_nobody_ran_keep_their_panics_inside", |bombs| {
+    let filled = || {
+      let queue = RunQueue::new(1, None);
+      for _ in 0..3 {
+        let held = bombs.bomb();
+        queue.push(Runnable::new(move || held.touch())).unwrap_or_else(|_| panic!("the queue is open"));
+      }
+      queue
+    };
+    bombs.go_with(3, filled);
+    let queue = filled();
+    bombs.go_off(3, || assert!(queue.leave().is_none(), "no thread takes the place of the last worker"));
+  });
 }

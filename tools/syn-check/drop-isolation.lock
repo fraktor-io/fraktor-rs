@@ -1,8 +1,4 @@
 # Strictly non-increasing. Do not add rows. Delete a row with its last finding. Delete this file at 0.
-drop-isolated-field crates/actor/adaptor-std/src/affinity_pool/worker_queue.rs 1 #4089
-drop-isolated-field crates/actor/adaptor-std/src/channel_boundary.rs 1 #4089
-drop-isolated-field crates/actor/adaptor-std/src/shutdown_hooks/shutdown_hook_registry.rs 1 #4089
-drop-isolated-field crates/actor/adaptor-tokio/src/dispatcher/run_queue.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/dispatch/mailbox/offer.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/dispatch/mailbox/own_queue/own_consumer.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/dispatch/mailbox/own_queue/own_shared.rs 1 #4089

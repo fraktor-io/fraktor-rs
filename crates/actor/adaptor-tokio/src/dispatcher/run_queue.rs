@@ -32,7 +32,7 @@ use tokio::{
   task,
 };
 
-use super::thread_starter::ThreadStarter;
+use super::{drop_one_by_one::DropOneByOne, thread_starter::ThreadStarter};
 
 #[cfg(test)]
 #[path = "run_queue_test.rs"]
@@ -75,7 +75,7 @@ pub(super) enum Sight {
 }
 
 struct QueueState {
-  tasks: VecDeque<Runnable>,
+  tasks: DropOneByOne<VecDeque<Runnable>>,
   closed: bool,
   /// The workers that have not left.
   workers: usize,
@@ -97,7 +97,7 @@ impl RunQueue {
   /// A queue for `workers` workers, each of which has to [`leave`](Self::leave).
   pub(super) fn new(workers: usize, handle: Option<Handle>) -> Self {
     let state = QueueState {
-      tasks: VecDeque::new(),
+      tasks: DropOneByOne::default(),
       closed: false,
       workers,
       resting: 0,

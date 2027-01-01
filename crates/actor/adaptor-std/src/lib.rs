@@ -31,6 +31,7 @@ pub mod affinity_pool;
 mod channel_boundary;
 pub mod condvar;
 pub mod dns;
+mod drop_one_by_one;
 pub mod id;
 pub mod io;
 mod miniz_gzip_inflater;

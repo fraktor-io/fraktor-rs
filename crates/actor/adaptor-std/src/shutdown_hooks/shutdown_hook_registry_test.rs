@@ -31,7 +31,7 @@ use std::{
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId};
 
 use super::ShutdownHookRegistry;
-use crate::tests::dilated;
+use crate::tests::{dilated, in_a_child_process};
 
 #[test]
 fn add_remove_and_run_once_semantics() {
@@ -293,4 +293,19 @@ fn every_hook_runs_on_a_dedicated_named_thread_not_the_caller() {
     ids.push(*id);
   }
   assert_ne!(ids[0], ids[1], "each hook must run on its own thread");
+}
+
+/// What a hook holds may panic as it goes, which fails nobody in Pekko (#4089).
+#[test]
+fn the_hooks_that_never_ran_keep_their_panics_inside() {
+  in_a_child_process(module_path!(), "the_hooks_that_never_ran_keep_their_panics_inside", |bombs| {
+    bombs.go_with(3, || {
+      let registry = ShutdownHookRegistry::new();
+      for name in ["one", "two", "three"] {
+        let held = bombs.bomb();
+        registry.add_hook(name, Box::new(move || held.touch())).expect("no shutdown runs");
+      }
+      registry
+    });
+  });
 }
