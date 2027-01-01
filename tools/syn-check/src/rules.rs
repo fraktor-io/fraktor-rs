@@ -19,6 +19,7 @@ mod port_adaptor_boundary;
 mod raw_mdc_key_literal;
 mod rustdoc;
 mod tell_self_sender;
+pub(crate) mod testkit_assertion_drop;
 mod tests_location;
 pub(crate) mod type_per_file;
 mod use_placement;
@@ -43,6 +44,7 @@ pub(crate) fn all() -> Vec<Box<dyn Rule>> {
     Box::new(no_compat_shim::NoCompatShim),
     Box::new(hand_over_order::HandOverOrder),
     Box::new(drop_isolated_field::DropIsolatedField),
+    Box::new(testkit_assertion_drop::TestkitAssertionDrop),
     Box::new(exception_type_name::ExceptionTypeName),
     Box::new(generic_exception_usage::GenericExceptionUsage),
     Box::new(direct_context_id::DirectContextId),

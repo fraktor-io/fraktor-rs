@@ -32,7 +32,7 @@ const PAYLOADS: &str = "
 const OPAQUE: [&str; 3] = ["ActorRef", "Weak", "PhantomData"];
 
 /// Types that keep the panic of a drop inside.
-const GUARDS: [&str; 2] = ["DropOneByOne", "UserValue"];
+pub(super) const GUARDS: [&str; 2] = ["DropOneByOne", "UserValue"];
 
 /// Types a guarded field may have as they are, besides `&str`.
 const PLAIN: [&str; 17] = [
@@ -132,7 +132,7 @@ struct Items<'a> {
 
 impl Items<'_> {
   fn check_fields(&mut self, owner: &str, generics: &Generics, fields: &Fields, guarded: Option<&Guarded>) {
-    let scope = TypeParams::of(generics);
+    let scope = TypeParams::of([generics]);
     for (index, field) in fields.iter().enumerate() {
       let name = field.ident.as_ref().map_or_else(|| index.to_string(), Ident::to_string);
       let problem = if guarded.is_some_and(|guarded| !is_isolated(field) && !guarded.inert.contains(&name.as_str())) {
@@ -161,7 +161,7 @@ impl<'ast> Visit<'ast> for Items<'_> {
   }
 
   fn visit_item_type(&mut self, item: &'ast ItemType) {
-    if TypeParams::of(&item.generics).exposes(&item.ty, false) {
+    if TypeParams::of([&item.generics]).exposes(&item.ty, false) {
       let message = format!("type alias `{}` names a collection of user values outside `DropOneByOne`", item.ident);
       self.sink.report(ast::decl_start(item), message);
     }
@@ -174,16 +174,20 @@ fn is_isolated(field: &Field) -> bool {
   is_str || is_one_of(&field.ty, &GUARDS) || is_one_of(&field.ty, &PLAIN)
 }
 
-fn is_one_of(ty: &Type, names: &[&str]) -> bool {
+pub(super) fn is_one_of(ty: &Type, names: &[&str]) -> bool {
   matches!(ty, Type::Path(path) if path.path.segments.last().is_some_and(|last| names.iter().any(|name| last.ident == name)))
 }
 
-/// The type parameters of the item whose fields are checked.
-struct TypeParams<'a>(Vec<&'a Ident>);
+/// The type parameters of the item or the function that is checked.
+pub(super) struct TypeParams<'a>(Vec<&'a Ident>);
 
 impl<'a> TypeParams<'a> {
-  fn of(generics: &'a Generics) -> Self {
-    Self(generics.type_params().map(|param| &param.ident).collect())
+  pub(super) fn of(generics: impl IntoIterator<Item = &'a Generics>) -> Self {
+    Self(generics.into_iter().flat_map(Generics::type_params).map(|param| &param.ident).collect())
+  }
+
+  pub(super) fn contains(&self, name: &Ident) -> bool {
+    self.0.contains(&name)
   }
 
   /// Whether `ty` names a collection of payload that is not the direct argument of `DropOneByOne`.
@@ -194,7 +198,7 @@ impl<'a> TypeParams<'a> {
   }
 
   /// Whether the drop of a `ty` lets a panic of the user out.
-  fn holds_payload(&self, ty: &Type) -> bool {
+  pub(super) fn holds_payload(&self, ty: &Type) -> bool {
     self.is_payload(ty) || !is_one_of(ty, &GUARDS) && held_types(ty).iter().any(|held| self.holds_payload(held))
   }
 
@@ -203,7 +207,7 @@ impl<'a> TypeParams<'a> {
     let is_named = |segment: &PathSegment| PAYLOADS.split_whitespace().any(|name| segment.ident == name);
     match ty {
       | Type::Path(TypePath { path, .. }) => {
-        path.segments.first().is_some_and(|first| self.0.contains(&&first.ident))
+        path.segments.first().is_some_and(|first| self.contains(&first.ident))
           || path.segments.last().is_some_and(is_named)
       },
       | Type::TraitObject(object) => bound_names(&object.bounds).any(is_named),
@@ -212,7 +216,9 @@ impl<'a> TypeParams<'a> {
   }
 }
 
-fn bound_names<'a>(bounds: impl IntoIterator<Item = &'a TypeParamBound>) -> impl Iterator<Item = &'a PathSegment> {
+pub(super) fn bound_names<'a>(
+  bounds: impl IntoIterator<Item = &'a TypeParamBound>,
+) -> impl Iterator<Item = &'a PathSegment> {
   bounds.into_iter().filter_map(|bound| match bound {
     | TypeParamBound::Trait(bound) => bound.path.segments.last(),
     | _ => None,
@@ -220,7 +226,7 @@ fn bound_names<'a>(bounds: impl IntoIterator<Item = &'a TypeParamBound>) -> impl
 }
 
 /// The types directly inside `ty` of which a `ty` may hold a value. A reference, a pointer and a function hold none.
-fn held_types(ty: &Type) -> Vec<&Type> {
+pub(super) fn held_types(ty: &Type) -> Vec<&Type> {
   match ty {
     | Type::Path(path) if !is_one_of(ty, &OPAQUE) => {
       let owner = path.qself.iter().map(|owner| &*owner.ty);
@@ -236,7 +242,7 @@ fn held_types(ty: &Type) -> Vec<&Type> {
 }
 
 /// The types between `<` and `>`. The signature in `Fn(..) -> ..` holds no value.
-fn type_arguments(segment: &PathSegment) -> Vec<&Type> {
+pub(super) fn type_arguments(segment: &PathSegment) -> Vec<&Type> {
   let PathArguments::AngleBracketed(AngleBracketedGenericArguments { args, .. }) = &segment.arguments else {
     return Vec::new();
   };

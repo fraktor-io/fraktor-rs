@@ -105,20 +105,28 @@ fn a_row_of_a_closed_issue_fails() {
 
 #[test]
 fn the_rows_of_the_drop_isolation_lock_may_name_any_open_issue() {
-  let rows = "# header\ndrop-isolated-field crates/a/kernel/src/a.rs 1 #4089\ndrop-isolated-field crates/a/kernel/src/b.rs 2 #4089\ndrop-isolated-field crates/b/kernel/src/a.rs 2 #7\n";
+  let rows = "# header\ndrop-isolated-field crates/a/kernel/src/a.rs 1 #4089\ndrop-isolated-field crates/a/kernel/src/b.rs 2 #4089\ndrop-isolated-field crates/b/kernel/src/a.rs 2 #7\ntestkit-assertion-drop crates/b-testkit/bundle/src/a.rs 1 #4091\n";
   let sandbox = Sandbox::new("crates/a/src - 21 #1081\n").with_drop_rows(rows);
-  for id in [1081, 4089, 7] {
+  for id in [1081, 4089, 7, 4091] {
     sandbox.answer(id, &open(id));
   }
   let output = sandbox.run(&[]);
   assert_eq!((output.status.code(), stdout(&output).as_str(), stderr(&output).as_str()), (Some(0), "", ""));
-  assert_eq!(sandbox.calls(), "1081\n4089\n7\n", "each issue is asked about once");
+  assert_eq!(sandbox.calls(), "1081\n4089\n7\n4091\n", "each issue is asked about once");
   sandbox.answer(7, &closed(7));
   let output = sandbox.run(&[]);
   assert_eq!(output.status.code(), Some(1));
   assert_eq!(
     stdout(&output),
     "tools/syn-check/drop-isolation.lock: row `drop-isolated-field crates/b/kernel/src/a.rs` names #7, which is closed; remove the row or name the open burn-down issue that removes it\n"
+  );
+  sandbox.answer(7, &open(7));
+  sandbox.answer(4091, &closed(4091));
+  let output = sandbox.run(&[]);
+  assert_eq!(output.status.code(), Some(1));
+  assert_eq!(
+    stdout(&output),
+    "tools/syn-check/drop-isolation.lock: row `testkit-assertion-drop crates/b-testkit/bundle/src/a.rs` names #4091, which is closed; remove the row or name the open burn-down issue that removes it\n"
   );
 }
 
