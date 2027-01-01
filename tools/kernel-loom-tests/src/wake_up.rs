@@ -184,7 +184,7 @@ fn new_mailbox() -> Mailbox<Recorder> {
     Arc::new(UnboundedQueue::new(&LoomLockFactory)),
     RunLimits::new(Throughput::new(1)),
     Weak::new(),
-    Arc::new(|_refused: Envelope| {}),
+    Arc::new(|_refused, _refusal| {}),
   )
   .with_plain_queue(true);
   mailbox.install_cell(Recorder::default());

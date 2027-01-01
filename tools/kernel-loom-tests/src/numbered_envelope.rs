@@ -43,7 +43,7 @@ pub(crate) fn number(envelope: &Envelope) -> u32 {
 /// Returns every envelope that the mailbox handed back to a sender.
 pub(crate) fn handed_back(refused: Refused) -> Vec<Envelope> {
   match refused {
-    | Refused::One(envelope) | Refused::TimedOut(envelope) => vec![envelope],
+    | Refused::Closed(envelope) | Refused::Full(envelope) | Refused::TimedOut(envelope) => vec![envelope],
     | Refused::Late(envelopes) => envelopes,
   }
 }

@@ -145,7 +145,7 @@ impl LinkedMailbox {
       Arc::new(UnboundedQueue::new(&LoomLockFactory)),
       RunLimits::new(Throughput::new(1)),
       Arc::downgrade(&manual),
-      Arc::new(|_refused: Envelope| {}),
+      Arc::new(|_refused, _refusal| {}),
     )
     .with_reservations(Arc::clone(&reservations))
     .with_pinned_slot(slot);

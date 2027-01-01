@@ -281,7 +281,7 @@ pub(crate) fn mailbox_with(
 ) -> Mailbox<Recorder> {
   let limits = RunLimits::new(Throughput::new(1));
   let mailbox =
-    Mailbox::for_actor(queue, limits, executor, Arc::new(|_refused: Envelope| {})).with_deferred_start(deferred);
+    Mailbox::for_actor(queue, limits, executor, Arc::new(|_refused, _refusal| {})).with_deferred_start(deferred);
   mailbox.install_cell(Recorder::default());
   assert!(!mailbox.is_closed() && mailbox.is_started() != deferred);
   assert!(!mailbox.has_messages() && !mailbox.has_system_messages(), "nothing waits yet");
