@@ -321,3 +321,13 @@ requirements:
     sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-187
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:40-45
+  - id: EARS-ES-039
+    parent: SRS-ES-010
+    pattern: unwanted
+    text: If the mailbox of a typed subscriber turns an event away, then the event stream shall publish exactly 1 dead letter about the event, except about a DeadLetter that came to the mailbox of a stopped actor, about which it shall publish none.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:436-450
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:69-72
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:705-714
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54

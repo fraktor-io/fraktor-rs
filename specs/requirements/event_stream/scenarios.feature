@@ -273,3 +273,11 @@ Feature: Subscribing, delivering, unsubscribing, log control, and suppression in
     When the actor unsubscribes, and may subscribe to another class, before that thread tells it
     Then the actor receives the event exactly 1 time, as the class that it was subscribed to when it was picked
     And an actor that subscribes in between does not receive the event
+
+  @SCN-ES-044 @EARS-ES-039 @status:reverse-draft
+  Scenario: A full mailbox makes a dead letter of a DeadLetter, and the one of a stopped actor drops it
+    Given another thread publishes a DeadLetter and has picked 2 typed actors that are subscribed to it
+    When both unsubscribe, the bounded mailbox of the first fills, and the second stops, before that thread tells them
+    Then neither of them receives the DeadLetter, and the publisher goes on
+    And exactly 1 dead letter follows, about the DeadLetter that the full mailbox turned away
+    And the first actor receives the next DeadLetter once its mailbox has room again and it is subscribed again

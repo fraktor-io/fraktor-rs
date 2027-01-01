@@ -147,3 +147,25 @@ fn rejected_envelope_routing_matches_spec() {
     Some(RejectedEnvelopeRoute::PublishSuppressedDeadLetter)
   );
 }
+
+// A closed mailbox drops a `DeadLetter` (`dispatch/Mailboxes.scala:69-72`), full or not. A full one that is
+// open does not look at what it refuses (`dispatch/Mailbox.scala:436-450`).
+#[test]
+fn only_a_closed_mailbox_drops_a_dead_letter() {
+  let open = MailboxStatusWord::new();
+  let closed = open.with_closed();
+  let decide = |status, full| RejectedEnvelopeRoute::decide_enqueue(status, full, EnvelopePayloadClass::DeadLetter);
+  assert_eq!(decide(open, false), None);
+  assert_eq!(decide(open, true), Some(RejectedEnvelopeRoute::PublishPlainDeadLetter));
+  assert_eq!(decide(closed, false), Some(RejectedEnvelopeRoute::Drop));
+  assert_eq!(decide(closed, true), Some(RejectedEnvelopeRoute::Drop));
+
+  for other in [
+    EnvelopePayloadClass::SuppressedDeadLetter,
+    EnvelopePayloadClass::Identify,
+    EnvelopePayloadClass::Suppressed,
+    EnvelopePayloadClass::Plain,
+  ] {
+    assert_eq!(RejectedEnvelopeRoute::decide_full(other), RejectedEnvelopeRoute::decide(other));
+  }
+}

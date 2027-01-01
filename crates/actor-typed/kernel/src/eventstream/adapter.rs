@@ -119,14 +119,22 @@ impl EventStreamAdapter {
   }
 
   /// `eventStream.subscribe(subscriber.toClassic, s.topic)`.
+  ///
+  /// The message of the subscriber keeps the dead letter that it was made from, so that its
+  /// mailbox turns away the dead letter and not a new message: a closed one drops it, and a full one
+  /// makes another dead letter of it.
   fn subscribe(&self, stream: &ClassicEventStream, subscription: Subscription) -> Result<(), ActorError> {
     let subscriber = to_classic(subscription.subscriber())?;
     self.conversions.extend(|conversions| subscription.register(conversions));
     let conversions = self.conversions.clone();
     stream.subscribe_handing_over(subscriber, subscription.topic(), move |event| {
       let conversions = conversions.current();
+      let dead_letter = event.dead_letter_event();
       event.inspect_payload(|payload| {
-        conversions.with_event(payload, &mut |event| subscription.deliver(event, &conversions));
+        conversions.with_event(payload, &mut |event| {
+          let dead_letter = dead_letter.clone().or_else(|| AllDeadLetters::kernel_dead_letter(event));
+          subscription.deliver(event, dead_letter, &conversions);
+        });
       });
     });
     Ok(())

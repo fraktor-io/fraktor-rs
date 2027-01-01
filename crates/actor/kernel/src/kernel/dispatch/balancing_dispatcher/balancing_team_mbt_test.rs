@@ -333,7 +333,7 @@ impl TeamDriver {
       Arc::clone(team.queue()),
       RunLimits::new(Throughput::new(THROUGHPUT)),
       Arc::downgrade(executor),
-      Arc::new(|_: Envelope| panic!("the team refuses nothing")),
+      Arc::new(|_: Envelope, _| panic!("the team refuses nothing")),
     )
     .with_team(Some(Arc::clone(team)))
     .with_pool_slot(Some(0));

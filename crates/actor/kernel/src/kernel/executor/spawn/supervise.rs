@@ -39,7 +39,6 @@ use crate::kernel::{
   },
   dispatch::{mailbox::Mailbox, Failure},
   execution_host::{catch_unwind, DropBoth},
-  message::Envelope,
 };
 
 impl SharedTables {
@@ -137,10 +136,7 @@ impl SharedTables {
     // A queue that throws leaves the actor a plain cell whose `Create`
     // fails (`initWithFailure`): a router head gets no routees and routes
     // nothing, so what is sent to it dies with it.
-    let refused = |envelope: Envelope| {
-      let (own, message, sender) = envelope.into_parts();
-      self.route_undeliverable(message, sender, own.unwrap_or_else(|| child.clone()));
-    };
+    let refused = |refused| mailbox.route_refused_all(refused, child);
     let build =
       || mailbox.build_unstarted_queue(child, refused, |payload| self.report_failed_send_payload(child, payload));
     let hand_on = |_: &_| child.hand_on_waiting(mailbox);

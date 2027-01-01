@@ -30,18 +30,45 @@ use crate::kernel::{
   message::Envelope,
 };
 
+/// Why a mailbox turned a message away, which decides what becomes of a `DeadLetter`
+/// ([`RejectedEnvelopeRoute`](fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refusal {
+  /// The actor has stopped. Pekko gives the message to the mailbox of the dead letters
+  /// (`dispatch/Mailboxes.scala:69-72`, `dispatch/Mailbox.scala:422-428`).
+  Closed,
+  /// The mailbox is open and has no room (`dispatch/Mailbox.scala:436-450`), or the sender waited too
+  /// long for the start of the actor (`actor/RepointableActorRef.scala:281-288`).
+  Full,
+}
+
+/// The route of one envelope that a mailbox turned away.
+pub(crate) type RefusedRoute = dyn Fn(Envelope, Refusal) + Send + Sync;
+
 /// One or more envelopes turned away by a mailbox: either the sender's own
 /// envelope, or every envelope that reached a non-closing queue after its
 /// close drained it.
 pub(crate) enum Refused {
-  /// A single envelope turned away without allocating a vector.
-  One(Envelope),
+  /// A single envelope turned away by a closed mailbox, without allocating a vector.
+  Closed(Envelope),
+  /// A single envelope that an open mailbox did not take ([`Refusal::Full`]).
+  Full(Envelope),
   /// The sender's envelope, whose sender waited for the start of the actor for longer than
-  /// `pekko.actor.unstarted-push-timeout`.
+  /// `pekko.actor.unstarted-push-timeout`. Its [`Refusal`] is that of the mailbox as it is routed.
   TimedOut(Envelope),
   /// Envelopes drained from a non-closing queue after `close()` completed,
   /// preserving logger-queue flushing semantics (#2885).
   Late(Vec<Envelope>),
+}
+
+impl Refused {
+  /// One `envelope` that was turned away because of `refusal`.
+  pub(crate) const fn one(envelope: Envelope, refusal: Refusal) -> Self {
+    match refusal {
+      | Refusal::Closed => Self::Closed(envelope),
+      | Refusal::Full => Self::Full(envelope),
+    }
+  }
 }
 
 // How a mailbox routes what it turned away, on the thread of the sender.
@@ -49,8 +76,19 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Runs the refused route on this (the sender's) thread. The route is
   /// called through the reference the mailbox holds, so a routing clones
   /// no handle and walks no way back.
-  pub(crate) fn route_refused(&self, envelope: Envelope) {
-    (self.refused_route)(envelope);
+  pub(crate) fn route_refused(&self, envelope: Envelope, refusal: Refusal) {
+    (self.refused_route)(envelope, refusal);
+  }
+
+  /// Returns why this mailbox turns messages away at the moment. A closed one may be full as well, and
+  /// its actor takes nothing any more, so that counts first. The mailbox of a team member that has
+  /// stopped is closed like any other, whatever the queue of its team does.
+  pub(crate) fn refusal(&self) -> Refusal {
+    if self.status.is_closed() || self.team.as_ref().is_some_and(|team| team.has_ended()) {
+      Refusal::Closed
+    } else {
+      Refusal::Full
+    }
   }
 
   /// Routes every refused envelope in `refused`, attaching `recipient` to each
@@ -74,15 +112,16 @@ impl<C: MailboxCell> Mailbox<C> {
           }
         } else {
           for envelope in DropOneByOne(envelopes) {
-            self.route_refused(envelope.or_recipient(recipient));
+            self.route_refused(envelope.or_recipient(recipient), Refusal::Closed);
           }
         }
       },
       | Refused::TimedOut(envelope) => {
         self.warn_of_lock_timeout(&envelope, recipient);
-        self.route_refused(envelope.or_recipient(recipient));
+        self.route_refused(envelope.or_recipient(recipient), self.refusal());
       },
-      | Refused::One(envelope) => self.route_refused(envelope.or_recipient(recipient)),
+      | Refused::Closed(envelope) => self.route_refused(envelope.or_recipient(recipient), Refusal::Closed),
+      | Refused::Full(envelope) => self.route_refused(envelope.or_recipient(recipient), Refusal::Full),
     }
   }
 
@@ -136,7 +175,7 @@ impl<C: MailboxCell> Mailbox<C> {
         flush(envelopes);
       } else {
         for envelope in DropOneByOne(envelopes) {
-          self.route_refused(envelope);
+          self.route_refused(envelope, Refusal::Closed);
         }
       }
     });

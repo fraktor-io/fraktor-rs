@@ -1,16 +1,16 @@
 {
   "issue": 3957,
-  "behavior": "A publication of the event stream reads its subscribers once and then tells each of them (Pekko v2.0.0 EventBus.scala:174-186). A typed actor is subscribed itself (EventStreamAdapter.scala:35-45). So a typed actor that unsubscribes or subscribes anew on another thread after it was picked gets the event once, as the class that it was subscribed to then",
+  "behavior": "A publication of the event stream reads its subscribers once and then tells each of them (Pekko v2.0.0 EventBus.scala:174-186). A typed actor is subscribed itself (EventStreamAdapter.scala:35-45). So a typed actor that unsubscribes or subscribes anew on another thread after it was picked gets the event once, as the class that it was subscribed to then. An event that the mailbox of a typed actor turns away is treated as the event itself, as for a classic actor: a full mailbox makes a dead letter of it, also of a DeadLetter (Mailbox.scala:436-450, ActorRef.scala:705-714), and the mailbox of a stopped actor does so unless it is a DeadLetter, which it drops (Mailboxes.scala:69-72)",
   "spec": "crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt",
   "module": "typed_event_stream_forwarder_contract",
   "run": "unsubscribeKeepsThePickedEventTest",
   "replay": "typed-event-stream-forwarder",
   "evidence": {
-    "operation": "Two typed actors subscribe to AllDeadLetters and to DeadLetter and unsubscribe, also with a classic subscription of the same actor to DeadLetter before or after the typed one, while the typed stream publishes and another thread publishes on the classic stream. That thread is held between picking the subscribers and telling them",
-    "observation": "Each actor receives every event that it was picked for exactly once, in order. The four broken models differ at the action named by the test, in the messages of the first or the second actor",
+    "operation": "Two typed actors subscribe to AllDeadLetters and to DeadLetter and unsubscribe, also with a classic subscription of the same actor to DeadLetter before or after the typed one, while the typed stream publishes and another thread publishes on the classic stream. That thread is held between picking the subscribers and telling them. In between, an actor that was picked unsubscribes, and its bounded mailbox is filled and later emptied, or the actor stops",
+    "observation": "Each actor receives every event that it was picked for exactly once, in order, unless its mailbox was full or the actor had stopped. The classic stream publishes a dead letter about each event that a full mailbox turned away and about each Dropped for a stopped actor, and none about a DeadLetter for a stopped actor. The six broken models differ at the action named by the test, in the messages of the first or the second actor or in the number of these dead letters",
     "pending": {
-      "quint": "Locally, quint test passes all 10 runs. Apalache has not been run on this version. The URL of the CI job is filled in after the merge.",
-      "reach": "Locally, typed_event_stream_forwarder_contract_matches_cached_walks passes, and its walks take every action. The URL of the CI job is filled in after the merge.",
+      "quint": "Locally, quint test passes all 16 runs. Apalache has not been run on this version. The URL of the CI job is filled in after the merge.",
+      "reach": "Locally, typed_event_stream_forwarder_contract_matches_cached_walks passes, and its walks take every action and tell a DeadLetter and a Dropped to a full mailbox and to the one of a stopped actor. The URL of the CI job is filled in after the merge.",
       "rust": "Locally, typed_event_stream_forwarder_contract_rejects_each_cached_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
       "before_fix": "Locally, with the production code of main at f8a6c588e0, 3 of the 4 tests of event_stream_concurrent_unsubscribe_test fail: the event is lost, it is converted for the later subscription, or a panic of a conversion ends the forwarder. The other one guards the new code. The URL of a CI job is not available for that state."
     }

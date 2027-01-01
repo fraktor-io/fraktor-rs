@@ -211,6 +211,7 @@ pub const fn fraktor_actor_domain::dispatch::mailbox::QueueUseWord::released(sel
 pub const fn fraktor_actor_domain::dispatch::mailbox::QueueUseWord::uses(self) -> u32	queue-use-word
 pub const fn fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide(payload: EnvelopePayloadClass) -> Self	mailbox-routing
 pub const fn fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide_enqueue(status: MailboxStatusWord, queue_full: bool, payload: EnvelopePayloadClass) -> Option<Self>	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide_full(payload: EnvelopePayloadClass) -> Self	mailbox-routing
 pub const fn fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::can_stash(kind: ClosedSystemMessageKind) -> bool	system-stash-level
 pub const fn fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::is_below(self, before: Self) -> bool	system-stash-level
 pub const fn fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::new(waits_for_children: bool, mailbox_suspended: bool) -> Self	system-stash-level
@@ -5379,6 +5380,7 @@ pub fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Send::with_ack
 pub fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Send::with_token(mut self, token: Message) -> Self	io-udp-value
 pub fn fraktor_actor_kernel::kernel::message::Envelope::new(recipient: ActorRef, message: Message, sender: ActorRef) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::message::Message::consistent_hash_key(&self) -> Option<ConsistentHashKey>	gap-data-types
+pub fn fraktor_actor_kernel::kernel::message::Message::dead_letter_event(&self) -> Option<Self>	typed-event-stream
 pub fn fraktor_actor_kernel::kernel::message::Message::display_text(&self) -> String	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::downcast_mut<T: Any>(&mut self) -> Option<&mut T>	message-shared-payload
 pub fn fraktor_actor_kernel::kernel::message::Message::downcast_ref<T: Any>(&self) -> Option<&T>	gap-data-types
@@ -5388,6 +5390,7 @@ pub fn fraktor_actor_kernel::kernel::message::Message::inspect_payload<R>(&self,
 pub fn fraktor_actor_kernel::kernel::message::Message::is<T: Any>(&self) -> bool	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::is_possibly_harmful(&self) -> bool	remote-untrusted-message-dispatch
 pub fn fraktor_actor_kernel::kernel::message::Message::is_same_object(&self, other: &Self) -> bool	typed-watch-failure-text
+pub fn fraktor_actor_kernel::kernel::message::Message::made_from(self, event: Option<Self>) -> Self	typed-event-stream
 pub fn fraktor_actor_kernel::kernel::message::Message::new<M: Any + Send + Sync>(payload: M) -> Self	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::payload_type_name(&self) -> &'static str	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::try_into_erased_payload(self) -> Result<Box<dyn Any + Send>, Self>	message-owned-payload
@@ -5898,6 +5901,7 @@ pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::new(inner: Arc<dyn Actor
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::tell_erased<M: Send + 'static>(&self, message: M)	serialize-messages-verification
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::tell_made_from(&self, message: T, event: Message)	typed-event-stream
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::to_nothing(&self) -> ActorRef<Infallible>	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageError>	typed-try-tell
 pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::uid(&self) -> i32	gap-typed-runtime
@@ -6227,8 +6231,9 @@ pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::spawned_cl
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_any(&self, message: ErasedMessage)	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_boxed(&self, message: ErasedMessage) where T: From<Box<dyn Any + Send>>	serialize-messages-verification
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_made_from(&self, message: T, event: Message)	typed-event-stream
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::uid(&self) -> i32	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::into_box(self) -> Box<dyn Any + Send>	serialize-messages-verification
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::into_parts(self) -> (Box<dyn Any + Send>, Option<Message>)	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::new<T: Send + 'static>(message: T) -> Self	serialize-messages-verification
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::cancel_all_timers(&mut self)	erased-actor-context-replayed

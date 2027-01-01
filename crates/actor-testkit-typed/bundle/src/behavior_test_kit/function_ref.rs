@@ -53,7 +53,8 @@ impl<T: Send + 'static> ActorRefImpl<Box<dyn Any + Send>> for FunctionRef<T> {
   /// Adapts a message of any type. One that `adapt` does not take fails the sender, as the cast in `f(message)`
   /// does in Pekko (`StubbedActorContext.scala:182-188`).
   fn tell_any(&self, message: ErasedMessage) {
-    self.tell(message.into_box());
+    let (message, _) = message.into_parts();
+    self.tell(message);
   }
 
   fn path(&self) -> &ActorPath {

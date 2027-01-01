@@ -61,7 +61,7 @@ pub(crate) enum CommandKind {
   DeclareSubclass(DeclareLink),
 }
 
-type Deliver = Arc<dyn Fn(&dyn Any, &EventConversions) + Send + Sync>;
+type Deliver = Arc<dyn Fn(&dyn Any, Option<Message>, &EventConversions) + Send + Sync>;
 
 /// A typed subscriber, the event class it listens to, and the delivery that
 /// turns a published event of that class into the subscriber's message.
@@ -81,9 +81,12 @@ impl Subscription {
   /// Subscribes `subscriber` to `E` and the declared subclasses of `E`.
   pub(crate) fn new<E: Clone + Send + 'static>(subscriber: ActorRef<E>) -> Self {
     let key = subscriber.to_nothing();
-    let deliver: Deliver = Arc::new(move |event: &dyn Any, conversions: &EventConversions| {
-      if let Some(event) = event.downcast_ref::<E>().cloned().or_else(|| conversions.convert::<E>(event)) {
-        subscriber.tell(event);
+    let deliver: Deliver = Arc::new(move |event: &dyn Any, dead_letter, conversions: &EventConversions| {
+      let event = event.downcast_ref::<E>().cloned().or_else(|| conversions.convert::<E>(event));
+      match (event, dead_letter) {
+        | (Some(event), Some(dead_letter)) => subscriber.tell_made_from(event, dead_letter),
+        | (Some(event), None) => subscriber.tell(event),
+        | (None, _) => {},
       }
     });
     let topic = EventClass::of::<CarriedMessage<E>>();
@@ -104,8 +107,9 @@ impl Subscription {
   }
 
   /// Hands `event`, which is of the subscribed type or of a declared subclass,
-  /// to the subscriber.
-  pub(crate) fn deliver(&self, event: &dyn Any, conversions: &EventConversions) {
-    (self.deliver)(event, conversions);
+  /// to the subscriber. `dead_letter` is the kernel event that `event` stands for, when it is a
+  /// dead letter or a suppressed one.
+  pub(crate) fn deliver(&self, event: &dyn Any, dead_letter: Option<Message>, conversions: &EventConversions) {
+    (self.deliver)(event, dead_letter, conversions);
   }
 }

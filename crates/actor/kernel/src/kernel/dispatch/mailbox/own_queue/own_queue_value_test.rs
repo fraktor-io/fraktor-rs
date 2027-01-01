@@ -205,7 +205,7 @@ impl Fixture {
       OwnQueue::new(true),
       RunLimits::new(Throughput::new(throughput)),
       Weak::new(),
-      Arc::new(move |envelope: Envelope| refused.lock().unwrap().push(number(&envelope))),
+      Arc::new(move |envelope: Envelope, _| refused.lock().unwrap().push(number(&envelope))),
     );
     mailbox.install_cell(Actor { handled: Arc::clone(&handled), dead: Arc::clone(&dead), on_message, on_system });
     Self { mailbox: Arc::new(mailbox), handled, dead }

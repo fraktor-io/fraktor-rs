@@ -16,9 +16,9 @@
 
 //! A typed reference to an actor of the kernel.
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_path::ActorPath,
-  actor_ref::{ActorRef as ClassicActorRef, ErasedClassicRefHandle},
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef},
+  message::Message,
 };
 
 use crate::internal::{
@@ -26,9 +26,9 @@ use crate::internal::{
   adapter::carried::CarriedMessage,
 };
 
-/// Sends `message` wrapped in [`CarriedMessage<T>`] to `target` with no sender.
-pub(crate) fn tell_carried<T: Send + 'static>(target: &ErasedClassicRefHandle, message: T) {
-  target.tell_no_sender(CarriedMessage::new(message).into_message());
+/// Puts `message` in the envelope that carries it to an actor of the kernel.
+pub(crate) fn carry<T: Send + 'static>(message: T) -> Message {
+  CarriedMessage::new(message).into_message()
 }
 
 /// The typed reference to an actor that runs in a kernel system.
@@ -37,23 +37,23 @@ pub(crate) fn tell_carried<T: Send + 'static>(target: &ErasedClassicRefHandle, m
 /// without a sender, as a typed `tell` sends with `Actor.noSender`.
 pub(crate) struct ClassicRef<T> {
   target: ClassicActorRef,
-  tell: fn(&ClassicActorRef, T),
+  carry: fn(T) -> Message,
 }
 
 impl<T: Send + 'static> ClassicRef<T> {
   /// Wraps `target`.
   pub(crate) const fn new(target: ClassicActorRef) -> Self {
-    Self { target, tell: tell_carried_classic::<T> }
+    Self { target, carry: carry::<T> }
   }
-}
-
-fn tell_carried_classic<T: Send + 'static>(target: &ClassicActorRef, message: T) {
-  target.tell(CarriedMessage::new(message).into_message(), target.no_sender());
 }
 
 impl<T: 'static> ActorRefImpl<T> for ClassicRef<T> {
   fn tell(&self, message: T) {
-    (self.tell)(&self.target, message);
+    self.target.tell((self.carry)(message), self.target.no_sender());
+  }
+
+  fn tell_made_from(&self, message: T, event: Message) {
+    self.target.tell((self.carry)(message).made_from(Some(event)), self.target.no_sender());
   }
 
   fn tell_boxed(&self, message: ErasedMessage) {

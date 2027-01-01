@@ -44,7 +44,7 @@ use crate::kernel::{
   },
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask},
-    mailbox::{Mailbox, MailboxCell, MailboxRun, Next, Refused, RunOutcome},
+    mailbox::{Mailbox, MailboxCell, MailboxRun, Next, Refused, RefusedRoute, RunOutcome},
     message_queue::{
       BlockingBoundedQueue, BoundedQueue, ClassifiedEnvelope, MessageQueue, RoomSignal, UnboundedQueue, UnstartedQueue,
     },
@@ -129,11 +129,11 @@ impl Bench {
   }
 
   fn mailbox(&self, queue: Arc<dyn MessageQueue>) -> Mailbox<Worker> {
-    self.mailbox_with(queue, Arc::new(|_: Envelope| {}))
+    self.mailbox_with(queue, Arc::new(|_: Envelope, _| {}))
   }
 
   /// A mailbox that hands what is refused to `route`.
-  fn mailbox_with(&self, queue: Arc<dyn MessageQueue>, route: Arc<dyn Fn(Envelope) + Send + Sync>) -> Mailbox<Worker> {
+  fn mailbox_with(&self, queue: Arc<dyn MessageQueue>, route: Arc<RefusedRoute>) -> Mailbox<Worker> {
     let mailbox = Mailbox::for_actor(queue, RunLimits::new(Throughput::new(5)), Arc::downgrade(&self.executor), route)
       .with_team(Some(Arc::clone(&self.team)))
       .with_pool_slot(Some(0));
@@ -357,11 +357,11 @@ fn a_member_that_was_dropped_unclosed_is_skipped() {
 
 /// An attached actor: it keeps what is sent until its guardian starts it.
 fn attached(bench: &Bench) -> Arc<Mailbox<Worker>> {
-  attached_with(bench, Arc::new(|_: Envelope| {}))
+  attached_with(bench, Arc::new(|_: Envelope, _| {}))
 }
 
 /// The same with a `route` for what is refused.
-fn attached_with(bench: &Bench, route: Arc<dyn Fn(Envelope) + Send + Sync>) -> Arc<Mailbox<Worker>> {
+fn attached_with(bench: &Bench, route: Arc<RefusedRoute>) -> Arc<Mailbox<Worker>> {
   let unstarted = Arc::new(UnstartedQueue::shared(Arc::clone(bench.team.queue()), &SpinLockFactory));
   let mailbox = bench.mailbox_with(Arc::new(Arc::clone(&unstarted)), route);
   Arc::new(mailbox.with_unstarted_queue(unstarted).with_deferred_start(true))
@@ -546,7 +546,7 @@ fn dead_letters_of_an_ending_team(way: Way, panics: bool) -> [bool; 2] {
   let letters = Arc::new(Mutex::new(Vec::new()));
   let route = {
     let letters = Arc::clone(&letters);
-    Arc::from(Box::new(move |envelope| letters.lock().unwrap().push(envelope)) as Box<dyn Fn(Envelope) + Send + Sync>)
+    Arc::from(Box::new(move |envelope, _| letters.lock().unwrap().push(envelope)) as Box<RefusedRoute>)
   };
   let unstarted = Arc::new(UnstartedQueue::shared(Arc::clone(bench.team.queue()), &SpinLockFactory));
   let queue_of_member: Arc<dyn MessageQueue> = match way {
@@ -576,7 +576,7 @@ fn dead_letters_of_an_ending_team(way: Way, panics: bool) -> [bool; 2] {
       | Way::Startup => {
         assert!(Mailbox::send(&mailbox, envelope).is_ok(), "the member keeps it until it starts");
         assert!(mailbox
-          .build_unstarted_queue(&ActorRef::ignore(), |late| mailbox.route_refused(late.or_recipient(&own)), |_| {})
+          .build_unstarted_queue(&ActorRef::ignore(), |late| mailbox.route_refused_all(late, &own), |_| {})
           .is_none());
       },
     });

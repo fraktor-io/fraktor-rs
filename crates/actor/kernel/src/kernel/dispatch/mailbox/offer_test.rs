@@ -75,7 +75,7 @@ fn number(envelope: &Envelope) -> u32 {
 fn mailbox_on(queue: Arc<dyn MessageQueue>) -> (Mailbox<Recorder>, StdArc<Mutex<Vec<u32>>>) {
   let handled = StdArc::default();
   let limits = RunLimits::new(Throughput::new(5));
-  let mailbox = Mailbox::for_actor(queue, limits, Weak::new(), Arc::new(|_refused: Envelope| {}));
+  let mailbox = Mailbox::for_actor(queue, limits, Weak::new(), Arc::new(|_refused: Envelope, _| {}));
   mailbox.install_cell(Recorder(StdArc::clone(&handled)));
   (mailbox, handled)
 }

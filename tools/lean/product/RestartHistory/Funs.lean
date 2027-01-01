@@ -8786,7 +8786,7 @@ def dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreDefaultDefault :
 }
 
 /-- [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::{impl core::clone::Clone for fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}::clone]:
-    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:9-32:14
+    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:9-34:14
     Visibility: public -/
 def
   dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCloneClone.clone
@@ -8796,7 +8796,7 @@ def
   ok self
 
 /-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::{impl core::clone::Clone for fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}]
-    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:9-32:14 -/
+    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:9-34:14 -/
 @[reducible]
 def
   dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCloneClone
@@ -8807,7 +8807,7 @@ def
 }
 
 /-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::{impl core::marker::Copy for fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}]
-    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:16-32:20 -/
+    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:16-34:20 -/
 @[reducible]
 def
   dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreMarkerCopy
@@ -8818,7 +8818,7 @@ def
 }
 
 /-- [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::{impl core::cmp::PartialEq<fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute> for fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}::eq]:
-    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:22-32:31
+    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:22-34:31
     Visibility: public -/
 def
   dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCmpPartialEqRejectedEnvelopeRoute.eq
@@ -8831,7 +8831,7 @@ def
   ok (self1 = other1)
 
 /-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::{impl core::cmp::PartialEq<fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute> for fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}]
-    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:22-32:31 -/
+    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:22-34:31 -/
 @[reducible]
 impl_def
   dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCmpPartialEqRejectedEnvelopeRoute
@@ -8845,7 +8845,7 @@ impl_def
 }
 
 /-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}]
-    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:22-32:31 -/
+    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:22-34:31 -/
 @[reducible]
 def
   dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreMarkerStructuralPartialEq
@@ -8854,7 +8854,7 @@ def
 }
 
 /-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::{impl core::cmp::Eq for fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}]
-    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:33-32:35 -/
+    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:33-34:35 -/
 @[reducible]
 impl_def
   dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCmpEq
@@ -8867,7 +8867,7 @@ impl_def
 }
 
 /-- [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::{fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}::decide]:
-    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 50:2-58:3
+    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 53:2-61:3
     Visibility: public -/
 def dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide
   (payload : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass) :
@@ -8891,8 +8891,34 @@ def dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide
     ok
       dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.PublishPlainDeadLetter
 
+/-- [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::{fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}::decide_full]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 69:2-77:3
+    Visibility: public -/
+def dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full
+  (payload : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass) :
+  Result dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
+  := do
+  match payload with
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.DeadLetter =>
+    ok
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.PublishPlainDeadLetter
+  |
+    dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.SuppressedDeadLetter
+    =>
+    ok
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.WrapInPlainDeadLetter
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Identify =>
+    ok
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.ReplyEmptyIdentity
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Suppressed =>
+    ok
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.PublishSuppressedDeadLetter
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Plain =>
+    ok
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.PublishPlainDeadLetter
+
 /-- [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::{fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}::decide_enqueue]:
-    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 64:2-74:3
+    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 83:2-95:3
     Visibility: public -/
 def
   dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_enqueue
@@ -8914,7 +8940,7 @@ def
     if queue_full
     then
       let rer ←
-        dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide
+        dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full
           payload
       ok (some rer)
     else ok none

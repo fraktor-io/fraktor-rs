@@ -692,7 +692,7 @@ def dispatch.mailbox.mailbox_status_word.MailboxStatusWord := Std.U32
 def dispatch.mailbox.queue_use_word.QueueUseWord := Std.U32
 
 /-- [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute]
-    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:0-45:1
+    Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 36:0-47:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute where

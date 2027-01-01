@@ -319,7 +319,11 @@ impl World {
     let mailbox = Arc::clone(&self.mailbox);
     self.follow(Stopping::start(&[At::HasPut], move || {
       let mut refused = Vec::new();
-      drop(mailbox.build_unstarted_queue(&ActorRef::ignore(), |envelope| refused.push(number(&envelope)), drop));
+      drop(mailbox.build_unstarted_queue(
+        &ActorRef::ignore(),
+        |envelope| refused.push(number(&envelope.into_one())),
+        drop,
+      ));
       mailbox.point();
       refused
     }))

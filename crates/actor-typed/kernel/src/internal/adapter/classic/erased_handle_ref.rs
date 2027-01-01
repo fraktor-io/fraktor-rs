@@ -16,9 +16,12 @@
 
 //! Dynamic adapter created on demand from a direct classic typed reference.
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_path::ActorPath,
-  actor_ref::{ActorRef as ClassicActorRef, ErasedClassicRefHandle},
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_path::ActorPath,
+    actor_ref::{ActorRef as ClassicActorRef, ErasedClassicRefHandle},
+  },
+  message::Message,
 };
 
 use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
@@ -27,19 +30,23 @@ use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 /// reference is narrowed or upcast.
 pub(crate) struct ErasedClassicHandleRef<T> {
   target: ErasedClassicRefHandle,
-  tell: fn(&ErasedClassicRefHandle, T),
+  carry: fn(T) -> Message,
 }
 
 impl<T> ErasedClassicHandleRef<T> {
-  /// Wraps `target` with its already-monomorphized delivery function.
-  pub(crate) const fn new(target: ErasedClassicRefHandle, tell: fn(&ErasedClassicRefHandle, T)) -> Self {
-    Self { target, tell }
+  /// Wraps `target` with the already-monomorphized function that puts a message in its envelope.
+  pub(crate) const fn new(target: ErasedClassicRefHandle, carry: fn(T) -> Message) -> Self {
+    Self { target, carry }
   }
 }
 
 impl<T: 'static> ActorRefImpl<T> for ErasedClassicHandleRef<T> {
   fn tell(&self, message: T) {
-    (self.tell)(&self.target, message);
+    self.target.tell_no_sender((self.carry)(message));
+  }
+
+  fn tell_made_from(&self, message: T, event: Message) {
+    self.target.tell_no_sender((self.carry)(message).made_from(Some(event)));
   }
 
   fn tell_boxed(&self, message: ErasedMessage) {

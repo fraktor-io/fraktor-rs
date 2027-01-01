@@ -22,6 +22,7 @@ use crate::kernel::dispatch::mailbox::own_queue::Seat;
 use crate::kernel::dispatch::mailbox::AcquireCell;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::Next;
+use crate::kernel::dispatch::mailbox::Refusal;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::execution_host;
 use crate::kernel::message::Envelope;
@@ -71,7 +72,7 @@ pub(crate) trait MailboxCell: Send + Sized + 'static {
   /// Takes to dead letters what a run had taken off its mailbox's queue and not handled
   /// when somebody else closed the mailbox.
   fn route_closed_messages(&mut self, mailbox: &Mailbox<Self>, rest: Vec<Envelope>) {
-    rest.into_iter().for_each(|envelope| mailbox.route_refused(envelope));
+    rest.into_iter().for_each(|envelope| mailbox.route_refused(envelope, Refusal::Closed));
   }
 }
 

@@ -65,7 +65,7 @@ impl SharedTables {
       | Some(letter) => {
         Message::new(DeadLetter::from_message(copy, letter.sender().clone(), letter.recipient().clone()))
       },
-      | None => copy,
+      | None => copy.made_from(message.dead_letter_event()),
     })
   }
 

@@ -1910,8 +1910,9 @@ fn send_during_start_after_gather_preserves_sender_fifo_order() {
   });
 
   let limits = RunLimits::calling_thread();
-  let mailbox =
-    Arc::new(Mailbox::for_actor(queue, limits, Arc::downgrade(&executor), Arc::new(|_| {})).with_deferred_start(true));
+  let mailbox = Arc::new(
+    Mailbox::for_actor(queue, limits, Arc::downgrade(&executor), Arc::new(|_, _| {})).with_deferred_start(true),
+  );
   mailbox.install_cell(RecordingCell { handled: AllocArc::clone(&handled) });
 
   let root = RootActorPath::new(Address::new("fraktor", "ctd-start-order"));

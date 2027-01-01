@@ -20,7 +20,7 @@
 
 mod auto_received_kind;
 mod envelope;
-mod head_payload;
+mod marked_payload;
 mod message_cast;
 mod message_envelope;
 mod message_kind;
@@ -29,7 +29,7 @@ mod untaken_message;
 
 pub(crate) use auto_received_kind::AutoReceivedKind;
 pub use envelope::Envelope;
-use head_payload::HeadPayload;
+use marked_payload::{Mark, MarkedPayload};
 pub use message_cast::MessageCast;
 pub use message_envelope::MessageEnvelope;
 pub(crate) use message_kind::MessageKind;
@@ -43,8 +43,11 @@ use core::any::{self, Any, TypeId};
 use core::fmt;
 
 use crate::kernel::actor::{
-  actor_selection::ActorSelectionMessage, death_watch::AddressTerminated, receive_timeout::ReceiveTimeout, Kill,
-  PoisonPill, Terminated,
+  actor_selection::ActorSelectionMessage,
+  dead_letter::{DeadLetter, SuppressedDeadLetter},
+  death_watch::AddressTerminated,
+  receive_timeout::ReceiveTimeout,
+  Kill, PoisonPill, Terminated,
 };
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashable};
@@ -97,6 +100,10 @@ trait Payload: Any + Send + Sync {
   /// Returns whether a router gives the message to its head, whatever its type says.
   fn is_for_routing_head(&self) -> bool {
     false
+  }
+  /// Returns the dead letter that the message was made from, when it is marked with one.
+  fn dead_letter_event(&self) -> Option<&Message> {
+    None
   }
 }
 
@@ -583,12 +590,45 @@ impl Message {
 
   /// Returns this message as one that a router gives to its head.
   pub(crate) fn for_routing_head(self) -> Self {
-    Self { payload: arc_dyn::<_, dyn Payload>(HeadPayload(self), |pointer| pointer) }
+    self.marked(Mark::RoutingHead)
+  }
+
+  fn marked(self, mark: Mark) -> Self {
+    Self { payload: arc_dyn::<_, dyn Payload>(MarkedPayload::new(self, mark), |pointer| pointer) }
   }
 
   /// Returns whether it was made with [`for_routing_head`](Self::for_routing_head).
   pub(crate) fn is_for_routing_head(&self) -> bool {
     self.payload.is_for_routing_head()
+  }
+
+  /// Returns this message as one that was made from `event`, the result of
+  /// [`dead_letter_event`](Self::dead_letter_event), or as it is without one.
+  ///
+  /// The receiver reads the message as before. If nobody takes it, it becomes what `event` would
+  /// have become, as a subscriber of Pekko is told the event itself (`event/EventStream.scala:51-54`).
+  #[doc(hidden)]
+  #[must_use]
+  pub fn made_from(self, event: Option<Self>) -> Self {
+    match event {
+      | Some(event) if self.payload.dead_letter_event().is_none() => self.marked(Mark::DeadLetterEvent(event)),
+      | _ => self,
+    }
+  }
+
+  /// Returns the `DeadLetter` or the `SuppressedDeadLetter` that this message is or was made from.
+  #[doc(hidden)]
+  #[must_use]
+  pub fn dead_letter_event(&self) -> Option<Self> {
+    if let Some(event) = self.payload.dead_letter_event() {
+      return Some(event.clone());
+    }
+    (self.is::<DeadLetter>() || self.is::<SuppressedDeadLetter>()).then(|| self.clone())
+  }
+
+  /// Returns what the dead letters get of this message: the dead letter it was made from, or itself.
+  pub(crate) fn into_refused(self) -> Self {
+    self.payload.dead_letter_event().cloned().unwrap_or(self)
   }
 
   /// Calls `inspect` with a borrow of the concrete payload as `dyn Any`.

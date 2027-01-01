@@ -29,6 +29,7 @@ use crate::kernel::actor::Kill;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::Terminated;
+use crate::kernel::dispatch::mailbox::Refusal;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::event::EventClass;
 use crate::kernel::event::EventStreamBus;
@@ -231,7 +232,7 @@ fn a_watch_told_as_a_message_is_answered_on_every_route() {
   let nobody = || dead_letters.no_sender();
   let letter = |message| Message::new(DeadLetter::from_message(message, dead_letters.clone(), target.clone()));
 
-  shared.route_undeliverable(watch(&target, &watcher), nobody(), target.clone(), &dead_letters);
+  shared.route_undeliverable(watch(&target, &watcher), nobody(), target.clone(), Refusal::Closed, &dead_letters);
   shared.route_at_dead_letters(watch(&target, &watcher), nobody(), &dead_letters);
   shared.route_at_dead_letters(letter(watch(&target, &watcher)), nobody(), &dead_letters);
   shared.route_at_empty(watch(&empty, &watcher), nobody(), empty.clone(), &dead_letters);
@@ -242,7 +243,7 @@ fn a_watch_told_as_a_message_is_answered_on_every_route() {
   shared.route_at_dead_letters(watch(&dead_letters, &watcher), nobody(), &dead_letters);
   shared.route_at_dead_letters(watch(&target, &dead_letters), nobody(), &dead_letters);
   shared.route_at_empty(watch(&target, &watcher), nobody(), empty.clone(), &dead_letters);
-  shared.route_undeliverable(unwatch.clone(), nobody(), target.clone(), &dead_letters);
+  shared.route_undeliverable(unwatch.clone(), nobody(), target.clone(), Refusal::Closed, &dead_letters);
   shared.route_at_dead_letters(unwatch.clone(), nobody(), &dead_letters);
   shared.route_at_empty(unwatch, nobody(), empty, &dead_letters);
   assert_eq!(gone.lock().unwrap().len(), answered.len(), "neither a watch of nobody nor an unwatch is answered");
@@ -321,7 +322,7 @@ fn kill_is_not_suppressed_and_routes_as_dead_letter() {
 
   assert!(!shared.is_suppressed(&Message::new(Kill)), "Kill must not be classified as suppressed");
 
-  shared.route_undeliverable(Message::new(Kill), sender.clone(), target.clone(), &dead_letters);
+  shared.route_undeliverable(Message::new(Kill), sender.clone(), target.clone(), Refusal::Closed, &dead_letters);
   shared.route_at_dead_letters(Message::new(Kill), sender.clone(), &dead_letters);
   shared.route_at_dead_letters(
     Message::new(DeadLetter::new(Kill, sender.clone(), target.clone())),
@@ -342,6 +343,43 @@ fn kill_is_not_suppressed_and_routes_as_dead_letter() {
   }
 }
 
+// A subscriber of Pekko is told the event itself (`event/EventStream.scala:51-54`), so what was made
+// from a dead letter goes where the dead letter goes: nowhere from a mailbox
+// (`dispatch/Mailboxes.scala:69-72`) or an empty reference (`ActorRef.scala:656-662`), and back to
+// the stream from the dead letters themselves (`ActorRef.scala:705-714`).
+#[test]
+fn a_message_made_from_a_dead_letter_takes_the_route_of_the_dead_letter() {
+  let mut executor = new_executor();
+  let (shared, _bus, (dead_events, suppressed_events)) = shared_with_dead_letter_buckets(&mut executor);
+  let target = executor.try_spawn_user(Props::new(|| Sink), None).unwrap();
+  let dead_letters = executor.dead_letters();
+  let nobody = dead_letters.no_sender();
+  let letter = Message::new(DeadLetter::new("undelivered", nobody.clone(), nobody.clone()));
+  let made = |event: &Message| Message::new("made from it").made_from(event.dead_letter_event());
+
+  shared.route_undeliverable(made(&letter), nobody.clone(), target.clone(), Refusal::Closed, &dead_letters);
+  shared.route_at_empty(made(&letter), nobody.clone(), target.clone(), &dead_letters);
+  assert!(dead_events.lock().unwrap().is_empty(), "no dead letter follows on a dead letter");
+
+  // A full mailbox does not look at what it refuses (`dispatch/Mailbox.scala:436-450`).
+  shared.route_undeliverable(made(&letter), nobody.clone(), target.clone(), Refusal::Full, &dead_letters);
+  let refused = dead_events.lock().unwrap().pop().expect("the dead letter is the message of another one");
+  let inner = refused.message().downcast_ref::<DeadLetter>().expect("the dead letter that the message was made from");
+  assert_eq!(inner.message().downcast_ref::<&str>(), Some(&"undelivered"));
+  assert_eq!(refused.recipient(), &target);
+
+  shared.route_at_dead_letters(made(&letter), nobody.clone(), &dead_letters);
+  let suppressed = Message::new(SuppressedDeadLetter::new("undelivered", nobody.clone(), nobody.clone()));
+  shared.route_undeliverable(made(&suppressed), nobody, target.clone(), Refusal::Closed, &dead_letters);
+
+  let recorded = dead_events.lock().unwrap();
+  assert_eq!(recorded.len(), 2);
+  assert_eq!(recorded[0].message().downcast_ref::<&str>(), Some(&"undelivered"));
+  assert!(recorded[1].message().is::<SuppressedDeadLetter>(), "a suppressed one is wrapped once");
+  assert_eq!(recorded[1].recipient(), &target);
+  assert!(suppressed_events.lock().unwrap().is_empty());
+}
+
 // `PoisonPill` and `Terminated` remain suppressed (`Actor.scala:47`, `:125`).
 #[test]
 fn poison_pill_and_terminated_remain_suppressed() {
@@ -355,8 +393,8 @@ fn poison_pill_and_terminated_remain_suppressed() {
   assert!(shared.is_suppressed(&Message::new(PoisonPill)), "PoisonPill must remain suppressed");
   assert!(shared.is_suppressed(&Message::new(terminated.clone())), "Terminated must remain suppressed");
 
-  shared.route_undeliverable(Message::new(PoisonPill), sender.clone(), target.clone(), &dead_letters);
-  shared.route_undeliverable(Message::new(terminated.clone()), sender.clone(), target, &dead_letters);
+  shared.route_undeliverable(Message::new(PoisonPill), sender.clone(), target.clone(), Refusal::Closed, &dead_letters);
+  shared.route_undeliverable(Message::new(terminated.clone()), sender.clone(), target, Refusal::Closed, &dead_letters);
 
   assert!(dead_events.lock().unwrap().is_empty(), "suppressed payloads must not publish DeadLetter");
 
@@ -396,7 +434,13 @@ fn identify_is_not_suppressed_and_replies_none_across_dead_letter_routes() {
 
   assert!(!shared.is_suppressed(&Message::new(Identify::new(1_u64))), "Identify must not be classified as suppressed");
 
-  shared.route_undeliverable(Message::new(Identify::new(10_u64)), sender.clone(), target.clone(), &dead_letters);
+  shared.route_undeliverable(
+    Message::new(Identify::new(10_u64)),
+    sender.clone(),
+    target.clone(),
+    Refusal::Closed,
+    &dead_letters,
+  );
   shared.route_at_dead_letters(Message::new(Identify::new(20_u64)), sender.clone(), &dead_letters);
   shared.route_at_dead_letters(
     Message::new(DeadLetter::new(Identify::new(30_u64), sender.clone(), target)),

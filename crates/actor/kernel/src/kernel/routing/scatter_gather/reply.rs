@@ -20,7 +20,6 @@ use core::time::Duration;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
 use crate::kernel::actor::dead_letter::DeadLetter;
-use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::SystemMessage;
@@ -167,7 +166,7 @@ impl ScatterGatherReply {
       pending.finish(ReplyOutcome::Reply(success.unwrap_or(message)));
       return;
     }
-    if message.is::<DeadLetter>() || message.is::<SuppressedDeadLetter>() {
+    if message.dead_letter_event().is_some() {
       return;
     }
     if let Some(recipient) = recipient {

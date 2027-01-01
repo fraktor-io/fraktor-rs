@@ -22,7 +22,6 @@ use fraktor_actor_port::supervision::RunOutcome;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::WeakActorSystem;
-use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
@@ -103,13 +102,8 @@ impl Delivery {
   ///
   /// Pekko's cell catches what a send to its actor throws
   /// (`actor/dungeon/Dispatch.scala:136-179`), so neither the publisher nor the
-  /// next subscriber sees it. A dead letter for an actor that has stopped is
-  /// dropped, as its closed mailbox does (`dispatch/Mailboxes.scala:70`): the
-  /// mailbox gets the converted event here and cannot tell.
+  /// next subscriber sees it.
   fn run(&self, actor: &ActorRef, message: &Message) {
-    if message.is::<DeadLetter>() && actor.is_terminated() {
-      return;
-    }
     let system = self.system.upgrade_optional();
     let Some((system, catcher)) = system.as_ref().and_then(|system| Some((system, system.failure_catcher()?))) else {
       return (self.hand_over)(message);

@@ -166,7 +166,7 @@ theorem tell_overflow_refines (status : RustStatusWord)
     dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_enqueue status true .Plain =
       ok (some .PublishPlainDeadLetter) := by
   unfold dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_enqueue
-  simp [hopen, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide]
+  simp [hopen, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full]
 
 /- Informal: open full mailbox rejects a suppressed user payload inline as `SuppressedDeadLetter`. -/
 theorem tell_overflow_suppressed_refines (status : RustStatusWord)
@@ -174,7 +174,7 @@ theorem tell_overflow_suppressed_refines (status : RustStatusWord)
     dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_enqueue status true .Suppressed =
       ok (some .PublishSuppressedDeadLetter) := by
   unfold dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_enqueue
-  simp [hopen, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide]
+  simp [hopen, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full]
 
 /- Informal: closed mailbox refuses a plain user payload inline as a plain `DeadLetter`. -/
 theorem tell_stopped_refines (status : RustStatusWord) (queueFull : Bool)
@@ -206,9 +206,9 @@ theorem rejected_on_sender (status : RustStatusWord) (closed queueFull : Bool) (
   · simp at hrej
   · simp at hrej
   · exact ⟨.PublishPlainDeadLetter,
-      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide, toRustUserPayload], rfl⟩
+      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full, toRustUserPayload], rfl⟩
   · exact ⟨.PublishSuppressedDeadLetter,
-      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide, toRustUserPayload], rfl⟩
+      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full, toRustUserPayload], rfl⟩
   · exact ⟨.PublishPlainDeadLetter,
       by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide, toRustUserPayload], rfl⟩
   · exact ⟨.PublishSuppressedDeadLetter,
@@ -240,9 +240,9 @@ theorem each_tell_accounted_for (status : RustStatusWord) (closed queueFull : Bo
   · exact ⟨none, .accepted, by simp [hstatus, toRustUserPayload], rfl, rfl⟩
   · exact ⟨none, .accepted, by simp [hstatus, toRustUserPayload], rfl, rfl⟩
   · exact ⟨some .PublishPlainDeadLetter, .published true false,
-      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide, toRustUserPayload], rfl, rfl⟩
+      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full, toRustUserPayload], rfl, rfl⟩
   · exact ⟨some .PublishSuppressedDeadLetter, .published true true,
-      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide, toRustUserPayload], rfl, rfl⟩
+      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full, toRustUserPayload], rfl, rfl⟩
   · exact ⟨some .PublishPlainDeadLetter, .published true false,
       by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide, toRustUserPayload], rfl, rfl⟩
   · exact ⟨some .PublishSuppressedDeadLetter, .published true true,
@@ -264,9 +264,9 @@ theorem mailbox_dead_letter_invariant (status : RustStatusWord) (closed queueFul
   · exact ⟨none, .accepted, by simp [hstatus, toRustUserPayload], rfl, rfl⟩
   · exact ⟨none, .accepted, by simp [hstatus, toRustUserPayload], rfl, rfl⟩
   · exact ⟨some .PublishPlainDeadLetter, .published true false,
-      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide, toRustUserPayload], rfl, rfl⟩
+      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full, toRustUserPayload], rfl, rfl⟩
   · exact ⟨some .PublishSuppressedDeadLetter, .published true true,
-      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide, toRustUserPayload], rfl, rfl⟩
+      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full, toRustUserPayload], rfl, rfl⟩
   · exact ⟨some .PublishPlainDeadLetter, .published true false,
       by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide, toRustUserPayload], rfl, rfl⟩
   · exact ⟨some .PublishSuppressedDeadLetter, .published true true,
@@ -275,6 +275,48 @@ theorem mailbox_dead_letter_invariant (status : RustStatusWord) (closed queueFul
       by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide, toRustUserPayload], rfl, rfl⟩
   · exact ⟨some .PublishSuppressedDeadLetter, .published true true,
       by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide, toRustUserPayload], rfl, rfl⟩
+
+/-- How many dead letters come of a `DeadLetter` after the enqueue, or `none` for a route that no
+`DeadLetter` takes. -/
+def absDeadLetterEnqueue : Option RustEnvelopeRoute → Option Nat
+  | none => some 0
+  | some .Drop => some 0
+  | some .PublishPlainDeadLetter => some 1
+  | some .WrapInPlainDeadLetter => none
+  | some .ReplyEmptyIdentity => none
+  | some .PublishSuppressedDeadLetter => none
+
+/- Informal: case split on the two bits. A closed mailbox drops a `DeadLetter`, whether it is full or
+not, and an open one that is full publishes it as the message of another one. -/
+theorem dead_letter_enqueue_refines (status : RustStatusWord) (closed queueFull : Bool)
+    (hstatus : dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_closed status = ok closed) :
+    ∃ res,
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_enqueue status queueFull .DeadLetter = ok res ∧
+      absDeadLetterEnqueue res = some (lettersAboutADeadLetter closed queueFull) := by
+  unfold dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_enqueue
+  cases closed <;> cases queueFull
+  · exact ⟨none, by simp [hstatus], rfl⟩
+  · exact ⟨some .PublishPlainDeadLetter,
+      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full], rfl⟩
+  · exact ⟨some .Drop,
+      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide], rfl⟩
+  · exact ⟨some .Drop,
+      by simp [hstatus, dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide], rfl⟩
+
+/- Informal: no bounded queue drops what it refuses, whatever it is (`dispatch/Mailbox.scala:436-450`). -/
+theorem full_mailbox_drops_nothing (payload : RustPayloadClass) :
+    ∃ route,
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full payload = ok route ∧ route ≠ .Drop := by
+  cases payload <;> exact ⟨_, rfl, by simp⟩
+
+/- Informal: closed and full differ in a `DeadLetter` only, as the mailbox of the dead letters tells
+them apart by nothing else (`dispatch/Mailboxes.scala:69-72`). -/
+theorem full_and_closed_differ_in_a_dead_letter_only (payload : RustPayloadClass) :
+    dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full payload =
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide payload ↔ payload ≠ .DeadLetter := by
+  cases payload <;>
+    simp [dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide,
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_full]
 
 /-! ## `MailboxStatusWord` bit transitions -/
 
