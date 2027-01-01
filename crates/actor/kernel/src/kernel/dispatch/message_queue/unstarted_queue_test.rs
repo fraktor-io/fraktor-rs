@@ -136,7 +136,7 @@ fn external_sender_times_out_while_move_holds_reentrant_lock() {
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered real queue");
 
   let timed_out = unstarted.enqueue_while_unstarted(unstarted.classify(envelope(2)), false);
-  let UnstartedOffer::Closed(refused) = timed_out else {
+  let UnstartedOffer::TimedOut(refused) = timed_out else {
     panic!("external sender must time out to dead letters when move holds lock past push_timeout");
   };
   assert_eq!(number(&refused), 2);
@@ -301,7 +301,9 @@ fn non_blocking_enqueue_preserves_priority_when_racing_move_settle() {
               assert_eq!(classified.priority(), expected_priority, "real-queue priority must survive buffer retry");
               break;
             },
-            | UnstartedOffer::Closed(_) => panic!("open non-blocking queue must not refuse sends"),
+            | UnstartedOffer::Closed(_) | UnstartedOffer::TimedOut(_) => {
+              panic!("open non-blocking queue must not refuse sends")
+            },
             | UnstartedOffer::Repointed(_) => panic!("pointed_before=true must not request repoint"),
           }
         }

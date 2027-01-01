@@ -16,6 +16,7 @@
 
 //! What a mailbox turned away, and the routes that take it to dead letters.
 
+use alloc::format;
 use alloc::vec::Vec;
 
 use crate::kernel::{
@@ -35,23 +36,12 @@ use crate::kernel::{
 pub(crate) enum Refused {
   /// A single envelope turned away without allocating a vector.
   One(Envelope),
+  /// The sender's envelope, whose sender waited for the start of the actor for longer than
+  /// `pekko.actor.unstarted-push-timeout`.
+  TimedOut(Envelope),
   /// Envelopes drained from a non-closing queue after `close()` completed,
   /// preserving logger-queue flushing semantics (#2885).
   Late(Vec<Envelope>),
-}
-
-impl Refused {
-  /// Visits every refused envelope in order without allocating for a single one.
-  pub(crate) fn for_each(self, mut visit: impl FnMut(Envelope)) {
-    match self {
-      | Self::One(envelope) => visit(envelope),
-      | Self::Late(envelopes) => {
-        for envelope in DropOneByOne(envelopes) {
-          visit(envelope);
-        }
-      },
-    }
-  }
 }
 
 // How a mailbox routes what it turned away, on the thread of the sender.
@@ -71,6 +61,10 @@ impl<C: MailboxCell> Mailbox<C> {
   /// installed (for [`LoggerQueue`](super::message_queue::LoggerQueue)), those
   /// envelopes are flushed through the logger fallback instead of dead letters
   /// (`LoggerMailbox.scala:52-74`, #2885).
+  ///
+  /// A warning goes ahead of the dead letter of a [`Refused::TimedOut`] envelope, as in
+  /// `UnstartedCell.sendMessage` (`RepointableActorRef.scala:282-289`). The sender never
+  /// got the lock of the start, so a subscriber of the warning runs under no lock.
   pub(crate) fn route_refused_all(&self, refused: Refused, recipient: &ActorRef) {
     match refused {
       | Refused::Late(envelopes) => {
@@ -84,8 +78,23 @@ impl<C: MailboxCell> Mailbox<C> {
           }
         }
       },
-      | other => other.for_each(|envelope| self.route_refused(envelope.or_recipient(recipient))),
+      | Refused::TimedOut(envelope) => {
+        self.warn_of_lock_timeout(&envelope, recipient);
+        self.route_refused(envelope.or_recipient(recipient));
+      },
+      | Refused::One(envelope) => self.route_refused(envelope.or_recipient(recipient)),
     }
+  }
+
+  /// Publishes the warning of Pekko word for word. Its text has no space ahead of the class
+  /// (`RepointableActorRef.scala:283-287`).
+  #[cold]
+  fn warn_of_lock_timeout(&self, envelope: &Envelope, recipient: &ActorRef) {
+    let Some(system) = self.executor().and_then(|executor| executor.system_tables()) else {
+      return;
+    };
+    let message_type = envelope.message().unwrapped_type_name();
+    system.publish_warning(recipient, &format!("dropping message of typeclass {message_type} due to lock timeout"));
   }
 
   /// Returns `envelope` as the queue takes it when it is sent to `recipient`,

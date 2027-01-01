@@ -423,7 +423,8 @@ impl<C: MailboxCell> Mailbox<C> {
     };
     match mailbox.at_start(envelope, routes_directly) {
       | Ok(Ok(envelope)) if !mailbox.is_closed() => Ok((Some(envelope), None)),
-      | Ok(Ok(envelope)) | Err(envelope) => Err(Refused::One(envelope)),
+      | Ok(Ok(envelope)) => Err(Refused::One(envelope)),
+      | Err(envelope) => Err(Refused::TimedOut(envelope)),
       | Ok(Err(envelope)) => Self::send_after_routing_check(mailbox, buffering, envelope),
     }
   }
@@ -443,7 +444,7 @@ impl<C: MailboxCell> Mailbox<C> {
         let is_left = matches!(offered, Ok(Ok(Ok(None)))) && mailbox.leaves_run_to_start();
         (offered, is_left)
       });
-      let (offered, is_left) = step.map_err(|waited| Refused::One(waited.into_envelope()))?;
+      let (offered, is_left) = step.map_err(|waited| Refused::TimedOut(waited.into_envelope()))?;
       match offered {
         | Err(classified) if mailbox.is_closed() => return Err(Refused::One(classified.into_envelope())),
         | Err(classified) => break (Some(classified.into_envelope()), false),
@@ -472,6 +473,7 @@ impl<C: MailboxCell> Mailbox<C> {
     match self.offer_classified_inside_buffering(classified, pointed_before) {
       | Offer::Accepted => Ok(Ok(None)),
       | Offer::Closed(refused) | Offer::Full(refused) => Err(Refused::One(refused)),
+      | Offer::TimedOut(refused) => Err(Refused::TimedOut(refused)),
       | Offer::LateDrained(late) => Err(Refused::Late(late)),
       | Offer::Repointed(again) => Ok(Err(again)),
     }

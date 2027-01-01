@@ -249,7 +249,7 @@ impl RoutedEndpoint {
     };
     self.head_mailbox.within_start_lock((message, sender), hold).unwrap_or_else(|(message, sender)| {
       let envelope = self.head_mailbox.addressed(Envelope::without_recipient(message, sender), recipient);
-      self.head_mailbox.route_refused_all(Refused::One(envelope), recipient);
+      self.head_mailbox.route_refused_all(Refused::TimedOut(envelope), recipient);
       None
     })
   }

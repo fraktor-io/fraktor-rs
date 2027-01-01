@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::{
     actor_system::{configuration::UnstartedPushTimeout, ActorSystem, WeakActorSystem},
     dead_letter::DeadLetter,
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
+    logging::{LogEvent, Warning},
     scheduler::TaskExecutor,
     setup::{ActorSystemSetup, BootstrapSetup},
     supervision::ActorError,
@@ -284,6 +285,28 @@ struct LateSend {
   handled: Vec<&'static str>,
   /// What went to the dead letters.
   dead: Vec<&'static str>,
+  /// The path of the actor that the sender sent to.
+  path: String,
+  /// The dead letters and the warnings about a dropped message, in the order of their events.
+  reports: Vec<Report>,
+}
+
+/// An event about a message that an actor did not get.
+#[derive(Clone, Debug, PartialEq)]
+enum Report {
+  Warned { source: String, text: String },
+  Dead(&'static str),
+}
+
+impl Report {
+  fn of(message: &Message) -> Option<Self> {
+    if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+      return letter.message().downcast_ref::<&'static str>().map(|text| Self::Dead(text));
+    }
+    let warning = message.downcast_ref::<Warning>()?;
+    let text = warning.message().filter(|text| text.starts_with("dropping message"))?;
+    Some(Self::Warned { source: warning.log_source().to_string(), text: text.to_string() })
+  }
 }
 
 /// Starts an actor for `placed`, and sends `late` to it on another thread while its parent
@@ -310,15 +333,13 @@ fn send_while_handing_on(placed: Placed, limit: UnstartedPushTimeout, late: Late
     .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(context)));
   let (boundary, catcher) = (Arc::new(ChannelBoundary::new()), Arc::new(HeldCatcher(send_gate)));
   let mut system = ActorSystem::with_setup_and_failure_catcher("AttachedStartOrder", boundary, setup, catcher);
-  let dead = Arc::new(Mutex::new(Vec::new()));
-  let listener = system.function_ref("dead-letters", {
-    let dead = Arc::clone(&dead);
-    move |_sender, message| {
-      let letter = message.downcast_ref::<DeadLetter>();
-      dead.lock().unwrap().extend(letter.and_then(|letter| letter.message().downcast_ref::<&'static str>()));
-    }
+  let reports = Arc::new(Mutex::new(Vec::new()));
+  let listener = system.function_ref("reports", {
+    let reports = Arc::clone(&reports);
+    move |_sender, message| reports.lock().unwrap().extend(Report::of(&message))
   });
-  system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+  system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
+  system.event_stream().subscribe(Some(listener), EventClass::of::<Warning>());
   let holds_the_guardian = Props::new(move || {
     guardian_gate.pass();
     HoldsTheGuardian
@@ -385,8 +406,18 @@ fn send_while_handing_on(placed: Placed, limit: UnstartedPushTimeout, late: Late
   system.terminate_and_run();
 
   let handed_over = threads.lock().unwrap().iter().filter(|thread| **thread == sender).count();
-  let texts = |texts: &Mutex<Vec<&'static str>>| texts.lock().unwrap().clone();
-  LateSend { is_overtaken, is_early, handed_over, handled: texts(&handled), dead: texts(&dead) }
+  let handled = handled.lock().unwrap().clone();
+  let reports = reports.lock().unwrap().clone();
+  let dead = reports.iter().filter_map(|report| if let Report::Dead(text) = report { Some(*text) } else { None });
+  LateSend {
+    is_overtaken,
+    is_early,
+    handed_over,
+    handled,
+    dead: dead.collect(),
+    path: actor.path().to_string(),
+    reports,
+  }
 }
 
 /// `replaceWith` holds the lock of the `UnstartedCell` from the first message that it hands on
@@ -408,7 +439,7 @@ fn a_start_hands_nothing_on_while_a_sender_is_at_the_queue() {
   let late = send_while_handing_on(Placed::Alone, UnstartedPushTimeout::default(), Late::MessageAtTheQueue);
   assert!(!late.is_overtaken, "the start waits for the sender");
   assert_eq!(late.handed_over, 0, "the sender leaves its message to the start");
-  assert_eq!((late.handled, late.dead), (vec![KEPT, LATER], vec![]));
+  assert_eq!((late.handled, late.reports), (vec![KEPT, LATER], vec![]));
 }
 
 /// The limit of a sender is for the lock (`RepointableActorRef.scala:268`). Once its message is on
@@ -418,7 +449,7 @@ fn a_sender_at_the_queue_asks_for_no_run_when_its_limit_runs_out() {
   let limit = UnstartedPushTimeout::new(Duration::from_millis(1));
   let late = send_while_handing_on(Placed::Alone, limit, Late::MessageAtTheQueue);
   assert_eq!(late.handed_over, 0, "the sender leaves its message to the start");
-  assert_eq!((late.handled, late.dead), (vec![KEPT, LATER], vec![]));
+  assert_eq!((late.handled, late.reports), (vec![KEPT, LATER], vec![]));
 }
 
 /// A send that began before the start takes the lock like any other, so it does not matter what
@@ -429,7 +460,7 @@ fn a_send_from_before_the_start_waits_for_the_hand_on() {
     let late = send_while_handing_on(placed, UnstartedPushTimeout::default(), Late::MessageFromBefore);
     assert!(!late.is_early, "{placed:?}: the sender waits until the kept messages are handed on");
     assert!(late.handed_over > 0, "{placed:?}: the sender hands its own message over");
-    assert_eq!(late.handled, [KEPT, LATER], "{placed:?}");
+    assert_eq!((late.handled, late.reports), (vec![KEPT, LATER], vec![]), "{placed:?}");
   }
 }
 
@@ -441,7 +472,7 @@ fn a_sender_to_a_pool_that_is_handing_on_routes_its_message_itself() {
     let late = send_while_handing_on(placed, UnstartedPushTimeout::default(), Late::Message);
     assert!(placed == Placed::InAChildPool || late.handed_over > 0, "the sender routes its own message");
     assert!(!late.is_early, "{placed:?}: the sender waits until the kept messages are routed");
-    assert_eq!(late.handled, [KEPT, LATER], "{placed:?}");
+    assert_eq!((late.handled, late.reports), (vec![KEPT, LATER], vec![]), "{placed:?}");
   }
 }
 
@@ -455,19 +486,24 @@ fn a_system_message_waits_for_the_hand_on_without_a_limit() {
       let late = send_while_handing_on(placed, UnstartedPushTimeout::new(Duration::from_millis(1)), late);
       assert!(placed == Placed::InAChildPool || late.handed_over > 0, "{case}: the sender asks for the run itself");
       assert!(!late.is_early, "{case}: the sender waits until the kept messages are handed on");
-      assert_eq!(late.handled, [KEPT], "{case}");
+      assert_eq!((late.handled, late.reports), (vec![KEPT], vec![]), "{case}");
     }
   }
 }
 
-/// The sender gives up after `unstarted-push-timeout`, and its message goes to the dead
-/// letters (`RepointableActorRef.scala:283-289`).
+/// The sender gives up after `unstarted-push-timeout`. It publishes a warning straight on the
+/// event stream, and then its message goes to the dead letters
+/// (`RepointableActorRef.scala:282-289`). Pekko's text has no space before the class (`:287`).
 #[test]
 fn a_sender_that_waits_too_long_for_the_hand_on_gives_its_message_up() {
-  for placed in [Placed::Alone, Placed::InAPool, Placed::InAChildPool] {
-    let limit = UnstartedPushTimeout::new(Duration::from_millis(1));
-    let late = send_while_handing_on(placed, limit, Late::Message);
-    assert!(late.is_early, "{placed:?}: the sender does not wait for the end of the start");
-    assert_eq!((late.handled, late.dead), (vec![KEPT], vec![LATER]), "{placed:?}");
+  let now = [Placed::Alone, Placed::InAPool, Placed::InAChildPool].map(|placed| (placed, Late::Message));
+  let from_before = [Placed::Alone, Placed::InAPool].map(|placed| (placed, Late::MessageFromBefore));
+  for (placed, late) in now.into_iter().chain(from_before) {
+    let case = format!("{placed:?}, {late:?}");
+    let late = send_while_handing_on(placed, UnstartedPushTimeout::new(Duration::from_millis(1)), late);
+    assert!(late.is_early, "{case}: the sender does not wait for the end of the start");
+    assert_eq!((late.handled, late.dead), (vec![KEPT], vec![LATER]), "{case}");
+    let text = "dropping message of typeclass &str due to lock timeout".to_string();
+    assert_eq!(late.reports, [Report::Warned { source: late.path, text }, Report::Dead(LATER)], "{case}");
   }
 }

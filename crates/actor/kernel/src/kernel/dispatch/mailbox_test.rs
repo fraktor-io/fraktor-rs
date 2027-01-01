@@ -309,7 +309,7 @@ fn a_close_racing_senders_without_the_gate_loses_no_message() {
           let mut refused = Vec::new();
           for value in 0..PER_SENDER {
             if let Err(back) = mailbox.enqueue(envelope(sender * PER_SENDER + value)) {
-              back.for_each(|envelope| refused.push(number(&envelope)));
+              refused.extend(back.into_vec().iter().map(number));
             }
           }
           refused
@@ -452,7 +452,7 @@ fn a_close_racing_senders_on_a_non_closing_queue_loses_no_message() {
           let mut refused = Vec::new();
           for value in 0..PER_SENDER {
             if let Err(back) = mailbox.enqueue(envelope(sender * PER_SENDER + value)) {
-              back.for_each(|envelope| refused.push(number(&envelope)));
+              refused.extend(back.into_vec().iter().map(number));
             }
           }
           refused
@@ -1041,7 +1041,7 @@ mod routed_startup_mbt_test {
 impl super::Refused {
   pub(crate) fn into_one(self) -> Envelope {
     match self {
-      | Self::One(envelope) => envelope,
+      | Self::One(envelope) | Self::TimedOut(envelope) => envelope,
       | Self::Late(mut envelopes) => {
         assert_eq!(envelopes.len(), 1, "expected a single refused envelope, got {}", envelopes.len());
         envelopes.pop().expect("len is 1")
@@ -1051,7 +1051,7 @@ impl super::Refused {
 
   pub(crate) fn into_vec(self) -> Vec<Envelope> {
     match self {
-      | Self::One(envelope) => vec![envelope],
+      | Self::One(envelope) | Self::TimedOut(envelope) => vec![envelope],
       | Self::Late(envelopes) => envelopes,
     }
   }

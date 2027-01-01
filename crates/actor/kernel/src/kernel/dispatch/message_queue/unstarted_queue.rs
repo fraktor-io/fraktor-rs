@@ -199,7 +199,7 @@ impl UnstartedQueue {
 
   fn enqueue_blocking(&self, envelope: ClassifiedEnvelope, pointed_before: bool) -> UnstartedOffer {
     let Some(_entered) = self.move_lock.enter_within(self.push_timeout) else {
-      return UnstartedOffer::Closed(envelope.into_envelope());
+      return UnstartedOffer::TimedOut(envelope.into_envelope());
     };
     if self.is_closed_for_owner() {
       return UnstartedOffer::Closed(envelope.into_envelope());
@@ -479,7 +479,7 @@ impl MessageQueue for UnstartedQueue {
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
     match self.enqueue_while_unstarted(envelope, self.has_real()) {
       | UnstartedOffer::Accepted => Ok(()),
-      | UnstartedOffer::Closed(refused) => Err(refused),
+      | UnstartedOffer::Closed(refused) | UnstartedOffer::TimedOut(refused) => Err(refused),
       | UnstartedOffer::Repointed(again) => self.current().enqueue(again),
       | UnstartedOffer::Settled(classified) => self.current().enqueue_classified(classified),
     }

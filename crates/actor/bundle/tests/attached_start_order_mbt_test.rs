@@ -40,10 +40,10 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::configuration::{DebugSettings, UnstartedPushTimeout};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::{DebugSettings, LoggingSettings, UnstartedPushTimeout};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings};
-use fraktor_actor_kernel::kernel::actor::logging::{Debug as DebugEvent, LogEvent};
+use fraktor_actor_kernel::kernel::actor::logging::{Debug as DebugEvent, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -192,6 +192,8 @@ impl Scene {
       .with_setup(UnstartedPushTimeout::new(TestTimeFactor::from_env().dilated(limit)))
       // The listener that logs dead letters would be a task on the thread of the sender.
       .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
+      // So would the logger that gets a warning.
+      .with_setup(LoggingSettings::defaults().with_log_level(LogLevel::Error))
       .with_setup(DebugSettings::defaults().with_lifecycle(true))
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(BootstrapSetup::new().with_default_execution_context(context));

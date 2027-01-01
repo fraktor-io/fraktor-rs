@@ -23,8 +23,10 @@ use crate::kernel::message::Envelope;
 pub(crate) enum UnstartedOffer {
   /// The envelope was buffered until the real queue takes over.
   Accepted,
-  /// The queue is closed or the unstarted push timeout elapsed; route to dead letters.
+  /// The queue is closed; route to dead letters.
   Closed(Envelope),
+  /// The unstarted push timeout elapsed; warn and route to dead letters.
+  TimedOut(Envelope),
   /// The real queue took over after this envelope was classified by the temporary
   /// buffer; re-classify with the real queue and offer again.
   Repointed(Envelope),
