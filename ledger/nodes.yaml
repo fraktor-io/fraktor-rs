@@ -37558,7 +37558,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "18 of 24 cases are ported on the production operators. Six are open. InterpreterSpec.scala:94, 119 and 161 need the Filter that pulls in preStart and buffers one element (Ops.scala:105-140); the filter of FlowWithContext pulls on demand only. Lines 144, 161 and 528 expect Cancel(StageWasCompleted) (GraphStage.scala:926); complete_stage cancels with None, which also stands for NoMoreElementsNeeded. Line 501 expects the logged IllegalArgumentException `Cannot pull closed port` (GraphStage.scala:745); StreamError::from_protocol makes a message error `port protocol violation: CannotPullClosedPort`."
+    reason: "18 of 24 cases are ported on the production operators. Six are open. InterpreterSpec.scala:94 and 119 only need to be ported: FilterStage pulls in preStart and holds one element as Filter does (Ops.scala:105-140). Lines 144, 161 and 528 expect Cancel(StageWasCompleted) (GraphStage.scala:926); complete_stage cancels with None, which also stands for NoMoreElementsNeeded (#73, docs/pekko-differences/73-stage-was-completed-cancel-cause.yaml). Line 501 expects the logged IllegalArgumentException `Cannot pull closed port` (GraphStage.scala:745); StreamError::from_protocol makes a message error `port protocol violation: CannotPullClosedPort`."
   needs:
     testkit: ['extends-stream-spec', 'event-filter']
     premise_flags: []
@@ -37591,7 +37591,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "3 of 5 cases are ported on the production operators with the chain lengths of the original. InterpreterStressSpec.scala:60 and 90 are open: lines 83 and 97 expect Cancel(StageWasCompleted) (GraphStage.scala:925-926); complete_stage cancels with None, which also stands for NoMoreElementsNeeded. The reader of the requirements trace does not match a fixture with arguments, `in new OneBoundedSetup[Int](...) {`, and lists 1 of the 5 cases, so cases.total stays null."
+    reason: "3 of 5 cases are ported on the production operators with the chain lengths of the original. InterpreterStressSpec.scala:60 and 90 are open: lines 83 and 97 expect Cancel(StageWasCompleted) (GraphStage.scala:925-926); complete_stage cancels with None, which also stands for NoMoreElementsNeeded (#73, docs/pekko-differences/73-stage-was-completed-cancel-cause.yaml). The reader of the requirements trace does not match a fixture with arguments, `in new OneBoundedSetup[Int](...) {`, and lists 1 of the 5 cases, so cases.total stays null."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: ['nano-time']
@@ -37624,7 +37624,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "8 of 9 cases are ported on the production operators. InterpreterSupervisionSpec.scala:175 is open: when an element arrives without demand, Pekko only asks hasNext and fails at the next pull (Ops.scala:1253-1262,1276-1293), but ExpandStage takes the next element at once (ExpandCore::has_next) and fails when the element arrives."
+    reason: "8 of 9 cases are ported on the production operators. InterpreterSupervisionSpec.scala:175 is open: when an element arrives without demand, Pekko only asks hasNext and fails at the next pull (Ops.scala:1253-1262,1276-1293), but ExpandStage takes the next element at once (ExpandCore::has_next) and fails when the element arrives (#73, docs/pekko-differences/73-expand-computes-next-element-early.yaml)."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []

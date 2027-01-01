@@ -1,0 +1,23 @@
+category: Temporary (to be brought back to upstream)
+topic: The cancel cause of a stage that completes itself
+pekko_source: >-
+  `stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:925-926,963-979`,
+  `stream/src/main/scala/org/apache/pekko/stream/SubscriptionWithCancelException.scala:42-44`
+current_behavior: >-
+  In Pekko, `completeStage` cancels the inlets with `StageWasCompleted`. A cancel without a cause
+  means `NoMoreElementsNeeded`, which is another object, so the stage above can tell the two apart
+  in `onDownstreamFinish(cause)`.
+  In fraktor, `StageContext::complete_stage` cancels the inlets with `None`, which is also how a
+  cancel without a cause arrives. A stage above cannot tell the two apart, and one that turns `None`
+  into an error names `NoMoreElementsNeededError` (for example `BoundedSourceQueue`).
+  The cancellation strategies treat both causes as normal in Pekko as well (`GraphStage.scala:944`),
+  so whether a stage completes or fails does not differ.
+  Five upstream cases observe the difference and are not counted as ported:
+  `InterpreterSpec.scala:144`, `:161` and `:528`, and `InterpreterStressSpec.scala:60` and `:90`.
+issue: '#73'
+resolution_plan: >-
+  Add an error type for `StageWasCompleted` next to `NoMoreElementsNeededError`, let
+  `StageContext::complete_stage` cancel with it, and let `StageContext::cancel_cause_kind` classify
+  it as `CancelCauseKind::StageWasCompleted`, which exists already. The same change ports the five
+  cases and deletes this entry.
+status: open
