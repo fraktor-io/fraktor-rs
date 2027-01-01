@@ -10,8 +10,9 @@ and a row goes when its trace is gone or within the cap. `gate_bounds_every_trac
 is for: a run without a fault leaves no trace above the larger of the cap and the size that the base
 allowed.
 
-The step from the file system, the lockfile and Git to the arguments is not extracted. The tests of
-`xtask itf-cache size-cap` cover it.
+The step from the file system, the lockfile and Git to the arguments is not extracted.
+`itf_cache_size_cap_boundary.qnt` is replayed on the whole command, and
+`tests/itf_cache_size_cap.rs` covers malformed rows and a missing base.
 -/
 
 open Aeneas Aeneas.Std Result

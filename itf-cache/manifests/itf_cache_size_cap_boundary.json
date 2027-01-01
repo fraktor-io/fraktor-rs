@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "itf_cache_size_cap_boundary/firstLockTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_size_cap_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_size_cap_boundary/firstLockTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_size_cap_boundary",
+      "test": "firstLockTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "08763b60dc2332f5ed36c9a90d94ddebbef90aa43392f4afd1200f85465137e6",
+      "itf_json_hash": "3a24ff579d0b5472c72ceda4df3dac751f3c60605e804e94087db0f42b789e65"
+    },
+    "itf_cache_size_cap_boundary/init": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_size_cap_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_size_cap_boundary/init.itf.json",
+      "kind": "run",
+      "main": "itf_cache_size_cap_boundary",
+      "init": "init",
+      "seed": "0x4084",
+      "max_samples": 6,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "08763b60dc2332f5ed36c9a90d94ddebbef90aa43392f4afd1200f85465137e6",
+      "itf_json_hash": "a2f3cf40c4f09da633d11b65c03d0972eda28b8f27c929fd2432fb6a9a670069"
+    },
+    "itf_cache_size_cap_boundary/loweredCeilingTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_size_cap_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_size_cap_boundary/loweredCeilingTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_size_cap_boundary",
+      "test": "loweredCeilingTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "08763b60dc2332f5ed36c9a90d94ddebbef90aa43392f4afd1200f85465137e6",
+      "itf_json_hash": "396ce84f62fe37afa39d78f3ef554555860ae564ae256715c9991d964fd182d2"
+    },
+    "itf_cache_size_cap_boundary/newRowTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_size_cap_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_size_cap_boundary/newRowTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_size_cap_boundary",
+      "test": "newRowTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "08763b60dc2332f5ed36c9a90d94ddebbef90aa43392f4afd1200f85465137e6",
+      "itf_json_hash": "9ddfedcdf035593da666f70a40f5bdda175ccea36d929d7549f1fd306fc175ea"
+    },
+    "itf_cache_size_cap_boundary/raisedCeilingTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_size_cap_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_size_cap_boundary/raisedCeilingTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_size_cap_boundary",
+      "test": "raisedCeilingTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "08763b60dc2332f5ed36c9a90d94ddebbef90aa43392f4afd1200f85465137e6",
+      "itf_json_hash": "bed0d05d77ae90127cd6ee760ff657a841688c2460fb5512e089fe33b82730a0"
+    },
+    "itf_cache_size_cap_boundary/removedLockTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_size_cap_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_size_cap_boundary/removedLockTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_size_cap_boundary",
+      "test": "removedLockTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "08763b60dc2332f5ed36c9a90d94ddebbef90aa43392f4afd1200f85465137e6",
+      "itf_json_hash": "7a55781ff474c19eb0437abfeaf33769a727fbc1ba0fb86c7a887d82aa75624b"
+    },
+    "itf_cache_size_cap_boundary/staleRowTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_size_cap_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_size_cap_boundary/staleRowTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_size_cap_boundary",
+      "test": "staleRowTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "08763b60dc2332f5ed36c9a90d94ddebbef90aa43392f4afd1200f85465137e6",
+      "itf_json_hash": "e152964e48aebed7d4acf0fc97f934e98d98c3695ed93abd67263a2e204ede36"
+    },
+    "itf_cache_size_cap_boundary/twoFaultsTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_size_cap_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_size_cap_boundary/twoFaultsTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_size_cap_boundary",
+      "test": "twoFaultsTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "08763b60dc2332f5ed36c9a90d94ddebbef90aa43392f4afd1200f85465137e6",
+      "itf_json_hash": "8eda46cbac45327f5e314bb1f7afc8e6f654e955852fe0418cf4e0115fef8c6b"
+    }
+  }
+}

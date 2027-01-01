@@ -1,0 +1,18 @@
+{
+  "spec": "tools/xtask/specs/boundary/itf_cache_size_cap_boundary.qnt",
+  "source": "tools/xtask/tests/itf_cache_size_cap_mbt.rs",
+  "layer": "domain",
+  "target_crate": "itf-cache-domain",
+  "target_files": [
+    "tools/xtask/itf-cache-domain/src/size_cap.rs",
+    "tools/xtask/xtask/src/itf_cache/size_cap.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "itf_cache_size_cap_mbt",
+  "test": "accept_a_new_row_diverges",
+  "job": "quint",
+  "step": "ITF cache size cap MBT"
+}
