@@ -70,7 +70,7 @@ pub(super) const CHECK_VALUES: [usize; 8] = [1, 2, 4, 8, 16, 32, 64, 128];
 const SOURCES: usize = 100_000;
 
 /// `BoomException`.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(super) struct BoomError;
 
 impl fmt::Display for BoomError {
@@ -315,10 +315,12 @@ fn treat_success_null_future_inner_sources_as_completion_without_element() {
 #[test]
 fn propagate_inner_source_failure_queued_behind_a_success_null_pending_future() {
   let mut mat = stream_system();
-  let sources = vec![after_a_millisecond(&mut mat, None), Source::failed(StreamError::from_error(BoomError))];
+  let boom = StreamError::from_error(BoomError);
+  let sources = vec![after_a_millisecond(&mut mat, None), Source::failed(boom.clone())];
   let probe = run_with_probe(&concat_all(4, sources), &mat);
   probe.request(1);
-  assert_eq!(probe.expect_error().downcast_ref::<BoomError>(), Some(&BoomError));
+  let error = probe.expect_error();
+  assert!(error.same_instance(&boom), "the downstream got another instance: {error:?}");
   assert_no_stage_left(&mat);
 }
 
