@@ -26,7 +26,8 @@ use crate::kernel::{error::StreamError, operators::concat::PresentedSource};
 pub enum PresentedInner<T> {
   /// No element and no failure (`TraversalBuilder.isEmptySource`). The stage drops the source.
   Empty,
-  /// The elements in their order, followed by the completion. The stage takes each of them on demand.
+  /// The elements in their order, followed by the completion. The stage takes each of them on demand, and looks for
+  /// the next one ahead of that only if `size_hint` leaves open whether there is one (`hasNext`).
   Elements(Box<dyn Iterator<Item = T> + Send>),
   /// A failure without an element before it.
   Failed(StreamError),

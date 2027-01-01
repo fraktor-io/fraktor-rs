@@ -21,6 +21,7 @@ extern crate fraktor_actor;
 
 use std::{
   collections::VecDeque,
+  iter,
   num::NonZeroUsize,
   path::Path,
   result,
@@ -234,11 +235,21 @@ struct Inner {
   ran: Arc<AtomicUsize>,
 }
 
+/// Hides how many elements there are, so that the stage has to look for the next one to find the end.
+fn without_length(presented: PresentedInner<Option<usize>>) -> PresentedInner<Option<usize>> {
+  match presented {
+    | PresentedInner::Elements(mut elements) => {
+      PresentedInner::Elements(Box::new(iter::from_fn(move || elements.next())))
+    },
+    | other => other,
+  }
+}
+
 impl FlattenInput<Option<usize>> for Inner {
   fn value_presented(&self) -> Option<PresentedInner<Option<usize>>> {
     match &self.given {
       | Given::Runs { source, .. } => source.value_presented(),
-      | Given::Shows(source) => source.value_presented(),
+      | Given::Shows(source) => source.value_presented().map(without_length),
     }
   }
 

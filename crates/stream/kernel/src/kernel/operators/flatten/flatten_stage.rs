@@ -121,13 +121,13 @@ impl<T: Send + 'static> Queue<T> {
 
   /// `StreamOfStreams.scala:107-205`, `FlattenConcat.scala:72-78,139-216` — take a source that shows what it has.
   fn add_presented(&mut self, cx: &mut StageContext<'_>, presented: PresentedInner<T>) -> Result<(), StreamError> {
-    match InnerArrival::decide(presented, self.ordered, cx.is_available_out(OUT), self.waits()) {
+    match InnerArrival::decide(presented, self.ordered, cx.is_available_out(OUT), self.waits())? {
       | InnerArrival::Discard => {},
       | InnerArrival::Emit(mut inner) => {
         if let Some(element) = inner.take_element()? {
           cx.push(OUT, element).map_err(StreamError::from_protocol)?;
         }
-        if inner.is_closed() {
+        if inner.is_closed()? {
           release(inner);
         } else {
           self.enqueue_shown(inner, None)?;
@@ -170,11 +170,11 @@ impl<T: Send + 'static> Queue<T> {
       return Ok(());
     };
     let element = head.inner.take_element()?;
-    let (emits, closed) = (element.is_some(), head.inner.is_closed());
+    let emits = element.is_some();
     if let Some(element) = element {
       cx.push(OUT, element).map_err(StreamError::from_protocol)?;
     }
-    match (closed, emits) {
+    match (head.inner.is_closed()?, emits) {
       | (true, _) => self.handle_head_closed_ordered(cx),
       | (false, true) => Ok(()),
       | (false, false) => head.inner.try_pull(),
@@ -234,27 +234,22 @@ impl<T: Send + 'static> Queue<T> {
     if self.ordered {
       return self.push_out_ordered(cx);
     }
-    while let Some(id) = self.ready.pop_front() {
-      if self.push_out_unordered(cx, id)? {
-        return Ok(());
-      }
+    match self.ready.pop_front() {
+      | Some(id) => self.push_out_unordered(cx, id),
+      | None => self.try_pull_outer(cx),
     }
-    self.try_pull_outer(cx)
   }
 
   /// `StreamOfStreams.scala:89-105` — push the element of source `id`, then ask it again, put it behind the
-  /// others, or free its slot. Returns whether there was an element.
-  fn push_out_unordered(&mut self, cx: &mut StageContext<'_>, id: u64) -> Result<bool, StreamError> {
+  /// others, or free its slot.
+  fn push_out_unordered(&mut self, cx: &mut StageContext<'_>, id: u64) -> Result<(), StreamError> {
     let Some(idx) = self.slots.iter().position(|slot| slot.id == id) else {
       return Err(StreamError::from_message("a ready source has no slot"));
     };
     let inner = &mut self.slots[idx].inner;
-    let element = inner.take_element()?;
-    let emits = element.is_some();
-    if let Some(element) = element {
-      cx.push(OUT, element).map_err(StreamError::from_protocol)?;
-    }
-    if inner.is_closed() {
+    let element = inner.take_element()?.ok_or_else(|| StreamError::from_message("a ready source has no element"))?;
+    cx.push(OUT, element).map_err(StreamError::from_protocol)?;
+    if inner.is_closed()? {
       release(self.slots.remove(idx));
       self.after_remove_unordered(cx)?;
     } else if matches!(inner, InnerSource::Shown(_)) {
@@ -262,7 +257,7 @@ impl<T: Send + 'static> Queue<T> {
     } else {
       inner.try_pull()?;
     }
-    Ok(emits)
+    Ok(())
   }
 }
 
