@@ -29,6 +29,7 @@ use alloc::{collections::BTreeMap, string::String};
 
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
+use crate::kernel::user_value::UserValue;
 
 #[cfg(test)]
 #[path = "wildcard_index_test.rs"]
@@ -146,6 +147,8 @@ impl<T: Clone> WildcardIndex<T> {
   /// Returns [`WildcardIndexError::DoubleWildcardAsSuffix`] without changing
   /// the index if an element other than `"**"` ends with `"**"`.
   pub fn insert_mut(&mut self, elems: &[&str], value: T) -> Result<(), WildcardIndexError> {
+    // A pattern that is refused, or that has no element, drops the value.
+    let value = UserValue::new(value);
     for elem in elems {
       if *elem != "**" && elem.ends_with("**") {
         return Err(WildcardIndexError::DoubleWildcardAsSuffix { element: (*elem).into() });
@@ -166,7 +169,7 @@ impl<T: Clone> WildcardIndex<T> {
       };
       node = Arc::make_mut(child);
     }
-    node.data = Some(value);
+    drop(DropOneByOne(node.data.replace(value.into_inner())));
     Ok(())
   }
 

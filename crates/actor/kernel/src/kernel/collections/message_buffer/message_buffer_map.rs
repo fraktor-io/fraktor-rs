@@ -69,7 +69,11 @@ impl<I: Ord, M, S> MessageBufferMap<I, M, S> {
 
   /// Creates an empty buffer for `id` when the map has none.
   pub fn add(&mut self, id: I) {
-    self.buffers.entry(id).or_default();
+    if self.buffers.get(&id).is_some() {
+      drop(UserValue::new(id));
+    } else {
+      self.buffers.insert(id, MessageBuffer::empty());
+    }
   }
 
   /// Appends `(message, sender)` to the buffer for `id`, creating the

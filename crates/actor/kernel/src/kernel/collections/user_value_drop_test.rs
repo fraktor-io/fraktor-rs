@@ -172,7 +172,7 @@ fn assert_handed_out(values: Vec<Bomb>, expected: &[u8]) {
 }
 
 /// A condition for calls that never wait.
-struct NeverWaits;
+pub(super) struct NeverWaits;
 
 impl QueueCondition for NeverWaits {
   fn enroll(&self) -> ConditionTicket {
@@ -228,6 +228,8 @@ fn a_queue_over_a_deque_removes_values() {
     let kept = [bombs.bomb(2)];
     bombs.go_off(2, || assert!(queue.retain_all(&kept)));
     assert_eq!(numbers(&queue.to_vec()), [2]);
+    bombs.go_off(1, || assert!(queue.remove(&kept[0])));
+    assert!(queue.is_empty());
   });
 }
 
@@ -252,7 +254,7 @@ fn a_double_linked_list() {
 }
 
 /// A clock that stands at the seconds it holds.
-struct SecondsClock(AtomicU64);
+pub(super) struct SecondsClock(pub(super) AtomicU64);
 
 impl Clock for SecondsClock {
   fn monotonic(&self) -> Duration {
@@ -260,7 +262,7 @@ impl Clock for SecondsClock {
   }
 }
 
-fn clock() -> Arc<SecondsClock> {
+pub(super) fn clock() -> Arc<SecondsClock> {
   Arc::new(SecondsClock(AtomicU64::new(0)))
 }
 
@@ -318,6 +320,18 @@ fn a_frequency_list_lets_go_of_its_copies() {
   });
 }
 
+/// The caller hands over a value that is there already, or one that only names what has to go.
+#[test]
+fn a_frequency_list_lets_go_of_the_values_of_its_caller() {
+  in_a_child_process("a_frequency_list_lets_go_of_the_values_of_its_caller", |bombs| {
+    let mut list = frequency_list(bombs);
+    bombs.go_off(1, || assert_eq!(list.update(bombs.bomb(1)).len(), 3));
+    bombs.go_off(4, || assert_eq!(list.remove(bombs.bomb(1)).len(), 2));
+    bombs.go_off(1, || assert_eq!(list.remove(bombs.bomb(1)).len(), 2));
+    assert_eq!(numbers(list.overall_least_to_most_recent()), [2, 3]);
+  });
+}
+
 /// A list that holds each of the values 1, 2 and 3 three times, the last one in another segment.
 fn segmented_list(bombs: &Bombs, limits: &[usize], clock: Arc<SecondsClock>) -> SegmentedRecencyList<Bomb> {
   let mut list = SegmentedRecencyList::new(limits, Some(clock)).expect("the list has segments");
@@ -346,6 +360,17 @@ fn a_segmented_recency_list_lets_go_of_its_copies() {
     let removed = bombs.armed(|| list.remove_overall_least_recent_outside(Duration::from_secs(5)));
     assert_handed_out(removed.expect("the list has a clock"), &[1, 2, 3]);
     assert!(list.is_empty());
+  });
+}
+
+/// The upper segment has room for one value, so the next one there sends it back.
+#[test]
+fn a_segmented_recency_list_moves_values() {
+  in_a_child_process("a_segmented_recency_list_moves_values", |bombs| {
+    let mut list = segmented_list(bombs, &[4, 1], clock());
+    bombs.go_off(2, || assert_eq!(list.update(bombs.bomb(1)).len(), 3));
+    assert_eq!(numbers(list.least_to_most_recent_of(0)), [2, 3]);
+    assert_eq!(numbers(list.least_to_most_recent_of(1)), [1]);
   });
 }
 
@@ -401,6 +426,7 @@ fn a_message_buffer_map_lets_go_of_ids_and_buffers() {
   in_a_child_process("a_message_buffer_map_lets_go_of_ids_and_buffers", |bombs| {
     let mut map = message_buffer_map(bombs);
     bombs.go_off(1, || map.append(bombs.bomb(1), bombs.bomb(7), bombs.bomb(8)));
+    bombs.go_off(1, || map.add(bombs.bomb(1)));
     assert_eq!(map.total_size(), 3);
     let first = bombs.bomb(1);
     bombs.go_off(5, || map.remove(&first));
@@ -457,6 +483,28 @@ fn a_typed_multi_map() {
   });
 }
 
+/// Every call makes another map, and the one before goes behind it.
+#[test]
+fn a_typed_multi_map_lets_go_of_keys_and_values() {
+  in_a_child_process("a_typed_multi_map_lets_go_of_keys_and_values", |bombs| {
+    let (one, two, three, four) = (bombs.bomb(1), bombs.bomb(2), bombs.bomb(3), bombs.bomb(4));
+    let values = |map: &TypedMultiMap<Bomb, BombToBomb>, key: &Bomb| numbers(map.get(key));
+    let map = TypedMultiMap::<Bomb, BombToBomb>::empty().inserted(&one, bombs.bomb(3)).inserted(&two, bombs.bomb(4));
+
+    let map = bombs.armed(|| map.inserted(&one, bombs.bomb(3)));
+    assert_eq!(values(&map, &one), [3]);
+    let map = bombs.armed(|| map.inserted(&one, bombs.bomb(4)).concat(&map).concat(&map));
+    assert_eq!((values(&map, &one), values(&map, &two)), ([3].into(), [4].into()));
+    let map = bombs.armed(|| map.set_all(&one, [bombs.bomb(4), bombs.bomb(4)]));
+    assert_eq!(values(&map, &one), [4]);
+    let map = bombs.armed(|| map.value_removed(&four).inserted(&two, bombs.bomb(3)).removed(&two, &three));
+    assert_eq!(map.key_set().count(), 0);
+    let map = map.inserted(&one, bombs.bomb(3));
+    let map = bombs.armed(|| map.key_removed(&one));
+    assert_eq!(map.key_set().count(), 0);
+  });
+}
+
 #[test]
 fn a_wildcard_index() {
   in_a_child_process("a_wildcard_index", |bombs| {
@@ -468,6 +516,18 @@ fn a_wildcard_index() {
       }
       index
     });
+  });
+}
+
+#[test]
+fn a_wildcard_index_lets_go_of_a_value() {
+  in_a_child_process("a_wildcard_index_lets_go_of_a_value", |bombs| {
+    let mut index = WildcardIndex::new();
+    index.insert_mut(&["a"], bombs.bomb(1)).expect("the path is valid");
+    bombs.go_off(1, || index.insert_mut(&["a"], bombs.bomb(2)).expect("the path is valid"));
+    assert_eq!(index.find(&["a"]).map(|value| value.number), Some(2));
+    bombs.go_off(1, || assert!(index.insert_mut(&["b**"], bombs.bomb(3)).is_err()));
+    bombs.go_off(1, || index.insert_mut(&[], bombs.bomb(4)).expect("no path has no effect"));
   });
 }
 

@@ -28,6 +28,7 @@ use fraktor_actor_domain::collections::MappingRemoval;
 use super::erased_value::ErasedValue;
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
+use crate::kernel::user_value::UserValue;
 
 /// An immutable set of values, which can have several types. Clones share the
 /// values.
@@ -48,6 +49,7 @@ impl ValueSet {
 
   pub(super) fn inserted<V: ErasedValue>(self, value: V) -> Self {
     if self.contains(&value) {
+      drop(UserValue::new(value));
       return self;
     }
     let mut values = DropOneByOne::clone(&self.0);

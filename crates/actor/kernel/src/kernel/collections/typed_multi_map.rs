@@ -223,7 +223,7 @@ impl<T: Clone + Ord, F> TypedMultiMap<T, F> {
   #[must_use]
   pub fn key_removed<Q: Borrow<T>>(&self, key: &Q) -> Self {
     let mut map = self.map.clone();
-    map.remove(key.borrow());
+    drop(DropOneByOne(map.remove_entry(key.borrow())));
     Self::over(map)
   }
 
@@ -311,14 +311,25 @@ impl<T: Clone + Ord, F> TypedMultiMap<T, F> {
   #[must_use]
   pub fn concat(&self, other: &Self) -> Self {
     let mut map = self.map.clone();
-    map.extend(other.map.clone());
+    for (key, values) in other.map.iter() {
+      put(&mut map, key, values.clone());
+    }
     Self::over(map)
   }
 
   fn updated(&self, key: &T, values: ValueSet) -> Self {
     let mut map = self.map.clone();
-    map.insert(key.clone(), values);
+    put(&mut map, key, values);
     Self::over(map)
+  }
+}
+
+/// Gives `key` the `values`. A key that is there stays, so no copy of it goes.
+fn put<T: Clone + Ord>(map: &mut BTreeMap<T, ValueSet>, key: &T, values: ValueSet) {
+  if let Some(held) = map.get_mut(key) {
+    *held = values;
+  } else {
+    map.insert(key.clone(), values);
   }
 }
 

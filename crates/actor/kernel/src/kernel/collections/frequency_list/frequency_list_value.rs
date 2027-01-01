@@ -18,14 +18,12 @@
 
 #![cfg_attr(not(test), deny(clippy::expect_used))]
 
-use alloc::{
-  collections::{btree_map::Entry, BTreeMap},
-  vec::Vec,
-};
+use alloc::{collections::BTreeMap, vec::Vec};
 use core::time::Duration;
 
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
+use crate::kernel::user_value::UserValue;
 use fraktor_actor_port::Clock;
 
 use core::iter;
@@ -487,30 +485,26 @@ impl<A: Ord + Clone> FrequencyList<A> {
   /// list already holds an equal value, it keeps the value it holds and only
   /// moves it, as Pekko keeps the existing node.
   pub(crate) fn update(&mut self, value: A) -> &mut Self {
-    match self.nodes.entry(value) {
-      | Entry::Occupied(mut entry) => {
-        let held_key = entry.key().clone();
-        let node = entry.get_mut();
-        self.buckets.advance(node, &held_key, self.aging);
-        if let Some(overall) = &mut self.overall {
-          overall.stamp(&held_key, &mut node.overall_sequence);
-        }
-      },
-      | Entry::Vacant(entry) => {
-        let held_key = entry.key().clone();
-        let (bucket, bucket_sequence) = self.buckets.add_initial(held_key.clone(), self.aging);
-        let mut overall_sequence = None;
-        if let Some(overall) = &mut self.overall {
-          overall.stamp(&held_key, &mut overall_sequence);
-        }
-        entry.insert(Node { accesses: Accesses::FIRST, bucket, bucket_sequence, overall_sequence });
-      },
+    if let Some(node) = self.nodes.get_mut(&value) {
+      self.buckets.advance(node, &value, self.aging);
+      if let Some(overall) = &mut self.overall {
+        overall.stamp(&value, &mut node.overall_sequence);
+      }
+      drop(UserValue::new(value));
+    } else {
+      let (bucket, bucket_sequence) = self.buckets.add_initial(value.clone(), self.aging);
+      let mut overall_sequence = None;
+      if let Some(overall) = &mut self.overall {
+        overall.stamp(&value, &mut overall_sequence);
+      }
+      self.nodes.insert(value, Node { accesses: Accesses::FIRST, bucket, bucket_sequence, overall_sequence });
     }
     self
   }
 
   /// Removes the value if the list holds it.
   pub(crate) fn remove(&mut self, value: A) -> &mut Self {
+    let value = UserValue::new(value);
     if let Some(node) = self.nodes.get(&value).copied() {
       self.remove_node(&value, node);
     }
