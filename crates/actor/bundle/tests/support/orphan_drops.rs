@@ -37,7 +37,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::listeners::{Subscribe, Subscribers};
 use fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic;
 use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
-use fraktor_actor_kernel::kernel::routing::{Broadcast, Routee, Router, RoutingLogic};
+use fraktor_actor_kernel::kernel::routing::{Broadcast, BroadcastRoutingLogic, Routee, Router, RoutingLogic};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
 
@@ -83,6 +83,8 @@ pub(crate) enum Route {
   BroadcastMessage,
   /// A message that the logic of a router gives to all of these routees.
   RoutedMessage,
+  /// A message that `BroadcastRoutingLogic` gives to all routees. The one that listens comes before the last.
+  LogicBroadcast,
   /// A message that the logic of a router gives to a group without routees.
   EmptyGroup,
   /// A message that the logic of a router asks all of these routees.
@@ -91,6 +93,8 @@ pub(crate) enum Route {
   GossipMessage,
   /// `Routee::Several`, without a router.
   SeveralRoutees,
+  /// `SelectedRoutee::Several`, without a router. The routee that listens is the last one.
+  SelectedRoutees,
   /// `Routee::NoRoutee`, without a router.
   NoRoutee,
 }
@@ -389,10 +393,14 @@ fn send_along(
     },
     | Route::BroadcastMessage
     | Route::RoutedMessage
+    | Route::LogicBroadcast
     | Route::EmptyGroup
     | Route::ScatteredMessage
-    | Route::SeveralRoutees => {
-      let routees: Vec<_> = [Some(ActorRef::ignore()), subscriber(&mut system, listener, counts)]
+    | Route::SeveralRoutees
+    | Route::SelectedRoutees => {
+      let ignores = || Some(ActorRef::ignore());
+      let behind = ignores().filter(|_| route == Route::LogicBroadcast);
+      let routees: Vec<_> = [ignores(), subscriber(&mut system, listener, counts), behind]
         .into_iter()
         .flatten()
         .map(Routee::ActorRef)
@@ -400,12 +408,14 @@ fn send_along(
       let (sender, dead_letters) = (system.dead_letters(), system.dead_letters());
       let logic: Arc<dyn RoutingLogic> = match route {
         | Route::ScatteredMessage => Arc::new(ScatterGatherFirstCompletedRoutingLogic::new(NEVER)),
+        | Route::LogicBroadcast => Arc::new(BroadcastRoutingLogic::new()),
         | _ => Arc::new(Group { is_empty: route == Route::EmptyGroup }),
       };
       let router = Router::new(logic, routees.clone());
       catch_unwind(AssertUnwindSafe(|| match route {
         | Route::BroadcastMessage => router.route(Message::new(Broadcast::new(value)), sender, &dead_letters),
         | Route::SeveralRoutees => Routee::Several(routees).send(Message::new(value), sender),
+        | Route::SelectedRoutees => SelectedRoutee::Several(&routees).send(Message::new(value), sender),
         | _ => router.route(Message::new(value), sender, &dead_letters),
       }))
     },

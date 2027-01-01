@@ -20,7 +20,7 @@
 // log again, or the two would call each other without end.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-187, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400, actor/src/main/scala/org/apache/pekko/routing/Router.scala:76-139, actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-77, actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:58-61, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:487, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:656-679, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:708-714, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:740-777, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:833-839, actor/src/main/scala/org/apache/pekko/actor/ActorSelection.scala:208-271, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:93-102
+// impl: actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-187, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400, actor/src/main/scala/org/apache/pekko/routing/Router.scala:76-139, actor/src/main/scala/org/apache/pekko/routing/Broadcast.scala:37-39, actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-77, actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:58-61, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:487, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:656-679, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:708-714, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:740-777, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:833-839, actor/src/main/scala/org/apache/pekko/actor/ActorSelection.scala:208-271, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:93-102
 // spec: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:102-105, actor-tests/src/test/scala/org/apache/pekko/dispatch/DispatchFailureReportingSpec.scala:212-229
 // Differences: a value may panic as it is dropped, which the garbage collector never does.
 module unsubscribed_or_orphan_drop_rules {
@@ -29,8 +29,10 @@ module unsubscribed_or_orphan_drop_rules {
   // `PatternWithoutMatch` is a selection that goes on behind a pattern, `TempContainer` one of `/temp`
   // itself, and `UnansweredIdentify` one without an actor that is told an `Identify`. A router gives
   // `BroadcastMessage` and `RoutedMessage` to all of its routees, and asks all of them for
-  // `ScatteredMessage`. `EmptyGroup` is a group without routees. A broadcaster gives `GossipMessage` to
-  // its subscribers. The last two go without a router.
+  // `ScatteredMessage`. `LogicBroadcast` goes to the routees that the standard logic of a broadcast lends
+  // to the router, and the one that listens is not the last of them. `EmptyGroup` is a group without
+  // routees. A broadcaster gives `GossipMessage` to its subscribers. The last three go without a router:
+  // to several routees, to a selection that borrows them, and to none.
   type Route =
     | PublishedEvent
     | StreamBehindSystem
@@ -46,10 +48,12 @@ module unsubscribed_or_orphan_drop_rules {
     | UnansweredIdentify
     | BroadcastMessage
     | RoutedMessage
+    | LogicBroadcast
     | EmptyGroup
     | ScatteredMessage
     | GossipMessage
     | SeveralRoutees
+    | SelectedRoutees
     | NoRoutee
 
   // fraktor-added: what the listener does. The first three are about the value, and the last two about the
@@ -82,9 +86,11 @@ module unsubscribed_or_orphan_drop_rules {
       BusEvent,
       BroadcastMessage,
       RoutedMessage,
+      LogicBroadcast,
       ScatteredMessage,
       GossipMessage,
-      SeveralRoutees
+      SeveralRoutees,
+      SelectedRoutees
     ).contains(route)
 
   // fraktor-added: whether a running system is there to log the drop.
@@ -98,10 +104,12 @@ module unsubscribed_or_orphan_drop_rules {
       UnansweredIdentify,
       BroadcastMessage,
       RoutedMessage,
+      LogicBroadcast,
       EmptyGroup,
       ScatteredMessage,
       GossipMessage,
       SeveralRoutees,
+      SelectedRoutees,
       NoRoutee
     ).contains(route)
 
@@ -166,10 +174,12 @@ module unsubscribed_or_orphan_drop_boundary {
     UnansweredIdentify,
     BroadcastMessage,
     RoutedMessage,
+    LogicBroadcast,
     EmptyGroup,
     ScatteredMessage,
     GossipMessage,
     SeveralRoutees,
+    SelectedRoutees,
     NoRoutee
   )
 
@@ -351,6 +361,9 @@ module unsubscribed_or_orphan_drop_boundary {
   // fraktor-added: negative control, the drop on `RoutedMessage` is in the open (#3986).
   action mutantRoutedMessageEscapes: bool = escapeAt(RoutedMessage)
 
+  // fraktor-added: negative control, the drop on `LogicBroadcast` is in the open (#3986).
+  action mutantLogicBroadcastEscapes: bool = escapeAt(LogicBroadcast)
+
   // fraktor-added: negative control, the drop on `EmptyGroup` is in the open (#3986).
   action mutantEmptyGroupEscapes: bool = escapeAt(EmptyGroup)
 
@@ -362,6 +375,9 @@ module unsubscribed_or_orphan_drop_boundary {
 
   // fraktor-added: negative control, the drop on `SeveralRoutees` is in the open (#3986).
   action mutantSeveralRouteesEscapes: bool = escapeAt(SeveralRoutees)
+
+  // fraktor-added: negative control, the drop on `SelectedRoutees` is in the open (#3986).
+  action mutantSelectedRouteesEscapes: bool = escapeAt(SelectedRoutees)
 
   // fraktor-added: negative control, the drop on `NoRoutee` is in the open (#3986).
   action mutantNoRouteeEscapes: bool = escapeAt(NoRoutee)
@@ -463,6 +479,9 @@ module unsubscribed_or_orphan_drop_boundary {
   // fraktor-added: walks that may take `mutantRoutedMessageEscapes`.
   action mutantStepRoutedMessageEscapes: bool = any { prepareLoud(RoutedMessage), send, rest, mutantRoutedMessageEscapes }
 
+  // fraktor-added: walks that may take `mutantLogicBroadcastEscapes`.
+  action mutantStepLogicBroadcastEscapes: bool = any { prepareLoud(LogicBroadcast), send, rest, mutantLogicBroadcastEscapes }
+
   // fraktor-added: walks that may take `mutantEmptyGroupEscapes`.
   action mutantStepEmptyGroupEscapes: bool = any { prepareLoud(EmptyGroup), send, rest, mutantEmptyGroupEscapes }
 
@@ -474,6 +493,9 @@ module unsubscribed_or_orphan_drop_boundary {
 
   // fraktor-added: walks that may take `mutantSeveralRouteesEscapes`.
   action mutantStepSeveralRouteesEscapes: bool = any { prepareLoud(SeveralRoutees), send, rest, mutantSeveralRouteesEscapes }
+
+  // fraktor-added: walks that may take `mutantSelectedRouteesEscapes`.
+  action mutantStepSelectedRouteesEscapes: bool = any { prepareLoud(SelectedRoutees), send, rest, mutantSelectedRouteesEscapes }
 
   // fraktor-added: walks that may take `mutantNoRouteeEscapes`.
   action mutantStepNoRouteeEscapes: bool = any { prepareLoud(NoRoutee), send, rest, mutantNoRouteeEscapes }
@@ -592,6 +614,12 @@ module unsubscribed_or_orphan_drop_boundary {
     .then(send)
     .expect(state.raised == NoPanic and state.errors == 1 and state.dropped == 1 and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Broadcast.scala:37-39
+  run logicBroadcastFailsNobodyTest = init
+    .then(prepare({ route: LogicBroadcast, listener: Nobody, dropPanics: true }))
+    .then(send)
+    .expect(state.raised == NoPanic and state.errors == 1 and state.dropped == 1 and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Router.scala:98-99
   run emptyGroupFailsNobodyTest = init
     .then(prepare({ route: EmptyGroup, listener: Nobody, dropPanics: true }))
@@ -613,6 +641,12 @@ module unsubscribed_or_orphan_drop_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Router.scala:98-99
   run severalRouteesFailsNobodyTest = init
     .then(prepare({ route: SeveralRoutees, listener: Nobody, dropPanics: true }))
+    .then(send)
+    .expect(state.raised == NoPanic and state.errors == 1 and state.dropped == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Router.scala:98-99
+  run selectedRouteesFailsNobodyTest = init
+    .then(prepare({ route: SelectedRoutees, listener: Nobody, dropPanics: true }))
     .then(send)
     .expect(state.raised == NoPanic and state.errors == 1 and state.dropped == 1 and invariant)
 
@@ -739,6 +773,13 @@ module unsubscribed_or_orphan_drop_boundary {
     .expect(not(invariant))
 
   // fraktor-added: negative control breaks `dropPanicStaysInside` and `systemLogsOnce`.
+  run mutantLogicBroadcastEscapesTest = init
+    .then(prepare({ route: LogicBroadcast, listener: Nobody, dropPanics: true }))
+    .then(mutantLogicBroadcastEscapes)
+    .expect(not(dropPanicStaysInside(view(state))) and not(systemLogsOnce(view(state))))
+    .expect(not(invariant))
+
+  // fraktor-added: negative control breaks `dropPanicStaysInside` and `systemLogsOnce`.
   run mutantEmptyGroupEscapesTest = init
     .then(prepare({ route: EmptyGroup, listener: Nobody, dropPanics: true }))
     .then(mutantEmptyGroupEscapes)
@@ -763,6 +804,13 @@ module unsubscribed_or_orphan_drop_boundary {
   run mutantSeveralRouteesEscapesTest = init
     .then(prepare({ route: SeveralRoutees, listener: Nobody, dropPanics: true }))
     .then(mutantSeveralRouteesEscapes)
+    .expect(not(dropPanicStaysInside(view(state))) and not(systemLogsOnce(view(state))))
+    .expect(not(invariant))
+
+  // fraktor-added: negative control breaks `dropPanicStaysInside` and `systemLogsOnce`.
+  run mutantSelectedRouteesEscapesTest = init
+    .then(prepare({ route: SelectedRoutees, listener: Nobody, dropPanics: true }))
+    .then(mutantSelectedRouteesEscapes)
     .expect(not(dropPanicStaysInside(view(state))) and not(systemLogsOnce(view(state))))
     .expect(not(invariant))
 
