@@ -15,6 +15,9 @@
 //   handed over. The refusal goes to the caller of the breaker and nobody logs it. Without a caller the task of the
 //   reset timer fails with it, and the callback of a call reports it: to the executor of the breaker for a call without
 //   a timeout, and to `parasitic`, which has no log, for a call with one.
+// - `parasitic` runs a round without a delay and a listener of a circuit breaker on the thread that schedules or
+//   notifies. It keeps their failure from the caller, so the caller goes on: the scheduler books no further round, and
+//   the breaker hands over the next listener.
 //
 // The thread of a fork-join pool belongs to the JDK, so the model does not tell whether a new one comes.
 //
@@ -69,8 +72,12 @@ module system_log_filter_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:445-853
   type Notifier = ByFail | BySucceed | ByRefusedCall | ByResetTimer | ByUntimedCall | ByTimedCall
 
+  // Work that fails in `parasitic`, on the thread that hands it over.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:143-227
+  type InPlace = RoundInPlace | ListenerInPlace
+
   // fraktor-added: a ghost for the last action.
-  type Deed = Other | Fails(Work) | Refuses(Notifier)
+  type Deed = Other | Fails(Work) | FailsInPlace(InPlace) | Refuses(Notifier)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1573-1578
   type Level = ErrorLevel | WarningLevel | InfoLevel
@@ -87,7 +94,7 @@ module system_log_filter_contract {
   // Each field but the first two is about the last action. `asked` and `lines` are what it asked the filter and
   // published, both from `sources`. `isReplaced` says that a thread of `ENDS_ITS_THREAD` has a successor. `rounds` counts the rounds that its
   // repeating task has run. `offered` counts the listeners that the executor was asked to take. `isTold` says that the
-  // caller of the breaker got the refusal. `did` is a ghost.
+  // caller of the breaker or of the scheduler got a failure. `did` is a ghost.
   // fraktor-added: one record for what a user can see.
   type State = {
     phase: Phase, allowed: Allowed, asked: List[Level], lines: List[Line], sources: Set[Source],
@@ -167,6 +174,15 @@ module system_log_filter_contract {
     did: Fails(work),
   }
 
+  // The state after `work` failed in `parasitic`. The breaker has two listeners, and the first one fails.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:786-795
+  pure def workFailedInPlace(s: State, work: InPlace): State = {
+    ...after(s, s.phase, [], PUBLISHED_DIRECTLY),
+    rounds: if (work == RoundInPlace) 1 else 0,
+    offered: if (work == ListenerInPlace) 2 else 0,
+    did: FailsInPlace(work),
+  }
+
   // What is written when the executor does not take a listener.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:445-853
   pure def refusalWritten(by: Notifier): List[Line] =
@@ -239,6 +255,12 @@ module system_log_filter_contract {
     state' = workFailed(state, work, isHandlerBroken),
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:143-227
+  action failInPlace(inPlace: InPlace): bool = all {
+    state.phase == Open,
+    state' = workFailedInPlace(state, inPlace),
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:651-795
   action refuseListener(by: Notifier): bool = all {
     state.phase == Open,
@@ -260,6 +282,7 @@ module system_log_filter_contract {
     nondet work =
       Set(ThreadPoolTask, ForkJoinTask, PinnedTask, AffinityTask, RepeatingRound, BreakerListener).oneOf()
     nondet isHandlerBroken = Bool.oneOf()
+    nondet inPlace = Set(RoundInPlace, ListenerInPlace).oneOf()
     nondet by = Set(ByFail, BySucceed, ByRefusedCall, ByResetTimer, ByUntimedCall, ByTimedCall).oneOf()
     any {
       start(errors, warnings, infos, isTickRaised),
@@ -270,6 +293,7 @@ module system_log_filter_contract {
       endWithAFailingTask,
       endWithATaskThatRunsOn,
       failWork(work, isHandlerBroken),
+      failInPlace(inPlace),
       refuseListener(by),
       release,
     }
@@ -281,10 +305,12 @@ module system_log_filter_contract {
     nondet work =
       Set(ThreadPoolTask, ForkJoinTask, PinnedTask, AffinityTask, RepeatingRound, BreakerListener).oneOf()
     nondet isHandlerBroken = Bool.oneOf()
+    nondet inPlace = Set(RoundInPlace, ListenerInPlace).oneOf()
     nondet by = Set(ByFail, BySucceed, ByRefusedCall, ByResetTimer, ByUntimedCall, ByTimedCall).oneOf()
     any {
       start(errors, false, false, false),
       failWork(work, isHandlerBroken),
+      failInPlace(inPlace),
       refuseListener(by),
     }
   }
@@ -403,6 +429,18 @@ module system_log_filter_contract {
     state' = { ...after(state, Open, [FailureReported], PUBLISHED_DIRECTLY), offered: 1, did: Fails(BreakerListener) },
   }
 
+  // fraktor-added: negative control, the failure of a listener in `parasitic` ends the notification and goes to the caller.
+  action mutantListenerFailsItsCaller: bool = all {
+    state.phase == Open,
+    state' = { ...workFailedInPlace(state, ListenerInPlace), offered: 1, isTold: true },
+  }
+
+  // fraktor-added: negative control, the failure of a round in `parasitic` goes to the caller of the scheduler.
+  action mutantRoundFailsItsCaller: bool = all {
+    state.phase == Open,
+    state' = { ...workFailedInPlace(state, RoundInPlace), isTold: true },
+  }
+
   // fraktor-added: negative control, the listener behind the refused one is handed over.
   action mutantLaterListenersRun: bool = all {
     state.phase == Open,
@@ -461,6 +499,12 @@ module system_log_filter_contract {
   // fraktor-added: the walks of `mutantListenerIsReported`.
   action mutantStepListenerIsReported: bool = any { mutantStartRefusing, mutantListenerIsReported }
 
+  // fraktor-added: the walks of `mutantListenerFailsItsCaller`.
+  action mutantStepListenerFailsItsCaller: bool = any { mutantStartRefusing, mutantListenerFailsItsCaller }
+
+  // fraktor-added: the walks of `mutantRoundFailsItsCaller`.
+  action mutantStepRoundFailsItsCaller: bool = any { mutantStartRefusing, mutantRoundFailsItsCaller }
+
   // fraktor-added: the walks of `mutantLaterListenersRun`.
   action mutantStepLaterListenersRun: bool = any { mutantStartRefusing, mutantLaterListenersRun }
 
@@ -492,7 +536,19 @@ module system_log_filter_contract {
   val aFailedRoundIsTheLast: bool = state.rounds <= 1
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:786-795
-  val aRefusalEndsTheNotification: bool = state.offered <= 1
+  val aRefusalEndsTheNotification: bool = state.did != FailsInPlace(ListenerInPlace) implies state.offered <= 1
+
+  // Nobody but `parasitic` hears of a failure there.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:786-795
+  val aFailureInPlaceStaysThere: bool = match state.did {
+    | FailsInPlace(work) => and {
+        not(state.isTold),
+        state.lines == [],
+        state.asked == [],
+        work == ListenerInPlace implies state.offered == 2,
+      }
+    | _ => true
+  }
 
   // The dispatcher reports for the callback of a call only, and nobody logs what a caller has been told.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:445-853
@@ -523,6 +579,7 @@ module system_log_filter_contract {
     noThreadEndsInSilence,
     aFailedRoundIsTheLast,
     aRefusalEndsTheNotification,
+    aFailureInPlaceStaysThere,
     theCallerIsToldAlone,
   }
 
@@ -584,6 +641,14 @@ module system_log_filter_contract {
     .then(failWork(AffinityTask, true))
     .expect(state.lines == [InvocationFailed] and state.asked == [ErrorLevel] and state.isReplaced and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:143-227
+  run failingInPlaceTest = init
+    .then(start(true, true, true, false))
+    .then(failInPlace(RoundInPlace))
+    .expect(not(state.isTold) and state.rounds == 1 and state.lines == [] and invariant)
+    .then(failInPlace(ListenerInPlace))
+    .expect(not(state.isTold) and state.offered == 2 and state.lines == [] and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:445-853
   run refusedListenerTest = init
     .then(start(true, true, true, false))
@@ -643,6 +708,13 @@ module system_log_filter_contract {
 
   // fraktor-added: the negative control breaks the invariant.
   run mutantListenerIsReportedTest = init.then(mutantStartRefusing).then(mutantListenerIsReported).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantListenerFailsItsCallerTest =
+    init.then(mutantStartRefusing).then(mutantListenerFailsItsCaller).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantRoundFailsItsCallerTest = init.then(mutantStartRefusing).then(mutantRoundFailsItsCaller).expect(not(invariant))
 
   // fraktor-added: the negative control breaks the invariant.
   run mutantLaterListenersRunTest = init.then(mutantStartRefusing).then(mutantLaterListenersRun).expect(not(invariant))
