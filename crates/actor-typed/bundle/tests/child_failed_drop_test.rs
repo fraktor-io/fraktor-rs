@@ -26,7 +26,6 @@ use std::fmt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::Command;
 use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
@@ -140,13 +139,12 @@ fn a_signal_that_outlives_its_delivery() {
       keep.send(failed.clone()).expect("the test listens");
     });
     let failed = kept.recv_timeout(dilated(Duration::from_secs(10))).expect("the parent gets its signal");
-    // The kernel and the logger let go of the error meanwhile, which nobody can observe.
-    thread::sleep(dilated(Duration::from_millis(300)));
+    // Shut down the runtime first so the kernel and logger release every reference before `failed` drops.
+    system.close().expect("the system ends within its limit");
     assert_eq!(dropped.try_recv().ok(), None, "the copy keeps both errors");
     // One panic may come out. A second one would have ended the process.
     drop(catch_unwind(AssertUnwindSafe(|| drop(failed))));
     assert_eq!(two_drops(&dropped), ["outer", "inner"]);
-    system.close().expect("the system ends within its limit");
   });
 }
 
