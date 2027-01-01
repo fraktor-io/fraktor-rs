@@ -22,6 +22,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::ptr::{null, null_mut};
 use std::time::Duration;
 
+use fraktor_actor_domain::io::host::{HostAnswer, HostWaits, WaitChange, WaitSide};
 use fraktor_actor_domain::io::Readiness;
 use fraktor_actor_port::io::ids::ChannelKey;
 use libc::{
@@ -38,30 +39,27 @@ mod tests;
 /// How many events one call returns. A wait calls again until none is left.
 const BATCH: usize = 256;
 
-/// The longest wait while the kernel has no memory for a socket that it was asked to wait for.
-const RETRY: Duration = Duration::from_millis(10);
-
 /// The longest wait that is asked for, because the kernel refuses a much longer one. `poll` takes no more either.
 const LONGEST: Duration = Duration::from_millis(i32::MAX as u64);
 
 /// What a socket is waited for.
 struct Asked {
   key: ChannelKey,
-  waits: Readiness,
-  /// What the kernel waits for at the moment.
-  held: Readiness,
+  waits: HostWaits,
 }
 
 impl Asked {
   /// What the kernel has to be told, so that it waits for what was asked for.
   fn changes(&self, descriptor: RawFd) -> impl Iterator<Item = Event> {
-    let Self { waits, held, .. } = *self;
-    [(EVFILT_READ, waits.read, held.read), (EVFILT_WRITE, waits.write, held.write)]
-      .into_iter()
-      .filter(|(_, is_asked, is_held)| is_asked != is_held)
-      .map(move |(filter, is_asked, _)| {
-        change(descriptor, filter, if is_asked { EV_ADD | EV_ONESHOT } else { EV_DELETE })
-      })
+    let waits = self.waits;
+    [(EVFILT_READ, WaitSide::Read), (EVFILT_WRITE, WaitSide::Write)].into_iter().filter_map(move |(filter, side)| {
+      let flags = match waits.change(side) {
+        | WaitChange::Keep => return None,
+        | WaitChange::Add => EV_ADD | EV_ONESHOT,
+        | WaitChange::Remove => EV_DELETE,
+      };
+      Some(change(descriptor, filter, flags))
+    })
   }
 }
 
@@ -102,10 +100,8 @@ impl SocketSet {
   /// The socket has to be forgotten before it closes.
   pub fn ask(&mut self, key: ChannelKey, socket: &Socket, waits: Readiness) {
     let descriptor = socket.as_raw_fd();
-    let nothing = Readiness::default();
-    let asked = self.asked.entry(descriptor).or_insert(Asked { key, waits: nothing, held: nothing });
-    if asked.waits != waits {
-      asked.waits = waits;
+    let asked = self.asked.entry(descriptor).or_insert(Asked { key, waits: HostWaits::default() });
+    if asked.waits.ask(waits) {
       self.changed.insert(descriptor);
     }
   }
@@ -122,7 +118,11 @@ impl SocketSet {
   /// Returns the sockets that are ready, each with everything it is ready for.
   pub fn wait(&mut self, limit: Duration) -> Result<BTreeMap<ChannelKey, Readiness>> {
     self.hand_over()?;
-    let mut limit = if self.changed.is_empty() { limit } else { limit.min(RETRY) };
+    self.collect(HostWaits::longest(limit, !self.changed.is_empty()))
+  }
+
+  /// Blocks as `wait` does, for what the kernel has been told of.
+  fn collect(&mut self, mut limit: Duration) -> Result<BTreeMap<ChannelKey, Readiness>> {
     let (mut found, mut events) = (BTreeMap::new(), Vec::with_capacity(BATCH));
     loop {
       match next_events(&self.queue, limit, &mut events) {
@@ -143,16 +143,24 @@ impl SocketSet {
     if descriptor == self.wakes.as_raw_fd() {
       take_wakes(&self.wakes);
     } else if let Some(asked) = self.asked.get_mut(&descriptor) {
-      *part(&mut asked.waits, event.filter) = false;
-      *part(&mut asked.held, event.filter) = false;
-      *part(found.entry(asked.key).or_default(), event.filter) = true;
+      let (side, ready) = (side(event.filter), found.entry(asked.key).or_default());
+      asked.waits.ready(side);
+      match side {
+        | WaitSide::Read => ready.read = true,
+        | WaitSide::Write => ready.write = true,
+      }
     }
+  }
+
+  /// What the kernel has to be told of every socket.
+  fn changes(&self) -> Vec<Event> {
+    let changed = self.changed.iter().filter_map(|changed| self.asked.get_key_value(changed));
+    changed.flat_map(|(descriptor, asked)| asked.changes(*descriptor)).collect()
   }
 
   /// Tells the kernel what has changed. What it refuses for lack of memory is left for the next wait.
   fn hand_over(&mut self) -> Result<()> {
-    let changed = self.changed.iter().filter_map(|changed| self.asked.get_key_value(changed));
-    let changes: Vec<_> = changed.flat_map(|(descriptor, asked)| asked.changes(*descriptor)).collect();
+    let changes = self.changes();
     let receipts = if changes.is_empty() { Vec::new() } else { apply(&self.queue, &changes)? };
     self.note(&changes, &receipts);
     Ok(())
@@ -164,21 +172,26 @@ impl SocketSet {
   fn note(&mut self, changes: &[Event], receipts: &[Event]) {
     self.changed.clear();
     for (place, change) in changes.iter().enumerate() {
-      let (descriptor, is_added) = (change.ident as RawFd, change.flags & EV_ADD != 0);
-      if receipts.get(place).is_none_or(|receipt| is_added && receipt.data != 0) {
+      let descriptor = change.ident as RawFd;
+      let wanted = if change.flags & EV_ADD != 0 { WaitChange::Add } else { WaitChange::Remove };
+      let answer = match receipts.get(place) {
+        | None => HostAnswer::Missing,
+        | Some(receipt) if receipt.data != 0 => HostAnswer::Refused,
+        | Some(_) => HostAnswer::Accepted,
+      };
+      let asked = self.asked.get_mut(&descriptor);
+      if asked.is_some_and(|asked| asked.waits.answered(side(change.filter), wanted, answer)) {
         self.changed.insert(descriptor);
-      } else if let Some(asked) = self.asked.get_mut(&descriptor) {
-        *part(&mut asked.held, change.filter) = is_added;
       }
     }
   }
 }
 
-fn part(readiness: &mut Readiness, filter: i16) -> &mut bool {
+const fn side(filter: i16) -> WaitSide {
   if filter == EVFILT_READ {
-    &mut readiness.read
+    WaitSide::Read
   } else {
-    &mut readiness.write
+    WaitSide::Write
   }
 }
 

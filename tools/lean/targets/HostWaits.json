@@ -1,0 +1,18 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/actor/domain/src/io/host/host_answer.rs",
+    "crates/actor/domain/src/io/host/host_waits.rs",
+    "crates/actor/domain/src/io/host/wait_change.rs",
+    "crates/actor/domain/src/io/host/wait_side.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/HostWaits.lean",
+    "tools/lean/product/HostWaits/*"
+  ],
+  "axioms_file": "product/HostWaits/Axioms.lean",
+  "extract": null
+}

@@ -11027,6 +11027,28 @@
     "exclude": "pure-dto-accessor",
     "reason": "IoExtension::manager_ref returns the stored reference, and io::manager_ref is the lookup of the extension followed by it. The lookup has its own rows (ExtensionId::get)."
   },
+  "io-host-waits": {
+    "lean": [
+      "tools/lean/product/HostWaits/Proofs.lean#change_refines",
+      "tools/lean/product/HostWaits/Proofs.lean#ask_refines",
+      "tools/lean/product/HostWaits/Proofs.lean#answered_refines",
+      "tools/lean/product/HostWaits/Proofs.lean#ready_refines",
+      "tools/lean/product/HostWaits/Proofs.lean#longest_refines",
+      "tools/lean/product/HostWaits/Proofs.lean#hand_over_refines",
+      "tools/lean/product/HostWaits/Proofs.lean#left_exactly_when_behind",
+      "tools/lean/product/HostWaits/Proofs.lean#accepted_changes_settle"
+    ],
+    "mbt": [
+      "std-io-kernel-queue"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/boundary/std_io_kernel_queue_boundary.qnt#contractKept",
+      "crates/actor/adaptor-std/specs/boundary/std_io_kernel_queue_boundary.qnt#theGroupKnowsTheKernel",
+      "crates/actor/adaptor-std/specs/boundary/std_io_kernel_queue_boundary.qnt#aRefusalIsTriedAgainSoon",
+      "crates/actor/adaptor-std/specs/boundary/std_io_kernel_queue_boundary.qnt#whatIsToldEnds"
+    ],
+    "scope": "HostWaits for every state, request, change, answer and limit: the host is told exactly of the sides that it does not wait for as asked, a change that it refuses for lack of memory or does not answer is left for the next wait, which comes within 10 ms, and a readiness ends its request. The std-io-kernel-queue MBT runs these decisions on every host, and in the real queue of the kernel on an Apple host."
+  },
   "io-interest-wait": {
     "lean": [
       "tools/lean/product/IoSelection/Proofs.lean#wait_ready_refines",

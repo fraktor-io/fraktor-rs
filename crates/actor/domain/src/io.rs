@@ -24,6 +24,7 @@ mod channel_interest;
 mod channel_phase;
 mod channel_slot;
 mod connect_wait;
+pub mod host;
 mod inet_option_kind;
 mod interest_wait;
 mod readiness;

@@ -19,6 +19,8 @@
 mod addresses;
 mod connecting;
 mod errors;
+#[cfg(test)]
+mod host_waits_mbt_test;
 #[cfg(target_vendor = "apple")]
 mod kernel_queue;
 mod options;

@@ -28,6 +28,15 @@ def core.time.Duration.MAX : Result core.time.Duration :=
 def core.time.Duration.from_secs (secs : Std.U64) : Result core.time.Duration :=
   ok ⟨secs, 0#u32, by simp⟩
 
+/-- Split a millisecond count into whole seconds and the nanoseconds of the remainder. -/
+def core.time.Duration.from_millis (millis : Std.U64) : Result core.time.Duration :=
+  have remainder_lt : millis.val % 1000 * 1000000 < 1000000000 :=
+    Nat.mul_lt_mul_of_pos_right (Nat.mod_lt millis.val (by decide : 0 < 1000)) (by decide)
+  ok ⟨UScalar.ofNatCore (millis.val / 1000)
+        (lt_of_le_of_lt (Nat.div_le_self _ _) millis.hBounds),
+      UScalar.ofNatCore (millis.val % 1000 * 1000000) (lt_trans remainder_lt (by decide)),
+      by simpa using remainder_lt⟩
+
 /-- Split a nanosecond count into whole seconds and the subsecond remainder. -/
 def core.time.Duration.from_nanos (nanos : Std.U64) : Result core.time.Duration :=
   have remainder_lt := Nat.mod_lt nanos.val (by decide : 0 < 1000000000)

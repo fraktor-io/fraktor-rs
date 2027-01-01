@@ -1368,6 +1368,46 @@ inductive io.connect_wait.ConnectWait where
 | Unasked : io.connect_wait.ConnectWait
 | Asked : io.connect_wait.ConnectWait
 
+/-- [fraktor_actor_domain::io::host::host_answer::HostAnswer]
+    Source: 'crates/actor/domain/src/io/host/host_answer.rs', lines 13:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.host.host_answer.HostAnswer where
+| Accepted : io.host.host_answer.HostAnswer
+| Refused : io.host.host_answer.HostAnswer
+| Missing : io.host.host_answer.HostAnswer
+
+/-- [fraktor_actor_domain::io::readiness::Readiness]
+    Source: 'crates/actor/domain/src/io/readiness.rs', lines 21:0-26:1
+    Visibility: public -/
+structure io.readiness.Readiness where
+  read : Bool
+  write : Bool
+
+/-- [fraktor_actor_domain::io::host::host_waits::HostWaits]
+    Source: 'crates/actor/domain/src/io/host/host_waits.rs', lines 25:0-30:1
+    Visibility: public -/
+structure io.host.host_waits.HostWaits where
+  waits : io.readiness.Readiness
+  held : io.readiness.Readiness
+
+/-- [fraktor_actor_domain::io::host::wait_side::WaitSide]
+    Source: 'crates/actor/domain/src/io/host/wait_side.rs', lines 13:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.host.wait_side.WaitSide where
+| Read : io.host.wait_side.WaitSide
+| Write : io.host.wait_side.WaitSide
+
+/-- [fraktor_actor_domain::io::host::wait_change::WaitChange]
+    Source: 'crates/actor/domain/src/io/host/wait_change.rs', lines 13:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive io.host.wait_change.WaitChange where
+| Keep : io.host.wait_change.WaitChange
+| Add : io.host.wait_change.WaitChange
+| Remove : io.host.wait_change.WaitChange
+
 /-- [fraktor_actor_domain::io::inet_option_kind::InetOptionKind]
     Source: 'crates/actor/domain/src/io/inet_option_kind.rs', lines 23:0-34:1
     Visibility: public -/
@@ -1386,13 +1426,6 @@ inductive io.inet_option_kind.InetOptionKind where
 inductive io.socket_option_phase.SocketOptionPhase where
 | BeforeBind : io.socket_option_phase.SocketOptionPhase
 | AfterConnect : io.socket_option_phase.SocketOptionPhase
-
-/-- [fraktor_actor_domain::io::readiness::Readiness]
-    Source: 'crates/actor/domain/src/io/readiness.rs', lines 21:0-26:1
-    Visibility: public -/
-structure io.readiness.Readiness where
-  read : Bool
-  write : Bool
 
 /-- [fraktor_actor_domain::io::ready_answer::ReadyAnswer]
     Source: 'crates/actor/domain/src/io/ready_answer.rs', lines 23:0-30:1

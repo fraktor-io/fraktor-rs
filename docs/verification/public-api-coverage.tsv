@@ -342,6 +342,10 @@ pub const fn fraktor_actor_domain::io::SelectorCapacity::taken(&self) -> u32	io-
 pub const fn fraktor_actor_domain::io::SelectorRequests::answered(self, ready: Readiness) -> ReadyAnswer	io-selector-requests
 pub const fn fraktor_actor_domain::io::SelectorRequests::waits(self) -> Readiness	io-selector-requests
 pub const fn fraktor_actor_domain::io::SocketOptionKind::phase(self) -> SocketOptionPhase	io-socket-option
+pub const fn fraktor_actor_domain::io::host::HostWaits::answered(&mut self, side: WaitSide, change: WaitChange, answer: HostAnswer) -> bool	io-host-waits
+pub const fn fraktor_actor_domain::io::host::HostWaits::ask(&mut self, waits: Readiness) -> bool	io-host-waits
+pub const fn fraktor_actor_domain::io::host::HostWaits::change(self, side: WaitSide) -> WaitChange	io-host-waits
+pub const fn fraktor_actor_domain::io::host::HostWaits::ready(&mut self, side: WaitSide)	io-host-waits
 pub const fn fraktor_actor_domain::io::socket_buffer_size(bytes: i32) -> Option<i32>	io-socket-buffer-size
 pub const fn fraktor_actor_domain::io::tcp::AcceptCredit::advance(&mut self) -> Option<AcceptStep>	io-tcp-decision
 pub const fn fraktor_actor_domain::io::tcp::AcceptCredit::arrived(&mut self)	io-tcp-decision
@@ -2808,6 +2812,7 @@ pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::NONE: Self	c
 pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::SWEEP_FROM: usize	calling-thread-queue-visits
 pub const fraktor_actor_domain::io::ChannelSlot::NEW: Self	io-channel-slot
 pub const fraktor_actor_domain::io::InterestWait::IDLE: Self	io-interest-wait
+pub const fraktor_actor_domain::io::host::HostWaits::RETRY: Duration	io-host-waits
 pub const fraktor_actor_domain::io::tcp::WriteState::NEW: Self	io-tcp-decision
 pub const fraktor_actor_domain::routing::ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR: u32	gap-actor-domain
 pub const fraktor_actor_domain::serialization::decompression::Crc32::EMPTY: Self	serialization-gzip-framing
@@ -3177,6 +3182,9 @@ pub enum fraktor_actor_domain::io::InetOptionKind	io-socket-option
 pub enum fraktor_actor_domain::io::ReadyAnswer	io-selector-requests
 pub enum fraktor_actor_domain::io::SocketOptionKind	io-socket-option
 pub enum fraktor_actor_domain::io::SocketOptionPhase	io-socket-option
+pub enum fraktor_actor_domain::io::host::HostAnswer	io-host-waits
+pub enum fraktor_actor_domain::io::host::WaitChange	io-host-waits
+pub enum fraktor_actor_domain::io::host::WaitSide	io-host-waits
 pub enum fraktor_actor_domain::io::tcp::AcceptStep	io-tcp-decision
 pub enum fraktor_actor_domain::io::tcp::ConnectionEnd	io-tcp-decision
 pub enum fraktor_actor_domain::io::tcp::ConnectionPhase	io-tcp-decision
@@ -3952,6 +3960,7 @@ pub fn fraktor_actor_domain::fsm::FsmMachineState::terminate(&mut self, reason: 
 pub fn fraktor_actor_domain::fsm::FsmTerminationDecision::decide(stop_reason_recorded: bool, has_current: bool, has_target: bool, has_data: bool) -> Self	fsm-transition
 pub fn fraktor_actor_domain::fsm::FsmTransitionDecision::decide(has_current: bool, is_goto: bool, target_exists: bool, state_changed: bool) -> Self	fsm-transition
 pub fn fraktor_actor_domain::io::SocketOptionKind::applies_in(self, phase: SocketOptionPhase) -> bool	io-socket-option
+pub fn fraktor_actor_domain::io::host::HostWaits::longest(limit: Duration, is_left: bool) -> Duration	io-host-waits
 pub fn fraktor_actor_domain::pattern::AskAwaiter::poll(self, waker: W) -> (Self, AwaiterPoll<W>)	ask-awaiter
 pub fn fraktor_actor_domain::pattern::AskAwaiter::release(self) -> (Self, Option<W>)	ask-awaiter
 pub fn fraktor_actor_domain::pattern::AskAwaiter::settle(self) -> (Self, Option<W>)	ask-awaiter
@@ -10350,6 +10359,16 @@ pub fraktor_actor_domain::io::SocketOptionKind::OobInline	io-socket-option
 pub fraktor_actor_domain::io::SocketOptionKind::TcpNoDelay	io-socket-option
 pub fraktor_actor_domain::io::SocketOptionPhase::AfterConnect	io-socket-option
 pub fraktor_actor_domain::io::SocketOptionPhase::BeforeBind	io-socket-option
+pub fraktor_actor_domain::io::host::HostAnswer::Accepted	io-host-waits
+pub fraktor_actor_domain::io::host::HostAnswer::Missing	io-host-waits
+pub fraktor_actor_domain::io::host::HostAnswer::Refused	io-host-waits
+pub fraktor_actor_domain::io::host::HostWaits::held: Readiness	io-host-waits
+pub fraktor_actor_domain::io::host::HostWaits::waits: Readiness	io-host-waits
+pub fraktor_actor_domain::io::host::WaitChange::Add	io-host-waits
+pub fraktor_actor_domain::io::host::WaitChange::Keep	io-host-waits
+pub fraktor_actor_domain::io::host::WaitChange::Remove	io-host-waits
+pub fraktor_actor_domain::io::host::WaitSide::Read	io-host-waits
+pub fraktor_actor_domain::io::host::WaitSide::Write	io-host-waits
 pub fraktor_actor_domain::io::tcp::AcceptStep::Cancel	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::AcceptStep::Take	io-tcp-decision
 pub fraktor_actor_domain::io::tcp::AcceptStep::Try	io-tcp-decision
@@ -13485,6 +13504,7 @@ pub mod fraktor_actor_domain::executor	namespace
 pub mod fraktor_actor_domain::extension	extension-reentry
 pub mod fraktor_actor_domain::fsm	namespace
 pub mod fraktor_actor_domain::io	namespace
+pub mod fraktor_actor_domain::io::host	namespace
 pub mod fraktor_actor_domain::io::tcp	namespace
 pub mod fraktor_actor_domain::io::udp	namespace
 pub mod fraktor_actor_domain::pattern	namespace
@@ -14048,6 +14068,7 @@ pub struct fraktor_actor_domain::io::InterestWait	io-interest-wait
 pub struct fraktor_actor_domain::io::Readiness	io-selector-requests
 pub struct fraktor_actor_domain::io::SelectorCapacity	io-selector-capacity
 pub struct fraktor_actor_domain::io::SelectorRequests	io-selector-requests
+pub struct fraktor_actor_domain::io::host::HostWaits	io-host-waits
 pub struct fraktor_actor_domain::io::tcp::AcceptCredit	io-tcp-decision
 pub struct fraktor_actor_domain::io::tcp::ConnectRetries	io-tcp-decision
 pub struct fraktor_actor_domain::io::tcp::ReadBudget	io-tcp-decision
