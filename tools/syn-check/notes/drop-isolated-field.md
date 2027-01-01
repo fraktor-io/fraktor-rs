@@ -49,7 +49,7 @@ A new field therefore fails until somebody decides. A guarded file or type that 
 
 ## The ratchet: `drop-isolation.lock`
 
-`tools/syn-check/drop-isolation.lock` lists what `main` already had. A row is `<rule> <path> <count> #<issue>`, and the count is exact. `cohesion_domain::judge` gives the verdict with a limit of 0. Its theorems in `tools/lean/tooling/Cohesion.lean` hold for every limit.
+`tools/syn-check/drop-isolation.lock` lists what `main` already had. It also has the rows of [`testkit-assertion-drop`](testkit-assertion-drop.md), which follow the same rules. A row is `<rule> <path> <count> #<issue>`, and the count is exact. `cohesion_domain::judge` gives the verdict with a limit of 0. Its theorems in `tools/lean/tooling/Cohesion.lean` hold for every limit.
 
 | Situation | Verdict | Result |
 |---|---|---|
@@ -65,8 +65,8 @@ A new field therefore fails until somebody decides. A guarded file or type that 
 - A file that moves loses its row, because its new path would be a new row. Convert it in the same change.
 - A missing lock has no rows. That lets the change that deletes the file pass the checker of its base.
 - The checker of the base skips rows of a rule it does not know, so a later rule can land together with its rows. The binary's own lock and `syn-check lock-issues` reject such a row.
-- In GitHub Actions the run also prints one `::warning::` annotation with the number of findings that are left.
-- Without any row, each run prints `warning[empty-drop-isolation-lock]` until somebody deletes the file and `src/drop_isolation.rs`. The rule then stays as a plain error.
+- In GitHub Actions the run also prints one `::warning::` annotation for each rule with the number of findings that are left.
+- Without any row, each run prints `warning[empty-drop-isolation-lock]` until somebody deletes the file and `src/drop_isolation.rs`. Both rules then stay as plain errors.
 - Each row names the open issue that removes it: #4089 for the actor and coordination crates, #4090 for remote, cluster, discovery and edge, #4091 for stream, and #4092 for persistence. `syn-check lock-issues` rejects a row whose issue is closed.
 
 ## What it does not see
