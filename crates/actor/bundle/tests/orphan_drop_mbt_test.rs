@@ -242,6 +242,22 @@ fn a_routed_message_to_a_routee() {
 }
 
 #[test]
+fn a_broadcast_logic_whose_routees_do_not_keep_the_message() {
+  assert_shows("a_broadcast_logic_whose_routees_do_not_keep_the_message", Route::LogicBroadcast, &LOGGED_ONCE);
+}
+
+#[test]
+fn a_broadcast_logic_with_a_routee_that_hears() {
+  assert_shows("a_broadcast_logic_with_a_routee_that_hears", Route::LogicBroadcast, &HEARD[..1]);
+}
+
+/// The router still holds the message for the last routee when one before it panics.
+#[test]
+fn a_broadcast_logic_with_a_routee_that_panics_before_the_last() {
+  assert_shows("a_broadcast_logic_with_a_routee_that_panics_before_the_last", Route::LogicBroadcast, &HEARD[1..]);
+}
+
+#[test]
 fn a_routed_message_to_an_empty_group() {
   assert_shows("a_routed_message_to_an_empty_group", Route::EmptyGroup, &LOGGED_ONCE);
 }
@@ -274,6 +290,16 @@ fn a_message_that_several_routees_do_not_keep() {
 #[test]
 fn a_message_to_several_routees() {
   assert_shows("a_message_to_several_routees", Route::SeveralRoutees, &HEARD);
+}
+
+#[test]
+fn a_message_that_selected_routees_do_not_keep() {
+  assert_shows("a_message_that_selected_routees_do_not_keep", Route::SelectedRoutees, &LOGGED_ONCE);
+}
+
+#[test]
+fn a_message_to_selected_routees_whose_last_one_listens() {
+  assert_shows("a_message_to_selected_routees_whose_last_one_listens", Route::SelectedRoutees, &HEARD);
 }
 
 #[test]
@@ -319,7 +345,7 @@ impl Case {
   fn all() -> Vec<Self> {
     let heard = [Listener::Nobody, Listener::Hears, Listener::Panics, Listener::LogPanics, Listener::LogPublishes];
     let logged = [Listener::Nobody, Listener::LogPanics, Listener::LogPublishes];
-    let listeners: [(Route, &[Listener]); 19] = [
+    let listeners: [(Route, &[Listener]); 21] = [
       (Route::PublishedEvent, &heard),
       (Route::StreamBehindSystem, &[Listener::Nobody]),
       (Route::BusEvent, &heard),
@@ -334,10 +360,12 @@ impl Case {
       (Route::UnansweredIdentify, &logged),
       (Route::BroadcastMessage, &heard),
       (Route::RoutedMessage, &heard),
+      (Route::LogicBroadcast, &heard),
       (Route::EmptyGroup, &logged),
       (Route::ScatteredMessage, &heard),
       (Route::GossipMessage, &heard),
       (Route::SeveralRoutees, &heard),
+      (Route::SelectedRoutees, &heard),
       (Route::NoRoutee, &logged),
     ];
     let pairs = listeners.into_iter().flat_map(|(route, listeners)| listeners.iter().map(move |on| (route, *on)));
@@ -493,7 +521,7 @@ const ESCAPES: &[ExpectedDiff] = &[("raised", "ByDrop", "NoPanic")];
 const ESCAPES_UNLOGGED: &[ExpectedDiff] = &[("raised", "ByDrop", "NoPanic"), ("errors", "0", "1")];
 
 /// Each broken step of the model, with the fields in which the kernel differs from it.
-const MUTANTS: [(&str, &[ExpectedDiff]); 26] = [
+const MUTANTS: [(&str, &[ExpectedDiff]); 28] = [
   ("PublishedEventEscapes", ESCAPES_UNLOGGED),
   ("StreamBehindSystemEscapes", ESCAPES),
   ("BusEventEscapes", ESCAPES_UNLOGGED),
@@ -508,10 +536,12 @@ const MUTANTS: [(&str, &[ExpectedDiff]); 26] = [
   ("UnansweredIdentifyEscapes", ESCAPES_UNLOGGED),
   ("BroadcastMessageEscapes", ESCAPES_UNLOGGED),
   ("RoutedMessageEscapes", ESCAPES_UNLOGGED),
+  ("LogicBroadcastEscapes", ESCAPES_UNLOGGED),
   ("EmptyGroupEscapes", ESCAPES_UNLOGGED),
   ("ScatteredMessageEscapes", ESCAPES_UNLOGGED),
   ("GossipMessageEscapes", ESCAPES_UNLOGGED),
   ("SeveralRouteesEscapes", ESCAPES_UNLOGGED),
+  ("SelectedRouteesEscapes", ESCAPES_UNLOGGED),
   ("NoRouteeEscapes", ESCAPES_UNLOGGED),
   ("DropIsSilent", &[("errors", "0", "1")]),
   ("DropIsLoggedTwice", &[("errors", "2", "1")]),
