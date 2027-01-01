@@ -36,9 +36,10 @@ pub trait ThreadNumbers: Send + Sync {
   /// as the uncaught exception handler of the system does
   /// (`ActorSystem.scala:875-880`). A panic of a log handler ends here.
   ///
-  /// Returns what is left of `payload`, if anything. Its drop may panic, or wait
-  /// for a task that only this thread can run, so the thread drops it when it has
-  /// no more tasks. The default logs nothing, for threads that belong to no system.
+  /// Returns what is left of `payload` and of the panic of a log handler, if
+  /// anything. Its drop may panic, or wait for a task that only this thread can run,
+  /// so the thread drops it when it has no more tasks. The default logs nothing, for
+  /// threads that belong to no system.
   fn uncaught(&self, _thread_name: &str, payload: PanicPayload) -> Option<PanicPayload> {
     Some(payload)
   }

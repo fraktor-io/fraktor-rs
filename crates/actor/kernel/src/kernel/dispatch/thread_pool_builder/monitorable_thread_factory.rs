@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use core::mem;
 
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
@@ -34,7 +35,7 @@ use crate::kernel::actor::logging::LogPublisher;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::event::{EventStreamBus, EventStreamBusWeak};
-use crate::kernel::execution_host::{describe_panic_payload, ignore_unwind};
+use crate::kernel::execution_host::{catch_unwind, describe_panic_payload};
 use crate::kernel::sync::{arc_dyn, Arc, LockCell, SpinLockFactory, Weak};
 
 #[cfg(test)]
@@ -96,16 +97,22 @@ impl WeakUncaughtLog {
 impl WeakUncaughtLog {
   /// Logs what ended a thread that the system did not start itself, a thread of a
   /// pool. The pool belongs to the system, so the thread does not keep the log.
+  ///
+  /// Returns what the thread has to drop, which is a failure that is no text, and what a
+  /// log that panics leaves behind.
   fn report(&self, thread_name: &str, payload: PanicPayload) -> Option<PanicPayload> {
     let (cause_type, message) = describe_panic_payload(payload.as_ref());
     let is_text = message.is_some();
     let cause = ErrorCause::from_payload(payload);
-    if let Some(uncaught) = self.clone().upgrade() {
-      ignore_unwind(|| {
-        uncaught.log.error_with_captured(cause_type, message, Some(&cause), &uncaught_text(thread_name))
-      });
+    let logged = self.clone().upgrade().map_or(Ok(()), |uncaught| {
+      catch_unwind(|| uncaught.log.error_with_captured(cause_type, message, Some(&cause), &uncaught_text(thread_name)))
+    });
+    let cause = (!is_text).then(|| Box::new(cause) as PanicPayload);
+    let thrown = logged.err().filter(|thrown| describe_panic_payload(thrown.as_ref()).1.is_none());
+    match (cause, thrown) {
+      | (Some(cause), Some(thrown)) => Some(Box::new(DropOneByOne(vec![cause, thrown]))),
+      | (cause, thrown) => cause.or(thrown),
     }
-    (!is_text).then(|| Box::new(cause) as PanicPayload)
   }
 }
 
