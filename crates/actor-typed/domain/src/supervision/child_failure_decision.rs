@@ -17,6 +17,10 @@
 //! Pure decision of a typed parent about a failed child
 //! (`ActorAdapter.scala:236-270`).
 
+#[cfg(test)]
+#[path = "child_failure_decision_test.rs"]
+mod tests;
+
 /// What a typed parent does with a child that failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChildFailureDecision {
@@ -42,5 +46,16 @@ impl ChildFailureDecision {
     } else {
       Self::Restart
     }
+  }
+
+  /// Decides whether the parent logs the failure of a child.
+  ///
+  /// The parent stays silent about a failure that the typed supervision of the
+  /// child has already handled, because that supervision has logged it if its
+  /// strategy says so (`ActorAdapter.scala:240-243`). It logs every other
+  /// failure, for a typed and for a classic child (`:244-261`).
+  #[must_use]
+  pub const fn should_parent_log(supervised_failure: bool) -> bool {
+    !supervised_failure
   }
 }

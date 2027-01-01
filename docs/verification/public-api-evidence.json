@@ -9648,9 +9648,10 @@
   "typed-child-failure-decision": {
     "lean": [
       "tools/lean/product/TypedSupervise/Proofs.lean#child_failure_decide_eq_pekko",
-      "tools/lean/product/TypedSupervise/Proofs.lean#child_failure_wrapped_start_failure_eq_pekko"
+      "tools/lean/product/TypedSupervise/Proofs.lean#child_failure_wrapped_start_failure_eq_pekko",
+      "tools/lean/product/TypedSupervise/Proofs.lean#should_parent_log_eq_pekko"
     ],
-    "scope": "For every cause and both kinds of child, a failed child stops or restarts as ActorAdapter.supervisorStrategy decides."
+    "scope": "For every cause and both kinds of child, a failed child stops or restarts, and its parent logs the failure, as ActorAdapter.supervisorStrategy decides."
   },
   "typed-classic-adapter-ops": {
     "mbt": [
@@ -10258,9 +10259,10 @@
       "tools/lean/product/TypedSupervise/Proofs.lean#decide_restart_on_chained_start_some_eq",
       "tools/lean/product/TypedSupervise/Proofs.lean#update_restart_count_eq_pekko",
       "tools/lean/product/TypedSupervise/Proofs.lean#select_backoff_log_level_critical",
-      "tools/lean/product/TypedSupervise/Proofs.lean#select_backoff_log_level_normal"
+      "tools/lean/product/TypedSupervise/Proofs.lean#select_backoff_log_level_normal",
+      "tools/lean/product/TypedSupervise/Proofs.lean#apply_restart_admission_eq_refusal"
     ],
-    "scope": "For every limit, count, and window, a failure on start and at run time reacts as Supervision.scala does, the count goes on until u32::MAX, and the backoff log level turns critical above its threshold."
+    "scope": "For every limit, count, and window, a failure on start and at run time reacts as Supervision.scala does, the count goes on until u32::MAX, the backoff log level turns critical above its threshold, and a refused restart ends as the failure itself."
   },
   "typed-system-actor-supervision": {
     "mbt": [

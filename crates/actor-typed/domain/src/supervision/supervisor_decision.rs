@@ -17,6 +17,10 @@
 //! Pure restart-limit and log-level decisions for typed supervision
 //! (`Supervision.scala:298-445`).
 
+#[cfg(test)]
+#[path = "supervisor_decision_test.rs"]
+mod tests;
+
 /// Pure decision produced by typed supervision on a start or runtime failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SupervisorDecision {
@@ -108,6 +112,21 @@ impl SupervisorDecision {
     match max_restarts {
       | None => Self::Propagate,
       | Some(limit) => Self::decide_restart_on_failure(false, Some(limit), count, true),
+    }
+  }
+
+  /// Applies the answer of whoever may refuse a restart to this decision.
+  ///
+  /// A refused restart ends as the failure itself, as `throw t` does
+  /// (`Supervision.scala:308,341`), before anything that a restart does: no
+  /// child stops, no timer starts, the behavior gets no `PreRestart`, and the
+  /// restart does not count. An admitted restart and a decision that restarts
+  /// nothing stay as they are.
+  #[must_use]
+  pub const fn apply_restart_admission(self, restart_admitted: bool) -> Self {
+    match self {
+      | Self::PrepareRestart | Self::SignalPreRestartAndPrepare if !restart_admitted => Self::Propagate,
+      | decision => decision,
     }
   }
 

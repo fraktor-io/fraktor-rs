@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::supervision::child_failure_decision::ChildFailureDecision]
-    Source: 'crates/actor-typed/domain/src/supervision/child_failure_decision.rs', lines 22:0-27:1
+    Source: 'crates/actor-typed/domain/src/supervision/child_failure_decision.rs', lines 26:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.child_failure_decision.ChildFailureDecision where
@@ -29,7 +29,7 @@ inductive supervision.child_failure_decision.ChildFailureDecision where
 | Restart : supervision.child_failure_decision.ChildFailureDecision
 
 /-- [fraktor_actor_typed_domain::supervision::child_failure_decision::{fraktor_actor_typed_domain::supervision::child_failure_decision::ChildFailureDecision}::decide]:
-    Source: 'crates/actor-typed/domain/src/supervision/child_failure_decision.rs', lines 39:2-45:3
+    Source: 'crates/actor-typed/domain/src/supervision/child_failure_decision.rs', lines 43:2-49:3
     Visibility: public -/
 def supervision.child_failure_decision.ChildFailureDecision.decide
   (supervised_failure : Bool) (typed_child : Bool)
@@ -46,8 +46,15 @@ def supervision.child_failure_decision.ChildFailureDecision.decide
       then ok supervision.child_failure_decision.ChildFailureDecision.Stop
       else ok supervision.child_failure_decision.ChildFailureDecision.Restart
 
+/-- [fraktor_actor_typed_domain::supervision::child_failure_decision::{fraktor_actor_typed_domain::supervision::child_failure_decision::ChildFailureDecision}::should_parent_log]:
+    Source: 'crates/actor-typed/domain/src/supervision/child_failure_decision.rs', lines 58:2-60:3
+    Visibility: public -/
+def supervision.child_failure_decision.ChildFailureDecision.should_parent_log
+  (supervised_failure : Bool) : Result Bool := do
+  ok (¬ supervised_failure)
+
 /-- [fraktor_actor_typed_domain::supervision::supervisor_decision::SupervisorDecision]
-    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 22:0-32:1
+    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 26:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive supervision.supervisor_decision.SupervisorDecision where
@@ -58,7 +65,7 @@ inductive supervision.supervisor_decision.SupervisorDecision where
   supervision.supervisor_decision.SupervisorDecision
 
 /-- [fraktor_actor_typed_domain::supervision::supervisor_decision::{fraktor_actor_typed_domain::supervision::supervisor_decision::SupervisorDecision}::decide_restart_on_start]:
-    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 48:2-67:3
+    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 52:2-71:3
     Visibility: public -/
 def supervision.supervisor_decision.SupervisorDecision.decide_restart_on_start
   (is_backoff : Bool) (max_restarts : Option Std.U32) (count : Std.U32)
@@ -81,7 +88,7 @@ def supervision.supervisor_decision.SupervisorDecision.decide_restart_on_start
       else ok supervision.supervisor_decision.SupervisorDecision.PrepareRestart
 
 /-- [fraktor_actor_typed_domain::supervision::supervisor_decision::{fraktor_actor_typed_domain::supervision::supervisor_decision::SupervisorDecision}::decide_restart_on_failure]:
-    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 72:2-95:3
+    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 76:2-99:3
     Visibility: public -/
 def
   supervision.supervisor_decision.SupervisorDecision.decide_restart_on_failure
@@ -116,7 +123,7 @@ def
           supervision.supervisor_decision.SupervisorDecision.SignalPreRestartAndPrepare
 
 /-- [fraktor_actor_typed_domain::supervision::supervisor_decision::{fraktor_actor_typed_domain::supervision::supervisor_decision::SupervisorDecision}::decide_restart_on_chained_start]:
-    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 107:2-112:3
+    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 111:2-116:3
     Visibility: public -/
 def
   supervision.supervisor_decision.SupervisorDecision.decide_restart_on_chained_start
@@ -129,8 +136,34 @@ def
     supervision.supervisor_decision.SupervisorDecision.decide_restart_on_failure
       false max_restarts count true
 
+/-- [fraktor_actor_typed_domain::supervision::supervisor_decision::{fraktor_actor_typed_domain::supervision::supervisor_decision::SupervisorDecision}::apply_restart_admission]:
+    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 126:2-131:3
+    Visibility: public -/
+def supervision.supervisor_decision.SupervisorDecision.apply_restart_admission
+  (self : supervision.supervisor_decision.SupervisorDecision)
+  (restart_admitted : Bool) :
+  Result supervision.supervisor_decision.SupervisorDecision
+  := do
+  match self with
+  | supervision.supervisor_decision.SupervisorDecision.Propagate =>
+    ok supervision.supervisor_decision.SupervisorDecision.Propagate
+  | supervision.supervisor_decision.SupervisorDecision.FailStopped =>
+    ok supervision.supervisor_decision.SupervisorDecision.FailStopped
+  | supervision.supervisor_decision.SupervisorDecision.PrepareRestart =>
+    if restart_admitted
+    then ok supervision.supervisor_decision.SupervisorDecision.PrepareRestart
+    else ok supervision.supervisor_decision.SupervisorDecision.Propagate
+  |
+    supervision.supervisor_decision.SupervisorDecision.SignalPreRestartAndPrepare
+    =>
+    if restart_admitted
+    then
+      ok
+        supervision.supervisor_decision.SupervisorDecision.SignalPreRestartAndPrepare
+    else ok supervision.supervisor_decision.SupervisorDecision.Propagate
+
 /-- [fraktor_actor_typed_domain::supervision::supervisor_decision::{fraktor_actor_typed_domain::supervision::supervisor_decision::SupervisorDecision}::update_restart_count]:
-    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 117:2-123:3
+    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 136:2-142:3
     Visibility: public -/
 def supervision.supervisor_decision.SupervisorDecision.update_restart_count
   (is_backoff : Bool) (count : Std.U32) (deadline_has_time_left : Bool) :
@@ -144,7 +177,7 @@ def supervision.supervisor_decision.SupervisorDecision.update_restart_count
     else ok 1#u32
 
 /-- [fraktor_actor_typed_domain::supervision::supervisor_decision::{fraktor_actor_typed_domain::supervision::supervisor_decision::SupervisorDecision}::select_backoff_log_level]:
-    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 128:2-134:3
+    Source: 'crates/actor-typed/domain/src/supervision/supervisor_decision.rs', lines 147:2-153:3
     Visibility: public -/
 def supervision.supervisor_decision.SupervisorDecision.select_backoff_log_level
   (error_count : Std.U32) (critical_after : Std.U32) (normal : Std.U8)
