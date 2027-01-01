@@ -80,7 +80,8 @@ pub(crate) trait ExtensionRegistry: Send + Sync {
   /// Puts `entry` in the place of a creation that still runs, and returns what the table has then.
   ///
   /// An earlier failure stays. The entry that came too late is dropped here, and the panic of its
-  /// extension stays inside, so that it does not take the place of that failure. The callers are
+  /// extension stays inside, so that it does not take the place of that failure. Only such an entry
+  /// is dropped, so an ordinary registration does not enter the catcher of the host. The callers are
   /// generic, and a `UserValue` of their own would link the execution host into every binary that
   /// registers an extension.
   fn publish(&self, key: &ExtensionKey, entry: ExtensionEntry) -> ExtensionEntry;
@@ -174,14 +175,19 @@ impl ExtensionRegistry for ActorSystemExtensions {
   }
 
   fn publish(&self, key: &ExtensionKey, entry: ExtensionEntry) -> ExtensionEntry {
-    let entry = UserValue::new(entry);
-    let (stored, displaced) = self.entries.with(|entries| {
-      let slot = entries.entry(key.clone()).or_insert_with(|| entry.clone());
-      let displaced = matches!(slot, ExtensionEntry::Creating { .. }).then(|| mem::replace(slot, entry.clone()));
-      (slot.clone(), displaced)
+    let (stored, displaced, refused) = self.entries.with(|entries| match entries.entry(key.clone()) {
+      | Entry::Vacant(slot) => (slot.insert(entry).clone(), None, None),
+      | Entry::Occupied(mut slot) if matches!(slot.get(), ExtensionEntry::Creating { .. }) => {
+        let displaced = slot.insert(entry);
+        (slot.get().clone(), Some(displaced), None)
+      },
+      | Entry::Occupied(slot) => (slot.get().clone(), None, Some(entry)),
     });
     if let Some(displaced) = displaced {
       displaced.notify_waiters(&stored);
+    }
+    if let Some(refused) = refused {
+      drop(UserValue::new(refused));
     }
     stored
   }
