@@ -9,7 +9,7 @@
     "operation": "Bring each supervised site to the point before the function of the user fails, let it go on under a decider that resumes, restarts or panics, and take the next site. The error and the other values of the site panic in their destructors",
     "observation": "What the destructors have done by the time of the signal, whether two panics have met, and the first thing that the upstream or the downstream hears behind them",
     "pending": {
-      "quint": "Locally, quint test passes the 39 runs, and the invariant holds in 10,000 random walks; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 40 runs, and the invariant holds in 10,000 random walks; no CI run is recorded yet",
       "reach": "Locally, passed_over_value_release_replays_the_runs passes with Quint 0.35.0, and passed_over_value_release_follows_the_cached_runs passes at time factors 1 and 3; no CI run is recorded yet",
       "rust": "Locally, passed_over_value_release_rejects_the_mutants and its cached twin name the step, the field and both values for the thirteen mutants; no CI run is recorded yet",
       "before_fix": "Locally, on the code before the fix, the cached replay leaves the model at aGroupPassesItsKeyTest step 12 Finish.signal with Panic in place of Demand, and 72 tests of passed_over_value_test fail, in 99 of their child processes with SIGABRT; no CI run is recorded"
