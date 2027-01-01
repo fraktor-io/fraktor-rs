@@ -12,16 +12,22 @@
 // way. What lies between the supervisor and the unstash, here an interceptor and a second supervisor,
 // gets neither signal. It does get the signal of a failure without an unstash inside it.
 //
+// A guard, which is a supervisor inside an unstash, does the same with the layers that the failure has
+// when it gets there. The unstash around the guard still runs then, and has put none around it. A
+// behavior that answers the failure of its unstash with one of its own leaves the layer behind (#4063).
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:78-79, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:282-423, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:161-257, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:156-166, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:329-339
 // spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashSpec.scala:636-710, actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:1202-1236
 // Differences: none.
 //
 // Pekko keeps the behavior of a layer in the `UnstashException`. fraktor keeps it in the context of the
-// actor, once for each interceptor around the unstash, and goes down to the one that the unstash ran for
-// the signal. No step tells the two apart: `mutantSignalItself` is the choice of the one with the
-// supervisor around it (#3973), and `mutantPreRestartFromOutside` and `mutantPostStopFromOutside` of one
-// with the interceptor around it (#3994).
+// actor, tied to that layer, once for each interceptor around the unstash, when the unstash puts the
+// layer around the failure, and goes down to the one that the unstash ran for the signal. No step
+// tells the two apart: `mutantSignalItself` is the choice of the one with the supervisor around it
+// (#3973), `mutantPreRestartFromOutside` and `mutantPostStopFromOutside` of one with the interceptor
+// around it (#3994), `mutantGuardMissesTheUnstash` of none while an outer unstash runs, and
+// `mutantInstallTheReplaced` of one whose failure is gone (#4063).
 //
 // Left out:
 // - The backoff itself, and the children that a restart stops, which `typed_supervision_contract.qnt` has.
@@ -34,7 +40,7 @@ module restart_stash_impl {
   // fraktor-added: every kind of message.
   pure val KINDS: Set[contract::Kind] = Set(
     contract::Work, contract::Become, contract::Decline, contract::Stop, contract::Fail, contract::Escape,
-    contract::Nested, contract::Untidy, contract::Deep,
+    contract::Nested, contract::Untidy, contract::Deep, contract::Guarded, contract::Replace,
   )
 
   // Where the turn of the actor is. `Running` runs a behavior with `current`, and `Failing` takes a
@@ -89,9 +95,32 @@ module restart_stash_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:202-209
   pure def isUntouched(s: State): bool = s.phase == Running and ownRunning(s) == 0
 
+  // How many unstashes of the behaviors a message goes through, also those that leave no layer around a
+  // failure of the behavior of the actor.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:204-212
+  pure def unstashesOf(kind: contract::Kind): int =
+    if (kind == contract::Guarded) 2
+    else if (kind == contract::Replace) 1
+    else contract::ownUnstashes(kind)
+
   // Whether a behavior still has to unstash the message further.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:204-209
-  pure def mustUnstash(s: State): bool = ownRunning(s) < contract::ownUnstashes(s.current.kind)
+  pure def mustUnstash(s: State): bool = ownRunning(s) < unstashesOf(s.current.kind)
+
+  // The behavior that the next unstash runs. The one below a guard is the next one of the actor.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:204-209
+  pure def unstashedNext(s: State): int =
+    if (s.current.kind != contract::Guarded) -ownRunning(s) else if (ownRunning(s) == 0) s.behavior + 1 else 0
+
+  // Whether the failure is at the guard, which the outer unstash runs.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:326-334
+  pure def isAtGuard(s: State): bool =
+    s.phase == Failing and s.current.kind == contract::Guarded and ownRunning(s) == 1
+
+  // Whether the behavior of the actor has the failure of its unstash, and answers with one of its own.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:210-212
+  pure def mustReplace(s: State): bool =
+    s.phase == Failing and s.current.kind == contract::Replace and ownRunning(s) == 0 and s.layers != []
 
   // The behavior that a signal goes to: the one of the outermost layer, or the one of the actor.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:330-333
@@ -128,6 +157,22 @@ module restart_stash_impl {
     phase: if (isUnstashed(failed(s))) CleanupFailed else Resting,
     isRestarting: true,
     seen: signalled(s, contract::PreRestart, failed(s), isIntercepted),
+  }
+
+  // The guard has signalled `handler`, and the message is done.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:346-355
+  pure def guarded(s: State, handler: int): State = {
+    ...s,
+    phase: goesOn(s),
+    behavior: s.running[s.running.length() - 1],
+    hasFailed: false,
+    running: [],
+    layers: [],
+    seen: contract::guardedOne(
+      s.seen,
+      { signal: contract::PreRestart, to: handler, isIntercepted: false },
+      contract::signalDue(s.current.kind, s.isHandedOut, s.taker),
+    ),
   }
 
   // fraktor-added: an actor that has started and that nobody has told anything.
@@ -231,7 +276,7 @@ module restart_stash_impl {
     mustUnstash(state),
     state' = {
       ...state,
-      running: state.running.append(-ownRunning(state)),
+      running: state.running.append(unstashedNext(state)),
       seen: if (isUntouched(state)) contract::endedOne(state.seen, state.current.id, contract::Handled) else state.seen,
     },
   }
@@ -250,8 +295,26 @@ module restart_stash_impl {
   action leaveUnstash: bool = all {
     state.phase == Failing,
     state.running != [],
+    not(isAtGuard(state)),
+    not(mustReplace(state)),
     val last = state.running.length() - 1
     state' = { ...state, running: state.running.slice(0, last), layers: state.layers.append(state.running[last]) },
+  }
+
+  // The guard sends `PreRestart` to the behavior of the layer, and logs what that signal throws. It starts
+  // the behavior below itself again at once, and the outer unstash goes on with that one.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:326-355
+  action guard: bool = all {
+    isAtGuard(state),
+    state' = guarded(state, failed(state)),
+  }
+
+  // The behavior of the actor catches the failure of its unstash and fails with another one, which has no
+  // layer.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:156-166
+  action replaceFailure: bool = all {
+    mustReplace(state),
+    state' = { ...state, layers: [] },
   }
 
   // The failure reaches the supervisor, and has the type that it handles.
@@ -275,6 +338,7 @@ module restart_stash_impl {
   action passOn: bool = all {
     state.phase == Failing,
     state.running == [],
+    not(mustReplace(state)),
     not(isMatched(state)),
     state' = { ...state, phase: Escaping },
   }
@@ -357,6 +421,8 @@ module restart_stash_impl {
     unstash,
     failInside,
     leaveUnstash,
+    guard,
+    replaceFailure,
     supervise,
     logCleanupFailure,
     passOn,
@@ -426,11 +492,34 @@ module restart_stash_impl {
   action mutantLeaveWithoutLayer: bool = all {
     state.phase == Failing,
     ownRunning(state) > 0,
+    contract::ownUnstashes(state.current.kind) > 0,
     state' = { ...state, running: state.running.slice(0, state.running.length() - 1) },
   }
 
   // fraktor-added: next-state relation with `mutantLeaveWithoutLayer`.
   action mutantStepLeaveWithoutLayer: bool = any { step, mutantLeaveWithoutLayer }
+
+  // fraktor-added: negative control, a defect of #4063: the guard does not find the layer, because the
+  // unstash around it runs, and signals the behavior that this one runs.
+  action mutantGuardMissesTheUnstash: bool = all {
+    isAtGuard(state),
+    state' = guarded(state, state.running[state.running.length() - 1]),
+  }
+
+  // fraktor-added: next-state relation with `mutantGuardMissesTheUnstash`.
+  action mutantStepGuardMissesTheUnstash: bool = any { step, mutantGuardMissesTheUnstash }
+
+  // fraktor-added: negative control, a defect of #4063: the adapter installs the behavior of a failure
+  // that another one has replaced.
+  action mutantInstallTheReplaced: bool = all {
+    state.phase == Escaping,
+    state.current.kind == contract::Replace,
+    state.layers == [],
+    state' = { ...state, phase: Ending, behavior: 0 },
+  }
+
+  // fraktor-added: next-state relation with `mutantInstallTheReplaced`.
+  action mutantStepInstallTheReplaced: bool = any { step, mutantInstallTheReplaced }
 
   // fraktor-added: negative control, a defect of #2414: what is left of the stash just goes away.
   action mutantDropStash: bool = all {
@@ -492,6 +581,35 @@ module restart_stash_impl {
     })
     .then(end)
     .expect(state.seen.seen.stopped and state.seen.seen.starts == 1 and invariant)
+
+  // The unstash around the guard still runs when the guard signals. The actor goes on with the behavior
+  // below the guard, and its own restart is not due.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:326-355
+  run aGuardSignalsTheUnstashBelowItselfTest = init
+    .then(receive(contract::Guarded)).then(unstash).then(unstash)
+    .expect(state.running == [2, 0] and invariant)
+    .then(failInside).then(leaveUnstash)
+    .expect(state.running == [2] and state.layers == [0] and invariant)
+    .then(guard)
+    .expect(and {
+      state.phase == Resting and state.behavior == 2 and not(state.isRestarting),
+      state.seen.seen.signals == [{ signal: contract::PreRestart, to: 0, isIntercepted: false }],
+      state.seen.seen.starts == 1 and not(state.seen.seen.stopped),
+      invariant,
+    })
+
+  // A failure without a layer leaves the adapter with the behavior of the actor.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:156-166
+  run aReplacedFailureSignalsTheBehaviorOfTheActorTest = init
+    .then(receive(contract::Replace)).then(unstash).then(failInside).then(leaveUnstash)
+    .expect(state.layers == [0] and invariant)
+    .then(replaceFailure).then(passOn).then(takeLayerOff).then(postStop)
+    .expect(and {
+      state.seen.seen.signals == [{ signal: contract::PostStop, to: 1, isIntercepted: true }],
+      invariant,
+    })
+    .then(end)
+    .expect(state.seen.seen.cause == contract::OwnFailure and invariant)
 
   // The messages behind a failure wait for the next restart.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:1202-1236
@@ -585,4 +703,22 @@ module restart_stash_impl {
     .then(receive(contract::Fail)).then(interpret).then(supervise)
     .then(receive(contract::Work)).then(startAs(StartsStopped)).then(mutantDropStash)
     .expect(state.seen.lost == 1 and not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantGuardMissesTheUnstashTest = init
+    .then(receive(contract::Guarded)).then(unstash).then(unstash).then(failInside).then(leaveUnstash)
+    .then(mutantGuardMissesTheUnstash)
+    .expect(and {
+      state.seen.seen.signals == [{ signal: contract::PreRestart, to: 2, isIntercepted: false }],
+      not(invariant),
+    })
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantInstallTheReplacedTest = init
+    .then(receive(contract::Replace)).then(unstash).then(failInside).then(leaveUnstash).then(replaceFailure)
+    .then(passOn).then(mutantInstallTheReplaced).then(postStop)
+    .expect(and {
+      state.seen.seen.signals == [{ signal: contract::PostStop, to: 0, isIntercepted: false }],
+      not(invariant),
+    })
 }
