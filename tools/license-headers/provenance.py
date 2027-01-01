@@ -100,10 +100,10 @@ class Provenance:
         hinted = [path for path in (evidence_path(snippet), snippet if kind == "原典同名" else None) if path]
         return verdict, kind, source_files(body, ledger.get(rel), hinted, pekko)
 
-    def _named_sources(self, rel, text):
+    def _named_sources(self, version):
         """The upstream files that the body spells out or the ledger records, without guesses from equal names."""
         ledger, pekko = self._open()
-        return source_files(strip_header_for_scan(text), ledger.get(rel), [], pekko)
+        return source_files(strip_header_for_scan(version.text), ledger.get(version.rel), [], pekko)
 
     def _read(self, rel):
         path = self.repo / rel
@@ -113,11 +113,17 @@ class Provenance:
         """The version of the file in the working tree."""
         return Version(rel, text, self._read)
 
-    def _inherits(self, version):
-        """Whether the module root in the tree of `version` passes its provenance on to it."""
+    def _ported_root(self, version):
+        """The path and text of the module root that passes its provenance on to `version`, or None."""
         root = module_root(version.rel)
         text = None if root is None else version.read(root)
-        return text is not None and self._classify(root, text)[1] in INHERITED_KINDS
+        return (root, text) if text is not None and self._classify(root, text)[1] in INHERITED_KINDS else None
+
+    def _possible_sources(self, version):
+        """Each upstream file that `version` may come from: its own, and those of its root unless it names one."""
+        own = self._classify(version.rel, version.text)[2]
+        root = None if self._named_sources(version) else self._ported_root(version)
+        return own if root is None else own + self._classify(*root)[2]
 
     def _own_labels(self, rel, text):
         verdict, _kind, sources = self._classify(rel, text)
@@ -140,7 +146,7 @@ class Provenance:
 
     def is_derived(self, version):
         """Whether the file itself, or a module root that was ported for certain, ties it to Pekko."""
-        return self._classify(version.rel, version.text)[0] == DERIVED or self._inherits(version)
+        return self._classify(version.rel, version.text)[0] == DERIVED or self._ported_root(version) is not None
 
     def _upstream(self, source):
         return (self._open()[1].tree / source).read_text(encoding="utf-8", errors="replace")
@@ -149,21 +155,22 @@ class Provenance:
         text = self._upstream(source)
         return ASF_NOTICE in text and not UPSTREAM_LIGHTBEND.search(text)
 
-    def lightbend_refusal(self, rel, versions, before, after):
+    def lightbend_refusal(self, versions, before, after):
         """Why the notice `before` may not lose its Lightbend line and become `after`, or None if it may.
 
-        `versions` are the texts of the file to judge, the current one last. Each of them may name only
-        upstream files that carry no Lightbend copyright, so that rewording a comment hides nothing.
+        `versions` are the versions of the file to judge, the current one last. Each of them may come only
+        from upstream files that carry no Lightbend copyright, judged by its own path and module root, so
+        that rewording a comment, renaming the file or adding a citation hides nothing.
         A guess from an equal name can only refuse: every ASF-only file has the same notice, so nothing
         else would show that the guess is wrong.
         """
         if not drops_only_lightbend(before, after):
             return "the change drops a notice other than the Lightbend one"
-        for text in versions:
-            for source in self._classify(rel, text)[2]:
+        for version in versions:
+            for source in self._possible_sources(version):
                 if not self._is_asf_only(source):
                     return f"the upstream file {source} is not under the ASF notice alone"
-        sources = self._named_sources(rel, versions[-1])
+        sources = self._named_sources(versions[-1])
         if not sources:
             return "the file names no upstream file; cite the path of its source"
         rendered = [render_pekko_notice_lines(names, (), self._upstream, None) for names in [sources, *zip(sources)]]
