@@ -281,8 +281,183 @@ structure heavy.hourly_verdicts.HourlyVerdicts where
   lean : Bool
   quint : Bool
 
+/-- [workflows_domain::itf_cache_publish::PublishJob]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 12:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_publish.PublishJob where
+| PublishS3 : itf_cache_publish.PublishJob
+| Snapshot : itf_cache_publish.PublishJob
+| PublishMirror : itf_cache_publish.PublishJob
+| RoundTripS3 : itf_cache_publish.PublishJob
+| RoundTripMirror : itf_cache_publish.PublishJob
+
+/-- [workflows_domain::itf_cache_publish::PublishWorkflow]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 39:0-49:1
+    Visibility: public -/
+structure itf_cache_publish.PublishWorkflow where
+  reviewed_triggers : Bool
+  read_only : Bool
+  unknown_key : Bool
+  missing_job : Bool
+  unknown_job : Bool
+
+/-- [workflows_domain::itf_cache_publish::PublishWorkflowFault]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 52:0-55:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_publish.PublishWorkflowFault where
+| TopLevel : itf_cache_publish.PublishWorkflowFault
+| Jobs : itf_cache_publish.PublishWorkflowFault
+
+/-- [workflows_domain::itf_cache_publish::JobRunner]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 58:0-64:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_publish.JobRunner where
+| Light : itf_cache_publish.JobRunner
+| Hosted : itf_cache_publish.JobRunner
+| Other : itf_cache_publish.JobRunner
+
+/-- [workflows_domain::itf_cache_publish::TokenAccess]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 68:0-72:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_publish.TokenAccess where
+| ReadContents : itf_cache_publish.TokenAccess
+| WriteContents : itf_cache_publish.TokenAccess
+| Other : itf_cache_publish.TokenAccess
+
+/-- [workflows_domain::itf_cache_publish::OwnKey]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 76:0-80:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_publish.OwnKey where
+| Absent : itf_cache_publish.OwnKey
+| Reviewed : itf_cache_publish.OwnKey
+| Other : itf_cache_publish.OwnKey
+
+/-- [workflows_domain::itf_cache_publish::JobNeeds]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 83:0-87:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_publish.JobNeeds where
+| Nothing : itf_cache_publish.JobNeeds
+| Only : itf_cache_publish.PublishJob → itf_cache_publish.JobNeeds
+| Other : itf_cache_publish.JobNeeds
+
+/-- [workflows_domain::itf_cache_publish::JobFrame]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 91:0-105:1
+    Visibility: public -/
+structure itf_cache_publish.JobFrame where
+  guarded : Bool
+  runner : itf_cache_publish.JobRunner
+  token : itf_cache_publish.TokenAccess
+  needs : itf_cache_publish.JobNeeds
+  environment : itf_cache_publish.OwnKey
+  concurrency : itf_cache_publish.OwnKey
+  env : itf_cache_publish.OwnKey
+  unknown_key : Bool
+
+/-- [workflows_domain::itf_cache_publish::SecretUse]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 109:0-116:1
+    Visibility: public -/
+structure itf_cache_publish.SecretUse where
+  endpoint : Bool
+  read_key_id : Bool
+  read_secret_key : Bool
+  write_key_id : Bool
+  write_secret_key : Bool
+  other : Bool
+
+/-- [workflows_domain::itf_cache_publish::PublishAction]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 137:0-142:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_publish.PublishAction where
+| Checkout : itf_cache_publish.PublishAction
+| UploadArtifact : itf_cache_publish.PublishAction
+| DownloadArtifact : itf_cache_publish.PublishAction
+| Other : itf_cache_publish.PublishAction
+
+/-- [workflows_domain::itf_cache_publish::CacheCommand]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 156:0-164:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_publish.CacheCommand where
+| PushSnapshot : itf_cache_publish.CacheCommand
+| WriteSnapshot : itf_cache_publish.CacheCommand
+| NegativeControl : itf_cache_publish.CacheCommand
+| FetchSnapshot : itf_cache_publish.CacheCommand
+| FetchBlobs : itf_cache_publish.CacheCommand
+| FetchMirror : itf_cache_publish.CacheCommand
+| Other : itf_cache_publish.CacheCommand
+
+/-- [workflows_domain::itf_cache_publish::PublishStep]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 181:0-190:1
+    Visibility: public -/
+structure itf_cache_publish.PublishStep where
+  holds_secret : Bool
+  masks_address : Bool
+  runs_xtask : Bool
+  writes_github_env : Bool
+  ignores_failure : Bool
+
+/-- [workflows_domain::itf_cache_publish::JobFacts]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 193:0-201:1
+    Visibility: public -/
+structure itf_cache_publish.JobFacts where
+  frame : itf_cache_publish.JobFrame
+  secrets : itf_cache_publish.SecretUse
+  actions : Slice itf_cache_publish.PublishAction
+  commands : Slice itf_cache_publish.CacheCommand
+  steps : Slice itf_cache_publish.PublishStep
+
+/-- [workflows_domain::itf_cache_publish::PublishJobFault]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 205:0-213:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_publish.PublishJobFault where
+| Frame : itf_cache_publish.PublishJobFault
+| Secrets : itf_cache_publish.PublishJobFault
+| Actions : itf_cache_publish.PublishJobFault
+| Commands : itf_cache_publish.PublishJobFault
+| MaskOrder : itf_cache_publish.PublishJobFault
+| UnsafeStep : itf_cache_publish.PublishJobFault
+
+/-- [workflows_domain::itf_cache_publish::MirrorStep]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 217:0-230:1
+    Visibility: public -/
+structure itf_cache_publish.MirrorStep where
+  replaces_asset : Bool
+  runs_repository_code : Bool
+  creates_release : Bool
+  prerelease : Bool
+  uploads : Bool
+  reports_upload : Bool
+  cleans_up : Bool
+  waits_for_upload : Bool
+  keeps : Option Std.U32
+
+/-- [workflows_domain::itf_cache_publish::MirrorFault]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 234:0-240:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_publish.MirrorFault where
+| ForbiddenCommand : itf_cache_publish.MirrorFault
+| Prerelease : itf_cache_publish.MirrorFault
+| Generations : itf_cache_publish.MirrorFault
+
+/-- [workflows_domain::itf_cache_publish::MirrorRole]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 243:0-247:1 -/
+@[discriminant isize]
+inductive itf_cache_publish.MirrorRole where
+| CreatesRelease : itf_cache_publish.MirrorRole
+| Uploads : itf_cache_publish.MirrorRole
+| CleansUp : itf_cache_publish.MirrorRole
+
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 34:0-47:1
+    Source: 'workflows-domain/src/lib.rs', lines 35:0-48:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -299,7 +474,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 106:0-111:1
+    Source: 'workflows-domain/src/lib.rs', lines 107:0-112:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -308,7 +483,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 115:0-125:1
+    Source: 'workflows-domain/src/lib.rs', lines 116:0-126:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -318,7 +493,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 144:0-148:1
+    Source: 'workflows-domain/src/lib.rs', lines 145:0-149:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -326,7 +501,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 152:0-160:1
+    Source: 'workflows-domain/src/lib.rs', lines 153:0-161:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -335,7 +510,7 @@ inductive MainCadenceFault where
 | SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::LeanQueueFault]
-    Source: 'workflows-domain/src/lib.rs', lines 177:0-184:1
+    Source: 'workflows-domain/src/lib.rs', lines 178:0-185:1
     Visibility: public -/
 @[discriminant isize]
 inductive LeanQueueFault where
@@ -344,7 +519,7 @@ inductive LeanQueueFault where
 | Pending : LeanQueueFault
 
 /-- [workflows_domain::BaseSynFault]
-    Source: 'workflows-domain/src/lib.rs', lines 200:0-206:1
+    Source: 'workflows-domain/src/lib.rs', lines 201:0-207:1
     Visibility: public -/
 @[discriminant isize]
 inductive BaseSynFault where

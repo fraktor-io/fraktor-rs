@@ -1,163 +1,158 @@
 // SPDX-License-Identifier: Apache-2.0
-//! itf-cache-publish.yml (#4112): which job holds which secret and which write permission, and that
-//! each round trip runs.
-use serde_json::{json, Value};
-use workflows_domain::contract::LIGHT_RUNNER;
+//! Reads itf-cache-publish.yml (#4112) for `workflows_domain::itf_cache_publish`, which decides
+//! which job may hold which secret and which write permission, and that each round trip runs.
+use serde_json::{json, Map, Value};
+use workflows_domain::{
+  contract::LIGHT_RUNNER,
+  itf_cache_publish::{
+    classify_action, classify_command, mirror_fault, publish_job_fault, publish_workflow_fault, JobFacts, JobFrame,
+    JobNeeds, JobRunner, MirrorFault, MirrorStep, OwnKey, PublishJob, PublishJobFault, PublishStep, PublishWorkflow,
+    PublishWorkflowFault, SecretUse, TokenAccess,
+  },
+};
 
 use super::Check;
 
 const GUARD: &str = "github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'";
-const ENDPOINT: &str = "ITF_CACHE_S3_ENDPOINT";
 const XTASK: &str = "tools/xtask/target/debug/xtask itf-cache ";
 
-/// The reviewed contract of one job.
-struct Job {
-  id:       &'static str,
-  /// The whole job without its name, its time limit and its steps.
-  frame:    Value,
-  /// Every secret that the job reads, in order of their names.
-  secrets:  &'static [&'static str],
-  /// Every action that the job uses, in order of its steps, without the pinned commit.
-  actions:  &'static [&'static str],
-  /// What the job runs of `xtask itf-cache`, in order of its steps.
-  commands: &'static [&'static str],
-}
-
-/// No job has both a write key of the bucket and `contents: write`, and the job with that
-/// permission runs no code of the repository.
-fn jobs() -> [Job; 5] {
-  let read = json!({ "contents": "read" });
-  [
-    Job {
-      id:       "publish-s3",
-      frame:    json!({
-        "if": GUARD, "runs-on": LIGHT_RUNNER, "environment": "itf-cache-publish", "permissions": read
-      }),
-      secrets:  &[ENDPOINT, "ITF_CACHE_S3_RW_ACCESS_KEY_ID", "ITF_CACHE_S3_RW_SECRET_ACCESS_KEY"],
-      actions:  &["actions/checkout"],
-      commands: &["push --snapshot"],
-    },
-    Job {
-      id:       "snapshot",
-      frame:    json!({ "if": GUARD, "runs-on": "ubuntu-latest", "permissions": read }),
-      secrets:  &[],
-      actions:  &["actions/checkout", "actions/upload-artifact"],
-      commands: &["push --snapshot-out \"$SNAPSHOT\""],
-    },
-    Job {
-      id:       "publish-mirror",
-      frame:    json!({
-        "needs": "snapshot",
-        "if": GUARD,
-        "runs-on": "ubuntu-latest",
-        "permissions": { "contents": "write" },
-        "concurrency": { "group": "itf-cache-publish-mirror", "queue": "max", "cancel-in-progress": false },
-        "env": { "GH_TOKEN": "${{ github.token }}", "RELEASE_TAG": "itf-cache-v1" }
-      }),
-      secrets:  &[],
-      actions:  &["actions/download-artifact"],
-      commands: &[],
-    },
-    Job {
-      id:       "round-trip-s3",
-      frame:    json!({ "needs": "publish-s3", "if": GUARD, "runs-on": LIGHT_RUNNER, "permissions": read }),
-      secrets:  &["ITF_CACHE_S3_ACCESS_KEY_ID", ENDPOINT, "ITF_CACHE_S3_SECRET_ACCESS_KEY"],
-      actions:  &["actions/checkout"],
-      commands: &[
-        "round-trip --mode negative-control --shard 1/1000",
-        "round-trip --mode s3-snapshot",
-        "round-trip --mode s3-blobs --shard 1/30",
-      ],
-    },
-    Job {
-      id:       "round-trip-mirror",
-      frame:    json!({
-        "needs": "publish-mirror", "if": GUARD, "runs-on": "ubuntu-latest", "permissions": read
-      }),
-      secrets:  &[],
-      actions:  &["actions/checkout"],
-      commands: &["round-trip --mode mirror"],
-    },
-  ]
-}
-
-/// The names after `secrets.` in `value`, sorted and without repetition. `check-workflows` already
-/// rejects every other way to read a secret.
-fn secrets_of(value: &Value) -> Vec<String> {
+/// The secrets whose names follow `secrets.` in `value`. `check-workflows` already rejects every
+/// other way to read one.
+fn secrets_of(value: &Value) -> SecretUse {
   let text = value.to_string();
-  let name = |rest: &str| rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>();
-  let mut names: Vec<String> = text.split("secrets.").skip(1).map(name).collect();
-  names.sort();
-  names.dedup();
-  names
+  SecretUse::of(text.split("secrets.").skip(1).map(|rest| {
+    let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len());
+    &rest[..end]
+  }))
 }
 
 fn run_of(step: &Value) -> &str {
   step["run"].as_str().unwrap_or_default()
 }
 
-/// The steps that hold a secret come after the one that masks the address, and run only `xtask`.
-fn masks_the_address_first(steps: &[Value]) -> bool {
-  let mut with_secrets = steps.iter().filter(|step| !secrets_of(step).is_empty());
-  let masks = |step: &Value| {
-    step["env"] == json!({ "ENDPOINT": format!("${{{{ secrets.{ENDPOINT} }}}}") })
-      && run_of(step).contains(r#"printf '::add-mask::%s\n' "$url" "$authority" "$host""#)
+fn steps_of(job: &Value) -> &[Value] {
+  job["steps"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn has_other_key(value: &Value, known: &[&str]) -> bool {
+  !value.as_object().is_some_and(|keys| keys.keys().all(|key| known.contains(&key.as_str())))
+}
+
+fn own_key(job: &Value, key: &str, reviewed: &Value) -> OwnKey {
+  match job.get(key) {
+    | None => OwnKey::Absent,
+    | Some(value) if value == reviewed => OwnKey::Reviewed,
+    | Some(_) => OwnKey::Other,
+  }
+}
+
+fn needs_of(job: &Value) -> JobNeeds {
+  let Some(needs) = job.get("needs") else {
+    return JobNeeds::Nothing;
   };
-  with_secrets.next().is_none_or(masks) && with_secrets.all(|step| run_of(step).starts_with(XTASK))
+  PublishJob::ALL.into_iter().find(|other| *needs == other.id()).map_or(JobNeeds::Other, JobNeeds::Only)
 }
 
-fn check_job(expected: &Job, job: &Value) -> Result<(), &'static str> {
-  let steps = job["steps"].as_array().map(Vec::as_slice).unwrap_or_default();
-  let mut frame = job.clone();
-  if let Some(keys) = frame.as_object_mut() {
-    keys.retain(|key, _| !matches!(key.as_str(), "name" | "timeout-minutes" | "steps"));
+fn frame_of(job: &Value) -> JobFrame {
+  let known =
+    ["name", "timeout-minutes", "steps", "if", "runs-on", "permissions", "needs", "environment", "concurrency", "env"];
+  let runner = &job["runs-on"];
+  let token = &job["permissions"];
+  JobFrame {
+    guarded:     job["if"] == GUARD,
+    runner:      if *runner == json!(LIGHT_RUNNER) {
+      JobRunner::Light
+    } else if runner == "ubuntu-latest" {
+      JobRunner::Hosted
+    } else {
+      JobRunner::Other
+    },
+    token:       if *token == json!({ "contents": "read" }) {
+      TokenAccess::ReadContents
+    } else if *token == json!({ "contents": "write" }) {
+      TokenAccess::WriteContents
+    } else {
+      TokenAccess::Other
+    },
+    needs:       needs_of(job),
+    environment: own_key(job, "environment", &json!("itf-cache-publish")),
+    concurrency: own_key(
+      job,
+      "concurrency",
+      &json!({ "group": "itf-cache-publish-mirror", "queue": "max", "cancel-in-progress": false }),
+    ),
+    env:         own_key(job, "env", &json!({ "GH_TOKEN": "${{ github.token }}", "RELEASE_TAG": "itf-cache-v1" })),
+    unknown_key: has_other_key(job, &known),
   }
-  if frame != expected.frame {
-    return Err("its guard, runner, environment, permissions, needs, or concurrency changed");
-  }
-  if secrets_of(job) != expected.secrets {
-    return Err("it may read only its reviewed secrets");
-  }
-  let actions = steps.iter().filter_map(|step| step["uses"].as_str());
-  if !actions.map(|uses| uses.split('@').next().unwrap_or_default()).eq(expected.actions.iter().copied()) {
-    return Err("it may use only its reviewed actions");
-  }
-  let commands = steps.iter().flat_map(|step| run_of(step).lines()).filter_map(|line| line.trim().strip_prefix(XTASK));
-  if !commands.eq(expected.commands.iter().copied()) {
-    return Err("its `xtask itf-cache` commands changed");
-  }
-  if !masks_the_address_first(steps) {
-    return Err("it must mask the address of the bucket before any other step gets a secret");
-  }
-  if steps.iter().any(|step| run_of(step).contains("GITHUB_ENV") || step.get("continue-on-error").is_some()) {
-    return Err("no step may write GITHUB_ENV or continue on an error");
-  }
-  Ok(())
 }
 
-/// An existing asset stays, and only the cleanup after an upload deletes old ones.
-fn check_mirror(job: &Value) -> Result<(), &'static str> {
-  let steps = job["steps"].as_array().map(Vec::as_slice).unwrap_or_default();
-  let with = |text: &str| steps.iter().filter(|step| run_of(step).contains(text)).collect::<Vec<_>>();
-  if steps.iter().any(|step| ["--clobber", "cargo ", "git "].iter().any(|text| run_of(step).contains(text))) {
-    return Err("it may neither replace an asset nor run code of the repository");
+fn step_of(step: &Value) -> PublishStep {
+  let run = run_of(step);
+  PublishStep {
+    holds_secret:      secrets_of(step) != SecretUse::default(),
+    masks_address:     step["env"] == json!({ "ENDPOINT": "${{ secrets.ITF_CACHE_S3_ENDPOINT }}" })
+      && run.contains(r#"printf '::add-mask::%s\n' "$url" "$authority" "$host""#),
+    runs_xtask:        run.starts_with(XTASK),
+    writes_github_env: run.contains("GITHUB_ENV"),
+    ignores_failure:   step.get("continue-on-error").is_some(),
   }
-  if !matches!(with("gh release create").as_slice(), [step] if run_of(step).contains("--prerelease")) {
-    return Err("it must create the release as a prerelease");
-  }
-  let uploads = with("gh release upload");
-  let cleanups: Vec<_> = steps.iter().filter(|step| step["env"].get("KEEP").is_some()).collect();
-  let in_order = matches!((uploads.as_slice(), cleanups.as_slice()), ([upload], [cleanup])
-    if upload["id"] == "upload"
-      && cleanup["if"] == "steps.upload.outputs.release != ''"
-      && cleanup["env"]["KEEP"] == "300");
-  if !in_order {
-    return Err("it must keep the newest 300 snapshots, and delete others only after an upload");
-  }
-  Ok(())
 }
 
-pub(super) fn check(doc: &Value) -> Check {
+fn mirror_step_of(step: &Value) -> MirrorStep {
+  let run = run_of(step);
+  let keep = step["env"].get("KEEP");
+  MirrorStep {
+    replaces_asset:       run.contains("--clobber"),
+    runs_repository_code: run.contains("cargo ") || run.contains("git "),
+    creates_release:      run.contains("gh release create"),
+    prerelease:           run.contains("--prerelease"),
+    uploads:              run.contains("gh release upload"),
+    reports_upload:       step["id"] == "upload",
+    cleans_up:            keep.is_some(),
+    waits_for_upload:     step["if"] == "steps.upload.outputs.release != ''",
+    // The script computes with the text, in which a leading zero would mean an octal number.
+    keeps:                keep
+      .and_then(Value::as_str)
+      .and_then(|text| text.parse().ok().filter(|count: &u32| count.to_string() == text)),
+  }
+}
+
+fn job_fault(job: PublishJob, value: &Value) -> Option<PublishJobFault> {
+  let steps = steps_of(value);
+  let uses = steps.iter().filter_map(|step| step["uses"].as_str());
+  let actions: Vec<_> = uses.map(|uses| classify_action(uses.split('@').next().unwrap_or_default())).collect();
+  let lines = steps.iter().flat_map(|step| run_of(step).lines());
+  let commands: Vec<_> = lines.filter_map(|line| line.trim().strip_prefix(XTASK)).map(classify_command).collect();
+  let steps: Vec<_> = steps.iter().map(step_of).collect();
+  publish_job_fault(job, JobFacts {
+    frame:    frame_of(value),
+    secrets:  secrets_of(value),
+    actions:  &actions,
+    commands: &commands,
+    steps:    &steps,
+  })
+}
+
+fn explain_job(fault: PublishJobFault) -> &'static str {
+  match fault {
+    | PublishJobFault::Frame => "its guard, runner, environment, permissions, needs, or concurrency changed",
+    | PublishJobFault::Secrets => "it may read only its reviewed secrets",
+    | PublishJobFault::Actions => "it may use only its reviewed actions",
+    | PublishJobFault::Commands => "its `xtask itf-cache` commands changed",
+    | PublishJobFault::MaskOrder => "it must mask the address of the bucket before any other step gets a secret",
+    | PublishJobFault::UnsafeStep => "no step may write GITHUB_ENV or continue on an error",
+  }
+}
+
+fn explain_mirror(fault: MirrorFault) -> &'static str {
+  match fault {
+    | MirrorFault::ForbiddenCommand => "it may neither replace an asset nor run code of the repository",
+    | MirrorFault::Prerelease => "it must create the release as a prerelease",
+    | MirrorFault::Generations => "it must keep the newest 300 snapshots, and delete others only after an upload",
+  }
+}
+
+fn workflow_of(doc: &Value, jobs: &Map<String, Value>) -> PublishWorkflow {
   let trigger = json!({
     "push": {
       "branches": ["main"],
@@ -171,22 +166,32 @@ pub(super) fn check(doc: &Value) -> Check {
     },
     "workflow_dispatch": null
   });
-  let known = |key: &String| matches!(key.as_str(), "name" | "on" | "permissions" | "concurrency" | "jobs");
-  if doc["on"] != trigger
-    || doc["permissions"] != json!({ "contents": "read" })
-    || !doc.as_object().is_some_and(|keys| keys.keys().all(known))
-  {
-    return Err("itf-cache-publish.yml: the triggers, the permissions, or the top-level keys changed (#4112)".into());
+  PublishWorkflow {
+    reviewed_triggers: doc["on"] == trigger,
+    read_only:         doc["permissions"] == json!({ "contents": "read" }),
+    unknown_key:       has_other_key(doc, &["name", "on", "permissions", "concurrency", "jobs"]),
+    missing_job:       PublishJob::ALL.iter().any(|job| !jobs.contains_key(job.id())),
+    unknown_job:       jobs.keys().any(|name| PublishJob::ALL.iter().all(|job| job.id() != name)),
   }
-  let expected = jobs();
-  let found = doc["jobs"].as_object().ok_or("itf-cache-publish.yml: no jobs")?;
-  if found.len() != expected.len() {
-    return Err("itf-cache-publish.yml: a job is missing or has no reviewed contract (#4112)".into());
+}
+
+pub(super) fn check(doc: &Value) -> Check {
+  let jobs = doc["jobs"].as_object().ok_or("itf-cache-publish.yml: no jobs")?;
+  if let Some(fault) = publish_workflow_fault(workflow_of(doc, jobs)) {
+    let reason = match fault {
+      | PublishWorkflowFault::TopLevel => "the triggers, the permissions, or the top-level keys changed",
+      | PublishWorkflowFault::Jobs => "a job is missing or has no reviewed contract",
+    };
+    return Err(format!("itf-cache-publish.yml: {reason} (#4112)").into());
   }
-  for job in &expected {
-    check_job(job, &doc["jobs"][job.id])
-      .map_err(|reason| format!("itf-cache-publish.yml: {}: {reason} (#4112)", job.id))?;
+  for job in PublishJob::ALL {
+    if let Some(fault) = job_fault(job, &jobs[job.id()]) {
+      return Err(format!("itf-cache-publish.yml: {}: {} (#4112)", job.id(), explain_job(fault)).into());
+    }
   }
-  check_mirror(&doc["jobs"]["publish-mirror"])
-    .map_err(|reason| format!("itf-cache-publish.yml: publish-mirror: {reason} (#4112)").into())
+  let mirror: Vec<_> = steps_of(&jobs[PublishJob::PublishMirror.id()]).iter().map(mirror_step_of).collect();
+  match mirror_fault(&mirror) {
+    | Some(fault) => Err(format!("itf-cache-publish.yml: publish-mirror: {} (#4112)", explain_mirror(fault)).into()),
+    | None => Ok(()),
+  }
 }

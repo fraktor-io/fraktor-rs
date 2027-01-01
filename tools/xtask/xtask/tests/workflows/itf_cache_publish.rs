@@ -152,6 +152,40 @@ const CASES: &[Case] = &[
     "only after an upload",
   ),
   (
+    "a cleanup before the upload",
+    |d| d["jobs"]["publish-mirror"]["steps"].as_array_mut().unwrap().swap(2, 3),
+    "only after an upload",
+  ),
+  (
+    "a second upload",
+    |d| {
+      let upload = step(d, "publish-mirror", "Upload the snapshot").clone();
+      d["jobs"]["publish-mirror"]["steps"].as_array_mut().unwrap().push(upload);
+    },
+    "only after an upload",
+  ),
+  (
+    "an octal number of generations",
+    |d| step(d, "publish-mirror", "Delete all but")["env"]["KEEP"] = json!("0300"),
+    "the newest 300",
+  ),
+  ("a container", |d| d["jobs"]["publish-s3"]["container"] = json!("ubuntu"), "publish-s3: its guard"),
+  ("an empty need", |d| d["jobs"]["snapshot"]["needs"] = json!(null), "snapshot: its guard"),
+  (
+    "another secret",
+    |d| step(d, "snapshot", "Write the snapshot")["env"]["TOKEN"] = json!("${{ secrets.ITF_CACHE_S3_RW }}"),
+    "snapshot: it may read only its reviewed secrets",
+  ),
+  (
+    "a job with another name",
+    |d| {
+      let jobs = d["jobs"].as_object_mut().unwrap();
+      let job = jobs.remove("round-trip-mirror").unwrap();
+      jobs.insert("round-trip".into(), job);
+    },
+    "a job is missing",
+  ),
+  (
     "overlapping cleanups",
     |d| drop(d["jobs"]["publish-mirror"].as_object_mut().unwrap().remove("concurrency")),
     "publish-mirror: its guard",

@@ -6,6 +6,7 @@ pub mod cargo_mutants;
 pub mod check_needs;
 pub mod contract;
 pub mod heavy;
+pub mod itf_cache_publish;
 mod mbt_gate;
 pub mod publisher_queue;
 pub mod release_tags;
