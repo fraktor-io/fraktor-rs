@@ -38,7 +38,9 @@ use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-  mbt_support_test::{assert_rejects_mutants, pick, replay_cached_runs, replay_mbt, Mutant},
+  mbt_support_test::{
+    assert_rejects_cached_run_mutants, assert_rejects_mutants, pick, replay_cached_runs, replay_mbt, Mutant,
+  },
   port_user::{Act, PortUser, PortUserStage},
   resting_system::RestingSystem,
 };
@@ -508,10 +510,21 @@ fn eager_future_sink_follows_the_cached_runs() {
 #[test]
 fn eager_future_sink_follows_the_cached_runs_on_threads() {
   replay_cached_runs("eager_future_sink_contract", RUNS, Eager::on_threads);
+  let divergences: Vec<_> = MUTANTS
+    .iter()
+    .map(|mutant| (mutant.name, mutant.diverges.split_once(' ').expect("the run and its divergence").1))
+    .collect();
+  assert_rejects_cached_run_mutants("eager_future_sink_contract/mutant", &divergences, Eager::on_threads);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn eager_future_sink_rejects_the_mutants() {
   assert_rejects_mutants(SPEC, MUTANTS, Eager::on_this_thread);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn eager_future_sink_rejects_the_mutants_on_threads() {
+  assert_rejects_mutants(SPEC, MUTANTS, Eager::on_threads);
 }
