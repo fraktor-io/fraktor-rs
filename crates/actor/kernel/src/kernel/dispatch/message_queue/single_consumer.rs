@@ -18,8 +18,8 @@
 
 use super::{MessageQueue, UnboundedQueue};
 use crate::kernel::{
-  actor::dispatch_settings::CapacityLimit, dispatch::message_queue::ClassifiedEnvelope, message::Envelope,
-  sync::LockCell,
+  actor::dispatch_settings::CapacityLimit, dispatch::message_queue::ClassifiedEnvelope, drop_one_by_one::DropOneByOne,
+  message::Envelope, sync::LockCell,
 };
 use alloc::{collections::VecDeque, vec::Vec};
 use core::{mem, num::NonZeroUsize};
@@ -31,15 +31,16 @@ pub(crate) enum SingleConsumerQueue {
   Unlimited(UnboundedQueue),
   /// A sender compares the length with the bound and adds its envelope in one
   /// step, inside the lock.
-  Limited { bound: NonZeroUsize, messages: LockCell<VecDeque<Envelope>> },
+  Limited { bound: NonZeroUsize, messages: LockCell<DropOneByOne<VecDeque<Envelope>>> },
 }
 
 impl SingleConsumerQueue {
   pub(crate) fn new(capacity: CapacityLimit, locks: &dyn LockFactory) -> Self {
     match capacity {
       | CapacityLimit::Unlimited => Self::Unlimited(UnboundedQueue::new(locks)),
-      | CapacityLimit::Limited(bound) => {
-        Self::Limited { bound, messages: LockCell::new(locks.new_lock(), "SingleConsumerQueue", VecDeque::new()) }
+      | CapacityLimit::Limited(bound) => Self::Limited {
+        bound,
+        messages: LockCell::new(locks.new_lock(), "SingleConsumerQueue", DropOneByOne::default()),
       },
     }
   }
@@ -65,7 +66,7 @@ impl MessageQueue for SingleConsumerQueue {
   fn dequeue(&self) -> Option<Envelope> {
     match self {
       | Self::Unlimited(queue) => queue.dequeue(),
-      | Self::Limited { messages, .. } => messages.with(VecDeque::pop_front),
+      | Self::Limited { messages, .. } => messages.with(|messages| messages.pop_front()),
     }
   }
 
@@ -86,7 +87,7 @@ impl MessageQueue for SingleConsumerQueue {
   fn drain(&self) -> Vec<Envelope> {
     match self {
       | Self::Unlimited(queue) => queue.drain(),
-      | Self::Limited { messages, .. } => Vec::from(messages.with(mem::take)),
+      | Self::Limited { messages, .. } => Vec::from(messages.with(mem::take).into_inner()),
     }
   }
 

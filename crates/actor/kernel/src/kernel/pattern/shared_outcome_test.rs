@@ -23,6 +23,7 @@ use std::sync::Mutex;
 
 use super::{shared_outcome, unshare};
 use crate::kernel::execution_host::catch_unwind;
+use crate::kernel::tests::in_a_child_process;
 
 #[derive(Default)]
 struct Wakes(AtomicUsize);
@@ -161,4 +162,20 @@ fn a_result_that_nobody_awaits_may_panic_as_it_is_dropped() {
   let completed = catch_unwind(|| completer.try_complete(Loud(Arc::clone(&drops))).is_ok());
   assert!(completed.is_ok_and(|taken| taken), "the panic of the drop stays inside");
   assert_eq!(drops.load(Ordering::Relaxed), 1);
+}
+
+/// What waits for a result may be code of the user that panics as it goes (#4089).
+#[test]
+fn a_completer_that_goes_without_a_result_keeps_the_panics_of_the_callbacks_inside() {
+  let name = "a_completer_that_goes_without_a_result_keeps_the_panics_of_the_callbacks_inside";
+  in_a_child_process(module_path!(), name, |bombs| {
+    bombs.go_with(2, || {
+      let (completer, handle) = shared_outcome::<()>();
+      for waiting in [handle.clone(), handle] {
+        let held = bombs.bomb();
+        waiting.on_complete(move |_| held.touch());
+      }
+      completer
+    });
+  });
 }

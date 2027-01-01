@@ -226,10 +226,14 @@ impl Replay {
   }
 
   fn overflow_ranks(&self, context: usize) -> Vec<i32> {
-    self
-      .queue
-      .overflow
-      .with(|map| map.get(&context).into_iter().flatten().map(|classified| classified.priority().rank()).collect())
+    self.queue.overflow.with(|map| {
+      map
+        .get(&context)
+        .into_iter()
+        .flat_map(|held| held.iter())
+        .map(|classified| classified.priority().rank())
+        .collect()
+    })
   }
 
   fn observed(&self) -> Observed {

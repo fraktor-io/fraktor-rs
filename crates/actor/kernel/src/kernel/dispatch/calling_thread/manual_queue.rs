@@ -20,9 +20,10 @@ use alloc::collections::{BTreeMap, VecDeque};
 
 use crate::kernel::dispatch::calling_thread::{CountedTask, ManualTask};
 use crate::kernel::dispatch::mailbox::MailboxCell;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 
 pub(super) struct ManualQueue<C> {
-  pub(super) tasks: VecDeque<CountedTask<C>>,
+  pub(super) tasks: DropOneByOne<VecDeque<CountedTask<C>>>,
   /// How many runs of each mailbox the list holds, by the mailbox's
   /// address, so that a closing mailbox without a waiting run is told so
   /// without walking the list.
@@ -31,7 +32,7 @@ pub(super) struct ManualQueue<C> {
 
 impl<C: MailboxCell> ManualQueue<C> {
   pub(super) fn new() -> Self {
-    Self { tasks: VecDeque::new(), queued_runs: BTreeMap::new() }
+    Self { tasks: DropOneByOne::default(), queued_runs: BTreeMap::new() }
   }
 
   /// Puts `task` at the back of the list.

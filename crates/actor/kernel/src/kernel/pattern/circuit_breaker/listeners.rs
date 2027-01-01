@@ -22,6 +22,7 @@ use core::time::Duration;
 use fraktor_actor_domain::pattern::CircuitBreakerPhase;
 
 use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
 
 /// The callback of a transition or of a refused call.
@@ -40,13 +41,13 @@ pub(crate) type CallListener = Arc<CallFn>;
 /// (Pekko keeps each in a `CopyOnWriteArrayList`).
 #[derive(Default)]
 pub(crate) struct CircuitBreakerListeners {
-  close: Vec<TransitionListener>,
-  open: Vec<TransitionListener>,
-  half_open: Vec<TransitionListener>,
-  breaker_open: Vec<TransitionListener>,
-  call_success: Vec<CallListener>,
-  call_failure: Vec<CallListener>,
-  call_timeout: Vec<CallListener>,
+  close: DropOneByOne<Vec<TransitionListener>>,
+  open: DropOneByOne<Vec<TransitionListener>>,
+  half_open: DropOneByOne<Vec<TransitionListener>>,
+  breaker_open: DropOneByOne<Vec<TransitionListener>>,
+  call_success: DropOneByOne<Vec<CallListener>>,
+  call_failure: DropOneByOne<Vec<CallListener>>,
+  call_timeout: DropOneByOne<Vec<CallListener>>,
 }
 
 impl CircuitBreakerListeners {
@@ -54,7 +55,7 @@ impl CircuitBreakerListeners {
     self.transition_mut(phase).push(listener);
   }
 
-  pub(crate) fn transition(&self, phase: CircuitBreakerPhase) -> Vec<TransitionListener> {
+  pub(crate) fn transition(&self, phase: CircuitBreakerPhase) -> DropOneByOne<Vec<TransitionListener>> {
     match phase {
       | CircuitBreakerPhase::Closed => self.close.clone(),
       | CircuitBreakerPhase::Open => self.open.clone(),
@@ -74,7 +75,7 @@ impl CircuitBreakerListeners {
     self.breaker_open.push(listener);
   }
 
-  pub(crate) fn breaker_open(&self) -> Vec<TransitionListener> {
+  pub(crate) fn breaker_open(&self) -> DropOneByOne<Vec<TransitionListener>> {
     self.breaker_open.clone()
   }
 
@@ -82,7 +83,7 @@ impl CircuitBreakerListeners {
     self.call_success.push(listener);
   }
 
-  pub(crate) fn call_success(&self) -> Vec<CallListener> {
+  pub(crate) fn call_success(&self) -> DropOneByOne<Vec<CallListener>> {
     self.call_success.clone()
   }
 
@@ -90,7 +91,7 @@ impl CircuitBreakerListeners {
     self.call_failure.push(listener);
   }
 
-  pub(crate) fn call_failure(&self) -> Vec<CallListener> {
+  pub(crate) fn call_failure(&self) -> DropOneByOne<Vec<CallListener>> {
     self.call_failure.clone()
   }
 
@@ -98,7 +99,7 @@ impl CircuitBreakerListeners {
     self.call_timeout.push(listener);
   }
 
-  pub(crate) fn call_timeout(&self) -> Vec<CallListener> {
+  pub(crate) fn call_timeout(&self) -> DropOneByOne<Vec<CallListener>> {
     self.call_timeout.clone()
   }
 }

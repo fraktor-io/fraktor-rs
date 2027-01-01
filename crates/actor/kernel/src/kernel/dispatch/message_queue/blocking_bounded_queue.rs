@@ -25,6 +25,7 @@ use fraktor_actor_port::{execution_host, sync::LockFactory, WakeSignal};
 use crate::kernel::{
   actor::dispatch_settings::PushTimeout,
   dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, PushWaitDecision},
+  drop_one_by_one::DropOneByOne,
   message::Envelope,
   sync::{Arc, LockCell},
 };
@@ -42,7 +43,7 @@ const LONGEST_SLEEP: Duration = Duration::from_secs(1);
 pub(crate) type RoomSignal = Arc<Box<dyn WakeSignal>>;
 
 struct Held {
-  envelopes: VecDeque<Envelope>,
+  envelopes: DropOneByOne<VecDeque<Envelope>>,
   waiting: Vec<RoomSignal>,
 }
 
@@ -88,7 +89,7 @@ impl BlockingBoundedQueue {
       held: LockCell::new(
         locks.new_lock(),
         "BlockingBoundedQueue::held",
-        Held { envelopes: VecDeque::new(), waiting: Vec::new() },
+        Held { envelopes: DropOneByOne::default(), waiting: Vec::new() },
       ),
     }
   }
@@ -195,7 +196,7 @@ impl MessageQueue for BlockingBoundedQueue {
     // The queue is swapped out whole, so a closed mailbox keeps no buffer
     // and no envelope is dropped inside the lock. The waiting senders are
     // woken later, by `wake_waiting_senders`.
-    Vec::from(self.held.with(|held| mem::take(&mut held.envelopes)))
+    Vec::from(self.held.with(|held| mem::take(&mut held.envelopes)).into_inner())
   }
 
   fn wake_waiting_senders(&self) {

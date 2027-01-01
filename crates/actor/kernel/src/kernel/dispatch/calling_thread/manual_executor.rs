@@ -621,9 +621,9 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// usually stops inside its own run, whose reservation is out of the list
   /// while it runs, so most stops find nothing to take and leave the list as
   /// it is without walking it.
-  pub(crate) fn take_runs_of(&self, mailbox: &Mailbox<C>) -> Vec<CountedTask<C>> {
+  pub(crate) fn take_runs_of(&self, mailbox: &Mailbox<C>) -> DropOneByOne<Vec<CountedTask<C>>> {
     self.tasks.with(|tasks| {
-      let mut taken = Vec::new();
+      let mut taken = DropOneByOne(Vec::new());
       let Some(queue) = tasks else {
         return taken;
       };
@@ -638,7 +638,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
           | _ => kept.push_back(task),
         }
       }
-      *tasks = kept;
+      tasks.0 = kept;
       taken
     })
   }
@@ -654,7 +654,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
 
   /// Takes every task and refuses any later one, for a system that
   /// terminates. The caller drops them outside the lock.
-  pub(crate) fn close(&self) -> VecDeque<CountedTask<C>> {
+  pub(crate) fn close(&self) -> DropOneByOne<VecDeque<CountedTask<C>>> {
     self.tasks.with(Option::take).map(|queue| queue.tasks).unwrap_or_default()
   }
 }

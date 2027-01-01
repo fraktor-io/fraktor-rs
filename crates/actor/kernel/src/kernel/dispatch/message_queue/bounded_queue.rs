@@ -22,6 +22,7 @@ use core::mem;
 
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::MessageQueue;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::LockCell;
 use fraktor_actor_port::sync::LockFactory;
@@ -34,14 +35,14 @@ use fraktor_actor_port::sync::LockFactory;
 /// queue that waits lives in the std adaptor.
 pub struct BoundedQueue {
   capacity: usize,
-  envelopes: LockCell<VecDeque<Envelope>>,
+  envelopes: LockCell<DropOneByOne<VecDeque<Envelope>>>,
 }
 
 impl BoundedQueue {
   /// Creates an empty queue that holds at most `capacity` envelopes, guarded
   /// by a lock from `locks`. A capacity of 0 rejects every envelope.
   pub fn new(capacity: usize, locks: &dyn LockFactory) -> Self {
-    Self { capacity, envelopes: LockCell::new(locks.new_lock(), "BoundedQueue::envelopes", VecDeque::new()) }
+    Self { capacity, envelopes: LockCell::new(locks.new_lock(), "BoundedQueue::envelopes", DropOneByOne::default()) }
   }
 }
 
@@ -79,7 +80,7 @@ impl MessageQueue for BoundedQueue {
   }
 
   fn dequeue(&self) -> Option<Envelope> {
-    self.envelopes.with(VecDeque::pop_front)
+    self.envelopes.with(|queue| queue.pop_front())
   }
 
   fn has_messages(&self) -> bool {
@@ -93,6 +94,6 @@ impl MessageQueue for BoundedQueue {
   fn drain(&self) -> Vec<Envelope> {
     // The queue is swapped out whole, so a closed mailbox keeps no buffer
     // and no envelope is dropped inside the lock.
-    Vec::from(self.envelopes.with(mem::take))
+    Vec::from(self.envelopes.with(mem::take).into_inner())
   }
 }

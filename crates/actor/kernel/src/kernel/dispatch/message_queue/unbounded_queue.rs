@@ -23,6 +23,8 @@ use core::mem;
 
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
 use crate::kernel::dispatch::message_queue::MessageQueue;
+use crate::kernel::drop_one_by_one::DropOneByOne;
+use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::atomic_list::AtomicList;
 use crate::kernel::sync::atomic_list::LatestFirst;
@@ -53,7 +55,7 @@ type EnvelopeNode = ListNode<Envelope>;
 /// comes later is handed back.
 pub struct UnboundedQueue {
   incoming: AtomicList<Envelope>,
-  outgoing: LockCell<VecDeque<Box<EnvelopeNode>>>,
+  outgoing: LockCell<DropOneByOne<VecDeque<Box<EnvelopeNode>>>>,
 }
 
 impl UnboundedQueue {
@@ -61,7 +63,7 @@ impl UnboundedQueue {
   pub fn new(locks: &dyn LockFactory) -> Self {
     Self {
       incoming: AtomicList::new(),
-      outgoing: LockCell::new(locks.new_lock(), "UnboundedQueue::outgoing", VecDeque::new()),
+      outgoing: LockCell::new(locks.new_lock(), "UnboundedQueue::outgoing", DropOneByOne::default()),
     }
   }
 
@@ -81,7 +83,7 @@ impl UnboundedQueue {
   }
 
   // Closes the queue. The caller frees the nodes outside the lock.
-  fn take_rest(&self) -> VecDeque<Box<EnvelopeNode>> {
+  fn take_rest(&self) -> DropOneByOne<VecDeque<Box<EnvelopeNode>>> {
     self.outgoing.with(|outgoing| {
       append(self.incoming.close(), outgoing);
       mem::take(outgoing)
@@ -93,6 +95,16 @@ impl UnboundedQueue {
   // envelope between the two reads.
   fn holds_envelope(&self) -> bool {
     self.outgoing.with(|outgoing| !outgoing.is_empty() || self.incoming.holds_value())
+  }
+}
+
+/// Drops the messages that no consumer has moved yet one at a time, as `outgoing` drops its own. By
+/// itself, the list goes on after a panic of one drop, but not after a second one.
+impl Drop for UnboundedQueue {
+  fn drop(&mut self) {
+    for node in self.incoming.close() {
+      ignore_unwind(|| drop(node));
+    }
   }
 }
 

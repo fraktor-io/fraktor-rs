@@ -30,6 +30,7 @@ use core::task::Waker;
 
 use fraktor_actor_port::sync::LockFactory;
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 
 pub(crate) use outcome_completer::OutcomeCompleter;
@@ -43,9 +44,9 @@ type OutcomeCallback<R> = Box<dyn FnOnce(Arc<R>) + Send>;
 
 enum Phase<R> {
   Pending {
-    callbacks: Vec<OutcomeCallback<R>>,
+    callbacks: DropOneByOne<Vec<OutcomeCallback<R>>>,
     /// The waker of each handle that waits, by the number of the handle.
-    wakers: Vec<(u64, Waker)>,
+    wakers: DropOneByOne<Vec<(u64, Waker)>>,
   },
   /// The result is kept for the handles. It goes with the last one.
   Completed(Option<Arc<R>>),
@@ -70,7 +71,7 @@ struct SharedOutcome<R> {
 
 impl<R> SharedOutcome<R> {
   fn new() -> Self {
-    let phase = Phase::Pending { callbacks: Vec::new(), wakers: Vec::new() };
+    let phase = Phase::Pending { callbacks: DropOneByOne::default(), wakers: DropOneByOne::default() };
     let state = OutcomeState { phase, handles: 1, next_handle: 1 };
     Self { state: LockCell::new(SpinLockFactory.new_lock(), "SharedOutcome::state", state) }
   }

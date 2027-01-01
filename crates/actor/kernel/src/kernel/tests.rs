@@ -10,6 +10,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+mod bombs;
 mod channel_boundary;
 mod condition_one_clones_mbt_test;
 mod condvar_signal;
@@ -34,6 +35,7 @@ mod unwind_catcher;
 #[cfg(feature = "blocking-api")]
 mod wait_hook;
 
+pub(crate) use bombs::{in_a_child_process, Bomb, Bombs};
 pub(crate) use channel_boundary::ChannelBoundary;
 pub(crate) use condvar_signal::CondvarSignal;
 pub(crate) use deadline::finishes_within;
