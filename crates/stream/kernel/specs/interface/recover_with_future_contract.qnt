@@ -2,12 +2,14 @@
 // spec-kind: interface
 // spec-version: 0.2.0
 //
-// What a receiver sees behind `recoverWithRetries` when the alternatives are `Source.future`: a future
-// that is complete is read at once, and one that is not complete is run as a source of its own.
+// What a receiver sees behind `recoverWithRetries` when the alternatives are `Source.future`, `Source.empty`, or
+// a source whose materialization fails: a future that is complete is read at once, and one that is not complete
+// is run as a source of its own. The empty source completes the stream, and a failed materialization fails it
+// with its own error, which is not recovered again.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2355-2441
-// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:73-98, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:273-283, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:305-355, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:487-561, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:638-655
+// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:60-98, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:273-283, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:305-355, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:395-415, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:487-561, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:601-617, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:638-655
 // Differences: none.
 //
 // The sender fails without an element. One failure reaches some futures that have failed already and then
@@ -19,11 +21,13 @@ module recover_with_future_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:273-355
   pure val LIMITS = Set(-1, 0, 1, 2)
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2376-2395
-  type Answer = Resolved | Unresolved | NoMatch
+  // `EmptySource` is `Source.empty`, and `BrokenSource` a source whose materialization fails.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2376-2412
+  type Answer = Resolved | Unresolved | NoMatch | EmptySource | BrokenSource
 
+  // `FailedToStart` is a failure with the error of the materialization, `Failed` one with any other error.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2373-2438
-  type Phase = Running | Completed | Failed | Left
+  type Phase = Running | Completed | Failed | FailedToStart | Left
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2376-2395
   type Answers = { failed: int, last: Answer }
@@ -32,8 +36,9 @@ module recover_with_future_contract {
   // the end that the receiver sees, and whether the stream still holds an unresolved future.
   type Seen = { got: int, handled: int, phase: Phase, waiting: bool }
 
+  // `chosen` is what the partial function gave last, or `NoMatch` before that.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2364-2441
-  type State = { seen: Seen, limit: int, attempts: int, asked: bool, held: bool }
+  type State = { seen: Seen, limit: int, attempts: int, asked: bool, held: bool, chosen: Answer }
 
   // fraktor-added: the step that a replay plays.
   type Action =
@@ -54,7 +59,7 @@ module recover_with_future_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2364
   pure def initial(limit: int): State = {
     seen: { got: 0, handled: 0, phase: Running, waiting: false },
-    limit: limit, attempts: 0, asked: false, held: false,
+    limit: limit, attempts: 0, asked: false, held: false, chosen: NoMatch,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2375
@@ -84,13 +89,27 @@ module recover_with_future_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2392-2394
   pure def switched(s: State): State = { ...counted(s), seen: { ...s.seen, waiting: true } }
 
+  // Without an attempt and without a demand.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2378-2379
+  pure def completedByTheEmptySource(s: State): State = { ...s, seen: { ...s.seen, phase: Completed } }
+
+  // `switchTo` throws inside the handler, so the interpreter fails the stage with that error
+  // (GraphInterpreter.scala:454-472).
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2410-2432
+  pure def failedToStart(s: State): State = counted({ ...s, seen: { ...s.seen, phase: FailedToStart } })
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2375-2417
   pure def answered(s: State, last: Answer): State =
     if (not(mayTry(s))) failed(s)
-    else match last {
-      | Resolved => emitted(handled(s))
-      | Unresolved => switched(handled(s))
-      | NoMatch => failed(handled(s))
+    else {
+      val asked = { ...handled(s), chosen: last }
+      match last {
+        | Resolved => emitted(asked)
+        | Unresolved => switched(asked)
+        | NoMatch => failed(asked)
+        | EmptySource => completedByTheEmptySource(asked)
+        | BrokenSource => failedToStart(asked)
+      }
     }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2372-2418
@@ -131,7 +150,7 @@ module recover_with_future_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2367
   action upstreamFails: bool = {
     nondet failed = 0.to(MAX_FAILED).oneOf()
-    nondet last = Set(Resolved, Unresolved, NoMatch).oneOf()
+    nondet last = Set(Resolved, Unresolved, NoMatch, EmptySource, BrokenSource).oneOf()
     upstreamFailsWith({ failed: failed, last: last })
   }
 
@@ -150,7 +169,7 @@ module recover_with_future_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2424
   action promiseFails: bool = {
     nondet failed = 0.to(MAX_FAILED).oneOf()
-    nondet last = Set(Resolved, Unresolved, NoMatch).oneOf()
+    nondet last = Set(Resolved, Unresolved, NoMatch, EmptySource, BrokenSource).oneOf()
     promiseFailsWith({ failed: failed, last: last })
   }
 
@@ -177,7 +196,13 @@ module recover_with_future_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2388
   val completesWithTheElement: bool =
-    state.seen.got == (if (state.seen.phase == Completed) 1 else 0)
+    state.seen.got == (if (state.seen.phase == Completed and state.chosen != EmptySource) 1 else 0)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2378-2379
+  val theEmptySourceCompletes: bool = state.chosen == EmptySource implies state.seen.phase == Completed
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:395-415
+  val aBrokenSourceFailsWithItsError: bool = state.chosen == BrokenSource iff state.seen.phase == FailedToStart
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2420-2435
   val waitsOnlyWhileRunning: bool = state.seen.waiting implies state.seen.phase == Running
@@ -187,6 +212,8 @@ module recover_with_future_contract {
     theLimitHolds,
     anUnresolvedFutureCounts,
     completesWithTheElement,
+    theEmptySourceCompletes,
+    aBrokenSourceFailsWithItsError,
     waitsOnlyWhileRunning,
   }
 
@@ -257,4 +284,45 @@ module recover_with_future_contract {
   run noAttemptIsAllowedTest = begin(0)
     .then(upstreamFailsWith({ failed: 0, last: Resolved }))
     .expect(state.seen.handled == 0 and state.seen.phase == Failed and invariant)
+
+  // The demand of the receiver is not needed.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:60-71
+  run emptySourceTest = begin(-1)
+    .then(upstreamFailsWith({ failed: 0, last: EmptySource }))
+    .expect(state.seen.got == 0 and state.seen.phase == Completed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:601-617
+  run failedFuturesThenTheEmptySourceTest = begin(-1)
+    .then(request).then(upstreamFailsWith({ failed: 2, last: EmptySource }))
+    .expect(state.seen.handled == 3 and state.seen.got == 0 and state.seen.phase == Completed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2424
+  run theEmptySourceFollowsAFailedPromiseTest = begin(2)
+    .then(request).then(upstreamFailsWith({ failed: 0, last: Unresolved }))
+    .then(promiseFailsWith({ failed: 0, last: EmptySource }))
+    .expect(state.seen.handled == 2 and state.seen.phase == Completed and invariant)
+
+  // The limit is used up before the partial function can give the empty source.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2416-2417
+  run noAttemptIsLeftForTheEmptySourceTest = begin(1)
+    .then(request).then(upstreamFailsWith({ failed: 1, last: EmptySource }))
+    .expect(state.seen.handled == 1 and state.seen.phase == Failed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:395-415
+  run brokenSourceTest = begin(1)
+    .then(request).then(upstreamFailsWith({ failed: 0, last: BrokenSource }))
+    .expect(state.seen.handled == 1 and state.seen.phase == FailedToStart and invariant)
+
+  // The partial function is not asked about the error of the materialization, although attempts are left.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2410-2432
+  run aBrokenSourceIsNotRecoveredTest = begin(-1)
+    .then(upstreamFailsWith({ failed: 1, last: BrokenSource }))
+    .expect(state.seen.handled == 2 and state.seen.phase == FailedToStart and invariant)
+    .then(idle)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2424
+  run aBrokenSourceFollowsAFailedPromiseTest = begin(-1)
+    .then(request).then(upstreamFailsWith({ failed: 0, last: Unresolved }))
+    .then(promiseFailsWith({ failed: 0, last: BrokenSource }))
+    .expect(state.seen.handled == 2 and state.seen.phase == FailedToStart and invariant)
 }
