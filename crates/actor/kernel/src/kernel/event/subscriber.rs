@@ -35,8 +35,12 @@ struct Delivery {
 /// An actor that listens to a channel, and how an event reaches it.
 ///
 /// Mirrors the `Subscriber` of `EventStream`, an `ActorRef` that `publish`
-/// tells the event (`event/EventStream.scala:51-54`). Two subscribers are equal
-/// when their actors are, so the stream picks an actor once for each event.
+/// tells the event (`event/EventStream.scala:51-54`).
+///
+/// One actor may be [told](Self::told) the events of a channel and be
+/// [handed](Self::handed) them as well, which are two entries of the table. They
+/// are one subscriber all the same: a publication picks the actor once, and
+/// hands it the event when one of its entries does.
 ///
 /// The delivery never changes. A publication that has picked its recipients
 /// therefore reaches them as they had subscribed, whatever the table says by
@@ -66,6 +70,11 @@ impl Subscriber {
     &self.actor
   }
 
+  /// Whether the actor gets the event in a form of its own.
+  pub(super) const fn is_handed(&self) -> bool {
+    self.delivery.is_some()
+  }
+
   /// Sends the event in `message` to the actor, from no sender.
   pub(super) fn publish(&self, message: &Message) {
     match &self.delivery {
@@ -75,12 +84,14 @@ impl Subscriber {
   }
 }
 
+/// Whether two entries are of one actor and reach it in the same way.
 impl PartialEq for Subscriber {
   fn eq(&self, other: &Self) -> bool {
-    self.actor == other.actor
+    self.actor == other.actor && self.is_handed() == other.is_handed()
   }
 }
 
+/// Whether the entry is one of the actor.
 impl PartialEq<ActorRef> for Subscriber {
   fn eq(&self, other: &ActorRef) -> bool {
     self.actor == *other

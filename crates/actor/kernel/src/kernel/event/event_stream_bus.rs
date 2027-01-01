@@ -86,8 +86,13 @@ impl EventStreamBus {
     self.add(&Subscriber::told(Self::require_subscriber(subscriber)), event_class)
   }
 
-  /// Subscribes `subscriber` to `event_class`, and answers whether the table
-  /// changed. An actor that the channel has already keeps its first delivery.
+  /// Subscribes `subscriber` to `event_class`, and answers whether its actor is
+  /// new to the channel or to one below it.
+  ///
+  /// The set of a Pekko channel holds the actor alone (`event/EventBus.scala:156-160`),
+  /// so the order in which an actor subscribes makes no difference. One that is
+  /// told the events of a channel already is handed them from now on when
+  /// `subscriber` does so, and one that is handed them stays so.
   pub(super) fn add(&self, subscriber: &Subscriber, event_class: EventClass) -> bool {
     self.state.with(|state| state.subscribe(subscriber, event_class))
   }
@@ -182,7 +187,7 @@ impl EventStreamBus {
   /// Mirrors the `initiallySubscribed` set that Pekko registers with an
   /// unsubscriber when it starts.
   pub(crate) fn subscribers(&self) -> Vec<ActorRef> {
-    self.state.with(|state| state.subscribers()).iter().map(|subscriber| subscriber.actor().clone()).collect()
+    self.state.with(|state| state.subscribers())
   }
 }
 
@@ -298,9 +303,7 @@ impl BusState {
           }
         }
         for subscriber in &removed {
-          if !parent_subs.contains(subscriber) {
-            self.remove_inherited(descendant, parent, subscriber.actor());
-          }
+          self.remove_stale_inherited(descendant, parent, subscriber.actor(), &parent_subs);
         }
       }
     }
@@ -394,25 +397,20 @@ impl BusState {
       .collect()
   }
 
-  fn insert_own(&mut self, class: EventClass, subscriber: &Subscriber) -> bool {
+  fn insert_own(&mut self, class: EventClass, subscriber: &Subscriber) {
     let index = self.ensure(class);
-    let own = &mut self.channels[index].1;
-    if own.iter().any(|existing| existing == subscriber) {
-      return false;
-    }
-    own.push(subscriber.clone());
-    true
+    push_unique(&mut self.channels[index].1, subscriber.clone());
   }
 
+  /// Adds `subscriber` to what `class` inherits from `parent`, and answers
+  /// whether its actor is new there.
   fn insert_inherited(&mut self, class: EventClass, parent: EventClass, subscriber: &Subscriber) -> bool {
     let index = self.ensure(class);
     let inherited = &mut self.channels[index].2;
     if let Some((_, subscribers)) = inherited.iter_mut().find(|(p, _)| *p == parent) {
-      if subscribers.iter().any(|existing| existing == subscriber) {
-        return false;
-      }
-      subscribers.push(subscriber.clone());
-      return true;
+      let is_new = !subscribers.iter().any(|existing| existing == subscriber.actor());
+      push_unique(subscribers, subscriber.clone());
+      return is_new;
     }
     inherited.push((parent, vec![subscriber.clone()]));
     true
@@ -428,7 +426,15 @@ impl BusState {
     own.len() != before
   }
 
-  fn remove_inherited(&mut self, class: EventClass, parent: EventClass, subscriber: &ActorRef) -> bool {
+  /// Removes the entries of `subscriber` that `class` inherits from `parent`
+  /// and that are no longer among `held`, the entries of the parent.
+  fn remove_stale_inherited(
+    &mut self,
+    class: EventClass,
+    parent: EventClass,
+    subscriber: &ActorRef,
+    held: &[Subscriber],
+  ) -> bool {
     let Some(index) = self.channel_index(class) else {
       return false;
     };
@@ -437,7 +443,7 @@ impl BusState {
       return false;
     };
     let before = subscribers.len();
-    subscribers.retain(|existing| existing != subscriber);
+    subscribers.retain(|existing| existing != subscriber || held.contains(existing));
     subscribers.len() != before
   }
 
@@ -459,7 +465,11 @@ impl BusState {
 
   fn subscribe(&mut self, subscriber: &Subscriber, class: EventClass) -> bool {
     self.ensure(class);
-    let mut changed = if self.channel(class).contains(subscriber) { false } else { self.insert_own(class, subscriber) };
+    let known = self.channel(class);
+    let mut changed = !known.iter().any(|existing| existing == subscriber.actor());
+    if !known.contains(subscriber) {
+      self.insert_own(class, subscriber);
+    }
     let mut descendants = self.descendants_of(class);
     descendants.sort_by_key(|known| self.ancestors(*known).len());
     for descendant in descendants {
@@ -488,9 +498,8 @@ impl BusState {
         .filter(|parent| *parent == class || self.is_descendant_of(*parent, class))
         .collect();
       for parent in parents {
-        if !self.channel(parent).iter().any(|existing| existing == subscriber) {
-          changed |= self.remove_inherited(descendant, parent, subscriber);
-        }
+        let held = self.channel(parent);
+        changed |= self.remove_stale_inherited(descendant, parent, subscriber, &held);
       }
     }
     changed
@@ -521,29 +530,29 @@ impl BusState {
     entries.filter(|entry| *entry == subscriber).cloned().collect()
   }
 
-  fn subscribers(&self) -> Vec<Subscriber> {
+  fn subscribers(&self) -> Vec<ActorRef> {
     let mut all = Vec::new();
     for (_, own, inherited) in &self.channels {
-      for subscriber in own {
-        push_unique(&mut all, subscriber.clone());
-      }
-      for (_, subscribers) in inherited {
-        for subscriber in subscribers {
-          push_unique(&mut all, subscriber.clone());
-        }
+      for subscriber in own.iter().chain(inherited.iter().flat_map(|(_, subscribers)| subscribers)) {
+        push_unique(&mut all, subscriber.actor().clone());
       }
     }
     all
   }
 
+  /// Returns one entry for each actor that an event of `class` reaches, the one
+  /// that hands it over if there is one.
   fn recipients_of(&mut self, class: EventClass) -> Vec<Subscriber> {
     self.ensure(class);
-    self.channel(class)
+    let (handed, mut recipients): (Vec<_>, Vec<_>) = self.channel(class).into_iter().partition(Subscriber::is_handed);
+    recipients.retain(|told| !handed.iter().any(|entry| entry == told.actor()));
+    recipients.extend(handed);
+    recipients
   }
 }
 
-fn push_unique(subscribers: &mut Vec<Subscriber>, subscriber: Subscriber) {
-  if !subscribers.contains(&subscriber) {
-    subscribers.push(subscriber);
+fn push_unique<T: PartialEq>(all: &mut Vec<T>, new: T) {
+  if !all.contains(&new) {
+    all.push(new);
   }
 }

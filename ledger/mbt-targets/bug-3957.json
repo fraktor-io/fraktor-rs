@@ -6,10 +6,10 @@
   "run": "unsubscribeKeepsThePickedEventTest",
   "replay": "typed-event-stream-forwarder",
   "evidence": {
-    "operation": "Two typed actors subscribe to AllDeadLetters and to DeadLetter and unsubscribe, while the typed stream publishes and another thread publishes on the classic stream. That thread is held between picking the subscribers and telling them",
-    "observation": "Each actor receives every event that it was picked for exactly once, in order. The three broken models differ at the action named by the test, in the messages of the first or the second actor",
+    "operation": "Two typed actors subscribe to AllDeadLetters and to DeadLetter and unsubscribe, also with a classic subscription of the same actor to DeadLetter before or after the typed one, while the typed stream publishes and another thread publishes on the classic stream. That thread is held between picking the subscribers and telling them",
+    "observation": "Each actor receives every event that it was picked for exactly once, in order. The four broken models differ at the action named by the test, in the messages of the first or the second actor",
     "pending": {
-      "quint": "Locally, quint test passes all 8 runs. Apalache has not been run on this version. The URL of the CI job is filled in after the merge.",
+      "quint": "Locally, quint test passes all 10 runs. Apalache has not been run on this version. The URL of the CI job is filled in after the merge.",
       "reach": "Locally, typed_event_stream_forwarder_contract_matches_cached_walks passes, and its walks take every action. The URL of the CI job is filled in after the merge.",
       "rust": "Locally, typed_event_stream_forwarder_contract_rejects_each_cached_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
       "before_fix": "Locally, with the production code of main at f8a6c588e0, 3 of the 4 tests of event_stream_concurrent_unsubscribe_test fail: the event is lost, it is converted for the later subscription, or a panic of a conversion ends the forwarder. The other one guards the new code. The URL of a CI job is not available for that state."
