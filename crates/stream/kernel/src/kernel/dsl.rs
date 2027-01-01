@@ -20,8 +20,10 @@ mod flow;
 mod runnable_graph;
 mod setup_stage;
 mod sink;
+mod sink_actor_ref;
 mod sink_stage_graph;
 mod source;
+mod source_actor_ref;
 mod source_stage_graph;
 mod sub_flow;
 

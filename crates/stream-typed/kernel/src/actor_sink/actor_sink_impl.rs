@@ -19,22 +19,33 @@
 use super::ActorSink;
 use core::any::Any;
 
-use fraktor_actor_typed_kernel::actor_ref::ActorRef;
-use fraktor_stream_kernel::kernel::{dsl::Sink, error::StreamError, graph_ops::GraphFragment, traversal::NotUsed};
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps};
+use fraktor_stream_kernel::kernel::{actor_interop::StageTarget, dsl::Sink, error::StreamError, traversal::NotUsed};
 
-use super::{TypedActorRefBackpressureSink, TypedActorRefSink};
+use crate::typed_delivery_actor::TypedDeliveryActor;
 
 impl ActorSink {
   /// Creates a [`Sink`] sending stream elements to `target` without backpressure
   /// (`ActorSink.actorRef`).
+  ///
+  /// A `target` without a classic reference fails the materialization, as `toClassic` refuses it in
+  /// Pekko (`ActorRefAdapter.scala:60-68`).
   #[must_use]
   pub fn actor_ref<T: Any + Clone + Send + Sync + 'static>(
     target: ActorRef<T>,
     on_complete_message: T,
     on_failure_message: impl Fn(StreamError) -> T + Send + Sync + 'static,
   ) -> Sink<T, NotUsed> {
-    let stage = TypedActorRefSink::new(target, on_complete_message, on_failure_message);
-    Sink::from_graph(GraphFragment::from_stage(stage))
+    let classic = target.classic_ref().map_or_else(
+      || {
+        StageTarget::per_materialization(|_cx| {
+          Err(StreamError::from_message("ActorSink requires a target with a classic actor address"))
+        })
+      },
+      StageTarget::from,
+    );
+    Sink::actor_ref_with_delivery(classic, move |message| target.tell(message), on_complete_message, on_failure_message)
   }
 
   /// Creates a backpressured [`Sink`] sending init, adapted elements, and terminal messages to
@@ -52,14 +63,13 @@ impl ActorSink {
     on_complete_message: M,
     on_failure_message: impl Fn(StreamError) -> M + Send + Sync + 'static,
   ) -> Sink<T, NotUsed> {
-    let stage = TypedActorRefBackpressureSink::new(
-      target,
-      message_adapter,
-      on_init_message,
+    Sink::actor_ref_with_ack(
+      TypedDeliveryActor::stage_target(target),
+      move |acks, element| Message::new(message_adapter(acks.to_typed::<A>(), element)),
+      move |acks| Message::new(on_init_message(acks.to_typed::<A>())),
       ack_message,
-      on_complete_message,
-      on_failure_message,
-    );
-    Sink::from_graph(GraphFragment::from_stage(stage))
+      Message::new(on_complete_message),
+      move |error| Message::new(on_failure_message(error)),
+    )
   }
 }

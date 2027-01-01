@@ -8033,13 +8033,13 @@ pub fn fraktor_stream_domain::traversal::IslandChoice::first<T>(held: Option<T>,
 pub fn fraktor_stream_domain::traversal::IslandChoice::with_attributes<T>(held: Option<T>, is_async: bool, stages: T) -> Option<T>	stream-source-finders
 pub fn fraktor_stream_domain::traversal::IslandPhase::of_tag(name: &[u8]) -> Option<Self>	stream-island-phase
 pub fn fraktor_stream_domain::traversal::PortAssignment::visit(self, inlets: usize, outlets: usize, sources: &[Option<usize>], targets: &[Option<usize>]) -> (Self, Vec<AssignedPort>)	stream-port-assignment
-pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new<A: Any + PartialEq + Send + Sync>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
-pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new_with_ack_type<A, B>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self where A: Any + PartialEq + PartialEq<B> + Send + Sync, B: Any + Send + Sync	stream-actor-ref-sink-selected-ack
+pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new<A: Any + PartialEq + Send + Sync>(target: impl Into<StageTarget>, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
+pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new_with_ack_type<A, B>(target: impl Into<StageTarget>, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self where A: Any + PartialEq + PartialEq<B> + Send + Sync, B: Any + Send + Sync	stream-actor-ref-sink-selected-ack
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource::create_logic(&self, out_conn: usize, inherited: &Attributes, supervisor: &StreamSupervisor) -> Result<(StageLogic, ActorRef), StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource::new(ack_to: Option<ActorRef>, ack_message: Message, completion_matcher: CompletionMatcher, failure_matcher: FailureMatcher) -> Self	stream-actor-ref-backpressure-source
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource::with_attributes(mut self, attributes: Attributes) -> Self	stream-actor-ref-backpressure-source
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefSink::new(target: ActorRef, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
-pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefSink::with_delivery(target: ActorRef, tell: impl Fn(T) + Send + Sync + 'static, on_complete_message: T, on_failure_message: impl Fn(StreamError) -> T + Send + Sync + 'static) -> Self where T: Clone	stream-typed-actor-source-sink
+pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefSink::with_delivery(target: impl Into<StageTarget>, tell: impl Fn(T) + Send + Sync + 'static, on_complete_message: T, on_failure_message: impl Fn(StreamError) -> T + Send + Sync + 'static) -> Self where T: Clone	stream-actor-ref-sink
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefSource::new(completion_matcher: CompletionMatcher, failure_matcher: FailureMatcher, buffer_size: u32, overflow_strategy: OverflowStrategy) -> Self	stream-actor-ref-source
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefSource::try_create_logic(&self, out_conn: usize, inherited: &Attributes, supervisor: &StreamSupervisor) -> Result<(StageLogic, ActorRef), StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefSource::with_attributes(mut self, attributes: Attributes) -> Self	stream-actor-ref-source
@@ -8052,6 +8052,7 @@ pub fn fraktor_stream_kernel::kernel::actor_interop::CompletionMatcher::new(matc
 pub fn fraktor_stream_kernel::kernel::actor_interop::FailureMatcher::empty() -> Self	stream-actor-ref-source
 pub fn fraktor_stream_kernel::kernel::actor_interop::FailureMatcher::matches(&self, message: &Message) -> Option<StreamError>	stream-actor-ref-source
 pub fn fraktor_stream_kernel::kernel::actor_interop::FailureMatcher::new(matcher: impl Fn(&Message) -> Option<StreamError> + Send + Sync + 'static) -> Self	stream-actor-ref-source
+pub fn fraktor_stream_kernel::kernel::actor_interop::StageTarget::per_materialization(resolve: impl Fn(&CreateContext<'_>) -> Result<ActorRef, StreamError> + Send + Sync + 'static) -> Self	stream-typed-actor-source-sink
 pub fn fraktor_stream_kernel::kernel::async_map::ScanAsyncStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> StageLogic	stream-scan-async
 pub fn fraktor_stream_kernel::kernel::async_map::ScanAsyncStage::new<Fut>(zero: Out, f: impl Fn(Out, In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-scan-async
 pub fn fraktor_stream_kernel::kernel::async_map::ScanAsyncStage::new_optional<Fut>(zero: Out, f: impl Fn(Out, In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-scan-async
@@ -8406,6 +8407,10 @@ pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::map_materialized_value
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::run(&self, materializer: &StreamMaterializer) -> Result<M, StreamError>	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::actor_ref(target: ActorRef, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::actor_ref_with_ack<A: Any + PartialEq + Send + Sync>(target: impl Into<StageTarget>, message_adapter: impl Fn(&ActorRef, In) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack_message: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::actor_ref_with_backpressure<A: Any + PartialEq + Send + Sync>(target: ActorRef, on_init_message: Message, ack_message: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
+pub fn fraktor_stream_kernel::kernel::dsl::Sink::actor_ref_with_delivery(target: impl Into<StageTarget>, tell: impl Fn(In) + Send + Sync + 'static, on_complete_message: In, on_failure_message: impl Fn(StreamError) -> In + Send + Sync + 'static) -> Self where In: Clone	stream-actor-ref-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::as_publisher(fanout: bool) -> Self	stream-fanout-publisher-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::async_boundary(self) -> Self	gap-stream-dsl
@@ -8439,6 +8444,9 @@ pub fn fraktor_stream_kernel::kernel::dsl::Sink::source() -> Self	stream-source-
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::try_on_complete<E: Error + Send + Sync + 'static>(callback: impl Fn(Result<(), StreamError>) -> Result<(), E> + Send + Sync + 'static) -> Self	stream-sink-on-complete
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::try_reduce<E: Error + Send + Sync + 'static>(f: impl Fn(&mut In, In) -> Result<(), E> + Send + Sync + 'static) -> Self	stream-last-reduce-sink
 pub fn fraktor_stream_kernel::kernel::dsl::Sink::with_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
+pub fn fraktor_stream_kernel::kernel::dsl::Source::actor_ref(completion_matcher: CompletionMatcher, failure_matcher: FailureMatcher, buffer_size: u32, overflow_strategy: OverflowStrategy) -> Source<Out, ActorRef>	stream-actor-ref-source
+pub fn fraktor_stream_kernel::kernel::dsl::Source::actor_ref_with_ack(ack_to: Option<StageTarget>, ack_message: Message, completion_matcher: CompletionMatcher, failure_matcher: FailureMatcher) -> Source<Out, ActorRef>	stream-actor-ref-backpressure-source
+pub fn fraktor_stream_kernel::kernel::dsl::Source::actor_ref_with_backpressure(ack_message: Message, completion_matcher: CompletionMatcher, failure_matcher: FailureMatcher) -> Source<Out, ActorRef>	stream-actor-ref-backpressure-source
 pub fn fraktor_stream_kernel::kernel::dsl::Source::add_attributes(self, attributes: Attributes) -> Self	stream-dsl-materialization
 pub fn fraktor_stream_kernel::kernel::dsl::Source::as_subscriber() -> Self	stream-source-as-subscriber
 pub fn fraktor_stream_kernel::kernel::dsl::Source::async_boundary(self) -> Self	gap-stream-dsl
@@ -15229,6 +15237,7 @@ pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefSource<T>	strea
 pub struct fraktor_stream_kernel::kernel::actor_interop::AskStage<In, Out>	stream-ask-watch
 pub struct fraktor_stream_kernel::kernel::actor_interop::CompletionMatcher	stream-actor-ref-source
 pub struct fraktor_stream_kernel::kernel::actor_interop::FailureMatcher	stream-actor-ref-source
+pub struct fraktor_stream_kernel::kernel::actor_interop::StageTarget	stream-typed-actor-source-sink
 pub struct fraktor_stream_kernel::kernel::actor_interop::WatchStage<T>	stream-ask-watch
 pub struct fraktor_stream_kernel::kernel::async_map::ScanAsyncStage<In, Out>	stream-scan-async
 pub struct fraktor_stream_kernel::kernel::async_map::map_async::MapAsyncStage<In, Out>	stream-map-async

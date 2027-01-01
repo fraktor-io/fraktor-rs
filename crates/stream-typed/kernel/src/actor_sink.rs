@@ -17,11 +17,6 @@
 //! Typed `ActorSink` builders (`ActorSink.scala:24-114`).
 
 mod actor_sink_impl;
-mod typed_actor_ref_backpressure_sink;
-mod typed_actor_ref_sink;
-
-use typed_actor_ref_backpressure_sink::TypedActorRefBackpressureSink;
-use typed_actor_ref_sink::TypedActorRefSink;
 
 /// `Sink` builders integrating with typed actors (`ActorSink.scala:24-114`).
 pub struct ActorSink;

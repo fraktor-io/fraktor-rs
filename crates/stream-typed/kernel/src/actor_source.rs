@@ -17,11 +17,6 @@
 //! Typed `ActorSource` builders (`ActorSource.scala:24-108`).
 
 mod actor_source_impl;
-mod typed_actor_ref_backpressure_source;
-mod typed_actor_ref_source;
-
-use typed_actor_ref_backpressure_source::TypedActorRefBackpressureSource;
-use typed_actor_ref_source::TypedActorRefSource;
 
 /// `Source` builders integrating with typed actors (`ActorSource.scala:24-108`).
 pub struct ActorSource;

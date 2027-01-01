@@ -21,7 +21,7 @@ use core::{any::Any, marker::PhantomData};
 
 use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
 
-use super::{BackpressureSourceCore, CompletionMatcher, FailureMatcher};
+use super::{BackpressureSourceCore, CompletionMatcher, FailureMatcher, StageTarget};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -34,7 +34,7 @@ use crate::kernel::{
 /// accepts one element at a time: each element is acked with `ack_message` once it is pushed
 /// downstream, and a second element before the ack fails the stage.
 pub struct ActorRefBackpressureSource<T> {
-  ack_to: Option<ActorRef>,
+  ack_to: Option<StageTarget>,
   ack_message: Message,
   completion_matcher: CompletionMatcher,
   failure_matcher: FailureMatcher,
@@ -71,6 +71,17 @@ impl<T: Any + Send + Sync + Clone> ActorRefBackpressureSource<T> {
   #[must_use]
   pub fn new(
     ack_to: Option<ActorRef>,
+    ack_message: Message,
+    completion_matcher: CompletionMatcher,
+    failure_matcher: FailureMatcher,
+  ) -> Self {
+    Self::acking(ack_to.map(StageTarget::from), ack_message, completion_matcher, failure_matcher)
+  }
+
+  /// Creates `Source.actorRefWithAck` (`Source.scala:766-772`), which may ack an actor of the
+  /// materialization.
+  pub(crate) fn acking(
+    ack_to: Option<StageTarget>,
     ack_message: Message,
     completion_matcher: CompletionMatcher,
     failure_matcher: FailureMatcher,
@@ -112,18 +123,36 @@ impl<T: Any + Send + Sync + Clone> ActorRefBackpressureSource<T> {
 impl<T: Any + Send + Sync + Clone> SourceStage for ActorRefBackpressureSource<T> {
   type Mat = ActorRef;
 
+  fn initial_attributes(&self) -> Attributes {
+    Attributes::name("actorRefWithBackpressureSource")
+  }
+
   fn create_logic_and_materialized_value(
     &self,
     out_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    match &self.ack_to {
+      | Some(target) => target.materialize(cx, |ack_to| self.create(Some(ack_to), out_conn, cx)),
+      | None => self.create(None, out_conn, cx),
+    }
+  }
+}
+
+impl<T: Any + Send + Sync + Clone> ActorRefBackpressureSource<T> {
+  fn create(
+    &self,
+    ack_to: Option<ActorRef>,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, ActorRef), StreamError> {
     let supervisor = cx.env().supervisor().ok_or_else(|| {
       StreamError::from_message("ActorRefBackpressureSource requires a StreamSupervisor in MaterializationEnv")
     })?;
     let effective = cx.inherited().and(&self.attributes);
     let core = SharedCore::new(
       BackpressureSourceCore::<T>::new(
-        self.ack_to.clone(),
+        ack_to,
         self.ack_message.clone(),
         self.completion_matcher.clone(),
         self.failure_matcher.clone(),

@@ -23,16 +23,11 @@ use core::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef as ClassicActorRef, supervision::ActorError, Actor, ActorContext, PoisonPill, Props, Terminated,
-  },
+  actor::{actor_ref::ActorRef as ClassicActorRef, supervision::ActorError, Actor, ActorContext, Props, Terminated},
   message::Message,
 };
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
-use fraktor_stream_kernel::kernel::{
-  error::StreamError,
-  stage::{CreateContext, StageLogic},
-};
+use fraktor_stream_kernel::kernel::{actor_interop::StageTarget, error::StreamError, stage::CreateContext};
 
 const DELIVERY_MAILBOX: &str = "pekko.actor.mailbox.unbounded-queue-based";
 
@@ -44,24 +39,10 @@ pub(crate) struct TypedDeliveryActor<M> {
 }
 
 impl<M: Any + Clone + Send + Sync + 'static> TypedDeliveryActor<M> {
-  /// Spawns a delivery actor for `target` and passes it to `create`; the created stage owns it and
-  /// stops it when the stage stops, and a failed `create` stops it at once.
-  pub(crate) fn materialize<Mat>(
-    cx: &CreateContext<'_>,
-    target: ActorRef<M>,
-    create: impl FnOnce(ClassicActorRef) -> Result<(StageLogic, Mat), StreamError>,
-  ) -> Result<(StageLogic, Mat), StreamError> {
-    let delivery = Self::spawn(cx, target)?;
-    match create(delivery.clone()) {
-      | Ok((mut logic, mat)) => {
-        logic.own_actor(delivery);
-        Ok((logic, mat))
-      },
-      | Err(error) => {
-        delivery.tell(PoisonPill, delivery.no_sender());
-        Err(error)
-      },
-    }
+  /// The actor a classic stage sends to for `target`: a delivery actor for each materialization, which
+  /// the stage owns.
+  pub(crate) fn stage_target(target: ActorRef<M>) -> StageTarget {
+    StageTarget::per_materialization(move |cx| Self::spawn(cx, target.clone()))
   }
 
   fn spawn(cx: &CreateContext<'_>, target: ActorRef<M>) -> Result<ClassicActorRef, StreamError> {

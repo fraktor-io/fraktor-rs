@@ -19,13 +19,16 @@
 use super::ActorSource;
 use core::any::Any;
 
-use fraktor_actor_typed_kernel::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps};
 use fraktor_stream_kernel::kernel::{
-  actor_interop::CompletionStrategy, dsl::Source, error::StreamError, graph_ops::GraphFragment,
+  actor_interop::{CompletionMatcher, CompletionStrategy, FailureMatcher},
+  dsl::Source,
+  error::StreamError,
   operators::OverflowStrategy,
 };
 
-use super::{TypedActorRefBackpressureSource, TypedActorRefSource};
+use crate::typed_delivery_actor::TypedDeliveryActor;
 
 impl ActorSource {
   /// Creates a [`Source`] that emits the messages sent to the typed [`ActorRef<T>`] it materializes
@@ -41,8 +44,9 @@ impl ActorSource {
     buffer_size: u32,
     overflow_strategy: OverflowStrategy,
   ) -> Source<T, ActorRef<T>> {
-    let stage = TypedActorRefSource::new(completion_matcher, failure_matcher, buffer_size, overflow_strategy);
-    Source::from_graph(GraphFragment::from_stage(stage))
+    let completion = completion_of(move |message| completion_matcher(message).then_some(CompletionStrategy::Draining));
+    Source::actor_ref(completion, failure_of(failure_matcher), buffer_size, overflow_strategy)
+      .map_materialized_value(|actor| actor.to_typed::<T>())
   }
 
   /// Creates a [`Source`] that materializes a typed [`ActorRef<T>`] and sends `ack_message` to `ack_to` for
@@ -54,7 +58,22 @@ impl ActorSource {
     completion_matcher: impl Fn(&T) -> Option<CompletionStrategy> + Send + Sync + 'static,
     failure_matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static,
   ) -> Source<T, ActorRef<T>> {
-    let stage = TypedActorRefBackpressureSource::new(ack_to, ack_message, completion_matcher, failure_matcher);
-    Source::from_graph(GraphFragment::from_stage(stage))
+    Source::actor_ref_with_ack(
+      Some(TypedDeliveryActor::stage_target(ack_to)),
+      Message::new(ack_message),
+      completion_of(completion_matcher),
+      failure_of(failure_matcher),
+    )
+    .map_materialized_value(|actor| actor.to_typed::<T>())
   }
+}
+
+fn completion_of<T: Any>(
+  matcher: impl Fn(&T) -> Option<CompletionStrategy> + Send + Sync + 'static,
+) -> CompletionMatcher {
+  CompletionMatcher::new(move |message| message.downcast_ref::<T>().and_then(&matcher))
+}
+
+fn failure_of<T: Any>(matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static) -> FailureMatcher {
+  FailureMatcher::new(move |message| message.downcast_ref::<T>().and_then(&matcher))
 }

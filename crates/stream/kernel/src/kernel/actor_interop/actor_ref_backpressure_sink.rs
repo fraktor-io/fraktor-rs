@@ -27,10 +27,10 @@ use fraktor_stream_domain::actor_interop::BackpressureSinkBuffer;
 
 use super::{
   numeric_ack::{is_same_shared_float, numeric_ack_from_payload},
-  ActorInteropError, BackpressureSinkCore,
+  ActorInteropError, BackpressureSinkCore, StageTarget,
 };
 use crate::kernel::{
-  attributes::InputBufferAttribute,
+  attributes::{Attributes, InputBufferAttribute},
   buffer::release,
   error::{AbruptStageTerminationError, StreamError},
   operators::{SharedCore, SinkStage},
@@ -55,7 +55,7 @@ type FailureMessageFn = Arc<dyn Fn(StreamError) -> Message + Send + Sync>;
 /// acknowledgements. The stage classifies acknowledgements by their message value, buffers up to
 /// `InputBuffer.max` elements, and completes when `target` terminates.
 pub struct ActorRefBackpressureSink<T> {
-  target: ActorRef,
+  target: StageTarget,
   message_adapter: MessageAdapterFn<T>,
   on_init_message: InitMessageFn,
   is_ack: AckMatcherFn,
@@ -114,7 +114,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
   /// second type.
   #[must_use]
   pub fn new<A: Any + PartialEq + Send + Sync>(
-    target: ActorRef,
+    target: impl Into<StageTarget>,
     message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static,
     on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static,
     ack: Option<A>,
@@ -122,7 +122,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
     on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static,
   ) -> Self {
     Self::with_ack_matcher(
-      target,
+      target.into(),
       message_adapter,
       on_init_message,
       ack,
@@ -188,7 +188,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
   /// ```
   #[must_use]
   pub fn new_with_ack_type<A, B>(
-    target: ActorRef,
+    target: impl Into<StageTarget>,
     message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static,
     on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static,
     ack: Option<A>,
@@ -200,7 +200,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
     B: Any + Send + Sync,
   {
     Self::with_ack_matcher(
-      target,
+      target.into(),
       message_adapter,
       on_init_message,
       ack,
@@ -211,7 +211,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
   }
 
   fn with_ack_matcher<A: Any + PartialEq + Send + Sync>(
-    target: ActorRef,
+    target: StageTarget,
     message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static,
     on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static,
     ack: Option<A>,
@@ -255,11 +255,21 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
 impl<T: Any + Send + Sync> SinkStage for ActorRefBackpressureSink<T> {
   type Mat = NotUsed;
 
+  fn initial_attributes(&self) -> Attributes {
+    Attributes::name("actorRefWithBackpressureSink")
+  }
+
   fn create_logic_and_materialized_value(
     &self,
     in_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    self.target.materialize(cx, |target| Ok((self.create_logic(target, in_conn, cx), NotUsed)))
+  }
+}
+
+impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
+  fn create_logic(&self, target: ActorRef, in_conn: usize, cx: &CreateContext<'_>) -> StageLogic {
     let inherited = cx.inherited();
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label(LABEL);
@@ -270,7 +280,7 @@ impl<T: Any + Send + Sync> SinkStage for ActorRefBackpressureSink<T> {
     let is_ack = self.is_ack.clone();
     let on_failure_message = self.on_failure_message.clone();
     let mut core = BackpressureSinkCore::new(
-      self.target.clone(),
+      target,
       Box::new(move |actor, elem| message_adapter(actor, elem)),
       Box::new(move |actor| on_init_message(actor)),
       Box::new(move |msg| is_ack(msg)),
@@ -319,6 +329,6 @@ impl<T: Any + Send + Sync> SinkStage for ActorRefBackpressureSink<T> {
       });
     });
     logic.set_in_handler(0, Box::new(BackpressureSinkInHandler { core }));
-    Ok((logic, NotUsed))
+    logic
   }
 }
