@@ -12,9 +12,23 @@ quint:
     step_action: step
     model_internal: [init, step]
   - spec: crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt
+    # `invariant` states all rules once for an open and once for a closed publisher, so its terms are not names.
+    # The rules are listed here, and `invariant` itself only joins them.
     invariant_root: invariant
+    extra_invariants:
+    - theSubscriptionComesFirst
+    - aRefusalEndsTheStream
+    - nobodyElseWaitsForever
+    - aPushLeavesNobodySilent
+    - aStopHasAWitness
+    - aClosedPublisherHasCancelled
+    - countsStayInBounds
+    - theyComeInOrder
+    - cursorsFitTheStage
+    - anOpenPublisherHasASubscriber
     step_action: step
-    model_internal: [init, step, idle]
+    # countsStayInBounds is the bound of the finite model.
+    model_internal: [init, step, idle, invariant, countsStayInBounds]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -61,14 +75,32 @@ scenarios:
     - fanout_publisher_sink_contract::aSubscriberThatLeftGetsNothingTest
     - fanout_publisher_sink_contract::everySubscriberGetsTheElementTest
     - fanout_publisher_sink_contract::aDrainedPublisherShutsDownNormallyTest
+    - fanout_publisher_sink_contract::anElementWaitsForTheRequestTest
+    - fanout_publisher_sink_contract::theSlowestHoldsTheFastestBackTest
+    - fanout_publisher_sink_contract::aRequestOfNothingEndsOnlyItsSubscriberTest
+    - fanout_publisher_sink_contract::anEmptyPublisherCompletesTest
     quint_invariants:
     - fanout_publisher_sink_contract::aSubscriberMissesNothing
     - fanout_publisher_sink_contract::aCompletedSubscriberHasEverything
     - fanout_publisher_sink_contract::whoStaysToTheEndHasSomethingToRead
+    - fanout_publisher_sink_contract::aDemandIsServedAtOnce
+    - fanout_publisher_sink_contract::theStageWantsWhatIsMissing
+    - fanout_publisher_sink_contract::theBufferHasRoomForWhatIsWanted
+    - fanout_publisher_sink_contract::theFastestIsNotTooFarAhead
     quint_actions:
-    - fanout_publisher_sink_contract::subscribe
-    - fanout_publisher_sink_contract::leave
-    - fanout_publisher_sink_contract::senderGives
+    - fanout_publisher_sink_contract::subscribeFirstStep
+    - fanout_publisher_sink_contract::subscribeSecondStep
+    - fanout_publisher_sink_contract::requestNoDrainFirst
+    - fanout_publisher_sink_contract::requestNoDrainSecond
+    - fanout_publisher_sink_contract::requestDrainFirstAlone
+    - fanout_publisher_sink_contract::requestDrainFirstBoth
+    - fanout_publisher_sink_contract::requestDrainSecond
+    - fanout_publisher_sink_contract::leaveNoDrainFirst
+    - fanout_publisher_sink_contract::leaveNoDrainSecond
+    - fanout_publisher_sink_contract::leaveDrainFirst
+    - fanout_publisher_sink_contract::leaveDrainSecond
+    - fanout_publisher_sink_contract::senderBuffers
+    - fanout_publisher_sink_contract::senderDelivers
     - fanout_publisher_sink_contract::senderFinishes
     mbt_replays:
     - mbt-replays/stream-fanout-publisher-sink.json
@@ -86,16 +118,19 @@ scenarios:
     - fanout_publisher_sink_contract::theLastToLeaveCancelsTest
     - fanout_publisher_sink_contract::aWarningKeepsThePublisherTest
     - fanout_publisher_sink_contract::anUnusedPublisherTimesOutTest
+    - fanout_publisher_sink_contract::aUsedPublisherDoesNotTimeOutTest
     - fanout_publisher_sink_contract::aFailureReachesEveryoneTest
     quint_invariants:
     - fanout_publisher_sink_contract::theLastToLeaveCancelsTheSender
     - fanout_publisher_sink_contract::onlyAnUnusedPublisherTimesOut
     - fanout_publisher_sink_contract::aFailureReachesEverySubscriber
     quint_actions:
-    - fanout_publisher_sink_contract::subscribe
-    - fanout_publisher_sink_contract::leave
+    - fanout_publisher_sink_contract::subscribeFirstStep
+    - fanout_publisher_sink_contract::subscribeSecondStep
+    - fanout_publisher_sink_contract::leaveNoDrainFirst
+    - fanout_publisher_sink_contract::leaveNoDrainSecond
     - fanout_publisher_sink_contract::senderFails
-    - fanout_publisher_sink_contract::waitLong
+    - fanout_publisher_sink_contract::waitLongStep
     mbt_replays:
     - mbt-replays/stream-fanout-publisher-sink.json
     rust_tests:
@@ -110,6 +145,8 @@ scenarios:
     - fanout_rejection_contract::aRequestInsideTheSubscriptionIsServedBehindItTest
     quint_invariants:
     - fanout_rejection_contract::theSubscriptionComesFirst
+    - fanout_rejection_contract::theyComeInOrder
+    - fanout_rejection_contract::cursorsFitTheStage
     quint_actions:
     - fanout_rejection_contract::subscribe
     - fanout_rejection_contract::senderGives
@@ -123,13 +160,19 @@ scenarios:
   SCN-SFB-005:
     quint_runs:
     - fanout_publisher_sink_contract::aSubscriberJoinsTheRestTest
+    - fanout_publisher_sink_contract::aSubscriberJoinsAtTheOldestElementTest
     quint_invariants:
     - fanout_publisher_sink_contract::whoStaysToTheEndHasSomethingToRead
     - fanout_publisher_sink_contract::aCompletedSubscriberHasEverything
     quint_actions:
-    - fanout_publisher_sink_contract::subscribe
-    - fanout_publisher_sink_contract::request
-    - fanout_publisher_sink_contract::senderGives
+    - fanout_publisher_sink_contract::subscribeFirstStep
+    - fanout_publisher_sink_contract::subscribeSecondStep
+    - fanout_publisher_sink_contract::requestNoDrainFirst
+    - fanout_publisher_sink_contract::requestNoDrainSecond
+    - fanout_publisher_sink_contract::requestDrainingFirst
+    - fanout_publisher_sink_contract::requestDrainingSecond
+    - fanout_publisher_sink_contract::senderBuffers
+    - fanout_publisher_sink_contract::senderDelivers
     - fanout_publisher_sink_contract::senderFinishes
     mbt_replays:
     - mbt-replays/stream-fanout-publisher-sink.json
@@ -150,6 +193,8 @@ scenarios:
     - fanout_rejection_contract::aPushLeavesNobodySilent
     - fanout_rejection_contract::aStopHasAWitness
     - fanout_rejection_contract::aClosedPublisherHasCancelled
+    - fanout_rejection_contract::cursorsFitTheStage
+    - fanout_rejection_contract::anOpenPublisherHasASubscriber
     quint_actions:
     - fanout_rejection_contract::subscribe
     - fanout_rejection_contract::request
@@ -377,4 +422,17 @@ source_cases:
   case: pass the stress test
   scenarios:
   - SCN-SFB-001
-gaps: []
+gaps:
+- id: GAP-SFB-001
+  kind: mutants-outside-the-spec
+  issue: '#74'
+  ears_ids:
+  - EARS-SFB-005
+  - EARS-SFB-006
+  note: >-
+    fanout_publisher_sink_contract.qnt has no named run that breaks these requirements, so links.yaml has no run to
+    name. The negative controls are edits of the spec that
+    fanout_publisher_sink_mbt_test.rs::fanout_publisher_sink_rejects_the_mutants makes
+    (mbt-replays/stream-fanout-publisher-sink-mutants.json). BugALateSubscriberMissesTheRest,
+    BugCompletionWaitsForARequest, BugCompletionPassesTheElements, and BugAFailureSparesASubscriber break
+    EARS-SFB-005. BugAUsedPublisherTimesOut and BugAWarningEndsThePublisher break EARS-SFB-006.
