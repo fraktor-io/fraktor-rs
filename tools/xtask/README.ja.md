@@ -169,7 +169,7 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - `xtask itf-cache fetch [--root <dir>] [--offline] [--endpoint <url>] [--bucket <name>] [--mirror-url <url>] [--shard <K>/<N>]`: マニフェストにあって手元にないトレースを取得する（#4084）。すべてのトレースが手元にあり、SHA-256 がマニフェストと一致すれば、何も送信しない。足りなければ、まず S3 のバケットに問い合わせる。条件は、エンドポイントと認証情報があり、`GET <endpoint>/minio/health/live` が 5 秒以内に応答することである。それでも足りない分はミラーから取る。足りないトレースが 256 個以上なら、blob より先にバケットのスナップショットを試す。どのトレースも `itf_json_hash` と照合してから、1 回の操作でファイルを置き換える。内容が違えば `[HASH_MISMATCH]` のエラーにし、ほかの取得元には問い合わせない。`--shard` はパスの順に `N` 個おきに選ぶ。`replay-pool` のシャードとは対応しない。
 - `xtask itf-cache push [--root <dir>] [--endpoint <url>] [--bucket <name>] [--snapshot] [--snapshot-out <path>]`: バケットにない blob を読み書き用の認証情報で送る。`--snapshot` を付けるとスナップショットも送る。`--snapshot-out` はスナップショットをファイルに書く（リリースの添付ファイルなどに使う）。`--snapshot` がなければ何も送信せず、エンドポイントも認証情報も要らない。マニフェストと異なるトレースは送らない。
 - オブジェクト: `v1/blobs/<itf_json_hash>.itf.json.zst` は 1 つのトレースで、`v1/snapshots/quint-<version>/<manifests_sha256>.tar.zst` は全トレースを `<itf_json_hash>.itf.json` の名前で収める。`<version>` は `package.json` で固定した版で、`<manifests_sha256>` は `itf-cache/manifests/*.json` のパスと内容から計算する。マニフェストが同じなら、スナップショットもバイト単位で同じになる。
-- 通信には `curl` を使う。取得元の順は `itf-cache-domain::source_verdict` で、`tools/lean/tooling/ItfCache/FetchSource.lean` で証明する。`tests/itf_cache_remote.rs` は、署名を毎回検査するローカルのサーバーに対して両方のコマンドを試験する。
+- 通信には `curl` を使う。取得元の順は `itf-cache-domain::source_verdict` と `advance` で、`tools/lean/tooling/ItfCache/FetchSource.lean` で証明する。`tests/itf_cache_fetch_mbt.rs` は `specs/boundary/itf_cache_fetch_boundary.qnt` を実際の `fetch` で再生する。`tests/itf_cache_remote.rs` は、署名を毎回検査するローカルのサーバーに対して両方のコマンドを試験する。
 
 | 変数（空は未設定とみなす） | 既定値 |
 |---|---|

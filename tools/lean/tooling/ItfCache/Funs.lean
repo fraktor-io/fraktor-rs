@@ -39,6 +39,24 @@ def fetch_source.source_verdict
         then ok fetch_source.SourceVerdict.FetchMirror
         else ok fetch_source.SourceVerdict.FailMissing
 
+/-- [itf_cache_domain::fetch_source::advance]:
+    Source: 'itf-cache-domain/src/fetch_source.rs', lines 51:0-58:1
+    Visibility: public -/
+def fetch_source.advance
+  (facts : fetch_source.SourceFacts) (asked : fetch_source.SourceVerdict)
+  (complete : Bool) :
+  Result fetch_source.SourceFacts
+  := do
+  match asked with
+  | fetch_source.SourceVerdict.NoOp =>
+    ok { facts with already_local := complete }
+  | fetch_source.SourceVerdict.FetchS3 =>
+    ok { facts with already_local := complete, s3_available := false }
+  | fetch_source.SourceVerdict.FetchMirror =>
+    ok { facts with already_local := complete, mirror_available := false }
+  | fetch_source.SourceVerdict.FailMissing =>
+    ok { facts with already_local := complete }
+
 /-- [itf_cache_domain::layout::TRACE_ROOT]
     Source: 'itf-cache-domain/src/layout.rs', lines 61:0-61:47 -/
 @[global_simps, irreducible]

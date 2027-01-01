@@ -45,3 +45,14 @@ pub fn source_verdict(facts: SourceFacts) -> SourceVerdict {
     SourceVerdict::FailMissing
   }
 }
+
+/// The facts after the source that `asked` names has answered. That source is used up. `complete`
+/// says whether every wanted trace is local now.
+pub fn advance(facts: SourceFacts, asked: SourceVerdict, complete: bool) -> SourceFacts {
+  let (s3_available, mirror_available) = match asked {
+    | SourceVerdict::FetchS3 => (false, facts.mirror_available),
+    | SourceVerdict::FetchMirror => (facts.s3_available, false),
+    | SourceVerdict::NoOp | SourceVerdict::FailMissing => (facts.s3_available, facts.mirror_available),
+  };
+  SourceFacts { already_local: complete, offline: facts.offline, s3_available, mirror_available }
+}

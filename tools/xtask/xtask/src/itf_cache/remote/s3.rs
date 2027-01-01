@@ -6,13 +6,17 @@ use std::{fs::File, io, path::Path};
 use sha2::{Digest, Sha256};
 
 use super::{
-  curl::{send, Patience, Request, Transfer},
+  curl::{send, Patience, Request, Transfer, NULL_DEVICE},
   sigv4::{authorization, Credentials, SignedRequest},
 };
 use crate::{
   itf_cache::domain::compute_sha256_hex,
   merge_line::time::{format_utc_rfc3339, now_unix_secs},
 };
+
+#[cfg(test)]
+#[path = "s3_test.rs"]
+mod tests;
 
 /// A bucket with the credentials for it.
 pub(super) struct Bucket {
@@ -35,7 +39,7 @@ fn host_of(endpoint: &str) -> Result<String, String> {
   if authority.is_empty() || !authority.chars().all(allowed) {
     return Err(format!("the S3 endpoint must be `http[s]://<host>[:<port>]`, got `{endpoint}`"));
   }
-  Ok(authority.strip_suffix(default_port).unwrap_or(authority).to_ascii_lowercase())
+  Ok(authority.strip_suffix(default_port).unwrap_or(authority).to_owned())
 }
 
 /// The SHA-256 of a file, read in pieces.
@@ -55,25 +59,21 @@ fn timestamp() -> Result<String, String> {
 
 impl Bucket {
   pub(super) fn new(endpoint: &str, name: &str, region: &str, credentials: Credentials) -> Result<Self, String> {
-    let endpoint = endpoint.trim_end_matches('/');
+    // curl sends the host as the URL spells it, and the signature covers that spelling. Servers may
+    // compare it in lower case, so the URL and the signed header both start from lower case.
+    let endpoint = endpoint.trim_end_matches('/').to_ascii_lowercase();
     let plain = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || "-.".contains(c));
     if !plain(name) || !plain(region) {
       return Err(format!("invalid S3 bucket `{name}` or region `{region}`"));
     }
-    Ok(Self {
-      endpoint: endpoint.to_owned(),
-      host: host_of(endpoint)?,
-      name: name.to_owned(),
-      region: region.to_owned(),
-      credentials,
-    })
+    Ok(Self { host: host_of(&endpoint)?, endpoint, name: name.to_owned(), region: region.to_owned(), credentials })
   }
 
   /// Asks the health probe of MinIO whether the endpoint can serve requests.
   pub(super) fn probe(&self) -> Result<(), String> {
     let url = format!("{}/minio/health/live", self.endpoint);
     // `GET`, as MinIO documents the probe. Its body is empty.
-    let transfer = Transfer::Download(Path::new("/dev/null"));
+    let transfer = Transfer::Download(Path::new(NULL_DEVICE));
     let request = Request { url: &url, headers: &[], transfer, patience: Patience::Probe, redirects: false };
     match send(&request)? {
       | 200 => Ok(()),

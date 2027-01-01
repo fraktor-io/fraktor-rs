@@ -7,88 +7,20 @@
 use std::{
   collections::BTreeMap,
   fs,
-  io::{BufRead, BufReader, Read, Write},
-  net::{TcpListener, TcpStream},
+  net::TcpListener,
   path::Path,
   sync::{Arc, Mutex},
-  thread,
 };
 
-use serde_json::json;
-use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use workflow_verify::xtask_cli;
 
-const READER: (&str, &str) = ("reader", "reader-secret");
+#[path = "itf_cache/server.rs"]
+mod server;
+use server::{serve, sha256, trace_path, write_manifest, Received, READER};
+
 const WRITER: (&str, &str) = ("writer", "writer-secret-that-is-longer-than-one-block-of-sha-256-so-it-is-hashed-first");
 const NAMES: [&str; 3] = ["init", "walk", "twin"];
-
-fn hex(bytes: &[u8]) -> String {
-  bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn sha256(bytes: &[u8]) -> String {
-  hex(&Sha256::digest(bytes))
-}
-
-fn hmac(key: &[u8], message: &str) -> Vec<u8> {
-  let mut padded = if key.len() > 64 { Sha256::digest(key).to_vec() } else { key.to_vec() };
-  padded.resize(64, 0);
-  let inner: Vec<u8> = padded.iter().map(|b| b ^ 0x36).chain(message.bytes()).collect();
-  let outer: Vec<u8> = padded.iter().map(|b| b ^ 0x5c).chain(Sha256::digest(inner)).collect();
-  Sha256::digest(outer).to_vec()
-}
-
-struct Received {
-  method:  String,
-  path:    String,
-  headers: BTreeMap<String, String>,
-  body:    Vec<u8>,
-}
-
-impl Received {
-  fn read(stream: &TcpStream) -> Option<Self> {
-    let mut reader = BufReader::new(stream);
-    let mut line = String::new();
-    reader.read_line(&mut line).ok()?;
-    let mut words = line.split_whitespace().map(str::to_owned);
-    let (method, path) = (words.next()?, words.next()?);
-    let mut headers = BTreeMap::new();
-    loop {
-      let mut line = String::new();
-      reader.read_line(&mut line).ok()?;
-      let Some((name, value)) = line.trim_end().split_once(':') else { break };
-      headers.insert(name.to_ascii_lowercase(), value.trim().to_owned());
-    }
-    let length = headers.get("content-length").map_or(0, |length| length.parse().expect("content length"));
-    let mut body = vec![0; length];
-    reader.read_exact(&mut body).ok()?;
-    Some(Self { method, path, headers, body })
-  }
-
-  /// Whether `key` signed exactly this request, as the S3 API reference describes it.
-  fn is_signed_by(&self, (id, secret): (&str, &str)) -> bool {
-    let header = |name: &str| self.headers.get(name).cloned().unwrap_or_default();
-    let (date, payload) = (header("x-amz-date"), sha256(&self.body));
-    let day = date.get(..8).unwrap_or_default();
-    let signed = "host;x-amz-content-sha256;x-amz-date";
-    let canonical = format!(
-      "{}\n{}\n\nhost:{}\nx-amz-content-sha256:{payload}\nx-amz-date:{date}\n\n{signed}\n{payload}",
-      self.method,
-      self.path,
-      header("host")
-    );
-    let scope = format!("{day}/us-east-1/s3/aws4_request");
-    let text = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{}", sha256(canonical.as_bytes()));
-    let mut key = format!("AWS4{secret}").into_bytes();
-    for part in [day, "us-east-1", "s3", "aws4_request"] {
-      key = hmac(&key, part);
-    }
-    let signature = hex(&hmac(&key, &text));
-    let expected = format!("AWS4-HMAC-SHA256 Credential={id}/{scope}, SignedHeaders={signed}, Signature={signature}");
-    header("authorization") == expected && header("x-amz-content-sha256") == payload
-  }
-}
 
 #[derive(Default)]
 struct State {
@@ -104,23 +36,9 @@ struct Server {
 
 impl Server {
   fn start() -> Self {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind server");
-    let address = listener.local_addr().expect("server address").to_string();
     let state = Arc::new(Mutex::new(State::default()));
     let shared = Arc::clone(&state);
-    thread::spawn(move || {
-      for stream in listener.incoming().flatten() {
-        let state = Arc::clone(&shared);
-        thread::spawn(move || {
-          if let Some(request) = Received::read(&stream) {
-            let (status, body) = respond(&mut state.lock().expect("server state"), &request);
-            let head = format!("HTTP/1.1 {status} -\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-            let body = if request.method == "HEAD" { &[][..] } else { &body };
-            (&stream).write_all(&[head.as_bytes(), body].concat()).expect("write response");
-          }
-        });
-      }
-    });
+    let address = serve(move |request| respond(&mut shared.lock().expect("server state"), request));
     Self { address, state }
   }
 
@@ -155,10 +73,6 @@ fn respond(state: &mut State, request: &Received) -> (u16, Vec<u8>) {
   state.objects.get(&request.path).map_or((404, Vec::new()), |body| (200, body.clone()))
 }
 
-fn trace_path(name: &str) -> String {
-  format!("itf-cache/traces/demo/{name}.itf.json")
-}
-
 /// The JSON of a trace. `twin` has the content of `walk`, so both share one blob.
 fn trace_json(name: &str) -> String {
   let state = if name == "init" { 0 } else { 1 };
@@ -173,20 +87,7 @@ fn blob_path(name: &str) -> String {
 fn checkout(with_traces: bool) -> TempDir {
   let dir = TempDir::new().expect("create temp dir");
   let root = dir.path();
-  let entry = |name: &str| {
-    let hash = sha256(trace_json(name).as_bytes());
-    let fields = json!({"spec": "specs/demo.qnt", "trace": trace_path(name), "kind": "run", "init": name,
-      "step": "step", "seed": "0x1", "qnt_closure_hash": hash, "itf_json_hash": hash});
-    (format!("demo/{name}"), fields)
-  };
-  let entries: serde_json::Map<_, _> = NAMES.into_iter().map(entry).collect();
-  for dir in ["itf-cache/manifests", "itf-cache/traces/demo"] {
-    fs::create_dir_all(root.join(dir)).expect("create cache directory");
-  }
-  let manifest = json!({"schema_version": 1, "entries": entries}).to_string();
-  fs::write(root.join("itf-cache/manifests/demo.json"), manifest).expect("write manifest");
-  let package = json!({"devDependencies": {"@informalsystems/quint": "0.35.0"}}).to_string();
-  fs::write(root.join("package.json"), package).expect("write package.json");
+  write_manifest(root, &NAMES.map(|name| (name, trace_json(name))));
   if with_traces {
     for name in NAMES {
       fs::write(root.join(trace_path(name)), trace_json(name)).expect("write trace");
@@ -203,7 +104,7 @@ fn run(root: &Path, server: &Server, key: Option<(&str, &str)>, args: &[&str]) -
 /// Runs the command with `endpoint` in the environment, where an empty one counts as unset.
 fn run_at(endpoint: &str, root: &Path, server: &Server, key: Option<(&str, &str)>, args: &[&str]) -> (bool, String) {
   let mut command = xtask_cli();
-  command.arg("itf-cache").args(args).arg("--root").arg(root).env("NO_PROXY", "127.0.0.1");
+  command.arg("itf-cache").args(args).arg("--root").arg(root).env("NO_PROXY", "127.0.0.1,localhost");
   for variable in ["ITF_CACHE_S3_BUCKET", "ITF_CACHE_S3_REGION"] {
     command.env_remove(variable);
   }
@@ -378,6 +279,20 @@ fn tampered_objects_are_rejected_before_they_are_written() {
   let (passed, output) = run(empty.path(), &server, None, &["fetch"]);
   assert!(!passed && output.contains("[HASH_MISMATCH] http://") && output.contains(&init), "{output}");
   assert!(!empty.path().join(trace_path("init")).exists());
+}
+
+/// The signature covers the host, so the URL and the signed header must spell it alike.
+#[test]
+fn an_endpoint_in_mixed_case_is_signed_as_it_is_sent() {
+  let (server, full, empty) = (Server::start(), checkout(true), checkout(false));
+  let port = server.address.rsplit_once(':').expect("a port").1;
+  let endpoint = format!("http://LocalHost:{port}");
+  for (root, key, args) in [(full.path(), WRITER, &["push"][..]), (empty.path(), READER, &["fetch"])] {
+    let (passed, output) = run_at(&endpoint, root, &server, Some(key), args);
+    assert!(passed && !output.contains("status 403"), "{output}");
+  }
+  assert_hydrated(empty.path());
+  assert!(server.take_log().iter().all(|line| !line.contains("/mirror/")), "the bucket had everything");
 }
 
 /// No endpoint is built in. Without one, `fetch` uses the mirror and `push` names what is missing.

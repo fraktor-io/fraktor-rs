@@ -7,6 +7,9 @@ use std::{
   process::{Command, Stdio},
 };
 
+/// The file that takes a body nobody reads. `curl` opens it itself, so it needs the native name.
+pub(super) const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
 /// What `curl` does with the body of the request or the response.
 pub(super) enum Transfer<'a> {
   /// `HEAD`: no body.
@@ -50,12 +53,12 @@ fn configuration(request: &Request<'_>) -> Result<String, String> {
     lines.push(setting("header", &format!("{name}: {value}"))?);
   }
   match request.transfer {
-    | Transfer::Head => lines.extend(["head\n".to_owned(), setting("output", "/dev/null")?]),
+    | Transfer::Head => lines.extend(["head\n".to_owned(), setting("output", NULL_DEVICE)?]),
     | Transfer::Download(target) => lines.push(setting("output", &path(target)?)?),
     | Transfer::Upload(source) => {
       // An empty `Expect` keeps curl from waiting for `100 Continue`.
       lines.extend([setting("upload-file", &path(source)?)?, setting("header", "Expect:")?]);
-      lines.push(setting("output", "/dev/null")?);
+      lines.push(setting("output", NULL_DEVICE)?);
     },
   }
   let limits: &[(&str, &str)] = match request.patience {

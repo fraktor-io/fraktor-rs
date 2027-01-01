@@ -60,4 +60,8 @@ import ItfCache
 #print axioms itf_cache_domain.SizeCap.ratchet_verdict_iff
 #print axioms itf_cache_domain.SizeCap.gate_bounds_every_trace
 #print axioms itf_cache_domain.FetchSource.source_verdict_iff
+#print axioms itf_cache_domain.FetchSource.advance_iff
 #print axioms itf_cache_domain.FetchSource.step_makes_progress
+#print axioms itf_cache_domain.FetchSource.complete_ends
+#print axioms itf_cache_domain.FetchSource.partial_bucket_leads_to_mirror
+#print axioms itf_cache_domain.FetchSource.partial_mirror_fails
