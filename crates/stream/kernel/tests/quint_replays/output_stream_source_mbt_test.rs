@@ -57,6 +57,7 @@ const RUNS: &[(&str, usize)] = &[
   ("closeDrainsTheBufferTest", 9),
   ("closeOvertakesNoChunkTest", 9),
   ("fullBufferHoldsTheWriterTest", 10),
+  ("chunkPushedAtOnceFreesTheWriterTest", 10),
   ("writeBehindACloseThatDrainsTest", 9),
   ("writeAfterCompletionFailsTest", 7),
   ("writeAfterCancellationFailsTest", 7),
@@ -95,6 +96,41 @@ const MUTANTS: &[Mutant<'_>] = &[
     ],
     violates: ("permitsAreConserved", "receiverAsks"),
     diverges: "fullBufferHoldsTheWriterTest step 6 ReceiverAsks.waiting: expected true, got false",
+  },
+  Mutant {
+    name: "BugStrandsTheWriter",
+    run: "chunkPushedAtOnceFreesTheWriterTest",
+    edits: &[
+      (
+        "    if (s.seen.waiting and released.permits > 0) withChunkSent({ ...released, seen: { ...released.seen, waiting: \
+         false } })\n    else released\n",
+        "    released\n",
+      ),
+      // The writer waits for ever then, and no third chunk is on its way.
+      ("    .then(stageTakesChunk).then(stageTakesChunk).then(receiverAsks).then(receiverAsks)\n", ""),
+    ],
+    violates: ("writerWaitsOnlyForAPermit", "receiverAsks"),
+    diverges: "chunkPushedAtOnceFreesTheWriterTest step 5 StageTakesChunk.waiting: expected true, got false",
+  },
+  Mutant {
+    name: "BugFreesThePermitOfABufferedChunk",
+    run: "fullBufferHoldsTheWriterTest",
+    edits: &[("else { ...taken, queued: s.queued + 1 }", "else { ...taken, permits: s.permits + 1, queued: s.queued + 1 }")],
+    violates: ("permitsAreConserved", "stageTakesChunk"),
+    diverges: "fullBufferHoldsTheWriterTest step 5 WriterWrites.waiting: expected false, got true",
+  },
+  Mutant {
+    name: "BugAcceptsAChunkOnItsWay",
+    run: "readsBytesTest",
+    edits: &[
+      (
+        "    else withChunkSent(counted)\n",
+        "    else withChunkSent({ ...counted, seen: { ...s.seen, accepted: s.seen.accepted + 1 } })\n",
+      ),
+      ("    val taken = { ...s, seen: { ...s.seen, accepted: s.seen.accepted + 1 } }\n", "    val taken = s\n"),
+    ],
+    violates: ("acceptedChunksArriveInOrder", "writerWrites"),
+    diverges: "readsBytesTest step 1 WriterWrites.accepted: expected 1, got 0",
   },
   // The defect of #3843, twice: the end of the stage answers a writer that has no permit.
   Mutant {
