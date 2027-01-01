@@ -486,7 +486,7 @@ jobs:
         run: python3 scripts/quint_time_margin.py
 
   # Defers scheduled 3-hour Quint Verify runs when PR or merge-group CI is
-  # queued, or three of their runs are in progress on the self-hosted pools
+  # queued, or any of their runs is in progress on the self-hosted pools
   # (#2173). Runs only on the 3-hour schedule on ubuntu-latest.
   schedule-gate:
     name: Defer scheduled Quint Verify when PR CI is waiting
@@ -514,7 +514,7 @@ jobs:
             --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml")] | length' 2>/dev/null || echo 0)
           in_progress_mq=$(gh api "repos/$GH_REPO/actions/runs?event=merge_group&status=in_progress&per_page=100" \
             --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml")] | length' 2>/dev/null || echo 0)
-          if [[ "${queued_pr:-0}" -gt 0 || "${queued_mq:-0}" -gt 0 || $((${in_progress_pr:-0} + ${in_progress_mq:-0})) -ge 3 ]]; then
+          if [[ "${queued_pr:-0}" -gt 0 || "${queued_mq:-0}" -gt 0 || $((${in_progress_pr:-0} + ${in_progress_mq:-0})) -ge 1 ]]; then
             reason="Deferring scheduled main Quint Verify run: PR/MQ CI is active or waiting (queued_pr=${queued_pr:-0}, queued_mq=${queued_mq:-0}, in_progress_pr=${in_progress_pr:-0}, in_progress_mq=${in_progress_mq:-0})."
             printf '::notice::%s\n' "$reason"
             if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi

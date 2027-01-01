@@ -1755,7 +1755,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         self.assertEqual(defer_step["if"], "github.event_name == 'schedule'")
 
     def test_schedule_gate_counts_pull_requests_and_merge_groups_together(self):
-        # Two pull request runs and one merge group run filled the runners on 2027-01-01, and main started beside them.
+        # One pull request run and one heavy run of main need more runners than the pool has, so one run is enough.
         main_ci = ".github/workflows/main-pr-ci.yml"
         for name in ("ci.yml", "quint-verify.yml"):
             (step,) = [step for step in load(name)["jobs"]["schedule-gate"]["steps"] if step.get("id") == "defer"]
@@ -1763,10 +1763,9 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 (0, 0, 0, 0, False),
                 (1, 0, 0, 0, True),
                 (0, 1, 0, 0, True),
-                (0, 0, 2, 0, False),
-                (0, 0, 1, 1, False),
-                (0, 0, 2, 1, True),
-                (0, 0, 0, 3, True),
+                (0, 0, 1, 0, True),
+                (0, 0, 0, 1, True),
+                (0, 0, 1, 1, True),
                 (0, 0, 3, 0, True),
             ):
                 counts = {

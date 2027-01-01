@@ -34,7 +34,7 @@ const MQ_QUEUED_HEAVY_PATHS: [&str; 3] =
   [".github/workflows/main-pr-ci.yml", ".github/workflows/ci.yml", ".github/workflows/lean-verify.yml"];
 const IN_PROGRESS_CI_PATHS: [&str; 2] = [".github/workflows/main-pr-ci.yml", ".github/workflows/ci.yml"];
 /// Pull request and merge group runs in progress, counted together, from which main waits.
-const IN_PROGRESS_DEFER_THRESHOLD: usize = 3;
+const IN_PROGRESS_DEFER_THRESHOLD: usize = 1;
 const BOT: &str = "github-actions[bot]";
 const RUNS_PER_PAGE: usize = 100;
 /// GitHub REST API lists at most 1,000 workflow runs (`10` pages of `100`).
