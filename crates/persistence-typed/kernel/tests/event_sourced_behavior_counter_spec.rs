@@ -41,7 +41,6 @@ mod event_sourced_behavior {
 
 use std::{
   future::Future,
-  panic::catch_unwind,
   pin::pin,
   task::{Context, Poll, Waker},
   thread::sleep,
@@ -73,6 +72,7 @@ use fraktor_persistence_testkit::{
   kit::PersistenceTestKitPlugin,
   memory::{InMemoryJournal, InMemoryReadJournal},
 };
+use fraktor_persistence_typed_domain::identity::{PersistenceId, PersistenceIdError};
 use fraktor_persistence_typed_kernel::signal::EventSourcedSignal;
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestError,
@@ -509,14 +509,12 @@ fn expect_failed_start(kit: &ActorTestKit, message: &str, make: fn() -> Counter)
   );
 }
 
-/// `EventSourcedBehaviorSpec.scala:722-731`. The constructor of the behavior checks the id, in place of
-/// the one of `PersistenceId`.
+/// `EventSourcedBehaviorSpec.scala:722-731`. `PersistenceId` refuses the id with a typed error. The
+/// behavior takes its id as a text and makes the same check in the setup of the actor.
 #[test]
 fn fail_fast_if_persistence_id_is_empty() {
-  let without_id = || counter("", Probes::default());
-  let refusal = catch_unwind(without_id).err().expect("an empty id is refused");
-  assert_eq!(refusal.downcast_ref::<&str>(), Some(&"persistenceId must not be empty"));
-  expect_failed_start(&test_kit(), "persistenceId must not be empty", without_id);
+  assert_eq!(PersistenceId::of_unique_id(""), Err(PersistenceIdError::Empty));
+  expect_failed_start(&test_kit(), "persistenceId must not be empty", || counter("", Probes::default()));
 }
 
 /// `EventSourcedBehaviorSpec.scala:733-748`.
