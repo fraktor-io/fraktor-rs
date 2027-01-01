@@ -27,8 +27,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_system::{configuration::DebugSettings, WeakActorSystem};
 use crate::kernel::actor::behavior_stack::RunningRestore;
-use crate::kernel::actor::death_watch::WatchNotice;
-use crate::kernel::actor::error::{ActorCreationError, ForeignFunctionRefError, WatchMessageMismatchError};
+use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::{StashError, StashOverflowError};
 use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort};
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
@@ -38,13 +37,13 @@ use crate::kernel::actor::supervision::{ActorError, DeathPactError, FailureCause
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::actor::timer::{TimerScheduler, TimerSchedulerImpl};
-use crate::kernel::actor::{Actor, BehaviorStack, DeliveryToken, FunctionRef, Props, Running, Terminated};
+use crate::kernel::actor::{Actor, BehaviorStack, DeliveryToken, Props, Running, Terminated};
 use crate::kernel::event::EventStream;
 use crate::kernel::executor::{CellLocalState, DeferredReply, SharedTables};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, LockCell};
 use alloc::{boxed::Box, collections::BTreeSet, string::String, vec::Vec};
-use core::{any::Any, fmt, mem, time::Duration};
+use core::{any::Any, mem, time::Duration};
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::actor_path;
@@ -66,9 +65,9 @@ use crate::kernel::actor::actor_path;
 pub struct ActorContext<'a> {
   self_ref: &'a ActorRef,
   sender: ActorRef,
-  shared: &'a SharedTables,
+  pub(super) shared: &'a SharedTables,
   stack: &'a mut BehaviorStack,
-  local: &'a mut CellLocalState,
+  pub(super) local: &'a mut CellLocalState,
   current_message: Option<(Message, u64)>,
   delivery_mdc: Option<Arc<LockCell<Mdc>>>,
   death_pact: Option<DeathPactError>,
@@ -510,96 +509,6 @@ impl<'a> ActorContext<'a> {
     self.shared.unstash_envelopes(self.self_ref, self.local.death_watch.watching(), self.local.capacities, envelopes);
   }
 
-  /// Registers a function on this actor's cell and returns its handle.
-  ///
-  /// Mirrors `ActorCell.addFunctionRef`: the reference lives below this
-  /// actor's path, runs `handler` for each message sent to it with the
-  /// message's sender, ends when this actor ends, and can be removed
-  /// with [`remove_function_ref`](Self::remove_function_ref).
-  ///
-  /// # Panics
-  ///
-  /// Panics when the actor system has terminated or this actor has ended.
-  pub fn add_function_ref<H>(&mut self, handler: H) -> FunctionRef
-  where
-    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
-  {
-    let parent = self.self_ref();
-    self.shared.add_function_ref(&parent, handler)
-  }
-
-  /// Registers a function on this actor's cell with an optional name suffix
-  /// and returns its handle.
-  ///
-  /// Mirrors `ActorCell.addFunctionRef(f, name)`: when `name` is non-empty,
-  /// the generated path segment includes `-{name}`.
-  ///
-  /// # Panics
-  ///
-  /// Panics when the actor system has terminated or this actor has ended.
-  pub fn add_function_ref_with_name<H>(&mut self, name: &str, handler: H) -> FunctionRef
-  where
-    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
-  {
-    let parent = self.self_ref();
-    self.shared.add_function_ref_with_name(&parent, name, handler)
-  }
-
-  /// Removes a function reference this actor created with
-  /// [`add_function_ref`](Self::add_function_ref).
-  ///
-  /// Mirrors `ActorCell.removeFunctionRef`: the reference's watchers
-  /// receive `Terminated` and later messages to it go to dead letters.
-  /// Removing one's own reference again changes nothing.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`ForeignFunctionRefError`] when `target` is a function reference
-  /// of another actor. Returned from the actor's own hook or `receive`, it fails
-  /// the actor as the original's `require` does (`Children.scala:98`).
-  pub fn remove_function_ref(&mut self, target: &FunctionRef) -> Result<(), ForeignFunctionRefError> {
-    let parent = self.self_ref();
-    self.shared.remove_function_ref(&parent, target)
-  }
-
-  /// Removes `target` if it is a live function reference created by this actor.
-  ///
-  /// Mirrors the `FunctionRef` branch of Pekko's `ActorContextAdapter.stop`:
-  /// when `target` is a direct child function reference of this actor, it is
-  /// removed and stopped (notifying watchers and sending later messages to
-  /// dead letters) and this method returns `true`. Otherwise it returns
-  /// `false` without changing anything.
-  pub fn try_remove_function_ref(&mut self, target: &ActorRef) -> bool {
-    let parent = self.self_ref();
-    self.shared.try_remove_function_ref(&parent, target)
-  }
-
-  /// Registers the function reference `watcher` to receive the
-  /// `Terminated` of `target` as a message to its function.
-  ///
-  /// Mirrors `FunctionRef.watch`, lent through the context because the
-  /// handle itself holds no executor reference.
-  /// The registration survives the notice until
-  /// [`function_ref_unwatch`](Self::function_ref_unwatch) or the
-  /// reference's own stop.
-  pub fn function_ref_watch(&mut self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
-    self.shared.function_ref_watch(watcher, target)
-  }
-
-  /// Stops the function reference `watcher` from watching `target`.
-  ///
-  /// Mirrors `FunctionRef.unwatch`, which is idempotent.
-  pub fn function_ref_unwatch(&mut self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
-    self.shared.function_ref_unwatch(watcher, target)
-  }
-
-  /// Returns whether the function reference `watcher` watches `target`.
-  ///
-  /// Mirrors `FunctionRef.isWatching`.
-  pub fn function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool {
-    self.shared.function_ref_is_watching(watcher, target)
-  }
-
   /// Starts a child of this actor with `props` and `strategy` and returns its
   /// handle.
   ///
@@ -763,123 +672,6 @@ impl<'a> ActorContext<'a> {
   #[cfg(feature = "test-support")]
   pub(crate) fn scheduler_tick_duration(&self) -> Duration {
     self.shared.scheduler_tick_duration()
-  }
-
-  /// Registers this actor as a watcher of `target` and returns `target`'s
-  /// handle.
-  ///
-  /// Mirrors `ActorContext.watch(ref)`, which returns `ref` so a caller can
-  /// watch and keep the handle in one expression. The watcher receives a
-  /// `Terminated` for `target` once it stops. Watching this actor itself does
-  /// nothing, as Pekko's `watch` does.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`WatchMessageMismatchError`] when the pair already carries a
-  /// custom message from [`watch_with`](Self::watch_with), as Pekko's
-  /// `checkWatchingSame` throws (`DeathWatch.scala:126-132`). The first
-  /// registration stays.
-  pub fn watch(&mut self, target: &ActorRef) -> Result<ActorRef, WatchMessageMismatchError> {
-    self.watch_inner(target, None)
-  }
-
-  /// Registers this actor as a watcher of `target`, with `message` as
-  /// the notice instead of the plain [`Terminated`](crate::kernel::actor::Terminated).
-  ///
-  /// Mirrors `ActorContext.watchWith(ref, message)`, which returns `ref`.
-  /// `receive` gets `message` whatever it is, so a
-  /// [`PoisonPill`](crate::kernel::actor::PoisonPill) does not stop this actor.
-  /// Once stashed and unstashed, it is a message like any other: that
-  /// `PoisonPill` stops the actor.
-  /// One (watcher, target) pair carries one notice: calling `watch_with`
-  /// with a different message for a target this actor already watches,
-  /// or calling [`watch`](Self::watch) for a target watched with a
-  /// custom message, is refused, as Pekko's
-  /// `checkWatchingSame` throws `IllegalStateException`. Repeating the
-  /// same registration is idempotent. Two messages are the same when they
-  /// have one type and are equal by its `PartialEq`, as Pekko compares
-  /// them with `!=`.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`WatchMessageMismatchError`] when the pair already carries a
-  /// different notice. The first registration stays. Returned from `receive`,
-  /// the error reaches the supervisor's decider with its type.
-  pub fn watch_with<M: Any + Send + Sync + PartialEq>(
-    &mut self,
-    target: &ActorRef,
-    message: M,
-  ) -> Result<ActorRef, WatchMessageMismatchError> {
-    self.watch_inner(target, Some(WatchNotice::new(message)))
-  }
-
-  /// Watches `target` as [`watch_with`](Self::watch_with) does, keeping the
-  /// `Display` text of `message`.
-  ///
-  /// The failure of a second registration renders each message as Pekko
-  /// renders its `toString`: with this text, where `watch_with` renders a
-  /// message of a type it cannot print by the name of the type.
-  ///
-  /// # Errors
-  ///
-  /// Fails as [`watch_with`](Self::watch_with) does.
-  pub fn watch_with_display<M: Any + Send + Sync + PartialEq + fmt::Display>(
-    &mut self,
-    target: &ActorRef,
-    message: M,
-  ) -> Result<ActorRef, WatchMessageMismatchError> {
-    self.watch_inner(target, Some(WatchNotice::with_display(message)))
-  }
-
-  /// Watches `target` as [`watch_with`](Self::watch_with) does, with a
-  /// `message` whose type has no `PartialEq`.
-  ///
-  /// Mirrors `ActorContext.watchWith(ref, message: Any)` for a class that does
-  /// not define `equals` (`DeathWatch.scala:52-66`): such an object is equal
-  /// only to itself. Each value given to this method is an object of its own,
-  /// so a second one is refused, whatever it holds. To repeat a registration,
-  /// give clones of one [`Message`]: they are one object, and `receive` gets
-  /// the value inside. A type with `PartialEq` belongs to `watch_with`.
-  ///
-  /// # Errors
-  ///
-  /// Fails as [`watch_with`](Self::watch_with) does. The failure renders the
-  /// message by the name of its type, or by its `Display` text when it is a
-  /// `Message` made by [`Message::with_display`].
-  pub fn watch_with_any<M: Any + Send + Sync>(
-    &mut self,
-    target: &ActorRef,
-    message: M,
-  ) -> Result<ActorRef, WatchMessageMismatchError> {
-    self.watch_inner(target, Some(WatchNotice::by_identity(message)))
-  }
-
-  fn watch_inner(
-    &mut self,
-    target: &ActorRef,
-    notice: Option<WatchNotice>,
-  ) -> Result<ActorRef, WatchMessageMismatchError> {
-    let (watcher, watching) = (self.self_ref(), self.local.death_watch.watching());
-    self.shared.register_watch(Some(watching), &watcher, target, notice.as_ref())?;
-    Ok(target.clone())
-  }
-
-  /// Returns whether this actor watches `target`.
-  ///
-  /// Mirrors `ActorContext.isWatching(ref)`.
-  pub fn is_watching(&self, target: &ActorRef) -> bool {
-    self.local.death_watch.watching().contains(&target.watch_key())
-  }
-
-  /// Stops this actor from watching `target`.
-  ///
-  /// Mirrors `ActorContext.unwatch(ref)`, which returns `ref`. Removing a watch
-  /// that was never registered changes nothing, as Pekko's `unwatch` is
-  /// idempotent. Cancels a DeathWatch notice that is still queued for delivery
-  /// to this actor.
-  pub fn unwatch(&mut self, target: &ActorRef) -> ActorRef {
-    self.shared.remove_watch(Some(self.local.death_watch.watching()), &self.self_ref(), target);
-    target.clone()
   }
 
   /// Returns a no-op reference with the same identity as a stopped local actor.
