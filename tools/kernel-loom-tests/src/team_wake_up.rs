@@ -91,9 +91,7 @@ pub fn a_message_for_the_team_meets_the_start_of_a_member() {
     })
   };
 
-  let replace = || drop(starting.build_unstarted_queue(&ActorRef::ignore(), |_| panic!("nothing is refused"), |_| {}));
-  let hand_on = |mailbox: &_| assert!(Mailbox::schedule_for_message(mailbox).is_none());
-  assert!(Mailbox::start(&starting, replace, hand_on));
+  start(&starting);
   first_run.join().expect("the thread of the executor");
   sender.join().expect("the sender");
   while run_next(&executor) {}
@@ -102,10 +100,14 @@ pub fn a_message_for_the_team_meets_the_start_of_a_member() {
   drop(held);
 }
 
-/// A member starts while a teammate is idle, and `Suspend` comes before the start puts what the
-/// member has kept on the shared queue. The executor makes the first run meanwhile. The member
-/// never takes the message, and the teammate takes it once (`RepointableActorRef.scala:224-250`,
-/// #3932).
+/// A member starts while a teammate is idle, and both a message and `Suspend` have waited for
+/// that. The executor makes the first run while the start hands them on. The member never takes
+/// the message, and the teammate takes it once (`RepointableActorRef.scala:224-250`, #3932).
+///
+/// The message may win the bit of the member between the end of its run and the look behind that.
+/// The run then finds `Suspend` and leaves the message, and nobody asks a teammate before the
+/// team gets its next message, as in Pekko (`dispatch/Mailbox.scala:226-243,262-301`,
+/// `BalancingDispatcher.scala:106-109`).
 pub fn a_system_message_meets_the_start_of_a_member() {
   let team = team();
   let executor = Arc::new(ManualExecutor::new(0, None, &LoomLockFactory));
@@ -114,25 +116,22 @@ pub fn a_system_message_meets_the_start_of_a_member() {
   let starting = attached_as(&team, Worker(by_itself.clone()), Arc::downgrade(&executor));
   assert!(starting.enqueue(numbered(1)).is_ok(), "the member keeps the message");
   assert!(Mailbox::reserve_for_message(&starting).is_none(), "the message is left to the start");
+  assert!(starting.system_enqueue(SystemMessage::Suspend).is_ok(), "the member is open");
+  assert!(Mailbox::schedule(&starting).is_none(), "its run is left to the start");
   let first_run = {
     let executor = Arc::clone(&executor);
     thread::spawn(move || run_next(&executor))
   };
 
-  let replace = || {
-    assert!(starting.system_enqueue(SystemMessage::Suspend).is_ok(), "the member is open");
-    assert!(Mailbox::schedule(&starting).is_none(), "its run is left to the start");
-    drop(starting.build_unstarted_queue(&ActorRef::ignore(), |_| panic!("nothing is refused"), |_| {}));
-  };
-  let hand_on = |mailbox: &_| assert!(Mailbox::schedule_for_message(mailbox).is_none());
-  assert!(Mailbox::start(&starting, replace, hand_on));
+  start(&starting);
   first_run.join().expect("the thread of the executor");
   while run_next(&executor) {}
 
+  assert_eq!(by_teammate.count() + team.queue().number_of_messages(), 1, "the message is taken or waits, once");
+  run_until_idle(teammate.reserve_teammate());
   assert_nothing_is_stranded(&team);
   assert_eq!(by_itself.count(), 0, "the member takes its message ahead of `Suspend`");
   assert_eq!(by_teammate.count(), 1, "the teammate takes the message once");
-  drop(teammate);
 }
 
 /// Keeps `busy` reserved while the queue of the team is empty.
@@ -247,6 +246,18 @@ fn attached_as(
   mailbox.install_cell(worker);
   assert!(!mailbox.is_closed() && !mailbox.is_started() && !mailbox.has_system_messages());
   Arc::new(mailbox)
+}
+
+/// Starts an attached member as its guardian does: a system message that waited asks for a run of
+/// the member, and a message for one of anybody in the team.
+fn start(member: &Arc<Mailbox<Worker>>) {
+  assert!(member.make_unstarted_queue(&ActorRef::ignore()).is_none(), "the queue of the team is there");
+  let hand_on = |member: &_| assert!(Mailbox::schedule_for_message(member).is_none());
+  let replace = || {
+    let moved = Mailbox::hand_on_kept(member, hand_on, |_| panic!("the team refuses nothing"), |_| {});
+    assert!(moved.is_ok(), "no send fails");
+  };
+  assert!(Mailbox::start(member, replace, |member| assert!(Mailbox::schedule(member).is_none())));
 }
 
 /// Runs the mailbox that waits first, and returns whether one did.

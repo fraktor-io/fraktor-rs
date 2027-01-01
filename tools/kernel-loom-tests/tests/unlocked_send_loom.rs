@@ -220,13 +220,13 @@ fn loom_finds_the_idle_member_beside_a_message_without_the_fence() {
   }
 }
 
-/// The start of a member takes more steps than the models above.
-const TEAM_START_SWITCHES: Option<usize> = Some(3);
+/// The start of an actor that has kept a message takes more steps than the models above.
+const START_SWITCHES: Option<usize> = Some(3);
 
 #[test]
 fn no_message_of_a_team_is_stranded_while_a_member_starts() {
   let failure = explore_within(
-    TEAM_START_SWITCHES,
+    START_SWITCHES,
     "a_message_for_the_team_meets_the_start_of_a_member",
     system_list::MAILBOX,
     LeftOut::Nothing,
@@ -240,7 +240,7 @@ fn no_message_of_a_team_is_stranded_while_a_member_starts() {
 #[test]
 fn loom_finds_the_message_of_a_team_stranded_by_a_start_without_the_fences() {
   let failure = explore_within(
-    TEAM_START_SWITCHES,
+    START_SWITCHES,
     "a_message_for_the_team_meets_the_start_of_a_member",
     system_list::MAILBOX,
     LeftOut::Fences,
@@ -356,7 +356,7 @@ fn no_system_message_is_stranded_when_the_first_run_ends_before_the_start() {
 #[test]
 fn no_message_that_waits_for_the_start_overtakes_a_system_message_of_that_time() {
   let failure = explore_within(
-    SWITCHES,
+    START_SWITCHES,
     "a_kept_message_waits_behind_the_system_message_of_the_start",
     system_list::MAILBOX,
     LeftOut::Nothing,
@@ -371,7 +371,7 @@ fn no_message_that_waits_for_the_start_overtakes_a_system_message_of_that_time()
 #[test]
 fn loom_finds_the_message_that_waits_for_the_start_stranded_without_the_fences() {
   let failure = explore_within(
-    SWITCHES,
+    START_SWITCHES,
     "a_kept_message_waits_behind_the_system_message_of_the_start",
     system_list::MAILBOX,
     LeftOut::Fences,
