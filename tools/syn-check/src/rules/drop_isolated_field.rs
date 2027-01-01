@@ -24,8 +24,9 @@ const PAYLOADS: &str = "
   ActorError Any AtomicWrite Behavior CallListener CarriedMessage CaughtFailure CauseLink ClassifiedEnvelope
   DeadLetter Effect EffectorUnstash ElementPayload Emission Envelope EnvelopeNode ErasedCarriedMessage
   ErasedMessageAdapter ErasedTimerPayload ErasedValue ErrorCause EventAdapter FailureCause Fn FnMut FnOnce Future
-  MatValue Message MoveOutcome PersistentEnvelope PersistentRepr ReadEventAdapter ReceivedMessage RegisteredHook
-  Runnable Serializer Setup StashedInput SystemMessage SystemTerminationCallback TransitionListener UnhandledMessage
+  MatValue Message MessageEnvelope MoveOutcome PanicPayload PersistentEnvelope PersistentRepr ReadEventAdapter
+  ReceivedMessage RegisteredHook Runnable Serializer Setup StashedInput StreamError SystemMessage
+  SystemTerminationCallback TransitionListener UnhandledMessage
 ";
 
 /// Types that hold no value of their type arguments.
@@ -117,7 +118,7 @@ impl Rule for DropIsolatedField {
 }
 
 /// `crates/<group>/<role>/src/**` without tests. `domain` and `port` cannot depend on the guards.
-fn is_in_scope(path: &Path) -> bool {
+pub(super) fn is_in_scope(path: &Path) -> bool {
   let parts: Vec<_> = path.iter().filter_map(|part| part.to_str()).collect();
   matches!(parts[..], ["crates", _, role, "src", _, ..] if role != "domain" && role != "port")
     && paths::is_production_crate_source(path)
@@ -184,6 +185,12 @@ pub(super) struct TypeParams<'a>(Vec<&'a Ident>);
 impl<'a> TypeParams<'a> {
   pub(super) fn of(generics: impl IntoIterator<Item = &'a Generics>) -> Self {
     Self(generics.into_iter().flat_map(Generics::type_params).map(|param| &param.ident).collect())
+  }
+
+  /// Leaves out the parameters that `is_plain` names.
+  pub(super) fn without(mut self, is_plain: impl Fn(&Ident) -> bool) -> Self {
+    self.0.retain(|param| !is_plain(param));
+    self
   }
 
   pub(super) fn contains(&self, name: &Ident) -> bool {
