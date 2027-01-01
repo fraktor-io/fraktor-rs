@@ -102,16 +102,15 @@ impl<T: 'static> EffectQueue<T> {
     self.shared.0.lock().unwrap_or_else(PoisonError::into_inner).0.is_empty()
   }
 
-  /// Moves the recorded effects into `target`, their messages mapped by
-  /// `map`, and makes every later record of this queue go to `target` the
-  /// same way.
+  /// Moves the recorded effects into `target`, each mapped by `map`, and makes
+  /// every later record of this queue go to `target` the same way.
   pub(crate) fn forward_into<U: Send + 'static>(
     &self,
     target: EffectQueue<U>,
-    map: impl Fn(T) -> U + Clone + Send + Sync + 'static,
+    map: impl Fn(Effect<T>) -> Effect<U> + Send + Sync + 'static,
   ) {
     let current = thread::current().id();
-    let forward: Forward<T> = Arc::new(move |effect: Effect<T>| target.push(effect.map_message(map.clone())));
+    let forward: Forward<T> = Arc::new(move |effect: Effect<T>| target.push(map(effect)));
     let (previous, action) = {
       let mut state = self.shared.0.lock().unwrap_or_else(PoisonError::into_inner);
       let (effects, forward_slot, drainer, _, _) = &mut *state;

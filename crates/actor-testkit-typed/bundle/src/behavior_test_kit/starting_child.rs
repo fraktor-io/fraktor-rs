@@ -40,6 +40,7 @@ use fraktor_actor_typed_kernel::{
 use crate::behavior_test_kit::{
   actor_system_stub::ActorSystemStub,
   actor_thread_guard::ActorThreadGuard,
+  effect::WatchedWithErased,
   kept_value::KeptValue,
   message_queue::MessageQueue,
   stubbed::StubbedActorContext,
@@ -89,10 +90,6 @@ impl StartingChild {
   /// Returns the test kit of the child, which runs `current`, the behavior
   /// the child started with from `initial`, and takes over what the child did
   /// while it started.
-  ///
-  /// # Panics
-  ///
-  /// Panics when a message the child recorded is not of type `U`.
   pub(crate) fn into_test_kit<U: Send + 'static>(
     self,
     initial: KeptValue<Behavior<U>>,
@@ -166,7 +163,16 @@ impl ErasedActorContext for StartingChild {
   }
 
   fn watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>) {
-    self.context.record_watched_with(other, message);
+    self.watch_ref_with_eq(other, message, WatchedWithErased::never_equal);
+  }
+
+  fn watch_ref_with_eq(
+    &mut self,
+    other: &ActorRef<Infallible>,
+    message: Box<dyn Any + Send>,
+    eq_fn: fn(&(dyn Any + Send), &(dyn Any + Send)) -> bool,
+  ) {
+    self.context.record_watched_with_erased(other, message, eq_fn);
   }
 
   fn set_receive_timeout_erased(

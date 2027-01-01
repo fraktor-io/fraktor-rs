@@ -36,6 +36,7 @@ pub use ask_initiated::AskInitiated;
 pub use message_adapter::MessageAdapter;
 pub use receive_timeout_set::ReceiveTimeoutSet;
 pub use scheduled::Scheduled;
+pub(crate) use timer_scheduled::RecordedMessage;
 pub use timer_scheduled::TimerScheduled;
 pub use watched_with_erased::WatchedWithErased;
 

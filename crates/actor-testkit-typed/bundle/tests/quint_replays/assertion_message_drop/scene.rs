@@ -16,7 +16,14 @@
 
 //! The calls of the model, each on a real owner.
 
-use std::{any::Any, cell::RefCell, mem, rc::Rc, sync::mpsc, time::Duration};
+use std::{
+  any::Any,
+  cell::RefCell,
+  mem,
+  rc::Rc,
+  sync::{mpsc, Arc},
+  time::Duration,
+};
 
 use fraktor_actor_kernel::kernel::{
   actor::{supervision::ActorError, Actor, ActorContext as ClassicActorContext, Props},
@@ -47,7 +54,8 @@ const SECOND: Duration = Duration::from_secs(1);
 /// The value that the test gives a call, or that a mapping makes. Those that wait have smaller numbers.
 const BROUGHT: usize = 9;
 
-/// A call that fails while it holds values. The names are those of the model.
+/// A call that fails while it holds values, or that returns although values wait. The names are those of
+/// the model.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "tag")]
 pub(super) enum Call {
@@ -66,16 +74,21 @@ pub(super) enum Call {
   InputHasOtherType,
   InputMapsToOtherType,
   AdapterRefusesOther,
+  SpawnedAdapterRefusesOther,
   ChildKeepsOtherType,
+  ChildKeepsOtherTimeout,
+  ChildKeepsOtherTimer,
+  ChildKeepsOtherUnhandled,
   ActorHasStopped,
   ActorIsBusy,
   SystemIsGone,
 }
 
 impl Call {
-  /// How the message begins that the call fails with while `waiting` values wait for it.
-  pub(super) fn message(self, waiting: usize) -> &'static str {
-    match (self, waiting) {
+  /// How the message begins that the call fails with while `waiting` values wait for it, or `None` for a call
+  /// that returns.
+  pub(super) fn message(self, waiting: usize) -> Option<&'static str> {
+    Some(match (self, waiting) {
       | (Self::InboxFindsOther, 0) => "expected message: Value { id: 9",
       | (Self::InboxFindsOther, _) => "expected: Value { id: 9",
       | (Self::ReplyIsOther, 0) => "polling on an empty inbox: ",
@@ -100,14 +113,19 @@ impl Call {
       | (Self::AnswerMapsToOtherType, _) => "ask produced a message of another type (expected u32)",
       | (Self::InputHasOtherType, _) => "message adapter expects u32, got ",
       | (Self::InputMapsToOtherType, _) => "message adapter produced a message of another type (expected u32)",
-      | (Self::AdapterRefusesOther, _) => {
-        "actor ref fraktor://StubbedActorContext/user/testkit/$a-adapter does not accept"
-      },
-      | (Self::ChildKeepsOtherType, _) => "Actor[fraktor://StubbedActorContext/user/testkit/child#",
+      | (Self::AdapterRefusesOther, _) => "can't find a message adaptor for ",
+      | (Self::SpawnedAdapterRefusesOther, _) => "message adapter received unexpected type",
+      | (
+        Self::ChildKeepsOtherType
+        | Self::ChildKeepsOtherTimeout
+        | Self::ChildKeepsOtherTimer
+        | Self::ChildKeepsOtherUnhandled,
+        _,
+      ) => return None,
       | (Self::ActorHasStopped, _) => "underlying actor is terminated",
       | (Self::ActorIsBusy, _) => "cannot receive directly while the actor cell is outside its mailbox",
       | (Self::SystemIsGone, _) => "the actor system ",
-    }
+    })
   }
 
   /// Sets the owner up, with `waiting` values that wait for the call.
@@ -165,13 +183,22 @@ impl Call {
       | Self::InputMapsToOtherType => Scene::new(adapting_inside(notes), |adapter| {
         adapter.adapt(1_u32);
       }),
-      | Self::AdapterRefusesOther => {
-        Scene::new(adapter_ref(), move |(_, adapter)| adapter.unsafe_upcast::<Value>().tell(brought()))
+      | Self::AdapterRefusesOther => Scene::new(told_adapter(notes, waiting), BehaviorTestKit::run_one),
+      | Self::SpawnedAdapterRefusesOther => {
+        Scene::new(kit_with(|context| context.spawn_message_adapter(|number: u32| number)), move |(_, adapter)| {
+          adapter.unsafe_upcast::<Value>().tell(brought())
+        })
       },
-      | Self::ChildKeepsOtherType => Scene::new(parent(notes, waiting), |kit| {
-        let child = kit.child_inbox_named::<u32>("child").actor_ref().clone();
-        kit.child_test_kit(&child);
+      | Self::ChildKeepsOtherType => child_kit(notes, waiting, |context, _, value| {
+        context.watch_with(&TestInbox::<u32>::named("watched").actor_ref().clone(), value);
       }),
+      | Self::ChildKeepsOtherTimeout => {
+        child_kit(notes, waiting, |context, _, value| context.set_receive_timeout(SECOND, value))
+      },
+      | Self::ChildKeepsOtherTimer => child_kit(notes, waiting, |context, id, value| {
+        context.timer_scheduler().start_single_timer(id.to_string(), value, SECOND).expect("the kit takes the timer");
+      }),
+      | Self::ChildKeepsOtherUnhandled => child_kit(notes, waiting, |context, _, value| context.on_unhandled(value)),
       | Self::ActorHasStopped => Scene::new(stopped_actor(), move |(_, actor)| actor.receive(brought())),
       | Self::ActorIsBusy => Scene::new(busy_actor(notes), |_| {
         BUSY.with_borrow(|actor| actor.as_ref().expect("the actor is there").receive(1_u32));
@@ -233,14 +260,24 @@ fn classic_probe(notes: &Notes, waiting: usize) -> (FraktorSpec, ClassicProbe) {
   (spec, probe)
 }
 
-/// A behavior that watches `waiting` actors as it starts, each with a value.
-fn watching_behavior(notes: &Notes, waiting: usize) -> Behavior<Value> {
+/// A message of a user that shares its value with its copies.
+#[derive(Clone, Debug, PartialEq)]
+struct Shared(Arc<Value>);
+
+/// Hands the value `id` over to the context of a child that starts.
+type Record = fn(&mut dyn ActorContext<Shared>, usize, Shared);
+
+/// A kit whose behavior has a child for numbers, and the call that asks for the test kit of this child. The
+/// behavior in the child takes other messages, and has given `waiting` of them to `record` as it started.
+fn child_kit(notes: &Notes, waiting: usize, record: Record) -> Scene {
   let notes = notes.clone();
-  Behaviors::setup(move |context: &mut dyn ActorContext<Value>| {
-    for id in 0..waiting {
-      context.watch_with(&TestInbox::<u32>::named("watched").actor_ref().clone(), notes.value(id));
-    }
+  let inner = Behaviors::setup(move |context: &mut dyn ActorContext<Shared>| {
+    (0..waiting).for_each(|id| record(context, id, Shared(Arc::new(notes.value(id)))));
     Behaviors::empty()
+  });
+  let child: Behavior<u32> = inner.transform_messages(|_: u32| None);
+  Scene::new(kit_with(move |context| context.spawn(child.clone(), "child")), |(kit, child)| {
+    assert_eq!(kit.child_test_kit(child).self_inbox().actor_ref(), child, "the kit is the one of the child");
   })
 }
 
@@ -328,25 +365,24 @@ fn adapting_inside(notes: &Notes) -> MessageAdapter<u32> {
   adapter_in(&mut kit)
 }
 
-/// A kit, and the reference of its adapter for numbers.
-fn adapter_ref() -> (BehaviorTestKit<u32>, ActorRef<u32>) {
-  let (sender, adapters) = mpsc::channel();
+/// A kit, and the reference that `make` has made as the behavior of the kit started.
+fn kit_with(
+  make: impl Fn(&mut dyn ActorContext<u32>) -> ActorRef<u32> + Send + Sync + 'static,
+) -> (BehaviorTestKit<u32>, ActorRef<u32>) {
+  let (sender, made) = mpsc::channel();
   let kit = BehaviorTestKit::new(Behaviors::setup(move |context: &mut dyn ActorContext<u32>| {
-    sender.send(context.message_adapter(|number: u32| number)).expect("the test waits for the adapter");
+    sender.send(make(context)).expect("the test waits for the reference");
     Behaviors::empty()
   }));
-  let adapter = adapters.recv().expect("the behavior has started");
-  (kit, adapter)
+  let made = made.recv().expect("the behavior has started");
+  (kit, made)
 }
 
-/// A kit whose behavior has a child for numbers. The behavior in it takes values, and has watched `waiting`
-/// actors, each with a value.
-fn parent(notes: &Notes, waiting: usize) -> BehaviorTestKit<u32> {
-  let notes = notes.clone();
-  BehaviorTestKit::new(Behaviors::setup(move |context: &mut dyn ActorContext<u32>| {
-    context.spawn(watching_behavior(&notes, waiting).transform_messages(|_: u32| None), "child");
-    Behaviors::empty()
-  }))
+/// A kit whose adapter for numbers was told `waiting` values.
+fn told_adapter(notes: &Notes, waiting: usize) -> BehaviorTestKit<u32> {
+  let (kit, adapter) = kit_with(|context| context.message_adapter(|number: u32| number));
+  (0..waiting).for_each(|id| adapter.unsafe_upcast::<Value>().tell(notes.value(id)));
+  kit
 }
 
 fn stopped_actor() -> (FraktorSpec, TestActorRef) {

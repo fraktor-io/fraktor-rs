@@ -32,6 +32,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{Cancellable, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::StatusReply;
 use fraktor_actor_port::execution_host;
@@ -641,12 +642,18 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
             | Some(value) => value,
             | None => StatusReply::retyped(TypeId::of::<U>(), *kernel_msg)
               .try_into_inner::<U>()
-              .expect("message adapter received unexpected type"),
+              .unwrap_or_else(|other| Self::refuse_adapter_input(other)),
           },
-          | Err(_) => panic!("message adapter received unexpected type"),
+          | Err(other) => Self::refuse_adapter_input(other),
         },
       }
     }
+  }
+
+  /// Fails the actor. The drop of `input` runs as the panic unwinds, so a panic of it stays inside.
+  fn refuse_adapter_input<V>(input: V) -> ! {
+    let _input = DropOneByOne(Some(input));
+    panic!("message adapter received unexpected type")
   }
 
   fn take_carried_adapter_input<U: Send + 'static>(message: Message) -> Result<Box<dyn Any + Send>, Message> {

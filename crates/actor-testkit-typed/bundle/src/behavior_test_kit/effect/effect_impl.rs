@@ -16,11 +16,17 @@
 
 //! What a behavior did through its context, as a test kit records it.
 
-use super::Effect;
+use std::any::Any;
 
-impl<T: 'static> Effect<T> {
-  /// Returns this effect with the message it carries mapped by `map`.
-  pub(crate) fn map_message<U: 'static>(self, map: impl Fn(T) -> U + Send + Sync + 'static) -> Effect<U> {
+use super::{Effect, WatchedWithErased};
+
+impl Effect<Box<dyn Any + Send>> {
+  /// Returns this effect of a child that started, typed with the child's message type `U`.
+  ///
+  /// A behavior under `transform_messages` in the child records messages of its own type. Pekko's effects hold
+  /// them as they are (`EffectfulActorContext.scala:138-209`), so such a message stays erased here, as in the
+  /// test kit of an actor whose own behavior is transformed.
+  pub(crate) fn into_typed<U: Send + 'static>(self) -> Effect<U> {
     match self {
       | Self::NoEffects => Effect::NoEffects,
       | Self::Spawned(spawned) => Effect::Spawned(spawned),
@@ -32,12 +38,14 @@ impl<T: 'static> Effect<T> {
       | Self::Stopped(name) => Effect::Stopped(name),
       | Self::Watched(other) => Effect::Watched(other),
       | Self::Unwatched(other) => Effect::Unwatched(other),
-      | Self::WatchedWith(other, message) => Effect::WatchedWith(other, map(message)),
-      | Self::WatchedWithErased(watched) => Effect::WatchedWithErased(watched),
-      | Self::ReceiveTimeoutSet(set) => Effect::ReceiveTimeoutSet(set.map_message(map)),
+      | Self::WatchedWith(other, message) => {
+        WatchedWithErased::new(other, message, WatchedWithErased::never_equal).into_effect()
+      },
+      | Self::WatchedWithErased(watched) => watched.into_effect(),
+      | Self::ReceiveTimeoutSet(set) => Effect::ReceiveTimeoutSet(set.into_typed()),
       | Self::ReceiveTimeoutCancelled => Effect::ReceiveTimeoutCancelled,
       | Self::Scheduled(scheduled) => Effect::Scheduled(scheduled),
-      | Self::TimerScheduled(timer) => Effect::TimerScheduled(timer.map_message(map)),
+      | Self::TimerScheduled(timer) => Effect::TimerScheduled(timer.into_typed()),
       | Self::TimerCancelled(key) => Effect::TimerCancelled(key),
     }
   }

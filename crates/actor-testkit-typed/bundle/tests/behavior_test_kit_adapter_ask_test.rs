@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::{ErrorMessage, StatusReply},
   routing::TimeoutError,
 };
-use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
 use fraktor_testkit_typed::behavior_test_kit::{
   effect::{AskInitiated, Effect},
   BehaviorTestKit, TestInbox,
@@ -123,6 +123,79 @@ fn spawn_message_adapter_delivers_adapted_message_to_self_inbox() {
   testkit.run_one();
   assert_eq!(testkit.log_entries().len(), 1);
   assert_eq!(testkit.log_entries()[0].message(), "adapted:42");
+}
+
+fn panic_text(action: impl FnOnce()) -> String {
+  let panic = panic::catch_unwind(AssertUnwindSafe(action)).expect_err("the call fails");
+  let text = panic.downcast_ref::<String>().cloned();
+  text.or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned())).expect("the panic has a text")
+}
+
+/// A kit whose behavior has adapters for `u32` and `u8`, and the reference of the former. `start` makes it.
+fn adapting(start: fn(&mut dyn ActorContext<String>) -> ActorRef<u32>) -> (BehaviorTestKit<String>, ActorRef<u32>) {
+  let made = TestInbox::<ActorRef<u32>>::new();
+  let told = made.actor_ref().clone();
+  let kit = BehaviorTestKit::new(Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
+    told.tell(start(context));
+    Behaviors::receive(|context, message: String| {
+      context.log().info(&message);
+      Behaviors::same()
+    })
+  }));
+  (kit, made.receive_message())
+}
+
+/// The reference of the registered adapters puts a message of any type into the inbox of the actor. The actor
+/// looks for the adapter as it takes the message (`BehaviorTestKitImpl.scala:219-230`, #4062).
+#[test]
+fn a_registered_adapter_takes_any_message_and_the_behavior_looks_for_its_adapter() {
+  let (mut testkit, adapter) = adapting(|context| {
+    context.message_adapter(|number: u8| format!("u8:{number}"));
+    context.message_adapter(|number: u32| format!("u32:{number}"))
+  });
+
+  adapter.unsafe_upcast::<u32>().tell(1);
+  adapter.unsafe_upcast::<u8>().tell(2);
+  adapter.to_nothing().unsafe_upcast::<u8>().tell(3);
+  adapter.unsafe_upcast::<&'static str>().tell("nobody takes a text");
+  adapter.tell(4);
+
+  (0..3).for_each(|_| testkit.run_one());
+  let failure = panic_text(|| testkit.run_one());
+  assert!(failure.starts_with("can't find a message adaptor for "), "{failure}");
+  testkit.run_one();
+  assert!(!testkit.self_inbox().has_messages());
+  let logged: Vec<String> = testkit.log_entries().iter().map(|entry| entry.message().to_owned()).collect();
+  assert_eq!(logged, ["u32:1", "u8:2", "u8:3", "u32:4"]);
+}
+
+/// The function of a spawned adapter runs as the test sends, so a message of another type fails there, as the
+/// cast of `f(message)` does (`StubbedActorContext.scala:175-189`, #4062).
+#[test]
+fn a_spawned_adapter_takes_its_messages_through_an_upcast_reference() {
+  let (mut testkit, adapter) = adapting(|context| context.spawn_message_adapter(|number: u32| format!("u32:{number}")));
+
+  adapter.unsafe_upcast::<u32>().tell(1);
+  testkit.run_one();
+  assert_eq!(testkit.log_entries()[0].message(), "u32:1");
+
+  let failure = panic_text(|| adapter.unsafe_upcast::<u8>().tell(2));
+  assert!(failure.starts_with("message adapter received unexpected type"), "{failure}");
+  assert!(!testkit.self_inbox().has_messages());
+}
+
+/// The reference that a recorded ask carries ignores every message (`EffectfulActorContext.scala:80`, #4062).
+#[test]
+fn the_reply_reference_of_a_recorded_ask_ignores_messages_of_any_type() {
+  let target = TestInbox::<Ping>::new();
+  let asked = target.actor_ref().clone();
+  let _testkit = BehaviorTestKit::new(Behaviors::setup(move |context: &mut dyn ActorContext<()>| {
+    context.ask(&asked, Duration::from_secs(1), Ping, |_| ());
+    Behaviors::empty()
+  }));
+  let Ping(reply_to) = target.receive_message();
+  reply_to.tell("a reply".to_owned());
+  reply_to.unsafe_upcast::<u8>().tell(1);
 }
 
 /// Adapters a child makes while it starts (in `setup`) send to the child's own

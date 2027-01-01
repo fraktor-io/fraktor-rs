@@ -27,6 +27,8 @@ use std::{
 
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
+use super::Effect;
+
 /// Compares two erased watch notification messages of the same runtime type.
 type MessageEquality = fn(&(dyn Any + Send), &(dyn Any + Send)) -> bool;
 
@@ -45,6 +47,22 @@ impl WatchedWithErased {
   /// Creates a recorded `WatchedWithErased` effect.
   pub(crate) fn new(target: ActorRef<Infallible>, message: Box<dyn Any + Send>, eq_fn: MessageEquality) -> Self {
     Self { target, message: Arc::new(Mutex::new(Some(message))), eq_fn }
+  }
+
+  /// Compares the messages of a caller that brings no comparison: none equals another one.
+  pub(crate) fn never_equal(_: &(dyn Any + Send), _: &(dyn Any + Send)) -> bool {
+    false
+  }
+
+  /// Returns the effect that the test kit of an actor with the message type `U` shows: a message of this type
+  /// becomes typed, and one of another type stays erased.
+  pub(crate) fn into_effect<U: Send + 'static>(self) -> Effect<U> {
+    let message = self.message.lock().unwrap_or_else(PoisonError::into_inner).take();
+    match message.map(|message| message.downcast::<U>()) {
+      | Some(Ok(message)) => Effect::WatchedWith(self.target, *message),
+      | Some(Err(message)) => Effect::WatchedWithErased(Self::new(self.target, message, self.eq_fn)),
+      | None => Effect::WatchedWithErased(self),
+    }
   }
 
   /// Creates an expected `WatchedWithErased` effect for equality assertions.

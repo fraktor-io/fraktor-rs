@@ -17,7 +17,7 @@
 //! The actor context of a synchronous test.
 
 use std::{
-  any::{type_name, Any, TypeId},
+  any::{Any, TypeId},
   collections::BTreeMap,
   convert::Infallible,
   future::poll_fn,
@@ -357,10 +357,19 @@ impl<T: Send + 'static> StubbedActorContext<T> {
 
   /// Records that the behavior watches `other`, to be sent `message`, without
   /// asking for the message type's equality.
-  ///
-  /// A child that starts records its `watchWith` with the message boxed.
-  pub(crate) fn record_watched_with(&mut self, other: &ActorRef<Infallible>, message: T) {
+  fn record_watched_with(&mut self, other: &ActorRef<Infallible>, message: T) {
     self.push_effect(Effect::WatchedWith(other.clone(), message));
+  }
+
+  /// Records that a behavior whose message type may not be `T` watches `other`, to be sent `message`, which
+  /// `eq_fn` compares. A child that starts records every `watchWith` so.
+  pub(crate) fn record_watched_with_erased(
+    &mut self,
+    other: &ActorRef<Infallible>,
+    message: Box<dyn Any + Send>,
+    eq_fn: fn(&(dyn Any + Send), &(dyn Any + Send)) -> bool,
+  ) {
+    self.push_effect(Effect::WatchedWithErased(WatchedWithErased::new(other.clone(), message, eq_fn)));
   }
 
   /// Records that the behavior set a receive timeout of `timeout` with
@@ -380,13 +389,15 @@ impl<T: Send + 'static> StubbedActorContext<T> {
   /// Adapts a message delivered through the shared `message_adapter` reference
   /// using the most recently registered adapter for `message_type`.
   pub(crate) fn adapt_registered(&self, message_type: TypeId, payload: Box<dyn Any + Send>) -> Box<dyn Any + Send> {
+    // The message belongs to the kit until an adapter of the user takes it.
+    let payload = KeptValue::new(payload);
     let found = self
       .message_adapters
       .iter()
       .find(|(ty, _)| *ty == message_type)
       .or_else(|| self.message_adapters.iter().find(|(ty, _)| *ty == TypeId::of::<Box<dyn Any + Send>>()));
     match found {
-      | Some((_, adapt)) => adapt(payload),
+      | Some((_, adapt)) => adapt(payload.into_inner()),
       | None => panic!("can't find a message adaptor for {message_type:?}"),
     }
   }
@@ -427,7 +438,9 @@ impl StubbedActorContext<Box<dyn Any + Send>> {
   ) -> Arc<dyn TimerSchedulerImpl<Arc<dyn Any + Send + Sync>>> {
     let self_ref = self.self_inbox.actor_ref().clone();
     let deliver = Arc::new(move |message: &Arc<dyn Any + Send + Sync>| self_ref.tell(clone_message(&**message)));
-    let record_message = Arc::new(move |message: &Arc<dyn Any + Send + Sync>| Ok(clone_message(&**message)));
+    let record_message = Arc::new(move |message: &Arc<dyn Any + Send + Sync>| {
+      (Some(clone_message(&**message)), Some(Arc::clone(message)))
+    });
     Arc::new(StubbedTimerScheduler::delivering(
       deliver,
       record_message,
@@ -440,32 +453,29 @@ impl StubbedActorContext<Box<dyn Any + Send>> {
   /// message type `U`, whose own messages and dead letters are read through
   /// `self_inbox` and `dead_letters`.
   ///
-  /// # Panics
-  ///
-  /// Panics when a message the child recorded is not of type `U`.
+  /// The messages that a behavior under `transform_messages` has recorded may be of another type. They stay
+  /// erased, as in the context of an actor whose own behavior is transformed.
   pub(crate) fn into_typed<U: Send + 'static>(
     self,
     self_inbox: TestInbox<U>,
     dead_letters: TestInbox<U>,
   ) -> StubbedActorContext<U> {
-    let self_ref = self_inbox.actor_ref().clone();
-    let typed = move |message: Box<dyn Any + Send>| match message.downcast::<U>() {
-      | Ok(message) => *message,
-      | Err(other) => {
-        let _other = KeptValue::new(other);
-        panic!("{:?} does not take messages of {}", self_ref, type_name::<U>())
-      },
-    };
     // A timer scheduler the child made while it started keeps recording into
     // the erased queue, which from now on forwards to the typed one.
     let effects = EffectQueue::new();
-    self.effects.forward_into(effects.clone(), typed.clone());
+    self.effects.forward_into(effects.clone(), Effect::into_typed::<U>);
     let mut unhandled = DropOneByOne::<Vec<U>>::default();
-    unhandled.extend(self.unhandled.into_iter().map(typed));
+    let mut erased_unhandled = self.erased_unhandled;
+    for message in self.unhandled {
+      match message.downcast::<U>() {
+        | Ok(message) => unhandled.push(*message),
+        | Err(other) => erased_unhandled.push(other),
+      }
+    }
     StubbedActorContext {
       system: self.system,
       unhandled,
-      erased_unhandled: self.erased_unhandled,
+      erased_unhandled,
       consumed_unhandled: self.consumed_unhandled,
       effects,
       active_timers: self.active_timers,
@@ -772,10 +782,7 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
   }
 
   fn watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>) {
-    fn never_eq(_: &(dyn Any + Send), _: &(dyn Any + Send)) -> bool {
-      false
-    }
-    self.watch_ref_with_eq(other, message, never_eq);
+    self.watch_ref_with_eq(other, message, WatchedWithErased::never_equal);
   }
 
   fn watch_ref_with_eq(
@@ -786,9 +793,7 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
   ) {
     match message.downcast::<T>() {
       | Ok(typed) => self.record_watched_with(other, *typed),
-      | Err(other_msg) => {
-        self.push_effect(Effect::WatchedWithErased(WatchedWithErased::new(other.clone(), other_msg, eq_fn)))
-      },
+      | Err(erased) => self.record_watched_with_erased(other, erased, eq_fn),
     }
   }
 
@@ -796,15 +801,10 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
     &mut self,
     timeout: Duration,
     message: Arc<dyn Any + Send + Sync>,
-    clone_message: fn(&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>,
+    _clone_message: fn(&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>,
   ) {
-    match clone_message(&*message).downcast::<T>() {
-      | Ok(typed) => self.record_receive_timeout_set(timeout, *typed),
-      | Err(_) => {
-        self.push_effect(Effect::ReceiveTimeoutSet(ReceiveTimeoutSet::new_erased(timeout, message, clone_message)));
-        self.check_current_actor_thread();
-      },
-    }
+    self.push_effect(Effect::ReceiveTimeoutSet(ReceiveTimeoutSet::new_erased(timeout, message)));
+    self.check_current_actor_thread();
   }
 
   /// Mirrors `EffectfulActorContext.cancelReceiveTimeout`
@@ -829,11 +829,10 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
     let self_ref = ErasedActorContext::self_ref(self);
     let deliver = Arc::new(move |message: &Arc<dyn Any + Send + Sync>| self_ref.tell(clone_message(&**message)));
     let record_message = Arc::new(move |message: &Arc<dyn Any + Send + Sync>| {
-      let boxed = clone_message(&**message);
-      match boxed.downcast::<T>() {
-        | Ok(typed) => Ok(*typed),
-        | Err(_) => Err(Arc::clone(message)),
+      if !(**message).is::<T>() {
+        return (None, Some(Arc::clone(message)));
       }
+      (clone_message(&**message).downcast::<T>().ok().map(|typed| *typed), None)
     });
     Arc::new(StubbedTimerScheduler::delivering(
       deliver,

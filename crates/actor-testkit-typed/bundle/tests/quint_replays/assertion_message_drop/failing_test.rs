@@ -18,6 +18,7 @@
 //!
 //! The failure leaves the test, as it does in the tests of a user. So the test binary fails with the
 //! message of the call and ends with the exit code of a failed test, unless a second panic aborts it.
+//! A call that returns leaves a test that passes.
 
 use std::{
   env,
@@ -38,6 +39,8 @@ const HOST: &str = "assertion_message_drop::failing_test::a_call_fails_in_a_chil
 const NOTE: &str = "FAILING TEST ";
 /// How a test binary ends when one of its tests has failed.
 pub(super) const TEST_FAILED: i32 = 101;
+/// How a test binary ends when its tests have passed.
+pub(super) const TEST_PASSED: i32 = 0;
 
 /// The test that the child shall run.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -49,9 +52,10 @@ pub(super) struct Case {
 /// What the child has seen so far.
 #[derive(Debug, Deserialize, Serialize)]
 enum Note {
-  /// The failure has left the call, after so many values were dropped. Its owner is still there.
-  Failed { failure: String, dropped: usize },
-  /// The failure has left the test, after so many values were dropped.
+  /// The call is over, by its failure if there is one, after so many values were dropped. Its owner is still
+  /// there.
+  Ended { failure: Option<String>, dropped: usize },
+  /// The test is over, after so many values were dropped.
   Left { dropped: usize },
 }
 
@@ -60,9 +64,9 @@ enum Note {
 pub(super) struct Report {
   /// The message of the failure that has left the call, if one did.
   pub(super) failure: Option<String>,
-  /// The values that were dropped when the failure had left the call, if it did.
+  /// The values that were dropped when the call was over, if it came to its end.
   pub(super) dropped_by_the_call: Option<usize>,
-  /// The values that were dropped when the failure had left the test, if it did.
+  /// The values that were dropped when the test was over, if it came to its end.
   pub(super) dropped_by_the_test: Option<usize>,
   pub(super) status: ExitStatus,
   /// What the test binary has printed for the user.
@@ -73,6 +77,11 @@ impl Report {
   /// Whether the failure that has left the call begins with `message`.
   pub(super) fn shows(&self, message: &str) -> bool {
     self.failure.as_ref().is_some_and(|failure| failure.starts_with(message))
+  }
+
+  /// Whether the test binary has ended as one does whose test has failed, or has passed, as the call did.
+  pub(super) fn ended_as_its_call(&self) -> bool {
+    self.status.code() == Some(if self.failure.is_some() { TEST_FAILED } else { TEST_PASSED })
   }
 }
 
@@ -94,8 +103,8 @@ impl Case {
     };
     for note in String::from_utf8_lossy(&output.stdout).lines().filter_map(|line| line.strip_prefix(NOTE)) {
       match serde_json::from_str(note)? {
-        | Note::Failed { failure, dropped } => {
-          report.failure = Some(failure);
+        | Note::Ended { failure, dropped } => {
+          report.failure = failure;
           report.dropped_by_the_call = Some(dropped);
         },
         | Note::Left { dropped } => report.dropped_by_the_test = Some(dropped),
@@ -110,7 +119,7 @@ fn tell_the_parent(note: &Note) {
   writeln!(io::stdout().lock(), "\n{NOTE}{note}").expect("the parent reads the notes");
 }
 
-/// Fails in a child process. Without the order of a parent there is nothing to do.
+/// Makes a call in a child process. Without the order of a parent there is nothing to do.
 #[test]
 fn a_call_fails_in_a_child_process() {
   let Some(case) = env::var_os(IN_CHILD) else {
@@ -121,12 +130,15 @@ fn a_call_fails_in_a_child_process() {
   let test = || {
     let Scene { owner: _owner, call } = call.prepare(&notes, waiting);
     assert!(notes.dropped().is_empty(), "the preparation drops no value");
-    let failure = panic::catch_unwind(AssertUnwindSafe(call)).expect_err("the call fails");
-    let failure = text_of(failure);
-    tell_the_parent(&Note::Failed { failure: failure.clone(), dropped: notes.dropped().len() });
-    panic::resume_unwind(Box::new(failure));
+    let failure = panic::catch_unwind(AssertUnwindSafe(call)).err().map(text_of);
+    tell_the_parent(&Note::Ended { failure: failure.clone(), dropped: notes.dropped().len() });
+    if let Some(failure) = failure {
+      panic::resume_unwind(Box::new(failure));
+    }
   };
-  let failure = panic::catch_unwind(AssertUnwindSafe(test)).expect_err("the test fails");
+  let outcome = panic::catch_unwind(AssertUnwindSafe(test));
   tell_the_parent(&Note::Left { dropped: notes.dropped().len() });
-  panic::resume_unwind(failure);
+  if let Err(failure) = outcome {
+    panic::resume_unwind(failure);
+  }
 }

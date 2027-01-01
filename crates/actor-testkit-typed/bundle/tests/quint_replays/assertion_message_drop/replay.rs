@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `crates/actor-testkit-typed/bundle/specs/boundary/assertion_message_drop_boundary.qnt` on real
-//! calls of the test kits (#4003). Each test of a walk is a failing test in a child process of its own.
+//! calls of the test kits (#4003, #4062). Each test of a walk runs in a child process of its own.
 
 use std::{cell::RefCell, collections::BTreeSet, io, rc::Rc};
 
@@ -27,14 +27,14 @@ use quint_connect::{
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use super::{
-  failing_test::{Case, Report, TEST_FAILED},
+  failing_test::{Case, Report},
   scene::Call,
 };
 use crate::walks::{Recorder, Walks, SEED};
 
 const SPEC: &str = "specs/boundary/assertion_message_drop_boundary.qnt";
 /// So many that the walks make every call with every number of waiting values.
-const SAMPLES: usize = 80;
+const SAMPLES: usize = 120;
 const STEPS: usize = 20;
 
 /// The broken models of one call each. They differ when the call fails, because the process goes on.
@@ -54,11 +54,14 @@ const BROKEN_CALLS: [Call; 19] = [
   Call::InputHasOtherType,
   Call::InputMapsToOtherType,
   Call::AdapterRefusesOther,
-  Call::ChildKeepsOtherType,
+  Call::SpawnedAdapterRefusesOther,
   Call::ActorHasStopped,
   Call::ActorIsBusy,
   Call::SystemIsGone,
 ];
+/// The calls that return. Their broken models refuse the child and drop its values, as a failing call does.
+const REFUSED_CHILDREN: [Call; 4] =
+  [Call::ChildKeepsOtherType, Call::ChildKeepsOtherTimeout, Call::ChildKeepsOtherTimer, Call::ChildKeepsOtherUnhandled];
 const BROKEN_CALL_SAMPLES: usize = 6;
 const BROKEN_CALL_STEPS: usize = 4;
 
@@ -109,13 +112,16 @@ impl TestBinary {
     self.seen = Seen { dropped: 0, shown: 0, ..self.seen };
   }
 
-  /// Runs the test, and looks at the moment when the failure has left the call.
-  fn refuse(&mut self, action: &str) -> Result {
+  /// Runs the test, and looks at the moment when the call is over.
+  fn end_call(&mut self, action: &str) -> Result {
     let case = self.case.take().ok_or_else(|| out_of_order(action))?;
     let report = case.run()?;
     self.seen = Seen {
       dropped: report.dropped_by_the_call.unwrap_or_default(),
-      shown: usize::from(report.shows(case.call.message(case.waiting))),
+      shown: usize::from(match case.call.message(case.waiting) {
+        | Some(message) => report.shows(message),
+        | None => report.failure.is_some(),
+      }),
       tests_go_on: self.seen.tests_go_on && report.dropped_by_the_call.is_some(),
     };
     self.report = Some(report);
@@ -126,7 +132,7 @@ impl TestBinary {
   fn leave(&mut self, action: &str) -> Result {
     let report = self.report.take().ok_or_else(|| out_of_order(action))?;
     self.seen.dropped = report.dropped_by_the_test.unwrap_or_default();
-    self.seen.tests_go_on &= report.status.code() == Some(TEST_FAILED);
+    self.seen.tests_go_on &= report.ended_as_its_call();
     Ok(())
   }
 }
@@ -149,10 +155,10 @@ impl ReplayDriver for TestBinary {
         self.begin(Case { call: pick(step, "call")?, waiting: pick(step, "waiting")? });
         Ok(())
       },
-      // The call takes the values and fails in one go.
+      // The call takes the values and ends in one go.
       | "take" => Ok(()),
       | "leave" | "mutantOwnerKeepsValues" => self.leave(action),
-      | action if action == "refuse" || action.starts_with("mutant") => self.refuse(action),
+      | action if ["refuse", "answer"].contains(&action) || action.starts_with("mutant") => self.end_call(action),
       | other => Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     }
   }
@@ -211,7 +217,14 @@ fn from_env() -> ReplayMode {
 /// The numbers of values that may wait for `call`, as `canWait` of the spec has them.
 fn waiting_for(call: Call) -> &'static [usize] {
   match call {
-    | Call::ReplyIsUnexpected | Call::ProbeFindsMessage | Call::FisherFails | Call::ChildKeepsOtherType => &[1, 2],
+    | Call::ReplyIsUnexpected
+    | Call::ProbeFindsMessage
+    | Call::FisherFails
+    | Call::AdapterRefusesOther
+    | Call::ChildKeepsOtherType
+    | Call::ChildKeepsOtherTimeout
+    | Call::ChildKeepsOtherTimer
+    | Call::ChildKeepsOtherUnhandled => &[1, 2],
     | Call::InboxFindsOther
     | Call::ReplyIsOther
     | Call::ProbeFindsOther
@@ -223,7 +236,7 @@ fn waiting_for(call: Call) -> &'static [usize] {
     | Call::AnswerMapsToOtherType
     | Call::InputHasOtherType
     | Call::InputMapsToOtherType
-    | Call::AdapterRefusesOther
+    | Call::SpawnedAdapterRefusesOther
     | Call::ActorHasStopped
     | Call::ActorIsBusy
     | Call::SystemIsGone => &[0],
@@ -235,23 +248,27 @@ fn assert_follows_the_model(mode: ReplayMode) {
   assert!(walks.divergences.is_empty(), "a call differs from the model: {:?}", walks.differences);
   let every_case: BTreeSet<String> = BROKEN_CALLS
     .iter()
+    .chain(&REFUSED_CHILDREN)
     .flat_map(|call| waiting_for(*call).iter().map(move |waiting| format!("{call:?} {waiting}")))
     .collect();
   assert_eq!(made, every_case, "the walks make every call with every number of waiting values");
 }
 
-fn assert_rejects(mode: ReplayMode, mutant: &str, field: &str, samples: usize, steps: usize) {
+fn assert_rejects(mode: ReplayMode, mutant: &str, fields: &[&str], samples: usize, steps: usize) {
   let (walks, _) = replay(mode, &format!("mutantStep{mutant}"), samples, steps);
-  let divergence = (format!("mutant{mutant}"), vec![field.to_owned()]);
-  assert_eq!(walks.divergences, [divergence].into(), "only the mutant {mutant} differs, in `{field}`");
+  let divergence = (format!("mutant{mutant}"), fields.iter().map(|field| (*field).to_owned()).collect());
+  assert_eq!(walks.divergences, [divergence].into(), "only the mutant {mutant} differs, in {fields:?}");
 }
 
 fn assert_rejects_each_mutant(mode: ReplayMode) {
   for call in BROKEN_CALLS {
-    assert_rejects(mode, &format!("{call:?}"), "testsGoOn", BROKEN_CALL_SAMPLES, BROKEN_CALL_STEPS);
+    assert_rejects(mode, &format!("{call:?}"), &["testsGoOn"], BROKEN_CALL_SAMPLES, BROKEN_CALL_STEPS);
+  }
+  for call in REFUSED_CHILDREN {
+    assert_rejects(mode, &format!("{call:?}"), &["dropped", "shown"], BROKEN_CALL_SAMPLES, BROKEN_CALL_STEPS);
   }
   for (mutant, field) in BROKEN_RULES {
-    assert_rejects(mode, mutant, field, BROKEN_RULE_SAMPLES, BROKEN_RULE_STEPS);
+    assert_rejects(mode, mutant, &[field], BROKEN_RULE_SAMPLES, BROKEN_RULE_STEPS);
   }
 }
 

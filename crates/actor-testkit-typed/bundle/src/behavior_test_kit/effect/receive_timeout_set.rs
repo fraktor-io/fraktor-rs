@@ -18,9 +18,6 @@
 
 use std::{any::Any, fmt, sync::Arc, time::Duration};
 
-/// Makes an owned copy of an erased message.
-type CloneMessage = fn(&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>;
-
 /// A receive timeout set through `ActorContext::set_receive_timeout`.
 ///
 /// Mirrors `Effect.ReceiveTimeoutSet(d, message)`. Equality compares the
@@ -31,8 +28,8 @@ type CloneMessage = fn(&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>;
 pub struct ReceiveTimeoutSet<T: 'static> {
   duration: Duration,
   message: Option<T>,
+  /// A message that a behavior recorded through an erased context. It may be a `T`, too.
   erased_message: Option<Arc<dyn Any + Send + Sync>>,
-  clone_message: Option<CloneMessage>,
 }
 
 impl<T: 'static> ReceiveTimeoutSet<T> {
@@ -41,36 +38,17 @@ impl<T: 'static> ReceiveTimeoutSet<T> {
   ///
   /// Mirrors `Effects.receiveTimeoutSet(d, message)`.
   pub fn new(duration: Duration, message: T) -> Self {
-    Self { duration, message: Some(message), erased_message: None, clone_message: None }
+    Self { duration, message: Some(message), erased_message: None }
   }
 
-  /// Creates the effect of a behavior whose message type is not known as
-  /// `T`, keeping `clone_message` to hand the message over typed once the
-  /// type is known.
-  pub(crate) fn new_erased(
-    duration: Duration,
-    message: Arc<dyn Any + Send + Sync>,
-    clone_message: CloneMessage,
-  ) -> Self {
-    Self { duration, message: None, erased_message: Some(message), clone_message: Some(clone_message) }
+  /// Creates the effect of a behavior whose message type is not known as `T`.
+  pub(crate) fn new_erased(duration: Duration, message: Arc<dyn Any + Send + Sync>) -> Self {
+    Self { duration, message: None, erased_message: Some(message) }
   }
 
-  /// Transforms the message type from `T` to `U`. An erased message of type
-  /// `U` becomes typed; one of another type stays erased.
-  pub(crate) fn map_message<U: 'static>(self, map: impl FnOnce(T) -> U) -> ReceiveTimeoutSet<U> {
-    let typed = match (&self.erased_message, self.clone_message) {
-      | (Some(erased), Some(clone_message)) => clone_message(erased.as_ref()).downcast::<U>().ok().map(|typed| *typed),
-      | _ => None,
-    };
-    match typed {
-      | Some(message) => ReceiveTimeoutSet::new(self.duration, message),
-      | None => ReceiveTimeoutSet {
-        duration: self.duration,
-        message: self.message.map(map),
-        erased_message: self.erased_message,
-        clone_message: self.clone_message,
-      },
-    }
+  /// Returns the message when it has type `T`.
+  fn typed(&self) -> Option<&T> {
+    self.message.as_ref().or_else(|| self.erased_message.as_ref()?.downcast_ref())
   }
 
   /// Returns the duration of inactivity after which the message is sent.
@@ -85,7 +63,7 @@ impl<T: 'static> ReceiveTimeoutSet<T> {
   /// Panics when a nested behavior set the timeout with a message type other
   /// than `T`. Use [`Self::message_as`] in that case.
   pub fn message(&self) -> &T {
-    self.message.as_ref().expect("the receive timeout message is not of the outer behavior's message type")
+    self.typed().expect("the receive timeout message is not of the outer behavior's message type")
   }
 
   /// Borrows the message as `&U` when it has type `U`.
@@ -103,20 +81,23 @@ impl<T: 'static> ReceiveTimeoutSet<T> {
   }
 }
 
+impl ReceiveTimeoutSet<Box<dyn Any + Send>> {
+  /// Returns this effect of a child that started, typed with the child's message type `U`. The message stays
+  /// where it is: [`Self::message`] finds it when it is a `U`, and [`Self::message_as`] when it is not.
+  pub(crate) fn into_typed<U: 'static>(self) -> ReceiveTimeoutSet<U> {
+    ReceiveTimeoutSet { duration: self.duration, message: None, erased_message: self.erased_message }
+  }
+}
+
 impl<T: Clone + 'static> Clone for ReceiveTimeoutSet<T> {
   fn clone(&self) -> Self {
-    Self {
-      duration: self.duration,
-      message: self.message.clone(),
-      erased_message: self.erased_message.clone(),
-      clone_message: self.clone_message,
-    }
+    Self { duration: self.duration, message: self.message.clone(), erased_message: self.erased_message.clone() }
   }
 }
 
 impl<T: PartialEq + 'static> PartialEq for ReceiveTimeoutSet<T> {
   fn eq(&self, other: &Self) -> bool {
-    let message_eq = match (&self.message, &other.message) {
+    let message_eq = match (self.typed(), other.typed()) {
       | (Some(left), Some(right)) => left == right,
       | (None, None) => match (&self.erased_message, &other.erased_message) {
         | (Some(left), Some(right)) => Arc::ptr_eq(left, right),
@@ -135,7 +116,7 @@ impl<T: fmt::Debug + 'static> fmt::Debug for ReceiveTimeoutSet<T> {
     formatter
       .debug_struct("ReceiveTimeoutSet")
       .field("duration", &self.duration)
-      .field("message", &self.message)
+      .field("message", &self.typed())
       .finish()
   }
 }
