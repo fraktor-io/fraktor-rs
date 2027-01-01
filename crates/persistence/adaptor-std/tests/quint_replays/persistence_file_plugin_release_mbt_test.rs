@@ -44,6 +44,7 @@ use fraktor_actor_kernel::kernel::{
     setup::ActorSystemSetup,
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  drop_one_by_one::DropOneByOne,
   message::Message,
 };
 use fraktor_actor_port::{
@@ -213,7 +214,7 @@ impl Host {
     };
     let write = AtomicWrite::new(vec![Arc::new(event)]).expect("one event");
     let request = WriteMessages {
-      messages: vec![PersistentEnvelope::Atomic(write)],
+      messages: DropOneByOne(vec![PersistentEnvelope::Atomic(write)]),
       persistent_actor: self.probe.ref_handle(),
       actor_instance_id: 1,
       bypass_circuit_breaker: false,

@@ -26,7 +26,6 @@ use alloc::{
   vec::Vec,
 };
 use core::{
-  mem,
   sync::atomic::{AtomicI32, Ordering},
   time::Duration,
 };
@@ -530,13 +529,13 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     let Some(delivery) = &mut self.delivery else {
       return;
     };
-    let mut tick = delivery.state.complete_recovery(now);
+    let tick = delivery.state.complete_recovery(now);
     let has_unconfirmed = delivery.state.number_of_unconfirmed() > 0;
-    for item in mem::take(&mut tick.redeliveries) {
+    for item in tick.redeliveries {
       context.actor_selection(&item.destination).tell(item.message, context.self_ref());
     }
     if !tick.warnings.is_empty() {
-      context.tell(&context.self_ref(), UnconfirmedWarning { unconfirmed_deliveries: mem::take(&mut tick.warnings) });
+      context.tell(&context.self_ref(), UnconfirmedWarning { unconfirmed_deliveries: tick.warnings });
     }
     if has_unconfirmed {
       self.start_redeliver_task(context);
@@ -548,13 +547,13 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     let Some(delivery) = &mut self.delivery else {
       return;
     };
-    let mut tick = delivery.state.on_redeliver_tick(now);
+    let tick = delivery.state.on_redeliver_tick(now);
     let sent_any = !tick.redeliveries.is_empty();
-    for item in mem::take(&mut tick.redeliveries) {
+    for item in tick.redeliveries {
       context.actor_selection(&item.destination).tell(item.message, context.self_ref());
     }
     if !tick.warnings.is_empty() {
-      context.tell(&context.self_ref(), UnconfirmedWarning { unconfirmed_deliveries: mem::take(&mut tick.warnings) });
+      context.tell(&context.self_ref(), UnconfirmedWarning { unconfirmed_deliveries: tick.warnings });
     }
     if sent_any {
       self.start_redeliver_task(context);

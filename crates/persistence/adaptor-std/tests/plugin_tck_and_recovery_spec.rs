@@ -49,6 +49,7 @@ use fraktor_actor_kernel::kernel::{
     setup::ActorSystemSetup,
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  drop_one_by_one::DropOneByOne,
   event::EventClass,
   message::Message,
 };
@@ -211,7 +212,7 @@ fn file_journal_and_local_snapshot_store_run_via_persistence_extension() {
     let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("non-empty batch");
     journal_actor.tell(
       WriteMessages {
-        messages: vec![PersistentEnvelope::Atomic(batch)],
+        messages: DropOneByOne(vec![PersistentEnvelope::Atomic(batch)]),
         persistent_actor: probe.ref_handle(),
         actor_instance_id: seq as i32,
         bypass_circuit_breaker: false,
@@ -523,7 +524,7 @@ fn file_plugins_run_on_the_persistence_dispatchers_that_end_with_the_system() {
   let write = AtomicWrite::new(vec![Arc::new(event)]).expect("one event");
   journal.tell(
     WriteMessages {
-      messages: vec![PersistentEnvelope::Atomic(write)],
+      messages: DropOneByOne(vec![PersistentEnvelope::Atomic(write)]),
       persistent_actor: probe.ref_handle(),
       actor_instance_id: 1,
       bypass_circuit_breaker: false,

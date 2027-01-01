@@ -163,7 +163,7 @@ impl Observation {
       delivery.deliver((), |id| id, 0).expect("record during recovery");
     }
     let recovered = delivery.complete_recovery(10);
-    for sent in &recovered.redeliveries {
+    for sent in recovered.redeliveries.iter() {
       assert!(delivery.confirm_delivery(sent.delivery_id), "confirm recovered delivery {}", sent.delivery_id);
     }
     for time in [10, 11] {

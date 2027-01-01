@@ -17,7 +17,6 @@
 //! Result of one redelivery timer tick in [`crate::delivery::AtLeastOnceDelivery`].
 
 use alloc::vec::Vec;
-use core::mem;
 
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
@@ -27,15 +26,7 @@ use super::UnconfirmedDelivery;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RedeliveryTick<D, M> {
   /// Overdue unconfirmed deliveries selected within the configured burst limit.
-  pub redeliveries: Vec<UnconfirmedDelivery<D, M>>,
+  pub redeliveries: DropOneByOne<Vec<UnconfirmedDelivery<D, M>>>,
   /// Deliveries whose redelivery count reached `warn_after_attempts` on this tick.
-  pub warnings: Vec<UnconfirmedDelivery<D, M>>,
-}
-
-impl<D, M> Drop for RedeliveryTick<D, M> {
-  /// Drops one delivery at a time and keeps the panic of each value inside.
-  fn drop(&mut self) {
-    drop(DropOneByOne(mem::take(&mut self.redeliveries)));
-    drop(DropOneByOne(mem::take(&mut self.warnings)));
-  }
+  pub warnings: DropOneByOne<Vec<UnconfirmedDelivery<D, M>>>,
 }

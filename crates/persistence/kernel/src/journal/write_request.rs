@@ -104,7 +104,7 @@ impl Responses {
     let journal = self.journal.clone();
     self.respond(request, first, journal);
     let mut results = results.map(Vec::into_iter);
-    for message in &request.messages {
+    for message in request.messages.iter() {
       match message {
         | PersistentEnvelope::Atomic(write) => {
           let result = match &mut results {

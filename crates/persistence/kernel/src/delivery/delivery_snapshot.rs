@@ -17,7 +17,6 @@
 //! Serializable snapshot of [`crate::delivery::AtLeastOnceDelivery`] state across restarts.
 
 use alloc::vec::Vec;
-use core::mem;
 
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
@@ -29,12 +28,5 @@ pub struct DeliverySnapshot<D, M> {
   /// Highest delivery identifier issued before the snapshot was taken (`0` if none).
   pub current_delivery_id: u64,
   /// Ordered list of deliveries still awaiting confirmation.
-  pub unconfirmed_deliveries: Vec<UnconfirmedDelivery<D, M>>,
-}
-
-impl<D, M> Drop for DeliverySnapshot<D, M> {
-  /// Drops one delivery at a time and keeps the panic of each value inside.
-  fn drop(&mut self) {
-    drop(DropOneByOne(mem::take(&mut self.unconfirmed_deliveries)));
-  }
+  pub unconfirmed_deliveries: DropOneByOne<Vec<UnconfirmedDelivery<D, M>>>,
 }

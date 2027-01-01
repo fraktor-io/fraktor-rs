@@ -11564,15 +11564,15 @@ pub fraktor_persistence_kernel::classic::RecoveryEvent::RecoveryCompleted	data-v
 pub fraktor_persistence_kernel::classic::RecoveryEvent::SnapshotOffer(SelectedSnapshot)	data-value
 pub fraktor_persistence_kernel::classic::RecoveryTimedOutError::Event { timeout: Duration, highest_sequence_nr: u64 }	persistence-classic-failure-hooks
 pub fraktor_persistence_kernel::classic::RecoveryTimedOutError::Snapshot { timeout: Duration }	persistence-classic-failure-hooks
-pub fraktor_persistence_kernel::classic::UnconfirmedWarning::unconfirmed_deliveries: Vec<UnconfirmedDelivery<ActorPath, Message>>	data-value
+pub fraktor_persistence_kernel::classic::UnconfirmedWarning::unconfirmed_deliveries: DropOneByOne<Vec<UnconfirmedDelivery<ActorPath, Message>>>	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::DeliveryIdExhausted	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::MalformedSelection	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::MaxUnconfirmedExceeded { max_unconfirmed: u64 }	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::WildcardSelection	data-value
 pub fraktor_persistence_kernel::delivery::DeliverySnapshot::current_delivery_id: u64	data-value
-pub fraktor_persistence_kernel::delivery::DeliverySnapshot::unconfirmed_deliveries: Vec<UnconfirmedDelivery<D, M>>	data-value
-pub fraktor_persistence_kernel::delivery::RedeliveryTick::redeliveries: Vec<UnconfirmedDelivery<D, M>>	data-value
-pub fraktor_persistence_kernel::delivery::RedeliveryTick::warnings: Vec<UnconfirmedDelivery<D, M>>	data-value
+pub fraktor_persistence_kernel::delivery::DeliverySnapshot::unconfirmed_deliveries: DropOneByOne<Vec<UnconfirmedDelivery<D, M>>>	data-value
+pub fraktor_persistence_kernel::delivery::RedeliveryTick::redeliveries: DropOneByOne<Vec<UnconfirmedDelivery<D, M>>>	data-value
+pub fraktor_persistence_kernel::delivery::RedeliveryTick::warnings: DropOneByOne<Vec<UnconfirmedDelivery<D, M>>>	data-value
 pub fraktor_persistence_kernel::delivery::UnconfirmedDelivery::delivery_id: u64	data-value
 pub fraktor_persistence_kernel::delivery::UnconfirmedDelivery::destination: D	data-value
 pub fraktor_persistence_kernel::delivery::UnconfirmedDelivery::message: M	data-value
@@ -11638,7 +11638,7 @@ pub fraktor_persistence_kernel::journal::protocol::ReplayResponse::ReplayMessage
 pub fraktor_persistence_kernel::journal::protocol::ReplayResponse::ReplayedMessage(Arc<PersistentRepr>)	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::protocol::WriteMessages::actor_instance_id: i32	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::protocol::WriteMessages::bypass_circuit_breaker: bool	persistence-journal-actor
-pub fraktor_persistence_kernel::journal::protocol::WriteMessages::messages: Vec<PersistentEnvelope>	persistence-journal-actor
+pub fraktor_persistence_kernel::journal::protocol::WriteMessages::messages: DropOneByOne<Vec<PersistentEnvelope>>	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::protocol::WriteMessages::persistent_actor: ActorRef	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::protocol::WriteResponse::LoopMessageSuccess { message: Message, actor_instance_id: i32 }	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::protocol::WriteResponse::WriteMessageFailure { message: Arc<PersistentRepr>, cause: ActorError, actor_instance_id: i32 }	persistence-journal-actor

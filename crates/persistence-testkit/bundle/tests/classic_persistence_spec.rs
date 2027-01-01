@@ -28,6 +28,7 @@ use std::{
   task::{Context, Poll, Wake, Waker},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy;
 use fraktor_persistence_kernel::{
   delivery::{AtLeastOnceDelivery, DeliveryError, DeliverySnapshot, UnconfirmedDelivery},
@@ -151,11 +152,11 @@ fn durable_state_coordinator_and_at_least_once_delivery_work_with_in_memory_stor
   let (cur, unc) = from_utf8(&loaded.payload).unwrap().split_once(';').unwrap();
   let restored_snap = DeliverySnapshot {
     current_delivery_id: cur.parse().unwrap(),
-    unconfirmed_deliveries: vec![UnconfirmedDelivery {
+    unconfirmed_deliveries: DropOneByOne(vec![UnconfirmedDelivery {
       delivery_id: unc.parse().unwrap(),
       destination: "d2".into(),
       message: "m-2".into(),
-    }],
+    }]),
   };
   let mut restored: AtLeastOnceDelivery<String, String> = AtLeastOnceDelivery::new(2, policy);
   restored.set_delivery_snapshot(restored_snap);

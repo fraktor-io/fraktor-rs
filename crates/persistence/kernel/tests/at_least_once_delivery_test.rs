@@ -17,6 +17,7 @@
 //! Tests for replaying, restoring and redelivering unconfirmed messages.
 
 use fraktor_actor as _;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy;
 use fraktor_persistence_kernel::delivery::{AtLeastOnceDelivery, DeliveryError, DeliverySnapshot, UnconfirmedDelivery};
 
@@ -27,13 +28,11 @@ fn sender(max: u64) -> Sender {
 }
 
 fn snapshot(ids: &[u64]) -> DeliverySnapshot<String, String> {
-  DeliverySnapshot {
-    current_delivery_id: 3,
-    unconfirmed_deliveries: ids
-      .iter()
-      .map(|&delivery_id| UnconfirmedDelivery { delivery_id, destination: "a".into(), message: "m".into() })
-      .collect(),
-  }
+  let unconfirmed = ids
+    .iter()
+    .map(|&delivery_id| UnconfirmedDelivery { delivery_id, destination: "a".into(), message: "m".into() })
+    .collect();
+  DeliverySnapshot { current_delivery_id: 3, unconfirmed_deliveries: DropOneByOne(unconfirmed) }
 }
 
 fn ids(sent: &[UnconfirmedDelivery<String, String>]) -> Vec<u64> {
@@ -116,12 +115,12 @@ fn set_delivery_snapshot_matches_pekko_for_zero_out_of_range_and_duplicate_ids()
   let mut sender = sender(5);
   sender.set_delivery_snapshot(DeliverySnapshot {
     current_delivery_id: 2,
-    unconfirmed_deliveries: vec![
+    unconfirmed_deliveries: DropOneByOne(vec![
       UnconfirmedDelivery { delivery_id: 0, destination: "d0".into(), message: "zero".into() },
       UnconfirmedDelivery { delivery_id: 3, destination: "d3-old".into(), message: "first".into() },
       UnconfirmedDelivery { delivery_id: 3, destination: "d3-new".into(), message: "last".into() },
       UnconfirmedDelivery { delivery_id: 5, destination: "d5".into(), message: "high".into() },
-    ],
+    ]),
   });
   assert_eq!(sender.last_delivery_id(), 2);
   assert_eq!(sender.number_of_unconfirmed(), 3);

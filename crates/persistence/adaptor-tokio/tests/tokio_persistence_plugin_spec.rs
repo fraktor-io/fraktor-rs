@@ -29,7 +29,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, message::Message};
 use fraktor_persistence_adaptor_tokio::{TokioJournal, TokioPluginExecutor, TokioPortFuture, TokioSnapshotStore};
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
@@ -167,7 +167,7 @@ fn tokio_journal_and_snapshot_store_run_as_persistence_extension_actors() {
     let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("non-empty batch");
     journal_actor.tell(
       WriteMessages {
-        messages: vec![PersistentEnvelope::Atomic(batch)],
+        messages: DropOneByOne(vec![PersistentEnvelope::Atomic(batch)]),
         persistent_actor: probe.ref_handle(),
         actor_instance_id: seq as i32,
         bypass_circuit_breaker: false,
