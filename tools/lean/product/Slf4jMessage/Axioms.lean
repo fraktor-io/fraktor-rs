@@ -16,3 +16,8 @@ import Slf4jMessage.Proofs
 #print axioms Slf4jMessage.Proofs.every_event_has_an_input
 #print axioms Slf4jMessage.Proofs.missing_reads_as_empty
 #print axioms Slf4jMessage.Proofs.typed_text_and_pattern_read_missing_as_empty
+#print axioms Slf4jMessage.Proofs.message_source_refines_typed
+#print axioms Slf4jMessage.Proofs.message_source_refines_tracing
+#print axioms Slf4jMessage.Proofs.logger_name_source_refines
+#print axioms Slf4jMessage.Proofs.mdc_keys_are_the_names_of_pekko
+#print axioms Slf4jMessage.Proofs.mdc_keys_are_distinct

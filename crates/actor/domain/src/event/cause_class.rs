@@ -77,4 +77,8 @@ impl CauseClass {
       | Self::ActorInitialization | Self::PostRestart => false,
     }
   }
+
+  /// Every class, each once.
+  pub const ALL: [Self; 5] =
+    [Self::ActorInitialization, Self::PostRestart, Self::ActorKilled, Self::DeathPact, Self::AskTimeout];
 }

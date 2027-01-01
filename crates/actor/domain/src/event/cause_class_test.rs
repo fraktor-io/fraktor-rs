@@ -54,18 +54,34 @@ fn the_value_decides_for_a_failure_that_the_actor_raised_itself() {
 
 #[test]
 fn the_name_of_a_class_decides_as_the_class_does() {
-  for class in [
-    CauseClass::ActorInitialization,
-    CauseClass::PostRestart,
-    CauseClass::ActorKilled,
-    CauseClass::DeathPact,
-    CauseClass::AskTimeout,
-  ] {
+  for class in CauseClass::ALL {
     assert_eq!(
       StackTraceDecision::is_no_stack_trace(class.name().as_bytes()),
       class.is_no_stack_trace(),
       "{}",
       class.name()
     );
+  }
+}
+
+#[test]
+fn all_holds_each_class_that_a_failure_can_have_once() {
+  let count = |name: &str| CauseClass::ALL.into_iter().filter(|class| class.name() == name).count();
+  for class in CauseClass::ALL {
+    assert_eq!(count(class.name()), 1, "{}", class.name());
+  }
+  for kind in [
+    SupervisionFailureKind::Initialization,
+    SupervisionFailureKind::PostRestart,
+    SupervisionFailureKind::Killed,
+    SupervisionFailureKind::DeathPact,
+    SupervisionFailureKind::MessageHandling,
+    SupervisionFailureKind::NonException,
+  ] {
+    for (payload, ..) in PAYLOADS {
+      if let Some(class) = CauseClass::of_failure(kind, payload) {
+        assert_eq!(count(class.name()), 1, "{}", class.name());
+      }
+    }
   }
 }

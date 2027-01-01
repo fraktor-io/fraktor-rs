@@ -21,6 +21,56 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_domain
 
+/-- [fraktor_actor_domain::event::logger_name_source::{fraktor_actor_domain::event::logger_name_source::LoggerNameSource}::of]:
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 42:2-48:3
+    Visibility: public -/
+def event.logger_name_source.LoggerNameSource.of
+  (has_name : Bool) (has_class : Bool) :
+  Result event.logger_name_source.LoggerNameSource
+  := do
+  if has_name
+  then ok event.logger_name_source.LoggerNameSource.Explicit
+  else
+    if has_class
+    then ok event.logger_name_source.LoggerNameSource.LogClass
+    else ok event.logger_name_source.LoggerNameSource.LogSource
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::SOURCE]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 30:2-30:49
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.SOURCE : Str := toStr "pekkoSource"
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::THREAD]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 32:2-32:50
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.THREAD : Str := toStr "sourceThread"
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::TIMESTAMP]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 34:2-34:55
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.TIMESTAMP : Str := toStr "pekkoTimestamp"
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::ACTOR_SYSTEM]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 36:2-36:61
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.ACTOR_SYSTEM : Str := toStr "sourceActorSystem"
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::ADDRESS]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 38:2-38:51
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.ADDRESS : Str := toStr "pekkoAddress"
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::UID]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 40:2-40:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.UID : Str := toStr "pekkoUid"
+
 /-- [fraktor_actor_domain::event::throwable_decision::{fraktor_actor_domain::event::throwable_decision::ThrowableDecision}::has_throwable]:
     Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 37:2-43:3
     Visibility: public -/
@@ -42,5 +92,43 @@ def event.throwable_decision.ThrowableDecision.has_throwable
     | event.logged_cause.LoggedCause.Real => ok true
   | event.log_event_kind.LogEventKind.Info => ok false
   | event.log_event_kind.LogEventKind.Debug => ok false
+
+/-- [fraktor_actor_domain::event::message_source::{fraktor_actor_domain::event::message_source::MessageSource}::of]:
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 46:2-60:3
+    Visibility: public -/
+def event.message_source.MessageSource.of
+  (kind : event.log_event_kind.LogEventKind)
+  (cause : event.logged_cause.LoggedCause) (has_message : Bool)
+  (has_cause_message : Bool) :
+  Result event.message_source.MessageSource
+  := do
+  if has_message
+  then ok event.message_source.MessageSource.Event
+  else
+    match kind with
+    | event.log_event_kind.LogEventKind.Error =>
+      if has_cause_message
+      then
+        let b ←
+          event.throwable_decision.ThrowableDecision.has_throwable
+            event.log_event_kind.LogEventKind.Error cause
+        if b
+        then ok event.message_source.MessageSource.Throwable
+        else ok event.message_source.MessageSource.Missing
+      else ok event.message_source.MessageSource.Missing
+    | event.log_event_kind.LogEventKind.Warning =>
+      if has_cause_message
+      then
+        let b ←
+          event.throwable_decision.ThrowableDecision.has_throwable
+            event.log_event_kind.LogEventKind.Warning cause
+        if b
+        then ok event.message_source.MessageSource.Throwable
+        else ok event.message_source.MessageSource.Missing
+      else ok event.message_source.MessageSource.Missing
+    | event.log_event_kind.LogEventKind.Info =>
+      ok event.message_source.MessageSource.NullArgument
+    | event.log_event_kind.LogEventKind.Debug =>
+      ok event.message_source.MessageSource.NullArgument
 
 end fraktor_actor_domain

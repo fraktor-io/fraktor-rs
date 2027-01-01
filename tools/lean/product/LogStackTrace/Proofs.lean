@@ -203,4 +203,35 @@ theorem name_decides_as_the_class (cls : CauseClass) :
      refine congrArg ok ?_
      decide +kernel)
 
+private theorem all_val :
+    CauseClass.ALL.val = [.ActorInitialization, .PostRestart, .ActorKilled, .DeathPact, .AskTimeout] := by
+  unfold CauseClass.ALL
+  rfl
+
+/-- `ALL` holds every class, and no class twice. -/
+theorem all_holds_each_class_once :
+    (∀ cls : CauseClass, cls ∈ CauseClass.ALL.val) ∧ CauseClass.ALL.val.Nodup := by
+  rw [all_val]
+  exact ⟨fun cls => by cases cls <;> simp, by simp⟩
+
+/-- The classes of `ALL` that are a `NoStackTrace` have exactly the names of Pekko's. The built-in
+hierarchy of the test kit takes its `NoStackTrace` classes from them. -/
+theorem no_stack_trace_classes_of_all (text : String) :
+    codes text ∈ noStackTraceClasses.map codes ↔
+      ∃ cls ∈ CauseClass.ALL.val, CauseClass.is_no_stack_trace cls = ok true ∧
+        CauseClass.name cls ⦃ word => word.val.map (·.val) = codes text ⦄ := by
+  have hAll := all_holds_each_class_once.1
+  constructor
+  · intro h
+    simp only [noStackTraceClasses, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with h | h | h <;> rw [h]
+    · exact ⟨.ActorKilled, hAll _, rfl, by simp only [CauseClass.name, WP.spec_ok]; decide +kernel⟩
+    · exact ⟨.DeathPact, hAll _, rfl, by simp only [CauseClass.name, WP.spec_ok]; decide +kernel⟩
+    · exact ⟨.AskTimeout, hAll _, rfl, by simp only [CauseClass.name, WP.spec_ok]; decide +kernel⟩
+  · rintro ⟨cls, -, hNo, hName⟩
+    cases cls <;> simp only [CauseClass.is_no_stack_trace, ok.injEq, Bool.false_eq_true] at hNo <;>
+      (simp only [CauseClass.name, WP.spec_ok] at hName
+       rw [← hName]
+       decide +kernel)
+
 end LogStackTrace.Proofs

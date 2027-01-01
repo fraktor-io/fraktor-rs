@@ -204,4 +204,14 @@ def TextAndPatternReadMissingAsEmpty (event : Event) (kit : Kit) : Prop :=
 
 end Typed
 
+/-- The name of the logger of an event. `Logger.apply(logClass, logSource)` takes the class of the source,
+and the text of the source when it has no class (`Slf4jLogger.scala:51-54`). `setLoggerName` of a typed
+actor replaces both (`actor/typed/internal/ActorContextImpl.scala:184-187`). -/
+def loggerName {Name : Type} (ownName logClass : Option Name) (logSource : Name) : Name :=
+  ownName.getD (logClass.getD logSource)
+
+/-- The names of the values that `withMdc` puts in the MDC itself, in the order of `Slf4jLogger.scala:145-152`. -/
+def mdcKeys : List String :=
+  ["pekkoSource", "sourceThread", "pekkoTimestamp", "sourceActorSystem", "pekkoAddress", "pekkoUid"]
+
 end Slf4jMessage.Spec
