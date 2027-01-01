@@ -264,6 +264,8 @@ pub const fn fraktor_actor_domain::event::EventFilterSource::owns_stream_dead_le
 pub const fn fraktor_actor_domain::event::LoggerInitVerdict::decide(reply: LoggerInitReply) -> Self	gap-actor-domain
 pub const fn fraktor_actor_domain::event::LoggerInitVerdict::should_start(self) -> bool	gap-actor-domain
 pub const fn fraktor_actor_domain::event::LoggerInitVerdict::should_warn(self) -> bool	gap-actor-domain
+pub const fn fraktor_actor_domain::event::LoggerNameSource::of(has_name: bool, has_class: bool) -> Self	slf4j-logger-name-source
+pub const fn fraktor_actor_domain::event::MessageSource::of(kind: LogEventKind, cause: LoggedCause, has_message: bool, has_cause_message: bool) -> Self	slf4j-message-source
 pub const fn fraktor_actor_domain::event::NotificationSequence::after_dissociation(self, removed_classifier: bool) -> Self	actor-event-bus-notifications
 pub const fn fraktor_actor_domain::event::NotificationSequence::emits_unregister_debug(self, debug_enabled: bool) -> bool	actor-event-bus-notifications
 pub const fn fraktor_actor_domain::event::NotificationSequence::processes_notifications(self) -> bool	actor-event-bus-notifications
@@ -556,6 +558,7 @@ pub const fn fraktor_actor_kernel::kernel::actor::logging::Warning::marker(&self
 pub const fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrigin::context_id(&self) -> Option<usize>	log-event-origin
 pub const fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrigin::timestamp(&self) -> Option<i64>	log-event-origin
 pub const fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrigin::uptime(&self) -> Option<Duration>	log-event-origin
+pub const fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jRecord::new(event: &'a dyn LogEvent) -> Self	slf4j-record
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::AlreadyCancelled::new() -> Self	gap-actor-time
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor::new() -> Self	gap-actor-time
 pub const fn fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::as_str(self) -> &'static str	actor-protocol-override
@@ -2795,6 +2798,13 @@ pub const fraktor_actor_domain::dispatch::mailbox::QueueUseWord::USE: u32	queue-
 pub const fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::IN_TABLE: u32	waiting-run
 pub const fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::WAITING: u32	waiting-run
 pub const fraktor_actor_domain::dns::tcp_frame::LengthPrefix::SIZE: usize	dns-tcp-frame
+pub const fraktor_actor_domain::event::CauseClass::ALL: [Self; 5]	slf4j-cause-class-all
+pub const fraktor_actor_domain::event::MdcKeys::ACTOR_SYSTEM: &'static str	slf4j-mdc-keys
+pub const fraktor_actor_domain::event::MdcKeys::ADDRESS: &'static str	slf4j-mdc-keys
+pub const fraktor_actor_domain::event::MdcKeys::SOURCE: &'static str	slf4j-mdc-keys
+pub const fraktor_actor_domain::event::MdcKeys::THREAD: &'static str	slf4j-mdc-keys
+pub const fraktor_actor_domain::event::MdcKeys::TIMESTAMP: &'static str	slf4j-mdc-keys
+pub const fraktor_actor_domain::event::MdcKeys::UID: &'static str	slf4j-mdc-keys
 pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::NONE: Self	calling-thread-queue-visits
 pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::SWEEP_FROM: usize	calling-thread-queue-visits
 pub const fraktor_actor_domain::io::ChannelSlot::NEW: Self	io-channel-slot
@@ -3145,6 +3155,8 @@ pub enum fraktor_actor_domain::event::LogEventKind	throwable-decision
 pub enum fraktor_actor_domain::event::LoggedCause	throwable-decision
 pub enum fraktor_actor_domain::event::LoggerInitReply	gap-actor-domain
 pub enum fraktor_actor_domain::event::LoggerInitVerdict	gap-actor-domain
+pub enum fraktor_actor_domain::event::LoggerNameSource	slf4j-logger-name-source
+pub enum fraktor_actor_domain::event::MessageSource	slf4j-message-source
 pub enum fraktor_actor_domain::event::NotificationSequence	actor-event-bus-notifications
 pub enum fraktor_actor_domain::executor::CallingThreadLockDecision	gap-actor-domain
 pub enum fraktor_actor_domain::executor::DefaultDispatcherDecision	default-dispatcher-choice
@@ -4715,6 +4727,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::Warning::with_failure_cause
 pub fn fraktor_actor_kernel::kernel::actor::logging::Warning::with_logger_name(mut self, logger_name: String) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::Warning::with_marker(mut self, marker: LogMarker) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::Warning::without_message(mut self) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::logging::downcast_log_event(message: &Message) -> Option<&dyn LogEvent>	slf4j-record
 pub fn fraktor_actor_kernel::kernel::actor::logging::empty_mdc() -> Mdc	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrigin::now() -> Self	log-event-origin
 pub fn fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrigin::thread_name(&self) -> Option<&str>	log-event-origin
@@ -4738,6 +4751,16 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::i
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::log<A: fmt::Display>(&self, level: LogLevel, template: &str, args: &[A])	stream-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::log_with_marker<A: fmt::Display>(&self, marker: LogMarker, level: LogLevel, template: &str, args: &[A])	stream-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::new(event_stream: EventStream, log_source: &str, log_class: LogClass) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jMdc::entries(&self) -> BTreeMap<String, String>	slf4j-mdc
+pub fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jMdc::of_source(log_source: &str, system_name: &str, address: String) -> Mdc	slf4j-mdc
+pub fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jMdc::put_thread(context: &mut Mdc, thread_name: String)	slf4j-mdc
+pub fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jMdc::source_of(entries: &BTreeMap<String, String>) -> Option<&str>	slf4j-mdc
+pub fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jRecord::cause_message(&self) -> Option<&'a str>	slf4j-record
+pub fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jRecord::cause_name(&self) -> Option<&'a str>	slf4j-record
+pub fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jRecord::logger_name(&self) -> &'a str	slf4j-record
+pub fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jRecord::mdc(&self, system: Option<&Slf4jSystem>) -> BTreeMap<String, String>	slf4j-mdc
+pub fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jRecord::message(&self) -> Option<&'a str>	slf4j-record
+pub fn fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jRecord::name_of(logger_name: Option<&'a str>, log_class: Option<ActorLogClass>, log_source: &'a str) -> &'a str	slf4j-record
 pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::DefaultLogger::props() -> Props	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::debug(&self, event: &dyn LogEvent)	std-out-logger-format
 pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::error(&self, event: &dyn LogEvent)	std-out-logger-format
@@ -10198,6 +10221,13 @@ pub fraktor_actor_domain::event::LoggerInitVerdict::FailAsk	gap-actor-domain
 pub fraktor_actor_domain::event::LoggerInitVerdict::FailUnexpected	gap-actor-domain
 pub fraktor_actor_domain::event::LoggerInitVerdict::FailWithWarning	gap-actor-domain
 pub fraktor_actor_domain::event::LoggerInitVerdict::Start	gap-actor-domain
+pub fraktor_actor_domain::event::LoggerNameSource::Explicit	slf4j-logger-name-source
+pub fraktor_actor_domain::event::LoggerNameSource::LogClass	slf4j-logger-name-source
+pub fraktor_actor_domain::event::LoggerNameSource::LogSource	slf4j-logger-name-source
+pub fraktor_actor_domain::event::MessageSource::Event	slf4j-message-source
+pub fraktor_actor_domain::event::MessageSource::Missing	slf4j-message-source
+pub fraktor_actor_domain::event::MessageSource::NullArgument	slf4j-message-source
+pub fraktor_actor_domain::event::MessageSource::Throwable	slf4j-message-source
 pub fraktor_actor_domain::event::NotificationSequence::Blocked	actor-event-bus-notifications
 pub fraktor_actor_domain::event::NotificationSequence::InOrder	actor-event-bus-notifications
 pub fraktor_actor_domain::executor::CallingThreadLockDecision::AcquireAndProcess	gap-actor-domain
@@ -10705,6 +10735,15 @@ pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Off	gap-actor-event
 pub fraktor_actor_kernel::kernel::actor::logging::LogLevel::Warning	gap-actor-event
 pub fraktor_actor_kernel::kernel::actor::logging::event_origin::EventThread::Context(usize)	log-event-origin
 pub fraktor_actor_kernel::kernel::actor::logging::event_origin::EventThread::Named(String)	log-event-origin
+pub fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jMdc::context: &'a Mdc	slf4j-mdc
+pub fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jMdc::log_source: &'a str	slf4j-mdc
+pub fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jMdc::marker: Option<&'a LogMarker>	slf4j-mdc
+pub fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jMdc::system: Option<&'a Slf4jSystem>	slf4j-mdc
+pub fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jMdc::thread_name: Option<&'a str>	slf4j-mdc
+pub fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jMdc::timestamp: Option<i64>	slf4j-mdc
+pub fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jSystem::address: String	slf4j-mdc
+pub fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jSystem::name: String	slf4j-mdc
+pub fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jSystem::uid: String	slf4j-mdc
 pub fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting::Finite(Duration)	data-value
 pub fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting::Infinite	data-value
 pub fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting::Undefined	data-value
@@ -13468,6 +13507,7 @@ pub mod fraktor_actor_kernel::kernel::actor::logging	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::event_origin	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::filter	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::marker	namespace
+pub mod fraktor_actor_kernel::kernel::actor::logging::slf4j	slf4j-record
 pub mod fraktor_actor_kernel::kernel::actor::logging::std_out	namespace
 pub mod fraktor_actor_kernel::kernel::actor::receive_timeout	namespace
 pub mod fraktor_actor_kernel::kernel::actor::scheduler	namespace
@@ -13976,6 +14016,7 @@ pub struct fraktor_actor_domain::dns::resolution::ResolutionCursor	dns-resolutio
 pub struct fraktor_actor_domain::dns::resolution::SearchPlan	dns-resolution
 pub struct fraktor_actor_domain::dns::tcp_frame::LengthPrefix	dns-tcp-frame
 pub struct fraktor_actor_domain::event::EventFilterDecision	dead-letter-warning-subscription
+pub struct fraktor_actor_domain::event::MdcKeys	slf4j-mdc-keys
 pub struct fraktor_actor_domain::event::StackTraceDecision	stack-trace-decision
 pub struct fraktor_actor_domain::event::ThrowableDecision	throwable-decision
 pub struct fraktor_actor_domain::event::UtcTimeOfDay	gap-actor-domain
@@ -14139,6 +14180,9 @@ pub struct fraktor_actor_kernel::kernel::actor::logging::event_origin::EventOrig
 pub struct fraktor_actor_kernel::kernel::actor::logging::filter::DefaultLoggingFilter	data-value
 pub struct fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilterSetup	data-value
 pub struct fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter	data-value
+pub struct fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jMdc<'a>	slf4j-mdc
+pub struct fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jRecord<'a>	slf4j-record
+pub struct fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jSystem	slf4j-mdc
 pub struct fraktor_actor_kernel::kernel::actor::logging::std_out::DefaultLogger	data-value
 pub struct fraktor_actor_kernel::kernel::actor::logging::std_out::StandardOutLogger	data-value
 pub struct fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout	data-value

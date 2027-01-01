@@ -10766,6 +10766,61 @@
     ],
     "scope": "SimpleDnsCache and the deadline of an entry. The proofs hold for every i64: an entry is answered exactly before its deadline, Never is not answered at the put nor later, Forever is answered before the largest time, and a deadline outside the range becomes the nearest time. The MBT puts answers for three requests with the policies Never, Forever and a TTL of 0 to 2 ms, moves the clock in both directions, sweeps, and compares the answer to every request after every step. It rejects a hit at the deadline, a sweep that takes a live entry, a Never that keeps the old entry, a request type that is ignored, and an index that has every or the last request of a deadline in place of the first. The order of two lifetimes puts Never first and Forever last, so the shortest lifetime of an answer is one of the given ones and no other is shorter."
   },
+  "slf4j-cause-class-all": {
+    "lean": [
+      "tools/lean/product/LogStackTrace/Proofs.lean#all_holds_each_class_once",
+      "tools/lean/product/LogStackTrace/Proofs.lean#no_stack_trace_classes_of_all"
+    ],
+    "scope": "CauseClass::ALL, extracted from Rust, holds every class once, and the names of its NoStackTrace classes are exactly the ones of the contract. CauseHierarchy::with_builtin of the test kit takes its edges from it."
+  },
+  "slf4j-logger-name-source": {
+    "lean": [
+      "tools/lean/product/Slf4jMessage/Proofs.lean#logger_name_source_refines"
+    ],
+    "scope": "For every presence of a name of its own and of a class, LoggerNameSource::of, extracted from Rust, names the source that Logger.apply and ActorContext.setLoggerName use for the name of the logger, and that source has a name."
+  },
+  "slf4j-mdc": {
+    "mbt": [
+      "tracing-logger-marker"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt#invariant"
+    ],
+    "scope": "Slf4jMdc::entries puts the properties of the marker, then the facts of the event and of the Slf4jSystem, then the context of the event, and a later entry replaces an earlier one of its name. The MBT reads the entries through TracingLogger. Unit tests cover of_source, put_thread, and source_of, which give the typed loggers and the logging test kit the names of MdcKeys; no model covers them."
+  },
+  "slf4j-mdc-keys": {
+    "lean": [
+      "tools/lean/product/Slf4jMessage/Proofs.lean#mdc_keys_are_the_names_of_pekko",
+      "tools/lean/product/Slf4jMessage/Proofs.lean#mdc_keys_are_distinct"
+    ],
+    "scope": "Each constant of MdcKeys, extracted from Rust, is the attribute name of Slf4jLogger for the same value, and no two are equal."
+  },
+  "slf4j-message-source": {
+    "lean": [
+      "tools/lean/product/Slf4jMessage/Proofs.lean#message_source_refines_typed",
+      "tools/lean/product/Slf4jMessage/Proofs.lean#message_source_refines_tracing"
+    ],
+    "mbt": [
+      "logging-event-message",
+      "tracing-logger-message"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt#invariant",
+      "crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt#invariant"
+    ],
+    "scope": "For every kind of event, every LoggedCause, and every presence of the two messages, MessageSource::of, extracted from Rust, names the text that Slf4jLogger.receive logs as the message. TracingLogger and LoggingEvent::from_log_event take their message from it through Slf4jRecord, and the two message MBTs replay both."
+  },
+  "slf4j-record": {
+    "mbt": [
+      "logging-event-message",
+      "tracing-logger-message"
+    ],
+    "quint": [
+      "crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt#invariant",
+      "crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt#invariant"
+    ],
+    "scope": "Slf4jRecord gives the message, the throwable, and the logger name of a log event that downcast_log_event found, as Slf4jLogger.receive hands them to SLF4J. The two MBTs read them through TracingLogger and LoggingEvent for each kind of event, each cause, and each missing text."
+  },
   "stream-graph-port-wiring": {
     "lean": [
       "tools/lean/product/StreamStage5/Proofs.lean#builder_stays_usable_after_failed_wiring",
