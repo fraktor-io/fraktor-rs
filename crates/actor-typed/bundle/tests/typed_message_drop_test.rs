@@ -45,6 +45,9 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const DROP_PANIC: &str = "the message panics as it is dropped";
 
+/// What the system logs for a message that nobody has taken. It names no actor, as none got it.
+const UNTAKEN: &str = "swallowing the panic of a value that was dropped because nobody has taken it";
+
 /// A test's name of its system, and what the child of that system runs.
 type Case = (&'static str, fn() -> Behavior<Request>);
 
@@ -284,6 +287,24 @@ fn a_message_given_to_the_dead_letters_does_not_fail_the_actor() {
   let seen = watched.send_brittle_and_ordinary();
   assert_eq!(seen, [Seen::DeadLetter, Seen::Dropped(1), watched.drop_error(), Seen::DeadLetter, Seen::Dropped(2)]);
   assert!(watched.is_running());
+  watched.end();
+}
+
+/// Nobody takes a message for an actor that has stopped, whether it goes by the reference or
+/// straight to the dead letters. The sender goes on after each panic (#3953).
+#[test]
+fn a_message_that_no_actor_takes_does_not_fail_the_sender() {
+  let watched = Watched::start("drop-stopped", Behaviors::stopped);
+  assert_eq!(watched.until(&Seen::Terminated), [Seen::Terminated]);
+  let dead_letters: ActorRef<Request> = watched.system.dead_letters();
+  let log_source = "org.apache.pekko.actor.ActorSystemImpl(drop-stopped)";
+  for target in [&watched.child, &dead_letters] {
+    for number in [1, 2] {
+      target.tell(watched.request(number, true));
+      let logged = Seen::Error(log_source.to_string(), UNTAKEN.to_string());
+      assert_eq!(watched.until(&logged), [Seen::DeadLetter, Seen::Dropped(number), logged]);
+    }
+  }
   watched.end();
 }
 

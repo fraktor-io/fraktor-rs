@@ -274,6 +274,9 @@ impl Actor for Machine {
 /// Starts and watches the owners, and passes their orders on. It answers a ping itself.
 struct Parent {
   notes: Notes,
+  /// Gets the replies of the state machine. It drops each as a part of its own call, so the panic
+  /// is one of the reference itself and reaches the machine.
+  taker: ActorRef,
   owners: BTreeMap<Place, ActorRef>,
 }
 
@@ -302,7 +305,7 @@ impl Actor for Parent {
       },
     };
     let owner = &self.owners[&place];
-    owner.tell(order, owner.no_sender());
+    owner.tell(order, self.taker.clone());
     Ok(())
   }
 }
@@ -330,7 +333,12 @@ impl Stage {
     let notes = Notes::default();
     let mut system = system_on(Arc::new(ChannelBoundary::new()), &notes);
     let journal = notes.clone();
-    let parent = system.actor_of(Props::new(move || Parent { notes: journal.clone(), owners: BTreeMap::new() }));
+    let taker = system.downgrade().function_ref("taker", |_, message| drop(message));
+    let parent = system.actor_of(Props::new(move || Parent {
+      notes: journal.clone(),
+      taker: taker.clone(),
+      owners: BTreeMap::new(),
+    }));
     system.run_until_idle();
     Self { parent, system, notes, systems: BTreeMap::new(), context: None }
   }

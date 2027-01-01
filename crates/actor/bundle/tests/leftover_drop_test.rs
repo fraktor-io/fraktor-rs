@@ -27,7 +27,9 @@ use std::env;
 use std::num::NonZeroUsize;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
 use std::time::Duration;
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -216,6 +218,14 @@ fn no_listener() -> ActorSystemSetup {
   ActorSystemSetup::empty().with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
 }
 
+fn system_with_pool() -> ActorSystem {
+  let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
+  let setup = no_listener()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5)));
+  ActorSystem::with_setup("LeftoverDrop", Arc::new(ChannelBoundary::new()), setup)
+}
+
 struct Stage {
   system: ActorSystem,
   parent: ActorRef,
@@ -236,11 +246,7 @@ impl Stage {
 
   /// The actors run on threads of a pool, whose fatal end would be the end of the process.
   fn with_pool(place: Place) -> Self {
-    let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
-    let setup = no_listener()
-      .with_setup(std_dispatcher_prerequisites())
-      .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5)));
-    Self::on(ActorSystem::with_setup("LeftoverDrop", Arc::new(ChannelBoundary::new()), setup), place)
+    Self::on(system_with_pool(), place)
   }
 
   /// The actors run where the test drives them, and a panic goes to the test.
@@ -397,20 +403,21 @@ impl Actor for Machine {
   }
 }
 
-/// The sender is the dead letters, so each reply goes as the machine sends it. The first panic
-/// fails the machine, as a send that throws does in Pekko (`FSM.scala:875-892`).
+/// The sender drops each reply as a part of its own call. The first panic fails the machine, as a
+/// send that throws does in Pekko (`FSM.scala:875-892`).
 #[test]
 fn replies_of_a_state_machine() {
   in_a_child_process("replies_of_a_state_machine", || {
     let (tell, dropped) = mpsc::channel();
     let mut system = ActorSystem::with_setup("LeftoverDrop", Arc::new(ChannelBoundary::new()), no_listener());
     let machine = Props::with_context(move |context| Machine::new(context, tell.clone()));
+    let taker = system.downgrade().function_ref("taker", |_, message| drop(message));
     for ending in [false, true] {
       let machine = system.actor_of(machine.clone());
       if ending {
-        machine.tell(Stop, machine.no_sender());
+        machine.tell(Stop, taker.clone());
       } else {
-        machine.tell("stay", machine.no_sender());
+        machine.tell("stay", taker.clone());
       }
       system.run_until_idle();
       assert_eq!(two_drops(&dropped), ["one", "two"], "each reply goes once");
@@ -494,5 +501,73 @@ fn tasks_of_a_suspended_context() {
     }
     drop(catch_unwind(AssertUnwindSafe(|| drop(context))));
     assert_eq!(two_drops(&dropped), ["one", "two"], "each task goes once");
+  });
+}
+
+/// How many actors stop while they are sent messages, and how many each of two threads sends.
+const ROUNDS: usize = 50;
+const MESSAGES: usize = 20;
+
+/// A message whose drop panics, unless an actor has handled it.
+struct Brittle {
+  is_handled: AtomicBool,
+  dropped: mpsc::Sender<()>,
+}
+
+impl Brittle {
+  fn new(dropped: &mpsc::Sender<()>) -> Self {
+    Self { is_handled: AtomicBool::new(false), dropped: dropped.clone() }
+  }
+}
+
+impl Drop for Brittle {
+  fn drop(&mut self) {
+    self.dropped.send(()).expect("the test listens");
+    assert!(self.is_handled.load(Ordering::Acquire), "the drop of a message panics (expected)");
+  }
+}
+
+struct Handler;
+
+impl Actor for Handler {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(brittle) = message.downcast_ref::<Brittle>() {
+      brittle.is_handled.store(true, Ordering::Release);
+    }
+    Ok(())
+  }
+}
+
+/// Sends `target` messages by its reference, and as many to the dead letters in its name.
+fn send_all(target: &ActorRef, dead_letters: &ActorRef, dropped: &mpsc::Sender<()>) {
+  for _ in 0..MESSAGES {
+    target.tell(Brittle::new(dropped), target.no_sender());
+    let letter = DeadLetter::new(Brittle::new(dropped), dead_letters.clone(), target.clone());
+    dead_letters.tell(letter, dead_letters.no_sender());
+  }
+}
+
+/// A message finds the actor running, its mailbox closing, or nobody (#3953). Each one goes once, and
+/// no panic leaves a sending thread or ends the process.
+#[test]
+fn messages_for_an_actor_that_stops_meanwhile() {
+  in_a_child_process("messages_for_an_actor_that_stops_meanwhile", || {
+    let mut system = system_with_pool();
+    let (tell, dropped) = mpsc::channel();
+    let dead_letters = system.dead_letters();
+    for round in 0..ROUNDS {
+      let target = system.actor_of(Props::new(|| Handler));
+      thread::scope(|scope| {
+        for _ in 0..2 {
+          scope.spawn(|| send_all(&target, &dead_letters, &tell));
+        }
+        system.stop(&target);
+      });
+      for _ in 0..4 * MESSAGES {
+        dropped.recv_timeout(limit()).unwrap_or_else(|_| panic!("a message of round {round} stays"));
+      }
+      assert!(dropped.try_recv().is_err(), "a message of round {round} goes twice");
+    }
+    drop(system.terminate_and_run());
   });
 }

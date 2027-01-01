@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Values that nobody takes, whose `Drop` panics on the thread of the sender (#3986).
+//! Values that nobody takes, whose `Drop` panics on the thread of the sender (#3986, #3953).
 //!
 //! A panic that meets another one ends the process, so every test runs in a child process.
 //!
@@ -24,7 +24,9 @@
 mod support {
   mod orphan_drops;
   mod replay_trail;
-  pub(super) use orphan_drops::{publish, send, Listener, Raised, Route, Shown, DROP_PANIC, LOGGED};
+  pub(super) use orphan_drops::{
+    publish, send, send_beside_a_sink, Listener, Raised, Route, Shown, DROP_PANIC, LETTERS, LOGGED,
+  };
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
 
@@ -33,6 +35,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::{self, Command, ExitStatus};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -49,14 +52,16 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use support::{
-  differences_after, publish, send, Compared, Differences, Fields, Listener, Raised, Route, Shown, Trail, DROP_PANIC,
-  LOGGED,
+  differences_after, publish, send, send_beside_a_sink, Compared, Differences, Fields, Listener, Raised, Route, Shown,
+  Trail, DROP_PANIC, LETTERS, LOGGED,
 };
 
 const SPEC: &str = "../kernel/specs/boundary/unsubscribed_or_orphan_drop_boundary.qnt";
 const MAIN: &str = "unsubscribed_or_orphan_drop_boundary";
 const SEED: &str = "0x3986";
-const WALKS: (usize, usize) = (1000, 3);
+/// The steps of the model whose walks send every value together. One trace file for all of them would be too large.
+const PARTS: [&str; 5] = ["stepLonely", "stepShared", "stepSpread", "stepQueued", "stepPosted"];
+const WALKS: (usize, usize) = (420, 2);
 const MUTANT_WALKS: (usize, usize) = (60, 2);
 const IN_CHILD: &str = "FRAKTOR_ORPHAN_DROP_CHILD";
 
@@ -76,7 +81,7 @@ fn in_a_child_process(name: &str, body: impl FnOnce()) -> Option<String> {
 fn run_child(name: &str, told: &str) -> (ExitStatus, String) {
   static CHILDREN: AtomicUsize = AtomicUsize::new(0);
   let child = CHILDREN.fetch_add(1, Ordering::SeqCst);
-  let output = env::temp_dir().join(format!("orphan-drop-{}-{child}.txt", process::id()));
+  let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("orphan-drop-{}-{child}.txt", process::id()));
   let sink = File::create(&output).expect("a file for the output of the child");
   let mut child = Command::new(env::current_exe().expect("the path of this test binary"))
     .args(["--exact", name, "--nocapture"])
@@ -109,7 +114,7 @@ fn dilated(duration: Duration) -> Duration {
 }
 
 const fn shown(heard: usize, errors: usize, raised: Raised) -> Shown {
-  Shown { heard, errors, dropped: 1, answers: 0, raised }
+  Shown { heard, errors, dropped: 1, answers: 0, letters: 0, raised }
 }
 
 /// Sends a value along `route` for each listener, and checks what has come of it: first when its drop
@@ -142,6 +147,29 @@ const HEARD: [(Listener, Shown, Shown); 2] = [
   (Listener::Hears, shown(1, 0, Raised::NoPanic), shown(1, 1, Raised::NoPanic)),
   (Listener::Panics, shown(1, 0, Raised::ByListener), shown(1, 1, Raised::ByListener)),
 ];
+
+/// The cell of a stopped actor catches the panic of a subscriber, and logs it (`dungeon/Dispatch.scala:136-148`).
+const STOPPED_ACTOR: [(Listener, Shown, Shown); 2] =
+  [HEARD[0], (Listener::Panics, shown(1, 1, Raised::NoPanic), shown(1, 2, Raised::NoPanic))];
+
+/// The subscriber raises more letters. They are published behind it, unless its panic drops them unheard.
+const RAISED: [(Listener, Shown, Shown); 2] = [
+  (
+    Listener::RaisesLetters,
+    with_letters(1 + LETTERS, 0, Raised::NoPanic),
+    with_letters(1 + LETTERS, 1 + LETTERS, Raised::NoPanic),
+  ),
+  (Listener::RaisesAndPanics, with_letters(1, 0, Raised::ByListener), with_letters(1, 1 + LETTERS, Raised::ByListener)),
+];
+
+const RAISED_AT_STOPPED_ACTOR: [(Listener, Shown, Shown); 2] = [
+  RAISED[0],
+  (Listener::RaisesAndPanics, with_letters(1, 1, Raised::NoPanic), with_letters(1, 2 + LETTERS, Raised::NoPanic)),
+];
+
+const fn with_letters(heard: usize, errors: usize, raised: Raised) -> Shown {
+  Shown { letters: LETTERS, ..shown(heard, errors, raised) }
+}
 
 /// The way belongs to no system, or its system is gone. Nobody can log anything there.
 fn assert_stays_inside(name: &str, route: Route) {
@@ -307,6 +335,115 @@ fn a_message_to_no_routee() {
   assert_shows("a_message_to_no_routee", Route::NoRoutee, &LOGGED_ONCE);
 }
 
+#[test]
+fn a_message_to_a_stopped_actor() {
+  assert_shows("a_message_to_a_stopped_actor", Route::StoppedActor, &LOGGED_ONCE);
+}
+
+#[test]
+fn a_message_to_a_stopped_actor_with_a_subscriber() {
+  assert_shows("a_message_to_a_stopped_actor_with_a_subscriber", Route::StoppedActor, &STOPPED_ACTOR);
+}
+
+#[test]
+fn a_message_to_the_dead_letters() {
+  assert_shows("a_message_to_the_dead_letters", Route::DeadLettersMessage, &LOGGED_ONCE);
+}
+
+#[test]
+fn a_message_to_the_dead_letters_with_a_subscriber() {
+  assert_shows("a_message_to_the_dead_letters_with_a_subscriber", Route::DeadLettersMessage, &HEARD);
+}
+
+#[test]
+fn a_dead_letter_to_the_dead_letters() {
+  assert_shows("a_dead_letter_to_the_dead_letters", Route::WrappedDeadLetter, &LOGGED_ONCE);
+}
+
+#[test]
+fn a_dead_letter_to_the_dead_letters_with_a_subscriber() {
+  assert_shows("a_dead_letter_to_the_dead_letters_with_a_subscriber", Route::WrappedDeadLetter, &HEARD);
+}
+
+#[test]
+fn a_message_to_a_stopped_function() {
+  assert_shows("a_message_to_a_stopped_function", Route::StoppedFunctionMessage, &LOGGED_ONCE);
+}
+
+#[test]
+fn a_message_to_a_stopped_function_with_a_subscriber() {
+  assert_shows("a_message_to_a_stopped_function_with_a_subscriber", Route::StoppedFunctionMessage, &HEARD);
+}
+
+#[test]
+fn a_message_to_a_missing_path() {
+  assert_shows("a_message_to_a_missing_path", Route::MissingPath, &LOGGED_ONCE);
+}
+
+#[test]
+fn a_message_to_a_missing_path_with_a_subscriber() {
+  assert_shows("a_message_to_a_missing_path_with_a_subscriber", Route::MissingPath, &HEARD);
+}
+
+#[test]
+fn a_message_to_a_selection_without_an_actor() {
+  assert_shows("a_message_to_a_selection_without_an_actor", Route::MissingSelection, &LOGGED_ONCE);
+}
+
+#[test]
+fn a_message_to_a_selection_without_an_actor_with_a_subscriber() {
+  assert_shows("a_message_to_a_selection_without_an_actor_with_a_subscriber", Route::MissingSelection, &HEARD);
+}
+
+#[test]
+fn a_suppressed_message_to_the_dead_letters() {
+  assert_shows("a_suppressed_message_to_the_dead_letters", Route::SuppressedMessage, &LOGGED_ONCE);
+}
+
+#[test]
+fn a_suppressed_message_to_the_dead_letters_with_a_subscriber() {
+  assert_shows("a_suppressed_message_to_the_dead_letters_with_a_subscriber", Route::SuppressedMessage, &HEARD);
+}
+
+#[test]
+fn a_dead_letter_on_the_thread_of_its_sender() {
+  assert_shows("a_dead_letter_on_the_thread_of_its_sender", Route::SenderThreadLetter, &LOGGED_ONCE);
+}
+
+#[test]
+fn a_dead_letter_on_the_thread_of_its_sender_with_a_subscriber() {
+  assert_shows("a_dead_letter_on_the_thread_of_its_sender_with_a_subscriber", Route::SenderThreadLetter, &HEARD);
+}
+
+#[test]
+fn letters_that_a_subscriber_raises() {
+  assert_shows("letters_that_a_subscriber_raises", Route::WrappedDeadLetter, &RAISED);
+}
+
+#[test]
+fn letters_that_a_subscriber_raises_on_the_thread_of_the_sender() {
+  assert_shows("letters_that_a_subscriber_raises_on_the_thread_of_the_sender", Route::SenderThreadLetter, &RAISED);
+}
+
+#[test]
+fn letters_that_a_subscriber_raises_at_a_stopped_actor() {
+  assert_shows("letters_that_a_subscriber_raises_at_a_stopped_actor", Route::StoppedActor, &RAISED_AT_STOPPED_ACTOR);
+}
+
+/// The event sink of a system is handed each dead letter behind the subscribers, in the same publication.
+#[test]
+fn dead_letters_beside_an_event_sink() {
+  in_a_child_process("dead_letters_beside_an_event_sink", || {
+    for (route, listener, drop_panics) in Case::all().into_iter().map(Case::into_parts) {
+      if route >= Route::StoppedActor {
+        let expected = send(route, listener, drop_panics);
+        let shown = send_beside_a_sink(route, listener, drop_panics);
+        assert_eq!(shown, expected, "{route:?}, {listener:?}, the drop panics: {drop_panics}");
+      }
+    }
+  });
+}
+
 /// The log names the panic of the drop, and not the value, which is gone.
 #[test]
 fn the_line_of_a_failed_drop() {
@@ -345,7 +482,16 @@ impl Case {
   fn all() -> Vec<Self> {
     let heard = [Listener::Nobody, Listener::Hears, Listener::Panics, Listener::LogPanics, Listener::LogPublishes];
     let logged = [Listener::Nobody, Listener::LogPanics, Listener::LogPublishes];
-    let listeners: [(Route, &[Listener]); 21] = [
+    let queued = [
+      Listener::Nobody,
+      Listener::Hears,
+      Listener::Panics,
+      Listener::LogPanics,
+      Listener::LogPublishes,
+      Listener::RaisesLetters,
+      Listener::RaisesAndPanics,
+    ];
+    let listeners: [(Route, &[Listener]); 29] = [
       (Route::PublishedEvent, &heard),
       (Route::StreamBehindSystem, &[Listener::Nobody]),
       (Route::BusEvent, &heard),
@@ -367,9 +513,21 @@ impl Case {
       (Route::SeveralRoutees, &heard),
       (Route::SelectedRoutees, &heard),
       (Route::NoRoutee, &logged),
+      (Route::StoppedActor, &queued),
+      (Route::DeadLettersMessage, &heard),
+      (Route::WrappedDeadLetter, &queued),
+      (Route::StoppedFunctionMessage, &heard),
+      (Route::MissingPath, &heard),
+      (Route::MissingSelection, &heard),
+      (Route::SuppressedMessage, &heard),
+      (Route::SenderThreadLetter, &queued),
     ];
     let pairs = listeners.into_iter().flat_map(|(route, listeners)| listeners.iter().map(move |on| (route, *on)));
     pairs.flat_map(|(route, listener)| [false, true].map(|drop_panics| Self { route, listener, drop_panics })).collect()
+  }
+
+  fn into_parts(self) -> (Route, Listener, bool) {
+    (self.route, self.listener, self.drop_panics)
   }
 
   /// Sends this value in a child process. An aborted one has shown nothing but its end.
@@ -408,6 +566,7 @@ impl Fields for Shown {
       ("errors", self.errors.to_string()),
       ("dropped", self.dropped.to_string()),
       ("answers", self.answers.to_string()),
+      ("letters", self.letters.to_string()),
       ("raised", format!("{:?}", self.raised)),
     ]
   }
@@ -447,7 +606,9 @@ impl ReplayDriver for DropDriver {
     }
     match action {
       | "init" => (self.case, self.shown) = (None, Shown::NOTHING),
-      | "prepareAny" | "prepareLoud" | "prepareFor" => self.case = Some(pick(step, "parcel")?),
+      | "prepareAny" | "prepareLoud" | "prepareFor" | "prepareBurst" | "prepareAlong" => {
+        self.case = Some(pick(step, "parcel")?);
+      },
       | "rest" => {},
       | action if action == "send" || MUTANTS.iter().any(|(mutant, _)| action == format!("mutant{mutant}")) => {
         let case = self.case.expect("the walk has a value");
@@ -507,10 +668,14 @@ fn replay(mode: ReplayMode, step: &str, (samples, steps): (usize, usize)) -> (Di
 }
 
 fn matches_the_spec(mode: ReplayMode) {
-  let (differences, sent) = replay(mode, "step", WALKS);
+  let (mut differences, mut sent) = (Differences::new(), BTreeSet::new());
+  for part in PARTS {
+    let (found, values) = replay(mode, part, WALKS);
+    differences.extend(found);
+    sent.extend(values.into_keys());
+  }
   assert_eq!(differences, Differences::new(), "the end of a value follows {MAIN}.qnt");
-  let every = BTreeSet::from_iter(Case::all());
-  assert_eq!(Vec::from_iter(sent.into_keys()), Vec::from_iter(every), "the walks send every value");
+  assert_eq!(sent, BTreeSet::from_iter(Case::all()), "the walks send every value");
 }
 
 type ExpectedDiff = (&'static str, &'static str, &'static str);
@@ -521,7 +686,7 @@ const ESCAPES: &[ExpectedDiff] = &[("raised", "ByDrop", "NoPanic")];
 const ESCAPES_UNLOGGED: &[ExpectedDiff] = &[("raised", "ByDrop", "NoPanic"), ("errors", "0", "1")];
 
 /// Each broken step of the model, with the fields in which the kernel differs from it.
-const MUTANTS: [(&str, &[ExpectedDiff]); 28] = [
+const MUTANTS: [(&str, &[ExpectedDiff]); 41] = [
   ("PublishedEventEscapes", ESCAPES_UNLOGGED),
   ("StreamBehindSystemEscapes", ESCAPES),
   ("BusEventEscapes", ESCAPES_UNLOGGED),
@@ -543,6 +708,19 @@ const MUTANTS: [(&str, &[ExpectedDiff]); 28] = [
   ("SeveralRouteesEscapes", ESCAPES_UNLOGGED),
   ("SelectedRouteesEscapes", ESCAPES_UNLOGGED),
   ("NoRouteeEscapes", ESCAPES_UNLOGGED),
+  ("StoppedActorEscapes", ESCAPES_UNLOGGED),
+  ("DeadLettersMessageEscapes", ESCAPES_UNLOGGED),
+  ("WrappedDeadLetterEscapes", ESCAPES_UNLOGGED),
+  ("StoppedFunctionMessageEscapes", ESCAPES_UNLOGGED),
+  ("MissingPathEscapes", ESCAPES_UNLOGGED),
+  ("MissingSelectionEscapes", ESCAPES_UNLOGGED),
+  ("SuppressedMessageEscapes", ESCAPES_UNLOGGED),
+  ("SenderThreadLetterEscapes", ESCAPES_UNLOGGED),
+  ("SharedQueueGoesAtOnce", &[("raised", "Aborted", "ByListener")]),
+  ("ThreadQueueGoesAtOnce", &[("raised", "Aborted", "ByListener")]),
+  ("QueueIsSilent", &[("errors", "1", "3")]),
+  ("QueueStays", &[("errors", "1", "3"), ("letters", "0", "2")]),
+  ("CellPassesPanicOn", &[("raised", "ByListener", "NoPanic"), ("errors", "1", "2")]),
   ("DropIsSilent", &[("errors", "0", "1")]),
   ("DropIsLoggedTwice", &[("errors", "2", "1")]),
   ("PanicsMeet", &[("raised", "Aborted", "ByListener")]),
