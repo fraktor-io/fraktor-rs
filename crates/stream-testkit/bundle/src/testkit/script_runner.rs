@@ -24,6 +24,7 @@ use std::{
   time::{SystemTime, UNIX_EPOCH},
 };
 
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_stream_kernel::kernel::{attributes::Attributes, operators::FlowStage, traversal::NotUsed};
 
 use super::{LinearStreamProbe, ProbeSignal, Script, UpstreamSignal};
@@ -193,13 +194,14 @@ where
       progressed = true;
       match signal {
         | ProbeSignal::Next(element) => {
-          self.debug_log.push(format!("operation produces [{element:?}]"));
+          let element = UserValue::new(element);
+          self.debug_log.push(format!("operation produces [{:?}]", *element));
           assert!(self.outstanding_demand > 0, "operation produced while there was no demand");
           self.outstanding_demand -= 1;
-          self.current_script = self.current_script.consume_output(element);
+          self.current_script = self.current_script.consume_output(element.into_inner());
         },
         | ProbeSignal::Complete => self.current_script = self.current_script.complete(),
-        | ProbeSignal::Error(error) => panic!("operation failed: {error}"),
+        | ProbeSignal::Error(error) => panic!("operation failed: {}", *UserValue::new(error)),
       }
     }
     progressed

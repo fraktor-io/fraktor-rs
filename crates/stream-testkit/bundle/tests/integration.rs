@@ -137,6 +137,7 @@ mod lifecycle_interpreter_spec;
 mod maybe_source_spec;
 mod merge_hub_release_spec;
 mod never_source_spec;
+mod panicking_drop_test;
 mod partition_hub_release_spec;
 mod port_ops_test;
 mod probe_time_factor_test;

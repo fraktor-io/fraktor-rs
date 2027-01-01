@@ -22,6 +22,7 @@ use std::{
   task::Waker,
 };
 
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_stream_kernel::kernel::error::StreamError;
 
 use super::TestPromiseFuture;
@@ -85,10 +86,11 @@ impl<T> TestPromise<T> {
   }
 
   fn complete(&self, result: Result<T, StreamError>) {
+    let result = UserValue::new(result);
     let waker = {
       let mut slot = lock_slot(&self.slot);
       assert!(slot.result.is_none() && !slot.taken, "promise already completed");
-      slot.result = Some(result);
+      slot.result = Some(result.into_inner());
       mem::take(&mut slot.waker)
     };
     if let Some(waker) = waker {

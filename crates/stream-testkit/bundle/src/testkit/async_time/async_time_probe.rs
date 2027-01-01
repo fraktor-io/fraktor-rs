@@ -23,6 +23,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry},
   dsl::Flow,
@@ -496,14 +497,15 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   /// Panics if upstream has not pulled and the input buffer is full, or if pushing to the
   /// upstream outlet fails.
   pub fn send_next(&mut self, element: S) -> &mut Self {
+    let element = UserValue::new(element);
     let push_now = {
       let mut state = lock(&self.upstream);
       if state.pulled {
         state.pulled = false;
-        Some(element)
+        Some(element.into_inner())
       } else {
         assert!(state.buffer.len() < state.buffer_size, "upstream has no demand for the element");
-        state.buffer.push_back(element);
+        state.buffer.push_back(element.into_inner());
         None
       }
     };
@@ -629,22 +631,24 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   /// Panics if no signal arrives within the default expectation window, the next signal is not
   /// `AsyncTimeSignal::Next`, or the received element does not equal `element`.
   pub fn expect_next(&mut self, element: T) -> &mut Self {
-    match self.next_signal() {
-      | Some(AsyncTimeSignal::Next(actual)) => assert_eq!(actual, element, "unexpected element"),
-      | other => panic!("expected element {element:?}, got {other:?}"),
+    let element = UserValue::new(element);
+    match DropOneByOne(self.next_signal()).as_ref() {
+      | Some(AsyncTimeSignal::Next(actual)) => assert_eq!(*actual, *element, "unexpected element"),
+      | other => panic!("expected element {:?}, got {other:?}", *element),
     }
     self
   }
 
   /// Requests one element and asserts it is `element` (`requestNext`).
   pub fn request_next(&mut self, element: T) -> &mut Self {
+    let element = UserValue::new(element);
     self.request(1);
-    self.expect_next(element)
+    self.expect_next(element.into_inner())
   }
 
   /// Asserts the next downstream signals are `elements` in order (`expectNextN`).
   pub fn expect_next_n(&mut self, elements: impl IntoIterator<Item = T>) -> &mut Self {
-    for element in elements {
+    for element in DropOneByOne(Vec::from_iter(elements)) {
       self.expect_next(element);
     }
     self
@@ -657,7 +661,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   /// Panics if no signal arrives within the default expectation window or the next signal is not
   /// `AsyncTimeSignal::Complete`.
   pub fn expect_complete(&mut self) -> &mut Self {
-    match self.next_signal() {
+    match DropOneByOne(self.next_signal()).as_ref() {
       | Some(AsyncTimeSignal::Complete) => {},
       | other => panic!("expected completion, got {other:?}"),
     }
@@ -671,8 +675,8 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   /// Panics if no signal arrives within the default expectation window or the next signal is not
   /// `AsyncTimeSignal::Error`.
   pub fn expect_error(&mut self) -> StreamError {
-    match self.next_signal() {
-      | Some(AsyncTimeSignal::Error(error)) => error,
+    match DropOneByOne(self.next_signal()).as_ref() {
+      | Some(AsyncTimeSignal::Error(error)) => error.clone(),
       | other => panic!("expected failure, got {other:?}"),
     }
   }
@@ -688,8 +692,8 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   /// Panics if any downstream signal arrives before `duration` elapses.
   pub fn expect_no_message(&mut self, duration: Duration) -> &mut Self {
     let window = duration.saturating_sub(Duration::from_nanos(1));
-    let pending = self.next_signal_within(window);
-    assert!(pending.is_none(), "expected no signal within {duration:?}, got {pending:?}");
+    let pending = DropOneByOne(self.next_signal_within(window));
+    assert!(pending.is_none(), "expected no signal within {duration:?}, got {:?}", pending.0);
     self.advance(duration - window);
     self
   }
@@ -698,7 +702,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   /// (`receiveWithin(duration, max)`).
   pub fn receive_within(&mut self, duration: Duration, max: usize) -> Vec<T> {
     let start = self.elapsed();
-    let mut elements = Vec::new();
+    let mut elements = DropOneByOne(Vec::new());
     while elements.len() < max {
       let spent = self.elapsed() - start;
       let Some(remaining) = duration.checked_sub(spent) else { break };
@@ -711,12 +715,12 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
         | None => break,
       }
     }
-    elements
+    elements.into_inner()
   }
 
   /// Drains and returns the downstream elements received so far, stopping at a terminal signal.
   pub fn received_elements(&mut self) -> Vec<T> {
-    let mut elements = Vec::new();
+    let mut elements = DropOneByOne(Vec::new());
     loop {
       let mut signals = lock(&self.signals);
       match signals.front() {
@@ -725,7 +729,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
             elements.push(element);
           }
         },
-        | _ => return elements,
+        | _ => return elements.into_inner(),
       }
     }
   }

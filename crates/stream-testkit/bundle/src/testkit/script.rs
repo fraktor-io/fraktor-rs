@@ -19,6 +19,8 @@
 
 use std::{fmt, iter::repeat_n, sync::Arc};
 
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
+
 /// An immutable script of provided inputs and expected outputs (`ScriptedTest.Script`).
 ///
 /// Each phase `(ins, outs)` allows `outs` to be produced once the last input of `ins` was
@@ -26,8 +28,8 @@ use std::{fmt, iter::repeat_n, sync::Arc};
 /// `ScriptException` / assertion messages.
 #[derive(Clone)]
 pub struct Script<In, Out> {
-  provided_inputs: Arc<[In]>,
-  expected_outputs: Arc<[Out]>,
+  provided_inputs: Arc<DropOneByOne<Vec<In>>>,
+  expected_outputs: Arc<DropOneByOne<Vec<Out>>>,
   jumps: Arc<[usize]>,
   input_cursor: usize,
   output_cursor: usize,
@@ -43,19 +45,21 @@ impl<In: Clone + fmt::Debug, Out: Clone + PartialEq + fmt::Debug> Script<In, Out
   /// Panics if a phase has no input (upstream `require(jumps.size == providedInputs.size)`).
   #[must_use]
   pub fn new(phases: impl IntoIterator<Item = (Vec<In>, Vec<Out>)>) -> Self {
-    let mut provided_inputs = Vec::new();
-    let mut expected_outputs = Vec::new();
+    let mut provided_inputs = DropOneByOne(Vec::new());
+    let mut expected_outputs = DropOneByOne(Vec::new());
     let mut jumps = Vec::new();
+    let mut has_inputs = true;
     for (ins, outs) in phases {
-      assert!(!ins.is_empty(), "every script phase needs at least one input");
-      jumps.extend(repeat_n(0, ins.len() - 1));
+      has_inputs &= !ins.is_empty();
+      jumps.extend(repeat_n(0, ins.len().saturating_sub(1)));
       jumps.push(outs.len());
       provided_inputs.extend(ins);
       expected_outputs.extend(outs);
     }
+    assert!(has_inputs, "every script phase needs at least one input");
     Self {
-      provided_inputs: provided_inputs.into(),
-      expected_outputs: expected_outputs.into(),
+      provided_inputs: Arc::new(provided_inputs),
+      expected_outputs: Arc::new(expected_outputs),
       jumps: jumps.into(),
       input_cursor: 0,
       output_cursor: 0,
@@ -89,8 +93,13 @@ impl<In: Clone + fmt::Debug, Out: Clone + PartialEq + fmt::Debug> Script<In, Out
   /// Panics if no output may be produced right now or `out` differs from the expected output.
   #[must_use]
   pub fn consume_output(&self, out: Out) -> Self {
-    assert!(self.some_outs_pending(), "Tried to produce element {out:?} but no elements should be produced right now.");
-    assert_eq!(out, self.expected_outputs[self.output_cursor], "unexpected output");
+    let out = UserValue::new(out);
+    assert!(
+      self.some_outs_pending(),
+      "Tried to produce element {:?} but no elements should be produced right now.",
+      *out
+    );
+    assert_eq!(*out, self.expected_outputs[self.output_cursor], "unexpected output");
     Self { output_cursor: self.output_cursor + 1, ..self.clone() }
   }
 
