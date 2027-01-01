@@ -11,7 +11,7 @@ This tutorial walks you through creating a small typed actor application with `f
 
 ## Add dependencies
 
-The `fraktor-rs` crates are not published to crates.io yet (`publish = false`). Create a new binary crate and add `fraktor-actor-typed` and `fraktor-actor-typed-kernel` from Git.
+Create a new binary crate and add `fraktor-actor-typed` and `fraktor-actor-typed-kernel`. The dependencies below take both from Git, which follows `main`. The released versions are on crates.io as [`fraktor-actor-typed`](https://crates.io/crates/fraktor-actor-typed) ([docs.rs](https://docs.rs/fraktor-actor-typed/latest/fraktor_actor_typed/)) and [`fraktor-actor-typed-kernel`](https://crates.io/crates/fraktor-actor-typed-kernel) ([docs.rs](https://docs.rs/fraktor-actor-typed-kernel/latest/fraktor_actor_typed_kernel/)).
 
 ```sh
 cargo new fraktor-hello

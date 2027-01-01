@@ -8,6 +8,8 @@
 
 このページの一覧にあるクレートのうち、`fraktor-testkit-pbt` を除くすべての [rustdoc](https://docs.fraktor.io/api/) を公開しています。`main` から 1 日に 1 回作り直します。
 
+リリース済みの各クレートの API ドキュメントは、docs.rs の `https://docs.rs/<crate>/latest/<crate_module>/` にあります。`<crate_module>` は、クレート名の `-` を `_` に置き換えたものです。たとえば [`fraktor-actor-typed`](https://crates.io/crates/fraktor-actor-typed) のドキュメントは [docs.rs/fraktor-actor-typed](https://docs.rs/fraktor-actor-typed/latest/fraktor_actor_typed/) にあります。「ワークスペースクレート一覧」の各表の「リンク」列から、公開済みの各クレートの crates.io と docs.rs を開けます。上の rustdoc は `main` に、docs.rs は最新のリリースに対応します。
+
 手元で作る場合は、リポジトリのルートで次のコマンドを実行します。`fraktor_actor::adaptor` の `TokioRuntimeSetup`、`TracingLogger`、`fraktor_remote` の両方の通信バンドル、`fraktor_persistence` の両方のバンドル、`fraktor_edge` の `client` と `gateway` の入口が API ドキュメントに含まれます。
 
 ```sh
@@ -16,7 +18,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 ## インポート規約
 
-リリース前の API 安定化期間中は、すべてのワークスペースクレートで `publish = false` を設定しています。便宜的な一括再エクスポートに頼らず、各型を定義元のクレートパスから直接インポートしてください。
+下の表で「未公開」としたものを除き、各クレートは crates.io で公開しています。1.0 までは API が変わることがあります。便宜的な一括再エクスポートに頼らず、各型を定義元のクレートパスから直接インポートしてください。
 
 - 型付きアクター: `fraktor_actor_typed_kernel::{actor_ref, actor_system, behavior, context, stash, timer, ...}`
 - クラシックアクター: `fraktor_actor_kernel::kernel::actor::...`
@@ -63,70 +65,70 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 ### 型付きアクター層
 
-| クレート | `no_std` | 主な公開モジュール |
-| :--- | :--- | :--- |
-| `fraktor-actor-typed-kernel` | 対応（`alloc`） | `actor_ref`、`actor_system`、`adapter`、`behavior`、`context`、`delivery`、`eventstream`、`extension`、`logging`、`pattern`、`props`、`pubsub`、`receptionist`、`routing`、`scheduler`、`spawn_protocol`、`stash`、`timer` |
-| `fraktor-actor-typed-domain` | 対応（Cargo 依存なし、`alloc` 使用） | Lean 4 検証のために `fraktor-actor-typed-kernel` から抽出した純粋な判定ロジック |
+| クレート | リンク | `no_std` | 主な公開モジュール |
+| :--- | :--- | :--- | :--- |
+| `fraktor-actor-typed-kernel` | [crates.io](https://crates.io/crates/fraktor-actor-typed-kernel) · [docs.rs](https://docs.rs/fraktor-actor-typed-kernel/latest/fraktor_actor_typed_kernel/) | 対応（`alloc`） | `actor_ref`、`actor_system`、`adapter`、`behavior`、`context`、`delivery`、`eventstream`、`extension`、`logging`、`pattern`、`props`、`pubsub`、`receptionist`、`routing`、`scheduler`、`spawn_protocol`、`stash`、`timer` |
+| `fraktor-actor-typed-domain` | [crates.io](https://crates.io/crates/fraktor-actor-typed-domain) · [docs.rs](https://docs.rs/fraktor-actor-typed-domain/latest/fraktor_actor_typed_domain/) | 対応（Cargo 依存なし、`alloc` 使用） | Lean 4 検証のために `fraktor-actor-typed-kernel` から抽出した純粋な判定ロジック |
 
 ### アクターコア・ポート層
 
-| クレート | `no_std` | 主な公開モジュール |
-| :--- | :--- | :--- |
-| `fraktor-actor-port` | 対応（`alloc`） | `ExecutionHost`、`Clock`、`Transport`、`TaskSpawner`、`ThreadSpawner`、`ThreadFactory`、`DispatcherExecutor`、`Runnable`、`dns`、`id`、`scheduler`、`supervision`、`sync` |
-| `fraktor-actor-kernel` | 対応（`alloc`） | `kernel`（クラシック `actor`、`actor::system_driver`、`executor`、`message`、`runtime_setup`、`actor::scheduler`、`sync` ほか） |
-| `fraktor-actor-domain` | 対応（Cargo 依存なし、`alloc` 使用） | Lean 4 検証のために `fraktor-actor-kernel` から抽出した純粋ドメインモデルと判定ロジック |
+| クレート | リンク | `no_std` | 主な公開モジュール |
+| :--- | :--- | :--- | :--- |
+| `fraktor-actor-port` | [crates.io](https://crates.io/crates/fraktor-actor-port) · [docs.rs](https://docs.rs/fraktor-actor-port/latest/fraktor_actor_port/) | 対応（`alloc`） | `ExecutionHost`、`Clock`、`Transport`、`TaskSpawner`、`ThreadSpawner`、`ThreadFactory`、`DispatcherExecutor`、`Runnable`、`dns`、`id`、`scheduler`、`supervision`、`sync` |
+| `fraktor-actor-kernel` | [crates.io](https://crates.io/crates/fraktor-actor-kernel) · [docs.rs](https://docs.rs/fraktor-actor-kernel/latest/fraktor_actor_kernel/) | 対応（`alloc`） | `kernel`（クラシック `actor`、`actor::system_driver`、`executor`、`message`、`runtime_setup`、`actor::scheduler`、`sync` ほか） |
+| `fraktor-actor-domain` | [crates.io](https://crates.io/crates/fraktor-actor-domain) · [docs.rs](https://docs.rs/fraktor-actor-domain/latest/fraktor_actor_domain/) | 対応（Cargo 依存なし、`alloc` 使用） | Lean 4 検証のために `fraktor-actor-kernel` から抽出した純粋ドメインモデルと判定ロジック |
 
 ### アクターアダプター・バンドル
 
-| クレート | `std` / ランタイム | 役割 |
-| :--- | :--- | :--- |
-| `fraktor-actor` | 選択可（既定 `std`、`tokio`・`tracing`・`wasm`・`embassy` は任意） | `adaptor`（`StdRuntimeSetup`、`ManualRuntimeSetup`、`TokioRuntimeSetup`、`ChannelBoundary`、`TracingLogger`）を公開し、`ExecutionHost` を 1 つだけリンクするバンドル（`links = "fraktor_actor_execution_host"`） |
-| `fraktor-actor-typed` | 選択可（既定 `std`、`tokio`・`tracing`・`wasm`・`embassy` は任意） | `fraktor-actor` をリンクするバンドルクレート。`use fraktor_actor_typed as _;` でリンクし、`ActorSystem::create` でシステムを起動する |
-| `fraktor-actor-adaptor-std` | `std` | 標準ライブラリ向けのポート実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`） |
-| `fraktor-actor-adaptor-tokio` | Tokio | Tokio ランタイム統合（`TokioClock`, `TokioSpawner`, `TokioChannel`） |
-| `fraktor-actor-adaptor-wasm` | シングルスレッドの Wasm | ブラウザーと Node のイベントループとの統合（`WasmExecutionHost`、`Host`、`WasmRuntimeSetup`、`WasmPump`、`HostWakeSignal`） |
-| `fraktor-actor-adaptor-embassy` | `no_std` + `alloc` | Cortex-M 向けの Embassy 統合（`EmbassyExecutionHost`、`EmbassyHost`、`EmbassyRuntimeSetup`、`EmbassyPump`、`EmbassyProfile`） |
+| クレート | リンク | `std` / ランタイム | 役割 |
+| :--- | :--- | :--- | :--- |
+| `fraktor-actor` | [crates.io](https://crates.io/crates/fraktor-actor) · [docs.rs](https://docs.rs/fraktor-actor/latest/fraktor_actor/) | 選択可（既定 `std`、`tokio`・`tracing`・`wasm`・`embassy` は任意） | `adaptor`（`StdRuntimeSetup`、`ManualRuntimeSetup`、`TokioRuntimeSetup`、`ChannelBoundary`、`TracingLogger`）を公開し、`ExecutionHost` を 1 つだけリンクするバンドル（`links = "fraktor_actor_execution_host"`） |
+| `fraktor-actor-typed` | [crates.io](https://crates.io/crates/fraktor-actor-typed) · [docs.rs](https://docs.rs/fraktor-actor-typed/latest/fraktor_actor_typed/) | 選択可（既定 `std`、`tokio`・`tracing`・`wasm`・`embassy` は任意） | `fraktor-actor` をリンクするバンドルクレート。`use fraktor_actor_typed as _;` でリンクし、`ActorSystem::create` でシステムを起動する |
+| `fraktor-actor-adaptor-std` | [crates.io](https://crates.io/crates/fraktor-actor-adaptor-std) · [docs.rs](https://docs.rs/fraktor-actor-adaptor-std/latest/fraktor_actor_adaptor_std/) | `std` | 標準ライブラリ向けのポート実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`） |
+| `fraktor-actor-adaptor-tokio` | [crates.io](https://crates.io/crates/fraktor-actor-adaptor-tokio) · [docs.rs](https://docs.rs/fraktor-actor-adaptor-tokio/latest/fraktor_actor_adaptor_tokio/) | Tokio | Tokio ランタイム統合（`TokioClock`, `TokioSpawner`, `TokioChannel`） |
+| `fraktor-actor-adaptor-wasm` | [crates.io](https://crates.io/crates/fraktor-actor-adaptor-wasm) · [docs.rs](https://docs.rs/fraktor-actor-adaptor-wasm/latest/fraktor_actor_adaptor_wasm/) | シングルスレッドの Wasm | ブラウザーと Node のイベントループとの統合（`WasmExecutionHost`、`Host`、`WasmRuntimeSetup`、`WasmPump`、`HostWakeSignal`） |
+| `fraktor-actor-adaptor-embassy` | [crates.io](https://crates.io/crates/fraktor-actor-adaptor-embassy) · [docs.rs](https://docs.rs/fraktor-actor-adaptor-embassy/latest/fraktor_actor_adaptor_embassy/) | `no_std` + `alloc` | Cortex-M 向けの Embassy 統合（`EmbassyExecutionHost`、`EmbassyHost`、`EmbassyRuntimeSetup`、`EmbassyPump`、`EmbassyProfile`） |
 
 ### ストリーム層
 
-| クレート | `no_std` / ランタイム | 主な公開モジュール・役割 |
-| :--- | :--- | :--- |
-| `fraktor-stream-port` | 対応（Cargo 依存なし、`alloc` 使用） | `fraktor-stream-kernel` とホスト IO・コーデックを結ぶポートトレイト |
-| `fraktor-stream-typed-kernel` | 対応 (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer`, `pub_sub` |
-| `fraktor-stream-domain` | 対応（依存ゼロ） | Lean 4 検証のために抽出した純粋値オブジェクトと判定ロジック |
-| `fraktor-stream-kernel` | 対応（`alloc`） | `kernel`（`async_map`、`async_time`、`attributes`、`boundary`、`dsl`、`error`、`materializer`） |
-| `fraktor-stream-adaptor-std` | `std` | `fraktor-stream-port` を実装する標準ライブラリ IO アダプター |
-| `fraktor-stream-adaptor-tokio` | `std` + Tokio | `tcp`（`fraktor-stream-port` を実装する Tokio TCP ストリームアダプター） |
-| `fraktor-stream-adaptor-deflate` | `no_std` + `alloc` | `fraktor-stream-port` を実装する Deflate コーデックアダプター |
-| `fraktor-stream-adaptor-zstd` | `std` | `fraktor-stream-port` を実装する Zstd コーデックアダプター |
-| `fraktor-stream` | `std` | 標準アダプターを接続した `dsl` を提供するストリームバンドル |
-| `fraktor-stream-typed` | `std` | `StreamTypedBundle`（`system_materializer`、`actor_materializer`。`config` では `actor_system_setup` も提供） |
+| クレート | リンク | `no_std` / ランタイム | 主な公開モジュール・役割 |
+| :--- | :--- | :--- | :--- |
+| `fraktor-stream-port` | [crates.io](https://crates.io/crates/fraktor-stream-port) · [docs.rs](https://docs.rs/fraktor-stream-port/latest/fraktor_stream_port/) | 対応（Cargo 依存なし、`alloc` 使用） | `fraktor-stream-kernel` とホスト IO・コーデックを結ぶポートトレイト |
+| `fraktor-stream-typed-kernel` | [crates.io](https://crates.io/crates/fraktor-stream-typed-kernel) · [docs.rs](https://docs.rs/fraktor-stream-typed-kernel/latest/fraktor_stream_typed_kernel/) | 対応 (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer`, `pub_sub` |
+| `fraktor-stream-domain` | [crates.io](https://crates.io/crates/fraktor-stream-domain) · [docs.rs](https://docs.rs/fraktor-stream-domain/latest/fraktor_stream_domain/) | 対応（依存ゼロ） | Lean 4 検証のために抽出した純粋値オブジェクトと判定ロジック |
+| `fraktor-stream-kernel` | [crates.io](https://crates.io/crates/fraktor-stream-kernel) · [docs.rs](https://docs.rs/fraktor-stream-kernel/latest/fraktor_stream_kernel/) | 対応（`alloc`） | `kernel`（`async_map`、`async_time`、`attributes`、`boundary`、`dsl`、`error`、`materializer`） |
+| `fraktor-stream-adaptor-std` | [crates.io](https://crates.io/crates/fraktor-stream-adaptor-std) · [docs.rs](https://docs.rs/fraktor-stream-adaptor-std/latest/fraktor_stream_adaptor_std/) | `std` | `fraktor-stream-port` を実装する標準ライブラリ IO アダプター |
+| `fraktor-stream-adaptor-tokio` | [crates.io](https://crates.io/crates/fraktor-stream-adaptor-tokio) · [docs.rs](https://docs.rs/fraktor-stream-adaptor-tokio/latest/fraktor_stream_adaptor_tokio/) | `std` + Tokio | `tcp`（`fraktor-stream-port` を実装する Tokio TCP ストリームアダプター） |
+| `fraktor-stream-adaptor-deflate` | [crates.io](https://crates.io/crates/fraktor-stream-adaptor-deflate) · [docs.rs](https://docs.rs/fraktor-stream-adaptor-deflate/latest/fraktor_stream_adaptor_deflate/) | `no_std` + `alloc` | `fraktor-stream-port` を実装する Deflate コーデックアダプター |
+| `fraktor-stream-adaptor-zstd` | [crates.io](https://crates.io/crates/fraktor-stream-adaptor-zstd) · [docs.rs](https://docs.rs/fraktor-stream-adaptor-zstd/latest/fraktor_stream_adaptor_zstd/) | `std` | `fraktor-stream-port` を実装する Zstd コーデックアダプター |
+| `fraktor-stream` | [crates.io](https://crates.io/crates/fraktor-stream) · [docs.rs](https://docs.rs/fraktor-stream/latest/fraktor_stream/) | `std` | 標準アダプターを接続した `dsl` を提供するストリームバンドル |
+| `fraktor-stream-typed` | [crates.io](https://crates.io/crates/fraktor-stream-typed) · [docs.rs](https://docs.rs/fraktor-stream-typed/latest/fraktor_stream_typed/) | `std` | `StreamTypedBundle`（`system_materializer`、`actor_materializer`。`config` では `actor_system_setup` も提供） |
 
 ### リモート層
 
-| クレート | 実行環境 | 公開 API |
-| :--- | :--- | :--- |
-| `fraktor-remote-port` | `no_std` | Artery リモートトランスポート向けのポートトレイト |
-| `fraktor-remote-domain` | `no_std` | Lean 4 検証のために抽出した純粋プロトコル判定 |
-| `fraktor-remote-kernel` | `no_std` + `alloc`（`std` は任意） | `kernel`（TCP フレーミング、エンベロープヘッダ、ハンドシェイク、圧縮テーブルの sans-IO 状態機械）と、アクターシステム上で動くタイマー（`SchedulerRemoteTimer`）と `FlushOnShutdown` アクター |
-| `fraktor-remote-adaptor-std` | `std` | `StdTcpListener`, `StdTcpConnection`, `StdRemoteClock` |
-| `fraktor-remote-adaptor-tokio` | `std` + Tokio | `TokioTcpListener`, `TokioTcpConnection`, `TokioRemoteClock` |
-| `fraktor-remote` | `std` / Tokio | 既定で `StdRemoteBundle`、`tokio` で `TokioRemoteBundle` も提供 |
+| クレート | リンク | 実行環境 | 公開 API |
+| :--- | :--- | :--- | :--- |
+| `fraktor-remote-port` | [crates.io](https://crates.io/crates/fraktor-remote-port) · [docs.rs](https://docs.rs/fraktor-remote-port/latest/fraktor_remote_port/) | `no_std` | Artery リモートトランスポート向けのポートトレイト |
+| `fraktor-remote-domain` | [crates.io](https://crates.io/crates/fraktor-remote-domain) · [docs.rs](https://docs.rs/fraktor-remote-domain/latest/fraktor_remote_domain/) | `no_std` | Lean 4 検証のために抽出した純粋プロトコル判定 |
+| `fraktor-remote-kernel` | [crates.io](https://crates.io/crates/fraktor-remote-kernel) · [docs.rs](https://docs.rs/fraktor-remote-kernel/latest/fraktor_remote_kernel/) | `no_std` + `alloc`（`std` は任意） | `kernel`（TCP フレーミング、エンベロープヘッダ、ハンドシェイク、圧縮テーブルの sans-IO 状態機械）と、アクターシステム上で動くタイマー（`SchedulerRemoteTimer`）と `FlushOnShutdown` アクター |
+| `fraktor-remote-adaptor-std` | [crates.io](https://crates.io/crates/fraktor-remote-adaptor-std) · [docs.rs](https://docs.rs/fraktor-remote-adaptor-std/latest/fraktor_remote_adaptor_std/) | `std` | `StdTcpListener`, `StdTcpConnection`, `StdRemoteClock` |
+| `fraktor-remote-adaptor-tokio` | [crates.io](https://crates.io/crates/fraktor-remote-adaptor-tokio) · [docs.rs](https://docs.rs/fraktor-remote-adaptor-tokio/latest/fraktor_remote_adaptor_tokio/) | `std` + Tokio | `TokioTcpListener`, `TokioTcpConnection`, `TokioRemoteClock` |
+| `fraktor-remote` | [crates.io](https://crates.io/crates/fraktor-remote) · [docs.rs](https://docs.rs/fraktor-remote/latest/fraktor_remote/) | `std` / Tokio | 既定で `StdRemoteBundle`、`tokio` で `TokioRemoteBundle` も提供 |
 
 ### 永続化
 
-| クレート | 実行環境 | 公開 API |
-| :--- | :--- | :--- |
-| `fraktor-persistence-domain` | `no_std` | `at_least_once_delivery`、`effector`（`EventsourcedMode`）、`event_sourcing`（`Recovery`、`SequenceNr`、`SnapshotSelectionCriteria`）、`journal`、`plugin_drain`、`slice`、`DurableStateRevision`、`QueryCursor`、`TimeUuid` |
-| `fraktor-persistence-typed-domain` | `no_std` | `durable_state`、`effector`（`EffectorLifecycle`、`TypedStashOverflowStrategy`）、`event_sourcing`（`RetentionCriteria`）、`state_effector` |
-| `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
-| `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`、`classic`、`delivery`、`durable_state`、`extension`（`DurableStateStoreRegistry`、`Persistence`、`PersistenceSetup`、`PluginSettings`）、`journal`、`lifecycle`、`permitter`、`replay`、`snapshot` |
-| `fraktor-persistence-typed-kernel` | `no_std` + `alloc` | `behavior`、`durable_state`、`signal`、`state`、`EventSourcedEffector`、`EventSourcedEffectorConfig` |
-| `fraktor-persistence-adaptor-std` | `std` | `driver`（`BlockingPortFuture`）、`storage`（`FileJournal`、`LocalSnapshotStore`、`FileDurableStateStore`） |
-| `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `TokioPluginExecutor`、`TokioJournal`、`TokioSnapshotStore`、`TokioPortFuture` |
-| `fraktor-persistence` | `std` / Tokio | `PersistenceBundle`（`file_persistence_setup`、`file_journal_plugin`、`local_snapshot_store_plugin`。`tokio` では `tokio_journal_plugin` と `tokio_snapshot_store_plugin` も提供） |
-| `fraktor-persistence-typed` | `std` 任意 | `PersistenceTypedBundle` |
-| `fraktor-persistence-query` | `no_std` + `alloc` | `PersistenceQuery`、`ReadJournal`、`PortReadJournal`、`RegistryReadJournal`、`DurableStateStoreQuery`、`EventEnvelope`、`Offset`、`PersistenceId` |
+| クレート | リンク | 実行環境 | 公開 API |
+| :--- | :--- | :--- | :--- |
+| `fraktor-persistence-domain` | [crates.io](https://crates.io/crates/fraktor-persistence-domain) · [docs.rs](https://docs.rs/fraktor-persistence-domain/latest/fraktor_persistence_domain/) | `no_std` | `at_least_once_delivery`、`effector`（`EventsourcedMode`）、`event_sourcing`（`Recovery`、`SequenceNr`、`SnapshotSelectionCriteria`）、`journal`、`plugin_drain`、`slice`、`DurableStateRevision`、`QueryCursor`、`TimeUuid` |
+| `fraktor-persistence-typed-domain` | [crates.io](https://crates.io/crates/fraktor-persistence-typed-domain) · [docs.rs](https://docs.rs/fraktor-persistence-typed-domain/latest/fraktor_persistence_typed_domain/) | `no_std` | `durable_state`、`effector`（`EffectorLifecycle`、`TypedStashOverflowStrategy`）、`event_sourcing`（`RetentionCriteria`）、`state_effector` |
+| `fraktor-persistence-port` | [crates.io](https://crates.io/crates/fraktor-persistence-port) · [docs.rs](https://docs.rs/fraktor-persistence-port/latest/fraktor_persistence_port/) | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
+| `fraktor-persistence-kernel` | [crates.io](https://crates.io/crates/fraktor-persistence-kernel) · [docs.rs](https://docs.rs/fraktor-persistence-kernel/latest/fraktor_persistence_kernel/) | `no_std` + `alloc` | `adapter`、`classic`、`delivery`、`durable_state`、`extension`（`DurableStateStoreRegistry`、`Persistence`、`PersistenceSetup`、`PluginSettings`）、`journal`、`lifecycle`、`permitter`、`replay`、`snapshot` |
+| `fraktor-persistence-typed-kernel` | [crates.io](https://crates.io/crates/fraktor-persistence-typed-kernel) · [docs.rs](https://docs.rs/fraktor-persistence-typed-kernel/latest/fraktor_persistence_typed_kernel/) | `no_std` + `alloc` | `behavior`、`durable_state`、`signal`、`state`、`EventSourcedEffector`、`EventSourcedEffectorConfig` |
+| `fraktor-persistence-adaptor-std` | [crates.io](https://crates.io/crates/fraktor-persistence-adaptor-std) · [docs.rs](https://docs.rs/fraktor-persistence-adaptor-std/latest/fraktor_persistence_adaptor_std/) | `std` | `driver`（`BlockingPortFuture`）、`storage`（`FileJournal`、`LocalSnapshotStore`、`FileDurableStateStore`） |
+| `fraktor-persistence-adaptor-tokio` | [crates.io](https://crates.io/crates/fraktor-persistence-adaptor-tokio) · [docs.rs](https://docs.rs/fraktor-persistence-adaptor-tokio/latest/fraktor_persistence_adaptor_tokio/) | `std` + Tokio | `TokioPluginExecutor`、`TokioJournal`、`TokioSnapshotStore`、`TokioPortFuture` |
+| `fraktor-persistence` | [crates.io](https://crates.io/crates/fraktor-persistence) · [docs.rs](https://docs.rs/fraktor-persistence/latest/fraktor_persistence/) | `std` / Tokio | `PersistenceBundle`（`file_persistence_setup`、`file_journal_plugin`、`local_snapshot_store_plugin`。`tokio` では `tokio_journal_plugin` と `tokio_snapshot_store_plugin` も提供） |
+| `fraktor-persistence-typed` | [crates.io](https://crates.io/crates/fraktor-persistence-typed) · [docs.rs](https://docs.rs/fraktor-persistence-typed/latest/fraktor_persistence_typed/) | `std` 任意 | `PersistenceTypedBundle` |
+| `fraktor-persistence-query` | [crates.io](https://crates.io/crates/fraktor-persistence-query) · [docs.rs](https://docs.rs/fraktor-persistence-query/latest/fraktor_persistence_query/) | `no_std` + `alloc` | `PersistenceQuery`、`ReadJournal`、`PortReadJournal`、`RegistryReadJournal`、`DurableStateStoreQuery`、`EventEnvelope`、`Offset`、`PersistenceId` |
 
 #### Tokio を使う永続化プラグイン
 
@@ -148,44 +150,44 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 `fraktor-config-*` クレートは [config-rs](https://github.com/fraktor-io/config-rs) で開発しており、crates.io から取得します。
 
-| クレート | 実行環境 | 公開 API |
-| :--- | :--- | :--- |
-| `fraktor-config-port` | `no_std` + `alloc` | `ConfigSource`、`EnvError`、`EnvProvider`、`IncludeError`、`IncludeKind`、`IncludeOutcome`、`IncludeRequest`、`IncludeResolver`、`SourceSyntax` |
-| `fraktor-config-domain` | `no_std` | `concat`、`env`、`include`、`literal`、`merge`、`resolve`、`text`、`units` |
-| `fraktor-config-kernel` | `no_std` + `alloc` | `Config`、`ConfigError`、`include`、`render`、`resolve`、`value` |
+| クレート | リンク | 実行環境 | 公開 API |
+| :--- | :--- | :--- | :--- |
+| `fraktor-config-port` | [crates.io](https://crates.io/crates/fraktor-config-port) · [docs.rs](https://docs.rs/fraktor-config-port/latest/fraktor_config_port/) | `no_std` + `alloc` | `ConfigSource`、`EnvError`、`EnvProvider`、`IncludeError`、`IncludeKind`、`IncludeOutcome`、`IncludeRequest`、`IncludeResolver`、`SourceSyntax` |
+| `fraktor-config-domain` | [crates.io](https://crates.io/crates/fraktor-config-domain) · [docs.rs](https://docs.rs/fraktor-config-domain/latest/fraktor_config_domain/) | `no_std` | `concat`、`env`、`include`、`literal`、`merge`、`resolve`、`text`、`units` |
+| `fraktor-config-kernel` | [crates.io](https://crates.io/crates/fraktor-config-kernel) · [docs.rs](https://docs.rs/fraktor-config-kernel/latest/fraktor_config_kernel/) | `no_std` + `alloc` | `Config`、`ConfigError`、`include`、`render`、`resolve`、`value` |
 
 ### コーディネーション・クラスタードメイン
 
-| クレート | 実行環境 | 公開 API |
-| :--- | :--- | :--- |
-| `fraktor-coordination-domain` | `no_std` | `LeaseHolder`、`can_acquire`、`holds_lease`、`heartbeat_interval` |
-| `fraktor-coordination` | `no_std` + `alloc` | `lease` |
-| `fraktor-cluster-domain` | `no_std` | `app_version`、`member` |
-| `fraktor-cluster-sharding-domain` | `no_std` | `allocation`、`coordinator`、`entity` |
-| `fraktor-distributed-data-domain` | `no_std` | `lww_register`、`pruning_state`、`version_vector`、`majority_size` |
+| クレート | リンク | 実行環境 | 公開 API |
+| :--- | :--- | :--- | :--- |
+| `fraktor-coordination-domain` | [crates.io](https://crates.io/crates/fraktor-coordination-domain) · [docs.rs](https://docs.rs/fraktor-coordination-domain/latest/fraktor_coordination_domain/) | `no_std` | `LeaseHolder`、`can_acquire`、`holds_lease`、`heartbeat_interval` |
+| `fraktor-coordination` | [crates.io](https://crates.io/crates/fraktor-coordination) · [docs.rs](https://docs.rs/fraktor-coordination/latest/fraktor_coordination/) | `no_std` + `alloc` | `lease` |
+| `fraktor-cluster-domain` | 未公開 | `no_std` | `app_version`、`member` |
+| `fraktor-cluster-sharding-domain` | 未公開 | `no_std` | `allocation`、`coordinator`、`entity` |
+| `fraktor-distributed-data-domain` | 未公開 | `no_std` | `lww_register`、`pruning_state`、`version_vector`、`majority_size` |
 
 ### エッジ
 
-| クレート | 実行環境 | 公開 API |
-| :--- | :--- | :--- |
-| `fraktor-edge-port` | `no_std` + `alloc` | `EdgeLinkPort`、`EdgeCodecPort`、`EdgeClockPort`、`EdgeTimerPort`、`frame` |
-| `fraktor-edge-domain` | `no_std` | `EdgeProfile`、`EdgeCreditBudget`、`EdgeReconnectBackoff`、`offline`、`sequence`、`session`、`wire` |
-| `fraktor-edge-kernel` | `no_std` + `alloc` | `EdgeClientBridge`、`EdgeGatewayProxy`、`message`、`wire` |
-| `fraktor-edge-adaptor-tokio` | `std` + Tokio | `hub`、`TokioEdgeGateway` |
-| `fraktor-edge` | `no_std` | `EdgeConfig`（`client` と `gateway` の feature で入口を追加） |
+| クレート | リンク | 実行環境 | 公開 API |
+| :--- | :--- | :--- | :--- |
+| `fraktor-edge-port` | [crates.io](https://crates.io/crates/fraktor-edge-port) · [docs.rs](https://docs.rs/fraktor-edge-port/latest/fraktor_edge_port/) | `no_std` + `alloc` | `EdgeLinkPort`、`EdgeCodecPort`、`EdgeClockPort`、`EdgeTimerPort`、`frame` |
+| `fraktor-edge-domain` | [crates.io](https://crates.io/crates/fraktor-edge-domain) · [docs.rs](https://docs.rs/fraktor-edge-domain/latest/fraktor_edge_domain/) | `no_std` | `EdgeProfile`、`EdgeCreditBudget`、`EdgeReconnectBackoff`、`offline`、`sequence`、`session`、`wire` |
+| `fraktor-edge-kernel` | [crates.io](https://crates.io/crates/fraktor-edge-kernel) · [docs.rs](https://docs.rs/fraktor-edge-kernel/latest/fraktor_edge_kernel/) | `no_std` + `alloc` | `EdgeClientBridge`、`EdgeGatewayProxy`、`message`、`wire` |
+| `fraktor-edge-adaptor-tokio` | [crates.io](https://crates.io/crates/fraktor-edge-adaptor-tokio) · [docs.rs](https://docs.rs/fraktor-edge-adaptor-tokio/latest/fraktor_edge_adaptor_tokio/) | `std` + Tokio | `hub`、`TokioEdgeGateway` |
+| `fraktor-edge` | [crates.io](https://crates.io/crates/fraktor-edge) · [docs.rs](https://docs.rs/fraktor-edge/latest/fraktor_edge/) | `no_std` | `EdgeConfig`（`client` と `gateway` の feature で入口を追加） |
 
 ### テストキット
 
-| クレート | `std` | 主な公開モジュール |
-| :--- | :--- | :--- |
-| `fraktor-testkit-typed` | `std` | `actor_test_kit`、`behavior_test_kit`、`logging_test_kit`、`test_probe`、`TestKitSettings` |
-| `fraktor-testkit` | `std` | `fraktorspec`、`test_kit`、`test_actor_ref`、`test_fsm_ref`、`event_filter`、`manual_scheduler`、`DefaultTimeout`、`ImplicitSender` |
-| `fraktor-stream-testkit` | `std` | `testkit`（`TestSubscriber`、`TestPublisher`、`TestSink`、`GraphSourceProbe`） |
-| `fraktor-remote-testkit` | `std` | `FakeClock`、`FakeTimer`、`FakeTransport` |
-| `fraktor-persistence-testkit` | `std` | `memory`、`fault` |
-| `fraktor-persistence-tck` | `std` | `JournalTck`、`SnapshotStoreTck`、`DurableStateStoreTck`、`TckMode`、`drive_port_future`、`file_dispatcher` |
-| `fraktor-testkit-itf`（`tools/`） | `std` | `cache`、`replay` |
-| `fraktor-testkit-pbt`（`tools/`） | `std` | `boundary`、`corpus`、`rng`、`runner`、`shrink` |
+| クレート | リンク | `std` | 主な公開モジュール |
+| :--- | :--- | :--- | :--- |
+| `fraktor-testkit-typed` | [crates.io](https://crates.io/crates/fraktor-testkit-typed) · [docs.rs](https://docs.rs/fraktor-testkit-typed/latest/fraktor_testkit_typed/) | `std` | `actor_test_kit`、`behavior_test_kit`、`logging_test_kit`、`test_probe`、`TestKitSettings` |
+| `fraktor-testkit` | [crates.io](https://crates.io/crates/fraktor-testkit) · [docs.rs](https://docs.rs/fraktor-testkit/latest/fraktor_testkit/) | `std` | `fraktorspec`、`test_kit`、`test_actor_ref`、`test_fsm_ref`、`event_filter`、`manual_scheduler`、`DefaultTimeout`、`ImplicitSender` |
+| `fraktor-stream-testkit` | [crates.io](https://crates.io/crates/fraktor-stream-testkit) · [docs.rs](https://docs.rs/fraktor-stream-testkit/latest/fraktor_stream_testkit/) | `std` | `testkit`（`TestSubscriber`、`TestPublisher`、`TestSink`、`GraphSourceProbe`） |
+| `fraktor-remote-testkit` | [crates.io](https://crates.io/crates/fraktor-remote-testkit) · [docs.rs](https://docs.rs/fraktor-remote-testkit/latest/fraktor_remote_testkit/) | `std` | `FakeClock`、`FakeTimer`、`FakeTransport` |
+| `fraktor-persistence-testkit` | [crates.io](https://crates.io/crates/fraktor-persistence-testkit) · [docs.rs](https://docs.rs/fraktor-persistence-testkit/latest/fraktor_persistence_testkit/) | `std` | `memory`、`fault` |
+| `fraktor-persistence-tck` | [crates.io](https://crates.io/crates/fraktor-persistence-tck) · [docs.rs](https://docs.rs/fraktor-persistence-tck/latest/fraktor_persistence_tck/) | `std` | `JournalTck`、`SnapshotStoreTck`、`DurableStateStoreTck`、`TckMode`、`drive_port_future`、`file_dispatcher` |
+| `fraktor-testkit-itf`（`tools/`） | 未公開 | `std` | `cache`、`replay` |
+| `fraktor-testkit-pbt`（`tools/`） | 未公開 | `std` | `boundary`、`corpus`、`rng`、`runner`、`shrink` |
 
 ## 関連ページ
 
