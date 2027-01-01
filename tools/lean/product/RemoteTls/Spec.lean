@@ -4,13 +4,14 @@ What the judgments of `fraktor_remote_domain::tls` have to answer, stated withou
 | source | here |
 |---|---|
 | `shares` and `refuses` of `remote_peer_subject_verifier_contract.qnt`, `SessionVerifier.scala:59-78` | `Share` |
-| `X509Readers.scala:33-36` over the type names of RFC 2253, 2.3 | `typeNames`, `order`, `IsCommonName` |
+| `X509Readers.scala:33-36` over the type names of RFC 2253, 2.3, and the order of the values that Temurin 26.0.2 and 27 show | `typeNames`, `order`, `IsCommonName` |
 | `CommonName` in `remote_peer_subject_verifier_contract.qnt`, `X509Readers.scala:32-36`, Unicode §3.4 D76 | `IsScalar`, `IsUniversalString`, `HasText` |
 | X.690 (2021), 8.1.2, 8.1.3 and 10.1 | `number`, `IsLength`, `IsElement` |
 
 Apache Pekko v2.0.0, `remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/`.
 -/
 import Mathlib.Data.List.Basic
+import Mathlib.Data.List.Lex
 
 namespace RemoteTls.Spec
 
@@ -31,11 +32,14 @@ def order (identifier : List Nat) : Ordering :=
   | some name => compare name "CN"
   | none => .lt
 
-/-- `getRdns.collectFirst { case attr if attr.getType == "CN" }` on one relative distinguished name
-(`X509Readers.scala:33-36`): `Rdn.getType` tells the type that sorts first, and the value is that of its first
-attribute. -/
-def IsCommonName (orders : List Ordering) (place : Nat) : Prop :=
-  orders[place]? = some .eq ∧ (∀ k < place, orders[k]? ≠ some .eq) ∧ Ordering.lt ∉ orders
+/-- `getRdns.collectFirst { case attr if attr.getType == "CN" => attr.getValue }` on one relative distinguished name
+(`X509Readers.scala:33-36`), over how the type of each attribute sorts against `CN` and the code units that its value
+sorts by. `Rdn.getType` tells the type that sorts first. `Rdn.getValue` tells a value of this type: none of the others
+is less in the lexicographic order of the code units, and those in front of it are greater. -/
+def IsCommonName (attributes : List (Ordering × List Nat)) (place : Nat) : Prop :=
+  (∀ entry ∈ attributes, entry.1 ≠ .lt) ∧
+    ∃ key, attributes[place]? = some (.eq, key) ∧
+      ∀ other value, attributes[other]? = some (.eq, value) → key ≤ value ∧ (other < place → key < value)
 
 /-- A Unicode scalar value (Unicode Standard, §3.4, D76). -/
 def IsScalar (n : Nat) : Prop := n < 0xD800 ∨ 0xE000 ≤ n ∧ n ≤ 0x10FFFF

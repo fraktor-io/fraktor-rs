@@ -117,40 +117,92 @@ def tls.attribute_place.AttributePlace.of
                 then ok tls.attribute_place.AttributePlace.AfterCommonName
                 else ok tls.attribute_place.AttributePlace.BeforeCommonName
 
+/-- [fraktor_remote_domain::tls::common_name_choice::{fraktor_remote_domain::tls::common_name_choice::CommonNameChoice}::sorts_before]: loop 0:
+    Source: 'crates/remote/domain/src/tls/common_name_choice.rs', lines 63:4-73:3 -/
+@[rust_loop]
+def tls.common_name_choice.CommonNameChoice.sorts_before_loop
+  (left : Slice Std.U16) (right : Slice Std.U16) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len right
+  if index < i
+  then
+    let i1 := Slice.len left
+    if index >= i1
+    then ok true
+    else
+      let i2 ← Slice.index_usize left index
+      let i3 ← Slice.index_usize right index
+      if i2 != i3
+      then ok (i2 < i3)
+      else
+        let index1 ← index + 1#usize
+        tls.common_name_choice.CommonNameChoice.sorts_before_loop left right
+          index1
+  else ok false
+partial_fixpoint
+
+/-- [fraktor_remote_domain::tls::common_name_choice::{fraktor_remote_domain::tls::common_name_choice::CommonNameChoice}::sorts_before]:
+    Source: 'crates/remote/domain/src/tls/common_name_choice.rs', lines 61:2-73:3 -/
+@[reducible]
+def tls.common_name_choice.CommonNameChoice.sorts_before
+  (left : Slice Std.U16) (right : Slice Std.U16) : Result Bool := do
+  tls.common_name_choice.CommonNameChoice.sorts_before_loop left right 0#usize
+
 /-- [fraktor_remote_domain::tls::common_name_choice::{fraktor_remote_domain::tls::common_name_choice::CommonNameChoice}::of]: loop 0:
-    Source: 'crates/remote/domain/src/tls/common_name_choice.rs', lines 39:4-48:3
+    Source: 'crates/remote/domain/src/tls/common_name_choice.rs', lines 41:4-58:3
     Visibility: public -/
 @[rust_loop]
 def tls.common_name_choice.CommonNameChoice.of_loop
-  (places : Slice tls.attribute_place.AttributePlace)
+  {K : Type _} (coreconvertAsRefKSliceU16Inst : core.convert.AsRef K (Slice
+  Std.U16)) (attributes : Slice (tls.attribute_place.AttributePlace × K))
   (choice : tls.common_name_choice.CommonNameChoice) (index : Std.Usize) :
   Result tls.common_name_choice.CommonNameChoice
   := do
   if index > 0#usize
   then
     let index1 ← index - 1#usize
-    let ap ← Slice.index_usize places index1
+    let p ← Slice.index_usize attributes index1
+    let (ap, _) := p
     match ap with
     | tls.attribute_place.AttributePlace.BeforeCommonName =>
       ok tls.common_name_choice.CommonNameChoice.Missing
     | tls.attribute_place.AttributePlace.CommonName =>
-      tls.common_name_choice.CommonNameChoice.of_loop places
-        (tls.common_name_choice.CommonNameChoice.At index1) index1
+      let stays ←
+        match choice with
+        | tls.common_name_choice.CommonNameChoice.At best =>
+          do
+          let (_, t) ← Slice.index_usize attributes best
+          let s ← coreconvertAsRefKSliceU16Inst.as_ref t
+          let (_, t1) := p
+          let s1 ← coreconvertAsRefKSliceU16Inst.as_ref t1
+          tls.common_name_choice.CommonNameChoice.sorts_before s s1
+        | tls.common_name_choice.CommonNameChoice.Missing => ok false
+      if stays
+      then
+        tls.common_name_choice.CommonNameChoice.of_loop
+          coreconvertAsRefKSliceU16Inst attributes choice index1
+      else
+        tls.common_name_choice.CommonNameChoice.of_loop
+          coreconvertAsRefKSliceU16Inst attributes
+          (tls.common_name_choice.CommonNameChoice.At index1) index1
     | tls.attribute_place.AttributePlace.AfterCommonName =>
-      tls.common_name_choice.CommonNameChoice.of_loop places choice index1
+      tls.common_name_choice.CommonNameChoice.of_loop
+        coreconvertAsRefKSliceU16Inst attributes choice index1
   else ok choice
 partial_fixpoint
 
 /-- [fraktor_remote_domain::tls::common_name_choice::{fraktor_remote_domain::tls::common_name_choice::CommonNameChoice}::of]:
-    Source: 'crates/remote/domain/src/tls/common_name_choice.rs', lines 36:2-48:3
+    Source: 'crates/remote/domain/src/tls/common_name_choice.rs', lines 38:2-58:3
     Visibility: public -/
 def tls.common_name_choice.CommonNameChoice.of
-  (places : Slice tls.attribute_place.AttributePlace) :
+  {K : Type _} (coreconvertAsRefKSliceU16Inst : core.convert.AsRef K (Slice
+  Std.U16)) (attributes : Slice (tls.attribute_place.AttributePlace × K)) :
   Result tls.common_name_choice.CommonNameChoice
   := do
-  let index := Slice.len places
-  tls.common_name_choice.CommonNameChoice.of_loop places
-    tls.common_name_choice.CommonNameChoice.Missing index
+  let index := Slice.len attributes
+  tls.common_name_choice.CommonNameChoice.of_loop coreconvertAsRefKSliceU16Inst
+    attributes tls.common_name_choice.CommonNameChoice.Missing index
 
 /-- [fraktor_remote_domain::tls::common_name_encoding::{fraktor_remote_domain::tls::common_name_encoding::CommonNameEncoding}::is_universal_string]: loop 0:
     Source: 'crates/remote/domain/src/tls/common_name_encoding.rs', lines 47:4-55:3 -/

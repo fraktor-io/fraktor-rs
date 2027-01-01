@@ -5559,12 +5559,13 @@
       "tools/lean/product/RemoteTls/Proofs.lean#exact_bytes_is_iff",
       "tools/lean/product/RemoteTls/Proofs.lean#exact_bytes_is_among_iff",
       "tools/lean/product/RemoteTls/NameProofs.lean#attribute_place_refines",
+      "tools/lean/product/RemoteTls/NameProofs.lean#sorts_before_iff",
       "tools/lean/product/RemoteTls/NameProofs.lean#common_name_at_iff",
       "tools/lean/product/RemoteTls/NameProofs.lean#common_name_missing_iff",
       "tools/lean/product/RemoteTls/ElementProofs.lean#der_element_read_iff",
       "tools/lean/product/RemoteTls/ElementProofs.lean#der_element_read_none_iff"
     ],
-    "scope": "The names of a certificate. For every input, the theorems say which bytes start with an element in DER and where its content lies, how an attribute type sorts against CN, which attribute of a relative distinguished name gives the common name or that there is none, and when two names are equal."
+    "scope": "The names of a certificate. For every input, the theorems say which bytes start with an element in DER and where its content lies, how an attribute type sorts against CN, which attribute of a relative distinguished name gives the common name or that there is none, also when several of its values are common names, and when two names are equal. How a value becomes the code units that it sorts by is tested, not proven."
   },
   "remote-tls-peer-subject": {
     "lean": [

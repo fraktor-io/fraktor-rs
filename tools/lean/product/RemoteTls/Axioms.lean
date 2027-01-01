@@ -9,7 +9,12 @@ import RemoteTls
 #print axioms RemoteTls.Proofs.peer_subject_no_certificate_iff
 #print axioms RemoteTls.Proofs.peer_subject_no_shared_name_iff
 #print axioms RemoteTls.NameProofs.attribute_place_refines
+#print axioms RemoteTls.NameProofs.sorts_before_loop_spec
+#print axioms RemoteTls.NameProofs.sorts_before_iff
 #print axioms RemoteTls.NameProofs.answers_of_known
+#print axioms RemoteTls.NameProofs.known_after
+#print axioms RemoteTls.NameProofs.known_stays
+#print axioms RemoteTls.NameProofs.known_moves
 #print axioms RemoteTls.NameProofs.common_name_loop_spec
 #print axioms RemoteTls.NameProofs.common_name_spec
 #print axioms RemoteTls.NameProofs.common_name_at_iff

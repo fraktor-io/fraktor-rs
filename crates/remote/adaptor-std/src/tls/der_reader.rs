@@ -43,6 +43,13 @@ impl<'a> DerReader<'a> {
     Ok((element.tag, content))
   }
 
+  /// The next element as it is encoded, with its tag and its length.
+  pub(super) fn next_encoded(&mut self) -> Result<&'a [u8], TlsError> {
+    let bytes = self.rest;
+    self.next()?;
+    Ok(&bytes[..bytes.len() - self.rest.len()])
+  }
+
   /// The content of the next element, which must have this tag.
   pub(super) fn take(&mut self, tag: u8) -> Result<&'a [u8], TlsError> {
     match self.next()? {
