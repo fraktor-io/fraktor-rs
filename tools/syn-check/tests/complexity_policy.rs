@@ -179,7 +179,7 @@ fn type_file_name_key_is_required_and_unknown_keys_fail() {
   invalid_severity["type-file-name"]["severity"] = json!("ignore");
   let mut null_section = valid.clone();
   null_section["type-file-name"] = Value::Null;
-  let mut null_complexity = valid.clone();
+  let mut null_complexity = valid;
   null_complexity["function-complexity"] = Value::Null;
   for (label, invalid) in [
     ("missing type-file-name key", missing_key),
