@@ -34009,10 +34009,10 @@ nodes:
     module: stream-tests
     class: FlowGroupedAdjacentByWeightedSpec
     test_cases_approx: 14
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: "11 of 14 cases ported. FlowGroupedAdjacentByWeightedSpec.scala:99-107, 109-116 and 141-149 expect the very error that the cost or key function threw. GroupedAdjacentByWeightedStage takes functions that cannot return an error, and StreamError::from_panic_payload keeps only the message of a panic, so only the message is checked. docs/design/stream-port-plan.md ports such cases with try_* constructors, which this stage does not have. Flow has neither groupedAdjacentBy nor groupedAdjacentByWeighted yet, so the spec runs the production GroupedAdjacentByWeightedStage as Flow.scala:1880-1881,1903-1904 does."
+    kind: ported
+    reason: "All 14 cases (FlowGroupedAdjacentByWeightedSpec.scala:30-183). In the three that expect the error of a user function (:99-107, :109-116, :141-149), the function returns it to GroupedAdjacentByWeightedStage::try_new, and the test compares the instance. Flow has neither groupedAdjacentBy nor groupedAdjacentByWeighted yet, so the spec runs the production GroupedAdjacentByWeightedStage as Flow.scala:1880-1881,1903-1904 does."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -34021,23 +34021,14 @@ nodes:
     coverage: approx
   cases:
     total: 14
-    ported: 11
-    passing: 11
+    ported: 14
+    passing: 14
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/flow_grouped_adjacent_by_weighted_spec.rs
-    tests_not_counted:
-    - test: fail_when_cost_fn_throws_and_supervision_decides_to_stop
-      kind: auxiliary
-      reason: "FlowGroupedAdjacentByWeightedSpec.scala:99-107 without the identity of the error, which needs a try_new of the stage (#3729, docs/design/stream-port-plan.md); checks the error message only."
-    - test: fail_when_cost_fn_throws_with_default_supervision_strategy
-      kind: auxiliary
-      reason: "FlowGroupedAdjacentByWeightedSpec.scala:109-116 without the identity of the error, which needs a try_new of the stage (#3729, docs/design/stream-port-plan.md); checks the error message only."
-    - test: fail_when_grouped_adjacent_by_key_function_throws_and_supervision_decides_to_stop
-      kind: auxiliary
-      reason: "FlowGroupedAdjacentByWeightedSpec.scala:141-149 without the identity of the error, which needs a try_new of the stage (#3729, docs/design/stream-port-plan.md); checks the error message only."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedSpec.scala
   name: stream-tests:FlowGroupedSpec
   kind: test

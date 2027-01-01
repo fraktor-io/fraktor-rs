@@ -9038,6 +9038,7 @@ pub fn fraktor_stream_kernel::kernel::operators::value_presented::IterableSource
 pub fn fraktor_stream_kernel::kernel::operators::value_presented::SingleSource::elem(&self) -> &T	stream-source-finders
 pub fn fraktor_stream_kernel::kernel::operators::value_presented::SingleSource::new(elem: T) -> Self	stream-source-finders
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage::new(key: impl Fn(&T) -> K + Send + Sync + 'static, max_weight: u64, cost: impl Fn(&T) -> u64 + Send + Sync + 'static) -> Self	stream-window-limit-ops
+pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage::try_new<E>(key: impl Fn(&T) -> Result<K, E> + Send + Sync + 'static, max_weight: u64, cost: impl Fn(&T) -> Result<u64, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-window-limit-ops
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::try_new(min_weight: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Result<Self, IllegalArgumentError> where T: fmt::Display	stream-grouped-weighted
 pub fn fraktor_stream_kernel::kernel::operators::windowing::GroupedWeightedStage::try_with_describe(min_weight: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static, describe: fn (&T) -> String) -> Result<Self, IllegalArgumentError>	stream-grouped-weighted
 pub fn fraktor_stream_kernel::kernel::operators::windowing::LimitWeightedStage::new(max: i64, cost: impl Fn(&T) -> i64 + Send + Sync + 'static) -> Self	stream-limit-weighted
