@@ -32,7 +32,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fraktor_actor_adaptor_std::io::udp::StdUdpTransport;
-use fraktor_actor_port::io::errors::{IoError, IoErrorKind};
+use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
 use fraktor_actor_port::io::ids::{AcceptedId, ChannelKey, OperationId};
 use fraktor_actor_port::io::options::SocketOptions;
 use fraktor_actor_port::io::requests::{AcceptMode, CloseMode, Interest};
@@ -43,7 +43,7 @@ use quint_connect::{Config as DriverConfig, Driver, Result as ReplayResult, Stat
 use serde::Deserialize;
 use socket2::SockRef;
 
-use super::{Bench, Opened, ANY, SELECTOR};
+use super::{Bench, EventLog, Opened, ANY, SELECTOR};
 use crate::support::{Compared, Fields, Trail};
 use crate::test_support::dilated;
 
@@ -73,6 +73,7 @@ enum Refusal {
   NotRefused,
   AddressInUse,
   SelectorEnded,
+  SelectorInUse,
 }
 
 /// What the peer found at the end of its connection.
@@ -148,9 +149,12 @@ type Stream = Arc<Mutex<Box<dyn TcpStreamChannel>>>;
 
 /// Looks at the sockets of the selector when it begins to tell of its own end.
 #[derive(Default)]
-struct Watch {
+pub struct Watch {
   /// Each answers whether its socket is open.
   sockets: Mutex<Vec<Box<dyn Fn() -> bool + Send + Sync>>>,
+  /// The address of the listener. Its channel refuses every request from the shutdown on, so it does not tell
+  /// whether the socket is open.
+  listener: Mutex<Option<SocketAddr>>,
   is_ending: AtomicBool,
   is_left_open: AtomicBool,
 }
@@ -167,14 +171,31 @@ impl Watch {
     self.sockets.lock().expect("no test panics with it").push(Box::new(is_open));
   }
 
+  /// Notes where the selector listens now, or that it does not.
+  pub fn listens(&self, address: Option<SocketAddr>) {
+    *self.listener.lock().expect("no test panics with it") = address;
+  }
+
+  /// Looks at the sockets when the next one ends.
+  pub fn expects_the_end(&self) {
+    self.is_ending.store(true, Ordering::SeqCst);
+  }
+
+  /// Whether a socket was open when the selector began to tell of its end. Forgets it.
+  pub fn take_left_open(&self) -> bool {
+    self.is_left_open.swap(false, Ordering::SeqCst)
+  }
+
   /// Runs on the thread of the selector for each event.
-  fn hears(&self, event: &IoEvent) {
+  pub fn hears(&self, event: &IoEvent) {
     if !matches!(event, IoEvent::Closed { .. } | IoEvent::AcceptCancelled { .. }) {
       return;
     }
     if self.is_ending.swap(false, Ordering::SeqCst) {
       let is_left_open = self.sockets.lock().expect("no test panics with it").iter().any(|is_open| is_open());
-      self.is_left_open.store(is_left_open, Ordering::SeqCst);
+      let address = *self.listener.lock().expect("no test panics with it");
+      let is_listening = address.is_some_and(|address| TcpListener::bind(address).is_err());
+      self.is_left_open.store(is_left_open || is_listening, Ordering::SeqCst);
     }
   }
 }
@@ -489,7 +510,7 @@ impl Scene {
         self.ends_of_listener()
       },
       | "shutDown" | "mutantLeaveConnection" | "mutantTellBetweenCloses" => {
-        self.watch.is_ending.store(true, Ordering::SeqCst);
+        self.watch.expects_the_end();
         self.bench.selector.shutdown();
         self.is_running = false;
         self.ends_of_listener()
@@ -509,6 +530,10 @@ impl Scene {
         1
       },
       | "openDatagrams" | "openDatagramsAfterEnd" | "mutantOpenAfterEnd" => self.open_datagrams(),
+      | "openSelectorAgain" | "mutantReplaceSelector" => {
+        let (sink, _) = EventLog::sink(&Arc::default(), |_| {});
+        self.transport.open_selector(SELECTOR, sink).map_or_else(|error| self.refused(&error), |_| 0)
+      },
       | "closeDatagrams" => {
         let key = self.datagrams.expect("the model has a datagram socket");
         self.bench.selector.cancel_and_close(key, CloseMode::Graceful);
@@ -523,6 +548,7 @@ impl Scene {
     let refusal = match error.kind() {
       | IoErrorKind::AddressInUse => Refusal::AddressInUse,
       | IoErrorKind::Closed => Refusal::SelectorEnded,
+      | IoErrorKind::Other if error.phase() == IoPhase::Open => Refusal::SelectorInUse,
       | _ => panic!("{error} is no refusal of the model"),
     };
     self.observed.refusal = format!("{refusal:?}");
@@ -574,7 +600,7 @@ impl Scene {
     };
     self.observed.told = events.iter().map(|event| self.note(event)).collect();
     self.observed.is_running = self.is_running;
-    self.observed.is_left_open = self.watch.is_left_open.swap(false, Ordering::SeqCst);
+    self.observed.is_left_open = self.watch.take_left_open();
     Ok(())
   }
 
@@ -610,6 +636,7 @@ impl Scene {
       },
       | IoEvent::Bound { local, .. } => {
         self.listener().address = *local;
+        self.watch.listens(Some(*local));
         Told::Bound
       },
       | IoEvent::Accepted { op, accepted, .. } => {
@@ -633,6 +660,7 @@ impl Scene {
       | IoEvent::Ready { interest: Interest::Write, .. } => Told::WriteReady,
       | IoEvent::Closed { key } if self.listener.as_ref().is_some_and(|listener| listener.key == *key) => {
         self.listener = None;
+        self.watch.listens(None);
         if self.connection.is_none() {
           let was_accepted = self.accepted.take().is_some();
           self.part(was_accepted);

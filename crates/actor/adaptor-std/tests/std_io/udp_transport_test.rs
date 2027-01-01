@@ -17,8 +17,12 @@
 //! `StdUdpTransport` on the loopback of the host.
 
 use std::net::{Ipv6Addr, SocketAddr, UdpSocket};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::Arc;
+use std::time::Duration;
 
-use super::{Bench, ANY, SELECTOR};
+use super::{Bench, EventLog, ANY, SELECTOR};
+use crate::test_support::dilated;
 use fraktor_actor_adaptor_std::io::udp::StdUdpTransport;
 use fraktor_actor_port::io::errors::{IoError, IoErrorKind, IoPhase};
 use fraktor_actor_port::io::ids::{ChannelKey, SelectorId};
@@ -172,6 +176,32 @@ fn shares_an_address_between_sockets_that_ask_for_it() {
   };
   let first = bind(ANY);
   assert_eq!(bind(first), first);
+}
+
+/// Two actor systems that share the transport both number their selectors from 0.
+#[test]
+fn keeps_a_running_selector_when_another_asks_for_its_id() {
+  let udp = Udp::new();
+  let (sink, other_end) = EventLog::sink(&Arc::default(), |_| {});
+  let Err(error) = udp.transport.open_selector(SELECTOR, sink) else { panic!("the id is in use") };
+  assert_eq!((error.kind(), error.phase()), (IoErrorKind::Other, IoPhase::Open));
+  let end = other_end.recv_timeout(dilated(Duration::from_secs(10)));
+  assert_eq!(end, Err(RecvTimeoutError::Disconnected), "nothing is left of the other selector");
+
+  let (key, mut channel, address) = udp.bind(ANY);
+  assert_eq!(channel.try_send_to(b"hello", address), Ok(UdpSendOutcome::Sent));
+  assert_eq!(udp.receive(key, &mut channel), (b"hello".to_vec(), address), "the first selector has the socket");
+}
+
+/// The first selector is still there, and its thread may be too.
+#[test]
+fn gives_the_id_of_a_selector_that_was_shut_down_to_the_next() {
+  let Udp { transport, bench: first } = Udp::new();
+  first.selector.shutdown();
+  let second = Bench::open(|sink| transport.open_selector(SELECTOR, sink).expect("the id is free"), |_, _| {});
+  let udp = Udp { transport, bench: second };
+  udp.bind(ANY);
+  assert_eq!(first.last_events(), [], "the first selector has nothing of it");
 }
 
 #[test]

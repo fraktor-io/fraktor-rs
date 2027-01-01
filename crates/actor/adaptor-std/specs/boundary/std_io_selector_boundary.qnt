@@ -48,8 +48,8 @@ module std_io_selector_boundary {
   type Farewell = NothingFound | FoundEnd | FoundReset | Gone
 
   // fraktor-added: why the selector refused the request of the last step. Only a socket that was opened finds an
-  // address in use.
-  type Refusal = NotRefused | AddressInUse | SelectorEnded
+  // address in use. The transport finds a selector in use that has the name of a new one and runs.
+  type Refusal = NotRefused | AddressInUse | SelectorEnded | SelectorInUse
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:172-177
   type Event =
@@ -69,7 +69,8 @@ module std_io_selector_boundary {
     | ClientClosed
 
   // fraktor-added: one record for the selector, its sockets and what it told in the last step. `isLeftOpen`
-  // says that a socket was still open when the selector began to tell of its own end.
+  // says that a socket was still open when the selector began to tell of its own end. `selectors` counts those
+  // that were opened with the one name.
   type State = {
     isRunning: bool,
     listener: Listener,
@@ -83,6 +84,7 @@ module std_io_selector_boundary {
     refusal: Refusal,
     told: List[Event],
     isLeftOpen: bool,
+    selectors: int,
     registered: int,
     closed: int,
   }
@@ -104,6 +106,7 @@ module std_io_selector_boundary {
     refusal: NotRefused,
     told: [],
     isLeftOpen: false,
+    selectors: 1,
     registered: 0,
     closed: 0,
   }
@@ -363,6 +366,13 @@ module std_io_selector_boundary {
     state' = { ...begun(state), refusal: SelectorEnded },
   }
 
+  // fraktor-added: two actor systems that share a transport both number their selectors from 0. The one that runs
+  // keeps its name and its sockets. In Pekko each selector is an object of its own.
+  action openSelectorAgain: bool = all {
+    state.isRunning,
+    state' = { ...begun(state), refusal: SelectorInUse },
+  }
+
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
     bind,
@@ -391,9 +401,11 @@ module std_io_selector_boundary {
     finishClientAgain,
     closeClient,
     connectClientAfterEnd,
+    openSelectorAgain,
   }
 
-  // fraktor-added: the walks that get to a registered connection often. They end late.
+  // fraktor-added: the walks that get to a registered connection often. They end late, and open the other sockets
+  // only beside it.
   action connectedStep: bool = any {
     all { state.listener == NotBound, bind },
     all { state.connection == NoConnection, arrive },
@@ -410,13 +422,14 @@ module std_io_selector_boundary {
     close,
     abort,
     bindAfterEnd,
-    openDatagrams,
+    all { state.connection == Registered, openDatagrams },
     closeDatagrams,
     openDatagramsAfterEnd,
-    connectClient,
+    all { state.connection == Registered, connectClient },
     finishClientAgain,
     closeClient,
     connectClientAfterEnd,
+    all { state.isReading, openSelectorAgain },
     all { state.closed > 1, shutDown },
   }
 
@@ -512,6 +525,12 @@ module std_io_selector_boundary {
     state' = { ...begun(state), told: [ClientConnected] },
   }
 
+  // fraktor-added: negative control, a transport that gives the name of a running selector to another one.
+  action mutantReplaceSelector: bool = all {
+    state.isRunning,
+    state' = { ...begun(state), selectors: state.selectors + 1 },
+  }
+
   // fraktor-added: the step of a negative control.
   action mutantStepKeepWaiting: bool = any { connectedStep, mutantKeepWaiting }
 
@@ -548,6 +567,9 @@ module std_io_selector_boundary {
   // fraktor-added: the step of a negative control.
   action mutantStepConnectTwice: bool = any { connectedStep, mutantConnectTwice }
 
+  // fraktor-added: the step of a negative control. Its walks open no socket.
+  action mutantStepReplaceSelector: bool = any { openSelectorAgain, mutantReplaceSelector }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:202-273
   val contractKept: bool = contractHolds({
     registered: state.registered,
@@ -573,9 +595,13 @@ module std_io_selector_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpOutgoingConnection.scala:54-118
   val aSelectorThatHasEndedOpensNothing: bool = state.refusal == AddressInUse implies state.isRunning
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:151-157
+  val aRunningSelectorKeepsItsName: bool = state.selectors == 1
+
   // fraktor-added: every rule of the model.
   val invariant: bool = and {
     contractKept,
+    aRunningSelectorKeepsItsName,
     theEndClosesBeforeItTells,
     aSelectorThatHasEndedOpensNothing,
     aRequestWaitsOnlyForNothing,
@@ -644,6 +670,15 @@ module std_io_selector_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpListener.scala:83-94
   run anAddressInUseIsRefusedTest = init.then(bind).then(bindTaken)
     .expect(state.refusal == AddressInUse and state.told == [] and invariant)
+
+  // fraktor-added: the selector that runs still opens sockets after another one asked for its name.
+  run aRunningSelectorKeepsItsNameTest = init.then(openDatagrams).then(openSelectorAgain)
+    .expect(state.refusal == SelectorInUse and state.told == [] and state.hasDatagrams and invariant)
+    .then(bind).expect(state.told == [Bound] and invariant)
+
+  // fraktor-added: a negative control breaks the invariant.
+  run mutantReplaceSelectorTest = init.then(mutantReplaceSelector)
+    .expect(not(aRunningSelectorKeepsItsName) and contractKept)
 
   // fraktor-added: a negative control breaks the invariant.
   run mutantOpenBeforeAskingTest = init.then(shutDown).then(mutantOpenBeforeAsking)
