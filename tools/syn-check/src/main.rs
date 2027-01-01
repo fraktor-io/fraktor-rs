@@ -4,11 +4,10 @@ use syn_check::{
   cohesion_lock::CohesionLock,
   layout::Layout,
   lock_issues::{self, IssueStates},
+  metrics,
   metrics::MetricsOptions,
   options::Options,
 };
-
-use syn_check::metrics;
 const USAGE: &str = "\
 usage:
   syn-check [options] <path>...
@@ -185,6 +184,46 @@ fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String
   Ok(Command::Check { roots, workspace, options, lock, ledger, format })
 }
 
+fn run_check(
+  roots: Vec<PathBuf>,
+  workspace: bool,
+  options: Options,
+  lock: CohesionLock,
+  ledger: Option<PathBuf>,
+  format: Format,
+) -> ExitCode {
+  let resolved = if workspace {
+    let dir = roots.first().map(PathBuf::as_path).unwrap_or_else(|| std::path::Path::new("."));
+    match syn_check::resolve_workspace_roots(dir) {
+      | Ok(resolved) => resolved,
+      | Err(error) => {
+        eprintln!("syn-check: {error}");
+        return ExitCode::from(2);
+      },
+    }
+  } else {
+    roots
+  };
+  let report = match syn_check::run_with_ledger(&resolved, &options, &lock, ledger.as_deref()) {
+    | Ok(report) => report,
+    | Err(error) => {
+      eprintln!("syn-check: {error}");
+      return ExitCode::from(2);
+    },
+  };
+  match format {
+    | Format::Json => println!("{}", report.to_json()),
+    | Format::Text => print!("{}", report.to_text()),
+  }
+  if env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
+    // On stderr, so that the JSON on stdout stays whole.
+    for annotation in report.annotations() {
+      eprintln!("{annotation}");
+    }
+  }
+  if report.is_clean() { ExitCode::SUCCESS } else { ExitCode::from(1) }
+}
+
 fn main() -> ExitCode {
   match parse(env::args().skip(1)) {
     | Ok(Command::Help) => {
@@ -198,37 +237,7 @@ fn main() -> ExitCode {
       ExitCode::SUCCESS
     },
     | Ok(Command::Check { roots, workspace, options, lock, ledger, format }) => {
-      let resolved = if workspace {
-        let dir = roots.first().map(PathBuf::as_path).unwrap_or_else(|| std::path::Path::new("."));
-        match syn_check::resolve_workspace_roots(dir) {
-          | Ok(resolved) => resolved,
-          | Err(error) => {
-            eprintln!("syn-check: {error}");
-            return ExitCode::from(2);
-          },
-        }
-      } else {
-        roots
-      };
-      match syn_check::run_with_ledger(&resolved, &options, &lock, ledger.as_deref()) {
-        | Ok(report) => {
-          match format {
-            | Format::Json => println!("{}", report.to_json()),
-            | Format::Text => print!("{}", report.to_text()),
-          }
-          if env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
-            // On stderr, so that the JSON on stdout stays whole.
-            for annotation in report.annotations() {
-              eprintln!("{annotation}");
-            }
-          }
-          if report.is_clean() { ExitCode::SUCCESS } else { ExitCode::from(1) }
-        },
-        | Err(error) => {
-          eprintln!("syn-check: {error}");
-          ExitCode::from(2)
-        },
-      }
+      run_check(roots, workspace, options, lock, ledger, format)
     },
     | Ok(Command::Metrics { roots, options, format }) => match metrics::run(&roots, &options) {
       | Ok(report) => {
