@@ -1,0 +1,17 @@
+{
+  "issue": 4089,
+  "behavior": "The DropOneByOne of the Tokio adaptor, which holds the tasks of the Tokio dispatcher, drops its values one by one and keeps the panic of each drop inside, also while its owner panics. No such panic reaches the owner or takes the place of the panic of the owner, no two of them meet, also not when what a value panics with panics as well, and no value stays behind. Pekko v2.0.0 keeps them in plain references and leaves them to the garbage collector (actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:50-71)",
+  "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_drop_one_by_one_boundary.qnt",
+  "module": "tokio_drop_one_by_one_boundary",
+  "run": "everyValueGoesTest",
+  "replay": "tokio-drop-one-by-one",
+  "evidence": {
+    "operation": "Up to three values go into the real guard over a VecDeque. Each one drops quietly, panics, or panics with a payload whose own drop panics. The first value is taken out, or the owner drops the guard by itself or behind a panic of its own",
+    "observation": "The values, those that are still alive, the panics that meet another one, and the panics that reach the owner or hide its own all follow the model. The walks end with two values in all nine combinations at both ends. Each broken model differs at its own step and in the fields that it is about. A guard that stops at the first panic and a plain collection that drops its values in one go leave the correct model",
+    "pending": {
+      "quint": "Locally, quint test passes all 7 runs and the invariant holds in 5,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, tokio_drop_one_by_one_mbt passes live and from the cache. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, tokio_drop_one_by_one_mbt_rejects_each_mutant names the action and the fields of each broken model, and tokio_drop_one_by_one_mbt_rejects_each_broken_guard does so for each broken guard. The URL of the CI job is filled in after the merge."
+    }
+  }
+}

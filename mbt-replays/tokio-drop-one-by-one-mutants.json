@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_drop_one_by_one_boundary.qnt",
+  "source": "crates/actor/adaptor-tokio/src/dispatcher/drop_one_by_one_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-tokio",
+  "target_files": [
+    "crates/actor/adaptor-tokio/src/dispatcher/drop_one_by_one.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-tokio",
+  "target": "fraktor_actor_adaptor_tokio",
+  "job": "quint",
+  "step": "Tokio adaptor MBT",
+  "test": "dispatcher::drop_one_by_one_mbt_test::tokio_drop_one_by_one_mbt_rejects_each_mutant"
+}

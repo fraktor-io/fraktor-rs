@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/adaptor-tokio/specs/boundary/tokio_drop_one_by_one_boundary.qnt",
+  "main": "tokio_drop_one_by_one_boundary",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

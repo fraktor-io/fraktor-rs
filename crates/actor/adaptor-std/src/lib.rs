@@ -32,6 +32,8 @@ mod channel_boundary;
 pub mod condvar;
 pub mod dns;
 mod drop_one_by_one;
+#[cfg(test)]
+mod drop_one_by_one_mbt_test;
 pub mod id;
 pub mod io;
 mod miniz_gzip_inflater;
