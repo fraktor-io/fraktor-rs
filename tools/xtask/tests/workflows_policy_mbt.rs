@@ -15,7 +15,7 @@ use std::{
 
 use serde_json::{json, Value};
 use workflow_verify::{tools_names, tools_outcomes};
-use workflows_domain::{contract::pinned_files, LINTS, TESTS};
+use workflows_domain::{contract::pinned_files, LINTS, LINTS_BUILD, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
@@ -77,6 +77,7 @@ fn producer(root: &Path, lane: &str) -> String {
   let (first, outcomes) = match lane {
     | "tests" => (TESTS[0], succeeded(TESTS)),
     | "lints" => (LINTS[0], succeeded(LINTS)),
+    | "lints-build" => (LINTS_BUILD[0], succeeded(LINTS_BUILD)),
     | "tools-1" => ("Draft", tools_outcomes(&owners, 1)),
     | "tools-2" => ("Crates", tools_outcomes(&owners, 2)),
     | other => panic!("unknown lane {other}"),
@@ -343,13 +344,14 @@ fn replay(root: &Path, case: &str) -> bool {
     | "cm-workflow" => (),
     | "cancelled" | "late" | "lost" | "failed" | "reentrant" | "complete" => {
       let tests = producer(root, "tests");
-      let lints = producer(root, "lints");
+      let [lints, lints_build] = ["lints", "lints-build"].map(|lane| producer(root, lane));
       let tools = [producer(root, "tools-1"), producer(root, "tools-2")];
       let mut data = json!({
         "check-tests-workspace": {"result":"success"},
         "check-loom": {"result":"success"},
         "check-tests": {"result":"success"},
         "check-lints": {"result":"success","outputs":{"receipt":lints}},
+        "check-lints-build": {"result":"success","outputs":{"receipt":lints_build}},
         "check-tools": {"result":"success","outputs":{"receipt-1":tools[0],"receipt-2":tools[1]}},
         "check-tools-gate": {"result":"success"},
         "matrix-plan": {"outputs":{"check-tools-shard-count":"2","check-tools-owners":json!(tools_owners()).to_string()}},
@@ -1260,6 +1262,7 @@ fn rejects_increased_cargo_parallelism() {
     "check-tests-workspace",
     "check-loom",
     "check-lints",
+    "check-lints-build",
     "check-tools",
     "merge-group-preflight",
     "merge-group-tests",

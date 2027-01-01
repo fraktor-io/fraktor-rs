@@ -18,7 +18,7 @@ case " $* " in
   *" light-check "*)
     echo "CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS" >> "$CALLS"
     for last; do :; done
-    echo 'doctests: ci.yml check-lints (ready PR)' >> "$last"
+    echo 'doctests: ci.yml check-lints-build (ready PR)' >> "$last"
     exit "${LIGHT_EXIT:-0}" ;;
 esac
 "#;
@@ -82,7 +82,7 @@ fn the_default_run_is_light_and_lists_what_ci_runs() {
   assert_eq!(calls.lines().count(), 2, "{calls}");
   assert!(calls.contains("-- light-check --skipped "), "{calls}");
   let (_, list) = text.split_once("check_pr: left to CI").expect(&text);
-  assert!(list.contains("doctests: ci.yml check-lints (ready PR)"), "{text}");
+  assert!(list.contains("doctests: ci.yml check-lints-build (ready PR)"), "{text}");
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn a_failed_light_check_fails_the_run_and_still_lists_what_ci_runs() {
   let (output, _) = check_pr(&repository(), &[], &[("LIGHT_EXIT", "1")]);
   let text = text(&output);
   assert_eq!(output.status.code(), Some(1), "{text}");
-  assert!(text.contains("doctests: ci.yml check-lints (ready PR)") && !text.contains("PASS"), "{text}");
+  assert!(text.contains("doctests: ci.yml check-lints-build (ready PR)") && !text.contains("PASS"), "{text}");
 }
 
 #[test]

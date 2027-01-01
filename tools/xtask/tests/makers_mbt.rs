@@ -12,7 +12,7 @@ use std::{
 use serde_json::{json, Value};
 use tempfile::tempdir;
 use workflow_verify::{tools_names, tools_outcomes, xtask_cli};
-use workflows_domain::LINTS;
+use workflows_domain::{LINTS, LINTS_BUILD, TESTS};
 
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const SCRIPT: &str = include_str!("../../../scripts/check_fast_gates.sh");
@@ -148,6 +148,7 @@ fn receipts(root: &Path) -> Value {
   });
   for (lane, job, output, steps) in [
     ("lints", "check-lints", "receipt", succeeded(LINTS)),
+    ("lints-build", "check-lints-build", "receipt", succeeded(LINTS_BUILD)),
     ("tools-1", "check-tools", "receipt-1", tools_outcomes(&plan, 1)),
     ("tools-2", "check-tools", "receipt-2", tools_outcomes(&plan, 2)),
   ] {
@@ -170,6 +171,21 @@ fn receipts(root: &Path) -> Value {
     data[job]["outputs"][output] = json!(receipt);
   }
   data
+}
+
+/// The two lint receipts that `--needs` joined, with the tests receipt of `check`, prove every step.
+fn verify_evidence(root: &Path) {
+  let steps = Value::from_iter(TESTS.iter().map(|id| (*id, json!({"outcome":"success"}))));
+  let files = ["tests.json", "lints.json"].map(|file| root.join(file));
+  for args in
+    [vec!["check-workflows".into(), "--receipt".into(), "tests".into()], vec!["check-verify".into(), files[0].clone(), files[1].clone()]]
+  {
+    let mut cmd = xtask_cli();
+    identity(&mut cmd);
+    cmd.current_dir(repo()).env("RUNNER_TEMP", root).env("CHECK_STEPS", steps.to_string()).args(&args);
+    let output = cmd.output().unwrap();
+    assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  }
 }
 
 fn run_task(case: &str) -> (Output, &'static str) {
@@ -241,7 +257,7 @@ fn run_task(case: &str) -> (Output, &'static str) {
     assert!(fs::read_to_string(root.join("nextest.tar.gz")).unwrap().contains("nextest-rs/nextest"));
   }
   if case == "needs" && output.status.success() {
-    assert!(root.join("lints.json").is_file(), "missing lints");
+    verify_evidence(root);
   }
   (output, reason)
 }

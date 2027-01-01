@@ -65,7 +65,7 @@
   - `Bug PR MBT evidence` がシフトレフトの書式で失敗した場合は、[バグ修正 PR の書式](testing-and-verification.ja.md#4-バグのシフトレフト)に沿って本文を直す。現在の `HEAD` で失敗したジョブを `gh run rerun <run> --failed` で実行し直す。
   - 出どころ：開発記録（2026-11-28・2026-12-05、#785・#1210・#1221）
 - **`check` が落ちたら、全部のジョブを再実行する**：
-  - `check` をやり直す必要がある run は、失敗したジョブだけでなく、`gh run rerun <run>` で全部のジョブを再実行する。`check` は、`check-lints` と `check-tools` の各シャードの合格記録を、同じ実行回のものしか受け付けない。`--failed` では合格したジョブの古い記録が残るため、`check` は `incorrect producer or failed <lane> receipt` で再び落ちる。
+  - `check` をやり直す必要がある run は、失敗したジョブだけでなく、`gh run rerun <run>` で全部のジョブを再実行する。`check` は、`check-lints`・`check-lints-build`・`check-tools` の各シャードの合格記録を、同じ実行回のものしか受け付けない。`--failed` では合格したジョブの古い記録が残るため、`check` は `incorrect producer or failed <lane> receipt` で再び落ちる。
 - **コミットメッセージとコードコメント**：
   - コミットメッセージでは Issue 番号を `(#N)` の形で参照する。Issue を閉じる指定は、全対応が完了する場合に限り、プルリクエスト本文に書く。
   - レビューの経過はコードのコメントに書かず、設計文書または PR に書く。

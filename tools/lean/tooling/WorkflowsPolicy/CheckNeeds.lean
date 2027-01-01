@@ -20,6 +20,7 @@ def ended (needs : CheckNeeds) : CheckNeed → StepOutcome
   | .Loom => needs.loom
   | .Tests => needs.tests
   | .Lints => needs.lints
+  | .LintsBuild => needs.lints_build
 
 /-- The order in which `check` asks for the jobs. -/
 def rank : CheckNeed → Nat
@@ -27,6 +28,7 @@ def rank : CheckNeed → Nat
   | .Loom => 1
   | .Tests => 2
   | .Lints => 3
+  | .LintsBuild => 4
 
 /-- What the answer of `check` has to mean. -/
 def Answer (needs : CheckNeeds) : Option CheckNeed → Prop
@@ -45,8 +47,9 @@ theorem unmet_need_spec (needs : CheckNeeds) :
   obtain ⟨loom, loomEq, loomGood⟩ := succeeded_eq needs.loom
   obtain ⟨tests, testsEq, testsGood⟩ := succeeded_eq needs.tests
   obtain ⟨lints, lintsEq, lintsGood⟩ := succeeded_eq needs.lints
-  simp only [unmet_need, shardsEq, loomEq, testsEq, lintsEq, bind_ok]
-  cases shards <;> cases loom <;> cases tests <;> cases lints <;>
+  obtain ⟨build, buildEq, buildGood⟩ := succeeded_eq needs.lints_build
+  simp only [unmet_need, shardsEq, loomEq, testsEq, lintsEq, buildEq, bind_ok]
+  cases shards <;> cases loom <;> cases tests <;> cases lints <;> cases build <;>
     refine ⟨_, rfl, ?_⟩ <;>
     simp_all only [Answer, ended, ne_eq, Bool.false_eq_true, false_iff, true_iff, not_false_eq_true,
       true_and] <;>

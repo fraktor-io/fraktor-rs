@@ -99,6 +99,7 @@ fn snapshot(v: &Value) -> Snapshot {
         "Run CI / check-tests",
         "Run CI / check-loom",
         "Run CI / check-lints",
+        "Run CI / check-lints-build",
         "Run CI / check-tools",
         "Run CI / check-tools-gate",
         "Run CI / check-tests-workspace",
@@ -1034,6 +1035,7 @@ fn pr_2114_exact_rollup_and_veil_spec_checks_skip_rules() {
       ("itf-cache", "Run CI / itf-cache-verify", "Main PR CI"),
       ("check-loom", "Run CI / check-loom", "Main PR CI"),
       ("check-lints", "Run CI / check-lints", "Main PR CI"),
+      ("check-lints-build", "Run CI / check-lints-build", "Main PR CI"),
       ("check-tools", "Run CI / check-tools", "Main PR CI"),
       ("check-tools-gate", "Run CI / check-tools-gate", "Main PR CI"),
       ("mg-pre", "Run CI / merge-group-preflight", "Main PR CI"),
@@ -1508,6 +1510,7 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
       "Run CI / check-tests",
       "Run CI / check-loom",
       "Run CI / check-lints",
+      "Run CI / check-lints-build",
       "Run CI / check-tools",
       "Run CI / fast-gates-aislop",
       ITF,
@@ -1530,6 +1533,7 @@ fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code(
     "Run CI / check-tests",
     "Run CI / check-loom",
     "Run CI / check-lints",
+    "Run CI / check-lints-build",
     "Run CI / itf-cache-verify",
   ] {
     let mut draft = clean();

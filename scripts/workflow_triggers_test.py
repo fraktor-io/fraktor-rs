@@ -1685,7 +1685,14 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             }
             for job_id in platform:
                 self.assertTrue(eval_if(self.ci["jobs"][job_id]["if"], daily_ctx), (job_id, result, defer))
-            for job_id in ("check-tests-workspace", "check-loom", "check-lints", "fast-gates", "quint-parts"):
+            for job_id in (
+                "check-tests-workspace",
+                "check-loom",
+                "check-lints",
+                "check-lints-build",
+                "fast-gates",
+                "quint-parts",
+            ):
                 ran = eval_if(self.ci["jobs"][job_id]["if"], daily_ctx)
                 self.assertEqual(ran, (result, defer) == ("success", "false"), (job_id, result, defer))
         # 3-hour scheduled runs fail closed when schedule-gate fails (result == 'failure', defer == '').
@@ -1702,6 +1709,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             "check-tests-workspace",
             "check-loom",
             "check-lints",
+            "check-lints-build",
             "check-tools",
             "fast-gates",
             "fast-gates-aislop",
@@ -1890,6 +1898,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             "check-tests",
             "check-loom",
             "check-lints",
+            "check-lints-build",
             "fast-gates",
             "fast-gates-aislop",
             "kernel-no-std",

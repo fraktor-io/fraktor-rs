@@ -25,7 +25,7 @@ on:
     - cron: '17 0,6,9,12,15,18,21 * * *'
     - cron: '17 3 * * *'
   workflow_call:
-    # The shared sccache of check-lints, kernel-no-std and no-std-reentry. Empty in a fork's run.
+    # The shared sccache of check-lints, check-lints-build, kernel-no-std and no-std-reentry. Empty in a fork's run.
     secrets:
       SCCACHE_S3_ACCESS_KEY_ID:
         required: false
@@ -408,14 +408,10 @@ jobs:
             exit 1
           fi
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      # Omit Swatinem/rust-cache on check-lints (#2175, Refs #567): clippy-public-docs writes
-      # 6 isolated target directories under target/clippy-public-docs/<hash> that rust-cache
-      # never cleans, inflating the archive to ~1.8 GB (~448s download on fraktor-pr) while
-      # freshly built clippy-public-docs as RUSTC_WRAPPER still busts Cargo fingerprints.
+      # No Swatinem/rust-cache, as in check-lints-build, which gives the reason (#2175).
       # The fast gates and check:aislop run in fast-gates and fast-gates-aislop beside this one (#2704).
       # Pilot of the shared sccache on the LAN of the self-hosted runners. Without
-      # secrets, the binary or the endpoint it changes nothing. clippy-public-docs
-      # calls sccache for the dependencies; sccache does not cache clippy-driver.
+      # secrets, the binary or the endpoint it changes nothing.
       - &sccache_s3
         id: sccache
         uses: ./.github/actions/sccache-s3
@@ -446,28 +442,6 @@ jobs:
         run: |
           python3 scripts/check_kernel_source_tests_manifest_test.py
           python3 scripts/check_kernel_source_tests_manifest.py
-      - name: cargo clippy
-        id: Clippy
-        run: |
-          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
-            clippy --workspace --all-targets -- -D warnings
-          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
-            clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
-          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
-            clippy --locked -p fraktor-actor -p fraktor-actor-adaptor-std --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
-      # The kernel crate is one a user can depend on alone (#950), so each
-      # combination of its features that a user can select passes clippy on
-      # its own, not only the one the workspace unifies. A warning fails it:
-      # an item only one feature reads is built under that feature (#1041).
-      - name: cargo clippy (kernel crate alone, #950)
-        id: KernelClippy
-        run: |
-          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
-            clippy -p fraktor-actor-kernel --all-targets -- -D warnings
-          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
-            clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
-          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
-            clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
       - name: cargo fmt
         id: Fmt
         run: cargo fmt --check
@@ -510,39 +484,6 @@ jobs:
           cargo check -p fraktor-edge --no-default-features --features client --target thumbv7em-none-eabihf
           cargo check -p fraktor-edge --no-default-features --features client --target thumbv8m.main-none-eabihf
           cargo check -p fraktor-edge --no-default-features --features client --target wasm32-unknown-unknown
-      # Every eligible workspace crate and feature mode builds for wasm32-unknown-unknown (#1711).
-      - name: wasm32 compile gate (#1711)
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
-      # The actor-core API must not depend on test-support (#440). The verify
-      # crate sits outside the workspace so fraktor-testkit's dev-dependency
-      # does not unify the feature; it checks the public system API under
-      # no_std, exercises it under std, and compares both feature settings.
-      # Built without std, its tests also check that the binary links the
-      # execution host of a build without std (#941).
-      - name: no-test-support dependency tree (#440)
-        run: |
-          if cargo tree --locked -e features -i fraktor-actor --manifest-path tools/no-test-support-verify/Cargo.toml | grep -F '"test-support"'; then
-            echo "::error::fraktor-actor is built with test-support in the verify crate" >&2
-            exit 1
-          fi
-          # The bundle without std leaves adaptor-std out of its dependency
-          # graph, and the default build keeps it in (#946).
-          if cargo tree --locked -e normal --no-default-features --manifest-path tools/no-test-support-verify/Cargo.toml | grep -F fraktor-actor-adaptor-std; then
-            echo "::error::fraktor-actor-adaptor-std is in the graph of the bundle without std" >&2
-            exit 1
-          fi
-          if ! cargo tree --locked -e normal --manifest-path tools/no-test-support-verify/Cargo.toml | grep -qF fraktor-actor-adaptor-std; then
-            echo "::error::fraktor-actor-adaptor-std is missing from the graph of the default bundle" >&2
-            exit 1
-          fi
-      - name: no-test-support verify (#440)
-        id: Support
-        run: |
-          cargo check --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
-          cargo test --locked --manifest-path tools/no-test-support-verify/Cargo.toml
-          cargo test --locked --manifest-path tools/no-test-support-verify/Cargo.toml --features with-test-support
-          cargo test --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
-          cargo check -p fraktor-actor --no-default-features --features test-support
       # The prototypes of the lock re-entry design: the detector's tests, the
       # compile_fail doc tests of the keys, and their build without std.
       - name: lock discipline trial (#1286, #1293, #1294)
@@ -550,9 +491,6 @@ jobs:
         run: |
           cargo test --locked --manifest-path tools/lock-discipline-trial/Cargo.toml
           cargo check --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf
-      - name: Workspace doctests
-        id: Docs
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --doctests
       # Suppression comments are forbidden (#1044). This does not depend on
       # the checker, so it holds while the checker itself is being changed.
       - name: No syn-check suppression comments
@@ -642,6 +580,112 @@ jobs:
         env:
           CHECK_STEPS: ${{ toJSON(steps) }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt lints
+
+  # The lint steps that compile most, beside check-lints, which keeps `syn checker`: the audit of
+  # the evidence accepts that step only from there. `check` requires both jobs, and their two
+  # receipts together list every lint step.
+  check-lints-build:
+    # The conditions, the runner and the limit are those of check-lints.
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    timeout-minutes: 54
+    permissions:
+      contents: read
+    env:
+      CHECK_TIMEOUT_MINUTES: 54
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    outputs:
+      receipt: ${{ steps.receipt.outputs.receipt }}
+    steps:
+      - *check_start
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/cargo-build-jobs
+      - *verify_pr
+      # No Swatinem/rust-cache (#2175, Refs #567): clippy-public-docs writes
+      # 6 isolated target directories under target/clippy-public-docs/<hash> that rust-cache
+      # never cleans, inflating the archive to ~1.8 GB (~448s download on fraktor-pr) while
+      # freshly built clippy-public-docs as RUSTC_WRAPPER still busts Cargo fingerprints.
+      # clippy-public-docs calls sccache for the dependencies; sccache does not cache clippy-driver.
+      - *sccache_s3
+      - name: cargo clippy
+        id: Clippy
+        run: |
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy --workspace --all-targets -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy --locked -p fraktor-actor -p fraktor-actor-adaptor-std --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
+      # The kernel crate is one a user can depend on alone (#950), so each
+      # combination of its features that a user can select passes clippy on
+      # its own, not only the one the workspace unifies. A warning fails it:
+      # an item only one feature reads is built under that feature (#1041).
+      - name: cargo clippy (kernel crate alone, #950)
+        id: KernelClippy
+        run: |
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy -p fraktor-actor-kernel --all-targets -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
+      # Every eligible workspace crate and feature mode builds for wasm32-unknown-unknown (#1711).
+      - name: wasm32 compile gate (#1711)
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
+      # The actor-core API must not depend on test-support (#440). The verify
+      # crate sits outside the workspace so fraktor-testkit's dev-dependency
+      # does not unify the feature; it checks the public system API under
+      # no_std, exercises it under std, and compares both feature settings.
+      # Built without std, its tests also check that the binary links the
+      # execution host of a build without std (#941).
+      - name: no-test-support dependency tree (#440)
+        run: |
+          if cargo tree --locked -e features -i fraktor-actor --manifest-path tools/no-test-support-verify/Cargo.toml | grep -F '"test-support"'; then
+            echo "::error::fraktor-actor is built with test-support in the verify crate" >&2
+            exit 1
+          fi
+          # The bundle without std leaves adaptor-std out of its dependency
+          # graph, and the default build keeps it in (#946).
+          if cargo tree --locked -e normal --no-default-features --manifest-path tools/no-test-support-verify/Cargo.toml | grep -F fraktor-actor-adaptor-std; then
+            echo "::error::fraktor-actor-adaptor-std is in the graph of the bundle without std" >&2
+            exit 1
+          fi
+          if ! cargo tree --locked -e normal --manifest-path tools/no-test-support-verify/Cargo.toml | grep -qF fraktor-actor-adaptor-std; then
+            echo "::error::fraktor-actor-adaptor-std is missing from the graph of the default bundle" >&2
+            exit 1
+          fi
+      - name: no-test-support verify (#440)
+        id: Support
+        run: |
+          cargo check --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
+          cargo test --locked --manifest-path tools/no-test-support-verify/Cargo.toml
+          cargo test --locked --manifest-path tools/no-test-support-verify/Cargo.toml --features with-test-support
+          cargo test --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
+          cargo check -p fraktor-actor --no-default-features --features test-support
+      - name: Workspace doctests
+        id: Docs
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --doctests
+      - *sccache_stats
+      - *check_timeout
+      - name: Record lints-build evidence
+        id: receipt
+        env:
+          CHECK_STEPS: ${{ toJSON(steps) }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt lints-build
 
   # Tooling tests (`tools/xtask`, `draft-ready`, `quint-shards-domain`, `syn-check`) run in
   # parallel with `check-tests` and are skipped on PRs that change only existing-crate product code and the
@@ -848,7 +892,7 @@ jobs:
   # its first command refuses every result but success by name. Then it joins what the shards of
   # check-tests-workspace uploaded.
   check:
-    needs: [check-tests-workspace, check-loom, check-tests, check-lints, matrix-plan, check-tools, check-tools-gate, pr-ci-jobs, schedule-gate]
+    needs: [check-tests-workspace, check-loom, check-tests, check-lints, check-lints-build, matrix-plan, check-tools, check-tools-gate, pr-ci-jobs, schedule-gate]
     if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest

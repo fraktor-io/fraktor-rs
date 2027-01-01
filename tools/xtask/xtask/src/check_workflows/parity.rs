@@ -178,7 +178,8 @@ fn matches_call(expected: &str, call: &str) -> bool {
 }
 
 /// The jobs of ci.yml that `check` aggregates.
-const CHECK_JOBS: &[&str] = &["check-tests", "check-tests-workspace", "check-loom", "check-lints", "check-tools"];
+const CHECK_JOBS: &[&str] =
+  &["check-tests", "check-tests-workspace", "check-loom", "check-lints", "check-lints-build", "check-tools"];
 
 pub(super) fn parity(ci: &Value) -> Check {
   let (selected, local) = thread::scope(|scope| {

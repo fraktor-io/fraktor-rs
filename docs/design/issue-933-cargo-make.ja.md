@@ -75,8 +75,9 @@ cargo-make は自分のログを stdout に書く。`--quiet` と `--silent` は
 | 1b | `ci.yml` の `check` | `check-inventory` | `check-inventory` |
 | 1b | | `check-run` | `check-run` |
 | 1b | | `Record tests evidence` | `check-workflows-receipt-tests` |
-| 1b | `ci.yml` の `check-lints` | `Workspace doctests` | `check-workflows-doctests` |
-| 1b | | `Record lints evidence` | `check-workflows-receipt-lints` |
+| 1b | `ci.yml` の `check-lints` | `Record lints evidence` | `check-workflows-receipt-lints` |
+| 1b | `ci.yml` の `check-lints-build` | `Workspace doctests` | `check-workflows-doctests` |
+| 1b | | `Record lints-build evidence` | `check-workflows-receipt-lints-build` |
 | 1b | `ci.yml` の `check` | `Validate workflow and dependencies` | `check-workflows-needs` |
 | 1b | | `Publish verified completion` | `check-workflows-publish` |
 

@@ -18,33 +18,36 @@ use workflows_domain::{
 
 use super::{cli, producer, step_script::extract_gate_script, tools_owners};
 
-const CASES: usize = 22;
+const CASES: usize = 26;
 const SHARDS: &str = "shards";
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Needs {
-  workspace: String,
-  loom:      String,
-  tests:     String,
-  lints:     String,
-  planned:   u32,
-  shards:    u32,
+  workspace:   String,
+  loom:        String,
+  tests:       String,
+  lints:       String,
+  lints_build: String,
+  planned:     u32,
+  shards:      u32,
 }
 
 impl Needs {
   /// Each job of `ci.yml` with the way it ended.
-  fn results(&self) -> [(&'static str, &str); 4] {
+  fn results(&self) -> [(&'static str, &str); 5] {
     [
       ("check-tests-workspace", &self.workspace),
       ("check-loom", &self.loom),
       ("check-tests", &self.tests),
       ("check-lints", &self.lints),
+      ("check-lints-build", &self.lints_build),
     ]
   }
 
   /// The job that the proved decision refuses for these results.
   fn unmet(&self) -> Option<String> {
-    let [shards, loom, tests, lints] = self.results().map(|(_, result)| match result {
+    let [shards, loom, tests, lints, lints_build] = self.results().map(|(_, result)| match result {
       | "success" => StepOutcome::Success,
       | "failure" => StepOutcome::Failure,
       | "cancelled" => StepOutcome::Cancelled,
@@ -52,7 +55,7 @@ impl Needs {
       | "absent" => StepOutcome::Missing,
       | other => panic!("unknown result `{other}`"),
     });
-    unmet_need(CheckNeeds { shards, loom, tests, lints }).map(|need| need.job().to_owned())
+    unmet_need(CheckNeeds { shards, loom, tests, lints, lints_build }).map(|need| need.job().to_owned())
   }
 }
 
@@ -63,7 +66,8 @@ struct Observation {
 }
 
 struct Replay {
-  lints:  String,
+  /// The receipts of `check-lints` and `check-lints-build`.
+  lints:  [String; 2],
   tools:  [String; 2],
   /// The job, or the number of shards, whose answer `check` does not read.
   unread: Option<&'static str>,
@@ -93,8 +97,10 @@ impl Replay {
         context[job] = json!({"result": result, "outputs": {}});
       }
     }
-    if context["check-lints"].is_object() {
-      context["check-lints"]["outputs"]["receipt"] = json!(self.lints);
+    for (job, receipt) in ["check-lints", "check-lints-build"].into_iter().zip(&self.lints) {
+      if context[job].is_object() {
+        context[job]["outputs"]["receipt"] = json!(receipt);
+      }
     }
     context
   }
@@ -156,8 +162,9 @@ impl Driver for Replay {
 fn run(unread: Option<&'static str>) -> (Result<()>, Vec<Observation>) {
   let files = tempfile::tempdir().unwrap();
   let seen = Rc::new(RefCell::new(Vec::new()));
-  let [lints, first, second] = ["lints", "tools-1", "tools-2"].map(|lane| producer(files.path(), lane));
-  let replay = Replay { lints, tools: [first, second], unread, seen: Rc::clone(&seen) };
+  let [lints, tools] =
+    [["lints", "lints-build"], ["tools-1", "tools-2"]].map(|lanes| lanes.map(|lane| producer(files.path(), lane)));
+  let replay = Replay { lints, tools, unread, seen: Rc::clone(&seen) };
   let result = run_test(replay, Config {
     test_name:  "ci.yml jobs that check needs".into(),
     gen_config: RunConfig {
@@ -205,6 +212,11 @@ fn accept_failed_check_tests_diverges() {
 }
 
 #[test]
+fn accept_failed_lints_build_diverges() {
+  diverges("check-lints-build", 18);
+}
+
+#[test]
 fn accept_wrong_shard_count_diverges() {
-  diverges(SHARDS, 18);
+  diverges(SHARDS, 22);
 }

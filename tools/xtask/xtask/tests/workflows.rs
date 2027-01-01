@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use workflows_domain::{
   contract::{FIRST_SHARD_IF, TOOLS_STEP_IF, XTASK_TESTS_ELSEWHERE},
-  LINTS, SINGLE, TESTS,
+  LINTS, LINTS_BUILD, SINGLE, TESTS,
 };
 
 #[path = "workflows/docs_deploy.rs"]
@@ -133,7 +133,9 @@ fn verify_as(event: &str, reference: &str) -> (Option<i32>, String, String) {
       .env("GITHUB_SHA", "a".repeat(40));
     command
   };
-  for (lane, ids) in [("tests", TESTS), ("lints", LINTS)] {
+  // `check --needs` joins the two lint receipts into this one; `makers_mbt` verifies what it writes.
+  let lints = [LINTS, LINTS_BUILD].concat();
+  for (lane, ids) in [("tests", TESTS), ("lints", LINTS), ("lints-build", LINTS_BUILD)] {
     let output = dir.path().join(format!("{lane}.out"));
     fs::write(&output, "").unwrap();
     let steps: serde_json::Map<_, _> =
@@ -149,7 +151,13 @@ fn verify_as(event: &str, reference: &str) -> (Option<i32>, String, String) {
       continue;
     }
     let receipt = fs::read_to_string(&output).unwrap();
-    fs::write(dir.path().join(format!("{lane}.json")), receipt.trim().strip_prefix("receipt=").unwrap()).unwrap();
+    let mut receipt: serde_json::Value =
+      serde_json::from_str(receipt.trim().strip_prefix("receipt=").unwrap()).unwrap();
+    assert_eq!((&receipt["lane"], &receipt["steps"]), (&serde_json::json!(lane), &serde_json::json!(ids)));
+    if lane == "lints" {
+      receipt["steps"] = serde_json::json!(lints);
+      fs::write(dir.path().join("lints.json"), receipt.to_string()).unwrap();
+    }
   }
   let verified = xtask(&["check-verify", "tests.json", "lints.json"]).output().unwrap();
   (
@@ -306,7 +314,9 @@ fn single_layout_digests_match_the_split_steps() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
   let ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(repo.join(".github/workflows/ci.yml")).unwrap()).unwrap();
   let mut split = vec![];
-  for job in ["check-tests", "check-tests-workspace", "check-loom", "check-lints", "check-tools", "check"] {
+  for job in
+    ["check-tests", "check-tests-workspace", "check-loom", "check-lints", "check-lints-build", "check-tools", "check"]
+  {
     for step in ci["jobs"][job]["steps"].as_array().unwrap() {
       let mut step = step.clone();
       if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
@@ -1667,8 +1677,9 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     // check waits for every job that it asks for, and no condition lets it stay out.
     (ci, "check-tests-workspace, check-loom, check-tests, ", "check-tests-workspace, check-tests, ", "layout=false"),
-    (ci, "check-loom, check-tests, check-lints, matrix-plan", "check-loom, check-lints, matrix-plan", "layout=false"),
-    (ci, "check-loom, check-tests, check-lints, matrix-plan", "check-loom, check-tests, matrix-plan", "layout=false"),
+    (ci, "check-loom, check-tests, check-lints, ", "check-loom, check-lints, ", "layout=false"),
+    (ci, "check-tests, check-lints, check-lints-build, ", "check-tests, check-lints-build, ", "layout=false"),
+    (ci, "check-tests, check-lints, check-lints-build, ", "check-tests, check-lints, ", "layout=false"),
     (ci, KERNEL_LOOM, "", "expected reviewed step: kernel loom tests (#1915)"),
     // check-tests runs the checks of a pull request that need no shard, with the values of the event.
     (
@@ -2825,6 +2836,12 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "          targets: wasm32-unknown-unknown\n", "", "layout=false"),
     (
       ci,
+      "          targets: wasm32-unknown-unknown\n      # Only the Cargo registry is cached.",
+      "      # Only the Cargo registry is cached.",
+      "layout=false",
+    ),
+    (
+      ci,
       "      - name: syn checker\n        shell: bash\n        env:\n          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n        run: |\n          bash scripts/syn_check.sh\n",
       "      - name: Compile workspace tests (--no-run)\n        run: cargo test --locked --workspace --no-run\n      - name: syn checker\n        shell: bash\n        env:\n          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n        run: |\n          bash scripts/syn_check.sh\n",
       "layout=false",
@@ -3073,8 +3090,14 @@ fn mutate_lint_step(
   mutate: impl FnOnce(&mut serde_json::Value),
 ) -> serde_json::Value {
   let mut ci = base_ci.clone();
-  let steps = ci["jobs"]["check-lints"]["steps"].as_array_mut().unwrap();
-  let step = steps.iter_mut().find(|s| s["id"] == id).unwrap_or_else(|| panic!("missing step {id}"));
+  let step = ["check-lints", "check-lints-build"]
+    .into_iter()
+    .find_map(|job| {
+      let steps = ci["jobs"][job]["steps"].as_array()?;
+      Some((job, steps.iter().position(|s| s["id"] == id)?))
+    })
+    .map(|(job, at)| &mut ci["jobs"][job]["steps"][at])
+    .unwrap_or_else(|| panic!("missing step {id}"));
   mutate(step);
   ci
 }
@@ -3248,37 +3271,75 @@ fn check_lints_rejects_missing_commands_and_attributes() {
   assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// A lint step that moves into the other job is rejected, also when it still runs there: the audit
+/// reads `syn checker` from `check-lints`, and each receipt lists the steps of its own job.
 #[test]
-fn check_lints_rejects_remote_rust_cache() {
+fn a_lint_step_stays_in_its_job() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
   let root = copy_workflow_repo(&repo);
   let ci_path = root.path().join(".github/workflows/ci.yml");
-  let mut ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(&ci_path).unwrap()).unwrap();
-  let steps = ci["jobs"]["check-lints"]["steps"].as_array_mut().unwrap();
-  steps.insert(
-    3,
-    serde_json::json!({
-      "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0",
-      "with": {
-        "key": "check-lints-${{ runner.arch }}",
-        "save-if": "${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}"
-      }
-    }),
-  );
-  fs::write(&ci_path, ci.to_string()).unwrap();
-  let output =
-    Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
-  let stderr = String::from_utf8_lossy(&output.stderr);
-  assert!(
-    !output.status.success()
-      && stderr.contains("expected check-lints to omit Swatinem/rust-cache (#2175)")
-      && stderr.contains("layout=false"),
-    "expected check-lints rust-cache rejection, got: {stderr}"
-  );
+  let ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(&ci_path).unwrap()).unwrap();
+  for (from, to, id, reason) in [
+    (
+      "check-lints",
+      "check-lints-build",
+      "Syn",
+      "job check-lints-build runs lock-issues without issues: read and GH_TOKEN",
+    ),
+    ("check-lints", "check-lints-build", "BaseSyn", "ci.yml: BaseSyn must pin BASE_SHA to github.sha on schedule"),
+    ("check-lints-build", "check-lints", "Clippy", "layout=false"),
+    ("check-lints-build", "check-lints", "Docs", "layout=false"),
+  ] {
+    for copied in [false, true] {
+      let mut moved = ci.clone();
+      let steps = moved["jobs"][from]["steps"].as_array_mut().unwrap();
+      let at = steps.iter().position(|step| step["id"] == id).unwrap();
+      let step = if copied { steps[at].clone() } else { steps.remove(at) };
+      let target = moved["jobs"][to]["steps"].as_array_mut().unwrap();
+      target.insert(target.len() - 1, step);
+      fs::write(&ci_path, moved.to_string()).unwrap();
+      let output =
+        Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
+      let error = String::from_utf8_lossy(&output.stderr);
+      let reason = if copied && id != "Syn" { "layout=false" } else { reason };
+      assert!(!output.status.success() && error.contains(reason), "{id} to {to} (copied: {copied}): {error}");
+    }
+  }
 }
 
 #[test]
-fn the_sccache_pilot_stays_in_three_jobs_with_named_optional_secrets() {
+fn the_lint_jobs_reject_remote_rust_cache() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = copy_workflow_repo(&repo);
+  let ci_path = root.path().join(".github/workflows/ci.yml");
+  let base: serde_json::Value = pr_signal_yaml::parse(&fs::read(&ci_path).unwrap()).unwrap();
+  for job in ["check-lints", "check-lints-build"] {
+    let mut ci = base.clone();
+    ci["jobs"][job]["steps"].as_array_mut().unwrap().insert(
+      3,
+      serde_json::json!({
+        "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0",
+        "with": {
+          "key": format!("{job}-${{{{ runner.arch }}}}"),
+          "save-if": "${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}"
+        }
+      }),
+    );
+    fs::write(&ci_path, ci.to_string()).unwrap();
+    let output =
+      Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+      !output.status.success()
+        && stderr.contains(&format!("expected {job} to omit Swatinem/rust-cache (#2175)"))
+        && stderr.contains("layout=false"),
+      "expected {job} rust-cache rejection, got: {stderr}"
+    );
+  }
+}
+
+#[test]
+fn the_sccache_pilot_stays_in_four_jobs_with_named_optional_secrets() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
   let root = copy_workflow_repo(&repo);
   let read = |name: &str| -> serde_json::Value {
@@ -3300,22 +3361,22 @@ fn the_sccache_pilot_stays_in_three_jobs_with_named_optional_secrets() {
   };
 
   let mut other_job = ci.clone();
-  let mut lints = steps(&ci, "check-lints");
+  let mut lints = steps(&ci, "check-lints-build");
   let start = lints[at(&lints)].clone();
   other_job["jobs"]["check-tools"]["steps"].as_array_mut().unwrap().push(start);
   rejected(&other_job, &caller, "job check-tools is not in the sccache pilot");
 
   let mut literal = ci.clone();
   let index = at(&lints);
-  literal["jobs"]["check-lints"]["steps"][index]["with"]["access-key-id"] = serde_json::json!("literal");
-  rejected(&literal, &caller, "job check-lints: the ./.github/actions/sccache-s3 step changed");
+  literal["jobs"]["check-lints-build"]["steps"][index]["with"]["access-key-id"] = serde_json::json!("literal");
+  rejected(&literal, &caller, "job check-lints-build: the ./.github/actions/sccache-s3 step changed");
 
   let mut late = ci.clone();
   let start = lints.remove(index);
   let clippy = lints.iter().position(|step| step["id"] == "Clippy").unwrap();
-  lints.insert(clippy, start);
-  late["jobs"]["check-lints"]["steps"] = serde_json::json!(lints);
-  rejected(&late, &caller, "job check-lints: ./.github/actions/sccache-s3 must come before the first Cargo command");
+  lints.insert(clippy + 1, start);
+  late["jobs"]["check-lints-build"]["steps"] = serde_json::json!(lints);
+  rejected(&late, &caller, "job check-lints-build: ./.github/actions/sccache-s3 must come before the first Cargo command");
 
   let mut early = ci.clone();
   let mut kernel = steps(&ci, "kernel-no-std");

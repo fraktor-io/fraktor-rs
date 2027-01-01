@@ -25,7 +25,7 @@ use workflows_domain::{
   BaseSynFault, GateCall, Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault,
   MainPushConcurrency, MainPushFault, Policy, ShortCheckOutcomes, ShortCheckSelection, ShortChecksVerdict, StepOutcome,
   CHECK, CI_ONLY, DOCS_CHECK, EVENTS, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS,
-  LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE,
+  LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LINTS_BUILD, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE,
   SELECT, SELECTED, SINGLE, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 
@@ -44,6 +44,7 @@ mod claude_review;
 mod draft_ready;
 mod fast_gates_job;
 mod heavy_dispatch;
+mod lint_jobs;
 mod matrix_plan;
 mod parity;
 mod publisher_queue;
@@ -124,7 +125,7 @@ pub(super) fn run(command: &[String]) -> Check {
       Ok(())
     },
     | _ => Err(
-      "expected check-workflows [--if-needed --gates GATES | --needs | --receipt tests|lints|tools-<shard> | \
+      "expected check-workflows [--if-needed --gates GATES | --needs | --receipt tests|lints|lints-build|tools-<shard> | \
        --verify-short-checks | --publish]"
         .into(),
     ),
@@ -191,11 +192,12 @@ fn verify_short_checks() -> Check {
   }
 }
 
-/// The steps of `check` that join the test shards, or those of `check-lints`.
+/// The steps of `check` that join the test shards, or those of one of the two lint jobs.
 fn lane_steps(lane: &str) -> Option<Vec<String>> {
   let steps = match lane {
     | "tests" => TESTS,
     | "lints" => LINTS,
+    | "lints-build" => LINTS_BUILD,
     | _ => return None,
   };
   Some(steps.iter().map(|step| (*step).to_owned()).collect())
@@ -248,14 +250,32 @@ fn write_evidence(lane: &str, receipt: &str) -> Check {
   Ok(())
 }
 
+/// The receipt of the lints lane, which the two lint jobs prove together. Each of them has to list
+/// its own steps, so that a step that moved without its list is missed here and not in the sum.
+fn lints_receipt(data: &Value) -> Result<String, Box<dyn Error>> {
+  let mut proven = vec![];
+  for lane in ["lints", "lints-build"] {
+    let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
+    let record: Value = serde_json::from_str(raw)?;
+    let steps = lane_steps(lane).ok_or("unknown lane")?;
+    let expected = lane_record(lane, &steps)?;
+    if record != expected {
+      return Err(check_tools::receipt_mismatch(lane, &record, &expected).into());
+    }
+    proven.extend(steps);
+  }
+  Ok(lane_record("lints", &proven)?.to_string())
+}
+
 /// Requires the success of each job that no later step of `check` asks for.
 fn needs_succeeded(data: &Value) -> Check {
   let outcome = |need: CheckNeed| parse_outcome(&data[need.job()]["result"]);
   let needs = CheckNeeds {
-    shards: outcome(CheckNeed::Shards),
-    loom:   outcome(CheckNeed::Loom),
-    tests:  outcome(CheckNeed::Tests),
-    lints:  outcome(CheckNeed::Lints),
+    shards:      outcome(CheckNeed::Shards),
+    loom:        outcome(CheckNeed::Loom),
+    tests:       outcome(CheckNeed::Tests),
+    lints:       outcome(CheckNeed::Lints),
+    lints_build: outcome(CheckNeed::LintsBuild),
   };
   match unmet_need(needs) {
     | None => Ok(()),
@@ -313,12 +333,20 @@ fn layout(ci: &Value, kind: Layout) -> bool {
         && check["outputs"]["full-check"] == "${{ steps.syn_checker.outcome == 'success' && 'true' || 'false' }}"
     },
     | Layout::B2 => {
-      expected.extend(["check-tests", "check-loom", "check-lints", "check-tools", "check-tools-gate"]);
+      expected.extend([
+        "check-tests",
+        "check-loom",
+        "check-lints",
+        "check-lints-build",
+        "check-tools",
+        "check-tools-gate",
+      ]);
       structural::check_tests_structural(&jobs["check-tests"])
         && structural::check_tests_workspace_structural(&jobs["check-tests-workspace"])
         && structural::check_loom_structural(&jobs["check-loom"])
         && structural::merge_group_pipeline_structural(jobs)
-        && structural::check_lints_structural(&jobs["check-lints"])
+        && lint_jobs::check_lints_structural(&jobs["check-lints"])
+        && lint_jobs::check_lints_build_structural(&jobs["check-lints-build"])
         && check_tools::check_tools_job(&jobs["check-tools"])
         && structural::check_without_join(check).is_some_and(|rest| steps_match(&rest, CHECK))
         && check["outputs"]["last-step-result"] == "${{ steps.verify.outcome }}"
@@ -508,13 +536,7 @@ fn validate(needs: Option<Value>) -> Check {
   parity::parity(&ci)?;
   syn_scan::check()?;
   if let Some(data) = needs {
-    let raw = data["check-lints"]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
-    let record: Value = serde_json::from_str(raw)?;
-    let expected = lane_record("lints", &lane_steps("lints").ok_or("unknown lane")?)?;
-    if record != expected {
-      return Err(check_tools::receipt_mismatch("lints", &record, &expected).into());
-    }
-    write_evidence("lints", raw)?;
+    write_evidence("lints", &lints_receipt(&data)?)?;
     check_tools::check_tools_receipts(&data, tool_parts, lane_record)?;
   }
   python_debt::report(Path::new("."))?;
@@ -985,7 +1007,11 @@ fn events(name: &str, doc: &Value) -> bool {
   }
   let mut rows = Map::new();
   for (id, job) in jobs {
-    if name == "ci.yml" && matches!(id.as_str(), "check" | "check-tests" | "check-loom" | "check-lints" | "check-tools")
+    if name == "ci.yml"
+      && matches!(
+        id.as_str(),
+        "check" | "check-tests" | "check-loom" | "check-lints" | "check-lints-build" | "check-tools"
+      )
     {
       continue;
     }

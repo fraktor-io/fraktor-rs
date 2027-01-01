@@ -27,7 +27,7 @@ use tools_check_domain::{check_gate_verdict, joined_outcome, GateVerdict, JobOut
 use workflow_verify::{tools_names, xtask_cli};
 use workflows_domain::{
   contract::{TOOLS_REPLAYS, TOOLS_SPLIT, TOOLS_STEPS},
-  LINTS,
+  LINTS, LINTS_BUILD,
 };
 
 const SPEC: &str = "specs/boundary/check_tools_receipts_boundary.qnt";
@@ -204,8 +204,8 @@ struct Replay {
   fault:    Option<Fault>,
   count:    u32,
   owners:   BTreeMap<Tool, u32>,
-  /// The receipt of `check-lints`. The jobs beside `check-tools` are always good here.
-  lints:    String,
+  /// The receipts of `check-lints` and `check-lints-build`. The jobs beside `check-tools` are always good here.
+  lints:    [String; 2],
   receipts: BTreeMap<u32, String>,
   verdict:  Verdict,
   log:      Log,
@@ -213,7 +213,8 @@ struct Replay {
 
 impl Replay {
   fn new(fault: Option<Fault>, log: &Log) -> Self {
-    let lints = receipt("lints", "", &outcomes(LINTS.iter().map(|id| (*id, "success")))).unwrap();
+    let lints = [("lints", LINTS), ("lints-build", LINTS_BUILD)]
+      .map(|(lane, ids)| receipt(lane, "", &outcomes(ids.iter().map(|id| (*id, "success")))).unwrap());
     let (owners, receipts, log) = (BTreeMap::new(), BTreeMap::new(), Rc::clone(log));
     Self { fault, count: 2, owners, lints, receipts, verdict: Verdict::Waiting, log }
   }
@@ -295,7 +296,8 @@ impl Replay {
       "check-tests-workspace": {"result": "success"},
       "check-loom": {"result": "success"},
       "check-tests": {"result": "success"},
-      "check-lints": {"result": "success", "outputs": {"receipt": self.lints}},
+      "check-lints": {"result": "success", "outputs": {"receipt": self.lints[0]}},
+      "check-lints-build": {"result": "success", "outputs": {"receipt": self.lints[1]}},
       "check-tools": {"result": results.matrix.result(), "outputs": Value::from_iter(outputs)},
       "check-tools-gate": {"result": gate.result()},
       "matrix-plan": {"outputs": {
