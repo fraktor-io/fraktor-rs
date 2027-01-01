@@ -19,6 +19,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_kernel::{
+  actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal, SupervisorStrategy},
   context::{ActorContext, EffectorScope},
   stash::StashBuffer,
@@ -93,6 +94,21 @@ fn failing(log: &Log) -> Behavior<Fail> {
   })
 }
 
+/// Spawns [`failing`] below a supervisor and an effector that refuses restarts while `closed`.
+fn spawn_gated(
+  kit: &ActorTestKit,
+  strategy: SupervisorStrategy,
+  log: &Log,
+  closed: &Arc<AtomicBool>,
+) -> ActorRef<Fail> {
+  let (log, closed) = (log.clone(), closed.clone());
+  kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<Fail>| {
+    let supervised: Behavior<Fail> = Behaviors::supervise(failing(&log)).on_failure_any(strategy.clone());
+    let inner = supervised.start(ctx).expect("a started behavior");
+    Behavior::from_extensible(Arc::new(Gated { inner, closed: closed.clone(), log: log.clone() }))
+  }))
+}
+
 fn run_until_idle(kit: &ActorTestKit) {
   let system = kit.system().classic().downgrade();
   while system.run_one() {}
@@ -107,12 +123,7 @@ fn should_return_the_failure_and_do_nothing_else_when_a_restart_is_refused() {
     let kit = ActorTestKit::with_setup("RefusedRestart", ManualTime::config());
     let time = ManualTime::from_system(kit.system());
     let (log, closed) = (Log::default(), Arc::new(AtomicBool::new(true)));
-    let (inside, gate) = (log.clone(), closed.clone());
-    let actor = kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<Fail>| {
-      let supervised: Behavior<Fail> = Behaviors::supervise(failing(&inside)).on_failure_any(strategy.clone());
-      let inner = supervised.start(ctx).expect("a started behavior");
-      Behavior::from_extensible(Arc::new(Gated { inner, closed: gate.clone(), log: inside.clone() }))
-    }));
+    let actor = spawn_gated(&kit, strategy, &log, &closed);
     run_until_idle(&kit);
     let taken = || mem::take(&mut *log.lock().expect("log"));
     assert_eq!(taken(), ["started"]);
@@ -132,6 +143,36 @@ fn should_return_the_failure_and_do_nothing_else_when_a_restart_is_refused() {
     time.time_passes(BACKOFF * 10);
     run_until_idle(&kit);
     assert_eq!(taken(), ["PreRestart", "child stopped", "started"], "the refused restarts do not count");
+  }
+}
+
+/// A supervisor at its limit gives up by itself, so the effector has refused nothing.
+#[test]
+fn should_record_no_refusal_when_the_limit_has_ended_the_restarts() {
+  const BACKOFF: Duration = Duration::from_secs(1);
+  let limited = SupervisorStrategy::restart().with_limit(1, Duration::from_secs(3600));
+  let backing_off = SupervisorStrategy::restart_with_backoff(BACKOFF, BACKOFF, 0.0)
+    .with_max_restarts(1)
+    .with_reset_backoff_after(BACKOFF * 100);
+  let strategies =
+    [(SupervisorStrategy::from(limited), "false: a failure"), (SupervisorStrategy::from(backing_off), "false: none")];
+  for (strategy, outcome) in strategies {
+    let kit = ActorTestKit::with_setup("LimitReached", ManualTime::config());
+    let time = ManualTime::from_system(kit.system());
+    let (log, closed) = (Log::default(), Arc::new(AtomicBool::new(false)));
+    let actor = spawn_gated(&kit, strategy, &log, &closed);
+    run_until_idle(&kit);
+    actor.tell(Fail);
+    run_until_idle(&kit);
+    time.time_passes(BACKOFF);
+    run_until_idle(&kit);
+    let taken = || mem::take(&mut *log.lock().expect("log"));
+    assert_eq!(taken(), ["started", "PreRestart", "child stopped", "started"]);
+
+    closed.store(true, Ordering::SeqCst);
+    actor.tell(Fail);
+    run_until_idle(&kit);
+    assert_eq!(taken(), [outcome]);
   }
 }
 
