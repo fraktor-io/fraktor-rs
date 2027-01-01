@@ -18,8 +18,9 @@
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
-  actor::actor_ref::ActorRef,
+  actor::{actor_ref::ActorRef, actor_system::ActorSystem},
   message::Message,
   routing::{
     consistent_hashing::{ConsistentHashMapping, ConsistentHashableEnvelope, ConsistentHashingRoutingLogic},
@@ -27,8 +28,6 @@ use fraktor_actor_kernel::kernel::{
     Broadcast, BroadcastRoutingLogic, CustomRoutee, RoundRobinRoutingLogic, Routee, Router, RoutingLogic,
   },
 };
-
-use fraktor_actor_domain::actor::Address;
 
 use super::harness::{allocated_bytes, counted, Counts};
 
@@ -68,10 +67,11 @@ fn a_broadcast_reaches_the_routees_in_order_and_copies_none_of_them() {
 
 #[test]
 fn an_envelope_lends_its_hash_key() {
+  let system = ActorSystem::new("counts", Arc::new(ChannelBoundary::new()));
   let seen = Arc::new(Mutex::new(Vec::new()));
   let routees: Vec<Routee> =
     (0..4).map(|place| Routee::Custom(Arc::new(Noted { place, seen: seen.clone() }))).collect();
-  let logic = ConsistentHashingRoutingLogic::new(Address::new("pekko", "counts"), 10, ConsistentHashMapping::empty());
+  let logic = ConsistentHashingRoutingLogic::new(&system, 10, ConsistentHashMapping::empty());
   let mapped = logic.with_hash_mapping(ConsistentHashMapping::new(|message: &Message| {
     message.downcast_ref::<ConsistentHashableEnvelope>().map(|envelope| envelope.hash_key().clone())
   }));

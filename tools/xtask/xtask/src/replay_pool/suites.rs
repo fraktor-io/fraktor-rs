@@ -623,6 +623,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "actor_debug_settings_mbt_test",
       "--test",
+      "consistent_hash_key_mbt_test",
+      "--test",
       "system_start_mbt_test",
       "--test",
       "system_termination_mbt_test",

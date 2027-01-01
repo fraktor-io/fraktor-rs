@@ -1264,14 +1264,16 @@
   },
   "consistent-hashing-routing": {
     "mbt": [
+      "consistent-hash-key",
       "consistent-hashing-address",
       "consistent-hashing-router"
     ],
     "quint": [
       "crates/actor/kernel/specs/boundary/consistent_hashing_address_boundary.qnt#invariant",
+      "crates/actor/kernel/specs/interface/consistent_hash_key_contract.qnt#invariant",
       "crates/actor/kernel/specs/interface/consistent_hashing_router_contract.qnt#invariant"
     ],
-    "scope": "ConsistentHashingRoutingLogic resolves a virtual nodes factor of 0 to the default, takes the hash key from the hash mapping, then a ConsistentHashableEnvelope, then a ConsistentHashable message, routes keyless messages and empty rings to dead letters, and the router strips the envelope before delivery; pool and group fallback keep the hash mapping. The router MBT replays this against the consistent-hashing router model. The address MBT replays a pool under the remote provider before the transport has an address, when no message gets a routee, and after it has one and moves to another, with negative controls that keep the ring of the address before and that route by the local address."
+    "scope": "ConsistentHashingRoutingLogic resolves a virtual nodes factor of 0 to the default, takes the hash key from the hash mapping, then a ConsistentHashableEnvelope, then a ConsistentHashable message, routes keyless messages and empty rings to dead letters, and the router strips the envelope before delivery; pool and group fallback keep the hash mapping. The router MBT replays this against the consistent-hashing router model. The address MBT replays a pool under the remote provider before the transport has an address, when no message gets a routee, and after it has one and moves to another, with negative controls that keep the ring of the address before and that route by the local address. The hash key MBT replays keys of bytes, of a string, with a serializer, and without one against the hash key model, with a warning and no routee when the serialization fails."
   },
   "control-aware-queue": {
     "mbt": [

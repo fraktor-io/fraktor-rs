@@ -58,6 +58,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref_provider::{ActorRefProvider, ActorRefProviderFactory, LocalActorRefProvider},
     actor_system::{ActorSystem, WeakActorSystem},
     dead_letter::DeadLetter,
+    logging::{LogEvent, Warning},
     setup::{ActorSystemSetup, BootstrapSetup, ClockSetup},
     supervision::ActorError,
     Actor, ActorContext, Props, ProviderSelection,
@@ -442,4 +443,26 @@ fn consistent_hashing_address_rejects_each_mutant() {
     let (expected, observed) = (&expected["state"]["placement"], &observed["state"]["placement"]);
     assert_eq!((expected, observed), (&model, &router), "`{action}`");
   }
+}
+
+/// The router says why it selects no routee, as the `catch` around the lazy `selfAddress` does
+/// (`ConsistentHashing.scala:226-242`).
+#[test]
+fn a_router_warns_while_its_system_has_no_address() {
+  let mut host = Host::starting();
+  let warnings = Arc::new(Mutex::new(Vec::new()));
+  let noted = Arc::clone(&warnings);
+  let listener = host.system.function_ref("warnings-of-the-router", move |_, message| {
+    let text = message.downcast_ref::<Warning>().and_then(LogEvent::message).map(ToString::to_string);
+    noted.lock().expect("no panic").extend(text.filter(|text| text.contains("consistent hash key")));
+  });
+  let events = host.system.event_stream().expect("the system runs");
+  assert!(events.subscribe(Some(listener), EventClass::of::<Warning>()));
+
+  assert_eq!(host.route("a"), None);
+  let warning = "Couldn't route message with consistent hash key [a] due to [defaultAddress not available yet]";
+  assert_eq!(mem::take(&mut *warnings.lock().expect("no panic")), [warning]);
+  host.listen();
+  assert!(host.route("a").is_some());
+  assert!(warnings.lock().expect("no panic").is_empty());
 }

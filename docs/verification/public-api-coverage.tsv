@@ -5564,7 +5564,6 @@ pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::add(&self, node: T
 pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::is_empty(&self) -> bool	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::new(nodes: impl IntoIterator<Item = T>, virtual_nodes_factor: NonZeroU32) -> Self	consistent-hash-ring
 pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::node_for_bytes(&self, key: &[u8]) -> Option<&T>	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::node_for_key(&self, key: &ConsistentHashKey) -> Option<&T>	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::node_for_str(&self, key: &str) -> Option<&T>	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::remove(&self, node: &T) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::CustomRoutee::send(&self, message: Message, sender: ActorRef)	gap-actor-routing
@@ -5599,7 +5598,7 @@ pub fn fraktor_actor_kernel::kernel::routing::Router::with_routees(&self, routee
 pub fn fraktor_actor_kernel::kernel::routing::RoutingLogic::select<'a>(&self, message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a>	router-selection
 pub fn fraktor_actor_kernel::kernel::routing::TimeoutError::message(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::TimeoutError::new(message: impl Into<String>) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::hash_value(&self) -> i32	consistent-hashing-routing
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::of<K: Any + Send + Sync>(value: K) -> Self	consistent-hashing-routing
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping::is_empty(&self) -> bool	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping::map(&self, message: &Message) -> Option<ConsistentHashKey>	consistent-hashing-routing
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping::new<F>(mapper: F) -> Self where F: Fn(&Message) -> Option<ConsistentHashKey> + Send + Sync + 'static	data-value
@@ -5608,7 +5607,7 @@ pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHash
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope::hash_key(&self) -> &ConsistentHashKey	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope::message(&self) -> &Message	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope::new<M: Send + Sync + 'static>(payload: M, hash_key: impl Into<ConsistentHashKey>) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::new(self_address: Address, virtual_nodes_factor: u32, hash_mapping: ConsistentHashMapping) -> Self	consistent-hashing-routing
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::new(system: &ActorSystem, virtual_nodes_factor: u32, hash_mapping: ConsistentHashMapping) -> Self	consistent-hashing-routing
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_hash_mapping(&self, hash_mapping: ConsistentHashMapping) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_virtual_nodes_factor(&self, virtual_nodes_factor: u32) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::listeners::Subscribe::actor(&self) -> &ActorRef	stored-value
@@ -11003,6 +11002,7 @@ pub fraktor_actor_kernel::kernel::routing::Routee::Several(Vec<Routee>)	gap-acto
 pub fraktor_actor_kernel::kernel::routing::RouterDeliveryError::NoActorSystem	data-value
 pub fraktor_actor_kernel::kernel::routing::RouterDeliveryError::SystemNotRunning	data-value
 pub fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::Bytes(Vec<u8>)	data-value
+pub fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::Object(Message)	data-value
 pub fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::String(String)	data-value
 pub fraktor_actor_kernel::kernel::routing::router_config::FromConfig::router_dispatcher: Option<String>	data-value
 pub fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig::kind: GroupKind	data-value

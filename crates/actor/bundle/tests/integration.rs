@@ -20,6 +20,7 @@ mod support {
   mod circuit_breaker_identified_cases;
   mod failing_work;
   mod gzip;
+  mod hash_keys;
   mod held_dispatcher;
   mod idle_scheduler;
   mod joined_threads_factory;
@@ -34,6 +35,7 @@ mod support {
   pub(super) use circuit_breaker_identified_cases::identified_cases;
   pub(super) use failing_work::{InPlace, Notifier, Work};
   pub(super) use gzip::gzip;
+  pub(super) use hash_keys::{with_key_serializer, MsgKey, PanickingKey, RefusedKey, UnboundKey};
   pub(super) use held_dispatcher::HeldDispatcher;
   pub(super) use idle_scheduler::IdleScheduler;
   pub(super) use joined_threads_factory::{JoinedThreadsFactory, THREADS};

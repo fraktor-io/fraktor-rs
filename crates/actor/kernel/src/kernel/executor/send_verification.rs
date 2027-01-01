@@ -22,7 +22,7 @@ use crate::kernel::{
   actor::{
     actor_ref::{ActorRef, Endpoint},
     dead_letter::DeadLetter,
-    extension::{ExtensionEntry, ExtensionKey, ExtensionRegistrationMode},
+    extension::{ExtensionEntry, ExtensionError, ExtensionKey, ExtensionRegistrationMode},
   },
   dispatch::mailbox::Mailbox,
   message::{Envelope, Message},
@@ -82,6 +82,16 @@ impl SharedTables {
   }
 
   fn serialization(&self, payload: &Message) -> Result<Option<Arc<Serialization>>, SerializationCheckFailed> {
+    self.serialization_extension().map_err(|error| SerializationCheck::without_extension(payload, &error.to_string()))
+  }
+
+  /// Returns the serialization extension of this system, or `None` while there is none and while a
+  /// serializer factory creates it.
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of its creation, or of the wait for another thread that creates it.
+  pub(crate) fn serialization_extension(&self) -> Result<Option<Arc<Serialization>>, ExtensionError> {
     let (Some(extensions), Some(executor)) = (self.extension_registry(), self.self_handle.upgrade()) else {
       return Ok(None);
     };
@@ -93,9 +103,7 @@ impl SharedTables {
       false,
     ) {
       | Ok(Some(ExtensionEntry::Created(extension))) => Ok(extension.downcast::<Serialization>().ok()),
-      | Ok(Some(ExtensionEntry::Failed(error))) | Err(error) => {
-        Err(SerializationCheck::without_extension(payload, &error.to_string()))
-      },
+      | Ok(Some(ExtensionEntry::Failed(error))) | Err(error) => Err(error),
       | Ok(Some(ExtensionEntry::Creating { .. }) | None) => Ok(None),
     }
   }

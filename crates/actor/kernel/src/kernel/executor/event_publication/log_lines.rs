@@ -68,7 +68,13 @@ impl SharedTables {
   /// `Logging(ctx.system, classOf[TimerScheduler])` makes
   /// (`actor/dungeon/TimerSchedulerImpl.scala:62`).
   pub(crate) fn log_of_timers(&self, level: LogLevel, line: impl FnOnce() -> String) {
-    self.log_of_system(self.log_source_of("TimerScheduler"), None, level, line);
+    self.log_of_part("TimerScheduler", level, line);
+  }
+
+  /// Writes a line of the log that `Logging(system, classOf[part])` makes, where `part` is a class
+  /// of the system that is no actor (`event/Logging.scala:361-364, 583-585`).
+  pub(crate) fn log_of_part(&self, part: &str, level: LogLevel, line: impl FnOnce() -> String) {
+    self.log_of_system(self.log_source_of(part), None, level, line);
   }
 
   /// Returns the source of the lines of `part`, a class of the system that is

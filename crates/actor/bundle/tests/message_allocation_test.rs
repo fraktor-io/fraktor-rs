@@ -92,7 +92,10 @@ fn a_message_takes_one_allocation() {
   assert_eq!((new, with_display, from_hashable), (1, 1, 1));
   assert_eq!(plain.downcast_ref::<Order>(), Some(&order()));
   assert_eq!(shown.display_text(), "order 7");
-  assert_eq!(hashed.consistent_hash_key(), Some(order().consistent_hash_key()));
+  let Some(ConsistentHashKey::Bytes(key)) = hashed.consistent_hash_key() else {
+    panic!("the key of the order is bytes")
+  };
+  assert_eq!(key, order().id.to_le_bytes());
 }
 
 #[test]

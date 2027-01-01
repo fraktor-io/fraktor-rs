@@ -3159,7 +3159,7 @@ nodes:
   status: green
   triage:
     kind: pending
-    reason: 'ConsistentHashingRouterSpec.scala:75-122 has three cases. The key type of the original is encoded by the test, because a router of fraktor takes a key as bytes.'
+    reason: 'ConsistentHashingRouterSpec.scala:75-122 has three cases. They run with a key of type MsgKey, which a registered serializer writes.'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'default-timeout', 'expect-msg']
     premise_flags: []
@@ -3196,6 +3196,18 @@ nodes:
     - test: an_integer_key_is_hashed_over_the_bytes_of_pekkos_primitive_serializers
       kind: auxiliary
       reason: 'Not an upstream case. Checks that an integer key becomes the little-endian bytes of IntSerializer and LongSerializer (PrimitiveSerializers.scala:80-90). The router kinds are described in docs/design/issue-195-deployer.md.'
+    - test: a_key_of_any_type_is_hashed_over_the_bytes_of_its_serializer
+      kind: auxiliary
+      reason: 'Not an upstream case. Checks that a key with a registered serializer goes to the routee for the bytes of that serializer (ConsistentHashing.scala:234). Added in #3564.'
+    - test: a_key_of_any_type_keeps_the_hash_of_bytes_strings_and_integers
+      kind: auxiliary
+      reason: 'Not an upstream case. Checks that bytes, a string and an integer given as a key of any type are hashed like the same key given directly (ConsistentHashing.scala:231-234). Added in #3564.'
+    - test: a_key_that_cannot_be_serialized_gives_a_warning_and_no_routee
+      kind: auxiliary
+      reason: 'Not an upstream case. Checks the warning and the missing routee after a failed serialization (ConsistentHashing.scala:238-242). Added in #3564.'
+    - test: without_routees_no_key_is_serialized
+      kind: auxiliary
+      reason: 'Not an upstream case. Checks that a router without routees does not look at the key (ConsistentHashing.scala:206). Added in #3564.'
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/util/ConstantFunJavaTest.java

@@ -26,7 +26,6 @@ use core::{fmt::Display, num::NonZeroU32};
 use fraktor_actor_domain::routing::ConsistentHashRing;
 
 use crate::kernel::drop_one_by_one::DropOneByOne;
-use crate::kernel::routing::consistent_hashing::ConsistentHashKey;
 use crate::kernel::routing::MurmurHash;
 use crate::kernel::UserValue;
 
@@ -123,12 +122,6 @@ impl<T: Clone + Display> ConsistentHash<T> {
   #[must_use]
   pub fn node_for_str(&self, key: &str) -> Option<&T> {
     self.node_for_hash(MurmurHash::string_hash(key))
-  }
-
-  /// Returns the node responsible for `key`, or `None` if the ring is empty.
-  #[must_use]
-  pub fn node_for_key(&self, key: &ConsistentHashKey) -> Option<&T> {
-    self.node_for_hash(key.hash_value())
   }
 
   fn node_for_hash(&self, hash: i32) -> Option<&T> {

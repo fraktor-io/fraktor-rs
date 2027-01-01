@@ -26,7 +26,6 @@ mod consistent_hashable;
 mod consistent_hashable_envelope;
 mod consistent_hashing_routing_logic;
 mod routee;
-mod self_address;
 
 pub use consistent_hash_key::ConsistentHashKey;
 pub use consistent_hash_mapping::ConsistentHashMapping;

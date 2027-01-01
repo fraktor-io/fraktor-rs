@@ -182,8 +182,7 @@ fn replay_trace(steps: &[Step]) -> Result<(), Box<Departure>> {
   let deployer = Deployer::from_sections([(String::from("/ch"), section)]).expect("deployer");
   let mut system =
     ActorSystem::with_setup("ChMbt", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(deployer));
-  let self_address = system.dead_letters().path().root().address().clone();
-  let logic = ConsistentHashingRoutingLogic::new(self_address, configured_vnodes, ConsistentHashMapping::empty());
+  let logic = ConsistentHashingRoutingLogic::new(&system, configured_vnodes, ConsistentHashMapping::empty());
   let effective_vnodes = logic.virtual_nodes_factor();
   if effective_vnodes as i64 != steps[0].state.effective_vnodes {
     return Err(diverged(

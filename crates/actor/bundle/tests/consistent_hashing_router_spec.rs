@@ -17,6 +17,7 @@
 //! Pekko v2.0.0 parity tests for `ConsistentHash`, `ConsistentHashingPool`,
 //! and `ConsistentHashingGroup` (`ConsistentHashingRouterSpec.scala`, #1254).
 
+use std::any::type_name;
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 
@@ -27,6 +28,7 @@ use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::deploy::{
   Deployer, DeploymentSection, GroupKind, NumberOfInstances, RouterSelection,
 };
+use fraktor_actor_kernel::kernel::actor::logging::{LogEvent, Warning};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -43,6 +45,10 @@ use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_kernel::kernel::routing::{management::GetRoutees, management::Routees, Broadcast, ConsistentHash};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::serialization::NullSerializer;
+
+use crate::support::{with_key_serializer, MsgKey, PanickingKey, RefusedKey, UnboundKey};
+
 struct EchoActor;
 
 impl Actor for EchoActor {
@@ -71,29 +77,14 @@ struct MappedMsg {
   key: String,
 }
 
-/// The original's `MsgKey`, a key that is neither bytes nor a string. Pekko
-/// writes it with Java serialization; here the key says how it is written.
-struct MsgKey {
-  name: &'static str,
-}
-
-impl From<MsgKey> for ConsistentHashKey {
-  fn from(key: MsgKey) -> Self {
-    Self::from(format!("MsgKey({})", key.name))
-  }
-}
-
 type TestWorld = (ActorSystem, ActorRef, Arc<Mutex<Vec<Message>>>, Arc<Mutex<Vec<DeadLetter>>>);
 
 fn new_system(name: &str, deployments: &[(&str, DeploymentSection)]) -> TestWorld {
-  let mut system = if deployments.is_empty() {
-    ActorSystem::new(name, Arc::new(ChannelBoundary::new()))
-  } else {
-    let deployer =
-      Deployer::from_sections(deployments.iter().map(|(path, section)| (String::from(*path), section.clone())))
-        .expect("valid deployments");
-    ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(deployer))
-  };
+  let deployer =
+    Deployer::from_sections(deployments.iter().map(|(path, section)| (String::from(*path), section.clone())))
+      .expect("valid deployments");
+  let setup = with_key_serializer(ActorSystemSetup::empty().with_setup(deployer));
+  let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
   let replies: Arc<Mutex<Vec<Message>>> = Arc::default();
   let probe = system.function_ref("probe", {
     let replies = replies.clone();
@@ -318,7 +309,7 @@ fn upstream_world() -> (TestWorld, ActorRef) {
 
 /// The keys of the original, each with the message that its envelope carries.
 fn upstream_keys() -> [(ConsistentHashKey, &'static str); 3] {
-  [("a".into(), "AA"), (17.into(), "BB"), (MsgKey { name: "c" }.into(), "CC")]
+  [("a".into(), "AA"), (17.into(), "BB"), (ConsistentHashKey::of(MsgKey::new("c")), "CC")]
 }
 
 // consistent hashing router must "create routees from configuration"
@@ -361,13 +352,13 @@ fn select_destination_with_defined_hash_mapping() {
 }
 
 // Pekko hashes a key that is neither bytes nor a string over the bytes its
-// serializer writes (`ConsistentHashing.scala:236`). `LongSerializer` and
+// serializer writes (`ConsistentHashing.scala:234`). `LongSerializer` and
 // `IntSerializer` write the low byte first (`PrimitiveSerializers.scala:42-52, 80-90`).
 #[test]
 fn an_integer_key_is_hashed_over_the_bytes_of_pekkos_primitive_serializers() {
   let bytes = |key: ConsistentHashKey| match key {
     | ConsistentHashKey::Bytes(bytes) => bytes,
-    | ConsistentHashKey::String(text) => panic!("an integer key became the string {text:?}"),
+    | other => panic!("an integer key became {other:?}"),
   };
   assert_eq!(bytes(17_i32.into()), [17, 0, 0, 0]);
   assert_eq!(bytes(0x0102_0304_i32.into()), [4, 3, 2, 1]);
@@ -376,4 +367,128 @@ fn an_integer_key_is_hashed_over_the_bytes_of_pekkos_primitive_serializers() {
   assert_eq!(bytes(0x0102_0304_0506_0708_i64.into()), [8, 7, 6, 5, 4, 3, 2, 1]);
   assert_eq!(bytes((-2_i64).into()), [0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
   assert_eq!(bytes(0x0102_0304_0506_0708_u64.into()), [8, 7, 6, 5, 4, 3, 2, 1]);
+}
+
+/// The source and the text of each warning.
+type Warnings = Arc<Mutex<Vec<(String, String)>>>;
+
+/// A pool of five echo actors, and the texts of the warnings that its system logs with their sources.
+fn world_with_warnings(name: &str) -> (TestWorld, ActorRef, Warnings) {
+  let mut world = new_system(name, &[]);
+  let warnings = Warnings::default();
+  let listener = world.0.function_ref("warnings", {
+    let warnings = warnings.clone();
+    move |_, message| {
+      let warning = message.downcast_ref::<Warning>().expect("a warning");
+      let text = warning.message().map(ToString::to_string).unwrap_or_default();
+      warnings.lock().unwrap().push((warning.log_source().to_string(), text));
+    }
+  });
+  assert!(world.0.event_stream().subscribe(Some(listener), EventClass::of::<Warning>()));
+  let pool = RouterConfig::new(PoolKind::ConsistentHashing { virtual_nodes_factor: 10 }, 5);
+  let router = world.0.actor_of(Props::new(|| EchoActor).with_router(pool));
+  world.0.run_until_idle();
+  (world, router, warnings)
+}
+
+// `currentConsistenHash.nodeFor(SerializationExtension(system).serialize(x).get)` (`ConsistentHashing.scala:234`)
+#[test]
+fn a_key_of_any_type_is_hashed_over_the_bytes_of_its_serializer() {
+  let ((mut system, probe, replies, letters), router, warnings) = world_with_warnings("ConsistentHashObjectKeySpec");
+  let mut destinations = Vec::new();
+  for name in (0..20).map(|number| format!("customer-{number}")) {
+    let bytes = Message::new(ConsistentHashableEnvelope::new((), MsgKey::wire_bytes(&name)));
+    let expected = destination(&mut system, &router, bytes, &probe, &replies);
+    let key = ConsistentHashKey::of(MsgKey::new(name.as_str()));
+    let envelope = Message::new(ConsistentHashableEnvelope::new((), key.clone()));
+    assert_eq!(destination(&mut system, &router, envelope, &probe, &replies), expected, "{name} in an envelope");
+    let hashable = Message::from_hashable(KeyedMsg { key });
+    assert_eq!(destination(&mut system, &router, hashable, &probe, &replies), expected, "{name} of the message");
+    if !destinations.contains(&expected) {
+      destinations.push(expected);
+    }
+  }
+  assert!(destinations.len() > 1, "the keys have more than one routee");
+  assert!(letters.lock().unwrap().is_empty());
+  assert_eq!(*warnings.lock().unwrap(), []);
+}
+
+// The match looks at the type of the data, so a string is never serialized (`ConsistentHashing.scala:231-234`).
+// The built-in serializers write an integer as the conversion from an integer does.
+#[test]
+fn a_key_of_any_type_keeps_the_hash_of_bytes_strings_and_integers() {
+  let ((mut system, probe, replies, _letters), router, warnings) = world_with_warnings("ConsistentHashPlainKeySpec");
+  let text = |number: usize| format!("key-{number}");
+  for number in 0..20 {
+    for (plain, object) in [
+      (ConsistentHashKey::from(text(number)), ConsistentHashKey::of(text(number))),
+      (text(number).into_bytes().into(), ConsistentHashKey::of(text(number).into_bytes())),
+      ((number as i32).into(), ConsistentHashKey::of(number as i32)),
+      ((number as i64).into(), ConsistentHashKey::of(number as i64)),
+    ] {
+      let message = format!("{plain:?}");
+      let plain = Message::new(ConsistentHashableEnvelope::new((), plain));
+      let expected = destination(&mut system, &router, plain, &probe, &replies);
+      let object = Message::new(ConsistentHashableEnvelope::new((), object));
+      assert_eq!(destination(&mut system, &router, object, &probe, &replies), expected, "{message}");
+    }
+  }
+  for text in ["a", "b", "c", "d", "e", "f"] {
+    let plain = Message::new(ConsistentHashableEnvelope::new((), text));
+    let expected = destination(&mut system, &router, plain, &probe, &replies);
+    let object = Message::new(ConsistentHashableEnvelope::new((), ConsistentHashKey::of(text)));
+    assert_eq!(destination(&mut system, &router, object, &probe, &replies), expected, "{text}");
+  }
+  assert_eq!(*warnings.lock().unwrap(), []);
+}
+
+// `case NonFatal(e) => log.warning(..); NoRoutee` (`ConsistentHashing.scala:238-242`)
+#[test]
+fn a_key_that_cannot_be_serialized_gives_a_warning_and_no_routee() {
+  let ((mut system, probe, replies, letters), router, warnings) = world_with_warnings("ConsistentHashFailedKeySpec");
+  let unbound = type_name::<UnboundKey>();
+  for (key, text, reason) in [
+    (
+      ConsistentHashKey::of(UnboundKey),
+      unbound,
+      format!("No configured serialization-bindings for class [{unbound}]").as_str(),
+    ),
+    (ConsistentHashKey::of(RefusedKey), type_name::<RefusedKey>(), "the serializer refuses the key"),
+    (ConsistentHashKey::of(PanickingKey), type_name::<PanickingKey>(), "the serializer broke down"),
+    (
+      ConsistentHashKey::of(Message::with_display(2.5_f64)),
+      "2.5",
+      "No configured serialization-bindings for class [f64]",
+    ),
+    (ConsistentHashKey::of(NullSerializer::null_message()), "null", "Unexpected hashdata: null"),
+  ] {
+    router.tell(ConsistentHashableEnvelope::new("payload", key), probe.clone());
+    system.run_until_idle();
+    assert!(replies.lock().unwrap().is_empty(), "no routee gets the message with the key {text}");
+    let letter = letters.lock().unwrap().pop().expect("a dead letter");
+    assert_eq!(letter.message().downcast_ref::<&str>(), Some(&"payload"), "the envelope is stripped");
+    assert_eq!(
+      warnings.lock().unwrap().split_off(0),
+      [(
+        String::from("ConsistentHashingRoutingLogic(fraktor://ConsistentHashFailedKeySpec)"),
+        format!("Couldn't route message with consistent hash key [{text}] due to [{reason}]"),
+      )]
+    );
+  }
+  // The router goes on.
+  let message = Message::new(ConsistentHashableEnvelope::new((), ConsistentHashKey::of(MsgKey::new("c"))));
+  destination(&mut system, &router, message, &probe, &replies);
+}
+
+// `if (routees.isEmpty) NoRoutee` comes before the key (`ConsistentHashing.scala:206`).
+#[test]
+fn without_routees_no_key_is_serialized() {
+  let ((mut system, probe, _replies, letters), _router, warnings) = world_with_warnings("ConsistentHashNoRouteeSpec");
+  let pool = RouterConfig::new(PoolKind::ConsistentHashing { virtual_nodes_factor: 10 }, 0);
+  let router = system.actor_of(Props::new(|| EchoActor).with_router(pool));
+  system.run_until_idle();
+  router.tell(ConsistentHashableEnvelope::new("payload", ConsistentHashKey::of(PanickingKey)), probe);
+  system.run_until_idle();
+  assert_eq!(letters.lock().unwrap().len(), 1);
+  assert_eq!(*warnings.lock().unwrap(), []);
 }
