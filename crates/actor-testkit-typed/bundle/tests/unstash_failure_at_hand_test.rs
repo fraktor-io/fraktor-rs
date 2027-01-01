@@ -25,7 +25,11 @@
 //! (`ActorAdapter.scala:156-166`). Pekko's `SupervisionSpec` and `StashSpec`
 //! have no case for either.
 
-use std::{panic::panic_any, sync::mpsc, time::Duration};
+use std::{
+  panic::{catch_unwind, panic_any, AssertUnwindSafe},
+  sync::{mpsc, Arc, Weak},
+  time::Duration,
+};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_kernel::{
@@ -41,6 +45,7 @@ const RESTART_LOGGED: &str = "Supervisor RestartSupervisor saw failure: boom";
 const RESUME_LOGGED: &str = "Supervisor ResumeSupervisor saw failure: boom";
 const STOP_LOGGED: &str = "Supervisor StopSupervisor saw failure: boom";
 const NOTHING: [&str; 0] = [];
+const NO_VALUES: [bool; 0] = [];
 
 type Context<'a, T> = &'a mut dyn ActorContext<T>;
 type Next<T> = Result<Behavior<T>, ActorError>;
@@ -309,5 +314,154 @@ fn a_behavior_test_kit_resumes_with_the_behavior_of_the_failure_handed_on() {
       kit.run(message);
     }
     assert_eq!(events.try_iter().collect::<Vec<_>>(), [format!("{name} took ping")]);
+  }
+}
+
+/// Tells of a value that only the behavior of a failed unstash owns.
+type Owned = mpsc::Sender<Weak<()>>;
+
+/// Hands `message` with an unstash to a behavior that fails at it, answers `ping`, and owns a value.
+fn unstash_into_owner(ctx: Context<'_, &'static str>, message: &'static str, owned: &Owned) -> Next<&'static str> {
+  let value = Arc::new(());
+  drop(owned.send(Arc::downgrade(&value)));
+  let owner = Behaviors::try_receive(move |_ctx: Context<'_, &'static str>, message| {
+    let _owned = &value;
+    if message == "ping" {
+      Ok(Behaviors::same())
+    } else {
+      Err(failure(message))
+    }
+  });
+  unstash(ctx, message, &owner)
+}
+
+/// Handles the failure of an unstash at each message and each signal. After that it fails at `fail`, and
+/// panics at `panic`.
+fn handling(owned: &Owned) -> Behavior<&'static str> {
+  let (at_message, at_signal) = (owned.clone(), owned.clone());
+  Behaviors::try_receive_with_signal(
+    move |ctx: Context<'_, &'static str>, message: &'static str| {
+      assert!(unstash_into_owner(ctx, message, &at_message).is_err());
+      match message {
+        | "fail" => Err(failure("own")),
+        | "panic" => panic_any(TestError::new("own")),
+        | _ => Ok(Behaviors::same()),
+      }
+    },
+    move |ctx, _signal: &Signal| {
+      assert!(unstash_into_owner(ctx, "boom", &at_signal).is_err());
+      Ok(Behaviors::same())
+    },
+  )
+}
+
+/// Returns for each value since the last call whether a behavior still owns it.
+fn still_owned(values: &mpsc::Receiver<Weak<()>>) -> Vec<bool> {
+  values.try_iter().map(|value| value.upgrade().is_some()).collect()
+}
+
+/// `UnstashException` is garbage once the turn that handled it is over, and its behavior with it. So the
+/// stubbed context lets go of the behavior at the end of each turn, as the actor does.
+#[test]
+fn a_behavior_test_kit_drops_the_behavior_of_a_handled_failure_with_the_turn() {
+  let (owned, values) = mpsc::channel();
+  let mut kit = BehaviorTestKit::new(Behaviors::setup(move |ctx| {
+    assert!(unstash_into_owner(ctx, "boom", &owned).is_err());
+    handling(&owned)
+  }));
+  let mut turns = vec![("start", still_owned(&values))];
+  kit.run("boom");
+  turns.push(("run", still_owned(&values)));
+  kit.self_inbox().actor_ref().tell("boom");
+  kit.run_one();
+  turns.push(("run_one", still_owned(&values)));
+  kit.signal(&Signal::PreRestart);
+  turns.push(("signal", still_owned(&values)));
+  assert!(kit.try_run("fail").is_err());
+  turns.push(("failure", still_owned(&values)));
+  assert!(catch_unwind(AssertUnwindSafe(|| kit.run("panic"))).is_err());
+  turns.push(("panic", still_owned(&values)));
+
+  // A turn that fails is followed by the one of `PostStop`.
+  let (one, two) = (vec![false], vec![false; 2]);
+  let released =
+    [("start", &one), ("run", &one), ("run_one", &one), ("signal", &one), ("failure", &two), ("panic", &two)];
+  assert_eq!(turns, released.map(|(turn, values)| (turn, values.clone())));
+}
+
+#[test]
+fn the_behavior_test_kit_of_a_child_drops_the_behavior_of_a_handled_failure_with_the_turn() {
+  let (owned, values) = mpsc::channel();
+  let (children, spawned) = mpsc::channel();
+  let mut kit = BehaviorTestKit::<&'static str>::new(Behaviors::setup(move |ctx| {
+    let owned = owned.clone();
+    let child = Behaviors::setup(move |ctx| {
+      assert!(unstash_into_owner(ctx, "boom", &owned).is_err());
+      handling(&owned)
+    });
+    drop(children.send(ctx.spawn(child, "child")));
+    Behaviors::empty()
+  }));
+  let child = spawned.try_recv().expect("the child is spawned");
+  assert_eq!(still_owned(&values), [false], "start");
+  let child_kit = kit.child_test_kit(&child);
+  child_kit.run("boom");
+  assert_eq!(still_owned(&values), [false], "run");
+  child_kit.signal(&Signal::PreRestart);
+  assert_eq!(still_owned(&values), [false], "signal");
+}
+
+/// The end of the turn takes the behavior of the failure that was left, and not the one that the
+/// supervisor goes on with.
+#[test]
+fn a_behavior_test_kit_keeps_only_the_behavior_it_resumes_with() {
+  for is_first in [true, false] {
+    let (owned, values) = mpsc::channel();
+    let twice = Behaviors::try_receive(move |ctx: Context<'_, &'static str>, message| {
+      let (earlier, later) = (unstash_into_owner(ctx, message, &owned), unstash_into_owner(ctx, message, &owned));
+      if is_first {
+        earlier
+      } else {
+        later
+      }
+    });
+    let mut kit = BehaviorTestKit::new(supervised(twice, SupervisorStrategy::resume()));
+    kit.run("boom");
+    assert_eq!(still_owned(&values), [is_first, !is_first]);
+    kit.run("ping");
+    assert_eq!(still_owned(&values), NO_VALUES, "`twice` would have made new values");
+  }
+}
+
+/// A value of the user whose drop panics stays inside, and the next turn runs as ever.
+#[test]
+fn a_behavior_test_kit_outlives_a_panic_in_the_drop_of_a_handled_failure() {
+  struct Frail(Events);
+
+  impl Drop for Frail {
+    fn drop(&mut self) {
+      tell(&self.0, "dropped");
+      panic_any(TestError::new("drop"));
+    }
+  }
+
+  let (dropped, drops) = mpsc::channel();
+  let handling = Behaviors::try_receive(move |ctx: Context<'_, &'static str>, message| {
+    for _ in 0..2 {
+      let frail = Frail(dropped.clone());
+      let owner = Behaviors::try_receive(move |_ctx: Context<'_, &'static str>, message| {
+        let _owned = &frail;
+        Err(failure(message))
+      });
+      let stash = StashBuffer::new(1);
+      stash.stash(message);
+      assert!(stash.try_unstash_all(ctx, owner).is_err());
+    }
+    Ok(Behaviors::same())
+  });
+  let mut kit = BehaviorTestKit::new(handling);
+  for turn in ["first", "second"] {
+    kit.run("boom");
+    assert_eq!(drops.try_iter().count(), 2, "{turn} turn");
   }
 }

@@ -97,15 +97,11 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
 
   fn started(initial_behavior: Behavior<T>, mut context: StubbedActorContext<T>) -> Self {
     let returned = UserValue::new(initial_behavior);
-    let current = {
-      let _guard = context.enter_actor_thread();
-      returned
-        .clone()
-        .start(&mut context)
-        .unwrap_or_else(|err| panic!("behavior failed to start: {err}"))
-        .validate_as_initial()
-    };
-    let current = UserValue::new(current);
+    let started = context.run_turn(|context| {
+      let started = returned.clone().start(context);
+      started.unwrap_or_else(|err| panic!("behavior failed to start: {err}")).validate_as_initial()
+    });
+    let current = UserValue::new(started.unwrap_or_else(|payload| panic::resume_unwind(payload)));
     context.set_current_behavior(current.clone());
     context.system().run_all_tasks();
     Self { context, current, returned }
@@ -138,12 +134,11 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   /// Re-raises a panic after delivering `PostStop` when the behavior or a task
   /// panics.
   pub fn try_run(&mut self, message: T) -> Result<(), ActorError> {
-    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-      let _guard = self.context.enter_actor_thread();
-      let returned = self.current.interpret_message(&mut self.context, message)?.into_behavior();
-      let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
+    let outcome = self.context.run_turn(|context| {
+      let returned = self.current.interpret_message(context, message)?.into_behavior();
+      let current = returned.clone().canonicalize(&self.current, context)?;
       Ok((returned, current))
-    }));
+    });
     self.finish_run(outcome)
   }
 
@@ -164,27 +159,26 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   /// and `AdaptPiped` envelopes inside the actor-thread guard before
   /// interpreting and canonicalizing against `self.current`.
   fn try_run_any(&mut self, raw: Box<dyn Any + Send>) -> Result<(), ActorError> {
-    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-      let _guard = self.context.enter_actor_thread();
-      let message = self.intercept_adapted_message(raw);
+    let outcome = self.context.run_turn(|context| {
+      let message = Self::intercept_adapted_message(context, raw);
       let returned = match message.downcast::<T>() {
-        | Ok(typed) => self.current.interpret_message(&mut self.context, *typed)?.into_behavior(),
-        | Err(erased) => self.current.interpret_any_message(&mut self.context, erased)?,
+        | Ok(typed) => self.current.interpret_message(context, *typed)?.into_behavior(),
+        | Err(erased) => self.current.interpret_any_message(context, erased)?,
       };
-      let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
+      let current = returned.clone().canonicalize(&self.current, context)?;
       Ok((returned, current))
-    }));
+    });
     self.finish_run(outcome)
   }
 
   /// Unwraps internal adapter envelopes (`AdaptRegistered`, `AdaptPiped`),
   /// mirroring `BehaviorTestKitImpl.Interceptor.aroundReceive`
   /// (`BehaviorTestKitImpl.scala:215-239`).
-  fn intercept_adapted_message(&self, raw: Box<dyn Any + Send>) -> Box<dyn Any + Send> {
+  fn intercept_adapted_message(context: &StubbedActorContext<T>, raw: Box<dyn Any + Send>) -> Box<dyn Any + Send> {
     match raw.downcast::<AdaptRegistered>() {
       | Ok(envelope) => {
         let (message_type, payload) = envelope.into_parts();
-        self.context.adapt_registered(message_type, payload)
+        context.adapt_registered(message_type, payload)
       },
       | Err(raw) => match raw.downcast::<AdaptPiped>() {
         | Ok(piped) => piped.adapt(),
@@ -237,12 +231,11 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   ///
   /// Re-raises a panic after delivering `PostStop` when the behavior panics.
   pub fn try_signal(&mut self, signal: &Signal) -> Result<(), ActorError> {
-    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-      let _guard = self.context.enter_actor_thread();
-      let returned = self.current.interpret_signal(&mut self.context, signal)?;
-      let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
+    let outcome = self.context.run_turn(|context| {
+      let returned = self.current.interpret_signal(context, signal)?;
+      let current = returned.clone().canonicalize(&self.current, context)?;
       Ok((returned, current))
-    }));
+    });
     self.advance(outcome)
   }
 
@@ -429,12 +422,11 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
 
   fn send_post_stop_on_failure(&mut self) {
     let current = self.current.clone();
-    let stopped = panic::catch_unwind(AssertUnwindSafe(|| {
-      let _guard = self.context.enter_actor_thread();
-      if let Ok(next) = current.interpret_signal(&mut self.context, &Signal::PostStop) {
-        drop(next.canonicalize(&current, &mut self.context));
+    let stopped = self.context.run_turn(|context| {
+      if let Ok(next) = current.interpret_signal(context, &Signal::PostStop) {
+        drop(next.canonicalize(&current, context));
       }
-    }));
+    });
     drop(stopped);
   }
 
