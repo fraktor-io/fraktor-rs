@@ -12,11 +12,15 @@
 // question. Either side may be a node without this check (`NoopSessionVerifier`), which takes every peer. Only then
 // does the check of the other side decide, because two nodes with the check always agree.
 //
+// A node judges a peer by the certificate that it shows to this peer. In Pekko the engines and the verifier of a
+// node are made of one certificate. A node of fraktor may show one certificate as a server and another one as a
+// client. The one that it does not show in a handshake has no say in it.
+//
 // Left out: a common name that shares its relative distinguished name with other attributes, and certificates that
 // cannot be read. The unit tests of the reader have them.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/X509Readers.scala:31-53, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/SessionVerifier.scala:27-79, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/RotatingKeysSSLEngineProvider.scala:171-176, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-150
+// impl: remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/X509Readers.scala:31-53, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/SessionVerifier.scala:27-79, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/RotatingKeysSSLEngineProvider.scala:108-119, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/RotatingKeysSSLEngineProvider.scala:171-176, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-150
 // spec: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ssl/PeerSubjectVerifierSpec.scala:29-47, remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ssl/X509ReadersSpec.scala:25-39
 // Differences: none.
 module remote_peer_subject_verifier_contract {
@@ -47,10 +51,15 @@ module remote_peer_subject_verifier_contract {
     otherNames: Set(),
   }
 
+  // fraktor-added: a certificate whose name no side of a handshake shows.
+  pure val NOBODY: Certificate = { commonName: Named("nobody.example.com"), dnsNames: Set(), otherNames: Set() }
+
   // fraktor-added: two nodes with the check and the same certificate.
   pure val SAME: Offer = {
     client: EXAMPLE_ONE,
     server: EXAMPLE_ONE,
+    clientSpare: Shown,
+    serverSpare: Shown,
     clientVerifier: PeerSubjectVerifier,
     serverVerifier: PeerSubjectVerifier,
   }
@@ -64,8 +73,19 @@ module remote_peer_subject_verifier_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/SessionVerifier.scala:35-45
   type Verifier = PeerSubjectVerifier | NoopSessionVerifier
 
+  // fraktor-added: the certificate of a node for the role that it does not play in a handshake. It is the one that the
+  // node shows, as always in Pekko, or has the names of the peer, or a name that nobody else has.
+  type Spare = Shown | LikeThePeer | LikeNobody
+
   // fraktor-added: what the two sides bring to a handshake.
-  type Offer = { client: Certificate, server: Certificate, clientVerifier: Verifier, serverVerifier: Verifier }
+  type Offer = {
+    client: Certificate,
+    server: Certificate,
+    clientSpare: Spare,
+    serverSpare: Spare,
+    clientVerifier: Verifier,
+    serverVerifier: Verifier,
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/SessionVerifier.scala:27-30
   type Outcome = Idle | Open | ClientRefused | ServerRefused
@@ -106,17 +126,28 @@ module remote_peer_subject_verifier_contract {
   pure def refuses(verifier: Verifier, own: Set[str], peer: Set[str]): bool =
     verifier == PeerSubjectVerifier and not(shares(own, peer))
 
+  // fraktor-added: the subject names of the certificate that a node keeps for its other role.
+  pure def spareNames(spare: Spare, shown: Certificate, peer: Certificate): Set[str] = subjectNames(match spare {
+    | Shown => shown
+    | LikeThePeer => peer
+    | LikeNobody => NOBODY
+  })
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-150
-  pure def connected(s: State, offer: Offer): State = {
+  pure def judged(s: State, offer: Offer, clientOwn: Set[str], serverOwn: Set[str]): State = {
     val client = subjectNames(offer.client)
     val server = subjectNames(offer.server)
     val after = { ...s, connections: s.connections + 1, offer: offer }
-    if (refuses(offer.clientVerifier, client, server))
-      { ...after, outcome: ClientRefused, peerNames: server, ownNames: client }
-    else if (refuses(offer.serverVerifier, server, client))
-      { ...after, outcome: ServerRefused, peerNames: client, ownNames: server }
+    if (refuses(offer.clientVerifier, clientOwn, server))
+      { ...after, outcome: ClientRefused, peerNames: server, ownNames: clientOwn }
+    else if (refuses(offer.serverVerifier, serverOwn, client))
+      { ...after, outcome: ServerRefused, peerNames: client, ownNames: serverOwn }
     else { ...after, outcome: Open, peerNames: Set(), ownNames: Set() }
   }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/RotatingKeysSSLEngineProvider.scala:108-119
+  pure def connected(s: State, offer: Offer): State =
+    judged(s, offer, subjectNames(offer.client), subjectNames(offer.server))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/RotatingKeysSSLEngineProvider.scala:82-83
   action init: bool = state' = initial
@@ -130,11 +161,15 @@ module remote_peer_subject_verifier_contract {
     nondet serverDns = NAMES.powerset().oneOf()
     nondet clientOther = Set(Set(), Set("example.com")).oneOf()
     nondet serverOther = Set(Set(), Set("example.com")).oneOf()
+    nondet clientSpare = Set(Shown, LikeThePeer, LikeNobody).oneOf()
+    nondet serverSpare = Set(Shown, LikeThePeer, LikeNobody).oneOf()
     nondet clientVerifier = Set(PeerSubjectVerifier, NoopSessionVerifier).oneOf()
     nondet serverVerifier = Set(PeerSubjectVerifier, NoopSessionVerifier).oneOf()
     val offer = {
       client: { commonName: clientName, dnsNames: clientDns, otherNames: clientOther },
       server: { commonName: serverName, dnsNames: serverDns, otherNames: serverOther },
+      clientSpare: clientSpare,
+      serverSpare: serverSpare,
       clientVerifier: clientVerifier,
       serverVerifier: serverVerifier,
     }
@@ -185,6 +220,22 @@ module remote_peer_subject_verifier_contract {
   action mutantSkipServer: bool = handshake((offer, after) =>
     connected(state, { ...offer, serverVerifier: NoopSessionVerifier }))
 
+  // fraktor-added: negative control, a client that judges by the certificate it would show as a server.
+  action mutantSpareOfClient: bool = handshake((offer, after) => judged(
+    state,
+    offer,
+    spareNames(offer.clientSpare, offer.client, offer.server),
+    subjectNames(offer.server),
+  ))
+
+  // fraktor-added: negative control, a server that judges by the certificate it would show as a client (#3689).
+  action mutantSpareOfServer: bool = handshake((offer, after) => judged(
+    state,
+    offer,
+    subjectNames(offer.client),
+    spareNames(offer.serverSpare, offer.server, offer.client),
+  ))
+
   // fraktor-added: negative control, a verifier that wants all names of the peer to be local ones.
   action mutantWantAllNames: bool = handshake((offer, after) => {
     val client = subjectNames(offer.client)
@@ -208,6 +259,12 @@ module remote_peer_subject_verifier_contract {
 
   // fraktor-added: the walks of `mutantSkipServer`.
   action mutantStepSkipServer: bool = any { reconnect, mutantSkipServer }
+
+  // fraktor-added: the walks of `mutantSpareOfClient`.
+  action mutantStepSpareOfClient: bool = any { reconnect, mutantSpareOfClient }
+
+  // fraktor-added: the walks of `mutantSpareOfServer`.
+  action mutantStepSpareOfServer: bool = any { reconnect, mutantSpareOfServer }
 
   // fraktor-added: the walks of `mutantWantAllNames`.
   action mutantStepWantAllNames: bool = any { reconnect, mutantWantAllNames }
@@ -258,6 +315,26 @@ module remote_peer_subject_verifier_contract {
       state.ownNames == Set("two.example.com", "example.com"),
       invariant,
     })
+
+  // fraktor-added: the server has a certificate with the name of the peer, but does not show it in this handshake.
+  run spareNameIsNotSharedTest = init
+    .then(state' = connected(state, {
+      ...SAME,
+      client: ISLAND,
+      server: EXAMPLE_TWO,
+      serverSpare: LikeThePeer,
+      clientVerifier: NoopSessionVerifier,
+    }))
+    .expect(and {
+      state.outcome == ServerRefused,
+      state.ownNames == Set("two.example.com", "example.com"),
+      invariant,
+    })
+
+  // fraktor-added: the certificates for the other roles share no name with the peers, and nobody asks for them.
+  run spareNameIsNotMissedTest = init
+    .then(state' = connected(state, { ...SAME, clientSpare: LikeNobody, serverSpare: LikeNobody }))
+    .expect(state.outcome == Open and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ssl/X509ReadersSpec.scala:30-39
   run subjectNamesTest = init.expect(and {
