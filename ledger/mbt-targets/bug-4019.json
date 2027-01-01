@@ -1,0 +1,18 @@
+{
+  "issue": 4019,
+  "behavior": "An actor system drops its extensions one by one when its owner loses it, and keeps the panic of each drop inside, so two extensions that panic as they are dropped do not end the process. That holds for a running system, for a terminated one, and behind a panic of the owner. The adapter of the system goes behind every extension. An extension whose id failed while it was created goes at once, and the caller gets the failure. Pekko v2.0.0 keeps extensions in a ConcurrentHashMap and leaves them to the garbage collector (actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1202)",
+  "spec": "crates/actor/kernel/specs/boundary/system_extensions_drop_boundary.qnt",
+  "module": "system_extensions_drop_boundary",
+  "run": "droppedSystemDropsBothExtensionsTest",
+  "replay": "system-extensions-drop",
+  "evidence": {
+    "operation": "Extensions whose Drop panics go into a real ActorSystem through register_extension, and an adapter whose Drop panics goes in through cached_adapter. Some ids fail because their creation looks them up. The owner terminates the system or not, and then drops it or panics",
+    "observation": "The numbers of the dropped extensions, their place before or behind the adapter, whether they find the map of the extensions locked, the panics that reach the owner, and an actor of another system that still answers all follow the model. The walks let one and several extensions go at both ends, with and without an adapter, and before and after the end of the system. The seven broken models differ at their own action",
+    "pending": {
+      "quint": "Locally, quint test passes all 11 runs and quint verify finds no violation in 7 steps. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, the cached walks pass at time factors 1 and 3. The live replay runs in the quint job. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, system_extensions_drop_rejects_the_cached_mutants names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the kernel sources of main at 8ca3c990c7, all 7 child processes of crates/actor/bundle/tests/system_extensions_drop_test.rs fail, 5 of them with SIGABRT, and the cached replay ends with SIGABRT, `panic in a destructor during cleanup`. The URL of a CI job is not available for that state."
+    }
+  }
+}

@@ -851,6 +851,11 @@ path = "tests/kernel_setup_fields_drop_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "system_extensions_drop_mbt_test"
+path = "tests/system_extensions_drop_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "system_extensions_drop_test"
 path = "tests/system_extensions_drop_test.rs"
 required-features = ["std"]
