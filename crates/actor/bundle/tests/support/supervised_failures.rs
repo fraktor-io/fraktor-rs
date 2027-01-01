@@ -408,7 +408,8 @@ pub(crate) fn supervise(case: Case, setup: ActorSystemSetup, tell: impl Fn(Shown
 }
 
 /// Lets a top-level actor fail on a pool of threads, where the guardian and the actor let go of the
-/// failure at the same time. It waits for at most `limit` until the actor is done with it.
+/// failure at the same time. It waits for at most `limit` until the actor goes on and the log has heard
+/// of the failure, and of the panic of its drop too, which comes behind the drop itself.
 pub(crate) fn supervise_on_threads(case: Case, limit: Duration) -> Shown {
   let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
   let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
@@ -419,8 +420,11 @@ pub(crate) fn supervise_on_threads(case: Case, limit: Duration) -> Shown {
   worker.tell(Order::Fail, worker.no_sender());
   worker.tell(Order::Ping, worker.no_sender());
 
+  let events = if case.drop_panics { 2 } else { 1 };
+  let is_over =
+    |shown: Shown| shown.worker_goes_on && shown.dropped > 0 && shown.received >= events && shown.sunk >= events;
   let deadline = Instant::now() + limit;
-  while Instant::now() < deadline && !(journal.shown().worker_goes_on && journal.shown().dropped > 0) {
+  while Instant::now() < deadline && !is_over(journal.shown()) {
     thread::yield_now();
   }
   let shown = journal.shown();
