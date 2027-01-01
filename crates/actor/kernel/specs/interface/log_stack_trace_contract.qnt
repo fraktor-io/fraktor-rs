@@ -19,11 +19,16 @@ module log_stack_trace_contract {
   pure val ORIGINS: Set[Origin] = Set(Initialization, Kill, UnhandledTerminated, Receive, Restart)
 
   // fraktor-added: every value.
-  pure val VALUES: Set[Value] = Set(ActorKilled, AskTimeout, MyCause, Unknown)
+  pure val VALUES: Set[Value] = Set(
+    ActorKilled, AskTimeout, MyCause, Unknown, BreakerOpen, BreakerTimeout, StatusError, StashOverflow,
+    JavaSerialization
+  )
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:39
   pure val NO_STACK_TRACE: Set[Cause] = Set(
-    ActorKilledException, DeathPactException, AskTimeoutException, ApplicationNoStackTrace
+    ActorKilledException, DeathPactException, AskTimeoutException, ApplicationNoStackTrace,
+    CircuitBreakerOpenException, CircuitBreakerTimeoutException, StatusReplyErrorMessage, StashOverflowException,
+    JavaSerializationException
   )
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1165-1174
@@ -33,6 +38,11 @@ module log_stack_trace_contract {
     | DeathPactException
     | AskTimeoutException
     | ApplicationNoStackTrace
+    | CircuitBreakerOpenException
+    | CircuitBreakerTimeoutException
+    | StatusReplyErrorMessage
+    | StashOverflowException
+    | JavaSerializationException
     | ActorInitializationException
     | PostRestartException
     | OtherThrowable
@@ -42,7 +52,17 @@ module log_stack_trace_contract {
 
   // fraktor-added: what an actor raises itself. `DeathPactException` is not among them, only Pekko makes one.
   // `MyCause` is an exception of the application that mixes in `NoStackTrace` (`LoggerSpec.scala:331`).
-  type Value = ActorKilled | AskTimeout | MyCause | Unknown
+  // The actor raises the last five when it passes on what a breaker, a status reply, `stash` or a serializer gave it.
+  type Value =
+    | ActorKilled
+    | AskTimeout
+    | MyCause
+    | Unknown
+    | BreakerOpen
+    | BreakerTimeout
+    | StatusError
+    | StashOverflow
+    | JavaSerialization
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1165-1174
   type Printed = Nothing | ClassAndMessage | StackTrace
@@ -64,12 +84,22 @@ module log_stack_trace_contract {
     }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Actor.scala:177-284
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:727
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:1084-1088
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/StatusReply.scala:182-184
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Stash.scala:282-284
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:425
   pure def classOfValue(value: Value): Cause =
     match value {
       | ActorKilled => ActorKilledException
       | AskTimeout => AskTimeoutException
       | MyCause => ApplicationNoStackTrace
       | Unknown => OtherThrowable
+      | BreakerOpen => CircuitBreakerOpenException
+      | BreakerTimeout => CircuitBreakerTimeoutException
+      | StatusError => StatusReplyErrorMessage
+      | StashOverflow => StashOverflowException
+      | JavaSerialization => JavaSerializationException
     }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Actor.scala:198-251
@@ -84,6 +114,11 @@ module log_stack_trace_contract {
       | DeathPactException => ClassAndMessage
       | AskTimeoutException => ClassAndMessage
       | ApplicationNoStackTrace => ClassAndMessage
+      | CircuitBreakerOpenException => ClassAndMessage
+      | CircuitBreakerTimeoutException => ClassAndMessage
+      | StatusReplyErrorMessage => ClassAndMessage
+      | StashOverflowException => ClassAndMessage
+      | JavaSerializationException => ClassAndMessage
       | ActorInitializationException => StackTrace
       | PostRestartException => StackTrace
       | OtherThrowable => StackTrace
@@ -126,6 +161,14 @@ module log_stack_trace_contract {
     printed: stackTraceFor(OtherThrowable),
   }
 
+  // fraktor-added: negative control, an exception of Pekko that an actor passes on is printed as an unknown one.
+  action mutantPassedOnWithStackTrace: bool = state' = {
+    origin: Receive,
+    value: StashOverflow,
+    cause: StashOverflowException,
+    printed: stackTraceFor(OtherThrowable),
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1167
   val noTraceExactlyForNoStackTrace: bool =
     (state.printed == ClassAndMessage) == (state.cause.in(NO_STACK_TRACE))
@@ -155,6 +198,15 @@ module log_stack_trace_contract {
     .then(log(Receive, Unknown)).expect(state.printed == StackTrace and invariant)
     .then(log(Kill, Unknown)).expect(state.printed == ClassAndMessage and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1167
+  run passedOnTest = init
+    .then(log(Receive, BreakerOpen)).expect(state.printed == ClassAndMessage and invariant)
+    .then(log(Receive, BreakerTimeout)).expect(state.printed == ClassAndMessage and invariant)
+    .then(log(Receive, StatusError)).expect(state.printed == ClassAndMessage and invariant)
+    .then(log(Receive, StashOverflow)).expect(state.printed == ClassAndMessage and invariant)
+    .then(log(Receive, JavaSerialization)).expect(state.printed == ClassAndMessage and invariant)
+    .then(log(Initialization, StashOverflow)).expect(state.printed == StackTrace and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Actor.scala:198-251
   run wrapperTest = init
     .then(log(Initialization, AskTimeout)).expect(state.printed == StackTrace and invariant)
@@ -167,4 +219,7 @@ module log_stack_trace_contract {
 
   // fraktor-added: the negative control breaks the invariant.
   run mutantOnlyPekkosOwnTest = init.then(mutantOnlyPekkosOwn).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantPassedOnWithStackTraceTest = init.then(mutantPassedOnWithStackTrace).expect(not(invariant))
 }
