@@ -105,6 +105,12 @@ impl Catalogue {
     format!("v1/snapshots/quint-{}/{}.tar.zst", self.quint_version, self.manifests_sha256)
   }
 
+  /// `template` with the names of the snapshot in the place of `{quint_version}` and
+  /// `{manifests_sha256}`.
+  pub(super) fn fill(&self, template: &str) -> String {
+    template.replace("{quint_version}", &self.quint_version).replace("{manifests_sha256}", &self.manifests_sha256)
+  }
+
   /// Writes the archive of all traces into `dir`. Equal manifests give equal bytes: the members are
   /// sorted by hash and carry no time and no owner.
   pub(super) fn build_snapshot(&self, root: &Path, dir: &Path) -> Result<NamedTempFile, String> {

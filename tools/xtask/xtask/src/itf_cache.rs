@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask itf-cache <verify|generate|size-cap|fetch|push>` (#2879, #2887, #2888, #4084):
-//! hash-verified ITF trace cache management.
+//! `xtask itf-cache <verify|generate|size-cap|fetch|push|round-trip>` (#2879, #2887, #2888, #4084,
+//! #4112): hash-verified ITF trace cache management.
 
 mod domain;
 mod generate;
@@ -35,6 +35,7 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     | "size-cap" => execute_size_cap(rest),
     | "fetch" => remote::execute_fetch(rest),
     | "push" => remote::execute_push(rest),
+    | "round-trip" => remote::execute_round_trip(rest),
     | other => Err(format!("unknown itf-cache subcommand `{other}`\n{USAGE}\n{}", remote::USAGE)),
   }
 }

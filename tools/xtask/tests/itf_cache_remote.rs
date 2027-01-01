@@ -296,6 +296,101 @@ fn an_endpoint_in_mixed_case_is_signed_as_it_is_sent() {
   assert!(server.take_log().iter().all(|line| !line.contains("/mirror/")), "the bucket had everything");
 }
 
+/// Each mode fetches from its own source into an empty directory and cannot pass through another.
+#[test]
+fn a_round_trip_proves_the_one_source_of_its_mode() {
+  let (server, full) = (Server::start(), checkout(true));
+  let mirror = publish_mirror(full.path(), &server);
+  assert!(run(full.path(), &server, Some(WRITER), &["push", "--snapshot"]).0);
+  let (blobs, snapshot) = ("/fraktor-itf-cache/v1/blobs/", "/fraktor-itf-cache/v1/snapshots/");
+  let round_trip = |mode: &str, more: &[&str]| {
+    server.take_log();
+    let args = [&["round-trip", "--mode", mode], more].concat();
+    let (passed, output) = run(full.path(), &server, Some(READER), &args);
+    (passed, output, server.take_log())
+  };
+  for (mode, source, prefix) in
+    [("s3-snapshot", snapshot, snapshot), ("s3-blobs", blobs, blobs), ("mirror", mirror.as_str(), "/mirror/")]
+  {
+    let (passed, output, log) = round_trip(mode, &[]);
+    let expected = format!("itf-cache round-trip ({mode}): ok (3 trace(s) fetched, each equal to the checkout)");
+    assert!(passed && output.contains(&expected), "{output}");
+    let asked: Vec<&String> = log.iter().filter(|line| !line.ends_with("/minio/health/live")).collect();
+    assert!(!asked.is_empty() && asked.iter().all(|line| line.starts_with(&format!("GET {source}"))), "{log:?}");
+
+    let hidden = server.with(|state| {
+      let (taken, kept) =
+        std::mem::take(&mut state.objects).into_iter().partition(|(path, _)| path.starts_with(prefix));
+      state.objects = kept;
+      let taken: BTreeMap<String, Vec<u8>> = taken;
+      taken
+    });
+    let (passed, output, _) = round_trip(mode, &[]);
+    assert!(!passed && output.contains("[MISSING_TRACE]") && output.contains("no source has them"), "{mode}: {output}");
+    server.with(|state| state.objects.extend(hidden));
+  }
+
+  let (passed, output, log) = round_trip("s3-blobs", &["--shard", "1/3"]);
+  assert!(passed && output.contains("ok (1 trace(s) fetched") && log.len() == 2, "{output} {log:?}");
+  let (passed, output, _) = round_trip("mirror", &["--shard", "9/9"]);
+  assert!(!passed && output.contains("no trace was selected"), "{output}");
+}
+
+#[test]
+fn a_round_trip_rejects_a_checkout_that_differs_from_the_source() {
+  let (server, full) = (Server::start(), checkout(true));
+  publish_mirror(full.path(), &server);
+  fs::write(full.path().join(trace_path("walk")), "{}").expect("edit trace");
+  let (passed, output) = run(full.path(), &server, None, &["round-trip", "--mode", "mirror"]);
+  assert!(!passed && output.contains(&format!("[ROUND_TRIP_MISMATCH] `{}`", trace_path("walk"))), "{output}");
+}
+
+/// It passes only when the fetch misses the traces. Any other failure would prove nothing.
+#[test]
+fn the_negative_control_passes_only_on_missing_traces() {
+  let (server, full) = (Server::start(), checkout(true));
+  publish_mirror(full.path(), &server);
+  assert!(run(full.path(), &server, Some(WRITER), &["push", "--snapshot"]).0);
+  server.take_log();
+  let control = ["round-trip", "--mode", "negative-control"];
+  let (passed, output) = run(full.path(), &server, Some(READER), &control);
+  assert!(passed && output.contains("3 trace(s) are missing without a source, as expected"), "{output}");
+  assert_eq!(output.matches("[MISSING_TRACE]").count(), 3, "{output}");
+  assert!(server.take_log().is_empty(), "no source is asked");
+
+  let (passed, output) = run(full.path(), &server, Some(READER), &[&control[..], &["--shard", "9/9"]].concat());
+  assert!(!passed && output.contains("the fetch passed without a source"), "{output}");
+  fs::write(full.path().join("package.json"), "{}").expect("break package.json");
+  let (passed, output) = run(full.path(), &server, Some(READER), &control);
+  assert!(!passed && output.contains("package.json must pin one version"), "{output}");
+}
+
+#[test]
+fn a_round_trip_names_what_is_wrong_with_its_call() {
+  let (server, full) = (Server::start(), checkout(true));
+  for (args, reason) in [
+    (&["round-trip"][..], "`--mode` is missing"),
+    (&["round-trip", "--mode", "s3"], "`--mode` must be s3-snapshot, s3-blobs, mirror, or negative-control"),
+    (&["round-trip", "--mode", "s3-blobs"], "no credentials in `ITF_CACHE_S3_ACCESS_KEY_ID`"),
+  ] {
+    let (passed, output) = run(full.path(), &server, None, args);
+    assert!(!passed && output.contains(reason), "{output}");
+  }
+}
+
+/// The mirror keeps the snapshot as a release asset, whose name follows from the manifests.
+#[test]
+fn a_snapshot_in_a_directory_has_its_name_on_the_mirror() {
+  let (server, full) = (Server::start(), checkout(true));
+  let digest = publish_mirror(full.path(), &server).split_once("/mirror/0.35.0-").expect("a mirror path").1.to_owned();
+  let out = TempDir::new().expect("create temp dir");
+  let args = ["push", "--snapshot-out", out.path().to_str().expect("UTF-8 path")];
+  let (passed, output) = run(full.path(), &server, None, &args);
+  assert!(passed, "{output}");
+  let names: Vec<_> = fs::read_dir(out.path()).expect("list").map(|entry| entry.expect("entry").file_name()).collect();
+  assert_eq!(names, [format!("itf-cache-quint-0.35.0-{digest}").as_str()]);
+}
+
 /// The logs of CI are public, and `curl` names the host alone in its errors (#4112).
 #[test]
 fn no_message_names_the_bucket_or_its_key() {
