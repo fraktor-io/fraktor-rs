@@ -28,13 +28,16 @@ fn envelope_question(call: &ExprMethodCall) -> Option<String> {
     .then(|| format!("`{name}`（`MessageEnvelope` の実装）"))
 }
 
+/// Tells whether the name of a parameter means another binding where a call is.
+pub(super) type Hidden<'h> = &'h dyn Fn(&str) -> bool;
+
 /// What a method call under a live guard runs, when it runs code the caller
 /// does not own.
 ///
 /// A comparison counts when the receiver or an argument is a parameter whose
 /// type holds a generic bounded by the trait. `Clone` is judged by
 /// [`clones_bound_generic`].
-pub(super) fn method(call: &ExprMethodCall, cx: &FnContext<'_>) -> Option<String> {
+pub(super) fn method(call: &ExprMethodCall, cx: &FnContext<'_>, hidden: Hidden<'_>) -> Option<String> {
   let name = call.method.to_string();
   if (name == "wake" || name == "wake_by_ref") && call.args.is_empty() {
     return Some(format!("`Waker::{name}`"));
@@ -42,14 +45,14 @@ pub(super) fn method(call: &ExprMethodCall, cx: &FnContext<'_>) -> Option<String
   if let Some(question) = envelope_question(call) {
     return Some(question);
   }
-  if CLONE_METHODS.contains(&name.as_str()) && clones_bound_generic(&call.receiver, cx) {
+  if CLONE_METHODS.contains(&name.as_str()) && clones_bound_generic(&call.receiver, cx, hidden) {
     return Some(format!("`{name}`（`Clone` の実装）"));
   }
   let (trait_name, _) = COMPARE_METHODS.iter().find(|(_, methods)| methods.contains(&name.as_str()))?;
   let operands = iter::once(call.receiver.as_ref()).chain(call.args.iter());
   operands
     .into_iter()
-    .any(|operand| user_key::compares_user_value(operand, trait_name, cx))
+    .any(|operand| user_key::compares_user_value(operand, trait_name, cx, hidden))
     .then(|| format!("`{name}`（`{trait_name}` の実装）"))
 }
 
@@ -60,13 +63,13 @@ pub(super) fn method(call: &ExprMethodCall, cx: &FnContext<'_>) -> Option<String
 /// `messages: VecDeque<T>` holds `T` by value, `VecDeque<Arc<T>>` does not.
 /// Otherwise the receiver must be a parameter whose type holds such a generic,
 /// or the function must return one by value.
-fn clones_bound_generic(receiver: &Expr, cx: &FnContext<'_>) -> bool {
+fn clones_bound_generic(receiver: &Expr, cx: &FnContext<'_>, hidden: Hidden<'_>) -> bool {
   let declared: Vec<bool> =
     field_uses_on_the_way(receiver).iter().filter_map(|field| cx.field_holds_bound(field, "Clone")).collect();
   if !declared.is_empty() {
     return declared.contains(&true);
   }
-  param_with(receiver, "Clone", cx) || cx.returns_bound("Clone")
+  param_with(receiver, "Clone", cx, hidden) || cx.returns_bound("Clone")
 }
 
 /// The name of the parameter closure that `call` runs (`read(cell)`).
@@ -197,7 +200,7 @@ pub(super) fn closure_argument(argument: &Expr, cx: &FnContext<'_>) -> Option<St
 
 /// A comparison operator with an operand that is a parameter typed with a
 /// generic bounded by the trait the operator runs.
-pub(super) fn binary(binary: &ExprBinary, cx: &FnContext<'_>) -> Option<String> {
+pub(super) fn binary(binary: &ExprBinary, cx: &FnContext<'_>, hidden: Hidden<'_>) -> Option<String> {
   let (symbol, trait_name) = match binary.op {
     | BinOp::Eq(_) => ("==", "PartialEq"),
     | BinOp::Ne(_) => ("!=", "PartialEq"),
@@ -209,17 +212,21 @@ pub(super) fn binary(binary: &ExprBinary, cx: &FnContext<'_>) -> Option<String> 
   };
   [&binary.left, &binary.right]
     .into_iter()
-    .any(|operand| user_key::compares_user_value(operand, trait_name, cx))
+    .any(|operand| user_key::compares_user_value(operand, trait_name, cx, hidden))
     .then(|| format!("`{symbol}`（`{trait_name}` の実装）"))
 }
 
 /// Whether `operand` is, after `&`, `*` and parentheses, a parameter typed
-/// with a generic bounded by `trait_name`.
-pub(super) fn param_with(operand: &Expr, trait_name: &str, cx: &FnContext<'_>) -> bool {
+/// with a generic bounded by `trait_name`, and its name is not `hidden`.
+pub(super) fn param_with(operand: &Expr, trait_name: &str, cx: &FnContext<'_>, hidden: Hidden<'_>) -> bool {
   match strip_parens(operand) {
-    | Expr::Reference(reference) => param_with(&reference.expr, trait_name, cx),
-    | Expr::Unary(unary) => param_with(&unary.expr, trait_name, cx),
-    | Expr::Path(path) => path.path.get_ident().is_some_and(|ident| cx.param_has_bound(&ident.to_string(), trait_name)),
+    | Expr::Reference(reference) => param_with(&reference.expr, trait_name, cx, hidden),
+    | Expr::Unary(unary) => param_with(&unary.expr, trait_name, cx, hidden),
+    | Expr::Path(path) => path
+      .path
+      .get_ident()
+      .map(ToString::to_string)
+      .is_some_and(|name| !hidden(&name) && cx.param_has_bound(&name, trait_name)),
     | _ => false,
   }
 }

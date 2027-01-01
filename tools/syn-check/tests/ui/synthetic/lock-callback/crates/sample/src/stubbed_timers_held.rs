@@ -16,6 +16,7 @@ pub struct StubbedTimerScheduler {
   modes: Mutex<HashMap<TimerKey, TimerMode>>,
   aliased: Mutex<Keyed<u32>>,
   cancelled: Mutex<HashSet<TimerKey>>,
+  wrapped: Mutex<Option<Box<HashMap<TimerKey, u32>>>>,
 }
 
 impl StubbedTimerScheduler {
@@ -48,13 +49,17 @@ impl StubbedTimerScheduler {
 
   pub fn first_of_alias(&self, entries: &[Entry]) -> Option<u32> {
     let first = entries.first()?;
-    let counts = self.aliased.lock().unwrap();
-    counts.get(&first.0).copied() // reported
+    self.aliased.lock().unwrap().get(&first.0).copied() // reported
   }
 
   pub fn is_first_cancelled(&self, entries: &[Entry]) -> Option<bool> {
     let first = entries.first()?;
     Some(self.cancelled.lock().unwrap().contains(&first.0)) // reported
+  }
+
+  pub fn first_of_wrapped(&self, entries: &[Entry]) -> Option<u32> {
+    let first = entries.first()?;
+    self.wrapped.lock().unwrap().as_mut()?.remove(&first.0) // reported
   }
 
   pub fn keep_single(&self) {

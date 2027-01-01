@@ -447,9 +447,10 @@ fn timer_keys_that_are_looked_up_under_the_lock_of_issue_3928_are_reported() {
     "`contains`（利用者の",
     "`contains_key`（利用者の",
     "`get`（利用者の",
+    "`remove`（利用者の",
     "`retain`（",
   ];
-  assert_marked("stubbed_timers_held.rs", 8, &causes);
+  assert_marked("stubbed_timers_held.rs", 9, &causes);
   assert_marked("stubbed_timers_released.rs", 0, &[]);
 }
 
@@ -472,12 +473,25 @@ fn lookups_that_run_no_code_of_the_user_pass() {
   assert_marked("stage_timer_keys_elsewhere.rs", 2, &["`remove`（利用者の", "`==`（`PartialEq` の実装）"]);
 }
 
-/// A name that is assigned another guard is judged by the map behind that guard: from a plain map to one of user keys
-/// (also through another name, and when the `let` binds nothing yet), and back. One that is assigned no guard stands
-/// for no map.
+/// A map behind a local name is not followed to its field, through a `let` or an assignment (#1982). The key that is
+/// given in the call decides.
 #[test]
-fn a_reassigned_guard_is_judged_by_its_new_map() {
-  assert_marked("reassigned_guards.rs", 4, &["`get`（利用者の"]);
+fn a_lookup_through_a_local_name_is_judged_by_its_key() {
+  assert_marked("lookups_through_a_name.rs", 2, &["`get`（利用者の"]);
+}
+
+/// A call on a list, an array or a map of maps is no lookup in the maps, also through an alias. One on a wrapper of a
+/// map is.
+#[test]
+fn a_container_of_maps_is_not_one_of_them() {
+  assert_marked("maps_in_containers.rs", 1, &["`remove`（利用者の"]);
+}
+
+/// In a `with` section, a parameter of the closure, of an inner closure or a `let` that hides a parameter of the
+/// function is not judged by the bounds of that parameter.
+#[test]
+fn a_hidden_parameter_is_not_judged_in_a_section() {
+  assert_marked("shadowed_in_section.rs", 2, &["`==`（`PartialEq` の実装）"]);
 }
 
 /// #1745 and #1229: what is reported under a guard is reported in a `with` section too.

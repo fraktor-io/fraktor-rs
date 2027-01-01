@@ -9,11 +9,15 @@ pub struct Registry<K, V> {
   sorted: LockCell<BTreeMap<K, V>>,
   nested: Mutex<Nested<K>>,
   seen: Mutex<HashSet<K>>,
-  ordered: LockCell<BTreeSet<K>>,
+  sets: LockCell<Sets<K>>,
 }
 
 pub struct Nested<K> {
   lists: HashMap<K, Vec<u32>>,
+}
+
+pub struct Sets<K> {
+  ordered: BTreeSet<K>,
 }
 
 impl<K: Hash + Eq + Ord, V> Registry<K, V> {
@@ -33,18 +37,16 @@ impl<K: Hash + Eq + Ord, V> Registry<K, V> {
     })
   }
 
-  pub fn borrowed(&self, requests: &[Request<K>]) -> Option<u32> {
+  pub fn in_a_field_of_the_guard(&self, requests: &[Request<K>]) -> Option<u32> {
     let mut nested = self.nested.lock();
-    let lists = &mut nested.lists;
-    let list = lists.get_mut(&requests.first()?.wanted)?; // reported
+    let list = nested.lists.get_mut(&requests.first()?.wanted)?; // reported
     list.get(0).copied()
   }
 
   pub fn in_a_set(&self, requests: &[Request<K>]) -> Option<bool> {
     let first = requests.first()?;
-    let seen = self.seen.lock();
-    let known = seen.contains(&first.wanted); // reported
-    Some(known || self.ordered.with(|ordered| ordered.contains(&first.wanted))) // reported
+    let known = self.seen.lock().contains(&first.wanted); // reported
+    Some(known || self.sets.with(|sets| sets.ordered.contains(&first.wanted))) // reported
   }
 
   pub fn temporary(&self, key: &K) -> Option<V> {
