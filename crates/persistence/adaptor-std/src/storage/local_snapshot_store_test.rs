@@ -17,6 +17,7 @@
 use std::{
   env, fs, io,
   num::NonZeroUsize,
+  panic::panic_any,
   path::{Path, PathBuf},
   process,
   sync::{
@@ -29,6 +30,12 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::serialization::setup::{SerializationSetup, SerializerDetails};
+use fraktor_actor_kernel::kernel::serialization::{
+  DeserializeContext, SerializableType, SerializationError, SerializationExtension, Serializer, SerializerId,
+};
 use fraktor_persistence_port::{
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PortFuture,
@@ -36,7 +43,7 @@ use fraktor_persistence_port::{
 use fraktor_persistence_tck::{drive_port_future, file_dispatcher};
 use fraktor_persistence_testkit::dilated;
 
-use super::{write_to_log, LocalSnapshotStore, SnapshotLoadFailure};
+use super::{deserialize, write_to_log, LocalSnapshotStore, SnapshotLoadFailure};
 use crate::storage::atomic_io::sync_dir;
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
@@ -605,4 +612,55 @@ fn snapshot_delete_always_syncs_dir_even_after_concurrent_sync_advances_generati
     .expect_err("save fails on sync_dir");
   assert!(matches!(err, SnapshotError::IoFailure(_)));
   assert!(store.core.has_pending_dir_sync(), "failed post-rename sync_dir must remain pending");
+}
+
+/// What a panic carries. Its drop panics as well.
+struct LoudPayload;
+
+impl Drop for LoudPayload {
+  fn drop(&mut self) {
+    panic!("the payload broke");
+  }
+}
+
+/// Panics with a [`LoudPayload`] when it reads.
+struct LoudSerializer;
+
+impl Serializer for LoudSerializer {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(4014)
+  }
+
+  fn class_name(&self) -> &str {
+    "example.LoudSerializer"
+  }
+
+  fn include_manifest(&self) -> bool {
+    false
+  }
+
+  fn to_binary(&self, _message: &Message) -> Result<Vec<u8>, SerializationError> {
+    Ok(Vec::new())
+  }
+
+  fn deserialize_binary(
+    &self,
+    _bytes: &[u8],
+    _manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    panic_any(LoudPayload)
+  }
+}
+
+/// It costs one attempt of the load, as any other state that cannot be read.
+#[test]
+fn a_loud_panic_of_a_serializer_is_a_state_that_cannot_be_read() {
+  let setup = SerializationSetup::new(|_| vec![SerializerDetails::new("loud", Arc::new(LoudSerializer), Vec::new())]);
+  let boundary = Arc::new(ChannelBoundary::new());
+  let system = ActorSystem::with_setup("LoudSerializer", boundary, ActorSystemSetup::empty().with_setup(setup));
+  let serialization = system.extension(&SerializationExtension).expect("the extension of the system");
+  let record = SnapshotRecord { serializer_id: 4014, manifest: String::new(), ..snapshot("orders", 1, 1) };
+  let refused = deserialize(&serialization, &record).expect_err("the serializer panics");
+  assert_eq!(refused.kind(), io::ErrorKind::InvalidData);
 }

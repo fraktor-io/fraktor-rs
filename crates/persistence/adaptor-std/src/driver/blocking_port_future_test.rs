@@ -16,9 +16,12 @@
 
 use fraktor_actor_port::{thread::NoThread, ExecutionFailure, RejectedExecution, Runnable};
 use std::{
+  env,
   future::Future,
   mem,
+  panic::panic_any,
   pin::Pin,
+  process::Command,
   sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc, Mutex,
@@ -255,4 +258,97 @@ fn a_report_that_panics_while_a_sweep_is_dropped_does_not_abort() {
   let (ran_tx, ran_rx) = mpsc::channel::<()>();
   assert!(in_line.execute(Box::new(move || ran_tx.send(()).expect("receiver"))).is_ok());
   assert!(ran_rx.recv().is_err(), "the next task is dropped as well, and not kept");
+}
+
+/// What a panic carries. Its drop panics as well.
+struct LoudPayload;
+
+impl Drop for LoudPayload {
+  fn drop(&mut self) {
+    panic!("the payload broke");
+  }
+}
+
+/// Panics before it takes a task, and with a [`LoudPayload`] when it has a failure to report.
+struct PanickingWithItsLoudLog;
+
+impl TaskExecutor for PanickingWithItsLoudLog {
+  fn execute(&self, _task: Task) -> Result<(), ExecutionFailure> {
+    panic!("the context takes no task");
+  }
+
+  fn report_failure(&self, _message: Option<&str>) {
+    panic_any(LoudPayload);
+  }
+}
+
+const IN_CHILD: &str = "FRAKTOR_BLOCKING_PORT_FUTURE_CHILD";
+
+/// Runs `body` in a child process of this binary, which must come to its end by itself: two panics
+/// at once end the process.
+fn in_a_child_process(name: &str, body: impl FnOnce()) {
+  if env::var_os(IN_CHILD).is_some() {
+    return body();
+  }
+  let (_, module) = module_path!().split_once("::").expect("a module of the test binary");
+  let path = format!("{module}::{name}");
+  let output = Command::new(env::current_exe().expect("the path of this test binary"))
+    .args(["--exact", &path, "--nocapture"])
+    .env(IN_CHILD, "1")
+    .output()
+    .expect("the test binary runs again");
+  let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+  assert!(output.status.success(), "{name} ended with {}:\n{stdout}\n{stderr}", output.status);
+  assert!(stdout.contains("1 passed"), "the child ran no test:\n{stdout}\n{stderr}");
+}
+
+/// The panic of the dispatcher drops the sweep. What its report panics with is dropped there too,
+/// and a panic of that drop must not leave it either.
+#[test]
+fn a_loud_report_while_a_sweep_is_dropped_does_not_abort() {
+  in_a_child_process("a_loud_report_while_a_sweep_is_dropped_does_not_abort", || {
+    let in_line = SerializedFileWork::new(Arc::new(PanickingWithItsLoudLog));
+    let held = BreaksWhenDropped;
+    assert!(in_line.execute(Box::new(move || drop(held))).is_ok());
+
+    let (ran_tx, ran_rx) = mpsc::channel::<()>();
+    assert!(in_line.execute(Box::new(move || ran_tx.send(()).expect("receiver"))).is_ok());
+    assert!(ran_rx.recv().is_err(), "the next task is dropped as well, and not kept");
+  });
+}
+
+/// Panics with a [`LoudPayload`] before it takes a task.
+struct LoudDispatcher;
+
+impl TaskExecutor for LoudDispatcher {
+  fn execute(&self, _task: Task) -> Result<(), ExecutionFailure> {
+    panic_any(LoudPayload);
+  }
+}
+
+#[test]
+fn a_loud_panic_of_the_dispatcher_does_not_reach_the_caller_of_the_line() {
+  let in_line = SerializedFileWork::new(Arc::new(LoudDispatcher));
+  for _ in 0..2 {
+    let (ran_tx, ran_rx) = mpsc::channel::<()>();
+    assert!(in_line.execute(Box::new(move || ran_tx.send(()).expect("receiver"))).is_ok());
+    assert!(ran_rx.recv().is_err(), "the task is dropped, and not kept");
+  }
+}
+
+#[test]
+fn a_loud_panic_of_the_dispatcher_fails_the_future_and_does_not_reach_the_poll() {
+  let refused = BlockingPortFuture::new(Arc::new(LoudDispatcher), || Ok::<usize, String>(7), Err);
+  let outcome = drive_port_future(refused, dilated(Duration::from_secs(2)));
+  assert_eq!(outcome, Some(Err(DROPPED_BY_DISPATCHER.to_owned())));
+}
+
+/// A future that nobody completes would wait forever.
+#[test]
+fn a_loud_panic_of_the_work_fails_its_future() {
+  let work = || -> Result<usize, String> { panic_any(LoudPayload) };
+  let timeout = dilated(Duration::from_secs(2));
+  let failure = || Some(Err("blocking I/O task panicked".to_owned()));
+  assert_eq!(drive_port_future(BlockingPortFuture::new(file_dispatcher(), work, Err), timeout), failure());
+  assert_eq!(drive_port_future(BlockingPortFuture::in_place(work, Err), timeout), failure());
 }

@@ -45,7 +45,7 @@ impl<R> OutcomeCompleter<R> {
   }
 
   /// Gives `result`, and runs the callbacks here. A panic of a callback or a waker stops
-  /// neither the others nor the caller.
+  /// neither the others nor the caller, and nor does the drop of a `result` that nobody awaits.
   ///
   /// # Errors
   ///
@@ -73,9 +73,10 @@ impl<R> OutcomeCompleter<R> {
       let result = Arc::clone(&result);
       ignore_unwind(|| callback(result));
     }
-    if let Some(last) = last {
-      ignore_unwind(|| last(result));
-    }
+    ignore_unwind(|| match last {
+      | Some(last) => last(result),
+      | None => drop(result),
+    });
     Ok(())
   }
 }

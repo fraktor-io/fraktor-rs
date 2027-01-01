@@ -20,13 +20,12 @@ use std::{
   any::{self, Any},
   future::Future,
   mem,
-  panic::{self, AssertUnwindSafe},
   pin::Pin,
   sync::{Arc, Mutex},
   task::{Context, Poll, Waker},
 };
 
-use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
+use fraktor_actor_kernel::kernel::{actor::scheduler::TaskExecutor, catch_unwind, ignore_unwind};
 use fraktor_actor_port::{thread::NoThread, ExecutionFailure};
 
 #[cfg(test)]
@@ -84,7 +83,12 @@ impl<T> Slot<T> {
 
 /// Runs `action`. Its panic fails the future, as an exception fails the `Future` of a Pekko plugin.
 fn run_caught<T>(action: Action<T>, on_failure: FailureHandler<T>) -> T {
-  panic::catch_unwind(AssertUnwindSafe(action)).unwrap_or_else(|payload| on_failure(panic_message(payload)))
+  catch_unwind(action).unwrap_or_else(|payload| {
+    let message = panic_message(&*payload);
+    // The drop of what the user threw may panic too, and the future would never complete.
+    ignore_unwind(|| drop(payload));
+    on_failure(message)
+  })
 }
 
 /// The work of one future on its way through the dispatcher. A dispatcher that cannot run it drops
@@ -147,7 +151,7 @@ impl<T: Send + 'static> BlockingPortFuture<T> {
   }
 }
 
-fn panic_message(payload: Box<dyn Any + Send>) -> String {
+fn panic_message(payload: &(dyn Any + Send)) -> String {
   if let Some(msg) = payload.downcast_ref::<&str>() {
     (*msg).to_owned()
   } else if let Some(msg) = payload.downcast_ref::<String>() {
@@ -169,7 +173,7 @@ impl<T: Send + 'static> Future for BlockingPortFuture<T> {
         let job = Job { work: Some((action, on_failure)), slot };
         // An execution context that the user gives may panic. The panic drops the job, which fails the
         // future, and goes no further, as `Future(...)` fails when `execute` throws.
-        drop(panic::catch_unwind(AssertUnwindSafe(|| match executor.execute(Box::new(move || job.run())) {
+        ignore_unwind(|| match executor.execute(Box::new(move || job.run())) {
           | Ok(()) => {},
           // A dispatcher of the system has logged the refusal. The drop of the job fails the future.
           | Err(ExecutionFailure::Rejected(refused)) => drop(refused),
@@ -178,7 +182,7 @@ impl<T: Send + 'static> Future for BlockingPortFuture<T> {
             let message = refused.to_string();
             executor.report_failure_with_cause(Some(&message), any::type_name::<NoThread>(), Some(Box::new(refused)));
           },
-        })));
+        });
         Poll::Pending
       },
       | FuturePhase::InPlace { action, on_failure } => Poll::Ready(run_caught(action, on_failure)),
