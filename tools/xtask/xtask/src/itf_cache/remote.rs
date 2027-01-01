@@ -6,6 +6,7 @@ mod content;
 mod curl;
 mod fetch;
 mod push;
+mod redact;
 mod s3;
 mod sigv4;
 
@@ -79,6 +80,14 @@ impl Location {
   }
 }
 
+/// Names an argument that no command has, without its value: `--endpoint=<url>` is such an
+/// argument.
+fn unknown_argument(argument: &str) -> String {
+  let name = argument.split_once('=').map_or(argument, |(name, _)| name);
+  let name = if name.starts_with('-') { format!("`{name}`") } else { "outside the options".to_owned() };
+  format!("unknown argument {name}\nusage:\n{USAGE}")
+}
+
 pub(super) fn execute_fetch(args: &[String]) -> Result<(), String> {
   let mut location = Location::default();
   let (mut root, mut offline, mut mirror_url, mut shard) = (PathBuf::from("."), false, None, None);
@@ -92,7 +101,7 @@ pub(super) fn execute_fetch(args: &[String]) -> Result<(), String> {
       | "--bucket" => location.bucket = Some(value()?),
       | "--mirror-url" => mirror_url = Some(value()?),
       | "--shard" => shard = Some(Shard::parse(&value()?)?),
-      | other => return Err(format!("unknown argument `{other}`\nusage:\n{USAGE}")),
+      | other => return Err(unknown_argument(other)),
     }
   }
   let mirror_url = mirror_url.or_else(|| env("ITF_CACHE_MIRROR_URL")).unwrap_or_else(|| DEFAULT_MIRROR_URL.to_owned());
@@ -111,7 +120,7 @@ pub(super) fn execute_push(args: &[String]) -> Result<(), String> {
       | "--bucket" => location.bucket = Some(value()?),
       | "--snapshot" => snapshot = true,
       | "--snapshot-out" => snapshot_out = Some(PathBuf::from(value()?)),
-      | other => return Err(format!("unknown argument `{other}`\nusage:\n{USAGE}")),
+      | other => return Err(unknown_argument(other)),
     }
   }
   run_push(&PushOptions { root, bucket: location.bucket(&READ_WRITE), snapshot, snapshot_out })

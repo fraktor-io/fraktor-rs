@@ -219,6 +219,7 @@ fn the_mirror_replaces_a_bucket_that_is_not_available() {
     let empty = checkout(false);
     let (passed, output) = run(empty.path(), &server, key, args);
     assert!(passed && output.contains(reason) && output.contains("ok (3 fetched"), "{case}: {output}");
+    assert!(!output.contains(&closed.to_string()), "{case}: {output}");
     assert_hydrated(empty.path());
     let log = server.take_log();
     assert_eq!(log.last(), Some(&format!("GET {mirror}")), "{case}");
@@ -293,6 +294,35 @@ fn an_endpoint_in_mixed_case_is_signed_as_it_is_sent() {
   }
   assert_hydrated(empty.path());
   assert!(server.take_log().iter().all(|line| !line.contains("/mirror/")), "the bucket had everything");
+}
+
+/// The logs of CI are public, and `curl` names the host alone in its errors (#4112).
+#[test]
+fn no_message_names_the_bucket_or_its_key() {
+  let (server, full) = (Server::start(), checkout(true));
+  let closed = TcpListener::bind("127.0.0.1:0").and_then(|listener| listener.local_addr()).expect("free port");
+  let port = server.address.rsplit_once(':').expect("a port").1;
+  let (down, sick) = (format!("http://LocalHost:{}", closed.port()), format!("http://127.0.0.1:{port}"));
+  let refused = format!("{sick}/path");
+  server.with(|state| state.sick = true);
+  for (case, endpoint, reason) in [
+    ("down", &down, "<s3-endpoint>/minio/health/live: curl: ("),
+    ("sick", &sick, "<s3-endpoint>/minio/health/live: status 503"),
+    ("refused", &refused, "its value is not shown"),
+  ] {
+    for (root, key, args) in
+      [(full.path(), WRITER, &["push"][..]), (checkout(false).path(), READER, &["fetch", "--mirror-url", ""])]
+    {
+      let (passed, output) = run_at(endpoint, root, &server, Some(key), args);
+      assert!(!passed && output.contains(reason), "{case} {args:?}: {output}");
+      for hidden in ["localhost", "127.0.0.1", "::1", key.0, key.1] {
+        assert!(!output.to_ascii_lowercase().contains(hidden), "{case} {args:?} shows {hidden}: {output}");
+      }
+    }
+  }
+  let argument = format!("--endpoint={sick}");
+  let (passed, output) = run_at("", full.path(), &server, None, &["push", &argument]);
+  assert!(!passed && output.contains("unknown argument `--endpoint`") && !output.contains("127.0.0.1"), "{output}");
 }
 
 /// No endpoint is built in. Without one, `fetch` uses the mirror and `push` names what is missing.
