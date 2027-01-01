@@ -39,11 +39,12 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{configuration::FatalErrorSettings, ActorSystem, WeakActorSystem},
+    dead_letter::DeadLetter,
     deploy::GroupKind,
     dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics},
     logging::{Error, EventSink, LogEvent, LogLevel},
     setup::ActorSystemSetup,
-    supervision::ActorError,
+    supervision::{ActorError, SupervisorStrategy},
     Actor, ActorContext, PoisonPill, Props, Terminated,
   },
   dispatch::{
@@ -366,6 +367,42 @@ fn a_panic_of_a_message_queue_is_logged_for_the_receiver_and_the_mailbox_goes_on
     });
     assert_eq!(noted(&fixture.record), ["started", "before", "after"], "{at:?}");
     assert_eq!(noted(&fixture.errors.0), [swallowed("receiver", "no place in the queue")], "{at:?}");
+  }
+}
+
+/// `replaceWith` hands on each message that waited with a `cell.sendMessage` of its own, which
+/// catches what the queue throws (`RepointableActorRef.scala:242-246`,
+/// `actor/dungeon/Dispatch.scala:136-148,172-179`). So the next message still comes to the queue.
+#[test]
+fn a_panic_of_the_queue_for_a_message_that_waited_for_the_start_costs_no_other_message() {
+  for (at, has_parent) in [(At::Classify, false), (At::Enqueue, false), (At::Classify, true), (At::Enqueue, true)] {
+    let mut fixture = Fixture::queue(at);
+    let dead = Record::default();
+    let letters = Arc::clone(&dead);
+    let listener = fixture.system.function_ref("dead-letters", move |_sender, message| {
+      let letter = message.downcast_ref::<DeadLetter>().and_then(|letter| letter.message().downcast_ref::<&str>());
+      note(&letters, letter.copied().unwrap_or("other"));
+    });
+    fixture.system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+    let props = fixture.recorder().with_mailbox(REFUSING);
+    let (receiver, name) = if has_parent {
+      let parent = fixture.spawn(Props::new(|| Recorder(Record::default())), "parent");
+      let (system, strategy) = (fixture.system.downgrade(), SupervisorStrategy::default_strategy());
+      let child = system.try_spawn_child(&parent, props, Some("receiver"), strategy);
+      (child.expect("the parent takes the child"), "parent/receiver")
+    } else {
+      (fixture.system.actor_of_named(props, "receiver").expect("a free name"), "receiver")
+    };
+    fixture.sending(|| {
+      receiver.tell(Unqueueable, receiver.no_sender());
+      receiver.tell("second", receiver.no_sender());
+      receiver.tell(Unqueueable, receiver.no_sender());
+      receiver.tell("fourth", receiver.no_sender());
+    });
+    let report = swallowed(name, "no place in the queue");
+    assert_eq!(noted(&dead), Vec::<String>::new(), "{at:?}, below an actor: {has_parent}");
+    assert_eq!(noted(&fixture.record), ["started", "second", "fourth"], "{at:?}, below an actor: {has_parent}");
+    assert_eq!(noted(&fixture.errors.0), [report.clone(), report], "{at:?}, below an actor: {has_parent}");
   }
 }
 
