@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/consistent_hash_key_contract.qnt",
+  "source": "crates/actor/bundle/tests/consistent_hash_key_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "consistent-hash-key-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "consistent_hash_key_mbt_test",
+  "test": "the_hash_key_matches_the_model",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

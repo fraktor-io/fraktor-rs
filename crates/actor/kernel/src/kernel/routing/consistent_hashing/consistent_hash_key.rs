@@ -17,35 +17,48 @@
 //! Key data hashed by [`ConsistentHashingRoutingLogic`](super::ConsistentHashingRoutingLogic).
 
 use alloc::{string::String, vec::Vec};
+use core::any::Any;
 
-use crate::kernel::routing::MurmurHash;
+use crate::kernel::message::Message;
 
 /// The data to be hashed for consistent-hashing routee selection.
 ///
-/// Mirrors the `Array[Byte]` and `String` fast paths of
-/// `ConsistentHashingRoutingLogic.select` (`ConsistentHashing.scala:234-236`);
-/// arbitrary values can be encoded to `Bytes` or `String` by the caller or
-/// hash mapping.
+/// Mirrors the three cases of `ConsistentHashingRoutingLogic.select`
+/// (`ConsistentHashing.scala:231-234`): bytes and a string are hashed as they
+/// are, and any other value over the bytes that its serializer writes.
 ///
 /// An integer becomes the bytes that Pekko's `IntSerializer` and `LongSerializer`
 /// write, low byte first (`PrimitiveSerializers.scala:42-52, 80-90`), so that it
 /// goes to the same routee as there.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug)]
 pub enum ConsistentHashKey {
   /// Raw byte array hashed via `MurmurHash::array_hash`.
   Bytes(Vec<u8>),
   /// UTF-8 string hashed via `MurmurHash::string_hash` (over UTF-16 code units).
   String(String),
+  /// A value of any type. The router hashes bytes and a string in it as the two
+  /// variants above, and for every other type the bytes that the serialization extension
+  /// of its system writes.
+  Object(Message),
 }
 
 impl ConsistentHashKey {
-  /// Computes the 32-bit Pekko MurmurHash of this key.
+  /// Creates the key of `value`, which may have any type.
+  ///
+  /// A type other than bytes and strings needs a serializer in the system of the router.
+  /// Without one the router logs a warning and selects no routee.
+  ///
+  /// ```no_run
+  /// use fraktor_actor_kernel::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashableEnvelope};
+  ///
+  /// struct CustomerId(u64);
+  ///
+  /// let envelope = ConsistentHashableEnvelope::new("an order", ConsistentHashKey::of(CustomerId(7)));
+  /// assert!(matches!(envelope.hash_key(), ConsistentHashKey::Object(_)));
+  /// ```
   #[must_use]
-  pub fn hash_value(&self) -> i32 {
-    match self {
-      | Self::Bytes(bytes) => MurmurHash::array_hash(bytes),
-      | Self::String(text) => MurmurHash::string_hash(text),
-    }
+  pub fn of<K: Any + Send + Sync>(value: K) -> Self {
+    Self::Object(Message::new(value))
   }
 }
 

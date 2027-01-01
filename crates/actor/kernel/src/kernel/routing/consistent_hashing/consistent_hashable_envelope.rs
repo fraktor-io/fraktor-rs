@@ -18,29 +18,32 @@
 
 use super::{ConsistentHashKey, ConsistentHashable};
 use crate::kernel::message::Message;
+use crate::kernel::UserValue;
 
 /// Wraps a message with a consistent hash key; the router strips the envelope
 /// before delivering the inner message to the selected routee.
 ///
 /// Mirrors `org.apache.pekko.routing.ConsistentHashingRouter.ConsistentHashableEnvelope`
 /// (`ConsistentHashing.scala:64-72`).
-#[derive(Clone)]
+///
+/// Both the message and the key may hold a value of the user, whose drop may panic. The key
+/// keeps that panic inside, so that it does not meet one of the message.
 pub struct ConsistentHashableEnvelope {
   message: Message,
-  hash_key: ConsistentHashKey,
+  hash_key: UserValue<ConsistentHashKey>,
 }
 
 impl ConsistentHashableEnvelope {
   /// Creates an envelope wrapping `payload` with `hash_key`.
   #[must_use]
   pub fn new<M: Send + Sync + 'static>(payload: M, hash_key: impl Into<ConsistentHashKey>) -> Self {
-    Self { message: Message::new(payload), hash_key: hash_key.into() }
+    Self::from_message(Message::new(payload), hash_key)
   }
 
   /// Creates an envelope wrapping an existing [`Message`] with `hash_key`.
   #[must_use]
   pub fn from_message(message: Message, hash_key: impl Into<ConsistentHashKey>) -> Self {
-    Self { message, hash_key: hash_key.into() }
+    Self { message, hash_key: UserValue::new(hash_key.into()) }
   }
 
   /// Returns the wrapped message.
@@ -56,8 +59,14 @@ impl ConsistentHashableEnvelope {
   }
 }
 
+impl Clone for ConsistentHashableEnvelope {
+  fn clone(&self) -> Self {
+    Self::from_message(self.message.clone(), self.hash_key().clone())
+  }
+}
+
 impl ConsistentHashable for ConsistentHashableEnvelope {
   fn consistent_hash_key(&self) -> ConsistentHashKey {
-    self.hash_key.clone()
+    self.hash_key().clone()
   }
 }

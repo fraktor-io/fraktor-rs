@@ -386,6 +386,11 @@ name = "closed_mailbox_routing_replay_test"
 path = "tests/closed_mailbox_routing_replay_test.rs"
 
 [[test]]
+name = "consistent_hash_key_mbt_test"
+path = "tests/consistent_hash_key_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "consistent_hashing_router_mbt_test"
 path = "tests/consistent_hashing_router_mbt_test.rs"
 

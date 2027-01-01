@@ -84,7 +84,7 @@ fn a_local_routee_has_the_same_place_in_the_ring_of_another_system() {
   assert_eq!(texts(&here, &own)[0], LOCAL_ECHO);
   assert_eq!(texts(&here[1..], &own), texts(&[far(&peer, "a"), far(&peer, "b")], &client("client2")));
 
-  let logic = ConsistentHashingRoutingLogic::new(own.clone(), 10, ConsistentHashMapping::empty());
+  let logic = ConsistentHashingRoutingLogic::new(&host.system, 10, ConsistentHashMapping::empty());
   let ring = ring(&here, &own);
   for key in KEYS {
     let message = Message::new(ConsistentHashableEnvelope::new((), key));
