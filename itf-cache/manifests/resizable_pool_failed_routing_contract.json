@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "resizable_pool_failed_routing_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/resizable_pool_failed_routing_contract.qnt",
+      "trace": "itf-cache/traces/resizable_pool_failed_routing_contract/init.itf.json",
+      "kind": "run",
+      "main": "resizable_pool_failed_routing_contract",
+      "step": "step",
+      "seed": "0x3673",
+      "max_samples": 60,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "512f54256e91116bef9aa6bc1a6a5b7ac7ce5a26d575bbaf1a3bb124f01226d1",
+      "itf_json_hash": "04d45db5079cc082a0885ec94db2ce50df0faf22f012cf16b3e4fdd27c4c83d6"
+    },
+    "resizable_pool_failed_routing_contract/mutantStepHeadRoutes": {
+      "spec": "crates/actor/kernel/specs/interface/resizable_pool_failed_routing_contract.qnt",
+      "trace": "itf-cache/traces/resizable_pool_failed_routing_contract/mutantStepHeadRoutes.itf.json",
+      "kind": "run",
+      "main": "resizable_pool_failed_routing_contract",
+      "step": "mutantStepHeadRoutes",
+      "seed": "0x3673",
+      "max_samples": 60,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "512f54256e91116bef9aa6bc1a6a5b7ac7ce5a26d575bbaf1a3bb124f01226d1",
+      "itf_json_hash": "00c36b850c98e4cbc508d00a713e5022a6a87c063d2071f3c3b27cf026ea8855"
+    },
+    "resizable_pool_failed_routing_contract/mutantStepSendLosesTheResize": {
+      "spec": "crates/actor/kernel/specs/interface/resizable_pool_failed_routing_contract.qnt",
+      "trace": "itf-cache/traces/resizable_pool_failed_routing_contract/mutantStepSendLosesTheResize.itf.json",
+      "kind": "run",
+      "main": "resizable_pool_failed_routing_contract",
+      "step": "mutantStepSendLosesTheResize",
+      "seed": "0x3673",
+      "max_samples": 60,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "512f54256e91116bef9aa6bc1a6a5b7ac7ce5a26d575bbaf1a3bb124f01226d1",
+      "itf_json_hash": "9eebd2c2411152273b42e22a9fee9970a9524d8733d593c35323416450d43deb"
+    },
+    "resizable_pool_failed_routing_contract/mutantStepStartLosesTheResize": {
+      "spec": "crates/actor/kernel/specs/interface/resizable_pool_failed_routing_contract.qnt",
+      "trace": "itf-cache/traces/resizable_pool_failed_routing_contract/mutantStepStartLosesTheResize.itf.json",
+      "kind": "run",
+      "main": "resizable_pool_failed_routing_contract",
+      "step": "mutantStepStartLosesTheResize",
+      "seed": "0x3673",
+      "max_samples": 60,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "512f54256e91116bef9aa6bc1a6a5b7ac7ce5a26d575bbaf1a3bb124f01226d1",
+      "itf_json_hash": "78af693479ef5238ff598efdadb92a70ef34dc11457deba52d776942a4eeb78b"
+    }
+  }
+}

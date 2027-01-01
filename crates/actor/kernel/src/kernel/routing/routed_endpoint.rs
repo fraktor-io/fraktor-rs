@@ -37,6 +37,7 @@ use crate::kernel::execution_host::{ignore_unwind, resume_panic};
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
+use crate::kernel::message::UntakenMessage;
 use crate::kernel::routing::management::AddRoutee;
 use crate::kernel::routing::management::AdjustPoolSize;
 use crate::kernel::routing::management::GetRoutees;
@@ -427,9 +428,12 @@ impl RoutedEndpoint {
     // The routing runs outside the catch of the head, as the routees' cells
     // catch for themselves (`RoutedActorCell.scala`, `sendMessage`).
     if let Some(envelope) = to_route {
-      self.send_resize_if_time(recipient)?;
       let (message, sender) = envelope.into_message();
-      self.route_message(message, sender);
+      // The resizer of the user may fail, and the message goes with that.
+      let system = || recipient.system_tables();
+      let message = UntakenMessage::new(message, &system);
+      self.send_resize_if_time(recipient)?;
+      message.give_to(|message| self.route_message(message, sender));
     }
     Ok(())
   }
@@ -438,10 +442,10 @@ impl RoutedEndpoint {
   /// is routed, when the pool's resizer says it is time and no resize is in
   /// progress.
   ///
-  /// Mirrors `ResizablePoolCell.sendMessage`; the pool itself is the
-  /// sender. A message the head still buffers takes its counter when the
-  /// head routes it (`route_buffered_message`). The resizer runs on the sender's thread, outside the router's
-  /// lock.
+  /// Mirrors `ResizablePoolCell.sendMessage` (`Resizer.scala:302-309`); the pool itself is the
+  /// sender. So the head has the `Resize` by the time the routing logic of the user may fail for the
+  /// message, also for one that the router held while it started (#3673). The resizer runs on the
+  /// sender's thread, outside the router's lock.
   fn send_resize_if_time(&self, recipient: &ActorRef) -> Result<(), ActorError> {
     if !self.starts_resize()? {
       return Ok(());
@@ -466,21 +470,7 @@ impl RoutedEndpoint {
     self.resizable.as_ref().map_or(Ok(false), ResizablePool::starts_resize)
   }
 
-  /// Routes a normal message the head buffered before it started, taking its
-  /// resize counter now, as the original's queued message reaches
-  /// `ResizablePoolCell.sendMessage` when the unstarted cell is replaced.
-  ///
-  /// Returns whether the head must resize the pool before its next message. The
-  /// original puts `Resize` into the head's mailbox at this place, in front of what
-  /// was sent after `message` (`Resizer.scala:302-309`,
-  /// `RepointableActorRef.scala:242-246`), and here that is queued already.
-  pub(crate) fn route_buffered_message(&self, message: Message, sender: ActorRef) -> Result<bool, ActorError> {
-    let resizes = self.starts_resize()?;
-    self.route_message(message, sender);
-    Ok(resizes)
-  }
-
-  /// Routes a normal message, including one buffered before the head started.
+  /// Routes a normal message, including one that the router held while it started.
   ///
   /// The routees see the dead letters of the pool as the sender of a message
   /// without one, as `RoutedActorCell.sendMessage` routes `envelope.sender`

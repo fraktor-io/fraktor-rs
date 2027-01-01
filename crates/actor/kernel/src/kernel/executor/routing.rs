@@ -309,14 +309,6 @@ impl Actor for RouterHeadActor {
         change_pool_size(context, routed, routee_props, change)?;
         return Ok(());
       }
-      if !RoutedEndpoint::is_management_message(&message) {
-        let resizes = routed.route_buffered_message(message, context.sender())?;
-        if let (true, Some(pool), RouterHeadMode::Pool { routee_props, .. }) = (resizes, routed.resizable(), &self.mode)
-        {
-          resize_pool(context, routed, pool, routee_props)?;
-        }
-        return Ok(());
-      }
     }
     context.unhandled(message);
     Ok(())
