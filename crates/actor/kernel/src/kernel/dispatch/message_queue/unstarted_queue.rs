@@ -74,7 +74,7 @@ pub(crate) fn host_can_block() -> bool {
 /// [`drain`](MessageQueue::drain) never waits on `move_lock`.
 pub(crate) struct UnstartedQueue {
   buffer: UnboundedQueue,
-  late: LockCell<VecDeque<Envelope>>,
+  late: LockCell<DropOneByOne<VecDeque<Envelope>>>,
   move_lock: ReentrantCell<()>,
   source: QueueSource,
   /// The real queue when others take from it too (a balancing team).
@@ -115,7 +115,7 @@ impl UnstartedQueue {
   fn with_real(source: QueueSource, team_queue: Option<Arc<dyn MessageQueue>>, locks: &dyn LockFactory) -> Self {
     Self {
       buffer: UnboundedQueue::new(locks),
-      late: LockCell::new(locks.new_lock(), "UnstartedQueue::late", VecDeque::new()),
+      late: LockCell::new(locks.new_lock(), "UnstartedQueue::late", DropOneByOne(VecDeque::new())),
       move_lock: ReentrantCell::by_name(locks.new_lock(), "UnstartedQueue::move_lock", ()),
       source,
       team_queue,
@@ -414,9 +414,9 @@ impl UnstartedQueue {
       let _entered = self.can_block.then(|| self.move_lock.enter());
       self.moving.store(true, Ordering::SeqCst);
       fence(Ordering::SeqCst);
-      let mut left = self.buffer.drain();
+      let mut left = DropOneByOne(self.buffer.drain());
       left.extend(self.take_late(!self.shares_real() && mailbox_is_closed(), true));
-      DropOneByOne(left)
+      left
     };
     drop(left);
   }
@@ -463,7 +463,7 @@ impl UnstartedQueue {
   fn move_non_blocking(&self, real: &dyn MessageQueue, mover: &mut Mover<'_>) -> Result<(), BrokenMove> {
     self.moving.store(true, Ordering::SeqCst);
     fence(Ordering::SeqCst);
-    let mut batch = VecDeque::from(self.buffer.drain());
+    let mut batch = DropOneByOne(VecDeque::from(self.buffer.drain()));
     let moved = catch_unwind(|| loop {
       while let Some(envelope) = batch.pop_front() {
         self.move_one(real, envelope, mover);
@@ -482,7 +482,7 @@ impl UnstartedQueue {
   /// Takes what has come during a move that holds no lock. When that is nothing, or the move
   /// `is_broken_off`, the real queue takes over in the same step, so nothing comes to `late`
   /// behind it. `closed_before` says whether the mailbox had closed by then.
-  fn take_late(&self, closed_before: bool, is_broken_off: bool) -> VecDeque<Envelope> {
+  fn take_late(&self, closed_before: bool, is_broken_off: bool) -> DropOneByOne<VecDeque<Envelope>> {
     self.late.with(|late| {
       let is_closed = closed_before || self.is_closed_for_owner();
       if is_closed {

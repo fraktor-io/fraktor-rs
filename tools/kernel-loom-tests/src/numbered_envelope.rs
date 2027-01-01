@@ -44,6 +44,6 @@ pub(crate) fn number(envelope: &Envelope) -> u32 {
 pub(crate) fn handed_back(refused: Refused) -> Vec<Envelope> {
   match refused {
     | Refused::Closed(envelope) | Refused::Full(envelope) | Refused::TimedOut(envelope) => vec![envelope],
-    | Refused::Late(envelopes) => envelopes,
+    | Refused::Late(envelopes) => envelopes.into_inner(),
   }
 }

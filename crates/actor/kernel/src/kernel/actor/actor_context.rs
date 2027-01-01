@@ -38,6 +38,7 @@ use crate::kernel::actor::supervision::{ActorError, DeathPactError, FailureCause
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::actor::timer::{TimerScheduler, TimerSchedulerImpl};
 use crate::kernel::actor::{Actor, BehaviorStack, DeliveryToken, Props, Running, Terminated};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::event::EventStream;
 use crate::kernel::executor::{CellLocalState, DeferredReply, SharedTables};
 use crate::kernel::message::{Envelope, Message};
@@ -504,8 +505,9 @@ impl<'a> ActorContext<'a> {
   /// that the actor keeps itself. The mailbox takes them as
   /// [`unstash_all`](Self::unstash_all) says, its capacity included.
   pub fn enqueue_first(&mut self, messages: Vec<(Message, ActorRef)>) {
-    let envelopes =
-      messages.into_iter().map(|(message, sender)| (0, Envelope::without_recipient(message, sender))).collect();
+    let envelopes = DropOneByOne(
+      messages.into_iter().map(|(message, sender)| (0, Envelope::without_recipient(message, sender))).collect(),
+    );
     self.shared.unstash_envelopes(self.self_ref, self.local.death_watch.watching(), self.local.capacities, envelopes);
   }
 

@@ -22,6 +22,7 @@ use core::mem;
 use core::ptr;
 
 use super::{ListNode, NONE};
+use crate::kernel::execution_host::ignore_unwind;
 
 /// Nodes that have one owner, each linked to the next, whatever their order.
 ///
@@ -90,18 +91,11 @@ impl<T> Chain<T> {
 }
 
 impl<T> Drop for Chain<T> {
+  /// Drops the values one at a time, and keeps the panic of each drop inside, as
+  /// [`DropOneByOne`](crate::kernel::drop_one_by_one::DropOneByOne) does.
   fn drop(&mut self) {
-    let rest = RestOnUnwind(self);
-    while rest.0.pop().is_some() {}
-    mem::forget(rest);
-  }
-}
-
-/// Drops the rest of a chain when a value of it panics as it is dropped.
-struct RestOnUnwind<'a, T>(&'a mut Chain<T>);
-
-impl<T> Drop for RestOnUnwind<'_, T> {
-  fn drop(&mut self) {
-    while self.0.pop().is_some() {}
+    while let Some(node) = self.pop() {
+      ignore_unwind(|| drop(node));
+    }
   }
 }

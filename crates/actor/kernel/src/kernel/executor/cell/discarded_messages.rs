@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, collections::VecDeque};
 
-use crate::kernel::{execution_host::ignore_unwind, message::Message};
+use crate::kernel::{drop_one_by_one::DropOneByOne, message::Message};
 
 /// The messages that an actor is done with, oldest first.
 ///
@@ -27,10 +27,10 @@ use crate::kernel::{execution_host::ignore_unwind, message::Message};
 /// can report a panic takes the messages one by one with [`pop`](Self::pop), and
 /// the drop of the list keeps the panics of the messages it still has inside.
 ///
-/// The list is one pointer in size, and is allocated with its first message.
+/// The list is one pointer in size (8 B and not 32 B), and is allocated with its first message. Most
+/// actors never have one.
 #[derive(Default)]
-#[expect(clippy::box_collection, reason = "keeps the state of a cell to one pointer (8 B vs 32 B) for most actors")]
-pub(crate) struct DiscardedMessages(Option<Box<VecDeque<Message>>>);
+pub(crate) struct DiscardedMessages(Option<Box<DropOneByOne<VecDeque<Message>>>>);
 
 impl DiscardedMessages {
   /// Adds `message`, which the actor is done with.
@@ -49,14 +49,6 @@ impl DiscardedMessages {
   pub(crate) fn drop_each(&mut self) {
     while let Some(message) = self.pop() {
       drop(message);
-    }
-  }
-}
-
-impl Drop for DiscardedMessages {
-  fn drop(&mut self) {
-    while let Some(message) = self.pop() {
-      ignore_unwind(|| drop(message));
     }
   }
 }

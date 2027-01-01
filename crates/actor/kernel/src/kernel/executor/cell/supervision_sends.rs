@@ -19,6 +19,7 @@ use alloc::vec::Vec;
 use crate::kernel::{
   actor::actor_ref::ActorRef,
   dispatch::{RestartCause, SystemMessage},
+  drop_one_by_one::DropOneByOne,
 };
 
 #[cfg(test)]
@@ -30,7 +31,7 @@ mod tests;
 /// stand.
 use alloc::vec;
 pub(in super::super) struct SupervisionSends {
-  sends: Vec<(ActorRef, SystemMessage)>,
+  sends: DropOneByOne<Vec<(ActorRef, SystemMessage)>>,
 }
 
 impl SupervisionSends {
@@ -42,7 +43,7 @@ impl SupervisionSends {
       .filter(|child| !spared.contains(child))
       .map(|child| (child, SystemMessage::Suspend))
       .collect();
-    Self { sends }
+    Self::in_order(sends)
   }
 
   /// Resumes every one of `children`, in the order given; only
@@ -60,21 +61,21 @@ impl SupervisionSends {
         (child, SystemMessage::Resume { cause })
       })
       .collect();
-    Self { sends }
+    Self::in_order(sends)
   }
 
   /// Resumes the failed `child` with the `cause` of its failure.
   pub(in super::super) fn resume_failed(child: &ActorRef, cause: RestartCause) -> Self {
-    Self { sends: vec![(child.clone(), SystemMessage::Resume { cause: Some(cause) })] }
+    Self::in_order(vec![(child.clone(), SystemMessage::Resume { cause: Some(cause) })])
   }
 
   /// Wraps sends that a decision has already put in order.
   pub(in super::super) fn in_order(sends: Vec<(ActorRef, SystemMessage)>) -> Self {
-    Self { sends }
+    Self { sends: DropOneByOne(sends) }
   }
 
   /// The sends, in order.
-  pub(in super::super) fn into_sends(self) -> Vec<(ActorRef, SystemMessage)> {
+  pub(in super::super) fn into_sends(self) -> DropOneByOne<Vec<(ActorRef, SystemMessage)>> {
     self.sends
   }
 }

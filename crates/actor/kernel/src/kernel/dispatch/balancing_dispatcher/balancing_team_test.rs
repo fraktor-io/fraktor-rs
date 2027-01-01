@@ -35,6 +35,7 @@ use fraktor_actor_port::{
 use portable_atomic::{AtomicBool, Ordering};
 
 use super::BalancingTeam;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::tests::NoSystem;
 use crate::kernel::{
   actor::{
@@ -589,7 +590,7 @@ fn dead_letters_of_an_ending_team(way: Way, panics: bool) -> [bool; 2] {
       },
       | Way::Unstash => {
         if let Err(refused) = Mailbox::send_first(&mailbox, vec![envelope]) {
-          mailbox.route_refused_all(Refused::Late(refused), &own);
+          mailbox.route_refused_all(Refused::Late(DropOneByOne(refused)), &own);
         }
       },
       | Way::Startup => {

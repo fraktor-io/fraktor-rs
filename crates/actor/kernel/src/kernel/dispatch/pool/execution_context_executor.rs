@@ -25,6 +25,7 @@ use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, Executio
 
 use super::Refusal;
 use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_context::SubmitFailure;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
 use crate::kernel::sync::{Arc, LockCell, OwnerRecord};
@@ -56,6 +57,9 @@ pub(crate) struct ExecutionContextExecutor {
   handing: Arc<Handing>,
 }
 
+/// A caller, and the tasks that wait for its outermost call.
+type Caller = (Option<usize>, DropOneByOne<VecDeque<Runnable>>);
+
 /// The callers that hand a task over now, each with the tasks it submitted
 /// meanwhile.
 ///
@@ -64,7 +68,7 @@ pub(crate) struct ExecutionContextExecutor {
 /// a thread that ended. On a host that cannot tell contexts apart, all of them
 /// are the one caller `None`.
 struct Handing {
-  callers: LockCell<Vec<(Option<usize>, VecDeque<Runnable>)>>,
+  callers: LockCell<Vec<Caller>>,
 }
 
 impl Handing {
@@ -81,7 +85,7 @@ impl Handing {
         None
       },
       | None => {
-        callers.push((caller, VecDeque::new()));
+        callers.push((caller, DropOneByOne(VecDeque::new())));
         Some(task)
       },
     })

@@ -90,6 +90,7 @@ mod function_ref_watch_mbt_test;
 mod held_router_test;
 mod lock_release_test;
 mod mailbox_close_unwind_test;
+mod mailbox_executor_drop_test;
 mod mailbox_place_test;
 mod mailbox_point_unwind_mbt_test;
 mod non_user_guardian_failure_test;
@@ -1208,7 +1209,7 @@ fn unstash_all_recounts_terminated_notices_without_double_counting_duplicates() 
     &owner,
     &watching,
     capacities,
-    vec![(4, Envelope::without_recipient(Message::new(notice_c), watchee_c.clone()))],
+    DropOneByOne(vec![(4, Envelope::without_recipient(Message::new(notice_c), watchee_c.clone()))]),
   );
   assert_eq!(
     executor.queued_notices.load(Ordering::Relaxed),
