@@ -231,7 +231,7 @@ Actor・Executor・Stream などの `.qnt` を新規作成・更新するとき�
 
 ## 5. ライセンスヘッダーと原典の帰属
 
-- 新しい `crates/**/*.rs` には `Apache-2.0` の SPDX ヘッダーを付ける。Pekko の原典を参照するファイルは `uv run python3 tools/license-headers/license_headers.py --apply --kind pekko --source <原典パス> <path>` で付け、原典を参照しない自作ファイルは `--source` を省く。`MIT` を含む式は書かない。
+- 新しい `crates/**/*.rs` には `Apache-2.0` の SPDX ヘッダーを付ける。Pekko の原典を参照するファイルは `uv run python3 tools/license-headers/license_headers.py --apply --kind pekko --source <原典パス> <path>` で付け、原典を参照しない自作ファイルは `docs/design/original-apache.tsv` に行を足して `--kind original-apache <path>` で付ける。`--source` の無い `--kind pekko` は、Pekko の根拠が無いファイルを拒否する（#4168）。`MIT` を含む式は書かない。
 - `docs/design/issue-206-file-origin.tsv` は PR ごとに作り直さない・書き足さない（競合時は `main` 側を採る）。変えた `.rs` の原典帰属は fast gates の `tools/license-headers/check_changed_origins.py` が `base` と比較して検査する。
 - 原典の帰属表示は消さない・替えない。
 - push 前に `uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv` を通す。

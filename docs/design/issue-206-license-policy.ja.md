@@ -373,7 +373,7 @@ Apache License 2.0 第 4 条 (b)（変更したことを示す目立つ表示）
 
 台帳の SHA-256 はヘッダーも含めて計算するので、どちらの形を使うかも SHA-256 で決まる。
 このコマンドはヘッダーの無いファイルにその形を追加するか、一致していればそのままにする。
-既存の帰属表示は置き換えない。台帳に載せたファイルに Pekko や Lightbend のヘッダーがあれば
+Pekko の表示を置き換えるのは、下に書いた条件を満たすときだけにする。台帳に載せたファイルに Pekko や Lightbend のヘッダーがあれば
 `origin-conflict` になる。
 
 [original-apache.tsv](original-apache.tsv) にはパスごとに 1 行だけ記録する。審査では改名を含めて
@@ -382,14 +382,36 @@ Apache License 2.0 第 4 条 (b)（変更したことを示す目立つ表示）
 ファイル全体の SHA-256 を記録する。編集後は再審査する。出所が不確かな場合は既存の表示を残す。
 
 どちらの検査モードでもこの形式には一致する証跡が必要になる。証跡の欠落や重複、既存の決定との矛盾、
-従来の台帳への登録、ハッシュの不一致があればこの分類を認めない。従来の台帳は変更せず、
+ハッシュの不一致があればこの分類を認めない。従来の台帳に行があるファイルも認めないが、判定が
+`自分で書いた` で `付けるSPDX` が `Apache-2.0` の行は除く（オーナー決定、#4168）。従来の台帳は変更せず、
 変更前の帰属表示を保護する。新しい Rust ファイルの本体または親モジュールに由来する第三者表示が必要な場合、変更元の検査でどちらの形も拒否する。
 
 既定の Pekko の表示を誤って付けたファイルは、この種別に直してよい（オーナー決定、#3532）。変更元の
-検査がこれを認めるのは、変更前の表示が §3.1 の既定の表示と完全に同じで、直した後の内容に一致する
-証跡が台帳にある場合だけになる。それ以外の表示は、`--source` で特定の原典ファイルから写したものなので
+検査がこれを認めるのは、直した後の内容に一致する証跡が台帳にあり、変更前の版の従来の台帳に強い根拠の
+ある Pekko 由来の行が無く、変更前の表示が次のどちらかの場合だけになる。
+
+- §3.1 の既定の表示と完全に同じもの。
+- 年が違い、著作権者が Lightbend だけの表示で、ファイルに Pekko の根拠が無いもの（オーナー決定、#4168）。
+  §3.3 の分類で、変更前と変更後の本文をどちらも判定する。移植マーカーか `Mirrors` の行を持つ
+  モジュールの根の下にあるファイルは、Pekko 由来とみなす。
+
+それ以外の表示は、`--source` で特定の原典ファイルから写したものなので
 残す。プロジェクトのヘッダーを付けた後の変更で、それを消すか Pekko のヘッダーに替えると、
 変更元の検査が `original-header-lost` を報告する。
+
+#### Lightbend の表示：根拠と、ASF だけの原典（#4168）
+
+- **根拠の無い Lightbend の表示を付けない。** `--source` の無い `--apply --kind pekko` は、本文にも移植した
+  モジュールの根にも Pekko の記述が無いファイルを拒否する（`origin-unproven`）。変更元の検査は、変更が
+  そのようなファイルに Lightbend の表示を足すと `unproven-notice` を報告する。変更前から表示があった
+  ファイルは見ない。
+- **ASF だけの原典。** 原典には ASF の表示だけを持つファイルがある。`--apply --kind pekko --source
+  <原典のパス>` は、Lightbend の表示をその原典の表示に置き換える。ツールと検査がこれを認めるのは、本文が
+  原典をパスか `org.apache.pekko` の名前で名指しし、版を固定した Pekko でそのどれにも Lightbend の著作権表示が無く、新しい表示がその原典の
+  もので、ほかの表示を失わない場合だけになる。そうでなければツールは `notice-conflict`、検査は `notice-lost`
+  を報告する。従来の台帳に行があるファイルは、同じ変更でその行の `原典ファイル` と `表示のハッシュ` も直す。
+- どちらの置き換えも `ledger/nodes.yaml` と Pekko の checkout を読む。`uv run --with pyyaml` と
+  `--pekko <checkout>` を付けて動かす。
 
 出典一覧の再生成時は証跡台帳をライセンス方針のデータとして検証する。原典との比較記録は出典一覧に転記しない。
 
@@ -623,7 +645,7 @@ Pekko 由来 295 件のうち 210 件で決まり、85 件は決まらない（7
 |:---|:---|:---|
 | 既定（引数なし、dry-run） | 全 `crates/**/*.rs` のヘッダー状態（`apache`, `dual`, `external`, `missing`, `invalid`, `conflict`）を集計表示。書き込みなし | 0 |
 | `--apply --manifest <path.tsv>` | `走査範囲 = crates` の行だけを書く。`付けるSPDX` が `Apache-2.0` か外部の式なら種別 1（原典の表示を写す、§3.1）、`MIT OR Apache-2.0` なら種別 2、`保留` なら書かない。まず全件を事前検証（§7.1 I6：`crates` の行の集合と実ファイルの集合が完全一致、重複なし、`付けるSPDX` の値が既知、UTF-8 読取可、種別衝突・未知 SPDX なし、`原典ファイル` が原典の git にあり読める、写す行が 100 文字以内）し、すべて通った場合のみ未適用ファイルへヘッダーを書き込む | 成功 0 / 検証失敗 1（書き込み 0 件） |
-| `--apply --kind {pekko\|original\|original-apache} <path...>` | 指定した個別ファイル（新規移植・新規自作ファイル等）に該当ヘッダーを冪等適用。`pekko` は `--source <原典のパス>` を 1 つ以上とり、その表示を写す（無ければ §3.1 の既定の表示）。既に別種別や未知 SPDX がある場合、本文に `SPDX-License-Identifier:` がある場合、`original` なのに C3 のマーカーがある場合、`original` なのに決定のファイルにそのパスの `MIT OR Apache-2.0` の行が無い場合（§3.2。自作と確認できた場合は種別 1a を参照）は、書き換えずにエラー（L3） | 成功 0 / 失敗 1 |
+| `--apply --kind {pekko\|original\|original-apache} <path...>` | 指定した個別ファイル（新規移植・新規自作ファイル等）に該当ヘッダーを冪等適用。`pekko` は `--source <原典のパス>` を 1 つ以上とり、その表示を写す（無ければ §3.1 の既定の表示。その場合は Pekko の根拠があるファイルだけ、#4168）。既に別種別や未知 SPDX がある場合、本文に `SPDX-License-Identifier:` がある場合、`original` なのに C3 のマーカーがある場合、`original` なのに決定のファイルにそのパスの `MIT OR Apache-2.0` の行が無い場合（§3.2。自作と確認できた場合は種別 1a を参照）は、書き換えずにエラー（L3） | 成功 0 / 失敗 1 |
 | `--remove` | 種別 1a は証跡とヘッダー付きファイルのハッシュを確かめ、SPDX 行と区切りの空行だけを取り除く。`crates/**/*.rs` のうちツール管理のライセンスヘッダーブロックを持つ全ファイルからヘッダーを除去する（F4 解消）。決定のファイルで許した外部のヘッダー（M3）は消さずに飛ばし、パスを一覧に出す。それ以外の未知形式の SPDX ブロックは誤削除を防ぐためエラーで止める（事前検証で Fail-first） | 成功 0 / 失敗 1 |
 | `--check` | `crates/**/*.rs` の全ファイルに対し C1〜C4 を検証する（一覧を使わない簡易の検査） | 全合格 0 / 違反あり 1 |
 | `--list`（どのモードにも付けられる） | ファイルごとの状態を出す。`--apply` と `--remove` では、**書き込んだ後の本文**で状態を出す（旧 `apply_ported_headers.py` は書き込む前の本文で出していた。PR #215 の CodeRabbit の指摘。旧ツールは段 2 で消す） | − |
@@ -795,7 +817,7 @@ Pekko 由来ファイル（`Apache-2.0` のみ）と自作ファイル（`MIT OR
 ```text
 checked: 351  apache: 295  dual: 0  held: 55  missing: 1  errors: 1
 ERROR missing-spdx crates/actor/bundle/src/kernel/new_feature.rs
-Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko <path>`
+Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <upstream-path> <path>` for a port, or add a row to docs/design/original-apache.tsv and run it with `--kind original-apache <path>`
 ```
 
 - 移植マーカーや `Mirrors \`org.apache.pekko.` があるのに `MIT OR Apache-2.0` を付けた場合も `ERROR origin-conflict <path>` で終了コード 1 を返す。
@@ -812,7 +834,7 @@ Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko
 ## ライセンスヘッダーと第三者帰属（方針 C + (a)）
 
 - `crates/**/*.rs` に追加するすべての Rust ファイルの先頭に `SPDX-License-Identifier` ヘッダーを付ける。ヘッダーが無い PR は CI（`tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`）で落ちる。
-- **新しいファイルは、自分で書いたものも含めて、まず `Apache-2.0` で付ける。** `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <原典のパス> <path>` で付与できる。原典のファイル先頭の表示（ASF、Lightbend、第三者の著作権表示）が原文どおり入る。独自作成を確認できた場合は種別 1a に従い `--kind original-apache` を使う。出所が不明な場合は既定の表示を残す。
+- **新しいファイルは、自分で書いたものも含めて、まず `Apache-2.0` で付ける。** `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <原典のパス> <path>` で付与できる。原典のファイル先頭の表示（ASF、Lightbend、第三者の著作権表示）が原文どおり入る。自作のファイルは種別 1a に従い `--kind original-apache` を使う。出所が不明な場合は、元の可能性がある原典を本文に書いて、その表示を残す。根拠の無い Lightbend の表示を新しく付けると検査が落ちる（#4168）。
 - **`MIT OR Apache-2.0` は、決定のファイル（`docs/design/issue-206-origin-decisions.tsv`）の行からしか生まれない。** 新しいファイルに `MIT` を含む式を書くと、CI が `mit-without-decision` で落とす。自作の部分を `MIT OR Apache-2.0` へ広げるのは、あとからオーナーが決定のファイルで行う（許諾を足すのは後からできる。逆はできない）。自作と思うファイルは、パスと理由を PR 本文と報告に書いてオーナーへ上げる。
 - **迷うファイルは安全側（Pekko 由来＝`Apache-2.0`）に倒す。** `MIT OR Apache-2.0` は、公開リポジトリのブランチへ push した時点で取り消せなくなる（`main` へのマージを待たない）ので、迷うものを自作の側に倒さない。
 - 移植元の原典ファイルが `pekko/LICENSE` の第三者付録（203 行目以降：Unlicense、BSD、Caffeine、commons-io 等）に該当する場合は、該当の著作権表示と第三者ライセンス条文を落とさず保持し、設計レビューと PR 本文に明記する。SPDX に第三者のライセンスを足すか、`Cargo.toml` の `license` を変えるかは、オーナーに頼む（決定のファイルの式は `Apache-2.0 AND <id>` の形だけ。許可の一覧に足すのは人だけ）。
