@@ -97,14 +97,15 @@ impl<S: Send + 'static, M: 'static> StateCell<S, M> {
         let system = classic.system();
         let persistence = Persistence::get(&system)?;
         let store = DurableStateStoreRegistry::get(&system)?.durable_state_store_for_with_config(
-          config.store_plugin_id.as_ref().map_or("", PersistencePluginId::as_str),
-          config.store_plugin_config.as_ref(),
+          config.settings.store_plugin_id.as_ref().map_or("", PersistencePluginId::as_str),
+          config.settings.store_plugin_config.as_ref(),
         )?;
-        let timeout = config.recovery_timeout.unwrap_or_else(|| persistence.settings().state_recovery_timeout());
+        let timeout =
+          config.settings.recovery_timeout.unwrap_or_else(|| persistence.settings().state_recovery_timeout());
         Ok::<_, ActorError>((classic.self_ref(), persistence.recovery_permitter(), timeout, store, system.uid()))
       })
       .ok_or_else(|| ActorError::message("StateSourcedEffector requires a running actor system"))??;
-    let instance_id = WriterIdentity::new(&config.persistence.persistence_id, system_uid, actor_uid).instance_id;
+    let instance_id = WriterIdentity::new(&config.persistence_id, system_uid, actor_uid).instance_id;
     Ok(Self {
       config,
       stash,
@@ -131,7 +132,7 @@ impl<S, M: 'static> StateCell<S, M> {
   }
 
   pub(super) fn persistence_id(&self) -> &str {
-    &self.config.persistence.persistence_id
+    &self.config.persistence_id
   }
 
   pub(super) fn store(&self) -> KernelArc<DurableStateStore> {

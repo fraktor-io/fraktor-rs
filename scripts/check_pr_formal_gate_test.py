@@ -351,7 +351,6 @@ class SelectFormalTargetsTest(unittest.TestCase):
             [
                 ("BoundedPushWait", False),
                 ("DnsTtl", False),
-                ("JournalFailureRestart", False),
                 ("ReceiveTimeout", False),
                 ("RestartHistory", False),
                 ("RoundUp", False),

@@ -40,15 +40,6 @@ structure effector.effector_sequence_numbers.EffectorSequenceNumbers where
   state : Std.U64
   current : Option Std.U64
 
-/-- [fraktor_persistence_typed_domain::effector::stash_overflow_strategy::StashOverflowStrategy]
-    Source: 'crates/persistence-typed/domain/src/effector/stash_overflow_strategy.rs', lines 22:0-29:1
-    Visibility: public -/
-@[discriminant isize]
-inductive effector.stash_overflow_strategy.StashOverflowStrategy where
-| Fail : effector.stash_overflow_strategy.StashOverflowStrategy
-| Discard : effector.stash_overflow_strategy.StashOverflowStrategy
-| Reply : effector.stash_overflow_strategy.StashOverflowStrategy
-
 /-- [fraktor_persistence_typed_domain::effector::typed_stash_overflow_outcome::TypedStashOverflowOutcome]
     Source: 'crates/persistence-typed/domain/src/effector/typed_stash_overflow_outcome.rs', lines 23:0-28:1
     Visibility: public -/

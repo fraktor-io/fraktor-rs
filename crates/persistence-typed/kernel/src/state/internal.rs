@@ -8,6 +8,7 @@
 
 //! What runs a [`StateSourcedEffector`](super::StateSourcedEffector).
 
+mod durable_state_settings;
 mod pending_write;
 mod signal_delivery;
 mod state_cell;
@@ -17,6 +18,7 @@ mod store_call;
 mod store_failure;
 mod store_interactions;
 
+pub(super) use durable_state_settings::DurableStateSettings;
 pub(super) use pending_write::PendingWrite;
 pub(super) use state_cell::StateCell;
 pub(super) use state_host::StateHost;

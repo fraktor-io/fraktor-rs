@@ -136,7 +136,7 @@ where
   /// Returns the ID under which the store keeps the state.
   #[must_use]
   pub fn persistence_id(&self) -> &str {
-    &self.config.persistence.persistence_id
+    &self.config.persistence_id
   }
 
   /// Returns the revision of the state, or of the write that is open.
@@ -207,7 +207,7 @@ where
     let Self { config, handler } = self;
     let config = Arc::new(config);
     Behaviors::setup(move |_| {
-      let capacity = config.persistence.stash_capacity.and_then(|capacity| usize::try_from(capacity.get()).ok());
+      let capacity = usize::try_from(config.settings.stash_capacity.get());
       let stash = Arc::new(UserStash::new(capacity.unwrap_or(usize::MAX)));
       let (handler, commands, settings) = (Arc::clone(&handler), Arc::clone(&stash), Arc::clone(&config));
       StateSourcedEffector::behavior_with_user_stash(Arc::clone(&config), Some(stash), move |ctx, _, effector| {
@@ -216,7 +216,7 @@ where
           // The handler may panic, and a second panic would end the process.
           let command = UserValue::new(command);
           let effect = effector.with_state(ctx, |state| handler(state, &command, &effector))?;
-          run_effect(ctx, &effector, &stash, &settings.persistence, command, effect)
+          run_effect(ctx, &effector, &stash, &settings, command, effect)
         });
         commands.resume(ctx, running)
       })

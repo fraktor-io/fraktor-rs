@@ -200,7 +200,10 @@ where
         });
       },
       | AdmitOutcome::Stashed => {},
-      | AdmitOutcome::Overflow(input) => handle_typed_stash_overflow(ctx, &self.cell.config().persistence, input)?,
+      | AdmitOutcome::Overflow(input) => {
+        let settings = &self.cell.config().settings;
+        handle_typed_stash_overflow(ctx, settings.stash_overflow_strategy, settings.stash_capacity, input)?;
+      },
       | AdmitOutcome::Unhandled(Input::Command(command)) => ctx.on_unhandled(command),
       | AdmitOutcome::Unhandled(_) => ctx.on_unhandled_empty(),
       | AdmitOutcome::Discard(input) => Self::discard(ctx, input),

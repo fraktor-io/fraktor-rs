@@ -18,8 +18,8 @@ use fraktor_persistence_kernel::extension::DurableStateStoreSettings;
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed_domain::{effector::TypedStashOverflowStrategy, identity::PersistenceId};
 
-use super::StateEffectorSignal;
-use crate::{PersistenceConfig, SnapshotAdapter};
+use super::{internal::DurableStateSettings, StateEffectorSignal};
+use crate::SnapshotAdapter;
 
 type InitialState<S> = Arc<dyn Fn() -> S + Send + Sync>;
 /// The last argument is the last revision.
@@ -33,13 +33,11 @@ type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 ///
 /// The last owner drops each closure and the adapter by itself, and keeps a panic of the drop inside.
 pub struct StateSourcedEffectorConfig<S> {
-  pub(crate) persistence: PersistenceConfig,
+  pub(crate) persistence_id: String,
+  pub(crate) settings: DurableStateSettings,
   pub(super) initial_state: UserValue<InitialState<S>>,
-  pub(super) store_plugin_id: Option<PersistencePluginId>,
-  pub(super) store_plugin_config: DropOneByOne<Option<DurableStateStoreSettings>>,
   pub(crate) snapshot_adapter: UserValue<Arc<dyn SnapshotAdapter<S>>>,
   pub(super) tag: String,
-  pub(super) recovery_timeout: Option<Duration>,
   pub(super) on_persist_failure: Option<BackoffSupervisorStrategy>,
   pub(crate) signal_handler: DropOneByOne<Option<SignalHandler<S>>>,
   pub(super) clock: UserValue<Clock>,
@@ -70,13 +68,11 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
     };
     let persistence_id = String::from(persistence_id);
     Self {
-      persistence: PersistenceConfig::typed(persistence_id),
+      persistence_id,
+      settings: DurableStateSettings::default(),
       initial_state,
-      store_plugin_id: None,
-      store_plugin_config: DropOneByOne(None),
       snapshot_adapter,
       tag: String::new(),
-      recovery_timeout: None,
       on_persist_failure: None,
       signal_handler: DropOneByOne(None),
       clock: UserValue::new(Arc::new(|| 0)),
@@ -92,11 +88,10 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
   }
 
   /// Limits how many commands wait while the state is loaded or written
-  /// (`DurableStateBehavior.withStashCapacity`). The default is
-  /// [`PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY`].
+  /// (`DurableStateBehavior.withStashCapacity`). The default is `4096`.
   #[must_use]
   pub const fn with_stash_capacity(mut self, capacity: NonZeroU64) -> Self {
-    self.persistence.stash_capacity = Some(capacity);
+    self.settings.stash_capacity = capacity;
     self
   }
 
@@ -104,7 +99,7 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
   /// command and a dropped event is published. The other policy fails the actor.
   #[must_use]
   pub const fn with_stash_overflow_strategy(mut self, strategy: TypedStashOverflowStrategy) -> Self {
-    self.persistence.stash_overflow_strategy = strategy.into_general_strategy();
+    self.settings.stash_overflow_strategy = strategy;
     self
   }
 
@@ -113,7 +108,7 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
   /// (`DurableStateSettings.scala:76-83`).
   #[must_use]
   pub const fn with_recovery_timeout(mut self, timeout: Duration) -> Self {
-    self.recovery_timeout = Some(timeout);
+    self.settings.recovery_timeout = Some(timeout);
     self
   }
 
@@ -150,7 +145,7 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
   /// looks the store up when the actor starts, and the actor fails when it finds none.
   #[must_use]
   pub fn with_durable_state_store_plugin_id(mut self, plugin_id: PersistencePluginId) -> Self {
-    self.store_plugin_id = Some(plugin_id);
+    self.settings.store_plugin_id = Some(plugin_id);
     self
   }
 
@@ -161,7 +156,7 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
   /// store. The default store cannot be given here.
   #[must_use]
   pub fn with_durable_state_store_plugin_config(mut self, settings: DurableStateStoreSettings) -> Self {
-    self.store_plugin_config = DropOneByOne(Some(settings));
+    self.settings.store_plugin_config = DropOneByOne(Some(settings));
     self
   }
 

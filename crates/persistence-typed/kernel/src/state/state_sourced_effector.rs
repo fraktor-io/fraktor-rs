@@ -16,7 +16,6 @@ use alloc::{
   boxed::Box,
   sync::{Arc, Weak},
 };
-use core::num::NonZeroU64;
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, UserValue};
 use fraktor_actor_typed_kernel::{
@@ -91,7 +90,7 @@ where
     let on_recovered =
       Arc::new(move |ctx: &mut dyn ActorContext<M>, state: &S, effector: Self| on_recovered(ctx, state, effector));
     Behaviors::setup(move |_: &mut dyn ActorContext<M>| {
-      let capacity = config.persistence.stash_capacity.map_or(u64::MAX, NonZeroU64::get);
+      let capacity = config.settings.stash_capacity.get();
       let stash = Arc::new(SharedStash::new(capacity).with_user_stash(user_stash.clone()));
       let inner_config = Arc::clone(&config);
       let inner_on_recovered = Arc::clone(&on_recovered);

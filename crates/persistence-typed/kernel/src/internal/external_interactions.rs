@@ -85,9 +85,8 @@ pub(crate) fn try_return_recovery_permit<S, E, M: 'static>(cell: &EffectorCell<S
 
 /// Sends `LoadSnapshot` to `/system/<snapshotStore>` (`ExternalInteractions.scala:198-200`).
 pub(crate) fn load_snapshot<S, E, M: 'static>(cell: &EffectorCell<S, E, M>) {
-  let (criteria, to_sequence_nr, _) = recovery_bounds(cell.setup.config.persistence.recovery);
-  let request =
-    LoadSnapshot { persistence_id: cell.setup.config.persistence.persistence_id.clone(), criteria, to_sequence_nr };
+  let (criteria, to_sequence_nr, _) = recovery_bounds(cell.setup.config.recovery);
+  let request = LoadSnapshot { persistence_id: cell.setup.config.persistence_id.clone(), criteria, to_sequence_nr };
   cell.setup.snapshot_store.tell(request, cell.setup.reply_forwarder.clone());
 }
 
@@ -98,7 +97,7 @@ pub(crate) fn replay_events<S, E, M: 'static>(
   from_sequence_nr: u64,
   to_sequence_nr: u64,
 ) {
-  let (_, _, replay_max) = recovery_bounds(cell.setup.config.persistence.recovery);
+  let (_, _, replay_max) = recovery_bounds(cell.setup.config.recovery);
   let self_classic = cell.setup.self_classic.clone();
   cell
     .setup
@@ -108,7 +107,7 @@ pub(crate) fn replay_events<S, E, M: 'static>(
     from_sequence_nr,
     to_sequence_nr,
     max: replay_max,
-    persistence_id: cell.setup.config.persistence.persistence_id.clone(),
+    persistence_id: cell.setup.config.persistence_id.clone(),
     persistent_actor: self_classic.clone(),
   };
   cell.setup.journal.tell(request, self_classic);
@@ -135,7 +134,7 @@ pub(crate) fn save_snapshot<S: 'static, E, M: 'static>(cell: &EffectorCell<S, E,
   caught.map_err(ActorError::from_panic_payload)?;
   let snapshot = snapshot.ok_or_else(|| ActorError::message("snapshot adapter did not run"))?;
   let metadata = SnapshotMetadata {
-    persistence_id: cell.setup.config.persistence.persistence_id.clone(),
+    persistence_id: cell.setup.config.persistence_id.clone(),
     sequence_nr: cell.seq_nr(),
     timestamp_millis: 0,
   };
@@ -150,7 +149,7 @@ pub(crate) fn delete_events<S, E, M: 'static>(cell: &EffectorCell<S, E, M>, to_s
   }
   let reply_to = cell.setup.reply_forwarder.clone();
   let request = DeleteMessagesTo {
-    persistence_id: cell.setup.config.persistence.persistence_id.clone(),
+    persistence_id: cell.setup.config.persistence_id.clone(),
     to_sequence_nr,
     persistent_actor: reply_to.clone(),
   };
@@ -169,7 +168,7 @@ pub(crate) fn delete_snapshots<S, E, M: 'static>(cell: &EffectorCell<S, E, M>, t
     min_timestamp_millis: 0,
     max_timestamp_millis: u64::MAX,
   };
-  let request = DeleteSnapshots { persistence_id: cell.setup.config.persistence.persistence_id.clone(), criteria };
+  let request = DeleteSnapshots { persistence_id: cell.setup.config.persistence_id.clone(), criteria };
   cell.setup.snapshot_store.tell(request, cell.setup.reply_forwarder.clone());
 }
 

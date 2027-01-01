@@ -44,7 +44,7 @@ use fraktor_persistence_testkit::dilated;
 use fraktor_persistence_typed_kernel::{
   behavior::{Effect, EventSourcedBehavior, ReplyEffect},
   signal::{EffectorSignal, EventSourcedSignal},
-  EventAdapter, PersistenceConfig,
+  EventAdapter,
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestError,
@@ -52,6 +52,9 @@ use fraktor_testkit_typed::{
 use serde::{Deserialize, Serialize};
 
 const LONG: Duration = Duration::from_secs(10);
+
+/// `stash-capacity` in `persistence-typed/src/main/resources/reference.conf:29`.
+const DEFAULT_STASH_CAPACITY: u64 = 4096;
 
 type Toggle = EventSourcedBehavior<String, String, bool>;
 
@@ -527,7 +530,7 @@ fn discard_when_full(limit: u64, configure: fn(Toggle) -> Toggle) {
 /// (`docs/pekko-differences/2560-stash-capacity-from-configuration.yaml`), so the default itself fills up.
 #[test]
 fn discard_when_stash_has_reached_limit_with_default_dropped_setting() {
-  discard_when_full(PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY.get(), |behavior| behavior);
+  discard_when_full(DEFAULT_STASH_CAPACITY, |behavior| behavior);
 }
 
 /// `EventSourcedBehaviorStashSpec.scala:619-650`.
@@ -563,7 +566,7 @@ fn fail_when_stash_has_reached_limit_if_configured_to_fail() {
   probe.expect_message("pong".to_owned());
 
   LoggingTestKit::error_cause::<StashOverflowError>().expect(kit.system(), || {
-    (0..=PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY.get()).for_each(|n| c.tell(format!("cmd-{n}")));
+    (0..=DEFAULT_STASH_CAPACITY).for_each(|n| c.tell(format!("cmd-{n}")));
     probe.expect_terminated_within(&c, LONG);
   });
 }

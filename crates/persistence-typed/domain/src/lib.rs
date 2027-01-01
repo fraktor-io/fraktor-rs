@@ -28,7 +28,6 @@ pub mod durable_state;
 pub mod effector;
 pub mod event_sourcing;
 pub mod identity;
-pub mod journal_failure;
 pub mod state_effector;
 mod state_revision;
 
