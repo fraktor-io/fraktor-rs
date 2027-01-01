@@ -160,6 +160,36 @@ fn a_command_that_an_actor_with_events_discards() {
   assert_handles("a_command_that_an_actor_with_events_discards", Kind::EventSourced, End::Discarded, Told::Nothing);
 }
 
+#[test]
+fn the_event_handler_fails_for_an_event() {
+  assert_handles("the_event_handler_fails_for_an_event", Kind::EventSourced, End::Unapplied, Told::Crash);
+}
+
+#[test]
+fn the_tagger_fails_for_an_event() {
+  assert_handles("the_tagger_fails_for_an_event", Kind::EventSourced, End::Untagged, Told::Crash);
+}
+
+#[test]
+fn no_manifest_is_made_for_an_event() {
+  assert_handles("no_manifest_is_made_for_an_event", Kind::EventSourced, End::Unnamed, Told::Crash);
+}
+
+#[test]
+fn the_clock_fails_for_an_event() {
+  assert_handles("the_clock_fails_for_an_event", Kind::EventSourced, End::Undated, Told::Crash);
+}
+
+#[test]
+fn the_snapshot_predicate_fails_for_an_event() {
+  assert_handles("the_snapshot_predicate_fails_for_an_event", Kind::EventSourced, End::Unjudged, Told::Crash);
+}
+
+#[test]
+fn the_clock_fails_for_a_state() {
+  assert_handles("the_clock_fails_for_a_state", Kind::StateSourced, End::Undated, Told::Crash);
+}
+
 /// The test that handles the commands of one case as a child of a replay.
 const ONE_CASE: &str = "a_child_tells_its_parent_what_a_case_has_shown";
 /// What stands before the result of a child in its output.
