@@ -172,9 +172,8 @@ DEV_ONLY = {
     # The multi-thread hub contract replay runs its actors on a counting executor and a mailbox of its own, whose
     # traits (`DispatcherExecutor`, `LockFactory`) are in the port (#2792).
     STREAM_BUNDLE: {BUNDLE, PORT, STREAM_TESTKIT, TESTKIT_ITF, TESTKIT_PBT},
-    # The specs start the actor system that hosts their streams (`StreamSpec.scala:30-44`).
     # The probe replay reads cached Quint traces through the ITF testkit.
-    STREAM_TESTKIT: {KERNEL, TESTKIT_ITF},
+    STREAM_TESTKIT: {TESTKIT_ITF},
     # The typed source and sink tests replay cached Quint traces through the ITF testkit.
     STREAM_TYPED: {BUNDLE, STREAM_TESTKIT, "fraktor-testkit", TESTKIT_TYPED, TESTKIT_ITF},
     STREAM_TYPED_BUNDLE: {BUNDLE, STREAM_TESTKIT, TESTKIT_TYPED},
