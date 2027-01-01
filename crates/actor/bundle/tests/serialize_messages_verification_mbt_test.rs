@@ -26,6 +26,7 @@ mod support {
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
 
+use std::any::Any;
 use std::array;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -42,7 +43,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{Error, LogLevel, LoggerSpec, 
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, NoSerializationVerificationNeeded, Props, UnhandledMessage,
+  Actor, ActorContext, NoSerializationVerificationNeeded, PoisonPill, Props, UnhandledMessage,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
@@ -64,13 +65,14 @@ use support::{differences_after, Compared, Differences, Fields, Trail};
 
 const SPEC: &str = "../kernel/specs/interface/serialize_messages_verification_contract.qnt";
 const MODEL: &str = "serialize_messages_verification_contract";
-/// The number of walks of a broken model, and the steps of each.
+/// The number of walks of each step of the model, and the steps of each walk.
 const WALKS: (usize, usize) = (100, 11);
-/// The number of walks that meet every case.
-const ALL_WALKS: usize = 400;
+/// The steps of the model whose walks meet every case together.
+const MODEL_STEPS: [&str; 3] = ["step", "stepOfSends", "stepOfTheOthers"];
 /// The combinations of three settings with eight payloads, sent alone, sent in a letter and published
-/// in one, and with a management message.
-const CASES: usize = 2 * 2 * 2 * (8 * 3 + 1);
+/// in one, and with a management message to a router that runs and to one that has stopped. Under two
+/// of these settings either of the two comes back as a text, which is sent again.
+const CASES: usize = 2 * 2 * 2 * (8 * 3 + 2) + 2 * 2;
 
 const CODEC: &str = "replay.Codec";
 const WRITABLE: &str = "replay.Writable";
@@ -79,6 +81,7 @@ const READER_THROWS: &str = "replay.ReaderThrows";
 const PEKKO_SERIALIZABLE: &str = "org.apache.pekko.PekkoSerializable";
 const JAVA_SERIALIZABLE: &str = "replay.JavaSerializable";
 const GET_ROUTEES: &str = "org.apache.pekko.routing.GetRoutees";
+const TEXT_NAME: &str = "replay.Text";
 /// What the reader makes of a management message.
 const TEXT: &str = "read back as text";
 
@@ -167,7 +170,7 @@ impl Serializer for Codec {
   ) -> Result<Message, SerializationError> {
     match manifest.map(SerializableType::name) {
       | Some(WRITABLE) => Ok(Message::new(Writable(true))),
-      | Some(GET_ROUTEES) => Ok(Message::new(TEXT)),
+      | Some(GET_ROUTEES | TEXT_NAME) => Ok(Message::new(TEXT)),
       | _ => panic!("the reader panics"),
     }
   }
@@ -200,14 +203,17 @@ enum Handled {
   NotManaged,
   Answered,
   Refused,
+  TurnedAway,
   TakenByARoutee,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Observed {
   written: usize,
   arrived: Arrival,
   second: Arrival,
+  as_any: bool,
   errors: usize,
   reported: Report,
   handled: Handled,
@@ -219,6 +225,7 @@ impl Fields for Observed {
       ("written", self.written.to_string()),
       ("arrived", format!("{:?}", self.arrived)),
       ("second", format!("{:?}", self.second)),
+      ("asAny", self.as_any.to_string()),
       ("errors", self.errors.to_string()),
       ("reported", format!("{:?}", self.reported)),
       ("handled", format!("{:?}", self.handled)),
@@ -250,6 +257,16 @@ enum Way {
   InALetter(Payload),
   Published(Payload),
   Managed,
+  ManagedTooLate,
+  /// What came back from the management message before it, in the event of the way named here.
+  SentAgain(Back),
+}
+
+/// How a management message came back.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Back {
+  Unhandled,
+  InALetter,
 }
 
 /// The messages that somebody got.
@@ -269,11 +286,17 @@ struct World {
   received: [Kept; 2],
   logged: Kept,
   router: ActorRef,
+  /// A router that has stopped.
+  stopped: ActorRef,
   /// Hears the answer to a management message.
   asker: ActorRef,
   routed: Kept,
   answers: Kept,
   unhandled: Kept,
+  /// Hears the dead letters of the stopped router.
+  turned_away: (ActorRef, Kept),
+  /// What the last management message was read back as, taken from the event that told of it.
+  given_back: Option<(Back, Message)>,
   written: Arc<AtomicUsize>,
 }
 
@@ -291,13 +314,14 @@ impl World {
       cx.types().register::<PekkoSerializable>(PEKKO_SERIALIZABLE);
       cx.types().register::<JavaSerializable>(JAVA_SERIALIZABLE);
       cx.types().register::<GetRoutees>(GET_ROUTEES);
+      cx.types().register::<&'static str>(TEXT_NAME);
       for name in [PEKKO_SERIALIZABLE, JAVA_SERIALIZABLE] {
         cx.types().declare_subclass(name, "java.io.Serializable");
       }
       Vec::new()
     })
     .with_named_factory(CODEC, move |_| Arc::new(Codec(Arc::clone(&counted))));
-    let settings = [WRITABLE, WRITER_THROWS, READER_THROWS, GET_ROUTEES]
+    let settings = [WRITABLE, WRITER_THROWS, READER_THROWS, GET_ROUTEES, TEXT_NAME]
       .into_iter()
       .fold(SerializationSettings::default().with_serializer("codec", CODEC), |settings, name| {
         settings.with_binding(name, "codec")
@@ -312,7 +336,7 @@ impl World {
       .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
       .with_setup(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Off));
     let mut system = ActorSystem::with_setup("SerializeMessages", Arc::new(ChannelBoundary::new()), setup);
-    let [first, second, logged, routed, answers, unhandled] = array::from_fn(|_| Kept::default());
+    let [first, second, logged, routed, answers, unhandled, letters] = array::from_fn(|_| Kept::default());
     let mut keeper = |kept: &Kept, router: Option<RouterConfig>| {
       let kept = Arc::clone(kept);
       let props = Props::new(move || Keeper(Arc::clone(&kept)));
@@ -320,8 +344,10 @@ impl World {
     };
     let receivers = [keeper(&first, None), keeper(&second, None)];
     let listener = keeper(&logged, None);
-    let router = keeper(&routed, Some(RouterConfig::new(PoolKind::RoundRobin, 1)));
-    let [asker, refusals] = [("asker", &answers), ("refusals", &unhandled)].map(|(name, kept)| {
+    let [router, stopped] = [0, 1].map(|_| keeper(&routed, Some(RouterConfig::new(PoolKind::RoundRobin, 1))));
+    stopped.tell(PoisonPill, stopped.no_sender());
+    let listeners = [("asker", &answers), ("refusals", &unhandled), ("letters", &letters)];
+    let [asker, refusals, turning_away] = listeners.map(|(name, kept)| {
       let kept = Arc::clone(kept);
       system.downgrade().function_ref(name, move |_, message| kept.lock().expect("the messages").push(message))
     });
@@ -332,11 +358,46 @@ impl World {
     }
     system.run_until_idle();
     let received = [first, second];
-    Self { system, rules, receivers, received, logged, router, asker, routed, answers, unhandled, written }
+    let turned_away = (turning_away, letters);
+    Self {
+      system,
+      rules,
+      receivers,
+      received,
+      logged,
+      router,
+      stopped,
+      asker,
+      routed,
+      answers,
+      unhandled,
+      turned_away,
+      given_back: None,
+      written,
+    }
+  }
+
+  /// Lets the listener of the stopped router hear the dead letters in place of the receivers, whose
+  /// sends would be checked, or the other way round.
+  fn hear_the_stopped_router(&self, hears: bool) {
+    let (stream, topic) = (self.system.event_stream(), EventClass::of::<DeadLetter>());
+    let listener = Some(self.turned_away.0.clone());
+    if hears {
+      for receiver in &self.receivers {
+        stream.unsubscribe(Some(receiver.clone()), topic);
+      }
+      stream.subscribe(listener, topic);
+    } else {
+      stream.unsubscribe(listener, topic);
+      for receiver in &self.receivers {
+        stream.subscribe(Some(receiver.clone()), topic);
+      }
+    }
   }
 
   fn send(&mut self, way: Way) -> Observed {
     self.written.store(0, Ordering::SeqCst);
+    let given_back = self.given_back.take();
     let receiver = &self.receivers[0];
     let nobody = receiver.no_sender();
     let letter = |payload: Payload| DeadLetter::from_message(payload.message(), nobody.clone(), receiver.clone());
@@ -345,14 +406,28 @@ impl World {
       | Way::InALetter(payload) => receiver.tell(letter(payload), nobody),
       | Way::Published(payload) => self.system.event_stream().publish(letter(payload)),
       | Way::Managed => self.router.tell(GetRoutees, self.asker.clone()),
+      | Way::ManagedTooLate => {
+        self.hear_the_stopped_router(true);
+        self.stopped.tell(GetRoutees, self.asker.clone());
+      },
+      | Way::SentAgain(_) => {
+        let (_, message) = given_back.expect("the last management message came back");
+        self.router.tell(message, self.asker.clone());
+      },
     }
     self.system.run_until_idle();
+    if way == Way::ManagedTooLate {
+      self.hear_the_stopped_router(false);
+    }
     let logged = take(&self.logged);
-    let [arrived, second] = [0, 1].map(|index| Self::arrival(&take(&self.received[index]), way));
+    let received = self.received.each_ref().map(take);
+    let [arrived, second] = received.each_ref().map(|received| Self::arrival(received, way));
+    let letters: Vec<_> = received.iter().flatten().filter_map(Message::downcast_ref::<DeadLetter>).collect();
     Observed {
       written: self.written.load(Ordering::SeqCst),
       arrived,
       second,
+      as_any: !letters.is_empty() && letters.into_iter().all(Self::is_read_as_any),
       errors: logged.len(),
       reported: Self::reported(&logged, way),
       handled: self.handled(way),
@@ -373,20 +448,40 @@ impl World {
     }
   }
 
-  fn handled(&self, way: Way) -> Handled {
-    let [routed, answers, unhandled] = [&self.routed, &self.answers, &self.unhandled].map(take);
-    match (way, routed.as_slice(), answers.as_slice(), unhandled.as_slice()) {
-      | (Way::Managed, [_], [], []) => Handled::TakenByARoutee,
-      | (Way::Managed, [], [answer], []) if answer.is::<Routees>() => Handled::Answered,
-      | (Way::Managed, [], [], [event]) => {
+  /// Whether the message of a letter, as `Any`, is a message of the model.
+  fn is_read_as_any(letter: &DeadLetter) -> bool {
+    let of_any = letter.message().inspect_payload(Any::type_id);
+    Payload::of(letter.message()).is_some_and(|(payload, _)| payload.message().inspect_payload(Any::type_id) == of_any)
+  }
+
+  fn handled(&mut self, way: Way) -> Handled {
+    let places = [&self.routed, &self.answers, &self.unhandled, &self.turned_away.1].map(take);
+    if way.payload().is_some() {
+      assert!(places.iter().all(Vec::is_empty), "the router got a message that nobody sent to it");
+      return Handled::NotManaged;
+    }
+    match places.each_ref().map(Vec::as_slice) {
+      | [[message], [], [], []] => {
+        assert_eq!(message.downcast_ref::<&str>(), Some(&TEXT), "a routee has the text");
+        Handled::TakenByARoutee
+      },
+      | [[], [answer], [], []] if answer.is::<Routees>() => Handled::Answered,
+      | [[], [], [event], []] => {
         let event = event.downcast_ref::<UnhandledMessage>().expect("an unhandled message");
         assert_eq!(event.message().downcast_ref::<&str>(), Some(&TEXT), "the head has what was read");
         assert_eq!(event.recipient(), &self.router);
+        self.given_back = Some((Back::Unhandled, event.message().clone()));
         Handled::Refused
       },
-      | (Way::Managed, ..) => panic!("one place for a management message: {routed:?}, {answers:?}, {unhandled:?}"),
-      | (_, [], [], []) => Handled::NotManaged,
-      | _ => panic!("the router got a message that nobody sent to it"),
+      | [[], [], [], [letter]] => {
+        let letter = letter.downcast_ref::<DeadLetter>().expect("a dead letter");
+        let was_read = self.written.load(Ordering::SeqCst) == 1;
+        assert_eq!(letter.message().is::<&str>(), was_read, "the letter has what was read, if it was read");
+        assert_eq!(letter.recipient(), &self.stopped);
+        self.given_back = Some((Back::InALetter, letter.message().clone()));
+        Handled::TurnedAway
+      },
+      | places => panic!("one place for a message to a router: {places:?}"),
     }
   }
 
@@ -429,7 +524,7 @@ impl Way {
   fn payload(self) -> Option<Payload> {
     match self {
       | Self::Alone(payload) | Self::InALetter(payload) | Self::Published(payload) => Some(payload),
-      | Self::Managed => None,
+      | Self::Managed | Self::ManagedTooLate | Self::SentAgain(_) => None,
     }
   }
 }
@@ -448,6 +543,7 @@ const NOTHING_SENT: Observed = Observed {
   written: 0,
   arrived: Arrival::Nothing,
   second: Arrival::Nothing,
+  as_any: false,
   errors: 0,
   reported: Report::Silent,
   handled: Handled::NotManaged,
@@ -486,6 +582,12 @@ impl ReplayDriver for Verification {
       },
       | "rest" => {},
       | "manage" | "mutantManagedReachesARoutee" => self.send(Way::Managed),
+      | "manageTooLate" => self.send(Way::ManagedTooLate),
+      | "sendAgain" | "mutantTextStaysWithTheHead" => {
+        let given_back = self.world.as_ref().and_then(|world| world.given_back.as_ref());
+        let (back, _) = given_back.ok_or_else(|| io::Error::other("no management message came back"))?;
+        self.send(Way::SentAgain(*back));
+      },
       | "publish" | "mutantLaterReaderFindsNothing" => self.send(Way::Published(picked(step, "payload")?)),
       | send if send == "send" || send.starts_with("mutant") => {
         let Letter { payload, in_dead_letter } = picked(step, "letter")?;
@@ -519,8 +621,8 @@ impl Driver for Verification {
   }
 }
 
-/// Replays `walks` walks of `step`. Returns what was compared, and where the system leaves the model.
-fn replay(step: &str, walks: usize, mode: ReplayMode) -> (Compares, Differences) {
+/// Replays the walks of `step`. Returns what was compared, and where the system leaves the model.
+fn replay(step: &str, mode: ReplayMode) -> (Compares, Differences) {
   let trail = Rc::<RefCell<Trail>>::default();
   let compares = Rc::<RefCell<Compares>>::default();
   let driver =
@@ -532,7 +634,7 @@ fn replay(step: &str, walks: usize, mode: ReplayMode) -> (Compares, Differences)
       main: Some(MODEL.to_string()),
       init: None,
       step: Some(step.to_string()),
-      max_samples: Some(walks),
+      max_samples: Some(WALKS.0),
       max_steps: Some(WALKS.1),
       seed: "0x67".to_string(),
     },
@@ -544,13 +646,17 @@ fn replay(step: &str, walks: usize, mode: ReplayMode) -> (Compares, Differences)
   }
   .unwrap_or_else(|error| panic!("{step} stopped the replay: {error:#}"));
   let (steps, differences) = trail.borrow().outcome();
-  assert_eq!(steps, walks * (WALKS.1 + 1), "{step}: every step of every walk is replayed");
+  assert_eq!(steps, WALKS.0 * (WALKS.1 + 1), "{step}: every step of every walk is replayed");
   (compares.take(), differences)
 }
 
 fn assert_matches_the_model(mode: ReplayMode) {
-  let (compares, differences) = replay("step", ALL_WALKS, mode);
-  assert!(differences.is_empty(), "the system left the model: {differences:#?}");
+  let mut compares = Compares::new();
+  for step in MODEL_STEPS {
+    let (compared, differences) = replay(step, mode);
+    assert!(differences.is_empty(), "the system left `{step}`: {differences:#?}");
+    compares.extend(compared);
+  }
   assert_eq!(compares.len(), CASES, "each message, in each way, under each setting: {compares:?}");
 }
 
@@ -565,10 +671,14 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
   let [copy, copy_in_letter] = [false, true].map(|in_letter| arrived(true, in_letter));
   let silent = ("errors", "0", "1");
   let unnamed = ("reported", "Silent", "TheSent");
-  let refused = [&*sent, &*sent_in_letter]
-    .map(|arrived| [("arrived", "Nothing", arrived), ("errors", "1", "0"), ("reported", "TheSent", "Silent")]);
-  let refused = [&refused[0][..], &refused[1][..]];
-  let expected: [(&str, Ways<'_>); 12] = [
+  // What does not arrive in a letter is not read as `Any` either.
+  let [gone, back] = [("asAny", "true", "false"), ("asAny", "false", "true")];
+  let [checked, named] = [("errors", "1", "0"), ("reported", "TheSent", "Silent")];
+  let refused: Ways<'_> = &[
+    &[("arrived", "Nothing", &*sent), checked, named],
+    &[("arrived", "Nothing", &*sent_in_letter), back, checked, named],
+  ];
+  let expected: [(&str, Ways<'_>); 14] = [
     (
       "SettingIsIgnored",
       &[
@@ -576,26 +686,28 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
         &[("written", "1", "0"), ("arrived", &*copy_in_letter, &*sent_in_letter)],
       ],
     ),
-    ("MarkerIsIgnored", &refused),
-    ("PrefixIsIgnored", &refused),
+    ("MarkerIsIgnored", refused),
+    ("PrefixIsIgnored", refused),
     ("TheSentArrives", &[&[("arrived", &*sent, &*copy)], &[("arrived", &*sent_in_letter, &*copy_in_letter)]]),
-    ("TheFailedArrives", &[&[("arrived", &*sent, "Nothing")], &[("arrived", &*sent_in_letter, "Nothing")]]),
+    ("TheFailedArrives", &[&[("arrived", &*sent, "Nothing")], &[("arrived", &*sent_in_letter, "Nothing"), gone]]),
     ("FailureIsNotLogged", &[&[silent, unnamed]]),
-    ("DeadLetterStaysClosed", &[&[("arrived", &*sent_in_letter, "Nothing"), silent, unnamed]]),
-    ("JavaIsNotSkipped", &refused),
+    ("DeadLetterStaysClosed", &[&[("arrived", &*sent_in_letter, "Nothing"), gone, silent, unnamed]]),
+    ("JavaIsNotSkipped", refused),
     (
       "JavaIsAlwaysSkipped",
       &[
         &[("arrived", &*sent, "Nothing"), silent, unnamed],
-        &[("arrived", &*sent_in_letter, "Nothing"), silent, unnamed],
+        &[("arrived", &*sent_in_letter, "Nothing"), gone, silent, unnamed],
       ],
     ),
     ("LaterReaderFindsNothing", &[&[("written", "1", "2"), ("second", "Nothing", &*copy_in_letter)]]),
     ("FailureLosesTheMessage", &[&[("reported", "NothingOfIt", "TheSent")]]),
     ("ManagedReachesARoutee", &[&[("handled", "TakenByARoutee", "Refused")]]),
+    ("TextStaysWithTheHead", &[&[("written", "0", "1"), ("handled", "Refused", "TakenByARoutee")]]),
+    ("AnyIsLost", &[&[back]]),
   ];
   for (mutant, found) in expected {
-    let differences = replay(&format!("mutantStep{mutant}"), WALKS.0, mode).1;
+    let differences = replay(&format!("mutantStep{mutant}"), mode).1;
     let action = format!("mutant{mutant}");
     let expected: Differences = found.iter().flat_map(|found| differences_after(&action, found)).collect();
     assert_eq!(differences, expected, "{mutant}: the action and the fields in which the system differs");

@@ -9,9 +9,9 @@
     "operation": "Send GetRoutees to a pool of one routee, with a serializer that reads a text for it, under each combination of the settings",
     "observation": "The head answers with its routees when the message is not checked, and otherwise reports the text as unhandled; the routee gets nothing",
     "pending": {
-      "quint": "Locally, quint test passes 20 runs, and twelve broken actions break the invariant; no CI run is recorded yet",
-      "reach": "Locally, verified_sends_match_cached_walks passes on 400 cached walks that take all 200 cases; no CI run is recorded yet",
-      "rust": "Locally, verified_sends_reject_each_cached_mutant names the step and the fields of twelve mutants; no CI run is recorded yet",
+      "quint": "Locally, quint test passes 20 runs, and fourteen broken actions break the invariant; no CI run is recorded yet",
+      "reach": "Locally, verified_sends_match_cached_walks passes on 300 cached walks that take all 212 cases; no CI run is recorded yet",
+      "rust": "Locally, verified_sends_reject_each_cached_mutant names the step and the fields of fourteen mutants; no CI run is recorded yet",
       "before_fix": "Locally, with the kernels before the fix, both cached tests stop in an assertion of the driver, because the check of a routee logs a failure for the management message; no CI run is recorded"
     }
   }
