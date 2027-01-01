@@ -192,13 +192,20 @@ fn the_clock_fails_for_a_state() {
 
 /// The test that handles the commands of one case as a child of a replay.
 const ONE_CASE: &str = "a_child_tells_its_parent_what_a_case_has_shown";
+/// The exit status of a test binary that runs to its end with a failed test.
+const TEST_FAILED: i32 = 101;
 /// What stands before the result of a child in its output.
 const SHOWN: &str = "the case has shown: ";
 
 /// Runs `case` in a child process. One that has ended has shown nothing but its end.
+///
+/// # Panics
+///
+/// Panics when the test in the child fails, which is no end of the process.
 pub(super) fn handle_in_a_child(case: Case) -> Shown {
   let place = Case::all().iter().position(|known| *known == case).expect("the test knows every case");
   let (status, text) = run_child(ONE_CASE, &place.to_string());
+  assert_ne!(status.code(), Some(TEST_FAILED), "{case:?} fails in the child:\n{text}");
   let line = text.split(SHOWN).nth(1).and_then(|rest| rest.lines().next());
   match line {
     | Some(line) if status.success() => Shown::parse(line),

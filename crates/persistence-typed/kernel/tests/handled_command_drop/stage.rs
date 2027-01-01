@@ -562,17 +562,32 @@ fn parent(notes: &Arc<Notes>, case: Case, started: &Started) -> Behavior<Ask> {
 /// Sends two commands to an actor of `case`.
 ///
 /// When the drops panic, they do so from the start of the actor to the end of the system.
+///
+/// # Panics
+///
+/// Panics when the actor does not come to one of the states on the way in time.
 pub(super) fn handle(case: Case) -> Shown {
   let notes = Arc::new(Notes::default());
   notes.drops_panic.store(case.drops_panic, Ordering::SeqCst);
   let kit = ActorTestKit::with_setup("HandledCommands", setup(case, &notes));
   let started = Started::default();
-  let run_until = |is_done: &dyn Fn() -> bool| {
+  let shown = || Shown {
+    told: notes.told.lock().expect("no panic holds the cause").as_deref().map_or(Told::Nothing, Told::of),
+    followers: notes.followers.load(Ordering::SeqCst),
+    commands_left: notes.commands.load(Ordering::SeqCst),
+    process_runs: true,
+  };
+  let run_until = |awaited: &str, is_done: &dyn Fn() -> bool| {
     let deadline = Instant::now() + dilated(PATIENCE);
     loop {
       kit.system().classic().downgrade().run_until_idle();
-      if is_done() || Instant::now() >= deadline {
+      if is_done() {
         return;
+      }
+      if Instant::now() >= deadline {
+        // The drops behind this panic must not abort the process, which would hide it.
+        notes.drops_panic.store(false, Ordering::SeqCst);
+        panic!("{case:?} does not come to this in time: {awaited}. It has shown {:?}", shown());
       }
       thread::sleep(dilated(Duration::from_millis(1)));
     }
@@ -580,7 +595,7 @@ pub(super) fn handle(case: Case) -> Shown {
   let actor = || started.lock().expect("no panic holds the child").clone();
   let parent = kit.spawn(parent(&notes, case, &started));
   parent.tell(Ask::Start);
-  run_until(&|| actor().is_some());
+  run_until("the parent has started the actor", &|| actor().is_some());
   let order = |is_first| Order { is_first, _value: Value::new(&notes, true) };
   let first = actor().expect("the parent has started it");
   if case.end.is_crowded() {
@@ -588,26 +603,22 @@ pub(super) fn handle(case: Case) -> Shown {
   }
   first.tell(order(true));
   if case.end == End::Recovered {
-    run_until(&|| notes.first.load(Ordering::SeqCst) > 0 && notes.commands.load(Ordering::SeqCst) == 0);
+    run_until("the first command is handled and gone", &|| {
+      notes.first.load(Ordering::SeqCst) > 0 && notes.commands.load(Ordering::SeqCst) == 0
+    });
     parent.tell(Ask::Restart);
-    run_until(&|| actor().is_some_and(|actor| actor != first));
+    run_until("another actor has taken the place of the first one", &|| actor().is_some_and(|actor| actor != first));
   }
   if case.end == End::Overstashed {
-    run_until(&|| notes.first.load(Ordering::SeqCst) > 0);
+    run_until("the first command is handled", &|| notes.first.load(Ordering::SeqCst) > 0);
     first.tell(order(true));
   }
   let last = actor().expect("the parent has started it");
   if !case.end.is_crowded() {
     last.tell(order(false));
   }
-  run_until(&|| notes.is_settled());
-  let told = notes.told.lock().expect("no panic holds the cause").as_deref().map_or(Told::Nothing, Told::of);
-  let shown = Shown {
-    told,
-    followers: notes.followers.load(Ordering::SeqCst),
-    commands_left: notes.commands.load(Ordering::SeqCst),
-    process_runs: true,
-  };
+  run_until("the actor is done with the commands, and nobody keeps one", &|| notes.is_settled());
+  let shown = shown();
   // The process has to outlive the end of the system as well.
   drop(kit);
   shown
