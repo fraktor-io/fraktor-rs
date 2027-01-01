@@ -26,7 +26,6 @@ use fraktor_actor_port::{execution_host, PanicPayload};
 
 use alloc::boxed::Box;
 use alloc::string::String;
-use alloc::vec::{self, Vec};
 use core::any::{self, Any};
 use core::mem;
 use core::time::Duration;
@@ -100,59 +99,12 @@ fn drop_each_quietly<T>(values: impl IntoIterator<Item = T>) {
   values.into_iter().for_each(|value| ignore_unwind(|| drop(value)));
 }
 
-/// Values of the user that nobody has dropped yet. They may go while a panic unwinds, where a
-/// second one that leaves a drop ends the process. So the drop of the whole drops each value by
-/// itself, and keeps its panic inside. Whoever can report a panic takes the values out first.
-pub(crate) struct KeptValues<T>(Vec<T>);
-
-impl<T> KeptValues<T> {
-  pub(crate) fn new(values: Vec<T>) -> Self {
-    Self(values)
-  }
-}
-
-impl<T> IntoIterator for KeptValues<T> {
-  type Item = T;
-  type IntoIter = vec::IntoIter<T>;
-
-  fn into_iter(mut self) -> Self::IntoIter {
-    mem::take(&mut self.0).into_iter()
-  }
-}
-
-impl<T> Drop for KeptValues<T> {
-  fn drop(&mut self) {
-    drop_each_quietly(mem::take(&mut self.0));
-  }
-}
-
-/// Values of one owner, each of which may panic as it is dropped. They go one by one, in their
-/// order. The first panic goes on once all of them are gone, and the ones behind it stay inside
-/// (#3907).
-#[derive(Clone, Debug)]
-pub(crate) struct DropEach<T>(Vec<T>);
-
-impl<T> DropEach<T> {
-  pub(crate) const fn new(values: Vec<T>) -> Self {
-    Self(values)
-  }
-
-  pub(crate) const fn as_slice(&self) -> &[T] {
-    self.0.as_slice()
-  }
-}
-
-impl<T> Drop for DropEach<T> {
-  fn drop(&mut self) {
-    drop_each(mem::take(&mut self.0));
-  }
-}
-
-/// Two values of one owner, such as an error and the failure below it, which go as the ones of
-/// [`DropEach`] do.
+/// Two values of one owner, such as an error and the failure below it. They go one by one, in their
+/// order. The first panic goes on once both of them are gone, and a second one stays inside (#3907).
 ///
 /// As two fields of the owner, the second one would panic into the unwind of the first one, which
-/// ends the process.
+/// ends the process. [`DropOneByOne`] keeps every panic inside, so it is for owners that nobody
+/// expects to tell of one.
 #[derive(Clone, Debug)]
 pub(crate) struct DropBoth<A, B> {
   first: Option<A>,

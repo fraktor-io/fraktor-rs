@@ -29,7 +29,7 @@ use super::{ChildRecord, ChildStats, ChildrenState, ReserveError, ReservedName, 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{ActorRef, UidSelector};
 use crate::kernel::actor::supervision::SupervisorStrategy;
-use crate::kernel::execution_host::KeptValues;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::executor::child_names::ChildNames;
 use crate::kernel::executor::Leftover;
 use crate::kernel::sync::{Arc, LockCell};
@@ -52,7 +52,8 @@ pub(in super::super) type TerminatedChildRemoval =
 /// handoff completes (#2895): its own strategy, the spawn strategies of its
 /// leftover children, and what its pending wait reason leaves behind. The own strategy
 /// stays out of the vector, so the end of an actor without such children allocates nothing.
-pub(in super::super) type DeferredDrops = (Option<SupervisorStrategy>, Vec<SupervisorStrategy>, KeptValues<Leftover>);
+pub(in super::super) type DeferredDrops =
+  (Option<SupervisorStrategy>, Vec<SupervisorStrategy>, DropOneByOne<Vec<Leftover>>);
 
 /// Result of [`ChildrenHub::clear_on_terminate`]: detached installed children,
 /// detached function references, and the values to drop last.
@@ -248,7 +249,7 @@ impl ChildrenHub {
   pub(in super::super) fn begin_stop_children(
     &self,
     reason: WaitReason,
-  ) -> (Vec<ActorRef>, Vec<ActorRef>, KeptValues<Leftover>) {
+  ) -> (Vec<ActorRef>, Vec<ActorRef>, DropOneByOne<Vec<Leftover>>) {
     let (started, unstarted, displaced) = self.state.with(|state| {
       let installed = state.installed_children_list();
       let mut started = Vec::with_capacity(installed.len());
@@ -272,7 +273,7 @@ impl ChildrenHub {
 
   /// Transitions to `reason` if any child is currently marked dying, and returns whether it
   /// does, with what the displaced or unused wait reason leaves behind.
-  pub(in super::super) fn wait_if_dying(&self, reason: WaitReason) -> (bool, KeptValues<Leftover>) {
+  pub(in super::super) fn wait_if_dying(&self, reason: WaitReason) -> (bool, DropOneByOne<Vec<Leftover>>) {
     let (waits, displaced) = self.state.with(|state| state.wait_if_dying(reason));
     (waits, Leftover::of_wait(displaced))
   }

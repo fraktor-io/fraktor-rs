@@ -27,7 +27,7 @@ use crate::kernel::{
   actor::actor_path::ActorPath,
   actor::error::ActorKilledError,
   actor::supervision::{ActorError, CauseReadBusy, DeathPactError, ErrorCause, FailureKind},
-  execution_host::DropEach,
+  drop_one_by_one::DropOneByOne,
   routing::AskTimeoutError,
   sync::Arc,
 };
@@ -66,7 +66,7 @@ mod tests;
 /// recursion. Each link may hold a value of the user.
 #[derive(Clone)]
 pub struct FailureCause {
-  chain: Arc<DropEach<CauseLink>>,
+  chain: Arc<DropOneByOne<Vec<CauseLink>>>,
   at: usize,
 }
 
@@ -153,40 +153,40 @@ impl FailureCause {
   /// wraps the next one as its original cause.
   pub(crate) fn from_chain(chain: Vec<CauseLink>) -> Self {
     assert!(!chain.is_empty(), "a cause chain has at least one link");
-    Self { chain: Arc::new(DropEach::new(chain)), at: 0 }
+    Self { chain: Arc::new(DropOneByOne(chain)), at: 0 }
   }
 
-  /// Returns every failure that this one keeps alive, each of them with nothing below it.
-  ///
-  /// These are the ones of the whole chain, which the failures share, and what each of them wraps
-  /// or was raised around. A failure comes before the ones below it, because a value may hold its
-  /// own cause as well.
+  /// Returns every failure that this one keeps alive, each of them with nothing below it, in the
+  /// order of [`links`](Self::links).
   pub(crate) fn taken_apart(self) -> Vec<Self> {
-    let mut apart = Vec::new();
-    let mut left: Vec<_> = self.whole_chain().rev().collect();
-    while let Some(failure) = left.pop() {
-      let link = failure.link();
+    self.links().into_iter().map(|link| Self::from_chain(vec![link.alone()])).collect()
+  }
+
+  /// Returns the value of every failure that this one keeps alive, in the order of
+  /// [`links`](Self::links).
+  pub(crate) fn values(&self) -> impl Iterator<Item = &ErrorCause> {
+    self.links().into_iter().filter_map(|link| link.value.as_ref())
+  }
+
+  /// Returns the link of every failure that this one keeps alive.
+  ///
+  /// These are the ones of the whole chain, which the failures share, also the ones before this
+  /// one, and what each of them wraps or was raised around. A failure comes before the ones below
+  /// it, because a value may hold its own cause as well.
+  fn links(&self) -> Vec<&CauseLink> {
+    let mut links = Vec::new();
+    let mut left: Vec<&CauseLink> = self.chain.iter().rev().collect();
+    while let Some(link) = left.pop() {
       for below in [link.value.as_ref().and_then(ErrorCause::below), link.cause.as_ref()].into_iter().flatten() {
-        left.extend(below.whole_chain().rev());
+        left.extend(below.chain.iter().rev());
       }
-      apart.push(Self::from_chain(vec![link.alone()]));
+      links.push(link);
     }
-    apart
-  }
-
-  /// Returns the failures that share the chain of this one, also the ones before it.
-  fn whole_chain(&self) -> impl DoubleEndedIterator<Item = Self> + '_ {
-    (0..self.chain.as_slice().len()).map(|at| Self { chain: Arc::clone(&self.chain), at })
-  }
-
-  /// Returns the value or the wrapped cause of every link that this cause keeps alive, the ones
-  /// before it in its chain too.
-  pub(crate) fn kept(&self) -> impl Iterator<Item = (Option<&ErrorCause>, Option<&Self>)> {
-    self.chain.as_slice().iter().map(|link| (link.value.as_ref(), link.cause.as_ref()))
+    links
   }
 
   fn link(&self) -> &CauseLink {
-    &self.chain.as_slice()[self.at]
+    &self.chain[self.at]
   }
 
   /// Returns the class of the failure, as `defaultDecider` tells them apart.
@@ -238,7 +238,7 @@ impl FailureCause {
   /// that failed. It shares the chain this cause belongs to.
   pub fn original_cause(&self) -> Option<FailureCause> {
     let next = self.at + 1;
-    (next < self.chain.as_slice().len()).then(|| Self { chain: Arc::clone(&self.chain), at: next })
+    (next < self.chain.len()).then(|| Self { chain: Arc::clone(&self.chain), at: next })
   }
 
   /// Returns the concrete type name (`core::any::type_name`) recorded on this
@@ -367,7 +367,7 @@ impl fmt::Debug for FailureCause {
       .field("message", &link.message)
       .field("actor_path", &link.actor_path)
       .field("cause", &link.cause)
-      .field("original_causes", &(self.chain.as_slice().len() - self.at - 1))
+      .field("original_causes", &(self.chain.len() - self.at - 1))
       .finish_non_exhaustive()
   }
 }

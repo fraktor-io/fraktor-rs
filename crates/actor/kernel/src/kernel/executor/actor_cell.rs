@@ -42,7 +42,8 @@ use crate::kernel::{
     Actor, ActorContext, BehaviorStack, Props,
   },
   dispatch::SystemMessage,
-  execution_host::{self, KeptValues},
+  drop_one_by_one::DropOneByOne,
+  execution_host,
   executor::{FailedMessage, Leftover, SharedTables},
   message::{Envelope, Message},
   sync::Arc,
@@ -65,7 +66,7 @@ mod tests;
 /// failed message comes with the system messages that the cell has set aside, and
 /// both are taken apart, because one failure may hold several errors.
 pub(crate) type TerminationValues =
-  (Option<Box<dyn Actor>>, BehaviorStack, Props, KeptValues<(u64, Envelope)>, KeptValues<Leftover>);
+  (Option<Box<dyn Actor>>, BehaviorStack, Props, DropOneByOne<Vec<(u64, Envelope)>>, DropOneByOne<Vec<Leftover>>);
 
 /// A reply to send to `reply_to` after the actor it was registered on stops.
 pub(crate) struct DeferredReply {
@@ -75,7 +76,7 @@ pub(crate) struct DeferredReply {
 
 /// What an incarnation leaves behind: the failures that it recorded for its
 /// children, and its stash.
-pub(crate) type EndedIncarnation = (KeptValues<(ActorRef, FailureCause)>, KeptValues<(u64, Envelope)>);
+pub(crate) type EndedIncarnation = (DropOneByOne<Vec<(ActorRef, FailureCause)>>, DropOneByOne<Vec<(u64, Envelope)>>);
 
 /// The per-actor mutable state lent to [`ActorContext`] while a message or
 /// lifecycle hook runs.
@@ -128,14 +129,14 @@ impl CellLocalState {
 
   /// Takes the recorded failures of the children out.
   #[must_use = "the drop of a failure is code of the user"]
-  pub(crate) fn take_child_failures(&mut self) -> KeptValues<(ActorRef, FailureCause)> {
-    KeptValues::new(self.child_failures.take().map(|failures| *failures).unwrap_or_default())
+  pub(crate) fn take_child_failures(&mut self) -> DropOneByOne<Vec<(ActorRef, FailureCause)>> {
+    DropOneByOne(self.child_failures.take().map(|failures| *failures).unwrap_or_default())
   }
 
   /// Takes the stash out.
   #[must_use = "the drop of a message is code of the user"]
-  pub(crate) fn take_stash(&mut self) -> KeptValues<(u64, Envelope)> {
-    KeptValues::new(mem::take(&mut self.stash))
+  pub(crate) fn take_stash(&mut self) -> DropOneByOne<Vec<(u64, Envelope)>> {
+    DropOneByOne(mem::take(&mut self.stash))
   }
 
   /// Resets all per-incarnation state owned by the cell at lifecycle
@@ -490,7 +491,7 @@ impl ActorCell {
   }
 
   /// Takes every stashed envelope out of this cell.
-  pub(crate) fn take_stash(&mut self) -> KeptValues<(u64, Envelope)> {
+  pub(crate) fn take_stash(&mut self) -> DropOneByOne<Vec<(u64, Envelope)>> {
     self.local.take_stash()
   }
 
@@ -749,7 +750,7 @@ impl ActorCell {
     let props = mem::replace(&mut self.local.props, Props::empty());
     let failed = self.failed_message.take().map(Leftover::of_message);
     let set_aside = mem::take(&mut self.system_stash).into_iter().map(Leftover::of_system);
-    let failures = KeptValues::new(failed.into_iter().chain(set_aside).flatten().collect());
+    let failures = DropOneByOne(failed.into_iter().chain(set_aside).flatten().collect());
     (behavior, stack, props, stash, failures)
   }
 

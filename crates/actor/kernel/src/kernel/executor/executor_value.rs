@@ -211,7 +211,7 @@ use crate::kernel::actor::supervision::GuardianSupervisorStrategy;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::execution_host;
 use crate::kernel::execution_host::catch_unwind;
-use crate::kernel::execution_host::{DropBoth, KeptValues};
+use crate::kernel::execution_host::DropBoth;
 use alloc::format;
 use alloc::vec;
 use core::any;
@@ -4370,15 +4370,15 @@ impl SharedTables {
   ///
   /// The event then takes none of them along. When the log panics, they go in its unwind without a
   /// word, and that panic reaches the caller.
-  fn errors_to_publish(cause: Option<&ErrorCause>) -> KeptValues<Leftover> {
-    KeptValues::new(cause.cloned().into_iter().flat_map(Leftover::of_error).collect())
+  fn errors_to_publish(cause: Option<&ErrorCause>) -> DropOneByOne<Vec<Leftover>> {
+    DropOneByOne(cause.cloned().into_iter().flat_map(Leftover::of_error).collect())
   }
 
   /// Drops `errors`, which an event of `target` has told of and no supervisor gets, one by one.
   ///
   /// The `Error` of a drop that panics carries no value. The payload of that panic may panic again
   /// as it is dropped, and so on without an end.
-  fn drop_published(&self, target: &ActorRef, errors: KeptValues<Leftover>) {
+  fn drop_published(&self, target: &ActorRef, errors: DropOneByOne<Vec<Leftover>>) {
     execution_host::drop_each_with(errors, |error| {
       let dropped = self.run_actor_hook(move || {
         drop(error);
@@ -5076,7 +5076,7 @@ impl SharedTables {
   }
 
   /// Drops `leftovers` one by one, as [`drop_handled`](Self::drop_handled) does a single value.
-  fn drop_leftovers(&self, cell: &ActorCell, leftovers: KeptValues<Leftover>) {
+  fn drop_leftovers(&self, cell: &ActorCell, leftovers: DropOneByOne<Vec<Leftover>>) {
     let _frame = CellFrame::enter(cell.activity(), self.effective_context_id());
     self.drop_values(&cell.self_ref(), leftovers);
   }
@@ -5112,7 +5112,7 @@ impl SharedTables {
     // A stop after a reply, which the message asked for before it failed,
     // wins: its `Terminate` is queued, and no decision applies.
     if cell.has_deferred_replies() {
-      self.drop_leftovers(cell, KeptValues::new(cause.into_iter().flat_map(Leftover::of_error).collect()));
+      self.drop_leftovers(cell, DropOneByOne(cause.into_iter().flat_map(Leftover::of_error).collect()));
       return;
     }
     let (kind, cause_name, message, cause_type, cause_payload) = match death_pact {

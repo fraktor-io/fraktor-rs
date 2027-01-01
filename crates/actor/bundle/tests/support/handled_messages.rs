@@ -29,14 +29,14 @@ use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_selection::{ActorSelectionMessage, SelectionPathElement};
 use fraktor_actor_kernel::kernel::actor::actor_system::{configuration::FatalErrorSettings, ActorSystem};
-use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetterLogLimit, DeadLetterSettings};
+use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings};
 use fraktor_actor_kernel::kernel::actor::logging::{Error, EventSink, LogEvent, LogLevel, LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{
   ActorError, Directive, FailureCause, GuardianSupervisorStrategy, SupervisorStrategy,
 };
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Identify, PoisonPill, Props};
-use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
+use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Failure, RestartCause, SystemMessage};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize};
@@ -137,6 +137,29 @@ pub(crate) enum Hook {
 }
 
 /// What an error holds.
+/// The system message that takes an error with its cause into a dead letter.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(tag = "tag")]
+pub(crate) enum Letter {
+  #[serde(rename = "FailedLetter")]
+  Failed,
+  #[serde(rename = "RecreateLetter")]
+  Recreate,
+  #[serde(rename = "ResumeLetter")]
+  Resume,
+}
+
+impl Letter {
+  /// Returns the message for the failure of `child` with `error`.
+  fn with(self, child: &ActorRef, error: ActorError) -> SystemMessage {
+    match self {
+      | Self::Failed => SystemMessage::failed(Box::new(Failure::new(child.clone(), error))),
+      | Self::Recreate => SystemMessage::Recreate { cause: RestartCause::new(error) },
+      | Self::Resume => SystemMessage::Resume { cause: Some(RestartCause::new(error)) },
+    }
+  }
+}
+
 #[derive(Clone, Copy)]
 enum Nesting {
   /// A value.
@@ -571,7 +594,8 @@ impl Actor for Listener {
       self.0.note("listener answered");
     }
     let text = message.downcast_ref::<Error>().and_then(|event| event.message());
-    if text.is_some_and(|text| text.starts_with(VALUE)) {
+    let letter = message.downcast_ref::<DeadLetter>().map(DeadLetter::message);
+    if text.is_some_and(|text| text.starts_with(VALUE)) || letter.is_some_and(Message::is::<SystemMessage>) {
       let times = self.0.count("forgotten") + 1;
       self.0.note("heard");
       self.0.wait_for("forgotten", times);
@@ -836,6 +860,37 @@ impl Handling {
     self.journal.wait_behind("listener answered", || listener.tell(Ping, listener.no_sender()));
     assert_eq!(self.dropped(), dropped + errors.values(), "the event has kept every value");
     self.system.stop(&listener);
+  }
+
+  /// Sends `letter` with an error and its cause to an actor that has ended, and waits until the dead
+  /// letter is gone. With `has_reader` a subscriber holds it last, and else this thread does.
+  pub(crate) fn bury_nested(&mut self, letter: Letter, has_reader: bool) {
+    let errors = Errors::nested(0, false);
+    self.leaves += 1;
+    let ended = self.keeper();
+    let journal = Arc::clone(&self.journal);
+    let watcher = self.system.function_ref(&format!("mourner-{}", self.leaves), move |_, _| journal.note("ended"));
+    self.system.watch(&watcher, &ended);
+    self.journal.wait_behind("ended", || self.system.stop(&ended));
+    let message = letter.with(&self.child, self.error(errors.name, errors.nesting));
+    let bury = || assert!(ended.send_system_message(message).is_ok(), "the message becomes a dead letter");
+    let dropped = self.dropped();
+    if has_reader {
+      let journal = Arc::clone(&self.journal);
+      let reader = Props::new(move || Listener(Arc::clone(&journal)));
+      let reader = self.system.actor_of_named(reader, &format!("{LISTENER}{}", self.leaves)).expect("a free name");
+      let stream = self.system.event_stream();
+      assert!(stream.subscribe(Some(reader.clone()), EventClass::of::<DeadLetter>()), "a new subscriber");
+      self.journal.wait_behind("heard", bury);
+      assert!(stream.unsubscribe(Some(reader.clone()), EventClass::of::<DeadLetter>()), "a subscriber");
+      assert_eq!(self.dropped(), dropped, "the dead letter keeps every value");
+      self.journal.note("forgotten");
+      self.journal.wait_behind("listener answered", || reader.tell(Ping, reader.no_sender()));
+      self.system.stop(&reader);
+    } else {
+      bury();
+    }
+    assert_eq!(self.dropped(), dropped + errors.values(), "the dead letter has taken every value along");
   }
 
   /// Ends an incarnation whose `hook` returns an error that was raised around another one.
