@@ -8,8 +8,8 @@
       "test": "aRefusedBufferedElementStopsTheOthersTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d5b562ad49b5f904224dcd519f63a41f9631167dcee4cca1d7f6b45676d5b0d4",
-      "itf_json_hash": "4f1bb7a2911590b4e1879550572fc87899d05e74ff2f1c10d03dc897a6ed3230"
+      "qnt_closure_hash": "e5a18f461e0bdfc16893f61cfe1b84b4ded8f7a8c83ede76f5dd4f279f974ebc",
+      "itf_json_hash": "397bb8930f9d1cff5b629cb0babe463e3ae7ee4b946261be26a6c2c0e28f2aa5"
     },
     "fanout_rejection_contract/aRefusedPushStopsEverybodyTest": {
       "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
@@ -18,8 +18,8 @@
       "test": "aRefusedPushStopsEverybodyTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d5b562ad49b5f904224dcd519f63a41f9631167dcee4cca1d7f6b45676d5b0d4",
-      "itf_json_hash": "2a70bf3f23464303df5209ac80cd14dcaec44936f1b2f6761291aec35a91e95b"
+      "qnt_closure_hash": "e5a18f461e0bdfc16893f61cfe1b84b4ded8f7a8c83ede76f5dd4f279f974ebc",
+      "itf_json_hash": "2a9a5416bb68a18aa555f16464eea32e2f8049591fe9113f469a1c0eab0e3bb6"
     },
     "fanout_rejection_contract/aRequestInsideTheSubscriptionIsServedBehindItTest": {
       "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
@@ -28,8 +28,8 @@
       "test": "aRequestInsideTheSubscriptionIsServedBehindItTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d5b562ad49b5f904224dcd519f63a41f9631167dcee4cca1d7f6b45676d5b0d4",
-      "itf_json_hash": "66d0a834927d431437f98b0acc9eb78f3a892eba261cb91b7e97f3205dd0c0d9"
+      "qnt_closure_hash": "e5a18f461e0bdfc16893f61cfe1b84b4ded8f7a8c83ede76f5dd4f279f974ebc",
+      "itf_json_hash": "382b1e416cdd6fbc3e963e83e2e79f97920e6795eff68d1c6c8017f10fddfe44"
     },
     "fanout_rejection_contract/mutantAPushedRefusalIsSilentTest": {
       "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
@@ -38,8 +38,8 @@
       "test": "mutantAPushedRefusalIsSilentTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d5b562ad49b5f904224dcd519f63a41f9631167dcee4cca1d7f6b45676d5b0d4",
-      "itf_json_hash": "0f995cff99b0dc0f5f25cdc1e41d0caa2ea943b70771e5d00dc243ab356cc890"
+      "qnt_closure_hash": "e5a18f461e0bdfc16893f61cfe1b84b4ded8f7a8c83ede76f5dd4f279f974ebc",
+      "itf_json_hash": "133f43a48b743133c97819ce4db9043da27b6ed9cbaaa65e61a2101c7db7898b"
     },
     "fanout_rejection_contract/mutantRefusalSparesTheOthersTest": {
       "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
@@ -48,8 +48,8 @@
       "test": "mutantRefusalSparesTheOthersTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d5b562ad49b5f904224dcd519f63a41f9631167dcee4cca1d7f6b45676d5b0d4",
-      "itf_json_hash": "7abe5d6bbdd664eaff984b4d9bd8d6ab41ec7bf78e6e76746afa4b9e31bf0080"
+      "qnt_closure_hash": "e5a18f461e0bdfc16893f61cfe1b84b4ded8f7a8c83ede76f5dd4f279f974ebc",
+      "itf_json_hash": "f38e2fa41d6dcc909bcaf3a9ff14259d162e9cc0672403df113f568f4aaa2eb6"
     },
     "fanout_rejection_contract/mutantServesInsideTheSubscriptionTest": {
       "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
@@ -58,8 +58,8 @@
       "test": "mutantServesInsideTheSubscriptionTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d5b562ad49b5f904224dcd519f63a41f9631167dcee4cca1d7f6b45676d5b0d4",
-      "itf_json_hash": "dd349466b8ef5cb0cb579ada07e0623648933a77e86bc56a0af7d8c834f52828"
+      "qnt_closure_hash": "e5a18f461e0bdfc16893f61cfe1b84b4ded8f7a8c83ede76f5dd4f279f974ebc",
+      "itf_json_hash": "c91e075a7fda7ac0d30e5a9e8390bfeb17f7e2b5e23dfa48897749855c631399"
     },
     "fanout_rejection_contract/mutantTheLastRefusalStopsTest": {
       "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
@@ -68,8 +68,8 @@
       "test": "mutantTheLastRefusalStopsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d5b562ad49b5f904224dcd519f63a41f9631167dcee4cca1d7f6b45676d5b0d4",
-      "itf_json_hash": "6d76e5054752e7ca6dc061a00f9aa5750b3431a8fde994f6f87e9e57b332434d"
+      "qnt_closure_hash": "e5a18f461e0bdfc16893f61cfe1b84b4ded8f7a8c83ede76f5dd4f279f974ebc",
+      "itf_json_hash": "9344c27ab20c15c9330e9ef5b043f1d5bee07edcd34d22e02a4c379bad33eb5d"
     },
     "fanout_rejection_contract/theLastSubscriberThatThrowsShutsDownTest": {
       "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
@@ -78,8 +78,8 @@
       "test": "theLastSubscriberThatThrowsShutsDownTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "d5b562ad49b5f904224dcd519f63a41f9631167dcee4cca1d7f6b45676d5b0d4",
-      "itf_json_hash": "99cad7c397f9316fa14887428ff38d672a68e8e828dbae76c62b21ecb66c6adc"
+      "qnt_closure_hash": "e5a18f461e0bdfc16893f61cfe1b84b4ded8f7a8c83ede76f5dd4f279f974ebc",
+      "itf_json_hash": "ff163c71c57b86eaa58b0af5c4e4cfd94afa52a6bffebd0501cc47433a402527"
     }
   }
 }
