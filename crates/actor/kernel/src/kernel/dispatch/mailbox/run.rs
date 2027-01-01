@@ -297,6 +297,11 @@ impl StartMark {
     }
   }
 
+  /// Returns whether no send has been left to the start of the actor so far.
+  fn has_no_send(&self) -> bool {
+    self.0.load(Ordering::Acquire) == 0
+  }
+
   /// Marks the actor as started unless a send has been left to its start, and returns
   /// whether it did.
   fn publish_if_nothing_waits(&self) -> bool {
@@ -342,19 +347,33 @@ impl<C: MailboxCell> Mailbox<C> {
     hand_on: impl Fn(&Arc<Self>),
     rest: Option<impl FnOnce()>,
   ) {
-    if rest.is_none() && mailbox.is_settled() && mailbox.started.publish_if_nothing_waits() {
+    if rest.is_none() && mailbox.ends_start_with_nothing_waiting() {
       return;
     }
     let _senders_wait = mailbox.enter_start_lock();
     let _started = PublishOnDrop(&mailbox.started);
     let sends = mailbox.started.begin_handing_on();
-    let kept = mailbox.unstarted_queue().map_or(0, |unstarted| unstarted.number_kept());
+    let count_kept = || mailbox.unstarted_queue().map_or(0, |unstarted| unstarted.number_kept());
+    let kept = if sends == 0 { 0 } else { count_kept() };
     for _ in kept..sends {
       hand_on(mailbox);
     }
     replace();
     if let Some(rest) = rest {
       rest();
+    }
+  }
+
+  /// Ends the start here when nobody has sent anything to the actor yet, and returns whether it
+  /// did. An attached actor takes the lock of the start once for that, as `replaceWith` does to
+  /// find both queues of the `UnstartedCell` empty (`RepointableActorRef.scala:224-250`).
+  fn ends_start_with_nothing_waiting(&self) -> bool {
+    let publish = || self.started.publish_if_nothing_waits();
+    match self.unstarted_queue().filter(|unstarted| !unstarted.is_settled()) {
+      | Some(unstarted) => {
+        self.started.has_no_send() && unstarted.settle_if_nothing_kept(|| self.status.is_closed(), publish)
+      },
+      | None => publish(),
     }
   }
 

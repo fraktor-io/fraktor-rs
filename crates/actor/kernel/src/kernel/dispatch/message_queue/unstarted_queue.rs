@@ -389,6 +389,32 @@ impl UnstartedQueue {
     })
   }
 
+  /// Lets the real queue take over at once when nothing is kept here and `publish` marks the
+  /// actor as started, and returns whether it has. Both are one step under `move_lock`, so
+  /// whoever sends meanwhile finds either the start still to come or its end
+  /// (`UnstartedCell.replaceWith`, `RepointableActorRef.scala:224-250`).
+  ///
+  /// Otherwise nothing has changed, and [`move_kept`](Self::move_kept) is to come. That is always
+  /// so on a host that cannot block, before the queue was [built](Self::build), and once the
+  /// mailbox has closed.
+  pub(crate) fn settle_if_nothing_kept(
+    &self,
+    mailbox_is_closed: impl Fn() -> bool,
+    publish: impl FnOnce() -> bool,
+  ) -> bool {
+    if !self.can_block || !self.has_real() {
+      return false;
+    }
+    let _entered = self.move_lock.enter();
+    fence(Ordering::SeqCst);
+    let is_closed = !self.shares_real() && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed());
+    if is_closed || self.buffer.has_messages() || !publish() {
+      return false;
+    }
+    self.settled.store(true, Ordering::Release);
+    true
+  }
+
   fn move_blocking(&self, real: &dyn MessageQueue, mover: &mut Mover<'_>) -> Result<(), BrokenMove> {
     let _entered = self.move_lock.enter();
     fence(Ordering::SeqCst);

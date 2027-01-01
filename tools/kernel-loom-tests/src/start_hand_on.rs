@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! A sender that meets the start of an attached actor while it hands on what has waited (#3969).
+//! A sender that meets the start of an attached actor while it hands on what has waited (#3969),
+//! or when it has found nothing to hand on.
 //!
 //! The mailbox, its start mark and the lock of its start are the kernel's own. The guardian runs
 //! each task where it hands it over, and no other thread does. So a run that somebody else asks
@@ -50,9 +51,7 @@ pub fn a_late_message_meets_the_hand_on() {
 
 /// A system message waits without a limit, also when that of a message runs out.
 pub fn a_system_message_meets_the_hand_on() {
-  let (sent, mut seen) = meets_the_hand_on(LIMIT, |mailbox| {
-    Mailbox::system_send(mailbox, SystemMessage::Suspend).is_ok_and(|refusal| refusal.is_none())
-  });
+  let (sent, mut seen) = meets_the_hand_on(LIMIT, send_suspend);
 
   assert!(sent, "a system message is not lost");
   seen[1..].sort_unstable();
@@ -61,14 +60,56 @@ pub fn a_system_message_meets_the_hand_on() {
 
 /// The sender lets go of the lock before it asks for its run, as it did before #3969.
 pub fn a_sender_asks_behind_the_lock() {
-  meets_the_hand_on(LONG, |mailbox| {
-    let is_queued = mailbox.enqueue(numbered(2)).is_ok();
-    Mailbox::schedule(mailbox).is_none() && is_queued
-  });
+  meets_the_hand_on(LONG, send_in_two_steps);
+}
+
+/// The first message of an actor meets the end of a start that has found nothing to hand on. It is
+/// left to the start or goes to the started actor, and is never kept behind the start.
+pub fn a_message_meets_a_start_with_nothing_waiting() {
+  assert_eq!(meets_an_idle_start(send), ["Create { failure: None }", "message 2"]);
+}
+
+/// The same with a sender that lets go of the lock between its message and its run.
+pub fn a_sender_asks_behind_the_lock_of_a_start_with_nothing_waiting() {
+  assert_eq!(meets_an_idle_start(send_in_two_steps), ["Create { failure: None }", "message 2"]);
+}
+
+/// The same with a system message.
+pub fn a_system_message_meets_a_start_with_nothing_waiting() {
+  assert_eq!(meets_an_idle_start(send_suspend), ["Create { failure: None }", "Suspend"]);
 }
 
 fn send(mailbox: &Arc<Mailbox<Recorder>>) -> bool {
   Mailbox::send(mailbox, numbered(2)).is_ok_and(|refusal| refusal.is_none())
+}
+
+fn send_in_two_steps(mailbox: &Arc<Mailbox<Recorder>>) -> bool {
+  let is_queued = mailbox.enqueue(numbered(2)).is_ok();
+  Mailbox::schedule(mailbox).is_none() && is_queued
+}
+
+fn send_suspend(mailbox: &Arc<Mailbox<Recorder>>) -> bool {
+  Mailbox::system_send(mailbox, SystemMessage::Suspend).is_ok_and(|refusal| refusal.is_none())
+}
+
+/// Starts an actor that nobody has sent anything while `send` runs on another thread. Returns what
+/// the actor has handled once every run is over.
+fn meets_an_idle_start(send: Send) -> Vec<String> {
+  name_context(0);
+  let executor = Arc::new(ManualExecutor::new(0, None, &LoomLockFactory));
+  let mailbox = attached(Arc::new(UnboundedQueue::new(&LoomLockFactory)), Arc::downgrade(&executor), LONG);
+  let sender = {
+    let mailbox = Arc::clone(&mailbox);
+    spawn(1, move || send(&mailbox))
+  };
+
+  let hand_on = |mailbox: &_| assert!(Mailbox::schedule(mailbox).is_none(), "the executor takes the run");
+  assert!(Mailbox::start(&mailbox, || hand_on_kept(&mailbox, hand_on), hand_on), "the executor takes the first run");
+  assert!(sender.join().expect("the sender"), "the mailbox is open");
+  while run_next(&executor) {}
+
+  assert!(mailbox.is_settled(), "the real queue has taken over");
+  handled(&mailbox)
 }
 
 /// Starts an actor for which message 1 has waited while `send` runs on another thread. Returns

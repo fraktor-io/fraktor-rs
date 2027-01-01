@@ -854,6 +854,65 @@ fn a_look_after_the_takeover_takes_no_lock_of_the_start() {
   }
 }
 
+/// `replaceWith` takes the lock of the `UnstartedCell` once, also when nobody has sent anything
+/// (`RepointableActorRef.scala:224-250`). One entry is two sections, for its begin and its end,
+/// and the look at what is kept is the third.
+#[test]
+fn a_start_with_nothing_kept_takes_its_lock_once() {
+  fn real() -> Arc<dyn MessageQueue> {
+    Arc::new(UnboundedQueue::new(&SpinLockFactory))
+  }
+  let queues: [NamedQueue; 2] = [
+    ("a queue of its own", |locks| UnstartedQueue::new(Box::new(real), locks)),
+    ("a balancing team", |locks| UnstartedQueue::shared(real(), locks)),
+  ];
+  for (name, queue) in queues {
+    let locks = SectionLocks::default();
+    let queue = queue(&locks);
+    assert!(queue.build(&ActorRef::ignore()).is_none(), "{name}: the queue is there");
+    let before = locks.count();
+    let publish = || {
+      assert!(!queue.is_settled(), "{name}: the actor counts as started before its queue takes over");
+      true
+    };
+    assert!(queue.settle_if_nothing_kept(|| false, publish), "{name}: nothing is kept");
+    assert_eq!(locks.count() - before, 3, "{name}: one entry and one look");
+    assert!(queue.is_settled(), "{name}: the real queue has taken over");
+    let offer = queue.enqueue_while_unstarted(queue.classify(envelope(1)), true);
+    assert!(matches!(offer, UnstartedOffer::Settled(_)), "{name}: the next message goes to the real queue");
+  }
+}
+
+/// Whatever the short way cannot do is left to `move_kept`, with the actor not marked as started.
+#[test]
+fn a_start_with_something_to_do_is_left_to_the_move() {
+  let new = || UnstartedQueue::new(Box::new(|| Arc::new(UnboundedQueue::new(&SpinLockFactory))), &SpinLockFactory);
+  let built = |queue: UnstartedQueue| {
+    assert!(queue.build(&ActorRef::ignore()).is_none(), "the queue is there");
+    queue
+  };
+  let (keeps_one, drained) = (built(new()), built(new()));
+  assert!(keeps_one.enqueue(envelope(1)).is_ok(), "the queue keeps a message");
+  assert!(drained.drain().is_empty(), "the queue keeps nothing");
+  let cases = [
+    ("the queue is not built", new(), 0, false),
+    ("the host cannot block", built(new().without_blocking_host()), 0, false),
+    ("a message is kept", keeps_one, 1, false),
+    ("the queue has been drained", drained, 0, false),
+    ("the mailbox has closed", built(new()), 0, true),
+  ];
+  for (name, queue, kept, mailbox_is_closed) in cases {
+    let publish = || panic!("{name}: the actor counts as started");
+    assert!(!queue.settle_if_nothing_kept(|| mailbox_is_closed, publish), "{name}");
+    assert!(!queue.is_settled(), "{name}: the move is still to come");
+    assert_eq!(queue.number_kept(), kept, "{name}: what is kept stays");
+  }
+
+  let queue = built(new());
+  assert!(!queue.settle_if_nothing_kept(|| false, || false), "a send has been left to the start");
+  assert!(!queue.is_settled(), "a send has been left to the start: the move is still to come");
+}
+
 /// A context named `usize::MAX` cannot take the move's lock again, so a send
 /// from inside the move must not wait for that lock (#2456).
 #[test]
