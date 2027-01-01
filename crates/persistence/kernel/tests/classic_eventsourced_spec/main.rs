@@ -38,6 +38,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::ActorError,
     Actor, ActorContext, Props,
   },
+  drop_one_by_one::DropOneByOne,
   executor::ShardBoundary,
   message::Message,
   sync::Arc as KernelArc,
@@ -636,11 +637,11 @@ fn classic_set_delivery_snapshot_after_recovery_only_replaces_the_state() {
       if message.downcast_ref::<String>().is_some_and(|s| s == "restore") {
         let snap = DeliverySnapshot {
           current_delivery_id: 7,
-          unconfirmed_deliveries: vec![UnconfirmedDelivery {
+          unconfirmed_deliveries: DropOneByOne(vec![UnconfirmedDelivery {
             delivery_id: 7,
             destination: self.dest.clone(),
             message: Message::new("restored-7".to_string()),
-          }],
+          }]),
         };
         ctx.set_delivery_snapshot(snap);
         *self.unconfirmed.lock().expect("unconfirmed") = ctx.number_of_unconfirmed();

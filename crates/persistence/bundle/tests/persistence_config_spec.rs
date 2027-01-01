@@ -29,6 +29,7 @@ use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  drop_one_by_one::DropOneByOne,
   event::EventClass,
   message::Message,
 };
@@ -86,7 +87,7 @@ fn write_event(persistence_id: &str, payload: Message, probe: &TestProbe) -> Wri
   };
   let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("atomic write");
   WriteMessages {
-    messages: vec![PersistentEnvelope::Atomic(batch)],
+    messages: DropOneByOne(vec![PersistentEnvelope::Atomic(batch)]),
     persistent_actor: probe.ref_handle(),
     actor_instance_id: 1,
     bypass_circuit_breaker: false,

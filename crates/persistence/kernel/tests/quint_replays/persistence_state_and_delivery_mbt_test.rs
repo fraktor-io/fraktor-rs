@@ -27,6 +27,7 @@ use std::{
   task::{Context, Poll, Wake, Waker},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy;
 use fraktor_persistence_kernel::{
   delivery::{AtLeastOnceDelivery, DeliveryError, DeliverySnapshot, RedeliveryTick, UnconfirmedDelivery},
@@ -691,10 +692,10 @@ fn step_delivery_action(driver: &mut Driver, step: &dyn StepView) {
     | "RestoreRawDeliverySnapshot" => {
       let snap = DeliverySnapshot {
         current_delivery_id: pick(step, "lastId"),
-        unconfirmed_deliveries: vec![
+        unconfirmed_deliveries: DropOneByOne(vec![
           UnconfirmedDelivery { delivery_id: pick(step, "id0"), destination: "raw-0".into(), message: "m0".into() },
           UnconfirmedDelivery { delivery_id: pick(step, "id1"), destination: "raw-1".into(), message: "m1".into() },
-        ],
+        ]),
       };
       let mut restarted = AtLeastOnceDelivery::new(pick(step, "max"), driver.delivery.policy());
       restarted.set_delivery_snapshot(snap);
@@ -1524,11 +1525,11 @@ fn at_least_once_delivery_validates_snapshots_and_preserves_continuity() {
   // and duplicate ids (keeping the last entry).
   let raw_zero = DeliverySnapshot {
     current_delivery_id: 2,
-    unconfirmed_deliveries: vec![
+    unconfirmed_deliveries: DropOneByOne(vec![
       UnconfirmedDelivery { delivery_id: 0, destination: "a".into(), message: "x".into() },
       UnconfirmedDelivery { delivery_id: 3, destination: "b".into(), message: "first".into() },
       UnconfirmedDelivery { delivery_id: 3, destination: "c".into(), message: "last".into() },
-    ],
+    ]),
   };
   restored.set_delivery_snapshot(raw_zero);
   assert_eq!(restored.last_delivery_id(), 2);

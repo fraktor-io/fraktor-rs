@@ -30,6 +30,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::ActorError,
     Actor, ActorContext, Props,
   },
+  drop_one_by_one::DropOneByOne,
   event::EventClass,
   message::Message,
   serialization::{
@@ -264,7 +265,7 @@ impl World {
     let write = AtomicWrite::new(events.collect()).expect("the events of one persistence id");
     let persistent_actor = self.listener.clone();
     self.ask(WriteMessages {
-      messages: vec![PersistentEnvelope::Atomic(write)],
+      messages: DropOneByOne(vec![PersistentEnvelope::Atomic(write)]),
       persistent_actor,
       actor_instance_id: 1,
       bypass_circuit_breaker: false,

@@ -17,7 +17,6 @@
 //! Sans-IO at-least-once delivery state machine (`AtLeastOnceDelivery.scala`).
 
 use alloc::{collections::BTreeMap, vec::Vec};
-use core::mem;
 
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_persistence_domain::at_least_once_delivery::{DeliveryWindow, RedeliveryPolicy};
@@ -174,8 +173,8 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     M: Clone,
   {
     let policy = self.policy;
-    let mut redeliveries = Vec::new();
-    let mut warnings = Vec::new();
+    let mut redeliveries = DropOneByOne(Vec::new());
+    let mut warnings = DropOneByOne(Vec::new());
     let mut redelivered = 0_u64;
     for (&delivery_id, entry) in self.unconfirmed.iter_mut() {
       if !policy.within_burst(redelivered) {
@@ -214,7 +213,10 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
         message: entry.message.clone(),
       })
       .collect();
-    DeliverySnapshot { current_delivery_id: self.window.last_delivery_id(), unconfirmed_deliveries }
+    DeliverySnapshot {
+      current_delivery_id: self.window.last_delivery_id(),
+      unconfirmed_deliveries: DropOneByOne(unconfirmed_deliveries),
+    }
   }
 
   /// Restores delivery state from `snapshot`, preserving monotonic delivery IDs and unconfirmed
@@ -225,9 +227,8 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
   /// The restored deliveries are due at once. The snapshot may hold more of them than the configured
   /// maximum; [`Self::deliver`] then refuses until enough are confirmed.
   pub fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>) {
-    let mut snapshot = snapshot;
     let mut restored_table = DropOneByOne(BTreeMap::new());
-    for UnconfirmedDelivery { delivery_id, destination, message } in mem::take(&mut snapshot.unconfirmed_deliveries) {
+    for UnconfirmedDelivery { delivery_id, destination, message } in snapshot.unconfirmed_deliveries {
       let entry = PendingDelivery { destination, message, sent_at: None, sent_times: 0 };
       drop(DropOneByOne(restored_table.insert(delivery_id, entry)));
     }

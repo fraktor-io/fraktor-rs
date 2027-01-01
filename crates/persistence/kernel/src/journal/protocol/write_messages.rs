@@ -17,7 +17,6 @@
 //! The request to write.
 
 use alloc::vec::Vec;
-use core::mem;
 
 use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, drop_one_by_one::DropOneByOne};
 
@@ -27,7 +26,7 @@ use super::PersistentEnvelope;
 #[derive(Clone)]
 pub struct WriteMessages {
   /// What to write, and what only to pass back.
-  pub messages: Vec<PersistentEnvelope>,
+  pub messages: DropOneByOne<Vec<PersistentEnvelope>>,
   /// Who gets the responses.
   pub persistent_actor: ActorRef,
   /// The incarnation of that actor, which the responses repeat.
@@ -41,7 +40,7 @@ impl WriteMessages {
   /// Creates a request that the circuit breaker of the journal protects.
   #[must_use]
   pub const fn new(messages: Vec<PersistentEnvelope>, persistent_actor: ActorRef, actor_instance_id: i32) -> Self {
-    Self { messages, persistent_actor, actor_instance_id, bypass_circuit_breaker: false }
+    Self { messages: DropOneByOne(messages), persistent_actor, actor_instance_id, bypass_circuit_breaker: false }
   }
 
   /// Sets whether the write goes past the circuit breaker.
@@ -49,12 +48,5 @@ impl WriteMessages {
   pub const fn with_bypass_circuit_breaker(mut self, bypass: bool) -> Self {
     self.bypass_circuit_breaker = bypass;
     self
-  }
-}
-
-impl Drop for WriteMessages {
-  /// Drops one part at a time and keeps the panic of each deferred message inside.
-  fn drop(&mut self) {
-    drop(DropOneByOne(mem::take(&mut self.messages)));
   }
 }

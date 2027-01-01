@@ -34,6 +34,7 @@ use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  drop_one_by_one::DropOneByOne,
   message::Message,
 };
 use fraktor_persistence::PersistenceBundle;
@@ -183,7 +184,7 @@ fn persist_entities(system: &mut ActorSystem, entities: &[&str]) {
     let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("batch");
     journal.tell(
       WriteMessages {
-        messages: vec![PersistentEnvelope::Atomic(batch)],
+        messages: DropOneByOne(vec![PersistentEnvelope::Atomic(batch)]),
         persistent_actor: probe.ref_handle(),
         actor_instance_id: seq as i32,
         bypass_circuit_breaker: false,

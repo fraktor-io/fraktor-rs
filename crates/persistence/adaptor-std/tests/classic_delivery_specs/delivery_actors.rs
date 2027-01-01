@@ -23,6 +23,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef, supervision::ActorError, Actor, ActorContext, Props},
+  drop_one_by_one::DropOneByOne,
   message::Message,
 };
 use fraktor_persistence_kernel::{
@@ -87,12 +88,19 @@ impl Snap {
   }
 
   fn delivery_snapshot(&self) -> DeliverySnapshot<ActorPath, Message> {
-    let unconfirmed = self.unconfirmed.iter().map(|(destination, action)| UnconfirmedDelivery {
-      delivery_id: action.id,
-      destination: path_of(destination),
-      message: Message::new(action.clone()),
-    });
-    DeliverySnapshot { current_delivery_id: self.current_delivery_id, unconfirmed_deliveries: unconfirmed.collect() }
+    let unconfirmed = self
+      .unconfirmed
+      .iter()
+      .map(|(destination, action)| UnconfirmedDelivery {
+        delivery_id: action.id,
+        destination: path_of(destination),
+        message: Message::new(action.clone()),
+      })
+      .collect();
+    DeliverySnapshot {
+      current_delivery_id: self.current_delivery_id,
+      unconfirmed_deliveries: DropOneByOne(unconfirmed),
+    }
   }
 }
 

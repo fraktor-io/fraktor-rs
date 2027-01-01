@@ -17,7 +17,6 @@
 //! Warning message sent to a persistent actor when unconfirmed deliveries reach the warning threshold.
 
 use alloc::vec::Vec;
-use core::mem;
 
 use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, drop_one_by_one::DropOneByOne, message::Message};
 
@@ -28,12 +27,5 @@ use crate::delivery::UnconfirmedDelivery;
 #[derive(Clone)]
 pub struct UnconfirmedWarning {
   /// Deliveries that reached the warning attempt count on the latest redelivery tick.
-  pub unconfirmed_deliveries: Vec<UnconfirmedDelivery<ActorPath, Message>>,
-}
-
-impl Drop for UnconfirmedWarning {
-  /// Drops one delivery at a time and keeps the panic of each message inside.
-  fn drop(&mut self) {
-    drop(DropOneByOne(mem::take(&mut self.unconfirmed_deliveries)));
-  }
+  pub unconfirmed_deliveries: DropOneByOne<Vec<UnconfirmedDelivery<ActorPath, Message>>>,
 }

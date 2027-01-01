@@ -46,6 +46,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props,
   },
+  drop_one_by_one::DropOneByOne,
   executor::ShardBoundary,
   message::Message,
   sync::Arc as KernelArc,
@@ -516,11 +517,11 @@ impl PersistentActorBehavior for ContractBehavior {
       | CommandKind::Restore => {
         ctx.set_delivery_snapshot(DeliverySnapshot {
           current_delivery_id: RESTORED,
-          unconfirmed_deliveries: vec![UnconfirmedDelivery {
+          unconfirmed_deliveries: DropOneByOne(vec![UnconfirmedDelivery {
             delivery_id: RESTORED,
             destination: self.destination.clone(),
             message: Message::new(RESTORED),
-          }],
+          }]),
         });
         self.observe_deliveries(ctx);
         Ok(())
