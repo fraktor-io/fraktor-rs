@@ -36,6 +36,13 @@
 // step from there keeps it (`quint-verify/unstarted_queue_takeover_impl.json`). A replay
 // walks from `start`.
 //
+// `init` offers each of these states with one naming of its messages, which keeps the proof
+// inside its time limit (#4012). The name of a message is a number that the model compares
+// for equality, or with `sent`, and nothing else. So a state and its copy with the names
+// `1` to `sent` in another order take the same steps, and `invariant` holds in both or in
+// neither. `invariant` puts each message in exactly one place. So every state has a copy
+// that counts through the lists first, and then through the messages in no list (`named`).
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-135, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-317
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:291-296, actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:325-329
@@ -48,6 +55,9 @@ module unstarted_queue_takeover_impl {
 
   // fraktor-added: bound of the messages in one run of the model.
   pure val MAX_SENT = 4
+
+  // fraktor-added: the messages by their number.
+  pure val MESSAGES = [1, 2, 3, 4]
 
   // fraktor-added: nobody sends another system message while this many wait.
   pure val MAX_SYSTEM = 2
@@ -88,16 +98,15 @@ module unstarted_queue_takeover_impl {
     seen: contract::Contract,
   }
 
-  // fraktor-added: what `anywhere` chooses. `order` has the messages that are in a list, by their place: first those
-  // handled, then those on the real queue, in the hand of the guardian, in `buffer`, and in `late`. Each number after
-  // `sent` says where one of these parts ends.
+  // fraktor-added: what `anywhere` chooses. The messages that are in a list have the first numbers, by their place: first
+  // those handled, then those on the real queue, in the hand of the guardian, in `buffer`, and in `late`. Each number
+  // after `sent` says where one of these parts ends.
   type Choice = {
     host: Host,
     turn: Turn,
     factory: Factory,
     settled: bool,
     closed: bool,
-    order: List[int],
     sent: int,
     handled: int,
     real: int,
@@ -145,18 +154,28 @@ module unstarted_queue_takeover_impl {
   // fraktor-added: what the start still keeps, the earliest first.
   pure def kept(s: State): List[int] = s.hand.concat(s.buffer).concat(s.late)
 
+  // fraktor-added: how many messages the start still keeps. Apalache need not join the lists for it.
+  pure def howManyKept(s: State): int = s.hand.length() + s.buffer.length() + s.late.length()
+
   // fraktor-added: every message but the earliest.
   pure def later(messages: List[int]): List[int] = if (messages.length() == 0) [] else messages.tail()
 
   // fraktor-added: whether a message is in a list.
   pure def holds(messages: List[int], message: int): bool = messages.indices().exists(at => messages[at] == message)
 
-  // fraktor-added: every message in a list.
-  pure def members(messages: List[int]): Set[int] = 1.to(MAX_SENT).filter(message => holds(messages, message))
+  // fraktor-added: these messages and every one that the start still keeps, in one filter to keep the set small.
+  pure def withWhatIsKept(messages: Set[int], s: State): Set[int] = 1.to(MAX_SENT).filter(message => or {
+    messages.contains(message),
+    holds(s.hand, message),
+    holds(s.buffer, message),
+    holds(s.late, message),
+  })
 
-  // fraktor-added: the number of messages in a set.
-  pure def howManyIn(messages: Set[int]): int =
-    1.to(MAX_SENT).fold(0, (count, message) => if (messages.contains(message)) count + 1 else count)
+  // fraktor-added: the number of messages in a set. A plain sum costs Apalache less than a fold over a set.
+  pure def howManyIn(messages: Set[int]): int = {
+    def one(message) = if (messages.contains(message)) 1 else 0
+    one(1) + one(2) + one(3) + one(4)
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:309-317
   pure def found(s: State): contract::Look =
@@ -234,7 +253,7 @@ module unstarted_queue_takeover_impl {
       hand: [],
       buffer: [],
       late: [],
-      dead: s.dead.union(members(s.hand)).union(members(s.buffer)).union(members(s.late)),
+      dead: withWhatIsKept(s.dead, s),
     }
 
   // fraktor-added: what the start keeps reaches nobody.
@@ -243,7 +262,7 @@ module unstarted_queue_takeover_impl {
     hand: [],
     buffer: [],
     late: [],
-    unsent: s.unsent.union(members(s.hand)).union(members(s.buffer)).union(members(s.late)),
+    unsent: withWhatIsKept(s.unsent, s),
     seen: contract::givesUp(s.seen, s.real.length()),
   }
 
@@ -255,7 +274,7 @@ module unstarted_queue_takeover_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
   pure def movesOn(s: State): State =
     if (s.closed) endsClosed(s)
-    else if (kept(s).length() == 0) takesOver(s)
+    else if (howManyKept(s) == 0) takesOver(s)
     else movesOne(s)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:115-121
@@ -283,12 +302,13 @@ module unstarted_queue_takeover_impl {
     late: [],
     real: [],
     system: 0,
-    dead: s.dead.union(members(s.real)).union(members(s.buffer)).union(members(s.late)),
+    // The guardian keeps what it has in its hand, and what was on the real queue goes as well.
+    dead: withWhatIsKept(s.dead, { ...s, hand: s.real }),
     seen: contract::closes(s.seen),
   }
 
   // fraktor-added: why a look at the real queue alone is enough.
-  pure def nothingKeptOnceSettled(s: State): bool = s.settled implies kept(s).length() == 0
+  pure def nothingKeptOnceSettled(s: State): bool = s.settled implies howManyKept(s) == 0
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:52-59
   pure def theQueuesHoldWhatWaits(s: State): bool = and {
@@ -373,20 +393,20 @@ module unstarted_queue_takeover_impl {
     factory: c.factory,
     settled: c.settled,
     closed: c.closed,
-    buffer: c.order.slice(c.hand, c.buffer),
-    late: c.order.slice(c.buffer, c.late),
-    hand: c.order.slice(c.real, c.hand),
-    real: c.order.slice(c.handled, c.real),
+    buffer: MESSAGES.slice(c.hand, c.buffer),
+    late: MESSAGES.slice(c.buffer, c.late),
+    hand: MESSAGES.slice(c.real, c.hand),
+    real: MESSAGES.slice(c.handled, c.real),
     system: c.system,
     sender: c.sender,
     sent: c.sent,
-    handled: c.order.slice(0, c.handled),
+    handled: MESSAGES.slice(0, c.handled),
     dead: c.dead,
     unsent: c.unsent,
     reports: c.reports,
     look: { waiting: 0, asksTheStart: false },
     seen: {
-      waits: if (c.closed) [] else c.order.slice(c.handled, c.late),
+      waits: if (c.closed) [] else MESSAGES.slice(c.handled, c.late),
       system: c.system,
       tookOver: c.settled,
       closed: c.closed,
@@ -397,6 +417,17 @@ module unstarted_queue_takeover_impl {
     },
   }
 
+  // fraktor-added: the parts of the lists follow each other, and a message that is in no list has a number behind them.
+  pure def named(c: Choice): bool = and {
+    c.handled <= c.real and c.real <= c.hand and c.hand <= c.buffer and c.buffer <= c.late and c.late <= c.sent,
+    match c.sender {
+      | Nobody => true
+      | AtTheLock(message) => message > c.late and not(c.dead.contains(message)) and not(c.unsent.contains(message))
+    },
+    c.dead.forall(message => message > c.late and not(c.unsent.contains(message))),
+    c.unsent.forall(message => message > c.late),
+  }
+
   // fraktor-added: any of the first messages may have come already, on either host.
   action start: bool = {
     nondet host = Set(CanBlock, CannotBlock).oneOf()
@@ -404,9 +435,9 @@ module unstarted_queue_takeover_impl {
     state' = unstarted(host, sent)
   }
 
-  // fraktor-added: any state that keeps the invariant, reachable or not. The count must be in range before the other
-  // choices: the simulator tries every value of a finite set until the rest holds, but an integer once. So a simulation
-  // gives this up at once and walks from `start`.
+  // fraktor-added: any state that keeps the invariant, reachable or not, with its messages `named`. The count must be in
+  // range before the other choices: the simulator tries every value of a finite set until the rest holds, but an
+  // integer once. So a simulation gives this up at once and walks from `start`.
   action anywhere: bool = {
     nondet count = Int.oneOf()
     all {
@@ -417,10 +448,6 @@ module unstarted_queue_takeover_impl {
         nondet factory = Set(NotCalled, Built, Threw).oneOf()
         nondet settled = Set(false, true).oneOf()
         nondet closed = Set(false, true).oneOf()
-        nondet first = 1.to(MAX_SENT).oneOf()
-        nondet second = 1.to(MAX_SENT).oneOf()
-        nondet third = 1.to(MAX_SENT).oneOf()
-        nondet fourth = 1.to(MAX_SENT).oneOf()
         nondet handled = 0.to(MAX_SENT).oneOf()
         nondet real = 0.to(MAX_SENT).oneOf()
         nondet hand = 0.to(MAX_SENT).oneOf()
@@ -431,13 +458,12 @@ module unstarted_queue_takeover_impl {
         nondet dead = 1.to(MAX_SENT).powerset().oneOf()
         nondet unsent = 1.to(MAX_SENT).powerset().oneOf()
         nondet reports = Int.oneOf()
-        val s = composed({
+        val choice = {
           host: onHost,
           turn: turn,
           factory: factory,
           settled: settled,
           closed: closed,
-          order: [first, second, third, fourth],
           sent: count,
           handled: handled,
           real: real,
@@ -449,12 +475,9 @@ module unstarted_queue_takeover_impl {
           dead: dead,
           unsent: unsent,
           reports: reports,
-        })
-        all {
-          handled <= real and real <= hand and hand <= buffer and buffer <= late,
-          inductive(s),
-          state' = s,
         }
+        val s = composed(choice)
+        all { named(choice), inductive(s), state' = s }
       },
     }
   }
@@ -519,7 +542,7 @@ module unstarted_queue_takeover_impl {
     all {
       state.turn == Waiting,
       not(state.closed),
-      kept(state).length() > 0,
+      howManyKept(state) > 0,
       state' = looked(after, found(after)),
     }
   }
@@ -531,7 +554,7 @@ module unstarted_queue_takeover_impl {
     all {
       isMoving(state),
       not(state.closed),
-      kept(state).length() > 0,
+      howManyKept(state) > 0,
       state' = looked(after, found(after)),
     }
   }
@@ -609,13 +632,13 @@ module unstarted_queue_takeover_impl {
   // fraktor-added: negative control, a `put` that panics ends the start without a report, as before #4012.
   action mutantMoveOnFailingEndsTheStart: bool = {
     val out = failsOne(state)
-    val dead = out.dead.union(members(out.hand)).union(members(out.buffer)).union(members(out.late))
+    val dead = withWhatIsKept(out.dead, out)
     val refused = { ...out, hand: [], buffer: [], late: [], dead: dead, reports: state.reports }
     val after = takesOver({ ...refused, seen: contract::refuses(contract::givesUp(out.seen, out.real.length())) })
     all {
       isMoving(state),
       not(state.closed),
-      kept(state).length() > 0,
+      howManyKept(state) > 0,
       state' = looked(after, found(after)),
     }
   }
