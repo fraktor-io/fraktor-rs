@@ -25,7 +25,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    logging::{Debug, Error, Info, LogClass, LogPublisher, Warning},
+    logging::{Debug, Error, Info, LogClass, LogPublisher, Mdc, MdcValue, Warning},
     supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
@@ -201,5 +201,31 @@ fn a_custom_predicate_tells_a_missing_source_thread_apart() {
     (Some(""), Some(""), false),
   ] {
     assert_eq!(kit.matches(&event_on(thread_name, source_thread)), matches, "{thread_name:?}, {source_thread:?}");
+  }
+}
+
+/// `TestAppender` reads the MDC that `Slf4jLogger` has filled with the
+/// `String.valueOf` of each value (TestAppender.scala:96-98,
+/// Slf4jLogger.scala:153), so a `null` is the text `null` and a string is itself.
+#[test]
+fn a_converted_event_has_the_text_of_each_value_of_the_diagnostic_context() {
+  for (value, text) in [
+    (MdcValue::new(None::<String>), "null"),
+    (MdcValue::new(None::<&'static str>), "null"),
+    (MdcValue::new(Some("Custom MDC Values".to_owned())), "Custom MDC Values"),
+    (MdcValue::new(Some("Custom MDC Values")), "Custom MDC Values"),
+    (MdcValue::new("Custom MDC Values"), "Custom MDC Values"),
+    (MdcValue::from("Custom MDC Values"), "Custom MDC Values"),
+    (MdcValue::from(3671_i32), "3671"),
+  ] {
+    let mdc = Mdc::from([("ticketDesc".to_owned(), value)]);
+    for message in [
+      Message::new(Info::new(source(), 0, "message").with_diagnostics(mdc.clone(), None)),
+      Message::new(TraceLogEvent::new(source(), "message").with_diagnostics(mdc, None)),
+    ] {
+      let event = converted(message);
+
+      assert_eq!(event.mdc().get("ticketDesc").map(String::as_str), Some(text), "{:?}", event.level());
+    }
   }
 }
