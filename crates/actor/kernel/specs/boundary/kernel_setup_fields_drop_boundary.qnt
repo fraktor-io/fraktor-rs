@@ -12,20 +12,21 @@
 // - A setup drops its values one by one, whoever is its last owner: the caller that never uses it, a
 //   caller that panics itself, or a system that is gone.
 // - A builder method may drop values: the one that a new value replaces, the factory of a provider that
-//   is no longer selected, both values of a dispatcher that gets another executor, the named factory
-//   that a later setup overrides, and an interceptor that no dispatcher takes. The caller gets the
-//   setup, whatever those drops do.
+//   is no longer selected, both values of a dispatcher that gets another executor, every logger of a
+//   list that another one replaces, the named factory that a later setup overrides, and an interceptor
+//   that no dispatcher takes. The caller gets the setup, whatever those drops do.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:160-177
 // impl: actor/src/main/scala/org/apache/pekko/serialization/SerializationSetup.scala:45-46
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:131-213
+// impl: actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:435
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemDispatcherSpec.scala:53-75
 // spec: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala:98-121
-// Differences: a value may fail as it is dropped, which the garbage collector never does; the table of the dispatchers and the names of the routers take their values from a builder, where Pekko reads class names from the configuration.
+// Differences: a value may fail as it is dropped, which the garbage collector never does; the table of the dispatchers, the names of the routers and the list of the loggers take their values from a builder, where Pekko reads class names from the configuration.
 module kernel_setup_fields_drop_rules {
   // fraktor-added: the setups of the kernel that hold several values of the user.
-  type Kind = Bootstrap | Prerequisites | Serialization | DispatcherTable | RouterNames
+  type Kind = Bootstrap | Prerequisites | Serialization | DispatcherTable | RouterNames | Loggers
 
   // fraktor-added: where a setup keeps a value of the user.
   type Place =
@@ -34,6 +35,7 @@ module kernel_setup_fields_drop_rules {
     | FirstCreate | LaterCreate | NamedSerializer
     | PoolExecutor | PoolInterceptor | CallerInterceptor
     | OneRouter | OtherRouter
+    | FirstLogger | SecondLogger
 
   // fraktor-added: a setup is made and built, starts a system, and has one of three ends.
   type Phase = Unmade | Building | Running | Unused | Unwound | SystemGone
@@ -96,7 +98,7 @@ module kernel_setup_fields_drop_boundary {
   import kernel_setup_fields_drop_rules.*
 
   // fraktor-added: every kind of a setup.
-  pure val KINDS: Set[Kind] = Set(Bootstrap, Prerequisites, Serialization, DispatcherTable, RouterNames)
+  pure val KINDS: Set[Kind] = Set(Bootstrap, Prerequisites, Serialization, DispatcherTable, RouterNames, Loggers)
 
   // fraktor-added: every end of a setup.
   pure val ENDS: Set[Phase] = Set(Unused, Unwound, SystemGone)
@@ -110,7 +112,8 @@ module kernel_setup_fields_drop_boundary {
     GiveLocks,
     NameSerializer, MergeLater,
     RegisterExecutor, InterceptPool, InterceptCaller, InterceptUnknown,
-    NameOneRouter, NameOtherRouter
+    NameOneRouter, NameOtherRouter,
+    ListLoggers
   )
 
   // fraktor-added: a call of a builder method, with each way in which it treats a value.
@@ -120,6 +123,7 @@ module kernel_setup_fields_drop_boundary {
     | NameSerializer | MergeLater
     | RegisterExecutor | InterceptPool | InterceptCaller | InterceptUnknown
     | NameOneRouter | NameOtherRouter
+    | ListLoggers
 
   // fraktor-added: one setup, and what it has shown. `startable` is false for a table that names a
   // dispatcher that it does not have, because no system starts with it.
@@ -176,6 +180,7 @@ module kernel_setup_fields_drop_boundary {
     | InterceptUnknown => DispatcherTable
     | NameOneRouter => RouterNames
     | NameOtherRouter => RouterNames
+    | ListLoggers => Loggers
   }
 
   // fraktor-added: the values that `call` brings, numbered from 1.
@@ -192,11 +197,12 @@ module kernel_setup_fields_drop_boundary {
     | InterceptUnknown => Set()
     | NameOneRouter => Set({ place: OneRouter, number: 1 })
     | NameOtherRouter => Set({ place: OtherRouter, number: 1 })
+    | ListLoggers => Set({ place: FirstLogger, number: 1 }, { place: SecondLogger, number: 2 })
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:173-177
   // The places whose values go. Another selection takes the factory of the provider away, and another
-  // executor takes the interceptor of the former one along.
+  // executor takes the interceptor of the former one along. A list of loggers replaces the whole former one.
   pure def clearedBy(call: Call): Set[Place] = match call {
     | GiveContext => Set(Context)
     | GiveProvider => Set(Provider)
@@ -210,6 +216,7 @@ module kernel_setup_fields_drop_boundary {
     | InterceptUnknown => Set()
     | NameOneRouter => Set(OneRouter)
     | NameOtherRouter => Set(OtherRouter)
+    | ListLoggers => Set(FirstLogger, SecondLogger)
   }
 
   // fraktor-added: whether the setup holds a value in `place`.
@@ -383,8 +390,8 @@ module kernel_setup_fields_drop_boundary {
     state' = { ...ended(called(state, call), Unused), callerPanics: 1 }
   }
 
-  // fraktor-added: negative control, a new executor drops the former one and its interceptor in one go,
-  // and the second panic ends the process (#4028).
+  // fraktor-added: negative control, a builder method drops both values that it lets go of in one go, and
+  // the second panic ends the process (#4028).
   action mutantReplacedPairAborts: bool = {
     nondet call = callsThatDrop(state, Set(2)).oneOf()
     state' = { ...called(state, call), othersRun: false }
@@ -494,6 +501,16 @@ module kernel_setup_fields_drop_boundary {
     .then(callOf(NameOtherRouter))
     .then(callOf(NameOneRouter))
     .expect(state.dropped == Set(1) and numbersOf(state.held) == Set(2, 3) and invariant)
+
+  // fraktor-added: another list takes both loggers of the former one away.
+  run laterListReplacesLoggersTest = init
+    .then(makeOf(Loggers))
+    .then(callOf(ListLoggers))
+    .then(callOf(ListLoggers))
+    .expect(state.dropped == Set(1, 2) and numbersOf(state.held) == Set(3, 4) and invariant)
+    .then(start)
+    .then(endAt(SystemGone))
+    .expect(state.dropped == Set(1, 2, 3, 4) and state.othersRun and invariant)
 
   // fraktor-added: negative control breaks `othersGoOn`.
   run mutantSecondPanicAbortsTest = init

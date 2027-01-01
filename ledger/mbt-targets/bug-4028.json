@@ -6,13 +6,13 @@
   "run": "unusedSetupDropsBothValuesTest",
   "replay": "kernel-setup-fields-drop",
   "evidence": {
-    "operation": "Values whose Drop panics go into a real BootstrapSetup, DispatcherPrerequisites, SerializationSetup, Dispatchers and CustomRouterRegistry through twelve calls of their builder methods. The setup ends unused, behind a panic of its owner, or with the actor system that was created with it",
+    "operation": "Values whose Drop panics go into a real BootstrapSetup, DispatcherPrerequisites, SerializationSetup, Dispatchers, CustomRouterRegistry and LoggersSetup through thirteen calls of their builder methods. The setup ends unused, behind a panic of its owner, or with the actor system that was created with it",
     "observation": "The numbers of the dropped values, the panics that reach the owner, where the setup is in its life, and an actor of another system that still answers all follow the model. The walks let every builder method drop each value that it can, and let one and several values go at every end of every setup. The five broken models differ at their own action",
     "pending": {
-      "quint": "Locally, quint test passes all 14 runs and the invariant holds in 20,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "quint": "Locally, quint test passes all 15 runs and the invariant holds in 20,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
       "reach": "Locally, kernel_setup_fields_drop_matches_quint_spec passes live at time factor 1, and the cached walks pass at time factors 1 and 3. The URL of the CI job is filled in after the merge.",
       "rust": "Locally, kernel_setup_fields_drop_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
-      "before_fix": "Locally, with the kernel sources of main at 50269114d8, 27 of the 28 child processes of crates/actor/bundle/tests/kernel_setup_fields_drop_test.rs fail, 25 of them with SIGABRT, and the cached replay ends with SIGABRT, `panic in a destructor during cleanup`. The URL of a CI job is not available for that state."
+      "before_fix": "Locally, with the kernel sources of main at 50269114d8, 27 of the 28 child processes of crates/actor/bundle/tests/kernel_setup_fields_drop_test.rs fail, 25 of them with SIGABRT, and the cached replay ends with SIGABRT, `panic in a destructor during cleanup`. The URL of a CI job is not available for that state. With LoggersSetup alone as on main, the cached replay ends with SIGABRT as well."
     }
   }
 }

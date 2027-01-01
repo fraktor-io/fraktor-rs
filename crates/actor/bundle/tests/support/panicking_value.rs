@@ -28,8 +28,12 @@ use fraktor_actor_kernel::kernel::actor::actor_ref_provider::{
   ActorRefProvider, ActorRefProviderFactory, LocalActorRefProvider,
 };
 use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
+use fraktor_actor_kernel::kernel::actor::logging::{InitializeLogger, LoggerInitialized, LoggerSpec};
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor;
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::sync::{LockFactory, RawLock};
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, WakeSignal, WakeSignalFactory,
@@ -90,6 +94,26 @@ impl PanickingValue {
 
   /// Makes the closure around it own the whole value.
   pub fn stay(_value: &Self) {}
+
+  /// Returns the description of a logger, which owns the value.
+  pub fn into_logger(self) -> LoggerSpec {
+    LoggerSpec::for_actor::<SilentLogger>(Props::new(move || {
+      Self::stay(&self);
+      SilentLogger
+    }))
+  }
+}
+
+/// A logger that only says that it is ready.
+struct SilentLogger;
+
+impl Actor for SilentLogger {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<InitializeLogger>() {
+      context.tell(&context.sender(), LoggerInitialized);
+    }
+    Ok(())
+  }
 }
 
 impl Drop for PanickingValue {

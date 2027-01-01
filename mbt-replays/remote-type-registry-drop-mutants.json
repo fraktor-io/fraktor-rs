@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+  "source": "crates/remote/kernel/tests/type_registry_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-remote-kernel",
+  "target": "type_registry_drop_mbt_test",
+  "test": "type_registry_drop_rejects_each_mutant",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

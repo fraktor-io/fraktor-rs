@@ -85,14 +85,19 @@ pub(crate) fn steps(module: &str, step: &str) -> Vec<CachedStep> {
   steps
 }
 
-/// Writes the line that `xtask mbt-trace-evidence` reads after `steps` steps were played.
+/// Writes the line that `xtask mbt-trace-evidence` reads after `steps` steps were played. The path `spec`
+/// starts at this crate.
 pub(crate) fn record_evidence(spec: &str, steps: usize) {
   let Some(path) = env::var_os("FRAKTOR_MBT_TRACE_EVIDENCE").filter(|path| !path.is_empty()) else { return };
   let test = env::var("FRAKTOR_MBT_TEST_NAME")
     .ok()
     .filter(|name| !name.is_empty())
     .or_else(|| thread::current().name().map(str::to_owned));
-  let line = json!({ "spec": format!("crates/coordination/bundle/{spec}"), "test": test, "steps": steps, "exit_code": 0, "mode": "quint-connect" });
+  let spec = spec.strip_prefix("../../").map_or_else(
+    || format!("crates/coordination/bundle/{spec}"),
+    |of_another_crate| format!("crates/{of_another_crate}"),
+  );
+  let line = json!({ "spec": spec, "test": test, "steps": steps, "exit_code": 0, "mode": "quint-connect" });
   let mut file = OpenOptions::new().create(true).append(true).open(path).expect("the evidence file opens");
   file.write_all(format!("{line}\n").as_bytes()).expect("the evidence is written");
 }

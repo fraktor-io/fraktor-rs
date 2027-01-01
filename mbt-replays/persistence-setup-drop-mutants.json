@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/named_values_drop_boundary.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/setup_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "test": "setup_drop_mbt_test::setup_drop_rejects_each_mutant",
+  "job": "quint",
+  "step": "Persistence kernel MBT"
+}
