@@ -19,7 +19,7 @@
 use alloc::format;
 use core::{any::type_name, num::NonZeroU64};
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, message::Message};
 use fraktor_actor_typed_kernel::{context::ActorContext, stash::StashOverflowError};
 use fraktor_persistence_typed_domain::effector::{
   decide_typed_stash_overflow, TypedStashOverflowOutcome, TypedStashOverflowStrategy,
@@ -49,6 +49,8 @@ pub(crate) fn handle_typed_stash_overflow<M: Send + 'static>(
       Ok(())
     },
     | TypedStashOverflowOutcome::FailActor => {
+      // The supervisor hears of the overflow, and not of a panic of this drop.
+      drop(DropOneByOne(Some(input)));
       let capacity = settings.stash_capacity.map_or(u64::MAX, NonZeroU64::get);
       Err(ActorError::from(StashOverflowError::new::<M>(capacity as usize)))
     },

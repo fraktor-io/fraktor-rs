@@ -19,7 +19,9 @@
 use alloc::{format, sync::Arc, vec::Vec};
 use core::any::type_name;
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne, message::Message};
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::ActorError, drop_one_by_one::DropOneByOne, message::Message, UserValue,
+};
 use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
@@ -36,7 +38,7 @@ pub(super) fn dispatch<M, E, S>(
   effector: &EventSourcedEffector<S, E, M>,
   stash: &Arc<UserStash<M>>,
   fail_on_overflow: bool,
-  command: M,
+  command: UserValue<M>,
   effect: Effect<E, S>,
 ) -> Result<Behavior<M>, ActorError>
 where
@@ -52,13 +54,13 @@ where
     return Err(ActorError::message("A stashed command cannot stop its actor"));
   }
   if plan.publishes_unhandled {
-    ctx.on_unhandled(command);
+    ctx.on_unhandled(command.into_inner());
   } else if plan.stashes_command {
     if stash.buffer.is_full() && !fail_on_overflow {
       ctx.log().warn(&format!("Stash buffer is full, dropping message [{}]", type_name::<M>()));
-      ctx.publish_dropped(Message::from_envelope(DroppedCommand::new(command)), "Stash buffer is full");
+      ctx.publish_dropped(Message::from_envelope(DroppedCommand::new(command.into_inner())), "Stash buffer is full");
     } else {
-      stash.buffer.try_stash(command)?;
+      stash.buffer.try_stash(command.into_inner())?;
     }
   }
   if !plan.writes_journal {
@@ -69,9 +71,16 @@ where
   let done = move |ctx: &mut dyn ActorContext<M>| finish(ctx, &handle, &held, steps, plan);
   if single {
     let event = events.pop().ok_or(EffectorError::NotReady)?;
-    effector.persist_event(ctx, event, move |ctx, _| done(ctx))
+    effector.persist_event(ctx, event, move |ctx, event| {
+      // Nobody wants the events back, and the end of them fails nobody.
+      drop(UserValue::new(event));
+      done(ctx)
+    })
   } else {
-    effector.persist_events(ctx, events.into_inner(), move |ctx, _| done(ctx))
+    effector.persist_events(ctx, events.into_inner(), move |ctx, events| {
+      drop(DropOneByOne(events));
+      done(ctx)
+    })
   }
 }
 

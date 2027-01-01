@@ -20,6 +20,7 @@ use alloc::{boxed::Box, string::String};
 
 use fraktor_actor_kernel::kernel::{
   actor::extension::Extension,
+  drop_one_by_one::DropOneByOne,
   message::Message,
   serialization::{Serialization, SerializerId, Serializers},
   sync::Arc,
@@ -77,19 +78,7 @@ impl DurableStateStore {
     tag: String,
     timestamp_millis: u64,
   ) -> Result<(), DurableStateObjectError> {
-    let record = {
-      let serializer = self.serialization.find_serializer_for(&value)?;
-      let manifest = Serializers::manifest_for(serializer.as_ref(), &value, self.serialization.types())?;
-      DurableStateRecord {
-        persistence_id,
-        revision: revision.value(),
-        payload: serializer.to_binary(&value)?,
-        serializer_id: serializer.identifier().value(),
-        manifest: manifest.into_owned(),
-        tag,
-        timestamp_millis,
-      }
-    };
+    let record = self.record_of(persistence_id, revision, value, tag, timestamp_millis)?;
     Ok(self.plugin.upsert_object_erased(record).await?)
   }
 
@@ -104,5 +93,30 @@ impl DurableStateStore {
     revision: DurableStateRevision,
   ) -> Result<(), DurableStateObjectError> {
     Ok(self.plugin.delete_object_erased(persistence_id, Some(revision.value())).await?)
+  }
+
+  /// Serializes `value` and drops it. The caller waits for the result of the write, and no panic of this
+  /// drop takes its place.
+  fn record_of(
+    &self,
+    persistence_id: String,
+    revision: DurableStateRevision,
+    value: Message,
+    tag: String,
+    timestamp_millis: u64,
+  ) -> Result<DurableStateRecord, DurableStateObjectError> {
+    let held = DropOneByOne(Some(value));
+    let value = held.as_ref().expect("nobody takes the value out");
+    let serializer = self.serialization.find_serializer_for(value)?;
+    let manifest = Serializers::manifest_for(serializer.as_ref(), value, self.serialization.types())?;
+    Ok(DurableStateRecord {
+      persistence_id,
+      revision: revision.value(),
+      payload: serializer.to_binary(value)?,
+      serializer_id: serializer.identifier().value(),
+      manifest: manifest.into_owned(),
+      tag,
+      timestamp_millis,
+    })
   }
 }

@@ -212,6 +212,8 @@ where
           let handler = handler.clone();
           let commands = stash.clone();
           let behavior = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<M>, command: M| {
+            // The handler may panic, and a second panic would end the process.
+            let command = UserValue::new(command);
             let effect = effector.with_state(|s| handler(s, &command, &effector))?;
             dispatch(ctx, &effector, &commands, fail, command, effect)
           });

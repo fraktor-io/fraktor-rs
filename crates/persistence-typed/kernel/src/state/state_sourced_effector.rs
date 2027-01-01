@@ -147,16 +147,16 @@ where
   where
     F: FnOnce(&mut dyn ActorContext<M>, &S) -> Result<Behavior<M>, ActorError> + Send + 'static,
   {
-    let new_state = UserValue::new(new_state);
-    let cell = self.cell_of(ctx)?;
-    cell.ensure_ready()?;
-    let value = cell.config().snapshot_adapter.adapt_to_journal(&new_state);
     let weak = Weak::clone(&self.cell);
     let lend_state = move |ctx: &mut dyn ActorContext<M>| {
       let cell = weak.upgrade().ok_or(EffectorError::NotReady)?;
       cell.lend(|state| on_persisted(ctx, state)).ok_or(EffectorError::NotReady)?
     };
-    let write = PendingWrite::new(new_state, Box::new(lend_state));
+    // It holds both values from here on, whatever fails.
+    let write = PendingWrite::new(UserValue::new(new_state), Box::new(lend_state));
+    let cell = self.cell_of(ctx)?;
+    cell.ensure_ready()?;
+    let value = write.adapted_by(cell.config().snapshot_adapter.as_ref());
     begin_write(ctx, &cell, StateEffectorEvent::BeginPersist, Some(value), write)
   }
 
@@ -170,9 +170,11 @@ where
   where
     F: FnOnce(&mut dyn ActorContext<M>) -> Result<Behavior<M>, ActorError> + Send + 'static,
   {
+    let on_deleted = UserValue::new(on_deleted);
     let cell = self.cell_of(ctx)?;
     cell.ensure_ready()?;
-    let write = PendingWrite::new(UserValue::new((cell.config().initial_state)()), Box::new(on_deleted));
+    let initial_state = UserValue::new((cell.config().initial_state)());
+    let write = PendingWrite::new(initial_state, Box::new(on_deleted.into_inner()));
     begin_write(ctx, &cell, StateEffectorEvent::BeginDelete, None, write)
   }
 

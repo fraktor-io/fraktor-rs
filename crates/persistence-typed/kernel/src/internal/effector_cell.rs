@@ -142,7 +142,8 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     self.store_state(CellState::Recovering(UserValue::new(state)));
   }
 
-  /// Drops the old state outside the lock, including when replacing it with a snapshot.
+  /// Drops the old state outside the lock, including when replacing it with a snapshot. It keeps its
+  /// panic inside, as the actor goes on with the new one.
   fn store_state(&self, state: CellState<S>) {
     let previous = mem::replace(&mut *self.state.lock(), state);
     drop(previous);
@@ -196,7 +197,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
 
   pub(crate) fn set_current(&self, behavior: Behavior<M>) {
     let previous = self.meta.lock().current.replace(behavior);
-    drop(previous);
+    drop(DropOneByOne(previous));
   }
 
   pub(crate) fn is_recovering(&self) -> bool {
