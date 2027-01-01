@@ -43,32 +43,32 @@ struct Watch {
 
 /// Makes the values of one walk.
 #[derive(Clone, Default)]
-pub(super) struct Values(Arc<Watch>);
+pub(crate) struct Values(Arc<Watch>);
 
 impl Values {
   /// A value of the user.
-  pub(super) fn brittle(&self, number: u8) -> Brittle {
+  pub(crate) fn brittle(&self, number: u8) -> Brittle {
     self.0.alive.fetch_add(1, AtomicOrdering::SeqCst);
     Brittle { number, is_probe: false, watch: Arc::clone(&self.0) }
   }
 
   /// A value that only looks for an equal one. Its own drop is quiet, and its clones are brittle.
-  pub(super) fn probe(&self, number: u8) -> Brittle {
+  pub(crate) fn probe(&self, number: u8) -> Brittle {
     Brittle { number, is_probe: true, watch: Arc::clone(&self.0) }
   }
 
   /// How many brittle values there are.
-  pub(super) fn alive(&self) -> usize {
+  pub(crate) fn alive(&self) -> usize {
     self.0.alive.load(AtomicOrdering::SeqCst)
   }
 
   /// How many drops have started while a panic unwound, with no catch between the two.
-  pub(super) fn met(&self) -> usize {
+  pub(crate) fn met(&self) -> usize {
     self.0.met.load(AtomicOrdering::SeqCst)
   }
 
   /// Lets every value that is left go without a panic.
-  pub(super) fn end_the_walk(&self) {
+  pub(crate) fn end_the_walk(&self) {
     self.0.walk_is_over.store(true, AtomicOrdering::SeqCst);
   }
 
@@ -85,16 +85,16 @@ impl Values {
   }
 
   /// Panics as the owner of the collection.
-  pub(super) fn owner_panics(&self) {
+  pub(crate) fn owner_panics(&self) {
     self.panic_with(Box::new(OwnPanic));
   }
 }
 
 /// A panic of the owner, which no drop may hide.
-pub(super) struct OwnPanic;
+pub(crate) struct OwnPanic;
 
 /// A value of the user whose drop panics, also below a catch while another panic unwinds.
-pub(super) struct Brittle {
+pub(crate) struct Brittle {
   number: u8,
   is_probe: bool,
   watch: Arc<Watch>,
@@ -102,12 +102,12 @@ pub(super) struct Brittle {
 
 impl Brittle {
   /// The number of a value that the caller looks at.
-  pub(super) const fn number(&self) -> u8 {
+  pub(crate) const fn number(&self) -> u8 {
     self.number
   }
 
   /// Ends a value that belongs to the caller, without a panic.
-  pub(super) fn into_number(mut self) -> u8 {
+  pub(crate) fn into_number(mut self) -> u8 {
     if !self.is_probe {
       self.is_probe = true;
       self.watch.alive.fetch_sub(1, AtomicOrdering::SeqCst);

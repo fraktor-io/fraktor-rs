@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "actor_mailbox_executor_drop_boundary/mutantStepBreakLeavesRest": {
+      "spec": "crates/actor/kernel/specs/boundary/actor_mailbox_executor_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_mailbox_executor_drop_boundary/mutantStepBreakLeavesRest.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepBreakLeavesRest",
+      "seed": "0x4089",
+      "max_samples": 150,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "118d82dd4aa37b1e332ce91e102fa9f6c5c8494aa85fd5015d13b6d9cfdf41ab",
+      "itf_json_hash": "13c5544fc90856035b1bc78611317e1be3c7371753f3f5e2a78b60135fc34c59"
+    },
+    "actor_mailbox_executor_drop_boundary/mutantStepBreakPanicsMeet": {
+      "spec": "crates/actor/kernel/specs/boundary/actor_mailbox_executor_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_mailbox_executor_drop_boundary/mutantStepBreakPanicsMeet.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepBreakPanicsMeet",
+      "seed": "0x4089",
+      "max_samples": 150,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "118d82dd4aa37b1e332ce91e102fa9f6c5c8494aa85fd5015d13b6d9cfdf41ab",
+      "itf_json_hash": "c86321c6bc27f48a2feab5b8a40d7539ee9138277ea68c904ff2bd7020108802"
+    },
+    "actor_mailbox_executor_drop_boundary/mutantStepEndHidesOwnPanic": {
+      "spec": "crates/actor/kernel/specs/boundary/actor_mailbox_executor_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_mailbox_executor_drop_boundary/mutantStepEndHidesOwnPanic.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepEndHidesOwnPanic",
+      "seed": "0x4089",
+      "max_samples": 150,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "118d82dd4aa37b1e332ce91e102fa9f6c5c8494aa85fd5015d13b6d9cfdf41ab",
+      "itf_json_hash": "7b0519f0903bd9825df40ac0318fd448df41f976c7ae4f529ee69ae61c143728"
+    },
+    "actor_mailbox_executor_drop_boundary/mutantStepEndLeavesRest": {
+      "spec": "crates/actor/kernel/specs/boundary/actor_mailbox_executor_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_mailbox_executor_drop_boundary/mutantStepEndLeavesRest.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepEndLeavesRest",
+      "seed": "0x4089",
+      "max_samples": 150,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "118d82dd4aa37b1e332ce91e102fa9f6c5c8494aa85fd5015d13b6d9cfdf41ab",
+      "itf_json_hash": "bedd9738542cd4babcb9267ad70ddacb04ada4a05410bbe31424b876e349aa49"
+    },
+    "actor_mailbox_executor_drop_boundary/mutantStepEndPanicEscapes": {
+      "spec": "crates/actor/kernel/specs/boundary/actor_mailbox_executor_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_mailbox_executor_drop_boundary/mutantStepEndPanicEscapes.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepEndPanicEscapes",
+      "seed": "0x4089",
+      "max_samples": 150,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "118d82dd4aa37b1e332ce91e102fa9f6c5c8494aa85fd5015d13b6d9cfdf41ab",
+      "itf_json_hash": "07a70d408ca6e2de6943d4517c4390f9c3e25a255c0a1bf8eceae7337f770a01"
+    },
+    "actor_mailbox_executor_drop_boundary/mutantStepEndPanicsMeet": {
+      "spec": "crates/actor/kernel/specs/boundary/actor_mailbox_executor_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_mailbox_executor_drop_boundary/mutantStepEndPanicsMeet.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepEndPanicsMeet",
+      "seed": "0x4089",
+      "max_samples": 150,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "118d82dd4aa37b1e332ce91e102fa9f6c5c8494aa85fd5015d13b6d9cfdf41ab",
+      "itf_json_hash": "0687573f0a977c26c50bf3e0af0a0f7d4c30dd3c52c1769f1f2a46b046b1629b"
+    },
+    "actor_mailbox_executor_drop_boundary/walk": {
+      "spec": "crates/actor/kernel/specs/boundary/actor_mailbox_executor_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_mailbox_executor_drop_boundary/walk.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "walk",
+      "seed": "0x4089",
+      "max_samples": 300,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "118d82dd4aa37b1e332ce91e102fa9f6c5c8494aa85fd5015d13b6d9cfdf41ab",
+      "itf_json_hash": "eac28fad2a2e6602ef93bc654e5429808c22255cb8240b308f2bc62d4753d9d6"
+    }
+  }
+}

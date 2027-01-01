@@ -90,6 +90,7 @@ mod function_ref_watch_mbt_test;
 mod held_router_test;
 mod lock_release_test;
 mod mailbox_close_unwind_test;
+mod mailbox_executor_drop_mbt_test;
 mod mailbox_executor_drop_test;
 mod mailbox_place_test;
 mod mailbox_point_unwind_mbt_test;

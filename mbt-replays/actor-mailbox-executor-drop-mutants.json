@@ -1,0 +1,25 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/actor_mailbox_executor_drop_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/mailbox_executor_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/dispatch/mailbox/offer.rs",
+    "crates/actor/kernel/src/kernel/dispatch/mailbox/own_queue/own_consumer.rs",
+    "crates/actor/kernel/src/kernel/dispatch/mailbox/own_queue/own_shared.rs",
+    "crates/actor/kernel/src/kernel/dispatch/mailbox/refused.rs",
+    "crates/actor/kernel/src/kernel/dispatch/message_queue/unstarted_queue.rs",
+    "crates/actor/kernel/src/kernel/dispatch/pool/execution_context_executor.rs",
+    "crates/actor/kernel/src/kernel/executor/actor_cell.rs",
+    "crates/actor/kernel/src/kernel/executor/cell/discarded_messages.rs",
+    "crates/actor/kernel/src/kernel/executor/cell/supervision_sends.rs",
+    "crates/actor/kernel/src/kernel/sync/atomic_list/chain.rs"
+  ],
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::mailbox_executor_drop_mbt_test::actor_mailbox_executor_drop_mbt_rejects_each_mutant"
+}
