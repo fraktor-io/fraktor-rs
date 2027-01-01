@@ -31,6 +31,7 @@ use fraktor_actor_port::execution_host;
 
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::{SignalWaker, TerminationWaitError, WaitDeadline, WaitDrivers};
+use crate::kernel::actor::actor_system::termination::TerminationFailure;
 use crate::kernel::actor::Terminated;
 use crate::kernel::execution_host as kernel_execution_host;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
@@ -44,35 +45,55 @@ mod tests;
 ///
 /// A completion keeps the first outcome, as Pekko's `Promise` does, and
 /// hands out the wakers that were waiting so the caller can wake them
-/// after the lock is released.
+/// after the lock is released. What it does not keep it hands out as well,
+/// because the lock must not be held while a value of the user drops.
 pub(crate) struct TerminationSlot {
-  outcome: Option<Terminated>,
+  outcome: Option<Result<Terminated, TerminationFailure>>,
+  /// What the last failed report of the end raised, until the end completes.
+  failure: Option<TerminationFailure>,
   wakers: Vec<Waker>,
   driver_waker: Option<Waker>,
 }
 
 impl TerminationSlot {
   fn new() -> Self {
-    Self { outcome: None, wakers: Vec::new(), driver_waker: None }
+    Self { outcome: None, failure: None, wakers: Vec::new(), driver_waker: None }
   }
 
-  fn outcome(&self) -> Option<Terminated> {
+  fn outcome(&self) -> Option<Result<Terminated, TerminationFailure>> {
     self.outcome.clone()
   }
 
-  fn complete(&mut self, outcome: Terminated) -> Vec<Waker> {
+  fn fail(&mut self, failure: TerminationFailure) -> Option<TerminationFailure> {
     if self.outcome.is_some() {
-      return Vec::new();
+      Some(failure)
+    } else {
+      self.failure.replace(failure)
     }
-    self.outcome = Some(outcome);
+  }
+
+  fn complete(&mut self, end: Terminated) -> (Vec<Waker>, Option<Terminated>) {
+    if self.outcome.is_some() {
+      return (Vec::new(), Some(end));
+    }
+    let unused = match self.failure.take() {
+      | Some(failure) => {
+        self.outcome = Some(Err(failure));
+        Some(end)
+      },
+      | None => {
+        self.outcome = Some(Ok(end));
+        None
+      },
+    };
     let mut wakers = mem::take(&mut self.wakers);
     if let Some(driver) = self.driver_waker.take() {
       wakers.push(driver);
     }
-    wakers
+    (wakers, unused)
   }
 
-  fn register(&mut self, waker: &Waker) -> Option<Terminated> {
+  fn register(&mut self, waker: &Waker) -> Option<Result<Terminated, TerminationFailure>> {
     if let Some(outcome) = &self.outcome {
       return Some(outcome.clone());
     }
@@ -82,7 +103,7 @@ impl TerminationSlot {
     None
   }
 
-  fn register_driver(&mut self, cloned: Waker) -> (Option<Terminated>, Option<Waker>) {
+  fn register_driver(&mut self, cloned: Waker) -> (Option<Result<Terminated, TerminationFailure>>, Option<Waker>) {
     if let Some(outcome) = &self.outcome {
       return (Some(outcome.clone()), Some(cloned));
     }
@@ -105,7 +126,12 @@ impl TerminationSlot {
 /// ends (`ActorRefProvider.scala:464-468`). After a failure of the root guardian
 /// it never completes: the failure breaks `causeOfTermination`, and the end that
 /// follows is ignored (`:462`, `:483-491`). So a wait for the end of a system
-/// may need a limit. The value is a handle into shared state, so a copy taken
+/// may need a limit. When a log handler panics while it takes the report of a
+/// failed termination callback, or of a scheduler that failed to stop, the
+/// system ends and this future fails with that panic, a [`TerminationFailure`]
+/// (`:1335-1363`, `AbstractDispatcher.scala:220-224`).
+///
+/// The value is a handle into shared state, so a copy taken
 /// before the system ends observes the outcome afterwards, and the call to take
 /// it never borrows the executor.
 ///
@@ -143,20 +169,36 @@ impl TerminationFuture {
   /// `/user` or `/system` still ends the system normally, as the original's root
   /// guardian strategy stops it without a failure of its own. After a failure of
   /// the root guardian itself the answer stays `None`.
-  pub fn result(&self) -> Option<Terminated> {
+  ///
+  /// The end is an `Err` when a log handler panicked at the report of a
+  /// termination callback, or of the scheduler that stops behind the callbacks.
+  pub fn result(&self) -> Option<Result<Terminated, TerminationFailure>> {
     self.slot.with(|slot| slot.outcome())
+  }
+
+  /// Lets the end that comes fail with what a log handler raised.
+  ///
+  /// The last call decides: each `andThen` hands on the failure of the one
+  /// before it unless its own report fails (`ActorSystem.scala:1351`). Once the
+  /// system has ended, the call changes nothing.
+  pub(crate) fn fail(&self, failure: TerminationFailure) {
+    let unused = self.slot.with(|slot| slot.fail(failure));
+    drop(unused);
   }
 
   /// Records that the system has ended and returns the wakers to wake.
   ///
+  /// The outcome is `end`, unless a report of the end has [failed](Self::fail).
   /// Idempotent: a second call keeps the outcome recorded first.
-  pub(crate) fn complete(&self, outcome: Terminated) -> Vec<Waker> {
-    self.slot.with(|slot| slot.complete(outcome))
+  pub(crate) fn complete(&self, end: Terminated) -> Vec<Waker> {
+    let (wakers, unused) = self.slot.with(|slot| slot.complete(end));
+    drop(unused);
+    wakers
   }
 
   /// Registers a single replaceable, unregisterable waker for the attached
   /// `SystemDriver::poll_end`, cloning and dropping wakers outside the slot lock.
-  pub(crate) fn register_driver_waker(&self, waker: &Waker) -> Option<Terminated> {
+  pub(crate) fn register_driver_waker(&self, waker: &Waker) -> Option<Result<Terminated, TerminationFailure>> {
     let cloned = waker.clone();
     let (outcome, to_drop) = self.slot.with(|slot| slot.register_driver(cloned));
     drop(to_drop);
@@ -187,13 +229,15 @@ impl TerminationFuture {
   ///
   /// Panics when the wait limit elapses before the system terminates, as
   /// `AskFuture::await_result` does. After a failure of the root guardian the
-  /// system never terminates.
+  /// system never terminates. Panics as well when the end of the system failed,
+  /// as `Await.result` throws the failure.
   pub fn await_result(&self, max: Duration) -> Terminated {
     match self.try_await_result(max) {
       | Ok(outcome) => outcome,
       | Err(TerminationWaitError::WaitTimedOut) => {
         panic!("timeout ({max:?}) while waiting for the actor system to terminate")
       },
+      | Err(TerminationWaitError::Failed(failure)) => panic!("the actor system terminated with a failure: {failure}"),
     }
   }
 
@@ -213,7 +257,8 @@ impl TerminationFuture {
   /// # Errors
   ///
   /// Returns [`TerminationWaitError::WaitTimedOut`] when `max` elapses before
-  /// the system has terminated.
+  /// the system has terminated, and [`TerminationWaitError::Failed`] when the
+  /// end of the system failed.
   pub fn try_await_result(&self, max: Duration) -> Result<Terminated, TerminationWaitError> {
     let deadline = WaitDeadline::after(max);
     let sleeper = execution_host().new_wait_signal().map(|signal| Arc::new(SignalWaker::new(signal)));
@@ -222,7 +267,7 @@ impl TerminationFuture {
     let mut future = self.clone();
     loop {
       if let Poll::Ready(outcome) = Pin::new(&mut future).poll(&mut context) {
-        return Ok(outcome);
+        return outcome.map_err(TerminationWaitError::Failed);
       }
       if deadline.passed() {
         return Err(TerminationWaitError::WaitTimedOut);
@@ -231,7 +276,7 @@ impl TerminationFuture {
       // drive reaches wakes this wait after `drive_until` returns.
       self.wait_drivers.drive_until(deadline, || self.is_completed());
       if let Poll::Ready(outcome) = Pin::new(&mut future).poll(&mut context) {
-        return Ok(outcome);
+        return outcome.map_err(TerminationWaitError::Failed);
       }
       if deadline.passed() {
         return Err(TerminationWaitError::WaitTimedOut);
@@ -242,7 +287,7 @@ impl TerminationFuture {
 }
 
 impl Future for TerminationFuture {
-  type Output = Terminated;
+  type Output = Result<Terminated, TerminationFailure>;
 
   fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
     match self.slot.with(|slot| slot.register(context.waker())) {

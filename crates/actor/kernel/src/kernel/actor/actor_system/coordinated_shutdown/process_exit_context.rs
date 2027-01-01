@@ -23,6 +23,8 @@ use core::time::Duration;
 use portable_atomic::{AtomicBool, Ordering};
 
 #[cfg(feature = "blocking-api")]
+use crate::kernel::actor::actor_system::blocking::TerminationWaitError;
+#[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_value::is_running_jvm_hook;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
@@ -59,7 +61,8 @@ impl ProcessExitContext {
 
   /// Starts the thread that exits the process when the system has not ended
   /// within the timeout of the phase (`CoordinatedShutdown.scala:248-263`).
-  /// The original makes it without the factory of the system, so it has a name
+  /// A system whose end failed has ended: `Await.ready` only waits for it.
+  /// The original makes the thread without the factory of the system, so it has a name
   /// of its own and takes no number.
   ///
   /// Starts no waiter without a wait clock, which the phase timeout needs, and
@@ -81,7 +84,8 @@ impl ProcessExitContext {
     threads.spawn(
       EXIT_THREAD_NAME,
       Box::new(move || {
-        if when_terminated.try_await_result(exit.phase_timeout).is_err()
+        let waited = when_terminated.try_await_result(exit.phase_timeout);
+        if matches!(waited, Err(TerminationWaitError::WaitTimedOut))
           && SystemTerminateDecision::should_exit_now(true, is_running_jvm_hook())
         {
           exit.exit_now();

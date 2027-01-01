@@ -4422,9 +4422,10 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::run_by_shutdown_hook(&self) -> bool	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::terminate_actor_system(&self, reason: Option<&dyn Reason>) -> bool	coordinated-shutdown-settings
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::with_close_actor_system_timeout(mut self, timeout: Duration) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFailure::cause(&self) -> &ActorError	termination-failure
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::await_result(&self, max: Duration) -> Terminated	termination-future-await
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::is_completed(&self) -> bool	actor-termination-state
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::result(&self) -> Option<Terminated>	actor-termination-state
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::result(&self) -> Option<Result<Terminated, TerminationFailure>>	termination-failure
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::try_await_result(&self, max: Duration) -> Result<Terminated, TerminationWaitError>	termination-future-await
 pub fn fraktor_actor_kernel::kernel::actor::address::AddressDisplay::host_port(&self) -> String	actor-address
 pub fn fraktor_actor_kernel::kernel::actor::address::AddressFromUriString::apply(addr: &str) -> Address	actor-address
@@ -10515,6 +10516,7 @@ pub fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError::Refus
 pub fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::ChildName(String)	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::ChildPattern(SelectChildPattern)	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::Parent	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError::Failed(TerminationFailure)	termination-failure
 pub fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError::WaitTimedOut	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError::EmptyTaskName	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError::UndefinedPhase { phase: String }	gap-actor-executor
@@ -10731,6 +10733,7 @@ pub fraktor_actor_kernel::kernel::actor::supervision::FailureKind::NonException	
 pub fraktor_actor_kernel::kernel::actor::supervision::FailureKind::PostRestart	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::supervision::RestartWindow::Unbounded	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::supervision::RestartWindow::Within(Duration)	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::system_driver::DriveEnd::Failed(TerminationFailure)	termination-failure
 pub fraktor_actor_kernel::kernel::actor::system_driver::DriveEnd::Released	system-driver-lifetime
 pub fraktor_actor_kernel::kernel::actor::system_driver::DriveEnd::Terminated(Terminated)	system-driver-lifetime
 pub fraktor_actor_kernel::kernel::actor::system_driver::DriveStep::Finished(DriveEnd)	system-driver-lifetime
@@ -14073,6 +14076,7 @@ pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdo
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::UnknownReason	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownConfig	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings	data-value
+pub struct fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFailure	termination-failure
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture	actor-termination-state
 pub struct fraktor_actor_kernel::kernel::actor::address::AddressDisplay<'a>	actor-address
 pub struct fraktor_actor_kernel::kernel::actor::address::AddressFromUriString	actor-address

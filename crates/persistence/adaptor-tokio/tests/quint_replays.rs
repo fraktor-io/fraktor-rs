@@ -232,7 +232,9 @@ impl Drop for Supervisor {
     if let Some(release) = self.release.take() {
       let _released = release.send(false);
     }
-    drive_port_future(self.system.terminate(), wait()).expect("system terminated");
+    drive_port_future(self.system.terminate(), wait())
+      .expect("system terminated")
+      .expect("no report of the end failed");
   }
 }
 

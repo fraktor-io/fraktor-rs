@@ -154,7 +154,7 @@ use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 async fn main() -> Result<(), Box<dyn Error>> {
   let system = ActorSystem::create_with_setup(guardian(), "hello", TokioRuntimeSetup::try_current()?)?;
   system.tell(String::from("fraktor"));
-  system.when_terminated().await;
+  system.when_terminated().await?;
   Ok(())
 }
 ```

@@ -514,7 +514,9 @@ impl<T: Send + 'static> ActorSystem<T> {
 
   /// Returns the future that completes once the system has terminated.
   ///
-  /// Mirrors `ActorSystem.whenTerminated`.
+  /// Mirrors `ActorSystem.whenTerminated`. It fails as the future of the classic
+  /// system does, when a log handler panics at the report of a termination
+  /// callback or of the scheduler (`ActorSystemAdapter.scala:121-122`).
   pub fn when_terminated(&self) -> TerminationFuture {
     self.classic.when_terminated()
   }
@@ -545,7 +547,8 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// # Errors
   ///
   /// Returns [`TerminationWaitError::WaitTimedOut`] when the system has not
-  /// ended within the limit, where the original throws `TimeoutException`.
+  /// ended within the limit, where the original throws `TimeoutException`, and
+  /// [`TerminationWaitError::Failed`] when its end failed.
   #[cfg(feature = "blocking-api")]
   pub fn close(&mut self) -> Result<(), TerminationWaitError> {
     self.classic.close()

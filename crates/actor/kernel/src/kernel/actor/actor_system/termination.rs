@@ -20,7 +20,9 @@ mod end_on_drop;
 mod end_wait;
 mod shutdown_job;
 mod terminate_and_run;
+mod termination_failure;
 mod termination_future;
 
 pub(crate) use end_on_drop::finish_handed_over_termination;
+pub use termination_failure::TerminationFailure;
 pub use termination_future::TerminationFuture;

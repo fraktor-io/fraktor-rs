@@ -218,7 +218,7 @@ fn tokio_journal_and_snapshot_store_run_as_persistence_extension_actors() {
   }
 
   let term = system.terminate();
-  drive_port_future(term, wait).expect("system terminated");
+  drive_port_future(term, wait).expect("system terminated").expect("no report of the end failed");
   drop(system);
   runtime.shutdown_timeout(wait);
 }
@@ -428,7 +428,7 @@ fn tokio_journal_and_snapshot_store_enter_runtime_on_drop_on_non_tokio_thread() 
 
   drop((probe, persistence));
   let term = system.terminate();
-  drive_port_future(term, wait).expect("system terminated");
+  drive_port_future(term, wait).expect("system terminated").expect("no report of the end failed");
   drop(system);
 
   assert_eq!(actor_j_rx.recv_timeout(wait).expect("journal actor drop ran inside Tokio handle"), runtime_id);
@@ -502,7 +502,7 @@ fn check_open_write(workers: NonZeroUsize, terminate_open: bool) {
     let mut term = Box::pin(system.terminate());
     assert!(drive_port_future(term.as_mut(), dilated(Duration::from_millis(150))).is_none(), "lost open write");
     resume.send(false).expect("write survives termination");
-    drive_port_future(term, wait).expect("system terminated");
+    drive_port_future(term, wait).expect("system terminated").expect("no report of the end failed");
     assert_eq!(drive_port_future(journal.read_highest_sequence_nr(entity_id, 0), wait), Some(Ok(1)));
     return;
   }
@@ -511,7 +511,7 @@ fn check_open_write(workers: NonZeroUsize, terminate_open: bool) {
   assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessageSuccess { .. }));
   assert_eq!(drive_port_future(journal.read_highest_sequence_nr(entity_id, 0), wait), Some(Ok(1)));
   drop((probe, persistence));
-  drive_port_future(system.terminate(), wait).expect("system terminated");
+  drive_port_future(system.terminate(), wait).expect("system terminated").expect("no report of the end failed");
 }
 
 #[test]
@@ -597,7 +597,9 @@ fn closed_owner_refuses_late_plugin_factories() {
       matches!(result, Err(PluginLookupError::Extension(error)) if error.to_string().contains("persistence runtime closed"))
     );
   }
-  drive_port_future(system.terminate(), dilated(Duration::from_secs(5))).expect("system terminated");
+  drive_port_future(system.terminate(), dilated(Duration::from_secs(5)))
+    .expect("system terminated")
+    .expect("no report of the end failed");
 }
 
 #[test]

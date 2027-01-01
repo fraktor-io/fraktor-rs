@@ -142,7 +142,10 @@ fn allocations(name: &str, setup: ActorSystemSetup, handle: &Handle) -> usize {
     ALLOCATIONS.load(Ordering::SeqCst) - before
   };
   let fewest = (0..REPETITIONS).map(|_| repetition()).min().expect("a repetition");
-  handle.block_on(async { timeout(limit, system.terminate()).await }).expect("the system ends within the limit");
+  handle
+    .block_on(async { timeout(limit, system.terminate()).await })
+    .expect("the system ends within the limit")
+    .expect("no report of the end failed");
   fewest
 }
 

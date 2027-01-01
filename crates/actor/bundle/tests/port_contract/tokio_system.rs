@@ -70,7 +70,10 @@ fn start(runtime: &Runtime, name: &str, setup: ActorSystemSetup) -> ActorSystem 
 }
 
 async fn end(system: &ActorSystem) {
-  timeout(upper_bound(SHUTDOWN_LIMIT), system.terminate()).await.expect("the system ends within the limit");
+  timeout(upper_bound(SHUTDOWN_LIMIT), system.terminate())
+    .await
+    .expect("the system ends within the limit")
+    .expect("the system ends without a failure");
 }
 
 #[test]
@@ -214,7 +217,10 @@ fn terminate_completes_every_observer_and_runs_every_callback() {
   runtime.block_on(async {
     end(&system).await;
     for observer in observers {
-      timeout(upper_bound(SHUTDOWN_LIMIT), observer).await.expect("the observer completes");
+      timeout(upper_bound(SHUTDOWN_LIMIT), observer)
+        .await
+        .expect("the observer completes")
+        .expect("the system ends without a failure");
     }
     for callback in callbacks {
       callback.await.expect("the callback runs");
@@ -266,9 +272,10 @@ fn terminate_answers_with_the_end_of_the_root_guardian_once_every_actor_has_stop
       }
       timeout(upper_bound(SHUTDOWN_LIMIT), system.terminate()).await.expect("the system ends within the limit")
     });
+    let end = end.expect("no report of the end failed");
 
     assert_eq!(end.target().path().to_string(), "fraktor://TokioEnd/", "{case}");
-    assert_eq!(system.when_terminated().result(), Some(end), "{case}");
+    assert_eq!(system.when_terminated().result(), Some(Ok(end)), "{case}");
     assert_eq!(stopped.load(Ordering::Acquire), actors, "{case}");
   }
 }

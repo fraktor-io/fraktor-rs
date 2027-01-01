@@ -45,7 +45,7 @@ async fn run(out: &mut dyn Write) -> io::Result<()> {
   .map_err(io::Error::other)?;
 
   // The guardian stops after its reply, which ends the system.
-  timeout(OPERATION_TIMEOUT, system.when_terminated()).await?;
+  timeout(OPERATION_TIMEOUT, system.when_terminated()).await??;
 
   writeln!(out, "adaptor=tokio")?;
   writeln!(out, "tell={}", reply.last_hello)?;

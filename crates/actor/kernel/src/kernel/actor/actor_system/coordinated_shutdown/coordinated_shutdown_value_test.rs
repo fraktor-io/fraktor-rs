@@ -34,6 +34,10 @@ use std::sync::Mutex;
 use super::{finite_duration, CoordinatedShutdown, ShutdownLog, RUNNING_JVM_HOOK};
 #[cfg(feature = "blocking-api")]
 use super::{CoordinatedShutdownFuture, ProcessExitContext};
+#[cfg(feature = "blocking-api")]
+use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
+#[cfg(feature = "blocking-api")]
+use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
   settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
@@ -41,7 +45,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
 };
 use crate::kernel::actor::actor_system::system_platform::SystemPlatform;
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::termination::TerminationFuture;
+use crate::kernel::actor::actor_system::termination::{TerminationFailure, TerminationFuture};
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{
@@ -49,7 +53,11 @@ use crate::kernel::actor::scheduler::{
 };
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
+#[cfg(feature = "blocking-api")]
+use crate::kernel::actor::Terminated;
 use crate::kernel::actor::{Actor, ActorContext, Props};
+#[cfg(feature = "blocking-api")]
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
@@ -59,6 +67,8 @@ use crate::kernel::tests::RunningClock;
 use crate::kernel::tests::SilentBoundary;
 use alloc::collections::VecDeque;
 use core::future;
+#[cfg(feature = "blocking-api")]
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
@@ -1314,4 +1324,29 @@ fn await_jvm_hook_run_waits_for_completion_and_bounds_timeout() {
     ),
     "uncompleted run must log timeout warning after bound"
   );
+}
+
+/// `Await.ready` only waits for the end, which may have failed (`CoordinatedShutdown.scala:255-258`).
+#[cfg(feature = "blocking-api")]
+#[test]
+fn timeout_exit_waiter_does_not_exit_when_the_end_of_the_system_failed() {
+  let _hook_guard = RunningJvmHookGuard::cleared();
+  let exit_recorder = Arc::new(RecordingProcessExit::default());
+  let exit = ProcessExitContext {
+    exit_code: 42,
+    phase_timeout: Duration::ZERO,
+    process_exit: Some(Arc::clone(&exit_recorder) as Arc<dyn ProcessExit>),
+    threads: Some(Arc::new(InlineThreads)),
+    exited: Arc::new(AtomicBool::new(false)),
+  };
+  let when_terminated = TerminationFuture::new();
+  when_terminated.fail(TerminationFailure::new(ActorError::message("handler")));
+  let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "FailedEnd")));
+  let root = next_actor_ref(root, Arc::new(FunctionBoundary::ignoring()));
+  assert!(when_terminated.complete(Terminated::new(root, true, true)).is_empty());
+  exit.spawn_timeout_exit_waiter(&when_terminated, Some(Duration::ZERO)).expect("nothing is refused");
+  assert!(exit_recorder.codes().is_empty(), "a failed end is an end");
+
+  exit.spawn_timeout_exit_waiter(&TerminationFuture::new(), Some(Duration::ZERO)).expect("nothing is refused");
+  assert_eq!(exit_recorder.codes(), [42], "without an end the waiter exits");
 }

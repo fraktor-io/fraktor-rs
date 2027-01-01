@@ -138,7 +138,10 @@ fn assert_tokio_system_awaits_its_guardian(internal: &GatedExecutor, name: &'sta
 }
 
 async fn assert_ends(system: &ActorSystem) {
-  timeout(dilated(Duration::from_secs(5)), system.terminate()).await.expect("the Tokio system ends");
+  timeout(dilated(Duration::from_secs(5)), system.terminate())
+    .await
+    .expect("the Tokio system ends")
+    .expect("no report of the end failed");
 }
 
 #[test]

@@ -62,7 +62,9 @@ impl ActorSystem {
   /// # Errors
   ///
   /// Returns [`TerminationWaitError::WaitTimedOut`] when the system has not
-  /// ended within the limit, where the original throws `TimeoutException`.
+  /// ended within the limit, where the original throws `TimeoutException`, and
+  /// [`TerminationWaitError::Failed`] when its end failed, where the original
+  /// throws that failure.
   pub fn close(&mut self) -> Result<(), TerminationWaitError> {
     let limit = self.setup().get::<CoordinatedShutdownSettings>().map_or_else(
       || CoordinatedShutdownSettings::defaults().close_actor_system_timeout(),
@@ -70,10 +72,11 @@ impl ActorSystem {
     );
     let future = self.terminate();
     let system = self.downgrade();
-    if WaitDeadline::after(limit).drive(|| system.step_while_waiting(), || future.is_completed()) {
-      Ok(())
-    } else {
-      Err(TerminationWaitError::WaitTimedOut)
+    WaitDeadline::after(limit).drive(|| system.step_while_waiting(), || future.is_completed());
+    match future.result() {
+      | Some(Ok(_)) => Ok(()),
+      | Some(Err(failure)) => Err(TerminationWaitError::Failed(failure)),
+      | None => Err(TerminationWaitError::WaitTimedOut),
     }
   }
 }

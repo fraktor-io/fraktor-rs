@@ -78,7 +78,7 @@ use fraktor_actor::adaptor::TokioRuntimeSetup;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
   let system = ActorSystem::create_with_setup(hello_world(), "main", TokioRuntimeSetup::try_current()?)?;
   system.tell("World".into());
-  system.when_terminated().await;
+  system.when_terminated().await?;
   Ok(())
 }
 ```

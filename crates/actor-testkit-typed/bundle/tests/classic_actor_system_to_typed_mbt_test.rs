@@ -142,7 +142,7 @@ impl LiveSystem {
     }
     let termination = view.terminate();
     view.to_classic().downgrade().run_until_idle();
-    termination.result().expect("termination completes");
+    termination.result().expect("termination completes").expect("no report of the end failed");
     self.requested = true;
   }
 

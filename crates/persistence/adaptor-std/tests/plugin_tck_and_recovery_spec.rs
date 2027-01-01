@@ -259,7 +259,9 @@ fn file_journal_and_local_snapshot_store_run_via_persistence_extension() {
   }
 
   let term = system.terminate();
-  drive_port_future(term, dilated(Duration::from_secs(5))).expect("system terminated");
+  drive_port_future(term, dilated(Duration::from_secs(5)))
+    .expect("system terminated")
+    .expect("no report of the end failed");
 }
 
 const SNAPSHOT_PLUGIN: &str = "std.local-snapshot";
@@ -350,7 +352,9 @@ fn the_logging_filter_of_the_system_turns_down_a_snapshot_that_cannot_be_read() 
   system.event_stream().publish(Error::new("test".to_owned(), 0, "after the load"));
   assert_eq!(errors.expect_msg_type::<Error>().message(), Some("after the load"));
   assert_eq!(*turned_down.lock().expect("turned down"), [snapshots.path().to_string()]);
-  drive_port_future(system.terminate(), dilated(Duration::from_secs(5))).expect("system terminated");
+  drive_port_future(system.terminate(), dilated(Duration::from_secs(5)))
+    .expect("system terminated")
+    .expect("no report of the end failed");
 }
 
 /// `LocalSnapshotStore.scala:40,108-127`: the store logs each snapshot that it cannot read as an error of
@@ -374,7 +378,7 @@ fn a_snapshot_that_cannot_be_read_is_an_error_in_the_log_of_the_system() {
 
   let weak = system.downgrade();
   drop((snapshots, errors, error));
-  drive_port_future(system.terminate(), timeout).expect("system terminated");
+  drive_port_future(system.terminate(), timeout).expect("system terminated").expect("no report of the end failed");
   let reopened = LocalSnapshotStore::open(&snapshot_dir, file_dispatcher());
   assert!(reopened.is_ok(), "the system has released the store: {:?}", reopened.err());
   drop(system);
@@ -536,7 +540,7 @@ fn file_plugins_run_on_the_persistence_dispatchers_that_end_with_the_system() {
 
   assert_eq!(sorted(&log.ended), Vec::<String>::new());
   drop(persistence);
-  drive_port_future(system.terminate(), timeout).expect("system terminated");
+  drive_port_future(system.terminate(), timeout).expect("system terminated").expect("no report of the end failed");
   let deadline = Instant::now() + timeout;
   while sorted(&log.ended) != sorted(&log.made) && Instant::now() < deadline {
     thread::sleep(dilated(Duration::from_millis(5)));
@@ -687,7 +691,9 @@ fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() 
 
   drop(persistence);
   let term = system.terminate();
-  drive_port_future(term, dilated(Duration::from_secs(5))).expect("system terminated");
+  drive_port_future(term, dilated(Duration::from_secs(5)))
+    .expect("system terminated")
+    .expect("no report of the end failed");
   drop(system);
 
   FileJournal::open(&journal_dir, file_dispatcher()).expect("journal root lock released after system termination");

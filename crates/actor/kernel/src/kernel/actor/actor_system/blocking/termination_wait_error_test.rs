@@ -18,11 +18,14 @@
 
 use crate::kernel::tests::dilated;
 use alloc::string::ToString;
+use core::error::Error;
 use core::time::Duration;
 use std::sync::Arc;
 
+use crate::kernel::actor::actor_system::termination::TerminationFailure;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::tests::ChannelBoundary;
 
 use super::TerminationWaitError;
@@ -44,7 +47,18 @@ fn wait_times_out_while_the_system_still_runs() {
   assert_eq!(future.try_await_result(dilated(Duration::from_millis(10))), Err(TerminationWaitError::WaitTimedOut));
   assert!(!future.is_completed());
 
-  let terminated = system.terminate_and_run().result().expect("terminate completes the future");
+  let terminated =
+    system.terminate_and_run().result().expect("terminate completes the future").expect("no report failed");
   assert!(terminated.existence_confirmed());
   assert_eq!(future.try_await_result(dilated(Duration::from_millis(10))), Ok(terminated));
+}
+
+#[test]
+fn a_failed_end_reports_its_reason_and_keeps_what_was_raised_as_its_source() {
+  let failure = TerminationFailure::new(ActorError::message("handler"));
+  let error = TerminationWaitError::Failed(failure.clone());
+  assert_eq!(error.to_string(), "the actor system terminated with a failure");
+  assert_eq!(error.source().map(ToString::to_string).as_deref(), Some("handler"));
+  assert_eq!(error, TerminationWaitError::Failed(failure));
+  assert!(TerminationWaitError::WaitTimedOut.source().is_none());
 }

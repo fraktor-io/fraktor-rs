@@ -229,7 +229,7 @@ pub(crate) fn start_silent_system(name: &str) -> ActorSystem {
 }
 
 pub(crate) async fn end_system(system: &ActorSystem) {
-  within_deadline("the actor system to stop", system.terminate()).await;
+  within_deadline("the actor system to stop", system.terminate()).await.expect("no report of the end failed");
 }
 
 pub(crate) async fn connect_tls(

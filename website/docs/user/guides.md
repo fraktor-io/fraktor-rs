@@ -82,7 +82,7 @@ use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 async fn main() -> Result<(), Box<dyn Error>> {
   let system = ActorSystem::create_with_setup(hello_world(), "hello", TokioRuntimeSetup::try_current()?)?;
   system.tell(String::from("fraktor"));
-  system.when_terminated().await;
+  system.when_terminated().await?;
   Ok(())
 }
 ```
@@ -115,6 +115,7 @@ loop {
   match pump.pump() {
     Poll::Pending => pump_signal.wait().await,
     Poll::Ready(DriveEnd::Terminated(_)) | Poll::Ready(DriveEnd::Released) => break,
+    Poll::Ready(DriveEnd::Failed(failure)) => return Err(failure.into()),
   }
 }
 ```
@@ -139,6 +140,7 @@ let mut pump = WasmPump::attach(&system)?;
 match pump.pump() {
   Poll::Pending => {}
   Poll::Ready(DriveEnd::Terminated(_)) | Poll::Ready(DriveEnd::Released) => {}
+  Poll::Ready(DriveEnd::Failed(failure)) => report(&failure),
 }
 ```
 
@@ -184,8 +186,8 @@ A Rust process exits when `main` returns, even if an actor system is still runni
 ### `terminate()`, `when_terminated()`, and `close()`
 
 - `system.terminate()` starts coordinated shutdown and returns a `TerminationFuture`. Subsequent calls return the same future. Calling `terminate()` right after `tell()` may stop the system before the user message is processed, because termination uses system messages that overtake user messages, matching Pekko.
-- `system.when_terminated()` returns a `TerminationFuture` that completes after the root guardian stops and termination callbacks finish. Wait synchronously on `std` with `await_result(timeout)` or `try_await_result(timeout)`, or await it asynchronously on Tokio with `system.when_terminated().await`.
-- `system.close()` calls `terminate()` and waits up to `close-actor-system-timeout` (60 seconds by default).
+- `system.when_terminated()` returns a `TerminationFuture` that completes after the root guardian stops and termination callbacks finish. Wait synchronously on `std` with `await_result(timeout)` or `try_await_result(timeout)`, or await it asynchronously on Tokio with `system.when_terminated().await`. It completes with `Ok(Terminated)`. When a log handler (the `EventSink` of the system) panics while it takes the report of a failed termination callback, or of a scheduler that failed to stop, the remaining callbacks still run and the future fails with a `TerminationFailure` that holds that panic, matching Pekko.
+- `system.close()` calls `terminate()` and waits up to `close-actor-system-timeout` (60 seconds by default). It returns `TerminationWaitError::WaitTimedOut` after the limit and `TerminationWaitError::Failed` when `when_terminated()` fails.
 - A failure of the root guardian `/` itself, such as sending `Kill` to `/`, stops every actor, while `when_terminated()` never completes, matching Pekko. Failures of your user guardian or child actors terminate the system normally.
 
 ### How `Drop` ends a system
