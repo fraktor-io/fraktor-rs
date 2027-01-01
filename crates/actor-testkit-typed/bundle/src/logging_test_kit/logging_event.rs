@@ -22,7 +22,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::logging::{Debug, Error, Info, LogEvent, MdcValue, Warning},
+  actor::logging::{Debug, Error, Info, LogEvent, Warning},
   message::Message,
 };
 use fraktor_actor_typed_kernel::logging::{LogLevel, TraceLogEvent};
@@ -168,7 +168,7 @@ impl LoggingEvent {
     let mut mdc = BTreeMap::new();
     mdc.insert(SOURCE_KEY.to_owned(), event.log_source().to_owned());
     for (key, value) in event.mdc() {
-      mdc.insert(key.clone(), Self::mdc_text(value));
+      mdc.insert(key.clone(), value.to_string());
     }
     let level =
       LogLevel::from_classic(event.level()).unwrap_or_else(|| panic!("Unsupported log level [{:?}]", event.level()));
@@ -218,7 +218,7 @@ impl LoggingEvent {
     let mut mdc = BTreeMap::new();
     mdc.insert(SOURCE_KEY.to_owned(), event.log_source().to_owned());
     for (key, value) in event.mdc() {
-      mdc.insert(key.clone(), Self::mdc_text(value));
+      mdc.insert(key.clone(), value.to_string());
     }
     Self {
       level: LogLevel::Trace,
@@ -249,18 +249,6 @@ impl LoggingEvent {
       return Some(Self::from_log_event(event));
     }
     message.downcast_ref::<TraceLogEvent>().map(Self::from_trace_log_event)
-  }
-
-  /// Renders a value of the diagnostic context as Pekko's `String.valueOf`
-  /// does: a string is its text, and any other value its `Debug` form.
-  fn mdc_text(value: &MdcValue) -> String {
-    if let Some(text) = value.downcast_ref::<String>() {
-      return text.clone();
-    }
-    if let Some(text) = value.downcast_ref::<&str>() {
-      return (*text).to_owned();
-    }
-    format!("{value:?}")
   }
 
   /// Returns the level of the event.
