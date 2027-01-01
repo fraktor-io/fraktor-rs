@@ -802,6 +802,21 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(1),
     group:  Group::Tools,
+    step:   "ITF cache push MBT",
+    args:   &[
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "workflow-verify",
+      "--test",
+      "itf_cache_push_mbt",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "ITF cache size cap MBT",
     args:   &[
       "--locked",
