@@ -116,10 +116,14 @@ module substream_flatten_concat_contract {
 
   // Only a source that runs on can be asked for an element.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:253-253
-  pure def canBeAsked(slot: Slot): bool = Set(Runs, Pending).contains(slot)
+  pure def canBeAsked(slot: Slot): bool = slot == Runs or slot == Pending
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/InflightSources.scala:43-71
-  pure def isShown(slot: Slot): bool = Set(ShowsOne, ShowsTwo).contains(slot)
+  pure def isShown(slot: Slot): bool = slot == ShowsOne or slot == ShowsTwo
+
+  // A source that has nothing more to give than its end or its failure.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:234-242
+  pure def isOver(slot: Slot): bool = slot == Ended or slot == FailedInside
 
   // `queue.nonEmpty`. The queue of a merge has the sources with an element, and the one of a concatenation has all.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:65-67
@@ -474,30 +478,35 @@ module substream_flatten_concat_contract {
   // fraktor-added: nothing happens.
   action idle: bool = moves(state, Idle)
 
-  // fraktor-added: next-state relation of the model.
-  action step: bool = any {
-    selectConcatOrderMode,
-    downstreamPull,
-    attachSubSinkSource,
-    addPendingFutureSource,
-    addEmptySource,
-    addWrappedEmptySource,
-    addSingleSource,
-    addIterableSource,
-    addEmptyIterableSource,
-    addFailedSource,
-    inflightFutureSuccessNullCompletesSlot,
-    emitFromActiveSource,
-    emitAndKeepSource,
-    headHoldsElement,
-    tailHoldsElement,
-    headFailsWhileHoldingElement,
-    waitingSourceEnds,
-    waitingSourceFails,
-    onUpstreamFinish,
-    stopOrFailCancelsAllInflight,
-    dropQueuedInflightOnCancel,
-    idle,
+  // fraktor-added: next-state relation of the model. It goes on only from a state that keeps the rules. That hides no
+  // broken rule, because the checker judges each state before it takes a step from it, and it keeps the search short,
+  // because the checker may rely on the rules of the state before (#4141).
+  action step: bool = all {
+    invariant,
+    any {
+      selectConcatOrderMode,
+      downstreamPull,
+      attachSubSinkSource,
+      addPendingFutureSource,
+      addEmptySource,
+      addWrappedEmptySource,
+      addSingleSource,
+      addIterableSource,
+      addEmptyIterableSource,
+      addFailedSource,
+      inflightFutureSuccessNullCompletesSlot,
+      emitFromActiveSource,
+      emitAndKeepSource,
+      headHoldsElement,
+      tailHoldsElement,
+      headFailsWhileHoldingElement,
+      waitingSourceEnds,
+      waitingSourceFails,
+      onUpstreamFinish,
+      stopOrFailCancelsAllInflight,
+      dropQueuedInflightOnCancel,
+      idle,
+    },
   }
 
   // fraktor-added: a source is taken although no slot is free.
@@ -706,10 +715,24 @@ module substream_flatten_concat_contract {
   // A merge has no slot for a source that is over, be it with a failure or without.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:144-205
   val mergeKeepsNoSourceThatIsOver: bool =
-    state.mode == Merge implies not(Set(state.slot0, state.slot1).exists(s => Set(Ended, FailedInside).contains(s)))
+    state.mode == Merge implies and { not(isOver(state.slot0)), not(isOver(state.slot1)) }
+
+  // fraktor-added: what the fields of `State` say about each other. With it, every step from a state
+  // that keeps the rules leads to one that keeps them, so a step can be judged by the state before it alone.
+  val fieldsAgree: bool = and {
+    state.slot0 == Free implies state.slot1 == Free,
+    state.extraOverflowSlots == 0,
+    state.requested0 implies canBeAsked(state.slot0),
+    state.requested1 implies canBeAsked(state.slot1),
+    (state.mode == Merge and canBeAsked(state.slot0)) implies state.requested0 != state.headHeld,
+    (state.mode == Merge and canBeAsked(state.slot1)) implies state.requested1 != state.tailHeld,
+    state.headPromoted implies (state.mode == Concat and state.slot0 != Free),
+    state.droppedBeforeExecution implies state.stageCompleted,
+  }
 
   // fraktor-added: the safety property, which joins the rules above.
   val invariant: bool = and {
+    fieldsAgree,
     activeSourcesWithinCapacity,
     concatPreservesHeadOrder,
     noNullEmittedFromFutureSource,
