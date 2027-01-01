@@ -186,7 +186,8 @@ fn rounds(arrivals: &[(String, Traces)]) -> Vec<(Request, Traces)> {
     let request = match path.as_str() {
       | HEALTH => Request::Probe,
       | "/mirror" => Request::Mirror,
-      | _ => Request::Bucket,
+      | path if path.starts_with("/fraktor-itf-cache/") => Request::Bucket,
+      | other => panic!("unexpected request to `{other}`"),
     };
     let is_new_path = paths.insert(path);
     if !is_new_path || rounds.last().is_none_or(|(last, _)| *last != request) {
@@ -232,7 +233,6 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
   let (seen, checkout, objects) = (Arc::clone(&arrivals), root.clone(), objects(world));
   let is_sick = matches!(world.bucket, BucketKind::Sick);
   let address = serve(move |request: &Received| {
-    assert_eq!(request.method, "GET", "{}", request.path);
     let mut seen = seen.lock().expect("arrivals");
     seen.push((request.path.clone(), local_traces(&checkout)));
     match request.path.as_str() {
@@ -247,7 +247,9 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
   let url = |is_there: bool, path: &str| if is_there { format!("http://{address}{path}") } else { String::new() };
   let secret = if matches!(world.bucket, BucketKind::Refusing) { "another-secret" } else { READER.1 };
   let mut command = xtask_cli();
-  command.args(["itf-cache", "fetch", "--root"]).arg(&root);
+  // An empty option turns the mirror off. An empty variable would mean the default mirror.
+  let mirror_url = url(has_mirror, "/mirror");
+  command.args(["itf-cache", "fetch", "--mirror-url", &mirror_url, "--root"]).arg(&root);
   let offline = world.offline && fault != Some(Fault::OfflineIgnored);
   if offline {
     command.arg("--offline");
@@ -256,8 +258,9 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
     .env_remove("ITF_CACHE_S3_BUCKET")
     .env_remove("ITF_CACHE_S3_REGION")
     .env("NO_PROXY", "127.0.0.1")
+    // A request to any other host arrives at the local server too, where no step of the model fits it.
+    .env("https_proxy", format!("http://{address}"))
     .env("ITF_CACHE_S3_ENDPOINT", url(has_bucket, ""))
-    .env("ITF_CACHE_MIRROR_URL", url(has_mirror, "/mirror"))
     .env("ITF_CACHE_S3_ACCESS_KEY_ID", READER.0)
     .env("ITF_CACHE_S3_SECRET_ACCESS_KEY", secret)
     .output()
