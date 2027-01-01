@@ -24,6 +24,7 @@ use std::{
   sync::{Arc, Mutex, MutexGuard},
 };
 
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::{AbruptTerminationError, StreamError},
@@ -396,9 +397,16 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
     self
   }
 
-  fn next_signal(&mut self) -> Option<ProbeSignal<T>> {
+  /// Takes the next downstream signal. It belongs to the probe until a public call returns it.
+  fn next_signal(&mut self) -> DropOneByOne<Option<ProbeSignal<T>>> {
     self.run_async_inputs();
-    lock(&self.signals).pop_front()
+    DropOneByOne(lock(&self.signals).pop_front())
+  }
+
+  /// Takes the next upstream signal, as [`next_signal`](Self::next_signal) does.
+  fn next_upstream_signal(&mut self) -> DropOneByOne<Option<UpstreamSignal>> {
+    self.run_async_inputs();
+    DropOneByOne(lock(&self.upstream_log).pop_front())
   }
 
   /// Runs a bounded batch of queued async inputs and returns how many handlers ran.
@@ -410,14 +418,13 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   /// Pops the next downstream signal without waiting, or returns `None` if none is queued
   /// (one step of `TestSubscriber.receiveWhile`).
   pub fn poll_signal(&mut self) -> Option<ProbeSignal<T>> {
-    self.next_signal()
+    self.next_signal().into_inner()
   }
 
   /// Pops the next upstream signal without waiting, or returns `None` if none is queued
   /// (one step of `TestPublisher.receiveWhile`).
   pub fn poll_upstream_signal(&mut self) -> Option<UpstreamSignal> {
-    self.run_async_inputs();
-    lock(&self.upstream_log).pop_front()
+    self.next_upstream_signal().into_inner()
   }
 
   /// `TestSubscriber.expectNext(element)`.
@@ -427,21 +434,24 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   /// Panics if no signal is available, the next signal is not `ProbeSignal::Next`, or the
   /// received element does not equal `expected`.
   pub fn expect_next(&mut self, expected: T) -> &mut Self {
-    match self.next_signal() {
-      | Some(ProbeSignal::Next(actual)) => assert_eq!(actual, expected),
-      | other => panic!("expected onNext({expected:?}), got {other:?}"),
+    let expected = UserValue::new(expected);
+    match self.next_signal().as_ref() {
+      | Some(ProbeSignal::Next(actual)) => assert_eq!(*actual, *expected),
+      | other => panic!("expected onNext({:?}), got {other:?}", *expected),
     }
     self
   }
 
   /// `TestSubscriber.requestNext(element)`.
   pub fn request_next(&mut self, expected: T) -> &mut Self {
-    self.request(1).expect_next(expected)
+    let expected = UserValue::new(expected);
+    self.request(1);
+    self.expect_next(expected.into_inner())
   }
 
   /// `TestSubscriber.expectNextN(elements)`.
   pub fn expect_next_n(&mut self, expected: impl IntoIterator<Item = T>) -> &mut Self {
-    for element in expected {
+    for element in DropOneByOne(Vec::from_iter(expected)) {
       self.expect_next(element);
     }
     self
@@ -453,7 +463,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   ///
   /// Panics if no signal is available or the next signal is not `ProbeSignal::Complete`.
   pub fn expect_complete(&mut self) -> &mut Self {
-    match self.next_signal() {
+    match self.next_signal().as_ref() {
       | Some(ProbeSignal::Complete) => {},
       | other => panic!("expected onComplete, got {other:?}"),
     }
@@ -466,8 +476,8 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   ///
   /// Panics if no signal is available or the next signal is not `ProbeSignal::Error`.
   pub fn expect_error(&mut self) -> StreamError {
-    match self.next_signal() {
-      | Some(ProbeSignal::Error(error)) => error,
+    match self.next_signal().as_ref() {
+      | Some(ProbeSignal::Error(error)) => error.clone(),
       | other => panic!("expected onError, got {other:?}"),
     }
   }
@@ -479,7 +489,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   /// Panics if any downstream signal is pending.
   pub fn expect_no_message(&mut self) -> &mut Self {
     let pending = self.next_signal();
-    assert!(pending.is_none(), "expected no message, got {pending:?}");
+    assert!(pending.is_none(), "expected no message, got {:?}", pending.0);
     self
   }
 
@@ -496,11 +506,11 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   /// neither completes nor fails after the interpreter stops making progress.
   pub fn run_to_seq(&mut self) -> Result<Vec<T>, StreamError> {
     self.request(u64::MAX / 2);
-    let mut elements = Vec::new();
+    let mut elements = DropOneByOne(Vec::new());
     loop {
-      match self.next_signal() {
+      match self.next_signal().into_inner() {
         | Some(ProbeSignal::Next(element)) => elements.push(element),
-        | Some(ProbeSignal::Complete) => return Ok(elements),
+        | Some(ProbeSignal::Complete) => return Ok(elements.into_inner()),
         | Some(ProbeSignal::Error(error)) => return Err(error),
         | None if !self.interpreter.is_finished() && self.interpreter.is_suspended() => {
           self.interpreter.execute(EVENT_LIMIT);
@@ -516,9 +526,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   ///
   /// Panics if the upstream stage is no longer running or has no demand to accept `element`.
   pub fn send_next(&mut self, element: S) -> &mut Self {
+    let element = UserValue::new(element);
     self
       .interpreter
-      .with_stage_context(0, |cx| cx.push(OutletId::new(0), element).expect("upstream has demand"))
+      .with_stage_context(0, |cx| cx.push(OutletId::new(0), element.into_inner()).expect("upstream has demand"))
       .expect("upstream stage is still running");
     self.interpreter.execute(EVENT_LIMIT);
     self
@@ -558,8 +569,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   ///
   /// Panics if no upstream signal is queued or the next signal is not `UpstreamSignal::Request`.
   pub fn expect_request(&mut self) -> &mut Self {
-    self.run_async_inputs();
-    match lock(&self.upstream_log).pop_front() {
+    match self.next_upstream_signal().as_ref() {
       | Some(UpstreamSignal::Request) => {},
       | other => panic!("expected upstream request, got {other:?}"),
     }
@@ -573,9 +583,8 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   ///
   /// Panics if any upstream signal is queued.
   pub fn expect_no_upstream_message(&mut self) -> &mut Self {
-    self.run_async_inputs();
-    let pending = lock(&self.upstream_log).pop_front();
-    assert!(pending.is_none(), "expected no upstream message, got {pending:?}");
+    let pending = self.next_upstream_signal();
+    assert!(pending.is_none(), "expected no upstream message, got {:?}", pending.0);
     self
   }
 

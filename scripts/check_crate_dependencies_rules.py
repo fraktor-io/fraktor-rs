@@ -121,7 +121,8 @@ ALLOWED = {
         STREAM_ADAPTOR_DEFLATE,
         STREAM_ADAPTOR_ZSTD,
     },
-    STREAM_TESTKIT: {STREAM_KERNEL, BUNDLE},
+    # The probes hold the values of a test in the drop guards of the actor kernel (#4009).
+    STREAM_TESTKIT: {STREAM_KERNEL, BUNDLE, KERNEL},
     # The typed and classic actor sinks share TerminalSignal from the stream domain.
     STREAM_TYPED: {KERNEL, TYPED, STREAM_KERNEL, STREAM_DOMAIN},
     # The bundle puts the settings that `fraktor-stream` reads under the typed materializers (#3426).

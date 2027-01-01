@@ -23,6 +23,7 @@ use std::{
   time::{Duration, Instant},
 };
 
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_stream_kernel::kernel::{
   boundary::{Publisher, Subscriber, Subscription},
   error::StreamError,
@@ -211,6 +212,7 @@ impl<T: Send + 'static> TestPublisher<T> {
   /// Panics if no subscriber is attached to this probe, or (for convenience probes with zero
   /// pending demand) if waiting for `PublisherEvent::RequestMore` fails.
   pub fn send_next(&self, element: T) {
+    let element = UserValue::new(element);
     if self.auto_request && self.pending_request() == 0 {
       self.expect_request();
     }
@@ -221,7 +223,7 @@ impl<T: Send + 'static> TestPublisher<T> {
       }
       guard.subscriber.clone().expect("no subscriber attached to TestPublisher")
     };
-    sub.on_next(element).expect("on_next");
+    sub.on_next(element.into_inner()).expect("on_next");
   }
 
   /// Sends `on_complete` to the attached subscriber.
@@ -243,11 +245,12 @@ impl<T: Send + 'static> TestPublisher<T> {
   ///
   /// Panics if no subscriber is attached to this probe.
   pub fn send_error(&self, error: StreamError) {
+    let error = UserValue::new(error);
     let sub = {
       let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
       guard.subscriber.take().expect("no subscriber attached to TestPublisher")
     };
-    sub.on_error(error).expect("on_error");
+    sub.on_error(error.into_inner()).expect("on_error");
   }
 }
 

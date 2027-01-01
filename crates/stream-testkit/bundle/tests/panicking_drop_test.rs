@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Calls of the stream probes that fail while they hold an element or an error whose drop panics (#4009).
+//!
+//! The panic of such a drop meets the unwind of the failed call and aborts the process, so each case runs
+//! in a child process of this binary. Pekko throws an `AssertionError` and leaves the values to the garbage
+//! collector (`StreamTestKit.scala:324-350,433-774,800-820,919-942`, `TestKit.scala:467-491`).
+
+use std::{
+  env,
+  error::Error,
+  fmt::{Debug, Display, Formatter, Result as FmtResult},
+  panic::{self, AssertUnwindSafe},
+  process::Command,
+  sync::atomic::{AtomicBool, Ordering},
+  time::Duration,
+};
+
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  boundary::{Publisher, Subscriber},
+  error::StreamError,
+  operators::sink::ForeachSink,
+  sync::Arc,
+};
+use fraktor_stream_testkit::testkit::{
+  async_time::AsyncTimeProbe, graph::GraphInterpreterSpecKit, LinearStreamProbe, Script, ScriptRunner, TestPromise,
+  TestPublisher, TestSubscriber,
+};
+
+const IN_CHILD: &str = "FRAKTOR_STREAM_PANICKING_DROP_CHILD";
+
+/// Whether the drops of the hostile values panic. They do so only during the call under test.
+static ARMED: AtomicBool = AtomicBool::new(false);
+
+/// An element or an error of the user.
+#[derive(Clone)]
+struct Held {
+  id: i32,
+  is_hostile: bool,
+}
+
+impl Debug for Held {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+    Debug::fmt(&self.id, formatter)
+  }
+}
+
+impl Display for Held {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+    Debug::fmt(self, formatter)
+  }
+}
+
+impl Error for Held {}
+
+impl PartialEq for Held {
+  fn eq(&self, other: &Self) -> bool {
+    self.id == other.id
+  }
+}
+
+impl Drop for Held {
+  fn drop(&mut self) {
+    assert!(!(self.is_hostile && ARMED.load(Ordering::SeqCst)), "the drop of a value panics (expected)");
+  }
+}
+
+const fn calm(id: i32) -> Held {
+  Held { id, is_hostile: false }
+}
+
+const fn hostile(id: i32) -> Held {
+  Held { id, is_hostile: true }
+}
+
+fn error(held: Held) -> StreamError {
+  StreamError::from_error(held)
+}
+
+/// Runs `call`, in which the drops of the hostile values panic, and returns the message that it fails with.
+fn failure_of<R>(call: impl FnOnce() -> R) -> String {
+  ARMED.store(true, Ordering::SeqCst);
+  let outcome = panic::catch_unwind(AssertUnwindSafe(call));
+  ARMED.store(false, Ordering::SeqCst);
+  let failure = outcome.err().expect("the call fails");
+  let failure = match failure.downcast::<(String, StreamError)>() {
+    | Ok(failure) => return failure.0,
+    | Err(failure) => failure,
+  };
+  failure.downcast::<String>().map_or_else(|text| (*text.downcast::<&str>().expect("a text")).to_owned(), |text| *text)
+}
+
+fn in_a_child_process(name: &str, body: fn()) {
+  if env::var_os(IN_CHILD).is_some() {
+    // One line for each panic. Without this, each panic during an unwind prints a full backtrace.
+    panic::set_hook(Box::new(|panic| eprintln!("{panic}")));
+    return body();
+  }
+  let output = Command::new(env::current_exe().expect("the path of this test binary"))
+    .args(["--exact", name, "--nocapture"])
+    .env(IN_CHILD, "1")
+    .output()
+    .expect("the test binary runs again");
+  let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+  assert!(output.status.success(), "{name} ended with {}:\n{stdout}\n{stderr}", output.status);
+  assert!(stdout.contains("1 passed"), "the child ran no test:\n{stdout}\n{stderr}");
+}
+
+/// Declares tests in which a call on a probe fails with a message, although it holds a hostile value. What
+/// the probe itself still has is dropped after the call, when no drop panics any more.
+macro_rules! failing_calls {
+  ($($name:ident: $state:expr, |$probe:ident| $call:expr => $message:literal;)*) => {$(
+    #[test]
+    fn $name() {
+      in_a_child_process(concat!("panicking_drop_test::", stringify!($name)), || {
+        let $probe = &mut $state;
+        let failure = failure_of(|| $call);
+        assert!(failure.starts_with($message), "{failure}");
+      });
+    }
+  )*};
+}
+
+/// A subscriber that has got `elements`, and then the end: an error, or the completion.
+fn subscriber(elements: impl IntoIterator<Item = Held>, end: Option<StreamError>) -> Arc<TestSubscriber<Held>> {
+  let probe = TestSubscriber::manual_probe();
+  TestPublisher::manual_probe().subscribe(probe.clone()).expect("subscribe");
+  elements.into_iter().for_each(|element| probe.on_next(element).expect("on_next"));
+  end.map_or_else(|| probe.on_complete(), |error| probe.on_error(error)).expect("the end");
+  probe
+}
+
+/// The same with a probe of one interpreter.
+fn linear(elements: impl IntoIterator<Item = Held>, end: Option<StreamError>) -> LinearStreamProbe<Held, Held> {
+  let items = elements.into_iter().map(Ok).chain(end.map(Err)).collect();
+  let mut probe = LinearStreamProbe::scripted(items, Vec::new(), &Attributes::none());
+  probe.request(10);
+  probe
+}
+
+/// The same with a probe of timed operators.
+fn timed(elements: impl IntoIterator<Item = Held>, end: Option<StreamError>) -> AsyncTimeProbe<Held, Held> {
+  let items = elements.into_iter().map(Ok).chain(end.map(Err)).collect();
+  let mut probe = AsyncTimeProbe::from_elements(items, |operators| operators);
+  probe.request(10);
+  probe
+}
+
+/// A probe of one interpreter whose upstream has seen a cancellation with a hostile cause.
+fn cancelled() -> LinearStreamProbe<Held, Held> {
+  let mut probe = LinearStreamProbe::manual(Vec::new(), &Attributes::none());
+  probe.cancel(Some(error(hostile(1))));
+  probe
+}
+
+failing_calls! {
+  subscriber_next_expected: subscriber([calm(1)], None), |probe| probe.expect_next(hostile(2))
+    => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)\n  left: 1\n right: 2";
+  subscriber_next_received: subscriber([hostile(1)], None), |probe| probe.expect_next(calm(2))
+    => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)\n  left: 1\n right: 2";
+  subscriber_next_without_element: subscriber([], None), |probe| probe.expect_next(hostile(1))
+    => "expected OnNext(1), got OnComplete";
+  subscriber_next_received_error: subscriber([], Some(error(hostile(7)))), |probe| probe.expect_next(calm(1))
+    => "expected OnNext(1), got OnError(7)";
+  subscriber_next_n_collected: subscriber([hostile(1)], None), |probe| probe.expect_next_n(2)
+    => "expected 2 elements, got OnComplete after 1";
+  subscriber_next_n_received_error: subscriber([], Some(error(hostile(7)))), |probe| probe.expect_next_n(1)
+    => "expected 1 elements, got OnError(7)";
+  subscriber_next_n_elements_rest: subscriber([calm(1)], None),
+    |probe| probe.expect_next_n_elements([calm(2), hostile(3)])
+    => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)";
+  subscriber_next_or_error_expected: subscriber([calm(1)], None),
+    |probe| probe.expect_next_or_error(hostile(2), &error(calm(7)))
+    => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)";
+  subscriber_next_or_error_received: subscriber([hostile(1)], None),
+    |probe| probe.expect_next_or_error(calm(2), &error(calm(7)))
+    => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)";
+  subscriber_next_or_error_other_error: subscriber([], Some(error(hostile(8)))),
+    |probe| probe.expect_next_or_error(calm(2), &error(calm(7)))
+    => "expected OnError(7), got OnError(8)";
+  subscriber_next_or_complete_expected: subscriber([calm(1)], None),
+    |probe| probe.expect_next_or_complete(hostile(2))
+    => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)";
+  subscriber_next_or_complete_received: subscriber([hostile(1)], None),
+    |probe| probe.expect_next_or_complete(calm(2))
+    => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)";
+  subscriber_next_pf_received: subscriber([hostile(1)], None), |probe| probe.expect_next_pf(|_| None::<()>)
+    => "expected: message matching partial function but got unexpected message OnNext";
+  subscriber_complete_received: subscriber([hostile(1)], None), |probe| probe.expect_complete()
+    => "expected OnComplete, got OnNext";
+  subscriber_error_received: subscriber([hostile(1)], None), |probe| probe.expect_error()
+    => "expected OnError, got OnNext";
+  subscriber_subscription_received: subscriber([hostile(1)], None),
+    |probe| (probe.expect_subscription(), probe.expect_subscription())
+    => "expected OnSubscribe event";
+  subscriber_to_strict_collected: subscriber([hostile(1)], Some(error(calm(7)))),
+    |probe| probe.to_strict(Duration::from_secs(3))
+    => "toStrict received OnError while draining stream! Accumulated elements: [1], cause: 7";
+
+  linear_next_expected: linear([calm(1)], None), |probe| probe.expect_next(hostile(2))
+    => "assertion `left == right` failed\n  left: 1\n right: 2";
+  linear_next_received: linear([hostile(1)], None), |probe| probe.expect_next(calm(2))
+    => "assertion `left == right` failed\n  left: 1\n right: 2";
+  linear_next_without_element: linear([], None), |probe| probe.expect_next(hostile(1))
+    => "expected onNext(1), got Some(Complete)";
+  linear_next_n_rest: linear([calm(1)], None), |probe| probe.expect_next_n([calm(2), hostile(3)])
+    => "assertion `left == right` failed\n  left: 1\n right: 2";
+  linear_request_next_expected:
+    LinearStreamProbe::<Held, Held>::manual_to_sink(Vec::new(), &ForeachSink::<Held>::new(drop), &Attributes::none()).0,
+    |probe| probe.request_next(hostile(1))
+    => "this probe ends in a sink stage, not a downstream probe";
+  linear_complete_received: linear([hostile(1)], None), |probe| probe.expect_complete()
+    => "expected onComplete, got Some(Next(1))";
+  linear_error_received: linear([hostile(1)], None), |probe| probe.expect_error()
+    => "expected onError, got Some(Next(1))";
+  linear_no_message_received: linear([hostile(1)], None), |probe| probe.expect_no_message()
+    => "expected no message, got Some(Next(1))";
+  linear_run_to_seq_collected: {
+      let mut probe = LinearStreamProbe::<Held, Held>::manual(Vec::new(), &Attributes::none());
+      probe.request(1).send_next(hostile(1));
+      probe
+    }, |probe| probe.run_to_seq()
+    => "stream neither completed nor failed after 1 elements";
+  linear_send_after_the_end: linear([], None), |probe| probe.send_next(hostile(1))
+    => "upstream stage is still running";
+  linear_request_received_cause: cancelled(), |probe| probe.expect_request()
+    => "expected upstream request, got Some(Cancel(Some(StreamError(1))))";
+  linear_no_upstream_message_received_cause: cancelled(), |probe| probe.expect_no_upstream_message()
+    => "expected no upstream message, got Some(Cancel(Some(StreamError(1))))";
+
+  timed_next_expected: timed([calm(1)], None), |probe| probe.expect_next(hostile(2))
+    => "assertion `left == right` failed: unexpected element\n  left: 1\n right: 2";
+  timed_next_received: timed([hostile(1)], None), |probe| probe.expect_next(calm(2))
+    => "assertion `left == right` failed: unexpected element\n  left: 1\n right: 2";
+  timed_next_n_rest: timed([calm(1)], None), |probe| probe.expect_next_n([calm(2), hostile(3)])
+    => "assertion `left == right` failed: unexpected element\n  left: 1\n right: 2";
+  timed_complete_received: timed([hostile(1)], None), |probe| probe.expect_complete()
+    => "expected completion, got Some(Next(1))";
+  timed_error_received: timed([hostile(1)], None), |probe| probe.expect_error()
+    => "expected failure, got Some(Next(1))";
+  timed_no_message_received: timed([hostile(1)], None), |probe| probe.expect_no_message(Duration::ZERO)
+    => "expected no signal within 0ns, got Some(Next(1))";
+  timed_send_without_room: AsyncTimeProbe::<Held, Held>::manual_with_input_buffer(0, |operators| operators),
+    |probe| probe.send_next(hostile(1))
+    => "upstream has no demand for the element";
+
+  graph_push_after_the_end: {
+      let mut kit = GraphInterpreterSpecKit::one_bounded::<Held>(Vec::new());
+      kit.complete_upstream(0, 10);
+      kit
+    }, |kit| kit.push_upstream(0, hostile(1), 10)
+    => "upstream active";
+  publisher_next_without_subscriber: TestPublisher::manual_probe(), |probe| probe.send_next(hostile(1))
+    => "no subscriber attached to TestPublisher";
+  publisher_error_without_subscriber: TestPublisher::<Held>::manual_probe(),
+    |probe| probe.send_error(error(hostile(1)))
+    => "no subscriber attached to TestPublisher";
+  promise_completed_twice: {
+      let promise = TestPromise::new();
+      promise.success(calm(1));
+      promise
+    }, |promise| promise.success(hostile(2))
+    => "promise already completed";
+
+  script_output_too_early: Script::new([(vec![calm(1)], vec![calm(1)])]), |script| script.consume_output(hostile(1))
+    => "Tried to produce element 1 but no elements should be produced right now.";
+  script_other_output: Script::new([(vec![calm(1)], vec![calm(1)])]).provide_input().1,
+    |script| script.consume_output(hostile(2))
+    => "assertion `left == right` failed: unexpected output\n  left: 2\n right: 1";
+  script_phase_without_input: (), |_state| Script::<Held, _>::new([(vec![calm(1)], vec![hostile(1)]), (vec![], vec![])])
+    => "every script phase needs at least one input";
+  script_runner_input: (), |_state| {
+      ScriptRunner::run_script(Script::new([(vec![hostile(1)], vec![calm(2)])]), Vec::new());
+    } => "assertion `left == right` failed: unexpected output\n  left: 1\n right: 2\nSteps leading to failure:";
+  script_runner_output: (), |_state| {
+      ScriptRunner::run_script(Script::new([(vec![calm(1)], vec![hostile(2)])]), Vec::new());
+    } => "assertion `left == right` failed: unexpected output\n  left: 1\n right: 2\nSteps leading to failure:";
+}

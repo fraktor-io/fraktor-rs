@@ -20,10 +20,10 @@ workspace = true
 
 [dependencies]
 fraktor-actor = { workspace = true, features = ["std"] }
+fraktor-actor-kernel = { workspace = true }
 fraktor-stream-kernel = { workspace = true, features = ["blocking-api"] }
 
 [dev-dependencies]
-fraktor-actor-kernel = { workspace = true }
 fraktor-testkit-itf = { workspace = true }
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }

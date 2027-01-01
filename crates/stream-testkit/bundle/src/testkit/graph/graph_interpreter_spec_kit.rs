@@ -22,6 +22,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
@@ -206,9 +207,10 @@ impl GraphInterpreterSpecKit {
   ///
   /// Panics if `stage_id` is not active or pushing to its outlet fails.
   pub fn push_upstream<T: Send + 'static>(&mut self, stage_id: usize, elem: T, event_limit: usize) {
+    let elem = UserValue::new(elem);
     self
       .interpreter
-      .with_stage_context(stage_id, |cx| cx.push(OutletId::new(0), elem))
+      .with_stage_context(stage_id, |cx| cx.push(OutletId::new(0), elem.into_inner()))
       .expect("upstream active")
       .expect("push ok");
     self.interpreter.execute(event_limit);

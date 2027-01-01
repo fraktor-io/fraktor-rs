@@ -27,6 +27,7 @@ use std::{
   time::{Duration, Instant},
 };
 
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_stream_kernel::kernel::{
   boundary::{Subscriber, Subscription},
   error::StreamError,
@@ -73,6 +74,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
     let timeout = dilated(timeout);
     self
       .poll_event(timeout)
+      .into_inner()
       .unwrap_or_else(|| panic!("timeout ({timeout:?}) during expectMsg while waiting for SubscriberEvent"))
   }
 
@@ -90,7 +92,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
   /// (`StreamTestKit.scala:897-903`, `TestKit.scala:786-815`, `TestKit.scala:844-849`).
   pub fn receive_within(&self, max: Duration) -> Vec<SubscriberEvent<T>> {
     let deadline = Instant::now() + dilated(max);
-    iter::from_fn(|| self.poll_event(deadline.saturating_duration_since(Instant::now()))).collect()
+    iter::from_fn(|| self.poll_event(deadline.saturating_duration_since(Instant::now())).into_inner()).collect()
   }
 
   /// Expects `OnSubscribe`, stores the subscription on the probe, and returns it.
@@ -104,8 +106,8 @@ impl<T: Send + 'static> TestSubscriber<T> {
   }
 
   fn expect_subscription_within(&self, timeout: Duration) -> Arc<dyn Subscription> {
-    let event = self.expect_event_within(timeout);
-    let SubscriberEvent::OnSubscribe(sub) = event else {
+    let event = UserValue::new(self.expect_event_within(timeout));
+    let SubscriberEvent::OnSubscribe(sub) = &*event else {
       panic!("expected OnSubscribe event");
     };
     let prev = {
@@ -113,7 +115,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
       guard.subscription.replace(sub.clone())
     };
     drop(prev);
-    sub
+    sub.clone()
   }
 
   /// Ensures a subscription was obtained (waiting for `OnSubscribe` if needed) and calls `request(n)`.
@@ -148,7 +150,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
   /// `SubscriberEvent::OnComplete`.
   pub fn expect_complete(&self) -> &Self {
     self.consume_head_subscription();
-    match self.expect_event() {
+    match &*UserValue::new(self.expect_event()) {
       | SubscriberEvent::OnComplete => self,
       | SubscriberEvent::OnNext(_) => panic!("expected OnComplete, got OnNext"),
       | SubscriberEvent::OnError(err) => panic!("expected OnComplete, got OnError({err})"),
@@ -164,8 +166,8 @@ impl<T: Send + 'static> TestSubscriber<T> {
   /// `SubscriberEvent::OnError`.
   pub fn expect_error(&self) -> StreamError {
     self.consume_head_subscription();
-    match self.expect_event() {
-      | SubscriberEvent::OnError(err) => err,
+    match &*UserValue::new(self.expect_event()) {
+      | SubscriberEvent::OnError(err) => err.clone(),
       | SubscriberEvent::OnNext(_) => panic!("expected OnError, got OnNext"),
       | SubscriberEvent::OnComplete => panic!("expected OnError, got OnComplete"),
       | SubscriberEvent::OnSubscribe(_) => panic!("expected OnError, got OnSubscribe"),
@@ -194,8 +196,9 @@ impl<T: Send + 'static> TestSubscriber<T> {
     const HINT: &str = "message matching partial function";
     self.consume_head_subscription();
     let max = dilated(max);
-    let event = self.poll_event(max).unwrap_or_else(|| panic!("timeout ({max:?}) during expectMsg: {HINT}"));
-    let unexpected = match &event {
+    let event = self.poll_event(max);
+    let Some(event) = event.as_ref() else { panic!("timeout ({max:?}) during expectMsg: {HINT}") };
+    let unexpected = match event {
       | SubscriberEvent::OnNext(elem) => match pf(elem) {
         | Some(mapped) => return mapped,
         | None => "OnNext",
@@ -254,14 +257,15 @@ impl<T: Send + 'static> TestSubscriber<T> {
     let deadline = Instant::now() + at_most;
     let sub = self.ensure_subscription(deadline.saturating_duration_since(Instant::now()));
     sub.request(i64::MAX).expect("request");
-    let mut collected = Vec::new();
+    let mut collected = DropOneByOne(Vec::new());
     loop {
       match self.expect_event_within(deadline.saturating_duration_since(Instant::now())) {
         | SubscriberEvent::OnNext(elem) => collected.push(elem),
-        | SubscriberEvent::OnComplete => return collected,
+        | SubscriberEvent::OnComplete => return collected.into_inner(),
         | SubscriberEvent::OnError(err) => {
           let message = format!(
-            "toStrict received OnError while draining stream! Accumulated elements: {collected:?}, cause: {err}"
+            "toStrict received OnError while draining stream! Accumulated elements: {:?}, cause: {err}",
+            collected.0
           );
           eprintln!("{message}");
           panic_any((message, err));
@@ -271,16 +275,17 @@ impl<T: Send + 'static> TestSubscriber<T> {
     }
   }
 
-  fn poll_event(&self, timeout: Duration) -> Option<SubscriberEvent<T>> {
+  /// Takes the next event. It belongs to the probe until a public call returns it.
+  fn poll_event(&self, timeout: Duration) -> DropOneByOne<Option<SubscriberEvent<T>>> {
     let deadline = Instant::now() + timeout;
     let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
     loop {
       if let Some(event) = guard.events.pop_front() {
-        return Some(event);
+        return DropOneByOne(Some(event));
       }
       let remaining = deadline.saturating_duration_since(Instant::now());
       if remaining.is_zero() {
-        return None;
+        return DropOneByOne(None);
       }
       let (next_guard, _) = self.notify.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
       guard = next_guard;
@@ -323,15 +328,16 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
   /// Panics if no event arrives before the default timeout, the next event is not
   /// `SubscriberEvent::OnNext`, or the element does not equal `expected`.
   pub fn expect_next(&self, expected: T) -> &Self {
+    let expected = UserValue::new(expected);
     self.consume_head_subscription();
-    match self.expect_event() {
+    match &*UserValue::new(self.expect_event()) {
       | SubscriberEvent::OnNext(actual) => {
-        assert_eq!(actual, expected, "expected OnNext({expected:?}), got OnNext({actual:?})");
+        assert_eq!(*actual, *expected, "expected OnNext({:?}), got OnNext({actual:?})", *expected);
         self
       },
-      | SubscriberEvent::OnComplete => panic!("expected OnNext({expected:?}), got OnComplete"),
-      | SubscriberEvent::OnError(err) => panic!("expected OnNext({expected:?}), got OnError({err})"),
-      | SubscriberEvent::OnSubscribe(_) => panic!("expected OnNext({expected:?}), got OnSubscribe"),
+      | SubscriberEvent::OnComplete => panic!("expected OnNext({:?}), got OnComplete", *expected),
+      | SubscriberEvent::OnError(err) => panic!("expected OnNext({:?}), got OnError({err})", *expected),
+      | SubscriberEvent::OnSubscribe(_) => panic!("expected OnNext({:?}), got OnSubscribe", *expected),
     }
   }
 
@@ -343,16 +349,22 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
   /// elements are collected.
   pub fn expect_next_n(&self, count: usize) -> Vec<T> {
     self.consume_head_subscription();
-    let mut out = Vec::with_capacity(count);
+    let mut out = DropOneByOne(Vec::with_capacity(count));
     for _ in 0..count {
-      match self.expect_event() {
-        | SubscriberEvent::OnNext(elem) => out.push(elem),
+      let end = match self.expect_event() {
+        | SubscriberEvent::OnNext(elem) => {
+          out.push(elem);
+          continue;
+        },
+        | end => UserValue::new(end),
+      };
+      match &*end {
         | SubscriberEvent::OnComplete => panic!("expected {count} elements, got OnComplete after {}", out.len()),
         | SubscriberEvent::OnError(err) => panic!("expected {count} elements, got OnError({err})"),
-        | SubscriberEvent::OnSubscribe(_) => panic!("unexpected OnSubscribe while reading elements"),
+        | _ => panic!("unexpected OnSubscribe while reading elements"),
       }
     }
-    out
+    out.into_inner()
   }
 
   /// Asserts that the next events are `OnNext` of each element of `all`, in order
@@ -363,7 +375,7 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
   /// Panics if an event does not arrive before the default timeout or does not equal the next
   /// expected `OnNext`.
   pub fn expect_next_n_elements(&self, all: impl IntoIterator<Item = T>) -> &Self {
-    for expected in all {
+    for expected in DropOneByOne(Vec::from_iter(all)) {
       self.expect_next(expected);
     }
     self
@@ -377,10 +389,11 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
   /// `expected`, an `OnError` does not match `expected_error`, or `OnComplete` / `OnSubscribe` is
   /// received.
   pub fn expect_next_or_error(&self, expected: T, expected_error: &StreamError) -> &Self {
+    let expected = UserValue::new(expected);
     self.consume_head_subscription();
-    match self.expect_event() {
+    match &*UserValue::new(self.expect_event()) {
       | SubscriberEvent::OnNext(actual) => {
-        assert_eq!(actual, expected, "expected OnNext({expected:?}), got OnNext({actual:?})");
+        assert_eq!(*actual, *expected, "expected OnNext({:?}), got OnNext({actual:?})", *expected);
         self
       },
       | SubscriberEvent::OnError(actual) => {
@@ -399,10 +412,11 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
   /// Panics if no event arrives before the default timeout, an `OnNext` element does not equal
   /// `expected`, or `OnError` / `OnSubscribe` is received.
   pub fn expect_next_or_complete(&self, expected: T) -> &Self {
+    let expected = UserValue::new(expected);
     self.consume_head_subscription();
-    match self.expect_event() {
+    match &*UserValue::new(self.expect_event()) {
       | SubscriberEvent::OnNext(actual) => {
-        assert_eq!(actual, expected, "expected OnNext({expected:?}), got OnNext({actual:?})");
+        assert_eq!(*actual, *expected, "expected OnNext({:?}), got OnNext({actual:?})", *expected);
         self
       },
       | SubscriberEvent::OnComplete => self,
