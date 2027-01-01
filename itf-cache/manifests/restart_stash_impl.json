@@ -11,8 +11,8 @@
       "max_samples": 80,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "22b305df1ec50a267b1a57896da4ea58016b31995086a341217249170c795cbb",
-      "itf_json_hash": "f32f61b77db3825fb6422b09d7dd594e86154345df36e37dc74cc3365f76d268"
+      "qnt_closure_hash": "fd6bee2170bee5191bd7ae42b61f8210a23931baefa6c666302ef1e4af37dca8",
+      "itf_json_hash": "7070c7e0d07027d307f5519ab698e1e67628a5aaf32113bdad98ca5b178406f8"
     },
     "restart_stash_impl/mutantStepDropStash": {
       "spec": "crates/actor-typed/kernel/specs/impl/restart_stash_impl.qnt",
@@ -24,8 +24,8 @@
       "max_samples": 80,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "22b305df1ec50a267b1a57896da4ea58016b31995086a341217249170c795cbb",
-      "itf_json_hash": "d111d837e85367bcab832acc6de7c73557d568c92ad40308a384950cebd9fb21"
+      "qnt_closure_hash": "fd6bee2170bee5191bd7ae42b61f8210a23931baefa6c666302ef1e4af37dca8",
+      "itf_json_hash": "8646594ec0a9f0b13de8794a8d4bb4574d6509fbf322dc89360ad35467633251"
     },
     "restart_stash_impl/mutantStepInstallInnermost": {
       "spec": "crates/actor-typed/kernel/specs/impl/restart_stash_impl.qnt",
@@ -37,8 +37,8 @@
       "max_samples": 80,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "22b305df1ec50a267b1a57896da4ea58016b31995086a341217249170c795cbb",
-      "itf_json_hash": "baeacb34f742286b7549fd39c377b3d4b6c6439b0e43ff1ef6ea7be897fdfca6"
+      "qnt_closure_hash": "fd6bee2170bee5191bd7ae42b61f8210a23931baefa6c666302ef1e4af37dca8",
+      "itf_json_hash": "a2e1d972253bb063786fe15ee5d8a95f11a240093f8a3ddf29bb151f76a53d0a"
     },
     "restart_stash_impl/mutantStepLeaveWithoutLayer": {
       "spec": "crates/actor-typed/kernel/specs/impl/restart_stash_impl.qnt",
@@ -50,8 +50,8 @@
       "max_samples": 80,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "22b305df1ec50a267b1a57896da4ea58016b31995086a341217249170c795cbb",
-      "itf_json_hash": "717c4a4811a8fa3f276dc1582ea4c918f63f89e5d7723b990745fd6a1eec7194"
+      "qnt_closure_hash": "fd6bee2170bee5191bd7ae42b61f8210a23931baefa6c666302ef1e4af37dca8",
+      "itf_json_hash": "cf4fed4e6c5a85e12772109bcc511c2520d24c81d90f3e6e02a85f7905da4eac"
     },
     "restart_stash_impl/mutantStepMatchEveryLayer": {
       "spec": "crates/actor-typed/kernel/specs/impl/restart_stash_impl.qnt",
@@ -63,8 +63,34 @@
       "max_samples": 80,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "22b305df1ec50a267b1a57896da4ea58016b31995086a341217249170c795cbb",
-      "itf_json_hash": "ac4b9afd4ad8f7bdae656853edfa2afae32ee735214b73563c284c7f012858b2"
+      "qnt_closure_hash": "fd6bee2170bee5191bd7ae42b61f8210a23931baefa6c666302ef1e4af37dca8",
+      "itf_json_hash": "e91cddfcf9816881fa7e1c293ac0742f8f4432288f9f4c66ba14ddaab99626be"
+    },
+    "restart_stash_impl/mutantStepPostStopFromOutside": {
+      "spec": "crates/actor-typed/kernel/specs/impl/restart_stash_impl.qnt",
+      "trace": "itf-cache/traces/restart_stash_impl/mutantStepPostStopFromOutside.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepPostStopFromOutside",
+      "seed": "0x2065",
+      "max_samples": 80,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "fd6bee2170bee5191bd7ae42b61f8210a23931baefa6c666302ef1e4af37dca8",
+      "itf_json_hash": "0511ad2c393ae86254398c4f41126f8cacc51f4f43c4b6448e1ebe754fc66d35"
+    },
+    "restart_stash_impl/mutantStepPreRestartFromOutside": {
+      "spec": "crates/actor-typed/kernel/specs/impl/restart_stash_impl.qnt",
+      "trace": "itf-cache/traces/restart_stash_impl/mutantStepPreRestartFromOutside.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepPreRestartFromOutside",
+      "seed": "0x2065",
+      "max_samples": 80,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "fd6bee2170bee5191bd7ae42b61f8210a23931baefa6c666302ef1e4af37dca8",
+      "itf_json_hash": "5bade9b130d733365f7aa6faff7320b83494fb23c3df4efb91802b7f110a1525"
     },
     "restart_stash_impl/mutantStepSignalItself": {
       "spec": "crates/actor-typed/kernel/specs/impl/restart_stash_impl.qnt",
@@ -76,8 +102,8 @@
       "max_samples": 80,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "22b305df1ec50a267b1a57896da4ea58016b31995086a341217249170c795cbb",
-      "itf_json_hash": "90b72d68c8db9a509c7f72da341000e3bb0fbb66e31aa48c350228b22fd36cd4"
+      "qnt_closure_hash": "fd6bee2170bee5191bd7ae42b61f8210a23931baefa6c666302ef1e4af37dca8",
+      "itf_json_hash": "d76cd9268fe2f917600773fc369942d23b30a001db9d1509911913affbee1b1c"
     }
   }
 }
