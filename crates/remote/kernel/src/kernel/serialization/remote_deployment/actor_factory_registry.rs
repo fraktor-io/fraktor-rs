@@ -112,6 +112,8 @@ impl ActorFactoryRegistry {
   ) -> Result<(), RemoteDeploymentError> {
     let class_name = class_name.into();
     if self.is_registered(&class_name) {
+      // The drop of what the factory captured may panic. The caller gets the error all the same.
+      drop(DropOneByOne(Some(factory)));
       return Err(RemoteDeploymentError::AlreadyRegistered { class_name });
     }
     let factory: Box<Factory> = Box::new(factory);
