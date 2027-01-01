@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `../kernel/specs/interface/boundary_close_contract.qnt` (#635) via `quint-connect`
-//! against a real `ActorSystem` whose shard boundary's `close` panics or returns.
+//! Replays `../kernel/specs/interface/boundary_close_contract.qnt` (#635, #3999) via `quint-connect`
+//! against a real `ActorSystem` whose shard boundary's `close` panics or returns, and whose log
+//! handler may panic at the report of it.
 
 use core::time::Duration;
 use std::any::Any;
@@ -42,6 +43,7 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
 const SPEC: &str = "../kernel/specs/interface/boundary_close_contract.qnt";
 const SEED: &str = "0x635";
+const HANDLER_PANIC: &str = "the log handler fails at the report";
 
 struct CloseFailingBoundary {
   transport: ChannelBoundary,
@@ -78,6 +80,7 @@ impl ShardBoundary for CloseFailingBoundary {
 #[derive(Default)]
 struct ErrorSink {
   errors: Mutex<Vec<String>>,
+  panics: bool,
 }
 
 impl EventSink for ErrorSink {
@@ -90,6 +93,7 @@ impl EventSink for ErrorSink {
         .lock()
         .expect("the sink lock is not poisoned")
         .push(event.message().expect("the event carries a message").to_string());
+      assert!(!self.panics, "{HANDLER_PANIC}");
     }
   }
 
@@ -117,9 +121,11 @@ struct Observed {
   input: String,
   catches: bool,
   close_fails: bool,
+  handler_panics: bool,
   close_attempts: usize,
   caller_unwound: bool,
   completed: bool,
+  failed_with: String,
   callback_runs: usize,
   errors: usize,
   held: Vec<String>,
@@ -137,6 +143,9 @@ impl Observed {
     }
     if self.completed != system.completed {
       parts.push(format!("completed={} (model {})", system.completed, self.completed));
+    }
+    if self.failed_with != system.failed_with {
+      parts.push(format!("failed_with={} (model {})", system.failed_with, self.failed_with));
     }
     if self.callback_runs != system.callback_runs {
       parts.push(format!("callback_runs={} (model {})", system.callback_runs, self.callback_runs));
@@ -170,7 +179,7 @@ struct World {
 }
 
 impl World {
-  fn new(catches: bool, fails: bool) -> Self {
+  fn new(catches: bool, fails: bool, handler_panics: bool) -> Self {
     let boundary = Arc::new(CloseFailingBoundary {
       transport: ChannelBoundary::new(),
       attempts: AtomicUsize::new(0),
@@ -178,7 +187,7 @@ impl World {
       catches,
     });
     let mut system = ActorSystem::new("BoundaryCloseReplay", boundary.clone());
-    let sink = Arc::new(ErrorSink::default());
+    let sink = Arc::new(ErrorSink { panics: handler_panics, ..ErrorSink::default() });
     system.set_event_sink(sink.clone());
     let target = system.guardian();
     let sender = system.dead_letters();
@@ -208,6 +217,15 @@ impl World {
     self.target.tell(payload, self.sender.clone());
   }
 
+  /// Names whose panic the end failed with, and quotes one that nobody of the model raises.
+  fn failed_with(&self) -> String {
+    match self.ended.result() {
+      | None | Some(Ok(_)) => "none".to_owned(),
+      | Some(Err(failure)) if failure.to_string() == HANDLER_PANIC => "handler".to_owned(),
+      | Some(Err(failure)) => format!("`{failure}`"),
+    }
+  }
+
   fn observe(&self) -> Observed {
     let mut held = Vec::new();
     for &name in &self.order {
@@ -223,9 +241,11 @@ impl World {
       input: self.last_input.clone(),
       catches: self.boundary.catches,
       close_fails: self.boundary.fails,
+      handler_panics: self.sink.panics,
       close_attempts: self.boundary.attempts(),
       caller_unwound: self.unwound,
       completed: self.ended.is_completed(),
+      failed_with: self.failed_with(),
       callback_runs: self.callback_runs.load(Ordering::SeqCst),
       errors: self.sink.errors.lock().expect("sink lock").len(),
       held,
@@ -290,7 +310,8 @@ impl ReplayDriver for Replay {
       | "Configure" => {
         let catches = pick::<bool>(step, "catches");
         let close_fails = pick::<bool>(step, "closeFails");
-        self.world = Some(World::new(catches, close_fails));
+        let handler_panics = pick::<bool>(step, "handlerPanics");
+        self.world = Some(World::new(catches, close_fails, handler_panics));
       },
       | "RegisterCallback" => {
         let world = self.world.as_mut().expect("configured");
@@ -428,6 +449,10 @@ fn boundary_close_replays_named_runs() {
     "uncaughtFailureTest",
     "droppedUncaughtFailureTest",
     "droppedCaughtFailureTest",
+    "handlerPanicFailsTheEndTest",
+    "droppedHandlerPanicTest",
+    "handlerWithoutAReportTest",
+    "uncaughtFailureWithoutAReportTest",
   ] {
     assert_eq!(replay_named(run), None, "{run} diverged from real system");
   }
@@ -441,6 +466,7 @@ fn boundary_close_rejects_mutants() {
     ("bugCaughtFailureUnloggedTest", "errors=1 (model 0)"),
     ("bugCallbackSkippedTest", "callback_runs=1 (model 0)"),
     ("bugUncaughtCloseNeverCompletesTest", "completed=true (model false)"),
+    ("bugHandlerPanicLostTest", "failed_with=handler (model none)"),
   ] {
     let (input, diff) = replay_named(run).unwrap_or_else(|| panic!("{run} must diverge from the real system"));
     assert_eq!(input, "terminate", "{run} diverged at unexpected input {input}: {diff}");
