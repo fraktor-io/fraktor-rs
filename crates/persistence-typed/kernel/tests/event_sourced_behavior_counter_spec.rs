@@ -69,6 +69,7 @@ use fraktor_persistence_port::{
 };
 use fraktor_persistence_testkit::{
   dilated,
+  fault::WakeGate,
   kit::PersistenceTestKitPlugin,
   memory::{InMemoryJournal, InMemoryReadJournal},
 };
@@ -350,16 +351,20 @@ fn wrap_persistent_behavior_in_tap() {
   probe.expect_message(Command::Increment);
 }
 
-/// A system whose events the in-memory read journal can query.
-fn queried_test_kit() -> (ActorTestKit, InMemoryReadJournal) {
-  let journal = InMemoryJournal::new();
-  let queries = InMemoryReadJournal::new(&journal);
+/// A system whose default journal is `journal`.
+fn in_memory_test_kit(journal: InMemoryJournal) -> ActorTestKit {
   let plugin = PluginSettings::new(move |_, _| {
     let journal = journal.clone();
     Ok(AsyncWriteJournal::props(move || journal.clone()))
   });
-  let persistence = PersistenceSetup::new().with_plugin("inmem", plugin).with_default_journal("inmem");
-  (counter_test_kit(persistence), queries)
+  counter_test_kit(PersistenceSetup::new().with_plugin("inmem", plugin).with_default_journal("inmem"))
+}
+
+/// A system whose events the in-memory read journal can query.
+fn queried_test_kit() -> (ActorTestKit, InMemoryReadJournal) {
+  let journal = InMemoryJournal::new();
+  let queries = InMemoryReadJournal::new(&journal);
+  (in_memory_test_kit(journal), queries)
 }
 
 /// The in-memory read journal answers a query on its first poll.
@@ -460,13 +465,14 @@ fn fail_after_recovery_timeout() {
   });
 }
 
-/// `EventSourcedBehaviorSpec.scala:687-705`.
+/// `EventSourcedBehaviorSpec.scala:687-705`. The original only makes it likely that `Fail` arrives while
+/// the actor recovers. Here the recovery waits at a gate until the actor has received it.
 #[test]
 fn not_wrap_a_failure_caused_by_command_stashed_while_recovering_in_a_journal_failure() {
-  let kit = test_kit();
+  let journal = InMemoryJournal::new();
+  let kit = in_memory_test_kit(journal.clone());
   let probe = kit.create_test_probe();
 
-  // Put some events in there, so that recovering takes a little time.
   let actor = kit.spawn(plain_counter());
   for _ in 0..=50 {
     actor.tell(Command::IncrementWithConfirmation(probe.actor_ref().clone()));
@@ -475,9 +481,19 @@ fn not_wrap_a_failure_caused_by_command_stashed_while_recovering_in_a_journal_fa
   actor.tell(Command::StopIt);
   probe.expect_terminated(&actor);
 
+  let recovery = WakeGate::new();
+  journal.arm_gate(recovery.clone());
+  let received = kit.create_test_probe();
   LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
-    let second = kit.spawn(plain_counter());
+    let second = kit.spawn(Behaviors::monitor(received.actor_ref().clone(), plain_counter()));
+    received.await_assert_default(|| assert!(recovery.is_parked(), "the recovery waits for the journal"));
     second.tell(Command::Fail);
+    received.expect_message(Command::Fail);
+    // The actor takes another command, so `Fail` has not stopped it, but waits in the stash.
+    increment(&second, 1);
+    received.expect_message(Command::Increment);
+    assert!(recovery.is_parked(), "the actor still recovers");
+    recovery.release();
     probe.expect_terminated(&second);
   });
 }
