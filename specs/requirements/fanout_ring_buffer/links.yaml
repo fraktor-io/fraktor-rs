@@ -2,15 +2,19 @@
 domain: fanout_ring_buffer
 domain_code: SFB
 quint:
-  spec: crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt
-  invariant_root: invariant
-  step_action: step
-  model_internal:
-  - init
-  - step
-  - idle
-  - idleAs
-  - removeSubscriber
+  specs:
+  - spec: crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal: [init, step, idle]
+  - spec: crates/stream/kernel/specs/interface/fanout_publisher_sink_contract.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal: [init, step]
+  - spec: crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal: [init, step, idle]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -22,26 +26,29 @@ ledger:
 scenarios:
   SCN-SFB-001:
     quint_runs:
-    - ringBufferGrowCursorAndRebaseTest
-    - ringBufferRejectsWriteWhenFullTest
+    - fanout_ring_buffer_contract::theSizeSelectsTheBufferTest
+    - fanout_ring_buffer_contract::theFixedBufferPassesTheLargestIndexTest
+    - fanout_ring_buffer_contract::ringBufferGrowCursorAndRebaseTest
+    - fanout_ring_buffer_contract::ringBufferRejectsWriteWhenFullTest
     quint_invariants:
-    - bufferSelectionMatchesPekko
-    - ringSizeWithinMaxAndCursorOrder
-    - ringGrowthPreservesCount
+    - fanout_ring_buffer_contract::bufferSelectionMatchesPekko
+    - fanout_ring_buffer_contract::ringSizeWithinMaxAndCursorOrder
+    - fanout_ring_buffer_contract::ringGrowthPreservesCount
     quint_actions:
-    - selectBufferKind
-    - selectZeroSizeBuffer
-    - bufWrite
-    - bufWriteRejectedFull
-    - bufAddSecondCursor
-    - bufReadCursor1
-    - bufReadCursor2
-    - bufModuloRebase
-    - bufRemoveCursor1
+    - fanout_ring_buffer_contract::selectBufferKind
+    - fanout_ring_buffer_contract::selectZeroSizeBuffer
+    - fanout_ring_buffer_contract::bufWrite
+    - fanout_ring_buffer_contract::bufWriteRejectedFull
+    - fanout_ring_buffer_contract::bufAddCursor
+    - fanout_ring_buffer_contract::bufRead
+    - fanout_ring_buffer_contract::bufRemoveCursor
+    - fanout_ring_buffer_contract::bufEnqueue
+    - fanout_ring_buffer_contract::bufDequeue
+    - fanout_ring_buffer_contract::bufModuloRebase
     mbt_replays:
     - mbt-replays/stream-fanout-ring-buffer.json
     rust_tests:
-    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/stream/kernel/tests/quint_replays/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_replays_the_runs
     - crates/stream-testkit/bundle/tests/fixed_buffer_spec.rs::produce_bounded_buffers_when_capacity_exceeds_max_fixed_buffer_size
     - crates/stream-testkit/bundle/tests/resizable_multi_reader_ring_buffer_spec.rs::multi_reader_oldest_cursor_tracking_growth_and_removal
     pekko_sources:
@@ -51,166 +58,196 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:89-125
   SCN-SFB-002:
     quint_runs:
-    - fanoutRejectedDeliveryKeepsPeerTest
-    - fanoutLastReaderRejectsTest
-    - fanoutPartialCancelAndLateSubscriberTest
-    - fanoutBothCursorsDrainAndLateSubWhileNonEmptyTest
+    - fanout_publisher_sink_contract::aSubscriberThatLeftGetsNothingTest
+    - fanout_publisher_sink_contract::everySubscriberGetsTheElementTest
+    - fanout_publisher_sink_contract::aDrainedPublisherShutsDownNormallyTest
     quint_invariants:
-    - rejectedReaderRemoved
-    - survivingReaderAdvances
-    - partialCancelKeepsRemainingAlive
-    - lateSubscriberReceivesTerminalSignal
+    - fanout_publisher_sink_contract::aSubscriberMissesNothing
+    - fanout_publisher_sink_contract::aCompletedSubscriberHasEverything
+    - fanout_publisher_sink_contract::whoStaysToTheEndHasSomethingToRead
     quint_actions:
-    - fanoutRejectNext
-    - fanoutSubscribe
-    - fanoutCancelSub
-    - fanoutUpstreamComplete
-    - fanoutCompleteAfterDrain
+    - fanout_publisher_sink_contract::subscribe
+    - fanout_publisher_sink_contract::leave
+    - fanout_publisher_sink_contract::senderGives
+    - fanout_publisher_sink_contract::senderFinishes
     mbt_replays:
-    - mbt-replays/stream-fanout-rejection.json
-    - mbt-replays/stream-fanout-ring-buffer.json
+    - mbt-replays/stream-fanout-publisher-sink.json
     rust_tests:
-    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_replays_all_runs
-    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/stream/kernel/tests/quint_replays/fanout_publisher_sink_mbt_test.rs::fanout_publisher_sink_replays_the_runs
     - crates/stream-testkit/bundle/tests/fanout_publisher_behavior_spec.rs::keep_remaining_subscribers_running_when_one_cancels_before_upstream_completes
     pekko_sources:
-    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:134-142
-    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:262-279
-    - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:59-81
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:205-221
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:235-241
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:262-280
+    - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:78-81
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:123-127
   SCN-SFB-003:
     quint_runs:
-    - fanoutLastSubscriberCancelShutsDownTest
-    - fanoutTimeoutWarnTest
-    - fanoutTimeoutCancelTest
-    - fanoutUpstreamFailLateSubscriberTest
+    - fanout_publisher_sink_contract::theLastToLeaveCancelsTest
+    - fanout_publisher_sink_contract::aWarningKeepsThePublisherTest
+    - fanout_publisher_sink_contract::anUnusedPublisherTimesOutTest
+    - fanout_publisher_sink_contract::aFailureReachesEveryoneTest
     quint_invariants:
-    - lateSubscriberReceivesTerminalSignal
-    - timeoutModeSemantics
+    - fanout_publisher_sink_contract::theLastToLeaveCancelsTheSender
+    - fanout_publisher_sink_contract::onlyAnUnusedPublisherTimesOut
+    - fanout_publisher_sink_contract::aFailureReachesEverySubscriber
     quint_actions:
-    - fanoutTimeoutWarn
-    - fanoutTimeoutCancel
-    - fanoutUpstreamFail
-    - fanoutSubscribe
+    - fanout_publisher_sink_contract::subscribe
+    - fanout_publisher_sink_contract::leave
+    - fanout_publisher_sink_contract::senderFails
+    - fanout_publisher_sink_contract::waitLong
     mbt_replays:
-    - mbt-replays/stream-fanout-ring-buffer.json
+    - mbt-replays/stream-fanout-publisher-sink.json
     rust_tests:
-    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/stream/kernel/tests/quint_replays/fanout_publisher_sink_mbt_test.rs::fanout_publisher_sink_replays_the_runs
     - crates/stream-testkit/bundle/tests/fanout_publisher_behavior_spec.rs::fail_with_subscription_timeout_exception_on_subscriber_timeout
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:92-113
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:123-127
+    - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:146-151
   SCN-SFB-004:
     quint_runs:
-    - fanoutRequestFromOnSubscribeTest
+    - fanout_rejection_contract::aRequestInsideTheSubscriptionIsServedBehindItTest
     quint_invariants:
-    - callbacksAreSerialized
+    - fanout_rejection_contract::theSubscriptionComesFirst
     quint_actions:
-    - fanoutSubscribeWithDemand
+    - fanout_rejection_contract::subscribe
+    - fanout_rejection_contract::senderGives
     mbt_replays:
-    - mbt-replays/stream-fanout-ring-buffer.json
+    - mbt-replays/stream-fanout-rejection.json
     rust_tests:
-    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:72-76
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:85-88
   SCN-SFB-005:
     quint_runs:
-    - fanoutLateSubscriberReusesFirstCursorTest
-    - fanoutLateSubscriberReusesSecondCursorTest
-    - fanoutUpstreamCompletionReleasesCaughtUpCursorTest
+    - fanout_publisher_sink_contract::aSubscriberJoinsTheRestTest
     quint_invariants:
-    - activeSubscribersHaveCursors
+    - fanout_publisher_sink_contract::whoStaysToTheEndHasSomethingToRead
+    - fanout_publisher_sink_contract::aCompletedSubscriberHasEverything
     quint_actions:
-    - fanoutUpstreamComplete
-    - bufReadCursor1
-    - bufReadCursor2
-    - fanoutSubscribe
+    - fanout_publisher_sink_contract::subscribe
+    - fanout_publisher_sink_contract::request
+    - fanout_publisher_sink_contract::senderGives
+    - fanout_publisher_sink_contract::senderFinishes
     mbt_replays:
-    - mbt-replays/stream-fanout-ring-buffer.json
+    - mbt-replays/stream-fanout-publisher-sink.json
     rust_tests:
-    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/stream/kernel/tests/quint_replays/fanout_publisher_sink_mbt_test.rs::fanout_publisher_sink_replays_the_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:148-155
-    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:205-220
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:205-221
     - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:235-248
+  SCN-SFB-006:
+    quint_runs:
+    - fanout_rejection_contract::aRefusedBufferedElementStopsTheOthersTest
+    - fanout_rejection_contract::theLastSubscriberThatThrowsShutsDownTest
+    - fanout_rejection_contract::aRefusedPushStopsEverybodyTest
+    quint_invariants:
+    - fanout_rejection_contract::aRefusalEndsTheStream
+    - fanout_rejection_contract::nobodyElseWaitsForever
+    - fanout_rejection_contract::aPushLeavesNobodySilent
+    - fanout_rejection_contract::aStopHasAWitness
+    - fanout_rejection_contract::aClosedPublisherHasCancelled
+    quint_actions:
+    - fanout_rejection_contract::subscribe
+    - fanout_rejection_contract::request
+    - fanout_rejection_contract::leave
+    - fanout_rejection_contract::senderGives
+    mbt_replays:
+    - mbt-replays/stream-fanout-rejection.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_replays_all_runs
+    - crates/stream-testkit/bundle/tests/fanout_publisher_sink_test.rs::a_subscriber_that_refuses_a_buffered_element_leaves_and_stops_the_stage
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:133-151
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:178-199
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:262-280
+    - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:153-158
 negative_control_runs:
-  bugSurvivorStalledTest:
+  fanout_ring_buffer_contract::mutantSmallSizesObeyTheLimitTest:
     ears_ids:
-    - EARS-SFB-005
+    - EARS-SFB-001
     breaks:
-    - survivingReaderAdvances
-    mbt_replays:
-    - mbt-replays/stream-fanout-rejection-mutants.json
-    rust_tests:
-    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_rejects_broken_traces
-  bugRejectedReaderKeptTest:
-    ears_ids:
-    - EARS-SFB-005
-    breaks:
-    - rejectedReaderRemoved
-    mbt_replays:
-    - mbt-replays/stream-fanout-rejection-mutants.json
-    rust_tests:
-    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_rejects_broken_traces
-  bugFanoutDeliveryDuringSubscribeTest:
-    ears_ids:
-    - EARS-SFB-007
-    breaks:
-    - callbacksAreSerialized
+    - fanout_ring_buffer_contract::bufferSelectionMatchesPekko
     mbt_replays:
     - mbt-replays/stream-fanout-ring-buffer-mutants.json
     rust_tests:
-    - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_rejects_broken_modes
-  bugBufferSelectionWrongKindTest:
+    - crates/stream/kernel/tests/quint_replays/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_rejects_the_mutants
+  fanout_ring_buffer_contract::mutantZeroSizeIsAcceptedTest:
     ears_ids:
     - EARS-SFB-001
     breaks:
-    - bufferSelectionMatchesPekko
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
-  bugZeroSizeBufferAcceptedTest:
-    ears_ids:
-    - EARS-SFB-001
-    breaks:
-    - bufferSelectionMatchesPekko
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test がサイズ 0 受理による不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
-  bugRingWriteOverflowsMaxCapTest:
+    - fanout_ring_buffer_contract::bufferSelectionMatchesPekko
+    mbt_replays:
+    - mbt-replays/stream-fanout-ring-buffer-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_rejects_the_mutants
+  fanout_ring_buffer_contract::mutantAFullBufferTakesMoreTest:
     ears_ids:
     - EARS-SFB-003
+    - EARS-SFB-004
     breaks:
-    - ringSizeWithinMaxAndCursorOrder
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
-  bugFullWriteReportsSuccessTest:
+    - fanout_ring_buffer_contract::ringSizeWithinMaxAndCursorOrder
+    mbt_replays:
+    - mbt-replays/stream-fanout-ring-buffer-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_rejects_the_mutants
+  fanout_ring_buffer_contract::mutantGrowthForgetsTheCursorsTest:
     ears_ids:
     - EARS-SFB-004
     breaks:
-    - ringSizeWithinMaxAndCursorOrder
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が満杯時書込受理による不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
-  bugRebaseDropsCursorOffsetTest:
+    - fanout_ring_buffer_contract::ringGrowthPreservesCount
+    mbt_replays:
+    - mbt-replays/stream-fanout-ring-buffer-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_rejects_the_mutants
+  fanout_ring_buffer_contract::mutantTheShiftIgnoresTheSizeTest:
     ears_ids:
     - EARS-SFB-002
-    - EARS-SFB-004
     breaks:
-    - ringGrowthPreservesCount
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
-  bugCancelOneKillsAllSubscribersTest:
+    - fanout_ring_buffer_contract::ringGrowthPreservesCount
+    mbt_replays:
+    - mbt-replays/stream-fanout-ring-buffer-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_rejects_the_mutants
+  fanout_rejection_contract::mutantServesInsideTheSubscriptionTest:
     ears_ids:
-    - EARS-SFB-005
+    - EARS-SFB-007
     breaks:
-    - partialCancelKeepsRemainingAlive
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
-  bugLateSubscriberWrongTerminalSignalTest:
+    - fanout_rejection_contract::theSubscriptionComesFirst
+    mbt_replays:
+    - mbt-replays/stream-fanout-rejection-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_rejects_broken_traces
+  fanout_rejection_contract::mutantRefusalSparesTheOthersTest:
     ears_ids:
-    - EARS-SFB-005
+    - EARS-SFB-008
     breaks:
-    - lateSubscriberReceivesTerminalSignal
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
-  bugWarnTimeoutFailsStageTest:
+    - fanout_rejection_contract::aRefusalEndsTheStream
+    mbt_replays:
+    - mbt-replays/stream-fanout-rejection-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_rejects_broken_traces
+  fanout_rejection_contract::mutantTheLastRefusalStopsTest:
     ears_ids:
-    - EARS-SFB-006
+    - EARS-SFB-008
     breaks:
-    - timeoutModeSemantics
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    - fanout_rejection_contract::aStopHasAWitness
+    mbt_replays:
+    - mbt-replays/stream-fanout-rejection-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_rejects_broken_traces
+  fanout_rejection_contract::mutantAPushedRefusalIsSilentTest:
+    ears_ids:
+    - EARS-SFB-008
+    breaks:
+    - fanout_rejection_contract::aPushLeavesNobodySilent
+    mbt_replays:
+    - mbt-replays/stream-fanout-rejection-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_rejects_broken_traces
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
   case: surface upstream failure to late subscribers without subscriptions

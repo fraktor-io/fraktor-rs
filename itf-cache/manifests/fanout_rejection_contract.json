@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "fanout_rejection_contract/aRefusedBufferedElementStopsTheOthersTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
+      "trace": "itf-cache/traces/fanout_rejection_contract/aRefusedBufferedElementStopsTheOthersTest.itf.json",
+      "kind": "test",
+      "test": "aRefusedBufferedElementStopsTheOthersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c74ee7ad5b8f751a3dcc6ff3edbd9e03d7d3ac0fa52f5211916abf2de8e5750f",
+      "itf_json_hash": "239bb447ef1be89c8093566bbf628b48f1411cb49658a27a71797c0a878ace0d"
+    },
+    "fanout_rejection_contract/aRefusedPushStopsEverybodyTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
+      "trace": "itf-cache/traces/fanout_rejection_contract/aRefusedPushStopsEverybodyTest.itf.json",
+      "kind": "test",
+      "test": "aRefusedPushStopsEverybodyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c74ee7ad5b8f751a3dcc6ff3edbd9e03d7d3ac0fa52f5211916abf2de8e5750f",
+      "itf_json_hash": "e8f511e4fd6c4c39216e29862fb701ded40920fbcf311f2bcad4682401593007"
+    },
+    "fanout_rejection_contract/aRequestInsideTheSubscriptionIsServedBehindItTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
+      "trace": "itf-cache/traces/fanout_rejection_contract/aRequestInsideTheSubscriptionIsServedBehindItTest.itf.json",
+      "kind": "test",
+      "test": "aRequestInsideTheSubscriptionIsServedBehindItTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c74ee7ad5b8f751a3dcc6ff3edbd9e03d7d3ac0fa52f5211916abf2de8e5750f",
+      "itf_json_hash": "313aa66734c6b2568793ea97f82ff06f0c2aff4ec30bbdf9edc45f3cb0b12616"
+    },
+    "fanout_rejection_contract/mutantAPushedRefusalIsSilentTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
+      "trace": "itf-cache/traces/fanout_rejection_contract/mutantAPushedRefusalIsSilentTest.itf.json",
+      "kind": "test",
+      "test": "mutantAPushedRefusalIsSilentTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c74ee7ad5b8f751a3dcc6ff3edbd9e03d7d3ac0fa52f5211916abf2de8e5750f",
+      "itf_json_hash": "76f815a9af61a8c1e8bf72ec8f6d5cb1d352930f7e7a7a0efa2993b9a4d91556"
+    },
+    "fanout_rejection_contract/mutantRefusalSparesTheOthersTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
+      "trace": "itf-cache/traces/fanout_rejection_contract/mutantRefusalSparesTheOthersTest.itf.json",
+      "kind": "test",
+      "test": "mutantRefusalSparesTheOthersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c74ee7ad5b8f751a3dcc6ff3edbd9e03d7d3ac0fa52f5211916abf2de8e5750f",
+      "itf_json_hash": "13cbde47006b114a270a935f32bb43a5ce5e589636cc3f3f587d00ac29376c96"
+    },
+    "fanout_rejection_contract/mutantServesInsideTheSubscriptionTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
+      "trace": "itf-cache/traces/fanout_rejection_contract/mutantServesInsideTheSubscriptionTest.itf.json",
+      "kind": "test",
+      "test": "mutantServesInsideTheSubscriptionTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c74ee7ad5b8f751a3dcc6ff3edbd9e03d7d3ac0fa52f5211916abf2de8e5750f",
+      "itf_json_hash": "22e87a8189881a62e705568bb4ed56c9647d559ee8c4551dfafb0f3c66ba5374"
+    },
+    "fanout_rejection_contract/mutantTheLastRefusalStopsTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
+      "trace": "itf-cache/traces/fanout_rejection_contract/mutantTheLastRefusalStopsTest.itf.json",
+      "kind": "test",
+      "test": "mutantTheLastRefusalStopsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c74ee7ad5b8f751a3dcc6ff3edbd9e03d7d3ac0fa52f5211916abf2de8e5750f",
+      "itf_json_hash": "a41be79db163219d3e89a65481c10f0a3fa3910e627242f75385712bd1e2c375"
+    },
+    "fanout_rejection_contract/theLastSubscriberThatThrowsShutsDownTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_rejection_contract.qnt",
+      "trace": "itf-cache/traces/fanout_rejection_contract/theLastSubscriberThatThrowsShutsDownTest.itf.json",
+      "kind": "test",
+      "test": "theLastSubscriberThatThrowsShutsDownTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "c74ee7ad5b8f751a3dcc6ff3edbd9e03d7d3ac0fa52f5211916abf2de8e5750f",
+      "itf_json_hash": "070d28ae5754cd38cb9017ed7f946728c9970b5657684e78e0656e1bf2603dfb"
+    }
+  }
+}
