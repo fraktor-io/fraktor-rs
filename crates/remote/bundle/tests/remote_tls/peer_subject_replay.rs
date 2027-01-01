@@ -29,7 +29,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{
-  certificates::Certificates,
+  certificates::{Certificates, Identity},
   quint_replay::{drive, drive_broken, replay_cached, Picks, ReplayDriver, Replayed},
   replay::stacks,
   session::{Attempt, Connector, Engines, Refusal, Stack},
@@ -40,7 +40,23 @@ struct Node {
   common_name: Option<String>,
   dns_names: Vec<String>,
   other_names: Vec<String>,
+  spare: Spare,
   verifies: bool,
+}
+
+/// The certificate of a side for the role that it does not play in the handshake.
+#[derive(Clone, Copy)]
+enum Spare {
+  Shown,
+  LikeThePeer,
+  LikeNobody,
+}
+
+/// The role that a node plays in the handshake.
+#[derive(Clone, Copy)]
+enum Role {
+  Client,
+  Server,
 }
 
 /// A value of a sum type with at most a text in it.
@@ -53,27 +69,54 @@ struct Variant {
 impl Node {
   fn new(common_name: &str, dns_names: &[&str]) -> Self {
     let dns_names = dns_names.iter().copied().map(ToOwned::to_owned).collect();
-    Self { common_name: Some(common_name.to_owned()), dns_names, other_names: Vec::new(), verifies: true }
+    Self {
+      common_name: Some(common_name.to_owned()),
+      dns_names,
+      other_names: Vec::new(),
+      spare: Spare::Shown,
+      verifies: true,
+    }
   }
 
   fn pick(picks: &Picks<'_>, side: &str) -> Self {
     let name: Variant = picks.get(&format!("{side}Name"));
     let verifier: Variant = picks.get(&format!("{side}Verifier"));
+    let spare: Variant = picks.get(&format!("{side}Spare"));
     Self {
       common_name: name.value.as_str().filter(|_| name.tag == "Named").map(ToOwned::to_owned),
       dns_names: picks.get(&format!("{side}Dns")),
       other_names: picks.get(&format!("{side}Other")),
+      spare: match spare.tag.as_str() {
+        | "Shown" => Spare::Shown,
+        | "LikeThePeer" => Spare::LikeThePeer,
+        | "LikeNobody" => Spare::LikeNobody,
+        | other => panic!("no certificate for the other role: {other}"),
+      },
       verifies: verifier.tag == "PeerSubjectVerifier",
     }
   }
 
-  fn engines(&self, certificates: &Certificates) -> RustlsEngineProvider {
-    let own = certificates.issue(self.common_name.as_deref(), &self.dns_names, &self.other_names);
-    let engines = certificates.engines(&SslSettings::default(), &own);
-    if self.verifies {
-      engines.with_peer_subject_verifier(PeerSubjectVerifier::new(&own.certificate).expect("a readable certificate"))
-    } else {
-      engines
+  fn certificate(&self, certificates: &Certificates) -> Identity {
+    certificates.issue(self.common_name.as_deref(), &self.dns_names, &self.other_names)
+  }
+
+  /// The engines of this node, which plays `role` in a handshake with `peer`. The engine for the other role is not
+  /// used, so only its verifier knows the spare certificate.
+  fn engines(&self, role: Role, peer: &Self, certificates: &Certificates) -> RustlsEngineProvider {
+    let shown = self.certificate(certificates);
+    let engines = certificates.engines(&SslSettings::default(), &shown);
+    if !self.verifies {
+      return engines;
+    }
+    let verifier = |own: &Identity| PeerSubjectVerifier::new(&own.certificate).expect("a readable certificate");
+    let spare = match self.spare {
+      | Spare::Shown => verifier(&shown),
+      | Spare::LikeThePeer => verifier(&peer.certificate(certificates)),
+      | Spare::LikeNobody => verifier(&certificates.issue(Some("nobody.example.com"), &[], &[])),
+    };
+    match role {
+      | Role::Client => engines.with_peer_subject_verifiers(spare, verifier(&shown)),
+      | Role::Server => engines.with_peer_subject_verifiers(verifier(&shown), spare),
     }
   }
 }
@@ -94,9 +137,9 @@ impl Harness {
   }
 
   fn connect(&mut self, client: &Node, server: &Node) {
-    let client: Engines = Arc::new(client.engines(&self.certificates));
-    let server = Arc::new(server.engines(&self.certificates));
-    let Attempt { client, server, session } = self.connector.connect(server, &client);
+    let client_engines: Engines = Arc::new(client.engines(Role::Client, server, &self.certificates));
+    let server_engines = Arc::new(server.engines(Role::Server, client, &self.certificates));
+    let Attempt { client, server, session } = self.connector.connect(server_engines, &client_engines);
     // The verifiers have spoken. The end of the session closes both sockets before the next handshake.
     drop(session);
     (self.outcome, self.refused_names) = match (&client, &server) {
@@ -179,9 +222,16 @@ fn assert_matches_the_spec(mode: ReplayMode) {
 /// Each row breaks one rule. Every walk of it that parts from the code must do so at the action that breaks the
 /// rule, and only on how the handshake ended.
 fn assert_rejects_each_mutant(mode: ReplayMode) {
-  for name in
-    ["IgnoreAlternativeNames", "IgnoreCommonName", "CountOtherNames", "SkipClient", "SkipServer", "WantAllNames"]
-  {
+  for name in [
+    "IgnoreAlternativeNames",
+    "IgnoreCommonName",
+    "CountOtherNames",
+    "SkipClient",
+    "SkipServer",
+    "SpareOfClient",
+    "SpareOfServer",
+    "WantAllNames",
+  ] {
     let (step, action) = (format!("mutantStep{name}"), format!("mutant{name}"));
     for stack in stacks() {
       let (driver, log) = drive_broken(&step, Harness::new(stack));

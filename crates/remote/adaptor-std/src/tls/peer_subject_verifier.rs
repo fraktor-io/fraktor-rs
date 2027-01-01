@@ -30,15 +30,15 @@ use super::x509_readers::get_all_subject_names;
 /// mutual authentication where the nodes of a cluster share a name.
 ///
 /// The subject names are the common name and the DNS names among the subject alternative names. They have to be equal,
-/// also in case, and a wildcard is only itself. Give it to
-/// [`RustlsEngineProvider::with_peer_subject_verifier`](super::RustlsEngineProvider::with_peer_subject_verifier).
+/// also in case, and a wildcard is only itself. Give one for each side of the node to
+/// [`RustlsEngineProvider::with_peer_subject_verifiers`](super::RustlsEngineProvider::with_peer_subject_verifiers).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerSubjectVerifier {
   own_names: Vec<String>,
 }
 
 impl PeerSubjectVerifier {
-  /// Compares the peers with `certificate`, the one of this node.
+  /// Compares the peers with `certificate`, the one that this node shows to them.
   ///
   /// # Errors
   ///

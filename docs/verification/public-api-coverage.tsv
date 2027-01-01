@@ -7247,7 +7247,7 @@ pub fn fraktor_remote_adaptor_std::tls::PeerSubjectVerifier::verify(&self, sessi
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::from_settings(settings: &SslSettings, credentials: &SslCredentials, cryptography: &CryptoProvider, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TlsError>	remote-tls-settings
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::new(server: Arc<ServerConfig>, client: Arc<ClientConfig>) -> Self	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_client_verifier(mut self, verifier: impl Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync + 'static) -> Self	remote-tls-session
-pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_peer_subject_verifier(self, verifier: PeerSubjectVerifier) -> Self	remote-tls-peer-subject
+pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_peer_subject_verifiers(self, server: PeerSubjectVerifier, client: PeerSubjectVerifier) -> Self	remote-tls-peer-subject
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_server_verifier(mut self, verifier: impl Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync + 'static) -> Self	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tls::StdTlsHandshake::complete(mut self) -> Result<StdTcpConnection, TcpTransportError>	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tls::StdTlsHandshake::set_read_timeout(&self, timeout: Option<Duration>) -> Result<(), TcpTransportError>	remote-tls-session

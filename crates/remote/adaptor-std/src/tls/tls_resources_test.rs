@@ -17,8 +17,45 @@
 //! The certificates of the specs, made for the run with the names of those in `remote/src/test/resources`
 //! (`TlsResourcesSpec.scala:91-99`).
 
-use rcgen::{CertificateParams, DnType, DnValue, KeyPair};
-use rustls::pki_types::CertificateDer;
+use std::sync::Arc;
+
+use rcgen::{BasicConstraints, Certificate, CertificateParams, DnType, DnValue, IsCa, KeyPair};
+use rustls::{
+  pki_types::{CertificateDer, PrivateKeyDer},
+  RootCertStore,
+};
+
+use super::SslCredentials;
+
+/// An authority that signs the certificates of nodes that trust it.
+pub(super) struct Authority {
+  certificate: Certificate,
+  key: KeyPair,
+}
+
+impl Authority {
+  pub(super) fn new() -> Self {
+    let key = KeyPair::generate().expect("key");
+    let mut params = CertificateParams::default();
+    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    Self { certificate: params.self_signed(&key).expect("authority"), key }
+  }
+
+  /// A node whose certificate has `name` as its common name and as its only DNS name.
+  pub(super) fn issue(&self, name: &str) -> SslCredentials {
+    let key = KeyPair::generate().expect("key");
+    let mut params = CertificateParams::new(vec![name.to_owned()]).expect("a valid name");
+    params.distinguished_name.push(DnType::CommonName, name);
+    let certificate = params.signed_by(&key, &self.certificate, &self.key).expect("certificate");
+    let mut trusted = RootCertStore::empty();
+    trusted.add(self.certificate.der().clone()).expect("root");
+    SslCredentials {
+      certificate_chain: vec![certificate.der().clone()],
+      private_key: PrivateKeyDer::Pkcs8(key.serialize_der().into()),
+      trusted: Arc::new(trusted),
+    }
+  }
+}
 
 /// A self-signed certificate with this common name and these DNS names.
 pub(super) fn certificate(common_name: impl Into<DnValue>, dns_names: &[&str]) -> CertificateDer<'static> {

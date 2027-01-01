@@ -16,6 +16,10 @@
 
 //! The engine provider over the configurations of `rustls` (`ConfigSSLEngineProvider.scala:139-181`).
 
+#[cfg(test)]
+#[path = "rustls_engine_provider_test.rs"]
+mod tests;
+
 use std::{fmt, sync::Arc};
 
 use fraktor_remote_port::{
@@ -104,14 +108,20 @@ impl RustlsEngineProvider {
     self
   }
 
-  /// Takes only peers that share a subject name with this node, on outbound and on inbound connections
+  /// Takes only peers that share a subject name with this node, on inbound and on outbound connections
   /// (`RotatingKeysSSLEngineProvider.scala:171-176`).
+  ///
+  /// `server` judges the clients of inbound connections, and has to come from the certificate in the server
+  /// configuration. `client` judges the servers of outbound connections, and has to come from the certificate in
+  /// the client configuration. The order is that of [`Self::new`]. So each side judges by the certificate that it
+  /// shows, as in Pekko, where the engines and the verifier are made of one certificate
+  /// (`RotatingKeysSSLEngineProvider.scala:108-119`). Give the same verifier twice when both sides show the same
+  /// certificate, as they do after [`Self::from_settings`].
   #[must_use]
-  pub fn with_peer_subject_verifier(self, verifier: PeerSubjectVerifier) -> Self {
-    let of_client = verifier.clone();
+  pub fn with_peer_subject_verifiers(self, server: PeerSubjectVerifier, client: PeerSubjectVerifier) -> Self {
     self
-      .with_client_verifier(move |_, session| of_client.verify(session))
-      .with_server_verifier(move |_, session| verifier.verify(session))
+      .with_server_verifier(move |_, session| server.verify(session))
+      .with_client_verifier(move |_, session| client.verify(session))
   }
 }
 
