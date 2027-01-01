@@ -88,7 +88,7 @@ impl Dropped {
     }
     let boxed = raw.downcast_ref::<ErasedCarriedMessage>()?;
     let lent = boxed.lend_for::<T>()?;
-    lent.view::<T>().map(f)
+    lent.read::<T, R>(f)
   }
 }
 

@@ -76,7 +76,7 @@ impl SuppressedDeadLetter {
     }
     let carried = raw.downcast_ref::<ErasedCarriedMessage>()?;
     let lent = carried.lend_for::<T>()?;
-    lent.view::<T>().map(f)
+    lent.read::<T, R>(f)
   }
 }
 

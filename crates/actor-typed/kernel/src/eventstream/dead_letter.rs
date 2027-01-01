@@ -65,6 +65,10 @@ impl DeadLetter {
   /// at once from several threads: a typed message only has to be `Send`, so
   /// the readers of one event take turns, and a reader waits with no lock
   /// held while another one runs `f`.
+  /// While a serializer keeps a boxed message after the check of
+  /// `serialize-messages`, a request for the `Box<dyn Any + Send>` gets a clone
+  /// of it, or `None` if its type is not registered with
+  /// `SerializableTypes::register_cloneable`.
   /// While `f` runs, the event counts as locked: waiting inside `f` for
   /// another reading of the same event to end never returns. That covers
   /// calling `with_message` again on the same event from inside `f`, waiting
@@ -82,7 +86,7 @@ impl DeadLetter {
     }
     let carried = raw.downcast_ref::<ErasedCarriedMessage>()?;
     let lent = carried.lend_for::<T>()?;
-    lent.view::<T>().map(f)
+    lent.read::<T, R>(f)
   }
 }
 

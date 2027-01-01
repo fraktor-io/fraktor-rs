@@ -22,7 +22,10 @@ use core::{
   ptr,
 };
 
-use fraktor_actor_kernel::kernel::message::{Message, MessageCast};
+use fraktor_actor_kernel::kernel::{
+  message::{Message, MessageCast},
+  UserValue,
+};
 
 use crate::internal::{
   adapter::carried::{CarriedMessage, Held, SharedMessage},
@@ -88,6 +91,24 @@ impl<'a, T: 'static> LentMessage<'a, T> {
       },
       | Held::Shared(shared) => shared.message.downcast_ref::<U>(),
     }
+  }
+
+  /// Calls `f` with the message as a `U`, as [`view`](Self::view) returns it, or in a box.
+  ///
+  /// While somebody else holds a boxed message, no box around it is left, so the box that `f` gets has
+  /// a clone. There is none of a type that was not registered as one that can be cloned.
+  pub(crate) fn read<U: 'static, R>(&self, f: impl FnOnce(&U) -> R) -> Option<R> {
+    if let Some(message) = self.view::<U>() {
+      return Some(f(message));
+    }
+    let Some(Held::Shared(shared)) = &self.message else { return None };
+    if TypeId::of::<U>() != TypeId::of::<Box<dyn Any + Send>>() {
+      return None;
+    }
+    // A panic of its drop stays inside, as no reader owns the clone.
+    let boxed = UserValue::new(shared.cast.copy(&shared.message)?);
+    let boxed: &dyn Any = &*boxed;
+    boxed.downcast_ref::<U>().map(f)
   }
 
   /// Takes the message for good. While somebody else holds it, this takes a clone if its type was
