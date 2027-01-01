@@ -19,7 +19,10 @@ extern crate std;
 use core::time::Duration;
 use std::string::ToString;
 
-use super::{SourceSinkEnd, SourceSinkPull, SourceSinkState, SplitFailure, SplitHandover, TimeoutLength, TimerNumbers};
+use super::{
+  InnerSourceTurn, SourceSinkEnd, SourceSinkPull, SourceSinkState, SplitFailure, SplitHandover, TimeoutLength,
+  TimerNumbers,
+};
 use crate::supervision::SupervisionDirective;
 
 #[test]
@@ -119,4 +122,33 @@ fn only_the_first_pull_of_a_source_sink_stops_its_timer() {
 fn the_end_of_an_upstream_goes_through_a_source_that_is_open() {
   assert_eq!([false, true].map(SourceSinkEnd::of_upstream), [SourceSinkEnd::ThroughSource, SourceSinkEnd::StageAlone]);
   assert_eq!([false, true].map(SourceSinkState::cancels_upstream), [true, false]);
+}
+
+#[test]
+fn a_shown_element_passes_no_other_and_needs_demand() {
+  for ordered in [true, false] {
+    for (available, waits) in [(true, false), (true, true), (false, false), (false, true)] {
+      let expected = if available && !waits { InnerSourceTurn::AtOnce } else { InnerSourceTurn::Queued };
+      assert_eq!(InnerSourceTurn::of_elements(ordered, available, waits, true), expected);
+    }
+  }
+}
+
+#[test]
+fn only_a_concatenation_queues_a_source_without_elements() {
+  for ordered in [true, false] {
+    let waiting = if ordered { InnerSourceTurn::Queued } else { InnerSourceTurn::Discarded };
+    assert_eq!(InnerSourceTurn::of_elements(ordered, true, false, false), InnerSourceTurn::Discarded);
+    assert_eq!(InnerSourceTurn::of_elements(ordered, true, true, false), waiting);
+    assert_eq!(InnerSourceTurn::of_elements(ordered, false, false, false), waiting);
+  }
+}
+
+#[test]
+fn a_shown_failure_waits_only_in_a_concatenation() {
+  for (available, waits) in [(true, false), (true, true), (false, false), (false, true)] {
+    assert_eq!(InnerSourceTurn::of_failure(false, available, waits), InnerSourceTurn::AtOnce);
+    let expected = if available && !waits { InnerSourceTurn::AtOnce } else { InnerSourceTurn::Queued };
+    assert_eq!(InnerSourceTurn::of_failure(true, available, waits), expected);
+  }
 }

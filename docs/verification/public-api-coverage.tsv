@@ -2388,6 +2388,8 @@ pub const fn fraktor_stream_domain::stateful_map_concat::StatefulMapConcatStep::
 pub const fn fraktor_stream_domain::stateful_map_concat::StatefulMapConcatStep::on_upstream_finish(has_next: bool) -> Self	stream-stateful-map-concat
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::new(materialized: bool, prefix_left: usize, input_pulled: bool) -> Self	stream-flat-map-prefix-cancel
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::on_downstream_finish(self, policy: NestedCancelPolicy) -> FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
+pub const fn fraktor_stream_domain::substream::InnerSourceTurn::of_elements(ordered: bool, available: bool, waits: bool, has_next: bool) -> Self	stream-substream-flatten-concat
+pub const fn fraktor_stream_domain::substream::InnerSourceTurn::of_failure(ordered: bool, available: bool, waits: bool) -> Self	stream-substream-flatten-concat
 pub const fn fraktor_stream_domain::substream::SourceSinkEnd::of_upstream(source_closed: bool) -> Self	stream-source-sink
 pub const fn fraktor_stream_domain::substream::SourceSinkState::cancels_upstream(upstream_closed: bool) -> bool	stream-source-sink
 pub const fn fraktor_stream_domain::substream::SourceSinkState::new() -> Self	stream-source-sink
@@ -3731,6 +3733,7 @@ pub enum fraktor_stream_domain::port::PortProtocolError	gap-stream-domain
 pub enum fraktor_stream_domain::stateful_map_concat::StatefulMapConcatRecovery	stream-stateful-map-concat
 pub enum fraktor_stream_domain::stateful_map_concat::StatefulMapConcatStep	stream-stateful-map-concat
 pub enum fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
+pub enum fraktor_stream_domain::substream::InnerSourceTurn	stream-substream-flatten-concat
 pub enum fraktor_stream_domain::substream::NestedCancelPolicy	stream-flat-map-prefix-cancel
 pub enum fraktor_stream_domain::substream::SourceSinkEnd	stream-source-sink
 pub enum fraktor_stream_domain::substream::SourceSinkPull	stream-source-sink
@@ -3779,6 +3782,7 @@ pub enum fraktor_stream_kernel::kernel::io::tls::TlsInbound	stream-io-tls
 pub enum fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot	stream-snapshot-collection
 pub enum fraktor_stream_kernel::kernel::materializer::SystemMaterializerError	data-value
 pub enum fraktor_stream_kernel::kernel::operators::OverflowStrategy	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::operators::flatten::PresentedInner<T>	stream-substream-flatten-concat
 pub enum fraktor_stream_kernel::kernel::operators::value_presented::ValuePresentedSource<T>	stream-source-finders
 pub enum fraktor_stream_kernel::kernel::stage::CancellationStrategy	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::stage_actor::StageActorError	data-value
@@ -9001,8 +9005,8 @@ pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::try_new<I,
 pub fn fraktor_stream_kernel::kernel::operators::expand::ExpandStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-builders-pending
 pub fn fraktor_stream_kernel::kernel::operators::filter::FilterStage::new(p: impl Fn(&T) -> bool + Send + Sync + 'static) -> Self	stream-filter
 pub fn fraktor_stream_kernel::kernel::operators::filter::FilterStage::try_new<E>(p: impl Fn(&T) -> Result<bool, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-filter
-pub fn fraktor_stream_kernel::kernel::operators::flatten::FlattenInput::is_empty_source(&self) -> bool	stream-flat-map-concat
 pub fn fraktor_stream_kernel::kernel::operators::flatten::FlattenInput::run_into(self, sink: SubSink<T>, cx: &StageContext<'_>, attributes: &Attributes) -> Result<(), StreamError>	stream-flat-map-concat
+pub fn fraktor_stream_kernel::kernel::operators::flatten::FlattenInput::value_presented(&self) -> Option<PresentedInner<T>>	stream-substream-flatten-concat
 pub fn fraktor_stream_kernel::kernel::operators::flatten::MapConcatStage::new<It>(f: impl Fn(In) -> It + Send + Sync + 'static) -> Self where It: IntoIterator<Item = Out> + 'static, It::IntoIter: Send + 'static	stream-map-concat
 pub fn fraktor_stream_kernel::kernel::operators::flatten::MapConcatStage::try_new<It, E>(f: impl Fn(In) -> Result<It, E> + Send + Sync + 'static) -> Self where It: IntoIterator<Item = Result<Out, E>> + 'static, It::IntoIter: Send + 'static, E: Error + Send + Sync + 'static	stream-map-concat
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::AggregateWithBoundaryStage::new(allocate: impl Fn() -> Result<Agg, StreamError> + Send + Sync + 'static, aggregate: impl Fn(Agg, In) -> Result<(Agg, bool), StreamError> + Send + Sync + 'static, harvest: impl Fn(Agg) -> Result<Out, StreamError> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
@@ -13091,6 +13095,9 @@ pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::DeferAndAwa
 pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::DeferAndMaterializeNow	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::DeferAndPull	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::FailNeverMaterializedAndCancel	stream-flat-map-prefix-cancel
+pub fraktor_stream_domain::substream::InnerSourceTurn::AtOnce	stream-substream-flatten-concat
+pub fraktor_stream_domain::substream::InnerSourceTurn::Discarded	stream-substream-flatten-concat
+pub fraktor_stream_domain::substream::InnerSourceTurn::Queued	stream-substream-flatten-concat
 pub fraktor_stream_domain::substream::NestedCancelPolicy::EagerCancellation	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::NestedCancelPolicy::PropagateToNested	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::SourceSinkEnd::StageAlone	stream-source-sink
@@ -13267,6 +13274,9 @@ pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropBuffer	gap-s
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropHead	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropTail	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::Fail	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::operators::flatten::PresentedInner::Elements(Box<dyn Iterator<Item = T> + Send>)	stream-substream-flatten-concat
+pub fraktor_stream_kernel::kernel::operators::flatten::PresentedInner::Empty	stream-substream-flatten-concat
+pub fraktor_stream_kernel::kernel::operators::flatten::PresentedInner::Failed(StreamError)	stream-substream-flatten-concat
 pub fraktor_stream_kernel::kernel::operators::value_presented::ValuePresentedSource::Empty(StageRef<EmptySource<T>>)	stream-source-finders
 pub fraktor_stream_kernel::kernel::operators::value_presented::ValuePresentedSource::Failed(StageRef<FailedSource<T>>)	stream-source-finders
 pub fraktor_stream_kernel::kernel::operators::value_presented::ValuePresentedSource::Iterable(StageRef<IterableSource<T>>)	stream-source-finders

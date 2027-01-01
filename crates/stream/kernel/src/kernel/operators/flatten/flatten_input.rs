@@ -18,20 +18,23 @@
 
 use alloc::boxed::Box;
 
+use super::PresentedInner;
 use crate::kernel::{
   attributes::Attributes,
   dsl::{Sink, Source},
   error::StreamError,
+  operators::value_presented::ValuePresentedSource,
   stage::StageContext,
   substream::sink::SubSink,
+  traversal::TraversalBuilder,
 };
 
-/// An inner source that a [`FlattenStage`](super::FlattenStage) with elements `T` runs.
+/// An inner source that a [`FlattenStage`](super::FlattenStage) with elements `T` reads or runs.
 pub trait FlattenInput<T>: Send + 'static {
-  /// Returns whether this is [`Source::empty`] itself, which is dropped and not run
-  /// (`StreamOfStreams.scala:145`).
-  fn is_empty_source(&self) -> bool {
-    false
+  /// Returns what this source shows of itself. The stage reads that and does not call [`run_into`](Self::run_into)
+  /// (`StreamOfStreams.scala:127-150`). By default a source shows nothing and is run.
+  fn value_presented(&self) -> Option<PresentedInner<T>> {
+    None
   }
 
   /// Runs the source into `sink` from the stage of `cx`, whose attributes are `attributes`.
@@ -45,8 +48,15 @@ pub trait FlattenInput<T>: Send + 'static {
 /// Runs in the island of the stage, beneath its attributes (`attachAndMaterializeSource`,
 /// `StreamOfStreams.scala:229-230`, `FlattenConcat.scala:244-247`).
 impl<T: Send + 'static, M: Send + 'static> FlattenInput<T> for Source<T, M> {
-  fn is_empty_source(&self) -> bool {
-    self.graph().is_empty_source()
+  /// Finds the same sources as `TraversalBuilder.getValuePresentedSource`, also beneath attributes
+  /// (`TraversalBuilder.scala:396-433`).
+  fn value_presented(&self) -> Option<PresentedInner<T>> {
+    match TraversalBuilder::get_value_presented_source(self.graph())? {
+      | ValuePresentedSource::Empty(_) => Some(PresentedInner::Empty),
+      | ValuePresentedSource::Single(_) | ValuePresentedSource::Iterable(_) | ValuePresentedSource::Failed(_) => {
+        self.presented().map(PresentedInner::from)
+      },
+    }
   }
 
   fn run_into(self, sink: SubSink<T>, cx: &StageContext<'_>, attributes: &Attributes) -> Result<(), StreamError> {

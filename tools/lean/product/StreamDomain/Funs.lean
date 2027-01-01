@@ -3580,6 +3580,46 @@ def
     ok
       stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep.Finish
 
+/-- [fraktor_stream_domain::substream::inner_source_turn::{fraktor_stream_domain::substream::inner_source_turn::InnerSourceTurn}::of_elements]:
+    Source: 'crates/stream/domain/src/substream/inner_source_turn.rs', lines 38:2-51:3
+    Visibility: public -/
+def substream.inner_source_turn.InnerSourceTurn.of_elements
+  (ordered : Bool) (available : Bool) (waits : Bool) (has_next : Bool) :
+  Result substream.inner_source_turn.InnerSourceTurn
+  := do
+  let b ← if available
+            then ok (¬ waits)
+            else ok false
+  if b
+  then
+    if has_next
+    then ok substream.inner_source_turn.InnerSourceTurn.AtOnce
+    else ok substream.inner_source_turn.InnerSourceTurn.Discarded
+  else
+    if has_next
+    then ok substream.inner_source_turn.InnerSourceTurn.Queued
+    else
+      if ordered
+      then ok substream.inner_source_turn.InnerSourceTurn.Queued
+      else ok substream.inner_source_turn.InnerSourceTurn.Discarded
+
+/-- [fraktor_stream_domain::substream::inner_source_turn::{fraktor_stream_domain::substream::inner_source_turn::InnerSourceTurn}::of_failure]:
+    Source: 'crates/stream/domain/src/substream/inner_source_turn.rs', lines 58:2-64:3
+    Visibility: public -/
+def substream.inner_source_turn.InnerSourceTurn.of_failure
+  (ordered : Bool) (available : Bool) (waits : Bool) :
+  Result substream.inner_source_turn.InnerSourceTurn
+  := do
+  if ordered
+  then
+    if waits
+    then ok substream.inner_source_turn.InnerSourceTurn.Queued
+    else
+      if available
+      then ok substream.inner_source_turn.InnerSourceTurn.AtOnce
+      else ok substream.inner_source_turn.InnerSourceTurn.Queued
+  else ok substream.inner_source_turn.InnerSourceTurn.AtOnce
+
 /-- [fraktor_stream_domain::substream::source_sink_end::{fraktor_stream_domain::substream::source_sink_end::SourceSinkEnd}::of_upstream]:
     Source: 'crates/stream/domain/src/substream/source_sink_end.rs', lines 37:2-43:3
     Visibility: public -/

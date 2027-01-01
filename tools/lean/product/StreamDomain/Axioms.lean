@@ -214,6 +214,12 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.only_stop_fails_the_stage
 #print axioms StreamDomain.Proofs.failure_goes_on_with_the_upstream
 #print axioms StreamDomain.Proofs.pull_needs_an_open_idle_inlet
+#print axioms StreamDomain.Proofs.InnerSourceTurn.elements_go_at_once_iff_nothing_is_before_them
+#print axioms StreamDomain.Proofs.InnerSourceTurn.elements_are_never_lost
+#print axioms StreamDomain.Proofs.InnerSourceTurn.only_a_concatenation_gives_an_empty_source_a_slot
+#print axioms StreamDomain.Proofs.InnerSourceTurn.a_merge_never_waits_with_a_failure
+#print axioms StreamDomain.Proofs.InnerSourceTurn.a_concatenation_fails_exactly_when_it_would_emit
+#print axioms StreamDomain.Proofs.InnerSourceTurn.a_failure_is_never_dropped
 #print axioms StreamDomain.Proofs.failure_without_a_substream_ends_the_stage
 #print axioms StreamDomain.Proofs.only_resume_drops_an_element
 #print axioms StreamDomain.Proofs.handover_completes_iff_out_is_closed
