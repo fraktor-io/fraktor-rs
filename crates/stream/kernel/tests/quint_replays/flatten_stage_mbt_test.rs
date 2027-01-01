@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt` on
-//! `FlattenStage` through real [`SubSink`] inner graphs.
+//! `FlattenStage` through real [`SubSink`] inner graphs and through real sources that show what they have.
 
 extern crate fraktor_actor;
 
@@ -24,16 +24,20 @@ use std::{
   num::NonZeroUsize,
   path::Path,
   result,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
 };
 
 use fraktor_stream_domain::port::PortPhase;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  dsl::Source,
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
   operators::{
-    flatten::{FlattenStage, FlattenSubSource},
+    flatten::{FlattenInput, FlattenStage, FlattenSubSource, PresentedInner},
     FlowStage, SinkStage,
   },
   shape::{InletId, OutletId},
@@ -52,20 +56,35 @@ use crate::replay::{agreed_actions, assert_every_divergence, Divergence, LoggedD
 const SPEC: &str = "specs/interface/substream_flatten_concat_contract.qnt";
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
-/// Slot kinds of the spec.
-const SUBSINK: i64 = 1;
-const PENDING_FUTURE: i64 = 2;
-const ENDED: i64 = 3;
-const FAILED: i64 = 4;
-
 type Item = result::Result<Option<Option<usize>>, StreamError>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "tag")]
+enum Mode {
+  Merge,
+  Concat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "tag")]
+enum Slot {
+  Free,
+  Runs,
+  Pending,
+  Ended,
+  FailedInside,
+  ShowsOne,
+  ShowsTwo,
+}
+
+/// The state of the spec: what the ports of the stage, the inner sources, and the receiver show. The fields that
+/// record a broken rule come from what they saw ([`Turns`]).
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Observed {
-  concat_order_mode: i64,
-  slot0: i64,
-  slot1: i64,
+  mode: Mode,
+  slot0: Slot,
+  slot1: Slot,
   extra_overflow_slots: i64,
   upstream_pulled: bool,
   upstream_closed: bool,
@@ -79,8 +98,15 @@ struct Observed {
   push_without_demand_count: i64,
   requested0: bool,
   requested1: bool,
+  head_promoted: bool,
+  ended_left_early: bool,
   head_held: bool,
   tail_held: bool,
+  tail_first: bool,
+  served_out_of_turn: bool,
+  emitted_after_fail: bool,
+  attached_count: i64,
+  ran_count: i64,
 }
 
 #[derive(Default)]
@@ -133,6 +159,7 @@ struct InnerState {
   cancelled: bool,
   cancel_cause: Option<StreamError>,
   closed: bool,
+  failed: bool,
 }
 
 struct InnerOut(Arc<Mutex<InnerState>>);
@@ -194,11 +221,55 @@ fn drain_inner_out(st: &mut InnerState, cx: &mut StageContext<'_>) -> result::Re
   Ok(())
 }
 
+/// An inner source as the stage gets it. The spec does not count the stand-in of a future that is not there yet,
+/// because Pekko waits for it without running it.
+enum Given {
+  Runs { source: FlattenSubSource<Option<usize>>, counted: bool },
+  Shows(Box<Source<Option<usize>>>),
+}
+
+struct Inner {
+  given: Given,
+  /// How many sources the stage has run.
+  ran: Arc<AtomicUsize>,
+}
+
+impl FlattenInput<Option<usize>> for Inner {
+  fn value_presented(&self) -> Option<PresentedInner<Option<usize>>> {
+    match &self.given {
+      | Given::Runs { source, .. } => source.value_presented(),
+      | Given::Shows(source) => source.value_presented(),
+    }
+  }
+
+  fn run_into(
+    self,
+    sink: SubSink<Option<usize>>,
+    cx: &StageContext<'_>,
+    attributes: &Attributes,
+  ) -> result::Result<(), StreamError> {
+    match self.given {
+      | Given::Runs { source, counted } => {
+        self.ran.fetch_add(usize::from(counted), Ordering::SeqCst);
+        source.run_into(sink, cx, attributes)
+      },
+      | Given::Shows(source) => {
+        self.ran.fetch_add(1, Ordering::SeqCst);
+        source.run_into(sink, cx, attributes)
+      },
+    }
+  }
+}
+
 struct InnerSource {
-  kind: i64,
+  kind: Slot,
   state: Arc<Mutex<InnerState>>,
   graph: Arc<Mutex<Option<GraphInterpreter>>>,
   active: bool,
+  /// How many elements it shows, if it is read and not run.
+  shows: usize,
+  /// Whether another source was before it when it came.
+  waited: bool,
 }
 
 impl InnerSource {
@@ -211,7 +282,11 @@ impl InnerSource {
   }
 
   fn push_items(&self, items: impl IntoIterator<Item = Item>) {
-    self.state.lock().unwrap().items.extend(items);
+    let items: Vec<Item> = items.into_iter().collect();
+    let mut state = self.state.lock().unwrap();
+    state.failed |= items.iter().any(result::Result::is_err);
+    state.items.extend(items);
+    drop(state);
     let mut guard = self.graph.lock().unwrap();
     if let Some(graph) = guard.as_mut() {
       let _ = graph.run_async_inputs(16, 100);
@@ -233,18 +308,31 @@ impl InnerSource {
   }
 }
 
+/// In which order elements came and went, and which rule about it the stage has broken.
+#[derive(Default)]
+struct Turns {
+  /// The sources whose element waits, in the order in which the elements arrived.
+  arrivals: Vec<usize>,
+  overtakes: usize,
+  served_out_of_turn: bool,
+  emitted_after_fail: bool,
+  ended_left_early: bool,
+}
+
 struct Probe {
   graph: GraphInterpreter,
   sources: Vec<InnerSource>,
   signals: Arc<Mutex<Signals>>,
   ordered: bool,
-  overtakes: usize,
+  turns: Turns,
+  attached: usize,
+  ran: Arc<AtomicUsize>,
 }
 
 impl Probe {
   fn new(ordered: bool, limit: usize) -> Self {
     let width = NonZeroUsize::new(limit).unwrap();
-    let stage = if ordered { FlattenStage::<Option<usize>>::concat(width) } else { FlattenStage::merge(width) };
+    let stage = if ordered { FlattenStage::<Option<usize>, Inner>::concat(width) } else { FlattenStage::merge(width) };
     let attrs = Attributes::none();
     let env = MaterializationEnv::empty();
     let (logic, _) = stage.create_logic_and_materialized_value(0, 1, &CreateContext::new(&attrs, &env)).unwrap();
@@ -258,7 +346,7 @@ impl Probe {
       vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
     );
     graph.init();
-    Self { graph, sources: vec![], signals, ordered, overtakes: 0 }
+    Self { graph, sources: vec![], signals, ordered, turns: Turns::default(), attached: 0, ran: Arc::default() }
   }
 
   fn pump_all(&mut self) {
@@ -287,14 +375,63 @@ impl Probe {
         src.active = false;
       }
     }
+    // What a source still shows is what the receiver has not got of it.
+    for id in 0..self.sources.len() {
+      if self.sources[id].shows > 0 {
+        let left = self.sources[id].shows - self.emitted(id);
+        self.sources[id].active &= left > 0;
+        self.sources[id].kind = if left == 1 { Slot::ShowsOne } else { Slot::ShowsTwo };
+      }
+    }
   }
 
-  fn attach(&mut self, kind: i64) -> bool {
+  fn attach(&mut self, kind: Slot) -> bool {
     self.attach_with(kind, [])
   }
 
+  /// Hands a source to the stage that shows `shows` elements, which are its number in the probe, or something else.
+  fn show(&mut self, shows: usize, source: Option<Source<Option<usize>>>) {
+    let id = self.sources.len();
+    let waited = !self.active().is_empty();
+    let source = source.unwrap_or_else(|| Source::from_vec(vec![Some(id); shows]));
+    let given = Inner { given: Given::Shows(Box::new(source)), ran: self.ran.clone() };
+    self.graph.with_stage_context(0, |cx| cx.push(OUT, given)).unwrap().expect("a source that the stage wants");
+    if shows > 0 {
+      let kind = Slot::ShowsOne;
+      self.sources.push(InnerSource {
+        kind,
+        state: Arc::default(),
+        graph: Arc::default(),
+        active: true,
+        shows,
+        waited,
+      });
+    }
+    self.pump_all();
+  }
+
+  fn show_failure(&mut self) {
+    let waited = !self.active().is_empty();
+    self.show(0, Some(Source::failed(StreamError::from_message("inner failed"))));
+    if !self.signals.lock().unwrap().failed {
+      let kind = Slot::FailedInside;
+      self.sources.push(InnerSource {
+        kind,
+        state: Arc::default(),
+        graph: Arc::default(),
+        active: true,
+        shows: 0,
+        waited,
+      });
+    }
+  }
+
+  fn emitted(&self, id: usize) -> usize {
+    self.signals.lock().unwrap().values.iter().filter(|value| **value == Some(id)).count()
+  }
+
   /// Attaches a real `SubSink`-wired inner source that already holds `items`.
-  fn attach_with(&mut self, kind: i64, items: impl IntoIterator<Item = Item>) -> bool {
+  fn attach_with(&mut self, kind: Slot, items: impl IntoIterator<Item = Item>) -> bool {
     let state = Arc::new(Mutex::new(InnerState { items: items.into_iter().collect(), ..InnerState::default() }));
     let graph_slot: Arc<Mutex<Option<GraphInterpreter>>> = Arc::new(Mutex::new(None));
     let state_for_binder = state.clone();
@@ -317,9 +454,13 @@ impl Probe {
       *graph_for_binder.lock().unwrap() = Some(inner_graph);
       Ok(())
     });
-    let accepted = self.graph.with_stage_context(0, |cx| cx.push(OUT, binder)).unwrap().is_ok();
+    let counted = kind == Slot::Runs;
+    let given = Inner { given: Given::Runs { source: binder, counted }, ran: self.ran.clone() };
+    let waited = !self.active().is_empty();
+    let accepted = self.graph.with_stage_context(0, |cx| cx.push(OUT, given)).unwrap().is_ok();
     if accepted {
-      self.sources.push(InnerSource { kind, state, graph: graph_slot, active: true });
+      self.attached += usize::from(counted);
+      self.sources.push(InnerSource { kind, state, graph: graph_slot, active: true, shows: 0, waited });
     }
     self.pump_all();
     accepted
@@ -351,13 +492,14 @@ impl Probe {
   }
 
   fn request(&mut self) {
+    let before = self.active();
     self.signals.lock().unwrap().demand = true;
     self.graph.with_stage_context(2, |cx| cx.pull(IN).unwrap()).unwrap();
     self.pump_all();
-    // If head was ENDED or FAILED, it was dequeued on this request.
-    let active = self.active();
-    for id in active {
-      if self.sources[id].kind == ENDED || self.sources[id].kind == FAILED {
+    // The sources that were over and had no other one before them have left. One behind a source that
+    // gave its last element just now waits for the next request.
+    for id in before {
+      if matches!(self.sources[id].kind, Slot::Ended | Slot::FailedInside) {
         self.sources[id].active = false;
       } else {
         break;
@@ -365,10 +507,13 @@ impl Probe {
     }
   }
 
-  /// Whether the stage holds an element of this source: the source pushed more than downstream got.
+  /// Whether an element of this source is ready: the source pushed more than downstream got. What a source shows
+  /// is ready from the start, and the spec says so of a merge, where such a source stands in the queue.
   fn is_held(&self, id: usize) -> bool {
-    let emitted = self.signals.lock().unwrap().values.iter().filter(|value| **value == Some(id)).count();
-    self.sources[id].state.lock().unwrap().pushed > emitted
+    match self.sources[id].kind {
+      | Slot::ShowsOne | Slot::ShowsTwo => !self.ordered,
+      | _ => self.sources[id].state.lock().unwrap().pushed > self.emitted(id),
+    }
   }
 
   fn stop(&mut self, fail: bool) {
@@ -385,7 +530,7 @@ impl Probe {
 
   fn emitter(&self) -> usize {
     let active = self.active();
-    let running = |id: &&usize| self.sources[**id].kind == SUBSINK;
+    let running = |id: &&usize| self.sources[**id].kind == Slot::Runs;
     if self.ordered {
       active[0]
     } else {
@@ -402,17 +547,25 @@ impl Probe {
     let count = self.signals.lock().unwrap().values.len();
     match action {
       | "SelectConcatOrderMode" => *self = Self::new(true, 2),
-      | "DownstreamPull" | "BugMergeServesTheFirstSlot" => self.request(),
-      | "AttachSubSinkSource" | "BugConcatAsksWaitingSource" => assert!(self.attach(SUBSINK)),
-      | "AddPendingFutureSource" => assert!(self.attach(PENDING_FUTURE)),
+      | "DownstreamPull" | "BugMergeServesTheFirstSlot" | "BugMergeDrainsAShownSource" => self.request(),
+      | "AttachSubSinkSource" | "BugConcatAsksWaitingSource" => assert!(self.attach(Slot::Runs)),
+      | "AddPendingFutureSource" => assert!(self.attach(Slot::Pending)),
+      | "AddEmptySource" => self.show(0, Some(Source::empty())),
+      | "AddWrappedEmptySource" => self.show(0, Some(Source::empty().named("wrapped"))),
+      | "AddSingleSource" | "BugShownSourceRuns" | "BugEmittedSingleKeepsItsSlot" => self.show(1, None),
+      | "AddIterableSource" => self.show(2, None),
+      | "AddFailedSource" | "BugMergeQueuesAShownFailure" | "BugConcatFailsForAShownFailureBehindAnother" => {
+        self.show_failure();
+      },
       | "InflightFutureSuccessNullCompletesSlot" | "BugPushNullOnFutureNull" => {
-        let pending = before.iter().find(|id| self.sources[**id].kind == PENDING_FUTURE);
+        let waits = |id: &&usize| self.sources[**id].kind == Slot::Pending && !self.is_held(**id);
+        let pending = before.iter().find(waits);
         let id = *pending.expect("a pending future");
         self.emit_and_end(id, false);
         // If head ended and downstream had demand, any ENDED follower was also drained.
         if self.ordered && self.signals.lock().unwrap().demand {
           for next in self.active() {
-            if self.sources[next].kind == ENDED {
+            if self.sources[next].kind == Slot::Ended {
               self.sources[next].active = false;
             } else {
               break;
@@ -447,18 +600,18 @@ impl Probe {
       | "WaitingSourceFails" | "BugConcatFailsForWaitingSource" => {
         self.sources[before[1]].push_items([Err(StreamError::from_message("inner failed"))]);
         self.pump_all();
-        self.sources[before[1]].kind = FAILED;
+        self.sources[before[1]].kind = Slot::FailedInside;
       },
       | "WaitingSourceEnds" => {
         self.sources[before[1]].push_items([Ok(None)]);
         self.pump_all();
-        self.sources[before[1]].kind = ENDED;
+        self.sources[before[1]].kind = Slot::Ended;
       },
       | "BugConcatEmitsOutOfOrder" => {
         self.sources[before[1]].push_items([Ok(Some(Some(before[1]))), Ok(None)]);
         self.pump_all();
       },
-      | "BugExceedCapacity" => assert!(!self.attach(SUBSINK)),
+      | "BugExceedCapacity" => assert!(!self.attach(Slot::Runs)),
       | "OnUpstreamFinish" => {
         self.graph.with_stage_context(0, |cx| cx.complete(OUT)).unwrap();
         self.pump_all();
@@ -469,12 +622,53 @@ impl Probe {
       | _ => panic!("the driver does not know the action `{action}`"),
     }
     assert!(!self.graph.is_suspended());
-    let signals = self.signals.lock().unwrap();
-    for id in &signals.values[count..] {
-      if self.ordered && *id != before.first().copied() {
-        self.overtakes += 1;
-      }
+    let given: Vec<usize> = self.signals.lock().unwrap().values[count..].iter().copied().flatten().collect();
+    self.note_turns(&before, &given);
+    if !matches!(action, "StopOrFailCancelsAllInflight" | "DropQueuedInflightOnCancel" | "BugStopLeaksInflight") {
+      self.note_early_end(&before);
     }
+  }
+
+  /// Compares the elements that the receiver got in a step with the order of the sources and of the arrivals.
+  fn note_turns(&mut self, before: &[usize], given: &[usize]) {
+    for id in given {
+      let passed = before.iter().any(|earlier| earlier < id && self.sources[*earlier].active);
+      let turns = &mut self.turns;
+      turns.overtakes += usize::from(self.ordered && passed);
+      turns.served_out_of_turn |= !self.ordered && turns.arrivals.first().is_some_and(|first| first != id);
+      turns.emitted_after_fail |= self.sources[*id].state.lock().unwrap().failed;
+      turns.arrivals.retain(|waiting| waiting != id);
+    }
+    let held: Vec<usize> = self.active().into_iter().filter(|id| self.is_held(*id)).collect();
+    self.turns.arrivals.retain(|id| held.contains(id));
+    let arrived = held.into_iter().filter(|id| !self.turns.arrivals.contains(id)).collect::<Vec<_>>();
+    self.turns.arrivals.extend(arrived);
+  }
+
+  /// Notes a concatenation that is over for a source behind the head, although the head has more to say or the
+  /// receiver wants nothing.
+  fn note_early_end(&mut self, before: &[usize]) {
+    let signals = self.signals.lock().unwrap();
+    let (over, demand) = (signals.completed || signals.failed, signals.demand);
+    drop(signals);
+    let Some((head, behind)) = before.split_first() else {
+      return;
+    };
+    let state = self.sources[*head].state.lock().unwrap();
+    let (failed, cancelled) = (state.failed, state.cancelled);
+    drop(state);
+    let goes_on = cancelled || self.sources[*head].shows > self.emitted(*head);
+    let waits = behind.iter().any(|id| matches!(self.sources[*id].kind, Slot::Ended | Slot::FailedInside));
+    self.turns.ended_left_early |= self.ordered && over && !failed && (goes_on || waits && !demand);
+  }
+
+  /// Whether the head of a concatenation stood behind another source and has given no element yet.
+  fn head_promoted(&self) -> bool {
+    let Some(head) = self.active().first().copied() else {
+      return false;
+    };
+    let source = &self.sources[head];
+    self.ordered && source.waited && source.state.lock().unwrap().pushed == 0 && self.emitted(head) == 0
   }
 }
 
@@ -484,7 +678,7 @@ impl ReplayDriver for FlattenDriver {
   type State = Observed;
 
   fn config() -> ReplayConfig {
-    ReplayConfig { state: &[], nondet: &["lastAction"] }
+    ReplayConfig { state: &["state"], nondet: &["lastAction"] }
   }
 
   fn step(&mut self, step: &dyn StepView) -> Result {
@@ -498,16 +692,17 @@ impl ReplayDriver for FlattenDriver {
   fn observe_state(&self) -> Result<Self::State> {
     let probe = &self.0;
     let ids = probe.active();
-    let slot = |i: usize| ids.get(i).map_or(0, |id| probe.sources[*id].kind);
+    let slot = |i: usize| ids.get(i).map_or(Slot::Free, |id| probe.sources[*id].kind);
     let requested = |i: usize| ids.get(i).is_some_and(|id| probe.sources[*id].state.lock().unwrap().requested);
     let held = |i: usize| ids.get(i).is_some_and(|id| probe.is_held(*id));
     let (head_held, tail_held) = (held(0), held(1));
+    let head_promoted = probe.head_promoted();
     let outer = probe.graph.port_state(0);
     let output = probe.graph.port_state(1);
     let signals = probe.signals.lock().unwrap();
     let cancelled = output.in_closed && !signals.completed && !signals.failed;
     Ok(Observed {
-      concat_order_mode: i64::from(probe.ordered),
+      mode: if probe.ordered { Mode::Concat } else { Mode::Merge },
       slot0: slot(0),
       slot1: slot(1),
       extra_overflow_slots: i64::try_from(ids.len().saturating_sub(2))?,
@@ -518,13 +713,20 @@ impl ReplayDriver for FlattenDriver {
       stage_failed: signals.failed,
       dropped_before_execution: cancelled && probe.graph.async_inputs().is_empty(),
       emitted_count: i64::try_from(signals.values.len())?,
-      out_of_order_emit_count: i64::try_from(probe.overtakes)?,
+      out_of_order_emit_count: i64::try_from(probe.turns.overtakes)?,
       null_push_count: i64::try_from(signals.values.iter().filter(|value| value.is_none()).count())?,
       push_without_demand_count: i64::try_from(signals.unsolicited)?,
       requested0: requested(0),
       requested1: requested(1),
+      head_promoted,
+      ended_left_early: probe.turns.ended_left_early,
       head_held,
       tail_held,
+      tail_first: tail_held && probe.turns.arrivals.first() == ids.get(1),
+      served_out_of_turn: probe.turns.served_out_of_turn,
+      emitted_after_fail: probe.turns.emitted_after_fail,
+      attached_count: i64::try_from(probe.attached)?,
+      ran_count: i64::try_from(probe.ran.load(Ordering::SeqCst))?,
     })
   }
 }
@@ -587,6 +789,16 @@ fn flatten_runs_replay_on_stage() {
     "flattenConcatFailedWaitingSourceTest",
     "flattenConcatHeadFailsWhileHoldingElementTest",
     "flattenMergeEmitsInArrivalOrderTest",
+    "flattenReadsShownSourcesTest",
+    "flattenMergeRotatesShownSourcesTest",
+    "flattenConcatDrainsShownSourcesTest",
+    "flattenMergeMixesShownAndRunningSourcesTest",
+    "flattenConcatAsksTheSourceBehindAShownOneTest",
+    "flattenMergeFailsAtOnceForAShownFailureTest",
+    "flattenConcatQueuesAShownFailureTest",
+    "flattenConcatShownFailureBehindANullFutureTest",
+    "flattenConcatShownElementBehindANullFutureTest",
+    "flattenConcatFailsAtOnceForTheOnlySourceTest",
   ] {
     let (outcome, log) = replay_run(run);
     assert!(agreed_actions(outcome, log).len() > 2, "{run}");
@@ -619,7 +831,12 @@ fn flatten_walks_replay_on_stage() {
     },
   };
   let expected = [
+    "AddEmptySource",
+    "AddFailedSource",
+    "AddIterableSource",
     "AddPendingFutureSource",
+    "AddSingleSource",
+    "AddWrappedEmptySource",
     "AttachSubSinkSource",
     "DownstreamPull",
     "DropQueuedInflightOnCancel",
@@ -652,14 +869,28 @@ fn flatten_rejects_broken_modes() {
     ("BugReentrantDoublePush", &["emittedCount", "headHeld", "pushWithoutDemandCount", "requested0"]),
     ("BugConcatReadsAhead", &["requested0"]),
     ("BugConcatAsksWaitingSource", &["requested1"]),
-    ("BugConcatReleasesEndedSourceEarly", &["slot0"]),
+    ("BugConcatReleasesEndedSourceEarly", &["endedLeftEarly", "headPromoted", "slot0"]),
     (
       "BugConcatFailsForWaitingSource",
-      &["downstreamAvailable", "requested0", "slot0", "slot1", "stageFailed", "upstreamClosed"],
+      &["downstreamAvailable", "endedLeftEarly", "requested0", "slot0", "slot1", "stageFailed", "upstreamClosed"],
     ),
     ("BugConcatForgetsPromotedSource", &["requested0"]),
-    ("BugFailAfterEmittingHeldElement", &["emittedCount"]),
-    ("BugMergeServesTheFirstSlot", &["headHeld", "requested0", "requested1", "tailHeld"]),
+    ("BugFailAfterEmittingHeldElement", &["emittedAfterFail", "emittedCount"]),
+    (
+      "BugMergeServesTheFirstSlot",
+      &["headHeld", "requested0", "requested1", "servedOutOfTurn", "tailFirst", "tailHeld"],
+    ),
+    ("BugShownSourceRuns", &["ranCount"]),
+    ("BugEmittedSingleKeepsItsSlot", &["slot0"]),
+    (
+      "BugMergeQueuesAShownFailure",
+      &["downstreamAvailable", "requested0", "slot0", "slot1", "stageFailed", "upstreamClosed"],
+    ),
+    (
+      "BugConcatFailsForAShownFailureBehindAnother",
+      &["downstreamAvailable", "endedLeftEarly", "requested0", "slot0", "slot1", "stageFailed", "upstreamClosed"],
+    ),
+    ("BugMergeDrainsAShownSource", &["servedOutOfTurn", "slot0", "slot1", "tailHeld", "upstreamPulled"]),
   ] {
     let (outcome, log) = replay_run(&format!("b{}Test", &mutant[1..]));
     assert_every_divergence(mutant, outcome, log, &[Divergence::new(mutant, fields)]);
@@ -671,8 +902,8 @@ fn one_slot_reopens_after_last_item_and_each_request_releases_one() {
   for ordered in [true, false] {
     let mut p = Probe::new(ordered, 1);
     p.request();
-    assert!(p.attach(SUBSINK));
-    assert!(!p.attach(SUBSINK));
+    assert!(p.attach(Slot::Runs));
+    assert!(!p.attach(Slot::Runs));
     p.sources[0].push_items([Ok(Some(Some(10))), Ok(Some(Some(11))), Ok(None)]);
     p.pump_all();
     assert_eq!(p.signals.lock().unwrap().values, [Some(10)]);
@@ -688,8 +919,8 @@ fn only_merge_allows_the_second_ready_source_to_pass_the_first() {
   for ordered in [true, false] {
     let mut p = Probe::new(ordered, 2);
     p.request();
-    assert!(p.attach(PENDING_FUTURE));
-    assert!(p.attach(SUBSINK));
+    assert!(p.attach(Slot::Pending));
+    assert!(p.attach(Slot::Runs));
     p.emit_and_end(1, true);
     assert_eq!(p.signals.lock().unwrap().values.len(), usize::from(!ordered));
     p.emit_and_end(0, true);
@@ -704,8 +935,8 @@ fn inner_source_failing_while_holding_element_fails_stage_at_once_without_emitti
   for ordered in [true, false] {
     let mut p = Probe::new(ordered, 2);
     p.request();
-    assert!(p.attach(SUBSINK));
-    assert!(p.attach(SUBSINK));
+    assert!(p.attach(Slot::Runs));
+    assert!(p.attach(Slot::Runs));
     // First source emits its element and ends, promoting second source (or in merge, second is already pulled).
     p.emit_and_end(0, true);
     assert_eq!(p.signals.lock().unwrap().values, [Some(0)]);
@@ -724,8 +955,8 @@ fn downstream_cancel_and_outer_failure_cancel_inner_sources_with_cause() {
   for ordered in [true, false] {
     let mut p = Probe::new(ordered, 2);
     p.request();
-    assert!(p.attach(SUBSINK));
-    assert!(p.attach(SUBSINK));
+    assert!(p.attach(Slot::Runs));
+    assert!(p.attach(Slot::Runs));
     p.graph
       .with_stage_context(2, |cx| cx.cancel(IN, Some(StreamError::from_message("custom downstream cause"))))
       .unwrap();
@@ -744,8 +975,8 @@ fn downstream_cancel_and_outer_failure_cancel_inner_sources_with_cause() {
     for inner_fails in [true, false] {
       let mut p = Probe::new(ordered, 2);
       p.request();
-      assert!(p.attach(SUBSINK));
-      assert!(p.attach(SUBSINK));
+      assert!(p.attach(Slot::Runs));
+      assert!(p.attach(Slot::Runs));
       if inner_fails {
         p.sources[0].push_items([Err(StreamError::from_message("boom"))]);
       } else {
@@ -768,8 +999,8 @@ fn a_merge_serves_its_sources_in_the_order_of_their_elements() {
   let endless = |id: usize| (0..100).map(move |_| Ok(Some(Some(id))));
   let mut p = Probe::new(false, 2);
   p.request();
-  assert!(p.attach_with(SUBSINK, endless(0)));
-  assert!(p.attach_with(SUBSINK, endless(1)));
+  assert!(p.attach_with(Slot::Runs, endless(0)));
+  assert!(p.attach_with(Slot::Runs, endless(1)));
   for _ in 0..5 {
     p.request();
   }
@@ -782,7 +1013,7 @@ fn an_ordered_stage_asks_only_the_first_source_and_once_for_each_request() {
   let mut p = Probe::new(true, 3);
   p.request();
   for id in 0..3 {
-    assert!(p.attach_with(SUBSINK, endless(id)));
+    assert!(p.attach_with(Slot::Runs, endless(id)));
   }
   assert_eq!(p.asked(), [1, 0, 0]);
   p.request();
@@ -790,7 +1021,7 @@ fn an_ordered_stage_asks_only_the_first_source_and_once_for_each_request() {
 
   let mut p = Probe::new(false, 1);
   p.request();
-  assert!(p.attach_with(SUBSINK, endless(0)));
+  assert!(p.attach_with(Slot::Runs, endless(0)));
   assert_eq!(p.asked(), [2]);
 }
 
@@ -798,8 +1029,8 @@ fn an_ordered_stage_asks_only_the_first_source_and_once_for_each_request() {
 fn the_next_source_is_asked_when_it_becomes_the_first() {
   let mut p = Probe::new(true, 2);
   p.request();
-  assert!(p.attach(SUBSINK));
-  assert!(p.attach_with(SUBSINK, [Ok(Some(Some(1))), Ok(None)]));
+  assert!(p.attach(Slot::Runs));
+  assert!(p.attach_with(Slot::Runs, [Ok(Some(Some(1))), Ok(None)]));
   assert_eq!(p.asked(), [1, 0]);
   p.emit_and_end(0, true);
   assert_eq!(p.asked(), [1, 1]);
@@ -818,9 +1049,9 @@ fn an_ordered_stage_sees_the_end_of_a_waiting_source_with_the_next_request() {
     for fails in [true, false] {
       let mut p = Probe::new(ordered, 2);
       p.request();
-      assert!(p.attach(SUBSINK));
+      assert!(p.attach(Slot::Runs));
       let end = if fails { Err(StreamError::from_message("inner failed")) } else { Ok(None) };
-      assert!(p.attach_with(SUBSINK, [end]));
+      assert!(p.attach_with(Slot::Runs, [end]));
       if ordered || !fails {
         p.graph.with_stage_context(0, |cx| cx.complete(OUT)).unwrap();
         p.pump_all();

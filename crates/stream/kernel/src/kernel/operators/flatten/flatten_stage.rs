@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Bounded flattening of inner sources through [`SubSinkInlet`]
-//! (`StreamOfStreams.scala:214-259`, `FlattenConcat.scala:75-138,225-340`).
+//! Bounded flattening of inner sources, which are read where they show their elements and run through
+//! [`SubSinkInlet`] otherwise (`StreamOfStreams.scala:127-259`, `FlattenConcat.scala:72-343`).
 
 use alloc::{boxed::Box, collections::VecDeque, vec};
 use core::{marker::PhantomData, num::NonZeroUsize};
@@ -27,12 +27,19 @@ use crate::kernel::{
   attributes::Attributes,
   buffer::release,
   error::StreamError,
-  operators::{FlowStage, SharedCore, TypedFlowStage},
+  operators::{
+    flatten::{inner_arrival::InnerArrival, inner_source::InnerSource, PresentedInner},
+    FlowStage, SharedCore, TypedFlowStage,
+  },
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   substream::sink::{SubSinkInlet, SubSinkInletHandler},
   traversal::NotUsed,
 };
+
+#[cfg(test)]
+#[path = "flatten_stage_test.rs"]
+mod tests;
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -40,7 +47,7 @@ const OUT: OutletId = OutletId::new(0);
 /// Flattens a bounded number of inner sources into a single outlet using [`SubSinkInlet`].
 ///
 /// The elements of its inlet are inner sources ([`FlattenInput`]), such as [`Source`](crate::kernel::dsl::Source).
-/// The stage runs each of them, apart from [`Source::empty`](crate::kernel::dsl::Source::empty), which it drops.
+/// The stage reads those that show what they have ([`FlattenInput::value_presented`]), and runs the others.
 pub struct FlattenStage<T, S = FlattenSubSource<T>> {
   width: NonZeroUsize,
   ordered: bool,
@@ -68,7 +75,7 @@ impl<T, S> FlattenStage<T, S> {
 
 struct Slot<T> {
   id: u64,
-  inlet: SubSinkInlet<T>,
+  inner: InnerSource<T>,
   failure: Option<StreamError>,
 }
 
@@ -94,9 +101,53 @@ impl<T: Send + 'static> Queue<T> {
     self.slots.front().is_some_and(|slot| slot.id == id)
   }
 
-  fn try_pull_inlet(inlet: &SubSinkInlet<T>) -> Result<(), StreamError> {
-    if !inlet.is_closed() && !inlet.has_been_pulled() {
-      inlet.pull()?;
+  /// Whether an element, or a source of a concatenation, waits for demand already (`queue.nonEmpty`).
+  fn waits(&self) -> bool {
+    if self.ordered {
+      !self.slots.is_empty()
+    } else {
+      !self.ready.is_empty()
+    }
+  }
+
+  fn next_id(&mut self) -> Result<u64, StreamError> {
+    if self.slots.len() == self.width.get() {
+      return Err(StreamError::from_message("flatten capacity exceeded"));
+    }
+    let id = self.next_id;
+    self.next_id = id.checked_add(1).ok_or_else(|| StreamError::from_message("substream id exhausted"))?;
+    Ok(id)
+  }
+
+  /// `StreamOfStreams.scala:107-205`, `FlattenConcat.scala:72-78,139-216` — take a source that shows what it has.
+  fn add_presented(&mut self, cx: &mut StageContext<'_>, presented: PresentedInner<T>) -> Result<(), StreamError> {
+    match InnerArrival::decide(presented, self.ordered, cx.is_available_out(OUT), self.waits()) {
+      | InnerArrival::Discard => {},
+      | InnerArrival::Emit(mut inner) => {
+        if let Some(element) = inner.take_element()? {
+          cx.push(OUT, element).map_err(StreamError::from_protocol)?;
+        }
+        if inner.is_closed() {
+          release(inner);
+        } else {
+          self.enqueue_shown(inner, None)?;
+        }
+      },
+      | InnerArrival::Enqueue(inner, failure) => self.enqueue_shown(inner, failure)?,
+      | InnerArrival::Fail(error) => {
+        cx.fail_stage(error);
+        return Ok(());
+      },
+    }
+    self.try_pull_outer(cx)
+  }
+
+  /// `queue.enqueue(..)`. In a merge the source is ready, and waits behind the elements that are there.
+  fn enqueue_shown(&mut self, inner: InnerSource<T>, failure: Option<StreamError>) -> Result<(), StreamError> {
+    let id = self.next_id()?;
+    self.slots.push_back(Slot { id, inner, failure });
+    if !self.ordered {
+      self.ready.push_back(id);
     }
     Ok(())
   }
@@ -110,7 +161,7 @@ impl<T: Send + 'static> Queue<T> {
 
   /// `FlattenConcat.scala:87-122` — push from the current head source or advance if closed.
   fn push_out_ordered(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let Some(head) = self.slots.front() else {
+    let Some(head) = self.slots.front_mut() else {
       if cx.is_closed_in(IN) {
         cx.complete_stage();
       } else if !cx.has_been_pulled(IN) {
@@ -118,16 +169,16 @@ impl<T: Send + 'static> Queue<T> {
       }
       return Ok(());
     };
-    if head.inlet.is_available() {
-      let elem = head.inlet.grab()?;
-      let closed = head.inlet.is_closed();
-      cx.push(OUT, elem).map_err(StreamError::from_protocol)?;
-      return if closed { self.handle_head_closed_ordered(cx) } else { Ok(()) };
+    let element = head.inner.take_element()?;
+    let (emits, closed) = (element.is_some(), head.inner.is_closed());
+    if let Some(element) = element {
+      cx.push(OUT, element).map_err(StreamError::from_protocol)?;
     }
-    if head.inlet.is_closed() {
-      return self.handle_head_closed_ordered(cx);
+    match (closed, emits) {
+      | (true, _) => self.handle_head_closed_ordered(cx),
+      | (false, true) => Ok(()),
+      | (false, false) => head.inner.try_pull(),
     }
-    Self::try_pull_inlet(&head.inlet)
   }
 
   /// `FlattenConcat.scala:117-122` — a failure that waited behind the head counts now.
@@ -141,7 +192,7 @@ impl<T: Send + 'static> Queue<T> {
 
   /// `FlattenConcat.scala:293-338` — dequeue head, pull outer if needed, and drive the new head.
   fn remove_head_ordered(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    drop(self.slots.pop_front());
+    release(self.slots.pop_front());
     if cx.is_closed_in(IN) {
       if self.slots.is_empty() {
         cx.complete_stage();
@@ -161,7 +212,7 @@ impl<T: Send + 'static> Queue<T> {
     if cx.is_available_out(OUT) {
       self.push_out_ordered(cx)
     } else if let Some(next) = self.slots.front() {
-      Self::try_pull_inlet(&next.inlet)
+      next.inner.try_pull()
     } else {
       Ok(())
     }
@@ -183,25 +234,35 @@ impl<T: Send + 'static> Queue<T> {
     if self.ordered {
       return self.push_out_ordered(cx);
     }
-    if let Some(id) = self.ready.pop_front() {
-      return self.push_out_unordered(cx, id);
+    while let Some(id) = self.ready.pop_front() {
+      if self.push_out_unordered(cx, id)? {
+        return Ok(());
+      }
     }
     self.try_pull_outer(cx)
   }
 
-  /// `StreamOfStreams.scala:89-93` — push the element of source `id`, then ask it again or free
-  /// its slot.
-  fn push_out_unordered(&mut self, cx: &mut StageContext<'_>, id: u64) -> Result<(), StreamError> {
+  /// `StreamOfStreams.scala:89-105` — push the element of source `id`, then ask it again, put it behind the
+  /// others, or free its slot. Returns whether there was an element.
+  fn push_out_unordered(&mut self, cx: &mut StageContext<'_>, id: u64) -> Result<bool, StreamError> {
     let Some(idx) = self.slots.iter().position(|slot| slot.id == id) else {
       return Err(StreamError::from_message("a ready source has no slot"));
     };
-    let inlet = &self.slots[idx].inlet;
-    cx.push(OUT, inlet.grab()?).map_err(StreamError::from_protocol)?;
-    if inlet.is_closed() {
-      drop(self.slots.remove(idx));
-      return self.after_remove_unordered(cx);
+    let inner = &mut self.slots[idx].inner;
+    let element = inner.take_element()?;
+    let emits = element.is_some();
+    if let Some(element) = element {
+      cx.push(OUT, element).map_err(StreamError::from_protocol)?;
     }
-    inlet.pull()
+    if inner.is_closed() {
+      release(self.slots.remove(idx));
+      self.after_remove_unordered(cx)?;
+    } else if matches!(inner, InnerSource::Shown(_)) {
+      self.ready.push_back(id);
+    } else {
+      inner.try_pull()?;
+    }
+    Ok(emits)
   }
 }
 
@@ -222,7 +283,7 @@ impl<T: Send + 'static> SubSinkInletHandler<T> for SlotHandler<T> {
           }
         }
       } else if cx.is_available_out(OUT) {
-        return q.push_out_unordered(cx, self.id);
+        q.push_out_unordered(cx, self.id)?;
       } else {
         q.ready.push_back(self.id);
       }
@@ -240,7 +301,7 @@ impl<T: Send + 'static> SubSinkInletHandler<T> for SlotHandler<T> {
           q.remove_head_ordered(cx)?;
         }
       } else if let Some(idx) = q.slots.iter().position(|slot| slot.id == self.id) {
-        drop(q.slots.remove(idx));
+        release(q.slots.remove(idx));
         q.after_remove_unordered(cx)?;
       }
       Ok(())
@@ -275,24 +336,20 @@ struct Input<T, S> {
 impl<T: Send + 'static, S: FlattenInput<T>> InHandler for Input<T, S> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let source = cx.grab::<S>(IN)?;
-    // `Source.empty` takes no slot (`StreamOfStreams.scala:107-111,145`, `FlattenConcat.scala:70-76,281`).
-    if source.is_empty_source() {
-      return self.queue.run(|q| q.try_pull_outer(cx));
+    if let Some(presented) = source.value_presented() {
+      release(source);
+      return self.queue.run(|q| q.add_presented(cx, presented));
     }
     let sink = self.queue.run(|q| {
-      if q.slots.len() == q.width.get() {
-        return Err(StreamError::from_message("flatten capacity exceeded"));
-      }
-      let id = q.next_id;
-      q.next_id = id.checked_add(1).ok_or_else(|| StreamError::from_message("substream id exhausted"))?;
+      let id = q.next_id()?;
       let name = if q.ordered { "FlattenConcatSink" } else { "FlattenMergeSink" };
       let inlet = SubSinkInlet::new(cx, name, SlotHandler { id, queue: self.queue.clone() });
-      let should_pull = !q.ordered || (cx.is_available_out(OUT) && q.slots.is_empty());
+      let should_pull = !q.ordered || (cx.is_available_out(OUT) && !q.waits());
       if should_pull {
         inlet.pull()?;
       }
       let sink = inlet.sink();
-      q.slots.push_back(Slot { id, inlet, failure: None });
+      q.slots.push_back(Slot { id, inner: InnerSource::Running(inlet), failure: None });
       q.try_pull_outer(cx)?;
       Ok(sink)
     })?;

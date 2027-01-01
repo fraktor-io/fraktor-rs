@@ -751,6 +751,15 @@ inductive stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep
 | Finish : stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep
 | Wait : stateful_map_concat.stateful_map_concat_step.StatefulMapConcatStep
 
+/-- [fraktor_stream_domain::substream::inner_source_turn::InnerSourceTurn]
+    Source: 'crates/stream/domain/src/substream/inner_source_turn.rs', lines 22:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive substream.inner_source_turn.InnerSourceTurn where
+| AtOnce : substream.inner_source_turn.InnerSourceTurn
+| Queued : substream.inner_source_turn.InnerSourceTurn
+| Discarded : substream.inner_source_turn.InnerSourceTurn
+
 /-- [fraktor_stream_domain::substream::source_sink_end::SourceSinkEnd]
     Source: 'crates/stream/domain/src/substream/source_sink_end.rs', lines 27:0-32:1
     Visibility: public -/

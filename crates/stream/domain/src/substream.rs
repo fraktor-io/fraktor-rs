@@ -19,6 +19,7 @@
 
 mod flat_map_prefix_cancel;
 mod flat_map_prefix_downstream_action;
+mod inner_source_turn;
 mod nested_cancel_policy;
 mod source_sink_end;
 mod source_sink_pull;
@@ -35,6 +36,7 @@ mod tests;
 
 pub use flat_map_prefix_cancel::FlatMapPrefixCancel;
 pub use flat_map_prefix_downstream_action::FlatMapPrefixDownstreamAction;
+pub use inner_source_turn::InnerSourceTurn;
 pub use nested_cancel_policy::NestedCancelPolicy;
 pub use source_sink_end::SourceSinkEnd;
 pub use source_sink_pull::SourceSinkPull;

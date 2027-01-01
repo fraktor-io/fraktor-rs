@@ -19,8 +19,12 @@
 
 mod flatten_input;
 mod flatten_stage;
+mod inner_arrival;
+mod inner_source;
 mod map_concat_stage;
+mod presented_inner;
 
 pub use flatten_input::{FlattenInput, FlattenSubSource};
 pub use flatten_stage::FlattenStage;
 pub use map_concat_stage::MapConcatStage;
+pub use presented_inner::PresentedInner;
