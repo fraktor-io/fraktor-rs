@@ -28,6 +28,7 @@ use std::sync::OnceLock;
 
 use super::FsmLogReader;
 use crate::kernel::actor::fsm::logging::FsmLogEntry;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell, Weak};
 
@@ -82,7 +83,7 @@ fn dropping_every_handle_frees_the_log() {
   assert!(weak.upgrade().is_none(), "the log is freed with its last handle");
 }
 
-type Entries = LockCell<VecDeque<Arc<FsmLogEntry<i32, ReadsOnDrop>>>>;
+type Entries = LockCell<DropOneByOne<VecDeque<Arc<FsmLogEntry<i32, ReadsOnDrop>>>>>;
 
 /// Data whose `Drop` takes the lock of the log it was recorded in.
 #[derive(Clone)]

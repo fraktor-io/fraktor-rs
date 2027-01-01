@@ -31,6 +31,7 @@ use crate::kernel::actor::test_support::fsm::FsmControl;
 use crate::kernel::actor::test_support::fsm::FsmSyncProbe;
 use crate::kernel::actor::test_support::fsm::SyncSetState;
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
@@ -69,7 +70,7 @@ struct FsmShared<S, D> {
   next_sequence: u64,
   actor_ref: Option<ActorRef>,
   started: bool,
-  state_names: Arc<Vec<S>>,
+  state_names: Arc<DropOneByOne<Vec<S>>>,
 }
 
 /// The handle a test and a state machine hold between them.
@@ -131,7 +132,7 @@ impl<S, D> FsmHandle<S, D> {
           next_sequence: 0,
           actor_ref: None,
           started: false,
-          state_names: Arc::new(Vec::new()),
+          state_names: Arc::new(DropOneByOne::default()),
         },
       )),
     }
@@ -294,7 +295,8 @@ impl<S, D> FsmHandle<S, D> {
   /// the machine from outside reads them to tell whether a move it
   /// asks for can take place at all.
   pub fn set_state_names(&self, names: Vec<S>) {
-    let replaced = self.shared.with(|shared| mem::replace(&mut shared.state_names, Arc::new(names)));
+    let names = Arc::new(DropOneByOne(names));
+    let replaced = self.shared.with(|shared| mem::replace(&mut shared.state_names, names));
     drop(replaced);
   }
 

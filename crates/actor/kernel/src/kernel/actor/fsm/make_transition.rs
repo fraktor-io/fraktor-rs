@@ -219,7 +219,7 @@ where
       sender.send_message(reply, self_ref.clone());
     }
     if decision.reported {
-      for handler in &mut self.transition_handlers {
+      for handler in self.transition_handlers.iter_mut() {
         match handler {
           | TransitionHandler::Plain(handler) => {
             handler(context, &current_state, &next_state, current_data, data.as_ref().unwrap_or(current_data));

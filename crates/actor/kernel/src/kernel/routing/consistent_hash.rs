@@ -25,8 +25,16 @@ use core::{fmt::Display, num::NonZeroU32};
 
 use fraktor_actor_domain::routing::ConsistentHashRing;
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::routing::consistent_hashing::ConsistentHashKey;
 use crate::kernel::routing::MurmurHash;
+use crate::kernel::UserValue;
+
+/// The owner of each place in the ring.
+type Owners<T> = DropOneByOne<BTreeMap<i32, T>>;
+
+/// The nodes that wait behind the owner of a place, in their order.
+type Collisions<T> = DropOneByOne<BTreeMap<i32, DropOneByOne<Vec<T>>>>;
 
 /// Consistent-hashing node ring with virtual nodes and order-independent
 /// collision resolution.
@@ -38,11 +46,11 @@ use crate::kernel::routing::MurmurHash;
 /// other claimants are retained so they take over if the owner is removed.
 #[derive(Clone, Debug)]
 pub struct ConsistentHash<T> {
-  nodes: BTreeMap<i32, T>,
-  collisions: BTreeMap<i32, Vec<T>>,
+  nodes: Owners<T>,
+  collisions: Collisions<T>,
   virtual_nodes_factor: NonZeroU32,
   node_hash_ring: Vec<i32>,
-  node_ring: Vec<T>,
+  node_ring: DropOneByOne<Vec<T>>,
 }
 
 impl<T: Clone + Display> ConsistentHash<T> {
@@ -53,8 +61,8 @@ impl<T: Clone + Display> ConsistentHash<T> {
   /// `virtualNodesFactor must be >= 1` (`ConsistentHash.scala:43`, `:135`).
   #[must_use]
   pub fn new(nodes: impl IntoIterator<Item = T>, virtual_nodes_factor: NonZeroU32) -> Self {
-    let mut ring_nodes = BTreeMap::new();
-    let mut collisions = BTreeMap::new();
+    let mut ring_nodes = DropOneByOne::default();
+    let mut collisions = DropOneByOne::default();
     for node in nodes {
       Self::claim(&mut ring_nodes, &mut collisions, node, virtual_nodes_factor);
     }
@@ -95,10 +103,7 @@ impl<T: Clone + Display> ConsistentHash<T> {
     let node_hash = MurmurHash::string_hash(&node_key);
     for vnode in 1..=self.virtual_nodes_factor.get() {
       let hash = MurmurHash::concatenate_node_hash(node_hash, vnode as i32);
-      let remaining: Vec<T> = Self::claimants(&nodes, &collisions, hash)
-        .into_iter()
-        .filter(|candidate| candidate.to_string() != node_key)
-        .collect();
+      let remaining = Self::other_claimants(&nodes, &collisions, hash, &node_key);
       Self::set_claimants(&mut nodes, &mut collisions, hash, remaining);
     }
     Self::from_parts(nodes, collisions, self.virtual_nodes_factor)
@@ -134,64 +139,59 @@ impl<T: Clone + Display> ConsistentHash<T> {
     self.node_ring.get(index)
   }
 
-  fn from_parts(nodes: BTreeMap<i32, T>, collisions: BTreeMap<i32, Vec<T>>, virtual_nodes_factor: NonZeroU32) -> Self {
+  fn from_parts(nodes: Owners<T>, collisions: Collisions<T>, virtual_nodes_factor: NonZeroU32) -> Self {
     let mut node_hash_ring = Vec::with_capacity(nodes.len());
-    let mut node_ring = Vec::with_capacity(nodes.len());
-    for (&hash, node) in &nodes {
+    let mut node_ring = DropOneByOne(Vec::with_capacity(nodes.len()));
+    for (&hash, node) in nodes.iter() {
       node_hash_ring.push(hash);
       node_ring.push(node.clone());
     }
     Self { nodes, collisions, virtual_nodes_factor, node_hash_ring, node_ring }
   }
 
-  fn claimants(nodes: &BTreeMap<i32, T>, collisions: &BTreeMap<i32, Vec<T>>, hash: i32) -> Vec<T> {
-    let Some(owner) = nodes.get(&hash) else {
-      return Vec::new();
-    };
-    let mut list = Vec::new();
-    list.push(owner.clone());
-    if let Some(others) = collisions.get(&hash) {
-      list.extend(others.iter().cloned());
-    }
-    list
-  }
-
-  fn set_claimants(nodes: &mut BTreeMap<i32, T>, collisions: &mut BTreeMap<i32, Vec<T>>, hash: i32, claimants: Vec<T>) {
-    if claimants.is_empty() {
-      nodes.remove(&hash);
-      collisions.remove(&hash);
-      return;
-    }
-    let mut keyed: Vec<(String, T)> = claimants.into_iter().map(|node| (node.to_string(), node)).collect();
-    keyed.sort_by(|left, right| left.0.cmp(&right.0));
-    let mut iter = keyed.into_iter().map(|(_, node)| node);
-    if let Some(owner) = iter.next() {
-      nodes.insert(hash, owner);
-      let others: Vec<T> = iter.collect();
-      if others.is_empty() {
-        collisions.remove(&hash);
-      } else {
-        collisions.insert(hash, others);
+  /// Copies the nodes at `hash` except the one named `node_key`, the owner first.
+  fn other_claimants(nodes: &Owners<T>, collisions: &Collisions<T>, hash: i32, node_key: &str) -> DropOneByOne<Vec<T>> {
+    let mut others = DropOneByOne::<Vec<T>>::default();
+    let waiting = collisions.get(&hash).into_iter().flat_map(|waiting| waiting.iter());
+    for node in nodes.get(&hash).into_iter().chain(waiting) {
+      if node.to_string() != node_key {
+        others.push(node.clone());
       }
     }
+    others
   }
 
-  fn claim(
-    nodes: &mut BTreeMap<i32, T>,
-    collisions: &mut BTreeMap<i32, Vec<T>>,
-    node: T,
-    virtual_nodes_factor: NonZeroU32,
-  ) {
+  /// Gives the place at `hash` to `claimants`. What they replace goes one by one.
+  fn set_claimants(nodes: &mut Owners<T>, collisions: &mut Collisions<T>, hash: i32, claimants: DropOneByOne<Vec<T>>) {
+    let mut keyed = DropOneByOne(Vec::with_capacity(claimants.len()));
+    for node in claimants {
+      keyed.push((node.to_string(), node));
+    }
+    keyed.sort_by(|left: &(String, T), right| left.0.cmp(&right.0));
+    let mut sorted = keyed.into_iter().map(|(_, node)| node);
+    let owner = sorted.next();
+    let mut waiting = DropOneByOne::<Vec<T>>::default();
+    waiting.extend(sorted);
+    drop(DropOneByOne(match owner {
+      | Some(owner) => nodes.insert(hash, owner),
+      | None => nodes.remove(&hash),
+    }));
+    if waiting.is_empty() {
+      collisions.remove(&hash);
+    } else {
+      collisions.insert(hash, waiting);
+    }
+  }
+
+  fn claim(nodes: &mut Owners<T>, collisions: &mut Collisions<T>, node: T, virtual_nodes_factor: NonZeroU32) {
+    let node = UserValue::new(node);
     let node_key = node.to_string();
     let node_hash = MurmurHash::string_hash(&node_key);
     for vnode in 1..=virtual_nodes_factor.get() {
       let hash = MurmurHash::concatenate_node_hash(node_hash, vnode as i32);
-      let mut others: Vec<T> = Self::claimants(nodes, collisions, hash)
-        .into_iter()
-        .filter(|candidate| candidate.to_string() != node_key)
-        .collect();
-      others.push(node.clone());
-      Self::set_claimants(nodes, collisions, hash, others);
+      let mut claimants = Self::other_claimants(nodes, collisions, hash, &node_key);
+      claimants.push(T::clone(&node));
+      Self::set_claimants(nodes, collisions, hash, claimants);
     }
   }
 }
