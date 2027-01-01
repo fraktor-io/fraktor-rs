@@ -339,6 +339,24 @@ fn sink(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
   Some(Box::new(move || line.hear_behind(PLAIN)))
 }
 
+/// The elements with which a `wireTap` calls its function, which fails for the first one with the first value.
+pub(crate) fn calls_of_a_tap(seats: &Seats, journal: &Journal, attributes: Attributes) -> Vec<u32> {
+  let calls = Arc::new(Mutex::new(Vec::new()));
+  let (held, called) = (seats.clone(), calls.clone());
+  let tap = move |number: u32| {
+    called.lock().expect("calls").push(number);
+    if number == 0 {
+      panic_any(error(&held, 0));
+    }
+  };
+  let mut line = Line::asking(journal, numbers().wire_tap_foreach(tap), attributes);
+  line.send(0);
+  line.ask();
+  line.send(PLAIN);
+  let calls = calls.lock().expect("calls");
+  calls.clone()
+}
+
 /// An element whose first clone fails, if it has seats.
 struct Fickle(Option<(Seats, AtomicBool)>);
 
