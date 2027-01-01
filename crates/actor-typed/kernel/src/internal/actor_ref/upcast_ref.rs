@@ -44,8 +44,16 @@ impl<T: 'static, U: Send + 'static> ActorRefImpl<U> for UpcastRef<T, U> {
     self.inner.tell_any(ErasedMessage::new(message));
   }
 
-  fn tell_made_from(&self, message: U, event: Message) {
-    self.inner.tell_any(ErasedMessage::new(message).made_from(event));
+  fn envelope(&self, message: U) -> Option<Message> {
+    self.inner.envelope_any(ErasedMessage::new(message))
+  }
+
+  fn envelope_boxed(&self, message: ErasedMessage) -> Option<Message> {
+    self.inner.envelope_any(message)
+  }
+
+  fn envelope_any(&self, message: ErasedMessage) -> Option<Message> {
+    self.inner.envelope_any(message)
   }
 
   fn tell_boxed(&self, message: ErasedMessage) {

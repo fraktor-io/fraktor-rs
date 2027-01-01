@@ -56,7 +56,7 @@ const MAIN: &str = "failure_report_boundary";
 const SEED: &str = "0x3991";
 const WALKS: (usize, usize) = (300, 3);
 const MUTANT_WALKS: (usize, usize) = (20, 2);
-const SOURCES: [Source; 11] = [
+const SOURCES: [Source; 12] = [
   Source::OutsideSend,
   Source::RefusedSend,
   Source::FailedCheck,
@@ -67,6 +67,7 @@ const SOURCES: [Source; 11] = [
   Source::HeldSend,
   Source::LeftMessage,
   Source::FailedTask,
+  Source::TypedEvent,
   Source::UncaughtError,
 ];
 
@@ -75,6 +76,9 @@ type Case = (Source, Handler, Thrown);
 
 /// The log of a `Terminate` that could not go to the dead letters (`dispatch/Mailbox.scala:338-344`).
 const LEFT_BEHIND: &str = "error while enqueuing Terminate() to deadLetters: null";
+
+/// What the guardian fails with when the executor refuses the start of its child.
+const REFUSAL: &str = "registerForExecution was rejected twice!";
 
 /// Lets `source` fail once, and checks that it is reported once.
 fn fail_at((source, handler, thrown): Case) -> Stage {
@@ -123,9 +127,20 @@ fn the_panic_of_a_subscriber_reaches_the_sender() {
   assert_eq!((stage.raised(), stage.reports()), (Raised::ByHandler, 1));
 }
 
-// A typed actor gets an event in a form of its own, and the making of that form stands in the send.
+// The publication tells the subscriber the event (`event/EventStream.scala:51-54`), here in the form
+// that a typed actor reads.
 #[test]
-fn the_panic_of_the_handler_at_an_event_for_a_typed_actor_reaches_the_publisher() {
+fn the_panic_of_the_handler_at_an_event_for_a_typed_actor_is_no_second_failure() {
+  for thrown in [Thrown::Quiet, Thrown::PanicsInDrop] {
+    let stage = fail_at((Source::TypedEvent, Handler::Panics, thrown));
+    assert_eq!((stage.raised(), stage.dropped()), (Raised::ByHandler, 1));
+    assert_goes_on(stage, 1);
+  }
+}
+
+// The making of that form stands in the send.
+#[test]
+fn the_panic_of_the_handler_at_the_form_of_an_event_for_a_typed_actor_reaches_the_publisher() {
   for thrown in [Thrown::Quiet, Thrown::PanicsInDrop] {
     let mut stage = Stage::start(Source::OutsideSend, Handler::Panics, thrown);
     stage.fail_at_event_for_typed_actor();
@@ -174,6 +189,30 @@ fn the_panic_of_the_handler_at_the_start_of_a_pool_fails_its_parent() {
   stage.fail_behind_start_of_pool();
   assert_eq!((stage.raised(), stage.reports(), stage.dropped()), (Raised::NoPanic, 1, 1));
   assert_eq!((stage.starts(), stage.stops(), stage.next_handled()), (1, 0, 1), "the pool goes on");
+}
+
+// The report of the held send comes before the start here. So its panic is there already when the
+// executor refuses the start, and must not get lost.
+#[test]
+fn the_panic_of_the_handler_outlives_the_refusal_of_the_start_behind_it() {
+  for (handler, cause) in [(Handler::Returns, Some(REFUSAL)), (Handler::Panics, None)] {
+    let mut stage = Stage::start(Source::OutsideSend, handler, Thrown::PanicsInDrop);
+    stage.fail_before_refused_start(false);
+    assert_eq!((stage.reports(), stage.starts()), (1, 1), "only the actor of before has started");
+    assert_eq!(stage.guardian_failures(), [cause.map(String::from)], "the guardian fails with what came first");
+  }
+}
+
+// A pool sends on what it has held only behind the refusal. Pekko never sends it then, and the parent
+// fails with what `cell.start()` throws (`actor/RepointableActorRef.scala:112-133`).
+#[test]
+fn the_refusal_of_the_start_of_a_pool_outlives_the_panic_of_the_handler_behind_it() {
+  for handler in [Handler::Returns, Handler::Panics] {
+    let mut stage = Stage::start(Source::OutsideSend, handler, Thrown::PanicsInDrop);
+    stage.fail_before_refused_start(true);
+    assert_eq!((stage.reports(), stage.starts()), (1, 2), "the routee has started as well");
+    assert_eq!(stage.guardian_failures(), [Some(String::from(REFUSAL))]);
+  }
 }
 
 // `actor/dungeon/FaultHandling.scala:235-245`
@@ -352,6 +391,7 @@ impl ReplayDriver for ReportDriver {
       | "mutantKeepsValue"
       | "mutantReportsRefusalTwice"
       | "mutantReportsCheckTwice"
+      | "mutantReportsTypedEventTwice"
       | "mutantSparesSendingActor"
       | "mutantNoticeEndsSystem"
       | "mutantSkipsEmergencyStop"
@@ -437,7 +477,7 @@ type ExpectedDiff = (&'static str, &'static str, &'static str);
 
 fn rejects_each_mutant(mode: ReplayMode) {
   let quiet = |source| (source, Handler::Panics, Thrown::Quiet);
-  let mutants: [(&str, Case, &[ExpectedDiff]); 14] = [
+  let mutants: [(&str, Case, &[ExpectedDiff]); 15] = [
     ("SwallowsHandlerPanic", quiet(Source::OutsideSend), &[("raised", "NoPanic", "ByHandler")]),
     (
       "LeaksDropPanic",
@@ -457,6 +497,7 @@ fn rejects_each_mutant(mode: ReplayMode) {
     ("KeepsValue", (Source::UncaughtError, Handler::Returns, Thrown::Quiet), &[("dropped", "0", "1")]),
     ("ReportsRefusalTwice", quiet(Source::RefusedSend), &[("reports", "2", "1")]),
     ("ReportsCheckTwice", quiet(Source::FailedCheck), &[("reports", "2", "1")]),
+    ("ReportsTypedEventTwice", quiet(Source::TypedEvent), &[("reports", "2", "1")]),
     ("SparesSendingActor", quiet(Source::ActorSend), &[("starts", "1", "2"), ("stops", "0", "1")]),
     ("NoticeEndsSystem", quiet(Source::OwnNotice), &[("starts", "1", "2")]),
     ("SkipsEmergencyStop", quiet(Source::FailedNotice), &[("stops", "0", "1"), ("emergencies", "0", "1")]),

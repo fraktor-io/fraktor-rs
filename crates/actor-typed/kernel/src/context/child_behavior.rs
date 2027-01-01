@@ -22,8 +22,9 @@ use core::{
   fmt,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef as ClassicActorRef, supervision::ActorError, Props as ClassicProps,
+use fraktor_actor_kernel::kernel::{
+  actor::{supervision::ActorError, Props as ClassicProps},
+  message::Message,
 };
 
 use crate::{
@@ -54,7 +55,7 @@ pub struct ChildBehavior {
   behavior: Arc<dyn ErasedBehavior>,
   same_instance: fn(&dyn Any, &dyn Any) -> bool,
   describe: fn(&dyn Any, &mut fmt::Formatter<'_>) -> fmt::Result,
-  tell_classic: fn(ErasedMessage, &ClassicActorRef),
+  carry: fn(ErasedMessage) -> Message,
 }
 
 /// A behavior whose message type is erased, which still starts in a context
@@ -89,7 +90,7 @@ impl ChildBehavior {
       behavior: Arc::new(behavior),
       same_instance: same_instance::<U>,
       describe: describe::<U>,
-      tell_classic: tell_classic::<U>,
+      carry: carry_erased::<U>,
     }
   }
 
@@ -123,14 +124,14 @@ impl ChildBehavior {
     self.behavior.classic_props(props)
   }
 
-  /// Returns how to send a message of the erased type to the actor that
-  /// runs this behavior.
-  pub(crate) fn tell_classic(&self) -> fn(ErasedMessage, &ClassicActorRef) {
-    self.tell_classic
+  /// Returns how to put a message of the erased type in the envelope that the
+  /// actor that runs this behavior reads.
+  pub(crate) fn carry(&self) -> fn(ErasedMessage) -> Message {
+    self.carry
   }
 }
 
-/// Sends `message` to the child's actor.
+/// Puts `message` in the envelope that the child's actor reads.
 ///
 /// # Panics
 ///
@@ -138,16 +139,12 @@ impl ChildBehavior {
 /// reference [`ActorContext::spawn_child`](crate::context::ActorContext::spawn_child)
 /// returns takes any message, and a caller that restores the child's type
 /// sends only messages of that type.
-fn tell_classic<U: Send + 'static>(message: ErasedMessage, target: &ClassicActorRef) {
+fn carry_erased<U: Send + 'static>(message: ErasedMessage) -> Message {
   if TypeId::of::<U>() == TypeId::of::<Box<dyn Any + Send>>() {
-    message.deliver(target);
-    return;
+    return message.into_message();
   }
-  let (message, event) = message.into_parts();
-  match message.downcast::<U>() {
-    | Ok(message) => {
-      target.tell(CarriedMessage::new(*message).into_message().made_from(event), target.no_sender());
-    },
+  match message.into_payload().downcast::<U>() {
+    | Ok(message) => CarriedMessage::new(*message).into_message(),
     | Err(_) => panic!("a child whose messages are of type {} was sent a message of another type", type_name::<U>()),
   }
 }
@@ -172,7 +169,7 @@ impl Clone for ChildBehavior {
       behavior: self.behavior.clone(),
       same_instance: self.same_instance,
       describe: self.describe,
-      tell_classic: self.tell_classic,
+      carry: self.carry,
     }
   }
 }

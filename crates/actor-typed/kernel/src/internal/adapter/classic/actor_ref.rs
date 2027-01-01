@@ -52,8 +52,16 @@ impl<T: 'static> ActorRefImpl<T> for ClassicRef<T> {
     self.target.tell((self.carry)(message), self.target.no_sender());
   }
 
-  fn tell_made_from(&self, message: T, event: Message) {
-    self.target.tell((self.carry)(message).made_from(Some(event)), self.target.no_sender());
+  fn envelope(&self, message: T) -> Option<Message> {
+    Some((self.carry)(message))
+  }
+
+  fn envelope_boxed(&self, message: ErasedMessage) -> Option<Message> {
+    Some(message.into_message())
+  }
+
+  fn envelope_any(&self, message: ErasedMessage) -> Option<Message> {
+    Some(message.into_message())
   }
 
   fn tell_boxed(&self, message: ErasedMessage) {

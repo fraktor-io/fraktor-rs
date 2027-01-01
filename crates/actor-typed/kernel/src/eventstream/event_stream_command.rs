@@ -61,9 +61,9 @@ pub(crate) enum CommandKind {
   DeclareSubclass(DeclareLink),
 }
 
-type Deliver = Arc<dyn Fn(&dyn Any, Option<Message>, &EventConversions) + Send + Sync>;
+type Convert = Arc<dyn Fn(&dyn Any, &EventConversions) -> Option<Message> + Send + Sync>;
 
-/// A typed subscriber, the event class it listens to, and the delivery that
+/// A typed subscriber, the event class it listens to, and the conversion that
 /// turns a published event of that class into the subscriber's message.
 ///
 /// Mirrors the `subscriber` and `topic` of Pekko's `EventStream.Subscribe`.
@@ -74,23 +74,19 @@ pub(crate) struct Subscription {
   subscriber: ActorRef<Infallible>,
   topic: EventClass,
   carried: fn(&mut EventConversions),
-  deliver: Deliver,
+  convert: Convert,
 }
 
 impl Subscription {
   /// Subscribes `subscriber` to `E` and the declared subclasses of `E`.
   pub(crate) fn new<E: Clone + Send + 'static>(subscriber: ActorRef<E>) -> Self {
     let key = subscriber.to_nothing();
-    let deliver: Deliver = Arc::new(move |event: &dyn Any, dead_letter, conversions: &EventConversions| {
-      let event = event.downcast_ref::<E>().cloned().or_else(|| conversions.convert::<E>(event));
-      match (event, dead_letter) {
-        | (Some(event), Some(dead_letter)) => subscriber.tell_made_from(event, dead_letter),
-        | (Some(event), None) => subscriber.tell(event),
-        | (None, _) => {},
-      }
+    let convert: Convert = Arc::new(move |event: &dyn Any, conversions: &EventConversions| {
+      let event = event.downcast_ref::<E>().cloned().or_else(|| conversions.convert::<E>(event))?;
+      subscriber.envelope(event)
     });
     let topic = EventClass::of::<CarriedMessage<E>>();
-    Self { subscriber: key, topic, carried: EventConversions::carried::<E>, deliver }
+    Self { subscriber: key, topic, carried: EventConversions::carried::<E>, convert }
   }
 
   pub(crate) fn subscriber(&self) -> &ActorRef<Infallible> {
@@ -106,10 +102,9 @@ impl Subscription {
     (self.carried)(conversions);
   }
 
-  /// Hands `event`, which is of the subscribed type or of a declared subclass,
-  /// to the subscriber. `dead_letter` is the kernel event that `event` stands for, when it is a
-  /// dead letter or a suppressed one.
-  pub(crate) fn deliver(&self, event: &dyn Any, dead_letter: Option<Message>, conversions: &EventConversions) {
-    (self.deliver)(event, dead_letter, conversions);
+  /// Makes the message of the subscriber of `event`, which is of the subscribed type or of a
+  /// declared subclass.
+  pub(crate) fn convert(&self, event: &dyn Any, conversions: &EventConversions) -> Option<Message> {
+    (self.convert)(event, conversions)
   }
 }

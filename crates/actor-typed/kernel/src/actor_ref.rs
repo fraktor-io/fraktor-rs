@@ -85,15 +85,13 @@ impl<T> ActorRef<T> {
     }
   }
 
-  /// Sends `message`, which was made from the dead letter `event`, to the actor.
-  ///
-  /// If the actor does not take it, the dead letters get `event` and not `message`, as a
-  /// subscriber of Pekko is told the event itself (`event/EventStream.scala:51-54`).
+  /// Returns what [`tell`](Self::tell) sends to the kernel's actor for `message`, and sends
+  /// nothing ([`ActorRefImpl::envelope`]).
   #[doc(hidden)]
-  pub fn tell_made_from(&self, message: T, event: Message) {
+  pub fn envelope(&self, message: T) -> Option<Message> {
     match &self.inner {
-      | ActorRefInner::Classic { target, carry } => target.tell_no_sender(carry(message).made_from(Some(event))),
-      | ActorRefInner::Dynamic(inner) => inner.tell_made_from(message, event),
+      | ActorRefInner::Classic { carry, .. } => Some(carry(message)),
+      | ActorRefInner::Dynamic(inner) => inner.envelope(message),
     }
   }
 

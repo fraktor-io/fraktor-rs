@@ -48,8 +48,8 @@ impl<T: Send + Sync + 'static> ActorRefImpl<T> for ClassicMessageRef<T> {
     self.target.tell(message, self.target.no_sender());
   }
 
-  fn tell_made_from(&self, message: T, event: Message) {
-    self.target.tell(Message::new(message).made_from(Some(event)), self.target.no_sender());
+  fn envelope(&self, message: T) -> Option<Message> {
+    Some(Message::new(message))
   }
 
   fn path(&self) -> &ActorPath {

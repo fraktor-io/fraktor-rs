@@ -45,8 +45,16 @@ impl<U: Send + 'static> ActorRefImpl<U> for AnyActorRef<U> {
     self.target.tell_boxed(ErasedMessage::new(message));
   }
 
-  fn tell_made_from(&self, message: U, event: Message) {
-    self.target.tell_boxed(ErasedMessage::new(message).made_from(event));
+  fn envelope(&self, message: U) -> Option<Message> {
+    self.target.envelope_boxed(ErasedMessage::new(message))
+  }
+
+  fn envelope_boxed(&self, message: ErasedMessage) -> Option<Message> {
+    self.target.envelope_boxed(message)
+  }
+
+  fn envelope_any(&self, message: ErasedMessage) -> Option<Message> {
+    self.target.envelope_any(message)
   }
 
   fn tell_boxed(&self, message: ErasedMessage) {

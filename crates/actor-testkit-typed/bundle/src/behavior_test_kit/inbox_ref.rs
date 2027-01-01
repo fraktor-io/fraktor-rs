@@ -48,7 +48,7 @@ impl<T: Send + 'static> ActorRefImpl<T> for InboxRef<T> {
   }
 
   fn tell_any(&self, message: ErasedMessage) {
-    let (message, _) = message.into_parts();
+    let message = message.into_payload();
     if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
       self.queue.push(Box::new(message));
     } else {

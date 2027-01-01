@@ -130,12 +130,14 @@ impl EventStreamAdapter {
     stream.subscribe_handing_over(subscriber, subscription.topic(), move |event| {
       let conversions = conversions.current();
       let dead_letter = event.dead_letter_event();
+      let mut converted = None;
       event.inspect_payload(|payload| {
         conversions.with_event(payload, &mut |event| {
           let dead_letter = dead_letter.clone().or_else(|| AllDeadLetters::kernel_dead_letter(event));
-          subscription.deliver(event, dead_letter, &conversions);
+          converted = subscription.convert(event, &conversions).map(|message| message.made_from(dead_letter));
         });
       });
+      converted
     });
     Ok(())
   }

@@ -41,6 +41,28 @@ impl<M: Send + 'static> ProbeRef<M> {
   pub(crate) fn new(actor: ActorRef<ProbeCommand<M>>) -> Self {
     Self { actor }
   }
+
+  /// Takes the message of the probe out of `message`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `message` is not an `M`.
+  fn typed(message: ErasedMessage) -> M {
+    let message = message.into_payload();
+    if TypeId::of::<M>() == TypeId::of::<Box<dyn Any + Send>>() {
+      let wrapped: Box<dyn Any + Send> = Box::new(message);
+      return *wrapped.downcast::<M>().expect("M is Box<dyn Any + Send>");
+    }
+    match message.downcast::<M>() {
+      | Ok(typed) => *typed,
+      | Err(other) => {
+        // The drop of the message may panic, too, and must not meet the panic
+        // below.
+        drop(DropOneByOne(Some(other)));
+        panic!("ProbeRef expecting {} received a message of an incompatible type", core::any::type_name::<M>())
+      },
+    }
+  }
 }
 
 impl<M: Send + 'static> ActorRefImpl<M> for ProbeRef<M> {
@@ -48,30 +70,16 @@ impl<M: Send + 'static> ActorRefImpl<M> for ProbeRef<M> {
     self.actor.tell(ProbeCommand::Message(message));
   }
 
-  fn tell_made_from(&self, message: M, event: Message) {
-    self.actor.tell_made_from(ProbeCommand::Message(message), event);
+  fn envelope(&self, message: M) -> Option<Message> {
+    self.actor.envelope(ProbeCommand::Message(message))
   }
 
   fn tell_any(&self, message: ErasedMessage) {
-    let (message, event) = message.into_parts();
-    let typed = if TypeId::of::<M>() == TypeId::of::<Box<dyn Any + Send>>() {
-      let wrapped: Box<dyn Any + Send> = Box::new(message);
-      *wrapped.downcast::<M>().expect("M is Box<dyn Any + Send>")
-    } else {
-      match message.downcast::<M>() {
-        | Ok(typed) => *typed,
-        | Err(other) => {
-          // The drop of the message may panic, too, and must not meet the panic
-          // below.
-          drop(DropOneByOne(Some(other)));
-          panic!("ProbeRef expecting {} received a message of an incompatible type", core::any::type_name::<M>())
-        },
-      }
-    };
-    match event {
-      | Some(event) => self.tell_made_from(typed, event),
-      | None => self.tell(typed),
-    }
+    self.tell(Self::typed(message));
+  }
+
+  fn envelope_any(&self, message: ErasedMessage) -> Option<Message> {
+    self.envelope(Self::typed(message))
   }
 
   fn path(&self) -> &ActorPath {

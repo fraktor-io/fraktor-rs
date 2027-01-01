@@ -12,6 +12,9 @@
 // scheduler and the uncaught exception handler have nobody above them, so what the handler throws
 // there reaches no actor.
 //
+// The publication of an event is a send to each subscriber. A typed subscriber gets the event in a
+// form of its own. The send of that form fails as any other, and is reported once.
+//
 // The run of an actor that has stopped sends the system messages that it still has to the dead
 // letters. A send for them may fail as well. What the handler throws there ends in the run.
 //
@@ -22,7 +25,7 @@
 // anybody, also not while the panic of the handler unwinds, where it would end the process.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-179, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:58-64, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:91-102, actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:541-544, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:579-581, actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:100-116, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-276, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-133, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250, actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-880, actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:327-345
+// impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-179, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:58-64, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:91-102, actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:541-544, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:579-581, actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:100-116, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-276, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-133, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250, actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-880, actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:327-345, actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
 // spec: no counterpart.
 // Differences: a value may fail as it is dropped, which the garbage collector never does.
 module failure_report_rules {
@@ -32,6 +35,7 @@ module failure_report_rules {
     | RefusedSend
     | FailedCheck
     | FailedTask
+    | TypedEvent
     | ActorSend
     | OwnNotice
     | FailedNotice
@@ -70,7 +74,7 @@ module failure_report_rules {
 
   // fraktor-added: whether a caller outside the system stands above the report.
   pure def isFromOutside(source: Source): bool =
-    Set(OutsideSend, RefusedSend, FailedCheck, FailedTask).contains(source)
+    Set(OutsideSend, RefusedSend, FailedCheck, FailedTask, TypedEvent).contains(source)
 
   // fraktor-added: a failed check carries an error of the library, and no value of the user.
   pure def carriesValue(source: Source): bool = source != FailedCheck
@@ -144,6 +148,7 @@ module failure_report_boundary {
     RefusedSend,
     FailedCheck,
     FailedTask,
+    TypedEvent,
     ActorSend,
     OwnNotice,
     FailedNotice,
@@ -361,6 +366,12 @@ module failure_report_boundary {
     state' = { ...failed(state), reports: 2 },
   }
 
+  // fraktor-added: negative control, the panic of the handler at an event for a typed actor is reported as another failure.
+  action mutantReportsTypedEventTwice: bool = all {
+    isAbout(state, TypedEvent, Panics, Quiet),
+    state' = { ...failed(state), reports: 2 },
+  }
+
   // fraktor-added: negative control, the actor that sends hears nothing of the panic of the handler.
   action mutantSparesSendingActor: bool = all {
     isAbout(state, ActorSend, Panics, Quiet),
@@ -449,6 +460,13 @@ module failure_report_boundary {
   action mutantStepReportsCheckTwice: bool = any {
     startWith(FailedCheck, Panics, Quiet),
     mutantReportsCheckTwice,
+    goOn,
+  }
+
+  // fraktor-added: walks that take `mutantReportsTypedEventTwice`.
+  action mutantStepReportsTypedEventTwice: bool = any {
+    startWith(TypedEvent, Panics, Quiet),
+    mutantReportsTypedEventTwice,
     goOn,
   }
 
@@ -580,6 +598,14 @@ module failure_report_boundary {
     .then(goOn)
     .expect(state.nextHandled == 0 and state.othersHandled == 0 and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
+  run handlerPanicAtTypedEventReachesPublisherTest = init
+    .then(startWith(TypedEvent, Panics, PanicsInDrop))
+    .then(raiseFailure)
+    .expect(state.raised == ByHandler and state.reports == 1 and state.dropped == 1 and invariant)
+    .then(goOn)
+    .expect(state.nextHandled == 1 and state.othersHandled == 1 and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:327-345
   run handlerPanicAtLeftMessageStaysInRunTest = init
     .then(startWith(LeftMessage, Panics, PanicsInDrop))
@@ -667,6 +693,12 @@ module failure_report_boundary {
     .then(startWith(HeldSend, Panics, Quiet))
     .then(mutantHeldActorNeverStarts)
     .expect(not(actorMeetsItsFate(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `failureIsReportedOnce`.
+  run mutantReportsTypedEventTwiceTest = init
+    .then(startWith(TypedEvent, Panics, Quiet))
+    .then(mutantReportsTypedEventTwice)
+    .expect(not(failureIsReportedOnce(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `handlerPanicReachesSender`.
   run mutantLeavesRunOfStoppedActorTest = init

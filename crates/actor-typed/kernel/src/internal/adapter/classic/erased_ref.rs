@@ -29,7 +29,7 @@ use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 /// The reference a context gives back for a child it spawned, before the
 /// caller restores the child's message type.
 ///
-/// A message of the erased type is sent through `tell`, which the child's
+/// A message of the erased type goes through `carry`, which the child's
 /// [`ChildBehavior`](crate::context::ChildBehavior) made knowing the child's
 /// message type: it puts the message in the envelope of that type, so the
 /// child's adapter receives one kind of envelope whichever reference sent it.
@@ -40,21 +40,21 @@ use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 pub(crate) struct ErasedClassicRef {
   target: ClassicActorRef,
   path: Once<ActorPath>,
-  tell: fn(ErasedMessage, &ClassicActorRef),
+  carry: fn(ErasedMessage) -> Message,
   spawned: bool,
 }
 
 impl ErasedClassicRef {
-  /// Wraps `target`, sending a message of the erased type through `tell`.
-  pub(crate) fn new(target: ClassicActorRef, tell: fn(ErasedMessage, &ClassicActorRef)) -> Self {
-    Self { target, path: Once::new(), tell, spawned: false }
+  /// Wraps `target`, sending a message of the erased type as `carry` makes it.
+  pub(crate) fn new(target: ClassicActorRef, carry: fn(ErasedMessage) -> Message) -> Self {
+    Self { target, path: Once::new(), carry, spawned: false }
   }
 
   /// Wraps `target`, a child the context spawned for a behavior, sending a
-  /// message of the erased type through `tell`, which the child's
+  /// message of the erased type as `carry` makes it, which the child's
   /// [`ChildBehavior`](crate::context::ChildBehavior) made.
-  pub(crate) fn spawned(target: ClassicActorRef, tell: fn(ErasedMessage, &ClassicActorRef)) -> Self {
-    Self { spawned: true, ..Self::new(target, tell) }
+  pub(crate) fn spawned(target: ClassicActorRef, carry: fn(ErasedMessage) -> Message) -> Self {
+    Self { spawned: true, ..Self::new(target, carry) }
   }
 }
 
@@ -63,12 +63,20 @@ impl ActorRefImpl<Box<dyn Any + Send>> for ErasedClassicRef {
     self.tell_boxed(ErasedMessage::new(message));
   }
 
-  fn tell_made_from(&self, message: Box<dyn Any + Send>, event: Message) {
-    self.tell_boxed(ErasedMessage::new(message).made_from(event));
+  fn envelope(&self, message: Box<dyn Any + Send>) -> Option<Message> {
+    self.envelope_boxed(ErasedMessage::new(message))
+  }
+
+  fn envelope_boxed(&self, message: ErasedMessage) -> Option<Message> {
+    Some((self.carry)(message))
+  }
+
+  fn envelope_any(&self, message: ErasedMessage) -> Option<Message> {
+    Some(message.into_message())
   }
 
   fn tell_boxed(&self, message: ErasedMessage) {
-    (self.tell)(message, &self.target);
+    self.target.tell((self.carry)(message), self.target.no_sender());
   }
 
   fn tell_any(&self, message: ErasedMessage) {

@@ -19,7 +19,10 @@
 use alloc::sync::Arc;
 use core::convert::Infallible;
 
-use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef},
+  message::Message,
+};
 
 use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 
@@ -41,6 +44,10 @@ impl<T> ActorRefImpl<Infallible> for NothingRef<T> {
 
   fn tell_any(&self, message: ErasedMessage) {
     self.target.tell_any(message);
+  }
+
+  fn envelope_any(&self, message: ErasedMessage) -> Option<Message> {
+    self.target.envelope_any(message)
   }
 
   fn path(&self) -> &ActorPath {
