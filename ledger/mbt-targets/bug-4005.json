@@ -1,0 +1,18 @@
+{
+  "issue": 4005,
+  "behavior": "The kernel asks the logging filter of the user once before it writes a line that Pekko writes with a LoggingAdapter of the system, also after the default loggers have stopped; a line of an adapter of the event stream asks the level of the stream, and a line that is published straight asks nobody (event/Logging.scala:583-585, 627-629, 1758-1759)",
+  "spec": "crates/actor/kernel/specs/interface/logging_adapter_lines_contract.qnt",
+  "module": "logging_adapter_lines_contract",
+  "run": "filterOfTheUserDecidesTest",
+  "replay": "logging-adapter-lines",
+  "evidence": {
+    "operation": "Have the part of the kernel that owns the line write it in an actor system with a LoggingFilter of the user, for the line, the answer of the filter and the level of the event stream that the spec picks, before or after the system has ended",
+    "observation": "The questions that the filter gets and the events on the event stream, each with its level and its source, are those of the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 12 runs, quint run finds no violation of the invariant in 3,000 walks of 5 steps, and quint verify finds none within 3 steps; no CI run is recorded yet",
+      "reach": "Locally, logging_adapter_lines_matches_cached_walks passes, replays 50 walks of 20 steps, and has the kernel write each of the 31 lines, and the 3 late ones again after the end, for both answers of the filter; no CI run is recorded yet",
+      "rust": "Locally, logging_adapter_lines_rejects_each_cached_mutant names the action, the field and both values for every line that each of the 7 broken models breaks; no CI run is recorded yet",
+      "before_fix": "Locally, with the fix of one line taken back at a time, the cached walks leave the model after writeLine or writeLateLine in the entries of that line alone; no CI run is recorded"
+    }
+  }
+}

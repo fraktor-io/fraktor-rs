@@ -1,0 +1,34 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/logging_adapter_lines_contract.qnt",
+  "source": "crates/actor/bundle/tests/support/logging_adapter_lines_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "logging-adapter-lines-mutants"
+  ],
+  "target_files": [
+    "crates/actor/kernel/src/kernel/actor/actor_context.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_ref_provider/bubble_walker.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_system/configuration/log_configuration.rs",
+    "crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/coordinated_shutdown_id.rs",
+    "crates/actor/kernel/src/kernel/actor/fsm.rs",
+    "crates/actor/kernel/src/kernel/actor/fsm/logging.rs",
+    "crates/actor/kernel/src/kernel/actor/fsm/make_transition.rs",
+    "crates/actor/kernel/src/kernel/actor/fsm/timer_port.rs",
+    "crates/actor/kernel/src/kernel/event/event_stream.rs",
+    "crates/actor/kernel/src/kernel/executor/event_publication/debug.rs",
+    "crates/actor/kernel/src/kernel/executor/event_publication/log_lines.rs",
+    "crates/actor/kernel/src/kernel/executor/executor_value.rs",
+    "crates/actor/kernel/src/kernel/executor/spawn/test_actor.rs",
+    "crates/actor/kernel/src/kernel/io/selection_handler.rs",
+    "crates/actor/kernel/src/kernel/io/tcp/actors/tcp_listener.rs",
+    "crates/actor/kernel/src/kernel/io/udp/actors/udp_listener.rs"
+  ],
+  "package": "fraktor-actor",
+  "target": "udp_transfer_mbt_test",
+  "test": "support::logging_adapter_lines_mbt_test::logging_adapter_lines_matches_quint_spec",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}
