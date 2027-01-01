@@ -726,7 +726,7 @@ impl SharedTables {
     // (`RepointableActorRef.scala:129-131, 224-250`, #2652).
     //
     // A log handler that panics at the report of a failed send to the started head comes out of
-    // the same `replaceWith` (#3991).
+    // the same `replaceWith`, and nothing behind that send is sent on (#3991).
     let by_handler = FirstPanic::default();
     let mut routed = Ok(());
     let started = RouterPartFailure::of(|| {
@@ -950,13 +950,9 @@ impl SharedTables {
   /// that nothing replaces does (`RepointableActorRef.scala:112-135`, #3039).
   pub(super) fn start_planned_pool(&self, head: &ActorRef, plan: PoolPlan) -> Result<(), StartFailure> {
     let PoolPlan { endpoint, head_dispatcher, routee_props, count } = plan;
-    let started = self
-      .prepare_pool_routees(head, &head_dispatcher, &routee_props, count)
-      .map_err(StartFailure::Configuration)
-      .and_then(|routees| {
-        let pool = PoolRoutees { endpoint: Arc::clone(&endpoint), routees, routee_props: Box::new(routee_props) };
-        self.start_pool_routees_holding(head, pool).map_err(StartFailure::from)
-      });
-    started.inspect_err(|_| endpoint.return_held_to_head())
+    let routees =
+      self.prepare_pool_routees(head, &head_dispatcher, &routee_props, count).map_err(StartFailure::Configuration)?;
+    let pool = PoolRoutees { endpoint, routees, routee_props: Box::new(routee_props) };
+    self.start_pool_routees_holding(head, pool).map_err(StartFailure::from)
   }
 }

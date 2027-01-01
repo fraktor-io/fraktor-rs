@@ -27,7 +27,6 @@ use super::dispatcher_execution_context::{
 use super::executor_value::ACTOR_LOG_CLASS;
 use crate::kernel::actor::logging::{Error, EventSink};
 use crate::kernel::actor::scheduler::{FnSchedulerTask, SchedulerTask, TaskExecutor};
-use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::DispatchFailureReporting;
 use crate::kernel::event::EventStream;
 use crate::kernel::execution_context::Detour;
@@ -120,32 +119,28 @@ impl TaskExecutor for DispatcherTaskExecutor {
   ) {
     // `reportFailure` logs `t.getMessage` with source `getClass.getName`
     // (`dispatch/AbstractDispatcher.scala:220-224`).
-    let mut error = Error::with_cause_and_message(
+    let error = Error::with_caught_payload(
       cause_type.to_string(),
       message.map(ToString::to_string),
       DISPATCHER_LOG_SOURCE.to_string(),
       ACTOR_LOG_CLASS,
       message,
+      cause,
     );
-    if let Some(cause) = cause {
-      error = error.with_captured_cause(ErrorCause::from_payload(cause));
-    }
     self.publish(error);
   }
 
   fn report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>) {
     // `TaskInvocation.run` logs with source `"TaskInvocation"`
     // (`dispatch/AbstractDispatcher.scala:55-64`).
-    let mut error = Error::with_cause_and_message(
+    let error = Error::with_caught_payload(
       cause_type.to_string(),
       message.map(ToString::to_string),
       TASK_INVOCATION_LOG_SOURCE.to_string(),
       ACTOR_LOG_CLASS,
       message,
+      cause,
     );
-    if let Some(cause) = cause {
-      error = error.with_captured_cause(ErrorCause::from_payload(cause));
-    }
     self.publish(error);
   }
 

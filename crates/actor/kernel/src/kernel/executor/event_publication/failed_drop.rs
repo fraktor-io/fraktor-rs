@@ -25,7 +25,6 @@ use crate::kernel::{
   actor::{
     actor_system::configuration::{system_log_source, SYSTEM_LOG_CLASS},
     logging::Error,
-    supervision::ErrorCause,
   },
   execution_host::{catch_unwind, describe_panic_payload, ignore_unwind},
   sync::Arc,
@@ -60,13 +59,13 @@ impl SharedTables {
     let (cause_type, cause_message) =
       described.map_or_else(|| describe_panic_payload(payload.as_ref()), |(name, text)| (name, Some(text)));
     let source = system_log_source(self.root.root().address().system());
-    let error = Error::with_cause_and_message(
+    self.report_dispatch_failure(Error::with_caught_payload(
       String::from(cause_type),
       cause_message,
       source,
       SYSTEM_LOG_CLASS,
       Some(FAILED_DROP),
-    );
-    self.report_dispatch_failure(error.with_captured_cause(ErrorCause::from_payload(payload)));
+      Some(payload),
+    ));
   }
 }

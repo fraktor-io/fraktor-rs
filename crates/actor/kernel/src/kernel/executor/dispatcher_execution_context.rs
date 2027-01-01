@@ -26,7 +26,6 @@ use core::time::Duration;
 use super::executor_value::ACTOR_LOG_CLASS;
 use crate::kernel::actor::logging::{Error, EventSink};
 use crate::kernel::actor::scheduler::{TaskExecutor, WeakScheduler};
-use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::{
   pool::{LazyDispatcherExecutor, LazyDispatcherPrerequisites},
   thread_pool_builder::SystemThreadNumbers,
@@ -349,14 +348,14 @@ impl DispatcherExecutionContext {
         let (cause_type, message) = describe_panic_payload(payload.as_ref());
         // `TaskInvocation.run` logs `e.getMessage`, which is also the cause's
         // own message (AbstractDispatcher.scala:62).
-        let error = Error::with_cause_and_message(
+        let error = Error::with_caught_payload(
           String::from(cause_type),
           message.clone(),
           String::from(TASK_INVOCATION_LOG_SOURCE),
           ACTOR_LOG_CLASS,
           message.as_deref(),
-        )
-        .with_captured_cause(ErrorCause::from_payload(payload));
+          Some(payload),
+        );
         publish_error(&event_stream, &event_sink, error);
       }
     })
@@ -364,14 +363,14 @@ impl DispatcherExecutionContext {
 
   /// Logs that a task has no thread, because of `cause`.
   fn log_failure<E: ToString + Send + 'static>(&self, message: &str, cause: E) {
-    let error = Error::with_cause_and_message(
+    let error = Error::with_caught_payload(
       String::from(any::type_name::<E>()),
       Some(cause.to_string()),
       String::from(DISPATCHER_LOG_SOURCE),
       ACTOR_LOG_CLASS,
       Some(message),
-    )
-    .with_captured_cause(ErrorCause::from_payload(Box::new(cause)));
+      Some(Box::new(cause)),
+    );
     publish_error(&self.event_stream, &self.event_sink, error);
   }
 
@@ -433,32 +432,28 @@ impl TaskExecutor for DispatcherExecutionContext {
   ) {
     // `reportFailure` logs `t.getMessage`, which is also the cause's own
     // message (AbstractDispatcher.scala:223).
-    let mut error = Error::with_cause_and_message(
+    let error = Error::with_caught_payload(
       String::from(cause_type),
       message.map(String::from),
       String::from(DISPATCHER_LOG_SOURCE),
       ACTOR_LOG_CLASS,
       message,
+      cause,
     );
-    if let Some(cause) = cause {
-      error = error.with_captured_cause(ErrorCause::from_payload(cause));
-    }
     publish_error(&self.event_stream, &self.event_sink, error);
   }
 
   fn report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>) {
     // `TaskInvocation.run` logs with source `"TaskInvocation"`
     // (`dispatch/AbstractDispatcher.scala:55-64`).
-    let mut error = Error::with_cause_and_message(
+    let error = Error::with_caught_payload(
       String::from(cause_type),
       message.map(String::from),
       String::from(TASK_INVOCATION_LOG_SOURCE),
       ACTOR_LOG_CLASS,
       message,
+      cause,
     );
-    if let Some(cause) = cause {
-      error = error.with_captured_cause(ErrorCause::from_payload(cause));
-    }
     publish_error(&self.event_stream, &self.event_sink, error);
   }
 

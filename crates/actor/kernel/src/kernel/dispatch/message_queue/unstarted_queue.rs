@@ -304,16 +304,27 @@ impl UnstartedQueue {
   /// Sends one kept envelope on to the `real` queue, as `cell.sendMessage` does
   /// (`RepointableActorRef.scala:242-243`). Whatever the send throws is reported here
   /// and ends neither the move nor the start (`actor/dungeon/Dispatch.scala:136-148,172-179`).
-  /// Only the report itself can unwind.
+  /// Only the report itself can unwind, and the one of a run that `ask` asks for. It does so
+  /// for an envelope that the queue has no room for as well (`Dispatcher.scala:83-87`).
   fn move_one(&self, real: &dyn MessageQueue, envelope: Envelope, mover: &mut Mover<'_>) {
     if self.is_closed_for_move(mover) {
-      return mover.refuse(Refused::Closed(envelope));
+      mover.refuse(Refused::Closed(envelope));
+      return;
     }
     let sent =
       catch_unwind(|| (mover.put)(real, real.classify(envelope)).map(|()| self.take_back_after_drain(real, mover)));
     match sent {
-      | Ok(Ok(late)) => late.into_iter().for_each(|envelope| mover.refuse(Refused::Closed(envelope))),
-      | Ok(Err(rejected)) => mover.refuse(Refused::Full(rejected)),
+      | Ok(Ok(late)) => {
+        late.into_iter().for_each(|envelope| {
+          mover.refuse(Refused::Closed(envelope));
+        });
+        (mover.ask)();
+      },
+      | Ok(Err(rejected)) => {
+        if mover.refuse(Refused::Full(rejected)) {
+          (mover.ask)();
+        }
+      },
       | Err(thrown) => {
         // The queue may hold the envelope all the same, as in `Mailbox::refuse_late`.
         ignore_unwind(|| {
@@ -343,9 +354,10 @@ impl UnstartedQueue {
   /// (`UnstartedCell.replaceWith`, `RepointableActorRef.scala:211-250`). Does nothing
   /// once it has, or before it was [built](Self::build).
   ///
-  /// `put` is the whole send of one envelope (`cell.sendMessage`, `:242-243`): it waits for
-  /// room, if the queue has a time-out for that, and asks for the run. The next envelope
-  /// comes only behind it.
+  /// `put` and `ask` are the whole send of one envelope (`cell.sendMessage`, `:242-243`). `put`
+  /// waits for room, if the queue has a time-out for that. `ask` asks for the run and reports a
+  /// refusal itself, so what that report throws is no second failure of the send (#3991). The
+  /// next envelope comes only behind both.
   ///
   /// Each envelope has its own outcome, which is told before the next envelope is forwarded,
   /// on a host that can block under `move_lock`
@@ -353,18 +365,19 @@ impl UnstartedQueue {
   /// `refused` gets an envelope that the queue rejected or that came to a closed mailbox.
   /// `failed` gets what the send threw: `MessageQueue::classify`, `put`, or `refused`.
   ///
-  /// When `failed` unwinds, the move ends there, as `replaceWith` leaves its loop. The real
+  /// When `failed` or `ask` unwinds, the move ends there, as `replaceWith` leaves its loop. The real
   /// queue takes over all the same (`:247-249`), and the envelopes behind the failed one are
   /// dropped. Nobody gets them in Pekko either.
   ///
   /// # Errors
   ///
-  /// Returns what `failed` threw.
+  /// Returns what `failed` or `ask` threw.
   pub(crate) fn move_kept(
     &self,
     mailbox_is_closed: impl Fn() -> bool,
     mailbox_is_drained: impl Fn() -> bool,
     put: impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
+    ask: impl Fn(),
     mut refused: impl FnMut(Refused),
     mut failed: impl FnMut(PanicPayload),
   ) -> Result<(), PanicPayload> {
@@ -378,6 +391,7 @@ impl UnstartedQueue {
       mailbox_is_closed: &mailbox_is_closed,
       mailbox_is_drained: &mailbox_is_drained,
       put: &put,
+      ask: &ask,
       refused: &mut refused,
       failed: &mut failed,
     };
@@ -387,6 +401,24 @@ impl UnstartedQueue {
       drop(left);
       thrown
     })
+  }
+
+  /// Lets the real queue take over and drops what was kept, for a start whose earlier send has
+  /// thrown. `replaceWith` leaves its loop then, and its `finally` swaps the cell in all the
+  /// same, so nobody gets what waits behind (`RepointableActorRef.scala:224-250`, #3991).
+  pub(crate) fn drop_kept(&self, mailbox_is_closed: impl Fn() -> bool) {
+    if !self.has_real() || self.is_settled() {
+      return;
+    }
+    let left = {
+      let _entered = self.can_block.then(|| self.move_lock.enter());
+      self.moving.store(true, Ordering::SeqCst);
+      fence(Ordering::SeqCst);
+      let mut left = self.buffer.drain();
+      left.extend(self.take_late(!self.shares_real() && mailbox_is_closed(), true));
+      DropOneByOne(left)
+    };
+    drop(left);
   }
 
   /// Lets the real queue take over at once when nothing is kept here and `publish` marks the
@@ -436,22 +468,21 @@ impl UnstartedQueue {
       while let Some(envelope) = batch.pop_front() {
         self.move_one(real, envelope, mover);
       }
-      batch = self.take_late(mover, false);
+      batch = self.take_late(self.is_closed_for_move(mover), false);
       if batch.is_empty() {
         break;
       }
     });
     moved.map_err(|thrown| {
-      let late = self.take_late(mover, true);
+      let late = self.take_late(self.is_closed_for_move(mover), true);
       BrokenMove { thrown, left: DropOneByOne(batch.into_iter().chain(late).collect()) }
     })
   }
 
   /// Takes what has come during a move that holds no lock. When that is nothing, or the move
   /// `is_broken_off`, the real queue takes over in the same step, so nothing comes to `late`
-  /// behind it.
-  fn take_late(&self, mover: &Mover<'_>, is_broken_off: bool) -> VecDeque<Envelope> {
-    let closed_before = self.is_closed_for_move(mover);
+  /// behind it. `closed_before` says whether the mailbox had closed by then.
+  fn take_late(&self, closed_before: bool, is_broken_off: bool) -> VecDeque<Envelope> {
     self.late.with(|late| {
       let is_closed = closed_before || self.is_closed_for_owner();
       if is_closed {
@@ -631,6 +662,7 @@ struct Mover<'a> {
   mailbox_is_closed: &'a dyn Fn() -> bool,
   mailbox_is_drained: &'a dyn Fn() -> bool,
   put: &'a dyn Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
+  ask: &'a dyn Fn(),
   refused: &'a mut dyn FnMut(Refused),
   failed: &'a mut dyn FnMut(PanicPayload),
 }
@@ -638,10 +670,14 @@ struct Mover<'a> {
 impl Mover<'_> {
   /// Tells that nobody takes the envelope of `refused`, and why. Pekko tells the dead letters inside the `try` of the
   /// send (`actor/dungeon/Dispatch.scala:172-179`), so a panic there is a failed send too.
-  fn refuse(&mut self, refused: Refused) {
-    if let Err(thrown) = catch_unwind(|| (self.refused)(refused)) {
+  /// Returns whether the send has not failed.
+  fn refuse(&mut self, refused: Refused) -> bool {
+    let told = catch_unwind(|| (self.refused)(refused));
+    let is_told = told.is_ok();
+    if let Err(thrown) = told {
       (self.failed)(thrown);
     }
+    is_told
   }
 }
 

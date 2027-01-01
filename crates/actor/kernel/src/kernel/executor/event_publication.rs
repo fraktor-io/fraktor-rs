@@ -33,7 +33,7 @@ use fraktor_actor_port::{
   PanicPayload,
 };
 
-use super::executor_value::{SharedTables, ACTOR_LOG_CLASS};
+use super::executor_value::{FailurePayload, SharedTables, ACTOR_LOG_CLASS};
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -95,12 +95,12 @@ impl SharedTables {
       }
       return;
     }
-    let text = format!(
-      "Uncaught error from thread [{}]",
-      EventThread::current().map(EventThread::into_label).unwrap_or_default()
-    );
-    let error = Error::with_cause_and_message(String::from(cause_type), message, source, SYSTEM_LOG_CLASS, Some(&text));
-    let raised = Self::publish_caught_failure(|| error, payload, catcher, |error| self.publish_failure_event(error));
+    let make_error = || {
+      let thread = EventThread::current().map(EventThread::into_label).unwrap_or_default();
+      let text = format!("Uncaught error from thread [{thread}]");
+      Error::with_cause_and_message(String::from(cause_type), message, source, SYSTEM_LOG_CLASS, Some(&text))
+    };
+    let raised = Self::publish_caught_failure(make_error, payload, catcher, |error| self.publish_failure_event(error));
     drop(raised.map(UserValue::new));
   }
 
@@ -115,11 +115,7 @@ impl SharedTables {
     let RunOutcome::Failed { message, cause_type, payload } = failure else {
       return;
     };
-    let mut error = self.failed_send(receiver, String::from(cause_type), message);
-    if let Some(payload) = payload {
-      error = error.with_captured_cause(ErrorCause::from_payload(payload));
-    }
-    self.report_dispatch_failure(error);
+    self.report_dispatch_failure(self.failed_send(receiver, String::from(cause_type), message, payload));
   }
 
   /// Reports a message to `receiver` that could not be written and read back,
@@ -127,7 +123,7 @@ impl SharedTables {
   /// threw: Pekko throws the failure of the check inside the same send.
   pub(crate) fn report_failed_check(&self, receiver: &ActorRef, failure: SerializationCheckFailed) {
     let cause_type = String::from(any::type_name::<SerializationCheckFailed>());
-    let error = self.failed_send(receiver, cause_type, Some(failure.to_string()));
+    let error = self.failed_send(receiver, cause_type, Some(failure.to_string()), None);
     self.report_dispatch_failure(error.with_captured_cause(ErrorCause::from_shared_arc(Arc::new(failure))));
   }
 
@@ -142,10 +138,16 @@ impl SharedTables {
     self.report_failed_send(receiver, RunOutcome::Failed { message, cause_type, payload: Some(payload) });
   }
 
-  /// The error of a send to `receiver` that failed.
-  fn failed_send(&self, receiver: &ActorRef, cause_type: String, message: Option<String>) -> Error {
+  /// The error of a send to `receiver` that failed, perhaps with the caught `payload`.
+  fn failed_send(
+    &self,
+    receiver: &ActorRef,
+    cause_type: String,
+    message: Option<String>,
+    payload: FailurePayload,
+  ) -> Error {
     let source = receiver.path().to_string();
-    Error::with_cause_and_message(cause_type, message, source, ACTOR_LOG_CLASS, Some(FAILED_SEND))
+    Error::with_caught_payload(cause_type, message, source, ACTOR_LOG_CLASS, Some(FAILED_SEND), payload)
       .with_diagnostics(empty_mdc(), self.actor_log_class(receiver))
   }
 
@@ -248,7 +250,7 @@ impl SharedTables {
   }
 
   /// Runs `publish`, and drops what it throws when the system has a catcher.
-  fn swallow(&self, publish: impl Fn()) {
+  pub(super) fn swallow(&self, publish: impl Fn()) {
     let Some(catcher) = self.failure_catcher() else {
       return publish();
     };

@@ -76,6 +76,8 @@ mod direct_run_mbt_test;
 mod direct_run_proof_test;
 mod ended_incarnation_unwind_test;
 mod failed_creation_start_test;
+#[cfg(feature = "blocking-api")]
+mod failing_diagnostics_test;
 mod failure_cause_chain_test;
 mod fatal_end_test;
 mod fatal_run_end_mbt_test;
@@ -8337,13 +8339,23 @@ mod closed_mailbox_system_messages {
       }
     }
 
+    struct Counting(Arc<AtomicUsize>);
+    impl Actor for Counting {
+      fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+      }
+    }
+
     let (executor, bus) = with_dead_letter_bus(catching_executor("PanickingReplayTail"));
     let logs = Arc::new(Mutex::new(Vec::new()));
     executor.set_event_sink(Arc::new(Logs(Arc::clone(&logs))));
     let listener = executor.function_ref("listener", |_, _| panic!("the listener fails (expected)"));
     bus.subscribe(Some(listener), EventClass::of::<DeadLetter>());
     let actor = executor.try_spawn_user(Props::new(|| Sink), None).unwrap();
-    let other = executor.try_spawn_user(Props::new(|| Sink), None).unwrap();
+    let handled = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&handled);
+    let other = executor.try_spawn_user(Props::new(move || Counting(Arc::clone(&counter))), None).unwrap();
     executor.send_system(&actor, SystemMessage::Suspend);
     executor.run_until_idle();
     let set_aside = |cell: &mut ActorCell| {
@@ -8357,7 +8369,9 @@ mod closed_mailbox_system_messages {
     executor.run_until_idle();
 
     assert!(!executor.has_entry(&actor), "the actor has stopped");
-    assert!(executor.has_entry(&other), "the other actor goes on");
+    other.tell(1_u32, other.no_sender());
+    executor.run_until_idle();
+    assert_eq!(handled.load(Ordering::SeqCst), 1, "the other actor goes on");
     let logs = logs.lock().unwrap();
     assert_eq!(logs.len(), 1, "the rest of the replay is lost: {logs:?}");
     assert!(logs[0].starts_with("Uncaught error from thread ["), "{logs:?}");

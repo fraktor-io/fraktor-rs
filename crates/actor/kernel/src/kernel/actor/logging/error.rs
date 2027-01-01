@@ -26,6 +26,7 @@ use core::time::Duration;
 use fraktor_actor_domain::event::{LoggedCause, StackTraceDecision};
 use fraktor_actor_domain::supervision::SupervisionFailureKind;
 use fraktor_actor_port::execution_host;
+use fraktor_actor_port::PanicPayload;
 
 use crate::kernel::actor::logging::empty_mdc;
 use crate::kernel::actor::logging::event_origin::EventOrigin;
@@ -182,6 +183,28 @@ impl Error {
       message: message.map(ToString::to_string),
       marker: None,
       mdc: empty_mdc(),
+    }
+  }
+
+  /// Creates what [`with_cause_and_message`](Self::with_cause_and_message) does for a failure
+  /// whose value `payload` was caught, and keeps that value as the cause.
+  ///
+  /// The event asks the execution host for the time, the thread and the stack, and a host may
+  /// panic. So the value goes into an [`ErrorCause`] first, whose drop keeps a panic inside. Two
+  /// panics at once would end the process.
+  pub(crate) fn with_caught_payload(
+    cause_name: String,
+    cause_message: Option<String>,
+    log_source: String,
+    log_class: i32,
+    message: Option<&str>,
+    payload: Option<PanicPayload>,
+  ) -> Self {
+    let cause = payload.map(ErrorCause::from_payload);
+    let error = Self::with_cause_and_message(cause_name, cause_message, log_source, log_class, message);
+    match cause {
+      | Some(cause) => error.with_captured_cause(cause),
+      | None => error,
     }
   }
 
