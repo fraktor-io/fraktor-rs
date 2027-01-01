@@ -21,7 +21,7 @@
 
 extern crate fraktor_actor;
 
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, panic::panic_any};
 
 use fraktor_stream_kernel::kernel::{
   dsl::{Sink, Source},
@@ -31,7 +31,9 @@ use fraktor_stream_kernel::kernel::{
 
 use crate::{stage_blueprint::await_some, stream_system::StreamSystem, test_actor::TestActor};
 
-#[derive(Debug)]
+/// `RuntimeException` (`FlowForeachSpec.scala:54`), and its subclass `TE` (`Utils.scala:31`), a case class: two
+/// are equal when their messages are.
+#[derive(Debug, PartialEq)]
 struct RuntimeError(&'static str);
 
 impl fmt::Display for RuntimeError {
@@ -91,12 +93,16 @@ fn yield_the_first_error() {
   test_actor.expect_no_message();
 }
 
-/// `FlowForeachSpec.scala:59-63`. A panic stands for the exception, and its text for the exception's equality.
+/// `FlowForeachSpec.scala:59-63`. `Map` fails the stream with the exception that it has caught (`Ops.scala:75-78`),
+/// so the error is also the same instance.
 #[test]
 fn complete_future_with_failure_when_function_throws() {
   let mat = StreamSystem::start();
-  let sink = Sink::foreach(|_: i32| panic!("Boom!"));
+  let error = StreamError::from_error(RuntimeError("Boom!"));
+  let thrown = error.clone();
+  let sink = Sink::foreach(move |_: i32| panic_any(thrown.clone()));
   let future = Source::single(1).run_with(&sink, &mat).expect("the stream runs");
-  let error = await_some("the end of the stream", || future.value()).expect_err("the stream fails");
-  assert_eq!(error.to_string(), "Boom!");
+  let failure = await_some("the end of the stream", || future.value()).expect_err("the stream fails");
+  assert_eq!(failure.downcast_ref(), Some(&RuntimeError("Boom!")), "{failure:?}");
+  assert!(failure.same_instance(&error), "expected the thrown instance, got another {failure:?}");
 }
