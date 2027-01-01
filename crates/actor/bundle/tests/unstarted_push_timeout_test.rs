@@ -28,15 +28,18 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::UnstartedP
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
+use fraktor_actor_kernel::kernel::actor::logging::{LogEvent, Warning};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::message_queue::{
   ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue,
 };
+use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::sync::LockFactory;
+use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const MAILBOX: &str = "stops-the-move";
@@ -116,33 +119,52 @@ impl Actor for Recorder {
   }
 }
 
+/// What the sender of a dropped message publishes ahead of the dead letter
+/// (`RepointableActorRef.scala:283-288`).
+const WARNING: &str = "dropping message of typeclass u32 due to lock timeout";
+
 /// Sends 1 before the start of a top-level actor, and 2 from another thread while the guardian moves 1.
 /// The move goes on once the other thread has returned, or after `limit`. Returns what the actor got
-/// and what went to the dead letters.
-fn sends_during_the_move(setting: Option<UnstartedPushTimeout>, limit: Duration) -> (Vec<u32>, Vec<u32>) {
+/// and, in their order, the texts of the warnings about a dropped message and the dead letters.
+fn sends_during_the_move(
+  setting: Option<UnstartedPushTimeout>,
+  limit: Duration,
+  dispatcher: Option<&str>,
+) -> (Vec<u32>, Vec<String>) {
   let (reached, at_the_queue) = mpsc::channel();
   let (returned, released) = mpsc::channel();
   let stopping = Arc::new(StoppingType(Mutex::new(Some(Gate { reached, released, limit }))));
   let mut settings = DispatchSettings::new();
   settings.set_mailbox_kind(MAILBOX, MailboxKind::Custom(stopping, MailboxSemantics::Unbounded));
-  let mut setup = ActorSystemSetup::empty().with_setup(settings);
+  let calling_thread =
+    DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
+  let dispatchers = Dispatchers::with_defaults().with_config_if_absent(calling_thread);
+  let mut setup = ActorSystemSetup::empty().with_setup(settings).with_setup(dispatchers);
   if let Some(setting) = setting {
     setup = setup.with_setup(setting);
   }
   let mut system = ActorSystem::with_setup("UnstartedPushTimeout", Arc::new(ChannelBoundary::new()), setup);
-  let (received, dead) = (Numbers::default(), Numbers::default());
-  let listener = system.function_ref("dead-letters", {
-    let dead = Arc::clone(&dead);
+  let (received, reports) = (Numbers::default(), Arc::new(Mutex::new(Vec::new())));
+  let listener = system.function_ref("reports", {
+    let reports = Arc::clone(&reports);
     move |_sender, message| {
       let letter = message.downcast_ref::<DeadLetter>();
-      dead.lock().unwrap().extend(letter.and_then(|letter| letter.message().downcast_ref::<u32>()));
+      let number = letter.and_then(|letter| letter.message().downcast_ref::<u32>()).map(u32::to_string);
+      let warning = message.downcast_ref::<Warning>().and_then(|warning| warning.message().map(str::to_string));
+      reports.lock().unwrap().extend(number.or(warning.filter(|text| text.starts_with("dropping message"))));
     }
   });
-  system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+  system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
+  system.event_stream().subscribe(Some(listener), EventClass::of::<Warning>());
 
   let actor = system.actor_of({
     let received = Arc::clone(&received);
-    Props::new(move || Recorder(Arc::clone(&received))).with_mailbox(MAILBOX)
+    let props = Props::new(move || Recorder(Arc::clone(&received))).with_mailbox(MAILBOX);
+    if let Some(dispatcher) = dispatcher {
+      props.with_dispatcher(dispatcher)
+    } else {
+      props
+    }
   });
   actor.tell(1_u32, system.dead_letters());
   let other = thread::spawn({
@@ -159,23 +181,33 @@ fn sends_during_the_move(setting: Option<UnstartedPushTimeout>, limit: Duration)
   system.run_until_idle();
   other.join().expect("the other thread ends");
   system.run_until_idle();
-  let numbers = |numbers: Numbers| numbers.lock().unwrap().clone();
-  (numbers(received), numbers(dead))
+  let (received, reports) = (received.lock().unwrap().clone(), reports.lock().unwrap().clone());
+  (received, reports)
 }
 
 #[test]
 fn a_sender_gives_up_after_the_timeout_of_the_setup() {
   let setting = UnstartedPushTimeout::new(dilated(40));
-  assert_eq!(sends_during_the_move(Some(setting), dilated(3_000)), (vec![1], vec![2]));
+  let reports = vec![WARNING.to_string(), 2.to_string()];
+  assert_eq!(sends_during_the_move(Some(setting), dilated(3_000), None), (vec![1], reports));
+}
+
+/// A sender to an actor on the calling thread waits for the lock in the queue itself.
+#[test]
+fn a_sender_to_the_calling_thread_gives_up_after_the_timeout_of_the_setup() {
+  let setting = UnstartedPushTimeout::new(dilated(40));
+  let reports = vec![WARNING.to_string(), 2.to_string()];
+  let sent = sends_during_the_move(Some(setting), dilated(3_000), Some(CALLING_THREAD_DISPATCHER_ID));
+  assert_eq!(sent, (vec![1], reports));
 }
 
 #[test]
 fn a_sender_waits_for_the_move_until_then() {
   let setting = UnstartedPushTimeout::new(dilated(30_000));
-  assert_eq!(sends_during_the_move(Some(setting), dilated(60)), (vec![1, 2], vec![]));
+  assert_eq!(sends_during_the_move(Some(setting), dilated(60), None), (vec![1, 2], vec![]));
 }
 
 #[test]
 fn a_sender_waits_for_the_move_without_a_setup() {
-  assert_eq!(sends_during_the_move(None, dilated(60)), (vec![1, 2], vec![]));
+  assert_eq!(sends_during_the_move(None, dilated(60), None), (vec![1, 2], vec![]));
 }

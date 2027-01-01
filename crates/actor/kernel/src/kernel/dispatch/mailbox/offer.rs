@@ -42,6 +42,9 @@ pub(crate) enum Offer {
   Accepted,
   /// The mailbox is closed; the envelope goes to dead letters.
   Closed(Envelope),
+  /// The start of the actor kept the sender waiting for too long
+  /// ([`Refused::TimedOut`]).
+  TimedOut(Envelope),
   /// A concurrent close drained a non-closing queue before this enqueue
   /// completed; the sender drained the late envelopes for dead letters.
   LateDrained(Vec<Envelope>),
@@ -185,6 +188,7 @@ impl<C: MailboxCell> Mailbox<C> {
       match offer {
         | Offer::Accepted => return Ok(is_left),
         | Offer::Closed(refused) => return Err(Refused::One(refused)),
+        | Offer::TimedOut(refused) => return Err(Refused::TimedOut(refused)),
         | Offer::LateDrained(late) => return Err(Refused::Late(late)),
         | Offer::Repointed(again) => envelope = again,
         | Offer::Full(refused) => {
@@ -222,6 +226,7 @@ impl<C: MailboxCell> Mailbox<C> {
       match outcome {
         | Offer::Accepted => return Ok(suspended),
         | Offer::Closed(refused) => return Err(Refused::One(refused)),
+        | Offer::TimedOut(refused) => return Err(Refused::TimedOut(refused)),
         | Offer::LateDrained(late) => return Err(Refused::Late(late)),
         | Offer::Repointed(again) => envelope = again,
         | Offer::Full(refused) => {
@@ -238,8 +243,8 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Offers a normal message once: a closed mailbox turns it away, and an open one hands it
   /// directly to the queue. Once the queue has it, `leave` says whether the run of it is left
   /// to the start of the actor. Both are one step of the start, and no other mailbox lock is
-  /// held. A sender that waits too long for the start gets the message back as from a closed
-  /// mailbox, whose queue has not seen it.
+  /// held. A sender that waits too long for the start gets the message back as
+  /// [`Offer::TimedOut`], and the queue has not seen it.
   pub(super) fn offer(&self, envelope: Envelope, leave: impl Fn(&Self) -> bool) -> (Offer, bool) {
     // Read before the queue classifies the envelope, so that the queue that
     // classified it is the one that takes it.
@@ -252,7 +257,7 @@ impl<C: MailboxCell> Mailbox<C> {
       let is_left = matches!(offer, Offer::Accepted) && leave(self);
       (offer, is_left)
     });
-    step.unwrap_or_else(|waited| (Offer::Closed(waited.into_envelope()), false))
+    step.unwrap_or_else(|waited| (Offer::TimedOut(waited.into_envelope()), false))
   }
 
   fn offer_classified(&self, envelope: ClassifiedEnvelope, pointed_before: bool) -> Offer {
@@ -280,6 +285,7 @@ impl<C: MailboxCell> Mailbox<C> {
         return match unstarted.enqueue_while_unstarted(envelope, pointed_before) {
           | UnstartedOffer::Accepted => Offer::Accepted,
           | UnstartedOffer::Closed(refused) => Offer::Closed(refused),
+          | UnstartedOffer::TimedOut(refused) => Offer::TimedOut(refused),
           | UnstartedOffer::Repointed(again) => Offer::Repointed(again),
           | UnstartedOffer::Settled(classified) => self.offer_settled(classified),
         };
