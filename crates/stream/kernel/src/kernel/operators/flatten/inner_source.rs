@@ -16,43 +16,35 @@
 
 //! The sources in the queue of a [`FlattenStage`](super::FlattenStage) (`InflightSources.scala:43-106`).
 
-use fraktor_stream_domain::lifecycle::IteratorCompletion;
-
-use crate::kernel::{error::StreamError, operators::concat::ElementIter, substream::sink::SubSinkInlet};
+use crate::kernel::{error::StreamError, operators::stateful_map_concat::LookAhead, substream::sink::SubSinkInlet};
 
 /// An inner source that has a slot.
 pub(super) enum InnerSource<T> {
   /// Runs as a stream of its own (`attachAndMaterializeSource`).
   Running(SubSinkInlet<T>),
   /// Gives its elements without running (`InflightIteratorSource`, `SingleSource`).
-  Shown(ElementIter<T>),
-  /// Has given all it had.
+  Shown(LookAhead<T>),
+  /// Has nothing but the failure of its slot (`InflightCompletedFutureSource`).
   Over,
 }
 
 impl<T: Send + 'static> InnerSource<T> {
-  /// Takes the next element if it is there (`hasNext`, `next()`). Elements that end are over from then on.
+  /// Takes the next element if it is there (`hasNext`, `next()`).
   pub(super) fn take_element(&mut self) -> Result<Option<T>, StreamError> {
     match self {
       | Self::Running(inlet) if inlet.is_available() => inlet.grab().map(Some),
       | Self::Running(_) | Self::Over => Ok(None),
-      | Self::Shown(elements) => {
-        let element = elements.next();
-        if element.is_none() {
-          *self = Self::Over;
-        }
-        Ok(element)
-      },
+      | Self::Shown(elements) => elements.has_next()?.then(|| elements.next()).transpose(),
     }
   }
 
-  /// Returns whether no element follows the last one taken (`isClosed`). The end of elements that do not know
-  /// their number shows only when the next one is taken.
-  pub(super) fn is_closed(&self) -> bool {
+  /// Returns whether no element follows the last one taken (`isClosed`). For shown elements that is `!hasNext`,
+  /// which computes the next one if their number is not known (`InflightSources.scala:54-58`).
+  pub(super) fn is_closed(&mut self) -> Result<bool, StreamError> {
     match self {
-      | Self::Running(inlet) => inlet.is_closed(),
-      | Self::Shown(elements) => IteratorCompletion::after_push(elements.size_hint().1) == IteratorCompletion::Complete,
-      | Self::Over => true,
+      | Self::Running(inlet) => Ok(inlet.is_closed()),
+      | Self::Shown(elements) => elements.has_next().map(|has_next| !has_next),
+      | Self::Over => Ok(true),
     }
   }
 

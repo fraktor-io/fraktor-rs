@@ -18,7 +18,12 @@
 //! `FlattenConcat.scala:260-284`). The stage has no materializer here, so it fails as soon as it runs one.
 
 use alloc::{boxed::Box, string::ToString, sync::Arc, vec, vec::Vec};
-use core::{marker::PhantomData, num::NonZeroUsize};
+use core::{
+  iter,
+  marker::PhantomData,
+  num::NonZeroUsize,
+  sync::atomic::{AtomicUsize, Ordering},
+};
 use std::sync::Mutex;
 
 use super::{FlattenInput, FlattenStage, PresentedInner};
@@ -241,13 +246,37 @@ fn a_source_without_elements_waits_only_in_a_concatenation() {
   }
 }
 
-/// An inner source whose iterator does not know its length.
-struct OddFrom(u32);
+/// An inner source whose iterator does not know its length, or one that failed.
+enum Unsized {
+  /// The elements, and how often the stage has looked for one.
+  Elements(Vec<u32>, Arc<AtomicUsize>),
+  Failed(StreamError),
+  /// One element, and a panic behind it.
+  Panics,
+}
 
-impl FlattenInput<u32> for OddFrom {
+impl Unsized {
+  fn of(elements: impl Into<Vec<u32>>) -> Self {
+    Self::Elements(elements.into(), Arc::default())
+  }
+}
+
+impl FlattenInput<u32> for Unsized {
   fn value_presented(&self) -> Option<PresentedInner<u32>> {
-    let first = self.0;
-    Some(PresentedInner::Elements(Box::new((first..first + 2).filter(|element| element % 2 == 1))))
+    Some(match self {
+      | Self::Elements(elements, looks) => {
+        let (mut elements, looks) = (elements.clone().into_iter(), looks.clone());
+        PresentedInner::Elements(Box::new(iter::from_fn(move || {
+          looks.fetch_add(1, Ordering::SeqCst);
+          elements.next()
+        })))
+      },
+      | Self::Failed(error) => PresentedInner::Failed(error.clone()),
+      | Self::Panics => {
+        let mut first = Some(1);
+        PresentedInner::Elements(Box::new(iter::from_fn(move || Some(first.take().expect("no second element")))))
+      },
+    })
   }
 
   fn run_into(self, _: SubSink<u32>, _: &StageContext<'_>, _: &Attributes) -> Result<(), StreamError> {
@@ -255,21 +284,73 @@ impl FlattenInput<u32> for OddFrom {
   }
 }
 
-/// Such a source keeps its slot behind its last element, and hands the request on that finds it over.
+/// A merge asks for `hasNext` before it gives a slot (`addInflightIteratorSource`, `StreamOfStreams.scala:174-175`),
+/// so the failure behind the empty source comes at once. A concatenation queues the source without a look at it
+/// (`addSourceElements`, `FlattenConcat.scala:147-159`).
 #[test]
-fn an_iterator_that_turns_out_to_be_over_hands_the_request_on() {
+fn an_empty_iterator_of_unknown_length_takes_no_slot_in_a_merge() {
+  for ordered in [true, false] {
+    let mut bench = Bench::new(ordered, 2);
+    bench.request();
+    bench.give(Unsized::of([1, 2]));
+    let looks = Arc::new(AtomicUsize::new(0));
+    bench.give(Unsized::Elements(vec![], looks.clone()));
+    assert_eq!(bench.wants_source(), !ordered, "ordered = {ordered}");
+    assert_eq!(looks.load(Ordering::SeqCst), usize::from(!ordered), "ordered = {ordered}");
+    if !ordered {
+      let cause = StreamError::from_message("boom");
+      bench.give(Unsized::Failed(cause.clone()));
+      assert!(bench.failure().expect("the failure").same_instance(&cause));
+    }
+  }
+}
+
+/// `isClosed` is `!hasNext` (`InflightSources.scala:54-58`), so the last element frees the slot.
+#[test]
+fn the_last_element_of_an_iterator_of_unknown_length_frees_its_slot() {
+  for ordered in [true, false] {
+    let mut bench = Bench::new(ordered, 1);
+    bench.request();
+    bench.give(Unsized::of([1]));
+    assert!(bench.wants_source(), "ordered = {ordered}: it took no slot");
+    bench.give(Unsized::of([2, 3]));
+    bench.request();
+    assert!(!bench.wants_source(), "ordered = {ordered}");
+    bench.request();
+    assert_eq!(bench.elements(), [1, 2, 3], "ordered = {ordered}");
+    assert!(bench.wants_source(), "ordered = {ordered}: its last element freed the slot");
+    bench.end();
+    assert!(bench.completed(), "ordered = {ordered}");
+  }
+}
+
+/// An iterator that panics when the stage looks for its next element fails the stage behind the last one.
+#[test]
+fn an_iterator_that_panics_in_has_next_fails_the_stage() {
+  for ordered in [true, false] {
+    let mut bench = Bench::new(ordered, 2);
+    bench.request();
+    bench.give(Unsized::Panics);
+    assert_eq!(bench.elements(), [1], "ordered = {ordered}");
+    assert!(bench.failure().expect("the failure").to_string().contains("no second element"), "ordered = {ordered}");
+  }
+}
+
+/// A request that finds the head of a concatenation empty goes on to the source behind it
+/// (`tryPullNextSourceInQueue`, `FlattenConcat.scala:318-343`).
+#[test]
+fn an_empty_iterator_hands_the_request_on() {
   for ordered in [true, false] {
     let mut bench = Bench::new(ordered, 3);
     bench.request();
-    for first in [1, 3, 5] {
-      bench.give(OddFrom(first));
+    for elements in [vec![1, 2], vec![], vec![3]] {
+      bench.give(Unsized::of(elements));
     }
     bench.end();
     for _ in 0..2 {
       bench.request();
     }
-    assert_eq!(bench.elements(), [1, 3, 5], "ordered = {ordered}");
-    bench.request();
+    assert_eq!(bench.elements(), [1, 2, 3], "ordered = {ordered}");
     assert!(bench.completed(), "ordered = {ordered}");
   }
 }

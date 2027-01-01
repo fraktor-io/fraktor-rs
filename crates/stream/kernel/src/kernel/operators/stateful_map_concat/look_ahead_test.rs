@@ -16,8 +16,11 @@
 
 //! An iterator that has ended stays at its end.
 
-use alloc::{boxed::Box, string::ToString, vec};
-use core::iter;
+use alloc::{boxed::Box, string::ToString, sync::Arc, vec};
+use core::{
+  iter,
+  sync::atomic::{AtomicUsize, Ordering},
+};
 
 use super::LookAhead;
 use crate::kernel::error::StreamError;
@@ -53,4 +56,28 @@ fn an_error_does_not_end_the_elements() {
   assert_eq!(elements.next().expect_err("the error").to_string(), "TEST");
   assert!(elements.has_next().expect("the element behind the error"));
   assert_eq!(elements.next().expect("the element behind the error"), 2);
+}
+
+/// Counts its drop, and panics in it.
+struct Bomb(Arc<AtomicUsize>);
+
+impl Drop for Bomb {
+  fn drop(&mut self) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    panic!("a destructor of the user");
+  }
+}
+
+/// The owner of the elements may go at any time. Two panics in one go would end the process.
+#[test]
+fn the_iterator_and_the_element_computed_ahead_go_one_by_one() {
+  let drops = Arc::new(AtomicUsize::new(0));
+  let (held, given) = (Bomb(drops.clone()), drops.clone());
+  let mut elements = LookAhead::new(Box::new(iter::from_fn(move || {
+    let _held = &held;
+    Some(Ok(Bomb(given.clone())))
+  })));
+  assert!(elements.has_next().expect("an element"));
+  drop(elements);
+  assert_eq!(drops.load(Ordering::SeqCst), 2);
 }
