@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The ratchet of `drop-isolation.lock`, run with the real binary on a base and a candidate checkout (#4009).
+use std::{
+  env, fs,
+  path::{Path, PathBuf},
+  process::{self, Command},
+  sync::atomic::{AtomicUsize, Ordering},
+};
+
+use serde_json::Value;
+
+const LOCK: &str = "tools/syn-check/drop-isolation.lock";
+const OWN_LOCK: &str = include_str!("../drop-isolation.lock");
+const FILE: &str = "crates/demo/kernel/src/queue.rs";
+const ROW: &str = "drop-isolated-field crates/demo/kernel/src/queue.rs";
+
+struct Sandbox(PathBuf);
+
+/// The exit code, the messages of the errors and of the warnings, and the annotations on stderr.
+type Outcome = (Option<i32>, Vec<String>, Vec<String>, String);
+
+impl Sandbox {
+  /// A base and a candidate checkout with these locks. `None` leaves the file out.
+  fn new(base: Option<&str>, candidate: Option<&str>) -> Self {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root =
+      env::temp_dir().join(format!("drop-isolation-{}-{}", process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    for (checkout, lock) in [("base", base), ("candidate", candidate)] {
+      fs::create_dir_all(root.join(checkout).join("tools/syn-check")).unwrap();
+      fs::create_dir_all(root.join(checkout).join("crates")).unwrap();
+      if let Some(lock) = lock {
+        fs::write(root.join(checkout).join(LOCK), lock).unwrap();
+      }
+    }
+    Self(root)
+  }
+
+  /// Gives the candidate a file with `count` findings.
+  fn file(self, path: &str, count: usize) -> Self {
+    let path = self.0.join("candidate").join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let fields: String = (0..count).map(|index| format!("  f{index}: Vec<T>,\n")).collect();
+    fs::write(path, format!("struct Queue<T> {{\n{fields}}}\n")).unwrap();
+    self
+  }
+
+  fn run(&self, args: &[&str], github: Option<&str>) -> process::Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_syn-check"));
+    command.current_dir(self.0.join("candidate")).args(["--rules", "drop-isolated-field"]).args(args);
+    command.env_remove("GITHUB_ACTIONS");
+    if let Some(value) = github {
+      command.env("GITHUB_ACTIONS", value);
+    }
+    command.output().unwrap()
+  }
+
+  /// The outcome of the checker with these arguments before the paths.
+  fn outcome(&self, args: &[&str]) -> Outcome {
+    let output = self.run(args, None);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    let messages = |kind: &str| {
+      let found = report[kind].as_array().into_iter().flatten();
+      found
+        .map(|found| format!("{}: {}", found["path"].as_str().unwrap(), found["message"].as_str().unwrap()))
+        .collect()
+    };
+    (output.status.code(), messages("violations"), messages("warnings"), String::from_utf8(output.stderr).unwrap())
+  }
+
+  /// The outcome when the checker of the base judges all crates of the candidate.
+  fn judged(&self) -> Outcome {
+    self.outcome(&["--cohesion-base-lock", "../base/tools/syn-check/cohesion.lock", "crates"])
+  }
+}
+
+impl Drop for Sandbox {
+  fn drop(&mut self) {
+    fs::remove_dir_all(&self.0).unwrap()
+  }
+}
+
+fn row(count: u32) -> String {
+  format!("# header\n\n{ROW} {count} #4089\n")
+}
+
+/// The findings of [`Sandbox::file`], each with `note` behind it.
+fn found(count: usize, note: &str) -> Vec<String> {
+  let message = "holds a collection of user values outside `DropOneByOne`";
+  (0..count).map(|index| format!("{FILE}: field `f{index}` of `Queue` {message}{note}")).collect()
+}
+
+fn at_lock(problem: &str) -> Vec<String> {
+  vec![format!("{LOCK}: {problem}")]
+}
+
+#[test]
+fn findings_without_a_row_overflow() {
+  let none = (Some(1), found(2, ""), vec![], String::new());
+  // A lock that is gone has no rows, and does not ask to be deleted.
+  assert_eq!(Sandbox::new(None, None).file(FILE, 2).judged(), none);
+  assert_eq!(Sandbox::new(Some(&row(2)), None).file(FILE, 2).judged(), none);
+}
+
+#[test]
+fn findings_that_match_their_row_are_warnings() {
+  let sandbox = Sandbox::new(Some(&row(2)), Some(&row(2))).file(FILE, 2);
+  assert_eq!(sandbox.judged(), (Some(0), vec![], found(2, " (tracked in #4089)"), String::new()));
+  // A lower row was tightened in the candidate.
+  let tightened = Sandbox::new(Some(&row(2)), Some(&row(1))).file(FILE, 1);
+  assert_eq!(tightened.judged(), (Some(0), vec![], found(1, " (tracked in #4089)"), String::new()));
+}
+
+#[test]
+fn github_actions_gets_one_annotation_for_each_rule() {
+  let sandbox = Sandbox::new(Some(&row(2)), Some(&row(2))).file(FILE, 2);
+  let args = ["--format", "text", "--cohesion-base-lock", "../base/tools/syn-check/cohesion.lock", "crates"];
+  for (github, annotation) in [
+    (None, ""),
+    (Some("false"), ""),
+    (Some("true"), "::warning title=drop-isolated-field::tools/syn-check/drop-isolation.lock: 2 findings are left\n"),
+  ] {
+    let output = sandbox.run(&args, github);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(text.matches("warning[drop-isolated-field]: field `f").count(), 2, "{text}");
+    assert!(text.contains("warnings by rule: drop-isolated-field=2\n"), "{text}");
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), annotation);
+  }
+  // No finding is left, so there is nothing to annotate.
+  let clean = Sandbox::new(None, None).file(FILE, 0);
+  assert_eq!(clean.run(&["crates"], Some("true")).stderr, b"");
+}
+
+#[test]
+fn more_findings_than_the_row_are_growth() {
+  let sandbox = Sandbox::new(Some(&row(2)), Some(&row(2))).file(FILE, 3);
+  assert_eq!(sandbox.judged(), (Some(1), found(3, " (3 findings, the lock has 2)"), vec![], String::new()));
+}
+
+#[test]
+fn fewer_findings_than_the_row_tighten_it() {
+  let sandbox = Sandbox::new(Some(&row(2)), Some(&row(2))).file(FILE, 1);
+  let errors = at_lock(&format!("row `{FILE} 2` has 1 findings left"));
+  assert_eq!(sandbox.judged(), (Some(1), errors, found(1, " (tracked in #4089)"), String::new()));
+}
+
+#[test]
+fn a_row_without_a_finding_is_stale() {
+  let errors = at_lock(&format!("row `{FILE} 2` has no finding left"));
+  let stale = (Some(1), errors, vec![], String::new());
+  let sandbox = Sandbox::new(Some(&row(2)), Some(&row(2)));
+  assert_eq!(sandbox.judged(), stale, "the file is gone");
+  assert_eq!(sandbox.file(FILE, 0).judged(), stale, "the file is clean");
+}
+
+#[test]
+fn a_row_that_the_base_does_not_have_is_new() {
+  let errors = at_lock(&format!("row `{FILE} 2` is absent from the base lock"));
+  let new = (Some(1), errors, found(2, " (tracked in #4089)"), String::new());
+  assert_eq!(Sandbox::new(None, Some(&row(2))).file(FILE, 2).judged(), new);
+  assert_eq!(Sandbox::new(Some("# header\n"), Some(&row(2))).file(FILE, 2).judged(), new);
+}
+
+#[test]
+fn a_row_above_the_base_is_raised() {
+  let sandbox = Sandbox::new(Some(&row(1)), Some(&row(2))).file(FILE, 2);
+  let errors = at_lock(&format!("row `{FILE} 2` is above the 1 of the base lock"));
+  assert_eq!(sandbox.judged(), (Some(1), errors, found(2, " (tracked in #4089)"), String::new()));
+}
+
+#[test]
+fn a_lock_without_rows_asks_to_be_deleted() {
+  let sandbox = Sandbox::new(Some(&row(1)), Some("# header\n")).file(FILE, 0);
+  assert_eq!(sandbox.judged(), (Some(0), vec![], at_lock("no row is left"), String::new()));
+  let output = sandbox.run(&["--format", "text", "crates"], Some("true"));
+  let text = String::from_utf8(output.stdout).unwrap();
+  assert!(text.contains(&format!("{LOCK}:1:1: warning[empty-drop-isolation-lock]: no row is left\n")), "{text}");
+  let annotation = format!("::warning title=empty-drop-isolation-lock::{LOCK}: no row is left, delete it\n");
+  assert_eq!(String::from_utf8(output.stderr).unwrap(), annotation);
+}
+
+#[test]
+fn a_scan_of_one_crate_leaves_the_rows_of_the_others_alone() {
+  let other = "drop-isolated-field crates/other/kernel/src/a.rs 1 #4091\n";
+  let lock = format!("{}{other}", row(2));
+  let sandbox = Sandbox::new(Some(&lock), Some(&lock)).file(FILE, 2).file("crates/other/kernel/src/a.rs", 0);
+  let args = ["--cohesion-base-lock", "../base/tools/syn-check/cohesion.lock", "crates/demo"];
+  assert_eq!(sandbox.outcome(&args).0, Some(0));
+  let errors = at_lock("row `crates/other/kernel/src/a.rs 1` has no finding left");
+  assert_eq!(sandbox.judged(), (Some(1), errors.clone(), found(2, " (tracked in #4089)"), String::new()));
+  // No scan visits a crate that was deleted, so every scan reports its rows.
+  fs::remove_dir_all(sandbox.0.join("candidate/crates/other")).unwrap();
+  assert_eq!(sandbox.outcome(&args), (Some(1), errors, found(2, " (tracked in #4089)"), String::new()));
+}
+
+#[test]
+fn the_checker_of_the_base_skips_the_rows_of_a_later_rule() {
+  let lock = format!("later-rule crates/demo/kernel/src/other.rs 1 #1\n{}", row(1));
+  let sandbox = Sandbox::new(Some(&row(1)), Some(&lock)).file(FILE, 1);
+  assert_eq!(sandbox.judged(), (Some(0), vec![], found(1, " (tracked in #4089)"), String::new()));
+  // A lock with such rows only is not empty.
+  let later = Sandbox::new(None, Some("later-rule crates/demo/kernel/src/other.rs 1 #1\n")).file(FILE, 0);
+  assert_eq!(later.judged(), (Some(0), vec![], vec![], String::new()));
+}
+
+#[test]
+fn a_malformed_row_stops_the_run() {
+  for bad in [
+    format!("{ROW} 2"),
+    format!("{ROW} 0 #4089"),
+    format!("{ROW} 2 4089"),
+    format!("{ROW} 2 #0"),
+    format!("{ROW} 2 #4089 more"),
+    "drop-isolated-field tools/a.rs 1 #4089".to_string(),
+    "drop-isolated-field crates/../a.rs 1 #4089".to_string(),
+    format!("{ROW} 1 #4089\n{ROW} 1 #4089"),
+  ] {
+    let (code, _, _, stderr) = Sandbox::new(None, Some(&bad)).file(FILE, 1).judged();
+    let line = bad.lines().count();
+    assert_eq!(code, Some(2), "{bad}");
+    assert!(stderr.starts_with(&format!("syn-check: {LOCK}: line {line}: expected one row")), "{stderr}");
+  }
+}
+
+/// CI runs the binary of the base commit without an option, so the rows inside the binary are the base.
+#[test]
+fn the_rows_inside_the_binary_are_the_base() {
+  let sandbox = Sandbox::new(None, Some(&row(2))).file(FILE, 2);
+  let errors = at_lock(&format!("row `{FILE} 2` is absent from the base lock"));
+  assert_eq!(sandbox.outcome(&["crates"]), (Some(1), errors, found(2, " (tracked in #4089)"), String::new()));
+  let Some(own) = OWN_LOCK.lines().find(|line| line.starts_with("drop-isolated-field ")) else { return };
+  let fields: Vec<&str> = own.split(' ').collect();
+  let count: usize = fields[2].parse().unwrap();
+  let known = Sandbox::new(None, Some(own)).file(fields[1], count);
+  let (code, errors, warnings, _) = known.outcome(&["crates"]);
+  assert_eq!((code, errors, warnings.len()), (Some(0), vec![], count));
+  let raised = own.replace(&format!(" {count} #"), &format!(" {} #", count + 1));
+  let (code, errors, ..) = Sandbox::new(None, Some(&raised)).file(fields[1], count + 1).outcome(&["crates"]);
+  assert_eq!(code, Some(1));
+  assert!(errors[0].ends_with(&format!("is above the {count} of the base lock")), "{errors:?}");
+}
+
+#[test]
+fn each_row_names_the_burn_down_issue_of_its_crate_group() {
+  for own in OWN_LOCK.lines().filter(|line| !line.starts_with('#')) {
+    let fields: Vec<&str> = own.split(' ').collect();
+    let group = Path::new(fields[1]).iter().nth(1).unwrap().to_str().unwrap();
+    let issue = match group.split('-').next().unwrap() {
+      | "actor" | "coordination" => "#4089",
+      | "remote" | "cluster" | "discovery" | "edge" => "#4090",
+      | "stream" => "#4091",
+      | "persistence" => "#4092",
+      | _ => panic!("no burn-down issue for {own}"),
+    };
+    assert_eq!(fields[3], issue, "{own}");
+  }
+}
