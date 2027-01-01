@@ -18,6 +18,7 @@
 
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::collections::{BTreeMap, VecDeque};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread::panicking;
@@ -56,9 +57,13 @@ struct DeferredExecutor {
 }
 
 impl DeferredExecutor {
+  /// Runs the next callback and reports its panic, as the executor of a dispatcher does
+  /// (`AbstractDispatcher.scala:58-64`).
   fn run_next(&self) {
     let callback = self.ready.lock().unwrap().pop_front().expect("the executor has submitted work");
-    callback();
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(callback)) {
+      self.report_failure(payload.downcast_ref::<&str>().copied());
+    }
   }
 }
 
