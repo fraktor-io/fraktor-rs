@@ -283,7 +283,8 @@ impl<'c, 's> Scan<'c, 's> {
   /// to a binding of that block: a value that takes a lock makes it hold a
   /// guard again, and a value that plainly holds none (see [`holds_no_guard`])
   /// drops the guard it held. Any other value leaves it held. Like `release`,
-  /// it leaves the guards of enclosing blocks as they are. A binding of a
+  /// it leaves the guards of enclosing blocks as they are. The name stands for
+  /// the contents of the field that the new value reads, if any. A binding of a
   /// closure literal, in any block, stops being one once anything but a
   /// closure literal is assigned to it.
   fn relock(&mut self, outer: usize, expr: &Expr) {
@@ -299,6 +300,7 @@ impl<'c, 's> Scan<'c, 's> {
     // A borrow into a temporary guard lives only to the end of an assignment;
     // only a `let` extends it.
     let holds_guard = !matches!(assign.right.as_ref(), Expr::Reference(_)) && self.yields_guard(&assign.right);
+    let contents = self.contents_of(&assign.right);
     let new_origin = section_drop::expr_carries_param(&assign.right, &|ident| self.resolve_origin(ident));
     let Some(index) = self.bindings.iter().rposition(|binding| binding.name.as_deref() == Some(name.as_str())) else {
       return;
@@ -321,6 +323,7 @@ impl<'c, 's> Scan<'c, 's> {
     } else if binding.kind == BindingKind::Guard && holds_no_guard(&assign.right) {
       binding.kind = BindingKind::Value;
     }
+    binding.contents = contents.filter(|_| binding.kind != BindingKind::Value);
   }
 
   /// The field whose old value an assignment to `place` drops under the

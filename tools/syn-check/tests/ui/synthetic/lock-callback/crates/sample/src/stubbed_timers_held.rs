@@ -52,6 +52,11 @@ impl StubbedTimerScheduler {
     counts.get(&first.0).copied() // reported
   }
 
+  pub fn is_first_cancelled(&self, entries: &[Entry]) -> Option<bool> {
+    let first = entries.first()?;
+    Some(self.cancelled.lock().unwrap().contains(&first.0)) // reported
+  }
+
   pub fn keep_single(&self) {
     self.cancelled.lock().unwrap().retain(|key| key.is_single()); // reported
   }

@@ -386,7 +386,7 @@ fn carried_traits(
       if names_runnable(&path.path) {
         return BTreeSet::from([OWNED_RUNNABLE.to_string()]);
       }
-      if user_key::names_user_key(&facts.types.written_out(scope, &path.path)) {
+      if !facts.plain_timer_key && user_key::names_user_key(&path.path) {
         return BTreeSet::from([USER_KEY.to_string()]);
       }
       let container = last.ident.to_string();

@@ -7,10 +7,15 @@ use syn_check::{layout::Layout, options::Options};
 
 use std::time::Instant;
 const SAMPLE: &str = "tests/ui/synthetic/lock-callback/crates/sample/src";
+const STAGE_TIMER_KEYS: &str = "tests/ui/synthetic/lock-callback/crates/stream/kernel/src/stage_timer_keys.rs";
 
 fn violations(file: &str) -> Vec<(usize, String)> {
+  violations_at(&format!("{SAMPLE}/{file}"))
+}
+
+fn violations_at(path: &str) -> Vec<(usize, String)> {
   let options = Options { layout: Layout::Ng, rules: Some(vec!["lock-callback".to_string()]) };
-  let report = syn_check::run(&[PathBuf::from(format!("{SAMPLE}/{file}"))], &options).expect("run the checker");
+  let report = syn_check::run(&[PathBuf::from(path)], &options).expect("run the checker");
   report.violations.iter().map(|violation| (violation.position.line, violation.message.clone())).collect()
 }
 
@@ -436,26 +441,43 @@ fn timer_keys_that_are_compared_under_the_lock_of_issue_3916_are_reported() {
 /// through an alias, when the key that is given is a local value.
 #[test]
 fn timer_keys_that_are_looked_up_under_the_lock_of_issue_3928_are_reported() {
-  let causes =
-    ["`==`（`PartialEq` の実装）", "`insert`（利用者の", "`contains_key`（利用者の", "`get`（利用者の", "`retain`（"];
-  assert_marked("stubbed_timers_held.rs", 7, &causes);
+  let causes = [
+    "`==`（`PartialEq` の実装）",
+    "`insert`（利用者の",
+    "`contains`（利用者の",
+    "`contains_key`（利用者の",
+    "`get`（利用者の",
+    "`retain`（",
+  ];
+  assert_marked("stubbed_timers_held.rs", 8, &causes);
   assert_marked("stubbed_timers_released.rs", 0, &[]);
 }
 
 /// A key that is a generic bounded by `Hash`, `Eq` or `Ord`, under a guard and in a `with` section.
 #[test]
 fn generic_keys_that_are_looked_up_under_a_lock_are_reported() {
-  let lookups = ["get", "get_mut", "get_key_value", "remove_entry", "entry", "remove", "insert"];
+  let lookups = ["contains", "get", "get_mut", "get_key_value", "remove_entry", "entry", "remove", "insert"];
   let mut causes: Vec<String> = lookups.iter().map(|name| format!("`{name}`（利用者のキーの")).collect();
   causes.push("`==`（`PartialEq` の実装）".to_string());
-  assert_marked("key_lookups_held.rs", 10, &causes.iter().map(String::as_str).collect::<Vec<_>>());
+  assert_marked("key_lookups_held.rs", 12, &causes.iter().map(String::as_str).collect::<Vec<_>>());
 }
 
 /// Plain keys, positions in a list, and the keys of a stream stage and of a remote timer, which are also named
-/// `TimerKey`, run no code of the user.
+/// `TimerKey`, run no code of the user. The crate group of the file, or the path as it is written, tells them apart.
+/// The same file in another group is reported, because no `use` is followed (#1982).
 #[test]
 fn lookups_that_run_no_code_of_the_user_pass() {
   assert_marked("key_lookups_plain.rs", 0, &[]);
+  assert_eq!(violations_at(STAGE_TIMER_KEYS), Vec::new());
+  assert_marked("stage_timer_keys_elsewhere.rs", 2, &["`remove`（利用者の", "`==`（`PartialEq` の実装）"]);
+}
+
+/// A name that is assigned another guard is judged by the map behind that guard: from a plain map to one of user keys
+/// (also through another name, and when the `let` binds nothing yet), and back. One that is assigned no guard stands
+/// for no map.
+#[test]
+fn a_reassigned_guard_is_judged_by_its_new_map() {
+  assert_marked("reassigned_guards.rs", 4, &["`get`（利用者の"]);
 }
 
 /// #1745 and #1229: what is reported under a guard is reported in a `with` section too.

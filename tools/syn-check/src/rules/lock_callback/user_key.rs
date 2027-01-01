@@ -1,6 +1,6 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, ffi::OsStr, path::Path as FilePath};
 
-use syn::{Expr, ExprMethodCall};
+use syn::{Expr, ExprMethodCall, Path};
 
 use super::{
   fn_context::FnContext,
@@ -23,8 +23,18 @@ const KEY_TRAITS: [&str; 6] = ["Hash", "Eq", "PartialEq", "PartialOrd", "Ord", U
 const KEYED_CONTAINERS: [&str; 4] = ["BTreeMap", "BTreeSet", "HashMap", "HashSet"];
 
 /// The methods of a map or a set that look a key up, or take entries out.
-const KEY_METHODS: [&str; 9] =
-  ["get", "get_mut", "contains_key", "insert", "remove", "remove_entry", "entry", "get_key_value", "retain"];
+const KEY_METHODS: [&str; 10] = [
+  "get",
+  "get_mut",
+  "contains",
+  "contains_key",
+  "insert",
+  "remove",
+  "remove_entry",
+  "entry",
+  "get_key_value",
+  "retain",
+];
 
 /// The methods that copy or borrow a key on its way into a lookup.
 const KEY_CONVERSIONS: [&str; 5] = ["clone", "to_owned", "borrow", "as_ref", "into"];
@@ -50,17 +60,28 @@ const MAP_ACCESSORS: [&str; 15] = [
   "deref_mut",
 ];
 
-/// The modules whose `TimerKey` is another type, a plain number or a plain enum
-/// that runs no code of the user: the key of a stream stage and that of a remote
-/// timer.
+/// The crate groups whose `TimerKey` is another type, which runs no code of the
+/// user: the number of a stream stage's timer, and the enum of the remote
+/// timers. No crate of these groups uses the key of the typed actors.
+const PLAIN_KEY_GROUPS: [&str; 2] = ["stream", "remote"];
+
+/// The modules of those types, as a path outside their groups writes them
+/// (`async_time::TimerKey`).
 const PLAIN_KEY_MODULES: [&str; 2] = ["async_time", "fraktor_remote_port"];
 
-/// Whether `path`, written out through the `use` of the file, names a key type
-/// whose comparison reaches code of the user. The file seldom declares the type,
-/// so the name decides, unless the path leads through [`PLAIN_KEY_MODULES`].
-pub(super) fn names_user_key(path: &[String]) -> bool {
-  path.last().is_some_and(|name| name == "TimerKey")
-    && !path.iter().any(|segment| PLAIN_KEY_MODULES.contains(&segment.as_str()))
+/// Whether the file at `path` lies in one of [`PLAIN_KEY_GROUPS`]
+/// (`crates/stream/kernel/src/..`).
+pub(super) fn has_plain_timer_key(path: &FilePath) -> bool {
+  let names: Vec<&OsStr> = path.components().map(|component| component.as_os_str()).collect();
+  names.windows(2).any(|pair| pair[0] == "crates" && PLAIN_KEY_GROUPS.iter().any(|group| pair[1] == *group))
+}
+
+/// Whether `path`, just as it is written, names a key type whose comparison
+/// reaches code of the user. No `use` is followed (#1982), so a `TimerKey`
+/// counts unless the path itself leads through [`PLAIN_KEY_MODULES`].
+pub(super) fn names_user_key(path: &Path) -> bool {
+  path.segments.last().is_some_and(|last| last.ident == "TimerKey")
+    && !path.segments.iter().any(|segment| PLAIN_KEY_MODULES.iter().any(|module| segment.ident == module))
 }
 
 /// Whether a container named `container` whose first type argument carries

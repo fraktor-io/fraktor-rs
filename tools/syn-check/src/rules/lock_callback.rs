@@ -49,7 +49,7 @@ impl Rule for LockCallback {
     let Some(ast) = file.ast() else {
       return;
     };
-    let mut facts = FileFacts::default();
+    let mut facts = FileFacts { plain_timer_key: user_key::has_plain_timer_key(file.path()), ..FileFacts::default() };
     facts.visit_file(ast);
     let mut items = Items {
       facts: &facts,
@@ -67,6 +67,9 @@ impl Rule for LockCallback {
 /// What the file declares that the scan of a body needs.
 #[derive(Default)]
 struct FileFacts {
+  /// Whether the file is in a crate group whose `TimerKey` runs no code of the
+  /// user.
+  plain_timer_key: bool,
   /// The functions that return a lock guard, such as
   /// `fn lock(&self) -> MutexGuard<'_, State>`.
   guard_fns: BTreeSet<String>,
