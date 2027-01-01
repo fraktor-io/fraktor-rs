@@ -23,6 +23,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
@@ -30,7 +31,7 @@ use fraktor_actor_typed_kernel::{
 };
 
 use crate::behavior_test_kit::{
-  actor_system_stub::ActorSystemStub, any_inbox_ref::AnyInboxRef, kept_value::KeptValue, message_queue::MessageQueue,
+  actor_system_stub::ActorSystemStub, any_inbox_ref::AnyInboxRef, message_queue::MessageQueue,
   starting_child::StartingChild, BehaviorTestKit,
 };
 
@@ -50,7 +51,7 @@ use crate::behavior_test_kit::{
 pub(crate) struct StubbedChild {
   behavior: DropOneByOne<Option<ChildBehavior>>,
   actor_ref: ActorRef<Box<dyn Any + Send>>,
-  started: Option<(KeptValue<Box<dyn Any + Send>>, StartingChild)>,
+  started: Option<(UserValue<Box<dyn Any + Send>>, StartingChild)>,
   test_kit: Option<Box<dyn Any + Send>>,
 }
 
@@ -65,7 +66,7 @@ impl StubbedChild {
   /// Panics with the behavior's own panic when it fails to start, and with the
   /// panic of a task.
   pub(crate) fn new(behavior: ChildBehavior, path: ActorPath, uid: i32, system: Arc<ActorSystemStub>) -> Self {
-    let behavior = KeptValue::new(behavior);
+    let behavior = UserValue::new(behavior);
     let queue = MessageQueue::default();
     let actor_ref = ActorRef::new(Arc::new(AnyInboxRef::new(path.clone(), uid, queue.clone())));
     let mut context = StartingChild::new(actor_ref.clone(), path, uid, queue, Arc::clone(&system));
@@ -76,7 +77,7 @@ impl StubbedChild {
       let _guard = context.enter_actor_thread();
       behavior.start(&mut context).unwrap_or_else(|err| panic!("child behavior failed to start: {err}"))
     };
-    let started = KeptValue::new(started);
+    let started = UserValue::new(started);
     system.run_all_tasks();
     let behavior = DropOneByOne(Some(behavior.into_inner()));
     Self { behavior, actor_ref, started: Some((started, context)), test_kit: None }
@@ -90,7 +91,7 @@ impl StubbedChild {
     let actor_ref = ActorRef::new(Arc::new(AnyInboxRef::new(path.clone(), uid, queue.clone())));
     let context = StartingChild::new(actor_ref.clone(), path, uid, queue, Arc::clone(&system));
     system.run_all_tasks();
-    let started = KeptValue::new(Box::new(()) as Box<dyn Any + Send>);
+    let started = UserValue::new(Box::new(()) as Box<dyn Any + Send>);
     Self { behavior: DropOneByOne(None), actor_ref, started: Some((started, context)), test_kit: None }
   }
 
@@ -108,19 +109,19 @@ impl StubbedChild {
   pub(crate) fn test_kit<U: Send + 'static>(&mut self) -> &mut BehaviorTestKit<U> {
     if let Some((started, context)) = self.started.take() {
       let Some(behavior) = self.behavior.as_ref() else {
-        let ignores = || KeptValue::new(Behaviors::ignore::<U>());
+        let ignores = || UserValue::new(Behaviors::ignore::<U>());
         self.test_kit = Some(Box::new(context.into_test_kit(ignores(), ignores())));
         return self.typed_test_kit();
       };
       match (behavior.downcast::<U>(), started.into_inner().downcast::<Behavior<U>>()) {
         | (Some(initial), Ok(current)) => {
-          self.test_kit = Some(Box::new(context.into_test_kit(KeptValue::new(initial), KeptValue::new(*current))));
+          self.test_kit = Some(Box::new(context.into_test_kit(UserValue::new(initial), UserValue::new(*current))));
         },
         | (_, started) => {
           // A read with another type puts the started state back, so the
           // child stays readable with its own type.
           let started = started.map_or_else(|started| started, |current| current as Box<dyn Any + Send>);
-          self.started = Some((KeptValue::new(started), context));
+          self.started = Some((UserValue::new(started), context));
           panic!("{:?} does not take messages of {}", self.actor_ref, type_name::<U>());
         },
       }

@@ -18,10 +18,8 @@
 
 use std::{any::Any, fmt, sync::Arc, time::Duration};
 
-use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_actor_typed_kernel::timer::{TimerKey, TimerMode};
-
-use crate::behavior_test_kit::kept_value::KeptValue;
 
 /// The message of a timer as its scheduler records it: a copy of the effect's message type, and the message
 /// itself when its type may be another one. An effect that has the copy shows the copy.
@@ -32,7 +30,7 @@ pub(crate) type RecordedMessage<T> = (Option<T>, Option<Arc<dyn Any + Send + Syn
 /// Mirrors `Effect.TimerScheduled`. Equality compares `(key, msg, delay, mode,
 /// overriding)` and ignores the `send` callback, as in Pekko.
 pub struct TimerScheduled<T: 'static> {
-  key: KeptValue<TimerKey>,
+  key: UserValue<TimerKey>,
   /// A value of the user. It is dropped by itself, because `send` may be the last to hold the messages
   /// of the other timers.
   msg: DropOneByOne<Option<T>>,
@@ -41,7 +39,7 @@ pub struct TimerScheduled<T: 'static> {
   mode: TimerMode,
   overriding: bool,
   /// Holds the key as well.
-  send: KeptValue<Arc<dyn Fn() + Send + Sync>>,
+  send: UserValue<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl<T: 'static> TimerScheduled<T> {
@@ -53,13 +51,13 @@ impl<T: 'static> TimerScheduled<T> {
     send: Arc<dyn Fn() + Send + Sync>,
   ) -> Self {
     Self {
-      key: KeptValue::new(key),
+      key: UserValue::new(key),
       msg: DropOneByOne(msg),
       erased_msg: DropOneByOne(erased_msg),
       delay,
       mode,
       overriding,
-      send: KeptValue::new(send),
+      send: UserValue::new(send),
     }
   }
 
@@ -118,7 +116,7 @@ impl TimerScheduled<Box<dyn Any + Send>> {
     let message = match self.msg.take().map(|copy| copy.downcast::<U>()) {
       | Some(Ok(copy)) => (Some(*copy), None),
       | Some(Err(copy)) => {
-        drop(KeptValue::new(copy));
+        drop(UserValue::new(copy));
         (None, self.erased_msg.take())
       },
       | None => (None, self.erased_msg.take()),
@@ -138,13 +136,13 @@ impl TimerScheduled<Box<dyn Any + Send>> {
 impl<T: Clone + 'static> Clone for TimerScheduled<T> {
   fn clone(&self) -> Self {
     Self {
-      key: KeptValue::new(self.key.clone()),
+      key: UserValue::new(self.key.clone()),
       msg: self.msg.clone(),
       erased_msg: self.erased_msg.clone(),
       delay: self.delay,
       mode: self.mode,
       overriding: self.overriding,
-      send: KeptValue::new(Arc::clone(&self.send)),
+      send: UserValue::new(Arc::clone(&self.send)),
     }
   }
 }

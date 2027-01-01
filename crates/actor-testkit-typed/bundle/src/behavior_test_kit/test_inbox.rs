@@ -20,7 +20,6 @@ use std::{
   any::{type_name, Any},
   fmt::Debug,
   marker::PhantomData,
-  mem,
   sync::{
     atomic::{AtomicI32, Ordering},
     Arc,
@@ -31,6 +30,7 @@ use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::actor_path::{ActorPath, RootActorPath},
   drop_one_by_one::DropOneByOne,
+  UserValue,
 };
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
@@ -110,7 +110,7 @@ impl<T: Send + 'static> TestInbox<T> {
   ///
   /// Panics when the inbox is empty.
   pub fn receive_message(&self) -> T {
-    match self.poll() {
+    match self.poll().into_inner() {
       | Some(message) => message,
       | None => panic!("polling on an empty inbox: {}", self.actor_ref.path()),
     }
@@ -127,11 +127,11 @@ impl<T: Send + 'static> TestInbox<T> {
     T: PartialEq + Debug,
   {
     // Both messages belong to the inbox until the call returns.
-    let expected = DropOneByOne(vec![expected]);
-    let received = DropOneByOne(self.poll());
+    let expected = UserValue::new(expected);
+    let received = self.poll();
     match received.as_ref() {
-      | Some(message) => assert!(*message == expected[0], "expected: {:?} but received {message:?}", expected[0]),
-      | None => panic!("expected message: {:?} but no messages were received", expected[0]),
+      | Some(message) => assert!(*message == *expected, "expected: {:?} but received {message:?}", *expected),
+      | None => panic!("expected message: {:?} but no messages were received", *expected),
     }
     self
   }
@@ -144,10 +144,10 @@ impl<T: Send + 'static> TestInbox<T> {
   pub fn receive_all(&self) -> Vec<T> {
     // The messages belong to the inbox until the call returns.
     let mut received = DropOneByOne(Vec::new());
-    for message in DropOneByOne(self.queue.take_all()) {
+    for message in self.queue.take_all() {
       received.push(Self::unbox(message));
     }
-    mem::take(&mut received.0)
+    received.into_inner()
   }
 
   /// Returns whether the inbox holds a message.
@@ -166,14 +166,14 @@ impl<T: Send + 'static> TestInbox<T> {
   ///
   /// Panics when the inbox is empty.
   pub(crate) fn receive_raw(&self) -> Box<dyn Any + Send> {
-    match self.queue.pop() {
+    match self.queue.pop().into_inner() {
       | Some(item) => item,
       | None => panic!("polling on an empty inbox: {}", self.actor_ref.path()),
     }
   }
 
-  fn poll(&self) -> Option<T> {
-    self.queue.pop().map(Self::unbox)
+  fn poll(&self) -> DropOneByOne<Option<T>> {
+    DropOneByOne(self.queue.pop().into_inner().map(Self::unbox))
   }
 
   fn unbox(message: Box<dyn Any + Send>) -> T {
@@ -183,7 +183,7 @@ impl<T: Send + 'static> TestInbox<T> {
         let refusal = Self::refusal(other.as_ref());
         // The drop of the message may panic, too, and must not meet the panic
         // below.
-        drop(DropOneByOne(Some(other)));
+        drop(UserValue::new(other));
         panic!("{refusal}")
       },
     }
