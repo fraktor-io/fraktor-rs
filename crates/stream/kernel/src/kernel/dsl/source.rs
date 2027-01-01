@@ -24,7 +24,10 @@ use fraktor_actor_kernel::kernel::actor::{
   logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher},
   scheduler::Cancellable,
 };
-use fraktor_stream_domain::{graph_ops::PortName, traversal::SourceStageKind};
+use fraktor_stream_domain::{
+  graph_ops::PortName,
+  traversal::{SourceStageKind, ViaIdentity, ViaStrategy},
+};
 
 use super::{
   setup_stage::{SetupStage, SETUP},
@@ -286,18 +289,38 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
   }
 
   /// Appends `flow` and keeps the materialized value of this source (`Source.via`).
+  ///
+  /// Returns this source itself if `flow` is [`GraphFlow::identity`] (`Source.scala:72-75`).
   #[must_use]
   pub fn via<Next: Send + 'static, Mat2: Send + 'static>(self, flow: Flow<Out, Next, Mat2>) -> Source<Next, Mat> {
     self.via_mat(flow, Keep::left)
   }
 
   /// Appends `flow` and combines both materialized values (`Source.viaMat`).
+  ///
+  /// [`GraphFlow::identity`] adds no stage if `combine` is [`Keep::left`], [`Keep::right`] or
+  /// [`Keep::none`]. Any other function wires it in (`Source.scala:72-84`).
   #[must_use]
   pub fn via_mat<Next: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static>(
     self,
     flow: Flow<Out, Next, Mat2>,
     combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static,
   ) -> Source<Next, Mat3> {
+    let keep = Keep::kind_of::<Mat, Mat2>(&combine);
+    // The identity has the same type on both sides, so `same_as` finds this source.
+    match ViaIdentity::source(flow.graph().identity_value().is_some(), keep) {
+      | ViaStrategy::ReturnLeft => {
+        if let Some(graph) = self.graph.same_as() {
+          return Source { graph };
+        }
+      },
+      | ViaStrategy::MapLeft => {
+        if let (Some(graph), Some(not_used)) = (self.graph.same_as::<_, Mat>(), flow.graph().identity_value()) {
+          return Source { graph: graph.map_materialized_value(move |mat| combine(mat, not_used())) };
+        }
+      },
+      | ViaStrategy::ReturnRight | ViaStrategy::MapRight | ViaStrategy::Compose => {},
+    }
     let graph = GraphFragment::new(move |builder| {
       let (outlet, left) = self.graph().add_to(builder)?;
       let (shape, right): (FlowShape<Out, Next>, _) = flow.graph().add_to(builder)?;

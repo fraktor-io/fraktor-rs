@@ -2442,6 +2442,8 @@ pub const fn fraktor_stream_domain::traversal::SourceFinder::finds_presented(sel
 pub const fn fraktor_stream_domain::traversal::SourceFinder::finds_single(self, kind: SourceStageKind) -> bool	stream-source-finders
 pub const fn fraktor_stream_domain::traversal::SourceFinder::new(is_async: bool, stands_alone: bool) -> Self	stream-source-finders
 pub const fn fraktor_stream_domain::traversal::SourceStageKind::of_element_count(count: usize) -> Self	stream-source-finders
+pub const fn fraktor_stream_domain::traversal::ViaIdentity::flow(left_is_identity: bool, right_is_identity: bool, keep: Option<KeepKind>) -> ViaStrategy	stream-via-identity
+pub const fn fraktor_stream_domain::traversal::ViaIdentity::source(flow_is_identity: bool, keep: Option<KeepKind>) -> ViaStrategy	stream-via-identity
 pub const fn fraktor_stream_domain::traversal::WireLocality::classify(src_island: u32, dst_island: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::kind(self) -> CompletionStrategyKind	stream-actor-ref-source
 pub const fn fraktor_stream_kernel::kernel::actor_interop::WatchStage::new(target: ActorRef) -> Self	stream-ask-watch
@@ -3758,6 +3760,7 @@ pub enum fraktor_stream_domain::traversal::IslandPhase	stream-island-phase
 pub enum fraktor_stream_domain::traversal::KeepKind	gap-stream-domain
 pub enum fraktor_stream_domain::traversal::MatOpKind	gap-stream-domain
 pub enum fraktor_stream_domain::traversal::SourceStageKind	stream-source-finders
+pub enum fraktor_stream_domain::traversal::ViaStrategy	stream-via-identity
 pub enum fraktor_stream_domain::traversal::WireLocality	gap-stream-domain
 pub enum fraktor_stream_kernel::kernel::actor_interop::ActorInteropError	data-value
 pub enum fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy	stream-actor-ref-source
@@ -13194,6 +13197,11 @@ pub fraktor_stream_domain::traversal::SourceStageKind::Failed	stream-source-find
 pub fraktor_stream_domain::traversal::SourceStageKind::Iterable	stream-source-finders
 pub fraktor_stream_domain::traversal::SourceStageKind::Other	stream-source-finders
 pub fraktor_stream_domain::traversal::SourceStageKind::Single	stream-source-finders
+pub fraktor_stream_domain::traversal::ViaStrategy::Compose	stream-via-identity
+pub fraktor_stream_domain::traversal::ViaStrategy::MapLeft	stream-via-identity
+pub fraktor_stream_domain::traversal::ViaStrategy::MapRight	stream-via-identity
+pub fraktor_stream_domain::traversal::ViaStrategy::ReturnLeft	stream-via-identity
+pub fraktor_stream_domain::traversal::ViaStrategy::ReturnRight	stream-via-identity
 pub fraktor_stream_domain::traversal::WireLocality::CrossIslandBoundary	gap-stream-domain
 pub fraktor_stream_domain::traversal::WireLocality::SameIslandFused	gap-stream-domain
 pub fraktor_stream_kernel::kernel::actor_interop::ActorInteropError::BackpressureUnsupported	data-value
@@ -15236,6 +15244,7 @@ pub struct fraktor_stream_domain::traversal::KeepPlan	gap-stream-domain
 pub struct fraktor_stream_domain::traversal::MatStackDelta	gap-stream-domain
 pub struct fraktor_stream_domain::traversal::PortAssignment	stream-port-assignment
 pub struct fraktor_stream_domain::traversal::SourceFinder	stream-source-finders
+pub struct fraktor_stream_domain::traversal::ViaIdentity	stream-via-identity
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink<T>	stream-actor-ref-sink
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource<T>	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefSink<T>	stream-actor-ref-sink

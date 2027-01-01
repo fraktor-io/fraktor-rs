@@ -18,11 +18,13 @@
 
 use core::convert::identity;
 
+use fraktor_stream_domain::traversal::{ViaIdentity, ViaStrategy};
+
 use super::{BidiFlow, GraphFragment, StageRef, TypedFlow};
 use crate::kernel::{
   operators::{MapStage, TypedFlowStage},
   shape::{FlowShape, Inlet, Outlet},
-  traversal::NotUsed,
+  traversal::{Keep, NotUsed},
 };
 
 /// A reusable graph with one inlet, one outlet and a deferred materialized value.
@@ -102,27 +104,60 @@ impl<I: Send + 'static, O: Send + 'static, M: Send + 'static> GraphFlow<I, O, M>
 }
 
 impl<T: Send + 'static> GraphFlow<T, T, NotUsed> {
-  /// Passes elements through unchanged.
+  /// Passes elements through unchanged (`Flow.apply`, `Flow.scala:451-453`).
+  ///
+  /// [`via_mat`](Self::via_mat) leaves this stage out. A flow that is made from it, for example with a name,
+  /// is a flow like any other.
   #[must_use]
   pub fn identity() -> Self {
-    Self::from_fn(identity)
+    Self::from_fn(identity).into_identity(|| NotUsed)
   }
 }
 
 impl<I: 'static, O: 'static, M: Send + 'static> GraphFlow<I, O, M> {
   /// Appends a flow, retaining this flow's materialized value.
+  ///
+  /// Returns this flow itself if `next` is [`GraphFlow::identity`] and this flow is not.
   #[must_use]
   pub fn via<R: 'static, N: Send + 'static>(self, next: GraphFlow<O, R, N>) -> GraphFlow<I, R, M> {
-    self.via_mat(next, |left, _| left)
+    self.via_mat(next, Keep::left)
   }
 
   /// Appends a flow and records combining their materialized values on every materialization.
+  ///
+  /// [`GraphFlow::identity`] on either side adds no stage: the result reuses the other flow. It is that flow
+  /// itself if `combine` is the function of [`Keep`] that selects its value (`Flow.scala:85-115`).
   #[must_use]
   pub fn via_mat<R: 'static, N: Send + 'static, V: Send + 'static>(
     self,
     next: GraphFlow<O, R, N>,
     combine: impl Fn(M, N) -> V + Send + Sync + 'static,
   ) -> GraphFlow<I, R, V> {
+    let keep = Keep::kind_of::<M, N>(&combine);
+    // An identity has the same types on both sides, so `same_as` finds the flow that is reused.
+    match ViaIdentity::flow(self.identity_value().is_some(), next.identity_value().is_some(), keep) {
+      | ViaStrategy::ReturnLeft => {
+        if let Some(left) = self.same_as() {
+          return left;
+        }
+      },
+      | ViaStrategy::ReturnRight => {
+        if let Some(right) = next.same_as() {
+          return right;
+        }
+      },
+      | ViaStrategy::MapLeft => {
+        if let (Some(left), Some(not_used)) = (self.same_as::<_, M>(), next.identity_value()) {
+          return left.map_materialized_value(move |mat| combine(mat, not_used()));
+        }
+      },
+      | ViaStrategy::MapRight => {
+        if let (Some(not_used), Some(right)) = (self.identity_value(), next.same_as::<_, N>()) {
+          return right.map_materialized_value(move |mat| combine(not_used(), mat));
+        }
+      },
+      | ViaStrategy::Compose => {},
+    }
     GraphFlow::new(move |builder| {
       let (left, l) = self.add_to(builder)?;
       let (right, r) = next.add_to(builder)?;

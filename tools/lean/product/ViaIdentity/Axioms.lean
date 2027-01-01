@@ -1,0 +1,12 @@
+import ViaIdentity
+#print axioms ViaIdentity.Proofs.source_keep_left_returns_the_source
+#print axioms ViaIdentity.Proofs.source_keep_right_or_none_reuses_the_source
+#print axioms ViaIdentity.Proofs.source_other_combiner_wires_the_identity
+#print axioms ViaIdentity.Proofs.source_wires_any_other_flow
+#print axioms ViaIdentity.Proofs.flow_left_identity_keep_right_returns_right
+#print axioms ViaIdentity.Proofs.flow_left_identity_reuses_right
+#print axioms ViaIdentity.Proofs.flow_right_identity_keep_left_returns_left
+#print axioms ViaIdentity.Proofs.flow_right_identity_reuses_left
+#print axioms ViaIdentity.Proofs.flow_neither_identity_wires_both
+#print axioms ViaIdentity.Proofs.source_materializes_to_the_combined_value
+#print axioms ViaIdentity.Proofs.flow_materializes_to_the_combined_value

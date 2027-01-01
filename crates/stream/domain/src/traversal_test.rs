@@ -18,7 +18,7 @@ use alloc::{vec, vec::Vec};
 
 use super::{
   AssignedPort, BidiAtopIdentity, BidiAtopStrategy, IslandChoice, IslandCursor, IslandPhase, KeepKind, KeepPlan,
-  MatOpKind, MatStackDelta, PortAssignment, SourceFinder, SourceStageKind, WireLocality,
+  MatOpKind, MatStackDelta, PortAssignment, SourceFinder, SourceStageKind, ViaIdentity, ViaStrategy, WireLocality,
 };
 
 #[test]
@@ -154,6 +154,40 @@ fn stacking_reuses_the_flow_beside_an_identity_for_every_combiner() {
     assert_eq!(BidiAtopIdentity::decide(true, true, keep), beside_left_identity, "{keep:?}");
     assert_eq!(BidiAtopIdentity::decide(false, true, keep), beside_right_identity, "{keep:?}");
     assert_eq!(BidiAtopIdentity::decide(false, false, keep), ComposeBoth, "{keep:?}");
+  }
+}
+
+#[test]
+fn a_source_leaves_the_identity_out_for_three_combiners() {
+  use ViaStrategy::*;
+  let table = [
+    (Some(KeepKind::Left), ReturnLeft),
+    (Some(KeepKind::Right), MapLeft),
+    (Some(KeepKind::None), MapLeft),
+    (Some(KeepKind::Both), Compose),
+    (None, Compose),
+  ];
+  for (keep, beside_identity) in table {
+    assert_eq!(ViaIdentity::source(true, keep), beside_identity, "{keep:?}");
+    assert_eq!(ViaIdentity::source(false, keep), Compose, "{keep:?}");
+  }
+}
+
+#[test]
+fn a_flow_leaves_the_identity_out_for_every_combiner() {
+  use ViaStrategy::*;
+  let table = [
+    (Some(KeepKind::Left), MapRight, ReturnLeft),
+    (Some(KeepKind::Right), ReturnRight, MapLeft),
+    (Some(KeepKind::None), MapRight, MapLeft),
+    (Some(KeepKind::Both), MapRight, MapLeft),
+    (None, MapRight, MapLeft),
+  ];
+  for (keep, beside_left_identity, beside_right_identity) in table {
+    assert_eq!(ViaIdentity::flow(true, false, keep), beside_left_identity, "{keep:?}");
+    assert_eq!(ViaIdentity::flow(true, true, keep), beside_left_identity, "{keep:?}");
+    assert_eq!(ViaIdentity::flow(false, true, keep), beside_right_identity, "{keep:?}");
+    assert_eq!(ViaIdentity::flow(false, false, keep), Compose, "{keep:?}");
   }
 }
 

@@ -36,7 +36,8 @@ pub struct GraphFragment<S, M> {
   attributes: Attributes,
   partial: Result<PartialGraph<S, M>, GraphWiringError>,
   instance: Arc<()>,
-  /// Creates the materialized value of the identity flow. Only `BidiFlow::identity` sets it.
+  /// Creates the materialized value of the identity flow. Only `BidiFlow::identity` and
+  /// `GraphFlow::identity` set it.
   identity: Option<fn() -> M>,
   /// Whether this is the graph of `Source.empty`. Only `EmptySource::graph` sets it.
   empty_source: bool,
@@ -62,8 +63,8 @@ impl<S: Shape, M> Clone for GraphFragment<S, M> {
 }
 
 impl<S, M> PartialEq for GraphFragment<S, M> {
-  /// `BidiFlow.identity` and `Source.empty` are single graphs in Pekko (`BidiFlow.scala:237-240`,
-  /// `Source.scala:580-582`), so all identities are equal, and so are all empty sources.
+  /// `BidiFlow.identity`, `Flow[T]` and `Source.empty` are single graphs in Pekko (`BidiFlow.scala:237-240`,
+  /// `Flow.scala:431-453`, `Source.scala:580-582`), so all identities are equal, and so are all empty sources.
   fn eq(&self, other: &Self) -> bool {
     Arc::ptr_eq(&self.instance, &other.instance)
       || (self.identity.is_some() && other.identity.is_some())
@@ -92,7 +93,7 @@ impl<S, M> GraphFragment<S, M> {
   }
 
   /// Returns what creates the materialized value of this fragment if it is the identity flow.
-  pub(super) const fn identity_value(&self) -> Option<fn() -> M> {
+  pub(crate) const fn identity_value(&self) -> Option<fn() -> M> {
     self.identity
   }
 
@@ -253,7 +254,7 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
   }
 
   /// Returns this same fragment if `GraphFragment<T, N>` is its type under other type parameters.
-  pub(super) fn same_as<T: Shape + 'static, N: 'static>(&self) -> Option<GraphFragment<T, N>>
+  pub(crate) fn same_as<T: Shape + 'static, N: 'static>(&self) -> Option<GraphFragment<T, N>>
   where
     S: 'static,
   {

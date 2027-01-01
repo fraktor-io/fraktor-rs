@@ -30,6 +30,8 @@ mod mat_stack_delta;
 mod port_assignment;
 mod source_finder;
 mod source_stage_kind;
+mod via_identity;
+mod via_strategy;
 mod wire_locality;
 
 #[cfg(test)]
@@ -49,4 +51,6 @@ pub use mat_stack_delta::MatStackDelta;
 pub use port_assignment::PortAssignment;
 pub use source_finder::SourceFinder;
 pub use source_stage_kind::SourceStageKind;
+pub use via_identity::ViaIdentity;
+pub use via_strategy::ViaStrategy;
 pub use wire_locality::WireLocality;

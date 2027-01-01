@@ -21,6 +21,7 @@ use alloc::{string::String, vec::Vec};
 use core::{error::Error, fmt, num::NonZeroUsize};
 
 use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher};
+use fraktor_stream_domain::traversal::{ViaIdentity, ViaStrategy};
 
 use super::{
   setup_stage::{SetupStage, SETUP},
@@ -144,12 +145,28 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
   }
 
   /// Ends this flow with `sink` and combines both materialized values (`Flow.toMat`).
+  ///
+  /// [`GraphFlow::identity`] adds no stage in front of `sink` (`Flow.scala:157-160`).
   #[must_use]
   pub fn to_mat<Mat2: Send + 'static, Mat3: Send + 'static>(
     self,
     sink: Sink<Out, Mat2>,
     combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static,
   ) -> Sink<In, Mat3> {
+    let keep = Keep::kind_of::<Mat, Mat2>(&combine);
+    match ViaIdentity::flow(self.graph.identity_value().is_some(), false, keep) {
+      | ViaStrategy::ReturnRight => {
+        if let Some(sink) = sink.graph().same_as() {
+          return Sink::from_graph(sink);
+        }
+      },
+      | ViaStrategy::MapRight => {
+        if let (Some(not_used), Some(sink)) = (self.graph.identity_value(), sink.graph().same_as::<_, Mat2>()) {
+          return Sink::from_graph(sink.map_materialized_value(move |mat| combine(not_used(), mat)));
+        }
+      },
+      | ViaStrategy::ReturnLeft | ViaStrategy::MapLeft | ViaStrategy::Compose => {},
+    }
     Sink::from_graph(GraphFragment::new(move |builder| {
       let (flow, left) = self.graph.add_to(builder)?;
       let (inlet, right) = sink.graph().add_to(builder)?;
@@ -160,12 +177,16 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
   }
 
   /// Appends `next` and keeps the materialized value of this flow (`Flow.via`).
+  ///
+  /// Returns this flow itself if `next` is [`GraphFlow::identity`] and this flow is not.
   #[must_use]
   pub fn via<Next: Send + 'static, Mat2: Send + 'static>(self, next: Flow<Out, Next, Mat2>) -> Flow<In, Next, Mat> {
     self.via_mat(next, Keep::left)
   }
 
   /// Appends `next` and combines both materialized values (`Flow.viaMat`).
+  ///
+  /// [`GraphFlow::identity`] on either side adds no stage (`Flow.scala:85-115`).
   #[must_use]
   pub fn via_mat<Next: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static>(
     self,
