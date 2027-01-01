@@ -43,8 +43,9 @@ use crate::kernel::execution_host::describe_panic_payload;
 use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
-use crate::kernel::tests::{dilated, finishes_within, on_a_host_that_answers_usize_max, SectionLocks};
+use crate::kernel::tests::{dilated, finishes_within, on_a_host_that_answers_usize_max, Moved, SectionLocks};
 use fraktor_actor_domain::actor::Address;
+use fraktor_actor_port::PanicPayload;
 
 // Replays the sends beside a move on a host that answers `Some(usize::MAX)` (#2456).
 mod unstarted_queue_sentinel_mbt_test;
@@ -53,6 +54,20 @@ impl UnstartedQueue {
   pub(crate) fn without_blocking_host(mut self) -> Self {
     self.can_block = false;
     self
+  }
+
+  /// Builds the real queue and moves what was kept into it at once.
+  pub(crate) fn build_and_move(
+    &self,
+    owner: &ActorRef,
+    mailbox_is_closed: impl Fn() -> bool,
+    mailbox_is_drained: impl Fn() -> bool,
+    put: impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
+    refused: impl FnMut(Refused),
+    failed: impl FnMut(PanicPayload),
+  ) -> Moved {
+    let creation_failure = self.build(owner);
+    Moved::new(creation_failure, self.move_kept(mailbox_is_closed, mailbox_is_drained, put, refused, failed))
   }
 }
 

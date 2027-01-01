@@ -647,6 +647,11 @@ path = "tests/system_start_mbt_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "attached_start_bounded_mailbox_test"
+path = "tests/attached_start_bounded_mailbox_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "attached_start_order_mbt_test"
 path = "tests/attached_start_order_mbt_test.rs"
 required-features = ["std"]

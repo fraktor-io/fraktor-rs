@@ -1,0 +1,18 @@
+{
+  "issue": 4035,
+  "behavior": "An attached actor whose bounded mailbox has room for one message loses none of the messages that waited for its start. The guardian starts the actor first and then puts them in the mailbox one at a time, so each one finds room when the task of the one before it has run. When the actor runs on another thread, the guardian waits for room as long as the push time-out of the mailbox lets it",
+  "spec": "crates/actor/kernel/specs/interface/attached_start_order_contract.qnt",
+  "module": "attached_start_order_contract",
+  "run": "roomForOneIsEnoughForAllThatWaitedTest",
+  "replay": "attached-start-order",
+  "evidence": {
+    "operation": "Send several messages to an actor in `/user` whose mailbox has room for one and a push time-out of zero, before its start is over, on a default execution context that runs each task at once and stops the thread of the guardian behind each task",
+    "observation": "The actor handles each message in the order of their sends, with a task for each, and no message is a dead letter",
+    "pending": {
+      "quint": "Locally, quint test passes roomForOneIsEnoughForAllThatWaitedTest and the other runs of the module. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, a_pool_matches_the_cached_walks and a_group_matches_the_cached_walks pass in cache mode and a_late_sender_hands_its_message_over_mbt passes in live mode. The CI job URL is filled in after merge.",
+      "rust": "Locally, a_pool_rejects_each_cached_mutant and a_group_rejects_each_cached_mutant name the action and the field of mutantPutsAllAhead (dead) and of the other mutants for each target. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at sendPlain, sendEcho and beginStart for the actor with room for one: `dead` is 0 in the model and 1 in the system, because the guardian puts every message in the mailbox ahead of the start and the second one finds no room."
+    }
+  }
+}

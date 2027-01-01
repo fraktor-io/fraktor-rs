@@ -20,6 +20,8 @@
 //! The queue calls the test between the look of the run at the system messages and the
 //! message that the run takes. No other place shows the order of the two.
 
+use std::time::Instant;
+
 use super::*;
 use crate::kernel::dispatch::message_queue::{MessagePriority, PriorityQueue};
 
@@ -79,9 +81,12 @@ struct Outcome {
 }
 
 /// Starts a member that has kept `kept`. Its first run has looked at the system messages when
-/// `system` comes, and then the start moves what was kept. `meanwhile` comes to the team once
+/// `system` comes, and then the start hands on what was kept. `meanwhile` comes to the team once
 /// the run has taken a message. The run has the only thread of the executor, and a teammate
 /// is idle.
+///
+/// Another thread has the lock of the start until `system` has come, so that the first run
+/// begins before the start hands anything on.
 fn start_during_the_first_run(
   inner: Arc<dyn MessageQueue>,
   kept: &[u32],
@@ -100,14 +105,37 @@ fn start_during_the_first_run(
   let mailbox = attached_with(&bench, Arc::from(Box::new(route) as Box<RefusedRoute>));
   kept.iter().for_each(|value| send(&mailbox, *value));
 
+  let ((locked, is_locked), (go_on, may_go_on)) = (channel(), channel());
+  let ((handed_on, is_handed_on), limit) = (channel(), dilated(Duration::from_secs(10)));
+  let holder = {
+    let mailbox = Arc::clone(&mailbox);
+    thread::spawn(move || {
+      let _entered = mailbox.enter_start_lock().expect("the host can block");
+      locked.send(()).unwrap();
+      may_go_on.recv_timeout(limit).expect("the first run takes a message");
+    })
+  };
+  is_locked.recv_timeout(limit).expect("nobody else has the lock");
+  let starter = {
+    let mailbox = Arc::clone(&mailbox);
+    thread::spawn(move || {
+      assert!(mailbox.make_unstarted_queue(&ActorRef::ignore()).is_none());
+      let refused = |refused: Refused| panic!("the team refuses {}", number(&refused.into_one()));
+      // The start asks for no run of its own here.
+      let replace = || assert!(Mailbox::hand_on_kept(&mailbox, |_| {}, refused, |_| {}).is_ok());
+      assert!(Mailbox::start(&mailbox, replace, |_| {}));
+      handed_on.send(()).unwrap();
+    })
+  };
   *queue.before.lock().unwrap() = Some({
     let mailbox = Arc::clone(&mailbox);
+    let is_handed_on = Mutex::new(is_handed_on);
     Box::new(move || {
       if let Some(system) = system {
         assert!(mailbox.system_enqueue(system).is_ok(), "the member is open");
       }
-      let refused = |refused: Refused| panic!("the team refuses {}", number(&refused.into_one()));
-      assert!(mailbox.build_unstarted_queue(&ActorRef::ignore(), refused, |_| {}).creation_failure.is_none());
+      go_on.send(()).unwrap();
+      is_handed_on.lock().unwrap().recv_timeout(limit).expect("the start hands on");
     })
   });
   *queue.behind.lock().unwrap() = meanwhile.map(|value| {
@@ -115,21 +143,19 @@ fn start_during_the_first_run(
     Box::new(move || assert!(team.queue().enqueue(envelope(value)).is_ok(), "there is room again")) as Hook
   });
 
-  let by_itself = Mutex::new(Vec::new());
-  let by_teammate = Mutex::new(Vec::new());
-  let replace = || {
-    let run = bench.run_of(&mailbox).expect("the executor has taken the first run");
-    by_itself.lock().unwrap().extend(catch_unwind(AssertUnwindSafe(|| run_until_idle(run))).unwrap_or_default());
-    // Before the start asks for the run of any message.
-    by_teammate.lock().unwrap().extend(bench.run_of(&teammate).map(run_until_idle).unwrap_or_default());
+  let deadline = Instant::now() + limit;
+  let run = loop {
+    if let Some(run) = bench.run_of(&mailbox) {
+      break run;
+    }
+    assert!(Instant::now() < deadline, "the executor takes the first run");
+    thread::yield_now();
   };
-  assert!(Mailbox::start(&mailbox, replace, |_| {}));
+  let by_itself = catch_unwind(AssertUnwindSafe(|| run_until_idle(run))).unwrap_or_default();
+  let by_teammate = bench.run_of(&teammate).map(run_until_idle).unwrap_or_default();
+  [holder, starter].into_iter().for_each(|thread| thread.join().unwrap());
 
-  let outcome = Outcome {
-    by_itself: by_itself.into_inner().unwrap(),
-    by_teammate: by_teammate.into_inner().unwrap(),
-    refused: mem::take(&mut *refused.lock().unwrap()),
-  };
+  let outcome = Outcome { by_itself, by_teammate, refused: mem::take(&mut *refused.lock().unwrap()) };
   assert!(!queue.has_messages(), "nobody is left to take what lies on the queue: {outcome:?}");
   outcome
 }

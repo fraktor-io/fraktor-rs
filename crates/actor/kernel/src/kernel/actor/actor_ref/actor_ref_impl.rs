@@ -640,6 +640,13 @@ impl ActorRef {
     self.catch_send(mailbox, || self.report_refusal(Mailbox::schedule_for_message(mailbox), mailbox));
   }
 
+  /// Does the same for a system message that waited. It is for this actor alone, so it wakes
+  /// nobody else of a balancing team (`Dispatcher.scala:94-98`, where `BalancingDispatcher`
+  /// changes only `dispatch`).
+  pub(crate) fn hand_on_waiting_system(&self, mailbox: &Arc<Mailbox<ActorCell>>) {
+    self.catch_send(mailbox, || self.report_refusal(Mailbox::schedule(mailbox), mailbox));
+  }
+
   /// Sends a system message to this actor's mailbox or boundary system route
   /// (Pekko's `InternalActorRef.sendSystemMessage`).
   ///

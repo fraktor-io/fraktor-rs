@@ -46,7 +46,9 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::atomic_list::ListNode;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
+use crate::kernel::tests::Moved;
 use fraktor_actor_domain::actor::Address;
+use fraktor_actor_port::PanicPayload;
 
 // The wait of a sender on a full bounded queue, and the replay of
 // specs/bounded_push_wait.qnt (#1223).
@@ -556,7 +558,7 @@ fn a_queue_may_call_its_mailbox_while_a_close_passes_it() {
 fn a_queue_built_after_the_close_hands_every_envelope_back() {
   let unstarted = Arc::new(UnstartedQueue::new(Box::new(unbounded), &SpinLockFactory));
   let queue = Arc::from(Box::new(Arc::clone(&unstarted)) as Box<dyn MessageQueue>);
-  let mailbox = mailbox(queue, false).with_unstarted_queue(unstarted);
+  let mailbox = Arc::new(mailbox(queue, false).with_unstarted_queue(unstarted));
   assert!(mailbox.enqueue(envelope(1)).is_ok());
   assert_eq!(mailbox.close().messages.iter().map(number).collect::<Vec<_>>(), [1]);
 
@@ -1002,7 +1004,7 @@ mod routed_startup_mbt_test {
   #[test]
   fn enqueue_before_scheduling_invalidates_an_older_empty_observation() {
     let mut driver = StartupDriver::new(Mode::Current);
-    Mailbox::point_and_enqueue_create(&driver.head, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
+    Mailbox::start(&driver.head, || {}, |mailbox| assert!(Mailbox::schedule(mailbox).is_none()));
     driver.drain_head();
     let empty_at = driver.head.empty_routing_queue_at(&driver.buffering).expect("empty started head");
     assert!(driver.head.enqueue(envelope(1)).is_ok());
@@ -1062,10 +1064,16 @@ impl super::Refused {
 // The ways the tests make and read a mailbox. A mailbox of an actor is made
 // with `Mailbox::for_actor`, which names its dispatcher.
 impl<C: MailboxCell> Mailbox<C> {
-  /// Returns whether an attached actor's unstarted queue has settled onto its
-  /// real queue (or the mailbox never had an unstarted queue).
-  pub(crate) fn is_settled(&self) -> bool {
-    self.unstarted.as_ref().is_none_or(|unstarted| unstarted.is_settled())
+  /// Does both steps of a guardian at the queue of an attached actor at once: makes the queue,
+  /// and hands on what was kept without a run for any of it.
+  pub(crate) fn build_unstarted_queue(
+    self: &Arc<Self>,
+    owner: &ActorRef,
+    refused: impl FnMut(super::Refused),
+    failed: impl FnMut(PanicPayload),
+  ) -> Moved {
+    let creation_failure = self.make_unstarted_queue(owner);
+    Moved::new(creation_failure, Self::hand_on_kept(self, |_| {}, refused, failed))
   }
 
   /// Does the first step of [`close`](Self::close) and no more, as a thread that closes the

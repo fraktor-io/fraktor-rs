@@ -26,7 +26,7 @@ Pinned revisions: main `26e8f7b94`, Pekko v2.0.0 (`git -C "$PEKKO_REPO" show v2.
 
 The user guardian has no cell and no mailbox. Normal messages to the guardian enter the executor's task queue as `ManualTask::Envelope` and run through `deliver` to `handle_guardian_message`. Child failures enter the guardian's turn as `ManualTask::UserGuardianFailure`. `ManualTask::is_user_turn` determines guardian turns and prevents two `UserTurn` tasks from running at once.
 
-Deferred startup already exists. `SpawnOrigin::External` (`WeakActorSystem::try_spawn_child`) builds the mailbox with `with_deferred_start(true)`, and the parent receiving `Supervise` calls `point_child` and `Mailbox::point_and_enqueue_create` to enqueue `Create` at the front. Messages arriving before startup are buffered by the mailbox. If the parent has stopped, `abort_unstarted_child` cleans up the child. When the parent is the guardian, however, there is no mailbox, so `point_child` runs inline (synchronously).
+Deferred startup already exists. `SpawnOrigin::External` (`WeakActorSystem::try_spawn_child`) builds the mailbox with `with_deferred_start(true)`, and the parent receiving `Supervise` calls `point_child` and `Mailbox::start` to enqueue `Create` at the front. Messages arriving before startup are buffered by the mailbox. If the parent has stopped, `abort_unstarted_child` cleans up the child. When the parent is the guardian, however, there is no mailbox, so `point_child` runs inline (synchronously).
 
 ## 3. Failure causes and observable behavior
 
@@ -57,7 +57,7 @@ Ordering. Upstream `Supervise` is a system message, so it runs ahead of normal m
 When the guardian processes `UserGuardianSupervise`:
 
 - If the guardian is stopping or the system has terminated, call `abort_unstarted_child`.
-- Otherwise, call `point_child` and `Mailbox::point_and_enqueue_create`. Stage 2 also prepares Pool routees here.
+- Otherwise, call `point_child` and `Mailbox::start`. Stage 2 also prepares Pool routees here.
 
 ### 4.3 Turn queue failures into child initialization failures (Stage 1)
 

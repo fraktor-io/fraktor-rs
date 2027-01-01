@@ -60,7 +60,7 @@ pub(crate) use push_wait_decision::PushWaitDecision;
 pub(crate) use single_consumer::SingleConsumerQueue;
 pub use unbounded_queue::UnboundedQueue;
 pub(crate) use unstarted_offer::UnstartedOffer;
-pub(crate) use unstarted_queue::{host_can_block, Moved, UnstartedQueue};
+pub(crate) use unstarted_queue::{host_can_block, UnstartedQueue};
 
 #[cfg(test)]
 #[path = "message_queue_test.rs"]

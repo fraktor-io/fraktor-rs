@@ -10,8 +10,8 @@
     "observation": "The event stream gets one `Warning` with the path of the pool as its source and the text `dropping message of typeclass <type> due to lock timeout`. The `DeadLetter` of the message comes after it",
     "pending": {
       "quint": "Locally, quint test passes senderThatWaitsTooLongGivesItsMessageUpTest and the five other runs of the module, and quint verify finds no violation in 6 steps. The CI Apalache job URL is filled in after merge.",
-      "reach": "Locally, a_pool_matches_the_cached_walks passes in cache mode. The CI job URL of a_late_sender_hands_its_message_over_mbt is filled in after merge.",
-      "rust": "Locally, a_pool_rejects_each_cached_mutant names the action mutantGivesUpInSilence and the field `warned`, which is 0 in the broken model and 1 in the system. The CI job URL is filled in after merge.",
+      "reach": "Locally, a_pool_matches_the_cached_walks and a_group_matches_the_cached_walks pass in cache mode. The CI job URL of a_late_sender_hands_its_message_over_mbt is filled in after merge.",
+      "rust": "Locally, a_pool_rejects_each_cached_mutant and a_group_rejects_each_cached_mutant name the action mutantGivesUpInSilence and the field `warned`, which is 0 in the broken model and 1 in the system. The CI job URL is filled in after merge.",
       "before_fix": "Without the warning the replay diverges at sendPlain and sendEcho behind guardianGoesOn: `warned` is 1 in the model and 0 in the system."
     }
   }

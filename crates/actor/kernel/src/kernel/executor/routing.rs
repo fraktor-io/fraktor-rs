@@ -524,7 +524,7 @@ impl SharedTables {
       settle_unwind(|| drop(props), || mailbox.close_after_failed_creation());
       let head_ref = ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed));
       let head_ref = self
-        .finish_new_head(head_ref, &routed, parent.as_ref())
+        .finish_new_head(head_ref, &routed, parent.as_ref(), origin)
         .map_err(|payload| Self::refuse_queue(problem.clone(), payload))?;
       // The head has its routees before it starts (`routing/RoutedActorCell.scala:114-128`), which its
       // parent may do before this creation goes on.
@@ -606,7 +606,7 @@ impl SharedTables {
     settle_unwind(|| drop(props), || mailbox.close_after_failed_creation());
     let head_ref = ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed));
     let head_ref = self
-      .finish_new_head(head_ref, &routed, parent.as_ref())
+      .finish_new_head(head_ref, &routed, parent.as_ref(), origin)
       .map_err(|payload| Self::refuse_queue(problem.clone(), payload))?;
     // A parent that starts the head later finds the plan in the head's entry.
     let (waiting, first) = if origin.is_deferred() {
@@ -655,11 +655,13 @@ impl SharedTables {
     head: ActorRef,
     routed: &RoutedEndpoint,
     parent: Option<&ActorRef>,
+    origin: SpawnOrigin,
   ) -> Result<ActorRef, PanicPayload> {
     let head = head.with_kind(ActorRefKind::RouterHead).with_parent(parent.unwrap_or_else(|| self.user_guardian()));
     let mailbox = routed.head_mailbox();
     routed.hold_until_started(&head);
-    mailbox.make_queue(&head).inspect_err(|_| routed.abandon_holding())?;
+    let made = mailbox.make_queue(&head).and_then(|()| origin.make_external_queue(mailbox, &head));
+    made.inspect_err(|_| routed.abandon_holding())?;
     Ok(head)
   }
 

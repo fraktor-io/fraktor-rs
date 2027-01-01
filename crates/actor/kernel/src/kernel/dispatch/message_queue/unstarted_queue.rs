@@ -56,10 +56,11 @@ pub(crate) fn host_can_block() -> bool {
 /// names (Pekko's `UnstartedCell`, `RepointableActorRef.scala:192-305`).
 ///
 /// Until then it keeps what is sent, in order, in a queue without bound,
-/// as `UnstartedCell` does. [`build_and_move`](Self::build_and_move) calls
-/// the factory in the guardian's turn, as `newCell` does inside `point`
-/// (`RepointableActorRef.scala:112-121`), and moves the kept envelopes into
-/// the built queue before it takes over (`UnstartedCell.replaceWith`).
+/// as `UnstartedCell` does. [`build`](Self::build) calls the factory in the
+/// guardian's turn, as `newCell` does inside `point`
+/// (`RepointableActorRef.scala:112-121`). [`move_kept`](Self::move_kept) comes behind the
+/// start of the actor and sends the kept envelopes on to the built queue, one at a time,
+/// before it takes over (`UnstartedCell.replaceWith`, `:129-131`, `:242-246`).
 ///
 /// On execution hosts that name contexts and can block, the move runs under a
 /// re-entrant lock ([`ReentrantCell`]) matching Pekko's `UnstartedCell.lock`
@@ -83,10 +84,10 @@ pub(crate) struct UnstartedQueue {
   real: SetOnce<Arc<dyn MessageQueue>>,
   /// Set while a non-blocking move is running (`!host_can_block()`).
   moving: AtomicBool,
-  /// Set once `build_and_move` finished and sends may go straight to `real`.
+  /// Set once `move_kept` finished and sends may go straight to `real`.
   settled: AtomicBool,
   /// Set by `drain` when `!shares_real`, so neither senders nor a late
-  /// `build_and_move` forward into an already-drained queue.
+  /// `move_kept` forward into an already-drained queue.
   closed: AtomicBool,
   failed: AtomicBool,
   push_timeout: Duration,
@@ -148,10 +149,22 @@ impl UnstartedQueue {
     self.real.get().is_some()
   }
 
+  /// Returns the real queue once it was built. Until it has taken over, this is all that a
+  /// run may look at: what is still kept here waits for the end of the start, as the mailbox
+  /// of Pekko's new cell does not know what is in the `UnstartedCell`.
+  pub(crate) fn real_queue(&self) -> Option<&dyn MessageQueue> {
+    self.real.get().map(|real| real.as_ref())
+  }
+
   /// Returns whether the real queue has taken over and the move of what was
   /// kept has ended.
   pub(crate) fn is_settled(&self) -> bool {
     self.settled.load(Ordering::Acquire)
+  }
+
+  /// Returns how many envelopes wait here for [`move_kept`](Self::move_kept).
+  pub(crate) fn number_kept(&self) -> usize {
+    self.buffer.number_of_messages() + self.late.with(|late| late.len())
   }
 
   /// Returns whether the factory threw when the guardian built the queue.
@@ -160,16 +173,26 @@ impl UnstartedQueue {
   }
 
   /// Builds the real queue with the factory. A factory that throws leaves a
-  /// queue without bound and hands back what it threw, as `initWithFailure`
-  /// gives the cell an `UnboundedMailbox` (`dungeon/Dispatch.scala:117-125`).
-  fn build(&self, owner: &ActorRef) -> (Arc<dyn MessageQueue>, Option<PanicPayload>) {
-    match catch_unwind(|| self.source.make(owner)) {
+  /// queue without bound and hands back what it threw, for the actor's `Create` to
+  /// raise, as `initWithFailure` gives the cell an `UnboundedMailbox`
+  /// (`dungeon/Dispatch.scala:117-125`). `owner` is the actor, which the factory gets
+  /// (`Dispatcher.scala:123-124`). Does nothing when the queue is there already.
+  ///
+  /// Senders go on to leave their messages here until [`move_kept`](Self::move_kept)
+  /// has ended.
+  pub(crate) fn build(&self, owner: &ActorRef) -> Option<PanicPayload> {
+    if self.has_real() {
+      return None;
+    }
+    let (real, failure) = match catch_unwind(|| self.source.make(owner)) {
       | Ok(queue) => (queue, None),
       | Err(payload) => {
         self.failed.store(true, Ordering::Release);
         (Arc::from(Box::new(UnboundedQueue::new(&SpinLockFactory)) as Box<dyn MessageQueue>), Some(payload))
       },
-    }
+    };
+    drop(self.real.set(Box::new(real)));
+    failure
   }
 
   fn shares_real(&self) -> bool {
@@ -316,14 +339,16 @@ impl UnstartedQueue {
     late
   }
 
-  /// Builds the real queue and moves what was kept into it, in order, before
-  /// it takes over (`UnstartedCell.replaceWith`,
-  /// `RepointableActorRef.scala:211-250`). Does nothing once the real queue
-  /// has taken over. `owner` is the actor, which the queue factory gets
-  /// (`Dispatcher.scala:123-124`).
+  /// Sends what was kept on to the real queue, in order, before it takes over
+  /// (`UnstartedCell.replaceWith`, `RepointableActorRef.scala:211-250`). Does nothing
+  /// once it has, or before it was [built](Self::build).
   ///
-  /// Each envelope is one send of Pekko with its own outcome, which is told before the
-  /// next envelope is forwarded, on a host that can block under `move_lock`
+  /// `put` is the whole send of one envelope (`cell.sendMessage`, `:242-243`): it waits for
+  /// room, if the queue has a time-out for that, and asks for the run. The next envelope
+  /// comes only behind it.
+  ///
+  /// Each envelope has its own outcome, which is told before the next envelope is forwarded,
+  /// on a host that can block under `move_lock`
   /// (`RepointableActorRef.scala:224-250`, `actor/dungeon/Dispatch.scala:136-148,172-179`).
   /// `refused` gets an envelope that the queue rejected or that came to a closed mailbox.
   /// `failed` gets what the send threw: `MessageQueue::classify`, `put`, or `refused`.
@@ -332,21 +357,20 @@ impl UnstartedQueue {
   /// queue takes over all the same (`:247-249`), and the envelopes behind the failed one are
   /// dropped. Nobody gets them in Pekko either.
   ///
-  /// Returns what the factory and `failed` threw. Neither takes the place of the other: the
-  /// cell has its failed `Create` before `replaceWith` runs (`:115-131`).
-  pub(crate) fn build_and_move(
+  /// # Errors
+  ///
+  /// Returns what `failed` threw.
+  pub(crate) fn move_kept(
     &self,
-    owner: &ActorRef,
     mailbox_is_closed: impl Fn() -> bool,
     mailbox_is_drained: impl Fn() -> bool,
     put: impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
     mut refused: impl FnMut(Refused),
     mut failed: impl FnMut(PanicPayload),
-  ) -> Moved {
-    if self.has_real() {
-      return Moved::default();
-    }
-    let (real, creation_failure) = self.build(owner);
+  ) -> Result<(), PanicPayload> {
+    let Some(real) = self.real_queue().filter(|_| !self.is_settled()) else {
+      return Ok(());
+    };
     // A close meanwhile leaves the queue here until the move has reported everything,
     // so that nothing is lost with it and it goes outside `move_lock`.
     let _in_use = self.source.enter();
@@ -358,21 +382,19 @@ impl UnstartedQueue {
       failed: &mut failed,
     };
     let moved =
-      if self.can_block { self.move_blocking(&real, &mut mover) } else { self.move_non_blocking(&real, &mut mover) };
-    let broken_by = moved.err().map(|BrokenMove { thrown, left }| {
+      if self.can_block { self.move_blocking(real, &mut mover) } else { self.move_non_blocking(real, &mut mover) };
+    moved.map_err(|BrokenMove { thrown, left }| {
       drop(left);
       thrown
-    });
-    Moved { creation_failure: DropOneByOne(creation_failure), broken_by: DropOneByOne(broken_by) }
+    })
   }
 
-  fn move_blocking(&self, real: &Arc<dyn MessageQueue>, mover: &mut Mover<'_>) -> Result<(), BrokenMove> {
+  fn move_blocking(&self, real: &dyn MessageQueue, mover: &mut Mover<'_>) -> Result<(), BrokenMove> {
     let _entered = self.move_lock.enter();
-    drop(self.real.set(Box::new(Arc::clone(real))));
     fence(Ordering::SeqCst);
     let moved = catch_unwind(|| {
       while let Some(envelope) = self.buffer.dequeue() {
-        self.move_one(real.as_ref(), envelope, mover);
+        self.move_one(real, envelope, mover);
       }
     });
     let moved = moved.map_err(|thrown| BrokenMove { thrown, left: DropOneByOne(self.buffer.drain()) });
@@ -380,14 +402,13 @@ impl UnstartedQueue {
     moved
   }
 
-  fn move_non_blocking(&self, real: &Arc<dyn MessageQueue>, mover: &mut Mover<'_>) -> Result<(), BrokenMove> {
-    drop(self.real.set(Box::new(Arc::clone(real))));
+  fn move_non_blocking(&self, real: &dyn MessageQueue, mover: &mut Mover<'_>) -> Result<(), BrokenMove> {
     self.moving.store(true, Ordering::SeqCst);
     fence(Ordering::SeqCst);
     let mut batch = VecDeque::from(self.buffer.drain());
     let moved = catch_unwind(|| loop {
       while let Some(envelope) = batch.pop_front() {
-        self.move_one(real.as_ref(), envelope, mover);
+        self.move_one(real, envelope, mover);
       }
       batch = self.take_late(mover, false);
       if batch.is_empty() {
@@ -521,7 +542,7 @@ impl MessageQueue for UnstartedQueue {
       return real.number_of_messages();
     }
     let in_real = self.real.get().map_or(0, |real| real.number_of_messages());
-    in_real + self.buffer.number_of_messages() + self.late.with(|late| late.len())
+    in_real + self.number_kept()
   }
 
   /// Drains without waiting for `move_lock`: what has already reached `real`
@@ -596,17 +617,6 @@ impl Mover<'_> {
       (self.failed)(thrown);
     }
   }
-}
-
-/// What went wrong while the real queue was built and took over.
-#[derive(Default)]
-pub(crate) struct Moved {
-  /// What the queue factory threw, for the actor's `Create` to raise
-  /// (`RepointableActorRef.scala:115-121`).
-  pub(crate) creation_failure: DropOneByOne<Option<PanicPayload>>,
-  /// What the report of a failed send threw, which ended the move. The parent fails with it
-  /// (`RepointableActorRef.scala:129-131,241-249`).
-  pub(crate) broken_by: DropOneByOne<Option<PanicPayload>>,
 }
 
 /// A move that ended at the report of a failed send.

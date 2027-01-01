@@ -81,6 +81,11 @@ fn fewest(mut create: impl FnMut(&str)) -> usize {
 /// top-level actor and 21 for a child. Giving each child its own queue saves
 /// three allocations (#2416). A top-level actor saves two because its
 /// `UnstartedQueue` owns the boxed queue builder directly (#3553).
+///
+/// The child here is one that somebody else attaches to the parent. It keeps what it is sent in an
+/// `UnstartedQueue` of its own until its start is over, as a top-level actor does and as the
+/// `UnstartedCell` of an attached child in Pekko (`dungeon/Children.scala:59-66`,
+/// `RepointableActorRef.scala:204-222`), and that takes ten allocations (#4033).
 #[test]
 fn the_provider_adds_no_allocation_to_the_creation_of_an_actor() {
   let mut system = ActorSystem::new("CreationAllocations", Arc::new(ChannelBoundary::new()));
@@ -95,5 +100,5 @@ fn the_provider_adds_no_allocation_to_the_creation_of_an_actor() {
     weak.spawn_child(&parent, Props::new(|| Idle), Some(name), SupervisorStrategy::default_strategy());
   });
 
-  assert_eq!((top_level, child), (24, 18));
+  assert_eq!((top_level, child), (24, 28));
 }

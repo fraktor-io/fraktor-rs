@@ -182,7 +182,7 @@ impl SharedTables {
       capacities,
       MailboxKind::Unbounded,
       origin.is_deferred(),
-      origin.is_attached(),
+      origin.is_deferred(),
       self.default_place(),
       false,
     );

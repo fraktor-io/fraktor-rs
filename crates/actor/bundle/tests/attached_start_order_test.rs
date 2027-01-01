@@ -30,26 +30,21 @@ use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, UnwindCatcher};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::{configuration::UnstartedPushTimeout, ActorSystem, WeakActorSystem},
+    actor_system::{configuration::UnstartedPushTimeout, ActorSystem},
     dead_letter::DeadLetter,
-    dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     logging::{LogEvent, Warning},
     scheduler::TaskExecutor,
     setup::{ActorSystemSetup, BootstrapSetup},
     supervision::ActorError,
     Actor, ActorContext, Props,
   },
-  dispatch::{
-    message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
-    DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers,
-  },
+  dispatch::{DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers},
   event::EventClass,
-  message::{Envelope, Message},
+  message::Message,
   routing::router_config::{PoolKind, RouterConfig},
 };
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
-  sync::LockFactory,
   ExecutionFailure,
 };
 use fraktor_testkit::{test_actor_ref::CALLING_THREAD_DISPATCHER_ID, test_kit_extension::TestTimeFactor};
@@ -99,83 +94,21 @@ impl TaskExecutor for HoldsTheHandOver {
   }
 }
 
-/// A place in a send where the test can hold the sender.
-#[derive(Clone, Copy, PartialEq)]
-enum Place {
-  /// In the failure catcher, which the actor's cell puts around the whole send.
-  Catcher,
-  /// In a [`HeldQueue`], before it takes the message.
-  Queue,
-}
-
 thread_local! {
-  /// Where the next message that this thread sends stops.
-  static HELD_AT: Cell<Option<Place>> = const { Cell::new(None) };
+  /// Whether the next message that this thread sends stops at the gate.
+  static IS_HELD: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Stops the sender at `gate` if it has to stop at `place`.
-fn hold_at(place: Place, gate: &Gate) {
-  if HELD_AT.get() == Some(place) {
-    HELD_AT.set(None);
-    gate.pass();
-  }
-}
-
-/// A catcher that holds a sender at the gate before its send begins.
+/// A catcher that holds a sender at the gate before its send begins. The actor's cell puts it
+/// around the whole send.
 struct HeldCatcher(Arc<Gate>);
 
 impl FailureCatcher for HeldCatcher {
   fn run(&self, body: &mut dyn FnMut()) -> RunOutcome {
-    hold_at(Place::Catcher, &self.0);
+    if IS_HELD.replace(false) {
+      self.0.pass();
+    }
     UnwindCatcher.run(body)
-  }
-}
-
-/// A queue that holds a sender at the gate before it takes the message.
-struct HeldQueue {
-  inner: UnboundedQueue,
-  gate: Arc<Gate>,
-}
-
-impl MessageQueue for HeldQueue {
-  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
-    hold_at(Place::Queue, &self.gate);
-    self.inner.enqueue_classified(envelope)
-  }
-
-  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
-    self.inner.enqueue_first(envelopes)
-  }
-
-  fn dequeue(&self) -> Option<Envelope> {
-    self.inner.dequeue()
-  }
-
-  fn has_messages(&self) -> bool {
-    self.inner.has_messages()
-  }
-
-  fn number_of_messages(&self) -> usize {
-    self.inner.number_of_messages()
-  }
-
-  fn drain(&self) -> Vec<Envelope> {
-    self.inner.drain()
-  }
-}
-
-const HELD_MAILBOX: &str = "held-mailbox";
-
-struct HeldQueueType(Arc<Gate>);
-
-impl MessageQueueFactory for HeldQueueType {
-  fn create_queue(
-    &self,
-    _owner: Option<&ActorRef>,
-    _system: Option<&WeakActorSystem>,
-    locks: &dyn LockFactory,
-  ) -> Arc<dyn MessageQueue> {
-    Arc::new(HeldQueue { inner: UnboundedQueue::new(locks), gate: Arc::clone(&self.0) })
   }
 }
 
@@ -199,27 +132,23 @@ enum Late {
   Message,
   /// A message whose send began before the start and goes on while the start hands on.
   MessageFromBefore,
-  /// A message whose sender is at the queue when the start turns to what it kept.
-  MessageAtTheQueue,
+  /// A message that another thread sends in the first run, before the start hands anything on.
+  MessageInTheFirstRun,
   SystemMessage,
   /// A system message whose send began in the first run and goes on while the start hands on.
   SystemMessageFromBefore,
 }
 
 impl Late {
-  /// Where the sender stops until the start hands on, or is about to.
-  fn place(self) -> Option<Place> {
-    match self {
-      | Self::Message | Self::SystemMessage => None,
-      | Self::MessageFromBefore | Self::SystemMessageFromBefore => Some(Place::Catcher),
-      | Self::MessageAtTheQueue => Some(Place::Queue),
-    }
+  /// Returns whether the sender stops before its send until the start hands on.
+  fn is_held(self) -> bool {
+    matches!(self, Self::MessageFromBefore | Self::SystemMessageFromBefore)
   }
 
   fn send(self, actor: &ActorRef) {
-    HELD_AT.set(self.place());
+    IS_HELD.set(self.is_held());
     match self {
-      | Self::Message | Self::MessageFromBefore | Self::MessageAtTheQueue => actor.tell(LATER, actor.no_sender()),
+      | Self::Message | Self::MessageFromBefore | Self::MessageInTheFirstRun => actor.tell(LATER, actor.no_sender()),
       | Self::SystemMessage | Self::SystemMessageFromBefore => actor.send_death_watch_notification(actor, true, false),
     }
   }
@@ -276,8 +205,6 @@ impl Actor for Recorder {
 
 /// What became of a send that came while the start was handing on [`KEPT`].
 struct LateSend {
-  /// Whether the start handed [`KEPT`] on while the sender was at the queue.
-  is_overtaken: bool,
   /// Whether it returned before the start went on.
   is_early: bool,
   /// How many tasks its thread gave the execution context.
@@ -318,16 +245,12 @@ fn send_while_handing_on(placed: Placed, limit: UnstartedPushTimeout, late: Late
   let (gate, reached, go_on) = Gate::new();
   let (send_gate, send_reached, send_go_on) = Gate::new();
   let (guardian_gate, guardian_reached, guardian_go_on) = Gate::new();
-  let queue_type = MailboxKind::Custom(Arc::new(HeldQueueType(Arc::clone(&send_gate))), MailboxSemantics::Unbounded);
-  let mut settings = DispatchSettings::new();
-  settings.set_mailbox_kind(HELD_MAILBOX, queue_type);
   let context =
     HoldsTheHandOver { threads: Arc::clone(&threads), handled: Arc::clone(&handled), gate: Arc::clone(&gate) };
   let calling_thread =
     DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
   let setup = ActorSystemSetup::empty()
     .with_setup(limit)
-    .with_setup(settings)
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
     .with_setup(Dispatchers::with_defaults().with_config_if_absent(calling_thread))
     .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(context)));
@@ -358,7 +281,6 @@ fn send_while_handing_on(placed: Placed, limit: UnstartedPushTimeout, late: Late
   });
   let pool = |props: Props| props.with_router(RouterConfig::new(PoolKind::RoundRobin, 1));
   let top_level = system.actor_of(match placed {
-    | Placed::Alone if late == Late::MessageAtTheQueue => recorder.with_mailbox(HELD_MAILBOX),
     | Placed::Alone => recorder,
     | Placed::InAPool => pool(recorder),
     | Placed::InAChildPool => {
@@ -374,7 +296,7 @@ fn send_while_handing_on(placed: Placed, limit: UnstartedPushTimeout, late: Late
       returned.send(()).unwrap();
       thread::current().id()
     });
-    if late.place().is_some() {
+    if late.is_held() {
       send_reached.recv_timeout(wait).expect("the sender is on its way");
     }
     sender
@@ -383,23 +305,20 @@ fn send_while_handing_on(placed: Placed, limit: UnstartedPushTimeout, late: Late
   guardian_go_on.send(()).unwrap();
   let actor = begun.recv_timeout(wait).expect("the start has begun");
   actor.tell(KEPT, actor.no_sender());
-  if sender.is_none() && late.place().is_some() {
+  let is_in_the_first_run = late == Late::MessageInTheFirstRun;
+  if sender.is_none() && (late.is_held() || is_in_the_first_run) {
     sender = Some(send_to(&actor));
   }
+  if is_in_the_first_run {
+    returned.recv_timeout(wait).expect("the sender has nothing to wait for");
+  }
   kept_tx.send(()).unwrap();
-  let is_at_the_queue = late == Late::MessageAtTheQueue;
-  let is_overtaken = is_at_the_queue && reached.recv_timeout(soon).is_ok();
-  if is_at_the_queue {
-    send_go_on.send(()).unwrap();
-  }
-  if !is_overtaken {
-    reached.recv_timeout(wait).expect("the start hands the kept message on");
-  }
+  reached.recv_timeout(wait).expect("the start hands the kept message on");
   let sender = sender.unwrap_or_else(|| send_to(&actor));
-  if late.place() == Some(Place::Catcher) {
+  if late.is_held() {
     send_go_on.send(()).unwrap();
   }
-  let is_early = returned.recv_timeout(soon).is_ok();
+  let is_early = is_in_the_first_run || returned.recv_timeout(soon).is_ok();
   go_on.send(()).unwrap();
   let sender = sender.join().unwrap();
   system.terminate_and_run();
@@ -408,15 +327,7 @@ fn send_while_handing_on(placed: Placed, limit: UnstartedPushTimeout, late: Late
   let handled = handled.lock().unwrap().clone();
   let reports = reports.lock().unwrap().clone();
   let dead = reports.iter().filter_map(|report| if let Report::Dead(text) = report { Some(*text) } else { None });
-  LateSend {
-    is_overtaken,
-    is_early,
-    handed_over,
-    handled,
-    dead: dead.collect(),
-    path: actor.path().to_string(),
-    reports,
-  }
+  LateSend { is_early, handed_over, handled, dead: dead.collect(), path: actor.path().to_string(), reports }
 }
 
 /// `replaceWith` holds the lock of the `UnstartedCell` from the first message that it hands on
@@ -430,25 +341,16 @@ fn a_sender_that_saw_a_kept_message_handled_hands_its_next_one_over_itself() {
   assert_eq!(late.handled, [KEPT, LATER]);
 }
 
-/// A sender holds the lock of the `UnstartedCell` until its message is on the queue
-/// (`RepointableActorRef.scala:267-281`). So the start hands nothing on while one is there, and
-/// then finds the message. The sender has left it to the start and runs nothing itself.
+/// The `UnstartedCell` keeps what comes before the start hands on, and nobody holds its lock in
+/// the first run (`RepointableActorRef.scala:129-131`, `:267-281`). So the sender only leaves its
+/// message there, whatever its limit is, and the start hands it on behind the earlier one.
 #[test]
-fn a_start_hands_nothing_on_while_a_sender_is_at_the_queue() {
-  let late = send_while_handing_on(Placed::Alone, UnstartedPushTimeout::default(), Late::MessageAtTheQueue);
-  assert!(!late.is_overtaken, "the start waits for the sender");
-  assert_eq!(late.handed_over, 0, "the sender leaves its message to the start");
-  assert_eq!((late.handled, late.reports), (vec![KEPT, LATER], vec![]));
-}
-
-/// The limit of a sender is for the lock (`RepointableActorRef.scala:268`). Once its message is on
-/// the queue it has nothing to wait for, so it never asks for a run while the start hands on.
-#[test]
-fn a_sender_at_the_queue_asks_for_no_run_when_its_limit_runs_out() {
-  let limit = UnstartedPushTimeout::new(Duration::from_millis(1));
-  let late = send_while_handing_on(Placed::Alone, limit, Late::MessageAtTheQueue);
-  assert_eq!(late.handed_over, 0, "the sender leaves its message to the start");
-  assert_eq!((late.handled, late.reports), (vec![KEPT, LATER], vec![]));
+fn a_sender_leaves_its_message_to_the_start_while_the_first_run_goes_on() {
+  for limit in [UnstartedPushTimeout::default(), UnstartedPushTimeout::new(Duration::from_millis(1))] {
+    let late = send_while_handing_on(Placed::Alone, limit, Late::MessageInTheFirstRun);
+    assert_eq!(late.handed_over, 0, "the sender runs nothing itself");
+    assert_eq!((late.handled, late.reports), (vec![KEPT, LATER], vec![]));
+  }
 }
 
 /// A send that began before the start takes the lock like any other, so it does not matter what

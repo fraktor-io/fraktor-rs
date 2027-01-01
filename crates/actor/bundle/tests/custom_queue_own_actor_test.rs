@@ -459,7 +459,7 @@ fn calling_thread_router_head_enqueue_may_stop_its_actor() {
   });
 }
 
-/// During `UnstartedQueue::build_and_move`, a custom queue may send a normal
+/// During `UnstartedQueue::move_kept`, a custom queue may send a normal
 /// message to its own actor on the moving thread (re-entering `move_lock`),
 /// and both messages arrive in FIFO order (#2439).
 #[test]
@@ -478,7 +478,7 @@ fn enqueue_of_a_kept_message_may_send_normal_message_to_its_actor() {
   });
 }
 
-/// During `UnstartedQueue::build_and_move`, a custom queue may stop its own
+/// During `UnstartedQueue::move_kept`, a custom queue may stop its own
 /// actor without deadlocking on `move_lock` or `close` (#2439).
 #[test]
 fn enqueue_of_a_kept_message_may_stop_its_actor() {

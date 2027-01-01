@@ -49,7 +49,11 @@ use crate::kernel::{
     supervision::{ActorError, SupervisorStrategy},
     Actor, ActorContext, Props,
   },
-  dispatch::message_queue::{MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue, UnboundedQueue},
+  dispatch::{
+    mailbox::Mailbox,
+    message_queue::{MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue, UnboundedQueue},
+  },
+  executor::ActorCell,
   message::Message,
   routing::router_config::{PoolKind, RouterConfig},
   sync::Arc,
@@ -292,11 +296,19 @@ impl RealStart {
     self.starter.take().unwrap().join().unwrap();
   }
 
+  /// A start takes over what waits in the queues of other threads while it owns `resume_owner`.
+  /// What an attached actor has kept it hands on under the lock of the start, so that a sender
+  /// waits no longer than `pekko.actor.unstarted-push-timeout` (`RepointableActorRef.scala:267-290`).
+  fn keeps_senders_waiting(mailbox: &Mailbox<ActorCell>) -> bool {
+    let start_lock = mailbox.unstarted_queue().and_then(|unstarted| unstarted.start_lock());
+    mailbox.resume_owner.load(Ordering::SeqCst) != usize::MAX || start_lock.is_some_and(|(lock, _)| lock.is_held())
+  }
+
   fn observe(&self) -> Observed {
     let mailbox = self.actor.mailbox_endpoint().expect("actor mailbox");
     Observed {
       started: mailbox.is_started(),
-      start_held: mailbox.resume_owner.load(Ordering::SeqCst) != usize::MAX,
+      start_held: Self::keeps_senders_waiting(mailbox),
       m1_sent: self.returned.is_some(),
       m2_sent: self.m2_sent,
       m2_waiting: self.m2_sent && self.sender.as_ref().is_some_and(|sender| !sender.is_finished()),

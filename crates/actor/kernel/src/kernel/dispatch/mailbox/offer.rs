@@ -142,7 +142,7 @@ impl<C: MailboxCell> Mailbox<C> {
       && !self.observer.is_bound()
       && self.routing.is_open()
       && self.started.is_over()
-      && self.unstarted.as_ref().is_none_or(|unstarted| unstarted.is_settled());
+      && self.is_settled();
     if !is_plain {
       return Err(envelope);
     }
@@ -193,14 +193,19 @@ impl<C: MailboxCell> Mailbox<C> {
         | Offer::LateDrained(late) => return Err(Refused::Late(late)),
         | Offer::Repointed(again) => envelope = again,
         | Offer::Full(refused) => {
-          let closed = self.team.as_ref().map_or_else(|| self.status.is_closed(), |team| team.has_ended());
-          if closed || !self.queue.wait_for_room(&mut spent) {
+          if self.takes_no_more() || !self.queue.wait_for_room(&mut spent) {
             return Err(Refused::one(refused, self.refusal()));
           }
           envelope = refused;
         },
       }
     }
+  }
+
+  /// Returns whether room on a full queue is of no use to a sender any more: the mailbox has
+  /// closed, or the system of its balancing team has ended.
+  pub(super) fn takes_no_more(&self) -> bool {
+    self.team.as_ref().map_or_else(|| self.status.is_closed(), |team| team.has_ended())
   }
 
   /// Puts a normal message on a calling-thread mailbox while serializing the
@@ -231,8 +236,7 @@ impl<C: MailboxCell> Mailbox<C> {
         | Offer::LateDrained(late) => return Err(Refused::Late(late)),
         | Offer::Repointed(again) => envelope = again,
         | Offer::Full(refused) => {
-          let closed = mailbox.team.as_ref().map_or_else(|| mailbox.status.is_closed(), |team| team.has_ended());
-          if closed || !mailbox.queue.wait_for_room(&mut spent) {
+          if mailbox.takes_no_more() || !mailbox.queue.wait_for_room(&mut spent) {
             return Err(Refused::one(refused, mailbox.refusal()));
           }
           envelope = refused;
@@ -360,6 +364,12 @@ impl<C: MailboxCell> Mailbox<C> {
     } else {
       Offer::LateDrained(late)
     }
+  }
+
+  /// Returns whether the queue of this mailbox takes what is sent, and no message waits for
+  /// the end of the start of an attached actor any more.
+  pub(crate) fn is_settled(&self) -> bool {
+    self.unstarted.as_ref().is_none_or(|unstarted| unstarted.is_settled())
   }
 
   /// Returns whether an attached actor's real queue has been built.
