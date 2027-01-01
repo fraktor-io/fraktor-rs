@@ -454,10 +454,9 @@ impl<T: Send + 'static> ActorAdapter<T> {
             let described = classic.system().describe_failure(cause).unwrap_or_else(|| cause.clone());
             return Err(ActorError::from(TypedActorFailedError::new(described)));
           }
-          // The actor stops instead of failing, so the behavior a failed
-          // unstash left behind is installed now, as a restart or a stop after
-          // a failure installs it, and is sent `PostStop`.
-          self.install_behavior_on_failure(classic);
+          // `ActorAdapter.next` throws nothing here (`ActorAdapter.scala:172-176`), so
+          // `handleUnstashException` installs nothing, and `PostStop` goes to the
+          // behavior of the actor, also after a failed unstash.
         }
         classic.stop(&classic.self_ref());
       },
