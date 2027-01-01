@@ -35,7 +35,8 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent};
+use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetterLogLimit, DeadLetterSettings};
+use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
@@ -137,7 +138,12 @@ fn system(name: &str, fails: fn(&str) -> bool) -> (ActorSystem, Arc<FailingLog>,
   let refusing = Refusing::default();
   let dispatchers =
     Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(refusing.clone()), Throughput::new(5));
-  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  // A logger or dead letter listener that is still starting would take the refusals of the test.
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(dispatchers)
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
+    .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None));
   let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
   let log = Arc::new(FailingLog { errors: Mutex::default(), fails });
   let handler = {
