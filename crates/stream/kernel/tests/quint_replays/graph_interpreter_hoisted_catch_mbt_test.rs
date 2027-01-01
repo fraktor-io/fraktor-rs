@@ -600,8 +600,7 @@ fn graph_of(subject: Subject, strategy: Strategy, fault: Fault, notes: &Arc<Note
         })
       };
       let (shape, _) = pairs.as_flow().add_attributes(attributes).graph().add_to(&mut dsl).expect("the flow");
-      // `identity` is a stage of its own, in front of the tested one.
-      ends.wire(dsl, shape.inlet(), shape.outlet(), FLOW + 1)
+      ends.wire(dsl, shape.inlet(), shape.outlet(), FLOW)
     },
     | Subject::Own => {
       let ends = Ends::<i32, i32>::add(&mut dsl, notes, false, false, push_number, number);

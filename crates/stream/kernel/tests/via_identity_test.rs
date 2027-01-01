@@ -15,11 +15,13 @@
 // This file has been modified from the Apache Pekko original.
 
 //! `Flow[T]` beside another operator adds no stage (`Source.scala:70-88`, `Flow.scala:85-115` and
-//! `Flow.scala:157-164`). `FlowSpec.scala:321-343` has the cases of `Flow`.
+//! `Flow.scala:157-164`). `FlowSpec.scala:321-343` has the cases of `Flow`. `FlowWithContext[In, Ctx]` wraps
+//! `Flow[(In, Ctx)]` (`FlowWithContext.scala:29-32`), so the same holds for it.
 
 extern crate fraktor_actor;
 
 use fraktor_stream_kernel::kernel::{
+  async_time::FlowWithContext,
   attributes::{Attributes, NameAttribute},
   dsl::{Flow, Sink, Source},
   graph_ops::{GraphDsl, GraphFlow, GraphFragment},
@@ -33,6 +35,12 @@ fn identity() -> Flow<i32, i32, NotUsed> {
 
 fn add_one() -> Flow<i32, i32, NotUsed> {
   Flow::from_function(|n| n + 1)
+}
+
+type Pairs = FlowWithContext<(i32, char), i32, char>;
+
+fn add_one_with_context() -> Pairs {
+  Pairs::from_tuples(Flow::from_function(|(n, context)| (n + 1, context)))
 }
 
 fn stages<S: Shape, M: Send + 'static>(graph: &GraphFragment<S, M>) -> usize {
@@ -159,4 +167,50 @@ fn a_sink_behind_the_identity_needs_no_stage() {
   assert!(identity().to_mat(sink.clone(), Keep::right).graph() == sink.graph());
   assert_eq!(stages(identity().to_mat(sink.clone(), Keep::left).graph()), 1);
   assert_eq!(stages(identity().to_mat(sink, |_, _| 7).graph()), 1);
+}
+
+/// `FlowWithContext.scala:29-32` and `FlowWithContext.scala:181`: the identity wraps `Flow[(In, Ctx)]` itself.
+#[test]
+fn the_identity_with_context_is_the_identity_of_its_pairs() {
+  assert!(Pairs::identity().as_flow().graph() == Flow::from_graph(GraphFlow::identity()).graph());
+}
+
+/// `FlowWithContext.scala:127-128` and `FlowWithContext.scala:145-147`: `via` and `viaMat` are those of the flow.
+#[test]
+fn a_flow_with_context_leaves_the_identity_out() {
+  let flow = add_one_with_context();
+  let graph = flow.clone().as_flow();
+  assert!(flow.clone().via(Pairs::identity()).as_flow().graph() == graph.graph());
+  assert!(flow.clone().via_mat(Pairs::identity(), Keep::left).as_flow().graph() == graph.graph());
+  assert!(Pairs::identity().via_mat(flow.clone(), Keep::right).as_flow().graph() == graph.graph());
+
+  assert_eq!(stages(Pairs::identity().via(flow.clone()).as_flow().graph()), 1);
+  assert_eq!(stages(flow.via_mat(Pairs::identity(), Keep::both).as_flow().graph()), 1);
+  assert_eq!(stages(Pairs::identity().via(Pairs::identity()).as_flow().graph()), 1);
+}
+
+/// `FlowWithContextOps.scala:134-135`: an operator is appended by `via`, so it is the only stage.
+#[test]
+fn an_operator_on_the_identity_with_context_is_the_only_stage() {
+  assert_eq!(stages(Pairs::identity().map(|n| n + 1).as_flow().graph()), 1);
+  assert_eq!(stages(Pairs::identity().filter(|n| *n > 0).as_flow().graph()), 1);
+}
+
+/// `SourceWithContext.scala:27-28`: `fromTuples` keeps the source, and `SourceWithContext.scala:132-134`: its
+/// `viaMat` is the one of the source.
+#[test]
+fn a_source_of_pairs_via_the_identity_with_context_is_the_source_itself() {
+  let source = Source::from_vec(vec![(1, 'a')]);
+  assert!(source.clone().via(Pairs::identity().as_flow()).graph() == source.graph());
+  assert!(TraversalBuilder::is_empty_source(Source::empty().via(Pairs::identity().as_flow()).graph()));
+}
+
+/// `FlowWithContext.scala:170-179`: attributes or another value make another flow, which is wired in.
+#[test]
+fn a_flow_made_from_the_identity_with_context_is_wired_in() {
+  let made =
+    [Pairs::identity().with_attributes(Attributes::none()), Pairs::identity().map_materialized_value(|_| NotUsed)];
+  for flow in made {
+    assert_eq!(stages(add_one_with_context().via(flow).as_flow().graph()), 2);
+  }
 }
