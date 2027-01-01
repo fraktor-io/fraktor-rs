@@ -206,9 +206,9 @@ class ProvenanceGate(unittest.TestCase):
     def row(self, verdict, kind):
         return [self.REL, verdict, kind, "", "", "", "crates", "Apache-2.0", "判定", "", "", ""]
 
-    def register(self, text):
+    def register(self, text, rel=REL):
         digest = hashlib.sha256(text.encode()).hexdigest()
-        row = (self.REL, digest, "a" * 40, self.commit, "Local code.", "No upstream counterpart.", "none")
+        row = (rel, digest, "a" * 40, self.commit, "Local code.", "No upstream counterpart.", "none")
         cli.write_tsv(self.repo / "docs/design/original-apache.tsv", FIELDS, [row])
 
     def headed(self, body, *sources, third_party=()):
@@ -335,6 +335,68 @@ class ProvenanceGate(unittest.TestCase):
         self.register(self.PROJECT + self.OWN)
         self.assert_fails("notice-lost")
 
+    def test_removing_the_evidence_of_the_module_root_does_not_free_its_parts(self):
+        part, moved = "crates/a/src/thing/part.rs", "crates/a/src/other/part.rs"
+        body = "".join(f"pub fn part_{i}(v: u32) -> u32 {{ v.wrapping_add({i}) }}\n" for i in range(40))
+        root = self.headed(self.FROM_LIGHTBEND, cli.CELL_SCALA)
+        silent = self.headed("pub fn cell() {}\n", cli.CELL_SCALA)
+        self.commit_base(**{self.REL: root, part: self.headed(body, cli.CELL_SCALA)})
+        self.write(part, self.PROJECT + body)
+        self.register(self.PROJECT + body, part)
+        self.assert_fails("notice-lost", part)
+        self.write(self.REL, silent)
+        self.assert_fails("notice-lost", part)
+        git(self.repo, "rm", "-qf", self.REL)
+        self.assert_fails("notice-lost", part)
+
+        self.write("crates/a/src/other.rs", silent)
+        (self.repo / "crates/a/src/other").mkdir()
+        git(self.repo, "add", "-A")
+        git(self.repo, "mv", part, moved)
+        self.register(self.PROJECT + body, moved)
+        self.assert_fails("notice-lost", f"{moved}（base では {part}）")
+
+    def test_a_part_of_a_module_that_was_never_ported_is_free(self):
+        part = "crates/a/src/thing/part.rs"
+        local = apply_header("//! Unlike Pekko, this is local.\n", "pekko")
+        self.commit_base(**{self.REL: local, part: self.headed(self.OWN, cli.CELL_SCALA)})
+        self.write(part, self.PROJECT + self.OWN)
+        self.register(self.PROJECT + self.OWN, part)
+        self.assert_passes()
+
+    def test_a_third_party_notice_of_the_module_root_is_no_evidence_by_itself(self):
+        part, unit = "crates/a/src/thing/part.rs", "crates/a/src/thing/part_test.rs"
+        mention = "//! Unlike `DnsSettings` of Pekko, this is local.\n"
+        ported = f"//! Ported from Pekko `{cli.DNS_SCALA}`.\npub fn dns() {{}}\n"
+        notice = {"third_party": self.NETTY}
+        for root, rel in ((mention, part), (mention, unit), (ported, unit)):
+            with self.subTest(root=root, rel=rel):
+                self.commit_base(**{self.REL: self.headed(root, cli.DNS_SCALA)})
+                self.write(rel, self.headed(self.OWN, cli.CELL_SCALA, **notice))
+                self.assert_fails("unproven-notice", rel)
+                self.write(rel, self.PROJECT + self.OWN)
+                self.register(self.PROJECT + self.OWN, rel)
+                self.assert_passes()
+                git(self.repo, "rm", "-qf", rel)
+
+    def test_a_new_part_of_a_ported_module_shows_its_third_party_notice(self):
+        part = "crates/a/src/thing/part.rs"
+        ported = f"//! Ported from Pekko `{cli.DNS_SCALA}`.\npub fn dns() {{}}\n"
+        self.commit_base(**{self.REL: self.headed(ported, cli.DNS_SCALA)})
+        self.write(part, self.headed(self.OWN, cli.CELL_SCALA, third_party=self.NETTY))
+        self.assert_passes()
+        self.write(part, self.headed(self.OWN, cli.CELL_SCALA))
+        self.assert_fails("notice-missing", part)
+        self.write(part, self.PROJECT + self.OWN)
+        self.register(self.PROJECT + self.OWN, part)
+        self.assert_fails("origin-conflict", part)
+
+    def test_a_ported_part_shows_the_third_party_notice_of_any_module_root(self):
+        part = "crates/a/src/thing/part.rs"
+        self.commit_base(**{self.REL: self.headed("//! Like `DnsSettings` of Pekko.\n", cli.DNS_SCALA)})
+        self.write(part, self.headed(self.FROM_LIGHTBEND, cli.CELL_SCALA))
+        self.assert_fails("notice-missing", part)
+
     def test_a_self_authored_manifest_row_may_become_original(self):
         self.manifest(self.row("自分で書いた", "なし"))
         self.commit_base(**{self.REL: apply_header(self.OWN, "pekko")})
@@ -379,7 +441,8 @@ class OriginalApacheNotice(unittest.TestCase):
     def test_inherited_notice_conflicts_with_spdx_only(self):
         self.child.write_text(self.header + "fn replay() {}\n")
         self.assertEqual(self.errors(), [])
-        self.child.parent.with_suffix(".rs").write_text(apply_header(self.declaration, "pekko"))
+        ported = f"//! Ported from Pekko `{self.source}`.\n" + self.declaration
+        self.child.parent.with_suffix(".rs").write_text(apply_header(ported, "pekko"))
         self.assertEqual(self.errors(), [f"origin-conflict {self.rel}: original-apache requires {self.notice}"])
 
 

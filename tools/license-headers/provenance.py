@@ -6,8 +6,10 @@ author names a Lightbend upstream file with `--source`.
 """
 
 import re
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
+from typing import NamedTuple
 
 from header_core import DEFAULT_PEKKO_NOTICE_LINES, strip_header_for_scan
 from notice_render import render_pekko_notice_lines
@@ -21,6 +23,14 @@ INHERITED_KINDS = frozenset({"移植マーカー", "Ported from", "Port of", "Mi
 UPSTREAM_LIGHTBEND = re.compile(r"Copyright[^\n]*(?:Lightbend|Typesafe)")
 ASF_NOTICE = "Licensed to the Apache Software Foundation (ASF)"
 NO_INDEX = PekkoIndex(paths=frozenset(), stems={}, types={}, folded={}, notices={})
+
+
+class Version(NamedTuple):
+    """A file in one tree, with `read` for the other files of that tree (None for a path that it lacks)."""
+
+    rel: str
+    text: str
+    read: Callable[[str], str | None]
 
 
 def carries_lightbend(notice):
@@ -96,7 +106,18 @@ class Provenance:
         return source_files(strip_header_for_scan(text), ledger.get(rel), [], pekko)
 
     def _read(self, rel):
-        return (self.repo / rel).read_text(encoding="utf-8", errors="replace")
+        path = self.repo / rel
+        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
+
+    def working(self, rel, text):
+        """The version of the file in the working tree."""
+        return Version(rel, text, self._read)
+
+    def _inherits(self, version):
+        """Whether the module root in the tree of `version` passes its provenance on to it."""
+        root = module_root(version.rel)
+        text = None if root is None else version.read(root)
+        return text is not None and self._classify(root, text)[1] in INHERITED_KINDS
 
     def _own_labels(self, rel, text):
         verdict, _kind, sources = self._classify(rel, text)
@@ -105,25 +126,21 @@ class Provenance:
         return third_party_evidence(strip_header_for_scan(text), sources, self._open()[1].notices)
 
     def third_party_labels(self, rel, text):
-        """The third-party notices that the file, or the root of its module, has to show."""
+        """The third-party notices that the file has to show, with those of its module root if it is derived.
+
+        A file that `is_derived` rejects needs none: it gets no Pekko notice that could show them.
+        """
         from classify_file_origin import inherit_notices
 
-        labels = self._own_labels(rel, text)
         root = str(Path(rel).parent) + ".rs"
-        if (self.repo / root).is_file():
-            labels = inherit_notices(labels, self._own_labels(root, self._read(root)))
-        return labels
+        root_text = self._read(root)
+        if root_text is None or not self.is_derived(self.working(rel, text)):
+            return self._own_labels(rel, text)
+        return inherit_notices(self._own_labels(rel, text), self._own_labels(root, root_text))
 
-    def is_derived(self, rel, text):
-        """Whether anything at all ties the file to Pekko."""
-        if self._classify(rel, text)[0] == DERIVED or self.third_party_labels(rel, text):
-            return True
-        root = module_root(rel)
-        return (
-            root is not None
-            and (self.repo / root).is_file()
-            and self._classify(root, self._read(root))[1] in INHERITED_KINDS
-        )
+    def is_derived(self, version):
+        """Whether the file itself, or a module root that was ported for certain, ties it to Pekko."""
+        return self._classify(version.rel, version.text)[0] == DERIVED or self._inherits(version)
 
     def _upstream(self, source):
         return (self._open()[1].tree / source).read_text(encoding="utf-8", errors="replace")
@@ -152,8 +169,12 @@ class Provenance:
         rendered = [render_pekko_notice_lines(names, (), self._upstream, None) for names in [sources, *zip(sources)]]
         return None if after in rendered else "the notice is not the one of the upstream file that the file names"
 
-    def may_leave_pekko(self, rel, versions, before):
-        """Whether a reviewed original may lose the notice `before` (#3532, and #4168 for other years)."""
+    def may_leave_pekko(self, versions, before):
+        """Whether a reviewed original may lose the notice `before` (#3532, and #4168 for other years).
+
+        Each version brings the module root of its own tree, so that evidence of the base commit stays
+        when the same change removes it from the root.
+        """
         if before == DEFAULT_PEKKO_NOTICE_LINES:
             return True
-        return only_lightbend_copyrights(before) and not any(self.is_derived(rel, text) for text in versions)
+        return only_lightbend_copyrights(before) and not any(self.is_derived(version) for version in versions)

@@ -385,7 +385,7 @@ Repeat this review after edits. Keep existing notices whenever the origin is unc
 Both check modes require matching evidence for this form. Missing evidence, duplicate entries,
 conflicting decisions or a digest mismatch block this classification. So does a manifest row, unless
 its verdict is `自分で書いた` and its license `Apache-2.0` (owner decision, #4168).
-The historical manifest stays unchanged. For new Rust files, the changed-origin gate rejects either form when the file or its parent module requires a third-party notice.
+The historical manifest stays unchanged. For new Rust files, the changed-origin gate rejects either form when the file requires a third-party notice. A file with Pekko evidence also requires the notices of its module root. A part without evidence of its own requires them only when the root has a port marker or a `Mirrors` line, and a unit test without evidence never does.
 
 A file that got the default Pekko notice by mistake may change to this kind (owner decision, #3532).
 The changed-origin gate allows that only when the ledger has matching evidence for the new bytes, the
@@ -395,7 +395,7 @@ base commit is one of these:
 - exactly the default notice of §3.1;
 - a notice of other years that names no copyright holder but Lightbend, on a file without any Pekko
   evidence (owner decision, #4168). The classifier of §3.3 judges the body in the base commit and the
-  new one. A part of a module whose root has a port marker or a `Mirrors` line counts as derived.
+  new one, each with the module root of the same tree. A part of a module whose root has a port marker or a `Mirrors` line counts as derived.
 
 Every other notice stays, because `--source` copied it from a named upstream file. Once a file has the project header, the gate
 reports `original-header-lost` when a change removes it or puts a Pekko header in its place.

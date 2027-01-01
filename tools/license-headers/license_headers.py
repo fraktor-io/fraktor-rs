@@ -151,7 +151,8 @@ def _plan_manifest_row(ctx, rel, cells):
     spdx = cells.get("付けるSPDX", "")
     old_text = read_utf8(ctx["root"] / rel)
     if rel in ctx["evidence"]:
-        return (rel, old_text, original_apache(old_text, ctx["evidence"][rel]), "original-apache")
+        new_text = original_text(ctx["provenance"], rel, old_text, ctx["evidence"][rel])
+        return (rel, old_text, new_text, "original-apache")
     if spdx == HELD:
         return (rel, old_text, old_text, "held")
     if not valid_expression(spdx):
@@ -231,14 +232,15 @@ def run_apply_manifest(root, manifest_path, decisions_path, pekko_repo, year, li
         "year": year,
     }
     planned = []
-    for rel in crates_rs:
-        if rel not in crates_rows:
-            continue
-        try:
-            planned.append(_plan_manifest_row(ctx, rel, crates_rows[rel]))
-        except (HeaderError, FileNotFoundError, subprocess.CalledProcessError) as exc:
-            code = exc.code if isinstance(exc, HeaderError) else "upstream-source"
-            errors.append(f"ERROR {code} {rel} {exc}")
+    with Provenance(root, pekko_repo) as ctx["provenance"]:
+        for rel in crates_rs:
+            if rel not in crates_rows:
+                continue
+            try:
+                planned.append(_plan_manifest_row(ctx, rel, crates_rows[rel]))
+            except (HeaderError, FileNotFoundError, ImportError, subprocess.CalledProcessError) as exc:
+                code = "upstream-source" if isinstance(exc, FileNotFoundError) else error_code(exc)
+                errors.append(f"ERROR {code} {rel} {exc}")
 
     if errors:
         for line in errors:

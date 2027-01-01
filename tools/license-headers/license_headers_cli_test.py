@@ -698,6 +698,41 @@ class ProvenanceCliTest(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(target.read_text(encoding="utf-8"), self.PROJECT + self.OWN)
 
+    def bulk_apply(self, before, body):
+        decisions = "docs/design/issue-206-origin-decisions.tsv"
+        self.write(decisions, "\t".join(od.DECISION_HEADER) + "\n@要確認\tApache-2.0\tオーナー\t2026-11-26\t決定 2\n")
+        self.manifest(self.self_authored_row())
+        self.register(self.PROJECT + body)
+        target = self.write(self.REL, before)
+        return target, self.apply("--manifest", "docs/design/issue-206-file-origin.tsv")
+
+    def test_a_bulk_apply_replaces_a_wrong_pekko_notice_of_a_reviewed_original(self):
+        for before in (core.apply_header(self.OWN, "pekko"), self.headed(self.OWN, CELL_SCALA)):
+            target, (rc, out, err) = self.bulk_apply(before, self.OWN)
+            self.assertEqual(rc, 0, err)
+            self.assertIn("added: 1", out)
+            self.assertEqual(target.read_text(encoding="utf-8"), self.PROJECT + self.OWN)
+            self.assertEqual(self.check()[0], 0)
+            self.assertIn("added: 0", self.apply("--manifest", "docs/design/issue-206-file-origin.tsv")[1])
+
+    def test_a_bulk_apply_keeps_a_pekko_notice_that_has_evidence(self):
+        netty = ("Copyright 2017 The Netty Project（DnsSettings.scala）",)
+        cited = f"/// See `{CELL_SCALA}`.\n" + self.OWN
+        ported = f"/// Mirrors `org.apache.pekko.actor.ActorCell`.\n{self.OWN}"
+        for body, before in (
+            (cited, self.headed(cited, CELL_SCALA)),
+            (ported, core.apply_header(ported, "pekko")),
+            (self.OWN, self.headed(self.OWN, CELL_SCALA, third_party=netty)),
+        ):
+            with self.subTest(before=before):
+                target, result = self.bulk_apply(before, body)
+                self.assert_refused(result, "origin-conflict", target, before)
+        before = self.headed(self.OWN, CELL_SCALA)
+        target, _ = self.bulk_apply(self.PROJECT + self.OWN, self.OWN)
+        target.write_text(before + "pub fn more() {}\n", encoding="utf-8")
+        result = self.apply("--manifest", "docs/design/issue-206-file-origin.tsv")
+        self.assert_refused(result, "evidence-mismatch", target, before + "pub fn more() {}\n")
+
     def test_an_asf_only_source_replaces_the_lightbend_notice(self):
         expected = self.headed(self.FROM_ASF, ID_SCALA)
         self.assertNotIn("Lightbend", expected)
