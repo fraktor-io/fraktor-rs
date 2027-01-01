@@ -72,7 +72,7 @@ impl<S, In, Out, M> SetupStage<S, In, Out, M> {
 }
 
 /// A port towards the created graph, which exists from the start of the stage.
-struct InnerPort<P>(Arc<LockCell<Option<P>>>);
+struct InnerPort<P>(Arc<LockCell<Option<Arc<P>>>>);
 
 impl<P> Clone for InnerPort<P> {
   fn clone(&self) -> Self {
@@ -80,17 +80,21 @@ impl<P> Clone for InnerPort<P> {
   }
 }
 
-impl<P: Clone> InnerPort<P> {
+impl<P> InnerPort<P> {
   fn new() -> Self {
     Self(Arc::new(LockCell::new(None)))
   }
 
   fn open(&self, port: P) {
+    let port = Arc::new(port);
     drop(self.0.with(|slot| slot.replace(port)));
   }
 
-  fn get(&self) -> Result<P, StreamError> {
-    self.0.with(|slot| slot.clone()).ok_or_else(|| StreamError::from_message("the setup stage has not started"))
+  fn get(&self) -> Result<Arc<P>, StreamError> {
+    self
+      .0
+      .with(|slot| slot.as_ref().map(Arc::clone))
+      .ok_or_else(|| StreamError::from_message("the setup stage has not started"))
   }
 }
 

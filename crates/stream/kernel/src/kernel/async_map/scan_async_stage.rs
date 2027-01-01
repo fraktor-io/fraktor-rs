@@ -62,7 +62,8 @@ struct Pending<Out> {
 
 struct ScanState<Out> {
   phase: ScanPhase,
-  current: Out,
+  /// Shared, so that `Clone` of the user runs behind the lock (see [`copied`]).
+  current: Arc<Out>,
   element_handled: bool,
   pending: Option<Pending<Out>>,
   next_id: u64,
@@ -73,6 +74,11 @@ struct ScanCore<In, Out> {
   f: Arc<ScanFn<In, Out>>,
   decider: SupervisionDecider,
   state: LockCell<ScanState<Out>>,
+}
+
+/// Copies the current value and lets go of the share of it that was taken under the lock.
+fn copied<Out: Clone>(shared: Arc<Out>) -> Out {
+  Out::clone(&shared)
 }
 
 /// `safePull` (`Ops.scala:513-521`).
@@ -90,7 +96,7 @@ fn safe_pull(cx: &mut StageContext<'_>) -> Result<(), StreamError> {
 impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> ScanCore<In, Out> {
   /// `onRestart` (`Ops.scala:508-511`).
   fn restart(&self) {
-    let zero = self.zero.clone();
+    let zero = Arc::new(self.zero.clone());
     let previous = self.state.with(|state| {
       state.element_handled = false;
       mem::replace(&mut state.current, zero)
@@ -123,7 +129,8 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> ScanCore<In, Out> {
   fn on_result(&self, cx: &mut StageContext<'_>, result: Result<Option<Out>, StreamError>) -> Result<(), StreamError> {
     match result {
       | Ok(Some(next)) => {
-        let previous = self.state.with(|state| mem::replace(&mut state.current, next.clone()));
+        let current = Arc::new(next.clone());
+        let previous = self.state.with(|state| mem::replace(&mut state.current, current));
         StreamError::run_cleanup(move || previous);
         cx.push(OUT, next).map_err(protocol_failure)?;
         let outcome = safe_pull(cx);
@@ -177,8 +184,9 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> InHandler for ScanA
     let (phase, current, id) = self.core.state.with(|state| {
       state.element_handled = false;
       state.next_id += 1;
-      (state.phase, state.current.clone(), state.next_id)
+      (state.phase, Arc::clone(&state.current), state.next_id)
     });
+    let current = copied(current);
     if phase != ScanPhase::Running {
       return Err(StreamError::from_message("No push should happen before zero value has been consumed"));
     }
@@ -228,13 +236,13 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> OutHandler for Scan
       | ScanPhase::AwaitingZeroPull => {
         state.element_handled = true;
         state.phase = ScanPhase::Running;
-        Some((state.current.clone(), false))
+        Some((Arc::clone(&state.current), false))
       },
-      | ScanPhase::ZeroThenComplete => Some((state.current.clone(), true)),
+      | ScanPhase::ZeroThenComplete => Some((Arc::clone(&state.current), true)),
       | ScanPhase::Running => None,
     });
     let Some((zero, completes)) = zero else { return safe_pull(cx) };
-    cx.push(OUT, zero).map_err(protocol_failure)?;
+    cx.push(OUT, copied(zero)).map_err(protocol_failure)?;
     if completes {
       cx.complete_stage();
     }
@@ -303,7 +311,7 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> ScanAsyncStage<In, 
   fn build_stage_logic_with_decider(&self, in_conn: usize, out_conn: usize, decider: SupervisionDecider) -> StageLogic {
     let state = ScanState {
       phase: ScanPhase::AwaitingZeroPull,
-      current: self.zero.clone(),
+      current: Arc::new(self.zero.clone()),
       element_handled: false,
       pending: None,
       next_id: 0,
