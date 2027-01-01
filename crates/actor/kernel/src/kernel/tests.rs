@@ -14,6 +14,7 @@ mod channel_boundary;
 mod condition_one_clones_mbt_test;
 mod condvar_signal;
 mod deadline;
+mod failing_reports;
 #[cfg(feature = "test-support")]
 mod held_payloads;
 mod lock_probe;
@@ -36,6 +37,7 @@ mod wait_hook;
 pub(crate) use channel_boundary::ChannelBoundary;
 pub(crate) use condvar_signal::CondvarSignal;
 pub(crate) use deadline::finishes_within;
+pub(crate) use failing_reports::{report_that_leaves, FailingReports, REPORT_OF_REFUSAL};
 #[cfg(feature = "test-support")]
 pub(crate) use held_payloads::{Held, HeldPayloads};
 pub(crate) use lock_probe::LockProbe;

@@ -29,8 +29,10 @@ use super::shared_outcome::{shared_outcome, unshare, OutcomeHandle};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::Status;
 use crate::kernel::execution_context::{report_panic_of, submit};
+use crate::kernel::execution_host::{catch_unwind, ignore_unwind};
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
@@ -128,7 +130,11 @@ impl<T: Any + Send + Sync> PipeableFuture<T> {
   }
 
   /// Has the dispatcher call `send` with the result, and returns the future that gets the
-  /// result after that call, whether or not the call panics.
+  /// result after that call, whether or not the call panics. When the report of that panic
+  /// panics in turn, the future fails with the second one, as the future of `andThen` does.
+  ///
+  /// A panic of the report of a refusal ends here. Pekko makes no such report, because the
+  /// refusal always fails the future of `andThen` (`PipeToSupport.scala:31-36`).
   fn and_then_send(self, send: impl FnOnce(Message) + Send + 'static) -> Self {
     let Self { outcome, dispatcher, value } = self;
     let (completer, sent) = shared_outcome();
@@ -139,9 +145,13 @@ impl<T: Any + Send + Sync> PipeableFuture<T> {
       let sends = move || {
         let kept = after.is_awaited().then(|| Piped::clone(&piped));
         let message = unshare(piped).unwrap_or_else(Message::new);
-        report_panic_of(|| send(message), &reporter);
-        if let Some(kept) = kept {
-          drop(after.try_complete(kept));
+        let reported = catch_unwind(|| report_panic_of(|| send(message), &reporter));
+        let after_send = match reported {
+          | Ok(()) => kept,
+          | Err(payload) => Some(Err(Status::failed_with(ActorError::from_panic_payload(payload)))),
+        };
+        if let Some(result) = after_send {
+          drop(after.try_complete(result));
         }
       };
       let Err(refusal) = submit(&executor, Box::new(sends)) else {
@@ -150,7 +160,7 @@ impl<T: Any + Send + Sync> PipeableFuture<T> {
       if completer.is_awaited() {
         drop(completer.try_complete(Err(Status::failed_with(refusal.into_error()))));
       } else {
-        refusal.report_to(&executor);
+        ignore_unwind(|| refusal.report_to(&executor));
       }
     });
     Self { outcome: sent, dispatcher, value }

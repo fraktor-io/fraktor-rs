@@ -21,7 +21,7 @@ use core::mem;
 
 use super::submission::{submit, SubmitFailure};
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::execution_host::effective_context_id;
+use crate::kernel::execution_host::{effective_context_id, ignore_unwind};
 use crate::kernel::sync::{Arc, StaticLockCell};
 
 #[cfg(test)]
@@ -128,7 +128,10 @@ impl<T> Drop for Ticket<T> {
 /// poll that hands the next one over would deepen its stack each time, and a store that
 /// wakes a future may hold the lock that the poll takes. The task then comes back, and
 /// so it does from an executor that drops or refuses it at once. Nothing unwinds into the
-/// caller: a failure of an executor that did its part is only reported to it.
+/// caller: a failure of an executor that did its part is only reported to it, and a panic of
+/// that report ends here. Such an executor has run the task or keeps it, where `execute` of
+/// Pekko throws to the code that submits. The caller is a poll that has ended or a store that
+/// wakes, and none of them may unwind.
 ///
 /// A host that cannot tell its contexts apart ([`effective_context_id`] is `None`) may also give
 /// back a task that another thread began before `execute` returned.
@@ -142,7 +145,7 @@ pub(crate) fn offer<T: Send + 'static>(executor: &Arc<dyn TaskExecutor>, task: T
     | (Place::Dropped(task), None) => Offer::Dropped(task),
     | (found, failure) => {
       if let Some(failure) = failure {
-        failure.report_to(executor);
+        ignore_unwind(|| failure.report_to(executor));
       }
       if let Place::RanHere(task) = found {
         Offer::Here(task)

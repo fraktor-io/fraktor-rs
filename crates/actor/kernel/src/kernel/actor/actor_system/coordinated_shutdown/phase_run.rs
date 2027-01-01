@@ -121,6 +121,10 @@ impl Shared {
   /// if the executor drops the task without running it (e.g. during shutdown). An executor
   /// that fails reports that, as the step of a Scala `Future` does. One that keeps the task
   /// without a thread still drives the run later.
+  ///
+  /// A panic of the report ends here. Pekko has no such report, because a `flatMap` of
+  /// `CoordinatedShutdown.run` that is refused only fails its future
+  /// (`CoordinatedShutdown.scala:720-768`), and the caller is whatever wakes a task of the phase.
   fn schedule_drive(&self) {
     struct DroppedTaskGuard {
       this: Weak<Shared>,
@@ -145,7 +149,7 @@ impl Shared {
     }));
     guard.armed = false;
     if let Err(failure) = handed_over {
-      SubmitFailure::Refused(failure).report_to(&self.executor);
+      ignore_unwind(|| SubmitFailure::Refused(failure).report_to(&self.executor));
     }
   }
 
@@ -181,7 +185,7 @@ impl Shared {
   }
 
   /// Opens the remaining phases in order until one has a task to wait for,
-  /// and ends the run when none is left (`loop`, `CoordinatedShutdown.scala:722-768`).
+  /// and ends the run when none is left (`loop`, `CoordinatedShutdown.scala:720-768`).
   fn open_phases(&self) {
     loop {
       let next = self.driver.with(|driver| {

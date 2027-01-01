@@ -40,6 +40,12 @@ impl<T: Send + 'static> OutcomeCallback<T> {
   /// Hands the call with `outcome` to the executor. Neither a panic of the callback
   /// nor an executor that refuses it unwinds into the one that ends the work: the
   /// executor gets both as a failure to report.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the report of a refusal does, which leaves `Promise.complete` or `onComplete`
+  /// in Pekko. A panic of the report of a callback leaves the task of the callback, which the
+  /// executor reports (`AbstractDispatcher.scala:58-64`).
   pub(super) fn submit(self, outcome: Result<T, ActorError>) {
     let Self { callback, executor } = self;
     let context = Arc::clone(&executor);

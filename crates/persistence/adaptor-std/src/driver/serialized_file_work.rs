@@ -135,10 +135,12 @@ impl Sweep {
 }
 
 impl Drop for Sweep {
+  /// Runs a refused sweep. A panic of the log handler leaves a sweep, and ends here: Pekko drops no
+  /// sweep, and the panic of a dispatcher may be what drops this one, where a second one aborts.
   fn drop(&mut self) {
     if let Some(sweep) = self.0.take() {
       let _scope = SweepScope::enter(true);
-      sweep();
+      drop(panic::catch_unwind(AssertUnwindSafe(sweep)));
     }
   }
 }

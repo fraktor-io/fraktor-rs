@@ -30,7 +30,6 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::logging::{LogLevel, LogPublisher};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
-use crate::kernel::execution_context::submit;
 use crate::kernel::io::dns::client::{Answer, DnsQuestion, DropRequest, Dropped, DuplicateId};
 use crate::kernel::message::Message;
 use crate::kernel::pattern::AskError;
@@ -106,23 +105,16 @@ impl RequestIdInjector {
     let (injector, log) = (context.self_ref(), self.log.clone());
     let executor = context.dispatcher();
     let dropping = resolver.ask_with_sender(DropRequest::new(question.clone()), timeout, &injector);
-    dropping.into_on_complete(move |result| {
-      let report = move || {
-        let unconfirmed = match result {
-          | Ok(reply) => match reply.downcast_ref::<Dropped>() {
-            | Some(dropped) => return injector.tell(*dropped, injector.no_sender()),
-            | None => {
-              format!("Unexpected response [{}] when dropping DNS request id [{id}]", reply.display_text())
-            },
-          },
-          | Err(cause) => format!("Drop request for DNS request id [{id}] failed: {cause}"),
-        };
-        log.log::<&str>(LogLevel::Warning, "{}", &[&unconfirmed]);
-        injector.tell(DidntDrop { id }, injector.no_sender());
+    dropping.into_on_complete_on(executor, move |result| {
+      let unconfirmed = match result {
+        | Ok(reply) => match reply.downcast_ref::<Dropped>() {
+          | Some(dropped) => return injector.tell(*dropped, injector.no_sender()),
+          | None => format!("Unexpected response [{}] when dropping DNS request id [{id}]", reply.display_text()),
+        },
+        | Err(cause) => format!("Drop request for DNS request id [{id}] failed: {cause}"),
       };
-      if let Err(refusal) = submit(&executor, Box::new(report)) {
-        refusal.report_to(&executor);
-      }
+      log.log::<&str>(LogLevel::Warning, "{}", &[&unconfirmed]);
+      injector.tell(DidntDrop { id }, injector.no_sender());
     });
   }
 }
@@ -156,13 +148,9 @@ fn send_question(
   let executor = context.dispatcher();
   let (reply_to, request) = (reply_to.clone(), request.clone());
   let asked = request.resolver.ask_with_sender(question.clone(), request.timeout, &injector);
-  asked.into_on_complete(move |result| {
+  asked.into_on_complete_on(executor, move |result| {
     let result = result.map_err(cause_of);
-    let answered = DnsQuestionAnswer { reply_to, request, question, result };
-    let bring_back = move || injector.tell(answered, injector.no_sender());
-    if let Err(refusal) = submit(&executor, Box::new(bring_back)) {
-      refusal.report_to(&executor);
-    }
+    injector.tell(DnsQuestionAnswer { reply_to, request, question, result }, injector.no_sender());
   });
 }
 

@@ -58,10 +58,16 @@ impl SubmitFailure {
     }
   }
 
-  /// Has `executor` report this failure. A panic of the report goes no further.
+  /// Has `executor` report this failure.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the log handler does. `reportFailure` catches nothing of it
+  /// (`AbstractDispatcher.scala:91-102,220-224`), so it goes to the frame that stands above the
+  /// report in Pekko. A caller that has no such frame ends it, and says why.
   pub(crate) fn report_to(self, executor: &dyn TaskExecutor) {
     let (message, cause_type, cause) = self.into_parts();
-    ignore_unwind(|| executor.report_failure_with_cause(message.as_deref(), cause_type, Some(cause)));
+    executor.report_failure_with_cause(message.as_deref(), cause_type, Some(cause));
   }
 
   /// Returns this failure as the outcome of the work that was not taken.

@@ -24,13 +24,13 @@ use core::fmt;
 use core::num::NonZeroUsize;
 
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::ExecutionFailure;
+use fraktor_actor_port::{ExecutionFailure, PanicPayload};
 use portable_atomic::{AtomicU8, Ordering};
 
-use super::{Detour, SubmitFailure};
+use super::{Detour, SubmitFailure, TaskReportPanic};
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::drop_one_by_one::DropOneByOne;
-use crate::kernel::execution_host::{catch_unwind, ignore_unwind};
+use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 
 #[cfg(test)]
@@ -57,7 +57,10 @@ const DEFERRED: u8 = 2;
 /// suspends the context is the last one of its sweep, unless a
 /// [`resume`](Self::resume) lands before that check, as in Pekko. A panic in a task is
 /// reported to the underlying context and the sweep goes on, as Pekko
-/// reports a `NonFatal` throwable.
+/// reports a `NonFatal` throwable. A panic of that report ends the sweep: the next one is
+/// submitted for the tasks left, and then the panic goes to the underlying context, which
+/// reports it as the failure of a task (`SerializedSuspendableExecutionContext.scala:78-91`,
+/// `AbstractDispatcher.scala:58-64`).
 ///
 /// Pekko's factory unwraps a context of this type given as the underlying
 /// one; [`new`](Self::new) cannot, so pass [`context`](Self::context) of the
@@ -82,26 +85,22 @@ struct Inner {
   tasks: LockCell<DropOneByOne<VecDeque<Task>>>,
 }
 
-/// Clears `On` when a sweep ends, also when a task unwinds out of it on a
-/// host that cannot catch a panic, and submits the sweep again for the tasks
-/// left. A sweep that ends while it is still being handed over, as on a
-/// context that runs a task inside `execute`, leaves that submission to the
-/// hand-over, so such a context runs one sweep after another instead of one
-/// inside another.
-struct SweepEnd<'a>(&'a Arc<Inner>);
+/// Ends a sweep that unwinds on a host that cannot catch a panic.
+struct SweepEnd<'a> {
+  inner: &'a Arc<Inner>,
+  armed: bool,
+}
 
 impl Drop for SweepEnd<'_> {
   fn drop(&mut self) {
-    let inner = self.0;
-    inner.state.fetch_and(!ON, Ordering::AcqRel);
-    if inner.handing.compare_exchange(HANDING, DEFERRED, Ordering::AcqRel, Ordering::Acquire).is_err() {
-      Inner::attach_from_sweep(inner);
+    if self.armed {
+      Inner::end_sweep(self.inner);
     }
   }
 }
 
-/// Ends a hand-over that unwinds out of the context's `execute`, and makes
-/// the submission a sweep left to it.
+/// Ends a hand-over that unwinds out of the context's `execute` on a host that cannot catch
+/// a panic, and makes the submission a sweep left to it.
 struct HandOver<'a> {
   inner: &'a Arc<Inner>,
   returned: bool,
@@ -153,6 +152,11 @@ impl SerializedSuspendableExecutionContext {
   ///
   /// Returns the failure of the underlying context when it does not take the sweep, as
   /// `resume` throws it in Pekko (`SerializedSuspendableExecutionContext.scala:79-94`).
+  ///
+  /// # Panics
+  ///
+  /// Panics with what leaves the `execute` of the underlying context. A context that runs the
+  /// sweep in place and catches nothing lets the panic of a report through.
   pub fn resume(&self) -> Result<(), ExecutionFailure> {
     self.inner.state.fetch_and(!SUSPENDED, Ordering::AcqRel);
     Inner::attach(&self.inner)
@@ -175,57 +179,104 @@ impl Inner {
   /// Submits a sweep when tasks wait and none is submitted. Returns the first failure of
   /// the context, whose sweep then never ran: the state stays `On`, as in Pekko, where the
   /// throw leaves `attach` after the state has changed.
+  ///
+  /// A panic that leaves the context waits for the sweeps behind it, which Pekko runs inside
+  /// the `finally` of the one that throws (`SerializedSuspendableExecutionContext.scala:89-93`).
+  /// The last of several failures is the one that gets out of that.
   fn attach(this: &Arc<Self>) -> Result<(), ExecutionFailure> {
     let mut result = Ok(());
+    let mut thrown = None;
     loop {
       let waiting = !this.tasks.with(|tasks| tasks.is_empty());
       if !waiting || this.state.compare_exchange(OFF, ON, Ordering::AcqRel, Ordering::Acquire).is_err() {
-        return result;
+        break;
       }
       this.handing.store(HANDING, Ordering::Release);
       let mut hand_over = HandOver { inner: this, returned: false };
       let inner = Arc::clone(this);
-      let handed_over = this.context.execute(Box::new(move || Self::sweep(&inner)));
+      let handed_over = catch_unwind(|| this.context.execute(Box::new(move || Self::sweep(&inner))));
       hand_over.returned = true;
       let is_deferred = this.handing.swap(IDLE, Ordering::AcqRel) == DEFERRED;
-      match handed_over {
-        | Err(failure) if result.is_err() => this.report_sweep_failure(failure),
-        | Err(failure) => result = Err(failure),
-        | Ok(()) => {},
-      }
+      let replaced = match handed_over {
+        | Ok(Ok(())) => None,
+        | Ok(Err(failure)) if result.is_err() => {
+          catch_unwind(|| this.report_sweep_failure(failure)).err().and_then(|payload| thrown.replace(payload))
+        },
+        | Ok(Err(failure)) => {
+          result = Err(failure);
+          thrown.take()
+        },
+        | Err(payload) => thrown.replace(payload),
+      };
+      ignore_unwind(|| drop(replaced));
       if !is_deferred {
-        return result;
+        break;
       }
+    }
+    match thrown {
+      | Some(payload) => resume_panic(payload),
+      | None => result,
     }
   }
 
-  /// Submits the next sweep from the end of one. No caller is left to take a failure: in
-  /// Pekko it leaves `run`, and the context logs it as the failure of a task
-  /// (`AbstractDispatcher.scala:55-64`).
-  fn attach_from_sweep(this: &Arc<Self>) {
-    if let Err(failure) = Self::attach(this) {
-      this.report_sweep_failure(failure);
-    }
+  /// Submits the next sweep from the end of one, and returns whether the context has got a
+  /// failure to report. No caller is left to take it: in Pekko it leaves `run`, and the
+  /// context logs it as the failure of a task (`AbstractDispatcher.scala:58-64`).
+  fn attach_from_sweep(this: &Arc<Self>) -> bool {
+    let Err(failure) = Self::attach(this) else {
+      return false;
+    };
+    TaskReportPanic::of(|| this.report_sweep_failure(failure));
+    true
   }
 
   fn report_sweep_failure(&self, failure: ExecutionFailure) {
     let (message, cause_type, cause) = SubmitFailure::Refused(failure).into_parts();
-    ignore_unwind(|| self.context.report_task_failure(message.as_deref(), cause_type, Some(cause)));
+    self.context.report_task_failure(message.as_deref(), cause_type, Some(cause));
   }
 
+  /// Runs the sweep, and lets what its last report panicked with go to the context. The
+  /// failure of the next submission takes the place of that panic, as a throw in `finally`
+  /// does (`SerializedSuspendableExecutionContext.scala:89-93`).
   fn sweep(this: &Arc<Self>) {
-    let _end = SweepEnd(this);
-    for _ in 0..this.throughput.get() {
-      if this.state.load(Ordering::Acquire) != ON {
+    let mut end = SweepEnd { inner: this, armed: true };
+    let swept = catch_unwind(|| this.run_tasks());
+    end.armed = false;
+    let (left, replaced): (Option<PanicPayload>, _) = match (swept.err(), catch_unwind(|| Self::end_sweep(this))) {
+      | (swept, Ok(false)) => (swept, None),
+      | (swept, Ok(true)) => (None, swept),
+      | (swept, Err(payload)) => (Some(payload), swept),
+    };
+    ignore_unwind(|| drop(replaced));
+    if let Some(payload) = left {
+      resume_panic(payload);
+    }
+  }
+
+  fn run_tasks(&self) {
+    for _ in 0..self.throughput.get() {
+      if self.state.load(Ordering::Acquire) != ON {
         return;
       }
-      let Some(task) = this.tasks.with(|tasks| tasks.pop_front()) else {
+      let Some(task) = self.tasks.with(|tasks| tasks.pop_front()) else {
         return;
       };
       if let Err(payload) = catch_unwind(task) {
-        SubmitFailure::Unwound(payload).report_to(&this.context);
+        SubmitFailure::Unwound(payload).report_to(&self.context);
       }
     }
+  }
+
+  /// Clears `On`, and submits the sweep again for the tasks left. Returns whether the
+  /// context has got a failure of that to report.
+  ///
+  /// A sweep that ends while it is still being handed over, as on a context that runs a task
+  /// inside `execute`, leaves that submission to the hand-over, so such a context runs one
+  /// sweep after another instead of one inside another.
+  fn end_sweep(this: &Arc<Self>) -> bool {
+    this.state.fetch_and(!ON, Ordering::AcqRel);
+    this.handing.compare_exchange(HANDING, DEFERRED, Ordering::AcqRel, Ordering::Acquire).is_err()
+      && Self::attach_from_sweep(this)
   }
 }
 
@@ -236,6 +287,10 @@ impl TaskExecutor for SerializedSuspendableExecutionContext {
   ///
   /// Returns the failure of the underlying context when it does not take the sweep. The
   /// `task` stays queued, and a refusal hands back the sweep that would run it.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`resume`](Self::resume) does.
   fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     self.inner.tasks.with(|tasks| tasks.push_back(task));
     Inner::attach(&self.inner)

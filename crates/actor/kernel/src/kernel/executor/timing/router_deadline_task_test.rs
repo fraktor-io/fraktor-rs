@@ -35,11 +35,12 @@ use fraktor_actor_port::{
 use crate::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
+use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
+use crate::kernel::tests::{report_that_leaves, ChannelBoundary, CondvarSignal, FailingReports, REPORT_OF_REFUSAL};
 
 /// The threads of a dispatcher that get no turn in the test.
 struct NoTurn;
@@ -177,4 +178,35 @@ fn a_deadline_set_before_the_scheduler_has_a_thread_comes_once_it_runs() {
   *boundary.now.lock().expect("lock the time") += within + Duration::from_secs(1);
   tables.scheduler.fire_due_tasks(&|| {});
   assert_eq!(expired.load(Ordering::SeqCst), 1);
+}
+
+/// `TaskHolder.executeTask` calls `reportFailure` for a context that refuses the task, and catches
+/// nothing of it (`LightArrayRevolverScheduler.scala:403-414`). So the throw of the log handler
+/// leaves the tick, and the next tick runs the deadline behind it.
+#[test]
+fn a_report_that_panics_for_a_refused_deadline_leaves_the_tick() {
+  let (mut system, clock) = driven_by_hand("RefusedDeadlineByHand");
+  system.run_until_idle();
+  let tables = system.dead_letters().system_tables().expect("the tables of the system");
+  let expired = Arc::new(AtomicU64::new(0));
+  let within = Duration::from_secs(5);
+  let expire = || {
+    let count = Arc::clone(&expired);
+    Box::new(move || {
+      count.fetch_add(1, Ordering::SeqCst);
+    })
+  };
+  let refusing = Arc::new(FailingReports::refusing());
+  let context: Arc<dyn TaskExecutor> = Arc::from(Box::new(Arc::clone(&refusing)) as Box<dyn TaskExecutor>);
+  tables.arm_router_deadline(within, Some(&context), expire()).expect("the deadline is set");
+  tables.arm_scatter_gather_timeout(within, expire()).expect("the deadline is set");
+
+  *clock.now.lock().expect("lock the time") += within;
+  let left = report_that_leaves(|| {
+    system.run_until_idle();
+  });
+
+  assert_eq!((left.as_str(), refusing.submissions()), (REPORT_OF_REFUSAL, 1));
+  system.run_until_idle();
+  assert_eq!(expired.load(Ordering::SeqCst), 1, "only the refused deadline is lost");
 }

@@ -35,6 +35,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ActorSelection;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::WaitDeadline;
+use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{
   AskDeadline, AskError, AskFailure, AskHandle, AskStart, NonPositiveAskTimeoutError, UNBUILT_QUESTION_TYPE,
@@ -170,7 +171,21 @@ impl AskFuture {
   /// allowing non-`Clone` raw replies to be moved out via
   /// [`Message::try_into_inner`].
   pub fn into_on_complete(self, callback: impl FnOnce(Result<Message, AskError>) + Send + 'static) {
-    self.handle.on_settle_once(Box::new(move |result| callback(result.map_err(ask_error))));
+    self.handle.on_settle_once(Box::new(move |result| callback(result.map_err(ask_error))), None);
+  }
+
+  /// Does what [`into_on_complete`](Self::into_on_complete) does, and has `executor` run the
+  /// callback, as `onComplete` does on a context that is not parasitic.
+  ///
+  /// The executor reports a callback that it refuses. A panic of its log handler leaves the
+  /// call that completes the ask, such as the `tell` of the actor that replies, or this call
+  /// when the ask has its result already.
+  pub(crate) fn into_on_complete_on(
+    self,
+    executor: Arc<dyn TaskExecutor>,
+    callback: impl FnOnce(Result<Message, AskError>) + Send + 'static,
+  ) {
+    self.handle.on_settle_once(Box::new(move |result| callback(result.map_err(ask_error))), Some(executor));
   }
 }
 

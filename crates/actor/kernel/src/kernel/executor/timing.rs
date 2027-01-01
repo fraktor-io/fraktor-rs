@@ -33,6 +33,7 @@ mod reply_address;
 #[cfg(test)]
 mod router_deadline_booking_mbt_test;
 mod router_deadline_task;
+mod timer_thread;
 mod wheel_drive;
 
 pub(super) use not_influence_registry::NotInfluenceRegistry;

@@ -27,7 +27,7 @@ use fraktor_actor_port::sync::LockFactory;
 use super::detached_outcome::DetachedOutcome;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::execution_context::{offer, report_panic_of, Detour, Offer, PendingWork, SubmitFailure};
+use crate::kernel::execution_context::{offer, report_panic_of, run_past, Detour, Offer, PendingWork, SubmitFailure};
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind};
 use crate::kernel::sync::{into_waker, Arc, ArcWake, LockCell, SpinLockFactory, Weak};
 
@@ -64,7 +64,8 @@ pub(super) struct DetachedRun<F: Detachable> {
 }
 
 impl<F: Detachable> DetachedRun<F> {
-  /// Polls `future` for the first time on the caller. The outcome goes to `outcome`.
+  /// Polls `future` for the first time on the caller. The outcome goes to `outcome`, for which
+  /// nobody waits yet, so its end has no failure to report to the caller.
   pub(super) fn start(future: F, dispatcher: Arc<dyn TaskExecutor>, outcome: Arc<DetachedOutcome<F::Output>>) {
     let work = Work { future: Box::pin(future), outcome };
     let state = RunState { phase: RunPhase::Scheduled, work: Some(work) };
@@ -138,8 +139,9 @@ impl<F: Detachable> PendingWork for Weak<DetachedRun<F>> {
   }
 }
 
-/// Work that has ended. Its drop drops the future, which so lets go of what it holds, and
-/// then tells the one that waits.
+/// Work that has ended. Its end drops the future, which so lets go of what it holds, and
+/// then tells the one that waits. A panic of that goes to the dispatcher of the work, as
+/// one that leaves `Promise.complete` goes to the context whose task completes the promise.
 struct Remains<F: Detachable> {
   /// Taken by the drop.
   work: Option<Work<F>>,
@@ -147,8 +149,13 @@ struct Remains<F: Detachable> {
   dispatcher: Arc<dyn TaskExecutor>,
 }
 
-impl<F: Detachable> Drop for Remains<F> {
-  fn drop(&mut self) {
+impl<F: Detachable> Remains<F> {
+  /// Ends the work in a task of the dispatcher. A panic of the report leaves that task.
+  fn end_in_task(mut self) {
+    self.end();
+  }
+
+  fn end(&mut self) {
     let Some(Work { future, outcome }) = self.work.take() else {
       return;
     };
@@ -159,6 +166,14 @@ impl<F: Detachable> Drop for Remains<F> {
       | None => outcome.abandon(),
     };
     report_panic_of(tell, &self.dispatcher);
+  }
+}
+
+impl<F: Detachable> Drop for Remains<F> {
+  /// Ends the work where no poll does. A panic of the report ends here: whoever drops the last
+  /// waker, or refuses a poll, is no frame of Pekko, and a second panic in a drop aborts.
+  fn drop(&mut self) {
+    ignore_unwind(|| self.end());
   }
 }
 
@@ -181,7 +196,10 @@ impl<F: Detachable> ArcWake for RunWaker<F> {
     let dispatcher = &self.run.dispatcher;
     match offer(dispatcher, PollTurn::of(&self.run), PollTurn::run) {
       | Offer::Taken => {},
-      | Offer::Here(turn) => Detour::run(dispatcher, move || turn.run()),
+      | Offer::Here(turn) => {
+        let passed = Arc::clone(dispatcher);
+        Detour::run(dispatcher, move || run_past(&passed, || turn.run()));
+      },
       | Offer::Dropped(turn) => drop(turn),
       | Offer::Refused(turn, refusal) => {
         if let Some(remains) = turn.refuse(refusal) {
@@ -225,7 +243,7 @@ impl<F: Detachable> PollTurn<F> {
       | Err(payload) => Err(ActorError::from_panic_payload(payload)),
     };
     run.state.with(|state| state.phase = RunPhase::Ended);
-    drop(run.remains(work, Some(result)));
+    run.remains(work, Some(result)).end_in_task();
     None
   }
 
@@ -258,13 +276,14 @@ impl<F: Detachable> PollTurn<F> {
   /// Ends the work with the failure of a dispatcher that did not take its poll, as a
   /// step of a Scala `Future` fails that its execution context refuses
   /// (`Dispatcher.scala:103-118`). Returns what is left to do. A refusal of work that
-  /// has ended meanwhile is only reported.
+  /// has ended meanwhile is only reported. Pekko has no poll that comes too late, so no frame
+  /// stands above that report, and a panic of it ends here.
   fn refuse(mut self, refusal: SubmitFailure) -> Option<Remains<F>> {
     let run = self.run.take()?;
     if let Some(work) = run.release() {
       return Some(run.remains(work, Some(Err(refusal.into_error()))));
     }
-    refusal.report_to(&run.dispatcher);
+    ignore_unwind(|| refusal.report_to(&run.dispatcher));
     None
   }
 }

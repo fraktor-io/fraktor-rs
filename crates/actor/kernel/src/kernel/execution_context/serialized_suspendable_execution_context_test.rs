@@ -28,10 +28,17 @@ use core::{
   sync::atomic::{AtomicUsize, Ordering},
 };
 use fraktor_actor_port::{ExecutionFailure, RejectedExecution, Runnable};
-use std::{panic::panic_any, sync::Mutex};
+use std::{
+  panic::{panic_any, resume_unwind},
+  sync::Mutex,
+};
 
-use super::SerializedSuspendableExecutionContext;
-use crate::kernel::{actor::scheduler::TaskExecutor, sync::Arc};
+use super::{SerializedSuspendableExecutionContext, TaskReportPanic};
+use crate::kernel::{
+  actor::scheduler::TaskExecutor,
+  sync::Arc,
+  tests::{report_that_leaves, FailingReports, REPORT_OF_REFUSAL},
+};
 
 /// Runs each task inside `execute`, recording how deep the calls nest.
 #[derive(Default)]
@@ -209,4 +216,93 @@ fn a_sweep_refused_behind_one_that_ran_in_place_is_the_error_of_the_call() {
   assert!(matches!(sec.resume(), Err(ExecutionFailure::Rejected(_))));
   assert_eq!((sec.to_string().as_str(), sec.size()), ("On", 1), "the second task stays queued");
   assert_eq!(context.submissions.load(Ordering::SeqCst), 2);
+}
+
+/// Gives `sec` a task for each of `tasks`, which fails with that text if it has one, and counts the
+/// ones that do not fail. The context is suspended meanwhile.
+fn give_tasks(sec: &SerializedSuspendableExecutionContext, tasks: &[Option<&'static str>]) -> Arc<AtomicUsize> {
+  let ran = Arc::new(AtomicUsize::new(0));
+  sec.suspend();
+  for failure in tasks.iter().copied() {
+    let ran = ran.clone();
+    let task = move || match failure {
+      | Some(text) => panic_any(text),
+      | None => {
+        ran.fetch_add(1, Ordering::SeqCst);
+      },
+    };
+    sec.execute(Box::new(task)).expect("a suspended context submits nothing");
+  }
+  ran
+}
+
+fn over(context: &Arc<FailingReports>) -> SerializedSuspendableExecutionContext {
+  SerializedSuspendableExecutionContext::new(NonZeroUsize::new(10).expect("a positive throughput"), context.clone())
+}
+
+/// `SerializedSuspendableExecutionContext.scala:78-91`: what `reportFailure` throws leaves the loop,
+/// and `finally remState(On)` still submits the sweep for the tasks left.
+#[test]
+fn a_report_that_panics_ends_its_sweep_and_the_next_one_runs_the_tasks_left() {
+  let context = Arc::new(FailingReports::default());
+  let sec = over(&context);
+  let ran = give_tasks(&sec, &[Some("first"), None]);
+  sec.resume().expect("the context takes the sweep");
+
+  let left = report_that_leaves(|| context.run_next().unwrap_or_else(|left| resume_unwind(left)));
+  assert_eq!(left, "report of first");
+  assert_eq!((ran.load(Ordering::SeqCst), sec.size()), (0, 1), "the sweep has ended");
+  assert_eq!((sec.to_string().as_str(), context.submissions()), ("On", 2));
+
+  assert!(context.run_next().is_ok(), "nothing fails in the next sweep");
+  assert_eq!((ran.load(Ordering::SeqCst), sec.to_string().as_str()), (1, "Off"));
+}
+
+/// A context that runs its sweeps in place catches nothing, so what its report throws leaves the call
+/// that submitted the first sweep. Each sweep is submitted by the one before, and the throw of the
+/// last one gets out (`SerializedSuspendableExecutionContext.scala:78-93`).
+#[test]
+fn the_last_report_that_panics_in_place_leaves_the_call_that_submits() {
+  let cases: [(&[Option<&'static str>], &str); 2] =
+    [(&[Some("first"), None, Some("third"), None], "report of third"), (&[Some("first"), None], "report of first")];
+  for (tasks, expected) in cases {
+    let context = Arc::new(FailingReports::in_place());
+    let sec = over(&context);
+    let ran = give_tasks(&sec, tasks);
+    assert_eq!(report_that_leaves(|| sec.resume().expect("the context takes the sweep")), expected);
+    assert_eq!(ran.load(Ordering::SeqCst), tasks.iter().filter(|failure| failure.is_none()).count());
+    assert_eq!((sec.size(), sec.to_string().as_str()), (0, "Off"));
+  }
+}
+
+/// The throw of `attach` in `finally` takes the place of the one that left the loop
+/// (`SerializedSuspendableExecutionContext.scala:89-93`).
+#[test]
+fn a_refused_sweep_takes_the_place_of_the_panic_that_ended_the_one_before() {
+  let context = Arc::new(FailingReports::default());
+  let sec = over(&context);
+  let ran = give_tasks(&sec, &[Some("first"), None]);
+  sec.resume().expect("the context takes the sweep");
+  context.refuse();
+
+  assert!(context.run_next().is_ok(), "the context got the refusal instead");
+  assert_eq!(context.task_failures(), [Some(String::from("the executor refused the task"))]);
+  assert_eq!((ran.load(Ordering::SeqCst), sec.size(), sec.to_string().as_str()), (0, 1, "On"));
+}
+
+/// The sweep has reported the refusal, so a context that catches what leaves it must not take
+/// that for a failure of its own. The panic of the log handler is inside.
+#[test]
+fn a_report_of_a_refused_sweep_that_panics_leaves_the_sweep_as_reported() {
+  let context = Arc::new(FailingReports::default());
+  let sec = over(&context);
+  give_tasks(&sec, &[Some("first"), None]);
+  sec.resume().expect("the context takes the sweep");
+  context.refuse();
+  context.fail_for_tasks();
+
+  let left = context.run_next().expect_err("the panic of the report leaves the sweep");
+  assert!(left.is::<TaskReportPanic>());
+  assert_eq!(report_that_leaves(|| drop(TaskReportPanic::let_go(left))), REPORT_OF_REFUSAL);
+  assert_eq!(context.task_failures(), [Some(String::from("the executor refused the task"))]);
 }

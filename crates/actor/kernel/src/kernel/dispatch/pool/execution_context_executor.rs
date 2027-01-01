@@ -111,6 +111,8 @@ impl Handing {
 /// 91-95`). Only a host that catches nothing lets a panic of the context get
 /// that far.
 ///
+/// The panic is on its way then, so one of a report ends here: a second one would abort.
+///
 /// A mailbox submits no other run while one waits here. A run that was dropped,
 /// or kept for a later call, would leave its actor without one.
 struct ListedGuard<'a> {
@@ -125,7 +127,7 @@ impl Drop for ListedGuard<'_> {
       return;
     }
     while let Some(task) = self.executor.handing.next(self.caller) {
-      self.executor.hand_over_waiting(task);
+      ignore_unwind(|| self.executor.hand_over_waiting(task));
     }
   }
 }
@@ -149,6 +151,10 @@ impl ExecutionContextExecutor {
   /// Hands over a task that waited, and once more when the context refuses it, as the
   /// dispatcher would do (`Dispatcher.scala:146-171`). The call that submitted the task
   /// has returned, so the context reports a failure and the task is dropped.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the report does, like the context when a task leaves it.
   fn hand_over_waiting(&self, task: Runnable) {
     let handed_over = match self.hand_over(task) {
       | Err(ExecutionFailure::Rejected(refused)) => {

@@ -19,6 +19,7 @@
 
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
+use alloc::format;
 use alloc::vec::Vec;
 use core::any::Any;
 use core::error::Error;
@@ -39,7 +40,7 @@ use crate::kernel::actor::Status;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::pipe;
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::{ChannelBoundary, FailingReports};
 
 type Ended<T> = Result<T, ActorKilledError>;
 
@@ -259,4 +260,18 @@ fn a_message_arrives_when_nobody_keeps_the_future() {
     assert_eq!(received.len(), 1, "{ends:?}");
     assert!(received[0].is_same_object(&value), "{ends:?}");
   }
+}
+
+/// The function of `andThen` throws, and then `reportFailure` does. The future that `andThen`
+/// returned fails with the second throw.
+#[test]
+fn a_report_that_panics_fails_the_future_behind_a_send_that_panics() {
+  let dispatcher = Arc::new(FailingReports::default());
+  let future = async { Ok::<_, ActorKilledError>(7_u32) };
+  let piped = pipe(future, Arc::clone(&dispatcher) as Arc<dyn TaskExecutor>);
+  let mut after = piped.and_then_send(|_| panic!("the send broke"));
+
+  assert!(dispatcher.run_next().is_ok(), "the future takes the panic of the report");
+  let Poll::Ready(Err(cause)) = poll(&mut after) else { panic!("the future has failed") };
+  assert!(format!("{cause}").contains("report of the send broke"), "{cause}");
 }

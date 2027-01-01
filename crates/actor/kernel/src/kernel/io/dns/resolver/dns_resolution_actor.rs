@@ -48,6 +48,7 @@ use crate::kernel::actor::logging::{LogLevel, LogPublisher};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props, Status};
 use crate::kernel::execution_context::submit;
+use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::io::dns::client::Answer;
 use crate::kernel::io::dns::dns_protocol::{RequestType, Resolve, Resolved};
 use crate::kernel::io::dns::settings::DnsSettingsValues;
@@ -160,7 +161,10 @@ impl DnsResolutionActor {
 
   /// Sends the outcome of the attempt to this actor once there is one, and forgets the attempt.
   ///
-  /// Mirrors `resolvedFut(...).pipeTo(self)`: the dispatcher sends it.
+  /// Mirrors `resolvedFut(...).pipeTo(self)`: the dispatcher sends it. Pekko reports no
+  /// refusal of that, which only fails the future that `pipeTo` returns
+  /// (`PipeToSupport.scala:31-36`), so no frame stands above the report that is made here, and a
+  /// panic of it ends here.
   fn pipe_outcome(&mut self, context: &ActorContext<'_>) {
     let Some(outcome) = self.attempt.as_ref().and_then(PendingAttempt::outcome) else {
       return;
@@ -178,7 +182,7 @@ impl DnsResolutionActor {
     let executor = context.dispatcher();
     let pipe = move || resolution.send_message(message, resolution.no_sender());
     if let Err(refusal) = submit(&executor, Box::new(pipe)) {
-      refusal.report_to(&executor);
+      ignore_unwind(|| refusal.report_to(&executor));
     }
   }
 
