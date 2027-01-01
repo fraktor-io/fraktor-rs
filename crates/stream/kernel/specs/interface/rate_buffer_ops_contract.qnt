@@ -54,7 +54,8 @@ module rate_buffer_ops_contract {
     | BatchPushAggregate({ cost: int }) | BatchPushDeferPending({ cost: int }) | BatchPullFlush({ cost: int })
     | BatchPushCostFail({ left: int, held: bool, wasMutated: bool }) | BatchPushSeedFail
     | BatchPushAggregateFail({ left: int, held: bool, wasMutated: bool, mutated: bool }) | BatchPullPendingFail
-    | ConflatePush | ConflatePull | ConflatePushSeedFail
+    | BatchUpstreamComplete | BatchPullDrain({ pending: bool }) | BatchPullDrainSeedFail
+    | ConflatePush | ConflatePull | ConflatePushSeedFail | ConflateUpstreamComplete
     | ConflatePushAggregateFail({ wasMutated: bool, mutated: bool })
     | ExpandPush | ExpandPullFromIter | ExpandUpstreamComplete | UpstreamFail | Idle
 
@@ -155,10 +156,29 @@ module rate_buffer_ops_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1105
   action batchPullFlush: bool = all {
-    state.operator == Batch, state.phase == Running, state.hasAgg,
+    state.operator == Batch, state.phase == Running, state.hasAgg, not(state.upstreamDone),
     state' = { ...emptyBatch(state), inPulled: true, hasAgg: state.hasPending,
       batchLeft: BATCH_MAX - state.pendingCost },
     lastAction' = BatchPullFlush({ cost: state.pendingCost }),
+  }
+
+  // The completion waits for a batch that is held.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1168-1170
+  action batchUpstreamComplete: bool = all {
+    state.operator == Batch, state.phase == Running, not(state.upstreamDone),
+    state' = { ...state, upstreamDone: true, inPulled: false, phase: if (state.hasAgg) Running else Completed },
+    lastAction' = BatchUpstreamComplete,
+  }
+
+  // After the completion of the sender the pending element becomes the last batch. Unlike a flush, this neither
+  // asks for its cost nor touches the budget. The last batch and the completion leave in the same pull.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1176-1197
+  action batchPullDrain: bool = all {
+    state.operator == Batch, state.phase == Running, state.hasAgg, state.upstreamDone,
+    val pending = state.hasPending
+    state' = { ...emptyBatch(state), hasAgg: pending, batchLeft: state.batchLeft,
+      phase: if (pending) Running else Completed },
+    lastAction' = BatchPullDrain({ pending: state.hasPending }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2428-2431
@@ -171,8 +191,17 @@ module rate_buffer_ops_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1172-1202
   action conflatePull: bool = all {
     state.operator == Conflate, state.phase == Running, state.hasAgg,
-    state' = { ...state, aggMutated: false, hasAgg: false, outAvailable: false },
+    state' = { ...state, aggMutated: false, hasAgg: false, outAvailable: false,
+      phase: if (state.upstreamDone) Completed else Running },
     lastAction' = ConflatePull,
+  }
+
+  // No element of a conflation costs anything, so none is ever pending here.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1168-1170
+  action conflateUpstreamComplete: bool = all {
+    state.operator == Conflate, state.phase == Running, not(state.upstreamDone),
+    state' = { ...state, upstreamDone: true, inPulled: false, phase: if (state.hasAgg) Running else Completed },
+    lastAction' = ConflateUpstreamComplete,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1110-1127
@@ -200,9 +229,19 @@ module rate_buffer_ops_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1101
   action batchPullPendingFail: bool = all {
-    state.operator == Batch, state.phase == Running, state.hasPending,
+    state.operator == Batch, state.phase == Running, state.hasPending, not(state.upstreamDone),
     state' = failed(raised(emptyBatch(state), OfCost)),
     lastAction' = BatchPullPendingFail,
+  }
+
+  // The batch that is held still leaves. A decider that goes on drops the pending element, and nothing is left.
+  // Only `restartState` resets the budget.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1176-1210
+  action batchPullDrainSeedFail: bool = all {
+    state.operator == Batch, state.phase == Running, state.hasPending, state.upstreamDone,
+    state' = { ...raised(emptyBatch(state), OfSeed), batchLeft: if (state.strategy == Restart) BATCH_MAX else state.batchLeft,
+      phase: if (state.strategy == Stop) Failed else Completed },
+    lastAction' = BatchPullDrainSeedFail,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
@@ -264,7 +303,8 @@ module rate_buffer_ops_contract {
       batchPushAggregate(cost), batchPushDeferPending(cost), batchPullFlush,
       batchPushCostFail, batchPushSeedFail,
       batchPushAggregateFail(false), batchPushAggregateFail(true), batchPullPendingFail,
-      conflatePush, conflatePull, conflatePushSeedFail,
+      batchUpstreamComplete, batchPullDrain, batchPullDrainSeedFail,
+      conflatePush, conflatePull, conflatePushSeedFail, conflateUpstreamComplete,
       conflatePushAggregateFail(false), conflatePushAggregateFail(true),
       expandPush, expandPullFromIter, expandUpstreamComplete, upstreamFail, idle,
     }
@@ -295,7 +335,30 @@ module rate_buffer_ops_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1164-1165
   val conflateNeverBackpressures: bool = (state.operator == Conflate and state.phase == Running) implies
-    (state.inPulled and not(state.hasPending) and not(state.outAvailable))
+    (state.inPulled == not(state.upstreamDone) and not(state.hasPending) and not(state.outAvailable))
+
+  // The stream completes when the sender has completed and nothing is held, never earlier and never later.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1168-1197
+  val batchDrainsBeforeComplete: bool = (state.operator == Batch or state.operator == Conflate) implies and {
+    state.phase == Completed implies state.upstreamDone,
+    (state.upstreamDone and state.phase != Failed) implies
+      (state.hasAgg == (state.phase == Running) and not(state.inPulled) and (state.hasPending implies state.hasAgg)),
+  }
+
+  // The pending element is never lost: it is the last batch, and the stream waits for one more pull.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1181-1197
+  val batchPreservesPendingOnDrain: bool = match lastAction {
+    | BatchPullDrain(p) => and {
+        state.hasAgg == p.pending, not(state.hasPending),
+        state.phase == (if (p.pending) Running else Completed),
+      }
+    | _ => true
+  }
+
+  // No decider keeps a stream alive that has lost its last element.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1184-1196
+  val drainFailureEndsStream: bool = lastAction == BatchPullDrainSeedFail implies
+    (not(state.hasAgg) and state.phase == (if (state.strategy == Stop) Failed else Completed))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1267-1285
   val expandCompletesWhenExpandedAndUpstreamDone: bool =
@@ -341,6 +404,7 @@ module rate_buffer_ops_contract {
       | BatchPushCostFail(_) => OfCost
       | BatchPullPendingFail => OfCost
       | BatchPushSeedFail => OfSeed
+      | BatchPullDrainSeedFail => OfSeed
       | ConflatePushSeedFail => OfSeed
       | BatchPushAggregateFail(_) => OfAggregate
       | ConflatePushAggregateFail(_) => OfAggregate
@@ -359,7 +423,7 @@ module rate_buffer_ops_contract {
     bufferSizeNeverExceedsCap, bufferDirectPassthrough, bufferDrainsBeforeComplete,
     backpressureStopsPullWhenFull, batchPendingBackpressures, batchPreservesPendingOnFlush,
     conflateNeverBackpressures, expandCompletesWhenExpandedAndUpstreamDone, resumeKeepsBatch, failuresRespectStrategy,
-    failuresKeepTheirInstance,
+    failuresKeepTheirInstance, batchDrainsBeforeComplete, batchPreservesPendingOnDrain, drainFailureEndsStream,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1047
@@ -557,4 +621,62 @@ module rate_buffer_ops_contract {
   run expandUpstreamFailureTest = start(Expand, DropHead, Stop)
     .then(expandPush).then(upstreamFail)
     .expect(state.phase == Failed and state.reason == OfUpstream and invariant)
+
+  // The completion of the sender with nothing held.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1168-1170
+  run batchCompletesWithNothingHeldTest = start(Batch, DropHead, Stop)
+    .then(batchUpstreamComplete).then(idle)
+    .expect(state.phase == Completed and invariant)
+
+  // `sendComplete` arrives while the batch waits. One request gets the batch and the completion.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala:179-185
+  run batchCompletesAfterHeldBatchTest = start(Batch, DropHead, Stop)
+    .then(batchPushAggregate(1)).then(batchPushAggregate(1)).then(batchUpstreamComplete)
+    .expect(state.phase == Running and state.hasAgg and invariant)
+    .then(batchPullDrain).then(idle)
+    .expect(state.phase == Completed and not(state.hasAgg) and invariant)
+
+  // The batch, the pending element and the completion, with two requests.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1176-1197
+  run batchCompletesAfterPendingElementTest = start(Batch, DropHead, Stop)
+    .then(batchPushAggregate(1)).then(batchPushDeferPending(3)).then(batchUpstreamComplete).then(batchPullDrain)
+    .expect(state.phase == Running and state.hasAgg and not(state.hasPending) and invariant)
+    .then(batchPullDrain).then(idle)
+    .expect(state.phase == Completed and not(state.hasAgg) and invariant)
+
+  // The flush has already made a batch of the pending element when the sender completes.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1168-1197
+  run batchCompletesAfterReseedTest = start(Batch, DropHead, Stop)
+    .then(batchPushAggregate(1)).then(batchPushDeferPending(3)).then(batchPullFlush).then(batchUpstreamComplete)
+    .expect(state.phase == Running and state.hasAgg and invariant)
+    .then(batchPullDrain)
+    .expect(state.phase == Completed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1186-1189
+  run batchDrainSeedStopTest = start(Batch, DropHead, Stop)
+    .then(batchPushAggregate(1)).then(batchPushDeferPending(3)).then(batchUpstreamComplete).then(batchPullDrainSeedFail)
+    .expect(state.phase == Failed and state.reason == OfSeed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1190-1196
+  run batchDrainSeedResumeTest = start(Batch, DropHead, Resume)
+    .then(batchPushAggregate(1)).then(batchPushDeferPending(3)).then(batchUpstreamComplete).then(batchPullDrainSeedFail)
+    .expect(state.phase == Completed and state.reason == NoFailure and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1191-1196
+  run batchDrainSeedRestartTest = start(Batch, DropHead, Restart)
+    .then(batchPushAggregate(1)).then(batchPushDeferPending(3)).then(batchUpstreamComplete).then(batchPullDrainSeedFail)
+    .expect(state.phase == Completed and state.reason == NoFailure and invariant)
+
+  // The completion of the sender with nothing held, after one conflation has left.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1168-1170
+  run conflateCompletesWithNothingHeldTest = start(Conflate, DropHead, Stop)
+    .then(conflatePush).then(conflatePull).then(conflateUpstreamComplete).then(idle)
+    .expect(state.phase == Completed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1168-1180
+  run conflateCompletesAfterHeldAggregateTest = start(Conflate, DropHead, Stop)
+    .then(conflatePush).then(conflatePush).then(conflateUpstreamComplete)
+    .expect(state.phase == Running and state.hasAgg and invariant)
+    .then(conflatePull).then(idle)
+    .expect(state.phase == Completed and not(state.hasAgg) and invariant)
 }

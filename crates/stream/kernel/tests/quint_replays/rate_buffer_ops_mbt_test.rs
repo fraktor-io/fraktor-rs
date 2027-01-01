@@ -81,6 +81,15 @@ const RUNS: &[(&str, usize)] = &[
   ("conflateUpstreamFailureTest", 3),
   ("bufferUpstreamFailureTest", 3),
   ("expandUpstreamFailureTest", 3),
+  ("batchCompletesWithNothingHeldTest", 3),
+  ("batchCompletesAfterHeldBatchTest", 6),
+  ("batchCompletesAfterPendingElementTest", 7),
+  ("batchCompletesAfterReseedTest", 6),
+  ("batchDrainSeedStopTest", 5),
+  ("batchDrainSeedResumeTest", 5),
+  ("batchDrainSeedRestartTest", 5),
+  ("conflateCompletesWithNothingHeldTest", 5),
+  ("conflateCompletesAfterHeldAggregateTest", 6),
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
@@ -258,6 +267,63 @@ const MUTANTS: &[Mutant<'_>] = &[
     diverges: "batchUpstreamFailureTest step 3 UpstreamFail.reason: \
                expected {\"tag\":\"Substituted\"}, got {\"tag\":\"OfUpstream\"}",
   },
+  Mutant {
+    name: "BugBatchDropsPendingOnDrain",
+    run: "batchCompletesAfterPendingElementTest",
+    edits: &[
+      (
+        "hasAgg: pending, batchLeft: state.batchLeft,\n      phase: if (pending) Running else Completed",
+        "hasAgg: false, batchLeft: state.batchLeft, phase: Completed",
+      ),
+      (
+        ".expect(state.phase == Running and state.hasAgg and not(state.hasPending) and invariant)\
+         \n    .then(batchPullDrain).then(idle)",
+        "",
+      ),
+    ],
+    violates: ("batchPreservesPendingOnDrain", "batchPullDrain"),
+    diverges: "batchCompletesAfterPendingElementTest step 4 BatchPullDrain.hasAgg: expected false, got true",
+  },
+  Mutant {
+    name: "BugBatchCompletesWithBatchHeld",
+    run: "batchCompletesAfterHeldBatchTest",
+    edits: &[
+      (
+        "phase: if (state.hasAgg) Running else Completed },\n    lastAction' = BatchUpstreamComplete",
+        "phase: Completed },\n    lastAction' = BatchUpstreamComplete",
+      ),
+      (
+        ".then(batchPushAggregate(1)).then(batchPushAggregate(1)).then(batchUpstreamComplete)\
+         \n    .expect(state.phase == Running and state.hasAgg and invariant)\n    .then(batchPullDrain).then(idle)",
+        ".then(batchPushAggregate(1)).then(batchPushAggregate(1)).then(batchUpstreamComplete)",
+      ),
+    ],
+    violates: ("batchDrainsBeforeComplete", "batchUpstreamComplete"),
+    diverges: "batchCompletesAfterHeldBatchTest step 3 BatchUpstreamComplete.phase: \
+               expected {\"tag\":\"Completed\"}, got {\"tag\":\"Running\"}",
+  },
+  Mutant {
+    name: "BugConflateCompletesWithAggregateHeld",
+    run: "conflateCompletesAfterHeldAggregateTest",
+    edits: &[
+      (
+        "phase: if (state.hasAgg) Running else Completed },\n    lastAction' = ConflateUpstreamComplete",
+        "phase: Completed },\n    lastAction' = ConflateUpstreamComplete",
+      ),
+      (".expect(state.phase == Running and state.hasAgg and invariant)\n    .then(conflatePull).then(idle)", ""),
+    ],
+    violates: ("batchDrainsBeforeComplete", "conflateUpstreamComplete"),
+    diverges: "conflateCompletesAfterHeldAggregateTest step 3 ConflateUpstreamComplete.phase: \
+               expected {\"tag\":\"Completed\"}, got {\"tag\":\"Running\"}",
+  },
+  Mutant {
+    name: "BugBatchDrainFailureIsSubstituted",
+    run: "batchDrainSeedStopTest",
+    edits: &[("raised(emptyBatch(state), OfSeed)", "raised(emptyBatch(state), Substituted)")],
+    violates: ("failuresKeepTheirInstance", "batchPullDrainSeedFail"),
+    diverges: "batchDrainSeedStopTest step 4 BatchPullDrainSeedFail.reason: \
+               expected {\"tag\":\"Substituted\"}, got {\"tag\":\"OfSeed\"}",
+  },
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -427,6 +493,7 @@ impl FlowStage for Numbers {
 struct Functions {
   errors: Errors,
   fail_cost: Arc<AtomicBool>,
+  fail_seed: Arc<AtomicBool>,
 }
 
 impl Functions {
@@ -439,7 +506,7 @@ impl Functions {
   }
 
   fn seed(&self, n: i32) -> Result<i32, StreamError> {
-    if n == SEED_ERROR {
+    if n == SEED_ERROR || self.fail_seed.swap(false, Ordering::Relaxed) {
       Err(self.errors.seed.clone())
     } else {
       Ok(n)
@@ -501,6 +568,8 @@ enum Turn {
   Push(i32),
   Pull,
   FailPending,
+  Drain,
+  FailDrain,
   FailUpstream,
   Complete,
   Idle,
@@ -516,7 +585,7 @@ struct Stream {
 impl Stream {
   fn new(op: Operator, overflow: Overflow, strategy: Strategy, raise: Raise) -> Self {
     let attrs = Attributes::supervision_strategy(strategy.decider());
-    let functions = Functions { errors: Errors::new(), fail_cost: Arc::default() };
+    let functions = Functions { errors: Errors::new(), fail_cost: Arc::default(), fail_seed: Arc::default() };
     let stage: Box<dyn FlowStage<Mat = NotUsed>> = match op {
       | Operator::Buffer => Box::new(BufferStage::<i32>::new(2, overflow.policy())),
       | Operator::Batch => Box::new(functions.batch(raise).with_attributes(attrs)),
@@ -548,6 +617,17 @@ impl Stream {
         self.functions.fail_cost.store(true, Ordering::Relaxed);
         self.probe.request();
         assert!(!self.functions.fail_cost.load(Ordering::Relaxed), "flush must reweigh the pending input");
+      },
+      | Turn::Drain => {
+        // Arming the cost shows that the stage seeds the pending element without weighing it again.
+        self.functions.fail_cost.store(true, Ordering::Relaxed);
+        self.probe.request();
+        assert!(self.functions.fail_cost.swap(false, Ordering::Relaxed), "a drain must not weigh the pending input");
+      },
+      | Turn::FailDrain => {
+        self.functions.fail_seed.store(true, Ordering::Relaxed);
+        self.probe.request();
+        assert!(!self.functions.fail_seed.load(Ordering::Relaxed), "a drain must seed the pending input");
       },
       | Turn::FailUpstream => self.probe.fail(self.functions.errors.upstream.clone()),
       | Turn::Idle => {},
@@ -602,6 +682,9 @@ struct Bench {
   queued: Vec<i32>,
   in_pulled: bool,
   out_available: bool,
+  /// The budget when the source completed. Nothing reads it after that, so no step can show it. Only `Restart`
+  /// resets it (`Ops.scala:1206-1210`).
+  final_budget: Option<i32>,
 }
 
 impl Bench {
@@ -609,7 +692,18 @@ impl Bench {
     let mut stream = Stream::new(operator, overflow, strategy, raise);
     let in_pulled = stream.probe.pulled();
     let out_available = stream.demand();
-    Self { operator, overflow, strategy, raise, stream, turns: vec![], queued: vec![], in_pulled, out_available }
+    Self {
+      operator,
+      overflow,
+      strategy,
+      raise,
+      stream,
+      turns: vec![],
+      queued: vec![],
+      in_pulled,
+      out_available,
+      final_budget: None,
+    }
   }
 
   fn drive(&mut self, step: &dyn StepView) {
@@ -627,7 +721,17 @@ impl Bench {
       },
       | "BufPull" | "BatchPullFlush" | "ConflatePull" | "ExpandPullFromIter" => Turn::Pull,
       | "BatchPullPendingFail" => Turn::FailPending,
-      | "BufUpstreamComplete" | "ExpandUpstreamComplete" => Turn::Complete,
+      | "BatchPullDrain" => Turn::Drain,
+      | "BatchPullDrainSeedFail" => {
+        if self.strategy == Strategy::Restart {
+          self.final_budget = Some(MAX);
+        }
+        Turn::FailDrain
+      },
+      | "BufUpstreamComplete" | "BatchUpstreamComplete" | "ConflateUpstreamComplete" | "ExpandUpstreamComplete" => {
+        self.final_budget = Some(self.budget());
+        Turn::Complete
+      },
       | "UpstreamFail" => Turn::FailUpstream,
       | "Idle" => Turn::Idle,
       | other => panic!("unknown action {other}"),
@@ -640,7 +744,7 @@ impl Bench {
     if self.operator == Operator::Expand {
       return;
     }
-    if matches!(turn, Turn::Pull | Turn::FailPending) && !self.queued.is_empty() {
+    if matches!(turn, Turn::Pull | Turn::FailPending | Turn::Drain | Turn::FailDrain) && !self.queued.is_empty() {
       let signals = self.stream.probe.signals.lock().unwrap();
       assert_eq!(signals.values[before..], [self.queued[0]], "flush emits the held value before reseeding");
     }
@@ -649,7 +753,7 @@ impl Bench {
         // What the operator held before the failure is lost with it.
         return;
       }
-      if matches!(turn, Turn::FailPending) {
+      if matches!(turn, Turn::FailPending | Turn::FailDrain) {
         self.queued.clear();
       } else if matches!(self.operator, Operator::Batch | Operator::Conflate) && self.strategy == Strategy::Stop {
         self.queued = self.replay_prefix_with(Strategy::Resume).drain();
@@ -678,7 +782,7 @@ impl Bench {
   // by finding the first unit input the stage defers. A heavy seed can exceed MAX.
   fn check_remaining_budget(&self) {
     let mut other = self.replay_prefix();
-    let used = self.queued.first().copied().unwrap_or_default() % PARTIAL_MARK;
+    let used = self.held() % PARTIAL_MARK;
     for _ in 0..(MAX - used) {
       other.probe.push(1);
       assert!(other.probe.pulled(), "a unit input still fits after {used} weight");
@@ -687,8 +791,20 @@ impl Bench {
     assert!(!other.probe.pulled(), "a full batch defers the next unit input");
   }
 
+  fn held(&self) -> i32 {
+    self.queued.first().copied().unwrap_or_default()
+  }
+
+  fn budget(&self) -> i32 {
+    match self.operator {
+      | Operator::Batch => MAX - self.held() % PARTIAL_MARK,
+      | Operator::Conflate => 1,
+      | _ => MAX,
+    }
+  }
+
   fn seen(&self) -> Seen {
-    let raw = self.queued.first().copied().unwrap_or_default();
+    let raw = self.held();
     let batching = matches!(self.operator, Operator::Batch | Operator::Conflate);
     let (remaining, expanded) = self.stream.expansion_start.map_or((0, false), |start| {
       let emitted = self.stream.delivered() - start;
@@ -703,11 +819,7 @@ impl Bench {
       in_pulled: self.in_pulled,
       out_available: self.out_available,
       upstream_done: self.stream.upstream_done,
-      batch_left: match self.operator {
-        | Operator::Batch => MAX - raw % PARTIAL_MARK,
-        | Operator::Conflate => 1,
-        | _ => MAX,
-      },
+      batch_left: self.final_budget.unwrap_or_else(|| self.budget()),
       has_agg: batching && !self.queued.is_empty(),
       agg_mutated: batching && raw >= PARTIAL_MARK,
       has_pending: batching && self.queued.len() > 1,
