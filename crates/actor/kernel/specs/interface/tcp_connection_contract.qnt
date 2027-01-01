@@ -455,6 +455,9 @@ module tcp_connection_contract {
   // fraktor-added: a rule that both connections keep.
   pure def both(s: State, holds: Connection => bool): bool = and { holds(s.connections._1), holds(s.connections._2) }
 
+  // fraktor-added: whether an attempt or a connection has ended.
+  pure def hasEnded(s: State): bool = those(s, c => c.phase == Ended) != Set()
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/Tcp.scala:636
   action init: bool = {
     nondet limit = 1.to(3).oneOf()
@@ -656,6 +659,26 @@ module tcp_connection_contract {
   // fraktor-added: what ends an attempt, or delays it.
   action failingStep: bool = any { connectPending, connectBreaks, connectTimeout, registerTimeout }
 
+  // fraktor-added: a walk without a further connect goes on when nothing is left to happen in it.
+  action restAfterAnEnd: bool = all {
+    hasEnded(state),
+    CONNECTIONS.forall(n => connectionOf(state, n).phase == Ended or connectionOf(state, n).phase == Unused),
+    state' = { ...state, told: [] },
+  }
+
+  // The steps of a connect, for the replay on a system that runs itself. No connect follows an end: the selection
+  // handler frees a place when it handles the `Terminated` of the worker, and nobody outside sees when that is.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:332-334
+  action connectStep: bool = any {
+    all { not(hasEnded(state)), connect },
+    connected,
+    connectPending,
+    connectBreaks,
+    abort,
+    closed,
+    restAfterAnEnd,
+  }
+
   // fraktor-added: what ends a connection.
   action endingStep: bool = any { peerCloses, peerResets, close, abort, handlerStops }
 
@@ -771,6 +794,15 @@ module tcp_connection_contract {
 
   // fraktor-added: the steps of connects that are not finished, and the negative control.
   action mutantStepRetryForever: bool = any { connect, connectPending, closed, mutantRetryForever, rest }
+
+  // fraktor-added: as `mutantStepRetryForever`, and no connect follows an end, as in `connectStep`.
+  action mutantConnectStepRetryForever: bool = any {
+    all { not(hasEnded(state)), connect },
+    connectPending,
+    closed,
+    mutantRetryForever,
+    restAfterAnEnd,
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:369
   val capacityIsKept: bool = places(state) <= state.limit

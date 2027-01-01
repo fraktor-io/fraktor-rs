@@ -8,7 +8,7 @@
   "replay": "actor-tcp-connection",
   "evidence": {
     "operation": "Run the TCP extension with its real actors in an actor system that the test drives, on a network that completes requests, takes bytes and closes sockets only when the walk says so",
-    "observation": "After each step, the answers with their receivers and senders, the listener, the phase of each socket at the network, the interests that are asked for, the bytes that were sent and the connections that were dropped equal the model. At the end of each walk nobody but the test holds the network",
+    "observation": "After each step, the answers with their receivers and senders, the listener, the phase of each socket at the network, the interests that are asked for, the bytes that were sent and the connections that were dropped equal the model. At the end of each walk nobody but the test holds the network. The steps of a connect are compared in the same way in a system that runs itself on its own threads and clock (actor-tcp-connection-threads)",
     "pending": {
       "quint": "Locally, quint test passes the 22 runs, and the invariant holds in 4,000 random walks of 25 steps; no CI run is recorded yet",
       "reach": "Locally, tcp_connection_matches_cached_walks passes on 160 cached walks that take each action; no CI run is recorded yet",
