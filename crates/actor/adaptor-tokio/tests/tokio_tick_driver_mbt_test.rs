@@ -34,7 +34,7 @@ use std::sync::{
 };
 
 use fraktor_actor_adaptor_tokio::TokioTickDriver;
-use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
+use fraktor_actor_port::scheduler::{SchedulerCloseError, SchedulerTick, TickOutcome};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -158,8 +158,9 @@ impl SchedulerTick for ScriptedWheel {
     }
   }
 
-  fn close(&self) {
+  fn close(&self) -> result::Result<(), SchedulerCloseError> {
     self.closed.store(true, Ordering::Release);
+    Ok(())
   }
 
   fn is_closed(&self) -> bool {

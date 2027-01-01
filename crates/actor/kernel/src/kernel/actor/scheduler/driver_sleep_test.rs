@@ -164,7 +164,7 @@ impl Sleeping {
   }
 
   pub(super) fn close(&mut self) {
-    self.scheduler().close();
+    assert_eq!(self.scheduler().close(), Ok(()));
     self.await_end();
   }
 

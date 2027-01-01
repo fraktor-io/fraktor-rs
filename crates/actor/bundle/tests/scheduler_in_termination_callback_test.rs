@@ -38,6 +38,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
 };
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 fn dilated(millis: u64) -> Duration {
@@ -218,7 +219,7 @@ impl Scheduler for Failing {
     self.schedule_once(interval, task, executor)
   }
 
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     self.0.fetch_add(1, Ordering::SeqCst);
     panic!("the scheduler fails to close");
   }

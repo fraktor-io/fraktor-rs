@@ -85,7 +85,7 @@ impl Turning {
 
 impl Drop for Turning {
   fn drop(&mut self) {
-    self.scheduler.close();
+    self.scheduler.close().unwrap_or_default();
   }
 }
 

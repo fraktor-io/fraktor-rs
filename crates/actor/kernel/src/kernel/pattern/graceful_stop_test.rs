@@ -23,6 +23,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::sync::Mutex;
 
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 
 use super::*;
@@ -128,8 +129,8 @@ impl Scheduler for CountingScheduler {
     self.inner.is_ticking_here()
   }
 
-  fn close(&self) {
-    self.inner.close();
+  fn close(&self) -> Result<(), SchedulerCloseError> {
+    self.inner.close()
   }
 }
 

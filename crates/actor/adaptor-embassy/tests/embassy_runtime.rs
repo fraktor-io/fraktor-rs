@@ -45,6 +45,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 use fraktor_actor_port::timed_wait::CannotBlock;
 use fraktor_actor_port::{define_execution_host, Clock, ExecutionHost, PanicPayload, TaskSpawner, WakeSignal};
 
@@ -774,7 +775,7 @@ impl Scheduler for FailsToClose {
     self.schedule_once(interval, task, executor)
   }
 
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     panic!("the scheduler fails to close");
   }
 

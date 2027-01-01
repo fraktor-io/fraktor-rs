@@ -37,6 +37,7 @@ use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
 use fraktor_actor_domain::actor_system::SchedulerThreadDecision;
 use fraktor_actor_domain::extension::SchedulerChoice;
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 use fraktor_actor_port::thread::ThreadFactory;
 
 #[cfg(test)]
@@ -157,10 +158,6 @@ impl ExtensionScheduler {
       | SchedulerLogEvent::DriverRestartFailed { message, cause_type, payload } => {
         log.error_with_failure(cause_type, message, payload, "LARS cannot start new thread, ship’s going down!");
       },
-      | SchedulerLogEvent::CloseTimedOut { timeout } => {
-        let text = format!("Future timed out after [{} milliseconds]", timeout.as_millis());
-        log.error_with_failure("java.util.concurrent.TimeoutException", Some(text.clone()), None, &text);
-      },
     }
   }
 
@@ -267,11 +264,16 @@ impl Scheduler for ExtensionScheduler {
 
   /// Closes a dedicated scheduler, once. The scheduler of the system is not the
   /// extension's to close (`Cluster.scala:189-192`).
-  fn close(&self) {
-    if let Ownership::Extension { closed } = &self.ownership {
-      if !closed.swap(true, Ordering::AcqRel) {
-        self.scheduler.close();
-      }
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of the dedicated scheduler to the extension, as the
+  /// `TimeoutException` leaves `closeScheduler` (`Cluster.scala:516-519`). It is not
+  /// written to the log of the scheduler.
+  fn close(&self) -> Result<(), SchedulerCloseError> {
+    match &self.ownership {
+      | Ownership::Extension { closed } if !closed.swap(true, Ordering::AcqRel) => self.scheduler.close(),
+      | _ => Ok(()),
     }
   }
 

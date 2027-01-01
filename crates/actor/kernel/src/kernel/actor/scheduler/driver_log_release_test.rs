@@ -28,6 +28,7 @@ use std::sync::{Condvar, Mutex as StdMutex};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{Clock, ExecutionFailure, WakeSignal, WakeSignalFactory};
 use portable_atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
@@ -211,6 +212,8 @@ pub(super) struct Rig {
   refuses: Arc<AtomicBool>,
   tick_done: Arc<TickDone>,
   closer: Option<JoinHandle<()>>,
+  /// What the `close` on the thread of its own returned.
+  close_answer: Arc<Mutex<Option<Result<(), SchedulerCloseError>>>>,
 }
 
 impl Rig {
@@ -273,6 +276,7 @@ impl Rig {
       refuses,
       tick_done,
       closer: None,
+      close_answer: Arc::new(Mutex::new(None)),
     }
   }
 
@@ -325,7 +329,8 @@ impl Rig {
   /// Closes the scheduler on a thread of its own, until `close` returns or waits.
   pub(super) fn close(&mut self) {
     let scheduler = Arc::clone(self.scheduler());
-    self.closer = Some(thread::spawn(move || scheduler.close()));
+    let answer = Arc::clone(&self.close_answer);
+    self.closer = Some(thread::spawn(move || *answer.lock() = Some(scheduler.close())));
     if self.is_in_tick() {
       self.await_that("close waits for the tick", |rig| rig.tick_done.has_waiter());
     } else {
@@ -335,7 +340,7 @@ impl Rig {
   }
 
   pub(super) fn close_again(&self) {
-    self.scheduler().close();
+    self.scheduler().close().expect("the scheduler has stopped before");
   }
 
   pub(super) fn wait_runs_out(&self) {
@@ -409,16 +414,17 @@ fn timed_out() -> Rig {
   rig.close();
   assert!(rig.holds_log(), "close still waits for the tick");
   rig.wait_runs_out();
+  let timeout = SchedulerSettings::DEFAULT_SHUTDOWN_TIMEOUT;
+  assert_eq!(*rig.close_answer.lock(), Some(Err(SchedulerCloseError::TimedOut { timeout })));
   assert!(rig.is_in_tick(), "the tick outlasts close");
   assert!(!rig.holds_log(), "close that timed out keeps the log of the system");
   assert_eq!(rig.releases(), 1);
   rig
 }
 
+/// The timeout itself is no line of the log: `close` returned it.
 fn assert_logged_after_timeout(rig: &Rig, reports: &[&str]) {
-  let logged = rig.logged.lock().clone();
-  assert!(logged[0].starts_with("close timed out after"), "{logged:?}");
-  assert_eq!(logged[1..], *reports);
+  assert_eq!(*rig.logged.lock(), *reports);
 }
 
 #[test]

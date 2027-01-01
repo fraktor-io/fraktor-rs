@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use fraktor_actor_adaptor_tokio::TokioTickDriver;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
+use fraktor_actor_port::scheduler::{SchedulerCloseError, SchedulerTick, TickOutcome};
 use serde::Deserialize;
 use tokio::runtime::Builder;
 use tokio::sync::oneshot;
@@ -60,8 +60,9 @@ impl SchedulerTick for Wheel {
     TickOutcome::Sleep(LONG_SLEEP)
   }
 
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     self.closed.store(true, Ordering::Release);
+    Ok(())
   }
 
   fn is_closed(&self) -> bool {
@@ -135,7 +136,7 @@ fn replay(name: &str) -> Option<&'static str> {
           if name == "returnsBeforeJoinTest" {
             driver.close();
           } else if name == "losesWakeTest" {
-            wheel.close();
+            wheel.close().expect("the wheel never times out");
             sleep(TestTimeFactor::from_env().dilated(Duration::from_secs(1))).await;
             assert!(Arc::strong_count(&wheel) > 2, "the task still holds the wheel without the wake");
             disagreement = Some("requestShutdown");

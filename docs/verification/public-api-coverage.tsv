@@ -3335,6 +3335,7 @@ pub enum fraktor_actor_port::io::udp::UdpOpenRequest	io-udp-transfer
 pub enum fraktor_actor_port::io::udp::UdpSocketOption	io-port-value
 pub enum fraktor_actor_port::io::udp::outcomes::UdpRecvOutcome	io-udp-transfer
 pub enum fraktor_actor_port::io::udp::outcomes::UdpSendOutcome	io-udp-transfer
+pub enum fraktor_actor_port::scheduler::SchedulerCloseError	extension-scheduler
 pub enum fraktor_actor_port::scheduler::TickOutcome	gap-ports
 pub enum fraktor_actor_port::shutdown_hook::ShutdownHookError	coordinated-shutdown-hooks
 pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
@@ -4751,11 +4752,11 @@ pub fn fraktor_actor_kernel::kernel::actor::scheduler::Cancellable::is_cancelled
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask::new(run_fn: F) -> Self	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask::run_on_close(run_fn: F) -> Self	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask::with_on_cancel<C>(run_fn: F, on_cancel: C) -> Self where C: Fn() + Send + Sync + 'static	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler::close(&self)	gap-actor-time
+pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler::close(&self) -> Result<(), SchedulerCloseError>	extension-scheduler
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler::is_closed(&self) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler::new(settings: SchedulerSettings, clock: Arc<dyn Clock>) -> Self	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler::tick_duration(&self) -> Duration	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::close(&self)	scheduler-setup-injection
+pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::close(&self) -> Result<(), SchedulerCloseError>	extension-scheduler
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::is_ticking_here(&self) -> bool	scheduler-setup-injection
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::max_frequency(&self) -> f64	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Scheduler::schedule_at_fixed_rate(&self, initial_delay: Duration, interval: Duration, task: Arc<dyn SchedulerTask>, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-actor-time
@@ -5842,7 +5843,7 @@ pub fn fraktor_actor_port::io::udp::UdpSocketChannel::try_send(&mut self, datagr
 pub fn fraktor_actor_port::io::udp::UdpSocketChannel::try_send_to(&mut self, datagram: &[u8], target: SocketAddr) -> Result<UdpSendOutcome, IoError>	io-udp-limits
 pub fn fraktor_actor_port::io::udp::UdpTransport::open(&self, key: ChannelKey, op: OperationId, request: UdpOpenRequest) -> Result<Box<dyn UdpSocketChannel>, IoError>	io-udp-limits
 pub fn fraktor_actor_port::io::udp::UdpTransport::open_selector(&self, id: SelectorId, sink: Box<dyn IoEventSink>) -> Result<Box<dyn IoSelector>, IoError>	io-udp-limits
-pub fn fraktor_actor_port::scheduler::SchedulerTick::close(&self)	gap-ports
+pub fn fraktor_actor_port::scheduler::SchedulerTick::close(&self) -> Result<(), SchedulerCloseError>	extension-scheduler
 pub fn fraktor_actor_port::scheduler::SchedulerTick::is_closed(&self) -> bool	gap-ports
 pub fn fraktor_actor_port::scheduler::SchedulerTick::next_tick(&self) -> TickOutcome	gap-ports
 pub fn fraktor_actor_port::shutdown_hook::ShutdownHooks::add_hook(&self, name: &str, hook: Box<dyn FnOnce() + Send + 'static>) -> Result<ShutdownHookId, ShutdownHookError>	coordinated-shutdown-hooks
@@ -11086,6 +11087,7 @@ pub fraktor_actor_port::io::udp::outcomes::UdpRecvOutcome::Received { len: usize
 pub fraktor_actor_port::io::udp::outcomes::UdpRecvOutcome::WouldBlock	io-udp-transfer
 pub fraktor_actor_port::io::udp::outcomes::UdpSendOutcome::Sent	io-udp-transfer
 pub fraktor_actor_port::io::udp::outcomes::UdpSendOutcome::WouldBlock	io-udp-transfer
+pub fraktor_actor_port::scheduler::SchedulerCloseError::TimedOut { timeout: Duration }	extension-scheduler
 pub fraktor_actor_port::scheduler::TickOutcome::Advanced	gap-ports
 pub fraktor_actor_port::scheduler::TickOutcome::Sleep(Duration)	gap-ports
 pub fraktor_actor_port::scheduler::TickOutcome::Stopped	gap-ports

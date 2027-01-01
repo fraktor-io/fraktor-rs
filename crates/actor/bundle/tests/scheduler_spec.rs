@@ -1703,7 +1703,7 @@ fn lars_reliably_rejects_jobs_when_shutting_down() {
       while accepted.load(Ordering::Acquire) < close_after {
         thread::yield_now();
       }
-      scheduler.close();
+      assert_eq!(scheduler.close(), Ok(()));
       closed.store(true, Ordering::Release);
     })
   };
@@ -1775,7 +1775,7 @@ fn lars_runs_task_run_on_close_when_scheduler_is_closed() {
     )
     .expect("run_on_close");
 
-  scheduler.close();
+  assert_eq!(scheduler.close(), Ok(()));
   assert_eq!(counter.load(Ordering::Acquire), 1);
   assert_eq!(normal.load(Ordering::Acquire), 0);
 }

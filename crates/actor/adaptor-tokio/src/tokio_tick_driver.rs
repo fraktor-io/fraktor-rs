@@ -65,9 +65,10 @@ impl TokioTickDriver {
 
   /// Closes the scheduler and wakes the driver if it is sleeping.
   ///
-  /// A step that already started can finish after this call returns.
+  /// A step that already started can finish after this call returns. An error of the
+  /// scheduler is written to stderr.
   pub fn close(&self) {
-    self.scheduler.close();
+    close_and_report(&*self.scheduler);
     self.stop.notify_one();
   }
 
@@ -106,7 +107,7 @@ async fn drive(scheduler: Arc<dyn SchedulerTick>, stop: Arc<Notify>) {
     fn drop(&mut self) {
       if let Some(scheduler) = self.scheduler.take() {
         if !scheduler.is_closed() {
-          scheduler.close();
+          close_and_report(&*scheduler);
         }
       }
     }
@@ -139,6 +140,12 @@ async fn drive(scheduler: Arc<dyn SchedulerTick>, stop: Arc<Notify>) {
     }
   }
   close_on_abort.scheduler = None;
+}
+
+fn close_and_report(scheduler: &dyn SchedulerTick) {
+  if let Err(error) = scheduler.close() {
+    eprintln!("TokioTickDriver: the scheduler did not close cleanly: {error}");
+  }
 }
 
 fn report_step_panic(payload: &(dyn Any + Send)) {

@@ -38,7 +38,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use fraktor_actor_adaptor_std::RevolverSchedulerDriver;
-use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
+use fraktor_actor_port::scheduler::{SchedulerCloseError, SchedulerTick, TickOutcome};
 use serde::Deserialize;
 
 mod test_support;
@@ -129,9 +129,10 @@ impl SchedulerTick for SteeredTick {
     outcome
   }
 
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     self.closes.fetch_add(1, Ordering::SeqCst);
     self.closed.store(true, Ordering::SeqCst);
+    Ok(())
   }
 
   fn is_closed(&self) -> bool {

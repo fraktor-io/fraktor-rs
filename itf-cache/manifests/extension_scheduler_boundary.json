@@ -11,8 +11,8 @@
       "max_samples": 30,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "207dc367acf771a6f5a65da61bf479645889b16942b781625f98217c8a8aa05e",
-      "itf_json_hash": "e3e69a5fd5fe6b423c17851c03c4c70f7cc68fdf4fb390363f83d6a90d41b23c"
+      "qnt_closure_hash": "7c14433e6b804ff013274b374a3b4023a23a9ecc19b4b0ce7b91ad376d16cb28",
+      "itf_json_hash": "de1e51cbbc8e24155e912dfd7d42445563c51c3b55830ef3f87348d2683f7830"
     },
     "extension_scheduler_boundary/mutantStepCloseEndsTheSystemScheduler": {
       "spec": "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt",
@@ -25,8 +25,8 @@
       "max_samples": 30,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "207dc367acf771a6f5a65da61bf479645889b16942b781625f98217c8a8aa05e",
-      "itf_json_hash": "be2fdcf6324d0640a2e9b465740e18a4dbf28c45c4be897ebe1e69d4b913ae20"
+      "qnt_closure_hash": "7c14433e6b804ff013274b374a3b4023a23a9ecc19b4b0ce7b91ad376d16cb28",
+      "itf_json_hash": "ecb273389abaaf223b0877f1f4a31b06b9bfb8f34908f7a223e23932129eee2f"
     },
     "extension_scheduler_boundary/mutantStepCloseKeepsTheDedicatedScheduler": {
       "spec": "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt",
@@ -39,8 +39,22 @@
       "max_samples": 30,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "207dc367acf771a6f5a65da61bf479645889b16942b781625f98217c8a8aa05e",
-      "itf_json_hash": "7d71c74e0a97d09ed0370b5cf5cfd43091c207b4166d544ce9386f042a07ba87"
+      "qnt_closure_hash": "7c14433e6b804ff013274b374a3b4023a23a9ecc19b4b0ce7b91ad376d16cb28",
+      "itf_json_hash": "784e16fa655b4f46a38e4bf63710eac84c9eabacbc49e40d4c2f22b7ff28310d"
+    },
+    "extension_scheduler_boundary/mutantStepRefusedTimeoutIsLost": {
+      "spec": "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt",
+      "trace": "itf-cache/traces/extension_scheduler_boundary/mutantStepRefusedTimeoutIsLost.itf.json",
+      "kind": "run",
+      "main": "extension_scheduler_boundary",
+      "init": "init",
+      "step": "mutantStepRefusedTimeoutIsLost",
+      "seed": "0x3274",
+      "max_samples": 30,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "7c14433e6b804ff013274b374a3b4023a23a9ecc19b4b0ce7b91ad376d16cb28",
+      "itf_json_hash": "b3309fe5767563ab53c62490ebb6084e4d8a27aedb3b7ff922a2c935a157279c"
     },
     "extension_scheduler_boundary/mutantStepStartDedicatesBesideAFineScheduler": {
       "spec": "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt",
@@ -53,8 +67,8 @@
       "max_samples": 30,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "207dc367acf771a6f5a65da61bf479645889b16942b781625f98217c8a8aa05e",
-      "itf_json_hash": "f9d472efa7c0d35c2bd2e350be278fbf5a03642c957d9eee9703defae392be29"
+      "qnt_closure_hash": "7c14433e6b804ff013274b374a3b4023a23a9ecc19b4b0ce7b91ad376d16cb28",
+      "itf_json_hash": "e93776b40905ab7abf6fed085473cde94b9698ed29ecc7bfbbde352e7f77bf9a"
     },
     "extension_scheduler_boundary/mutantStepStartDelegatesToACoarseScheduler": {
       "spec": "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt",
@@ -67,8 +81,22 @@
       "max_samples": 30,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "207dc367acf771a6f5a65da61bf479645889b16942b781625f98217c8a8aa05e",
-      "itf_json_hash": "0bbb0ffeae03296bda9d551808b99975179da1176e8d8f8bbc5c3673ff2cea85"
+      "qnt_closure_hash": "7c14433e6b804ff013274b374a3b4023a23a9ecc19b4b0ce7b91ad376d16cb28",
+      "itf_json_hash": "b607e17eba8604642587f52477c111d82501aa91d919ff070939eaf844a33466"
+    },
+    "extension_scheduler_boundary/mutantStepTimeoutIsReportedAgain": {
+      "spec": "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt",
+      "trace": "itf-cache/traces/extension_scheduler_boundary/mutantStepTimeoutIsReportedAgain.itf.json",
+      "kind": "run",
+      "main": "extension_scheduler_boundary",
+      "init": "init",
+      "step": "mutantStepTimeoutIsReportedAgain",
+      "seed": "0x3274",
+      "max_samples": 30,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "7c14433e6b804ff013274b374a3b4023a23a9ecc19b4b0ce7b91ad376d16cb28",
+      "itf_json_hash": "da669842071513138276b81df3d65e1ca6378dfa14e5ec78987c8b7751bae29b"
     }
   }
 }

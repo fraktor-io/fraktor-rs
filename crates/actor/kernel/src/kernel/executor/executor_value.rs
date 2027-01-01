@@ -5569,12 +5569,17 @@ impl SharedTables {
   /// Closes the scheduler once, after the last termination callback and before
   /// `when_terminated` completes (`ActorSystem.scala:1093`,
   /// `AbstractDispatcher.scala:245-259, 287-305`), and then shuts the
-  /// executors of the dispatchers down.
+  /// executors of the dispatchers down. An error of the scheduler is published
+  /// like a panic of its `close`.
   fn stop_scheduler_only(&self) {
     if !self.inner.with(|s| !mem::replace(&mut s.scheduler_stopped, true)) {
       return;
     }
-    self.report_unwind(|| self.scheduler.close());
+    self.report_unwind(|| {
+      if let Err(error) = self.scheduler.close() {
+        self.publish_scheduler_close_error(error);
+      }
+    });
     self.report_unwind(|| {
       if let Some(pool) = self.manual.pool() {
         pool.shutdown();

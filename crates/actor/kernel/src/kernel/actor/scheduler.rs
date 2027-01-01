@@ -47,6 +47,8 @@ use alloc::boxed::Box;
 use core::any::Any;
 use core::time::Duration;
 
+use fraktor_actor_port::scheduler::SchedulerCloseError;
+
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -210,7 +212,17 @@ pub trait Scheduler: Any + Send + Sync {
 
   /// Releases scheduler resources when the owning actor system terminates.
   /// Schedulers without a shutdown lifecycle need no action.
-  fn close(&self) {}
+  ///
+  /// # Errors
+  ///
+  /// Returns [`SchedulerCloseError::TimedOut`] when the scheduler stopped waiting
+  /// for its tick in progress, where Pekko's `close` throws a `TimeoutException`
+  /// (`LightArrayRevolverScheduler.scala:199`). The scheduler has closed all the
+  /// same. When the actor system is the caller, it publishes the error as an error
+  /// of its default dispatcher, past the logging filter.
+  fn close(&self) -> Result<(), SchedulerCloseError> {
+    Ok(())
+  }
 
   /// Returns `true` when the caller is running on this scheduler's own
   /// background tick thread.

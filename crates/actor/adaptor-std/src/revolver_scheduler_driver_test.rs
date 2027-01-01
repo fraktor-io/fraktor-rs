@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
+use fraktor_actor_port::scheduler::{SchedulerCloseError, SchedulerTick, TickOutcome};
 
 use super::RevolverSchedulerDriver;
 
@@ -73,7 +73,7 @@ impl SchedulerTick for ScriptedTick {
     }
   }
 
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     self.closes.fetch_add(1, Ordering::SeqCst);
     if !self.closed.swap(true, Ordering::SeqCst) {
       let on_close = self.on_close.lock().unwrap().take();
@@ -81,6 +81,7 @@ impl SchedulerTick for ScriptedTick {
         on_close();
       }
     }
+    Ok(())
   }
 
   fn is_closed(&self) -> bool {
@@ -219,7 +220,7 @@ fn panicking_close_in_exit_guard_still_wakes_shutdown_promptly() {
       TickOutcome::Stopped
     }
 
-    fn close(&self) {
+    fn close(&self) -> Result<(), SchedulerCloseError> {
       let call = self.closes.fetch_add(1, Ordering::SeqCst);
       if call == 0 {
         if let Some(tx) = self.exit_close_entered.lock().unwrap().take() {
@@ -232,6 +233,7 @@ fn panicking_close_in_exit_guard_still_wakes_shutdown_promptly() {
       if let Some(tx) = self.caller_close_entered.lock().unwrap().take() {
         tx.send(()).unwrap();
       }
+      Ok(())
     }
 
     fn is_closed(&self) -> bool {

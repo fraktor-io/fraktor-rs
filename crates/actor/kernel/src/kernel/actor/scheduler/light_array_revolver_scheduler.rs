@@ -24,7 +24,7 @@ use core::any::type_name;
 use core::mem;
 use core::time::Duration;
 use fraktor_actor_domain::actor::CatchUpTickBudget;
-use fraktor_actor_port::scheduler::SchedulerTick;
+use fraktor_actor_port::scheduler::{SchedulerCloseError, SchedulerTick};
 use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;
 
@@ -438,20 +438,19 @@ impl SchedulerInner {
   /// `LightArrayRevolverScheduler.scala:188-206`): the tasks the tick took
   /// out run before `close` returns. When the wait runs out, as it does when
   /// the driver itself calls `close` from a task, `close` runs nothing,
-  /// drops the tasks left and reports the timeout, as the `TimeoutException`
-  /// Pekko's `close` throws reaches the dispatcher's `reportFailure`.
+  /// drops the tasks left and returns the timeout, which Pekko's `close` throws.
   ///
   /// In each case the driver's thread stops holding the log of the system
   /// (#2829). It still logs a late failure as long as the system exists. A
   /// scheduler that stopped itself, as its thread could not be replaced
   /// (`LightArrayRevolverScheduler.scala:313-323`), lets go here too. While
   /// another `close` waits for a tick, this is left to that one.
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     if self.stopped.swap(true, Ordering::SeqCst) {
       if !self.in_tick.load(Ordering::SeqCst) {
         self.release_driver_log();
       }
-      return;
+      return Ok(());
     }
     self.wake_driver();
     let tick_ended = self.await_driver_tick();
@@ -462,8 +461,7 @@ impl SchedulerInner {
       for holder in drained {
         holder.discard();
       }
-      self.log(SchedulerLogEvent::CloseTimedOut { timeout: self.shutdown_timeout });
-      return;
+      return Err(SchedulerCloseError::TimedOut { timeout: self.shutdown_timeout });
     }
     let catcher = self.failure_catcher();
     for holder in drained {
@@ -478,6 +476,7 @@ impl SchedulerInner {
       }
     }
     self.release_driver_log();
+    Ok(())
   }
 
   /// Makes the background driver thread's handles to the log of the system
@@ -944,8 +943,15 @@ impl LightArrayRevolverScheduler {
   /// Closes the scheduler idempotently, rejecting any future schedules and
   /// synchronously executing pending tasks whose
   /// [`SchedulerTask::runs_on_close`] returns `true`.
-  pub fn close(&self) {
-    self.inner.close();
+  ///
+  /// # Errors
+  ///
+  /// Returns [`SchedulerCloseError::TimedOut`] when the tick in progress on the
+  /// scheduler's thread outlasts the shutdown timeout of its settings, also when that
+  /// tick itself calls `close`. No pending task runs then. Once the scheduler has
+  /// stopped, a further call succeeds.
+  pub fn close(&self) -> Result<(), SchedulerCloseError> {
+    self.inner.close()
   }
 
   /// Returns `true` once [`close`](Self::close) has been called.
@@ -966,8 +972,8 @@ impl SchedulerTick for LightArrayRevolverScheduler {
     self.next_tick()
   }
 
-  fn close(&self) {
-    self.inner.close();
+  fn close(&self) -> Result<(), SchedulerCloseError> {
+    self.inner.close()
   }
 
   fn is_closed(&self) -> bool {
@@ -1053,8 +1059,8 @@ impl Scheduler for LightArrayRevolverScheduler {
     Ok(Arc::from(Box::new(handle) as Box<dyn Cancellable>))
   }
 
-  fn close(&self) {
-    LightArrayRevolverScheduler::close(self);
+  fn close(&self) -> Result<(), SchedulerCloseError> {
+    LightArrayRevolverScheduler::close(self)
   }
 
   fn is_ticking_here(&self) -> bool {

@@ -28,7 +28,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
-use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
+use fraktor_actor_port::scheduler::{SchedulerCloseError, SchedulerTick, TickOutcome};
 use tokio::runtime::Builder;
 use tokio::sync::oneshot;
 
@@ -60,8 +60,9 @@ impl SchedulerTick for ScriptedTick {
     outcome
   }
 
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     self.closed.store(true, Ordering::SeqCst);
+    Ok(())
   }
 
   fn is_closed(&self) -> bool {
@@ -128,8 +129,9 @@ impl SchedulerTick for ControlledStep {
     TickOutcome::Stopped
   }
 
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     self.closed.store(true, Ordering::Release);
+    Ok(())
   }
 
   fn is_closed(&self) -> bool {
@@ -193,9 +195,10 @@ impl SchedulerTick for ReentrantWheel {
     TickOutcome::Stopped
   }
 
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     let callback = self.0.lock().unwrap().take();
     drop(callback);
+    Ok(())
   }
 
   fn is_closed(&self) -> bool {
@@ -242,8 +245,9 @@ fn panicking_step_is_recovered_and_later_tasks_still_run() {
       }
     }
 
-    fn close(&self) {
+    fn close(&self) -> Result<(), SchedulerCloseError> {
       self.closed.store(true, Ordering::Release);
+      Ok(())
     }
 
     fn is_closed(&self) -> bool {

@@ -432,7 +432,7 @@ fn ask_pattern_fails_at_call_when_asked_system_scheduler_is_closed() {
   let scheduler = kit.system().scheduler();
   let target: TestProbe<Msg> = kit.create_test_probe();
   let target_ref = target.actor_ref().clone();
-  kit.system().classic().scheduler().close();
+  kit.system().classic().scheduler().close().expect("no tick is in progress");
 
   let panicked = catch_unwind(AssertUnwindSafe(|| {
     drop(ask_foo(&target_ref, Duration::from_secs(5), scheduler.as_ref(), "closed"));

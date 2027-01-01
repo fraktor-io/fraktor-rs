@@ -46,10 +46,11 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal, UnwindCatcher};
 use fraktor_actor_domain::actor::CatchUpTickBudget;
+use fraktor_actor_port::scheduler::{SchedulerCloseError, TickOutcome};
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
-use fraktor_actor_port::{scheduler::TickOutcome, ExecutionFailure, RejectedExecution, Runnable};
 use fraktor_actor_port::{Clock, WakeSignal, WakeSignalFactory};
+use fraktor_actor_port::{ExecutionFailure, RejectedExecution, Runnable};
 
 mod failure_catcher_replacement_mbt_test;
 
@@ -766,7 +767,7 @@ fn close_runs_only_task_run_on_close_and_rejects_new_tasks() {
     .expect("run_on_close in queue");
 
   assert!(!scheduler.is_closed());
-  scheduler.close();
+  assert_eq!(scheduler.close(), Ok(()));
   assert!(scheduler.is_closed());
   assert_eq!(scheduler.next_tick(), TickOutcome::Stopped);
 
@@ -776,7 +777,7 @@ fn close_runs_only_task_run_on_close_and_rejects_new_tasks() {
   assert_eq!(on_close_cancelled_ran.load(Ordering::SeqCst), 0);
 
   // Calling close() again is idempotent.
-  scheduler.close();
+  assert_eq!(scheduler.close(), Ok(()));
   assert_eq!(on_close_wheel_ran.load(Ordering::SeqCst), 1);
   assert_eq!(on_close_queue_ran.load(Ordering::SeqCst), 1);
 
@@ -828,7 +829,7 @@ fn close_logs_a_failing_task_run_on_close_to_its_log_and_runs_the_next_close_tas
       .expect("run_on_close");
   }
 
-  scheduler.close();
+  assert_eq!(scheduler.close(), Ok(()));
 
   assert_eq!(ran.load(Ordering::SeqCst), 2);
   assert_eq!(*logged.lock(), alloc::vec![(String::from("boom"), "test::Boom")]);
@@ -1439,7 +1440,6 @@ fn kind(event: &SchedulerLogEvent) -> String {
     | SchedulerLogEvent::DriverRestartFailed { message, .. } => {
       format!("driver restart failed: {}", message.as_deref().unwrap_or(""))
     },
-    | SchedulerLogEvent::CloseTimedOut { timeout } => format!("close timed out after {timeout:?}"),
   }
 }
 
@@ -1501,7 +1501,7 @@ fn the_background_driver_outlives_a_log_that_panics_and_reports_it_once() {
     .expect("the thread starts");
 
   later.recv_timeout(dilated(Duration::from_secs(5))).expect("the driver runs the next task after the log failed");
-  scheduler.close();
+  assert_eq!(scheduler.close(), Ok(()));
   assert_eq!(
     *logged.lock(),
     [
@@ -1566,7 +1566,7 @@ fn failed_execute_on_background_thread_reports_to_executor() {
   LightArrayRevolverScheduler::start_background(&scheduler, Arc::new(std_threads()), Some(&CondvarSignals))
     .expect("start background");
   done_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("follow-up task ran");
-  scheduler.close();
+  assert_eq!(scheduler.close(), Ok(()));
 
   assert_eq!(reported.lock().len(), 1, "executor must receive report_failure_with_cause");
   assert_eq!(reported.lock()[0].0.as_deref(), Some("executor refused"));
@@ -1705,7 +1705,7 @@ fn the_background_driver_outlives_a_task_executor_whose_drop_panics() {
     .expect("the thread starts");
 
   later.recv_timeout(dilated(Duration::from_secs(5))).expect("the driver runs the next task after the drop failed");
-  scheduler.close();
+  assert_eq!(scheduler.close(), Ok(()));
   assert_eq!(
     *logged.lock(),
     [String::from("driver failed: the executor's drop failed"), String::from("driver goes on")]
@@ -1761,13 +1761,12 @@ impl BlockedTick {
     Self { scheduler, order, logged, release }
   }
 
-  /// Closes the scheduler on a thread of its own once it stops.
-  fn close_aside(&self) -> mpsc::Receiver<()> {
+  /// Closes the scheduler on a thread of its own once it stops, and sends what `close` returned.
+  fn close_aside(&self) -> mpsc::Receiver<Result<(), SchedulerCloseError>> {
     let scheduler = Arc::clone(&self.scheduler);
     let (closed, returned) = mpsc::channel();
     thread::spawn(move || {
-      scheduler.close();
-      closed.send(()).unwrap();
+      closed.send(scheduler.close()).unwrap();
     });
     returned
   }
@@ -1787,7 +1786,8 @@ fn close_waits_for_the_background_driver_tick_in_progress() {
   assert!(blocked.scheduler.is_closed(), "close stops the scheduler first");
   assert!(blocked.order.lock().is_empty(), "nothing runs on close while the tick is in progress");
   blocked.release.send(()).unwrap();
-  returned.recv_timeout(dilated(Duration::from_secs(5))).expect("close returns once the tick ends");
+  let closed = returned.recv_timeout(dilated(Duration::from_secs(5))).expect("close returns once the tick ends");
+  assert_eq!(closed, Ok(()));
   assert_eq!(*blocked.order.lock(), ["tick task", "run on close"]);
   assert!(blocked.logged.lock().is_empty());
 }
@@ -1803,10 +1803,12 @@ fn close_gives_up_after_the_shutdown_timeout_and_runs_nothing_on_close() {
   let held = Arc::downgrade(&bus);
   blocked.scheduler.set_driver_log_release(Box::new(move || drop(bus)));
   let returned = blocked.close_aside();
-  returned.recv_timeout(dilated(Duration::from_secs(5))).expect("close gives up after the timeout");
+  let closed = returned.recv_timeout(dilated(Duration::from_secs(5))).expect("close gives up after the timeout");
+  assert_eq!(closed, Err(SchedulerCloseError::TimedOut { timeout }));
+  assert_eq!(blocked.scheduler.close(), Ok(()), "only the call that waited times out");
   assert!(held.upgrade().is_none(), "close that gave up keeps the log handle of the thread (#2829)");
   blocked.release.send(()).unwrap();
-  assert_eq!(*blocked.logged.lock(), [format!("close timed out after {timeout:?}")]);
+  assert!(blocked.logged.lock().is_empty(), "the caller learns of the timeout, not the log");
   assert!(blocked.order.lock().iter().all(|entry| *entry != "run on close"), "{:?}", blocked.order.lock());
 }
 
@@ -1915,7 +1917,7 @@ fn driver_failure_starts_new_thread_and_rethrows_on_old_thread() {
   LightArrayRevolverScheduler::start_background(&scheduler, factory, Some(&CondvarSignals)).expect("start");
 
   done_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("second task ran on replacement thread");
-  scheduler.close();
+  assert_eq!(scheduler.close(), Ok(()));
 
   let deadline = Instant::now() + dilated(Duration::from_secs(2));
   while uncaught.lock().is_empty() && Instant::now() < deadline {
@@ -2192,7 +2194,7 @@ fn driver_failure_mid_tick_preserves_remaining_due_tasks_for_replacement_thread(
   done_rx
     .recv_timeout(dilated(Duration::from_secs(5)))
     .expect("third due task in same tick must execute on replacement thread");
-  scheduler.close();
+  assert_eq!(scheduler.close(), Ok(()));
 
   assert!(drop_ran.load(Ordering::SeqCst), "second task in same tick must have run on replacement thread");
   let recorded = seen.lock().clone();

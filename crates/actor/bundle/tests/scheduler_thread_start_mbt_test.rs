@@ -242,7 +242,9 @@ impl Bench {
 impl Drop for Bench {
   fn drop(&mut self) {
     if let Some(extension) = &self.extension {
-      extension.close();
+      if let Err(error) = extension.close() {
+        eprintln!("the scheduler of the extension did not close cleanly: {error}");
+      }
     }
   }
 }

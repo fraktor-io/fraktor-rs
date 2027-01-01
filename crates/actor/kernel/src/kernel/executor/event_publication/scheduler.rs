@@ -22,10 +22,9 @@
 
 //! What the scheduler reports to the log for [`SharedTables`].
 
-use alloc::{
-  format,
-  string::{String, ToString},
-};
+use alloc::string::{String, ToString};
+
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 
 use super::super::{
   dispatcher_execution_context::DISPATCHER_LOG_SOURCE,
@@ -46,10 +45,9 @@ impl SharedTables {
   /// Pekko's `LightArrayRevolverScheduler` writes it to the system's log, whose
   /// `error` and `info` ask the logging filter of the system first
   /// (`LightArrayRevolverScheduler.scala:190-197, 307-323`,
-  /// `ActorSystem.scala:987-996`, `Logging.scala:1238, 1400`). Only the
-  /// `TimeoutException` that its `close` throws is no log line: the default
-  /// dispatcher's `reportFailure` publishes that one without the filter
-  /// (`AbstractDispatcher.scala:220-224`).
+  /// `ActorSystem.scala:987-996`, `Logging.scala:1238, 1400`). The
+  /// `TimeoutException` that its `close` throws is no log line:
+  /// [`publish_scheduler_close_error`](Self::publish_scheduler_close_error) has it.
   pub(in super::super) fn publish_scheduler_event(&self, event: SchedulerLogEvent) {
     match event {
       | SchedulerLogEvent::TaskFailed { message, cause_type, payload } => {
@@ -67,19 +65,6 @@ impl SharedTables {
       | SchedulerLogEvent::DriverRestartFailed { message, cause_type, payload } => {
         self.publish_timer_failure("LARS cannot start new thread, ship’s going down!", message, cause_type, payload);
       },
-      | SchedulerLogEvent::CloseTimedOut { timeout } => {
-        let millis = timeout.as_millis();
-        let unit = if millis == 1 { "millisecond" } else { "milliseconds" };
-        let text = format!("Future timed out after [{millis} {unit}]");
-        let error = Error::with_cause_and_message(
-          String::from("java.util.concurrent.TimeoutException"),
-          Some(text.clone()),
-          String::from(DISPATCHER_LOG_SOURCE),
-          ACTOR_LOG_CLASS,
-          Some(&text),
-        );
-        self.report_dispatch_failure(error);
-      },
     }
   }
 
@@ -92,6 +77,22 @@ impl SharedTables {
     if let Some(sink) = sink {
       sink.publish(&info);
     }
+  }
+
+  /// Publishes that the scheduler of the system did not close cleanly, as the
+  /// default dispatcher's `reportFailure` publishes the `TimeoutException` that
+  /// `close` throws out of a termination callback (`ActorSystem.scala:1093, 1354`,
+  /// `AbstractDispatcher.scala:220-224`). No logging filter is asked.
+  pub(in super::super) fn publish_scheduler_close_error(&self, error: SchedulerCloseError) {
+    let text = error.to_string();
+    let event = Error::with_cause_and_message(
+      String::from("java.util.concurrent.TimeoutException"),
+      Some(text.clone()),
+      String::from(DISPATCHER_LOG_SOURCE),
+      ACTOR_LOG_CLASS,
+      Some(&text),
+    );
+    self.report_dispatch_failure(event);
   }
 
   /// The filter is code of the user, as a subscriber is, so the failure is kept while it is asked.

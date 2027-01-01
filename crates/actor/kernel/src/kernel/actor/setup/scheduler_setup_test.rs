@@ -27,6 +27,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 #[cfg(feature = "test-support")]
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;
@@ -414,7 +415,7 @@ impl Scheduler for ClosingScheduler {
     self.schedule_once(initial_delay, task, executor)
   }
 
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     let system = self.system.lock().unwrap().take().expect("the system is noted before it ends");
     self.closes.lock().unwrap().push(system.scheduler_is_closed());
     panic!("the scheduler fails to close");
