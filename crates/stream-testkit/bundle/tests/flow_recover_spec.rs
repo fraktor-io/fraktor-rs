@@ -18,7 +18,7 @@
 
 extern crate fraktor_actor;
 
-use std::{error::Error, fmt, sync::Arc};
+use std::{error::Error, fmt, panic::panic_any, sync::Arc};
 
 use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
@@ -101,8 +101,12 @@ fn finish_stream_if_it_is_empty() {
 
 #[test]
 fn not_log_error_when_exception_is_thrown_from_recover_block() {
-  let recover = RecoverStage::<i32>::new(|e: &StreamError| {
-    assert!(e.downcast_ref::<IllegalStateException>().is_none(), "quite intuitive");
+  let ex = StreamError::from_error(IndexOutOfBoundsException("quite intuitive"));
+  let thrown = ex.clone();
+  let recover = RecoverStage::<i32>::new(move |e: &StreamError| {
+    if e.downcast_ref::<IllegalStateException>().is_some() {
+      panic_any(thrown.clone());
+    }
     None
   });
   let mut probe = LinearStreamProbe::<i32, i32>::scripted(
@@ -110,5 +114,6 @@ fn not_log_error_when_exception_is_thrown_from_recover_block() {
     ops(vec![Arc::new(recover)]),
     &Attributes::none(),
   );
-  assert_eq!(probe.expect_error().to_string(), "quite intuitive");
+  let error = probe.expect_error();
+  assert!(error.same_instance(&ex), "expected {ex:?}, got {error:?}");
 }

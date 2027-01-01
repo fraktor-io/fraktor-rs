@@ -21,6 +21,7 @@ extern crate fraktor_actor;
 use std::{
   error::Error,
   fmt,
+  panic::panic_any,
   sync::{
     atomic::{AtomicI32, Ordering},
     Arc,
@@ -109,16 +110,20 @@ fn will_not_invoke_on_empty_stream() {
 
 #[test]
 fn fail_the_stream_when_f_throws_and_supervision_is_stop() {
-  let stage = DoOnFirstStage::new(|_: &i32| panic!("doOnFirst-stop"));
+  let ex = StreamError::from_error(TestError("doOnFirst-stop"));
+  let thrown = ex.clone();
+  let stage = DoOnFirstStage::new(move |_: &i32| panic_any(thrown.clone()));
   let error = run_seq(5, supervised(stage, SupervisionDecider::stopping())).unwrap_err();
-  assert_eq!(error.to_string(), "doOnFirst-stop");
+  assert!(error.same_instance(&ex), "expected {ex:?}, got {error:?}");
 }
 
 #[test]
 fn fail_the_stream_when_f_throws_and_no_supervision_attribute_is_set() {
-  let stage = DoOnFirstStage::new(|_: &i32| panic!("doOnFirst-default"));
+  let ex = StreamError::from_error(TestError("doOnFirst-default"));
+  let thrown = ex.clone();
+  let stage = DoOnFirstStage::new(move |_: &i32| panic_any(thrown.clone()));
   let error = run_seq(5, vec![Arc::new(stage)]).unwrap_err();
-  assert_eq!(error.to_string(), "doOnFirst-default");
+  assert!(error.same_instance(&ex), "expected {ex:?}, got {error:?}");
 }
 
 #[test]

@@ -22,7 +22,8 @@
 extern crate fraktor_actor;
 
 use std::{
-  iter,
+  error::Error,
+  fmt, iter,
   sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::{channel, Receiver, RecvTimeoutError, Sender},
@@ -45,6 +46,18 @@ use super::{
   fusing_spec::source_of, stage_blueprint::await_some_within, stream_system::StreamSystem,
   stream_test_kit_spec::dilated,
 };
+
+/// `RuntimeException` (`SinkForeachAsyncSpec.scala:248`).
+#[derive(Debug)]
+struct RuntimeException(&'static str);
+
+impl fmt::Display for RuntimeException {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for RuntimeException {}
 
 /// `remainingOrDefault` of the upstream `PekkoSpec`, before it is dilated.
 const DEFAULT: Duration = Duration::from_secs(3);
@@ -331,7 +344,7 @@ fn finish_after_failed_future() {
       if n == 3 {
         // The error happens only after the elements 1 and 2 have been processed.
         error_latch.ready(LIMIT)?;
-        return Err(StreamError::from_message("err2"));
+        return Err(StreamError::from_error(RuntimeException("err2")));
       }
       tell(&probe, n)?;
       error_latch.count_down();
@@ -349,5 +362,5 @@ fn finish_after_failed_future() {
   element_4_latch.count_down();
 
   let error = await_end(&p, DEFAULT).expect_err("the stream fails");
-  assert_eq!(error.to_string(), "err2");
+  assert_eq!(error.downcast_ref().map(|RuntimeException(message)| *message), Some("err2"), "{error:?}");
 }

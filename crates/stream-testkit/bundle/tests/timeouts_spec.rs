@@ -25,7 +25,7 @@
 
 extern crate fraktor_actor;
 
-use std::{sync::Arc, time::Duration};
+use std::{error::Error, fmt, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_stream_kernel::kernel::{
@@ -84,13 +84,25 @@ fn backpressure_timeout(timeout: Duration) -> impl FnOnce(AsyncTimeChain) -> Asy
   }
 }
 
+/// `TE` (`Utils.scala:31`).
+#[derive(Debug)]
+struct Te(&'static str);
+
+impl fmt::Display for Te {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for Te {}
+
 fn hundred() -> Vec<Result<i32, StreamError>> {
   (1..=100).map(Ok).collect()
 }
 
 fn hundred_then_failure() -> Vec<Result<i32, StreamError>> {
   let mut elements = hundred();
-  elements.push(Err(StreamError::from_message("test")));
+  elements.push(Err(StreamError::from_error(Te("test"))));
   elements
 }
 
@@ -108,6 +120,13 @@ fn run_grouped<S: Send + 'static>(probe: &mut AsyncTimeProbe<S, i32>) -> Result<
   }
 }
 
+/// `a[TE] shouldBe thrownBy { ... }`.
+#[track_caller]
+fn expect_te(outcome: Result<Vec<i32>, StreamError>) {
+  let error = outcome.expect_err("TE");
+  assert_eq!(error.downcast_ref().map(|Te(message)| *message), Some("test"), "{error:?}");
+}
+
 fn timeout_kind(error: &StreamError) -> Option<StreamTimeoutKind> {
   error.downcast_ref::<StreamTimeoutError>().map(StreamTimeoutError::kind)
 }
@@ -123,7 +142,7 @@ fn initial_timeout_must_pass_through_elements_unmodified() {
 #[test]
 fn initial_timeout_must_pass_through_error_unmodified() {
   let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(hundred_then_failure(), initial_timeout(secs(2)));
-  assert_eq!(run_grouped(&mut probe).expect_err("TE").to_string(), "test");
+  expect_te(run_grouped(&mut probe));
 }
 
 #[test]
@@ -146,7 +165,7 @@ fn completion_timeout_must_pass_through_elements_unmodified() {
 #[test]
 fn completion_timeout_must_pass_through_error_unmodified() {
   let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(hundred_then_failure(), completion_timeout(secs(2)));
-  assert_eq!(run_grouped(&mut probe).expect_err("TE").to_string(), "test");
+  expect_te(run_grouped(&mut probe));
 }
 
 #[test]
@@ -170,7 +189,7 @@ fn idle_timeout_must_pass_through_elements_unmodified() {
 #[test]
 fn idle_timeout_must_pass_through_error_unmodified() {
   let mut probe = AsyncTimeProbe::<i32, i32>::from_elements(hundred_then_failure(), idle_timeout(secs(2)));
-  assert_eq!(run_grouped(&mut probe).expect_err("TE").to_string(), "test");
+  expect_te(run_grouped(&mut probe));
 }
 
 #[test]

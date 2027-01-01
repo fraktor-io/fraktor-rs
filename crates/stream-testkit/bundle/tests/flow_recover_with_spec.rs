@@ -415,8 +415,10 @@ fn recover_infinitely_when_negative_smaller_than_minus_one_number_of_attempts_gi
 
 #[test]
 fn fail_correctly_when_materialization_of_recover_source_fails() {
-  let recover = RecoverWithStage::<i32>::with_retries(1, |e: &StreamError| {
-    is::<TestError>(e).then(|| RecoverSource::failing_materialization(StreamError::from_error(TestError("fail!"))))
+  let mat_fail = StreamError::from_error(TestError("fail!"));
+  let thrown = mat_fail.clone();
+  let recover = RecoverWithStage::<i32>::with_retries(1, move |e: &StreamError| {
+    is::<TestError>(e).then(|| RecoverSource::failing_materialization(thrown.clone()))
   });
   let (_probe, outcome) = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     vec![Err(StreamError::from_error(TestError("trigger")))],
@@ -424,7 +426,8 @@ fn fail_correctly_when_materialization_of_recover_source_fails() {
     &ForeachSink::new(drop::<i32>),
     &Attributes::none(),
   );
-  assert_eq!(outcome.value().map(|end| end.map_err(|e| e.to_string())), Some(Err(String::from("fail!"))));
+  let error = outcome.value().expect("the stream has ended").expect_err("the stream fails");
+  assert!(error.same_instance(&mat_fail), "expected {mat_fail:?}, got {error:?}");
 }
 
 #[test]

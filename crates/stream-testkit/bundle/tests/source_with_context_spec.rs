@@ -21,7 +21,7 @@
 
 extern crate fraktor_actor;
 
-use std::time::Duration;
+use std::{error::Error, fmt, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   async_time::{FlowWithContext, SourceWithContext},
@@ -34,6 +34,18 @@ use fraktor_stream_testkit::testkit::{async_time::AsyncTimeProbe, TestSink};
 use super::{side_sink::SideSink, stream_system::StreamSystem};
 
 const ONE_DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// An exception of the spec (`SourceWithContextSpec.scala:322-323`).
+#[derive(Debug)]
+struct TestError(&'static str);
+
+impl fmt::Display for TestError {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for TestError {}
 
 #[derive(Debug, Clone, PartialEq)]
 struct Message {
@@ -319,11 +331,14 @@ fn a_source_with_context_must_be_able_to_change_materialized_value_via_map_mater
 #[test]
 fn a_source_with_context_must_be_able_to_map_error_via_map_error() {
   let mut elements = messages(&[("a", 1), ("a", 2)]);
-  elements.push(Err(StreamError::from_message("ex")));
-  let flow = with_offset().map_error(|_| StreamError::from_message("BOOM!"));
+  elements.push(Err(StreamError::from_error(TestError("ex"))));
+  let boom = StreamError::from_error(TestError("BOOM!"));
+  let mapped = boom.clone();
+  let flow = with_offset().map_error(move |_| mapped.clone());
   let mut probe = AsyncTimeProbe::<Message, (Message, i64)>::from_elements_via(elements, &flow.as_flow());
   probe.request(3).expect_next((message("a", 1), 1)).expect_next((message("a", 2), 2));
-  assert_eq!(probe.expect_error().to_string(), "BOOM!");
+  let error = probe.expect_error();
+  assert!(error.same_instance(&boom), "expected {boom:?}, got {error:?}");
 }
 
 #[test]
