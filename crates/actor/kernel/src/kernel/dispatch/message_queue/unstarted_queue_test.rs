@@ -67,7 +67,7 @@ impl UnstartedQueue {
     failed: impl FnMut(PanicPayload),
   ) -> Moved {
     let creation_failure = self.build(owner);
-    Moved::new(creation_failure, self.move_kept(mailbox_is_closed, mailbox_is_drained, put, refused, failed))
+    Moved::new(creation_failure, self.move_kept(mailbox_is_closed, mailbox_is_drained, put, || {}, refused, failed))
   }
 }
 

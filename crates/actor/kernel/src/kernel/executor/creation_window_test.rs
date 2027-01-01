@@ -385,7 +385,7 @@ fn a_deferred_router_that_fails_to_register_keeps_messages_buffered() {
 
   executor.stop(&parent);
   while pool.run_next() {}
-  assert_eq!(executor.mailbox_of(&router).unwrap().number_of_messages(), 2, "the unstarted router keeps both messages");
+  assert_eq!(router.mailbox_message_count(), 2, "the unstarted router keeps both messages");
   assert_eq!(texts_of(&letters, &router), Vec::<String>::new(), "nothing goes to dead letters");
   executor.begin_termination();
   while pool.run_next() {}
@@ -1115,7 +1115,7 @@ fn an_attached_pool_whose_start_fails_fails_its_parent_and_never_starts() {
     let mailbox = executor.mailbox_of(&head).expect("the head has its mailbox");
     assert!(!mailbox.is_started() && !mailbox.is_closed(), "{what}: the head stays unstarted");
     assert_eq!(parent.child_by_name("pool").as_ref(), Some(&head), "{what}: the pool keeps its name");
-    assert_eq!(mailbox.number_of_messages(), kept, "{what}: the pool keeps what it was sent");
+    assert_eq!(head.mailbox_message_count(), kept, "{what}: the pool keeps what it was sent");
     assert_eq!(texts_of(&letters, &head), Vec::<String>::new(), "{what}: nothing goes to dead letters");
     assert_eq!(taken.load(Ordering::SeqCst), 0, "{what}: no routee takes a message");
 

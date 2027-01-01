@@ -89,11 +89,12 @@ impl<C: MailboxCell> Mailbox<C> {
   /// The enqueues are not noted for a router's head: the start is not over, and only this
   /// thread opens its routing before that.
   ///
-  /// `failed` gets what the send of a message threw, which costs that message alone.
+  /// `failed` gets what the send of a message threw, which costs that message alone. `hand_on`
+  /// reports a refused run itself, outside that send.
   ///
   /// # Errors
   ///
-  /// Returns what `failed` itself threw, which ended the move
+  /// Returns what `failed` itself or `hand_on` threw, which ended the move
   /// ([`UnstartedQueue::move_kept`]).
   pub(crate) fn hand_on_kept(
     mailbox: &Arc<Self>,
@@ -109,13 +110,11 @@ impl<C: MailboxCell> Mailbox<C> {
       | Refused::Full(envelope) => refused(Refused::one(envelope, mailbox.refusal())),
       | other => refused(other),
     };
-    let put = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| {
-      mailbox.put_waiting_for_room(real, classified).map(|()| hand_on(mailbox))
-    };
     unstarted.move_kept(
       || mailbox.status.is_closed(),
       || mailbox.final_drain.has_run(),
-      put,
+      |real, classified| mailbox.put_waiting_for_room(real, classified),
+      || hand_on(mailbox),
       &mut report,
       &mut failed,
     )?;
@@ -123,6 +122,14 @@ impl<C: MailboxCell> Mailbox<C> {
       .team
       .as_ref()
       .map_or(Ok(()), |team| execution_host::catch_unwind(|| Self::refuse_late_of_team(team, &mut report, &mut failed)))
+  }
+
+  /// Lets the real queue of an attached actor take over and drops what the actor has kept
+  /// ([`UnstartedQueue::drop_kept`]).
+  pub(crate) fn drop_kept(&self) {
+    if let Some(unstarted) = &self.unstarted {
+      unstarted.drop_kept(|| self.status.is_closed());
+    }
   }
 
   /// Puts an envelope that was kept on the `real` queue, and waits for room there as long as

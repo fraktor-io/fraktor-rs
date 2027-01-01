@@ -3002,8 +3002,13 @@ impl SharedTables {
         self.handle_system(cell, mailbox, message);
       }
     });
-    if let RunOutcome::Failed { payload: Some(payload), .. } = handled {
-      self.fail_with_panic(cell, mailbox, payload);
+    match handled {
+      | RunOutcome::Completed => {},
+      | RunOutcome::Failed { payload: Some(payload), .. } => self.fail_with_panic(cell, mailbox, payload),
+      // A catcher that keeps no payload still gives its name and its text.
+      | RunOutcome::Failed { message, cause_type, payload: None } => {
+        self.fail_with_cause(cell, mailbox, (cause_type, message, None));
+      },
     }
   }
 
@@ -5966,13 +5971,24 @@ impl SharedTables {
       | Some(error) => (error.cause_type(), error.text()),
       | None => execution_host::describe_panic_payload(payload.as_ref()),
     };
+    self.fail_with_cause(cell, mailbox, (cause_type, message, Some(ErrorCause::from_payload(payload))));
+  }
+
+  /// Fails `cell` with a failure of its own of the type `cause_type`, which has the text `message`
+  /// and, where a catcher has kept it, the value `cause`.
+  fn fail_with_cause(
+    &self,
+    cell: &mut ActorCell,
+    mailbox: &Mailbox<ActorCell>,
+    (cause_type, message, cause): (&'static str, Option<String>, Option<ErrorCause>),
+  ) {
     let failure = Failure {
       child: cell.self_ref(),
       kind: FailureKind::MessageHandling,
       cause_name: cause_type,
       message,
       cause_type,
-      causes: DropBoth::new(Some(ErrorCause::from_payload(payload)), None),
+      causes: DropBoth::new(cause, None),
       original_actor: None,
       initialization_path: None,
       escalation: false,
@@ -6057,16 +6073,21 @@ impl SharedTables {
     };
     let self_ref = cell.self_ref();
     let text = format!("emergency stop: exception in failure handling for {cause_type}");
-    let source = self_ref.path().to_string();
-    let mut error =
-      Error::with_cause_and_message(String::from(thrown_type), message, source, ACTOR_LOG_CLASS, Some(text.as_str()))
-        .with_diagnostics(empty_mdc(), self.actor_log_class(&self_ref));
+    // From here on the drop of the payload keeps its panic inside.
     let cause = payload.map(ErrorCause::from_payload);
     let errors = Self::errors_to_publish(cause.as_ref());
-    if let Some(cause) = cause {
-      error = error.with_captured_cause(cause);
-    }
-    self.publish_as_cell(error);
+    // The event asks the execution host for the time, the thread and the stack, and a host may
+    // panic. The actor stops all the same, as when the log panics.
+    self.swallow(|| {
+      let (source, thrown_type) = (self_ref.path().to_string(), String::from(thrown_type));
+      let error = Error::with_cause_and_message(thrown_type, message.clone(), source, ACTOR_LOG_CLASS, Some(&text))
+        .with_diagnostics(empty_mdc(), self.actor_log_class(&self_ref));
+      self.publish_as_cell(match &cause {
+        | Some(cause) => error.with_captured_cause(cause.clone()),
+        | None => error,
+      });
+    });
+    drop(cause);
     self.drop_published(&self_ref, errors);
     if mailbox.has_ended() {
       return;

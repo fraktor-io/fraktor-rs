@@ -348,14 +348,14 @@ impl RoutedEndpoint {
   /// Sends on what is held, and stops holding. A head whose queue factory threw is a plain cell
   /// that gets every message itself, starts and fails, and they die with it
   /// (`RepointableActorRef.scala:112-121`). What is thrown ends the sending, and what is still
-  /// held is lost (`:241-249`). So nothing is sent on behind `thrown`, which came out of an
-  /// earlier send of the same start.
+  /// held is lost (`:241-249`), and nobody asks for the run of a system message behind it. So
+  /// nothing is sent on behind `thrown`, which came out of an earlier send of the same start.
   ///
   /// # Errors
   ///
   /// Returns what was thrown, which the parent fails with.
   pub(crate) fn hand_on_held(&self, thrown: Option<PanicPayload>) -> Result<(), PanicPayload> {
-    thrown.map_or_else(|| ActorError::catch(|| self.started()), Err).inspect_err(|_| self.abandon_holding())
+    thrown.map_or_else(|| ActorError::catch(|| self.started()), Err).inspect_err(|_| drop(self.take_held()))
   }
 
   /// Gives what is held to the head that did not start, and stops holding. An

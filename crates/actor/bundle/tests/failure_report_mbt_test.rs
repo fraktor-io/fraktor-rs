@@ -27,11 +27,14 @@
 //! (`dispatch/AbstractDispatcher.scala:91-102`), so what the handler throws there reaches the
 //! sender. Pekko has no test of its own for it.
 //!
-//! Also replays `../kernel/specs/boundary/failure_report_boundary.qnt` against real systems.
+//! Also replays `../kernel/specs/boundary/failure_report_boundary.qnt` against real systems, whose
+//! tasks the test runs itself, and against systems that run on threads of their own.
 
 mod support {
+  mod failing_platform;
   mod replay_trail;
   mod reported_failure;
+  pub(super) use failing_platform::Host;
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
   pub(super) use reported_failure::{Handler, Raised, Source, Stage, Thrown};
 }
@@ -49,14 +52,14 @@ use quint_connect::{Config as DriverConfig, Driver, Result as QuintResult, State
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
-use support::{differences_after, Compared, Differences, Fields, Handler, Raised, Source, Stage, Thrown, Trail};
+use support::{differences_after, Compared, Differences, Fields, Handler, Host, Raised, Source, Stage, Thrown, Trail};
 
 const SPEC: &str = "../kernel/specs/boundary/failure_report_boundary.qnt";
 const MAIN: &str = "failure_report_boundary";
 const SEED: &str = "0x3991";
 const WALKS: (usize, usize) = (300, 3);
 const MUTANT_WALKS: (usize, usize) = (20, 2);
-const SOURCES: [Source; 12] = [
+const SOURCES: [Source; 15] = [
   Source::OutsideSend,
   Source::RefusedSend,
   Source::FailedCheck,
@@ -64,7 +67,10 @@ const SOURCES: [Source; 12] = [
   Source::OwnNotice,
   Source::FailedNotice,
   Source::TimedSend,
+  Source::UnkeptNotice,
   Source::HeldSend,
+  Source::RefusedStart,
+  Source::RefusedHandOn,
   Source::LeftMessage,
   Source::FailedTask,
   Source::TypedEvent,
@@ -79,6 +85,24 @@ const LEFT_BEHIND: &str = "error while enqueuing Terminate() to deadLetters: nul
 
 /// What the guardian fails with when the executor refuses the start of its child.
 const REFUSAL: &str = "registerForExecution was rejected twice!";
+
+/// What the guardian fails with.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag")]
+enum Guardian {
+  Unharmed,
+  FailsByRefusal,
+  FailsByHandler,
+}
+
+fn guardian_of(stage: &Stage) -> Guardian {
+  match stage.guardian_failures().as_slice() {
+    | [] => Guardian::Unharmed,
+    | [Some(text)] if text == REFUSAL => Guardian::FailsByRefusal,
+    | [None] => Guardian::FailsByHandler,
+    | failures => panic!("the guardian fails at most once, and not with {failures:?}"),
+  }
+}
 
 /// Lets `source` fail once, and checks that it is reported once.
 fn fail_at((source, handler, thrown): Case) -> Stage {
@@ -191,27 +215,50 @@ fn the_panic_of_the_handler_at_the_start_of_a_pool_fails_its_parent() {
   assert_eq!((stage.starts(), stage.stops(), stage.next_handled()), (1, 0, 1), "the pool goes on");
 }
 
-// The report of the held send comes before the start here. So its panic is there already when the
-// executor refuses the start, and must not get lost.
+// `cell.start()` comes before `replaceWith` (`actor/RepointableActorRef.scala:112-133`). So nothing
+// that was held has been sent when the executor refuses the start, and nothing is reported.
 #[test]
-fn the_panic_of_the_handler_outlives_the_refusal_of_the_start_behind_it() {
-  for (handler, cause) in [(Handler::Returns, Some(REFUSAL)), (Handler::Panics, None)] {
-    let mut stage = Stage::start(Source::OutsideSend, handler, Thrown::PanicsInDrop);
-    stage.fail_before_refused_start(false);
-    assert_eq!((stage.reports(), stage.starts()), (1, 1), "only the actor of before has started");
-    assert_eq!(stage.guardian_failures(), [cause.map(String::from)], "the guardian fails with what came first");
+fn a_refused_start_reports_nothing_that_was_held() {
+  for handler in [Handler::Returns, Handler::Panics] {
+    let mut stage = Stage::start(Source::RefusedStart, handler, Thrown::PanicsInDrop);
+    stage.fail();
+    assert_eq!((stage.reports(), stage.starts()), (0, 0));
+    assert_eq!(guardian_of(&stage), Guardian::FailsByRefusal);
+
+    let mut stage = Stage::start(Source::RefusedStart, handler, Thrown::PanicsInDrop);
+    stage.fail_before_refused_start_of_pool();
+    assert_eq!((stage.reports(), stage.starts()), (0, 1), "only the routee has started");
+    assert_eq!(guardian_of(&stage), Guardian::FailsByRefusal);
   }
 }
 
-// A pool sends on what it has held only behind the refusal. Pekko never sends it then, and the parent
-// fails with what `cell.start()` throws (`actor/RepointableActorRef.scala:112-133`).
+// `replaceWith` leaves its loop (`actor/RepointableActorRef.scala:224-250`), although the executor would
+// take the run for the next message. The guardian or another actor makes the pool.
 #[test]
-fn the_refusal_of_the_start_of_a_pool_outlives_the_panic_of_the_handler_behind_it() {
-  for handler in [Handler::Returns, Handler::Panics] {
-    let mut stage = Stage::start(Source::OutsideSend, handler, Thrown::PanicsInDrop);
-    stage.fail_before_refused_start(true);
-    assert_eq!((stage.reports(), stage.starts()), (1, 2), "the routee has started as well");
-    assert_eq!(stage.guardian_failures(), [Some(String::from(REFUSAL))]);
+fn a_pool_sends_nothing_on_behind_the_panic_of_the_handler() {
+  for is_attached in [true, false] {
+    for (handler, handled) in [(Handler::Returns, 2), (Handler::Panics, 0)] {
+      let mut stage = Stage::start(Source::RefusedHandOn, handler, Thrown::PanicsInDrop);
+      stage.refuse_first_run_behind_start_of_pool(is_attached);
+      let what = format!("{handler:?}, attached: {is_attached}");
+      assert_eq!((stage.reports(), stage.held_handled()), (1, handled), "{what}");
+      let ends = is_attached && handler == Handler::Panics;
+      let guardian = if ends { Guardian::FailsByHandler } else { Guardian::Unharmed };
+      assert_eq!(guardian_of(&stage), guardian, "{what}");
+    }
+  }
+}
+
+// The system messages come first, and the messages behind them stand in the same `try`
+// (`actor/RepointableActorRef.scala:224-250`).
+#[test]
+fn nothing_held_is_sent_on_behind_a_system_message_whose_report_panics() {
+  for (handler, handled) in [(Handler::Returns, 2), (Handler::Panics, 0)] {
+    let mut stage = Stage::start(Source::RefusedHandOn, handler, Thrown::PanicsInDrop);
+    stage.refuse_run_for_held_watch();
+    assert_eq!((stage.reports(), stage.dropped(), stage.held_handled()), (1, 1, handled), "{handler:?}");
+    let guardian = if handler == Handler::Panics { Guardian::FailsByHandler } else { Guardian::Unharmed };
+    assert_eq!((stage.raised(), guardian_of(&stage)), (Raised::NoPanic, guardian), "{handler:?}");
   }
 }
 
@@ -290,6 +337,8 @@ struct Observed {
   starts: usize,
   stops: usize,
   emergencies: usize,
+  guardian: Guardian,
+  held_handled: usize,
   next_handled: usize,
   others_handled: usize,
 }
@@ -303,6 +352,8 @@ impl Observed {
       starts: 0,
       stops: 0,
       emergencies: 0,
+      guardian: Guardian::Unharmed,
+      held_handled: 0,
       next_handled: 0,
       others_handled: 0,
     }
@@ -316,6 +367,8 @@ impl Observed {
       starts: stage.starts(),
       stops: stage.stops(),
       emergencies: stage.emergencies(),
+      guardian: guardian_of(stage),
+      held_handled: stage.held_handled(),
       next_handled: stage.next_handled(),
       others_handled: stage.others_handled(),
     }
@@ -331,6 +384,8 @@ impl Fields for Observed {
       ("starts", self.starts.to_string()),
       ("stops", self.stops.to_string()),
       ("emergencies", self.emergencies.to_string()),
+      ("guardian", format!("{:?}", self.guardian)),
+      ("heldHandled", self.held_handled.to_string()),
       ("nextHandled", self.next_handled.to_string()),
       ("othersHandled", self.others_handled.to_string()),
     ]
@@ -338,6 +393,7 @@ impl Fields for Observed {
 }
 
 struct ReportDriver {
+  host: Host,
   /// The case of a broken model, whose walks all start in the same way.
   broken: Option<Case>,
   live: Option<(Stage, Case)>,
@@ -354,7 +410,7 @@ fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> QuintResult<T> 
 impl ReportDriver {
   fn start(&mut self, case: Case) {
     let (source, handler, thrown) = case;
-    self.live = Some((Stage::start(source, handler, thrown), case));
+    self.live = Some((Stage::start_on(self.host, source, handler, thrown), case));
   }
 
   fn stage(&mut self) -> &mut Stage {
@@ -397,6 +453,9 @@ impl ReplayDriver for ReportDriver {
       | "mutantSkipsEmergencyStop"
       | "mutantTimerEndsSystem"
       | "mutantHeldActorNeverStarts"
+      | "mutantSendsBeforeRefusal"
+      | "mutantSendsBehindPanic"
+      | "mutantIgnoresUnkeptFailure"
       | "mutantLeavesRunOfStoppedActor"
       | "mutantUncaughtReachesSender" => self.stage().fail(),
       | "goOn" => self.go_on(),
@@ -431,13 +490,13 @@ impl State<ReportDriver> for Compared<Observed> {
 }
 
 fn replay(
-  mode: ReplayMode,
+  (mode, host): (ReplayMode, Host),
   step: &str,
   (samples, steps): (usize, usize),
   broken: Option<Case>,
 ) -> (Differences, BTreeSet<Case>) {
   let (trail, followed) = (Rc::default(), Rc::default());
-  let driver = ReportDriver { broken, live: None, trail: Rc::clone(&trail), followed: Rc::clone(&followed) };
+  let driver = ReportDriver { host, broken, live: None, trail: Rc::clone(&trail), followed: Rc::clone(&followed) };
   let config = Config {
     test_name: format!("{MAIN}::{step}"),
     gen_config: RunConfig {
@@ -460,9 +519,9 @@ fn replay(
   (differences, followed)
 }
 
-fn matches_the_spec(mode: ReplayMode) {
-  let (differences, followed) = replay(mode, "step", WALKS, None);
-  assert_eq!(differences, Differences::new(), "the report of a failure follows {MAIN}.qnt");
+fn matches_the_spec(mode: ReplayMode, host: Host) {
+  let (differences, followed) = replay((mode, host), "step", WALKS, None);
+  assert_eq!(differences, Differences::new(), "the report of a failure follows {MAIN}.qnt on {host:?}");
   for source in SOURCES {
     for handler in [Handler::Returns, Handler::Panics] {
       for thrown in [Thrown::Quiet, Thrown::PanicsInDrop] {
@@ -475,9 +534,9 @@ fn matches_the_spec(mode: ReplayMode) {
 
 type ExpectedDiff = (&'static str, &'static str, &'static str);
 
-fn rejects_each_mutant(mode: ReplayMode) {
+fn rejects_each_mutant(mode: ReplayMode, host: Host) {
   let quiet = |source| (source, Handler::Panics, Thrown::Quiet);
-  let mutants: [(&str, Case, &[ExpectedDiff]); 15] = [
+  let mutants: [(&str, Case, &[ExpectedDiff]); 18] = [
     ("SwallowsHandlerPanic", quiet(Source::OutsideSend), &[("raised", "NoPanic", "ByHandler")]),
     (
       "LeaksDropPanic",
@@ -503,12 +562,23 @@ fn rejects_each_mutant(mode: ReplayMode) {
     ("SkipsEmergencyStop", quiet(Source::FailedNotice), &[("stops", "0", "1"), ("emergencies", "0", "1")]),
     ("TimerEndsSystem", quiet(Source::TimedSend), &[("stops", "1", "0")]),
     ("HeldActorNeverStarts", quiet(Source::HeldSend), &[("starts", "0", "1"), ("stops", "0", "1")]),
+    (
+      "SendsBeforeRefusal",
+      quiet(Source::RefusedStart),
+      &[("reports", "1", "0"), ("guardian", "FailsByHandler", "FailsByRefusal")],
+    ),
+    ("SendsBehindPanic", quiet(Source::RefusedHandOn), &[("heldHandled", "2", "0")]),
+    ("IgnoresUnkeptFailure", quiet(Source::UnkeptNotice), &[("starts", "1", "2"), ("stops", "0", "1")]),
     ("LeavesRunOfStoppedActor", quiet(Source::LeftMessage), &[("raised", "ByHandler", "NoPanic")]),
     ("UncaughtReachesSender", quiet(Source::UncaughtError), &[("raised", "ByHandler", "NoPanic")]),
   ];
   for (mutant, case, expected) in mutants {
-    let (differences, _) = replay(mode, &format!("mutantStep{mutant}"), MUTANT_WALKS, Some(case));
-    assert_eq!(differences, differences_after(&format!("mutant{mutant}"), expected), "walks with mutant{mutant}");
+    let (differences, _) = replay((mode, host), &format!("mutantStep{mutant}"), MUTANT_WALKS, Some(case));
+    assert_eq!(
+      differences,
+      differences_after(&format!("mutant{mutant}"), expected),
+      "walks with mutant{mutant} on {host:?}"
+    );
   }
 }
 
@@ -516,24 +586,36 @@ fn mode() -> ReplayMode {
   ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE")
 }
 
+const HOSTS: [Host; 2] = [Host::Test, Host::Threads];
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn failure_report_matches_quint_spec() {
-  matches_the_spec(mode());
+  HOSTS.into_iter().for_each(|host| matches_the_spec(mode(), host));
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn failure_report_rejects_each_mutant() {
-  rejects_each_mutant(mode());
+  HOSTS.into_iter().for_each(|host| rejects_each_mutant(mode(), host));
 }
 
 #[test]
 fn failure_report_matches_the_cached_walks() {
-  matches_the_spec(ReplayMode::Cache);
+  matches_the_spec(ReplayMode::Cache, Host::Test);
 }
 
 #[test]
 fn failure_report_rejects_the_cached_mutants() {
-  rejects_each_mutant(ReplayMode::Cache);
+  rejects_each_mutant(ReplayMode::Cache, Host::Test);
+}
+
+#[test]
+fn failure_report_matches_the_cached_walks_on_threads() {
+  matches_the_spec(ReplayMode::Cache, Host::Threads);
+}
+
+#[test]
+fn failure_report_rejects_the_cached_mutants_on_threads() {
+  rejects_each_mutant(ReplayMode::Cache, Host::Threads);
 }

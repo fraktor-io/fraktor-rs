@@ -27,7 +27,7 @@ use fraktor_actor_port::supervision::RunOutcome;
 
 use super::super::executor_value::{SharedTables, ACTOR_LOG_CLASS};
 use crate::kernel::{
-  actor::{actor_ref::ActorRef, logging::Error, supervision::ErrorCause},
+  actor::{actor_ref::ActorRef, logging::Error},
   dispatch::SystemMessage,
   drop_one_by_one::DropOneByOne,
 };
@@ -57,13 +57,15 @@ impl SharedTables {
       return ControlFlow::Continue(());
     };
     let text = format!("error while enqueuing {name} to deadLetters: {}", cause.as_deref().unwrap_or("null"));
-    let mut error =
-      Error::with_cause_and_message(String::from(cause_type), cause, source, ACTOR_LOG_CLASS, Some(&text));
-    if let Some(payload) = payload {
-      error = error.with_captured_cause(ErrorCause::from_payload(payload));
-    }
-    let mut error = Some(error);
-    match catcher.run(&mut || error.take().into_iter().for_each(|error| self.publish_failure_event(error))) {
+    let mut parts = Some((cause, source, payload));
+    let published = catcher.run(&mut || {
+      if let Some((cause, source, payload)) = parts.take() {
+        let cause_type = String::from(cause_type);
+        let error = Error::with_caught_payload(cause_type, cause, source, ACTOR_LOG_CLASS, Some(&text), payload);
+        self.publish_failure_event(error);
+      }
+    });
+    match published {
       | RunOutcome::Completed => ControlFlow::Continue(()),
       | uncaught => {
         self.report_uncaught_error(uncaught, catcher);

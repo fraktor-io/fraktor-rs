@@ -118,8 +118,12 @@ impl SharedTables {
     }
   }
 
-  /// Starts `child` and routes what a router held meanwhile, as
+  /// Starts `child` and sends on what it and its router have kept meanwhile, as
   /// `RepointableActorRef.point` does (`RepointableActorRef.scala:112-133`).
+  ///
+  /// Nothing that was kept is sent before the dispatcher has taken the first run. So a start that
+  /// it refuses fails the parent with that refusal, and a log handler that panics at the report of
+  /// one of the sends fails the parent of an actor that has started (`:129-131, 224-250`, #3991).
   pub(in super::super) fn point_child(&self, child: &ActorRef) -> Result<(), StartFailure> {
     catch_unwind(|| self.point_child_inner(child)).unwrap_or_else(|payload| Err(StartFailure::Thrown(payload)))
   }
@@ -137,71 +141,53 @@ impl SharedTables {
     // A queue that throws leaves the actor a plain cell whose `Create`
     // fails (`initWithFailure`): a router head gets no routees and routes
     // nothing, so what is sent to it dies with it.
-    let refused = |refused| mailbox.route_refused_all(refused, child);
-    let failed = |payload| self.report_failed_send_payload(child, payload);
-    let by_handler = FirstPanic::default();
-    let hand_on = |_: &_| by_handler.keep(|| child.hand_on_waiting(mailbox));
-    let hand_on_system = |_: &_| by_handler.keep(|| child.hand_on_waiting_system(mailbox));
-    // Only the end of the start may send on what this child has kept, each message with a run of
-    // its own. A send that fails is reported, and costs neither the start nor the next message.
-    // Only a log handler that panics at such a report breaks the move off. The actor has its first
-    // run all the same, and then the parent fails with what was thrown
-    // (`RepointableActorRef.scala:129-131,224-250`, `dungeon/Dispatch.scala:172-179`, #4012, #3991).
-    let replace = || {
-      let moved = Mailbox::hand_on_kept(mailbox, hand_on, refused, failed);
-      if moved.is_err() {
-        mailbox.refuse_late(child);
-      }
-      moved.err().into_iter().for_each(|thrown| by_handler.put(thrown));
-    };
-    if let Some(failure) = mailbox.make_unstarted_queue(child) {
-      Self::hold_creation_failure(mailbox, Some(failure));
+    let creation_failure = mailbox.make_unstarted_queue(child);
+    let is_plain = creation_failure.is_some();
+    if is_plain {
+      Self::hold_creation_failure(mailbox, creation_failure);
       drop(pool);
       child.clear_routed_routees();
-      let mut handed_on = Ok(());
-      let attached = match child.routed_endpoint() {
-        | Some(routed) => {
-          let rest = || handed_on = routed.hand_on_held(by_handler.take());
-          let attached = Mailbox::start_and_then(mailbox, replace, hand_on_system, Some(rest));
-          if !attached {
-            routed.return_held_to_head();
-          }
-          attached
-        },
-        | None => Mailbox::start(mailbox, replace, hand_on_system),
-      };
-      handed_on.map_err(StartFailure::Thrown)?;
-      return Self::end_of_start(attached, &by_handler);
+    } else {
+      // `cell.start()` is outside the `try` of `point`. When it throws, the child stays
+      // unstarted and nobody starts it again (`RepointableActorRef.scala:112-135`, #3039).
+      pool.map(|plan| self.start_planned_pool(child, *plan)).transpose()?;
     }
-    // `cell.start()` is outside the `try` of `point`. When it throws, the child stays
-    // unstarted and nobody starts it again (`RepointableActorRef.scala:112-135`, #3039).
-    pool.map(|plan| self.start_planned_pool(child, *plan)).transpose()?;
-    let Some(endpoint) = child.routed_endpoint() else {
-      let attached = Mailbox::start(mailbox, replace, hand_on_system);
-      return Self::end_of_start(attached, &by_handler);
+    // Only the end of the start may send on what this child has kept, each message with a run of
+    // its own. A send that fails is reported, and costs neither the start nor the next message.
+    // Only a log handler that panics at such a report ends that. The actor and its routees go on,
+    // nobody gets what was kept behind that send, and the parent fails with what was thrown
+    // (`RepointableActorRef.scala:129-131,224-250`, `dungeon/Dispatch.scala:172-179`, #4012, #3991).
+    let by_handler = FirstPanic::default();
+    let hand_on_system = |_: &_| by_handler.keep(|| child.hand_on_waiting_system(mailbox));
+    let replace = || {
+      if by_handler.has_come() {
+        return mailbox.drop_kept();
+      }
+      let refused = |refused| mailbox.route_refused_all(refused, child);
+      let failed = |payload| self.report_failed_send_payload(child, payload);
+      if let Err(thrown) = Mailbox::hand_on_kept(mailbox, |_| child.hand_on_waiting(mailbox), refused, failed) {
+        mailbox.refuse_late(child);
+        by_handler.put(thrown);
+      }
     };
-    // Only route held messages after the head is scheduled. When the routing, or the report of a
-    // send that came before it, throws, the head and its routees go on and the parent fails with
-    // what was thrown (`RepointableActorRef.scala:129-131, 224-250`, #2652).
+    // The routing of what a pool has held may throw as well, and ends in the same way (#2652).
     let mut routed = Ok(());
-    let rest = || routed = endpoint.finish_start(by_handler.take());
-    let attached = catch_unwind(|| Mailbox::start_and_then(mailbox, replace, hand_on_system, Some(rest)));
-    if !matches!(attached, Ok(true)) {
-      endpoint.return_held_to_head();
-    }
-    let attached = attached.map_err(StartFailure::Thrown)?;
-    routed.map_err(StartFailure::Thrown)?;
-    Self::end_of_start(attached, &by_handler)
-  }
-
-  /// Returns what the start of a child throws in the turn of its parent, when its dispatcher
-  /// has taken the first run or not, and a log handler has panicked at the report of a send
-  /// that the start made up for or not. A start that is rejected comes before these sends
-  /// (`RepointableActorRef.scala:130-131`).
-  fn end_of_start(attached: bool, by_handler: &FirstPanic) -> Result<(), StartFailure> {
-    if !attached {
+    let rest = child.routed_endpoint().map(|endpoint| {
+      let (by_handler, routed) = (&by_handler, &mut routed);
+      move || {
+        let thrown = by_handler.take();
+        *routed = if is_plain { endpoint.hand_on_held(thrown) } else { endpoint.finish_start(thrown) };
+      }
+    });
+    // An actor or a pool that the dispatcher refuses keeps what it was sent, as the `UnstartedCell`
+    // that nobody replaces does (`:130-131`).
+    let is_attached = match rest {
+      | Some(rest) => Mailbox::start_and_then(mailbox, replace, hand_on_system, Some(rest)),
+      | None => Mailbox::start(mailbox, replace, hand_on_system),
+    };
+    if !is_attached {
       return Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected()));
     }
-    by_handler.take().map_or(Ok(()), |thrown| Err(StartFailure::Thrown(thrown)))
+    routed.and_then(|()| by_handler.take().map_or(Ok(()), Err)).map_err(StartFailure::Thrown)
   }
 }

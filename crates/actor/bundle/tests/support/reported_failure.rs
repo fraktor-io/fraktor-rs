@@ -24,7 +24,8 @@
 //! at that report (#3991).
 //!
 //! The dispatchers run each task where they get it, so everything happens on the thread of the
-//! test. The system does not end the process on a fatal error.
+//! test, or they hand it to threads of their own ([`Host`]). The system does not end the process
+//! on a fatal error.
 
 use std::any::{Any, TypeId};
 use std::error::Error as StdError;
@@ -32,11 +33,10 @@ use std::fmt;
 use std::mem;
 use std::panic::{catch_unwind, panic_any, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{
@@ -68,6 +68,8 @@ use fraktor_actor_port::{
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
 
+use super::failing_platform::{wait_until, CountedPools, Host, OpenTasks, Platform};
+
 /// The mailbox whose queue throws.
 const REFUSING: &str = "refusing";
 /// The dispatcher whose executor throws or refuses.
@@ -95,12 +97,19 @@ pub enum Source {
   ActorSend,
   /// The queue of the actor throws at the `Terminated` that the actor sends itself.
   OwnNotice,
+  /// The same on a platform that keeps nothing of what it catches.
+  UnkeptNotice,
   /// The actor fails, and the executor of its parent throws at the `Failed`.
   FailedNotice,
   /// The queue of the actor throws at its `ReceiveTimeout`.
   TimedSend,
   /// The queue of a new actor throws at what the actor was sent before its start.
   HeldSend,
+  /// The executor refuses the start of a new actor, whose queue would throw at what it was sent.
+  RefusedStart,
+  /// The executor takes the start of a new actor and refuses the run for the first of two messages
+  /// that the actor was sent before.
+  RefusedHandOn,
   /// The queue of a listener throws at the second `Terminate` of an actor that has stopped.
   LeftMessage,
   /// A task of a dispatcher throws, and the executor runs it in the call that hands it over.
@@ -148,6 +157,8 @@ struct Counts {
   stops: AtomicUsize,
   /// The messages behind the failure that were handled.
   next: AtomicUsize,
+  /// The [`Held`] that were handled.
+  held: AtomicUsize,
   others: AtomicUsize,
   /// What the guardian of the users failed with. The panic of the handler has no text.
   guardian_failures: Mutex<Vec<Option<String>>>,
@@ -262,6 +273,10 @@ struct Unqueueable;
 #[derive(Clone, Copy, Debug)]
 struct Unclassifiable;
 
+/// A message that waits for a start.
+#[derive(Clone, Copy, Debug)]
+struct Held;
+
 /// A message without a serializer.
 #[derive(Clone, Copy, Debug)]
 struct Unwritable;
@@ -353,6 +368,8 @@ impl MessageQueueFactory for Factory {
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
   Runs,
+  /// It runs the task to its end before anything else, and refuses the next two.
+  RunsOnce,
   /// It refuses the task once more.
   Refuses(usize),
   Throws,
@@ -360,17 +377,40 @@ enum Mode {
   Keeps,
 }
 
-/// An executor that runs each task where it gets it, unless it is told to fail.
+/// An executor that runs each task where it gets it or on a thread of its pool, unless it is told to
+/// fail.
 #[derive(Clone)]
 struct Flaky {
   mode: Arc<Mutex<Mode>>,
   kept: Arc<Mutex<Vec<Runnable>>>,
+  /// It ends with the last executor that hands it tasks.
+  pool: Option<Arc<dyn DispatcherExecutor>>,
   thrower: Thrower,
 }
 
 impl Flaky {
-  fn new(thrower: &Thrower) -> Self {
-    Self { mode: Arc::new(Mutex::new(Mode::Runs)), kept: Arc::default(), thrower: thrower.clone() }
+  fn new(thrower: &Thrower, name: &str, pools: Option<&CountedPools>) -> Self {
+    let pool = pools.map(|pools| Arc::from(pools.create(name)));
+    Self { mode: Arc::new(Mutex::new(Mode::Runs)), kept: Arc::default(), pool, thrower: thrower.clone() }
+  }
+
+  fn run(&self, task: Runnable) -> Result<(), ExecutionFailure> {
+    match &self.pool {
+      | Some(pool) => return pool.execute(task),
+      | None => task.run(),
+    }
+    Ok(())
+  }
+
+  fn run_to_end(&self, task: Runnable) -> Result<(), ExecutionFailure> {
+    let (ended, end) = mpsc::channel::<()>();
+    self.run(Runnable::new(move || {
+      let _ended = ended;
+      task.run();
+    }))?;
+    // The sender goes with the task.
+    assert!(end.recv().is_err(), "nobody sends anything");
+    Ok(())
   }
 
   fn set(&self, mode: Mode) {
@@ -381,7 +421,7 @@ impl Flaky {
   fn run_kept(&self) {
     self.set(Mode::Runs);
     let kept = mem::take(&mut *self.kept.lock().expect("no panic holds the tasks"));
-    kept.into_iter().for_each(|task| task.run());
+    kept.into_iter().for_each(|task| self.run(task).expect("the pool takes a task"));
   }
 
   fn mode(&self) -> Mode {
@@ -392,7 +432,11 @@ impl Flaky {
 impl DispatcherExecutor for Flaky {
   fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     match self.mode() {
-      | Mode::Runs => task.run(),
+      | Mode::Runs => return self.run(task),
+      | Mode::RunsOnce => {
+        self.run_to_end(task)?;
+        self.set(Mode::Refuses(1));
+      },
       | Mode::Throws => self.thrower.throw(),
       | Mode::Keeps => self.kept.lock().expect("no panic holds the tasks").push(task),
       | Mode::Refuses(left) => {
@@ -427,13 +471,30 @@ enum Order {
 }
 
 /// Counts its starts, its stops, and the texts that it handles.
+#[derive(Clone)]
 struct Subject {
   counts: Arc<Counts>,
+  /// Whether it sends its parent two messages as it starts.
+  greets_parent: bool,
+}
+
+impl Subject {
+  fn new(counts: &Arc<Counts>) -> Self {
+    Self { counts: Arc::clone(counts), greets_parent: false }
+  }
+
+  fn props(self) -> Props {
+    Props::new(move || self.clone())
+  }
 }
 
 impl Actor for Subject {
-  fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     add(&self.counts.starts);
+    if self.greets_parent {
+      let parent = context.parent();
+      (0..2).for_each(|_| parent.tell(Held, parent.no_sender()));
+    }
     Ok(())
   }
 
@@ -450,6 +511,7 @@ impl Actor for Subject {
       },
       | Some(Order::TimeOut(after)) => context.set_receive_timeout(ReceiveTimeoutSetting::Finite(*after)),
       | Some(Order::Fail) => panic!("the actor fails (expected)"),
+      | None if message.is::<Held>() => add(&self.counts.held),
       | None if message.is::<String>() => {
         context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
         add(&self.counts.next);
@@ -478,6 +540,16 @@ impl Actor for Parent {
   }
 }
 
+/// Makes a pool when it gets a message.
+struct PoolMaker(Props);
+
+impl Actor for PoolMaker {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    context.actor_of(self.0.clone(), "pool")?;
+    Ok(())
+  }
+}
+
 /// Counts what it handles in the same system.
 struct Other(Arc<Counts>);
 
@@ -491,12 +563,14 @@ impl Actor for Other {
 /// One system with the actor that something fails for, and another actor.
 pub struct Stage {
   system: ActorSystem,
+  host: Host,
   source: Source,
   counts: Arc<Counts>,
   thrower: Thrower,
   flaky: Flaky,
   /// The executor of the guardian.
   internal: Flaky,
+  tasks: OpenTasks,
   subject: ActorRef,
   other: ActorRef,
   raised: Raised,
@@ -505,11 +579,21 @@ pub struct Stage {
 impl Stage {
   /// Starts a system in which `source` is to fail with `thrown`, and whose sink is the log handler.
   pub fn start(source: Source, handler: Handler, thrown: Thrown) -> Self {
+    Self::start_on(Host::Test, source, handler, thrown)
+  }
+
+  /// Does the same for a system whose tasks run on `host`.
+  pub fn start_on(host: Host, source: Source, handler: Handler, thrown: Thrown) -> Self {
     let counts = Arc::new(Counts::default());
     let thrower = Thrower { counts: Arc::clone(&counts), thrown };
-    let (flaky, internal) = (Flaky::new(&thrower), Flaky::new(&thrower));
-    let mut system =
-      ActorSystem::with_setup("ReportedFailure", Arc::new(ChannelBoundary::new()), setup(source, &flaky, &internal));
+    let tasks = OpenTasks::default();
+    let pools = (host == Host::Threads).then(|| CountedPools(tasks.clone()));
+    // Whoever hands over the task that fails runs it, on every host.
+    let pools_of_flaky = pools.as_ref().filter(|_| source != Source::FailedTask);
+    let flaky = Flaky::new(&thrower, FLAKY, pools_of_flaky);
+    let internal = Flaky::new(&thrower, "internal", pools.as_ref());
+    let platform = Platform::new(pools, source != Source::UnkeptNotice);
+    let mut system = ActorSystem::with_setup("ReportedFailure", Arc::new(platform), setup(source, &flaky, &internal));
     let text = match source {
       | Source::UncaughtError => UNCAUGHT,
       | Source::FailedTask => "",
@@ -518,12 +602,24 @@ impl Stage {
     system.set_event_sink(Arc::new(LogHandler { counts: Arc::clone(&counts), text, handler }));
     let others = Arc::clone(&counts);
     let other = system.actor_of(Props::new(move || Other(Arc::clone(&others))));
-    // The subject of a held send is not there before the send.
-    let subject =
-      if source == Source::HeldSend { other.clone() } else { Self::spawn_subject(&mut system, source, &counts) };
-    let mut stage = Self { system, source, counts, thrower, flaky, internal, subject, other, raised: Raised::NoPanic };
-    stage.system.run_until_idle();
+    let raised = Raised::NoPanic;
+    let subject = other.clone();
+    let mut stage = Self { system, host, source, counts, thrower, flaky, internal, tasks, subject, other, raised };
+    stage.settle();
+    // The subject that waits for its start is not there before the failure.
+    if !matches!(source, Source::HeldSend | Source::RefusedStart | Source::RefusedHandOn) {
+      stage.subject = stage.spawn_subject();
+      stage.settle();
+    }
     stage
+  }
+
+  /// Lets the system go on until nothing is left to do.
+  fn settle(&mut self) {
+    match self.host {
+      | Host::Test => self.system.run_until_idle(),
+      | Host::Threads => self.tasks.wait_for_end(),
+    }
   }
 
   /// Moves the log handler from the sink to a subscriber of `events` on the event stream.
@@ -546,30 +642,46 @@ impl Stage {
     assert!(self.system.event_stream().subscribe(Some(subscriber), events));
   }
 
-  fn spawn_subject(system: &mut ActorSystem, source: Source, counts: &Arc<Counts>) -> ActorRef {
-    let counts = Arc::clone(counts);
-    let props = Props::new(move || Subject { counts: Arc::clone(&counts) });
-    match source {
-      | Source::OutsideSend | Source::TypedEvent | Source::OwnNotice | Source::TimedSend | Source::HeldSend => {
-        system.actor_of(props.with_mailbox(REFUSING))
+  fn spawn_subject(&mut self) -> ActorRef {
+    let props = Subject::new(&self.counts).props();
+    match self.source {
+      | Source::OutsideSend
+      | Source::TypedEvent
+      | Source::OwnNotice
+      | Source::UnkeptNotice
+      | Source::TimedSend
+      | Source::HeldSend => self.system.actor_of(props.with_mailbox(REFUSING)),
+      | Source::RefusedStart => self.system.actor_of(props.with_mailbox(REFUSING).with_dispatcher(FLAKY)),
+      | Source::RefusedSend | Source::RefusedHandOn | Source::LeftMessage => {
+        self.system.actor_of(props.with_dispatcher(FLAKY))
       },
-      | Source::RefusedSend => system.actor_of(props.with_dispatcher(FLAKY)),
       | Source::FailedNotice => {
         let slot = Arc::new(Mutex::new(None));
         let handed = Arc::clone(&slot);
         let parent = Props::new(move || Parent { child: props.clone(), slot: Arc::clone(&handed) });
-        system.actor_of(parent.with_dispatcher(FLAKY));
-        system.run_until_idle();
+        self.system.actor_of(parent.with_dispatcher(FLAKY));
+        self.settle();
         let subject = slot.lock().expect("no panic holds the slot").take();
         subject.expect("the parent creates the subject")
       },
-      | _ => system.actor_of(props),
+      | _ => self.system.actor_of(props),
     }
+  }
+
+  /// Makes the subject, and sends it `messages` before its guardian starts it. The dispatcher of the
+  /// subject has `mode` then.
+  fn send_before_start(&mut self, spawn: impl FnOnce(&mut Self) -> ActorRef, messages: Vec<Message>, mode: Mode) {
+    self.internal.set(Mode::Keeps);
+    self.subject = spawn(self);
+    messages.into_iter().for_each(|message| self.send_from_outside(message));
+    self.flaky.set(mode);
+    self.internal.run_kept();
+    self.settle();
   }
 
   fn order(&mut self, order: Order) {
     self.subject.tell(Message::new(order), self.subject.no_sender());
-    self.system.run_until_idle();
+    self.settle();
   }
 
   fn send_from_outside(&mut self, message: Message) {
@@ -598,10 +710,10 @@ impl Stage {
           move || Other(Arc::clone(&counts))
         });
         let receiver = self.system.actor_of(receiver.with_mailbox(REFUSING));
-        self.system.run_until_idle();
+        self.settle();
         self.order(Order::SendTo(receiver));
       },
-      | Source::OwnNotice => {
+      | Source::OwnNotice | Source::UnkeptNotice => {
         let watched = self.system.actor_of(Props::new(|| Other(Arc::default())));
         self.order(Order::Watch(watched.clone()));
         watched.tell(PoisonPill, watched.no_sender());
@@ -614,12 +726,19 @@ impl Stage {
       | Source::TimedSend => {
         let soon = TestTimeFactor::from_env().dilated(SOON);
         self.order(Order::TimeOut(soon));
-        thread::sleep(soon + soon);
+        match self.host {
+          | Host::Test => thread::sleep(soon + soon),
+          | Host::Threads => wait_until(|| self.reports() > 0 && self.dropped() > 0),
+        }
       },
       | Source::HeldSend => {
-        // The guardian starts the actor in the run behind this send.
-        self.subject = Self::spawn_subject(&mut self.system, self.source, &self.counts);
-        self.send_from_outside(Message::new(Unclassifiable));
+        self.send_before_start(Self::spawn_subject, vec![Message::new(Unclassifiable)], Mode::Runs);
+      },
+      | Source::RefusedStart => {
+        self.send_before_start(Self::spawn_subject, vec![Message::new(Unclassifiable)], Mode::Refuses(1));
+      },
+      | Source::RefusedHandOn => {
+        self.send_before_start(Self::spawn_subject, vec![Message::new(Held), Message::new(Held)], Mode::RunsOnce);
       },
       | Source::LeftMessage => self.stop_subject(2),
       | Source::FailedTask => {
@@ -638,7 +757,7 @@ impl Stage {
         self.send_from_outside(Message::from_envelope(Timeless(self.thrower.clone())));
       },
     }
-    self.system.run_until_idle();
+    self.settle();
   }
 
   /// Stops the subject with `count` messages at once while a listener, whose queue throws, waits for
@@ -646,12 +765,16 @@ impl Stage {
   pub fn stop_subject(&mut self, count: usize) {
     let listener = Props::new(|| Other(Arc::default())).with_mailbox(REFUSING);
     let listener = self.system.actor_of(listener);
-    self.system.run_until_idle();
+    self.settle();
     assert!(self.system.event_stream().subscribe(Some(listener), EventClass::of::<SuppressedDeadLetter>()));
+    // All of them are there before the subject takes the first one.
+    self.flaky.set(Mode::Keeps);
     for _ in 0..count {
       self.system.stop(&self.subject);
     }
-    self.system.run_until_idle();
+    self.settle();
+    self.flaky.run_kept();
+    self.settle();
   }
 
   /// Lets the handler panic at the log of a message that could not go to the dead letters as well.
@@ -667,27 +790,51 @@ impl Stage {
   /// Sends a pool that waits for its start a message that the queue of its routee throws at, and
   /// one more, and runs the system.
   pub fn fail_behind_start_of_pool(&mut self) {
-    let counts = Arc::clone(&self.counts);
-    let routee = Props::new(move || Subject { counts: Arc::clone(&counts) }).with_mailbox(REFUSING);
-    self.subject = self.system.actor_of(routee.with_router(RouterConfig::new(PoolKind::RoundRobin, 1)));
-    self.send_from_outside(Message::new(Unclassifiable));
-    self.send_from_outside(Message::new(String::from("next")));
-    self.system.run_until_idle();
+    let routee = Subject::new(&self.counts).props().with_mailbox(REFUSING);
+    let pool = routee.with_router(RouterConfig::new(PoolKind::RoundRobin, 1));
+    let messages = vec![Message::new(Unclassifiable), Message::new(String::from("next"))];
+    self.send_before_start(|stage| stage.system.actor_of(pool), messages, Mode::Runs);
   }
 
-  /// Sends an actor, or a pool, that waits for its start a message that its queue throws at. The
-  /// executor then refuses the start.
-  pub fn fail_before_refused_start(&mut self, is_pool: bool) {
-    let counts = Arc::clone(&self.counts);
-    let props = Props::new(move || Subject { counts: Arc::clone(&counts) }).with_mailbox(REFUSING);
-    let pool = RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(FLAKY);
-    // The guardian starts the actor only behind the send.
-    self.internal.set(Mode::Keeps);
-    self.subject = self.system.actor_of(if is_pool { props.with_router(pool) } else { props.with_dispatcher(FLAKY) });
-    self.send_from_outside(Message::new(Unclassifiable));
-    self.flaky.set(Mode::Refuses(1));
-    self.internal.run_kept();
-    self.system.run_until_idle();
+  /// Sends a pool that waits for its start a message that its queue throws at. The executor then
+  /// refuses the start of the head.
+  pub fn fail_before_refused_start_of_pool(&mut self) {
+    let routee = Subject::new(&self.counts).props().with_mailbox(REFUSING);
+    let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(FLAKY);
+    let pool = routee.with_router(config);
+    self.send_before_start(|stage| stage.system.actor_of(pool), vec![Message::new(Unclassifiable)], Mode::Refuses(1));
+  }
+
+  /// Sends a pool two messages before it has started. The executor takes the start of its routee, and
+  /// refuses the run for the first message. The guardian makes the pool, or else an actor of the user
+  /// does, which starts it at once. The routee then sends the messages.
+  pub fn refuse_first_run_behind_start_of_pool(&mut self, is_attached: bool) {
+    let routee = Subject { counts: Arc::clone(&self.counts), greets_parent: !is_attached };
+    let pool = routee.props().with_dispatcher(FLAKY).with_router(RouterConfig::new(PoolKind::RoundRobin, 1));
+    if is_attached {
+      let messages = vec![Message::new(Held), Message::new(Held)];
+      self.send_before_start(|stage| stage.system.actor_of(pool), messages, Mode::RunsOnce);
+      return;
+    }
+    let maker = self.system.actor_of(Props::new(move || PoolMaker(pool.clone())));
+    self.settle();
+    self.flaky.set(Mode::RunsOnce);
+    maker.tell((), maker.no_sender());
+    self.settle();
+  }
+
+  /// Lets another actor watch the subject before its guardian starts it, and sends the subject two
+  /// messages. The executor takes the start, and refuses the run for the `Watch`, which comes first.
+  pub fn refuse_run_for_held_watch(&mut self) {
+    let watcher = self.system.actor_of(Subject::new(&Arc::default()).props());
+    self.settle();
+    let spawn = |stage: &mut Self| {
+      let subject = stage.spawn_subject();
+      watcher.tell(Message::new(Order::Watch(subject.clone())), watcher.no_sender());
+      stage.settle();
+      subject
+    };
+    self.send_before_start(spawn, vec![Message::new(Held), Message::new(Held)], Mode::RunsOnce);
   }
 
   /// Returns the text of each failure of the guardian. The panic of the handler has none.
@@ -699,7 +846,7 @@ impl Stage {
   pub fn go_on(&mut self) {
     self.subject.tell(String::from("next"), self.subject.no_sender());
     self.other.tell(String::from("next"), self.other.no_sender());
-    self.system.run_until_idle();
+    self.settle();
   }
 
   /// Publishes an event for the subject, which gets it in a form of its own as a typed actor does. The
@@ -709,7 +856,7 @@ impl Stage {
     let thrower = self.thrower.clone();
     stream.subscribe_handing_over(self.subject.clone(), EventClass::of::<String>(), move |_| thrower.throw());
     self.call_from_outside(|| stream.publish(String::from("event")));
-    self.system.run_until_idle();
+    self.settle();
   }
 
   pub fn reports(&self) -> usize {
@@ -740,6 +887,11 @@ impl Stage {
     read(&self.counts.next)
   }
 
+  /// Returns how many of the messages were handled that had waited for the start.
+  pub fn held_handled(&self) -> usize {
+    read(&self.counts.held)
+  }
+
   /// Returns how many messages the other actor handled.
   pub fn others_handled(&self) -> usize {
     read(&self.counts.others)
@@ -755,14 +907,11 @@ fn setup(source: Source, flaky: &Flaky, internal: &Flaky) -> ActorSystemSetup {
   let dispatchers = Dispatchers::with_defaults()
     .with_executor(FLAKY, Arc::new(flaky.clone()), Throughput::new(5))
     .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(internal.clone()), Throughput::new(5));
-  let setup = ActorSystemSetup::empty()
+  ActorSystemSetup::empty()
     .with_setup(settings)
     .with_setup(loggers)
     .with_setup(SerializationSettings::default().with_serialize_messages(source == Source::FailedCheck))
-    .with_setup(FatalErrorSettings::new(false));
-  if source == Source::HeldSend {
-    // The guardian must not start the actor before the test drives the system.
-    return setup;
-  }
-  setup.with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory))).with_setup(dispatchers)
+    .with_setup(FatalErrorSettings::new(false))
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(dispatchers)
 }

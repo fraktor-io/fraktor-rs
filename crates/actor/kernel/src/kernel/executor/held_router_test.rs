@@ -263,7 +263,7 @@ fn a_router_that_the_executor_refuses_keeps_its_messages() {
     assert!(system.pool.next.lock().unwrap().is_empty(), "{what}: the executor has refused the head");
     let mailbox = system.executor.mailbox_of(&router).expect("the head has its mailbox");
     assert!(!mailbox.is_started() && !mailbox.is_closed(), "{what}: the head stays unstarted");
-    assert_eq!(mailbox.number_of_messages(), 2, "{what}: it keeps what it was sent");
+    assert_eq!(router.mailbox_message_count(), 2, "{what}: it keeps what it was sent");
     assert_eq!((system.routed(), system.dead()), (0, vec![]), "{what}");
   }
 }

@@ -35,17 +35,28 @@ use crate::kernel::{
 ///
 /// `point` starts the cell first, and `replaceWith` then sends it what has waited
 /// (`RepointableActorRef.scala:129-131,224-250`). A log handler that panics at the report of such
-/// a send so fails whoever starts the actor, but the actor has started. Here some of these sends
-/// come before the start and some of them within it.
+/// a send so fails whoever starts the actor, but the actor has started. Nothing behind that send
+/// is sent on.
 #[derive(Default)]
 pub(in super::super) struct FirstPanic(Cell<DropOneByOne<Option<PanicPayload>>>);
 
 impl FirstPanic {
-  /// Runs `step`, and keeps what it panics with unless an earlier step has panicked.
+  /// Runs `step` unless an earlier step has panicked, and keeps what it panics with.
   pub(in super::super) fn keep(&self, step: impl FnOnce()) {
+    if self.has_come() {
+      return;
+    }
     if let Err(payload) = catch_unwind(step) {
       self.put(payload);
     }
+  }
+
+  /// Returns whether a step has panicked.
+  pub(in super::super) fn has_come(&self) -> bool {
+    let kept = self.0.take();
+    let has_come = kept.is_some();
+    self.0.set(kept);
+    has_come
   }
 
   /// Keeps `payload`, which a step panicked with, unless an earlier step has panicked.

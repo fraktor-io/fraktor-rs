@@ -35,7 +35,6 @@ use crate::kernel::{
     actor_system::configuration::SYSTEM_LOG_CLASS,
     logging::{Error, Info, LogEvent},
     scheduler::SchedulerLogEvent,
-    supervision::ErrorCause,
   },
   execution_host::with_quiet_drop,
 };
@@ -96,15 +95,8 @@ impl SharedTables {
     payload: FailurePayload,
   ) {
     let source = self.own_log_source();
-    let mut error = match message {
-      | Some(message) => {
-        Error::with_cause_and_message(cause_type.to_string(), Some(message), source, SYSTEM_LOG_CLASS, Some(text))
-      },
-      | None => Error::with_cause_name(cause_type, source, SYSTEM_LOG_CLASS, text),
-    };
-    if let Some(payload) = payload {
-      error = error.with_captured_cause(ErrorCause::from_payload(payload));
-    }
+    let cause_name = cause_type.to_string();
+    let error = Error::with_caught_payload(cause_name, message, source, SYSTEM_LOG_CLASS, Some(text), payload);
     with_quiet_drop(error, |error| {
       if self.logging_filter.is_error_enabled(None, error.log_source()) {
         self.publish_failure_event(error.clone());
