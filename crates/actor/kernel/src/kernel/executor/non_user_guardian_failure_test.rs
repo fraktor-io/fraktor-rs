@@ -21,7 +21,7 @@ use crate::kernel::tests::dilated;
 use std::{sync::mpsc, thread};
 
 use crate::kernel::actor::actor_system::WeakActorSystem;
-use crate::kernel::actor::logging::LogEvent;
+use crate::kernel::actor::logging::{LogEvent, LogLevel};
 use crate::kernel::event::EventClass;
 
 use crate::kernel::actor::supervision::RestartWindow;
@@ -72,6 +72,29 @@ fn failure(child: &ActorRef, message: &str, payload: Option<ErrorCause>) -> Box<
   })
 }
 
+/// An event stream for errors, whose level the log of the provider asks. An executor of a test has none.
+fn error_stream(executor: &Executor, handle: &Arc<Executor>) -> EventStream {
+  let stream = EventStream::new(
+    WeakActorSystem::new(
+      "DeathWatch".to_string(),
+      Arc::downgrade(handle),
+      Arc::downgrade(&executor.boundary),
+      executor.dead_letters_weak(),
+      executor.scheduler_weak(),
+      executor.default_task_executor_weak(),
+    ),
+    false,
+  );
+  stream.set_log_level(LogLevel::Error);
+  stream
+}
+
+/// Has the executor write its errors to `trace`.
+fn trace_errors(executor: &Executor, trace: &Arc<ProviderTrace>) {
+  executor.set_event_stream(error_stream(executor, &Arc::new(Executor { shared: executor.shared.clone() })));
+  executor.set_event_sink(Arc::<ProviderTrace>::clone(trace));
+}
+
 fn drain_shutdown(executor: &Executor) {
   Executor::lend(executor, |executor| executor.run_until_idle());
 }
@@ -83,7 +106,7 @@ fn drain_shutdown(executor: &Executor) {
 fn non_user_guardian_failure_system_then_root_leaves_the_termination_open() {
   let executor = death_watch_executor();
   let trace = Arc::new(ProviderTrace::default());
-  executor.set_event_sink(trace.clone());
+  trace_errors(&executor, &trace);
   let system_child = executor
     .try_spawn_child_from_weak(
       &executor.system_guardian,
@@ -161,7 +184,7 @@ fn assert_reentry_is_claimed(under_system: bool) {
     })),
     ..ProviderTrace::default()
   });
-  executor.set_event_sink(trace.clone());
+  trace_errors(&executor, &trace);
 
   executor.send_system_message(&parent, SystemMessage::failed(failure(&failed_child, "selected", None)));
   drain_shutdown(&executor);
@@ -192,7 +215,7 @@ fn non_user_guardian_failure_root_blocks_a_second_thread_during_notification() {
     })),
     ..ProviderTrace::default()
   });
-  executor.set_event_sink(trace.clone());
+  trace_errors(&executor, &trace);
   let selected = executor.shared.clone();
   let thread = thread::spawn(move || {
     selected.send_system_message(
@@ -214,17 +237,7 @@ fn non_user_guardian_failure_root_blocks_a_second_thread_during_notification() {
 }
 
 fn post_restart_events(executor: &Executor, handle: &Arc<Executor>) -> Arc<Mutex<Vec<Error>>> {
-  let stream = EventStream::new(
-    WeakActorSystem::new(
-      "DeathWatch".to_string(),
-      Arc::downgrade(handle),
-      Arc::downgrade(&executor.boundary),
-      executor.dead_letters_weak(),
-      executor.scheduler_weak(),
-      executor.default_task_executor_weak(),
-    ),
-    false,
-  );
+  let stream = error_stream(executor, handle);
   let errors = Arc::new(Mutex::new(Vec::new()));
   let collected = errors.clone();
   let listener = executor.function_ref("restartError", move |_: Option<&ActorRef>, message: Message| {
@@ -265,7 +278,7 @@ fn non_user_guardian_failure_root_post_restart_retains_its_origin_and_value() {
 fn non_user_guardian_failure_after_the_end_of_the_root_changes_nothing() {
   let executor = death_watch_executor();
   let trace = Arc::new(ProviderTrace::default());
-  executor.set_event_sink(trace.clone());
+  trace_errors(&executor, &trace);
   let future = executor.termination_future();
   executor.send_system_message(
     &executor.root_guardian_parent,
@@ -359,7 +372,7 @@ fn non_user_guardian_failure_escalation_stops_only_after_the_upper_notification(
       })),
       ..ProviderTrace::default()
     });
-    executor.set_event_sink(trace.clone());
+    trace_errors(&executor, &trace);
     arm_observation(&executor);
     child.tell(Kill, executor.dead_letters());
     Executor::lend(&executor, observed_drain);

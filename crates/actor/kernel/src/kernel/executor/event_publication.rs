@@ -53,6 +53,7 @@ use crate::kernel::{
 
 mod debug;
 mod failed_drop;
+mod log_lines;
 mod rejection;
 mod scheduler;
 
@@ -209,13 +210,12 @@ impl SharedTables {
     });
   }
 
-  /// Returns whether the event stream's log level admits the debug level.
+  /// Returns whether the level of the event stream admits an event of `level`.
   ///
-  /// Mirrors `LoggingAdapter.isDebugEnabled`, which a logger reads before it
-  /// formats a debug line, so a line that would not be published is not
-  /// built.
-  pub(crate) fn is_debug_enabled(&self) -> bool {
-    self.event_stream().and_then(|stream| stream.log_level()).is_some_and(|level| level >= LogLevel::Debug)
+  /// Mirrors the `DefaultLoggingFilter` that a log of an event stream asks
+  /// (`event/Logging.scala:1758-1759`).
+  fn stream_admits(&self, level: LogLevel) -> bool {
+    self.event_stream().and_then(|stream| stream.log_level()).is_some_and(|current| current >= level)
   }
 
   /// Publishes a debug event that names `source` as its source, as an actor
@@ -223,17 +223,6 @@ impl SharedTables {
   pub(crate) fn publish_debug(&self, source: &ActorRef, message: &str) {
     let debug = Debug::new(source.path().to_string(), ACTOR_LOG_CLASS, message)
       .with_diagnostics(empty_mdc(), self.actor_log_class(source));
-    self.publish_as_cell(debug);
-  }
-
-  /// Publishes a debug event from `TimerScheduler(<protocol>://<system>)`,
-  /// matching Pekko's `Logging(ctx.system, classOf[TimerScheduler])`
-  /// (`TimerSchedulerImpl.scala:62,133-159`).
-  pub(crate) fn publish_timer_debug(&self, source: &ActorRef, message: &str) {
-    let path = source.path();
-    let address = path.root().address();
-    let log_source = format!("TimerScheduler({}://{})", address.protocol(), address.system());
-    let debug = Debug::new(log_source, ACTOR_LOG_CLASS, message);
     self.publish_as_cell(debug);
   }
 
@@ -313,6 +302,12 @@ impl SharedTables {
   /// installed sink, as Pekko's straight `system.eventStream.publish` does:
   /// a subscriber's failure unwinds to the caller.
   pub(crate) fn publish_failure_event(&self, event: Error) {
+    self.publish_straight(event);
+  }
+
+  /// Publishes `event` to the event stream and to an installed sink. A failure
+  /// of a subscriber unwinds to the caller.
+  fn publish_straight<E: LogEvent + Clone + Send + Sync + 'static>(&self, event: E) {
     with_quiet_drop(event, |event| {
       let stream = self.inner.with(|s| s.event_stream.clone());
       if let Some(stream) = stream {

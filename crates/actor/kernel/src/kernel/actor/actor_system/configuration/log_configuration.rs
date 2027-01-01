@@ -23,7 +23,9 @@ use alloc::string::{String, ToString};
 
 use super::Settings;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::logging::Info;
+use crate::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
+use crate::kernel::executor::Executor;
+use crate::kernel::sync::Arc;
 
 /// The log source of the system's own log lines without the system's name:
 /// Pekko's `getClass.getName` of `ActorSystemImpl`
@@ -51,13 +53,16 @@ impl ActorSystem {
   }
 
   /// Publishes the text of the system's [`settings`](Self::settings) as an
-  /// `Info` event on its event stream.
+  /// `Info` event on its event stream, unless the logging filter of the system
+  /// refuses it.
   ///
   /// Mirrors `ActorSystem.logConfiguration` (`ActorSystem.scala:937`), which
   /// logs `settings.toString` at `INFO` with the system's log source,
   /// `org.apache.pekko.actor.ActorSystemImpl(<name>)`.
   pub fn log_configuration(&self) {
     let source = system_log_source(self.name());
-    self.event_stream().publish(Info::new(source, SYSTEM_LOG_CLASS, &self.settings().to_string()));
+    let filter = Executor::lend(&self.executor, |executor| Arc::clone(executor.logging_filter()));
+    let log = LogPublisher::with_filter(&self.event_stream(), &source, LogClass::new(SYSTEM_LOG_CLASS), filter);
+    log.publish_event(LogLevel::Info, &self.settings().to_string(), None, None, || None);
   }
 }

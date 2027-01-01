@@ -119,7 +119,7 @@ impl Actor for Child {
     match message.downcast_ref::<&str>() {
       | Some(&"restart_me") => panic!("restart_me"),
       | Some(&"resume_me") => panic!("resume_me"),
-      | Some(&"log") => context.publish_error("the child logs an error"),
+      | Some(&"log") => context.log(LogLevel::Error, || String::from("the child logs an error")),
       | _ => {},
     };
     Ok(())

@@ -58,20 +58,18 @@ const IGNORED_ROUTER: &str =
 
 impl SharedTables {
   /// Publishes a deserialization debug event on the dedicated
-  /// `LocalActorRefProvider.Deserialization` logger when debug logging is
-  /// enabled, constructing the message lazily after the filter check.
+  /// `LocalActorRefProvider.Deserialization` logger, and builds the message only
+  /// then. That log asks the level of the event stream, not the logging filter of
+  /// the system (`ActorRefProvider.scala:418-419`).
   pub(in super::super) fn publish_deserialization_debug(&self, build_message: impl FnOnce() -> String) {
     const DESER_LOGGER: &str = "org.apache.pekko.actor.LocalActorRefProvider.Deserialization";
-    let Some(stream) = self.inner.with(|s| s.event_stream.clone()) else {
-      return;
-    };
-    if !stream.logging_filter().is_debug_enabled(None, DESER_LOGGER) {
+    if !self.stream_admits(LogLevel::Debug) {
       return;
     }
     let message = build_message();
     let event =
       Debug::new(String::from(DESER_LOGGER), ACTOR_LOG_CLASS, &message).with_logger_name(String::from(DESER_LOGGER));
-    stream.publish(event);
+    self.publish_event(event);
   }
 
   /// Warns that the actor at `path` is no router although its deployment

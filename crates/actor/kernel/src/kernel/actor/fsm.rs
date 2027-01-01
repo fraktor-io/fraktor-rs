@@ -32,6 +32,7 @@ use crate::kernel::actor::fsm::fsm_state::UnhandledChange;
 use crate::kernel::actor::fsm::make_transition::{StateEntry, TerminationHandler};
 use crate::kernel::actor::fsm::named_timers::NamedTimers;
 use crate::kernel::actor::fsm::state_timer::StateTimer;
+use crate::kernel::actor::logging::LogLevel;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::{
   FsmControl, FsmDataSlot, FsmHandle, FsmSyncProbe, FsmTimerKind, SyncSetState, SyncSetStateReply,
@@ -576,8 +577,9 @@ where
       return Ok(());
     };
     let state = state.clone();
-    let text = format!("unhandled event {} in state {}", event.display_text(), self.state_text(&state));
-    context.publish_warning(&text);
+    context.log(LogLevel::Warning, || {
+      format!("unhandled event {} in state {}", event.display_text(), self.state_text(&state))
+    });
     let sender = context.sender();
     let change = self.apply_next(context, FsmState::stay(), sender)?;
     self.apply_unhandled_change(change);

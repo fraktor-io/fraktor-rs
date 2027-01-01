@@ -359,7 +359,6 @@ impl ActorSystem {
     let protocol = bootstrap.and_then(BootstrapSetup::protocol).unwrap_or(DEFAULT_LOCAL_PROTOCOL);
     let provider = SystemProvider::select(Self::root_path(protocol, name), bootstrap)?;
     let event_stream = parts.event_stream.clone();
-    let logging_filter = Arc::clone(&parts.logging_filter);
     let extensions = ExtensionAccess::owned(&setup);
     let executor = Arc::new_cyclic(|self_handle| {
       Executor::new_for_system(
@@ -397,7 +396,6 @@ impl ActorSystem {
     event_stream.declare_subclass::<Dropped, AllDeadLetters>();
     event_stream.declare_subclass::<UnhandledMessage, AllDeadLetters>();
     let platform = executor.platform().clone();
-    event_stream.set_logging_filter(logging_filter);
     stop_scheduler.disarm();
     let mut system = Self {
       name: name.to_string(),

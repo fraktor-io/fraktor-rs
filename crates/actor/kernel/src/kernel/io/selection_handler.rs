@@ -46,7 +46,7 @@ use crate::kernel::{
     actor_ref::ActorRef,
     actor_system::WeakActorSystem,
     dispatch_settings::{MailboxRequirement, MailboxSemantics},
-    logging::{empty_mdc, ActorLogClass, Debug},
+    logging::{empty_mdc, ActorLogClass, Debug, LogLevel},
     supervision::{ActorError, Directive, FailureCause, FailureKind, SupervisorStrategy},
     Actor, ActorContext, Props, Terminated,
   },
@@ -122,7 +122,7 @@ impl SelectionHandler {
         Ok(())
       },
       | CapacityVerdict::Refuse => {
-        context.publish_warning(&format!("Rejecting [{command:?}] with no retries left, aborting..."));
+        context.log(LogLevel::Warning, || format!("Rejecting [{command:?}] with no retries left, aborting..."));
         command.commander().send_message(command.failure_message(), context.self_ref());
         Ok(())
       },

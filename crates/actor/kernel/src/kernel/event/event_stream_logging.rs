@@ -485,19 +485,11 @@ impl EventStream {
   ///
   /// Returns the loggers for the caller to stop, the standard out logger
   /// excepted, since stopping one needs the executor that the caller already
-  /// holds. The system stops its loggers only when it terminates, so this
-  /// also lets go of the system's logging filter; an actor log bound later
-  /// asks a [`DefaultLoggingFilter`](crate::kernel::actor::logging::filter::DefaultLoggingFilter).
-  /// The executor keeps the filter for what the system logs itself, since its
-  /// scheduler closes later.
+  /// holds. The system keeps its logging filter, which a line that is written
+  /// later asks as well.
   pub(crate) fn stop_default_loggers(&self) -> Vec<ActorRef> {
     let stdout = StandardOutLogger::actor_ref();
-    let (loggers, filter, stdout_level) =
-      self.setup.with(|setup| (mem::take(&mut setup.loggers), setup.logging_filter.take(), setup.stdout_log_level));
-    // A filter the system's setup built may keep this stream, whose setup
-    // keeps the filter; letting it go here breaks that cycle. It drops outside
-    // the lock, since its `Drop` may reach the stream.
-    drop(filter);
+    let (loggers, stdout_level) = self.setup.with(|setup| (mem::take(&mut setup.loggers), setup.stdout_log_level));
     if loggers.contains(&stdout) {
       let kept = stdout.clone();
       self.setup.with(|setup| setup.loggers.push(kept));

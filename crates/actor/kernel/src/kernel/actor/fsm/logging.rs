@@ -21,6 +21,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 
 use crate::kernel::actor::fsm::Fsm;
+use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::message::Message;
@@ -156,17 +157,16 @@ where
     source: impl FnOnce(&ActorContext<'_>) -> String,
   ) -> Option<S> {
     let (state, data) = self.current.as_ref()?;
-    // As `log.debug` does, the line is built only when it is published.
-    let debug_event = self.debug_event && context.is_debug_enabled();
-    if debug_event {
-      let line = format!(
-        "processing Event({},{}) from {} in state {}",
-        event.display_text(),
-        self.data_text(data),
-        source(context),
-        self.state_text(state)
-      );
-      context.log_debug(&line);
+    if self.debug_event {
+      context.log(LogLevel::Debug, || {
+        format!(
+          "processing Event({},{}) from {} in state {}",
+          event.display_text(),
+          self.data_text(data),
+          source(context),
+          self.state_text(state)
+        )
+      });
     }
     // The state the event arrives in is kept whenever `debugEvent` is on,
     // as the original's `oldState` is; whether the transition line is
@@ -185,9 +185,8 @@ where
     let (Some(before), Some((after, _))) = (before, self.current.as_ref()) else {
       return;
     };
-    if &before != after && context.is_debug_enabled() {
-      let line = format!("transition {} -> {}", self.state_text(&before), self.state_text(after));
-      context.log_debug(&line);
+    if &before != after {
+      context.log(LogLevel::Debug, || format!("transition {} -> {}", self.state_text(&before), self.state_text(after)));
     }
   }
 

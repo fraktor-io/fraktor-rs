@@ -245,25 +245,18 @@ impl EventStream {
     }
   }
 
-  /// Makes `filter` the one that the system's actor logs ask.
-  ///
-  /// A filter of the user may own this stream, which then owns the filter too,
-  /// until [`Self::stop_default_loggers`] lets go of it. So this waits until
-  /// the system exists that will stop its loggers.
-  pub(crate) fn set_logging_filter(&self, filter: Arc<dyn LoggingFilter>) {
-    let replaced = self.setup.with(|setup| setup.logging_filter.replace(filter));
-    drop(replaced);
-  }
-
   fn default_logging_filter(&self) -> Arc<dyn LoggingFilter> {
     Arc::from(Box::new(DefaultLoggingFilter::new(self)) as Box<dyn LoggingFilter>)
   }
 
-  /// Returns the filter the system's actor logs ask: the one the system set,
-  /// or a [`DefaultLoggingFilter`] that follows this stream's level.
+  /// Returns the filter that the logs of the system ask, which the system has
+  /// from its start to its end (`ActorSystem.scala:987-990`).
+  ///
+  /// A stream whose system is still being made, or is gone, gives a
+  /// [`DefaultLoggingFilter`] that follows its own level.
   pub fn logging_filter(&self) -> Arc<dyn LoggingFilter> {
-    let configured = self.setup.with(|setup| setup.logging_filter.clone());
-    configured.unwrap_or_else(|| self.default_logging_filter())
+    let system = self.owner.get().and_then(|owner| owner.system.upgrade_optional());
+    system.map_or_else(|| self.default_logging_filter(), |system| Arc::clone(system.logging_filter()))
   }
 
   /// Keeps callbacks from extending the lifetime of this stream's subscribers.
@@ -529,7 +522,6 @@ pub(super) struct StreamSetup {
   pub(super) logger_startup_timeout: Duration,
   pub(super) next_logger_id: usize,
   forwarder_started: bool,
-  pub(super) logging_filter: Option<Arc<dyn LoggingFilter>>,
 }
 
 impl StreamSetup {
@@ -541,7 +533,6 @@ impl StreamSetup {
       logger_startup_timeout: LoggingSettings::defaults().logger_startup_timeout(),
       next_logger_id: 0,
       forwarder_started: false,
-      logging_filter: None,
     }
   }
 }
