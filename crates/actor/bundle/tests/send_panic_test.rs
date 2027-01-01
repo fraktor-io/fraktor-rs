@@ -676,16 +676,22 @@ impl EventSink for PanickingLog {
 // What a log handler throws at the report leaves the loop of `replaceWith`. The cell has started
 // by then, and its supervisor fails (`RepointableActorRef.scala:129-131,241-249`). Message
 // `before` is in the mailbox, which goes to the dead letters with the system. Nobody gets the
-// two behind the failed one. Only without a failure catcher does a log handler get that far. A
-// router has no such case: there its queue throws at the guardian itself (`ActorRef::catch_send`).
+// two behind the failed one. A failure catcher does not keep the panic of the handler (#3991).
 #[test]
 fn a_log_handler_that_panics_at_the_report_keeps_the_messages_behind_it_from_being_sent() {
-  for at in [At::Classify, At::Enqueue] {
+  let catches = || Arc::new(ChannelBoundary::new()) as Arc<dyn ShardBoundary>;
+  let catches_nothing = || Arc::new(NoCatcherBoundary::new()) as Arc<dyn ShardBoundary>;
+  for (at, boundary) in [
+    (At::Classify, catches()),
+    (At::Enqueue, catches()),
+    (At::Classify, catches_nothing()),
+    (At::Enqueue, catches_nothing()),
+  ] {
     let mut settings = DispatchSettings::new();
     let queue = MailboxKind::Custom(Arc::new(Factory(at)), MailboxSemantics::Unbounded);
     settings.define_mailbox(REFUSING, MailboxDefinition::default()).set_mailbox_kind(REFUSING, queue);
     let setup = ActorSystemSetup::empty().with_setup(settings);
-    let mut fixture = Fixture::with_boundary(setup, Arc::new(NoCatcherBoundary::new()));
+    let mut fixture = Fixture::with_boundary(setup, boundary);
     let log = Record::default();
     fixture.system.set_event_sink(Arc::new(PanickingLog(Arc::clone(&log))));
     let props = fixture.recorder().with_mailbox(REFUSING);

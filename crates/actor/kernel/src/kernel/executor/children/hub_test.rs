@@ -541,7 +541,9 @@ fn panicking_guardian_strategy_drop_does_not_skip_child_teardown_on_forced_shutd
 
   // 2. Full forced shutdown (`stop_all` / `cleanup_tables_and_boundary`):
   //    install a panicking custom guardian strategy on `/user`, spawn a child,
-  //    and verify the child's mailbox is closed before the strategy drop unwinds.
+  //    and verify the child's mailbox is closed all the same. The guardian drops the
+  //    strategy while it handles a system message, and what that panics with fails the
+  //    guardian alone (`ActorCell.scala:541-544`).
   let armed_sys = Arc::new(AtomicBool::new(false));
   let guard_sys = PanicOnDrop { armed: Arc::clone(&armed_sys) };
   let guardian_strategy = SupervisorStrategy::default_strategy().with_decider(move |_, _| {
@@ -563,7 +565,8 @@ fn panicking_guardian_strategy_drop_does_not_skip_child_teardown_on_forced_shutd
   let stop_outcome = catch_unwind(AssertUnwindSafe(move || {
     drop(system);
   }));
-  assert!(stop_outcome.is_err(), "forced shutdown must propagate the panicking strategy drop");
+  assert!(stop_outcome.is_ok(), "the panicking strategy drop must stay inside the run of the guardian");
+  assert_eq!(Arc::strong_count(&armed_sys), 1, "the strategy must be gone");
   assert!(
     child_mailbox.is_closed(),
     "child mailbox must be closed by drain_tree_for_stop_all even when guardian strategy Drop panics"

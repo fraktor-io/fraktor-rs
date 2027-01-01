@@ -121,7 +121,7 @@ impl Delivery {
     };
     let outcome = catcher.run(&mut || (self.hand_over)(message));
     if matches!(outcome, RunOutcome::Failed { .. }) {
-      system.report_failed_send(actor, outcome, catcher);
+      system.report_failed_send(actor, outcome);
     }
   }
 }

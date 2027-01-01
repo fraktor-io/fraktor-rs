@@ -20,6 +20,7 @@
 
 use std::boxed::Box;
 use std::format;
+use std::ops::ControlFlow;
 use std::panic;
 use std::string::String;
 use std::sync::Mutex;
@@ -685,8 +686,9 @@ mod single_system {
       events: &mut Self::Env<'_>,
       _mailbox: &Mailbox<Self>,
       _message: SystemMessage,
-    ) {
+    ) -> ControlFlow<()> {
       events.push("route:tail");
+      ControlFlow::Continue(())
     }
   }
 

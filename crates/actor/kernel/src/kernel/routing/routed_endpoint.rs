@@ -33,7 +33,7 @@ use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::dispatch::pool::SecondRefusal;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::drop_one_by_one::DropOneByOne;
-use crate::kernel::execution_host::resume_panic;
+use crate::kernel::execution_host::{ignore_unwind, resume_panic};
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
@@ -333,44 +333,50 @@ impl RoutedEndpoint {
   /// Ends the start of a router whose head has just started: opens its routing and sends on what
   /// is held, on this thread, which is the one of the parent (`RepointableActorRef.scala:129-131`,
   /// `:242-246`, `RoutedActorCell.scala:145-150`, #4034). An error of the pool's resizer ends that,
-  /// and what is still held is lost.
+  /// and what is still held is lost. So does the panic of a log handler at the report of a send
+  /// that failed, and `thrown`, one that came out of an earlier send of the same start, leaves
+  /// nothing to send on (`RepointableActorRef.scala:224-250`, #3991).
   ///
   /// # Errors
   ///
-  /// Returns what the resizer threw.
-  pub(crate) fn finish_start(&self) -> Result<(), PanicPayload> {
+  /// Returns what was thrown.
+  pub(crate) fn finish_start(&self, thrown: Option<PanicPayload>) -> Result<(), PanicPayload> {
     self.head_mailbox.open_routing(&self.buffer_until_idle);
-    self.hand_on_held()
+    self.hand_on_held(thrown)
   }
 
   /// Sends on what is held, and stops holding. A head whose queue factory threw is a plain cell
   /// that gets every message itself, starts and fails, and they die with it
   /// (`RepointableActorRef.scala:112-121`). What is thrown ends the sending, and what is still
-  /// held is lost (`:241-249`).
+  /// held is lost (`:241-249`). So nothing is sent on behind `thrown`, which came out of an
+  /// earlier send of the same start.
   ///
   /// # Errors
   ///
   /// Returns what was thrown, which the parent fails with.
-  pub(crate) fn hand_on_held(&self) -> Result<(), PanicPayload> {
-    ActorError::catch(|| self.started()).inspect_err(|_| self.abandon_holding())
+  pub(crate) fn hand_on_held(&self, thrown: Option<PanicPayload>) -> Result<(), PanicPayload> {
+    thrown.map_or_else(|| ActorError::catch(|| self.started()), Err).inspect_err(|_| self.abandon_holding())
   }
 
   /// Gives what is held to the head that did not start, and stops holding. An
   /// unstarted head keeps the messages in its mailbox, and a closed one sends
   /// them to dead letters. The start has failed already, so what is thrown here stays inside.
   pub(crate) fn return_held_to_head(&self) {
-    if let Err(failure) = self.hand_on_held() {
+    if let Err(failure) = self.hand_on_held(None) {
       drop(DropOneByOne(Some(failure)));
     }
   }
 
   /// Stops holding messages when the pool could not start, dropping any held
   /// messages outside the lock without calling the resizer. A system message is not lost.
+  ///
+  /// The start has failed already, so the panic of a log handler at the report of a failed run
+  /// stays inside.
   pub(crate) fn abandon_holding(&self) {
     let held = self.starting.with(Option::take);
     if let Some(HeldBatch { pool, system_sends, .. }) = held.map(|mut held| held.take()) {
       for _ in 0..system_sends {
-        pool.hand_on_waiting(&self.head_mailbox);
+        ignore_unwind(|| pool.hand_on_waiting(&self.head_mailbox));
       }
     }
   }
@@ -412,10 +418,11 @@ impl RoutedEndpoint {
         Mailbox::send_for_routing(&self.head_mailbox, &self.buffer_until_idle, envelope)
       };
       match result {
-        | Ok((None, refusal)) => recipient.report_refusal(refusal, &self.head_mailbox),
+        | Ok((None, refusal)) => return refusal,
         | Ok((routed, _)) => to_route = routed,
         | Err(refused) => self.head_mailbox.route_refused_all(refused, recipient),
       }
+      None
     });
     // The routing runs outside the catch of the head, as the routees' cells
     // catch for themselves (`RoutedActorCell.scala`, `sendMessage`).
@@ -443,8 +450,11 @@ impl RoutedEndpoint {
       let resize = Envelope::without_recipient(Message::new(Resize), recipient.clone());
       self.head_mailbox.observer.dispatch(recipient);
       match Mailbox::send(&self.head_mailbox, self.head_mailbox.addressed(resize, recipient)) {
-        | Ok(refusal) => recipient.report_refusal(refusal, &self.head_mailbox),
-        | Err(refused) => self.head_mailbox.route_refused_all(refused, recipient),
+        | Ok(refusal) => refusal,
+        | Err(refused) => {
+          self.head_mailbox.route_refused_all(refused, recipient);
+          None
+        },
       }
     });
     Ok(())

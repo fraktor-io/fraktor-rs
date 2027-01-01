@@ -46,6 +46,7 @@ use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::timer::NotInfluenceReceiveTimeoutTimerMsg;
 use crate::kernel::actor::Identify;
+use crate::kernel::execution_context::run_past;
 use crate::kernel::execution_host::{catch_unwind, resume_panic};
 use crate::kernel::executor::executor_value::{ActorKey, ExecutorState, SharedTables};
 use crate::kernel::executor::ActorCell;
@@ -553,7 +554,9 @@ impl SharedTables {
   /// In a system that drives itself, the dispatcher of the actor sends it, as
   /// the task of `scheduleOnce(...)(this.dispatcher)` does
   /// (`ReceiveTimeout.scala:74-78`): a send runs the code of the mailbox, and
-  /// can wait for room in it.
+  /// can wait for room in it. Elsewhere the thread that found the deadline sends it, which may
+  /// have taken it out of a run of any actor. What comes out of the send is reported as that
+  /// task reports it, and fails nobody there.
   ///
   /// # Errors
   ///
@@ -577,8 +580,9 @@ impl SharedTables {
         let context = self.dispatcher_execution_context.on_dispatcher(own);
         catch_unwind(|| context.execute_or_report(Box::new(send)))
       },
-      | _ => {
-        send();
+      | own => {
+        let bound = own.map(|own| self.dispatcher_execution_context.on_dispatcher(own));
+        run_past(bound.as_ref().unwrap_or(&*self.dispatcher_execution_context), send);
         Ok(())
       },
     }

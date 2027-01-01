@@ -139,7 +139,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// holds, and the run then hands the rest of its batch to the cell's closed
   /// route, one message at a time and in order, instead of invoking it. If a
   /// call unwinds, the remaining messages in the local batch are dropped as in
-  /// Pekko (`Mailbox.scala:305-318`), while any newer messages that arrived on
+  /// Pekko (`Mailbox.scala:305-318`), as they are when the closed route breaks off, while any newer messages that arrived on
   /// the list stay for the next run.
   ///
   /// What has come before the end of the start is not for this run
@@ -164,7 +164,9 @@ impl<C: MailboxCell> Mailbox<C> {
       }
     }
     for message in batch {
-      cell.route_closed_system_message(env, self, message);
+      if cell.route_closed_system_message(env, self, message).is_break() {
+        break;
+      }
     }
   }
 

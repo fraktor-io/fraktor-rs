@@ -1,0 +1,18 @@
+{
+  "issue": 3991,
+  "behavior": "What a log handler throws at the report of a failed send goes on to whoever sends: a sender outside gets it, an actor that sends in its receive or while it handles a system message fails with it, and an actor whose own failure cannot be told to its parent stops in an emergency. Whoever runs a task of a dispatcher gets it as well. Nobody stands above a send of the scheduler and an uncaught error, so it reaches no actor there. The run of an actor that has stopped keeps it as well, when it takes the last system messages to the dead letters. Every failure is reported once, and the panic of its drop reaches nobody (Pekko v2.0.0 dungeon/Dispatch.scala:136-179, dispatch/AbstractDispatcher.scala:58-64,91-102, dispatch/Mailbox.scala:327-345, dungeon/DeathWatch.scala:100-116, dungeon/FaultHandling.scala:215-276, RepointableActorRef.scala:112-133,224-250, ActorSystem.scala:875-880)",
+  "spec": "crates/actor/kernel/specs/boundary/failure_report_boundary.qnt",
+  "module": "failure_report_boundary",
+  "run": "handlerPanicReachesOutsideSenderTest",
+  "replay": "failure-report",
+  "evidence": {
+    "operation": "One system gets one failure in each of eleven places: a queue that panics at a message from outside, from another actor, from a timer, from the watcher itself, from before the start or from the dead letters of an actor that has stopped, an executor that refuses twice or panics, a message that cannot be serialized, a task of a dispatcher that panics, or a run that panics outside receive. The sink of the log returns or panics at the report, and the Drop of the thrown value returns or panics",
+    "observation": "The failure is reported once and its value is dropped once. The caller outside gets the panic of the sink, the sending actor and the watcher restart, the failed actor stops with an emergency stop, the guardian of the held send ends the system, and in the other places both actors handle their next message. The 14 broken models differ at their own action in the reports, the panic that comes back, the drops, the starts, the stops or the emergency stop",
+    "pending": {
+      "quint": "Locally, quint test passes all 26 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, failure_report_matches_quint_spec passes, and its walks go through all 44 combinations of a place, a handler and a thrown value. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, failure_report_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at 35d98ada23, 12 of the 17 regression tests of failure_report_mbt_test fail their assertions. The replays of the walks and of the broken models fail as well. The URL of a CI job is not available for that state."
+    }
+  }
+}

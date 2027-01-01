@@ -17,6 +17,7 @@
 //! What a mailbox runs: the actor's side of a run, and how the mailbox lends it.
 
 use alloc::{boxed::Box, vec::Vec};
+use core::ops::ControlFlow;
 
 use crate::kernel::dispatch::mailbox::own_queue::Seat;
 use crate::kernel::dispatch::mailbox::AcquireCell;
@@ -60,13 +61,16 @@ pub(crate) trait MailboxCell: Send + Sized + 'static {
   /// acquired tail over only after that call has returned, so the close
   /// clean-up has already routed what the queue still held. A cell with
   /// nowhere to route such a message drops it.
+  ///
+  /// A break ends the drain, and the rest of the tail is lost.
   fn route_closed_system_message(
     &mut self,
     _env: &mut Self::Env<'_>,
     _mailbox: &Mailbox<Self>,
     message: SystemMessage,
-  ) {
+  ) -> ControlFlow<()> {
     drop(message);
+    ControlFlow::Continue(())
   }
 
   /// Takes to dead letters what a run had taken off its mailbox's queue and not handled
