@@ -17,6 +17,7 @@
 //! Resizable multi-reader ring buffer (`ResizableMultiReaderRingBuffer.scala:30-185`).
 
 use alloc::vec::Vec;
+use core::fmt;
 
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_domain::buffer::{OldestReaders, ReadersAtReadIx, RingBufferBounds};
@@ -28,7 +29,6 @@ use crate::kernel::error::StreamError;
 ///
 /// As in Pekko, each reader owns its [`RingCursor`], and the owner of the readers lends them as
 /// [`RingCursors`] to every call that may look at all of them.
-#[derive(Debug)]
 pub struct ResizableMultiReaderRingBuffer<T> {
   bounds: RingBufferBounds,
   slots: DropOneByOne<Vec<Option<T>>>,
@@ -36,6 +36,19 @@ pub struct ResizableMultiReaderRingBuffer<T> {
   write_ix: u64,
   /// Number of readers at `read_ix`, unknown until the first scan finds it (`readersAtReadIx`, `:51-53`).
   readers_at_read_ix: ReadersAtReadIx,
+}
+
+/// Shows the slots as a plain list, without the [`DropOneByOne`] around them.
+impl<T: fmt::Debug> fmt::Debug for ResizableMultiReaderRingBuffer<T> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("ResizableMultiReaderRingBuffer")
+      .field("bounds", &self.bounds)
+      .field("slots", &*self.slots)
+      .field("read_ix", &self.read_ix)
+      .field("write_ix", &self.write_ix)
+      .field("readers_at_read_ix", &self.readers_at_read_ix)
+      .finish()
+  }
 }
 
 impl<T> ResizableMultiReaderRingBuffer<T> {
