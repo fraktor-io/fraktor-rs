@@ -48,8 +48,6 @@ drop-isolated-field crates/actor/kernel/src/kernel/serialization/serializer_look
 drop-isolated-field crates/actor/kernel/src/kernel/serialization/serializer_registry.rs 1 #4089
 drop-isolated-field crates/actor-testkit-typed/bundle/src/behavior_test_kit/stubbed/stubbed_actor_context.rs 1 #4089
 drop-isolated-field crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/work.rs 1 #4089
-drop-isolated-field crates/persistence/kernel/src/adapter/event_adapter.rs 1 #4092
-drop-isolated-field crates/persistence/kernel/src/adapter/event_adapters.rs 3 #4092
 drop-isolated-field crates/persistence/kernel/src/classic/runtime_state.rs 1 #4092
 drop-isolated-field crates/persistence/kernel/src/classic/unconfirmed_warning.rs 1 #4092
 drop-isolated-field crates/persistence/kernel/src/delivery/delivery_snapshot.rs 1 #4092

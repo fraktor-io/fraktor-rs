@@ -37,7 +37,7 @@ pub struct EventAdapter {
   write: Option<Arc<dyn WriteEventAdapter>>,
   /// The adapters that read one stored event, one after the other. `None`
   /// passes the event on as it is.
-  read: Vec<Option<Arc<dyn ReadEventAdapter>>>,
+  read: DropOneByOne<Vec<Option<Arc<dyn ReadEventAdapter>>>>,
 }
 
 impl EventAdapter {
@@ -47,31 +47,31 @@ impl EventAdapter {
     Self {
       name: type_name::<A>(),
       write: Some(erase_write(Arc::clone(&adapter))),
-      read: vec![Some(erase_read(adapter))],
+      read: DropOneByOne(vec![Some(erase_read(adapter))]),
     }
   }
 
   /// Uses `adapter` for reading and stores events as they are.
   pub fn read_only(adapter: impl ReadEventAdapter) -> Self {
-    Self { name: "NoopWriteEventAdapter", write: None, read: vec![Some(erase_read(adapter))] }
+    Self { name: "NoopWriteEventAdapter", write: None, read: DropOneByOne(vec![Some(erase_read(adapter))]) }
   }
 
   /// Uses `adapter` for writing and passes on what was read as it is.
   pub fn write_only(adapter: impl WriteEventAdapter) -> Self {
-    Self { name: "NoopReadEventAdapter", write: Some(erase_write(adapter)), read: vec![None] }
+    Self { name: "NoopReadEventAdapter", write: Some(erase_write(adapter)), read: DropOneByOne(vec![None]) }
   }
 
   /// The adapter of an event type that none is bound to: it changes nothing.
   #[must_use]
   pub fn identity() -> Self {
-    Self { name: "IdentityEventAdapter", write: None, read: vec![None] }
+    Self { name: "IdentityEventAdapter", write: None, read: DropOneByOne(vec![None]) }
   }
 
   /// Reads with each of `adapters` and stores events as they are, as Pekko's
   /// `NoopWriteEventAdapter(CombinedReadEventAdapter(adapters))` does.
   pub(super) fn combined_read<'a>(adapters: impl Iterator<Item = &'a Self>) -> Self {
     let read = adapters.flat_map(|adapter| adapter.read.iter().cloned()).collect();
-    Self { name: "NoopWriteEventAdapter", write: None, read }
+    Self { name: "NoopWriteEventAdapter", write: None, read: DropOneByOne(read) }
   }
 
   /// Returns whether an adapter changes events on their way to the journal.
@@ -115,7 +115,7 @@ impl EventAdapter {
   /// Returns the first failure of an adapter.
   pub fn from_journal(&self, event: &Message, manifest: &str) -> Result<Vec<Message>, ActorError> {
     let mut events = DropOneByOne(Vec::new());
-    for read in &self.read {
+    for read in self.read.iter() {
       match read {
         | Some(read) => events.extend(read.from_journal(event, manifest)?),
         | None => events.push(event.clone()),
@@ -130,7 +130,7 @@ impl Drop for EventAdapter {
   /// adapters of all event types together.
   fn drop(&mut self) {
     drop(DropOneByOne(self.write.take()));
-    drop(DropOneByOne(mem::take(&mut self.read)));
+    drop(mem::take(&mut self.read));
   }
 }
 
