@@ -121,7 +121,10 @@ impl InMemoryJournal {
 
   fn exec_write(&self, batches: Vec<JournalWriteBatch>) -> WriteResult {
     let mut state = self.lock_state();
-    let fault = state.control.pop_fault(|f| matches!(f, JournalFault::WriteFail(_) | JournalFault::RejectBatch { .. }));
+    let fault = state
+      .control
+      .pop_fault(|f| matches!(f, JournalFault::WriteFail(_) | JournalFault::RejectBatch { .. }))
+      .into_inner();
     if let Some(JournalFault::WriteFail(err)) = fault {
       return Err(err);
     }
@@ -159,7 +162,7 @@ impl InMemoryJournal {
         .take(usize::try_from(max).unwrap_or(usize::MAX))
         .cloned()
         .collect();
-      (events, state.control.pop_fault(|fault| matches!(fault, JournalFault::ReplayFailAfter { .. })))
+      (events, state.control.pop_fault(|fault| matches!(fault, JournalFault::ReplayFailAfter { .. })).into_inner())
     };
     let Some(JournalFault::ReplayFailAfter { prefix_len, cause }) = fault else {
       return events.into_iter().try_for_each(recovery_callback);
@@ -170,7 +173,9 @@ impl InMemoryJournal {
 
   fn exec_delete(&self, pid: &str, to_seq: u64) -> Result<(), JournalError> {
     let mut state = self.lock_state();
-    if let Some(JournalFault::DeleteFail(err)) = state.control.pop_fault(|f| matches!(f, JournalFault::DeleteFail(_))) {
+    if let Some(JournalFault::DeleteFail(err)) =
+      state.control.pop_fault(|f| matches!(f, JournalFault::DeleteFail(_))).into_inner()
+    {
       return Err(err);
     }
     if let Some(entity) = state.entities.get_mut(pid) {
@@ -182,7 +187,7 @@ impl InMemoryJournal {
   fn exec_read_highest(&self, pid: &str) -> Result<u64, JournalError> {
     let mut state = self.lock_state();
     if let Some(JournalFault::ReadHighestFail(err)) =
-      state.control.pop_fault(|f| matches!(f, JournalFault::ReadHighestFail(_)))
+      state.control.pop_fault(|f| matches!(f, JournalFault::ReadHighestFail(_))).into_inner()
     {
       return Err(err);
     }

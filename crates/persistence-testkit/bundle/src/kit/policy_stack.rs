@@ -29,8 +29,9 @@ use std::{
   },
 };
 
+use fraktor_actor_kernel::kernel::UserValue;
+
 use super::{ProcessingPolicy, ProcessingResult};
-use crate::user_value::UserValue;
 
 type Condition<U> = Box<dyn Fn(&str, &U) -> bool + Send + Sync>;
 
@@ -45,7 +46,7 @@ impl<U> Clone for PolicyNode<U> {
   fn clone(&self) -> Self {
     match self {
       | Self::PassAll => Self::PassAll,
-      | Self::Custom(policy) => Self::Custom(policy.clone()),
+      | Self::Custom(policy) => Self::Custom(UserValue::new(Arc::clone(policy))),
       | Self::CountNextNCond(counted) => Self::CountNextNCond(Arc::clone(counted)),
     }
   }

@@ -16,28 +16,35 @@
 
 //! What a command did (`DurableStateBehaviorTestKit.scala:118-137`).
 
-use std::fmt::Debug;
+use std::fmt::{Debug, Formatter, Result as FmtResult};
 
-use crate::user_value::UserValue;
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
 
 /// The result of [`run_command`](super::DurableStateBehaviorTestKit::run_command).
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// It holds its values side by side, and the drop of each may panic. Two such panics would abort the
+/// process. Each value stays in a `DropOneByOne`, because a `UserValue` does not compare or clone.
+#[derive(Clone, PartialEq, Eq)]
 pub struct CommandResult<M, S> {
-  pub(super) command: UserValue<M>,
-  pub(super) state: UserValue<S>,
+  command: DropOneByOne<Option<M>>,
+  state: DropOneByOne<Option<S>>,
 }
 
 impl<M, S> CommandResult<M, S> {
+  pub(super) fn new(command: UserValue<M>, state: UserValue<S>) -> Self {
+    Self { command: DropOneByOne(Some(command.into_inner())), state: DropOneByOne(Some(state.into_inner())) }
+  }
+
   /// Returns the command that ran.
   #[must_use]
   pub const fn command(&self) -> &M {
-    self.command.get()
+    read(&self.command)
   }
 
   /// Returns the state after the command.
   #[must_use]
   pub const fn state(&self) -> &S {
-    self.state.get()
+    read(&self.state)
   }
 
   /// Returns what `matcher` takes out of the state, such as the fields of one variant. It stands
@@ -51,6 +58,17 @@ impl<M, S> CommandResult<M, S> {
   where
     S: Debug,
   {
-    matcher(self.state()).unwrap_or_else(|| panic!("Expected state of another kind, but was [{:?}]", self.state))
+    matcher(self.state()).unwrap_or_else(|| panic!("Expected state of another kind, but was [{:?}]", self.state()))
   }
+}
+
+impl<M: Debug, S: Debug> Debug for CommandResult<M, S> {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.debug_struct("CommandResult").field("command", self.command()).field("state", self.state()).finish()
+  }
+}
+
+/// Reads a value of a result, which nobody takes out.
+pub(super) const fn read<V>(value: &DropOneByOne<Option<V>>) -> &V {
+  value.0.as_ref().expect("the value stays until the result goes")
 }

@@ -16,25 +16,33 @@
 
 //! What a command did and replied (`DurableStateBehaviorTestKit.scala:139-160`).
 
-use std::{fmt::Debug, ops::Deref};
+use std::{
+  fmt::{Debug, Formatter, Result as FmtResult},
+  ops::Deref,
+};
 
-use super::CommandResult;
-use crate::user_value::UserValue;
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
+
+use super::{command_result::read, CommandResult};
 
 /// The result of
 /// [`run_command_with_reply`](super::DurableStateBehaviorTestKit::run_command_with_reply). It has
 /// everything that a [`CommandResult`] has.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CommandResultWithReply<M, S, R> {
-  pub(super) result: CommandResult<M, S>,
-  pub(super) reply: UserValue<R>,
+  result: CommandResult<M, S>,
+  reply: DropOneByOne<Option<R>>,
 }
 
 impl<M, S, R> CommandResultWithReply<M, S, R> {
+  pub(super) fn new(result: CommandResult<M, S>, reply: UserValue<R>) -> Self {
+    Self { result, reply: DropOneByOne(Some(reply.into_inner())) }
+  }
+
   /// Returns the reply.
   #[must_use]
   pub const fn reply(&self) -> &R {
-    self.reply.get()
+    read(&self.reply)
   }
 
   /// Returns what `matcher` takes out of the reply. It stands for `replyOfType`.
@@ -47,7 +55,7 @@ impl<M, S, R> CommandResultWithReply<M, S, R> {
   where
     R: Debug,
   {
-    matcher(self.reply()).unwrap_or_else(|| panic!("Expected reply of another kind, but was [{:?}]", self.reply))
+    matcher(self.reply()).unwrap_or_else(|| panic!("Expected reply of another kind, but was [{:?}]", self.reply()))
   }
 
   /// Returns `false`, because a command without a reply makes the test kit panic
@@ -63,5 +71,11 @@ impl<M, S, R> Deref for CommandResultWithReply<M, S, R> {
 
   fn deref(&self) -> &Self::Target {
     &self.result
+  }
+}
+
+impl<M: Debug, S: Debug, R: Debug> Debug for CommandResultWithReply<M, S, R> {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.debug_struct("CommandResultWithReply").field("result", &self.result).field("reply", self.reply()).finish()
   }
 }

@@ -32,12 +32,12 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   serialization::{Serialization, SerializerId},
   sync::Arc as KernelArc,
+  UserValue,
 };
 use fraktor_persistence_kernel::snapshot::protocol::{SelectedSnapshot, SnapshotMetadata};
 use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
 
 use super::{policy_stack::PolicySlot, ProcessingPolicy, ProcessingResult, SnapshotOperation};
-use crate::user_value::UserValue;
 
 #[derive(Default)]
 struct SnapshotMap {

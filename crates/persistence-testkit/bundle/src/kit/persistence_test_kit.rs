@@ -18,7 +18,7 @@
 //! `persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/scaladsl/
 //! PersistenceTestKit.scala:440-552`.
 
-use std::{any::type_name, collections::BTreeMap, fmt::Debug, mem, sync::Arc, time::Duration};
+use std::{any::type_name, collections::BTreeMap, fmt::Debug, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_system::{ActorSystem, WeakActorSystem},
@@ -26,6 +26,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   serialization::{Serialization, SerializationExtension},
   sync::Arc as KernelArc,
+  UserValue,
 };
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
@@ -39,7 +40,7 @@ use super::{
   JournalOperation, PersistenceTestKitPlugin, PersistenceTestKitSettings, ProcessingPolicy, ProcessingResult,
   TestKitError,
 };
-use crate::{dilated, user_value::UserValue};
+use crate::dilated;
 
 /// Actor-backed testkit for inspecting persisted events, preloading recovery streams, and
 /// injecting journal failures/rejections against a live [`ActorSystem`]
@@ -154,7 +155,7 @@ impl PersistenceTestKit {
       let repr = PersistentRepr::from_journal_record(&record, &self.serialization).expect("deserialize stored event");
       events.push(repr.payload);
     }
-    mem::take(&mut events.0)
+    events.into_inner()
   }
 
   /// Asserts that the next persisted event for `persistence_id` equals `expected` within the
@@ -187,17 +188,19 @@ impl PersistenceTestKit {
     let record = self
       .wait_for(max)
       .until(|| self.storage.record_at(persistence_id, next_idx))
-      .unwrap_or_else(|| panic!("Failed to persist {expected:?} for [{persistence_id}], got None instead"));
+      .into_inner()
+      .unwrap_or_else(|| panic!("Failed to persist {:?} for [{persistence_id}], got None instead", *expected));
     let repr = self.read(&record);
     let actual = repr.payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
       panic!(
-        "Failed to persist {expected:?} for [{persistence_id}], expected type [{}] but got [{}]",
+        "Failed to persist {:?} for [{persistence_id}], expected type [{}] but got [{}]",
+        *expected,
         type_name::<T>(),
         repr.payload.payload_type_name()
       )
     });
     let actual = UserValue::new(actual);
-    assert_eq!(*actual, *expected, "Failed to persist {expected:?}, got {actual:?} instead");
+    assert_eq!(*actual, *expected, "Failed to persist {:?}, got {:?} instead", *expected, *actual);
     self.indices.insert(persistence_id.to_owned(), next_idx + 1);
     actual.into_inner()
   }
@@ -229,6 +232,7 @@ impl PersistenceTestKit {
     let record = self
       .wait_for(max)
       .until(|| self.storage.record_at(persistence_id, next_idx))
+      .into_inner()
       .unwrap_or_else(|| panic!("Expected [{}] for [{persistence_id}] but got no event", type_name::<T>()));
     let repr = self.read(&record);
     let value = repr.payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
@@ -259,7 +263,7 @@ impl PersistenceTestKit {
   /// Panics if an event is already present or arrives before `dilated(max)` elapses.
   pub fn expect_nothing_persisted_with_timeout(&self, persistence_id: &str, max: Duration) {
     let next_idx = self.next_index(persistence_id);
-    if let Some(found) = self.wait_for(max).until(|| self.storage.record_at(persistence_id, next_idx)) {
+    if let Some(found) = self.wait_for(max).until(|| self.storage.record_at(persistence_id, next_idx)).into_inner() {
       panic!("Found persisted event at seqNr {} for [{persistence_id}], but expected None instead", found.sequence_nr);
     }
   }
@@ -291,8 +295,11 @@ impl PersistenceTestKit {
   {
     let next_idx = self.next_index(persistence_id);
     let stored = || self.storage.records_from(persistence_id, next_idx, count);
-    let records =
-      self.wait_for(max).until(|| Some(stored()).filter(|records| records.len() == count)).unwrap_or_else(stored);
+    let records = self
+      .wait_for(max)
+      .until(|| Some(stored()).filter(|records| records.len() == count))
+      .into_inner()
+      .unwrap_or_else(stored);
     assert_eq!(
       records.len(),
       count,
@@ -312,7 +319,7 @@ impl PersistenceTestKit {
       typed.push(value);
     }
     self.indices.insert(persistence_id.to_owned(), next_idx + count);
-    mem::take(&mut typed.0)
+    typed.into_inner()
   }
 
   /// Clears all stored events and sequence numbers (`TestOps.scala:276-279`).

@@ -23,6 +23,8 @@ use std::{
   task::{Context, Poll},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use crate::fault::{GateRegistration, WakeGate};
 
 type Action<'a, T> = Box<dyn FnOnce() -> T + Send + 'a>;
@@ -56,9 +58,9 @@ impl<F> StoreControl<F> {
     (self.pending_polls, self.gates.pop_front())
   }
 
-  pub(crate) fn pop_fault(&mut self, pred: impl Fn(&F) -> bool) -> Option<F> {
-    let idx = self.faults.iter().position(pred)?;
-    self.faults.remove(idx)
+  pub(crate) fn pop_fault(&mut self, pred: impl Fn(&F) -> bool) -> DropOneByOne<Option<F>> {
+    let idx = self.faults.iter().position(pred);
+    DropOneByOne(idx.and_then(|idx| self.faults.remove(idx)))
   }
 }
 
