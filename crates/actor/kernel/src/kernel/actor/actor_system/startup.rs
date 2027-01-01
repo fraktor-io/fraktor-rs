@@ -678,7 +678,8 @@ impl StopSchedulerOnUnwind {
 impl Drop for StopSchedulerOnUnwind {
   fn drop(&mut self) {
     if let Some(scheduler) = self.scheduler.take() {
-      scheduler.close();
+      // The failure of the startup goes on, as with `Try(stopScheduler())` (`ActorSystem.scala:1009`).
+      scheduler.close().unwrap_or_default();
     }
   }
 }

@@ -119,7 +119,7 @@ fn a_round_of_a_repeating_reservation_makes_no_task() {
 #[test]
 fn a_repeating_task_goes_with_its_reservation() {
   let ends: [fn(&Rounds, &dyn Cancellable); 2] =
-    [|_, reserved| assert!(reserved.cancel()), |rounds, _| rounds.scheduler.close()];
+    [|_, reserved| assert!(reserved.cancel()), |rounds, _| assert_eq!(rounds.scheduler.close(), Ok(()))];
   for reserve in REPEATING {
     for end in ends {
       let rounds = Rounds::new();
@@ -152,7 +152,7 @@ fn close_runs_one_more_round_of_a_repeating_task_that_runs_on_close() {
     (0..5).for_each(|_| rounds.tick());
     let before = rounds.count();
 
-    rounds.scheduler.close();
+    assert_eq!(rounds.scheduler.close(), Ok(()));
 
     assert_eq!(rounds.count(), before + 1);
     assert!(kept.upgrade().is_none(), "nobody keeps the task");

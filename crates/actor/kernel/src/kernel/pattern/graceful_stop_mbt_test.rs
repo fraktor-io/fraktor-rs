@@ -50,6 +50,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
 
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -287,8 +288,8 @@ impl Scheduler for TrackedScheduler {
     self.inner.is_ticking_here()
   }
 
-  fn close(&self) {
-    self.inner.close();
+  fn close(&self) -> Result<(), SchedulerCloseError> {
+    self.inner.close()
   }
 }
 

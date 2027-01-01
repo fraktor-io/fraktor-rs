@@ -227,7 +227,7 @@ pub(super) fn close_scheduler_without_log(faults: &Faults) {
   let scheduler = LightArrayRevolverScheduler::new(SchedulerSettings::defaults(), clock);
   scheduler.set_failure_catcher(Some(Arc::new(UnwindCatcher)));
   schedule_for_the_end(faults, &scheduler);
-  scheduler.close();
+  scheduler.close().expect("no tick is in progress");
 }
 
 pub(super) fn close_scheduler_behind_system(faults: &Faults) {
@@ -242,7 +242,7 @@ pub(super) fn close_scheduler_behind_system(faults: &Faults) {
   let scheduler = Arc::clone(executor.scheduler.wheel().expect("the system has its own scheduler"));
   schedule_for_the_end(faults, &scheduler);
   drop(executor);
-  scheduler.close();
+  scheduler.close().expect("no tick is in progress");
 }
 
 /// A boundary that fails as it closes.

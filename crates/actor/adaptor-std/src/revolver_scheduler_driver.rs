@@ -88,7 +88,7 @@ impl RevolverSchedulerDriver {
       fn drop(&mut self) {
         if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| {
           if !self.scheduler.is_closed() {
-            self.scheduler.close();
+            close_and_report(self.scheduler);
           }
         })) {
           report_step_panic(&payload);
@@ -130,9 +130,10 @@ impl RevolverSchedulerDriver {
 
   /// Closes the underlying scheduler, wakes the driver thread, and waits up to
   /// the shutdown timeout (5 s by default) for it to exit. Calling `close`
-  /// more than once is idempotent.
+  /// more than once is idempotent. A timeout, of the scheduler or of the driver
+  /// thread, is written to stderr.
   pub fn close(&self) {
-    self.scheduler.close();
+    close_and_report(&*self.scheduler);
     let (lock, condvar) = &*self.wake;
     {
       let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -177,6 +178,12 @@ impl RevolverSchedulerDriver {
 impl Drop for RevolverSchedulerDriver {
   fn drop(&mut self) {
     self.close();
+  }
+}
+
+fn close_and_report(scheduler: &dyn SchedulerTick) {
+  if let Err(error) = scheduler.close() {
+    eprintln!("RevolverSchedulerDriver: the scheduler did not close cleanly: {error}");
   }
 }
 

@@ -16,7 +16,7 @@
 
 //! The input port through which a driver moves a scheduler's wheel.
 
-use super::TickOutcome;
+use super::{SchedulerCloseError, TickOutcome};
 
 /// Moves a scheduler's wheel one step at a time.
 ///
@@ -30,7 +30,12 @@ pub trait SchedulerTick: Send + Sync {
   fn next_tick(&self) -> TickOutcome;
 
   /// Closes the scheduler. Calling it more than once is the same as once.
-  fn close(&self);
+  ///
+  /// # Errors
+  ///
+  /// Returns [`SchedulerCloseError::TimedOut`] when a tick in progress on a thread
+  /// of the scheduler did not end in time. A later call succeeds.
+  fn close(&self) -> Result<(), SchedulerCloseError>;
 
   /// Returns whether the scheduler has been closed.
   fn is_closed(&self) -> bool;

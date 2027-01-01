@@ -20,7 +20,7 @@
 
 use std::any::Any;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -28,7 +28,8 @@ use std::time::Duration;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogPublisher};
+use fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter;
+use fraktor_actor_kernel::kernel::actor::logging::{ActorLogClass, Error, LogClass, LogEvent, LogLevel, LogPublisher};
 use fraktor_actor_kernel::kernel::actor::scheduler::extension::ExtensionScheduler;
 use fraktor_actor_kernel::kernel::actor::scheduler::{
   AlreadyCancelled, Cancellable, FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask,
@@ -36,6 +37,8 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
 };
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
+use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const SUFFIX: &str = "cluster-scheduler";
@@ -101,7 +104,7 @@ fn a_system_that_ticks_often_enough_lends_its_scheduler() {
     let name = thread_of(&extension);
     assert!(name.starts_with("ExtensionDelegates-scheduler-"), "{name}");
 
-    extension.close();
+    assert_eq!(extension.close(), Ok(()));
 
     assert!(thread_of(&extension).starts_with("ExtensionDelegates-scheduler-"));
     assert!(thread_of(&*system.scheduler()).starts_with("ExtensionDelegates-scheduler-"));
@@ -118,8 +121,8 @@ fn a_system_that_ticks_too_seldom_makes_the_extension_start_a_scheduler_of_its_o
   let name = thread_of(&extension);
   assert!(name.starts_with("ExtensionDedicated-cluster-scheduler-"), "{name}");
 
-  extension.close();
-  extension.close();
+  assert_eq!(extension.close(), Ok(()));
+  assert_eq!(extension.close(), Ok(()));
 
   assert_refused(&extension);
   assert!(thread_of(&*system.scheduler()).starts_with("ExtensionDedicated-scheduler-"));
@@ -139,7 +142,7 @@ fn a_dedicated_scheduler_repeats_tasks_until_it_is_closed() {
     }
   }
 
-  extension.close();
+  assert_eq!(extension.close(), Ok(()));
 
   // `close` has waited for the tick in progress and dropped the tasks, and with them
   // the senders. So each channel ends after what was sent before.
@@ -162,8 +165,85 @@ fn the_end_of_the_system_leaves_a_dedicated_scheduler_to_its_extension() {
 
   assert_refused(&*system.scheduler());
   assert!(thread_of(&extension).starts_with("ExtensionOutlives-cluster-scheduler-"));
-  extension.close();
+  assert_eq!(extension.close(), Ok(()));
   assert_refused(&extension);
+}
+
+/// Answers every level with one and the same word.
+struct OneAnswer(bool);
+
+impl LoggingFilter for OneAnswer {
+  fn is_error_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    self.0
+  }
+
+  fn is_warning_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    self.0
+  }
+
+  fn is_info_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    self.0
+  }
+
+  fn is_debug_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    self.0
+  }
+}
+
+/// The texts of the errors on the event stream of `system`.
+fn errors_of(system: &mut ActorSystem) -> Receiver<Option<String>> {
+  let (report, reports) = channel();
+  let report = Mutex::new(report);
+  let listener = system.function_ref("errors", move |_sender, message| {
+    let text = message.downcast_ref::<Error>().and_then(|error| error.message().map(String::from));
+    report.lock().expect("one message at a time").send(text).unwrap_or(());
+  });
+  assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<Error>()));
+  reports
+}
+
+/// Books a task on `scheduler` that holds its thread until the sender speaks or drops.
+fn hold_the_thread(scheduler: &dyn Scheduler, limit: Duration) -> Sender<()> {
+  let (started, in_tick) = channel();
+  let (release, released) = channel();
+  let (started, released) = (Mutex::new(started), Mutex::new(released));
+  let task = FnSchedulerTask::new(move || {
+    started.lock().expect("one thread runs the task").send(()).unwrap_or(());
+    released.lock().expect("one thread runs the task").recv_timeout(limit).unwrap_or(());
+  });
+  scheduler.schedule_once(TICK, Arc::new(task), inline()).expect("the scheduler is open");
+  in_tick.recv_timeout(limit).expect("the task holds the thread");
+  release
+}
+
+/// `Await.result(stop(), getShutdownTimeout)` throws to the caller of `close`
+/// (`LightArrayRevolverScheduler.scala:199`, `Cluster.scala:516-519`). The log of the
+/// scheduler has no part in it, whether its filter lets errors pass or not (#4007).
+#[test]
+fn close_returns_the_timeout_of_a_dedicated_scheduler_whatever_the_logging_filter_says() {
+  let factor = TestTimeFactor::from_env();
+  let (timeout, limit) = (factor.dilated(Duration::from_millis(50)), factor.dilated(LIMIT));
+  for lets_pass in [false, true] {
+    let mut system = system("ExtensionLateClose", ticking_every(COARSE_TICK));
+    let errors = errors_of(&mut system);
+    let settings = SchedulerSettings::new(TICK).with_shutdown_timeout(timeout);
+    let filter = Arc::new(OneAnswer(lets_pass));
+    let log = LogPublisher::with_filter(&system.event_stream(), "extension", LogClass::new(0), filter);
+    let extension =
+      system.downgrade().start_extension_scheduler(settings, SUFFIX, log).expect("the platform starts a thread");
+    let release = hold_the_thread(&extension, limit);
+
+    let closed = extension.close();
+
+    assert_eq!(closed, Err(SchedulerCloseError::TimedOut { timeout }), "the filter lets errors pass: {lets_pass}");
+    assert_eq!(extension.close(), Ok(()), "only the call that waited times out");
+    assert_refused(&extension);
+    release.send(()).expect("the task still holds the thread");
+    let log = LogPublisher::new(&system.event_stream(), "test", LogClass::new(0));
+    log.log::<&str>(LogLevel::Error, "last", &[]);
+    assert_eq!(errors.recv_timeout(limit), Ok(Some(String::from("last"))), "the scheduler does not log the timeout");
+    system.terminate_and_run();
+  }
 }
 
 /// The dispatcher of the system takes the work of the scheduler of an extension as it
@@ -216,8 +296,9 @@ impl Scheduler for Closing {
     self.schedule_once(initial_delay, task, executor)
   }
 
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     self.closed.fetch_add(1, Ordering::SeqCst);
+    Ok(())
   }
 
   fn max_frequency(&self) -> f64 {
@@ -247,8 +328,8 @@ fn the_factory_of_the_system_makes_the_dedicated_scheduler() {
   let made = made.lock().expect("the factory has ended").clone();
   let expected = [(COARSE_TICK, "ExtensionFactory-scheduler"), (TICK, "ExtensionFactory-cluster-scheduler")];
   assert_eq!(made, expected.map(|(tick, name)| (tick, name.to_owned())));
-  extension.close();
-  extension.close();
+  assert_eq!(extension.close(), Ok(()));
+  assert_eq!(extension.close(), Ok(()));
   assert_eq!(closed.load(Ordering::SeqCst), 1);
 }
 
@@ -262,7 +343,7 @@ fn an_extension_does_not_close_a_scheduler_that_the_factory_gave_the_system_too(
   let system = system("ExtensionShares", ActorSystemSetup::empty().with_setup(factory));
 
   let extension = extension_of(&system);
-  extension.close();
+  assert_eq!(extension.close(), Ok(()));
 
   assert!(!extension.is_dedicated());
   assert_eq!(closed.load(Ordering::SeqCst), 0);

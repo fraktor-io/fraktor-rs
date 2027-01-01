@@ -17,9 +17,10 @@
 //! Replays `../kernel/specs/boundary/extension_scheduler_boundary.qnt` against the
 //! scheduler that an extension of a real `ActorSystem` starts (#3274).
 //!
-//! The boundary has no threads and the walk moves the clock, so the drive of the
-//! system, or a step by hand, moves both wheels. Every compared value is read from the
-//! two schedulers.
+//! Where the boundary has no threads, the walk moves the clock, and the drive of the
+//! system, or a step by hand, moves both wheels. Where it has, a task can hold the thread of
+//! the dedicated scheduler while the extension closes it (#4007). Every compared value is read
+//! from the two schedulers, the log, and the answer of `close`.
 
 mod support {
   mod replay_trail;
@@ -30,19 +31,22 @@ use std::cell::RefCell;
 use std::io;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogPublisher};
+use fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter;
+use fraktor_actor_kernel::kernel::actor::logging::{ActorLogClass, LogClass, LogLevel, LogPublisher};
 use fraktor_actor_kernel::kernel::actor::scheduler::extension::ExtensionScheduler;
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, Scheduler};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_port::scheduler::TickOutcome;
+use fraktor_actor_port::scheduler::{SchedulerCloseError, TickOutcome};
 use fraktor_actor_port::Clock;
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result as QuintResult, State, Step};
@@ -64,6 +68,14 @@ const COARSER_TICK: Duration = Duration::from_millis(100);
 const SOON: Duration = Duration::from_millis(60);
 /// Within this time a scheduler with the coarser tick has run its task, too.
 const LATER: Duration = Duration::from_millis(400);
+/// How long `close` waits for a held tick, which does not end before. So it can be short.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(10);
+/// A thread that should act has done so within this time.
+const LIMIT: Duration = Duration::from_secs(10);
+
+fn dilated(time: Duration) -> Duration {
+  TestTimeFactor::from_env().dilated(time)
+}
 
 /// A clock that the walk moves.
 #[derive(Default)]
@@ -101,6 +113,40 @@ enum Extension {
   Dedicated,
 }
 
+/// What the log of the extension's scheduler does with an error.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(tag = "tag")]
+enum ErrorFilter {
+  Passes,
+  Refuses,
+}
+
+impl LoggingFilter for ErrorFilter {
+  fn is_error_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    *self == Self::Passes
+  }
+
+  fn is_warning_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_info_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_debug_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "tag")]
+enum CloseAnswer {
+  NotAsked,
+  Succeeded,
+  TimedOut,
+}
+
 /// The fields of `State` in the model but the contract.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +156,9 @@ struct Seen {
   system_open: bool,
   extension_ran: bool,
   system_ran: bool,
+  error_filter: ErrorFilter,
+  tick_held: bool,
+  close_answer: CloseAnswer,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -126,6 +175,9 @@ impl Fields for Observed {
       ("systemOpen", state.system_open.to_string()),
       ("extensionRan", state.extension_ran.to_string()),
       ("systemRan", state.system_ran.to_string()),
+      ("errorFilter", format!("{:?}", state.error_filter)),
+      ("tickHeld", state.tick_held.to_string()),
+      ("closeAnswer", format!("{:?}", state.close_answer)),
     ]
   }
 }
@@ -155,11 +207,18 @@ struct Bench {
   clock: Arc<HandClock>,
   system: ActorSystem,
   extension: ExtensionScheduler,
+  log: LogPublisher,
   extension_ran: bool,
   system_ran: bool,
+  /// Raised while the task holds the thread of the dedicated scheduler.
+  tick_held: Arc<AtomicBool>,
+  /// The task lets the thread go when this drops. Without it the boundary has no threads.
+  hold: Option<Sender<()>>,
+  close_answer: CloseAnswer,
 }
 
 impl Bench {
+  /// A system without threads, on a clock that the walk moves.
   fn start(tick: SystemTick) -> Self {
     let clock = Arc::<HandClock>::default();
     let tick = match tick {
@@ -167,16 +226,66 @@ impl Bench {
       | SystemTick::Same => TICK,
       | SystemTick::Coarser => COARSER_TICK,
     };
-    let setup = ActorSystemSetup::empty()
-      .with_setup(ClockSetup::new(Arc::<HandClock>::clone(&clock)))
-      .with_setup(SchedulerSettings::new(tick));
+    let setup =
+      ActorSystemSetup::empty()
+        .with_setup(SchedulerSettings::new(tick))
+        .with_setup(ClockSetup::new(Arc::<HandClock>::clone(&clock)));
     let system = ActorSystem::with_setup("ExtensionSchedulerMbt", Arc::<ThreadlessBoundary>::default(), setup);
-    let log = LogPublisher::new(&system.event_stream(), "extension", LogClass::new(0));
+    Self::extend(clock, system, ErrorFilter::Passes)
+  }
+
+  /// A system with threads, where a task holds the one of the dedicated scheduler.
+  fn start_with_held_tick(filter: ErrorFilter) -> Self {
+    let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(COARSER_TICK));
+    let system = ActorSystem::with_setup("ExtensionSchedulerMbt", Arc::new(ChannelBoundary::new()), setup);
+    let mut bench = Self::extend(Arc::default(), system, filter);
+    bench.hold_tick();
+    bench
+  }
+
+  fn extend(clock: Arc<HandClock>, system: ActorSystem, filter: ErrorFilter) -> Self {
+    let log = LogPublisher::with_filter(&system.event_stream(), "extension", LogClass::new(0), Arc::new(filter));
+    let settings = SchedulerSettings::new(TICK).with_shutdown_timeout(SHUTDOWN_TIMEOUT);
     let extension = system
       .downgrade()
-      .start_extension_scheduler(SchedulerSettings::new(TICK), "cluster-scheduler", log)
-      .expect("no thread is started that the platform could refuse");
-    Self { clock, system, extension, extension_ran: false, system_ran: false }
+      .start_extension_scheduler(settings, "cluster-scheduler", log.clone())
+      .expect("the platform starts the thread, if there is one");
+    Self {
+      clock,
+      system,
+      extension,
+      log,
+      extension_ran: false,
+      system_ran: false,
+      tick_held: Arc::default(),
+      hold: None,
+      close_answer: CloseAnswer::NotAsked,
+    }
+  }
+
+  /// Lets a task hold the thread of the dedicated scheduler until the bench drops.
+  fn hold_tick(&mut self) {
+    let (started, in_tick) = channel();
+    let (hold, released) = channel::<()>();
+    let (started, released) = (Mutex::new(started), Mutex::new(released));
+    let held = Arc::clone(&self.tick_held);
+    let task = FnSchedulerTask::new(move || {
+      held.store(true, Ordering::SeqCst);
+      started.lock().expect("one thread runs the task").send(()).unwrap_or(());
+      // Only the drop of the sender ends this wait.
+      released.lock().expect("one thread runs the task").recv().unwrap_or(());
+      held.store(false, Ordering::SeqCst);
+    });
+    self.hold = Some(hold);
+    self.extension.schedule_once(TICK, Arc::new(task), Arc::new(InlineTaskExecutor::new())).expect("it is open");
+    in_tick.recv_timeout(dilated(LIMIT)).expect("the thread of the dedicated scheduler runs the task");
+  }
+
+  fn close(&mut self) {
+    self.close_answer = match self.extension.close() {
+      | Ok(()) => CloseAnswer::Succeeded,
+      | Err(SchedulerCloseError::TimedOut { .. }) => CloseAnswer::TimedOut,
+    };
   }
 
   fn advance_clock(&self, time: Duration) {
@@ -204,8 +313,12 @@ impl Bench {
   }
 
   fn end_system(&mut self) {
-    drop(self.system.terminate());
-    self.system.run_until_idle();
+    if self.hold.is_some() {
+      drop(self.system.terminate_and_run());
+    } else {
+      drop(self.system.terminate());
+      self.system.run_until_idle();
+    }
   }
 
   fn forget_the_tasks(&mut self) {
@@ -221,6 +334,9 @@ impl Bench {
       system_open: is_open(&*self.system.scheduler()),
       extension_ran: self.extension_ran,
       system_ran: self.system_ran,
+      error_filter: if self.log.is_enabled(LogLevel::Error) { ErrorFilter::Passes } else { ErrorFilter::Refuses },
+      tick_held: self.tick_held.load(Ordering::SeqCst),
+      close_answer: self.close_answer,
     }
   }
 }
@@ -246,6 +362,12 @@ impl ExtensionDriver {
   }
 }
 
+/// What the walk chose for `name`.
+fn pick<'a, T: Deserialize<'a>>(step: &'a dyn StepView, name: &str) -> QuintResult<T> {
+  let value = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("the step picks no `{name}`")))?;
+  Ok(T::deserialize(value.clone())?)
+}
+
 impl State<ExtensionDriver> for Compared<Observed> {
   fn from_driver(driver: &ExtensionDriver) -> QuintResult<Self> {
     let nothing = Seen {
@@ -254,6 +376,9 @@ impl State<ExtensionDriver> for Compared<Observed> {
       system_open: false,
       extension_ran: false,
       system_ran: false,
+      error_filter: ErrorFilter::Passes,
+      tick_held: false,
+      close_answer: CloseAnswer::NotAsked,
     };
     let state = driver.bench.as_ref().map_or(nothing, Bench::seen);
     Ok(Self::observed(Observed { state }, &driver.trail))
@@ -270,16 +395,18 @@ impl ReplayDriver for ExtensionDriver {
     }
     match action {
       | "init" | "release" => self.bench = None,
-      | "start" => {
-        let tick = step.nondet_pick("tick").ok_or_else(|| io::Error::other("the step picks no `tick`"))?;
-        self.start(SystemTick::deserialize(tick.clone())?);
-      },
+      | "start" => self.start(pick(step, "tick")?),
+      | "startWithHeldTick" => self.bench = Some(Bench::start_with_held_tick(pick(step, "ofErrors")?)),
       | "mutantStartDelegatesToACoarseScheduler" => self.start(SystemTick::Coarser),
       | "mutantStartDedicatesBesideAFineScheduler" => self.start(SystemTick::Same),
       | "passTime" => self.bench()?.pass_time(),
-      | "close" | "mutantCloseEndsTheSystemScheduler" | "mutantCloseKeepsTheDedicatedScheduler" => {
+      | "close"
+      | "mutantCloseEndsTheSystemScheduler"
+      | "mutantCloseKeepsTheDedicatedScheduler"
+      | "mutantRefusedTimeoutIsLost"
+      | "mutantTimeoutIsReportedAgain" => {
         let bench = self.bench()?;
-        bench.extension.close();
+        bench.close();
         bench.forget_the_tasks();
       },
       | "endSystem" => {
@@ -359,6 +486,12 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
       "mutantStepCloseKeepsTheDedicatedScheduler",
       "mutantCloseKeepsTheDedicatedScheduler",
       &[("extensionOpen", "true", "false")][..],
+    ),
+    ("mutantStepRefusedTimeoutIsLost", "mutantRefusedTimeoutIsLost", &[("closeAnswer", "Succeeded", "TimedOut")][..]),
+    (
+      "mutantStepTimeoutIsReportedAgain",
+      "mutantTimeoutIsReportedAgain",
+      &[("closeAnswer", "TimedOut", "Succeeded")][..],
     ),
   ];
   for (step, action, found) in mutants {

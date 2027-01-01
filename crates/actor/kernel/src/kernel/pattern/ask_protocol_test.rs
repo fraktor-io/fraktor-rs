@@ -29,6 +29,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::vec::Vec;
 
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 use fraktor_actor_port::{
   scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal,
   WakeSignalFactory,
@@ -176,8 +177,8 @@ impl Scheduler for TrackedScheduler {
     self.inner.is_ticking_here()
   }
 
-  fn close(&self) {
-    self.inner.close();
+  fn close(&self) -> Result<(), SchedulerCloseError> {
+    self.inner.close()
   }
 }
 

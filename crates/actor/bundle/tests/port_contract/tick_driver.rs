@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use fraktor_actor_adaptor_std::RevolverSchedulerDriver;
 #[cfg(feature = "tokio")]
 use fraktor_actor_adaptor_tokio::TokioTickDriver;
-use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
+use fraktor_actor_port::scheduler::{SchedulerCloseError, SchedulerTick, TickOutcome};
 #[cfg(feature = "tokio")]
 use tokio::runtime::{Builder, Runtime};
 
@@ -62,8 +62,9 @@ impl SchedulerTick for ScriptedWheel {
     self.outcomes.lock().unwrap().pop_front().unwrap_or(TickOutcome::Sleep(Duration::from_millis(5)))
   }
 
-  fn close(&self) {
+  fn close(&self) -> Result<(), SchedulerCloseError> {
     self.closes.fetch_add(1, Ordering::SeqCst);
+    Ok(())
   }
 
   fn is_closed(&self) -> bool {

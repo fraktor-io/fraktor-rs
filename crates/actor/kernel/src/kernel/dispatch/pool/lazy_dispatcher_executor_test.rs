@@ -261,7 +261,7 @@ impl Rig {
 
   fn close_scheduler(&self) {
     if let Some(scheduler) = &self.scheduler {
-      scheduler.close();
+      assert_eq!(scheduler.close(), Ok(()));
     }
   }
 }
@@ -732,7 +732,7 @@ fn terminate_during_pinned_creation_recreates_executor_and_runs_task() {
   let dispatcher_weak = Arc::downgrade(&dispatcher);
   let scheduler_clone = Arc::clone(&scheduler);
   *factory.on_create.lock() = Some(Box::new(move || {
-    scheduler_clone.close();
+    assert_eq!(scheduler_clone.close(), Ok(()));
     dispatcher_weak.upgrade().expect("dispatcher alive").terminate();
   }));
 
@@ -799,7 +799,7 @@ fn terminate_while_pinned_creation_has_waiter_recreates_executor_for_both_tasks(
       thread::sleep(dilated(Duration::from_millis(1)));
     }
 
-    scheduler.close();
+    assert_eq!(scheduler.close(), Ok(()));
     dispatcher.terminate();
     release.send(()).unwrap();
     first.join().unwrap();

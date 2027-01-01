@@ -156,13 +156,13 @@ fn a_step_by_hand_moves_the_dedicated_wheel_too() {
 #[test]
 fn a_step_by_hand_goes_on_until_both_wheels_have_closed() {
   let bench = Bench::new(SchedulerSettings::new(TICK));
-  bench.extension.close();
+  assert_eq!(bench.extension.close(), Ok(()));
   assert_eq!(bench.step_to_rest(), TickOutcome::Sleep(COARSE_TICK));
-  bench.system.close();
+  assert_eq!(bench.system.close(), Ok(()));
   assert_eq!(bench.step_to_rest(), TickOutcome::Stopped);
 
   let bench = Bench::new(SchedulerSettings::new(TICK));
-  bench.system.close();
+  assert_eq!(bench.system.close(), Ok(()));
   assert_eq!(bench.step_to_rest(), TickOutcome::Sleep(TICK));
 }
 

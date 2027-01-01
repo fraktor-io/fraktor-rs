@@ -19,11 +19,10 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use core::any::Any;
-use core::time::Duration;
 
 /// An event the scheduler logs, from its driver or from `close`, as Pekko's
-/// `LightArrayRevolverScheduler` writes it to its `LoggingAdapter` or its
-/// `close` throws it.
+/// `LightArrayRevolverScheduler` writes it to its `LoggingAdapter`. A `close` that
+/// times out logs nothing, but returns the error.
 pub(crate) enum SchedulerLogEvent {
   /// A task failed: the message of the failure, the name of the type of the
   /// value it threw, and the value when it panicked
@@ -39,8 +38,4 @@ pub(crate) enum SchedulerLogEvent {
   /// Starting the replacement LARS timer thread failed (`LARS cannot start new
   /// thread, ship’s going down!`, `LightArrayRevolverScheduler.scala:324`).
   DriverRestartFailed { message: Option<String>, cause_type: &'static str, payload: Option<Box<dyn Any + Send>> },
-  /// `close` stopped waiting for the driver's tick after `timeout`, as
-  /// Pekko's `Await.result(stop(), getShutdownTimeout)` throws
-  /// (`LightArrayRevolverScheduler.scala:199`).
-  CloseTimedOut { timeout: Duration },
 }

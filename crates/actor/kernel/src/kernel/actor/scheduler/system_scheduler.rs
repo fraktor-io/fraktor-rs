@@ -19,6 +19,7 @@
 use alloc::string::String;
 use core::any::Any;
 use core::time::Duration;
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::ThreadFactory;
 use fraktor_actor_port::Clock;
@@ -220,12 +221,16 @@ impl SystemScheduler {
   }
 
   /// Closes the scheduler, as `stopScheduler` does (`ActorSystem.scala:1193-1196`).
-  pub(crate) fn close(&self) {
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of the scheduler, which has closed all the same.
+  pub(crate) fn close(&self) -> Result<(), SchedulerCloseError> {
     match &self.selected {
       | Selected::Wheel(wheel) => wheel.close(),
       | Selected::Supplied(supplied) => {
         let _closed = NoteClosed(&supplied.closed);
-        supplied.scheduler.close();
+        supplied.scheduler.close()
       },
     }
   }

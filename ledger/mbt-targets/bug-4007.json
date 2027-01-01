@@ -1,0 +1,18 @@
+{
+  "issue": 4007,
+  "behavior": "close of an extension's dedicated scheduler returns the timeout to its caller when a tick outlasts the shutdown timeout, whatever the filter of the scheduler's log says, and a second close succeeds (Pekko v2.0.0 LightArrayRevolverScheduler.scala:188-199, 256-265, Cluster.scala:498-519)",
+  "spec": "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt",
+  "module": "extension_scheduler_boundary",
+  "run": "aLateCloseUnderARefusingFilterReturnsTheTimeoutTest",
+  "replay": "extension-scheduler",
+  "evidence": {
+    "operation": "Start a dedicated scheduler with a thread in a real system, whose log refuses errors. Let a task hold that thread, call ExtensionScheduler::close, and call it once more",
+    "observation": "The first close returns SchedulerCloseError::TimedOut and the second one returns Ok. Before the fix the first close returned as if all went well, and the filter dropped the log line that said otherwise",
+    "pending": {
+      "quint": "Locally, quint typecheck, quint test and a single-spec quint verify pass. The URL of the CI job is filled in after the merge.",
+      "reach": "Locally, extension_scheduler_matches_cached_walks passes. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, the walks of mutantRefusedTimeoutIsLost and mutantTimeoutIsReportedAgain each differ at their own action in closeAnswer. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with a close that logs the timeout and returns Ok as before, extension_scheduler_matches_cached_walks fails after `close`: closeAnswer is TimedOut in the model and Succeeded in the system. There is no CI record of it."
+    }
+  }
+}

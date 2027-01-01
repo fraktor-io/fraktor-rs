@@ -389,5 +389,5 @@ fn the_background_driver_files_a_task_scheduled_after_its_clock_read() {
     next_wait();
     assert_eq!(fired.load(Ordering::SeqCst), due);
   }
-  fixture.scheduler.close();
+  assert_eq!(fixture.scheduler.close(), Ok(()));
 }

@@ -2259,7 +2259,7 @@
     "quint": [
       "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt#invariant"
     ],
-    "scope": "start_extension_scheduler lends the scheduler of the system when it ticks at least as often as asked, and starts a dedicated one otherwise. close ends the dedicated one alone. The replay drives both schedulers of a real system without threads, and extension_scheduler_test covers the thread names, the repeating tasks, the dispatcher that takes them and a SchedulerSetup (#3274)."
+    "scope": "start_extension_scheduler lends the scheduler of the system when it ticks at least as often as asked, and starts a dedicated one otherwise. close ends the dedicated one alone. close of a dedicated one returns SchedulerCloseError::TimedOut to its caller when a task holds its thread for longer than the shutdown timeout, also when the filter of its log refuses errors, and a second close succeeds (#4007). The replay drives both schedulers of a real system without threads, and closes them in a system with threads. extension_scheduler_test covers the thread names, the repeating tasks, the dispatcher that takes them and a SchedulerSetup (#3274)."
   },
   "extension-scheduler-choice": {
     "lean": [

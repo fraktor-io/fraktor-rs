@@ -587,7 +587,7 @@ fn hand_over(system: &mut ActorSystem, log: &Arc<Log>, threads: &Threads, report
       assert!(scheduler.is_dedicated(), "the system ticks too seldom");
       run_on_close(&scheduler, fault, None);
       arm();
-      scheduler.close();
+      scheduler.close().expect("no tick is in progress");
     },
     | Reporter::SystemScheduler | Reporter::BusyScheduler | Reporter::SchedulerOfLoudTask => {
       let scheduler = system.scheduler();
@@ -599,7 +599,7 @@ fn hand_over(system: &mut ActorSystem, log: &Arc<Log>, threads: &Threads, report
         run_on_close(&*scheduler, waiting, None);
       }
       arm();
-      scheduler.close();
+      scheduler.close().expect("no tick is in progress");
     },
     | Reporter::PublishedError => {
       arm();

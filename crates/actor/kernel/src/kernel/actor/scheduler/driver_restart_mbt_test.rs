@@ -270,7 +270,7 @@ impl Replay {
 
 impl Drop for Replay {
   fn drop(&mut self) {
-    self.scheduler.close();
+    self.scheduler.close().unwrap_or_default();
   }
 }
 

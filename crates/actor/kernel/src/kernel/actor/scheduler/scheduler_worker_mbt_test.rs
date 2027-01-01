@@ -45,6 +45,7 @@ use crate::kernel::actor::scheduler::{
 };
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::UnwindCatcher;
+use fraktor_actor_port::scheduler::SchedulerCloseError;
 use fraktor_actor_port::{Clock, ExecutionFailure};
 
 /// How long a step may take to settle, and how long a tick waits at most.
@@ -124,6 +125,15 @@ struct Rig {
   /// The tick's task called `close`, and whether that `close` returned.
   closing_in_tick: Arc<AtomicBool>,
   closed_in_tick: Arc<AtomicBool>,
+  /// How many calls of `close` returned the timeout to their caller.
+  close_timeouts: Arc<AtomicUsize>,
+}
+
+/// Closes `scheduler`, and counts the timeout that `close` returns.
+fn close_counting(scheduler: &LightArrayRevolverScheduler, timeouts: &AtomicUsize) {
+  if let Err(SchedulerCloseError::TimedOut { .. }) = scheduler.close() {
+    timeouts.fetch_add(1, Ordering::SeqCst);
+  }
 }
 
 impl Rig {
@@ -192,6 +202,7 @@ impl Rig {
       closer: None,
       closing_in_tick: Arc::new(AtomicBool::new(false)),
       closed_in_tick: Arc::new(AtomicBool::new(false)),
+      close_timeouts: Arc::new(AtomicUsize::new(0)),
     }
   }
 
@@ -206,6 +217,7 @@ impl Rig {
     let scheduler: Weak<LightArrayRevolverScheduler> = Arc::downgrade(&self.scheduler);
     let closing = Arc::clone(&self.closing_in_tick);
     let closed = Arc::clone(&self.closed_in_tick);
+    let timeouts = Arc::clone(&self.close_timeouts);
     self
       .scheduler
       .schedule_once(
@@ -217,7 +229,7 @@ impl Rig {
           if end == End::Close {
             closing.store(true, Ordering::SeqCst);
             if let Some(scheduler) = scheduler.upgrade() {
-              scheduler.close();
+              close_counting(&scheduler, &timeouts);
             }
             closed.store(true, Ordering::SeqCst);
             end = ended.recv_timeout(dilated(LIMIT)).unwrap_or(End::Cleanly);
@@ -241,7 +253,8 @@ impl Rig {
   /// Closes the scheduler on a thread of its own.
   fn close(&mut self) {
     let scheduler = Arc::clone(&self.scheduler);
-    self.closer = Some(thread::spawn(move || scheduler.close()));
+    let timeouts = Arc::clone(&self.close_timeouts);
+    self.closer = Some(thread::spawn(move || close_counting(&scheduler, &timeouts)));
     self.await_stopped();
   }
 
@@ -259,7 +272,7 @@ impl Rig {
   }
 
   fn see(&self) -> Seen {
-    let timeouts = self.count(|event| matches!(event, SchedulerLogEvent::CloseTimedOut { .. }));
+    let timeouts = i64::try_from(self.close_timeouts.load(Ordering::SeqCst)).expect("a small count");
     let in_tick_closer = if !self.closing_in_tick.load(Ordering::SeqCst) {
       None
     } else if !self.closed_in_tick.load(Ordering::SeqCst) {
@@ -308,7 +321,7 @@ impl Rig {
       }
       closer.is_finished()
     });
-    self.scheduler.close();
+    self.scheduler.close().expect("the scheduler has stopped before");
     (!ended).then(|| String::from("close did not end"))
   }
 }

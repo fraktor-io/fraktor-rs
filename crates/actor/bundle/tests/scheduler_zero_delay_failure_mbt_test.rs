@@ -352,7 +352,7 @@ impl ReplayDriver for ZeroDelayDriver {
       | "mutantKeptCountsAsRefused" | "mutantKeptTaskIsDropped" => self.world.schedule(Answer::WithoutThread),
       | "runHeld" | "mutantKeptRepeatingTaskEnds" => self.world.run_held(),
       | "passTime" => self.world.pass_time(),
-      | "close" => Scheduler::close(&self.world.scheduler),
+      | "close" => Scheduler::close(&self.world.scheduler)?,
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
     Ok(())
