@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use fraktor_actor_kernel::kernel::actor::supervision::{StackTraceElement, Throwable};
 use fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry;
-use fraktor_remote_kernel::kernel::serialization::remote_deployment::ActorFactoryRegistry;
+use fraktor_remote_kernel::kernel::serialization::remote_deployment::{ActorFactoryRegistry, RemoteDeploymentError};
 use fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTypeRegistry;
 
 const IN_CHILD: &str = "FRAKTOR_TYPE_REGISTRY_DROP_CHILD";
@@ -124,19 +124,41 @@ fn a_later_protobuf_type_takes_the_place_of_an_earlier_one() {
   });
 }
 
+/// Registers a factory that owns the value `number`.
+fn register(
+  registry: &mut ActorFactoryRegistry,
+  class: &str,
+  number: usize,
+  drops: &Drops,
+) -> Result<(), RemoteDeploymentError> {
+  let held = Held::new(number, drops);
+  registry.register(class, move |_| {
+    Held::stay(&held);
+    None
+  })
+}
+
 #[test]
 fn an_actor_registry_drops_its_factories_one_by_one() {
   in_a_child_process("an_actor_registry_drops_its_factories_one_by_one", || {
     let drops = Drops::default();
     let mut registry = ActorFactoryRegistry::new();
-    for (number, class) in [(1, "One"), (2, "Two")] {
-      let held = Held::new(number, &drops);
-      let factory = move |_: &[_]| {
-        Held::stay(&held);
-        None
-      };
-      registry.register(class, factory).expect("the class is new");
-    }
+    register(&mut registry, "One", 1, &drops).expect("the class is new");
+    register(&mut registry, "Two", 2, &drops).expect("the class is new");
+    drop(registry);
+    assert_eq!(drops.seen(), [1, 2]);
+  });
+}
+
+#[test]
+fn an_actor_registry_keeps_the_panic_of_a_factory_that_it_refuses() {
+  in_a_child_process("an_actor_registry_keeps_the_panic_of_a_factory_that_it_refuses", || {
+    let drops = Drops::default();
+    let mut registry = ActorFactoryRegistry::new();
+    register(&mut registry, "One", 1, &drops).expect("the class is new");
+    let refused = register(&mut registry, "One", 2, &drops);
+    assert!(matches!(refused, Err(RemoteDeploymentError::AlreadyRegistered { class_name }) if class_name == "One"));
+    assert_eq!(drops.seen(), [2]);
     drop(registry);
     assert_eq!(drops.seen(), [1, 2]);
   });
