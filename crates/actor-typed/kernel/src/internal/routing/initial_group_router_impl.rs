@@ -95,11 +95,7 @@ impl<T: Send + 'static> InitialGroupRouterImpl<T> {
       let Some(stashed_message) = next_message else {
         return Ok(());
       };
-      let kept = ctx.keep_behavior_on_failure(active_behavior);
       UnstashError::wrapping(ctx, active_behavior, |ctx| active.receive(ctx, stashed_message))?;
-      if kept {
-        ctx.forget_behavior_on_failure();
-      }
     }
   }
 

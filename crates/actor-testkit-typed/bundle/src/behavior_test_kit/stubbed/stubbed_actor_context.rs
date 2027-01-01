@@ -39,7 +39,10 @@ use fraktor_actor_typed_kernel::{
   actor_system::ActorSystemView,
   behavior::{Behavior, Behaviors},
   context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
-  internal::{context::erased::ErasedActorContext, timer::TimerSchedulerImpl},
+  internal::{
+    context::erased::{ErasedActorContext, FailedUnstash},
+    timer::TimerSchedulerImpl,
+  },
   logging::ActorLogger,
   props::Props,
   timer::TimerScheduler,
@@ -111,6 +114,7 @@ pub struct StubbedActorContext<T: 'static> {
   message_adapter_ref: Option<ActorRef<Box<dyn Any + Send>>>,
   on_failure: DropOneByOne<Option<Behavior<T>>>,
   nested_on_failure: DropOneByOne<Vec<(usize, Box<dyn Any + Send>)>>,
+  failed_unstashes: DropOneByOne<Vec<FailedUnstash<T>>>,
   monotonic_now: Duration,
 }
 
@@ -156,6 +160,7 @@ impl<T: Send + 'static> StubbedActorContext<T> {
       message_adapter_ref: None,
       on_failure: DropOneByOne(None),
       nested_on_failure: DropOneByOne::default(),
+      failed_unstashes: DropOneByOne::default(),
       piped_futures: PipedFutures::default(),
       monotonic_now: Duration::ZERO,
     }
@@ -490,6 +495,7 @@ impl StubbedActorContext<Box<dyn Any + Send>> {
       message_adapter_ref: self.message_adapter_ref,
       on_failure: DropOneByOne(None),
       nested_on_failure: DropOneByOne::default(),
+      failed_unstashes: DropOneByOne::default(),
       monotonic_now: self.monotonic_now,
       piped_futures: self.piped_futures,
     }
@@ -977,6 +983,14 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
 
   fn forget_behavior_on_failure(&mut self) {
     ActorContext::forget_behavior_on_failure(self);
+  }
+
+  fn tie_behavior_to_failure(&mut self, failure: &Arc<()>) {
+    FailedUnstash::tie(&mut self.failed_unstashes, failure, &mut self.on_failure, &mut self.nested_on_failure);
+  }
+
+  fn recall_behavior_of_failure(&mut self, failure: &Arc<()>) {
+    FailedUnstash::recall(&mut self.failed_unstashes, failure, &mut self.on_failure, &mut self.nested_on_failure);
   }
 
   fn take_behavior_on_failure_erased(&mut self, expected_type: TypeId) -> Option<Box<dyn Any>> {

@@ -30,6 +30,7 @@ use crate::{
   context::{EffectorScope, ErasedMessageAdapter},
   internal::{
     adapter::{logger::KernelActorLogger, KernelActorSystemView},
+    context::erased::FailedUnstash,
     timer::{actor::ActorTimers, ErasedTimerPayload},
   },
 };
@@ -62,8 +63,11 @@ pub(crate) struct ActorAdapterColdState<T: 'static> {
   pub(crate) receive_timeout_message: DropOneByOne<Option<ErasedTimerPayload>>,
   pub(crate) nested_on_failure: DropOneByOne<Vec<(usize, Box<dyn Any + Send>)>>,
   pub(crate) effector_scope: EffectorScope,
-  /// The behavior a failed unstash leaves behind, until the actor moves on.
+  /// The behavior of the failed unstash whose failure a supervisor or the actor handles, until the
+  /// actor moves on.
   pub(crate) on_failure: DropOneByOne<Option<Behavior<T>>>,
+  /// The behaviors that failed in an unstash in this turn.
+  pub(crate) failed_unstashes: DropOneByOne<Vec<FailedUnstash<T>>>,
   /// Post-stop callback deferred when an initial behavior stops during `pre_start`.
   pub(crate) post_stop_callback: DropOneByOne<Option<Arc<dyn Fn() + Send + Sync>>>,
   /// Made the first time the behavior asks for it.
@@ -88,6 +92,7 @@ impl<T: 'static> ActorAdapterColdState<T> {
       nested_on_failure: DropOneByOne::default(),
       effector_scope: EffectorScope::default(),
       on_failure: DropOneByOne::default(),
+      failed_unstashes: DropOneByOne::default(),
       post_stop_callback: DropOneByOne::default(),
       logger: OnceCell::new(),
       system: OnceCell::new(),

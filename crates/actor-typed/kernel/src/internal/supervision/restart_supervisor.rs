@@ -234,8 +234,6 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       let described = logger.describe_failure(pre_err.error()).unwrap_or_else(|| pre_err.error().clone());
       logger.log(LogLevel::Error, "failure during PreRestart", Some(FailureCause::from(described)), None);
     }
-    // What an unstash at `PreRestart` keeps goes with its failure, which nobody handles.
-    ctx.forget_behavior_on_failure();
   }
 
   fn is_restarting(&self) -> bool {
@@ -518,13 +516,9 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     error: &ActorError,
     nested: Option<&Behavior<T>>,
   ) -> Option<(Behavior<T>, usize)> {
-    let unstashed = if UnstashError::is_around(error) { Self::take_unstashed(ctx, nested.is_some()) } else { None };
-    let Some(nested) = nested else {
-      return unstashed;
-    };
-    // What an unstash outside this supervisor keeps is not the target, and must not stay behind.
-    ctx.forget_behavior_on_failure();
-    unstashed.or_else(|| Some((nested.clone(), 0)))
+    let unstashed =
+      if UnstashError::recall_behavior(ctx, error) { Self::take_unstashed(ctx, nested.is_some()) } else { None };
+    unstashed.or_else(|| nested.map(|nested| (nested.clone(), 0)))
   }
 
   /// Takes the kept behavior that an unstash ran `is_nested` in the behavior below this supervisor or in
@@ -532,7 +526,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
   ///
   /// An unstash keeps its behavior once for each interceptor around it. This takes the one of this
   /// supervisor's message type with the fewest of them, which the signal then goes past. It answers
-  /// `None` for what an unstash further out keeps.
+  /// `None` for the failure of an unstash further out.
   fn take_unstashed(ctx: &mut dyn ActorContext<T>, is_nested: bool) -> Option<(Behavior<T>, usize)> {
     let erased = ctx.as_erased_context()?;
     let depth = erased.nesting_depth() + usize::from(is_nested);

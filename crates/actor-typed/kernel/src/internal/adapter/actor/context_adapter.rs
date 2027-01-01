@@ -67,7 +67,7 @@ use crate::{
       logger::KernelActorLogger,
       AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage, KernelActorSystemView,
     },
-    context::erased::{ErasedActorContext, ErasedTimerSchedulerView},
+    context::erased::{ErasedActorContext, ErasedTimerSchedulerView, FailedUnstash},
     supervision::SupervisorSignal,
     timer::{
       actor::{ActorTimers, ActorTimersHandle},
@@ -809,6 +809,18 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
 
   fn forget_behavior_on_failure(&mut self) {
     ActorContext::forget_behavior_on_failure(self);
+  }
+
+  fn tie_behavior_to_failure(&mut self, failure: &Arc<()>) {
+    if let Some(cold) = self.state.cold_mut() {
+      FailedUnstash::tie(&mut cold.failed_unstashes, failure, &mut cold.on_failure, &mut cold.nested_on_failure);
+    }
+  }
+
+  fn recall_behavior_of_failure(&mut self, failure: &Arc<()>) {
+    if let Some(cold) = self.state.cold_mut() {
+      FailedUnstash::recall(&mut cold.failed_unstashes, failure, &mut cold.on_failure, &mut cold.nested_on_failure);
+    }
   }
 
   fn take_behavior_on_failure_erased(&mut self, expected_type: TypeId) -> Option<Box<dyn Any>> {

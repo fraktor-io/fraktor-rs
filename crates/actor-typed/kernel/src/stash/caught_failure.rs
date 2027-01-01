@@ -18,6 +18,15 @@ pub(crate) enum CaughtFailure {
 }
 
 impl CaughtFailure {
+  /// Returns the error that was returned or raised, or `None` for a panic with
+  /// anything else.
+  pub(crate) fn error(&self) -> Option<&ActorError> {
+    match self {
+      | Self::Returned(error) => Some(error),
+      | Self::Panicked(payload) => payload.downcast_ref::<ActorError>(),
+    }
+  }
+
   /// Returns the failure as an error, whichever way it came.
   pub(crate) fn into_error(self) -> ActorError {
     match self {
