@@ -84,6 +84,59 @@ fn a_named_context_sends_two_consecutive_nested_reports_to_the_standard_output()
   assert!(stream.unsubscribe(Some(subscriber), EventClass::of::<Error>()), "the subscription is removed");
 }
 
+/// Work that a subscriber puts off runs when the report is over, and still counts as a part of it.
+#[test]
+fn work_that_a_report_has_left_behind_takes_its_guard_again() {
+  let (context, other) = (Some(17), Some(19));
+  let mut system = ActorSystem::new("DispatchFailureReportingResumeTest", Arc::new(ChannelBoundary::new()));
+  let stream = EventStream::new(system.downgrade(), false);
+  let deliveries = Arc::new(AtomicUsize::new(0));
+  let subscriber = {
+    let deliveries = Arc::clone(&deliveries);
+    system.function_ref("reader", move |_: Option<&ActorRef>, _: Message| {
+      deliveries.fetch_add(1, Ordering::SeqCst);
+      assert!(DispatchFailureReporting::is_reporting(|| context), "the subscriber runs inside the report");
+      assert!(!DispatchFailureReporting::is_reporting(|| other), "another context makes no report");
+      assert!(!DispatchFailureReporting::is_reporting(|| None), "a context without a name is never known");
+    })
+  };
+  let report =
+    |event| DispatchFailureReporting::report_from(context, &stream, Error::new(String::from("test"), 0, event));
+  assert!(stream.subscribe(Some(subscriber.clone()), EventClass::of::<Error>()), "the subscription is new");
+  report("outer");
+  assert_eq!(deliveries.load(Ordering::SeqCst), 1);
+  assert!(!DispatchFailureReporting::is_reporting(|| context), "the report is over");
+
+  DispatchFailureReporting::resume_with(context, || {
+    assert!(DispatchFailureReporting::is_reporting(|| context));
+    report("put off");
+    DispatchFailureReporting::resume_with(context, || report("put off twice"));
+    report("behind the inner work");
+  });
+  assert_eq!(deliveries.load(Ordering::SeqCst), 1, "the work is a part of the report, also behind inner work");
+  assert!(!DispatchFailureReporting::is_reporting(|| context), "the work is over");
+
+  report("after");
+  assert_eq!(deliveries.load(Ordering::SeqCst), 2, "the next report reaches the stream again");
+  assert!(stream.unsubscribe(Some(subscriber), EventClass::of::<Error>()), "the subscription is removed");
+}
+
+/// The guard cannot tell the nesting of a context without a name, so such work runs without it.
+#[test]
+fn work_on_a_context_named_usize_max_takes_no_guard() {
+  DispatchFailureReporting::resume_with(Some(usize::MAX), || {
+    assert!(!DispatchFailureReporting::is_reporting(|| Some(usize::MAX)));
+  });
+}
+
+#[test]
+fn work_that_panics_gives_the_guard_back() {
+  let context = Some(23);
+  let work = || DispatchFailureReporting::resume_with(context, || panic!("expected panic of the work"));
+  assert!(panic::catch_unwind(work).is_err());
+  assert!(!DispatchFailureReporting::is_reporting(|| context), "the unwind gives it back");
+}
+
 #[test]
 fn reentering_reporting_panics_with_the_name_and_both_places() {
   let (done_tx, done_rx) = mpsc::channel();

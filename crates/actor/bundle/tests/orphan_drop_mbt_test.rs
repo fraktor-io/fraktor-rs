@@ -132,13 +132,14 @@ fn assert_shows(name: &str, route: Route, expected: &[(Listener, Shown, Shown)])
 
 /// Nobody hears of the value. The log of a running system gets one error when its drop panics, and what
 /// the reader of the log does with that reaches the sender no more than the drop does.
-const LOGGED_ONCE: [(Listener, Shown, Shown); 3] = {
+const LOGGED_ONCE: [(Listener, Shown, Shown); 4] = {
   let quiet = shown(0, 0, Raised::NoPanic);
   let loud = shown(0, 1, Raised::NoPanic);
   [
     (Listener::Nobody, quiet, loud),
     (Listener::LogPanics, quiet, loud),
     (Listener::LogPublishes, quiet, Shown { answers: 1, ..loud }),
+    (Listener::LogTells, quiet, Shown { answers: 1, ..loud }),
   ]
 };
 
@@ -174,6 +175,17 @@ const CLEANED_UP: [(Listener, Shown, Shown); 2] =
 
 const CLEANED_UP_AT_STOPPED_ACTOR: [(Listener, Shown, Shown); 2] =
   [CLEANED_UP[0], (Listener::CleansUpAndPanics, RAISED_AT_STOPPED_ACTOR[1].1, RAISED_AT_STOPPED_ACTOR[1].2)];
+
+/// The reader of the log tells the dead letters one more value, which waits behind the publication under way. Its
+/// drop is a part of the report that it answers, whether it is published or a panic drops it unheard.
+const TOLD_IN_A_REPORT: [(Listener, Shown, Shown); 2] = [
+  LOGGED_ONCE[3],
+  (
+    Listener::PanicsAndLogTells,
+    shown(1, 0, Raised::ByListener),
+    Shown { answers: 1, ..shown(1, 1, Raised::ByListener) },
+  ),
+];
 
 const fn with_letters(heard: usize, errors: usize, raised: Raised) -> Shown {
   Shown { letters: LETTERS, ..shown(heard, errors, raised) }
@@ -455,6 +467,17 @@ fn a_mailbox_that_is_cleaned_up_in_a_publication_of_a_stopped_actor() {
   assert_shows(name, Route::StoppedActor, &CLEANED_UP_AT_STOPPED_ACTOR);
 }
 
+#[test]
+fn a_letter_that_the_reader_of_the_log_tells() {
+  assert_shows("a_letter_that_the_reader_of_the_log_tells", Route::DeadLettersMessage, &TOLD_IN_A_REPORT);
+}
+
+#[test]
+fn a_letter_that_the_reader_of_the_log_tells_on_the_thread_of_the_sender() {
+  let name = "a_letter_that_the_reader_of_the_log_tells_on_the_thread_of_the_sender";
+  assert_shows(name, Route::SenderThreadLetter, &TOLD_IN_A_REPORT);
+}
+
 /// The event sink of a system is handed each dead letter behind the subscribers, in the same publication.
 #[test]
 fn dead_letters_beside_an_event_sink() {
@@ -505,23 +528,26 @@ struct Case {
 impl Case {
   /// Every value of the model: each way with each listener that hears of something there.
   fn all() -> Vec<Self> {
-    let heard = [Listener::Nobody, Listener::Hears, Listener::Panics, Listener::LogPanics, Listener::LogPublishes];
-    let logged = [Listener::Nobody, Listener::LogPanics, Listener::LogPublishes];
+    let logged = [Listener::Nobody, Listener::LogPanics, Listener::LogPublishes, Listener::LogTells];
     let queued = [
       Listener::Nobody,
       Listener::Hears,
       Listener::Panics,
       Listener::LogPanics,
       Listener::LogPublishes,
+      Listener::LogTells,
       Listener::RaisesLetters,
       Listener::RaisesAndPanics,
       Listener::CleansUp,
       Listener::CleansUpAndPanics,
+      Listener::PanicsAndLogTells,
     ];
+    let heard = &queued[..6];
+    let posted = [heard, &queued[10..]].concat();
     let listeners: [(Route, &[Listener]); 29] = [
-      (Route::PublishedEvent, &heard),
+      (Route::PublishedEvent, heard),
       (Route::StreamBehindSystem, &[Listener::Nobody]),
-      (Route::BusEvent, &heard),
+      (Route::BusEvent, heard),
       (Route::IgnoredMessage, &[Listener::Nobody]),
       (Route::MissingSender, &[Listener::Nobody]),
       (Route::PathBehindSystem, &[Listener::Nobody]),
@@ -531,22 +557,22 @@ impl Case {
       (Route::PatternWithoutMatch, &logged),
       (Route::TempContainer, &logged),
       (Route::UnansweredIdentify, &logged),
-      (Route::BroadcastMessage, &heard),
-      (Route::RoutedMessage, &heard),
-      (Route::LogicBroadcast, &heard),
+      (Route::BroadcastMessage, heard),
+      (Route::RoutedMessage, heard),
+      (Route::LogicBroadcast, heard),
       (Route::EmptyGroup, &logged),
-      (Route::ScatteredMessage, &heard),
-      (Route::GossipMessage, &heard),
-      (Route::SeveralRoutees, &heard),
-      (Route::SelectedRoutees, &heard),
+      (Route::ScatteredMessage, heard),
+      (Route::GossipMessage, heard),
+      (Route::SeveralRoutees, heard),
+      (Route::SelectedRoutees, heard),
       (Route::NoRoutee, &logged),
-      (Route::StoppedActor, &queued),
-      (Route::DeadLettersMessage, &heard),
-      (Route::WrappedDeadLetter, &queued),
-      (Route::StoppedFunctionMessage, &heard),
-      (Route::MissingPath, &heard),
-      (Route::MissingSelection, &heard),
-      (Route::SuppressedMessage, &heard),
+      (Route::StoppedActor, &queued[..10]),
+      (Route::DeadLettersMessage, &posted),
+      (Route::WrappedDeadLetter, &queued[..10]),
+      (Route::StoppedFunctionMessage, heard),
+      (Route::MissingPath, &posted),
+      (Route::MissingSelection, &posted),
+      (Route::SuppressedMessage, heard),
       (Route::SenderThreadLetter, &queued),
     ];
     let pairs = listeners.into_iter().flat_map(|(route, listeners)| listeners.iter().map(move |on| (route, *on)));
@@ -636,7 +662,7 @@ impl ReplayDriver for DropDriver {
     }
     match action {
       | "init" => (self.case, self.shown) = (None, Shown::NOTHING),
-      | "prepareAny" | "prepareLoud" | "prepareFor" | "prepareBurst" | "prepareCleanup" | "prepareAlong" => {
+      | "prepareAny" | "prepareFor" | "prepareOne" | "prepareAlong" => {
         self.case = Some(pick(step, "parcel")?);
       },
       | "rest" => {},
@@ -716,7 +742,7 @@ const ESCAPES: &[ExpectedDiff] = &[("raised", "ByDrop", "NoPanic")];
 const ESCAPES_UNLOGGED: &[ExpectedDiff] = &[("raised", "ByDrop", "NoPanic"), ("errors", "0", "1")];
 
 /// Each broken step of the model, with the fields in which the kernel differs from it.
-const MUTANTS: [(&str, &[ExpectedDiff]); 44] = [
+const MUTANTS: [(&str, &[ExpectedDiff]); 47] = [
   ("PublishedEventEscapes", ESCAPES_UNLOGGED),
   ("StreamBehindSystemEscapes", ESCAPES),
   ("BusEventEscapes", ESCAPES_UNLOGGED),
@@ -760,6 +786,9 @@ const MUTANTS: [(&str, &[ExpectedDiff]); 44] = [
   ("ListenerPanicIsLost", &[("raised", "NoPanic", "ByListener")]),
   ("LogPanicGoesOn", &[("raised", "ByListener", "NoPanic")]),
   ("LogFeedsItself", &[("errors", "2", "1"), ("answers", "2", "1")]),
+  ("SharedQueueFeedsLog", &[("errors", "2", "1"), ("answers", "2", "1")]),
+  ("ThreadQueueFeedsLog", &[("errors", "2", "1"), ("answers", "2", "1")]),
+  ("DroppedLetterFeedsLog", &[("errors", "2", "1"), ("answers", "2", "1")]),
   ("ValueStays", &[("dropped", "0", "1")]),
 ];
 

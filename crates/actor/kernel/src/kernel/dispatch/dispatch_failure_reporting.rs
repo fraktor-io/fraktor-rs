@@ -19,6 +19,8 @@
 use alloc::vec::Vec;
 use core::any::Any;
 
+use portable_atomic::{AtomicUsize, Ordering};
+
 use crate::kernel::actor::logging::{
   std_out::{StandardOutLogger, StdOutLogger},
   LogEvent,
@@ -37,6 +39,11 @@ const NO_CONTEXT: usize = usize::MAX;
 /// The execution contexts publishing a report right now.
 static REPORTING: StaticLockCell<Vec<usize>> =
   StaticLockCell::new_static("DispatchFailureReporting::reporting", Vec::new());
+
+/// The length of [`REPORTING`], for a question that must not take its lock.
+///
+/// A context finds its own entry counted: it wrote the number itself, or a later one that counts it too.
+static REPORTS: AtomicUsize = AtomicUsize::new(0);
 
 /// Reports dispatch failures without re-entering dispatch.
 ///
@@ -98,6 +105,24 @@ impl DispatchFailureReporting {
       | None => StandardOutLogger.print(&event),
     }
   }
+
+  /// Returns whether the context that `context` names is publishing a report.
+  ///
+  /// `context` is asked only while some context does, so the answer costs one read otherwise.
+  pub(crate) fn is_reporting(context: impl FnOnce() -> Option<usize>) -> bool {
+    REPORTS.load(Ordering::Relaxed) != 0
+      && context().is_some_and(|context| REPORTING.with(|reporting| reporting.contains(&context)))
+  }
+
+  /// Runs `work` as a part of a report that `context` has made.
+  ///
+  /// In Pekko a subscriber finishes all of its work inside the report. What it has put off here, such as
+  /// a dead letter that waits for its turn, runs when the report is over. It takes the guard again, so that
+  /// its failures go to the standard output, and not to the subscriber that would put off the next one.
+  pub(crate) fn resume_with(context: Option<usize>, work: impl FnOnce()) {
+    let _publishing = context.filter(|context| *context != NO_CONTEXT).and_then(Publishing::enter);
+    work();
+  }
 }
 
 /// The mark of a context publishing a report, removed when dropped.
@@ -112,6 +137,7 @@ impl Publishing {
         return false;
       }
       reporting.push(context);
+      REPORTS.store(reporting.len(), Ordering::Relaxed);
       true
     });
     entered.then(|| Self { context })
@@ -124,6 +150,7 @@ impl Drop for Publishing {
       if let Some(at) = reporting.iter().position(|context| *context == self.context) {
         reporting.swap_remove(at);
       }
+      REPORTS.store(reporting.len(), Ordering::Relaxed);
     });
   }
 }
