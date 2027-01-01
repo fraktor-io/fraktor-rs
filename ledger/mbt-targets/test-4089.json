@@ -1,0 +1,18 @@
+{
+  "issue": 4089,
+  "behavior": "A collection of the actor kernel drops the values of the user that it lets go of one by one and keeps the panic of each drop inside. That holds for a removal, a clear, a value that is put in again, the copies of a value that the caller gets, a copy of the collection, and the collection itself, also while its owner panics. A BoundedBlockingQueue over a VecDeque is the exception: it isolates every removal, but its owner has to empty it before it ends, and no crate has such a queue outside of tests. No such panic reaches the caller or takes the place of the panic of the owner, no two of them meet, and no value stays behind. Pekko v2.0.0 keeps the values in plain references and leaves them to the garbage collector (actor/src/main/scala/org/apache/pekko/util/RecencyList.scala:60-136, actor/src/main/scala/org/apache/pekko/util/MessageBuffer.scala:57-262)",
+  "spec": "crates/actor/kernel/specs/boundary/collection_value_drop_boundary.qnt",
+  "module": "collection_value_drop_boundary",
+  "run": "theCallerGetsEachValueOnceTest",
+  "replay": "collection-value-drop",
+  "evidence": {
+    "operation": "Up to three items, all of whose values panic as they are dropped, go into each of the 11 real collections: BoundedBlockingQueue over a PriorityBackingQueue and over a VecDeque, DoubleLinkedList, RecencyList, FrequencyList, SegmentedRecencyList, MessageBuffer, MessageBufferMap, Index, TypedMultiMap and WildcardIndex. Every call that lets go of values runs, and the collection or a copy of it ends unused or behind a panic of its owner. The queue over a VecDeque is empty by then",
+    "observation": "The items, the values that are still alive, the panics that meet another one with no catch between them, and the panics that reach the caller or hide the one of the owner all follow the model. The walks let go of several values in every way that each collection knows. The eleven broken models differ at their own action and in the fields that it is about",
+    "pending": {
+      "quint": "Locally, quint test passes all 19 runs and the invariant holds in 20,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, collection_value_drop_mbt passes live and from the cache. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, collection_value_drop_mbt_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the collections of main at b69b4e51d0 the cached replay fails at step 2 of the first walk: a value of the Index stays, two panics meet, and one reaches the caller. It also fails with any one of the 12 collection files taken from there. The URL of a CI job is not available for that state."
+    }
+  }
+}
