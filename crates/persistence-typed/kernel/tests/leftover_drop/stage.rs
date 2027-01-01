@@ -15,17 +15,19 @@
 // This file has been modified from the Apache Pekko original.
 
 //! A persistent actor that ends while values wait in it whose `Drop` panics (#3933, #3906), or that goes on
-//! after a state whose `Drop` panics has been replaced (#3997). The test drives the system on its own
-//! thread.
+//! after a state whose `Drop` panics has been replaced (#3997), or that recovers from events whose `Drop`
+//! panics (#4016). The test drives the system on its own thread.
 
-use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::{Error as ErrorEvent, LogEvent};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal, SupervisorStrategy};
@@ -34,6 +36,7 @@ use fraktor_actor_typed_kernel::stash::StashBuffer;
 use fraktor_persistence_kernel::extension::PluginSettings;
 use fraktor_persistence_kernel::snapshot::SnapshotStore;
 use fraktor_persistence_port::durable_state::DurableStateRecord;
+use fraktor_persistence_port::journal::{JournalPort, JournalRecord, JournalWriteBatch};
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed_kernel::signal::EffectorSignal;
 use fraktor_persistence_typed_kernel::state::{StateEffectorSignal, StateSourcedEffector, StateSourcedEffectorConfig};
@@ -44,7 +47,7 @@ use serde::{Deserialize, Serialize};
 
 use super::held_snapshots::HeldSnapshots;
 use crate::effector::{persistence_setup, run_until_idle, test_kit_with_setup, Answer, HeldJournal, TestKit};
-use crate::state_sourced_effector::{HeldStore, InStore};
+use crate::state_sourced_effector::{now, HeldStore, InStore};
 
 /// A backoff that never ends in a test.
 const NEVER: Duration = Duration::from_secs(3600);
@@ -57,6 +60,9 @@ const TEXT: i32 = 20;
 
 const SNAPSHOT_STORE: &str = "held-snapshots";
 
+/// What the event handler panics with.
+const HANDLER_FAILURE: &str = "the event handler fails";
+
 /// What a value of the user belongs to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Owner {
@@ -64,6 +70,8 @@ pub(super) enum Owner {
   Command,
   /// An event or the callback of the open write.
   Write,
+  /// An event that the event adapter makes during a recovery.
+  Replayed,
   /// A state of the aggregate, before the open write or after it.
   State,
   /// The function of an unstash that the aggregate asked for. Its drop panics from the beginning.
@@ -103,6 +111,8 @@ struct Journal {
   /// Whether the aggregate deletes its state now. The initial state that it makes for that owns a value.
   deletes: bool,
   errors: usize,
+  /// How many `Error`s name the failure of the event handler.
+  handler_errors: usize,
   pre_restarts: usize,
   post_stops: usize,
   parent_told: usize,
@@ -136,6 +146,11 @@ impl Notes {
     self.with(|journal| journal.armed = vec![Owner::State]);
   }
 
+  /// Lets the drops of replayed events and of states panic.
+  fn arm_replayed_events(&self) {
+    self.with(|journal| journal.armed = vec![Owner::Replayed, Owner::State]);
+  }
+
   fn assert_accepted(&self) {
     assert!(!self.with(|journal| journal.refuses_writes), "the write is refused");
   }
@@ -158,17 +173,19 @@ impl Notes {
     });
     !matches!(signal, Signal::MessageAdaptionFailure(_))
   }
-}
 
-impl EventSink for Notes {
-  fn publish(&self, event: &dyn LogEvent) {
-    if event.level() == LogLevel::Error && event.message().is_some_and(|text| text.contains("panics (expected)")) {
-      self.with(|journal| journal.errors += 1);
-    }
-  }
-
-  fn as_any(&self) -> &(dyn Any + Send + Sync) {
-    self
+  /// Counts the `Error`s that the system and the supervisor of the aggregate log.
+  fn listen(&self, system: &ActorSystem) {
+    let notes = self.clone();
+    let listener = system.downgrade().function_ref("errors", move |_: Option<&ClassicActorRef>, event: Message| {
+      let text = event.downcast_ref::<ErrorEvent>().and_then(LogEvent::message).unwrap_or_default();
+      let (drop_failed, handler_failed) = (text.contains("panics (expected)"), text.contains(HANDLER_FAILURE));
+      notes.with(|journal| {
+        journal.errors += usize::from(drop_failed);
+        journal.handler_errors += usize::from(handler_failed);
+      });
+    });
+    system.event_stream().subscribe(Some(listener), EventClass::of::<ErrorEvent>());
   }
 }
 
@@ -208,6 +225,8 @@ enum Event {
     held: Held,
     takes_snapshot: bool,
   },
+  /// An event that the adapter makes from a stored one.
+  Replayed(#[expect(dead_code, reason = "the value is only kept until the event goes")] Held),
 }
 
 #[derive(Clone)]
@@ -310,6 +329,8 @@ struct AsText {
   notes: Notes,
   /// Whether a state that the store gives back owns a value.
   loads_value: bool,
+  /// How many events with a value a stored event becomes. Without any it becomes a plain one.
+  replays: usize,
 }
 
 impl EventAdapter<Event> for AsText {
@@ -322,7 +343,10 @@ impl EventAdapter<Event> for AsText {
   }
 
   fn adapt_from_journal(&self, _: &Message, _: &str) -> Result<Vec<Event>, ActorError> {
-    Ok(vec![Event::Plain])
+    if self.replays == 0 {
+      return Ok(vec![Event::Plain]);
+    }
+    Ok((0..self.replays).map(|_| Event::Replayed(self.notes.value(Owner::Replayed))).collect())
   }
 }
 
@@ -351,6 +375,9 @@ enum Plan {
   BackOff,
   /// The store holds a state already, which replaces the initial one.
   Stored,
+  /// The journal holds an event already, which the adapter turns into `events` events. The event handler
+  /// fails for each of them when it `refuses` them.
+  Replay { events: usize, refuses: bool },
   /// There is no store, so the aggregate fails to start.
   WithoutStore,
 }
@@ -364,7 +391,8 @@ impl Plan {
   }
 
   fn adapter(self, notes: &Notes) -> AsText {
-    AsText { notes: notes.clone(), loads_value: self == Self::Stored }
+    let replays = if let Self::Replay { events, .. } = self { events } else { 0 };
+    AsText { notes: notes.clone(), loads_value: self == Self::Stored, replays }
   }
 }
 
@@ -380,7 +408,11 @@ fn missing_plugin() -> PersistencePluginId {
 
 fn event_sourced(notes: &Notes, plan: Plan, adapter: &Adapter) -> Behavior<Order> {
   let (applied, tagged, signals, adapter) = (notes.clone(), notes.clone(), notes.clone(), Arc::clone(adapter));
-  let apply = move |state: Tally, _: &Event| Tally(state.0.or_else(|| Some(applied.value(Owner::State))));
+  let refuses = matches!(plan, Plan::Replay { refuses: true, .. });
+  let apply = move |state: Tally, event: &Event| {
+    assert!(!(refuses && matches!(event, Event::Replayed(_))), "{HANDLER_FAILURE}");
+    Tally(state.0.or_else(|| Some(applied.value(Owner::State))))
+  };
   let mut config = EventSourcedEffectorConfig::new(ORDERS, plan.initial(notes), apply, plan.adapter(notes))
     .with_snapshot_adapter(plan.adapter(notes))
     .with_snapshot_when(|_, event, _| matches!(event, Event::Holding { takes_snapshot: true, .. }))
@@ -395,7 +427,7 @@ fn event_sourced(notes: &Notes, plan: Plan, adapter: &Adapter) -> Behavior<Order
   config = match plan {
     | Plan::BackOff => config.with_on_persist_failure(SupervisorStrategy::restart_with_backoff(NEVER, NEVER, 0.0)),
     | Plan::WithoutStore => config.with_journal_plugin(missing_plugin()),
-    | Plan::Restart | Plan::Stored => config,
+    | Plan::Restart | Plan::Stored | Plan::Replay { .. } => config,
   };
   EventSourcedEffector::behavior(config, move |ctx, _, effector| {
     notes.with(|journal| journal.effector = Some(effector.clone()));
@@ -420,7 +452,7 @@ fn state_sourced(notes: &Notes, plan: Plan, adapter: &Adapter, store: &HeldStore
   let notes = notes.clone();
   config = match plan {
     | Plan::WithoutStore => config.with_durable_state_store_plugin_id(missing_plugin()),
-    | Plan::Restart | Plan::BackOff | Plan::Stored => config.in_store("test.state", store),
+    | Plan::Restart | Plan::BackOff | Plan::Stored | Plan::Replay { .. } => config.in_store("test.state", store),
   };
   if plan == Plan::BackOff {
     config = config.with_on_persist_failure(SupervisorStrategy::restart_with_backoff(NEVER, NEVER, 0.0));
@@ -443,6 +475,26 @@ fn state_sourced(notes: &Notes, plan: Plan, adapter: &Adapter, store: &HeldStore
       effector.persist_state(ctx, state, move |_, _| Ok(go_on(&notes, callback)))
     }))
   })
+}
+
+/// Puts one event into `journal`.
+fn store_event(journal: &HeldJournal) {
+  let record = JournalRecord {
+    persistence_id: ORDERS.into(),
+    sequence_nr: 1,
+    payload: b"event".to_vec(),
+    serializer_id: TEXT,
+    manifest: "".into(),
+    adapter_manifest: "".into(),
+    writer_uuid: "an earlier writer".into(),
+    timestamp_millis: 0,
+    tags: Vec::new(),
+    deleted: false,
+  };
+  let batch = JournalWriteBatch::new(ORDERS.into(), vec![record]).expect("one persistence ID");
+  let write = journal.write_messages(vec![batch]);
+  journal.answer(Answer::Accept);
+  assert_eq!(now(write), Ok(vec![Ok(())]));
 }
 
 /// What the test asks of the parent of the aggregate.
@@ -533,6 +585,12 @@ impl Stage {
     Self::start(kind, Plan::Stored)
   }
 
+  /// Starts an event-sourced aggregate with an event in its journal, which waits for [`Self::replay`]. The
+  /// event adapter makes `events` events of it, which the event handler `refuses` or takes.
+  pub(super) fn with_stored_events(events: usize, refuses: bool) -> Self {
+    Self::start(Kind::EventSourced, Plan::Replay { events, refuses })
+  }
+
   /// Starts an aggregate whose store does not exist, and whose initial state panics as it is dropped.
   pub(super) fn without_store(kind: Kind) -> Self {
     Self::start(kind, Plan::WithoutStore)
@@ -556,6 +614,9 @@ impl Stage {
         timestamp_millis: 0,
       });
     }
+    if matches!(plan, Plan::Replay { .. }) {
+      store_event(&journal);
+    }
     let kept = snapshots.clone();
     let plugin = PluginSettings::new(move |_, _| {
       let kept = kept.clone();
@@ -564,7 +625,7 @@ impl Stage {
     let setup =
       persistence_setup(&journal).with_plugin(SNAPSHOT_STORE, plugin).with_default_snapshot_store(SNAPSHOT_STORE);
     let kit = test_kit_with_setup("LeftoverDrop", ActorSystemSetup::empty().with_setup(setup));
-    kit.system().classic().set_event_sink(Arc::new(notes.clone()));
+    notes.listen(kit.system().classic());
     let child = Arc::new(Mutex::new(None));
     let parent = kit.spawn(parent(notes.clone(), Arc::clone(&child)));
     let adapter = Adapter::default();
@@ -677,6 +738,12 @@ impl Stage {
     self.succeed();
   }
 
+  /// Lets the journal give its event. Each event that the adapter makes of it panics as it is dropped.
+  pub(super) fn replay(&self) {
+    self.notes.arm_replayed_events();
+    self.succeed();
+  }
+
   /// Lets the user's code fail after it has made the state for a write, and lets each state panic as
   /// it is dropped.
   pub(super) fn refuse_write(&self) {
@@ -725,6 +792,11 @@ impl Stage {
   /// How many `Error`s tell of the drop of a value.
   pub(super) fn errors(&self) -> usize {
     self.notes.with(|journal| journal.errors)
+  }
+
+  /// How many `Error`s name the failure of the event handler.
+  pub(super) fn handler_errors(&self) -> usize {
+    self.notes.with(|journal| journal.handler_errors)
   }
 
   /// How often the callback of a write ran.

@@ -317,6 +317,10 @@ where
     }
   }
 
+  /// Applies the events that the event adapter makes of a stored one (`ReplayingEvents.scala:138-199`).
+  ///
+  /// Pekko forgets an event after the event handler. So each event goes by itself, and a panic of its
+  /// drop neither fails the recovery nor takes the place of the failure of the handler.
   fn apply_replayed_message(
     &self,
     ctx: &mut dyn ActorContext<M>,
