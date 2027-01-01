@@ -1,0 +1,18 @@
+{
+  "issue": 3996,
+  "behavior": "StdOutLogger and TracingLogger write the same text for each value of the MDC: null for an absent string and the string itself for a present one, whatever type holds it (Logging.scala:1092-1097, Slf4jLogger.scala:153)",
+  "spec": "crates/actor/kernel/specs/interface/mdc_value_text_contract.qnt",
+  "module": "mdc_value_text_contract",
+  "run": "nullValueIsWrittenAsNullTest",
+  "replay": "mdc-value-text",
+  "evidence": {
+    "operation": "Print the event whose MDC the spec picks with a StdOutLogger, and publish it on the event stream of a system whose default logger is TracingLogger",
+    "observation": "The text of each key in the printed line, and in the fields that TracingLogger writes, is the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 10 runs, quint run finds no violation of the invariant in 3,000 walks of 5 steps, and quint verify finds none within 3 steps; no CI run is recorded yet",
+      "reach": "Locally, mdc_value_text_matches_cached_walks passes, replays 10 walks of 30 steps, and logs each of the 20 values of the spec; no CI run is recorded yet",
+      "rust": "Locally, mdc_value_text_rejects_each_cached_mutant names the action, the field and both values for the 6 broken models; no CI run is recorded yet",
+      "before_fix": "Locally, with the loggers before the fix, the cached walks leave the model after log in the field line alone: None or Some in the logger for a null or a string in the model; no CI run is recorded"
+    }
+  }
+}
