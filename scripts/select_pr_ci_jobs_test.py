@@ -142,6 +142,51 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(mod.select_pr_ci_jobs("pull_request", [path], crate_map=crate_map), ALL_FALSE)
 
+    def test_persistence_remote_and_cluster_crates_skip_all_heavy_jobs(self) -> None:
+        # select_pr_ci_jobs_closure_test.py reads from the manifests that no heavy job builds them.
+        files = [
+            "crates/persistence/kernel/src/lib.rs",
+            "crates/persistence-typed/domain/src/lib.rs",
+            "crates/persistence-query/bundle/Cargo.toml",
+            "crates/remote/adaptor-tokio/tests/a_test.rs",
+            "crates/remote-testkit/bundle/src/lib.rs",
+            "crates/cluster/domain/src/lib.rs",
+            "crates/cluster-sharding/domain/src/lib.rs",
+        ]
+        for event in ("pull_request", "merge_group"):
+            for paths in (files, *([path] for path in files)):
+                with self.subTest(event=event, paths=paths):
+                    self.assertFalse(mod.docs_only(event, paths))
+                    self.assertEqual(mod.select_pr_ci_jobs(event, paths), ALL_FALSE)
+
+    def test_a_shared_input_beside_a_persistence_change_still_selects_its_jobs(self) -> None:
+        persistence = "crates/persistence/kernel/src/lib.rs"
+        for other in (
+            "crates/actor/kernel/src/lib.rs",
+            "crates/actor/port/src/lib.rs",
+            "crates/actor/domain/src/lib.rs",
+            "Cargo.toml",
+            "Cargo.lock",
+            ".github/workflows/ci.yml",
+            "scripts/condition_one_coverage.py",
+            "crates/fraktor-persistencefoo/src/lib.rs",
+            "crates/persistence/unknown/src/lib.rs",
+        ):
+            with self.subTest(other=other):
+                self.assertEqual(mod.select_pr_ci_jobs("pull_request", [persistence, other]), ALL_TRUE)
+        stream = [persistence, "crates/stream/kernel/src/lib.rs"]
+        self.assertEqual(mod.select_pr_ci_jobs("pull_request", stream), _only("no-std-reentry"))
+
+    def test_a_quint_spec_of_a_skipped_crate_still_selects_the_quint_checks(self) -> None:
+        for path in (
+            "crates/persistence/kernel/specs/impl/a_impl.qnt",
+            "crates/remote/domain/specs/boundary/a_boundary.qnt",
+            "crates/cluster/domain/specs/interface/a_contract.qnt",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(mod.select_pr_ci_jobs("pull_request", [path]), ALL_FALSE)
+                self.assertTrue(mod.needs_quint_pr_checks("pull_request", [path]))
+
     def test_unknown_crate_with_a_known_prefix_fails_closed(self) -> None:
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", ["crates/fraktor-testkitfoo/src/lib.rs"]), ALL_TRUE)
 
