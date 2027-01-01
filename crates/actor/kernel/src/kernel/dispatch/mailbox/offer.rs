@@ -28,6 +28,7 @@ use crate::kernel::{
     message_queue::{ClassifiedEnvelope, UnstartedOffer},
     pool::SecondRefusal,
   },
+  drop_one_by_one::DropOneByOne,
   message::Envelope,
   sync::Arc,
 };
@@ -47,7 +48,7 @@ pub(crate) enum Offer {
   TimedOut(Envelope),
   /// A concurrent close drained a non-closing queue before this enqueue
   /// completed; the sender drained the late envelopes for dead letters.
-  LateDrained(Vec<Envelope>),
+  LateDrained(DropOneByOne<Vec<Envelope>>),
   /// The queue is full; the sender may wait for room and offer again.
   Full(Envelope),
   /// An attached actor's real queue took over after the envelope was classified.
@@ -102,24 +103,24 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Takes what lies on the queue after its last drain
   /// ([`FinalDrain::take_late`](super::FinalDrain::take_late)).
-  pub(super) fn take_late(&self) -> Vec<Envelope> {
-    match &self.team {
+  pub(super) fn take_late(&self) -> DropOneByOne<Vec<Envelope>> {
+    DropOneByOne(match &self.team {
       | Some(team) => team.take_late(),
       | None if self.queue.closes_on_drain() => Vec::new(),
       | None => match &self.queue {
         | MailboxQueue::Own(_) => Vec::new(),
         | MailboxQueue::Shared { queue, .. } => self.final_drain.take_late(&**queue),
       },
-    }
+    })
   }
 
   /// Adds the envelopes that came `late` to what a front insertion got back.
-  fn with_late(result: Result<(), Vec<Envelope>>, mut late: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
+  fn with_late(result: Result<(), Vec<Envelope>>, mut late: DropOneByOne<Vec<Envelope>>) -> Result<(), Vec<Envelope>> {
     if late.is_empty() {
       return result;
     }
     late.extend(result.err().into_iter().flatten());
-    Err(late)
+    Err(late.into_inner())
   }
 
   /// Puts `envelope` on the queue if nothing of the user's runs on the way: the
@@ -358,7 +359,7 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// The queue took the envelope, unless something came `late`.
-  fn accepted_unless(late: Vec<Envelope>) -> Offer {
+  fn accepted_unless(late: DropOneByOne<Vec<Envelope>>) -> Offer {
     if late.is_empty() {
       Offer::Accepted
     } else {

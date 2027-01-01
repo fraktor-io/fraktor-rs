@@ -56,6 +56,13 @@ impl UnstartedQueue {
     self
   }
 
+  /// Keeps `envelope` as one that comes while the move runs on a host that cannot block.
+  pub(crate) fn keep_late(&self, envelope: Envelope) {
+    self.moving.store(true, Ordering::SeqCst);
+    let kept = self.enqueue_while_unstarted(self.classify(envelope), true);
+    assert!(matches!(kept, UnstartedOffer::Accepted), "the queue keeps what comes during a move");
+  }
+
   /// Builds the real queue and moves what was kept into it at once.
   pub(crate) fn build_and_move(
     &self,

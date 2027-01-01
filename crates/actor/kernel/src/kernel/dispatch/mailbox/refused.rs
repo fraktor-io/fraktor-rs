@@ -58,7 +58,7 @@ pub(crate) enum Refused {
   TimedOut(Envelope),
   /// Envelopes drained from a non-closing queue after `close()` completed,
   /// preserving logger-queue flushing semantics (#2885).
-  Late(Vec<Envelope>),
+  Late(DropOneByOne<Vec<Envelope>>),
 }
 
 impl Refused {
@@ -108,10 +108,10 @@ impl<C: MailboxCell> Mailbox<C> {
       | Refused::Late(envelopes) => {
         if let Some(flush) = &self.late_drain_route {
           if !envelopes.is_empty() {
-            flush(envelopes);
+            flush(envelopes.into_inner());
           }
         } else {
-          for envelope in DropOneByOne(envelopes) {
+          for envelope in envelopes {
             self.route_refused(envelope.or_recipient(recipient), Refusal::Closed);
           }
         }
@@ -172,9 +172,9 @@ impl<C: MailboxCell> Mailbox<C> {
         return;
       }
       if let Some(flush) = &self.late_drain_route {
-        flush(envelopes);
+        flush(envelopes.into_inner());
       } else {
-        for envelope in DropOneByOne(envelopes) {
+        for envelope in envelopes {
           self.route_refused(envelope, Refusal::Closed);
         }
       }

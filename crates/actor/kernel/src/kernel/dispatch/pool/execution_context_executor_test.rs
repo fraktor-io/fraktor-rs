@@ -43,10 +43,21 @@ use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::{DispatcherPrerequisites, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
 use crate::kernel::execution_host::{catch_unwind, effective_context_id};
 use crate::kernel::message::Message;
-use crate::kernel::sync::{Arc, SpinLockFactory};
+use crate::kernel::sync::{Arc, OwnerRecord, SpinLockFactory};
 use crate::kernel::tests::{report_that_leaves, ChannelBoundary, CondvarSignal};
 
 mod execution_context_refusal_mbt_test;
+
+impl ExecutionContextExecutor {
+  /// Keeps `task` as one that its caller submits while it hands another one over.
+  pub(crate) fn keep_waiting(&self, task: Runnable) {
+    let caller = OwnerRecord::caller();
+    if !self.handing.lists(caller) {
+      drop(self.handing.enter(caller, Runnable::new(|| {})));
+    }
+    assert!(self.handing.enter(caller, task).is_none(), "the task waits for the outermost call");
+  }
+}
 
 fn inline() -> ExecutionContextExecutor {
   ExecutionContextExecutor::new(Arc::new(InlineTaskExecutor::new()), &SpinLockFactory)

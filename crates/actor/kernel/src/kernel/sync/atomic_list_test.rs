@@ -255,13 +255,13 @@ impl Drop for CountsItsDrop {
 }
 
 #[test]
-fn a_dropped_list_drops_every_value_once_even_when_one_panics() {
+fn a_dropped_list_drops_every_value_once_and_keeps_their_panics_inside() {
   let drops = Arc::new(AtomicUsize::new(0));
   let list = AtomicList::new();
   for index in 0..5 {
-    assert!(list.push(CountsItsDrop(Arc::clone(&drops), index == 2)).is_ok());
+    assert!(list.push(CountsItsDrop(Arc::clone(&drops), index > 2)).is_ok());
   }
   assert_eq!(drops.load(Ordering::Relaxed), 0);
-  assert!(panic::catch_unwind(panic::AssertUnwindSafe(|| drop(list))).is_err());
+  assert!(panic::catch_unwind(panic::AssertUnwindSafe(|| drop(list))).is_ok());
   assert_eq!(drops.load(Ordering::Relaxed), 5);
 }

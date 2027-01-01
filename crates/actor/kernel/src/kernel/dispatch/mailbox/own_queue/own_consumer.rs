@@ -20,6 +20,7 @@ use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::atomic_list::ListNode;
 use crate::kernel::sync::Arc;
@@ -36,7 +37,7 @@ use super::own_shared::OwnShared;
 /// to dead letters.
 pub(crate) struct OwnConsumer {
   shared: Arc<OwnShared>,
-  buffer: VecDeque<Box<ListNode<Envelope>>>,
+  buffer: DropOneByOne<VecDeque<Box<ListNode<Envelope>>>>,
   /// What the consumer has taken off the lists.
   moved: usize,
 }
@@ -50,7 +51,7 @@ pub(super) enum Source {
 
 impl OwnConsumer {
   pub(super) fn new(shared: Arc<OwnShared>) -> Self {
-    Self { shared, buffer: VecDeque::new(), moved: 0 }
+    Self { shared, buffer: DropOneByOne(VecDeque::new()), moved: 0 }
   }
 
   /// Takes the first envelope: an unstashed one, the first of the buffer, or, once that
@@ -83,8 +84,10 @@ impl OwnConsumer {
     let before = self.buffer.len();
     match source {
       | Source::Front => {
-        for envelopes in self.shared.take_front() {
-          envelopes.into_iter().rev().for_each(|envelope| self.buffer.push_front(ListNode::new(envelope)));
+        for mut envelopes in self.shared.take_front() {
+          while let Some(envelope) = envelopes.pop() {
+            self.buffer.push_front(ListNode::new(envelope));
+          }
         }
       },
       | Source::Incoming => {
@@ -92,7 +95,8 @@ impl OwnConsumer {
           self.buffer.push_front(node);
         }
         // The latest came first, and went ahead of what was there.
-        self.buffer.rotate_left(self.buffer.len() - before);
+        let taken = self.buffer.len() - before;
+        self.buffer.rotate_left(taken);
       },
     }
     self.moved = self.moved.wrapping_add(self.buffer.len() - before);

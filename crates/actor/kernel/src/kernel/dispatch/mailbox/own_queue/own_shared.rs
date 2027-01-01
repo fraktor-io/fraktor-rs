@@ -20,6 +20,7 @@ use alloc::vec::Vec;
 
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::atomic_list::{AtomicList, EarliestFirst, LatestFirst};
 
@@ -38,7 +39,7 @@ pub(super) struct OwnShared {
   /// What senders have pushed and the consumer has not taken.
   incoming: AtomicList<Envelope>,
   /// The batches of `enqueue_first`, which go ahead of the buffer.
-  front: AtomicList<Vec<Envelope>>,
+  front: AtomicList<DropOneByOne<Vec<Envelope>>>,
   /// The length of the consumer's buffer, with [`IS_TAKING`] while it takes a list.
   held: AtomicUsize,
   /// The envelopes that senders have counted. A sender counts before it pushes.
@@ -81,7 +82,10 @@ impl OwnShared {
   pub(super) fn push_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
     let count = envelopes.len();
     self.count_sent(count);
-    self.front.push(envelopes).inspect_err(|_| self.count_refused(count))
+    self.front.push(DropOneByOne(envelopes)).map_err(|refused| {
+      self.count_refused(count);
+      refused.into_inner()
+    })
   }
 
   /// The first step of a push.
@@ -136,7 +140,7 @@ impl OwnShared {
   }
 
   /// Closes both lists, and returns the batches of `front` and what was on `incoming`.
-  pub(super) fn close(&self) -> (LatestFirst<Vec<Envelope>>, EarliestFirst<Envelope>) {
+  pub(super) fn close(&self) -> (LatestFirst<DropOneByOne<Vec<Envelope>>>, EarliestFirst<Envelope>) {
     let incoming = self.incoming.close().reversed();
     (self.front.close(), incoming)
   }
@@ -162,7 +166,7 @@ impl OwnShared {
     self.incoming.take()
   }
 
-  pub(super) fn take_front(&self) -> EarliestFirst<Vec<Envelope>> {
+  pub(super) fn take_front(&self) -> EarliestFirst<DropOneByOne<Vec<Envelope>>> {
     self.front.take().reversed()
   }
 

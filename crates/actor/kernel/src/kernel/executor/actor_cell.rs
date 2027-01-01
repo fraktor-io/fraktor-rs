@@ -74,9 +74,12 @@ pub(crate) struct DeferredReply {
   pub(crate) message: Message,
 }
 
+/// The failures of children, each with its child.
+pub(crate) type ChildFailures = DropOneByOne<Vec<(ActorRef, FailureCause)>>;
+
 /// What an incarnation leaves behind: the failures that it recorded for its
 /// children, and its stash.
-pub(crate) type EndedIncarnation = (DropOneByOne<Vec<(ActorRef, FailureCause)>>, DropOneByOne<Vec<(u64, Envelope)>>);
+pub(crate) type EndedIncarnation = (ChildFailures, DropOneByOne<Vec<(u64, Envelope)>>);
 
 /// The per-actor mutable state lent to [`ActorContext`] while a message or
 /// lifecycle hook runs.
@@ -84,14 +87,14 @@ pub(crate) struct CellLocalState {
   /// The recipe of the actor, with its deployment applied.
   pub(crate) props: Props,
   pub(crate) death_watch: DeathWatch,
-  pub(crate) stash: Vec<(u64, Envelope)>,
+  pub(crate) stash: DropOneByOne<Vec<(u64, Envelope)>>,
   pub(crate) capacities: (CapacityLimit, CapacityLimit),
-  pub(crate) deferred_replies: Vec<DeferredReply>,
+  pub(crate) deferred_replies: DropOneByOne<Vec<DeferredReply>>,
   pub(crate) timers: Option<TimerSchedulerImpl>,
   /// Per-incarnation child failures recorded by a stateless supervision
-  /// decider for watched children, allocated only when a watched child fails.
-  #[expect(clippy::box_collection, reason = "keeps CellLocalState to one pointer (8 B vs 24 B) when no child fails")]
-  pub(crate) child_failures: Option<Box<Vec<(ActorRef, FailureCause)>>>,
+  /// decider for watched children, allocated only when a watched child fails. The box
+  /// keeps this field to one pointer (8 B and not 24 B) until then.
+  pub(crate) child_failures: Option<Box<ChildFailures>>,
   /// The messages that the actor is done with and that the kernel has yet to drop.
   pub(crate) discarded: DiscardedMessages,
 }
@@ -102,9 +105,9 @@ impl CellLocalState {
     Self {
       props,
       death_watch,
-      stash: Vec::new(),
+      stash: DropOneByOne::default(),
       capacities,
-      deferred_replies: Vec::new(),
+      deferred_replies: DropOneByOne::default(),
       timers: None,
       child_failures: None,
       discarded: DiscardedMessages::default(),
@@ -114,7 +117,7 @@ impl CellLocalState {
   /// Records the failure `cause` of `child`, and returns the one that it replaces.
   #[must_use = "the drop of a failure is code of the user"]
   pub(crate) fn record_child_failure(&mut self, child: ActorRef, cause: FailureCause) -> Option<FailureCause> {
-    let list = self.child_failures.get_or_insert_with(|| Box::new(Vec::new()));
+    let list = self.child_failures.get_or_insert_default();
     if let Some((_, existing)) = list.iter_mut().find(|(recorded, _)| recorded == &child) {
       return Some(mem::replace(existing, cause));
     }
@@ -129,14 +132,14 @@ impl CellLocalState {
 
   /// Takes the recorded failures of the children out.
   #[must_use = "the drop of a failure is code of the user"]
-  pub(crate) fn take_child_failures(&mut self) -> DropOneByOne<Vec<(ActorRef, FailureCause)>> {
-    DropOneByOne(self.child_failures.take().map(|failures| *failures).unwrap_or_default())
+  pub(crate) fn take_child_failures(&mut self) -> ChildFailures {
+    self.child_failures.take().map(|failures| *failures).unwrap_or_default()
   }
 
   /// Takes the stash out.
   #[must_use = "the drop of a message is code of the user"]
   pub(crate) fn take_stash(&mut self) -> DropOneByOne<Vec<(u64, Envelope)>> {
-    DropOneByOne(mem::take(&mut self.stash))
+    mem::take(&mut self.stash)
   }
 
   /// Resets all per-incarnation state owned by the cell at lifecycle
@@ -320,7 +323,7 @@ pub(crate) struct ActorCell {
   /// that the stash keeps over a restart never has the number of a later one.
   deliveries: u64,
   /// System messages set aside while suspended or waiting for children.
-  pub(crate) system_stash: VecDeque<SystemMessage>,
+  pub(crate) system_stash: DropOneByOne<VecDeque<SystemMessage>>,
   /// The child whose failure this actor's recorded failure answers for, or
   /// the actor itself for its own failure.
   perpetrator: Option<ActorRef>,
@@ -368,7 +371,7 @@ impl ActorCell {
       creation_failure,
       local: CellLocalState::new(props, setup.capacities, Arc::clone(&activity)),
       deliveries: 0,
-      system_stash: VecDeque::new(),
+      system_stash: DropOneByOne::default(),
       perpetrator: None,
       activity,
       not_influence: NotInfluenceSnapshot::empty(),
@@ -501,7 +504,7 @@ impl ActorCell {
   }
 
   /// Takes every deferred reply out of this cell.
-  pub(crate) fn take_deferred_replies(&mut self) -> Vec<DeferredReply> {
+  pub(crate) fn take_deferred_replies(&mut self) -> DropOneByOne<Vec<DeferredReply>> {
     mem::take(&mut self.local.deferred_replies)
   }
 
@@ -522,8 +525,8 @@ impl ActorCell {
   }
 
   /// Drains every stashed system message in FIFO order.
-  pub(crate) fn drain_system_stash(&mut self) -> Vec<SystemMessage> {
-    self.system_stash.drain(..).collect()
+  pub(crate) fn drain_system_stash(&mut self) -> DropOneByOne<VecDeque<SystemMessage>> {
+    mem::take(&mut self.system_stash)
   }
 
   /// Returns the perpetrator recorded for this cell's current failure.

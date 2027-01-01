@@ -1056,7 +1056,7 @@ impl super::Refused {
   pub(crate) fn into_vec(self) -> Vec<Envelope> {
     match self {
       | Self::Closed(envelope) | Self::Full(envelope) | Self::TimedOut(envelope) => vec![envelope],
-      | Self::Late(envelopes) => envelopes,
+      | Self::Late(envelopes) => envelopes.into_inner(),
     }
   }
 }

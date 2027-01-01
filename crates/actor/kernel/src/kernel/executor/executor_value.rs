@@ -2945,7 +2945,7 @@ impl SharedTables {
   /// (`ActorCell.scala:541-544`).
   fn system_invoke(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, message: SystemMessage) {
     let mut next = Some(message);
-    let mut queue: VecDeque<SystemMessage> = VecDeque::new();
+    let mut queue = DropOneByOne(VecDeque::new());
     while let Some(message) = next.take().or_else(|| queue.pop_front()) {
       if Self::should_stash(cell, mailbox, &message) {
         cell.push_system_stash(message);
@@ -2969,8 +2969,8 @@ impl SharedTables {
         return;
       }
       if before.is_some_and(|before| Self::stash_level(cell, mailbox).is_below(before)) {
-        let stashed = cell.drain_system_stash();
-        for message in stashed.into_iter().rev() {
+        let mut stashed = cell.drain_system_stash();
+        while let Some(message) = stashed.pop_back() {
           queue.push_front(message);
         }
       }
@@ -4623,7 +4623,7 @@ impl SharedTables {
     owner: &ActorRef,
     watching: &Watching,
     capacities: (CapacityLimit, CapacityLimit),
-    stash: Vec<(u64, Envelope)>,
+    stash: DropOneByOne<Vec<(u64, Envelope)>>,
   ) {
     if stash.is_empty() {
       return;
@@ -4645,7 +4645,7 @@ impl SharedTables {
     };
     // A mailbox that is open has no room for them (`dispatch/Mailbox.scala:642-650`).
     let refusal = || mailbox.as_ref().map_or(Refusal::Closed, |mailbox| mailbox.refusal());
-    let (overflow, remaining) = Self::split_stash_overflow(capacities, stash, backlog);
+    let (overflow, remaining) = Self::split_stash_overflow(capacities, stash.into_inner(), backlog);
     let (overflow, remaining) = (DropOneByOne(overflow), DropOneByOne(remaining));
     count_refusals(&overflow);
     self.publish_envelopes_to_dead_letters(overflow, owner, refusal());
@@ -4681,7 +4681,7 @@ impl SharedTables {
   ///
   /// Each reply mirrors a future of its own, so one that panics keeps none of the others back.
   fn flush_deferred_replies(&self, cell: &mut ActorCell) {
-    let ready = DropOneByOne(cell.take_deferred_replies());
+    let ready = cell.take_deferred_replies();
     // The reply mirrors `future pipeTo replyTo` inside the actor, whose
     // sender is the actor's implicit `self` (`actor/Actor.scala` L518,
     // `pattern/PipeToSupport.scala` L31): the recipient sees the stopped
@@ -7744,7 +7744,7 @@ impl MailboxCell for ActorCell {
     let recipient = self.self_ref();
     match mailbox.executor().and_then(|executor| executor.system_tables()) {
       | Some(shared) => shared.publish_envelopes_to_dead_letters(DropOneByOne(rest), &recipient, Refusal::Closed),
-      | None => mailbox.route_refused_all(Refused::Late(rest), &recipient),
+      | None => mailbox.route_refused_all(Refused::Late(DropOneByOne(rest)), &recipient),
     }
   }
 }

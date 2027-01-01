@@ -82,9 +82,8 @@ impl SharedTables {
   ///
   /// Pekko has no catch around it (`ActorCell.scala:541-550`). What a send throws leaves the run with the
   /// rest of the queue, and the uncaught exception handler logs it (`ActorSystem.scala:875-880`).
-  pub(in super::super) fn send_all_system_to_dead_letters(&self, messages: VecDeque<SystemMessage>) {
+  pub(in super::super) fn send_all_system_to_dead_letters(&self, mut messages: DropOneByOne<VecDeque<SystemMessage>>) {
     let dead_letters = self.dead_letters();
-    let mut messages = DropOneByOne(messages);
     let mut send_all = || {
       while let Some(message) = messages.pop_front() {
         self.route_closed_system_message(message, dead_letters.clone());

@@ -1,13 +1,4 @@
 # Strictly non-increasing. Do not add rows. Delete a row with its last finding. Delete this file at 0.
-drop-isolated-field crates/actor/kernel/src/kernel/dispatch/mailbox/offer.rs 1 #4089
-drop-isolated-field crates/actor/kernel/src/kernel/dispatch/mailbox/own_queue/own_consumer.rs 1 #4089
-drop-isolated-field crates/actor/kernel/src/kernel/dispatch/mailbox/own_queue/own_shared.rs 1 #4089
-drop-isolated-field crates/actor/kernel/src/kernel/dispatch/mailbox/refused.rs 1 #4089
-drop-isolated-field crates/actor/kernel/src/kernel/dispatch/message_queue/unstarted_queue.rs 1 #4089
-drop-isolated-field crates/actor/kernel/src/kernel/dispatch/pool/execution_context_executor.rs 1 #4089
-drop-isolated-field crates/actor/kernel/src/kernel/executor/actor_cell.rs 3 #4089
-drop-isolated-field crates/actor/kernel/src/kernel/executor/cell/discarded_messages.rs 1 #4089
-drop-isolated-field crates/actor/kernel/src/kernel/executor/cell/supervision_sends.rs 1 #4089
 drop-isolated-local crates/actor-testkit-typed/bundle/src/actor_test_kit/actor_test_kit_impl.rs 3 #4157
 drop-isolated-local crates/actor-testkit-typed/bundle/src/behavior_test_kit/behavior_test_kit_impl.rs 4 #4157
 drop-isolated-local crates/actor-testkit-typed/bundle/src/behavior_test_kit/effect/ask_initiated.rs 1 #4157
