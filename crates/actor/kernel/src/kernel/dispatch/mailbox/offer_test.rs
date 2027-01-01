@@ -18,6 +18,7 @@
 //! a run handles each of them.
 
 use alloc::boxed::Box;
+use core::cell::Cell;
 use std::sync::{Arc as StdArc, Mutex};
 use std::vec::Vec;
 
@@ -117,6 +118,25 @@ fn a_push_before_the_start_comes_back_and_the_send_leaves_the_run_to_the_start()
   assert!(matches!(Mailbox::send(&mailbox, envelope(1)), Ok(None)), "the mailbox is open");
   assert!(Mailbox::try_schedule_after_fence(&mailbox).is_none(), "nobody can make the run before the start");
   assert_eq!(mailbox.close().messages.iter().map(number).collect::<Vec<_>>(), [1], "the message waits on the queue");
+}
+
+/// The mailbox type of a pool gets the reference of the head before the pool makes its
+/// routees, and both hold the start. A stop from there is in the one `UnstartedCell` that
+/// `replaceWith` empties (`RepointableActorRef.scala:95-104`, `:224-240`).
+#[test]
+fn a_start_held_twice_hands_on_the_system_messages_from_before() {
+  let (mailbox, _) = plain();
+  let mailbox = Arc::new(mailbox);
+  mailbox.hold_start();
+  for message in [SystemMessage::Suspend, SystemMessage::Terminate] {
+    assert!(matches!(Mailbox::system_send(&mailbox, message), Ok(None)), "the mailbox is open");
+  }
+  mailbox.hold_start();
+  let handed_on = Cell::new(0);
+
+  assert!(Mailbox::start(&mailbox, || {}, |_| handed_on.set(handed_on.get() + 1)));
+
+  assert_eq!(handed_on.get(), 2, "each of them has a run of its own");
 }
 
 /// The catcher stands for the `catch` around a send of Pekko

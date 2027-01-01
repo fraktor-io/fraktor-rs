@@ -350,7 +350,9 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Keeps this mailbox from running until [`point`](Self::point), before anybody else
-  /// knows it: its creator makes the children of its actor first.
+  /// knows it: its creator makes the children of its actor first. Only the user's mailbox type
+  /// can know it by then ([`make_queue`](Self::make_queue) holds it already), and what came
+  /// from there stays left to the start.
   pub(crate) fn hold_start(&self) {
     self.started.hold();
   }

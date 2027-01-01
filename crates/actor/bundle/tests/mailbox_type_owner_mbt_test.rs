@@ -84,6 +84,7 @@ const WALKS: (usize, usize) = (160, 9);
 const MAILBOX: &str = "keeps-its-owner";
 const BALANCING: &str = "balancing";
 const REJECTING: &str = "rejecting";
+const FIRST_RUN_ENDS: &str = "first-run-ends";
 const TWO: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
 /// The name of the actor that a walk is about.
 const SUBJECT: &str = "subject";
@@ -363,6 +364,39 @@ impl DispatcherExecutorFactory for Rejecting {
   }
 }
 
+/// Returns from the hand-over of its first task only once that has run.
+///
+/// So the first run of a router's head is over before its start hands on what has waited, and
+/// cannot take a stop that the start has forgotten. Without this only a slow start shows that.
+struct FirstRunEnds;
+
+struct FirstRunEndsExecutor(Box<dyn DispatcherExecutor>, AtomicBool);
+
+impl DispatcherExecutor for FirstRunEndsExecutor {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
+    if self.1.swap(true, Ordering::SeqCst) {
+      return self.0.execute(task);
+    }
+    thread::spawn(move || task.run()).join().expect("the first run returns");
+    Ok(())
+  }
+
+  fn shutdown(&self) {
+    self.0.shutdown();
+  }
+}
+
+impl DispatcherExecutorFactory for FirstRunEnds {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    let pool = ThreadPoolExecutorFactory::new(NonZeroUsize::MIN);
+    Box::new(FirstRunEndsExecutor(pool.create(name), AtomicBool::new(false)))
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
 /// Adds a routee for the first message that a pool routes.
 struct GrowsOnFirstMessage;
 
@@ -446,6 +480,7 @@ impl Stage {
     let dispatchers =
       Dispatchers::new(vec![DispatcherConfig { id: BALANCING.to_string(), kind: DispatcherKind::Balancing }])
         .with_executor(REJECTING, Arc::new(rejecting.clone()), Throughput::new(5))
+        .with_executor(FIRST_RUN_ENDS, Arc::new(FirstRunEnds), Throughput::new(5))
         // The parent and the guardian wait for the mailbox type on threads of their own, not on
         // that of the walk.
         .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(ThreadPoolExecutorFactory::new(TWO)), Throughput::new(5))
@@ -527,7 +562,8 @@ impl Stage {
       },
       | Way::Member => self.tell(&self.parent, Create(props.with_dispatcher(BALANCING))),
       | Way::Router => {
-        let router = GroupRouterConfig::new(GroupKind::RoundRobin, vec![self.routee.path().to_string()]);
+        let router = GroupRouterConfig::new(GroupKind::RoundRobin, vec![self.routee.path().to_string()])
+          .with_router_dispatcher(FIRST_RUN_ENDS);
         self.tell(&self.parent, Create(props.with_mailbox(MAILBOX).with_group_router(router)));
       },
       | Way::Pool => self.tell(&self.parent, Create(Self::pool(props))),
@@ -544,7 +580,9 @@ impl Stage {
   }
 
   fn pool(props: Props) -> Props {
-    let router = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(GrowsOnFirstMessage);
+    let router = RouterConfig::new(PoolKind::RoundRobin, 1)
+      .with_resizer(GrowsOnFirstMessage)
+      .with_router_dispatcher(FIRST_RUN_ENDS);
     props.with_mailbox(MAILBOX).with_router(router)
   }
 
