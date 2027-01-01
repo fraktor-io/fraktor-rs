@@ -517,19 +517,21 @@ impl SchedulerInner {
 
   fn log(&self, event: SchedulerLogEvent) {
     let log = self.timer_task_log.with(|log| log.clone());
-    if let Some(log) = log {
-      log(event);
+    match log {
+      | Some(log) => log(event),
+      | None => drop(DropOneByOne(Some(event))),
     }
   }
 
-  /// Logs `event` under `catcher`, and returns how the log ended.
-  fn log_under(&self, catcher: &dyn FailureCatcher, event: Option<SchedulerLogEvent>) -> RunOutcome {
-    let mut event = event;
-    catcher.run(&mut || {
+  /// Logs `event` under `catcher`. Nobody hears of a log that fails.
+  fn log_under(&self, catcher: &dyn FailureCatcher, event: SchedulerLogEvent) {
+    let mut event = Some(event);
+    let outcome = catcher.run(&mut || {
       if let Some(event) = event.take() {
         self.log(event);
       }
-    })
+    });
+    drop(DropOneByOne(Some(outcome)));
   }
 
   /// Handles a failure that escaped `driver_tick` on a background timer thread
@@ -556,7 +558,7 @@ impl SchedulerInner {
     driver: TickDriver,
     event: SchedulerLogEvent,
   ) {
-    drop(self.log_under(catcher, Some(event)));
+    self.log_under(catcher, event);
     if !self.is_closed() {
       let replacement = LightArrayRevolverScheduler::make_driver_thread(
         Arc::downgrade(scheduler),
@@ -564,14 +566,14 @@ impl SchedulerInner {
         Arc::clone(signal),
         driver,
       );
-      drop(self.log_under(catcher, Some(SchedulerLogEvent::DriverGoesOn)));
+      self.log_under(catcher, SchedulerLogEvent::DriverGoesOn);
       if let Err(refused) = replacement.start() {
         let restart_event = SchedulerLogEvent::DriverRestartFailed {
           message: Some(format!("{}", refused.cause())),
           cause_type: type_name::<NoThread>(),
           payload: Some(Box::new(refused)),
         };
-        drop(self.log_under(catcher, Some(restart_event)));
+        self.log_under(catcher, restart_event);
         if !self.stopped.swap(true, Ordering::SeqCst) {
           self.discard_all();
         }

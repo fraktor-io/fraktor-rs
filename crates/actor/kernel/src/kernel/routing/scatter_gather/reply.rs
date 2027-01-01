@@ -24,6 +24,7 @@ use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::executor::{FunctionBoundary, ScatterGatherTimeoutKey, SharedTables};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::pattern::{
@@ -66,7 +67,8 @@ impl ReplySink for GatherSink {
   fn guard(&self, notice: &mut dyn FnMut()) {
     let system = self.dead_letters.dead_letters_owner().and_then(Weak::upgrade);
     match system.as_ref().and_then(|system| system.failure_catcher()) {
-      | Some(catcher) => drop(catcher.run(notice)),
+      // Nobody hears of a notice that fails, and the other watchers get theirs.
+      | Some(catcher) => drop(DropOneByOne(Some(catcher.run(notice)))),
       | None => notice(),
     }
   }

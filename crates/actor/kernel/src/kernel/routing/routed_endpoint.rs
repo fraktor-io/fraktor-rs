@@ -32,6 +32,7 @@ use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::dispatch::pool::SecondRefusal;
 use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_host::resume_panic;
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Envelope;
@@ -358,7 +359,8 @@ impl RoutedEndpoint {
   /// unstarted head keeps the messages in its mailbox, and a closed one sends
   /// them to dead letters.
   pub(crate) fn return_held_to_head(&self) {
-    if ActorError::catch(|| self.started()).is_err() {
+    if let Err(failure) = ActorError::catch(|| self.started()) {
+      drop(DropOneByOne(Some(failure)));
       self.abandon_holding();
     }
   }
