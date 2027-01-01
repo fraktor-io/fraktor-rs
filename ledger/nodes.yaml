@@ -2139,6 +2139,15 @@ nodes:
     - test: a_dns_client_with_the_name_of_the_id_injector_stops_the_resolver
       kind: auxiliary
       reason: 'This test checks that a name clash among the children of the resolver stops it, beyond the 22 cases in docs/design/io-dns-port-plan.md.'
+    - test: a_zone_that_names_an_interface_of_the_host_becomes_its_scope_id
+      kind: auxiliary
+      reason: 'This test checks named IPv6 zone resolution via the host network-interface port (#3715), beyond the 22 cases in docs/design/io-dns-port-plan.md.'
+    - test: a_zone_that_names_no_interface_is_an_unknown_host
+      kind: auxiliary
+      reason: 'This test checks that an unknown named IPv6 zone fails with UnknownHost (#3715), beyond the 22 cases in docs/design/io-dns-port-plan.md.'
+    - test: a_zone_that_is_a_number_is_kept
+      kind: auxiliary
+      reason: 'This test checks that a numeric IPv6 zone ID is preserved without consulting the host interface port (#3715), beyond the 22 cases in docs/design/io-dns-port-plan.md.'
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala
