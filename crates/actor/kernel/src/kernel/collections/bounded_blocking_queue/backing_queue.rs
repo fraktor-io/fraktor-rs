@@ -120,7 +120,7 @@ impl<E> BackingQueue<E> for VecDeque<E> {
   fn remove_first(&mut self, matches: &mut dyn FnMut(&E) -> bool) -> bool {
     match self.iter().position(matches) {
       | Some(at) => {
-        drop(VecDeque::remove(self, at));
+        drop(DropOneByOne(VecDeque::remove(self, at)));
         true
       },
       | None => false,

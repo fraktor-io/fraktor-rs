@@ -23,6 +23,7 @@ use core::time::Duration;
 use super::SegmentedRecencyListError;
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
+use crate::kernel::user_value::UserValue;
 use fraktor_actor_port::Clock;
 
 #[cfg(test)]
@@ -177,7 +178,7 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   /// and only moves it, as Pekko keeps the existing node.
   pub(crate) fn update(&mut self, value: A) -> &mut Self {
     match self.nodes.get(&value).copied() {
-      | Some(node) => self.promote(&value, node),
+      | Some(node) => self.promote(&UserValue::new(value), node),
       | None => self.insert(value),
     }
     self
@@ -315,7 +316,7 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
     let Some(value) = self.segments[level].remove(&sequence) else {
       return;
     };
-    let key = value.clone();
+    let key = UserValue::new(value.clone());
     let sequence = self.place(level - 1, value);
     self.set_placement(&key, level - 1, sequence);
   }
