@@ -68,18 +68,33 @@ fn only_the_country_and_nameless_types_sort_before_the_common_name() {
 }
 
 #[test]
-fn the_first_common_name_counts_unless_another_type_sorts_before_it() {
+fn the_common_name_that_sorts_first_counts_unless_another_type_sorts_before_it() {
   use AttributePlace::{AfterCommonName as After, BeforeCommonName as Before, CommonName as Name};
-  for (places, choice) in [
-    ([].as_slice(), CommonNameChoice::Missing),
-    (&[Name], CommonNameChoice::At(0)),
-    (&[After], CommonNameChoice::Missing),
-    (&[After, Name], CommonNameChoice::At(1)),
-    (&[Name, Name], CommonNameChoice::At(0)),
-    (&[Name, Before], CommonNameChoice::Missing),
-    (&[Before, Name], CommonNameChoice::Missing),
-  ] {
-    assert_eq!(CommonNameChoice::of(places), choice, "{places:?}");
+  type Attributes<'a> = &'a [(AttributePlace, &'a [u16])];
+  let cases: [(Attributes<'_>, CommonNameChoice); 20] = [
+    (&[], CommonNameChoice::Missing),
+    (&[(Name, &[])], CommonNameChoice::At(0)),
+    (&[(After, &[1])], CommonNameChoice::Missing),
+    (&[(After, &[1]), (Name, &[2])], CommonNameChoice::At(1)),
+    (&[(Name, &[1]), (Before, &[1])], CommonNameChoice::Missing),
+    (&[(Before, &[2]), (Name, &[1])], CommonNameChoice::Missing),
+    (&[(Name, &[2]), (Name, &[1]), (Before, &[3])], CommonNameChoice::Missing),
+    (&[(Name, &[1]), (Name, &[2])], CommonNameChoice::At(0)),
+    (&[(Name, &[2]), (Name, &[1])], CommonNameChoice::At(1)),
+    (&[(Name, &[1]), (Name, &[1])], CommonNameChoice::At(0)),
+    (&[(Name, &[]), (Name, &[])], CommonNameChoice::At(0)),
+    (&[(Name, &[0]), (Name, &[])], CommonNameChoice::At(1)),
+    (&[(Name, &[1, 0]), (Name, &[1])], CommonNameChoice::At(1)),
+    (&[(Name, &[1]), (Name, &[1, 0])], CommonNameChoice::At(0)),
+    (&[(Name, &[2]), (Name, &[1, 9])], CommonNameChoice::At(1)),
+    (&[(Name, &[1, 2, 1]), (Name, &[1, 1, 2])], CommonNameChoice::At(1)),
+    (&[(Name, &[0xFFFF]), (Name, &[0xD800, 0xDC00])], CommonNameChoice::At(1)),
+    (&[(Name, &[3]), (Name, &[1]), (Name, &[2]), (Name, &[1])], CommonNameChoice::At(1)),
+    (&[(Name, &[2]), (After, &[0]), (Name, &[1]), (After, &[0])], CommonNameChoice::At(2)),
+    (&[(Name, &[256]), (Name, &[255])], CommonNameChoice::At(1)),
+  ];
+  for (attributes, choice) in cases {
+    assert_eq!(CommonNameChoice::of(attributes), choice, "{attributes:?}");
   }
 }
 

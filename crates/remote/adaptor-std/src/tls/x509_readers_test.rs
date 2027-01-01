@@ -117,6 +117,55 @@ fn the_first_common_name_counts_unless_a_type_that_sorts_before_it_shares_its_pl
   }
 }
 
+/// `getValue` tells the value that `getType` belongs to, and the public documentation of `Rdn` leaves open which of
+/// several values that is (`X509Readers.scala:33-36`). On Temurin 26.0.2 and 27 it is the one that sorts first in upper
+/// case by its UTF-16 code units, and the first one in the certificate among equal ones. A value without text sorts as
+/// `#` and its encoding in lower-case hexadecimal digits.
+#[test]
+fn among_the_common_names_of_one_place_the_value_that_sorts_first_counts() {
+  let text = |name: &'static str| (0x0C, name.as_bytes());
+  for (values, expected) in [
+    (vec![text("bbb"), text("aaa")], Some("aaa")),
+    (vec![text("c"), text("b"), text("a"), text("b")], Some("a")),
+    (vec![text("ab"), text("a")], Some("a")),
+    (vec![text("a"), text("")], Some("")),
+    (vec![text("same"), text("same")], Some("same")),
+    // The case does not count, and equal values keep their order.
+    (vec![text("b"), text("A")], Some("A")),
+    (vec![text("B"), text("a")], Some("a")),
+    (vec![text("Name"), text("name")], Some("Name")),
+    (vec![text("name"), text("Name")], Some("name")),
+    (vec![text("_"), text("a")], Some("a")),
+    (vec![text("st"), text("\u{DF}")], Some("\u{DF}")),
+    (vec![text("\u{DF}"), text("sr")], Some("sr")),
+    (vec![text("ss"), text("\u{DF}")], Some("ss")),
+    // Every space counts.
+    (vec![text("a "), text("a")], Some("a")),
+    (vec![text("a b"), text("a  b")], Some("a  b")),
+    // A surrogate pair sorts before the last characters of the basic plane, unlike in UTF-8.
+    (vec![text("\u{FFFF}"), text("\u{10000}")], Some("\u{10000}")),
+    // The types of the values do not count.
+    (vec![(0x13, b"b"), (0x1E, b"\0a")], Some("a")),
+    (vec![(0x1E, b"\0b"), (0x14, b"\xE9"), (0x16, b"a")], Some("a")),
+    // A value without text hides the text after it only.
+    (vec![text("a"), (0x04, b"b")], None),
+    (vec![(0x04, b"a"), text("\"")], Some("\"")),
+    (vec![(0x04, b"\xAB"), text("#0401AC")], Some("#0401AC")),
+    (vec![text("#040111"), (0x04, b"\x11")], Some("#040111")),
+    (vec![(0x04, b"\x11"), text("#040111")], None),
+    (vec![(0x1C, b"\0\0\0!"), text("\"")], Some("\"")),
+  ] {
+    let common_names: Vec<_> = values.iter().map(|&(tag, value)| attribute(COMMON_NAME, tag, value)).collect();
+    let with = |kind| [common_names.as_slice(), &[attribute(kind, 0x13, b"US")]].concat();
+    let next = || vec![attribute(COMMON_NAME, 0x0C, b"")];
+    let expected: BTreeSet<_> = expected.map(ToOwned::to_owned).into_iter().collect();
+    for subject in [vec![common_names.clone(), next()], vec![with(UNIT), next()]] {
+      assert_eq!(get_all_subject_names(&certificate(&subject, None)), Ok(expected.clone()), "{values:?}");
+    }
+    assert_eq!(get_all_subject_names(&certificate(&[with(COUNTRY)], None)), Ok(names([])), "{values:?} and a country");
+  }
+}
+
 #[test]
 fn a_common_name_of_any_text_type_is_read() {
   for (tag, value, expected) in [

@@ -64,22 +64,41 @@ pub(super) fn get_all_subject_names(certificate: &[u8]) -> Result<BTreeSet<Strin
 }
 
 /// The first relative distinguished name that is a common name. A value that is no text hides those after it.
+///
+/// Several common names in one relative distinguished name sort by [`sort_key`].
 fn common_name(subject: &[u8]) -> Result<Option<String>, TlsError> {
   let mut subject = DerReader::new(subject);
   while !subject.is_empty() {
     let mut attributes = DerReader::new(subject.take(SET)?);
-    let (mut places, mut values) = (Vec::new(), Vec::new());
+    let (mut keys, mut values) = (Vec::new(), Vec::new());
     while !attributes.is_empty() {
       let mut attribute = DerReader::new(attributes.take(SEQUENCE)?);
-      places.push(AttributePlace::of(ExactBytes::new(attribute.take(OBJECT_IDENTIFIER)?)));
-      values.push(attribute.next()?);
+      let place = AttributePlace::of(ExactBytes::new(attribute.take(OBJECT_IDENTIFIER)?));
+      let encoded = attribute.next_encoded()?;
+      let (tag, value) = DerReader::new(encoded).next()?;
+      keys.push((place, sort_key(tag, value, encoded)));
+      values.push((tag, value));
     }
-    if let CommonNameChoice::At(index) = CommonNameChoice::of(&places) {
+    if let CommonNameChoice::At(index) = CommonNameChoice::of(&keys) {
       let (tag, value) = values[index];
       return Ok(CommonNameEncoding::of(tag, value).map(|encoding| decode(encoding, value)));
     }
   }
   Ok(None)
+}
+
+/// The UTF-16 code units by which `Rdn` sorts a value, as Temurin 26.0.2 and 27 show it: those of the text in upper
+/// case, or of `#` and the encoding in hexadecimal digits for a value that `X500Principal.getName` does not write as
+/// text. A `UniversalString` is one of the latter.
+fn sort_key(tag: u8, value: &[u8], encoded: &[u8]) -> Vec<u16> {
+  let text = match CommonNameEncoding::of(tag, value) {
+    | None | Some(CommonNameEncoding::Utf32Be) => {
+      let digits: Vec<_> = encoded.iter().map(|byte| format!("{byte:02x}")).collect();
+      format!("#{}", digits.concat())
+    },
+    | Some(encoding) => decode(encoding, value).to_uppercase(),
+  };
+  text.encode_utf16().collect()
 }
 
 fn add_alternative_names(extensions: &[u8], names: &mut BTreeSet<String>) -> Result<(), TlsError> {
