@@ -27,8 +27,8 @@ module substream_flatten_concat_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:49-51
   type Mode = Merge | Concat
 
-  // A place for an inner source: free, one that runs, a future that is not there yet, one that ended or failed
-  // behind the first source of a concatenation, or one that shows one or two more elements.
+  // A place for an inner source: free, one that runs, a future that is not there yet, one of a concatenation that is
+  // over before its turn, without a failure or with one, or one that shows one or two more elements.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:39-346
   type Slot = Free | Runs | Pending | Ended | FailedInside | ShowsOne | ShowsTwo
 
@@ -58,6 +58,7 @@ module substream_flatten_concat_contract {
     | AddWrappedEmptySource
     | AddSingleSource
     | AddIterableSource
+    | AddEmptyIterableSource
     | AddFailedSource
     | InflightFutureSuccessNullCompletesSlot
     | EmitFromActiveSource
@@ -88,6 +89,7 @@ module substream_flatten_concat_contract {
     | BugMergeQueuesAShownFailure
     | BugConcatFailsForAShownFailureBehindAnother
     | BugMergeDrainsAShownSource
+    | BugConcatSkipsAnEmptyIterable
 
   // fraktor-added: the one state variable.
   var state: State
@@ -291,6 +293,12 @@ module substream_flatten_concat_contract {
     if (s.downstreamAvailable and not(waits(s))) enqueued(given, ShowsOne) else enqueued(s, ShowsTwo)
   }
 
+  // An iterator without an element. A merge looks with `hasNext` before it gives a slot. A concatenation looks only
+  // when the element would go out at once, and enqueues the iterator otherwise.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:147-159
+  pure def emptyIterableAdded(s: State): State =
+    if (s.mode == Merge or (s.downstreamAvailable and not(waits(s)))) s else enqueued(s, Ended)
+
   // A source that shows a failure. Only a concatenation lets the sources before it go first.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:195-216
   pure def failureAdded(s: State): State =
@@ -371,6 +379,12 @@ module substream_flatten_concat_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:161-175
   action addIterableSource: bool = all {
     takesSource(state), state.emittedCount < MAX_EMITTED, moves(iterableAdded(state), AddIterableSource),
+  }
+
+  // Unlike `Source.empty`, an iterator without an element can take a slot of a concatenation.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:147-159
+  action addEmptyIterableSource: bool = all {
+    takesSource(state), moves(emptyIterableAdded(state), AddEmptyIterableSource),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:144-205
@@ -470,6 +484,7 @@ module substream_flatten_concat_contract {
     addWrappedEmptySource,
     addSingleSource,
     addIterableSource,
+    addEmptyIterableSource,
     addFailedSource,
     inflightFutureSuccessNullCompletesSlot,
     emitFromActiveSource,
@@ -599,6 +614,15 @@ module substream_flatten_concat_contract {
   action bugMergeDrainsAShownSource: bool = all {
     state.headHeld, state.tailHeld, state.tailFirst, isShown(state.slot0),
     moves(served({ ...state, downstreamAvailable: true }, false), BugMergeDrainsAShownSource),
+  }
+
+  // fraktor-added: a concatenation forgets an iterator without an element that waits, and is over one demand too early.
+  action bugConcatSkipsAnEmptyIterable: bool = all {
+    isOpen(state), state.mode == Concat, state.slot0 == ShowsOne, state.slot1 == Ended, state.upstreamClosed,
+    moves(
+      { ...completedIfDrained(withoutHead(withoutHead(emitted(state)))), endedLeftEarly: true },
+      BugConcatSkipsAnEmptyIterable
+    ),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:75-84
@@ -905,6 +929,45 @@ module substream_flatten_concat_contract {
     .then(downstreamPull)
     .expect(invariant and state.requested0 and state.emittedCount == 3 and state.ranCount == 1)
 
+  // The only element of a source goes out at once, and the source gives its slot back: behind a source that runs on,
+  // the stage asks for another one, without a new demand of the receiver.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:107-159
+  run flattenMergeGivesBackTheSlotOfAnEmittedSingleTest = init
+    .then(downstreamPull)
+    .then(addSingleSource)
+    .then(attachSubSinkSource)
+    .expect(invariant and state.slot0 == Runs and state.upstreamPulled and not(state.downstreamAvailable))
+    .then(attachSubSinkSource)
+    .expect(invariant and state.slot1 == Runs and not(state.upstreamPulled) and state.emittedCount == 1)
+
+  // A merge drops an iterator without an element, also behind another source.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:174-175
+  run flattenMergeDropsAnEmptyIterableTest = init
+    .then(downstreamPull)
+    .then(addIterableSource)
+    .then(addEmptyIterableSource)
+    .expect(invariant and state.slot0 == ShowsOne and state.slot1 == Free and state.upstreamPulled)
+    .then(onUpstreamFinish)
+    .then(downstreamPull)
+    .expect(invariant and state.stageCompleted and state.emittedCount == 2)
+
+  // A concatenation drops it only if its element would go out at once. Behind another source it takes a slot, and the
+  // stage is over with the demand after the last element.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:147-159
+  run flattenConcatKeepsAnEmptyIterableUntilTheNextRequestTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(addEmptyIterableSource)
+    .expect(invariant and occupied(state) == 0 and state.upstreamPulled)
+    .then(addIterableSource)
+    .then(addEmptyIterableSource)
+    .expect(invariant and state.slot0 == ShowsOne and state.slot1 == Ended and not(state.upstreamPulled))
+    .then(onUpstreamFinish)
+    .then(downstreamPull)
+    .expect(invariant and state.slot0 == Ended and not(state.stageCompleted) and state.emittedCount == 2)
+    .then(downstreamPull)
+    .expect(invariant and state.stageCompleted and state.emittedCount == 2)
+
   // The source behind a shown one is asked as soon as it becomes the head.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:301-343
   run flattenConcatAsksTheSourceBehindAShownOneTest = init
@@ -1038,10 +1101,11 @@ module substream_flatten_concat_contract {
     .then(downstreamPull).then(bugShownSourceRuns)
     .expect(not(onlySourcesThatShowNothingRun) and not(invariant))
 
-  // fraktor-added: the negative control keeps the slot of a source that is over.
+  // fraktor-added: the negative control keeps the slot of a source that is over. The source that runs on has the other
+  // slot, so the stage does not ask the main stream again.
   run bugEmittedSingleKeepsItsSlotTest = init
-    .then(downstreamPull).then(bugEmittedSingleKeepsItsSlot)
-    .expect(not(mergeKeepsNoSourceThatIsOver) and not(invariant))
+    .then(downstreamPull).then(attachSubSinkSource).then(bugEmittedSingleKeepsItsSlot)
+    .expect(not(mergeKeepsNoSourceThatIsOver) and not(invariant) and not(state.upstreamPulled))
 
   // fraktor-added: the negative control lets a merge go on behind a failure.
   run bugMergeQueuesAShownFailureTest = init
@@ -1059,4 +1123,10 @@ module substream_flatten_concat_contract {
     .then(downstreamPull).then(addSingleSource).then(addIterableSource).then(addIterableSource).then(downstreamPull)
     .then(bugMergeDrainsAShownSource)
     .expect(not(mergeServesArrivalOrder) and not(invariant))
+
+  // fraktor-added: the negative control completes before the demand that an iterator without an element waits for.
+  run bugConcatSkipsAnEmptyIterableTest = init
+    .then(selectConcatOrderMode).then(downstreamPull).then(addIterableSource).then(addEmptyIterableSource)
+    .then(onUpstreamFinish).then(bugConcatSkipsAnEmptyIterable)
+    .expect(not(endedSourceLeavesOnRequest) and not(invariant) and state.stageCompleted)
 }
