@@ -19,6 +19,7 @@
 use std::{
   any::Any,
   cell::RefCell,
+  fmt::{Display, Formatter, Result as FmtResult},
   mem,
   rc::Rc,
   sync::{mpsc, Arc},
@@ -65,6 +66,7 @@ pub(super) enum Call {
   ProbeFindsOther,
   ProbeFindsMessage,
   FisherFails,
+  FisherMatchesNothing,
   FishingTimesOut,
   ProbeReceivesTooFew,
   ClassicProbeReceivesTooFew,
@@ -82,6 +84,7 @@ pub(super) enum Call {
   ActorHasStopped,
   ActorIsBusy,
   SystemIsGone,
+  ActorFails,
 }
 
 impl Call {
@@ -98,6 +101,8 @@ impl Call {
       | (Self::ProbeFindsOther, _) => "expected Value { id: 9",
       | (Self::ProbeFindsMessage, _) => "Received unexpected message Value { id: 0",
       | (Self::FisherFails, _) => "no such message, hint: ",
+      | (Self::FisherMatchesNothing, 1) => "Unexpected message Value { id: 0",
+      | (Self::FisherMatchesNothing, _) => "Unexpected message Value { id: 1",
       | (Self::FishingTimesOut, _) => "timeout (0ns) during fishForMessage, seen messages [",
       | (Self::ProbeReceivesTooFew | Self::ClassicProbeReceivesTooFew, 0) => {
         "timeout (0ns) while expecting 3 messages (got 0)"
@@ -125,6 +130,7 @@ impl Call {
       | (Self::ActorHasStopped, _) => "underlying actor is terminated",
       | (Self::ActorIsBusy, _) => "cannot receive directly while the actor cell is outside its mailbox",
       | (Self::SystemIsGone, _) => "the actor system ",
+      | (Self::ActorFails, _) => "the actor refuses value 9",
     })
   }
 
@@ -151,14 +157,23 @@ impl Call {
         Scene::new(probe(notes, waiting), |(_, probe)| probe.expect_no_message_within(Duration::ZERO))
       },
       | Self::FisherFails => Scene::new(probe(notes, waiting), move |(_, probe)| {
-        let mut left = waiting;
-        drop(probe.fish_for_message(Duration::ZERO, "", |_| {
+        let (own, mut left) = (brought(), waiting);
+        drop(probe.fish_for_message(Duration::ZERO, "", move |_| {
+          own.look();
           left -= 1;
           if left == 0 {
             FishingOutcome::Fail("no such message".to_owned())
           } else {
             FishingOutcome::Continue
           }
+        }));
+      }),
+      | Self::FisherMatchesNothing => Scene::new(probe(notes, waiting), move |(_, probe)| {
+        let (own, mut left) = (brought(), waiting);
+        drop(probe.fish_for_message_pf(Duration::ZERO, "", move |_| {
+          own.look();
+          left -= 1;
+          (left > 0).then_some(FishingOutcome::Continue)
         }));
       }),
       | Self::FishingTimesOut => Scene::new(probe(notes, waiting), |(_, probe)| {
@@ -204,6 +219,7 @@ impl Call {
         BUSY.with_borrow(|actor| actor.as_ref().expect("the actor is there").receive(1_u32));
       }),
       | Self::SystemIsGone => Scene::new(orphan(), move |actor| actor.receive(brought())),
+      | Self::ActorFails => Scene::new(failing_actor(notes), |(_, actor)| actor.receive(1_u32)),
     }
   }
 }
@@ -396,6 +412,32 @@ fn stopped_actor() -> (FraktorSpec, TestActorRef) {
 fn orphan() -> TestActorRef {
   let mut spec = FraktorSpec::new("AssertionMessageDrop");
   TestActorRef::from_props(spec.system_mut(), EchoActor::props())
+}
+
+/// An error that owns a value.
+#[derive(Debug)]
+struct Refusal(Value);
+
+impl Display for Refusal {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+    write!(formatter, "the actor refuses {}", self.0.name())
+  }
+}
+
+/// Answers each message with an error.
+struct Refusing(Notes);
+
+impl Actor for Refusing {
+  fn receive(&mut self, _context: &mut ClassicActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Err(ActorError::custom(Refusal(self.0.value(BROUGHT))))
+  }
+}
+
+fn failing_actor(notes: &Notes) -> (FraktorSpec, TestActorRef) {
+  let mut spec = FraktorSpec::new("AssertionMessageDrop");
+  let notes = notes.clone();
+  let actor = TestActorRef::from_props(spec.system_mut(), Props::new(move || Refusing(notes.clone())));
+  (spec, actor)
 }
 
 thread_local! {

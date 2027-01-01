@@ -6,7 +6,8 @@
 //
 // A test sends messages to an inbox, a probe or a behavior, and one call of the test kit fails. The
 // call holds what it took, and what the test gave it: a message, an expected one, an answer, or the
-// input of an adapter. Pekko throws an error and leaves these values to the garbage collector. Rust
+// input of an adapter. It also holds the function that looks at the messages, with what the function owns, and
+// the error that an actor returns. Pekko throws an error and leaves these values to the garbage collector. Rust
 // drops them while the failure unwinds, and the drop of a value may panic. Every one of this model
 // does. One such panic ends the process of the test binary, and the other tests never run.
 //
@@ -23,7 +24,7 @@
 // `expect_effect` and `expect_effect_matching` hold an effect, and are no calls of this model (#3993).
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:45-51, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:88-114, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:172-183, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:219-225, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:265-275, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:300-332, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:828-836, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:205-209, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:175-189, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:268-279, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/BehaviorTestKitImpl.scala:219-230, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/EffectfulActorContext.scala:138-209, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:316-333, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/Effect.scala:55-92, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/Effect.scala:220, testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:105-117
+// impl: actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:45-51, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:88-114, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:172-183, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:219-225, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:265-275, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:277-282, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:300-332, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:828-836, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:205-209, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:175-189, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:268-279, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/BehaviorTestKitImpl.scala:219-230, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/EffectfulActorContext.scala:138-209, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:316-333, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/Effect.scala:55-92, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/Effect.scala:220, testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:105-117
 // spec: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/TestProbeSpec.scala:137-157, actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/BehaviorTestKitSpec.scala:422
 // Differences: a value may fail as it is dropped, which the garbage collector never does.
 module assertion_message_drop_rules {
@@ -75,8 +76,8 @@ module assertion_message_drop_boundary {
   pure val MAX_WAITING: int = 2
 
   // fraktor-added: the calls that take every value that waits. An inbox for a reply goes with its replies.
-  pure val TAKES_ALL: Set[Call] = Set(ReplyIsOther, ReplyIsUnexpected, FisherFails, FishingTimesOut,
-    ProbeReceivesTooFew, ClassicProbeReceivesTooFew)
+  pure val TAKES_ALL: Set[Call] = Set(ReplyIsOther, ReplyIsUnexpected, FisherFails, FisherMatchesNothing,
+    FishingTimesOut, ProbeReceivesTooFew, ClassicProbeReceivesTooFew)
 
   // fraktor-added: the calls that take the oldest value, if there is one.
   pure val TAKES_ONE: Set[Call] = Set(InboxFindsOther, ProbeFindsOther, ProbeFindsMessage, AdapterRefusesOther)
@@ -88,13 +89,14 @@ module assertion_message_drop_boundary {
 
   // fraktor-added: the calls that are about a value that waits.
   pure val NEEDS_ONE: Set[Call] =
-    Set(ReplyIsUnexpected, ProbeFindsMessage, FisherFails, AdapterRefusesOther).union(RETURNS)
+    Set(ReplyIsUnexpected, ProbeFindsMessage, FisherFails, FisherMatchesNothing, AdapterRefusesOther).union(RETURNS)
 
   // fraktor-added: the calls that the test gives a value, or that make one: the expected message, an answer, the
-  // input or the output of a mapping, or the message for an actor.
-  pure val BRINGS_ONE: Set[Call] = Set(InboxFindsOther, ReplyIsOther, ProbeFindsOther, AskIsOver,
-    AnswerHasOtherType, AnswerMapsToOtherType, InputHasOtherType, InputMapsToOtherType,
-    SpawnedAdapterRefusesOther, ActorHasStopped, ActorIsBusy, SystemIsGone)
+  // input or the output of a mapping, the message for an actor, the value that a fisher owns, or the error that
+  // an actor returns.
+  pure val BRINGS_ONE: Set[Call] = Set(InboxFindsOther, ReplyIsOther, ProbeFindsOther, FisherFails,
+    FisherMatchesNothing, AskIsOver, AnswerHasOtherType, AnswerMapsToOtherType, InputHasOtherType, InputMapsToOtherType,
+    SpawnedAdapterRefusesOther, ActorHasStopped, ActorIsBusy, SystemIsGone, ActorFails)
 
   // fraktor-added: every call of the model.
   pure val CALLS: Set[Call] = TAKES_ALL.union(TAKES_ONE).union(BRINGS_ONE).union(RETURNS)
@@ -104,6 +106,8 @@ module assertion_message_drop_boundary {
   //   `ReplyInbox::expect_reply` and `expect_no_reply`.
   // - `ProbeFindsOther`, `ProbeFindsMessage`, `FisherFails`, `FishingTimesOut`, `ProbeReceivesTooFew`:
   //   `expect_message`, `expect_no_message`, `fish_for_message` and `receive_messages` of a typed probe.
+  // - `FisherMatchesNothing`: `fish_for_message_pf` of a typed probe, whose fisher has no outcome for the last
+  //   message. The fishers of `FisherFails` and of this call own a value.
   // - `ClassicProbeReceivesTooFew`: `receive_n` of a Classic probe.
   // - `AskIsOver`, `AnswerHasOtherType`, `AnswerMapsToOtherType`: `respond_with` and `adapt_response` of an
   //   ask that a behavior has started.
@@ -116,6 +120,7 @@ module assertion_message_drop_boundary {
   //   `child_test_kit` of a child whose inner behavior has given messages of another type to `watch_with`,
   //   to `set_receive_timeout` and to timers, or has left them unhandled.
   // - `ActorHasStopped`, `ActorIsBusy`, `SystemIsGone`: `TestActorRef::receive`.
+  // - `ActorFails`: `TestActorRef::receive` of an actor that returns an error, which owns a value.
   type Call =
     | InboxFindsOther
     | ReplyIsOther
@@ -123,6 +128,7 @@ module assertion_message_drop_boundary {
     | ProbeFindsOther
     | ProbeFindsMessage
     | FisherFails
+    | FisherMatchesNothing
     | FishingTimesOut
     | ProbeReceivesTooFew
     | ClassicProbeReceivesTooFew
@@ -140,6 +146,7 @@ module assertion_message_drop_boundary {
     | ActorHasStopped
     | ActorIsBusy
     | SystemIsGone
+    | ActorFails
 
   // fraktor-added: how far the test is. `Holding` is the time between the taking and the end of the call,
   // `Unwinding` the time between a failure and the end of the test, and `Returned` the same time after a
@@ -330,6 +337,10 @@ module assertion_message_drop_boundary {
   // fraktor-added: negative control, `TestProbe::fish_for_message` drops its catch as the fisher fails.
   action mutantFisherFails: bool = abortIn(FisherFails)
 
+  // fraktor-added: negative control, `TestProbe::fish_for_message_pf` drops the fisher, and the value that it
+  // owns, as no outcome matches.
+  action mutantFisherMatchesNothing: bool = abortIn(FisherMatchesNothing)
+
   // fraktor-added: negative control, `TestProbe::fish_for_message` drops its catch as the time is up.
   action mutantFishingTimesOut: bool = abortIn(FishingTimesOut)
 
@@ -381,6 +392,9 @@ module assertion_message_drop_boundary {
   // fraktor-added: negative control, `TestActorRef::receive` drops the message for an actor whose system is gone.
   action mutantSystemIsGone: bool = abortIn(SystemIsGone)
 
+  // fraktor-added: negative control, `TestActorRef::receive` drops the error of the actor as it fails with the text.
+  action mutantActorFails: bool = abortIn(ActorFails)
+
   // fraktor-added: walks whose tests all make `call`, so that few of them are enough to see it fail.
   action stepWith(call: Call): bool = any { beginWith(Set(call)), take, refuse, answer, leave }
 
@@ -411,6 +425,10 @@ module assertion_message_drop_boundary {
 
   // fraktor-added: walks that may take the mutant.
   action mutantStepFisherFails: bool = any { stepWith(FisherFails), mutantFisherFails }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepFisherMatchesNothing: bool =
+    any { stepWith(FisherMatchesNothing), mutantFisherMatchesNothing }
 
   // fraktor-added: walks that may take the mutant.
   action mutantStepFishingTimesOut: bool = any { stepWith(FishingTimesOut), mutantFishingTimesOut }
@@ -468,6 +486,9 @@ module assertion_message_drop_boundary {
   // fraktor-added: walks that may take the mutant.
   action mutantStepSystemIsGone: bool = any { stepWith(SystemIsGone), mutantSystemIsGone }
 
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepActorFails: bool = any { stepWith(ActorFails), mutantActorFails }
+
   // fraktor-added: one test makes `call` while `waiting` values wait.
   action waitFor(call: Call, waiting: int): bool = all {
     canWait(call, waiting),
@@ -494,8 +515,14 @@ module assertion_message_drop_boundary {
     .expect(state.dropped == 2 and state.waiting == 0 and state.shown == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:300-332
+  // fraktor-added: the call drops both messages, and the value that the fisher owns.
   run fisherFailsTest = init.then(waitFor(FisherFails, 2)).then(take).then(refuse)
-    .expect(state.dropped == 2 and state.shown == 1 and invariant)
+    .expect(state.dropped == 3 and state.shown == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:300-332
+  // fraktor-added: the fisher goes with its value, also when it has no outcome for a message.
+  run fisherMatchesNothingTest = init.then(waitFor(FisherMatchesNothing, 2)).then(take).then(refuse)
+    .expect(state.dropped == 3 and state.waiting == 0 and state.shown == 1 and state.testsGoOn and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:828-836
   run classicProbeReceivesTooFewTest = init.then(waitFor(ClassicProbeReceivesTooFew, 2)).then(take).then(refuse)
@@ -535,6 +562,11 @@ module assertion_message_drop_boundary {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:112-117
   run actorHasStoppedTest = init.then(waitFor(ActorHasStopped, 0)).then(take).then(refuse)
+    .expect(state.dropped == 1 and state.shown == 1 and state.testsGoOn and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:112-117
+  // fraktor-added: the text of the error is the failure, and the error itself goes with the call.
+  run actorFailsTest = init.then(waitFor(ActorFails, 0)).then(take).then(refuse)
     .expect(state.dropped == 1 and state.shown == 1 and state.testsGoOn and invariant)
 
   // fraktor-added: a call that lets the panic meet the unwind breaks the contract.
