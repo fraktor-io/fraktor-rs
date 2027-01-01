@@ -48,7 +48,9 @@ use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, Scheduler, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  config::CircuitBreakerSettings, error::CircuitBreakerError, CircuitBreaker, CircuitBreakerCall,
+  config::CircuitBreakerSettings,
+  error::{CircuitBreakerError, CircuitBreakerRefusal},
+  CircuitBreaker, CircuitBreakerCall,
 };
 use fraktor_actor_port::{Clock, ExecutionFailure};
 use serde::Deserialize;
@@ -200,6 +202,19 @@ struct Notes {
   predicate_reports: AtomicUsize,
 }
 
+impl Notes {
+  /// Counts what the step told the caller of the breaker instead of its executor.
+  fn told(&self, step: Result<(), CircuitBreakerRefusal>) {
+    let counter = match step {
+      | Ok(()) => return,
+      | Err(CircuitBreakerRefusal::ResetTimer(_)) => &self.reset_refusals,
+      | Err(CircuitBreakerRefusal::ResetTimeout(_)) => &self.backoff_overflows,
+      | Err(refusal) => panic!("the executor takes every listener: {refusal}"),
+    };
+    counter.fetch_add(1, Ordering::SeqCst);
+  }
+}
+
 /// The breaker's clock: the scheduler's, which can hold up the next thread
 /// that reads it. A read made before the breaker opens returns the time it
 /// read, then the stall passes, as a thread preempted between reading the
@@ -251,7 +266,7 @@ impl TaskExecutor for ReportingExecutor {
 
   fn report_failure(&self, message: Option<&str>) {
     let counter = match message {
-      | Some(text) if text.contains("reset timer") => &self.notes.reset_refusals,
+      | Some(text) if text.ends_with("is refused") => &self.notes.reset_refusals,
       | Some(text) if text.contains("back off") => &self.notes.backoff_overflows,
       | Some("timeout predicate") => &self.notes.predicate_reports,
       | other => panic!("an unexpected failure report {other:?}"),
@@ -486,7 +501,7 @@ impl Driver {
         let read_back = phase_of(&breaker);
         notes.transitions.lock().unwrap().push(TransitionNote { notified, read_back });
         if observe_reset_ordering && notified == Phase::HalfOpen {
-          breaker.succeed();
+          breaker.succeed().unwrap();
         }
       }
     };
@@ -496,7 +511,7 @@ impl Driver {
       move |_: Duration| {
         notes.timeout.fetch_add(1, Ordering::SeqCst);
         if notes.succeed_on_timeout.swap(false, Ordering::SeqCst) {
-          weak.upgrade().expect("live during notification").succeed();
+          weak.upgrade().expect("live during notification").succeed().unwrap();
         }
       }
     };
@@ -508,7 +523,7 @@ impl Driver {
         if notes.succeed_on_failure.swap(false, Ordering::SeqCst) {
           let breaker = slot.lock().unwrap().clone();
           if let Some(breaker) = breaker {
-            breaker.succeed();
+            breaker.succeed().unwrap();
           }
         }
       }
@@ -521,7 +536,7 @@ impl Driver {
         if notes.fail_on_success.swap(false, Ordering::SeqCst) {
           let breaker = slot.lock().unwrap().clone();
           if let Some(breaker) = breaker {
-            breaker.fail();
+            breaker.fail().unwrap();
           }
         }
       }
@@ -743,8 +758,9 @@ impl Driver {
         self.calls[index].panic_on_timeout.store(true, Ordering::SeqCst);
         let before = self.notes.predicate_reports.load(Ordering::SeqCst);
         self.time_out(index, true)?;
-        if self.notes.predicate_reports.load(Ordering::SeqCst) != before + 1 {
-          return Err("expected one predicate panic report".into());
+        // The judgment of a timed call runs on `parasitic` (`CircuitBreaker.scala:828-834`).
+        if self.notes.predicate_reports.load(Ordering::SeqCst) != before {
+          return Err("the executor of the breaker got the panic of the predicate".into());
         }
         Ok(())
       },
@@ -763,16 +779,16 @@ impl Driver {
         Ok(())
       },
       | "manualSucceed" => {
-        self.breaker.succeed();
+        self.notes.told(self.breaker.succeed());
         Ok(())
       },
       | "manualFail" | "failWithResetListener" => {
-        self.breaker.fail();
+        self.notes.told(self.breaker.fail());
         Ok(())
       },
       | "manualFailStalled" => {
         *self.clock.stall.lock().unwrap() = Some(RESET_UNIT * args[0].parse::<u32>().unwrap());
-        self.breaker.fail();
+        self.notes.told(self.breaker.fail());
         self.clock.settle();
         Ok(())
       },

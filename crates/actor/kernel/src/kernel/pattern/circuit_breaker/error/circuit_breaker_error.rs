@@ -21,15 +21,16 @@ use core::fmt;
 
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::pattern::circuit_breaker::error::CircuitBreakerOpenError;
+use crate::kernel::pattern::circuit_breaker::error::{CircuitBreakerOpenError, CircuitBreakerRefusal};
 use crate::kernel::routing::TimeoutError;
 
 /// The failure of a call through a circuit breaker.
 ///
 /// A Pekko call fails its future with `CircuitBreakerOpenException`, with the
 /// breaker's `TimeoutException`, or with the body's own exception, and throws
-/// the scheduler's exception when the scheduler refuses its call timer. The
-/// body's exception is [`Failed`](Self::Failed) when the body returns it and
+/// the scheduler's exception when the scheduler refuses its call timer, or the
+/// executor's when it does not take a breaker-open listener. The body's
+/// exception is [`Failed`](Self::Failed) when the body returns it and
 /// [`Panicked`](Self::Panicked) when the body raises it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CircuitBreakerError<E> {
@@ -44,6 +45,10 @@ pub enum CircuitBreakerError<E> {
   Panicked(ActorError),
   /// The scheduler refused the call timer, so the body never ran.
   Unscheduled(ScheduleError),
+  /// The breaker refused the call, and its executor did not take a listener of
+  /// that. Pekko throws the executor's exception in place of the
+  /// `CircuitBreakerOpenException` (`CircuitBreaker.scala:966-974`, `:1015-1018`).
+  Refused(CircuitBreakerRefusal),
 }
 
 impl<E> CircuitBreakerError<E> {
@@ -89,6 +94,7 @@ impl<E: fmt::Display> fmt::Display for CircuitBreakerError<E> {
       | Self::Failed(error) => fmt::Display::fmt(error, formatter),
       | Self::Panicked(error) => fmt::Display::fmt(error, formatter),
       | Self::Unscheduled(error) => fmt::Display::fmt(error, formatter),
+      | Self::Refused(refusal) => fmt::Display::fmt(refusal, formatter),
     }
   }
 }

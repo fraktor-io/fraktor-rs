@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
+  "source": "crates/actor/bundle/tests/system_log_filter_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "system-log-filter-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "system_log_filter_mbt_test",
+  "test": "failing_work_matches_quint_spec",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

@@ -24,15 +24,18 @@ use core::mem;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory, ThreadNumbers, ThreadSpawner};
+use fraktor_actor_port::PanicPayload;
 use portable_atomic::AtomicU8;
 
 use super::system_thread_numbers::SystemThreadNumbers;
 use crate::kernel::actor::error::UnsupportedOperationError;
 use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::LogPublisher;
+use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::event::{EventStreamBus, EventStreamBusWeak};
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
+use crate::kernel::execution_host::{describe_panic_payload, ignore_unwind};
+use crate::kernel::sync::{arc_dyn, Arc, LockCell, SpinLockFactory, Weak};
 
 #[cfg(test)]
 #[path = "monitorable_thread_factory_test.rs"]
@@ -88,6 +91,27 @@ impl WeakUncaughtLog {
     };
     Some(UncaughtLog { _bus: bus, _log_level: log_level, log })
   }
+}
+
+impl WeakUncaughtLog {
+  /// Logs what ended a thread that the system did not start itself, a thread of a
+  /// pool. The pool belongs to the system, so the thread does not keep the log.
+  fn report(&self, thread_name: &str, payload: PanicPayload) -> Option<PanicPayload> {
+    let (cause_type, message) = describe_panic_payload(payload.as_ref());
+    let is_text = message.is_some();
+    let cause = ErrorCause::from_payload(payload);
+    if let Some(uncaught) = self.clone().upgrade() {
+      ignore_unwind(|| {
+        uncaught.log.error_with_captured(cause_type, message, Some(&cause), &uncaught_text(thread_name))
+      });
+    }
+    (!is_text).then(|| Box::new(cause) as PanicPayload)
+  }
+}
+
+/// The message of `ActorSystemImpl.uncaughtExceptionHandler` (`ActorSystem.scala:880`).
+fn uncaught_text(thread_name: &str) -> String {
+  format!("Uncaught error from thread [{thread_name}]")
 }
 
 /// The log of a managed thread, before and after its owner closes.
@@ -147,8 +171,7 @@ impl ThreadFailureHandler {
     if let RunOutcome::Failed { message, cause_type, payload } = outcome {
       let mut payload = DropOneByOne(payload);
       if let Some(uncaught_log) = self.log.get() {
-        let text = format!("Uncaught error from thread [{thread_name}]");
-        uncaught_log.log.error_with_failure(cause_type, message, payload.take(), &text);
+        uncaught_log.log.error_with_failure(cause_type, message, payload.take(), &uncaught_text(thread_name));
       }
     }
   }
@@ -182,8 +205,9 @@ impl MonitorableThreadFactory {
     Self { name: String::from(name), threads, counter: SystemThreadNumbers::new(), uncaught: None }
   }
 
-  /// Attaches the system's uncaught failure handler to the factory and to every
-  /// copy later made with [`Self::with_name`].
+  /// Attaches the system's uncaught failure handler to the factory, to every
+  /// copy later made with [`Self::with_name`], and to the [counter](Self::numbers)
+  /// for the pools of the system.
   pub(crate) fn with_uncaught_handler(
     mut self,
     catcher: Arc<dyn FailureCatcher>,
@@ -192,6 +216,11 @@ impl MonitorableThreadFactory {
     log: LogPublisher,
   ) -> Self {
     let uncaught_log = UncaughtLog { _bus: bus, _log_level: log_level, log };
+    let for_pools = uncaught_log.downgrade();
+    self.counter = self.counter.reporting_to(arc_dyn(
+      move |thread_name: &str, payload: PanicPayload| for_pools.report(thread_name, payload),
+      |report| report,
+    ));
     self.uncaught = Some(ThreadFailureHandler { catcher, log: UncaughtLogHandle::Retained(uncaught_log) });
     self
   }

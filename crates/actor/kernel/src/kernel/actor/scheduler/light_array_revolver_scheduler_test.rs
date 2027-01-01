@@ -874,70 +874,37 @@ fn validation_rejects_zero_period_and_excessive_delay() {
   ));
 }
 
+/// A round that fails is a failed task of its executor, which is told once, and no round
+/// follows (`Scheduler.scala:87-97`, `LightArrayRevolverScheduler.scala:155-165`).
 #[test]
-fn repeating_tasks_abort_on_failure_catcher_error() {
-  let step = Duration::from_millis(10);
-  let clock = Arc::new(ManualClock::new(0));
-  let scheduler = LightArrayRevolverScheduler::new(SchedulerSettings::new(step), Arc::clone(&clock) as Arc<dyn Clock>);
-  scheduler.set_failure_catcher(Some(Arc::new(ScriptedFailureCatcher::fail_on(4))));
-  let executor = Arc::new(RecordingExecutor::new());
-  let executor_trait: Arc<dyn TaskExecutor> = Arc::clone(&executor) as _;
+fn a_repeating_task_ends_with_the_round_that_panics() {
+  for is_fixed_rate in [false, true] {
+    let step = Duration::from_millis(10);
+    let clock = Arc::new(ManualClock::new(0));
+    let scheduler = LightArrayRevolverScheduler::new(SchedulerSettings::new(step), Arc::clone(&clock) as _);
+    scheduler.set_failure_catcher(Some(Arc::new(UnwindCatcher)));
+    let executor = Arc::new(RecordingExecutor::new());
+    assert_eq!(drain_until_sleep(&scheduler), step);
+    let rounds = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&rounds);
+    let round = Arc::new(FnSchedulerTask::new(move || {
+      assert!(counted.fetch_add(1, Ordering::SeqCst) == 0, "boom");
+    }));
 
-  assert_eq!(drain_until_sleep(&scheduler), step);
+    let booked = if is_fixed_rate {
+      scheduler.schedule_at_fixed_rate(step, step, round, Arc::clone(&executor) as _)
+    } else {
+      scheduler.schedule_with_fixed_delay(step, step, round, Arc::clone(&executor) as _)
+    };
+    booked.expect("the scheduler is open");
+    for _ in 0..8 {
+      clock.advance(step);
+      drain_until_sleep(&scheduler);
+    }
 
-  let delay_runs = Arc::new(AtomicUsize::new(0));
-  let _ = scheduler
-    .schedule_with_fixed_delay(
-      step,
-      step,
-      Arc::new(FnSchedulerTask::new({
-        let c = Arc::clone(&delay_runs);
-        move || {
-          c.fetch_add(1, Ordering::SeqCst);
-        }
-      })),
-      Arc::clone(&executor_trait),
-    )
-    .expect("schedule_with_fixed_delay");
-
-  for _ in 0..8 {
-    clock.advance(step);
-    let _ = drain_until_sleep(&scheduler);
+    assert_eq!(rounds.load(Ordering::SeqCst), 2, "fixed rate: {is_fixed_rate}");
+    assert_eq!(executor.failures(), ["boom"], "fixed rate: {is_fixed_rate}");
   }
-  assert_eq!(delay_runs.load(Ordering::SeqCst), 2);
-  assert_eq!(executor.failures(), alloc::vec![String::from("boom")]);
-
-  // Also verify FixedRate aborts on FailureCatcher error.
-  let clock2 = Arc::new(ManualClock::new(0));
-  let scheduler2 =
-    LightArrayRevolverScheduler::new(SchedulerSettings::new(step), Arc::clone(&clock2) as Arc<dyn Clock>);
-  scheduler2.set_failure_catcher(Some(Arc::new(ScriptedFailureCatcher::fail_on(4))));
-  let executor2 = Arc::new(RecordingExecutor::new());
-  let executor2_trait: Arc<dyn TaskExecutor> = Arc::clone(&executor2) as _;
-
-  assert_eq!(drain_until_sleep(&scheduler2), step);
-
-  let rate_runs = Arc::new(AtomicUsize::new(0));
-  let _ = scheduler2
-    .schedule_at_fixed_rate(
-      step,
-      step,
-      Arc::new(FnSchedulerTask::new({
-        let c = Arc::clone(&rate_runs);
-        move || {
-          c.fetch_add(1, Ordering::SeqCst);
-        }
-      })),
-      executor2_trait,
-    )
-    .expect("schedule_at_fixed_rate");
-
-  for _ in 0..8 {
-    clock2.advance(step);
-    let _ = drain_until_sleep(&scheduler2);
-  }
-  assert_eq!(rate_runs.load(Ordering::SeqCst), 2);
-  assert_eq!(executor2.failures(), alloc::vec![String::from("boom")]);
 }
 
 #[test]

@@ -23,7 +23,7 @@ use core::mem;
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
-use std::panic::panic_any;
+use std::panic::{catch_unwind, panic_any, AssertUnwindSafe};
 
 use fraktor_actor_domain::pattern::ResetTimeoutBackoff;
 use fraktor_actor_port::{Clock, ExecutionFailure};
@@ -37,11 +37,11 @@ use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::pattern::circuit_breaker::CircuitBreaker;
 use crate::kernel::pattern::circuit_breaker::{
   config::CircuitBreakerSettings,
-  error::{CircuitBreakerError, CircuitBreakerSettingsError},
+  error::{CircuitBreakerError, CircuitBreakerRefusal, CircuitBreakerSettingsError},
   CircuitBreakerShared, WeakCircuitBreaker,
 };
 use crate::kernel::sync::{Arc, Weak};
-use crate::kernel::tests::{report_that_leaves, FailingReports, REPORT_OF_REFUSAL};
+use crate::kernel::tests::FailingReports;
 
 struct Flag(AtomicBool);
 
@@ -209,7 +209,7 @@ fn handle(shared: &Weak<CircuitBreakerShared>) -> CircuitBreaker {
 #[test]
 fn dropping_the_breaker_releases_it_while_its_reset_timer_waits() {
   let Fixture { scheduler, breaker, .. } = fixture(untimed(1));
-  breaker.fail();
+  breaker.fail().unwrap();
   assert!(breaker.is_open());
   assert_eq!(scheduler.delays(), [Duration::from_secs(10)]);
   let shared = Arc::downgrade(&breaker.shared);
@@ -245,7 +245,7 @@ fn listeners_call_back_into_the_breaker() {
     move || {
       let breaker = handle(&shared);
       seen.lock().push((breaker.is_open(), breaker.current_failure_count()));
-      breaker.succeed();
+      breaker.succeed().unwrap();
     }
   });
   breaker.on_half_open(move || {
@@ -253,7 +253,7 @@ fn listeners_call_back_into_the_breaker() {
     assert_eq!(probe, Ok(7), "a half-open listener's own call is the probe");
   });
 
-  breaker.fail();
+  breaker.fail().unwrap();
   assert_eq!(*seen.lock(), [(true, 1)]);
   assert!(breaker.is_open(), "succeed() is ignored while open");
 
@@ -271,7 +271,7 @@ impl Drop for CallsBackOnDrop {
     if let Some(shared) = self.breaker.upgrade() {
       let breaker = CircuitBreaker { shared };
       let _closed = breaker.is_closed();
-      breaker.fail();
+      breaker.fail().unwrap();
     }
     self.drops.fetch_add(1, Ordering::SeqCst);
   }
@@ -309,7 +309,7 @@ fn weak_upgrade_tracks_live_owners_across_drop_sequences() {
         let upgraded = weak.upgrade();
         assert_eq!(upgraded.is_some(), owners > 0, "sequence {sequence}, bit {bit}");
         if let Some(handle) = upgraded {
-          handle.fail();
+          handle.fail().unwrap();
           failures += 1;
           owners += 1;
           handles.push(handle);
@@ -363,7 +363,7 @@ fn an_open_breaker_reports_the_time_left_on_its_backed_off_reset_timeout() {
   let settings =
     untimed(1).with_max_reset_timeout(Duration::from_secs(60)).with_exponential_backoff_factor(2.0).unwrap();
   let Fixture { scheduler, clock, breaker } = fixture(settings);
-  breaker.fail();
+  breaker.fail().unwrap();
   clock.set(Duration::from_secs(3));
 
   let refused = breaker.call_with_sync_circuit_breaker(|| Ok::<_, ()>(()));
@@ -379,7 +379,7 @@ fn an_open_breaker_reports_the_time_left_on_its_backed_off_reset_timeout() {
 #[test]
 fn a_half_open_breaker_refuses_with_no_time_left() {
   let Fixture { scheduler, breaker, .. } = fixture(untimed(1));
-  breaker.fail();
+  breaker.fail().unwrap();
   scheduler.run(0);
   let _probe = pin!(breaker.call_with_circuit_breaker(|| Ok(pending::<Result<(), ()>>())));
 
@@ -443,19 +443,19 @@ fn backed_off_breakers_are_fresh_breakers_without_listeners() {
       opened.fetch_add(1, Ordering::SeqCst);
     }
   });
-  breaker.fail();
+  breaker.fail().unwrap();
 
   let backed_off = breaker.with_exponential_backoff(Duration::from_secs(60));
   assert!(backed_off.is_closed());
   assert_eq!(backed_off.settings().exponential_backoff_factor(), 2.0);
-  backed_off.fail();
+  backed_off.fail().unwrap();
   assert_eq!(opened.load(Ordering::SeqCst), 1, "the new breaker does not share the listeners");
 }
 
 #[test]
 fn a_refused_call_timer_ends_the_call_before_its_body_runs() {
   let Fixture { scheduler, breaker, .. } = fixture(timed(1));
-  breaker.fail();
+  breaker.fail().unwrap();
   scheduler.run(0);
   scheduler.refuse();
   let ran = Arc::new(AtomicBool::new(false));
@@ -478,7 +478,7 @@ fn a_refused_call_timer_ends_the_call_before_its_body_runs() {
 
   assert!(!ran.load(Ordering::SeqCst), "neither body runs without its call timer");
   assert!(sync.unwrap_err().as_open().is_some(), "the refused probe stays taken, as in Pekko");
-  breaker.succeed();
+  breaker.succeed().unwrap();
   assert!(breaker.is_closed(), "succeed() moves the breaker on");
   let closed = breaker.call_with_sync_circuit_breaker(|| {
     ran.store(true, Ordering::SeqCst);
@@ -627,11 +627,13 @@ fn a_refused_reset_leaves_the_backoff_and_the_open_listeners_alone() {
   let opened = counting(&breaker);
   scheduler.refuse();
 
-  breaker.fail();
+  let refusal = breaker.fail();
 
+  let too_long = ScheduleError::DelayTooLong(String::from("refused"));
+  assert_eq!(refusal, Err(CircuitBreakerRefusal::ResetTimer(too_long)));
   assert!(breaker.is_open(), "the breaker stays open, as Pekko's state swap comes before _enter");
   assert_eq!(opened.load(Ordering::SeqCst), 0, "Pekko's _enter throws before enter notifies the listeners");
-  assert_eq!(executor.reports.load(Ordering::SeqCst), 1, "the refusal is reported");
+  assert_eq!(executor.reports.load(Ordering::SeqCst), 0, "the caller alone hears of it");
   assert_eq!(remaining_of(&breaker), Some(Duration::from_secs(10)), "the reset timeout is not backed off");
 }
 
@@ -641,12 +643,12 @@ fn a_backoff_beyond_range_keeps_the_reset_but_not_the_open_listeners() {
   let (Fixture { scheduler, breaker, .. }, executor) = reporting_fixture(settings);
   let opened = counting(&breaker);
 
-  breaker.fail();
+  assert_eq!(breaker.fail(), Err(CircuitBreakerRefusal::ResetTimeout(Duration::from_secs(10))));
 
   assert!(breaker.is_open());
   assert_eq!(scheduler.delays(), [Duration::from_secs(10)], "Pekko schedules the reset before the product throws");
   assert_eq!(opened.load(Ordering::SeqCst), 0, "the throw stops _enter before enter notifies the listeners");
-  assert_eq!(executor.reports.load(Ordering::SeqCst), 1, "the out-of-range product is reported");
+  assert_eq!(executor.reports.load(Ordering::SeqCst), 0, "the caller alone hears of it");
   assert_eq!(remaining_of(&breaker), Some(Duration::from_secs(10)), "the reset timeout is not backed off");
   scheduler.run(0);
   assert!(breaker.is_half_open(), "the scheduled reset still moves the breaker on");
@@ -659,13 +661,13 @@ fn an_open_refusal_reads_the_time_left_after_its_listeners_ran() {
     let clock = Arc::clone(&clock);
     move || clock.set(Duration::from_secs(3))
   });
-  breaker.fail();
+  breaker.fail().unwrap();
 
   assert_eq!(remaining_of(&breaker), Some(Duration::from_secs(7)), "Pekko notifies, then computes remainingDuration");
 }
 
 #[test]
-fn a_failure_judgment_that_panics_is_reported_and_the_timer_carries_on() {
+fn a_failure_judgment_that_panics_leaves_the_timer_to_carry_on() {
   let (Fixture { scheduler, breaker, .. }, executor) = reporting_fixture(timed(1));
   let timeouts = Arc::new(AtomicUsize::new(0));
   breaker.on_call_timeout({
@@ -683,7 +685,7 @@ fn a_failure_judgment_that_panics_is_reported_and_the_timer_carries_on() {
 
   scheduler.run(0);
 
-  assert_eq!(executor.reports.load(Ordering::SeqCst), 1, "the panic is reported to the breaker's executor");
+  assert_eq!(executor.reports.load(Ordering::SeqCst), 0, "the callbacks of a timed call run on `parasitic`");
   assert_eq!(timeouts.load(Ordering::SeqCst), 1, "the timer still notifies the timeout");
   assert!(breaker.is_closed(), "a judgment that panicked counts the call neither way");
   assert_eq!(breaker.current_failure_count(), 0);
@@ -730,7 +732,7 @@ fn count_timeouts(breaker: &CircuitBreaker) -> Arc<AtomicUsize> {
 }
 
 #[test]
-fn a_waker_that_panics_is_reported_after_the_timer_counted_the_timeout() {
+fn a_waker_that_panics_does_so_after_the_timer_counted_the_timeout() {
   let (Fixture { scheduler, breaker, .. }, executor) = reporting_fixture(timed(1));
   let timeouts = count_timeouts(&breaker);
   let mut call = pin!(breaker.call_with_circuit_breaker(|| Ok(pending::<Result<(), ()>>())));
@@ -743,7 +745,7 @@ fn a_waker_that_panics_is_reported_after_the_timer_counted_the_timeout() {
 
   assert_eq!(*wake.open_when_woken.lock(), Some(true), "the timeout was counted before the waker ran");
   assert_eq!(timeouts.load(Ordering::SeqCst), 1, "the waker's panic does not stop the timeout listeners");
-  assert_eq!(executor.reports.load(Ordering::SeqCst), 1, "the waker's panic is reported");
+  assert_eq!(executor.reports.load(Ordering::SeqCst), 0, "the callbacks of a timed call run on `parasitic`");
   match call.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
     | Poll::Ready(Err(error)) => assert!(error.is_timeout()),
     | other => panic!("expected the call timeout, got {other:?}"),
@@ -769,7 +771,7 @@ fn a_timeout_listener_that_panics_leaves_the_next_call_timer_to_run() {
   }
   let mut context = Context::from_waker(Waker::noop());
 
-  assert_eq!(executor.reports.load(Ordering::SeqCst), 2, "each timer reports its listener's panic and returns");
+  assert_eq!(executor.reports.load(Ordering::SeqCst), 0, "the callbacks of a timed call run on `parasitic`");
   assert_eq!(breaker.current_failure_count(), 2, "both timeouts were counted");
   for call in [first.as_mut(), second.as_mut()] {
     match call.poll(&mut context) {
@@ -781,7 +783,7 @@ fn a_timeout_listener_that_panics_leaves_the_next_call_timer_to_run() {
 
 #[test]
 fn a_failure_listener_that_panics_leaves_the_body_outcome_to_the_caller() {
-  for settings in [untimed(5), timed(5)] {
+  for (settings, reports) in [(untimed(5), 3), (timed(5), 0)] {
     let (Fixture { breaker, .. }, executor) = reporting_fixture(settings);
     breaker.on_call_failure(|_| -> Result<(), ActorError> { panic!("the failure listener fails") });
     breaker.on_call_success(|_| -> Result<(), ActorError> { panic!("the success listener fails") });
@@ -793,8 +795,48 @@ fn a_failure_listener_that_panics_leaves_the_body_outcome_to_the_caller() {
       | Poll::Ready(Err(CircuitBreakerError::Failed(8))) => {},
       | other => panic!("expected the body's failure, got {other:?}"),
     }
-    assert_eq!(executor.reports.load(Ordering::SeqCst), 3, "each listener's panic is reported");
+    let text = "only the callbacks of an untimed call run on the breaker's executor";
+    assert_eq!(executor.reports.load(Ordering::SeqCst), reports, "{text}");
   }
+}
+
+/// Queues its tasks, and its log handler panics.
+#[derive(Default)]
+struct BrokenLog {
+  tasks: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+}
+
+impl TaskExecutor for BrokenLog {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    self.tasks.lock().push(task);
+    Ok(())
+  }
+
+  fn report_failure(&self, _message: Option<&str>) {
+    panic!("the log handler fails");
+  }
+}
+
+/// The callback that settles a call is a task of the breaker's executor in Pekko
+/// (`CircuitBreaker.scala:814-823`), so a throw of the log handler ends one.
+#[test]
+fn a_log_handler_that_panics_at_a_settlement_fails_a_task_of_the_executor() {
+  let executor = Arc::new(BrokenLog::default());
+  let scheduler = Arc::new(RecordingScheduler::default());
+  scheduler.refuse();
+  let breaker = CircuitBreaker::new(
+    scheduler,
+    Arc::clone(&executor) as Arc<dyn TaskExecutor>,
+    untimed(1),
+    Arc::new(ManualClock::default()),
+  );
+
+  assert_eq!(breaker.call_with_sync_circuit_breaker(|| Err::<(), _>(7)), Err(CircuitBreakerError::Failed(7)));
+
+  let tasks = mem::take(&mut *executor.tasks.lock());
+  let [task] = <[_; 1]>::try_from(tasks).unwrap_or_else(|tasks| panic!("{} tasks, not one", tasks.len()));
+  let failure = catch_unwind(AssertUnwindSafe(task)).expect_err("the task fails");
+  assert_eq!(failure.downcast_ref::<&str>(), Some(&"the log handler fails"));
 }
 
 #[test]
@@ -809,8 +851,8 @@ fn a_panic_whose_value_panics_on_drop_still_lets_the_timer_notify_the_timeout() 
 
   scheduler.run(0);
 
-  assert_eq!(executor.reports.load(Ordering::SeqCst), 1);
-  assert_eq!(timeouts.load(Ordering::SeqCst), 1, "the report's own panic does not stop the timer");
+  assert_eq!(executor.reports.load(Ordering::SeqCst), 0, "the callbacks of a timed call run on `parasitic`");
+  assert_eq!(timeouts.load(Ordering::SeqCst), 1, "the drop of the panic does not stop the timer");
 }
 
 #[test]
@@ -890,7 +932,7 @@ fn a_listener_calls_back_into_the_breaker_through_its_weak_handle() {
     }
   });
 
-  breaker.fail();
+  breaker.fail().unwrap();
   scheduler.run(0);
 
   assert_eq!(probes.load(Ordering::SeqCst), 1);
@@ -939,17 +981,17 @@ fn a_reset_that_runs_while_it_is_scheduled_backs_off_from_the_timeout_it_left() 
     let closes_on_half_open = Arc::clone(&closes_on_half_open);
     move || {
       if closes_on_half_open.load(Ordering::SeqCst) {
-        weak.upgrade().expect("a live breaker").succeed();
+        weak.upgrade().expect("a live breaker").succeed().unwrap();
       }
     }
   });
-  breaker.fail();
+  breaker.fail().unwrap();
   scheduler.run(0);
   assert!(breaker.is_half_open());
 
   closes_on_half_open.store(true, Ordering::SeqCst);
   scheduler.runs_inline.store(true, Ordering::SeqCst);
-  breaker.fail();
+  breaker.fail().unwrap();
 
   assert_eq!(
     scheduler.delays(),
@@ -960,7 +1002,7 @@ fn a_reset_that_runs_while_it_is_scheduled_backs_off_from_the_timeout_it_left() 
     breaker.is_closed(),
     "the 20s reset ran while it was scheduled, and the half-open listener closed the breaker"
   );
-  breaker.fail();
+  breaker.fail().unwrap();
   assert_eq!(
     scheduler.delays().last(),
     Some(&Duration::from_secs(20)),
@@ -969,7 +1011,7 @@ fn a_reset_that_runs_while_it_is_scheduled_backs_off_from_the_timeout_it_left() 
 }
 
 #[test]
-fn a_listener_that_panics_while_the_timer_counts_the_call_is_reported_and_the_timer_carries_on() {
+fn a_listener_that_panics_while_the_timer_counts_the_call_leaves_the_timer_to_carry_on() {
   let (Fixture { scheduler, breaker, .. }, executor) = reporting_fixture(timed(1));
   breaker.on_open(|| -> Result<(), ActorError> { panic!("the open listener fails") });
   let timeouts = Arc::new(AtomicUsize::new(0));
@@ -985,7 +1027,7 @@ fn a_listener_that_panics_while_the_timer_counts_the_call_is_reported_and_the_ti
 
   scheduler.run(0);
 
-  assert_eq!(executor.reports.load(Ordering::SeqCst), 1, "the listener's panic is reported");
+  assert_eq!(executor.reports.load(Ordering::SeqCst), 0, "the callbacks of a timed call run on `parasitic`");
   assert_eq!(timeouts.load(Ordering::SeqCst), 1, "the timer still notifies the timeout");
   assert!(breaker.is_open(), "the transition made before the panic stays made");
   assert_eq!(breaker.current_failure_count(), 1, "the call is counted once");
@@ -1027,7 +1069,7 @@ fn an_opening_measures_its_time_left_from_the_time_it_opened() {
   *clock.breaker.lock() = Some(breaker.downgrade());
   clock.stall.store(3_000_000_000, Ordering::SeqCst);
 
-  breaker.fail();
+  breaker.fail().unwrap();
 
   assert_eq!(scheduler.delays(), [Duration::from_secs(10)]);
   assert_eq!(
@@ -1048,14 +1090,14 @@ fn a_reopening_inside_the_reset_keeps_its_own_opening_time() {
     move || {
       if reopens.swap(false, Ordering::SeqCst) {
         clock.set(Duration::from_secs(5));
-        weak.upgrade().expect("a live breaker").fail();
+        weak.upgrade().expect("a live breaker").fail().unwrap();
         clock.set(Duration::from_secs(8));
       }
     }
   });
   scheduler.runs_inline.store(true, Ordering::SeqCst);
 
-  breaker.fail();
+  breaker.fail().unwrap();
 
   assert!(breaker.is_open(), "the reset ran while it was scheduled, and the half-open listener reopened the breaker");
   assert_eq!(scheduler.delays(), [Duration::from_secs(10), Duration::from_secs(10)]);
@@ -1066,10 +1108,10 @@ fn a_reopening_inside_the_reset_keeps_its_own_opening_time() {
   );
 }
 
-/// The refusal of a listener leaves `fail()` (`CircuitBreaker.scala:897-899`), and here the panic of
-/// its report does.
+/// The refusal of a listener leaves `fail()` (`CircuitBreaker.scala:897-899`), and nobody reports it:
+/// any report would panic here.
 #[test]
-fn a_report_that_panics_for_a_refused_listener_reaches_the_one_that_fails_the_breaker() {
+fn a_refused_listener_reaches_the_one_that_fails_the_breaker_without_a_report() {
   let executor = Arc::new(FailingReports::refusing());
   let breaker = CircuitBreaker::new(
     Arc::new(RecordingScheduler::default()),
@@ -1078,7 +1120,7 @@ fn a_report_that_panics_for_a_refused_listener_reaches_the_one_that_fails_the_br
     Arc::new(ManualClock::default()),
   );
   let opened = counting(&breaker);
-  assert_eq!(report_that_leaves(|| breaker.fail()), REPORT_OF_REFUSAL);
+  assert!(matches!(breaker.fail(), Err(CircuitBreakerRefusal::Listener(_))));
   assert!(breaker.is_open());
-  assert_eq!(opened.load(Ordering::SeqCst), 0);
+  assert_eq!((executor.submissions(), opened.load(Ordering::SeqCst)), (1, 0));
 }

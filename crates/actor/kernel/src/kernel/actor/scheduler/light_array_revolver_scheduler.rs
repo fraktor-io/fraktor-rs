@@ -173,26 +173,6 @@ impl SchedulerInner {
     Ok(())
   }
 
-  fn run_round_with_catcher(
-    failure_catcher: Option<&Arc<dyn FailureCatcher>>,
-    task: &Arc<dyn SchedulerTask>,
-    executor: &Arc<dyn TaskExecutor>,
-  ) -> RepeatControl {
-    if let Some(catcher) = failure_catcher {
-      let mut control = RepeatControl::Continue;
-      let outcome = catcher.run(&mut || control = task.run_repeating());
-      match outcome {
-        | RunOutcome::Completed => control,
-        | RunOutcome::Failed { message, cause_type, payload } => {
-          executor.report_task_failure(message.as_deref(), cause_type, payload);
-          RepeatControl::Stop
-        },
-      }
-    } else {
-      task.run_repeating()
-    }
-  }
-
   fn schedule_raw(
     &self,
     delay: Duration,
@@ -623,13 +603,14 @@ struct FixedDelayTask {
   delay: Duration,
   task: Arc<dyn SchedulerTask>,
   executor: Arc<dyn TaskExecutor>,
-  failure_catcher: Option<Arc<dyn FailureCatcher>>,
   handle: Arc<AtomicCancellable>,
 }
 
 impl SchedulerTask for FixedDelayTask {
+  /// Runs one round and books the next one. A panic leaves the round, as an exception does in Pekko
+  /// (`Scheduler.scala:87-97`), so the executor logs it and no round follows.
   fn run(&self) {
-    let control = SchedulerInner::run_round_with_catcher(self.failure_catcher.as_ref(), &self.task, &self.executor);
+    let control = self.task.run_repeating();
     if control == RepeatControl::Continue && !self.handle.is_cancelled() {
       if let (Some(scheduler), Some(next_task)) = (self.scheduler.upgrade(), self.own.get()) {
         let next_delay = round_up(self.delay, scheduler.tick_duration);
@@ -656,13 +637,13 @@ struct FixedRateTask {
   next_run_nanos: AtomicI64,
   task: Arc<dyn SchedulerTask>,
   executor: Arc<dyn TaskExecutor>,
-  failure_catcher: Option<Arc<dyn FailureCatcher>>,
   handle: Arc<AtomicCancellable>,
 }
 
 impl SchedulerTask for FixedRateTask {
+  /// As in [`FixedDelayTask`], a panic leaves the round (`LightArrayRevolverScheduler.scala:155-165`).
   fn run(&self) {
-    let control = SchedulerInner::run_round_with_catcher(self.failure_catcher.as_ref(), &self.task, &self.executor);
+    let control = self.task.run_repeating();
     let prev_expected = self.next_run_nanos.fetch_add(self.interval_nanos, Ordering::AcqRel);
     if control == RepeatControl::Continue && !self.handle.is_cancelled() {
       if let (Some(scheduler), Some(next_task)) = (self.scheduler.upgrade(), self.own.get()) {
@@ -1018,7 +999,6 @@ impl Scheduler for LightArrayRevolverScheduler {
       delay,
       task,
       executor: Arc::clone(&executor),
-      failure_catcher: self.inner.failure_catcher(),
       handle: Arc::clone(&handle),
     });
     let rounded_initial = round_up(initial_delay, self.inner.tick_duration);
@@ -1050,7 +1030,6 @@ impl Scheduler for LightArrayRevolverScheduler {
       next_run_nanos,
       task,
       executor: Arc::clone(&executor),
-      failure_catcher: self.inner.failure_catcher(),
       handle: Arc::clone(&handle),
     });
     let rounded_initial = round_up(initial_delay, self.inner.tick_duration);

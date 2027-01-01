@@ -393,7 +393,7 @@ fn the_panic_hook_hears_of_a_refused_thread_after_a_panic() {
   let (sent, received) = mpsc::channel();
   panic::set_hook(Box::new(move |panicked| sent.send(panicked.to_string()).unwrap()));
 
-  assert!(Shared::replace(&pool.shared), "the thread goes on after its task panicked");
+  Shared::replace(&pool.shared);
 
   let report = received.try_recv().expect("nobody hears of the refused thread");
   assert!(report.contains("failed to start a thread of pool: "), "{report}");

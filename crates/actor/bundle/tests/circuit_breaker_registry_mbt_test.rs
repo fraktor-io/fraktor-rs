@@ -332,6 +332,7 @@ fn returned(result: Result<(), CircuitBreakerError<CircuitBreakerFailureError>>)
     | Err(CircuitBreakerError::Timeout(_)) => "timeout",
     | Err(CircuitBreakerError::Open(_)) => "refused",
     | Err(CircuitBreakerError::Unscheduled(error)) => panic!("scheduler refused the modeled call: {error:?}"),
+    | Err(CircuitBreakerError::Refused(error)) => panic!("the executor refused a listener: {error:?}"),
   }
 }
 

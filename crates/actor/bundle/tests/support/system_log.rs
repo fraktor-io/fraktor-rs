@@ -23,7 +23,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::StdThreadSpawner;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::{FatalErrorSettings, SchedulerSettings};
@@ -43,6 +43,7 @@ use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::ExecutionFailure;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
+use super::failing_work;
 use super::spawner_boundary::SpawnerBoundary;
 
 const SYSTEM: &str = "SystemLog";
@@ -57,11 +58,15 @@ const LIMIT: Duration = Duration::from_secs(10);
 pub(crate) const SYSTEM_CLASS: i32 = 0;
 /// The source of what the default dispatcher reports.
 pub(crate) const DISPATCHER: &str = "org.apache.pekko.dispatch.Dispatcher";
-/// The class of what the default dispatcher reports.
+/// The class of what the default dispatcher reports, and of the failure of a task.
 pub(crate) const DISPATCHER_CLASS: i32 = 3;
 /// The source of the coordinated shutdown of [`SYSTEM`], which has a log of its own
 /// (`CoordinatedShutdown.scala:393`, `event/Logging.scala:361-364`).
 const COORDINATED_SHUTDOWN: &str = "CoordinatedShutdown(fraktor://SystemLog)";
+/// How the system reports a failure that nobody has caught.
+const UNCAUGHT: &str = "Uncaught error from thread [";
+/// The source of the failure of a task.
+pub(crate) const INVOCATION: &str = "TaskInvocation";
 /// No task with this delay is due before the scheduler closes.
 const NOT_BEFORE_CLOSE: Duration = Duration::from_secs(3600);
 
@@ -178,11 +183,14 @@ impl MessageEnvelope for Timeless {
 }
 
 /// Has a receive timeout, so the kernel looks at it for each message.
-struct Waiting;
+struct Waiting {
+  has_started: Arc<AtomicBool>,
+}
 
 impl Actor for Waiting {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     context.set_receive_timeout(ReceiveTimeoutSetting::Finite(NOT_BEFORE_CLOSE));
+    self.has_started.store(true, Ordering::SeqCst);
     Ok(())
   }
 
@@ -218,9 +226,12 @@ pub(crate) struct SystemLog {
   observer: ActorSystem,
   waiting: ActorRef,
   factor: TestTimeFactor,
+  allowed: Allowed,
   threads: Arc<Threads>,
   lines: Arc<Mutex<Vec<LogLine>>>,
   asked: Arc<Mutex<Vec<Question>>>,
+  /// Whether the log handler fails at the failure of a task, which it has noted by then.
+  is_handler_broken: Arc<AtomicBool>,
 }
 
 impl SystemLog {
@@ -231,11 +242,16 @@ impl SystemLog {
     let mut observer = ActorSystem::new("SystemLogObserver", Arc::new(ChannelBoundary::new()));
     let lines = Arc::<Mutex<Vec<LogLine>>>::default();
     let seen = Arc::clone(&lines);
+    let is_handler_broken = Arc::<AtomicBool>::default();
+    let breaks = Arc::clone(&is_handler_broken);
     let listener = observer.function_ref("system-log", move |_sender, message| {
       let error = message.downcast_ref::<Error>().map(|event| LogLine::of(event));
       let warning = message.downcast_ref::<Warning>().map(|event| LogLine::of(event));
       let info = message.downcast_ref::<Info>().map(|event| LogLine::of(event));
-      seen.lock().expect("lines").extend(error.or(warning).or(info));
+      let line = error.or(warning).or(info);
+      let fails = line.as_ref().is_some_and(|line| line.source == INVOCATION) && breaks.load(Ordering::SeqCst);
+      seen.lock().expect("lines").extend(line);
+      assert!(!fails, "the log handler failed");
     });
     let asked = Arc::<Mutex<Vec<Question>>>::default();
     let questions = Arc::clone(&asked);
@@ -253,16 +269,51 @@ impl SystemLog {
     let boundary = Arc::new(SpawnerBoundary::new(ChannelBoundary::new(), spawner, None));
     // A panic that ends the system shows in this process instead of ending it.
     let fatal = FatalErrorSettings::new(false);
-    let setup = ActorSystemSetup::empty().with_setup(settings).with_setup(filter).with_setup(fatal);
+    let setup = ActorSystemSetup::empty()
+      .with_setup(settings)
+      .with_setup(filter)
+      .with_setup(fatal)
+      .with_setup(std_dispatcher_prerequisites())
+      .with_setup(failing_work::dispatchers());
     let mut system = ActorSystem::with_setup(SYSTEM, boundary, setup);
-    let waiting = system.actor_of(Props::new(|| Waiting));
-    system.run_until_idle();
-    Self { system, observer, waiting, factor, threads, lines, asked }
+    let has_started = Arc::<AtomicBool>::default();
+    let starts = Arc::clone(&has_started);
+    let waiting = system.actor_of(Props::new(move || Waiting { has_started: Arc::clone(&starts) }));
+    // Its guardian runs on a thread of its own, which `run_until_idle` does not wait for.
+    let deadline = Instant::now() + factor.dilated(LIMIT);
+    while !has_started.load(Ordering::SeqCst) {
+      assert!(Instant::now() < deadline, "the actor does not start");
+      system.run_until_idle();
+      thread::yield_now();
+    }
+    Self { system, observer, waiting, factor, allowed, threads, lines, asked, is_handler_broken }
   }
 
   /// The source of what the system writes to its own log (`ActorSystem.scala:992-994`).
   pub(crate) fn source() -> String {
     format!("org.apache.pekko.actor.ActorSystemImpl({SYSTEM})")
+  }
+
+  pub(crate) fn system(&self) -> &ActorSystem {
+    &self.system
+  }
+
+  pub(crate) fn limit(&self) -> Duration {
+    self.factor.dilated(LIMIT)
+  }
+
+  /// Lets the log handler fail at the failure of a task, or no longer.
+  pub(crate) fn break_the_handler(&self, is_broken: bool) {
+    self.is_handler_broken.store(is_broken, Ordering::SeqCst);
+  }
+
+  /// Returns whether an uncaught error is in the log, or was refused by the filter.
+  pub(crate) fn has_an_uncaught_error(&self) -> bool {
+    let is_asked = |question: &Question| question.level == LogLevel::Error && question.source == Self::source();
+    let was_asked = self.asked.lock().expect("questions").iter().any(is_asked);
+    let is_uncaught = |line: &LogLine| line.message.starts_with(UNCAUGHT);
+    let is_written = || self.lines.lock().expect("lines").iter().any(is_uncaught);
+    was_asked && (!self.allowed.errors || is_written())
   }
 
   /// Returns what was published since the last call, without the lines of the coordinated

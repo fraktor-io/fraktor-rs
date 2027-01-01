@@ -19,9 +19,11 @@
 mod circuit_breaker_error;
 mod circuit_breaker_failure_error;
 mod circuit_breaker_open_error;
+mod circuit_breaker_refusal;
 mod circuit_breaker_settings_error;
 
 pub use circuit_breaker_error::CircuitBreakerError;
 pub use circuit_breaker_failure_error::CircuitBreakerFailureError;
 pub use circuit_breaker_open_error::CircuitBreakerOpenError;
+pub use circuit_breaker_refusal::CircuitBreakerRefusal;
 pub use circuit_breaker_settings_error::CircuitBreakerSettingsError;

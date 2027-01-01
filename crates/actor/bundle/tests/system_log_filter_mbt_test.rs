@@ -19,14 +19,19 @@
 //!
 //! The lines are the events that came to a subscriber of the event stream, and the
 //! questions are those that the filter of the user got. Each has the source that the model
-//! gives it (#4006).
+//! gives it (#4006). The dispatchers of the system have real pools, and a real circuit breaker
+//! notifies its listeners on one of them (#4056).
 
 mod support {
+  mod failing_work;
   mod replay_trail;
   mod spawner_boundary;
   mod system_log;
+  pub(super) use failing_work::{Deed, Notifier, Work};
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
-  pub(super) use system_log::{Allowed, LogLine, Question, SystemLog, DISPATCHER, DISPATCHER_CLASS, SYSTEM_CLASS};
+  pub(super) use system_log::{
+    Allowed, LogLine, Question, SystemLog, DISPATCHER, DISPATCHER_CLASS, INVOCATION, SYSTEM_CLASS,
+  };
 }
 
 use std::cell::RefCell;
@@ -38,15 +43,20 @@ use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result as QuintResult, State, Step};
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
-use support::{differences_after, Allowed, Compared, Differences, Fields, LogLine, Question, SystemLog, Trail};
-use support::{DISPATCHER, DISPATCHER_CLASS, SYSTEM_CLASS};
+use support::{
+  differences_after, Allowed, Compared, Deed, Differences, Fields, LogLine, Notifier, Question, SystemLog, Trail, Work,
+  DISPATCHER, DISPATCHER_CLASS, INVOCATION, SYSTEM_CLASS,
+};
 
 const SPEC: &str = "../kernel/specs/interface/system_log_filter_contract.qnt";
 const SEED: &str = "0x3990";
 const SAMPLES: usize = 30;
 const STEPS: usize = 12;
+/// The walks of `workStep`, which reach each failing work and each refusal with and without the filter.
+const WORK_SAMPLES: usize = 24;
 /// A mutant shows at its first step, so its walks are few and short.
 const MUTANT_SAMPLES: usize = 3;
 const MUTANT_STEPS: usize = 4;
@@ -64,10 +74,12 @@ enum Line {
   ThreadNotReplaced,
   Uncaught,
   CloseTimedOut,
+  InvocationFailed,
+  FailureReported,
 }
 
 impl Line {
-  const ALL: [Self; 7] = [
+  const ALL: [Self; 9] = [
     Self::TickRaised,
     Self::TaskFailed,
     Self::ThreadFailed,
@@ -75,9 +87,15 @@ impl Line {
     Self::ThreadNotReplaced,
     Self::Uncaught,
     Self::CloseTimedOut,
+    Self::InvocationFailed,
+    Self::FailureReported,
   ];
 
-  /// The level and the beginning of the message of the event.
+  /// The lines that come without a question to the filter.
+  const PUBLISHED_DIRECTLY: [Self; 3] = [Self::CloseTimedOut, Self::InvocationFailed, Self::FailureReported];
+
+  /// The level and the beginning of the message of the event. The message of a failure is
+  /// that of the work, so its source tells it.
   fn event(self) -> (LogLevel, &'static str) {
     match self {
       | Self::TickRaised => (LogLevel::Warning, "requirement failed: minimum supported pekko.scheduler.tick-duration"),
@@ -87,13 +105,19 @@ impl Line {
       | Self::ThreadNotReplaced => (LogLevel::Error, "LARS cannot start new thread, ship’s going down!"),
       | Self::Uncaught => (LogLevel::Error, "Uncaught error from thread ["),
       | Self::CloseTimedOut => (LogLevel::Error, "Future timed out after ["),
+      | Self::InvocationFailed | Self::FailureReported => (LogLevel::Error, ""),
     }
   }
 
   fn of(line: &LogLine) -> Self {
     let is_the_event = |candidate: &Self| {
       let (level, message) = candidate.event();
-      line.level == level && line.message.starts_with(message)
+      let is_its_source = match candidate {
+        | Self::InvocationFailed => line.source == INVOCATION,
+        | Self::FailureReported => line.source == DISPATCHER,
+        | _ => true,
+      };
+      line.level == level && line.message.starts_with(message) && is_its_source
     };
     Self::ALL.into_iter().find(is_the_event).unwrap_or_else(|| panic!("the model has no such line: {line:?}"))
   }
@@ -129,6 +153,8 @@ enum Source {
   System,
   #[serde(rename = "DispatcherSource")]
   Dispatcher,
+  #[serde(rename = "InvocationSource")]
+  Invocation,
   /// A source or a class that the model does not know.
   #[serde(skip)]
   Other(String),
@@ -139,6 +165,7 @@ impl Source {
     match (line.source.as_str(), line.class) {
       | (source, SYSTEM_CLASS) if source == SystemLog::source() => Self::System,
       | (DISPATCHER, DISPATCHER_CLASS) => Self::Dispatcher,
+      | (INVOCATION, DISPATCHER_CLASS) => Self::Invocation,
       | (source, class) => Self::Other(format!("line of {source}, class {class}")),
     }
   }
@@ -151,12 +178,17 @@ impl Source {
   }
 }
 
-/// What the last action asked the filter and published, and from which sources.
+/// What the last action asked the filter and published, from which sources, and what else one sees of it.
 #[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Written {
   asked: Vec<Level>,
   lines: Vec<Line>,
   sources: BTreeSet<Source>,
+  is_replaced: bool,
+  rounds: usize,
+  offered: usize,
+  is_told: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -166,10 +198,15 @@ struct Observed {
 
 impl Fields for Observed {
   fn fields(&self) -> Vec<(&'static str, String)> {
+    let Written { asked, lines, sources, is_replaced, rounds, offered, is_told } = &self.state;
     vec![
-      ("asked", format!("{:?}", self.state.asked)),
-      ("lines", format!("{:?}", self.state.lines)),
-      ("sources", format!("{:?}", self.state.sources)),
+      ("asked", format!("{asked:?}")),
+      ("lines", format!("{lines:?}")),
+      ("sources", format!("{sources:?}")),
+      ("isReplaced", is_replaced.to_string()),
+      ("rounds", rounds.to_string()),
+      ("offered", offered.to_string()),
+      ("isTold", is_told.to_string()),
     ]
   }
 }
@@ -181,6 +218,10 @@ struct Reached {
   published: BTreeSet<(Line, bool)>,
   /// The actions with a line that the filter refused.
   refused: BTreeSet<String>,
+  /// The work that failed, whether the log handler was broken, and whether the filter lets an error pass.
+  failed: BTreeSet<(Work, bool, bool)>,
+  /// Who notified the listeners that were refused, and whether the filter lets an error pass.
+  notified: BTreeSet<(Notifier, bool)>,
 }
 
 struct Bench {
@@ -215,29 +256,49 @@ impl LogDriver {
     Ok(&mut bench.log)
   }
 
-  /// Reads what the last action has written.
-  fn read(&mut self, action: &str) {
+  fn fail_work(&mut self, work: Work, is_handler_broken: bool) -> QuintResult<Deed> {
+    let deed = self.log()?.fail_work(work, is_handler_broken);
+    let errors = self.bench.as_ref().is_some_and(|bench| bench.allowed.errors);
+    self.reached.borrow_mut().failed.insert((work, is_handler_broken, errors));
+    Ok(deed)
+  }
+
+  fn refuse_listener(&mut self, by: Notifier) -> QuintResult<Deed> {
+    let deed = self.log()?.refuse_listener(by);
+    let errors = self.bench.as_ref().is_some_and(|bench| bench.allowed.errors);
+    self.reached.borrow_mut().notified.insert((by, errors));
+    Ok(deed)
+  }
+
+  /// Reads what the last action has written besides its `deed`.
+  fn read(&mut self, action: &str, deed: Deed) {
     let Some(bench) = &self.bench else {
       self.written = Written::default();
       return;
     };
+    let Deed { is_replaced, rounds, offered, is_told } = deed;
     let (asked, lines) = (bench.log.take_asked(), bench.log.take_lines());
     self.written = Written {
       asked: asked.iter().map(|question| Level::of(question.level)).collect(),
       lines: lines.iter().map(Line::of).collect(),
       sources: asked.iter().map(Source::of_question).chain(lines.iter().map(Source::of_line)).collect(),
+      is_replaced,
+      rounds,
+      offered,
+      is_told,
     };
     let mut reached = self.reached.borrow_mut();
     reached.published.extend(self.written.lines.iter().map(|line| (*line, bench.is_allowed(*line))));
-    if self.written.asked.len() > self.written.lines.len() {
+    let logged = self.written.lines.iter().filter(|line| !Line::PUBLISHED_DIRECTLY.contains(line)).count();
+    if self.written.asked.len() > logged {
       reached.refused.insert(action.to_owned());
     }
   }
 }
 
-fn pick(step: &dyn StepView, name: &str) -> QuintResult<bool> {
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> QuintResult<T> {
   let value = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("the step picks no `{name}`")))?;
-  Ok(bool::deserialize(value.clone())?)
+  Ok(T::deserialize(value.clone())?)
 }
 
 impl State<LogDriver> for Compared<Observed> {
@@ -254,12 +315,15 @@ impl ReplayDriver for LogDriver {
     if !self.trail.borrow_mut().begin(action) {
       return Ok(());
     }
+    let mut deed = Deed::default();
     match action {
       | "init" | "release" => self.bench = None,
       | "start" => {
-        let allowed =
-          Allowed { errors: pick(step, "errors")?, warnings: pick(step, "warnings")?, infos: pick(step, "infos")? };
-        self.bench = Some(Bench::start(allowed, pick(step, "isTickRaised")?));
+        // `workStep` picks the errors alone.
+        let picks_all = step.nondet_pick("warnings").is_some();
+        let other = |name| if picks_all { pick(step, name) } else { Ok(false) };
+        let allowed = Allowed { errors: pick(step, "errors")?, warnings: other("warnings")?, infos: other("infos")? };
+        self.bench = Some(Bench::start(allowed, other("isTickRaised")?));
       },
       | "mutantStartRefusing" => self.bench = Some(Bench::start(NOTHING, false)),
       | "mutantStartAllowing" => self.bench = Some(Bench::start(EVERYTHING, false)),
@@ -278,9 +342,15 @@ impl ReplayDriver for LogDriver {
       | "endWithATaskThatRunsOn" | "mutantCloseTimedOutAsked" | "mutantCloseTimedOutBySystem" => {
         self.log()?.end_with_a_task_that_runs_on();
       },
+      | "failWork" => deed = self.fail_work(pick(step, "work")?, pick(step, "isHandlerBroken")?)?,
+      | "refuseListener" => deed = self.refuse_listener(pick(step, "by")?)?,
+      | "mutantUncaughtIsLost" => deed = self.fail_work(Work::ThreadPoolTask, true)?,
+      | "mutantRoundIsLoggedTwice" | "mutantRoundGoesOn" => deed = self.fail_work(Work::RepeatingRound, true)?,
+      | "mutantListenerIsReported" => deed = self.fail_work(Work::BreakerListener, true)?,
+      | "mutantLaterListenersRun" | "mutantRefusalIsReported" => deed = self.refuse_listener(Notifier::Fail)?,
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
-    self.read(action);
+    self.read(action, deed);
     Ok(())
   }
 
@@ -330,14 +400,43 @@ fn assert_matches_the_model(mode: ReplayMode) {
   let (differences, reached) = replay("step", SAMPLES, STEPS, mode);
   assert_eq!(differences, Differences::new(), "the log of the system follows the model");
   let mut published = BTreeSet::from(Line::ALL.map(|line| (line, true)));
-  published.insert((Line::CloseTimedOut, false));
-  assert_eq!(reached.published, published, "the walks publish each line, and the timeout in spite of the filter");
-  let refused = ["start", "failRun", "failThread", "failLastThread", "endWithAFailingTask"];
+  published.extend(Line::PUBLISHED_DIRECTLY.map(|line| (line, false)));
+  assert_eq!(reached.published, published, "the walks publish each line, and three of them in spite of the filter");
+  let refused = ["start", "failRun", "failThread", "failLastThread", "endWithAFailingTask", "failWork"];
   assert_eq!(reached.refused, refused.map(str::to_owned).into(), "the filter refuses a line of each action");
 }
 
-/// Each broken model that asks too little or too much parts from the system at its own
-/// action, in what it asks and publishes.
+fn assert_failing_work_matches_the_model(mode: ReplayMode) {
+  let (differences, reached) = replay("workStep", WORK_SAMPLES, STEPS, mode);
+  assert_eq!(differences, Differences::new(), "failing work and refused listeners follow the model");
+  let both = [false, true];
+  let works = [
+    Work::ThreadPoolTask,
+    Work::ForkJoinTask,
+    Work::PinnedTask,
+    Work::AffinityTask,
+    Work::RepeatingRound,
+    Work::BreakerListener,
+  ];
+  let failed = works.into_iter().flat_map(|work| both.map(|broken| both.map(|errors| (work, broken, errors))));
+  assert_eq!(reached.failed, failed.flatten().collect(), "each work fails with each log handler and each filter");
+  let notifiers = [
+    Notifier::Fail,
+    Notifier::Succeed,
+    Notifier::RefusedCall,
+    Notifier::ResetTimer,
+    Notifier::UntimedCall,
+    Notifier::TimedCall,
+  ];
+  let notified = notifiers.into_iter().flat_map(|by| both.map(|errors| (by, errors)));
+  assert_eq!(reached.notified, notified.collect(), "each notifier is refused with each filter");
+}
+
+/// A field with its value in the model and in the system.
+type FieldDifference = (&'static str, &'static str, &'static str);
+
+/// Each broken model parts from the system at its own action, in what it asks and
+/// publishes, or in what else one sees of the action.
 fn assert_rejects_each_mutant(mode: ReplayMode) {
   let mutants = [
     ("TickRaisedUnasked", ("[]", "[Warning]"), ("[TickRaised]", "[]")),
@@ -354,6 +453,27 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
   ];
   for (name, asked, lines) in mutants {
     assert_rejects(name, &[("asked", asked.0, asked.1), ("lines", lines.0, lines.1)], mode);
+  }
+  let mutants_of_work: [(&str, &[FieldDifference]); 6] = [
+    ("UncaughtIsLost", &[("asked", "[]", "[Error]"), ("sources", "{Invocation}", "{System, Invocation}")]),
+    ("RoundIsLoggedTwice", &[("lines", "[InvocationFailed, InvocationFailed]", "[InvocationFailed]")]),
+    ("RoundGoesOn", &[("rounds", "2", "1")]),
+    (
+      "ListenerIsReported",
+      &[
+        ("asked", "[]", "[Error]"),
+        ("lines", "[FailureReported]", "[InvocationFailed]"),
+        ("sources", "{Dispatcher}", "{System, Invocation}"),
+      ],
+    ),
+    ("LaterListenersRun", &[("offered", "2", "1")]),
+    (
+      "RefusalIsReported",
+      &[("lines", "[FailureReported]", "[]"), ("sources", "{Dispatcher}", "{}"), ("isTold", "false", "true")],
+    ),
+  ];
+  for (name, found) in mutants_of_work {
+    assert_rejects(name, found, mode);
   }
 }
 
@@ -389,6 +509,12 @@ fn system_log_filter_matches_quint_spec() {
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
+fn failing_work_matches_quint_spec() {
+  assert_failing_work_matches_the_model(mode_of_the_run());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn system_log_filter_rejects_each_mutant() {
   assert_rejects_each_mutant(mode_of_the_run());
   assert_rejects_each_wrong_source(mode_of_the_run());
@@ -397,6 +523,11 @@ fn system_log_filter_rejects_each_mutant() {
 #[test]
 fn system_log_filter_matches_cached_walks() {
   assert_matches_the_model(ReplayMode::Cache);
+}
+
+#[test]
+fn failing_work_matches_cached_walks() {
+  assert_failing_work_matches_the_model(ReplayMode::Cache);
 }
 
 #[test]

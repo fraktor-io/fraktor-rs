@@ -22,9 +22,7 @@ use std::{io, sync::Arc};
 use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, RejectedExecution, Runnable};
 use tokio::task::AbortHandle;
 
-use super::{
-  lookout::Lookout, run_queue::RunQueue, runtime_watch::RuntimeWatch, thread_starter::ThreadStarter, worker::Worker,
-};
+use super::{lookout::Lookout, run_queue::RunQueue, runtime_watch::RuntimeWatch, thread_starter::ThreadStarter};
 
 #[cfg(test)]
 #[path = "tokio_dispatcher_executor_test.rs"]
@@ -48,10 +46,10 @@ impl TokioDispatcherExecutor {
   /// Starts `workers` tasks on the runtime of `threads`, and a [`Lookout`] for them.
   /// The runtime drops these tasks when it ends.
   pub(super) fn on_tasks(threads: ThreadStarter, workers: NonZeroUsize) -> Self {
-    let (handle, runs_per_yield) = (threads.handle.clone(), threads.runs_per_yield);
+    let (handle, starter) = (threads.handle.clone(), threads.clone());
     let queue = Arc::new(RunQueue::new(workers.get(), Some(handle.clone())).with_rescue(threads));
     for _ in 0..workers.get() {
-      drop(handle.spawn(Worker::new(Arc::clone(&queue), runs_per_yield).work()));
+      drop(handle.spawn(starter.worker(&queue).work()));
     }
     Lookout::start(&queue, &handle);
     Self { queue, watch: None, refusal: None }

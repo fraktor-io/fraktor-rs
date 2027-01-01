@@ -26,7 +26,7 @@ use core::time::Duration;
 use std::panic::panic_any;
 
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::thread::{NoThread, ThreadFactory, ThreadSpawner};
+use fraktor_actor_port::thread::{NoThread, ThreadFactory, ThreadNumbers, ThreadSpawner};
 use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -40,6 +40,7 @@ use crate::kernel::actor::logging::{
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::event::{EventClass, EventStream};
+use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{ChannelBoundary, RunningClock, UnwindCatcher};
@@ -353,6 +354,63 @@ fn a_managed_thread_without_a_log_drops_its_failure_quietly() {
   managed.new_thread(Box::new(move || panic_any(failure))).start().expect("no panic leaves the thread");
 
   assert!(dropped.load(Ordering::SeqCst), "the failure is gone");
+}
+
+/// A pool of the system starts its threads itself, and hands over what ends them
+/// (`ActorSystem.scala:875-880`, `ThreadPoolBuilder.scala:255-261`).
+#[test]
+fn the_end_of_a_thread_of_a_pool_is_logged_once_unless_the_log_is_off() {
+  for (level, is_logged) in [(LogLevel::Error, true), (LogLevel::Off, false)] {
+    let mut observer = ActorSystem::new("PoolLogObserver", Arc::new(ChannelBoundary::new()));
+    let seen = Arc::new(spin::Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let listener = observer.function_ref("error-listener", move |_sender, message| {
+      if let Some(error) = message.downcast_ref::<LogError>() {
+        sink.lock().push((error.message().map(String::from), error.cause_message().map(String::from)));
+      }
+      panic!("expected panic of the log handler");
+    });
+    let stream = EventStream::new(observer.downgrade(), false);
+    stream.set_log_level(level);
+    stream.subscribe(Some(listener), EventClass::of::<LogError>());
+    let filter = stream.make_logging_filter(&ActorSystemSetup::empty());
+    let log = LogPublisher::with_filter(&stream, "log", LogClass::new(0), filter);
+    let threads = Arc::new(Threads::default());
+    let factory =
+      factory_on(&threads).with_uncaught_handler(Arc::new(UnwindCatcher), stream.bus(), stream.log_level_handle(), log);
+
+    let left = factory.numbers().uncaught("sys-pool-1", Box::new("boom"));
+
+    assert!(left.is_none(), "nothing of a text is left to drop");
+    let logged = (Some(String::from("Uncaught error from thread [sys-pool-1]")), Some(String::from("boom")));
+    assert_eq!(*seen.lock(), if is_logged { vec![logged] } else { Vec::new() }, "at {level:?}");
+    drop((factory, stream));
+    observer.terminate_and_run();
+  }
+}
+
+/// The drop of a failure may wait for a task that only the thread of the pool can run.
+#[test]
+fn the_failure_of_a_thread_of_a_pool_is_left_to_the_thread() {
+  let observer = ActorSystem::new("PoolLeftObserver", Arc::new(ChannelBoundary::new()));
+  let stream = EventStream::new(observer.downgrade(), false);
+  let filter = stream.make_logging_filter(&ActorSystemSetup::empty());
+  let log = LogPublisher::with_filter(&stream, "log", LogClass::new(0), filter);
+  let threads = Arc::new(Threads::default());
+  let factory =
+    factory_on(&threads).with_uncaught_handler(Arc::new(UnwindCatcher), stream.bus(), stream.log_level_handle(), log);
+  let numbers = factory.numbers().clone();
+  let mut log_holders = Some((factory, stream));
+  for is_gone in [false, true] {
+    let dropped = Arc::new(AtomicBool::new(false));
+
+    let left = numbers.uncaught("sys-pool-1", Box::new(LoudFailure(Arc::clone(&dropped))));
+
+    assert!(!dropped.load(Ordering::SeqCst), "the log is gone: {is_gone}");
+    ignore_unwind(|| drop(left));
+    assert!(dropped.load(Ordering::SeqCst), "the log is gone: {is_gone}");
+    drop(log_holders.take());
+  }
 }
 
 #[test]

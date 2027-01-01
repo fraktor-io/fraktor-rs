@@ -18,6 +18,7 @@
 
 mod support {
   mod circuit_breaker_identified_cases;
+  mod failing_work;
   mod gzip;
   mod held_dispatcher;
   mod idle_scheduler;
@@ -31,6 +32,7 @@ mod support {
   mod system_log;
 
   pub(super) use circuit_breaker_identified_cases::identified_cases;
+  pub(super) use failing_work::{Notifier, Work};
   pub(super) use gzip::gzip;
   pub(super) use held_dispatcher::HeldDispatcher;
   pub(super) use idle_scheduler::IdleScheduler;
@@ -39,7 +41,9 @@ mod support {
   pub(super) use signal::Signal;
   pub(super) use split_mix64::SplitMix64;
   pub(super) use stepped_scheduler::SteppedScheduler;
-  pub(super) use system_log::{Allowed, LogLine, Question, SystemLog, DISPATCHER, DISPATCHER_CLASS, SYSTEM_CLASS};
+  pub(super) use system_log::{
+    Allowed, LogLine, Question, SystemLog, DISPATCHER, DISPATCHER_CLASS, INVOCATION, SYSTEM_CLASS,
+  };
 }
 
 mod serialization_support {
@@ -204,6 +208,7 @@ mod external_child_spawn_regression_test;
 mod failed_end_report_test;
 mod failed_root_guardian_test;
 mod failed_start_test;
+mod failing_work_test;
 mod fork_join_pool_starvation_spec;
 mod forward_actor_spec;
 mod fraktor_version_spec;

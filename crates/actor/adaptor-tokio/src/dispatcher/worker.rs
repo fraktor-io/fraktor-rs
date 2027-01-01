@@ -27,11 +27,11 @@ use std::{
   any::Any,
   panic::{self, AssertUnwindSafe},
   sync::Arc,
-  thread::Builder,
+  thread::{self, Builder},
 };
 
 use fraktor_actor_domain::executor::RunsBeforeYield;
-use fraktor_actor_port::Runnable;
+use fraktor_actor_port::{thread::ThreadNumbers, Runnable};
 use tokio::{runtime::Handle, sync::futures::OwnedNotified};
 
 use super::run_queue::{Next, RunQueue};
@@ -64,12 +64,21 @@ pub(super) struct Worker {
   /// Whether the queue still counts the last run.
   has_run: bool,
   runs: RunsBeforeYield,
+  /// Logs the panics that leave its tasks. `None` for a worker of no system.
+  numbers: Option<Arc<dyn ThreadNumbers>>,
 }
 
 impl Worker {
   pub(super) fn new(queue: Arc<RunQueue>, runs_per_yield: NonZeroU32) -> Self {
     let call = Box::pin(queue.call());
-    Self { queue, call, phase: Phase::Looking, has_run: false, runs: RunsBeforeYield::new(runs_per_yield.get()) }
+    let runs = RunsBeforeYield::new(runs_per_yield.get());
+    Self { queue, call, phase: Phase::Looking, has_run: false, runs, numbers: None }
+  }
+
+  /// This worker with `numbers` as the one that logs the panics that leave its tasks.
+  pub(super) fn reporting_to(mut self, numbers: Arc<dyn ThreadNumbers>) -> Self {
+    self.numbers = Some(numbers);
+    self
   }
 
   /// Runs tasks until the queue is closed and empty.
@@ -101,7 +110,7 @@ impl Worker {
 
   fn look(&mut self) -> Phase {
     match self.queue.next(mem::take(&mut self.has_run)) {
-      | Next::Run(task) => run(task),
+      | Next::Run(task) => self.run(task),
       | Next::Rest => return Phase::Idle,
       | Next::Leave => return Phase::Done,
     }
@@ -114,20 +123,28 @@ impl Worker {
   }
 }
 
+impl Worker {
+  /// Runs `task`. A panic ends the task and not the worker, as Pekko's pool puts
+  /// another thread in the place of one that a task has ended. The system logs it
+  /// under the name of the current thread (`ActorSystem.scala:875-880`).
+  fn run(&self, task: Runnable) {
+    let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) else {
+      return;
+    };
+    let left = match &self.numbers {
+      | Some(numbers) => numbers.uncaught(thread::current().name().unwrap_or_default(), payload),
+      | None => Some(payload),
+    };
+    left.into_iter().for_each(dispose);
+  }
+}
+
 impl Drop for Worker {
   fn drop(&mut self) {
     if let Some(threads) = self.queue.leave() {
       // Without a thread, the worker for it has left the queue as well, and closed it.
       drop(threads.start(&self.queue));
     }
-  }
-}
-
-/// Runs `task`. A panic ends the task and not the worker, as Pekko's pool puts
-/// another thread in the place of one that a task has ended.
-fn run(task: Runnable) {
-  if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) {
-    dispose(payload);
   }
 }
 

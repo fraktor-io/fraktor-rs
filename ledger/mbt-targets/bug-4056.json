@@ -1,0 +1,18 @@
+{
+  "issue": 4056,
+  "behavior": "A task of a dispatcher that fails is logged once as the failure of a TaskInvocation, also a round of a repeating task and a listener of a circuit breaker. A log handler that throws on that ends the thread of the pool, the system logs it once as an uncaught error if the logging filter allows it, and no further round runs. An executor that does not take a listener of a circuit breaker ends the notification, and the refusal goes to the caller of fail, succeed or a refused call, to the task of the reset timer, or to the callback of the call (AbstractDispatcher.scala:58-64, ActorSystem.scala:875-880, ThreadPoolBuilder.scala:235-261, LightArrayRevolverScheduler.scala:143-240, CircuitBreaker.scala:651-725,786-900,1052-1065)",
+  "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
+  "module": "system_log_filter_contract",
+  "run": "failingWorkTest",
+  "replay": "system-log-filter-work",
+  "evidence": {
+    "operation": "Start a real system whose dispatchers have real pools of one thread, with a filter that refuses or allows errors. Let a task of each pool, a round of a repeating task and a listener of a circuit breaker fail, with a log handler that works or throws. Let six ways to notify the listeners of a circuit breaker meet an executor that takes none of them",
+    "observation": "After each action the filter was asked and the event stream got the lines of the model, the thread had a successor, the repeating task had run one round, the executor was offered one listener, and the caller got the refusal, each as in the model. The walks reach every work with each log handler and each filter, and every way to notify with each filter. Each of the six new broken models differs at its own action in the fields that the test names",
+    "pending": {
+      "quint": "Locally, quint test passes the 19 runs with quint 0.35.0; no CI run is recorded yet",
+      "reach": "Locally, the replay passes from the cache and live; no CI run is recorded yet",
+      "rust": "Locally, the replay names the action and the fields of each broken model; no CI run is recorded yet",
+      "before_fix": "Locally, before the fix, no throw of the log handler was logged as an uncaught error, a round of a repeating task was logged twice when the log handler threw, a listener that failed was logged by the dispatcher instead of the invocation, and a refused listener was logged twice while both listeners were offered and the caller heard of nothing; no CI run is recorded"
+    }
+  }
+}

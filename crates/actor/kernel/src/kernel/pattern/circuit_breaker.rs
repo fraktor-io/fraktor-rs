@@ -30,6 +30,7 @@ pub mod config;
 pub mod error;
 mod listeners;
 pub mod registry;
+mod settlement_report;
 mod shared;
 mod weak_circuit_breaker;
 
@@ -55,7 +56,7 @@ use crate::kernel::actor::supervision::{ActorError, IntoCallbackResult};
 use crate::kernel::actor::ClassicActorSystemProvider;
 use crate::kernel::pattern::circuit_breaker::{
   config::CircuitBreakerSettings,
-  error::{CircuitBreakerError, CircuitBreakerSettingsError},
+  error::{CircuitBreakerError, CircuitBreakerRefusal, CircuitBreakerSettingsError},
   registry::CircuitBreakersRegistryId,
 };
 use crate::kernel::sync::Arc;
@@ -313,19 +314,31 @@ impl CircuitBreaker {
       | Ok(origin) => {
         run_sync(&self.shared, origin, body, Arc::from(Box::new(define_failure) as Box<DefineFailureFn<T, E>>))
       },
-      | Err(open) => Err(CircuitBreakerError::Open(open)),
+      | Err(refused) => Err(refused),
     }
   }
 
   /// Counts a success in the current state, as a successful call would
-  /// (Pekko's `succeed`).
-  pub fn succeed(&self) {
-    CircuitBreakerShared::succeed(&self.shared);
+  /// (Pekko's `succeed`, `CircuitBreaker.scala:445-447`).
+  ///
+  /// # Errors
+  ///
+  /// Returns what kept the breaker from notifying its listeners. The success
+  /// has been counted all the same.
+  pub fn succeed(&self) -> Result<(), CircuitBreakerRefusal> {
+    CircuitBreakerShared::succeed(&self.shared)
   }
 
-  /// Counts a failure in the current state, as a failed call would (Pekko's `fail`).
-  pub fn fail(&self) {
-    CircuitBreakerShared::fail(&self.shared);
+  /// Counts a failure in the current state, as a failed call would (Pekko's
+  /// `fail`, `CircuitBreaker.scala:454-456`).
+  ///
+  /// # Errors
+  ///
+  /// Returns what kept the breaker from scheduling its reset or from notifying
+  /// its listeners. The failure has been counted all the same, and a breaker
+  /// that it opens is open.
+  pub fn fail(&self) -> Result<(), CircuitBreakerRefusal> {
+    CircuitBreakerShared::fail(&self.shared)
   }
 
   /// Returns whether the breaker is closed.
