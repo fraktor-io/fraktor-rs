@@ -27,7 +27,7 @@ use std::panic::panic_any;
 
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::{NoThread, ThreadFactory, ThreadNumbers, ThreadSpawner};
-use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
+use fraktor_actor_port::{PanicPayload, WakeSignal, WakeSignalFactory};
 use portable_atomic::{AtomicBool, Ordering};
 
 use super::MonitorableThreadFactory;
@@ -410,6 +410,52 @@ fn the_failure_of_a_thread_of_a_pool_is_left_to_the_thread() {
     ignore_unwind(|| drop(left));
     assert!(dropped.load(Ordering::SeqCst), "the log is gone: {is_gone}");
     drop(log_holders.take());
+  }
+}
+
+/// Panics with a [`LoudFailure`] when it is asked about an error.
+struct ThrowingFilter(Arc<AtomicBool>);
+
+impl LoggingFilter for ThrowingFilter {
+  fn is_error_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    panic_any(LoudFailure(Arc::clone(&self.0)))
+  }
+
+  fn is_warning_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_info_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_debug_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+}
+
+/// A panic of the log may hold a value of the user too, whose drop waits for the thread of the pool.
+#[test]
+fn what_the_log_panics_with_is_left_to_the_thread_of_the_pool() {
+  let observer = ActorSystem::new("PoolThrowObserver", Arc::new(ChannelBoundary::new()));
+  let stream = EventStream::new(observer.downgrade(), false);
+  let (failed, thrown) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+  let log =
+    LogPublisher::with_filter(&stream, "log", LogClass::new(0), Arc::new(ThrowingFilter(Arc::clone(&thrown))) as _);
+  let threads = Arc::new(Threads::default());
+  let factory =
+    factory_on(&threads).with_uncaught_handler(Arc::new(UnwindCatcher), stream.bus(), stream.log_level_handle(), log);
+  for is_text in [true, false] {
+    let failure: PanicPayload = if is_text { Box::new("boom") } else { Box::new(LoudFailure(Arc::clone(&failed))) };
+
+    let left = factory.numbers().uncaught("sys-pool-1", failure);
+
+    let dropped = || [&thrown, &failed].map(|flag| flag.load(Ordering::SeqCst));
+    let too_early = dropped();
+    ignore_unwind(|| drop(left));
+    assert_eq!(too_early, [false, false], "the thread drops both when it has no more tasks");
+    assert_eq!(dropped(), [true, !is_text], "nothing is left behind");
+    thrown.store(false, Ordering::SeqCst);
   }
 }
 
