@@ -17,7 +17,11 @@
 //! Unit tests for [`SystemNetworkInterfaces`](super::SystemNetworkInterfaces).
 
 #[cfg(unix)]
+use core::mem::MaybeUninit;
+#[cfg(unix)]
 use core::net::Ipv6Addr;
+#[cfg(unix)]
+use core::ptr;
 #[cfg(unix)]
 use std::ffi::CStr;
 #[cfg(unix)]
@@ -25,9 +29,9 @@ use std::net::UdpSocket;
 
 use fraktor_actor_port::dns::NetworkInterfaces;
 
-#[cfg(unix)]
-use super::interface_index;
 use super::SystemNetworkInterfaces;
+#[cfg(unix)]
+use super::{interface_index, ipv6_addresses_in};
 
 /// The name of the loopback interface on Linux, and on macOS and the BSDs.
 #[cfg(unix)]
@@ -72,4 +76,31 @@ fn every_interface_of_the_host_gives_its_own_index_and_no_longer_name_does() {
     assert_eq!(SystemNetworkInterfaces.ipv6_addresses(&format!("{name}-x")), [], "{name}");
   }
   assert!(names > 0, "every Unix has a loopback interface");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_entry_without_a_name_or_an_address_is_skipped() {
+  // SAFETY: a `sockaddr_in6` of zeros is valid.
+  let mut address = unsafe { MaybeUninit::<libc::sockaddr_in6>::zeroed().assume_init() };
+  address.sin6_family = libc::AF_INET6.try_into().expect("an address family");
+  address.sin6_addr.s6_addr = Ipv6Addr::LOCALHOST.octets();
+  let address = ptr::from_mut(&mut address).cast();
+  // SAFETY: an `ifaddrs` of zeros is valid: its pointers are null.
+  let empty = || unsafe { MaybeUninit::<libc::ifaddrs>::zeroed().assume_init() };
+  let name = c"lo";
+
+  let mut complete = empty();
+  complete.ifa_name = name.as_ptr().cast_mut();
+  complete.ifa_addr = address;
+  let mut without_address = empty();
+  without_address.ifa_name = name.as_ptr().cast_mut();
+  without_address.ifa_next = &mut complete;
+  let mut without_name = empty();
+  without_name.ifa_addr = address;
+  without_name.ifa_next = &mut without_address;
+
+  // SAFETY: the three entries are a valid list that outlives the call.
+  let found = unsafe { ipv6_addresses_in(&without_name, "lo") };
+  assert_eq!(found, [Ipv6Addr::LOCALHOST]);
 }

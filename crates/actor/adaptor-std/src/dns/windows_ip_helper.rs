@@ -21,7 +21,7 @@ use alloc::vec::Vec;
 use core::{
   mem::{size_of, MaybeUninit},
   net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6},
-  ptr,
+  ptr::{self, NonNull},
 };
 
 #[cfg(windows)]
@@ -30,7 +30,7 @@ use windows_sys::Win32::{
   NetworkManagement::{
     IpHelper::{
       GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_FRIENDLY_NAME,
-      GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_UNICAST, IP_ADAPTER_ADDRESSES_LH,
+      GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_UNICAST, IP_ADAPTER_ADDRESSES_LH, IP_ADAPTER_UNICAST_ADDRESS_LH,
     },
     Ndis::IfOperStatusUp,
   },
@@ -154,28 +154,37 @@ unsafe fn adapters(first: *const IP_ADAPTER_ADDRESSES_LH) -> Vec<WindowsAdapter>
 #[cfg(windows)]
 unsafe fn ipv6_addresses(first: *const IP_ADAPTER_ADDRESSES_LH, index: u32) -> Vec<Ipv6Addr> {
   let mut result = Vec::new();
-  let mut current = first;
+  let mut current = first.cast_mut();
 
-  while !current.is_null() {
+  while let Some(adapter) = NonNull::new(current) {
     // SAFETY: Caller guarantees `first` and every non-null `Next` pointer reference valid
     // `IP_ADAPTER_ADDRESSES_LH` structures for the duration of this traversal.
-    let adapter = unsafe { &*current };
-    let mut entry = if adapter.Ipv6IfIndex == index { adapter.FirstUnicastAddress.cast_const() } else { ptr::null() };
-
-    while !entry.is_null() {
-      // SAFETY: Caller guarantees every non-null unicast entry pointer references a valid
-      // `IP_ADAPTER_UNICAST_ADDRESS_LH` structure.
-      let unicast = unsafe { &*entry };
-      let length = usize::try_from(unicast.Address.iSockaddrLength).unwrap_or(0);
-      // SAFETY: `lpSockaddr` is null or valid for `length` bytes as reported by Win32.
-      if let Some(SocketAddr::V6(address)) = unsafe { socket_address(unicast.Address.lpSockaddr.cast_const(), length) }
-      {
-        result.push(*address.ip());
-      }
-      entry = unicast.Next.cast_const();
+    let adapter = unsafe { adapter.as_ref() };
+    if adapter.Ipv6IfIndex == index {
+      // SAFETY: Caller guarantees that the unicast list of every adapter is valid.
+      result.extend(unsafe { unicast_ipv6_addresses(adapter.FirstUnicastAddress) });
     }
+    current = adapter.Next;
+  }
 
-    current = adapter.Next.cast_const();
+  result
+}
+
+#[cfg(windows)]
+unsafe fn unicast_ipv6_addresses(first: *mut IP_ADAPTER_UNICAST_ADDRESS_LH) -> Vec<Ipv6Addr> {
+  let mut result = Vec::new();
+  let mut current = first;
+
+  while let Some(unicast) = NonNull::new(current) {
+    // SAFETY: Caller guarantees every non-null unicast entry pointer references a valid
+    // `IP_ADAPTER_UNICAST_ADDRESS_LH` structure.
+    let unicast = unsafe { unicast.as_ref() };
+    let length = usize::try_from(unicast.Address.iSockaddrLength).unwrap_or(0);
+    // SAFETY: `lpSockaddr` is null or valid for `length` bytes as reported by Win32.
+    if let Some(SocketAddr::V6(address)) = unsafe { socket_address(unicast.Address.lpSockaddr.cast_const(), length) } {
+      result.push(*address.ip());
+    }
+    current = unicast.Next;
   }
 
   result

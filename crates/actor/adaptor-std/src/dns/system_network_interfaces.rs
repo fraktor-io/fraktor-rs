@@ -17,9 +17,11 @@
 //! The network interfaces that the operating system lists.
 
 use alloc::vec::Vec;
+#[cfg(unix)]
+use core::mem::MaybeUninit;
 use core::net::Ipv6Addr;
 #[cfg(unix)]
-use core::ptr;
+use core::ptr::NonNull;
 #[cfg(unix)]
 use std::ffi::CStr;
 #[cfg(any(unix, windows))]
@@ -72,19 +74,25 @@ pub(super) fn interface_index(_name: &str) -> Option<u32> {
 
 #[cfg(unix)]
 fn addresses_of(name: &str, _index: u32) -> Vec<Ipv6Addr> {
-  let mut first: *mut libc::ifaddrs = ptr::null_mut();
+  let mut first = MaybeUninit::<*mut libc::ifaddrs>::uninit();
   // SAFETY: `first` is a valid place for the head of the list.
-  if unsafe { libc::getifaddrs(&mut first) } != 0 {
+  if unsafe { libc::getifaddrs(first.as_mut_ptr()) } != 0 {
     return Vec::new();
   }
-  // SAFETY: `getifaddrs` succeeded, so `first` is the head of a list that lives until `freeifaddrs`.
+  // SAFETY: `getifaddrs` succeeded, so it wrote the head of the list.
+  let first = unsafe { first.assume_init() };
+  // SAFETY: `first` is null or the head of a list that lives until `freeifaddrs`.
   let found = unsafe { ipv6_addresses_in(first, name) };
-  // SAFETY: `first` comes from `getifaddrs`, is freed once, and `found` holds copies.
-  unsafe { libc::freeifaddrs(first) };
+  if !first.is_null() {
+    // SAFETY: `first` comes from `getifaddrs`, is freed once, and `found` holds copies.
+    unsafe { libc::freeifaddrs(first) };
+  }
   found
 }
 
 /// Copies the IPv6 addresses of the interface called `name` out of a list of `getifaddrs`.
+///
+/// An entry without a name or an address is skipped.
 ///
 /// # Safety
 ///
@@ -92,21 +100,43 @@ fn addresses_of(name: &str, _index: u32) -> Vec<Ipv6Addr> {
 #[cfg(unix)]
 unsafe fn ipv6_addresses_in(first: *const libc::ifaddrs, name: &str) -> Vec<Ipv6Addr> {
   let mut found = Vec::new();
-  let mut current = first;
-  while !current.is_null() {
+  let mut current = first.cast_mut();
+  while let Some(entry) = NonNull::new(current) {
     // SAFETY: the caller promises that every entry of the list is valid.
-    let entry = unsafe { &*current };
-    // SAFETY: the name of an entry is a NUL-terminated string.
-    let is_named = unsafe { CStr::from_ptr(entry.ifa_name) }.to_bytes() == name.as_bytes();
-    // SAFETY: the address of an entry is null or has the layout that its family tells.
-    if is_named && !entry.ifa_addr.is_null() && i32::from(unsafe { (*entry.ifa_addr).sa_family }) == libc::AF_INET6 {
-      // SAFETY: the family is `AF_INET6`, so this is a `sockaddr_in6`, read without relying on its alignment.
-      let address = unsafe { ptr::read_unaligned(entry.ifa_addr.cast::<libc::sockaddr_in6>()) };
-      found.push(Ipv6Addr::from(address.sin6_addr.s6_addr));
+    let entry = unsafe { entry.as_ref() };
+    // SAFETY: the caller promises that the name of a valid entry is null or a NUL-terminated string.
+    if unsafe { is_named(entry, name) } {
+      // SAFETY: the caller promises that the address of a valid entry is null or a socket address.
+      found.extend(unsafe { ipv6_address(entry) });
     }
     current = entry.ifa_next;
   }
   found
+}
+
+/// # Safety
+///
+/// The name of `entry` is null or a NUL-terminated string.
+#[cfg(unix)]
+unsafe fn is_named(entry: &libc::ifaddrs, name: &str) -> bool {
+  // SAFETY: the name is not null, so the caller promises a NUL-terminated string.
+  !entry.ifa_name.is_null() && unsafe { CStr::from_ptr(entry.ifa_name) }.to_bytes() == name.as_bytes()
+}
+
+/// # Safety
+///
+/// The address of `entry` is null or has the layout that its family tells.
+#[cfg(unix)]
+unsafe fn ipv6_address(entry: &libc::ifaddrs) -> Option<Ipv6Addr> {
+  let address = NonNull::new(entry.ifa_addr)?;
+  // SAFETY: the address is not null, so the caller promises a socket address.
+  let family = unsafe { address.as_ref() }.sa_family;
+  if i32::from(family) != libc::AF_INET6 {
+    return None;
+  }
+  // SAFETY: the family is `AF_INET6`, so this is a `sockaddr_in6`, read without relying on its alignment.
+  let address = unsafe { address.cast::<libc::sockaddr_in6>().read_unaligned() };
+  Some(Ipv6Addr::from(address.sin6_addr.s6_addr))
 }
 
 #[cfg(windows)]
