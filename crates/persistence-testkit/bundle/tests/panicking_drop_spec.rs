@@ -63,7 +63,7 @@ use fraktor_testkit_typed::{
   test_probe::TestProbe,
   TestKitSettings,
 };
-use Kind::{Changed, Sound, Unreadable, Unwritable};
+use Kind::{Changed, Explosive, Sound, Unreadable, Unwritable};
 use Origin::{Copied, Given, ReadBack};
 
 const IN_CHILD: &str = "FRAKTOR_PANICKING_DROP_CHILD";
@@ -97,6 +97,8 @@ enum Kind {
   Unreadable,
   /// Is read back as a [`Sound`] one.
   Changed,
+  /// Makes the serializer panic as it is read back.
+  Explosive,
 }
 
 const fn one(kind: Kind, origin: Origin) -> u16 {
@@ -105,7 +107,7 @@ const fn one(kind: Kind, origin: Origin) -> u16 {
 
 /// The values of every kind that come from `origin`.
 const fn each(origin: Origin) -> u16 {
-  one(Sound, origin) | one(Unwritable, origin) | one(Unreadable, origin) | one(Changed, origin)
+  one(Sound, origin) | one(Unwritable, origin) | one(Unreadable, origin) | one(Changed, origin) | one(Explosive, origin)
 }
 
 /// A value of the user.
@@ -191,6 +193,7 @@ impl Serializer for HeldSerializer {
     let held = command.map_or_else(|| message.downcast_ref().expect("a value"), |command| &command.held);
     match held.kind {
       | Unwritable => Err(refused("unwritable")),
+      | Explosive => Ok(vec![2]),
       | kind => Ok(vec![u8::from(kind == Unreadable), u8::from(command.is_some())]),
     }
   }
@@ -204,6 +207,7 @@ impl Serializer for HeldSerializer {
     match bytes {
       | [0, 0] => Ok(Message::new(Held::new(Sound, ReadBack))),
       | [0, 1] => Ok(Message::new(Command::new(Held::new(Sound, ReadBack)))),
+      | [2] => panic!("the serializer fails (expected)"),
       | _ => Err(refused("unreadable")),
     }
   }
@@ -514,6 +518,28 @@ child_process_tests! {
     kits.actors.spawn(saver(told.actor_ref().clone()).into_behavior());
     assert_told(&told, "not recovered: ");
     ARMED.store(0, Ordering::SeqCst);
+  }
+}
+
+/// An aggregate that persists a sound event and then one that makes the serializer panic.
+fn writer() -> EventSourcedBehavior<String, Held, ()> {
+  let persist = |_: &(), _: &String| -> EventEffect<Held, ()> {
+    EventEffect::persist_all(vec![given(Sound), given(Explosive)]).into()
+  };
+  EventSourcedBehavior::new(ID, (), persist, |(), _: &Held| ())
+}
+
+child_process_tests! {
+  /// `EventStorage.scala:57-99`. The plugin reads the events of an operation back for the policy.
+  fn read_events_back_for_the_policy() {
+    let kits = Kits::new();
+    let actor = kits.actors.spawn(writer().into_behavior());
+    let told = kits.actors.create_test_probe::<String>();
+    ARMED.store(each(ReadBack), Ordering::SeqCst);
+    actor.tell("persist".to_owned());
+    told.expect_terminated(&actor);
+    ARMED.store(0, Ordering::SeqCst);
+    assert_eq!(kits.events.persisted_in_storage(ID).len(), 0);
   }
 }
 

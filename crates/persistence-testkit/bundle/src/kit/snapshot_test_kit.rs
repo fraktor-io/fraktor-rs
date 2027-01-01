@@ -18,7 +18,7 @@
 //! `persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/scaladsl/
 //! PersistenceTestKit.scala:320-430`.
 
-use std::{any::type_name, collections::BTreeMap, fmt::Debug, mem, sync::Arc, time::Duration};
+use std::{any::type_name, collections::BTreeMap, fmt::Debug, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_system::{ActorSystem, WeakActorSystem},
@@ -26,6 +26,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   serialization::{Serialization, SerializationExtension, SerializerId, Serializers},
   sync::Arc as KernelArc,
+  UserValue,
 };
 use fraktor_persistence_kernel::extension::{Persistence, PersistenceSetup};
 use fraktor_persistence_port::snapshot::SnapshotRecord;
@@ -36,7 +37,7 @@ use super::{
   PersistenceTestKitSettings, ProcessingPolicy, ProcessingResult, SnapshotMeta, SnapshotOperation,
   SnapshotTestKitPlugin, TestKitError,
 };
-use crate::{dilated, user_value::UserValue};
+use crate::dilated;
 
 /// Actor-backed testkit for inspecting saved snapshots, preloading snapshots for recovery, and
 /// injecting snapshot store failures against a live [`ActorSystem`]
@@ -150,7 +151,7 @@ impl SnapshotTestKit {
         .expect("deserialize stored snapshot");
       snapshots.push((SnapshotMeta::new(record.sequence_nr, record.timestamp_millis), payload));
     }
-    mem::take(&mut snapshots.0)
+    snapshots.into_inner()
   }
 
   /// Asserts that the next saved snapshot for `persistence_id` equals `expected` within the
@@ -187,20 +188,21 @@ impl SnapshotTestKit {
   {
     let expected = UserValue::new(expected);
     let next_idx = self.next_index(persistence_id);
-    let record = self
-      .wait_for(max)
-      .until(|| self.storage.first_expected(persistence_id))
-      .unwrap_or_else(|| panic!("Failed to persist snapshot {expected:?} for [{persistence_id}], got None instead"));
+    let record =
+      self.wait_for(max).until(|| self.storage.first_expected(persistence_id)).into_inner().unwrap_or_else(|| {
+        panic!("Failed to persist snapshot {:?} for [{persistence_id}], got None instead", *expected)
+      });
     let payload = self.read(&record);
     let actual = payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
       panic!(
-        "Failed to persist snapshot {expected:?} for [{persistence_id}], expected [{}] but got [{}]",
+        "Failed to persist snapshot {:?} for [{persistence_id}], expected [{}] but got [{}]",
+        *expected,
         type_name::<T>(),
         payload.payload_type_name()
       )
     });
     let actual = UserValue::new(actual);
-    assert_eq!(*actual, *expected, "Failed to persist snapshot {expected:?}, got {actual:?} instead");
+    assert_eq!(*actual, *expected, "Failed to persist snapshot {:?}, got {:?} instead", *expected, *actual);
     self.indices.insert(persistence_id.to_owned(), next_idx + 1);
     actual.into_inner()
   }
@@ -231,6 +233,7 @@ impl SnapshotTestKit {
     let record = self
       .wait_for(max)
       .until(|| self.storage.record_at(persistence_id, next_idx))
+      .into_inner()
       .unwrap_or_else(|| panic!("Expected snapshot [{}] for [{persistence_id}] but got none", type_name::<T>()));
     let payload = self.read(&record);
     let value = payload.downcast_ref::<T>().cloned().unwrap_or_else(|| {
@@ -261,7 +264,7 @@ impl SnapshotTestKit {
   /// Panics if a snapshot is already present or arrives before `dilated(max)` elapses.
   pub fn expect_nothing_persisted_with_timeout(&self, persistence_id: &str, max: Duration) {
     let next_idx = self.next_index(persistence_id);
-    if let Some(found) = self.wait_for(max).until(|| self.storage.record_at(persistence_id, next_idx)) {
+    if let Some(found) = self.wait_for(max).until(|| self.storage.record_at(persistence_id, next_idx)).into_inner() {
       panic!(
         "Found persisted snapshot at seqNr {} for [{persistence_id}], but expected None instead",
         found.sequence_nr
@@ -296,8 +299,11 @@ impl SnapshotTestKit {
   {
     let next_idx = self.next_index(persistence_id);
     let stored = || self.storage.records_from(persistence_id, next_idx, count);
-    let records =
-      self.wait_for(max).until(|| Some(stored()).filter(|records| records.len() == count)).unwrap_or_else(stored);
+    let records = self
+      .wait_for(max)
+      .until(|| Some(stored()).filter(|records| records.len() == count))
+      .into_inner()
+      .unwrap_or_else(stored);
     assert_eq!(
       records.len(),
       count,
@@ -317,7 +323,7 @@ impl SnapshotTestKit {
       typed.push(value);
     }
     self.indices.insert(persistence_id.to_owned(), next_idx + count);
-    mem::take(&mut typed.0)
+    typed.into_inner()
   }
 
   /// Clears all stored snapshots.

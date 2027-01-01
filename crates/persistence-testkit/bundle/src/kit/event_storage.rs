@@ -29,6 +29,7 @@ use fraktor_actor_kernel::kernel::{
     actor_system::{ActorSystem, WeakActorSystem},
     extension::{Extension, ExtensionError, ExtensionId},
   },
+  drop_one_by_one::DropOneByOne,
   message::Message,
   serialization::Serialization,
   sync::Arc as KernelArc,
@@ -204,14 +205,14 @@ impl TestKitJournalPort {
     Self { storage, serialization }
   }
 
-  fn decode_messages(&self, records: &[JournalRecord]) -> Vec<Message> {
-    records
-      .iter()
-      .map(|record| {
-        PersistentRepr::from_journal_record(record, &self.serialization)
-          .map_or_else(|_| Message::new(record.payload.clone()), |repr| repr.payload)
-      })
-      .collect()
+  /// Reads the events back for the policy. A serializer may panic while the events before it are held.
+  fn decode_messages(&self, records: &[JournalRecord]) -> DropOneByOne<Vec<Message>> {
+    let mut messages = DropOneByOne(Vec::with_capacity(records.len()));
+    for record in records {
+      let decoded = PersistentRepr::from_journal_record(record, &self.serialization);
+      messages.push(decoded.map_or_else(|_| Message::new(record.payload.clone()), |repr| repr.payload));
+    }
+    messages
   }
 }
 
@@ -226,7 +227,7 @@ impl JournalPort for TestKitJournalPort {
     for batch in batches {
       let pid = batch.persistence_id().to_owned();
       let records = batch.into_records();
-      let messages = self.decode_messages(&records);
+      let messages = self.decode_messages(&records).into_inner();
       match self.storage.policy().evaluate(&pid, &JournalOperation::WriteEvents(messages)) {
         | ProcessingResult::Success => {
           self.storage.add_records(&pid, records);
@@ -252,7 +253,7 @@ impl JournalPort for TestKitJournalPort {
     mut recovery_callback: RecoveryCallback,
   ) -> Self::ReplayFuture<'a> {
     let records = self.storage.read_range(persistence_id, from_sequence_nr, to_sequence_nr, max);
-    let messages = self.decode_messages(&records);
+    let messages = self.decode_messages(&records).into_inner();
     match self.storage.policy().evaluate(persistence_id, &JournalOperation::ReadEvents(messages)) {
       | ProcessingResult::Success => ready(records.into_iter().try_for_each(&mut recovery_callback)),
       | ProcessingResult::Reject(err) | ProcessingResult::StorageFailure(err) => {

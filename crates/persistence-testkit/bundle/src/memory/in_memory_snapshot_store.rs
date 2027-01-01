@@ -82,7 +82,9 @@ impl InMemorySnapshotStore {
 
   fn exec_load(&self, pid: &str, criteria: SnapshotSelection) -> Result<Option<SnapshotRecord>, SnapshotError> {
     let mut state = self.lock_state();
-    if let Some(SnapshotFault::LoadFail(err)) = state.control.pop_fault(|f| matches!(f, SnapshotFault::LoadFail(_))) {
+    if let Some(SnapshotFault::LoadFail(err)) =
+      state.control.pop_fault(|f| matches!(f, SnapshotFault::LoadFail(_))).into_inner()
+    {
       return Err(err);
     }
     let found = state
@@ -98,7 +100,9 @@ impl InMemorySnapshotStore {
 
   fn exec_save(&self, snapshot: SnapshotRecord) -> Result<(), SnapshotError> {
     let mut state = self.lock_state();
-    if let Some(SnapshotFault::SaveFail(err)) = state.control.pop_fault(|f| matches!(f, SnapshotFault::SaveFail(_))) {
+    if let Some(SnapshotFault::SaveFail(err)) =
+      state.control.pop_fault(|f| matches!(f, SnapshotFault::SaveFail(_))).into_inner()
+    {
       return Err(err);
     }
     let rows = state.records.entry(snapshot.persistence_id.clone()).or_default();
@@ -109,7 +113,8 @@ impl InMemorySnapshotStore {
 
   fn exec_delete(&self, pid: &str, seq: u64, ts: Option<u64>) -> Result<(), SnapshotError> {
     let mut state = self.lock_state();
-    if let Some(SnapshotFault::DeleteFail(err)) = state.control.pop_fault(|f| matches!(f, SnapshotFault::DeleteFail(_)))
+    if let Some(SnapshotFault::DeleteFail(err)) =
+      state.control.pop_fault(|f| matches!(f, SnapshotFault::DeleteFail(_))).into_inner()
     {
       return Err(err);
     }
@@ -122,7 +127,7 @@ impl InMemorySnapshotStore {
   fn exec_delete_many(&self, pid: &str, criteria: SnapshotSelection) -> Result<(), SnapshotError> {
     let mut state = self.lock_state();
     if let Some(SnapshotFault::DeleteManyFail(err)) =
-      state.control.pop_fault(|f| matches!(f, SnapshotFault::DeleteManyFail(_)))
+      state.control.pop_fault(|f| matches!(f, SnapshotFault::DeleteManyFail(_))).into_inner()
     {
       return Err(err);
     }

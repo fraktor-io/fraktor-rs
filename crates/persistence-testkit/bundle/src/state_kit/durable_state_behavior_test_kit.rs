@@ -25,16 +25,18 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
+  drop_one_by_one::DropOneByOne,
   message::Message,
   serialization::{Serialization, SerializationError, SerializationExtension, Serializers},
   sync::Arc as KernelArc,
+  UserValue,
 };
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behavior};
 use fraktor_persistence_typed_kernel::state::StateQuery;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 
 use super::{CommandResult, CommandResultWithReply, RestartResult, SerializationSettings};
-use crate::{memory::InMemoryDurableStateStore, user_value::UserValue};
+use crate::memory::InMemoryDurableStateStore;
 
 /// Tests a durable state behavior with commands `M` and state `S`, one command at a time.
 ///
@@ -115,7 +117,7 @@ where
     let ids = actors.create_test_probe();
     StateQuery::<S>::PersistenceId(ids.actor_ref().clone()).ask(&actor);
     let persistence_id =
-      receive_last(&ids).expect("Only DurableStateBehavior, or nested DurableStateBehavior allowed.");
+      receive_last(&ids).into_inner().expect("Only DurableStateBehavior, or nested DurableStateBehavior allowed.");
     Self {
       actors,
       store,
@@ -140,7 +142,7 @@ where
     self.actor.tell((*command).clone());
     let state = UserValue::new(self.state());
     self.check_state(&state, "State");
-    CommandResult { command, state }
+    CommandResult::new(command, state)
   }
 
   /// Runs the command that `make` creates with the address for the reply, and returns the reply and
@@ -157,14 +159,16 @@ where
     let command = UserValue::new(make(replies.actor_ref().clone()));
     self.check_before(&command);
     self.actor.tell((*command).clone());
-    let reply = receive_last(&replies).unwrap_or_else(|| panic!("Missing expected reply for command [{command:?}]."));
+    let reply = receive_last(&replies)
+      .into_inner()
+      .unwrap_or_else(|| panic!("Missing expected reply for command [{:?}].", *command));
     let reply = UserValue::new(reply);
     let state = UserValue::new(self.state());
     self.check_state(&state, "State");
     if self.settings.verify_commands {
       self.check(&*reply, "Reply");
     }
-    CommandResultWithReply { result: CommandResult { command, state }, reply }
+    CommandResultWithReply::new(CommandResult::new(command, state), reply)
   }
 
   /// Returns the state, after the commands that the actor got before.
@@ -174,7 +178,7 @@ where
   /// Panics when the actor does not tell its state in time, such as after it has stopped.
   #[must_use]
   pub fn state(&self) -> S {
-    self.ask_state().expect("The DurableStateBehavior did not tell its state. See logs.")
+    self.ask_state().into_inner().expect("The DurableStateBehavior did not tell its state. See logs.")
   }
 
   /// Stops the actor and starts the behavior again, which recovers from the store.
@@ -185,7 +189,7 @@ where
   pub fn restart(&mut self) -> RestartResult<S> {
     self.actors.stop(&self.actor);
     self.actor = self.actors.spawn(self.behavior.clone());
-    RestartResult { state: self.ask_state().expect("Could not restart DurableStateBehavior. See logs.") }
+    RestartResult { state: self.ask_state().into_inner().expect("Could not restart DurableStateBehavior. See logs.") }
   }
 
   /// Removes what the store holds for this behavior, and restarts it.
@@ -201,7 +205,7 @@ where
   /// Asks with a probe of its own, so that the late reply to a query that timed out does not answer
   /// a later one. Pekko keeps one probe, because its store ends a write at once
   /// (`PersistenceTestKitDurableStateStore.scala:81-88`), while a write here can stay open.
-  fn ask_state(&self) -> Option<S> {
+  fn ask_state(&self) -> DropOneByOne<Option<S>> {
     let states = self.actors.create_test_probe();
     StateQuery::state(states.actor_ref().clone()).ask(&self.actor);
     receive_last(&states)
@@ -246,8 +250,8 @@ where
 }
 
 /// Returns the next message, or `None` when none arrives in time, and stops `probe`.
-fn receive_last<V: Send + Debug + 'static>(probe: &TestProbe<V>) -> Option<V> {
-  let message = catch_unwind(AssertUnwindSafe(|| probe.receive_message())).ok();
+fn receive_last<V: Send + Debug + 'static>(probe: &TestProbe<V>) -> DropOneByOne<Option<V>> {
+  let message = DropOneByOne(catch_unwind(AssertUnwindSafe(|| probe.receive_message())).ok());
   probe.stop();
   message
 }

@@ -179,7 +179,7 @@ impl InMemoryDurableStateStore {
   fn exec_get(&self, pid: &str) -> Result<(Option<DurableStateRecord>, u64), DurableStateError> {
     let mut state = self.lock_state();
     if let Some(DurableStateFault::GetFail(err)) =
-      state.control.pop_fault(|f| matches!(f, DurableStateFault::GetFail(_)))
+      state.control.pop_fault(|f| matches!(f, DurableStateFault::GetFail(_))).into_inner()
     {
       return Err(err);
     }
@@ -203,7 +203,7 @@ impl InMemoryDurableStateStore {
   fn exec_upsert(&self, record: DurableStateRecord, begun: ClearGeneration) -> Result<(), DurableStateError> {
     let mut state = self.lock_state();
     if let Some(DurableStateFault::UpsertFail(err)) =
-      state.control.pop_fault(|f| matches!(f, DurableStateFault::UpsertFail(_)))
+      state.control.pop_fault(|f| matches!(f, DurableStateFault::UpsertFail(_))).into_inner()
     {
       return Err(err);
     }
@@ -231,7 +231,7 @@ impl InMemoryDurableStateStore {
   ) -> Result<(), DurableStateError> {
     let mut state = self.lock_state();
     if let Some(DurableStateFault::DeleteFail(err)) =
-      state.control.pop_fault(|f| matches!(f, DurableStateFault::DeleteFail(_)))
+      state.control.pop_fault(|f| matches!(f, DurableStateFault::DeleteFail(_))).into_inner()
     {
       return Err(err);
     }

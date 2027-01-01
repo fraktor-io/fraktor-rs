@@ -19,7 +19,7 @@
 
 use std::time::{Duration, Instant};
 
-use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
+use fraktor_actor_kernel::kernel::{actor::actor_system::WeakActorSystem, drop_one_by_one::DropOneByOne};
 use fraktor_persistence_domain::ExpectationBudget;
 
 /// Looks for something the actors do, for a limited time.
@@ -41,12 +41,12 @@ impl<'a> ExpectationWait<'a> {
 
   /// Returns what `look` finds, or `None` when the time is up. The last look comes after the
   /// actors have done what they had to do by then.
-  pub(super) fn until<T>(&self, look: impl Fn() -> Option<T>) -> Option<T> {
+  pub(super) fn until<T>(&self, look: impl Fn() -> Option<T>) -> DropOneByOne<Option<T>> {
     let mut budget = self.budget;
     loop {
       let turn = Instant::now();
       self.system.run_until_idle();
-      let found = look();
+      let found = DropOneByOne(look());
       if found.is_some() || budget.is_used_up() {
         return found;
       }
