@@ -1,0 +1,18 @@
+{
+  "issue": 4148,
+  "behavior": "A callback of a CircuitBreaker that returns an ActorError whose Display panics does not end the process when the Drop of that error panics as well, although the breaker is its last owner. The context of the callback hears of the panic of the text: the task of a listener fails with it, and the context that judges a call writes it to the standard error. The next listener runs, a judgment that fails counts neither way, and the caller and its timer hear of nothing. The breaker drops the error once, and not at all while the user keeps a copy. Pekko v2.0.0 reads getMessage in TaskInvocation.run, runs each listener as a task of its own and judges a call on parasitic, and leaves the exception to the garbage collector (actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:58-64, actor/src/main/scala/org/apache/pekko/pattern/CircuitBreaker.scala:674-723,786-795,828-853)",
+  "spec": "crates/actor/kernel/specs/boundary/circuit_breaker_error_display_boundary.qnt",
+  "module": "circuit_breaker_error_display_boundary",
+  "run": "openListenerTellsPanicOfTextTest",
+  "replay": "circuit-breaker-error-display",
+  "evidence": {
+    "operation": "Each of the seven kinds of listeners of a real CircuitBreaker, and the failure judgment of a result and of a timeout, returns an ActorError::custom. Its Display panics or not, its Drop panics or not, and the user keeps a copy of it or not",
+    "observation": "What the executor of the breaker or the standard error hears, the number of drops, the callback that comes behind, and the panics that reach the caller all follow the model. The walks take all 72 cases. The six broken models differ at their own action and in the fields that it is about, at every callback",
+    "pending": {
+      "quint": "Locally, quint test passes all 10 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, circuit_breaker_error_display_matches_quint_spec passes live and from the cache. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, circuit_breaker_error_display_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at c3191db241, all five child processes of circuit_breaker_error_display_mbt_test and the cached replay end with SIGABRT, `panic in a destructor during cleanup`. The URL of a CI job is not available for that state."
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/circuit_breaker_error_display_boundary.qnt",
+  "source": "crates/actor/kernel/tests/circuit_breaker_error_display_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/actor/supervision/actor_error.rs",
+    "crates/actor/kernel/src/kernel/pattern/circuit_breaker/settlement_report.rs",
+    "crates/actor/kernel/src/kernel/pattern/circuit_breaker/shared.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor-kernel",
+  "target": "circuit_breaker_error_display_mbt_test",
+  "job": "quint",
+  "step": "Actor kernel MBT",
+  "test": "circuit_breaker_error_display_rejects_each_mutant"
+}

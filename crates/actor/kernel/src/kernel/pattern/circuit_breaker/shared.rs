@@ -415,8 +415,7 @@ impl CircuitBreakerShared {
 /// handler that gets it, or of the text of `error`, leaves the task.
 fn fail_task(executor: &dyn TaskExecutor, error: ActorError) {
   TaskReportPanic::of(move || {
-    let message = error.text();
-    let cause_type = error.cause_type();
-    executor.report_task_failure(message.as_deref(), cause_type, Some(Box::new(error)));
+    let (message, cause_type, cause) = error.into_parts();
+    executor.report_task_failure(message.as_deref(), cause_type, Some(cause));
   });
 }

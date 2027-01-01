@@ -493,7 +493,16 @@ pub(super) const SUITES: &[Suite] = &[
     shards: Shards::One(3),
     group:  Group::Actor,
     step:   "Actor kernel MBT",
-    args:   &["-p", "fraktor-actor-kernel", "--test", "lend_cell_mbt_test", "--test", "adapter_creation_mbt_test"],
+    args:   &[
+      "-p",
+      "fraktor-actor-kernel",
+      "--test",
+      "lend_cell_mbt_test",
+      "--test",
+      "adapter_creation_mbt_test",
+      "--test",
+      "circuit_breaker_error_display_mbt_test",
+    ],
     filter: None,
   },
   Suite {
