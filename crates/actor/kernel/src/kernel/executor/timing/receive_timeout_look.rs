@@ -31,10 +31,11 @@ use alloc::boxed::Box;
 use core::time::Duration;
 
 use super::receive_timeout::DueReceiveTimeout;
+use super::timer_thread::TimerThread;
 use crate::kernel::actor::scheduler::wheel::WheelDue;
-use crate::kernel::actor::scheduler::{
-  Cancellable, InlineTaskExecutor, LightArrayRevolverScheduler, SchedulerTask, TaskExecutor,
-};
+use crate::kernel::actor::scheduler::{Cancellable, LightArrayRevolverScheduler, SchedulerTask, TaskExecutor};
+use crate::kernel::execution_context::TaskReportPanic;
+use crate::kernel::execution_host::resume_panic;
 use crate::kernel::executor::executor_value::{ActorKey, ExecutorState, SharedTables};
 use crate::kernel::sync::{Arc, Weak};
 
@@ -81,11 +82,16 @@ impl ExecutorState {
     Some(LookRequest { wheel, due, replaced, task: LookTask { shared: self.self_shared.clone(), token } })
   }
 
+  /// Returns the first deadline of an actor that runs without driving.
+  fn first_look(&self) -> Option<(Duration, u64)> {
+    let first = self.receive_timeout_index.iter().find(|(_, &(key, _))| self.runs_without_driving(key));
+    first.map(|(&row, _)| row)
+  }
+
   /// Takes the first deadline of an actor that runs without driving if it has
   /// come by `now`.
   fn look_step<'a>(&mut self, now: Duration, wheel: &'a LightArrayRevolverScheduler) -> LookStep<'a> {
-    let first = self.receive_timeout_index.iter().find(|(_, &(key, _))| self.runs_without_driving(key));
-    let Some((&row, _)) = first else {
+    let Some(row) = self.first_look() else {
       return LookStep::Rest(None);
     };
     if row.0 <= now {
@@ -93,6 +99,17 @@ impl ExecutorState {
     } else {
       LookStep::Rest(self.request_look(now, row.0, wheel))
     }
+  }
+
+  /// Notes a look at the first deadline of an actor that runs without driving, also when it has
+  /// come by `now`.
+  fn request_next_look<'a>(
+    &mut self,
+    now: Duration,
+    wheel: &'a LightArrayRevolverScheduler,
+  ) -> Option<LookRequest<'a>> {
+    let row = self.first_look()?;
+    self.request_look(now, row.0, wheel)
   }
 }
 
@@ -128,8 +145,8 @@ impl SharedTables {
     let token = task.token;
     let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(task) as Box<dyn SchedulerTask>);
     // The look runs on the scheduler's own thread, since it runs no actor.
-    let inline: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
-    let unused = match wheel.schedule_at(due, task, inline) {
+    let timer_thread: Arc<dyn TaskExecutor> = Arc::from(Box::new(TimerThread) as Box<dyn TaskExecutor>);
+    let unused = match wheel.schedule_at(due, task, timer_thread) {
       | Ok(booked) => self.inner.with(|state| state.receive_timeout_booking.keep(token, booked)),
       // The scheduler has shut down. No look is booked then.
       | Err(_) => self.inner.with(|state| state.receive_timeout_booking.come(token)).flatten(),
@@ -141,6 +158,10 @@ impl SharedTables {
 
   /// Sends the receive timeouts that have come to the actors on threads, and
   /// books a look at the next one.
+  ///
+  /// A panic of the log handler that gets the refusal of one of them ends the timer thread. Pekko
+  /// has a task for each timeout, and the next timer thread runs the ones behind it
+  /// (`LightArrayRevolverScheduler.scala:307-363`), so another look is booked for them first.
   fn look_at_receive_timeouts(&self) {
     let Some(wheel) = self.wheel_with_thread() else {
       return;
@@ -148,7 +169,14 @@ impl SharedTables {
     while let Some(now) = self.now_opt() {
       let step = self.inner.with(|state| state.look_step(now, wheel));
       match step {
-        | LookStep::Came(timeout) => self.send_receive_timeout(timeout),
+        | LookStep::Came(timeout) => {
+          if let Err(payload) = self.send_receive_timeout(timeout) {
+            if let Some(request) = self.inner.with(|state| state.request_next_look(now, wheel)) {
+              self.book_look(request);
+            }
+            TaskReportPanic::of(|| resume_panic(payload));
+          }
+        },
         | LookStep::Rest(request) => {
           if let Some(request) = request {
             self.book_look(request);

@@ -44,7 +44,7 @@ use crate::kernel::dispatch::{DispatcherPrerequisites, DEFAULT_DISPATCHER_ID, IN
 use crate::kernel::execution_host::{catch_unwind, effective_context_id};
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, SpinLockFactory};
-use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
+use crate::kernel::tests::{report_that_leaves, ChannelBoundary, CondvarSignal};
 
 mod execution_context_refusal_mbt_test;
 
@@ -375,4 +375,38 @@ fn a_waiting_task_is_handed_over_once_more_and_then_reported() {
     assert_eq!(context.reports.lock().len(), reports);
     assert_eq!(listed(&executor), 0);
   }
+}
+
+/// Refuses what the first task submits, and panics for each refusal that it has to report.
+#[derive(Default)]
+struct RefusingBehindTheFirst(AtomicUsize);
+
+impl TaskExecutor for RefusingBehindTheFirst {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    if self.0.fetch_add(1, Ordering::AcqRel) > 0 {
+      return Err(RejectedExecution::new(Runnable::from_boxed(task)).into());
+    }
+    task();
+    Ok(())
+  }
+
+  fn report_failure(&self, _message: Option<&str>) {
+    panic_any(String::from("the log handler failed"));
+  }
+}
+
+/// The batch submits what is left of it before the throw goes on (`BatchingExecutor.scala:77-84,91-95`).
+#[test]
+fn a_report_that_panics_leaves_the_outermost_call_behind_the_last_waiting_task() {
+  let context = Arc::new(RefusingBehindTheFirst::default());
+  let executor = ExecutionContextExecutor::new(Arc::clone(&context) as Arc<dyn TaskExecutor>, &SpinLockFactory);
+  let (inner, trail) = (executor.clone(), Trail::default());
+  let inside = Runnable::new(move || {
+    inner.execute(trail.task("first")).unwrap();
+    inner.execute(trail.task("second")).unwrap();
+  });
+  let left = report_that_leaves(|| executor.execute(inside).expect("the context takes the first task"));
+  assert_eq!(left, "the log handler failed");
+  assert_eq!(context.0.load(Ordering::Acquire), 5, "each waiting task was handed over twice");
+  assert_eq!(listed(&executor), 0);
 }

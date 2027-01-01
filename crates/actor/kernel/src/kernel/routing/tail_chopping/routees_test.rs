@@ -31,7 +31,7 @@ use crate::kernel::actor::Status;
 use crate::kernel::message::Message;
 use crate::kernel::routing::{Routee, RouterDeliveryError};
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::{report_that_leaves, ChannelBoundary, FailingReports, REPORT_OF_REFUSAL};
 
 const WITHIN: Duration = Duration::from_secs(5);
 
@@ -145,4 +145,20 @@ fn a_first_question_that_the_routers_dispatcher_refuses_is_reported_and_ends_the
   assert_eq!(*refusing.0.lock().unwrap(), 1);
   assert!(answers.lock().unwrap().is_empty());
   assert_eq!(Arc::strong_count(&refusing), 2, "only the routees and the test hold the dispatcher");
+}
+
+/// The refusal leaves `scheduler.schedule` without a delay, and with it the send
+/// (`LightArrayRevolverScheduler.scala:221-227`, `TailChopping.scala:84-114`).
+#[test]
+fn a_report_that_panics_for_a_refused_first_question_reaches_the_one_that_sends() {
+  let mut system = ActorSystem::new("TailChoppingReport", Arc::new(ChannelBoundary::new()));
+  let (asker, answers) = asker(&mut system);
+  let refusing = Arc::new(FailingReports::refusing());
+  let context: Arc<dyn TaskExecutor> = Arc::clone(&refusing) as Arc<dyn TaskExecutor>;
+  let routees = TailChoppingRoutees::new(&[Routee::NoRoutee], WITHIN, Duration::from_millis(100), Some(context));
+
+  let send = || routees.deliver(Message::new("question"), asker, &system.dead_letters());
+  assert_eq!(report_that_leaves(send), REPORT_OF_REFUSAL);
+  assert!(answers.lock().unwrap().is_empty());
+  assert_eq!(Arc::strong_count(&refusing), 2, "the request has ended");
 }

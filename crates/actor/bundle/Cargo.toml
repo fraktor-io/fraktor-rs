@@ -613,6 +613,10 @@ name = "serialize_messages_verification_mbt_test"
 path = "tests/serialize_messages_verification_mbt_test.rs"
 
 [[test]]
+name = "failed_report_test"
+path = "tests/failed_report_test.rs"
+
+[[test]]
 name = "serialized_suspendable_execution_context_mbt_test"
 path = "tests/serialized_suspendable_execution_context_mbt_test.rs"
 

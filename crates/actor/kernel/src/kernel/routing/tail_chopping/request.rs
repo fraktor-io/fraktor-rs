@@ -125,6 +125,12 @@ impl TailChoppingRequest {
   /// Completes this request with `message`, invokes `on_completion` outside the
   /// lock, cancels pending timers, and pipes the winning message to `sender` on
   /// the router's dispatcher (`routing/TailChopping.scala:112`).
+  ///
+  /// # Panics
+  ///
+  /// Panics when the report of a dispatcher that refuses to send does. It stands for the one of
+  /// the `onComplete` on the same future (`routing/TailChopping.scala:108-112`), and leaves
+  /// whatever completes the promise: the task of the deadline, or the reply of a routee.
   pub(crate) fn complete_with(&self, message: Message, on_completion: impl FnOnce()) {
     let (winner, timers) = self.end();
     on_completion();

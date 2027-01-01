@@ -28,6 +28,7 @@ use spin::Mutex;
 use super::{submit, SubmitFailure};
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::sync::Arc;
+use crate::kernel::tests::{report_that_leaves, FailingReports, REPORT_OF_REFUSAL};
 
 type Fails = fn(Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure>;
 
@@ -104,4 +105,12 @@ fn a_report_drops_the_refused_task_and_no_panic_of_the_drop_unwinds() {
 
   assert!(dropped.load(Ordering::Acquire));
   assert_eq!(executor.reports.lock().len(), 1);
+}
+
+/// Nothing in `reportFailure` catches what the log handler throws (`AbstractDispatcher.scala:91-102,220-224`).
+#[test]
+fn a_panic_of_the_report_reaches_the_one_that_reports() {
+  let executor = FailingReports::refusing();
+  let refusal = submit(&executor, Box::new(|| {})).expect_err("the executor refuses");
+  assert_eq!(report_that_leaves(|| refusal.report_to(&executor)), REPORT_OF_REFUSAL);
 }

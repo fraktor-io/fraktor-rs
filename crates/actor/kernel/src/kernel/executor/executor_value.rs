@@ -1855,20 +1855,30 @@ impl SharedTables {
   }
 
   /// Reports `error`, whose cause is the caught `payload`, under `catcher`.
+  pub(super) fn report_caught_failure(&self, error: Error, payload: FailurePayload, catcher: &dyn FailureCatcher) {
+    Self::publish_caught_failure(error, payload, catcher, |error| self.report_dispatch_failure(error));
+  }
+
+  /// Has `publish` publish `error`, whose cause is the caught `payload`, under `catcher`.
   ///
   /// The report publishes a clone, and this frame keeps the event that owns
   /// the caught payload until the publication has returned or unwound. An
   /// unwinding subscriber then never drops the last owner, so a payload whose
   /// `Drop` panics cannot panic during that unwind; the kept owner is dropped
   /// afterwards under `catcher` as well.
-  pub(super) fn report_caught_failure(&self, mut error: Error, payload: FailurePayload, catcher: &dyn FailureCatcher) {
+  pub(super) fn publish_caught_failure(
+    mut error: Error,
+    payload: FailurePayload,
+    catcher: &dyn FailureCatcher,
+    publish: impl Fn(Error),
+  ) {
     if let Some(payload) = payload {
       error = error.with_captured_cause(ErrorCause::from_payload(payload));
     }
     let mut owner = Some(error);
     let published = catcher.run(&mut || {
       if let Some(error) = owner.as_ref() {
-        self.report_dispatch_failure(error.clone());
+        publish(error.clone());
       }
     });
     if let RunOutcome::Failed { payload: Some(payload), .. } = published {

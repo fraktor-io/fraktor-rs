@@ -421,6 +421,12 @@ impl CircuitBreakerShared {
   /// the listener reports that, too, and the other listeners still get their turn. The task holds the
   /// executor weakly: a queued task that held it would keep an executor nobody
   /// drives alive through its own queue.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the report of a refusal does. In Pekko the refusal itself leaves the
+  /// notification for the same callers: `succeed` and `fail`, a call that an open breaker refuses,
+  /// the task of the reset timer, and the settlement of a call (`CircuitBreaker.scala:679-718,791`).
   fn execute_listener(&self, listener: impl FnOnce() -> Result<(), ActorError> + Send + 'static) {
     let executor = Arc::downgrade(&self.executor);
     let handed_over = self.executor.execute(Box::new(move || {

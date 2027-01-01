@@ -51,7 +51,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::{SignalWaker, WaitDeadline, WaitDrivers};
 use crate::kernel::actor::error::ActorKilledError;
-use crate::kernel::actor::scheduler::ScheduleError;
+use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
 use crate::kernel::actor::Status;
 use crate::kernel::execution_context::submit;
 use crate::kernel::execution_host::ignore_unwind;
@@ -108,7 +108,7 @@ struct AskState {
   reservation: Option<TimerCancel>,
   wakers: Vec<Waker>,
   awaiter: AskAwaiter<Waker>,
-  on_settle: Vec<AskSettle>,
+  on_settle: Vec<SettleCallback>,
   /// `true` while an [`AskFuture`] still owns the handle and may read
   /// `outcome` later. Cleared when the future drops or is consumed by
   /// `into_on_complete`, allowing the sole settle callback to take `outcome`
@@ -236,7 +236,7 @@ impl AskState {
     }
   }
 
-  fn take_settles(&mut self) -> Option<(Vec<AskSettle>, Result<Message, AskFailure>)> {
+  fn take_settles(&mut self) -> Option<(Vec<SettleCallback>, Result<Message, AskFailure>)> {
     if self.on_settle.is_empty() {
       return None;
     }
@@ -327,6 +327,11 @@ fn timed_out_failure(cause: &AskTimeoutError) -> Message {
 /// failure deliveries use `default_task_executor()`, dispatching on the
 /// default dispatcher pool on threaded systems while running inline during
 /// `run_until_idle()` on hand-driven systems.
+///
+/// A panic of the report of a refusal ends here. Pekko makes no such report, so no frame
+/// stands above it: a refused `andThen` of `pipeTo` only fails the future that it returns
+/// (`PipeToSupport.scala:31-36`), and `PromiseActorRef` tells its watchers itself
+/// (`AskSupport.scala:654-678`). The other recipients still get their turn.
 pub(super) fn dispatch_on_target(
   target: &ActorRef,
   fallback: Option<&Weak<SharedTables>>,
@@ -338,7 +343,7 @@ pub(super) fn dispatch_on_target(
     | Some(tables) => {
       let executor = if always_async { tables.execution_context() } else { tables.default_task_executor() };
       if let Err(failure) = submit(&executor, Box::new(job)) {
-        failure.report_to(&executor);
+        ignore_unwind(|| failure.report_to(&executor));
       }
     },
     | None => ignore_unwind(job),
@@ -357,7 +362,7 @@ type SettledAsk = (
   Option<TempActorRegistration>,
   Option<TimerCancel>,
   Vec<Waker>,
-  Option<(Vec<AskSettle>, Result<Message, AskFailure>)>,
+  Option<(Vec<SettleCallback>, Result<Message, AskFailure>)>,
 );
 
 impl AskSink {
@@ -496,7 +501,7 @@ fn wake_all(wakers: Vec<Waker>) {
   }
 }
 
-fn run_settles(settles: Option<(Vec<AskSettle>, Result<Message, AskFailure>)>) {
+fn run_settles(settles: Option<(Vec<SettleCallback>, Result<Message, AskFailure>)>) {
   let Some((mut settles, result)) = settles else {
     return;
   };
@@ -504,17 +509,36 @@ fn run_settles(settles: Option<(Vec<AskSettle>, Result<Message, AskFailure>)>) {
     return;
   };
   for settle in settles {
-    run_settle(settle, result.clone());
+    settle.run(result.clone());
   }
-  run_settle(last, result);
-}
-
-fn run_settle(settle: AskSettle, result: Result<Message, AskFailure>) {
-  ignore_unwind(|| settle(result));
+  last.run(result);
 }
 
 /// What runs with an ask's final outcome once it settles.
 pub(crate) type AskSettle = Box<dyn FnOnce(Result<Message, AskFailure>) + Send>;
+
+/// An [`AskSettle`] and the context that its `onComplete` names.
+struct SettleCallback {
+  settle: AskSettle,
+  /// `None` is `ExecutionContext.parasitic`.
+  executor: Option<Arc<dyn TaskExecutor>>,
+}
+
+impl SettleCallback {
+  /// Runs the callback on its context. Nothing that it panics with reaches the one that
+  /// settles the ask. What the report of a context that refuses it panics with does, as it
+  /// leaves the `tell` of the actor that replies in Pekko.
+  fn run(self, result: Result<Message, AskFailure>) {
+    let Self { settle, executor } = self;
+    let Some(executor) = executor else {
+      ignore_unwind(|| settle(result));
+      return;
+    };
+    if let Err(refusal) = submit(&executor, Box::new(move || settle(result))) {
+      refusal.report_to(&executor);
+    }
+  }
+}
 
 /// The protocol's handle on one ask, which `AskFuture` wraps.
 pub(crate) struct AskHandle {
@@ -641,6 +665,7 @@ impl AskHandle {
   }
 
   pub(crate) fn on_settle(&self, settle: AskSettle) {
+    let settle = SettleCallback { settle, executor: None };
     let settled = self.slot.with(|state| {
       let Some(result) = state.final_result() else {
         state.on_settle.push(settle);
@@ -649,14 +674,15 @@ impl AskHandle {
       Some((settle, result))
     });
     if let Some((settle, result)) = settled {
-      run_settle(settle, result);
+      settle.run(result);
     }
   }
 
   /// Hands `settle` the ask's final outcome while releasing future ownership so
   /// the callback receives the reply payload by move without retaining a clone
   /// in `AskState::outcome`.
-  pub(crate) fn on_settle_once(&self, settle: AskSettle) {
+  pub(crate) fn on_settle_once(&self, settle: AskSettle, executor: Option<Arc<dyn TaskExecutor>>) {
+    let settle = SettleCallback { settle, executor };
     let settled = self.slot.with(|state| {
       state.future_alive = false;
       let Some(result) = state.take_final_result() else {
@@ -666,7 +692,7 @@ impl AskHandle {
       Some((settle, result))
     });
     if let Some((settle, result)) = settled {
-      run_settle(settle, result);
+      settle.run(result);
     }
   }
 

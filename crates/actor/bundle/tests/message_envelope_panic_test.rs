@@ -39,7 +39,10 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::{configuration::FatalErrorSettings, ActorSystem},
+    actor_system::{
+      configuration::{FatalErrorSettings, LoggingSettings},
+      ActorSystem,
+    },
     dead_letter::DeadLetter,
     dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind},
     logging::{EventSink, LogEvent, LogLevel},
@@ -184,8 +187,15 @@ impl EventSink for Errors {
 /// Sends an envelope between two messages to an actor with `timeout`, and
 /// returns what the actor did and the errors that were logged.
 fn receive_between(timeout: ReceiveTimeoutSetting) -> (Vec<String>, Vec<String>) {
+  receive_between_at(LogLevel::Error, timeout)
+}
+
+/// Does that in a system whose log has `level`.
+fn receive_between_at(level: LogLevel, timeout: ReceiveTimeoutSetting) -> (Vec<String>, Vec<String>) {
   // A panic that ends the system shows in this process instead of ending it.
-  let setup = ActorSystemSetup::empty().with_setup(FatalErrorSettings::new(false));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(FatalErrorSettings::new(false))
+    .with_setup(LoggingSettings::defaults().with_log_level(level));
   let mut system = ActorSystem::with_setup("EnvelopePanicTest", Arc::new(ChannelBoundary::new()), setup);
   let errors = Arc::new(Errors::default());
   system.set_event_sink(Arc::clone(&errors) as Arc<dyn EventSink>);
@@ -213,6 +223,16 @@ fn an_envelope_that_panics_for_the_receive_timeout_is_lost_and_its_actor_goes_on
   let (record, errors) = receive_between(ReceiveTimeoutSetting::Finite(Duration::from_secs(3600)));
   assert_eq!(record, ["started", "before", "after"]);
   assert_eq!(errors, [uncaught("no receive timeout type")]);
+}
+
+/// The uncaught exception handler calls `log.error` of the system, which asks for the level
+/// (`ActorSystem.scala:875-880`, `event/Logging.scala:2036`).
+#[test]
+fn an_uncaught_error_is_not_logged_at_the_level_off() {
+  let timeout = ReceiveTimeoutSetting::Finite(Duration::from_secs(3600));
+  let (record, errors) = receive_between_at(LogLevel::Off, timeout);
+  assert_eq!(record, ["started", "before", "after"]);
+  assert_eq!(errors, Vec::<String>::new());
 }
 
 #[test]

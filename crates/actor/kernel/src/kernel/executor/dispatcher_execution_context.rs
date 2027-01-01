@@ -34,7 +34,7 @@ use crate::kernel::dispatch::{
 };
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::event::EventStream;
-use crate::kernel::execution_context::{submit, Detour};
+use crate::kernel::execution_context::{submit, Detour, TaskReportPanic};
 use crate::kernel::execution_host::{catch_unwind, describe_panic_payload, with_quiet_drop};
 use crate::kernel::sync::{Arc, LockCell, SetOnce, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
@@ -233,6 +233,10 @@ impl DispatcherExecutionContext {
   /// Runs `task` on this dispatcher, and reports a dispatcher that refuses it
   /// instead of unwinding, as Pekko's timer thread does and goes on
   /// (`LightArrayRevolverScheduler.scala:403-414`).
+  ///
+  /// # Panics
+  ///
+  /// Panics when the log handler does, which ends the timer thread there.
   pub(super) fn execute_or_report(&self, task: Box<dyn FnOnce() + Send>) {
     if let Err(failure) = submit(self, task) {
       failure.report_to(self);
@@ -333,13 +337,15 @@ impl DispatcherExecutionContext {
     ResolvedExecutor::Dispatcher(chosen)
   }
 
-  /// Wraps `task` as `TaskInvocation.run` does (`AbstractDispatcher.scala:58-63`):
-  /// a panic is logged and goes no further.
+  /// Wraps `task` as `TaskInvocation.run` does (`AbstractDispatcher.scala:58-64`):
+  /// a panic is logged and goes no further. A panic of the log handler leaves it, also when
+  /// the task has logged its failure itself.
   pub(super) fn invocation(&self, task: Box<dyn FnOnce() + Send>) -> Runnable {
     let event_stream = Arc::clone(&self.event_stream);
     let event_sink = Arc::clone(&self.event_sink);
     Runnable::new(move || {
       if let Err(payload) = catch_unwind(task) {
+        let payload = TaskReportPanic::let_go(payload);
         let (cause_type, message) = describe_panic_payload(payload.as_ref());
         // `TaskInvocation.run` logs `e.getMessage`, which is also the cause's
         // own message (AbstractDispatcher.scala:62).

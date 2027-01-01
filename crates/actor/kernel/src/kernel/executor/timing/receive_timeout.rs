@@ -30,7 +30,7 @@ use alloc::{
 };
 use core::{any::TypeId, mem, time::Duration};
 
-use fraktor_actor_port::supervision::RunOutcome;
+use fraktor_actor_port::{supervision::RunOutcome, PanicPayload};
 
 use crate::kernel::actor::actor_ref::{ActorRef, WeakActorRef};
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
@@ -46,6 +46,7 @@ use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::timer::NotInfluenceReceiveTimeoutTimerMsg;
 use crate::kernel::actor::Identify;
+use crate::kernel::execution_host::{catch_unwind, resume_panic};
 use crate::kernel::executor::executor_value::{ActorKey, ExecutorState, SharedTables};
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Message;
@@ -541,7 +542,9 @@ impl SharedTables {
     let Some(timeout) = outcome else {
       return false;
     };
-    self.send_receive_timeout(timeout);
+    if let Err(payload) = self.send_receive_timeout(timeout) {
+      resume_panic(payload);
+    }
     true
   }
 
@@ -551,24 +554,33 @@ impl SharedTables {
   /// the task of `scheduleOnce(...)(this.dispatcher)` does
   /// (`ReceiveTimeout.scala:74-78`): a send runs the code of the mailbox, and
   /// can wait for room in it.
-  pub(super) fn send_receive_timeout(&self, due: Option<DueReceiveTimeout>) {
+  ///
+  /// # Errors
+  ///
+  /// Returns the panic of the log handler that got the refusal of the dispatcher. It ends the
+  /// timer thread in Pekko (`LightArrayRevolverScheduler.scala:403-414`).
+  pub(super) fn send_receive_timeout(&self, due: Option<DueReceiveTimeout>) -> Result<(), PanicPayload> {
     let Some(DueReceiveTimeout { target, timeout }) = due else {
-      return;
+      return Ok(());
     };
     let Some(target) = target
       .upgrade()
       .filter(|target| self.is_local(target) && target.actor_node().is_some_and(|node| node.is_active()))
     else {
-      return;
+      return Ok(());
     };
     let own = target.mailbox_endpoint().and_then(|mailbox| mailbox.dispatcher());
     let sender = self.dead_letters();
     let send = move || target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
     match own {
       | Some(own) if self.scheduler.drives_itself() => {
-        self.dispatcher_execution_context.on_dispatcher(own).execute_or_report(Box::new(send));
+        let context = self.dispatcher_execution_context.on_dispatcher(own);
+        catch_unwind(|| context.execute_or_report(Box::new(send)))
       },
-      | _ => send(),
+      | _ => {
+        send();
+        Ok(())
+      },
     }
   }
 }

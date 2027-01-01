@@ -41,6 +41,7 @@ use crate::kernel::pattern::circuit_breaker::{
   CircuitBreakerShared, WeakCircuitBreaker,
 };
 use crate::kernel::sync::{Arc, Weak};
+use crate::kernel::tests::{report_that_leaves, FailingReports, REPORT_OF_REFUSAL};
 
 struct Flag(AtomicBool);
 
@@ -1063,4 +1064,21 @@ fn a_reopening_inside_the_reset_keeps_its_own_opening_time() {
     Some(Duration::from_secs(7)),
     "the first opening leaves the time the second one opened at, 5s, alone"
   );
+}
+
+/// The refusal of a listener leaves `fail()` (`CircuitBreaker.scala:897-899`), and here the panic of
+/// its report does.
+#[test]
+fn a_report_that_panics_for_a_refused_listener_reaches_the_one_that_fails_the_breaker() {
+  let executor = Arc::new(FailingReports::refusing());
+  let breaker = CircuitBreaker::new(
+    Arc::new(RecordingScheduler::default()),
+    Arc::clone(&executor) as Arc<dyn TaskExecutor>,
+    untimed(1),
+    Arc::new(ManualClock::default()),
+  );
+  let opened = counting(&breaker);
+  assert_eq!(report_that_leaves(|| breaker.fail()), REPORT_OF_REFUSAL);
+  assert!(breaker.is_open());
+  assert_eq!(opened.load(Ordering::SeqCst), 0);
 }

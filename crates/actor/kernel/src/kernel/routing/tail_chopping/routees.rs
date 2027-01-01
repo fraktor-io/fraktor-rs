@@ -172,7 +172,7 @@ impl Rounds {
   /// Runs the first round. It has no delay, so the original hands it to the
   /// router's dispatcher at once (`LightArrayRevolverScheduler.scala:223-227`). A send
   /// returns nothing here, so the dispatcher reports a refusal instead of throwing it to
-  /// the sender.
+  /// the sender. A panic of that report reaches the sender in its place.
   fn start(self) {
     let (request, context) = (Arc::clone(&self.request), Arc::clone(&self.context));
     match submit(&context, Box::new(move || self.run())) {

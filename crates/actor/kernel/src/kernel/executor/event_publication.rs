@@ -67,7 +67,9 @@ impl SharedTables {
   /// execution context stands there ([`EventThread::into_label`]). A completed run
   /// reports nothing.
   ///
-  /// A filter that panics is caught, as a subscriber is, and the failure is not logged.
+  /// The log publishes without the guard of a dispatch failure report. What a filter or a log
+  /// handler throws ends under `catcher`: it leaves the uncaught exception handler in Pekko, above
+  /// which nobody stands. A failure that the filter hides is dropped under `catcher` too.
   pub(super) fn report_uncaught_error(&self, failure: RunOutcome, catcher: &dyn FailureCatcher) {
     let RunOutcome::Failed { message, cause_type, payload } = failure else {
       return;
@@ -89,7 +91,7 @@ impl SharedTables {
       EventThread::current().map(EventThread::into_label).unwrap_or_default()
     );
     let error = Error::with_cause_and_message(String::from(cause_type), message, source, SYSTEM_LOG_CLASS, Some(&text));
-    self.report_caught_failure(error, payload, catcher);
+    Self::publish_caught_failure(error, payload, catcher, |error| self.publish_failure_event(error));
   }
 
   /// Reports `failure`, what a send to `receiver` threw, as the cell of the

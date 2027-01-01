@@ -26,9 +26,11 @@ use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::error::ActorKilledError;
+use crate::kernel::actor::scheduler::InlineTaskExecutor;
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::drop_one_by_one::DropOneByOne;
+use crate::kernel::execution_context::report_panic_of;
 use crate::kernel::executor::{FunctionBoundary, SharedTables};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::pattern::{
@@ -57,7 +59,9 @@ impl ReplySink for TailChoppingSink {
       }
     };
     match request {
-      | Some(request) => request.complete_with(message, &mut notify),
+      // `promise.completeWith` runs on the parasitic context (`routing/TailChopping.scala:95-98`).
+      // Its reporter prints the panic of a report, and the routee that replies goes on.
+      | Some(request) => report_panic_of(|| request.complete_with(message, &mut notify), &InlineTaskExecutor::new()),
       | None => notify(),
     }
   }

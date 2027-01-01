@@ -27,7 +27,7 @@ use super::DetachedOutcome;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
 use crate::kernel::pattern::detached::outcome_callback::OutcomeCallback;
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::LockProbe;
+use crate::kernel::tests::{report_that_leaves, FailingReports, LockProbe, REPORT_OF_REFUSAL};
 
 fn probed() -> (Arc<DetachedOutcome<u32>>, StdArc<LockProbe>) {
   let outcome = Arc::new(DetachedOutcome::new());
@@ -143,4 +143,31 @@ fn a_callback_stays_when_its_future_goes() {
   assert_eq!(probe.calls(), 0);
   outcome.complete(Ok(7));
   assert_eq!(probe.calls(), 2, "the callback is called and dropped");
+}
+
+/// What `reportFailure` throws for a callback that the context refuses leaves the one that
+/// completes the promise, and `onComplete` where the promise was completed before.
+#[test]
+fn a_report_that_panics_for_a_refused_callback_reaches_the_one_that_submits_it() {
+  let executor = Arc::new(FailingReports::refusing());
+  let callback = || OutcomeCallback::<u32>::new(|_| {}, Arc::clone(&executor) as Arc<dyn TaskExecutor>);
+  let outcome = DetachedOutcome::new();
+  outcome.call(callback());
+  assert_eq!(report_that_leaves(|| outcome.complete(Ok(7))), REPORT_OF_REFUSAL);
+
+  let ended = DetachedOutcome::new();
+  ended.complete(Ok(7));
+  assert_eq!(report_that_leaves(|| ended.call(callback())), REPORT_OF_REFUSAL);
+}
+
+/// What `reportFailure` throws for a callback that throws ends the task of the callback, whose
+/// `TaskInvocation.run` reports it (`AbstractDispatcher.scala:58-64`).
+#[test]
+fn a_report_that_panics_for_a_callback_that_panics_leaves_its_task() {
+  let executor = Arc::new(FailingReports::default());
+  let outcome = DetachedOutcome::<u32>::new();
+  outcome.call(OutcomeCallback::new(|_| panic!("the callback broke"), Arc::clone(&executor) as Arc<dyn TaskExecutor>));
+  outcome.complete(Ok(7));
+  let left = executor.run_next().expect_err("the panic of the report leaves the task");
+  assert_eq!(left.downcast_ref::<alloc::string::String>().unwrap(), "report of the callback broke");
 }

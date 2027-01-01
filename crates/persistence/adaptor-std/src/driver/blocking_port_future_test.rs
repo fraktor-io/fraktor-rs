@@ -222,3 +222,37 @@ fn a_task_kept_without_a_thread_is_reported_and_completes_its_future_later() {
     assert_eq!(Pin::new(&mut kept).poll(&mut context), Poll::Ready(Ok(7)));
   }
 }
+
+/// Panics before it takes a task, and again when it has a failure to report.
+struct PanickingWithItsLog;
+
+impl TaskExecutor for PanickingWithItsLog {
+  fn execute(&self, _task: Task) -> Result<(), ExecutionFailure> {
+    panic!("the context takes no task");
+  }
+
+  fn report_failure(&self, message: Option<&str>) {
+    panic!("the log handler failed at <{}>", message.unwrap_or_default());
+  }
+}
+
+struct BreaksWhenDropped;
+
+impl Drop for BreaksWhenDropped {
+  fn drop(&mut self) {
+    panic!("the task broke");
+  }
+}
+
+/// The panic of the dispatcher drops the sweep, and a second panic that left that drop would abort
+/// the process.
+#[test]
+fn a_report_that_panics_while_a_sweep_is_dropped_does_not_abort() {
+  let in_line = SerializedFileWork::new(Arc::new(PanickingWithItsLog));
+  let held = BreaksWhenDropped;
+  assert!(in_line.execute(Box::new(move || drop(held))).is_ok());
+
+  let (ran_tx, ran_rx) = mpsc::channel::<()>();
+  assert!(in_line.execute(Box::new(move || ran_tx.send(()).expect("receiver"))).is_ok());
+  assert!(ran_rx.recv().is_err(), "the next task is dropped as well, and not kept");
+}

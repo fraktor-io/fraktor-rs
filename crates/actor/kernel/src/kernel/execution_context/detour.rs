@@ -22,6 +22,7 @@ use super::hand_over::{offer, Offer};
 use super::PendingWork;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::drop_one_by_one::DropOneByOne;
+use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::executor::InternalTaskExecutor;
 use crate::kernel::sync::{Arc, Weak};
 
@@ -78,7 +79,9 @@ impl Detour {
         | Offer::Taken => return,
         | Offer::Here(task) | Offer::Dropped(task) => task,
         | Offer::Refused(task, refusal) => {
-          refusal.report_to(threads);
+          // Pekko has no detour, so no frame stands above this report, and the task still has
+          // to go to the system.
+          ignore_unwind(|| refusal.report_to(threads));
           task
         },
       },

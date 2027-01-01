@@ -33,6 +33,8 @@ use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::AskError;
+use crate::kernel::sync::Arc as SharedArc;
+use crate::kernel::tests::{report_that_leaves, FailingReports, REPORT_OF_REFUSAL};
 use crate::kernel::timing::timeout::Timeout;
 
 /// The outcomes that callbacks got, in the order in which they ran.
@@ -196,4 +198,36 @@ fn a_callback_registered_while_the_reply_comes_runs_once() {
     });
     assert_eq!(outcomes.recorded(), ["callback: reply"]);
   }
+}
+
+/// The refusal is reported inside `Promise.success`, which the `!` of the actor that replies calls.
+/// So the throw of the log handler leaves that `!`, and the ask has its reply all the same.
+#[test]
+fn a_report_that_panics_for_a_refused_callback_leaves_the_call_that_replies() {
+  let mut system = system();
+  let (responder, asker) = responder(&mut system);
+  let outcomes = Outcomes::default();
+  let refusing = SharedArc::new(FailingReports::refusing());
+  responder.ask("question").into_on_complete_on(refusing.clone(), outcomes.callback("refused"));
+
+  assert_eq!(report_that_leaves(|| asker.take().tell("reply", responder)), REPORT_OF_REFUSAL);
+
+  assert_eq!(refusing.submissions(), 1);
+  assert!(outcomes.recorded().is_empty());
+}
+
+/// `onComplete` submits the callback itself when the future has its result.
+#[test]
+fn a_report_that_panics_for_a_refused_callback_leaves_the_call_that_registers_it() {
+  let mut system = system();
+  let (responder, asker) = responder(&mut system);
+  let outcomes = Outcomes::default();
+  let future = responder.ask("question");
+  asker.take().tell("reply", responder);
+  let refusing = SharedArc::new(FailingReports::refusing());
+
+  let left = report_that_leaves(|| future.into_on_complete_on(refusing, outcomes.callback("refused")));
+
+  assert_eq!(left, REPORT_OF_REFUSAL);
+  assert!(outcomes.recorded().is_empty());
 }

@@ -30,6 +30,7 @@ use super::DetachedFuture;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
 use crate::kernel::execution_context::Detour;
 use crate::kernel::sync::{into_waker, Arc, ArcWake, Weak};
+use crate::kernel::tests::FailingReports;
 
 type Task = Box<dyn FnOnce() + Send>;
 
@@ -652,4 +653,34 @@ fn work_that_nothing_can_wake_leaves_the_stack_of_the_last_waker() {
   assert_eq!(store.dropped(), 1);
   assert_eq!(Arc::strong_count(&calls), 1, "the callback outlived the work");
   assert!(calls.lock().is_empty());
+}
+
+/// A task that breaks when it is woken.
+struct BreakingWaiter;
+
+impl ArcWake for BreakingWaiter {
+  fn wake_by_ref(&self) {
+    panic!("the waiter broke");
+  }
+}
+
+/// A poll that goes past its dispatcher is still a task of it, which `TaskInvocation.run` would
+/// end (`AbstractDispatcher.scala:58-64`). The one that wakes the work is no part of that.
+#[test]
+fn a_report_that_panics_in_a_poll_past_the_dispatcher_does_not_reach_the_one_that_wakes() {
+  for fails_for_tasks in [false, true] {
+    let context = Arc::new(FailingReports::in_place());
+    if fails_for_tasks {
+      context.fail_for_tasks();
+    }
+    let dispatcher: Arc<dyn TaskExecutor> = Arc::from(Box::new(Arc::clone(&context)) as Box<dyn TaskExecutor>);
+    let store = Store::scripted([Act::Wait, Act::End(7)]);
+    let mut future = DetachedFuture::start(Step(Arc::clone(&store)), dispatcher);
+    let waiter = into_waker(Arc::new(BreakingWaiter));
+    assert!(Pin::new(&mut future).poll(&mut Context::from_waker(&waiter)).is_pending());
+
+    store.wake();
+    assert_eq!((store.polls(), store.dropped()), (2, 1));
+    assert_eq!(context.task_failures(), [Some(String::from("report of the waiter broke"))]);
+  }
 }

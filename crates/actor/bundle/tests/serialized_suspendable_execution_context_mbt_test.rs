@@ -16,10 +16,11 @@
 
 //! Replays the walks of
 //! `../kernel/specs/interface/serialized_suspendable_execution_context_contract.qnt` on a real
-//! `SerializedSuspendableExecutionContext` (#69, #3040).
+//! `SerializedSuspendableExecutionContext` (#69, #3040, #4014).
 //!
 //! The underlying context keeps each sweep until the walk runs it. It answers each submission as the
-//! walk says: it takes the sweep, rejects it, or keeps it without a thread.
+//! walk says: it takes the sweep, rejects it, or keeps it without a thread. Its log handler gets the
+//! failures of the tasks, and throws for them when the walk says so.
 
 use std::{
   any::{self, Any},
@@ -28,10 +29,11 @@ use std::{
   env, io,
   num::NonZeroUsize,
   ops::Range,
+  panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
   rc::Rc,
   result,
   sync::{
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
   },
 };
@@ -75,13 +77,34 @@ impl Answer {
   }
 }
 
+/// What leaves a sweep for the context that runs it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag")]
+enum Thrown {
+  #[default]
+  Nothing,
+  ByHandler,
+  ByRejection,
+  ByMissingThread,
+}
+
+/// What the task of this number panics with.
+struct TaskFailure(usize);
+
+/// What the log handler panics with.
+struct HandlerFailure;
+
 /// The underlying context.
 #[derive(Default)]
 struct ManualContext {
   answer: Mutex<Answer>,
   sweeps: Mutex<VecDeque<Task>>,
   submissions: AtomicUsize,
-  reports: Mutex<Vec<Answer>>,
+  handler_throws: AtomicBool,
+  /// The tasks whose failure the log handler got in the last sweep.
+  reported: Mutex<Vec<usize>>,
+  /// What left the last sweep.
+  thrown: Mutex<Vec<Thrown>>,
 }
 
 impl TaskExecutor for ManualContext {
@@ -98,15 +121,45 @@ impl TaskExecutor for ManualContext {
     Ok(())
   }
 
-  fn report_task_failure(&self, message: Option<&str>, cause_type: &'static str, _cause: Option<Box<dyn Any + Send>>) {
-    let failure = if cause_type == any::type_name::<RejectedExecution>() {
-      Answer::Rejected
-    } else if cause_type == any::type_name::<NoThread>() {
-      Answer::WithoutThread
-    } else {
-      panic!("no task of a walk fails: {cause_type}, {message:?}")
+  fn report_failure_with_cause(
+    &self,
+    message: Option<&str>,
+    cause_type: &'static str,
+    cause: Option<Box<dyn Any + Send>>,
+  ) {
+    let failure = cause.and_then(|cause| cause.downcast::<TaskFailure>().ok());
+    let Some(failure) = failure else {
+      panic!("the log handler gets the failures of tasks only: {cause_type}, {message:?}")
     };
-    self.reports.lock().unwrap().push(failure);
+    self.reported.lock().unwrap().push(failure.0);
+    if self.handler_throws.load(Ordering::SeqCst) {
+      resume_unwind(Box::new(HandlerFailure));
+    }
+  }
+
+  fn report_task_failure(&self, message: Option<&str>, cause_type: &'static str, _cause: Option<Box<dyn Any + Send>>) {
+    let thrown = if cause_type == any::type_name::<RejectedExecution>() {
+      Thrown::ByRejection
+    } else if cause_type == any::type_name::<NoThread>() {
+      Thrown::ByMissingThread
+    } else {
+      panic!("a sweep reports only that it was not taken: {cause_type}, {message:?}")
+    };
+    self.thrown.lock().unwrap().push(thrown);
+  }
+}
+
+impl ManualContext {
+  /// Runs the sweep that waits longest, as `TaskInvocation.run` does.
+  fn run_sweep(&self, handler_throws: bool) {
+    self.handler_throws.store(handler_throws, Ordering::SeqCst);
+    self.reported.lock().unwrap().clear();
+    self.thrown.lock().unwrap().clear();
+    let sweep = self.sweeps.lock().unwrap().pop_front().expect("a submitted sweep");
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(sweep)) {
+      assert!(payload.is::<HandlerFailure>(), "only a throw of the log handler unwinds out of a sweep");
+      self.thrown.lock().unwrap().push(Thrown::ByHandler);
+    }
   }
 }
 
@@ -122,11 +175,13 @@ struct ModelState {
   submissions: usize,
   ran: Vec<usize>,
   answer: Answer,
-  report: Answer,
+  thrown: Thrown,
+  reported: Vec<usize>,
   is_lost: bool,
   is_told: bool,
   last_sweep: Vec<ModelTask>,
   swept_suspended: bool,
+  handler_throws: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -150,10 +205,12 @@ struct Seen {
   submissions: usize,
   ran: Vec<usize>,
   answer: Answer,
-  reports: Vec<Answer>,
+  thrown: Vec<Thrown>,
+  reported: Vec<usize>,
   is_told: bool,
   last_sweep: Vec<usize>,
   swept_suspended: bool,
+  handler_throws: bool,
 }
 
 /// Returns the first part of the state that differs.
@@ -164,11 +221,12 @@ fn first_differing_field(model: &ModelState, real: &Seen) -> Option<&'static str
     | (false, true) => "Off & Suspended",
     | (true, true) => "On & Suspended",
   };
-  let reports: &[Answer] = if model.report == Answer::Accepted { &[] } else { &[model.report] };
+  let thrown: &[Thrown] = if model.thrown == Thrown::Nothing { &[] } else { &[model.thrown] };
   [
     ("answer", model.answer == real.answer),
-    ("report", reports == real.reports),
+    ("thrown", thrown == real.thrown),
     ("ran", model.ran == real.ran),
+    ("reported", model.reported == real.reported),
     ("queued", model.queued.len() == real.size && model.queued.is_empty() == real.is_empty),
     ("state", state == real.state),
     ("pending", model.pending == real.pending),
@@ -179,6 +237,7 @@ fn first_differing_field(model: &ModelState, real: &Seen) -> Option<&'static str
     ("isTold", model.is_told == real.is_told),
     ("lastSweep", model.last_sweep.iter().map(|task| task.id).eq(real.last_sweep.iter().copied())),
     ("sweptSuspended", model.swept_suspended == real.swept_suspended),
+    ("handlerThrows", model.handler_throws == real.handler_throws),
   ]
   .into_iter()
   .find_map(|(field, agrees)| (!agrees).then_some(field))
@@ -199,6 +258,8 @@ struct Walks {
   diverged: bool,
   found: Vec<Divergence>,
   compared: BTreeSet<String>,
+  /// What left a sweep whose log handler threw, and whether the sweep had submitted another one.
+  cut: BTreeSet<String>,
 }
 
 impl Walks {
@@ -212,6 +273,10 @@ impl Walks {
       return;
     }
     self.compared.insert(format!("{} {:?}", self.action, self.given));
+    if self.action == "sweep" && model.handler_throws && !model.reported.is_empty() {
+      let next = if model.is_on { "behind it" } else { "last" };
+      self.cut.insert(format!("{:?}, {next}", model.thrown));
+    }
     if let Some(field) = first_differing_field(model, real) {
       self.diverged = true;
       self.found.push(Divergence { action: self.action.clone(), field });
@@ -278,13 +343,16 @@ impl World {
     self.is_told |= self.answer == Answer::Rejected;
   }
 
-  fn execute(&mut self, suspends: bool) {
+  fn execute(&mut self, suspends: bool, throws: bool) {
     let (id, ran, serialized) = (self.next_id, Arc::clone(&self.ran), self.serialized.clone());
     self.next_id += 1;
     let result = self.serialized.execute(Box::new(move || {
       ran.lock().unwrap().push(id);
       if suspends {
         serialized.suspend();
+      }
+      if throws {
+        resume_unwind(Box::new(TaskFailure(id)));
       }
     }));
     self.answered(result);
@@ -295,14 +363,12 @@ impl World {
     self.answered(result);
   }
 
-  fn sweep(&mut self) {
+  fn sweep(&mut self, handler_throws: bool) {
     self.swept_suspended = self.serialized.to_string().ends_with("Suspended");
     let before = self.ran.lock().unwrap().len();
-    self.context.reports.lock().unwrap().clear();
-    let sweep = self.context.sweeps.lock().unwrap().pop_front().expect("a submitted sweep");
-    sweep();
+    self.context.run_sweep(handler_throws);
     self.last_sweep = before..self.ran.lock().unwrap().len();
-    self.is_told |= self.context.reports.lock().unwrap().contains(&Answer::Rejected);
+    self.is_told |= self.context.thrown.lock().unwrap().contains(&Thrown::ByRejection);
   }
 
   fn seen(&self) -> Seen {
@@ -317,9 +383,11 @@ impl World {
       last_sweep: ran[self.last_sweep.clone()].to_vec(),
       ran,
       answer: self.answer,
-      reports: self.context.reports.lock().unwrap().clone(),
+      thrown: self.context.thrown.lock().unwrap().clone(),
+      reported: self.context.reported.lock().unwrap().clone(),
       is_told: self.is_told,
       swept_suspended: self.swept_suspended,
+      handler_throws: self.context.handler_throws.load(Ordering::SeqCst),
     }
   }
 }
@@ -363,25 +431,30 @@ impl ReplayDriver for SerializedDriver {
       | "mutantRejectionClearsOn"
       | "mutantRejectionDropsTheTask"
       | "mutantRejectionIsHidden"
-      | "mutantSweepRejectionIsHidden" => Answer::Rejected,
+      | "mutantSweepRejectionIsHidden"
+      | "mutantHandlerFailureHidesTheRejection" => Answer::Rejected,
       | "mutantKeptSweepIsLost" => Answer::WithoutThread,
       | _ => Answer::Accepted,
     };
     *self.world.context.answer.lock().unwrap() = given;
     self.walks.borrow_mut().starts(action, given);
     match action {
-      | "execute" => self.world.execute(pick(step, "suspends")?),
+      | "execute" => self.world.execute(pick(step, "suspends")?, pick(step, "throws")?),
       | "mutantRejectionClearsOn"
       | "mutantRejectionDropsTheTask"
       | "mutantRejectionIsHidden"
-      | "mutantKeptSweepIsLost" => self.world.execute(false),
+      | "mutantKeptSweepIsLost" => self.world.execute(false, false),
       | "suspend" => self.world.serialized.suspend(),
       | "resume" => self.world.resume(),
-      | "sweep"
+      | "sweep" => self.world.sweep(pick(step, "handlerThrows")?),
       | "mutantSweepIgnoresThroughput"
       | "mutantSweepRunsWhileSuspended"
       | "mutantSweepDoesNotResubmit"
-      | "mutantSweepRejectionIsHidden" => self.world.sweep(),
+      | "mutantSweepRejectionIsHidden" => self.world.sweep(false),
+      | "mutantSweepOutlivesTheHandler"
+      | "mutantHandlerFailureIsHidden"
+      | "mutantHandlerFailureStopsTheSweeps"
+      | "mutantHandlerFailureHidesTheRejection" => self.world.sweep(true),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
     Ok(())
@@ -434,10 +507,15 @@ fn replay(step: &str) -> Walks {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn serialized_suspendable_execution_context_mbt() {
   let mut compared = BTreeSet::new();
+  let mut cut = BTreeSet::new();
   for step in ["step", "crowdedStep"] {
     let walks = replay(step);
     assert!(walks.found.is_empty(), "{step}: the context diverged from the model: {:#?}", walks.found.first());
     compared.extend(walks.compared);
+    cut.extend(walks.cut);
+  }
+  for left in ["ByHandler, last", "ByHandler, behind it", "ByRejection, behind it", "ByMissingThread, behind it"] {
+    assert!(cut.contains(left), "no walk reached a throw of the log handler with `{left}`: {cut:?}");
   }
   for call in ["execute", "resume", "sweep"] {
     for given in [Answer::Accepted, Answer::Rejected, Answer::WithoutThread] {
@@ -448,15 +526,19 @@ fn serialized_suspendable_execution_context_mbt() {
 }
 
 /// The mutants of the model, and the part of the state that shows each.
-const MUTANTS: [(&str, &str); 8] = [
+const MUTANTS: [(&str, &str); 12] = [
   ("SweepIgnoresThroughput", "ran"),
   ("SweepRunsWhileSuspended", "ran"),
   ("SweepDoesNotResubmit", "state"),
   ("RejectionClearsOn", "state"),
   ("RejectionDropsTheTask", "queued"),
   ("RejectionIsHidden", "answer"),
-  ("SweepRejectionIsHidden", "report"),
+  ("SweepRejectionIsHidden", "thrown"),
   ("KeptSweepIsLost", "pending"),
+  ("SweepOutlivesTheHandler", "ran"),
+  ("HandlerFailureIsHidden", "thrown"),
+  ("HandlerFailureStopsTheSweeps", "state"),
+  ("HandlerFailureHidesTheRejection", "thrown"),
 ];
 
 #[test]

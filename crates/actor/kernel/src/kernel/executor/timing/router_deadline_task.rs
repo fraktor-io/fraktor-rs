@@ -35,10 +35,11 @@ use core::time::Duration;
 
 use portable_atomic::Ordering;
 
+use super::timer_thread::TimerThread;
 use super::ScatterGatherTimeout;
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
-use crate::kernel::actor::scheduler::{InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor};
-use crate::kernel::execution_context::submit;
+use crate::kernel::actor::scheduler::{ScheduleError, Scheduler, SchedulerTask, TaskExecutor};
+use crate::kernel::execution_context::{submit, TaskReportPanic};
 use crate::kernel::executor::executor_value::SharedTables;
 use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::sync::{Arc, Weak};
@@ -101,8 +102,8 @@ impl SharedTables {
     };
     let task = RouterDeadlineTask { shared: self.self_shared(), key, context: context.cloned() };
     let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(task) as Box<dyn SchedulerTask>);
-    let inline: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
-    match self.router_deadline_scheduler().schedule_once(within, task, inline) {
+    let timer_thread: Arc<dyn TaskExecutor> = Arc::from(Box::new(TimerThread) as Box<dyn TaskExecutor>);
+    match self.router_deadline_scheduler().schedule_once(within, task, timer_thread) {
       | Ok(booked) => {
         let unused = self.inner.with(|state| match state.scheduled_router_deadlines.get_mut(&key) {
           | Some(entry) => entry.1.replace(booked),
@@ -160,7 +161,7 @@ impl SchedulerTask for RouterDeadlineTask {
   /// A deadline whose task the context refuses is reported there and lost
   /// (`LightArrayRevolverScheduler.scala:403-413`). The refusal does not reach
   /// the scheduler, whose thread it would end on a boundary without a failure
-  /// catcher.
+  /// catcher. A panic of the log handler does, and ends that thread as in Pekko.
   fn run(&self) {
     let key = self.key;
     let Some(context) = &self.context else {
@@ -177,8 +178,7 @@ impl SchedulerTask for RouterDeadlineTask {
     });
     if let Err(refusal) = submit(context, expiry) {
       drop(self.shared.upgrade().and_then(|shared| shared.take_scheduled_router_deadline(key)));
-      let (message, cause_type, cause) = refusal.into_parts();
-      context.report_failure_with_cause(message.as_deref(), cause_type, Some(cause));
+      TaskReportPanic::of(|| refusal.report_to(context));
     }
   }
 }

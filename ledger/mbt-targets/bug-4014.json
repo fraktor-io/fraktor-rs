@@ -1,0 +1,18 @@
+{
+  "issue": 4014,
+  "behavior": "A task of a SerializedSuspendableExecutionContext that throws is reported to the underlying context, whose reportFailure catches nothing. What the log handler throws there ends the sweep. The sweep still clears On and submits the next one for the tasks left, and then the throw leaves run for the context, unless that submission fails and takes its place (SerializedSuspendableExecutionContext.scala:78-93, AbstractDispatcher.scala:58-64,91-102,220-224)",
+  "spec": "crates/actor/kernel/specs/interface/serialized_suspendable_execution_context_contract.qnt",
+  "module": "serialized_suspendable_execution_context_contract",
+  "run": "aThrowOfTheHandlerEndsTheSweepTest",
+  "replay": "serialized-suspendable-execution-context",
+  "evidence": {
+    "operation": "Submit tasks that run, throw or suspend, and run each sweep on a context that takes, rejects or keeps it, with a log handler that throws for every report of the sweep or for none",
+    "observation": "The tasks that ran and the ones that were reported, the state and the queue, and what left the sweep: nothing, the throw of the log handler, a rejection or a missing thread",
+    "pending": {
+      "quint": "Locally, quint test passes the 25 runs, and the invariant holds in 20,000 random walks of 14 steps of step and of crowdedStep; no CI run is recorded yet",
+      "reach": "Locally, serialized_suspendable_execution_context_mbt passes live with Quint 0.35.0 and on the cached traces at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, serialized_suspendable_execution_context_mbt_rejects_each_mutant names the action and the field for the twelve mutants, live and on the cached traces; no CI run is recorded yet",
+      "before_fix": "Locally, on the code before the fix, the replay leaves the model at a sweep whose log handler throws, in the field thrown: the model has ByHandler, and nothing left the sweep; no CI run is recorded"
+    }
+  }
+}
