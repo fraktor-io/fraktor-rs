@@ -37,7 +37,7 @@ use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::message_queue::UnstartedOffer;
 use crate::kernel::drop_one_by_one::DropOneByOne;
-use crate::kernel::execution_host::{catch_unwind, effective_context_id, ignore_unwind, resume_panic};
+use crate::kernel::execution_host::{catch_unwind, effective_context_id, ignore_unwind};
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, LockCell, ReentrantCell, SetOnce, SpinLockFactory};
 
@@ -330,9 +330,10 @@ impl UnstartedQueue {
   ///
   /// When `failed` unwinds, the move ends there, as `replaceWith` leaves its loop. The real
   /// queue takes over all the same (`:247-249`), and the envelopes behind the failed one are
-  /// dropped. Nobody gets them in Pekko either. Then the panic goes on.
+  /// dropped. Nobody gets them in Pekko either.
   ///
-  /// Returns what the factory threw, for the actor's `Create` to raise.
+  /// Returns what the factory and `failed` threw. Neither takes the place of the other: the
+  /// cell has its failed `Create` before `replaceWith` runs (`:115-131`).
   pub(crate) fn build_and_move(
     &self,
     owner: &ActorRef,
@@ -341,11 +342,11 @@ impl UnstartedQueue {
     put: impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
     mut refused: impl FnMut(Refused),
     mut failed: impl FnMut(PanicPayload),
-  ) -> Option<PanicPayload> {
+  ) -> Moved {
     if self.has_real() {
-      return None;
+      return Moved::default();
     }
-    let (real, failure) = self.build(owner);
+    let (real, creation_failure) = self.build(owner);
     // A close meanwhile leaves the queue here until the move has reported everything,
     // so that nothing is lost with it and it goes outside `move_lock`.
     let _in_use = self.source.enter();
@@ -358,16 +359,11 @@ impl UnstartedQueue {
     };
     let moved =
       if self.can_block { self.move_blocking(&real, &mut mover) } else { self.move_non_blocking(&real, &mut mover) };
-    match moved {
-      | Ok(()) => failure,
-      | Err(BrokenMove { thrown, left }) => {
-        drop(left);
-        // The queue without bound that takes the place of a failed one throws nothing, and
-        // refuses only once the mailbox has closed. No `Create` runs then that could raise this.
-        ignore_unwind(|| drop(failure));
-        resume_panic(thrown)
-      },
-    }
+    let broken_by = moved.err().map(|BrokenMove { thrown, left }| {
+      drop(left);
+      thrown
+    });
+    Moved { creation_failure: DropOneByOne(creation_failure), broken_by: DropOneByOne(broken_by) }
   }
 
   fn move_blocking(&self, real: &Arc<dyn MessageQueue>, mover: &mut Mover<'_>) -> Result<(), BrokenMove> {
@@ -600,6 +596,17 @@ impl Mover<'_> {
       (self.failed)(thrown);
     }
   }
+}
+
+/// What went wrong while the real queue was built and took over.
+#[derive(Default)]
+pub(crate) struct Moved {
+  /// What the queue factory threw, for the actor's `Create` to raise
+  /// (`RepointableActorRef.scala:115-121`).
+  pub(crate) creation_failure: DropOneByOne<Option<PanicPayload>>,
+  /// What the report of a failed send threw, which ended the move. The parent fails with it
+  /// (`RepointableActorRef.scala:129-131,241-249`).
+  pub(crate) broken_by: DropOneByOne<Option<PanicPayload>>,
 }
 
 /// A move that ended at the report of a failed send.

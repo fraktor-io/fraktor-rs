@@ -148,8 +148,8 @@ fn an_attached_actor_takes_a_plain_push_once_its_own_queue_has_taken_over() {
 
   assert_eq!(push(&mailbox, 1), Err(1), "nobody has built the queue yet");
   let nothing_kept = |_| panic!("nothing was kept");
-  let failure = mailbox.build_unstarted_queue(&ActorRef::ignore(), nothing_kept, |_| {});
-  assert!(failure.is_none(), "the queue is built");
+  let moved = mailbox.build_unstarted_queue(&ActorRef::ignore(), nothing_kept, |_| {});
+  assert!(moved.creation_failure.is_none(), "the queue is built");
 
   assert_eq!(push(&mailbox, 2), Ok(true));
   assert_eq!(mailbox.close().messages.iter().map(number).collect::<Vec<_>>(), [2]);

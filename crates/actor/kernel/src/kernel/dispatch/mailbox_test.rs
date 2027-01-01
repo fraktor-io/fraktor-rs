@@ -562,6 +562,7 @@ fn a_queue_built_after_the_close_hands_every_envelope_back() {
 
   assert!(mailbox
     .build_unstarted_queue(&ActorRef::ignore(), |_| panic!("the close took what was kept"), |_| {})
+    .creation_failure
     .is_none());
   let refused = mailbox.enqueue(envelope(2)).map_err(|refused| number(&refused.into_one()));
   assert_eq!(refused, Err(2), "the sender gets its envelope back");
@@ -1067,6 +1068,12 @@ impl<C: MailboxCell> Mailbox<C> {
     self.unstarted.as_ref().is_none_or(|unstarted| unstarted.is_settled())
   }
 
+  /// Does the first step of [`close`](Self::close) and no more, as a thread that closes the
+  /// mailbox has done for a moment.
+  pub(crate) fn begin_to_close(&self) {
+    assert!(self.status.become_closed(), "nobody else closes the mailbox");
+  }
+
   /// Reads the actor in its slot, or returns `None` when it is out or closed.
   pub(crate) fn with_cell<R>(&self, read: impl FnOnce(&C) -> R) -> Option<R> {
     self.with_cell_in_slot(|cell| read(cell))
@@ -1432,7 +1439,10 @@ fn envelope_addressed_before_a_non_closing_queue_is_built_keeps_its_recipient_on
 
   assert!(unstarted.closes_on_drain(), "the buffer closes on its drain");
   let sent = mailbox.addressed(Envelope::without_recipient(Message::new(42_u32), recipient.no_sender()), &recipient);
-  assert!(mailbox.build_unstarted_queue(&ActorRef::ignore(), |_| panic!("nothing was kept"), |_| {}).is_none());
+  assert!(mailbox
+    .build_unstarted_queue(&ActorRef::ignore(), |_| panic!("nothing was kept"), |_| {})
+    .creation_failure
+    .is_none());
   assert!(!unstarted.closes_on_drain(), "the real queue does not close on its drain");
 
   let held_mailbox = Arc::clone(&mailbox);

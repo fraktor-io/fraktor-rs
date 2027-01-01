@@ -480,7 +480,10 @@ impl SharedTables {
   pub(super) fn hold_creation_failure(mailbox: &Mailbox<ActorCell>, creation_failure: Option<PanicPayload>) {
     if let Some(payload) = creation_failure {
       let unheld = mailbox.fail_cell_creation(payload);
-      debug_assert!(unheld.is_none(), "an attached actor waits unstarted with its cell in the mailbox");
+      debug_assert!(
+        unheld.is_none() || mailbox.is_closed(),
+        "an attached actor waits unstarted with its cell in the mailbox"
+      );
       drop(unheld);
     }
   }

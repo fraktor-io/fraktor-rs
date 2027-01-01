@@ -315,7 +315,10 @@ fn an_attached_actor_gets_its_queue_with_its_owner_when_it_starts() {
   assert!(!mailbox.awaits_queue(), "it keeps what it is sent meanwhile");
   mailbox.enqueue(envelope(1)).unwrap_or_else(|_| panic!("the mailbox keeps it"));
 
-  assert!(mailbox.build_unstarted_queue(&ActorRef::ignore(), |_| panic!("nothing is refused"), |_| {}).is_none());
+  assert!(mailbox
+    .build_unstarted_queue(&ActorRef::ignore(), |_| panic!("nothing is refused"), |_| {})
+    .creation_failure
+    .is_none());
   assert!(is_there(&mark) && custom.number_of_messages() == 1);
   assert_eq!(numbers(&mailbox.close().messages), [1]);
   assert!(!is_there(&mark));

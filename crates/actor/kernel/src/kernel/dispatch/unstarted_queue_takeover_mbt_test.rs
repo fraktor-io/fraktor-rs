@@ -43,7 +43,7 @@ use alloc::{
 use core::{cell::RefCell, fmt, mem, result};
 use std::{
   collections::BTreeSet,
-  panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
+  panic::resume_unwind,
   sync::{
     atomic::{AtomicBool, Ordering},
     Mutex, OnceLock,
@@ -361,11 +361,9 @@ impl World {
     let (mailbox, real) = (Arc::clone(&self.mailbox), Arc::clone(&self.real));
     self.follow(Stopping::start(&[At::HasPut, At::Report], move || {
       let mut refused = Vec::new();
-      let moved = catch_unwind(AssertUnwindSafe(|| {
-        let refuse = |envelope: Refused| refused.push(number(&envelope.into_one()));
-        drop(mailbox.build_unstarted_queue(&ActorRef::ignore(), refuse, |thrown| real.report(thrown)));
-      }));
-      if let Err(thrown) = moved {
+      let refuse = |envelope: Refused| refused.push(number(&envelope.into_one()));
+      let moved = mailbox.build_unstarted_queue(&ActorRef::ignore(), refuse, |thrown| real.report(thrown));
+      if let Some(thrown) = moved.broken_by.as_ref() {
         assert_eq!(thrown.downcast_ref(), Some(&LOG_PANIC), "only a log handler ends the move");
       }
       mailbox.point();

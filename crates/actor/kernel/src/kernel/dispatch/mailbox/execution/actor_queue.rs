@@ -23,8 +23,9 @@ use super::{Mailbox, MailboxCell};
 use crate::kernel::{
   actor::actor_ref::ActorRef,
   dispatch::{
+    balancing_dispatcher::BalancingTeam,
     mailbox::Refused,
-    message_queue::{ClassifiedEnvelope, CustomQueue, CustomQueueUse, MessageQueue, UnstartedQueue},
+    message_queue::{ClassifiedEnvelope, CustomQueue, CustomQueueUse, MessageQueue, Moved, UnstartedQueue},
   },
   drop_one_by_one::DropOneByOne,
   execution_host,
@@ -77,13 +78,14 @@ impl<C: MailboxCell> Mailbox<C> {
   /// The start asks for the runs of the messages that are moved here, one for each
   /// ([`start`](Self::start)).
   ///
-  /// `failed` gets what the send of a message threw. Nothing but `failed` can unwind here.
+  /// `failed` gets what the send of a message threw. When `failed` unwinds itself, the move
+  /// ends, and its panic comes back beside the one of the queue factory.
   pub(crate) fn build_unstarted_queue(
     &self,
     owner: &ActorRef,
     mut refused: impl FnMut(Refused),
     mut failed: impl FnMut(PanicPayload),
-  ) -> Option<PanicPayload> {
+  ) -> Moved {
     let put = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| match &self.team {
       | Some(team) => team.put(classified),
       | None => real.enqueue_classified(classified),
@@ -93,7 +95,10 @@ impl<C: MailboxCell> Mailbox<C> {
       | Refused::Full(envelope) => refused(Refused::one(envelope, self.refusal())),
       | other => refused(other),
     };
-    let failure = self.unstarted.as_ref()?.build_and_move(
+    let Some(unstarted) = &self.unstarted else {
+      return Moved::default();
+    };
+    let mut moved = unstarted.build_and_move(
       owner,
       || self.status.is_closed(),
       || self.final_drain.has_run(),
@@ -101,17 +106,28 @@ impl<C: MailboxCell> Mailbox<C> {
       &mut report,
       &mut failed,
     );
-    if let Some(team) = &self.team {
-      match execution_host::catch_unwind(|| DropOneByOne(team.take_late())) {
-        | Ok(late) => late.into_iter().for_each(|envelope| {
-          if let Err(thrown) = execution_host::catch_unwind(|| report(Refused::Closed(envelope))) {
-            failed(thrown);
-          }
-        }),
-        | Err(thrown) => failed(thrown),
-      }
+    if let Some(team) = self.team.as_ref().filter(|_| moved.broken_by.is_none()) {
+      let refused_late = execution_host::catch_unwind(|| Self::refuse_late_of_team(team, &mut report, &mut failed));
+      moved.broken_by = DropOneByOne(refused_late.err());
     }
-    failure
+    moved
+  }
+
+  /// Takes what the queue of a `team` that has ended got late to dead letters with `report`.
+  /// Each envelope is one send, whose failure `failed` gets.
+  fn refuse_late_of_team(
+    team: &BalancingTeam<C>,
+    report: &mut dyn FnMut(Refused),
+    failed: &mut dyn FnMut(PanicPayload),
+  ) {
+    match execution_host::catch_unwind(|| DropOneByOne(team.take_late())) {
+      | Ok(late) => late.into_iter().for_each(|envelope| {
+        if let Err(thrown) = execution_host::catch_unwind(|| report(Refused::Closed(envelope))) {
+          failed(thrown);
+        }
+      }),
+      | Err(thrown) => failed(thrown),
+    }
   }
 
   /// Returns whether the queue of an actor that starts at once is still to be made. Such

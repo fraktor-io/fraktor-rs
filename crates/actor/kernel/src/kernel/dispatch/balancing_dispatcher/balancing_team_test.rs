@@ -371,7 +371,7 @@ fn attached_with(bench: &Bench, route: Arc<RefusedRoute>) -> Arc<Mailbox<Worker>
 fn start(mailbox: &Arc<Mailbox<Worker>>) {
   let replace = || {
     let built = mailbox.build_unstarted_queue(&ActorRef::ignore(), |_| panic!("the team refuses nothing"), |_| {});
-    assert!(built.is_none(), "the queue of the team is there");
+    assert!(built.creation_failure.is_none(), "the queue of the team is there");
   };
   let hand_on = |mailbox: &_| assert!(Mailbox::schedule_for_message(mailbox).is_none());
   assert!(Mailbox::start(mailbox, replace, hand_on));
@@ -415,7 +415,7 @@ fn an_attached_member_that_closes_early_leaves_the_team_its_queue() {
   send(&mailbox, 2);
 
   assert_eq!(numbers(&mailbox.close().messages), [2], "only what it kept itself");
-  assert!(mailbox.build_unstarted_queue(&ActorRef::ignore(), |_| {}, |_| {}).is_none());
+  assert!(mailbox.build_unstarted_queue(&ActorRef::ignore(), |_| {}, |_| {}).creation_failure.is_none());
 
   send(&member, 3);
   send(&mailbox, 4);
@@ -440,7 +440,7 @@ fn an_attached_member_that_closes_early_on_non_blocking_host_refuses_pre_build_s
     let refused = Mailbox::send(&mailbox, envelope(3)).expect_err("pre-build send to early-closed member is refused");
     assert_eq!(numbers(&refused.into_vec()), [3]);
 
-    assert!(mailbox.build_unstarted_queue(&ActorRef::ignore(), |_| {}, |_| {}).is_none());
+    assert!(mailbox.build_unstarted_queue(&ActorRef::ignore(), |_| {}, |_| {}).creation_failure.is_none());
 
     send(&member, 4);
     send(&mailbox, 5);
@@ -582,6 +582,7 @@ fn dead_letters_of_an_ending_team(way: Way, panics: bool) -> [bool; 2] {
             |late| mailbox.route_refused_all(late, &own),
             |_| failed_sends += 1
           )
+          .creation_failure
           .is_none());
       },
     });

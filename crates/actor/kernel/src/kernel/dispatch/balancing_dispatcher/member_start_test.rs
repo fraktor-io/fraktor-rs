@@ -107,7 +107,7 @@ fn start_during_the_first_run(
         assert!(mailbox.system_enqueue(system).is_ok(), "the member is open");
       }
       let refused = |refused: Refused| panic!("the team refuses {}", number(&refused.into_one()));
-      assert!(mailbox.build_unstarted_queue(&ActorRef::ignore(), refused, |_| {}).is_none());
+      assert!(mailbox.build_unstarted_queue(&ActorRef::ignore(), refused, |_| {}).creation_failure.is_none());
     })
   });
   *queue.behind.lock().unwrap() = meanwhile.map(|value| {
