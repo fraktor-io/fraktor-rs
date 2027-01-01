@@ -44,7 +44,14 @@
    `Cargo.toml`, `Cargo.lock`, `rust-toolchain`, `rust-toolchain.toml`, `.cargo/*`, `.github/*`, `scripts/*`
 4. 依存表（`PATH_RULES`）に明示されていない未知のパス（未知のトップレベルファイル、未知の `crates/*`、未知の `tools/*`、絶対パス、`..` を含むパス）。
 
-明確に非影響と証明できる変更（`docs/*`, `examples/*`, `specs/requirements/*`, `ledger/*`, `quint-verify/*`, `quint-verify.json`, `tools/lean/*`, `legacy-workflow/*`, `README*.md`, `AGENTS.md`, `CLAUDE.md`, `SECURITY.md`, `NOTICE`, `LICENSE-APACHE`, `crates/fraktor-stream-*/*`, `crates/actor-testkit/bundle/*`, `crates/actor-testkit-typed/bundle/*`, および `job` が 6 ジョブ外の `mbt-replays/*.json`）のみで構成される場合、非影響ジョブを `false` とする。
+明確に非影響と証明できる変更（`docs/*`, `examples/*`, `specs/requirements/*`, `ledger/*`, `quint-verify/*`, `quint-verify.json`, `tools/lean/*`, `legacy-workflow/*`, `README*.md`, `AGENTS.md`, `CLAUDE.md`, `SECURITY.md`, `NOTICE`, `LICENSE-APACHE`, `crates/fraktor-stream-*/*`, `crates/actor-testkit/bundle/*`, `crates/actor-testkit-typed/bundle/*`, `crates/persistence*/*/*`, `crates/remote*/*/*`, `crates/cluster*/*/*`, および `job` が 6 ジョブ外の `mbt-replays/*.json`）のみで構成される場合、非影響ジョブを `false` とする。
+
+`persistence`・`remote`・`cluster` の crate は、どの重ジョブのツールからも届かない。`scripts/select_pr_ci_jobs_crates.py` は crate を 1 つずつ名指しするので、新しい crate は規則に足すまで全ジョブを流す。`scripts/select_pr_ci_jobs_closure_test.py` は、重ジョブがビルドする各ツールの `Cargo.toml` から依存（`path`・`workspace = true`・optional・target 別・dev・build・`[patch]`・シンボリックリンク）を推移的に読み、次を確かめる。たどれない書き方（`git`、`fraktor-*` の版だけの指定など）は失敗にする。
+
+- ツールがビルドする crate の変更は、そのツールのジョブを必ず選ぶ。
+- 上の 3 系統の crate は、届いた crate の dev-dependencies まで数えても、どのツールからも届かない。
+
+ツールがこの 3 系統に依存し始めたら、その `Cargo.toml` の変更で python ゲートが流れ、この試験が落ちる。`.qnt` の変更は、どの crate のものでも `quint-pr-checks` を選ぶ。
 
 出力形式:
 - 標準出力: 6 ジョブの `true`/`false` を含む JSON オブジェクト（1 行）。

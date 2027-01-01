@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import crate_paths  # noqa: E402
+from select_pr_ci_jobs_crates import INDEPENDENT_CRATES  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 ZERO_SHA = "0" * 40
@@ -120,11 +121,10 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     # Lean 4 proof project is verified by lean-verify.yml and never read by the 5 jobs.
     (("tools/lean/*",), frozenset()),
     # Proven independent crates, examples, docs, and metadata.
+    (INDEPENDENT_CRATES, frozenset()),
     (
         tuple(
             """
-            crates/fraktor-stream-testkit/* crates/fraktor-stream-typed-kernel/* crates/fraktor-testkit/*
-            crates/fraktor-testkit-typed/*
             examples/* docs/* website/* tools/doc-semantic-verify/* specs/requirements/* ledger/*
             itf-cache/* quint-verify/* quint-verify.json README.md README.ja.md AGENTS.md
             AGENTS.ja.md CLAUDE.md SECURITY.md NOTICE LICENSE-APACHE

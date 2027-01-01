@@ -169,7 +169,7 @@ fn a_local_file_does_not_hide_that_the_commits_are_documentation() {
   ] {
     let root = tempdir().unwrap();
     let r = root.path();
-    for name in ["select_pr_ci_jobs.py", "crate_paths.py"] {
+    for name in ["select_pr_ci_jobs.py", "select_pr_ci_jobs_crates.py", "crate_paths.py"] {
       write(r, &format!("scripts/{name}"), &fs::read_to_string(scripts.join(name)).unwrap());
     }
     write(r, ".gitignore", "__pycache__/\n");
