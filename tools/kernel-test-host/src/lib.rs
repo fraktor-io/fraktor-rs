@@ -22,11 +22,12 @@
 //! number that stands for no context (#2456).
 //!
 //! A test may also take over the blocking waits of one thread with
-//! [`fraktor_kernel_test_host_with_waits`], and read what one thread prints with
-//! [`fraktor_kernel_test_host_capture_standard_out`]. The kernel's tests reach
-//! both by their symbols, as the kernel reaches the host, and name no host.
+//! [`fraktor_kernel_test_host_with_waits`], read what one thread prints with
+//! [`fraktor_kernel_test_host_capture_standard_out`], and ask which catch runs
+//! with [`fraktor_kernel_test_host_innermost_catch`]. The kernel's tests reach
+//! them by their symbols, as the kernel reaches the host, and name no host.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::panic::AssertUnwindSafe;
@@ -47,11 +48,15 @@ use std::thread;
 use std::thread_local;
 static NEXT_THREAD: AtomicUsize = AtomicUsize::new(1);
 
+/// The number of the next catch. It starts at 1, because 0 stands for no catch.
+static NEXT_CATCH: AtomicUsize = AtomicUsize::new(1);
+
 thread_local! {
   static THREAD: usize = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
   static CATCHES: bool = thread::current().name() != Some("catches-nothing");
   static ANSWERS_MAX: bool = thread::current().name() == Some("answers-usize-max");
   static WAIT_HOOK: RefCell<Option<WaitHook>> = const { RefCell::new(None) };
+  static INNERMOST_CATCH: Cell<usize> = const { Cell::new(0) };
   static PRINTED: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
@@ -100,6 +105,20 @@ pub fn fraktor_kernel_test_host_capture_standard_out(body: &mut dyn FnMut()) -> 
   let outer = PRINTED.replace(Some(Vec::new()));
   body();
   PRINTED.replace(outer).unwrap_or_default()
+}
+
+/// Returns the number of the innermost catch of the host that runs on the calling
+/// thread, or 0 when none does. No two catches have the same number.
+///
+/// A panic ends the catch in which it is raised. So a value that is dropped in a
+/// catch where one was raised already drops while that panic unwinds, with no
+/// catch between the two.
+///
+/// The kernel's `collections/value_drop_mbt_test/brittle_test.rs` declares this
+/// symbol with the same type.
+#[no_mangle]
+pub fn fraktor_kernel_test_host_innermost_catch() -> usize {
+  INNERMOST_CATCH.get()
 }
 
 /// The instant the process first read the wait clock; `wait_time` counts
@@ -170,7 +189,10 @@ pub struct KernelTestHost;
 impl ExecutionHost for KernelTestHost {
   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
     if CATCHES.with(|catches| *catches) {
-      return panic::catch_unwind(AssertUnwindSafe(body));
+      let outer = INNERMOST_CATCH.replace(NEXT_CATCH.fetch_add(1, Ordering::Relaxed));
+      let outcome = panic::catch_unwind(AssertUnwindSafe(body));
+      INNERMOST_CATCH.set(outer);
+      return outcome;
     }
     body();
     Ok(())

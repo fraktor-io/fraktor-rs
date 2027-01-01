@@ -1,0 +1,28 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/collection_value_drop_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/collections/value_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/backing_queue.rs",
+    "crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/priority_backing_queue.rs",
+    "crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/bounded_blocking_queue_iterator.rs",
+    "crates/actor/kernel/src/kernel/collections/double_linked_list/double_linked_list_value.rs",
+    "crates/actor/kernel/src/kernel/collections/frequency_list/frequency_list_value.rs",
+    "crates/actor/kernel/src/kernel/collections/index.rs",
+    "crates/actor/kernel/src/kernel/collections/message_buffer.rs",
+    "crates/actor/kernel/src/kernel/collections/message_buffer/message_buffer_map.rs",
+    "crates/actor/kernel/src/kernel/collections/recency_list/recency_list_value.rs",
+    "crates/actor/kernel/src/kernel/collections/segmented_recency_list/segmented_recency_list_value.rs",
+    "crates/actor/kernel/src/kernel/collections/typed_multi_map.rs",
+    "crates/actor/kernel/src/kernel/collections/typed_multi_map/value_set.rs",
+    "crates/actor/kernel/src/kernel/collections/wildcard_index.rs"
+  ],
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "kernel_crate::kernel::collections::value_drop_mbt_test::collection_value_drop_mbt_rejects_each_mutant"
+}
