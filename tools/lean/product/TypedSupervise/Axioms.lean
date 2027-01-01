@@ -32,3 +32,9 @@ import TypedSupervise
 #print axioms TypedSupervise.Proofs.decide_restart_on_failure_eq_pekko
 #print axioms TypedSupervise.Proofs.zero_limit_prepares_no_restart
 #print axioms TypedSupervise.Proofs.update_restart_count_eq_pekko
+#print axioms TypedSupervise.Proofs.should_parent_log_eq_pekko
+#print axioms TypedSupervise.Proofs.unlogged_child_failure_stops
+#print axioms TypedSupervise.Proofs.every_decision_is_a_reaction
+#print axioms TypedSupervise.Proofs.apply_restart_admission_eq_refusal
+#print axioms TypedSupervise.Proofs.refused_admission_never_restarts
+#print axioms TypedSupervise.Proofs.refusal_changes_exactly_the_restarts

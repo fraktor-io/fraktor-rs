@@ -32,6 +32,10 @@ Source of specification (Pekko v2.0.0 `Supervision.scala` and
 * `ChildFailureDecision.decide` (`child_failure_decision.rs`), the decision of
   `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:236-270`) and
   `actor_adapter_supervision_contract.qnt` (`failWith`): see section 7.
+* `ChildFailureDecision.should_parent_log`, the log that `supervisorStrategy`
+  writes before it decides (`ActorAdapter.scala:240-261`): see section 7.
+* `apply_restart_admission`, what is left of a decision when an effector refuses
+  the restart: see section 9.
 
 Section 8 states the restart decisions as `Supervision.scala` writes them, over
 unbounded numbers. -/
@@ -280,6 +284,31 @@ theorem child_failure_error_restarts_classic_child :
     supervisorStrategy .error false = .restart := by
   rfl
 
+/-- Whether `ActorAdapter.supervisorStrategy` reaches `ctx.log.error`
+(`ActorAdapter.scala:261`). The case of `TypedActorFailedException` ends before
+it (`:240-243`), and the other case always gets there (`:244-261`). -/
+def parentLogs : Cause → Bool
+  | .typedActorFailed => false
+  | .initialization | .killed | .deathPact | .exception | .error => true
+
+/-- The adapter logs exactly the causes that Pekko logs. -/
+theorem should_parent_log_eq_pekko (cause : Cause) :
+    supervision.child_failure_decision.ChildFailureDecision.should_parent_log
+        (decide (cause = .typedActorFailed)) =
+      ok (parentLogs cause) := by
+  cases cause <;> rfl
+
+/-- A failure that the parent leaves out of the log stops the child, whatever
+the child is (`ActorAdapter.scala:241-243`): no child restarts in silence. -/
+theorem unlogged_child_failure_stops (supervised typedChild deciderStops : Bool)
+    (hSilent : supervision.child_failure_decision.ChildFailureDecision.should_parent_log
+      supervised = ok false) :
+    supervision.child_failure_decision.ChildFailureDecision.decide
+      supervised typedChild deciderStops = ok .Stop := by
+  cases supervised
+  · simp [supervision.child_failure_decision.ChildFailureDecision.should_parent_log] at hSilent
+  · rfl
+
 /-! ### 8. The restart decisions of `Supervision.scala` -/
 
 /-- What `RestartSupervisor` does with a failure. -/
@@ -430,5 +459,47 @@ theorem update_restart_count_eq_pekko
         simpa [updatedRestartCount] using hSat⟩
   · exact ⟨_, update_restart_count_backoff_increments count timeLeft, by
       simpa [updatedRestartCount] using hSat⟩
+
+/-! ### 9. `apply_restart_admission` -/
+
+/-- What `RestartSupervisor` does with a failure when its restart is refused:
+`prepareRestart` (`Supervision.scala:310`, `:313`, `:353`) and the `signalRestart`
+before it (`:348`) do not run, and the failure leaves as by `throw t` (`:308`,
+`:341`). The two reactions without a restart have nothing to refuse. -/
+def refuse : Reaction → Reaction
+  | .restart | .signalAndRestart => .rethrow
+  | .rethrow => .rethrow
+  | .failed => .failed
+
+/-- Every decision stands for a reaction, so a theorem over all reactions covers
+all decisions. -/
+theorem every_decision_is_a_reaction (decision : SupervisorDecision) :
+    ∃ reaction, toSupervisorDecision reaction = decision := by
+  cases decision
+  · exact ⟨.rethrow, rfl⟩
+  · exact ⟨.failed, rfl⟩
+  · exact ⟨.restart, rfl⟩
+  · exact ⟨.signalAndRestart, rfl⟩
+
+/-- An admitted reaction stays as `Supervision.scala` has it, and a refused one
+becomes `refuse` of it, for every reaction and both answers. -/
+theorem apply_restart_admission_eq_refusal (reaction : Reaction) (admitted : Bool) :
+    SupervisorDecision.apply_restart_admission (toSupervisorDecision reaction) admitted =
+      ok (toSupervisorDecision (if admitted then reaction else refuse reaction)) := by
+  cases reaction <;> cases admitted <;> rfl
+
+/-- No decision restarts after a refusal. -/
+theorem refused_admission_never_restarts (decision : SupervisorDecision) :
+    SupervisorDecision.apply_restart_admission decision false ≠ ok .PrepareRestart ∧
+      SupervisorDecision.apply_restart_admission decision false ≠
+        ok .SignalPreRestartAndPrepare := by
+  cases decision <;> simp [SupervisorDecision.apply_restart_admission]
+
+/-- A refusal changes the two restarts and nothing else. `RestartSupervisor` asks
+the effector, which records that it refused, in exactly these cases. -/
+theorem refusal_changes_exactly_the_restarts (decision : SupervisorDecision) :
+    SupervisorDecision.apply_restart_admission decision false ≠ ok decision ↔
+      decision = .PrepareRestart ∨ decision = .SignalPreRestartAndPrepare := by
+  cases decision <;> simp [SupervisorDecision.apply_restart_admission]
 
 end TypedSupervise.Proofs

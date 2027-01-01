@@ -880,6 +880,8 @@ pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(pref
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
 pub const fn fraktor_actor_typed_domain::supervision::ChildFailureDecision::decide(supervised_failure: bool, typed_child: bool, default_decider_stops: bool) -> Self	typed-child-failure-decision
+pub const fn fraktor_actor_typed_domain::supervision::ChildFailureDecision::should_parent_log(supervised_failure: bool) -> bool	typed-child-failure-decision
+pub const fn fraktor_actor_typed_domain::supervision::SupervisorDecision::apply_restart_admission(self, restart_admitted: bool) -> Self	typed-supervisor-decision
 pub const fn fraktor_actor_typed_kernel::actor_system::RestartStashCapacity::get(self) -> usize	stored-value
 pub const fn fraktor_actor_typed_kernel::actor_system::RestartStashCapacity::new(capacity: usize) -> Self	data-value
 pub const fn fraktor_actor_typed_kernel::behavior::AnyBehaviorInterceptor::is_poison_pill_interceptor(&self) -> bool	stored-value
