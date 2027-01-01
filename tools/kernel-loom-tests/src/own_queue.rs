@@ -28,7 +28,7 @@ use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell, Next};
 use crate::kernel::dispatch::{RunLimits, SystemMessage, Throughput};
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, Weak};
-use crate::numbered_envelope::{number, numbered};
+use crate::numbered_envelope::{handed_back, number, numbered};
 use crate::wake_up::run_until_idle;
 
 /// The files whose atomics loom sees in the models of the queue alone.
@@ -139,8 +139,7 @@ pub fn a_close_meets_a_run() {
   };
 
   let sent = world.mailbox.enqueue(numbered(3));
-  let mut refused = Vec::new();
-  sent.err().into_iter().for_each(|back| back.for_each(|envelope| refused.push(number(&envelope))));
+  let refused = sent.err().map(handed_back).unwrap_or_default().iter().map(number).collect();
 
   runner.join().expect("the run");
   let drained = closer.join().expect("the closer");
