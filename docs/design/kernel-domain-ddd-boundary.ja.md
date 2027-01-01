@@ -97,6 +97,7 @@ Address の段では、オーナー裁定 に従い、値と判定を kernel-dom
 
 | domain のファイル | 型 | Lean のターゲット | 証明の種類 |
 |---|---|---|---|
+| `actor_system/payload_verdict.rs`・`actor_system/termination_state.rs` | `PayloadVerdict`・`TerminationState` | TerminationOutcome | 抽出 |
 | `actor_system/runtime_choice.rs` | `RuntimeChoice` | RuntimeChoice | 抽出 |
 | `actor_system/scheduler_thread_decision.rs`・`actor_system/scheduler_thread_input.rs` | `SchedulerThreadDecision`・`SchedulerThreadInput` | SchedulerThreadDecision | 抽出 |
 | `actor_system/system_drop_decision.rs`・`actor_system/system_drop_input.rs`・`actor_system/system_runner.rs` | `SystemDropDecision`・`SystemDropInput`・`SystemRunner` | SystemDropDecision | 抽出 |

@@ -4310,6 +4310,78 @@ def actor_system.caller_context.CallerContext.may_run_ready_work
       | actor_system.caller_context.CallerContext.Unknown => ok false
     ok (¬ b)
 
+/-- [fraktor_actor_domain::actor_system::payload_verdict::{impl core::clone::Clone for fraktor_actor_domain::actor_system::payload_verdict::PayloadVerdict}::clone]:
+    Source: 'crates/actor/domain/src/actor_system/payload_verdict.rs', lines 23:9-23:14
+    Visibility: public -/
+def actor_system.payload_verdict.PayloadVerdict.Insts.CoreCloneClone.clone
+  (self : actor_system.payload_verdict.PayloadVerdict) :
+  Result actor_system.payload_verdict.PayloadVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::payload_verdict::{impl core::clone::Clone for fraktor_actor_domain::actor_system::payload_verdict::PayloadVerdict}]
+    Source: 'crates/actor/domain/src/actor_system/payload_verdict.rs', lines 23:9-23:14 -/
+@[reducible]
+def actor_system.payload_verdict.PayloadVerdict.Insts.CoreCloneClone :
+  core.clone.Clone actor_system.payload_verdict.PayloadVerdict := {
+  clone :=
+    actor_system.payload_verdict.PayloadVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::payload_verdict::{impl core::marker::Copy for fraktor_actor_domain::actor_system::payload_verdict::PayloadVerdict}]
+    Source: 'crates/actor/domain/src/actor_system/payload_verdict.rs', lines 23:16-23:20 -/
+@[reducible]
+def actor_system.payload_verdict.PayloadVerdict.Insts.CoreMarkerCopy :
+  core.marker.Copy actor_system.payload_verdict.PayloadVerdict := {
+  cloneInst := actor_system.payload_verdict.PayloadVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor_system::payload_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::payload_verdict::PayloadVerdict> for fraktor_actor_domain::actor_system::payload_verdict::PayloadVerdict}::eq]:
+    Source: 'crates/actor/domain/src/actor_system/payload_verdict.rs', lines 23:22-23:31
+    Visibility: public -/
+def
+  actor_system.payload_verdict.PayloadVerdict.Insts.CoreCmpPartialEqPayloadVerdict.eq
+  (self : actor_system.payload_verdict.PayloadVerdict)
+  (other : actor_system.payload_verdict.PayloadVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::payload_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::payload_verdict::PayloadVerdict> for fraktor_actor_domain::actor_system::payload_verdict::PayloadVerdict}]
+    Source: 'crates/actor/domain/src/actor_system/payload_verdict.rs', lines 23:22-23:31 -/
+@[reducible]
+impl_def
+  actor_system.payload_verdict.PayloadVerdict.Insts.CoreCmpPartialEqPayloadVerdict
+  : core.cmp.PartialEq actor_system.payload_verdict.PayloadVerdict
+  actor_system.payload_verdict.PayloadVerdict := {
+  eq :=
+    actor_system.payload_verdict.PayloadVerdict.Insts.CoreCmpPartialEqPayloadVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor_system.payload_verdict.PayloadVerdict.Insts.CoreCmpPartialEqPayloadVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::payload_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::actor_system::payload_verdict::PayloadVerdict}]
+    Source: 'crates/actor/domain/src/actor_system/payload_verdict.rs', lines 23:22-23:31 -/
+@[reducible]
+def
+  actor_system.payload_verdict.PayloadVerdict.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq actor_system.payload_verdict.PayloadVerdict
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::payload_verdict::{impl core::cmp::Eq for fraktor_actor_domain::actor_system::payload_verdict::PayloadVerdict}]
+    Source: 'crates/actor/domain/src/actor_system/payload_verdict.rs', lines 23:33-23:35 -/
+@[reducible]
+impl_def actor_system.payload_verdict.PayloadVerdict.Insts.CoreCmpEq :
+  core.cmp.Eq actor_system.payload_verdict.PayloadVerdict := {
+  partialEqInst :=
+    actor_system.payload_verdict.PayloadVerdict.Insts.CoreCmpPartialEqPayloadVerdict
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor_system.payload_verdict.PayloadVerdict.Insts.CoreCmpEq
+}
+
 /-- [fraktor_actor_domain::actor_system::runtime_choice::{impl core::clone::Clone for fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice}::clone]:
     Source: 'crates/actor/domain/src/actor_system/runtime_choice.rs', lines 25:9-25:14
     Visibility: public -/
@@ -4908,6 +4980,134 @@ def actor_system.system_runner.SystemRunner.classify
       then ok actor_system.system_runner.SystemRunner.Pool
       else ok actor_system.system_runner.SystemRunner.Caller
     else ok actor_system.system_runner.SystemRunner.Caller
+
+/-- [fraktor_actor_domain::actor_system::termination_state::{impl core::clone::Clone for fraktor_actor_domain::actor_system::termination_state::TerminationState}::clone]:
+    Source: 'crates/actor/domain/src/actor_system/termination_state.rs', lines 32:9-32:14
+    Visibility: public -/
+def actor_system.termination_state.TerminationState.Insts.CoreCloneClone.clone
+  (self : actor_system.termination_state.TerminationState) :
+  Result actor_system.termination_state.TerminationState
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::termination_state::{impl core::clone::Clone for fraktor_actor_domain::actor_system::termination_state::TerminationState}]
+    Source: 'crates/actor/domain/src/actor_system/termination_state.rs', lines 32:9-32:14 -/
+@[reducible]
+def actor_system.termination_state.TerminationState.Insts.CoreCloneClone :
+  core.clone.Clone actor_system.termination_state.TerminationState := {
+  clone :=
+    actor_system.termination_state.TerminationState.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::termination_state::{impl core::marker::Copy for fraktor_actor_domain::actor_system::termination_state::TerminationState}]
+    Source: 'crates/actor/domain/src/actor_system/termination_state.rs', lines 32:16-32:20 -/
+@[reducible]
+def actor_system.termination_state.TerminationState.Insts.CoreMarkerCopy :
+  core.marker.Copy actor_system.termination_state.TerminationState := {
+  cloneInst :=
+    actor_system.termination_state.TerminationState.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor_system::termination_state::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::termination_state::TerminationState> for fraktor_actor_domain::actor_system::termination_state::TerminationState}::eq]:
+    Source: 'crates/actor/domain/src/actor_system/termination_state.rs', lines 32:22-32:31
+    Visibility: public -/
+def
+  actor_system.termination_state.TerminationState.Insts.CoreCmpPartialEqTerminationState.eq
+  (self : actor_system.termination_state.TerminationState)
+  (other : actor_system.termination_state.TerminationState) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::termination_state::{impl core::cmp::PartialEq<fraktor_actor_domain::actor_system::termination_state::TerminationState> for fraktor_actor_domain::actor_system::termination_state::TerminationState}]
+    Source: 'crates/actor/domain/src/actor_system/termination_state.rs', lines 32:22-32:31 -/
+@[reducible]
+impl_def
+  actor_system.termination_state.TerminationState.Insts.CoreCmpPartialEqTerminationState
+  : core.cmp.PartialEq actor_system.termination_state.TerminationState
+  actor_system.termination_state.TerminationState := {
+  eq :=
+    actor_system.termination_state.TerminationState.Insts.CoreCmpPartialEqTerminationState.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor_system.termination_state.TerminationState.Insts.CoreCmpPartialEqTerminationState
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::termination_state::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::actor_system::termination_state::TerminationState}]
+    Source: 'crates/actor/domain/src/actor_system/termination_state.rs', lines 32:22-32:31 -/
+@[reducible]
+def
+  actor_system.termination_state.TerminationState.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor_system.termination_state.TerminationState := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor_system::termination_state::{impl core::cmp::Eq for fraktor_actor_domain::actor_system::termination_state::TerminationState}]
+    Source: 'crates/actor/domain/src/actor_system/termination_state.rs', lines 32:33-32:35 -/
+@[reducible]
+impl_def actor_system.termination_state.TerminationState.Insts.CoreCmpEq :
+  core.cmp.Eq actor_system.termination_state.TerminationState := {
+  partialEqInst :=
+    actor_system.termination_state.TerminationState.Insts.CoreCmpPartialEqTerminationState
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor_system.termination_state.TerminationState.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::actor_system::termination_state::{fraktor_actor_domain::actor_system::termination_state::TerminationState}::report_failed]:
+    Source: 'crates/actor/domain/src/actor_system/termination_state.rs', lines 51:2-56:3
+    Visibility: public -/
+def actor_system.termination_state.TerminationState.report_failed
+  (self : actor_system.termination_state.TerminationState) :
+  Result (actor_system.termination_state.TerminationState ×
+    actor_system.payload_verdict.PayloadVerdict)
+  := do
+  match self with
+  | actor_system.termination_state.TerminationState.Pending =>
+    ok (actor_system.termination_state.TerminationState.Failing,
+      actor_system.payload_verdict.PayloadVerdict.Keep)
+  | actor_system.termination_state.TerminationState.Failing =>
+    ok (actor_system.termination_state.TerminationState.Failing,
+      actor_system.payload_verdict.PayloadVerdict.Keep)
+  | actor_system.termination_state.TerminationState.Completed =>
+    ok (actor_system.termination_state.TerminationState.Completed,
+      actor_system.payload_verdict.PayloadVerdict.HandBack)
+  | actor_system.termination_state.TerminationState.Failed =>
+    ok (actor_system.termination_state.TerminationState.Failed,
+      actor_system.payload_verdict.PayloadVerdict.HandBack)
+
+/-- [fraktor_actor_domain::actor_system::termination_state::{fraktor_actor_domain::actor_system::termination_state::TerminationState}::complete]:
+    Source: 'crates/actor/domain/src/actor_system/termination_state.rs', lines 63:2-69:3
+    Visibility: public -/
+def actor_system.termination_state.TerminationState.complete
+  (self : actor_system.termination_state.TerminationState) :
+  Result (actor_system.termination_state.TerminationState ×
+    actor_system.payload_verdict.PayloadVerdict)
+  := do
+  match self with
+  | actor_system.termination_state.TerminationState.Pending =>
+    ok (actor_system.termination_state.TerminationState.Completed,
+      actor_system.payload_verdict.PayloadVerdict.Keep)
+  | actor_system.termination_state.TerminationState.Failing =>
+    ok (actor_system.termination_state.TerminationState.Failed,
+      actor_system.payload_verdict.PayloadVerdict.HandBack)
+  | actor_system.termination_state.TerminationState.Completed =>
+    ok (actor_system.termination_state.TerminationState.Completed,
+      actor_system.payload_verdict.PayloadVerdict.HandBack)
+  | actor_system.termination_state.TerminationState.Failed =>
+    ok (actor_system.termination_state.TerminationState.Failed,
+      actor_system.payload_verdict.PayloadVerdict.HandBack)
+
+/-- [fraktor_actor_domain::actor_system::termination_state::{fraktor_actor_domain::actor_system::termination_state::TerminationState}::has_ended]:
+    Source: 'crates/actor/domain/src/actor_system/termination_state.rs', lines 73:2-75:3
+    Visibility: public -/
+def actor_system.termination_state.TerminationState.has_ended
+  (self : actor_system.termination_state.TerminationState) : Result Bool := do
+  match self with
+  | actor_system.termination_state.TerminationState.Pending => ok false
+  | actor_system.termination_state.TerminationState.Failing => ok false
+  | actor_system.termination_state.TerminationState.Completed => ok true
+  | actor_system.termination_state.TerminationState.Failed => ok true
 
 /-- [fraktor_actor_domain::bytes::fragment_length_verdict::{impl core::clone::Clone for fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict}::clone]:
     Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 27:9-27:14

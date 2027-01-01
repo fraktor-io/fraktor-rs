@@ -134,6 +134,9 @@ pub const fn fraktor_actor_domain::actor_system::RuntimeChoice::decide(has_runti
 pub const fn fraktor_actor_domain::actor_system::SchedulerThreadDecision::decide(input: SchedulerThreadInput) -> Self	scheduler-thread-decision
 pub const fn fraktor_actor_domain::actor_system::SystemDropDecision::decide(input: SystemDropInput) -> Self	system-drop-decision
 pub const fn fraktor_actor_domain::actor_system::SystemRunner::classify(driver_attached: bool, fully_pooled: bool, runs_off_thread: bool) -> Self	system-drop-decision
+pub const fn fraktor_actor_domain::actor_system::TerminationState::complete(self) -> (Self, PayloadVerdict)	termination-failure
+pub const fn fraktor_actor_domain::actor_system::TerminationState::has_ended(self) -> bool	termination-failure
+pub const fn fraktor_actor_domain::actor_system::TerminationState::report_failed(self) -> (Self, PayloadVerdict)	termination-failure
 pub const fn fraktor_actor_domain::bytes::FragmentLengthVerdict::decide(length: i32, remaining: usize) -> Self	byte-string-serialization-proxy
 pub const fn fraktor_actor_domain::bytes::FragmentVerdict::decide(count: i32, index: i32, length: usize) -> Self	byte-string-serialization-proxy
 pub const fn fraktor_actor_domain::bytes::NumericReadVerdict::decide(len: usize, offset: usize, size: usize) -> Self	numeric-read-bounds
@@ -3094,10 +3097,12 @@ pub enum fraktor_actor_domain::actor::number_setting::NumberEquality	deploy-sett
 pub enum fraktor_actor_domain::actor::number_setting::NumberSpelling	deploy-setting-numbers
 pub enum fraktor_actor_domain::actor::number_setting::NumberValue	deploy-setting-numbers
 pub enum fraktor_actor_domain::actor_system::CallerContext	caller-context
+pub enum fraktor_actor_domain::actor_system::PayloadVerdict	termination-failure
 pub enum fraktor_actor_domain::actor_system::RuntimeChoice	runtime-choice
 pub enum fraktor_actor_domain::actor_system::SchedulerThreadDecision	scheduler-thread-decision
 pub enum fraktor_actor_domain::actor_system::SystemDropDecision	system-drop-decision
 pub enum fraktor_actor_domain::actor_system::SystemRunner	system-drop-decision
+pub enum fraktor_actor_domain::actor_system::TerminationState	termination-failure
 pub enum fraktor_actor_domain::bytes::FragmentLengthVerdict	byte-string-serialization-proxy
 pub enum fraktor_actor_domain::bytes::FragmentVerdict	byte-string-serialization-proxy
 pub enum fraktor_actor_domain::bytes::NumericReadVerdict	numeric-read-bounds
@@ -9998,6 +10003,8 @@ pub fraktor_actor_domain::actor::number_setting::NumberValue::Integer(i64)	deplo
 pub fraktor_actor_domain::actor_system::CallerContext::Async	caller-context
 pub fraktor_actor_domain::actor_system::CallerContext::Blocking	caller-context
 pub fraktor_actor_domain::actor_system::CallerContext::Unknown	caller-context
+pub fraktor_actor_domain::actor_system::PayloadVerdict::HandBack	termination-failure
+pub fraktor_actor_domain::actor_system::PayloadVerdict::Keep	termination-failure
 pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseAmbiguousDefault	runtime-choice
 pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseBoth	runtime-choice
 pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseNoDefault	runtime-choice
@@ -10020,6 +10027,10 @@ pub fraktor_actor_domain::actor_system::SystemDropInput::runner: SystemRunner	sy
 pub fraktor_actor_domain::actor_system::SystemRunner::Caller	system-drop-decision
 pub fraktor_actor_domain::actor_system::SystemRunner::Host	system-drop-decision
 pub fraktor_actor_domain::actor_system::SystemRunner::Pool	system-drop-decision
+pub fraktor_actor_domain::actor_system::TerminationState::Completed	termination-failure
+pub fraktor_actor_domain::actor_system::TerminationState::Failed	termination-failure
+pub fraktor_actor_domain::actor_system::TerminationState::Failing	termination-failure
+pub fraktor_actor_domain::actor_system::TerminationState::Pending	termination-failure
 pub fraktor_actor_domain::bytes::FragmentLengthVerdict::Complete(usize)	byte-string-serialization-proxy
 pub fraktor_actor_domain::bytes::FragmentLengthVerdict::EndOfStream	byte-string-serialization-proxy
 pub fraktor_actor_domain::bytes::FragmentLengthVerdict::Negative	byte-string-serialization-proxy

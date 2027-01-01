@@ -97,6 +97,7 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 
 | Domain file | Types | Lean target | Proof kind |
 |---|---|---|---|
+| `actor_system/payload_verdict.rs`, `actor_system/termination_state.rs` | `PayloadVerdict`, `TerminationState` | TerminationOutcome | Extracted |
 | `actor_system/runtime_choice.rs` | `RuntimeChoice` | RuntimeChoice | Extracted |
 | `actor_system/scheduler_thread_decision.rs`, `actor_system/scheduler_thread_input.rs` | `SchedulerThreadDecision`, `SchedulerThreadInput` | SchedulerThreadDecision | Extracted |
 | `actor_system/system_drop_decision.rs`, `actor_system/system_drop_input.rs`, `actor_system/system_runner.rs` | `SystemDropDecision`, `SystemDropInput`, `SystemRunner` | SystemDropDecision | Extracted |
