@@ -15,12 +15,16 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the errors of `GroupedAdjacentByWeightedStage` in `specs/interface/window_limit_ops_contract.qnt`: what the
-//! supervision decider and the downstream get when the key or the cost function fails.
+//! supervision decider and the downstream get when the key or the cost function fails, or the comparison of two keys.
 //!
 //! An error is known by its instance. Each one that a function raises is recorded, and what arrives is looked up with
 //! `StreamError::same_instance`. An instance that nobody raised is shown as one of `Nobody`, which the spec does not have.
 //! When the cost function fails, the key function would fail as well, with an error that is not recorded, so a stage
 //! that asks it first or for nothing shows it.
+//!
+//! The destructor of every element and key panics. While another panic unwinds it only counts that the two met,
+//! because a second panic would end this process; `grouped_adjacent_drop_test.rs` lets it. An element that the
+//! downstream got is not counted, and its destructor does nothing.
 //!
 //! The downstream asks again after every group. A stage that does not ask after an error refuses the next element.
 
@@ -30,7 +34,11 @@ use std::{
   cell::RefCell,
   panic::panic_any,
   rc::Rc,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
+  thread,
 };
 
 use fraktor_stream_domain::supervision::SupervisionDirective;
@@ -64,6 +72,7 @@ const MAX_WEIGHT: u64 = 2;
 enum UserFunction {
   CostFunction,
   KeyFunction,
+  KeyComparison,
   /// The origin of an instance that no function of this test raised.
   Nobody,
 }
@@ -96,6 +105,8 @@ struct Adjacent {
   judged: Vec<UserError>,
   received: Received,
   sizes: Vec<usize>,
+  released: usize,
+  met: usize,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -110,13 +121,22 @@ impl Seen {
   /// The first field in which `actual` differs, with both values.
   fn difference(&self, actual: &Self) -> Option<String> {
     let (expected, actual) = (to_value(self).expect("plain data"), to_value(actual).expect("plain data"));
-    ["/phase", "/adjacent/raised", "/adjacent/judged", "/adjacent/received", "/adjacent/sizes", "/emittedCount"]
-      .into_iter()
-      .find_map(|field| {
-        let (want, got) = (expected.pointer(field), actual.pointer(field));
-        let show = |value: Option<&Value>| value.expect("a field of the state").to_string();
-        (want != got).then(|| format!("{field}: expected {}, got {}", show(want), show(got)))
-      })
+    [
+      "/phase",
+      "/adjacent/raised",
+      "/adjacent/judged",
+      "/adjacent/received",
+      "/adjacent/sizes",
+      "/adjacent/released",
+      "/adjacent/met",
+      "/emittedCount",
+    ]
+    .into_iter()
+    .find_map(|field| {
+      let (want, got) = (expected.pointer(field), actual.pointer(field));
+      let show = |value: Option<&Value>| value.expect("a field of the state").to_string();
+      (want != got).then(|| format!("{field}: expected {}, got {}", show(want), show(got)))
+    })
   }
 }
 
@@ -133,35 +153,80 @@ enum Failing {
 
 const EVERY_WAY: [Failing; 3] = [Failing::NewPanics, Failing::TryNewReturnsErr, Failing::TryNewPanics];
 
-struct Element {
-  key: Result<u32, StreamError>,
-  cost: Result<u64, StreamError>,
+/// What the destructors have counted.
+#[derive(Default)]
+struct Releases {
+  elements: AtomicUsize,
+  met: AtomicUsize,
 }
 
-fn unwrapped<T: Copy>(answer: &Result<T, StreamError>) -> T {
-  match answer {
-    | Ok(value) => *value,
-    | Err(error) => panic_any(error.clone()),
+/// A value whose destructor panics, unless the downstream took `releases` out.
+struct Brittle {
+  releases: Option<Arc<Releases>>,
+  is_element: bool,
+}
+
+impl Drop for Brittle {
+  fn drop(&mut self) {
+    let Some(releases) = self.releases.take() else { return };
+    releases.elements.fetch_add(usize::from(self.is_element), Ordering::SeqCst);
+    if thread::panicking() {
+      releases.met.fetch_add(1, Ordering::SeqCst);
+    } else {
+      panic!("the destructor of a user value (expected)");
+    }
   }
 }
 
+/// A key of the user. Comparing it raises `refusal`, if there is one.
+struct Key {
+  number: u32,
+  refusal: Option<StreamError>,
+  _brittle: Brittle,
+}
+
+impl PartialEq for Key {
+  fn eq(&self, other: &Self) -> bool {
+    if let Some(error) = self.refusal.as_ref().or(other.refusal.as_ref()) {
+      panic_any(error.clone());
+    }
+    self.number == other.number
+  }
+}
+
+struct Element {
+  key: Result<u32, StreamError>,
+  cost: Result<u64, StreamError>,
+  refusal: Option<StreamError>,
+  brittle: Brittle,
+}
+
+impl Element {
+  fn key(&self) -> Result<Key, StreamError> {
+    let brittle = || Brittle { releases: self.brittle.releases.clone(), is_element: false };
+    self.key.clone().map(|number| Key { number, refusal: self.refusal.clone(), _brittle: brittle() })
+  }
+}
+
+fn unwrapped<T>(answer: Result<T, StreamError>) -> T {
+  answer.unwrap_or_else(|error| panic_any(error))
+}
+
 impl Failing {
-  fn stage(self) -> GroupedAdjacentByWeightedStage<Element, u32> {
+  fn stage(self) -> GroupedAdjacentByWeightedStage<Element, Key> {
     match self {
       | Self::NewPanics => GroupedAdjacentByWeightedStage::new(
-        |element: &Element| unwrapped(&element.key),
+        |element: &Element| unwrapped(element.key()),
         MAX_WEIGHT,
-        |element| unwrapped(&element.cost),
+        |element| unwrapped(element.cost.clone()),
       ),
-      | Self::TryNewReturnsErr => GroupedAdjacentByWeightedStage::try_new(
-        |element: &Element| element.key.clone(),
-        MAX_WEIGHT,
-        |element| element.cost.clone(),
-      ),
+      | Self::TryNewReturnsErr => {
+        GroupedAdjacentByWeightedStage::try_new(Element::key, MAX_WEIGHT, |element| element.cost.clone())
+      },
       | Self::TryNewPanics => GroupedAdjacentByWeightedStage::try_new(
-        |element: &Element| Ok::<_, StreamError>(unwrapped(&element.key)),
+        |element: &Element| Ok::<_, StreamError>(unwrapped(element.key())),
         MAX_WEIGHT,
-        |element| Ok(unwrapped(&element.cost)),
+        |element| Ok(unwrapped(element.cost.clone())),
       ),
     }
   }
@@ -178,7 +243,8 @@ struct Downstream(Arc<Mutex<Arrived>>);
 
 impl InHandler for Downstream {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let group = cx.grab::<Vec<Element>>(IN)?;
+    let mut group = cx.grab::<Vec<Element>>(IN)?;
+    group.iter_mut().for_each(|element| element.brittle.releases = None);
     assert!(group.iter().all(|element| element.key.is_ok() && element.cost.is_ok()), "a group holds a failed element");
     self.0.lock().expect("arrived").sizes.push(group.len());
     cx.pull(IN).map_err(StreamError::from_protocol)
@@ -211,6 +277,7 @@ struct Bench {
   answer: Arc<Mutex<SupervisionDirective>>,
   judged: Arc<Mutex<Vec<StreamError>>>,
   arrived: Arc<Mutex<Arrived>>,
+  releases: Arc<Releases>,
 }
 
 impl Bench {
@@ -236,10 +303,12 @@ impl Bench {
     graph.init();
     graph.with_stage_context(2, |cx| cx.pull(IN).expect("the first demand"));
     graph.execute(EVENTS);
-    Self { graph, key: 0, raised: Vec::new(), answer, judged, arrived }
+    Self { graph, key: 0, raised: Vec::new(), answer, judged, arrived, releases: Arc::default() }
   }
 
-  fn push(&mut self, element: Element) {
+  fn push(&mut self, key: Result<u32, StreamError>, cost: Result<u64, StreamError>, refusal: Option<StreamError>) {
+    let brittle = Brittle { releases: Some(self.releases.clone()), is_element: true };
+    let element = Element { key, cost, refusal, brittle };
     self.graph.with_stage_context(0, |cx| cx.push(OUT, element).expect("the stage has asked for an element"));
     self.graph.execute(EVENTS);
   }
@@ -253,21 +322,25 @@ impl Bench {
     // Every error has the same text, so only its instance tells it from another one.
     let (error, unrecorded) = (StreamError::from_message("boom"), StreamError::from_message("boom"));
     self.raised.push((function, error.clone()));
-    self.push(match function {
-      | UserFunction::CostFunction => Element { key: Err(unrecorded), cost: Err(error) },
-      | UserFunction::KeyFunction => Element { key: Err(error), cost: Ok(1) },
+    match function {
+      | UserFunction::CostFunction => self.push(Err(unrecorded), Err(error), None),
+      | UserFunction::KeyFunction => self.push(Err(error), Ok(1), None),
+      | UserFunction::KeyComparison => self.push(Ok(self.key), Ok(1), Some(error)),
       | UserFunction::Nobody => panic!("the spec has no error of nobody"),
-    });
+    }
   }
 
   fn play(&mut self, step: &dyn StepView) {
+    self.releases.elements.store(0, Ordering::SeqCst);
     match step.action_taken() {
-      | "PushSameOrOverflow" => self.push(Element { key: Ok(self.key), cost: Ok(1) }),
+      | "PushSameOrOverflow" => self.push(Ok(self.key), Ok(1), None),
       | "PushNewKey" => {
         self.key += 1;
-        self.push(Element { key: Ok(self.key), cost: Ok(1) });
+        self.push(Ok(self.key), Ok(1), None);
       },
       | "FunctionFails" => self.fail(pick(step, "function"), pick(step, "directive")),
+      // The decider would resume, so a stage that asks it goes on.
+      | "ComparisonFails" => self.fail(UserFunction::KeyComparison, Directive::Resume),
       | "Complete" => {
         self.graph.with_stage_context(0, |cx| cx.complete(OUT));
         self.graph.execute(EVENTS);
@@ -299,6 +372,8 @@ impl Bench {
         judged: self.judged.lock().expect("judged").iter().map(|error| self.identify(error)).collect(),
         received: arrived.failure.as_ref().map_or(Received::NoError, |error| Received::Got(self.identify(error))),
         sizes: arrived.sizes.clone(),
+        released: self.releases.elements.load(Ordering::SeqCst),
+        met: self.releases.met.load(Ordering::SeqCst),
       },
     }
   }
@@ -421,6 +496,8 @@ fn replay_runs(mode: ReplayMode) {
     ("adjacentKeyErrorOfTheLastElementTest", 5),
     ("adjacentKeyErrorRestartsTest", 8),
     ("adjacentSecondErrorStopsTest", 4),
+    ("adjacentComparisonErrorFailsTest", 3),
+    ("adjacentComparisonErrorAfterAResumedOneTest", 5),
   ] {
     for failing in EVERY_WAY {
       assert_eq!(replay(run, failing, mode), Ok(states), "{run} {failing:?}");
@@ -431,6 +508,7 @@ fn replay_runs(mode: ReplayMode) {
 fn reject_bugs(mode: ReplayMode) {
   let cost = |number| format!(r#"{{"function":{{"tag":"CostFunction"}},"number":{number}}}"#);
   let key = |number| format!(r#"{{"function":{{"tag":"KeyFunction"}},"number":{number}}}"#);
+  let comparison = |number| format!(r#"{{"function":{{"tag":"KeyComparison"}},"number":{number}}}"#);
   let got = |error| format!(r#"{{"tag":"Got","value":{error}}}"#);
   for (run, difference) in [
     (
@@ -449,6 +527,13 @@ fn reject_bugs(mode: ReplayMode) {
     ("bugAdjacentResumeDropsTheGroupTest", "step 3 Complete /adjacent/sizes: expected [], got [1]".into()),
     ("bugAdjacentResumeKeepsTheElementTest", "step 3 Complete /adjacent/sizes: expected [2], got [1]".into()),
     ("bugAdjacentRestartKeepsTheGroupTest", "step 3 Complete /adjacent/sizes: expected [1], got []".into()),
+    ("bugAdjacentComparisonAsksTheDeciderTest", "step 2 ComparisonFails /phase: expected 0, got 2".into()),
+    (
+      "bugAdjacentComparisonSubstitutesTheErrorTest",
+      format!("step 2 ComparisonFails /adjacent/received: expected {}, got {}", got(comparison(2)), got(comparison(1))),
+    ),
+    ("bugAdjacentComparisonLeaksTheElementTest", "step 2 ComparisonFails /adjacent/released: expected 1, got 2".into()),
+    ("bugAdjacentComparisonReleasesMeetTest", "step 2 ComparisonFails /adjacent/met: expected 2, got 0".into()),
   ] {
     for failing in EVERY_WAY {
       assert_eq!(replay(run, failing, mode), Err(difference.clone()), "{run} {failing:?}");
