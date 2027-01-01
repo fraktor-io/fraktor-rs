@@ -23,6 +23,10 @@
 //
 // A site that asks the supervision strategy about an error of the user may have a decider that throws. That exception
 // leaves the handler and fails the stage in place of the error. The values go as before, and the failure is heard.
+//
+// A step reads only the shape of its site: the values, and the signal behind them. `init` and `step` therefore choose
+// among `TURNS`, which has every shape, and not among all sites. `everySiteHasTheShapeOfATurnTest` compares the two. The
+// other runs, and with them the replay, take every site.
 module passed_over_value_release_contract {
   // fraktor-added: the most values that a site passes over here.
   pure val VALUES: Set[Value] = Set(First, Second, Third)
@@ -131,6 +135,28 @@ module passed_over_value_release_contract {
 
   // fraktor-added: every site of the spec.
   pure val SITES: Set[Site] = Set(ASKING, SENDING, ANSWERING, ENDING, FAILING, LEAVING).flatten()
+
+  // fraktor-added: what `init` and `step` choose from: a site of each shape, and the sites of the negative controls of the
+  // replay. The shape stands here as a literal, so that a step looks no site up.
+  pure val TURNS: Set[Turn] = Set(
+    { site: QueueSinkForgotten, undecided: false, shape: { values: Set(First), signal: Demand } },
+    { site: UngrabbedPull, undecided: false, shape: { values: Set(First), signal: Demand } },
+    { site: MapAsyncAnswers, undecided: false, shape: { values: Set(First), signal: Element } },
+    { site: UnorderedAnswers, undecided: false, shape: { values: Set(First), signal: Element } },
+    { site: ActorGives, undecided: false, shape: { values: Set(First), signal: Element } },
+    { site: QueueFailsTwice, undecided: false, shape: { values: Set(First), signal: Answer } },
+    { site: QueueSourceLeft, undecided: false, shape: { values: Set(First), signal: Answer } },
+    { site: ActorDrains, undecided: false, shape: { values: Set(First), signal: Completion } },
+    { site: SplitFails, undecided: false, shape: { values: Set(First), signal: Failure } },
+    { site: UngrabbedCancel, undecided: false, shape: { values: Set(First), signal: Cancellation } },
+    { site: FilterSkips, undecided: false, shape: { values: Set(First, Second), signal: Demand } },
+    { site: BatchSkipsPending, undecided: false, shape: { values: Set(First, Second), signal: Element } },
+    { site: BatchRestarts, undecided: false, shape: { values: VALUES, signal: Demand } },
+    { site: MapSkips, undecided: true, shape: { values: Set(First), signal: Failure } },
+    { site: ForeachSkips, undecided: true, shape: { values: Set(First), signal: Cancellation } },
+    { site: FilterSkips, undecided: true, shape: { values: Set(First, Second), signal: Failure } },
+    { site: BatchRestarts, undecided: true, shape: { values: VALUES, signal: Failure } },
+  )
 
   // fraktor-added: the values that a site passes over.
   type Value = First | Second | Third
@@ -276,10 +302,14 @@ module passed_over_value_release_contract {
   // heard, and how many destructors would have panicked while another panic was unwinding.
   type Seen = { released: Set[Value], panicked: Set[Value], signal: Signal, met: int }
 
-  // fraktor-added: one record. `brittle` has the values whose destructor panics, and `left` those still to go. The
-  // decider of an `undecided` site throws.
-  type State =
-    { seen: Seen, site: Site, brittle: Set[Value], undecided: bool, phase: Phase, left: Set[Value] }
+  // fraktor-added: what a step reads of a site: the values that it passes over, and the signal behind them.
+  type Shape = { values: Set[Value], signal: Signal }
+
+  // fraktor-added: a site with its shape. The decider of an `undecided` site throws.
+  type Turn = { site: Site, undecided: bool, shape: Shape }
+
+  // fraktor-added: one record. `brittle` has the values whose destructor panics, and `left` those still to go.
+  type State = { seen: Seen, turn: Turn, brittle: Set[Value], phase: Phase, left: Set[Value] }
 
   // fraktor-added: the step that a replay plays.
   type Action =
@@ -315,10 +345,16 @@ module passed_over_value_release_contract {
     else if (FAILING.contains(site)) Failure
     else Cancellation
 
+  // The turn of a site whose decider answers, or throws.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:75-80
+  pure def turnOf(site: Site, undecided: bool): Turn = {
+    site: site, undecided: undecided, shape: { values: held(site), signal: nextSignal(site, undecided) },
+  }
+
   // fraktor-added: the site has its values.
-  pure def initial(site: Site, brittle: Set[Value], undecided: bool): State = {
+  pure def initial(turn: Turn, brittle: Set[Value]): State = {
     seen: { released: Set(), panicked: Set(), signal: Unheard, met: 0 },
-    site: site, brittle: brittle, undecided: undecided, phase: Open, left: held(site),
+    turn: turn, brittle: brittle, phase: Open, left: turn.shape.values,
   }
 
   // One value goes, whatever the destructors before it did.
@@ -330,8 +366,7 @@ module passed_over_value_release_contract {
       signal: Unheard,
       met: 0,
     },
-    site: s.site, brittle: s.brittle, undecided: s.undecided, phase: Releasing,
-    left: s.left.exclude(Set(value)),
+    turn: s.turn, brittle: s.brittle, phase: Releasing, left: s.left.exclude(Set(value)),
   }
 
   // What is heard is what would be heard without a panic of a destructor.
@@ -339,36 +374,38 @@ module passed_over_value_release_contract {
   pure def over(s: State): State = {
     seen: {
       released: s.seen.released, panicked: s.seen.panicked,
-      signal: nextSignal(s.site, s.undecided),
+      signal: s.turn.shape.signal,
       met: s.seen.met,
     },
-    site: s.site, brittle: s.brittle, undecided: s.undecided, phase: Over, left: s.left,
+    turn: s.turn, brittle: s.brittle, phase: Over, left: s.left,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala:262-278
   action init: bool = {
-    nondet site = SITES.oneOf()
+    nondet turn = TURNS.oneOf()
     nondet brittle = VALUES.powerset().oneOf()
-    nondet fails = Bool.oneOf()
-    start(site, brittle.intersect(held(site)), fails and SUPERVISED.contains(site))
+    start(turn, brittle.intersect(turn.shape.values))
   }
 
   // fraktor-added: the site has its values.
-  action start(site: Site, brittle: Set[Value], undecided: bool): bool = all {
-    undecided implies SUPERVISED.contains(site),
-    state' = initial(site, brittle, undecided),
-    lastAction' = Begin({ site: site, brittle: brittle, undecided: undecided }),
+  action start(turn: Turn, brittle: Set[Value]): bool = all {
+    state' = initial(turn, brittle),
+    lastAction' = Begin({ site: turn.site, brittle: brittle, undecided: turn.undecided }),
   }
 
-  // fraktor-added: `init` with a fixed choice, for the runs.
-  action initWith(site: Site, brittle: Set[Value]): bool = start(site, brittle, false)
+  // fraktor-added: `init` with a fixed site, whichever it is, for the runs.
+  action initWith(site: Site, brittle: Set[Value]): bool = start(turnOf(site, false), brittle)
+
+  // The same with a decider that throws. Each of the values panics.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
+  action initUndecided(site: Site): bool = all { SUPERVISED.contains(site), start(turnOf(site, true), held(site)) }
 
   // fraktor-added: the next site has its turn.
   action begin(site: Site, brittle: Set[Value]): bool = all { state.phase == Over, initWith(site, brittle) }
 
-  // The next site has its turn. Its decider throws, and each of its values panics.
+  // The same with a decider that throws.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
-  action beginUndecided(site: Site): bool = all { state.phase == Over, start(site, held(site), true) }
+  action beginUndecided(site: Site): bool = all { state.phase == Over, initUndecided(site) }
 
   // The site goes on without its values: an answer, an error, a pull, a cancellation, or a call of the user.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1429-1442
@@ -400,13 +437,8 @@ module passed_over_value_release_contract {
     lastAction' = Finish,
   }
 
-  // fraktor-added: the next site has its turn, whichever it is.
-  action beginNext: bool = {
-    nondet site = SITES.oneOf()
-    nondet brittle = VALUES.powerset().oneOf()
-    nondet fails = Bool.oneOf()
-    all { state.phase == Over, start(site, brittle.intersect(held(site)), fails and SUPERVISED.contains(site)) }
-  }
+  // fraktor-added: the next site has its turn, of whichever shape it is.
+  action beginNext: bool = all { state.phase == Over, init }
 
   // fraktor-added: the site goes on, a value goes, the signal is heard, or the next site has its turn.
   action step: bool = if (state.phase == Over) beginNext else {
@@ -415,11 +447,11 @@ module passed_over_value_release_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
-  val aPanicKeepsNoOtherValue: bool = state.seen.released == held(state.site).exclude(state.left)
+  val aPanicKeepsNoOtherValue: bool = state.seen.released == state.turn.shape.values.exclude(state.left)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1400-1455
   val aPanicReplacesNoSignal: bool =
-    state.seen.signal == (if (state.phase == Over) nextSignal(state.site, state.undecided) else Unheard)
+    state.seen.signal == (if (state.phase == Over) state.turn.shape.signal else Unheard)
 
   // fraktor-added: a destructor that panics has run, and its panic is no other one's.
   val onlyBrittleValuesPanic: bool = state.seen.panicked == state.seen.released.intersect(state.brittle)
@@ -824,7 +856,7 @@ module passed_over_value_release_contract {
 
   // The error alone goes, and the exception of the decider is heard.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
-  run aDeciderThatFailsPassesTheErrorTest = start(ERROR_ALONE[0], held(ERROR_ALONE[0]), true)
+  run aDeciderThatFailsPassesTheErrorTest = initUndecided(ERROR_ALONE[0])
     .then((4 * ERROR_ALONE.length() - 1).reps(before => {
       val at = (before + 1) % 4
       if (at == 0) beginUndecided(ERROR_ALONE[(before + 1) / 4])
@@ -836,7 +868,7 @@ module passed_over_value_release_contract {
 
   // The error and another value go, and the exception of the decider is heard.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
-  run aDeciderThatFailsPassesTheErrorAndAnElementTest = start(ERROR_IN_PAIR[0], held(ERROR_IN_PAIR[0]), true)
+  run aDeciderThatFailsPassesTheErrorAndAnElementTest = initUndecided(ERROR_IN_PAIR[0])
     .then((5 * ERROR_IN_PAIR.length() - 1).reps(before => {
       val at = (before + 1) % 5
       if (at == 0) beginUndecided(ERROR_IN_PAIR[(before + 1) / 5])
@@ -849,7 +881,7 @@ module passed_over_value_release_contract {
 
   // Three values go, and the exception of the decider is heard.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
-  run aDeciderThatFailsPassesThreeValuesTest = start(ERROR_IN_TRIPLE[0], held(ERROR_IN_TRIPLE[0]), true)
+  run aDeciderThatFailsPassesThreeValuesTest = initUndecided(ERROR_IN_TRIPLE[0])
     .then((6 * ERROR_IN_TRIPLE.length() - 1).reps(before => {
       val at = (before + 1) % 6
       if (at == 0) beginUndecided(ERROR_IN_TRIPLE[(before + 1) / 6])
@@ -860,6 +892,13 @@ module passed_over_value_release_contract {
       else finish
     }))
     .expect(invariant and state.seen.signal == Failure)
+
+  // fraktor-added: `init` and `step` leave out no shape, and `TURNS` says of its sites what the sets above say.
+  run everySiteHasTheShapeOfATurnTest = initWith(MapAsyncAnswers, Set()).expect(and {
+    TURNS.forall(turn => turn == turnOf(turn.site, turn.undecided)),
+    SITES.forall(site => TURNS.exists(turn => not(turn.undecided) and turn.shape == turnOf(site, false).shape)),
+    SUPERVISED.forall(site => TURNS.exists(turn => turn.undecided and turn.shape == turnOf(site, true).shape)),
+  })
 
   // fraktor-added: one panic between two quiet values keeps none of them.
   run onePanicKeepsNoQuietValueTest = initWith(BatchRestarts, Set(Second))
