@@ -488,15 +488,15 @@ version = "0.4.0"
 
 [[package]]
 name = "fraktor-config-domain"
-version = "0.2.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5e748b8088304d50725dde7f9a0bec63e62403d1447f51d365de49e56e9d495"
+checksum = "c1be5915cb93c1a8ce1839130598399e7a1f227e8b8aaf81502cc77f9eaebb79"
 
 [[package]]
 name = "fraktor-config-kernel"
-version = "0.2.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5061eeba6fbc7b6119e893dad0651e94510e3619a8d93c0deb33dba3778f60c8"
+checksum = "86acc187b2ad568c9dc0f8475ee51e5ea2add5b017839786ae271354f307f05c"
 dependencies = [
  "fraktor-config-domain",
  "fraktor-config-port",
@@ -504,9 +504,9 @@ dependencies = [
 
 [[package]]
 name = "fraktor-config-port"
-version = "0.2.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8bf1c34bb0b2ad3037067efb643665dce14efd24052c87a1f44dc337c03cae91"
+checksum = "841b1e12231266e07f0f9fad7d56d0cb8c98f3172e74eb066649e26177c1d3db"
 
 [[package]]
 name = "fraktor-coordination"
