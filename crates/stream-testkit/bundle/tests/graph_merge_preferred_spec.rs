@@ -45,7 +45,7 @@ fn complete() -> InterpreterTestEvent {
 }
 
 fn error() -> InterpreterTestEvent {
-  InterpreterTestEvent::OnError(Setup::SUBSCRIBER.into(), Publisher::TEST_EXCEPTION.into())
+  InterpreterTestEvent::OnError(Setup::SUBSCRIBER.into(), Publisher::test_exception())
 }
 
 #[test]

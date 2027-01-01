@@ -25,7 +25,11 @@
 
 extern crate fraktor_actor;
 
-use std::sync::{Arc, Mutex};
+use std::{
+  error::Error,
+  fmt,
+  sync::{Arc, LazyLock, Mutex},
+};
 
 use fraktor_stream_kernel::kernel::{
   error::{NoMoreElementsNeededError, StreamError},
@@ -41,6 +45,25 @@ use Flag::{InAvailable, InClosed, InPulled, OutAvailable, OutClosed};
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 const UPSTREAM: usize = 0;
+
+/// `TE` (`Utils.scala:31`).
+#[derive(Debug)]
+struct Te(&'static str);
+
+impl fmt::Display for Te {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for Te {}
+
+/// `TE("test")`. The ports hand it on, so the event holds this instance.
+static TEST_EXCEPTION: LazyLock<StreamError> = LazyLock::new(|| StreamError::from_error(Te("test")));
+
+/// `SubscriptionWithCancelException.NoMoreElementsNeeded`, which is one object.
+static NO_MORE_ELEMENTS_NEEDED: LazyLock<StreamError> =
+  LazyLock::new(|| StreamError::from_error(NoMoreElementsNeededError));
 
 /// What `isAvailable`, `isClosed` and `hasBeenPulled` of the two ports answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +95,7 @@ impl End {
   fn event(self) -> InterpreterTestEvent {
     match self {
       | Self::Complete => InterpreterTestEvent::OnComplete("in".into()),
-      | Self::Fail => InterpreterTestEvent::OnError("in".into(), "test".into()),
+      | Self::Fail => InterpreterTestEvent::OnError("in".into(), TEST_EXCEPTION.clone()),
     }
   }
 }
@@ -90,7 +113,7 @@ fn request_one() -> InterpreterTestEvent {
 
 /// `Cancel(out, SubscriptionWithCancelException.NoMoreElementsNeeded)`.
 fn cancelled() -> InterpreterTestEvent {
-  InterpreterTestEvent::Cancel("out".into(), Some(NoMoreElementsNeededError.to_string()))
+  InterpreterTestEvent::Cancel("out".into(), Some(NO_MORE_ELEMENTS_NEEDED.clone()))
 }
 
 /// `DownstreamPortProbe`, which leaves the element in the port (`GraphInterpreterSpecKit.scala:469-493`).
@@ -120,7 +143,7 @@ impl InHandler for UngrabbedIn {
   }
 
   fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    self.record(InterpreterTestEvent::OnError("in".into(), error.to_string()));
+    self.record(InterpreterTestEvent::OnError("in".into(), error));
     Ok(())
   }
 }
@@ -240,13 +263,13 @@ impl Ports {
   }
 
   fn cancel(&mut self) {
-    self.on_stage(self.downstream, |cx| cx.cancel(IN, Some(StreamError::from_error(NoMoreElementsNeededError))));
+    self.on_stage(self.downstream, |cx| cx.cancel(IN, Some(NO_MORE_ELEMENTS_NEEDED.clone())));
   }
 
   fn end(&mut self, end: End) {
     self.on_stage(UPSTREAM, |cx| match end {
       | End::Complete => cx.complete(OUT),
-      | End::Fail => cx.fail(OUT, StreamError::from_message("test")),
+      | End::Fail => cx.fail(OUT, TEST_EXCEPTION.clone()),
     });
   }
 

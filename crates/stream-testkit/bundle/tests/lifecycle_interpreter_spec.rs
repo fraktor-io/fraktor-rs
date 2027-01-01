@@ -22,8 +22,9 @@
 extern crate fraktor_actor;
 
 use std::{
-  mem,
-  sync::{Arc, Mutex},
+  error::Error,
+  fmt, mem,
+  sync::{Arc, LazyLock, Mutex},
 };
 
 use fraktor_stream_kernel::kernel::{
@@ -132,8 +133,23 @@ struct Failing {
   post_stop: Hook,
 }
 
+/// `TE` (`Utils.scala:31`).
+#[derive(Debug)]
+struct Te(&'static str);
+
+impl fmt::Display for Te {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(self.0)
+  }
+}
+
+impl Error for Te {}
+
+/// `boom`: the one instance that the hook throws and the events hold.
+static BOOM: LazyLock<StreamError> = LazyLock::new(|| StreamError::from_error(Te("Boom!")));
+
 fn boom() -> Result<(), StreamError> {
-  Err(StreamError::from_message("Boom!"))
+  Err(BOOM.clone())
 }
 
 fn pre_start_failer() -> Flow<String, String, NotUsed> {
@@ -283,7 +299,7 @@ fn call_pre_start_before_post_stop_for_zero_port_stages() {
 #[test]
 fn on_error_when_pre_start_fails() {
   let mut s = OneBounded::new(pre_start_failer());
-  s.expect_events(&[cancel("Boom!"), on_error("Boom!")]);
+  s.expect_events(&[cancel(&BOOM), on_error(&BOOM)]);
 }
 
 /// Interpreter must: not blow up when postStop fails (`LifecycleInterpreterSpec.scala:110`).
@@ -299,7 +315,7 @@ fn not_blow_up_when_post_stop_fails() {
 #[test]
 fn on_error_when_pre_start_fails_with_stages_after() {
   let mut s = OneBounded::new(identity().via(pre_start_failer()).via(identity()));
-  s.expect_events(&[cancel("Boom!"), on_error("Boom!")]);
+  s.expect_events(&[cancel(&BOOM), on_error(&BOOM)]);
 }
 
 /// Interpreter must: continue with stream shutdown when postStop fails (`LifecycleInterpreterSpec.scala:122`).

@@ -585,10 +585,10 @@ fn single_bidi_kill_switch_must_stop_both_directions_and_isolate_independent_mat
   {
     let log = events.lock().unwrap();
     assert!(log.iter().any(
-      |e| matches!(e, InterpreterTestEvent::OnError(label, msg) if label == "snk_b1" && msg.contains("BidiAbort"))
+      |e| matches!(e, InterpreterTestEvent::OnError(label, error) if label == "snk_b1" && error.to_string().contains("BidiAbort"))
     ));
     assert!(log.iter().any(
-      |e| matches!(e, InterpreterTestEvent::OnError(label, msg) if label == "snk_b2" && msg.contains("BidiAbort"))
+      |e| matches!(e, InterpreterTestEvent::OnError(label, error) if label == "snk_b2" && error.to_string().contains("BidiAbort"))
     ));
   }
 }
@@ -637,10 +637,10 @@ fn shared_kill_switch_flow_bidi_must_abort_both_directions_together_with_flow() 
   {
     let log = events.lock().unwrap();
     assert!(log.iter().any(
-      |e| matches!(e, InterpreterTestEvent::OnError(label, msg) if label == "snk2" && msg.contains("SharedBidiAbort"))
+      |e| matches!(e, InterpreterTestEvent::OnError(label, error) if label == "snk2" && error.to_string().contains("SharedBidiAbort"))
     ));
     assert!(log.iter().any(
-      |e| matches!(e, InterpreterTestEvent::OnError(label, msg) if label == "snk3" && msg.contains("SharedBidiAbort"))
+      |e| matches!(e, InterpreterTestEvent::OnError(label, error) if label == "snk3" && error.to_string().contains("SharedBidiAbort"))
     ));
   }
   assert_eq!(switch.termination_signal().listener_count(), 0);

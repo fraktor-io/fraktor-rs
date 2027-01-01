@@ -3077,7 +3077,6 @@ pub const fraktor_stream_testkit::testkit::CoderSpecTexts::EMPTY: &'static str	d
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::JSON_DOCUMENT: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::LARGE: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::SMALL: &'static str	data-value
-pub const fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::TEST_EXCEPTION: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::SUBSCRIBER: &'static str	data-value
 pub const fraktor_testkit::coroner::DEFAULT_START_AND_STOP_DURATION: Duration	gap-testkit-state
 pub const fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID: &str	gap-testkit-state
@@ -9442,6 +9441,7 @@ pub fn fraktor_stream_testkit::testkit::graph::GraphVecSource::new(elements: imp
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult::elements(&self) -> Vec<T>	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult::terminal(&self) -> Option<Result<(), String>>	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::add_to(self, b: &mut GraphDsl) -> Outlet<i32>	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::test_exception() -> StreamError	data-value
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::events(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::new(left: GraphTwoStreamsPublisher, right: GraphTwoStreamsPublisher, fixture: impl FnOnce(&mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>)) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::request(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
@@ -13410,9 +13410,9 @@ pub fraktor_stream_testkit::testkit::UpstreamSignal::Request	gap-testkit-state
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Complete	data-value
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Error(StreamError)	data-value
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Next(T)	data-value
-pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::Cancel(String, Option<String>)	data-value
+pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::Cancel(String, Option<StreamError>)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnComplete(String)	data-value
-pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnError(String, String)	data-value
+pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnError(String, StreamError)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnNext(String, String)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::PostStop(String)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::PreStart(String)	data-value

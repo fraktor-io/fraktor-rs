@@ -49,8 +49,7 @@ impl OutHandler for ProbeOutHandler {
     _cx: &mut StageContext<'_>,
     cause: Option<StreamError>,
   ) -> Result<(), StreamError> {
-    let msg = cause.map(|e| e.to_string());
-    self.log.lock().unwrap_or_else(|e| e.into_inner()).push(InterpreterTestEvent::Cancel(self.label.clone(), msg));
+    self.log.lock().unwrap_or_else(|e| e.into_inner()).push(InterpreterTestEvent::Cancel(self.label.clone(), cause));
     Ok(())
   }
 }
@@ -78,11 +77,7 @@ impl<T: fmt::Debug + Send + 'static> InHandler for ProbeInHandler<T> {
   }
 
   fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    self
-      .log
-      .lock()
-      .unwrap_or_else(|e| e.into_inner())
-      .push(InterpreterTestEvent::OnError(self.label.clone(), error.to_string()));
+    self.log.lock().unwrap_or_else(|e| e.into_inner()).push(InterpreterTestEvent::OnError(self.label.clone(), error));
     Ok(())
   }
 }

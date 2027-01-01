@@ -163,11 +163,10 @@ fn propagate_failure_if_enqueued_immediately_after_push() {
   assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
 
   kit.push_upstream(0, 1_i32, 16);
-  assert_eq!(
-    kit.last_events(),
-    vec![
-      InterpreterTestEvent::OnNext(String::from("downstream"), String::from("1")),
-      InterpreterTestEvent::OnError(String::from("downstream"), String::from("test failure")),
-    ]
-  );
+  let events = kit.last_events();
+  let [next, InterpreterTestEvent::OnError(label, error)] = &events[..] else {
+    panic!("expected an element and a failure, got {events:?}");
+  };
+  assert_eq!(*next, InterpreterTestEvent::OnNext(String::from("downstream"), String::from("1")));
+  assert_eq!((label.as_str(), error.to_string().as_str()), ("downstream", "test failure"));
 }

@@ -60,7 +60,7 @@ fn complete() -> InterpreterTestEvent {
 }
 
 fn error() -> InterpreterTestEvent {
-  InterpreterTestEvent::OnError(Setup::SUBSCRIBER.into(), Publisher::TEST_EXCEPTION.into())
+  InterpreterTestEvent::OnError(Setup::SUBSCRIBER.into(), Publisher::test_exception())
 }
 
 fn interleave_vecs(left: Vec<i32>, right: Vec<i32>, segment_size: usize) -> Vec<i32> {
