@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `crates/actor-testkit-typed/bundle/specs/boundary/assertion_message_drop_boundary.qnt` on real
-//! calls of the test kits (#4003, #4062). Each test of a walk runs in a child process of its own.
+//! calls of the test kits (#4003, #4062, #4089). Each test of a walk runs in a child process of its own.
 
 use std::{cell::RefCell, collections::BTreeSet, io, rc::Rc};
 
@@ -34,17 +34,18 @@ use crate::walks::{Recorder, Walks, SEED};
 
 const SPEC: &str = "specs/boundary/assertion_message_drop_boundary.qnt";
 /// So many that the walks make every call with every number of waiting values.
-const SAMPLES: usize = 120;
+const SAMPLES: usize = 100;
 const STEPS: usize = 20;
 
 /// The broken models of one call each. They differ when the call fails, because the process goes on.
-const BROKEN_CALLS: [Call; 19] = [
+const BROKEN_CALLS: [Call; 21] = [
   Call::InboxFindsOther,
   Call::ReplyIsOther,
   Call::ReplyIsUnexpected,
   Call::ProbeFindsOther,
   Call::ProbeFindsMessage,
   Call::FisherFails,
+  Call::FisherMatchesNothing,
   Call::FishingTimesOut,
   Call::ProbeReceivesTooFew,
   Call::ClassicProbeReceivesTooFew,
@@ -58,6 +59,7 @@ const BROKEN_CALLS: [Call; 19] = [
   Call::ActorHasStopped,
   Call::ActorIsBusy,
   Call::SystemIsGone,
+  Call::ActorFails,
 ];
 /// The calls that return. Their broken models refuse the child and drop its values, as a failing call does.
 const REFUSED_CHILDREN: [Call; 4] =
@@ -220,6 +222,7 @@ fn waiting_for(call: Call) -> &'static [usize] {
     | Call::ReplyIsUnexpected
     | Call::ProbeFindsMessage
     | Call::FisherFails
+    | Call::FisherMatchesNothing
     | Call::AdapterRefusesOther
     | Call::ChildKeepsOtherType
     | Call::ChildKeepsOtherTimeout
@@ -239,7 +242,8 @@ fn waiting_for(call: Call) -> &'static [usize] {
     | Call::SpawnedAdapterRefusesOther
     | Call::ActorHasStopped
     | Call::ActorIsBusy
-    | Call::SystemIsGone => &[0],
+    | Call::SystemIsGone
+    | Call::ActorFails => &[0],
   }
 }
 

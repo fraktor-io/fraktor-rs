@@ -18,7 +18,6 @@ itf-cache/traces/actor_event_bus_swap_impl/init.itf.json 10304868
 itf-cache/traces/actor_liveness_impl/init.itf.json 2560935
 itf-cache/traces/actor_liveness_impl/stepOfARunningSystem.itf.json 1951546
 itf-cache/traces/actor_liveness_impl/stepWithRequestsBetweenMessages.itf.json 2752171
-itf-cache/traces/assertion_message_drop_boundary/init.itf.json 1182705
 itf-cache/traces/auto_receive_contract/init.itf.json 1308479
 itf-cache/traces/balancing_pool_mailbox_contract/mutantStepQueuePerRoutee.itf.json 1652448
 itf-cache/traces/balancing_pool_mailbox_contract/mutantStepQuotedPathIsAbsent.itf.json 1652468

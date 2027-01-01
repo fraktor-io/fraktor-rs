@@ -120,6 +120,11 @@ fn a_test_actor_receives_after_the_end_of_its_system() {
   fails_with_its_message(Call::SystemIsGone, 0, 0, 1);
 }
 
+#[test]
+fn a_test_actor_returns_an_error_that_owns_a_value() {
+  fails_with_its_message(Call::ActorFails, 0, 0, 1);
+}
+
 /// `test_kit_queue_drop` catches the failures of these calls. Here they leave the test.
 #[test]
 fn the_calls_of_inboxes_and_probes_fail() {
@@ -128,7 +133,8 @@ fn the_calls_of_inboxes_and_probes_fail() {
   fails_with_its_message(Call::ReplyIsUnexpected, 1, 1, 0);
   fails_with_its_message(Call::ProbeFindsOther, 1, 1, 1);
   fails_with_its_message(Call::ProbeFindsMessage, 1, 1, 0);
-  fails_with_its_message(Call::FisherFails, 2, 2, 0);
+  fails_with_its_message(Call::FisherFails, 2, 2, 1);
+  fails_with_its_message(Call::FisherMatchesNothing, 2, 2, 1);
   fails_with_its_message(Call::FishingTimesOut, 2, 2, 0);
   fails_with_its_message(Call::ProbeReceivesTooFew, 2, 2, 0);
   fails_with_its_message(Call::ClassicProbeReceivesTooFew, 2, 2, 0);
