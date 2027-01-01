@@ -27,6 +27,7 @@ mod support {
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
 
+use std::any::type_name;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
 use std::io;
@@ -40,10 +41,12 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::configuration::{DebugSettings, LoggingSettings, UnstartedPushTimeout};
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::{
+  DebugSettings, LoggingSettings, UnstartedPushTimeout,
+};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings};
-use fraktor_actor_kernel::kernel::actor::logging::{Debug as DebugEvent, LogEvent, LogLevel};
+use fraktor_actor_kernel::kernel::actor::logging::{Debug as DebugEvent, LogEvent, LogLevel, Warning};
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -84,6 +87,8 @@ struct Progress {
   /// How many watchers the head of the pool has reported.
   system: usize,
   dead: usize,
+  /// How many warnings about a dropped message have come, each no later than its dead letter.
+  warned: usize,
   /// How often the guardian has stopped behind a task. The first task creates the actor.
   stops: usize,
   /// How often the guardian may go on.
@@ -220,24 +225,30 @@ impl Scene {
     Self { system, shared, actor, is_short, system_sent: 0, waiting: None }
   }
 
-  /// Counts the watchers that the pool reports, and the dead letters.
+  /// Counts the watchers that the pool reports, the dead letters, and the warnings ahead of these.
   fn listen(system: &mut ActorSystem, shared: &Arc<Shared>) {
     let shared = Arc::clone(shared);
+    let dropped = format!("dropping message of typeclass {} due to lock timeout", type_name::<Msg>());
     let listener = system.function_ref("listener", move |_sender, message| {
       let is_watched = message.downcast_ref::<DebugEvent>().is_some_and(|event| {
         let of_the_pool = event.log_source().ends_with(&format!("/{POOL}"));
         of_the_pool && event.message().is_some_and(|text| text.contains("now watched by") && text.contains(WATCHER))
       });
       let is_dead = message.downcast_ref::<DeadLetter>().is_some_and(|letter| letter.message().is::<Msg>());
-      if is_watched || is_dead {
+      let is_warning = message.downcast_ref::<Warning>().is_some_and(|event| {
+        event.log_source().ends_with(&format!("/{POOL}")) && event.message() == Some(dropped.as_str())
+      });
+      if is_watched || is_dead || is_warning {
         shared.change(|progress| {
           progress.system += usize::from(is_watched);
           progress.dead += usize::from(is_dead);
+          progress.warned += usize::from(is_warning && progress.warned >= progress.dead);
         });
       }
     });
     system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DebugEvent>());
-    system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+    system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
+    system.event_stream().subscribe(Some(listener), EventClass::of::<Warning>());
   }
 
   fn send(&mut self, msg: Msg) {
@@ -317,6 +328,7 @@ impl Scene {
       waits: self.waiting.is_some(),
       system: progress.system,
       dead: progress.dead,
+      warned: progress.warned,
     }
   }
 }
@@ -341,6 +353,7 @@ struct Seen {
   waits: bool,
   system: usize,
   dead: usize,
+  warned: usize,
 }
 
 impl Fields for Seen {
@@ -352,6 +365,7 @@ impl Fields for Seen {
       ("waits", self.waits.to_string()),
       ("system", self.system.to_string()),
       ("dead", self.dead.to_string()),
+      ("warned", self.warned.to_string()),
     ]
   }
 }
@@ -384,7 +398,7 @@ impl ReplayDriver for StartDriver {
     }
     let scene = self.scene.as_mut().ok_or_else(|| io::Error::other("a walk starts with `init`"))?;
     let is_at_rest = match action {
-      | "sendPlain" | "mutantSenderDoesNotWait" | "mutantLateSenderDispatches" => {
+      | "sendPlain" | "mutantSenderDoesNotWait" | "mutantLateSenderDispatches" | "mutantGivesUpInSilence" => {
         scene.send(Msg::Plain);
         true
       },
@@ -478,8 +492,11 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
   assert_eq!(differences, differences_after("mutantSenderDoesNotWait", &[("waits", "false", "true")]));
 
   let (_, differences) = replay("mutantLateSenderDispatchesStep", mode);
-  let sent_late = [("bySender", "1", "0"), ("dead", "0", "1"), ("handled", "2", "1")];
+  let sent_late = [("bySender", "1", "0"), ("dead", "0", "1"), ("handled", "2", "1"), ("warned", "0", "1")];
   assert_eq!(differences, differences_after("mutantLateSenderDispatches", &sent_late));
+
+  let (_, differences) = replay("mutantGivesUpInSilenceStep", mode);
+  assert_eq!(differences, differences_after("mutantGivesUpInSilence", &[("warned", "0", "1")]));
 
   let (_, differences) = replay("mutantSystemMessageDoesNotWaitStep", mode);
   let handled_early = [("system", "1", "0"), ("waits", "false", "true")];
