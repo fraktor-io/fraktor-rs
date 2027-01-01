@@ -14,103 +14,251 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Port of `stream-tests/.../impl/fusing/KeepGoingStageSpec.scala` (#1886).
+//! Port of `stream-tests/.../impl/fusing/KeepGoingStageSpec.scala` (#1886, #4040).
+//!
+//! The stream runs in an actor, and the test reaches the sink only through its async callback. `testActor` is one
+//! channel, so a `PostStop` that comes too early shows up in the next expectation.
 
 extern crate fraktor_actor;
 
-use std::sync::{Arc, Mutex};
-
-use fraktor_stream_kernel::kernel::{
-  error::StreamError,
-  interpreter::{Connection, GraphInterpreter},
-  shape::{InletId, OutletId},
-  stage::{InHandler, StageContext, StageLogic},
+use std::{
+  sync::{
+    mpsc::{channel, Receiver, RecvTimeoutError, Sender},
+    Arc, Mutex,
+  },
+  time::Duration,
 };
 
-struct KeepGoingSinkIn(Arc<Mutex<Vec<&'static str>>>);
+use fraktor_stream_kernel::kernel::{
+  dsl::{Sink, Source},
+  error::StreamError,
+  graph_ops::GraphFragment,
+  operators::basic_sources_sinks::MaybePromise,
+  shape::{Inlet, InletId},
+  stage::{callback::AsyncCallback, InHandler, StageContext, StageLogic},
+  traversal::Keep,
+};
 
-impl InHandler for KeepGoingSinkIn {
+use super::{
+  restart_streams::Te, stage_blueprint::StageBlueprint, stream_system::StreamSystem, stream_test_kit_spec::dilated,
+};
+
+const WAIT: Duration = Duration::from_secs(3);
+
+enum PingCmd {
+  Register(Sender<PingEvt>),
+  Ping,
+  CompleteStage,
+  FailStage,
+  Throw,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PingEvt {
+  Pong,
+  PostStop,
+  UpstreamCompleted,
+  EndOfEventHandler,
+}
+
+/// The handle through which the test sends commands to a running [`pingable_sink`].
+struct PingRef(AsyncCallback<PingCmd>);
+
+impl PingRef {
+  fn register(&self, probe: Sender<PingEvt>) {
+    self.0.invoke(PingCmd::Register(probe));
+  }
+
+  fn ping(&self) {
+    self.0.invoke(PingCmd::Ping);
+  }
+
+  fn stop(&self) {
+    self.0.invoke(PingCmd::CompleteStage);
+  }
+
+  fn fail(&self) {
+    self.0.invoke(PingCmd::FailStage);
+  }
+
+  fn throw_ex(&self) {
+    self.0.invoke(PingCmd::Throw);
+  }
+}
+
+/// `listener`, which the callback, the inlet handler and `postStop` of one stage share.
+#[derive(Clone, Default)]
+struct Listener(Arc<Mutex<Option<Sender<PingEvt>>>>);
+
+impl Listener {
+  fn register(&self, probe: Sender<PingEvt>) {
+    *self.0.lock().expect("listener") = Some(probe);
+  }
+
+  fn tell(&self, event: PingEvt) {
+    if let Some(probe) = &*self.0.lock().expect("listener") {
+      probe.send(event).expect("the test actor lives");
+    }
+  }
+
+  fn on_command(&self, cx: &mut StageContext<'_>, command: PingCmd) -> Result<(), StreamError> {
+    match command {
+      | PingCmd::Register(probe) => self.register(probe),
+      | PingCmd::Ping => self.tell(PingEvt::Pong),
+      | PingCmd::CompleteStage => {
+        cx.complete_stage();
+        self.tell(PingEvt::EndOfEventHandler);
+      },
+      | PingCmd::FailStage => {
+        cx.fail_stage(StreamError::from_error(Te("test")));
+        self.tell(PingEvt::EndOfEventHandler);
+      },
+      | PingCmd::Throw => {
+        self.tell(PingEvt::EndOfEventHandler);
+        return Err(StreamError::from_error(Te("test")));
+      },
+    }
+    Ok(())
+  }
+}
+
+impl InHandler for Listener {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    cx.pull(InletId::new(0)).map_err(|_| StreamError::from_message("pull failed"))
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
   }
 
+  /// Ignores the finish: the stage does not complete itself.
   fn on_upstream_finish(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.lock().unwrap().push("UpstreamCompleted");
-    Ok(())
-  }
-
-  fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, _error: StreamError) -> Result<(), StreamError> {
+    self.tell(PingEvt::UpstreamCompleted);
     Ok(())
   }
 }
 
-fn make_keep_going_sink(keep_alive: bool) -> (GraphInterpreter, Arc<Mutex<Vec<&'static str>>>) {
-  let log = Arc::new(Mutex::new(Vec::<&'static str>::new()));
-  let src = StageLogic::new(vec![], vec![0]);
-  let mut sink = StageLogic::new(vec![0], vec![]);
-  sink.set_pre_start(move |cx| {
-    cx.set_keep_going(keep_alive);
-    Ok(())
-  });
-  sink.set_in_handler(0, Box::new(KeepGoingSinkIn(log.clone())));
-  let post_log = log.clone();
-  sink.set_post_stop(move || post_log.lock().unwrap().push("PostStop"));
-
-  let mut interp = GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
-  interp.init();
-  (interp, log)
+/// `PingableSink`. Its materialized value receives the [`PingRef`] that `preStart` creates.
+fn pingable_sink(keep_alive: bool) -> Sink<i32, Receiver<PingRef>> {
+  let stage = StageBlueprint::new(
+    (1, 0),
+    |stage| Inlet::new(stage, 0),
+    move |ins, outs, _| {
+      let (promise, future) = channel();
+      let listener = Listener::default();
+      let mut logic = StageLogic::new(ins, outs);
+      let commands = listener.clone();
+      logic.set_pre_start(move |cx| {
+        cx.set_keep_going(keep_alive);
+        let callback = cx.async_callback(move |cx, command| commands.on_command(cx, command));
+        promise
+          .send(PingRef(callback))
+          .map_err(|_| StreamError::from_message("the test dropped the materialized value"))
+      });
+      logic.set_in_handler(0, Box::new(listener.clone()));
+      logic.set_post_stop(move || listener.tell(PingEvt::PostStop));
+      Ok((logic, future))
+    },
+  );
+  Sink::from_graph(GraphFragment::from_stage(stage))
 }
 
+/// A running `Source.maybe[Int].toMat(new PingableSink(keepAlive))(Keep.both)`, whose listener is `testActor`.
+struct Running {
+  maybe_promise: MaybePromise<i32>,
+  pinger: PingRef,
+  _system: StreamSystem,
+  test_actor: Receiver<PingEvt>,
+}
+
+impl Running {
+  fn start(keep_alive: bool) -> Self {
+    let system = StreamSystem::start();
+    let (maybe_promise, pinger_future) =
+      Source::maybe().to_mat(pingable_sink(keep_alive), Keep::both).run(&system).expect("the stream runs");
+    let pinger = pinger_future.recv_timeout(dilated(WAIT)).expect("preStart hands out the callback");
+    let (probe, test_actor) = channel();
+    pinger.register(probe);
+    Self { maybe_promise, pinger, _system: system, test_actor }
+  }
+
+  /// `expectMsg(expected)`.
+  #[track_caller]
+  fn expect_msg(&self, expected: PingEvt) {
+    assert_eq!(self.test_actor.recv_timeout(dilated(WAIT)), Ok(expected));
+  }
+
+  /// `expectNoMessage(200.millis)`.
+  #[track_caller]
+  fn expect_no_message(&self) {
+    let message = self.test_actor.recv_timeout(dilated(Duration::from_millis(200)));
+    assert_eq!(message, Err(RecvTimeoutError::Timeout));
+  }
+
+  #[track_caller]
+  fn expect_two_pongs(&self) {
+    for _ in 0..2 {
+      self.pinger.ping();
+      self.expect_msg(PingEvt::Pong);
+    }
+  }
+
+  /// Closes the only port of the sink, whose callback answers before that.
+  #[track_caller]
+  fn complete_upstream(&self) {
+    self.expect_two_pongs();
+    assert!(self.maybe_promise.try_success(None));
+    self.expect_msg(PingEvt::UpstreamCompleted);
+  }
+
+  /// The sink outlives its port: it does not stop, and its callback still answers.
+  #[track_caller]
+  fn expect_alive_without_ports(&self) {
+    self.expect_no_message();
+    self.expect_two_pongs();
+  }
+
+  /// `PostStop` must not be concurrent with the event handler, which `EndOfEventHandler` tests.
+  #[track_caller]
+  fn expect_stop_after_event_handler(&self) {
+    self.expect_msg(PingEvt::EndOfEventHandler);
+    self.expect_msg(PingEvt::PostStop);
+  }
+}
+
+/// `KeepGoingStageSpec.scala:106-135`.
 #[test]
 fn still_be_alive_after_all_ports_have_been_closed_until_explicitly_closed() {
-  let (mut interp, log) = make_keep_going_sink(true);
-  interp.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
-  interp.execute(8);
-  assert_eq!(*log.lock().unwrap(), vec!["UpstreamCompleted"]);
-  assert!(!interp.stage(1).is_finalized());
+  let stream = Running::start(true);
+  stream.complete_upstream();
+  stream.expect_alive_without_ports();
 
-  interp.with_stage_context(1, |cx| {
-    cx.complete_stage();
-    log.lock().unwrap().push("EndOfEventHandler");
-  });
-  assert_eq!(*log.lock().unwrap(), vec!["UpstreamCompleted", "EndOfEventHandler", "PostStop"]);
-  assert!(interp.stage(1).is_finalized());
+  stream.pinger.stop();
+  stream.expect_stop_after_event_handler();
 }
 
+/// `KeepGoingStageSpec.scala:137-166`.
 #[test]
 fn still_be_alive_after_all_ports_have_been_closed_until_explicitly_failed() {
-  let (mut interp, log) = make_keep_going_sink(true);
-  interp.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
-  interp.execute(8);
-  assert!(!interp.stage(1).is_finalized());
+  let stream = Running::start(true);
+  stream.complete_upstream();
+  stream.expect_alive_without_ports();
 
-  interp.with_stage_context(1, |cx| {
-    cx.fail_stage(StreamError::from_message("test"));
-    log.lock().unwrap().push("EndOfEventHandler");
-  });
-  assert_eq!(*log.lock().unwrap(), vec!["UpstreamCompleted", "EndOfEventHandler", "PostStop"]);
-  assert!(interp.stage(1).is_finalized());
+  stream.pinger.fail();
+  stream.expect_stop_after_event_handler();
 }
 
+/// `KeepGoingStageSpec.scala:168-197`.
 #[test]
 fn still_be_alive_after_all_ports_have_been_closed_until_implicitly_failed_via_exception() {
-  let (mut interp, log) = make_keep_going_sink(true);
-  interp.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
-  interp.execute(8);
-  assert_eq!(*log.lock().unwrap(), vec!["UpstreamCompleted"]);
-  assert!(!interp.stage(1).is_finalized());
+  let stream = Running::start(true);
+  stream.complete_upstream();
+  stream.expect_alive_without_ports();
 
-  // Separate callback after all ports closed triggers implicit failure through handler panic/error boundary.
-  interp.invoke_stage_callback(1, |_cx| Err(StreamError::from_message("implicit-callback-failure")));
-  assert_eq!(*log.lock().unwrap(), vec!["UpstreamCompleted", "PostStop"]);
-  assert!(interp.stage(1).is_finalized());
+  stream.pinger.throw_ex();
+  stream.expect_stop_after_event_handler();
 }
 
+/// `KeepGoingStageSpec.scala:199-216`.
 #[test]
 fn close_down_early_if_keep_alive_is_not_requested() {
-  let (mut interp, log) = make_keep_going_sink(false);
-  interp.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
-  interp.execute(8);
-  assert_eq!(*log.lock().unwrap(), vec!["UpstreamCompleted", "PostStop"]);
-  assert!(interp.stage(1).is_finalized());
+  let stream = Running::start(false);
+  stream.complete_upstream();
+  stream.expect_msg(PingEvt::PostStop);
 }
