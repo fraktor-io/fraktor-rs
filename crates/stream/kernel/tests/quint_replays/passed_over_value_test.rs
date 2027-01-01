@@ -25,8 +25,8 @@ use std::{collections::BTreeSet, env, process::Command};
 use super::{
   marked_value::{Event, Journal, Marked, Meeting, Seats, Value, VALUES},
   passed_over_messages::cancels_a_forgotten_group,
-  passed_over_operators::calls_of_a_tap,
-  passed_over_site::{reach, restarting, resuming, Signal, Site, PLAIN},
+  passed_over_operators::{calls_of_a_tap, failure_of_a_map},
+  passed_over_site::{reach, restarting, resuming, undecided, Signal, Site, PLAIN},
 };
 
 const IN_CHILD: &str = "FRAKTOR_STREAM_PASSED_OVER_CHILD";
@@ -199,14 +199,44 @@ passes_over! {
 #[test]
 fn tap_is_called_again_behind_its_error() {
   in_child_processes("tap_is_called_again_behind_its_error", 1, |brittle| {
-    for attributes in [resuming(), restarting()] {
-      let journal = Journal::default();
-      let seats = Seats::new(Marked::three(brittle, Meeting::Aborts, &journal));
-      assert_eq!(calls_of_a_tap(&seats, &journal, attributes), [0, PLAIN]);
-      let released = Event::Released { value: Value::First, panicked: !brittle.is_empty(), met: false };
-      assert_eq!(journal.events(), [released]);
+    for (attributes, throws) in [(resuming(), true), (restarting(), true), (resuming(), false), (restarting(), false)] {
+      let calls = releases_its_error(brittle, |seats, journal| calls_of_a_tap(seats, journal, attributes, throws));
+      assert_eq!(calls, [0, PLAIN]);
     }
   });
+}
+
+/// A decider that throws ends `map` with its own exception, which leaves `onPush` (`Ops.scala:75-80`). The tap is gone
+/// then, and the stream goes on.
+#[test]
+fn tap_ends_with_the_panic_of_its_decider() {
+  in_child_processes("tap_ends_with_the_panic_of_its_decider", 1, |brittle| {
+    for throws in [true, false] {
+      let calls = releases_its_error(brittle, |seats, journal| calls_of_a_tap(seats, journal, undecided(), throws));
+      assert_eq!(calls, [0]);
+    }
+  });
+}
+
+/// The downstream of `map` hears of that exception (`Ops.scala:75-80`, `GraphInterpreter.scala:454-472`).
+#[test]
+fn map_fails_with_the_panic_of_its_decider() {
+  in_child_processes("map_fails_with_the_panic_of_its_decider", 1, |brittle| {
+    for throws in [true, false] {
+      let failure = releases_its_error(brittle, |seats, journal| failure_of_a_map(seats, journal, undecided(), throws));
+      assert_eq!(failure.as_deref(), Some("the decider"));
+    }
+  });
+}
+
+/// Runs `stream`, which releases the first value alone and once.
+fn releases_its_error<R>(brittle: &BTreeSet<Value>, stream: impl FnOnce(&Seats, &Journal) -> R) -> R {
+  let journal = Journal::default();
+  let seats = Seats::new(Marked::three(brittle, Meeting::Aborts, &journal));
+  let heard = stream(&seats, &journal);
+  let released = Event::Released { value: Value::First, panicked: !brittle.is_empty(), met: false };
+  assert_eq!(journal.events(), [released]);
+  heard
 }
 
 /// `closedSubstreams.add` of a key that is there already keeps the old one (`StreamOfStreams.scala:529-535`).
