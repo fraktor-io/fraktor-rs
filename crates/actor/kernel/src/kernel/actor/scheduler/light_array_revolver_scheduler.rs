@@ -207,9 +207,13 @@ impl SchedulerInner {
         .execute(Box::new(move || {
           task.run();
         }))
-        .map_err(|failure| match failure {
-          | ExecutionFailure::Rejected(refused) => ScheduleError::TaskRefused(refused.to_string()),
-          | ExecutionFailure::NoThread(refused) => ScheduleError::TaskKeptWithoutThread(refused.to_string()),
+        .map_err(|failure| {
+          let error = match &failure {
+            | ExecutionFailure::Rejected(refused) => ScheduleError::TaskRefused(refused.to_string()),
+            | ExecutionFailure::NoThread(refused) => ScheduleError::TaskKeptWithoutThread(refused.to_string()),
+          };
+          drop(DropOneByOne(Some(failure)));
+          error
         })?;
       return Ok(Arc::from(Box::new(NotCancellable::new()) as Box<dyn Cancellable>));
     }

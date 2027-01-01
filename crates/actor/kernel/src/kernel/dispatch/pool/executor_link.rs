@@ -19,7 +19,8 @@
 use fraktor_actor_port::{thread::NoThread, DispatcherExecutor, ExecutionFailure, RejectedExecution};
 
 use crate::kernel::dispatch::mailbox::{HandledRun, Mailbox, MailboxCell, MailboxRun, ReservationTracker};
-use crate::kernel::dispatch::pool::{SecondRefusal, SlotRunner};
+use crate::kernel::dispatch::pool::{Refusal, SecondRefusal, SlotRunner};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::{Arc, Weak};
 
 /// The executor of a mailbox and the way of its threads into the system, which
@@ -101,11 +102,10 @@ impl<C: MailboxCell> ExecutorLink<C> {
   /// sender hears nothing, because its message is not lost.
   #[cold]
   fn report_kept(&self, refused: NoThread) -> Option<SecondRefusal> {
+    let mut refused = DropOneByOne(Some(refused));
     let mailbox = self.mailbox.upgrade()?;
     let is_closed = mailbox.is_closed_after_leave();
-    if let Some(dispatcher) = mailbox.executor() {
-      dispatcher.report_kept(refused, is_closed);
-    }
+    mailbox.executor()?.report_kept(refused.take()?, is_closed);
     None
   }
 
@@ -117,7 +117,7 @@ impl<C: MailboxCell> ExecutorLink<C> {
   /// it again (`Dispatcher.scala:159-165`, I15).
   #[cold]
   fn hand_over_again(&self, refused: RejectedExecution) -> Option<SecondRefusal> {
-    let task = refused.into_task();
+    let (task, _first) = Refusal::split(refused);
     let mailbox = self.mailbox.upgrade()?;
     let dispatcher = mailbox.executor();
     let refusal = match dispatcher.as_ref().and_then(|dispatcher| dispatcher.link(&mailbox)) {
@@ -130,7 +130,7 @@ impl<C: MailboxCell> ExecutorLink<C> {
     };
     // The refused task gives its run up while the mailbox is still scheduled.
     // Once it is idle, a sender may leave a newer run that the task would take.
-    let (task, refusal) = refusal.split_task();
+    let (task, refusal) = Refusal::split(refusal);
     drop(task);
     mailbox.set_as_idle();
     dispatcher.and_then(|dispatcher| dispatcher.finish_refusal(&mailbox, refusal))

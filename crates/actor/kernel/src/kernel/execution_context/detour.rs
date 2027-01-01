@@ -21,6 +21,7 @@ use alloc::boxed::Box;
 use super::hand_over::{offer, Offer};
 use super::PendingWork;
 use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::executor::InternalTaskExecutor;
 use crate::kernel::sync::{Arc, Weak};
 
@@ -102,7 +103,10 @@ impl Detour {
   /// Returns whether a thread goes on with the tasks of `dispatcher` without the system.
   /// Only the two executors know, so each gets an empty task.
   pub(crate) fn outlives_system(&self, dispatcher: &Arc<dyn TaskExecutor>) -> bool {
-    let takes = |executor: &Arc<dyn TaskExecutor>| matches!(offer(executor, (), |()| {}), Offer::Taken);
+    let takes = |executor: &Arc<dyn TaskExecutor>| {
+      let offered = DropOneByOne(Some(offer(executor, (), |()| {})));
+      matches!(*offered, Some(Offer::Taken))
+    };
     takes(dispatcher) || self.threads.as_ref().is_some_and(takes)
   }
 }

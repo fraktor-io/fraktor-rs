@@ -16,11 +16,14 @@
 
 //! What becomes of a task that an executor refuses.
 
-use fraktor_actor_port::{ExecutionFailure, RejectedExecution, Runnable};
+use fraktor_actor_port::{ExecutionFailure, Runnable};
+
+use super::Refusal;
 
 /// Hands `task` over with `hand_over`, and once more when it is refused, as
 /// `Dispatcher.executeTask` does (`Dispatcher.scala:103-118`). When it is refused again,
-/// `report` gets the first refusal, which is the one that Pekko logs.
+/// `report` gets the first refusal, which is the one that Pekko logs. Nobody hears of the first one
+/// when the second try succeeds.
 ///
 /// # Errors
 ///
@@ -29,15 +32,18 @@ use fraktor_actor_port::{ExecutionFailure, RejectedExecution, Runnable};
 pub(super) fn execute_twice(
   task: Runnable,
   hand_over: impl Fn(Runnable) -> Result<(), ExecutionFailure>,
-  report: impl FnOnce(RejectedExecution),
+  report: impl FnOnce(Refusal),
 ) -> Result<(), ExecutionFailure> {
   let (task, first) = match hand_over(task) {
-    | Err(ExecutionFailure::Rejected(refused)) => refused.split_task(),
+    | Err(ExecutionFailure::Rejected(refused)) => Refusal::split(refused),
     | other => return other,
   };
-  let again = hand_over(task);
-  if matches!(again, Err(ExecutionFailure::Rejected(_))) {
-    report(first);
+  match hand_over(task) {
+    | Err(ExecutionFailure::Rejected(refused)) => {
+      let (task, second) = Refusal::split(refused);
+      report(first);
+      Err(second.into_rejection().with_task(task).into())
+    },
+    | other => other,
   }
-  again
 }

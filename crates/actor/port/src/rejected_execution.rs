@@ -57,7 +57,10 @@ impl RejectedExecution {
     Self { cause: Some(cause), ..self }
   }
 
-  /// Returns the refused task.
+  /// Returns the refused task, and drops the cause here.
+  ///
+  /// The cause is a value of the user, whose drop may panic. A caller that cannot bear that panic takes
+  /// the refusal apart with [`split_task`](Self::split_task) and drops the cause itself.
   pub fn into_task(self) -> Runnable {
     self.task
   }

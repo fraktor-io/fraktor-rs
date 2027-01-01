@@ -32,6 +32,7 @@ use crate::kernel::dispatch::{
   thread_pool_builder::SystemThreadNumbers,
   DispatchFailureReporting, DEFAULT_SHUTDOWN_TIMEOUT,
 };
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::event::EventStream;
 use crate::kernel::execution_context::{submit, Detour};
 use crate::kernel::execution_host::{catch_unwind, describe_panic_payload, with_quiet_drop};
@@ -380,7 +381,11 @@ impl DispatcherExecutionContext {
         self.log_failure("executeTask waits for a thread", refused);
         true
       },
-      | Err(ExecutionFailure::Rejected(_)) => false,
+      | Err(ExecutionFailure::Rejected(second)) => {
+        // Only the first refusal is logged.
+        drop(DropOneByOne(Some(second)));
+        false
+      },
     }
   }
 }
@@ -399,9 +404,9 @@ impl TaskExecutor for DispatcherExecutionContext {
     let resolved = self.resolve_executor();
     let invocation = self.invocation(task);
     match resolved {
-      | ResolvedExecutor::Dispatcher(dispatcher) => {
-        dispatcher.execute_reporting(invocation, |first| self.log_failure(EXECUTE_TASK_REJECTED_TWICE, first))
-      },
+      | ResolvedExecutor::Dispatcher(dispatcher) => dispatcher.execute_reporting(invocation, |first| {
+        self.log_failure(EXECUTE_TASK_REJECTED_TWICE, first.into_rejection());
+      }),
       | ResolvedExecutor::Inline => {
         invocation.run();
         Ok(())

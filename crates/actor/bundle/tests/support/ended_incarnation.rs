@@ -535,7 +535,7 @@ impl Incarnation {
   /// Records the failure of a child, and then another one of the same child in its place.
   pub(crate) fn replace_child_failure(&self) {
     self.target.tell(ReplaceChildFailure, self.target.no_sender());
-    self.wait_for(&self.error_of(&drop_panic(Holder::ChildFailures)), 1);
+    self.wait_for("dropped ChildFailures", 1);
     self.target.tell(Ping, self.target.no_sender());
     self.wait_for("ping after 1 starts", 1);
   }

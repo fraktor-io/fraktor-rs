@@ -36,7 +36,9 @@ use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
-use crate::kernel::dispatch::pool::{DispatcherPool, ExecutorLink, HandOverFailure, SecondRefusal, SlotRunner};
+use crate::kernel::dispatch::pool::{
+  DispatcherPool, ExecutorLink, HandOverFailure, Refusal, SecondRefusal, SlotRunner,
+};
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::sync::LockCell;
@@ -308,7 +310,8 @@ impl<C: MailboxCell> ManualExecutor<C> {
         // The run waits nowhere, so nobody takes a newer one by mistake.
         mailbox.set_as_idle();
         drop(run);
-        self.finish_refusal(&mailbox, RejectedExecution::new(Runnable::new(|| {})))
+        let (_, refusal) = Refusal::split(RejectedExecution::new(Runnable::new(|| {})));
+        self.finish_refusal(&mailbox, refusal)
       },
     }
   }
@@ -337,7 +340,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// that was closes only in its own run (`dungeon/FaultHandling.scala:247-276`,
   /// `AbstractDispatcher.scala:279-285`). Here a forced end closes the mailboxes
   /// itself (#2628).
-  pub(crate) fn finish_refusal(&self, mailbox: &Mailbox<C>, refusal: RejectedExecution) -> Option<SecondRefusal> {
+  pub(crate) fn finish_refusal(&self, mailbox: &Mailbox<C>, refusal: Refusal) -> Option<SecondRefusal> {
     let is_over = mailbox.is_closed_after_leave() || self.has_closed();
     let cause = (!is_over).then(|| SecondRefusal::new(refusal));
     match self.pool() {
@@ -350,7 +353,9 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// As in [`finish_refusal`](Self::finish_refusal), nobody hears of it once nothing is
   /// left to run, because the mailbox `is_closed` or the whole list has closed.
   pub(crate) fn report_kept(&self, refused: NoThread, is_closed: bool) {
-    let failure = (!is_closed && !self.has_closed()).then_some(HandOverFailure::Kept(refused));
+    let mut refused = DropOneByOne(Some(refused));
+    let is_over = is_closed || self.has_closed();
+    let failure = if is_over { None } else { refused.take().map(HandOverFailure::Kept) };
     if let Some(pool) = self.pool() {
       pool.finish_rejection(failure);
     }
@@ -438,7 +443,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       },
       | Err(ExecutionFailure::Rejected(refused)) => refused,
     };
-    let (ticket, refusal) = refused.split_task();
+    let (ticket, refusal) = Refusal::split(refused);
     drop(ticket);
     let refusal = (!self.has_closed()).then(|| SecondRefusal::new(refusal));
     pool.finish_second_refusal(refusal).map_or(Handed::Unneeded, Handed::Refused)

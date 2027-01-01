@@ -23,6 +23,7 @@ use alloc::vec::Vec;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
+use super::Refusal;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::execution_context::SubmitFailure;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
@@ -150,7 +151,10 @@ impl ExecutionContextExecutor {
   /// has returned, so the context reports a failure and the task is dropped.
   fn hand_over_waiting(&self, task: Runnable) {
     let handed_over = match self.hand_over(task) {
-      | Err(ExecutionFailure::Rejected(refused)) => self.hand_over(refused.into_task()),
+      | Err(ExecutionFailure::Rejected(refused)) => {
+        let (task, _first) = Refusal::split(refused);
+        self.hand_over(task)
+      },
       | other => other,
     };
     if let Err(failure) = handed_over {

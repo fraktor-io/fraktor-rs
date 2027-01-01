@@ -20,8 +20,7 @@ use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use core::fmt;
 
-use fraktor_actor_port::RejectedExecution;
-
+use super::Refusal;
 use crate::kernel::actor::supervision::ErrorCause;
 
 /// The refusal that ends the second attempt to hand a mailbox to its executor.
@@ -30,6 +29,9 @@ use crate::kernel::actor::supervision::ErrorCause;
 /// reports of its caller carry the same one (`Dispatcher.scala:159-165`,
 /// `actor/dungeon/Dispatch.scala:136-149`). The copies of this value share the
 /// refusal in the same way.
+///
+/// The last copy drops the refusal, also when nobody is left to report it. [`ErrorCause`] keeps the
+/// panic of that drop inside.
 #[derive(Clone)]
 pub(crate) struct SecondRefusal {
   text: String,
@@ -43,8 +45,9 @@ impl fmt::Debug for SecondRefusal {
 }
 
 impl SecondRefusal {
-  /// Keeps `refusal`, without its task, for the reports.
-  pub(crate) fn new(refusal: RejectedExecution) -> Self {
+  /// Keeps `refusal` for the reports.
+  pub(crate) fn new(refusal: Refusal) -> Self {
+    let refusal = refusal.into_rejection();
     Self { text: refusal.to_string(), cause: ErrorCause::from_payload(Box::new(refusal)) }
   }
 

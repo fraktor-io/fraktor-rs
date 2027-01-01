@@ -25,7 +25,7 @@ use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, RejectedExecution
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::execution_context_executor::ExecutionContextExecutor;
-use super::{HandOverFailure, LazyDispatcherExecutor, PoolAttachment, SecondRefusal};
+use super::{HandOverFailure, LazyDispatcherExecutor, PoolAttachment, Refusal, SecondRefusal};
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::{Arc, LockCell};
 use fraktor_actor_port::sync::LockFactory;
@@ -348,7 +348,10 @@ impl DispatcherPool {
     match executor.execute(task) {
       | Err(ExecutionFailure::Rejected(refused)) => {
         match dispatcher.as_ref().and_then(|dispatcher| dispatcher.executor()) {
-          | Some(again) => again.execute(refused.into_task()),
+          | Some(again) => {
+            let (task, _first) = Refusal::split(refused);
+            again.execute(task)
+          },
           | None => Err(refused.into()),
         }
       },

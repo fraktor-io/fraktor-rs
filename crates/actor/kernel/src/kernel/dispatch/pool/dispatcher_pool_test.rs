@@ -201,8 +201,9 @@ fn a_task_refused_twice_reports_the_first_refusal_and_comes_back_with_the_second
   });
   let dispatcher = pool.dispatcher(slot).expect("the slot stays");
   let mut reported = Vec::new();
-  let refused = dispatcher
-    .execute_reporting(task, |first| reported.push(first.cause().map(ToString::to_string).unwrap_or_default()));
+  let refused = dispatcher.execute_reporting(task, |first| {
+    reported.push(first.into_rejection().cause().map(ToString::to_string).unwrap_or_default())
+  });
 
   let Err(ExecutionFailure::Rejected(refused)) = refused else { panic!("the executor does not refuse") };
   assert_eq!(reported, ["1"]);
