@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask itf-cache <fetch|push>` (#4084): the traces of the manifests in an S3-compatible bucket,
-//! with a read-only HTTPS mirror of the snapshot.
+//! `xtask itf-cache <fetch|push|round-trip>` (#4084, #4112): the traces of the manifests in an
+//! S3-compatible bucket, with a read-only HTTPS mirror of the snapshot.
 
 mod content;
 mod curl;
 mod fetch;
 mod push;
 mod redact;
+mod round_trip;
 mod s3;
 mod sigv4;
 
@@ -16,19 +17,24 @@ use std::{
   thread,
 };
 
-use fetch::{run_fetch, FetchOptions, Shard};
+use fetch::{run_fetch, FetchOptions, Objects, Shard};
 use push::{run_push, PushOptions};
+use round_trip::{run_round_trip, Mode, RoundTripOptions};
 use s3::Bucket;
 use sigv4::Credentials;
 
 pub(super) const USAGE: &str = "  xtask itf-cache fetch [--root <dir>] [--offline] [--endpoint <url>] [--bucket \
                                 <name>] [--mirror-url <url>] [--shard <K>/<N>]\n  xtask itf-cache push [--root \
-                                <dir>] [--endpoint <url>] [--bucket <name>] [--snapshot] [--snapshot-out <path>]";
+                                <dir>] [--endpoint <url>] [--bucket <name>] [--snapshot] [--snapshot-out <path>]\n  xtask \
+                                itf-cache round-trip --mode <s3-snapshot|s3-blobs|mirror|negative-control> [--root \
+                                <dir>] [--endpoint <url>] [--bucket <name>] [--mirror-url <url>] [--shard <K>/<N>]";
 
 const DEFAULT_BUCKET: &str = "fraktor-itf-cache";
 const DEFAULT_REGION: &str = "us-east-1";
-const DEFAULT_MIRROR_URL: &str = "https://github.com/fraktor-io/fraktor-rs/releases/download/itf-cache-v1/\
-                                  itf-cache-quint-{quint_version}-{manifests_sha256}.tar.zst";
+/// The release whose assets are the mirror.
+const MIRROR_RELEASE_URL: &str = "https://github.com/fraktor-io/fraktor-rs/releases/download/itf-cache-v1";
+/// The name of the snapshot on the mirror.
+const MIRROR_ASSET: &str = "itf-cache-quint-{quint_version}-{manifests_sha256}.tar.zst";
 const WORKERS: usize = 8;
 
 /// The names of the variables that hold an access key and its secret.
@@ -104,8 +110,33 @@ pub(super) fn execute_fetch(args: &[String]) -> Result<(), String> {
       | other => return Err(unknown_argument(other)),
     }
   }
-  let mirror_url = mirror_url.or_else(|| env("ITF_CACHE_MIRROR_URL")).unwrap_or_else(|| DEFAULT_MIRROR_URL.to_owned());
-  run_fetch(&FetchOptions { root, offline, bucket: location.bucket(&READ_ONLY), mirror_url, shard })
+  let (bucket, mirror_url) = (location.bucket(&READ_ONLY), mirror_url_or_default(mirror_url));
+  run_fetch(&FetchOptions { root, offline, bucket, objects: Objects::Any, mirror_url, shard })
+}
+
+fn mirror_url_or_default(option: Option<String>) -> String {
+  option.or_else(|| env("ITF_CACHE_MIRROR_URL")).unwrap_or_else(|| format!("{MIRROR_RELEASE_URL}/{MIRROR_ASSET}"))
+}
+
+pub(super) fn execute_round_trip(args: &[String]) -> Result<(), String> {
+  let mut location = Location::default();
+  let (mut root, mut mode, mut mirror_url, mut shard) = (PathBuf::from("."), None, None, None);
+  let mut iter = args.iter();
+  while let Some(arg) = iter.next() {
+    let mut value = || iter.next().cloned().ok_or_else(|| format!("missing value for `{arg}`\nusage:\n{USAGE}"));
+    match arg.as_str() {
+      | "--root" => root = PathBuf::from(value()?),
+      | "--mode" => mode = Some(Mode::parse(&value()?)?),
+      | "--endpoint" => location.endpoint = Some(value()?),
+      | "--bucket" => location.bucket = Some(value()?),
+      | "--mirror-url" => mirror_url = Some(value()?),
+      | "--shard" => shard = Some(Shard::parse(&value()?)?),
+      | other => return Err(unknown_argument(other)),
+    }
+  }
+  let mode = mode.ok_or_else(|| format!("`--mode` is missing\nusage:\n{USAGE}"))?;
+  let (bucket, mirror_url) = (location.bucket(&READ_ONLY), mirror_url_or_default(mirror_url));
+  run_round_trip(RoundTripOptions { root, mode, bucket, mirror_url, shard })
 }
 
 pub(super) fn execute_push(args: &[String]) -> Result<(), String> {

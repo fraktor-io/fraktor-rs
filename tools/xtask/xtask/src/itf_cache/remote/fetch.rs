@@ -32,15 +32,67 @@ impl Shard {
   }
 }
 
+/// Which objects of the bucket may serve a trace.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Objects {
+  /// The snapshot when many traces are missing, and blobs for the rest.
+  Any,
+  /// The snapshot alone.
+  Snapshot,
+  /// Blobs alone.
+  Blobs,
+}
+
 pub(super) struct FetchOptions {
   pub(super) root:       PathBuf,
   pub(super) offline:    bool,
   /// Why there is no bucket, when there is none.
   pub(super) bucket:     Result<Bucket, String>,
+  pub(super) objects:    Objects,
   /// `{quint_version}` and `{manifests_sha256}` stand for the names of the snapshot. Empty for no
   /// mirror.
   pub(super) mirror_url: String,
   pub(super) shard:      Option<Shard>,
+}
+
+/// Why a fetch failed.
+pub(super) enum FetchFailure {
+  /// No source had these traces.
+  Missing { traces: Vec<Trace>, total: usize, offline: bool },
+  /// Anything else.
+  Fault(String),
+}
+
+impl From<String> for FetchFailure {
+  fn from(fault: String) -> Self {
+    Self::Fault(fault)
+  }
+}
+
+impl FetchFailure {
+  /// Names every missing trace on stderr and returns the error in one line.
+  pub(super) fn report(self) -> String {
+    match self {
+      | Self::Fault(fault) => fault,
+      | Self::Missing { traces, total, offline } => {
+        report_missing(&traces);
+        let reason = if offline { "`--offline` is set" } else { "no source has them" };
+        format!("{} of {total} trace(s) are missing: {reason}", traces.len())
+      },
+    }
+  }
+}
+
+pub(super) fn report_missing(traces: &[Trace]) {
+  for trace in traces {
+    eprintln!("[MISSING_TRACE] `{}` ({})", trace.path, trace.hash);
+  }
+}
+
+/// The traces that a fetch was asked for, which are all local now.
+pub(super) struct Fetched {
+  pub(super) traces:        Vec<Trace>,
+  pub(super) already_local: usize,
 }
 
 fn download_target() -> Result<NamedTempFile, String> {
@@ -56,13 +108,21 @@ fn fetch_s3(
   wanted: Vec<Trace>,
 ) -> Result<Vec<Trace>, String> {
   let mut missing = wanted;
-  if missing.len() >= SNAPSHOT_THRESHOLD {
+  let ask_snapshot = match options.objects {
+    | Objects::Any => missing.len() >= SNAPSHOT_THRESHOLD,
+    | Objects::Snapshot => true,
+    | Objects::Blobs => false,
+  };
+  if ask_snapshot {
     let (key, target) = (catalogue.snapshot_key(), download_target()?);
     match bucket.get(&key, target.path()) {
       | Ok(200) => missing = unpack_snapshot(&options.root, target.path(), missing, &key)?,
-      | Ok(status) => eprintln!("warning[itf-cache-fetch]: {key}: status {status}; fetching blobs instead"),
-      | Err(err) => eprintln!("warning[itf-cache-fetch]: {err}; fetching blobs instead"),
+      | Ok(status) => eprintln!("warning[itf-cache-fetch]: {key}: status {status}"),
+      | Err(err) => eprintln!("warning[itf-cache-fetch]: {err}"),
     }
+  }
+  if options.objects == Objects::Snapshot {
+    return Ok(missing);
   }
   let stored = in_parallel(&missing, |trace| {
     let (key, target) = (trace.blob_key(), download_target()?);
@@ -81,10 +141,7 @@ fn fetch_s3(
 
 /// Stores what the snapshot of the mirror has of `wanted`, and returns the others.
 fn fetch_mirror(options: &FetchOptions, catalogue: &Catalogue, wanted: Vec<Trace>) -> Result<Vec<Trace>, String> {
-  let url = options
-    .mirror_url
-    .replace("{quint_version}", &catalogue.quint_version)
-    .replace("{manifests_sha256}", &catalogue.manifests_sha256);
+  let url = catalogue.fill(&options.mirror_url);
   let target = download_target()?;
   let transfer = Transfer::Download(target.path());
   match send(&Request { url: &url, headers: &[], transfer, patience: Patience::Transfer, redirects: true }) {
@@ -107,13 +164,21 @@ fn healthy_bucket(options: &FetchOptions) -> Option<&Bucket> {
 }
 
 pub(super) fn run_fetch(options: &FetchOptions) -> Result<(), String> {
+  let Fetched { traces, already_local } =
+    fetch(options).map_err(|failure| format!("itf-cache fetch: {}", failure.report()))?;
+  println!("itf-cache fetch: ok ({} fetched, {already_local} already local)", traces.len() - already_local);
+  Ok(())
+}
+
+/// Brings every selected trace into `options.root`.
+pub(super) fn fetch(options: &FetchOptions) -> Result<Fetched, FetchFailure> {
   let catalogue = Catalogue::load(&options.root)?;
   let in_shard = |position: usize| options.shard.as_ref().is_none_or(|shard| position % shard.count == shard.index - 1);
   let selected: Vec<Trace> =
     catalogue.traces.iter().enumerate().filter(|(position, _)| in_shard(*position)).map(|(_, t)| t.clone()).collect();
   let local = in_parallel(&selected, |trace| Ok(trace.read_local(&options.root)?.is_some()))?;
   let total = selected.len();
-  let mut missing: Vec<Trace> = selected.into_iter().zip(local).filter(|(_, l)| !l).map(|(trace, _)| trace).collect();
+  let mut missing: Vec<Trace> = selected.iter().zip(local).filter(|(_, l)| !l).map(|(t, _)| t.clone()).collect();
   let already_local = total - missing.len();
 
   let use_network = !options.offline && !missing.is_empty();
@@ -132,15 +197,10 @@ pub(super) fn run_fetch(options: &FetchOptions) -> Result<(), String> {
       | (SourceVerdict::FetchS3, Some(bucket)) => fetch_s3(options, &catalogue, bucket, missing)?,
       | (SourceVerdict::FetchMirror, _) => fetch_mirror(options, &catalogue, missing)?,
       | (SourceVerdict::FailMissing | SourceVerdict::FetchS3, _) => {
-        for trace in &missing {
-          eprintln!("[MISSING_TRACE] `{}` ({})", trace.path, trace.hash);
-        }
-        let reason = if options.offline { "`--offline` is set" } else { "no source has them" };
-        return Err(format!("itf-cache fetch: {} of {total} trace(s) are missing: {reason}", missing.len()));
+        return Err(FetchFailure::Missing { traces: missing, total, offline: options.offline });
       },
     };
     facts = advance(facts, verdict, missing.is_empty());
   }
-  println!("itf-cache fetch: ok ({} fetched, {already_local} already local)", total - already_local);
-  Ok(())
+  Ok(Fetched { traces: selected, already_local })
 }

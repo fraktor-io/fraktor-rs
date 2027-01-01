@@ -11,6 +11,7 @@ use super::{
   content::{compress_blob, not_local, Catalogue, Trace},
   in_parallel,
   s3::Bucket,
+  MIRROR_ASSET,
 };
 
 pub(super) struct PushOptions {
@@ -19,7 +20,8 @@ pub(super) struct PushOptions {
   pub(super) bucket:       Result<Bucket, String>,
   /// Uploads the snapshot after the blobs.
   pub(super) snapshot:     bool,
-  /// Writes the snapshot to this file. Without `snapshot` nothing is uploaded.
+  /// Writes the snapshot to this file, or into this directory under its name on the mirror. Without
+  /// `snapshot` nothing is uploaded.
   pub(super) snapshot_out: Option<PathBuf>,
 }
 
@@ -51,9 +53,10 @@ pub(super) fn run_push(options: &PushOptions) -> Result<(), String> {
     upload(options, &catalogue, bucket)?;
   }
   if let Some(out) = &options.snapshot_out {
+    let out = if out.is_dir() { out.join(catalogue.fill(MIRROR_ASSET)) } else { out.clone() };
     let dir = out.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let archive = catalogue.build_snapshot(&options.root, dir)?;
-    archive.persist(out).map_err(|err| format!("write {}: {err}", out.display()))?;
+    archive.persist(&out).map_err(|err| format!("write {}: {err}", out.display()))?;
     println!("itf-cache push: wrote {} for {}", out.display(), catalogue.snapshot_key());
   }
   Ok(())
