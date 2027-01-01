@@ -40,7 +40,7 @@ def renoticed_text(provenance, rel, text, notice_lines):
     elif carries_lightbend(notice_lines):
         refusal = "--source names an upstream file under a Lightbend copyright of other years"
     else:
-        refusal = provenance.lightbend_refusal(rel, [text], before, notice_lines)
+        refusal = provenance.lightbend_refusal([provenance.working(rel, text)], before, notice_lines)
     if refusal:
         raise HeaderError("notice-conflict", refusal)
     return remove_header(text)[0]

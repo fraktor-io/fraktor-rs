@@ -410,7 +410,9 @@ reports `original-header-lost` when a change removes it or puts a Pekko header i
   --source <upstream-path>` replaces a Lightbend notice by theirs. The tool and the gate allow this only
   when the body names its upstream files by path or by `org.apache.pekko` name, none of them carries a Lightbend copyright in the pinned
   Pekko tree, the new notice is theirs, and no other notice is lost. Otherwise the tool reports
-  `notice-conflict` and the gate `notice-lost`. For a file with a manifest row, update `原典ファイル`
+  `notice-conflict` and the gate `notice-lost`. The gate judges the version in the base commit as well,
+  at its old path. A version that names no upstream file counts as coming from those of its ported
+  module root, so a part of a Lightbend port needs the citation in an earlier change. For a file with a manifest row, update `原典ファイル`
   and `表示のハッシュ` of that row in the same change.
 - Both replacements read `ledger/nodes.yaml` and the Pekko checkout: run the tool with
   `uv run --with pyyaml` and `--pekko <checkout>`.

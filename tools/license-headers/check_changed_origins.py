@@ -11,6 +11,7 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
   表示で、base にも今にも、本文とモジュールの根に Pekko の根拠が無いとき（#4168）に限る。base の一覧に強い根拠のある
   Pekko 由来の行があれば認めない。
   また、本文が指す原典のどれにも Lightbend の表示が無ければ、その原典の ASF だけの表示へ直してよい（#4168）。
+  base の版は、base での path とモジュールの根で判定する。原典を名指ししないファイルは、根の原典も見る。
 - Lightbend の表示を新しく付けたファイル：本文か、移植元が確かなモジュールの根に Pekko の根拠があること
   （unproven-notice、#4168）。base から Lightbend の表示があったファイルは見ない。
 - 自作のファイル：base にあったプロジェクトのヘッダー（IDEO PLUS LLC / The Fraktor Project Authors）を
@@ -197,12 +198,12 @@ def lost_notice_errors(repo, base, changes, provenance):
             if not before or keeps_lines(before, after):
                 continue
             reason = ""
+            both = [Version(pred, shown, read_base), provenance.working(new, current)]
             if is_reviewed_original(current, evidence.get(new)):
-                both = [Version(pred, shown, read_base), provenance.working(new, current)]
                 if pred not in ported and provenance.may_leave_pekko(both, before):
                     continue
             elif after and carries_lightbend(before) and not carries_lightbend(after):
-                refusal = provenance.lightbend_refusal(new, [shown, current], before, after)
+                refusal = provenance.lightbend_refusal(both, before, after)
                 if refusal is None:
                     continue
                 reason = f"（{refusal}）"

@@ -308,6 +308,43 @@ class ProvenanceGate(unittest.TestCase):
         self.write(rel, self.headed(self.OWN, cli.ID_SCALA))
         self.assert_fails("notice-lost", rel)
 
+    def test_a_rename_does_not_hide_the_upstream_file_that_the_old_name_led_to(self):
+        old, new = "crates/a/src/actor_cell.rs", "crates/a/src/renamed.rs"
+        body = "".join(f"pub fn cell_{i}(v: u32) -> u32 {{ v.wrapping_add({i}) }}\n" for i in range(40))
+        cited = self.FROM_ASF + body
+        self.commit_base(**{old: apply_header(body, "pekko")})
+        self.write(old, self.headed(cited, cli.ID_SCALA))
+        self.assert_fails("notice-lost", old)
+        git(self.repo, "mv", old, new)
+        self.assert_fails("notice-lost", f"{new}（base では {old}）")
+
+    def test_a_renamed_file_of_an_asf_only_upstream_file_drops_lightbend(self):
+        old, new = "crates/a/src/id_generator.rs", "crates/a/src/renamed.rs"
+        body = "".join(f"pub fn id_{i}(v: u32) -> u32 {{ v.wrapping_add({i}) }}\n" for i in range(40))
+        self.commit_base(**{old: apply_header(body, "pekko")})
+        self.write(old, self.headed(self.FROM_ASF + body, cli.ID_SCALA))
+        git(self.repo, "mv", old, new)
+        self.assert_passes()
+
+    def test_a_new_citation_does_not_hide_the_upstream_file_of_the_module_root(self):
+        part = "crates/a/src/thing/part.rs"
+        root = apply_header(self.FROM_LIGHTBEND, "pekko")
+        for body in (self.OWN, "//! As Pekko does.\n" + self.OWN):
+            with self.subTest(body):
+                self.commit_base(**{self.REL: root, part: apply_header(body, "pekko")})
+                self.write(part, self.headed(self.FROM_ASF + body, cli.ID_SCALA))
+                self.assert_fails("notice-lost", part)
+                self.write(self.REL, apply_header("pub fn cell() {}\n", "pekko"))
+                self.assert_fails("notice-lost", part)
+
+    def test_a_part_that_already_named_its_own_asf_only_upstream_file_drops_lightbend(self):
+        part, unit = "crates/a/src/thing/part.rs", "crates/a/src/thing/part_test.rs"
+        root = apply_header(self.FROM_LIGHTBEND, "pekko")
+        for rel, before in ((part, self.FROM_ASF), (unit, self.OWN)):
+            self.commit_base(**{self.REL: root, rel: apply_header(before, "pekko")})
+            self.write(rel, self.headed(self.FROM_ASF, cli.ID_SCALA))
+            self.assert_passes()
+
     def test_a_reviewed_original_without_evidence_drops_the_notice_of_another_year(self):
         self.commit_base(**{self.REL: self.headed(self.OWN, cli.CELL_SCALA)})
         self.write(self.REL, self.PROJECT + self.OWN)
