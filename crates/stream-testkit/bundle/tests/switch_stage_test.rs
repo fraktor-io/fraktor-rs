@@ -50,7 +50,7 @@ use fraktor_stream_kernel::kernel::{
   shape::{Outlet, OutletId},
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
-  traversal::NotUsed,
+  traversal::{Keep, NotUsed},
 };
 use fraktor_stream_testkit::testkit::{
   LinearStreamProbe, PublisherEvent, TestPublisher, TestSink, TestSubscriber, UpstreamSignal,
@@ -353,6 +353,17 @@ fn an_empty_source_is_not_run() {
   probe.send_complete().expect_complete();
 }
 
+/// `Source.empty.via(Flow[T])` is `Source.empty` itself (`Source.scala:72-75`).
+#[test]
+fn an_empty_source_via_the_identity_is_not_run() {
+  let mut probe = without_materializer();
+  probe.request(1);
+  expect_request(&mut probe);
+  probe.send_next(Source::empty().via(Flow::from_graph(GraphFlow::identity()))).expect_no_message();
+  expect_request(&mut probe);
+  probe.send_complete().expect_complete();
+}
+
 /// `Switch.scala:65`: nothing is left to wait for when the main stream ends right behind the source.
 #[test]
 fn a_stream_of_one_empty_source_completes() {
@@ -376,11 +387,14 @@ fn the_receiver_can_leave_behind_an_empty_source() {
 /// from it.
 #[test]
 fn a_source_made_from_the_empty_one_is_run() {
-  let made: [(&str, Source<u32>); 5] = [
+  let identity = Flow::from_graph(GraphFlow::identity());
+  let made: [(&str, Source<u32>); 7] = [
     ("attributes", Source::empty().with_attributes(Attributes::none())),
     ("a name", Source::empty().named("empty")),
     ("an island", Source::empty().async_boundary()),
     ("a materialized value", Source::empty().map_materialized_value(|_| NotUsed)),
+    ("the value of the identity", Source::empty().via_mat(identity.clone(), Keep::right)),
+    ("a named identity", Source::empty().via(identity.named("identity"))),
     (
       "watchTermination",
       Source::empty().via(Flow::from_graph(GraphFlow::from_flow_stage(WatchTerminationFlow::new()))),

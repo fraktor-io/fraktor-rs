@@ -9084,6 +9084,28 @@
     ],
     "scope": "GroupedWeighted threshold flush and completion flush, GroupedAdjacentByWeighted key-change split and completion flush, Sliding windows and the partial-window flush on completion with step greater than n, and Intersperse start, inject and end delimiters, replayed step by step on the interpreter."
   },
+  "stream-via-identity": {
+    "lean": [
+      "tools/lean/product/ViaIdentity/Proofs.lean#source_keep_left_returns_the_source",
+      "tools/lean/product/ViaIdentity/Proofs.lean#source_keep_right_or_none_reuses_the_source",
+      "tools/lean/product/ViaIdentity/Proofs.lean#source_other_combiner_wires_the_identity",
+      "tools/lean/product/ViaIdentity/Proofs.lean#source_wires_any_other_flow",
+      "tools/lean/product/ViaIdentity/Proofs.lean#flow_left_identity_keep_right_returns_right",
+      "tools/lean/product/ViaIdentity/Proofs.lean#flow_left_identity_reuses_right",
+      "tools/lean/product/ViaIdentity/Proofs.lean#flow_right_identity_keep_left_returns_left",
+      "tools/lean/product/ViaIdentity/Proofs.lean#flow_right_identity_reuses_left",
+      "tools/lean/product/ViaIdentity/Proofs.lean#flow_neither_identity_wires_both",
+      "tools/lean/product/ViaIdentity/Proofs.lean#source_materializes_to_the_combined_value",
+      "tools/lean/product/ViaIdentity/Proofs.lean#flow_materializes_to_the_combined_value"
+    ],
+    "mbt": [
+      "stream-via-identity"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/via_identity_contract.qnt#invariant"
+    ],
+    "scope": "Source::via_mat, Flow::via_mat, and Flow::to_mat add no stage for GraphFlow::identity where Pekko adds none, return the other side itself when its materialized value is kept, and materialize to the combined value for every combiner. A source wires the identity in for Keep::both and for a function of the caller. An identity with attributes is an ordinary flow."
+  },
   "stream-wire-tap": {
     "mbt": [
       "stream-wire-tap",

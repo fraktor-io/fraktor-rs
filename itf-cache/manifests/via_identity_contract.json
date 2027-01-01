@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "via_identity_contract/aNamedIdentityIsAFlowLikeAnyOtherTest": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/aNamedIdentityIsAFlowLikeAnyOtherTest.itf.json",
+      "kind": "test",
+      "test": "aNamedIdentityIsAFlowLikeAnyOtherTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "6c9bfb62915323a7256ef88c1b3ed1df966e58d22f551e4428e566c5124048aa"
+    },
+    "via_identity_contract/aSinkBehindTheIdentityTest": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/aSinkBehindTheIdentityTest.itf.json",
+      "kind": "test",
+      "test": "aSinkBehindTheIdentityTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "1344e57d7c50f2b4f88325416241bde7624f422a29af8ceec211128bb7ad6ce7"
+    },
+    "via_identity_contract/aSourceThatDropsItsValueIsAnotherOneTest": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/aSourceThatDropsItsValueIsAnotherOneTest.itf.json",
+      "kind": "test",
+      "test": "aSourceThatDropsItsValueIsAnotherOneTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "d81eeb4e433e25f380e73e7c9395ca20535fc42ec018347c06180ad2290d6c6b"
+    },
+    "via_identity_contract/aSourceViaTheIdentityIsItselfTest": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/aSourceViaTheIdentityIsItselfTest.itf.json",
+      "kind": "test",
+      "test": "aSourceViaTheIdentityIsItselfTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "5e0cd9866213bcbfb4d065f2ce7567ff9695ffee49c33f56f1ac7f6f8366ef84"
+    },
+    "via_identity_contract/aSourceWiresTheIdentityForAnotherCombinerTest": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/aSourceWiresTheIdentityForAnotherCombinerTest.itf.json",
+      "kind": "test",
+      "test": "aSourceWiresTheIdentityForAnotherCombinerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "cd117de2a76baed09daa3de3ab62985623a50bf6c74e24055debea6947c50842"
+    },
+    "via_identity_contract/mutant/BugANamedIdentityIsLeftOut": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/mutant/BugANamedIdentityIsLeftOut.itf.json",
+      "kind": "test",
+      "test": "aNamedIdentityIsAFlowLikeAnyOtherTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "5252a3b6675365c6b660968ee79746e343798f7eb8aea0080285d4d230791071"
+    },
+    "via_identity_contract/mutant/BugTheDroppedValueStays": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/mutant/BugTheDroppedValueStays.itf.json",
+      "kind": "test",
+      "test": "aSourceThatDropsItsValueIsAnotherOneTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "be837027b341c0e37d95f359dcfbe06331372643229d28f5e1122d765e8b4cd9"
+    },
+    "via_identity_contract/mutant/BugTheIdentityBehindAFlowRuns": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/mutant/BugTheIdentityBehindAFlowRuns.itf.json",
+      "kind": "test",
+      "test": "theIdentityThatIsPassedInTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "59900a80eb608187c0b7b5bbe8fa503835ef7eb619ce2487a92188f90b55f690"
+    },
+    "via_identity_contract/mutant/BugTheIdentityInFrontOfAFlowRuns": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/mutant/BugTheIdentityInFrontOfAFlowRuns.itf.json",
+      "kind": "test",
+      "test": "theIdentityItselfTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "ed70378452375d70bb2a9004d0d8762aed6980b1bbe4812eeb53dd27eb78ac95"
+    },
+    "via_identity_contract/mutant/BugTheIdentityInFrontOfASinkRuns": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/mutant/BugTheIdentityInFrontOfASinkRuns.itf.json",
+      "kind": "test",
+      "test": "aSinkBehindTheIdentityTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "07a19bc633d70294aecb88d0ce1926ea5bad8cd3232e43514d18289371c9219e"
+    },
+    "via_identity_contract/mutant/BugTheSourceIsCopied": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/mutant/BugTheSourceIsCopied.itf.json",
+      "kind": "test",
+      "test": "aSourceViaTheIdentityIsItselfTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "54b3fac9ecbf579147b94b58d7f6bd182309d864891372740d9825d25ee122ba"
+    },
+    "via_identity_contract/mutant/BugTheSourceLeavesTheIdentityOutForBoth": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/mutant/BugTheSourceLeavesTheIdentityOutForBoth.itf.json",
+      "kind": "test",
+      "test": "aSourceWiresTheIdentityForAnotherCombinerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "1a48d647a1bd666e15738707f747f8337e9fb2d22ae1b43d9b0e6365c80e6d0d"
+    },
+    "via_identity_contract/mutant/BugTheSourceRunsTheIdentity": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/mutant/BugTheSourceRunsTheIdentity.itf.json",
+      "kind": "test",
+      "test": "aSourceViaTheIdentityIsItselfTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "4c35284d910bb01373e4e1116a3820ac47ad2b4eb2308ad48b0774ef1e824e6d"
+    },
+    "via_identity_contract/theIdentityItselfTest": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/theIdentityItselfTest.itf.json",
+      "kind": "test",
+      "test": "theIdentityItselfTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "4386d0455ad30865d67e35951f68fdc1ace21fa54a4c3a66851688044896a566"
+    },
+    "via_identity_contract/theIdentityThatIsPassedInTest": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/theIdentityThatIsPassedInTest.itf.json",
+      "kind": "test",
+      "test": "theIdentityThatIsPassedInTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "3f80224cc038a13220ba481380906e0c22bfac1db1acb2e1c8b701a6e86f91c5"
+    },
+    "via_identity_contract/twoIdentitiesTest": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/twoIdentitiesTest.itf.json",
+      "kind": "test",
+      "test": "twoIdentitiesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "04c07c043110e1b7062ff4556c3deaa9ef5cdcc5c05c4a61f7462cd4396f1af1"
+    },
+    "via_identity_contract/userPartsAreWiredTest": {
+      "spec": "crates/stream/kernel/specs/interface/via_identity_contract.qnt",
+      "trace": "itf-cache/traces/via_identity_contract/userPartsAreWiredTest.itf.json",
+      "kind": "test",
+      "test": "userPartsAreWiredTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c19c9ae9dd5811e0c46ba2472dd9a5d726a3b9a94097b5f477f4ffdbebd21d5",
+      "itf_json_hash": "01569c7531a824d574d0d37ad9b31c7fa44ea0ff0f3dd063f4b554fcb2008afc"
+    }
+  }
+}
