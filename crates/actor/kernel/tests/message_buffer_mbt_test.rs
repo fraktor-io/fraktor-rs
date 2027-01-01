@@ -19,6 +19,10 @@
 //! each step. All runs but the last follow Pekko v2.0.0's
 //! `MessageBufferSpec.scala:28-177`.
 
+mod support {
+  mod plain_host;
+}
+
 use std::collections::BTreeMap;
 
 use fraktor_actor_kernel::kernel::collections::message_buffer::{MessageBuffer, MessageBufferMap};

@@ -27,7 +27,9 @@ pub use concurrent_multi_map::ConcurrentMultiMap;
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 use core::{cmp::Ordering, mem};
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+use crate::kernel::user_value::UserValue;
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
@@ -71,7 +73,7 @@ pub struct Index<K, V> {
 
 /// One published state of an [`Index`]: each key with its values in
 /// comparator order. A published table is never changed.
-type Table<K, V> = BTreeMap<Arc<K>, Arc<Vec<Arc<V>>>>;
+type Table<K, V> = DropOneByOne<BTreeMap<Arc<K>, Arc<DropOneByOne<Vec<Arc<V>>>>>>;
 
 /// The comparator an Index orders and deduplicates its values by.
 type Comparator<V> = dyn Fn(&V, &V) -> Ordering + Send + Sync;
@@ -85,7 +87,7 @@ impl<K, V> Index<K, V> {
   where
     F: Fn(&V, &V) -> Ordering + Send + Sync + 'static,
   {
-    let table = LockCell::new(SpinLockFactory.new_lock(), "Index::table", Arc::new(BTreeMap::new()));
+    let table = LockCell::new(SpinLockFactory.new_lock(), "Index::table", Arc::new(Table::default()));
     Self { table, comparator: Box::new(comparator), map_size }
   }
 
@@ -99,7 +101,7 @@ impl<K, V> Index<K, V> {
   ///
   /// The removed keys and values are dropped after the lock is released.
   pub fn clear(&self) {
-    let empty = Arc::new(BTreeMap::new());
+    let empty = Arc::new(Table::default());
     let taken = self.table.with(|table| mem::replace(table, empty));
     drop(taken);
   }
@@ -153,17 +155,18 @@ impl<K: Ord, V> Index<K, V> {
   ///
   /// A rejected duplicate is dropped after the lock is released.
   pub fn put(&self, key: K, value: V) -> bool {
-    let key = Arc::new(key);
-    let value = Arc::new(value);
+    // A rejected duplicate drops both in one go.
+    let key = UserValue::new(Arc::new(key));
+    let value = UserValue::new(Arc::new(value));
     self.write(|table| {
-      let values = table.get(&*key).map_or(&[][..], |values| values.as_slice());
+      let values = table.get(&**key).map_or(&[][..], |values| values.as_slice());
       match self.position(values, &value) {
         | Ok(_) => (false, None),
         | Err(position) => {
           let mut next_values = values.to_vec();
           next_values.insert(position, Arc::clone(&value));
           let mut next = table.clone();
-          next.insert(Arc::clone(&key), Arc::new(next_values));
+          next.insert(Arc::clone(&key), Arc::new(DropOneByOne(next_values)));
           (true, Some(next))
         },
       }
@@ -194,7 +197,7 @@ impl<K: Ord, V> Index<K, V> {
   pub fn remove_value(&self, value: &V) {
     self.write(|table| {
       let mut next: Option<Table<K, V>> = None;
-      for (key, values) in table {
+      for (key, values) in table.iter() {
         if let Ok(position) = self.position(values, value) {
           without_position(next.get_or_insert_with(|| table.clone()), key, values, position);
         }
@@ -249,9 +252,8 @@ impl<K: Ord, V: Clone> Index<K, V> {
     let table = self.snapshot();
     let mut out: Vec<V> = Vec::new();
     for value in table.values().flat_map(|values| values.iter()) {
-      let candidate = V::clone(value);
-      if !out.iter().any(|existing| (self.comparator)(existing, &candidate) == Ordering::Equal) {
-        out.push(candidate);
+      if !out.iter().any(|existing| (self.comparator)(existing, value) == Ordering::Equal) {
+        out.push(V::clone(value));
       }
     }
     out
@@ -269,8 +271,8 @@ impl<K: Ord, V: Clone> Index<K, V> {
   {
     let table = self.snapshot();
     table.get(key)?.iter().find_map(|value| {
-      let candidate = V::clone(value);
-      f(&candidate).then_some(candidate)
+      let candidate = UserValue::new(V::clone(value));
+      f(&candidate).then(|| candidate.into_inner())
     })
   }
 }
@@ -301,7 +303,8 @@ impl<K: Clone, V: Clone> Index<K, V> {
     let table = self.snapshot();
     for (key, values) in table.iter() {
       for value in values.iter() {
-        f(&K::clone(key), &V::clone(value));
+        let key = UserValue::new(K::clone(key));
+        f(&key, &UserValue::new(V::clone(value)));
       }
     }
   }
@@ -322,7 +325,7 @@ fn without_position<K: Ord, V>(next: &mut Table<K, V>, key: &K, values: &[Arc<V>
     let mut remaining = values.to_vec();
     remaining.remove(position);
     if let Some(slot) = next.get_mut(key) {
-      *slot = Arc::new(remaining);
+      *slot = Arc::new(DropOneByOne(remaining));
     }
   }
 }

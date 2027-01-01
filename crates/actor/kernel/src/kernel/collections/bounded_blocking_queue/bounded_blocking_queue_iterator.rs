@@ -21,6 +21,7 @@ use alloc::vec::Vec;
 use super::{
   backing_queue::BackingQueue, queue_iterator_error::QueueIteratorError, tagged::Tagged, BoundedBlockingQueue,
 };
+use crate::kernel::drop_one_by_one::DropOneByOne;
 
 /// Iterates over copies of the elements a [`BoundedBlockingQueue`] held when
 /// [`iterator`](BoundedBlockingQueue::iterator) made it, the iterator of
@@ -28,14 +29,14 @@ use super::{
 /// queue.
 pub struct BoundedBlockingQueueIterator<'a, E, B> {
   queue: &'a BoundedBlockingQueue<E, B>,
-  elements: Vec<Tagged<E>>,
+  elements: DropOneByOne<Vec<Tagged<E>>>,
   at: usize,
   last: Option<usize>,
 }
 
 impl<'a, E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueueIterator<'a, E, B> {
   pub(super) const fn new(queue: &'a BoundedBlockingQueue<E, B>, elements: Vec<Tagged<E>>) -> Self {
-    Self { queue, elements, at: 0, last: None }
+    Self { queue, elements: DropOneByOne(elements), at: 0, last: None }
   }
 
   /// Returns whether [`next`](Iterator::next) has another element

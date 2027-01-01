@@ -20,6 +20,8 @@ use alloc::collections::BTreeMap;
 use core::borrow::Borrow;
 
 use super::MessageBuffer;
+use crate::kernel::drop_one_by_one::DropOneByOne;
+use crate::kernel::user_value::UserValue;
 
 /// A map from ids to [`MessageBuffer`]s.
 ///
@@ -31,12 +33,12 @@ use super::MessageBuffer;
 /// letters, which this kernel type does not have.
 #[derive(Debug, Clone)]
 pub struct MessageBufferMap<I, M, S> {
-  buffers: BTreeMap<I, MessageBuffer<M, S>>,
+  buffers: DropOneByOne<BTreeMap<I, MessageBuffer<M, S>>>,
 }
 
 impl<I, M, S> Default for MessageBufferMap<I, M, S> {
   fn default() -> Self {
-    Self { buffers: BTreeMap::new() }
+    Self { buffers: DropOneByOne::default() }
   }
 }
 
@@ -44,7 +46,7 @@ impl<I: Ord, M, S> MessageBufferMap<I, M, S> {
   /// Creates an empty map.
   #[must_use]
   pub fn new() -> Self {
-    Self { buffers: BTreeMap::new() }
+    Self::default()
   }
 
   /// Returns whether the map holds no buffer.
@@ -73,7 +75,12 @@ impl<I: Ord, M, S> MessageBufferMap<I, M, S> {
   /// Appends `(message, sender)` to the buffer for `id`, creating the
   /// buffer when the map has none.
   pub fn append(&mut self, id: I, message: M, sender: S) {
-    self.buffers.entry(id).or_default().append(message, sender);
+    if let Some(buffer) = self.buffers.get_mut(&id) {
+      buffer.append(message, sender);
+      drop(UserValue::new(id));
+    } else {
+      self.buffers.entry(id).or_default().append(message, sender);
+    }
   }
 
   /// Removes the buffer for `id`, if any.
@@ -82,7 +89,7 @@ impl<I: Ord, M, S> MessageBufferMap<I, M, S> {
     I: Borrow<Q>,
     Q: Ord + ?Sized,
   {
-    self.buffers.remove(id);
+    drop(DropOneByOne(self.buffers.remove_entry(id)));
   }
 
   /// Returns whether the map holds a buffer for `id`.
@@ -114,7 +121,7 @@ impl<I: Ord, M, S> MessageBufferMap<I, M, S> {
   where
     F: FnMut(&I, &M, &S),
   {
-    for (id, buffer) in &self.buffers {
+    for (id, buffer) in self.buffers.iter() {
       buffer.for_each(|message, sender| f(id, message, sender));
     }
   }

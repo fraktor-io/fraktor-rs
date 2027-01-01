@@ -24,6 +24,7 @@ use alloc::{
 };
 use core::time::Duration;
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
 use fraktor_actor_port::Clock;
 
@@ -74,7 +75,7 @@ mod tests;
 /// step, as Pekko does.
 pub(crate) struct FrequencyList<A> {
   buckets: FrequencyBuckets<A>,
-  nodes: BTreeMap<A, Node>,
+  nodes: DropOneByOne<BTreeMap<A, Node>>,
   overall: Option<OverallRecency<A>>,
   aging: Option<Age>,
 }
@@ -95,7 +96,7 @@ struct Bucket<A> {
   priority: Priority,
   less: Option<BucketId>,
   more: Option<BucketId>,
-  values: BTreeMap<u64, A>,
+  values: DropOneByOne<BTreeMap<u64, A>>,
 }
 
 // What the list remembers about a value: how many times it was updated, which
@@ -147,13 +148,13 @@ impl Priority {
 
 struct OverallRecency<A> {
   clock: Arc<dyn Clock>,
-  by_recency: BTreeMap<u64, Stamped<A>>,
+  by_recency: DropOneByOne<BTreeMap<u64, Stamped<A>>>,
   next_sequence: u64,
 }
 
 impl<A: Clone> OverallRecency<A> {
   fn new(clock: Arc<dyn Clock>) -> Self {
-    Self { clock, by_recency: BTreeMap::new(), next_sequence: 0 }
+    Self { clock, by_recency: DropOneByOne::default(), next_sequence: 0 }
   }
 
   // Stamps the value as the most recent one overall. A value stamped before is
@@ -184,7 +185,7 @@ struct Stamped<A> {
 // `DoubleLinkedList[FrequencyNode]`, where `getFirstOrElsePrepend`,
 // `getNextOrElseInsert` and `findNextOrElseInsert` move along `getNext`.
 struct FrequencyBuckets<A> {
-  slots: Vec<BucketSlot<A>>,
+  slots: DropOneByOne<Vec<BucketSlot<A>>>,
   free_slots: Vec<usize>,
   first: Option<BucketId>,
   last: Option<BucketId>,
@@ -193,7 +194,7 @@ struct FrequencyBuckets<A> {
 
 impl<A> FrequencyBuckets<A> {
   const fn new() -> Self {
-    Self { slots: Vec::new(), free_slots: Vec::new(), first: None, last: None, next_sequence: 0 }
+    Self { slots: DropOneByOne(Vec::new()), free_slots: Vec::new(), first: None, last: None, next_sequence: 0 }
   }
 
   const fn first(&self) -> Option<BucketId> {
@@ -231,12 +232,12 @@ impl<A> FrequencyBuckets<A> {
   }
 
   fn values_of(&self, bucket: BucketId) -> Option<&BTreeMap<u64, A>> {
-    self.get(bucket).map(|entry| &entry.values)
+    self.get(bucket).map(|entry| &*entry.values)
   }
 
   fn allocate(&mut self, priority: Priority) -> BucketId {
     let index = self.free_slots.pop().unwrap_or(self.slots.len());
-    let bucket = Bucket { priority, less: None, more: None, values: BTreeMap::new() };
+    let bucket = Bucket { priority, less: None, more: None, values: DropOneByOne::default() };
     if index == self.slots.len() {
       self.slots.push(BucketSlot::Occupied(bucket));
     } else if let Some(slot) = self.slots.get_mut(index) {
@@ -303,7 +304,7 @@ impl<A> FrequencyBuckets<A> {
   fn remove(&mut self, bucket: BucketId) {
     self.unlink(bucket);
     if self.first.is_none() {
-      self.slots = Vec::new();
+      self.slots = DropOneByOne(Vec::new());
       self.free_slots = Vec::new();
       return;
     }
@@ -431,7 +432,7 @@ impl<A: Ord + Clone> FrequencyList<A> {
   pub(crate) fn new(dynamic_aging: bool, clock: Option<Arc<dyn Clock>>) -> Self {
     Self {
       buckets: FrequencyBuckets::new(),
-      nodes: BTreeMap::new(),
+      nodes: DropOneByOne::default(),
       overall: clock.map(OverallRecency::new),
       aging: dynamic_aging.then(Age::default),
     }
@@ -626,14 +627,16 @@ impl<A: Ord + Clone> FrequencyList<A> {
     Ok(self.remove_values(victims))
   }
 
+  // Lets go of the copies that the list holds. None of their drops reaches the caller, who still has
+  // a value of its own.
   fn remove_node(&mut self, value: &A, node: Node) {
-    self.buckets.remove_value(node.bucket, node.bucket_sequence);
+    drop(DropOneByOne(self.buckets.remove_value(node.bucket, node.bucket_sequence)));
     if let Some(overall) = &mut self.overall {
       if let Some(sequence) = node.overall_sequence {
-        overall.by_recency.remove(&sequence);
+        drop(DropOneByOne(overall.by_recency.remove(&sequence)));
       }
     }
-    self.nodes.remove(value);
+    drop(DropOneByOne(self.nodes.remove_entry(value)));
   }
 
   fn remove_node_by_value(&mut self, value: A) -> Option<A> {

@@ -27,6 +27,7 @@ pub use wildcard_index_error::WildcardIndexError;
 
 use alloc::{collections::BTreeMap, string::String};
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
@@ -76,13 +77,13 @@ impl<T> Default for WildcardIndex<T> {
 #[derive(Debug, Clone)]
 struct WildcardTree<T> {
   data: Option<T>,
-  children: BTreeMap<String, Arc<WildcardTree<T>>>,
-  wildcard_suffix_children: BTreeMap<String, Arc<WildcardTree<T>>>,
+  children: DropOneByOne<BTreeMap<String, Arc<WildcardTree<T>>>>,
+  wildcard_suffix_children: DropOneByOne<BTreeMap<String, Arc<WildcardTree<T>>>>,
 }
 
 impl<T> Default for WildcardTree<T> {
   fn default() -> Self {
-    Self { data: None, children: BTreeMap::new(), wildcard_suffix_children: BTreeMap::new() }
+    Self { data: None, children: DropOneByOne::default(), wildcard_suffix_children: DropOneByOne::default() }
   }
 }
 

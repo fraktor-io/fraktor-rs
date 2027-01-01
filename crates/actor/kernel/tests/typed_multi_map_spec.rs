@@ -32,6 +32,10 @@
 // type. The calls themselves are `compile_fail` examples in the documentation of
 // `TypedMultiMap::inserted` and `TypedMultiMap::removed`.
 
+mod support {
+  mod plain_host;
+}
+
 use std::{any::TypeId, borrow::Borrow, collections::BTreeSet, fmt::Debug, marker::PhantomData};
 
 use fraktor_actor_kernel::kernel::collections::typed_multi_map::{TypeFunction, TypedMultiMap};
