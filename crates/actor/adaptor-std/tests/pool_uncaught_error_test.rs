@@ -74,31 +74,37 @@ impl Drop for Loud {
   }
 }
 
-/// Runs two tasks that fail and one that says the name of its thread, all handed over at once.
-fn thread_after_two_failures(pool: &dyn DispatcherExecutor) -> String {
-  let (says, name) = mpsc::channel();
+/// A task that waits for the gate, and the sender that opens it.
+fn gated(task: impl FnOnce() + Send + 'static) -> (Box<dyn FnOnce() + Send>, Sender<()>) {
   let (open, gate) = mpsc::channel::<()>();
-  let tasks: [Box<dyn FnOnce() + Send>; 3] = [
-    Box::new(move || {
-      gate.recv_timeout(dilated(WAIT)).unwrap();
-      panic_any("the task failed");
-    }),
-    Box::new(|| panic_any(Loud)),
-    Box::new(move || says.send(thread::current().name().unwrap_or_default().to_owned()).unwrap()),
-  ];
-  for task in tasks {
-    pool.execute(Runnable::from_boxed(task)).unwrap_or_else(|_| panic!("the pool takes the task"));
-  }
-  open.send(()).unwrap();
-  name.recv_timeout(dilated(WAIT)).expect("the pool goes on")
+  let waits = Box::new(move || {
+    gate.recv_timeout(dilated(WAIT)).expect("the test opens the gate");
+    task();
+  });
+  (waits, open)
 }
 
+/// Hands over two tasks that fail and one that says the name of its thread, all at once.
+///
+/// A thread that has its successor may come late to the handler. So the second task fails only after the
+/// handler has heard of the first failure.
 fn assert_is_told_once_for_each_thread(pool: &dyn DispatcherExecutor, seen: &Receiver<Uncaught>, made: [usize; 2]) {
-  let after = thread_after_two_failures(pool);
+  let (says, name) = mpsc::channel();
+  let (fails, first) = gated(|| panic_any("the task failed"));
+  let (fails_loudly, second) = gated(|| panic_any(Loud));
+  let says_its_name = Box::new(move || says.send(thread::current().name().unwrap_or_default().to_owned()).unwrap());
+  for task in [fails, fails_loudly, says_its_name] {
+    pool.execute(Runnable::from_boxed(task)).unwrap_or_else(|_| panic!("the pool takes the task"));
+  }
 
-  let told = [(); 2].map(|()| seen.recv_timeout(dilated(WAIT)).expect("the handler hears of the failure"));
+  let told = [first, second].map(|gate| {
+    gate.send(()).unwrap();
+    seen.recv_timeout(dilated(WAIT)).expect("the handler hears of the failure")
+  });
+
   let expected = [("pool-1".to_owned(), made[0], Some("the task failed")), ("pool-2".to_owned(), made[1], None)];
   assert_eq!(told, expected);
+  let after = name.recv_timeout(dilated(WAIT)).expect("the pool goes on");
   assert_eq!(after, "pool-3", "each failure ends its thread");
   pool.shutdown();
   assert!(seen.recv_timeout(dilated(Duration::from_millis(50))).is_err(), "the handler hears of each failure once");
