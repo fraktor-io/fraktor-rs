@@ -16,11 +16,6 @@
 
 //! A failure with the causes below it, as values to drop one by one.
 
-use alloc::vec::{self, Vec};
-use core::iter::{self, Successors};
-
-use crate::kernel::actor::supervision::{ActorError, FailureCause};
-
 #[cfg(test)]
 #[path = "failure_chain_test.rs"]
 mod tests;
@@ -30,12 +25,12 @@ mod tests;
 ///
 /// An error that was given a cause holds the values of both, and its drop takes both along. When
 /// the first one panics, the second one goes while that panic unwinds, and a panic of it ends the
-/// process. The same goes for a failed restart, whose
-/// [`original_cause`](FailureCause::original_cause) may be a failed restart as well: all of them
-/// share one chain, which goes as a whole.
+/// process. The same goes for a failed restart, whose original cause may be a failed restart as
+/// well: all of them share one chain, which goes as a whole.
 ///
 /// The iterator of this collection holds every failure behind the one that it hands out. So in a
-/// [`DropOneByOne`](super::DropOneByOne) each drop frees one value of the user.
+/// [`DropOneByOne`](super::DropOneByOne) each drop frees one value of the user. The kinds of failure
+/// bring their own iterators, so this module knows none of them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FailureChain<F>(Option<F>);
 
@@ -49,30 +44,15 @@ impl<F> FailureChain<F> {
   pub const fn outermost(&self) -> Option<&F> {
     self.0.as_ref()
   }
+
+  /// Hands the failure, with every one below it, to the caller.
+  pub(crate) fn into_outermost(self) -> Option<F> {
+    self.0
+  }
 }
 
 impl<F> Default for FailureChain<F> {
   fn default() -> Self {
     Self(None)
-  }
-}
-
-impl IntoIterator for FailureChain<ActorError> {
-  type IntoIter = Successors<ActorError, fn(&ActorError) -> Option<ActorError>>;
-  type Item = ActorError;
-
-  fn into_iter(self) -> Self::IntoIter {
-    iter::successors(self.0, |failure| failure.cause().cloned())
-  }
-}
-
-impl IntoIterator for FailureChain<FailureCause> {
-  type IntoIter = vec::IntoIter<FailureCause>;
-  type Item = FailureCause;
-
-  /// Hands out each failure with nothing below it: neither a [`cause`](FailureCause::cause) nor an
-  /// [`original_cause`](FailureCause::original_cause).
-  fn into_iter(self) -> Self::IntoIter {
-    self.0.map_or_else(Vec::new, FailureCause::taken_apart).into_iter()
   }
 }

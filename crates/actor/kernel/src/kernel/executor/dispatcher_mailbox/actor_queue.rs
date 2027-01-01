@@ -99,8 +99,7 @@ impl SharedTables {
   /// Returns what names the calling context of a sender.
   fn context_key(&self) -> ContextKeyFn {
     let boundary = Arc::clone(&self.boundary);
-    Arc::from(
-      Box::new(move || effective_context_id(Some(&*boundary)).unwrap_or(0)) as Box<dyn Fn() -> usize + Send + Sync>
-    )
+    Arc::from(Box::new(move || effective_context_id(Some(&|| boundary.reentry_context_id())).unwrap_or(0))
+      as Box<dyn Fn() -> usize + Send + Sync>)
   }
 }
