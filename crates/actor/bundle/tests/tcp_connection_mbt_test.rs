@@ -76,6 +76,8 @@ const SPEC: &str = "../kernel/specs/interface/tcp_connection_contract.qnt";
 const MODEL: &str = "tcp_connection_contract";
 /// The number of walks, and the steps of each.
 const WALKS: (usize, usize) = (40, 25);
+/// As [`WALKS`], for the mutant of the connects that are not finished. Its trace stays below 1 MiB (#4084).
+const PENDING_WALKS: (usize, usize) = (20, 12);
 /// `BUFFER` and `RETRIES` of the model.
 const BUFFER: u32 = 2;
 const RETRIES: NonZeroU32 = NonZeroU32::MIN;
@@ -670,7 +672,7 @@ fn step_of_connection(scene: &mut Scene, action: &str, step: &dyn StepView) -> R
   let nobody = scene.commander.no_sender();
   match action {
     | "connected" => scene.complete(place, |key, op| IoEvent::Connected { key, op, remote: peer(), local: peer() }),
-    | "connectPending" => {
+    | "connectPending" | "mutantRetryForever" => {
       scene.complete(place, |key, op| IoEvent::ConnectPending { key, op });
       scene.clock.advance(RETRY_IS_DUE);
       scene.system.run_until_idle();
@@ -759,7 +761,7 @@ fn replay(step: &str, mode: ReplayMode) -> (Taken, Differences) {
   let trail = Rc::<RefCell<Trail>>::default();
   let taken = Rc::<RefCell<Taken>>::default();
   let driver = RealTcp { scene: None, trail: Rc::clone(&trail), taken: Rc::clone(&taken) };
-  let (samples, steps) = WALKS;
+  let (samples, steps) = if step == "mutantStepRetryForever" { PENDING_WALKS } else { WALKS };
   let config = Config {
     test_name: format!("{MODEL}::{step}"),
     gen_config: RunConfig {
@@ -827,7 +829,7 @@ type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
 /// The extension leaves each broken model at the broken step and nowhere else. The first value is the one of
 /// the model.
 fn assert_rejects_each_broken_model(mode: ReplayMode) {
-  let broken: [(&str, Ways<'_>); 7] = [
+  let broken: [(&str, Ways<'_>); 8] = [
     (
       "mutantAckEarly",
       &[
@@ -903,6 +905,15 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
       &[
         &[("told", "1 -> Handler1: ErrorClosed", "1 -> Handler1: ErrorClosed, 1 -> Writer: ErrorClosed")],
         &[("told", "2 -> Handler2: ErrorClosed", "2 -> Handler2: ErrorClosed, 2 -> Writer: ErrorClosed")],
+      ],
+    ),
+    (
+      "mutantRetryForever",
+      &[
+        &[("connections", "closed, connecting", "closed, aborting")],
+        &[("connections", "connecting, closed", "aborting, closed")],
+        &[("connections", "connecting, connecting", "connecting, aborting")],
+        &[("connections", "connecting, unused", "aborting, unused")],
       ],
     ),
   ];

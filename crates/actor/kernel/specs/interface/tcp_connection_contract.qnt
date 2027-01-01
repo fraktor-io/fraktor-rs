@@ -742,6 +742,12 @@ module tcp_connection_contract {
     state' = withClosed(replacing(state, number, { ...connectionOf(state, number), notified: [Handler] }, []), number)
   }
 
+  // fraktor-added: negative control, a connect that is not finished is looked at again though no retry is left.
+  action mutantRetryForever: bool = {
+    nondet number = those(state, c => c.kind == Outgoing and c.phase == Connecting(0)).oneOf()
+    state' = { ...state, told: [] }
+  }
+
   // fraktor-added: the walks that a negative control is in.
   action mutantStepAckEarly: bool = any { transferStep, mutantAckEarly }
 
@@ -762,6 +768,9 @@ module tcp_connection_contract {
 
   // fraktor-added: the walks that a negative control is in.
   action mutantStepWriterUnheard: bool = any { transferStep, mutantWriterUnheard }
+
+  // fraktor-added: the steps of connects that are not finished, and the negative control.
+  action mutantStepRetryForever: bool = any { connect, connectPending, closed, mutantRetryForever, rest }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SelectionHandler.scala:369
   val capacityIsKept: bool = places(state) <= state.limit
@@ -942,4 +951,8 @@ module tcp_connection_contract {
   // fraktor-added: the replay shows the notice of the writer.
   run mutantWriterUnheardTest = (state' = withWrite(opened(1), 1, Writer, Short, Breaks))
     .then(mutantWriterUnheard).expect(state.told.length() == 1)
+
+  // fraktor-added: the replay shows that the connection gives up.
+  run mutantRetryForeverTest = (state' = started(created(1), Outgoing))
+    .then(connectPending).then(mutantRetryForever).expect(connectionOf(state, 1).phase == Connecting(0))
 }
