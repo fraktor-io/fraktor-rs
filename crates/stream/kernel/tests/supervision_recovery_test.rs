@@ -18,7 +18,7 @@
 //! `crates/stream/kernel/specs/interface/supervision_recovery_contract.qnt`.
 //! They drive
 //! `MapStage`, `DoOnFirstStage`, `RecoverStage`, `RecoverWithStage`, `MapErrorStage`,
-//! `OnErrorCompleteStage`, `WireTapStage`, `SupervisionDecider`, and `RecoverWithBudget` (#1889).
+//! `OnErrorCompleteStage`, `Flow::wire_tap_foreach`, `SupervisionDecider`, and `RecoverWithBudget` (#1889).
 //!
 //! | Quint | Rust |
 //! |---|---|
@@ -27,7 +27,7 @@
 //! | `onErrorContinueMatch` | `SupervisionDecider::on_error_continue` consumer call |
 //! | `recoverMatch` | `RecoverStage` emits the replacement and completes |
 //! | `recoverWithSwitch` / `recoverWithExhausted` | `RecoverWithStage` over `RecoverWithBudget` |
-//! | `onErrorCompleteMatch` / `mapErrorTransform` / `wireTapFailIsolated` | `OnErrorCompleteStage` / `MapErrorStage` / `WireTapStage` |
+//! | `onErrorCompleteMatch` / `mapErrorTransform` / `wireTapFailIsolated` | `OnErrorCompleteStage` / `MapErrorStage` / `Flow::wire_tap_foreach` |
 
 extern crate fraktor_actor;
 
@@ -40,13 +40,15 @@ use std::sync::{
 use fraktor_stream_domain::supervision::{RecoverBudgetError, RecoverWithBudget};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  dsl::Flow,
   error::StreamError,
+  graph_ops::{GraphDsl, GraphFlow, GraphStage},
   interpreter::{Connection, GraphInterpreter},
   operators::{
     recover::{RecoverSource, RecoverStage, RecoverWithStage},
-    DoOnFirstStage, FlowStage, MapErrorStage, MapStage, OnErrorCompleteStage, WireTapStage,
+    DoOnFirstStage, FlowStage, MapErrorStage, MapStage, OnErrorCompleteStage,
   },
-  shape::{InletId, OutletId},
+  shape::{Inlet, InletId, Outlet, OutletId},
   stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   traversal::NotUsed,
@@ -105,6 +107,85 @@ impl InHandler for Collector {
   }
 }
 
+struct UpstreamStage {
+  cancels: Log<Option<String>>,
+}
+
+impl UpstreamStage {
+  fn logic(&self, outlet: usize) -> StageLogic {
+    let mut upstream = StageLogic::new(vec![], vec![outlet]);
+    upstream.set_out_handler(0, Box::new(ManualUpstream { cancels: self.cancels.clone() }));
+    upstream
+  }
+}
+
+impl GraphStage for UpstreamStage {
+  type Mat = NotUsed;
+  type Shape = Outlet<i32>;
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    1
+  }
+
+  fn shape(&self, stage: usize) -> Outlet<i32> {
+    Outlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _inlets: Vec<usize>,
+    outlets: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    Ok((self.logic(outlets[0]), NotUsed))
+  }
+}
+
+struct CollectorStage {
+  signals: Log<Signal>,
+  strategy: CancellationStrategy,
+}
+
+impl CollectorStage {
+  fn logic(&self, inlet: usize) -> StageLogic {
+    let mut sink = StageLogic::new(vec![inlet], vec![]);
+    sink.set_attributes(&Attributes::cancellation_strategy(self.strategy));
+    sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    sink.set_in_handler(0, Box::new(Collector { signals: self.signals.clone() }));
+    sink
+  }
+}
+
+impl GraphStage for CollectorStage {
+  type Mat = NotUsed;
+  type Shape = Inlet<i32>;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Inlet<i32> {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    inlets: Vec<usize>,
+    _outlets: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    Ok((self.logic(inlets[0]), NotUsed))
+  }
+}
+
 /// `manual upstream -> operators -> unbounded collector` on one real `GraphInterpreter`.
 struct Pipeline {
   interpreter: GraphInterpreter,
@@ -118,9 +199,7 @@ impl Pipeline {
     let cancels: Log<Option<String>> = Arc::new(Mutex::new(Vec::new()));
     let mut stages = Vec::new();
     let mut connections = Vec::new();
-    let mut upstream = StageLogic::new(vec![], vec![0]);
-    upstream.set_out_handler(0, Box::new(ManualUpstream { cancels: cancels.clone() }));
-    stages.push(upstream);
+    stages.push(UpstreamStage { cancels: cancels.clone() }.logic(0));
     let env = MaterializationEnv::empty();
     let attrs = Attributes::none();
     let cx = CreateContext::new(&attrs, &env);
@@ -130,12 +209,25 @@ impl Pipeline {
     }
     let collector = stages.len();
     connections.push(Connection::new(Some((collector - 1, 0)), Some((collector, 0))));
-    let mut sink = StageLogic::new(vec![collector - 1], vec![]);
-    sink.set_attributes(&Attributes::cancellation_strategy(collector_strategy));
-    sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
-    sink.set_in_handler(0, Box::new(Collector { signals: signals.clone() }));
-    stages.push(sink);
-    let mut interpreter = GraphInterpreter::new(stages, connections);
+    stages.push(CollectorStage { signals: signals.clone(), strategy: collector_strategy }.logic(collector - 1));
+    Self::start(GraphInterpreter::new(stages, connections), signals, cancels)
+  }
+
+  /// Runs an operator that is a graph of several stages. The upstream is the first stage.
+  fn through(flow: Flow<i32, i32, NotUsed>) -> Self {
+    let signals: Log<Signal> = Arc::new(Mutex::new(Vec::new()));
+    let cancels: Log<Option<String>> = Arc::new(Mutex::new(Vec::new()));
+    let mut builder = GraphDsl::new();
+    let outlet = builder.add(UpstreamStage { cancels: cancels.clone() });
+    let (operator, _) = flow.graph().add_to(&mut builder).unwrap();
+    let inlet = builder.add(CollectorStage { signals: signals.clone(), strategy: CancellationStrategy::default() });
+    builder.connect(outlet, operator.inlet()).unwrap();
+    builder.connect(operator.outlet(), inlet).unwrap();
+    let (interpreter, _) = builder.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+    Self::start(interpreter, signals, cancels)
+  }
+
+  fn start(mut interpreter: GraphInterpreter, signals: Log<Signal>, cancels: Log<Option<String>>) -> Self {
     interpreter.init();
     interpreter.execute(LIMIT);
     Self { interpreter, signals, cancels }
@@ -163,6 +255,11 @@ impl Pipeline {
   fn cancels(&self) -> Vec<Option<String>> {
     self.cancels.lock().unwrap().clone()
   }
+}
+
+/// `Flow[Int].wireTap(f)`.
+fn wire_tap(f: impl Fn(i32) + Send + Sync + 'static) -> Flow<i32, i32, NotUsed> {
+  Flow::from_graph(GraphFlow::identity()).wire_tap_foreach(f)
 }
 
 fn supervised_map(decider: SupervisionDecider) -> Box<dyn FlowStage<Mat = NotUsed>> {
@@ -246,14 +343,14 @@ fn supervision_recovery_follows_witness_scenarios() {
   assert!(!budget.can_retry());
 
   // Witness 4 (SCN-SSR-002): wireTapTest and onErrorCompleteTest.
-  let mut tapped = Pipeline::new(
-    vec![Box::new(WireTapStage::new(|_: &i32| panic!("tap"))), Box::new(OnErrorCompleteStage::<i32>::all())],
-    CancellationStrategy::default(),
-  );
+  let mut tapped = Pipeline::through(wire_tap(|_| panic!("tap")));
   tapped.send(1);
   assert_eq!(tapped.signals(), vec![Signal::Next(1)], "wireTapFailIsolated keeps the stage running");
-  tapped.fail(StreamError::from_message("ex"));
-  assert_eq!(tapped.signals(), vec![Signal::Next(1), Signal::Complete]);
+  let mut completed =
+    Pipeline::new(vec![Box::new(OnErrorCompleteStage::<i32>::all())], CancellationStrategy::default());
+  completed.send(1);
+  completed.fail(StreamError::from_message("ex"));
+  assert_eq!(completed.signals(), vec![Signal::Next(1), Signal::Complete]);
 
   // Witness 5 (SCN-SSR-003): mapErrorFailureTest.
   let mut mapped = Pipeline::new(
@@ -308,8 +405,7 @@ fn supervision_recovery_excludes_bug_modes() {
   assert_eq!(switches.load(Ordering::SeqCst), 1);
 
   // Negative control 5 (bugWireTapFailsStageTest): a failing tap never fails the stage.
-  let mut tapped =
-    Pipeline::new(vec![Box::new(WireTapStage::new(|_: &i32| panic!("tap")))], CancellationStrategy::default());
+  let mut tapped = Pipeline::through(wire_tap(|_| panic!("tap")));
   tapped.send(1);
   tapped.send(2);
   tapped.complete();
@@ -406,10 +502,6 @@ fn operator(route: &str, calls: Arc<AtomicUsize>, mapper_calls: Arc<AtomicUsize>
     | "map" => Box::new(MapErrorStage::<i32>::new(move |_| {
       mapper_calls.fetch_add(1, Ordering::SeqCst);
       Some(StreamError::from_message("mapped"))
-    })),
-    | "tap" => Box::new(WireTapStage::new(move |_: &i32| {
-      calls.fetch_add(1, Ordering::SeqCst);
-      panic!("tap")
     })),
     | other => panic!("unexpected route {other}"),
   }
@@ -538,8 +630,16 @@ fn first_divergence(steps: &[Step]) -> Option<Divergence> {
   }
   let calls = Arc::new(AtomicUsize::new(0));
   let mapper_calls = Arc::new(AtomicUsize::new(0));
-  let stage = operator(&init.route, calls.clone(), mapper_calls.clone());
-  let mut pipe = Pipeline::new(vec![stage], CancellationStrategy::default());
+  let mut pipe = if init.route == "tap" {
+    let calls = calls.clone();
+    Pipeline::through(wire_tap(move |_| {
+      calls.fetch_add(1, Ordering::SeqCst);
+      panic!("tap")
+    }))
+  } else {
+    let stage = operator(&init.route, calls.clone(), mapper_calls.clone());
+    Pipeline::new(vec![stage], CancellationStrategy::default())
+  };
   for (index, step) in steps.iter().enumerate() {
     if index > 0 {
       match step.action.as_str() {

@@ -99,7 +99,7 @@ Under this boundary, the table below specifies what each entry point shares and 
 | `RunnableGraph::new`, `with_attr_runner`, `map_materialized_value`, `run` | Closure and transform function | Materialized value and transform result | Materialization | `P:scaladsl/Flow.scala:784,800` |
 | Junctions (`Balance`, `Broadcast`, `Merge`, `MergePrioritized`, `Partition`, `Concat`, `Interleave`, `Detacher`) | Counts, config, `partitioner` | Logic and `Arc<LockCell<...State>>` | Materialization (`create_logic(&self)`) | `P:scaladsl/Graph.scala:100-111,343-354,469-482,647-695,873-880,1006-1017,1411-1423` |
 | `GraphDsl::add`, `add_mat`, `add_partial`, `PartialGraph::create` | Stage blueprint `Arc` (`StageRef`), wiring, value ops (Section 4.2) | Logic and value per embedding, transform/combine results (discarded branches also run in order) | Materialization (`ClosedGraph::materialize`); user block runs once at blueprint creation | `P:scaladsl/Graph.scala:1689-1699,1725-1753`, `P:impl/PhasedFusingActorMaterializer.scala:532-563` |
-| User functions in linear stages (`MapStage`, `WireTapStage`, `RecoverStage`, etc., Section 5.3) | User function | Logic, supervision state, effective attributes | Materialization | `P:impl/fusing/Ops.scala:60,279,327` |
+| User functions in linear stages (`MapStage`, `RecoverStage`, etc., Section 5.3) | User function | Logic, supervision state, effective attributes | Materialization | `P:impl/fusing/Ops.scala:60,279,327` |
 | `ThrottleStage` and 9 `async_time` builders | Rate, duration, user functions | Tokens, pending elements, timers | Materialization (`build_stage_logic(&self)`) | `P:impl/Throttle.scala:39,61` |
 | `KeepAliveStage` | Factory for injected element | Deadline and injection state | Logic at materialization; element on each injection | `P:impl/Timers.scala:238,295` |
 | `RetryFlow`, `RetryFlowCoordinator` | Inner builder, `decide_retry`, backoff config, jitter seed | Coordinator state, jitter sequence (derived from seed) | Materialization | `P:scaladsl/RetryFlow.scala:51-61`, `P:impl/RetryFlowCoordinator.scala:45,62` |
@@ -371,7 +371,7 @@ Upstream passes the same function object to every materialization (Section 2). F
 | fraktor entry point (`file:line`) | Upstream entry point (`file:line`) |
 |---|---|
 | `MapStage::new`, `try_new` (`K:kernel/operators/map_stage.rs:47,53`) | `map(f)` (`P:scaladsl/Flow.scala:1095`) |
-| `WireTapStage::new` (`wire_tap_stage.rs:46`) | `wireTap(f)` (`P:scaladsl/Flow.scala:1139`) |
+| `Flow::wire_tap_foreach`, `Source::wire_tap_foreach` (`K:kernel/dsl/flow.rs`, `K:kernel/dsl/source.rs`) | `wireTap(f)` (`P:scaladsl/Flow.scala:1139`) |
 | `DoOnFirstStage::new`, `try_new` (`do_on_first_stage.rs:46,52`) | `doOnFirst(f)` (`P:scaladsl/Flow.scala:1614`) |
 | `DoOnCancelStage::new` (`do_on_cancel_stage.rs:45`) | `doOnCancel(f)` (`P:scaladsl/Flow.scala:1634`) |
 | `MapErrorStage::new` (`map_error_stage.rs:44`) | `mapError(pf)` (`P:scaladsl/Flow.scala:1079`) |

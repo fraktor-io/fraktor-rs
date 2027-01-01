@@ -9053,6 +9053,16 @@
     ],
     "scope": "GroupedWeighted threshold flush and completion flush, GroupedAdjacentByWeighted key-change split and completion flush, Sliding windows and the partial-window flush on completion with step greater than n, and Intersperse start, inject and end delimiters, replayed step by step on the interpreter."
   },
+  "stream-wire-tap": {
+    "mbt": [
+      "stream-wire-tap",
+      "stream-wire-tap-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/wire_tap_contract.qnt#invariant"
+    ],
+    "scope": "wire_tap, wire_tap_foreach and try_wire_tap_foreach of Flow and Source: the stages that run, the order in which the main receiver and the tap get an element, a side sink that does not ask, leaves or fails, and a procedure that panics or returns an error under each supervision strategy."
+  },
   "stream-wire-tap-branch-decision": {
     "lean": [
       "tools/lean/product/StreamStage5/Proofs.lean#wire_tap_observer_does_not_control_upstream",

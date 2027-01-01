@@ -36,7 +36,7 @@ use crate::kernel::{
   operators::{
     basic_sources_sinks::{HeadSink, NeverSink, SeqStage, SinkValue, TakeLastSink},
     sink::{fanout_publisher::FanoutPublisherBridgeStage, CountSink, IgnoreStage, OnCompleteStage, SinkCompletion},
-    AccumulateStage, SinkStage,
+    AccumulateStage, MapStage, SinkStage,
   },
   shape::{FlowShape, Inlet, UniformFanOutShape},
   stage::CreateContext,
@@ -202,6 +202,15 @@ impl<In: Send + 'static> Sink<In, SinkCompletion> {
   #[must_use]
   pub fn foreach(f: impl Fn(In) + Send + Sync + 'static) -> Self {
     Flow::from_function(f).to_mat(Sink::ignore(), Keep::right).named("foreachSink")
+  }
+
+  /// Like [`foreach`](Self::foreach), supervising an `Err` of `f` as a thrown exception.
+  pub(super) fn try_foreach<E: Error + Send + Sync + 'static>(
+    f: impl Fn(In) -> Result<(), E> + Send + Sync + 'static,
+  ) -> Self {
+    Flow::from_graph(GraphFlow::from_flow_stage(MapStage::try_new(f)))
+      .to_mat(Sink::ignore(), Keep::right)
+      .named("foreachSink")
   }
 
   /// Calls `f` for each element and runs at most `parallelism` of the returned futures together

@@ -50,7 +50,6 @@ mod take_while_stage;
 mod typed_flow_stage;
 pub mod value_presented;
 pub mod windowing;
-mod wire_tap_stage;
 pub(crate) mod zip_with_index;
 
 pub use accumulate_stage::AccumulateStage;
@@ -71,4 +70,3 @@ pub use sink_stage::SinkStage;
 pub use source_stage::SourceStage;
 pub use take_while_stage::TakeWhileStage;
 pub use typed_flow_stage::TypedFlowStage;
-pub use wire_tap_stage::WireTapStage;
