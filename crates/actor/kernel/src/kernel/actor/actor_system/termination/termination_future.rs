@@ -35,21 +35,25 @@ use crate::kernel::actor::actor_system::termination::TerminationFailure;
 use crate::kernel::actor::Terminated;
 use crate::kernel::execution_host as kernel_execution_host;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+use fraktor_actor_domain::actor_system::{PayloadVerdict, TerminationState};
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
 #[path = "termination_future_test.rs"]
 mod tests;
 
-/// The state a [`TerminationFuture`] reads and the executor completes.
+/// The values a [`TerminationFuture`] reads and the executor completes.
 ///
-/// A completion keeps the first outcome, as Pekko's `Promise` does, and
+/// [`TerminationState`] decides what the end comes to, and which value stays
+/// here. A completion keeps the first outcome, as Pekko's `Promise` does, and
 /// hands out the wakers that were waiting so the caller can wake them
-/// after the lock is released. What it does not keep it hands out as well,
-/// because the lock must not be held while a value of the user drops.
+/// after the lock is released. What the slot does not keep it hands out as
+/// well, because the lock must not be held while a value of the user drops.
 pub(crate) struct TerminationSlot {
-  outcome: Option<Result<Terminated, TerminationFailure>>,
-  /// What the last failed report of the end raised, until the end completes.
+  state: TerminationState,
+  /// The end of the system, once it has ended without a failed report.
+  end: Option<Terminated>,
+  /// What the last failed report of the end raised.
   failure: Option<TerminationFailure>,
   wakers: Vec<Waker>,
   driver_waker: Option<Waker>,
@@ -57,35 +61,34 @@ pub(crate) struct TerminationSlot {
 
 impl TerminationSlot {
   fn new() -> Self {
-    Self { outcome: None, failure: None, wakers: Vec::new(), driver_waker: None }
+    Self { state: TerminationState::Pending, end: None, failure: None, wakers: Vec::new(), driver_waker: None }
   }
 
   fn outcome(&self) -> Option<Result<Terminated, TerminationFailure>> {
-    self.outcome.clone()
+    match self.state {
+      | TerminationState::Pending | TerminationState::Failing => None,
+      | TerminationState::Completed => self.end.clone().map(Ok),
+      | TerminationState::Failed => self.failure.clone().map(Err),
+    }
   }
 
   fn fail(&mut self, failure: TerminationFailure) -> Option<TerminationFailure> {
-    if self.outcome.is_some() {
-      Some(failure)
-    } else {
-      self.failure.replace(failure)
+    let (next, verdict) = self.state.report_failed();
+    self.state = next;
+    match verdict {
+      | PayloadVerdict::Keep => self.failure.replace(failure),
+      | PayloadVerdict::HandBack => Some(failure),
     }
   }
 
   fn complete(&mut self, end: Terminated) -> (Vec<Waker>, Option<Terminated>) {
-    if self.outcome.is_some() {
-      return (Vec::new(), Some(end));
-    }
-    let unused = match self.failure.take() {
-      | Some(failure) => {
-        self.outcome = Some(Err(failure));
-        Some(end)
-      },
-      | None => {
-        self.outcome = Some(Ok(end));
-        None
-      },
+    let (next, verdict) = self.state.complete();
+    self.state = next;
+    let unused = match verdict {
+      | PayloadVerdict::Keep => self.end.replace(end),
+      | PayloadVerdict::HandBack => Some(end),
     };
+    // Nobody registers a waker after the end, so a second completion finds none.
     let mut wakers = mem::take(&mut self.wakers);
     if let Some(driver) = self.driver_waker.take() {
       wakers.push(driver);
@@ -94,8 +97,8 @@ impl TerminationSlot {
   }
 
   fn register(&mut self, waker: &Waker) -> Option<Result<Terminated, TerminationFailure>> {
-    if let Some(outcome) = &self.outcome {
-      return Some(outcome.clone());
+    if let Some(outcome) = self.outcome() {
+      return Some(outcome);
     }
     if !self.wakers.iter().any(|registered| registered.will_wake(waker)) {
       self.wakers.push(waker.clone());
@@ -104,8 +107,8 @@ impl TerminationSlot {
   }
 
   fn register_driver(&mut self, cloned: Waker) -> (Option<Result<Terminated, TerminationFailure>>, Option<Waker>) {
-    if let Some(outcome) = &self.outcome {
-      return (Some(outcome.clone()), Some(cloned));
+    if let Some(outcome) = self.outcome() {
+      return (Some(outcome), Some(cloned));
     }
     if self.driver_waker.as_ref().is_some_and(|registered| registered.will_wake(&cloned)) {
       return (None, Some(cloned));
@@ -160,7 +163,7 @@ impl TerminationFuture {
 
   /// Returns whether the system has terminated.
   pub fn is_completed(&self) -> bool {
-    self.slot.with(|slot| slot.outcome.is_some())
+    self.slot.with(|slot| slot.state.has_ended())
   }
 
   /// Returns the outcome once the system has terminated, or `None` before.

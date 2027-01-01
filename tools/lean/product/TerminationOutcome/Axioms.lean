@@ -1,0 +1,21 @@
+import TerminationOutcome
+
+#print axioms TerminationOutcome.Proofs.a_failure_before_the_end_is_kept
+#print axioms TerminationOutcome.Proofs.an_end_without_a_failure_completes
+#print axioms TerminationOutcome.Proofs.an_end_after_a_failure_fails
+#print axioms TerminationOutcome.Proofs.an_ended_state_is_final
+#print axioms TerminationOutcome.Proofs.has_ended_refines
+#print axioms TerminationOutcome.Proofs.an_outcome_is_final
+#print axioms TerminationOutcome.Proofs.fail_eq
+#print axioms TerminationOutcome.Proofs.complete_eq
+#print axioms TerminationOutcome.Proofs.fail_keeps
+#print axioms TerminationOutcome.Proofs.the_last_failure_decides
+#print axioms TerminationOutcome.Proofs.every_slot_fits
+#print axioms TerminationOutcome.Proofs.no_failure_is_lost
+#print axioms TerminationOutcome.Proofs.no_end_is_lost
+#print axioms TerminationOutcome.Proofs.last_raised
+#print axioms TerminationOutcome.Proofs.driven_refines
+#print axioms TerminationOutcome.Proofs.a_second_drive_refines
+#print axioms TerminationOutcome.Proofs.only_a_handler_panic_fails_the_end
+#print axioms TerminationOutcome.Proofs.refutes_a_lost_handler_panic
+#print axioms TerminationOutcome.Proofs.refutes_the_first_handler_panic

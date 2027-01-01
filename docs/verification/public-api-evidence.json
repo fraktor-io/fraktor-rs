@@ -9306,6 +9306,15 @@
     "reason": "Target-portable reference-counted pointer type alias selecting alloc::sync::Arc or portable_atomic_util::Arc by target_has_atomic; carries no runtime state or branching logic of its own."
   },
   "termination-failure": {
+    "lean": [
+      "tools/lean/product/TerminationOutcome/Proofs.lean#the_last_failure_decides",
+      "tools/lean/product/TerminationOutcome/Proofs.lean#driven_refines",
+      "tools/lean/product/TerminationOutcome/Proofs.lean#an_outcome_is_final",
+      "tools/lean/product/TerminationOutcome/Proofs.lean#only_a_handler_panic_fails_the_end",
+      "tools/lean/product/TerminationOutcome/Proofs.lean#an_end_after_a_failure_fails",
+      "tools/lean/product/TerminationOutcome/Proofs.lean#an_ended_state_is_final",
+      "tools/lean/product/TerminationOutcome/Proofs.lean#has_ended_refines"
+    ],
     "mbt": [
       "termination-callback-end"
     ],
@@ -9313,7 +9322,7 @@
       "crates/actor/kernel/specs/interface/termination_callback_end_contract.qnt#onlyHandlerPanicFailsTheEnd",
       "crates/actor/kernel/specs/interface/termination_callback_end_contract.qnt#registeredCallbacksRunInReverseOrder"
     ],
-    "scope": "A log handler that panics as it takes the report of a failed termination callback, or of a scheduler that fails to stop, fails the end of the system with that panic. The callbacks left still run, and the last failed report decides. The replay reads TerminationFuture::result and the cause after every step. The tests of failed_end_report_test.rs and termination_future_test.rs read the same failure from DriveEnd::Failed and TerminationWaitError::Failed, which the replay does not read."
+    "scope": "A log handler that panics as it takes the report of a failed termination callback, or of a scheduler that fails to stop, fails the end of the system with that panic. The callbacks left still run, and the last failed report decides. The replay reads TerminationFuture::result and the cause after every step. The tests of failed_end_report_test.rs and termination_future_test.rs read the same failure from DriveEnd::Failed and TerminationWaitError::Failed, which the replay does not read. TerminationState and PayloadVerdict decide which value the future keeps. The Lean proofs cover every state, every list of failed reports, and whatever comes after the end."
   },
   "termination-future-await": {
     "mbt": [

@@ -20,12 +20,14 @@
 //! who finishes a system that its owner drops.
 
 mod caller_context;
+mod payload_verdict;
 mod runtime_choice;
 mod scheduler_thread_decision;
 mod scheduler_thread_input;
 mod system_drop_decision;
 mod system_drop_input;
 mod system_runner;
+mod termination_state;
 
 #[cfg(test)]
 mod caller_context_test;
@@ -39,9 +41,11 @@ mod system_drop_decision_test;
 mod system_runner_test;
 
 pub use caller_context::CallerContext;
+pub use payload_verdict::PayloadVerdict;
 pub use runtime_choice::RuntimeChoice;
 pub use scheduler_thread_decision::SchedulerThreadDecision;
 pub use scheduler_thread_input::SchedulerThreadInput;
 pub use system_drop_decision::SystemDropDecision;
 pub use system_drop_input::SystemDropInput;
 pub use system_runner::SystemRunner;
+pub use termination_state::TerminationState;

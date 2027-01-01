@@ -340,6 +340,14 @@ inductive actor_system.caller_context.CallerContext where
 | Async : actor_system.caller_context.CallerContext
 | Unknown : actor_system.caller_context.CallerContext
 
+/-- [fraktor_actor_domain::actor_system::payload_verdict::PayloadVerdict]
+    Source: 'crates/actor/domain/src/actor_system/payload_verdict.rs', lines 25:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_system.payload_verdict.PayloadVerdict where
+| Keep : actor_system.payload_verdict.PayloadVerdict
+| HandBack : actor_system.payload_verdict.PayloadVerdict
+
 /-- [fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice]
     Source: 'crates/actor/domain/src/actor_system/runtime_choice.rs', lines 26:0-39:1
     Visibility: public -/
@@ -396,6 +404,16 @@ structure actor_system.system_drop_input.SystemDropInput where
   runner : actor_system.system_runner.SystemRunner
   caller_may_block : Bool
   inside_own_work : Bool
+
+/-- [fraktor_actor_domain::actor_system::termination_state::TerminationState]
+    Source: 'crates/actor/domain/src/actor_system/termination_state.rs', lines 34:0-43:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_system.termination_state.TerminationState where
+| Pending : actor_system.termination_state.TerminationState
+| Failing : actor_system.termination_state.TerminationState
+| Completed : actor_system.termination_state.TerminationState
+| Failed : actor_system.termination_state.TerminationState
 
 /-- [fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict]
     Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 29:0-37:1
