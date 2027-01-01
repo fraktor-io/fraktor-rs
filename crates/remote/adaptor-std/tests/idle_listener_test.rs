@@ -42,6 +42,8 @@ use fraktor_remote_port::tcp::{ConnectionAcceptor, RemoteTcpIncomingPort, Remote
 const WINDOW: Duration = Duration::from_millis(300);
 /// The test itself sleeps once in each window. A look every 10 ms would make about 30.
 const FEW: i64 = 5;
+/// An idle listener uses almost no CPU during `WINDOW`; a busy-loop uses roughly `WINDOW`.
+const MAX_IDLE_CPU: Duration = Duration::from_millis(50);
 
 /// `duration` times `FRAKTOR_TEST_TIME_FACTOR`, so that a slow host gets more time.
 fn dilated(duration: Duration) -> Duration {
@@ -81,20 +83,38 @@ fn switches() -> i64 {
   unsafe { info.assume_init() }.pti_csw.into()
 }
 
-/// The host may disturb a window, but a thread that wakes up again and again is in each of them.
+fn timeval_to_duration(tv: libc::timeval) -> Duration {
+  let secs = u64::try_from(tv.tv_sec).unwrap_or(0);
+  let micros = u64::try_from(tv.tv_usec).unwrap_or(0);
+  Duration::from_secs(secs) + Duration::from_micros(micros)
+}
+
+/// Process user + system CPU time, which catches a busy-loop that makes few voluntary context switches.
+fn cpu_time() -> Duration {
+  let mut usage = MaybeUninit::<libc::rusage>::uninit();
+  // SAFETY: `usage` has room for the `rusage` that the call writes.
+  let status = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+  assert_eq!(status, 0, "{}", Error::last_os_error());
+  // SAFETY: the call has succeeded, so it has written all of `usage`.
+  let usage = unsafe { usage.assume_init() };
+  timeval_to_duration(usage.ru_utime) + timeval_to_duration(usage.ru_stime)
+}
+
+/// The host may disturb a window, but a thread that wakes up again and again or busy-loops is in each of them.
 fn assert_idle(moment: &str) {
   let mut windows = Vec::new();
   while windows.len() < 3 {
-    let before = switches();
+    let (before_switches, before_cpu) = (switches(), cpu_time());
     thread::sleep(dilated(WINDOW));
-    let seen = switches() - before;
+    let seen = switches() - before_switches;
+    let cpu = cpu_time().saturating_sub(before_cpu);
     assert!(seen > 0, "the host does not count the sleep of this thread");
-    if seen <= FEW {
+    if seen <= FEW && cpu <= MAX_IDLE_CPU {
       return;
     }
-    windows.push(seen);
+    windows.push((seen, cpu));
   }
-  panic!("{moment}, the listener wakes up without a reason: {windows:?}");
+  panic!("{moment}, the listener wakes up or busy-loops without a reason: {windows:?}");
 }
 
 #[test]
