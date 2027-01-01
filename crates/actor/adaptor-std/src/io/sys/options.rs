@@ -85,7 +85,15 @@ fn set_traffic_class(socket: &Socket, class: u8) -> Result<()> {
   if !socket.local_addr()?.is_ipv6() {
     return socket.set_tos_v4(u32::from(class));
   }
-  #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "freebsd"))]
+  #[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+  ))]
   socket.set_tclass_v6(u32::from(class))?;
   Ok(())
 }
