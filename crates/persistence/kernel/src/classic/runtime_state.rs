@@ -110,7 +110,7 @@ pub(super) struct RuntimeState<B: PersistentActorBehavior> {
   pub(super) journal_batch: DropOneByOne<VecDeque<PersistentEnvelope>>,
   pub(super) pending_invocations: DropOneByOne<VecDeque<PendingHandlerInvocation<B>>>,
   pub(super) pending_stashing_persist_invocations: u64,
-  pub(super) internal_stash: VecDeque<(Message, ActorRef)>,
+  pub(super) internal_stash: DropOneByOne<VecDeque<(Message, ActorRef)>>,
   /// Whether the message being handled is a journal response (`Eventsourced.scala:582-588`).
   pub(super) handling_journal_response: bool,
   pub(super) internal_stash_capacity: CapacityLimit,
@@ -143,7 +143,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       journal_batch: DropOneByOne::default(),
       pending_invocations: DropOneByOne::default(),
       pending_stashing_persist_invocations: 0,
-      internal_stash: VecDeque::new(),
+      internal_stash: DropOneByOne::default(),
       handling_journal_response: false,
       internal_stash_capacity: CapacityLimit::Unlimited,
       internal_stash_overflow_strategy: DropOneByOne(None),

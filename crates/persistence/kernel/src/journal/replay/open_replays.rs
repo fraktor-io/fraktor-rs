@@ -21,6 +21,7 @@ use core::{cell::RefCell, ptr};
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef,
+  drop_one_by_one::DropOneByOne,
   message::Message,
   sync::{Arc, LendCell},
 };
@@ -36,7 +37,7 @@ pub(super) struct Admission {
   pub(super) relay: ActorRef,
   /// The messages that say how the replay has ended. They name no replay, but a dead letter
   /// holds the message itself, so that one is known by its place in memory.
-  ends: Vec<Message>,
+  ends: DropOneByOne<Vec<Message>>,
 }
 
 impl Admission {
@@ -46,7 +47,7 @@ impl Admission {
     reply_to: ActorRef,
     relay: ActorRef,
   ) -> Self {
-    Self { guard, persistent_actor, reply_to, relay, ends: Vec::new() }
+    Self { guard, persistent_actor, reply_to, relay, ends: DropOneByOne(Vec::new()) }
   }
 
   pub(super) fn ends_with(&self, response: &ReplayResponse) -> bool {
