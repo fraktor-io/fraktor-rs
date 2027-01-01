@@ -509,7 +509,7 @@ fn a_direct_call_that_unwinds_leaves_an_actor_that_a_forced_end_ends() {
   let shared = executor.shared_arc();
 
   let unwound = panic::catch_unwind(AssertUnwindSafe(|| {
-    shared.receive_directly(&actor, Message::new("go"), shared.dead_letters())
+    shared.receive_directly(&actor, DropOneByOne(Some(Message::new("go"))), shared.dead_letters())
   }));
   assert!(unwound.is_err(), "nothing catches the failure");
   shared.force_release();

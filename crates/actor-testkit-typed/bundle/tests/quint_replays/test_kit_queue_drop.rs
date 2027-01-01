@@ -24,3 +24,6 @@ mod stage;
 mod stage_process;
 mod support;
 mod value;
+
+pub(crate) use support::text_of;
+pub(crate) use value::{Notes, Value};

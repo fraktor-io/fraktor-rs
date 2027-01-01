@@ -29,6 +29,7 @@ use crate::kernel::actor::error::{ActorCreationError, WatchMessageMismatchError}
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::actor::Props;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::executor::Executor;
 use crate::kernel::message::Message;
 use crate::kernel::sync;
@@ -78,6 +79,8 @@ impl WeakActorSystem {
   /// the behaviour because the handler already holds the cell.
   #[doc(hidden)]
   pub fn receive_directly(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome {
+    // The message belongs to this call until the behaviour takes it, also while the call fails.
+    let message = DropOneByOne(Some(message));
     Executor::lend(&self.upgrade(), |executor| executor.receive_directly(target, message, sender))
   }
 

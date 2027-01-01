@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor-testkit-typed/bundle/specs/boundary/assertion_message_drop_boundary.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/assertion_message_drop/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Typed actor MBT",
+  "role": "positive",
+  "negative_controls": [
+    "assertion-message-drop-mutants"
+  ],
+  "test": "assertion_message_drop::replay::the_failing_calls_follow_the_spec"
+}
