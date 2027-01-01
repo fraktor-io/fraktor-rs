@@ -18,6 +18,10 @@
 // without another command in between. Another thread publishes on the classic stream itself, as the
 // system does with a dead letter, so commands may run between `pick` and `tell`.
 //
+// The classic stream keeps a set of actors for each class. An actor that is subscribed there by its
+// classic reference as well is in the set once, whichever subscription came first. It gets an event
+// once and can read it, and the typed `Unsubscribe` ends both subscriptions.
+//
 // CAUTION (2026-12-18, #570): Rust has no class hierarchy at run time, so the stream only knows that
 // `DeadLetter` and `Dropped` are `AllDeadLetters` because the typed stream declares it, and a
 // subscriber gets the event as the type that it subscribed to.
@@ -31,6 +35,10 @@ module typed_event_stream_forwarder_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:551-564
   type Topic = AnyDeadLetter | OnlyDeadLetter
+
+  // Whether the actor is subscribed to `DeadLetter` by its classic reference too, before or after the typed subscription.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:40-42
+  type Classic = NoClassic | ClassicFirst | ClassicLast
 
   // Whether one actor listens to `AllDeadLetters` and to `DeadLetter`, what it has received, and how many events it was picked for.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-172
@@ -84,11 +92,23 @@ module typed_event_stream_forwarder_contract {
     if (who == First) state' = { ...state, first: subscribed(state.first, topic) }
     else state' = { ...state, second: subscribed(state.second, topic) }
 
-  // fraktor-added: picks the subscriber and the class.
+  // `eventStream.subscribe(actor, classOf[DeadLetter])` beside the typed subscription. The set of a class
+  // holds the actor once, so the order makes no difference. The typed subscription comes with it because
+  // a typed actor reads the event in the form of that one (#570).
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-160
+  action subscribeWith(who: Who, topic: Topic, classic: Classic): bool = {
+    val both = Set(OnlyDeadLetter, topic)
+    val topics = if (classic == NoClassic) Set(topic) else both
+    if (who == First) state' = { ...state, first: topics.fold(state.first, subscribed) }
+    else state' = { ...state, second: topics.fold(state.second, subscribed) }
+  }
+
+  // fraktor-added: picks the subscriber, the class, and the classic subscription beside it.
   action subscribe: bool = {
     nondet who = Set(First, Second).oneOf()
     nondet topic = Set(AnyDeadLetter, OnlyDeadLetter).oneOf()
-    subscribeTo(who, topic)
+    nondet classic = Set(NoClassic, ClassicFirst, ClassicLast).oneOf()
+    subscribeWith(who, topic, classic)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:43-45
@@ -197,6 +217,20 @@ module typed_event_stream_forwarder_contract {
     },
   }
 
+  // fraktor-added: negative control, a classic subscription that stands in the way of the later typed one, so the actor cannot read the event of the other thread.
+  action mutantClassicHidesTheEvent: bool = all {
+    state.publication == Idle,
+    not(listens(state.first, DeadLetter)),
+    state' = {
+      ...state,
+      first: pickedIf(subscribed(state.first, OnlyDeadLetter), true),
+      second: {
+        val second = listens(state.second, DeadLetter)
+        toldIf(pickedIf(state.second, second), second, DeadLetter)
+      },
+    },
+  }
+
   // fraktor-added: walks that may take the mutant.
   action mutantStepUnsubscribeLosesThePicked: bool = any { step, mutantUnsubscribeLosesThePicked }
 
@@ -205,6 +239,9 @@ module typed_event_stream_forwarder_contract {
 
   // fraktor-added: walks that may take the mutant.
   action mutantStepTellsPerTopic: bool = any { step, mutantTellsPerTopic }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepClassicHidesTheEvent: bool = any { step, mutantClassicHidesTheEvent }
 
   // Who was picked is told, once for each time, and nobody else is told.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-187
@@ -267,6 +304,23 @@ module typed_event_stream_forwarder_contract {
     .then(tell)
     .expect(state.first.received == [DeadLetter] and state.second.received == [] and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:156-172
+  run classicSubscriptionCountsOnceTest = init
+    .then(subscribeWith(First, OnlyDeadLetter, ClassicFirst))
+    .then(subscribeWith(Second, AnyDeadLetter, ClassicLast))
+    .then(pickFor(DeadLetter))
+    .then(tell)
+    .then(pickFor(Dropped))
+    .then(tell)
+    .then(unsubscribeOf(First))
+    .then(pickFor(DeadLetter))
+    .then(tell)
+    .expect(and {
+      state.first.received == [DeadLetter],
+      state.second.received == [DeadLetter, Dropped, DeadLetter],
+      invariant,
+    })
+
   // fraktor-added: the negative control breaks the invariant.
   run bugUnsubscribeLosesThePickedTest = init
     .then(subscribeTo(First, OnlyDeadLetter))
@@ -288,4 +342,10 @@ module typed_event_stream_forwarder_contract {
     .then(subscribeTo(First, OnlyDeadLetter))
     .then(mutantTellsPerTopic)
     .expect(state.first.received == [DeadLetter, DeadLetter] and not(everyPickIsToldOnce))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run bugClassicHidesTheEventTest = init
+    .then(subscribeTo(Second, OnlyDeadLetter))
+    .then(mutantClassicHidesTheEvent)
+    .expect(state.first.received == [] and state.second.received == [DeadLetter] and not(everyPickIsToldOnce))
 }

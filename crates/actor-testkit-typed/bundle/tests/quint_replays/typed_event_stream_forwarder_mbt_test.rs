@@ -17,7 +17,8 @@
 //! Replays crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt on the
 //! event stream of a real `ActorTestKit` (#431, #3957).
 //!
-//! `subscribe`, `unsubscribe` and `publish` are commands of the typed stream. `pick` and `tell` are one
+//! `subscribe`, `unsubscribe` and `publish` are commands of the typed stream. A `subscribe` may also
+//! subscribe the actor itself to the dead letters of the classic stream, before or after the command. `pick` and `tell` are one
 //! publication on the classic stream from a thread of its own. A function reference listens to the class
 //! of the event itself, so the stream tells it before the typed subscribers, on the thread of the
 //! publisher. It keeps the publication between `pick` and `tell`.
@@ -41,7 +42,11 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventClass,
 };
-use fraktor_actor_typed_kernel::eventstream::{AllDeadLetters, DeadLetter, Dropped, EventStream, EventStreamCommand};
+use fraktor_actor_typed_kernel::{
+  actor_ref::ActorRef,
+  adapter::typed::TypedActorRefOps,
+  eventstream::{AllDeadLetters, DeadLetter, Dropped, EventStream, EventStreamCommand},
+};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
@@ -72,6 +77,15 @@ enum Who {
 enum Topic {
   AnyDeadLetter,
   OnlyDeadLetter,
+}
+
+/// When the actor itself is subscribed on the classic stream as well.
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(tag = "tag")]
+enum Beside {
+  NoClassic,
+  ClassicFirst,
+  ClassicLast,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -165,12 +179,31 @@ impl Scene {
     self.settle();
   }
 
-  fn subscribe(&mut self, who: Who, topic: Topic) {
-    let subscriber = self.subscribers[who as usize].actor_ref();
+  fn subscribe(&mut self, who: Who, topic: Topic, classic: Beside) {
+    let subscriber = self.subscribers[who as usize].actor_ref().clone();
+    if classic == Beside::ClassicFirst {
+      self.subscribe_classic(&subscriber);
+    }
     self.command(match topic {
       | Topic::AnyDeadLetter => EventStream::subscribe(subscriber.narrow::<AllDeadLetters>()),
       | Topic::OnlyDeadLetter => EventStream::subscribe(subscriber.narrow::<DeadLetter>()),
     });
+    if classic == Beside::ClassicLast {
+      self.subscribe_classic(&subscriber);
+    }
+  }
+
+  fn subscribe_classic(&self, subscriber: &ActorRef<Got>) {
+    let stream = self.kit.system().classic().event_stream();
+    stream.subscribe(subscriber.to_classic(), EventClass::of::<ClassicDeadLetter>());
+  }
+
+  /// Publishes a dead letter on the classic stream once the classic subscription of the first actor is
+  /// there ahead of its typed one.
+  fn publish_after_classic_first(&mut self) {
+    self.subscribe(Who::First, Topic::OnlyDeadLetter, Beside::ClassicFirst);
+    self.pick(Event::DeadLetter);
+    self.tell();
   }
 
   fn unsubscribe(&mut self, who: Who) {
@@ -291,13 +324,14 @@ impl ReplayDriver for Subscriptions {
     }
     let scene = self.scene.as_mut().ok_or_else(|| io::Error::other("a walk starts with `init`"))?;
     match step.action_taken() {
-      | "subscribe" => scene.subscribe(pick(step, "who")?, pick(step, "topic")?),
+      | "subscribe" => scene.subscribe(pick(step, "who")?, pick(step, "topic")?, pick(step, "classic")?),
       | "unsubscribe" => scene.unsubscribe(pick(step, "who")?),
       | "publish" => scene.publish(pick(step, "event")?),
       | "pick" => scene.pick(pick(step, "event")?),
       | "tell" | "mutantTellsTheLaterSubscribers" => scene.tell(),
       | "mutantUnsubscribeLosesThePicked" => scene.unsubscribe(pick(step, "loser")?),
       | "mutantTellsPerTopic" => scene.publish(Event::DeadLetter),
+      | "mutantClassicHidesTheEvent" => scene.publish_after_classic_first(),
       | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     }
     Ok(())
@@ -367,9 +401,10 @@ fn assert_matches_the_model(mode: ReplayMode) {
 fn assert_rejects_each_mutant(mode: ReplayMode) {
   let (first, second, both) = (["first"].as_slice(), ["second"].as_slice(), ["first", "second"].as_slice());
   for (mutant, action, differing) in [
-    ("UnsubscribeLosesThePicked", "tell", [first, second].as_slice()),
-    ("TellsTheLaterSubscribers", "mutantTellsTheLaterSubscribers", &[first, second, both]),
+    ("UnsubscribeLosesThePicked", "tell", [first, second, both].as_slice()),
+    ("TellsTheLaterSubscribers", "mutantTellsTheLaterSubscribers", &[first, second]),
     ("TellsPerTopic", "mutantTellsPerTopic", &[first]),
+    ("ClassicHidesTheEvent", "mutantClassicHidesTheEvent", &[first]),
   ] {
     let walks = replay(mode, &format!("mutantStep{mutant}"));
     let divergences =

@@ -563,12 +563,14 @@ scenarios:
     pekko_sources:
       - slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-128
   SCN-ES-042:
-    quint_runs: [typed_event_stream_forwarder_contract::unsubscribeRemovesEverySubscriptionTest, typed_event_stream_forwarder_contract::subscribersGetTheSubclassesTest]
+    quint_runs: [typed_event_stream_forwarder_contract::unsubscribeRemovesEverySubscriptionTest, typed_event_stream_forwarder_contract::subscribersGetTheSubclassesTest, typed_event_stream_forwarder_contract::classicSubscriptionCountsOnceTest]
     quint_invariants: [typed_event_stream_forwarder_contract::everyPickIsToldOnce]
     quint_actions: [typed_event_stream_forwarder_contract::subscribe, typed_event_stream_forwarder_contract::unsubscribe, typed_event_stream_forwarder_contract::publish]
     mbt_replays: [mbt-replays/typed-event-stream-forwarder.json, mbt-replays/typed-event-stream-forwarder-mutants.json]
     rust_tests:
       - crates/actor-testkit-typed/bundle/tests/event_stream_spec.rs::system_event_stream_subscriber_listens_for_all_subclasses_of_events
+      - crates/actor-testkit-typed/bundle/tests/event_stream_classic_subscription_test.rs::a_typed_subscription_reads_the_events_of_an_earlier_classic_one
+      - crates/actor-testkit-typed/bundle/tests/event_stream_classic_subscription_test.rs::a_later_classic_subscription_leaves_the_typed_one_as_it_is
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/EventStreamAdapter.scala:35-45
       - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala:36-57
@@ -980,6 +982,10 @@ negative_control_runs:
     breaks: [logging_event_message_contract::textAndPatternReadMissingAsEmpty]
     mbt_replays: [mbt-replays/logging-event-message-mutants.json]
   typed_event_stream_forwarder_contract::bugTellsPerTopicTest:
+    ears_ids: [EARS-ES-037]
+    breaks: [typed_event_stream_forwarder_contract::everyPickIsToldOnce]
+    mbt_replays: [mbt-replays/typed-event-stream-forwarder-mutants.json]
+  typed_event_stream_forwarder_contract::bugClassicHidesTheEventTest:
     ears_ids: [EARS-ES-037]
     breaks: [typed_event_stream_forwarder_contract::everyPickIsToldOnce]
     mbt_replays: [mbt-replays/typed-event-stream-forwarder-mutants.json]

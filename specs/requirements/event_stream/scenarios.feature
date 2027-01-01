@@ -265,6 +265,7 @@ Feature: Subscribing, delivering, unsubscribing, log control, and suppression in
     When a Dropped and a DeadLetter are published, the first actor unsubscribes, and a DeadLetter is published again
     Then the first actor has received each of the first 2 events exactly 1 time, and the other actor each DeadLetter
     And the first actor does not receive the last event
+    And the same holds when an actor is subscribed to DeadLetter on the classic stream as well, before or after
 
   @SCN-ES-043 @EARS-ES-038 @status:reverse-draft
   Scenario: A typed subscriber receives the event that it was picked for before it unsubscribed

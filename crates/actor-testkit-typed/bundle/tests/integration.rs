@@ -95,6 +95,7 @@ mod effector_scope_spec;
 mod erased_context_access_mbt_test;
 mod erased_context_effects_mbt_test;
 mod erased_context_stack_mbt_test;
+mod event_stream_classic_subscription_test;
 mod event_stream_concurrent_reading_test;
 mod event_stream_concurrent_unsubscribe_test;
 mod event_stream_doc_test;

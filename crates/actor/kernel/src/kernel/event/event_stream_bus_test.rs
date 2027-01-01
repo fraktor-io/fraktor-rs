@@ -20,9 +20,12 @@ use std::sync::Arc;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::event::EventClass;
 use crate::kernel::event::EventStreamBus;
+use crate::kernel::event::Subscriber;
 use crate::kernel::executor::FunctionBoundary;
+use crate::kernel::tests::ChannelBoundary;
 
 impl EventStreamBus {
   /// Returns the subscribers an event of `class` reaches, in order.
@@ -83,4 +86,99 @@ fn an_upgraded_handle_keeps_the_table_alive_only_until_it_is_dropped() {
 
   drop(upgraded);
   assert!(weak.upgrade().is_none(), "no strong owner remains after the promoted handle is dropped");
+}
+
+struct Parent;
+struct OtherParent;
+struct Child;
+struct Grandchild;
+
+/// The same actor twice: told the events as they are, and handed them in a form of its own.
+struct TwoWays {
+  actor: ActorRef,
+  told: Subscriber,
+  handed: Subscriber,
+  by_tell: Arc<AtomicUsize>,
+  by_hand: Arc<AtomicUsize>,
+  _system: ActorSystem,
+}
+
+impl TwoWays {
+  fn new() -> Self {
+    let system = ActorSystem::new("two-ways", Arc::new(ChannelBoundary::new()));
+    let (actor, by_tell) = subscriber("pekko://two-ways/user/probe");
+    let by_hand = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&by_hand);
+    let handed = Subscriber::handed(actor.clone(), system.downgrade(), move |_| {
+      counted.fetch_add(1, Ordering::SeqCst);
+    });
+    Self { told: Subscriber::told(actor.clone()), actor, handed, by_tell, by_hand, _system: system }
+  }
+
+  /// How often the actor was told and handed an event since the last call.
+  fn taken(&self) -> (usize, usize) {
+    (self.by_tell.swap(0, Ordering::SeqCst), self.by_hand.swap(0, Ordering::SeqCst))
+  }
+}
+
+// A channel of Pekko holds the actor alone (`event/EventBus.scala:156-160`), so the second
+// subscription changes nothing, and the actor gets one event in the form that it can read.
+#[test]
+fn an_actor_is_handed_an_event_once_whichever_subscription_came_first() {
+  for handed_first in [false, true] {
+    let bus = EventStreamBus::new();
+    let actor = TwoWays::new();
+    let (first, second) = if handed_first { (&actor.handed, &actor.told) } else { (&actor.told, &actor.handed) };
+    let class = EventClass::of::<Child>();
+
+    assert!(bus.add(first, class));
+    assert!(!bus.add(second, class), "the channel has the actor already");
+    assert!(!bus.add(second, class));
+    assert_eq!(bus.subscribers().len(), 1);
+    bus.publish(Child);
+    assert_eq!(actor.taken(), (0, 1), "handed first: {handed_first}");
+
+    assert!(bus.unsubscribe(&actor.actor, class));
+    assert!(!bus.has_subscriptions(&actor.actor));
+    bus.publish(Child);
+    assert_eq!(actor.taken(), (0, 0));
+  }
+}
+
+#[test]
+fn both_entries_of_an_actor_follow_the_links_of_their_own_classes() {
+  let bus = EventStreamBus::new();
+  let actor = TwoWays::new();
+  let [parent, other, child, grandchild] = [
+    EventClass::of::<Parent>(),
+    EventClass::of::<OtherParent>(),
+    EventClass::of::<Child>(),
+    EventClass::of::<Grandchild>(),
+  ];
+  bus.declare_subclass(grandchild, child);
+  bus.declare_subclass(child, other);
+  assert!(bus.add(&actor.told, other));
+  bus.publish(Grandchild);
+  assert_eq!(actor.taken(), (1, 0));
+
+  // A link that comes later brings the handing over down to the channels that have the actor.
+  assert!(bus.add(&actor.handed, parent));
+  bus.declare_subclass(child, parent);
+  bus.publish(Child);
+  bus.publish(Grandchild);
+  assert_eq!(actor.taken(), (0, 2));
+  bus.publish(OtherParent);
+  assert_eq!(actor.taken(), (1, 0), "nothing hands over the events of the other class");
+
+  // What is left below is the subscription to the other class.
+  assert!(bus.unsubscribe(&actor.actor, parent));
+  bus.publish(Child);
+  bus.publish(Grandchild);
+  assert_eq!(actor.taken(), (2, 0));
+
+  bus.unsubscribe_all(&actor.actor);
+  bus.publish(Grandchild);
+  bus.publish(OtherParent);
+  assert_eq!(actor.taken(), (0, 0));
+  assert!(!bus.has_subscriptions(&actor.actor));
 }
