@@ -20,18 +20,16 @@ use alloc::{boxed::Box, format, string::String, vec};
 use core::{error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogClass, LogMarker};
-use fraktor_stream_domain::{
-  actor_interop::{LogEventKind, LogLevelsPolicy},
-  supervision::SupervisionOutcome,
-};
+use fraktor_stream_domain::actor_interop::{LogEventKind, LogLevelsPolicy};
 
 use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{
   attributes::{Attributes, LogLevelsAttribute},
+  buffer::release,
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -175,15 +173,18 @@ impl<T: Send + 'static> InOutHandler for LogWithMarkerCore<T> {
         | Ok((marker, extracted)) => {
           self.emit_with_marker(marker, LogEventKind::Element, || format!("[{}] Element: {extracted}", self.name));
         },
-        | Err(error) => match self.decider.resolve_outcome(&error) {
-          | SupervisionOutcome::FailStage => {
-            self.terminated = true;
-            cx.fail_stage(error);
-            return Ok(());
-          },
-          | SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull => {
-            return cx.pull(InletId::new(0)).map_err(StreamError::from_protocol);
-          },
+        | Err(error) => {
+          release(elem);
+          match self.decider.rule(error)? {
+            | SupervisionRuling::Fail(error) => {
+              self.terminated = true;
+              cx.fail_stage(error);
+              return Ok(());
+            },
+            | SupervisionRuling::Resume | SupervisionRuling::Restart => {
+              return cx.pull(InletId::new(0)).map_err(StreamError::from_protocol);
+            },
+          }
         },
       }
     }

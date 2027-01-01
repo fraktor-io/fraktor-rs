@@ -18,15 +18,13 @@
 
 use alloc::{boxed::Box, vec, vec::Vec};
 
-use fraktor_stream_domain::supervision::SupervisionOutcome;
-
 use crate::kernel::{
   buffer::{release, release_each, ElementBuffer},
   error::StreamError,
   operators::FlowStage,
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -86,15 +84,14 @@ struct GroupedAdjacentInHandler<T, K> {
 
 impl<T: Send + 'static, K: PartialEq + Send + 'static> GroupedAdjacentInHandler<T, K> {
   fn supervise(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    match self.decider.resolve_outcome(&error) {
-      | SupervisionOutcome::FailStage => {
+    match self.decider.rule(error)? {
+      | SupervisionRuling::Fail(error) => {
         cx.fail_stage(error);
         return Ok(());
       },
-      | SupervisionOutcome::DropAndPull => {},
-      | SupervisionOutcome::ResetAndPull => release_each(self.reset()),
+      | SupervisionRuling::Resume => {},
+      | SupervisionRuling::Restart => release_each(self.reset()),
     }
-    release(error);
     pull_if_needed(cx)
   }
 

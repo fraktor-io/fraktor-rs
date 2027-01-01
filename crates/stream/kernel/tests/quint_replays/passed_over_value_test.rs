@@ -26,7 +26,7 @@ use super::{
   marked_value::{Event, Journal, Marked, Meeting, Seats, Value, VALUES},
   passed_over_messages::cancels_a_forgotten_group,
   passed_over_operators::{calls_of_a_tap, failure_of_a_map},
-  passed_over_site::{reach, restarting, resuming, undecided, Signal, Site, PLAIN},
+  passed_over_site::{reach, restarting, resuming, undecided, Deciding, Signal, Site, PLAIN},
 };
 
 const IN_CHILD: &str = "FRAKTOR_STREAM_PASSED_OVER_CHILD";
@@ -57,10 +57,10 @@ fn in_child_processes(name: &str, count: usize, body: impl FnOnce(&BTreeSet<Valu
 }
 
 /// Lets `site` pass its first `count` values over, of which `brittle` panic. Each is released, and `signal` follows.
-fn passes_over(site: Site, count: usize, signal: Signal, brittle: &BTreeSet<Value>) {
+fn passes_over(site: Site, deciding: Deciding, count: usize, signal: Signal, brittle: &BTreeSet<Value>) {
   let journal = Journal::default();
   let seats = Seats::new(Marked::three(brittle, Meeting::Aborts, &journal));
-  let end = reach(site, &seats, &journal);
+  let end = reach(site, deciding, &seats, &journal);
   assert_eq!(journal.events(), [], "{site:?} has released a value before");
   let heard = end();
   let (mut released, mut panicked) = (BTreeSet::new(), BTreeSet::new());
@@ -72,7 +72,10 @@ fn passes_over(site: Site, count: usize, signal: Signal, brittle: &BTreeSet<Valu
   }
   assert_eq!(released, BTreeSet::from_iter(VALUES[..count].iter().copied()), "{site:?} releases other values");
   assert_eq!(panicked, *brittle, "{site:?}");
-  assert_eq!(heard.signal, signal, "{site:?} goes on in another way");
+  assert_eq!(heard.signal, signal, "{site:?} goes on in another way: {:?}", heard.cause);
+  if deciding == Deciding::Fails {
+    assert_eq!(heard.cause.as_deref(), Some("the decider"), "{site:?}");
+  }
 }
 
 macro_rules! passes_over {
@@ -81,7 +84,7 @@ macro_rules! passes_over {
       #[test]
       fn $name() {
         in_child_processes(stringify!($name), $count, |brittle| {
-          passes_over(Site::$site, $count, Signal::$signal, brittle);
+          passes_over(Site::$site, Deciding::Answers, $count, Signal::$signal, brittle);
         });
       }
     )*
@@ -186,12 +189,162 @@ passes_over! {
   split_refuses: SplitRefuses, 1, Failure;
   split_left: SplitLeft, 1, Demand;
   split_left_at_end: SplitLeftAtEnd, 1, Demand;
+  split_leaves: SplitLeaves, 1, Demand;
+  map_skips: MapSkips, 1, Demand;
+  collect_skips: CollectSkips, 1, Demand;
+  scan_skips: ScanSkips, 1, Demand;
+  zip_with_skips: ZipWithSkips, 1, Demand;
+  zip_with_n_skips: ZipWithNSkips, 1, Demand;
+  scan_async_refuses: ScanAsyncRefuses, 1, Demand;
+  scan_async_skips: ScanAsyncSkips, 1, Demand;
+  filter_skips: FilterSkips, 2, Demand;
+  take_while_skips: TakeWhileSkips, 2, Demand;
+  limit_weighted_skips: LimitWeightedSkips, 2, Demand;
+  log_skips: LogSkips, 2, Demand;
+  log_with_marker_skips: LogWithMarkerSkips, 2, Demand;
+  do_on_first_skips: DoOnFirstSkips, 2, Demand;
+  do_on_first_restarts: DoOnFirstRestarts, 2, Demand;
+  throttle_skips: ThrottleSkips, 2, Demand;
+  group_skips: GroupSkips, 2, Demand;
+  junction_skips: JunctionSkips, 2, Demand;
+  iterator_ends: IteratorEnds, 1, Completion;
+  resource_skips: ResourceSkips, 1, Element;
+  resource_restarts: ResourceRestarts, 1, Element;
+  filter_leaves_out: FilterLeavesOut, 1, Demand;
+  take_while_ends: TakeWhileEnds, 1, Completion;
+  limit_weighted_ends: LimitWeightedEnds, 1, Failure;
 }
 
 #[cfg(feature = "blocking-api")]
 passes_over! {
   ask_mismatch: AskMismatch, 1, Failure;
   ask_skips: AskSkips, 1, Demand;
+}
+
+macro_rules! ends_undecided {
+  ($($name:ident: $site:ident, $count:expr, $signal:ident;)*) => {
+    /// A decider that throws leaves the handler, and its exception fails the stage in place of the error
+    /// (`Ops.scala:75-80`, `GraphInterpreter.scala:454-472`).
+    mod undecided {
+      use super::{in_child_processes, passes_over, Deciding, Signal, Site};
+
+      $(
+        #[test]
+        fn $name() {
+          in_child_processes(concat!("undecided::", stringify!($name)), $count, |brittle| {
+            passes_over(Site::$site, Deciding::Fails, $count, Signal::$signal, brittle);
+          });
+        }
+      )*
+
+      #[cfg(feature = "blocking-api")]
+      #[test]
+      fn ask_skips() {
+        in_child_processes("undecided::ask_skips", 1, |brittle| {
+          passes_over(Site::AskSkips, Deciding::Fails, 1, Signal::Failure, brittle);
+        });
+      }
+    }
+  };
+}
+
+ends_undecided! {
+  map_async_skips: MapAsyncSkips, 2, Failure;
+  map_async_skips_later: MapAsyncSkipsLater, 2, Failure;
+  map_async_refuses: MapAsyncRefuses, 1, Failure;
+  unordered_skips: UnorderedSkips, 2, Failure;
+  unordered_skips_later: UnorderedSkipsLater, 2, Failure;
+  unordered_refuses: UnorderedRefuses, 1, Failure;
+  partitioned_skips: PartitionedSkips, 3, Failure;
+  partitioned_refuses: PartitionedRefuses, 2, Failure;
+  batch_skips: BatchSkips, 2, Failure;
+  batch_restarts: BatchRestarts, 3, Failure;
+  batch_skips_pending: BatchSkipsPending, 2, Failure;
+  batch_skips_last: BatchSkipsLast, 1, Failure;
+  expand_skips: ExpandSkips, 1, Failure;
+  expand_iterator_fails: ExpandIteratorFails, 2, Failure;
+  adjacent_restarts: AdjacentRestarts, 3, Failure;
+  adjacent_skips: AdjacentSkips, 2, Failure;
+  stateful_restarts: StatefulRestarts, 3, Failure;
+  concat_skips: ConcatSkips, 1, Failure;
+  aggregate_skips: AggregateSkips, 1, Failure;
+  aggregate_skips_last: AggregateSkipsLast, 1, Failure;
+  foreach_skips: ForeachSkips, 1, Cancellation;
+  iterable_skips: IterableSkips, 1, Failure;
+  iterable_restarts: IterableRestarts, 1, Failure;
+  iterator_skips: IteratorSkips, 1, Failure;
+  iterator_restarts: IteratorRestarts, 2, Failure;
+  iterator_created_again: IteratorCreatedAgain, 1, Failure;
+  context_skips: ContextSkips, 1, Failure;
+  split_skips: SplitSkips, 2, Failure;
+  split_leaves: SplitLeaves, 1, Failure;
+  map_skips: MapSkips, 1, Failure;
+  collect_skips: CollectSkips, 1, Failure;
+  scan_skips: ScanSkips, 1, Failure;
+  zip_with_skips: ZipWithSkips, 1, Failure;
+  zip_with_n_skips: ZipWithNSkips, 1, Failure;
+  scan_async_refuses: ScanAsyncRefuses, 1, Failure;
+  scan_async_skips: ScanAsyncSkips, 1, Failure;
+  filter_skips: FilterSkips, 2, Failure;
+  take_while_skips: TakeWhileSkips, 2, Failure;
+  limit_weighted_skips: LimitWeightedSkips, 2, Failure;
+  log_skips: LogSkips, 2, Failure;
+  log_with_marker_skips: LogWithMarkerSkips, 2, Failure;
+  do_on_first_skips: DoOnFirstSkips, 2, Failure;
+  do_on_first_restarts: DoOnFirstRestarts, 2, Failure;
+  throttle_skips: ThrottleSkips, 2, Failure;
+  group_skips: GroupSkips, 2, Failure;
+  junction_skips: JunctionSkips, 2, Failure;
+  iterator_ends: IteratorEnds, 1, Failure;
+  resource_skips: ResourceSkips, 1, Failure;
+  resource_restarts: ResourceRestarts, 1, Failure;
+}
+
+/// `groupBy` goes on for the other consumers when that exception fails the consumer of one substream
+/// (`StreamOfStreams.scala:560-566`).
+#[test]
+fn substream_releases_its_error_when_its_decider_panics() {
+  in_child_processes("substream_releases_its_error_when_its_decider_panics", 1, |brittle| {
+    releases_its_error(brittle, |seats, journal| {
+      reach(Site::SubstreamSkips, Deciding::Fails, seats, journal)();
+    });
+  });
+}
+
+macro_rules! passes_over_when_restarted {
+  ($($name:ident: $site:ident, $count:expr;)*) => {
+    /// `Restart` asks for the next element too (`Ops.scala:77-80`).
+    mod restarted {
+      use super::{in_child_processes, passes_over, Deciding, Signal, Site};
+
+      $(
+        #[test]
+        fn $name() {
+          in_child_processes(concat!("restarted::", stringify!($name)), $count, |brittle| {
+            passes_over(Site::$site, Deciding::Restarts, $count, Signal::Demand, brittle);
+          });
+        }
+      )*
+    }
+  };
+}
+
+passes_over_when_restarted! {
+  map: MapSkips, 1;
+  collect: CollectSkips, 1;
+  zip_with: ZipWithSkips, 1;
+  zip_with_n: ZipWithNSkips, 1;
+  scan_async_refuses: ScanAsyncRefuses, 1;
+  scan_async: ScanAsyncSkips, 1;
+  filter: FilterSkips, 2;
+  take_while: TakeWhileSkips, 2;
+  limit_weighted: LimitWeightedSkips, 2;
+  log: LogSkips, 2;
+  log_with_marker: LogWithMarkerSkips, 2;
+  do_on_first: DoOnFirstSkips, 2;
+  throttle: ThrottleSkips, 2;
+  group_by: GroupSkips, 2;
+  partition: JunctionSkips, 2;
 }
 
 /// The function of `wireTap` runs in `map`, which goes on after an error that is resumed or restarted

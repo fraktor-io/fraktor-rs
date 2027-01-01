@@ -102,6 +102,7 @@ mod passed_over_messages;
 mod passed_over_operators;
 mod passed_over_ports;
 mod passed_over_site;
+mod passed_over_supervised;
 mod passed_over_value_mbt_test;
 mod passed_over_value_test;
 mod port_protocol_mbt_test;

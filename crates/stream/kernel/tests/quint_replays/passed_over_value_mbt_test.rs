@@ -31,7 +31,7 @@ use super::{
   mbt_support_test::{
     assert_rejects_cached_run_mutants, assert_rejects_mutants, pick, replay_cached_runs, replay_mbt, Mutant,
   },
-  passed_over_site::{reach, End, Heard, Signal, Site, PLAIN},
+  passed_over_site::{reach, Deciding, End, Heard, Signal, Site, PLAIN},
 };
 
 const SPEC: &str = "specs/interface/passed_over_value_release_contract.qnt";
@@ -42,13 +42,13 @@ const RUNS: &[(&str, usize)] = &[
   ("anUnorderedAnswerPassesItsFutureTest", 22),
   ("anAnswerOfAPartitionPassesItsFutureAndItsKeyTest", 25),
   #[cfg(feature = "blocking-api")]
-  ("aReplyThatIsNoAnswerPassesTest", 8),
+  ("aReplyThatIsNoAnswerPassesTest", 12),
   ("anAnswerOfASourcePassesItsFutureTest", 8),
   ("aMessageToASourcePassesTest", 12),
   ("aMessageThatIsAcknowledgedPassesTest", 8),
   ("aReplyThatIsNoAcknowledgementPassesTest", 4),
   ("aHubPassesAnElementWithoutAConsumerTest", 12),
-  ("aGroupPassesItsKeyTest", 8),
+  ("aGroupPassesItsKeyTest", 13),
   ("aSwitchPassesAnElementThatWaitsTest", 4),
   ("aZipPassesItsLatestElementTest", 4),
   ("aLateCompletionPassesItsValueTest", 16),
@@ -64,10 +64,18 @@ const RUNS: &[(&str, usize)] = &[
   ("aConcatenationPassesItsIteratorTest", 22),
   ("anAggregationPassesItsErrorTest", 8),
   ("aFunctionBehindAStagePassesItsErrorTest", 17),
-  ("aSourcePassesItsIteratorTest", 21),
+  ("aSourcePassesItsIteratorTest", 25),
   ("aRecoveryPassesTheFailureAndItsSourceTest", 17),
   ("aFlowWithContextPassesAPairTest", 36),
-  ("aSplitPassesItsElementTest", 21),
+  ("aSplitPassesItsElementTest", 25),
+  ("aFunctionPassesItsErrorTest", 20),
+  ("aFunctionPassesItsErrorAndItsElementTest", 40),
+  ("aJunctionPassesItsErrorTest", 13),
+  ("aResourcePassesTheErrorOfItsReadTest", 8),
+  ("aRefusedElementPassesTest", 12),
+  ("aDeciderThatFailsPassesTheErrorTest", 96),
+  ("aDeciderThatFailsPassesTheErrorAndAnElementTest", 105),
+  ("aDeciderThatFailsPassesThreeValuesTest", 24),
   ("onePanicKeepsNoQuietValueTest", 6),
   ("aQuietValueGoesWithoutAPanicTest", 4),
 ];
@@ -75,7 +83,7 @@ const RUNS: &[(&str, usize)] = &[
 const RELEASED: &str = "      released: s.seen.released.union(Set(value)),\n";
 const PANICKED: &str = "      panicked: if (panics) s.seen.panicked.union(Set(value)) else s.seen.panicked,\n";
 const NOT_MET: &str = "      met: 0,\n";
-const SIGNAL: &str = "      signal: nextSignal(s.site),\n";
+const SIGNAL: &str = "      signal: nextSignal(s.site, s.undecided),\n";
 
 const MUTANTS: &[Mutant<'_>] = &[
   // What `batch` did before #3975: the element and the error were dropped at the end of one block.
@@ -104,58 +112,74 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "BugAPanicOfAFutureTakesThePlaceOfItsAnswer",
     run: "anAnswerOfMapAsyncPassesItsFutureTest",
-    edits: &[(SIGNAL, "      signal: if (s.site == MapAsyncAnswers and s.seen.panicked != Set()) Panic else nextSignal(s.site),\n")],
+    edits: &[(SIGNAL, "      signal: if (s.site == MapAsyncAnswers and s.seen.panicked != Set()) Panic else nextSignal(s.site, s.undecided),\n")],
     violates: ("aPanicReplacesNoSignal", "finish"),
     diverges: r#"anAnswerOfMapAsyncPassesItsFutureTest step 3 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Element"}"#,
   },
   Mutant {
     name: "BugAPanicOfAnUnorderedFutureTakesThePlaceOfItsAnswer",
     run: "anUnorderedAnswerPassesItsFutureTest",
-    edits: &[(SIGNAL, "      signal: if (s.site == UnorderedAnswers and s.seen.panicked != Set()) Panic else nextSignal(s.site),\n")],
+    edits: &[(SIGNAL, "      signal: if (s.site == UnorderedAnswers and s.seen.panicked != Set()) Panic else nextSignal(s.site, s.undecided),\n")],
     violates: ("aPanicReplacesNoSignal", "finish"),
     diverges: r#"anUnorderedAnswerPassesItsFutureTest step 3 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Element"}"#,
   },
   Mutant {
     name: "BugAPanicOfAMessageTakesThePlaceOfItsElement",
     run: "aMessageToASourcePassesTest",
-    edits: &[(SIGNAL, "      signal: if (s.site == ActorGives and s.seen.panicked != Set()) Panic else nextSignal(s.site),\n")],
+    edits: &[(SIGNAL, "      signal: if (s.site == ActorGives and s.seen.panicked != Set()) Panic else nextSignal(s.site, s.undecided),\n")],
     violates: ("aPanicReplacesNoSignal", "finish"),
     diverges: r#"aMessageToASourcePassesTest step 3 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Element"}"#,
   },
   Mutant {
     name: "BugAPanicOfALateFailureLeavesTheQueue",
     run: "aLateCompletionPassesItsValueTest",
-    edits: &[(SIGNAL, "      signal: if (s.site == QueueFailsTwice and s.seen.panicked != Set()) Panic else nextSignal(s.site),\n")],
+    edits: &[(SIGNAL, "      signal: if (s.site == QueueFailsTwice and s.seen.panicked != Set()) Panic else nextSignal(s.site, s.undecided),\n")],
     violates: ("aPanicReplacesNoSignal", "finish"),
     diverges: r#"aLateCompletionPassesItsValueTest step 3 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Answer"}"#,
   },
   Mutant {
     name: "BugAPanicOfTheCauseFailsTheQueue",
     run: "aCancelledQueuePassesTheCauseTest",
-    edits: &[(SIGNAL, "      signal: if (s.site == QueueSourceLeft and s.seen.panicked != Set()) Panic else nextSignal(s.site),\n")],
+    edits: &[(SIGNAL, "      signal: if (s.site == QueueSourceLeft and s.seen.panicked != Set()) Panic else nextSignal(s.site, s.undecided),\n")],
     violates: ("aPanicReplacesNoSignal", "finish"),
     diverges: r#"aCancelledQueuePassesTheCauseTest step 3 Finish.signal: expected {"tag":"Panic"}, got {"tag":"Answer"}"#,
   },
   Mutant {
     name: "BugAPanicOfAForgottenElementKeepsTheDemand",
     run: "aPullThatNobodyWaitsForPassesTheElementTest",
-    edits: &[(SIGNAL, "      signal: if (s.site == QueueSinkForgotten and s.seen.panicked != Set()) Unheard else nextSignal(s.site),\n")],
+    edits: &[(SIGNAL, "      signal: if (s.site == QueueSinkForgotten and s.seen.panicked != Set()) Unheard else nextSignal(s.site, s.undecided),\n")],
     violates: ("aPanicReplacesNoSignal", "finish"),
     diverges: r#"aPullThatNobodyWaitsForPassesTheElementTest step 3 Finish.signal: expected {"tag":"Unheard"}, got {"tag":"Demand"}"#,
   },
   Mutant {
     name: "BugAPanicOfAnUngrabbedElementKeepsTheDemand",
     run: "aPortPassesTheElementOfItsSlotTest",
-    edits: &[(SIGNAL, "      signal: if (s.site == UngrabbedPull and s.seen.panicked != Set()) Unheard else nextSignal(s.site),\n")],
+    edits: &[(SIGNAL, "      signal: if (s.site == UngrabbedPull and s.seen.panicked != Set()) Unheard else nextSignal(s.site, s.undecided),\n")],
     violates: ("aPanicReplacesNoSignal", "finish"),
     diverges: r#"aPortPassesTheElementOfItsSlotTest step 3 Finish.signal: expected {"tag":"Unheard"}, got {"tag":"Demand"}"#,
   },
   Mutant {
     name: "BugAPanicOfAnUngrabbedElementKeepsTheCancellation",
     run: "aPortPassesTheElementOfItsSlotTest",
-    edits: &[(SIGNAL, "      signal: if (s.site == UngrabbedCancel and s.seen.panicked != Set()) Unheard else nextSignal(s.site),\n")],
+    edits: &[(SIGNAL, "      signal: if (s.site == UngrabbedCancel and s.seen.panicked != Set()) Unheard else nextSignal(s.site, s.undecided),\n")],
     violates: ("aPanicReplacesNoSignal", "finish"),
     diverges: r#"aPortPassesTheElementOfItsSlotTest step 7 Finish.signal: expected {"tag":"Unheard"}, got {"tag":"Cancellation"}"#,
+  },
+  // What `filter` and its neighbours did before #4057: the error was dropped behind the demand, in the handler.
+  Mutant {
+    name: "BugAPanicOfAResumedErrorFailsTheStage",
+    run: "aFunctionPassesItsErrorAndItsElementTest",
+    edits: &[(SIGNAL, "      signal: if (s.site == FilterSkips and s.seen.panicked != Set()) Failure else nextSignal(s.site, s.undecided),\n")],
+    violates: ("aPanicReplacesNoSignal", "finish"),
+    diverges: r#"aFunctionPassesItsErrorAndItsElementTest step 4 Finish.signal: expected {"tag":"Failure"}, got {"tag":"Demand"}"#,
+  },
+  // And when the decider failed: its panic unwound over the error.
+  Mutant {
+    name: "BugTheDeciderPanicsOverTheError",
+    run: "aDeciderThatFailsPassesTheErrorTest",
+    edits: &[(NOT_MET, "      met: if (panics and s.undecided) s.seen.met + 1 else s.seen.met,\n")],
+    violates: ("noTwoPanicsMeet", "releasePanics"),
+    diverges: "aDeciderThatFailsPassesTheErrorTest step 2 ReleasePanics.met: expected 1, got 0",
   },
 ];
 
@@ -168,7 +192,7 @@ struct Seen {
   met: usize,
 }
 
-type Reach = fn(Site, &Seats, &Journal) -> End;
+type Reach = fn(Site, Deciding, &Seats, &Journal) -> End;
 
 /// A site with its values.
 struct PassingOver {
@@ -214,7 +238,8 @@ impl ReplayDriver for PassingOver {
       | "Begin" => {
         *self = Self::new(self.reach);
         let seats = Seats::new(Marked::three(&pick(step, "brittle"), Meeting::Counted, &self.journal));
-        self.end = Some((self.reach)(pick(step, "site"), &seats, &self.journal));
+        let deciding = if pick(step, "undecided") { Deciding::Fails } else { Deciding::Answers };
+        self.end = Some((self.reach)(pick(step, "site"), deciding, &seats, &self.journal));
         self.seats = Some(seats);
       },
       | "PassOver" => {
@@ -272,7 +297,7 @@ fn nothing_held() -> PassingOver {
 }
 
 /// A broken site: a stage that drops the value in its handler as any other one, ahead of the element.
-fn drops_plainly(_: Site, seats: &Seats, journal: &Journal) -> End {
+fn drops_plainly(_: Site, _: Deciding, seats: &Seats, journal: &Journal) -> End {
   let seats = seats.clone();
   let flow = Flow::from_function(move |number| {
     drop(seats.take(0));

@@ -132,6 +132,8 @@ struct Buffer<I, K, O> {
   order: PartitionOrder,
   map: Arc<Map<I, K, O>>,
   decider: SupervisionDecider,
+  /// The decider has panicked. That leaves the handler, where every other error only fails the stage.
+  undecided: bool,
   failure_log: FailureLog,
 }
 
@@ -146,6 +148,19 @@ impl<I, K, O> Drop for Buffer<I, K, O> {
 }
 
 impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
+  /// Releases `error` if the stage goes on behind it. Returns it, or the panic of the decider, if it does not.
+  fn supervise(&mut self, error: StreamError) -> Result<(), StreamError> {
+    let judged = self.decider.judge(error);
+    self.undecided = judged.is_err();
+    let (directive, error) = judged?;
+    if directive == SupervisionDirective::Stop {
+      return Err(error);
+    }
+    self.failure_log.resumed(&error);
+    release(error);
+    Ok(())
+  }
+
   fn submit(&mut self, element: I, key: K, callback: &AsyncCallback<u64>) -> Result<(), StreamError> {
     self.budget = self.budget.take().ok_or_else(|| StreamError::from_message("partitioned map buffer full"))?;
     let start = !self.slots.iter().any(|s| s.key == key);
@@ -195,10 +210,8 @@ impl<I, K: Clone + Eq, O> Buffer<I, K, O> {
   fn finish(&mut self, index: usize, result: Result<Option<O>, StreamError>) -> Result<(), StreamError> {
     let value = match result {
       | Ok(value) => value,
-      | Err(error) if self.decider.decide(&error) == SupervisionDirective::Stop => return Err(error),
       | Err(error) => {
-        self.failure_log.resumed(&error);
-        release(error);
+        self.supervise(error)?;
         None
       },
     };
@@ -276,14 +289,16 @@ fn handle<I, K: Clone + Eq, O: Send + 'static>(
   shared: &Shared<I, K, O>,
   cx: &mut StageContext<'_>,
   event: impl FnOnce(&mut Buffer<I, K, O>) -> Result<(), StreamError>,
-) {
-  let Some(mut buffer) = shared.with(Option::take) else { return };
+) -> Result<(), StreamError> {
+  let Some(mut buffer) = shared.with(Option::take) else { return Ok(()) };
   match event(&mut buffer).and_then(|()| buffer.advance(cx)) {
     | Ok(()) => {
       drop(shared.with(|slot| slot.replace(buffer)));
     },
+    | Err(decider_panic) if buffer.undecided => return Err(decider_panic),
     | Err(error) => cx.fail_stage(error),
   }
+  Ok(())
 }
 
 impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> InHandler for Ports<I, K, O> {
@@ -293,27 +308,19 @@ impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> InHan
       | Ok(key) => buffer.submit(element, key, &self.callback),
       | Err(error) => {
         release(element);
-        if buffer.decider.decide(&error) == SupervisionDirective::Stop {
-          return Err(error);
-        }
-        buffer.failure_log.resumed(&error);
-        release(error);
-        Ok(())
+        buffer.supervise(error)
       },
-    });
-    Ok(())
+    })
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    handle(&self.shared, cx, |_| Ok(()));
-    Ok(())
+    handle(&self.shared, cx, |_| Ok(()))
   }
 }
 
 impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> OutHandler for Ports<I, K, O> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    handle(&self.shared, cx, |_| Ok(()));
-    Ok(())
+    handle(&self.shared, cx, |_| Ok(()))
   }
 }
 
@@ -345,6 +352,7 @@ impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> FlowS
       order: self.order,
       map: self.map.clone(),
       decider,
+      undecided: false,
       failure_log,
     })));
     let mut logic = StageLogic::new(vec![i], vec![o]);
@@ -357,8 +365,7 @@ impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> FlowS
           buffer.poll(index)?;
         }
         Ok(())
-      });
-      Ok(())
+      })
     });
     let ports = || Ports { shared: shared.clone(), callback: callback.clone(), partition: self.partition.clone() };
     logic.set_in_handler(IN.index(), Box::new(ports()));

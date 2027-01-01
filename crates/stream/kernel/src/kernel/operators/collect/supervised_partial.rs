@@ -16,10 +16,13 @@
 
 //! What the `collect` operators do when their partial function fails (`Ops.scala:255-266`).
 
-use fraktor_stream_domain::supervision::SupervisionOutcome;
-
 use super::PartialFunction;
-use crate::kernel::{error::StreamError, shape::InletId, stage::StageContext, supervision::SupervisionDecider};
+use crate::kernel::{
+  error::StreamError,
+  shape::InletId,
+  stage::StageContext,
+  supervision::{SupervisionDecider, SupervisionRuling},
+};
 
 /// A partial function in a running operator, and the decider about its failures.
 pub(crate) struct SupervisedPartial<In, Out> {
@@ -56,14 +59,12 @@ impl<In: Send + 'static, Out: Send + 'static> SupervisedPartial<In, Out> {
     };
     match answer {
       | Ok(answer) => behind(cx, answer),
-      | Err(error) => match self.decider.resolve_outcome(&error) {
-        | SupervisionOutcome::FailStage => {
+      | Err(error) => match self.decider.rule(error)? {
+        | SupervisionRuling::Fail(error) => {
           cx.fail_stage(error);
           Ok(())
         },
-        | SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull => {
-          cx.pull(inlet).map_err(StreamError::from_protocol)
-        },
+        | SupervisionRuling::Resume | SupervisionRuling::Restart => cx.pull(inlet).map_err(StreamError::from_protocol),
       },
     }
   }

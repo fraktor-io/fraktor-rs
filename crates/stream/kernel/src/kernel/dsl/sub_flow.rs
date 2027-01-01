@@ -20,12 +20,11 @@
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::num::NonZeroUsize;
 
-use fraktor_stream_domain::{graph_ops::GraphWiringError, supervision::SupervisionOutcome};
+use fraktor_stream_domain::graph_ops::GraphWiringError;
 
 use super::{Flow, RunnableGraph, Sink, Source};
 use crate::kernel::{
   attributes::Attributes,
-  buffer::release,
   error::StreamError,
   graph_ops::{GraphFlow, PortOps},
   io::IllegalArgumentError,
@@ -38,7 +37,7 @@ use crate::kernel::{
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   substream::{prefix_and_tail::PrefixAndTailStage, sink::SubSink, source::SubSource},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   traversal::{Keep, NotUsed},
 };
 
@@ -369,18 +368,7 @@ impl<In: Send + 'static> InHandler for RunSubstreamHandler<In> {
       .ok_or_else(|| StreamError::from_message("substreams need a materializer that runs their island"))?;
     let graph = Source::from_stage("subSource", sub_source).to(self.sink.clone());
     if let Err(error) = StreamError::catching(|| graph.run(host.delegate())).and_then(|value| value) {
-      let failure = match StreamError::catching(|| self.decider.resolve_outcome(&error)) {
-        | Ok(SupervisionOutcome::FailStage) => Some(error),
-        | Ok(SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull) => {
-          release(error);
-          None
-        },
-        | Err(decider_panic) => {
-          release(error);
-          Some(decider_panic)
-        },
-      };
-      if let Some(failure) = failure {
+      if let Ok(SupervisionRuling::Fail(failure)) | Err(failure) = self.decider.rule(error) {
         cx.fail_stage(failure);
         return Ok(());
       }

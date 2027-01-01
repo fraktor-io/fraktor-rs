@@ -138,20 +138,26 @@ struct AskCore<Out> {
 }
 
 impl<Out: Any + Send + Sync + Clone + 'static> AskCore<Out> {
-  fn decide_cached(&self, cache: DirectiveCache, error: &StreamError) -> (DirectiveCache, SupervisionDirective) {
-    let fresh = if cache.needs_evaluation() { self.decider.decide(error) } else { SupervisionDirective::Stop };
-    cache.resolve(fresh)
+  fn decide_cached(
+    &self,
+    cache: DirectiveCache,
+    error: StreamError,
+  ) -> Result<(DirectiveCache, SupervisionDirective, StreamError), StreamError> {
+    let (fresh, error) =
+      if cache.needs_evaluation() { self.decider.judge(error)? } else { (SupervisionDirective::Stop, error) };
+    let (cache, directive) = cache.resolve(fresh);
+    Ok((cache, directive, error))
   }
 
-  fn directive_for(&self, id: u64, error: &StreamError) -> SupervisionDirective {
+  fn directive_for(&self, id: u64, error: StreamError) -> Result<(SupervisionDirective, StreamError), StreamError> {
     let cache = self.buffer.with(|buffer| buffer.holder_mut(id).map(|holder| holder.directive)).unwrap_or_default();
-    let (cache, directive) = self.decide_cached(cache, error);
+    let (cache, directive, error) = self.decide_cached(cache, error)?;
     self.buffer.with(|buffer| {
       if let Some(holder) = buffer.holder_mut(id) {
         holder.directive = cache;
       }
     });
-    directive
+    Ok((directive, error))
   }
 
   fn drop_holders(&self) {
@@ -194,12 +200,14 @@ impl<Out: Any + Send + Sync + Clone + 'static> AskCore<Out> {
               return self.pull_if_needed(cx);
             },
             | Err(error) => {
-              let stop = self.decide_cached(directive, &error).1 == SupervisionDirective::Stop;
+              let (_, directive, error) = self.decide_cached(directive, error)?;
+              let stop = directive == SupervisionDirective::Stop;
               if !AskReplyOutcome::classify(false, false, false).skips_on_head(stop) {
                 self.drop_holders();
                 cx.fail_stage(error);
                 return Ok(());
               }
+              release(error);
             },
           }
         },
@@ -210,7 +218,8 @@ impl<Out: Any + Send + Sync + Clone + 'static> AskCore<Out> {
           let AskHolder { result: Some(Err(error)), directive, .. } = holder else {
             continue;
           };
-          let stop = self.decide_cached(directive, &error).1 == SupervisionDirective::Stop;
+          let (_, directive, error) = self.decide_cached(directive, error)?;
+          let stop = directive == SupervisionDirective::Stop;
           if !AskReplyOutcome::Failure.skips_on_head(stop) {
             self.drop_holders();
             cx.fail_stage(error);
@@ -265,12 +274,13 @@ impl<Out: Any + Send + Sync + Clone + 'static> AskCore<Out> {
     });
     drop(ready);
     if let Some(error) = failure {
-      let stop = self.directive_for(id, &error) == SupervisionDirective::Stop;
-      if reply_outcome.fails_fast(stop) {
+      let (directive, error) = self.directive_for(id, error)?;
+      if reply_outcome.fails_fast(directive == SupervisionDirective::Stop) {
         self.drop_holders();
         cx.fail_stage(error);
         return Ok(());
       }
+      release(error);
     }
     self.push_next_if_possible(cx)
   }
@@ -315,12 +325,13 @@ impl<In: Any + Send + Sync + 'static, Out: Any + Send + Sync + Clone + 'static> 
     });
     drop(holder);
     if let Some(error) = failure {
-      let stop = self.core.directive_for(id, &error) == SupervisionDirective::Stop;
-      if reply_outcome.fails_fast(stop) {
+      let (directive, error) = self.core.directive_for(id, error)?;
+      if reply_outcome.fails_fast(directive == SupervisionDirective::Stop) {
         self.core.drop_holders();
         cx.fail_stage(error);
         return Ok(());
       }
+      release(error);
     }
     if completed {
       self.core.push_next_if_possible(cx)

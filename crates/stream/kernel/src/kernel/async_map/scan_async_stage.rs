@@ -23,8 +23,6 @@ use core::{
   task::{Poll, Waker},
 };
 
-use fraktor_stream_domain::supervision::SupervisionDirective;
-
 use super::{call_user, poll_user, StageFuture};
 use crate::kernel::{
   async_time::protocol_failure,
@@ -33,7 +31,7 @@ use crate::kernel::{
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::{Arc, LockCell},
   traversal::NotUsed,
 };
@@ -106,17 +104,13 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> ScanCore<In, Out> {
 
   /// `doSupervision` (`Ops.scala:528-537`).
   fn supervise(&self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    let outcome = match self.decider.decide(&error) {
-      | SupervisionDirective::Stop => {
+    let outcome = match self.decider.rule(error)? {
+      | SupervisionRuling::Fail(error) => {
         cx.fail_stage(error);
         Ok(())
       },
-      | SupervisionDirective::Resume => {
-        StreamError::run_cleanup(move || error);
-        safe_pull(cx)
-      },
-      | SupervisionDirective::Restart => {
-        StreamError::run_cleanup(move || error);
+      | SupervisionRuling::Resume => safe_pull(cx),
+      | SupervisionRuling::Restart => {
         self.restart();
         safe_pull(cx)
       },
@@ -195,14 +189,14 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> InHandler for ScanA
         self.core.poll_pending(cx, Pending { id, future, waker, gate })
       },
       | Err(error) => {
-        match self.core.decider.decide(&error) {
-          | SupervisionDirective::Stop => {
+        match self.core.decider.rule(error)? {
+          | SupervisionRuling::Fail(error) => {
             cx.fail_stage(error);
             self.core.set_element_handled(true);
             return Ok(());
           },
-          | SupervisionDirective::Restart => self.core.restart(),
-          | SupervisionDirective::Resume => {},
+          | SupervisionRuling::Restart => self.core.restart(),
+          | SupervisionRuling::Resume => {},
         }
         let pulled =
           if cx.is_closed_in(IN) || cx.has_been_pulled(IN) { Ok(()) } else { cx.pull(IN).map_err(protocol_failure) };

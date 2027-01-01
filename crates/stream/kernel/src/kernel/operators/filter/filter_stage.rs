@@ -19,14 +19,15 @@
 use alloc::{boxed::Box, vec};
 use core::error::Error;
 
-use fraktor_stream_domain::{buffering::FilterStep, supervision::SupervisionOutcome};
+use fraktor_stream_domain::buffering::FilterStep;
 
 use crate::kernel::{
+  buffer::release,
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -146,17 +147,20 @@ impl<T: Send + 'static> InOutHandler for FilterHandler<T> {
       | Ok(passes) => {
         if passes {
           self.held = Some(elem);
+        } else {
+          release(elem);
         }
         self.perform(cx, FilterStep::on_push(passes, cx.is_available_out(OUT)))
       },
-      | Err(error) => match self.decider.resolve_outcome(&error) {
-        | SupervisionOutcome::FailStage => {
-          cx.fail_stage(error);
-          Ok(())
-        },
-        | SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull => {
-          cx.pull(IN).map_err(StreamError::from_protocol)
-        },
+      | Err(error) => {
+        release(elem);
+        match self.decider.rule(error)? {
+          | SupervisionRuling::Fail(error) => {
+            cx.fail_stage(error);
+            Ok(())
+          },
+          | SupervisionRuling::Resume | SupervisionRuling::Restart => cx.pull(IN).map_err(StreamError::from_protocol),
+        }
       },
     }
   }

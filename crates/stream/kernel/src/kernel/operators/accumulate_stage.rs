@@ -19,14 +19,12 @@
 use alloc::{boxed::Box, vec};
 use core::{convert::Infallible, error::Error, marker::PhantomData};
 
-use fraktor_stream_domain::supervision::SupervisionOutcome;
-
 use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{
   error::{NoSuchElementError, StreamError},
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -401,13 +399,10 @@ impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
           return cx.push(OUT, value).map_err(StreamError::from_protocol);
         }
       },
-      | Err(error) => match self.decider.resolve_outcome(&error) {
-        | SupervisionOutcome::FailStage => return self.fail(cx, error),
-        | SupervisionOutcome::DropAndPull => StreamError::run_cleanup(move || error),
-        | SupervisionOutcome::ResetAndPull => {
-          StreamError::run_cleanup(move || error);
-          return self.restart(cx);
-        },
+      | Err(error) => match self.decider.rule(error)? {
+        | SupervisionRuling::Fail(error) => return self.fail(cx, error),
+        | SupervisionRuling::Resume => {},
+        | SupervisionRuling::Restart => return self.restart(cx),
       },
     }
     cx.pull(IN).map_err(StreamError::from_protocol)

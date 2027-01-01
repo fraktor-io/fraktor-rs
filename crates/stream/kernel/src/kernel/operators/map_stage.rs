@@ -19,16 +19,13 @@
 use alloc::{boxed::Box, vec};
 use core::error::Error;
 
-use fraktor_stream_domain::supervision::SupervisionOutcome;
-
 use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{
   attributes::Attributes,
-  buffer::release,
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -131,20 +128,12 @@ impl<In: Send + 'static, Out: Send + 'static> InOutHandler for MapHandler<In, Ou
     };
     match mapped {
       | Ok(value) => cx.push(OUT, value).map_err(StreamError::from_protocol),
-      // Caught here, because a panic that unwinds drops the error, whose destructor may panic too.
-      | Err(error) => match StreamError::catching(|| self.decider.resolve_outcome(&error)) {
-        | Ok(SupervisionOutcome::FailStage) => {
+      | Err(error) => match self.decider.rule(error)? {
+        | SupervisionRuling::Fail(error) => {
           cx.fail_stage(error);
           Ok(())
         },
-        | Ok(SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull) => {
-          release(error);
-          cx.pull(IN).map_err(StreamError::from_protocol)
-        },
-        | Err(decider_panic) => {
-          release(error);
-          Err(decider_panic)
-        },
+        | SupervisionRuling::Resume | SupervisionRuling::Restart => cx.pull(IN).map_err(StreamError::from_protocol),
       },
     }
   }

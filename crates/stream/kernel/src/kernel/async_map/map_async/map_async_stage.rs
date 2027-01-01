@@ -40,7 +40,7 @@ use crate::kernel::{
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::{Arc, LockCell},
 };
 
@@ -256,24 +256,30 @@ struct OrderedCore<Out> {
 
 impl<Out: Send + 'static> OrderedCore<Out> {
   /// Asks the decider about `error` unless `cache` already holds its answer
-  /// (`supervisionDirectiveFor`), and returns the cache with the directive to act on.
-  fn decide_cached(&self, cache: DirectiveCache, error: &StreamError) -> (DirectiveCache, SupervisionDirective) {
-    let fresh = if cache.needs_evaluation() { self.decider.decide(error) } else { SupervisionDirective::Stop };
-    cache.resolve(fresh)
+  /// (`supervisionDirectiveFor`), and returns the cache with the directive to act on and the error.
+  fn decide_cached(
+    &self,
+    cache: DirectiveCache,
+    error: StreamError,
+  ) -> Result<(DirectiveCache, SupervisionDirective, StreamError), StreamError> {
+    let (fresh, error) =
+      if cache.needs_evaluation() { self.decider.judge(error)? } else { (SupervisionDirective::Stop, error) };
+    let (cache, directive) = cache.resolve(fresh);
+    Ok((cache, directive, error))
   }
 
-  /// The directive of the element of `lease` for `error`: the decider runs at most once per element.
-  fn directive_for(&self, lease: &SlotLease, error: &StreamError) -> SupervisionDirective {
+  /// The ruling on the `error` of the element of `lease`: the decider runs at most once per element.
+  fn ruling_for(&self, lease: &SlotLease, error: StreamError) -> Result<SupervisionRuling, StreamError> {
     let SlotLease { index, generation, .. } = *lease;
     let cache =
       self.buffer.with(|buffer| buffer.active_mut(index, generation).map(|slot| slot.directive)).unwrap_or_default();
-    let (cache, directive) = self.decide_cached(cache, error);
+    let (cache, directive, error) = self.decide_cached(cache, error)?;
     self.buffer.with(|buffer| {
       if let Some(slot) = buffer.active_mut(index, generation) {
         slot.directive = cache;
       }
     });
-    directive
+    Ok(SupervisionRuling::of(directive, error))
   }
 
   fn pull_if_needed(&self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
@@ -318,7 +324,8 @@ impl<Out: Send + 'static> OrderedCore<Out> {
           let Some(Err(error)) = result else {
             continue;
           };
-          if self.decide_cached(directive, &error).1 == SupervisionDirective::Stop {
+          let (_, directive, error) = self.decide_cached(directive, error)?;
+          if directive == SupervisionDirective::Stop {
             cx.fail_stage(error);
             return Ok(());
           }
@@ -378,11 +385,10 @@ impl<Out: Send + 'static> OrderedCore<Out> {
         }
       });
       drop(failure);
-      if self.directive_for(lease, &error) == SupervisionDirective::Stop {
+      if let SupervisionRuling::Fail(error) = self.ruling_for(lease, error)? {
         cx.fail_stage(error);
         return Ok(());
       }
-      release(error);
       return self.push_next_if_possible(cx);
     }
     let out_available = cx.is_available_out(OUT);
@@ -488,7 +494,7 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncIn<In, Out> {
       | AlreadyCompleted::Buffered(refused) => drop(refused),
     }
     if let Some(error) = failure {
-      if self.core.directive_for(lease, &error) == SupervisionDirective::Stop {
+      if let SupervisionRuling::Fail(error) = self.core.ruling_for(lease, error)? {
         cx.fail_stage(error);
         return Ok(StartNext::Stopped);
       }
@@ -509,7 +515,8 @@ impl<In: Send + 'static, Out: Send + 'static> InHandler for MapAsyncIn<In, Out> 
       },
       | Err(error) => {
         // Only a failure of `f` itself; a failed future is supervised through its holder.
-        if self.core.decider.decide(&error) == SupervisionDirective::Stop {
+        let (directive, error) = self.core.decider.judge(error)?;
+        if directive == SupervisionDirective::Stop {
           cx.fail_stage(error);
           return Ok(());
         }

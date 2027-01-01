@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use super::{
   buffer_owner::Line,
   marked_value::{Event, Journal, Marked, Seats},
-  passed_over_answers, passed_over_messages, passed_over_operators, passed_over_ports,
+  passed_over_answers, passed_over_messages, passed_over_operators, passed_over_ports, passed_over_supervised,
 };
 
 /// Behind the numbers of the three values.
@@ -220,6 +220,40 @@ pub(crate) enum Site {
   /// An element for a substream that has been cancelled, in it and at its end.
   SplitLeft,
   SplitLeftAtEnd,
+  /// A substream that is cancelled with an error, which is resumed: the error.
+  SplitLeaves,
+
+  /// An operator that gives the element to its function, which fails and is resumed: the error.
+  MapSkips,
+  CollectSkips,
+  ScanSkips,
+  ZipWithSkips,
+  ZipWithNSkips,
+  /// `scanAsync` whose function fails, or whose future does.
+  ScanAsyncRefuses,
+  ScanAsyncSkips,
+  /// An operator that shows the element to its function, which fails and is resumed: the element and the error.
+  FilterSkips,
+  TakeWhileSkips,
+  LimitWeightedSkips,
+  LogSkips,
+  LogWithMarkerSkips,
+  DoOnFirstSkips,
+  ThrottleSkips,
+  GroupSkips,
+  /// The junction `Partition`.
+  JunctionSkips,
+  /// `doOnFirst` that restarts.
+  DoOnFirstRestarts,
+  /// An element that `filter` leaves out, that ends `takeWhile`, or that is too heavy for `limitWeighted`.
+  FilterLeavesOut,
+  TakeWhileEnds,
+  LimitWeightedEnds,
+  /// A source with an iterator that is not created, which ends it: the error.
+  IteratorEnds,
+  /// `unfoldResourceAsync` whose read fails, and that reads on, or opens the resource again: the error.
+  ResourceSkips,
+  ResourceRestarts,
 }
 
 /// What comes behind the value.
@@ -255,15 +289,45 @@ impl Signal {
   }
 }
 
+/// What the decider of the user says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Deciding {
+  /// The answer that the site is named after.
+  Answers,
+  /// `Restart`, also where the site is named after `Resume`.
+  Restarts,
+  /// It fails as well, which ends the stage (`Ops.scala:75-80`).
+  Fails,
+}
+
+impl Deciding {
+  pub(crate) fn resuming(self) -> Attributes {
+    match self {
+      | Self::Answers => resuming(),
+      | Self::Restarts => restarting(),
+      | Self::Fails => undecided(),
+    }
+  }
+
+  pub(crate) fn restarting(self) -> Attributes {
+    match self {
+      | Self::Answers | Self::Restarts => restarting(),
+      | Self::Fails => undecided(),
+    }
+  }
+}
+
 /// What comes behind the values, and what their destructors have written down until then.
 pub(crate) struct Heard {
   pub(crate) signal: Signal,
   pub(crate) events: Vec<Event>,
+  /// The failure that the downstream hears, or the cause with which the upstream is cancelled.
+  pub(crate) cause: Option<String>,
 }
 
 impl Heard {
   pub(crate) fn new(signal: Signal, journal: &Journal) -> Self {
-    Self { signal, events: journal.events() }
+    Self { signal, events: journal.events(), cause: None }
   }
 
   /// `call` answers unless a destructor panics in it.
@@ -283,7 +347,9 @@ pub(crate) type End = Box<dyn FnOnce() -> Heard>;
 impl Line {
   /// What the neighbours of the stage have heard. The receiver had got `got` elements before.
   pub(crate) fn heard(&self, got: usize) -> Heard {
-    Heard::new(self.signal(got), &self.journal)
+    let cause = self.receiver.sight().failure.as_ref().map(ToString::to_string);
+    let cause = cause.or_else(|| self.sender.sight().cancel_cause.as_ref().map(ToString::to_string));
+    Heard { cause, ..Heard::new(self.signal(got), &self.journal) }
   }
 
   fn signal(&self, got: usize) -> Signal {
@@ -368,10 +434,11 @@ impl<I: Iterator> Iterator for Holding<I> {
 }
 
 /// Brings `site` to the point before it passes its values over.
-pub(crate) fn reach(site: Site, seats: &Seats, journal: &Journal) -> End {
-  passed_over_answers::reach(site, seats, journal)
+pub(crate) fn reach(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> End {
+  passed_over_answers::reach(site, deciding, seats, journal)
     .or_else(|| passed_over_messages::reach(site, seats, journal))
     .or_else(|| passed_over_ports::reach(site, seats, journal))
-    .or_else(|| passed_over_operators::reach(site, seats, journal))
+    .or_else(|| passed_over_operators::reach(site, deciding, seats, journal))
+    .or_else(|| passed_over_supervised::reach(site, deciding, seats, journal))
     .unwrap_or_else(|| panic!("this build does not have {site:?}"))
 }

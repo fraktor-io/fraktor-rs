@@ -54,7 +54,7 @@ use {
 use super::{
   buffer_owner::{source_of, Line, Typed},
   marked_value::{Journal, Marked, Seats},
-  passed_over_site::{error, resuming, End, Heard, Signal, Site, PLAIN},
+  passed_over_site::{error, resuming, Deciding, End, Heard, Signal, Site, PLAIN},
   port_user::Act,
 };
 
@@ -103,7 +103,7 @@ enum Plan {
   Refuses,
 }
 
-pub(crate) fn reach(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
+pub(crate) fn reach(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> Option<End> {
   let later = matches!(
     site,
     Site::MapAsyncAnswersLater
@@ -131,7 +131,7 @@ pub(crate) fn reach(site: Site, seats: &Seats, journal: &Journal) -> Option<End>
     | Site::FutureAnswers | Site::FutureMayAnswer => return Some(source(site, seats, journal)),
     | Site::RecoverAnswers | Site::RecoverAnswersLater => return Some(recovers(site, seats, journal)),
     #[cfg(feature = "blocking-api")]
-    | Site::AskMismatch | Site::AskSkips => return Some(ask(site, seats, journal)),
+    | Site::AskMismatch | Site::AskSkips => return Some(ask(site, deciding, seats, journal)),
     | _ => return None,
   };
   let gate = Gate::default();
@@ -160,7 +160,7 @@ pub(crate) fn reach(site: Site, seats: &Seats, journal: &Journal) -> Option<End>
     | _ => Flow::from_function(|number: u32| number)
       .via_stage(MapAsyncUnorderedStage::new(1, move |_| answer(1)).expect("a size")),
   };
-  let attributes = if site == Site::PartitionedFails { Attributes::none() } else { resuming() };
+  let attributes = if site == Site::PartitionedFails { Attributes::none() } else { deciding.resuming() };
   let mut line = Line::asking(journal, flow, attributes);
   Some(Box::new(move || {
     let got = line.receiver.sight().got;
@@ -286,12 +286,12 @@ impl Actor for Replying {
 }
 
 #[cfg(feature = "blocking-api")]
-fn ask(site: Site, seats: &Seats, journal: &Journal) -> End {
+fn ask(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> End {
   let (fails, seats) = (site == Site::AskSkips, seats.clone());
   let mut line = Line::new(journal);
   let actor = line.system.actor_of(Props::new(move || Replying(seats.clone(), fails)));
   let stage = AskStage::<u32, u32>::new(1, actor, Timeout::new(Duration::from_secs(1))).expect("a size");
-  let attributes = if fails { resuming() } else { Attributes::none() };
+  let attributes = if fails { deciding.resuming() } else { Attributes::none() };
   line.run(line.source().via(Flow::from_function(|number: u32| number).via_stage(stage)), attributes);
   line.ask();
   Box::new(move || line.hear_behind(PLAIN))

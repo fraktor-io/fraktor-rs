@@ -116,6 +116,15 @@ struct StatefulMapConcatHandler<In, Out: 'static> {
   last: Option<LookAhead<Out>>,
 }
 
+/// The iterators go ahead of the accumulator, each by itself, so that their destructors do not meet when they panic.
+impl<In, Out: 'static> Drop for StatefulMapConcatHandler<In, Out> {
+  fn drop(&mut self) {
+    for left in [self.current.take(), self.last.take()].into_iter().flatten() {
+      left.release();
+    }
+  }
+}
+
 impl<In: Send + 'static, Out: Send + 'static> StatefulMapConcatHandler<In, Out> {
   fn has_next(&mut self) -> Result<bool, StreamError> {
     self.current.as_mut().map_or(Ok(false), LookAhead::has_next)
@@ -174,7 +183,8 @@ impl<In: Send + 'static, Out: Send + 'static> StatefulMapConcatHandler<In, Out> 
 
   /// `handleException` (`Ops.scala:2601-2615`). What fails in here fails the stage.
   fn supervise(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    let recovery = StatefulMapConcatRecovery::resolve(self.decider.decide(&error), cx.is_closed_in(IN));
+    let (directive, error) = self.decider.judge(error)?;
+    let recovery = StatefulMapConcatRecovery::resolve(directive, cx.is_closed_in(IN));
     if recovery == StatefulMapConcatRecovery::Fail {
       cx.fail_stage(error);
       return Ok(());

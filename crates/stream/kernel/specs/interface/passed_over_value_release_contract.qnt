@@ -5,8 +5,8 @@
 // How a stage, a port, or a handle of a stream passes a user value over, and what is heard behind it.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1105, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1237-1300, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1400-1455, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1554-1592, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2373-2435, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2567-2615, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:870-935, stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:329-357, stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:142-160, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:642-775, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:98-194, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1348-1360
-// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala:262-307, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala:201-259, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:92-99, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala:148-160, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala:150-292, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapConcatSpec.scala:51-100, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:44-58, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala:54-78, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala:1055-1066
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:68-82, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:106-175, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:251-265, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:447-462, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:528-574, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:865-878, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1105, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1237-1300, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1400-1455, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1554-1592, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1665-1680, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1786-1800, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2373-2435, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2567-2615, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:870-935, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnFirst.scala:51-71, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:59-80, stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSourceAsync.scala:59-71, stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:74-91, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:889-905, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1310-1328, stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:329-357, stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:142-160, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:642-775, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:98-194, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1348-1360
+// spec: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala:66-90, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFilterSpec.scala:60-72, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWhileSpec.scala:43-53, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala:153-160, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala:231-298, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:587-593, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala:262-307, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala:201-259, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:92-99, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala:148-160, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala:150-292, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapConcatSpec.scala:51-100, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala:44-58, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala:54-78, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala:1055-1066
 // Differences: none.
 //
 // A stage passes a value over when it goes on without it: a future whose answer it has read, a message whose element
@@ -20,6 +20,9 @@
 // its own for a release that panics. A second panic while the first one unwinds would end the process, so no two of
 // them may meet. The order of the values, and whether the signal leaves before or after them, is not a part of the
 // contract. The sites are independent of each other, so the next one has its turn when one is over.
+//
+// A site that asks the supervision strategy about an error of the user may have a decider that throws. That exception
+// leaves the handler and fails the stage in place of the error. The values go as before, and the failure is heard.
 module passed_over_value_release_contract {
   // fraktor-added: the most values that a site passes over here.
   pure val VALUES: Set[Value] = Set(First, Second, Third)
@@ -27,9 +30,10 @@ module passed_over_value_release_contract {
   // fraktor-added: the sites that pass two values over.
   pure val WITH_TWO: Set[Site] = Set(
     MapAsyncSkips, MapAsyncSkipsLater, UnorderedSkips, UnorderedSkipsLater, PartitionedAnswers,
-    PartitionedAnswersLater, PartitionedRefuses, BatchSkips, BatchSkipsPending, ExpandIteratorFails,
-    AdjacentSkips, TapDetached, IteratorRestarts, RecoverSwitches, ContextFilters, ContextDrops,
-    ContextDropsWhile, ContextRepeats, SplitSkips,
+    PartitionedAnswersLater, PartitionedRefuses, BatchSkips, BatchSkipsPending, ExpandIteratorFails, AdjacentSkips,
+    TapDetached, IteratorRestarts, RecoverSwitches, ContextFilters, ContextDrops, ContextDropsWhile, ContextRepeats,
+    SplitSkips, FilterSkips, TakeWhileSkips, LimitWeightedSkips, LogSkips, LogWithMarkerSkips, DoOnFirstSkips,
+    DoOnFirstRestarts, ThrottleSkips, GroupSkips, JunctionSkips,
   )
 
   // fraktor-added: the sites that pass three values over.
@@ -41,12 +45,15 @@ module passed_over_value_release_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1105
   pure val ASKING: Set[Site] = Set(
     MapAsyncSkips, MapAsyncSkipsLater, MapAsyncRefuses, UnorderedSkips, UnorderedSkipsLater, UnorderedRefuses,
-    PartitionedSkips, PartitionedRefuses, AskSkips, AckSinkIgnores, PartitionLeavesOut, GroupForgets,
-    SwitchLeaves, QueueSinkForgotten, UngrabbedPull, PushRefused, GrabMismatch, GrabWith, SubstreamRefused,
-    ActorBecomes, ActorBecomesInside, BatchSkips, BatchRestarts, ExpandSkips, ExpandIteratorFails, ExpandEnds,
-    AdjacentRestarts, AdjacentSkips, AdjacentKey, StatefulRestarts, StatefulEnds, ConcatSkips, ConcatExhausted,
-    AggregateSkips, ForeachSkips, SubstreamSkips, ContextSkips, ContextFilters, ContextDrops, ContextDropsWhile,
-    ContextCollects, ContextCollectsFirst, ContextRepeats, SplitSkips, SplitLeft, SplitLeftAtEnd,
+    PartitionedSkips, PartitionedRefuses, AskSkips, AckSinkIgnores, PartitionLeavesOut, GroupForgets, SwitchLeaves,
+    QueueSinkForgotten, UngrabbedPull, PushRefused, GrabMismatch, GrabWith, SubstreamRefused, ActorBecomes,
+    ActorBecomesInside, BatchSkips, BatchRestarts, ExpandSkips, ExpandIteratorFails, ExpandEnds, AdjacentRestarts,
+    AdjacentSkips, AdjacentKey, StatefulRestarts, StatefulEnds, ConcatSkips, ConcatExhausted, AggregateSkips,
+    ForeachSkips, SubstreamSkips, ContextSkips, ContextFilters, ContextDrops, ContextDropsWhile, ContextCollects,
+    ContextCollectsFirst, ContextRepeats, SplitSkips, SplitLeft, SplitLeftAtEnd, MapSkips, CollectSkips, ScanSkips,
+    ScanAsyncRefuses, ScanAsyncSkips, ZipWithSkips, ZipWithNSkips, SplitLeaves, FilterLeavesOut, FilterSkips,
+    TakeWhileSkips, LimitWeightedSkips, LogSkips, LogWithMarkerSkips, DoOnFirstSkips, DoOnFirstRestarts,
+    ThrottleSkips, GroupSkips, JunctionSkips,
   )
 
   // The sites behind which the downstream gets an element.
@@ -57,7 +64,7 @@ module passed_over_value_release_contract {
     AckActorGives, GroupGives, LatestReplaces, LateCancel, BatchSkipsPending, ExpandReplaces, ExtrapolateSeed,
     ExtrapolateReplaces, ExtrapolateEnds, AdjacentHeavy, StatefulReplaces, TapDetached, IterableSkips,
     IterableRestarts, IteratorSkips, IteratorRestarts, IteratorCreatedAgain, RecoverSwitches, RecoverAnswers,
-    RecoverAnswersLater,
+    RecoverAnswersLater, ResourceSkips, ResourceRestarts,
   )
 
   // The sites where a call of the user returns, or its future is resolved.
@@ -70,19 +77,56 @@ module passed_over_value_release_contract {
   // The sites behind which the downstream hears of the end.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/AggregateWithBoundary.scala:127-150
   pure val ENDING: Set[Site] = Set(
-    ActorDrains, AckActorDrains, BatchSkipsLast, AggregateSkipsLast, RecoverEnds, ContextCollectsWhile,
+    ActorDrains, AckActorDrains, BatchSkipsLast, AggregateSkipsLast, RecoverEnds, ContextCollectsWhile, TakeWhileEnds,
+    IteratorEnds,
   )
 
   // The sites behind which the downstream hears of a failure.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:746-775
   pure val FAILING: Set[Site] = Set(
-    PartitionedFails, AskMismatch, SplitFails, SplitRefuses,
+    PartitionedFails, AskMismatch, SplitFails, SplitRefuses, LimitWeightedEnds,
   )
 
   // The sites behind which the upstream is cancelled.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
   pure val LEAVING: Set[Site] = Set(
     PartitionRefuses, PartitionUnknown, UngrabbedCancel, ForeachStops,
+  )
+
+  // fraktor-added: the sites whose decider fails in the runs, apart from `ask`, which not every build has. They pass the
+  // error alone over.
+  pure val ERROR_ALONE: List[Site] = [
+    MapAsyncRefuses, UnorderedRefuses, BatchSkipsLast, ExpandSkips, ConcatSkips, AggregateSkips, AggregateSkipsLast,
+    ForeachSkips, IterableSkips, IterableRestarts, IteratorSkips, IteratorCreatedAgain, IteratorEnds, ContextSkips,
+    SplitLeaves, MapSkips, CollectSkips, ScanSkips, ScanAsyncRefuses, ScanAsyncSkips, ZipWithSkips, ZipWithNSkips,
+    ResourceSkips, ResourceRestarts,
+  ]
+
+  // fraktor-added: the same for the error and the element, or what the stage has for it.
+  pure val ERROR_IN_PAIR: List[Site] = [
+    MapAsyncSkips, MapAsyncSkipsLater, UnorderedSkips, UnorderedSkipsLater, PartitionedRefuses, BatchSkips,
+    BatchSkipsPending, ExpandIteratorFails, AdjacentSkips, IteratorRestarts, SplitSkips, FilterSkips, TakeWhileSkips,
+    LimitWeightedSkips, LogSkips, LogWithMarkerSkips, DoOnFirstSkips, DoOnFirstRestarts, ThrottleSkips, GroupSkips,
+    JunctionSkips,
+  ]
+
+  // fraktor-added: the same for the error and two other values.
+  pure val ERROR_IN_TRIPLE: List[Site] = [
+    PartitionedSkips, BatchRestarts, AdjacentRestarts, StatefulRestarts,
+  ]
+
+  // The sites that ask the decider. `SubstreamSkips` is not here: `groupBy` goes on when the consumer of a substream
+  // has failed, so that nothing is heard.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:75-80
+  pure val SUPERVISED: Set[Site] = Set(
+    AskSkips, MapAsyncRefuses, UnorderedRefuses, BatchSkipsLast, ExpandSkips, ConcatSkips, AggregateSkips,
+    AggregateSkipsLast, ForeachSkips, IterableSkips, IterableRestarts, IteratorSkips, IteratorCreatedAgain,
+    IteratorEnds, ContextSkips, SplitLeaves, MapSkips, CollectSkips, ScanSkips, ScanAsyncRefuses, ScanAsyncSkips,
+    ZipWithSkips, ZipWithNSkips, ResourceSkips, ResourceRestarts, MapAsyncSkips, MapAsyncSkipsLater, UnorderedSkips,
+    UnorderedSkipsLater, PartitionedRefuses, BatchSkips, BatchSkipsPending, ExpandIteratorFails, AdjacentSkips,
+    IteratorRestarts, SplitSkips, FilterSkips, TakeWhileSkips, LimitWeightedSkips, LogSkips, LogWithMarkerSkips,
+    DoOnFirstSkips, DoOnFirstRestarts, ThrottleSkips, GroupSkips, JunctionSkips, PartitionedSkips, BatchRestarts,
+    AdjacentRestarts, StatefulRestarts,
   )
 
   // fraktor-added: every site of the spec.
@@ -92,8 +136,8 @@ module passed_over_value_release_contract {
   type Value = First | Second | Third
 
   // The operator, port, or handle, and what it does. `Skips` resumes after an error, `Restarts` starts anew after it,
-  // `Refuses` is a function that fails for the element, `Later` is a future that is not ready at once, and `Last` is at
-  // the end of the upstream. The replay describes each site at the variant of the same name. `GrabMismatch` and `GrabWith`
+  // `Refuses` is a function that fails for the element, `Later` is a future that is not ready at once, `LeavesOut` and
+  // `Ends` go on without an element, and `Last` is at the end of the upstream. The replay describes each site at the variant of the same name. `GrabMismatch` and `GrabWith`
   // are fraktor-added, as a grab of Pekko only casts.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1400-1455
   type Site =
@@ -196,6 +240,30 @@ module passed_over_value_release_contract {
     | SplitRefuses
     | SplitLeft
     | SplitLeftAtEnd
+    | MapSkips
+    | CollectSkips
+    | ScanSkips
+    | ScanAsyncRefuses
+    | ScanAsyncSkips
+    | ZipWithSkips
+    | ZipWithNSkips
+    | FilterSkips
+    | TakeWhileSkips
+    | LimitWeightedSkips
+    | LogSkips
+    | LogWithMarkerSkips
+    | DoOnFirstSkips
+    | DoOnFirstRestarts
+    | ThrottleSkips
+    | GroupSkips
+    | JunctionSkips
+    | SplitLeaves
+    | FilterLeavesOut
+    | TakeWhileEnds
+    | LimitWeightedEnds
+    | IteratorEnds
+    | ResourceSkips
+    | ResourceRestarts
 
   // fraktor-added: what is heard behind the values: nothing yet, a demand, an element, a failure, the end, a
   // cancellation, the return of a call, or the panic of a destructor in place of one of them.
@@ -208,12 +276,14 @@ module passed_over_value_release_contract {
   // heard, and how many destructors would have panicked while another panic was unwinding.
   type Seen = { released: Set[Value], panicked: Set[Value], signal: Signal, met: int }
 
-  // fraktor-added: one record. `brittle` has the values whose destructor panics, and `left` those still to go.
-  type State = { seen: Seen, site: Site, brittle: Set[Value], phase: Phase, left: Set[Value] }
+  // fraktor-added: one record. `brittle` has the values whose destructor panics, and `left` those still to go. The
+  // decider of an `undecided` site throws.
+  type State =
+    { seen: Seen, site: Site, brittle: Set[Value], undecided: bool, phase: Phase, left: Set[Value] }
 
   // fraktor-added: the step that a replay plays.
   type Action =
-    | Begin({ site: Site, brittle: Set[Value] })
+    | Begin({ site: Site, brittle: Set[Value], undecided: bool })
     | PassOver
     | Release({ value: Value })
     | ReleasePanics({ value: Value })
@@ -232,10 +302,13 @@ module passed_over_value_release_contract {
     else if (WITH_TWO.contains(site)) Set(First, Second)
     else Set(First)
 
-  // `pull`, `push`, `tryFailure`, `completeStage`, `failStage` or `cancel` comes behind the reference.
+  // `pull`, `push`, `tryFailure`, `completeStage`, `failStage` or `cancel` comes behind the reference. With a decider that
+  // throws the stage fails: the downstream hears of it, or the upstream if the stage is in a sink.
+  // Also `GraphInterpreter.scala:454-485`.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1400-1455
-  pure def nextSignal(site: Site): Signal =
-    if (ASKING.contains(site)) Demand
+  pure def nextSignal(site: Site, undecided: bool): Signal =
+    if (undecided) { if (site == ForeachSkips) Cancellation else Failure }
+    else if (ASKING.contains(site)) Demand
     else if (SENDING.contains(site)) Element
     else if (ANSWERING.contains(site)) Answer
     else if (ENDING.contains(site)) Completion
@@ -243,9 +316,9 @@ module passed_over_value_release_contract {
     else Cancellation
 
   // fraktor-added: the site has its values.
-  pure def initial(site: Site, brittle: Set[Value]): State = {
+  pure def initial(site: Site, brittle: Set[Value], undecided: bool): State = {
     seen: { released: Set(), panicked: Set(), signal: Unheard, met: 0 },
-    site: site, brittle: brittle, phase: Open, left: held(site),
+    site: site, brittle: brittle, undecided: undecided, phase: Open, left: held(site),
   }
 
   // One value goes, whatever the destructors before it did.
@@ -257,34 +330,45 @@ module passed_over_value_release_contract {
       signal: Unheard,
       met: 0,
     },
-    site: s.site, brittle: s.brittle, phase: Releasing, left: s.left.exclude(Set(value)),
+    site: s.site, brittle: s.brittle, undecided: s.undecided, phase: Releasing,
+    left: s.left.exclude(Set(value)),
   }
 
-  // What is heard is what would be heard without a panic.
+  // What is heard is what would be heard without a panic of a destructor.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1400-1455
   pure def over(s: State): State = {
     seen: {
       released: s.seen.released, panicked: s.seen.panicked,
-      signal: nextSignal(s.site),
+      signal: nextSignal(s.site, s.undecided),
       met: s.seen.met,
     },
-    site: s.site, brittle: s.brittle, phase: Over, left: s.left,
+    site: s.site, brittle: s.brittle, undecided: s.undecided, phase: Over, left: s.left,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala:262-278
   action init: bool = {
     nondet site = SITES.oneOf()
     nondet brittle = VALUES.powerset().oneOf()
-    initWith(site, brittle.intersect(held(site)))
+    nondet fails = Bool.oneOf()
+    start(site, brittle.intersect(held(site)), fails and SUPERVISED.contains(site))
+  }
+
+  // fraktor-added: the site has its values.
+  action start(site: Site, brittle: Set[Value], undecided: bool): bool = all {
+    undecided implies SUPERVISED.contains(site),
+    state' = initial(site, brittle, undecided),
+    lastAction' = Begin({ site: site, brittle: brittle, undecided: undecided }),
   }
 
   // fraktor-added: `init` with a fixed choice, for the runs.
-  action initWith(site: Site, brittle: Set[Value]): bool = all {
-    state' = initial(site, brittle), lastAction' = Begin({ site: site, brittle: brittle }),
-  }
+  action initWith(site: Site, brittle: Set[Value]): bool = start(site, brittle, false)
 
   // fraktor-added: the next site has its turn.
   action begin(site: Site, brittle: Set[Value]): bool = all { state.phase == Over, initWith(site, brittle) }
+
+  // The next site has its turn. Its decider throws, and each of its values panics.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
+  action beginUndecided(site: Site): bool = all { state.phase == Over, start(site, held(site), true) }
 
   // The site goes on without its values: an answer, an error, a pull, a cancellation, or a call of the user.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1429-1442
@@ -320,7 +404,8 @@ module passed_over_value_release_contract {
   action beginNext: bool = {
     nondet site = SITES.oneOf()
     nondet brittle = VALUES.powerset().oneOf()
-    begin(site, brittle.intersect(held(site)))
+    nondet fails = Bool.oneOf()
+    all { state.phase == Over, start(site, brittle.intersect(held(site)), fails and SUPERVISED.contains(site)) }
   }
 
   // fraktor-added: the site goes on, a value goes, the signal is heard, or the next site has its turn.
@@ -334,7 +419,7 @@ module passed_over_value_release_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1400-1455
   val aPanicReplacesNoSignal: bool =
-    state.seen.signal == (if (state.phase == Over) nextSignal(state.site) else Unheard)
+    state.seen.signal == (if (state.phase == Over) nextSignal(state.site, state.undecided) else Unheard)
 
   // fraktor-added: a destructor that panics has run, and its panic is no other one's.
   val onlyBrittleValuesPanic: bool = state.seen.panicked == state.seen.released.intersect(state.brittle)
@@ -405,6 +490,8 @@ module passed_over_value_release_contract {
       .expect(invariant and state.seen.signal == Failure)
       .then(begin(AskSkips, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
       .expect(invariant and state.seen.signal == Demand)
+      .then(beginUndecided(AskSkips)).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Failure)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:406-433
   run anAnswerOfASourcePassesItsFutureTest =
@@ -448,6 +535,9 @@ module passed_over_value_release_contract {
     initWith(GroupGives, Set(First)).then(passOver).then(releasePanics(First)).then(finish)
       .expect(invariant and state.seen.signal == Element)
       .then(begin(GroupForgets, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(GroupSkips, Set(First, Second))).then(passOver)
+      .then(releasePanics(First)).then(releasePanics(Second)).then(finish)
       .expect(invariant and state.seen.signal == Demand)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-95
@@ -608,6 +698,8 @@ module passed_over_value_release_contract {
       .expect(invariant and state.seen.signal == Element)
       .then(begin(IteratorCreatedAgain, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
       .expect(invariant and state.seen.signal == Element)
+      .then(begin(IteratorEnds, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Completion)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2373-2435
   run aRecoveryPassesTheFailureAndItsSourceTest =
@@ -657,6 +749,117 @@ module passed_over_value_release_contract {
       .expect(invariant and state.seen.signal == Demand)
       .then(begin(SplitLeftAtEnd, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
       .expect(invariant and state.seen.signal == Demand)
+      .then(begin(SplitLeaves, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+
+  // Also `Ops.scala:257-265,453-462,528-574`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:75-80
+  run aFunctionPassesItsErrorTest =
+    initWith(MapSkips, Set(First)).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(CollectSkips, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(ScanSkips, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(ScanAsyncRefuses, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(ScanAsyncSkips, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+
+  // Also `Ops.scala:161-175,865-878,1665-1680,1786-1800`, `DoOnFirst.scala:51-71`, `Throttle.scala:74-91`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:106-125
+  run aFunctionPassesItsErrorAndItsElementTest =
+    initWith(FilterSkips, Set(First, Second)).then(passOver)
+      .then(releasePanics(First)).then(releasePanics(Second)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(TakeWhileSkips, Set(First, Second))).then(passOver)
+      .then(releasePanics(First)).then(releasePanics(Second)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(LimitWeightedSkips, Set(First, Second))).then(passOver)
+      .then(releasePanics(First)).then(releasePanics(Second)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(LogSkips, Set(First, Second))).then(passOver)
+      .then(releasePanics(First)).then(releasePanics(Second)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(LogWithMarkerSkips, Set(First, Second))).then(passOver)
+      .then(releasePanics(First)).then(releasePanics(Second)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(DoOnFirstSkips, Set(First, Second))).then(passOver)
+      .then(releasePanics(First)).then(releasePanics(Second)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(DoOnFirstRestarts, Set(First, Second))).then(passOver)
+      .then(releasePanics(First)).then(releasePanics(Second)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(ThrottleSkips, Set(First, Second))).then(passOver)
+      .then(releasePanics(First)).then(releasePanics(Second)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+
+  // Also `Graph.scala:1310-1328`, `ZipWithApply.scala.template:53-76`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:889-905
+  run aJunctionPassesItsErrorTest =
+    initWith(ZipWithSkips, Set(First)).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(ZipWithNSkips, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(JunctionSkips, Set(First, Second))).then(passOver)
+      .then(releasePanics(First)).then(releasePanics(Second)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSourceAsync.scala:59-71
+  run aResourcePassesTheErrorOfItsReadTest =
+    initWith(ResourceSkips, Set(First)).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Element)
+      .then(begin(ResourceRestarts, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Element)
+
+  // Also `Ops.scala:161-168,865-869`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:106-119
+  run aRefusedElementPassesTest =
+    initWith(FilterLeavesOut, Set(First)).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Demand)
+      .then(begin(TakeWhileEnds, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Completion)
+      .then(begin(LimitWeightedEnds, Set(First))).then(passOver).then(releasePanics(First)).then(finish)
+      .expect(invariant and state.seen.signal == Failure)
+
+  // The error alone goes, and the exception of the decider is heard.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
+  run aDeciderThatFailsPassesTheErrorTest = start(ERROR_ALONE[0], held(ERROR_ALONE[0]), true)
+    .then((4 * ERROR_ALONE.length() - 1).reps(before => {
+      val at = (before + 1) % 4
+      if (at == 0) beginUndecided(ERROR_ALONE[(before + 1) / 4])
+      else if (at == 1) passOver
+      else if (at == 2) releasePanics(First)
+      else finish
+    }))
+    .expect(invariant and state.seen.signal == Failure)
+
+  // The error and another value go, and the exception of the decider is heard.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
+  run aDeciderThatFailsPassesTheErrorAndAnElementTest = start(ERROR_IN_PAIR[0], held(ERROR_IN_PAIR[0]), true)
+    .then((5 * ERROR_IN_PAIR.length() - 1).reps(before => {
+      val at = (before + 1) % 5
+      if (at == 0) beginUndecided(ERROR_IN_PAIR[(before + 1) / 5])
+      else if (at == 1) passOver
+      else if (at == 2) releasePanics(First)
+      else if (at == 3) releasePanics(Second)
+      else finish
+    }))
+    .expect(invariant and state.seen.signal == Failure)
+
+  // Three values go, and the exception of the decider is heard.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
+  run aDeciderThatFailsPassesThreeValuesTest = start(ERROR_IN_TRIPLE[0], held(ERROR_IN_TRIPLE[0]), true)
+    .then((6 * ERROR_IN_TRIPLE.length() - 1).reps(before => {
+      val at = (before + 1) % 6
+      if (at == 0) beginUndecided(ERROR_IN_TRIPLE[(before + 1) / 6])
+      else if (at == 1) passOver
+      else if (at == 2) releasePanics(First)
+      else if (at == 3) releasePanics(Second)
+      else if (at == 4) releasePanics(Third)
+      else finish
+    }))
+    .expect(invariant and state.seen.signal == Failure)
 
   // fraktor-added: one panic between two quiet values keeps none of them.
   run onePanicKeepsNoQuietValueTest = initWith(BatchRestarts, Set(Second))
