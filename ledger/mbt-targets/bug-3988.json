@@ -6,12 +6,12 @@
   "run": "oldFramesGoBeforeTheWaitTest",
   "replay": "actor-value-drop",
   "evidence": {
-    "operation": "Restart an actor that holds two behaviours whose drops panic: once with a child that is still in its post_stop, once with a next instance that pushes two more such behaviours and fails in its post_restart. Let a third actor push two such behaviours and fail in its start, under a supervisor that decides while it is told",
-    "observation": "While the child stops, while post_restart runs, and while the supervisor decides, both old frames are gone and the log has one error for each. The two frames of the next instance go behind them",
+    "operation": "Restart an actor that holds two behaviours whose drops panic: once with a child that is still in its post_stop, once with a next instance that pushes two more such behaviours and fails in its post_restart. Let a third actor push two such behaviours and fail in its start, under a supervisor that decides while it is told. Do the restart, the failed restart and the failed start once more on a host without a failure catcher",
+    "observation": "While the child stops, while post_restart runs, and while the supervisor decides, both old frames are gone and the log has one error for each. The two frames of the next instance go behind them. Without a failure catcher nothing is reported, post_restart runs and the supervisor decides before any panic leaves the system, and the panic that leaves is the one of the first frame",
     "pending": {
-      "quint": "Locally, quint test passes the 35 runs, and the invariant holds in 3,000 random walks; no CI run is recorded yet",
-      "reach": "Locally, actor_value_drop_matches_quint_spec passes live and from the cache, at time factors 1 and 3, and its walks take each of the 17 scenarios; no CI run is recorded yet",
-      "rust": "Locally, actor_value_drop_rejects_each_mutant rejects mutantOldStackOutlivesTheWait, mutantOldStackOutlivesPostRestart and mutantFailedStartKeepsItsStack at step 1, each on stackDropped, framesDropped and frameErrors; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 41 runs, and the invariant holds in 3,000 random walks; no CI run is recorded yet",
+      "reach": "Locally, actor_value_drop_matches_quint_spec passes live and from the cache, at time factors 1 and 3, and its walks take each of the 20 scenarios; no CI run is recorded yet",
+      "rust": "Locally, actor_value_drop_rejects_each_mutant rejects mutantOldStackOutlivesTheWait, mutantOldStackOutlivesPostRestart and mutantFailedStartKeepsItsStack at step 1, each on stackDropped, framesDropped and frameErrors, and mutantUnwindSkipsTheRestart, mutantUnwindSkipsTheSupervisor and mutantSecondPanicEscapes, each on the panic that has left the system and on how far the actor has come by then; no CI run is recorded yet",
       "before_fix": "Locally, with the product code before the fix, the replay leaves the model at step 1: the system still holds the old stack in post_restart, with framesDropped 0 where the model has 2; no CI run is recorded"
     }
   }

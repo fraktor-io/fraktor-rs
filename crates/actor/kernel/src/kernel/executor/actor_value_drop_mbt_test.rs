@@ -28,6 +28,8 @@
 //!   frame leaves the stack while it runs, the system also waits where the parent decides on the
 //!   failure of the delivery. It waits in the `post_stop` of a child that the restart stops, and in
 //!   the `post_restart` of the next instance.
+//! - A restart on a host without a failure catcher: the system waits in the `post_restart` of the
+//!   next instance, so the panic of an old frame has not left it there.
 //! - A failed start: the parent decides on it while `target` tells it, because both run on the
 //!   thread of whoever starts `target`. The system waits in the start and in the decision.
 //! - A refused router head: the parent makes the pool `target`, and the executor refuses a run.
@@ -53,7 +55,7 @@ use quint_connect::{Driver, Result as MbtResult, State, Step};
 use serde::Deserialize;
 
 use super::actor_value_drop_test::{children_of, parent_of_a_router, pool_of, PANICKING_DRAIN};
-use super::fatal_end_test::CALLING_THREAD;
+use super::fatal_end_test::{executor_with as executor_without_catcher, CALLING_THREAD};
 use super::pooled_ticket_test::{Counter, Handling, HeldPool};
 use super::*;
 use crate::kernel::actor::logging::{EventSink, LogEvent};
@@ -64,7 +66,7 @@ use crate::kernel::tests::{assert_all_rejected, assert_rejects_broken_runs, reje
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/actor_value_drop_impl.qnt";
 const SEED: &str = "0x2480";
-const SAMPLES: usize = 160;
+const SAMPLES: usize = 200;
 const STEPS: usize = 4;
 const TARGET: &str = "target";
 const DROP_PANIC: &str = "the drop of the actor panics (expected)";
@@ -85,6 +87,9 @@ enum Scenario {
   FailedStartFramesPanic,
   RestartWaitsForChild,
   FailedRestartFramesPanic,
+  RestartFramesPanicCatcherless,
+  FailedStartFramesPanicCatcherless,
+  FailedRestartFramesPanicCatcherless,
   LeavingFrameUnwinds,
   LeavingFrameReturns,
   AbortRejectedHead,
@@ -102,7 +107,20 @@ impl Scenario {
         | Self::StopPostStopPanicsCatcherless
         | Self::StopFramesPanicCatcherless
         | Self::StopPostStopAndFramesPanicCatcherless
+        | Self::RestartFramesPanicCatcherless
+        | Self::FailedStartFramesPanicCatcherless
+        | Self::FailedRestartFramesPanicCatcherless
     )
+  }
+
+  /// Whether the parent hears of a start that fails.
+  fn is_failed_start(self) -> bool {
+    matches!(self, Self::FailedStartFramesPanic | Self::FailedStartFramesPanicCatcherless)
+  }
+
+  /// Whether the next instance pushes two more frames, and fails in its `post_restart`.
+  fn is_failed_restart(self) -> bool {
+    matches!(self, Self::FailedRestartFramesPanic | Self::FailedRestartFramesPanicCatcherless)
   }
 
   /// Whether the running frame of `target` leaves the stack, with a drop that panics.
@@ -112,13 +130,9 @@ impl Scenario {
 
   fn is_restart(self) -> bool {
     self.is_leaving()
-      || matches!(
-        self,
-        Self::RestartFramesPanic
-          | Self::FailedStartFramesPanic
-          | Self::RestartWaitsForChild
-          | Self::FailedRestartFramesPanic
-      )
+      || self.is_failed_start()
+      || self.is_failed_restart()
+      || matches!(self, Self::RestartFramesPanic | Self::RestartWaitsForChild | Self::RestartFramesPanicCatcherless)
   }
 
   /// Whether the frames that `target` pushes in its `post_stop` panic when they are dropped.
@@ -145,10 +159,36 @@ enum Phase {
   Restarted,
 }
 
+/// Which panic has left the system for the thread that drives it.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag", content = "value")]
+enum Escape {
+  NoPanic,
+  FirstFrame,
+  LaterFrame,
+  OtherPanic,
+}
+
+impl Escape {
+  fn of(payload: &(dyn Any + Send)) -> Self {
+    match payload.downcast_ref::<String>() {
+      | Some(text) if *text == panic_of_frame(1) => Self::FirstFrame,
+      | Some(text) if text.contains(FRAME_PANIC) => Self::LaterFrame,
+      | _ => Self::OtherPanic,
+    }
+  }
+}
+
+/// What the drop of the frame says that goes as number `count`.
+fn panic_of_frame(count: usize) -> String {
+  format!("{FRAME_PANIC}, number {count}")
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct Seen {
   phase: Phase,
+  escaped: Escape,
   drop_count: usize,
   props_dropped: bool,
   stack_dropped: bool,
@@ -319,8 +359,8 @@ struct Volatile(Arc<Probe>);
 
 impl Drop for Volatile {
   fn drop(&mut self) {
-    self.0.frames_dropped.fetch_add(1, Ordering::SeqCst);
-    panic!("{FRAME_PANIC}");
+    let earlier = self.0.frames_dropped.fetch_add(1, Ordering::SeqCst);
+    panic!("{}", panic_of_frame(earlier + 1));
   }
 }
 
@@ -382,7 +422,7 @@ impl Actor for Target {
       return Ok(());
     }
     match (self.scenario, self.halt.clone()) {
-      | (Scenario::FailedStartFramesPanic, Some(halt)) => halt.here(),
+      | (scenario, Some(halt)) if scenario.is_failed_start() => halt.here(),
       | (Scenario::RestartWaitsForChild, Some(halt)) => {
         context.actor_of(Props::new(move || Dying(Arc::clone(&halt))), "dying")?;
       },
@@ -405,7 +445,7 @@ impl Actor for Target {
     if self.scenario.is_leaving() {
       self.push_leaving_frame(context);
     }
-    if self.scenario == Scenario::FailedStartFramesPanic {
+    if self.scenario.is_failed_start() {
       return Err(ActorError::message("the start fails (expected)"));
     }
     Ok(())
@@ -416,12 +456,15 @@ impl Actor for Target {
   }
 
   fn post_restart(&mut self, context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
-    if self.scenario != Scenario::FailedRestartFramesPanic || self.earlier > 1 {
-      return self.pre_start(context);
+    let fails = self.scenario.is_failed_restart() && self.earlier == 1;
+    if fails {
+      self.push_volatile_frames(context);
     }
-    self.push_volatile_frames(context);
-    if let Some(halt) = &self.halt {
+    if let Some(halt) = self.halt.as_ref().filter(|_| fails || !self.scenario.catches()) {
       halt.here();
+    }
+    if !fails {
+      return self.pre_start(context);
     }
     Err(ActorError::message("the restart fails (expected)"))
   }
@@ -499,12 +542,23 @@ fn hand_driven(catches: bool) -> Arc<Executor> {
   Arc::new(Executor::new_with_scheduler(root, boundary, scheduler, catcher, fatal, false))
 }
 
+/// A system without a failure catcher, whose actors run on the thread of whoever sends to them. It
+/// stays open when a panic leaves it, and a hand-driven one ends.
+fn catcherless() -> Arc<Executor> {
+  let strategy = SupervisorStrategy::default_strategy();
+  executor_without_catcher("ActorValueDrop", None, Arc::new(StdLockFactory), strategy)
+}
+
 /// A system with the parent of `target`.
 fn with_parent(scenario: Scenario, probe: &Arc<Probe>, at_failure: Option<Halt>) -> (Arc<Executor>, ActorRef) {
-  let executor = hand_driven(scenario.catches());
   let (told, restarts) = (Arc::clone(probe), scenario.is_restart());
   let at_failure = at_failure.map(Arc::new);
   let recipe = Props::new(move || Parent { probe: Arc::clone(&told), restarts, at_failure: at_failure.clone() });
+  let (executor, recipe) = if restarts && !scenario.catches() {
+    (catcherless(), recipe.with_dispatcher(CALLING_THREAD))
+  } else {
+    (hand_driven(scenario.catches()), recipe)
+  };
   let parent = executor.try_spawn_user(recipe, Some("parent")).unwrap();
   executor.run_until_idle();
   (executor, parent)
@@ -557,12 +611,17 @@ fn restart_target(scenario: Scenario, probe: &Arc<Probe>, halts: &mut Halts) -> 
   let at_failure = scenario.is_leaving().then(|| halts.add(Phase::DeliveryFailed));
   let in_target = match scenario {
     | Scenario::RestartWaitsForChild => Some(halts.add(Phase::WaitingForChildren)),
-    | Scenario::FailedRestartFramesPanic => Some(halts.add(Phase::PostRestartRuns)),
+    | Scenario::FailedRestartFramesPanic
+    | Scenario::RestartFramesPanicCatcherless
+    | Scenario::FailedRestartFramesPanicCatcherless => Some(halts.add(Phase::PostRestartRuns)),
     | _ => None,
   };
   let (executor, parent) = with_parent(scenario, probe, at_failure);
 
-  let recipe = restarted_recipe(scenario, &parent, probe, in_target);
+  let mut recipe = restarted_recipe(scenario, &parent, probe, in_target);
+  if !scenario.catches() {
+    recipe = recipe.with_dispatcher(CALLING_THREAD);
+  }
   let target = executor.spawn_named_child(&parent, recipe, TARGET).unwrap();
   executor.run_until_idle();
   let failing = Failing { _mark: Mark::new(probe, |probe| &probe.failed_dropped) };
@@ -578,7 +637,7 @@ fn restart_target(scenario: Scenario, probe: &Arc<Probe>, halts: &mut Halts) -> 
 /// `target` fails in its start, and its parent restarts it. The parent hears of the failure on the
 /// thread that starts `target`, before the run of `target` goes on.
 fn fail_start(scenario: Scenario, probe: &Arc<Probe>, pool: &HeldPool, halts: &mut Halts) -> Setting {
-  let (executor, _) = parent_of_a_router(pool);
+  let executor = if scenario.catches() { parent_of_a_router(pool).0 } else { catcherless() };
   let (ready, at_failure) = (halts.add(Phase::Ready), Arc::new(halts.add(Phase::StartFailed)));
   let told = Arc::clone(probe);
   let supervisor =
@@ -645,10 +704,11 @@ struct Harness {
   siblings: Arc<ChildrenHub>,
   probe: Arc<Probe>,
   phase: Phase,
+  escaped: Escape,
   here: Option<Halted>,
   next: Halts,
-  /// Answers whether a panic has left the system.
-  worker: Option<JoinHandle<bool>>,
+  /// Answers which panic has left the system.
+  worker: Option<JoinHandle<Escape>>,
 }
 
 impl Harness {
@@ -665,18 +725,26 @@ impl Harness {
       | Scenario::RestartFramesPanic
       | Scenario::RestartWaitsForChild
       | Scenario::FailedRestartFramesPanic
+      | Scenario::RestartFramesPanicCatcherless
+      | Scenario::FailedRestartFramesPanicCatcherless
       | Scenario::LeavingFrameUnwinds
       | Scenario::LeavingFrameReturns => restart_target(scenario, &probe, &mut next),
-      | Scenario::FailedStartFramesPanic => fail_start(scenario, &probe, &pool, &mut next),
+      | Scenario::FailedStartFramesPanic | Scenario::FailedStartFramesPanicCatcherless => {
+        fail_start(scenario, &probe, &pool, &mut next)
+      },
       | Scenario::AbortRejectedHead | Scenario::AbortUnnotedHead | Scenario::AbortUnwindingHead => {
         refuse_head(scenario, &probe, &pool, &mut next)
       },
       | Scenario::AbortUnstartedChild => end_parent_first(&probe, &mut next),
     };
     executor.set_event_sink(Arc::clone(&probe) as Arc<dyn EventSink>);
-    let worker = Some(thread::spawn(move || catch_unwind(AssertUnwindSafe(work)).is_err()));
+    let worker = Some(thread::spawn(move || match catch_unwind(AssertUnwindSafe(work)) {
+      | Ok(()) => Escape::NoPanic,
+      | Err(payload) => Escape::of(payload.as_ref()),
+    }));
     let siblings = children_of(&parent);
-    let mut harness = Self { executor, pool, siblings, probe, phase: Phase::Ready, here: None, next, worker };
+    let (phase, escaped) = (Phase::Ready, Escape::NoPanic);
+    let mut harness = Self { executor, pool, siblings, probe, phase, escaped, here: None, next, worker };
     harness.go_on();
     harness
   }
@@ -692,13 +760,13 @@ impl Harness {
       return;
     }
     let worker = self.worker.take().expect("the walk goes on behind the end of the system");
-    let has_unwound = worker.join().expect("the thread catches the panic of the system");
+    self.escaped = worker.join().expect("the thread catches the panic of the system");
     self.executor.run_until_idle();
     while self.pool.run_next() {}
-    self.phase = match (has_unwound, self.probe.restarted.is_up()) {
-      | (true, _) => Phase::Unwound,
-      | (false, true) => Phase::Restarted,
-      | (false, false) => Phase::ParentNotified,
+    self.phase = match (self.probe.restarted.is_up(), self.escaped) {
+      | (true, _) => Phase::Restarted,
+      | (false, Escape::NoPanic) => Phase::ParentNotified,
+      | (false, _) => Phase::Unwound,
     };
   }
 
@@ -712,6 +780,7 @@ impl Harness {
     let probe = &self.probe;
     Seen {
       phase: self.phase,
+      escaped: self.escaped,
       drop_count: probe.drop_count.load(Ordering::SeqCst),
       props_dropped: probe.props_dropped.is_up(),
       stack_dropped: probe.stack_dropped.is_up(),
@@ -764,7 +833,7 @@ impl From<Vars> for Observed {
 #[derive(Default)]
 struct ValueDropDriver {
   harness: Option<Harness>,
-  walked: Rc<Cell<[usize; 17]>>,
+  walked: Rc<Cell<[usize; 20]>>,
 }
 
 impl State<ValueDropDriver> for Observed {
@@ -805,6 +874,7 @@ impl ReplayDriver for ValueDropDriver {
       | "finishRestart"
       | "runPostRestart"
       | "failPostRestart"
+      | "endPostRestart"
       | "dropAbortedCell"
       | "freeAbortedName" => harness.go_on(),
       // The system comes to the same place, but with other counts.
@@ -815,6 +885,10 @@ impl ReplayDriver for ValueDropDriver {
       | "mutantFailedStartKeepsItsStack" | "mutantOldStackOutlivesTheWait" | "mutantOldStackOutlivesPostRestart" => {
         harness.go_on();
       },
+      // The model has ended, and the system still goes on with the restart or with the failure.
+      | "mutantUnwindSkipsTheRestart" | "mutantUnwindSkipsTheSupervisor" => harness.go_on(),
+      // The system comes to the same end, but with another panic.
+      | "mutantSecondPanicEscapes" => harness.go_on(),
       // A broken order claims to be at the end, so the system goes there too.
       | "mutantValueGoesAfterTheParent"
       | "mutantCleanupDropsTwice"
@@ -951,6 +1025,7 @@ fn rejects_each_frame_mutant(mode: ReplayMode) {
   let each_frame_goes: Differs = |model, system| system.0 == Seen { frames_dropped: 4, ..model.0 };
   let unwind_goes_on: Differs = |model, system| {
     let to_the_parent = Seen {
+      escaped: Escape::OtherPanic,
       props_dropped: true,
       stack_dropped: true,
       stash_dropped: true,
@@ -1025,6 +1100,30 @@ fn rejects_each_late_stack_mutant(mode: ReplayMode) {
   assert_rejects_broken_runs(&controls, ValueDropDriver::default, |step, driver| replay(step, driver, mode));
 }
 
+/// The controls of a host without a failure catcher. In the first two the panic of a frame leaves at
+/// once, without the rest of the restart or of the failed start. In the last one the caller gets the
+/// panic of a later frame.
+fn rejects_each_early_unwind_mutant(mode: ReplayMode) {
+  let restart_goes_on: Differs = |model, system| {
+    model.0.phase == Phase::Unwound
+      && system.0 == Seen { phase: Phase::PostRestartRuns, escaped: Escape::NoPanic, drop_count: 1, ..model.0 }
+  };
+  let supervisor_hears: Differs = |model, system| {
+    model.0.phase == Phase::Unwound
+      && system.0 == Seen { phase: Phase::StartFailed, escaped: Escape::NoPanic, ..model.0 }
+  };
+  let first_panic_leaves: Differs = |model, system| {
+    model.0.escaped == Escape::LaterFrame && system.0 == Seen { escaped: Escape::FirstFrame, ..model.0 }
+  };
+  let controls = [
+    ("mutantStepUnwindSkipsTheRestart", 1, "mutantUnwindSkipsTheRestart", restart_goes_on),
+    ("mutantStepUnwindSkipsTheSupervisor", 1, "mutantUnwindSkipsTheSupervisor", supervisor_hears),
+    ("mutantStepSecondPanicEscapes", 2, "mutantSecondPanicEscapes", first_panic_leaves),
+  ]
+  .map(|(run, step, at, differs)| BrokenRun { run, step, at, differs });
+  assert_rejects_broken_runs(&controls, ValueDropDriver::default, |step, driver| replay(step, driver, mode));
+}
+
 #[test]
 fn actor_value_drop_matches_the_cached_walks() {
   matches_the_model(ReplayMode::Cache);
@@ -1036,6 +1135,7 @@ fn actor_value_drop_rejects_the_cached_mutants() {
   rejects_each_frame_mutant(ReplayMode::Cache);
   rejects_each_leaving_frame_mutant(ReplayMode::Cache);
   rejects_each_late_stack_mutant(ReplayMode::Cache);
+  rejects_each_early_unwind_mutant(ReplayMode::Cache);
 }
 
 #[test]
@@ -1052,4 +1152,5 @@ fn actor_value_drop_rejects_each_mutant() {
   rejects_each_frame_mutant(mode);
   rejects_each_leaving_frame_mutant(mode);
   rejects_each_late_stack_mutant(mode);
+  rejects_each_early_unwind_mutant(mode);
 }
