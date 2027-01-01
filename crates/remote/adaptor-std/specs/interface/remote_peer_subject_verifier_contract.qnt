@@ -188,32 +188,33 @@ module remote_peer_subject_verifier_contract {
   action init: bool = state' = initial
 
   // fraktor-added: a handshake of the model or of a broken copy of it; `change` is what the copy does to its result,
-  // and the state keeps the certificates that the two sides really have.
-  action handshake(change: (Offer, State) => State): bool = {
-    nondet clientName =
-      Set(NoCommonName, Named("one.example.com"), Named("example.com"), ALIAS_SECOND, SAME_BUT_CASE).oneOf()
-    nondet serverName =
-      Set(NoCommonName, Named("two.example.com"), Named("example.com"), ALIAS_SECOND, SAME_BUT_CASE).oneOf()
-    nondet clientDns = NAMES.powerset().oneOf()
-    nondet serverDns = NAMES.powerset().oneOf()
-    nondet clientOther = Set(Set(), Set("example.com")).oneOf()
-    nondet serverOther = Set(Set(), Set("example.com")).oneOf()
-    nondet clientSpare = Set(Shown, LikeThePeer, LikeNobody).oneOf()
-    nondet serverSpare = Set(Shown, LikeThePeer, LikeNobody).oneOf()
-    nondet clientVerifier = Set(PeerSubjectVerifier, NoopSessionVerifier).oneOf()
-    nondet serverVerifier = Set(PeerSubjectVerifier, NoopSessionVerifier).oneOf()
-    val offer = {
-      client: { commonName: clientName, dnsNames: clientDns, otherNames: clientOther },
-      server: { commonName: serverName, dnsNames: serverDns, otherNames: serverOther },
-      clientSpare: clientSpare,
-      serverSpare: serverSpare,
-      clientVerifier: clientVerifier,
-      serverVerifier: serverVerifier,
-    }
-    all {
-      state.connections < MAX_CONNECTIONS,
-      state' = { ...change(offer, connected(state, offer)), offer: offer },
-    }
+  // and the state keeps the certificates that the two sides really have. The bound comes before the choices: behind
+  // them, the simulator tries every offer before it gives up at the end of a walk.
+  action handshake(change: (Offer, State) => State): bool = all {
+    state.connections < MAX_CONNECTIONS,
+    {
+      nondet clientName =
+        Set(NoCommonName, Named("one.example.com"), Named("example.com"), ALIAS_SECOND, SAME_BUT_CASE).oneOf()
+      nondet serverName =
+        Set(NoCommonName, Named("two.example.com"), Named("example.com"), ALIAS_SECOND, SAME_BUT_CASE).oneOf()
+      nondet clientDns = NAMES.powerset().oneOf()
+      nondet serverDns = NAMES.powerset().oneOf()
+      nondet clientOther = Set(Set(), Set("example.com")).oneOf()
+      nondet serverOther = Set(Set(), Set("example.com")).oneOf()
+      nondet clientSpare = Set(Shown, LikeThePeer, LikeNobody).oneOf()
+      nondet serverSpare = Set(Shown, LikeThePeer, LikeNobody).oneOf()
+      nondet clientVerifier = Set(PeerSubjectVerifier, NoopSessionVerifier).oneOf()
+      nondet serverVerifier = Set(PeerSubjectVerifier, NoopSessionVerifier).oneOf()
+      val offer = {
+        client: { commonName: clientName, dnsNames: clientDns, otherNames: clientOther },
+        server: { commonName: serverName, dnsNames: serverDns, otherNames: serverOther },
+        clientSpare: clientSpare,
+        serverSpare: serverSpare,
+        clientVerifier: clientVerifier,
+        serverVerifier: serverVerifier,
+      }
+      state' = { ...change(offer, connected(state, offer)), offer: offer }
+    },
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:134-150
