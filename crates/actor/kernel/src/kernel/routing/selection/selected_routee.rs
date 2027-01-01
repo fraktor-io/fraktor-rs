@@ -19,8 +19,10 @@
 use fraktor_actor_domain::routing::{SelectedRouteeShape, SelectedRouteeVerdict};
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::routing::Routee;
+use crate::kernel::sync::Arc;
 
 /// A destination chosen by [`RoutingLogic::select`](crate::kernel::routing::RoutingLogic::select).
 ///
@@ -40,27 +42,38 @@ pub enum SelectedRoutee<'a> {
 
 impl SelectedRoutee<'_> {
   /// Delivers the message directly, dropping it if there is no destination.
+  /// When its drop panics then, the system of `sender` logs that, and the
+  /// caller goes on.
   pub fn send(&self, message: Message, sender: ActorRef) {
-    self.deliver(message, sender, Routee::send);
+    self.deliver(message, sender, ActorRef::system_tables, Routee::send);
   }
 
   pub(crate) fn send_with_dead_letters(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
-    self.deliver(message, sender, |routee, message, sender| {
-      routee.send_with_dead_letters(message, sender, dead_letters);
-    });
+    self.deliver(
+      message,
+      sender,
+      |_| dead_letters.system_tables(),
+      |routee, message, sender| routee.send_with_dead_letters(message, sender, dead_letters),
+    );
   }
 
-  fn deliver(&self, message: Message, sender: ActorRef, send: impl Fn(&Routee, Message, ActorRef)) {
+  /// Gives `message` to the destination through `send`, or drops it, and finds the system that logs a
+  /// failed drop through the sender.
+  fn deliver(
+    &self,
+    message: Message,
+    sender: ActorRef,
+    system: impl FnOnce(&ActorRef) -> Option<Arc<SharedTables>>,
+    send: impl Fn(&Routee, Message, ActorRef),
+  ) {
     match self {
-      | Self::None => {},
+      | Self::None | Self::Several([]) => SharedTables::drop_untaken(message, || system(&sender)),
       | Self::One(routee) => send(routee, message, sender),
-      | Self::Several(routees) => {
-        if let Some((last, rest)) = routees.split_last() {
-          for routee in rest {
-            send(routee, message.clone(), sender.clone());
-          }
-          send(last, message, sender);
+      | Self::Several([rest @ .., last]) => {
+        for routee in rest {
+          send(routee, message.clone(), sender.clone());
         }
+        send(last, message, sender);
       },
       | Self::Owned(routee) => send(routee, message, sender),
     }
