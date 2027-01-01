@@ -3004,18 +3004,23 @@
   "persistence-classic-context-operations": {
     "pbt": [
       "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_context_operations_write_recover_and_answer",
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_plugin_ids_choose_the_plugins"
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_plugin_ids_choose_the_plugins",
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/recovery_operations_test.rs#a_recovery_may_save_and_delete_snapshots"
     ],
-    "scope": "Real actors, for every pair of batch sizes from none to three events: the batch writes, the snapshot requests (answered by the store that refuses them), the queries of both contexts, the plugin ids, and what RecoveryContext refuses during a replay and allows on RecoveryCompleted. A snapshot store that accepts requests is not covered here."
+    "scope": "Real actors, for every pair of batch sizes from none to three events: the batch writes, the snapshot requests (answered by the store that refuses them), the queries of both contexts, the plugin ids, and what RecoveryContext refuses during a replay and allows on RecoveryCompleted. For one to three stored events, and at every event of the recovery and RecoveryCompleted: the snapshot requests of RecoveryContext reach a store that accepts them, and their replies come after the recovery (#3695). A snapshot store that accepts the requests of CommandContext is not covered here."
   },
   "persistence-classic-eventsourced": {
     "mbt": [
       "persistence-classic-eventsourced"
     ],
+    "pbt": [
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/recovery_operations_test.rs#a_replayed_event_may_delete_up_to_its_own_number",
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/recovery_operations_test.rs#recovery_completed_may_delete_up_to_the_highest_number"
+    ],
     "quint": [
       "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt#invariant"
     ],
-    "scope": "A real EventsourcedActor follows the contract in the order of the two stashes, persist, persist_async, persist_all, persist_all_async, defer and defer_async, a rejected write, a full internal stash and a full user stash, which the stash capacity of the mailbox bounds, a restart, the range of delete_messages, and deliver, confirm_delivery, set_delivery_snapshot and the redelivery timer."
+    "scope": "A real EventsourcedActor follows the contract in the order of the two stashes, persist, persist_async, persist_all, persist_all_async, defer and defer_async, a rejected write, a full internal stash and a full user stash, which the stash capacity of the mailbox bounds, a restart, the range of delete_messages for a command, a replayed event and RecoveryCompleted, the replies that wait for the end of the recovery, and deliver, confirm_delivery, set_delivery_snapshot and the redelivery timer."
   },
   "persistence-classic-failure-hooks": {
     "mbt": [

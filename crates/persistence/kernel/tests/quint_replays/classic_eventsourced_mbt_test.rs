@@ -19,7 +19,8 @@
 //! and [`AsyncWriteJournal`] (#2798).
 //!
 //! The journal port keeps each write open until the driver answers it, so commands reach the actor
-//! while its events are pending, as `SteppingInmemJournal` allows in Pekko's `PersistentActorSpec`.
+//! while its events are pending, as `SteppingInmemJournal` allows in Pekko's `PersistentActorSpec`. It also
+//! lets the driver lead the recovery of a new incarnation event by event (#3695).
 
 use std::{
   collections::{BTreeMap, BTreeSet, VecDeque},
@@ -61,8 +62,9 @@ use fraktor_persistence_kernel::{
   extension::{PersistenceSetup, PluginSettings},
   journal::{
     protocol::{DeleteMessagesFailure, DeleteMessagesSuccess},
-    AsyncWriteJournal, JournalSettings,
+    AsyncWriteJournal, JournalSettings, ReplayFilterSettings,
   },
+  replay::ReplayFilterMode,
 };
 use fraktor_persistence_port::journal::{
   JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
@@ -71,7 +73,10 @@ use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
-use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
+use crate::{
+  led_replay::{LedReplay, ReplayLead},
+  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
+};
 
 const SPEC: &str = "specs/interface/persistence_classic_eventsourced_contract.qnt";
 const JOURNAL: &str = "gated-journal";
@@ -148,9 +153,17 @@ type OpenWrite = (usize, Arc<Mutex<Answer>>);
 struct GatedJournal {
   records: Arc<Mutex<BTreeMap<String, Vec<JournalRecord>>>>,
   open: Arc<Mutex<VecDeque<OpenWrite>>>,
+  next_lead: Arc<Mutex<Option<ReplayLead>>>,
 }
 
 impl GatedJournal {
+  /// Returns what leads the next replay. The ones after it are free again.
+  fn lead_next_replay(&self) -> ReplayLead {
+    let lead = ReplayLead::default();
+    *self.next_lead.lock().expect("lead") = Some(lead.clone());
+    lead
+  }
+
   fn answer(&self, accept: bool) {
     let (batches, answer) = self.open.lock().expect("open writes").pop_front().expect("an open write");
     let result = || if accept { Ok(()) } else { Err(JournalError::Rejected("refused".into())) };
@@ -167,7 +180,7 @@ impl GatedJournal {
 
 impl JournalPort for GatedJournal {
   type WriteFuture<'a> = GatedWrite;
-  type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
+  type ReplayFuture<'a> = LedReplay;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
 
@@ -187,24 +200,13 @@ impl JournalPort for GatedJournal {
     from_sequence_nr: u64,
     to_sequence_nr: u64,
     max: u64,
-    mut callback: RecoveryCallback,
+    callback: RecoveryCallback,
   ) -> Self::ReplayFuture<'a> {
     let store = self.records.lock().expect("journal");
-    if let Some(records) = store.get(persistence_id) {
-      let mut emitted = 0_u64;
-      for record in records {
-        if record.sequence_nr >= from_sequence_nr && record.sequence_nr <= to_sequence_nr && !record.deleted {
-          if emitted >= max {
-            break;
-          }
-          if let Err(err) = callback(record.clone()) {
-            return ready(Err(err));
-          }
-          emitted += 1;
-        }
-      }
-    }
-    ready(Ok(()))
+    let rows = store.get(persistence_id).into_iter().flatten();
+    let wanted = rows.filter(|row| (from_sequence_nr..=to_sequence_nr).contains(&row.sequence_nr) && !row.deleted);
+    let records = wanted.take(usize::try_from(max).unwrap_or(usize::MAX)).cloned().collect();
+    LedReplay::new(records, callback, self.next_lead.lock().expect("lead").take())
   }
 
   fn read_highest_sequence_nr(&self, persistence_id: &str, from_sequence_nr: u64) -> Self::HighestSeqNrFuture<'_> {
@@ -309,6 +311,15 @@ fn deletion(to: u64) -> i64 {
   }
 }
 
+/// The number up to which `kind` deletes when the last one is `last`.
+fn bound(kind: CommandKind, last: u64) -> u64 {
+  match kind {
+    | CommandKind::DeleteAll => u64::MAX,
+    | CommandKind::DeleteBeyond => last + 1,
+    | _ => last,
+  }
+}
+
 type Outcome = Result<(), ActorError>;
 
 /// The payload with which a handler panics.
@@ -344,6 +355,8 @@ impl Actor for Supervisor {
 struct ContractBehavior {
   obs: Arc<Mutex<Obs>>,
   released: Arc<Mutex<BTreeSet<i64>>>,
+  /// The deletion that the next recovery event asks for.
+  request: Arc<Mutex<Option<CommandKind>>>,
   overflowed: Message,
   destination: ActorPath,
 }
@@ -430,7 +443,11 @@ impl PersistentActorBehavior for ContractBehavior {
     })
   }
 
-  fn receive_recover(&mut self, _: &mut RecoveryContext<'_, '_, Self>, _: RecoveryEvent) -> Outcome {
+  fn receive_recover(&mut self, ctx: &mut RecoveryContext<'_, '_, Self>, event: RecoveryEvent) -> Outcome {
+    if let Some(kind) = self.request.lock().expect("request").take() {
+      assert_eq!(ctx.recovery_running(), matches!(event, RecoveryEvent::Event(_)));
+      ctx.delete_messages(bound(kind, ctx.last_sequence_nr()));
+    }
     Ok(())
   }
 
@@ -488,16 +505,8 @@ impl PersistentActorBehavior for ContractBehavior {
         ctx.unstash_all();
         Ok(())
       },
-      | CommandKind::DeleteLast => {
-        ctx.delete_messages(ctx.last_sequence_nr());
-        Ok(())
-      },
-      | CommandKind::DeleteBeyond => {
-        ctx.delete_messages(ctx.last_sequence_nr() + 1);
-        Ok(())
-      },
-      | CommandKind::DeleteAll => {
-        ctx.delete_messages(u64::MAX);
+      | CommandKind::DeleteLast | CommandKind::DeleteBeyond | CommandKind::DeleteAll => {
+        ctx.delete_messages(bound(kind, ctx.last_sequence_nr()));
         Ok(())
       },
       | CommandKind::Deliver => {
@@ -542,11 +551,26 @@ impl PersistentActorBehavior for ContractBehavior {
   }
 }
 
+/// Starts a persistent actor under a supervisor of its own, and returns both.
+fn start(system: &mut ActorSystem, props: &Props) -> (ActorRef, ActorRef) {
+  let child = Arc::new(Mutex::new(None));
+  let (props, started) = (props.clone(), Arc::clone(&child));
+  let supervisor =
+    system.actor_of(Props::new(move || Supervisor { props: props.clone(), child: Arc::clone(&started) }));
+  system.run_until_idle();
+  let actor = child.lock().expect("child").clone().expect("a started persistent actor");
+  (supervisor, actor)
+}
+
 struct ContractWorld {
   system: ActorSystem,
+  props: Props,
+  supervisor: ActorRef,
   actor: ActorRef,
   sender: ActorRef,
   journal: GatedJournal,
+  lead: ReplayLead,
+  request: Arc<Mutex<Option<CommandKind>>>,
   clock: HandClock,
   obs: Arc<Mutex<Obs>>,
 }
@@ -562,7 +586,10 @@ impl ContractWorld {
           let port = port.clone();
           Ok(AsyncWriteJournal::props(move || port.clone()))
         })
-        .with_journal(JournalSettings::new()),
+        // The filter keeps the events until the replay ends (`ReplayFilter.scala:84-88,167-172`).
+        .with_journal(
+          JournalSettings::new().with_replay_filter(ReplayFilterSettings::new().with_mode(ReplayFilterMode::Off)),
+        ),
       )
       .with_default_journal(JOURNAL);
     let clock = HandClock::default();
@@ -584,18 +611,34 @@ impl ContractWorld {
     let destination = system.actor_of(Props::new(move || Destination(Arc::clone(&deliveries)))).path();
     let seen = Arc::clone(&obs);
     let released = Arc::new(Mutex::new(BTreeSet::new()));
+    let request = Arc::new(Mutex::new(None));
+    let asked = Arc::clone(&request);
     let props = EventsourcedActor::props(move || ContractBehavior {
       obs: Arc::clone(&seen),
       released: Arc::clone(&released),
+      request: Arc::clone(&asked),
       overflowed: Message::new(Overflowed),
       destination: destination.clone(),
     });
-    let child = Arc::new(Mutex::new(None));
-    let started = Arc::clone(&child);
-    system.actor_of(Props::new(move || Supervisor { props: props.clone(), child: Arc::clone(&started) }));
-    system.run_until_idle();
-    let actor = child.lock().expect("child").clone().expect("a started persistent actor");
-    Self { system, actor, sender, journal, clock, obs }
+    let (supervisor, actor) = start(&mut system, &props);
+    Self { system, props, supervisor, actor, sender, journal, lead: ReplayLead::default(), request, clock, obs }
+  }
+
+  /// Starts a new incarnation, which waits for the first event of its replay.
+  fn recover(&mut self) {
+    self.system.stop(&self.supervisor);
+    self.system.run_until_idle();
+    self.obs.lock().expect("obs").unconfirmed.clear();
+    self.lead = self.journal.lead_next_replay();
+    (self.supervisor, self.actor) = start(&mut self.system, &self.props);
+  }
+
+  /// Lets the replay go on with `step`, at which `receive_recover` asks for the deletion `kind`.
+  fn lead(&mut self, kind: CommandKind, step: impl FnOnce(&ReplayLead)) {
+    *self.request.lock().expect("request") = Some(kind);
+    step(&self.lead);
+    self.system.run_until_idle();
+    assert!(self.request.lock().expect("request").is_none(), "receive_recover asks for the deletion");
   }
 
   fn send(&mut self, id: i64, kind: CommandKind) {
@@ -652,6 +695,9 @@ impl ReplayDriver for ContractDriver {
       | "StartAnswer" => self.world().start_answer(pick(step, "accept")),
       | "AnswerWrite" => self.world().answer_write(pick(step, "accept")),
       | "Tick" => self.world().tick(),
+      | "Recover" => self.world().recover(),
+      | "ReplayEvent" => self.world().lead(pick(step, "kind"), ReplayLead::hand_over_one),
+      | "EndReplay" => self.world().lead(pick(step, "kind"), ReplayLead::end),
       | other => panic!("unknown action {other}"),
     }
     Ok(())
@@ -849,6 +895,11 @@ fn classic_eventsourced_follows_the_model() {
     ("nestedPersistKeepsStashingTest", 6),
     ("deleteMessagesTest", 7),
     ("deleteWaitsForPersistTest", 4),
+    ("deleteWhileReplayingTest", 9),
+    ("deleteAtRecoveryCompletedTest", 9),
+    ("deleteAllDuringRecoveryTest", 8),
+    ("fullStashLosesTheReplyOfARecoveryTest", 9),
+    ("twoEventsToReplayIsReachedTest", 6),
     ("deliverUntilConfirmedTest", 8),
     ("tickWhilePersistingTest", 4),
     ("restoreWithRunningTimerTest", 4),
@@ -992,6 +1043,36 @@ fn classic_eventsourced_rejects_each_broken_model() {
       )],
       violates: ("deletingAllIsNeverRefused", "nextCommand"),
       diverges: "deleteMessagesTest step 6 Send.deleted: expected [1], got [1,999]",
+    },
+    Mutant {
+      name: "BugReplayMayDeleteWhatTheJournalHas",
+      run: "deleteWhileReplayingTest",
+      edits: &[(
+        "val allowed = upTo == DELETE_ALL or upTo <= a.lastSequenceNr",
+        "val allowed = upTo == DELETE_ALL or upTo <= a.lastSequenceNr or (a.mode == Recovering and upTo <= a.stored)",
+      )],
+      violates: ("deletionsStayInRange", "nextReplayed"),
+      diverges: "deleteWhileReplayingTest step 8 EndReplay.deleted: expected [2,2], got [2]",
+    },
+    Mutant {
+      name: "BugRecoveryHandsOverTheReply",
+      run: "deleteWhileReplayingTest",
+      edits: &[(
+        "panicsAtOnce) else stashInternally(a, message)",
+        "panicsAtOnce) else if (a.mode == Recovering and isReply(entry)) receiveReply(a, entry) else stashInternally(a, message)",
+      )],
+      violates: ("repliesFollowTheRecovery", "nextCommand"),
+      diverges: "deleteWhileReplayingTest step 6 ReplayEvent.refused: expected [2], got []",
+    },
+    Mutant {
+      name: "BugRecoveryKeepsTheReplayedNumber",
+      run: "deleteAtRecoveryCompletedTest",
+      edits: &[(
+        "sequenceNr: a.stored, lastSequenceNr: a.stored }",
+        "sequenceNr: a.stored }",
+      )],
+      violates: ("commandsFollowTheRecovery", "replayEnded"),
+      diverges: "deleteAtRecoveryCompletedTest step 8 EndReplay.deleted: expected [1,1], got [1,2]",
     },
     Mutant {
       name: "BugConfirmKeepsTheDelivery",

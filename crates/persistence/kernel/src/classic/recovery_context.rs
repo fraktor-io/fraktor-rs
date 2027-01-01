@@ -24,6 +24,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
+use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
 
 use super::{runtime_state::RuntimeState, CommandContext, PersistentActorBehavior};
 use crate::delivery::{DeliveryError, DeliverySnapshot};
@@ -34,6 +35,11 @@ use crate::delivery::{DeliveryError, DeliverySnapshot};
 /// sending them (`AtLeastOnceDelivery.scala:272-287`), and `persist`/`defer` reject with an error
 /// (`Eventsourced.scala:405,425,455,473,496,512`). When `RecoveryEvent::RecoveryCompleted` arrives,
 /// `recovery_running()` is `false` so `persist`/`defer` and `deliver` are permitted.
+///
+/// `delete_messages` and the snapshot operations are permitted at every recovery event, because in Pekko they do not
+/// look at a running recovery (`Eventsourced.scala:536-544`, `Snapshotter.scala:51-75`). Their replies reach
+/// [`PersistentActorBehavior::receive_command`] after the recovery, as every other command does
+/// (`Eventsourced.scala:822-823,834-843`).
 pub struct RecoveryContext<'a, 'ctx, B: PersistentActorBehavior> {
   pub(super) actor_ctx: &'a mut ActorContext<'ctx>,
   pub(super) state: &'a mut RuntimeState<B>,
@@ -144,6 +150,32 @@ impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
       | Some((handler, event)) => handler(behavior, &mut CommandContext::new(self.actor_ctx, self.state), event),
       | None => Ok(()),
     }
+  }
+
+  /// Deletes all journal messages up to `to_sequence_nr` inclusive (`Eventsourced.scala:536-544`).
+  ///
+  /// If `to_sequence_nr != u64::MAX && to_sequence_nr > last_sequence_nr()`, sends
+  /// [`DeleteMessagesFailure`](crate::journal::protocol::DeleteMessagesFailure) to `self` without contacting the
+  /// journal. While an event is replayed, `last_sequence_nr()` is the number of that event, although the journal may
+  /// have more (`Eventsourced.scala:773-777`). On `RecoveryCompleted` it is the highest number of the journal
+  /// (`Eventsourced.scala:788-796`).
+  pub fn delete_messages(&self, to_sequence_nr: u64) {
+    self.state.delete_messages(self.actor_ctx, to_sequence_nr);
+  }
+
+  /// Saves `snapshot` at `last_sequence_nr()` to the configured snapshot store (`Snapshotter.scala:51-53`).
+  pub fn save_snapshot(&self, snapshot: Message) {
+    self.state.save_snapshot(self.actor_ctx, snapshot);
+  }
+
+  /// Deletes the snapshot at `sequence_nr` (`Snapshotter.scala:61-63`).
+  pub fn delete_snapshot(&self, sequence_nr: u64) {
+    self.state.delete_snapshot(self.actor_ctx, sequence_nr);
+  }
+
+  /// Deletes all snapshots matching `criteria` (`Snapshotter.scala:71-73`).
+  pub fn delete_snapshots(&self, criteria: SnapshotSelectionCriteria) {
+    self.state.delete_snapshots(self.actor_ctx, criteria);
   }
 
   /// Records a delivery during recovery without sending it, or sends immediately on
