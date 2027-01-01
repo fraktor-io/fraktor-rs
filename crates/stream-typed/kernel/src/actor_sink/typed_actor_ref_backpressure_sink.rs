@@ -16,15 +16,19 @@
 
 //! Typed `ActorSink::actor_ref_with_backpressure` stage (`ActorSink.scala:70-112`).
 
-use alloc::{boxed::Box, sync::Arc};
+use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef as ClassicActorRef, message::Message};
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps};
+use fraktor_stream_domain::graph_ops::PortName;
 use fraktor_stream_kernel::kernel::{
   actor_interop::ActorRefBackpressureSink,
+  attributes::Attributes,
   error::StreamError,
+  graph_ops::GraphStage,
   operators::SinkStage,
+  shape::Inlet,
   stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };
@@ -35,9 +39,8 @@ type AdapterFn<T, M, A> = Arc<dyn Fn(ActorRef<A>, T) -> M + Send + Sync>;
 type InitFn<M, A> = Arc<dyn Fn(ActorRef<A>) -> M + Send + Sync>;
 type FailureFn<M> = Arc<dyn Fn(StreamError) -> M + Send + Sync>;
 
-/// Reusable backpressured typed `SinkStage` sending init, elements, and terminal messages to [`ActorRef<M>`].
-#[derive(Clone)]
-pub struct TypedActorRefBackpressureSink<T, M, A> {
+/// Reusable backpressured typed stage sending init, elements, and terminal messages to [`ActorRef<M>`].
+pub(super) struct TypedActorRefBackpressureSink<T, M, A> {
   target: ActorRef<M>,
   message_adapter: AdapterFn<T, M, A>,
   on_init_message: InitFn<M, A>,
@@ -71,16 +74,39 @@ where
   }
 }
 
-impl<T, M, A> SinkStage for TypedActorRefBackpressureSink<T, M, A>
+impl<T, M, A> GraphStage for TypedActorRefBackpressureSink<T, M, A>
 where
   T: Any + Send + Sync + 'static,
   M: Any + Clone + Send + Sync + 'static,
   A: Any + Clone + PartialEq + Send + Sync + 'static,
 {
+  type Shape = Inlet<T>;
   type Mat = NotUsed;
+
+  fn initial_attributes(&self) -> Attributes {
+    Attributes::name("actorRefWithBackpressureSink")
+  }
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn inlet_name(&self, _port: usize) -> PortName {
+    PortName::new("ActorRefBackpressureSink", "in")
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
+
   fn create_logic_and_materialized_value(
     &self,
-    in_conn: usize,
+    in_connections: Vec<usize>,
+    _out_connections: Vec<usize>,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let (adapter, init, failure) =
@@ -94,7 +120,7 @@ where
         Message::new(self.on_complete_message.clone()),
         move |e| Message::new(failure(e)),
       );
-      inner.create_logic_and_materialized_value(in_conn, cx)
+      inner.create_logic_and_materialized_value(in_connections[0], cx)
     })
   }
 }

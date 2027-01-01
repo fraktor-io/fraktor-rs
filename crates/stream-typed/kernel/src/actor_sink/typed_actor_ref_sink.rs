@@ -16,23 +16,27 @@
 
 //! Typed `ActorSink::actor_ref` stage (`ActorSink.scala:43-44`).
 
+use alloc::vec::Vec;
 use core::any::Any;
 
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
+use fraktor_stream_domain::graph_ops::PortName;
 use fraktor_stream_kernel::kernel::{
   actor_interop::ActorRefSink,
+  attributes::Attributes,
   error::StreamError,
+  graph_ops::GraphStage,
   operators::SinkStage,
+  shape::Inlet,
   stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };
 
-/// Reusable typed `SinkStage` forwarding elements and terminal messages to an [`ActorRef<T>`].
+/// Reusable typed stage forwarding elements and terminal messages to an [`ActorRef<T>`].
 ///
 /// It is the classic `Sink.actorRef` on the target's classic reference. A target without one fails
 /// the materialization, as `toClassic` refuses it in Pekko (`ActorRefAdapter.scala:60-68`).
-#[derive(Clone)]
-pub struct TypedActorRefSink<T> {
+pub(super) struct TypedActorRefSink<T> {
   classic: Option<ActorRefSink<T>>,
 }
 
@@ -49,18 +53,40 @@ impl<T: Any + Clone + Send + Sync + 'static> TypedActorRefSink<T> {
   }
 }
 
-impl<T: Any + Clone + Send + Sync + 'static> SinkStage for TypedActorRefSink<T> {
+impl<T: Any + Clone + Send + Sync + 'static> GraphStage for TypedActorRefSink<T> {
+  type Shape = Inlet<T>;
   type Mat = NotUsed;
+
+  fn initial_attributes(&self) -> Attributes {
+    Attributes::name("actorRefSink")
+  }
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn inlet_name(&self, _port: usize) -> PortName {
+    PortName::new("ActorRefSink", "in")
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
 
   fn create_logic_and_materialized_value(
     &self,
-    in_conn: usize,
+    in_connections: Vec<usize>,
+    _out_connections: Vec<usize>,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let sink = self
       .classic
       .as_ref()
       .ok_or_else(|| StreamError::from_message("ActorSink requires a target with a classic actor address"))?;
-    sink.create_logic_and_materialized_value(in_conn, cx)
+    sink.create_logic_and_materialized_value(in_connections[0], cx)
   }
 }

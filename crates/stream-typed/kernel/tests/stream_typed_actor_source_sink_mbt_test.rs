@@ -18,6 +18,12 @@
 
 extern crate fraktor_actor;
 
+mod dsl_graph {
+  mod connect;
+
+  pub(super) use connect::connect;
+}
+
 use std::{
   cell::RefCell,
   collections::VecDeque,
@@ -40,16 +46,17 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::typed::TypedActorRefOps, behavior::Behaviors};
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
-  attributes::Attributes,
+  dsl::{Sink, Source},
   error::{AbruptStageTerminationError, StreamError},
-  interpreter::{Connection, GraphInterpreter},
-  operators::{OverflowStrategy, SinkStage, SourceStage},
-  shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
+  graph_ops::{GraphFragment, GraphStage},
+  interpreter::GraphInterpreter,
+  operators::OverflowStrategy,
+  shape::{Inlet, InletId, OutletId},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use fraktor_stream_testkit::testkit::graph::{GraphSourceProbe, InterpreterTestEvent};
 use fraktor_stream_typed_kernel::{actor_sink::ActorSink, actor_source::ActorSource};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
@@ -59,6 +66,8 @@ use quint_connect::{
   Config, Driver, Result as QuintResult, State, Step,
 };
 use serde::{Deserialize, Serialize};
+
+use dsl_graph::connect;
 
 const SPEC: &str = "specs/interface/stream_typed_actor_source_sink_contract.qnt";
 
@@ -185,6 +194,29 @@ impl InHandler for Down {
     Ok(())
   }
 }
+impl GraphStage for Down {
+  type Shape = Inlet<SrcMsg>;
+  type Mat = NotUsed;
+  fn inlet_count(&self) -> usize {
+    1
+  }
+  fn outlet_count(&self) -> usize {
+    0
+  }
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut down = StageLogic::new(in_connections, out_connections);
+    down.set_in_handler(0, Box::new(Self(self.0.clone())));
+    Ok((down, NotUsed))
+  }
+}
 fn pump(sup: &StreamSupervisor, i: &mut GraphInterpreter) {
   while {
     sup.system().run_until_idle();
@@ -208,13 +240,19 @@ fn wait_async(sup: &StreamSupervisor, i: &mut GraphInterpreter) {
       .then(|| pump(sup, i))
   });
 }
-fn run_graph(sup: &StreamSupervisor, s0: StageLogic, s1: StageLogic) -> GraphInterpreter {
-  let mut i =
-    GraphInterpreter::new(vec![s0, s1], vec![Connection::new(Some((0, 0)), Some((1, 0)))]).with_supervisor(sup.clone());
+fn run_graph<T: Send + 'static, A: Send + 'static, B: Send + 'static>(
+  sup: &StreamSupervisor,
+  source: &Source<T, A>,
+  sink: &Sink<T, B>,
+) -> (GraphInterpreter, A, B) {
+  let (mut i, a, b) = connect(sup, source, sink).expect("the graph materializes");
   i.init();
   i.execute(LIMIT);
   pump(sup, &mut i);
-  i
+  (i, a, b)
+}
+fn upstream<T: Send + 'static>(log: &UpLog) -> Source<T> {
+  Source::from_graph(GraphFragment::from_stage(GraphSourceProbe::new("up", log.clone())))
 }
 fn resolve_bridge(kit: &ActorTestKit, sup: &StreamSupervisor) -> Option<ClassicActorRef> {
   let t = dilated(Duration::from_secs(3));
@@ -340,12 +378,9 @@ impl Harness {
         SnkMsg::Failed
       }
     };
-    let up_log = Arc::default();
-    let up = GraphInterpreterSpecKit::upstream_probe("up", 0, Arc::clone(&up_log));
-    let (env, attrs) = (MaterializationEnv::empty().with_supervisor(self.sup.clone()), Attributes::none());
-    let cx = CreateContext::new(&attrs, &env);
-    let (logic, NotUsed) = if bp {
-      let s = ActorSink::actor_ref_with_backpressure(
+    let up_log = UpLog::default();
+    let (interp, NotUsed, NotUsed) = if bp {
+      let sink = ActorSink::actor_ref_with_backpressure(
         target.clone(),
         SnkMsg::Elem,
         SnkMsg::Init,
@@ -353,13 +388,10 @@ impl Harness {
         SnkMsg::Complete,
         failed,
       );
-      s.create_logic_and_materialized_value(0, &cx).expect("bp")
+      run_graph(&self.sup, &upstream(&up_log), &sink)
     } else {
-      ActorSink::actor_ref(target.clone(), SnkMsg::Complete, failed)
-        .create_logic_and_materialized_value(0, &cx)
-        .expect("plain")
+      run_graph(&self.sup, &upstream(&up_log), &ActorSink::actor_ref(target.clone(), SnkMsg::Complete, failed))
     };
-    let interp = run_graph(&self.sup, up, logic);
     let bridge = resolve_bridge(&self.kit, &self.sup);
     self.snk = Some(SnkRt { interp, up_log, target, probe, auto_ack, ack_ref: None, bridge, failures, obs });
   }
@@ -367,9 +399,8 @@ impl Harness {
   /// Materializes a direct sink on a real typed reference that no classic actor is behind.
   fn materialize_unwatchable_sink(&mut self) {
     let inbox = TestInbox::<SnkMsg>::new();
-    let (env, attrs) = (MaterializationEnv::empty().with_supervisor(self.sup.clone()), Attributes::none());
     let sink = ActorSink::actor_ref(inbox.actor_ref().clone(), SnkMsg::Complete, |_| SnkMsg::Failed);
-    self.phase = match sink.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)) {
+    self.phase = match connect(&self.sup, &upstream(&UpLog::default()), &sink) {
       | Ok(_) => Phase::Running,
       | Err(error) => {
         assert_eq!(error.to_string(), "ActorSink requires a target with a classic actor address");
@@ -489,10 +520,8 @@ impl Harness {
   }
 
   fn src_create(&mut self) {
-    let (env, attrs) = (MaterializationEnv::empty().with_supervisor(self.sup.clone()), Attributes::none());
-    let cx = CreateContext::new(&attrs, &env);
     let fail = |m: &SrcMsg| if let SrcMsg::Fail(t) = m { Some(StreamError::from_message(t.clone())) } else { None };
-    let (logic, actor, ack) = if self.endpoint != Endpoint::AckSource {
+    let (source, ack) = if self.endpoint != Endpoint::AckSource {
       let ov = if self.endpoint == Endpoint::InvalidOverflow {
         OverflowStrategy::Backpressure
       } else {
@@ -502,8 +531,7 @@ impl Harness {
         self.phase = Phase::Rejected;
         return;
       };
-      let (l, r) = s.create_logic_and_materialized_value(0, &cx).expect("source");
-      (l, r, None)
+      (s, None)
     } else {
       let p = self.kit.create_test_probe::<String>();
       let s = ActorSource::actor_ref_with_backpressure::<SrcMsg, String>(
@@ -516,13 +544,11 @@ impl Harness {
         },
         fail,
       );
-      let (l, r) = s.create_logic_and_materialized_value(0, &cx).expect("bp");
-      (l, r, Some(p))
+      (s, Some(p))
     };
-    let events = Arc::default();
-    let mut down = StageLogic::new(vec![0], vec![]);
-    down.set_in_handler(0, Box::new(Down(Arc::clone(&events))));
-    let interp = run_graph(&self.sup, logic, down);
+    let events = EvQueue::default();
+    let sink = Sink::from_graph(GraphFragment::from_stage(Down(events.clone())));
+    let (interp, actor, NotUsed) = run_graph(&self.sup, &source, &sink);
     let bridge = resolve_bridge(&self.kit, &self.sup);
     self.src = Some((interp, actor, events, ack, bridge));
     self.phase = Phase::Running;

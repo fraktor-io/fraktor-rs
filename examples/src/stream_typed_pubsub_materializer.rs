@@ -35,13 +35,10 @@ use fraktor_actor_typed_kernel::{
 use fraktor_stream_kernel::kernel::{
   dsl::{Sink, Source},
   error::StreamError,
-  graph_ops::GraphFragment,
   operators::OverflowStrategy,
   traversal::NotUsed,
 };
 use fraktor_stream_typed_kernel::{materializer::TypedMaterializer, pub_sub::PubSub};
-
-use crate::stream_support::{StageSink, StageSource};
 
 /// How many headlines wait for a slow subscriber before its stream drops the oldest.
 const BUFFER_SIZE: u32 = 2;
@@ -52,14 +49,13 @@ const BUFFER_SIZE: u32 = 2;
 /// subscriber and drops older ones.
 #[must_use]
 pub fn headlines(topic: ActorRef<TopicCommand<String>>) -> Source<String, NotUsed> {
-  let subscription = PubSub::source(topic, BUFFER_SIZE, OverflowStrategy::DropHead);
-  Source::from_graph(GraphFragment::from_stage(StageSource::new(subscription)))
+  PubSub::source(topic, BUFFER_SIZE, OverflowStrategy::DropHead)
 }
 
 /// Publishes each element to `topic`. The end of the stream does not end the topic.
 #[must_use]
 pub fn publish_to(topic: ActorRef<TopicCommand<String>>) -> Sink<String, NotUsed> {
-  Sink::from_graph(GraphFragment::from_stage(StageSink::new(PubSub::sink(topic))))
+  PubSub::sink(topic)
 }
 
 /// Reads the headlines of `topic` into `reader` until [`CloseDesk`] arrives.

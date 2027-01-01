@@ -24,7 +24,6 @@
 //! `stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:259,343,437`.
 
 mod stage_sink;
-mod stage_source;
 mod stream_runner;
 mod typed_actor_runner;
 
@@ -40,7 +39,6 @@ use fraktor_stream_kernel::kernel::{
   traversal::{Keep, NotUsed},
 };
 pub use stage_sink::StageSink;
-pub use stage_source::StageSource;
 pub use stream_runner::StreamRunner;
 pub use typed_actor_runner::TypedActorRunner;
 

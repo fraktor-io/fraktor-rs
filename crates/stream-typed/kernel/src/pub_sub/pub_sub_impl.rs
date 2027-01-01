@@ -19,13 +19,16 @@ use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   pubsub::topic::{Topic, TopicCommand},
 };
-use fraktor_stream_kernel::kernel::operators::OverflowStrategy;
+use fraktor_stream_kernel::kernel::{
+  dsl::{Sink, Source},
+  operators::OverflowStrategy,
+  traversal::NotUsed,
+};
 
-use super::{TopicSink, TopicSource};
-use crate::{actor_sink::ActorSink, actor_source::ActorSource};
+use crate::actor_source::ActorSource;
 
 impl PubSub {
-  /// Subscribes a fresh actor on each materialization. Messages published before the
+  /// Creates a [`Source`] that subscribes a fresh actor on each materialization. Messages published before the
   /// topic processes that subscription are not replayed.
   ///
   /// The topic cannot observe downstream demand. The source buffers up to `buffer_size`
@@ -39,15 +42,19 @@ impl PubSub {
     topic: ActorRef<TopicCommand<T>>,
     buffer_size: u32,
     overflow_strategy: OverflowStrategy,
-  ) -> TopicSource<T> {
-    let source = ActorSource::actor_ref(|_| false, |_| None, buffer_size, overflow_strategy);
-    TopicSource { topic, source }
+  ) -> Source<T, NotUsed> {
+    ActorSource::actor_ref(|_| false, |_| None, buffer_size, overflow_strategy).map_materialized_value(
+      move |subscriber| {
+        topic.tell(Topic::subscribe(subscriber));
+        NotUsed
+      },
+    )
   }
 
-  /// Publishes each element without waiting for an acknowledgement. Stream completion
+  /// Creates a [`Sink`] that publishes each element without waiting for an acknowledgement. Stream completion
   /// and failure leave the topic running and send no topic command.
   #[must_use]
-  pub fn sink<T: Send + 'static>(topic: ActorRef<TopicCommand<T>>) -> TopicSink<T> {
-    TopicSink { sink: ActorSink::tell_each(topic, Topic::publish) }
+  pub fn sink<T: Send + 'static>(topic: ActorRef<TopicCommand<T>>) -> Sink<T, NotUsed> {
+    Sink::foreach(move |message| topic.tell(Topic::publish(message))).map_materialized_value(|_| NotUsed)
   }
 }

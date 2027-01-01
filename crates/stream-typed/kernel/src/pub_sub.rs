@@ -19,21 +19,16 @@
 //! ```
 //! # extern crate fraktor_actor;
 //! use fraktor_actor_typed_kernel::{actor_ref::ActorRef, pubsub::topic::TopicCommand};
-//! use fraktor_stream_kernel::kernel::operators::OverflowStrategy;
+//! use fraktor_stream_kernel::kernel::{dsl::{Sink, Source}, operators::OverflowStrategy};
 //! use fraktor_stream_typed_kernel::pub_sub::PubSub;
 //!
 //! fn connect(topic: ActorRef<TopicCommand<String>>) {
-//!   let source = PubSub::source(topic.clone(), 100, OverflowStrategy::Fail);
-//!   let sink = PubSub::sink(topic);
+//!   let source: Source<String> = PubSub::source(topic.clone(), 100, OverflowStrategy::Fail);
+//!   let sink: Sink<String, _> = PubSub::sink(topic);
 //! }
 //! ```
 
 mod pub_sub_impl;
-mod topic_sink;
-mod topic_source;
-
-pub use topic_sink::TopicSink;
-pub use topic_source::TopicSource;
 
 /// Connects streams to a typed topic (Pekko `PubSub.scala`).
 pub struct PubSub;

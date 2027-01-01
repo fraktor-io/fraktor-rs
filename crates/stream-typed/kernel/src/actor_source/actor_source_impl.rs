@@ -21,13 +21,15 @@ use core::any::Any;
 
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_stream_kernel::kernel::{
-  actor_interop::CompletionStrategy, error::StreamError, operators::OverflowStrategy,
+  actor_interop::CompletionStrategy, dsl::Source, error::StreamError, graph_ops::GraphFragment,
+  operators::OverflowStrategy,
 };
 
 use super::{TypedActorRefBackpressureSource, TypedActorRefSource};
 
 impl ActorSource {
-  /// Creates a `SourceStage` materializing a typed [`ActorRef<T>`] (`ActorSource.actorRef`).
+  /// Creates a [`Source`] that emits the messages sent to the typed [`ActorRef<T>`] it materializes
+  /// (`ActorSource.actorRef`).
   ///
   /// # Panics
   ///
@@ -38,19 +40,21 @@ impl ActorSource {
     failure_matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static,
     buffer_size: u32,
     overflow_strategy: OverflowStrategy,
-  ) -> TypedActorRefSource<T> {
-    TypedActorRefSource::new(completion_matcher, failure_matcher, buffer_size, overflow_strategy)
+  ) -> Source<T, ActorRef<T>> {
+    let stage = TypedActorRefSource::new(completion_matcher, failure_matcher, buffer_size, overflow_strategy);
+    Source::from_graph(GraphFragment::from_stage(stage))
   }
 
-  /// Creates a backpressured `SourceStage` materializing a typed [`ActorRef<T>`]
-  /// (`ActorSource.actorRefWithBackpressure`).
+  /// Creates a [`Source`] that materializes a typed [`ActorRef<T>`] and sends `ack_message` to `ack_to` for
+  /// each element it has emitted (`ActorSource.actorRefWithBackpressure`).
   #[must_use]
   pub fn actor_ref_with_backpressure<T: Any + Send + Sync + Clone + 'static, A: Any + Clone + Send + Sync + 'static>(
     ack_to: ActorRef<A>,
     ack_message: A,
     completion_matcher: impl Fn(&T) -> Option<CompletionStrategy> + Send + Sync + 'static,
     failure_matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static,
-  ) -> TypedActorRefBackpressureSource<T, A> {
-    TypedActorRefBackpressureSource::new(ack_to, ack_message, completion_matcher, failure_matcher)
+  ) -> Source<T, ActorRef<T>> {
+    let stage = TypedActorRefBackpressureSource::new(ack_to, ack_message, completion_matcher, failure_matcher);
+    Source::from_graph(GraphFragment::from_stage(stage))
   }
 }

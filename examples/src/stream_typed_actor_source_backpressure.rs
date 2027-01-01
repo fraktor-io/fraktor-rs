@@ -37,7 +37,6 @@ use fraktor_actor_typed_kernel::{
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
   dsl::{Sink, Source},
-  graph_ops::GraphFragment,
   materializer::StreamMaterializer,
   operators::OverflowStrategy,
   traversal::NotUsed,
@@ -46,7 +45,7 @@ use fraktor_stream_typed_kernel::actor_source::ActorSource;
 pub use job_event::JobEvent;
 pub use sensor_event::SensorEvent;
 
-use crate::stream_support::{plain_flow, StageSource};
+use crate::stream_support::plain_flow;
 
 fn sensor_source_with(buffer_size: u32, overflow: OverflowStrategy) -> Source<i32, ActorRef<SensorEvent>> {
   let events = ActorSource::actor_ref(
@@ -58,7 +57,7 @@ fn sensor_source_with(buffer_size: u32, overflow: OverflowStrategy) -> Source<i3
     buffer_size,
     overflow,
   );
-  Source::from_graph(GraphFragment::from_stage(StageSource::new(events))).via(plain_flow(|flow| {
+  events.via(plain_flow(|flow| {
     flow.collect(|event| match event {
       | SensorEvent::Reading(value) => Some(value),
       | _ => None,
@@ -98,7 +97,7 @@ pub fn job_source(feeder: ActorRef<FeederCommand>) -> Source<String, ActorRef<Jo
       | _ => None,
     },
   );
-  Source::from_graph(GraphFragment::from_stage(StageSource::new(events))).via(plain_flow(|flow| {
+  events.via(plain_flow(|flow| {
     flow.collect(|event| match event {
       | JobEvent::Job(name) => Some(name),
       | _ => None,

@@ -1026,6 +1026,7 @@ dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
  "fraktor-actor-typed-kernel",
+ "fraktor-stream-domain",
  "fraktor-stream-kernel",
  "fraktor-stream-testkit",
  "fraktor-testkit",

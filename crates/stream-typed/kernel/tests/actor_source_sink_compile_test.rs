@@ -21,8 +21,9 @@ extern crate fraktor_actor;
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
+  dsl::{Sink, Source},
   error::StreamError,
-  operators::{OverflowStrategy, SinkStage, SourceStage},
+  operators::OverflowStrategy,
   traversal::NotUsed,
 };
 use fraktor_stream_typed_kernel::{actor_sink::ActorSink, actor_source::ActorSource};
@@ -35,8 +36,8 @@ enum Protocol {
   Failure(StreamError),
 }
 
-fn is_sink<S: SinkStage<Mat = NotUsed>>(_: S) {}
-fn is_src<T: Send + 'static, S: SourceStage<Mat = ActorRef<T>>>(_: S) {}
+fn is_sink<T>(_: Sink<T, NotUsed>) {}
+fn is_src<T>(_: Source<T, ActorRef<T>>) {}
 
 #[allow(dead_code, reason = "compile-only type-binding verification mirroring ActorSourceSinkCompileTest.java")]
 fn verify(s: ActorRef<String>, p: ActorRef<Protocol>, ack: ActorRef<String>) {
@@ -48,12 +49,19 @@ fn verify(s: ActorRef<String>, p: ActorRef<Protocol>, ack: ActorRef<String>) {
   let bc: fn(&String) -> Option<CompletionStrategy> = |_| None;
   let f: fn(&String) -> Option<StreamError> = |_| None;
   let pf = |m: &Protocol| if let Protocol::Failure(e) = m { Some(e.clone()) } else { None };
-  is_sink(ActorSink::actor_ref(s, "DONE".into(), on_fs));
-  is_sink(ActorSink::actor_ref_with_backpressure(p.clone(), ad, init, Some("ACK".into()), Protocol::Complete, on_fp));
-  is_sink(ActorSink::actor_ref_with_backpressure(p, ad, init, None, Protocol::Complete, on_fp));
-  is_src::<String, _>(ActorSource::actor_ref(c, f, 10, OverflowStrategy::DropBuffer));
-  is_src::<Protocol, _>(ActorSource::actor_ref::<Protocol>(|_| false, pf, 10, OverflowStrategy::DropBuffer));
-  is_src::<String, _>(ActorSource::actor_ref_with_backpressure(ack, "ACK".into(), bc, f));
+  is_sink::<String>(ActorSink::actor_ref(s, "DONE".into(), on_fs));
+  is_sink::<String>(ActorSink::actor_ref_with_backpressure(
+    p.clone(),
+    ad,
+    init,
+    Some("ACK".into()),
+    Protocol::Complete,
+    on_fp,
+  ));
+  is_sink::<String>(ActorSink::actor_ref_with_backpressure(p, ad, init, None, Protocol::Complete, on_fp));
+  is_src::<String>(ActorSource::actor_ref(c, f, 10, OverflowStrategy::DropBuffer));
+  is_src::<Protocol>(ActorSource::actor_ref::<Protocol>(|_| false, pf, 10, OverflowStrategy::DropBuffer));
+  is_src::<String>(ActorSource::actor_ref_with_backpressure(ack, "ACK".into(), bc, f));
 }
 
 #[test]
