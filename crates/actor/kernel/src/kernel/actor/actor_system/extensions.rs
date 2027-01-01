@@ -77,7 +77,13 @@ pub(crate) trait ExtensionRegistry: Send + Sync {
     caller: ExtensionCaller,
     reentry: Option<ExtensionError>,
   ) -> Option<ExtensionEntry>;
-  fn publish(&self, key: &ExtensionKey, entry: &ExtensionEntry) -> ExtensionEntry;
+  /// Puts `entry` in the place of a creation that still runs, and returns what the table has then.
+  ///
+  /// An earlier failure stays. The entry that came too late is dropped here, and the panic of its
+  /// extension stays inside, so that it does not take the place of that failure. The callers are
+  /// generic, and a `UserValue` of their own would link the execution host into every binary that
+  /// registers an extension.
+  fn publish(&self, key: &ExtensionKey, entry: ExtensionEntry) -> ExtensionEntry;
   fn classic_caller(&self, executor: &Executor) -> ExtensionCaller;
   fn reserve_or_wait(
     &self,
@@ -167,7 +173,8 @@ impl ExtensionRegistry for ActorSystemExtensions {
     existing
   }
 
-  fn publish(&self, key: &ExtensionKey, entry: &ExtensionEntry) -> ExtensionEntry {
+  fn publish(&self, key: &ExtensionKey, entry: ExtensionEntry) -> ExtensionEntry {
+    let entry = UserValue::new(entry);
     let (stored, displaced) = self.entries.with(|entries| {
       let slot = entries.entry(key.clone()).or_insert_with(|| entry.clone());
       let displaced = matches!(slot, ExtensionEntry::Creating { .. }).then(|| mem::replace(slot, entry.clone()));
@@ -373,10 +380,7 @@ impl dyn ExtensionRegistry {
       | Ok(extension) => ExtensionEntry::Created(Arc::from(Box::new(extension) as Box<dyn Any + Send + Sync>)),
       | Err(error) => ExtensionEntry::Failed(error),
     };
-    // An earlier failure stays in the table, and the caller gets it. The extension that came too late
-    // goes here, and its panic must not take the place of that failure.
-    let entry = UserValue::new(entry);
-    Self::result::<E>(self.publish(key, &entry))
+    Self::result::<E>(self.publish(key, entry))
   }
 
   fn result<E: ExtensionId>(entry: ExtensionEntry) -> Result<Arc<E::Ext>, ExtensionError> {
@@ -609,7 +613,7 @@ impl WeakActorSystem {
           create(self.adapter_view(&executor, extensions.setup(), access))
         });
         let created = ExtensionEntry::Created(Arc::from(Box::new(adapter) as Box<dyn Any + Send + Sync>));
-        let entry = extensions.publish(&key, &created);
+        let entry = extensions.publish(&key, created);
         reservation.finish();
         entry
       },

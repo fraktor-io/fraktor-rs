@@ -39,7 +39,7 @@ impl<'a> ExtensionReservation<'a> {
 impl Drop for ExtensionReservation<'_> {
   fn drop(&mut self) {
     if let Some(key) = self.key {
-      drop(self.registry.publish(key, &ExtensionEntry::Failed(ExtensionError::creation_panicked())));
+      drop(self.registry.publish(key, ExtensionEntry::Failed(ExtensionError::creation_panicked())));
     }
   }
 }
