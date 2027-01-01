@@ -17,8 +17,6 @@
 //! Journal operations intercepted by [`ProcessingPolicy`](super::ProcessingPolicy)
 //! (`EventStorage.scala:185-226`).
 
-use std::mem;
-
 use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, message::Message};
 
 /// Journal operation inspected by [`crate::kit::PersistenceTestKit`] policies
@@ -26,21 +24,11 @@ use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, message::Messa
 #[derive(Clone)]
 pub enum JournalOperation {
   /// Write of a batch of events (`WriteEvents`).
-  WriteEvents(Vec<Message>),
+  WriteEvents(DropOneByOne<Vec<Message>>),
   /// Replay read returning a batch of events (`ReadEvents`).
-  ReadEvents(Vec<Message>),
+  ReadEvents(DropOneByOne<Vec<Message>>),
   /// Highest sequence number query (`ReadSeqNum`).
   ReadSeqNum,
   /// Logical deletion up to `to_sequence_nr` (`DeleteEvents`).
   DeleteEvents(u64),
-}
-
-impl Drop for JournalOperation {
-  /// Drops one event at a time and keeps the panic of each event inside.
-  fn drop(&mut self) {
-    match self {
-      | Self::WriteEvents(events) | Self::ReadEvents(events) => drop(DropOneByOne(mem::take(events))),
-      | Self::ReadSeqNum | Self::DeleteEvents(_) => {},
-    }
-  }
 }

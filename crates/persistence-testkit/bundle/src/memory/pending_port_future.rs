@@ -32,12 +32,12 @@ type Action<'a, T> = Box<dyn FnOnce() -> T + Send + 'a>;
 pub(crate) struct StoreControl<F> {
   pending_polls: usize,
   gates: VecDeque<WakeGate>,
-  faults: VecDeque<F>,
+  faults: DropOneByOne<VecDeque<F>>,
 }
 
 impl<F> Default for StoreControl<F> {
   fn default() -> Self {
-    Self { pending_polls: 0, gates: VecDeque::new(), faults: VecDeque::new() }
+    Self { pending_polls: 0, gates: VecDeque::new(), faults: DropOneByOne(VecDeque::new()) }
   }
 }
 
