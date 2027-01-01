@@ -1,0 +1,18 @@
+{
+  "issue": 4016,
+  "behavior": "A recovery drops each event that it replays on its own, so a panic in the drop of a replayed event neither fails the recovery nor restarts the actor, and the waiting commands follow. This also holds when the event adapter makes two events of one stored event, where the second panic ended the process. When the event handler fails, the recovery fails with that cause, and the drops of this event and of the ones behind it change nothing. Pekko forgets an event after the event handler (Pekko v2.0.0 persistence-typed internal/ReplayingEvents.scala:138-199,266-291)",
+  "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+  "module": "persistent_leftover_drop_boundary",
+  "run": "eventReplaysTwoEventsTest",
+  "replay": "persistent-leftover-drop",
+  "evidence": {
+    "operation": "An event-sourced actor starts with one event in its journal, of which the event adapter makes one or two events that panic as they are dropped. Up to two commands wait. The journal answers the recovery, and the event handler takes the events or panics for the first one, also at a second recovery",
+    "observation": "Each replayed event is dropped once. A recovery whose handler takes the events ends without a restart, and the waiting commands get to their handler. One whose handler panics restarts the actor once, the supervisor logs the failure of the handler once, and no Error tells of a drop. The five broken models of these steps differ at their own step, action and field",
+    "pending": {
+      "quint": "Locally, quint test passes all 44 runs, the invariant holds in 10,000 random walks, and quint verify finds no violation within 6 steps in 21 seconds. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, the_values_of_an_aggregate_follow_the_cached_walks passes at time factors 1 and 3 on the registered traces. The URL of the CI job of the live replay is filled in after the merge.",
+      "rust": "Locally, the_values_of_an_aggregate_reject_the_cached_broken_walks names the step, the action and the field of each broken model. The URL of the CI job of the live replay is filled in after the merge.",
+      "before_fix": "Locally, on the code before the fix, eventReplaysOneEventTest fails with `step 4 Replay.asksStore: expected false, got true`, because the actor restarts and asks the journal again. Of the four child processes of leftover_drop::child_process_test, both with two events end with SIGABRT, `panic in a destructor during cleanup`. The one with one event restarts, and the one with a failing handler logs the panic of the drop in the place of the failure of the handler. The URL of a CI job is not available for that state."
+    }
+  }
+}
