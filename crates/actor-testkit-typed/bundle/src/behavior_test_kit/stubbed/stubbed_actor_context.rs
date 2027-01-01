@@ -21,6 +21,8 @@ use std::{
   collections::BTreeMap,
   convert::Infallible,
   future::poll_fn,
+  mem,
+  panic::{self, AssertUnwindSafe},
   sync::{Arc, Mutex, PoisonError},
   thread::{self, ThreadId},
   time::Duration,
@@ -252,6 +254,22 @@ impl<T: Send + 'static> StubbedActorContext<T> {
   pub(crate) fn enter_actor_thread(&self) -> ActorThreadGuard {
     self.set_current_actor_thread();
     ActorThreadGuard::new(Arc::clone(&self.current_actor_thread))
+  }
+
+  /// Runs `turn`, in which the behavior handles one input on its actor thread,
+  /// and then drops every behavior that is still tied to a failed unstash, also
+  /// after a panic.
+  ///
+  /// Within the turn each of them stays, because a supervisor may still go on
+  /// with it. In Pekko an `UnstashException` carries its behavior
+  /// (`StashBufferImpl.scala:270-295`), which is garbage with the exception.
+  pub(crate) fn run_turn<R>(&mut self, turn: impl FnOnce(&mut Self) -> R) -> thread::Result<R> {
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+      let _guard = self.enter_actor_thread();
+      turn(self)
+    }));
+    drop(mem::take(&mut self.failed_unstashes));
+    outcome
   }
 
   fn set_current_actor_thread(&self) {
