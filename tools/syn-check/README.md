@@ -72,6 +72,7 @@ JSON の出力は次の形である。
 | `package-cohesion` | なし（#920） | ディレクトリの直下に 21 個以上の末端モジュールを置くことと、同じディレクトリで同じファイル名の接頭辞（いずれかの `_` より前の部分。`coordinated_shutdown_x` は `coordinated` と `coordinated_shutdown` の両方に数える）を持つ末端モジュールを 6 個以上置くこと。`foo_*` が 1 つでもあれば、頭の `foo.rs` も（末端モジュールでも、`foo/` を持つモジュールのルートでも）`foo_` の組に数える。上限を超えたまま残す行は `tools/syn-check/cohesion.lock` に固定する。試験と、クレートのルート（パッケージの `src/lib.rs`・`src/main.rs`・`build.rs`）と、同名のディレクトリを持つモジュールのルートと `mod.rs` は数えない | 変わらない | 下の「package-cohesion と cohesion.lock」 |
 | `no-compat-shim` | なし（#1078） | `#[deprecated]`、移した型と同じ名前で生成引数の無い `pub type A = <path>::A;`、glob の `pub use`。全ファイルが対象 | 変わらない | [notes/no-compat-shim.md](notes/no-compat-shim.md) |
 | `hand-over-order` | なし（#105） | 待っている実行をロック無しで受け渡す両側（`waiting_run.rs` の全体、`status.rs` の `is_closed_seq_cst` と `become_closed`、`settle_attention.rs` の `raise_end` と `is_end_raised`）と、終わりを頼む側と仕事を終えた側が読み合う数（`reservation_tracker.rs` の `release` と `live`）で、`SeqCst` より弱い順序を使うこと。対象のファイルか関数が無くなったことも違反にする | 変わらない | [notes/hand-over-order.md](notes/hand-over-order.md) |
+| `drop-isolated-field` | なし（#4009） | `crates/<group>/<role>/src/**`（`domain`・`port`・試験を除く）で、利用者の値（アイテム自身の型引数、`dyn Any`・`dyn Fn*`・`dyn Future`、定数表の型とトレイト）のコレクションを `DropOneByOne` の直接の引数にせずに、`struct`・`enum` のフィールドか `type` の別名に書くこと。変換済みの型（`GUARDED`）では、隔離もされず `inert` にも名前が無いフィールドと、型やファイルが無くなったことも違反にする。既存の分は `drop-isolation.lock` に固定する | 変わらない | [notes/drop-isolated-field.md](notes/drop-isolated-field.md) |
 | `exception-type-name` | None (#3038) | In `crates/*/src/**`, a `struct`, `enum`, or `type` whose name ends in `Exception`. Rename it to `<Stem>Error`. Test files and `#[cfg(test)]` items are exempt. | Unchanged | [notes/exception-type-name.md](notes/exception-type-name.md) |
 | `generic-exception-usage` | None (#3040) | In `crates/*/src/**`, a string literal that starts with `"IllegalArgumentException` or `"IllegalStateException`, and a constructor of these types or, outside `crates/stream/`, of `IllegalStateError`. Return a typed domain error. Test files, `#[cfg(test)]` items, and the strings of `cause_hierarchy.rs` are exempt. | Unchanged | [notes/generic-exception-usage.md](notes/generic-exception-usage.md) |
 | `direct-context-id` | None (#4064) | A call, a function value, or an import of `ExecutionHost::context_id` or `execution_context_id`. Use `effective_context_id` in the actor kernel and `WeakActorSystem::caller_context_id` elsewhere. `impl ExecutionHost` blocks, the files that define the name, and test, bench, and example files are exempt. | Unchanged | [notes/direct-context-id.md](notes/direct-context-id.md) |
@@ -97,6 +98,19 @@ JSON の出力は次の形である。
 - 頭が組に入るかの判定は `cohesion-domain` の `head_joins` で、Lean 4 で証明し、`specs/cohesion_head.qnt` の 1 つの組のモデルを `tests/cohesion_head.rs` が本物のバイナリで再生する。モデルは、頭の 2 種類それぞれの上限ちょうどと 1 つ超えの境目、組に入らない `mod.rs`・クレートのルート・試験のファイル、組に入った頭がディレクトリ全体の数を増やさないことを含む。組に入った頭は、違反のメッセージに `N files (N-1 leaves and the head foo.rs)` と書く。
 - `--cohesion-baseline` は外部のソースツリー用である。走査するパスまたはファイルが `tools/syn-check/cohesion.lock` を持つチェックアウトの中にあるときは、そのチェックアウトより上のディレクトリから走査した場合も含めて、終了コード 2 で拒む（#1077, #1938）。判定は `cohesion-domain` の `lock_source` で、Lean 4（`tools/lean/tooling/Cohesion.lean` の `embedded_lock`・`external_lock_exact`・`refused_lock_exact`）で証明する。`cohesion.lock` を変えた変更は、`scripts/check_pr.sh` でも CI でも `syn checker at the base` を通る。
 - 直し方は、関係するファイルを `<name>.rs` を入口にした `<name>/` のサブモジュールにまとめ、呼び出し側を直接移し、互換のための再エクスポートを残さないことである。Pekko の 1 つのソースファイルから複数の公開型を移植したときの置き方は [移植ルール](../../docs/guides/porting-rules.md) にある。
+
+## drop-isolated-field と drop-isolation.lock
+
+`drop-isolated-field` が見つけたもののうち、`main` に前からある分は `tools/syn-check/drop-isolation.lock` に固定する（#4009）。書式は `<規則> <ファイル> <件数> #<issue>` で、`#` で始まる行は注釈である。件数は今の数とちょうど一致しなければならず、減らせるだけで増やせない。
+
+- 行が覆う分は違反ではなく `warning[drop-isolated-field]` として 1 件ずつ出る。GitHub Actions では、残りの件数を `::warning::` でも 1 行出す。
+- 件数が減ったら同じ変更で行の値を下げ、無くなったら行を消す。行を足す、値を上げる変更は base のチェッカーが落とす。ファイルを移すと行は引き継げないので、移す変更の中で直す。
+- base のチェッカーは、自分の知らない規則の行を読み飛ばす。自分の lock と `syn-check lock-issues` では、知らない規則の行は誤りである。
+- どの行も、開いている issue を指す。actor と coordination は #4089、remote・cluster・discovery・edge は #4090、stream は #4091、persistence は #4092 である。`syn-check lock-issues` が閉じた issue を指す行を落とす。
+- 行が 0 になると、ファイルとラチェットを消すまで `warning[empty-drop-isolation-lock]` が出続ける。ファイルが無ければ行は無いものとして扱う。
+- 判定は `cohesion-domain` の `judge` を上限 0 で使う。`tests/drop_isolation.rs` が本物のバイナリで、base と候補の 2 つのチェックアウトについてすべての判定を確かめる。
+
+表と限界は [notes/drop-isolated-field.md](notes/drop-isolated-field.md) にある。
 
 ## 抑制コメントは使えない（#1044）
 
