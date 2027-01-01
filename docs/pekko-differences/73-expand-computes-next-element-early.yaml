@@ -1,0 +1,19 @@
+category: Temporary (to be brought back to upstream)
+topic: When `expand` and `extrapolate` compute the next element of their iterator
+pekko_source: '`stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1253-1262,1267-1274,1276-1295`'
+current_behavior: >-
+  When an element arrives without demand, Pekko asks the new iterator only for `hasNext` and calls
+  `next` at the following pull. An iterator such as `Iterator.continually(throw ex)` answers
+  `hasNext` without running its function, so the stage fails at that pull and not before.
+  In fraktor, `ExpandCore::has_next` (`ExpandStage`) answers by taking the next element from the
+  Rust iterator and keeping it. The function of the iterator therefore runs when the element arrives,
+  and a failing one fails the stage at once, before the downstream pulls.
+  One upstream case observes the difference and is not counted as ported:
+  `InterpreterSupervisionSpec.scala:175`.
+issue: '#73'
+resolution_plan: >-
+  Answer `hasNext` in `ExpandCore` as `LookAhead` of `stateful_map_concat` does: the bounds of
+  `Iterator::size_hint` answer first, and the next element is computed ahead only if they leave it
+  open. An iterator that always has a next element then runs its function at the pull, as in Pekko.
+  The same change ports the case and deletes this entry.
+status: open
