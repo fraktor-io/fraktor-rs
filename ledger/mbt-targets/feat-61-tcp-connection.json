@@ -10,9 +10,9 @@
     "operation": "Run the TCP extension with its real actors in an actor system that the test drives, on a network that completes requests, takes bytes and closes sockets only when the walk says so",
     "observation": "After each step, the answers with their receivers and senders, the listener, the phase of each socket at the network, the interests that are asked for, the bytes that were sent and the connections that were dropped equal the model. At the end of each walk nobody but the test holds the network",
     "pending": {
-      "quint": "Locally, quint test passes the 21 runs, and the invariant holds in 4,000 random walks of 25 steps; no CI run is recorded yet",
+      "quint": "Locally, quint test passes the 22 runs, and the invariant holds in 4,000 random walks of 25 steps; no CI run is recorded yet",
       "reach": "Locally, tcp_connection_matches_cached_walks passes on 160 cached walks that take each action; no CI run is recorded yet",
-      "rust": "Locally, tcp_connection_rejects_each_cached_mutant stops at each of the seven mutants and at no other step; no CI run is recorded yet",
+      "rust": "Locally, tcp_connection_rejects_each_cached_mutant stops at each of the eight mutants and at no other step; no CI run is recorded yet",
       "before_fix": "The listener and the connection are new, so there is no earlier behavior to compare with"
     }
   }
