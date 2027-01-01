@@ -17,9 +17,11 @@
 //! An event adapter as a journal has it, whichever halves its author wrote.
 
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
-use core::{any::type_name, fmt};
+use core::{any::type_name, fmt, mem};
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message, sync::Arc};
+use fraktor_actor_kernel::kernel::{
+  actor::supervision::ActorError, drop_one_by_one::DropOneByOne, message::Message, sync::Arc,
+};
 
 use super::{ReadEventAdapter, WriteEventAdapter};
 
@@ -112,14 +114,14 @@ impl EventAdapter {
   ///
   /// Returns the first failure of an adapter.
   pub fn from_journal(&self, event: &Message, manifest: &str) -> Result<Vec<Message>, ActorError> {
-    let mut events = Vec::new();
+    let mut events = DropOneByOne(Vec::new());
     for read in &self.read {
       match read {
         | Some(read) => events.extend(read.from_journal(event, manifest)?),
         | None => events.push(event.clone()),
       }
     }
-    Ok(events)
+    Ok(mem::take(&mut events.0))
   }
 }
 

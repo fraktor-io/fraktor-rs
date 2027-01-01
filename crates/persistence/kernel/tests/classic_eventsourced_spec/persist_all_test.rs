@@ -255,7 +255,7 @@ impl Fixture {
   }
 
   fn answer(&mut self, middle: SecondReply) {
-    let write = self.writes.lock().unwrap().pop_front().expect("pending write");
+    let mut write = self.writes.lock().unwrap().pop_front().expect("pending write");
     let actor_instance_id = write.actor_instance_id;
     let respond = |reply| self.actor.tell(reply, self.actor.no_sender());
     if matches!(middle, SecondReply::Failure) {
@@ -263,7 +263,7 @@ impl Fixture {
     } else {
       respond(WriteResponse::WriteMessagesSuccessful);
     }
-    for envelope in write.messages {
+    for envelope in mem::take(&mut write.messages) {
       match envelope {
         | PersistentEnvelope::Atomic(batch) => {
           for message in batch.payload().iter().cloned() {

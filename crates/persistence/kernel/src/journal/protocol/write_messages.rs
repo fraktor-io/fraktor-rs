@@ -17,8 +17,9 @@
 //! The request to write.
 
 use alloc::vec::Vec;
+use core::mem;
 
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, drop_one_by_one::DropOneByOne};
 
 use super::PersistentEnvelope;
 
@@ -48,5 +49,12 @@ impl WriteMessages {
   pub const fn with_bypass_circuit_breaker(mut self, bypass: bool) -> Self {
     self.bypass_circuit_breaker = bypass;
     self
+  }
+}
+
+impl Drop for WriteMessages {
+  /// Drops one part at a time and keeps the panic of each deferred message inside.
+  fn drop(&mut self) {
+    drop(DropOneByOne(mem::take(&mut self.messages)));
   }
 }

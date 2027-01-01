@@ -29,6 +29,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::ActorError,
     Actor, ActorContext, DiagnosticActorLogging, Props,
   },
+  drop_one_by_one::DropOneByOne,
   message::Message,
   sync::Arc,
 };
@@ -54,7 +55,7 @@ pub(super) struct ReplayFilter {
   persistent_actor: ActorRef,
   settings: ReplayFilterSettings,
   log: LogPublisher,
-  buffer: VecDeque<Arc<PersistentRepr>>,
+  buffer: DropOneByOne<VecDeque<Arc<PersistentRepr>>>,
   history: WriterHistory,
   failed: bool,
   /// Only a replay in batches has one.
@@ -79,7 +80,7 @@ impl ReplayFilter {
       persistent_actor: persistent_actor.clone(),
       settings,
       log,
-      buffer: VecDeque::new(),
+      buffer: DropOneByOne::default(),
       history: WriterHistory::new(settings.max_old_writers()),
       failed: false,
       end: end.clone(),
@@ -149,7 +150,7 @@ impl ReplayFilter {
         )
       };
       if overtaken && !self.keeps(issue())? {
-        drop(self.buffer.remove(index));
+        drop(DropOneByOne(self.buffer.remove(index)));
       } else {
         index += 1;
       }
