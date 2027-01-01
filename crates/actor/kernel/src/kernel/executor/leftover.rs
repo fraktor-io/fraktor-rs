@@ -18,12 +18,13 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::iter;
 
 use super::children::WaitReason;
 use super::FailedMessage;
 use crate::kernel::actor::supervision::{ErrorCause, FailureCause, HeldValue};
 use crate::kernel::dispatch::{Failure, RestartCause, SystemMessage};
-use crate::kernel::execution_host::KeptValues;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Message;
 
 /// One value that an actor is done with, and that may run code of the user as it is dropped.
@@ -50,25 +51,25 @@ pub(crate) enum Leftover {
 
 impl Leftover {
   /// Takes `cause`, which nobody reads any more, apart.
-  pub(crate) fn of_error(cause: ErrorCause) -> KeptValues<Self> {
+  pub(crate) fn of_error(cause: ErrorCause) -> DropOneByOne<Vec<Self>> {
     let errors = Self::errors_in([&cause]);
     Self::before(Self::Raised(cause), errors)
   }
 
   /// Takes `failure` apart: its own error comes before the ones that led to it.
-  pub(crate) fn of_failure(failure: Failure) -> KeptValues<Self> {
+  pub(crate) fn of_failure(failure: Failure) -> DropOneByOne<Vec<Self>> {
     let errors = Self::errors_in(failure.values());
     Self::before(Self::Failure(Box::new(failure)), errors)
   }
 
   /// Takes the cause of a restart or a resume apart, as [`of_failure`](Self::of_failure) does.
-  pub(crate) fn of_restart(cause: RestartCause) -> KeptValues<Self> {
+  pub(crate) fn of_restart(cause: RestartCause) -> DropOneByOne<Vec<Self>> {
     let errors = Self::errors_in(cause.values());
     Self::before(Self::Cause(cause), errors)
   }
 
   /// Takes a failed message apart. The one of a supervisor may be the failure of a child.
-  pub(crate) fn of_message(failed: FailedMessage) -> KeptValues<Self> {
+  pub(crate) fn of_message(failed: FailedMessage) -> DropOneByOne<Vec<Self>> {
     let failure = failed.message.as_ref().filter(|_| failed.is_child_failure);
     let failure = failure.and_then(Message::downcast_ref::<Failure>);
     let errors = Self::errors_in(failure.into_iter().flat_map(Failure::values));
@@ -76,7 +77,7 @@ impl Leftover {
   }
 
   /// Takes a system message that no actor handles apart.
-  pub(crate) fn of_system(message: SystemMessage) -> KeptValues<Self> {
+  pub(crate) fn of_system(message: SystemMessage) -> DropOneByOne<Vec<Self>> {
     match message {
       | SystemMessage::Failed { failure, .. } => Self::of_failure(*failure),
       | SystemMessage::Recreate { cause } | SystemMessage::Resume { cause: Some(cause) } => Self::of_restart(cause),
@@ -85,33 +86,22 @@ impl Leftover {
   }
 
   /// Takes the reason of a wait that comes to nothing apart. Only a restart has a cause.
-  pub(super) fn of_wait(reason: Option<WaitReason>) -> KeptValues<Self> {
+  pub(super) fn of_wait(reason: Option<WaitReason>) -> DropOneByOne<Vec<Self>> {
     match reason {
       | Some(WaitReason::Recreation(cause)) => Self::of_restart(cause),
-      | Some(WaitReason::Creation | WaitReason::Termination) | None => KeptValues::new(Vec::new()),
+      | Some(WaitReason::Creation | WaitReason::Termination) | None => DropOneByOne(Vec::new()),
     }
   }
 
   /// Holds every error in `values` by itself, an outer one before the ones below it:
   /// an error of the kernel holds its own cause too, which must outlive it.
   fn errors_in<'a>(values: impl IntoIterator<Item = &'a ErrorCause>) -> Vec<Self> {
-    let mut errors = Vec::new();
-    let mut values: Vec<&ErrorCause> = values.into_iter().collect();
-    let mut causes: Vec<&FailureCause> = Vec::new();
-    loop {
-      for value in values.drain(..) {
-        causes.extend(value.below());
-        errors.extend(value.hold().map(Self::Error));
-      }
-      let Some(cause) = causes.pop() else { return errors };
-      for (value, wrapped) in cause.kept() {
-        values.extend(value);
-        causes.extend(wrapped);
-      }
-    }
+    let with_causes =
+      |value: &'a ErrorCause| iter::once(value).chain(value.below().into_iter().flat_map(FailureCause::values));
+    values.into_iter().flat_map(with_causes).filter_map(ErrorCause::hold).map(Self::Error).collect()
   }
 
-  fn before(first: Self, errors: Vec<Self>) -> KeptValues<Self> {
-    KeptValues::new([first].into_iter().chain(errors).collect())
+  fn before(first: Self, errors: Vec<Self>) -> DropOneByOne<Vec<Self>> {
+    DropOneByOne([first].into_iter().chain(errors).collect())
   }
 }

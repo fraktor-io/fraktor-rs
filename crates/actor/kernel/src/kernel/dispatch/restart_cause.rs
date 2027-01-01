@@ -30,7 +30,8 @@ use crate::kernel::actor::supervision::CauseReadBusy;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::CauseOrigin;
 use crate::kernel::dispatch::InitializationWrapper;
-use crate::kernel::execution_host::{DropBoth, DropEach};
+use crate::kernel::drop_one_by_one::DropOneByOne;
+use crate::kernel::execution_host::DropBoth;
 use crate::kernel::sync::Arc;
 
 /// What a restart was for, which the `Recreate` system message carries to
@@ -51,7 +52,7 @@ pub struct RestartCause {
   /// causes that the reported failure wraps, nearest first, each with its own
   /// name, type and message, so a failure of a restart keeps the failures
   /// before it traceable in order.
-  pub(crate) causes: DropBoth<ErrorCause, DropEach<RestartCause>>,
+  pub(crate) causes: DropBoth<ErrorCause, DropOneByOne<Vec<RestartCause>>>,
   /// The actor the cause's wrapper names: the original actor of an
   /// initialization exception, or the actor whose restart failed for a
   /// failed restart ([`FailureKind::PostRestart`]).
@@ -105,7 +106,7 @@ impl RestartCause {
 
   /// Returns the causes that the reported failure wraps, nearest first.
   pub(crate) fn caused_by(&self) -> &[Self] {
-    self.causes.second().map_or(&[], DropEach::as_slice)
+    self.causes.second().map_or(&[], |causes| causes.as_slice())
   }
 
   /// Returns the actor the cause's wrapper names, if it names one.
@@ -148,7 +149,7 @@ impl RestartCause {
       cause_name: failure.cause_name,
       message: failure.message.clone(),
       cause_type: failure.cause_type,
-      causes: DropBoth::new(failure.cause_payload().cloned(), Some(DropEach::new(caused_by))),
+      causes: DropBoth::new(failure.cause_payload().cloned(), Some(DropOneByOne(caused_by))),
       actor_path: match failure.failed_restart() {
         | Some((path, _)) => Some(Arc::new(CauseOrigin::new(path.clone(), InitializationWrapper::Creation))),
         | None => failure.initialization_path.clone(),

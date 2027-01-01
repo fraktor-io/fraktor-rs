@@ -1,0 +1,18 @@
+{
+  "issue": 3995,
+  "behavior": "A Failed, a Recreate or a Resume that finds the mailbox of its target closed becomes a dead letter, and takes an error along that was raised around another one. Every subscriber shares the dead letter, and there may be none, so nobody knows who drops it last. Both errors are dropped one by one and every panic of their drops stays inside: the process does not end, no supervisor decides, and nobody publishes an Error (Pekko v2.0.0 dispatch/Mailbox.scala:350-368, dispatch/Mailboxes.scala:54-65, where the garbage collector takes the exceptions). The same for the cause of a typed ChildFailed is part of bug-3944",
+  "spec": "crates/actor/kernel/specs/boundary/handled_message_drop_boundary.qnt",
+  "module": "handled_message_drop_boundary",
+  "run": "deadLetterDropsErrorAndCauseTest",
+  "replay": "handled-message-drop",
+  "evidence": {
+    "operation": "Send each of the three system messages, with an error and its cause whose Drops both panic, to an actor that has ended on the default dispatcher. Nobody listens to the dead letters, or a subscriber of the event stream holds the dead letter until everybody else has let go of it",
+    "observation": "Both values are dropped, no Error tells of them, no supervisor decides, and the other actors go on. The broken model mutantLetterErrorsShareDrop differs in the other actors, and mutantLetterPanicGoesOn in the errors and their source",
+    "pending": {
+      "quint": "Locally, quint test passes all 50 runs with quint 0.35.0. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, handled_message_drop_matches_quint_spec passes from the cache and live, and its walks take the six acts of a dead letter both with and without a failed message that the actor still keeps. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, handled_message_drop_rejects_each_mutant names the action and the fields of both broken models. The URL of the CI job is filled in after the merge.",
+      "before_fix": "The process did not end any more on main at 89d1475a77, where #3983, #4060 and #3920 had fixed it. Locally, with the production code changed so that one catcher gets both errors, the three regression tests of a dead letter in handled_message_drop_mbt_test and the replay of the cached walks end with SIGABRT, and so do two of the three tests of child_failed_drop_test. The URL of a CI job is not available for that state."
+    }
+  }
+}

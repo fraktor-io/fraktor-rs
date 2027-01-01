@@ -36,7 +36,6 @@ drop-isolated-field crates/actor/kernel/src/kernel/dispatch/message_queue/unstar
 drop-isolated-field crates/actor/kernel/src/kernel/dispatch/pool/execution_context_executor.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/event/lookup_event_bus.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/event/scanning_event_bus.rs 1 #4089
-drop-isolated-field crates/actor/kernel/src/kernel/execution_host.rs 2 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/executor/actor_cell.rs 3 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/executor/cell/discarded_messages.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/executor/cell/supervision_sends.rs 1 #4089

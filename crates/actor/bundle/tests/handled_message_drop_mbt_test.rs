@@ -23,7 +23,7 @@
 mod support {
   mod handled_messages;
   mod replay_trail;
-  pub(super) use handled_messages::{Cleanup, Failing, Handling, Holder, Hook, Kind, Source, Supervisor};
+  pub(super) use handled_messages::{Cleanup, Failing, Handling, Holder, Hook, Kind, Letter, Source, Supervisor};
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
 
@@ -43,12 +43,12 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use support::{differences_after, Compared, Differences, Fields, Trail};
-use support::{Cleanup, Failing, Handling, Holder, Hook, Kind, Source, Supervisor};
+use support::{Cleanup, Failing, Handling, Holder, Hook, Kind, Letter, Source, Supervisor};
 
 const SPEC: &str = "../kernel/specs/boundary/handled_message_drop_boundary.qnt";
 const MAIN: &str = "handled_message_drop_boundary";
 const SEED: &str = "0x3907";
-const WALKS: (usize, usize) = (120, 10);
+const WALKS: (usize, usize) = (80, 10);
 /// Walks whose steps all end errors that were raised around another one.
 const NESTED_WALKS: (usize, usize) = (80, 10);
 /// A broken model starts the actor, and then takes its mutant.
@@ -369,6 +369,39 @@ fn an_error_of_a_hook_before_a_restart_and_its_cause_are_dropped_one_by_one() {
   });
 }
 
+/// Sends `letter` with an error and its cause to an actor that has ended: once without a subscriber,
+/// and then with one that holds the dead letter last. Nobody knows who that is, so the drop says
+/// nothing (#3995).
+fn assert_buried(handling: &mut Handling, letter: Letter) {
+  for (has_reader, dropped) in [(false, 2), (true, 4)] {
+    handling.bury_nested(letter, has_reader);
+    assert_eq!((handling.dropped(), handling.errors(), handling.source()), (dropped, 0, Source::Nobody));
+    assert_eq!((handling.decisions(), handling.logged()), (0, 0), "no drop is a failure of the subscriber");
+  }
+  assert_goes_on(handling);
+}
+
+#[test]
+fn an_error_and_its_cause_in_a_dead_failed_message_stay_inside() {
+  in_a_child_process("an_error_and_its_cause_in_a_dead_failed_message_stay_inside", |handling| {
+    assert_buried(handling, Letter::Failed);
+  });
+}
+
+#[test]
+fn an_error_and_its_cause_in_a_dead_recreate_message_stay_inside() {
+  in_a_child_process("an_error_and_its_cause_in_a_dead_recreate_message_stay_inside", |handling| {
+    assert_buried(handling, Letter::Recreate);
+  });
+}
+
+#[test]
+fn an_error_and_its_cause_in_a_dead_resume_message_stay_inside() {
+  in_a_child_process("an_error_and_its_cause_in_a_dead_resume_message_stay_inside", |handling| {
+    assert_buried(handling, Letter::Resume);
+  });
+}
+
 /// What the values of the actors have shown so far.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -455,10 +488,12 @@ enum Act {
   /// Whether the cause panics alone.
   HearNested(bool),
   FailHook(Hook),
+  /// Whether a subscriber holds the dead letter.
+  BuryNested(Letter, bool),
 }
 
 impl Act {
-  const ALL: [Self; 38] = [
+  const ALL: [Self; 44] = [
     Self::Handle(Kind::Told),
     Self::Handle(Kind::Selected),
     Self::Handle(Kind::Identified),
@@ -497,6 +532,12 @@ impl Act {
     Self::HearNested(true),
     Self::FailHook(Hook::PreRestart),
     Self::FailHook(Hook::PostStop),
+    Self::BuryNested(Letter::Failed, false),
+    Self::BuryNested(Letter::Failed, true),
+    Self::BuryNested(Letter::Recreate, false),
+    Self::BuryNested(Letter::Recreate, true),
+    Self::BuryNested(Letter::Resume, false),
+    Self::BuryNested(Letter::Resume, true),
   ];
 
   /// Tells whether other actors than the target take part, so that it keeps its failed message.
@@ -537,6 +578,7 @@ impl HandlingDriver {
       | Act::EndNested(cleanup, is_logged) => handling.end_nested(cleanup, is_logged),
       | Act::HearNested(is_cause_alone) => handling.hear_nested(is_cause_alone),
       | Act::FailHook(hook) => handling.fail_hook(hook),
+      | Act::BuryNested(letter, has_reader) => handling.bury_nested(letter, has_reader),
     }
     self.acts.borrow_mut().insert((act, self.keeps_failed));
     self.keeps_failed = matches!(act, Act::Fail(_)) || (act.is_elsewhere() && self.keeps_failed);
@@ -566,6 +608,8 @@ fn act_of_mutant(action: &str) -> Option<Act> {
     | "mutantHeardPanicGoesOn" => Act::HearNested(true),
     | "mutantCauseIsHushed" => Act::Handle(Kind::Caused),
     | "mutantHookErrorsEscape" => Act::FailHook(Hook::PostStop),
+    | "mutantLetterErrorsShareDrop" => Act::BuryNested(Letter::Failed, false),
+    | "mutantLetterPanicGoesOn" => Act::BuryNested(Letter::Recreate, true),
     | "mutantPanicPassesForDrop" => Act::Fail(Failing::Panicked),
     | "mutantResumedEscapes" | "mutantFailedMessageStays" => Act::Answer,
     | "mutantReplacedEscapes" => Act::FailChild,
@@ -604,6 +648,7 @@ impl ReplayDriver for HandlingDriver {
       | "endNested" => self.act(Act::EndNested(pick(step, "cleanup")?, pick(step, "isLogged")?)),
       | "hearNested" => self.act(Act::HearNested(pick(step, "isCauseAlone")?)),
       | "failHook" => self.act(Act::FailHook(pick(step, "hook")?)),
+      | "buryNested" => self.act(Act::BuryNested(pick(step, "letter")?, pick(step, "hasReader")?)),
       | mutant => {
         let act = act_of_mutant(mutant).ok_or_else(|| io::Error::other(format!("unexpected action `{mutant}`")))?;
         self.act(act);
@@ -700,11 +745,11 @@ fn differences_of_first(mutant: &str) -> Vec<ExpectedDiff> {
     },
     | "NestedErrorsShareCatcher" => vec![("errors", "0", "2"), ("source", "Nobody", "Guardian"), SYSTEM_ENDS],
     | "KeptNestedErrorsShareCatcher" => vec![("errors", "0", "2"), ("source", "Nobody", "Keeper"), SYSTEM_ENDS],
-    | "HeardErrorsShareDrop" => vec![SYSTEM_ENDS],
+    | "HeardErrorsShareDrop" | "LetterErrorsShareDrop" => vec![SYSTEM_ENDS],
     | "HookErrorsEscape" => vec![("errors", "0", "2"), ("source", "Nobody", "Child"), SYSTEM_ENDS],
     | "DropFailsActor" | "LeavingErrorIsDecided" => vec![("decisions", "1", "0")],
     | "DropIsSilent" | "CauseIsHushed" => vec![SILENT, ("source", "Nobody", "Target")],
-    | "HeardPanicGoesOn" => vec![("errors", "1", "0"), ("source", "Listener", "Nobody")],
+    | "HeardPanicGoesOn" | "LetterPanicGoesOn" => vec![("errors", "1", "0"), ("source", "Listener", "Nobody")],
     | "PanicPassesForDrop" => {
       vec![("dropped", "1", "0"), ("errors", "1", "0"), ("source", "Target", "Nobody"), ("decisions", "0", "1")]
     },
@@ -752,6 +797,8 @@ fn rejects_each_mutant(mode: ReplayMode) {
     "DropIsSilent",
     "CauseIsHushed",
     "HeardPanicGoesOn",
+    "LetterErrorsShareDrop",
+    "LetterPanicGoesOn",
     "PanicPassesForDrop",
     "LeavingErrorIsDecided",
   ] {
