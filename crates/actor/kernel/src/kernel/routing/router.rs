@@ -87,6 +87,9 @@ impl Router {
   /// This router drops its own handle of what goes to several routees behind them. When none of them
   /// has kept the message and its drop panics, the system of `dead_letters` logs that, and the caller
   /// goes on. The panic of a routee still reaches the caller.
+  ///
+  /// So does the panic of the routing logic. The message goes while that one unwinds, and the panic of
+  /// its own drop is logged as well.
   pub fn route(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
     if let Some(broadcast) = message.downcast_ref::<Broadcast>() {
       let system = || dead_letters.system_tables();
@@ -95,14 +98,20 @@ impl Router {
       payload.lend(|payload| Routee::send_to_all(&self.routees, payload, &sender, dead_letters));
       return;
     }
-    let target = self.logic.select(&message, &self.routees);
-    let unwrapped = Self::unwrap(message);
-    match target.verdict() {
-      | SelectedRouteeVerdict::DeadLetters => dead_letters.send_message(unwrapped, sender),
-      | SelectedRouteeVerdict::DropEmptyGroup | SelectedRouteeVerdict::Deliver => {
-        target.send_with_dead_letters(unwrapped, sender, dead_letters)
-      },
-    }
+    let system = || dead_letters.system_tables();
+    let message = UntakenMessage::new(message, &system);
+    let Some(target) = message.read(|message| self.logic.select(message, &self.routees)) else {
+      return;
+    };
+    message.give_to(|message| {
+      let unwrapped = Self::unwrap(message);
+      match target.verdict() {
+        | SelectedRouteeVerdict::DeadLetters => dead_letters.send_message(unwrapped, sender),
+        | SelectedRouteeVerdict::DropEmptyGroup | SelectedRouteeVerdict::Deliver => {
+          target.send_with_dead_letters(unwrapped, sender, dead_letters)
+        },
+      }
+    });
   }
 
   fn unwrap(message: Message) -> Message {

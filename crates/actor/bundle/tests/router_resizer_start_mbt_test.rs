@@ -17,6 +17,13 @@
 //! Model-based tests that replay `../kernel/specs/interface/router_resizer_start_contract.qnt` against real
 //! `context.actor_of` pool router creation via `quint-connect` (#2650).
 
+mod support {
+  mod replay_trail;
+  mod resizable_pool_failed_routing_mbt_test;
+
+  pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
+}
+
 use core::result;
 use std::{
   cell::RefCell,
