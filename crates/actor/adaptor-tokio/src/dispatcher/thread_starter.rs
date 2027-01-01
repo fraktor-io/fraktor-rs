@@ -20,12 +20,19 @@ use core::{
   num::NonZeroU32,
   sync::atomic::{AtomicUsize, Ordering},
 };
-use std::{io, sync::Arc, thread::Builder};
+use std::{
+  io,
+  sync::{Arc, Mutex},
+  thread::Builder,
+};
 
 use fraktor_actor_port::thread::ThreadNumbers;
 use tokio::runtime::Handle;
 
-use super::{run_queue::RunQueue, worker::Worker};
+use super::{
+  run_queue::RunQueue,
+  worker::{report, Worker},
+};
 use crate::wait::block_until;
 
 /// Starts the threads of one executor.
@@ -66,14 +73,61 @@ impl ThreadStarter {
   /// thread for it, that worker [leaves](RunQueue::leave) right here.
   pub(super) fn start(&self, queue: &Arc<RunQueue>) -> io::Result<()> {
     let worker = self.worker(queue);
+    self.spawn(move || {
+      block_until(worker.work(), None);
+    })
+  }
+
+  /// Starts the only thread of a pinned executor for the worker that `queue` counts, as
+  /// [`start`](Self::start) does.
+  ///
+  /// Such an executor is a pool of one thread in Pekko (`PinnedDispatcher.scala:39-41`). A panic
+  /// ends its thread, and the next one runs before the handler of the system hears of that. So a
+  /// log that waits for a task of the executor does not wait for itself.
+  pub(super) fn start_pinned(&self, queue: &Arc<RunQueue>) -> io::Result<()> {
+    self.hand_over(self.worker(queue)).map_err(|(error, _unstarted)| error)
+  }
+
+  /// Runs the tasks of `worker` on the current thread until one panics, and then leaves the
+  /// worker to a new thread. Without a thread for it, this one goes on.
+  fn run_pinned(&self, mut worker: Worker) {
+    while let Some((next, payload)) = block_until(worker.work_until_panic(), None).flatten() {
+      let kept = self.hand_over(next).err().and_then(|(_, kept)| kept);
+      report(&*self.numbers, payload);
+      let Some(kept) = kept else {
+        return;
+      };
+      worker = kept;
+    }
+  }
+
+  /// Gives `worker` a new thread, or back when there is none for it.
+  fn hand_over(&self, worker: Worker) -> Result<(), (io::Error, Option<Worker>)> {
+    let place = Arc::new(Mutex::new(Some(worker)));
+    let (starter, taken) = (self.clone(), Arc::clone(&place));
+    let started = self.spawn(move || {
+      if let Some(worker) = take(&taken) {
+        starter.run_pinned(worker);
+      }
+    });
+    started.map_err(|error| (error, take(&place)))
+  }
+
+  /// Starts a thread with the next number that has entered the runtime.
+  fn spawn(&self, work: impl FnOnce() + Send + 'static) -> io::Result<()> {
     let handle = self.handle.clone();
     let name = format!("{}-{}", self.name, self.numbers.next_number());
     let started = Builder::new().name(name).spawn(move || {
       let _context = handle.enter();
-      block_until(worker.work(), None);
+      work();
     });
     started.map(drop)
   }
+}
+
+/// Takes the worker out of its place. Nothing foreign runs inside the lock.
+fn take(place: &Mutex<Option<Worker>>) -> Option<Worker> {
+  place.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
 }
 
 /// The counter of an executor that no system numbers.

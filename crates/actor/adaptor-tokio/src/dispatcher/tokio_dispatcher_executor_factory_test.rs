@@ -23,7 +23,7 @@ use std::{
   panic::resume_unwind,
   sync::{
     mpsc::{channel, Sender},
-    Arc, Mutex,
+    Arc, Mutex, OnceLock,
   },
   thread,
 };
@@ -164,6 +164,47 @@ fn a_panic_that_leaves_a_task_goes_to_the_handler_of_the_system_once() {
       assert!(name.starts_with(prefix) || name.starts_with("pool-pinned-"), "{name}");
       assert!(seen.try_recv().is_err(), "the handler hears of the failure once");
     }
+  }
+}
+
+/// Waits for a task that it hands to the executor whose thread ended, and then notes the name of that thread,
+/// whether the task ran, and the thread that ran it.
+struct WaitingHandler {
+  made: AtomicUsize,
+  executor: Arc<OnceLock<Box<dyn DispatcherExecutor>>>,
+  seen: Mutex<Sender<(String, Option<String>)>>,
+}
+
+impl ThreadNumbers for WaitingHandler {
+  fn next_number(&self) -> usize {
+    self.made.fetch_add(1, Ordering::SeqCst) + 1
+  }
+
+  fn uncaught(&self, thread_name: &str, payload: PanicPayload) -> Option<PanicPayload> {
+    let (runs, ran) = channel();
+    let probe = Runnable::new(move || drop(runs.send(thread::current().name().unwrap_or_default().to_owned())));
+    self.executor.get().expect("the test has an executor").execute(probe).expect("the executor takes the probe");
+    let ran_on = ran.recv_timeout(dilated(WAIT)).ok();
+    self.seen.lock().expect("no thread panics here").send((thread_name.to_owned(), ran_on)).expect("the test listens");
+    Some(payload)
+  }
+}
+
+// `PinnedDispatcher.scala:39-41`, `ThreadPoolBuilder.scala:235-261`: a pool of one thread has its next thread
+// before the handler hears what ended the last one.
+#[test]
+fn a_pinned_thread_has_a_successor_before_the_handler_of_the_system_hears_of_its_end() {
+  let runtime = runtime(1);
+  let (sender, seen) = channel();
+  let executor = Arc::<OnceLock<Box<dyn DispatcherExecutor>>>::default();
+  let handler = WaitingHandler { made: AtomicUsize::new(0), executor: Arc::clone(&executor), seen: Mutex::new(sender) };
+  let factory = TokioDispatcherExecutorFactory::new(runtime.handle()).numbered_by(Box::new(handler));
+  let pinned = executor.get_or_init(|| factory.expect("the threads have numbers").create_pinned("pinned"));
+  for (ended, next) in [("pinned-1", "pinned-2"), ("pinned-2", "pinned-3")] {
+    pinned.execute(Runnable::new(|| resume_unwind(Box::new("the task failed")))).expect("the executor takes the task");
+
+    let told = seen.recv_timeout(dilated(2 * WAIT)).expect("the handler hears of the failure");
+    assert_eq!(told, (ended.to_owned(), Some(next.to_owned())), "the next thread runs what the handler waits for");
   }
 }
 
