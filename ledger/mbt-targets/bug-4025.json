@@ -1,0 +1,18 @@
+{
+  "issue": 4025,
+  "behavior": "wireTap(f) is wireTap(Sink.foreach(f)): the two-output WireTap junction gives each element to its main outlet first and to the tap after that, and a tap that does not ask, ends or fails leaves the main outlet alone (Flow.scala:1139-1140,4032-4040, Graph.scala:795-834)",
+  "spec": "crates/stream/kernel/specs/interface/wire_tap_contract.qnt",
+  "module": "wire_tap_contract",
+  "run": "procedureIsCalledAfterTheMainTest",
+  "replay": "stream-wire-tap",
+  "evidence": {
+    "operation": "Run wire_tap, wire_tap_foreach and try_wire_tap_foreach of Flow and Source on real stream actors between a source and a main sink that the test moves. The tap is a side sink that the test moves, or a procedure that panics or returns an error under Stop, Resume and Restart",
+    "observation": "The labels of the stages that run, the demand that reaches the source, the order in which the main sink and the tap get the elements, and the end of each side are the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 15 runs and the invariant holds in 2,000,000 random walks of at most 10 steps, most of them short (2.5 states on average); no CI run is recorded yet",
+      "reach": "Locally, wire_tap_replays_the_runs and wire_tap_replays_the_runs_on_threads pass from the cache at time factors 1 and 3, and live at time factor 1; no CI run is recorded yet",
+      "rust": "Locally, wire_tap_rejects_the_mutants stops at each of the 7 mutants on the step and the field that it names; no CI run is recorded yet",
+      "before_fix": "Locally, with the stage of WireTapStage behind the new methods, procedureIsCalledAfterTheMainTest failed at step 0, Start.stages, with OtherStages in place of JunctionMapAndIgnore, and without that comparison at step 2, SenderGives.arrivals, where the tap had the element before the main sink; no CI run is recorded"
+    }
+  }
+}

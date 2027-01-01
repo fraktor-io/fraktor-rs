@@ -35,15 +35,12 @@ use crate::kernel::{
   buffer::{release, ElementBuffer},
   dsl::{Flow, Sink},
   error::StreamError,
-  graph_ops::{
-    junction::{Broadcast, WireTap},
-    GraphFragment, GraphStage,
-  },
+  graph_ops::{junction::Broadcast, GraphFragment},
   operators::{
     flatten::MapConcatStage, windowing::LimitWeightedStage, LogStage, MapErrorStage, MapStage, TakeWhileStage,
     TypedFlowStage,
   },
-  shape::{FlowShape, UniformFanOutShape},
+  shape::FlowShape,
   sync::Arc,
   traversal::{Keep, NotUsed},
 };
@@ -684,7 +681,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     O: Clone,
     C: Clone,
   {
-    self.beside(Broadcast::eager_pair(), |(element, _)| element, sink)
+    self.also_to_part(|(element, _)| element, sink)
   }
 
   /// Sends every context to `sink` too, like [`also_to`](Self::also_to) (`alsoToContext`).
@@ -694,7 +691,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     O: Clone,
     C: Clone,
   {
-    self.beside(Broadcast::eager_pair(), |(_, context)| context, sink)
+    self.also_to_part(|(_, context)| context, sink)
   }
 
   /// Sends the elements to `sink` too. A slow `sink` misses elements, and the end of `sink` does not
@@ -705,7 +702,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     O: Clone,
     C: Clone,
   {
-    self.beside(WireTap::new(), |(element, _)| element, sink)
+    Self { flow: self.flow.wire_tap(Self::part_sink(|(element, _)| element, sink)) }
   }
 
   /// Sends the contexts to `sink` too, like [`wire_tap`](Self::wire_tap) (`wireTapContext`).
@@ -715,7 +712,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     O: Clone,
     C: Clone,
   {
-    self.beside(WireTap::new(), |(_, context)| context, sink)
+    Self { flow: self.flow.wire_tap(Self::part_sink(|(_, context)| context, sink)) }
   }
 
   /// Returns the flow of `(element, context)` tuples (`asFlow`, `asSource`).
@@ -724,17 +721,28 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     self.flow
   }
 
-  /// Appends `junction`, whose second outlet feeds `sink` with the `part` of each pair (`alsoToGraph`,
-  /// `wireTapGraph`, `Flow.scala:3920-3926,4034-4040`, over `Sink.contramapImpl`).
-  fn beside<S: Send + 'static, Mat2: Send + 'static>(
-    self,
-    junction: impl GraphStage<Shape = UniformFanOutShape<(O, C)>, Mat = NotUsed>,
+  /// The sink that feeds `sink` with the `part` of each pair (`Sink.contramapImpl`).
+  fn part_sink<S: Send + 'static, Mat2: Send + 'static>(
     part: impl Fn((O, C)) -> S + Send + Sync + 'static,
     sink: Sink<S, Mat2>,
-  ) -> Self {
-    let side = Flow::from_function(part).to_mat(sink, Keep::right);
+  ) -> Sink<(O, C), Mat2> {
+    Flow::from_function(part).to_mat(sink, Keep::right)
+  }
+
+  /// Appends a broadcast, whose second outlet feeds `sink` with the `part` of each pair (`alsoToGraph`,
+  /// `Flow.scala:3920-3926`).
+  fn also_to_part<S: Send + 'static, Mat2: Send + 'static>(
+    self,
+    part: impl Fn((O, C)) -> S + Send + Sync + 'static,
+    sink: Sink<S, Mat2>,
+  ) -> Self
+  where
+    O: Clone,
+    C: Clone,
+  {
+    let side = Self::part_sink(part, sink);
     let graph = GraphFragment::new(move |builder| {
-      let ports = builder.add(junction);
+      let ports = builder.add(Broadcast::<(O, C)>::eager_pair());
       let (inlet, value) = side.graph().add_to(builder)?;
       builder.discard(value)?;
       builder.connect(ports.outlets()[1], inlet)?;

@@ -42,7 +42,7 @@ use fraktor_stream_kernel::kernel::{
     sink::ForeachSink,
     stateful_map_concat::{StatefulMapConcatAccumulator, StatefulMapConcatElements, StatefulMapConcatStage},
     windowing::GroupedAdjacentByWeightedStage,
-    BatchStage, SinkStage, WireTapStage,
+    BatchStage, SinkStage,
   },
   stage::{CreateContext, StageLogic},
   substream::{source::SubSource, SplitStage},
@@ -328,12 +328,11 @@ fn sink(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
     },
     | Site::TapDetached => {
       let function = seats.take(1);
-      let stage = WireTapStage::new(move |_: &u32| {
+      let tap = move |_: u32| {
         let _function = &function;
         panic_any(error(&held, 0));
-      });
-      let stage = Typed(stage, PhantomData::<fn(u32) -> u32>);
-      line = Line::asking(journal, numbers().via_stage(stage), Attributes::none());
+      };
+      line = Line::asking(journal, numbers().wire_tap_foreach(tap), Attributes::none());
     },
     | _ => return None,
   }

@@ -27,17 +27,18 @@ use std::{
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  dsl::{Sink, Source},
   error::StreamError,
   operators::{
     recover::{RecoverSource, RecoverWithStage},
     sink::ForeachSink,
-    FlowStage, WireTapStage,
   },
   stage::CancellationStrategy,
   supervision::SupervisionDecider,
-  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
+
+use super::{stream_system::StreamSystem, test_actor::TestActor};
 
 fn ex() -> StreamError {
   StreamError::from_message("ex")
@@ -77,20 +78,36 @@ fn foreach_sink_resumes_under_the_inherited_supervision_strategy() {
   assert_eq!(completion.value().map(|r| r.map_err(|e| e.to_string())), Some(Ok(())));
 }
 
+/// Taps the elements 1 to 3 with a procedure that panics for 2, and answers for which ones it was called.
+fn tapped_under(decider: SupervisionDecider) -> Vec<i32> {
+  let (mat, test_actor) = (StreamSystem::start(), TestActor::<i32>::new());
+  let calls = Arc::new(Mutex::new(Vec::new()));
+  let record = calls.clone();
+  let tapped = Source::from_vec(vec![1, 2, 3])
+    .wire_tap_foreach(move |x| {
+      record.lock().unwrap().push(x);
+      assert_ne!(x, 2, "tap");
+    })
+    .with_attributes(Attributes::supervision_strategy(decider));
+  let end = tapped.run_with(&Sink::foreach(test_actor.tell_element()), &mat).expect("the stream runs");
+  let _end = test_actor.tell_end_of(end);
+  for element in 1..=3 {
+    test_actor.expect_element(&element);
+  }
+  test_actor.expect_success();
+  let calls = calls.lock().unwrap().clone();
+  calls
+}
+
 #[test]
 fn wire_tap_keeps_calling_the_tap_under_resume() {
-  let seen = Arc::new(Mutex::new(Vec::new()));
-  let record = seen.clone();
-  let tap = WireTapStage::new(move |x: &i32| {
-    assert_ne!(*x, 2, "tap");
-    record.lock().unwrap().push(*x);
-  })
-  .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
-  LinearStreamProbe::<i32, i32>::from_elements(vec![1, 2, 3], vec![Arc::new(tap) as Arc<dyn FlowStage<Mat = NotUsed>>])
-    .request(3)
-    .expect_next_n([1, 2, 3])
-    .expect_complete();
-  assert_eq!(*seen.lock().unwrap(), vec![1, 3]);
+  assert_eq!(tapped_under(SupervisionDecider::resuming()), [1, 2, 3]);
+  assert_eq!(tapped_under(SupervisionDecider::restarting()), [1, 2, 3]);
+}
+
+#[test]
+fn wire_tap_does_not_call_the_tap_again_under_stop() {
+  assert_eq!(tapped_under(SupervisionDecider::stopping()), [1, 2]);
 }
 
 #[test]
@@ -120,12 +137,7 @@ fn foreach_sink_reports_a_panicking_decider_as_the_failure() {
 
 #[test]
 fn wire_tap_with_a_panicking_decider_only_detaches_the_tap() {
-  let tap = WireTapStage::new(|_: &i32| panic!("tap"))
-    .with_attributes(Attributes::supervision_strategy(SupervisionDecider::new(|_| panic!("decider"))));
-  LinearStreamProbe::<i32, i32>::from_elements(vec![1, 2], vec![Arc::new(tap) as Arc<dyn FlowStage<Mat = NotUsed>>])
-    .request(2)
-    .expect_next_n([1, 2])
-    .expect_complete();
+  assert_eq!(tapped_under(SupervisionDecider::new(|_| panic!("decider"))), [1, 2]);
 }
 
 #[test]

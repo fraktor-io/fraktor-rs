@@ -99,7 +99,7 @@
 | `RunnableGraph::new`・`with_attr_runner`・`map_materialized_value`・`run` | 閉包と変換の関数 | 実体化の値と変換の結果 | 実体化 | `P:scaladsl/Flow.scala:784,800` |
 | junction（`Balance`・`Broadcast`・`Merge`・`MergePrioritized`・`Partition`・`Concat`・`Interleave`・`Detacher`） | 数と設定、`partitioner` | 論理と `Arc<LockCell<…State>>` | 実体化（`create_logic(&self)`） | `P:scaladsl/Graph.scala:100-111,343-354,469-482,647-695,873-880,1006-1017,1411-1423` |
 | `GraphDsl::add`・`add_mat`・`add_partial`、`PartialGraph::create` | 段の設計図の `Arc`（`StageRef`）、配線、値の手順（4.2 節） | 組み込みごとの論理と値、変換と結合の結果（捨てる枝も手順の順に実行する） | 実体化（`ClosedGraph::materialize`）。利用者の組み立ては設計図を作るときに 1 回 | `P:scaladsl/Graph.scala:1689-1699,1725-1753`、`P:impl/PhasedFusingActorMaterializer.scala:532-563` |
-| 線形の段の利用者の関数（`MapStage`・`WireTapStage`・`RecoverStage` ほか、5.3 節） | 利用者の関数 | 論理、監督の状態、効く属性 | 実体化 | `P:impl/fusing/Ops.scala:60,279,327` |
+| 線形の段の利用者の関数（`MapStage`・`RecoverStage` ほか、5.3 節） | 利用者の関数 | 論理、監督の状態、効く属性 | 実体化 | `P:impl/fusing/Ops.scala:60,279,327` |
 | `ThrottleStage` と async_time の組み立て役 9 つ | 速さ・時間・利用者の関数 | 持ち札・保留要素・タイマー | 実体化（`build_stage_logic(&self)`） | `P:impl/Throttle.scala:39,61` |
 | `KeepAliveStage` | 注入する要素のファクトリ | 期限と注入の状態 | 論理は実体化、要素は注入のたび | `P:impl/Timers.scala:238,295` |
 | `RetryFlow`・`RetryFlowCoordinator` | 内側の組み立て役、`decide_retry`、backoff の設定、ジッタの種 | 調整役の状態、ジッタの列（種から作る） | 実体化 | `P:scaladsl/RetryFlow.scala:51-61`、`P:impl/RetryFlowCoordinator.scala:45,62` |
@@ -370,7 +370,7 @@ main の `crates/stream/*/src` の `FnOnce`（`git grep` で 58 行。型の別�
 | fraktor の口（`file:line`） | 原典の口（`file:line`） |
 |---|---|
 | `MapStage::new`・`try_new`（`K:kernel/operators/map_stage.rs:47,53`） | `map(f)`（`P:scaladsl/Flow.scala:1095`） |
-| `WireTapStage::new`（`wire_tap_stage.rs:46`） | `wireTap(f)`（`P:scaladsl/Flow.scala:1139`） |
+| `Flow::wire_tap_foreach`、`Source::wire_tap_foreach`（`K:kernel/dsl/flow.rs`、`K:kernel/dsl/source.rs`） | `wireTap(f)`（`P:scaladsl/Flow.scala:1139`） |
 | `DoOnFirstStage::new`・`try_new`（`do_on_first_stage.rs:46,52`） | `doOnFirst(f)`（`P:scaladsl/Flow.scala:1614`） |
 | `DoOnCancelStage::new`（`do_on_cancel_stage.rs:45`） | `doOnCancel(f)`（`P:scaladsl/Flow.scala:1634`） |
 | `MapErrorStage::new`（`map_error_stage.rs:44`） | `mapError(pf)`（`P:scaladsl/Flow.scala:1079`） |

@@ -30,7 +30,7 @@ use crate::kernel::{
   attributes::Attributes,
   error::{NeverMaterializedError, StreamError},
   graph_ops::{
-    junction::{Concat, Interleave, JunctionConfigError},
+    junction::{Concat, Interleave, JunctionConfigError, WireTap},
     zip_unzip::latest_with::ZipLatestWith,
     GraphFlow, GraphFragment,
   },
@@ -607,6 +607,45 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     SubFlow::new(self.via_stage(stage))
   }
 
+  /// Sends the elements to `sink` too (`wireTap`, `Flow.scala:4032-4040`).
+  ///
+  /// Each element goes on first and to `sink` after that. A slow `sink` does not hold this flow back: it misses
+  /// elements, all but the last one. The end of `sink` does not end this flow. The materialized value of `sink` is
+  /// discarded.
+  #[must_use]
+  pub fn wire_tap<Mat2: Send + 'static>(self, sink: Sink<Out, Mat2>) -> Self
+  where
+    Out: Clone,
+  {
+    self.via(Flow::tapped_by(sink))
+  }
+
+  /// Calls `f` for each element that has gone on, by a [`wire_tap`](Self::wire_tap) to
+  /// [`Sink::foreach`] (`wireTap(f)`, `Flow.scala:1139-1140`).
+  ///
+  /// The supervision strategy decides about a panic of `f`: with `Stop` it is not called again, and with `Resume`
+  /// and `Restart` it is. This flow goes on in each case.
+  #[must_use]
+  pub fn wire_tap_foreach(self, f: impl Fn(Out) + Send + Sync + 'static) -> Self
+  where
+    Out: Clone,
+  {
+    self.wire_tap(Sink::foreach(f)).named("wireTap")
+  }
+
+  /// Like [`wire_tap_foreach`](Self::wire_tap_foreach), with a function that may fail. The supervision strategy
+  /// decides about its error as about a panic, also where a panic cannot be caught.
+  #[must_use]
+  pub fn try_wire_tap_foreach<E: Error + Send + Sync + 'static>(
+    self,
+    f: impl Fn(Out) -> Result<(), E> + Send + Sync + 'static,
+  ) -> Self
+  where
+    Out: Clone,
+  {
+    self.wire_tap(Sink::try_foreach(f)).named("wireTap")
+  }
+
   /// Emits the elements of `those`, one source after the other, once this flow has completed
   /// (`Flow.concatAllLazy`, `Flow.scala:3718-3719`).
   ///
@@ -734,6 +773,22 @@ impl<T: Send + 'static> Flow<T, T, NotUsed> {
         Ok((FlowShape::new(concat.inlets()[1], concat.outlet()), unused))
       }),
     }
+  }
+
+  /// The graph of `wireTap`, whose junction feeds `sink` with its second outlet (`wireTapGraph`,
+  /// `Flow.scala:4034-4040`).
+  pub(super) fn tapped_by<Mat2: Send + 'static>(sink: Sink<T, Mat2>) -> Self
+  where
+    T: Clone,
+  {
+    let graph = GraphFragment::new(move |builder| {
+      let (inlet, value) = sink.graph().add_to(builder)?;
+      builder.discard(value)?;
+      let tap = builder.add(WireTap::<T>::new());
+      builder.connect(tap.outlets()[1], inlet)?;
+      Ok((FlowShape::new(tap.inlet(), tap.outlets()[0]), builder.not_used()))
+    });
+    Self { graph }
   }
 
   /// Interleaves the upstream with `those`, which take the inlets behind it.

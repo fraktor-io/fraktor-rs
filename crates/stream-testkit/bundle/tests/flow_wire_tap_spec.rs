@@ -27,21 +27,14 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  dsl::{Flow, Sink, Source},
+  dsl::{Sink, Source},
   error::StreamError,
-  graph_ops::GraphFragment,
-  operators::{
-    sink::{ForeachSink, SinkCompletion},
-    FlowStage, WireTapStage,
-  },
-  shape::{FlowShape, Inlet, Outlet},
+  operators::sink::SinkCompletion,
+  traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
-use super::{stage_blueprint::StageBlueprint, stream_system::StreamSystem, test_actor::TestActor};
+use super::{stream_system::StreamSystem, test_actor::TestActor};
 
 macro_rules! test_error {
   ($name:ident) => {
@@ -58,44 +51,24 @@ macro_rules! test_error {
   };
 }
 
-/// `Sink.ignore`, which materializes the end of the stream.
-fn ignore_sink<T: Send + 'static>() -> ForeachSink<T> {
-  ForeachSink::new(drop)
-}
-
-fn outcome_of(outcome: &SinkCompletion) -> Option<Result<(), String>> {
-  outcome.value().map(|end| end.map_err(|e| e.to_string()))
-}
-
 /// `source.wireTap(testActor ! _).runWith(Sink.ignore)`.
 fn run_wire_tap<T>(source: &Source<T>, test_actor: &TestActor<T>, mat: &StreamSystem) -> SinkCompletion
 where
   T: Clone + fmt::Debug + PartialEq + Send + Sync + 'static,
 {
-  let tell = test_actor.tell_element();
-  let tap = WireTapStage::new(move |element: &T| tell(element.clone()));
-  let wire_tap: Flow<T, T, NotUsed> = Flow::from_graph(GraphFragment::from_stage(StageBlueprint::new(
-    (1, 1),
-    |stage| FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0)),
-    move |ins, outs, cx| tap.create_logic_and_materialized_value(ins[0], outs[0], cx),
-  )));
-  source.clone().via(wire_tap).run_with(&Sink::ignore(), mat).expect("the stream runs")
+  let tapped = source.clone().wire_tap_foreach(test_actor.tell_element());
+  tapped.run_with(&Sink::ignore(), mat).expect("the stream runs")
 }
 
+/// `FlowWireTapSpec.scala:29-34`.
 #[test]
 fn call_the_procedure_for_each_element() {
-  let seen = Arc::new(Mutex::new(Vec::new()));
-  let tap_seen = seen.clone();
-  let sink = ignore_sink::<i32>();
-  let tap = WireTapStage::new(move |x: &i32| tap_seen.lock().unwrap().push(*x));
-  let (_probe, outcome) = LinearStreamProbe::<i32, i32>::scripted_to_sink(
-    (1..=100).map(Ok).collect(),
-    vec![Arc::new(tap) as Arc<dyn FlowStage<Mat = NotUsed>>],
-    &sink,
-    &Attributes::none(),
-  );
-  assert_eq!(outcome_of(&outcome), Some(Ok(())));
-  assert_eq!(*seen.lock().unwrap(), (1..=100).collect::<Vec<_>>());
+  let (mat, test_actor) = (StreamSystem::start(), TestActor::<i32>::new());
+  let _end = test_actor.tell_end_of(run_wire_tap(&Source::from_vec((1..=100).collect()), &test_actor, &mat));
+  for i in 1..=100 {
+    test_actor.expect_element(&i);
+  }
+  test_actor.expect_success();
 }
 
 /// `FlowWireTapSpec.scala:36-41`.
@@ -121,16 +94,50 @@ fn yield_the_first_error() {
   test_actor.expect_failure(&ex);
 }
 
+/// `FlowWireTapSpec.scala:55-59`.
 #[test]
 fn not_cause_subsequent_stages_to_be_failed_if_throws() {
-  let sink = ignore_sink::<i32>();
-  let (_probe, outcome) = LinearStreamProbe::<i32, i32>::scripted_to_sink(
-    vec![Ok(1)],
-    vec![Arc::new(WireTapStage::new(|_: &i32| panic!("Boom!"))) as Arc<dyn FlowStage<Mat = NotUsed>>],
-    &sink,
-    &Attributes::none(),
-  );
-  assert_eq!(outcome_of(&outcome), Some(Ok(())));
+  let (mat, test_actor) = (StreamSystem::start(), TestActor::<i32>::new());
+  let panics = Source::single(1).wire_tap_foreach(|_| panic!("Boom!"));
+  let _end = test_actor.tell_end_of(panics.run_with(&Sink::ignore(), &mat).expect("the stream runs"));
+  test_actor.expect_success();
+
+  let fails = Source::single(1).try_wire_tap_foreach(|_| Err(TestError("Boom!")));
+  let _end = test_actor.tell_end_of(fails.run_with(&Sink::ignore(), &mat).expect("the stream runs"));
+  test_actor.expect_success();
+}
+
+/// The junction gives an element to its main outlet first (`Graph.scala:795-803`).
+#[test]
+fn call_the_procedure_after_the_element_has_gone_on() {
+  let (mat, test_actor) = (StreamSystem::start(), TestActor::<i32>::new());
+  let order = Arc::new(Mutex::new(Vec::new()));
+  let (beside, main) = (order.clone(), order.clone());
+  let tapped =
+    Source::from_vec(vec![1, 2, 3]).wire_tap_foreach(move |element| beside.lock().unwrap().push(("tap", element)));
+  let sink = Sink::foreach(move |element| main.lock().unwrap().push(("main", element)));
+  let _end = test_actor.tell_end_of(tapped.run_with(&sink, &mat).expect("the stream runs"));
+  test_actor.expect_success();
+  let expected = [("main", 1), ("tap", 1), ("main", 2), ("tap", 2), ("main", 3), ("tap", 3)];
+  assert_eq!(*order.lock().unwrap(), expected);
+}
+
+/// The tap can neither hold the main flow back nor cancel it (`Graph.scala:812-835`). `Sink.head` cancels in the
+/// interpreter of the stream, while elements are left.
+#[test]
+fn go_on_without_a_sink_that_never_asks_or_leaves() {
+  let (mat, test_actor) = (StreamSystem::start(), TestActor::<i32>::new());
+  let sinks: [Sink<i32, NotUsed>; 2] =
+    [Sink::never().map_materialized_value(|_| NotUsed), Sink::head().map_materialized_value(|_| NotUsed)];
+  for sink in sinks {
+    let tapped = Source::from_vec((1..=6).collect()).wire_tap(sink);
+    let main = Sink::foreach(test_actor.tell_element());
+    let _end = test_actor.tell_end_of(tapped.run_with(&main, &mat).expect("the stream runs"));
+    for element in 1..=6 {
+      test_actor.expect_element(&element);
+    }
+    test_actor.expect_success();
+  }
 }
 
 test_error!(TestError);
