@@ -18,7 +18,8 @@
 //!
 //! `fraktor-actor` replays the same walks on classic messages. A typed message lies in an envelope that
 //! hands it out by value, so this replay asks the same of the envelope: every subscriber of a letter
-//! gets the message, and an error has it.
+//! gets the message, and an error has it. A letter that came in a box is read as the box too, also when
+//! the serializer keeps the message (#3738).
 //!
 //! The walks run twice: on a system that the test drives by hand, and on worker threads that only the
 //! dispatchers hand work to, where a mailbox that nobody schedules would leave its message (#3738).
@@ -47,7 +48,7 @@ use fraktor_actor_kernel::kernel::{
     logging::{Error, LogLevel, LoggerSpec, LoggersSetup},
     setup::ActorSystemSetup,
     supervision::ActorError,
-    Actor, ActorContext, NoSerializationVerificationNeeded, Props, UnhandledMessage,
+    Actor, ActorContext, NoSerializationVerificationNeeded, PoisonPill, Props, UnhandledMessage,
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   event::EventClass,
@@ -85,12 +86,15 @@ use crate::{
 
 const SPEC: &str = "../../actor/kernel/specs/interface/serialize_messages_verification_contract.qnt";
 const SEED: &str = "0x67";
-/// The number of walks that meet every case, and of those of a broken model.
-const WALKS: [usize; 2] = [400, 100];
+/// The number of walks of each step.
+const WALKS: usize = 100;
+/// The steps of the model whose walks meet every case together.
+const MODEL_STEPS: [&str; 3] = ["step", "stepOfSends", "stepOfTheOthers"];
 const STEPS: usize = 11;
 
 const JAVA: &str = "java.io.Serializable";
 const GET_ROUTEES: &str = "org.apache.pekko.routing.GetRoutees";
+const TEXT_NAME: &str = "replay.Text";
 /// An object of another class than the message that was written.
 const TEXT: &str = "read back as text";
 
@@ -197,7 +201,7 @@ impl Serializer for Codec {
     match (manifest.map(SerializableType::name), &self.kept) {
       | (Some("replay.Writable"), None) => Ok(Message::new(Sample::<WRITABLE> { copied: true })),
       | (Some("replay.Writable" | "replay.Original"), Some(kept)) => Ok(kept.clone()),
-      | (Some(GET_ROUTEES), _) => Ok(Message::new(TEXT)),
+      | (Some(GET_ROUTEES | TEXT_NAME), _) => Ok(Message::new(TEXT)),
       | _ if self.reads_another_class => Ok(Message::new(TEXT)),
       | _ => panic!("the reader panics"),
     }
@@ -229,14 +233,17 @@ enum Handled {
   NotManaged,
   Answered,
   Refused,
+  TurnedAway,
   TakenByARoutee,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Observed {
   written: usize,
   arrived: Arrival,
   second: Arrival,
+  as_any: bool,
   errors: usize,
   reported: Report,
   handled: Handled,
@@ -246,6 +253,7 @@ const NOTHING_SENT: Observed = Observed {
   written: 0,
   arrived: Arrival::Nothing,
   second: Arrival::Nothing,
+  as_any: false,
   errors: 0,
   reported: Report::Silent,
   handled: Handled::NotManaged,
@@ -310,10 +318,16 @@ struct World {
   subscribers: [(ActorRef<DeadLetter>, Notes<DeadLetter>); 2],
   logged: Notes<Message>,
   router: ClassicActorRef,
+  /// A router that has stopped.
+  stopped: ClassicActorRef,
   asker: ClassicActorRef,
   routed: Notes<Message>,
   answers: Notes<Message>,
   unhandled: Notes<Message>,
+  /// Hears the dead letters of the stopped router.
+  turned_away: (ClassicActorRef, Notes<Message>),
+  /// What the last management message was read back as, taken from the event that told of it.
+  given_back: Option<Message>,
 }
 
 fn register(types: &mut SerializableTypes) -> Vec<SerializableType> {
@@ -323,6 +337,7 @@ fn register(types: &mut SerializableTypes) -> Vec<SerializableType> {
     types.register::<Sample<WRITER_THROWS>>("replay.WriterThrows"),
     types.register::<Sample<READER_THROWS>>("replay.ReaderThrows"),
     types.register::<GetRoutees>(GET_ROUTEES),
+    types.register::<&'static str>(TEXT_NAME),
   ];
   types.register_no_verification::<Sample<MARKED>>("replay.Marked");
   types.register::<Sample<PEKKO_NAMED>>("org.apache.pekko.PekkoNamed");
@@ -382,9 +397,12 @@ impl World {
       let routed = routed.clone();
       move || Routee(routed.clone())
     });
-    let router = classic.actor_of(props.with_router(RouterConfig::new(PoolKind::RoundRobin, 1)));
-    let [log, asker, refusals] =
-      [("log", &logged), ("asker", &answers), ("refusals", &unhandled)].map(|(name, notes)| {
+    let props = props.with_router(RouterConfig::new(PoolKind::RoundRobin, 1));
+    let [router, stopped] = [props.clone(), props].map(|props| classic.actor_of(props));
+    stopped.tell(PoisonPill, stopped.no_sender());
+    let letters = Notes::default();
+    let [log, asker, refusals, turning_away] =
+      [("log", &logged), ("asker", &answers), ("refusals", &unhandled), ("letters", &letters)].map(|(name, notes)| {
         let notes = notes.clone();
         classic.function_ref(name, move |_, message| notes.add(message))
       });
@@ -400,10 +418,13 @@ impl World {
       subscribers,
       logged,
       router,
+      stopped,
       asker,
       routed,
       answers,
       unhandled,
+      turned_away: (turning_away, letters),
+      given_back: None,
     };
     world.settle();
     world
@@ -420,6 +441,7 @@ impl World {
   /// Sends the typed message `PAYLOAD`, and tells what became of it.
   fn send<const PAYLOAD: usize>(&mut self, way: Way) -> Observed {
     self.written.store(0, Ordering::SeqCst);
+    self.given_back = None;
     let mut alone = Vec::new();
     if way == Way::Alone && PAYLOAD == WRITABLE && self.variant.erased && self.variant.kept {
       alone = self.send_erased_original();
@@ -451,12 +473,17 @@ impl World {
       self.settle();
     }
     let [first, second] = self.subscribers.each_ref().map(|(_, letters)| letters.take());
-    let in_letters = first.into_iter().map(read_letter::<PAYLOAD>);
+    let boxed = self.variant.erased;
+    let [first, second] =
+      [first, second].map(|letters| letters.into_iter().map(|it| read_letter::<PAYLOAD>(&it, boxed)));
+    let [(first, first_as_any), (second, second_as_any)]: [(Vec<_>, Vec<_>); 2] = [first, second].map(Iterator::unzip);
+    let as_any = [first_as_any, second_as_any].concat();
     let logged = self.logged.take();
     Observed {
       written: self.written.load(Ordering::SeqCst),
-      arrived: the_one(in_letters.chain(alone)),
-      second: the_one(second.into_iter().map(read_letter::<PAYLOAD>)),
+      arrived: the_one(first.into_iter().chain(alone)),
+      second: the_one(second.into_iter()),
+      as_any: !as_any.is_empty() && as_any.into_iter().all(|read| read),
       errors: logged.len(),
       reported: self.reported::<PAYLOAD>(&logged),
       handled: Handled::NotManaged,
@@ -524,24 +551,51 @@ impl World {
     }
   }
 
-  /// Asks a router for its routees.
-  fn manage(&mut self) -> Observed {
+  /// Asks the router for its routees, or the one that has stopped.
+  fn manage(&mut self, too_late: bool) -> Observed {
+    let target = if too_late { &self.stopped } else { &self.router };
+    self.route(target.clone(), Message::new(GetRoutees))
+  }
+
+  /// Sends the router what came back from the last management message, as the event has it.
+  fn send_again(&mut self) -> Observed {
+    let message = self.given_back.take().expect("the last management message came back");
+    self.route(self.router.clone(), message)
+  }
+
+  /// Sends `message` to the router `target`, and tells who has it.
+  fn route(&mut self, target: ClassicActorRef, message: Message) -> Observed {
     self.written.store(0, Ordering::SeqCst);
-    self.router.tell(GetRoutees, self.asker.clone());
+    self.given_back = None;
+    let (listener, letters) = self.turned_away.clone();
+    let topic = EventClass::of::<ClassicDeadLetter>();
+    self.classic.event_stream().subscribe(Some(listener.clone()), topic);
+    target.tell(message, self.asker.clone());
     self.settle();
-    let [routed, answers, unhandled] = [&self.routed, &self.answers, &self.unhandled].map(Notes::take);
-    let handled = match (routed.as_slice(), answers.as_slice(), unhandled.as_slice()) {
-      | ([_], [], []) => Handled::TakenByARoutee,
-      | ([], [answer], []) if answer.is::<Routees>() => Handled::Answered,
-      | ([], [], [event]) => {
-        let event = event.downcast_ref::<UnhandledMessage>().expect("an unhandled message");
-        assert_eq!(event.message().downcast_ref::<&str>(), Some(&TEXT), "the head has what was read");
+    self.classic.event_stream().unsubscribe(Some(listener), topic);
+    let written = self.written.load(Ordering::SeqCst);
+    let places = [&self.routed, &self.answers, &self.unhandled, &letters].map(Notes::take);
+    let handled = match places.each_ref().map(Vec::as_slice) {
+      | [[message], [], [], []] => {
+        assert_eq!(message.downcast_ref::<&str>(), Some(&TEXT), "a routee has the text");
+        Handled::TakenByARoutee
+      },
+      | [[], [answer], [], []] if answer.is::<Routees>() => Handled::Answered,
+      | [[], [], [event], []] => {
+        let message = event.downcast_ref::<UnhandledMessage>().expect("an unhandled message").message();
+        assert_eq!(message.downcast_ref::<&str>(), Some(&TEXT), "the head has what was read");
+        self.given_back = Some(message.clone());
         Handled::Refused
       },
-      | places => panic!("one place for a management message: {places:?}"),
+      | [[], [], [], [letter]] => {
+        let message = letter.downcast_ref::<ClassicDeadLetter>().expect("a dead letter").message();
+        assert_eq!(message.is::<&str>(), written == 1, "the letter has what was read, if it was read");
+        self.given_back = Some(message.clone());
+        Handled::TurnedAway
+      },
+      | places => panic!("one place for a message to a router: {places:?}"),
     };
-    let errors = self.logged.take().len();
-    Observed { written: self.written.load(Ordering::SeqCst), errors, handled, ..NOTHING_SENT }
+    Observed { written, errors: self.logged.take().len(), handled, ..NOTHING_SENT }
   }
 }
 
@@ -558,9 +612,17 @@ fn limit() -> Duration {
   TestKitSettings::new().dilated(Duration::from_secs(10))
 }
 
-fn read_letter<const PAYLOAD: usize>(letter: DeadLetter) -> Arrival {
+/// Reads the message of a letter, and tells whether it can be read as `Any` too. The box that a message
+/// came in is its `Any`. A message that came in no box is an `Any` only inside the kernel, so its own
+/// type stands for that.
+fn read_letter<const PAYLOAD: usize>(letter: &DeadLetter, boxed: bool) -> (Arrival, bool) {
   let copied = letter.with_message(|message: &Sample<PAYLOAD>| message.copied);
-  copied.map_or(Arrival::Nothing, |copied| Arrival::Arrived { copied, in_dead_letter: true })
+  let in_the_box = letter.with_message(|content: &Box<dyn Any + Send>| {
+    content.downcast_ref::<Sample<PAYLOAD>>().map(|message| message.copied)
+  });
+  assert!(boxed || in_the_box.is_none(), "no box is made up");
+  let as_any = copied.is_some() && (!boxed || in_the_box == Some(copied));
+  (copied.map_or(Arrival::Nothing, |copied| Arrival::Arrived { copied, in_dead_letter: true }), as_any)
 }
 
 fn the_one(arrivals: impl Iterator<Item = Arrival>) -> Arrival {
@@ -627,7 +689,9 @@ impl ReplayDriver for Verification {
         self.world = Some(World::start(rules, self.variant, self.drive));
       },
       | "rest" => {},
-      | "manage" | "mutantManagedReachesARoutee" => self.last = self.world().manage(),
+      | "manage" | "mutantManagedReachesARoutee" => self.last = self.world().manage(false),
+      | "manageTooLate" => self.last = self.world().manage(true),
+      | "sendAgain" | "mutantTextStaysWithTheHead" => self.last = self.world().send_again(),
       | "publish" | "mutantLaterReaderFindsNothing" => self.send(pick(step, "payload")?, Way::Published),
       | send if send == "send" || send.starts_with("mutant") => {
         let letter: Letter = pick(step, "letter")?;
@@ -661,8 +725,8 @@ impl State<Verification> for Observed {
   }
 }
 
-/// Replays `samples` walks that take the steps of the action `step`.
-fn replay(variant: Variant, drive: Drive, step: &str, samples: usize, mode: ReplayMode) -> Walks {
+/// Replays the walks that take the steps of the action `step`.
+fn replay(variant: Variant, drive: Drive, step: &str, mode: ReplayMode) -> Walks {
   let (recorder, walks) = Recorder::over(Verification { variant, drive, world: None, last: NOTHING_SENT });
   let config = Config {
     test_name: format!("typed_message_verification {variant:?} {drive:?} {step}"),
@@ -671,7 +735,7 @@ fn replay(variant: Variant, drive: Drive, step: &str, samples: usize, mode: Repl
       main: Some("serialize_messages_verification_contract".to_owned()),
       init: None,
       step: Some(step.to_owned()),
-      max_samples: Some(samples),
+      max_samples: Some(WALKS),
       max_steps: Some(STEPS),
       seed: SEED.to_owned(),
     },
@@ -685,29 +749,36 @@ fn replay(variant: Variant, drive: Drive, step: &str, samples: usize, mode: Repl
 
 fn assert_matches_the_model(drive: Drive, mode: ReplayMode) {
   for variant in VARIANTS {
-    let walks = replay(variant, drive, "step", WALKS[0], mode);
-    assert!(walks.divergences.is_empty(), "{variant:?} {drive:?} leaves the model at {:?}", walks.divergences);
-    let expected = ["init", "manage", "publish", "rest", "send", "start"];
-    assert_eq!(walks.actions, expected.map(str::to_owned).into(), "the walks take every action");
+    let mut actions = BTreeSet::new();
+    for step in MODEL_STEPS {
+      let walks = replay(variant, drive, step, mode);
+      assert!(walks.divergences.is_empty(), "{variant:?} {drive:?} leaves `{step}` at {:?}", walks.divergences);
+      actions.extend(walks.actions);
+    }
+    let expected = ["init", "manage", "manageTooLate", "publish", "rest", "send", "sendAgain", "start"];
+    assert_eq!(actions, expected.map(str::to_owned).into(), "the walks take every action");
   }
 }
 
-/// The typed messages part from each broken action at its own step, and only in what it breaks.
+/// The typed messages part from each broken action at its own step, and only in what it breaks. A
+/// message that does not arrive in a letter is not read as `Any` either.
 fn assert_rejects_each_mutant(drive: Drive, mode: ReplayMode) {
   for variant in VARIANTS {
-    for (name, fields) in [
-      ("LaterReaderFindsNothing", &["second", "written"][..]),
-      ("FailureLosesTheMessage", &["reported"]),
-      ("ManagedReachesARoutee", &["handled"]),
-      ("TheSentArrives", &["arrived"]),
-      ("TheFailedArrives", &["arrived"]),
-      ("FailureIsNotLogged", &["errors", "reported"]),
-      ("PrefixIsIgnored", &["arrived", "errors", "reported"]),
+    for (name, ways) in [
+      ("LaterReaderFindsNothing", &[&["second", "written"][..]][..]),
+      ("FailureLosesTheMessage", &[&["reported"]]),
+      ("ManagedReachesARoutee", &[&["handled"]]),
+      ("TheSentArrives", &[&["arrived"]]),
+      ("TheFailedArrives", &[&["arrived"], &["arrived", "asAny"]]),
+      ("FailureIsNotLogged", &[&["errors", "reported"]]),
+      ("PrefixIsIgnored", &[&["arrived", "errors", "reported"], &["arrived", "asAny", "errors", "reported"]]),
+      ("TextStaysWithTheHead", &[&["handled", "written"]]),
+      ("AnyIsLost", &[&["asAny"]]),
     ] {
       let action = format!("mutant{name}");
       let expected: BTreeSet<Divergence> =
-        [(action.clone(), fields.iter().map(|it| (*it).to_owned()).collect())].into();
-      let found = replay(variant, drive, &format!("mutantStep{name}"), WALKS[1], mode).divergences;
+        ways.iter().map(|fields| (action.clone(), fields.iter().map(|it| (*it).to_owned()).collect())).collect();
+      let found = replay(variant, drive, &format!("mutantStep{name}"), mode).divergences;
       assert_eq!(found, expected, "{variant:?} {drive:?}: `{action}` diverges only in what it breaks");
     }
   }

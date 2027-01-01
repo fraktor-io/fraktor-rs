@@ -199,7 +199,6 @@ itf-cache/traces/runnable_contract/stepBugReleasesAgain.itf.json 1556691
 itf-cache/traces/runnable_contract/stepBugRunsTwice.itf.json 1556575
 itf-cache/traces/scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_close-drops-the-closing-tasks.itf.json 2573616
 itf-cache/traces/scheduler_close_order_contract/the_scheduler_closes_where_the_model_closes_it_completes-before-the-close.itf.json 2573493
-itf-cache/traces/serialize_messages_verification_contract/init.itf.json 3924243
 itf-cache/traces/std_fork_join_executor_impl/startAbandon__replayPanicStep.itf.json 1156094
 itf-cache/traces/std_fork_join_executor_impl/startAcceptLate__replayStep.itf.json 1826641
 itf-cache/traces/std_fork_join_executor_impl/startCountEnded__replayStep.itf.json 1987550
