@@ -243,8 +243,8 @@ pub(crate) fn source_of<S: SourceStage>(stage: S) -> Source<Marked, S::Mat> {
   Source::from_graph(GraphFragment::from_stage(SourceGraph(stage, PhantomData::<fn(Marked)>)))
 }
 
-pub(crate) fn sink_of<S: SinkStage>(stage: S) -> Sink<Marked, S::Mat> {
-  Sink::from_graph(GraphFragment::from_stage(SinkGraph(stage, PhantomData::<fn(Marked)>)))
+pub(crate) fn sink_of<S: SinkStage, T: Send + 'static>(stage: S) -> Sink<T, S::Mat> {
+  Sink::from_graph(GraphFragment::from_stage(SinkGraph(stage, PhantomData::<fn(T)>)))
 }
 
 /// Lets an element go in front of the receiver, which counts it only.
