@@ -19,6 +19,9 @@
 //! `fraktor-actor` replays the same walks on classic messages. A typed message lies in an envelope that
 //! hands it out by value, so this replay asks the same of the envelope: every subscriber of a letter
 //! gets the message, and an error has it.
+//!
+//! The walks run twice: on a system that the test drives by hand, and on worker threads that only the
+//! dispatchers hand work to, where a mailbox that nobody schedules would leave its message (#3738).
 
 use std::{
   any::{type_name, Any},
@@ -32,9 +35,10 @@ use std::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
   },
+  time::Duration,
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
@@ -45,6 +49,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::ActorError,
     Actor, ActorContext, NoSerializationVerificationNeeded, Props, UnhandledMessage,
   },
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   event::EventClass,
   message::Message,
   routing::{
@@ -66,13 +71,17 @@ use fraktor_actor_typed_kernel::{
   eventstream::{DeadLetter, EventStream},
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
+use fraktor_testkit_typed::TestKitSettings;
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-use crate::walks::{Divergence, Recorder, Walks};
+use crate::{
+  walks::{Divergence, Recorder, Walks},
+  worker_pool::WorkerPool,
+};
 
 const SPEC: &str = "../../actor/kernel/specs/interface/serialize_messages_verification_contract.qnt";
 const SEED: &str = "0x67";
@@ -142,6 +151,15 @@ const VARIANTS: [Variant; 4] = [
   Variant { erased: true, kept: false },
   Variant { erased: true, kept: true },
 ];
+
+/// Who runs the mailboxes of the system.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Drive {
+  /// The test, with `run_until_idle`.
+  ByHand,
+  /// Worker threads, which get their work from the dispatchers alone.
+  OnThreads,
+}
 
 struct Codec {
   written: Arc<AtomicUsize>,
@@ -281,6 +299,8 @@ type Rules = (bool, bool, bool);
 
 struct World {
   classic: ClassicActorSystem,
+  /// The workers of a system that runs [on threads](Drive::OnThreads).
+  workers: Option<WorkerPool>,
   typed: Arc<ActorSystem<Infallible>>,
   variant: Variant,
   written: Arc<AtomicUsize>,
@@ -314,7 +334,7 @@ fn register(types: &mut SerializableTypes) -> Vec<SerializableType> {
 }
 
 impl World {
-  fn start((verifies, exempts_pekko, warns_of_java): Rules, variant: Variant) -> Self {
+  fn start((verifies, exempts_pekko, warns_of_java): Rules, variant: Variant, drive: Drive) -> Self {
     let written = Arc::<AtomicUsize>::default();
     let kept = variant.kept.then(|| Message::new(Sample::<WRITABLE> { copied: true }));
     let codec =
@@ -333,6 +353,18 @@ impl World {
       .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
       .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
       .with_setup(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Off));
+    let workers = (drive == Drive::OnThreads).then(|| WorkerPool::new_open(WorkerPool::thread_pool_factory()));
+    let setup = match &workers {
+      | Some(workers) => {
+        let dispatchers = [DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID]
+          .into_iter()
+          .fold(Dispatchers::with_defaults(), |dispatchers, id| {
+            dispatchers.with_executor(id, Arc::new(workers.clone()), Throughput::new(5))
+          });
+        setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers)
+      },
+      | None => setup,
+    };
     let mut classic = ClassicActorSystem::with_setup("TypedVerification", Arc::new(ChannelBoundary::new()), setup);
     let typed = classic.to_typed().expect("the system converts");
     let subscribers = ["first", "second"].map(|name| {
@@ -358,9 +390,9 @@ impl World {
       });
     classic.event_stream().subscribe(Some(log), EventClass::of::<Error>());
     classic.event_stream().subscribe(Some(refusals), EventClass::of::<UnhandledMessage>());
-    classic.run_until_idle();
-    Self {
+    let mut world = Self {
       classic,
+      workers,
       typed,
       variant,
       written,
@@ -372,6 +404,16 @@ impl World {
       routed,
       answers,
       unhandled,
+    };
+    world.settle();
+    world
+  }
+
+  /// Returns when no mailbox has anything left. Worker threads get no help with that.
+  fn settle(&mut self) {
+    match &self.workers {
+      | Some(workers) => assert!(workers.wait_idle(limit()), "the worker threads do not settle"),
+      | None => self.classic.run_until_idle(),
     }
   }
 
@@ -390,9 +432,9 @@ impl World {
       });
       let name = format!("receiver{}", self.receivers.next().expect("a number"));
       let receiver = self.typed.system_actor_of(behavior, &name).expect("a receiver starts");
-      self.classic.run_until_idle();
+      self.settle();
       self.tell(&receiver);
-      self.classic.run_until_idle();
+      self.settle();
       alone = received.take();
     } else {
       let listening = if way == Way::Published { 2 } else { 1 };
@@ -400,13 +442,13 @@ impl World {
       for (subscriber, _) in &self.subscribers[..listening] {
         stream.tell(EventStream::subscribe(subscriber.clone()));
       }
-      self.classic.run_until_idle();
+      self.settle();
       self.tell(&self.typed.dead_letters::<Sample<PAYLOAD>>());
-      self.classic.run_until_idle();
+      self.settle();
       for (subscriber, _) in &self.subscribers[..listening] {
         stream.tell(EventStream::unsubscribe(subscriber.clone()));
       }
-      self.classic.run_until_idle();
+      self.settle();
     }
     let [first, second] = self.subscribers.each_ref().map(|(_, letters)| letters.take());
     let in_letters = first.into_iter().map(read_letter::<PAYLOAD>);
@@ -437,9 +479,9 @@ impl World {
     });
     let name = format!("receiver{}", self.receivers.next().expect("a number"));
     let receiver = self.typed.system_actor_of(behavior, &name).expect("a receiver starts");
-    self.classic.run_until_idle();
+    self.settle();
     receiver.narrow::<Box<dyn Any + Send>>().tell_erased(Original);
-    self.classic.run_until_idle();
+    self.settle();
     received.take()
   }
 
@@ -486,7 +528,7 @@ impl World {
   fn manage(&mut self) -> Observed {
     self.written.store(0, Ordering::SeqCst);
     self.router.tell(GetRoutees, self.asker.clone());
-    self.classic.run_until_idle();
+    self.settle();
     let [routed, answers, unhandled] = [&self.routed, &self.answers, &self.unhandled].map(Notes::take);
     let handled = match (routed.as_slice(), answers.as_slice(), unhandled.as_slice()) {
       | ([_], [], []) => Handled::TakenByARoutee,
@@ -501,6 +543,19 @@ impl World {
     let errors = self.logged.take().len();
     Observed { written: self.written.load(Ordering::SeqCst), errors, handled, ..NOTHING_SENT }
   }
+}
+
+impl Drop for World {
+  fn drop(&mut self) {
+    if self.workers.is_some() {
+      drop(self.classic.terminate().try_await_result(limit()));
+    }
+  }
+}
+
+/// How long the worker threads may take.
+fn limit() -> Duration {
+  TestKitSettings::new().dilated(Duration::from_secs(10))
 }
 
 fn read_letter<const PAYLOAD: usize>(letter: DeadLetter) -> Arrival {
@@ -519,6 +574,7 @@ fn the_one(arrivals: impl Iterator<Item = Arrival>) -> Arrival {
 
 struct Verification {
   variant: Variant,
+  drive: Drive,
   world: Option<World>,
   last: Observed,
 }
@@ -568,7 +624,7 @@ impl ReplayDriver for Verification {
       | "init" => (self.world, self.last) = (None, NOTHING_SENT),
       | "start" => {
         let rules = (pick(step, "verifies")?, pick(step, "exemptsPekko")?, pick(step, "warnsOfJava")?);
-        self.world = Some(World::start(rules, self.variant));
+        self.world = Some(World::start(rules, self.variant, self.drive));
       },
       | "rest" => {},
       | "manage" | "mutantManagedReachesARoutee" => self.last = self.world().manage(),
@@ -606,10 +662,10 @@ impl State<Verification> for Observed {
 }
 
 /// Replays `samples` walks that take the steps of the action `step`.
-fn replay(variant: Variant, step: &str, samples: usize, mode: ReplayMode) -> Walks {
-  let (recorder, walks) = Recorder::over(Verification { variant, world: None, last: NOTHING_SENT });
+fn replay(variant: Variant, drive: Drive, step: &str, samples: usize, mode: ReplayMode) -> Walks {
+  let (recorder, walks) = Recorder::over(Verification { variant, drive, world: None, last: NOTHING_SENT });
   let config = Config {
-    test_name: format!("typed_message_verification {variant:?} {step}"),
+    test_name: format!("typed_message_verification {variant:?} {drive:?} {step}"),
     gen_config: RunConfig {
       spec: SPEC.to_string(),
       main: Some("serialize_messages_verification_contract".to_owned()),
@@ -627,17 +683,17 @@ fn replay(variant: Variant, step: &str, samples: usize, mode: ReplayMode) -> Wal
   })
 }
 
-fn assert_matches_the_model(mode: ReplayMode) {
+fn assert_matches_the_model(drive: Drive, mode: ReplayMode) {
   for variant in VARIANTS {
-    let walks = replay(variant, "step", WALKS[0], mode);
-    assert!(walks.divergences.is_empty(), "{variant:?} leaves the model at {:?}", walks.divergences);
+    let walks = replay(variant, drive, "step", WALKS[0], mode);
+    assert!(walks.divergences.is_empty(), "{variant:?} {drive:?} leaves the model at {:?}", walks.divergences);
     let expected = ["init", "manage", "publish", "rest", "send", "start"];
     assert_eq!(walks.actions, expected.map(str::to_owned).into(), "the walks take every action");
   }
 }
 
 /// The typed messages part from each broken action at its own step, and only in what it breaks.
-fn assert_rejects_each_mutant(mode: ReplayMode) {
+fn assert_rejects_each_mutant(drive: Drive, mode: ReplayMode) {
   for variant in VARIANTS {
     for (name, fields) in [
       ("LaterReaderFindsNothing", &["second", "written"][..]),
@@ -651,8 +707,8 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
       let action = format!("mutant{name}");
       let expected: BTreeSet<Divergence> =
         [(action.clone(), fields.iter().map(|it| (*it).to_owned()).collect())].into();
-      let found = replay(variant, &format!("mutantStep{name}"), WALKS[1], mode).divergences;
-      assert_eq!(found, expected, "{variant:?}: `{action}` diverges only in what it breaks");
+      let found = replay(variant, drive, &format!("mutantStep{name}"), WALKS[1], mode).divergences;
+      assert_eq!(found, expected, "{variant:?} {drive:?}: `{action}` diverges only in what it breaks");
     }
   }
 }
@@ -664,21 +720,43 @@ fn mode_of_the_run() -> ReplayMode {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn typed_message_verification_matches_quint_spec() {
-  assert_matches_the_model(mode_of_the_run());
+  assert_matches_the_model(Drive::ByHand, mode_of_the_run());
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn typed_message_verification_rejects_each_mutant() {
-  assert_rejects_each_mutant(mode_of_the_run());
+  assert_rejects_each_mutant(Drive::ByHand, mode_of_the_run());
 }
 
 #[test]
 fn typed_message_verification_matches_cached_walks() {
-  assert_matches_the_model(ReplayMode::Cache);
+  assert_matches_the_model(Drive::ByHand, ReplayMode::Cache);
 }
 
 #[test]
 fn typed_message_verification_rejects_each_cached_mutant() {
-  assert_rejects_each_mutant(ReplayMode::Cache);
+  assert_rejects_each_mutant(Drive::ByHand, ReplayMode::Cache);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn typed_message_verification_matches_quint_spec_on_threads() {
+  assert_matches_the_model(Drive::OnThreads, mode_of_the_run());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn typed_message_verification_rejects_each_mutant_on_threads() {
+  assert_rejects_each_mutant(Drive::OnThreads, mode_of_the_run());
+}
+
+#[test]
+fn typed_message_verification_matches_cached_walks_on_threads() {
+  assert_matches_the_model(Drive::OnThreads, ReplayMode::Cache);
+}
+
+#[test]
+fn typed_message_verification_rejects_each_cached_mutant_on_threads() {
+  assert_rejects_each_mutant(Drive::OnThreads, ReplayMode::Cache);
 }
