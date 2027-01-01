@@ -1,0 +1,24 @@
+{
+  "spec": "tools/xtask/specs/workflows_policy.qnt",
+  "source": "tools/xtask/tests/workflows_policy/check_needs.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/check_needs.rs",
+    "tools/xtask/xtask/src/check_workflows.rs",
+    "tools/xtask/xtask/src/check_workflows/structural.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "workflow-policy-check-needs-failed-shard",
+    "workflow-policy-check-needs-failed-loom",
+    "workflow-policy-check-needs-failed-check-tests",
+    "workflow-policy-check-needs-wrong-shard-count"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "workflows_policy_mbt",
+  "test": "check_needs::replays_every_job_that_check_needs",
+  "job": "check",
+  "step": "Workflow replays"
+}

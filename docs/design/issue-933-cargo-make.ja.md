@@ -72,7 +72,7 @@ cargo-make は自分のログを stdout に書く。`--quiet` と `--silent` は
 | 1a | `docs-ci.yml` の `docs-hygiene` | `Markdown links (#1124)` | `md-links` |
 | 最初の変更 | `ci.yml` の `check-tests-workspace` | `Download nextest archive` | `ci-check-workflows-download` |
 | 1b | | `install-nextest` | `install-nextest` |
-| 1b | `ci.yml` の `check-tests` | `check-inventory` | `check-inventory` |
+| 1b | `ci.yml` の `check` | `check-inventory` | `check-inventory` |
 | 1b | | `check-run` | `check-run` |
 | 1b | | `Record tests evidence` | `check-workflows-receipt-tests` |
 | 1b | `ci.yml` の `check-lints` | `Workspace doctests` | `check-workflows-doctests` |

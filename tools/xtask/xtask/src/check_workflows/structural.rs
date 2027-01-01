@@ -5,12 +5,12 @@ use std::collections::BTreeSet;
 use serde_json::{json, Map, Value};
 use workflows_domain::{
   contract::{FIRST_SHARD_IF, LIGHT_RUNNER},
-  job_with_continue_on_error, Job, LINTS, SELECT, TESTS,
+  job_with_continue_on_error, Job, LINTS, SELECT,
 };
 use xtask_domain::audit::{CONDITION_ONE_STEP, EMBEDDED_LINK_STEP, EXECUTION_HOST_LINUX_STEP, KERNEL_NO_STD_STEP};
 
 use super::{
-  cargo_jobs::{has_inline_cargo_jobs_override, job_uses_cargo_build_jobs},
+  cargo_jobs::{has_inline_cargo_jobs_override, job_uses_cargo_build_jobs, CARGO_BUILD_JOBS_ACTION},
   check_tests_setup, matrix_plan, Check,
 };
 
@@ -28,7 +28,7 @@ fn has_step_run(job: &Value, needle: &str) -> bool {
     .is_some_and(|steps| steps.iter().any(|step| step["run"].as_str().is_some_and(|run| run.contains(needle))))
 }
 
-/// `check-tests` joins the inventories of all shards before it reads their reports.
+/// `check` joins the inventories of all shards before it reads their reports.
 const MERGE_INVENTORIES: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --merge-shards \
    \"$RUNNER_TEMP/cargo-inventory.json\" \"$RUNNER_TEMP/check-tests-shards\" \
@@ -39,7 +39,7 @@ const MERGE_REPORTS: &str = "cargo run --locked --manifest-path tools/xtask/Carg
                              \"$RUNNER_TEMP/check-tests-shards\" \
                              \"${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}\"";
 
-fn check_tests_shard_steps(steps: &[Value]) -> bool {
+fn joins_shard_evidence(steps: &[Value]) -> bool {
   let download_idx = steps.iter().position(|step| {
     step.get("if").is_none()
       && step["uses"].as_str().is_some_and(|u| u.starts_with("actions/download-artifact@"))
@@ -64,7 +64,7 @@ fn position_of(steps: &[Value], id: &str) -> Option<usize> {
 }
 
 /// The artifact with the MBT selection lists of the feature tests, and the directory that both
-/// `mbt_test_selection.py run` on shard 1 and `mbt_test_selection.py check` in `check-tests` use.
+/// `mbt_test_selection.py run` on shard 1 and `mbt_test_selection.py check` in `check` use.
 const FEATURE_LISTS: &str = "check-tests-feature-lists";
 const FEATURE_LISTS_PATH: &str = "${{ runner.temp }}/mbt-test-lists";
 
@@ -115,7 +115,7 @@ fn feature_tests_on_shard_1(steps: &[Value], shard_idx: Option<usize>) -> bool {
   previous.is_some() && upload > previous
 }
 
-/// `check-loom` runs beside `check-tests-workspace`; `check-tests` requires its success.
+/// `check-loom` runs beside `check-tests-workspace`; `check` requires its success.
 pub(super) fn check_loom_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
   let reviewed = json!({
@@ -130,92 +130,167 @@ pub(super) fn check_loom_structural(job: &Value) -> bool {
   keys == BTreeSet::from(["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
     && job["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
     && job["if"] == SELECT
-    && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
+    && job["permissions"] == json!({"contents":"read"})
     && steps.iter().all(|step| step.get("continue-on-error").is_none())
-    && runs_pull_request_checks(steps)
     && job_uses_cargo_build_jobs("check-loom", job, None, None)
 }
 
-/// The checks of a pull request that need no test shard, each as its name, its condition and the
-/// line that decides. They stand in `check-loom`, which runs beside the shards.
-const PULL_REQUEST_CHECKS: [(&str, Option<&str>, &str); 3] = [
-  (
-    "Verify PR test merge parents",
-    Some("${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}"),
-    "bash scripts/verify_pr_test_merge.sh \"$GITHUB_SHA\" \"$GITHUB_BASE_REF\" \"$BASE_SHA\" \"$HEAD_SHA\"",
-  ),
-  (
-    "Ignored tests name no issue this PR closes (#1557)",
-    Some("${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}"),
-    "python3 scripts/check_ignored_tests.py --annotate \"${args[@]}\"",
-  ),
-  ("Report Quint and MBT gaps", None, "python3 scripts/report_qnt_gaps_test.py"),
+/// One check of a pull request that needs no test shard.
+struct PullRequestCheck {
+  name:      &'static str,
+  condition: Option<&'static str>,
+  /// What the script reads from the event.
+  env:       &'static [(&'static str, &'static str)],
+  /// The lines that decide, in their order.
+  lines:     &'static [&'static str],
+}
+
+const PULL_REQUEST_CHECKS: [PullRequestCheck; 3] = [
+  PullRequestCheck {
+    name:      "Verify PR test merge parents",
+    condition: Some("${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}"),
+    env:       &[
+      ("BASE_SHA", "${{ github.event.pull_request.base.sha }}"),
+      ("HEAD_SHA", "${{ github.event.pull_request.head.sha }}"),
+    ],
+    lines:     &[
+      "bash scripts/verify_pr_test_merge.sh \"$GITHUB_SHA\" \"$GITHUB_BASE_REF\" \"$BASE_SHA\" \"$HEAD_SHA\"",
+      "bash scripts/verify_pr_test_merge_test.sh",
+    ],
+  },
+  PullRequestCheck {
+    name:      "Ignored tests name no issue this PR closes (#1557)",
+    condition: Some("${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}"),
+    env:       &[
+      ("GH_TOKEN", "${{ github.token }}"),
+      ("EVENT", "${{ github.event_name }}"),
+      ("PR_NUMBER", "${{ github.event.pull_request.number }}"),
+      ("GROUP_BASE", "${{ github.event.merge_group.base_sha }}"),
+      ("GROUP_HEAD", "${{ github.event.merge_group.head_sha }}"),
+      ("GROUP_REF", "${{ github.event.merge_group.head_ref }}"),
+    ],
+    lines:     &[
+      "  args=(pr --repo \"$GITHUB_REPOSITORY\" --number \"$PR_NUMBER\")",
+      "python3 scripts/check_ignored_tests.py --annotate \"${args[@]}\"",
+    ],
+  },
+  PullRequestCheck {
+    name:      "Report Quint and MBT gaps",
+    condition: None,
+    env:       &[],
+    lines:     &[
+      "python3 scripts/report_qnt_gaps.py --base \"$MBT_BASE_SHA\" --fetch-base \"${merge_parent[@]}\" | tee -a \
+       \"$GITHUB_STEP_SUMMARY\"",
+      "python3 scripts/report_qnt_gaps_test.py",
+    ],
+  },
 ];
 
-fn runs_pull_request_checks(steps: &[Value]) -> bool {
-  for (name, condition, line) in PULL_REQUEST_CHECKS {
-    let runs = steps.iter().any(|step| {
-      step["name"] == name
-        && step["if"].as_str() == condition
-        && step["run"].as_str().is_some_and(|run| run.lines().any(|found| found == line))
-    });
-    if !runs {
-      eprintln!("expected reviewed step: {name}");
+impl PullRequestCheck {
+  fn is(&self, step: &Value) -> bool {
+    let env: Map<String, Value> = self.env.iter().map(|(key, value)| ((*key).to_owned(), json!(value))).collect();
+    let mut lines = step["run"].as_str().unwrap_or_default().lines();
+    step["name"] == self.name
+      && step["if"].as_str() == self.condition
+      && step["shell"] == "bash"
+      && step["env"].as_object().cloned().unwrap_or_default() == env
+      && step.get("continue-on-error").is_none()
+      && self.lines.iter().all(|line| lines.any(|found| found == *line))
+  }
+}
+
+/// `check-tests` holds the checks of a pull request that read no result of a test. It compiles
+/// nothing and runs beside the shards, under the condition of `check-loom`.
+pub(super) fn check_tests_structural(job: &Value) -> bool {
+  let Some([checkout, checks @ ..]) = job["steps"].as_array().map(Vec::as_slice) else { return false };
+  for check in &PULL_REQUEST_CHECKS {
+    if !checks.iter().any(|step| check.is(step)) {
+      eprintln!("expected reviewed step: {}", check.name);
       return false;
     }
   }
-  true
+  let keys: BTreeSet<_> = job.as_object().into_iter().flatten().map(|(key, _)| key.as_str()).collect();
+  keys == BTreeSet::from(["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
+    && job["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
+    && job["if"] == SELECT
+    && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
+    && checkout["uses"].as_str().is_some_and(|uses| uses.starts_with("actions/checkout@"))
+    && checks.len() == PULL_REQUEST_CHECKS.len()
 }
 
-/// `check-tests` aggregates only when every shard of `check-tests-workspace` and `check-loom`
-/// succeeded. Otherwise it is skipped, and `check` accepts no result but success from it.
-const CHECK_TESTS_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && \
-                              needs.check-tests-workspace.result == 'success' && needs.check-loom.result == \
-                              'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
-                              inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && \
-                              !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}";
+/// The steps with which `check` joins what the shards of `check-tests-workspace` uploaded. They
+/// stand together, behind the step that refuses a job without success and before the one that
+/// verifies the evidence. Only the report of candidates may fail without failing the job.
+const JOIN_STEPS: [&str; 8] = [
+  "Require every check-tests-workspace shard",
+  "Download feature test selection lists",
+  "Download workspace nextest shard reports",
+  "check-inventory",
+  "check-run",
+  "MBT replays are selected",
+  CANDIDATES,
+  "Record tests evidence",
+];
+const CANDIDATES: &str = "Report candidate MBT replay selection";
+const VALIDATE_NEEDS: &str = "Validate workflow and dependencies";
 
-pub(super) fn check_tests_structural(job: &Value) -> bool {
-  let Some(steps) = job["steps"].as_array() else { return false };
-  let ids: BTreeSet<&str> = steps.iter().filter_map(|s| s["id"].as_str()).collect();
-  let all_required_ids = TESTS.iter().all(|id| ids.contains(*id)) && ids.contains("receipt");
-  let no_hidden_continue = steps.iter().all(|step| {
-    step.get("continue-on-error").is_none() || step["name"].as_str() == Some("Report candidate MBT replay selection")
-  });
-  if !job_uses_cargo_build_jobs("check-tests", job, None, None) {
-    return false;
+/// The jobs in front of `check`. It asks for the success of the first four by name
+/// (`workflows_domain::check_needs`).
+const CHECK_NEEDS: [&str; 9] = [
+  "check-tests-workspace",
+  "check-loom",
+  "check-tests",
+  "check-lints",
+  "matrix-plan",
+  "check-tools",
+  "check-tools-gate",
+  "pr-ci-jobs",
+  "schedule-gate",
+];
+
+/// `check` with the steps that `steps_match` compares with `CHECK`, or nothing when the steps
+/// that join the shards are not as reviewed. `check_tests_setup` checks the two steps that set up
+/// Cargo, and `matrix_plan` the first of `JOIN_STEPS`.
+pub(super) fn check_without_join(job: &Value) -> Option<Value> {
+  let steps = job["steps"].as_array()?;
+  let start = steps.iter().position(|step| step["name"] == VALIDATE_NEEDS)? + 1;
+  let join = steps.get(start..start + JOIN_STEPS.len())?;
+  if let Some((_, name)) = join.iter().zip(JOIN_STEPS).find(|(step, name)| step["name"] != *name) {
+    eprintln!("expected reviewed step: {name}");
+    return None;
   }
-  let replays_ok = steps.iter().any(|step| {
-    step["id"].as_str() == Some("Replays")
-      && step["if"].as_str() == Some("${{ !cancelled() }}")
-      && step["run"].as_str() == Some("python3 scripts/mbt_test_selection.py --job check check --scope product")
+  let replays = json!({
+    "id": "Replays",
+    "name": "MBT replays are selected",
+    "run": "python3 scripts/mbt_test_selection.py --job check check --scope product"
   });
-  if !replays_ok {
+  if join[5] != replays {
     eprintln!("expected reviewed step: MBT replays are selected (--scope product)");
-    return false;
+    return None;
   }
-  job["needs"] == json!(["pr-ci-jobs", "matrix-plan", "check-tests-workspace", "check-loom"])
-    && job["if"] == CHECK_TESTS_IF
+  let record = json!({
+    "env": {"CHECK_STEPS": "${{ toJSON(steps) }}"},
+    "id": "receipt",
+    "name": "Record tests evidence",
+    "run": "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests"
+  });
+  let fails = |step: &Value| step["name"] == CANDIDATES || step.get("continue-on-error").is_none();
+  let accepted = join[7] == record
+    && join.iter().all(fails)
+    && joins_shard_evidence(join)
+    && job["needs"] == json!(CHECK_NEEDS)
+    && job["if"] == SELECT
     && job["permissions"] == json!({"contents":"read"})
-    && job["timeout-minutes"] == 54
-    && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
-    && job["env"]["CARGO_PROFILE_TEST_DEBUG"] == "line-tables-only"
     && job["strategy"].is_null()
     && job["defaults"].is_null()
-    && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
-    && all_required_ids
-    && no_hidden_continue
-    && check_tests_shard_steps(steps)
-    && check_tests_setup::only_used_setup(steps)
-    && has_step_run(job, "elapsed * 2 > limit")
-    && has_step_run(job, "git rev-list --first-parent")
-    && steps.last().is_some_and(|s| {
-      s["id"].as_str() == Some("receipt")
-        && s["run"].as_str()
-          == Some(
-            "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests",
-          )
-    })
+    && job_uses_cargo_build_jobs("check", job, None, None)
+    && check_tests_setup::only_used_setup(steps);
+  let cargo_setup = |step: &Value| {
+    step["uses"] == CARGO_BUILD_JOBS_ACTION
+      || step["uses"].as_str().is_some_and(|uses| uses.starts_with("Swatinem/rust-cache@"))
+  };
+  let rest = steps[..start].iter().filter(|step| !cargo_setup(step)).chain(&steps[start + JOIN_STEPS.len()..]);
+  accepted.then(|| json!({ "steps": rest.cloned().collect::<Vec<_>>() }))
 }
 
 fn cargo_lines_inherit_build_jobs(run: &str) -> bool {

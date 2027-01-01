@@ -11,19 +11,20 @@ const LISTED_AND_BUILT: WorkspaceUse = WorkspaceUse { listed: 1, built: true };
 const CACHE: CacheUse<'static> = CacheUse { steps: &[STEP], workspaces: &[LISTED_AND_BUILT], jobs_at: Some(3) };
 
 #[test]
-fn the_action_table_names_what_check_tests_needs() {
+fn the_action_table_names_what_check_needs() {
   let needed = [
     ("actions/checkout", SetupAction::Checkout),
     ("./.github/actions/workspace-rust", SetupAction::WorkspaceRust),
     ("Swatinem/rust-cache", SetupAction::RustCache),
     ("./.github/actions/cargo-build-jobs", SetupAction::CargoBuildJobs),
+    ("./.github/actions/cargo-make", SetupAction::CargoMake),
     ("actions/download-artifact", SetupAction::DownloadArtifact),
   ];
   for (name, action) in needed {
     assert_eq!(classify_action(name), action, "{name}");
     assert_eq!(setup_fault(&[action], &[], CACHE), None, "{name}");
   }
-  for name in ["astral-sh/setup-uv", "./.github/actions/cargo-make", "actions/checkout@v5", "Actions/Checkout", ""] {
+  for name in ["astral-sh/setup-uv", "./.github/actions/cargo-make/", "actions/checkout@v5", "Actions/Checkout", ""] {
     assert_eq!(classify_action(name), SetupAction::Other, "{name}");
   }
   assert_eq!(setup_fault(&[SetupAction::Checkout, SetupAction::Other], &[], CACHE), Some(SetupFault::UnusedAction(1)));
@@ -32,7 +33,6 @@ fn the_action_table_names_what_check_tests_needs() {
 #[test]
 fn the_word_table_names_the_tools_of_the_shards() {
   let tools = [
-    ("makers", CommandWord::Makers),
     ("--download", CommandWord::Download),
     ("install-nextest", CommandWord::InstallNextest),
     ("uv", CommandWord::Uv),
@@ -43,7 +43,7 @@ fn the_word_table_names_the_tools_of_the_shards() {
     let fault = setup_fault(&[], &[CommandWord::Other, word], CACHE);
     assert_eq!(fault, Some(SetupFault::ShardTool(1)), "{text}");
   }
-  for text in ["cargo", "--locked", "uvicorn", "download", "Makers", ""] {
+  for text in ["cargo", "--locked", "uvicorn", "download", "makers", ""] {
     assert_eq!(classify_word(text), CommandWord::Other, "{text}");
   }
   assert_eq!(setup_fault(&[], &[CommandWord::Other], CACHE), None);

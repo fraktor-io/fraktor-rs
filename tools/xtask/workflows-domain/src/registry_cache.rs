@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Whether a job of `ci.yml` keeps the Cargo registry, and only the registry, of exactly the
-//! workspaces that it builds. `check-tests` and `check-tools` follow this rule. Proved in
+//! workspaces that it builds. `check` and `check-tools` follow this rule. Proved in
 //! `tools/lean/tooling/WorkflowsPolicy/CheckTestsSetup.lean`.
 
 /// One `Swatinem/rust-cache` step as the workflow writes it.

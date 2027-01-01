@@ -72,7 +72,7 @@ Stage 1 converts the steps whose whole `run` is one `cargo run --locked --manife
 | 1a | `docs-ci.yml` `docs-hygiene` | `Markdown links (#1124)` | `md-links` |
 | First slice | `ci.yml` `check-tests-workspace` | `Download nextest archive` | `ci-check-workflows-download` |
 | 1b | | `install-nextest` | `install-nextest` |
-| 1b | `ci.yml` `check-tests` | `check-inventory` | `check-inventory` |
+| 1b | `ci.yml` `check` | `check-inventory` | `check-inventory` |
 | 1b | | `check-run` | `check-run` |
 | 1b | | `Record tests evidence` | `check-workflows-receipt-tests` |
 | 1b | `ci.yml` `check-lints` | `Workspace doctests` | `check-workflows-doctests` |

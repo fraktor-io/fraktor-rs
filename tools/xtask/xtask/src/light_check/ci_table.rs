@@ -29,7 +29,7 @@ const fn queued(id: &'static str) -> Job {
 
 pub(super) const FAST_GATES: Job = Job { merge_group: true, ..ready("fast-gates") };
 const FAST_GATES_AISLOP: Job = Job { merge_group: true, ..ready("fast-gates-aislop") };
-const CHECK_TESTS: Job = ready("check-tests");
+const CHECK: Job = ready("check");
 const CHECK_TESTS_WORKSPACE: Job = ready("check-tests-workspace");
 const CHECK_LOOM: Job = ready("check-loom");
 const CHECK_LINTS: Job = ready("check-lints");
@@ -179,7 +179,7 @@ pub(super) const HEAVY_CHECKS: &[HeavyCheck] = &[
   left(
     "MBT replays are selected",
     Inputs::Code,
-    &[(CHECK_TESTS, "MBT replays are selected"), (CHECK_TOOLS, "MBT replays are selected")],
+    &[(CHECK, "MBT replays are selected"), (CHECK_TOOLS, "MBT replays are selected")],
   ),
   left(
     "xtask clippy, tests and workflow replays",

@@ -39,8 +39,63 @@ module workflows_policy_continue_on_error {
   run continueOnErrorTest = init.expect(continueOnErrorSafe)
 }
 
+module workflows_policy_check_needs_model {
+  // What `check` of ci.yml reads about the jobs in front of it: how check-tests-workspace,
+  // check-loom, check-tests and check-lints ended, and the shards that check-tests-workspace had
+  // beside the number that matrix-plan named. `absent` stands for a job that `needs` does not name.
+  type Needs = { workspace: str, loom: str, tests: str, lints: str, planned: int, shards: int }
+  pure val GREEN: Needs = {
+    workspace: "success", loom: "success", tests: "success", lints: "success", planned: 4, shards: 4
+  }
+  pure val checkNeedsCases: List[Needs] = [
+    GREEN,
+    { ...GREEN, workspace: "failure" }, { ...GREEN, workspace: "cancelled" },
+    { ...GREEN, workspace: "skipped" }, { ...GREEN, workspace: "absent" },
+    { ...GREEN, loom: "failure" }, { ...GREEN, loom: "cancelled" },
+    { ...GREEN, loom: "skipped" }, { ...GREEN, loom: "absent" },
+    { ...GREEN, tests: "failure" }, { ...GREEN, tests: "cancelled" },
+    { ...GREEN, tests: "skipped" }, { ...GREEN, tests: "absent" },
+    { ...GREEN, lints: "failure" }, { ...GREEN, lints: "cancelled" },
+    { ...GREEN, lints: "skipped" }, { ...GREEN, lints: "absent" },
+    // The matrix lost a shard, got one too many, or had a number that no plan gives.
+    { ...GREEN, shards: 3 }, { ...GREEN, shards: 5 }, { ...GREEN, planned: 3, shards: 3 },
+    { ...GREEN, planned: 1, shards: 1 },
+    { ...GREEN, loom: "failure", shards: 3 },
+  ]
+  // `check` also runs after one of these jobs failed or never ran, so it asks for each by its name.
+  // This is what stops it first: a job without success, then the shards. Nothing is "".
+  pure def refusedBy(needs: Needs): str =
+    if (needs.workspace != "success") "check-tests-workspace"
+    else if (needs.loom != "success") "check-loom"
+    else if (needs.tests != "success") "check-tests"
+    else if (needs.lints != "success") "check-lints"
+    else if (needs.shards != needs.planned or not(needs.planned.in(Set(1, 2, 4, 8, 16)))) "shards"
+    else ""
+  // `check` passes exactly when every job in front of it succeeded with every shard of the plan.
+  pure val checkNeedsSafe: bool = checkNeedsCases.foldl(true, (safe, needs) => safe and
+    ((refusedBy(needs) == "") iff and {
+      Set(needs.workspace, needs.loom, needs.tests, needs.lints) == Set("success"),
+      Set(1, 2, 4, 8, 16).exists(count => needs.planned == count and needs.shards == count),
+    }))
+}
+
+module workflows_policy_check_needs {
+  import workflows_policy_check_needs_model.*
+  var visited: int
+  var refused: str
+
+  action visit(i: int): bool = {
+    nondet needs = Set(checkNeedsCases[i]).oneOf()
+    all { visited' = i + 1, refused' = refusedBy(needs) }
+  }
+  action init = visit(0)
+  action step = visit(visited % checkNeedsCases.length())
+  run checkNeedsTest = init.expect(checkNeedsSafe)
+}
+
 module workflows_policy_model {
   import workflows_policy_continue_on_error_model.continueOnErrorSafe
+  import workflows_policy_check_needs_model.checkNeedsSafe
   // One cargo-mutants shard artifact as the aggregate reads it: shard.txt, exit-code.txt, the
   // length of mutants.json, and outcomes.json when cargo-mutants tested anything.
   type Shard = {
@@ -279,6 +334,7 @@ module workflows_policy_model {
   val safe = and {
     selectionSafe,
     continueOnErrorSafe,
+    checkNeedsSafe,
     accepted == Set("valid", "complete", "cm-valid", "cp-edge-fits", "cp-mbt-wait", "cp-long-baseline")
       .contains(scenario),
     accepted implies fault == "none",

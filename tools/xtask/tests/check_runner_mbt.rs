@@ -292,7 +292,7 @@ fn inventory_of(revision: &str) -> Value {
   })
 }
 
-/// Writes the report of one shard into its artifact, as `check-tests` downloads it.
+/// Writes the report of one shard into its artifact, as `check` downloads it.
 #[cfg(unix)]
 fn leave_report(artifacts: &std::path::Path, revision: &str, (shard, total): (u32, u32), passed: &[&str]) {
   let artifact = artifacts.join(format!("check-tests-shard-{shard}"));

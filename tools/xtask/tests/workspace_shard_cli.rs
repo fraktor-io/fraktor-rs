@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #![cfg(unix)]
-//! The hand-over from the shards of `check-tests-workspace` to `check-tests`, in a small workspace:
+//! The hand-over from the shards of `check-tests-workspace` to `check`, in a small workspace:
 //! each shard builds its part with the real Cargo and leaves a report and an inventory, and the
 //! join of all feeds `scripts/mbt_test_selection.py`. Only nextest is a stand-in.
 
@@ -75,7 +75,7 @@ impl Handover {
     command
   }
 
-  /// A file in the artifact of a shard, as `check-tests` downloads it.
+  /// A file in the artifact of a shard, as `check` downloads it.
   fn of_shard(&self, number: usize, file: &str) -> PathBuf {
     let artifact = self.artifact(&format!("check-tests-shard-{number}"));
     fs::create_dir_all(&artifact).unwrap();
@@ -151,7 +151,7 @@ impl Handover {
   }
 
   /// The steps `check-inventory`, `check-run` and `MBT replays are selected`, in the order of
-  /// `check-tests`. The first one that fails ends the job.
+  /// `check`. The first one that fails ends the job.
   fn check_tests(&self) -> Result<(), String> {
     self.check_tests_of("2")
   }
@@ -189,7 +189,7 @@ impl Handover {
     assert!(error.contains(expected), "expected `{expected}`: {error}");
   }
 
-  /// Runs `check-tests` without one artifact, or with an edited one, and puts it back.
+  /// Runs `check` without one artifact, or with an edited one, and puts it back.
   fn with(&self, (file, number): (&str, usize), edit: Option<&dyn Fn(&mut Value)>, expected: &str) {
     let path = self.of_shard(number, file);
     let original = fs::read_to_string(&path).unwrap();
@@ -296,7 +296,7 @@ fn one_shard_hands_over_the_whole_workspace() {
 }
 
 /// With eight shards, some parts of the small workspace are empty. Such a shard builds nothing, and
-/// `check-tests` still waits for its artifact.
+/// `check` still waits for its artifact.
 #[test]
 fn a_shard_without_a_test_executable_reports_too() {
   const PARTS: [&[[&str; 4]]; 8] = [
@@ -342,7 +342,7 @@ fn check_tests_accepts_both_halves_and_nothing_less() {
   handover.run_shards();
   handover.builds();
   handover.check_tests().unwrap();
-  assert_eq!(handover.builds(), [""; 0], "check-tests must not build");
+  assert_eq!(handover.builds(), [""; 0], "check must not build");
   let workspace = read(&handover.artifact("lists/workspace.json"));
   assert_eq!(workspace["command"], json!(["cargo", "test", "--locked", "--workspace"]));
   assert_eq!(workspace["binaries"].as_array().unwrap().len(), 7);

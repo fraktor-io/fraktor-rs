@@ -1053,20 +1053,19 @@ class CiWorkflowWiringTests(unittest.TestCase):
                 self.assertFalse(self._runs(job, context), (event, job))
             self.assertFalse(self._runs("quint", {**context, "needs.quint-parts.result": "skipped"}), event)
 
-    def test_check_tests_runs_only_after_both_test_jobs_succeeded(self) -> None:
-        # GitHub reports a skipped need as neither failed nor successful, so only `success` counts.
+    def test_check_tests_runs_beside_the_test_jobs_and_check_waits_for_all_of_them(self) -> None:
+        # GitHub skips a required job whose need ended badly, and a skipped required check counts as good.
+        tests, loom = self.jobs["check-tests"], self.jobs["check-loom"]
+        self.assertEqual((tests["needs"], tests["if"]), (loom["needs"], loom["if"]))
+        needed = ("check-tests-workspace", "check-loom", "check-tests", "check-lints")
+        self.assertEqual(set(needed) - set(self.jobs["check"]["needs"]), set())
         all_true = {job: "true" for job in mod.HEAVY_JOBS}
-        jobs = ("check-tests-workspace", "check-loom")
         for event, outputs, jobs_in in (("pull_request", all_true, None), ("workflow_dispatch", None, "check")):
-            results = {f"needs.{job}.result": "success" for job in ("matrix-plan", *jobs)}
-            context = {**_context(event, outputs, jobs_in, "false" if outputs else None), **results}
-            self.assertTrue(self._runs("check-tests", context), event)
-            for job in jobs:
-                self.assertIn(job, self.jobs["check-tests"]["needs"])
-                self.assertTrue(self._runs(job, context), (event, job))
-                for result in ("failure", "cancelled", "skipped", None):
-                    stopped = {**context, f"needs.{job}.result": result}
-                    self.assertFalse(self._runs("check-tests", stopped), (event, job, result))
+            for result in ("success", "failure", "cancelled", "skipped"):
+                results = {f"needs.{job}.result": result for job in needed}
+                context = {**_context(event, outputs, jobs_in, "false" if outputs else None), **results}
+                self.assertTrue(self._runs("check-tests", context), (event, result))
+                self.assertTrue(self._runs("check", context), (event, result))
 
     def test_loom_and_the_workspace_shards_have_one_condition(self) -> None:
         loom, shards = (self.jobs[job] for job in ("check-loom", "check-tests-workspace"))
@@ -1255,7 +1254,7 @@ class CiWorkflowWiringTests(unittest.TestCase):
         )
         self.assertIn("  skip_npm=1\n  if selected aislop; then\n    skip_npm=0\n  fi\n", script)
         self.assertNotIn("aislop", select_fast_gates.select_gates(False, docs_only=True))
-        steps = [*self.jobs["check-tests"]["steps"], *self.jobs["check-loom"]["steps"]]
+        steps = [*self.jobs["check-tests"]["steps"], *self.jobs["check-lints"]["steps"]]
         for step_name in ("Verify merge group parents", "Ignored tests name no issue this PR closes (#1557)"):
             check_step = next(step for step in steps if step.get("name") == step_name)
             docs_step = next(step for step in docs_check["steps"] if step.get("name") == step_name)

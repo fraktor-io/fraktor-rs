@@ -91,6 +91,9 @@ fn producer(root: &Path, lane: &str) -> String {
     "{lane} receipt must refuse a step without success"
   );
   assert!(cmd.env("CHECK_STEPS", outcomes.to_string()).status().unwrap().success());
+  if lane == "tests" {
+    return fs::read_to_string(root.join("tests.json")).unwrap();
+  }
   fs::read_to_string(dest).unwrap().trim().strip_prefix("receipt=").unwrap().to_owned()
 }
 
@@ -343,7 +346,9 @@ fn replay(root: &Path, case: &str) -> bool {
       let lints = producer(root, "lints");
       let tools = [producer(root, "tools-1"), producer(root, "tools-2")];
       let mut data = json!({
-        "check-tests": {"result":"success","outputs":{"receipt":tests}},
+        "check-tests-workspace": {"result":"success"},
+        "check-loom": {"result":"success"},
+        "check-tests": {"result":"success"},
         "check-lints": {"result":"success","outputs":{"receipt":lints}},
         "check-tools": {"result":"success","outputs":{"receipt-1":tools[0],"receipt-2":tools[1]}},
         "check-tools-gate": {"result":"success"},
@@ -353,7 +358,7 @@ fn replay(root: &Path, case: &str) -> bool {
       match case {
         | "cancelled" => data["check-tests"]["result"] = json!("cancelled"),
         | "late" => data["check-lints"]["result"] = json!("cancelled"),
-        | "lost" => data["check-tests"]["outputs"] = json!({}),
+        | "lost" => data["check-lints"]["outputs"] = json!({}),
         | "failed" => data["check-lints"]["result"] = json!("failure"),
         | "reentrant" => data["check-lints"]["outputs"]["receipt"] = json!(tests),
         | _ => (),
@@ -704,6 +709,13 @@ fn workflow_policy() {
   assert_eq!(compare(None), Ok(()));
   declared_fixture_routes();
 }
+
+#[path = "merge_group_gate/step_script.rs"]
+mod step_script;
+
+#[cfg(unix)]
+#[path = "workflows_policy/check_needs.rs"]
+mod check_needs;
 
 mod job_continue_on_error {
   use std::{cell::RefCell, fs, io, rc::Rc};
@@ -1244,7 +1256,7 @@ fn rejects_increased_cargo_parallelism() {
   // Removing ./.github/actions/cargo-build-jobs from any guarded job must also be rejected.
   let mut ci_doc: Value = pr_signal_yaml::parse(CI.as_bytes()).unwrap();
   for job_name in [
-    "check-tests",
+    "check",
     "check-tests-workspace",
     "check-loom",
     "check-lints",
