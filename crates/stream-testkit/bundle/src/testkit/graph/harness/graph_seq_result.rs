@@ -18,9 +18,11 @@
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 /// Elements and terminal signal collected by one materialization of [`GraphSeqSink`](crate::testkit::graph::GraphSeqSink).
 pub struct GraphSeqResult<T> {
-  elements: Arc<Mutex<Vec<T>>>,
+  elements: Arc<Mutex<DropOneByOne<Vec<T>>>>,
   terminal: Arc<Mutex<Option<Result<(), String>>>>,
 }
 
@@ -32,7 +34,7 @@ impl<T> Clone for GraphSeqResult<T> {
 
 impl<T> GraphSeqResult<T> {
   pub(crate) fn new() -> Self {
-    Self { elements: Arc::new(Mutex::new(Vec::new())), terminal: Arc::new(Mutex::new(None)) }
+    Self { elements: Arc::new(Mutex::new(DropOneByOne(Vec::new()))), terminal: Arc::new(Mutex::new(None)) }
   }
 
   pub(crate) fn push(&self, element: T) {
@@ -54,6 +56,6 @@ impl<T: Clone> GraphSeqResult<T> {
   /// Returns the elements received so far.
   #[must_use]
   pub fn elements(&self) -> Vec<T> {
-    self.elements.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    self.elements.lock().unwrap_or_else(|e| e.into_inner()).0.clone()
   }
 }
