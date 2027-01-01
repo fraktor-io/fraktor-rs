@@ -1022,7 +1022,8 @@ const WORKSPACE_MATRIX: &str = "ci.yml: check-tests-workspace must take its matr
 const TOOLS_MATRIX: &str = "ci.yml: check-tools must take its matrix from matrix-plan, and check-tools-gate must require \
                             every shard of it";
 const MATRIX_PLAN: &str = "ci.yml: matrix-plan must run `xtask matrix-plan` once with the repository variable of each \
-                           planned matrix, under the condition of the full check, and give its outputs";
+                           planned matrix, beside pr-ci-jobs under the other conditions of the full check, and give its \
+                           outputs";
 const ITF_CACHE_CADENCE: &str = "ci.yml: itf-cache-verify must run the full 1:1 itf-cache verify whenever itf-mbt \
                                  runs (ITF_MBT_IF, itf_cache_verify_job_structural)";
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run live quint-connect MBT on schedule and \
@@ -1284,6 +1285,23 @@ fn workflow_and_local_drift_are_rejected() {
       "    timeout-minutes: ${{ needs.matrix-plan.outputs.itf-mbt-shard-count == '1' && 60 || 30 }}\n",
       "    timeout-minutes: 30\n",
       ITF_MBT_CADENCE,
+    ),
+    // A plan that waits for the selector, or that a Draft starts.
+    (
+      ci,
+      "  matrix-plan:\n    needs: [schedule-gate]\n",
+      "  matrix-plan:\n    needs: [pr-ci-jobs, schedule-gate]\n",
+      MATRIX_PLAN,
+    ),
+    (
+      ci,
+      " && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}\n    # Rendered by `xtask \
+       workflow-route render gate` from the routing table (#1319).\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    \
+       permissions:\n      contents: read\n    outputs:\n      check-tests-workspace-shard-count",
+      " }}\n    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).\n    runs-on: \
+       ubuntu-latest\n    timeout-minutes: 10\n    permissions:\n      contents: read\n    outputs:\n      \
+       check-tests-workspace-shard-count",
+      MATRIX_PLAN,
     ),
     // A plan that does not read the variable, or does not give what it planned.
     (ci, "          ITF_MBT_SHARDS: ${{ vars.ITF_MBT_SHARDS }}\n", "          ITF_MBT_SHARDS: '4'\n", MATRIX_PLAN),

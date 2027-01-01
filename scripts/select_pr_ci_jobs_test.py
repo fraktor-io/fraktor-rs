@@ -918,7 +918,6 @@ DOCS_SKIPPED_JOBS = (
     "merge-group-tests",
     "merge-group-tests-gate",
     "itf-cache-verify",
-    "matrix-plan",
     "itf-mbt",
     "quint-pr-checks",
     "quint-parts",
@@ -1070,12 +1069,21 @@ class CiWorkflowWiringTests(unittest.TestCase):
                     self.assertFalse(self._runs("check-tests", stopped), (event, job, result))
 
     def test_loom_and_the_workspace_shards_have_one_condition(self) -> None:
-        # The shards also need a plan, whose job has the same condition.
-        loom, shards, plan = (self.jobs[job] for job in ("check-loom", "check-tests-workspace", "matrix-plan"))
+        loom, shards = (self.jobs[job] for job in ("check-loom", "check-tests-workspace"))
         planned = " && needs.matrix-plan.result == 'success' }}"
         self.assertEqual(loom["if"].replace(" }}", planned), shards["if"])
         self.assertEqual([*loom["needs"], "matrix-plan"], shards["needs"])
-        self.assertEqual((loom["if"], loom["needs"]), (plan["if"], plan["needs"]))
+
+    def test_matrix_plan_runs_beside_the_selector_under_the_other_conditions_of_the_shards(self) -> None:
+        loom, plan = (self.jobs[job] for job in ("check-loom", "matrix-plan"))
+        not_docs_only = f" && needs.{SELECTOR}.outputs.{mod.DOCS_ONLY} != 'true'"
+        self.assertEqual(loom["if"].count(not_docs_only), 1)
+        self.assertEqual(loom["if"].replace(not_docs_only, ""), plan["if"])
+        self.assertEqual([need for need in loom["needs"] if need != SELECTOR], plan["needs"])
+        # Every job that reads the plan still waits for the selector, which may skip it.
+        for name, job in self.jobs.items():
+            if "needs.matrix-plan.result" in str(job.get("if")):
+                self.assertIn(SELECTOR, job["needs"], name)
 
     def test_quint_runs_when_quint_parts_succeeded_even_after_a_skipped_selector(self) -> None:
         # #2477: pr-ci-jobs is skipped on push and workflow_dispatch, so success() is false there.
