@@ -18,6 +18,12 @@
 
 extern crate fraktor_actor;
 
+mod dsl_graph {
+  mod connect;
+
+  pub(super) use connect::connect;
+}
+
 mod pub_sub {
   mod graph;
 

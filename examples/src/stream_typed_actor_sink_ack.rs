@@ -37,37 +37,32 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Sink},
-  graph_ops::GraphFragment,
   traversal::{Keep, NotUsed},
 };
 use fraktor_stream_typed_kernel::actor_sink::ActorSink;
 use row_batch::RowBatch;
 pub use row_event::RowEvent;
 
-use crate::stream_support::StageSink;
-
 /// Sends each element to `auditor` as fast as the stream runs, and then the end of the stream.
 ///
 /// Nothing slows the stream down, so the elements pile up in the mailbox of a slow actor.
 #[must_use]
 pub fn audit_sink(auditor: ActorRef<AuditEvent>) -> Sink<String, NotUsed> {
-  let events = ActorSink::actor_ref(auditor, AuditEvent::Completed, AuditEvent::Failed);
-  let sink = Sink::from_graph(GraphFragment::from_stage(StageSink::new(events)));
+  let sink = ActorSink::actor_ref(auditor, AuditEvent::Completed, AuditEvent::Failed);
   Flow::from_function(AuditEvent::Entry).to_mat(sink, Keep::right)
 }
 
 /// Sends a row to `writer` only after `writer` answered the previous message with [`Accepted`].
 #[must_use]
 pub fn row_sink(writer: ActorRef<RowEvent>) -> Sink<String, NotUsed> {
-  let events = ActorSink::actor_ref_with_backpressure(
+  ActorSink::actor_ref_with_backpressure(
     writer,
     RowEvent::Row,
     RowEvent::Opened,
     Some(Accepted),
     RowEvent::Completed,
     RowEvent::Failed,
-  );
-  Sink::from_graph(GraphFragment::from_stage(StageSink::new(events)))
+  )
 }
 
 /// Reports the entries of one stream to `output`, and stops at the end of the stream.

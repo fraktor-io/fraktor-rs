@@ -22,6 +22,7 @@ workspace = true
 # (`AskError`, `ActorRef::ask_with_reply_to`), which `blocking-api` gates (#1259).
 fraktor-actor-kernel = { workspace = true, features = ["blocking-api"] }
 fraktor-actor-typed-kernel = { workspace = true }
+fraktor-stream-domain = { workspace = true }
 fraktor-stream-kernel = { workspace = true }
 
 [dev-dependencies]

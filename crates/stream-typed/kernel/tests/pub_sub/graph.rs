@@ -27,18 +27,20 @@ use fraktor_actor_typed_kernel::{
   pubsub::topic::{Topic, TopicCommand, TopicStats},
 };
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
+  dsl::{Sink, Source},
   error::StreamError,
-  interpreter::{Connection, GraphInterpreter},
-  operators::{SinkStage, SourceStage},
-  shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
+  graph_ops::{GraphFragment, GraphStage},
+  interpreter::GraphInterpreter,
+  shape::{Inlet, InletId, OutletId},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit;
+use fraktor_stream_testkit::testkit::graph::GraphSourceProbe;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+
+use crate::dsl_graph::connect;
 
 pub type Payload = Arc<String>;
 pub type TopicRef = ActorRef<TopicCommand<Payload>>;
@@ -56,20 +58,20 @@ pub fn await_subscribers(kit: &ActorTestKit, topic: &TopicRef, count: usize) {
   });
 }
 
-fn start(sup: &StreamSupervisor, up: StageLogic, down: StageLogic) -> GraphInterpreter {
-  let conn = Connection::new(Some((0, 0)), Some((1, 0)));
-  let mut graph = GraphInterpreter::new(vec![up, down], vec![conn]).with_supervisor(sup.clone());
+fn start<A: Send + 'static, B: Send + 'static>(
+  sup: &StreamSupervisor,
+  source: &Source<Payload, A>,
+  sink: &Sink<Payload, B>,
+) -> (GraphInterpreter, A, B) {
+  let (mut graph, left, right) = connect(sup, source, sink).expect("the graph materializes");
   graph.init();
   graph.execute(LIMIT);
-  graph
+  (graph, left, right)
 }
 
-pub fn publish(sup: &StreamSupervisor, sink: &impl SinkStage<Mat = NotUsed>, value: Payload) {
-  let env = MaterializationEnv::empty().with_supervisor(sup.clone());
-  let (down, NotUsed) =
-    sink.create_logic_and_materialized_value(0, &CreateContext::new(&Attributes::none(), &env)).expect("sink");
-  let up = GraphInterpreterSpecKit::upstream_probe("up", 0, Arc::default());
-  let mut graph = start(sup, up, down);
+pub fn publish(sup: &StreamSupervisor, sink: &Sink<Payload, NotUsed>, value: Payload) {
+  let up = Source::from_graph(GraphFragment::from_stage(GraphSourceProbe::new("up", Arc::default())));
+  let (mut graph, NotUsed, NotUsed) = start(sup, &up, sink);
   graph.with_stage_context(0, |cx| cx.push(OUT, value).expect("push")).expect("upstream");
   graph.execute(LIMIT);
   graph.with_stage_context(0, |cx| cx.complete(OUT)).expect("upstream");
@@ -98,20 +100,48 @@ impl InHandler for Downstream {
   }
 }
 
+/// Takes one element for each `pull` of the test, and materializes what it received.
+struct ManualSink;
+
+impl GraphStage for ManualSink {
+  type Shape = Inlet<Payload>;
+  type Mat = Arc<Mutex<Output>>;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let output = Arc::default();
+    let mut logic = StageLogic::new(in_connections, out_connections);
+    logic.set_in_handler(0, Box::new(Downstream(Arc::clone(&output))));
+    Ok((logic, output))
+  }
+}
+
 pub struct Subscription {
   graph: GraphInterpreter,
   output: Arc<Mutex<Output>>,
 }
 
 impl Subscription {
-  pub fn start(sup: &StreamSupervisor, source: &impl SourceStage<Mat = NotUsed>) -> Self {
-    let env = MaterializationEnv::empty().with_supervisor(sup.clone());
-    let (up, NotUsed) =
-      source.create_logic_and_materialized_value(0, &CreateContext::new(&Attributes::none(), &env)).expect("source");
-    let output = Arc::default();
-    let mut down = StageLogic::new(vec![0], vec![]);
-    down.set_in_handler(0, Box::new(Downstream(Arc::clone(&output))));
-    Self { graph: start(sup, up, down), output }
+  pub fn start(sup: &StreamSupervisor, source: &Source<Payload, NotUsed>) -> Self {
+    let sink = Sink::from_graph(GraphFragment::from_stage(ManualSink));
+    let (graph, NotUsed, output) = start(sup, source, &sink);
+    Self { graph, output }
   }
 
   pub fn receive(&mut self, sup: &StreamSupervisor) -> bool {

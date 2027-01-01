@@ -18,6 +18,13 @@
 //! and `Message`-typed protocol cases (#382).
 
 extern crate fraktor_actor;
+
+mod dsl_graph {
+  mod connect;
+
+  pub(super) use connect::connect;
+}
+
 use std::{
   sync::{Arc, Mutex},
   thread,
@@ -41,22 +48,23 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
-  attributes::Attributes,
+  dsl::{Sink, Source},
   error::{AbruptStageTerminationError, StreamError},
-  graph_ops::GraphStage,
-  interpreter::{Connection, GraphInterpreter},
-  operators::{OverflowStrategy, SinkStage, SourceStage},
+  graph_ops::GraphFragment,
+  interpreter::GraphInterpreter,
+  operators::OverflowStrategy,
   shape::{InletId, OutletId},
-  stage::{CreateContext, MaterializationEnv, StageLogic},
   stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;
-use fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit;
-use fraktor_stream_testkit::testkit::graph::GraphSeqSink;
+use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSourceProbe};
 use fraktor_stream_typed_kernel::{actor_sink::ActorSink, actor_source::ActorSource};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, behavior_test_kit::TestInbox};
+
+use dsl_graph::connect;
+
 const LIMIT: usize = 100_000;
 fn dilated(d: Duration) -> Duration {
   TestTimeFactor::from_env().dilated(d)
@@ -74,32 +82,32 @@ fn pump(sup: &StreamSupervisor, i: &mut GraphInterpreter) {
     i.run_async_inputs(usize::MAX, LIMIT) > 0 || i.execute(LIMIT) > 0
   } {}
 }
-fn run_graph(sup: &StreamSupervisor, s0: StageLogic, s1: StageLogic) -> GraphInterpreter {
-  let mut i =
-    GraphInterpreter::new(vec![s0, s1], vec![Connection::new(Some((0, 0)), Some((1, 0)))]).with_supervisor(sup.clone());
+fn run_graph<T: Send + 'static, A: Send + 'static, B: Send + 'static>(
+  sup: &StreamSupervisor,
+  source: &Source<T, A>,
+  sink: &Sink<T, B>,
+) -> (GraphInterpreter, A, B) {
+  let (mut i, a, b) = connect(sup, source, sink).expect("the graph materializes");
   i.init();
   i.execute(LIMIT);
   pump(sup, &mut i);
-  i
+  (i, a, b)
 }
-fn start_sink(sup: &StreamSupervisor, sink: &impl SinkStage<Mat = NotUsed>) -> GraphInterpreter {
-  let up = GraphInterpreterSpecKit::upstream_probe("up", 0, Arc::default());
-  let env = MaterializationEnv::empty().with_supervisor(sup.clone());
-  let (logic, NotUsed) =
-    sink.create_logic_and_materialized_value(0, &CreateContext::new(&Attributes::none(), &env)).expect("sink");
-  run_graph(sup, up, logic)
+fn upstream<T: Send + 'static>() -> Source<T> {
+  Source::from_graph(GraphFragment::from_stage(GraphSourceProbe::new("up", Arc::default())))
 }
-fn run_source<S: SourceStage<Mat = ActorRef<String>>>(
+fn start_sink<T: Send + 'static>(sup: &StreamSupervisor, sink: &Sink<T, NotUsed>) -> GraphInterpreter {
+  run_graph(sup, &upstream(), sink).0
+}
+fn collector() -> Sink<String, GraphSeqResult<String>> {
+  Sink::from_graph(GraphFragment::from_stage(GraphSeqSink::new()))
+}
+fn run_source(
   sup: &StreamSupervisor,
-  src: &S,
+  src: &Source<String, ActorRef<String>>,
   drive: impl FnOnce(&ActorRef<String>, &mut GraphInterpreter),
 ) -> Result<Vec<String>, String> {
-  let (env, attrs) = (MaterializationEnv::empty().with_supervisor(sup.clone()), Attributes::none());
-  let cx = CreateContext::new(&attrs, &env);
-  let (logic, actor) = src.create_logic_and_materialized_value(0, &cx).expect("src");
-  let (down, seq): (_, GraphSeqResult<String>) =
-    GraphSeqSink::new().create_logic_and_materialized_value(vec![0], vec![], &cx).expect("seq");
-  let mut i = run_graph(sup, logic, down);
+  let (mut i, actor, seq) = run_graph(sup, src, &collector());
   drive(&actor, &mut i);
   let deadline = Instant::now() + dilated(Duration::from_secs(3));
   loop {
@@ -286,12 +294,7 @@ fn verify_source_delivery_stops(name: &str, end: impl FnOnce(&ActorRef<String>, 
       |m| (m == "complete").then_some(CompletionStrategy::Draining),
       |m| (m == "fail").then(|| StreamError::from_message("boom")),
     );
-    let (env, attrs) = (MaterializationEnv::empty().with_supervisor(sup.clone()), Attributes::none());
-    let cx = CreateContext::new(&attrs, &env);
-    let (logic, actor) = src.create_logic_and_materialized_value(0, &cx).expect("src");
-    let (down, _seq): (_, GraphSeqResult<String>) =
-      GraphSeqSink::new().create_logic_and_materialized_value(vec![0], vec![], &cx).expect("seq");
-    let mut i = run_graph(sup, logic, down);
+    let (mut i, actor, _seq) = run_graph(sup, &src, &collector());
     let delivery = live_delivery_actor(kit, sup);
     end(&actor, &mut i);
     await_stopped(sup, &mut i, &delivery);
@@ -405,8 +408,7 @@ fn actor_sink_refuses_a_target_without_a_classic_reference() {
   with_kit("SinkWithoutClassicTarget", |_, sup| {
     let inbox = TestInbox::<String>::new();
     let sink = ActorSink::actor_ref(inbox.actor_ref().clone(), "DONE".into(), |e| format!("FAILED: {e}"));
-    let (env, attrs) = (MaterializationEnv::empty().with_supervisor(sup.clone()), Attributes::none());
-    let Err(error) = sink.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)) else {
+    let Err(error) = connect(sup, &upstream(), &sink) else {
       panic!("a target without a classic reference must fail the materialization");
     };
     assert_eq!(error.to_string(), "ActorSink requires a target with a classic actor address");
@@ -457,8 +459,7 @@ fn actor_source_with_backpressure_delivery_actor_stops_on_failed_materialization
       |_| None,
       |_| None,
     );
-    let (env, attrs) = (MaterializationEnv::empty().with_supervisor(sup.clone()), Attributes::none());
-    assert!(src.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).is_err());
+    assert!(connect(sup, &src, &collector()).is_err());
     let deadline = Instant::now() + dilated(Duration::from_secs(3));
     while resolve_delivery_actor(kit, sup, dilated(Duration::from_millis(200))).is_some() {
       assert!(Instant::now() < deadline, "delivery actor outlived the failed materialization");

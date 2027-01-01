@@ -20,31 +20,24 @@ use super::ActorSink;
 use core::any::Any;
 
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
-use fraktor_stream_kernel::kernel::{error::StreamError, operators::sink::ForeachSink};
+use fraktor_stream_kernel::kernel::{dsl::Sink, error::StreamError, graph_ops::GraphFragment, traversal::NotUsed};
 
 use super::{TypedActorRefBackpressureSink, TypedActorRefSink};
 
 impl ActorSink {
-  /// Sends only element commands for protocols without terminal messages, even after target stop.
-  pub(crate) fn tell_each<T: Send + 'static, M: Send + 'static>(
-    target: ActorRef<M>,
-    command: impl Fn(T) -> M + Send + Sync + 'static,
-  ) -> ForeachSink<T> {
-    ForeachSink::new(move |value| target.tell(command(value)))
-  }
-
-  /// Creates a `SinkStage` sending stream elements to `target` without backpressure
+  /// Creates a [`Sink`] sending stream elements to `target` without backpressure
   /// (`ActorSink.actorRef`).
   #[must_use]
   pub fn actor_ref<T: Any + Clone + Send + Sync + 'static>(
     target: ActorRef<T>,
     on_complete_message: T,
     on_failure_message: impl Fn(StreamError) -> T + Send + Sync + 'static,
-  ) -> TypedActorRefSink<T> {
-    TypedActorRefSink::new(target, on_complete_message, on_failure_message)
+  ) -> Sink<T, NotUsed> {
+    let stage = TypedActorRefSink::new(target, on_complete_message, on_failure_message);
+    Sink::from_graph(GraphFragment::from_stage(stage))
   }
 
-  /// Creates a backpressured `SinkStage` sending init, adapted elements, and terminal messages to
+  /// Creates a backpressured [`Sink`] sending init, adapted elements, and terminal messages to
   /// `target` (`ActorSink.actorRefWithBackpressure`).
   #[must_use]
   pub fn actor_ref_with_backpressure<
@@ -58,14 +51,15 @@ impl ActorSink {
     ack_message: Option<A>,
     on_complete_message: M,
     on_failure_message: impl Fn(StreamError) -> M + Send + Sync + 'static,
-  ) -> TypedActorRefBackpressureSink<T, M, A> {
-    TypedActorRefBackpressureSink::new(
+  ) -> Sink<T, NotUsed> {
+    let stage = TypedActorRefBackpressureSink::new(
       target,
       message_adapter,
       on_init_message,
       ack_message,
       on_complete_message,
       on_failure_message,
-    )
+    );
+    Sink::from_graph(GraphFragment::from_stage(stage))
   }
 }

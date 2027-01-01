@@ -20,8 +20,8 @@ mod actor_source_impl;
 mod typed_actor_ref_backpressure_source;
 mod typed_actor_ref_source;
 
-pub use typed_actor_ref_backpressure_source::TypedActorRefBackpressureSource;
-pub use typed_actor_ref_source::TypedActorRefSource;
+use typed_actor_ref_backpressure_source::TypedActorRefBackpressureSource;
+use typed_actor_ref_source::TypedActorRefSource;
 
-/// `SourceStage` builders integrating with typed actors (`ActorSource.scala:24-108`).
+/// `Source` builders integrating with typed actors (`ActorSource.scala:24-108`).
 pub struct ActorSource;

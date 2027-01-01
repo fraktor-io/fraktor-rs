@@ -16,8 +16,7 @@
 
 //! Actors and stream blueprints that connect typed actors with streams.
 //!
-//! `ActorSource`, `ActorSink` and `PubSub` build a `SourceStage` or a `SinkStage`. The private
-//! `SourceOf` and `SinkOf` turn them into a [`Source`] and a [`Sink`], which is what Pekko returns.
+//! `ActorSource`, `ActorSink` and `PubSub` build a [`Source`] or a [`Sink`].
 //!
 //! Origin:
 //! Apache Pekko v2.0.0
@@ -36,8 +35,6 @@ mod emitted;
 mod feeder_event;
 mod protocol;
 mod reply;
-mod sink_of;
-mod source_of;
 
 pub use ack::Ack;
 pub use ack_protocol::AckProtocol;
@@ -56,13 +53,9 @@ use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
   dsl::{Flow, Sink, Source},
   error::StreamError,
-  graph_ops::GraphFragment,
   io::IllegalArgumentError,
   materializer::StreamMaterializer,
-  operators::{
-    sink::{ForeachSink, SinkCompletion},
-    MapStage, OverflowStrategy, SinkStage, SourceStage,
-  },
+  operators::{sink::SinkCompletion, MapStage, OverflowStrategy},
   traversal::NotUsed,
 };
 use fraktor_stream_typed_kernel::{
@@ -70,19 +63,9 @@ use fraktor_stream_typed_kernel::{
 };
 pub use protocol::Protocol;
 pub use reply::Reply;
-use sink_of::SinkOf;
-use source_of::SourceOf;
 
 /// The number of questions `ActorFlow` keeps in flight by default (`ActorFlow.scala:106`).
 const DEFAULT_PARALLELISM: i32 = 2;
-
-fn source_of<T: Send + 'static, S: SourceStage>(stage: S) -> Source<T, S::Mat> {
-  Source::from_graph(GraphFragment::from_stage(SourceOf::new(stage)))
-}
-
-fn sink_of<T: Send + 'static, S: SinkStage>(stage: S) -> Sink<T, S::Mat> {
-  Sink::from_graph(GraphFragment::from_stage(SinkOf::new(stage)))
-}
 
 /// Keeps the element that `element` finds in a message.
 ///
@@ -107,7 +90,7 @@ fn require_no_backpressure(overflow_strategy: OverflowStrategy) -> Result<(), St
 /// Sends each element to `output`, and materializes the end of the stream (`Sink.foreach`).
 #[must_use]
 pub fn report_to(output: ActorRef<String>) -> Sink<String, SinkCompletion> {
-  sink_of(ForeachSink::new(move |element| output.tell(element)))
+  Sink::foreach(move |element| output.tell(element))
 }
 
 /// Emits the text of each [`Protocol::Message`] sent to the materialized actor (`#actor-source-ref`).
@@ -130,7 +113,7 @@ pub fn message_source(
     buffer_size,
     overflow_strategy,
   );
-  Ok(source_of(source).via_stage(elements(|message| match message {
+  Ok(source.via_stage(elements(|message| match message {
     | Protocol::Message(text) => Some(text),
     | _ => None,
   })))
@@ -149,7 +132,7 @@ pub fn feeder_source(ack_to: ActorRef<Emitted>) -> Source<String, ActorRef<Feede
       | _ => None,
     },
   );
-  source_of(source).via_stage(elements(|event| match event {
+  source.via_stage(elements(|event| match event {
     | FeederEvent::Element(content) => Some(content),
     | _ => None,
   }))
@@ -193,21 +176,21 @@ fn feed(stream: ActorRef<FeederEvent>, next: u32, count: u32) -> Behavior<Emitte
 /// (`#actor-sink-ref`).
 #[must_use]
 pub fn message_sink(target: ActorRef<Protocol>) -> Sink<Protocol, NotUsed> {
-  sink_of(ActorSink::actor_ref(target, Protocol::Complete, Protocol::Fail))
+  ActorSink::actor_ref(target, Protocol::Complete, Protocol::Fail)
 }
 
 /// Sends an element to `target` only after `target` acknowledged the previous message
 /// (`#actor-sink-ref-with-backpressure`).
 #[must_use]
 pub fn acknowledged_sink(target: ActorRef<AckProtocol>) -> Sink<String, NotUsed> {
-  sink_of(ActorSink::actor_ref_with_backpressure(
+  ActorSink::actor_ref_with_backpressure(
     target,
     AckProtocol::Message,
     AckProtocol::Init,
     Some(Ack),
     AckProtocol::Complete,
     AckProtocol::Fail,
-  ))
+  )
 }
 
 /// Reports each message of [`message_sink`] to `output`.
@@ -302,11 +285,11 @@ pub fn topic_source(
   overflow_strategy: OverflowStrategy,
 ) -> Result<Source<String, NotUsed>, StreamError> {
   require_no_backpressure(overflow_strategy)?;
-  Ok(source_of(PubSub::source(topic, buffer_size, overflow_strategy)))
+  Ok(PubSub::source(topic, buffer_size, overflow_strategy))
 }
 
 /// Publishes each element to `topic`.
 #[must_use]
 pub fn topic_sink(topic: ActorRef<TopicCommand<String>>) -> Sink<String, NotUsed> {
-  sink_of(PubSub::sink(topic))
+  PubSub::sink(topic)
 }
