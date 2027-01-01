@@ -516,13 +516,13 @@ pub(super) struct ExecutorState {
   /// What has been made of each configured dispatcher.
   pub(super) dispatcher_instances: BTreeMap<String, DispatcherInstance>,
   /// How to make the executor of each actor of a pinned dispatcher (#256).
-  pub(super) pinned_factories: BTreeMap<String, Arc<dyn DispatcherExecutorFactory>>,
+  pub(super) pinned_factories: DropOneByOne<BTreeMap<String, Arc<dyn DispatcherExecutorFactory>>>,
   /// How to make a fallback executor for a configured dispatcher that has no
   /// explicit executor registration, matching `defaultDispatcherConfig` (#1753).
   pub(super) default_executor_factory: Option<DefaultExecutorFallback>,
   /// The factories that the platform has for the built-in dispatchers other than
   /// the default one, by their ids. The system asks for them as it starts.
-  pub(super) builtin_factories: BTreeMap<String, Arc<dyn DispatcherExecutorFactory>>,
+  pub(super) builtin_factories: DropOneByOne<BTreeMap<String, Arc<dyn DispatcherExecutorFactory>>>,
   pub(super) self_shared: Weak<SharedTables>,
   pub(super) receive_timeouts: BTreeMap<ActorKey, (ReceiveTimeoutState, WeakActorRef, bool)>,
   pub(super) receive_timeout_index: ReceiveTimeoutIndex,
@@ -831,9 +831,9 @@ impl Executor {
       tick_duration_warning: scheduler.tick_duration_warning().map(String::from),
       dispatchers: Dispatchers::with_defaults(),
       dispatcher_instances: BTreeMap::new(),
-      pinned_factories: BTreeMap::new(),
+      pinned_factories: DropOneByOne::default(),
       default_executor_factory: None,
-      builtin_factories: BTreeMap::new(),
+      builtin_factories: DropOneByOne::default(),
       self_shared: Weak::new(),
       receive_timeouts: BTreeMap::new(),
       receive_timeout_index: BTreeMap::new(),

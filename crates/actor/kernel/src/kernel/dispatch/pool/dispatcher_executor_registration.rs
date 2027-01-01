@@ -22,6 +22,7 @@ use core::fmt;
 use fraktor_actor_port::DispatcherExecutorFactory;
 
 use crate::kernel::dispatch::{MessageDispatcherInterceptor, Throughput};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
 
 /// The way a system makes the executor of the dispatcher `id`, and how many
@@ -33,20 +34,41 @@ use crate::kernel::sync::Arc;
 #[derive(Clone)]
 pub(crate) struct DispatcherExecutorRegistration {
   pub(crate) id: String,
-  pub(crate) factory: Arc<dyn DispatcherExecutorFactory>,
+  /// Always there. Its `Drop` may panic, and so may that of the interceptor.
+  factory: DropOneByOne<Option<Arc<dyn DispatcherExecutorFactory>>>,
   pub(crate) throughput: Throughput,
   pub(crate) pinned: bool,
   /// What the dispatcher reports as it serves its actors (#1750).
-  pub(crate) interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
+  pub(crate) interceptor: DropOneByOne<Option<Arc<dyn MessageDispatcherInterceptor>>>,
+}
+
+impl DispatcherExecutorRegistration {
+  /// A registration without an interceptor.
+  pub(crate) fn new(
+    id: String,
+    factory: Arc<dyn DispatcherExecutorFactory>,
+    throughput: Throughput,
+    pinned: bool,
+  ) -> Self {
+    Self { id, factory: DropOneByOne(Some(factory)), throughput, pinned, interceptor: DropOneByOne(None) }
+  }
+
+  pub(crate) fn factory(&self) -> &Arc<dyn DispatcherExecutorFactory> {
+    self.factory.as_ref().expect("nobody takes the factory out")
+  }
+
+  pub(crate) fn set_factory(&mut self, factory: Arc<dyn DispatcherExecutorFactory>) {
+    self.factory = DropOneByOne(Some(factory));
+  }
 }
 
 impl PartialEq for DispatcherExecutorRegistration {
   fn eq(&self, other: &Self) -> bool {
     self.id == other.id
-      && Arc::ptr_eq(&self.factory, &other.factory)
+      && Arc::ptr_eq(self.factory(), other.factory())
       && self.throughput == other.throughput
       && self.pinned == other.pinned
-      && match (&self.interceptor, &other.interceptor) {
+      && match (&*self.interceptor, &*other.interceptor) {
         | (Some(mine), Some(theirs)) => Arc::ptr_eq(mine, theirs),
         | (mine, theirs) => mine.is_none() && theirs.is_none(),
       }

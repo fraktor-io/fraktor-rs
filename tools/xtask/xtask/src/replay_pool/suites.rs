@@ -696,6 +696,13 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(2),
     group:  Group::Actor,
+    step:   "Kernel setup fields drop MBT",
+    args:   &["-p", "fraktor-actor", "--test", "kernel_setup_fields_drop_mbt_test"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(2),
+    group:  Group::Actor,
     step:   "System driver lifetime MBT",
     args:   &["-p", "fraktor-actor", "--test", "system_driver_lifetime_mbt_test"],
     filter: None,

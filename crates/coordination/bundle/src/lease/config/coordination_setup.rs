@@ -23,6 +23,7 @@ use alloc::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::WeakActorSystem, setup::Setup},
+  drop_one_by_one::DropOneByOne,
   sync::Arc,
 };
 
@@ -34,10 +35,13 @@ use crate::lease::{Lease, LeaseError, LeaseSettings};
 /// Pekko reads the sections from its configuration and loads the class that `lease-class` names by
 /// reflection (`LeaseProvider.scala:104-117`). Here the program registers each implementation
 /// under a name, and `lease-class` selects it.
+///
+/// The last owner of the setup drops the implementations. Each goes by itself, also when another one takes
+/// its place, and a panic of its `Drop` stays inside.
 #[derive(Clone, Debug, Default)]
 pub struct CoordinationSetup {
   sections: BTreeMap<String, LeaseConfig>,
-  implementations: BTreeMap<String, Implementation>,
+  implementations: DropOneByOne<BTreeMap<String, Implementation>>,
 }
 
 impl CoordinationSetup {
@@ -70,7 +74,7 @@ impl CoordinationSetup {
   where
     F: Fn(LeaseSettings, &WeakActorSystem) -> Result<Arc<dyn Lease>, LeaseError> + Send + Sync + 'static,
   {
-    self.implementations.insert(name.to_string(), Implementation::new(create));
+    drop(DropOneByOne(self.implementations.insert(name.to_string(), Implementation::new(create))));
     self
   }
 

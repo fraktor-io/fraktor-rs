@@ -26,4 +26,5 @@ mod lease_lookup_naming_test;
 mod lease_ownership_spec;
 mod lease_provider_spec;
 mod lease_provider_test;
+mod setup_drop_test;
 mod timeout_settings_spec;

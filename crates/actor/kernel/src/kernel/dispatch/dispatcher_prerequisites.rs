@@ -23,6 +23,7 @@ use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::WakeSignalFactory;
 
 use crate::kernel::actor::setup::Setup;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::{Arc, SpinLockFactory};
 
 /// What the platform gives the dispatchers of a system whose callers may
@@ -45,34 +46,39 @@ use crate::kernel::sync::{Arc, SpinLockFactory};
 /// queues, its actor tree and its shared tables. Many threads take them at
 /// once, so a platform whose threads can sleep passes a lock that puts a
 /// waiter to sleep; without one the kernel spins (`SpinLockFactory`).
+///
+/// The last owner of the prerequisites drops both factories. Each goes by itself, also when another one
+/// takes its place, and a panic of its `Drop` stays inside.
 #[derive(Clone)]
 pub struct DispatcherPrerequisites {
-  signals: Arc<dyn WakeSignalFactory>,
-  locks: Arc<dyn LockFactory>,
+  /// Always there, as `locks` is.
+  signals: DropOneByOne<Option<Arc<dyn WakeSignalFactory>>>,
+  locks: DropOneByOne<Option<Arc<dyn LockFactory>>>,
 }
 
 impl DispatcherPrerequisites {
   /// Prerequisites whose waiters sleep on the signals `signals` makes, and
   /// whose locks spin.
   pub fn new(signals: Arc<dyn WakeSignalFactory>) -> Self {
-    Self { signals, locks: Arc::from(Box::new(SpinLockFactory) as Box<dyn LockFactory>) }
+    let locks = Arc::from(Box::new(SpinLockFactory) as Box<dyn LockFactory>);
+    Self { signals: DropOneByOne(Some(signals)), locks: DropOneByOne(Some(locks)) }
   }
 
   /// Returns these prerequisites with the locks of the system made by
   /// `locks`.
   #[must_use]
   pub fn with_lock_factory(self, locks: Arc<dyn LockFactory>) -> Self {
-    Self { locks, ..self }
+    Self { locks: DropOneByOne(Some(locks)), ..self }
   }
 
   /// Returns the factory of the locks the kernel takes for the system.
   pub(crate) fn locks(&self) -> &Arc<dyn LockFactory> {
-    &self.locks
+    self.locks.as_ref().expect("nobody takes the factory out")
   }
 
   /// Returns the factory of the signals the waiters of the system sleep on.
   pub(crate) fn signals(&self) -> &Arc<dyn WakeSignalFactory> {
-    &self.signals
+    self.signals.as_ref().expect("nobody takes the factory out")
   }
 }
 

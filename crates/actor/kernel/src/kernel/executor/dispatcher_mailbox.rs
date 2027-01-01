@@ -114,7 +114,7 @@ pub(super) use plan::{ConfiguredDispatcher, DispatcherLookup, MailboxPlan};
 pub(super) type BuiltMailbox = (CellSetup, Arc<Mailbox<ActorCell>>);
 
 /// What makes the executor of each dispatcher in a table, by the ids.
-type FactoriesById = BTreeMap<String, Arc<dyn DispatcherExecutorFactory>>;
+type FactoriesById = DropOneByOne<BTreeMap<String, Arc<dyn DispatcherExecutorFactory>>>;
 
 /// The pool of a system's dispatchers, the slot and throughput of each
 /// dispatcher with an executor of its own, how to make the executor of each
@@ -166,9 +166,9 @@ impl SharedTables {
     // dispatchers, whose own sections decide.
     let context = setup.get::<BootstrapSetup>().and_then(|bootstrap| bootstrap.default_execution_context());
     let given = context.map(|context| {
-      let registered = registered.map(|registration| Arc::clone(&registration.factory));
+      let registered = registered.map(|registration| Arc::clone(registration.factory()));
       let own = Self::default_registration(&dispatchers, &default)
-        .map(|registration| Arc::clone(&registration.factory))
+        .map(|registration| Arc::clone(registration.factory()))
         .or_else(|| self.offered_default_factory());
       GivenContext {
         executor: Arc::new(ExecutionContextExecutor::new(Arc::clone(context), &*self.locks)),
@@ -415,10 +415,10 @@ impl SharedTables {
   /// the system.
   fn builtin_factories(&self) -> FactoriesById {
     let numbers = self.platform().thread_factory().numbers();
-    [INTERNAL_DISPATCHER_ID, DEFAULT_BLOCKING_IO_DISPATCHER_ID]
-      .into_iter()
-      .filter_map(|id| Some((id.to_string(), numbers.for_threads_of(builtin_factory(&*self.boundary, id)?))))
-      .collect()
+    let ids = [INTERNAL_DISPATCHER_ID, DEFAULT_BLOCKING_IO_DISPATCHER_ID].into_iter();
+    let made =
+      ids.filter_map(|id| Some((id.to_string(), numbers.for_threads_of(builtin_factory(&*self.boundary, id)?))));
+    DropOneByOne(made.collect())
   }
 
   /// Returns the factory with which the boundary runs the actors of the default
@@ -511,7 +511,7 @@ impl SharedTables {
   /// a pool thread that runs a mailbox must be able to wait for the permit.
   fn make_pool(&self, dispatchers: &Dispatchers, given: Option<GivenContext>, waits: bool) -> Option<MadePool> {
     let registrations = dispatchers.executor_registrations();
-    let builtin = if waits { self.builtin_factories() } else { FactoriesById::new() };
+    let builtin = if waits { self.builtin_factories() } else { FactoriesById::default() };
     let has_builtin_boundary_factory = waits && (!builtin.is_empty() || self.boundary_default_factory().is_some());
     if registrations.is_empty() && !has_builtin_boundary_factory && given.is_none() {
       return None;
@@ -533,14 +533,13 @@ impl SharedTables {
     };
     let mut executors: Vec<Arc<LazyDispatcherExecutor>> = Vec::new();
     let mut instances = BTreeMap::new();
-    let pinned: BTreeMap<String, Arc<dyn DispatcherExecutorFactory>> = registrations
-      .iter()
-      .filter(|registration| registration.pinned)
-      .map(|registration| (registration.id.clone(), Arc::clone(&registration.factory)))
-      .collect();
+    let mut pinned = FactoriesById::default();
+    for registration in registrations.iter().filter(|registration| registration.pinned) {
+      pinned.insert(registration.id.clone(), Arc::clone(registration.factory()));
+    }
     for registration in registrations.iter().filter(|registration| !registration.pinned) {
       instances.insert(registration.id.clone(), DispatcherInstance::placed(executors.len(), registration.throughput));
-      executors.push(lazy(&registration.id, &registration.factory, None, registration.interceptor.clone()));
+      executors.push(lazy(&registration.id, registration.factory(), None, registration.interceptor.as_ref().cloned()));
     }
     // The work of no mailbox, such as the user guardian's turns, runs where
     // an actor that names no dispatcher runs (#1630). CoordinatedShutdown and
@@ -562,7 +561,7 @@ impl SharedTables {
     let default_fallback = Self::default_registration(dispatchers, &default_id)
       .map(|registration| match &given {
         | Some(given) => given.fallback(registration.throughput),
-        | None => DefaultExecutorFallback::own(Arc::clone(&registration.factory), registration.throughput),
+        | None => DefaultExecutorFallback::own(Arc::clone(registration.factory()), registration.throughput),
       })
       .or_else(|| {
         let throughput = Throughput::new(DEFAULT_THROUGHPUT);

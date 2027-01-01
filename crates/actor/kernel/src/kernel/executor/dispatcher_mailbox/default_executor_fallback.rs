@@ -34,6 +34,7 @@ use super::{
   super::executor_value::{ExecutorState, SharedTables},
   fallback_settings::dispatcher_section,
 };
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::{
   dispatch::{DispatcherKind, Throughput},
   sync::Arc,
@@ -48,19 +49,21 @@ use crate::kernel::{
 /// the dispatcher's own.
 #[derive(Clone)]
 pub(in super::super) struct DefaultExecutorFallback {
-  pub(super) own: Option<Arc<dyn DispatcherExecutorFactory>>,
+  /// This and the other two may be the last owners of a value of the user, whose drop may panic.
+  pub(super) own: DropOneByOne<Option<Arc<dyn DispatcherExecutorFactory>>>,
   /// Hands every task to the given execution context.
-  pub(super) given: Option<Arc<dyn DispatcherExecutorFactory>>,
+  pub(super) given: DropOneByOne<Option<Arc<dyn DispatcherExecutorFactory>>>,
   /// Makes the thread of each actor of a pinned dispatcher, which an execution
   /// context cannot guarantee. `None` when the setup registers no threads.
-  pub(super) pinned: Option<Arc<dyn DispatcherExecutorFactory>>,
+  pub(super) pinned: DropOneByOne<Option<Arc<dyn DispatcherExecutorFactory>>>,
   pub(super) throughput: Throughput,
 }
 
 impl DefaultExecutorFallback {
   /// Returns the fallback of a system without a given execution context.
   pub(super) fn own(factory: Arc<dyn DispatcherExecutorFactory>, throughput: Throughput) -> Self {
-    Self { own: Some(Arc::clone(&factory)), given: None, pinned: Some(factory), throughput }
+    let own = DropOneByOne(Some(Arc::clone(&factory)));
+    Self { own, given: DropOneByOne(None), pinned: DropOneByOne(Some(factory)), throughput }
   }
 
   /// Returns what makes the shared executor of the dispatcher `id` with the
@@ -96,7 +99,7 @@ impl DefaultExecutorFallback {
     if names_executor(section) {
       executor_factory(id, section, self.pinned.as_ref().or(self.own.as_ref()), None).cloned().map(Some)
     } else {
-      Ok(self.pinned.clone())
+      Ok(self.pinned.as_ref().cloned())
     }
   }
 }

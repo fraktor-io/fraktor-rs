@@ -16,11 +16,12 @@
 
 //! Programmatic serialization configuration for an actor system.
 
-use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, string::String, vec, vec::Vec};
 use core::fmt;
 
 use crate::kernel::{
   actor::setup::{ActorSystemSetup, Setup},
+  drop_one_by_one::DropOneByOne,
   sync::Arc,
 };
 
@@ -30,10 +31,15 @@ type DetailsFactory = dyn Fn(&mut SerializerFactoryContext<'_>) -> Vec<Serialize
 type NamedFactory = dyn Fn(&mut SerializerFactoryContext<'_>) -> Arc<dyn Serializer> + Send + Sync;
 
 /// Supplies serializer instances and named factories when the actor system starts.
+///
+/// The last owner of the setup drops these functions. Each goes by itself, also when another one takes its
+/// place, and a panic of its `Drop` stays inside. Pekko leaves its function to the garbage collector, which
+/// fails nobody (`SerializationSetup.scala:45-46`).
 #[derive(Clone)]
 pub struct SerializationSetup {
-  pub(in super::super) create: Arc<DetailsFactory>,
-  pub(in super::super) factories: BTreeMap<String, Arc<NamedFactory>>,
+  /// The function of each setup that this one combines, in the order in which they run.
+  create: DropOneByOne<Vec<Arc<DetailsFactory>>>,
+  factories: DropOneByOne<BTreeMap<String, Arc<NamedFactory>>>,
 }
 
 impl SerializationSetup {
@@ -41,7 +47,8 @@ impl SerializationSetup {
   pub fn new(
     create: impl Fn(&mut SerializerFactoryContext<'_>) -> Vec<SerializerDetails> + Send + Sync + 'static,
   ) -> Self {
-    Self { create: Arc::from(Box::new(create) as Box<DetailsFactory>), factories: BTreeMap::new() }
+    let create = Arc::from(Box::new(create) as Box<DetailsFactory>);
+    Self { create: DropOneByOne(vec![create]), factories: DropOneByOne::default() }
   }
 
   /// Registers a factory under the name used by a serializer setting.
@@ -50,8 +57,13 @@ impl SerializationSetup {
     name: &str,
     create: impl Fn(&mut SerializerFactoryContext<'_>) -> Arc<dyn Serializer> + Send + Sync + 'static,
   ) -> Self {
-    self.factories.insert(String::from(name), Arc::from(Box::new(create) as Box<NamedFactory>));
+    self.insert(String::from(name), Arc::from(Box::new(create) as Box<NamedFactory>));
     self
+  }
+
+  /// Registers `create` under `name`, and drops the factory that it replaces by itself.
+  fn insert(&mut self, name: String, create: Arc<NamedFactory>) {
+    drop(DropOneByOne(self.factories.insert(name, create)));
   }
 
   /// Combines `self` with `later`, running `self`'s factory before `later`'s
@@ -61,16 +73,22 @@ impl SerializationSetup {
   /// without a binding of their own take the one of `later` (`Serialization.scala:514-529`).
   #[must_use]
   pub fn then(self, later: Self) -> Self {
-    let first = self.create;
-    let second = later.create;
-    let mut factories = self.factories;
-    factories.extend(later.factories);
-    let create = Arc::from(Box::new(move |cx: &mut SerializerFactoryContext<'_>| {
-      let mut details = first(cx);
-      details.extend(second(cx));
-      details
-    }) as Box<DetailsFactory>);
-    Self { create, factories }
+    let mut combined = self;
+    combined.create.extend(later.create);
+    for (name, create) in later.factories {
+      combined.insert(name, create);
+    }
+    combined
+  }
+
+  /// Runs the functions of the setup, and returns the serializers with their bindings.
+  pub(in super::super) fn create(&self, cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializerDetails> {
+    self.create.iter().flat_map(|create| create(cx)).collect()
+  }
+
+  /// Returns the factory that is registered under `name`.
+  pub(in super::super) fn named_factory(&self, name: &str) -> Option<&Arc<NamedFactory>> {
+    self.factories.get(name)
   }
 
   /// Installs this setup ahead of any [`SerializationSetup`] already in `setup`,

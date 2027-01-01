@@ -35,6 +35,7 @@ use portable_atomic::{AtomicBool, Ordering};
 use super::{refused_task::execute_twice, LazyDispatcherPrerequisites};
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, SchedulerTask, TaskExecutor, WeakScheduler};
 use crate::kernel::dispatch::{calling_thread::CallerExecutor, MessageDispatcherInterceptor, DEFAULT_SHUTDOWN_TIMEOUT};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::{Arc, LockCell, Weak};
 
 #[cfg(test)]
@@ -110,12 +111,14 @@ enum Event {
 /// them under its lock and makes, shuts down and schedules outside it.
 pub(crate) struct LazyDispatcherExecutor {
   name: String,
-  factory: Arc<dyn DispatcherExecutorFactory>,
+  /// Always there. The dispatcher may be the last owner of its factory and of its interceptor, whose drops
+  /// may panic.
+  factory: DropOneByOne<Option<Arc<dyn DispatcherExecutorFactory>>>,
   pinned: bool,
   executor_settings: Option<ExecutorSettings>,
   shutdown_timeout: Duration,
   scheduler: WeakScheduler,
-  interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
+  interceptor: DropOneByOne<Option<Arc<dyn MessageDispatcherInterceptor>>>,
   state: LockCell<LazyState>,
   this: Weak<Self>,
 }
@@ -200,12 +203,12 @@ impl LazyDispatcherExecutor {
     let LazyDispatcherPrerequisites { scheduler, locks } = prerequisites;
     Arc::new_cyclic(|this| Self {
       name,
-      factory,
+      factory: DropOneByOne(Some(factory)),
       pinned,
       executor_settings,
       shutdown_timeout,
       scheduler,
-      interceptor,
+      interceptor: DropOneByOne(interceptor),
       state: LockCell::new(
         locks.new_lock(),
         "LazyDispatcherExecutor::state",
@@ -310,11 +313,12 @@ impl LazyDispatcherExecutor {
   }
 
   fn create_from_factory(&self) -> Arc<dyn DispatcherExecutor> {
+    let factory = self.factory.as_ref().expect("nobody takes the factory out");
     Arc::from(match (&self.executor_settings, self.pinned) {
-      | (Some(settings), true) => self.factory.create_pinned_with_settings(&self.name, settings),
-      | (None, true) => self.factory.create_pinned(&self.name),
-      | (Some(settings), false) => self.factory.create_with_settings(&self.name, settings),
-      | (None, false) => self.factory.create(&self.name),
+      | (Some(settings), true) => factory.create_pinned_with_settings(&self.name, settings),
+      | (None, true) => factory.create_pinned(&self.name),
+      | (Some(settings), false) => factory.create_with_settings(&self.name, settings),
+      | (None, false) => factory.create(&self.name),
     })
   }
 
@@ -459,7 +463,7 @@ impl LazyDispatcherExecutor {
     if let Some(executor) = retired {
       executor.shutdown();
       drop(executor);
-      if let Some(interceptor) = &self.interceptor {
+      if let Some(interceptor) = self.interceptor() {
         interceptor.shutdown();
       }
     }

@@ -22,6 +22,7 @@ use crate::kernel::actor::actor_ref_provider::ActorRefProviderFactory;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::setup::{ActorProtocol, Setup};
 use crate::kernel::actor::ProviderSelection;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
 
 /// Where a system runs the mailboxes of its default dispatcher, which URI
@@ -68,12 +69,16 @@ use crate::kernel::sync::Arc;
 /// [`with_actor_ref_provider`](Self::with_actor_ref_provider) selects the
 /// provider of the actor references, as Pekko's `actorRefProvider` does
 /// (`ActorSystem.scala:157-176`).
+///
+/// The last owner of the setup drops the context and the factory. Each goes by itself, also when another
+/// one takes its place, and a panic of its `Drop` stays inside. Pekko leaves them to the garbage
+/// collector, which fails nobody (`ActorSystem.scala:154-176`).
 #[derive(Clone, Default)]
 pub struct BootstrapSetup {
-  default_execution_context: Option<Arc<dyn TaskExecutor>>,
+  default_execution_context: DropOneByOne<Option<Arc<dyn TaskExecutor>>>,
   protocol: Option<ActorProtocol>,
   actor_ref_provider: Option<ProviderSelection>,
-  actor_ref_provider_factory: Option<Arc<dyn ActorRefProviderFactory>>,
+  actor_ref_provider_factory: DropOneByOne<Option<Arc<dyn ActorRefProviderFactory>>>,
 }
 
 impl BootstrapSetup {
@@ -92,7 +97,7 @@ impl BootstrapSetup {
   /// a full bounded mailbox does, holds up every other task of the scheduler.
   #[must_use]
   pub fn with_default_execution_context(mut self, context: Arc<dyn TaskExecutor>) -> Self {
-    self.default_execution_context = Some(context);
+    self.default_execution_context = DropOneByOne(Some(context));
     self
   }
 
@@ -114,7 +119,7 @@ impl BootstrapSetup {
   #[must_use]
   pub fn with_actor_ref_provider(mut self, selection: ProviderSelection) -> Self {
     if self.actor_ref_provider.as_ref() != Some(&selection) {
-      self.actor_ref_provider_factory = None;
+      self.actor_ref_provider_factory.clear();
     }
     self.actor_ref_provider = Some(selection);
     self
@@ -132,7 +137,7 @@ impl BootstrapSetup {
     factory: Arc<dyn ActorRefProviderFactory>,
   ) -> Self {
     self.actor_ref_provider = Some(selection);
-    self.actor_ref_provider_factory = Some(factory);
+    self.actor_ref_provider_factory = DropOneByOne(Some(factory));
     self
   }
 
@@ -156,7 +161,7 @@ impl BootstrapSetup {
   /// Returns the factory of the selected provider, if given.
   #[must_use]
   pub const fn actor_ref_provider_factory(&self) -> Option<&Arc<dyn ActorRefProviderFactory>> {
-    self.actor_ref_provider_factory.as_ref()
+    self.actor_ref_provider_factory.0.as_ref()
   }
 }
 

@@ -42,6 +42,7 @@ use crate::kernel::dispatch::DispatcherKind;
 use crate::kernel::dispatch::MessageDispatcherInterceptor;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::dispatch::ThroughputDeadline;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
@@ -83,6 +84,9 @@ pub const DEFAULT_BLOCKING_IO_DISPATCHER_ID: &str = "pekko.actor.default-blockin
 /// The table that a system is created with takes in the dispatchers of its other setups
 /// ([`Setup::default_dispatchers`]). What it defines itself goes ahead of them, and so do the
 /// executor settings in the application's `DispatchSettings`.
+///
+/// Each executor factory and each interceptor is dropped by itself, also when another one takes its place,
+/// and a panic of its `Drop` stays inside. Pekko leaves them to the garbage collector.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Dispatchers {
   configs: Vec<DispatcherConfig>,
@@ -139,13 +143,7 @@ impl Dispatchers {
   /// default dispatcher, so the registration could never be selected.
   #[must_use]
   pub fn with_executor(self, id: &str, factory: Arc<dyn DispatcherExecutorFactory>, throughput: Throughput) -> Self {
-    self.with_registration(DispatcherExecutorRegistration {
-      id: id.to_string(),
-      factory,
-      throughput,
-      pinned: false,
-      interceptor: None,
-    })
+    self.with_registration(DispatcherExecutorRegistration::new(id.to_string(), factory, throughput, false))
   }
 
   /// Registers the dispatcher `id` as a pinned dispatcher: each of its
@@ -168,13 +166,7 @@ impl Dispatchers {
   #[must_use]
   pub fn with_pinned(self, id: &str, factory: Arc<dyn DispatcherExecutorFactory>) -> Self {
     let throughput = Throughput::new(u32::MAX);
-    self.with_registration(DispatcherExecutorRegistration {
-      id: id.to_string(),
-      factory,
-      throughput,
-      pinned: true,
-      interceptor: None,
-    })
+    self.with_registration(DispatcherExecutorRegistration::new(id.to_string(), factory, throughput, true))
   }
 
   /// Makes the dispatcher `id` report to `interceptor` what it does for its
@@ -198,12 +190,15 @@ impl Dispatchers {
     let kind = self.kind_of(id).map(DispatcherKind::to_tag);
     let registration = self.executors.iter_mut().find(|executor| executor.id == id);
     match InterceptorTarget::select(kind, registration.map(|executor| (executor.pinned, &mut executor.interceptor))) {
-      | InterceptorTarget::Shared(slot) => *slot = Some(interceptor),
+      | InterceptorTarget::Shared(slot) => *slot = DropOneByOne(Some(interceptor)),
       | InterceptorTarget::CallingThread => {
         self.caller_interceptors.retain(|existing| existing.id != id);
-        self.caller_interceptors.push(CallerInterceptor { id: id.to_string(), interceptor });
+        self.caller_interceptors.push(CallerInterceptor::new(id.to_string(), interceptor));
       },
-      | InterceptorTarget::Refused => self.unintercepted.push(id.to_string()),
+      | InterceptorTarget::Refused => {
+        drop(DropOneByOne(Some(interceptor)));
+        self.unintercepted.push(id.to_string());
+      },
     }
     self
   }
@@ -228,7 +223,9 @@ impl Dispatchers {
   pub(crate) fn interceptor_of(&self, id: &str) -> Option<Arc<dyn MessageDispatcherInterceptor>> {
     let registered = self.executors.iter().find(|registration| registration.id == id);
     let caller = || self.caller_interceptors.iter().find(|existing| existing.id == id);
-    registered.and_then(|own| own.interceptor.clone()).or_else(|| caller().map(|own| Arc::clone(&own.interceptor)))
+    registered
+      .and_then(|own| own.interceptor.as_ref().cloned())
+      .or_else(|| caller().map(|own| Arc::clone(own.interceptor())))
   }
 
   pub(crate) fn validate_interceptors(&self) -> Result<(), ConfigurationError> {
@@ -499,7 +496,7 @@ impl Dispatchers {
     change: impl Fn(Arc<dyn DispatcherExecutorFactory>) -> Arc<dyn DispatcherExecutorFactory>,
   ) -> Self {
     for registration in &mut self.executors {
-      registration.factory = change(Arc::clone(&registration.factory));
+      registration.set_factory(change(Arc::clone(registration.factory())));
     }
     self
   }
@@ -542,8 +539,8 @@ impl Dispatchers {
       defaults.caller_interceptors.iter().filter(|module| self.takes_interceptor_of(module)).cloned().collect();
     // The definitions come last: they bring executors that this table did not register itself.
     self.fall_back_to_definitions(defaults);
-    for CallerInterceptor { id, interceptor } in interceptors {
-      self = self.with_interceptor(&id, interceptor);
+    for own in interceptors {
+      self = self.with_interceptor(&own.id, Arc::clone(own.interceptor()));
     }
     self
   }
