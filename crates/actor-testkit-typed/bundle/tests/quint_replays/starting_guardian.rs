@@ -71,30 +71,20 @@ impl Extension for Loaded {}
 
 /// An extension that loads, or fails, as the test says.
 struct Held {
-  journal: Arc<Journal>,
+  /// Belongs to another system, so the end of the system that starts does not close it.
+  listener: ClassicActorRef,
   loads: Sender<Handles>,
   verdicts: Mutex<Receiver<bool>>,
 }
 
 impl Held {
-  /// Notes the end of the guardian, and each `Error` that tells of the drop of a value.
+  /// Lets the listener hear of the end of the guardian, and of each `Error`.
   fn listen(&self, system: &ActorSystem<Infallible>) {
     let (classic, guardian) = (system.classic().downgrade(), system.guardian().to_classic());
-    let journal = Arc::clone(&self.journal);
-    let listener = classic.function_ref("listener", move |_: Option<&ClassicActorRef>, message: Message| {
-      if message.is::<Terminated>() {
-        journal.note("watcher told");
-      } else if message
-        .downcast_ref::<Error>()
-        .and_then(LogEvent::message)
-        .is_some_and(|text| text.contains(Frail::PANIC))
-      {
-        journal.note("error");
-      }
-    });
-    classic.watch(&listener, &guardian.expect("the cell of a real guardian"));
+    classic.watch(&self.listener, &guardian.expect("the cell of a real guardian"));
     let stream = classic.event_stream().expect("the system runs");
-    assert!(stream.subscribe(Some(listener), EventClass::of::<Error>()), "the system publishes its errors");
+    let subscribed = stream.subscribe(Some(self.listener.clone()), EventClass::of::<Error>());
+    assert!(subscribed, "the system publishes its errors");
   }
 }
 
@@ -157,6 +147,27 @@ impl Actor for Neighbor {
   }
 }
 
+/// Makes a listener that notes the end of the guardian, and each `Error` that tells of the drop of
+/// a value.
+///
+/// It lives in the other system. `/system` watches the guardian too, and may hear of the end before
+/// the other watchers do (`ActorRefProvider.scala:624,346-352`, `DeathWatch.scala:157-158`). It then
+/// stops, and closes each function reference below it.
+fn listener_of(neighbors: &mut ClassicActorSystem, journal: &Arc<Journal>) -> ClassicActorRef {
+  let journal = Arc::clone(journal);
+  neighbors.function_ref("listener", move |_: Option<&ClassicActorRef>, message: Message| {
+    if message.is::<Terminated>() {
+      journal.note("watcher told");
+    } else if message
+      .downcast_ref::<Error>()
+      .and_then(LogEvent::message)
+      .is_some_and(|text| text.contains(Frail::PANIC))
+    {
+      journal.note("error");
+    }
+  })
+}
+
 /// A system that is starting, and another one on the same worker threads.
 pub(crate) struct StartingGuardian {
   pool: WorkerPool,
@@ -181,7 +192,8 @@ impl StartingGuardian {
     let neighbor = neighbors.actor_of(ClassicProps::new(move || Neighbor(Arc::clone(&of_neighbor))));
     let (loading, loads) = mpsc::channel();
     let (verdicts, held) = mpsc::channel();
-    let extension = Held { journal: Arc::clone(&journal), loads: loading, verdicts: Mutex::new(held) };
+    let extension =
+      Held { listener: listener_of(&mut neighbors, &journal), loads: loading, verdicts: Mutex::new(held) };
     let setup = setup_on(&pool).with_setup(TypedExtensionsSetup::new().with_library_extension(extension));
     let behavior = guardian(&journal);
     let constructor = thread::spawn(move || {
