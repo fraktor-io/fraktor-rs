@@ -273,6 +273,15 @@ module output_stream_source_contract {
     .then(stageTakesChunk).then(receiverAsks).then(receiverAsks)
     .expect(state.seen.received == 3 and state.permits == MAX_BUFFER and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:62-63
+  // The receiver asks before the chunk is there, so the chunk never waits in the buffer.
+  run chunkPushedAtOnceFreesTheWriterTest = init
+    .then(writerWrites).then(writerWrites).then(writerWrites).expect(state.seen.waiting and invariant)
+    .then(receiverAsks).expect(state.seen.waiting and state.seen.received == 0 and invariant)
+    .then(stageTakesChunk).expect(not(state.seen.waiting) and state.seen.received == 1 and invariant)
+    .then(stageTakesChunk).then(stageTakesChunk).then(receiverAsks).then(receiverAsks)
+    .expect(state.seen.received == 3 and state.permits == MAX_BUFFER and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1297-1304
   run writeBehindACloseThatDrainsTest = init
     .then(writerWrites).then(stageTakesChunk).then(writerCloses).then(stageTakesClose)

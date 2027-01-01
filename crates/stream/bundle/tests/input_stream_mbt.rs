@@ -75,7 +75,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(1);
 const BLOCKED: Duration = Duration::from_millis(50);
 
 /// The runs of the contract, each with its number of states.
-const RUNS: [(&str, usize); 15] = [
+const RUNS: [(&str, usize); 16] = [
   ("readsAcrossChunksTest", 6),
   ("chunkIsAskedForWhenTheLastIsReadTest", 8),
   ("oneReadOfSeveralChunksAsksOnceTest", 8),
@@ -90,12 +90,15 @@ const RUNS: [(&str, usize); 15] = [
   ("stopBeforeTheFirstReadTest", 4),
   ("closeCancelsTheUpstreamTest", 7),
   ("closeComesBehindTheNewsTest", 7),
+  ("closeComesBehindOneNewsOfTwoChunksTest", 9),
   ("wrongAndEmptyReadsTakeNothingTest", 7),
 ];
 
 /// The runs with a broken rule, each with the place where the `InputStream` first differs.
-const MUTANTS: [(&str, &str); 7] = [
+const MUTANTS: [(&str, &str); 9] = [
   ("mutantReaderTellsTooEarlyTest", "step 4 StageHearsTheReader.demand: expected true, got false"),
+  ("mutantReaderTellsNothingTest", "step 5 StageHearsTheReader.demand: expected false, got true"),
+  ("mutantCloseTellsOfADroppedChunkTest", "step 4 StageHearsTheReader.demand: expected true, got false"),
   (
     "mutantReaderHidesTheFailureTest",
     r#"step 4 MutantReaderReads.answer: expected {"tag":"Bytes"}, got {"tag":"UpstreamFailed"}"#,
@@ -310,7 +313,7 @@ impl Stream {
       | "ReaderReadsNothing" => self.read(0, None),
       | "ReaderWaitsFor" | "MutantReaderWaitsFor" => self.read(pick(step, "len"), Some(pick(step, "signal"))),
       | "ReaderMisreads" => self.read(8, None),
-      | "ReaderCloses" => self.reader.close(),
+      | "ReaderCloses" | "MutantReaderCloses" => self.reader.close(),
       | "StageHearsTheReader" | "MutantStageHearsTheReader" => {
         self.stages.interpreter.run_async_inputs(1, EVENTS);
       },

@@ -77,6 +77,7 @@ scenarios:
     - input_stream_sink_contract::stopBeforeTheFirstReadTest
     - input_stream_sink_contract::closeCancelsTheUpstreamTest
     - input_stream_sink_contract::closeComesBehindTheNewsTest
+    - input_stream_sink_contract::closeComesBehindOneNewsOfTwoChunksTest
     quint_invariants:
     - input_stream_sink_contract::timesOutOnlyWithoutNews
     - input_stream_sink_contract::closeCancels
@@ -107,6 +108,7 @@ scenarios:
     - output_stream_source_contract::closeDrainsTheBufferTest
     - output_stream_source_contract::closeOvertakesNoChunkTest
     - output_stream_source_contract::fullBufferHoldsTheWriterTest
+    - output_stream_source_contract::chunkPushedAtOnceFreesTheWriterTest
     - output_stream_source_contract::writeBehindACloseThatDrainsTest
     - output_stream_source_contract::writeAfterCompletionFailsTest
     - output_stream_source_contract::writeAfterCancellationFailsTest

@@ -75,12 +75,15 @@ const RUNS: &[(&str, usize)] = &[
   ("stopBeforeTheFirstReadTest", 4),
   ("closeCancelsTheUpstreamTest", 7),
   ("closeComesBehindTheNewsTest", 7),
+  ("closeComesBehindOneNewsOfTwoChunksTest", 9),
   ("wrongAndEmptyReadsTakeNothingTest", 7),
 ];
 
 /// The runs with a broken rule, each with the place where the stage or its reader first differs.
 const MUTANTS: &[(&str, &str)] = &[
   ("mutantReaderTellsTooEarlyTest", "step 4 StageHearsTheReader.demand: expected true, got false"),
+  ("mutantReaderTellsNothingTest", "step 5 StageHearsTheReader.demand: expected false, got true"),
+  ("mutantCloseTellsOfADroppedChunkTest", "step 4 StageHearsTheReader.demand: expected true, got false"),
   (
     "mutantReaderHidesTheFailureTest",
     r#"step 4 MutantReaderReads.answer: expected {"tag":"Bytes"}, got {"tag":"UpstreamFailed"}"#,
@@ -288,7 +291,7 @@ impl Bench for Reads {
       | "ReaderReadsNothing" => self.read(0, Waker::noop()),
       | "ReaderWaitsFor" | "MutantReaderWaitsFor" => self.wait_for(pick(step, "len"), pick(step, "signal")),
       | "ReaderMisreads" => self.read(8, Waker::noop()),
-      | "ReaderCloses" => self.reader.close(),
+      | "ReaderCloses" | "MutantReaderCloses" => self.reader.close(),
       | "StageHearsTheReader" | "MutantStageHearsTheReader" => {
         self.interpreter.run_async_inputs(1, EVENTS);
       },

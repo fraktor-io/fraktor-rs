@@ -88,6 +88,7 @@ module input_stream_sink_contract {
     | StageHearsTheReader
     | MutantReaderReads({ len: int })
     | MutantReaderWaitsFor({ len: int, signal: Signal })
+    | MutantReaderCloses
     | MutantUpstreamSends
     | MutantStageHearsTheReader
 
@@ -266,6 +267,17 @@ module input_stream_sink_contract {
     state' = acknowledged(read(state, len)), lastAction' = MutantReaderReads({ len: len }),
   }
 
+  // fraktor-added: negative control, a chunk that is read to its end is kept a secret.
+  action mutantReaderTellsNothing(len: int): bool = all {
+    state' = { ...read(state, len), heard: state.heard, told: state.told }, lastAction' = MutantReaderReads({ len: len }),
+  }
+
+  // fraktor-added: negative control, `close` counts the chunk that it drops as read.
+  action mutantCloseTellsOfADroppedChunk: bool = all {
+    isRunning(state), not(state.closed), state.rest > 0,
+    state' = quiet({ ...acknowledged(state), closed: true, closing: true }), lastAction' = MutantReaderCloses,
+  }
+
   // fraktor-added: negative control, a read that a failure ends returns the bytes in front of the failure.
   action mutantReaderHidesTheFailure(len: int): bool = all {
     state.ending == Set(Failure), len > available(state),
@@ -439,6 +451,16 @@ module input_stream_sink_contract {
     .then(stageHearsTheReader).expect(state.seen.demand and state.seen.upstream == Sending and invariant)
     .then(stageHearsTheReader).expect(state.seen.upstream == Cancelled and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:193-207
+  // The read finishes two chunks and begins a third. It tells the stage once, and `close` tells it nothing of the
+  // chunk that it drops.
+  run closeComesBehindOneNewsOfTwoChunksTest = init
+    .then(readerReads(1)).then(upstreamSends).then(upstreamSends).then(upstreamSends)
+    .then(readerReads(5)).expect(state.seen.got == 5 and state.rest == 1 and state.heard == 1 and invariant)
+    .then(readerCloses).expect(state.heard == 1 and invariant)
+    .then(stageHearsTheReader).expect(state.seen.demand and state.seen.upstream == Sending and invariant)
+    .then(stageHearsTheReader).expect(state.seen.upstream == Cancelled and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala:156-164
   run wrongAndEmptyReadsTakeNothingTest = init
     .then(upstreamSends).then(readerMisreads).expect(state.seen.answer == InvalidArguments and invariant)
@@ -450,6 +472,16 @@ module input_stream_sink_contract {
   run mutantReaderTellsTooEarlyTest = init
     .then(upstreamSends).then(upstreamSends).then(mutantReaderTellsTooEarly(1)).expect(not(tellsOnlyOfFinishedChunks))
     .then(stageHearsTheReader)
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantReaderTellsNothingTest = init
+    .then(upstreamSends).then(upstreamSends).then(mutantReaderTellsNothing(2)).expect(not(asksWhenAChunkIsRead))
+    .then(readerCloses).then(stageHearsTheReader)
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantCloseTellsOfADroppedChunkTest = init
+    .then(upstreamSends).then(readerReads(1)).then(mutantCloseTellsOfADroppedChunk)
+    .expect(not(tellsOnlyOfFinishedChunks)).then(stageHearsTheReader)
 
   // fraktor-added: the negative control breaks the invariant.
   run mutantReaderHidesTheFailureTest = init
