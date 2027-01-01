@@ -22,7 +22,7 @@ use std::any;
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 
-use crate::support::{Allowed, LogLine, Notifier, Question, SystemLog, Work};
+use crate::support::{Allowed, InPlace, LogLine, Notifier, Question, SystemLog, Work};
 use crate::support::{DISPATCHER, DISPATCHER_CLASS, INVOCATION, SYSTEM_CLASS};
 
 const EVERYTHING: Allowed = Allowed { errors: true, warnings: true, infos: true };
@@ -106,5 +106,18 @@ fn a_listener_that_the_executor_does_not_take_is_logged_by_the_task_that_notifie
     assert_eq!(sources, source.into_iter().collect::<Vec<_>>(), "{by:?}");
     let is_by_hand = matches!(by, Notifier::Fail | Notifier::Succeed | Notifier::RefusedCall);
     assert_eq!((deed.offered, deed.is_told), (1, is_by_hand), "{by:?}");
+  }
+}
+
+/// `ExecutionContext.parasitic` has a reporter of its own, and the caller hears of nothing either
+/// (`LightArrayRevolverScheduler.scala:223-227`, `CircuitBreaker.scala:786-795`).
+#[test]
+fn work_that_fails_on_the_thread_of_its_caller_is_not_in_the_log() {
+  let log = SystemLog::start(EVERYTHING, false);
+  for (work, rounds, offered) in [(InPlace::Round, 1, 0), (InPlace::Listener, 0, 2)] {
+    let deed = log.fail_in_place(work);
+
+    assert_eq!((deed.rounds, deed.offered, deed.is_told), (rounds, offered, false), "{work:?}");
+    assert_eq!((log.take_lines(), log.take_asked()), (Vec::new(), Vec::new()), "{work:?}");
   }
 }

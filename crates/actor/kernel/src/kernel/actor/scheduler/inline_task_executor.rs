@@ -23,10 +23,16 @@ use core::any::Any;
 use fraktor_actor_port::ExecutionFailure;
 
 use super::TaskExecutor;
-use crate::kernel::execution_host::{with_quiet_drop, write_standard_err};
+use crate::kernel::execution_context::{SubmitFailure, TaskReportPanic};
+use crate::kernel::execution_host::{catch_unwind, with_quiet_drop, write_standard_err};
 
 /// A [`TaskExecutor`] that runs submitted closures immediately on the calling
 /// thread.
+///
+/// Plays the part of `ExecutionContext.parasitic` of Scala. The panic of a task goes to
+/// the report of this executor, which writes it to the standard error, and not to the
+/// caller of [`execute`](TaskExecutor::execute). On a host that cannot catch a panic it
+/// goes where the host lets it go.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct InlineTaskExecutor;
 
@@ -38,8 +44,15 @@ impl InlineTaskExecutor {
 }
 
 impl TaskExecutor for InlineTaskExecutor {
+  /// # Panics
+  ///
+  /// Panics when the report of a failed task does, as nothing in `parasitic` catches what its
+  /// reporter throws.
   fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
-    task();
+    if let Err(payload) = catch_unwind(task) {
+      let (message, cause_type, cause) = SubmitFailure::Unwound(TaskReportPanic::let_go(payload)).into_parts();
+      self.report_task_failure(message.as_deref(), cause_type, Some(cause));
+    }
     Ok(())
   }
 

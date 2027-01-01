@@ -529,10 +529,11 @@ fn a_panic_while_driving_leaves_the_run_drivable() {
   waiting.complete(Ok(()));
   shutdown.add_task("a", "waits", move || waits.future()).unwrap();
 
-  let panicked = panic::catch_unwind(panic::AssertUnwindSafe(|| shutdown.run(UnknownReason)));
+  let run = shutdown.run(UnknownReason);
 
-  assert!(panicked.is_err(), "the warning of the failed task panicked out of the run");
-  assert!(!shutdown.shared.driver.with(|driver| driver.driving), "the unwound call gave up the driving");
+  assert!(panicked_once.load(Ordering::Acquire), "the warning of the failed task panicked out of the drive");
+  assert!(run.result().is_none(), "the run goes on: {run:?}");
+  assert!(!shutdown.shared.driver.with(|driver| driver.driving), "the unwound drive gave up the driving");
   assert_eq!(waiting.returned(), None, "the poll of `waits` was still queued");
   held.complete(Ok(()));
   assert_eq!(waiting.returned(), Some(true), "the next wake drove the poll that was left queued");

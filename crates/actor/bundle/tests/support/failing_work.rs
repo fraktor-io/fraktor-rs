@@ -20,7 +20,7 @@
 use std::any::Any;
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
-use std::panic::panic_any;
+use std::panic::{self, panic_any, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use fraktor_actor_adaptor_std::affinity_pool::{AffinityPoolConfig, AffinityPoolExecutorFactory};
 use fraktor_actor_adaptor_std::thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory};
 use fraktor_actor_adaptor_std::SystemClock;
-use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, TaskExecutor};
+use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput};
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerSettings;
@@ -62,6 +62,16 @@ pub(crate) enum Work {
   AffinityTask,
   RepeatingRound,
   BreakerListener,
+}
+
+/// Work that fails in an [`InlineTaskExecutor`], on the thread that hands it over.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(tag = "tag")]
+pub(crate) enum InPlace {
+  #[serde(rename = "RoundInPlace")]
+  Round,
+  #[serde(rename = "ListenerInPlace")]
+  Listener,
 }
 
 /// Who notifies the listeners of a circuit breaker.
@@ -245,6 +255,41 @@ impl SystemLog {
     let booked = self.system().scheduler().schedule_once(2 * PERIOD, Arc::new(behind), Arc::clone(context) as _);
     booked.expect("the scheduler is open");
     ran.recv_timeout(self.limit()).expect("the scheduler goes on");
+  }
+
+  /// Lets `work` fail on the thread of this call.
+  pub(crate) fn fail_in_place(&self, work: InPlace) -> Deed {
+    match work {
+      | InPlace::Round => self.fail_a_round_in_place(),
+      | InPlace::Listener => self.fail_a_listener_in_place(),
+    }
+  }
+
+  /// Schedules a repeating task without a delay before its first round, which fails.
+  fn fail_a_round_in_place(&self) -> Deed {
+    let rounds = Arc::<AtomicUsize>::default();
+    let counted = Arc::clone(&rounds);
+    let round = FnSchedulerTask::new(move || {
+      counted.fetch_add(1, Ordering::SeqCst);
+      panic!("the round failed");
+    });
+    let scheduler = self.system().scheduler();
+    let booked = panic::catch_unwind(AssertUnwindSafe(|| {
+      scheduler.schedule_with_fixed_delay(Duration::ZERO, PERIOD, Arc::new(round), Arc::new(InlineTaskExecutor::new()))
+    }));
+    self.wait_past_the_next_round(&self.context(POOL));
+    let is_told = !matches!(booked, Ok(Ok(_)));
+    Deed { rounds: rounds.load(Ordering::SeqCst), is_told, ..Deed::default() }
+  }
+
+  /// Has a circuit breaker notify two listeners, of which the first one fails.
+  fn fail_a_listener_in_place(&self) -> Deed {
+    let here: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
+    let executor = Choosy::new(&here);
+    let breaker = self.breaker(&executor, NEVER, NEVER);
+    breaker.on_open(|| -> Result<(), ActorError> { panic!("the listener failed") }).on_open(|| {});
+    let told = panic::catch_unwind(AssertUnwindSafe(|| breaker.fail()));
+    Deed { offered: executor.offered(), is_told: !matches!(told, Ok(Ok(()))), ..Deed::default() }
   }
 
   fn breaker(&self, executor: &Arc<Choosy>, call_timeout: Duration, reset_timeout: Duration) -> CircuitBreaker {
