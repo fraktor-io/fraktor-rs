@@ -35,7 +35,7 @@ use std::{
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
-    logging::{Error, Info, LogEvent, LogLevel as KernelLogLevel, MdcValue, Warning},
+    logging::{Error, Info, LogEvent, LogLevel as KernelLogLevel, LogMarker, Mdc, MdcValue, Warning},
   },
   event::{EventClass, EventStream},
   message::Message,
@@ -52,6 +52,8 @@ use fraktor_testkit_typed::{
 };
 
 /// Short waits, so the cases that time out end quickly.
+use fraktor_actor_kernel::kernel::actor::logging::downcast_log_event;
+use fraktor_actor_kernel::kernel::actor::logging::slf4j::Slf4jRecord;
 use fraktor_actor_kernel::kernel::actor::logging::LogClass;
 use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
 use std::any;
@@ -512,4 +514,78 @@ fn actor_system_log_returns_same_logger_for_log_options_equality() {
   );
 
   kit.shutdown_test_kit();
+}
+
+/// The events of this test, each with its message and the name of its throwable as Pekko hands them
+/// to SLF4J (Slf4jLogger.scala:94-128). The test of `TracingLogger` has the same ones.
+fn slf4j_cases(source: &str) -> Vec<(Message, Option<&'static str>, Option<&'static str>)> {
+  let source = || source.to_owned();
+  let entries =
+    |keys: &[&str], value: &str| -> Mdc { keys.iter().map(|key| ((*key).to_owned(), MdcValue::from(value))).collect() };
+  let properties = entries(&["pekkoSource", "sourceThread", "pekkoTimestamp", "tenant", "user"], "marker");
+  let marker = LogMarker::with_properties("marker", properties);
+  let context = entries(&["sourceThread", "user"], "context");
+  vec![
+    (Message::new(Info::new(source(), 0, "")), Some(""), None),
+    (Message::new(Info::new(source(), 0, "").without_message()), Some("null"), None),
+    (Message::new(Error::new(source(), 0, "").without_message()), None, None),
+    (Message::new(Error::with_cause_name("NoCause", source(), 0, "failed")), Some("failed"), Some("NoCause")),
+    (
+      Message::new(Error::with_cause_name("AskTimeoutException", source(), 0, "").without_message()),
+      None,
+      Some("AskTimeoutException"),
+    ),
+    (
+      Message::new(Info::new(source(), 0, "marked").with_marker(marker.clone()).with_diagnostics(context, None)),
+      Some("marked"),
+      None,
+    ),
+    (
+      Message::new(Warning::new(source(), 0, "named").with_marker(marker).with_logger_name("named".to_owned())),
+      Some("named"),
+      None,
+    ),
+  ]
+}
+
+/// The entries of the marker and of the context that the MDC of an event of `slf4j_cases` keeps
+/// (Slf4jLogger.scala:136-153).
+fn kept_entries(message: Option<&str>) -> [(&'static str, Option<&'static str>); 2] {
+  match message {
+    | Some("marked") => [("tenant", Some("marker")), ("user", Some("context"))],
+    | Some("named") => [("tenant", Some("marker")), ("user", Some("marker"))],
+    | _ => [("tenant", None), ("user", None)],
+  }
+}
+
+#[test]
+fn each_event_is_converted_to_what_slf4j_logger_hands_on() {
+  const SOURCE: &str = "LoggingEventSlf4jCases";
+  for (index, (message, text, throwable)) in slf4j_cases(SOURCE).into_iter().enumerate() {
+    let event = downcast_log_event(&message).expect("a log event");
+    let converted = LoggingEvent::from_log_event(event);
+
+    assert_eq!(converted.logger_name(), event.logger_name().unwrap_or(SOURCE), "case {index}");
+    assert_eq!(converted.message(), text, "case {index}");
+    assert_eq!(converted.cause_name(), throwable, "case {index}");
+    assert_eq!(converted.source(), SOURCE, "case {index}");
+    for (key, value) in kept_entries(text) {
+      assert_eq!(converted.mdc().get(key).map(String::as_str), value, "case {index}: {key}");
+    }
+    assert_eq!(converted.mdc(), &Slf4jRecord::new(event).mdc(None), "case {index}");
+  }
+}
+
+#[test]
+fn a_trace_event_keeps_the_properties_of_its_marker() {
+  let property = |key: &str| (key.to_owned(), MdcValue::from("marker"));
+  let marker = LogMarker::with_properties("marker", Mdc::from(["pekkoSource", "tenant", "user"].map(property)));
+  let context = Mdc::from([("user".to_owned(), MdcValue::from("context"))]);
+  let event = LoggingEvent::from_trace_log_event(
+    &TraceLogEvent::new("source".to_owned(), "traced").with_marker(marker).with_diagnostics(context, None),
+  );
+
+  for (key, value) in [("pekkoSource", "source"), ("tenant", "marker"), ("user", "context")] {
+    assert_eq!(event.mdc().get(key).map(String::as_str), Some(value), "{key}");
+  }
 }
