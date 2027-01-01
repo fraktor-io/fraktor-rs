@@ -18,7 +18,6 @@
 
 use core::any::Any;
 use core::fmt::Debug;
-use core::mem;
 use core::time::Duration;
 
 use std::cell::RefCell;
@@ -245,7 +244,8 @@ impl TestKitBase {
     Message: PartialEq<E>,
   {
     let hint = hint.map(|hint| format!(": {hint}")).unwrap_or_default();
-    let Some(received) = self.receive_one(max) else {
+    let received = self.receive_one(max);
+    let Some(received) = received.as_ref() else {
       panic!("timeout ({max:?}) during expectMsg while waiting for {expected:?}{hint}");
     };
     let found = received.message();
@@ -255,7 +255,8 @@ impl TestKitBase {
 
   /// Waits for the next message and returns it when it carries a `T`.
   pub(crate) fn expect_msg_type<T: Any + Clone>(&mut self, max: Duration) -> T {
-    let Some(received) = self.receive_one(max) else {
+    let received = self.receive_one(max);
+    let Some(received) = received.as_ref() else {
       panic!("timeout ({max:?}) during expectMsgType waiting for a value of the expected type");
     };
     let found = received.message();
@@ -270,7 +271,8 @@ impl TestKitBase {
   /// Mirrors `TestKitBase.expectMsgPF`: a `None` of `pick` stands for a message
   /// that the partial function is not defined at, and fails the call.
   pub(crate) fn expect_msg_pf<T>(&mut self, max: Duration, hint: &str, pick: impl FnOnce(&Message) -> Option<T>) -> T {
-    let Some(received) = self.receive_one(max) else {
+    let received = self.receive_one(max);
+    let Some(received) = received.as_ref() else {
       panic!("timeout ({max:?}) during expectMsg: {hint}");
     };
     let found = received.message();
@@ -296,7 +298,8 @@ impl TestKitBase {
     E: ?Sized + Debug,
     Message: PartialEq<E>,
   {
-    let Some(received) = self.receive_one(max) else {
+    let received = self.receive_one(max);
+    let Some(received) = received.as_ref() else {
       panic!("timeout ({max:?}) during expectMsgAnyOf waiting for {expected:?}");
     };
     let found = received.message();
@@ -317,10 +320,10 @@ impl TestKitBase {
     E: ?Sized + Debug,
     Message: PartialEq<E>,
   {
+    // The messages belong to the kit until the call returns.
     let received: Vec<Message> =
       self.receive_n(expected.len(), max).iter().map(|received| received.message().clone()).collect();
-    // The messages belong to the kit until the call returns.
-    let mut received = DropOneByOne(received);
+    let received = DropOneByOne(received);
     if let Some(diff) = MessageMismatch::all_of(expected, &received, &|message, value| *message == **value) {
       let missing: Vec<_> = diff.missing.iter().map(|&i| expected[i]).collect();
       let unexpected: Vec<_> = diff.unexpected.iter().map(|&i| &received[i]).collect();
@@ -329,12 +332,13 @@ impl TestKitBase {
         if unexpected.is_empty() { String::new() } else { format!("found unexpected {unexpected:?}") };
       panic!("{missing_part}{unexpected_part}");
     }
-    mem::take(&mut received.0)
+    received.into_inner()
   }
 
   /// Waits for the next message and returns it when it is of one of `classes`.
   pub(crate) fn expect_msg_any_class_of<T: Any + Clone>(&mut self, max: Duration, classes: &[ClassOf<T>]) -> T {
-    let Some(received) = self.receive_one(max) else {
+    let received = self.receive_one(max);
+    let Some(received) = received.as_ref() else {
       panic!("timeout ({max:?}) during expectMsgAnyClassOf waiting for {classes:?}");
     };
     let found = received.message();
@@ -349,9 +353,9 @@ impl TestKitBase {
   /// Mirrors `TestKitBase.receiveN_internal`: it computes `stop` once and
   /// hands each `receiveOne` only the time that is left, so the whole call
   /// costs at most `max` rather than `n * max`.
-  pub(crate) fn receive_n(&mut self, n: usize, max: Duration) -> Vec<ReceivedMessage> {
+  pub(crate) fn receive_n(&mut self, n: usize, max: Duration) -> DropOneByOne<Vec<ReceivedMessage>> {
     if n == 0 {
-      return Vec::new();
+      return DropOneByOne::default();
     }
     let stop = Instant::now().checked_add(max);
     let mut budget = SETTLE_LIMIT;
@@ -359,12 +363,12 @@ impl TestKitBase {
     let mut received = DropOneByOne(Vec::with_capacity(n));
     for got in 0..n {
       let remaining = stop.map_or(max, |deadline| deadline.saturating_duration_since(Instant::now()));
-      let Some(message) = self.receive_one_settling(remaining, &mut budget) else {
+      let Some(message) = self.receive_one_settling(remaining, &mut budget).into_inner() else {
         panic!("timeout ({max:?}) while expecting {n} messages (got {got})");
       };
       received.push(message);
     }
-    mem::take(&mut received.0)
+    received
   }
 
   /// Takes messages while `pick` accepts them and returns what it picked.
@@ -391,7 +395,7 @@ impl TestKitBase {
     &mut self,
     limits: ReceiveWhile,
     mut pick: impl FnMut(&Message) -> Option<T>,
-  ) -> Vec<T> {
+  ) -> DropOneByOne<Vec<T>> {
     let max = match limits.max_limit() {
       | Some(max) => self.settings.dilated(max),
       | None => self.remaining_or_default(),
@@ -409,25 +413,22 @@ impl TestKitBase {
       if let Some(idle) = limits.idle_limit() {
         wait = wait.min(idle);
       }
-      let Some(received) = self.receive_one_settling(wait, &mut budget) else {
+      let mut received = self.receive_one_settling(wait, &mut budget);
+      let Some(value) = received.as_ref().and_then(|received| pick(received.message())) else {
+        // Either nothing came, or `pick` leaves the message to the next wait.
+        if let Some(received) = received.take() {
+          self.queue.put_back(received);
+        }
         break;
       };
-      match pick(received.message()) {
-        | Some(value) => {
-          picked.push(value);
-          last_picked = DropOneByOne(Some(received));
-        },
-        | None => {
-          self.queue.put_back(received);
-          break;
-        },
-      }
+      picked.push(value);
+      last_picked = received;
     }
     if waited {
       self.last_message = last_picked;
     }
     self.last_was_no_msg = true;
-    mem::take(&mut picked.0)
+    picked
   }
 
   /// Returns the time left in the enclosing `within`, or the dilated
@@ -453,7 +454,7 @@ impl TestKitBase {
   /// type".
   pub(crate) fn expect_msg_all_class_of<T: Any + Clone>(&mut self, max: Duration, classes: &[ClassOf<T>]) -> Vec<T> {
     // The messages and the clones belong to the kit until the call returns.
-    let received = DropOneByOne(self.receive_n(classes.len(), max));
+    let received = self.receive_n(classes.len(), max);
     let missing: Vec<&ClassOf<T>> =
       classes.iter().filter(|class| !received.iter().any(|message| class.matches(message.message()))).collect();
     let mut values = DropOneByOne(Vec::with_capacity(received.len()));
@@ -469,7 +470,7 @@ impl TestKitBase {
     let unexpected_part =
       if unexpected.is_empty() { String::new() } else { format!("found non-matching object(s) {unexpected:?}") };
     assert!(missing.is_empty() && unexpected.is_empty(), "{missing_part}{unexpected_part}");
-    mem::take(&mut values.0)
+    values.into_inner()
   }
 
   /// Waits until `max` for no message at all.
@@ -489,7 +490,7 @@ impl TestKitBase {
     let start = Instant::now();
     let finish = start + max;
     loop {
-      let received = DropOneByOne(self.queue.take_next());
+      let received = self.queue.take_next();
       if let Some(received) = received.as_ref() {
         let elapsed = start.elapsed();
         panic!(
@@ -538,7 +539,8 @@ impl TestKitBase {
     let mut budget = SETTLE_LIMIT;
     loop {
       let remaining = end.saturating_duration_since(Instant::now());
-      let Some(received) = self.receive_one_settling(remaining, &mut budget) else {
+      let received = self.receive_one_settling(remaining, &mut budget);
+      let Some(received) = received.as_ref() else {
         panic!("timeout ({max:?}) during fishForMessage, hint: {hint}");
       };
       let found = received.message();
@@ -567,7 +569,8 @@ impl TestKitBase {
     let mut budget = SETTLE_LIMIT;
     loop {
       let remaining = end.saturating_duration_since(Instant::now());
-      let Some(received) = self.receive_one_settling(remaining, &mut budget) else {
+      let received = self.receive_one_settling(remaining, &mut budget);
+      let Some(received) = received.as_ref() else {
         panic!("timeout ({max:?}) during fishForSpecificMessage, hint: {hint}");
       };
       if let Some(value) = pick(received.message()) {
@@ -709,7 +712,7 @@ impl TestKitBase {
   ///
   /// Because the deadline is checked between single deliveries and settling
   /// is bounded, a wait ends on time even while another actor keeps sending.
-  pub(crate) fn receive_one(&mut self, max: Duration) -> Option<ReceivedMessage> {
+  pub(crate) fn receive_one(&mut self, max: Duration) -> DropOneByOne<Option<ReceivedMessage>> {
     let mut budget = SETTLE_LIMIT;
     self.receive_one_settling(max, &mut budget)
   }
@@ -720,14 +723,15 @@ impl TestKitBase {
   /// A call that waits for several messages under one deadline shares one
   /// budget across its waits, so messages that keep arriving after the
   /// deadline cannot keep it settling.
-  fn receive_one_settling(&mut self, max: Duration, budget: &mut usize) -> Option<ReceivedMessage> {
+  fn receive_one_settling(&mut self, max: Duration, budget: &mut usize) -> DropOneByOne<Option<ReceivedMessage>> {
     let max = self.clamp(max);
     self.last_was_no_msg = false;
     let deadline = Instant::now().checked_add(max);
     loop {
-      if let Some(received) = self.queue.take_next() {
-        self.last_message = DropOneByOne(Some(received.clone()));
-        return Some(received);
+      let received = self.queue.take_next();
+      if received.is_some() {
+        self.last_message = received.clone();
+        return received;
       }
       let remaining = deadline.map(|stop| stop.saturating_duration_since(Instant::now()));
       if remaining == Some(Duration::ZERO) {
@@ -735,7 +739,7 @@ impl TestKitBase {
           continue;
         }
         self.last_message = DropOneByOne(None);
-        return None;
+        return DropOneByOne(None);
       }
       if self.system.run_one() {
         continue;

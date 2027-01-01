@@ -29,13 +29,13 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, routing::TimeoutError};
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, routing::TimeoutError, UserValue};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   context::{AskRequest, ErasedAskResponseMapper},
 };
 
-use crate::behavior_test_kit::{kept_value::KeptValue, BehaviorTestKit};
+use crate::behavior_test_kit::BehaviorTestKit;
 use std::any;
 
 /// An ask initiated by a behavior through `ActorContext::ask`.
@@ -177,7 +177,7 @@ impl<T: 'static> AskInitiated<T> {
   /// does not match the ask's response type.
   pub fn adapt_response_erased<Res: Send + 'static>(&self, response: Res) -> Box<dyn Any + Send> {
     // The response belongs to the ask until the mapper of the user takes it.
-    let response = KeptValue::new(response);
+    let response = UserValue::new(response);
     assert_eq!(
       TypeId::of::<Res>(),
       self.response_type,
@@ -240,7 +240,7 @@ impl<T: 'static> AskInitiated<T> {
   where
     T: Send,
   {
-    let response = KeptValue::new(response);
+    let response = UserValue::new(response);
     self.mark_completed();
     let adapted = self.adapt_response_erased(response.into_inner());
     testkit.run_any(adapted);
@@ -273,7 +273,7 @@ impl<T: 'static> AskInitiated<T> {
       match erased.downcast::<T>() {
         | Ok(typed) => *typed,
         | Err(other) => {
-          let _other = KeptValue::new(other);
+          let _other = UserValue::new(other);
           panic!("ask produced a message of another type (expected {})", std::any::type_name::<T>())
         },
       }

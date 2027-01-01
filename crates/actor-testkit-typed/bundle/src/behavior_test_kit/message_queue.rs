@@ -19,6 +19,7 @@
 use std::{
   any::Any,
   collections::VecDeque,
+  mem,
   sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
@@ -54,12 +55,12 @@ impl MessageQueue {
     }
   }
 
-  pub(crate) fn pop(&self) -> Option<Box<dyn Any + Send>> {
-    self.lock().pop_front()
+  pub(crate) fn pop(&self) -> DropOneByOne<Option<Box<dyn Any + Send>>> {
+    DropOneByOne(self.lock().pop_front())
   }
 
-  pub(crate) fn take_all(&self) -> Vec<Box<dyn Any + Send>> {
-    self.lock().drain(..).collect()
+  pub(crate) fn take_all(&self) -> Messages {
+    mem::take(&mut *self.lock())
   }
 
   pub(crate) fn is_empty(&self) -> bool {

@@ -87,11 +87,11 @@ impl TestActorQueue {
   ///
   /// Remembers whether it was taken before the actor stopped, so `put_back`
   /// knows whether dead letters have already seen it.
-  pub(crate) fn take_next(&self) -> Option<ReceivedMessage> {
+  pub(crate) fn take_next(&self) -> DropOneByOne<Option<ReceivedMessage>> {
     let mut state = self.lock();
     let taken = state.messages.pop_front();
     state.taken_before_stop = taken.is_some() && state.stopped.is_none();
-    taken
+    DropOneByOne(taken)
   }
 
   /// Puts `received` back at the head of the queue, so the next wait takes it

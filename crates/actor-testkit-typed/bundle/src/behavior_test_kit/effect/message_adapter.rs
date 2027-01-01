@@ -23,9 +23,8 @@ use std::{
   sync::Arc,
 };
 
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_actor_typed_kernel::context::ErasedMessageAdapter;
-
-use crate::behavior_test_kit::kept_value::KeptValue;
 
 /// A message adapter registered through `ActorContext::message_adapter`.
 ///
@@ -88,7 +87,7 @@ impl<T: 'static> MessageAdapter<T> {
       match erased.downcast::<T>() {
         | Ok(typed) => *typed,
         | Err(other) => {
-          let _other = KeptValue::new(other);
+          let _other = UserValue::new(other);
           panic!("message adapter produced a message of another type (expected {})", std::any::type_name::<T>())
         },
       }
@@ -104,7 +103,7 @@ impl<T: 'static> MessageAdapter<T> {
   /// for.
   pub fn adapt_erased<U: Send + 'static>(&self, message: U) -> Box<dyn Any + Send> {
     // The message belongs to the kit until the adapter of the user takes it.
-    let message = KeptValue::new(message);
+    let message = UserValue::new(message);
     assert!(
       self.is_for::<U>(),
       "message adapter expects {}, got {}",

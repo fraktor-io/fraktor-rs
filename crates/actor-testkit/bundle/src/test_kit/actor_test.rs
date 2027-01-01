@@ -59,7 +59,8 @@ fn a_filter_that_installs_another_filter_on_the_same_test_actor_applies_it_from_
   actor.tell("judged by the second filter", system.dead_letters());
   system.run_until_idle();
 
-  let kept: Vec<_> = iter::from_fn(|| queue.take_next()).map(|received| received.message().clone()).collect();
+  let kept: Vec<_> =
+    iter::from_fn(|| queue.take_next().into_inner()).map(|received| received.message().clone()).collect();
   assert_eq!(kept.len(), 2, "kept {kept:?}");
   assert!(kept[0] == "judged by the first filter" && kept[1] == "judged by the first filter too", "kept {kept:?}");
 }

@@ -26,7 +26,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{setup::ActorSystemSetup, supervision::ActorError},
-  drop_one_by_one::DropOneByOne,
+  UserValue,
 };
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
@@ -40,7 +40,6 @@ use crate::behavior_test_kit::{
   adapt_registered::AdaptRegistered,
   captured_log_event::CapturedLogEvent,
   effect::Effect,
-  kept_value::KeptValue,
   piped_run_envelope::PipedRunEnvelope,
   reply_inbox::ReplyInbox,
   stubbed::StubbedActorContext,
@@ -88,8 +87,8 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   /// Continues the test kit of a child that already started with `current`
   /// from `initial_behavior` in `context`.
   pub(crate) fn resumed(
-    initial_behavior: KeptValue<Behavior<T>>,
-    current: KeptValue<Behavior<T>>,
+    initial_behavior: UserValue<Behavior<T>>,
+    current: UserValue<Behavior<T>>,
     mut context: StubbedActorContext<T>,
   ) -> Self {
     context.set_current_behavior(current.clone());
@@ -97,7 +96,7 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   }
 
   fn started(initial_behavior: Behavior<T>, mut context: StubbedActorContext<T>) -> Self {
-    let returned = KeptValue::new(initial_behavior);
+    let returned = UserValue::new(initial_behavior);
     let current = {
       let _guard = context.enter_actor_thread();
       returned
@@ -106,7 +105,7 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
         .unwrap_or_else(|err| panic!("behavior failed to start: {err}"))
         .validate_as_initial()
     };
-    let current = KeptValue::new(current);
+    let current = UserValue::new(current);
     context.set_current_behavior(current.clone());
     context.system().run_all_tasks();
     Self { context, current, returned }
@@ -303,7 +302,7 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   where
     T: PartialEq + Debug,
   {
-    let taken = DropOneByOne(self.context.poll_effect());
+    let taken = self.context.poll_effect();
     match &*taken {
       | Some(effect) => assert!(expected == effect, "expected: {expected:?} but found {effect:?}"),
       | None => assert!(*expected == Effect::NoEffects, "expected: {expected:?} but no effects were recorded"),
@@ -325,7 +324,7 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   where
     T: Debug,
   {
-    let taken = DropOneByOne(self.context.poll_effect());
+    let taken = self.context.poll_effect();
     let effect = taken.as_ref().unwrap_or(&Effect::NoEffects);
     match matcher(effect) {
       | Some(result) => result,
@@ -345,14 +344,14 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   ///
   /// Mirrors `BehaviorTestKit.retrieveEffect`.
   pub fn retrieve_effect(&mut self) -> Effect<T> {
-    self.context.poll_effect().unwrap_or(Effect::NoEffects)
+    self.context.poll_effect().into_inner().unwrap_or(Effect::NoEffects)
   }
 
   /// Takes every recorded effect, oldest first.
   ///
   /// Mirrors `BehaviorTestKit.retrieveAllEffects`.
   pub fn retrieve_all_effects(&mut self) -> Vec<Effect<T>> {
-    iter::from_fn(|| self.context.poll_effect()).collect()
+    iter::from_fn(|| self.context.poll_effect().into_inner()).collect()
   }
 
   /// Returns the inbox of `child`, a child the behavior spawned.
@@ -459,9 +458,9 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   fn advance(&mut self, outcome: StepOutcome<T>) -> Result<(), ActorError> {
     match outcome {
       | Ok(Ok((returned, current))) => {
-        self.returned = KeptValue::new(returned);
+        self.returned = UserValue::new(returned);
         self.context.set_current_behavior(current.clone());
-        self.current = KeptValue::new(current);
+        self.current = UserValue::new(current);
         Ok(())
       },
       | Ok(Err(err)) => {

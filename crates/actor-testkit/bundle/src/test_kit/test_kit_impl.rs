@@ -95,7 +95,7 @@ impl TestKit {
       return Vec::new();
     }
     let max = self.base.settings().dilated(max);
-    self.base.receive_n(n, max)
+    self.base.receive_n(n, max).into_inner()
   }
 
   /// Takes messages while `pick` accepts them and returns what it picked,
@@ -104,7 +104,7 @@ impl TestKit {
   /// The call ends at the first message `pick` rejects, which stays queued for
   /// the next wait, or at the first of the [`ReceiveWhile`] limits.
   pub fn receive_while<T>(&mut self, limits: ReceiveWhile, pick: impl FnMut(&Message) -> Option<T>) -> Vec<T> {
-    self.base.receive_while(limits, pick)
+    self.base.receive_while(limits, pick).into_inner()
   }
 
   /// Waits until `condition` holds or the dilated `max` has passed.
@@ -297,7 +297,8 @@ impl TestKit {
   /// a `Terminated`.
   pub fn expect_msg_terminated(&mut self, max: Duration) -> Terminated {
     let max = self.base.settings().dilated(max);
-    let Some(received) = self.base.receive_one(max) else {
+    let received = self.base.receive_one(max);
+    let Some(received) = received.as_ref() else {
       panic!("timeout ({max:?}) during expectMsg waiting for Terminated");
     };
     let found = received.message();

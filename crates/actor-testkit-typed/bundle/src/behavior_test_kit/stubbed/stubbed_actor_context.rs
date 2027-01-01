@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
@@ -63,7 +64,6 @@ use crate::behavior_test_kit::{
   effect_queue::EffectQueue,
   function_ref::FunctionRef,
   ignore_ref::IgnoreRef,
-  kept_value::KeptValue,
   piped_futures::PipedFutures,
   piped_run_envelope::ReadySlot,
   registered_adapter_ref::RegisteredAdapterRef,
@@ -292,7 +292,7 @@ impl<T: Send + 'static> StubbedActorContext<T> {
   }
 
   /// Takes the oldest recorded effect out of the record.
-  pub(crate) fn poll_effect(&mut self) -> Option<Effect<T>> {
+  pub(crate) fn poll_effect(&mut self) -> DropOneByOne<Option<Effect<T>>> {
     self.effects.poll()
   }
 
@@ -390,7 +390,7 @@ impl<T: Send + 'static> StubbedActorContext<T> {
   /// using the most recently registered adapter for `message_type`.
   pub(crate) fn adapt_registered(&self, message_type: TypeId, payload: Box<dyn Any + Send>) -> Box<dyn Any + Send> {
     // The message belongs to the kit until an adapter of the user takes it.
-    let payload = KeptValue::new(payload);
+    let payload = UserValue::new(payload);
     let found = self
       .message_adapters
       .iter()
@@ -555,7 +555,7 @@ impl<T: Send + 'static> ActorContext<T> for StubbedActorContext<T> {
     name: Option<&str>,
     props: Props,
   ) -> ActorRef<Box<dyn Any + Send>> {
-    let behavior = KeptValue::new(behavior);
+    let behavior = UserValue::new(behavior);
     let child_name = match name {
       | Some(name) if self.children.contains_key(name) => panic!("actor name {name} is already taken"),
       | Some(name) => name.to_owned(),

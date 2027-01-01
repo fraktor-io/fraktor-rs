@@ -18,7 +18,7 @@
 
 use std::fmt::Debug;
 
-use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+use fraktor_actor_kernel::kernel::UserValue;
 
 use crate::behavior_test_kit::test_inbox::TestInbox;
 
@@ -43,8 +43,13 @@ impl<R: Send + 'static> ReplyInbox<R> {
   ///
   /// Panics when the reply was already taken, or no reply was sent.
   pub fn receive_reply(&mut self) -> R {
+    self.take_reply().into_inner()
+  }
+
+  /// Takes the reply, which belongs to the inbox until the call returns.
+  fn take_reply(&mut self) -> UserValue<R> {
     match self.inbox.take() {
-      | Some(inbox) => inbox.receive_message(),
+      | Some(inbox) => UserValue::new(inbox.receive_message()),
       | None => panic!("Reply was already received"),
     }
   }
@@ -60,9 +65,9 @@ impl<R: Send + 'static> ReplyInbox<R> {
     R: PartialEq + Debug,
   {
     // Both replies belong to the inbox until the call returns.
-    let expected = DropOneByOne(vec![expected]);
-    let reply = DropOneByOne(vec![self.receive_reply()]);
-    assert!(reply[0] == expected[0], "Expected {:?} but received {:?}", expected[0], reply[0]);
+    let expected = UserValue::new(expected);
+    let reply = self.take_reply();
+    assert!(*reply == *expected, "Expected {:?} but received {:?}", *expected, *reply);
   }
 
   /// Asserts that no reply was sent.
@@ -76,8 +81,7 @@ impl<R: Send + 'static> ReplyInbox<R> {
   {
     match &self.inbox {
       | Some(inbox) if inbox.has_messages() => {
-        let reply = DropOneByOne(vec![self.receive_reply()]);
-        panic!("Expected no reply, but {:?} was received", reply[0])
+        panic!("Expected no reply, but {:?} was received", *self.take_reply())
       },
       | Some(_) => self,
       | None => panic!("Improper expectation of no reply: reply was already received"),

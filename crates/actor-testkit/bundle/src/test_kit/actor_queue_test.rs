@@ -58,7 +58,7 @@ fn a_message_taken_before_the_stop_and_put_back_after_it_goes_to_dead_letters() 
   let recipient = listener.ref_handle();
   let queue = TestActorQueue::new();
   queue.push(recipient.clone(), Message::new("put back"));
-  let taken = queue.take_next().expect("the queued message");
+  let taken = queue.take_next().into_inner().expect("the queued message");
   queue.post_stop(&recipient, system.dead_letters());
   queue.put_back(taken);
 
@@ -73,7 +73,7 @@ fn a_message_taken_after_the_stop_and_put_back_does_not_go_to_dead_letters_again
   let queue = TestActorQueue::new();
   queue.push(recipient.clone(), Message::new("put back"));
   queue.post_stop(&recipient, system.dead_letters());
-  let taken = queue.take_next().expect("the queued message");
+  let taken = queue.take_next().into_inner().expect("the queued message");
   queue.put_back(taken);
 
   expect_one_dead_letter(&mut listener, &recipient);
@@ -88,7 +88,7 @@ fn a_restarted_test_actor_keeps_a_put_back_message_out_of_dead_letters() {
   queue.push(recipient.clone(), Message::new("put back"));
   queue.post_stop(&recipient, system.dead_letters());
   queue.mark_started();
-  let taken = queue.take_next().expect("the queued message");
+  let taken = queue.take_next().into_inner().expect("the queued message");
   queue.put_back(taken);
 
   expect_one_dead_letter(&mut listener, &recipient);

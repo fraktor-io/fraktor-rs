@@ -92,9 +92,10 @@ impl<T: 'static> EffectQueue<T> {
     }
   }
 
-  /// Takes the oldest recorded effect out of the queue.
-  pub(crate) fn poll(&self) -> Option<Effect<T>> {
-    self.shared.0.lock().unwrap_or_else(PoisonError::into_inner).0.pop_front().map(|(_, effect)| effect)
+  /// Takes the oldest recorded effect out of the queue. Its drop keeps a panic inside.
+  pub(crate) fn poll(&self) -> DropOneByOne<Option<Effect<T>>> {
+    let oldest = self.shared.0.lock().unwrap_or_else(PoisonError::into_inner).0.pop_front();
+    DropOneByOne(oldest.map(|(_, effect)| effect))
   }
 
   /// Returns whether no effect is recorded.
