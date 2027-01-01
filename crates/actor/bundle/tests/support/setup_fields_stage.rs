@@ -19,26 +19,24 @@
 
 use std::collections::BTreeSet;
 use std::panic::{catch_unwind, panic_any, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{CustomRouterRegistry, DeploymentSection};
 use fraktor_actor_kernel::kernel::actor::logging::LoggersSetup;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, ProviderSelection};
+use fraktor_actor_kernel::kernel::actor::ProviderSelection;
 use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput,
 };
-use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig;
 use fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup;
 use fraktor_actor_kernel::kernel::serialization::NullSerializer;
 use serde::Deserialize;
 
+use super::bystander::Bystander;
 use super::panicking_value::{Drops, PanickingValue};
 
 const POOL: &str = "pool-dispatcher";
@@ -213,42 +211,6 @@ impl Values {
 
   fn shared(&mut self) -> Arc<PanickingValue> {
     Arc::new(self.next())
-  }
-}
-
-/// Counts what it receives.
-struct Counter(Arc<AtomicUsize>);
-
-impl Actor for Counter {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    self.0.fetch_add(1, Ordering::Relaxed);
-    Ok(())
-  }
-}
-
-/// A system beside the setup, which has nothing to do with it.
-struct Bystander {
-  system: ActorSystem,
-  counter: ActorRef,
-  received: Arc<AtomicUsize>,
-}
-
-impl Bystander {
-  fn new() -> Self {
-    let received = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&received);
-    let mut system = ActorSystem::new("Bystander", Arc::new(ChannelBoundary::new()));
-    let counter = system.actor_of(Props::new(move || Counter(Arc::clone(&counted))));
-    system.run_until_idle();
-    Self { system, counter, received }
-  }
-
-  /// Returns whether an actor of the system still receives a message.
-  fn runs(&mut self) -> bool {
-    let before = self.received.load(Ordering::Relaxed);
-    self.counter.tell((), self.counter.no_sender());
-    self.system.run_until_idle();
-    self.received.load(Ordering::Relaxed) == before + 1
   }
 }
 

@@ -18,6 +18,7 @@
 //! setups of the kernel and real systems (#4028).
 
 mod support {
+  mod bystander;
   mod panicking_value;
   mod replay_trail;
   mod setup_fields_stage;
