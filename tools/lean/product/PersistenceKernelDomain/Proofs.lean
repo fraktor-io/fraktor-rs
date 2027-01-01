@@ -5,7 +5,7 @@ import PersistenceKernelDomain.Funs
 namespace PersistenceKernelDomain.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_persistence_domain
-open event_sourcing.sequence_nr event_sourcing.snapshot_selection_criteria event_sourcing.recovery
+open event_sourcing.persist_refusal event_sourcing.sequence_nr event_sourcing.snapshot_selection_criteria event_sourcing.recovery
 open clear_generation durable_state_revision
 open at_least_once_delivery.delivery_window at_least_once_delivery.redelivery_policy
 open effector.effector_phase effector.effector_event effector.command_decision
@@ -747,6 +747,111 @@ theorem eventsourced_mode_recovery_and_persist_disjoint (m : EventsourcedMode) :
         ¬(rec = true ∧ per = true) ∧
         (m = EventsourcedMode.Stopped → rec = false ∧ per = false) ⦄ ⦄ := by
   cases m <;> simp [EventsourcedMode.recovery_running, EventsourcedMode.can_persist]
+
+/- The number that the last one of `count` events gets in Pekko, without a limit. `internalPersist` and
+`internalPersistAll` call `nextSequenceNr()` once for each event, and each call adds one to the number of
+the event before it (`Eventsourced.scala:357-360,404-414,424-438,454-462,472-484`). `enqueue` and
+`enqueueBatch` of `persistence_classic_eventsourced_contract.qnt` number their events in the same way. -/
+def numberOfLastEvent (sequenceNr : Nat) : Nat → Nat
+  | 0 => sequenceNr
+  | count + 1 => numberOfLastEvent sequenceNr count + 1
+
+theorem number_of_last_event_eq (s n : Nat) : numberOfLastEvent s n = s + n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [numberOfLastEvent, ih, Nat.add_assoc]
+
+/- What an actor that may persist gets: a number that fits, or the refusal for one that does not. -/
+private theorem last_sequence_nr_when_persisting (m : EventsourcedMode) (s : U64) (c : Usize)
+    (hm : m = EventsourcedMode.ProcessingCommands ∨ m = EventsourcedMode.PersistingEvents) :
+    EventsourcedMode.last_sequence_nr_of m s c ⦃ r =>
+      (r = core.result.Result.Err PersistRefusal.SequenceNrOverflow ∧
+        U64.max < numberOfLastEvent s.val c.val) ∨
+      (∃ last, r = core.result.Result.Ok last ∧ last.val = numberOfLastEvent s.val c.val ∧
+        numberOfLastEvent s.val c.val ≤ U64.max) ⦄ := by
+  have hcan : EventsourcedMode.can_persist m = ok true := by
+    rcases hm with h | h <;> subst h <;> rfl
+  have hcast : (UScalar.cast .U64 c).val = c.val :=
+    UScalar.cast_val_mod_pow_greater_numBits_eq .U64 c (by
+      rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits, h])
+  unfold EventsourcedMode.last_sequence_nr_of
+  simp only [hcan, bind_ok, ↓reduceIte, lift, number_of_last_event_eq]
+  have hspec := U64.checked_add_bv_spec s (UScalar.cast .U64 c)
+  cases h : U64.checked_add s (UScalar.cast .U64 c) with
+  | none =>
+    rw [h] at hspec
+    simp only [WP.spec_ok, true_and, reduceCtorEq, false_and, exists_false, or_false]
+    scalar_tac
+  | some last =>
+    rw [h] at hspec
+    simp only [WP.spec_ok, reduceCtorEq, false_and, false_or]
+    exact ⟨last, rfl, by scalar_tac, by scalar_tac⟩
+
+/- `persist` and `persistAll` refuse every number of events, also none, as long as `recoveryRunning`
+is true (`Eventsourced.scala:404,424,454,472,572-575`; 615, 668 and 765-794 for the three states of the
+recovery). `refusedCallsAnswerTest` of `classic_persistence_leftover_drop_boundary.qnt` refuses such calls.
+An actor that has stopped persists nothing either. No other state gives this refusal. -/
+theorem eventsourced_last_sequence_nr_refuses_iff_not_persisting
+    (m : EventsourcedMode) (s : U64) (c : Usize) :
+    EventsourcedMode.last_sequence_nr_of m s c ⦃ r =>
+      r = core.result.Result.Err PersistRefusal.DuringReplay ↔
+        m = EventsourcedMode.WaitingRecoveryPermit ∨ m = EventsourcedMode.RecoveryStarted ∨
+        m = EventsourcedMode.Recovering ∨ m = EventsourcedMode.Stopped ⦄ := by
+  by_cases hm : m = EventsourcedMode.ProcessingCommands ∨ m = EventsourcedMode.PersistingEvents
+  · refine WP.spec_mono (last_sequence_nr_when_persisting m s c hm) ?_
+    rintro r (⟨hr, _⟩ | ⟨last, hr, _⟩) <;> subst hr <;> rcases hm with h | h <;> subst h <;> simp
+  · cases m <;> simp [EventsourcedMode.last_sequence_nr_of, EventsourcedMode.can_persist] at hm ⊢
+
+/- An actor that may persist refuses a batch exactly when Pekko's counter would pass `u64::MAX` within it. -/
+theorem eventsourced_last_sequence_nr_overflows_iff_above_max
+    (m : EventsourcedMode) (s : U64) (c : Usize) :
+    EventsourcedMode.last_sequence_nr_of m s c ⦃ r =>
+      r = core.result.Result.Err PersistRefusal.SequenceNrOverflow ↔
+        (m = EventsourcedMode.ProcessingCommands ∨ m = EventsourcedMode.PersistingEvents) ∧
+        U64.max < numberOfLastEvent s.val c.val ⦄ := by
+  by_cases hm : m = EventsourcedMode.ProcessingCommands ∨ m = EventsourcedMode.PersistingEvents
+  · refine WP.spec_mono (last_sequence_nr_when_persisting m s c hm) ?_
+    rintro r (⟨hr, h⟩ | ⟨last, hr, _, h⟩) <;> subst hr
+    · exact iff_of_true rfl ⟨hm, h⟩
+    · exact iff_of_false (by simp) (fun hlt => Nat.not_lt_of_le h hlt.2)
+  · cases m <;> simp [EventsourcedMode.last_sequence_nr_of, EventsourcedMode.can_persist] at hm ⊢
+
+/- Every accepted batch ends at the number that Pekko's counter reaches after one step for each event. -/
+theorem eventsourced_last_sequence_nr_counts_every_event
+    (m : EventsourcedMode) (s : U64) (c : Usize) :
+    EventsourcedMode.last_sequence_nr_of m s c ⦃ r =>
+      ∀ last, r = core.result.Result.Ok last ↔
+        (m = EventsourcedMode.ProcessingCommands ∨ m = EventsourcedMode.PersistingEvents) ∧
+        last.val = numberOfLastEvent s.val c.val ⦄ := by
+  by_cases hm : m = EventsourcedMode.ProcessingCommands ∨ m = EventsourcedMode.PersistingEvents
+  · refine WP.spec_mono (last_sequence_nr_when_persisting m s c hm) ?_
+    rintro r (⟨hr, h⟩ | ⟨n, hr, hn, _⟩) last <;> subst hr
+    · refine iff_of_false (by simp) (fun hl => ?_)
+      have hle : last.val ≤ U64.max := by scalar_tac
+      exact Nat.not_lt_of_le hle (hl.2 ▸ h)
+    · rw [core.result.Result.Ok.injEq]
+      exact ⟨fun h => h ▸ ⟨hm, hn⟩, fun h => UScalar.eq_of_val_eq (hn.trans h.2.symm)⟩
+  · cases m <;> simp [EventsourcedMode.last_sequence_nr_of, EventsourcedMode.can_persist] at hm ⊢
+
+/- The ends of the range for an actor that may persist. No events keep every number, `u64::MAX` included.
+One event gets the next number, which is `1` after `0` and `u64::MAX` after `u64::MAX - 1`. After
+`u64::MAX` no event gets one. -/
+theorem eventsourced_last_sequence_nr_at_its_bounds
+    (m : EventsourcedMode) (s : U64) (c : Usize)
+    (hm : m = EventsourcedMode.ProcessingCommands ∨ m = EventsourcedMode.PersistingEvents) :
+    EventsourcedMode.last_sequence_nr_of m s c ⦃ r =>
+      (c.val = 0 → r = core.result.Result.Ok s) ∧
+      (c.val = 1 → s.val = 0 → r = core.result.Result.Ok 1#u64) ∧
+      (c.val = 1 → s.val + 1 = U64.max → ∃ last, r = core.result.Result.Ok last ∧ last.val = U64.max) ∧
+      (0 < c.val → s.val = U64.max → r = core.result.Result.Err PersistRefusal.SequenceNrOverflow) ⦄ := by
+  refine WP.spec_mono (last_sequence_nr_when_persisting m s c hm) ?_
+  rintro r (⟨hr, h⟩ | ⟨last, hr, hl, h⟩) <;> subst hr <;> rw [number_of_last_event_eq] at h
+  · refine ⟨fun h0 => ?_, fun h1 h0 => ?_, fun h1 h0 => ?_, fun _ _ => rfl⟩ <;> scalar_tac
+  · rw [number_of_last_event_eq] at hl
+    refine ⟨fun h0 => ?_, fun h1 h0 => ?_, fun h1 h0 => ⟨last, rfl, by scalar_tac⟩, fun h1 h0 => ?_⟩
+    · exact congrArg _ (UScalar.eq_of_val_eq (by scalar_tac))
+    · exact congrArg _ (UScalar.eq_of_val_eq (by scalar_tac))
+    · scalar_tac
 
 /- `EventsourcedMode::next_processing_mode` enters `PersistingEvents` iff at least one stashing
 handler invocation is pending, and `ProcessingCommands` otherwise (`Eventsourced.scala:837-841,954-959,989-992`). -/

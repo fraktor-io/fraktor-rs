@@ -1171,6 +1171,7 @@ pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_stash_overf
 pub const fn fraktor_persistence_domain::effector::EventsourcedMode::can_persist(self) -> bool	persistence-eventsourced-mode
 pub const fn fraktor_persistence_domain::effector::EventsourcedMode::delete_messages_allowed(to_sequence_nr: u64, last_sequence_nr: u64) -> bool	persistence-eventsourced-mode
 pub const fn fraktor_persistence_domain::effector::EventsourcedMode::internal_stash_decision(stashed: u64, capacity: Option<u64>) -> CommandDecision	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::last_sequence_nr_of(self, sequence_nr: u64, count: usize) -> Result<u64, PersistRefusal>	persistence-eventsourced-mode
 pub const fn fraktor_persistence_domain::effector::EventsourcedMode::next_processing_mode(pending_stashing: u64) -> Self	persistence-eventsourced-mode
 pub const fn fraktor_persistence_domain::effector::EventsourcedMode::on_stashing_complete(pending_stashing: u64) -> u64	persistence-eventsourced-mode
 pub const fn fraktor_persistence_domain::effector::EventsourcedMode::recovery_running(self) -> bool	persistence-eventsourced-mode
@@ -3403,6 +3404,7 @@ pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
 pub enum fraktor_persistence_domain::effector::EffectorPhase	data-value
 pub enum fraktor_persistence_domain::effector::EventsourcedMode	data-value
 pub enum fraktor_persistence_domain::effector::StashOverflowStrategy	persistence-stash-capacity
+pub enum fraktor_persistence_domain::event_sourcing::PersistRefusal	data-value
 pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
 pub enum fraktor_persistence_domain::journal::ReplayFilterConfigError	data-value
 pub enum fraktor_persistence_domain::plugin_drain::PluginDrainAction	persistence-plugin-termination
@@ -11433,6 +11435,8 @@ pub fraktor_persistence_domain::effector::EventsourcedMode::WaitingRecoveryPermi
 pub fraktor_persistence_domain::effector::StashOverflowStrategy::Discard	persistence-stash-capacity
 pub fraktor_persistence_domain::effector::StashOverflowStrategy::Fail	persistence-stash-capacity
 pub fraktor_persistence_domain::effector::StashOverflowStrategy::Reply	persistence-stash-capacity
+pub fraktor_persistence_domain::event_sourcing::PersistRefusal::DuringReplay	data-value
+pub fraktor_persistence_domain::event_sourcing::PersistRefusal::SequenceNrOverflow	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::Custom { from_snapshot: SnapshotSelectionCriteria, to_sequence_nr: u64, replay_max: u64 }	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value

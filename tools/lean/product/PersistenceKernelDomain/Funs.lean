@@ -437,7 +437,7 @@ def effector.effector_phase.EffectorPhase.classic_stash_capacity
        ok (some i)
 
 /-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::recovery_running]:
-    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 42:2-44:3
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 43:2-45:3
     Visibility: public -/
 def effector.eventsourced_mode.EventsourcedMode.recovery_running
   (self : effector.eventsourced_mode.EventsourcedMode) : Result Bool := do
@@ -451,7 +451,7 @@ def effector.eventsourced_mode.EventsourcedMode.recovery_running
   | effector.eventsourced_mode.EventsourcedMode.Stopped => ok false
 
 /-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::can_persist]:
-    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 49:2-51:3
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 50:2-52:3
     Visibility: public -/
 def effector.eventsourced_mode.EventsourcedMode.can_persist
   (self : effector.eventsourced_mode.EventsourcedMode) : Result Bool := do
@@ -464,8 +464,31 @@ def effector.eventsourced_mode.EventsourcedMode.can_persist
   | effector.eventsourced_mode.EventsourcedMode.PersistingEvents => ok true
   | effector.eventsourced_mode.EventsourcedMode.Stopped => ok false
 
+/-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::last_sequence_nr_of]:
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 63:2-71:3
+    Visibility: public -/
+def effector.eventsourced_mode.EventsourcedMode.last_sequence_nr_of
+  (self : effector.eventsourced_mode.EventsourcedMode) (sequence_nr : Std.U64)
+  (count : Std.Usize) :
+  Result (core.result.Result Std.U64
+    event_sourcing.persist_refusal.PersistRefusal)
+  := do
+  let b ← effector.eventsourced_mode.EventsourcedMode.can_persist self
+  if b
+  then
+    let i ← lift (UScalar.cast .U64 count)
+    let o ← lift (U64.checked_add sequence_nr i)
+    match o with
+    | none =>
+      ok (core.result.Result.Err
+        event_sourcing.persist_refusal.PersistRefusal.SequenceNrOverflow)
+    | some last => ok (core.result.Result.Ok last)
+  else
+    ok (core.result.Result.Err
+      event_sourcing.persist_refusal.PersistRefusal.DuringReplay)
+
 /-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::next_processing_mode]:
-    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 56:2-62:3
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 76:2-82:3
     Visibility: public -/
 def effector.eventsourced_mode.EventsourcedMode.next_processing_mode
   (pending_stashing : Std.U64) :
@@ -476,14 +499,14 @@ def effector.eventsourced_mode.EventsourcedMode.next_processing_mode
   else ok effector.eventsourced_mode.EventsourcedMode.ProcessingCommands
 
 /-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::on_stashing_complete]:
-    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 67:2-69:3
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 87:2-89:3
     Visibility: public -/
 def effector.eventsourced_mode.EventsourcedMode.on_stashing_complete
   (pending_stashing : Std.U64) : Result Std.U64 := do
   ok (core.num.U64.saturating_sub pending_stashing 1#u64)
 
 /-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::delete_messages_allowed]:
-    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 76:2-78:3
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 96:2-98:3
     Visibility: public -/
 def effector.eventsourced_mode.EventsourcedMode.delete_messages_allowed
   (to_sequence_nr : Std.U64) (last_sequence_nr : Std.U64) : Result Bool := do
@@ -492,7 +515,7 @@ def effector.eventsourced_mode.EventsourcedMode.delete_messages_allowed
   else ok (to_sequence_nr <= last_sequence_nr)
 
 /-- [fraktor_persistence_domain::effector::eventsourced_mode::{fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode}::internal_stash_decision]:
-    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 83:2-94:3
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 103:2-114:3
     Visibility: public -/
 def effector.eventsourced_mode.EventsourcedMode.internal_stash_decision
   (stashed : Std.U64) (capacity : Option Std.U64) :

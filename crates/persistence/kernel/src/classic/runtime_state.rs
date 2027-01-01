@@ -52,7 +52,7 @@ use fraktor_actor_port::execution_host;
 use fraktor_persistence_domain::{
   at_least_once_delivery::is_wildcard_selection,
   effector::{CommandDecision, EventsourcedMode},
-  event_sourcing::{Recovery, SnapshotSelectionCriteria},
+  event_sourcing::{PersistRefusal, Recovery, SnapshotSelectionCriteria},
 };
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
@@ -168,11 +168,10 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
 
   /// Returns the number of the last one of `count` events, if the actor may persist them now.
   fn last_number_of(&self, count: usize) -> Result<u64, ActorError> {
-    if !self.mode.can_persist() {
-      return Err(EventsourcedError::PersistDuringReplay.into());
-    }
-    let last = u64::try_from(count).ok().and_then(|count| self.sequence_nr.checked_add(count));
-    last.ok_or_else(|| EventsourcedError::SequenceNrOverflow.into())
+    self.mode.last_sequence_nr_of(self.sequence_nr, count).map_err(|refusal| match refusal {
+      | PersistRefusal::DuringReplay => EventsourcedError::PersistDuringReplay.into(),
+      | PersistRefusal::SequenceNrOverflow => EventsourcedError::SequenceNrOverflow.into(),
+    })
   }
 
   pub(super) fn update_last_sequence_nr(&mut self, seq_nr: u64) {

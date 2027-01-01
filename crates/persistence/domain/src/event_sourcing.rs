@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Value objects that select snapshots and bound recovery replay of persistent actors.
+//! Value objects that select snapshots, bound the recovery replay of persistent actors and refuse their events.
 
+mod persist_refusal;
 mod recovery;
 mod sequence_nr;
 mod snapshot_selection_criteria;
@@ -24,6 +25,7 @@ mod snapshot_selection_criteria;
 #[path = "event_sourcing_test.rs"]
 mod tests;
 
+pub use persist_refusal::PersistRefusal;
 pub use recovery::Recovery;
 pub use sequence_nr::SequenceNr;
 pub use snapshot_selection_criteria::SnapshotSelectionCriteria;
