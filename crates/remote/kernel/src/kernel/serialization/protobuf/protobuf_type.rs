@@ -24,7 +24,9 @@ use alloc::{
 };
 use core::{any::Any, fmt};
 
-use fraktor_actor_kernel::kernel::{message::Message, serialization::SerializableTypes, sync::Arc};
+use fraktor_actor_kernel::kernel::{
+  drop_one_by_one::DropOneByOne, message::Message, serialization::SerializableTypes, sync::Arc,
+};
 
 use super::protobuf_serializer_error::ProtobufSerializerError;
 
@@ -38,8 +40,9 @@ pub(super) struct ProtobufType {
   parents: Vec<String>,
   has: fn(&Message) -> bool,
   register: fn(&mut SerializableTypes, &str),
-  writer: Arc<Writer>,
-  parser: Arc<Parser>,
+  /// Always there, as `parser` is. The drop of what either of them captured may panic.
+  writer: DropOneByOne<Option<Arc<Writer>>>,
+  parser: DropOneByOne<Option<Arc<Parser>>>,
 }
 
 impl ProtobufType {
@@ -66,8 +69,8 @@ impl ProtobufType {
       register: |types, name| {
         types.register::<T>(name);
       },
-      writer: Arc::from(Box::new(writer) as Box<Writer>),
-      parser: Arc::from(Box::new(parser) as Box<Parser>),
+      writer: DropOneByOne(Some(Arc::from(Box::new(writer) as Box<Writer>))),
+      parser: DropOneByOne(Some(Arc::from(Box::new(parser) as Box<Parser>))),
     }
   }
 
@@ -101,11 +104,13 @@ impl ProtobufType {
   }
 
   pub(super) fn write(&self, message: &Message) -> Result<Vec<u8>, ProtobufSerializerError> {
-    (self.writer)(message).map_err(|cause| ProtobufSerializerError::WriterFailed { class: self.name.clone(), cause })
+    let writer = self.writer.as_ref().expect("nobody takes the writer out");
+    writer(message).map_err(|cause| ProtobufSerializerError::WriterFailed { class: self.name.clone(), cause })
   }
 
   pub(super) fn parse(&self, bytes: &[u8]) -> Result<Message, ProtobufSerializerError> {
-    (self.parser)(bytes).map_err(|cause| ProtobufSerializerError::ParserFailed { class: self.name.clone(), cause })
+    let parser = self.parser.as_ref().expect("nobody takes the parser out");
+    parser(bytes).map_err(|cause| ProtobufSerializerError::ParserFailed { class: self.name.clone(), cause })
   }
 }
 

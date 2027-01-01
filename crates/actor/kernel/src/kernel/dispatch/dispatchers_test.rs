@@ -240,7 +240,7 @@ fn an_executor_of_the_module_stays_when_the_application_only_configures_the_disp
   ] {
     let merged = own.clone().with_fallback(&module);
     let [registration] = merged.executor_registrations() else { panic!("{own:?} loses the executor of the module") };
-    assert!(Arc::ptr_eq(&registration.factory, &made_by_module), "{own:?}");
+    assert!(Arc::ptr_eq(registration.factory(), &made_by_module), "{own:?}");
     assert!(registration.interceptor.is_some(), "{own:?} loses the interceptor of the module");
     assert_eq!(registration.throughput, Throughput::new(9), "{own:?}");
     assert_eq!(merged.kind_of(POOL), Some(DispatcherKind::ForkJoin), "{own:?}: the registration gives the kind");
@@ -265,7 +265,7 @@ fn an_executor_of_the_application_replaces_the_one_of_the_module() {
   let own = Dispatchers::with_defaults().with_executor(POOL, Arc::clone(&made_by_application), Throughput::new(3));
   let merged = own.with_fallback(&module);
   let [registration] = merged.executor_registrations() else { panic!("one executor for one dispatcher") };
-  assert!(Arc::ptr_eq(&registration.factory, &made_by_application));
+  assert!(Arc::ptr_eq(registration.factory(), &made_by_application));
   assert_eq!(merged.kind_of(POOL), Some(DispatcherKind::ForkJoin));
   assert_eq!(pool_settings(&merged, None), None);
 }

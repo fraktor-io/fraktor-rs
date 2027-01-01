@@ -23,6 +23,7 @@ use core::fmt;
 
 use super::deployment_section::DeploymentSection;
 use crate::kernel::actor::supervision::{ActorError, IntoCallbackResult};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::routing::router_config::CustomRouterConfig;
 use crate::kernel::sync::Arc;
 
@@ -41,7 +42,7 @@ type RouterFactory = Arc<dyn Fn(&DeploymentSection) -> Result<Arc<dyn CustomRout
 /// it cannot instantiate.
 #[derive(Clone, Default)]
 pub struct CustomRouterRegistry {
-  factories: BTreeMap<String, RouterFactory>,
+  factories: DropOneByOne<BTreeMap<String, RouterFactory>>,
 }
 
 impl CustomRouterRegistry {
@@ -65,11 +66,9 @@ impl CustomRouterRegistry {
     R: IntoCallbackResult<Arc<dyn CustomRouterConfig>>,
   {
     let factory = move |section: &DeploymentSection| factory(section).into_callback_result();
-    self.factories.insert(
-      String::from(name),
-      Arc::from(Box::new(factory)
-        as Box<dyn Fn(&DeploymentSection) -> Result<Arc<dyn CustomRouterConfig>, ActorError> + Send + Sync>),
-    );
+    let factory: RouterFactory = Arc::from(Box::new(factory)
+      as Box<dyn Fn(&DeploymentSection) -> Result<Arc<dyn CustomRouterConfig>, ActorError> + Send + Sync>);
+    drop(DropOneByOne(self.factories.insert(String::from(name), factory)));
     self
   }
 

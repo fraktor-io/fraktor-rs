@@ -21,6 +21,7 @@ use alloc::{string::String, vec, vec::Vec};
 use crate::kernel::{
   actor::{logging::LoggerSpec, setup::Setup},
   dispatch::DEFAULT_DISPATCHER_ID,
+  drop_one_by_one::DropOneByOne,
 };
 
 #[cfg(test)]
@@ -39,7 +40,7 @@ mod tests;
 /// [`DefaultLogger`]: crate::kernel::actor::logging::std_out::DefaultLogger
 #[derive(Clone, Debug)]
 pub struct LoggersSetup {
-  loggers: Vec<LoggerSpec>,
+  loggers: DropOneByOne<Vec<LoggerSpec>>,
   loggers_dispatcher: String,
 }
 
@@ -57,7 +58,8 @@ impl LoggersSetup {
   /// `pekko.loggers-dispatcher = "pekko.actor.default-dispatcher"`.
   #[must_use]
   pub fn defaults() -> Self {
-    Self { loggers: vec![LoggerSpec::default_logger()], loggers_dispatcher: String::from(DEFAULT_DISPATCHER_ID) }
+    let loggers = DropOneByOne(vec![LoggerSpec::default_logger()]);
+    Self { loggers, loggers_dispatcher: String::from(DEFAULT_DISPATCHER_ID) }
   }
 
   /// Replaces the configured `pekko.loggers` list.
@@ -66,7 +68,7 @@ impl LoggersSetup {
   /// startup, matching `event/Logging.scala:130-133`.
   #[must_use]
   pub fn with_loggers(mut self, loggers: Vec<LoggerSpec>) -> Self {
-    self.loggers = loggers;
+    self.loggers = DropOneByOne(loggers);
     self
   }
 

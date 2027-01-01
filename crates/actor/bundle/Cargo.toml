@@ -827,6 +827,16 @@ path = "tests/logged_failure_drop_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "kernel_setup_fields_drop_mbt_test"
+path = "tests/kernel_setup_fields_drop_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
+name = "kernel_setup_fields_drop_test"
+path = "tests/kernel_setup_fields_drop_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "ended_incarnation_drop_mbt_test"
 path = "tests/ended_incarnation_drop_mbt_test.rs"
 required-features = ["std"]

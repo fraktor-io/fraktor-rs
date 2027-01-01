@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 
-use fraktor_actor_kernel::kernel::{actor::Props, message::Message, sync::Arc};
+use fraktor_actor_kernel::kernel::{actor::Props, drop_one_by_one::DropOneByOne, message::Message, sync::Arc};
 
 use super::{RemoteDeploymentError, RemoteProps};
 
@@ -64,14 +64,14 @@ struct Registration {
 /// ```
 #[derive(Clone, Default)]
 pub struct ActorFactoryRegistry {
-  factories: BTreeMap<String, Registration>,
+  factories: DropOneByOne<BTreeMap<String, Registration>>,
 }
 
 impl ActorFactoryRegistry {
   /// A registry without classes: every deployment is refused.
   #[must_use]
   pub const fn new() -> Self {
-    Self { factories: BTreeMap::new() }
+    Self { factories: DropOneByOne(BTreeMap::new()) }
   }
 
   /// Registers how to create the class `class_name` from its constructor arguments. The factory gives

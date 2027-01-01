@@ -21,7 +21,7 @@
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::any::TypeId;
 
-use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::{actor::logging::LogLevel, drop_one_by_one::DropOneByOne};
 use fraktor_stream_domain::attributes::{AttributeEntry, AttributeKind, AttributeLookup};
 
 use crate::kernel::{error::StreamError, stage::CancellationStrategy, supervision::SupervisionDecider, sync::Arc};
@@ -65,17 +65,20 @@ pub use sync_processing_limit_attribute::SyncProcessingLimitAttribute;
 pub use unbatched_input_attribute::UnbatchedInputAttribute;
 
 /// Ordered collection of stream attributes, most-specific first (`Attributes.scala:54-383`).
+///
+/// The last owner of an attribute drops it. Pekko leaves the attributes to the garbage collector, which
+/// fails nobody. So each attribute goes by itself, and a panic of its `Drop` stays inside.
 #[derive(Debug, Clone)]
 pub struct Attributes {
-  attribute_list: Vec<Arc<dyn Attribute>>,
-  mandatory_map: BTreeMap<TypeId, Arc<dyn Attribute>>,
+  attribute_list: DropOneByOne<Vec<Arc<dyn Attribute>>>,
+  mandatory_map: DropOneByOne<BTreeMap<TypeId, Arc<dyn Attribute>>>,
 }
 
 impl Attributes {
   /// Returns an empty attribute set.
   #[must_use]
   pub const fn none() -> Self {
-    Self { attribute_list: Vec::new(), mandatory_map: BTreeMap::new() }
+    Self { attribute_list: DropOneByOne(Vec::new()), mandatory_map: DropOneByOne(BTreeMap::new()) }
   }
 
   /// Returns the default mandatory attributes used by `StreamMaterializer`.
@@ -205,24 +208,25 @@ impl Attributes {
     attribute_list.extend(other.attribute_list.iter().cloned());
     attribute_list.extend(self.attribute_list.iter().cloned());
     let mut mandatory_map = self.mandatory_map.clone();
-    for (type_id, attr) in &other.mandatory_map {
+    for (type_id, attr) in other.mandatory_map.iter() {
       let prev = mandatory_map.insert(*type_id, attr.clone());
       drop(prev);
     }
-    Self { attribute_list, mandatory_map }
+    Self { attribute_list: DropOneByOne(attribute_list), mandatory_map }
   }
 
   /// Prepends a single more-specific attribute (`Attributes.scala:198-205`).
   #[must_use]
   pub fn and_attribute<A: Attribute>(&self, attr: A) -> Self {
-    let boxed: Box<dyn Attribute> = Box::new(attr);
-    let arc: Arc<dyn Attribute> = Arc::from(boxed);
-    let mut attribute_list = Vec::with_capacity(self.attribute_list.len() + 1);
-    attribute_list.push(arc.clone());
+    let arc: Arc<dyn Attribute> = Arc::from(Box::new(attr) as Box<dyn Attribute>);
+    // The list owns the attribute before the code of the user runs, and drops it with care if that
+    // code panics.
+    let mut attribute_list = DropOneByOne(Vec::with_capacity(self.attribute_list.len() + 1));
+    attribute_list.push(arc);
     attribute_list.extend(self.attribute_list.iter().cloned());
     let mut mandatory_map = self.mandatory_map.clone();
-    if arc.is_mandatory() {
-      let prev = mandatory_map.insert(arc.attribute_type_id(), arc);
+    if attribute_list[0].is_mandatory() {
+      let prev = mandatory_map.insert(attribute_list[0].attribute_type_id(), attribute_list[0].clone());
       drop(prev);
     }
     Self { attribute_list, mandatory_map }

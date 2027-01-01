@@ -21,6 +21,7 @@ use core::{any::type_name, fmt};
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::WeakActorSystem, extension::ExtensionError},
+  drop_one_by_one::DropOneByOne,
   sync::Arc,
 };
 use fraktor_persistence_port::registry::ErasedDurableStateStore;
@@ -34,7 +35,8 @@ type StoreFactory =
 /// class of the `DurableStateStoreProvider` (`PersistencePlugin.scala:79-114`).
 #[derive(Clone)]
 pub struct DurableStateStoreSettings {
-  create: Arc<StoreFactory>,
+  /// Always there. The drop of what the factory of the user captured may panic.
+  create: DropOneByOne<Option<Arc<StoreFactory>>>,
   factory_name: &'static str,
 }
 
@@ -52,7 +54,8 @@ impl DurableStateStoreSettings {
     let erased = move |system: &WeakActorSystem, path: &str| {
       create(system, path).map(|store| Box::new(store) as Box<dyn ErasedDurableStateStore>)
     };
-    Self { create: Arc::from(Box::new(erased) as Box<StoreFactory>), factory_name: type_name::<F>() }
+    let create = Arc::from(Box::new(erased) as Box<StoreFactory>);
+    Self { create: DropOneByOne(Some(create)), factory_name: type_name::<F>() }
   }
 
   pub(super) const fn factory_name(&self) -> &'static str {
@@ -64,7 +67,8 @@ impl DurableStateStoreSettings {
     system: &WeakActorSystem,
     config_path: &str,
   ) -> Result<Box<dyn ErasedDurableStateStore>, ExtensionError> {
-    (self.create)(system, config_path)
+    let create = self.create.as_ref().expect("nobody takes the factory out");
+    create(system, config_path)
   }
 }
 

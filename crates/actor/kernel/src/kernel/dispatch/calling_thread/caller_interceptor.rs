@@ -20,6 +20,7 @@ use alloc::string::String;
 use core::fmt;
 
 use crate::kernel::dispatch::MessageDispatcherInterceptor;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::Arc;
 
 /// What the calling-thread dispatcher `id` reports to.
@@ -29,12 +30,23 @@ use crate::kernel::sync::Arc;
 #[derive(Clone)]
 pub(crate) struct CallerInterceptor {
   pub(crate) id: String,
-  pub(crate) interceptor: Arc<dyn MessageDispatcherInterceptor>,
+  /// Always there. Its `Drop` may panic.
+  interceptor: DropOneByOne<Option<Arc<dyn MessageDispatcherInterceptor>>>,
+}
+
+impl CallerInterceptor {
+  pub(crate) fn new(id: String, interceptor: Arc<dyn MessageDispatcherInterceptor>) -> Self {
+    Self { id, interceptor: DropOneByOne(Some(interceptor)) }
+  }
+
+  pub(crate) fn interceptor(&self) -> &Arc<dyn MessageDispatcherInterceptor> {
+    self.interceptor.as_ref().expect("nobody takes the interceptor out")
+  }
 }
 
 impl PartialEq for CallerInterceptor {
   fn eq(&self, other: &Self) -> bool {
-    self.id == other.id && Arc::ptr_eq(&self.interceptor, &other.interceptor)
+    self.id == other.id && Arc::ptr_eq(self.interceptor(), other.interceptor())
   }
 }
 

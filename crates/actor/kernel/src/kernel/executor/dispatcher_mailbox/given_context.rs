@@ -27,6 +27,7 @@ use alloc::boxed::Box;
 use fraktor_actor_port::DispatcherExecutorFactory;
 
 use super::DefaultExecutorFallback;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::{
   dispatch::{pool::ExecutionContextExecutor, Throughput},
   sync::Arc,
@@ -56,9 +57,9 @@ impl GivenContext {
   /// Returns what the dispatchers without an executor of their own fall back to.
   pub(super) fn fallback(&self, throughput: Throughput) -> DefaultExecutorFallback {
     DefaultExecutorFallback {
-      own: self.own.clone(),
-      given: Some(self.factory()),
-      pinned: if self.runs_default { self.registered.clone() } else { self.own.clone() },
+      own: DropOneByOne(self.own.clone()),
+      given: DropOneByOne(Some(self.factory())),
+      pinned: DropOneByOne(if self.runs_default { self.registered.clone() } else { self.own.clone() }),
       throughput,
     }
   }

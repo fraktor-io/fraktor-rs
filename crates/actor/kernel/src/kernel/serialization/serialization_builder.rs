@@ -57,7 +57,7 @@ impl SerializationBuilder {
     let mut cx =
       SerializerFactoryContext { system, types: &mut types, settings: &config, reference_bindings: Vec::new() };
 
-    let details = setup.as_ref().map_or_else(Vec::new, |setup| (setup.create)(&mut cx));
+    let details = setup.as_ref().map_or_else(Vec::new, |setup| setup.create(&mut cx));
     Self::check_creation(&cx)?;
     let serializers = Self::serializers(&config, setup.as_ref(), &mut cx, &details, &log)?;
     let rows = config.bindings.iter().chain(&cx.reference_bindings);
@@ -108,7 +108,7 @@ impl SerializationBuilder {
       return Ok(serializer);
     }
     setup
-      .and_then(|setup| setup.factories.get(name))
+      .and_then(|setup| setup.named_factory(name))
       .map(|factory| factory(cx))
       .ok_or_else(|| ExtensionError::new("ClassNotFoundException", format!("No serializer factory named [{name}]")))
   }
