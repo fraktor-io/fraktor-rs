@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask itf-cache <verify|generate|size-cap>` (#2879, #2887, #2888, #4084): hash-verified ITF
-//! trace cache management.
+//! `xtask itf-cache <verify|generate|size-cap|fetch|push>` (#2879, #2887, #2888, #4084):
+//! hash-verified ITF trace cache management.
 
 mod domain;
 mod generate;
 mod layout_issue;
 mod manifest_dir;
 mod qnt_closure;
+mod remote;
 mod size_cap;
 mod verify;
 
@@ -26,13 +27,15 @@ const USAGE: &str = "usage:\n  xtask itf-cache verify [--root <dir>] [--manifest
 
 pub fn execute(args: &[String]) -> Result<(), String> {
   let Some((sub, rest)) = args.split_first() else {
-    return Err(USAGE.to_owned());
+    return Err(format!("{USAGE}\n{}", remote::USAGE));
   };
   match sub.as_str() {
     | "verify" => execute_verify(rest),
     | "generate" => execute_generate(rest),
     | "size-cap" => execute_size_cap(rest),
-    | other => Err(format!("unknown itf-cache subcommand `{other}`\n{USAGE}")),
+    | "fetch" => remote::execute_fetch(rest),
+    | "push" => remote::execute_push(rest),
+    | other => Err(format!("unknown itf-cache subcommand `{other}`\n{USAGE}\n{}", remote::USAGE)),
   }
 }
 

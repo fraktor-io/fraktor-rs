@@ -59,3 +59,5 @@ import ItfCache
 #print axioms itf_cache_domain.SizeCap.size_cap_verdict_iff
 #print axioms itf_cache_domain.SizeCap.ratchet_verdict_iff
 #print axioms itf_cache_domain.SizeCap.gate_bounds_every_trace
+#print axioms itf_cache_domain.FetchSource.source_verdict_iff
+#print axioms itf_cache_domain.FetchSource.step_makes_progress

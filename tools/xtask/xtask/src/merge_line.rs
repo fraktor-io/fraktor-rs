@@ -11,7 +11,7 @@ mod graphql;
 #[cfg(test)]
 #[path = "merge_line_test.rs"]
 mod tests;
-mod time;
+pub(crate) mod time;
 mod types;
 
 use graphql::{apply, armed_files, read_line, GhRunner, RetryingRunner, Runner};
