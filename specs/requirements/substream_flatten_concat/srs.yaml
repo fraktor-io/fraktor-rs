@@ -13,8 +13,8 @@ requirements:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2802-2863
 - id: SRS-SFC-001
   parent: SRS-SFC-000
-  title: 同時稼働ソース上限・連結順序・null 非送出・停止時全解放・再入二重送出防止
-  description: 稼働中ソース総数は上限を超えず、FlattenConcat は先頭ソース未完了の間に後続を先行送出せず、Success(null) で null を送出せず、終了時に全 SubSinkInlet と滞留ソースをキャンセルし、コールバック再入で二重 push しないこと。
+  title: 同時稼働ソース上限・連結順序・null 非送出・停止時全解放・再入二重送出防止・要素が分かるソースの直接読み取り
+  description: 稼働中ソース総数は上限を超えず、FlattenConcat は先頭ソース未完了の間に後続を先行送出せず、Success(null) で null を送出せず、終了時に全 SubSinkInlet と滞留ソースをキャンセルし、コールバック再入で二重 push せず、実行せずに要素または失敗が分かるソースは実体化しないこと。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:74-259

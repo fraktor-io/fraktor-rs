@@ -337,7 +337,6 @@ crates/stream/kernel/specs/interface/stream_timeout_stages_contract.qnt  # moved
 crates/stream/kernel/specs/interface/stream_timers_timeout_contract.qnt  # moved from crates/stream/kernel/specs/stream_timers_timeout.qnt
 crates/stream/kernel/specs/interface/stream_typed_actor_flow_contract.qnt  # moved from crates/stream/kernel/specs/stream_typed_actor_flow.qnt
 crates/stream/kernel/specs/interface/stream_typed_actor_flow_ordering_contract.qnt  # moved from crates/stream/kernel/specs/stream_typed_actor_flow_ordering.qnt
-crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt  # moved from crates/stream/kernel/specs/substream_flatten_concat.qnt
 crates/stream/kernel/specs/interface/supervision_recovery_contract.qnt  # moved from crates/stream/kernel/specs/supervision_recovery.qnt
 crates/stream/kernel/specs/interface/supervisor_interpreter_abort_contract.qnt  # moved from crates/stream/kernel/specs/supervisor_interpreter_abort.qnt
 crates/stream/kernel/specs/interface/throttle_token_bucket_contract.qnt  # moved from crates/stream/kernel/specs/throttle_token_bucket.qnt
