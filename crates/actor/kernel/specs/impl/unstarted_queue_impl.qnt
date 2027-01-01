@@ -16,13 +16,16 @@
 //                       custom queue may send a system message or a normal
 //                       message to its own mailbox from here without
 //                       deadlocking.
+//   send              : a normal message sent while nobody holds the move lock.
 //   reentrantSend     : a normal message sent by the same guardian thread from
 //                       inside the custom queue re-enters the move lock
-//                       immediately and appends to the buffer in FIFO order.
+//                       immediately and appends to the buffer in FIFO order
+//                       (or is refused at once if the mailbox closed).
 //   startExternalSend : a normal message sent from another thread while the
 //                       move holds the re-entrant lock waits for the move lock
-//                       to release, then delivers behind all moved messages
-//                       (or goes to dead letters if the mailbox closed).
+//                       to release, whether the mailbox is open or closed. It
+//                       then lands behind all moved messages (or goes to dead
+//                       letters if the mailbox closed).
 //   advanceMove       : loops to the next buffered message, or settles onto
 //                       the real queue and releases the move lock (leaving
 //                       `settled` false if the mailbox closed).
@@ -36,6 +39,9 @@
 //   (`actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250`)
 //   under a `ReentrantLock` (`:214`) that `sendMessage` (`:267-290`) waits for
 //   up to `unstarted-push-timeout` (`actor/src/main/resources/reference.conf:145`).
+//   `point` starts the new cell before it calls `replaceWith` (`:112-135`), so
+//   the actor can end during the move. `sendMessage` takes the lock before it
+//   looks at the cell, so a sender waits then as well (#4086).
 //   Because the lock is re-entrant, a custom queue calling back on the moving
 //   thread re-enters immediately and appends to the buffer.
 // - `Mailbox.cleanUp` drains a closed mailbox outside every lock
@@ -47,6 +53,9 @@
 //   non-blocking (`no_std`) hosts without context IDs or wait signals, the
 //   move buffers concurrent sends without holding a lock across the real queue
 //   (no counterpart in Pekko).
+// - A closed mailbox refuses a re-entrant send at once. Pekko appends it to the
+//   queue of the `UnstartedCell` (`:267-275`), and the loop of `replaceWith`
+//   sends it to the ended cell (`:242-246`). It is a dead letter both ways.
 // - This model caps concurrent external waiting senders to one so wakeup order
 //   after releasing the move lock is deterministic during replay; the timeout
 //   branch is tested directly in `unstarted_queue_test.rs`.
@@ -100,6 +109,7 @@ module unstarted_queue {
   pure val SettleOnceClosed: Mode = 3
   pure val PutInsideTheGate: Mode = 4
   pure val DropReentrantSend: Mode = 5
+  pure val RefuseWithoutTheLock: Mode = 6
   pure val replayMode = Normal
 
   type Action =
@@ -212,9 +222,8 @@ module unstarted_queue {
 
   // ---- senders -------------------------------------------------------------
 
-  // A send when the move is not actively holding `move_lock`, or when the
-  // mailbox is already closed (which refuses immediately without touching
-  // `move_lock`).
+  // A send while nobody holds `move_lock`, which the sender enters without
+  // waiting (`RepointableActorRef.scala:267-290`).
   action send(m: int, mode: Mode): bool = {
     val refuses = if (settled) queueClosed else closer != Open
     val nextAccepted = if (refuses) accepted else accepted + 1
@@ -226,7 +235,7 @@ module unstarted_queue {
     val e2 = if (m == 2) sent else m2
     val e3 = if (m == 3) sent else m3
     all {
-      guardian != Moving or closer != Open,
+      guardian != Moving,
       nextUnsent(m),
       mode == mode,
       lastAction' = Send({ m: m }),
@@ -238,20 +247,23 @@ module unstarted_queue {
     }
   }
 
-  // An external thread sends while the guardian holds `move_lock` on an open
-  // mailbox: it waits on `move_lock` until the move releases it.
+  // An external thread sends while the guardian holds `move_lock`
+  // (`RepointableActorRef.scala:214, 224-250`): it waits on `move_lock` until
+  // the move releases it. A closed mailbox changes nothing about that, because
+  // the sender takes the lock before it looks (`:112-135`, `:267-290`).
   action startExternalSend(m: int, mode: Mode): bool = {
     val overtakes = mode == OvertakeTheMove
+    val refusesAtOnce = mode == RefuseWithoutTheLock and closer != Open
     val nextAccepted = if (overtakes) accepted + 1 else accepted
     val sent =
       if (overtakes) { stage: Queued, place: howMany(Queued) + 1, order: nextAccepted }
+      else if (refusesAtOnce) { stage: Refused, place: 0, order: 0 }
       else { stage: WaitingForLock, place: 1, order: 0 }
     val e1 = if (m == 1) sent else m1
     val e2 = if (m == 2) sent else m2
     val e3 = if (m == 3) sent else m3
     all {
       guardian == Moving,
-      closer == Open,
       howMany(WaitingForLock) == 0,
       nextUnsent(m),
       lastAction' = StartExternalSend({ m: m }),
@@ -264,13 +276,15 @@ module unstarted_queue {
   }
 
   // A custom queue sends a normal message to its own mailbox on the moving
-  // guardian thread: `move_lock` is re-entrant, so it enters immediately and
-  // appends to `buffer` in FIFO order.
+  // guardian thread: `move_lock` is re-entrant (`RepointableActorRef.scala:214`),
+  // so it enters immediately, also while an external sender waits. An open
+  // mailbox appends the message to `buffer` in FIFO order (`:267-275`), and a
+  // closed one refuses it.
   action reentrantSend(m: int, mode: Mode): bool = {
-    val dropped = mode == DropReentrantSend
-    val nextAccepted = if (dropped) accepted else accepted + 1
+    val refuses = mode == DropReentrantSend or closer != Open
+    val nextAccepted = if (refuses) accepted else accepted + 1
     val sent =
-      if (dropped) { stage: Refused, place: 0, order: 0 }
+      if (refuses) { stage: Refused, place: 0, order: 0 }
       else { stage: InBuffer, place: howMany(InBuffer) + 1, order: nextAccepted }
     val e1 = if (m == 1) sent else m1
     val e2 = if (m == 2) sent else m2
@@ -278,7 +292,6 @@ module unstarted_queue {
     all {
       guardian == Moving,
       not(atPut),
-      closer == Open,
       nextUnsent(m),
       lastAction' = ReentrantSend({ m: m }),
       m1' = e1, m2' = e2, m3' = e3,
@@ -363,6 +376,8 @@ module unstarted_queue {
   // - If open and more messages are in `buffer`, pops the next one into hand.
   // - If open and `buffer` is empty, marks `settled` and releases `move_lock`,
   //   letting any waiting external sender enqueue behind all moved messages.
+  // The lock is released after the whole move (`RepointableActorRef.scala:224-250`),
+  // and only then does the waiting sender look at the cell (`:267-290`).
   action advanceMove(mode: Mode): bool = {
     val staysOpen = closer == Open
     val buffered = howMany(InBuffer)
@@ -468,7 +483,7 @@ module unstarted_queue {
   action step = any {
     {
       nondet m = 1.to(3).oneOf()
-      if (guardian == Moving and closer == Open)
+      if (guardian == Moving)
         any {
           startExternalSend(m, replayMode),
           reentrantSend(m, replayMode),
@@ -504,12 +519,21 @@ module unstarted_queue {
   // The mailbox answers its own queue, whoever called the queue.
   val theQueueGetsAnAnswer = answer != NoAnswer
 
+  // A concurrent sender gets no answer before the move releases `move_lock`,
+  // open mailbox or not (`RepointableActorRef.scala:214, 224-250, 267-290`).
+  val externalSenderWaits = match lastAction {
+    | StartExternalSend(sent) =>
+      (if (sent.m == 1) m1 else if (sent.m == 2) m2 else m3).stage == WaitingForLock
+    | _ => true
+  }
+
   val invariant = all {
     contractKept,
     firstInFirstOut,
     nothingLeftBehind,
     refusedOnlyOnceClosed,
     theQueueGetsAnAnswer,
+    externalSenderWaits,
   }
 
   // ---- runs ----------------------------------------------------------------
@@ -547,12 +571,19 @@ module unstarted_queue {
       .then(send(3, Normal)).then(drain)
       .expect(isAt(m1, Drained, 1) and m2.stage == Refused and m3.stage == Refused and invariant)
 
+  // The actor ended during the move. A concurrent sender still waits on
+  // `move_lock` and is refused once the move releases it, while the guardian
+  // thread re-enters the lock and is refused at once
+  // (`RepointableActorRef.scala:112-135, 214, 224-250, 267-290`).
   run aSendAfterACloseDuringTheMoveIsRefusedTest =
-    init.then(send(1, Normal)).then(beginMove(Normal)).then(close).then(send(2, Normal))
-      .expect(m2.stage == Refused and invariant)
+    init.then(send(1, Normal)).then(beginMove(Normal)).then(close).then(startExternalSend(2, Normal))
+      .expect(isAt(m2, WaitingForLock, 1) and invariant)
       .then(putOnTheQueue(Normal)).expect(answer == TurnedAway and isAt(m1, Queued, 1) and invariant)
-      .then(drain).then(advanceMove(Normal)).then(send(3, Normal))
-      .expect(isAt(m1, Drained, 1) and m2.stage == Refused and m3.stage == Refused and invariant)
+      .then(reentrantSend(3, Normal))
+      .expect(isAt(m2, WaitingForLock, 1) and m3.stage == Refused and invariant)
+      .then(drain).expect(isAt(m1, Drained, 1) and isAt(m2, WaitingForLock, 1) and invariant)
+      .then(advanceMove(Normal))
+      .expect(isAt(m1, Drained, 1) and m2.stage == Refused and m3.stage == Refused and not(settled) and invariant)
 
   // The mailbox closed before its queue was built, which never takes over.
   run aCloseBeforeTheMoveLeavesNothingTest =
@@ -593,6 +624,13 @@ module unstarted_queue {
     init.then(send(1, Normal)).then(beginMove(Normal)).then(putOnTheQueue(Normal)).expect(invariant)
       .then(reentrantSend(2, DropReentrantSend))
       .expect(not(refusedOnlyOnceClosed) and m2.stage == Refused)
+
+  // A closed mailbox that answers before it takes `move_lock` has no counterpart
+  // in Pekko (`RepointableActorRef.scala:267-290`).
+  run refuseWithoutTheLockTest =
+    init.then(send(1, Normal)).then(beginMove(Normal)).then(close).expect(invariant)
+      .then(startExternalSend(2, RefuseWithoutTheLock))
+      .expect(not(externalSenderWaits) and guardian == Moving and m2.stage == Refused)
 }
 
 // `invariant` is proved by induction (#3176): `facts` and `invariant` hold in `init`, and one step

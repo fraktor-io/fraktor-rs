@@ -128,6 +128,11 @@ impl<T: Send + 'static> Stopping<T> {
     self.next_stop()
   }
 
+  /// Returns whether the thread has done its work, without waiting for it.
+  pub(super) fn has_ended(&self) -> bool {
+    self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+  }
+
   /// Lets the thread continue without waiting for its next stop or exit.
   pub(super) fn resume(&self) -> Result {
     self.go_on.as_ref().ok_or_else(|| mismatch("the thread has already ended".into()))?.send(())?;

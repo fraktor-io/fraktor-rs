@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/unstarted_queue.qnt` traces against
+//! Model-based tests that replay `specs/impl/unstarted_queue_impl.qnt` traces against
 //! the real mailbox of an attached actor via `quint-connect` (#95, #2528, #2439).
 //!
 //! The guardian's turn is one call of the real `Mailbox::build_unstarted_queue`
@@ -26,8 +26,9 @@
 //! both system messages (`WayBack`) and re-entrant normal messages
 //! (`ReentrantSend`) to its own mailbox. External senders arriving during the
 //! move (`StartExternalSend`) run on another thread and wait on `move_lock`
-//! until the move finishes. The close runs `Mailbox::close` on another thread,
-//! never waiting on `move_lock`.
+//! until the move finishes, also when the mailbox has closed meanwhile (#4086).
+//! No replayed sender may wait out the push timeout. The close runs
+//! `Mailbox::close` on another thread, never waiting on `move_lock`.
 
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -48,6 +49,7 @@ use serde::{Deserialize, Deserializer};
 use super::queue_stops_test::{mismatch, stop, Answer, At, CallingQueue, Stopping, WayBack};
 use super::{envelope, number, Keeper, Mailbox};
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::configuration::UnstartedPushTimeout;
 use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, UnboundedQueue, UnstartedQueue};
 use crate::kernel::dispatch::{RunLimits, Throughput};
@@ -175,7 +177,7 @@ enum AfterPut {
 struct AfterPutGate {
   arrived: mpsc::Sender<()>,
   commands: Mutex<mpsc::Receiver<AfterPut>>,
-  results: mpsc::Sender<result::Result<(), i64>>,
+  results: mpsc::Sender<result::Result<(), Refused>>,
   mailbox: OnceLock<Weak<Mailbox<Keeper>>>,
 }
 
@@ -192,11 +194,8 @@ impl AfterPutGate {
       match command {
         | Ok(AfterPut::ReentrantSend(message)) => {
           let mailbox = self.mailbox.get().and_then(Weak::upgrade).expect("the mailbox of the queue");
-          let outcome = WayBack::without_stops(|| {
-            mailbox
-              .enqueue(envelope(u32::try_from(message).expect("small message id")))
-              .map_err(|refused| i64::from(number(&refused.into_one())))
-          });
+          let outcome =
+            WayBack::without_stops(|| mailbox.enqueue(envelope(u32::try_from(message).expect("small message id"))));
           if self.results.send(outcome).is_err() {
             return;
           }
@@ -270,7 +269,9 @@ impl MessageQueue for NotedQueue {
 #[derive(Default)]
 struct Reached {
   external_waited: AtomicUsize,
+  external_waited_once_closed: AtomicUsize,
   reentrant_sent: AtomicUsize,
+  reentrant_refused_once_closed: AtomicUsize,
   closed_during_the_move: AtomicUsize,
   drained_during_the_move: AtomicUsize,
   handed_back: AtomicUsize,
@@ -286,7 +287,7 @@ struct MoveDriver {
   external: Option<(i64, Stopping<result::Result<(), Refused>>)>,
   closing: Option<Stopping<Vec<Envelope>>>,
   arrived: mpsc::Receiver<()>,
-  reentrant_results: mpsc::Receiver<result::Result<(), i64>>,
+  reentrant_results: mpsc::Receiver<result::Result<(), Refused>>,
   reached: Arc<Reached>,
   mailbox: Arc<Mailbox<Keeper>>,
   real: Arc<NotedQueue>,
@@ -320,7 +321,8 @@ impl Default for MoveDriver {
       after_put: Arc::clone(&after_put),
     });
     let built: Arc<dyn MessageQueue> = Arc::clone(&real) as _;
-    let unstarted = Arc::new(UnstartedQueue::new(Box::new(move || Arc::clone(&built)), &SpinLockFactory));
+    let unstarted = UnstartedQueue::new(Box::new(move || Arc::clone(&built)), &SpinLockFactory);
+    let unstarted = Arc::new(unstarted.with_push_timeout(dilated(UnstartedPushTimeout::defaults().duration())));
     let queue: Arc<dyn MessageQueue> = Arc::new(Arc::clone(&unstarted));
     let queue = Arc::new(CallingQueue { way_back: Arc::clone(&way_back), ..CallingQueue::new(queue) });
     let limits = RunLimits::new(Throughput::new(5));
@@ -366,15 +368,25 @@ impl MoveDriver {
     self.mailbox.unstarted_queue().expect("an attached actor").is_settled()
   }
 
+  /// Notes that the closed mailbox handed `message` back to its sender. Any other refusal is a
+  /// mismatch, above all one of a sender that waited out the push timeout.
+  fn note_refused(&mut self, message: i64, refused: &Refused) -> Result {
+    let why = match refused {
+      | Refused::Closed(envelope) if i64::from(number(envelope)) == message => {
+        self.refused.insert(message);
+        return Ok(());
+      },
+      | Refused::Closed(envelope) => format!("got {} back", number(envelope)),
+      | Refused::TimedOut(_) => "waited for `move_lock` until the push timeout ran out".into(),
+      | Refused::Full(_) => "found the mailbox full".into(),
+      | Refused::Late(_) => "got what came after the last drain".into(),
+    };
+    Err(mismatch(format!("the sender of {message} {why}")).into())
+  }
+
   fn send(&mut self, message: i64) -> Result {
     match self.mailbox.enqueue(envelope(u32::try_from(message)?)) {
-      | Err(refused) => {
-        let refused = refused.into_one();
-        if i64::from(number(&refused)) != message {
-          return Err(mismatch(format!("the sender of {message} got {} back", number(&refused))).into());
-        }
-        self.refused.insert(message);
-      },
+      | Err(refused) => self.note_refused(message, &refused)?,
       | Ok(()) => {
         if self.guardian() == Guardian::Waiting {
           self.in_buffer.push(message);
@@ -397,8 +409,26 @@ impl MoveDriver {
     // Let the external sender proceed into `move_lock.enter_within(...)` and block.
     sending.resume()?;
     self.reached.external_waited.fetch_add(1, Ordering::Relaxed);
+    if self.closer != Closer::Open {
+      self.reached.external_waited_once_closed.fetch_add(1, Ordering::Relaxed);
+    }
     self.external = Some((message, sending));
     Ok(())
+  }
+
+  /// The external sender that still waits on `move_lock`. One that has its answer does not.
+  fn waiting(&self) -> Option<i64> {
+    self.external.as_ref().filter(|(_, sending)| !sending.has_ended()).map(|(message, _)| *message)
+  }
+
+  /// Joins the external sender, which the end of the move has let into `move_lock`.
+  fn end_external_send(&mut self) -> Result {
+    let Some((message, sending)) = self.external.take() else { return Ok(()) };
+    match sending.ends()? {
+      | Ok(()) if self.real.holds().contains(&message) => Ok(()),
+      | Ok(()) => Err(mismatch(format!("external waiter {message} returned Ok but is not on real")).into()),
+      | Err(refused) => self.note_refused(message, &refused),
+    }
   }
 
   fn reentrant_send(&mut self, message: i64) -> Result {
@@ -414,10 +444,8 @@ impl MoveDriver {
         self.in_buffer.push(message);
       },
       | Err(refused) => {
-        if refused != message {
-          return Err(mismatch(format!("re-entrant sender of {message} got {refused} back")).into());
-        }
-        self.refused.insert(message);
+        self.note_refused(message, &refused)?;
+        self.reached.reentrant_refused_once_closed.fetch_add(1, Ordering::Relaxed);
       },
     }
     Ok(())
@@ -491,6 +519,9 @@ impl MoveDriver {
     if self.at_put {
       return Err(mismatch("advance_move called while guardian is still at At::Put".into()).into());
     }
+    if self.external.is_some() && self.waiting().is_none() {
+      return Err(mismatch("the external sender did not wait for the end of the move".into()).into());
+    }
     let commands = self.commands.as_ref().ok_or_else(|| mismatch("the guardian gate is closed".into()))?;
     commands.send(AfterPut::Continue)?;
     let turn = self.turn.take().ok_or_else(|| mismatch("the guardian has not begun".into()))?;
@@ -515,22 +546,7 @@ impl MoveDriver {
           );
         }
         self.reached.handed_back.fetch_add(handed_back.len(), Ordering::Relaxed);
-        if let Some((waiting_msg, external)) = self.external.take() {
-          match external.ends()? {
-            | Ok(()) => {
-              if !self.real.holds().contains(&waiting_msg) {
-                return Err(mismatch(format!("external waiter {waiting_msg} returned Ok but is not on real")).into());
-              }
-            },
-            | Err(refused) => {
-              let refused = refused.into_one();
-              if i64::from(number(&refused)) != waiting_msg {
-                return Err(mismatch(format!("external waiter {waiting_msg} got {} back", number(&refused))).into());
-              }
-              self.refused.insert(waiting_msg);
-            },
-          }
-        }
+        self.end_external_send()?;
       },
       | Some(other) => return Err(mismatch(format!("guardian stopped unexpectedly at {other:?}")).into()),
     }
@@ -582,7 +598,7 @@ impl State<MoveDriver> for MoveState {
     Ok(Self {
       in_buffer: driver.in_buffer.clone(),
       in_hand: driver.in_hand.clone(),
-      waiting: driver.external.as_ref().map(|(message, _)| *message),
+      waiting: driver.waiting(),
       queued,
       handled: driver.handled.clone(),
       drained: driver.drained.clone(),
@@ -675,7 +691,11 @@ fn unstarted_queue_mbt() {
     run_mbt("unstarted_queue_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
     if env::var("QUINT_SEED").is_err() {
       assert!(reached.external_waited.load(Ordering::Relaxed) > 0, "no trace blocked an external sender on move_lock");
+      let waited_once_closed = reached.external_waited_once_closed.load(Ordering::Relaxed);
+      assert!(waited_once_closed > 0, "no external sender waited on move_lock for a closed mailbox");
       assert!(reached.reentrant_sent.load(Ordering::Relaxed) > 0, "no trace sent re-entrantly from the custom queue");
+      let reentrant_refused = reached.reentrant_refused_once_closed.load(Ordering::Relaxed);
+      assert!(reentrant_refused > 0, "no closed mailbox refused a re-entrant send");
       assert!(reached.closed_during_the_move.load(Ordering::Relaxed) > 0, "no trace closed during the move");
       assert!(reached.drained_during_the_move.load(Ordering::Relaxed) > 0, "no trace drained while move held lock");
       assert!(reached.handed_back.load(Ordering::Relaxed) > 0, "no guardian found the mailbox closed during the move");
@@ -730,6 +750,16 @@ fn unstarted_queue_mbt_rejects_each_mutant() {
             && rust.in_buffer.len() == model.in_buffer.len() + 1
         }),
         "ReentrantSend",
+      ),
+      (
+        mutant("refuseWithoutTheLockTest", "pure val replayMode = RefuseWithoutTheLock", |model, rust| {
+          rust.closed
+            && rust.guardian == Guardian::Moving
+            && model.waiting.is_none()
+            && rust.waiting.is_some()
+            && model.refused.len() == rust.refused.len() + 1
+        }),
+        "StartExternalSend",
       ),
     ];
     assert_all_rejected(controls.iter().map(|(control, at)| {
