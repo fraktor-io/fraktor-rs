@@ -11,7 +11,7 @@
 
 ## 依存関係を追加する
 
-`fraktor-rs` の各クレートはまだ crates.io に公開されていません（`publish = false`）。新しいバイナリクレートを作成し、`fraktor-actor-typed` と `fraktor-actor-typed-kernel` を Git 依存として追加します。
+新しいバイナリクレートを作成し、`fraktor-actor-typed` と `fraktor-actor-typed-kernel` を追加します。下の依存関係は、どちらも `main` に追従する Git から取得します。リリース済みのバージョンは、crates.io の [`fraktor-actor-typed`](https://crates.io/crates/fraktor-actor-typed)（[docs.rs](https://docs.rs/fraktor-actor-typed/latest/fraktor_actor_typed/)）と [`fraktor-actor-typed-kernel`](https://crates.io/crates/fraktor-actor-typed-kernel)（[docs.rs](https://docs.rs/fraktor-actor-typed-kernel/latest/fraktor_actor_typed_kernel/)）にあります。
 
 ```sh
 cargo new fraktor-hello
