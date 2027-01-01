@@ -18,8 +18,12 @@
 //! do, also when its dispatchers run on threads.
 
 use std::{
-  sync::{Arc, Condvar, Mutex},
-  time::Duration,
+  future::Future,
+  pin::pin,
+  sync::{atomic::Ordering, Arc, Condvar, Mutex},
+  task::{Context, Wake, Waker},
+  thread::{self, Thread},
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -46,7 +50,7 @@ use fraktor_stream_kernel::kernel::{
 use super::{
   drive::{dilated, drive_until},
   log_records::LogRecords,
-  started_supervisor::await_supervisor,
+  started_supervisor::{await_supervisor, run_empty_island},
 };
 
 /// Counts the mailbox runs that thread pools have taken and not finished.
@@ -114,6 +118,30 @@ impl DispatcherExecutorFactory for CountedPools {
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
     Box::new(CountedPool { pool: self.pools.create_pinned(name), runs: self.runs.clone() })
   }
+}
+
+/// Wakes the thread that waits for a future.
+struct Unpark(Thread);
+
+impl Wake for Unpark {
+  fn wake(self: Arc<Self>) {
+    self.0.unpark();
+  }
+}
+
+/// Sleeps until other threads have completed `future`, and returns whether they did so in time.
+fn completes_elsewhere(future: impl Future) -> bool {
+  let mut future = pin!(future);
+  let waker = Waker::from(Arc::new(Unpark(thread::current())));
+  let deadline = Instant::now() + dilated(Duration::from_secs(10));
+  while future.as_mut().poll(&mut Context::from_waker(&waker)).is_pending() {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+      return false;
+    }
+    thread::park_timeout(left);
+  }
+  true
 }
 
 /// A wheel that only the test steps. With `DispatcherPrerequisites` the system would give the bare
@@ -198,12 +226,18 @@ impl RestingSystem {
       }
     });
     let setup = setup.with_setup(scheduler).with_setup(ClockSetup::new(clock.clone()));
-    let mut system = ActorSystem::with_setup("Resting", Arc::new(ChannelBoundary::new()), setup);
+    let system = ActorSystem::with_setup("Resting", Arc::new(ChannelBoundary::new()), setup);
     let supervisor = StreamSupervisor::start(&system).expect("supervisor");
     let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
-    await_supervisor(&mut system, &materializer);
     let mut resting = Self { system, stepped, materializer, clock, runs };
-    resting.rest();
+    if threads {
+      let started = run_empty_island(&resting.materializer);
+      resting.rest();
+      assert!(started.load(Ordering::SeqCst), "the pools start the stream supervisor");
+    } else {
+      await_supervisor(&mut resting.system, &resting.materializer);
+      resting.rest();
+    }
     resting
   }
 
@@ -248,10 +282,15 @@ impl RestingSystem {
   }
 }
 
+/// On threads the pools alone end the system, as they alone run its actors.
 impl Drop for RestingSystem {
   fn drop(&mut self) {
     self.materializer.shutdown();
-    drop(self.system.terminate());
-    drive_until(&mut self.system, ActorSystem::is_terminated);
+    let end = self.system.terminate();
+    if self.stepped.is_none() {
+      drive_until(&mut self.system, ActorSystem::is_terminated);
+    } else if !completes_elsewhere(end) && !thread::panicking() {
+      panic!("the pools do not end the system");
+    }
   }
 }
