@@ -873,7 +873,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
       name: "BugPersistAllCountsOneStashing",
       run: "persistAllSharedHandlerOrderAndStashingTest",
       edits: &[("a.pendingStashing + BATCH_SIZE", "a.pendingStashing + 1")],
-      violates: ("commandsRunInArrivalOrder", "nextCommand"),
+      violates: ("commandsRunInArrivalOrder", "receive"),
       diverges: "persistAllSharedHandlerOrderAndStashingTest step 3 AnswerWrite.log: expected [111,102,122,133,2], got [111,122,133,2,102]",
     },
     Mutant {
@@ -970,7 +970,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
       name: "BugUserStashIgnoresItsCapacity",
       run: "userStashOverflowRestartsTest",
       edits: &[("a.userStash.length() >= a.capacity", "a.userStash.length() > a.capacity")],
-      violates: ("userStashIsBounded", "receive"),
+      violates: ("userStashIsBounded", "nextCommand"),
       diverges: "userStashOverflowRestartsTest step 4 Send.log: expected [], got [1,2,3]",
     },
     Mutant {
@@ -980,7 +980,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
         "val allowed = upTo == DELETE_ALL or upTo <= a.lastSequenceNr",
         "val allowed = true",
       )],
-      violates: ("deletionsStayInRange", "nextCommand"),
+      violates: ("deletionsStayInRange", "receive"),
       diverges: "deleteMessagesTest step 2 Send.deleted: expected [1], got []",
     },
     Mutant {

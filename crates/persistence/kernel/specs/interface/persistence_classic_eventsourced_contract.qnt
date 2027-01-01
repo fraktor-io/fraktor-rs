@@ -17,11 +17,11 @@
 // This file has been modified from the Apache Pekko original.
 
 // Contract of a classic Eventsourced persistent actor (#2798, #3173): in which order commands and handlers
-// run while journal writes are pending, which deletions reach the journal, and when at-least-once
-// deliveries go out.
+// run while journal writes are pending, which deletions reach the journal, also from receiveRecover
+// (#3695), and when at-least-once deliveries go out.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:222-238, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:280-311, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:362-367, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:403-521, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:536-544, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:582-595, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:834-993, persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:249-410, actor/src/main/scala/org/apache/pekko/actor/Stash.scala:150-151, actor/src/main/scala/org/apache/pekko/actor/Stash.scala:181-188
+// impl: persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:222-238, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:280-311, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:362-367, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:403-521, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:536-544, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:582-595, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:773-777, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:788-796, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:822-823, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:834-993, persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:249-410, actor/src/main/scala/org/apache/pekko/actor/Stash.scala:150-151, actor/src/main/scala/org/apache/pekko/actor/Stash.scala:181-188
 // spec: persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorSpec.scala:366-380, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorSpec.scala:1322-1333, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorJournalProtocolSpec.scala:73-86, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorJournalProtocolSpec.scala:226-247, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorStashingSpec.scala:1-323, persistence/src/test/scala/org/apache/pekko/persistence/AtLeastOnceDeliverySpec.scala:1-458, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorBoundedStashingSpec.scala:73-194
 // Differences: none.
 //
@@ -29,6 +29,12 @@
 // then runs until it is empty again, so a write stays pending over the inputs between. A restart
 // recovers within the message that caused it, so the messages that recovery stashes are only counted
 // against CAP.
+//
+// `recover` starts a new incarnation instead, whose recovery the journal leads event by event. Each
+// response of the journal lets receiveRecover ask for one deletion. deleteMessages has no check for a
+// running recovery (536-544), so the request is judged by the last number at that moment: the one of
+// the replayed event, and the highest number of the journal at RecoveryCompleted. No Pekko spec deletes
+// from receiveRecover, so these runs cite the implementation.
 //
 // The mailbox sets one capacity, and both stashes take it (Stash.scala:150-151). Only the internal stash
 // has an overflow strategy. stash() throws, so the command fails and the actor restarts without it.
@@ -88,16 +94,17 @@ module persistence_classic_eventsourced_contract {
   type PendingEntry = { id: int, stashing: bool, remaining: int, invocations: int }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:941-993
-  type Mode = ProcessingCommands | PersistingEvents
+  // `Recovering` stands for the three states before them, which stash every command (611-845).
+  type Mode = ProcessingCommands | PersistingEvents | Recovering
 
   // fraktor-added: a queue item refers to its original command by id. Deletion replies carry the requested sequence number.
   type Item = { id: int, stashing: bool, durable: bool, seq: int, batchIndex: int, refused: bool }
 
   // fraktor-added: select a new input or dispatch the next queued message.
-  type Stimulus = Arrival | Dispatch | Response | Timer
+  type Stimulus = Arrival | Dispatch | Response | Timer | Replay | ReplayEnd
 
   // fraktor-added: distinguish actor commands from journal notifications.
-  type EnvelopeKind = Command | WriteStarted | Handled | Rejected
+  type EnvelopeKind = Command | WriteStarted | Handled | Rejected | Replayed | RecoverySucceeded
 
   // fraktor-added: share one payload representation for every envelope. The write acknowledgement ignores it.
   type Message = { envelope: EnvelopeKind, item: Item }
@@ -166,6 +173,9 @@ module persistence_classic_eventsourced_contract {
     | Send({ id: int, kind: CommandKind })
     | AnswerWrite({ accept: bool })
     | Tick
+    | Recover
+    | ReplayEvent({ kind: CommandKind })
+    | EndReplay({ kind: CommandKind })
     | Receive({ id: int, kind: CommandKind })
     | StartAnswer({ accept: bool })
     | Handle
@@ -187,6 +197,10 @@ module persistence_classic_eventsourced_contract {
     PersistFail, PersistStash, AsyncPersist, AsyncPanic, DeferPanic, DeleteLast, DeleteBeyond, DeleteAll,
     Deliver, Confirm, Restore
   )
+
+  // The deletions that receiveRecover asks for.
+  // fraktor-added: bounded set of commands available to the driver.
+  pure def deletions: Set[CommandKind] = Set(DeleteLast, DeleteBeyond, DeleteAll)
 
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
   pure def startActor: Actor = {
@@ -507,6 +521,34 @@ module persistence_classic_eventsourced_contract {
   pure def refusedBehind(messages: List[Message], kept: int): int =
     messages.slice(kept, messages.length()).foldl(0, (n, message) => if (isReply(message.item)) n else n + 1)
 
+  // A new incarnation, whose numbers start again at 0. The one before it had nothing left to do.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:274-277
+  pure def recovering(a: Actor): Actor = {
+    ...a,
+    mode: Recovering,
+    turns: 0,
+    pendingStashing: 0,
+    sequenceNr: 0,
+    lastSequenceNr: 0,
+    lastDeliveryId: 0,
+    unconfirmed: [],
+    redelivering: false,
+    confirmed: Set(),
+  }
+
+  // updateLastSequenceNr comes before receiveRecover, which then asks for the deletion `kind`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:773-777
+  pure def replayEvent(a: Actor, number: int, kind: CommandKind): Actor =
+    receiveDelete({ ...a, lastSequenceNr: number }, kind)
+
+  // The actor takes over the highest number of the journal, however far the replay went, and then
+  // hands RecoveryCompleted to receiveRecover.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:788-796
+  pure def completeRecovery(a: Actor, kind: CommandKind): Actor = {
+    val recovered = { ...a, mode: ProcessingCommands, sequenceNr: a.stored, lastSequenceNr: a.stored }
+    receiveDelete(recovered, kind)
+  }
+
   // 280-311 and 834-841
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:280-311
   pure def restart(a: Actor): Actor = {
@@ -574,13 +616,17 @@ module persistence_classic_eventsourced_contract {
     val handled = match message.envelope {
       | Command => if (runs) runCommand(a, message, kind, panicsAtOnce) else stashInternally(a, message)
       | WriteStarted => { ...a, writing: false }
+      | Replayed => replayEvent(a, entry.seq, kind)
+      | RecoverySucceeded => completeRecovery(a, kind)
       | _ => handleAnswer(a, entry, kind, called)
     }
     val flushed = flush(handled)
+    // 834-843: the end of a recovery returns the whole stash, as a failure does.
+    val recovered = message.envelope == RecoverySucceeded
     // A restart returns both stashes itself.
     if (overflows or (called and kind == PersistFail)) restart(flushed)
-    else if (message.envelope == WriteStarted or flushed.mode == PersistingEvents) flushed
-    else unstash(flushed, panicsAtOnce or (called and Set(AsyncPanic, DeferPanic).contains(kind)))
+    else if (message.envelope == WriteStarted or flushed.mode != ProcessingCommands) flushed
+    else unstash(flushed, panicsAtOnce or recovered or (called and Set(AsyncPanic, DeferPanic).contains(kind)))
   }
 
   // The actor with the first message taken out of its mailbox.
@@ -592,20 +638,30 @@ module persistence_classic_eventsourced_contract {
   // fraktor-added: advance the mailbox by one message for verification.
   pure def reached(a: Actor, input: Stimulus, accept: bool): Actor = match input {
     | Timer => a
-    | Arrival => { ...a, turns: 1 }
     | Response => {
         val write = a.writes[0]
         val rest = { ...a, writes: a.writes.tail(), turns: 0 }
         if (write.stale) rest else { ...rest, mailbox: replies(write.items, accept).tail(), turns: 1 }
       }
     | Dispatch => taken(a)
+    | _ => { ...a, turns: 1 }
   }
 
+  // The journal hands over the next event.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:773-777
+  pure def replayed(a: Actor): Message = envelope(Replayed, { ...command(0), seq: a.lastSequenceNr + 1 })
+
+  // The journal ends the replay.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:788
+  pure def succeeded: Message = envelope(RecoverySucceeded, command(0))
+
   // fraktor-added: the message that an input makes the actor handle.
-  pure def messageOf(mailbox: List[Message], input: Stimulus, id: int): Message = match input {
+  pure def messageOf(a: Actor, input: Stimulus, id: int): Message = match input {
     | Arrival => request(id)
     | Response => started
-    | _ => mailbox[0]
+    | Replay => replayed(a)
+    | ReplayEnd => succeeded
+    | _ => a.mailbox[0]
   }
 
   // fraktor-added: drain the mailbox for one replay input.
@@ -756,6 +812,10 @@ module persistence_classic_eventsourced_contract {
     firstRuns: [1],
   }
 
+  // A new incarnation has two events to replay.
+  // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
+  pure def twoEventsToReplay: Actor = { ...startActor, mode: Recovering, stored: 2, log: [1, 2], firstRuns: [1, 2] }
+
   // fraktor-added: start verification at reachable mailbox states as well as the empty actor.
   action startAt(start: Actor, inputs: List[CommandKind]): bool = all {
     lastAction' = Init,
@@ -774,6 +834,7 @@ module persistence_classic_eventsourced_contract {
     startAt(fullStash, [PersistStash, DeferAsync, DeferAsync, DeferAsync]),
     startAt(batchPending, [PersistAll, Defer]),
     startAt(fullUserStash, [Stash]),
+    startAt(twoEventsToReplay, [PersistAsync, PersistAsync]),
   }
 
   // fraktor-added: drain the mailbox for one replay input.
@@ -813,6 +874,50 @@ module persistence_classic_eventsourced_contract {
     }
   }
 
+  // A persistent actor with the same persistenceId starts after the one before it. That one waits for
+  // nothing and has deleted nothing, so the journal replays every event, and every reply seen from
+  // here on answers a request of the new actor. A journal without events ends the recovery at once.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:274-277
+  action recover: bool = {
+    val actor = state.actor
+    val after = recovering(actor)
+    all {
+      actor.mode == ProcessingCommands,
+      actor.stored > 0,
+      actor.pending.length() == 0,
+      actor.writes.length() == 0,
+      actor.userStash.length() == 0,
+      actor.deleted.length() == 0,
+      actor.refused.length() == 0,
+      lastAction' = Recover,
+      state' = { ...state, actor: after, obs: observe(after) },
+    }
+  }
+
+  // The journal hands over the next event, and the mailbox runs until the actor waits for another.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:773-777
+  action replayNext(kind: CommandKind): bool = {
+    val actor = state.actor
+    val after = settle(handle(actor, replayed(actor), kind), state.inputs)
+    all {
+      actor.mode == Recovering,
+      actor.lastSequenceNr < actor.stored,
+      lastAction' = ReplayEvent({ kind: kind }),
+      state' = { ...state, actor: after, obs: observe(after) },
+    }
+  }
+
+  // A journal may end the replay early, as one that has reached replayMax does.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:788-796
+  action endReplay(kind: CommandKind): bool = {
+    val after = settle(handle(state.actor, succeeded, kind), state.inputs)
+    all {
+      state.actor.mode == Recovering,
+      lastAction' = EndReplay({ kind: kind }),
+      state' = { ...state, actor: after, obs: observe(after) },
+    }
+  }
+
   // fraktor-added: classify each step for the replay before updating the actor.
   action receive(input: Stimulus): bool = input == Arrival
 
@@ -848,15 +953,22 @@ module persistence_classic_eventsourced_contract {
   // fraktor-added: select an overdue delivery tick.
   action timerTick(input: Stimulus): bool = input == Timer
 
+  // fraktor-added: select the next event of a recovery.
+  action nextReplayed(input: Stimulus): bool = input == Replay
+
+  // fraktor-added: select the end of a recovery.
+  action replayEnded(input: Stimulus): bool = input == ReplayEnd
+
   // fraktor-added: apply the same mailbox transition in reachability witnesses and verification.
-  // Only arrivals use kind and only responses use accept. Verification reads the actor
+  // Arrivals and the inputs of a recovery use kind, only responses use accept. Verification reads the actor
   // directly, so the replay observation stays unchanged between replay inputs.
   action advance(input: Stimulus, kind: CommandKind, accept: bool): bool = {
     val actor = state.actor
     val id = state.nextId
     val stale = input == Response and actor.writes[0].stale
-    val message = messageOf(actor.mailbox, input, id)
-    val handledKind = if (input == Arrival) kind else kindOf(state.inputs, message.item)
+    val message = messageOf(actor, input, id)
+    val given = Set(Arrival, Replay, ReplayEnd).contains(input)
+    val handledKind = if (given) kind else kindOf(state.inputs, message.item)
     val before = reached(actor, input, accept)
     val after = if (input == Timer) redeliver(before) else if (stale) before else handle(before, message, handledKind)
     all {
@@ -864,6 +976,8 @@ module persistence_classic_eventsourced_contract {
         | Timer => Tick
         | Arrival => Receive({ id: id, kind: kind })
         | Response => StartAnswer({ accept: stale or accept })
+        | Replay => ReplayEvent({ kind: kind })
+        | ReplayEnd => EndReplay({ kind: kind })
         | Dispatch => Handle
       },
       state' = {
@@ -898,16 +1012,19 @@ module persistence_classic_eventsourced_contract {
     advance(Dispatch, Persist, true),
   }
 
-  // fraktor-added: select only enabled inputs. The nine mutually exclusive guards label
-  // the action for replay. A single assignment avoids merging nine copies of every queue.
+  // fraktor-added: select only enabled inputs. The mutually exclusive guards label the
+  // action for replay. A single assignment avoids merging a copy of every queue for each.
   action step: bool = {
     val idle = state.actor.mailbox.length() == 0
     val messages = if (idle) Set() else Set(Dispatch)
     val writes = if (idle and state.actor.writes.length() > 0) Set(Response) else Set()
     val arrivals = if (idle and state.nextId <= MAX_COMMANDS) Set(Arrival) else Set()
     val ticks = if (state.actor.delivered.length() < 8) Set(Timer) else Set()
-    nondet input = oneOf(messages.union(writes).union(arrivals).union(ticks))
-    nondet kind = oneOf(if (input == Arrival) kinds else Set(Persist))
+    val recovers = idle and state.actor.mode == Recovering
+    val replays = if (recovers and state.actor.lastSequenceNr < state.actor.stored) Set(Replay) else Set()
+    val ends = if (recovers) Set(ReplayEnd) else Set()
+    nondet input = oneOf(messages.union(writes).union(arrivals).union(ticks).union(replays).union(ends))
+    nondet kind = oneOf(if (input == Arrival) kinds else if (Set(Replay, ReplayEnd).contains(input)) deletions else Set(Persist))
     nondet accept = oneOf(if (input == Response) Set(true, false) else Set(true))
     all {
       any {
@@ -920,6 +1037,8 @@ module persistence_classic_eventsourced_contract {
         nextFailure(input),
         nextRejected(input),
         timerTick(input),
+        nextReplayed(input),
+        replayEnded(input),
       },
       advance(input, kind, accept),
     }
@@ -985,10 +1104,30 @@ module persistence_classic_eventsourced_contract {
   val stashedCommandsRun: bool =
     (atRest and state.actor.mode == ProcessingCommands) implies state.actor.internalStash.length() == 0
 
-  // The journal is asked to delete all messages, or no more than it was given.
+  // The journal is asked to delete all messages, or those up to a number that the actor knows. It has
+  // persisted or replayed that event, even when the journal has more.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:536-544
-  val deletionsStayInRange =
-    state.actor.deleted.indices().forall(i => state.actor.deleted[i] == DELETE_ALL or state.actor.deleted[i] <= state.actor.stored)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:773-777
+  val deletionsStayInRange = state.actor.mailbox.indices().forall(i => {
+    val message = state.actor.mailbox[i]
+    (message.envelope == Command and isReply(message.item) and not(message.item.refused)) implies
+      (message.item.seq == DELETE_ALL or message.item.seq <= state.actor.lastSequenceNr)
+  })
+
+  // No reply reaches the actor while it recovers. `recover` starts after an actor that asked for no
+  // deletion, so a reply that has been seen answers the new one.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:822-823
+  val repliesFollowTheRecovery = state.actor.mode == Recovering implies and {
+    state.actor.deleted.length() == 0,
+    state.actor.refused.length() == 0,
+  }
+
+  // An actor that handles commands has taken over the highest number, so its next event gets a new one.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:788-796
+  val commandsFollowTheRecovery = state.actor.mode != Recovering implies and {
+    state.actor.lastSequenceNr <= state.actor.sequenceNr,
+    state.actor.pending.length() == 0 implies state.actor.lastSequenceNr == state.actor.sequenceNr,
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:536-544
   val deletingAllIsNeverRefused = state.actor.refused.indices().forall(i => state.actor.refused[i] != DELETE_ALL)
@@ -1043,6 +1182,8 @@ module persistence_classic_eventsourced_contract {
     userStashIsBounded,
     stashedCommandsRun,
     deletionsStayInRange,
+    repliesFollowTheRecovery,
+    commandsFollowTheRecovery,
     deletingAllIsNeverRefused,
     confirmedAreForgotten,
     timerNeedsADelivery,
@@ -1208,6 +1349,68 @@ module persistence_classic_eventsourced_contract {
       .then(answerWrite(true))
       .expect(state.obs.deleted == [1])
 
+  // While event 1 is replayed the last number is 1, although the journal has 2 events. Every reply
+  // waits for the end of the recovery, in the order of the requests.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:773-777
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:822-823
+  run deleteWhileReplayingTest =
+    initEmpty
+      .then(send(PersistAsync))
+      .then(send(PersistAsync))
+      .then(answerWrite(true))
+      .then(answerWrite(true))
+      .then(recover)
+      .then(replayNext(DeleteBeyond))
+      .then(replayNext(DeleteLast))
+      .expect(state.obs.deleted == [] and state.obs.refused == [])
+      .then(endReplay(DeleteBeyond))
+      .expect(state.obs.deleted == [2] and state.obs.refused == [2, 3])
+
+  // The replay ends after event 1, and the last number is still the highest one of the journal. The
+  // command that arrived during the recovery runs behind the reply that came before it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:788-796
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:834-843
+  run deleteAtRecoveryCompletedTest =
+    initEmpty
+      .then(send(PersistAsync))
+      .then(send(PersistAsync))
+      .then(answerWrite(true))
+      .then(answerWrite(true))
+      .then(recover)
+      .then(replayNext(DeleteLast))
+      .then(send(Defer))
+      .expect(state.obs == { ...observe(startActor), log: [1, 2] })
+      .then(endReplay(DeleteLast))
+      .expect(state.obs == { ...observe(startActor), log: [1, 2, 3, 103], deleted: [1, 2] })
+
+  // receiveRecover may delete every event, and the actor goes on with the next number.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:536-544
+  run deleteAllDuringRecoveryTest =
+    initEmpty
+      .then(send(PersistAsync))
+      .then(answerWrite(true))
+      .then(recover)
+      .then(endReplay(DeleteAll))
+      .then(send(Persist))
+      .then(answerWrite(true))
+      .then(send(DeleteLast))
+      .expect(state.obs == { ...observe(startActor), log: [1, 2], deleted: [DELETE_ALL, 2] })
+
+  // The journal, not the actor, learns that its reply found the stash of the recovery full.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:222-235
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:822-823
+  run fullStashLosesTheReplyOfARecoveryTest =
+    initEmpty
+      .then(send(PersistAsync))
+      .then(answerWrite(true))
+      .then(recover)
+      .then(send(Defer))
+      .then(send(Defer))
+      .then(send(Defer))
+      .then(replayNext(DeleteLast))
+      .then(endReplay(DeleteLast))
+      .expect(state.obs == { ...observe(startActor), log: [1, 2, 102, 3, 103, 4, 104], deleted: [1] })
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:309-317
   run deliverUntilConfirmedTest =
     initEmpty
@@ -1323,6 +1526,16 @@ module persistence_classic_eventsourced_contract {
       .then(issue(DeferAsync))
       .then(issue(DeferAsync))
       .expect(state.actor == fullStash and state.inputs == [PersistStash, DeferAsync, DeferAsync, DeferAsync])
+
+  // fraktor-added: witness that the verification start state is reachable from an empty actor.
+  run twoEventsToReplayIsReachedTest =
+    initEmpty
+      .then(send(PersistAsync))
+      .then(send(PersistAsync))
+      .then(answerWrite(true))
+      .then(answerWrite(true))
+      .then(recover)
+      .expect(state.actor == twoEventsToReplay and state.inputs == [PersistAsync, PersistAsync])
 
   // fraktor-added: witness that the verification start state is reachable from an empty actor.
   run fullUserStashIsReachedTest =
