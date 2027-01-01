@@ -25,6 +25,11 @@
 // workers do about it until they all wait. Bind each intermediate state so that
 // Apalache does not inline the preceding updates at every field read.
 //
+// `contractKept` and `kept` together are inductive: a step from any state that satisfies both ends in
+// one that does. So `step` asserts them for the state it starts from, and the solver need not derive
+// them from the history.
+// That hides nothing, because `invariant` is checked at init and after every step.
+//
 // Rust-specific transitions:
 //   (1) in-flight / deferred : a task that still runs while the threads retire
 //       (`Retiring` with `running > 0`), and a report that has not ended (`reporting > 0`).
@@ -138,6 +143,14 @@ module tokio_dispatcher_end_impl {
     idleLeft(busy)
   }
 
+  // The queue of a pinned executor is never rescued, so its worker leaves only a closed and empty one.
+  // fraktor-added: `rested` of a pinned executor, without the rules for the other hosts.
+  pure def pinnedRested(s: State): State = {
+    pure val busy = fed(s)
+    if (busy.closed and busy.waiting == 0 and busy.running == 0 and not(isHeld(busy))) { ...busy, workers: 0 }
+    else busy
+  }
+
   // fraktor-added: the runtime starts no worker of an executor before `endRuntime`, or the workers are threads.
   action start: bool = {
     nondet host = Set(RuntimeTasks, EnteredThreads).oneOf()
@@ -186,17 +199,18 @@ module tokio_dispatcher_end_impl {
     state.running > 0,
     state' = {
       val failed = { ...state, running: state.running - 1, reporting: state.reporting + 1 }
-      rested(failed)
+      pinnedRested(failed)
     },
   }
 
   // The thread that reports ends, or goes on with the worker that it has kept.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:872-882
   action endReport: bool = all {
+    state.host == PinnedThread,
     state.reporting > 0,
     state' = {
       val heard = { ...state, reporting: state.reporting - 1 }
-      rested(heard)
+      pinnedRested(heard)
     },
   }
 
@@ -234,8 +248,15 @@ module tokio_dispatcher_end_impl {
     state' = state,
   }
 
+  // fraktor-added: everything that can happen to the executor.
+  action happens: bool = any { submit, finish, failTask, endReport, close, endRuntime, rest }
+
+  // The assertion repeats what the check of the state before has established.
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { submit, finish, failTask, endReport, close, endRuntime, rest }
+  action step: bool = all {
+    assert(contractKept and kept),
+    happens,
+  }
 
   // fraktor-added: keep the first tasks blocked through the end of the runtime and a third submission.
   action retirementStep: bool =
@@ -306,25 +327,25 @@ module tokio_dispatcher_end_impl {
   }
 
   // fraktor-added: walks in which a report may hold up the tasks behind it.
-  action mutantStepReportFirst: bool = any { step, mutantReportFirst }
+  action mutantStepReportFirst: bool = any { happens, mutantReportFirst }
 
   // fraktor-added: walks that may lose the worker of a pinned thread.
-  action mutantStepHandOverLost: bool = any { step, mutantHandOverLost }
+  action mutantStepHandOverLost: bool = any { happens, mutantHandOverLost }
 
   // fraktor-added: walks that may lose the worker that no other thread has taken.
-  action mutantStepKeptWorkerLeaves: bool = any { step, mutantKeptWorkerLeaves }
+  action mutantStepKeptWorkerLeaves: bool = any { happens, mutantKeptWorkerLeaves }
 
   // fraktor-added: walks that may leave the threads on their own.
-  action mutantStepEndUnheard: bool = any { step, mutantEndUnheard }
+  action mutantStepEndUnheard: bool = any { happens, mutantEndUnheard }
 
   // fraktor-added: walks in which a later submission waits for the last busy thread.
-  action mutantStepWaitForLast: bool = any { step, mutantWaitForLast }
+  action mutantStepWaitForLast: bool = any { happens, mutantWaitForLast }
 
   // fraktor-added: walks that may lose tasks at the end of the runtime.
-  action mutantStepEndDropsTasks: bool = any { step, mutantEndDropsTasks }
+  action mutantStepEndDropsTasks: bool = any { happens, mutantEndDropsTasks }
 
   // fraktor-added: walks that may take a shutdown for the end of the runtime.
-  action mutantStepCloseRetires: bool = any { step, mutantCloseRetires }
+  action mutantStepCloseRetires: bool = any { happens, mutantCloseRetires }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:332-345
   val contractKept: bool = contract::contractHolds(state.seen, state.waiting, asleepIn(state), comingIn(state))
@@ -371,9 +392,42 @@ module tokio_dispatcher_end_impl {
   // fraktor-added: a worker runs one task at a time.
   val oneTaskPerWorker: bool = 0 <= state.running and state.running <= state.workers and state.workers <= WORKERS
 
-  // fraktor-added: everything that `quint verify` checks.
-  val invariant: bool = and {
-    contract::contractHolds(state.seen, state.waiting, asleepIn(state), comingIn(state)),
+  // fraktor-added: no count is negative, and only a pinned thread has something to report.
+  val countsFitHost: bool = and {
+    state.waiting >= 0,
+    state.reporting >= 0,
+    state.reporting > 0 implies state.host == PinnedThread,
+    state.host == EnteredThreads implies state.threads,
+  }
+
+  // fraktor-added: until the runtime ends, a closed queue was closed first.
+  val closedFirstIsClosed: bool = and {
+    state.closedFirst implies state.closed,
+    not(state.ended) implies (state.closedFirst iff state.closed),
+  }
+
+  // fraktor-added: what each step of the rescue says about the host, the runtime and the workers.
+  val rescueFitsHost: bool = and {
+    state.host == PinnedThread implies (state.rescue == Ready and state.workers <= 1),
+    state.rescue == Retiring implies (state.host == EnteredThreads and state.ended),
+    state.rescue == Reserved implies state.workers <= 1,
+    (state.rescue == Ready and state.ended and state.host != PinnedThread) implies state.closedFirst,
+  }
+
+  // fraktor-added: no worker that is a task of the runtime has been polled, and all leave with the runtime.
+  val unpolledWorkersWait: bool = (state.host == RuntimeTasks and state.rescue == Ready) implies and {
+    state.running == 0,
+    state.workers == (if (state.ended) 0 else WORKERS),
+  }
+
+  // fraktor-added: entered threads stay while the queue is open or has tasks, and idle ones leave it after that.
+  val enteredThreadsStayForTasks: bool = state.host == EnteredThreads implies and {
+    (state.rescue == Ready and (not(state.closed) or state.waiting > 0)) implies state.workers == WORKERS,
+    (state.closed and state.waiting == 0) implies state.workers == state.running,
+  }
+
+  // fraktor-added: what holds beside the contract. The last five close it under `happens`.
+  val kept: bool = and {
     waitingHasWorker,
     openHasWorker,
     rescuedOnlyAfterEnd,
@@ -384,6 +438,20 @@ module tokio_dispatcher_end_impl {
     reportHoldsUpNothing,
     pinnedWorkerStays,
     oneTaskPerWorker,
+    countsFitHost,
+    closedFirstIsClosed,
+    rescueFitsHost,
+    unpolledWorkersWait,
+    enteredThreadsStayForTasks,
+  }
+
+  // This is the contract and `kept`, once for the pinned executors and once for the others. Apalache asks
+  // the solver once for each part of a conjunction, so it does not ask for every rule of `kept`.
+  // fraktor-added: everything that `quint verify` checks.
+  val invariant: bool = and {
+    contract::contractHolds(state.seen, state.waiting, asleepIn(state), comingIn(state)),
+    state.host == PinnedThread implies kept,
+    state.host != PinnedThread implies kept,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/resources/reference.conf:476-486
