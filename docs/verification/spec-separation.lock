@@ -307,7 +307,6 @@ crates/stream/kernel/specs/interface/byte_reader_le_contract.qnt  # moved from c
 crates/stream/kernel/specs/interface/cancellation_lifecycle_contract.qnt  # moved from crates/stream/kernel/specs/cancellation_lifecycle.qnt
 crates/stream/kernel/specs/interface/concat_interleave_orelse_contract.qnt  # moved from crates/stream/kernel/specs/concat_interleave_orelse.qnt
 crates/stream/kernel/specs/interface/fanin_merge_variants_contract.qnt  # moved from crates/stream/kernel/specs/fanin_merge_variants.qnt
-crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt  # moved from crates/stream/kernel/specs/fanout_ring_buffer.qnt
 crates/stream/kernel/specs/interface/fanout_routing_contract.qnt  # moved from crates/stream/kernel/specs/fanout_routing.qnt
 crates/stream/kernel/specs/interface/graph_dsl_async_islands_contract.qnt  # moved from crates/stream/kernel/specs/graph_dsl_async_islands.qnt
 crates/stream/kernel/specs/interface/graph_interpreter_contract.qnt  # moved from crates/stream/kernel/specs/graph_interpreter.qnt

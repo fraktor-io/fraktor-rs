@@ -1,45 +1,95 @@
 {
   "schema_version": 1,
   "entries": {
-    "fanout_ring_buffer_contract/bugRejectedReaderKeptTest": {
+    "fanout_ring_buffer_contract/mutantAFullBufferTakesMoreTest": {
       "spec": "crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt",
-      "trace": "itf-cache/traces/fanout_ring_buffer_contract/bugRejectedReaderKeptTest.itf.json",
+      "trace": "itf-cache/traces/fanout_ring_buffer_contract/mutantAFullBufferTakesMoreTest.itf.json",
       "kind": "test",
-      "test": "bugRejectedReaderKeptTest",
-      "seed": "0x2879",
+      "test": "mutantAFullBufferTakesMoreTest",
+      "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "5364ac27446211dbb38910f05e1a5729333869b1ae1623db3b3f2682a1a870b4",
-      "itf_json_hash": "9657aa58916f15e5f37a99aa1bba61e86efcadf8816b31bbd2c01405477bf553"
+      "qnt_closure_hash": "ed575b6ad3538a7d49ba0e4863e240821356872583d229db15a5b07dd8bd35bc",
+      "itf_json_hash": "1bacfacea69b2662216b2e4e2d495725ad412cc867c98f29a5c0ae87a86603bf"
     },
-    "fanout_ring_buffer_contract/bugSurvivorStalledTest": {
+    "fanout_ring_buffer_contract/mutantGrowthForgetsTheCursorsTest": {
       "spec": "crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt",
-      "trace": "itf-cache/traces/fanout_ring_buffer_contract/bugSurvivorStalledTest.itf.json",
+      "trace": "itf-cache/traces/fanout_ring_buffer_contract/mutantGrowthForgetsTheCursorsTest.itf.json",
       "kind": "test",
-      "test": "bugSurvivorStalledTest",
-      "seed": "0x2879",
+      "test": "mutantGrowthForgetsTheCursorsTest",
+      "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "5364ac27446211dbb38910f05e1a5729333869b1ae1623db3b3f2682a1a870b4",
-      "itf_json_hash": "d6c58edc3da5ec5d5ec741b1056764962ed8181592d6bdf7735a0239b6992322"
+      "qnt_closure_hash": "ed575b6ad3538a7d49ba0e4863e240821356872583d229db15a5b07dd8bd35bc",
+      "itf_json_hash": "6d9aa0d642591afa145da207f1cdfd5fe339226281bc29efefaa705d2de87a90"
     },
-    "fanout_ring_buffer_contract/fanoutLastReaderRejectsTest": {
+    "fanout_ring_buffer_contract/mutantSmallSizesObeyTheLimitTest": {
       "spec": "crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt",
-      "trace": "itf-cache/traces/fanout_ring_buffer_contract/fanoutLastReaderRejectsTest.itf.json",
+      "trace": "itf-cache/traces/fanout_ring_buffer_contract/mutantSmallSizesObeyTheLimitTest.itf.json",
       "kind": "test",
-      "test": "fanoutLastReaderRejectsTest",
-      "seed": "0x2879",
+      "test": "mutantSmallSizesObeyTheLimitTest",
+      "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "5364ac27446211dbb38910f05e1a5729333869b1ae1623db3b3f2682a1a870b4",
-      "itf_json_hash": "4ca639ddcba230e2a0cfb27877cb961ed9e18a7517def69100fca3c1980a79f0"
+      "qnt_closure_hash": "ed575b6ad3538a7d49ba0e4863e240821356872583d229db15a5b07dd8bd35bc",
+      "itf_json_hash": "f29f741b3dbbf5f0b27fe931d166b8bea78e5df57f5e6a3fbbea5af5143386f2"
     },
-    "fanout_ring_buffer_contract/fanoutRejectedDeliveryKeepsPeerTest": {
+    "fanout_ring_buffer_contract/mutantTheShiftIgnoresTheSizeTest": {
       "spec": "crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt",
-      "trace": "itf-cache/traces/fanout_ring_buffer_contract/fanoutRejectedDeliveryKeepsPeerTest.itf.json",
+      "trace": "itf-cache/traces/fanout_ring_buffer_contract/mutantTheShiftIgnoresTheSizeTest.itf.json",
       "kind": "test",
-      "test": "fanoutRejectedDeliveryKeepsPeerTest",
-      "seed": "0x2879",
+      "test": "mutantTheShiftIgnoresTheSizeTest",
+      "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "5364ac27446211dbb38910f05e1a5729333869b1ae1623db3b3f2682a1a870b4",
-      "itf_json_hash": "36c638cec89163c50baca7566f56a07247bbc12ad5f6dba86f95145ad9036541"
+      "qnt_closure_hash": "ed575b6ad3538a7d49ba0e4863e240821356872583d229db15a5b07dd8bd35bc",
+      "itf_json_hash": "81a01d7447b68b28d0da748dd24c7bd4924ad2fa1abb2fd45e08b695592ad540"
+    },
+    "fanout_ring_buffer_contract/mutantZeroSizeIsAcceptedTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt",
+      "trace": "itf-cache/traces/fanout_ring_buffer_contract/mutantZeroSizeIsAcceptedTest.itf.json",
+      "kind": "test",
+      "test": "mutantZeroSizeIsAcceptedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ed575b6ad3538a7d49ba0e4863e240821356872583d229db15a5b07dd8bd35bc",
+      "itf_json_hash": "5c3e4f998eae0bfc739de9f67ecbb5a183e85639077d9599ff681e140efc668b"
+    },
+    "fanout_ring_buffer_contract/ringBufferGrowCursorAndRebaseTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt",
+      "trace": "itf-cache/traces/fanout_ring_buffer_contract/ringBufferGrowCursorAndRebaseTest.itf.json",
+      "kind": "test",
+      "test": "ringBufferGrowCursorAndRebaseTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ed575b6ad3538a7d49ba0e4863e240821356872583d229db15a5b07dd8bd35bc",
+      "itf_json_hash": "d3b65bdeac564526bfb9b71221088883efb66a365c4c7522bd9f2f8100683e1b"
+    },
+    "fanout_ring_buffer_contract/ringBufferRejectsWriteWhenFullTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt",
+      "trace": "itf-cache/traces/fanout_ring_buffer_contract/ringBufferRejectsWriteWhenFullTest.itf.json",
+      "kind": "test",
+      "test": "ringBufferRejectsWriteWhenFullTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ed575b6ad3538a7d49ba0e4863e240821356872583d229db15a5b07dd8bd35bc",
+      "itf_json_hash": "58e8522419f7062e2039b1230b80695448a1058a30041d06aeca51c3c80f5fb2"
+    },
+    "fanout_ring_buffer_contract/theFixedBufferPassesTheLargestIndexTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt",
+      "trace": "itf-cache/traces/fanout_ring_buffer_contract/theFixedBufferPassesTheLargestIndexTest.itf.json",
+      "kind": "test",
+      "test": "theFixedBufferPassesTheLargestIndexTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ed575b6ad3538a7d49ba0e4863e240821356872583d229db15a5b07dd8bd35bc",
+      "itf_json_hash": "8d857d09c09d02de4fb11c0774cf985ffd4bbcbe08c89138b94dbcc5c2eb3861"
+    },
+    "fanout_ring_buffer_contract/theSizeSelectsTheBufferTest": {
+      "spec": "crates/stream/kernel/specs/interface/fanout_ring_buffer_contract.qnt",
+      "trace": "itf-cache/traces/fanout_ring_buffer_contract/theSizeSelectsTheBufferTest.itf.json",
+      "kind": "test",
+      "test": "theSizeSelectsTheBufferTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "ed575b6ad3538a7d49ba0e4863e240821356872583d229db15a5b07dd8bd35bc",
+      "itf_json_hash": "a286a19c2ffb9a78727cd95f3399ab2a5a4f236c4535cc331cd1c5b086fb148e"
     }
   }
 }

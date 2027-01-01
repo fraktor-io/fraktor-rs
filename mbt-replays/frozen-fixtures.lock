@@ -625,8 +625,6 @@ mbt-replays/stream-connection-snapshot-mutants.json
 mbt-replays/stream-connection-snapshot.json
 mbt-replays/stream-fanin-merge-variants-mutants.json
 mbt-replays/stream-fanin-merge-variants.json
-mbt-replays/stream-fanout-ring-buffer-mutants.json
-mbt-replays/stream-fanout-ring-buffer.json
 mbt-replays/stream-fanout-routing-mutants.json
 mbt-replays/stream-fanout-routing.json
 mbt-replays/stream-future-source-mutant.json

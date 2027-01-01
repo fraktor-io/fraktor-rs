@@ -48,6 +48,7 @@ mod element_blocks;
 mod element_selection_mbt_test;
 mod fanout_publisher_sink_mbt_test;
 mod fanout_rejection_mbt_test;
+mod fanout_ring_buffer_mbt_test;
 mod filter_mbt_test;
 mod flat_map_concat_mbt_test;
 mod flatten_stage_mbt_test;

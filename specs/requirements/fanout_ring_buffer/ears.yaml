@@ -58,8 +58,18 @@ requirements:
   - id: EARS-SFB-007
     parent: SRS-SFB-003
     pattern: event_driven
-    text: 購読者が on_subscribe の実行中にバッファ済み要素を要求したとき、FanoutPublisherBridge は on_subscribe が戻った後に要素を配送しなければならない。
+    text: 購読者が on_subscribe の実行中にバッファ済み要素を要求したとき、FanoutPublisherBridgeStage は on_subscribe が戻った後に要素を配送しなければならない。
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:72-76
       - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:85-88
+  - id: EARS-SFB-008
+    parent: SRS-SFB-003
+    pattern: event_driven
+    text: 購読者が on_next で要素を拒否したとき、FanoutPublisherBridgeStage は上流を取り消し、残る購読者がいればステージの異常終了を伝え、いなければ通常の停止として閉じなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:133-151
+      - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:178-199
+      - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:262-280
+      - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:153-158

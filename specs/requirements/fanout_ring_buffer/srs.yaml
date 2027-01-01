@@ -30,7 +30,8 @@ requirements:
   - id: SRS-SFB-003
     parent: SRS-SFB-000
     title: FanoutPublisherBridgeStage の購読・配送順序・終端通知および購読タイムアウト
-    description: 購読通知の完了後に要素を配送し、部分キャンセルで残存購読者を維持する。終端後の遅延購読者へ完了または失敗を伝え、CancelTermination と WarnTermination のタイムアウト挙動を区別する。
+    description: 購読通知の完了後に要素を配送し、部分キャンセルで残存購読者を維持する。終端後の遅延購読者へ完了または失敗を伝え、CancelTermination と WarnTermination のタイムアウト挙動を区別する。購読者が要素を拒否したときはステージを止める。
     status: reverse-draft
     sources:
-      - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:59-127
+      - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:59-158
+      - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:114-280
