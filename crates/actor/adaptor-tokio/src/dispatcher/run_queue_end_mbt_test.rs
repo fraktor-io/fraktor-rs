@@ -29,7 +29,7 @@
 
 use std::{
   cell::RefCell,
-  collections::{BTreeSet, VecDeque},
+  collections::{BTreeMap, BTreeSet, VecDeque},
   panic::resume_unwind,
   path::Path,
   rc::Rc,
@@ -52,7 +52,7 @@ use quint_connect::{
 use serde::Deserialize;
 use tokio::runtime::{Builder, Handle, Runtime};
 
-use super::run_queue_mbt_test::{outcome, walks, Watch, WAIT};
+use super::run_queue_mbt_test::{walks, WAIT};
 use crate::{
   dispatcher::{
     run_queue::RunQueue,
@@ -67,6 +67,7 @@ use crate::{
 const SPEC: &str = "specs/impl/tokio_dispatcher_end_impl.qnt";
 const SEED: &str = "0x3601";
 const WORKERS: usize = 2;
+const WALKS: usize = 40;
 /// The stack of a thread that the test starts where the system starts no other one.
 const STACK: usize = 1 << 20;
 
@@ -100,7 +101,7 @@ struct Observed {
   started: usize,
   refused: usize,
   dropped: usize,
-  watch: Option<Rc<RefCell<Watch>>>,
+  walks: Option<Rc<RefCell<Vec<Walk>>>>,
 }
 
 #[derive(Deserialize)]
@@ -134,14 +135,23 @@ impl From<Model> for Observed {
       started: model.seen.started,
       refused: model.seen.refused,
       dropped: model.seen.dropped,
-      watch: None,
+      walks: None,
     }
   }
 }
 
+/// The steps of a walk until it leaves the model, and how it does so.
+#[derive(Clone, Debug, Default)]
+struct Walk {
+  actions: Vec<String>,
+  divergence: Option<String>,
+}
+
+/// Always equal, because a replay stops at the first difference and would leave the later walks out.
+/// The walk of the executor keeps its difference instead.
 impl PartialEq for Observed {
   fn eq(&self, other: &Self) -> bool {
-    let (model, real) = if self.watch.is_none() { (self, other) } else { (other, self) };
+    let (model, real) = if self.walks.is_none() { (self, other) } else { (other, self) };
     let fields = [
       ("workers", model.workers, real.workers),
       ("running", model.running, real.running),
@@ -154,13 +164,14 @@ impl PartialEq for Observed {
       ("refused", model.refused, real.refused),
       ("dropped", model.dropped, real.dropped),
     ];
-    let Some((field, model, real_value)) = fields.into_iter().find(|(_, model, real)| model != real) else {
-      return true;
-    };
-    if let Some(watch) = &real.watch {
-      watch.borrow_mut().note(&format!("{field}: expected {model}, got {real_value}"));
+    let difference = fields.into_iter().find(|(_, model, real)| model != real);
+    let mut walks = real.walks.as_ref().expect("the state of an executor").borrow_mut();
+    let walk = walks.last_mut().expect("a walk has started");
+    if let (Some((field, model, real)), None) = (difference, &walk.divergence) {
+      let action = walk.actions.last().expect("a walk begins with an action");
+      walk.divergence = Some(format!("{action}: {field}: expected {model}, got {real}"));
     }
-    false
+    true
   }
 }
 
@@ -174,6 +185,8 @@ enum Flaw {
   WithoutRescue,
   /// The shutdown ends the watch before it closes the queue.
   WatchEndsFirst,
+  /// A pinned thread drops a panic unreported and goes on, as it did before #4056.
+  DropsPanic,
   /// A pinned thread reports a panic before it gives its worker away.
   ReportsFirst,
   /// A pinned thread ends with its worker, and then reports.
@@ -281,11 +294,11 @@ struct EndScene {
   started: BTreeSet<usize>,
   refused: usize,
   dropped: usize,
-  watch: Rc<RefCell<Watch>>,
+  walks: Rc<RefCell<Vec<Walk>>>,
 }
 
 impl EndScene {
-  fn new(flaw: Flaw, kind: Kind, (host, threads): (Host, bool), watch: Rc<RefCell<Watch>>) -> Self {
+  fn new(flaw: Flaw, kind: Kind, (host, threads): (Host, bool), walks: Rc<RefCell<Vec<Walk>>>) -> Self {
     let runtime = if host == Host::RuntimeTasks { Kind::CurrentThread } else { kind }.runtime();
     let (reports, events) = channel();
     let log = Arc::new(SlowLog { made: AtomicUsize::new(0), events: Mutex::new(reports.clone()) });
@@ -309,7 +322,7 @@ impl EndScene {
       started: BTreeSet::new(),
       refused: 0,
       dropped: 0,
-      watch,
+      walks,
     }
   }
 
@@ -336,16 +349,17 @@ impl EndScene {
   /// A pinned executor. Where the system starts no other thread, the test starts the first one, with a
   /// stack of its own.
   fn pinned(flaw: Flaw, threads: bool, handle: &Handle, log: Arc<dyn ThreadNumbers>) -> TokioDispatcherExecutor {
-    let starter = ThreadStarter::new(handle, "end", Some(&log), 1.try_into().expect("a number above zero"));
+    let runs = 1.try_into().expect("a number above zero");
+    let starter = ThreadStarter::new(handle, "end", Some(&log), runs);
     if flaw == Flaw::None && threads {
       return TokioDispatcherExecutor::on_thread(&starter);
     }
     let queue = Arc::new(RunQueue::new(1, None));
-    let worker = starter.worker(&queue);
+    let worker = if flaw == Flaw::DropsPanic { Worker::new(Arc::clone(&queue), runs) } else { starter.worker(&queue) };
     let work = move || {
       let _context = starter.handle.enter();
       match flaw {
-        | Flaw::ReportsFirst => drop(block_until(worker.work(), None)),
+        | Flaw::DropsPanic | Flaw::ReportsFirst => drop(block_until(worker.work(), None)),
         | Flaw::LosesWorker | Flaw::EndsAfterReport => end_with(worker, flaw, &*log),
         | _ => starter.run_pinned(worker),
       }
@@ -376,7 +390,9 @@ impl EndScene {
   /// Lets the running task of the pinned thread panic.
   fn fail(&mut self) {
     let (thread, end) = self.running.pop_front().expect("a task runs");
-    self.failed.push_back(thread);
+    if self.flaw != Flaw::DropsPanic {
+      self.failed.push_back(thread);
+    }
     end.send(()).expect("the task waits");
   }
 
@@ -398,7 +414,7 @@ impl EndScene {
   fn await_rest(&mut self) {
     let limit = Instant::now() + dilated(WAIT);
     while !self.is_at_rest() {
-      assert!(Instant::now() < limit, "{}: the workers do not come to rest", self.watch.borrow().action);
+      assert!(Instant::now() < limit, "the workers do not come to rest: {:?}", self.walks.borrow().last());
       thread::sleep(dilated(Duration::from_micros(50)));
     }
   }
@@ -429,7 +445,7 @@ impl EndScene {
       | "start" | "startWithoutThreads" | "startPinned" | "startPinnedWithoutThreads" => {
         let host = if action.contains("Pinned") { Host::PinnedThread } else { host.unwrap_or(Host::RuntimeTasks) };
         let threads = !action.ends_with("WithoutThreads");
-        *self = Self::new(self.flaw, self.kind, (host, threads), Rc::clone(&self.watch));
+        *self = Self::new(self.flaw, self.kind, (host, threads), Rc::clone(&self.walks));
       },
       | "submit" | "mutantWaitForLast" => self.submit(),
       | "finish" => drop(self.running.pop_front().expect("a task runs")),
@@ -472,7 +488,16 @@ impl ReplayDriver for EndScene {
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     let action = step.action_taken();
-    action.clone_into(&mut self.watch.borrow_mut().action);
+    if action.starts_with("start") {
+      self.walks.borrow_mut().push(Walk::default());
+    }
+    if let Some(walk) = self.walks.borrow_mut().last_mut() {
+      if walk.divergence.is_some() {
+        // What comes after the divergence says nothing.
+        return Ok(());
+      }
+      walk.actions.push(action.to_owned());
+    }
     let host = step.nondet_pick("host").map(|picked| Host::deserialize(picked.clone())).transpose()?;
     self.play(action, host);
     Ok(())
@@ -491,7 +516,7 @@ impl ReplayDriver for EndScene {
       started: self.started.len(),
       refused: self.refused,
       dropped: self.dropped,
-      watch: Some(Rc::clone(&self.watch)),
+      walks: Some(Rc::clone(&self.walks)),
     })
   }
 }
@@ -514,8 +539,8 @@ impl State<EndScene> for Observed {
   }
 }
 
-/// Replays walks of `step` from `init`, and names how the executor with `flaw` first leaves them.
-fn replay(mode: ReplayMode, (init, step): (&str, &str), flaw: Flaw, kind: Kind) -> Result<(), String> {
+/// Replays walks of `step` from `init` on the executor with `flaw`, each until it leaves the model.
+fn replay(mode: ReplayMode, (init, step): (&str, &str), flaw: Flaw, kind: Kind) -> Vec<Walk> {
   let config = Config {
     test_name: step.to_owned(),
     gen_config: RunConfig {
@@ -523,26 +548,32 @@ fn replay(mode: ReplayMode, (init, step): (&str, &str), flaw: Flaw, kind: Kind) 
       main: None,
       init: Some(init.to_owned()),
       step: Some(step.to_owned()),
-      max_samples: Some(40),
+      max_samples: Some(WALKS),
       max_steps: Some(12),
       seed: SEED.to_owned(),
     },
   };
-  let watch = Rc::new(RefCell::new(Watch::default()));
-  let scene = EndScene::new(flaw, kind, (Host::RuntimeTasks, true), Rc::clone(&watch));
+  let played = Rc::<RefCell<Vec<Walk>>>::default();
+  let scene = EndScene::new(flaw, kind, (Host::RuntimeTasks, true), Rc::clone(&played));
   let verdict = match mode {
     | ReplayMode::Cache => ItfRunner::replay_config(Path::new(env!("CARGO_MANIFEST_DIR")), &config, scene),
     | ReplayMode::Live => run_test(scene, config),
   };
-  outcome(step, verdict, &watch)
+  verdict.unwrap_or_else(|error| panic!("{init} {step}: the replay stopped: {error:#}"));
+  let played = played.take();
+  assert!(!played.is_empty(), "{init} {step}: no walk was played");
+  played
+}
+
+fn assert_each_follows(walk: (&str, &str), played: &[Walk]) {
+  let left: Vec<_> = played.iter().filter(|walk| walk.divergence.is_some()).collect();
+  assert!(left.is_empty(), "{walk:?}: the executor leaves its model: {left:#?}");
 }
 
 fn assert_follows(mode: ReplayMode) {
   for kind in [Kind::CurrentThread, Kind::OneWorker] {
     for walk in [("start", "step"), ("start", "retirementStep"), ("startPinned", "step")] {
-      if let Err(divergence) = replay(mode, walk, Flaw::None, kind) {
-        panic!("the executor leaves its model: {divergence}");
-      }
+      assert_each_follows(walk, &replay(mode, walk, Flaw::None, kind));
     }
   }
 }
@@ -568,10 +599,14 @@ fn the_end_of_a_tokio_dispatcher_without_another_thread_follows_the_cached_walks
     return;
   }
   for init in ["startWithoutThreads", "startPinnedWithoutThreads"] {
-    let verdict = replay(ReplayMode::Cache, (init, "step"), Flaw::None, Kind::CurrentThread);
-    assert_eq!(verdict, Ok(()), "{init}");
+    let walk = (init, "step");
+    assert_each_follows(walk, &replay(ReplayMode::Cache, walk, Flaw::None, Kind::CurrentThread));
   }
 }
+
+/// A replay that has to leave the model: its step, what is broken in the executor, and how many of its
+/// walks first leave the model in which way. Each other walk follows the model to its end.
+type Control = (&'static str, Flaw, &'static [(&'static str, usize)]);
 
 /// The failed start of a thread must not take the worker of a pinned executor along.
 #[test]
@@ -582,56 +617,97 @@ fn a_pinned_thread_that_ends_without_another_one_leaves_the_cached_walks() {
   ) {
     return;
   }
-  for (step, flaw, divergence) in [
-    ("step", Flaw::EndsAfterReport, "endReport: workers: expected 1, got 0"),
-    ("mutantStepKeptWorkerLeaves", Flaw::None, "mutantKeptWorkerLeaves: workers: expected 0, got 1"),
-  ] {
-    let verdict = replay(ReplayMode::Cache, ("startPinnedWithoutThreads", step), flaw, Kind::CurrentThread);
-    assert_eq!(verdict, Err(divergence.to_owned()), "{step}");
+  for control in &BROKEN_WITHOUT_THREADS {
+    assert_leaves("startPinnedWithoutThreads", control, Kind::CurrentThread);
   }
 }
 
+/// Counts how each walk first leaves the model. A walk that takes an action of a broken model must not
+/// follow it.
+///
 /// The controls play cached walks only, because quint-connect plays new ones in any order.
-fn assert_leaves(init: &str, cases: &[(&str, Flaw, &str)]) {
-  for &(step, flaw, divergence) in cases {
+fn assert_leaves(init: &str, &(step, flaw, expected): &Control, kind: Kind) {
+  let played = replay(ReplayMode::Cache, (init, step), flaw, kind);
+  assert_eq!(played.len(), WALKS, "{init} {step}: each walk is played");
+  let mut found = BTreeMap::new();
+  for walk in &played {
+    let broken = walk.actions.iter().find(|action| action.starts_with("mutant"));
+    match &walk.divergence {
+      | Some(divergence) => *found.entry(divergence.as_str()).or_insert(0) += 1,
+      | None => assert_eq!(broken, None, "{init} {step}: the executor follows a broken model: {walk:?}"),
+    }
+  }
+  assert_eq!(found, expected.iter().copied().collect(), "{init} {step}: how the walks first leave the model");
+}
+
+fn assert_all_leave(init: &str, controls: &[Control]) {
+  for control in controls {
     for kind in [Kind::CurrentThread, Kind::OneWorker] {
-      let verdict = replay(ReplayMode::Cache, (init, step), flaw, kind);
-      assert_eq!(verdict, Err(divergence.to_owned()), "{step}");
+      assert_leaves(init, control, kind);
     }
   }
 }
 
-const BROKEN_EXECUTORS: [(&str, Flaw, &str); 3] = [
-  ("step", Flaw::Unwatched, "endRuntime: retiring: expected 1, got 0"),
-  ("step", Flaw::WithoutRescue, "endRuntime: workers: expected 1, got 0"),
-  ("step", Flaw::WatchEndsFirst, "close: rescued: expected 0, got 1"),
+const BROKEN_EXECUTORS: [Control; 3] = [
+  (
+    "step",
+    Flaw::Unwatched,
+    &[("endRuntime: retiring: expected 1, got 0", 4), ("endRuntime: workers: expected 1, got 2", 5)],
+  ),
+  ("step", Flaw::WithoutRescue, &[("endRuntime: workers: expected 1, got 0", 15)]),
+  (
+    "step",
+    Flaw::WatchEndsFirst,
+    &[("close: rescued: expected 0, got 1", 6), ("close: retiring: expected 0, got 1", 12)],
+  ),
 ];
 
-const BROKEN_MODELS: [(&str, Flaw, &str); 4] = [
-  ("mutantStepWaitForLast", Flaw::None, "mutantWaitForLast: workers: expected 1, got 2"),
-  ("mutantStepEndUnheard", Flaw::None, "mutantEndUnheard: workers: expected 2, got 1"),
-  ("mutantStepEndDropsTasks", Flaw::None, "mutantEndDropsTasks: workers: expected 0, got 1"),
-  ("mutantStepCloseRetires", Flaw::None, "mutantCloseRetires: rescued: expected 1, got 0"),
+const BROKEN_MODELS: [Control; 4] = [
+  ("mutantStepWaitForLast", Flaw::None, &[("mutantWaitForLast: workers: expected 1, got 2", 1)]),
+  (
+    "mutantStepEndUnheard",
+    Flaw::None,
+    &[("mutantEndUnheard: retiring: expected 0, got 1", 3), ("mutantEndUnheard: workers: expected 2, got 1", 9)],
+  ),
+  ("mutantStepEndDropsTasks", Flaw::None, &[("mutantEndDropsTasks: workers: expected 0, got 1", 3)]),
+  ("mutantStepCloseRetires", Flaw::None, &[("mutantCloseRetires: rescued: expected 1, got 0", 8)]),
 ];
 
-const BROKEN_PINNED_EXECUTORS: [(&str, Flaw, &str); 2] = [
-  ("step", Flaw::ReportsFirst, "submit: running: expected 1, got 0"),
-  ("step", Flaw::LosesWorker, "failTask: workers: expected 1, got 0"),
+/// A panic happens in 18 of the walks. The thread that loses its worker then follows the model only
+/// where the executor is closed and has no task left.
+const BROKEN_PINNED_EXECUTORS: [Control; 3] = [
+  ("step", Flaw::DropsPanic, &[("failTask: reporting: expected 1, got 0", 18)]),
+  (
+    "step",
+    Flaw::ReportsFirst,
+    &[
+      ("close: workers: expected 0, got 1", 2),
+      ("failTask: running: expected 1, got 0", 4),
+      ("failTask: workers: expected 0, got 1", 6),
+      ("submit: running: expected 1, got 0", 6),
+    ],
+  ),
+  ("step", Flaw::LosesWorker, &[("failTask: workers: expected 1, got 0", 12)]),
 ];
 
-const BROKEN_PINNED_MODELS: [(&str, Flaw, &str); 2] = [
-  ("mutantStepReportFirst", Flaw::None, "mutantReportFirst: running: expected 0, got 1"),
-  ("mutantStepHandOverLost", Flaw::None, "mutantHandOverLost: workers: expected 0, got 1"),
+const BROKEN_PINNED_MODELS: [Control; 2] = [
+  ("mutantStepReportFirst", Flaw::None, &[("mutantReportFirst: running: expected 0, got 1", 6)]),
+  ("mutantStepHandOverLost", Flaw::None, &[("mutantHandOverLost: workers: expected 0, got 1", 6)]),
+];
+
+const BROKEN_WITHOUT_THREADS: [Control; 2] = [
+  ("step", Flaw::EndsAfterReport, &[("endReport: workers: expected 1, got 0", 11)]),
+  ("mutantStepKeptWorkerLeaves", Flaw::None, &[("mutantKeptWorkerLeaves: workers: expected 0, got 1", 4)]),
 ];
 
 fn assert_broken_executors_leave() {
-  assert_leaves("start", &BROKEN_EXECUTORS);
-  assert_leaves("startPinned", &BROKEN_PINNED_EXECUTORS);
+  assert_all_leave("start", &BROKEN_EXECUTORS);
+  assert_all_leave("startPinned", &BROKEN_PINNED_EXECUTORS);
 }
 
 fn assert_leaves_broken_models() {
-  assert_leaves("start", &BROKEN_MODELS);
-  assert_leaves("startPinned", &BROKEN_PINNED_MODELS);
+  assert_all_leave("start", &BROKEN_MODELS);
+  assert_all_leave("startPinned", &BROKEN_PINNED_MODELS);
 }
 
 #[test]
