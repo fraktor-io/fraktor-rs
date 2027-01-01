@@ -196,17 +196,8 @@ fn describe(cause: &FailureCause) -> String {
 
 /// Returns the diagnostic context as `[key:value]` for each entry.
 ///
-/// Mirrors `StdOutLogger.formatMDC`. A `String` or a `&'static str` is written as
-/// its text, as Scala's string interpolation writes it; another value as its
-/// `Debug`.
+/// Mirrors `StdOutLogger.formatMDC`. The text of a value is the `Display` of
+/// [`MdcValue`](crate::kernel::actor::logging::MdcValue), which every logger writes.
 fn format_mdc(mdc: &Mdc) -> String {
-  let mut text = String::new();
-  for (key, value) in mdc {
-    let string = value.downcast_ref::<String>().map(String::as_str);
-    match string.or_else(|| value.downcast_ref::<&'static str>().copied()) {
-      | Some(value) => text.push_str(&format!("[{key}:{value}]")),
-      | None => text.push_str(&format!("[{key}:{value:?}]")),
-    }
-  }
-  text
+  mdc.iter().map(|(key, value)| format!("[{key}:{value}]")).collect()
 }

@@ -72,9 +72,9 @@ const UID_FIELD: &str = "pekkoUid";
 ///   host has a wall clock. A context entry named like one of these six replaces it, as Pekko puts
 ///   the context last. A context entry named `message`, `marker` or `cause` is a second field of
 ///   that name, since SLF4J keeps the MDC apart from the message. Pekko writes each MDC value with
-///   `String.valueOf`; a string value (`String`, `&'static str`, or one of them in `Some`) is its
-///   text here, the `None` of `Option<String>` or `Option<&'static str>` in place of Pekko's `null`
-///   is `null`, and any other value, another `Option` included, its `Debug` text.
+///   `String.valueOf`; its text here is the `Display` of
+///   [`MdcValue`](fraktor_actor_kernel::kernel::actor::logging::MdcValue), which `StdOutLogger`
+///   writes as well.
 /// - The field `pekkoUid` carries the system's uid
 ///   ([`ActorSystem::uid`](fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::uid)),
 ///   as Pekko puts `ActorSystem.uid` in the MDC.
@@ -214,20 +214,7 @@ fn cause(event: &dyn LogEvent) -> Option<String> {
 }
 
 fn insert_mdc(attributes: &mut BTreeMap<String, String>, mdc: &Mdc) {
-  for (key, value) in mdc {
-    let text = if let Some(text) = value.downcast_ref::<String>() {
-      text.clone()
-    } else if let Some(text) = value.downcast_ref::<&'static str>() {
-      String::from(*text)
-    } else if let Some(text) = value.downcast_ref::<Option<String>>() {
-      text.clone().unwrap_or_else(|| String::from("null"))
-    } else if let Some(text) = value.downcast_ref::<Option<&'static str>>() {
-      String::from(text.unwrap_or("null"))
-    } else {
-      format!("{value:?}")
-    };
-    attributes.insert(key.clone(), text);
-  }
+  attributes.extend(mdc.iter().map(|(key, value)| (key.clone(), value.to_string())));
 }
 
 /// Sends one `tracing` event of `level` for `target` with the event's own

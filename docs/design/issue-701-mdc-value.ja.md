@@ -59,7 +59,7 @@ impl MdcValue {
 - `MdcValue::new` は `T: PartialEq + Debug` を求める。型が同じで値が等しいときに等しい。表示は `T` の `Debug` である。
 - `MdcValue::opaque` は、比較も `Debug` も持たない型のための入口である。原典の `Any` に入る値のうち、`equals` も `toString` も上書きしないクラスに当たる。比較は参照の同一性（`Arc::ptr_eq`）にする。Java の `Object.equals` の既定が同一性だからである。表示は `core::any::type_name::<T>()` にする。`Object.toString` の既定がクラス名を出すのに合わせる。
 - 型が違う値どうしは等しくない。Scala の `==` は `1 == 1L` を真にするが、Rust では `i32` と `i64` を別の型として扱う。この差は設計上の選択として記録し、数値の型をそろえる正規化はしない。
-- 消費側が文字列を要るとき（slf4j の `String.valueOf` に当たるもの）のために、`Display` の表示を覚える入口（例：`MdcValue::display`）を足すかどうかは、今のところ消費側が無いので見送る。足すときは別 issue にする。
+- 消費側が文字列を要るとき（slf4j の `String.valueOf` に当たるもの）のために、`Display` の表示を覚える入口（例：`MdcValue::display`）を足すかどうかは、今のところ消費側が無いので見送る。足すときは別 issue にする。#3996 からは `MdcValue` 自体が `Display` を持ち、どの logger もその文字列を書く。文字列はそのまま、無い文字列は `null`、ほかの値は `Debug` の文字列である。
 
 ### (3) 既存の文字列の呼び出しを移すときの差分
 

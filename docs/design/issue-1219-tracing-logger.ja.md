@@ -23,7 +23,7 @@ Pekko v2.0.0 の `pekko-slf4j`（`Slf4jLogger`・`Slf4jLoggingFilter`）に当�
 | MDC の `sourceThread`・`pekkoTimestamp` | まだ出さない。#304 の壁時計とスレッド名の口が main に入った後の PR で足す |
 | MDC の `pekkoUid` | 系の uid（`ActorSystem::uid`、#1238）を出す |
 | marker の属性を MDC に入れる | marker の属性（`LogMarker::properties`）を、診断の文脈と同じ書き方で1つずつフィールドにする。原典どおり属性を先に入れるので、後の同名の項目が上書きする（#1354） |
-| 事象の MDC を `String.valueOf` で MDC に入れる | 項目ごとのフィールド。文字列の値（`String` と `&'static str`、`Option<String>`・`Option<&'static str>` の `Some`）はその文字列、原典の `null` に当たる `Option<String>`・`Option<&'static str>` の `None` は `null`、ほかの値は `Debug` の文字列。`MdcValue` は値の型を消して持つので、logger が見分けられるのはこの2つの `Option` だけで、`Option<i32>` などほかの `Option` は `Debug` の文字列（`None`・`Some(3)`）になる。原典と同じく後から入れるので、`pekkoSource` などと同じ名前の項目はそれを上書きする |
+| 事象の MDC を `String.valueOf` で MDC に入れる | 項目ごとのフィールド。文字列の値（`String` と `&'static str`、`Option<String>`・`Option<&'static str>` の `Some`）はその文字列、原典の `null` に当たる `Option<String>`・`Option<&'static str>` の `None` は `null`、ほかの値は `Debug` の文字列。`MdcValue` は値の型を消して持つので、logger が見分けられるのはこの2つの `Option` だけで、`Option<i32>` などほかの `Option` は `Debug` の文字列（`None`・`Some(3)`）になる。この規則は `MdcValue` の `Display` で、`StdOutLogger` と typed のテストキットの `LoggingEvent` も同じものを書く（#3996）。原典と同じく後から入れるので、`pekkoSource` などと同じ名前の項目はそれを上書きする |
 | `InitializeLogger` に `LoggerInitialized` を返し、`Slf4jLogger started` を出す | 同じ。文面は `TracingLogger started` |
 | `RequiresMessageQueue[LoggerMessageQueueSemantics]` | `mailbox_requirement` で `MailboxSemantics::Logger` を求める |
 | `receive` は部分関数で、ほかのメッセージは `unhandled` に渡る | ほかのメッセージは `ActorContext::unhandled` に渡す。ただし送り手が自分である `LoggerInitialized` は黙って受ける。`start_default_loggers` は logger 自身を送り手にして `InitializeLogger` を送るので、返事が logger に戻る。原典は一時的なアクターから ask し、そのアクターが返事を受ける |

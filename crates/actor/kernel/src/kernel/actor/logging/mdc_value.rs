@@ -52,6 +52,10 @@ enum Comparison {
 /// `toString` shows the class. The two kinds never equal each other, so
 /// equality is symmetric and transitive whichever side is on the left.
 ///
+/// The `Display` text is the one that a logger writes for the value, as Pekko
+/// writes it with `String.valueOf`: a string is its text and not its `Debug`
+/// form, and an absent string is `null`.
+///
 /// The value is shared, not copied, when the value is cloned, so a clone of an
 /// event or of a diagnostic context carries the same values. A value cannot be
 /// changed after it is made.
@@ -72,6 +76,8 @@ enum Comparison {
 /// assert_eq!(mdc["requestId"].downcast_ref::<i32>(), Some(&1));
 /// assert_ne!(mdc["requestId"], MdcValue::from("1"));
 /// assert_eq!(mdc["user"].downcast_ref::<String>().map(String::as_str), Some("alice"));
+/// assert_eq!(mdc["user"].to_string(), "alice");
+/// assert_eq!(MdcValue::new(None::<String>).to_string(), "null");
 /// ```
 #[derive(Clone)]
 pub struct MdcValue {
@@ -139,6 +145,30 @@ impl PartialEq for MdcValue {
 impl fmt::Debug for MdcValue {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     (self.fmt)(&*self.value, formatter)
+  }
+}
+
+/// Writes the text that a logger writes for the value.
+///
+/// Mirrors the `String.valueOf` of `Slf4jLogger.withMdc` (Slf4jLogger.scala:153)
+/// and the string interpolation of `StdOutLogger.formatMDC`
+/// (Logging.scala:1092-1097), which write the same text. A `String` or a
+/// `&'static str`, alone or in `Some`, is its text. The `None` of an
+/// `Option<String>` or an `Option<&'static str>` stands for Pekko's `null` and
+/// is `null`. Any other value, another `Option` included, is its `Debug` text.
+impl fmt::Display for MdcValue {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    if let Some(text) = self.downcast_ref::<String>() {
+      formatter.write_str(text)
+    } else if let Some(text) = self.downcast_ref::<&'static str>() {
+      formatter.write_str(text)
+    } else if let Some(text) = self.downcast_ref::<Option<String>>() {
+      formatter.write_str(text.as_deref().unwrap_or("null"))
+    } else if let Some(text) = self.downcast_ref::<Option<&'static str>>() {
+      formatter.write_str(text.unwrap_or("null"))
+    } else {
+      fmt::Debug::fmt(self, formatter)
+    }
   }
 }
 

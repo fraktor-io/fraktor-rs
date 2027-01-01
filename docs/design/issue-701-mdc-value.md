@@ -58,7 +58,7 @@ impl MdcValue {
 - `MdcValue::new` requires `T: PartialEq + Debug`. Two values are equal when they have the same type and equal inner values. Formatting delegates to `T`'s `Debug`.
 - `MdcValue::opaque` supports types without `PartialEq` or `Debug`. This matches upstream `Any` values whose class does not override `equals` or `toString`. Equality uses pointer identity (`Arc::ptr_eq`), matching Java's default `Object.equals`. Formatting prints `core::any::type_name::<T>()`, matching Java's default `Object.toString` printing the class name.
 - Values of different types are never equal. Scala `==` evaluates `1 == 1L` as `true`, whereas Rust treats `i32` and `i64` as distinct types. Record this as an intentional design choice and do not normalize numeric types.
-- Defer adding a constructor that captures `Display` (such as `MdcValue::display`) for consumers that need string conversion like SLF4J's `String.valueOf`. No such consumer exists yet; track it in a separate issue if needed.
+- Defer adding a constructor that captures `Display` (such as `MdcValue::display`) for consumers that need string conversion like SLF4J's `String.valueOf`. No such consumer exists yet; track it in a separate issue if needed. Since #3996 `MdcValue` itself implements `Display` with the text that every logger writes: a string is its text, an absent string is `null`, and any other value is its `Debug`.
 
 ### (3) Migration diff for existing string call sites
 
