@@ -1379,9 +1379,10 @@ fn insert_check(s: &mut Snapshot, name: &str, conclusion: &str) {
 fn never_runs_on_pull_request(condition: &str) -> bool {
   let clause = condition.trim_start_matches("${{ ").trim_start_matches("!cancelled() && ");
   clause.starts_with("github.event_name != 'pull_request' &&")
-    || ["merge_group", "schedule", "workflow_dispatch"]
-      .iter()
-      .any(|event| clause.starts_with(&format!("github.event_name == '{event}' &&")))
+    || ["merge_group", "schedule", "workflow_dispatch"].iter().any(|event| {
+      let only = format!("github.event_name == '{event}'");
+      clause.strip_prefix(&only).is_some_and(|rest| rest == " }}" || rest.starts_with(" &&"))
+    })
 }
 
 #[test]

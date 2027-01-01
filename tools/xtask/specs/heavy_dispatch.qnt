@@ -1,460 +1,285 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
-// Whether heavy-dispatch.yml starts each hourly workflow of main (#1349, #1558).
-// tools/xtask/workflows-domain/src/heavy.rs is the Rust decision; `xtask heavy-due decide`
-// and `xtask heavy-due decide-all` replay it 1:1.
+// Which hourly workflow of main one round of heavy-dispatch.yml starts (#1349, #1558).
+//
+// A round is decide, dispatch and settle. It reads the newest run of each workflow whose heavy jobs
+// ran, and the pull request and merge group runs that wait or run. It starts at most one workflow,
+// because CI, Lean Verify and Quint Verify take the same runners as pull requests.
+// tools/xtask/workflows-domain/src/heavy/ is the decision, and `xtask heavy-due` reads GitHub for
+// it; tools/xtask/xtask/tests/heavy_dispatch_mbt.rs replays this model on that command.
 module heavy_dispatch {
-  type Case = { last: str, head: str, minutes: int }
-  type Counts = { ci: int, lean: int, quint: int }
-  type Flags = { ci: bool, lean: bool, quint: bool }
+  type Outcome = NoRun | Running | Succeeded | Failed
+  // The newest run of a workflow whose heavy jobs ran. `minutes` have passed since it started.
+  type Last = { outcome: Outcome, sameHead: bool, minutes: int }
+  type Load = { queuedPr: int, queuedMq: int, runningPr: int, runningMq: int }
+  type Phase = Idle | Decided | Sent
+  type State = {
+    last: str -> Last,
+    // Workflows with a newer cron run whose heavy jobs the gate deferred. It checked nothing.
+    deferred: Set[str],
+    // The last run of ci.yml came from its daily cron, which also runs the platform jobs.
+    daily: bool,
+    load: Load,
+    phase: Phase,
+    // What the round decided to start.
+    starts: Set[str],
+    // Runs that GitHub accepted and does not list yet.
+    unlisted: Set[str],
+    // Runs that rounds started since the last observation, listed or not.
+    inFlight: int,
+    // A round stopped waiting for its run, so the next one may start a second run.
+    gaveUp: bool,
+  }
+  type Action = Init
+    | Observe({ ci: Last, lean: Last, quint: Last, deferred: Set[str], daily: bool, load: Load })
+    | Decide | Dispatch({ ok: bool }) | Listed | Settle | GiveUp | EndRound
 
-  pure val interval = 175
-  // The first run, then every last outcome and head at one minute before and at the interval.
-  pure def caseAt(i: int): Case =
-    if (i == 0) { last: "none", head: "same", minutes: 0 }
-    else if (i == 1) { last: "running", head: "same", minutes: 174 }
-    else if (i == 2) { last: "running", head: "same", minutes: 175 }
-    else if (i == 3) { last: "running", head: "changed", minutes: 174 }
-    else if (i == 4) { last: "running", head: "changed", minutes: 175 }
-    else if (i == 5) { last: "succeeded", head: "same", minutes: 174 }
-    else if (i == 6) { last: "succeeded", head: "same", minutes: 175 }
-    else if (i == 7) { last: "succeeded", head: "changed", minutes: 174 }
-    else if (i == 8) { last: "succeeded", head: "changed", minutes: 175 }
-    else if (i == 9) { last: "failed", head: "same", minutes: 174 }
-    else if (i == 10) { last: "failed", head: "same", minutes: 175 }
-    else if (i == 11) { last: "failed", head: "changed", minutes: 174 }
-    else { last: "failed", head: "changed", minutes: 175 }
-  pure val caseCount = 13
-  pure val zeroCounts: Counts = { ci: 0, lean: 0, quint: 0 }
-  pure val noFlags: Flags = { ci: false, lean: false, quint: false }
-  pure val allFlags: Flags = { ci: true, lean: true, quint: true }
+  pure val WORKFLOWS: Set[str] = Set("ci", "lean", "quint")
+  pure val INTERVAL: int = 175
+  // 12 hours.
+  pure val OVERDUE: int = 720
+  pure val BUSY: int = 3
+  pure val NEVER: Last = { outcome: NoRun, sameHead: false, minutes: 0 }
+  // One minute before each limit and at it.
+  pure val CASES: Set[Last] = Set(NEVER).union(
+    tuples(Set(Running, Succeeded, Failed), Bool, Set(174, 175, 719, 720))
+      .map(((outcome, sameHead, minutes)) => { outcome: outcome, sameHead: sameHead, minutes: minutes })
+  )
+  pure val LOADS: Set[Load] = tuples(0.to(1), 0.to(1), 0.to(3), 0.to(3))
+    .map(((queuedPr, queuedMq, runningPr, runningMq)) =>
+      { queuedPr: queuedPr, queuedMq: queuedMq, runningPr: runningPr, runningMq: runningMq })
+  pure val QUIET: Load = { queuedPr: 0, queuedMq: 0, runningPr: 0, runningMq: 0 }
 
-  pure def due(c: Case): bool =
-    if (c.last == "none") true
-    else if (c.minutes < interval) false
-    else if (c.last == "running") false
-    else if (c.last == "failed") true
-    else c.head == "changed"
+  pure def isBusy(load: Load): bool =
+    load.queuedPr > 0 or load.queuedMq > 0 or load.runningPr + load.runningMq >= BUSY
 
-  // The properties, stated without the decision order of `due`.
-  pure def sound(c: Case, d: bool): bool = and {
-    c.last == "none" implies d,
-    (c.last != "none" and c.minutes < interval) implies not(d),
-    c.last == "running" implies not(d),
-    (c.last == "succeeded" and c.head == "same") implies not(d),
-    (c.last == "succeeded" and c.head == "changed" and c.minutes >= interval) implies d,
-    (c.last == "failed" and c.minutes >= interval) implies d,
+  // Main moved, the last run failed, or there was none.
+  pure def needsCheck(last: Last): bool = and {
+    last.outcome != Running,
+    not(last.outcome == Succeeded and last.sameHead),
   }
 
-  // One round of heavy-dispatch.yml is decide, dispatch and settle. Two rounds start within one
-  // interval, as two pushes a few seconds apart do. GitHub accepts a dispatch before it lists the
-  // run, so `unlisted` counts runs started per workflow that no reader of the listing can see yet.
-  // "serial" is the workflow. The other three are broken copies for the negative controls:
-  // - "per-run-group" gives every round a concurrency group of its own,
-  // - "no-settle" ends a round as soon as its dispatch finishes without waiting for listing,
-  // - "shared-verdict" reads only ci's listing and applies ci's verdict to all three workflows.
-  var mode: str
-  var holder: str
-  var phaseA: str
-  var phaseB: str
-  var plannedA: Flags
-  var plannedB: Flags
-  var startedA: Flags
-  var startedB: Flags
-  var listed: Counts
-  var unlisted: Counts
-  // Counted give-ups per workflow when settle stops waiting on an unlisted run.
-  var giveUps: Counts
+  pure def waited(last: Last, minutes: int): bool = last.outcome == NoRun or last.minutes >= minutes
 
-  var index: int
-  var current: Case
-  var verdict: bool
-  var workflowVerdicts: Flags
-  var act: str
+  pure def mayStart(last: Last, busy: bool): bool =
+    needsCheck(last) and waited(last, if (busy) OVERDUE else INTERVAL)
 
-  pure def seenCount(n: int): Case = { last: if (n > 0) "running" else "none", head: "same", minutes: 0 }
-  pure def seenDue(n: int): bool = n == 0
-  def seenCi: Case = seenCount(listed.ci)
+  pure def isBefore(a: Last, b: Last): bool =
+    a.outcome == NoRun or (b.outcome != NoRun and a.minutes >= b.minutes)
 
-  def roundVerdicts: Flags =
-    if (mode == "shared-verdict") {
-      val d = seenDue(listed.ci)
-      { ci: d, lean: d, quint: d }
-    } else {
-      { ci: seenDue(listed.ci), lean: seenDue(listed.lean), quint: seenDue(listed.quint) }
-    }
-
-  // At most one run starts per workflow in this interval, listed or not, plus one for each
-  // give-up on that workflow (`xtask heavy-due settle` reads 36 times over three minutes and
-  // cannot tell a late run from a lost one).
-  val single = and {
-    listed.ci + unlisted.ci <= 1 + giveUps.ci,
-    listed.lean + unlisted.lean <= 1 + giveUps.lean,
-    listed.quint + unlisted.quint <= 1 + giveUps.quint,
+  pure def decision(last: str -> Last, load: Load): Set[str] = {
+    val busy = isBusy(load)
+    val ready = WORKFLOWS.filter(w => mayStart(last.get(w), busy))
+    val first = ready.filter(w => ready.forall(other => isBefore(last.get(w), last.get(other))))
+    if (WORKFLOWS.exists(w => last.get(w).outcome == Running)) Set()
+    else if (first.contains("ci")) Set("ci")
+    else if (first.contains("lean")) Set("lean")
+    else first
   }
 
-  action visit(i: int): bool = {
-    val c = caseAt(i)
-    all {
-      index' = i,
-      current' = c,
-      verdict' = due(c),
-      act' = "visit",
-      mode' = mode, holder' = holder,
-      phaseA' = phaseA, phaseB' = phaseB,
-      plannedA' = plannedA, plannedB' = plannedB,
-      startedA' = startedA, startedB' = startedB,
-      listed' = listed, unlisted' = unlisted, giveUps' = giveUps,
-      workflowVerdicts' = workflowVerdicts,
-    }
+  var state: State
+  var lastAction: Action
+
+  // The promises about one decision, none of them in the words of `decision`.
+  def atMostOneStarts: bool = state.starts.size() <= 1
+  def noneBesideARunningOne: bool = state.phase == Decided and state.starts != Set() implies
+    WORKFLOWS.forall(w => state.last.get(w).outcome != Running)
+  def onlyWhatNeedsACheck: bool = state.phase == Decided implies
+    state.starts.forall(w => needsCheck(state.last.get(w)) and waited(state.last.get(w), INTERVAL))
+  def pullRequestsGoFirst: bool = state.phase == Decided and isBusy(state.load) implies
+    state.starts.forall(w => waited(state.last.get(w), OVERDUE))
+  // No load of pull requests holds main back for longer than OVERDUE.
+  def overdueStarts: bool = and {
+    state.phase == Decided,
+    WORKFLOWS.forall(w => state.last.get(w).outcome != Running),
+    WORKFLOWS.exists(w => needsCheck(state.last.get(w)) and waited(state.last.get(w), OVERDUE)),
+  } implies state.starts != Set()
+  def quietStarts: bool = and {
+    state.phase == Decided,
+    not(isBusy(state.load)),
+    WORKFLOWS.forall(w => state.last.get(w).outcome != Running),
+    WORKFLOWS.exists(w => needsCheck(state.last.get(w)) and waited(state.last.get(w), INTERVAL)),
+  } implies state.starts != Set()
+  def longestWaitGoesFirst: bool = state.phase == Decided implies state.starts.forall(w =>
+    WORKFLOWS.forall(other => needsCheck(state.last.get(other)) implies or {
+      state.last.get(w).outcome == NoRun,
+      state.last.get(other).outcome != NoRun and state.last.get(w).minutes >= state.last.get(other).minutes,
+    }))
+  // Two rounds never have a run each, unless one gave up on a run that GitHub did not list.
+  def oneRunAtATime: bool = state.inFlight <= 1 or state.gaveUp
+
+  val safe = and {
+    atMostOneStarts, noneBesideARunningOne, onlyWhatNeedsACheck, pullRequestsGoFirst, overdueStarts,
+    quietStarts, longestWaitGoesFirst, oneRunAtATime,
   }
 
-  // GitHub delivers a scheduled cron run for one workflow before the rounds start.
-  action cron(w: str): bool = all {
-    holder == "none",
-    phaseA == "waiting",
-    phaseB == "waiting",
-    (w == "ci" and listed.ci + unlisted.ci == 0)
-      or (w == "lean" and listed.lean + unlisted.lean == 0)
-      or (w == "quint" and listed.quint + unlisted.quint == 0),
-    listed' = {
-      ci: if (w == "ci") listed.ci + 1 else listed.ci,
-      lean: if (w == "lean") listed.lean + 1 else listed.lean,
-      quint: if (w == "quint") listed.quint + 1 else listed.quint,
+  action init = all {
+    state' = {
+      last: WORKFLOWS.mapBy(_ => NEVER), deferred: Set(), daily: false, load: QUIET, phase: Idle,
+      starts: Set(), unlisted: Set(), inFlight: 0, gaveUp: false,
     },
-    act' = "cron",
-    index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
-    phaseA' = phaseA, phaseB' = phaseB,
-    plannedA' = plannedA, plannedB' = plannedB,
-    startedA' = startedA, startedB' = startedB,
-    unlisted' = unlisted, giveUps' = giveUps, workflowVerdicts' = workflowVerdicts,
+    lastAction' = Init,
   }
 
-  action cronAny: bool = {
-    nondet cCi = Bool.oneOf()
-    nondet cLean = Bool.oneOf()
-    nondet cQuint = Bool.oneOf()
-    all {
-      act == "visit",
-      holder == "none",
-      phaseA == "waiting",
-      phaseB == "waiting",
-      cCi or cLean or cQuint,
-      cCi implies (listed.ci + unlisted.ci == 0),
-      cLean implies (listed.lean + unlisted.lean == 0),
-      cQuint implies (listed.quint + unlisted.quint == 0),
-      listed' = {
-        ci: listed.ci + (if (cCi) 1 else 0),
-        lean: listed.lean + (if (cLean) 1 else 0),
-        quint: listed.quint + (if (cQuint) 1 else 0),
-      },
-      act' = "cron",
-      index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
-      phaseA' = phaseA, phaseB' = phaseB,
-      plannedA' = plannedA, plannedB' = plannedB,
-      startedA' = startedA, startedB' = startedB,
-      unlisted' = unlisted, giveUps' = giveUps, workflowVerdicts' = workflowVerdicts,
-    }
-  }
-
-  action decide(r: str): bool = {
-    val v = roundVerdicts
-    val anyDue = v.ci or v.lean or v.quint
-    val isA = r == "a"
-    val curPhase = if (isA) phaseA else phaseB
-    val nextPhase = if (anyDue) "due" else "done"
-    all {
-      curPhase == "waiting",
-      isA or phaseA != "waiting",
-      mode == "per-run-group" or holder == "none",
-      workflowVerdicts' = v,
-      current' = seenCi,
-      verdict' = seenDue(listed.ci),
-      act' = "decide",
-      phaseA' = if (isA) nextPhase else phaseA,
-      phaseB' = if (isA) phaseB else nextPhase,
-      holder' = if (anyDue and mode != "per-run-group") r else holder,
-      plannedA' = if (isA) v else plannedA,
-      plannedB' = if (isA) plannedB else v,
-      startedA' = if (isA) noFlags else startedA,
-      startedB' = if (isA) startedB else noFlags,
-      index' = index, mode' = mode, listed' = listed, unlisted' = unlisted, giveUps' = giveUps,
-    }
-  }
-
-  // Dispatch every due workflow in round `r`, where `ok` selects which dispatches succeed and
-  // which fail.
-  action dispatchWith(r: str, ok: Flags, label: str): bool = {
-    val isA = r == "a"
-    val p = if (isA) plannedA else plannedB
-    val s: Flags = { ci: p.ci and ok.ci, lean: p.lean and ok.lean, quint: p.quint and ok.quint }
-    all {
-      (if (isA) phaseA else phaseB) == "due",
-      phaseA' = if (isA) "sent" else phaseA,
-      phaseB' = if (isA) phaseB else "sent",
-      startedA' = if (isA) s else startedA,
-      startedB' = if (isA) startedB else s,
-      unlisted' = {
-        ci: unlisted.ci + (if (s.ci) 1 else 0),
-        lean: unlisted.lean + (if (s.lean) 1 else 0),
-        quint: unlisted.quint + (if (s.quint) 1 else 0),
-      },
-      act' = label,
-      index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
-      plannedA' = plannedA, plannedB' = plannedB, listed' = listed, giveUps' = giveUps,
-      workflowVerdicts' = workflowVerdicts,
-    }
-  }
-
-  action dispatch(r: str): bool = dispatchWith(r, allFlags, "dispatch")
-
-  action dispatchFail(r: str, ok: Flags): bool = all {
-    not(ok.ci and ok.lean and ok.quint),
-    dispatchWith(r, ok, "dispatch_fail"),
-  }
-
-  action list(w: str): bool = all {
-    (w == "ci" and unlisted.ci > 0)
-      or (w == "lean" and unlisted.lean > 0)
-      or (w == "quint" and unlisted.quint > 0),
-    unlisted' = {
-      ci: if (w == "ci") unlisted.ci - 1 else unlisted.ci,
-      lean: if (w == "lean") unlisted.lean - 1 else unlisted.lean,
-      quint: if (w == "quint") unlisted.quint - 1 else unlisted.quint,
+  // Time passes between two rounds: runs end, crons fire, main moves, and pull requests come and go.
+  action observe(ci: Last, lean: Last, quint: Last, deferred: Set[str], daily: bool, load: Load): bool = all {
+    state.phase == Idle,
+    state.unlisted == Set(),
+    state' = {
+      ...state, last: Map("ci" -> ci, "lean" -> lean, "quint" -> quint), deferred: deferred,
+      daily: daily, load: load, inFlight: 0, gaveUp: false,
     },
-    listed' = {
-      ci: if (w == "ci") listed.ci + 1 else listed.ci,
-      lean: if (w == "lean") listed.lean + 1 else listed.lean,
-      quint: if (w == "quint") listed.quint + 1 else listed.quint,
+    lastAction' = Observe({ ci: ci, lean: lean, quint: quint, deferred: deferred, daily: daily, load: load }),
+  }
+
+  action decideAs(starts: Set[str]): bool = all {
+    state' = { ...state, phase: Decided, starts: starts },
+    lastAction' = Decide,
+  }
+  action decide = all { state.phase == Idle, decideAs(decision(state.last, state.load)) }
+
+  // `gh workflow run` can fail. Then no run starts, and the round waits in vain.
+  action dispatch(ok: bool): bool = all {
+    state.phase == Decided,
+    state.starts != Set(),
+    state' = {
+      ...state, phase: Sent, unlisted: if (ok) state.unlisted.union(state.starts) else state.unlisted,
+      inFlight: if (ok) state.inFlight + state.starts.size() else state.inFlight,
     },
-    act' = "list",
-    index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
-    phaseA' = phaseA, phaseB' = phaseB,
-    plannedA' = plannedA, plannedB' = plannedB,
-    startedA' = startedA, startedB' = startedB,
-    giveUps' = giveUps, workflowVerdicts' = workflowVerdicts,
+    lastAction' = Dispatch({ ok: ok }),
   }
 
-  action listAny: bool = {
-    nondet lCi = Bool.oneOf()
-    nondet lLean = Bool.oneOf()
-    nondet lQuint = Bool.oneOf()
-    all {
-      lCi or lLean or lQuint,
-      lCi implies unlisted.ci > 0,
-      lLean implies unlisted.lean > 0,
-      lQuint implies unlisted.quint > 0,
-      unlisted' = {
-        ci: unlisted.ci - (if (lCi) 1 else 0),
-        lean: unlisted.lean - (if (lLean) 1 else 0),
-        quint: unlisted.quint - (if (lQuint) 1 else 0),
-      },
-      listed' = {
-        ci: listed.ci + (if (lCi) 1 else 0),
-        lean: listed.lean + (if (lLean) 1 else 0),
-        quint: listed.quint + (if (lQuint) 1 else 0),
-      },
-      act' = "list",
-      index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
-      phaseA' = phaseA, phaseB' = phaseB,
-      plannedA' = plannedA, plannedB' = plannedB,
-      startedA' = startedA, startedB' = startedB,
-      giveUps' = giveUps, workflowVerdicts' = workflowVerdicts,
+  action list = all {
+    state.unlisted != Set(),
+    state.phase != Decided,
+    state' = {
+      ...state, unlisted: Set(),
+      last: state.last.keys().mapBy(w =>
+        if (w.in(state.unlisted)) { outcome: Running, sameHead: true, minutes: 0 } else state.last.get(w)),
+    },
+    lastAction' = Listed,
+  }
+
+  action endRound(name: Action): bool = all {
+    state' = { ...state, phase: Idle, starts: Set() },
+    lastAction' = name,
+  }
+  action settle = all {
+    state.phase == Sent,
+    state.starts.forall(w => state.last.get(w).outcome == Running),
+    endRound(Settle),
+  }
+  action giveUp = all {
+    state.phase == Sent,
+    state.starts.exists(w => state.last.get(w).outcome != Running),
+    state' = { ...state, phase: Idle, starts: Set(), gaveUp: true },
+    lastAction' = GiveUp,
+  }
+  action finish = all { state.phase == Decided, state.starts == Set(), endRound(EndRound) }
+
+  action step = {
+    nondet ci = CASES.oneOf()
+    nondet lean = CASES.oneOf()
+    nondet quint = CASES.oneOf()
+    nondet deferred = WORKFLOWS.powerset().oneOf()
+    nondet daily = Bool.oneOf()
+    nondet load = LOADS.oneOf()
+    nondet ok = Bool.oneOf()
+    any {
+      observe(ci, lean, quint, deferred, daily, load),
+      decide, dispatch(ok), list, settle, giveUp, finish,
     }
   }
 
-  // The round ends once every workflow this round dispatched is listed, also after another
-  // workflow's dispatch failed.
-  action settle(r: str): bool = {
-    val isA = r == "a"
-    val s = if (isA) startedA else startedB
-    all {
-      (if (isA) phaseA else phaseB) == "sent",
-      mode == "no-settle" or and {
-        s.ci implies not(seenDue(listed.ci)),
-        s.lean implies not(seenDue(listed.lean)),
-        s.quint implies not(seenDue(listed.quint)),
-      },
-      workflowVerdicts' = { ci: seenDue(listed.ci), lean: seenDue(listed.lean), quint: seenDue(listed.quint) },
-      current' = seenCi,
-      verdict' = seenDue(listed.ci),
-      act' = "settle",
-      phaseA' = if (isA) "done" else phaseA,
-      phaseB' = if (isA) phaseB else "done",
-      holder' = if (holder == r) "none" else holder,
-      index' = index, mode' = mode,
-      plannedA' = plannedA, plannedB' = plannedB,
-      startedA' = startedA, startedB' = startedB,
-      listed' = listed, unlisted' = unlisted, giveUps' = giveUps,
-    }
+  // Random walks that decide on every second step, for the replay.
+  action judge = {
+    nondet ci = CASES.oneOf()
+    nondet lean = CASES.oneOf()
+    nondet quint = CASES.oneOf()
+    nondet deferred = WORKFLOWS.powerset().oneOf()
+    nondet daily = Bool.oneOf()
+    nondet load = Set(QUIET, { ...QUIET, runningPr: 2, runningMq: 1 }, { ...QUIET, queuedMq: 1 }).oneOf()
+    if (state.phase == Idle and lastAction != Init and lastAction != EndRound and lastAction != Settle) decide
+    else if (state.phase == Idle) observe(ci, lean, quint, deferred, daily, load)
+    else if (state.phase == Decided and state.starts == Set()) finish
+    else if (state.phase == Decided) dispatch(true)
+    else if (state.unlisted != Set()) list
+    else settle
   }
 
-  // settle gives up on the dispatched workflows that are still not listed: each unsettled
-  // workflow gets one counted give-up so the next round may retry only those.
-  action lose(r: str): bool = {
-    val isA = r == "a"
-    val s = if (isA) startedA else startedB
-    val ciUnsettled = s.ci and seenDue(listed.ci)
-    val leanUnsettled = s.lean and seenDue(listed.lean)
-    val quintUnsettled = s.quint and seenDue(listed.quint)
-    all {
-      (if (isA) phaseA else phaseB) == "sent",
-      ciUnsettled or leanUnsettled or quintUnsettled,
-      giveUps' = {
-        ci: giveUps.ci + (if (ciUnsettled) 1 else 0),
-        lean: giveUps.lean + (if (leanUnsettled) 1 else 0),
-        quint: giveUps.quint + (if (quintUnsettled) 1 else 0),
-      },
-      act' = "lose",
-      phaseA' = if (isA) "done" else phaseA,
-      phaseB' = if (isA) phaseB else "done",
-      holder' = if (holder == r) "none" else holder,
-      index' = index, current' = current, verdict' = verdict, mode' = mode,
-      plannedA' = plannedA, plannedB' = plannedB,
-      startedA' = startedA, startedB' = startedB,
-      listed' = listed, unlisted' = unlisted, workflowVerdicts' = workflowVerdicts,
-    }
+  pure def ended(outcome: Outcome, sameHead: bool, minutes: int): Last =
+    { outcome: outcome, sameHead: sameHead, minutes: minutes }
+  pure val CHECKED: Last = ended(Succeeded, true, 175)
+  // Every run is checked but that of ci.yml.
+  action onlyCi(ci: Last, deferred: Set[str], daily: bool, load: Load): bool =
+    observe(ci, CHECKED, CHECKED, deferred, daily, load)
+
+  // ---- What one round starts ----
+
+  run aFailedHeadRunsAgainTest = init.then(onlyCi(ended(Failed, true, 175), Set(), false, QUIET))
+    .then(decide).expect(state.starts == Set("ci") and safe)
+
+  run nothingStartsBeforeTheIntervalTest = init.then(onlyCi(ended(Succeeded, false, 174), Set(), false, QUIET))
+    .then(decide).expect(state.starts == Set() and safe)
+
+  run nothingStartsBesideARunningOneTest = init
+    .then(observe(ended(Failed, false, 176), ended(Running, false, 180), ended(Succeeded, false, 190), Set(), false, QUIET))
+    .then(decide).expect(state.starts == Set() and safe)
+
+  // CI and Quint Verify were both due on 2027-01-01 at 10:35 UTC, and one round started both.
+  run theLongestWaitStartsAloneTest = init
+    .then(observe(ended(Failed, false, 176), CHECKED, ended(Succeeded, false, 190), Set(), false, QUIET))
+    .then(decide).expect(state.starts == Set("quint") and safe)
+
+  // Two pull request runs and one merge group run were in progress at that time.
+  run mergeGroupsCountTest = init
+    .then(onlyCi(ended(Failed, true, 200), Set(), false, { ...QUIET, runningPr: 2, runningMq: 1 }))
+    .then(decide).expect(state.starts == Set() and safe)
+
+  run overdueStartsUnderLoadTest = init
+    .then(onlyCi(ended(Failed, false, 719), Set(), false, { ...QUIET, queuedPr: 1, runningPr: 3 }))
+    .then(decide).expect(state.starts == Set() and safe)
+    .then(finish)
+    .then(onlyCi(ended(Failed, false, 720), Set(), false, { ...QUIET, queuedPr: 1, runningPr: 3 }))
+    .then(decide).expect(state.starts == Set("ci") and safe)
+
+  // A deferred run ends green on the head of main and has checked nothing.
+  run aDeferredRunChecksNothingTest = init
+    .then(onlyCi(ended(Succeeded, false, 720), WORKFLOWS, false, { ...QUIET, queuedPr: 1 }))
+    .then(decide).expect(state.starts == Set("ci") and safe)
+
+  // On 2026-12-31 the daily run and an hourly run checked the same commit within two minutes.
+  run theDailyRunCoversTheSlotTest = init.then(onlyCi(ended(Succeeded, true, 175), Set(), true, QUIET))
+    .then(decide).expect(state.starts == Set() and safe)
+
+  // ---- Two rounds ----
+
+  run theNextRoundSeesTheRunTest = init.then(decide).expect(state.starts == Set("ci"))
+    .then(dispatch(true)).then(list).then(settle).then(decide).expect(state.starts == Set() and safe)
+
+  // A dispatch of ci.yml that always fails keeps Lean Verify and Quint Verify waiting: ci.yml stays
+  // the one that has waited longest. Every such round fails, and their crons do not need it.
+  run aFailedDispatchIsTriedAgainTest = init.then(decide).then(dispatch(false)).then(giveUp)
+    .then(decide).expect(state.starts == Set("ci") and safe)
+
+  run aLateListingAllowsASecondRunTest = init.then(decide).then(dispatch(true)).then(giveUp)
+    .then(decide).then(dispatch(true)).expect(state.inFlight == 2 and state.gaveUp and safe)
+
+  // ---- Broken copies ----
+
+  // Each workflow is decided alone, as before.
+  action decideEachAlone = all {
+    state.phase == Idle,
+    decideAs(WORKFLOWS.filter(w => mayStart(state.last.get(w), isBusy(state.load)))),
   }
+  run decidingEachAloneStartsThreeTest = init.then(decideEachAlone).expect(not(atMostOneStarts))
 
-  action initWith(m: str): bool = all {
-    index' = 0,
-    current' = caseAt(0),
-    verdict' = due(caseAt(0)),
-    workflowVerdicts' = allFlags,
-    act' = "visit",
-    mode' = m,
-    holder' = "none",
-    phaseA' = "waiting",
-    phaseB' = "waiting",
-    plannedA' = noFlags,
-    plannedB' = noFlags,
-    startedA' = noFlags,
-    startedB' = noFlags,
-    listed' = zeroCounts,
-    unlisted' = zeroCounts,
-    giveUps' = zeroCounts,
-  }
-  action init = initWith("serial")
-  // The walk over the decision table, which `xtask heavy-due decide` replays.
-  action walk = visit(if (index + 1 < caseCount) index + 1 else 0)
-  action decideStep = decide(if (phaseA == "waiting") "a" else "b")
-  action dispatchStep = {
-    nondet okCi = Bool.oneOf()
-    nondet okLean = Bool.oneOf()
-    nondet okQuint = Bool.oneOf()
-    dispatchWith(
-      if (phaseA == "due") "a" else "b",
-      { ci: okCi, lean: okLean, quint: okQuint },
-      if (okCi and okLean and okQuint) "dispatch" else "dispatch_fail",
-    )
-  }
-  action settleStep = settle(if (phaseA == "sent") "a" else "b")
-  action loseStep = lose(if (phaseA == "sent") "a" else "b")
-  action walkAfterRounds = all {
-    phaseA == "done",
-    phaseB == "done",
-    unlisted.ci == 0,
-    unlisted.lean == 0,
-    unlisted.quint == 0,
-    walk,
-  }
-  // Keep `step` focused on the round protocol until both rounds finish and settle/list, then walk
-  // the decision table without deadlock or 2^N interleaving blowup (`table` also checks all 13 cases).
-  action round = any {
-    decideStep,
-    dispatchStep,
-    settleStep,
-    loseStep,
-    listAny,
-    cronAny,
-  }
-  action step = any { round, walkAfterRounds }
+  // Without the shared group a second round decides while the first one waits for its run.
+  action decideInsideARound = all { state.phase == Sent, decideAs(decision(state.last, state.load)) }
+  run perRunGroupStartsTwoRunsTest = init.then(decide).then(dispatch(true)).then(decideInsideARound)
+    .then(dispatch(true)).expect(not(oneRunAtATime))
 
-  val table = 0.to(caseCount - 1).forall(i => sound(caseAt(i), due(caseAt(i))))
-  val safe = and { table, sound(current, verdict), single }
-
-  run seenDueEquivalenceTest =
-    init.expect(0.to(2).forall(n => seenDue(n) == due(seenCount(n))))
-
-  run firstRunTest = init.then(all { assert(verdict), walk }).then(all { assert(not(verdict)), walk }).expect(safe)
-
-  // The second round reads the runs the first one started as running and skips all three.
-  run serialRoundTest = init
-    .then(decide("a"))
-    .then(dispatch("a"))
-    .then(list("lean"))
-    .then(list("quint"))
-    .then(list("ci"))
-    .then(settle("a"))
-    .then(decide("b"))
-    .expect(phaseB == "done" and workflowVerdicts == noFlags and safe)
-
-  // When ci.yml's dispatch fails in consecutive rounds, Lean Verify and Quint Verify still settle
-  // in round a and are skipped in round b.
-  run ciFailureDoesNotRedispatchLeanOrQuintTest = init
-    .then(decide("a"))
-    .then(dispatchFail("a", { ci: false, lean: true, quint: true }))
-    .then(list("lean"))
-    .then(list("quint"))
-    .then(settle("a"))
-    .then(decide("b"))
-    .then(dispatchFail("b", { ci: false, lean: true, quint: true }))
-    .then(settle("b"))
-    .expect(
-      listed.lean == 1 and listed.quint == 1 and listed.ci == 0
-        and workflowVerdicts == { ci: true, lean: false, quint: false }
-        and safe
-    )
-
-  // A cron run delivered by GitHub within the interval suppresses dispatching that workflow.
-  run cronRunSkipsDispatchTest = init
-    .then(cron("lean"))
-    .then(decide("a"))
-    .expect(
-      workflowVerdicts == { ci: true, lean: false, quint: true }
-        and plannedA == { ci: true, lean: false, quint: true }
-        and safe
-    )
-
-  // Counted give-up: giving up on ci allows one extra ci run, while lean and quint stay bounded by 1.
-  run lateListingAfterGivingUpStartsTwoRunsTest = init
-    .then(decide("a"))
-    .then(dispatch("a"))
-    .then(list("lean"))
-    .then(list("quint"))
-    .then(lose("a"))
-    .then(decide("b"))
-    .then(dispatch("b"))
-    .then(list("ci"))
-    .then(list("ci"))
-    .then(settle("b"))
-    .expect(
-      giveUps == { ci: 1, lean: 0, quint: 0 }
-        and listed == { ci: 2, lean: 1, quint: 1 }
-        and safe
-    )
-
-  // Negative controls: each broken copy starts two runs of a workflow in one interval with 0 give-ups.
-  run sharedVerdictStartsLeanTwiceTest = initWith("shared-verdict")
-    .then(decide("a"))
-    .then(dispatchFail("a", { ci: false, lean: true, quint: true }))
-    .then(list("lean"))
-    .then(list("quint"))
-    .then(settle("a"))
-    .then(decide("b"))
-    .then(dispatchFail("b", { ci: false, lean: true, quint: true }))
-    .expect(listed.lean + unlisted.lean == 2 and giveUps.lean == 0 and not(single))
-
-  run perRunGroupStartsTwoRunsTest = initWith("per-run-group")
-    .then(decide("a")).then(decide("b"))
-    .then(dispatch("a")).then(dispatch("b"))
-    .expect(not(single))
-
-  run roundEndsBeforeTheRunIsListedTest = initWith("no-settle")
-    .then(decide("a"))
-    .then(dispatch("a"))
-    .then(settle("a"))
-    .then(decide("b"))
-    .then(dispatch("b"))
-    .expect(not(single))
+  action settleUnlisted = all { state.phase == Sent, endRound(Settle) }
+  run roundEndsBeforeTheRunIsListedTest = init.then(decide).then(dispatch(true)).then(settleUnlisted)
+    .then(decide).then(dispatch(true)).expect(not(oneRunAtATime))
 }

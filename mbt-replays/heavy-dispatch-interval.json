@@ -5,17 +5,17 @@
   "target_crate": "workflows-domain",
   "target_files": [
     "tools/xtask/workflows-domain/src/heavy.rs",
+    "tools/xtask/workflows-domain/src/heavy/hourly_runs.rs",
     "tools/xtask/xtask/src/heavy_dispatch.rs",
-    "tools/xtask/xtask/src/check_workflows.rs"
+    "tools/xtask/xtask/src/check_workflows.rs",
+    "tools/xtask/xtask/src/check_workflows/heavy_dispatch.rs"
   ],
-  "role": "negative",
-  "mode": "fixture",
-  "negative_controls": [],
+  "mode": "quint-connect",
   "manifest": "tools/xtask/Cargo.toml",
   "target": "heavy_dispatch_mbt",
-  "test": "rejects_a_run_started_before_the_interval",
   "job": "check",
   "step": "Workflow replays",
-  "fixture": "tools/xtask/xtask/tests/data/heavy_dispatch.json",
-  "generator": "tools/xtask/examples/heavy_dispatch_trace.rs"
+  "test": "rejects_a_run_started_before_the_interval",
+  "role": "negative",
+  "negative_controls": []
 }

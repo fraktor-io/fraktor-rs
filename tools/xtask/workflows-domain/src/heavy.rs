@@ -23,13 +23,23 @@ pub fn interval_elapsed(minutes: u64) -> bool {
   minutes >= HEAVY_INTERVAL_MINUTES
 }
 
+/// Minutes since the start of a workflow's last run after which it starts although pull request CI
+/// is busy: 12 hours (owner decision of 2027-01-01). Without this limit a busy evening could hold
+/// back the checks of main without end.
+pub const HEAVY_OVERDUE_MINUTES: u64 = 12 * 60;
+
+/// Whether `minutes` since the last run started reach `HEAVY_OVERDUE_MINUTES`.
+pub fn overdue(minutes: u64) -> bool {
+  minutes >= HEAVY_OVERDUE_MINUTES
+}
+
 /// A first run is always due. After that, a run is due once the interval has passed, nothing is
 /// still running, and main has moved or the last run on this head failed.
 pub fn heavy_run_due(last: Option<LastHeavyRun>) -> bool {
   match last {
     | None => true,
     | Some(last) => {
-      last.interval_elapsed
+      interval_elapsed(last.minutes)
         && match (last.outcome, last.same_head) {
           | (LastOutcome::Running, _) => false,
           | (LastOutcome::Failed, _) | (LastOutcome::Succeeded, false) => true,

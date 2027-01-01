@@ -12,17 +12,18 @@ use std::{
 
 use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
-use workflows_domain::heavy::{heavy_run_due, interval_elapsed, HourlyRuns, HourlyVerdicts, LastHeavyRun, LastOutcome};
+use workflows_domain::heavy::{heavy_run_due, HourlyRuns, HourlyVerdicts, LastHeavyRun, LastOutcome};
 
 type Check = Result<(), Box<dyn Error>>;
 
 /// The run name `ci.yml` gives the hourly run that `heavy-dispatch.yml` starts.
 const HOURLY_TITLE: &str = "CI hourly ";
-const QUINT_HOURLY_JOB_PREFIX: &str = "Quint Verify (hourly ";
-const QUINT_SCHEDULE_GATE_JOB: &str = "Defer scheduled Quint Verify when PR CI is waiting";
-const QUINT_FULL_SPECS_JOB: &str = "Quint Full specs";
-const QUINT_FULL_JOB_PREFIX: &str = "Quint Verify (Full ";
-const CI_DAILY_PLATFORM_JOBS: [&str; 3] = ["windows", "id-allocator", "execution-host-link-check"];
+/// A heavy job of each workflow that waits only for the gate, so GitHub lists it as soon as the
+/// gate has answered: as `skipped` when the run was deferred. `check-workflows` holds the three
+/// names.
+pub(crate) const CI_HEAVY_JOB: &str = "check-lints";
+pub(crate) const LEAN_HEAVY_JOB: &str = "Lean proofs";
+pub(crate) const QUINT_HEAVY_JOB_PREFIX: &str = "Quint Verify (hourly ";
 const PR_QUEUED_HEAVY_PATHS: [&str; 4] = [
   ".github/workflows/main-pr-ci.yml",
   ".github/workflows/ci.yml",
@@ -31,8 +32,9 @@ const PR_QUEUED_HEAVY_PATHS: [&str; 4] = [
 ];
 const MQ_QUEUED_HEAVY_PATHS: [&str; 3] =
   [".github/workflows/main-pr-ci.yml", ".github/workflows/ci.yml", ".github/workflows/lean-verify.yml"];
-const PR_IN_PROGRESS_CI_PATHS: [&str; 2] = [".github/workflows/main-pr-ci.yml", ".github/workflows/ci.yml"];
-const PR_IN_PROGRESS_DEFER_THRESHOLD: usize = 3;
+const IN_PROGRESS_CI_PATHS: [&str; 2] = [".github/workflows/main-pr-ci.yml", ".github/workflows/ci.yml"];
+/// Pull request and merge group runs in progress, counted together, from which main waits.
+const IN_PROGRESS_DEFER_THRESHOLD: usize = 3;
 const BOT: &str = "github-actions[bot]";
 const RUNS_PER_PAGE: usize = 100;
 /// GitHub REST API lists at most 1,000 workflow runs (`10` pages of `100`).
@@ -189,11 +191,14 @@ impl HeavyEnv for GitHubEnv {
     if queued_mq > 0 {
       return Ok(true);
     }
-    let in_progress_pr = count_matching(
-      &format!("repos/{}/actions/runs?event=pull_request&status=in_progress&per_page={RUNS_PER_PAGE}", self.repo),
-      &PR_IN_PROGRESS_CI_PATHS,
-    )?;
-    Ok(in_progress_pr >= PR_IN_PROGRESS_DEFER_THRESHOLD)
+    let mut in_progress = 0;
+    for event in ["pull_request", "merge_group"] {
+      in_progress += count_matching(
+        &format!("repos/{}/actions/runs?event={event}&status=in_progress&per_page={RUNS_PER_PAGE}", self.repo),
+        &IN_PROGRESS_CI_PATHS,
+      )?;
+    }
+    Ok(in_progress >= IN_PROGRESS_DEFER_THRESHOLD)
   }
 
   fn now(&self) -> Result<u64, Box<dyn Error>> {
@@ -213,77 +218,47 @@ fn verdict(due: bool) -> &'static str {
   }
 }
 
-fn job_is_active(job: &Value) -> bool {
-  job["conclusion"].as_str() != Some("skipped")
+fn is_heavy_job(workflow: HourlyWorkflow, job: &Value) -> bool {
+  job["name"].as_str().is_some_and(|name| match workflow {
+    | HourlyWorkflow::Ci => name == CI_HEAVY_JOB,
+    | HourlyWorkflow::Lean => name == LEAN_HEAVY_JOB,
+    | HourlyWorkflow::Quint => name.starts_with(QUINT_HEAVY_JOB_PREFIX),
+  })
 }
 
-fn is_ci_daily_platform_job(job: &Value) -> bool {
-  job_is_active(job) && job["name"].as_str().is_some_and(|name| CI_DAILY_PLATFORM_JOBS.contains(&name))
+/// Whether the heavy jobs of a run ran or may still run. A run that GitHub lists without them has
+/// not reached them yet, so it counts until it has completed.
+fn heavy_jobs_ran(workflow: HourlyWorkflow, completed: bool, jobs: &[Value]) -> bool {
+  let heavy: Vec<&Value> = jobs.iter().filter(|job| is_heavy_job(workflow, job)).collect();
+  if heavy.is_empty() {
+    return !completed;
+  }
+  heavy.iter().any(|job| job["conclusion"].as_str() != Some("skipped"))
 }
 
-fn is_quint_hourly_job(job: &Value) -> bool {
-  job_is_active(job) && job["name"].as_str().is_some_and(|name| name.starts_with(QUINT_HOURLY_JOB_PREFIX))
-}
-
-fn is_quint_schedule_gate_job(job: &Value) -> bool {
-  job_is_active(job) && job["name"].as_str() == Some(QUINT_SCHEDULE_GATE_JOB)
-}
-
-fn is_quint_full_job(job: &Value) -> bool {
-  job_is_active(job)
-    && job["name"].as_str().is_some_and(|name| name == QUINT_FULL_SPECS_JOB || name.starts_with(QUINT_FULL_JOB_PREFIX))
-}
-
-/// Whether a GitHub workflow run counts as this workflow's scheduled heavy run on `main`.
+/// Whether a GitHub workflow run counts as this workflow's scheduled heavy run on `main`: a cron
+/// run or a dispatch by GitHub Actions whose heavy jobs ran or may still run.
 ///
-/// - `lean-verify.yml` has a single 3-hour schedule (`57 */3 * * *`) and inputless bot dispatch.
-/// - `ci.yml` distinguishes 3-hour `HEAVY_SCHEDULE` (`17 0,6,9,12,15,18,21 * * *`) from daily
-///   `PLATFORM_SCHEDULE` (`17 3 * * *`) by checking that daily platform jobs (`windows`,
-///   `id-allocator`, `execution-host-link-check`) are skipped/absent; bot
-///   dispatches carry the `CI hourly ` title prefix. A non-completed scheduled run whose jobs have
-///   not appeared yet is treated conservatively as heavy so dispatch defers until classification is
-///   possible.
-/// - `quint-verify.yml` distinguishes 3-hour shards (`37 */3 * * 0-5`, `37 0,3,6,9,12,15,21 * * 6`
-///   / empty-spec bot dispatch) from weekly Full (`37 18 * * 6` / spec-scoped dispatch) by checking
-///   its jobs for active `Quint Verify (hourly ...)` shards. A non-completed scheduled or
-///   bot-dispatched run whose jobs have not appeared yet is treated conservatively as heavy so
-///   dispatch defers until classification is possible.
+/// The jobs tell what the trigger does not. The daily `PLATFORM_SCHEDULE` run of `ci.yml` covers
+/// the slot when its heavy jobs ran, and not when only its platform jobs did. The weekly Full run
+/// of `quint-verify.yml` skips the hourly shards. A cron run that the gate deferred checked
+/// nothing, so it neither covers the slot nor ends the wait of an overdue workflow. Only a
+/// dispatched `ci.yml` run is known by its `CI hourly ` title, since other dispatches run parts of
+/// the workflow.
 fn is_hourly_run(env: &mut impl HeavyEnv, workflow: HourlyWorkflow, run: &Value) -> Result<bool, Box<dyn Error>> {
   if run["head_branch"] != "main" {
     return Ok(false);
   }
-  let event = run["event"].as_str();
-  let is_bot_dispatch = event == Some("workflow_dispatch") && run["triggering_actor"]["login"] == BOT;
-  let is_schedule = event == Some("schedule");
-  if !is_schedule && !is_bot_dispatch {
+  let is_bot_dispatch = run["event"] == "workflow_dispatch" && run["triggering_actor"]["login"] == BOT;
+  if run["event"] != "schedule" && !is_bot_dispatch {
     return Ok(false);
   }
-  let is_non_completed = run["status"].as_str() != Some("completed");
-  match workflow {
-    | HourlyWorkflow::Lean => Ok(true),
-    | HourlyWorkflow::Ci => {
-      if is_bot_dispatch {
-        return Ok(run["display_title"].as_str().is_some_and(|title| title.starts_with(HOURLY_TITLE)));
-      }
-      let run_id = run["id"].as_u64().ok_or("scheduled ci run without an id")?;
-      let jobs = env.run_jobs(run_id)?;
-      if jobs.is_empty() {
-        return Ok(is_non_completed);
-      }
-      Ok(!jobs.iter().any(is_ci_daily_platform_job))
-    },
-    | HourlyWorkflow::Quint => {
-      let run_id = run["id"].as_u64().ok_or("quint run without an id")?;
-      let jobs = env.run_jobs(run_id)?;
-      if jobs.iter().any(|job| is_quint_hourly_job(job) || is_quint_schedule_gate_job(job)) {
-        return Ok(true);
-      }
-      if jobs.iter().any(is_quint_full_job) {
-        return Ok(false);
-      }
-      Ok(is_non_completed && jobs.is_empty())
-    },
+  if workflow == HourlyWorkflow::Ci && is_bot_dispatch {
+    return Ok(run["display_title"].as_str().is_some_and(|title| title.starts_with(HOURLY_TITLE)));
   }
+  let run_id = run["id"].as_u64().ok_or("hourly run without an id")?;
+  let jobs = env.run_jobs(run_id)?;
+  Ok(heavy_jobs_ran(workflow, run["status"] == "completed", &jobs))
 }
 
 /// Seconds since the Unix epoch of a GitHub timestamp such as `2026-12-18T18:17:00Z`.
@@ -312,11 +287,7 @@ fn run_to_last_heavy(run: &Value, head: &str, now: u64) -> Result<LastHeavyRun, 
     | _ => LastOutcome::Running,
   };
   let started = epoch(run["run_started_at"].as_str().or(run["created_at"].as_str()).ok_or("run without a start")?)?;
-  Ok(LastHeavyRun {
-    same_head: run["head_sha"] == head,
-    outcome,
-    interval_elapsed: interval_elapsed(now.saturating_sub(started) / 60),
-  })
+  Ok(LastHeavyRun { same_head: run["head_sha"] == head, outcome, minutes: now.saturating_sub(started) / 60 })
 }
 
 /// Paginates `workflow`'s runs on `main` (newest first) until the newest qualifying hourly run is
@@ -341,76 +312,6 @@ fn find_last_run(
   Ok(None)
 }
 
-fn parse_case(last: &str, head: &str, minutes: u64) -> Result<Option<LastHeavyRun>, Box<dyn Error>> {
-  let outcome = match last {
-    | "none" => return Ok(None),
-    | "running" => LastOutcome::Running,
-    | "succeeded" => LastOutcome::Succeeded,
-    | "failed" => LastOutcome::Failed,
-    | other => return Err(format!("unknown last {other}").into()),
-  };
-  let same_head = match head {
-    | "same" => true,
-    | "changed" => false,
-    | other => return Err(format!("unknown head {other}").into()),
-  };
-  Ok(Some(LastHeavyRun { same_head, outcome, interval_elapsed: interval_elapsed(minutes) }))
-}
-
-fn parse_compact_case(spec: &str) -> Result<Option<LastHeavyRun>, Box<dyn Error>> {
-  let mut parts = spec.split(':');
-  let (Some(last), Some(head), Some(minutes), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
-    return Err(format!("expected <last>:<head>:<minutes>, got {spec}").into());
-  };
-  parse_case(last, head, minutes.parse::<u64>()?)
-}
-
-/// `heavy-due decide last=<none|running|succeeded|failed> head=<same|changed> minutes=<n>` prints
-/// the verdict for one state, the form the Quint trace replays.
-fn decide(args: &[String]) -> Result<bool, Box<dyn Error>> {
-  let mut last = None;
-  let mut head = None;
-  let mut minutes = None;
-  for arg in args {
-    match arg.split_once('=') {
-      | Some(("last", value)) if last.is_none() => last = Some(value.to_owned()),
-      | Some(("head", value)) if head.is_none() => head = Some(value.to_owned()),
-      | Some(("minutes", value)) if minutes.is_none() => minutes = Some(value.parse::<u64>()?),
-      | _ => return Err(format!("unexpected argument {arg}").into()),
-    }
-  }
-  let last_str = last.as_deref().ok_or("missing last")?;
-  if last_str == "none" {
-    return Ok(heavy_run_due(None));
-  }
-  let case = parse_case(last_str, head.as_deref().ok_or("missing head")?, minutes.ok_or("missing minutes")?)?;
-  Ok(heavy_run_due(case))
-}
-
-/// `heavy-due decide-all ci=<last>:<head>:<min> lean=<last>:<head>:<min> quint=<last>:<head>:<min>`
-/// prints the per-workflow verdicts for one state, the form the per-workflow Quint trace replays.
-fn decide_all(args: &[String]) -> Result<HourlyVerdicts, Box<dyn Error>> {
-  let mut ci = None;
-  let mut lean = None;
-  let mut quint = None;
-  for arg in args {
-    match arg.split_once('=') {
-      | Some(("ci", value)) if ci.is_none() => ci = Some(parse_compact_case(value)?),
-      | Some(("lean", value)) if lean.is_none() => lean = Some(parse_compact_case(value)?),
-      | Some(("quint", value)) if quint.is_none() => quint = Some(parse_compact_case(value)?),
-      | _ => return Err(format!("unexpected argument {arg}").into()),
-    }
-  }
-  Ok(
-    HourlyRuns {
-      ci:    ci.ok_or("missing ci")?,
-      lean:  lean.ok_or("missing lean")?,
-      quint: quint.ok_or("missing quint")?,
-    }
-    .due(),
-  )
-}
-
 /// Reads the recent runs of `workflow` on `main` and decides whether it is due now.
 fn due_now_for(env: &mut impl HeavyEnv, workflow: HourlyWorkflow, head: &str) -> Result<bool, Box<dyn Error>> {
   let now = env.now()?;
@@ -420,31 +321,23 @@ fn due_now_for(env: &mut impl HeavyEnv, workflow: HourlyWorkflow, head: &str) ->
   Ok(due)
 }
 
-/// Reads each hourly workflow's own recent runs on `main` and decides all three independently,
-/// recording each workflow's latest known schedule run ID beforehand so `dispatch` can detect
-/// newly started scheduled runs right before launching.
+/// Reads the recent runs of all three workflows on `main` and decides which one starts, recording
+/// each workflow's latest known schedule run ID beforehand so `dispatch` can detect newly started
+/// scheduled runs right before launching.
 fn decide_snapshot(env: &mut impl HeavyEnv, head: &str) -> Result<DecisionSnapshot, Box<dyn Error>> {
   let ci_schedule_id = env.latest_schedule_id(HourlyWorkflow::Ci)?;
   let lean_schedule_id = env.latest_schedule_id(HourlyWorkflow::Lean)?;
   let quint_schedule_id = env.latest_schedule_id(HourlyWorkflow::Quint)?;
-  if env.pr_ci_busy()? {
-    println!("heavy runs for {head}: deferred (PR/MQ CI is active or waiting)");
-    return Ok(DecisionSnapshot {
-      verdicts: HourlyVerdicts { ci: false, lean: false, quint: false },
-      ci_schedule_id,
-      lean_schedule_id,
-      quint_schedule_id,
-    });
-  }
+  let pr_ci_busy = env.pr_ci_busy()?;
   let now = env.now()?;
   let runs = HourlyRuns {
     ci:    find_last_run(env, HourlyWorkflow::Ci, head, now)?,
     lean:  find_last_run(env, HourlyWorkflow::Lean, head, now)?,
     quint: find_last_run(env, HourlyWorkflow::Quint, head, now)?,
   };
-  let verdicts = runs.due();
+  let verdicts = runs.due(pr_ci_busy);
   println!(
-    "heavy runs for {head}: ci={} ({:?}), lean={} ({:?}), quint={} ({:?})",
+    "heavy runs for {head} (PR/MQ CI busy: {pr_ci_busy}): ci={} ({:?}), lean={} ({:?}), quint={} ({:?})",
     verdict(verdicts.ci),
     runs.ci,
     verdict(verdicts.lean),
@@ -528,16 +421,7 @@ pub(crate) fn execute(args: &[String]) -> Check {
   match args {
     | [] => from_github(),
     | [mode, rest @ ..] if mode == "settle" => settle(rest),
-    | [mode, rest @ ..] if mode == "decide" => {
-      println!("{}", verdict(decide(rest)?));
-      Ok(())
-    },
-    | [mode, rest @ ..] if mode == "decide-all" => {
-      let verdicts = decide_all(rest)?;
-      println!("ci={} lean={} quint={}", verdict(verdicts.ci), verdict(verdicts.lean), verdict(verdicts.quint));
-      Ok(())
-    },
-    | _ => Err("expected heavy-due [settle [ci|lean|quint ...] | decide ... | decide-all ...]".into()),
+    | _ => Err("expected heavy-due [settle [ci|lean|quint ...]]".into()),
   }
 }
 

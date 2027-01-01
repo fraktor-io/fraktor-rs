@@ -333,6 +333,12 @@ jobs:
             "${{ github.ref == 'refs/heads/main' }}",
             "${{ github.event_name == 'push' }}",
             "${{ github.event_name == 'schedule' }}",
+            # A branch run, a run that a person started, and a run that is not the hourly one.
+            check_workflows.RUST_CACHE_SAVE_IF_HOURLY.replace(" && github.ref == 'refs/heads/main'", ""),
+            check_workflows.RUST_CACHE_SAVE_IF_HOURLY.replace(
+                " && github.triggering_actor == 'github-actions[bot]'", ""
+            ),
+            check_workflows.RUST_CACHE_SAVE_IF_HOURLY.replace(" && inputs.hourly", ""),
         ):
             wf = f"""
 permissions: {{}}
@@ -353,6 +359,7 @@ jobs:
         for good_value in (
             check_workflows.RUST_CACHE_SAVE_IF,
             check_workflows.RUST_CACHE_SAVE_IF_SCHEDULE,
+            check_workflows.RUST_CACHE_SAVE_IF_HOURLY,
             "false",
             "'false'",
         ):

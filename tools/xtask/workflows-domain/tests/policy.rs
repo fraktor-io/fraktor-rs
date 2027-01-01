@@ -141,54 +141,64 @@ fn caches_are_written_only_by_main_push_or_schedule() {
     let cache = format!("Swatinem/rust-cache@{}", "a".repeat(40));
     assert_eq!(action_allowed(&policy, &cache, Some(&guard)), allowed, "{event}");
   }
+  let cache = format!("Swatinem/rust-cache@{}", "a".repeat(40));
+  let hourly = "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && \
+                github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}";
+  assert!(action_allowed(&policy, &cache, Some(hourly)));
+  for part in [
+    " && github.ref == 'refs/heads/main'",
+    " && github.triggering_actor == 'github-actions[bot]'",
+    " && inputs.hourly",
+    " && inputs.hourly && github.triggering_actor == 'github-actions[bot]'",
+  ] {
+    assert!(!action_allowed(&policy, &cache, Some(&hourly.replace(part, ""))), "without `{part}`");
+  }
 }
 
 #[test]
 fn heavy_run_due_truth_table() {
-  use workflows_domain::heavy::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome};
+  use workflows_domain::heavy::{heavy_run_due, LastHeavyRun, LastOutcome};
   assert!(heavy_run_due(None));
   for outcome in [LastOutcome::Running, LastOutcome::Succeeded, LastOutcome::Failed] {
     for same_head in [false, true] {
-      for interval_elapsed in [false, true] {
-        let due = heavy_run_due(Some(LastHeavyRun { same_head, outcome, interval_elapsed }));
-        let expected = interval_elapsed
+      for minutes in [0, 174, 175, 719, 720, u64::MAX] {
+        let due = heavy_run_due(Some(LastHeavyRun { same_head, outcome, minutes }));
+        let expected = minutes >= 175
           && match outcome {
             | LastOutcome::Running => false,
             | LastOutcome::Failed => true,
             | LastOutcome::Succeeded => !same_head,
           };
-        assert_eq!(due, expected, "{outcome:?} same_head={same_head} elapsed={interval_elapsed}");
+        assert_eq!(due, expected, "{outcome:?} same_head={same_head} minutes={minutes}");
       }
     }
   }
-  assert!(!interval_elapsed(174));
-  assert!(interval_elapsed(175));
-  assert!(interval_elapsed(u64::MAX));
 }
 
 #[test]
-fn hourly_runs_due_decides_each_workflow_independently() {
-  use workflows_domain::heavy::{HourlyRuns, HourlyVerdicts, LastHeavyRun, LastOutcome};
-  let recent_running =
-    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, interval_elapsed: false });
-  let recent_succeeded =
-    Some(LastHeavyRun { same_head: false, outcome: LastOutcome::Succeeded, interval_elapsed: false });
-  let stale_failed =
-    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Failed, interval_elapsed: true });
-
-  // When ci.yml has no hourly run (e.g. its previous dispatch failed), Lean and Quint still skip
-  // when their own runs are recent.
-  assert_eq!(HourlyRuns { ci: None, lean: recent_running, quint: recent_succeeded }.due(), HourlyVerdicts {
-    ci:    true,
-    lean:  false,
-    quint: false,
-  });
-  // Each workflow follows its own history without leaking into the others.
-  assert_eq!(HourlyRuns { ci: recent_running, lean: stale_failed, quint: None }.due(), HourlyVerdicts {
-    ci:    false,
-    lean:  true,
-    quint: true,
-  });
+fn one_round_starts_the_workflow_that_waited_longest() {
+  use workflows_domain::heavy::{HourlyRuns, LastHeavyRun, LastOutcome};
+  let failed = |minutes| Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Failed, minutes });
+  let checked = Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Succeeded, minutes: 900 });
+  let running = Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, minutes: 900 });
+  for (ci, lean, quint, busy, expected) in [
+    (failed(176), checked, failed(190), false, vec!["quint"]),
+    (failed(176), failed(200), failed(190), false, vec!["lean"]),
+    (failed(190), failed(190), failed(190), false, vec!["ci"]),
+    (failed(900), None, None, false, vec!["lean"]),
+    (failed(174), checked, failed(174), false, vec![]),
+    (failed(900), running, failed(900), false, vec![]),
+    // Busy pull request CI holds a run back for at most 12 hours.
+    (failed(719), failed(200), failed(700), true, vec![]),
+    (failed(719), failed(720), failed(700), true, vec!["lean"]),
+    (None, checked, checked, true, vec!["ci"]),
+    (checked, checked, checked, true, vec![]),
+  ] {
+    let due = HourlyRuns { ci, lean, quint }.due(busy);
+    let verdicts = [("ci", due.ci), ("lean", due.lean), ("quint", due.quint)];
+    let started: Vec<_> = verdicts.into_iter().filter(|(_, due)| *due).map(|(name, _)| name).collect();
+    assert_eq!(started, expected, "ci={ci:?} lean={lean:?} quint={quint:?} busy={busy}");
+  }
 }
 
 #[test]

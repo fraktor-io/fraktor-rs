@@ -73,8 +73,8 @@ pub const CONTROL_PLANE: &[(&str, &str)] = &[
 /// workflow file of the default branch; `pull_request` and `pull_request_target` stay out.
 pub const CONTROL_PLANE_TRIGGERS: &[&str] =
   &["check_suite", "merge_group", "push", "schedule", "workflow_dispatch", "workflow_run"];
-pub const SELECT: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
-pub const SELECT_TOOLS: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
+pub const SELECT: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
+pub const SELECT_TOOLS: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently
 // checked action revision.
 pub const CHECK: &[(&str, &str)] = &[
@@ -379,7 +379,8 @@ pub const LEAN_PROOF_GROUP: &str =
 /// 03:17 UTC hour belongs to PLATFORM_SCHEDULE, so together they run every 3 hours at :17.
 pub const HEAVY_SCHEDULE: &str = "17 0,6,9,12,15,18,21 * * *";
 /// The daily cron of ci.yml whose run also runs the jobs on GitHub's Windows and macOS runners and
-/// the armv5te test under qemu-user; the hourly runs skip them (#1217).
+/// the armv5te test under qemu-user; the hourly runs skip them (#1217). `schedule-gate` may defer
+/// its other jobs, as in every run of `HEAVY_SCHEDULE`.
 pub const PLATFORM_SCHEDULE: &str = "17 3 * * *";
 /// The runner of every main-smoke.yml job: the self-hosted fraktor-pr pool, never GitHub's runners
 /// (#1217).
@@ -537,7 +538,7 @@ pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'pull
                                   github.event_name != 'merge_group' && (github.event_name != \
                                   'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && \
                                   needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || \
-                                  github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && \
+                                  (needs.schedule-gate.result == 'success' && \
                                   needs.schedule-gate.outputs.defer != 'true')) }}";
 pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'pull_request' && \
                             github.event_name != 'merge_group' && needs.quint-parts.result == \

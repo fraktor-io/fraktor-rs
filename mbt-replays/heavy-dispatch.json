@@ -10,21 +10,24 @@
     "tools/xtask/xtask/src/check_workflows.rs",
     "tools/xtask/xtask/src/check_workflows/heavy_dispatch.rs"
   ],
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "heavy_dispatch_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "test": "replays_every_run_and_random_walks",
   "role": "positive",
-  "mode": "fixture",
   "negative_controls": [
     "heavy-dispatch-failed-rerun",
     "heavy-dispatch-interval",
     "heavy-dispatch-unlisted-run",
     "heavy-dispatch-shared-verdict",
+    "heavy-dispatch-two-at-once",
+    "heavy-dispatch-merge-groups",
+    "heavy-dispatch-deferred-run",
+    "heavy-dispatch-daily-run",
+    "heavy-dispatch-overdue",
     "heavy-dispatch-group-per-run",
     "heavy-dispatch-unsettled-round"
-  ],
-  "manifest": "tools/xtask/Cargo.toml",
-  "target": "heavy_dispatch_mbt",
-  "test": "replays_heavy_dispatch_trace",
-  "job": "check",
-  "step": "Workflow replays",
-  "fixture": "tools/xtask/xtask/tests/data/heavy_dispatch.json",
-  "generator": "tools/xtask/examples/heavy_dispatch_trace.rs"
+  ]
 }

@@ -40,7 +40,7 @@ const OTHER_TARGET: u64 = 1;
 
 /// Seconds to run each target that took 2 seconds or more: the medians of four pull request runs of
 /// 2026-12-31. A new target needs no row. One that takes long without a row makes its shard later
-/// than planned, and no test is lost.
+/// than planned, and no test is lost. `heavy_dispatch_mbt` was measured on a workstation.
 pub(super) const TARGETS: [(&str, u64); 32] = [
   ("matrix_plan_mbt", 119),
   ("claude_review_contract", 72),
@@ -50,6 +50,7 @@ pub(super) const TARGETS: [(&str, u64); 32] = [
   ("workflows_policy_mbt", 37),
   ("draft_ready_queued_runs_mbt", 29),
   ("lean_lock", 26),
+  ("heavy_dispatch_mbt", 26),
   ("quint_fixture_simulation_mbt", 24),
   ("ledger_scala_cases_read_mbt", 23),
   ("quint_fixtures_mbt", 21),
@@ -72,7 +73,6 @@ pub(super) const TARGETS: [(&str, u64); 32] = [
   ("bench_report_mbt", 3),
   ("lean_lint", 2),
   ("replay_policy", 2),
-  ("heavy_dispatch_mbt", 2),
   ("week_cadence_mbt", 2),
 ];
 

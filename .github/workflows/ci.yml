@@ -18,7 +18,8 @@ on:
   # fast gates on each push to main. The run at 03:17 UTC also runs the
   # platform jobs that need GitHub's runners (windows, the macOS row of
   # execution-host-link-check, and id-allocator's armv5te test under
-  # qemu-user); the other hourly runs skip them. The two crons never fire
+  # qemu-user); the other hourly runs skip them. schedule-gate can defer the
+  # heavy checks of both, never the platform jobs. The two crons never fire
   # in the same hour, so each hour starts one run.
   schedule:
     - cron: '17 0,6,9,12,15,18,21 * * *'
@@ -169,7 +170,7 @@ jobs:
         with:
           shared-key: check-tests-xtask
           cache-targets: false
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
           workspaces: tools/xtask
       - uses: ./.github/actions/cargo-build-jobs
       - &verify_pr
@@ -303,7 +304,7 @@ jobs:
   # step of pr-ci-jobs, which the hourly run skips.
   matrix-plan:
     needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -336,7 +337,7 @@ jobs:
   check-tests-workspace:
     needs: [pr-ci-jobs, schedule-gate, matrix-plan]
     # Without a number of shards there is no matrix: matrix-plan has failed, and so has the run.
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.matrix-plan.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.matrix-plan.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -367,7 +368,7 @@ jobs:
         with:
           # A key of its own, because shard 1 builds third-party crates that the others do not need.
           key: check-tests-${{ runner.arch }}-${{ matrix.shard }}
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/cargo-make
       - name: Download nextest archive
         env:
@@ -446,7 +447,7 @@ jobs:
   # run beside check-tests-workspace, and check-tests requires this job to succeed.
   check-loom:
     needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -470,7 +471,7 @@ jobs:
         with:
           shared-key: check-loom
           cache-targets: false
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-loom-tests
       - uses: ./.github/actions/cargo-build-jobs
       - name: kernel loom tests (#1915)
@@ -484,7 +485,7 @@ jobs:
     # runners to the merge queue; marking the PR ready runs them (#640).
     # merge_group runs merge-group-preflight and merge-group-tests instead (#2070).
     needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
     # same-repo PRs and the hourly run on main on `fraktor-pr` (#2043, #1217),
     # and fork PRs / workflow_dispatch stay on GitHub's `ubuntu-latest`.
@@ -761,7 +762,7 @@ jobs:
   check-tools:
     needs: [pr-ci-jobs, schedule-gate, matrix-plan]
     # Without a number of shards there is no matrix: matrix-plan has failed, and so has the run.
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.matrix-plan.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.matrix-plan.result == 'success' }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -818,7 +819,7 @@ jobs:
         with:
           shared-key: check-tools-${{ matrix.shard }}-of-${{ needs.matrix-plan.outputs.check-tools-shard-count }}
           cache-targets: false
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
           workspaces: |
             tools/xtask
             tools/xtask/draft-ready
@@ -952,7 +953,7 @@ jobs:
 
   check:
     needs: [check-tests, check-lints, matrix-plan, check-tools, check-tools-gate, pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1162,7 +1163,7 @@ jobs:
   # a fork PR does (#640).
   fast-gates:
     needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}
     # Rendered by `xtask workflow-route render fast-gates` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1239,7 +1240,7 @@ jobs:
   # added about 60 s before them. needs, if, runs-on and permissions are fast-gates'.
   fast-gates-aislop:
     needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}
     # Rendered by `xtask workflow-route render fast-gates` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1508,7 +1509,7 @@ jobs:
 
   quint-parts:
     needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) }}
     # It runs only git and python3 for a few seconds, so it stays off the
     # self-hosted pool, where it waited a median 9.2 minutes for a runner (#1066).
     runs-on: ubuntu-latest
@@ -1557,6 +1558,8 @@ jobs:
         || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
+      # Runs on main only, beside the PR runs that take the same runners.
+      max-parallel: 4
       matrix:
         include: ${{ fromJSON(needs.quint-parts.outputs.matrix) }}
     timeout-minutes: ${{ matrix.timeout }}
@@ -1581,7 +1584,7 @@ jobs:
         if: ${{ matrix.part == 'mbt' }}
         with:
           key: quint-mbt
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-source-tests
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1672,13 +1675,13 @@ jobs:
   # Any unsupported event, non-main target, missing/zero base SHA, failed
   # fetch/diff, or unknown path fails closed (docs-only=false and all heavy jobs
   # true). Rules: docs/design/ci-pr-path-skip-design.md.
-  # Defers scheduled 3-hour main runs when PR or merge-group CI is queued or
-  # heavy PR activity is consuming the self-hosted fraktor-pr pool (#2173).
-  # Runs only on non-daily `schedule` events on ubuntu-latest so pull_request,
-  # merge_group, workflow_dispatch, and the daily `17 3 * * *` platform
-  # schedule are unaffected and no self-hosted runner is consumed.
+  # Defers the self-hosted jobs of a scheduled main run when PR or merge-group
+  # CI is queued, or three of their runs are in progress (#2173). The platform
+  # jobs of the daily run take GitHub's runners and do not ask it. Runs only on
+  # `schedule` events on ubuntu-latest, so it takes no self-hosted runner, and
+  # other events are unaffected.
   schedule-gate:
-    if: ${{ github.event_name == 'schedule' && github.event.schedule != '17 3 * * *' }}
+    if: ${{ github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1700,8 +1703,10 @@ jobs:
             --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml" or .path == ".github/workflows/lean-verify.yml")] | length' 2>/dev/null || echo 0)
           in_progress_pr=$(gh api "repos/$GH_REPO/actions/runs?event=pull_request&status=in_progress&per_page=100" \
             --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml")] | length' 2>/dev/null || echo 0)
-          if [[ "${queued_pr:-0}" -gt 0 || "${queued_mq:-0}" -gt 0 || "${in_progress_pr:-0}" -ge 3 ]]; then
-            reason="Deferring scheduled main CI run: PR/MQ CI is active or waiting (queued_pr=${queued_pr:-0}, queued_mq=${queued_mq:-0}, in_progress_pr=${in_progress_pr:-0})."
+          in_progress_mq=$(gh api "repos/$GH_REPO/actions/runs?event=merge_group&status=in_progress&per_page=100" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/main-pr-ci.yml" or .path == ".github/workflows/ci.yml")] | length' 2>/dev/null || echo 0)
+          if [[ "${queued_pr:-0}" -gt 0 || "${queued_mq:-0}" -gt 0 || $((${in_progress_pr:-0} + ${in_progress_mq:-0})) -ge 3 ]]; then
+            reason="Deferring scheduled main CI run: PR/MQ CI is active or waiting (queued_pr=${queued_pr:-0}, queued_mq=${queued_mq:-0}, in_progress_pr=${in_progress_pr:-0}, in_progress_mq=${in_progress_mq:-0})."
             printf '::notice::%s\n' "$reason"
             if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
             echo "defer=true" >> "$GITHUB_OUTPUT"
@@ -1893,7 +1898,7 @@ jobs:
   # A separate job keeps the check job within its time limit.
   no-std-reentry:
     needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1920,7 +1925,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-targets: false
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
           workspaces: |
             tools/no-std-reentry-verify
             tools/wasm-browser-prototype
@@ -2003,7 +2008,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: wasm-browser-runtime-${{ runner.arch }}
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
           workspaces: tools/xtask
       - name: Download browser Wasm artifact (#1718)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -2044,7 +2049,7 @@ jobs:
   # step fails the job if any selected check did not end in `success`.
   kernel-no-std:
     needs: [pr-ci-jobs, schedule-gate]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && (needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && (needs.pr-ci-jobs.outputs.kernel-no-std != 'false' || needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' || needs.pr-ci-jobs.outputs.embedded-link-check != 'false' || needs.pr-ci-jobs.outputs.condition-one-coverage != 'false') && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -2072,7 +2077,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: kernel-no-std-${{ runner.arch }}
-          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
           workspaces: |
             tools/kernel-source-tests
             tools/execution-host-link-check

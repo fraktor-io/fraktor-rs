@@ -906,36 +906,17 @@ def check_tests_setup.setup_fault
 @[global_simps, irreducible]
 def contract.CI_SUCCESS_APP_ID : Std.I64 := 6226862#i64
 
-/-- [workflows_domain::heavy::heavy_run_due]:
-    Source: 'workflows-domain/src/heavy.rs', lines 28:0-40:1
-    Visibility: public -/
-def heavy.heavy_run_due
+/-- [workflows_domain::heavy::hourly_runs::running]:
+    Source: 'workflows-domain/src/heavy/hourly_runs.rs', lines 14:0-22:1 -/
+def heavy.hourly_runs.running
   (last : Option heavy.last_heavy_run.LastHeavyRun) : Result Bool := do
   match last with
-  | none => ok true
+  | none => ok false
   | some last1 =>
-    if last1.interval_elapsed
-    then
-      match last1.outcome with
-      | heavy.last_outcome.LastOutcome.Running => ok false
-      | heavy.last_outcome.LastOutcome.Succeeded =>
-        if last1.same_head
-        then ok false
-        else ok true
-      | heavy.last_outcome.LastOutcome.Failed => ok true
-    else ok false
-
-/-- [workflows_domain::heavy::hourly_runs::{workflows_domain::heavy::hourly_runs::HourlyRuns}::due]:
-    Source: 'workflows-domain/src/heavy/hourly_runs.rs', lines 16:2-22:3
-    Visibility: public -/
-def heavy.hourly_runs.HourlyRuns.due
-  (self : heavy.hourly_runs.HourlyRuns) :
-  Result heavy.hourly_verdicts.HourlyVerdicts
-  := do
-  let b ← heavy.heavy_run_due self.ci
-  let b1 ← heavy.heavy_run_due self.lean
-  let b2 ← heavy.heavy_run_due self.quint
-  ok { ci := b, lean := b1, quint := b2 }
+    match last1.outcome with
+    | heavy.last_outcome.LastOutcome.Running => ok true
+    | heavy.last_outcome.LastOutcome.Succeeded => ok false
+    | heavy.last_outcome.LastOutcome.Failed => ok false
 
 /-- [workflows_domain::heavy::HEAVY_INTERVAL_MINUTES]
     Source: 'workflows-domain/src/heavy.rs', lines 18:0-19:101
@@ -952,6 +933,111 @@ def heavy.HEAVY_INTERVAL_MINUTES : Result Std.U64 := do
 def heavy.interval_elapsed (minutes : Std.U64) : Result Bool := do
   let i ← heavy.HEAVY_INTERVAL_MINUTES
   ok (minutes >= i)
+
+/-- [workflows_domain::heavy::heavy_run_due]:
+    Source: 'workflows-domain/src/heavy.rs', lines 38:0-50:1
+    Visibility: public -/
+def heavy.heavy_run_due
+  (last : Option heavy.last_heavy_run.LastHeavyRun) : Result Bool := do
+  match last with
+  | none => ok true
+  | some last1 =>
+    let b ← heavy.interval_elapsed last1.minutes
+    if b
+    then
+      match last1.outcome with
+      | heavy.last_outcome.LastOutcome.Running => ok false
+      | heavy.last_outcome.LastOutcome.Succeeded =>
+        if last1.same_head
+        then ok false
+        else ok true
+      | heavy.last_outcome.LastOutcome.Failed => ok true
+    else ok false
+
+/-- [workflows_domain::heavy::HEAVY_OVERDUE_MINUTES]
+    Source: 'workflows-domain/src/heavy.rs', lines 29:0-29:47
+    Visibility: public -/
+@[global_simps, irreducible]
+def heavy.HEAVY_OVERDUE_MINUTES : Result Std.U64 := 12#u64 * 60#u64
+
+/-- [workflows_domain::heavy::overdue]:
+    Source: 'workflows-domain/src/heavy.rs', lines 32:0-34:1
+    Visibility: public -/
+def heavy.overdue (minutes : Std.U64) : Result Bool := do
+  let i ← heavy.HEAVY_OVERDUE_MINUTES
+  ok (minutes >= i)
+
+/-- [workflows_domain::heavy::hourly_runs::waited]:
+    Source: 'workflows-domain/src/heavy/hourly_runs.rs', lines 27:0-38:1 -/
+def heavy.hourly_runs.waited
+  (last : Option heavy.last_heavy_run.LastHeavyRun) (pr_ci_busy : Bool) :
+  Result (Option Std.U64)
+  := do
+  match last with
+  | none => ok (some core.num.U64.MAX)
+  | some run =>
+    let b ← heavy.heavy_run_due last
+    if b
+    then
+      if pr_ci_busy
+      then
+        let b1 ← heavy.overdue run.minutes
+        if b1
+        then ok (some run.minutes)
+        else ok none
+      else ok (some run.minutes)
+    else ok none
+
+/-- [workflows_domain::heavy::hourly_runs::goes_first]:
+    Source: 'workflows-domain/src/heavy/hourly_runs.rs', lines 41:0-47:1 -/
+def heavy.hourly_runs.goes_first
+  (first : Option Std.U64) (second : Option Std.U64) : Result Bool := do
+  match first with
+  | none => ok false
+  | some first1 =>
+    match second with
+    | none => ok true
+    | some second1 => ok (first1 >= second1)
+
+/-- [workflows_domain::heavy::hourly_runs::{workflows_domain::heavy::hourly_runs::HourlyRuns}::due]:
+    Source: 'workflows-domain/src/heavy/hourly_runs.rs', lines 52:2-63:3
+    Visibility: public -/
+def heavy.hourly_runs.HourlyRuns.due
+  (self : heavy.hourly_runs.HourlyRuns) (pr_ci_busy : Bool) :
+  Result heavy.hourly_verdicts.HourlyVerdicts
+  := do
+  let b ← heavy.hourly_runs.running self.ci
+  if b
+  then ok { ci := false, lean := false, quint := false }
+  else
+    let b1 ← heavy.hourly_runs.running self.lean
+    if b1
+    then ok { ci := false, lean := false, quint := false }
+    else
+      let b2 ← heavy.hourly_runs.running self.quint
+      if b2
+      then ok { ci := false, lean := false, quint := false }
+      else
+        let waited_ci ← heavy.hourly_runs.waited self.ci pr_ci_busy
+        let waited_lean ← heavy.hourly_runs.waited self.lean pr_ci_busy
+        let waited_quint ← heavy.hourly_runs.waited self.quint pr_ci_busy
+        let b3 ← heavy.hourly_runs.goes_first waited_ci waited_lean
+        let ci ←
+          if b3
+          then heavy.hourly_runs.goes_first waited_ci waited_quint
+          else ok false
+        let lean ←
+          if ci
+          then ok false
+          else heavy.hourly_runs.goes_first waited_lean waited_quint
+        if ci
+        then ok { ci, lean, quint := false }
+        else
+          if lean
+          then ok { ci, lean, quint := false }
+          else
+            let quint ← heavy.hourly_runs.goes_first waited_quint none
+            ok { ci, lean, quint }
 
 /-- [workflows_domain::accepts_workflow]:
     Source: 'workflows-domain/src/lib.rs', lines 49:0-58:1
@@ -1015,7 +1101,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 86:0-91:1
+    Source: 'workflows-domain/src/lib.rs', lines 92:0-97:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -1027,7 +1113,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 94:0-96:1
+    Source: 'workflows-domain/src/lib.rs', lines 100:0-102:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -1044,7 +1130,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 122:0-134:1
+    Source: 'workflows-domain/src/lib.rs', lines 128:0-140:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -1062,7 +1148,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 157:0-167:1
+    Source: 'workflows-domain/src/lib.rs', lines 163:0-173:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -1077,7 +1163,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::lean_queue_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 180:0-190:1
+    Source: 'workflows-domain/src/lib.rs', lines 186:0-196:1
     Visibility: public -/
 def lean_queue_fault
   (isolated : Bool) (serial : Bool) (queued : Bool) :
@@ -1093,7 +1179,7 @@ def lean_queue_fault
   else ok (some LeanQueueFault.Workflow)
 
 /-- [workflows_domain::base_syn_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 203:0-211:1
+    Source: 'workflows-domain/src/lib.rs', lines 209:0-217:1
     Visibility: public -/
 def base_syn_fault
   (schedule_pinned : Bool) (other_events_preserved : Bool) :
@@ -1107,7 +1193,7 @@ def base_syn_fault
   else ok (some BaseSynFault.ScheduleUnpinned)
 
 /-- [workflows_domain::job_with_continue_on_error]: loop 0:
-    Source: 'workflows-domain/src/lib.rs', lines 216:2-224:1
+    Source: 'workflows-domain/src/lib.rs', lines 222:2-230:1
     Visibility: public -/
 @[rust_loop]
 def job_with_continue_on_error_loop
@@ -1127,7 +1213,7 @@ def job_with_continue_on_error_loop
 partial_fixpoint
 
 /-- [workflows_domain::job_with_continue_on_error]:
-    Source: 'workflows-domain/src/lib.rs', lines 214:0-224:1
+    Source: 'workflows-domain/src/lib.rs', lines 220:0-230:1
     Visibility: public -/
 @[reducible]
 def job_with_continue_on_error
