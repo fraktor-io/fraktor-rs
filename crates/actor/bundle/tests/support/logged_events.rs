@@ -211,8 +211,9 @@ impl Actor for Recorder {
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<InitializeLogger>() {
-      context.tell(&context.sender(), LoggerInitialized);
+      // The answer lets the start of the system return, so the test gets the logger first.
       self.hand_over.send(context.self_ref()).expect("the test waits for the logger");
+      context.tell(&context.sender(), LoggerInitialized);
     } else if message.is::<Leave>() {
       self.journal.note("leaving");
       self.journal.wait_for("gone on", 1);
@@ -319,7 +320,9 @@ impl LogEvents {
       let journal = Arc::clone(&journal);
       system.actor_of(Props::new(move || Speaker(Arc::clone(&journal))))
     };
-    let logger = (logging != Logging::NoLogger).then(|| logger.try_recv().expect("the system waits for its logger"));
+    let logger = (logging != Logging::NoLogger).then(|| {
+      logger.recv_timeout(TestTimeFactor::from_env().dilated(LIMIT)).expect("the system waits for its logger")
+    });
     Self { system, logging, logger, speaker, printed: 0, journal }
   }
 
