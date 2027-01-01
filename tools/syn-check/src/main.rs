@@ -25,6 +25,7 @@ options:
   --format <json|text>   output format (default: json)
   --cohesion-baseline <path>  use an independent lock file for an external source tree
   --cohesion-base-lock <path> compare directory roots with <base>/tools/syn-check/cohesion.lock and its files
+                         (and with the drop-isolation.lock next to it)
   --ledger <path>        read the rules ledger from <path> instead of the built-in rules.json;
                          refused when a path is in a checkout with its own tools/syn-check/rules.json
   --list-rules           print the rule ids and exit
@@ -37,8 +38,8 @@ metrics-options:
   -h, --help                   print this help and exit
 
 lock-issues:
-  Every row of <checkout>/tools/syn-check/cohesion.lock (default checkout: .) must name an
-  open burn-down issue. The closed state is read with `gh issue view`.
+  Every row of cohesion.lock and drop-isolation.lock in <checkout>/tools/syn-check (default
+  checkout: .) must name an open burn-down issue. The closed state is read with `gh issue view`.
   --offline                    skip only the closed-issue check, and say so on stderr
 
 exit status: 0 no errors (warnings may be present), 1 violations or unparsable files, 2 usage or I/O error
@@ -214,6 +215,12 @@ fn main() -> ExitCode {
           match format {
             | Format::Json => println!("{}", report.to_json()),
             | Format::Text => print!("{}", report.to_text()),
+          }
+          if env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
+            // On stderr, so that the JSON on stdout stays whole.
+            for annotation in report.annotations() {
+              eprintln!("{annotation}");
+            }
           }
           if report.is_clean() { ExitCode::SUCCESS } else { ExitCode::from(1) }
         },

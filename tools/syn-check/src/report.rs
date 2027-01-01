@@ -3,6 +3,7 @@ use std::{collections::BTreeMap, fmt::Write as _, time::Duration};
 use serde_json::{Value, json};
 
 use crate::{
+  drop_isolation,
   layout::Layout,
   parse_failure::ParseFailure,
   rules::{function_complexity, type_per_file::TYPE_FILE_NAME_ID},
@@ -53,6 +54,11 @@ impl Report {
             "message": failure.message,
         })).collect::<Vec<_>>(),
     })
+  }
+
+  /// What GitHub Actions shows next to a run whose lock still covers findings.
+  pub fn annotations(&self) -> Vec<String> {
+    drop_isolation::annotations(&self.warnings)
   }
 
   /// One line per violation, in the form compilers use.

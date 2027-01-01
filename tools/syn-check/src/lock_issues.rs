@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Every `cohesion.lock` row names the open burn-down issue that removes it (#1172).
+//! Every row of `cohesion.lock` and `drop-isolation.lock` names the open burn-down issue that removes it (#1172).
 //!
 //! The state of the named issues is read once per run with `gh`, here at the CI
 //! boundary, and handed to `cohesion_domain::track` as data. A state that cannot
@@ -16,10 +16,7 @@ use std::{
 use cohesion_domain::{FIRST_BURN_DOWN, LAST_BURN_DOWN, Tracking, track};
 use serde_json::Value;
 
-use crate::{
-  cohesion::{self, LOCK},
-  run_error::RunError,
-};
+use crate::{cohesion, drop_isolation, run_error::RunError};
 
 /// Where the closed state of the named issues comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,35 +27,41 @@ pub enum IssueStates {
   Offline,
 }
 
-/// Returns one diagnostic per row of the checkout's lock that names no open burn-down issue.
+/// Returns one diagnostic per row of the checkout's locks that names no open burn-down issue.
 pub fn check(checkout: &Path, states: IssueStates) -> Result<Vec<String>, RunError> {
-  let rows = cohesion::read_rows(&checkout.join(LOCK))?;
+  let cohesion_rows = cohesion::read_rows(&checkout.join(cohesion::LOCK))?.into_iter().map(|((dir, group), row)| {
+    (cohesion::LOCK, format!("{} {group}", dir.display()), row.issue, FIRST_BURN_DOWN..=LAST_BURN_DOWN)
+  });
+  let drop_rows = drop_isolation::read_rows(checkout)?.into_iter().map(|((rule, path), row)| {
+    (drop_isolation::LOCK, format!("{rule} {}", path.display()), Some(row.issue), 1..=u32::MAX)
+  });
+  let rows: Vec<_> = cohesion_rows.chain(drop_rows).collect();
   let mut closed = BTreeMap::new();
   if states == IssueStates::Github {
-    for id in rows.values().filter_map(|row| row.issue).filter(|id| (FIRST_BURN_DOWN..=LAST_BURN_DOWN).contains(id)) {
+    for id in rows.iter().filter_map(|(_, _, issue, range)| issue.filter(|id| range.contains(id))) {
       if let Entry::Vacant(slot) = closed.entry(id) {
         slot.insert(is_closed(checkout, id)?);
       }
     }
   }
   let mut findings = Vec::new();
-  for ((dir, group), row) in &rows {
-    let is_closed = row.issue.and_then(|id| closed.get(&id)).copied().unwrap_or(false);
-    let problem = match track(row.issue, FIRST_BURN_DOWN, LAST_BURN_DOWN, is_closed) {
+  for (lock, name, issue, range) in rows {
+    let (first, last) = range.into_inner();
+    let is_closed = issue.and_then(|id| closed.get(&id)).copied().unwrap_or(false);
+    let problem = match track(issue, first, last, is_closed) {
       | Tracking::Open => continue,
       | Tracking::Missing => {
-        format!("names no issue; append the burn-down issue #{FIRST_BURN_DOWN} to #{LAST_BURN_DOWN} that removes it")
+        format!("names no issue; append the burn-down issue #{first} to #{last} that removes it")
       },
-      | Tracking::Outside => format!(
-        "names #{}, outside the burn-down issues #{FIRST_BURN_DOWN} to #{LAST_BURN_DOWN}",
-        row.issue.unwrap_or_default()
-      ),
+      | Tracking::Outside => {
+        format!("names #{}, outside the burn-down issues #{first} to #{last}", issue.unwrap_or_default())
+      },
       | Tracking::Closed => format!(
         "names #{}, which is closed; remove the row or name the open burn-down issue that removes it",
-        row.issue.unwrap_or_default()
+        issue.unwrap_or_default()
       ),
     };
-    findings.push(format!("{LOCK}: row `{} {group}` {problem}", dir.display()));
+    findings.push(format!("{lock}: row `{name}` {problem}"));
   }
   Ok(findings)
 }

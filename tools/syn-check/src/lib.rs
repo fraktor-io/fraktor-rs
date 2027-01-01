@@ -16,6 +16,7 @@ mod cargo_targets;
 pub mod check_context;
 mod cohesion;
 pub mod cohesion_lock;
+mod drop_isolation;
 pub mod layout;
 pub mod lock_issues;
 pub mod metrics;
@@ -230,6 +231,7 @@ pub fn run_with_ledger(
     }
   }
 
+  drop_isolation::settle(roots, lock, &mut report)?;
   report
     .violations
     .sort_by(|left, right| (&left.path, left.position, &left.rule).cmp(&(&right.path, right.position, &right.rule)));

@@ -26,6 +26,11 @@ impl Sandbox {
     Self(root)
   }
 
+  fn with_drop_rows(self, lock: &str) -> Self {
+    fs::write(self.0.join("checkout/tools/syn-check/drop-isolation.lock"), lock).unwrap();
+    self
+  }
+
   fn answer(&self, id: u32, json: &str) {
     fs::write(self.0.join(format!("gh/issue-{id}")), json).unwrap();
   }
@@ -99,6 +104,33 @@ fn a_row_of_a_closed_issue_fails() {
 }
 
 #[test]
+fn the_rows_of_the_drop_isolation_lock_may_name_any_open_issue() {
+  let rows = "# header\ndrop-isolated-field crates/a/kernel/src/a.rs 1 #4089\ndrop-isolated-field crates/a/kernel/src/b.rs 2 #4089\ndrop-isolated-field crates/b/kernel/src/a.rs 2 #7\n";
+  let sandbox = Sandbox::new("crates/a/src - 21 #1081\n").with_drop_rows(rows);
+  for id in [1081, 4089, 7] {
+    sandbox.answer(id, &open(id));
+  }
+  let output = sandbox.run(&[]);
+  assert_eq!((output.status.code(), stdout(&output).as_str(), stderr(&output).as_str()), (Some(0), "", ""));
+  assert_eq!(sandbox.calls(), "1081\n4089\n7\n", "each issue is asked about once");
+  sandbox.answer(7, &closed(7));
+  let output = sandbox.run(&[]);
+  assert_eq!(output.status.code(), Some(1));
+  assert_eq!(
+    stdout(&output),
+    "tools/syn-check/drop-isolation.lock: row `drop-isolated-field crates/b/kernel/src/a.rs` names #7, which is closed; remove the row or name the open burn-down issue that removes it\n"
+  );
+}
+
+#[test]
+fn an_unknown_rule_in_the_drop_isolation_lock_fails() {
+  let sandbox = Sandbox::new("").with_drop_rows("later-rule crates/a/kernel/src/a.rs 1 #4089\n");
+  let output = sandbox.run(&["--offline"]);
+  assert_eq!((output.status.code(), stdout(&output).as_str()), (Some(2), ""));
+  assert!(stderr(&output).contains("drop-isolation.lock: line 1: expected one row"), "{}", stderr(&output));
+}
+
+#[test]
 fn a_row_without_an_issue_or_outside_the_burn_down_fails_offline() {
   let sandbox =
     Sandbox::new("crates/a/src - 21\ncrates/b/src - 22 #1078\ncrates/c/src - 23 #1085\ncrates/d/src - 24 #1083\n");
@@ -142,7 +174,7 @@ fn assert_unreadable(output: &Output, why: &str) {
     stderr(output),
     format!(
       "syn-check: cannot read whether #1083 is closed after 3 attempts ({why}); this is a network or GitHub API \
-       failure, not a cohesion.lock violation; `syn-check lock-issues --offline` skips only that check\n"
+       failure, not a lock violation; `syn-check lock-issues --offline` skips only that check\n"
     )
   );
 }
