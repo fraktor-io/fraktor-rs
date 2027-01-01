@@ -89,7 +89,8 @@ fn free_address() -> SocketAddr {
 struct Tells(Sender<()>);
 
 impl ConnectionAcceptor for Tells {
-  fn accepted(&self, _: Box<dyn RemoteTcpIncomingPort>) {
+  fn accepted(&self, incoming: Box<dyn RemoteTcpIncomingPort>) {
+    drop(incoming);
     self.0.send(()).expect("the test listens");
   }
 }
