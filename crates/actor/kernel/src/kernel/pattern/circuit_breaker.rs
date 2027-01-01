@@ -197,8 +197,9 @@ impl CircuitBreaker {
   /// failure decides, as in Pekko.
   ///
   /// `define_failure` returns a `bool` or a `Result<bool, ActorError>`. An
-  /// `Err` is reported to the breaker's executor and counts the call neither
-  /// way, as Pekko's completion callback that throws (`:828-835`).
+  /// `Err` counts the call neither way, as Pekko's completion callback that
+  /// throws. That callback runs on `parasitic` (`:828-835`), so the error goes to
+  /// the standard error, and the breaker's executor does not hear of it.
   ///
   /// When the scheduler refuses the call timer, the call ends with
   /// [`CircuitBreakerError::Unscheduled`] and `body` is never called, as
@@ -281,8 +282,8 @@ impl CircuitBreaker {
   /// outcomes for which `define_failure` answers `true` as failures. With a
   /// call timeout, `define_failure` also judges the timeout; with a zero call
   /// timeout it is never called and the body's own success or failure
-  /// decides, as in Pekko. An `Err` of `define_failure` is reported and counts
-  /// the call neither way. The call timer races `body` as in
+  /// decides, as in Pekko. An `Err` of `define_failure` goes to the standard error
+  /// and counts the call neither way. The call timer races `body` as in
   /// [`call_with_sync_circuit_breaker`](Self::call_with_sync_circuit_breaker).
   ///
   /// # Errors
@@ -370,7 +371,10 @@ impl CircuitBreaker {
   /// as Pekko's `Open._enter` throws (`CircuitBreaker.scala:1052-1065`,
   /// `:897-899`): the scheduler refuses the reset, or the backed-off reset
   /// timeout is a finite duration beyond range. The breaker is open all the
-  /// same, and the failure goes to the executor's `report_failure`.
+  /// same, and the failure goes to the one that opens it. [`fail`](Self::fail)
+  /// returns it. A call that opens the breaker has it reported behind its own
+  /// result: by the breaker's executor when the call timeout is zero, and to the
+  /// standard error otherwise (`:814-835`).
   pub fn on_open<R: IntoCallbackResult<()>>(&self, callback: impl Fn() -> R + Send + Sync + 'static) -> &Self {
     self.shared.add_transition_listener(
       CircuitBreakerPhase::Open,
