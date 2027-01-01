@@ -23,7 +23,12 @@ use alloc::vec::Vec;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DeadLetterJob, DeadLetterTrampoline};
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::sync::{LockCell, OwnerRecord, SpinLockFactory};
+
+#[cfg(test)]
+#[path = "shared_trampoline_test.rs"]
+mod tests;
 
 /// The kernel's default dead-letter trampoline: one FIFO queue per active
 /// execution context behind a short lock.
@@ -92,7 +97,8 @@ impl DeadLetterTrampoline for SharedTrampoline {
 /// its queued jobs, leaving every other execution context's publications
 /// intact. The queued jobs are taken out under the lock and dropped after it
 /// is released: dropping one while holding it could re-enter this trampoline
-/// and wait on the lock for ever.
+/// and wait on the lock for ever. Each job goes by itself, because a second
+/// panic during the unwind would end the process.
 struct SharedGuard<'a> {
   state: &'a LockCell<SharedState>,
   context: Option<usize>,
@@ -107,6 +113,6 @@ impl Drop for SharedGuard<'_> {
     let queued = self.state.with(|state| {
       state.active.iter().position(|(id, _)| *id == self.context).map(|index| state.active.swap_remove(index).1)
     });
-    drop(queued);
+    drop(queued.map(DropOneByOne));
   }
 }

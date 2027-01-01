@@ -26,6 +26,7 @@ use std::collections::VecDeque;
 use fraktor_actor_port::DeadLetterJob;
 use fraktor_actor_port::DeadLetterTrampoline;
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use core::mem;
 use std::thread_local;
 thread_local! {
@@ -92,13 +93,14 @@ impl DeadLetterTrampoline for SenderThreadTrampoline {
 /// publication on the thread queued for ever. The queued jobs are taken
 /// out of the thread-local first and dropped after the borrow ends:
 /// dropping one inside the borrow could re-enter this trampoline and
-/// borrow the queue again.
+/// borrow the queue again. Each job goes by itself, because a second panic
+/// during the unwind would end the process.
 struct ThreadGuard;
 
 impl Drop for ThreadGuard {
   fn drop(&mut self) {
     if let Ok(()) = RUNNING.try_with(|running| running.set(false)) {}
     let queued = QUEUE.try_with(|queue| mem::take(&mut *queue.borrow_mut())).ok();
-    drop(queued);
+    drop(queued.map(DropOneByOne));
   }
 }

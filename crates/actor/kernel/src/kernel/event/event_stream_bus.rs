@@ -229,6 +229,14 @@ impl EventStreamBusWeak {
       | None => ignore_unwind(|| drop(event)),
     }
   }
+
+  /// Hands `message`, which was made from an `E`, to the subscribers of its class while the table is
+  /// alive. The caller keeps it, and decides what a panic of its drop does.
+  pub(crate) fn deliver<E: Any>(&self, message: &Message) {
+    if let Some(bus) = self.upgrade() {
+      bus.deliver::<E>(message);
+    }
+  }
 }
 
 type InheritedBranches = Vec<(EventClass, Vec<Subscriber>)>;

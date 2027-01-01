@@ -40,7 +40,7 @@ use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Identify;
 use crate::kernel::executor::ActorTree;
 use crate::kernel::executor::BoundaryGate;
-use crate::kernel::message::{Message, UntakenMessage};
+use crate::kernel::message::{Message, SystemOf, UntakenMessage};
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
 use fraktor_actor_domain::actor::{ActorPathUid, SelectionElementVerdict};
@@ -283,7 +283,7 @@ impl ActorSelection {
   fn start(
     &self,
     elements: &[SelectionPathElement],
-    message: UntakenMessage<'_>,
+    message: UntakenMessage<SystemOf<'_>>,
     sender: ActorRef,
     walk: SelectionWalk,
   ) -> Result<(), InvalidSelectionElementError> {
@@ -326,7 +326,7 @@ impl ActorSelection {
     sender: ActorRef,
   ) -> Result<(), InvalidSelectionElementError> {
     let system = || self.inner.gate.system_tables();
-    let message = UntakenMessage::new(selection.message().clone(), &system);
+    let message = UntakenMessage::new(selection.message().clone(), &system as SystemOf<'_>);
     let walk = SelectionWalk::received(selection.wildcard_fan_out());
     self.walk(actors, self.anchor().clone(), selection.elements(), message, sender, walk)
   }
@@ -360,7 +360,7 @@ impl ActorSelection {
     actors: &ActorTree,
     anchor: ActorRef,
     elements: &[SelectionPathElement],
-    message: UntakenMessage<'_>,
+    message: UntakenMessage<SystemOf<'_>>,
     sender: ActorRef,
     walk: SelectionWalk,
   ) -> Result<(), InvalidSelectionElementError> {
@@ -448,7 +448,7 @@ impl ActorSelection {
     actors: &ActorTree,
     root: &ActorRef,
     elements: &[SelectionPathElement],
-    message: UntakenMessage<'_>,
+    message: UntakenMessage<SystemOf<'_>>,
     sender: ActorRef,
     walk: SelectionWalk,
   ) -> Result<(), InvalidSelectionElementError> {
@@ -485,7 +485,7 @@ impl ActorSelection {
   fn hand_over(
     target: &ActorRef,
     remaining: &[SelectionPathElement],
-    message: UntakenMessage<'_>,
+    message: UntakenMessage<SystemOf<'_>>,
     sender: ActorRef,
     wildcard_fan_out: bool,
   ) {
@@ -511,7 +511,7 @@ impl ActorSelection {
     &self,
     anchor_path: &ActorPath,
     elements: &[SelectionPathElement],
-    message: UntakenMessage<'_>,
+    message: UntakenMessage<SystemOf<'_>>,
     sender: ActorRef,
     walk: SelectionWalk,
   ) -> Result<(), InvalidSelectionElementError> {
