@@ -2,11 +2,13 @@
 // spec-kind: interface
 // spec-version: 0.2.0
 //
-// What a system writes to its own log for its scheduler and for uncaught failures, and when it asks the logging
-// filter first. The timeout of the scheduler's `close` is thrown, not logged, so it is published without the filter.
+// What a system writes to its own log for its scheduler and for uncaught failures, when it asks the logging
+// filter first, and the source that it names to both. The timeout of the scheduler's `close` is thrown, not logged, so
+// the default dispatcher publishes it in its own name, without the filter.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:987-996
+// impl: actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:63-91
 // impl: actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:186-206
 // impl: actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:307-330
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:220-224
@@ -18,6 +20,9 @@ module system_log_filter_contract {
 
   // fraktor-added: the filter of the mutants, which refuses every level.
   pure val NOTHING: Allowed = { errors: false, warnings: false, infos: false }
+
+  // fraktor-added: the filter of the mutants whose line has the wrong source, which lets every level pass.
+  pure val EVERYTHING: Allowed = { errors: true, warnings: true, infos: true }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:63-323
   type Line =
@@ -35,17 +40,20 @@ module system_log_filter_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1573-1578
   type Allowed = { errors: bool, warnings: bool, infos: bool }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:992-994
+  type Source = SystemSource | DispatcherSource
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:186-323
   type Phase = NotStarted | Open | Threadless | Ended | EndedLate
 
-  // fraktor-added: `asked` and `lines` are what the last action asked the filter and published.
-  type State = { phase: Phase, allowed: Allowed, asked: List[Level], lines: List[Line] }
+  // fraktor-added: `asked` and `lines` are what the last action asked the filter and published, both from `sources`.
+  type State = { phase: Phase, allowed: Allowed, asked: List[Level], lines: List[Line], sources: Set[Source] }
 
   // fraktor-added: the one state variable.
   var state: State
 
   // fraktor-added: no system has started.
-  pure val initial: State = { phase: NotStarted, allowed: NOTHING, asked: [], lines: [] }
+  pure val initial: State = { phase: NotStarted, allowed: NOTHING, asked: [], lines: [], sources: Set() }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:81-319
   pure def levelOf(line: Line): Level =
@@ -67,18 +75,26 @@ module system_log_filter_contract {
       | InfoLevel => allowed.infos
     }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:220-224
+  pure def sourceOf(line: Line): Source = if (line.in(PUBLISHED_DIRECTLY)) DispatcherSource else SystemSource
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1238
-  pure def write(s: State, line: Line, unasked: Set[Line]): State =
-    if (line.in(unasked)) { ...s, lines: s.lines.append(line) }
+  pure def write(s: State, line: Line, unasked: Set[Line]): State = {
+    val named = { ...s, sources: s.sources.union(Set(sourceOf(line))) }
+    if (line.in(unasked)) { ...named, lines: s.lines.append(line) }
     else {
-      ...s,
+      ...named,
       asked: s.asked.append(levelOf(line)),
       lines: if (isEnabled(s.allowed, levelOf(line))) s.lines.append(line) else s.lines,
     }
+  }
 
   // fraktor-added: the state after an action that writes `written` in this order.
   pure def after(s: State, phase: Phase, written: List[Line], unasked: Set[Line]): State =
-    written.foldl({ ...s, phase: phase, asked: [], lines: [] }, (done, line) => write(done, line, unasked))
+    written.foldl(
+      { ...s, phase: phase, asked: [], lines: [], sources: Set() },
+      (done, line) => write(done, line, unasked)
+    )
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:63-91
   pure def started(allowed: Allowed, isTickRaised: bool, unasked: Set[Line]): State =
@@ -207,6 +223,39 @@ module system_log_filter_contract {
     state' = after(state, EndedLate, [CloseTimedOut], Set()),
   }
 
+  // fraktor-added: the start of the mutants whose line has the wrong source, right by itself.
+  action mutantStartAllowing: bool = all {
+    state.phase == NotStarted,
+    state' = started(EVERYTHING, false, PUBLISHED_DIRECTLY),
+  }
+
+  // fraktor-added: negative control, the warning of the raised tick names the dispatcher.
+  action mutantTickRaisedByDispatcher: bool = all {
+    state.phase == NotStarted,
+    state' = { ...started(EVERYTHING, true, PUBLISHED_DIRECTLY), sources: Set(SystemSource, DispatcherSource) },
+  }
+
+  // fraktor-added: negative control, the filter is asked about the failure of a task in the name of the dispatcher.
+  action mutantTaskFailedAskedByDispatcher: bool = all {
+    state.phase == Open,
+    state' = { ...after(state, Ended, [TaskFailed], PUBLISHED_DIRECTLY), sources: Set(DispatcherSource) },
+  }
+
+  // fraktor-added: negative control, a line on the failure of the thread names the dispatcher.
+  action mutantThreadFailedByDispatcher: bool = all {
+    state.phase == Open,
+    state' = {
+      ...after(state, Open, [ThreadFailed, ThreadReplaced, Uncaught], PUBLISHED_DIRECTLY),
+      sources: Set(SystemSource, DispatcherSource)
+    },
+  }
+
+  // fraktor-added: negative control, the timeout of `close` names the system.
+  action mutantCloseTimedOutBySystem: bool = all {
+    state.phase == Open,
+    state' = { ...after(state, EndedLate, [CloseTimedOut], PUBLISHED_DIRECTLY), sources: Set(SystemSource) },
+  }
+
   // fraktor-added: the walks of `mutantTickRaisedUnasked`.
   action mutantStepTickRaisedUnasked: bool = any { mutantTickRaisedUnasked, end, release }
 
@@ -228,6 +277,19 @@ module system_log_filter_contract {
   // fraktor-added: the walks of `mutantCloseTimedOutAsked`.
   action mutantStepCloseTimedOutAsked: bool = any { mutantStartRefusing, mutantCloseTimedOutAsked, release }
 
+  // fraktor-added: the walks of `mutantTickRaisedByDispatcher`.
+  action mutantStepTickRaisedByDispatcher: bool = any { mutantTickRaisedByDispatcher, end, release }
+
+  // fraktor-added: the walks of `mutantTaskFailedAskedByDispatcher`.
+  action mutantStepTaskFailedAskedByDispatcher: bool =
+    any { mutantStartRefusing, mutantTaskFailedAskedByDispatcher, release }
+
+  // fraktor-added: the walks of `mutantThreadFailedByDispatcher`.
+  action mutantStepThreadFailedByDispatcher: bool = any { mutantStartAllowing, mutantThreadFailedByDispatcher }
+
+  // fraktor-added: the walks of `mutantCloseTimedOutBySystem`.
+  action mutantStepCloseTimedOutBySystem: bool = any { mutantStartRefusing, mutantCloseTimedOutBySystem, release }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1238
   val refusedIsNotPublished: bool = state.lines.indices().forall(i =>
     or {
@@ -244,11 +306,18 @@ module system_log_filter_contract {
   val timeoutIsPublishedUnasked: bool =
     state.phase == EndedLate implies (state.lines == [CloseTimedOut] and state.asked == [])
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:992-994
+  val sourceIsTheWriter: bool = state.sources ==
+    (if (state.phase == EndedLate) Set(DispatcherSource)
+    else if (state.asked == [] and state.lines == []) Set()
+    else Set(SystemSource))
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/Logging.scala:1238
   val invariant: bool = and {
     refusedIsNotPublished,
     loggedAsksOnceEach,
     timeoutIsPublishedUnasked,
+    sourceIsTheWriter,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/event/LoggerSpec.scala:210-216
@@ -276,6 +345,19 @@ module system_log_filter_contract {
     .then(start(false, false, false, false))
     .then(endWithATaskThatRunsOn).expect(state.lines == [CloseTimedOut] and state.asked == [] and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:992-994
+  run sourceTest = init
+    .then(start(true, false, true, true)).expect(state.lines == [] and state.sources == Set(SystemSource) and invariant)
+    .then(failRun).expect(state.sources == Set(SystemSource) and invariant)
+    .then(failLastThread).expect(state.sources == Set(SystemSource) and invariant)
+    .then(end).expect(state.sources == Set() and invariant)
+    .then(release)
+    .then(start(true, true, true, true)).expect(state.sources == Set(SystemSource) and invariant)
+    .then(endWithAFailingTask).expect(state.sources == Set(SystemSource) and invariant)
+    .then(release)
+    .then(start(true, true, true, false)).expect(state.sources == Set() and invariant)
+    .then(endWithATaskThatRunsOn).expect(state.sources == Set(DispatcherSource) and invariant)
+
   // fraktor-added: the negative control breaks the invariant.
   run mutantTickRaisedUnaskedTest = init.then(mutantTickRaisedUnasked).expect(not(invariant))
 
@@ -298,4 +380,19 @@ module system_log_filter_contract {
 
   // fraktor-added: the negative control breaks the invariant.
   run mutantCloseTimedOutAskedTest = init.then(mutantStartRefusing).then(mutantCloseTimedOutAsked).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantTickRaisedByDispatcherTest = init.then(mutantTickRaisedByDispatcher).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantTaskFailedAskedByDispatcherTest =
+    init.then(mutantStartRefusing).then(mutantTaskFailedAskedByDispatcher).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantThreadFailedByDispatcherTest =
+    init.then(mutantStartAllowing).then(mutantThreadFailedByDispatcher).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantCloseTimedOutBySystemTest =
+    init.then(mutantStartRefusing).then(mutantCloseTimedOutBySystem).expect(not(invariant))
 }
