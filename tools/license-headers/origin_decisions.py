@@ -4,7 +4,7 @@ import datetime
 import re
 from pathlib import Path
 
-from header_core import EXTERNAL_IDS, HELD, SPDX_APACHE, SPDX_DUAL, mentions_mit, valid_expression
+from header_core import EXTERNAL_EXPRESSIONS, EXTERNAL_IDS, HELD, SPDX_APACHE, SPDX_DUAL, mentions_mit, valid_expression
 from origin_evidence import STRONG
 
 DECISIONS_DEFAULT = Path("docs") / "design" / "issue-206-origin-decisions.tsv"
@@ -63,6 +63,25 @@ def load_decisions(path):
             raise SystemExit(f"{path}:{number}: 日付 {cells[3]!r} は YYYY-MM-DD の実在する日付にする")
         rows.append((number, *cells))
     return rows
+
+
+def load_decisions_safe(path):
+    try:
+        return load_decisions(path), None
+    except SystemExit as err:
+        return None, str(err)
+
+
+def allowed_external_map(decisions):
+    mapping = {}
+    for _num, target, spdx, *_rest in decisions:
+        if not target.startswith("@") and spdx in EXTERNAL_EXPRESSIONS:
+            mapping.setdefault(target, []).append(spdx)
+    return mapping
+
+
+def mit_decided_set(decisions):
+    return {target for _num, target, spdx, *_rest in decisions if not target.startswith("@") and mentions_mit(spdx)}
 
 
 def apply_decisions(rows, decisions, decisions_name):

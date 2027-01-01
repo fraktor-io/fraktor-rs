@@ -9,6 +9,9 @@
     python3 tools/license-headers/license_headers.py --apply --kind original-apache <path...>
     python3 tools/license-headers/license_headers.py --remove
     python3 tools/license-headers/license_headers.py --check [--manifest docs/design/issue-206-file-origin.tsv]
+
+既にある Lightbend の表示を、ASF だけの原典の表示（--kind pekko --source）か自作のヘッダー（--kind
+original-apache）へ直すときは、原典と台帳を読むので `uv run --with pyyaml` で動かす（#4168）。
 """
 
 import argparse
@@ -22,21 +25,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from classify_file_origin import BINARY_SUFFIXES, MAX_BYTES, SELF_EXCLUDE_DIRS, SELF_EXCLUDE_FILES, SKIP_DIRS
 from header_check import check_file, run_check_mode, run_remove_mode
 from header_core import (
-    ANY_SPDX_TOKEN,
     EXTERNAL_EXPRESSIONS,
     HELD,
     SPDX_APACHE,
     HeaderError,
     apply_header,
-    header_notice_hash,
-    mentions_mit,
     notice_hash,
     parse_header,
     valid_expression,
 )
 from notice_render import PekkoGitReader, render_pekko_notice_lines
-from origin_decisions import DECISIONS_DEFAULT, MANIFEST_COLUMNS, apply_decisions, load_decisions, read_manifest
-from original_apache import original_apache, read_evidence
+from origin_decisions import (
+    DECISIONS_DEFAULT,
+    MANIFEST_COLUMNS,
+    allowed_external_map,
+    apply_decisions,
+    load_decisions_safe,
+    mit_decided_set,
+    read_manifest,
+)
+from original_apache import is_self_authored_row, original_apache, read_evidence
+from provenance import Provenance
+from renotice import UNPROVEN, error_code, has_header, original_text, pekko_text
 
 
 def tracked_files(root):
@@ -74,25 +84,6 @@ def read_utf8(path):
 def write_utf8(path, text):
     with path.open("w", encoding="utf-8", newline="") as handle:
         handle.write(text)
-
-
-def load_decisions_safe(path):
-    try:
-        return load_decisions(path), None
-    except SystemExit as err:
-        return None, str(err)
-
-
-def allowed_external_map(decisions):
-    mapping = {}
-    for _num, target, spdx, *_rest in decisions:
-        if not target.startswith("@") and spdx in EXTERNAL_EXPRESSIONS:
-            mapping.setdefault(target, []).append(spdx)
-    return mapping
-
-
-def mit_decided_set(decisions):
-    return {target for _num, target, spdx, *_rest in decisions if not target.startswith("@") and mentions_mit(spdx)}
 
 
 def classify_state(text, allowed_external):
@@ -156,24 +147,11 @@ def _split_semicolon(value):
     return [item for item in value.split(";") if item]
 
 
-def _has_header(text, spdx, expected_hash, allowed):
-    """ファイルが、その SPDX の式と表示のハッシュのヘッダーを既に持つか。
-
-    一覧が今のヘッダーの表示を引き継いだ行（`原典ファイル` が空でハッシュだけある行）は、
-    表示を原典から描き直せない。既に同じヘッダーがあれば、描き直さずにそのまま残す。
-    """
-    try:
-        parsed = parse_header(text, allowed_external=allowed)
-    except HeaderError:
-        return False
-    if ANY_SPDX_TOKEN.search(parsed.body):
-        raise HeaderError("duplicate-spdx", "body already contains SPDX-License-Identifier:")
-    return parsed.spdx == spdx and header_notice_hash(text) == expected_hash
-
-
 def _plan_manifest_row(ctx, rel, cells):
     spdx = cells.get("付けるSPDX", "")
     old_text = read_utf8(ctx["root"] / rel)
+    if rel in ctx["evidence"]:
+        return (rel, old_text, original_apache(old_text, ctx["evidence"][rel]), "original-apache")
     if spdx == HELD:
         return (rel, old_text, old_text, "held")
     if not valid_expression(spdx):
@@ -182,7 +160,7 @@ def _plan_manifest_row(ctx, rel, cells):
     allowed = ctx["ext_map"].get(rel, ())
     if spdx == SPDX_APACHE or spdx in EXTERNAL_EXPRESSIONS:
         expected_hash = cells.get("表示のハッシュ", "")
-        if expected_hash and _has_header(old_text, spdx, expected_hash, allowed):
+        if expected_hash and has_header(old_text, spdx, expected_hash, allowed):
             return (rel, old_text, old_text, classify_state(old_text, allowed))
         sources = _split_semicolon(cells.get("原典ファイル", ""))
         third = _split_semicolon(cells.get("第三者の表示", ""))
@@ -201,6 +179,8 @@ def _plan_manifest_row(ctx, rel, cells):
     new_text = apply_header(
         old_text, kind, spdx=spdx, notice_lines=notice_lines, year=ctx["year"], allowed_external=allowed
     )
+    if new_text != old_text and is_self_authored_row(cells) and not cells.get("原典ファイル"):
+        raise HeaderError("origin-unproven", UNPROVEN)
     return (rel, old_text, new_text, classify_state(new_text, allowed))
 
 
@@ -208,6 +188,11 @@ def run_apply_manifest(root, manifest_path, decisions_path, pekko_repo, year, li
     decisions, err = load_decisions_safe(decisions_path)
     if err:
         print(f"ERROR decisions {err}", file=sys.stderr)
+        return 1
+    try:
+        evidence = read_evidence(root, decisions)
+    except (HeaderError, OSError, UnicodeError) as exc:
+        print(f"ERROR evidence {exc}", file=sys.stderr)
         return 1
     manifest = read_manifest(manifest_path)
     rows = [tuple(cells.get(col, "") for col in MANIFEST_COLUMNS) for _n, cells in manifest]
@@ -240,6 +225,7 @@ def run_apply_manifest(root, manifest_path, decisions_path, pekko_repo, year, li
     ctx = {
         "root": root,
         "ext_map": allowed_external_map(decisions),
+        "evidence": evidence,
         "reader": None,
         "pekko_repo": pekko_repo,
         "year": year,
@@ -283,6 +269,27 @@ def _rel_posix(root, raw_path):
         raise HeaderError("outside-repo", f"path outside root: {raw_path}") from err
 
 
+def _plan_kind(ctx, provenance, raw):
+    """`(path, file, old text, new text, state)` of one file of `--apply --kind`."""
+    args, evidence = ctx["args"], ctx["evidence"]
+    rel, abs_path = _rel_posix(provenance.repo, raw)
+    if args.kind == "original" and rel not in ctx["mit_allowed"]:
+        raise HeaderError("mit-without-decision", "no MIT OR Apache-2.0 decision row for this path")
+    old_text = read_utf8(abs_path)
+    if args.kind == "original-apache":
+        if args.source or args.year is not None:
+            raise HeaderError("origin-conflict", "original-apache takes no source or year")
+        return rel, abs_path, old_text, original_text(provenance, rel, old_text, evidence.get(rel)), args.kind
+    if rel in evidence:
+        raise HeaderError("origin-conflict", "path has original-apache evidence")
+    allowed = ctx["ext_map"].get(rel, ())
+    if args.kind == "pekko":
+        new_text = pekko_text(provenance, rel, old_text, ctx["notice_lines"], allowed)
+    else:
+        new_text = apply_header(old_text, args.kind, year=args.year, allowed_external=allowed)
+    return rel, abs_path, old_text, new_text, classify_state(new_text, allowed)
+
+
 def run_apply_kind(root, decisions_path, pekko_repo, args):
     if not args.paths:
         print("ERROR missing-paths specify at least one file with --apply --kind", file=sys.stderr)
@@ -291,8 +298,6 @@ def run_apply_kind(root, decisions_path, pekko_repo, args):
     if err:
         print(f"ERROR decisions {err}", file=sys.stderr)
         return 1
-    ext_map = allowed_external_map(decisions)
-    mit_allowed = mit_decided_set(decisions)
     try:
         evidence = read_evidence(root, decisions)
     except (HeaderError, OSError, UnicodeError) as exc:
@@ -308,29 +313,21 @@ def run_apply_kind(root, decisions_path, pekko_repo, args):
             print(f"ERROR upstream-source {exc}", file=sys.stderr)
             return 1
 
+    ctx = {
+        "args": args,
+        "evidence": evidence,
+        "notice_lines": notice_lines,
+        "ext_map": allowed_external_map(decisions),
+        "mit_allowed": mit_decided_set(decisions),
+    }
     errors = []
     planned = []
-    for raw in args.paths:
-        try:
-            rel, abs_path = _rel_posix(root, raw)
-            if args.kind == "original" and rel not in mit_allowed:
-                raise HeaderError("mit-without-decision", "no MIT OR Apache-2.0 decision row for this path")
-            old_text = read_utf8(abs_path)
-            if args.kind == "original-apache":
-                if args.source or args.year is not None:
-                    raise HeaderError("origin-conflict", "original-apache takes no source or year")
-                new_text = original_apache(old_text, evidence.get(rel))
-                planned.append((rel, abs_path, old_text, new_text, args.kind))
-                continue
-            if rel in evidence:
-                raise HeaderError("origin-conflict", "path has original-apache evidence")
-            new_text = apply_header(
-                old_text, args.kind, notice_lines=notice_lines, year=args.year, allowed_external=ext_map.get(rel, ())
-            )
-            planned.append((rel, abs_path, old_text, new_text, classify_state(new_text, ext_map.get(rel, ()))))
-        except (HeaderError, FileNotFoundError) as exc:
-            code = exc.code if isinstance(exc, HeaderError) else "missing-file"
-            errors.append(f"ERROR {code} {raw} {exc}")
+    with Provenance(root, pekko_repo) as provenance:
+        for raw in args.paths:
+            try:
+                planned.append(_plan_kind(ctx, provenance, raw))
+            except (HeaderError, FileNotFoundError, ImportError, subprocess.CalledProcessError) as exc:
+                errors.append(f"ERROR {error_code(exc)} {raw} {exc}")
 
     if errors:
         for line in errors:

@@ -17,9 +17,12 @@ from header_core import (
     valid_expression,
 )
 from origin_decisions import MANIFEST_COLUMNS, apply_decisions, manifest_errors, read_manifest
-from original_apache import original_apache, read_evidence
+from original_apache import is_self_authored_row, original_apache, read_evidence
 
-HINT_APPLY = "Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko <path>`"
+HINT_APPLY = (
+    "Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <upstream-path> <path>` "
+    "for a port, or add a row to docs/design/original-apache.tsv and run it with `--kind original-apache <path>`"
+)
 
 
 def _check_c6(parsed, expected_notice_hash, third_party_labels):
@@ -113,7 +116,8 @@ def _check_crates_files(crates_rs, ext_map, manifest_by_path, decided, read_file
         try:
             text = read_file(rel)
             if rel in evidence:
-                if rel in manifest_by_path or rel in ext_map:
+                row = manifest_by_path.get(rel)
+                if rel in ext_map or (row is not None and not is_self_authored_row(row)):
                     raise HeaderError("origin-conflict", "existing attribution takes precedence")
                 if original_apache(text, evidence[rel]) != text:
                     raise HeaderError("missing-spdx", "missing original Apache-2.0 line")
