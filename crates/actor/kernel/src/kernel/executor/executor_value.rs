@@ -1837,7 +1837,7 @@ impl SharedTables {
   /// the exception to `reportFailure` instead of to the caller
   /// (`ActorSystem.scala:1351`, `AbstractDispatcher.scala:220-224`). The
   /// report runs under `catcher`, so a subscriber that panics does not cut the
-  /// remaining callbacks short either. Returns what the subscriber raised.
+  /// remaining callbacks short either. Returns what the report raised.
   #[must_use]
   fn report_termination_callback_failure(
     &self,
@@ -1846,25 +1846,34 @@ impl SharedTables {
     payload: FailurePayload,
     catcher: &dyn FailureCatcher,
   ) -> Option<ActorError> {
-    let error = Error::with_cause_and_message(
+    let make_error = || Self::dispatch_failure(cause_type, message);
+    Self::publish_caught_failure(make_error, payload, catcher, |error| self.report_dispatch_failure(error))
+  }
+
+  /// Makes the event that `reportFailure` publishes for what a task threw
+  /// (`AbstractDispatcher.scala:220-224`).
+  ///
+  /// It asks the execution host for the time, the thread and the stack, and a
+  /// host may panic. So the end of the system makes it under a catcher.
+  fn dispatch_failure(cause_type: &str, message: Option<String>) -> Error {
+    Error::with_cause_and_message(
       String::from(cause_type),
       message.clone(),
       String::from(DISPATCHER_LOG_SOURCE),
       ACTOR_LOG_CLASS,
       message.as_deref(),
-    );
-    Self::publish_caught_failure(error, payload, catcher, |error| self.report_dispatch_failure(error))
+    )
   }
 
   /// Reports `error`, whose cause is the caught `payload`, under `catcher`,
   /// and lets go of what a subscriber raises at it.
   pub(super) fn report_caught_failure(&self, error: Error, payload: FailurePayload, catcher: &dyn FailureCatcher) {
-    let raised = Self::publish_caught_failure(error, payload, catcher, |error| self.report_dispatch_failure(error));
+    let raised = Self::publish_caught_failure(|| error, payload, catcher, |error| self.report_dispatch_failure(error));
     drop(raised.map(UserValue::new));
   }
 
-  /// Has `publish` publish `error`, whose cause is the caught `payload`, under `catcher`,
-  /// and returns what a subscriber raised at it.
+  /// Has `publish` publish the event of `make_error`, whose cause is the caught `payload`. Both run
+  /// under `catcher`. Returns what either of them raised.
   ///
   /// The report publishes a clone, and this frame keeps the event that owns
   /// the caught payload until the publication has returned or unwound. An
@@ -1873,18 +1882,22 @@ impl SharedTables {
   /// afterwards under `catcher` as well.
   #[must_use]
   pub(super) fn publish_caught_failure(
-    mut error: Error,
+    make_error: impl FnOnce() -> Error,
     payload: FailurePayload,
     catcher: &dyn FailureCatcher,
     publish: impl Fn(Error),
   ) -> Option<ActorError> {
-    if let Some(payload) = payload {
-      error = error.with_captured_cause(ErrorCause::from_payload(payload));
-    }
-    let mut owner = Some(error);
+    // From here on the drop of the payload keeps its panic inside.
+    let cause = payload.map(ErrorCause::from_payload);
+    let mut parts = Some((make_error, cause));
+    let mut owner = None;
     let published = catcher.run(&mut || {
-      if let Some(error) = owner.as_ref() {
-        publish(error.clone());
+      if let Some((make_error, cause)) = parts.take() {
+        let mut error = make_error();
+        if let Some(cause) = cause {
+          error = error.with_captured_cause(cause);
+        }
+        publish(owner.insert(error).clone());
       }
     });
     let released = catcher.run(&mut || drop(owner.take()));
@@ -5737,24 +5750,22 @@ impl SharedTables {
   /// unwinds, so the end may run it while its caller's thread unwinds. When the
   /// report panics, the end of the system fails with that panic.
   ///
-  /// This frame keeps the event that owns the caught payload until the report
-  /// has returned or unwound, as
-  /// [`publish_caught_failure`](Self::publish_caught_failure) does.
+  /// The event is made and published in one catcher, and this frame keeps it
+  /// until then, as [`publish_caught_failure`](Self::publish_caught_failure)
+  /// does. What comes before only reads the type and the text of the payload, and
+  /// moves the payload to where its drop is quiet.
   fn report_unwind(&self, step: impl FnOnce()) {
     let Err(payload) = catch_unwind(step) else {
       return;
     };
     let (cause_type, message) = execution_host::describe_panic_payload(payload.as_ref());
-    let error = Error::with_cause_and_message(
-      String::from(cause_type),
-      message.clone(),
-      String::from(DISPATCHER_LOG_SOURCE),
-      ACTOR_LOG_CLASS,
-      message.as_deref(),
-    )
-    .with_captured_cause(ErrorCause::from_payload(payload));
-    self.report_end(|| self.report_dispatch_failure(error.clone()));
-    execution_host::ignore_unwind(|| drop(error));
+    let cause = ErrorCause::from_payload(payload);
+    let mut owner = None;
+    self.report_end(|| {
+      let error = Self::dispatch_failure(cause_type, message).with_captured_cause(cause);
+      self.report_dispatch_failure(owner.insert(error).clone());
+    });
+    execution_host::ignore_unwind(|| drop(owner));
   }
 
   /// Runs `report`, which reports a failure of the end, and lets the end of the
