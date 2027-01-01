@@ -46,8 +46,6 @@ const AFFINITY: &str = "affinity";
 const PINNED: &str = "pinned";
 /// How long a repeating task waits between two rounds.
 const PERIOD: Duration = Duration::from_millis(10);
-/// A second round would come long before this.
-const NO_ROUND_WITHIN: Duration = Duration::from_millis(50);
 const SOON: Duration = Duration::from_millis(10);
 const NEVER: Duration = Duration::from_secs(3600);
 const MUTEX: &str = "no thread panics with this lock";
@@ -234,8 +232,19 @@ impl SystemLog {
     booked.expect("the scheduler is open");
     ran.recv_timeout(self.limit()).expect("the round runs");
     self.wait_for_the_log(&context, is_handler_broken);
-    thread::sleep(TestTimeFactor::from_env().dilated(NO_ROUND_WITHIN));
+    self.wait_past_the_next_round(&context);
     Deed { rounds: rounds.load(Ordering::SeqCst), ..Deed::default() }
+  }
+
+  /// Waits for a task that `context`, which has one thread, runs behind a round that the scheduler
+  /// has booked by now.
+  fn wait_past_the_next_round(&self, context: &Arc<dyn TaskExecutor>) {
+    let (runs, ran) = mpsc::channel();
+    let runs = Mutex::new(runs);
+    let behind = FnSchedulerTask::new(move || runs.lock().expect(MUTEX).send(()).expect("the test waits"));
+    let booked = self.system().scheduler().schedule_once(2 * PERIOD, Arc::new(behind), Arc::clone(context) as _);
+    booked.expect("the scheduler is open");
+    ran.recv_timeout(self.limit()).expect("the scheduler goes on");
   }
 
   fn breaker(&self, executor: &Arc<Choosy>, call_timeout: Duration, reset_timeout: Duration) -> CircuitBreaker {
