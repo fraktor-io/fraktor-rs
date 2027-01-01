@@ -19,6 +19,8 @@
 
 use core::{error::Error, fmt};
 
+use fraktor_actor_kernel::kernel::actor::supervision::NoStackTrace;
+
 /// Signals that the maximum number of substreams configured for
 /// [`GroupByStage`](super::GroupByStage) has been exceeded (`TooManySubstreamsOpenException`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,3 +46,6 @@ impl fmt::Display for TooManySubstreamsOpenError {
   }
 }
 impl Error for TooManySubstreamsOpenError {}
+
+/// The original mixes in `NoStackTrace` (`TooManySubstreamsOpenException.scala:21-24`).
+impl NoStackTrace for TooManySubstreamsOpenError {}

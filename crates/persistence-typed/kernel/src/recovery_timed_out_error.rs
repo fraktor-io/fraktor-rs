@@ -19,6 +19,8 @@
 use alloc::string::String;
 use core::{error::Error, fmt};
 
+use fraktor_actor_kernel::kernel::actor::supervision::NoStackTrace;
+
 /// Cause attached to [`EventSourcedSignal::RecoveryFailed`](crate::signal::EventSourcedSignal::RecoveryFailed)
 /// and wrapped by [`JournalFailureError`](crate::JournalFailureError) when snapshot loading or event
 /// replay stalls past `recovery-event-timeout` (`ReplayingSnapshot.scala:138-140`,
@@ -49,3 +51,7 @@ impl fmt::Display for RecoveryTimedOutError {
 }
 
 impl Error for RecoveryTimedOutError {}
+
+/// Mirrors `RecoveryTimedOut(message) extends RuntimeException(message) with NoStackTrace`
+/// (`PersistentActor.scala:116`).
+impl NoStackTrace for RecoveryTimedOutError {}

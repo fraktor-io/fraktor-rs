@@ -2547,6 +2547,7 @@ pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::capacity
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::new(capacity: u32) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::cause(&self) -> Option<&StreamError>	stream-substream-prefix-tail
 pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::new(cause: Option<StreamError>) -> Self	stream-lazy-future-unfold
+pub const fn fraktor_stream_kernel::kernel::error::StreamError::is_no_stack_trace(&self) -> bool	no-stack-trace-mark
 pub const fn fraktor_stream_kernel::kernel::error::StreamLimitReachedError::n(&self) -> i64	stream-limit-weighted
 pub const fn fraktor_stream_kernel::kernel::error::StreamLimitReachedError::new(n: i64) -> Self	stream-limit-weighted
 pub const fn fraktor_stream_kernel::kernel::error::SubscriberThrewError::cause(&self) -> &StreamError	stored-value
@@ -4674,6 +4675,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::security() -> Se
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::with_properties(name: &str, properties: Mdc) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::clear_mdc(&mut self)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::error<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + Send + Sync + 'static, A: fmt::Display	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::error_no_stack_trace<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) where C: NoStackTrace + fmt::Debug + fmt::Display + Send + Sync + 'static, A: fmt::Display	no-stack-trace-mark
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::for_actor(context: &ActorContext<'_>) -> Self	actor-log-source
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_debug_enabled(&self) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_enabled(&self, level: LogLevel) -> bool	gap-actor-event
@@ -4689,6 +4691,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::publish_custo
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::publish_event(&self, level: LogLevel, message: &str, cause: Option<&FailureCause>, marker: Option<LogMarker>, mdc: impl FnOnce() -> Option<Mdc>)	log-publisher-typed-delegation
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::set_logger_name(&mut self, logger_name: impl Into<String>)	log-publisher-typed-delegation
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::set_mdc(&mut self, mdc: Option<&Mdc>)	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::warning_no_stack_trace<C, A>(&self, cause: C, template: &str, args: &[A]) where C: NoStackTrace + fmt::Debug + fmt::Display + 'static, A: fmt::Display	no-stack-trace-mark
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::warning_with_cause<C, A>(&self, cause: C, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + 'static, A: fmt::Display	stream-stage-error-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::with_actor_log_class(mut self, actor_log_class: Option<ActorLogClass>) -> Self	log-publisher-typed-delegation
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::with_filter(event_stream: &EventStream, log_source: &str, log_class: LogClass, filter: Arc<dyn LoggingFilter>) -> Self	remote-logging-instrument
@@ -4745,6 +4748,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_w
 pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilterSetup::create(&self, event_stream: &EventStream) -> Arc<dyn LoggingFilter>	logging-filter-marker
 pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilterSetup::new<F>(factory: F) -> Self where F: Fn(&EventStream) -> Arc<dyn LoggingFilter> + Send + Sync + 'static	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::error<C>(&self, marker: LogMarker, cause: C, message: &str) where C: fmt::Debug + fmt::Display	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::error_no_stack_trace<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) where C: NoStackTrace + fmt::Debug + fmt::Display + Send + Sync + 'static, A: fmt::Display	no-stack-trace-mark
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::error_with_cause<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + Send + Sync + 'static, A: fmt::Display	stream-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::info(&self, marker: LogMarker, message: &str)	log-marker-adapter-info
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::info_with_args<A: fmt::Display>(&self, marker: LogMarker, template: &str, args: &[A])	logging-filter-marker
@@ -5519,6 +5523,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBr
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerSettings::with_exponential_backoff_factor(mut self, factor: f64) -> Result<Self, CircuitBreakerSettingsError>	circuit-breaker-factors
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerSettings::with_random_factor(mut self, random_factor: f64) -> Result<Self, CircuitBreakerSettingsError>	circuit-breaker-factors
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakersConfig::with_section(mut self, id: impl Into<String>, config: CircuitBreakerConfig) -> Self	circuit-breaker-registry-configuration
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerError::into_actor_error(self) -> ActorError	no-stack-trace-mark
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerFailureError::completion(cause: Option<Self>) -> Self	circuit-breaker-registry-allowlist
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerFailureError::new<E: Error + Send + Sync + 'static>(error: E) -> Self	circuit-breaker-registry-allowlist
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerOpenError::message(&self) -> &str	data-value
@@ -8528,6 +8533,7 @@ pub fn fraktor_stream_kernel::kernel::error::StreamError::from_message(message: 
 pub fn fraktor_stream_kernel::kernel::error::StreamError::from_panic_payload(payload: Box<dyn Any + Send>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::StreamError::from_protocol(error: PortProtocolError) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::StreamError::from_shared(error: Arc<dyn error::Error + Send + Sync + 'static>) -> Self	stream-typed-actor-flow-ordering
+pub fn fraktor_stream_kernel::kernel::error::StreamError::no_stack_trace<E: error::Error + NoStackTrace + Send + Sync + 'static>(error: E) -> Self	no-stack-trace-mark
 pub fn fraktor_stream_kernel::kernel::error::StreamError::same_instance(&self, other: &Self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::StreamError::simple_type_name(&self) -> &'static str	stream-log
 pub fn fraktor_stream_kernel::kernel::error::SubscriptionTimeoutError::new(message: impl Into<String>) -> Self	gap-stream-runtime

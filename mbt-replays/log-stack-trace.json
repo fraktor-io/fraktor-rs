@@ -11,7 +11,8 @@
   "role": "positive",
   "negative_controls": [
     "log-stack-trace-application-mutants",
-    "log-stack-trace-mutants"
+    "log-stack-trace-mutants",
+    "log-stack-trace-passed-on-mutants"
   ],
   "test": "log_stack_trace_matches_quint"
 }

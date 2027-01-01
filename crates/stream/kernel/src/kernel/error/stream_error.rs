@@ -22,7 +22,10 @@ use core::{
   fmt, mem,
 };
 
-use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use fraktor_actor_kernel::kernel::actor::{
+  logging::{LogLevel, LogPublisher},
+  supervision::{FailureCause, NoStackTrace},
+};
 use fraktor_actor_port::execution_host;
 use fraktor_stream_domain::{async_slots::MapAsyncParallelismError, port::PortProtocolError};
 
@@ -38,6 +41,8 @@ use core::error;
 pub struct StreamError {
   inner: Arc<dyn error::Error + Send + Sync + 'static>,
   type_name: &'static str,
+  /// Whether the error was declared a [`NoStackTrace`] when the failure was made.
+  no_stack_trace: bool,
 }
 
 impl StreamError {
@@ -50,7 +55,19 @@ impl StreamError {
       return stream_error.clone();
     }
     let boxed: Box<dyn error::Error + Send + Sync + 'static> = Box::new(error);
-    Self { inner: Arc::from(boxed), type_name: type_name::<E>() }
+    Self { inner: Arc::from(boxed), type_name: type_name::<E>(), no_stack_trace: false }
+  }
+
+  /// Wraps `error`, which a logger prints without a stack trace.
+  ///
+  /// Mirrors an exception that mixes in `NoStackTrace` (`Logging.scala:1167`). In everything else
+  /// the failure is the one that [`from_error`](Self::from_error) makes of `error`, so a
+  /// `StreamError` passed in is returned as is.
+  #[must_use]
+  pub fn no_stack_trace<E: error::Error + NoStackTrace + Send + Sync + 'static>(error: E) -> Self {
+    let is_failure = (&error as &dyn Any).is::<Self>();
+    let failure = Self::from_error(error);
+    Self { no_stack_trace: failure.no_stack_trace || !is_failure, ..failure }
   }
 
   /// Wraps a shared `core::error::Error + Send + Sync + 'static` into a `StreamError`.
@@ -62,7 +79,7 @@ impl StreamError {
       return stream_error.clone();
     }
     // The concrete type is erased here, so the simple name falls back to `Error`.
-    Self { inner: error, type_name: type_name::<dyn error::Error>() }
+    Self { inner: error, type_name: type_name::<dyn error::Error>(), no_stack_trace: false }
   }
 
   /// Creates a message-backed `StreamError`.
@@ -185,6 +202,24 @@ impl StreamError {
     }
   }
 
+  /// Returns whether a logger leaves out the stack trace of this failure, because
+  /// [`no_stack_trace`](Self::no_stack_trace) made it.
+  #[must_use]
+  pub const fn is_no_stack_trace(&self) -> bool {
+    self.no_stack_trace
+  }
+
+  /// Logs at `level`, with this failure as the cause of an error or a warning.
+  pub(crate) fn log_to(&self, log: &LogPublisher, level: LogLevel, template: &str, args: &[&str]) {
+    match (level, self.no_stack_trace) {
+      | (LogLevel::Error, true) => log.error_no_stack_trace(Arc::new(self.clone()), template, args),
+      | (LogLevel::Error, false) => log.error(Arc::new(self.clone()), template, args),
+      | (LogLevel::Warning, true) => log.warning_no_stack_trace(self.clone(), template, args),
+      | (LogLevel::Warning, false) => log.warning_with_cause(self.clone(), template, args),
+      | (level, _) => log.log(level, template, args),
+    }
+  }
+
   /// Returns `true` if `self` and `other` share the exact same underlying error instance.
   #[must_use]
   pub fn same_instance(&self, other: &Self) -> bool {
@@ -230,6 +265,10 @@ impl fmt::Display for StreamError {
     fmt::Display::fmt(&*self.inner, f)
   }
 }
+
+/// A failure passes the mark of its error on to a logger. Only one that
+/// [`StreamError::no_stack_trace`] made has it: ask [`StreamError::is_no_stack_trace`] first.
+impl NoStackTrace for StreamError {}
 
 impl error::Error for StreamError {
   fn source(&self) -> Option<&(dyn error::Error + 'static)> {

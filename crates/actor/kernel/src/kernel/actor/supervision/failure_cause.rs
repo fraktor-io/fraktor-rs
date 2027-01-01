@@ -270,8 +270,8 @@ impl FailureCause {
   /// Returns whether a log event leaves out the stack trace of this cause, as
   /// `Logging.stackTraceFor` does for a `NoStackTrace` (Logging.scala:1165-1174).
   ///
-  /// These are the `NoStackTrace` exceptions of Pekko that the kernel raises, and
-  /// the errors that were made with [`ActorError::no_stack_trace`] or
+  /// These are the `NoStackTrace` exceptions of Pekko that the kernel raises or
+  /// gives to an actor, and the errors that were made with [`ActorError::no_stack_trace`] or
   /// [`ActorError::custom_no_stack_trace`]. A wrapper such as
   /// `ActorInitializationException` has a stack trace whatever it was raised
   /// around.
@@ -285,7 +285,9 @@ impl FailureCause {
     let value: &dyn Any = cause;
     match value.downcast_ref::<ActorError>() {
       | Some(error) => Self::from_actor_error(error.clone()).leaves_out_stack_trace(),
-      | None => Self::name_leaves_out_stack_trace(any::type_name::<C>()),
+      | None => {
+        ErrorCause::is_passed_on_no_stack_trace(value) || Self::name_leaves_out_stack_trace(any::type_name::<C>())
+      },
     }
   }
 

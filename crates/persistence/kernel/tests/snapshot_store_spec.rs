@@ -23,7 +23,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::setup::ActorSystemSetup,
+  actor::{setup::ActorSystemSetup, supervision::FailureCause},
   event::EventClass,
   message::Message,
   pattern::circuit_breaker::{config::CircuitBreakerSettings, error::CircuitBreakerOpenError},
@@ -278,5 +278,7 @@ fn snapshot_store_handles_operations_cleanup_and_circuit_breaker() {
     "expected open breaker: {:?}",
     open_err.cause
   );
+  // `CircuitBreakerOpenException` mixes in `NoStackTrace` (CircuitBreaker.scala:1088, #4051).
+  assert!(FailureCause::from(open_err.cause).leaves_out_stack_trace());
   assert_eq!(backend.load_calls(), calls_before);
 }

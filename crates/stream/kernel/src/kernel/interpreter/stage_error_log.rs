@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventStream,
 };
 
-use crate::kernel::{error::StreamError, stage_actor::StreamSupervisor, sync::Arc};
+use crate::kernel::{error::StreamError, stage_actor::StreamSupervisor};
 
 /// The event that the failing code of a stage handled.
 #[derive(Clone, Copy, Debug)]
@@ -105,12 +105,7 @@ impl StageErrorLog {
     let Some(log) = publisher.filter(|log| log.is_enabled(level)) else { return };
     drop(StreamError::catching(|| {
       let message = error.to_string();
-      let args = [stage, message.as_str()];
-      match level {
-        | LogLevel::Error => log.error(Arc::new(error.clone()), moment.template(), &args),
-        | LogLevel::Warning => log.warning_with_cause(error.clone(), moment.template(), &args),
-        | _ => log.log(level, moment.template(), &args),
-      }
+      error.log_to(&log, level, moment.template(), &[stage, message.as_str()]);
     }));
   }
 }

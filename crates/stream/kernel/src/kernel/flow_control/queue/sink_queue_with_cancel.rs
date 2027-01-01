@@ -34,7 +34,7 @@ impl<T> InboxPull<T> {
 impl<T> Drop for InboxPull<T> {
   fn drop(&mut self) {
     if let Some(promise) = self.0.take() {
-      promise.complete(Err(StreamError::from_error(StreamDetachedError)));
+      promise.complete(Err(StreamError::no_stack_trace(StreamDetachedError)));
     }
   }
 }

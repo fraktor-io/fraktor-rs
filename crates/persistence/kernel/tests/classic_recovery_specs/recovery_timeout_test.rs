@@ -19,7 +19,13 @@
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, receive_timeout::ReceiveTimeoutSetting, supervision::ActorError, ActorContext, Props},
+  actor::{
+    actor_ref::ActorRef,
+    logging::{Error, LogEvent},
+    receive_timeout::ReceiveTimeoutSetting,
+    supervision::{ActorError, FailureCause},
+    ActorContext, Props,
+  },
   message::Message,
 };
 use fraktor_persistence_kernel::classic::{
@@ -132,6 +138,10 @@ fn expect_event_timeout(probe: &mut TestProbe, expected: Duration) {
   let Failure(cause) = probe.expect_msg_type_within::<Failure>(single_expect());
   let expected = RecoveryTimedOutError::Event { timeout: expected, highest_sequence_nr: 0 };
   assert_eq!(cause.downcast_ref::<RecoveryTimedOutError>(), Some(&expected));
+  // `RecoveryTimedOut` mixes in `NoStackTrace` (PersistentActor.scala:116, #4051).
+  let event = Error::with_failure_cause(&FailureCause::from(cause), "source".into(), 0, "message");
+  assert!(event.cause_is_no_stack_trace());
+  assert!(event.cause_stack_trace().is_none());
 }
 
 // The recovery timeout should: fail recovery if timeout is not met when recovering

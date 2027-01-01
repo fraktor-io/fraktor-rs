@@ -1867,6 +1867,9 @@ nodes:
     - test: bounded_stash_stop_counts_the_queued_backlog_against_the_mailbox_capacity
       kind: auxiliary
       reason: "#192 で追加した、滞留メッセージが容量に含まれることの補助テスト。"
+    - test: a_passed_on_stash_overflow_is_logged_without_a_stack_trace
+      kind: auxiliary
+      reason: 'StashOverflowException mixes in NoStackTrace (Stash.scala:282-284), so an overflow that an actor passes on is logged on one line (Logging.scala:1167). Not a case of the original spec (#4051).'
   goal: G0issue192
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala

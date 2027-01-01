@@ -271,7 +271,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     if self.active.len().saturating_add(self.closed.len()) >= self.max_substreams {
       release(key);
       release(elem);
-      return self.supervise(cx, StreamError::from_error(TooManySubstreamsOpenError::new(self.max_substreams)));
+      return self.supervise(cx, StreamError::no_stack_trace(TooManySubstreamsOpenError::new(self.max_substreams)));
     }
     self.open(cx, shared, key, elem)
   }

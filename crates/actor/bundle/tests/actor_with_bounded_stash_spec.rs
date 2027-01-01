@@ -38,7 +38,12 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition, PushTimeout};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, Actor, ActorContext, PoisonPill, Props};
+use fraktor_actor_kernel::kernel::actor::{
+  dead_letter::DeadLetter,
+  error::StashError,
+  logging::{Error, LogEvent},
+  Actor, ActorContext, PoisonPill, Props,
+};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
@@ -226,6 +231,42 @@ fn bounded_stash_overflows_at_the_twenty_first_stash_via_mailbox() {
   let stasher =
     kit.system_mut().actor_of(Props::new(|| StashingActorWithOverflow { stashed: 0 }).with_mailbox("my-mailbox-2"));
   test_stash_overflow(&mut kit, stasher);
+}
+
+// `StashOverflowException` mixes in `NoStackTrace` (Stash.scala:284), so the supervisor's log of an
+// actor that passes it on has no stack trace (Logging.scala:1167, #4051). Every other failure has one.
+#[test]
+fn a_passed_on_stash_overflow_is_logged_without_a_stack_trace() {
+  for (stashes_twice, is_no_stack_trace) in [(false, true), (true, false)] {
+    let mut kit = manual_kit();
+    let test_actor = kit.test_actor();
+    kit.system().event_stream().subscribe(Some(test_actor.clone()), EventClass::of::<Error>());
+    let stasher =
+      kit.system_mut().actor_of(Props::new(move || PassingOn { stashes_twice }).with_mailbox("my-mailbox-2"));
+    for text in &HELLOS[..if stashes_twice { 1 } else { 21 }] {
+      stasher.tell(*text, test_actor.clone());
+    }
+    let logged = kit.expect_msg_type::<Error>();
+    let overflowed = logged.with_cause_ref(|error: &StashError| matches!(error, StashError::Overflow(_)));
+    assert_eq!(overflowed, Ok(Some(is_no_stack_trace)));
+    assert_eq!(logged.cause_is_no_stack_trace(), is_no_stack_trace);
+    assert_eq!(logged.cause_stack_trace().is_none(), is_no_stack_trace);
+  }
+}
+
+/// Stashes each message, or the first one twice, and fails with what `stash` answers.
+struct PassingOn {
+  stashes_twice: bool,
+}
+
+impl Actor for PassingOn {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    context.stash()?;
+    if self.stashes_twice {
+      context.stash()?;
+    }
+    Ok(())
+  }
 }
 
 // Original: "get stash capacity from aliased dispatchers"

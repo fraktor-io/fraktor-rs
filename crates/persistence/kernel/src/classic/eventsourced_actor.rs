@@ -515,7 +515,8 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
           }
         } else if let Some(tick) = message.downcast_ref::<RecoveryTick>() {
           if tick.snapshot {
-            let cause = RecoveryTimedOutError::Snapshot { timeout: self.state.recovery_event_timeout }.into();
+            let timeout = self.state.recovery_event_timeout;
+            let cause = ActorError::no_stack_trace(RecoveryTimedOutError::Snapshot { timeout });
             return self.fail_recovery(context, &cause, None);
           }
           Ok(())
@@ -530,11 +531,10 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
         } else if let Some(tick) = message.downcast_ref::<RecoveryTick>() {
           if !tick.snapshot {
             if !self.state.event_seen_in_interval {
-              let cause = RecoveryTimedOutError::Event {
+              let cause = ActorError::no_stack_trace(RecoveryTimedOutError::Event {
                 timeout: self.state.recovery_event_timeout,
                 highest_sequence_nr: self.state.last_sequence_nr,
-              }
-              .into();
+              });
               return self.fail_recovery(context, &cause, None);
             }
             self.state.event_seen_in_interval = false;

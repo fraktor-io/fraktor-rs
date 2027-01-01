@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, format, string::String, vec};
 use core::{error::Error, fmt};
 
-use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogPublisher};
+use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
 use fraktor_stream_domain::actor_interop::{LogEventKind, LogLevelsPolicy};
 
 use super::{FlowStage, TypedFlowStage};
@@ -172,7 +172,7 @@ impl<T: Send + 'static> InOutHandler for LogCore<T> {
         if let Some(logger) = &self.logger {
           if LogLevelsPolicy::attaches_cause_object(level_kind) {
             let msg = format!("[{}] Upstream failed.", self.name);
-            logger.error(Arc::new(error.clone()), "{}", &[msg.as_str()]);
+            error.log_to(logger, LogLevel::Error, "{}", &[msg.as_str()]);
           } else {
             let msg = format!("[{}] Upstream failed, cause: {}: {}", self.name, error.simple_type_name(), error);
             logger.log(LogLevelsAttribute::kind_to_level(level_kind), "{}", &[msg.as_str()]);

@@ -59,7 +59,7 @@ impl TimerHandler for IdleTimer {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
     let now = self.timers.now_nanos();
     if self.deadline.with(|deadline| deadline.is_expired(now)) {
-      cx.fail_stage(StreamError::from_error(StreamTimeoutError::new(StreamTimeoutKind::Idle, self.timeout)));
+      cx.fail_stage(StreamError::no_stack_trace(StreamTimeoutError::new(StreamTimeoutKind::Idle, self.timeout)));
     }
     Ok(())
   }

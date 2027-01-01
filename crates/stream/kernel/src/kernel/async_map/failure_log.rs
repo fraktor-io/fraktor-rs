@@ -21,7 +21,7 @@ use alloc::string::ToString;
 use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
 
 use crate::kernel::{
-  attributes::LogLevelsAttribute, error::StreamError, stage::CreateContext, stage_actor::StreamSupervisor, sync::Arc,
+  attributes::LogLevelsAttribute, error::StreamError, stage::CreateContext, stage_actor::StreamSupervisor,
 };
 
 /// Logs, at the stage's `onFailure` level, each failure that the decider resumed.
@@ -77,13 +77,9 @@ impl FailureLog {
     let message = error.to_string();
     match level {
       | LogLevel::Off => {},
-      | LogLevel::Error => log.error(
-        Arc::new(error.clone()),
-        "Supervision strategy resumed after exception in {}: {}",
-        &[self.stage, message.as_str()],
-      ),
-      | LogLevel::Warning => log.warning_with_cause(
-        Arc::new(error.clone()),
+      | level @ (LogLevel::Error | LogLevel::Warning) => error.log_to(
+        log,
+        level,
         "Supervision strategy resumed after exception in {}: {}",
         &[self.stage, message.as_str()],
       ),

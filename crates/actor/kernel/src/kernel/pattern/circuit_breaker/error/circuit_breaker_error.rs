@@ -16,6 +16,10 @@
 
 //! Why a call through a circuit breaker failed.
 
+#[cfg(test)]
+#[path = "circuit_breaker_error_test.rs"]
+mod tests;
+
 use core::error::Error;
 use core::fmt;
 
@@ -32,6 +36,11 @@ use crate::kernel::routing::TimeoutError;
 /// executor's when it does not take a breaker-open listener. The body's
 /// exception is [`Failed`](Self::Failed) when the body returns it and
 /// [`Panicked`](Self::Panicked) when the body raises it.
+///
+/// An actor that fails with this error raises
+/// [`into_actor_error`](Self::into_actor_error), which is the exception that Pekko's
+/// future fails with. The `?` operator keeps this enum as the failure, and a logger
+/// prints it with a stack trace.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CircuitBreakerError<E> {
   /// The breaker refused the call.
@@ -82,6 +91,24 @@ impl<E> CircuitBreakerError<E> {
     match self {
       | Self::Panicked(error) => Some(error),
       | _ => None,
+    }
+  }
+}
+
+impl<E: Into<ActorError>> CircuitBreakerError<E> {
+  /// Returns the failure by itself, as the future of a Pekko call fails with it.
+  ///
+  /// The refusal and the timeout of the breaker are `NoStackTrace`
+  /// (`CircuitBreaker.scala:727`, `:1084-1088`), so a logger prints no stack trace of
+  /// them. A [`TimeoutError`] that the body failed with has one.
+  pub fn into_actor_error(self) -> ActorError {
+    match self {
+      | Self::Open(open) => ActorError::no_stack_trace(open),
+      | Self::Timeout(timeout) => ActorError::marked(timeout),
+      | Self::Failed(error) => error.into(),
+      | Self::Panicked(error) => error,
+      | Self::Unscheduled(error) => error.into(),
+      | Self::Refused(refusal) => refusal.into_cause(),
     }
   }
 }

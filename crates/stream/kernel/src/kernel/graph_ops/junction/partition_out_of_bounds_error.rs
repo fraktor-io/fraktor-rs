@@ -18,6 +18,8 @@
 
 use core::{error::Error, fmt};
 
+use fraktor_actor_kernel::kernel::actor::supervision::NoStackTrace;
+
 /// The partitioner returned an index outside `[0, output_ports)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PartitionOutOfBoundsError {
@@ -54,3 +56,6 @@ impl fmt::Display for PartitionOutOfBoundsError {
 }
 
 impl Error for PartitionOutOfBoundsError {}
+
+/// The original mixes in `NoStackTrace` (`Graph.scala:844`).
+impl NoStackTrace for PartitionOutOfBoundsError {}

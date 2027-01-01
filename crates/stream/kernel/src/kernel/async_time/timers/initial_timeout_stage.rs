@@ -51,7 +51,7 @@ struct InitialTimer {
 impl TimerHandler for InitialTimer {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
     if !self.initial_has_passed.with(|passed| *passed) {
-      cx.fail_stage(StreamError::from_error(StreamTimeoutError::new(StreamTimeoutKind::Initial, self.timeout)));
+      cx.fail_stage(StreamError::no_stack_trace(StreamTimeoutError::new(StreamTimeoutKind::Initial, self.timeout)));
     }
     Ok(())
   }

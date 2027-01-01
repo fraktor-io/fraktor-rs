@@ -15,7 +15,11 @@ current_behavior: >-
   has no specialization that could ask there for the trait, so the error is logged with a stack trace.
   `Error::with_cause` takes a cause that may borrow, which Rust cannot downcast, so it does not see the mark of an
   `ActorError` either. The kernel knows `ActorKilledError`, `DeathPactError` and `AskTimeoutError` by their types
-  everywhere. The contract is `log_stack_trace_contract.qnt`.
+  everywhere. The `NoStackTrace` errors that the kernel gives to an actor (`StashOverflowError`, `ErrorMessage`,
+  `CircuitBreakerOpenError` and the refusal of Java serialization) are known by their types as well, also in the
+  enum or shared pointer that carries them, except in a panic with the bare error. `LogPublisher` and
+  `LogMarkerAdapter` have `error_no_stack_trace` for a cause whose type is marked, and a `StreamError` keeps the
+  mark that `StreamError::no_stack_trace` gives it. The contract is `log_stack_trace_contract.qnt`.
 issue: '#3979'
 resolution_plan: >-
   None (approved 2027-01-01, #3979). The entry goes when stable Rust can ask a generic value for an optional trait,
