@@ -24,6 +24,7 @@ use fraktor_stream_domain::supervision::SupervisionOutcome;
 use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{
   attributes::Attributes,
+  buffer::release,
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
@@ -136,6 +137,7 @@ impl<In: Send + 'static, Out: Send + 'static> InOutHandler for MapHandler<In, Ou
           Ok(())
         },
         | SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull => {
+          release(error);
           cx.pull(IN).map_err(StreamError::from_protocol)
         },
       },

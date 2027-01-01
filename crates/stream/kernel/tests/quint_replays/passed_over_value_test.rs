@@ -25,7 +25,8 @@ use std::{collections::BTreeSet, env, process::Command};
 use super::{
   marked_value::{Event, Journal, Marked, Meeting, Seats, Value, VALUES},
   passed_over_messages::cancels_a_forgotten_group,
-  passed_over_site::{reach, Signal, Site},
+  passed_over_operators::calls_of_a_tap,
+  passed_over_site::{reach, restarting, resuming, Signal, Site, PLAIN},
 };
 
 const IN_CHILD: &str = "FRAKTOR_STREAM_PASSED_OVER_CHILD";
@@ -191,6 +192,21 @@ passes_over! {
 passes_over! {
   ask_mismatch: AskMismatch, 1, Failure;
   ask_skips: AskSkips, 1, Demand;
+}
+
+/// The function of `wireTap` runs in `map`, which goes on after an error that is resumed or restarted
+/// (`Flow.scala:1139-1140`, `Ops.scala:72-82`).
+#[test]
+fn tap_is_called_again_behind_its_error() {
+  in_child_processes("tap_is_called_again_behind_its_error", 1, |brittle| {
+    for attributes in [resuming(), restarting()] {
+      let journal = Journal::default();
+      let seats = Seats::new(Marked::three(brittle, Meeting::Aborts, &journal));
+      assert_eq!(calls_of_a_tap(&seats, &journal, attributes), [0, PLAIN]);
+      let released = Event::Released { value: Value::First, panicked: !brittle.is_empty(), met: false };
+      assert_eq!(journal.events(), [released]);
+    }
+  });
 }
 
 /// `closedSubstreams.add` of a key that is there already keeps the old one (`StreamOfStreams.scala:529-535`).
