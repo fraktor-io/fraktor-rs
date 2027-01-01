@@ -1,0 +1,155 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "window_limit_ops_contract/adjacentCostErrorRestartsTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/adjacentCostErrorRestartsTest.itf.json",
+      "kind": "test",
+      "test": "adjacentCostErrorRestartsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "155f09f9a283467e73d577f945d09a01e3c218fd37b3b847f776dae2c05bda27"
+    },
+    "window_limit_ops_contract/adjacentCostErrorResumesTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/adjacentCostErrorResumesTest.itf.json",
+      "kind": "test",
+      "test": "adjacentCostErrorResumesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "efc3968532968babacf26031980675354ea1525615ca2a1f96b6f5daac1cbc0a"
+    },
+    "window_limit_ops_contract/adjacentCostErrorStopsTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/adjacentCostErrorStopsTest.itf.json",
+      "kind": "test",
+      "test": "adjacentCostErrorStopsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "f6b901eb09e9108484588a6f6d3647fdab72941998e04ac2f312799db357eb33"
+    },
+    "window_limit_ops_contract/adjacentKeyErrorOfTheLastElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/adjacentKeyErrorOfTheLastElementTest.itf.json",
+      "kind": "test",
+      "test": "adjacentKeyErrorOfTheLastElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "541087f8c4a2c6f52bc0ca5abc8940e8dea4c8b3027968a4f2039fd0d0067f12"
+    },
+    "window_limit_ops_contract/adjacentKeyErrorRestartsTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/adjacentKeyErrorRestartsTest.itf.json",
+      "kind": "test",
+      "test": "adjacentKeyErrorRestartsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "52a49facfd29d88167a8e475d1162c0bef754632cca276db52d128dfc3e1dd42"
+    },
+    "window_limit_ops_contract/adjacentKeyErrorResumesTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/adjacentKeyErrorResumesTest.itf.json",
+      "kind": "test",
+      "test": "adjacentKeyErrorResumesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "dd5059af54167b3d1fd5c7913d0e015dc8c5c564e51dae4dce90a781564e12a0"
+    },
+    "window_limit_ops_contract/adjacentKeyErrorStopsTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/adjacentKeyErrorStopsTest.itf.json",
+      "kind": "test",
+      "test": "adjacentKeyErrorStopsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "e3101854a27d5b4516b71ab97baae0f098874701a87d9ea4fe3cc71e1fa1b36b"
+    },
+    "window_limit_ops_contract/adjacentSecondErrorStopsTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/adjacentSecondErrorStopsTest.itf.json",
+      "kind": "test",
+      "test": "adjacentSecondErrorStopsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "0f683589f0ec3d457bffb867ed9c6be40cbdb89d304febf9231a083ccd468fcf"
+    },
+    "window_limit_ops_contract/bugAdjacentErrorSkipsTheDeciderTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/bugAdjacentErrorSkipsTheDeciderTest.itf.json",
+      "kind": "test",
+      "test": "bugAdjacentErrorSkipsTheDeciderTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "e5cb2db6676b7b6ce293fabd0a37137fbf1cc713d89c124dcdd108ac8566023e"
+    },
+    "window_limit_ops_contract/bugAdjacentKeyRunsBeforeTheCostTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/bugAdjacentKeyRunsBeforeTheCostTest.itf.json",
+      "kind": "test",
+      "test": "bugAdjacentKeyRunsBeforeTheCostTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "2297bfed443193272acd66582eaa1c9b0e52c4cca94a0d23631f38210ff46eea"
+    },
+    "window_limit_ops_contract/bugAdjacentRestartKeepsTheGroupTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/bugAdjacentRestartKeepsTheGroupTest.itf.json",
+      "kind": "test",
+      "test": "bugAdjacentRestartKeepsTheGroupTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "1bf5f9d5a4301bce8f8c1eaeda717c807c6711f0c2c1cc59a8694db9fa04f841"
+    },
+    "window_limit_ops_contract/bugAdjacentResumeDropsTheGroupTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/bugAdjacentResumeDropsTheGroupTest.itf.json",
+      "kind": "test",
+      "test": "bugAdjacentResumeDropsTheGroupTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "8541aef11bd65da34a4d337ddc6f79452ce3b96c74a0b541d4e8ff5054a114b6"
+    },
+    "window_limit_ops_contract/bugAdjacentResumeKeepsTheElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/bugAdjacentResumeKeepsTheElementTest.itf.json",
+      "kind": "test",
+      "test": "bugAdjacentResumeKeepsTheElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "8a2be08256b3fc3029ac6b50fdf68a2067d3a27365df0eb4ae5905630ca63d56"
+    },
+    "window_limit_ops_contract/bugAdjacentStopGoesOnTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/bugAdjacentStopGoesOnTest.itf.json",
+      "kind": "test",
+      "test": "bugAdjacentStopGoesOnTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "6e4d8678df378a8d9ddf685620c8e13e917b509fdc5e4288968e4ab0b1fed6cf"
+    },
+    "window_limit_ops_contract/bugAdjacentStopSubstitutesTheErrorTest": {
+      "spec": "crates/stream/kernel/specs/interface/window_limit_ops_contract.qnt",
+      "trace": "itf-cache/traces/window_limit_ops_contract/bugAdjacentStopSubstitutesTheErrorTest.itf.json",
+      "kind": "test",
+      "test": "bugAdjacentStopSubstitutesTheErrorTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "519d7a8d395873b660bf606660455e3cdf75c2d9993ff6d9fc5dd27a85172a0d",
+      "itf_json_hash": "8646396af11ba21547e27022d1dd64a615c33d0568c63b6e185056c52125bc45"
+    }
+  }
+}
