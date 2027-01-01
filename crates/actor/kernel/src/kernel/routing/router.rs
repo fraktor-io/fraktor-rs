@@ -21,7 +21,7 @@ use alloc::vec::Vec;
 use fraktor_actor_domain::routing::SelectedRouteeVerdict;
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::message::Message;
+use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::routing::consistent_hashing::ConsistentHashableEnvelope;
 use crate::kernel::routing::Broadcast;
 use crate::kernel::routing::Routee;
@@ -83,19 +83,25 @@ impl Router {
   /// does (which silently drops when `routees` is empty), whereas any other
   /// message is selected via `logic` and forwarded to `dead_letters` when
   /// selection yields [`Routee::NoRoutee`].
+  ///
+  /// This router drops its own handle of what goes to several routees behind them. When none of them
+  /// has kept the message and its drop panics, the system of `dead_letters` logs that, and the caller
+  /// goes on. The panic of a routee still reaches the caller.
   pub fn route(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
     if let Some(broadcast) = message.downcast_ref::<Broadcast>() {
-      let payload = broadcast.message().clone();
+      let system = || dead_letters.system_tables();
+      let payload = UntakenMessage::new(broadcast.message().clone(), &system);
       drop(message);
-      Routee::send_to_all(&self.routees, &payload, &sender, dead_letters);
+      payload.lend(|payload| Routee::send_to_all(&self.routees, payload, &sender, dead_letters));
       return;
     }
     let target = self.logic.select(&message, &self.routees);
     let unwrapped = Self::unwrap(message);
     match target.verdict() {
       | SelectedRouteeVerdict::DeadLetters => dead_letters.send_message(unwrapped, sender),
-      | SelectedRouteeVerdict::DropEmptyGroup => {},
-      | SelectedRouteeVerdict::Deliver => target.send_with_dead_letters(unwrapped, sender, dead_letters),
+      | SelectedRouteeVerdict::DropEmptyGroup | SelectedRouteeVerdict::Deliver => {
+        target.send_with_dead_letters(unwrapped, sender, dead_letters)
+      },
     }
   }
 

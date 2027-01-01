@@ -21,7 +21,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::Status;
 use crate::kernel::executor::SharedTables;
-use crate::kernel::message::Message;
+use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::routing::{
   scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest, AskTimeoutError, CustomRoutee, Routee,
   RouterDeliveryError, TimeoutError,
@@ -57,7 +57,14 @@ impl ScatterGatherRoutees {
     })
   }
 
+  /// Asks every routee. The handle of `message` that stays here goes behind them: when none of them has
+  /// kept the message and its drop panics, the system of `dead_letters` logs that.
   fn deliver(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
+    UntakenMessage::new(message, &|| dead_letters.system_tables())
+      .lend(|message| self.ask_all(message, sender, dead_letters));
+  }
+
+  fn ask_all(&self, message: &Message, sender: ActorRef, dead_letters: &ActorRef) {
     if self.routees.is_empty() {
       sender.tell(Status::failure(TimeoutError::new("Timeout due to no routees")), dead_letters.clone());
       return;
@@ -71,7 +78,7 @@ impl ScatterGatherRoutees {
     };
     let request = Arc::new(ScatterGatherRequest::new(dead_letters.clone()));
     for routee in &self.routees {
-      self.ask(routee, &message, &request, &system);
+      self.ask(routee, message, &request, &system);
     }
     request.pipe_to(sender);
   }

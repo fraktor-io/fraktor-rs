@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::ActorContext;
-use crate::kernel::message::Message;
+use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::routing::listeners::Subscribe;
 use crate::kernel::routing::listeners::Unsubscribe;
 use crate::kernel::routing::listeners::WithSubscribers;
@@ -90,10 +90,7 @@ impl Subscribers {
   where
     M: Any + Send + Sync,
   {
-    let delivery = Message::new(message);
-    for actor in &self.actors {
-      context.tell(actor, delivery.clone());
-    }
+    self.broadcast_with_sender(message, context.self_ref());
   }
 
   /// Delivers `message` to every current subscriber using an explicit `sender`.
@@ -101,14 +98,19 @@ impl Subscribers {
   /// Mirrors `Listeners.gossip(msg)(implicit sender)` when the caller supplies
   /// a sender other than the broadcaster itself (including `dead_letters` for
   /// Pekko's `Actor.noSender`).
+  ///
+  /// The message is dropped behind the subscribers when none of them keeps it.
+  /// When that drop panics, the system of `sender` logs it, and the caller goes
+  /// on. The panic of a subscriber still reaches the caller.
   pub fn broadcast_with_sender<M>(&self, message: M, sender: ActorRef)
   where
     M: Any + Send + Sync,
   {
-    let delivery = Message::new(message);
-    for actor in &self.actors {
-      actor.tell(delivery.clone(), sender.clone());
-    }
+    UntakenMessage::new(Message::new(message), &|| sender.system_tables()).lend(|message| {
+      for actor in &self.actors {
+        actor.tell(message.clone(), sender.clone());
+      }
+    });
   }
 
   fn add(&mut self, actor: ActorRef) {

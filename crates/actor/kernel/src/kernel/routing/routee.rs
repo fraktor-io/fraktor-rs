@@ -20,7 +20,8 @@ use alloc::vec::Vec;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ActorSelection;
-use crate::kernel::message::Message;
+use crate::kernel::executor::SharedTables;
+use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::routing::CustomRoutee;
 use crate::kernel::sync::Arc;
 
@@ -49,18 +50,21 @@ impl Routee {
   /// Mirrors `Routee.send`: `ActorRef` forwards to the actor, `ActorSelection`
   /// delivers through the selection, `Several` delivers to each entry in order,
   /// `Custom` hands the message to the user's destination, and `NoRoutee`
-  /// drops the message.
+  /// drops the message. When nobody keeps the message and its drop panics, the
+  /// system of `sender` logs that, and the caller goes on.
   pub fn send(&self, message: Message, sender: ActorRef) {
     match self {
       | Self::ActorRef(actor_ref) => actor_ref.send_message(message, sender),
       | Self::ActorSelection(selection) => selection.send_message(message, sender),
       | Self::Several(routees) => {
-        for routee in routees {
-          routee.send(message.clone(), sender.clone());
-        }
+        UntakenMessage::new(message, &|| sender.system_tables()).lend(|message| {
+          for routee in routees {
+            routee.send(message.clone(), sender.clone());
+          }
+        });
       },
       | Self::Custom(routee) => routee.send(message, sender),
-      | Self::NoRoutee => {},
+      | Self::NoRoutee => SharedTables::drop_untaken(message, || sender.system_tables()),
     }
   }
 
@@ -70,7 +74,8 @@ impl Routee {
     match self {
       | Self::ActorRef(actor_ref) => actor_ref.send_message(message, sender),
       | Self::ActorSelection(selection) => selection.send_message(message, sender),
-      | Self::Several(routees) => Self::send_to_all(routees, &message, &sender, dead_letters),
+      | Self::Several(routees) => UntakenMessage::new(message, &|| dead_letters.system_tables())
+        .lend(|message| Self::send_to_all(routees, message, &sender, dead_letters)),
       | Self::Custom(routee) => routee.send_with_dead_letters(message, sender, dead_letters),
       | Self::NoRoutee => {},
     }
