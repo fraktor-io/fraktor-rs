@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "circuit_breaker_error_display_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/circuit_breaker_error_display_boundary.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_error_display_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x4148",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "930928aecff86520bbd4ae365bcf7d06c77743c586e958259e0975a05ec418da",
+      "itf_json_hash": "0904d7b3281eb4cc7fb508aa460a81b91d91f76e470fe93d68eb959c82a6b978"
+    },
+    "circuit_breaker_error_display_boundary/mutantDropHidesText": {
+      "spec": "crates/actor/kernel/specs/boundary/circuit_breaker_error_display_boundary.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_error_display_boundary/mutantDropHidesText.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantDropHidesText",
+      "seed": "0x4148",
+      "max_samples": 60,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "930928aecff86520bbd4ae365bcf7d06c77743c586e958259e0975a05ec418da",
+      "itf_json_hash": "bbc60f09de0b4a9727e28ad4a5240e136b69fa3319088c1da363aa9940d7e7c4"
+    },
+    "circuit_breaker_error_display_boundary/mutantErrorStays": {
+      "spec": "crates/actor/kernel/specs/boundary/circuit_breaker_error_display_boundary.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_error_display_boundary/mutantErrorStays.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantErrorStays",
+      "seed": "0x4148",
+      "max_samples": 60,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "930928aecff86520bbd4ae365bcf7d06c77743c586e958259e0975a05ec418da",
+      "itf_json_hash": "2a44365e0a5a0d37629427faa2c8800e4b1c78830fc77bf9e18163f7a49cacb9"
+    },
+    "circuit_breaker_error_display_boundary/mutantKeptErrorGoes": {
+      "spec": "crates/actor/kernel/specs/boundary/circuit_breaker_error_display_boundary.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_error_display_boundary/mutantKeptErrorGoes.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantKeptErrorGoes",
+      "seed": "0x4148",
+      "max_samples": 60,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "930928aecff86520bbd4ae365bcf7d06c77743c586e958259e0975a05ec418da",
+      "itf_json_hash": "d122ac748d80d59c83967344bc4091e468f88f537fcefc97f49c5a2f6273f6bc"
+    },
+    "circuit_breaker_error_display_boundary/mutantPanicsMeet": {
+      "spec": "crates/actor/kernel/specs/boundary/circuit_breaker_error_display_boundary.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_error_display_boundary/mutantPanicsMeet.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantPanicsMeet",
+      "seed": "0x4148",
+      "max_samples": 60,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "930928aecff86520bbd4ae365bcf7d06c77743c586e958259e0975a05ec418da",
+      "itf_json_hash": "c6a3e9916f56b15feeb8eee551149d736442fa882690bd28b2cdd063a5d27196"
+    },
+    "circuit_breaker_error_display_boundary/mutantTextPanicFailsCaller": {
+      "spec": "crates/actor/kernel/specs/boundary/circuit_breaker_error_display_boundary.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_error_display_boundary/mutantTextPanicFailsCaller.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantTextPanicFailsCaller",
+      "seed": "0x4148",
+      "max_samples": 60,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "930928aecff86520bbd4ae365bcf7d06c77743c586e958259e0975a05ec418da",
+      "itf_json_hash": "7c5621dba4019e815d8287f1c8493f43381b021ebab2960c7091796a683355b5"
+    },
+    "circuit_breaker_error_display_boundary/mutantTextPanicIsLost": {
+      "spec": "crates/actor/kernel/specs/boundary/circuit_breaker_error_display_boundary.qnt",
+      "trace": "itf-cache/traces/circuit_breaker_error_display_boundary/mutantTextPanicIsLost.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantTextPanicIsLost",
+      "seed": "0x4148",
+      "max_samples": 60,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "930928aecff86520bbd4ae365bcf7d06c77743c586e958259e0975a05ec418da",
+      "itf_json_hash": "6a5df2b7fb7d3019ae34402fe28625438912a0386783c1c1d79d51ab4904b081"
+    }
+  }
+}
