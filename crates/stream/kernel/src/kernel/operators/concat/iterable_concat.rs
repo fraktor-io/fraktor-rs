@@ -18,16 +18,15 @@
 
 use alloc::{boxed::Box, vec};
 
-use fraktor_stream_domain::{lifecycle::IteratorCompletion, supervision::SupervisionDirective};
+use fraktor_stream_domain::lifecycle::IteratorCompletion;
 
 use super::presented_source::{ElementIter, ElementIterFactory};
 use crate::kernel::{
-  buffer::release,
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   traversal::NotUsed,
 };
 
@@ -70,7 +69,7 @@ impl<T: Send + 'static> IterableConcatHandler<T> {
   /// `tryPushNextOrComplete` (`IterableConcat.scala:67-82`) with a demand.
   fn push_next_or_complete(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if self.elements.is_none() {
-      self.create_elements(cx);
+      self.create_elements(cx)?;
     }
     while let Some(elements) = &mut self.elements {
       match StreamError::catching(|| elements.next()) {
@@ -87,16 +86,13 @@ impl<T: Send + 'static> IterableConcatHandler<T> {
           cx.complete_stage();
           break;
         },
-        | Err(error) => match self.decider.decide(&error) {
-          | SupervisionDirective::Stop => {
+        | Err(error) => match self.decider.rule(error)? {
+          | SupervisionRuling::Fail(error) => {
             cx.fail_stage(error);
             break;
           },
-          | SupervisionDirective::Resume => release(error),
-          | SupervisionDirective::Restart => {
-            release(error);
-            self.elements = Some(self.created()?);
-          },
+          | SupervisionRuling::Resume => {},
+          | SupervisionRuling::Restart => self.elements = Some(self.created()?),
         },
       }
     }
@@ -105,12 +101,15 @@ impl<T: Send + 'static> IterableConcatHandler<T> {
 
   /// Creates the first iterator, or ends the stage without one (`handleIteratorCreationFailure`,
   /// `IterableConcat.scala:84-94`).
-  fn create_elements(&mut self, cx: &mut StageContext<'_>) {
+  fn create_elements(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let created = match self.created() {
-      | Err(error) => match self.decider.decide(&error) {
-        | SupervisionDirective::Stop => Err(error),
-        | SupervisionDirective::Resume => return cx.complete_stage(),
-        | SupervisionDirective::Restart => self.created(),
+      | Err(error) => match self.decider.rule(error)? {
+        | SupervisionRuling::Fail(error) => Err(error),
+        | SupervisionRuling::Resume => {
+          cx.complete_stage();
+          return Ok(());
+        },
+        | SupervisionRuling::Restart => self.created(),
       },
       | created => created,
     };
@@ -118,6 +117,7 @@ impl<T: Send + 'static> IterableConcatHandler<T> {
       | Ok(elements) => self.elements = Some(elements),
       | Err(error) => cx.fail_stage(error),
     }
+    Ok(())
   }
 }
 

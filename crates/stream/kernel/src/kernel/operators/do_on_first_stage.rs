@@ -19,15 +19,16 @@
 use alloc::{boxed::Box, vec};
 use core::error::Error;
 
-use fraktor_stream_domain::{lifecycle::FirstElementGate, supervision::SupervisionOutcome};
+use fraktor_stream_domain::lifecycle::FirstElementGate;
 
 use super::{FlowStage, PullUpstreamOutHandler};
 use crate::kernel::{
   attributes::Attributes,
+  buffer::release,
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -92,13 +93,14 @@ impl<T: Send + 'static> InHandler for DoOnFirstInHandler<T> {
     self.gate = next;
     if fire {
       if let Err(error) = (self.f)(&elem) {
-        return match self.decider.resolve_outcome(&error) {
-          | SupervisionOutcome::FailStage => {
+        release(elem);
+        return match self.decider.rule(error)? {
+          | SupervisionRuling::Fail(error) => {
             cx.fail_stage(error);
             Ok(())
           },
-          | SupervisionOutcome::DropAndPull => cx.pull(InletId::new(0)).map_err(StreamError::from_protocol),
-          | SupervisionOutcome::ResetAndPull => {
+          | SupervisionRuling::Resume => cx.pull(InletId::new(0)).map_err(StreamError::from_protocol),
+          | SupervisionRuling::Restart => {
             self.gate = self.gate.rearm();
             cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
           },

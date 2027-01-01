@@ -19,13 +19,17 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::error::Error;
 
-use fraktor_stream_domain::graph_ops::{
-  zip_with_n::{ZipDemand, ZipFollowUp},
-  PortName,
+use fraktor_stream_domain::{
+  graph_ops::{
+    zip_with_n::{ZipDemand, ZipFollowUp},
+    PortName,
+  },
+  supervision::SupervisionOutcome,
 };
 
 use crate::kernel::{
   attributes::Attributes,
+  buffer::release,
   error::StreamError,
   graph_ops::{
     junction::JunctionConfigError,
@@ -128,13 +132,18 @@ impl<T: Send + 'static, O: Send + 'static> Zipping<T, O> {
         self.follow_up(cx, follow_up, None)
       },
       | Err(error) => {
-        let outcome = self.decider.resolve_outcome(&error);
+        let (directive, error) = self.decider.judge(error)?;
+        let outcome = SupervisionOutcome::resolve(directive);
         let follow_up = self.demand.with(|demand| {
           let (next, follow_up) = demand.after_failure(outcome);
           *demand = next;
           follow_up
         });
-        self.follow_up(cx, follow_up, Some(error))
+        if follow_up == ZipFollowUp::FailStage {
+          return self.follow_up(cx, follow_up, Some(error));
+        }
+        release(error);
+        self.follow_up(cx, follow_up, None)
       },
     }
   }

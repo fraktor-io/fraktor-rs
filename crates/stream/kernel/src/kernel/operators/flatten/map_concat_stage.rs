@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec};
 use core::{error::Error, marker::PhantomData};
 
-use fraktor_stream_domain::operators::MapConcatStep;
+use fraktor_stream_domain::{operators::MapConcatStep, supervision::SupervisionOutcome};
 
 use crate::kernel::{
   buffer::release,
@@ -127,7 +127,8 @@ where
 
   /// `handleException` (`MapConcat.scala:70-78`).
   fn fail(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    let outcome = self.decider.resolve_outcome(&error);
+    let (directive, error) = self.decider.judge(error)?;
+    let outcome = SupervisionOutcome::resolve(directive);
     match MapConcatStep::after_failure(outcome, cx.is_closed_in(IN), cx.has_been_pulled(IN)) {
       | MapConcatStep::Fail => cx.fail_stage(error),
       | step => {

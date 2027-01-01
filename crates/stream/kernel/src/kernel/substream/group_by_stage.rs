@@ -29,7 +29,7 @@ use crate::kernel::{
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -39,7 +39,7 @@ use alloc::{
   format, vec,
 };
 use core::{mem, time::Duration};
-use fraktor_stream_domain::{substream::TimerNumbers, supervision::SupervisionDirective};
+use fraktor_stream_domain::substream::TimerNumbers;
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 type KeyDyn<T, K> = dyn Fn(&T) -> Result<K, StreamError> + Send + Sync;
@@ -202,7 +202,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
     cx.fail_stage(error);
   }
   fn supervise(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    if self.decider.decide(&error) == SupervisionDirective::Stop {
+    if let SupervisionRuling::Fail(error) = self.decider.rule(error)? {
       self.fail(cx, error);
       return Ok(());
     }

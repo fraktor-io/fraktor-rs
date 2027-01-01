@@ -20,10 +20,7 @@ use alloc::{boxed::Box, vec};
 use core::{error::Error, time::Duration};
 
 use fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket;
-use fraktor_stream_domain::{
-  async_time::{ThrottleDecision, ThrottleRate, ThrottleRateError},
-  supervision::SupervisionOutcome,
-};
+use fraktor_stream_domain::async_time::{ThrottleDecision, ThrottleRate, ThrottleRateError};
 
 use super::{RateExceededError, ThrottleMode};
 use crate::kernel::{
@@ -32,7 +29,7 @@ use crate::kernel::{
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::{Arc, LockCell},
   traversal::NotUsed,
 };
@@ -71,14 +68,10 @@ impl<T: Send + 'static> InHandler for ThrottleInHandler<T> {
       | Err(error) => {
         // Throttle keeps no per-element state, so Restart behaves like Resume and the
         // token bucket is deliberately not reset (`Throttle.scala:76-90`).
-        return match self.decider.resolve_outcome(&error) {
-          | SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull => {
-            StreamError::run_cleanup(move || element);
-            StreamError::run_cleanup(move || error);
-            cx.pull(IN).map_err(protocol_failure)
-          },
-          | SupervisionOutcome::FailStage => {
-            StreamError::run_cleanup(move || element);
+        StreamError::run_cleanup(move || element);
+        return match self.decider.rule(error)? {
+          | SupervisionRuling::Resume | SupervisionRuling::Restart => cx.pull(IN).map_err(protocol_failure),
+          | SupervisionRuling::Fail(error) => {
             cx.fail_stage(error);
             Ok(())
           },

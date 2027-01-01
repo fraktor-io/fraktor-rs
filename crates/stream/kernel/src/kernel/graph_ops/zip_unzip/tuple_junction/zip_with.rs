@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, format, vec::Vec};
 use core::error::Error;
 
-use fraktor_stream_domain::{graph_ops::zip_with::ZipInputs, supervision::SupervisionOutcome};
+use fraktor_stream_domain::graph_ops::zip_with::ZipInputs;
 
 use super::{ElementTuple, FanInTupleShape};
 use crate::kernel::{
@@ -31,7 +31,7 @@ use crate::kernel::{
   },
   shape::{InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::{Arc, LockCell},
   traversal::NotUsed,
 };
@@ -109,12 +109,12 @@ impl<I: ElementTuple, O: Send + 'static> ZipWithLogic<I, O> {
         push_element(cx, OUT, result)?;
         self.go_on(cx, ZipInputs::on_emitted)
       },
-      | Err(error) => match self.decider.resolve_outcome(&error) {
-        | SupervisionOutcome::FailStage => {
+      | Err(error) => match self.decider.rule(error)? {
+        | SupervisionRuling::Fail(error) => {
           cx.fail_stage(error);
           Ok(())
         },
-        | SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull => self.go_on(cx, ZipInputs::on_dropped),
+        | SupervisionRuling::Resume | SupervisionRuling::Restart => self.go_on(cx, ZipInputs::on_dropped),
       },
     }
   }

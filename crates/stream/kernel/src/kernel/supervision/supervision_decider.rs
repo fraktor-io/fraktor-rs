@@ -20,7 +20,8 @@ use alloc::boxed::Box;
 
 use fraktor_stream_domain::supervision::{SupervisionDirective, SupervisionOutcome};
 
-use crate::kernel::{error::StreamError, sync::Arc};
+use super::SupervisionRuling;
+use crate::kernel::{buffer::release, error::StreamError, sync::Arc};
 
 type DeciderFn = dyn Fn(&StreamError) -> SupervisionDirective + Send + Sync;
 
@@ -96,6 +97,34 @@ impl SupervisionDecider {
   /// Returns whether this is the built-in [`stopping`](Self::stopping) decider, which holds nothing.
   pub(crate) const fn is_stopping(&self) -> bool {
     matches!(self.kind, DeciderKind::Stop)
+  }
+
+  /// Evaluates the decider on an `error` that the stage owns, and gives both back.
+  ///
+  /// # Errors
+  ///
+  /// Returns the panic of the decider, with which the stage fails in place of `error` (`Ops.scala:75-80`,
+  /// `GraphInterpreter.scala:454-472`). It is caught here, because a panic that unwinds drops `error`, whose
+  /// destructor may panic too and end the process.
+  pub(crate) fn judge(&self, error: StreamError) -> Result<(SupervisionDirective, StreamError), StreamError> {
+    match StreamError::catching(|| self.decide(&error)) {
+      | Ok(directive) => Ok((directive, error)),
+      | Err(decider_panic) => {
+        release(error);
+        Err(decider_panic)
+      },
+    }
+  }
+
+  /// Like [`judge`](Self::judge), and releases `error` by itself unless the stage fails with it.
+  ///
+  /// A stage releases the element that it holds before it asks, for the same reason.
+  ///
+  /// # Errors
+  ///
+  /// Returns the panic of the decider.
+  pub(crate) fn rule(&self, error: StreamError) -> Result<SupervisionRuling, StreamError> {
+    self.judge(error).map(|(directive, error)| SupervisionRuling::of(directive, error))
   }
 
   /// Evaluates the decider and resolves it to a deterministic [`SupervisionOutcome`].

@@ -19,16 +19,13 @@
 use alloc::{boxed::Box, vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_domain::supervision::SupervisionOutcome;
-
 use super::{protocol_failure, ContextOperator, ContextStep};
 use crate::kernel::{
-  buffer::release,
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   traversal::NotUsed,
 };
 
@@ -55,19 +52,14 @@ struct ContextHandler<Op, I, T> {
   _elements: PhantomData<fn(I) -> T>,
 }
 
-/// Returns whether `error` lets the operator go on without the failed element
-/// (`Supervision.Resume`, `Supervision.Restart`).
-fn survives<I, T>(
-  operator: &mut impl ContextOperator<I, T>,
-  decider: &SupervisionDecider,
-  error: &StreamError,
-) -> bool {
-  match decider.resolve_outcome(error) {
-    | SupervisionOutcome::FailStage => return false,
-    | SupervisionOutcome::DropAndPull => {},
-    | SupervisionOutcome::ResetAndPull => operator.restart(),
+/// Returns the error if the stage fails with it, and lets the operator begin anew on `Restart`.
+fn failure_after<I, T>(operator: &mut impl ContextOperator<I, T>, ruling: SupervisionRuling) -> Option<StreamError> {
+  match ruling {
+    | SupervisionRuling::Fail(error) => return Some(error),
+    | SupervisionRuling::Resume => {},
+    | SupervisionRuling::Restart => operator.restart(),
   }
-  true
+  None
 }
 
 impl<Op: ContextOperator<I, T>, I: Send + 'static, T: Send + 'static> InOutHandler for ContextHandler<Op, I, T> {
@@ -77,11 +69,10 @@ impl<Op: ContextOperator<I, T>, I: Send + 'static, T: Send + 'static> InOutHandl
     let step = match operator.push(element) {
       | Ok(step) => step,
       | Err(error) => {
-        if !survives(operator, &self.decider, &error) {
+        if let Some(error) = failure_after(operator, self.decider.rule(error)?) {
           cx.fail_stage(error);
           return Ok(());
         }
-        release(error);
         ContextStep::Skip
       },
     };

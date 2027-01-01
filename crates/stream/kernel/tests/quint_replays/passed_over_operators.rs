@@ -46,41 +46,40 @@ use fraktor_stream_kernel::kernel::{
   },
   stage::{CreateContext, StageLogic},
   substream::{source::SubSource, SplitStage},
-  supervision::SupervisionDecider,
   traversal::{Keep, NotUsed},
 };
 
 use super::{
   buffer_owner::{counted, sink_of, source_of, Line, SourceGraph, Typed},
   marked_value::{Journal, Marked, MarkedFailure, Seats},
-  passed_over_site::{error, restarting, resuming, End, Holding, Site, PLAIN},
+  passed_over_site::{error, Deciding, End, Holding, Site, PLAIN},
   port_user::Act,
 };
 
-type Pair = (u32, Marked);
+pub(crate) type Pair = (u32, Marked);
 
-pub(crate) fn reach(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
-  batch(site, seats, journal)
-    .or_else(|| expand(site, seats, journal))
-    .or_else(|| adjacent(site, seats, journal))
-    .or_else(|| concat(site, seats, journal))
-    .or_else(|| sink(site, seats, journal))
-    .or_else(|| source(site, seats, journal))
-    .or_else(|| context(site, seats, journal))
-    .or_else(|| split(site, seats, journal))
+pub(crate) fn reach(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> Option<End> {
+  batch(site, deciding, seats, journal)
+    .or_else(|| expand(site, deciding, seats, journal))
+    .or_else(|| adjacent(site, deciding, seats, journal))
+    .or_else(|| concat(site, deciding, seats, journal))
+    .or_else(|| sink(site, deciding, seats, journal))
+    .or_else(|| source(site, deciding, seats, journal))
+    .or_else(|| context(site, deciding, seats, journal))
+    .or_else(|| split(site, deciding, seats, journal))
 }
 
 /// Each number with its value.
-fn pairs(seats: &Seats) -> Flow<u32, Pair, NotUsed> {
+pub(crate) fn pairs(seats: &Seats) -> Flow<u32, Pair, NotUsed> {
   let seats = seats.clone();
   Flow::from_function(move |number| (number, seats.take(number)))
 }
 
-fn numbers() -> Flow<u32, u32, NotUsed> {
+pub(crate) fn numbers() -> Flow<u32, u32, NotUsed> {
   Flow::from_function(|number| number)
 }
 
-fn batch(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
+fn batch(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> Option<End> {
   let (at_cost, at_seed) = (seats.clone(), seats.clone());
   let asked = AtomicBool::new(false);
   let cost = move |(number, _): &Pair| match (*number, site) {
@@ -94,9 +93,9 @@ fn batch(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
     | _ => Ok(pair),
   };
   let (size, attributes) = match site {
-    | Site::BatchSkips => (9, resuming()),
-    | Site::BatchRestarts => (9, restarting()),
-    | Site::BatchSkipsPending | Site::BatchSkipsLast => (1, resuming()),
+    | Site::BatchSkips => (9, deciding.resuming()),
+    | Site::BatchRestarts => (9, deciding.restarting()),
+    | Site::BatchSkipsPending | Site::BatchSkipsLast => (1, deciding.resuming()),
     | _ => return None,
   };
   let stage = Typed(BatchStage::try_weighted(size, cost, seed, |_, _| Ok(())), PhantomData::<fn(Pair) -> Pair>);
@@ -124,7 +123,7 @@ fn batch(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
   })
 }
 
-fn expand(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
+fn expand(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> Option<End> {
   let held = seats.clone();
   let flow = match site {
     | Site::ExpandSkips | Site::ExpandIteratorFails | Site::ExpandReplaces | Site::ExpandEnds => {
@@ -152,7 +151,7 @@ fn expand(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
     | _ => return None,
   };
   let ends = matches!(site, Site::ExpandEnds | Site::ExtrapolateEnds);
-  let mut line = Line::asking(journal, flow, if ends { Attributes::none() } else { resuming() });
+  let mut line = Line::asking(journal, flow, if ends { Attributes::none() } else { deciding.resuming() });
   Some(match site {
     | Site::ExpandSkips | Site::ExpandIteratorFails => Box::new(move || line.hear_behind(PLAIN)),
     | Site::ExpandEnds => Box::new(move || line.hear_behind(0)),
@@ -177,7 +176,7 @@ fn expand(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
   })
 }
 
-fn adjacent(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
+fn adjacent(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> Option<End> {
   let (at_key, at_cost) = (seats.clone(), seats.clone());
   let marks_key = matches!(site, Site::AdjacentKey | Site::AdjacentHeavy);
   let key = move |(number, _): &Pair| {
@@ -192,8 +191,8 @@ fn adjacent(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
     | _ => 1,
   };
   let attributes = match site {
-    | Site::AdjacentRestarts => restarting(),
-    | Site::AdjacentSkips | Site::AdjacentKey | Site::AdjacentHeavy => resuming(),
+    | Site::AdjacentRestarts => deciding.restarting(),
+    | Site::AdjacentSkips | Site::AdjacentKey | Site::AdjacentHeavy => deciding.resuming(),
     | _ => return None,
   };
   let elements = if marks_key { Seats::none() } else { seats.clone() };
@@ -234,7 +233,7 @@ impl StatefulMapConcatAccumulator<u32, u32> for Accumulating {
   }
 }
 
-fn concat(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
+fn concat(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> Option<End> {
   let held = seats.clone();
   let flow = match site {
     | Site::StatefulRestarts | Site::StatefulReplaces | Site::StatefulEnds => {
@@ -263,9 +262,9 @@ fn concat(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
     | _ => return None,
   };
   let attributes = match site {
-    | Site::StatefulRestarts => restarting(),
+    | Site::StatefulRestarts => deciding.restarting(),
     | Site::StatefulEnds => Attributes::none(),
-    | _ => resuming(),
+    | _ => deciding.resuming(),
   };
   let mut line = Line::asking(journal, flow, attributes);
   Some(match site {
@@ -305,14 +304,11 @@ impl SinkStage for Missing {
   }
 }
 
-fn sink(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
+fn sink(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> Option<End> {
   let held = seats.clone();
   let mut line = Line::new(journal);
-  let decider = match site {
-    | Site::ForeachStops => SupervisionDecider::new(|_| panic!("the decider")),
-    | _ => SupervisionDecider::resuming(),
-  };
-  let attributes = Attributes::supervision_strategy(decider);
+  let deciding = if site == Site::ForeachStops { Deciding::Fails } else { deciding };
+  let attributes = deciding.resuming();
   match site {
     | Site::ForeachSkips | Site::ForeachStops => {
       let sink = sink_of(ForeachSink::new(move |_: Marked| panic_any(error(&held, 0))));
@@ -404,9 +400,9 @@ impl Clone for Fickle {
   }
 }
 
-fn source(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
+fn source(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> Option<End> {
   let restarts = matches!(site, Site::IterableRestarts | Site::IteratorRestarts | Site::IteratorCreatedAgain);
-  let attributes = if restarts { restarting() } else { resuming() };
+  let attributes = if restarts { deciding.restarting() } else { deciding.resuming() };
   let (held, created) = (seats.clone(), AtomicBool::new(false));
   match site {
     | Site::IterableSkips | Site::IterableRestarts => {
@@ -473,7 +469,7 @@ fn source(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
   }
 }
 
-fn context(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
+fn context(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> Option<End> {
   type Contextual<T> = FlowWithContext<(T, Marked), T, Marked, NotUsed>;
   let held = seats.clone();
   if site == Site::ContextRepeats {
@@ -513,12 +509,12 @@ fn context(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
       (held.take(0), held.take(1))
     }
   });
-  let attributes = if site == Site::ContextSkips { resuming() } else { Attributes::none() };
+  let attributes = if site == Site::ContextSkips { deciding.resuming() } else { Attributes::none() };
   let line = Line::asking(journal, elements.via(flow.as_flow()).via(counted()), attributes);
   Some(Box::new(move || line.hear_behind(PLAIN)))
 }
 
-fn split(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
+fn split(site: Site, deciding: Deciding, seats: &Seats, journal: &Journal) -> Option<End> {
   let held = seats.clone();
   let fails = move |(number, _): &Pair| match (site, *number) {
     | (Site::SplitSkips, 0) => Err(error(&held, 1)),
@@ -547,7 +543,7 @@ fn split(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
     let two = NonZeroUsize::new(2).expect("two");
     substreams.via(Flow::from_function(read)).via_stage(FlattenStage::merge(two)).via(counted())
   };
-  let attributes = if site == Site::SplitRefuses { Attributes::none() } else { resuming() };
+  let attributes = if site == Site::SplitRefuses { Attributes::none() } else { deciding.resuming() };
   let mut line = Line::asking(journal, flow, attributes);
   match site {
     | Site::SplitRefuses => {},

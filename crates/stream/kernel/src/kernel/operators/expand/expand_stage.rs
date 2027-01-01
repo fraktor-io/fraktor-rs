@@ -19,17 +19,14 @@
 use alloc::{boxed::Box, vec};
 use core::error::Error;
 
-use fraktor_stream_domain::supervision::SupervisionOutcome;
-
 use super::{ExpandIter, Expander, ExtrapolationExpander, IteratorExpander};
 use crate::kernel::operators::FlowStage;
 use crate::kernel::{
   attributes::Attributes,
-  buffer::release,
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -222,15 +219,14 @@ impl<In: Send + 'static, Out: Send + 'static> ExpandCore<In, Out> {
 
   fn accept(&mut self, cx: &mut StageContext<'_>, elem: In) -> Result<(), StreamError> {
     if let Err(error) = self.expander.expand(elem) {
-      match self.decider.resolve_outcome(&error) {
-        | SupervisionOutcome::FailStage => {
+      match self.decider.rule(error)? {
+        | SupervisionRuling::Fail(error) => {
           cx.fail_stage(error);
           return Ok(());
         },
-        | SupervisionOutcome::DropAndPull => {},
-        | SupervisionOutcome::ResetAndPull => self.restart_state(),
+        | SupervisionRuling::Resume => {},
+        | SupervisionRuling::Restart => self.restart_state(),
       }
-      release(error);
       return Self::pull_if_open(cx);
     }
     self.peeked = None;
@@ -252,11 +248,10 @@ impl<In: Send + 'static, Out: Send + 'static> ExpandCore<In, Out> {
 
   /// A failed `hasNext` / `next` leaves the iterator corrupt, so `Resume` resets it like `Restart`.
   fn on_iterator_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    if self.decider.resolve_outcome(&error) == SupervisionOutcome::FailStage {
+    if let SupervisionRuling::Fail(error) = self.decider.rule(error)? {
       cx.fail_stage(error);
       return Ok(());
     }
-    release(error);
     self.restart_state();
     if cx.is_closed_in(IN) {
       cx.complete_stage();

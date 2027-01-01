@@ -24,7 +24,7 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
-use fraktor_stream_domain::{lifecycle::IteratorCompletion, supervision::SupervisionDirective};
+use fraktor_stream_domain::lifecycle::IteratorCompletion;
 
 use crate::kernel::{
   async_map::StageFuture,
@@ -37,7 +37,7 @@ use crate::kernel::{
   },
   shape::OutletId,
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -306,17 +306,16 @@ impl<T: Send + 'static> OutHandler for IterOutHandler<T> {
               cx.fail_stage(err);
               return Ok(());
             }
-            match self.decider.decide(&err) {
-              | SupervisionDirective::Stop => {
+            match self.decider.rule(err)? {
+              | SupervisionRuling::Fail(err) => {
                 cx.fail_stage(err);
                 return Ok(());
               },
-              | SupervisionDirective::Resume => {
+              | SupervisionRuling::Resume => {
                 cx.complete_stage();
                 return Ok(());
               },
-              | SupervisionDirective::Restart => {
-                release(err);
+              | SupervisionRuling::Restart => {
                 retried = true;
                 continue;
               },
@@ -350,18 +349,16 @@ impl<T: Send + 'static> OutHandler for IterOutHandler<T> {
             cx.fail_stage(panic_err);
             return Ok(());
           }
-          match self.decider.decide(&panic_err) {
-            | SupervisionDirective::Stop => {
+          match self.decider.rule(panic_err)? {
+            | SupervisionRuling::Fail(panic_err) => {
               cx.fail_stage(panic_err);
               return Ok(());
             },
-            | SupervisionDirective::Resume => {
-              release(panic_err);
+            | SupervisionRuling::Resume => {
               retried = true;
               continue;
             },
-            | SupervisionDirective::Restart => {
-              release(panic_err);
+            | SupervisionRuling::Restart => {
               release(self.iter.take());
               retried = true;
               continue;

@@ -26,7 +26,6 @@ use fraktor_actor_kernel::kernel::{
   actor::scheduler::{InlineTaskExecutor, TaskExecutor},
   pattern::detached::DetachedFuture,
 };
-use fraktor_stream_domain::supervision::SupervisionDirective;
 
 use crate::kernel::{
   async_map::StageFuture,
@@ -38,7 +37,7 @@ use crate::kernel::{
   shape::{Outlet, OutletId},
   stage::{CreateContext, OutHandler, StageContext, StageLogic, WakeGate},
   stage_actor::StreamSupervisor,
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::{Arc, LockCell},
   traversal::NotUsed,
 };
@@ -182,15 +181,15 @@ impl<R: Send + 'static, T: Send + 'static> ResourceCore<R, T> {
       },
       | Err(error) => error,
     };
-    match self.decider.decide(&error) {
-      | SupervisionDirective::Stop => cx.fail_stage(error),
-      | SupervisionDirective::Restart => {
+    match self.decider.rule(error)? {
+      | SupervisionRuling::Fail(error) => cx.fail_stage(error),
+      | SupervisionRuling::Restart => {
         return match self.slots.with(|slots| slots.resource.take()) {
           | Some(resource) => self.close_resource(cx, resource, Step::ClosedForRestart),
           | None => self.create_resource(cx),
         };
       },
-      | SupervisionDirective::Resume => return self.read_next(cx),
+      | SupervisionRuling::Resume => return self.read_next(cx),
     }
     Ok(())
   }

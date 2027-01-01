@@ -18,15 +18,12 @@
 
 use alloc::{boxed::Box, vec};
 
-use fraktor_stream_domain::supervision::SupervisionDirective;
-
 use crate::kernel::{
-  buffer::release,
   error::StreamError,
   operators::{FlowStage, PullUpstreamOutHandler, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -78,11 +75,10 @@ impl<In: Send + 'static, Agg: Send + 'static, Out: Send + 'static> AggregateIn<I
   /// Applies the decider to a failed function, which consumed the aggregate (`restartState`):
   /// every directive but `Stop` pulls again if possible.
   fn recover(&self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    if self.decider.decide(&error) == SupervisionDirective::Stop {
+    if let SupervisionRuling::Fail(error) = self.decider.rule(error)? {
       cx.fail_stage(error);
       return Ok(());
     }
-    release(error);
     Self::pull_if_possible(cx)
   }
 }
@@ -111,11 +107,10 @@ impl<In: Send + 'static, Agg: Send + 'static, Out: Send + 'static> InHandler for
     match self.aggregated.take().map(|aggregated| (self.harvest)(aggregated)) {
       | Some(Ok(harvested)) => cx.emit(OUT, harvested).map_err(StreamError::from_protocol)?,
       | Some(Err(error)) => {
-        if self.decider.decide(&error) == SupervisionDirective::Stop {
+        if let SupervisionRuling::Fail(error) = self.decider.rule(error)? {
           cx.fail_stage(error);
           return Ok(());
         }
-        release(error);
       },
       | None => {},
     }

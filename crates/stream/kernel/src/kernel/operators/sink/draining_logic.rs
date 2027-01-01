@@ -18,16 +18,13 @@
 
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 
-use fraktor_stream_domain::supervision::SupervisionOutcome;
-
 use super::completion_callback::CompletionCallback;
 use crate::kernel::{
   attributes::Attributes,
-  buffer::release,
   error::StreamError,
   shape::InletId,
   stage::{InHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
 };
 
@@ -45,19 +42,7 @@ impl<T: Send + 'static> InHandler for DrainingInHandler<T> {
       // drop the element and keep consuming, `Stop` fails the sink. A panicking decider fails the
       // sink with its own panic, reported to the callback as the cause.
       if let Err(error) = StreamError::catching(|| f(elem)) {
-        let decider = &self.decider;
-        let failure = match StreamError::catching(|| decider.resolve_outcome(&error)) {
-          | Ok(SupervisionOutcome::FailStage) => Some(error),
-          | Ok(SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull) => {
-            release(error);
-            None
-          },
-          | Err(decider_panic) => {
-            release(error);
-            Some(decider_panic)
-          },
-        };
-        if let Some(failure) = failure {
+        if let Ok(SupervisionRuling::Fail(failure)) | Err(failure) = self.decider.rule(error) {
           cx.fail_stage(failure.clone());
           self.callback.complete(Err(failure));
           return Ok(());

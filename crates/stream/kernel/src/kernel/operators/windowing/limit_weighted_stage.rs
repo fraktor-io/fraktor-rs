@@ -22,11 +22,12 @@ use core::error::Error;
 use fraktor_stream_domain::{operators::LimitBudget, supervision::SupervisionOutcome};
 
 use crate::kernel::{
+  buffer::release,
   error::{StreamError, StreamLimitReachedError},
   operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -92,11 +93,15 @@ impl<T: Send + 'static> InOutHandler for LimitWeightedHandler<T> {
     };
     match cost {
       | Ok(cost) if self.budget.spend(cost) => return cx.push(OUT, element).map_err(StreamError::from_protocol),
-      | Ok(_) => cx.fail_stage(StreamError::from_error(StreamLimitReachedError::new(self.budget.max()))),
+      | Ok(_) => {
+        release(element);
+        cx.fail_stage(StreamError::from_error(StreamLimitReachedError::new(self.budget.max())));
+      },
       | Err(error) => {
-        let outcome = self.decider.resolve_outcome(&error);
-        self.budget.after_failure(outcome);
-        if outcome == SupervisionOutcome::FailStage {
+        release(element);
+        let (directive, error) = self.decider.judge(error)?;
+        self.budget.after_failure(SupervisionOutcome::resolve(directive));
+        if let SupervisionRuling::Fail(error) = SupervisionRuling::of(directive, error) {
           cx.fail_stage(error);
         } else if !cx.has_been_pulled(IN) {
           return cx.pull(IN).map_err(StreamError::from_protocol);

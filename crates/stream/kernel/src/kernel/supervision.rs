@@ -17,5 +17,7 @@
 //! Stream supervision decider (`Supervision.scala:20-99`).
 
 mod supervision_decider;
+mod supervision_ruling;
 
 pub use supervision_decider::SupervisionDecider;
+pub(crate) use supervision_ruling::SupervisionRuling;

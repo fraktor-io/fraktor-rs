@@ -19,10 +19,7 @@
 use alloc::{boxed::Box, vec};
 use core::time::Duration;
 
-use fraktor_stream_domain::{
-  substream::{SplitFailure, SplitHandover},
-  supervision::SupervisionDirective,
-};
+use fraktor_stream_domain::substream::{SplitFailure, SplitHandover};
 
 use super::{
   source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
@@ -37,7 +34,7 @@ use crate::kernel::{
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -100,6 +97,15 @@ impl<T: Clone + Send + Sync + 'static> SplitStage<T> {
     let f: Box<PredDyn<T>> = Box::new(predicate);
     Self { boundary: Boundary::After { single: SubSource::single }, predicate: Arc::from(f) }
   }
+}
+
+/// What the predicate says about an element.
+enum SplitAnswer {
+  Splits(bool),
+  /// It has failed, and the element is dropped.
+  Dropped,
+  /// It has failed, and the stage fails with its error.
+  Failed(StreamError),
 }
 
 struct ActiveSplit<T> {
@@ -188,36 +194,40 @@ impl<T: Send + 'static> Core<T> {
     }
   }
 
-  /// The answer of the predicate. If it fails, `None` says that the element is dropped, and an error
-  /// that the stage fails.
-  fn splits_at(&self, elem: &T) -> Result<Option<bool>, StreamError> {
+  /// The answer of the predicate, or what its failure leads to. The only error is the panic of the decider.
+  fn splits_at(&self, elem: &T) -> Result<SplitAnswer, StreamError> {
     let error = match StreamError::catching(|| (self.predicate)(elem)).unwrap_or_else(Err) {
-      | Ok(splits) => return Ok(Some(splits)),
+      | Ok(splits) => return Ok(SplitAnswer::Splits(splits)),
       | Err(error) => error,
     };
-    let directive = self.current.is_some().then(|| self.decider.decide(&error));
+    let (directive, error) = if self.current.is_some() {
+      let (directive, error) = self.decider.judge(error)?;
+      (Some(directive), error)
+    } else {
+      (None, error)
+    };
     match SplitFailure::decide(directive) {
       | SplitFailure::DropElement => {
         release(error);
-        Ok(None)
+        Ok(SplitAnswer::Dropped)
       },
-      | SplitFailure::FailStage => Err(error),
+      | SplitFailure::FailStage => Ok(SplitAnswer::Failed(error)),
     }
   }
 
   /// `Split.onPush` (`StreamOfStreams.scala:642-660`): no substream is open.
   fn open(&mut self, cx: &mut StageContext<'_>, core: &SharedCore<Self>, elem: T) -> Result<(), StreamError> {
     if let Boundary::After { single } = self.boundary {
-      let splits = match self.splits_at(&elem) {
-        | Ok(splits) => splits,
-        | Err(error) => {
+      match self.splits_at(&elem) {
+        | Ok(SplitAnswer::Splits(true)) => {
+          cx.push(OUT, single(elem)).map_err(StreamError::from_protocol)?;
+          return self.hand_over(cx, core, None);
+        },
+        | Ok(SplitAnswer::Splits(false) | SplitAnswer::Dropped) => {},
+        | Ok(SplitAnswer::Failed(error)) | Err(error) => {
           release(elem);
           return Err(error);
         },
-      };
-      if splits == Some(true) {
-        cx.push(OUT, single(elem)).map_err(StreamError::from_protocol)?;
-        return self.hand_over(cx, core, None);
       }
     }
     self.hand_over(cx, core, Some(elem))
@@ -226,15 +236,19 @@ impl<T: Send + 'static> Core<T> {
   /// `SubstreamHandler.onPush` (`StreamOfStreams.scala:729-755`).
   fn go_on(&mut self, cx: &mut StageContext<'_>, core: &SharedCore<Self>, elem: T) -> Result<(), StreamError> {
     let splits = match self.splits_at(&elem) {
-      | Ok(Some(splits)) => splits,
-      | Ok(None) => {
+      | Ok(SplitAnswer::Splits(splits)) => splits,
+      | Ok(SplitAnswer::Dropped) => {
         release(elem);
         return pull_in(cx, IN);
       },
-      | Err(error) => {
+      | Ok(SplitAnswer::Failed(error)) => {
         release(elem);
         self.fail_all(cx, error);
         return Ok(());
+      },
+      | Err(decider_panic) => {
+        release(elem);
+        return Err(decider_panic);
       },
     };
     let cancelled = self.current.as_ref().is_some_and(|cur| cur.cancelled);
@@ -309,13 +323,23 @@ impl<T: Send + 'static> Core<T> {
     };
     cur.cancelled = true;
     self.cancel_timeout();
-    let fallback = StreamError::from_error(NoMoreElementsNeededError);
-    if cx.is_closed_in(IN) || self.decider.decide(cause.as_ref().unwrap_or(&fallback)) == SupervisionDirective::Stop {
-      self.close_current(None);
-      cx.cancel_stage(cause);
-      return Ok(());
+    if !cx.is_closed_in(IN) {
+      let asked = cause.clone().unwrap_or_else(|| StreamError::from_error(NoMoreElementsNeededError));
+      match self.decider.rule(asked) {
+        | Ok(SupervisionRuling::Fail(_)) => {},
+        | Ok(SupervisionRuling::Resume | SupervisionRuling::Restart) => {
+          release(cause);
+          return pull_in(cx, IN);
+        },
+        | Err(decider_panic) => {
+          release(cause);
+          return Err(decider_panic);
+        },
+      }
     }
-    pull_in(cx, IN)
+    self.close_current(None);
+    cx.cancel_stage(cause);
+    Ok(())
   }
 
   /// `Split.onTimer` (`StreamOfStreams.scala:683`): only times out the source of the current

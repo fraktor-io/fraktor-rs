@@ -20,10 +20,7 @@ use alloc::{boxed::Box, vec::Vec};
 use core::{any::type_name, mem};
 
 use fraktor_actor_port::execution_host;
-use fraktor_stream_domain::{
-  graph_ops::{PartitionDownstreams, PartitionTarget},
-  supervision::SupervisionDirective,
-};
+use fraktor_stream_domain::graph_ops::{PartitionDownstreams, PartitionTarget};
 
 use super::{JunctionConfigError, PartitionOutOfBoundsError};
 use fraktor_stream_domain::graph_ops::PortName;
@@ -37,7 +34,7 @@ use crate::kernel::{
   },
   shape::{Inlet, InletId, Outlet, OutletId, UniformFanOutShape},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::{Arc, LockCell},
   traversal::NotUsed,
 };
@@ -136,12 +133,9 @@ impl<T: Send + 'static> InHandler for PartitionInHandler<T> {
       | Ok(index) => index,
       | Err(error) => {
         StreamError::run_cleanup(move || element);
-        match self.decider.decide(&error) {
-          | SupervisionDirective::Stop => cx.fail_stage(error),
-          | SupervisionDirective::Resume | SupervisionDirective::Restart => {
-            StreamError::run_cleanup(move || error);
-            pull_inlet(cx, InletId::new(0))?;
-          },
+        match self.decider.rule(error)? {
+          | SupervisionRuling::Fail(error) => cx.fail_stage(error),
+          | SupervisionRuling::Resume | SupervisionRuling::Restart => pull_inlet(cx, InletId::new(0))?,
         }
         return Ok(());
       },

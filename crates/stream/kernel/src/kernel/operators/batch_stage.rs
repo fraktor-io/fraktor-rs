@@ -20,10 +20,7 @@
 use alloc::{boxed::Box, vec};
 use core::error::Error;
 
-use fraktor_stream_domain::{
-  buffering::{BatchBudget, BatchStep},
-  supervision::SupervisionOutcome,
-};
+use fraktor_stream_domain::buffering::{BatchBudget, BatchStep};
 
 use super::FlowStage;
 use crate::kernel::{
@@ -32,7 +29,7 @@ use crate::kernel::{
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -219,14 +216,14 @@ struct BatchCore<In, Out> {
 }
 
 impl<In: Send + 'static, Out: Send + 'static> BatchCore<In, Out> {
-  /// Asks the decider about `error`, and forgets the state on `Restart`. Returns whether the stage goes on.
-  fn resumes_after(&mut self, error: &StreamError) -> bool {
-    match self.decider.resolve_outcome(error) {
-      | SupervisionOutcome::FailStage => return false,
-      | SupervisionOutcome::DropAndPull => {},
-      | SupervisionOutcome::ResetAndPull => self.restart_state(),
+  /// Asks the decider about `error`, and forgets the state on `Restart`. Returns the error if the stage fails with it.
+  fn failure_after(&mut self, error: StreamError) -> Result<Option<StreamError>, StreamError> {
+    match self.decider.rule(error)? {
+      | SupervisionRuling::Fail(error) => return Ok(Some(error)),
+      | SupervisionRuling::Resume => {},
+      | SupervisionRuling::Restart => self.restart_state(),
     }
-    true
+    Ok(None)
   }
 
   fn restart_state(&mut self) {
@@ -257,9 +254,7 @@ impl<In: Send + 'static, Out: Send + 'static> BatchCore<In, Out> {
         self.budget = self.budget.flush_and_reseed(Some(cost));
       },
       | Err(error) => {
-        if self.resumes_after(&error) {
-          release(error);
-        } else {
+        if let Some(error) = self.failure_after(error)? {
           cx.fail_stage(error);
           return Ok(FlushOutcome::Stopped);
         }
@@ -280,11 +275,10 @@ impl<In: Send + 'static, Out: Send + 'static> InOutHandler for BatchCore<In, Out
       | Ok(cost) => cost,
       | Err(error) => {
         release(elem);
-        if !self.resumes_after(&error) {
+        if let Some(error) = self.failure_after(error)? {
           cx.fail_stage(error);
           return Ok(());
         }
-        release(error);
         return cx.pull(IN).map_err(StreamError::from_protocol);
       },
     };
@@ -307,11 +301,10 @@ impl<In: Send + 'static, Out: Send + 'static> InOutHandler for BatchCore<In, Out
       },
     };
     if let Err(error) = outcome {
-      if !self.resumes_after(&error) {
+      if let Some(error) = self.failure_after(error)? {
         cx.fail_stage(error);
         return Ok(());
       }
-      release(error);
     }
     if cx.is_available_out(OUT) && self.flush(cx)? == FlushOutcome::Stopped {
       return Ok(());
@@ -354,11 +347,10 @@ impl<In: Send + 'static, Out: Send + 'static> InOutHandler for BatchCore<In, Out
     match (self.seed)(pending) {
       | Ok(agg) => self.agg = Some(agg),
       | Err(error) => {
-        if !self.resumes_after(&error) {
+        if let Some(error) = self.failure_after(error)? {
           cx.fail_stage(error);
           return Ok(());
         }
-        release(error);
       },
     }
     if self.agg.is_none() {

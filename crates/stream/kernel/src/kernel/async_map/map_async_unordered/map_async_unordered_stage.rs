@@ -285,7 +285,8 @@ impl<Out: Send + 'static> UnorderedCore<Out> {
         Ok(())
       },
       | Completion::Failed { error, todo_is_zero } => {
-        if self.decider.decide(&error) == SupervisionDirective::Stop {
+        let (directive, error) = self.decider.judge(error)?;
+        if directive == SupervisionDirective::Stop {
           cx.fail_stage(error);
           return Ok(());
         }
@@ -387,7 +388,8 @@ impl<In: Send + 'static, Out: Send + 'static> InHandler for UnorderedIn<In, Out>
         }
       },
       | Err(error) => {
-        if self.core.decider.decide(&error) == SupervisionDirective::Stop {
+        let (directive, error) = self.core.decider.judge(error)?;
+        if directive == SupervisionDirective::Stop {
           cx.fail_stage(error);
           return Ok(());
         }

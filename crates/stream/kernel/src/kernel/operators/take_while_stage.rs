@@ -19,15 +19,16 @@
 use alloc::{boxed::Box, vec};
 use core::error::Error;
 
-use fraktor_stream_domain::{lifecycle::TakeWhileStep, supervision::SupervisionOutcome};
+use fraktor_stream_domain::lifecycle::TakeWhileStep;
 
 use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{
   attributes::Attributes,
+  buffer::release,
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
-  supervision::SupervisionDecider,
+  supervision::{SupervisionDecider, SupervisionRuling},
   sync::Arc,
   traversal::NotUsed,
 };
@@ -105,12 +106,18 @@ impl<T: Send + 'static> InOutHandler for TakeWhileHandler<T> {
         cx.push(OUT, element).map_err(StreamError::from_protocol)?;
         cx.complete_stage();
       },
-      | Ok(TakeWhileStep::Complete) => cx.complete_stage(),
-      | Err(error) => match self.decider.resolve_outcome(&error) {
-        | SupervisionOutcome::FailStage => cx.fail_stage(error),
-        | SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull => {
-          cx.pull(IN).map_err(StreamError::from_protocol)?;
-        },
+      | Ok(TakeWhileStep::Complete) => {
+        release(element);
+        cx.complete_stage();
+      },
+      | Err(error) => {
+        release(element);
+        match self.decider.rule(error)? {
+          | SupervisionRuling::Fail(error) => cx.fail_stage(error),
+          | SupervisionRuling::Resume | SupervisionRuling::Restart => {
+            cx.pull(IN).map_err(StreamError::from_protocol)?
+          },
+        }
       },
     }
     Ok(())
