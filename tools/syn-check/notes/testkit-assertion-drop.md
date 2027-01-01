@@ -62,11 +62,9 @@ The rule landed together with its first rows. The checker of the base did not kn
 - A free function that takes values, and a function with another name.
 - What a called function or a macro definition does.
 
-The names are fixed and nothing is resolved, so the rule also finds functions that are harmless today:
+The names are fixed and nothing is resolved, so the rule can also find a function that guards its values elsewhere. Naming the guard in the body is correct and cheap, and there is no suppression comment (#1044). Look for another unguarded value there before you call a finding harmless. Two functions that looked so were not:
 
-- `TestProbe::fish_for_message_pf` panics in a closure, while the function it calls holds the messages in a guard.
-- `TestActorRef::receive_with` moves its message into the actor before it can panic.
-
-Naming the guard in the body is correct and cheap. Until then the row stays. There is no suppression comment (#1044).
+- `TestProbe::fish_for_message_pf` guarded the messages, but not the values that the function of the test owns.
+- `TestActorRef::receive_with` guarded the message, but not the error that the actor failed with.
 
 Child-process tests in the kits show that a guard works. This rule only keeps the common shapes from coming back. `tests/testkit_assertion_drop.rs` holds minimal copies of #3993, #4002, #4003 and #4011 before and after their fixes.

@@ -33,7 +33,9 @@ use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::dispatch::DispatcherKind;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_actor_port::supervision::RunOutcome;
 
 use super::TestActorRef;
@@ -428,12 +430,18 @@ impl TestActorRef {
   }
 
   fn receive_with<M: Any + Send + Sync>(&self, message: M, sender: ActorRef) {
-    let outcome = self.system.receive_directly(&self.actor_ref, Message::new(message), sender);
+    // The system guards the message in its turn, until the behaviour takes it.
+    let message = UserValue::new(message);
+    let outcome = self.system.receive_directly(&self.actor_ref, Message::new(message.into_inner()), sender);
     if let RunOutcome::Failed { message, payload, .. } = outcome {
-      match (message, payload) {
-        | (Some(message), _) => panic!("{message}"),
-        | (None, Some(payload)) => panic::resume_unwind(payload),
-        | (None, None) => panic!("the actor failed without a message"),
+      // The value that the actor failed with belongs to this call, also while its text goes on as a panic.
+      let payload = DropOneByOne(payload);
+      if let Some(message) = message {
+        panic!("{message}");
+      }
+      match payload.into_inner() {
+        | Some(payload) => panic::resume_unwind(payload),
+        | None => panic!("the actor failed without a message"),
       }
     }
   }

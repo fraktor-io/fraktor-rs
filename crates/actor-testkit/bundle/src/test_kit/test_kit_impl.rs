@@ -212,19 +212,19 @@ impl TestKit {
   /// Waits for one message per entry in `classes` and returns them.
   pub fn expect_msg_all_class_of<T: Any + Clone>(&mut self, classes: &[ClassOf<T>]) -> Vec<T> {
     let max = self.default_timeout();
-    self.base.expect_msg_all_class_of(max, classes)
+    self.base.expect_msg_all_class_of(max, classes).into_inner()
   }
 
   /// Waits at most `max` for one message per entry in `classes`.
   pub fn expect_msg_all_class_of_within<T: Any + Clone>(&mut self, max: Duration, classes: &[ClassOf<T>]) -> Vec<T> {
     let max = self.base.settings().dilated(max);
-    self.base.expect_msg_all_class_of(max, classes)
+    self.base.expect_msg_all_class_of(max, classes).into_inner()
   }
 
   /// Waits for one message per entry in `classes` and returns them.
   pub fn expect_msg_all_conforming_of<T: Any + Clone>(&mut self, classes: &[ClassOf<T>]) -> Vec<T> {
     let max = self.default_timeout();
-    self.base.expect_msg_all_class_of(max, classes)
+    self.base.expect_msg_all_class_of(max, classes).into_inner()
   }
 
   /// Waits at most `max` for one message per entry in `classes`.
@@ -234,7 +234,7 @@ impl TestKit {
     classes: &[ClassOf<T>],
   ) -> Vec<T> {
     let max = self.base.settings().dilated(max);
-    self.base.expect_msg_all_class_of(max, classes)
+    self.base.expect_msg_all_class_of(max, classes).into_inner()
   }
 
   /// Waits until `max` for no message at all.

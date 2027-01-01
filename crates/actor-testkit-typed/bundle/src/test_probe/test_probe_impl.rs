@@ -388,7 +388,8 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   /// Panics when no message arrives in what is left of `max`, or `fisher`
   /// returns [`FishingOutcome::Fail`].
   pub fn fish_for_message(&self, max: Duration, hint: &str, mut fisher: impl FnMut(&M) -> FishingOutcome) -> Vec<M> {
-    self.fish_for_message_for(self.settings.dilated(max), hint, |message, _| fisher(message)).into_inner()
+    let fisher = DropOneByOne(Some(move |message: &M, _: &[M]| fisher(message)));
+    self.fish_for_message_for(self.settings.dilated(max), hint, fisher).into_inner()
   }
 
   /// Fishes as [`Self::fish_for_message`] does with a `fisher` that answers
@@ -407,23 +408,26 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
     hint: &str,
     mut fisher: impl FnMut(&M) -> Option<FishingOutcome>,
   ) -> Vec<M> {
-    let seen = self.fish_for_message_for(self.settings.dilated(max), hint, |message, seen| {
+    let fisher = DropOneByOne(Some(move |message: &M, seen: &[M]| {
       fisher(message).unwrap_or_else(|| {
         panic!("Unexpected message {message:?} while fishing for messages, seen messages {seen:?}, hint: {hint}")
       })
-    });
-    seen.into_inner()
+    }));
+    self.fish_for_message_for(self.settings.dilated(max), hint, fisher).into_inner()
   }
 
   /// Mirrors `TestProbeImpl.fishForMessage_internal`, with `max` already
   /// dilated. `fisher` also sees the messages collected so far, for the
   /// failure the partial form names.
+  /// It may own values of the test, whose drops must not end the process while
+  /// a failure unwinds.
   fn fish_for_message_for(
     &self,
     max: Duration,
     hint: &str,
-    mut fisher: impl FnMut(&M, &[M]) -> FishingOutcome,
+    mut fisher: DropOneByOne<Option<impl FnMut(&M, &[M]) -> FishingOutcome>>,
   ) -> DropOneByOne<Vec<M>> {
+    let fisher = fisher.as_mut().expect("nobody else takes the function");
     let mut timeout = max;
     // The messages belong to the probe until the call returns, also while
     // `fisher` looks at one of them.

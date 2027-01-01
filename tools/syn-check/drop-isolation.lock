@@ -35,7 +35,3 @@ drop-isolated-field crates/actor/kernel/src/kernel/executor/cell/discarded_messa
 drop-isolated-field crates/actor/kernel/src/kernel/executor/cell/supervision_sends.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/pattern/circuit_breaker/listeners.rs 7 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/pattern/shared_outcome.rs 1 #4089
-testkit-assertion-drop crates/actor-testkit/bundle/src/test_actor_ref/test_actor_ref_impl.rs 1 #4089
-testkit-assertion-drop crates/actor-testkit/bundle/src/test_kit/test_kit_base.rs 2 #4089
-testkit-assertion-drop crates/actor-testkit-typed/bundle/src/behavior_test_kit/piped_run_envelope.rs 1 #4089
-testkit-assertion-drop crates/actor-testkit-typed/bundle/src/test_probe/test_probe_impl.rs 1 #4089
