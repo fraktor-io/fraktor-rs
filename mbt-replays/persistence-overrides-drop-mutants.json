@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+  "source": "crates/persistence/bundle/tests/overrides_drop/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence",
+  "target": "overrides_drop_mbt_test",
+  "job": "quint",
+  "step": "Persistence overrides MBT",
+  "test": "replay::overrides_reject_each_broken_model"
+}

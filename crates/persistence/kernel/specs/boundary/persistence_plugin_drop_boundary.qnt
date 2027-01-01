@@ -13,12 +13,17 @@
 // whose `Drop` panics. Every one of this model does. Dropped in one go, the second panic would end the
 // process.
 //
+// Three more places hold such values for the user alone: the overrides of a configuration, which share them
+// with the setup that is made from them, the result of a command in the test kit, and the stack of its
+// processing policies. They have no part in the life of a system, so the model lets the test hold one of them
+// in place of a system.
+//
 // So each value is dropped by itself, and its panic stays inside. The owner ends as if no drop had
 // failed. Only the panic of an actor's behavior is an `Error`, because the kernel publishes it like a
 // failure of `postStop`.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:255-266, persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:386-451, persistence/src/main/scala/org/apache/pekko/persistence/PersistencePlugin.scala:57-81, persistence/src/main/scala/org/apache/pekko/persistence/state/DurableStateStoreRegistry.scala:57-107, persistence/src/main/scala/org/apache/pekko/persistence/journal/EventAdapters.scala:32-108, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:222-236
+// impl: persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:255-266, persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:386-451, persistence/src/main/scala/org/apache/pekko/persistence/PersistencePlugin.scala:57-81, persistence/src/main/scala/org/apache/pekko/persistence/state/DurableStateStoreRegistry.scala:57-107, persistence/src/main/scala/org/apache/pekko/persistence/journal/EventAdapters.scala:32-108, persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:222-236, persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/internal/DurableStateBehaviorTestKitImpl.scala:47-77, persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/ProcessingPolicy.scala:93-135
 // spec: persistence/src/test/scala/org/apache/pekko/persistence/journal/InmemEventAdaptersSpec.scala:63-83, persistence/src/test/scala/org/apache/pekko/persistence/PersistentActorBoundedStashingSpec.scala:164-194
 // Differences: a value may fail as it is dropped, which the garbage collector never does.
 module persistence_plugin_drop_rules {
@@ -26,9 +31,17 @@ module persistence_plugin_drop_rules {
   // factories, one response and two store factories. `Member` is the behavior and the response of an actor.
   type Part = PluginFactories | AdapterFactories | Response | StoreFactories | Adapters | Stores | Member
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:255-266
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/internal/DurableStateBehaviorTestKitImpl.scala:47-77
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/ProcessingPolicy.scala:93-135
+  // fraktor-added: what holds values for the user alone.
+  type Owner = Overrides | CommandResult | CommandResultWithReply | PolicyStack
+
   // fraktor-added: what the owners show outside, and what the history of the walk asks of them. `made`
   // holds the parts that exist or existed, `gone` those whose values were each dropped once, and
-  // `cutShort` those that lost some of their values, or one of them twice.
+  // `cutShort` those that lost some of their values, or one of them twice. An owner of the user alone has
+  // `owned` values until nobody holds them, and has let `released` of them go. `escaped` tells whether the
+  // panic of one of them has left its drop.
   type Contract = {
     setupIsHeld: bool,
     systemRuns: bool,
@@ -37,6 +50,26 @@ module persistence_plugin_drop_rules {
     cutShort: Set[Part],
     errors: int,
     othersRun: bool,
+    isOwned: bool,
+    owned: int,
+    released: int,
+    escaped: bool,
+  }
+
+  // fraktor-added: the owners of the user alone.
+  pure val OWNERS: Set[Owner] = Set(Overrides, CommandResult, CommandResultWithReply, PolicyStack)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:255-266
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/internal/DurableStateBehaviorTestKitImpl.scala:47-77
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/ProcessingPolicy.scala:93-135
+  // fraktor-added: how many values the test gives to an owner. The overrides have the factories of two plugins
+  // and two stores, and a response. A result has the command, the state and maybe the reply. The stack has a
+  // policy and the conditions of two counted policies on top of it.
+  pure def valuesOf(owner: Owner): int = match owner {
+    | Overrides => 5
+    | CommandResult => 2
+    | CommandResultWithReply => 3
+    | PolicyStack => 3
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:255-266
@@ -78,7 +111,16 @@ module persistence_plugin_drop_rules {
   // fraktor-added: the end of an owner never ends the process.
   pure def systemGoesOn(c: Contract): bool = c.othersRun
 
-  // fraktor-added: all six rules together.
+  // fraktor-added: an owner keeps its values as long as somebody holds them.
+  pure def ownerKeepsItsValues(c: Contract): bool = c.isOwned implies c.released == 0
+
+  // fraktor-added: an owner takes each of its values with it.
+  pure def ownerLeavesNothing(c: Contract): bool = c.isOwned or c.released == c.owned
+
+  // fraktor-added: whoever drops an owner never hears of the panic of a value.
+  pure def panicStaysInside(c: Contract): bool = not(c.escaped)
+
+  // fraktor-added: all nine rules together.
   pure def contractHolds(c: Contract): bool = and {
     everyValueGoesOnce(c),
     noValueGoesEarly(c),
@@ -86,6 +128,9 @@ module persistence_plugin_drop_rules {
     actorLeavesNothing(c),
     onlyBehaviorIsAnError(c),
     systemGoesOn(c),
+    ownerKeepsItsValues(c),
+    ownerLeavesNothing(c),
+    panicStaysInside(c),
   }
 }
 
@@ -98,10 +143,28 @@ module persistence_plugin_drop_boundary {
   // fraktor-added: the life of the actor system that gets the setup.
   type System = Waiting | Running | Ended
 
-  // fraktor-added: the input that a replay gives to the test, to the system or to an actor.
-  type Action = Init | Start | LookUpAdapters | LookUpStores | StartPlugins | RunActor | Release | End | Rest
+  // fraktor-added: who holds the values of an owner of the user alone. The overrides share them with the setup
+  // that is made from them, and each of the two may go first.
+  type Tenure = Nobody | Alone(Owner) | WithSetup | SetupAlone | Left(Owner)
 
-  // fraktor-added: the two owners, and what the drops have shown so far.
+  // fraktor-added: the input that a replay gives to the test, to the system, to an actor or to an owner of the
+  // user alone.
+  type Action =
+    | Init
+    | Start
+    | LookUpAdapters
+    | LookUpStores
+    | StartPlugins
+    | RunActor
+    | Release
+    | End
+    | Hold({ owner: Owner })
+    | MakeSetup
+    | LetGo
+    | LetSetupGo
+    | Rest
+
+  // fraktor-added: the owners, and what the drops have shown so far.
   type State = {
     handle: Handle,
     system: System,
@@ -110,6 +173,9 @@ module persistence_plugin_drop_boundary {
     cutShort: Set[Part],
     errors: int,
     othersRun: bool,
+    tenure: Tenure,
+    released: int,
+    escaped: bool,
   }
 
   // fraktor-added: the single state variable.
@@ -127,6 +193,27 @@ module persistence_plugin_drop_boundary {
     cutShort: Set(),
     errors: 0,
     othersRun: true,
+    tenure: Nobody,
+    released: 0,
+    escaped: false,
+  }
+
+  // fraktor-added: whether somebody still holds the values of an owner.
+  pure def isOwned(tenure: Tenure): bool = match tenure {
+    | Nobody => false
+    | Alone(_) => true
+    | WithSetup => true
+    | SetupAlone => true
+    | Left(_) => false
+  }
+
+  // fraktor-added: how many values the owner of this walk has got.
+  pure def ownedBy(tenure: Tenure): int = match tenure {
+    | Nobody => 0
+    | Alone(owner) => valuesOf(owner)
+    | WithSetup => valuesOf(Overrides)
+    | SetupAlone => valuesOf(Overrides)
+    | Left(owner) => valuesOf(owner)
   }
 
   // fraktor-added: projects the state into the boundary contract.
@@ -138,6 +225,10 @@ module persistence_plugin_drop_boundary {
     cutShort: s.cutShort,
     errors: s.errors,
     othersRun: s.othersRun,
+    isOwned: isOwned(s.tenure),
+    owned: ownedBy(s.tenure),
+    released: s.released,
+    escaped: s.escaped,
   }
 
   // fraktor-added: the values of `parts` go one after the other.
@@ -151,6 +242,10 @@ module persistence_plugin_drop_boundary {
   pure def ended(s: State): State =
     settled(dropped({ ...s, system: Ended }, s.made.intersect(OF_SYSTEM)))
 
+  // fraktor-added: the last one who held the values of `owner` is gone.
+  pure def emptied(s: State, owner: Owner): State =
+    { ...s, tenure: Left(owner), released: valuesOf(owner), escaped: false }
+
   // fraktor-added: sets the state and the label of a replay.
   action take(a: Action, s: State): bool = all { state' = s, lastAction' = a }
 
@@ -160,6 +255,7 @@ module persistence_plugin_drop_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:255-266
   // fraktor-added: a system gets the setup.
   action start: bool = all {
+    state.tenure == Nobody,
     state.handle == Held,
     state.system == Waiting,
     take(Start, { ...state, system: Running }),
@@ -201,6 +297,7 @@ module persistence_plugin_drop_boundary {
 
   // fraktor-added: the test drops its setup.
   action release: bool = all {
+    state.tenure == Nobody,
     state.handle == Held,
     take(Release, settled({ ...state, handle: Released })),
   }
@@ -214,8 +311,62 @@ module persistence_plugin_drop_boundary {
   // fraktor-added: stutters once no owner is left.
   action rest: bool = all { state.handle == Released, state.system != Running, take(Rest, state) }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:255-266
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/internal/DurableStateBehaviorTestKitImpl.scala:47-77
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/ProcessingPolicy.scala:93-135
+  // fraktor-added: in place of a system, the test makes overrides, runs a command, or sets policies.
+  action hold(owner: Owner): bool = all {
+    state == initial,
+    take(Hold({ owner: owner }), { ...state, tenure: Alone(owner) }),
+  }
+
+  // fraktor-added: any owner.
+  action holdAny: bool = {
+    nondet owner = OWNERS.oneOf()
+    hold(owner)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:255-266
+  // fraktor-added: the overrides and a configuration give a setup.
+  action makeSetup: bool = all {
+    state.tenure == Alone(Overrides),
+    take(MakeSetup, { ...state, tenure: WithSetup }),
+  }
+
+  // fraktor-added: the test drops the overrides or the result, or resets the policies.
+  action letGo: bool = match state.tenure {
+    | Nobody => all { false, take(LetGo, state) }
+    | Alone(owner) => take(LetGo, emptied(state, owner))
+    | WithSetup => take(LetGo, { ...state, tenure: SetupAlone })
+    | SetupAlone => all { false, take(LetGo, state) }
+    | Left(_) => all { false, take(LetGo, state) }
+  }
+
+  // fraktor-added: the test drops the setup that was made from the overrides.
+  action letSetupGo: bool = match state.tenure {
+    | Nobody => all { false, take(LetSetupGo, state) }
+    | Alone(_) => all { false, take(LetSetupGo, state) }
+    | WithSetup => take(LetSetupGo, { ...state, tenure: Alone(Overrides) })
+    | SetupAlone => take(LetSetupGo, emptied(state, Overrides))
+    | Left(_) => all { false, take(LetSetupGo, state) }
+  }
+
+  // fraktor-added: stutters once the values of the owner are gone.
+  action restOfOwner: bool = all {
+    state.tenure != Nobody,
+    not(isOwned(state.tenure)),
+    take(Rest, state),
+  }
+
+  // fraktor-added: the life of a setup and its system, which the replay of the kernel walks through.
+  action pluginStep: bool = any { start, lookUpAdapters, lookUpStores, startPlugins, runActor, release, end, rest }
+
+  // fraktor-added: the life of an owner of the user alone, which the replay of the bundle and the test kit walks
+  // through.
+  action ownerStep: bool = any { holdAny, makeSetup, letGo, letSetupGo, restOfOwner }
+
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { start, lookUpAdapters, lookUpStores, startPlugins, runActor, release, end, rest }
+  action step: bool = any { pluginStep, ownerStep }
 
   // fraktor-added: `everyValueGoesOnce` of the contract in the current state.
   val everyValueGoesOnceNow: bool = everyValueGoesOnce(view(state))
@@ -234,6 +385,15 @@ module persistence_plugin_drop_boundary {
 
   // fraktor-added: `systemGoesOn` of the contract in the current state.
   val systemGoesOnNow: bool = systemGoesOn(view(state))
+
+  // fraktor-added: `ownerKeepsItsValues` of the contract in the current state.
+  val ownerKeepsItsValuesNow: bool = ownerKeepsItsValues(view(state))
+
+  // fraktor-added: `ownerLeavesNothing` of the contract in the current state.
+  val ownerLeavesNothingNow: bool = ownerLeavesNothing(view(state))
+
+  // fraktor-added: `panicStaysInside` of the contract in the current state.
+  val panicStaysInsideNow: bool = panicStaysInside(view(state))
 
   // fraktor-added: invariant checked by `quint verify`.
   val invariant: bool = and {
@@ -298,4 +458,55 @@ module persistence_plugin_drop_boundary {
   run setupIsUnusedTest = init
     .then(release)
     .expect(state.gone == SHARED and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:255-266
+  // fraktor-added: nobody makes a setup from the overrides.
+  run overridesAreUnusedTest = init
+    .then(hold(Overrides))
+    .then(letGo)
+    .expect(state.released == 5 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:255-266
+  // fraktor-added: the setup outlives the overrides that it is made from.
+  run overridesEndFirstTest = init
+    .then(hold(Overrides))
+    .then(makeSetup)
+    .then(letGo)
+    .expect(state.released == 0 and invariant)
+    .then(letSetupGo)
+    .expect(state.released == 5 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:255-266
+  // fraktor-added: the overrides outlive the setup.
+  run overridesEndLastTest = init
+    .then(hold(Overrides))
+    .then(makeSetup)
+    .then(letSetupGo)
+    .expect(state.released == 0 and invariant)
+    .then(letGo)
+    .expect(state.released == 5 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/internal/DurableStateBehaviorTestKitImpl.scala:47-77
+  // fraktor-added: the test drops the result of a command.
+  run resultEndsTest = init
+    .then(hold(CommandResult))
+    .expect(state.released == 0 and invariant)
+    .then(letGo)
+    .expect(state.released == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/internal/DurableStateBehaviorTestKitImpl.scala:47-77
+  // fraktor-added: the test drops the result of a command that was answered.
+  run resultWithReplyEndsTest = init
+    .then(hold(CommandResultWithReply))
+    .expect(state.released == 0 and invariant)
+    .then(letGo)
+    .expect(state.released == 3 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-testkit/src/main/scala/org/apache/pekko/persistence/testkit/ProcessingPolicy.scala:93-135
+  // fraktor-added: the test resets its policies.
+  run policiesEndTest = init
+    .then(hold(PolicyStack))
+    .expect(state.released == 0 and invariant)
+    .then(letGo)
+    .expect(state.released == 3 and invariant)
 }

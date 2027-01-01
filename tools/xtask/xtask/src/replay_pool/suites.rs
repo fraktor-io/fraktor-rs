@@ -442,6 +442,13 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(1),
+    group:  Group::Persistence,
+    step:   "Persistence overrides MBT",
+    args:   &["-p", "fraktor-persistence", "--test", "overrides_drop_mbt_test"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(2),
     group:  Group::Edge,
     step:   "Edge TCP gateway MBT",
