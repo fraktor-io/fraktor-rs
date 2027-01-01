@@ -16,12 +16,17 @@
 
 //! Setups of the user whose `Drop` panics (#4018).
 
+use std::panic::panic_any;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use fraktor_actor::adaptor::ManualRuntimeSetup;
 use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, Setup};
 use fraktor_actor_kernel::kernel::runtime_setup::{PreparedBoundary, RuntimeSource};
+
+/// A panic of the user, which no drop may hide.
+#[derive(Debug, PartialEq)]
+pub struct OwnPanic;
 
 /// The numbers of the setups that have been dropped, in their order.
 #[derive(Clone, Debug, Default)]
@@ -67,5 +72,23 @@ impl<const KIND: usize, const RUNS: bool> Drop for PanickingSetup<KIND, RUNS> {
   fn drop(&mut self) {
     self.drops.note(self.number);
     panic!("the drop of setup {} panics (expected)", self.number);
+  }
+}
+
+/// A setup that panics as a set asks it for a runtime, and again as it is dropped.
+#[derive(Debug)]
+pub struct FailingSource {
+  _dropped: PanickingSetup<5, false>,
+}
+
+impl FailingSource {
+  pub fn new(number: usize, drops: &Drops) -> Self {
+    Self { _dropped: PanickingSetup::new(number, drops) }
+  }
+}
+
+impl Setup for FailingSource {
+  fn runtime_source(&self) -> Option<&dyn RuntimeSource> {
+    panic_any(OwnPanic)
   }
 }

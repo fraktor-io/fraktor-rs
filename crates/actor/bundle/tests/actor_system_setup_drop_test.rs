@@ -30,15 +30,14 @@ use std::sync::Arc;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, Setup};
-use fraktor_actor_kernel::kernel::runtime_setup::RuntimeSource;
 
 mod support {
   mod panicking_setup;
 
-  pub(super) use panicking_setup::{Drops, PanickingSetup};
+  pub(super) use panicking_setup::{Drops, FailingSource, OwnPanic, PanickingSetup};
 }
 
-use support::{Drops, PanickingSetup};
+use support::{Drops, FailingSource, OwnPanic, PanickingSetup};
 
 const IN_CHILD: &str = "FRAKTOR_SETUP_DROP_CHILD";
 
@@ -46,22 +45,6 @@ type First = PanickingSetup<1, false>;
 type Second = PanickingSetup<2, false>;
 type OneRuntime = PanickingSetup<3, true>;
 type OtherRuntime = PanickingSetup<4, true>;
-
-/// The panic of the user, which a drop must not hide.
-#[derive(Debug, PartialEq)]
-struct OwnPanic;
-
-/// A setup that panics as the set asks it for a runtime, and again as it is dropped.
-#[derive(Debug)]
-struct FailingSource {
-  _dropped: PanickingSetup<5, false>,
-}
-
-impl Setup for FailingSource {
-  fn runtime_source(&self) -> Option<&dyn RuntimeSource> {
-    panic_any(OwnPanic)
-  }
-}
 
 /// Runs `body` in a child process of this binary, which must come to its end by itself.
 fn in_a_child_process(name: &str, body: fn()) {
@@ -219,7 +202,7 @@ fn a_system_that_does_not_start() {
 #[test]
 fn a_setup_that_panics_as_it_joins_others() {
   in_a_child_process("a_setup_that_panics_as_it_joins_others", || {
-    let failing = |drops: &Drops| FailingSource { _dropped: PanickingSetup::new(3, drops) };
+    let failing = |drops: &Drops| FailingSource::new(3, drops);
 
     let drops = Drops::default();
     assert_own_panic_goes_on(|| two_setups(&drops).with_setup(failing(&drops)));
