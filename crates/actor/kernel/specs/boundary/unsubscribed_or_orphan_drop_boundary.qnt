@@ -25,8 +25,13 @@
 // them that panic in one go would end the process. The cell of a stopped actor catches what a send to it
 // throws, so there the panic of a subscriber is one more line in the log.
 //
+// A subscriber may also run the end of an actor whose mailbox still holds values. Without a publication under
+// way, the clean-up of the mailbox drops each value itself, and the first panic ends it, as
+// `classic_leftover_drop_boundary` states. Here the values wait in the queue as well, and the clean-up drops
+// none of them. So it reaches all of them, and the publication of each one contains and logs its panic.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-187, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400, actor/src/main/scala/org/apache/pekko/routing/Router.scala:76-139, actor/src/main/scala/org/apache/pekko/routing/Broadcast.scala:37-39, actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-77, actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:58-61, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:487, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:656-679, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:690-698, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:708-714, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:740-777, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:833-839, actor/src/main/scala/org/apache/pekko/actor/ActorSelection.scala:208-271, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:93-102, actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:69-72, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:172-179
+// impl: actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-187, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400, actor/src/main/scala/org/apache/pekko/routing/Router.scala:76-139, actor/src/main/scala/org/apache/pekko/routing/Broadcast.scala:37-39, actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-77, actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:58-61, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:487, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:656-679, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:690-698, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:708-714, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:740-777, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:833-839, actor/src/main/scala/org/apache/pekko/actor/ActorSelection.scala:208-271, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:93-102, actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428, actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:69-72, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:172-179
 // spec: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:102-105, actor-tests/src/test/scala/org/apache/pekko/dispatch/DispatchFailureReportingSpec.scala:212-229
 // Differences: a value may panic as it is dropped, which the garbage collector never does; dead letters that a subscriber raises wait behind it, and its panic drops them.
 module unsubscribed_or_orphan_drop_rules {
@@ -74,11 +79,21 @@ module unsubscribed_or_orphan_drop_rules {
     | SuppressedMessage
     | SenderThreadLetter
 
-  // fraktor-added: what the listener does. The first three are about the value, and the last two about the
-  // `Error` in the log: its reader panics, or publishes a value like the first one. The last two are
-  // subscribers that tell a stopped actor `LETTERS` more values while they hear of the first one. The
-  // second of them panics behind that.
-  type Listener = Nobody | Hears | Panics | LogPanics | LogPublishes | RaisesLetters | RaisesAndPanics
+  // fraktor-added: what the listener does. The first three are about the value, and the next two about the
+  // `Error` in the log: its reader panics, or publishes a value like the first one. The last four are
+  // subscribers that bring `LETTERS` more values to the dead letters while they hear of the first one. Two
+  // tell them to a stopped actor, and two run the end of an actor that has them in its mailbox. The second
+  // of each two panics behind that.
+  type Listener =
+    | Nobody
+    | Hears
+    | Panics
+    | LogPanics
+    | LogPublishes
+    | RaisesLetters
+    | RaisesAndPanics
+    | CleansUp
+    | CleansUpAndPanics
 
   // fraktor-added: how many values a subscriber raises. Two that panic in one go end the process.
   pure val LETTERS: int = 2
@@ -139,11 +154,21 @@ module unsubscribed_or_orphan_drop_rules {
   pure def catchesListener(route: Route): bool = route == StoppedActor
 
   // fraktor-added: whether `listener` panics at the value itself.
-  pure def panicsAtValue(listener: Listener): bool = listener == Panics or listener == RaisesAndPanics
+  pure def panicsAtValue(listener: Listener): bool =
+    Set(Panics, RaisesAndPanics, CleansUpAndPanics).contains(listener)
+
+  // fraktor-added: whether `listener` runs the clean-up of a mailbox in the publication of the value.
+  pure def cleansUp(listener: Listener): bool = listener == CleansUp or listener == CleansUpAndPanics
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428
+  // How many of the values in a mailbox its clean-up brings to the dead letters. Behind a publication under way
+  // they only wait. Otherwise the clean-up drops each one, and the first panic ends it.
+  pure def handedOver(inPublication: bool, dropPanics: bool): int =
+    if (inPublication or not(dropPanics)) LETTERS else 1
 
   // fraktor-added: how many values `listener` raises.
   pure def raisedBy(listener: Listener): int =
-    if (listener == RaisesLetters or listener == RaisesAndPanics) LETTERS else 0
+    if (listener == RaisesLetters or listener == RaisesAndPanics or cleansUp(listener)) LETTERS else 0
 
   // fraktor-added: whether a running system is there to log the drop.
   pure def hasSystem(route: Route): bool = endsAsDeadLetter(route) or
@@ -174,6 +199,8 @@ module unsubscribed_or_orphan_drop_rules {
     | LogPublishes => hasSystem(route)
     | RaisesLetters => takesMoreLetters(route)
     | RaisesAndPanics => takesMoreLetters(route)
+    | CleansUp => takesMoreLetters(route)
+    | CleansUpAndPanics => takesMoreLetters(route)
   }
 
   // fraktor-added: how often a subscriber hears of a value. What it raises comes to it as well, unless its
@@ -186,6 +213,8 @@ module unsubscribed_or_orphan_drop_rules {
     | LogPublishes => 0
     | RaisesLetters => 1 + LETTERS
     | RaisesAndPanics => 1
+    | CleansUp => 1 + LETTERS
+    | CleansUpAndPanics => 1
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
@@ -268,7 +297,17 @@ module unsubscribed_or_orphan_drop_boundary {
   pure val CASES: Set[Case] =
     tuples(
       ROUTES,
-      Set(Nobody, Hears, Panics, LogPanics, LogPublishes, RaisesLetters, RaisesAndPanics),
+      Set(
+        Nobody,
+        Hears,
+        Panics,
+        LogPanics,
+        LogPublishes,
+        RaisesLetters,
+        RaisesAndPanics,
+        CleansUp,
+        CleansUpAndPanics
+      ),
       Set(false, true)
     )
       .filter(((r, l, _)) => listens(r, l))
@@ -365,6 +404,8 @@ module unsubscribed_or_orphan_drop_boundary {
     | LogPublishes => s
     | RaisesLetters => { ...s, heard: 1 + LETTERS, letters: LETTERS }
     | RaisesAndPanics => listenerPanicked({ ...s, heard: 1, letters: LETTERS })
+    | CleansUp => { ...s, heard: 1 + handedOver(true, s.dropPanics), letters: LETTERS }
+    | CleansUpAndPanics => listenerPanicked({ ...s, heard: 1, letters: LETTERS })
   }
 
   // fraktor-added: the system gets one line about each drop. The reader that publishes a value of its own
@@ -424,6 +465,12 @@ module unsubscribed_or_orphan_drop_boundary {
     prepare(parcel)
   }
 
+  // fraktor-added: a value whose drop panics, on `route`, for a subscriber that runs the clean-up of a mailbox.
+  action prepareCleanup(route: Route, listener: Listener): bool = {
+    nondet parcel = CASES.filter(c => c.route == route and c.listener == listener and c.dropPanics).oneOf()
+    prepare(parcel)
+  }
+
   // fraktor-added: any of the values that go along one of `routes`.
   action prepareAlong(routes: Set[Route]): bool = {
     nondet parcel = CASES.filter(c => routes.contains(c.route)).oneOf()
@@ -433,6 +480,16 @@ module unsubscribed_or_orphan_drop_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:656-662
   action send: bool = all {
     state.progress == Ready,
+    not(cleansUp(state.listener)),
+    state' = sent(state),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428
+  // The same, and a subscriber runs the clean-up of a mailbox while the value is published on this thread. The
+  // values in the mailbox wait behind it.
+  action cleanUpInPublication: bool = all {
+    state.progress == Ready,
+    cleansUp(state.listener),
     state' = sent(state),
   }
 
@@ -443,7 +500,7 @@ module unsubscribed_or_orphan_drop_boundary {
   }
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { prepareAny, send, rest }
+  action step: bool = any { prepareAny, send, cleanUpInPublication, rest }
 
   // fraktor-added: the walks of `step` along the ways in `LONELY`.
   action stepLonely: bool = any { prepareAlong(LONELY), send, rest }
@@ -455,7 +512,7 @@ module unsubscribed_or_orphan_drop_boundary {
   action stepSpread: bool = any { prepareAlong(SPREAD), send, rest }
 
   // fraktor-added: the walks of `step` along the ways in `QUEUED`.
-  action stepQueued: bool = any { prepareAlong(QUEUED), send, rest }
+  action stepQueued: bool = any { prepareAlong(QUEUED), send, cleanUpInPublication, rest }
 
   // fraktor-added: the walks of `step` along the ways in `POSTED`.
   action stepPosted: bool = any { prepareAlong(POSTED), send, rest }
@@ -590,6 +647,35 @@ module unsubscribed_or_orphan_drop_boundary {
     state' = { ...sent(state), errors: 1, letters: 0 },
   }
 
+  // fraktor-added: negative control, the clean-up of a mailbox drops its values itself behind a publication under
+  // way, so the first panic ends it, and no system hears of that (#3953).
+  action mutantCleanupEndsEarly: bool = all {
+    state.progress == Ready,
+    state.route == WrappedDeadLetter,
+    state.listener == CleansUp,
+    state.dropPanics,
+    state' = { ...sent(state), heard: 1 + handedOver(false, state.dropPanics), errors: 1 },
+  }
+
+  // fraktor-added: negative control, the publications of what a mailbox has left keep the panics inside without a
+  // word (#3953).
+  action mutantCleanupIsSilent: bool = all {
+    state.progress == Ready,
+    state.route == StoppedActor,
+    state.listener == CleansUp,
+    state.dropPanics,
+    state' = { ...sent(state), errors: 1 },
+  }
+
+  // fraktor-added: negative control, the panic of a subscriber drops what a mailbox has left in one go (#3953).
+  action mutantCleanupGoesAtOnce: bool = all {
+    state.progress == Ready,
+    state.route == SenderThreadLetter,
+    state.listener == CleansUpAndPanics,
+    state.dropPanics,
+    state' = { ...sent(state), raised: Aborted },
+  }
+
   // fraktor-added: negative control, the cell of a stopped actor lets the panic of a subscriber through.
   action mutantCellPassesPanicOn: bool = all {
     state.progress == Ready,
@@ -720,13 +806,13 @@ module unsubscribed_or_orphan_drop_boundary {
   action mutantStepNoRouteeEscapes: bool = any { prepareLoud(NoRoutee), send, rest, mutantNoRouteeEscapes }
 
   // fraktor-added: walks that may take `mutantStoppedActorEscapes`.
-  action mutantStepStoppedActorEscapes: bool = any { prepareLoud(StoppedActor), send, rest, mutantStoppedActorEscapes }
+  action mutantStepStoppedActorEscapes: bool = any { prepareLoud(StoppedActor), send, cleanUpInPublication, rest, mutantStoppedActorEscapes }
 
   // fraktor-added: walks that may take `mutantDeadLettersMessageEscapes`.
   action mutantStepDeadLettersMessageEscapes: bool = any { prepareLoud(DeadLettersMessage), send, rest, mutantDeadLettersMessageEscapes }
 
   // fraktor-added: walks that may take `mutantWrappedDeadLetterEscapes`.
-  action mutantStepWrappedDeadLetterEscapes: bool = any { prepareLoud(WrappedDeadLetter), send, rest, mutantWrappedDeadLetterEscapes }
+  action mutantStepWrappedDeadLetterEscapes: bool = any { prepareLoud(WrappedDeadLetter), send, cleanUpInPublication, rest, mutantWrappedDeadLetterEscapes }
 
   // fraktor-added: walks that may take `mutantStoppedFunctionMessageEscapes`.
   action mutantStepStoppedFunctionMessageEscapes: bool = any { prepareLoud(StoppedFunctionMessage), send, rest, mutantStoppedFunctionMessageEscapes }
@@ -741,7 +827,7 @@ module unsubscribed_or_orphan_drop_boundary {
   action mutantStepSuppressedMessageEscapes: bool = any { prepareLoud(SuppressedMessage), send, rest, mutantSuppressedMessageEscapes }
 
   // fraktor-added: walks that may take `mutantSenderThreadLetterEscapes`.
-  action mutantStepSenderThreadLetterEscapes: bool = any { prepareLoud(SenderThreadLetter), send, rest, mutantSenderThreadLetterEscapes }
+  action mutantStepSenderThreadLetterEscapes: bool = any { prepareLoud(SenderThreadLetter), send, cleanUpInPublication, rest, mutantSenderThreadLetterEscapes }
 
   // fraktor-added: walks that may take `mutantSharedQueueGoesAtOnce`.
   action mutantStepSharedQueueGoesAtOnce: bool = any { prepareBurst(WrappedDeadLetter), send, rest, mutantSharedQueueGoesAtOnce }
@@ -755,8 +841,17 @@ module unsubscribed_or_orphan_drop_boundary {
   // fraktor-added: walks that may take `mutantQueueStays`.
   action mutantStepQueueStays: bool = any { prepareBurst(SenderThreadLetter), send, rest, mutantQueueStays }
 
+  // fraktor-added: walks that may take `mutantCleanupEndsEarly`.
+  action mutantStepCleanupEndsEarly: bool = any { prepareCleanup(WrappedDeadLetter, CleansUp), cleanUpInPublication, rest, mutantCleanupEndsEarly }
+
+  // fraktor-added: walks that may take `mutantCleanupIsSilent`.
+  action mutantStepCleanupIsSilent: bool = any { prepareCleanup(StoppedActor, CleansUp), cleanUpInPublication, rest, mutantCleanupIsSilent }
+
+  // fraktor-added: walks that may take `mutantCleanupGoesAtOnce`.
+  action mutantStepCleanupGoesAtOnce: bool = any { prepareCleanup(SenderThreadLetter, CleansUpAndPanics), cleanUpInPublication, rest, mutantCleanupGoesAtOnce }
+
   // fraktor-added: walks that may take `mutantCellPassesPanicOn`.
-  action mutantStepCellPassesPanicOn: bool = any { prepareLoud(StoppedActor), send, rest, mutantCellPassesPanicOn }
+  action mutantStepCellPassesPanicOn: bool = any { prepareLoud(StoppedActor), send, cleanUpInPublication, rest, mutantCellPassesPanicOn }
 
   // fraktor-added: walks that may take `mutantDropIsSilent`.
   action mutantStepDropIsSilent: bool = any { prepareLoud(PublishedEvent), send, rest, mutantDropIsSilent }
@@ -777,7 +872,7 @@ module unsubscribed_or_orphan_drop_boundary {
   action mutantStepLogFeedsItself: bool = any { prepareFor(LogPublishes), send, rest, mutantLogFeedsItself }
 
   // fraktor-added: walks that may take `mutantValueStays`.
-  action mutantStepValueStays: bool = any { prepareAny, send, rest, mutantValueStays }
+  action mutantStepValueStays: bool = any { prepareAny, send, cleanUpInPublication, rest, mutantValueStays }
 
   // fraktor-added: all rules of the contract hold in every reachable state.
   val contractKept: bool = contractHolds(view(state))
@@ -979,6 +1074,19 @@ module unsubscribed_or_orphan_drop_boundary {
     .then(prepare({ route: WrappedDeadLetter, listener: RaisesLetters, dropPanics: true }))
     .then(send)
     .expect(state.heard == 1 + LETTERS and state.errors == 1 + LETTERS and state.raised == NoPanic and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428
+  run cleanupInPublicationReachesEveryValueTest = init
+    .then(prepare({ route: WrappedDeadLetter, listener: CleansUp, dropPanics: true }))
+    .then(cleanUpInPublication)
+    .expect(state.heard == 1 + LETTERS and state.letters == LETTERS and state.errors == 1 + LETTERS)
+    .expect(state.raised == NoPanic and handedOver(true, true) > handedOver(false, true) and invariant)
+
+  // fraktor-added: the panic of a subscriber drops what the clean-up has brought to the queue.
+  run cleanupBehindPanicGoesOneByOneTest = init
+    .then(prepare({ route: SenderThreadLetter, listener: CleansUpAndPanics, dropPanics: true }))
+    .then(cleanUpInPublication)
+    .expect(state.raised == ByListener and state.letters == LETTERS and state.errors == 1 + LETTERS and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148
   run cellOfStoppedActorCatchesSubscriberTest = init
@@ -1238,6 +1346,27 @@ module unsubscribed_or_orphan_drop_boundary {
     .then(prepare({ route: SenderThreadLetter, listener: RaisesAndPanics, dropPanics: true }))
     .then(mutantQueueStays)
     .expect(not(valueGoesOnce(view(state))) and not(systemLogsOnce(view(state))))
+    .expect(not(invariant))
+
+  // fraktor-added: negative control breaks `subscriberHears` and `systemLogsOnce`.
+  run mutantCleanupEndsEarlyTest = init
+    .then(prepare({ route: WrappedDeadLetter, listener: CleansUp, dropPanics: true }))
+    .then(mutantCleanupEndsEarly)
+    .expect(not(subscriberHears(view(state))) and not(systemLogsOnce(view(state))))
+    .expect(not(invariant))
+
+  // fraktor-added: negative control breaks `systemLogsOnce` alone.
+  run mutantCleanupIsSilentTest = init
+    .then(prepare({ route: StoppedActor, listener: CleansUp, dropPanics: true }))
+    .then(mutantCleanupIsSilent)
+    .expect(subscriberHears(view(state)) and not(systemLogsOnce(view(state))))
+    .expect(not(invariant))
+
+  // fraktor-added: negative control breaks `dropPanicStaysInside` and `listenerPanicGoesOn`.
+  run mutantCleanupGoesAtOnceTest = init
+    .then(prepare({ route: SenderThreadLetter, listener: CleansUpAndPanics, dropPanics: true }))
+    .then(mutantCleanupGoesAtOnce)
+    .expect(not(dropPanicStaysInside(view(state))) and not(listenerPanicGoesOn(view(state))))
     .expect(not(invariant))
 
   // fraktor-added: negative control breaks `listenerPanicGoesOn` and `systemLogsOnce`.

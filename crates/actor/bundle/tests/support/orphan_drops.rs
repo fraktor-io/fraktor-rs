@@ -140,15 +140,24 @@ pub(crate) enum Listener {
   RaisesLetters,
   /// The same, and it panics behind that.
   RaisesAndPanics,
+  /// A subscriber runs the end of an actor with [`LETTERS`] more values in its mailbox when it hears of the
+  /// first one.
+  CleansUp,
+  /// The same, and it panics behind that.
+  CleansUpAndPanics,
 }
 
 impl Listener {
   fn panics_at_value(self) -> bool {
-    matches!(self, Self::Panics | Self::RaisesAndPanics)
+    matches!(self, Self::Panics | Self::RaisesAndPanics | Self::CleansUpAndPanics)
   }
 
   fn raises_letters(self) -> bool {
     matches!(self, Self::RaisesLetters | Self::RaisesAndPanics)
+  }
+
+  fn cleans_up(self) -> bool {
+    matches!(self, Self::CleansUp | Self::CleansUpAndPanics)
   }
 }
 
@@ -258,11 +267,18 @@ impl RoutingLogic for Group {
   }
 }
 
+/// Lets an actor stop itself. What waits behind it in the mailbox is left there.
+struct Leave;
+
 /// An actor without children.
 struct Idle;
 
 impl Actor for Idle {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<Leave>() {
+      let own = context.self_ref();
+      context.stop(&own);
+    }
     Ok(())
   }
 }
@@ -360,8 +376,7 @@ fn start(counts: &Arc<Counts>, listener: Listener, drop_panics: bool) -> ActorSy
         let stream = weak.event_stream().expect("the system runs");
         stream.publish(Value { panics: drop_panics, dropped: Arc::clone(&counts.answers) });
       },
-      | Listener::Nobody | Listener::Hears | Listener::Panics | Listener::RaisesLetters | Listener::RaisesAndPanics => {
-      },
+      | _ => {},
     }
   });
   assert!(system.event_stream().subscribe(Some(reader), EventClass::of::<Error>()), "it is a new subscription");
@@ -384,11 +399,12 @@ fn subscriber(system: &mut ActorSystem, listener: Listener, counts: &Arc<Counts>
 
 /// Subscribes the function that hears of each dead letter, where `listener` is one.
 fn hear_letters(system: &mut ActorSystem, listener: Listener, counts: &Arc<Counts>, panics: bool) {
-  if !listener.panics_at_value() && !listener.raises_letters() && listener != Listener::Hears {
+  if matches!(listener, Listener::Nobody | Listener::LogPanics | Listener::LogPublishes) {
     return;
   }
-  let stopped = stopped_actor(system);
-  let (counts, raises) = (Arc::clone(counts), AtomicBool::new(listener.raises_letters()));
+  let actor = if listener.cleans_up() { running_actor(system) } else { stopped_actor(system) };
+  let (counts, weak) = (Arc::clone(counts), system.downgrade());
+  let raises = AtomicBool::new(listener.raises_letters() || listener.cleans_up());
   let subscriber = system.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
     let letter = message.downcast_ref::<DeadLetter>().map(DeadLetter::message);
     let value = letter.or_else(|| message.downcast_ref::<SuppressedDeadLetter>().map(SuppressedDeadLetter::message));
@@ -398,8 +414,17 @@ fn hear_letters(system: &mut ActorSystem, listener: Listener, counts: &Arc<Count
     }
     counts.heard.fetch_add(1, Ordering::SeqCst);
     if raises.swap(false, Ordering::SeqCst) {
+      if listener.cleans_up() {
+        actor.tell(Leave, actor.no_sender());
+      }
       for _ in 0..LETTERS {
-        stopped.tell(Value { panics, dropped: Arc::clone(&counts.letters) }, stopped.no_sender());
+        actor.tell(Value { panics, dropped: Arc::clone(&counts.letters) }, actor.no_sender());
+      }
+      if listener.cleans_up() {
+        // The mailbox is cleaned up here, on the thread that still publishes the first value.
+        weak.run_until_idle();
+        assert!(actor.is_terminated(), "the actor has stopped");
+        assert_eq!(counts.letters.load(Ordering::SeqCst), 0, "what the mailbox has left waits for its turn");
       }
     }
     if listener.panics_at_value() {
@@ -411,10 +436,16 @@ fn hear_letters(system: &mut ActorSystem, listener: Listener, counts: &Arc<Count
   }
 }
 
-/// Returns an actor that has stopped.
-fn stopped_actor(system: &mut ActorSystem) -> ActorRef {
+/// Returns an actor that has started.
+fn running_actor(system: &mut ActorSystem) -> ActorRef {
   let actor = system.try_actor_of(Props::new(|| Idle), None).expect("a name of its own");
   system.run_until_idle();
+  actor
+}
+
+/// Returns an actor that has stopped.
+fn stopped_actor(system: &mut ActorSystem) -> ActorRef {
+  let actor = running_actor(system);
   system.stop(&actor);
   system.run_until_idle();
   assert!(actor.is_terminated(), "the actor has stopped");
