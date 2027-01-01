@@ -1,0 +1,18 @@
+{
+  "issue": 3947,
+  "behavior": "A Classic persistent actor that stops, restarts or ends after a failed write drops its pending handlers, the events and deferred messages that wait for the journal, the messages that its failure hook deferred and its unconfirmed deliveries one by one, so two values that panic as they are dropped do not end the process. The hook for the failed write and postStop still run, a stop is told to the parent and the watchers, and a restart recovers. The replay filter, the in-memory journal and the resequencer of a journal let their events go the same way and serve the next request. So do a persist, persistAll or defer before the end of the recovery, a write that an event adapter or the serializer fails, a replay that an event adapter fails, and the messages of at-least-once deliveries, and each of these calls still answers. Pekko leaves such values to the garbage collector (Pekko v2.0.0 Eventsourced.scala:280-313,400-521,847-857,893-908, AtLeastOnceDelivery.scala:271-392, Persistent.scala:44-68, EventAdapters.scala:137-144, ReplayFilter.scala:101-188, AsyncWriteJournal.scala:247-263,474-484,576-600, InmemJournal.scala:166-204, dungeon/FaultHandling.scala:247-276)",
+  "spec": "crates/persistence/kernel/specs/boundary/classic_persistence_leftover_drop_boundary.qnt",
+  "module": "classic_persistence_leftover_drop_boundary",
+  "run": "writeFailsWithValuesInEveryPlaceTest",
+  "replay": "classic-persistence-leftover-drop",
+  "evidence": {
+    "operation": "A Classic persistent actor keeps two values in up to seven places while a write is open. Every value panics as it is dropped. The parent stops the actor, a command fails, or the journal fails the write. A journal with two values in its replay filter, in memory or behind the response to an earlier write lets them go. Twenty calls let their values go at once, among them the refused persist, persistAll and defer, and the writes and replays that an adapter or the serializer fails",
+    "observation": "Every value of every place is dropped once, the failure hook runs once for a failed write, postStop once for each incarnation, each restart recovers, no handler runs, the parent and the watcher each get Terminated once, no Error is published, every journal serves the next request, every call answers, and the system goes on. The 33 broken models differ at their own step, action and field",
+    "pending": {
+      "quint": "Locally, quint test passes all 10 runs and the invariant holds in 3,000 random walks. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, leftover_drops_follow_the_cached_runs passes at time factors 1 and 3: the 10 runs and 60 random walks. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, leftover_drops_reject_each_cached_mutant names the step, the action and the field of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, each of the 25 changed places of the kernel was reverted alone. Every time leftover_drops_follow_the_cached_runs fails at a named step and field, and the child process of that place fails, mostly with SIGABRT. The URL of a CI job is not available for that state."
+    }
+  }
+}

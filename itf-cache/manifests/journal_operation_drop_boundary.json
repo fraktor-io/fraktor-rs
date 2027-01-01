@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "journal_operation_drop_boundary/mutantReadAbortsStep": {
+      "spec": "crates/persistence-testkit/bundle/specs/boundary/journal_operation_drop_boundary.qnt",
+      "trace": "itf-cache/traces/journal_operation_drop_boundary/mutantReadAbortsStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantReadAbortsStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "0b4984f07f03c02b81a4ec0075e58598bcdfdf20a8037fa9f59bd0b0458dd899",
+      "itf_json_hash": "1d86181ee3391144054d66cbd312c4595696f5c7c867a80c768c4534086f98ee"
+    },
+    "journal_operation_drop_boundary/mutantReadCutsShortStep": {
+      "spec": "crates/persistence-testkit/bundle/specs/boundary/journal_operation_drop_boundary.qnt",
+      "trace": "itf-cache/traces/journal_operation_drop_boundary/mutantReadCutsShortStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantReadCutsShortStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "0b4984f07f03c02b81a4ec0075e58598bcdfdf20a8037fa9f59bd0b0458dd899",
+      "itf_json_hash": "4fbfa97963d6b750732bf772eb093a22ac852635dfd7acc62bf331d92c42b8fd"
+    },
+    "journal_operation_drop_boundary/mutantReadGivesNoAnswerStep": {
+      "spec": "crates/persistence-testkit/bundle/specs/boundary/journal_operation_drop_boundary.qnt",
+      "trace": "itf-cache/traces/journal_operation_drop_boundary/mutantReadGivesNoAnswerStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantReadGivesNoAnswerStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "0b4984f07f03c02b81a4ec0075e58598bcdfdf20a8037fa9f59bd0b0458dd899",
+      "itf_json_hash": "e087ea69d350aa115494d715552425108ec7e02c6679750847d76b5e48a7d018"
+    },
+    "journal_operation_drop_boundary/mutantWriteAbortsStep": {
+      "spec": "crates/persistence-testkit/bundle/specs/boundary/journal_operation_drop_boundary.qnt",
+      "trace": "itf-cache/traces/journal_operation_drop_boundary/mutantWriteAbortsStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantWriteAbortsStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "0b4984f07f03c02b81a4ec0075e58598bcdfdf20a8037fa9f59bd0b0458dd899",
+      "itf_json_hash": "1d66a7f82e277d3f1e4353f4000cac29c5f770872d90db03f19460949f03478a"
+    },
+    "journal_operation_drop_boundary/mutantWriteCutsShortStep": {
+      "spec": "crates/persistence-testkit/bundle/specs/boundary/journal_operation_drop_boundary.qnt",
+      "trace": "itf-cache/traces/journal_operation_drop_boundary/mutantWriteCutsShortStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantWriteCutsShortStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "0b4984f07f03c02b81a4ec0075e58598bcdfdf20a8037fa9f59bd0b0458dd899",
+      "itf_json_hash": "bc91cb256f41f443b98f902c85b9ebd9e6629e1c888096295ff58112a73b7831"
+    },
+    "journal_operation_drop_boundary/mutantWriteGivesNoAnswerStep": {
+      "spec": "crates/persistence-testkit/bundle/specs/boundary/journal_operation_drop_boundary.qnt",
+      "trace": "itf-cache/traces/journal_operation_drop_boundary/mutantWriteGivesNoAnswerStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantWriteGivesNoAnswerStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "0b4984f07f03c02b81a4ec0075e58598bcdfdf20a8037fa9f59bd0b0458dd899",
+      "itf_json_hash": "39aba2fd53a63b8bfbcbf5e61e23367cf72baa38886bf8e85a7f4bb7186a5bf1"
+    },
+    "journal_operation_drop_boundary/step": {
+      "spec": "crates/persistence-testkit/bundle/specs/boundary/journal_operation_drop_boundary.qnt",
+      "trace": "itf-cache/traces/journal_operation_drop_boundary/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "0b4984f07f03c02b81a4ec0075e58598bcdfdf20a8037fa9f59bd0b0458dd899",
+      "itf_json_hash": "854b5cfe27c78a5b87ac678efcea7e7da65f08a28aa3da4ce6f43edc012fdc1e"
+    }
+  }
+}
