@@ -22,16 +22,23 @@ use std::collections::VecDeque;
 use std::string::String;
 use std::sync::OnceLock;
 
+use fraktor_actor_domain::event::CauseClass;
+
 /// Static built-in JVM and Pekko exception hierarchy shared by `EventFilter::apply`.
 static BUILTIN_HIERARCHY: OnceLock<CauseHierarchy> = OnceLock::new();
 
 /// Built-in `(child, parent)` subtype edges from JVM/Scala and Apache Pekko v2.0.0.
+///
+/// The `NoStackTrace` edge of each [`CauseClass`] is not here:
+/// [`CauseHierarchy::with_builtin`] takes it from the class itself.
 const BUILTIN_EDGES: &[(&str, &str)] = &[
   ("NoStackTrace", "Throwable"),
   ("Error", "Throwable"),
   ("Exception", "Throwable"),
   ("InterruptedException", "Exception"),
   ("ResolveFailedException", "Exception"),
+  ("TimeoutException", "Exception"),
+  ("AskTimeoutException", "TimeoutException"),
   ("RuntimeException", "Exception"),
   ("IllegalStateException", "RuntimeException"),
   ("IllegalArgumentException", "RuntimeException"),
@@ -47,7 +54,6 @@ const BUILTIN_EDGES: &[(&str, &str)] = &[
   ("JavaSerializationException", "NoStackTrace"),
   ("PekkoException", "RuntimeException"),
   ("ActorKilledException", "PekkoException"),
-  ("ActorKilledException", "NoStackTrace"),
   ("ActorInitializationException", "PekkoException"),
   ("PreRestartException", "ActorInitializationException"),
   ("PostRestartException", "ActorInitializationException"),
@@ -56,7 +62,6 @@ const BUILTIN_EDGES: &[(&str, &str)] = &[
   ("IllegalActorStateException", "PekkoException"),
   ("InvalidMessageException", "PekkoException"),
   ("DeathPactException", "PekkoException"),
-  ("DeathPactException", "NoStackTrace"),
   ("ActorInterruptedException", "PekkoException"),
   ("LoggerException", "PekkoException"),
   ("LoggerInitializationException", "PekkoException"),
@@ -88,6 +93,9 @@ impl CauseHierarchy {
     let mut hierarchy = Self::new();
     for &(child, parent) in BUILTIN_EDGES {
       hierarchy.declare_subclass(child, parent);
+    }
+    for class in CauseClass::ALL.into_iter().filter(|class| class.is_no_stack_trace()) {
+      hierarchy.declare_subclass(class.name(), "NoStackTrace");
     }
     hierarchy
   }

@@ -19,6 +19,7 @@
 //! (Pekko `TestEventListener.scala:332-338,567,593-599`,
 //! `SupervisorMiscSpec.scala:46`).
 
+use fraktor_actor_domain::event::CauseClass;
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent};
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause, NoStackTrace};
 use fraktor_actor_kernel::kernel::actor::{logging, Kill, Props};
@@ -337,5 +338,27 @@ fn an_application_error_is_a_no_stack_trace_exactly_when_it_is_logged_as_one() {
     assert_eq!(EventFilter::typed("NoStackTrace").apply(&event), is_no_stack_trace);
     assert_eq!(event.cause_stack_trace().is_none(), is_no_stack_trace);
     assert!(!EventFilter::typed("RuntimeException").apply(&event));
+  }
+}
+
+/// `class AskTimeoutException(..) extends TimeoutException(message) with NoStackTrace`
+/// (`pattern/AskSupport.scala:39`).
+#[test]
+fn an_ask_timeout_is_a_timeout_and_a_no_stack_trace() {
+  let event = error_with_cause("AskTimeoutException");
+  for expected in ["AskTimeoutException", "TimeoutException", "NoStackTrace", "Exception", "Throwable"] {
+    assert!(EventFilter::typed(expected).apply(&event), "{expected}");
+  }
+  for unrelated in ["RuntimeException", "PekkoException"] {
+    assert!(!EventFilter::typed(unrelated).apply(&event), "{unrelated}");
+  }
+}
+
+#[test]
+fn the_built_in_hierarchy_knows_each_class_of_a_failure_as_the_loggers_do() {
+  for class in CauseClass::ALL {
+    let event = error_with_cause(class.name());
+    assert_eq!(EventFilter::typed("NoStackTrace").apply(&event), class.is_no_stack_trace(), "{}", class.name());
+    assert!(EventFilter::typed("Exception").apply(&event), "{}", class.name());
   }
 }
