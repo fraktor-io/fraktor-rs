@@ -20,6 +20,7 @@
 
 use super::TestProbe;
 use std::{
+  any::type_name,
   collections::VecDeque,
   fmt::{self, Debug},
   panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
@@ -42,7 +43,7 @@ use crate::{
   fishing_outcome::FishingOutcome,
   system_driver::SystemDriver,
   test_kit_settings::TestKitSettings,
-  test_probe::{probe_command::ProbeCommand, probe_ref::ProbeRef},
+  test_probe::{probe_command::ProbeCommand, probe_message::ProbeMessage, probe_ref::ProbeRef},
 };
 
 /// The name a probe's actor takes when the test gives none.
@@ -78,7 +79,7 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   ///
   /// Panics as [`Self::named`] does.
   pub fn with_settings<S: Send + 'static>(system: &ActorSystem<S>, name: &str, settings: TestKitSettings) -> Self {
-    let queue: Arc<Mutex<DropOneByOne<VecDeque<M>>>> = Arc::default();
+    let queue: Arc<Mutex<DropOneByOne<VecDeque<ProbeMessage<M>>>>> = Arc::default();
     let terminations: Arc<Mutex<VecDeque<Terminated>>> = Arc::default();
     let actor_name = format!("{name}-{}", ClassicTestKit::next_test_actor_id());
     let actor = system
@@ -112,7 +113,8 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   ///
   /// # Panics
   ///
-  /// Panics when no message arrives in time, or the next one is another.
+  /// Panics when no message arrives in time, or the next one is another. The
+  /// failure names the type of a message that is no `M`.
   pub fn expect_message(&self, expected: M) -> M
   where
     M: PartialEq,
@@ -144,8 +146,8 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
     // Both messages belong to the probe until the call returns.
     let expected = UserValue::new(expected);
     let mut received = self.receive_one(max);
-    if let Some(message) = received.take_if(|message| *message == *expected) {
-      return message;
+    if matches!(&*received, Some(ProbeMessage::Typed(message)) if *message == *expected) {
+      return ProbeMessage::take_typed(&mut received).expect("the message is one of the probe");
     }
     match received.as_ref() {
       | Some(message) => panic!("expected {:?}, found {message:?}", *expected),
@@ -160,13 +162,9 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   ///
   /// # Panics
   ///
-  /// Panics when no message arrives in time.
+  /// Panics when no message arrives in time, or the next one is no `M`.
   pub fn receive_message(&self) -> M {
-    let max = self.remaining_or_default();
-    self
-      .receive_one(max)
-      .into_inner()
-      .unwrap_or_else(|| panic!("Timeout ({max:?}) during receiveMessage while waiting for message."))
+    self.receive_message_for(self.remaining_or_default())
   }
 
   /// Waits for the next message for at most `max`, dilated, and returns it.
@@ -175,13 +173,25 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   ///
   /// # Panics
   ///
-  /// Panics when no message arrives in time.
+  /// Panics when no message arrives in time, or the next one is no `M`.
   pub fn receive_message_within(&self, max: Duration) -> M {
-    let max = self.settings.dilated(max);
-    self
-      .receive_one(max)
-      .into_inner()
-      .unwrap_or_else(|| panic!("Timeout ({max:?}) during receiveMessage while waiting for message."))
+    self.receive_message_for(self.settings.dilated(max))
+  }
+
+  /// Mirrors `TestProbeImpl.receiveMessage_internal`, with `max` already
+  /// dilated. Pekko returns a message of another type, and the test fails as it
+  /// casts it. Here the call fails.
+  fn receive_message_for(&self, max: Duration) -> M {
+    let mut received = self.receive_one(max);
+    if let Some(message) = ProbeMessage::take_typed(&mut received) {
+      return message;
+    }
+    match received.as_ref() {
+      | Some(other) => {
+        panic!("Received {other:?} during receiveMessage while waiting for a message of type {}", type_name::<M>())
+      },
+      | None => panic!("Timeout ({max:?}) during receiveMessage while waiting for message."),
+    }
   }
 
   /// Waits for the next `n` messages, all within the single-expect default,
@@ -191,7 +201,8 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   ///
   /// # Panics
   ///
-  /// Panics when fewer than `n` messages arrive in time.
+  /// Panics when fewer than `n` messages arrive in time, or one of them is no
+  /// `M`.
   pub fn receive_messages(&self, n: usize) -> Vec<M> {
     self.receive_messages_for(n, self.remaining_or_default()).into_inner()
   }
@@ -203,7 +214,8 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   ///
   /// # Panics
   ///
-  /// Panics when fewer than `n` messages arrive in time.
+  /// Panics when fewer than `n` messages arrive in time, or one of them is no
+  /// `M`.
   pub fn receive_messages_within(&self, n: usize, max: Duration) -> Vec<M> {
     self.receive_messages_for(n, self.settings.dilated(max)).into_inner()
   }
@@ -216,8 +228,12 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
     let mut received = DropOneByOne(Vec::new());
     for got in 0..n {
       let timeout = stop.saturating_duration_since(Instant::now());
-      let Some(message) = self.receive_one(timeout).into_inner() else {
-        panic!("timeout ({max:?}) while expecting {n} messages (got {got})");
+      let mut next = self.receive_one(timeout);
+      let Some(message) = ProbeMessage::take_typed(&mut next) else {
+        match next.as_ref() {
+          | Some(other) => panic!("received {other:?} while expecting {n} messages (got {got})"),
+          | None => panic!("timeout ({max:?}) while expecting {n} messages (got {got})"),
+        }
       };
       received.push(message);
     }
@@ -385,8 +401,9 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   ///
   /// # Panics
   ///
-  /// Panics when no message arrives in what is left of `max`, or `fisher`
-  /// returns [`FishingOutcome::Fail`].
+  /// Panics when no message arrives in what is left of `max`, `fisher`
+  /// returns [`FishingOutcome::Fail`], or a message is no `M`, which `fisher`
+  /// cannot look at.
   pub fn fish_for_message(&self, max: Duration, hint: &str, mut fisher: impl FnMut(&M) -> FishingOutcome) -> Vec<M> {
     let fisher = DropOneByOne(Some(move |message: &M, _: &[M]| fisher(message)));
     self.fish_for_message_for(self.settings.dilated(max), hint, fisher).into_inner()
@@ -438,16 +455,20 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
       // (`receiveOne_internal` with a non-positive time), so fishing ends when
       // the queue runs dry even while actors keep sending.
       let mut received = if timeout.is_zero() { self.poll_one() } else { self.receive_one(timeout) };
-      let Some(message) = received.as_ref() else {
-        panic!("timeout ({max:?}) during fishForMessage, seen messages {:?}, hint: {hint}", seen.0);
+      let message = match received.as_ref() {
+        | Some(ProbeMessage::Typed(message)) => message,
+        | Some(other) => {
+          panic!("Unexpected message {other:?} while fishing for messages, seen messages {:?}, hint: {hint}", seen.0)
+        },
+        | None => panic!("timeout ({max:?}) during fishForMessage, seen messages {:?}, hint: {hint}", seen.0),
       };
       match fisher(message, &seen) {
         | FishingOutcome::Complete => {
-          seen.extend(received.take());
+          seen.extend(ProbeMessage::take_typed(&mut received));
           return seen;
         },
         | FishingOutcome::Fail(error) => panic!("{error}, hint: {hint}"),
-        | FishingOutcome::Continue => seen.extend(received.take()),
+        | FishingOutcome::Continue => seen.extend(ProbeMessage::take_typed(&mut received)),
         | FishingOutcome::ContinueAndIgnore => {},
       }
       timeout = timeout.saturating_sub(start.elapsed());
@@ -534,7 +555,7 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   /// Takes the next queued message without delivering any.
   ///
   /// Mirrors `TestProbeImpl.receiveOne_internal(Duration.Zero)`.
-  fn poll_one(&self) -> DropOneByOne<Option<M>> {
+  fn poll_one(&self) -> DropOneByOne<Option<ProbeMessage<M>>> {
     let message = DropOneByOne(lock(&self.queue).pop_front());
     self.last_was_no_message.store(false, Ordering::Relaxed);
     message
@@ -544,7 +565,7 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   /// probe until a public call returns it.
   ///
   /// Mirrors `TestProbeImpl.receiveOne_internal`.
-  fn receive_one(&self, max: Duration) -> DropOneByOne<Option<M>> {
+  fn receive_one(&self, max: Duration) -> DropOneByOne<Option<ProbeMessage<M>>> {
     let queue = &self.queue;
     self.driver.run_until(max, || !lock(queue).is_empty());
     let message = DropOneByOne(lock(queue).pop_front());
@@ -557,7 +578,7 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
 ///
 /// Mirrors `TestProbeImpl.testActor`.
 fn test_actor<M: Send + 'static>(
-  queue: Arc<Mutex<DropOneByOne<VecDeque<M>>>>,
+  queue: Arc<Mutex<DropOneByOne<VecDeque<ProbeMessage<M>>>>>,
   terminations: Arc<Mutex<VecDeque<Terminated>>>,
 ) -> Behavior<ProbeCommand<M>> {
   Behaviors::receive_with_signal(

@@ -78,6 +78,7 @@ use crate::behavior_test_kit::{
   stubbed::StubbedPipe,
   stubbed::StubbedPipeDispatcher,
   stubbed::StubbedPipeHandle,
+  stubbed::UnhandledMessages,
   stubbed::{ActiveTimers, StubbedTimerScheduler, TimerMap},
   test_inbox::{next_uid, TestInbox},
   BehaviorTestKit,
@@ -102,8 +103,7 @@ pub struct StubbedActorContext<T: 'static> {
   self_inbox: TestInbox<T>,
   dead_letters: TestInbox<T>,
   current: DropOneByOne<Option<Behavior<T>>>,
-  unhandled: DropOneByOne<Vec<T>>,
-  erased_unhandled: DropOneByOne<Vec<Box<dyn Any + Send>>>,
+  unhandled: UnhandledMessages<T>,
   consumed_unhandled: usize,
   effects: EffectQueue<T>,
   /// The active timers every `TimerScheduler` of this actor shares.
@@ -149,8 +149,7 @@ impl<T: Send + 'static> StubbedActorContext<T> {
       self_inbox,
       dead_letters,
       current: DropOneByOne(None),
-      unhandled: DropOneByOne::default(),
-      erased_unhandled: DropOneByOne::default(),
+      unhandled: UnhandledMessages::default(),
       consumed_unhandled: 0,
       effects: EffectQueue::new(),
       active_timers: ActiveTimers::default(),
@@ -209,14 +208,28 @@ impl<T: Send + 'static> StubbedActorContext<T> {
     &self.dead_letters
   }
 
-  /// Returns the messages the behavior left unhandled, oldest first.
+  /// Returns the messages of the type `T` that the behavior left unhandled,
+  /// oldest first.
+  ///
+  /// [`unhandled_messages_any`](Self::unhandled_messages_any) also returns the
+  /// messages of an inner behavior that takes another type.
   pub fn unhandled_messages(&self) -> &[T] {
-    &self.unhandled
+    self.unhandled.typed()
+  }
+
+  /// Returns every message that the behavior left unhandled, oldest first.
+  ///
+  /// Mirrors `StubbedActorContext.unhandledMessages`, which keeps the messages
+  /// of every type in one list. A behavior under `transform_messages` leaves
+  /// messages of its inner type unhandled, so each message comes as `dyn Any`,
+  /// and the test names the type that it expects with `downcast_ref`.
+  pub fn unhandled_messages_any(&self) -> impl Iterator<Item = &(dyn Any + Send)> {
+    self.unhandled.iter()
   }
 
   /// Returns how many messages a behavior left unhandled after consuming
-  /// them by value, which [`unhandled_messages`](Self::unhandled_messages)
-  /// cannot hold.
+  /// them by value, which [`unhandled_messages`](Self::unhandled_messages) and
+  /// [`unhandled_messages_any`](Self::unhandled_messages_any) cannot hold.
   ///
   /// A delegator that takes its message by value and returns
   /// `Behaviors::unhandled()` from `ActorContext::delegate` leaves no payload
@@ -230,7 +243,6 @@ impl<T: Send + 'static> StubbedActorContext<T> {
   /// payload.
   pub fn clear_unhandled(&mut self) {
     self.unhandled.clear();
-    self.erased_unhandled.clear();
     self.consumed_unhandled = 0;
   }
 
@@ -487,18 +499,9 @@ impl StubbedActorContext<Box<dyn Any + Send>> {
     // the erased queue, which from now on forwards to the typed one.
     let effects = EffectQueue::new();
     self.effects.forward_into(effects.clone(), Effect::into_typed::<U>);
-    let mut unhandled = DropOneByOne::<Vec<U>>::default();
-    let mut erased_unhandled = self.erased_unhandled;
-    for message in self.unhandled {
-      match message.downcast::<U>() {
-        | Ok(message) => unhandled.push(*message),
-        | Err(other) => erased_unhandled.push(other),
-      }
-    }
     StubbedActorContext {
       system: self.system,
-      unhandled,
-      erased_unhandled,
+      unhandled: self.unhandled.into_typed(),
       consumed_unhandled: self.consumed_unhandled,
       effects,
       active_timers: self.active_timers,
@@ -759,10 +762,7 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
   }
 
   fn on_unhandled(&mut self, message: Box<dyn Any + Send>) {
-    match message.downcast::<T>() {
-      | Ok(typed) => ActorContext::on_unhandled(self, *typed),
-      | Err(other) => self.erased_unhandled.push(other),
-    }
+    self.unhandled.push_any(message);
   }
 
   fn on_unhandled_empty(&mut self) {

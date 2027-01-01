@@ -39,6 +39,7 @@ mod hosted_provider;
 mod kept_deliveries;
 mod logging_event_message_mbt_test;
 mod message_adaption_failure_mbt_test;
+mod other_type_message;
 mod pipe_to_self_panic_mbt_test;
 mod receptionist_setup_mbt_test;
 mod restart_signal_log_order_mbt_test;

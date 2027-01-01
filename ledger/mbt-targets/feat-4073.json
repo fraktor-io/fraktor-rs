@@ -1,0 +1,18 @@
+{
+  "issue": 4073,
+  "behavior": "A typed test kit keeps every message of another type for the test. The upcast reference of a TestProbe queues the message and the sender goes on, and the next check of the probe fails with a message that names the type, also if the drop of the message panics. StubbedActorContext::unhandled_messages_any shows the unhandled messages of the own and of an inner type in the order of the calls, in the kit of a behavior and in the one of a child. This is Pekko v2.0.0 (TestProbeImpl.scala:54-66,172-225,265-332, StubbedActorContext.scala:98,268-279, ActorContextImpl.scala:217-228)",
+  "spec": "crates/actor-testkit-typed/bundle/specs/boundary/other_type_message_boundary.qnt",
+  "module": "other_type_message_boundary",
+  "run": "unhandledKeepsItsOrderTest",
+  "replay": "other-type-message",
+  "evidence": {
+    "operation": "A walk tells a real TestProbe up to five messages of its own or of another type, makes one of six checks with no time to wait, and lets a real behavior leave messages of its own type or, under transform_messages, of an inner type unhandled. The behavior runs in its own BehaviorTestKit or as a child, whose kit learns the type at the first read. Every message panics as it is dropped. Each check over a waiting message runs in a child process first",
+    "observation": "The replay compares the failures of the sender, how the check ended and what its message names, the numbers and the order of the unhandled messages, the dropped messages, and whether the child process came to its end. The walks see every end of every check and read both contexts. Five broken models differ at their own action: a sender that fails in dropped and senderFailures, a drop that meets the failure in testsGoOn, a check that skips the message in outcome, and a read that leaves the inner messages out or puts them last in read",
+    "pending": {
+      "quint": "Locally, quint test passes all 10 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, the_holders_follow_the_cached_walks passes at time factors 1 and 3 on the 60 registered walks, and the_holders_follow_the_spec passes live. The URL of the CI job of the live replay is filled in after the merge.",
+      "rust": "Locally, the_holders_reject_each_cached_mutant names the action and the fields of each broken model, and the_holders_reject_each_mutant does so live. The URL of the CI job of the live replay is filled in after the merge.",
+      "before_fix": "Locally, on the code before the fix, 16 of the 18 tests of test_probe_other_type_test fail: the sender panics with `ProbeRef expecting u32 received a message of an incompatible type`, and a sender that is an actor leaves the test with a timeout. With the queue but without the guard of the message in expect_no_message, the child process ends with SIGABRT. The URL of a CI job is not available for these states."
+    }
+  }
+}

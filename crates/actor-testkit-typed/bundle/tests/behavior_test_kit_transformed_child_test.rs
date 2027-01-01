@@ -19,10 +19,7 @@
 //! returns the test kit (`StubbedActorContext.scala:205-209`), and the effects hold the messages as they
 //! are (`EffectfulActorContext.scala:138-209`).
 
-use std::{
-  sync::{Arc, Weak},
-  time::Duration,
-};
+use std::{any::Any, sync::Arc, time::Duration};
 
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
@@ -159,45 +156,87 @@ fn an_inner_timer_that_starts_after_the_test_has_read_the_child_is_an_effect_of_
   assert_eq!(timers, [(Some(&Inner(7)), false), (Some(&Inner(8)), true)]);
 }
 
+/// The texts and the [`Inner`] messages that `kit` shows as unhandled, in its order.
+fn unhandled_of<T: Send + 'static>(kit: &BehaviorTestKit<T>) -> Vec<String> {
+  let shown = |message: &(dyn Any + Send)| match (message.downcast_ref::<String>(), message.downcast_ref::<Inner>()) {
+    | (Some(text), _) => text.clone(),
+    | (_, Some(inner)) => format!("{inner:?}"),
+    | _ => panic!("neither a text nor an inner message"),
+  };
+  kit.context().unhandled_messages_any().map(shown).collect()
+}
+
+/// Leaves `text` unhandled, and a number in it as an [`Inner`] message of a behavior under `transform_messages`.
+fn leave_unhandled(context: &mut dyn ActorContext<String>, text: &str) {
+  if text.parse::<u32>().is_err() {
+    return context.on_unhandled(text.to_owned());
+  }
+  let inner = Behaviors::receive(|context: &mut dyn ActorContext<Inner>, message| {
+    context.on_unhandled(message);
+    Behaviors::same()
+  });
+  drop(context.delegate(inner.transform_messages(|text: String| text.parse().ok().map(Inner)), text.to_owned()));
+}
+
+fn leaves_unhandled() -> Behavior<String> {
+  Behaviors::receive(|context: &mut dyn ActorContext<String>, text: String| {
+    leave_unhandled(context, &text);
+    Behaviors::same()
+  })
+}
+
 /// The kit keeps an unhandled message of the inner type as a kit does whose own behavior is transformed.
 #[test]
 fn an_unhandled_inner_message_stays_with_the_child_until_the_test_clears_it() {
   #[derive(Clone)]
-  struct Lost(#[expect(dead_code, reason = "the message only has to live")] Arc<()>);
+  struct Lost(Arc<()>);
 
-  let seen = TestInbox::<Weak<()>>::new();
-  let report = seen.actor_ref().clone();
   let inner = Behaviors::setup(move |context: &mut dyn ActorContext<Lost>| {
-    let token = Arc::new(());
-    report.tell(Arc::downgrade(&token));
-    context.on_unhandled(Lost(token));
+    context.on_unhandled(Lost(Arc::new(())));
     Behaviors::empty()
   });
   let (mut kit, child) = parent_of(inner.transform_messages(|_: String| None));
-  let lost = seen.receive_message();
 
   let context = kit.child_test_kit(&child).context_mut();
   assert!(context.unhandled_messages().is_empty(), "the message is no text");
-  assert!(lost.upgrade().is_some(), "the kit keeps the message");
+  let [lost] = context.unhandled_messages_any().collect::<Vec<_>>()[..] else { panic!("the test sees one message") };
+  let Lost(token) = lost.downcast_ref().expect("the message is the inner one");
+  let token = Arc::downgrade(token);
   context.clear_unhandled();
-  assert!(lost.upgrade().is_none(), "the kit has let go of the message");
+  assert_eq!(context.unhandled_messages_any().count(), 0);
+  assert!(token.upgrade().is_none(), "the kit has let go of the message");
 }
 
-/// A child that leaves messages of both types unhandled shows those of its own type.
+/// Pekko has one list for the messages of both types (`StubbedActorContext.scala:98,269,274`).
 #[test]
-fn an_unhandled_message_of_the_child_stays_readable_beside_an_inner_one() {
+fn unhandled_messages_of_both_types_keep_their_order() {
+  let mut kit = BehaviorTestKit::new(leaves_unhandled());
+  for text in ["1", "2", "one", "3", "two", "three", "4"] {
+    kit.run(text.to_owned());
+  }
+  assert_eq!(unhandled_of(&kit), ["Inner(1)", "Inner(2)", "one", "Inner(3)", "two", "three", "Inner(4)"]);
+  assert_eq!(kit.context().unhandled_messages(), ["one", "two", "three"]);
+
+  kit.context_mut().clear_unhandled();
+  assert_eq!(unhandled_of(&kit), <[&str; 0]>::default());
+  kit.run("5".to_owned());
+  assert_eq!(unhandled_of(&kit), ["Inner(5)"]);
+}
+
+/// The kit learns the message type of a child as the test reads it, which must not sort the messages by type.
+#[test]
+fn unhandled_messages_of_a_child_keep_their_order_when_the_test_reads_it() {
   let child = Behaviors::setup(|context: &mut dyn ActorContext<String>| {
-    context.on_unhandled("first".to_owned());
-    let inner = Behaviors::receive(|context: &mut dyn ActorContext<Inner>, message| {
-      context.on_unhandled(message);
-      Behaviors::same()
-    });
-    drop(context.delegate(inner.transform_messages(|_: String| Some(Inner(7))), String::new()));
-    context.on_unhandled("second".to_owned());
-    Behaviors::empty()
+    ["1", "one", "2", "3", "two"].into_iter().for_each(|text| leave_unhandled(context, text));
+    leaves_unhandled()
   });
   let (mut kit, child) = parent_of(child);
-  assert_eq!(kit.child_test_kit(&child).context().unhandled_messages(), ["first", "second"]);
+  let child_kit = kit.child_test_kit(&child);
+  assert_eq!(unhandled_of(child_kit), ["Inner(1)", "one", "Inner(2)", "Inner(3)", "two"]);
+  assert_eq!(child_kit.context().unhandled_messages(), ["one", "two"]);
+
+  ["4", "three"].into_iter().for_each(|text| child_kit.run(text.to_owned()));
+  assert_eq!(unhandled_of(child_kit), ["Inner(1)", "one", "Inner(2)", "Inner(3)", "two", "Inner(4)", "three"]);
 }
 
 #[test]

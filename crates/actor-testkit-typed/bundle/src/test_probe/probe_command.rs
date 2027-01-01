@@ -20,6 +20,8 @@ use std::convert::Infallible;
 
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
+use crate::test_probe::probe_message::ProbeMessage;
+
 /// A message to the actor of a test probe.
 ///
 /// Mirrors the messages of `TestProbeImpl.testActor`: Pekko casts its
@@ -27,7 +29,7 @@ use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 /// port names the three kinds in one type instead.
 pub(crate) enum ProbeCommand<M> {
   /// A message for the test to receive.
-  Message(M),
+  Message(ProbeMessage<M>),
   /// Watch the actor, to queue its `Terminated`.
   Watch(ActorRef<Infallible>),
   /// Stop the probe's actor.

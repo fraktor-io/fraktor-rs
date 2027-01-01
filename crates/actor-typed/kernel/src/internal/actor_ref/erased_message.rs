@@ -38,6 +38,11 @@ impl ErasedMessage {
     Self { payload: ErasedContextView::<T>::erase_message(message), name: type_name::<T>() }
   }
 
+  /// Returns the name of the type that the message had before it was erased.
+  pub fn type_name(&self) -> &'static str {
+    self.name
+  }
+
   /// Takes the payload.
   pub fn into_payload(self) -> Box<dyn Any + Send> {
     self.payload

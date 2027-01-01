@@ -16,11 +16,8 @@
 
 //! The reference a test probe hands out.
 
-use core::any::{Any, TypeId};
-
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef},
-  drop_one_by_one::DropOneByOne,
   message::Message,
 };
 use fraktor_actor_typed_kernel::{
@@ -28,7 +25,7 @@ use fraktor_actor_typed_kernel::{
   internal::actor_ref::{ActorRefImpl, ErasedMessage},
 };
 
-use crate::test_probe::probe_command::ProbeCommand;
+use crate::test_probe::{probe_command::ProbeCommand, probe_message::ProbeMessage};
 
 /// The `ActorRef[M]` of a test probe: it sends each message to the probe's
 /// actor as a [`ProbeCommand::Message`].
@@ -41,45 +38,23 @@ impl<M: Send + 'static> ProbeRef<M> {
   pub(crate) fn new(actor: ActorRef<ProbeCommand<M>>) -> Self {
     Self { actor }
   }
-
-  /// Takes the message of the probe out of `message`.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `message` is not an `M`.
-  fn typed(message: ErasedMessage) -> M {
-    let message = message.into_payload();
-    if TypeId::of::<M>() == TypeId::of::<Box<dyn Any + Send>>() {
-      let wrapped: Box<dyn Any + Send> = Box::new(message);
-      return *wrapped.downcast::<M>().expect("M is Box<dyn Any + Send>");
-    }
-    match message.downcast::<M>() {
-      | Ok(typed) => *typed,
-      | Err(other) => {
-        // The drop of the message may panic, too, and must not meet the panic
-        // below.
-        drop(DropOneByOne(Some(other)));
-        panic!("ProbeRef expecting {} received a message of an incompatible type", core::any::type_name::<M>())
-      },
-    }
-  }
 }
 
 impl<M: Send + 'static> ActorRefImpl<M> for ProbeRef<M> {
   fn tell(&self, message: M) {
-    self.actor.tell(ProbeCommand::Message(message));
+    self.actor.tell(ProbeCommand::Message(ProbeMessage::Typed(message)));
   }
 
   fn envelope(&self, message: M) -> Option<Message> {
-    self.actor.envelope(ProbeCommand::Message(message))
+    self.actor.envelope(ProbeCommand::Message(ProbeMessage::Typed(message)))
   }
 
   fn tell_any(&self, message: ErasedMessage) {
-    self.tell(Self::typed(message));
+    self.actor.tell(ProbeCommand::Message(ProbeMessage::from_erased(message)));
   }
 
   fn envelope_any(&self, message: ErasedMessage) -> Option<Message> {
-    self.envelope(Self::typed(message))
+    self.actor.envelope(ProbeCommand::Message(ProbeMessage::from_erased(message)))
   }
 
   fn path(&self) -> &ActorPath {
