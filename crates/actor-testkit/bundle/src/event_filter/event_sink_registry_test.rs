@@ -19,7 +19,7 @@ use std::any;
 use fraktor_actor_domain::event::LoggedCause;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    logging::{empty_mdc, LogLevel, Mdc, MdcValue},
+    logging::{empty_mdc, Error, LogLevel, Mdc, MdcValue},
     supervision::{ActorError, FailureCause},
     Props,
   },

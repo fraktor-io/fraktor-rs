@@ -23,27 +23,17 @@ use std::{any::type_name, collections::BTreeMap};
 use fraktor_actor_kernel::kernel::{
   actor::{
     dispatch_settings::{MailboxRequirement, MailboxSemantics},
-    logging::{Debug, Error, Info, InitializeLogger, LogEvent, LoggerInitialized, Mdc, Warning},
+    logging::{
+      downcast_log_event,
+      slf4j::{Slf4jRecord, Slf4jSystem},
+      InitializeLogger, LogEvent, LogLevel, LoggerInitialized,
+    },
     supervision::ActorError,
     Actor, ActorContext,
   },
   message::Message,
-  text::helpers::current_time_millis_to_utc_string,
 };
 use tracing_core::metadata::Level;
-
-/// The field that carries the source of the event.
-const SOURCE_FIELD: &str = "pekkoSource";
-/// The field that carries the thread name of the event.
-const THREAD_FIELD: &str = "sourceThread";
-/// The field that carries the UTC timestamp of the event.
-const TIMESTAMP_FIELD: &str = "pekkoTimestamp";
-/// The field that carries the name of the actor system.
-const ACTOR_SYSTEM_FIELD: &str = "sourceActorSystem";
-/// The field that carries the address of the actor system.
-const ADDRESS_FIELD: &str = "pekkoAddress";
-/// The field that carries the uid of the actor system.
-const UID_FIELD: &str = "pekkoUid";
 
 /// Hands each log event it receives to the current `tracing` subscriber.
 ///
@@ -92,14 +82,7 @@ const UID_FIELD: &str = "pekkoUid";
 /// target is not the logger name.
 #[derive(Debug, Default)]
 pub struct TracingLogger {
-  system: Option<SystemOrigin>,
-}
-
-#[derive(Debug)]
-struct SystemOrigin {
-  name: String,
-  address: String,
-  uid: String,
+  system: Option<Slf4jSystem>,
 }
 
 impl TracingLogger {
@@ -109,35 +92,25 @@ impl TracingLogger {
     Self::default()
   }
 
-  fn log(&self, level: Level, event: &dyn LogEvent) {
-    let mut attributes = BTreeMap::new();
-    if let Some(marker) = event.marker() {
-      insert_mdc(&mut attributes, marker.properties());
-    }
-    attributes.insert(String::from(SOURCE_FIELD), String::from(event.log_source()));
-    if let Some(thread_name) = event.thread_name() {
-      attributes.insert(String::from(THREAD_FIELD), String::from(thread_name));
-    }
-    if let Some(timestamp) = event.timestamp() {
-      attributes.insert(String::from(TIMESTAMP_FIELD), current_time_millis_to_utc_string(timestamp));
-    }
-    if let Some(system) = &self.system {
-      attributes.insert(String::from(ACTOR_SYSTEM_FIELD), system.name.clone());
-      attributes.insert(String::from(ADDRESS_FIELD), system.address.clone());
-      attributes.insert(String::from(UID_FIELD), system.uid.clone());
-    }
-    insert_mdc(&mut attributes, event.mdc());
-    let mut fields = vec![("message", String::from(message(event)))];
+  fn log(&self, event: &dyn LogEvent) {
+    let level = match event.level() {
+      | LogLevel::Error => Level::ERROR,
+      | LogLevel::Warning => Level::WARN,
+      | LogLevel::Info => Level::INFO,
+      | LogLevel::Debug => Level::DEBUG,
+      // A setting, which no event has.
+      | LogLevel::Off => return,
+    };
+    let record = Slf4jRecord::new(event);
+    // SLF4J writes a `null` message as the text `null`.
+    let mut fields = vec![("message", String::from(record.message().unwrap_or("null")))];
     if let Some(marker) = event.marker_name() {
       fields.push(("marker", String::from(marker)));
     }
-    if let Some(cause) = cause(event) {
+    if let Some(cause) = cause(record) {
       fields.push(("cause", cause));
     }
-    let target = event
-      .logger_name()
-      .unwrap_or_else(|| event.actor_log_class().map_or(event.log_source(), |class| class.type_name()));
-    emit(level, target, fields, &attributes);
+    emit(level, record.logger_name(), fields, &record.mdc(self.system.as_ref()));
   }
 }
 
@@ -152,7 +125,7 @@ impl Actor for TracingLogger {
     let path = context.self_ref().path();
     let address = path.root().address();
     let uid = context.system().uid().to_string();
-    self.system = Some(SystemOrigin {
+    self.system = Some(Slf4jSystem {
       name: String::from(address.system()),
       address: AddressDisplay::new(address).to_string(),
       uid,
@@ -162,14 +135,8 @@ impl Actor for TracingLogger {
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     // Anything else is unhandled, as Pekko's partial `receive` leaves it.
-    if let Some(event) = message.downcast_ref::<Error>() {
-      self.log(Level::ERROR, event);
-    } else if let Some(event) = message.downcast_ref::<Warning>() {
-      self.log(Level::WARN, event);
-    } else if let Some(event) = message.downcast_ref::<Info>() {
-      self.log(Level::INFO, event);
-    } else if let Some(event) = message.downcast_ref::<Debug>() {
-      self.log(Level::DEBUG, event);
+    if let Some(event) = downcast_log_event(&message) {
+      self.log(event);
     } else if message.is::<InitializeLogger>() {
       emit(
         Level::INFO,
@@ -185,36 +152,14 @@ impl Actor for TracingLogger {
   }
 }
 
-/// Returns the text logged as the event's message.
-///
-/// Mirrors `Slf4jLogger.receive` (Slf4jLogger.scala:94-128): a missing
-/// message of an event that is logged with its cause is replaced by the
-/// cause's message, and a message that is still missing is logged as `null`.
-/// [`LogEvent::has_throwable`] tells which events are logged with their cause.
-fn message(event: &dyn LogEvent) -> &str {
-  event.message().or_else(|| event.cause_message().filter(|_| event.has_throwable())).unwrap_or("null")
-}
-
-/// Returns the cause of `event` as Pekko's SLF4J backends print a
-/// `Throwable` without its stack: `<name>: <message>`, or the name alone
-/// when the event does not carry the cause's message.
-///
-/// Mirrors which events `Slf4jLogger.receive` logs with a `Throwable`
-/// (Slf4jLogger.scala:94-128), as [`LogEvent::has_throwable`] tells. An error
-/// leaves out `Error.NoCause`, and no cause that is only called `NoCause`.
-fn cause(event: &dyn LogEvent) -> Option<String> {
-  if !event.has_throwable() {
-    return None;
-  }
-  let name = event.cause_name().unwrap_or("Throwable");
-  Some(match event.cause_message() {
+/// Returns the throwable of `record` as Pekko's SLF4J backends print it without
+/// its stack: `<name>: <message>`, or the name alone when it has no message.
+fn cause(record: Slf4jRecord<'_>) -> Option<String> {
+  let name = record.cause_name()?;
+  Some(match record.cause_message() {
     | Some(message) => format!("{name}: {message}"),
     | None => String::from(name),
   })
-}
-
-fn insert_mdc(attributes: &mut BTreeMap<String, String>, mdc: &Mdc) {
-  attributes.extend(mdc.iter().map(|(key, value)| (key.clone(), value.to_string())));
 }
 
 /// Sends one `tracing` event of `level` for `target` with the event's own

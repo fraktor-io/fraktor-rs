@@ -19,6 +19,8 @@
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 
+use crate::kernel::message::Message;
+
 /// Mapped Diagnostic Context map carried by log events, mirroring
 /// `org.apache.pekko.event.Logging.MDC`, which is `Map[String, Any]`.
 ///
@@ -47,6 +49,7 @@ mod logging_receive;
 pub mod marker;
 mod mdc_value;
 mod no_logging;
+pub mod slf4j;
 pub mod std_out;
 mod warning;
 
@@ -75,4 +78,22 @@ pub use warning::Warning;
 /// Mirrors `org.apache.pekko.event.Logging.emptyMDC`.
 pub fn empty_mdc() -> Mdc {
   Mdc::new()
+}
+
+/// Returns the log event that `message` carries, or `None` for any other message.
+///
+/// Stands for the type test `case event: LogEvent` of Pekko's loggers
+/// (`event/Logging.scala:1155-1160`), since the four kinds of the kernel are
+/// types of their own here.
+pub fn downcast_log_event(message: &Message) -> Option<&dyn LogEvent> {
+  if let Some(event) = message.downcast_ref::<Error>() {
+    return Some(event);
+  }
+  if let Some(event) = message.downcast_ref::<Warning>() {
+    return Some(event);
+  }
+  if let Some(event) = message.downcast_ref::<Info>() {
+    return Some(event);
+  }
+  message.downcast_ref::<Debug>().map(|event| event as &dyn LogEvent)
 }
