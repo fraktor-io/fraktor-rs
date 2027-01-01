@@ -19,6 +19,7 @@
 use alloc::vec::Vec;
 use core::borrow::Borrow;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_remote_domain::compression_table::{CompressionIndex, TableVersion};
 
 use super::DecompressionTable;
@@ -28,14 +29,14 @@ use super::DecompressionTable;
 pub struct CompressionTable<T> {
   origin_uid: u64,
   version: TableVersion,
-  dictionary: Vec<(T, u32)>,
+  dictionary: DropOneByOne<Vec<(T, u32)>>,
 }
 
 impl<T: PartialEq> CompressionTable<T> {
   /// The table `version` of `origin_uid`.
   #[must_use]
   pub const fn new(origin_uid: u64, version: TableVersion, dictionary: Vec<(T, u32)>) -> Self {
-    Self { origin_uid, version, dictionary }
+    Self { origin_uid, version, dictionary: DropOneByOne(dictionary) }
   }
 
   /// The empty table `0`.

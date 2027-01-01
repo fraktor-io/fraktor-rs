@@ -20,6 +20,7 @@
 use alloc::{collections::VecDeque, vec::Vec};
 use core::mem::replace;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_remote_domain::compression_table::{InboundTableVersions, TableSlot, TableVersion};
 
 use super::{DecompressionTable, UnknownCompressionId};
@@ -30,16 +31,22 @@ use super::{DecompressionTable, UnknownCompressionId};
 pub struct InboundCompression<T> {
   origin_uid: u64,
   versions: InboundTableVersions,
-  active: Vec<T>,
-  old: VecDeque<Vec<T>>,
-  next: Option<Vec<T>>,
+  active: DropOneByOne<Vec<T>>,
+  old: VecDeque<DropOneByOne<Vec<T>>>,
+  next: Option<DropOneByOne<Vec<T>>>,
 }
 
 impl<T: Clone> InboundCompression<T> {
   /// `Tables.empty` for `origin_uid`.
   #[must_use]
   pub const fn new(origin_uid: u64) -> Self {
-    Self { origin_uid, versions: InboundTableVersions::new(), active: Vec::new(), old: VecDeque::new(), next: None }
+    Self {
+      origin_uid,
+      versions: InboundTableVersions::new(),
+      active: DropOneByOne(Vec::new()),
+      old: VecDeque::new(),
+      next: None,
+    }
   }
 
   /// The peer UID the tables belong to.
@@ -57,7 +64,7 @@ impl<T: Clone> InboundCompression<T> {
   /// The active table.
   #[must_use]
   pub fn active(&self) -> DecompressionTable<T> {
-    DecompressionTable::new(self.origin_uid, self.versions.active(), self.active.clone())
+    DecompressionTable::new(self.origin_uid, self.versions.active(), self.active.0.clone())
   }
 
   /// The old tables, most recent first.
@@ -68,7 +75,7 @@ impl<T: Clone> InboundCompression<T> {
       .old_versions()
       .iter()
       .zip(&self.old)
-      .map(|(version, entries)| DecompressionTable::new(self.origin_uid, *version, entries.clone()))
+      .map(|(version, entries)| DecompressionTable::new(self.origin_uid, *version, entries.0.clone()))
       .collect()
   }
 
@@ -78,7 +85,7 @@ impl<T: Clone> InboundCompression<T> {
     self
       .next
       .as_ref()
-      .map(|entries| DecompressionTable::new(self.origin_uid, self.versions.next_version(), entries.clone()))
+      .map(|entries| DecompressionTable::new(self.origin_uid, self.versions.next_version(), entries.0.clone()))
   }
 
   /// Advertises `entries` as the next table and returns its version; `None` while another
@@ -86,7 +93,7 @@ impl<T: Clone> InboundCompression<T> {
   pub fn advertise(&mut self, entries: Vec<T>) -> Option<TableVersion> {
     let versions = self.versions.start_advertisement()?;
     self.versions = versions;
-    self.next = Some(entries);
+    self.next = Some(DropOneByOne(entries));
     Some(versions.next_version())
   }
 

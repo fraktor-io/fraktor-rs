@@ -27,6 +27,7 @@ use alloc::{
 use core::iter;
 
 use fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_remote_domain::association_state::{OutboundMessageKind, OutboundSendDecision};
 
 use super::{LargeMessageError, StreamLaneDecision};
@@ -47,9 +48,9 @@ pub struct LargeMessageRouter<M> {
   maximum_frame_size: usize,
   maximum_large_frame_size: usize,
   cached_queue_index: BTreeMap<String, usize>,
-  control_queue: VecDeque<M>,
-  large_queue: VecDeque<M>,
-  ordinary_queues: Vec<VecDeque<M>>,
+  control_queue: DropOneByOne<VecDeque<M>>,
+  large_queue: DropOneByOne<VecDeque<M>>,
+  ordinary_queues: Vec<DropOneByOne<VecDeque<M>>>,
 }
 
 impl<M> LargeMessageRouter<M> {
@@ -84,9 +85,9 @@ impl<M> LargeMessageRouter<M> {
       maximum_frame_size: Self::DEFAULT_MAX_FRAME_SIZE,
       maximum_large_frame_size: Self::DEFAULT_MAX_LARGE_FRAME_SIZE,
       cached_queue_index: BTreeMap::new(),
-      control_queue: VecDeque::new(),
-      large_queue: VecDeque::new(),
-      ordinary_queues: vec![VecDeque::new()],
+      control_queue: DropOneByOne::default(),
+      large_queue: DropOneByOne::default(),
+      ordinary_queues: vec![DropOneByOne::default()],
     }
   }
 
@@ -115,7 +116,7 @@ impl<M> LargeMessageRouter<M> {
     let large_destinations = destination_index(&large_destinations)?;
     let mut ordinary_queues = Vec::with_capacity(outbound_lanes);
     for _ in 0..outbound_lanes {
-      ordinary_queues.push(VecDeque::new());
+      ordinary_queues.push(DropOneByOne::default());
     }
     Ok(Self {
       priority_destinations: WildcardIndex::new(),
@@ -125,8 +126,8 @@ impl<M> LargeMessageRouter<M> {
       maximum_frame_size,
       maximum_large_frame_size,
       cached_queue_index: BTreeMap::new(),
-      control_queue: VecDeque::new(),
-      large_queue: VecDeque::new(),
+      control_queue: DropOneByOne::default(),
+      large_queue: DropOneByOne::default(),
       ordinary_queues,
     })
   }
@@ -325,7 +326,7 @@ impl<M> LargeMessageRouter<M> {
 
   /// Polls the next queued ordinary message on `lane` (`streamId = 2`).
   pub fn poll_ordinary(&mut self, lane: usize) -> Option<M> {
-    self.ordinary_queues.get_mut(lane).and_then(VecDeque::pop_front)
+    self.ordinary_queues.get_mut(lane).and_then(|queue| queue.pop_front())
   }
 
   /// Polls the next queued large message (`streamId = 3`).
@@ -342,7 +343,7 @@ impl<M> LargeMessageRouter<M> {
   /// Total number of pending messages across all ordinary lanes.
   #[must_use]
   pub fn pending_ordinary(&self) -> usize {
-    self.ordinary_queues.iter().map(VecDeque::len).sum()
+    self.ordinary_queues.iter().map(|queue| queue.len()).sum()
   }
 
   /// Number of pending messages in the large-message queue.

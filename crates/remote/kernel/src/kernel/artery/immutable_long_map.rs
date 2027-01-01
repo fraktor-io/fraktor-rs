@@ -17,20 +17,26 @@
 //! Sorted-array immutable map keyed by `i64` (`ImmutableLongMap.scala`).
 
 use alloc::vec::Vec;
-use core::{fmt, iter::Copied, slice::Iter};
+use core::{
+  fmt,
+  hash::{Hash, Hasher},
+  iter::Copied,
+  slice::Iter,
+};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
 /// Specialized immutable map for `i64` keys backed by sorted parallel arrays.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImmutableLongMap<V> {
   keys: Vec<i64>,
-  values: Vec<V>,
+  values: DropOneByOne<Vec<V>>,
 }
 
 impl<V> ImmutableLongMap<V> {
   /// Creates an empty map.
   #[must_use]
   pub const fn empty() -> Self {
-    Self { keys: Vec::new(), values: Vec::new() }
+    Self { keys: Vec::new(), values: DropOneByOne(Vec::new()) }
   }
 
   /// Returns the number of entries in this map.
@@ -97,6 +103,13 @@ impl<V> ImmutableLongMap<V> {
     keys.remove(index);
     values.remove(index);
     Self { keys, values }
+  }
+}
+
+impl<V: Hash> Hash for ImmutableLongMap<V> {
+  fn hash<H: Hasher>(&self, state: &mut H) {
+    self.keys.hash(state);
+    self.values.0.hash(state);
   }
 }
 

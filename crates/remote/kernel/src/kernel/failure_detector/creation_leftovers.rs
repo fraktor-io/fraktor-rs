@@ -22,13 +22,14 @@
 use alloc::{collections::BTreeMap, vec::Vec};
 use core::mem;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::sync::{Arc, LockCell};
 
 /// The detectors of the resources `K`, which a registry replaces as a whole.
-pub(super) type Table<K, D> = BTreeMap<K, Arc<D>>;
+pub(super) type Table<K, D> = DropOneByOne<BTreeMap<K, Arc<D>>>;
 
 /// Keeps tables and detectors until the outermost creation has left the creation lock.
 pub(super) struct CreationLeftovers<K, D> {
@@ -43,13 +44,13 @@ struct State<K, D> {
 
 /// Tables and detectors that may have no other user.
 pub(super) struct Kept<K, D> {
-  tables: Vec<Arc<Table<K, D>>>,
-  detectors: Vec<Arc<D>>,
+  tables: DropOneByOne<Vec<Arc<Table<K, D>>>>,
+  detectors: DropOneByOne<Vec<Arc<D>>>,
 }
 
 impl<K, D> Kept<K, D> {
   pub(super) const fn new() -> Self {
-    Self { tables: Vec::new(), detectors: Vec::new() }
+    Self { tables: DropOneByOne(Vec::new()), detectors: DropOneByOne(Vec::new()) }
   }
 
   /// Keeps `table`, and returns it for use.

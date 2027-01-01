@@ -20,13 +20,14 @@
 use alloc::{collections::BTreeMap, string::String};
 
 use super::FailureDetector;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
 /// Registry mapping monitored resource keys to their lazily created [`FailureDetector`] instances
 /// (`DefaultFailureDetectorRegistry.scala:27-99`).
 ///
 /// It has one owner. Threads share a [`DefaultFailureDetectorRegistry`](super::DefaultFailureDetectorRegistry).
 pub struct FailureDetectorRegistry<K, F, D> {
-  detectors: BTreeMap<K, D>,
+  detectors: DropOneByOne<BTreeMap<K, D>>,
   factory: F,
   resource_name: Option<fn(&K) -> String>,
 }
@@ -40,7 +41,7 @@ where
   /// Creates an empty registry using `factory` to construct detectors on first heartbeat.
   #[must_use]
   pub const fn new(factory: F) -> Self {
-    Self { detectors: BTreeMap::new(), factory, resource_name: None }
+    Self { detectors: DropOneByOne(BTreeMap::new()), factory, resource_name: None }
   }
 
   /// Gives each new detector the name of its resource as its [address](FailureDetector::set_address)

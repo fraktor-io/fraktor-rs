@@ -23,6 +23,7 @@ use alloc::{
 };
 use core::mem;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_remote_domain::{
   artery_control_stage::{incarnation_step, IncarnationStep},
   association_state::AssociationIncarnation,
@@ -53,16 +54,16 @@ pub struct SystemMessageDelivery<T> {
   incarnation: u32,
   phase: DeliveryPhase,
   window: DeliveryWindow,
-  unacknowledged: VecDeque<SystemMessageEnvelope<T>>,
-  resend_queue: VecDeque<DeliveryItem<T>>,
+  unacknowledged: DropOneByOne<VecDeque<SystemMessageEnvelope<T>>>,
+  resend_queue: DropOneByOne<VecDeque<DeliveryItem<T>>>,
   idle: bool,
   ack_age: u32,
   give_up_age: u32,
-  dead_letters: Vec<T>,
+  dead_letters: DropOneByOne<Vec<T>>,
   quarantine_on_stop: bool,
   decision: DeliveryDecision,
   waiting_replies: VecDeque<AdmittedReply>,
-  control_queue: VecDeque<QueuedControl<T>>,
+  control_queue: DropOneByOne<VecDeque<QueuedControl<T>>>,
   queue_capacity: usize,
   demand: bool,
 }
@@ -80,16 +81,16 @@ impl<T> SystemMessageDelivery<T> {
       incarnation: AssociationIncarnation::INITIAL_INCARNATION,
       phase: DeliveryPhase::Open,
       window: DeliveryWindow::new(capacity),
-      unacknowledged: VecDeque::new(),
-      resend_queue: VecDeque::new(),
+      unacknowledged: DropOneByOne(VecDeque::new()),
+      resend_queue: DropOneByOne(VecDeque::new()),
       idle: false,
       ack_age: 0,
       give_up_age,
-      dead_letters: Vec::new(),
+      dead_letters: DropOneByOne(Vec::new()),
       quarantine_on_stop: false,
       decision: DeliveryDecision::None,
       waiting_replies: VecDeque::new(),
-      control_queue: VecDeque::new(),
+      control_queue: DropOneByOne(VecDeque::new()),
       queue_capacity,
       demand: true,
     }
@@ -131,7 +132,7 @@ impl<T> SystemMessageDelivery<T> {
   /// Unacknowledged envelopes retained in monotonic sequence order.
   #[must_use]
   pub const fn unacknowledged(&self) -> &VecDeque<SystemMessageEnvelope<T>> {
-    &self.unacknowledged
+    &self.unacknowledged.0
   }
 
   /// Next sequence number queued for resend, if a resend batch or idle-buffered send is active. Messages
@@ -168,7 +169,7 @@ impl<T> SystemMessageDelivery<T> {
   /// them after every call that can route some. They do not pile up over the restarts of the stage then.
   #[must_use = "the payloads are gone from the stage"]
   pub fn take_dead_letters(&mut self) -> Vec<T> {
-    mem::take(&mut self.dead_letters)
+    mem::take(&mut self.dead_letters).into_inner()
   }
 
   /// Whether the caller has to quarantine the peer because system messages were still unacknowledged or
@@ -194,7 +195,7 @@ impl<T> SystemMessageDelivery<T> {
   /// System messages and clear notices that [`Self::take_next`] has not handled yet, oldest first.
   #[must_use]
   pub const fn control_queue(&self) -> &VecDeque<QueuedControl<T>> {
-    &self.control_queue
+    &self.control_queue.0
   }
 
   /// Whether the stage has asked for the next entry of the control queue already. It then takes one
@@ -248,8 +249,8 @@ impl<T> SystemMessageDelivery<T> {
     self.demand = true;
     Some(match self.control_queue.pop_front()? {
       | QueuedControl::System(payload) => self.push_system(payload, !self.idle),
-      | QueuedControl::Clear(incarnation) => {
-        TakeOutcome::ClearHandled { cleared: self.clear_into(incarnation, self.peer_incarnation, &mut Vec::new()) }
+      | QueuedControl::Clear(incarnation) => TakeOutcome::ClearHandled {
+        cleared: self.clear_into(incarnation, self.peer_incarnation, &mut DropOneByOne::default()),
       },
     })
   }
@@ -264,7 +265,7 @@ impl<T> SystemMessageDelivery<T> {
       return self.overflow(payload);
     }
     self.demand = false;
-    self.observe_incarnation_into(self.peer_incarnation, &mut Vec::new());
+    self.observe_incarnation_into(self.peer_incarnation, &mut DropOneByOne::default());
     if self.is_deadline_expired() {
       self.discard_and_stop();
       self.decision = DeliveryDecision::Expired;
@@ -353,7 +354,7 @@ impl<T> SystemMessageDelivery<T> {
   /// Returns `None` when no reply waits.
   pub fn apply_reply(&mut self) -> Option<DeliveryDecision> {
     let reply = self.waiting_replies.pop_front()?.reply();
-    Some(self.apply_admitted_into(reply, &mut Vec::new()))
+    Some(self.apply_admitted_into(reply, &mut DropOneByOne::default()))
   }
 
   /// Applies a reply whose UID was checked when it arrived, and hands the envelopes it lets go of to
@@ -399,7 +400,7 @@ impl<T> SystemMessageDelivery<T> {
       self.decision = DeliveryDecision::Expired;
       return true;
     }
-    for env in &self.unacknowledged {
+    for env in self.unacknowledged.iter() {
       self.resend_queue.push_back(DeliveryItem::Sequenced(env.clone()));
     }
     true
@@ -411,7 +412,7 @@ impl<T> SystemMessageDelivery<T> {
   ///
   /// Returns `None` while stopped, idle, or empty.
   pub fn resend(&mut self) -> Option<DeliveryItem<T>> {
-    self.resend_into(self.peer_incarnation, &mut Vec::new())
+    self.resend_into(self.peer_incarnation, &mut DropOneByOne::default())
   }
 
   /// [`Self::resend`] for the `current` incarnation of the association that hands the entries it lets go
@@ -450,7 +451,7 @@ impl<T> SystemMessageDelivery<T> {
   /// system messages that still wait there go to the dead letters, and the caller has to quarantine the
   /// peer for them (`SendQueue.scala:112-125`, `Association.scala:793-798`).
   pub fn upstream_finished(&mut self) -> bool {
-    self.upstream_finished_into(&mut Vec::new())
+    self.upstream_finished_into(&mut DropOneByOne::default())
   }
 
   /// [`Self::upstream_finished`] that hands the envelopes it lets go of to `released`.
@@ -479,7 +480,7 @@ impl<T> SystemMessageDelivery<T> {
   /// Abruptly stops the stage, dead-lettering any remaining unacknowledged envelopes and recording
   /// `quarantine_on_stop` if unacknowledged messages were present.
   pub fn stop(&mut self) -> bool {
-    self.stop_into(&mut Vec::new())
+    self.stop_into(&mut DropOneByOne::default())
   }
 
   /// [`Self::stop`] that hands the envelopes it lets go of to `released`.
@@ -550,7 +551,7 @@ impl<T> SystemMessageDelivery<T> {
   }
 
   /// Routes the unacknowledged payloads to the dead letters and returns the copies queued for resend.
-  fn clear_queues(&mut self) -> VecDeque<DeliveryItem<T>> {
+  fn clear_queues(&mut self) -> DropOneByOne<VecDeque<DeliveryItem<T>>> {
     for env in self.unacknowledged.drain(..) {
       self.dead_letters.push(env.into_payload());
     }
@@ -567,13 +568,13 @@ impl<T> SystemMessageDelivery<T> {
     self.decision = DeliveryDecision::None;
   }
 
-  fn stop_stage_clean(&mut self) -> VecDeque<DeliveryItem<T>> {
+  fn stop_stage_clean(&mut self) -> DropOneByOne<VecDeque<DeliveryItem<T>>> {
     self.phase = DeliveryPhase::Stopped;
     self.waiting_replies.clear();
     mem::take(&mut self.resend_queue)
   }
 
-  fn discard_and_stop(&mut self) -> VecDeque<DeliveryItem<T>> {
+  fn discard_and_stop(&mut self) -> DropOneByOne<VecDeque<DeliveryItem<T>>> {
     let had_pending = !self.window.is_empty();
     let released = self.clear_queues();
     self.end_control_queue();

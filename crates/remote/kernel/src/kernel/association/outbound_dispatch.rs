@@ -19,20 +19,21 @@
 use alloc::vec::Vec;
 
 use crate::kernel::control::HandshakeReq;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
 /// Outbound actions produced by a single `AssociationRegistry::send` call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutboundDispatch<M> {
   association_id: u32,
   handshake_req: Option<HandshakeReq>,
-  delivered: Vec<M>,
+  delivered: DropOneByOne<Vec<M>>,
 }
 
 impl<M> OutboundDispatch<M> {
   /// Constructs a dispatch result for `association_id`.
   #[must_use]
   pub const fn new(association_id: u32, handshake_req: Option<HandshakeReq>, delivered: Vec<M>) -> Self {
-    Self { association_id, handshake_req, delivered }
+    Self { association_id, handshake_req, delivered: DropOneByOne(delivered) }
   }
 
   /// Identifier of the target remote association.

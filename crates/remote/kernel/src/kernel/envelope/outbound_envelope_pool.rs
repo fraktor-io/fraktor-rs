@@ -19,6 +19,7 @@
 use super::{OutboundEnvelope, ReusableOutboundEnvelope};
 use crate::kernel::sync::LockCell;
 use alloc::{boxed::Box, collections::VecDeque};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::sync::{Arc, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -27,20 +28,20 @@ type Slot<M> = Box<Option<OutboundEnvelope<M>>>;
 /// Bounded pool of reusable envelope slots shared by the send queue and encoder.
 pub struct OutboundEnvelopePool<M> {
   capacity: usize,
-  idle: LockCell<VecDeque<Slot<M>>>,
+  idle: LockCell<DropOneByOne<VecDeque<Slot<M>>>>,
 }
 
 impl<M> OutboundEnvelopePool<M> {
   /// Creates a pool retaining at most `capacity` idle slots.
   #[must_use]
   pub fn new(capacity: usize) -> Self {
-    Self { capacity, idle: LockCell::new(SpinLockFactory.new_lock(), VecDeque::new()) }
+    Self { capacity, idle: LockCell::new(SpinLockFactory.new_lock(), DropOneByOne::default()) }
   }
 
   /// Fills an idle slot or allocates a new one when the pool is empty.
   #[must_use]
   pub fn acquire(self: &Arc<Self>, envelope: OutboundEnvelope<M>) -> ReusableOutboundEnvelope<M> {
-    let mut slot = self.idle.with(VecDeque::pop_front).unwrap_or_default();
+    let mut slot = self.idle.with(|idle| idle.pop_front()).unwrap_or_default();
     *slot = Some(envelope);
     ReusableOutboundEnvelope::new(Arc::clone(self), slot)
   }

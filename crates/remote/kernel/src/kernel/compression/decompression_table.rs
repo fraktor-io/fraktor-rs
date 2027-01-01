@@ -18,6 +18,7 @@
 
 use alloc::vec::Vec;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_remote_domain::compression_table::{CompressionIndex, TableVersion};
 
 use super::UnknownCompressionId;
@@ -27,14 +28,14 @@ use super::UnknownCompressionId;
 pub struct DecompressionTable<T> {
   origin_uid: u64,
   version: TableVersion,
-  entries: Vec<T>,
+  entries: DropOneByOne<Vec<T>>,
 }
 
 impl<T> DecompressionTable<T> {
   /// The table `version` of `origin_uid` with `entries` in id order.
   #[must_use]
   pub const fn new(origin_uid: u64, version: TableVersion, entries: Vec<T>) -> Self {
-    Self { origin_uid, version, entries }
+    Self { origin_uid, version, entries: DropOneByOne(entries) }
   }
 
   /// The UID of the system that owns the table.

@@ -17,19 +17,20 @@
 //! Bounded FIFO queue injected into [`super::SendQueue`] (`SendQueue.scala:42-44`).
 
 use alloc::{collections::VecDeque, vec::Vec};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
 /// Bounded FIFO buffer that can be populated before injection into [`super::SendQueue`].
 #[derive(Debug, PartialEq, Eq)]
 pub struct SendQueueBuffer<T> {
   capacity: usize,
-  items: VecDeque<T>,
+  items: DropOneByOne<VecDeque<T>>,
 }
 
 impl<T> SendQueueBuffer<T> {
   /// Creates an empty bounded buffer with maximum length `capacity`.
   #[must_use]
   pub fn new(capacity: usize) -> Self {
-    Self { capacity, items: VecDeque::with_capacity(capacity) }
+    Self { capacity, items: DropOneByOne(VecDeque::with_capacity(capacity)) }
   }
 
   /// Appends `message` when space is available, returning `Err(message)` when full.

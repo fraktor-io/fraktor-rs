@@ -19,6 +19,7 @@
 use alloc::vec::Vec;
 
 use fraktor_actor_domain::actor::Address;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
 use crate::kernel::control::HandshakeReq;
 
@@ -26,7 +27,7 @@ use crate::kernel::control::HandshakeReq;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TickOutcome<M> {
   retry_requests: Vec<HandshakeReq>,
-  dead_letters: Vec<(Address, M)>,
+  dead_letters: DropOneByOne<Vec<(Address, M)>>,
   timed_out: Vec<Address>,
 }
 
@@ -38,7 +39,7 @@ impl<M> TickOutcome<M> {
     dead_letters: Vec<(Address, M)>,
     timed_out: Vec<Address>,
   ) -> Self {
-    Self { retry_requests, dead_letters, timed_out }
+    Self { retry_requests, dead_letters: DropOneByOne(dead_letters), timed_out }
   }
 
   /// `HandshakeReq` messages to retransmit while waiting for replies.

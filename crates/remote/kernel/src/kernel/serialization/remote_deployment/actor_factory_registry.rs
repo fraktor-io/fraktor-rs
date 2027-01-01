@@ -140,6 +140,7 @@ impl ActorFactoryRegistry {
   /// [`RemoteDeploymentError::NotRegistered`] without a factory of this name, and
   /// [`RemoteDeploymentError::UnsuitableArguments`] when the factory does not take `args`.
   pub fn props(&self, class_name: &str, args: Vec<Message>) -> Result<RemoteProps, RemoteDeploymentError> {
+    let args = DropOneByOne(args);
     let Some(registration) = self.factories.get(class_name) else {
       return Err(RemoteDeploymentError::NotRegistered { class_name: String::from(class_name) });
     };
