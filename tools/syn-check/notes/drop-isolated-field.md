@@ -49,7 +49,7 @@ A new field therefore fails until somebody decides. A guarded file or type that 
 
 ## The ratchet: `drop-isolation.lock`
 
-`tools/syn-check/drop-isolation.lock` lists what `main` already had. It also has the rows of [`testkit-assertion-drop`](testkit-assertion-drop.md), which follow the same rules. A row is `<rule> <path> <count> #<issue>`, and the count is exact. `cohesion_domain::judge` gives the verdict with a limit of 0. Its theorems in `tools/lean/tooling/Cohesion.lean` hold for every limit.
+`tools/syn-check/drop-isolation.lock` lists what `main` already had. It also has the rows of [`testkit-assertion-drop`](testkit-assertion-drop.md) and [`drop-isolated-local`](drop-isolated-local.md), which follow the same rules. A row is `<rule> <path> <count> #<issue>`, and the count is exact. `cohesion_domain::judge` gives the verdict with a limit of 0. Its theorems in `tools/lean/tooling/Cohesion.lean` hold for every limit.
 
 | Situation | Verdict | Result |
 |---|---|---|
@@ -66,13 +66,14 @@ A new field therefore fails until somebody decides. A guarded file or type that 
 - A missing lock has no rows. That lets the change that deletes the file pass the checker of its base.
 - The checker of the base skips rows of a rule it does not know, so a later rule can land together with its rows. The binary's own lock and `syn-check lock-issues` reject such a row.
 - In GitHub Actions the run also prints one `::warning::` annotation for each rule with the number of findings that are left.
-- Without any row, each run prints `warning[empty-drop-isolation-lock]` until somebody deletes the file and `src/drop_isolation.rs`. Both rules then stay as plain errors.
-- Each row names the open issue that removes it: #4089 for the actor and coordination crates, #4090 for remote, cluster, discovery and edge, #4091 for stream, and #4092 for persistence. `syn-check lock-issues` rejects a row whose issue is closed.
+- Without any row, each run prints `warning[empty-drop-isolation-lock]` until somebody deletes the file and `src/drop_isolation.rs`. The three rules then stay as plain errors.
+- Each row names the open issue that removes it. For this rule and `testkit-assertion-drop` that is #4089 for the actor and coordination crates, #4090 for remote, cluster, discovery and edge, #4091 for stream, and #4092 for persistence. The rows of `drop-isolated-local` name #4157. `syn-check lock-issues` rejects a row whose issue is closed.
 
 ## What it does not see
 
 - A payload name that is missing from the table, or that an alias in another file hides.
-- Two single values side by side, a tuple, an array or a slice of user values, the captures of a closure, and a local variable, outside the guarded types.
+- Two single values side by side, a tuple, an array or a slice of user values, and the captures of a closure, outside the guarded types.
+- A local variable or a parameter. [`drop-isolated-local`](drop-isolated-local.md) reads the parameters.
 - Code that a macro generates.
 
 It compares the last segment of a path with fixed names, and resolves no names. So it also finds harmless fields, such as a generic key that never panics, or a queue that its owner drains value by value. Wrapping them is right and cheap. There is no suppression comment (#1044).

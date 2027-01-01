@@ -15,7 +15,7 @@ use crate::{
   position::Position,
   remediation::Remediation,
   report::Report,
-  rules::{drop_isolated_field, testkit_assertion_drop},
+  rules::{drop_isolated_field, drop_isolated_local, testkit_assertion_drop},
   run_error::RunError,
   violation::Violation,
 };
@@ -25,7 +25,7 @@ const EMBEDDED: &str = include_str!("../drop-isolation.lock");
 const EMPTY_LOCK: &str = "empty-drop-isolation-lock";
 
 /// The rules whose findings the lock may cover.
-const RULES: [&str; 2] = [drop_isolated_field::ID, testkit_assertion_drop::ID];
+const RULES: [&str; 3] = [drop_isolated_field::ID, testkit_assertion_drop::ID, drop_isolated_local::ID];
 
 /// A rule and a file, relative to the checkout.
 type Key = (String, PathBuf);

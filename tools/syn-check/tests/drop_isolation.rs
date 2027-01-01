@@ -15,6 +15,11 @@ const FILE: &str = "crates/demo/kernel/src/queue.rs";
 const ROW: &str = "drop-isolated-field crates/demo/kernel/src/queue.rs";
 const KIT: &str = "crates/demo-testkit/bundle/src/inbox.rs";
 const KIT_ROW: &str = "testkit-assertion-drop crates/demo-testkit/bundle/src/inbox.rs";
+const STAGE: &str = "crates/demo/kernel/src/stage.rs";
+const STAGE_ROW: &str = "drop-isolated-local crates/demo/kernel/src/stage.rs";
+
+/// The issue of each `drop-isolated-local` row, whatever its crate group is.
+const LOCAL_BURN_DOWN: &str = "#4157";
 
 struct Sandbox(PathBuf);
 
@@ -55,11 +60,20 @@ impl Sandbox {
     self
   }
 
+  /// Gives the candidate a function with `count` unguarded parameters, each of which is a finding.
+  fn stage(self, count: usize) -> Self {
+    let path = self.0.join("candidate").join(STAGE);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let params: String = (0..count).map(|index| format!("  p{index}: T,\n")).collect();
+    fs::write(path, format!("fn new<T>(\n{params}) {{\n  assert!(ok);\n}}\n")).unwrap();
+    self
+  }
+
   fn run(&self, args: &[&str], github: Option<&str>) -> process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_syn-check"));
     command
       .current_dir(self.0.join("candidate"))
-      .args(["--rules", "drop-isolated-field,testkit-assertion-drop"])
+      .args(["--rules", "drop-isolated-field,testkit-assertion-drop,drop-isolated-local"])
       .args(args);
     command.env_remove("GITHUB_ACTIONS");
     if let Some(value) = github {
@@ -107,6 +121,12 @@ fn found(count: usize, note: &str) -> Vec<String> {
 fn taken(count: usize, note: &str) -> Vec<String> {
   let message = "hands out user values outside `DropOneByOne`";
   (0..count).map(|index| format!("{KIT}: `take{index}` {message}{note}")).collect()
+}
+
+/// The findings of [`Sandbox::stage`], each with `note` behind it.
+fn held(count: usize, note: &str) -> Vec<String> {
+  let message = "does not go into `UserValue::new` or `DropOneByOne` first, and `assert!` can panic";
+  (0..count).map(|index| format!("{STAGE}: `p{index}` of `new` {message}{note}")).collect()
 }
 
 fn at_lock(problem: &str) -> Vec<String> {
@@ -255,6 +275,39 @@ fn the_rows_of_the_test_kit_rule_follow_the_same_ratchet() {
   );
 }
 
+/// Each verdict for `drop-isolated-local`, whose rows stand behind those of the other two rules.
+#[test]
+fn the_rows_of_the_local_rule_follow_the_same_ratchet() {
+  let lock = |count: u32| format!("{}{STAGE_ROW} {count} #4157\n", row(1));
+  let judged = |base: &str, candidate: &str, count| {
+    let sandbox = Sandbox::new(Some(base), Some(candidate)).file(FILE, 1).stage(count);
+    let (code, errors, warnings, stderr) = sandbox.judged();
+    assert_eq!(stderr, "");
+    (code, errors, warnings)
+  };
+  let tracked = |count| [found(1, " (tracked in #4089)"), held(count, " (tracked in #4157)")].concat();
+  assert_eq!(judged(&lock(2), &lock(2), 2), (Some(0), vec![], tracked(2)), "clean");
+  assert_eq!(judged(&row(1), &row(1), 2), (Some(1), held(2, ""), tracked(0)), "overflow");
+  let growth = held(3, " (3 findings, the lock has 2)");
+  assert_eq!(judged(&lock(2), &lock(2), 3), (Some(1), growth, tracked(0)), "growth");
+  let left = at_lock(&format!("row `{STAGE} 2` has 1 findings left"));
+  assert_eq!(judged(&lock(2), &lock(2), 1), (Some(1), left, tracked(1)), "tighten");
+  let stale = at_lock(&format!("row `{STAGE} 2` has no finding left"));
+  assert_eq!(judged(&lock(2), &lock(2), 0), (Some(1), stale, tracked(0)), "stale");
+  let new = at_lock(&format!("row `{STAGE} 2` is absent from the base lock"));
+  assert_eq!(judged(&row(1), &lock(2), 2), (Some(1), new, tracked(2)), "new");
+  let raised = at_lock(&format!("row `{STAGE} 2` is above the 1 of the base lock"));
+  assert_eq!(judged(&lock(1), &lock(2), 2), (Some(1), raised, tracked(2)), "raised");
+
+  let annotated = Sandbox::new(Some(&lock(2)), Some(&lock(2))).file(FILE, 1).stage(2);
+  let args = ["--cohesion-base-lock", "../base/tools/syn-check/cohesion.lock", "crates"];
+  let annotation = |rule: &str, count| format!("::warning title={rule}::{LOCK}: {count} findings are left\n");
+  assert_eq!(
+    String::from_utf8(annotated.run(&args, Some("true")).stderr).unwrap(),
+    annotation("drop-isolated-field", 1) + &annotation("drop-isolated-local", 2)
+  );
+}
+
 #[test]
 fn a_malformed_row_stops_the_run() {
   for bad in [
@@ -297,6 +350,10 @@ fn each_row_names_the_burn_down_issue_of_its_crate_group() {
   for own in OWN_LOCK.lines().filter(|line| !line.starts_with('#')) {
     let fields: Vec<&str> = own.split(' ').collect();
     let group = Path::new(fields[1]).iter().nth(1).unwrap().to_str().unwrap();
+    if fields[0] == "drop-isolated-local" {
+      assert_eq!(fields[3], LOCAL_BURN_DOWN, "{own}");
+      continue;
+    }
     let issue = match group.split('-').next().unwrap() {
       | "actor" | "coordination" => "#4089",
       | "remote" | "cluster" | "discovery" | "edge" => "#4090",

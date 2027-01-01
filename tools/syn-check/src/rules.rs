@@ -1,9 +1,11 @@
 use crate::rule::Rule;
 
 mod ambiguous_suffix;
+mod body_uses;
 pub(crate) mod cfg_std_forbid;
 mod direct_context_id;
 pub(crate) mod drop_isolated_field;
+pub(crate) mod drop_isolated_local;
 pub(crate) mod exception_type_name;
 pub(crate) mod function_complexity;
 pub(crate) mod generic_exception_usage;
@@ -45,6 +47,7 @@ pub(crate) fn all() -> Vec<Box<dyn Rule>> {
     Box::new(hand_over_order::HandOverOrder),
     Box::new(drop_isolated_field::DropIsolatedField),
     Box::new(testkit_assertion_drop::TestkitAssertionDrop),
+    Box::new(drop_isolated_local::DropIsolatedLocal),
     Box::new(exception_type_name::ExceptionTypeName),
     Box::new(generic_exception_usage::GenericExceptionUsage),
     Box::new(direct_context_id::DirectContextId),
