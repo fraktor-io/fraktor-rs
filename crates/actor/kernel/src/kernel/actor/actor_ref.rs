@@ -23,6 +23,7 @@ mod actor_uid;
 mod creator_key;
 mod endpoint;
 mod erased_classic_ref_handle;
+mod function_refs;
 mod parent_cell;
 mod remote_ref_endpoint;
 mod single_child;

@@ -18,6 +18,7 @@
 
 mod address_terminated;
 mod watch_notice;
+mod watching;
 
 pub(crate) use address_terminated::AddressTerminated;
 pub(crate) use watch_notice::WatchNotice;
