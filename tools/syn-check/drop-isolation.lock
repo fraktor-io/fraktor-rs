@@ -36,7 +36,6 @@ drop-isolated-field crates/actor/kernel/src/kernel/executor/cell/discarded_messa
 drop-isolated-field crates/actor/kernel/src/kernel/executor/cell/supervision_sends.rs 1 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/pattern/circuit_breaker/listeners.rs 7 #4089
 drop-isolated-field crates/actor/kernel/src/kernel/pattern/shared_outcome.rs 1 #4089
-drop-isolated-field crates/actor-testkit-typed/bundle/src/behavior_test_kit/stubbed/stubbed_actor_context.rs 1 #4089
 drop-isolated-field crates/stream/kernel/src/kernel/async_map/map_async/map_async_stage.rs 1 #4091
 drop-isolated-field crates/stream/kernel/src/kernel/async_map/map_async_partitioned/map_async_partitioned_stage.rs 1 #4091
 drop-isolated-field crates/stream/kernel/src/kernel/async_map/map_async_unordered/map_async_unordered_stage.rs 1 #4091

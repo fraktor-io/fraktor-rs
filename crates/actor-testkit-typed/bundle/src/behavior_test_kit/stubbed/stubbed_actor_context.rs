@@ -86,7 +86,7 @@ use fraktor_actor_typed_kernel::internal::supervision;
 use fraktor_actor_typed_kernel::internal::supervision::SupervisorSignal;
 
 /// The adapters of a stubbed actor, each with the type of the messages it takes.
-type MessageAdapters = Vec<(TypeId, ErasedMessageAdapter<Box<dyn Any + Send>>)>;
+type MessageAdapters = DropOneByOne<Vec<(TypeId, ErasedMessageAdapter<Box<dyn Any + Send>>)>>;
 
 /// An actor context with no actor system behind it.
 ///
@@ -112,7 +112,7 @@ pub struct StubbedActorContext<T: 'static> {
   anonymous_children: u64,
   logger: StubbedLogger,
   current_actor_thread: Arc<Mutex<Option<ThreadId>>>,
-  message_adapters: DropOneByOne<MessageAdapters>,
+  message_adapters: MessageAdapters,
   message_adapter_ref: Option<ActorRef<Box<dyn Any + Send>>>,
   on_failure: DropOneByOne<Option<Behavior<T>>>,
   nested_on_failure: DropOneByOne<Vec<(usize, Box<dyn Any + Send>)>>,
@@ -158,7 +158,7 @@ impl<T: Send + 'static> StubbedActorContext<T> {
       anonymous_children: 0,
       logger: StubbedLogger::new(),
       current_actor_thread: Arc::new(Mutex::new(None)),
-      message_adapters: DropOneByOne::default(),
+      message_adapters: MessageAdapters::default(),
       message_adapter_ref: None,
       on_failure: DropOneByOne(None),
       nested_on_failure: DropOneByOne::default(),
@@ -895,7 +895,10 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
     message_type_name: &'static str,
     adapt: ErasedMessageAdapter<Box<dyn Any + Send>>,
   ) -> ActorRef<Box<dyn Any + Send>> {
-    self.message_adapters.retain(|(ty, _)| *ty != message_type);
+    // The function that is replaced goes first, and a panic of its drop would meet the one of `adapt`.
+    let replaced: MessageAdapters =
+      DropOneByOne(self.message_adapters.extract_if(.., |(ty, _)| *ty == message_type).collect());
+    drop(replaced);
     self.message_adapters.insert(0, (message_type, Arc::clone(&adapt)));
     let adapter_ref = if let Some(existing) = &self.message_adapter_ref {
       existing.clone()
