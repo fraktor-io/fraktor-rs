@@ -47,6 +47,7 @@ use crate::kernel::{
     ActorContext,
   },
   dispatch::{mailbox::Mailbox, pool::SecondRefusal, SystemMessage},
+  drop_one_by_one::DropOneByOne,
   executor::{ActorCell, BoundaryGate, FunctionBoundary, SharedTables, WatchKey},
   message::{AutoReceivedKind, Envelope, Message, MessageKind},
   routing::routed_endpoint::RoutedEndpoint,
@@ -795,20 +796,18 @@ impl ActorRef {
     }
   }
 
-  /// Runs `start` while keeping a deferred router head buffering, and opens
-  /// direct routing only after `start` returns `true` if nothing was buffered.
-  pub(crate) fn open_routing_if_empty_after(&self, start: impl FnOnce() -> bool) -> bool {
-    let enqueues = match self.endpoint() {
-      | Endpoint::Routed(routed) => routed.prepare_routing_open(),
+  /// Returns the router behind this handle, if it is one.
+  pub(crate) fn routed_endpoint(&self) -> Option<&Arc<RoutedEndpoint>> {
+    match self.endpoint() {
+      | Endpoint::Routed(routed) => Some(routed),
       | _ => None,
-    };
-    let started = start();
-    if started {
-      if let (Endpoint::Routed(routed), Some(enqueues)) = (self.endpoint(), enqueues) {
-        routed.finish_routing_open(enqueues);
-      }
     }
-    started
+  }
+
+  /// Takes what this actor holds besides its mailbox, which has closed before it started:
+  /// the messages of a router ([`RoutedEndpoint::take_held`]).
+  pub(crate) fn take_held(&self) -> DropOneByOne<Vec<Envelope>> {
+    self.routed_endpoint().map(|routed| routed.take_held()).unwrap_or_default()
   }
 
   /// Clears the routee table when this handle wraps a routed endpoint,

@@ -22,9 +22,9 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Message;
 
-/// The messages sent to a router while it makes the queue of its head, starts its
-/// routees and runs its initial resize, with their senders, and the router they
-/// were sent to.
+/// The messages sent to a router before its start is over, with their senders, and the
+/// router they were sent to: what comes before its parent starts it, and what comes while it
+/// makes the queue of its head, starts its routees and runs its initial resize.
 ///
 /// Mirrors the queue of the `UnstartedCell` that stands for a router until
 /// `RoutedActorCell.start` has returned (`RepointableActorRef.scala:112-133`).

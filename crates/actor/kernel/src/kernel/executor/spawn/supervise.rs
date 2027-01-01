@@ -118,7 +118,7 @@ impl SharedTables {
     }
   }
 
-  /// Starts `child` and routes what a pool held meanwhile, as
+  /// Starts `child` and routes what a router held meanwhile, as
   /// `RepointableActorRef.point` does (`RepointableActorRef.scala:112-133`).
   pub(in super::super) fn point_child(&self, child: &ActorRef) -> Result<(), StartFailure> {
     catch_unwind(|| self.point_child_inner(child)).unwrap_or_else(|payload| Err(StartFailure::Thrown(payload)))
@@ -159,24 +159,30 @@ impl SharedTables {
       Self::hold_creation_failure(mailbox, Some(failure));
       drop(pool);
       child.clear_routed_routees();
-      if !Mailbox::point_and_enqueue_create(mailbox, hand_on) {
-        return Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected()));
-      }
-      return Ok(());
+      let attached = match child.routed_endpoint() {
+        | Some(routed) => {
+          let attached = Mailbox::start_and_then(mailbox, || {}, hand_on, Some(|| routed.return_held_to_head()));
+          if !attached {
+            routed.return_held_to_head();
+          }
+          attached
+        },
+        | None => Mailbox::point_and_enqueue_create(mailbox, hand_on),
+      };
+      return if attached { Ok(()) } else { Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected())) };
     }
     // `cell.start()` is outside the `try` of `point`. When it throws, the child stays
     // unstarted and nobody starts it again (`RepointableActorRef.scala:112-135`, #3039).
-    let pending_pool = pool.map(|plan| self.start_planned_pool(child, *plan)).transpose()?;
-    let Some(endpoint) = pending_pool else {
-      let attached = child.open_routing_if_empty_after(|| Mailbox::start(mailbox, replace, hand_on));
+    pool.map(|plan| self.start_planned_pool(child, *plan)).transpose()?;
+    let Some(endpoint) = child.routed_endpoint() else {
+      let attached = Mailbox::start(mailbox, replace, hand_on);
       return if attached { Ok(()) } else { Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected())) };
     };
     // Only route held messages after the head is scheduled. When the routing
     // throws, the head and its routees go on and the parent fails with what was
     // thrown (`RepointableActorRef.scala:129-131, 224-250`, #2652).
-    let enqueues = endpoint.prepare_routing_open();
     let mut routed = Ok(());
-    let rest = || routed = endpoint.finish_start(enqueues);
+    let rest = || routed = endpoint.finish_start();
     let attached = catch_unwind(|| Mailbox::start_and_then(mailbox, replace, hand_on, Some(rest)));
     if !matches!(attached, Ok(true)) {
       endpoint.return_held_to_head();

@@ -39,6 +39,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{configuration::FatalErrorSettings, ActorSystem, WeakActorSystem},
+    deploy::GroupKind,
     dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics},
     logging::{Error, EventSink, LogEvent, LogLevel},
     setup::ActorSystemSetup,
@@ -51,6 +52,7 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventClass,
   message::{Envelope, Message, MessageEnvelope},
+  routing::router_config::{GroupRouterConfig, PoolKind, RouterConfig},
 };
 use fraktor_actor_port::{
   sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable,
@@ -328,6 +330,33 @@ fn a_panic_of_a_message_queue_is_logged_for_the_receiver_and_the_mailbox_goes_on
     });
     assert_eq!(noted(&fixture.record), ["started", "before", "after"], "{at:?}");
     assert_eq!(noted(&fixture.errors.0), [swallowed("receiver", "no place in the queue")], "{at:?}");
+  }
+}
+
+// `RoutedActorCell.scala:145-150`: what came before the start of a router is routed as
+// `replaceWith` hands it on (`RepointableActorRef.scala:242-246`), and the cell of the routee
+// catches what its queue throws. So the report names the routee and not the router (#4034).
+#[test]
+fn a_message_from_before_the_start_of_a_router_that_the_queue_of_its_routee_panics_for_is_logged_for_the_routee() {
+  for (at, is_pool) in [(At::Classify, true), (At::Enqueue, true), (At::Classify, false), (At::Enqueue, false)] {
+    let mut fixture = Fixture::queue(at);
+    let routee = fixture.recorder().with_mailbox(REFUSING);
+    let (router, receiver) = if is_pool {
+      (routee.with_router(RouterConfig::new(PoolKind::RoundRobin, 1)), "router/$a")
+    } else {
+      fixture.spawn(routee, "routee");
+      let paths = vec![String::from("/user/routee")];
+      (Props::empty().with_group_router(GroupRouterConfig::new(GroupKind::RoundRobin, paths)), "routee")
+    };
+    let router = fixture.system.actor_of_named(router, "router").expect("a free name");
+    fixture.sending(|| {
+      router.tell("before", router.no_sender());
+      router.tell(Unqueueable, router.no_sender());
+      router.tell("after", router.no_sender());
+    });
+    assert_eq!(noted(&fixture.record), ["started", "before", "after"], "{at:?}, of a pool: {is_pool}");
+    let report = swallowed(receiver, "no place in the queue");
+    assert_eq!(noted(&fixture.errors.0), [report], "{at:?}, of a pool: {is_pool}");
   }
 }
 

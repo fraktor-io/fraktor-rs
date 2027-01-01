@@ -1,0 +1,18 @@
+{
+  "issue": 4034,
+  "behavior": "A top-level router, a pool or a group, holds every message from the moment its reference exists, also before its guardian turns to it. The guardian starts the head first and then routes each message that waited with a task of its own on its own thread. The head gets none of them in its mailbox",
+  "spec": "crates/actor/kernel/specs/interface/attached_start_order_contract.qnt",
+  "module": "attached_start_order_contract",
+  "run": "guardianHandsOnWhatCameBeforeTheStartTest",
+  "replay": "attached-start-order",
+  "evidence": {
+    "operation": "Keep the guardian busy with another actor, send messages and system messages (`Watch`) to a pool of one actor and to a group with one routee in `/user`, and only then let the guardian start the router, on a default execution context that runs each task at once and stops the thread of the guardian behind each task",
+    "observation": "No message is handled before the head has started. Then each one that waited has its own task on the thread of the guardian, for the pool and for the group",
+    "pending": {
+      "quint": "Locally, quint test passes guardianHandsOnWhatCameBeforeTheStartTest and the other runs of the module. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, a_pool_matches_the_cached_walks and a_group_matches_the_cached_walks pass in cache mode, and a_late_sender_hands_its_message_over_mbt passes with live walks. The CI job URL is filled in after merge.",
+      "rust": "Locally, a_pool_rejects_each_cached_mutant and a_group_rejects_each_cached_mutant name the action and the field of mutantHeadRoutesKept (byGuardian). The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges for the pool and for the group: `byGuardian` is 1 in the model and 0 in the system, because the thread of the head routes what came before the start."
+    }
+  }
+}

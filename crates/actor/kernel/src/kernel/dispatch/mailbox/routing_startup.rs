@@ -117,6 +117,11 @@ impl RoutingStartup {
     }
   }
 
+  /// Opens direct routing, whatever the head has got for itself meanwhile.
+  pub(crate) fn open_now(&self) {
+    self.0.fetch_or(OPEN, Ordering::AcqRel);
+  }
+
   /// Returns the current startup enqueue count if the head is still buffering
   /// and no sender is in flight, or `None` otherwise.
   pub(crate) fn snapshot_if_idle(&self) -> Option<u64> {
