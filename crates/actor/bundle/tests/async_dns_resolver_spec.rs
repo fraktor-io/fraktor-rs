@@ -46,7 +46,7 @@ use core::time::Duration;
 use std::collections::{BTreeSet, VecDeque};
 use std::io;
 #[cfg(unix)]
-use std::net::UdpSocket;
+use std::net::{ToSocketAddrs, UdpSocket};
 use std::slice::from_ref;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -242,6 +242,19 @@ fn localhost_v4(name: &str, ttl: Ttl) -> ResourceRecord {
   ResourceRecord::A { name: name.into(), ttl, ip: IpAddr::V4(Ipv4Addr::LOCALHOST) }
 }
 
+/// The index that the C library gives the interface called `name`.
+///
+/// It reads the zone of a numeric address without the code under test, and asks no name server.
+#[cfg(unix)]
+fn interface_index(name: &str) -> u32 {
+  let address = format!("fe80::1%{name}");
+  let mut found = (address.as_str(), 0).to_socket_addrs().expect("every Unix has a loopback interface");
+  match found.next() {
+    | Some(SocketAddr::V6(found)) => found.scope_id(),
+    | other => panic!("{address} is an IPv6 address, but the host gave {other:?}"),
+  }
+}
+
 fn cats_v4() -> Resolve {
   Resolve::with_request_type("cats.com", IPV4_ONLY)
 }
@@ -394,13 +407,15 @@ fn a_zone_that_names_an_interface_of_the_host_becomes_its_scope_id() {
     // A container may have no IPv6 at all.
     return;
   }
+  let loopback = if cfg!(target_os = "linux") { "lo" } else { "lo0" };
+  let scope_id = Some(interface_index(loopback));
   let mut setup = Setup::new();
   let r = setup.default_resolver();
-  let name = if cfg!(target_os = "linux") { "::2%lo" } else { "::2%lo0" };
-  setup.ask(&r, Resolve::new(name));
+  let name = format!("::2%{loopback}");
+  setup.ask(&r, Resolve::new(&name));
   let ip = Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 2);
-  let record = ResourceRecord::Aaaa { name: name.into(), ttl: Ttl::effectively_forever(), ip, scope_id: Some(1) };
-  setup.expect_resolved(name, &[record]);
+  let record = ResourceRecord::Aaaa { name: name.as_str().into(), ttl: Ttl::effectively_forever(), ip, scope_id };
+  setup.expect_resolved(&name, &[record]);
   setup.dns_client1.expect_no_message(dilated(50));
   setup.end();
 }
