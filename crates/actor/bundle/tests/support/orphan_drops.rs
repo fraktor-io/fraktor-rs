@@ -58,6 +58,10 @@ const NEVER: Duration = Duration::from_secs(3600);
 /// How many values a subscriber raises. Two that panic in one go end the process.
 pub(crate) const LETTERS: usize = 2;
 
+/// How many errors the reader of the log answers with a letter. The right number is one. Without an end here, a
+/// log that feeds itself would hang instead of showing what it has done.
+const MOST_TOLD: usize = 3;
+
 /// The way that the value goes, at whose end the kernel drops it on the thread of the sender.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(tag = "tag")]
@@ -118,7 +122,7 @@ pub(crate) enum Route {
   MissingSelection,
   /// The dead letters, for a type that is registered for suppression.
   SuppressedMessage,
-  /// `WrappedDeadLetter` in a system with the trampoline of the standard library.
+  /// `DeadLettersMessage` in a system with the trampoline of the standard library.
   SenderThreadLetter,
 }
 
@@ -136,6 +140,8 @@ pub(crate) enum Listener {
   LogPanics,
   /// Nobody hears of the value. The reader of the log publishes one more value like it at each error.
   LogPublishes,
+  /// Nobody hears of the value. The reader of the log tells the dead letters one more value like it at each error.
+  LogTells,
   /// A subscriber tells a stopped actor [`LETTERS`] more values when it hears of the first one.
   RaisesLetters,
   /// The same, and it panics behind that.
@@ -145,11 +151,13 @@ pub(crate) enum Listener {
   CleansUp,
   /// The same, and it panics behind that.
   CleansUpAndPanics,
+  /// A subscriber panics at the value, and the reader of the log is that of [`Self::LogTells`].
+  PanicsAndLogTells,
 }
 
 impl Listener {
   fn panics_at_value(self) -> bool {
-    matches!(self, Self::Panics | Self::RaisesAndPanics | Self::CleansUpAndPanics)
+    matches!(self, Self::Panics | Self::RaisesAndPanics | Self::CleansUpAndPanics | Self::PanicsAndLogTells)
   }
 
   fn raises_letters(self) -> bool {
@@ -369,12 +377,17 @@ fn start(counts: &Arc<Counts>, listener: Listener, drop_panics: bool) -> ActorSy
     if !message.downcast_ref::<Error>().is_some_and(LogEvent::has_throwable) {
       return;
     }
-    counts.errors.fetch_add(1, Ordering::SeqCst);
+    let earlier = counts.errors.fetch_add(1, Ordering::SeqCst);
     match listener {
       | Listener::LogPanics => panic_any(LISTENER_PANIC),
       | Listener::LogPublishes => {
         let stream = weak.event_stream().expect("the system runs");
         stream.publish(Value { panics: drop_panics, dropped: Arc::clone(&counts.answers) });
+      },
+      | Listener::LogTells | Listener::PanicsAndLogTells if earlier < MOST_TOLD => {
+        let dead_letters = weak.dead_letters();
+        let letter = Value { panics: drop_panics, dropped: Arc::clone(&counts.answers) };
+        dead_letters.tell(letter, dead_letters.no_sender());
       },
       | _ => {},
     }
@@ -399,7 +412,7 @@ fn subscriber(system: &mut ActorSystem, listener: Listener, counts: &Arc<Counts>
 
 /// Subscribes the function that hears of each dead letter, where `listener` is one.
 fn hear_letters(system: &mut ActorSystem, listener: Listener, counts: &Arc<Counts>, panics: bool) {
-  if matches!(listener, Listener::Nobody | Listener::LogPanics | Listener::LogPublishes) {
+  if matches!(listener, Listener::Nobody | Listener::LogPanics | Listener::LogPublishes | Listener::LogTells) {
     return;
   }
   let actor = if listener.cleans_up() { running_actor(system) } else { stopped_actor(system) };
@@ -613,9 +626,7 @@ fn send_to_dead_letters(route: Route, system: &mut ActorSystem, value: Value) ->
     system.set_dead_letter_trampoline(Arc::new(SenderThreadTrampoline::new()));
   }
   let message = match route {
-    | Route::WrappedDeadLetter | Route::SenderThreadLetter => {
-      Message::new(DeadLetter::new(value, target.clone(), target.clone()))
-    },
+    | Route::WrappedDeadLetter => Message::new(DeadLetter::new(value, target.clone(), target.clone())),
     | _ => Message::new(value),
   };
   catch_unwind(AssertUnwindSafe(|| target.tell(message, target.no_sender())))

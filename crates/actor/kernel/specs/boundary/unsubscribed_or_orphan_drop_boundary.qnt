@@ -18,7 +18,9 @@
 // and the value is then dropped while it unwinds. What the reader of the log does with the `Error`
 // reaches the sender no more than the drop does, because Pekko has no such line. The reader may also
 // publish a value of the same kind. The panic of that one goes to the standard output, and not to the
-// log again, or the two would call each other without end.
+// log again, or the two would call each other without end. The reader may tell the dead letters such a value
+// instead. While a dead letter is published on the thread, that one only waits, and it goes when the report
+// that it answers is over. It still belongs to that report, as in Pekko, which publishes it at once.
 //
 // A subscriber to the dead letters may raise more of them while it handles one. They wait in the queue of
 // the trampoline of the system. When the subscriber panics, the queue drops them, each by itself: two of
@@ -33,7 +35,7 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:174-187, actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400, actor/src/main/scala/org/apache/pekko/routing/Router.scala:76-139, actor/src/main/scala/org/apache/pekko/routing/Broadcast.scala:37-39, actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-77, actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:58-61, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:487, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:656-679, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:690-698, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:708-714, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:740-777, actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:833-839, actor/src/main/scala/org/apache/pekko/actor/ActorSelection.scala:208-271, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:93-102, actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:422-428, actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:69-72, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:172-179
 // spec: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:102-105, actor-tests/src/test/scala/org/apache/pekko/dispatch/DispatchFailureReportingSpec.scala:212-229
-// Differences: a value may panic as it is dropped, which the garbage collector never does; dead letters that a subscriber raises wait behind it, and its panic drops them.
+// Differences: a value may panic as it is dropped, which the garbage collector never does; dead letters that a subscriber or the reader of the log raises wait behind the one under way, and the panic of a subscriber drops them.
 module unsubscribed_or_orphan_drop_rules {
   // fraktor-added: the way of a value that no actor takes. Each one ends at a place of its own in the kernel.
   // `StreamBehindSystem` and the other three of that name are used when their system is gone.
@@ -47,7 +49,7 @@ module unsubscribed_or_orphan_drop_rules {
   // The ways behind that end in the dead letters of a running system: a message to a stopped actor, to the
   // dead letters, and the same inside a `DeadLetter`, a message to a stopped function, to a path and to a
   // selection without an actor, and one that is marked for suppression. `SenderThreadLetter` is
-  // `WrappedDeadLetter` in a system whose trampoline keeps its queue on the thread of the sender.
+  // `DeadLettersMessage` in a system whose trampoline keeps its queue on the thread of the sender.
   type Route =
     | PublishedEvent
     | StreamBehindSystem
@@ -79,21 +81,24 @@ module unsubscribed_or_orphan_drop_rules {
     | SuppressedMessage
     | SenderThreadLetter
 
-  // fraktor-added: what the listener does. The first three are about the value, and the next two about the
-  // `Error` in the log: its reader panics, or publishes a value like the first one. The last four are
-  // subscribers that bring `LETTERS` more values to the dead letters while they hear of the first one. Two
-  // tell them to a stopped actor, and two run the end of an actor that has them in its mailbox. The second
-  // of each two panics behind that.
+  // fraktor-added: what the listener does. The first three are about the value, and the next three about the
+  // `Error` in the log: its reader panics, publishes a value like the first one, or tells the dead letters
+  // such a value. The four behind them are subscribers that bring `LETTERS` more values to the dead letters
+  // while they hear of the first one. Two tell them to a stopped actor, and two run the end of an actor that
+  // has them in its mailbox. The second of each two panics behind that. With the last one, a subscriber
+  // panics at the value, and the reader of the log is that of `LogTells`.
   type Listener =
     | Nobody
     | Hears
     | Panics
     | LogPanics
     | LogPublishes
+    | LogTells
     | RaisesLetters
     | RaisesAndPanics
     | CleansUp
     | CleansUpAndPanics
+    | PanicsAndLogTells
 
   // fraktor-added: how many values a subscriber raises. Two that panic in one go end the process.
   pure val LETTERS: int = 2
@@ -145,6 +150,11 @@ module unsubscribed_or_orphan_drop_rules {
       SenderThreadLetter
     ).contains(route)
 
+  // fraktor-added: whether the value goes while the thread still publishes its dead letter. On the other ways
+  // the sender holds it until the publication is over.
+  pure def goesInPublication(route: Route): bool =
+    Set(StoppedActor, DeadLettersMessage, MissingPath, MissingSelection, SenderThreadLetter).contains(route)
+
   // fraktor-added: the ways on which the model lets a subscriber raise more values. One is under the catcher
   // of a cell, and the others have one trampoline each.
   pure def takesMoreLetters(route: Route): bool =
@@ -155,7 +165,7 @@ module unsubscribed_or_orphan_drop_rules {
 
   // fraktor-added: whether `listener` panics at the value itself.
   pure def panicsAtValue(listener: Listener): bool =
-    Set(Panics, RaisesAndPanics, CleansUpAndPanics).contains(listener)
+    Set(Panics, RaisesAndPanics, CleansUpAndPanics, PanicsAndLogTells).contains(listener)
 
   // fraktor-added: whether `listener` runs the clean-up of a mailbox in the publication of the value.
   pure def cleansUp(listener: Listener): bool = listener == CleansUp or listener == CleansUpAndPanics
@@ -165,6 +175,14 @@ module unsubscribed_or_orphan_drop_rules {
   // they only wait. Otherwise the clean-up drops each one, and the first panic ends it.
   pure def handedOver(inPublication: bool, dropPanics: bool): int =
     if (inPublication or not(dropPanics)) LETTERS else 1
+
+  // fraktor-added: whether the reader of the log raises a value like the first one at each line.
+  pure def answersLog(listener: Listener): bool = Set(LogPublishes, LogTells, PanicsAndLogTells).contains(listener)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:93-102
+  // How many more lines the log gets for the value that its reader raises at a line. None, when the value counts as
+  // a part of the report that it answers, also where it goes only behind that report.
+  pure def echoes(inReport: bool): int = if (inReport) 0 else 1
 
   // fraktor-added: how many values `listener` raises.
   pure def raisedBy(listener: Listener): int =
@@ -197,10 +215,12 @@ module unsubscribed_or_orphan_drop_rules {
     | Panics => goesToMany(route) or endsAsDeadLetter(route)
     | LogPanics => hasSystem(route)
     | LogPublishes => hasSystem(route)
+    | LogTells => hasSystem(route)
     | RaisesLetters => takesMoreLetters(route)
     | RaisesAndPanics => takesMoreLetters(route)
     | CleansUp => takesMoreLetters(route)
     | CleansUpAndPanics => takesMoreLetters(route)
+    | PanicsAndLogTells => goesInPublication(route) and not(catchesListener(route))
   }
 
   // fraktor-added: how often a subscriber hears of a value. What it raises comes to it as well, unless its
@@ -211,10 +231,12 @@ module unsubscribed_or_orphan_drop_rules {
     | Panics => 1
     | LogPanics => 0
     | LogPublishes => 0
+    | LogTells => 0
     | RaisesLetters => 1 + LETTERS
     | RaisesAndPanics => 1
     | CleansUp => 1 + LETTERS
     | CleansUpAndPanics => 1
+    | PanicsAndLogTells => 1
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
@@ -244,7 +266,7 @@ module unsubscribed_or_orphan_drop_rules {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:93-102
   pure def logComesToAnEnd(c: Contract): bool =
-    c.answers == (if (c.listener == LogPublishes) c.errors else 0) and c.answers <= 1
+    c.answers == (if (answersLog(c.listener)) c.errors else 0) and c.answers <= 1
 
   // fraktor-added: all six rules together.
   pure def contractHolds(c: Contract): bool = and {
@@ -303,10 +325,12 @@ module unsubscribed_or_orphan_drop_boundary {
         Panics,
         LogPanics,
         LogPublishes,
+        LogTells,
         RaisesLetters,
         RaisesAndPanics,
         CleansUp,
-        CleansUpAndPanics
+        CleansUpAndPanics,
+        PanicsAndLogTells
       ),
       Set(false, true)
     )
@@ -402,17 +426,20 @@ module unsubscribed_or_orphan_drop_boundary {
     | Nobody => s
     | LogPanics => s
     | LogPublishes => s
+    | LogTells => s
     | RaisesLetters => { ...s, heard: 1 + LETTERS, letters: LETTERS }
     | RaisesAndPanics => listenerPanicked({ ...s, heard: 1, letters: LETTERS })
     | CleansUp => { ...s, heard: 1 + handedOver(true, s.dropPanics), letters: LETTERS }
     | CleansUpAndPanics => listenerPanicked({ ...s, heard: 1, letters: LETTERS })
+    | PanicsAndLogTells => listenerPanicked({ ...s, heard: 1 })
   }
 
-  // fraktor-added: the system gets one line about each drop. The reader that publishes a value of its own
-  // at that line drops it as well, and that panic goes to the standard output.
+  // fraktor-added: the system gets one line about each drop. The value that the reader of the log raises at
+  // that line goes as well, and its panic goes to the standard output.
   pure def logged(s: State): State =
     if (not(hasSystem(s.route))) s
-    else { ...s, errors: s.errors + 1 + s.letters, answers: if (s.listener == LogPublishes) s.answers + 1 else s.answers }
+    else if (not(answersLog(s.listener))) { ...s, errors: s.errors + 1 + s.letters }
+    else { ...s, errors: s.errors + 1 + echoes(true), answers: s.answers + 1 + echoes(true) }
 
   // fraktor-added: the value goes behind the listeners, also when one of them has panicked.
   pure def released(s: State): State = {
@@ -447,26 +474,14 @@ module unsubscribed_or_orphan_drop_boundary {
     prepare(parcel)
   }
 
-  // fraktor-added: a value whose drop panics, on `route`, which `prepareAny` rarely picks.
-  action prepareLoud(route: Route): bool = {
-    nondet parcel = CASES.filter(c => c.route == route and c.dropPanics).oneOf()
-    prepare(parcel)
-  }
-
   // fraktor-added: a value whose drop panics, for `listener`, which `prepareAny` rarely picks.
   action prepareFor(listener: Listener): bool = {
     nondet parcel = CASES.filter(c => c.listener == listener and c.dropPanics).oneOf()
     prepare(parcel)
   }
 
-  // fraktor-added: a value whose drop panics, on `route`, for the subscriber that panics behind its letters.
-  action prepareBurst(route: Route): bool = {
-    nondet parcel = CASES.filter(c => c.route == route and c.listener == RaisesAndPanics and c.dropPanics).oneOf()
-    prepare(parcel)
-  }
-
-  // fraktor-added: a value whose drop panics, on `route`, for a subscriber that runs the clean-up of a mailbox.
-  action prepareCleanup(route: Route, listener: Listener): bool = {
+  // fraktor-added: the value whose drop panics, on `route`, for `listener`.
+  action prepareOne(route: Route, listener: Listener): bool = {
     nondet parcel = CASES.filter(c => c.route == route and c.listener == listener and c.dropPanics).oneOf()
     prepare(parcel)
   }
@@ -736,6 +751,25 @@ module unsubscribed_or_orphan_drop_boundary {
     state' = { ...sent(state), errors: 2, answers: 2 },
   }
 
+  // fraktor-added: the letter that the reader of the log tells on `route` has left the report that it answers, so its
+  // drop is one more line. The reader answers that one as well.
+  action letterFeedsLog(route: Route, listener: Listener): bool = all {
+    state.progress == Ready,
+    state.route == route,
+    state.listener == listener,
+    state.dropPanics,
+    state' = { ...sent(state), errors: 1 + echoes(false), answers: 1 + echoes(false) },
+  }
+
+  // fraktor-added: negative control, a letter in the trampoline of the kernel has left its report (#3953).
+  action mutantSharedQueueFeedsLog: bool = letterFeedsLog(DeadLettersMessage, LogTells)
+
+  // fraktor-added: negative control, a letter in the trampoline on the thread of the sender has left its report (#3953).
+  action mutantThreadQueueFeedsLog: bool = letterFeedsLog(SenderThreadLetter, LogTells)
+
+  // fraktor-added: negative control, a letter that a queue drops unheard has left its report (#3953).
+  action mutantDroppedLetterFeedsLog: bool = letterFeedsLog(DeadLettersMessage, PanicsAndLogTells)
+
   // fraktor-added: negative control, the kernel forgets the value instead of dropping it.
   action mutantValueStays: bool = all {
     state.progress == Ready,
@@ -743,118 +777,118 @@ module unsubscribed_or_orphan_drop_boundary {
   }
 
   // fraktor-added: walks that may take `mutantPublishedEventEscapes`.
-  action mutantStepPublishedEventEscapes: bool = any { prepareLoud(PublishedEvent), send, rest, mutantPublishedEventEscapes }
+  action mutantStepPublishedEventEscapes: bool = any { prepareOne(PublishedEvent, Nobody), send, rest, mutantPublishedEventEscapes }
 
   // fraktor-added: walks that may take `mutantStreamBehindSystemEscapes`.
-  action mutantStepStreamBehindSystemEscapes: bool = any { prepareLoud(StreamBehindSystem), send, rest, mutantStreamBehindSystemEscapes }
+  action mutantStepStreamBehindSystemEscapes: bool = any { prepareOne(StreamBehindSystem, Nobody), send, rest, mutantStreamBehindSystemEscapes }
 
   // fraktor-added: walks that may take `mutantBusEventEscapes`.
-  action mutantStepBusEventEscapes: bool = any { prepareLoud(BusEvent), send, rest, mutantBusEventEscapes }
+  action mutantStepBusEventEscapes: bool = any { prepareOne(BusEvent, Nobody), send, rest, mutantBusEventEscapes }
 
   // fraktor-added: walks that may take `mutantIgnoredMessageEscapes`.
-  action mutantStepIgnoredMessageEscapes: bool = any { prepareLoud(IgnoredMessage), send, rest, mutantIgnoredMessageEscapes }
+  action mutantStepIgnoredMessageEscapes: bool = any { prepareOne(IgnoredMessage, Nobody), send, rest, mutantIgnoredMessageEscapes }
 
   // fraktor-added: walks that may take `mutantMissingSenderEscapes`.
-  action mutantStepMissingSenderEscapes: bool = any { prepareLoud(MissingSender), send, rest, mutantMissingSenderEscapes }
+  action mutantStepMissingSenderEscapes: bool = any { prepareOne(MissingSender, Nobody), send, rest, mutantMissingSenderEscapes }
 
   // fraktor-added: walks that may take `mutantPathBehindSystemEscapes`.
-  action mutantStepPathBehindSystemEscapes: bool = any { prepareLoud(PathBehindSystem), send, rest, mutantPathBehindSystemEscapes }
+  action mutantStepPathBehindSystemEscapes: bool = any { prepareOne(PathBehindSystem, Nobody), send, rest, mutantPathBehindSystemEscapes }
 
   // fraktor-added: walks that may take `mutantSelectionBehindSystemEscapes`.
-  action mutantStepSelectionBehindSystemEscapes: bool = any { prepareLoud(SelectionBehindSystem), send, rest, mutantSelectionBehindSystemEscapes }
+  action mutantStepSelectionBehindSystemEscapes: bool = any { prepareOne(SelectionBehindSystem, Nobody), send, rest, mutantSelectionBehindSystemEscapes }
 
   // fraktor-added: walks that may take `mutantDeadLettersBehindSystemEscapes`.
-  action mutantStepDeadLettersBehindSystemEscapes: bool = any { prepareLoud(DeadLettersBehindSystem), send, rest, mutantDeadLettersBehindSystemEscapes }
+  action mutantStepDeadLettersBehindSystemEscapes: bool = any { prepareOne(DeadLettersBehindSystem, Nobody), send, rest, mutantDeadLettersBehindSystemEscapes }
 
   // fraktor-added: walks that may take `mutantStoppedFunctionEscapes`.
-  action mutantStepStoppedFunctionEscapes: bool = any { prepareLoud(StoppedFunction), send, rest, mutantStoppedFunctionEscapes }
+  action mutantStepStoppedFunctionEscapes: bool = any { prepareOne(StoppedFunction, Nobody), send, rest, mutantStoppedFunctionEscapes }
 
   // fraktor-added: walks that may take `mutantPatternWithoutMatchEscapes`.
-  action mutantStepPatternWithoutMatchEscapes: bool = any { prepareLoud(PatternWithoutMatch), send, rest, mutantPatternWithoutMatchEscapes }
+  action mutantStepPatternWithoutMatchEscapes: bool = any { prepareOne(PatternWithoutMatch, Nobody), send, rest, mutantPatternWithoutMatchEscapes }
 
   // fraktor-added: walks that may take `mutantTempContainerEscapes`.
-  action mutantStepTempContainerEscapes: bool = any { prepareLoud(TempContainer), send, rest, mutantTempContainerEscapes }
+  action mutantStepTempContainerEscapes: bool = any { prepareOne(TempContainer, Nobody), send, rest, mutantTempContainerEscapes }
 
   // fraktor-added: walks that may take `mutantUnansweredIdentifyEscapes`.
-  action mutantStepUnansweredIdentifyEscapes: bool = any { prepareLoud(UnansweredIdentify), send, rest, mutantUnansweredIdentifyEscapes }
+  action mutantStepUnansweredIdentifyEscapes: bool = any { prepareOne(UnansweredIdentify, Nobody), send, rest, mutantUnansweredIdentifyEscapes }
 
   // fraktor-added: walks that may take `mutantBroadcastMessageEscapes`.
-  action mutantStepBroadcastMessageEscapes: bool = any { prepareLoud(BroadcastMessage), send, rest, mutantBroadcastMessageEscapes }
+  action mutantStepBroadcastMessageEscapes: bool = any { prepareOne(BroadcastMessage, Nobody), send, rest, mutantBroadcastMessageEscapes }
 
   // fraktor-added: walks that may take `mutantRoutedMessageEscapes`.
-  action mutantStepRoutedMessageEscapes: bool = any { prepareLoud(RoutedMessage), send, rest, mutantRoutedMessageEscapes }
+  action mutantStepRoutedMessageEscapes: bool = any { prepareOne(RoutedMessage, Nobody), send, rest, mutantRoutedMessageEscapes }
 
   // fraktor-added: walks that may take `mutantLogicBroadcastEscapes`.
-  action mutantStepLogicBroadcastEscapes: bool = any { prepareLoud(LogicBroadcast), send, rest, mutantLogicBroadcastEscapes }
+  action mutantStepLogicBroadcastEscapes: bool = any { prepareOne(LogicBroadcast, Nobody), send, rest, mutantLogicBroadcastEscapes }
 
   // fraktor-added: walks that may take `mutantEmptyGroupEscapes`.
-  action mutantStepEmptyGroupEscapes: bool = any { prepareLoud(EmptyGroup), send, rest, mutantEmptyGroupEscapes }
+  action mutantStepEmptyGroupEscapes: bool = any { prepareOne(EmptyGroup, Nobody), send, rest, mutantEmptyGroupEscapes }
 
   // fraktor-added: walks that may take `mutantScatteredMessageEscapes`.
-  action mutantStepScatteredMessageEscapes: bool = any { prepareLoud(ScatteredMessage), send, rest, mutantScatteredMessageEscapes }
+  action mutantStepScatteredMessageEscapes: bool = any { prepareOne(ScatteredMessage, Nobody), send, rest, mutantScatteredMessageEscapes }
 
   // fraktor-added: walks that may take `mutantGossipMessageEscapes`.
-  action mutantStepGossipMessageEscapes: bool = any { prepareLoud(GossipMessage), send, rest, mutantGossipMessageEscapes }
+  action mutantStepGossipMessageEscapes: bool = any { prepareOne(GossipMessage, Nobody), send, rest, mutantGossipMessageEscapes }
 
   // fraktor-added: walks that may take `mutantSeveralRouteesEscapes`.
-  action mutantStepSeveralRouteesEscapes: bool = any { prepareLoud(SeveralRoutees), send, rest, mutantSeveralRouteesEscapes }
+  action mutantStepSeveralRouteesEscapes: bool = any { prepareOne(SeveralRoutees, Nobody), send, rest, mutantSeveralRouteesEscapes }
 
   // fraktor-added: walks that may take `mutantSelectedRouteesEscapes`.
-  action mutantStepSelectedRouteesEscapes: bool = any { prepareLoud(SelectedRoutees), send, rest, mutantSelectedRouteesEscapes }
+  action mutantStepSelectedRouteesEscapes: bool = any { prepareOne(SelectedRoutees, Nobody), send, rest, mutantSelectedRouteesEscapes }
 
   // fraktor-added: walks that may take `mutantNoRouteeEscapes`.
-  action mutantStepNoRouteeEscapes: bool = any { prepareLoud(NoRoutee), send, rest, mutantNoRouteeEscapes }
+  action mutantStepNoRouteeEscapes: bool = any { prepareOne(NoRoutee, Nobody), send, rest, mutantNoRouteeEscapes }
 
   // fraktor-added: walks that may take `mutantStoppedActorEscapes`.
-  action mutantStepStoppedActorEscapes: bool = any { prepareLoud(StoppedActor), send, cleanUpInPublication, rest, mutantStoppedActorEscapes }
+  action mutantStepStoppedActorEscapes: bool = any { prepareOne(StoppedActor, Nobody), send, rest, mutantStoppedActorEscapes }
 
   // fraktor-added: walks that may take `mutantDeadLettersMessageEscapes`.
-  action mutantStepDeadLettersMessageEscapes: bool = any { prepareLoud(DeadLettersMessage), send, rest, mutantDeadLettersMessageEscapes }
+  action mutantStepDeadLettersMessageEscapes: bool = any { prepareOne(DeadLettersMessage, Nobody), send, rest, mutantDeadLettersMessageEscapes }
 
   // fraktor-added: walks that may take `mutantWrappedDeadLetterEscapes`.
-  action mutantStepWrappedDeadLetterEscapes: bool = any { prepareLoud(WrappedDeadLetter), send, cleanUpInPublication, rest, mutantWrappedDeadLetterEscapes }
+  action mutantStepWrappedDeadLetterEscapes: bool = any { prepareOne(WrappedDeadLetter, Nobody), send, rest, mutantWrappedDeadLetterEscapes }
 
   // fraktor-added: walks that may take `mutantStoppedFunctionMessageEscapes`.
-  action mutantStepStoppedFunctionMessageEscapes: bool = any { prepareLoud(StoppedFunctionMessage), send, rest, mutantStoppedFunctionMessageEscapes }
+  action mutantStepStoppedFunctionMessageEscapes: bool = any { prepareOne(StoppedFunctionMessage, Nobody), send, rest, mutantStoppedFunctionMessageEscapes }
 
   // fraktor-added: walks that may take `mutantMissingPathEscapes`.
-  action mutantStepMissingPathEscapes: bool = any { prepareLoud(MissingPath), send, rest, mutantMissingPathEscapes }
+  action mutantStepMissingPathEscapes: bool = any { prepareOne(MissingPath, Nobody), send, rest, mutantMissingPathEscapes }
 
   // fraktor-added: walks that may take `mutantMissingSelectionEscapes`.
-  action mutantStepMissingSelectionEscapes: bool = any { prepareLoud(MissingSelection), send, rest, mutantMissingSelectionEscapes }
+  action mutantStepMissingSelectionEscapes: bool = any { prepareOne(MissingSelection, Nobody), send, rest, mutantMissingSelectionEscapes }
 
   // fraktor-added: walks that may take `mutantSuppressedMessageEscapes`.
-  action mutantStepSuppressedMessageEscapes: bool = any { prepareLoud(SuppressedMessage), send, rest, mutantSuppressedMessageEscapes }
+  action mutantStepSuppressedMessageEscapes: bool = any { prepareOne(SuppressedMessage, Nobody), send, rest, mutantSuppressedMessageEscapes }
 
   // fraktor-added: walks that may take `mutantSenderThreadLetterEscapes`.
-  action mutantStepSenderThreadLetterEscapes: bool = any { prepareLoud(SenderThreadLetter), send, cleanUpInPublication, rest, mutantSenderThreadLetterEscapes }
+  action mutantStepSenderThreadLetterEscapes: bool = any { prepareOne(SenderThreadLetter, Nobody), send, rest, mutantSenderThreadLetterEscapes }
 
   // fraktor-added: walks that may take `mutantSharedQueueGoesAtOnce`.
-  action mutantStepSharedQueueGoesAtOnce: bool = any { prepareBurst(WrappedDeadLetter), send, rest, mutantSharedQueueGoesAtOnce }
+  action mutantStepSharedQueueGoesAtOnce: bool = any { prepareOne(WrappedDeadLetter, RaisesAndPanics), send, rest, mutantSharedQueueGoesAtOnce }
 
   // fraktor-added: walks that may take `mutantThreadQueueGoesAtOnce`.
-  action mutantStepThreadQueueGoesAtOnce: bool = any { prepareBurst(SenderThreadLetter), send, rest, mutantThreadQueueGoesAtOnce }
+  action mutantStepThreadQueueGoesAtOnce: bool = any { prepareOne(SenderThreadLetter, RaisesAndPanics), send, rest, mutantThreadQueueGoesAtOnce }
 
   // fraktor-added: walks that may take `mutantQueueIsSilent`.
-  action mutantStepQueueIsSilent: bool = any { prepareBurst(WrappedDeadLetter), send, rest, mutantQueueIsSilent }
+  action mutantStepQueueIsSilent: bool = any { prepareOne(WrappedDeadLetter, RaisesAndPanics), send, rest, mutantQueueIsSilent }
 
   // fraktor-added: walks that may take `mutantQueueStays`.
-  action mutantStepQueueStays: bool = any { prepareBurst(SenderThreadLetter), send, rest, mutantQueueStays }
+  action mutantStepQueueStays: bool = any { prepareOne(SenderThreadLetter, RaisesAndPanics), send, rest, mutantQueueStays }
 
   // fraktor-added: walks that may take `mutantCleanupEndsEarly`.
-  action mutantStepCleanupEndsEarly: bool = any { prepareCleanup(WrappedDeadLetter, CleansUp), cleanUpInPublication, rest, mutantCleanupEndsEarly }
+  action mutantStepCleanupEndsEarly: bool = any { prepareOne(WrappedDeadLetter, CleansUp), cleanUpInPublication, rest, mutantCleanupEndsEarly }
 
   // fraktor-added: walks that may take `mutantCleanupIsSilent`.
-  action mutantStepCleanupIsSilent: bool = any { prepareCleanup(StoppedActor, CleansUp), cleanUpInPublication, rest, mutantCleanupIsSilent }
+  action mutantStepCleanupIsSilent: bool = any { prepareOne(StoppedActor, CleansUp), cleanUpInPublication, rest, mutantCleanupIsSilent }
 
   // fraktor-added: walks that may take `mutantCleanupGoesAtOnce`.
-  action mutantStepCleanupGoesAtOnce: bool = any { prepareCleanup(SenderThreadLetter, CleansUpAndPanics), cleanUpInPublication, rest, mutantCleanupGoesAtOnce }
+  action mutantStepCleanupGoesAtOnce: bool = any { prepareOne(SenderThreadLetter, CleansUpAndPanics), cleanUpInPublication, rest, mutantCleanupGoesAtOnce }
 
   // fraktor-added: walks that may take `mutantCellPassesPanicOn`.
-  action mutantStepCellPassesPanicOn: bool = any { prepareLoud(StoppedActor), send, cleanUpInPublication, rest, mutantCellPassesPanicOn }
+  action mutantStepCellPassesPanicOn: bool = any { prepareOne(StoppedActor, Panics), send, rest, mutantCellPassesPanicOn }
 
   // fraktor-added: walks that may take `mutantDropIsSilent`.
-  action mutantStepDropIsSilent: bool = any { prepareLoud(PublishedEvent), send, rest, mutantDropIsSilent }
+  action mutantStepDropIsSilent: bool = any { prepareOne(PublishedEvent, Nobody), send, rest, mutantDropIsSilent }
 
   // fraktor-added: walks that may take `mutantDropIsLoggedTwice`.
   action mutantStepDropIsLoggedTwice: bool = any { prepareFor(Nobody), send, rest, mutantDropIsLoggedTwice }
@@ -870,6 +904,15 @@ module unsubscribed_or_orphan_drop_boundary {
 
   // fraktor-added: walks that may take `mutantLogFeedsItself`.
   action mutantStepLogFeedsItself: bool = any { prepareFor(LogPublishes), send, rest, mutantLogFeedsItself }
+
+  // fraktor-added: walks that may take `mutantSharedQueueFeedsLog`.
+  action mutantStepSharedQueueFeedsLog: bool = any { prepareOne(DeadLettersMessage, LogTells), send, rest, mutantSharedQueueFeedsLog }
+
+  // fraktor-added: walks that may take `mutantThreadQueueFeedsLog`.
+  action mutantStepThreadQueueFeedsLog: bool = any { prepareOne(SenderThreadLetter, LogTells), send, rest, mutantThreadQueueFeedsLog }
+
+  // fraktor-added: walks that may take `mutantDroppedLetterFeedsLog`.
+  action mutantStepDroppedLetterFeedsLog: bool = any { prepareOne(DeadLettersMessage, PanicsAndLogTells), send, rest, mutantDroppedLetterFeedsLog }
 
   // fraktor-added: walks that may take `mutantValueStays`.
   action mutantStepValueStays: bool = any { prepareAny, send, cleanUpInPublication, rest, mutantValueStays }
@@ -1116,6 +1159,20 @@ module unsubscribed_or_orphan_drop_boundary {
     .then(prepare({ route: BusEvent, listener: LogPublishes, dropPanics: true }))
     .then(send)
     .expect(state.errors == 1 and state.answers == 1 and state.raised == NoPanic and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:93-102
+  // The letter waits behind the one under way, and its report is over when it goes.
+  run readerOfLogTellsDeadLettersOnceTest = init
+    .then(prepare({ route: DeadLettersMessage, listener: LogTells, dropPanics: true }))
+    .then(send)
+    .expect(state.errors == 1 and state.answers == 1 and state.raised == NoPanic)
+    .expect(echoes(true) < echoes(false) and invariant)
+
+  // fraktor-added: the panic of a subscriber drops the letter that the reader of the log has told, unheard.
+  run letterOfReaderBehindPanicIsNotLoggedTest = init
+    .then(prepare({ route: SenderThreadLetter, listener: PanicsAndLogTells, dropPanics: true }))
+    .then(send)
+    .expect(state.heard == 1 and state.errors == 1 and state.answers == 1 and state.raised == ByListener and invariant)
 
   // fraktor-added: negative control breaks `dropPanicStaysInside` and `systemLogsOnce`.
   run mutantPublishedEventEscapesTest = init
@@ -1415,6 +1472,27 @@ module unsubscribed_or_orphan_drop_boundary {
   run mutantLogFeedsItselfTest = init
     .then(prepare({ route: PublishedEvent, listener: LogPublishes, dropPanics: true }))
     .then(mutantLogFeedsItself)
+    .expect(not(logComesToAnEnd(view(state))) and not(systemLogsOnce(view(state))))
+    .expect(not(invariant))
+
+  // fraktor-added: negative control breaks `logComesToAnEnd` and `systemLogsOnce`.
+  run mutantSharedQueueFeedsLogTest = init
+    .then(prepare({ route: DeadLettersMessage, listener: LogTells, dropPanics: true }))
+    .then(mutantSharedQueueFeedsLog)
+    .expect(not(logComesToAnEnd(view(state))) and not(systemLogsOnce(view(state))))
+    .expect(not(invariant))
+
+  // fraktor-added: negative control breaks `logComesToAnEnd` and `systemLogsOnce`.
+  run mutantThreadQueueFeedsLogTest = init
+    .then(prepare({ route: SenderThreadLetter, listener: LogTells, dropPanics: true }))
+    .then(mutantThreadQueueFeedsLog)
+    .expect(not(logComesToAnEnd(view(state))) and not(systemLogsOnce(view(state))))
+    .expect(not(invariant))
+
+  // fraktor-added: negative control breaks `logComesToAnEnd` and `systemLogsOnce`.
+  run mutantDroppedLetterFeedsLogTest = init
+    .then(prepare({ route: DeadLettersMessage, listener: PanicsAndLogTells, dropPanics: true }))
+    .then(mutantDroppedLetterFeedsLog)
     .expect(not(logComesToAnEnd(view(state))) and not(systemLogsOnce(view(state))))
     .expect(not(invariant))
 

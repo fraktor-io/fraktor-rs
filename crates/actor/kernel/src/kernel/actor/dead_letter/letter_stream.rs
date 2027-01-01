@@ -57,6 +57,11 @@ impl LetterStream {
     }
   }
 
+  /// Names the context of the caller as the reports of the system do, while it is there.
+  pub(super) fn context(&self) -> Option<usize> {
+    self.system_tables()?.effective_context_id()
+  }
+
   /// Returns the system, while it is there.
   pub(super) fn system_tables(&self) -> Option<Arc<SharedTables>> {
     self.owner.get()?.upgrade()
