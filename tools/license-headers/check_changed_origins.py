@@ -8,7 +8,7 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
   しない。表示を足すのはよい（base の表示の行が、そのままの順で残っていればよい）。
   ただし、docs/design/original-apache.tsv に今の内容の証跡がある自作のファイルは、自作のヘッダーへ直して
   よい。base の表示が既定の Pekko の表示のとき（オーナー決定、#3532）と、著作権者が Lightbend だけの別の年の
-  表示で、base の本文にも今の本文にも Pekko の根拠が無いとき（#4168）に限る。base の一覧に強い根拠のある
+  表示で、base にも今にも、本文とモジュールの根に Pekko の根拠が無いとき（#4168）に限る。base の一覧に強い根拠のある
   Pekko 由来の行があれば認めない。
   また、本文が指す原典のどれにも Lightbend の表示が無ければ、その原典の ASF だけの表示へ直してよい（#4168）。
 - Lightbend の表示を新しく付けたファイル：本文か、移植元が確かなモジュールの根に Pekko の根拠があること
@@ -43,6 +43,7 @@ import io
 import os
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -53,7 +54,7 @@ from header_core import EXTERNAL_EXPRESSIONS, SPDX_APACHE, HeaderError, header_n
 from origin_decisions import DECISIONS_DEFAULT, load_decisions  # noqa: E402
 from origin_evidence import STRONG  # noqa: E402
 from original_apache import has_project_header, original_apache, read_evidence  # noqa: E402
-from provenance import DERIVED, Provenance, carries_lightbend  # noqa: E402
+from provenance import DERIVED, Provenance, Version, carries_lightbend  # noqa: E402
 
 ZERO_SHA = "0" * 40
 MANIFEST = "docs/design/issue-206-file-origin.tsv"
@@ -153,6 +154,12 @@ def is_reviewed_original(text, digest):
         return False
 
 
+def base_text(repo, base, rel):
+    """base の版の本文。base に無い path なら None。"""
+    shown = git(repo, "show", f"{base}:{rel}", check=False)
+    return shown.stdout if shown.returncode == 0 else None
+
+
 def base_versions(repo, base, changes):
     """変えたファイルごとに (今のパス, 今の本文, [(base のパス, base の本文)]) を返す。"""
     new_to_old_dir = crate_move_map(repo, base)
@@ -161,8 +168,8 @@ def base_versions(repo, base, changes):
         candidate = moved_crate_source(new, new_to_old_dir) if new_to_old_dir else None
         if candidate not in (None, old) and not os.path.lexists(repo / candidate):
             predecessors.append(candidate)
-        shown = [(pred, git(repo, "show", f"{base}:{pred}", check=False)) for pred in predecessors]
-        versions = [(pred, result.stdout) for pred, result in shown if result.returncode == 0]
+        shown = [(pred, base_text(repo, base, pred)) for pred in predecessors]
+        versions = [(pred, text) for pred, text in shown if text is not None]
         yield new, (repo / new).read_text(encoding="utf-8", errors="replace"), versions
 
 
@@ -178,6 +185,7 @@ def ported_rows(repo, base):
 def lost_notice_errors(repo, base, changes, provenance):
     evidence = read_evidence(repo, load_decisions(repo / DECISIONS_DEFAULT))
     ported = ported_rows(repo, base)
+    read_base = partial(base_text, repo, base)
     errors = []
     for new, current, versions in base_versions(repo, base, changes):
         after = notice_lines(current)
@@ -190,7 +198,8 @@ def lost_notice_errors(repo, base, changes, provenance):
                 continue
             reason = ""
             if is_reviewed_original(current, evidence.get(new)):
-                if pred not in ported and provenance.may_leave_pekko(new, [shown, current], before):
+                both = [Version(pred, shown, read_base), provenance.working(new, current)]
+                if pred not in ported and provenance.may_leave_pekko(both, before):
                     continue
             elif after and carries_lightbend(before) and not carries_lightbend(after):
                 refusal = provenance.lightbend_refusal(new, [shown, current], before, after)
@@ -208,7 +217,7 @@ def unproven_notice_errors(repo, base, changes, provenance):
         for new, current, versions in base_versions(repo, base, changes)
         if carries_lightbend(notice_lines(current))
         and not any(carries_lightbend(notice_lines(shown)) for _pred, shown in versions)
-        and not provenance.is_derived(new, current)
+        and not provenance.is_derived(provenance.working(new, current))
     ]
 
 

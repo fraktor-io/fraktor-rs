@@ -24,7 +24,7 @@ def original_text(provenance, rel, text, digest):
     if digest is None or parsed.state != "APACHE":
         return original_apache(text, digest)
     new_text = original_apache(remove_header(text)[0], digest)
-    if not provenance.may_leave_pekko(rel, [text], header_notice_lines(parsed)):
+    if not provenance.may_leave_pekko([provenance.working(rel, text)], header_notice_lines(parsed)):
         raise HeaderError("origin-conflict", "the file or its notice shows an upstream origin")
     return new_text
 
