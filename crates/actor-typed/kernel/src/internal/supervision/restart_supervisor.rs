@@ -221,31 +221,21 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     );
   }
 
-  /// Sends `PreRestart` after `failure`, and logs `failure` after it. `nested` is the behavior below
-  /// this supervisor, or `None` when the supervisor itself started a behavior or handed its stash out.
-  ///
-  /// `handleException` signals before `prepareRestart` logs
-  /// (`Supervision.scala:348-361`), so a behavior gets `PreRestart` also when
-  /// the logger panics.
-  fn signal_pre_restart_and_log(
-    &self,
-    ctx: &mut dyn ActorContext<T>,
-    nested: Option<&Behavior<T>>,
-    count_for_log: u32,
-    failure: &CaughtFailure,
-  ) {
-    if let Some((target, around)) = Self::take_pre_restart_target(ctx, failure.error(), nested) {
-      let signal = || target.interpret_last_signal_below(around, ctx, &Signal::PreRestart);
-      if let Err(pre_err) = FailureMatcher::run_intercepted(signal) {
-        let pre_err = CaughtFailure::new(pre_err);
-        let logger = ctx.log();
-        let described = logger.describe_failure(pre_err.error()).unwrap_or_else(|| pre_err.error().clone());
-        logger.log(LogLevel::Error, "failure during PreRestart", Some(FailureCause::from(described)), None);
-      }
-      // What an unstash at `PreRestart` keeps goes with its failure, which nobody handles.
-      ctx.forget_behavior_on_failure();
+  /// Sends `PreRestart` after `failure`. `nested` is the behavior below this supervisor, or `None`
+  /// when the supervisor itself started a behavior or handed its stash out.
+  fn signal_pre_restart(ctx: &mut dyn ActorContext<T>, nested: Option<&Behavior<T>>, failure: &CaughtFailure) {
+    let Some((target, around)) = Self::take_pre_restart_target(ctx, failure.error(), nested) else {
+      return;
+    };
+    let signal = || target.interpret_last_signal_below(around, ctx, &Signal::PreRestart);
+    if let Err(pre_err) = FailureMatcher::run_intercepted(signal) {
+      let pre_err = CaughtFailure::new(pre_err);
+      let logger = ctx.log();
+      let described = logger.describe_failure(pre_err.error()).unwrap_or_else(|| pre_err.error().clone());
+      logger.log(LogLevel::Error, "failure during PreRestart", Some(FailureCause::from(described)), None);
     }
-    self.log_restart_failure(ctx, count_for_log, failure);
+    // What an unstash at `PreRestart` keeps goes with its failure, which nobody handles.
+    ctx.forget_behavior_on_failure();
   }
 
   fn is_restarting(&self) -> bool {
@@ -272,19 +262,14 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     }
   }
 
-  /// Turns a restart that an effector refuses into the failure itself.
+  /// Turns a restart that an effector refuses into the failure itself
+  /// ([`SupervisorDecision::apply_restart_admission`]).
   ///
-  /// It comes before anything that a restart does: no child stops, no timer starts, the behavior gets
-  /// no `PreRestart`, and the restart does not count.
+  /// The effector records that it refused, so it is asked only about a decision that a refusal changes.
   fn unless_refused(ctx: &mut dyn ActorContext<T>, decision: SupervisorDecision) -> SupervisorDecision {
-    match decision {
-      | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare
-        if !ctx.effector_scope().is_none_or(EffectorScope::admits_restart) =>
-      {
-        SupervisorDecision::Propagate
-      },
-      | decision => decision,
-    }
+    let can_be_refused = decision.apply_restart_admission(false) != decision;
+    let admitted = !can_be_refused || ctx.effector_scope().is_none_or(EffectorScope::admits_restart);
+    decision.apply_restart_admission(admitted)
   }
 
   fn clear_in_progress(&self) {
@@ -421,9 +406,22 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     }
   }
 
-  /// Decides on a failure of the first start of the behavior, as
-  /// `handleExceptionOnStart` does (`Supervision.scala:298-315`).
-  fn handle_start_failure(&self, ctx: &mut dyn ActorContext<T>, error: ActorError) -> Result<Behavior<T>, ActorError> {
+  /// Handles `error` with the decision that `decide` makes from the restart count and from whether the
+  /// restart window has time left. `nested` is the behavior that [`signal_pre_restart`](Self::signal_pre_restart)
+  /// signals, and `reset_window_if_expired` is what [`prepare_restart`](Self::prepare_restart) gets.
+  ///
+  /// Mirrors what `handleExceptionOnStart` and `handleException` share
+  /// (`Supervision.scala:298-315, 336-355`). `PreRestart` comes before the log
+  /// of the failure, which `prepareRestart` writes (`:348-361`), so a behavior
+  /// gets it also when the logger panics.
+  fn handle_failure(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    error: ActorError,
+    nested: Option<&Behavior<T>>,
+    reset_window_if_expired: bool,
+    decide: impl FnOnce(u32, bool) -> SupervisorDecision,
+  ) -> Result<Behavior<T>, ActorError> {
     let failure = CaughtFailure::new(error);
     if !self.matcher.matches(failure.error()) {
       self.clear_in_progress();
@@ -431,19 +429,14 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     }
     ctx.cancel_all_timers();
     let now = ctx.now_monotonic();
-    let (decision, count_for_log) = {
+    let (restart_count, has_time_left) = {
       let guard = self.state.lock();
-      let has_time_left = guard.deadline_has_time_left(now, self.config.is_backoff);
-      let decision = SupervisorDecision::decide_restart_on_start(
-        self.config.is_backoff,
-        self.config.max_restarts,
-        guard.restart_count,
-        has_time_left,
-      );
-      (decision, guard.restart_count.saturating_add(1))
+      (guard.restart_count, guard.deadline_has_time_left(now, self.config.is_backoff))
     };
+    let count_for_log = restart_count.saturating_add(1);
 
-    match Self::unless_refused(ctx, decision) {
+    let decision = Self::unless_refused(ctx, decide(restart_count, has_time_left));
+    match decision {
       | SupervisorDecision::Propagate => {
         self.clear_in_progress();
         Err(failure.into_error())
@@ -454,10 +447,22 @@ impl<T: Send + 'static> RestartSupervisor<T> {
         Ok(Behavior::failed(failure.into_error()))
       },
       | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
+        if decision == SupervisorDecision::SignalPreRestartAndPrepare {
+          Self::signal_pre_restart(ctx, nested, &failure);
+        }
         self.log_restart_failure(ctx, count_for_log, &failure);
-        self.prepare_restart(ctx, true)
+        self.prepare_restart(ctx, reset_window_if_expired)
       },
     }
+  }
+
+  /// Decides on a failure of the first start of the behavior, as
+  /// `handleExceptionOnStart` does (`Supervision.scala:298-315`).
+  fn handle_start_failure(&self, ctx: &mut dyn ActorContext<T>, error: ActorError) -> Result<Behavior<T>, ActorError> {
+    let RestartConfig { is_backoff, max_restarts, .. } = self.config;
+    self.handle_failure(ctx, error, None, true, |count, has_time_left| {
+      SupervisorDecision::decide_restart_on_start(is_backoff, max_restarts, count, has_time_left)
+    })
   }
 
   /// Decides on a failure to start the behavior again after a restart, as
@@ -476,43 +481,28 @@ impl<T: Send + 'static> RestartSupervisor<T> {
     error: ActorError,
     synchronous: bool,
   ) -> Result<Behavior<T>, ActorError> {
-    let failure = CaughtFailure::new(error);
-    if !self.matcher.matches(failure.error()) {
-      self.clear_in_progress();
-      return Err(failure.into_error());
-    }
-    ctx.cancel_all_timers();
-    let now = ctx.now_monotonic();
-    let (decision, count_for_log) = {
-      let guard = self.state.lock();
-      let decision = if synchronous && !self.config.is_backoff {
-        SupervisorDecision::decide_restart_on_chained_start(self.config.max_restarts, guard.restart_count)
+    let RestartConfig { is_backoff, max_restarts, .. } = self.config;
+    self.handle_failure(ctx, error, None, !synchronous, |count, has_time_left| {
+      if synchronous && !is_backoff {
+        SupervisorDecision::decide_restart_on_chained_start(max_restarts, count)
       } else {
-        SupervisorDecision::decide_restart_on_failure(
-          self.config.is_backoff,
-          self.config.max_restarts,
-          guard.restart_count,
-          guard.deadline_has_time_left(now, self.config.is_backoff),
-        )
-      };
-      (decision, guard.restart_count.saturating_add(1))
-    };
+        SupervisorDecision::decide_restart_on_failure(is_backoff, max_restarts, count, has_time_left)
+      }
+    })
+  }
 
-    match Self::unless_refused(ctx, decision) {
-      | SupervisorDecision::Propagate => {
-        self.clear_in_progress();
-        Err(failure.into_error())
-      },
-      | SupervisorDecision::FailStopped => {
-        self.clear_in_progress();
-        self.log_restart_failure(ctx, count_for_log, &failure);
-        Ok(Behavior::failed(failure.into_error()))
-      },
-      | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
-        self.signal_pre_restart_and_log(ctx, None, count_for_log, &failure);
-        self.prepare_restart(ctx, !synchronous)
-      },
-    }
+  /// Decides on a failure of a message, of a signal, or of the replay of the
+  /// stash, as `handleException` does (`Supervision.scala:336-355`).
+  fn handle_runtime_failure(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    error: ActorError,
+    failed_behavior: Option<&Behavior<T>>,
+  ) -> Result<Behavior<T>, ActorError> {
+    let RestartConfig { is_backoff, max_restarts, .. } = self.config;
+    self.handle_failure(ctx, error, failed_behavior, true, |count, has_time_left| {
+      SupervisorDecision::decide_restart_on_failure(is_backoff, max_restarts, count, has_time_left)
+    })
   }
 
   /// Takes the behavior that gets `PreRestart` after `error`, and the number of interceptors around it
@@ -554,48 +544,6 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       ctx.take_behavior_on_failure()?
     };
     Some((kept, around))
-  }
-
-  fn handle_runtime_failure(
-    &self,
-    ctx: &mut dyn ActorContext<T>,
-    error: ActorError,
-    failed_behavior: Option<&Behavior<T>>,
-  ) -> Result<Behavior<T>, ActorError> {
-    let failure = CaughtFailure::new(error);
-    if !self.matcher.matches(failure.error()) {
-      self.clear_in_progress();
-      return Err(failure.into_error());
-    }
-    ctx.cancel_all_timers();
-    let now = ctx.now_monotonic();
-    let (decision, count_for_log) = {
-      let guard = self.state.lock();
-      let has_time_left = guard.deadline_has_time_left(now, self.config.is_backoff);
-      let decision = SupervisorDecision::decide_restart_on_failure(
-        self.config.is_backoff,
-        self.config.max_restarts,
-        guard.restart_count,
-        has_time_left,
-      );
-      (decision, guard.restart_count.saturating_add(1))
-    };
-
-    match Self::unless_refused(ctx, decision) {
-      | SupervisorDecision::Propagate => {
-        self.clear_in_progress();
-        Err(failure.into_error())
-      },
-      | SupervisorDecision::FailStopped => {
-        self.clear_in_progress();
-        self.log_restart_failure(ctx, count_for_log, &failure);
-        Ok(Behavior::failed(failure.into_error()))
-      },
-      | SupervisorDecision::PrepareRestart | SupervisorDecision::SignalPreRestartAndPrepare => {
-        self.signal_pre_restart_and_log(ctx, failed_behavior, count_for_log, &failure);
-        self.prepare_restart(ctx, true)
-      },
-    }
   }
 }
 

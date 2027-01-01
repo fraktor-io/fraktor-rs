@@ -128,7 +128,7 @@ impl<T: 'static> Drop for ActorAdapterState<T> {
 }
 
 fn should_log_child_failure(cause: &FailureCause) -> bool {
-  !is_typed_actor_failed(cause)
+  ChildFailureDecision::should_parent_log(is_typed_actor_failed(cause))
 }
 
 fn decide_child_failure(
