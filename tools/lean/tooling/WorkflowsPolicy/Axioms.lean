@@ -115,6 +115,9 @@ import WorkflowsPolicy
 #print axioms workflows_domain.ReleaseTags.quoted_paragraph
 #print axioms workflows_domain.ReleaseTags.prose_paragraph
 #print axioms workflows_domain.ReleaseTags.depths_spec
+#print axioms workflows_domain.CheckNeeds.unmet_need_spec
+#print axioms workflows_domain.CheckNeeds.accepted_iff
+#print axioms workflows_domain.CheckNeeds.one_unmet_rejected
 #print axioms workflows_domain.CheckTestsSetup.registry_cache_spec
 #print axioms workflows_domain.CheckTestsSetup.registry_cache_iff
 #print axioms workflows_domain.CheckTestsSetup.setup_spec

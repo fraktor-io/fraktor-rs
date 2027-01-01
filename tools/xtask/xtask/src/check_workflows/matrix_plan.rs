@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The test matrices of `ci.yml` whose number of shards the job `matrix-plan` gives. The verdict of
-//! each comes from one step behind the matrix: that of the job `<job>-gate`, or the first check of
-//! `check-tests`. `matrix_plan_mbt` runs the scripts.
+//! each comes from one step behind the matrix: that of the job `<job>-gate`, or the one with which
+//! `check` begins to join the shards. `matrix_plan_mbt` runs the scripts.
 use serde_json::{json, Value};
 use workflows_domain::SELECT;
 
@@ -55,7 +55,7 @@ pub(super) fn planned_matrices(ci: &Value) -> Check {
   }
   for (name, _) in PLANNED {
     let (join, joins) = if name == "check-tests-workspace" {
-      ("check-tests".to_owned(), check_tests_joins(name, &jobs["check-tests"]))
+      ("check".to_owned(), check_joins(name, &jobs["check"]))
     } else {
       let gate = format!("{name}-gate");
       let joins = gate_joins(name, &jobs[&gate]);
@@ -110,9 +110,8 @@ fn requires_every_shard(name: &str, step: &Value) -> bool {
       })
 }
 
-/// `check-tests` waits for every shard and requires them all before it reads what they uploaded.
-/// `check_tests_structural` fixes its condition.
-fn check_tests_joins(name: &str, job: &Value) -> bool {
+/// `check` waits for every shard and requires them all before it reads what they uploaded.
+fn check_joins(name: &str, job: &Value) -> bool {
   let reads = |step: &Value| step["uses"].as_str().is_some_and(|uses| uses.starts_with("actions/download-artifact@"));
   job["needs"].as_array().is_some_and(|needs| needs.contains(&json!("matrix-plan")) && needs.contains(&json!(name)))
     && job["steps"].as_array().is_some_and(|steps| {

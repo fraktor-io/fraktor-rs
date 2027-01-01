@@ -726,8 +726,43 @@ def cargo_mutants.fault
     else ok (some cargo_mutants.Fault.ShardJobFailed)
   else ok (some cargo_mutants.Fault.BaselineFailed)
 
+/-- [workflows_domain::check_needs::succeeded]:
+    Source: 'workflows-domain/src/check_needs.rs', lines 40:0-42:1 -/
+def check_needs.succeeded
+  (outcome : short_checks.StepOutcome) : Result Bool := do
+  match outcome with
+  | short_checks.StepOutcome.Success => ok true
+  | short_checks.StepOutcome.Failure => ok false
+  | short_checks.StepOutcome.Cancelled => ok false
+  | short_checks.StepOutcome.Skipped => ok false
+  | short_checks.StepOutcome.Missing => ok false
+
+/-- [workflows_domain::check_needs::unmet_need]:
+    Source: 'workflows-domain/src/check_needs.rs', lines 45:0-57:1
+    Visibility: public -/
+def check_needs.unmet_need
+  (needs : check_needs.CheckNeeds) :
+  Result (Option check_needs.CheckNeed)
+  := do
+  let b ← check_needs.succeeded needs.shards
+  if b
+  then
+    let b1 ← check_needs.succeeded needs.loom
+    if b1
+    then
+      let b2 ← check_needs.succeeded needs.tests
+      if b2
+      then
+        let b3 ← check_needs.succeeded needs.lints
+        if b3
+        then ok none
+        else ok (some check_needs.CheckNeed.Lints)
+      else ok (some check_needs.CheckNeed.Tests)
+    else ok (some check_needs.CheckNeed.Loom)
+  else ok (some check_needs.CheckNeed.Shards)
+
 /-- [workflows_domain::check_tests_setup::is_needed]:
-    Source: 'workflows-domain/src/check_tests_setup.rs', lines 64:0-73:1 -/
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 64:0-74:1 -/
 def check_tests_setup.is_needed
   (action : check_tests_setup.SetupAction) : Result Bool := do
   match action with
@@ -735,15 +770,15 @@ def check_tests_setup.is_needed
   | check_tests_setup.SetupAction.WorkspaceRust => ok true
   | check_tests_setup.SetupAction.RustCache => ok true
   | check_tests_setup.SetupAction.CargoBuildJobs => ok true
+  | check_tests_setup.SetupAction.CargoMake => ok true
   | check_tests_setup.SetupAction.DownloadArtifact => ok true
   | check_tests_setup.SetupAction.Other => ok false
 
 /-- [workflows_domain::check_tests_setup::is_shard_tool]:
-    Source: 'workflows-domain/src/check_tests_setup.rs', lines 75:0-80:1 -/
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 76:0-78:1 -/
 def check_tests_setup.is_shard_tool
   (word : check_tests_setup.CommandWord) : Result Bool := do
   match word with
-  | check_tests_setup.CommandWord.Makers => ok true
   | check_tests_setup.CommandWord.Download => ok true
   | check_tests_setup.CommandWord.InstallNextest => ok true
   | check_tests_setup.CommandWord.Uv => ok true
@@ -751,7 +786,7 @@ def check_tests_setup.is_shard_tool
   | check_tests_setup.CommandWord.Other => ok false
 
 /-- [workflows_domain::check_tests_setup::first_unused_action]: loop 0:
-    Source: 'workflows-domain/src/check_tests_setup.rs', lines 84:2-91:1 -/
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 82:2-89:1 -/
 @[rust_loop]
 def check_tests_setup.first_unused_action_loop
   (actions : Slice check_tests_setup.SetupAction) (index : Std.Usize) :
@@ -771,7 +806,7 @@ def check_tests_setup.first_unused_action_loop
 partial_fixpoint
 
 /-- [workflows_domain::check_tests_setup::first_unused_action]:
-    Source: 'workflows-domain/src/check_tests_setup.rs', lines 82:0-91:1 -/
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 80:0-89:1 -/
 @[reducible]
 def check_tests_setup.first_unused_action
   (actions : Slice check_tests_setup.SetupAction) :
@@ -780,7 +815,7 @@ def check_tests_setup.first_unused_action
   check_tests_setup.first_unused_action_loop actions 0#usize
 
 /-- [workflows_domain::check_tests_setup::first_shard_tool]: loop 0:
-    Source: 'workflows-domain/src/check_tests_setup.rs', lines 95:2-102:1 -/
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 93:2-100:1 -/
 @[rust_loop]
 def check_tests_setup.first_shard_tool_loop
   (words : Slice check_tests_setup.CommandWord) (index : Std.Usize) :
@@ -800,7 +835,7 @@ def check_tests_setup.first_shard_tool_loop
 partial_fixpoint
 
 /-- [workflows_domain::check_tests_setup::first_shard_tool]:
-    Source: 'workflows-domain/src/check_tests_setup.rs', lines 93:0-102:1 -/
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 91:0-100:1 -/
 @[reducible]
 def check_tests_setup.first_shard_tool
   (words : Slice check_tests_setup.CommandWord) :
@@ -879,7 +914,7 @@ def registry_cache.registry_cache_fault
     else ok (some registry_cache.RegistryCacheFault.Workspaces)
 
 /-- [workflows_domain::check_tests_setup::setup_fault]:
-    Source: 'workflows-domain/src/check_tests_setup.rs', lines 106:0-117:1
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 104:0-115:1
     Visibility: public -/
 def check_tests_setup.setup_fault
   (actions : Slice check_tests_setup.SetupAction)
@@ -1040,7 +1075,7 @@ def heavy.hourly_runs.HourlyRuns.due
             ok { ci, lean, quint }
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 49:0-58:1
+    Source: 'workflows-domain/src/lib.rs', lines 50:0-59:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -1101,7 +1136,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 92:0-97:1
+    Source: 'workflows-domain/src/lib.rs', lines 93:0-98:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -1113,7 +1148,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 100:0-102:1
+    Source: 'workflows-domain/src/lib.rs', lines 101:0-103:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -1130,7 +1165,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 128:0-140:1
+    Source: 'workflows-domain/src/lib.rs', lines 129:0-141:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -1148,7 +1183,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 163:0-173:1
+    Source: 'workflows-domain/src/lib.rs', lines 164:0-174:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -1163,7 +1198,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::lean_queue_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 186:0-196:1
+    Source: 'workflows-domain/src/lib.rs', lines 187:0-197:1
     Visibility: public -/
 def lean_queue_fault
   (isolated : Bool) (serial : Bool) (queued : Bool) :
@@ -1179,7 +1214,7 @@ def lean_queue_fault
   else ok (some LeanQueueFault.Workflow)
 
 /-- [workflows_domain::base_syn_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 209:0-217:1
+    Source: 'workflows-domain/src/lib.rs', lines 210:0-218:1
     Visibility: public -/
 def base_syn_fault
   (schedule_pinned : Bool) (other_events_preserved : Bool) :
@@ -1193,7 +1228,7 @@ def base_syn_fault
   else ok (some BaseSynFault.ScheduleUnpinned)
 
 /-- [workflows_domain::job_with_continue_on_error]: loop 0:
-    Source: 'workflows-domain/src/lib.rs', lines 222:2-230:1
+    Source: 'workflows-domain/src/lib.rs', lines 223:2-231:1
     Visibility: public -/
 @[rust_loop]
 def job_with_continue_on_error_loop
@@ -1213,7 +1248,7 @@ def job_with_continue_on_error_loop
 partial_fixpoint
 
 /-- [workflows_domain::job_with_continue_on_error]:
-    Source: 'workflows-domain/src/lib.rs', lines 220:0-230:1
+    Source: 'workflows-domain/src/lib.rs', lines 221:0-231:1
     Visibility: public -/
 @[reducible]
 def job_with_continue_on_error

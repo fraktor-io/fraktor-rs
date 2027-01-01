@@ -3,6 +3,7 @@
 pub mod cadence;
 pub mod cargo_make;
 pub mod cargo_mutants;
+pub mod check_needs;
 pub mod contract;
 pub mod heavy;
 mod mbt_gate;

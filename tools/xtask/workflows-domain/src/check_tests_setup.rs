@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The setup that `check-tests` may have. Every pull request waits for this job after the last test
-//! shard, and it only joins what the shards uploaded, so it installs nothing that none of its steps
-//! uses. Proved in `tools/lean/tooling/WorkflowsPolicy/CheckTestsSetup.lean`.
+//! The setup that `check` may have to join the test shards. Every pull request waits for this job
+//! after the last shard, and it only joins what the shards uploaded, so it installs nothing that none
+//! of its steps uses. Proved in `tools/lean/tooling/WorkflowsPolicy/CheckTestsSetup.lean`.
 
 use crate::registry_cache::{registry_cache_fault, CacheUse, RegistryCacheFault};
 
-/// The action of one step: those that a step of `check-tests` needs, and every other one.
+/// The action of one step: those that a step of `check` needs, and every other one.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SetupAction {
   Checkout,
   WorkspaceRust,
   RustCache,
   CargoBuildJobs,
+  CargoMake,
   DownloadArtifact,
   /// Costs time on the critical path and serves no step.
   Other,
@@ -20,7 +21,6 @@ pub enum SetupAction {
 /// One word of a command: those that fetch or start a tool of the test shards, and every other one.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CommandWord {
-  Makers,
   /// `--download`, with which the nextest archive is fetched.
   Download,
   InstallNextest,
@@ -44,6 +44,7 @@ pub fn classify_action(name: &str) -> SetupAction {
     | "./.github/actions/workspace-rust" => SetupAction::WorkspaceRust,
     | "Swatinem/rust-cache" => SetupAction::RustCache,
     | "./.github/actions/cargo-build-jobs" => SetupAction::CargoBuildJobs,
+    | "./.github/actions/cargo-make" => SetupAction::CargoMake,
     | "actions/download-artifact" => SetupAction::DownloadArtifact,
     | _ => SetupAction::Other,
   }
@@ -52,7 +53,6 @@ pub fn classify_action(name: &str) -> SetupAction {
 /// Classifies one word of a `run` script.
 pub fn classify_word(word: &str) -> CommandWord {
   match word {
-    | "makers" => CommandWord::Makers,
     | "--download" => CommandWord::Download,
     | "install-nextest" => CommandWord::InstallNextest,
     | "uv" => CommandWord::Uv,
@@ -68,15 +68,13 @@ fn is_needed(action: SetupAction) -> bool {
       | SetupAction::WorkspaceRust
       | SetupAction::RustCache
       | SetupAction::CargoBuildJobs
+      | SetupAction::CargoMake
       | SetupAction::DownloadArtifact
   )
 }
 
 fn is_shard_tool(word: CommandWord) -> bool {
-  matches!(
-    word,
-    CommandWord::Makers | CommandWord::Download | CommandWord::InstallNextest | CommandWord::Uv | CommandWord::Uvx
-  )
+  matches!(word, CommandWord::Download | CommandWord::InstallNextest | CommandWord::Uv | CommandWord::Uvx)
 }
 
 fn first_unused_action(actions: &[SetupAction]) -> Option<usize> {

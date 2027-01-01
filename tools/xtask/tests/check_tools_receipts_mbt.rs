@@ -27,7 +27,7 @@ use tools_check_domain::{check_gate_verdict, joined_outcome, GateVerdict, JobOut
 use workflow_verify::{tools_names, xtask_cli};
 use workflows_domain::{
   contract::{TOOLS_REPLAYS, TOOLS_SPLIT, TOOLS_STEPS},
-  LINTS, TESTS,
+  LINTS,
 };
 
 const SPEC: &str = "specs/boundary/check_tools_receipts_boundary.qnt";
@@ -204,8 +204,8 @@ struct Replay {
   fault:    Option<Fault>,
   count:    u32,
   owners:   BTreeMap<Tool, u32>,
-  /// The receipts of `check-tests` and `check-lints`, whose results are always good here.
-  lanes:    [String; 2],
+  /// The receipt of `check-lints`. The jobs beside `check-tools` are always good here.
+  lints:    String,
   receipts: BTreeMap<u32, String>,
   verdict:  Verdict,
   log:      Log,
@@ -213,10 +213,9 @@ struct Replay {
 
 impl Replay {
   fn new(fault: Option<Fault>, log: &Log) -> Self {
-    let lanes = [("tests", TESTS), ("lints", LINTS)]
-      .map(|(lane, ids)| receipt(lane, "", &outcomes(ids.iter().map(|id| (*id, "success")))).unwrap());
+    let lints = receipt("lints", "", &outcomes(LINTS.iter().map(|id| (*id, "success")))).unwrap();
     let (owners, receipts, log) = (BTreeMap::new(), BTreeMap::new(), Rc::clone(log));
-    Self { fault, count: 2, owners, lanes, receipts, verdict: Verdict::Waiting, log }
+    Self { fault, count: 2, owners, lints, receipts, verdict: Verdict::Waiting, log }
   }
 
   fn plan(&mut self, count: u32, owners: BTreeMap<Tool, u32>) {
@@ -292,10 +291,11 @@ impl Replay {
     let gate = if self.fault == Some(Fault::GateUnread) { Outcome::Success } else { results.gate };
     let (owners, receipts) = self.handed_over();
     let outputs = receipts.iter().map(|(shard, receipt)| (format!("receipt-{shard}"), json!(receipt)));
-    let [tests, lints] = &self.lanes;
     let needs = json!({
-      "check-tests": {"result": "success", "outputs": {"receipt": tests}},
-      "check-lints": {"result": "success", "outputs": {"receipt": lints}},
+      "check-tests-workspace": {"result": "success"},
+      "check-loom": {"result": "success"},
+      "check-tests": {"result": "success"},
+      "check-lints": {"result": "success", "outputs": {"receipt": self.lints}},
       "check-tools": {"result": results.matrix.result(), "outputs": Value::from_iter(outputs)},
       "check-tools-gate": {"result": gate.result()},
       "matrix-plan": {"outputs": {

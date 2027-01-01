@@ -1550,24 +1550,30 @@ def shard_setup(job: dict) -> list[str]:
     return found
 
 
-class CheckTestsOnlyJoinsTheShards(unittest.TestCase):
-    """Every pull request waits for check-tests after its last shard, so the job sets up only what it uses."""
+class CheckOnlyJoinsTheShards(unittest.TestCase):
+    """Every pull request waits for check after its last shard, so the job sets up only what it uses."""
 
     def setUp(self):
         self.jobs = load("ci.yml")["jobs"]
 
-    def test_check_tests_provides_nothing_that_only_a_shard_uses(self):
-        self.assertEqual(shard_setup(self.jobs["check-tests"]), [])
-        caches = [s["with"] for s in self.jobs["check-tests"]["steps"] if "rust-cache@" in s.get("uses", "")]
+    def test_check_provides_nothing_that_only_a_shard_uses(self):
+        self.assertEqual(shard_setup(self.jobs["check"]), ["cargo-make"])
+        caches = [s["with"] for s in self.jobs["check"]["steps"] if "rust-cache@" in s.get("uses", "")]
         self.assertEqual([(cache["workspaces"], cache["cache-targets"]) for cache in caches], [("tools/xtask", False)])
+
+    def test_check_tests_compiles_nothing_and_waits_for_no_shard(self):
+        job = self.jobs["check-tests"]
+        self.assertEqual(job["needs"], ["pr-ci-jobs", "schedule-gate"])
+        self.assertEqual(shard_setup(job), [])
+        self.assertEqual([step for step in job["steps"] if "cargo" in str(step)], [])
 
     def test_the_same_scan_finds_that_setup_in_the_shards(self):
         shard = ["root rust-cache", "cargo-make", "nextest archive", "install-nextest"]
         self.assertEqual(shard_setup(self.jobs["check-tests-workspace"]), shard)
         self.assertEqual(shard_setup(self.jobs["merge-group-tests"]), shard)
 
-    def test_check_tests_joins_and_verifies_the_evidence_of_every_shard_in_order(self):
-        steps = self.jobs["check-tests"]["steps"]
+    def test_check_joins_and_verifies_the_evidence_of_every_shard_in_order(self):
+        steps = self.jobs["check"]["steps"]
         xtask = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- "
         verified = [
             ("check-inventory", xtask + "check-inventory --merge-shards "),
@@ -1581,7 +1587,8 @@ class CheckTestsOnlyJoinsTheShards(unittest.TestCase):
         for place, (name, command) in zip(places, verified, strict=True):
             self.assertTrue(steps[place]["run"].startswith(command), name)
             self.assertNotIn("continue-on-error", steps[place], name)
-        self.assertEqual(places[-1], len(steps) - 1)
+        self.assertEqual(names[places[-1] + 1 :], ["Verify check evidence", "Publish verified completion"])
+        self.assertEqual(steps[places[0] - 4]["run"], "makers ci-check-workflows-needs")
         artifacts = [s["with"] for s in steps[: places[0]] if s.get("uses", "").startswith("actions/download-artifact@")]
         self.assertEqual(
             [artifact.get("name", artifact.get("pattern")) for artifact in artifacts],

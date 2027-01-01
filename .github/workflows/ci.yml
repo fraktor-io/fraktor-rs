@@ -114,149 +114,71 @@ env:
 permissions: {}
 
 jobs:
+  # The checks of a pull request that read no result of a test. They run beside the shards of
+  # check-tests-workspace, whose evidence `check` joins itself, and compile nothing.
   check-tests:
     # A pull_request that changes only Markdown runs docs-check instead
     # (docs/design/ci-md-only-skip-design.md). An empty output, as in
     # the hourly run, runs the check. A Draft PR skips this job and
     # every other job of the full check; marking the PR ready runs them (#640).
     # merge_group runs merge-group-preflight and merge-group-tests instead (#2070).
-    # Aggregates the shards of check-tests-workspace and runs no product test itself. A shard or
-    # check-loom that fails, is cancelled or is skipped skips this job, and then `check` fails.
-    needs: [pr-ci-jobs, matrix-plan, check-tests-workspace, check-loom]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.check-tests-workspace.result == 'success' && needs.check-loom.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    # Every pull request waits for this job after its last shard. It compiles only tools/xtask, so it
-    # takes a runner of GitHub and waits for none of the self-hosted ones.
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest
-    # About 3x the slowest recent successful run (18.0 minutes in the 25 runs
-    # on 2026-12-06; #1543). This bounds the job's run time instead of the
-    # 6-hour default; a test that runs out of memory before then is still
-    # killed with exit code 137 (#221). The last step warns when a run takes
-    # more than half of it, before the job outgrows it again. Keep
-    # CHECK_TIMEOUT_MINUTES equal to timeout-minutes.
-    timeout-minutes: 54
+    # About 1.5 minutes, and GitHub's network can stall a checkout for some more.
+    timeout-minutes: 15
     permissions:
       contents: read
-    env:
-      CHECK_TIMEOUT_MINUTES: 54
-      # Keep one test profile across Cargo steps and include its debug level in the rust-cache key.
-      CARGO_PROFILE_TEST_DEBUG: line-tables-only
-    outputs:
-      receipt: ${{ steps.receipt.outputs.receipt }}
+      issues: read
+      pull-requests: read
     steps:
-      - &check_start
-        name: Record the job's start
-        run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
-      # The matrix had exactly the shards from 1 to the number of the plan, and all succeeded, as
-      # itf-mbt-gate checks it for Fraktor CI Gate.
-      - name: Require every check-tests-workspace shard
-        id: verdict
-        shell: bash
-        env:
-          TESTS_RESULT: ${{ needs.check-tests-workspace.result }}
-          SHARD_COUNT: ${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}
-          SHARDS_JSON: ${{ needs.matrix-plan.outputs.check-tests-workspace-shards-json }}
-        run: |
-          case "$SHARD_COUNT" in
-            1|2|4|8|16) shards="[$(seq "$SHARD_COUNT" | paste -sd, -)]" ;;
-            *) shards='' ;;
-          esac
-          if [[ -z "$shards" || "$SHARDS_JSON" != "$shards" || "$TESTS_RESULT" != success ]]; then
-            printf '::error::check-tests-workspace returned %q for the shards %q of %q.\n' "$TESTS_RESULT" "$SHARDS_JSON" "$SHARD_COUNT"
-            exit 1
-          fi
-          echo "result=success" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: ./.github/actions/workspace-rust
-      # Only the crates of tools/xtask, the one workspace that this job compiles. It never compiles
-      # the root workspace, whose cache took up to 172 seconds to restore here. The cache has a key of
-      # its own, because a shared prefix could restore an old entry of that size. It comes before
-      # cargo-build-jobs for the reason given in check-tools, and check-workflows verifies all of it.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: check-tests-xtask
-          cache-targets: false
-          save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
-          workspaces: tools/xtask
-      - uses: ./.github/actions/cargo-build-jobs
-      # The base must be on the first-parent chain of the merge group head,
-      # not only its direct parent, so that an entry built on earlier queue
-      # entries, or a group of several rebased commits, also passes.
-      - &verify_group
-        name: Verify merge group parents
-        if: ${{ github.event_name == 'merge_group' }}
+      - &verify_pr
+        name: Verify PR test merge parents
+        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          checkout_sha=$(git rev-parse --verify HEAD)
-          printf 'Checkout SHA: %s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
-            "$checkout_sha" "$BASE_SHA" "$HEAD_SHA"
-          if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$checkout_sha" != "$HEAD_SHA" ]]; then
-            echo '::error::The checkout is not the merge group head.'
-            exit 1
+          bash scripts/verify_pr_test_merge.sh "$GITHUB_SHA" "$GITHUB_BASE_REF" "$BASE_SHA" "$HEAD_SHA"
+          bash scripts/verify_pr_test_merge_test.sh
+      # A PR that closes the issue an ignored test waits for removes that
+      # #[ignore] too, so the test sees the fix (#1557). docs-check has the
+      # same step, which reads the closing issues of each PR of a merge group
+      # there. An issue closed outside a PR is left to the nightly
+      # run of ignored-tests.yml, so closing one by hand never stops every PR.
+      # An ignore the change adds must name an open issue too (#1923): the
+      # pull request run reads the change from the test merge's first parent,
+      # which the depth-2 fetch makes readable in the shallow checkout.
+      - name: Ignored tests name no issue this PR closes (#1557)
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          if [[ "$EVENT" == merge_group ]]; then
+            args=(merge-group --repo "$GITHUB_REPOSITORY" --base "$GROUP_BASE" --head "$GROUP_HEAD" --head-ref "$GROUP_REF")
+          else
+            git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            args=(pr --repo "$GITHUB_REPOSITORY" --number "$PR_NUMBER")
           fi
-          git fetch --no-tags --depth=100 origin "$checkout_sha"
-          first_parents=$(git rev-list --first-parent --skip=1 "$checkout_sha")
-          printf 'First parent: %s\n' "$(head -n 1 <<< "$first_parents")"
-          if ! grep -qx "$BASE_SHA" <<< "$first_parents"; then
-            echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
-            exit 1
-          fi
-      # The selection lists of the feature tests that shard 1 ran; `MBT replays are selected` fails
-      # without them.
-      - name: Download feature test selection lists
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: check-tests-feature-lists
-          path: ${{ runner.temp }}/mbt-test-lists
-      - name: Download workspace nextest shard reports
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: check-tests-shard-*
-          path: ${{ runner.temp }}/check-tests-shards
-      # Joins the inventories of all shards and compares them with the unit graph; builds nothing.
-      - name: check-inventory
-        id: Inventory
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --merge-shards "$RUNNER_TEMP/cargo-inventory.json" "$RUNNER_TEMP/check-tests-shards" "${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}"
-      - name: check-run
-        id: Nextest
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-shards --inventory "$RUNNER_TEMP/cargo-inventory.json" "$RUNNER_TEMP/mbt-test-lists/workspace.json" "$RUNNER_TEMP/check-tests-shards" "${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}"
-      # Keep the registry's logical job "check" for workspace.json and the feature selections of
-      # shard 1; tool replays are verified in check-tools (#922, #2075).
-      - name: MBT replays are selected
-        id: Replays
-        if: ${{ !cancelled() }}
-        run: python3 scripts/mbt_test_selection.py --job check check --scope product
-      - name: Report candidate MBT replay selection
-        if: ${{ !cancelled() && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
-        continue-on-error: true
+          python3 scripts/check_ignored_tests.py --annotate "${args[@]}"
+      - name: Report Quint and MBT gaps
         shell: bash
         run: |
           merge_parent=()
           if [[ "${{ github.event_name }}" == pull_request ]]; then
             merge_parent=(--prefer-merge-parent)
           fi
-          python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job check | tee -a "$GITHUB_STEP_SUMMARY"
-      # The run time against the limit (#1543): past half of it, the margin
-      # #221 chose is gone and the limit is due for a new look.
-      - &check_timeout
-        name: Run time against the limit
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          elapsed=$(( $(date +%s) - CHECK_STARTED_AT ))
-          limit=$(( CHECK_TIMEOUT_MINUTES * 60 ))
-          echo "check took $(( elapsed / 60 )) of ${CHECK_TIMEOUT_MINUTES} minutes"
-          if (( elapsed * 2 > limit )); then
-            echo "::warning::check took $(( elapsed / 60 )) minutes, more than half of its ${CHECK_TIMEOUT_MINUTES}-minute limit; see #1543"
-          fi
-      - name: Record tests evidence
-        id: receipt
-        env:
-          CHECK_STEPS: ${{ toJSON(steps) }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests
+          python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/report_qnt_gaps_test.py
 
   # How many shards the test matrices below get. A repository variable names the number: 1, 2, 4, 8
   # or 16, and any other value fails this job. Without a variable the measured weights of the work
@@ -295,7 +217,7 @@ jobs:
   # Sharded workspace nextest execution for pull_request / schedule / workflow_dispatch (#2070).
   # Each shard compiles and runs its own part of the workspace test executables, split as in
   # merge-group-tests (#2177), with fail-fast: false so contributors see all failures in one run.
-  # check-tests merges the reports and inventories of all shards and verifies that no test is
+  # `check` merges the reports and inventories of all shards and verifies that no test is
   # missing. One shard has the whole workspace.
   check-tests-workspace:
     needs: [pr-ci-jobs, schedule-gate, matrix-plan]
@@ -376,9 +298,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The loom models of the kernel (#1264, #1915), and the checks of a pull request that need no
-  # shard of the tests. They read no output of the workspace build, so they run beside
-  # check-tests-workspace and not after it, and check-tests requires this job to succeed.
+  # The loom models of the kernel (#1264, #1915). They read no output of the workspace build, so they
+  # run beside check-tests-workspace and not after it, and `check` requires this job to succeed.
   check-loom:
     needs: [pr-ci-jobs, schedule-gate]
     if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
@@ -396,8 +317,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      issues: read
-      pull-requests: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
@@ -410,51 +329,6 @@ jobs:
           save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-loom-tests
       - uses: ./.github/actions/cargo-build-jobs
-      - &verify_pr
-        name: Verify PR test merge parents
-        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          bash scripts/verify_pr_test_merge.sh "$GITHUB_SHA" "$GITHUB_BASE_REF" "$BASE_SHA" "$HEAD_SHA"
-          bash scripts/verify_pr_test_merge_test.sh
-      # A PR that closes the issue an ignored test waits for removes that
-      # #[ignore] too, so the test sees the fix (#1557). docs-check has the
-      # same step, which reads the closing issues of each PR of a merge group
-      # there. An issue closed outside a PR is left to the nightly
-      # run of ignored-tests.yml, so closing one by hand never stops every PR.
-      # An ignore the change adds must name an open issue too (#1923): the
-      # pull request run reads the change from the test merge's first parent,
-      # which the depth-2 fetch makes readable in the shallow checkout.
-      - name: Ignored tests name no issue this PR closes (#1557)
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
-          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
-          GROUP_REF: ${{ github.event.merge_group.head_ref }}
-        run: |
-          if [[ "$EVENT" == merge_group ]]; then
-            args=(merge-group --repo "$GITHUB_REPOSITORY" --base "$GROUP_BASE" --head "$GROUP_HEAD" --head-ref "$GROUP_REF")
-          else
-            git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
-            args=(pr --repo "$GITHUB_REPOSITORY" --number "$PR_NUMBER")
-          fi
-          python3 scripts/check_ignored_tests.py --annotate "${args[@]}"
-      - name: Report Quint and MBT gaps
-        shell: bash
-        run: |
-          merge_parent=()
-          if [[ "${{ github.event_name }}" == pull_request ]]; then
-            merge_parent=(--prefer-merge-parent)
-          fi
-          python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 scripts/report_qnt_gaps_test.py
       - name: kernel loom tests (#1915)
         run: RUSTFLAGS="--cfg loom" cargo test --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
 
@@ -499,14 +373,40 @@ jobs:
     outputs:
       receipt: ${{ steps.receipt.outputs.receipt }}
     steps:
-      - *check_start
+      - &check_start
+        name: Record the job's start
+        run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
         with:
           targets: thumbv6m-none-eabi thumbv7em-none-eabihf thumbv8m.main-none-eabihf wasm32-unknown-unknown
       - uses: ./.github/actions/cargo-build-jobs
       - *verify_pr
-      - *verify_group
+      # The base must be on the first-parent chain of the merge group head,
+      # not only its direct parent, so that an entry built on earlier queue
+      # entries, or a group of several rebased commits, also passes.
+      - &verify_group
+        name: Verify merge group parents
+        if: ${{ github.event_name == 'merge_group' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          checkout_sha=$(git rev-parse --verify HEAD)
+          printf 'Checkout SHA: %s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
+            "$checkout_sha" "$BASE_SHA" "$HEAD_SHA"
+          if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$checkout_sha" != "$HEAD_SHA" ]]; then
+            echo '::error::The checkout is not the merge group head.'
+            exit 1
+          fi
+          git fetch --no-tags --depth=100 origin "$checkout_sha"
+          first_parents=$(git rev-list --first-parent --skip=1 "$checkout_sha")
+          printf 'First parent: %s\n' "$(head -n 1 <<< "$first_parents")"
+          if ! grep -qx "$BASE_SHA" <<< "$first_parents"; then
+            echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
+            exit 1
+          fi
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       # Omit Swatinem/rust-cache on check-lints (#2175, Refs #567): clippy-public-docs writes
       # 6 isolated target directories under target/clippy-public-docs/<hash> that rust-cache
@@ -724,7 +624,19 @@ jobs:
             timeout 10 sccache --show-stats
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" || true
-      - *check_timeout
+      # The run time against the limit (#1543): past half of it, the margin
+      # #221 chose is gone and the limit is due for a new look.
+      - &check_timeout
+        name: Run time against the limit
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          elapsed=$(( $(date +%s) - CHECK_STARTED_AT ))
+          limit=$(( CHECK_TIMEOUT_MINUTES * 60 ))
+          echo "check took $(( elapsed / 60 )) of ${CHECK_TIMEOUT_MINUTES} minutes"
+          if (( elapsed * 2 > limit )); then
+            echo "::warning::check took $(( elapsed / 60 )) minutes, more than half of its ${CHECK_TIMEOUT_MINUTES}-minute limit; see #1543"
+          fi
       - name: Record lints evidence
         id: receipt
         env:
@@ -932,12 +844,16 @@ jobs:
           fi
           echo "result=success" >> "$GITHUB_OUTPUT"
 
+  # The one result of the full check. It also runs when a job in front of it failed or was skipped, so
+  # its first command refuses every result but success by name. Then it joins what the shards of
+  # check-tests-workspace uploaded.
   check:
-    needs: [check-tests, check-lints, matrix-plan, check-tools, check-tools-gate, pr-ci-jobs, schedule-gate]
+    needs: [check-tests-workspace, check-loom, check-tests, check-lints, matrix-plan, check-tools, check-tools-gate, pr-ci-jobs, schedule-gate]
     if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # About 3.5 minutes, of which tools/xtask takes most to compile.
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
@@ -946,11 +862,77 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      # Only the Cargo registry of tools/xtask, the one workspace that this job compiles. It comes
+      # before cargo-build-jobs for the reason given in check-tools, and check-workflows verifies it.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: check-xtask
+          cache-targets: false
+          save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
+          workspaces: tools/xtask
+      - uses: ./.github/actions/cargo-build-jobs
       - uses: ./.github/actions/cargo-make
       - name: Validate workflow and dependencies
         env:
           CHECK_NEEDS: ${{ toJSON(needs) }}
         run: makers ci-check-workflows-needs
+      # The matrix had exactly the shards from 1 to the number of the plan, and all succeeded.
+      - name: Require every check-tests-workspace shard
+        id: verdict
+        shell: bash
+        env:
+          TESTS_RESULT: ${{ needs.check-tests-workspace.result }}
+          SHARD_COUNT: ${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}
+          SHARDS_JSON: ${{ needs.matrix-plan.outputs.check-tests-workspace-shards-json }}
+        run: |
+          case "$SHARD_COUNT" in
+            1|2|4|8|16) shards="[$(seq "$SHARD_COUNT" | paste -sd, -)]" ;;
+            *) shards='' ;;
+          esac
+          if [[ -z "$shards" || "$SHARDS_JSON" != "$shards" || "$TESTS_RESULT" != success ]]; then
+            printf '::error::check-tests-workspace returned %q for the shards %q of %q.\n' "$TESTS_RESULT" "$SHARDS_JSON" "$SHARD_COUNT"
+            exit 1
+          fi
+          echo "result=success" >> "$GITHUB_OUTPUT"
+      # The selection lists of the feature tests that shard 1 ran; `MBT replays are selected` fails
+      # without them.
+      - name: Download feature test selection lists
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: check-tests-feature-lists
+          path: ${{ runner.temp }}/mbt-test-lists
+      - name: Download workspace nextest shard reports
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: check-tests-shard-*
+          path: ${{ runner.temp }}/check-tests-shards
+      # Joins the inventories of all shards and compares them with the unit graph; builds nothing.
+      - name: check-inventory
+        id: Inventory
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --merge-shards "$RUNNER_TEMP/cargo-inventory.json" "$RUNNER_TEMP/check-tests-shards" "${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}"
+      - name: check-run
+        id: Nextest
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-shards --inventory "$RUNNER_TEMP/cargo-inventory.json" "$RUNNER_TEMP/mbt-test-lists/workspace.json" "$RUNNER_TEMP/check-tests-shards" "${{ needs.matrix-plan.outputs.check-tests-workspace-shard-count }}"
+      # Keep the registry's logical job "check" for workspace.json and the feature selections of
+      # shard 1; tool replays are verified in check-tools (#922, #2075).
+      - name: MBT replays are selected
+        id: Replays
+        run: python3 scripts/mbt_test_selection.py --job check check --scope product
+      - name: Report candidate MBT replay selection
+        if: ${{ !cancelled() && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          merge_parent=()
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            merge_parent=(--prefer-merge-parent)
+          fi
+          python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job check | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Record tests evidence
+        id: receipt
+        env:
+          CHECK_STEPS: ${{ toJSON(steps) }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests
       - name: Verify check evidence
         id: verify
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-verify "$RUNNER_TEMP/tests.json" "$RUNNER_TEMP/lints.json" >> "$GITHUB_OUTPUT"

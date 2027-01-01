@@ -20,6 +20,7 @@ use workflows_domain::{
     QUINT_PR_CHECKS_IF, QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS,
     SELECTOR_TIMEOUT_MINUTES,
   },
+  check_needs::{unmet_need, CheckNeed, CheckNeeds},
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, short_checks_complete, should_run_workflows,
   BaseSynFault, GateCall, Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault,
   MainPushConcurrency, MainPushFault, Policy, ShortCheckOutcomes, ShortCheckSelection, ShortChecksVerdict, StepOutcome,
@@ -131,7 +132,12 @@ pub(super) fn run(command: &[String]) -> Check {
 }
 
 fn parse_step_outcome(steps: &Value, id: &str) -> StepOutcome {
-  match steps.get(id).and_then(|s| s.get("outcome")).and_then(Value::as_str) {
+  parse_outcome(&steps[id]["outcome"])
+}
+
+/// The outcome of a step, or the result of a job.
+fn parse_outcome(outcome: &Value) -> StepOutcome {
+  match outcome.as_str() {
     | Some("success") => StepOutcome::Success,
     | Some("failure") => StepOutcome::Failure,
     | Some("cancelled") => StepOutcome::Cancelled,
@@ -185,7 +191,7 @@ fn verify_short_checks() -> Check {
   }
 }
 
-/// The steps of `check-tests` or `check-lints`.
+/// The steps of `check` that join the test shards, or those of `check-lints`.
 fn lane_steps(lane: &str) -> Option<Vec<String>> {
   let steps = match lane {
     | "tests" => TESTS,
@@ -227,8 +233,37 @@ fn receipt(lane: &str) -> Check {
     },
   };
   let record = lane_record(lane, &listed)?;
+  // `check` records this lane itself, and its next step reads the file.
+  if lane == "tests" {
+    return write_evidence(lane, &record.to_string());
+  }
   writeln!(OpenOptions::new().append(true).open(env::var("GITHUB_OUTPUT")?)?, "receipt={record}")?;
   Ok(())
+}
+
+/// Leaves the receipt of a lane where `check-verify` reads it.
+fn write_evidence(lane: &str, receipt: &str) -> Check {
+  let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
+  OpenOptions::new().write(true).create_new(true).open(file)?.write_all(receipt.as_bytes())?;
+  Ok(())
+}
+
+/// Requires the success of each job that no later step of `check` asks for.
+fn needs_succeeded(data: &Value) -> Check {
+  let outcome = |need: CheckNeed| parse_outcome(&data[need.job()]["result"]);
+  let needs = CheckNeeds {
+    shards: outcome(CheckNeed::Shards),
+    loom:   outcome(CheckNeed::Loom),
+    tests:  outcome(CheckNeed::Tests),
+    lints:  outcome(CheckNeed::Lints),
+  };
+  match unmet_need(needs) {
+    | None => Ok(()),
+    | Some(need) => {
+      let job = need.job();
+      Err(format!("check requires the success of {job}, which ended as {}", data[job]["result"]).into())
+    },
+  }
 }
 
 fn digest(value: &Value) -> String {
@@ -285,20 +320,7 @@ fn layout(ci: &Value, kind: Layout) -> bool {
         && structural::merge_group_pipeline_structural(jobs)
         && structural::check_lints_structural(&jobs["check-lints"])
         && check_tools::check_tools_job(&jobs["check-tools"])
-        && check["needs"]
-          == json!([
-            "check-tests",
-            "check-lints",
-            "matrix-plan",
-            "check-tools",
-            "check-tools-gate",
-            "pr-ci-jobs",
-            "schedule-gate"
-          ])
-        && check["if"] == SELECT
-        && check["permissions"] == json!({"contents":"read"})
-        && check["strategy"].is_null()
-        && steps_match(check, CHECK)
+        && structural::check_without_join(check).is_some_and(|rest| steps_match(&rest, CHECK))
         && check["outputs"]["last-step-result"] == "${{ steps.verify.outcome }}"
         && check["outputs"]["full-check"] == "${{ steps.publish.outputs.full-check }}"
     },
@@ -456,6 +478,7 @@ fn validate(needs: Option<Value>) -> Check {
     policy.cancelled = tests == "cancelled" || lints == "cancelled" || tools == "cancelled";
     policy.tests = tests == "success";
     policy.lints = lints == "success";
+    needs_succeeded(data)?;
   }
   if !accepts_workflow(&policy) {
     return Err(
@@ -485,16 +508,13 @@ fn validate(needs: Option<Value>) -> Check {
   parity::parity(&ci)?;
   syn_scan::check()?;
   if let Some(data) = needs {
-    for lane in ["tests", "lints"] {
-      let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
-      let record: Value = serde_json::from_str(raw)?;
-      let expected = lane_record(lane, &lane_steps(lane).ok_or("unknown lane")?)?;
-      if record != expected {
-        return Err(check_tools::receipt_mismatch(lane, &record, &expected).into());
-      }
-      let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
-      OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
+    let raw = data["check-lints"]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
+    let record: Value = serde_json::from_str(raw)?;
+    let expected = lane_record("lints", &lane_steps("lints").ok_or("unknown lane")?)?;
+    if record != expected {
+      return Err(check_tools::receipt_mismatch("lints", &record, &expected).into());
     }
+    write_evidence("lints", raw)?;
     check_tools::check_tools_receipts(&data, tool_parts, lane_record)?;
   }
   python_debt::report(Path::new("."))?;

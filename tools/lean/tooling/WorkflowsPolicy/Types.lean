@@ -147,8 +147,38 @@ inductive cargo_mutants.Fault where
 | Timeout : cargo_mutants.Fault
 | Missed : cargo_mutants.Fault
 
+/-- [workflows_domain::short_checks::StepOutcome]
+    Source: 'workflows-domain/src/short_checks.rs', lines 9:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive short_checks.StepOutcome where
+| Success : short_checks.StepOutcome
+| Failure : short_checks.StepOutcome
+| Cancelled : short_checks.StepOutcome
+| Skipped : short_checks.StepOutcome
+| Missing : short_checks.StepOutcome
+
+/-- [workflows_domain::check_needs::CheckNeeds]
+    Source: 'workflows-domain/src/check_needs.rs', lines 11:0-17:1
+    Visibility: public -/
+structure check_needs.CheckNeeds where
+  shards : short_checks.StepOutcome
+  loom : short_checks.StepOutcome
+  tests : short_checks.StepOutcome
+  lints : short_checks.StepOutcome
+
+/-- [workflows_domain::check_needs::CheckNeed]
+    Source: 'workflows-domain/src/check_needs.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive check_needs.CheckNeed where
+| Shards : check_needs.CheckNeed
+| Loom : check_needs.CheckNeed
+| Tests : check_needs.CheckNeed
+| Lints : check_needs.CheckNeed
+
 /-- [workflows_domain::check_tests_setup::SetupAction]
-    Source: 'workflows-domain/src/check_tests_setup.rs', lines 10:0-18:1
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 10:0-19:1
     Visibility: public -/
 @[discriminant isize]
 inductive check_tests_setup.SetupAction where
@@ -156,15 +186,15 @@ inductive check_tests_setup.SetupAction where
 | WorkspaceRust : check_tests_setup.SetupAction
 | RustCache : check_tests_setup.SetupAction
 | CargoBuildJobs : check_tests_setup.SetupAction
+| CargoMake : check_tests_setup.SetupAction
 | DownloadArtifact : check_tests_setup.SetupAction
 | Other : check_tests_setup.SetupAction
 
 /-- [workflows_domain::check_tests_setup::CommandWord]
-    Source: 'workflows-domain/src/check_tests_setup.rs', lines 22:0-30:1
+    Source: 'workflows-domain/src/check_tests_setup.rs', lines 23:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive check_tests_setup.CommandWord where
-| Makers : check_tests_setup.CommandWord
 | Download : check_tests_setup.CommandWord
 | InstallNextest : check_tests_setup.CommandWord
 | Uv : check_tests_setup.CommandWord
@@ -250,7 +280,7 @@ structure heavy.hourly_verdicts.HourlyVerdicts where
   quint : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 33:0-46:1
+    Source: 'workflows-domain/src/lib.rs', lines 34:0-47:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -267,7 +297,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 105:0-110:1
+    Source: 'workflows-domain/src/lib.rs', lines 106:0-111:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -276,7 +306,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 114:0-124:1
+    Source: 'workflows-domain/src/lib.rs', lines 115:0-125:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -286,7 +316,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 143:0-147:1
+    Source: 'workflows-domain/src/lib.rs', lines 144:0-148:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -294,7 +324,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 151:0-159:1
+    Source: 'workflows-domain/src/lib.rs', lines 152:0-160:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -303,7 +333,7 @@ inductive MainCadenceFault where
 | SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::LeanQueueFault]
-    Source: 'workflows-domain/src/lib.rs', lines 176:0-183:1
+    Source: 'workflows-domain/src/lib.rs', lines 177:0-184:1
     Visibility: public -/
 @[discriminant isize]
 inductive LeanQueueFault where
@@ -312,7 +342,7 @@ inductive LeanQueueFault where
 | Pending : LeanQueueFault
 
 /-- [workflows_domain::BaseSynFault]
-    Source: 'workflows-domain/src/lib.rs', lines 199:0-205:1
+    Source: 'workflows-domain/src/lib.rs', lines 200:0-206:1
     Visibility: public -/
 @[discriminant isize]
 inductive BaseSynFault where
@@ -532,17 +562,6 @@ inductive routing.Runner where
 | SharedPool : routing.Runner
 | LeanPool : routing.Runner
 | LightPool : routing.Runner
-
-/-- [workflows_domain::short_checks::StepOutcome]
-    Source: 'workflows-domain/src/short_checks.rs', lines 9:0-15:1
-    Visibility: public -/
-@[discriminant isize]
-inductive short_checks.StepOutcome where
-| Success : short_checks.StepOutcome
-| Failure : short_checks.StepOutcome
-| Cancelled : short_checks.StepOutcome
-| Skipped : short_checks.StepOutcome
-| Missing : short_checks.StepOutcome
 
 /-- [workflows_domain::short_checks::ShortCheckSelection]
     Source: 'workflows-domain/src/short_checks.rs', lines 19:0-24:1

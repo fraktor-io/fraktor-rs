@@ -2,7 +2,7 @@
 #![cfg(unix)]
 //! Replays `tools/xtask/specs/boundary/matrix_plan_boundary.qnt` on `xtask matrix-plan`, on
 //! `check_domain::matrix_plan`, and on the join of each planned matrix of `ci.yml`: the job
-//! `<matrix>-gate`, or for `check-tests-workspace` the first check of `check-tests`.
+//! `<matrix>-gate`, or for `check-tests-workspace` the shard check of `check`.
 //!
 //! The command gets the variable of the model, and the domain the weights of the model, because
 //! the command reads the weights of the repository. The script of the gate job runs with bash and

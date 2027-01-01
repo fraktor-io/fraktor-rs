@@ -12,7 +12,7 @@ use std::{
 use serde_json::{json, Value};
 use tempfile::tempdir;
 use workflow_verify::{tools_names, tools_outcomes, xtask_cli};
-use workflows_domain::{LINTS, TESTS};
+use workflows_domain::LINTS;
 
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const SCRIPT: &str = include_str!("../../../scripts/check_fast_gates.sh");
@@ -141,10 +141,12 @@ fn receipts(root: &Path) -> Value {
   let mut data = json!({
     "pr-ci-jobs": {"outputs": {"run-check-tools": "true"}},
     "matrix-plan": {"outputs": {"check-tools-shard-count": "2", "check-tools-owners": owners}},
-    "check-tools-gate": {"result": "success"}
+    "check-tools-gate": {"result": "success"},
+    "check-tests-workspace": {"result": "success"},
+    "check-loom": {"result": "success"},
+    "check-tests": {"result": "success"}
   });
   for (lane, job, output, steps) in [
-    ("tests", "check-tests", "receipt", succeeded(TESTS)),
     ("lints", "check-lints", "receipt", succeeded(LINTS)),
     ("tools-1", "check-tools", "receipt-1", tools_outcomes(&plan, 1)),
     ("tools-2", "check-tools", "receipt-2", tools_outcomes(&plan, 2)),
@@ -205,7 +207,7 @@ fn run_task(case: &str) -> (Output, &'static str) {
       let mut data = receipts(root);
       if case == "needs-failed" {
         data["check-lints"]["result"] = json!("failure");
-        reason = "lints=false";
+        reason = "check requires the success of check-lints, which ended as \"failure\"";
       }
       cmd.arg(NEEDS).env("CHECK_NEEDS", data.to_string());
     },
@@ -239,9 +241,7 @@ fn run_task(case: &str) -> (Output, &'static str) {
     assert!(fs::read_to_string(root.join("nextest.tar.gz")).unwrap().contains("nextest-rs/nextest"));
   }
   if case == "needs" && output.status.success() {
-    for lane in ["tests", "lints"] {
-      assert!(root.join(format!("{lane}.json")).is_file(), "missing {lane}");
-    }
+    assert!(root.join("lints.json").is_file(), "missing lints");
   }
   (output, reason)
 }

@@ -1,10 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 import WorkflowsPolicy.Funs
 
-/-! The setup of `check-tests` and the cache of the Cargo registry.
+/-! The setup of `check` and the cache of the Cargo registry.
 
-`check-tests` only joins what the test shards uploaded, so it may use five actions, may name no tool
-of the shards in a command, and keeps the registry of exactly the workspaces that it builds. The
+`check` only joins what the test shards uploaded, so it may use six actions, may name no tool of the
+shards in a command, and keeps the registry of exactly the workspaces that it builds. The
 statements write these rules as propositions about lists of any length, with every action and word, any
 number of cache steps, and every position. They say when the setup is accepted, which fault is reported,
 and that the fault is the first one. They do not speak about the text of `ci.yml`: the classification of
@@ -15,12 +15,12 @@ namespace workflows_domain.CheckTestsSetup
 
 open check_tests_setup registry_cache
 
-/-- The actions that a step of `check-tests` needs. -/
+/-- The actions that a step of `check` needs. -/
 def neededActions : List SetupAction :=
-  [.Checkout, .WorkspaceRust, .RustCache, .CargoBuildJobs, .DownloadArtifact]
+  [.Checkout, .WorkspaceRust, .RustCache, .CargoBuildJobs, .CargoMake, .DownloadArtifact]
 
 /-- The words that fetch or start a tool of the test shards. -/
-def shardTools : List CommandWord := [.Makers, .Download, .InstallNextest, .Uv, .Uvx]
+def shardTools : List CommandWord := [.Download, .InstallNextest, .Uv, .Uvx]
 
 /-- `at_` is the first position whose element breaks the rule `Allowed`. -/
 def FirstBreak {α : Type} (Allowed : α → Prop) (items : List α) (at_ : Nat) : Prop :=
