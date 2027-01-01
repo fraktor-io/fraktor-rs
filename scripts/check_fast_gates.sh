@@ -53,6 +53,7 @@ if [ -z "$gates" ]; then
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind .
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- qnt-spec-lint .
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache size-cap
   if command -v uv >/dev/null 2>&1; then
     uv run python3 scripts/check_public_hygiene.py
   else
@@ -193,6 +194,8 @@ queue_task "mbt" "xtask mbt-replay-policy" cargo run --locked --manifest-path to
 queue_task "spec-kind" "xtask spec-kind" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind .
 # A new spec follows the rules of spec-version 0.2, and the list of older specs only shrinks (#3000).
 queue_task "qnt-spec-lint" "xtask qnt-spec-lint" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- qnt-spec-lint .
+# A new or regenerated trace stays within 1 MiB, and the list of the larger ones only shrinks (#4084).
+queue_task "itf-cache-size-cap" "xtask itf-cache size-cap" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache size-cap
 queue_task "workflows" "xtask check-workflows" makers ci-check-workflows-if-needed
 
 if selected python; then

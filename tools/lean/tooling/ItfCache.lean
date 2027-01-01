@@ -3,6 +3,7 @@ import ItfCache.Funs
 import ItfCache.Layout
 import ItfCache.MutantEdit
 import ItfCache.MutantEntry
+import ItfCache.SizeCap
 
 /-!
 Full-domain Lean 4 proofs for `tools/xtask/itf-cache-domain` (#2879, #2887).

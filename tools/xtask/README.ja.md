@@ -163,6 +163,10 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 - `xtask mbt-replay-policy [ROOT | --root DIR] [--base GIT_REF] [--no-base] [--write-lock]`: 新規 `mbt-replays/*.json` の `mode: "quint-connect"` 標準化、厳密非増加の既存凍結ロック `mbt-replays/frozen-fixtures.lock`（陳腐化行の排除、`--base` / merge-base に対する変更時移行検査、および残件 0 で削除されるまで毎回の実行で出力する `warning[legacy-fixture-compat]`・`warning[empty-legacy-compat-lock]`・GitHub Actions `::warning::` の継続警告を含む）、および承認済み例外（`fixture_exception_kind` は `simulation`・`cli-replay`・`negative-control` のみ、非空 `fixture_exception_reason`、実在する `generator`）と [docs/verification/mbt-fixture-exceptions.ja.md](../../docs/verification/mbt-fixture-exceptions.ja.md)（機械照合対象の英語版 `docs/verification/mbt-fixture-exceptions.md`）の 1 対 1 同期を検査します（#2158）。`scripts/check_fast_gates.sh` が毎回の差分で実行し、負の対照は `tools/xtask/tests/replay_policy.rs` にあります。
 
+## ITF トレースのキャッシュ
+
+- `xtask itf-cache size-cap [--root <dir>] [--base <git-ref> | --no-base] [--write-lock]`: `itf-cache/traces/` の `.itf.json` のうち、圧縮前の JSON が 1 MiB（1,048,576 バイト）を超え、`docs/verification/itf-cache-size-cap.lock` に `<パス> <最大バイト数>` の行がないものを失敗にする（#4084）。行はトレースの大きさの上限になり、トレースがなくなるか 1 MiB 以内になったら消す。base の commit は `mbt-replay-policy` と同じで、それと比べて行の追加も上限の引き上げも認めない。そのため、一覧を書き換えて通すことはできない。実行のたびに行ごとの `warning[itf-cache-size-cap]` を出し、GitHub Actions では行数を `::warning` の注釈でも示す。トレースを小さくしたら `--write-lock` で一覧を書き直す。規則は `itf-cache-domain::size_cap_verdict` と `ratchet_verdict` で、`tools/lean/tooling/ItfCache/SizeCap.lean` で証明する。`tests/itf_cache_size_cap.rs` は Git のリポジトリで CLI を試験する。
+
 ## クラスタの crate の境界
 
 - `xtask crate-layout`: `crates/` の下にあるすべての crate のディレクトリとパッケージ名を、`scripts/check_crate_packaging.py` のために判定します。標準入力から、crate、すべてのマニフェストのディレクトリ、名前を固定する表を持つ JSON オブジェクトを 1 つ読み、crate ごとの判定と、表の古い行を出力します。入力の形式が正しくなければ終了コード 1 で終わります。規則は `crate-boundary-domain::crate_layout` にあり、定理は `tools/lean/tooling/CrateLayout` にあります。`tools/xtask/tests/crate_layout_mbt.rs` は、`specs/boundary/crate_layout_boundary.qnt` をこのコマンドで再生します。

@@ -361,15 +361,17 @@ fn gate_call(line: &str) -> GateCall {
 
 /// The checks that every diff runs, as gate, arguments and issue. `check_fast_gates.sh` calls each
 /// of them twice: when the diff selects no gate, and as a task beside the selected gates.
-const ON_EVERY_DIFF: [(&str, &[&str], u32); 3] = [
+const ON_EVERY_DIFF: [(&str, &[&str], u32); 4] = [
   ("mbt", &["mbt-replay-policy"], 2158),
   ("spec-kind", &["spec-kind", "."], 2745),
   ("qnt-spec-lint", &["qnt-spec-lint", "."], 3000),
+  ("itf-cache-size-cap", &["itf-cache", "size-cap"], 4084),
 ];
 
 fn on_every_diff(script: &str) -> Check {
   for (gate, args, issue) in ON_EVERY_DIFF {
-    let (name, args) = (args[0], args.join(" "));
+    let args = args.join(" ");
+    let name = args.trim_end_matches(" .");
     let call = format!("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- {args}");
     let queued = format!(r#"queue_task "{gate}" "xtask {name}" {call}"#);
     if ![call, queued].iter().all(|line| script.lines().any(|other| other.trim() == line)) {

@@ -10,6 +10,8 @@
 //!   entries of `itf-cache/manifests/*.json` (`coverage_verdict`, `manifest_gate_verdict`),
 //! - One manifest file for each spec stem, which owns its entries and their traces
 //!   (`placement_verdict`, `layout_verdict`, #3889),
+//! - The size cap of a trace and the shrinking list of exceptions (`size_cap_verdict`,
+//!   `ratchet_verdict`, #4084),
 //! - Mutant negative-control regeneration and divergence guards (`mutant_generate_verdict`,
 //!   `mutant_divergence_verdict`, `is_mutant_entry_id`, `mutant_edit_verdict`,
 //!   `mutant_edit_list_verdict`, #2957).
@@ -17,6 +19,9 @@
 
 mod layout;
 pub use layout::{layout_verdict, placement_verdict, LayoutFacts, LayoutVerdict, PlacementVerdict};
+
+mod size_cap;
+pub use size_cap::{ratchet_verdict, size_cap_verdict, RatchetVerdict, SizeCapVerdict, TRACE_CAP_BYTES};
 
 /// Supported schema version of `itf-cache/manifests/<spec_stem>.json`.
 pub const SCHEMA_VERSION: u32 = 1;
