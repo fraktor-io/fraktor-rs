@@ -329,7 +329,7 @@ Factory entry points remain factories using `Fn`, matching upstream, without add
 | fraktor entry point (`file:line`) | Upstream | Reason to keep |
 |---|---|---|
 | `StageLogic::set_pre_start`, `set_post_stop`, `set_post_stop_fallible` (`K:kernel/stage/stage_logic.rs:180,186,194`) | Logic `preStart` / `postStop` (`P:stage/GraphStage.scala:1681-1690`) | Once per logic lifetime |
-| `FanoutPublisherBridge::set_upstream_cancel_hook` (`K:kernel/boundary/fanout_publisher_bridge.rs:210`) | fraktor-specific | Once on a materialized boundary |
+| `set_upstream_cancel_hook` of the fan-out bridge that only tests used (removed in #4029) | fraktor-specific | Once on a materialized boundary |
 | `StreamError::catching` (`K:kernel/error/stream_error.rs:74`) | fraktor-specific | Once immediately |
 | `LockCell::with` (`K:kernel/sync/lock_cell.rs:54`) | fraktor-specific | Once immediately |
 | `TestPublisher::expect_event_pf` (`TK:src/testkit/test_publisher.rs:120`), `TestSubscriber::expect_next_pf` (`TK:src/testkit/test_subscriber.rs:134`) | Testkit `expectEventPF` / `expectNextPF` | Once immediately |
@@ -350,7 +350,7 @@ Factory entry points remain factories using `Fn`, matching upstream, without add
 | `Source::failed` (`source.rs:127`) | `Source.failed` (`P:scaladsl/Source.scala:602`) | Value | Keep value |
 | `Source::from_publisher` (`source.rs:145`) | `Source.fromPublisher` (`P:scaladsl/Source.scala:287`) | External resource | Use the same publisher; the publisher decides how a second subscription behaves, matching upstream |
 | `Sink::from_subscriber` (`K:kernel/dsl/sink.rs:62`) | `Sink.fromSubscriber` (`P:scaladsl/Sink.scala:179`) | External resource | Use the same subscriber |
-| `Sink::as_publisher` (`sink.rs:45`) | `Sink.asPublisher` (`P:scaladsl/Sink.scala:307`) | Value | Unchanged; `fanout = true` already uses a separate path (`FanoutPublisherBridge`) on `main` |
+| `Sink::as_publisher` (`sink.rs:45`) | `Sink.asPublisher` (`P:scaladsl/Sink.scala:307`) | Value | Unchanged; `fanout = true` already uses a separate path (`FanoutPublisherBridgeStage`) on `main` |
 | `Flow::from_function(f, mat)` (`K:kernel/dsl/flow.rs:37`) | `Flow.fromFunction(f)` (`P:scaladsl/Flow.scala:459`; value is `NotUsed`) | Function, plus fraktor-specific `mat` | `f` becomes `impl Fn(In) -> Out + Send + Sync`. Keep `mat` with `Mat: Clone` (rebuttal to U6 in Section 12 finding 5). Document as public contract: "clones the given `mat` on each materialization; pass a shared handle (such as `Arc`) if the same instance is needed, or construct per-materialization values inside `Flow::from_materializer`" |
 | `RecoverSource::single`, `from_vec` (`K:kernel/operators/recover_source.rs:56,62`) | `Source.single`, `Source.apply(seq)` | Value | `T: Clone + Send + Sync` (held by stage blueprint) |
 | `RecoverSource::from_iterator` (`recover_source.rs:68`) | `Source.fromIterator(f: () => Iterator)` (`P:scaladsl/Source.scala:300`) | **Factory** | **Move to a factory and make it a source blueprint**: a reusable source usable as both the main source and a recovery source (prototype `IterSource`), wrapping `impl Fn() -> I + Send + Sync + 'static`. The recovery function (`RecoverWithStage`) returns this source blueprint instead of `RecoverSource`, and the recovery stage rematerializes it on every switch. Keep `RecoverSource` internal to the recovery stage (under Version 3, `RecoverSource` could not be used as the main source: prototype `compile_fail` doctest; under Version 4 it can: positive doctest and `v4_same_blueprint_runs_again_independently`) |

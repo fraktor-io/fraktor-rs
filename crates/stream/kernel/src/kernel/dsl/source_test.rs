@@ -68,7 +68,13 @@ impl Subscriber<i32> for Observer {
 fn failed_attachment_rolls_back_only_the_direct_subscriptions_of_this_traversal() {
   for retained in [false, true] {
     let mat = StreamMaterializer::defaults();
-    let unrelated = mat.create_fanout_publisher::<i32>(&Attributes::none()).unwrap();
+    let unrelated = ActorOutputBoundary::new();
+    let _running = Source::from_publisher(unrelated.clone())
+      .to(Sink::from_subscriber(Arc::new(Observer(LockCell::new(None)))))
+      .closed()
+      .unwrap()
+      .materialize_islands(&MaterializationEnv::empty().with_materializer(mat.clone()))
+      .expect("the unrelated stream runs");
     let env =
       if retained { MaterializationEnv::empty().with_materializer(mat.clone()) } else { MaterializationEnv::empty() };
     let first = ActorOutputBoundary::new();
@@ -90,7 +96,7 @@ fn failed_attachment_rolls_back_only_the_direct_subscriptions_of_this_traversal(
     assert!(first.is_downstream_cancelled(), "first subscription still running");
     assert!(observer.0.with(|slot| slot.as_ref().is_some_and(|reason| reason.same_instance(&error))));
     assert_eq!(mat.retained_count(), 1, "only the unrelated stream remains");
-    assert!(!unrelated.is_stage_failed());
+    assert!(!unrelated.is_downstream_cancelled());
   }
 }
 

@@ -36,6 +36,7 @@ mod support {
 }
 
 use std::{
+  array, mem,
   sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Barrier, Mutex,
@@ -49,6 +50,7 @@ use fraktor_stream_kernel::kernel::{
   actor_interop::{ActorRefBackpressureSource, ActorRefSource, CompletionMatcher, CompletionStrategy, FailureMatcher},
   attributes::Attributes,
   boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
+  dsl::{Sink, Source},
   error::{AbruptTerminationError, StreamError},
   fusing::GraphInterpreterShell,
   interpreter::{Connection, GraphInterpreter},
@@ -589,31 +591,33 @@ impl Subscriber<i32> for RejectFailure {
   }
 }
 
+/// A publisher gives up on its other subscribers when one of them refuses the failure, because `abort` tells them in
+/// one loop (`SubscriberManagement.scala:226-230`). Every other stream is an actor of its own and hears the stop.
 #[test]
-fn shutdown_notifies_later_subscribers_and_publishers_after_callback_failure() {
+fn shutdown_notifies_later_publishers_after_callback_failure() {
   for panic in [false, true] {
-    let mat = StreamMaterializer::defaults();
-    let first = mat.create_fanout_publisher(&Attributes::none()).unwrap();
-    let second = mat.create_fanout_publisher(&Attributes::none()).unwrap();
+    let (mut system, supervisor) = TestSystem::start("SupervisorStopRefusedFailure");
+    let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
+    system.run_until_idle();
+    let publishers: [Arc<dyn Publisher<i32>>; 3] =
+      array::from_fn(|_| Source::<i32, _>::never().run_with(&Sink::as_publisher(true), &mat).expect("the stream runs"));
     let calls = Arc::new(AtomicUsize::new(0));
-    first.subscribe(Arc::new(RejectFailure { panic, calls: calls.clone() })).unwrap();
-    let errors = Arc::new(Mutex::new(Vec::new()));
-    for publisher in [&first, &second] {
-      publisher
-        .subscribe(Arc::new(CaptureSubscriber {
-          elements: Arc::default(),
-          errors: errors.clone(),
-          completes: Arc::default(),
-        }))
-        .unwrap();
+    let errors: [Arc<Mutex<Vec<StreamError>>>; 3] = Default::default();
+    for (publisher, errors) in publishers.iter().zip(&errors) {
+      let subscriber =
+        CaptureSubscriber { elements: Arc::default(), errors: errors.clone(), completes: Arc::default() };
+      publisher.subscribe(Arc::new(subscriber)).unwrap();
     }
+    // The newest subscriber is told first.
+    publishers[1].subscribe(Arc::new(RejectFailure { panic, calls: calls.clone() })).unwrap();
+    system.run_until_idle();
     mat.shutdown();
     mat.shutdown();
+    system.run_until_idle();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(mat.retained_count(), 0);
-    assert_eq!((first.subscriber_count(), second.subscriber_count()), (0, 0));
-    let errors = errors.lock().unwrap();
-    assert_eq!(errors.len(), 2);
-    assert!(errors.iter().all(|error| error.downcast_ref::<AbruptTerminationError>().is_some()));
+    let told = errors.map(|errors| mem::take(&mut *errors.lock().unwrap()));
+    assert_eq!(told.each_ref().map(Vec::len), [1, 0, 1]);
+    assert!(told.iter().flatten().all(|error| error.downcast_ref::<AbruptTerminationError>().is_some()));
   }
 }

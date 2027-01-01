@@ -22,8 +22,8 @@ use std::{
 };
 
 use fraktor_stream_kernel::kernel::{
-  attributes::{Attributes, SubscriptionTimeoutMode},
-  boundary::{FanoutPublisherBridge, Publisher, Subscriber, Subscription},
+  attributes::Attributes,
+  boundary::{Publisher, Subscriber, Subscription},
   dsl::{Sink, Source},
   error::StreamError,
   traversal::{Keep, NotUsed},
@@ -275,26 +275,4 @@ pub(crate) fn processor_gets_an_early_element(stream: &mut Stream) -> Moves {
   let ear = Ear::default();
   let caller = ear.clone();
   Moves::new(move |_| caller.call(|| source.on_next(Brittle::PLAIN)), move |_| ear.heard())
-}
-
-/// A completed bridge that `end` ends once more, with the first value in the error.
-fn end_again(stream: &Stream, end: fn(&FanoutPublisherBridge<Brittle>, StreamError)) -> Moves {
-  let bridge = FanoutPublisherBridge::new(1, 1, SubscriptionTimeoutMode::Noop).expect("a bridge");
-  bridge.complete_upstream();
-  let error = stream.journal.error(Value::First);
-  let ear = Ear::default();
-  let caller = ear.clone();
-  let again = move || {
-    end(&bridge, error);
-    Ok(())
-  };
-  Moves::new(move |_| caller.call(again), move |_| ear.heard())
-}
-
-pub(crate) fn completed_bridge_fails(stream: &mut Stream) -> Moves {
-  end_again(stream, FanoutPublisherBridge::fail_upstream)
-}
-
-pub(crate) fn completed_bridge_is_aborted(stream: &mut Stream) -> Moves {
-  end_again(stream, FanoutPublisherBridge::abort)
 }

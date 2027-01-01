@@ -34,8 +34,6 @@ use crate::kernel::{
 mod tests;
 
 pub(crate) type CleanupFn = Box<dyn FnOnce() + Send>;
-/// Evaluates the subscription timeout of a boundary that waited for the given milliseconds.
-pub(crate) type TimeoutFn = Arc<dyn Fn(u64) + Send + Sync>;
 
 /// Ids are unique across all registries, so a boundary keeps its id when it moves.
 static NEXT_RETENTION_ID: SharedU64 = SharedU64::new(1);
@@ -43,17 +41,14 @@ static NEXT_RETENTION_ID: SharedU64 = SharedU64::new(1);
 struct RetainedEntry {
   resource: Arc<dyn Any + Send + Sync>,
   on_shutdown: Option<CleanupFn>,
-  on_timeout: Option<TimeoutFn>,
-  /// The time of the owning registry at which the boundary had waited for 0 milliseconds.
-  created_at: u64,
   handle: Arc<RetentionHandle>,
 }
 
 impl RetainedEntry {
-  /// Lets the boundary go without its hooks. The hook for the shutdown may own the subscriber of the user, and the
+  /// Lets the boundary go without its hook. The hook for the shutdown may own the subscriber of the user, and the
   /// resource its publisher.
   fn release(self) {
-    let Self { resource, on_shutdown, .. } = self;
+    let Self { resource, on_shutdown, handle: _ } = self;
     StreamError::run_cleanup(move || on_shutdown);
     StreamError::run_cleanup(move || resource);
   }
@@ -64,7 +59,6 @@ struct RegistryState {
   /// The supervisor whose registry took over the boundaries of this one. It is set for the
   /// registry of a materializer without a supervisor only, so adoptions never form a chain.
   adopter: Option<Arc<StreamSupervisor>>,
-  elapsed_millis: u64,
   entries: BTreeMap<u64, RetainedEntry>,
 }
 
@@ -100,30 +94,22 @@ impl RetainedRegistry {
   /// Creates an empty retention registry.
   #[must_use]
   pub(crate) fn new() -> Self {
-    Self {
-      state: LockCell::new(RegistryState {
-        shutdown: false,
-        adopter: None,
-        elapsed_millis: 0,
-        entries: BTreeMap::new(),
-      }),
-    }
+    Self { state: LockCell::new(RegistryState { shutdown: false, adopter: None, entries: BTreeMap::new() }) }
   }
 
-  /// Atomically retains `resource` with optional hooks if the registry is not shut down. A registry
+  /// Atomically retains `resource` with an optional abort hook if the registry is not shut down. A registry
   /// whose boundaries a supervisor adopted passes the boundary on to that supervisor.
   ///
   /// Returns the handle that releases the boundary, or `Err(on_shutdown)` if the registry was
   /// already shut down so the caller can run the cleanup hook strictly outside the lock.
-  pub(crate) fn try_retain_with_hooks(
+  pub(crate) fn try_retain(
     registry: &Arc<Self>,
     resource: Arc<dyn Any + Send + Sync>,
     on_shutdown: Option<CleanupFn>,
-    on_timeout: Option<TimeoutFn>,
   ) -> Result<Arc<RetentionHandle>, Option<CleanupFn>> {
     let id = NEXT_RETENTION_ID.fetch_add(1, Ordering::Relaxed);
     let handle = Arc::new(RetentionHandle::new(id, Arc::downgrade(registry)));
-    let entry = RetainedEntry { resource, on_shutdown, on_timeout, created_at: 0, handle: handle.clone() };
+    let entry = RetainedEntry { resource, on_shutdown, handle: handle.clone() };
     let mut admission = registry.admit(id, entry);
     while let Admission::Adopted(entry, adopter) = admission {
       // Nobody else has the handle yet, so the boundary cannot be released already.
@@ -136,7 +122,7 @@ impl RetainedRegistry {
     }
   }
 
-  fn admit(&self, id: u64, mut entry: RetainedEntry) -> Admission {
+  fn admit(&self, id: u64, entry: RetainedEntry) -> Admission {
     self.state.with(|st| {
       if let Some(adopter) = &st.adopter {
         return Admission::Adopted(entry, adopter.retained_registry());
@@ -144,7 +130,6 @@ impl RetainedRegistry {
       if st.shutdown {
         return Admission::ShutDown(entry);
       }
-      entry.created_at = st.elapsed_millis;
       st.entries.insert(id, entry);
       Admission::Retained
     })
@@ -189,32 +174,25 @@ impl RetainedRegistry {
         return Err(Migration::AlreadyShutDown);
       }
       st.adopter = adopter.take();
-      Ok((st.elapsed_millis, mem::take(&mut st.entries)))
+      Ok(mem::take(&mut st.entries))
     });
     match drained {
-      | Ok((elapsed_millis, entries)) => {
-        Self::adopt(&supervisor.retained_registry(), elapsed_millis, entries);
+      | Ok(entries) => {
+        Self::adopt(&supervisor.retained_registry(), entries);
         Migration::Adopted
       },
       | Err(refused) => refused,
     }
   }
 
-  /// Takes over `entries` of a registry whose time is `source_elapsed`. The time of this registry
-  /// never falls behind that time, and each boundary keeps the time it already waited.
-  fn adopt(target: &Arc<Self>, source_elapsed: u64, mut entries: BTreeMap<u64, RetainedEntry>) {
+  /// Takes over `entries` of another registry.
+  fn adopt(target: &Arc<Self>, mut entries: BTreeMap<u64, RetainedEntry>) {
     let handles: Vec<(u64, Arc<RetentionHandle>)> =
       entries.iter().map(|(id, entry)| (*id, entry.handle.clone())).collect();
     target.state.with(|st| {
-      if st.shutdown {
-        return;
+      if !st.shutdown {
+        st.entries.append(&mut entries);
       }
-      st.elapsed_millis = st.elapsed_millis.max(source_elapsed);
-      let shift = st.elapsed_millis - source_elapsed;
-      for entry in entries.values_mut() {
-        entry.created_at += shift;
-      }
-      st.entries.append(&mut entries);
     });
     for (id, handle) in handles {
       if handle.relocate(Arc::downgrade(target)) {
@@ -228,18 +206,6 @@ impl RetainedRegistry {
   #[must_use]
   pub(crate) fn adopter(&self) -> Option<Arc<StreamSupervisor>> {
     self.state.with(|st| st.adopter.clone())
-  }
-
-  /// Moves the time of the subscription timeouts to `elapsed_millis`, unless it is later already,
-  /// and evaluates all registered timeout hooks at `elapsed_millis` outside the lock.
-  pub(crate) fn advance_timeouts(&self, elapsed_millis: u64) {
-    let hooks: Vec<(TimeoutFn, u64)> = self.state.with(|st| {
-      st.elapsed_millis = st.elapsed_millis.max(elapsed_millis);
-      st.entries.values().filter_map(|e| Some((e.on_timeout.clone()?, e.created_at))).collect()
-    });
-    for (hook, created_at) in hooks {
-      hook(elapsed_millis.saturating_sub(created_at));
-    }
   }
 
   /// Returns the number of currently retained active boundaries.

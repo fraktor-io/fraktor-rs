@@ -25,7 +25,7 @@
 use std::{
   collections::VecDeque,
   error::Error,
-  fmt,
+  fmt, mem,
   panic::{catch_unwind, panic_any, AssertUnwindSafe},
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute, SyncProcessingLimitAttribute},
-  boundary::{Publisher, Subscriber, Subscription, VirtualPublisher},
+  boundary::{NoopSubscription, Publisher, Subscriber, Subscription, VirtualPublisher},
   dsl::{Sink, Source},
   error::StreamError,
   interpreter::GraphInterpreter,
@@ -164,11 +164,22 @@ impl Subscriber<u32> for Quiet {
 }
 
 /// A publisher that keeps its subscriber for the test, which signals it.
-#[derive(Default)]
-struct Held(Mutex<Option<Arc<dyn Subscriber<u32>>>>);
+struct Held<T>(Mutex<Option<Arc<dyn Subscriber<T>>>>);
 
-impl Publisher<u32> for Held {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<u32>>) -> Result<(), StreamError> {
+impl<T> Default for Held<T> {
+  fn default() -> Self {
+    Self(Mutex::default())
+  }
+}
+
+impl<T> Held<T> {
+  fn subscriber(&self) -> Arc<dyn Subscriber<T>> {
+    self.0.lock().unwrap().take().expect("a subscriber")
+  }
+}
+
+impl<T> Publisher<T> for Held<T> {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError> {
     *self.0.lock().unwrap() = Some(subscriber);
     Ok(())
   }
@@ -201,7 +212,9 @@ impl<T> Subscriber<T> for Answering {
     (self.1)(subscription)
   }
 
-  fn on_next(&self, _: T) -> Result<(), StreamError> {
+  /// Keeps the element for good, because the destructor of an element may panic as well.
+  fn on_next(&self, element: T) -> Result<(), StreamError> {
+    mem::forget(element);
     Ok(())
   }
 
@@ -517,24 +530,6 @@ fn a_failed_materialization_releases_every_waiting_subscriber() {
   });
 }
 
-/// Nobody shuts the materializer down, so its registry still owns both publishers when it goes.
-#[test]
-fn a_dropped_materializer_releases_every_retained_publisher() {
-  in_a_child_process("a_dropped_materializer_releases_every_retained_publisher", || {
-    let seen = Seen::default();
-    let materializer = StreamMaterializer::defaults();
-    for _ in 0..2 {
-      let publisher = materializer.create_fanout_publisher::<u32>(&Attributes::none()).expect("a publisher");
-      for _ in 0..2 {
-        publisher.subscribe(Arc::new(seen.loud())).expect("subscribe");
-      }
-    }
-    assert_eq!((materializer.retained_count(), seen.released()), (2, 0));
-    drop(materializer);
-    assert_eq!(seen.released(), 4);
-  });
-}
-
 #[test]
 fn a_shutdown_releases_every_retained_publisher() {
   in_a_child_process("a_shutdown_releases_every_retained_publisher", || {
@@ -576,11 +571,11 @@ fn an_ended_subscription_releases_both_ends() {
   in_a_child_process("an_ended_subscription_releases_both_ends", || {
     for end in ["complete", "fail"] {
       let (mut bench, subscriptions, subscribers) = (Bench::start(), Seen::default(), Seen::default());
-      let publisher = Arc::new(Held::default());
+      let publisher = Arc::new(Held::<u32>::default());
       Source::from_publisher(publisher.clone())
         .run_with(&Sink::from_subscriber(Arc::new(subscribers.loud())), &bench.materializer)
         .expect("the stream runs");
-      let signals = publisher.0.lock().unwrap().take().expect("a subscriber");
+      let signals = publisher.subscriber();
       signals.on_subscribe(Arc::new(subscriptions.loud())).expect("the first subscription");
       assert_eq!(bench.materializer.retained_count(), 1);
       match end {
@@ -603,52 +598,48 @@ fn a_forgotten_subscriber_releases_both_ends() {
     let (handoff, publisher) = (VirtualPublisher::<u32>::new(), Arc::new(Held::default()));
     handoff.subscribe(Arc::new(subscribers.loud())).expect("subscribe");
     handoff.register_publisher(publisher.clone()).expect("the publisher takes the subscriber");
-    let signals = publisher.0.lock().unwrap().take().expect("a subscriber");
+    let signals = publisher.subscriber();
     signals.on_subscribe(Arc::new(subscriptions.loud())).expect("the first subscription");
     drop(signals);
     assert_eq!((subscriptions.released(), subscribers.released()), (1, 1));
   });
 }
 
+/// An element that a subscriber refuses stops the publisher, and the others hear that
+/// (`FanoutPublisherBridgeStage.scala:130-158`, `SubscriberManagement.scala:226-230`). The newest subscriber is told
+/// first, so the older one refuses the stop behind it.
+fn push_behind(protest: Protest) {
+  let (mut bench, seen, answers, other) = (Bench::start(), Seen::default(), Seen::default(), Seen::default());
+  let upstream = Arc::new(Held::default());
+  let publisher = Source::from_publisher(upstream.clone())
+    .run_with(&Sink::as_publisher(true), &bench.materializer)
+    .expect("the stream runs");
+  let protesting = Protesting::new(&seen, &answers, protest);
+  let saved = protesting.subscription.clone();
+  publisher.subscribe(Arc::new(protesting)).expect("subscribe");
+  publisher.subscribe(Arc::new(Quiet(other.clone()))).expect("subscribe");
+  bench.settle();
+  let signals = upstream.subscriber();
+  signals.on_subscribe(Arc::new(NoopSubscription)).expect("the first subscription");
+  saved.lock().unwrap().take().expect("a subscription").request(1).expect("the publisher takes the demand");
+  bench.settle();
+  assert_eq!((seen.failed(), other.failed()), (0, 0), "both wait for an element");
+  signals.on_next(1).expect("the stream takes the element");
+  bench.settle();
+  assert_eq!((seen.failed(), seen.released(), answers.released()), (2, 1, 2), "the element and the stop");
+  assert_eq!((other.failed(), bench.materializer.retained_count()), (1, 0), "the publisher has stopped");
+}
+
 #[test]
-fn a_shutdown_releases_every_subscriber_of_a_bridge() {
-  in_a_child_process("a_shutdown_releases_every_subscriber_of_a_bridge", || {
-    let seen = Seen::default();
-    let materializer = StreamMaterializer::defaults();
-    let bridge = materializer.create_fanout_publisher::<u32>(&Attributes::none()).expect("a publisher");
-    for _ in 0..2 {
-      bridge.subscribe(Arc::new(seen.loud())).expect("subscribe");
-    }
-    materializer.shutdown();
-    assert_eq!((seen.failed(), seen.released(), bridge.subscriber_count()), (2, 2, 0));
+fn a_publisher_stops_everybody_behind_an_error_of_a_subscriber() {
+  in_a_child_process("a_publisher_stops_everybody_behind_an_error_of_a_subscriber", || {
+    push_behind(Protest::ReturnsAnError);
   });
 }
 
-/// Fails a subscriber of a bridge with `protest` while another one still waits for its first element.
-fn push_behind(protest: Protest) {
-  let (seen, answers, other) = (Seen::default(), Seen::default(), Seen::default());
-  let materializer = StreamMaterializer::defaults();
-  let bridge = materializer.create_fanout_publisher::<u32>(&Attributes::none()).expect("a publisher");
-  let protesting = Protesting::new(&seen, &answers, protest);
-  let saved = protesting.subscription.clone();
-  bridge.subscribe(Arc::new(protesting)).expect("subscribe");
-  bridge.subscribe(Arc::new(Quiet(other.clone()))).expect("subscribe");
-  let subscription = saved.lock().unwrap().take().expect("a subscription");
-  subscription.request(1).expect("the bridge takes the demand");
-  assert!(bridge.push_upstream(1), "the buffer has room");
-  assert_eq!((seen.failed(), seen.released(), answers.released(), bridge.subscriber_count()), (1, 1, 1, 1));
-  materializer.shutdown();
-  assert_eq!((other.failed(), bridge.subscriber_count()), (1, 0), "the bridge goes on");
-}
-
 #[test]
-fn a_bridge_goes_on_behind_an_error_of_a_subscriber() {
-  in_a_child_process("a_bridge_goes_on_behind_an_error_of_a_subscriber", || push_behind(Protest::ReturnsAnError));
-}
-
-#[test]
-fn a_bridge_goes_on_behind_a_panic_of_a_subscriber() {
-  in_a_child_process("a_bridge_goes_on_behind_a_panic_of_a_subscriber", || push_behind(Protest::Panics));
+fn a_publisher_stops_everybody_behind_a_panic_of_a_subscriber() {
+  in_a_child_process("a_publisher_stops_everybody_behind_a_panic_of_a_subscriber", || push_behind(Protest::Panics));
 }
 
 /// The subscriber leaves, refuses its subscription, or shuts the materializer down while it gets the subscription.
@@ -670,11 +661,11 @@ fn a_subscriber_that_leaves_releases_both_ends() {
           }),
         ),
       };
-      let publisher = Arc::new(Held::default());
+      let publisher = Arc::new(Held::<u32>::default());
       Source::from_publisher(publisher.clone())
         .run_with(&Sink::from_subscriber(Arc::new(subscriber)), &bench.materializer)
         .expect("the stream runs");
-      let signals = publisher.0.lock().unwrap().take().expect("a subscriber");
+      let signals = publisher.subscriber();
       let subscribed = signals.on_subscribe(Arc::new(subscriptions.loud()));
       assert_eq!(subscribed.is_err(), leaving == "refuse", "{leaving}: {subscribed:?}");
       if let Some(subscription) = saved.lock().unwrap().take() {
@@ -687,32 +678,41 @@ fn a_subscriber_that_leaves_releases_both_ends() {
   });
 }
 
-/// Nobody has asked for the elements, so the buffer of the bridge still has them when it ends.
+/// One subscriber has asked for nothing, so the buffer of the publisher still has the elements when it ends.
 #[test]
-fn an_ended_bridge_releases_every_buffered_element() {
-  in_a_child_process("an_ended_bridge_releases_every_buffered_element", || {
-    for end in ["shut down", "fail", "cancel", "time out"] {
-      let (elements, subscribers) = (Seen::default(), Seen::default());
-      let materializer = StreamMaterializer::defaults();
-      let bridge = materializer.create_fanout_publisher::<Loud>(&Attributes::none()).expect("a publisher");
-      let saved = Saved::default();
-      let subscribed = usize::from(end != "time out");
-      if subscribed > 0 {
-        bridge.subscribe(Arc::new(Answering::saving(&subscribers, &saved))).expect("subscribe");
+fn an_ended_publisher_releases_every_buffered_element() {
+  in_a_child_process("an_ended_publisher_releases_every_buffered_element", || {
+    for end in ["shut down", "fail", "cancel"] {
+      let (mut bench, elements, subscribers) = (Bench::start(), Seen::default(), Seen::default());
+      let upstream = Arc::new(Held::default());
+      let publisher = Source::<Loud, _>::from_publisher(upstream.clone())
+        .run_with(&Sink::as_publisher(true), &bench.materializer)
+        .expect("the stream runs");
+      let (taking, waiting) = (Saved::default(), Saved::default());
+      for place in [&taking, &waiting] {
+        publisher.subscribe(Arc::new(Answering::saving(&subscribers, place))).expect("subscribe");
       }
+      bench.settle();
+      let signals = upstream.subscriber();
+      signals.on_subscribe(Arc::new(NoopSubscription)).expect("the first subscription");
+      let [taking, waiting] = [taking, waiting].map(|place| place.lock().unwrap().take().expect("a subscription"));
+      taking.request(2).expect("the publisher takes the demand");
+      bench.settle();
       for _ in 0..2 {
-        assert!(bridge.push_upstream(elements.loud()), "the buffer has room");
+        signals.on_next(elements.loud()).expect("the stream takes the element");
       }
+      bench.settle();
       assert_eq!(elements.released(), 0, "{end}: the buffer keeps both");
-      let subscription = saved.lock().unwrap().take();
       match end {
-        | "shut down" => materializer.shutdown(),
-        | "fail" => bridge.fail_upstream(StreamError::from_message("the source fails")),
-        | "cancel" => subscription.expect("a subscription").cancel().expect("the bridge takes the cancellation"),
-        | _ => bridge.on_subscription_timeout(),
+        | "shut down" => bench.materializer.shutdown(),
+        | "fail" => signals.on_error(StreamError::from_message("the source fails")).expect("the stream fails"),
+        | _ => [taking, waiting]
+          .iter()
+          .for_each(|subscription| subscription.cancel().expect("the publisher takes the cancellation")),
       }
-      assert_eq!((elements.released(), subscribers.released()), (2, subscribed), "{end}");
-      assert_eq!(materializer.retained_count(), 0, "{end}");
+      bench.settle();
+      assert_eq!((elements.released(), subscribers.released()), (2, 2), "{end}");
+      assert_eq!(bench.materializer.retained_count(), 0, "{end}");
     }
   });
 }

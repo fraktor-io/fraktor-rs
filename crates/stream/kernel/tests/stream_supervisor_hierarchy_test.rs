@@ -35,6 +35,9 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
+  boundary::{ActorOutputBoundary, Subscriber, Subscription},
+  dsl::{Sink, Source},
+  error::{AbruptTerminationError, StreamError},
   interpreter::GraphInterpreter,
   materializer::StreamMaterializer,
   stage::StageLogic,
@@ -163,18 +166,19 @@ fn shared_supervisor_shutdown_aborts_retained_boundaries_across_materializers() 
   let boundary = Arc::new(ChannelBoundary::new());
   let mut system = ActorSystem::new("SharedRetentionShutdownSpec", boundary);
   let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
+  system.run_until_idle();
 
   let mat1 = StreamMaterializer::defaults().with_supervisor(&supervisor);
   let mat2 = StreamMaterializer::defaults().with_supervisor(&supervisor);
 
-  let fanout = mat2.create_fanout_publisher::<i32>(&Attributes::defaults()).expect("fanout boundary");
-  let upstream_cancelled = Arc::new(AtomicBool::new(false));
-  let cancel_flag = upstream_cancelled.clone();
-  fanout.set_upstream_cancel_hook(move || {
-    cancel_flag.store(true, Ordering::Release);
-  });
-  assert_eq!(mat2.retained_count(), 1);
-  assert!(!fanout.is_stage_failed());
+  let upstream = ActorOutputBoundary::<i32>::new();
+  let publisher =
+    Source::from_publisher(upstream.clone()).run_with(&Sink::as_publisher(true), &mat2).expect("the stream runs");
+  let failures = Arc::new(Failures::default());
+  publisher.subscribe(failures.clone()).expect("subscribe");
+  system.run_until_idle();
+  assert!(mat2.retained_count() > 0);
+  assert!(failures.0.lock().expect("failures").is_empty());
 
   // Shutting down `mat1` must propagate through the shared retention registry to `mat2`.
   mat1.shutdown();
@@ -182,12 +186,35 @@ fn shared_supervisor_shutdown_aborts_retained_boundaries_across_materializers() 
 
   assert!(mat2.is_shutdown());
   assert_eq!(mat2.retained_count(), 0);
-  assert!(fanout.is_stage_failed(), "fanout boundary owned by mat2 must be aborted on mat1.shutdown()");
-  assert!(upstream_cancelled.load(Ordering::Acquire), "upstream cancel hook on mat2 boundary must fire");
-  assert!(
-    mat2.create_fanout_publisher::<i32>(&Attributes::defaults()).is_err(),
-    "mat2 must reject new boundary registrations after shared supervisor shutdown"
-  );
+  let seen = failures.0.lock().expect("failures");
+  assert_eq!(seen.len(), 1, "the publisher of mat2 must be aborted on mat1.shutdown()");
+  assert!(seen[0].downcast_ref::<AbruptTerminationError>().is_some(), "{:?}", seen[0]);
+  assert!(upstream.is_downstream_cancelled(), "the upstream of the stream on mat2 must be cancelled");
+  let refused = Source::<i32, _>::never().run_with(&Sink::as_publisher(true), &mat2);
+  assert!(refused.is_err(), "mat2 must reject new streams after shared supervisor shutdown");
+}
+
+/// A subscriber that keeps its failures.
+#[derive(Default)]
+struct Failures(Mutex<Vec<StreamError>>);
+
+impl Subscriber<i32> for Failures {
+  fn on_subscribe(&self, _subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_next(&self, _element: i32) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
+    self.0.lock().expect("failures").push(error);
+    Ok(())
+  }
+
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 struct Idle;
