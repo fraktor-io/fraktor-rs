@@ -36,12 +36,13 @@ const HEAD: &str = "1111111111111111111111111111111111111111";
 const OLD_HEAD: &str = "2222222222222222222222222222222222222222";
 const WORKFLOWS: [&str; 3] = ["ci", "lean", "quint"];
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 11] = [
+const RUNS: [(&str, usize); 12] = [
   ("aFailedHeadRunsAgainTest", 3),
   ("nothingStartsBeforeTheIntervalTest", 3),
   ("nothingStartsBesideARunningOneTest", 3),
   ("theLongestWaitStartsAloneTest", 3),
   ("mergeGroupsCountTest", 3),
+  ("onePullRequestRunCountsTest", 3),
   ("overdueStartsUnderLoadTest", 6),
   ("aDeferredRunChecksNothingTest", 3),
   ("theDailyRunCoversTheSlotTest", 3),
@@ -257,7 +258,7 @@ fn domain_starts(world: &World) -> BTreeSet<String> {
     Some(LastHeavyRun { same_head, outcome, minutes })
   };
   let Load { queued_pr, queued_mq, running_pr, running_mq } = world.load;
-  let busy = queued_pr + queued_mq > 0 || running_pr + running_mq >= 3;
+  let busy = queued_pr + queued_mq > 0 || running_pr + running_mq >= 1;
   let runs = HourlyRuns { ci: last("ci"), lean: last("lean"), quint: last("quint") };
   let HourlyVerdicts { ci, lean, quint } = runs.due(busy);
   let starts = WORKFLOWS.into_iter().zip([ci, lean, quint]).filter(|(_, due)| *due);

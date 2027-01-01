@@ -38,7 +38,7 @@ module heavy_dispatch {
   pure val INTERVAL: int = 175
   // 12 hours.
   pure val OVERDUE: int = 720
-  pure val BUSY: int = 3
+  pure val BUSY: int = 1
   pure val NEVER: Last = { outcome: NoRun, sameHead: false, minutes: 0 }
   // One minute before each limit and at it.
   pure val CASES: Set[Last] = Set(NEVER).union(
@@ -198,7 +198,7 @@ module heavy_dispatch {
     nondet quint = CASES.oneOf()
     nondet deferred = WORKFLOWS.powerset().oneOf()
     nondet daily = Bool.oneOf()
-    nondet load = Set(QUIET, { ...QUIET, runningPr: 2, runningMq: 1 }, { ...QUIET, queuedMq: 1 }).oneOf()
+    nondet load = Set(QUIET, { ...QUIET, runningMq: 1 }, { ...QUIET, queuedMq: 1 }).oneOf()
     if (state.phase == Idle and lastAction != Init and lastAction != EndRound and lastAction != Settle) decide
     else if (state.phase == Idle) observe(ci, lean, quint, deferred, daily, load)
     else if (state.phase == Decided and state.starts == Set()) finish
@@ -231,9 +231,14 @@ module heavy_dispatch {
     .then(observe(ended(Failed, false, 176), CHECKED, ended(Succeeded, false, 190), Set(), false, QUIET))
     .then(decide).expect(state.starts == Set("quint") and safe)
 
-  // Two pull request runs and one merge group run were in progress at that time.
+  // One merge group run in progress is enough to hold main back.
   run mergeGroupsCountTest = init
-    .then(onlyCi(ended(Failed, true, 200), Set(), false, { ...QUIET, runningPr: 2, runningMq: 1 }))
+    .then(onlyCi(ended(Failed, true, 200), Set(), false, { ...QUIET, runningMq: 1 }))
+    .then(decide).expect(state.starts == Set() and safe)
+
+  // So is one pull request run.
+  run onePullRequestRunCountsTest = init
+    .then(onlyCi(ended(Failed, true, 200), Set(), false, { ...QUIET, runningPr: 1 }))
     .then(decide).expect(state.starts == Set() and safe)
 
   run overdueStartsUnderLoadTest = init
