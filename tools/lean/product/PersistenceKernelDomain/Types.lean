@@ -90,7 +90,7 @@ inductive effector.stash_overflow_strategy.StashOverflowStrategy where
 | Reply : effector.stash_overflow_strategy.StashOverflowStrategy
 
 /-- [fraktor_persistence_domain::effector::eventsourced_mode::EventsourcedMode]
-    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 24:0-37:1
+    Source: 'crates/persistence/domain/src/effector/eventsourced_mode.rs', lines 25:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive effector.eventsourced_mode.EventsourcedMode where
@@ -100,6 +100,14 @@ inductive effector.eventsourced_mode.EventsourcedMode where
 | ProcessingCommands : effector.eventsourced_mode.EventsourcedMode
 | PersistingEvents : effector.eventsourced_mode.EventsourcedMode
 | Stopped : effector.eventsourced_mode.EventsourcedMode
+
+/-- [fraktor_persistence_domain::event_sourcing::persist_refusal::PersistRefusal]
+    Source: 'crates/persistence/domain/src/event_sourcing/persist_refusal.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event_sourcing.persist_refusal.PersistRefusal where
+| DuringReplay : event_sourcing.persist_refusal.PersistRefusal
+| SequenceNrOverflow : event_sourcing.persist_refusal.PersistRefusal
 
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria]
     Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 24:0-29:1

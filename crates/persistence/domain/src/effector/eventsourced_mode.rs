@@ -18,6 +18,7 @@
 //! (`Eventsourced.scala:38-51,222-235,536-544,572-575,834-993`).
 
 use super::CommandDecision;
+use crate::event_sourcing::PersistRefusal;
 
 /// Execution mode of a classic `Eventsourced` persistent actor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +49,25 @@ impl EventsourcedMode {
   #[must_use]
   pub const fn can_persist(self) -> bool {
     matches!(self, Self::ProcessingCommands | Self::PersistingEvents)
+  }
+
+  /// Returns the sequence number of the last one of `count` events that follow `sequence_nr`
+  /// (`Eventsourced.scala:357-360,404-414,424-438`).
+  ///
+  /// No events leave `sequence_nr` as it is.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`PersistRefusal::DuringReplay`] unless the actor may persist, whatever the number of
+  /// events, and [`PersistRefusal::SequenceNrOverflow`] if an event gets no number.
+  pub const fn last_sequence_nr_of(self, sequence_nr: u64, count: usize) -> Result<u64, PersistRefusal> {
+    if !self.can_persist() {
+      return Err(PersistRefusal::DuringReplay);
+    }
+    match sequence_nr.checked_add(count as u64) {
+      | Some(last) => Ok(last),
+      | None => Err(PersistRefusal::SequenceNrOverflow),
+    }
   }
 
   /// Selects the processing mode from the number of pending stashing persist/defer invocations

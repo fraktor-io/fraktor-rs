@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{Recovery, SequenceNr, SnapshotSelectionCriteria};
+use super::{PersistRefusal, Recovery, SequenceNr, SnapshotSelectionCriteria};
+use crate::effector::EventsourcedMode;
 
 #[test]
 fn sequence_nr_successor_is_strictly_greater_until_the_maximum() {
@@ -64,4 +65,32 @@ fn custom_recovery_limits_the_snapshot_to_the_replay_bound() {
   assert_eq!(recovery.replay_max(), 2);
   assert!(recovery.snapshot_criteria().matches(3, 0));
   assert!(!recovery.snapshot_criteria().matches(4, 0));
+}
+
+#[test]
+fn events_get_numbers_only_after_the_recovery() {
+  for mode in [
+    EventsourcedMode::WaitingRecoveryPermit,
+    EventsourcedMode::RecoveryStarted,
+    EventsourcedMode::Recovering,
+    EventsourcedMode::Stopped,
+  ] {
+    for (sequence_nr, count) in [(0, 0), (0, 1), (u64::MAX, 0), (u64::MAX, 1)] {
+      assert_eq!(mode.last_sequence_nr_of(sequence_nr, count), Err(PersistRefusal::DuringReplay));
+    }
+  }
+}
+
+#[test]
+fn the_last_event_gets_at_most_the_highest_number() {
+  for mode in [EventsourcedMode::ProcessingCommands, EventsourcedMode::PersistingEvents] {
+    for (sequence_nr, count, last) in
+      [(0, 0, 0), (0, 1, 1), (7, 3, 10), (u64::MAX, 0, u64::MAX), (u64::MAX - 1, 1, u64::MAX)]
+    {
+      assert_eq!(mode.last_sequence_nr_of(sequence_nr, count), Ok(last));
+    }
+    for (sequence_nr, count) in [(u64::MAX, 1), (u64::MAX - 1, 2), (u64::MAX, usize::MAX)] {
+      assert_eq!(mode.last_sequence_nr_of(sequence_nr, count), Err(PersistRefusal::SequenceNrOverflow));
+    }
+  }
 }

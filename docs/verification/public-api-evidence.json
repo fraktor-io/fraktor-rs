@@ -3200,7 +3200,11 @@
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_next_processing_mode_spec",
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_stashing_complete_decrements",
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_delete_messages_allowed_spec",
-      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_internal_stash_decision_spec"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_internal_stash_decision_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_last_sequence_nr_refuses_iff_not_persisting",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_last_sequence_nr_overflows_iff_above_max",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_last_sequence_nr_counts_every_event",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_last_sequence_nr_at_its_bounds"
     ],
     "mbt": [
       "persistence-classic-eventsourced"
