@@ -1078,8 +1078,661 @@ def heavy.hourly_runs.HourlyRuns.due
             let quint ← heavy.hourly_runs.goes_first waited_quint none
             ok { ci, lean, quint }
 
+/-- [workflows_domain::itf_cache_publish::KEPT_SNAPSHOTS]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 8:0-8:36
+    Visibility: public -/
+@[global_simps, irreducible]
+def itf_cache_publish.KEPT_SNAPSHOTS : Std.U32 := 300#u32
+
+/-- [workflows_domain::itf_cache_publish::publish_workflow_fault]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 250:0-258:1
+    Visibility: public -/
+def itf_cache_publish.publish_workflow_fault
+  (workflow : itf_cache_publish.PublishWorkflow) :
+  Result (Option itf_cache_publish.PublishWorkflowFault)
+  := do
+  if workflow.reviewed_triggers
+  then
+    if workflow.read_only
+    then
+      if workflow.unknown_key
+      then ok (some itf_cache_publish.PublishWorkflowFault.TopLevel)
+      else
+        if workflow.missing_job
+        then ok (some itf_cache_publish.PublishWorkflowFault.Jobs)
+        else
+          if workflow.unknown_job
+          then ok (some itf_cache_publish.PublishWorkflowFault.Jobs)
+          else ok none
+    else ok (some itf_cache_publish.PublishWorkflowFault.TopLevel)
+  else ok (some itf_cache_publish.PublishWorkflowFault.TopLevel)
+
+/-- [workflows_domain::itf_cache_publish::reviewed_runner]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 260:0-267:1 -/
+def itf_cache_publish.reviewed_runner
+  (job : itf_cache_publish.PublishJob) (runner : itf_cache_publish.JobRunner) :
+  Result Bool
+  := do
+  match job with
+  | itf_cache_publish.PublishJob.PublishS3 =>
+    match runner with
+    | itf_cache_publish.JobRunner.Light => ok true
+    | itf_cache_publish.JobRunner.Hosted => ok false
+    | itf_cache_publish.JobRunner.Other => ok false
+  | itf_cache_publish.PublishJob.Snapshot =>
+    match runner with
+    | itf_cache_publish.JobRunner.Light => ok false
+    | itf_cache_publish.JobRunner.Hosted => ok true
+    | itf_cache_publish.JobRunner.Other => ok false
+  | itf_cache_publish.PublishJob.PublishMirror =>
+    match runner with
+    | itf_cache_publish.JobRunner.Light => ok false
+    | itf_cache_publish.JobRunner.Hosted => ok true
+    | itf_cache_publish.JobRunner.Other => ok false
+  | itf_cache_publish.PublishJob.RoundTripS3 =>
+    match runner with
+    | itf_cache_publish.JobRunner.Light => ok true
+    | itf_cache_publish.JobRunner.Hosted => ok false
+    | itf_cache_publish.JobRunner.Other => ok false
+  | itf_cache_publish.PublishJob.RoundTripMirror =>
+    match runner with
+    | itf_cache_publish.JobRunner.Light => ok false
+    | itf_cache_publish.JobRunner.Hosted => ok true
+    | itf_cache_publish.JobRunner.Other => ok false
+
+/-- [workflows_domain::itf_cache_publish::reviewed_token]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 269:0-276:1 -/
+def itf_cache_publish.reviewed_token
+  (job : itf_cache_publish.PublishJob) (token : itf_cache_publish.TokenAccess)
+  :
+  Result Bool
+  := do
+  match job with
+  | itf_cache_publish.PublishJob.PublishS3 =>
+    match token with
+    | itf_cache_publish.TokenAccess.ReadContents => ok true
+    | itf_cache_publish.TokenAccess.WriteContents => ok false
+    | itf_cache_publish.TokenAccess.Other => ok false
+  | itf_cache_publish.PublishJob.Snapshot =>
+    match token with
+    | itf_cache_publish.TokenAccess.ReadContents => ok true
+    | itf_cache_publish.TokenAccess.WriteContents => ok false
+    | itf_cache_publish.TokenAccess.Other => ok false
+  | itf_cache_publish.PublishJob.PublishMirror =>
+    match token with
+    | itf_cache_publish.TokenAccess.ReadContents => ok false
+    | itf_cache_publish.TokenAccess.WriteContents => ok true
+    | itf_cache_publish.TokenAccess.Other => ok false
+  | itf_cache_publish.PublishJob.RoundTripS3 =>
+    match token with
+    | itf_cache_publish.TokenAccess.ReadContents => ok true
+    | itf_cache_publish.TokenAccess.WriteContents => ok false
+    | itf_cache_publish.TokenAccess.Other => ok false
+  | itf_cache_publish.PublishJob.RoundTripMirror =>
+    match token with
+    | itf_cache_publish.TokenAccess.ReadContents => ok true
+    | itf_cache_publish.TokenAccess.WriteContents => ok false
+    | itf_cache_publish.TokenAccess.Other => ok false
+
+/-- [workflows_domain::itf_cache_publish::reviewed_needs]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 278:0-285:1 -/
+def itf_cache_publish.reviewed_needs
+  (job : itf_cache_publish.PublishJob) (needs : itf_cache_publish.JobNeeds) :
+  Result Bool
+  := do
+  match job with
+  | itf_cache_publish.PublishJob.PublishS3 =>
+    match needs with
+    | itf_cache_publish.JobNeeds.Nothing => ok true
+    | itf_cache_publish.JobNeeds.Only _ => ok false
+    | itf_cache_publish.JobNeeds.Other => ok false
+  | itf_cache_publish.PublishJob.Snapshot =>
+    match needs with
+    | itf_cache_publish.JobNeeds.Nothing => ok true
+    | itf_cache_publish.JobNeeds.Only _ => ok false
+    | itf_cache_publish.JobNeeds.Other => ok false
+  | itf_cache_publish.PublishJob.PublishMirror =>
+    match needs with
+    | itf_cache_publish.JobNeeds.Nothing => ok false
+    | itf_cache_publish.JobNeeds.Only pj =>
+      match pj with
+      | itf_cache_publish.PublishJob.PublishS3 => ok false
+      | itf_cache_publish.PublishJob.Snapshot => ok true
+      | itf_cache_publish.PublishJob.PublishMirror => ok false
+      | itf_cache_publish.PublishJob.RoundTripS3 => ok false
+      | itf_cache_publish.PublishJob.RoundTripMirror => ok false
+    | itf_cache_publish.JobNeeds.Other => ok false
+  | itf_cache_publish.PublishJob.RoundTripS3 =>
+    match needs with
+    | itf_cache_publish.JobNeeds.Nothing => ok false
+    | itf_cache_publish.JobNeeds.Only pj =>
+      match pj with
+      | itf_cache_publish.PublishJob.PublishS3 => ok true
+      | itf_cache_publish.PublishJob.Snapshot => ok false
+      | itf_cache_publish.PublishJob.PublishMirror => ok false
+      | itf_cache_publish.PublishJob.RoundTripS3 => ok false
+      | itf_cache_publish.PublishJob.RoundTripMirror => ok false
+    | itf_cache_publish.JobNeeds.Other => ok false
+  | itf_cache_publish.PublishJob.RoundTripMirror =>
+    match needs with
+    | itf_cache_publish.JobNeeds.Nothing => ok false
+    | itf_cache_publish.JobNeeds.Only pj =>
+      match pj with
+      | itf_cache_publish.PublishJob.PublishS3 => ok false
+      | itf_cache_publish.PublishJob.Snapshot => ok false
+      | itf_cache_publish.PublishJob.PublishMirror => ok true
+      | itf_cache_publish.PublishJob.RoundTripS3 => ok false
+      | itf_cache_publish.PublishJob.RoundTripMirror => ok false
+    | itf_cache_publish.JobNeeds.Other => ok false
+
+/-- [workflows_domain::itf_cache_publish::reviewed_own_key]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 288:0-294:1 -/
+def itf_cache_publish.reviewed_own_key
+  (owns : Bool) (key : itf_cache_publish.OwnKey) : Result Bool := do
+  match key with
+  | itf_cache_publish.OwnKey.Absent => ok (¬ owns)
+  | itf_cache_publish.OwnKey.Reviewed => ok owns
+  | itf_cache_publish.OwnKey.Other => ok false
+
+/-- [workflows_domain::itf_cache_publish::reviewed_frame]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 296:0-306:1 -/
+def itf_cache_publish.reviewed_frame
+  (job : itf_cache_publish.PublishJob) (frame : itf_cache_publish.JobFrame) :
+  Result Bool
+  := do
+  let mirror ←
+    match job with
+    | itf_cache_publish.PublishJob.PublishS3 => ok false
+    | itf_cache_publish.PublishJob.Snapshot => ok false
+    | itf_cache_publish.PublishJob.PublishMirror => ok true
+    | itf_cache_publish.PublishJob.RoundTripS3 => ok false
+    | itf_cache_publish.PublishJob.RoundTripMirror => ok false
+  if frame.guarded
+  then
+    if frame.unknown_key
+    then ok false
+    else
+      let b ← itf_cache_publish.reviewed_runner job frame.runner
+      if b
+      then
+        let b1 ← itf_cache_publish.reviewed_token job frame.token
+        if b1
+        then
+          let b2 ← itf_cache_publish.reviewed_needs job frame.needs
+          if b2
+          then
+            let b3 ←
+              match job with
+              | itf_cache_publish.PublishJob.PublishS3 => ok true
+              | itf_cache_publish.PublishJob.Snapshot => ok false
+              | itf_cache_publish.PublishJob.PublishMirror => ok false
+              | itf_cache_publish.PublishJob.RoundTripS3 => ok false
+              | itf_cache_publish.PublishJob.RoundTripMirror => ok false
+            let b4 ← itf_cache_publish.reviewed_own_key b3 frame.environment
+            if b4
+            then
+              let b5 ←
+                itf_cache_publish.reviewed_own_key mirror frame.concurrency
+              if b5
+              then itf_cache_publish.reviewed_own_key mirror frame.env
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+  else ok false
+
+/-- [workflows_domain::itf_cache_publish::reviewed_secrets]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 308:0-317:1 -/
+def itf_cache_publish.reviewed_secrets
+  (job : itf_cache_publish.PublishJob) (secrets : itf_cache_publish.SecretUse)
+  :
+  Result Bool
+  := do
+  let writes ←
+    match job with
+    | itf_cache_publish.PublishJob.PublishS3 => ok true
+    | itf_cache_publish.PublishJob.Snapshot => ok false
+    | itf_cache_publish.PublishJob.PublishMirror => ok false
+    | itf_cache_publish.PublishJob.RoundTripS3 => ok false
+    | itf_cache_publish.PublishJob.RoundTripMirror => ok false
+  let reads ←
+    match job with
+    | itf_cache_publish.PublishJob.PublishS3 => ok false
+    | itf_cache_publish.PublishJob.Snapshot => ok false
+    | itf_cache_publish.PublishJob.PublishMirror => ok false
+    | itf_cache_publish.PublishJob.RoundTripS3 => ok true
+    | itf_cache_publish.PublishJob.RoundTripMirror => ok false
+  let reads1 ← if writes
+                 then ok true
+                 else ok reads
+  if secrets.endpoint = reads1
+  then
+    if secrets.read_key_id = reads
+    then
+      if secrets.read_secret_key = reads
+      then
+        if secrets.write_key_id = writes
+        then
+          if secrets.write_secret_key = writes
+          then ok (¬ secrets.other)
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [workflows_domain::itf_cache_publish::reviewed_actions]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 319:0-331:1 -/
+def itf_cache_publish.reviewed_actions
+  (job : itf_cache_publish.PublishJob)
+  (actions : Slice itf_cache_publish.PublishAction) :
+  Result Bool
+  := do
+  match job with
+  | itf_cache_publish.PublishJob.PublishS3 =>
+    let i := Slice.len actions
+    if i = 1#usize
+    then
+      let pa ← Slice.index_usize actions 0#usize
+      match pa with
+      | itf_cache_publish.PublishAction.Checkout => ok true
+      | itf_cache_publish.PublishAction.UploadArtifact => ok false
+      | itf_cache_publish.PublishAction.DownloadArtifact => ok false
+      | itf_cache_publish.PublishAction.Other => ok false
+    else ok false
+  | itf_cache_publish.PublishJob.Snapshot =>
+    let i := Slice.len actions
+    if i = 2#usize
+    then
+      let pa ← Slice.index_usize actions 0#usize
+      let b ←
+        match pa with
+        | itf_cache_publish.PublishAction.Checkout => ok true
+        | itf_cache_publish.PublishAction.UploadArtifact => ok false
+        | itf_cache_publish.PublishAction.DownloadArtifact => ok false
+        | itf_cache_publish.PublishAction.Other => ok false
+      if b
+      then
+        let pa1 ← Slice.index_usize actions 1#usize
+        match pa1 with
+        | itf_cache_publish.PublishAction.Checkout => ok false
+        | itf_cache_publish.PublishAction.UploadArtifact => ok true
+        | itf_cache_publish.PublishAction.DownloadArtifact => ok false
+        | itf_cache_publish.PublishAction.Other => ok false
+      else ok false
+    else ok false
+  | itf_cache_publish.PublishJob.PublishMirror =>
+    let i := Slice.len actions
+    if i = 1#usize
+    then
+      let pa ← Slice.index_usize actions 0#usize
+      match pa with
+      | itf_cache_publish.PublishAction.Checkout => ok false
+      | itf_cache_publish.PublishAction.UploadArtifact => ok false
+      | itf_cache_publish.PublishAction.DownloadArtifact => ok true
+      | itf_cache_publish.PublishAction.Other => ok false
+    else ok false
+  | itf_cache_publish.PublishJob.RoundTripS3 =>
+    let i := Slice.len actions
+    if i = 1#usize
+    then
+      let pa ← Slice.index_usize actions 0#usize
+      match pa with
+      | itf_cache_publish.PublishAction.Checkout => ok true
+      | itf_cache_publish.PublishAction.UploadArtifact => ok false
+      | itf_cache_publish.PublishAction.DownloadArtifact => ok false
+      | itf_cache_publish.PublishAction.Other => ok false
+    else ok false
+  | itf_cache_publish.PublishJob.RoundTripMirror =>
+    let i := Slice.len actions
+    if i = 1#usize
+    then
+      let pa ← Slice.index_usize actions 0#usize
+      match pa with
+      | itf_cache_publish.PublishAction.Checkout => ok true
+      | itf_cache_publish.PublishAction.UploadArtifact => ok false
+      | itf_cache_publish.PublishAction.DownloadArtifact => ok false
+      | itf_cache_publish.PublishAction.Other => ok false
+    else ok false
+
+/-- [workflows_domain::itf_cache_publish::reviewed_commands]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 333:0-346:1 -/
+def itf_cache_publish.reviewed_commands
+  (job : itf_cache_publish.PublishJob)
+  (commands : Slice itf_cache_publish.CacheCommand) :
+  Result Bool
+  := do
+  match job with
+  | itf_cache_publish.PublishJob.PublishS3 =>
+    let i := Slice.len commands
+    if i = 1#usize
+    then
+      let cc ← Slice.index_usize commands 0#usize
+      match cc with
+      | itf_cache_publish.CacheCommand.PushSnapshot => ok true
+      | itf_cache_publish.CacheCommand.WriteSnapshot => ok false
+      | itf_cache_publish.CacheCommand.NegativeControl => ok false
+      | itf_cache_publish.CacheCommand.FetchSnapshot => ok false
+      | itf_cache_publish.CacheCommand.FetchBlobs => ok false
+      | itf_cache_publish.CacheCommand.FetchMirror => ok false
+      | itf_cache_publish.CacheCommand.Other => ok false
+    else ok false
+  | itf_cache_publish.PublishJob.Snapshot =>
+    let i := Slice.len commands
+    if i = 1#usize
+    then
+      let cc ← Slice.index_usize commands 0#usize
+      match cc with
+      | itf_cache_publish.CacheCommand.PushSnapshot => ok false
+      | itf_cache_publish.CacheCommand.WriteSnapshot => ok true
+      | itf_cache_publish.CacheCommand.NegativeControl => ok false
+      | itf_cache_publish.CacheCommand.FetchSnapshot => ok false
+      | itf_cache_publish.CacheCommand.FetchBlobs => ok false
+      | itf_cache_publish.CacheCommand.FetchMirror => ok false
+      | itf_cache_publish.CacheCommand.Other => ok false
+    else ok false
+  | itf_cache_publish.PublishJob.PublishMirror =>
+    core.slice.Slice.is_empty commands
+  | itf_cache_publish.PublishJob.RoundTripS3 =>
+    let i := Slice.len commands
+    if i = 3#usize
+    then
+      let cc ← Slice.index_usize commands 0#usize
+      let b ←
+        match cc with
+        | itf_cache_publish.CacheCommand.PushSnapshot => ok false
+        | itf_cache_publish.CacheCommand.WriteSnapshot => ok false
+        | itf_cache_publish.CacheCommand.NegativeControl => ok true
+        | itf_cache_publish.CacheCommand.FetchSnapshot => ok false
+        | itf_cache_publish.CacheCommand.FetchBlobs => ok false
+        | itf_cache_publish.CacheCommand.FetchMirror => ok false
+        | itf_cache_publish.CacheCommand.Other => ok false
+      if b
+      then
+        let cc1 ← Slice.index_usize commands 1#usize
+        let b1 ←
+          match cc1 with
+          | itf_cache_publish.CacheCommand.PushSnapshot => ok false
+          | itf_cache_publish.CacheCommand.WriteSnapshot => ok false
+          | itf_cache_publish.CacheCommand.NegativeControl => ok false
+          | itf_cache_publish.CacheCommand.FetchSnapshot => ok true
+          | itf_cache_publish.CacheCommand.FetchBlobs => ok false
+          | itf_cache_publish.CacheCommand.FetchMirror => ok false
+          | itf_cache_publish.CacheCommand.Other => ok false
+        if b1
+        then
+          let cc2 ← Slice.index_usize commands 2#usize
+          match cc2 with
+          | itf_cache_publish.CacheCommand.PushSnapshot => ok false
+          | itf_cache_publish.CacheCommand.WriteSnapshot => ok false
+          | itf_cache_publish.CacheCommand.NegativeControl => ok false
+          | itf_cache_publish.CacheCommand.FetchSnapshot => ok false
+          | itf_cache_publish.CacheCommand.FetchBlobs => ok true
+          | itf_cache_publish.CacheCommand.FetchMirror => ok false
+          | itf_cache_publish.CacheCommand.Other => ok false
+        else ok false
+      else ok false
+    else ok false
+  | itf_cache_publish.PublishJob.RoundTripMirror =>
+    let i := Slice.len commands
+    if i = 1#usize
+    then
+      let cc ← Slice.index_usize commands 0#usize
+      match cc with
+      | itf_cache_publish.CacheCommand.PushSnapshot => ok false
+      | itf_cache_publish.CacheCommand.WriteSnapshot => ok false
+      | itf_cache_publish.CacheCommand.NegativeControl => ok false
+      | itf_cache_publish.CacheCommand.FetchSnapshot => ok false
+      | itf_cache_publish.CacheCommand.FetchBlobs => ok false
+      | itf_cache_publish.CacheCommand.FetchMirror => ok true
+      | itf_cache_publish.CacheCommand.Other => ok false
+    else ok false
+
+/-- [workflows_domain::itf_cache_publish::masks_the_address_first]: loop 0:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 352:2-364:1 -/
+@[rust_loop]
+def itf_cache_publish.masks_the_address_first_loop
+  (steps : Slice itf_cache_publish.PublishStep) (masked : Bool)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len steps
+  if index < i
+  then
+    let step ← Slice.index_usize steps index
+    if step.holds_secret
+    then
+      let allowed ←
+        if masked
+        then ok step.runs_xtask
+        else ok step.masks_address
+      if allowed
+      then
+        let index1 ← index + 1#usize
+        itf_cache_publish.masks_the_address_first_loop steps true index1
+      else ok false
+    else
+      let index1 ← index + 1#usize
+      itf_cache_publish.masks_the_address_first_loop steps masked index1
+  else ok true
+partial_fixpoint
+
+/-- [workflows_domain::itf_cache_publish::masks_the_address_first]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 349:0-364:1 -/
+@[reducible]
+def itf_cache_publish.masks_the_address_first
+  (steps : Slice itf_cache_publish.PublishStep) : Result Bool := do
+  itf_cache_publish.masks_the_address_first_loop steps false 0#usize
+
+/-- [workflows_domain::itf_cache_publish::has_unsafe_step]: loop 0:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 368:2-375:1 -/
+@[rust_loop]
+def itf_cache_publish.has_unsafe_step_loop
+  (steps : Slice itf_cache_publish.PublishStep) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len steps
+  if index < i
+  then
+    let ps ← Slice.index_usize steps index
+    if ps.writes_github_env
+    then ok true
+    else
+      if ps.ignores_failure
+      then ok true
+      else
+        let index1 ← index + 1#usize
+        itf_cache_publish.has_unsafe_step_loop steps index1
+  else ok false
+partial_fixpoint
+
+/-- [workflows_domain::itf_cache_publish::has_unsafe_step]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 366:0-375:1 -/
+@[reducible]
+def itf_cache_publish.has_unsafe_step
+  (steps : Slice itf_cache_publish.PublishStep) : Result Bool := do
+  itf_cache_publish.has_unsafe_step_loop steps 0#usize
+
+/-- [workflows_domain::itf_cache_publish::publish_job_fault]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 378:0-394:1
+    Visibility: public -/
+def itf_cache_publish.publish_job_fault
+  (job : itf_cache_publish.PublishJob) (facts : itf_cache_publish.JobFacts) :
+  Result (Option itf_cache_publish.PublishJobFault)
+  := do
+  let b ← itf_cache_publish.reviewed_frame job facts.frame
+  if b
+  then
+    let b1 ← itf_cache_publish.reviewed_secrets job facts.secrets
+    if b1
+    then
+      let b2 ← itf_cache_publish.reviewed_actions job facts.actions
+      if b2
+      then
+        let b3 ← itf_cache_publish.reviewed_commands job facts.commands
+        if b3
+        then
+          let b4 ← itf_cache_publish.masks_the_address_first facts.steps
+          if b4
+          then
+            let b5 ← itf_cache_publish.has_unsafe_step facts.steps
+            if b5
+            then ok (some itf_cache_publish.PublishJobFault.UnsafeStep)
+            else ok none
+          else ok (some itf_cache_publish.PublishJobFault.MaskOrder)
+        else ok (some itf_cache_publish.PublishJobFault.Commands)
+      else ok (some itf_cache_publish.PublishJobFault.Actions)
+    else ok (some itf_cache_publish.PublishJobFault.Secrets)
+  else ok (some itf_cache_publish.PublishJobFault.Frame)
+
+/-- [workflows_domain::itf_cache_publish::has_forbidden_command]: loop 0:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 398:2-405:1 -/
+@[rust_loop]
+def itf_cache_publish.has_forbidden_command_loop
+  (steps : Slice itf_cache_publish.MirrorStep) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len steps
+  if index < i
+  then
+    let ms ← Slice.index_usize steps index
+    if ms.replaces_asset
+    then ok true
+    else
+      if ms.runs_repository_code
+      then ok true
+      else
+        let index1 ← index + 1#usize
+        itf_cache_publish.has_forbidden_command_loop steps index1
+  else ok false
+partial_fixpoint
+
+/-- [workflows_domain::itf_cache_publish::has_forbidden_command]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 396:0-405:1 -/
+@[reducible]
+def itf_cache_publish.has_forbidden_command
+  (steps : Slice itf_cache_publish.MirrorStep) : Result Bool := do
+  itf_cache_publish.has_forbidden_command_loop steps 0#usize
+
+/-- [workflows_domain::itf_cache_publish::has_role]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 407:0-413:1 -/
+def itf_cache_publish.has_role
+  (step : itf_cache_publish.MirrorStep) (role : itf_cache_publish.MirrorRole) :
+  Result Bool
+  := do
+  match role with
+  | itf_cache_publish.MirrorRole.CreatesRelease => ok step.creates_release
+  | itf_cache_publish.MirrorRole.Uploads => ok step.uploads
+  | itf_cache_publish.MirrorRole.CleansUp => ok step.cleans_up
+
+/-- [workflows_domain::itf_cache_publish::only_step]: loop 0:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 419:2-429:1 -/
+@[rust_loop]
+def itf_cache_publish.only_step_loop
+  (steps : Slice itf_cache_publish.MirrorStep)
+  (role : itf_cache_publish.MirrorRole) (found : Option Std.Usize)
+  (index : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let i := Slice.len steps
+  if index < i
+  then
+    let ms ← Slice.index_usize steps index
+    let b ← itf_cache_publish.has_role ms role
+    if b
+    then
+      let b1 := core.option.Option.is_some found
+      if b1
+      then ok none
+      else
+        let index1 ← index + 1#usize
+        itf_cache_publish.only_step_loop steps role (some index) index1
+    else
+      let index1 ← index + 1#usize
+      itf_cache_publish.only_step_loop steps role found index1
+  else ok found
+partial_fixpoint
+
+/-- [workflows_domain::itf_cache_publish::only_step]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 416:0-429:1 -/
+@[reducible]
+def itf_cache_publish.only_step
+  (steps : Slice itf_cache_publish.MirrorStep)
+  (role : itf_cache_publish.MirrorRole) :
+  Result (Option Std.Usize)
+  := do
+  itf_cache_publish.only_step_loop steps role none 0#usize
+
+/-- [workflows_domain::itf_cache_publish::creates_prerelease]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 431:0-436:1 -/
+def itf_cache_publish.creates_prerelease
+  (steps : Slice itf_cache_publish.MirrorStep) : Result Bool := do
+  let o ←
+    itf_cache_publish.only_step steps
+      itf_cache_publish.MirrorRole.CreatesRelease
+  match o with
+  | none => ok false
+  | some creation =>
+    let ms ← Slice.index_usize steps creation
+    ok ms.prerelease
+
+/-- [workflows_domain::itf_cache_publish::is_reviewed_count]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 438:0-443:1 -/
+def itf_cache_publish.is_reviewed_count
+  (keeps : Option Std.U32) : Result Bool := do
+  match keeps with
+  | none => ok false
+  | some count => ok (count = itf_cache_publish.KEPT_SNAPSHOTS)
+
+/-- [workflows_domain::itf_cache_publish::keeps_generations]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 445:0-456:1 -/
+def itf_cache_publish.keeps_generations
+  (steps : Slice itf_cache_publish.MirrorStep) : Result Bool := do
+  let o ←
+    itf_cache_publish.only_step steps itf_cache_publish.MirrorRole.Uploads
+  match o with
+  | none => ok false
+  | some upload =>
+    let o1 ←
+      itf_cache_publish.only_step steps itf_cache_publish.MirrorRole.CleansUp
+    match o1 with
+    | none => ok false
+    | some cleanup =>
+      if upload < cleanup
+      then
+        let ms ← Slice.index_usize steps upload
+        if ms.reports_upload
+        then
+          let ms1 ← Slice.index_usize steps cleanup
+          if ms1.waits_for_upload
+          then itf_cache_publish.is_reviewed_count ms1.keeps
+          else ok false
+        else ok false
+      else ok false
+
+/-- [workflows_domain::itf_cache_publish::mirror_fault]:
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 460:0-470:1
+    Visibility: public -/
+def itf_cache_publish.mirror_fault
+  (steps : Slice itf_cache_publish.MirrorStep) :
+  Result (Option itf_cache_publish.MirrorFault)
+  := do
+  let b ← itf_cache_publish.has_forbidden_command steps
+  if b
+  then ok (some itf_cache_publish.MirrorFault.ForbiddenCommand)
+  else
+    let b1 ← itf_cache_publish.creates_prerelease steps
+    if b1
+    then
+      let b2 ← itf_cache_publish.keeps_generations steps
+      if b2
+      then ok none
+      else ok (some itf_cache_publish.MirrorFault.Generations)
+    else ok (some itf_cache_publish.MirrorFault.Prerelease)
+
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 50:0-59:1
+    Source: 'workflows-domain/src/lib.rs', lines 51:0-60:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -1140,7 +1793,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 93:0-98:1
+    Source: 'workflows-domain/src/lib.rs', lines 94:0-99:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -1152,7 +1805,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 101:0-103:1
+    Source: 'workflows-domain/src/lib.rs', lines 102:0-104:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -1169,7 +1822,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 129:0-141:1
+    Source: 'workflows-domain/src/lib.rs', lines 130:0-142:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -1187,7 +1840,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 164:0-174:1
+    Source: 'workflows-domain/src/lib.rs', lines 165:0-175:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -1202,7 +1855,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::lean_queue_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 187:0-197:1
+    Source: 'workflows-domain/src/lib.rs', lines 188:0-198:1
     Visibility: public -/
 def lean_queue_fault
   (isolated : Bool) (serial : Bool) (queued : Bool) :
@@ -1218,7 +1871,7 @@ def lean_queue_fault
   else ok (some LeanQueueFault.Workflow)
 
 /-- [workflows_domain::base_syn_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 210:0-218:1
+    Source: 'workflows-domain/src/lib.rs', lines 211:0-219:1
     Visibility: public -/
 def base_syn_fault
   (schedule_pinned : Bool) (other_events_preserved : Bool) :
@@ -1232,7 +1885,7 @@ def base_syn_fault
   else ok (some BaseSynFault.ScheduleUnpinned)
 
 /-- [workflows_domain::job_with_continue_on_error]: loop 0:
-    Source: 'workflows-domain/src/lib.rs', lines 223:2-231:1
+    Source: 'workflows-domain/src/lib.rs', lines 224:2-232:1
     Visibility: public -/
 @[rust_loop]
 def job_with_continue_on_error_loop
@@ -1252,7 +1905,7 @@ def job_with_continue_on_error_loop
 partial_fixpoint
 
 /-- [workflows_domain::job_with_continue_on_error]:
-    Source: 'workflows-domain/src/lib.rs', lines 221:0-231:1
+    Source: 'workflows-domain/src/lib.rs', lines 222:0-232:1
     Visibility: public -/
 @[reducible]
 def job_with_continue_on_error
