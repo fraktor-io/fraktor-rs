@@ -10,6 +10,7 @@ use syn::{
 use super::{
   Alias, FileFacts, FnBody, ImplTarget, OwnedField, ResolveScope, positional_args, positional_params,
   user_call::FieldUse,
+  user_key::{self, KEYED_BY_USER, USER_KEY},
 };
 
 /// What the scan of one function body knows besides the body: the trait
@@ -338,7 +339,9 @@ const BY_VALUE_CONTAINERS: [&str; 16] = [
 /// each of its type parameters carrying what the argument in its place carries
 /// (`Items<M>` with `type Items<T> = VecDeque<T>` carries the bounds of `M`).
 /// A `Runnable` held by value brings [`OWNED_RUNNABLE`]; one behind a reference
-/// does not, since dropping the reference runs nothing.
+/// does not, since dropping the reference runs nothing. A key that the user may
+/// extend brings [`USER_KEY`], and a map or a set that looks one up
+/// [`KEYED_BY_USER`].
 fn carried_traits(
   ty: &Type,
   scope: &ResolveScope,
@@ -383,21 +386,26 @@ fn carried_traits(
       if names_runnable(&path.path) {
         return BTreeSet::from([OWNED_RUNNABLE.to_string()]);
       }
-      if !BY_VALUE_CONTAINERS.contains(&last.ident.to_string().as_str()) {
+      if user_key::names_user_key(&facts.types.written_out(scope, &path.path)) {
+        return BTreeSet::from([USER_KEY.to_string()]);
+      }
+      let container = last.ident.to_string();
+      if !BY_VALUE_CONTAINERS.contains(&container.as_str()) {
         return BTreeSet::new();
       }
       let PathArguments::AngleBracketed(arguments) = &last.arguments else {
         return BTreeSet::new();
       };
-      arguments
+      let held: Vec<BTreeSet<String>> = arguments
         .args
         .iter()
         .filter_map(|argument| match argument {
           | GenericArgument::Type(inner) => Some(carried_traits(inner, scope, by_param, facts, depth)),
           | _ => None,
         })
-        .flatten()
-        .collect()
+        .collect();
+      let keyed = held.first().is_some_and(|key| user_key::keyed_by_user(&container, key));
+      held.into_iter().flatten().chain(keyed.then(|| KEYED_BY_USER.to_string())).collect()
     },
     | Type::Reference(reference) => {
       let mut carried = carried_traits(&reference.elem, scope, by_param, facts, depth);
