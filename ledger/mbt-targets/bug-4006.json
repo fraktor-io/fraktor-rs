@@ -1,0 +1,18 @@
+{
+  "issue": 4006,
+  "behavior": "What the scheduler of a system and its handler of uncaught failures write to the log names the system as its source, and the logging filter is asked with that source. The timeout of the scheduler's close names the default dispatcher (ActorSystem.scala:992-994, AbstractDispatcher.scala:220-224)",
+  "spec": "crates/actor/kernel/specs/interface/system_log_filter_contract.qnt",
+  "module": "system_log_filter_contract",
+  "run": "sourceTest",
+  "replay": "system-log-filter",
+  "evidence": {
+    "operation": "Start a real system with a scheduler thread and a filter that refuses or allows each level. Raise its tick, let a run fail uncaught, let the thread fail with and without a successor, and end the system with a task that fails on close or runs longer than close waits",
+    "observation": "After each action the source and the class of every published line, and the source of every question to the filter, are those of the model. Each of the four broken models that give a line or a question to the wrong source differs at its own action, in the source alone",
+    "pending": {
+      "quint": "Locally, quint test passes the 15 runs with quint 0.35.0; no CI run is recorded yet",
+      "reach": "Locally, the replay passes from the cache and live, and asserts that each line is published and that the filter refuses a line of each action that asks it; no CI run is recorded yet",
+      "rust": "Locally, the replay names the action and both sources of each broken model; no CI run is recorded yet",
+      "before_fix": "Locally, the replay differed before the fix after start, failThread, failLastThread and endWithAFailingTask, with the path of the root guardian as the source; no CI run is recorded"
+    }
+  }
+}

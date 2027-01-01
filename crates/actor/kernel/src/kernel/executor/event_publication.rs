@@ -62,6 +62,12 @@ mod scheduler;
 const FAILED_SEND: &str = "swallowing exception during message send";
 
 impl SharedTables {
+  /// Returns the source of what the system writes to its own log, whose class is
+  /// [`SYSTEM_LOG_CLASS`] (`ActorSystem.scala:992-994`).
+  pub(super) fn own_log_source(&self) -> String {
+    system_log_source(self.root.root().address().system())
+  }
+
   /// Reports `failure`, a panic that no actor answers for, as Pekko's uncaught
   /// exception handler does: the system logs it with the name of the thread
   /// (`ActorSystem.scala:875-880,992-994`), when its logging filter lets an error
@@ -76,7 +82,7 @@ impl SharedTables {
     let RunOutcome::Failed { message, cause_type, payload } = failure else {
       return;
     };
-    let source = system_log_source(self.root.root().address().system());
+    let source = self.own_log_source();
     let mut is_enabled = false;
     let asked = catcher.run(&mut || is_enabled = self.logging_filter.is_error_enabled(None, &source));
     if let RunOutcome::Failed { payload: Some(thrown), .. } = asked {
@@ -169,28 +175,12 @@ impl SharedTables {
 
   /// Publishes a warning that names `source` as its source.
   pub(crate) fn publish_warning(&self, source: &ActorRef, message: &str) {
-    let warning = Warning::new(source.path().to_string(), ACTOR_LOG_CLASS, message);
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(warning.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&warning);
-    }
+    self.publish_straight(Warning::new(source.path().to_string(), ACTOR_LOG_CLASS, message));
   }
 
   /// Publishes an error without a cause that names `source` as its source.
   pub(crate) fn publish_error(&self, source: &ActorRef, message: &str) {
-    let error = Error::new(source.path().to_string(), ACTOR_LOG_CLASS, message);
-    let stream = self.inner.with(|s| s.event_stream.clone());
-    if let Some(stream) = stream {
-      stream.publish(error.clone());
-    }
-    let sink = self.event_sink.with(|sink| sink.clone());
-    if let Some(sink) = sink {
-      sink.publish(&error);
-    }
+    self.publish_straight(Error::new(source.path().to_string(), ACTOR_LOG_CLASS, message));
   }
 
   /// Publishes `error` as the default dispatcher's `reportFailure` does
@@ -282,17 +272,20 @@ impl SharedTables {
   /// Installs the event stream the system publishes its own events to.
   ///
   /// The scheduler may have raised its tick before the system had a stream. It
-  /// warns of that now, if the logging filter lets a warning pass
-  /// (`LightArrayRevolverScheduler.scala:63-91`).
+  /// warns of that now in the log of the system, if the logging filter lets a
+  /// warning pass (`LightArrayRevolverScheduler.scala:63-91`,
+  /// `ActorSystem.scala:992-996`).
   pub(crate) fn set_event_stream(&self, stream: EventStream) {
     self.dispatcher_task_executor.set_event_stream(stream.clone());
     self.dispatcher_execution_context.set_event_stream(stream.clone());
     let (previous, tick_duration_warning) =
       self.inner.with(|s| (s.event_stream.replace(stream), s.tick_duration_warning.take()));
     drop(previous);
-    let asks = |_: &String| self.logging_filter.is_warning_enabled(None, &self.root_guardian.path().to_string());
-    if let Some(warning) = tick_duration_warning.filter(asks) {
-      self.publish_warning(&self.root_guardian, &warning);
+    if let Some(text) = tick_duration_warning {
+      let source = self.own_log_source();
+      if self.logging_filter.is_warning_enabled(None, &source) {
+        self.publish_straight(Warning::new(source, SYSTEM_LOG_CLASS, &text));
+      }
     }
   }
 

@@ -25,7 +25,6 @@ use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::StdThreadSpawner;
-use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::{FatalErrorSettings, SchedulerSettings};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
@@ -54,8 +53,15 @@ const TOO_SHORT_TICK: Duration = Duration::from_nanos(1);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(100);
 /// A tick that ends does so long before this.
 const LIMIT: Duration = Duration::from_secs(10);
+/// The class of what the system writes to its own log.
+pub(crate) const SYSTEM_CLASS: i32 = 0;
 /// The source of what the default dispatcher reports.
 pub(crate) const DISPATCHER: &str = "org.apache.pekko.dispatch.Dispatcher";
+/// The class of what the default dispatcher reports.
+pub(crate) const DISPATCHER_CLASS: i32 = 3;
+/// The source of the coordinated shutdown of [`SYSTEM`], which has a log of its own
+/// (`CoordinatedShutdown.scala:393`, `event/Logging.scala:361-364`).
+const COORDINATED_SHUTDOWN: &str = "CoordinatedShutdown(fraktor://SystemLog)";
 /// No task with this delay is due before the scheduler closes.
 const NOT_BEFORE_CLOSE: Duration = Duration::from_secs(3600);
 
@@ -72,6 +78,7 @@ pub(crate) struct Allowed {
 pub(crate) struct LogLine {
   pub(crate) level: LogLevel,
   pub(crate) source: String,
+  pub(crate) class: i32,
   pub(crate) message: String,
   pub(crate) cause: Option<(String, Option<String>)>,
 }
@@ -81,36 +88,45 @@ impl LogLine {
     Self {
       level: event.level(),
       source: event.log_source().to_owned(),
+      class: event.log_class(),
       message: event.message().unwrap_or_default().to_owned(),
       cause: event.cause_name().map(|name| (name.to_owned(), event.cause_message().map(str::to_owned))),
     }
   }
 }
 
-/// The filter of the user. It notes each question with the level and the source.
+/// What the filter was asked. A source that is no actor has no class there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Question {
+  pub(crate) level: LogLevel,
+  pub(crate) source: String,
+  pub(crate) class: Option<ActorLogClass>,
+}
+
+/// The filter of the user. It notes each question.
 struct NotingFilter {
   allowed: Allowed,
-  asked: Arc<Mutex<Vec<(LogLevel, String)>>>,
+  asked: Arc<Mutex<Vec<Question>>>,
 }
 
 impl NotingFilter {
-  fn answer(&self, level: LogLevel, source: &str, is_allowed: bool) -> bool {
-    self.asked.lock().expect("questions").push((level, source.to_owned()));
+  fn answer(&self, level: LogLevel, class: Option<ActorLogClass>, source: &str, is_allowed: bool) -> bool {
+    self.asked.lock().expect("questions").push(Question { level, source: source.to_owned(), class });
     is_allowed
   }
 }
 
 impl LoggingFilter for NotingFilter {
-  fn is_error_enabled(&self, _log_class: Option<ActorLogClass>, log_source: &str) -> bool {
-    self.answer(LogLevel::Error, log_source, self.allowed.errors)
+  fn is_error_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool {
+    self.answer(LogLevel::Error, log_class, log_source, self.allowed.errors)
   }
 
-  fn is_warning_enabled(&self, _log_class: Option<ActorLogClass>, log_source: &str) -> bool {
-    self.answer(LogLevel::Warning, log_source, self.allowed.warnings)
+  fn is_warning_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool {
+    self.answer(LogLevel::Warning, log_class, log_source, self.allowed.warnings)
   }
 
-  fn is_info_enabled(&self, _log_class: Option<ActorLogClass>, log_source: &str) -> bool {
-    self.answer(LogLevel::Info, log_source, self.allowed.infos)
+  fn is_info_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool {
+    self.answer(LogLevel::Info, log_class, log_source, self.allowed.infos)
   }
 
   fn is_debug_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
@@ -204,7 +220,7 @@ pub(crate) struct SystemLog {
   factor: TestTimeFactor,
   threads: Arc<Threads>,
   lines: Arc<Mutex<Vec<LogLine>>>,
-  asked: Arc<Mutex<Vec<(LogLevel, String)>>>,
+  asked: Arc<Mutex<Vec<Question>>>,
 }
 
 impl SystemLog {
@@ -221,7 +237,7 @@ impl SystemLog {
       let info = message.downcast_ref::<Info>().map(|event| LogLine::of(event));
       seen.lock().expect("lines").extend(error.or(warning).or(info));
     });
-    let asked = Arc::<Mutex<Vec<(LogLevel, String)>>>::default();
+    let asked = Arc::<Mutex<Vec<Question>>>::default();
     let questions = Arc::clone(&asked);
     let filter = LoggingFilterSetup::new(move |stream| {
       for class in [EventClass::of::<Error>(), EventClass::of::<Warning>(), EventClass::of::<Info>()] {
@@ -244,32 +260,25 @@ impl SystemLog {
     Self { system, observer, waiting, factor, threads, lines, asked }
   }
 
-  /// The source of what the scheduler writes to the log of the system.
-  pub(crate) fn source_of_the_scheduler() -> String {
-    ActorPath::from_string(&format!("fraktor://{SYSTEM}")).expect("the root path").to_string()
-  }
-
-  /// The source of what the handler of uncaught failures writes to the log of the system.
-  pub(crate) fn source_of_the_handler() -> String {
+  /// The source of what the system writes to its own log (`ActorSystem.scala:992-994`).
+  pub(crate) fn source() -> String {
     format!("org.apache.pekko.actor.ActorSystemImpl({SYSTEM})")
   }
 
-  fn is_of_the_system(source: &str) -> bool {
-    [&Self::source_of_the_scheduler(), &Self::source_of_the_handler(), DISPATCHER].contains(&source)
-  }
-
-  /// Returns what the system itself has published since the last call.
+  /// Returns what was published since the last call, without the lines of the coordinated
+  /// shutdown.
   pub(crate) fn take_lines(&self) -> Vec<LogLine> {
     let mut lines = mem::take(&mut *self.lines.lock().expect("lines"));
-    lines.retain(|line| Self::is_of_the_system(&line.source));
+    lines.retain(|line| line.source != COORDINATED_SHUTDOWN);
     lines
   }
 
-  /// Returns the levels that the filter was asked for the system itself since the last
-  /// call.
-  pub(crate) fn take_asked(&self) -> Vec<LogLevel> {
-    let asked = mem::take(&mut *self.asked.lock().expect("questions"));
-    asked.into_iter().filter(|(_, source)| Self::is_of_the_system(source)).map(|(level, _)| level).collect()
+  /// Returns what the filter was asked since the last call, without the questions of the
+  /// coordinated shutdown.
+  pub(crate) fn take_asked(&self) -> Vec<Question> {
+    let mut asked = mem::take(&mut *self.asked.lock().expect("questions"));
+    asked.retain(|question| question.source != COORDINATED_SHUTDOWN);
+    asked
   }
 
   /// Lets a run of an actor fail where no supervisor answers for it.

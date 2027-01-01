@@ -88,6 +88,7 @@ use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
 use crate::kernel::actor::actor_system::configuration::UnstartedPushTimeout;
+use crate::kernel::actor::actor_system::configuration::SYSTEM_LOG_CLASS;
 use crate::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::termination::{TerminationFailure, TerminationFuture};
 use crate::kernel::actor::actor_system::RejectedExecutionError;
@@ -5728,7 +5729,9 @@ impl SharedTables {
       | Some(message) => format!("the shard boundary failed to close: {message}"),
       | None => String::from("the shard boundary failed to close"),
     };
-    let reported = catcher.run(&mut || self.publish_error(&self.root_guardian, &error));
+    let reported = catcher.run(&mut || {
+      self.publish_failure_event(Error::new(self.own_log_source(), SYSTEM_LOG_CLASS, &error));
+    });
     self.fail_termination(Self::raised(reported));
   }
 
