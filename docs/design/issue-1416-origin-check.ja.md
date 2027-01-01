@@ -35,6 +35,7 @@
 - `tools/license-headers/check_changed_origins.py`：base（`--base`、無ければ CI の `MBT_BASE_SHA`、無ければ origin/main との merge-base）から作業ツリーまでに、足した・変えた・移した crates の `.rs` を見る。
   - 既存のファイル（変えた・移した）：base のヘッダーにあった原典の表示の行が、そのままの順で今のヘッダーに残っていること。表示を足すのはよい。消す・替えると `notice-lost` で落ちる。
   - 新しいファイル：分類スクリプトが Pekko 由来と判定し、第三者の表示を求めるなら、ヘッダーにその表示があること。無ければ `notice-missing` で落ちる。判定の規則は分類スクリプトと同じものを使う（案 B は変えない）。
+  - #4168 からは、base に無かった Lightbend の表示には Pekko の根拠が要る（`unproven-notice`）。また、誤った Lightbend の表示は 2 つの場合に直せる。条件は[ライセンスの方針](./issue-206-license-policy.ja.md)にある。
   - 例外の仕組み（許す一覧や抑制）は無い。表示を替える正当な理由（原典の付け替えなど）があるときは、運用担当経由でオーナーに上げて、その都度決める（運用決定、2026-12-06）。
 - `license_headers.py --check --manifest`：これまでどおり、全部の crates の `.rs` のヘッダーの形、保留の 75 件にヘッダーが無いこと、MIT は人の決定のあるファイルだけであることを確かめる。一覧に行の無いファイルは新しいファイルとして `Apache-2.0` だけを許す（これまでどおり）。一覧に行があるが消えた・移ったファイルは、それだけでは落とさない（`manifest-missing-file` を外した）。移した先は新しいファイルの規則と上の検査で見るので、移して MIT にするのは、行が残っていても `new-file-not-apache` と `mit-without-decision` で落ちる。
 - fast gates の license の段は、この 2 つを流す。一覧の作り直しとの比較（`classify_file_origin.py --check`）は、人が一覧を直すときの道具として残し、必須にはしない。

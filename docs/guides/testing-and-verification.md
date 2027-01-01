@@ -231,7 +231,7 @@ The authoritative definition, schema, and exclusion criteria live in [docs/desig
 
 ## 5. License Headers and Upstream Attribution
 
-- Add an `Apache-2.0` SPDX header to every new `crates/**/*.rs` file. For files referencing upstream Pekko sources, apply `uv run python3 tools/license-headers/license_headers.py --apply --kind pekko --source <upstream-path> <path>`; omit `--source` for original files without an upstream reference. Never write expressions containing `MIT`.
+- Add an `Apache-2.0` SPDX header to every new `crates/**/*.rs` file. For files referencing upstream Pekko sources, apply `uv run python3 tools/license-headers/license_headers.py --apply --kind pekko --source <upstream-path> <path>`; for original files without an upstream reference, add a row to `docs/design/original-apache.tsv` and apply `--kind original-apache <path>`. Without `--source`, `--kind pekko` refuses a file that shows no trace of Pekko (#4168). Never write expressions containing `MIT`.
 - Never regenerate or append to `docs/design/issue-206-file-origin.tsv` per PR (take `main`'s version on conflict). Fast gates' `tools/license-headers/check_changed_origins.py` verifies origin attribution of modified `.rs` files against `base`.
 - Never delete or alter upstream attribution headers.
 - Before pushing, run `uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`.

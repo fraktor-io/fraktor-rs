@@ -372,7 +372,8 @@ names the holders of the root `NOTICE` file. A blank line follows either form.
 ```
 
 The recorded SHA-256 covers the header, so it also selects the form. The command prepends that form
-to a file without a header, or leaves an exact match unchanged. It cannot replace attribution.
+to a file without a header, or leaves an exact match unchanged. It replaces a Pekko notice only
+under the conditions below.
 A Pekko or Lightbend header on a listed file is an `origin-conflict`.
 
 Record each path once in [original-apache.tsv](original-apache.tsv). Reviewers trace its first
@@ -382,14 +383,37 @@ that it contains no third-party material. Record both full commit IDs, the histo
 Repeat this review after edits. Keep existing notices whenever the origin is uncertain.
 
 Both check modes require matching evidence for this form. Missing evidence, duplicate entries,
-conflicting decisions, existing manifest rows or a digest mismatch block this classification.
+conflicting decisions or a digest mismatch block this classification. So does a manifest row, unless
+its verdict is `自分で書いた` and its license `Apache-2.0` (owner decision, #4168).
 The historical manifest stays unchanged. For new Rust files, the changed-origin gate rejects either form when the file or its parent module requires a third-party notice.
 
 A file that got the default Pekko notice by mistake may change to this kind (owner decision, #3532).
-The changed-origin gate allows that only when the notice in the base commit is exactly the default
-notice of §3.1 and the ledger has matching evidence for the new bytes. Every other notice stays,
-because `--source` copied it from a named upstream file. Once a file has the project header, the gate
+The changed-origin gate allows that only when the ledger has matching evidence for the new bytes, the
+manifest of the base commit has no Pekko row with strong evidence for the file, and the notice in the
+base commit is one of these:
+
+- exactly the default notice of §3.1;
+- a notice of other years that names no copyright holder but Lightbend, on a file without any Pekko
+  evidence (owner decision, #4168). The classifier of §3.3 judges the body in the base commit and the
+  new one. A part of a module whose root has a port marker or a `Mirrors` line counts as derived.
+
+Every other notice stays, because `--source` copied it from a named upstream file. Once a file has the project header, the gate
 reports `original-header-lost` when a change removes it or puts a Pekko header in its place.
+
+#### Lightbend notices: evidence and ASF-only upstream files (#4168)
+
+- **No Lightbend notice without evidence.** `--apply --kind pekko` without `--source` refuses a file
+  whose text, or ported module root, does not name Pekko (`origin-unproven`). The changed-origin gate
+  reports `unproven-notice` when a change adds a Lightbend notice to such a file. It does not look at
+  files that had the notice in the base commit.
+- **ASF-only upstream files.** Some upstream files carry the ASF notice alone. `--apply --kind pekko
+  --source <upstream-path>` replaces a Lightbend notice by theirs. The tool and the gate allow this only
+  when the body names its upstream files by path or by `org.apache.pekko` name, none of them carries a Lightbend copyright in the pinned
+  Pekko tree, the new notice is theirs, and no other notice is lost. Otherwise the tool reports
+  `notice-conflict` and the gate `notice-lost`. For a file with a manifest row, update `原典ファイル`
+  and `表示のハッシュ` of that row in the same change.
+- Both replacements read `ledger/nodes.yaml` and the Pekko checkout: run the tool with
+  `uv run --with pyyaml` and `--pekko <checkout>`.
 
 When regenerating the origin manifest, the classifier validates the evidence ledger as policy data.
 Its upstream comparisons do not create a source attribution row.
@@ -624,7 +648,7 @@ Because the previous `tools/license-headers/apply_ported_headers.py` (and `_test
 |:---|:---|:---|
 | Default (no args, dry-run) | Summarizes header states (`apache`, `dual`, `external`, `missing`, `invalid`, `conflict`) across all `crates/**/*.rs`. Writes nothing | 0 |
 | `--apply --manifest <path.tsv>` | Writes only rows with `走査範囲 = crates`. Applies Kind 1 (copied upstream notice, §3.1) for `Apache-2.0` or external expressions, Kind 2 for `MIT OR Apache-2.0`, and skips `保留`. Pre-validates all files first (§7.1 I6: `crates` row set equals tracked files, no duplicates, known `付けるSPDX` values, valid UTF-8, no kind conflict or unknown SPDX, all `原典ファイル` readable in upstream git, all copied lines <= 100 chars) and writes only if every check passes | 0 on success / 1 on validation failure (0 files written) |
-| `--apply --kind {pekko\|original\|original-apache} <path...>` | Idempotently applies the requested header to specific files (such as newly ported or original files). `pekko` accepts one or more `--source <upstream-path>` flags to copy notices (falling back to §3.1 default notice if omitted). Refuses without modifying if another kind or unknown SPDX is present, if `SPDX-License-Identifier:` appears in the body, if `original` is requested on a file with a C3 marker, or if `original` is requested without a `MIT OR Apache-2.0` row in the decisions file (§3.2; see Kind 1a for verified originals) (L3) | 0 on success / 1 on error |
+| `--apply --kind {pekko\|original\|original-apache} <path...>` | Idempotently applies the requested header to specific files (such as newly ported or original files). `pekko` accepts one or more `--source <upstream-path>` flags to copy notices (falling back to §3.1 default notice if omitted, and then only for a file with Pekko evidence, #4168). Refuses without modifying if another kind or unknown SPDX is present, if `SPDX-License-Identifier:` appears in the body, if `original` is requested on a file with a C3 marker, or if `original` is requested without a `MIT OR Apache-2.0` row in the decisions file (§3.2; see Kind 1a for verified originals) (L3) | 0 on success / 1 on error |
 | `--remove` | Removes tool-managed license header blocks from all `crates/**/*.rs` (F4). For Kind 1a, validates the evidence and headed file digest before removing only the SPDX line and separator. Skips external headers allowed by the decisions file (M3) and lists their paths. Halts with an error on unrecognized SPDX blocks to prevent accidental deletion (fail-first pre-validation) | 0 on success / 1 on error |
 | `--check` | Runs C1-C4 on all `crates/**/*.rs` (lightweight check without manifest) | 0 if all pass / 1 on violation |
 | `--list` (composable with any mode) | Prints per-file status. For `--apply` and `--remove`, reports status on the **post-write content** (legacy `apply_ported_headers.py` reported pre-write content, flagged by CodeRabbit on PR #215; legacy tool is deleted in step 2) | - |
@@ -796,7 +820,7 @@ This section records crate dependencies and their licenses. Dependencies added i
 ```text
 checked: 351  apache: 295  dual: 0  held: 55  missing: 1  errors: 1
 ERROR missing-spdx crates/actor/bundle/src/kernel/new_feature.rs
-Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko <path>`
+Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <upstream-path> <path>` for a port, or add a row to docs/design/original-apache.tsv and run it with `--kind original-apache <path>`
 ```
 
 - Applying `MIT OR Apache-2.0` to a file with a port marker or `Mirrors \`org.apache.pekko.` exits 1 with `ERROR origin-conflict <path>`.
@@ -813,7 +837,7 @@ Note: Pending design review approval, `<skills-dir>/fraktor-migration-intake/SKI
 ## License headers and third-party attribution (Policy C + (a))
 
 - Add an `SPDX-License-Identifier` header at the top of every Rust file added under `crates/**/*.rs`. PRs missing headers fail CI (`tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`).
-- **Start every new file with `Apache-2.0`, including original code.** Run `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <upstream-path> <path>` to copy upstream file-top notices (ASF, Lightbend, and third-party copyrights) verbatim. For a verified original, follow Kind 1a and use `--kind original-apache`. Keep the default notice when provenance is uncertain.
+- **Start every new file with `Apache-2.0`, including original code.** Run `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <upstream-path> <path>` to copy upstream file-top notices (ASF, Lightbend, and third-party copyrights) verbatim. For original code, follow Kind 1a and use `--kind original-apache`. When provenance is uncertain, name the possible upstream file in the body and keep its notice; a new Lightbend notice without such evidence fails (#4168).
 - **`MIT OR Apache-2.0` can only originate from a row in the decisions file (`docs/design/issue-206-origin-decisions.tsv`).** Writing an expression containing `MIT` in a new file fails CI with `mit-without-decision`. Expanding original files to `MIT OR Apache-2.0` is done later by the owner in the decisions file (grants can be widened later, not revoked). List paths and reasons for files believed to be original in the PR body and report.
 - **Default uncertain files to the safe side (Pekko-derived, `Apache-2.0`).** `MIT OR Apache-2.0` becomes irrevocable the moment it is pushed to any branch of the public repository (before merging to `main`), so never default uncertain files to original.
 - If the upstream source file is covered by `pekko/LICENSE`'s third-party appendix (line 203 onward: Unlicense, BSD, Caffeine, commons-io, etc.), retain all copyright notices and license texts intact and note them in design review and the PR body. Ask the owner whether to add the third-party license to SPDX or update `Cargo.toml` `license` (decision expressions allow only `Apache-2.0 AND <id>`, and only humans expand the allowlist).
