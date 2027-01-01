@@ -32,12 +32,24 @@ use core::mem;
 pub(crate) struct HeldMessages {
   pool: ActorRef,
   messages: DropOneByOne<Vec<(Message, ActorRef)>>,
+  /// How many system messages lie on the list of the head without a run.
+  system_sends: usize,
+}
+
+/// What [`HeldMessages::take`] gives the start to hand on.
+pub(crate) struct HeldBatch {
+  /// The router that everything was sent to.
+  pub(crate) pool: ActorRef,
+  /// How many system messages wait for a run of the head.
+  pub(crate) system_sends: usize,
+  /// The messages with their senders, in the order they were sent.
+  pub(crate) messages: DropOneByOne<Vec<(Message, ActorRef)>>,
 }
 
 impl HeldMessages {
   /// Starts holding the messages sent to `pool`.
   pub(crate) fn new(pool: ActorRef) -> Self {
-    Self { pool, messages: DropOneByOne::default() }
+    Self { pool, messages: DropOneByOne::default(), system_sends: 0 }
   }
 
   /// Holds `message` from `sender`.
@@ -45,19 +57,24 @@ impl HeldMessages {
     self.messages.push((message, sender));
   }
 
+  /// Leaves the run for a system message, which is on the list of the head, to the start.
+  pub(crate) fn leave_system_send(&mut self) {
+    self.system_sends += 1;
+  }
+
   /// Returns how many messages are held.
   pub(crate) fn len(&self) -> usize {
     self.messages.len()
   }
 
-  /// Returns whether no message is held.
+  /// Returns whether the start has nothing to hand on.
   pub(crate) fn is_empty(&self) -> bool {
-    self.messages.is_empty()
+    self.messages.is_empty() && self.system_sends == 0
   }
 
-  /// Takes the held messages, in the order they were sent, with the pool
-  /// they were sent to.
-  pub(crate) fn take(&mut self) -> (ActorRef, DropOneByOne<Vec<(Message, ActorRef)>>) {
-    (self.pool.clone(), mem::take(&mut self.messages))
+  /// Takes all that the start has to hand on.
+  pub(crate) fn take(&mut self) -> HeldBatch {
+    let (messages, system_sends) = (mem::take(&mut self.messages), mem::take(&mut self.system_sends));
+    HeldBatch { pool: self.pool.clone(), system_sends, messages }
   }
 }

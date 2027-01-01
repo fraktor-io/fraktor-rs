@@ -551,8 +551,7 @@ impl SharedTables {
       })?;
       // What the mailbox type sent to the head goes on once the head has started
       // (`RepointableActorRef.scala:129-131, 224-250`).
-      return ActorError::catch(|| routed.started()).map(|()| started).map_err(|payload| {
-        routed.abandon_holding();
+      return routed.finish_start(None).map(|()| started).map_err(|payload| {
         self.leave_started_router_head(&head_ref_for_abort, parent_for_cleanup.as_ref());
         Self::refuse_queue(problem, payload).into()
       });
@@ -722,8 +721,12 @@ impl SharedTables {
       }
       return Err(RouterPartFailure::Refused(error));
     }
+    // The held messages are routed once the head is scheduled
+    // (`RepointableActorRef.scala:129-131, 224-250`, #2652).
+    let mut routed = Ok(());
     let started = RouterPartFailure::of(|| {
-      if Mailbox::point_and_enqueue_create(&mailbox, |mailbox| head_ref.hand_on_waiting(mailbox)) {
+      let rest = || routed = endpoint.finish_start(None);
+      if Mailbox::start_and_then(&mailbox, || {}, |mailbox| head_ref.hand_on_waiting(mailbox), Some(rest)) {
         Ok(())
       } else {
         Err(RejectedExecutionError::execution_rejected().into())
@@ -734,10 +737,7 @@ impl SharedTables {
       endpoint.return_held_to_head();
       return Err(failure);
     }
-    // The held messages are routed once the head is scheduled
-    // (`RepointableActorRef.scala:129-131, 224-250`, #2652).
-    if let Err(payload) = ActorError::catch(|| endpoint.started()) {
-      endpoint.abandon_holding();
+    if let Err(payload) = routed {
       self.leave_started_router_head(&head_ref, parent_ref);
       return Err(RouterPartFailure::Thrown(payload));
     }

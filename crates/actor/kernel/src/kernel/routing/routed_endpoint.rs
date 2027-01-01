@@ -30,6 +30,8 @@ use crate::kernel::actor::actor_selection::ActorSelectionMessage;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::Refused;
+use crate::kernel::dispatch::pool::SecondRefusal;
+use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::execution_host::resume_panic;
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Envelope;
@@ -42,8 +44,8 @@ use crate::kernel::routing::Resizer;
 use crate::kernel::routing::Routee;
 use crate::kernel::routing::Router;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
-use fraktor_actor_port::sync::LockFactory;
-use held_messages::HeldMessages;
+use fraktor_actor_port::{sync::LockFactory, PanicPayload};
+use held_messages::{HeldBatch, HeldMessages};
 pub(crate) use resizable_pool::ResizablePool;
 pub(crate) use resize::Resize;
 
@@ -224,9 +226,9 @@ impl RoutedEndpoint {
     }
   }
 
-  /// Holds a message of a router that starts. Waits first while another context
-  /// [hands on](Self::started) what is held, and returns the message when the router has
-  /// started by then. A sender that waits too long loses it to the dead letters
+  /// Holds a message of a router that starts, as one step that the start cannot begin to
+  /// [hand on](Self::started) in. Returns the message when the router has started by then. A
+  /// sender that waits too long for the start loses it to the dead letters
   /// (`RepointableActorRef.scala:267-290`).
   #[cold]
   fn hold_while_starting(
@@ -235,26 +237,49 @@ impl RoutedEndpoint {
     message: Message,
     sender: ActorRef,
   ) -> Option<(Message, ActorRef)> {
-    if !self.head_mailbox.waits_out_start_lock() {
+    let hold = |(message, sender)| {
+      self.starting.with(|starting| match starting {
+        | Some(held) => {
+          held.hold(message, sender);
+          None
+        },
+        | None => Some((message, sender)),
+      })
+    };
+    self.head_mailbox.within_start_lock((message, sender), hold).unwrap_or_else(|(message, sender)| {
       let envelope = self.head_mailbox.addressed(Envelope::without_recipient(message, sender), recipient);
       self.head_mailbox.route_refused_all(Refused::One(envelope), recipient);
-      return None;
-    }
-    self.starting.with(|starting| match starting {
-      | Some(held) => {
-        held.hold(message, sender);
-        None
-      },
-      | None => Some((message, sender)),
+      None
     })
   }
 
-  /// Waits with a system message while another context [hands on](Self::started) what the
-  /// router has held (`RepointableActorRef.scala:292-304`).
-  pub(crate) fn waits_out_start_for_system(&self) {
-    if self.is_starting() {
-      self.head_mailbox.waits_out_start_lock_for_system();
+  /// Sends a system message to `head`, the mailbox of the head. While the router starts, its
+  /// run is left to the start, in one step that the start cannot begin to
+  /// [hand on](Self::started) in. So the sender waits for the end of a hand-on, however long
+  /// that takes, and then asks for the run itself (`RepointableActorRef.scala:292-304`).
+  ///
+  /// # Errors
+  ///
+  /// Hands the message back when the mailbox is closed.
+  pub(crate) fn system_send(
+    &self,
+    head: &Arc<Mailbox<ActorCell>>,
+    message: SystemMessage,
+  ) -> Result<Option<SecondRefusal>, SystemMessage> {
+    if !self.is_starting() {
+      return Mailbox::system_send(head, message);
     }
+    let is_left = {
+      let _entered = head.enter_start_lock();
+      head.system_put(message)? || self.leaves_system_send_to_start()
+    };
+    Ok(if is_left { None } else { Mailbox::dispatch_system(head) })
+  }
+
+  /// Leaves the run for a system message to the start of the router, when that is still to
+  /// come although the head has started already, and returns whether it did.
+  fn leaves_system_send_to_start(&self) -> bool {
+    self.starting.with(|starting| starting.as_mut().map(HeldMessages::leave_system_send)).is_some()
   }
 
   fn is_starting(&self) -> bool {
@@ -289,21 +314,44 @@ impl RoutedEndpoint {
   /// their message themselves (#3969). What is sent on this thread meanwhile is
   /// held and sent after the others. An error of the pool's resizer ends the
   /// sending, and the pool must then [abandon holding](Self::abandon_holding).
+  ///
+  /// The runs of the system messages that came meanwhile go first, as `replaceWith` empties
+  /// `sysmsgQueue` ahead of the messages (`RepointableActorRef.scala:224-250`).
   pub(crate) fn started(&self) -> Result<(), ActorError> {
-    let _senders_wait = if self.held_count() > 0 { self.head_mailbox.enter_start_lock() } else { None };
+    if !self.is_starting() {
+      return Ok(());
+    }
+    let _senders_wait = self.head_mailbox.enter_start_lock();
     loop {
       let (batch, finished) = self.starting.with(|starting| match starting {
         | Some(held) if !held.is_empty() => (Some(held.take()), None),
         | _ => (None, starting.take()),
       });
       drop(finished);
-      let Some((pool, batch)) = batch else {
+      let Some(HeldBatch { pool, system_sends, messages }) = batch else {
         return Ok(());
       };
-      for (message, sender) in batch {
+      for _ in 0..system_sends {
+        pool.hand_on_waiting(&self.head_mailbox);
+      }
+      for (message, sender) in messages {
         self.send_started(&pool, message, sender)?;
       }
     }
+  }
+
+  /// Ends the start of a pool whose head has just started: opens its routing, unless something
+  /// has come to the head since `enqueues`, and sends on what is held. An error of the pool's
+  /// resizer ends that, and what is still held is lost.
+  ///
+  /// # Errors
+  ///
+  /// Returns what the resizer threw.
+  pub(crate) fn finish_start(&self, enqueues: Option<u64>) -> Result<(), PanicPayload> {
+    if let Some(enqueues) = enqueues {
+      self.finish_routing_open(enqueues);
+    }
+    ActorError::catch(|| self.started()).inspect_err(|_| self.abandon_holding())
   }
 
   /// Gives what is held to the head that did not start, and stops holding. An
@@ -316,10 +364,14 @@ impl RoutedEndpoint {
   }
 
   /// Stops holding messages when the pool could not start, dropping any held
-  /// messages outside the lock without calling the resizer.
+  /// messages outside the lock without calling the resizer. A system message is not lost.
   pub(crate) fn abandon_holding(&self) {
     let held = self.starting.with(Option::take);
-    drop(held);
+    if let Some(HeldBatch { pool, system_sends, .. }) = held.map(|mut held| held.take()) {
+      for _ in 0..system_sends {
+        pool.hand_on_waiting(&self.head_mailbox);
+      }
+    }
   }
 
   fn send_started(&self, recipient: &ActorRef, message: Message, sender: ActorRef) -> Result<(), ActorError> {

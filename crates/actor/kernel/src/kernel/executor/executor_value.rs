@@ -3697,8 +3697,7 @@ impl SharedTables {
       }
       return;
     };
-    target.endpoint().waits_out_start_for_system();
-    target.catch_send(&mailbox, || match Mailbox::system_send(&mailbox, SystemMessage::Terminate) {
+    target.catch_send(&mailbox, || match target.endpoint().system_send(&mailbox, SystemMessage::Terminate) {
       | Ok(refusal) => target.report_refusal(refusal, &mailbox),
       | Err(message) => self.route_closed_system_message(message, target.clone()),
     });

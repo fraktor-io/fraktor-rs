@@ -30,7 +30,7 @@ use crate::loom_lock_factory::LoomLockFactory;
 
 /// The limit of a wait that has one. It is shorter than the longest sleep of a
 /// wait without one, so a signal can tell them apart.
-const LIMIT: Duration = Duration::from_millis(50);
+pub(crate) const LIMIT: Duration = Duration::from_millis(50);
 
 loom::thread_local! {
   static CONTEXT: Cell<Option<usize>> = Cell::new(None);
@@ -117,11 +117,16 @@ fn counter() -> Arc<Counter> {
   Arc::new(ReentrantCell::new(LoomLockFactory.new_lock(), "counter", UnsafeCell::new(0)))
 }
 
+/// Makes the calling thread that of `context`.
+pub(crate) fn name_context(context: usize) {
+  CONTEXT.with(|name| name.set(Some(context)));
+}
+
 /// Runs `body` as the thread of `context`.
-fn spawn(context: usize, body: impl FnOnce() + 'static) -> thread::JoinHandle<()> {
+pub(crate) fn spawn<T: 'static>(context: usize, body: impl FnOnce() -> T + 'static) -> thread::JoinHandle<T> {
   thread::spawn(move || {
-    CONTEXT.with(|name| name.set(Some(context)));
-    body();
+    name_context(context);
+    body()
   })
 }
 

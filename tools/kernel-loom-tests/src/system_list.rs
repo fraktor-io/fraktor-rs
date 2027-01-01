@@ -21,7 +21,7 @@ use loom::thread;
 use crate::kernel::dispatch::{
   calling_thread::{CountedTask, ManualExecutor, ManualTask},
   mailbox::{CloseDrain, Mailbox, MailboxCell, MailboxRun, Next},
-  message_queue::UnboundedQueue,
+  message_queue::{MessageQueue, UnboundedQueue},
   RunLimits, SystemMessage, Throughput,
 };
 use crate::kernel::message::Envelope;
@@ -235,7 +235,7 @@ pub fn a_system_message_meets_the_close_of_its_mailbox() {
 
 /// The actor of the models: it notes the messages it is handed.
 #[derive(Default)]
-struct Recorder {
+pub(crate) struct Recorder {
   handled: Vec<String>,
 }
 
@@ -269,21 +269,27 @@ fn refused(pushed: Result<(), Envelope>) -> Option<u32> {
 /// A mailbox whose watched atomics have all been looked at, as loom wants it
 /// before a model starts its threads.
 fn mailbox(executor: Weak<ManualExecutor<Recorder>>, deferred: bool) -> Arc<Mailbox<Recorder>> {
-  let mailbox = Mailbox::for_actor(
-    Arc::new(UnboundedQueue::new(&LoomLockFactory)),
-    RunLimits::new(Throughput::new(1)),
-    executor,
-    Arc::new(|_refused: Envelope| {}),
-  )
-  .with_deferred_start(deferred);
+  let queue = Arc::new(UnboundedQueue::new(&LoomLockFactory));
+  Arc::new(mailbox_with(queue, executor, deferred))
+}
+
+/// The same with `queue`.
+pub(crate) fn mailbox_with(
+  queue: Arc<dyn MessageQueue>,
+  executor: Weak<ManualExecutor<Recorder>>,
+  deferred: bool,
+) -> Mailbox<Recorder> {
+  let limits = RunLimits::new(Throughput::new(1));
+  let mailbox =
+    Mailbox::for_actor(queue, limits, executor, Arc::new(|_refused: Envelope| {})).with_deferred_start(deferred);
   mailbox.install_cell(Recorder::default());
   assert!(!mailbox.is_closed() && mailbox.is_started() != deferred);
   assert!(!mailbox.has_messages() && !mailbox.has_system_messages(), "nothing waits yet");
-  Arc::new(mailbox)
+  mailbox
 }
 
 /// Runs the mailbox that waits first, and returns whether one did.
-fn run_next(executor: &Arc<ManualExecutor<Recorder>>) -> bool {
+pub(crate) fn run_next(executor: &Arc<ManualExecutor<Recorder>>) -> bool {
   match ManualExecutor::pop(executor).map(CountedTask::into_task) {
     | Some(ManualTask::Run(run)) => {
       run_until_idle(Some(run));
@@ -305,7 +311,7 @@ fn assert_both_handled(mailbox: &Mailbox<Recorder>) {
 }
 
 /// Closes the mailbox, which holds nothing any more, and returns what the actor was handed.
-fn handled(mailbox: &Mailbox<Recorder>) -> Vec<String> {
+pub(crate) fn handled(mailbox: &Mailbox<Recorder>) -> Vec<String> {
   let CloseDrain { messages, system, cell, .. } = mailbox.close();
   assert!(system.is_empty(), "nobody runs the mailbox, and its list still holds {:?}", *system);
   let messages: Vec<u32> = messages.iter().map(number).collect();
