@@ -45,14 +45,32 @@ use super::{
   restart_streams::Te,
   stage_blueprint::StageBlueprint,
   stream_system::StreamSystem,
+  test_actor::{End, FutureDone, TellEnd},
 };
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
-/// `subCompletion`: the end of the substream, once the stage has started it.
-type SubCompletion = Arc<OnceLock<Completion>>;
-type Completion = Box<dyn Fn() -> Option<Result<(), StreamError>> + Send + Sync>;
+/// `subCompletion`: what the callback of the substream's future has stored.
+#[derive(Clone, Default)]
+struct SubCompletion {
+  /// `None` in the cell if the future woke its callback before it had ended.
+  end: Arc<OnceLock<Option<End>>>,
+  callback: Arc<OnceLock<TellEnd>>,
+}
+
+impl SubCompletion {
+  /// `future.onComplete(c => subCompletion = c)`. The future of a running substream is pending, so only its waker
+  /// can store the end.
+  fn store_end_of(&self, future: impl FutureDone) {
+    let end = self.end.clone();
+    let callback = TellEnd::new(future, move |value| {
+      end.get_or_init(|| value);
+    });
+    callback.expect_pending();
+    assert!(self.callback.set(callback).is_ok(), "the substream starts once");
+  }
+}
 
 fn boom() -> StreamError {
   StreamError::from_error(Te("boom"))
@@ -63,8 +81,8 @@ fn watch_termination() -> Flow<&'static str, &'static str, WatchTerminationFutur
 }
 
 /// `awaitAssert(subCompletion should equal(..))`. A completion never changes once it is there.
-fn await_completion(completion: &SubCompletion) -> Result<(), StreamError> {
-  await_some(|| completion.get().and_then(|value| value()))
+fn await_completion(completion: &SubCompletion) -> End {
+  await_some(|| completion.end.get().cloned()).expect("a callback that is woken by the end")
 }
 
 fn assert_success(completion: &SubCompletion) {
@@ -141,7 +159,7 @@ fn pass_along(
         let sub_in = SubSinkInlet::new(cx, "subin", PassAlong);
         assert!(slot.set(sub_in.clone()).is_ok(), "the stage starts once");
         let watched = side_channel.via_mat(watch_termination(), Keep::right).to(sink_of(sub_in.sink())).run(&mat)?;
-        assert!(completion.set(Box::new(move || watched.value())).is_ok(), "the substream starts once");
+        completion.store_end_of(watched);
         cx.pull(IN).map_err(StreamError::from_protocol)
       });
       Ok((logic, NotUsed))
@@ -240,7 +258,7 @@ fn contrived_sub_source(mat: &StreamSystem, completion: &SubCompletion) -> Sink<
         let sub_out = SubSourceOutlet::new(cx, "subout", PullParent);
         assert!(slot.set(sub_out.clone()).is_ok(), "the stage starts once");
         let ignored = source_of::<&'static str, _>(sub_out.source()).run_with(&Sink::ignore(), &mat)?;
-        assert!(completion.set(Box::new(move || ignored.value())).is_ok(), "the substream starts once");
+        completion.store_end_of(ignored);
         Ok(())
       });
       Ok((logic, NotUsed))

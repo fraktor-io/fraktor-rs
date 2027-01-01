@@ -16,12 +16,11 @@
 
 //! Port of `stream-tests/.../scaladsl/FlowWatchTerminationSpec.scala`.
 //!
-//! `TestSource` is a source of a `TestPublisher::probe`. The original pipes the future of "complete future for graph"
-//! to `testActor`; the test looks at the future itself for the same time.
+//! `TestSource` is a source of a `TestPublisher::probe`.
 
 extern crate fraktor_actor;
 
-use std::{error::Error, fmt, sync::Arc, thread::sleep, time::Duration};
+use std::{error::Error, fmt, sync::Arc, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Sink, Source},
@@ -36,6 +35,7 @@ use super::{
   stage_blueprint::{await_some, concat},
   stream_system::StreamSystem,
   stream_test_kit_spec::dilated,
+  test_actor::TestActor,
 };
 
 #[derive(Debug)]
@@ -115,7 +115,7 @@ fn complete_the_future_for_an_empty_stream() {
 /// `FlowWatchTerminationSpec.scala:58-76`.
 #[test]
 fn complete_future_for_graph() {
-  let mat = StreamSystem::start();
+  let (mat, test_actor) = (StreamSystem::start(), TestActor::<i32>::new());
   let source_probe = TestPublisher::<i32>::probe();
   let (future, sink_probe) = Source::from_publisher(source_probe.clone())
     .via_mat(watch_termination(), Keep::right)
@@ -123,14 +123,16 @@ fn complete_future_for_graph() {
     .to_mat(TestSink::probe(), Keep::both)
     .run(&mat)
     .expect("the stream runs");
+  let end = test_actor.tell_end_of(future);
   sink_probe.request(5);
   source_probe.send_next(1);
   sink_probe.expect_next(1);
-  sleep(dilated(Duration::from_millis(300)));
-  assert!(future.value().is_none(), "the future completed before its upstream");
+  test_actor.expect_no_message_for(dilated(Duration::from_millis(300)));
+  // Only the waker can tell the end now.
+  end.expect_pending();
 
   source_probe.send_complete();
-  outcome(&future).expect("the watched part completes");
+  test_actor.expect_success();
 
   sink_probe.expect_next_n_elements(2..=5).expect_complete();
 }
