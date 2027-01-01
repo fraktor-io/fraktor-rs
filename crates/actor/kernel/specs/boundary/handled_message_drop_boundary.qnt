@@ -26,12 +26,17 @@
 // drops it then. In a handled message, the panic of a cause is published also when the error above it
 // does not panic.
 //
+// A system message that finds the mailbox of its target closed becomes a dead letter. A `Failed`, a
+// `Recreate` or a `Resume` takes its error and the cause of it along. Every subscriber shares the dead
+// letter, and there may be none, so nobody knows who drops it last. It keeps both panics inside, as the
+// event of a logged failure does (#3995).
+//
 // The panic of a drop is published as an `Error` of the actor that dropped the value. It is no
 // failure: no supervisor decides on it, and the actor goes on with its state. A `receive` that
 // panics still is one.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:587-601, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:603-609, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:737-745, actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:404-427, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-118, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:136-153, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-303, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-325
+// impl: actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:587-601, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:603-609, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:737-745, actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:404-427, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-118, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:136-153, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-303, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-325, actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:350-368, actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-65
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala:817-831
 // Differences: a value may fail as it is dropped, which the garbage collector never does.
 module handled_message_drop_rules {
@@ -56,7 +61,11 @@ module handled_message_drop_rules {
   // fraktor-added: the hook that ends with an error on which nobody decides.
   type Hook = PreRestart | PostStop
 
-  // fraktor-added: what the values of the actors show outside. `hushed` counts the panics that stayed inside a drop, and `heard` the values that went with an event of the log.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/sysmsg/SystemMessage.scala:231-274
+  // The system message that takes an error with a cause into a dead letter.
+  type Letter = FailedLetter | RecreateLetter | ResumeLetter
+
+  // fraktor-added: what the values of the actors show outside. `hushed` counts the panics that stayed inside a drop, and `heard` the values that went with an event of the log or with a dead letter.
   type Contract = {
     isStarted: bool,
     given: int,
@@ -124,6 +133,9 @@ module handled_message_drop_boundary {
 
   // fraktor-added: every hook that may end with an error on which nobody decides.
   pure val HOOKS: Set[Hook] = Set(PreRestart, PostStop)
+
+  // fraktor-added: every system message that takes an error along.
+  pure val LETTERS: Set[Letter] = Set(FailedLetter, RecreateLetter, ResumeLetter)
 
   // fraktor-added: whether the actor runs. It is `Gone` when a panic has left an actor.
   type Progress = Unstarted | Running | Gone
@@ -323,6 +335,11 @@ module handled_message_drop_boundary {
     }
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-65
+  // A dead letter has gone with an error and its cause. Nobody fails, and every panic stays inside (#3995).
+  pure def behindLetter(s: State): State =
+    { ...s, given: s.given + 2, dropped: s.dropped + 2, hushed: s.hushed + 2, heard: s.heard + 2 }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-118
   pure def behindHook(s: State, hook: Hook): State = {
     val restarted = if (hook == PreRestart) 1 else 0
@@ -514,6 +531,20 @@ module handled_message_drop_boundary {
     failHookOf(hook)
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-65
+  action buryNestedOf(letter: Letter, hasReader: bool): bool = all {
+    state.progress == Running,
+    LETTERS.contains(letter) and Set(false, true).contains(hasReader),
+    state' = behindLetter(state),
+  }
+
+  // fraktor-added: any such message finds the mailbox of its target closed. A subscriber holds the dead letter last, or nobody listens.
+  action buryNested: bool = {
+    nondet letter = LETTERS.oneOf()
+    nondet hasReader = Set(false, true).oneOf()
+    buryNestedOf(letter, hasReader)
+  }
+
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
     start,
@@ -530,10 +561,11 @@ module handled_message_drop_boundary {
     endNested,
     hearNested,
     failHook,
+    buryNested,
   }
 
   // fraktor-added: walks that only let go of errors with a cause, with and without a failed message that the actor keeps.
-  action nestedStep: bool = any { start, failReceive, endNested, hearNested, failHook }
+  action nestedStep: bool = any { start, failReceive, endNested, hearNested, failHook, buryNested }
 
   // fraktor-added: a broken step of an actor that has got no message.
   action mutantOf(broken: State): bool = all {
@@ -616,6 +648,14 @@ module handled_message_drop_boundary {
   action mutantHeardPanicGoesOn: bool =
     mutantOf({ ...behindHeard(fresh, true), errors: 1, hushed: 0, source: Listener })
 
+  // fraktor-added: negative control, a dead letter drops both errors in one go, and the second one panics into the unwind of the first one (#3995).
+  action mutantLetterErrorsShareDrop: bool =
+    mutantOf({ ...restartsShareCatcher(1), failures: 0, decisions: 0 })
+
+  // fraktor-added: negative control, the panic of an error leaves the dead letter, and the subscriber publishes it.
+  action mutantLetterPanicGoesOn: bool =
+    mutantOf({ ...behindLetter(fresh), errors: 1, hushed: 1, source: Listener })
+
   // fraktor-added: negative control, a `receive` that panics counts as a drop that does.
   action mutantPanicPassesForDrop: bool = mutantOf({ ...released(fresh, Target), given: 1, failures: 1 })
 
@@ -696,6 +736,12 @@ module handled_message_drop_boundary {
 
   // fraktor-added: walks that take `mutantHeardPanicGoesOn`.
   action mutantStepHeardPanicGoesOn: bool = any { start, mutantHeardPanicGoesOn }
+
+  // fraktor-added: walks that take `mutantLetterErrorsShareDrop`.
+  action mutantStepLetterErrorsShareDrop: bool = any { start, mutantLetterErrorsShareDrop }
+
+  // fraktor-added: walks that take `mutantLetterPanicGoesOn`.
+  action mutantStepLetterPanicGoesOn: bool = any { start, mutantLetterPanicGoesOn }
 
   // fraktor-added: walks that take `mutantPanicPassesForDrop`.
   action mutantStepPanicPassesForDrop: bool = any { start, mutantPanicPassesForDrop }
@@ -862,6 +908,17 @@ module handled_message_drop_boundary {
     .expect(state.dropped == 2 and state.errors == 0 and state.hushed == 2 and state.source == Nobody)
     .expect(state.decisions == 1 and state.logged == 1 and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-65
+  // No supervisor decides, nobody hears of the panics, and the actor still keeps its failed message.
+  run deadLetterDropsErrorAndCauseTest = init
+    .then(start)
+    .then(failWith(Returned))
+    .then(buryNestedOf(FailedLetter, false))
+    .then(buryNestedOf(RecreateLetter, true))
+    .then(buryNestedOf(ResumeLetter, true))
+    .expect(state.dropped == 6 and state.hushed == 6 and state.errors == 0 and state.source == Nobody)
+    .expect(state.decisions == 1 and state.logged == 0 and state.keepsFailed and invariant)
+
   // fraktor-added: a cause may panic when the error above it does not. That is published for a handled message, and stays inside an event.
   run causeAlonePanicsTest = init
     .then(start)
@@ -1001,6 +1058,20 @@ module handled_message_drop_boundary {
   run mutantHeardPanicGoesOnTest = init
     .then(start)
     .then(mutantHeardPanicGoesOn)
+    .expect(not(onlyEventsHushPanics(view(state))) and everyPanicIsPublished(view(state)))
+    .expect(systemGoesOn(view(state)) and not(invariant))
+
+  // fraktor-added: negative control breaks `everyPanicIsPublished` and `systemGoesOn` through a dead letter.
+  run mutantLetterErrorsShareDropTest = init
+    .then(start)
+    .then(mutantLetterErrorsShareDrop)
+    .expect(state.dropped == 2 and not(everyPanicIsPublished(view(state))))
+    .expect(state.decisions == 0 and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `onlyEventsHushPanics` alone, through a dead letter.
+  run mutantLetterPanicGoesOnTest = init
+    .then(start)
+    .then(mutantLetterPanicGoesOn)
     .expect(not(onlyEventsHushPanics(view(state))) and everyPanicIsPublished(view(state)))
     .expect(systemGoesOn(view(state)) and not(invariant))
 
