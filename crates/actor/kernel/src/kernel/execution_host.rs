@@ -22,7 +22,7 @@
 //! The typed layer contains the panics of its users through
 //! [`catch_unwind`] and [`ignore_unwind`] as well.
 
-use fraktor_actor_port::{execution_context_id, execution_host, PanicPayload};
+use fraktor_actor_port::{execution_host, PanicPayload};
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -32,6 +32,8 @@ use core::mem;
 use core::time::Duration;
 
 use crate::kernel::drop_one_by_one::DropOneByOne;
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::sync::OwnerRecord;
 
 /// Runs `body`, and returns its payload instead when it unwinds.
 ///
@@ -153,10 +155,21 @@ pub(crate) fn resume_panic(payload: PanicPayload) -> ! {
   execution_host().resume(payload)
 }
 
-/// Names the caller's execution context when the host can tell contexts
-/// apart (on `std`, the thread).
-pub(crate) fn context_id() -> Option<usize> {
-  execution_context_id()
+/// Names the caller's execution context: by the execution host (on `std`, the
+/// thread), or else by `boundary` (`ShardBoundary::reentry_context_id`).
+///
+/// Returns `None` when neither names it, and never `Some(usize::MAX)`, the
+/// number that names no context (`ExecutionHost::context_id`).
+///
+/// Every comparison of contexts above the locks asks here, on both sides. A
+/// caller that has no boundary passes `None`, and then only the host counts. Two
+/// sides that asked different sources did not know each other where only the
+/// boundary names the contexts (#3952). The locks of `kernel::sync` lie below the
+/// boundary and ask the host themselves (`OwnerRecord::caller`). `syn-check`'s
+/// `direct-context-id` rejects a direct question to the host everywhere else.
+#[inline]
+pub(crate) fn effective_context_id(boundary: Option<&dyn ShardBoundary>) -> Option<usize> {
+  OwnerRecord::caller().or_else(|| OwnerRecord::named(boundary.and_then(|boundary| boundary.reentry_context_id())))
 }
 
 /// Draws a random number from the host's source of randomness.

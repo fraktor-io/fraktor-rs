@@ -446,7 +446,7 @@ impl WeakActorSystem {
   pub fn caller_context_id(&self) -> Option<usize> {
     match self.upgrade_optional() {
       | Some(executor) => executor.effective_context_id(),
-      | None => execution_host::context_id(),
+      | None => execution_host::effective_context_id(None),
     }
   }
 

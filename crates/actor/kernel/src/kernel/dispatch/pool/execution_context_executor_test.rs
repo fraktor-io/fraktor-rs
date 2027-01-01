@@ -41,7 +41,7 @@ use crate::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::{DispatcherPrerequisites, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
-use crate::kernel::execution_host::{catch_unwind, context_id};
+use crate::kernel::execution_host::{catch_unwind, effective_context_id};
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
@@ -65,7 +65,7 @@ struct Trail(Arc<Mutex<Ran>>);
 impl Trail {
   fn task(&self, name: &'static str) -> Runnable {
     let trail = self.clone();
-    Runnable::new(move || trail.0.lock().push((name, context_id())))
+    Runnable::new(move || trail.0.lock().push((name, effective_context_id(None))))
   }
 
   fn ran(&self) -> Ran {
@@ -83,13 +83,13 @@ fn a_caller_runs_its_task_itself_while_another_one_is_inside_a_task() {
     inner.execute(seen.task("mine")).unwrap();
     let other = thread::spawn(move || {
       inner.execute(seen.task("theirs")).unwrap();
-      (context_id(), seen.ran())
+      (effective_context_id(None), seen.ran())
     });
     let (there, ran_at_return) = other.join().unwrap();
     assert_eq!(ran_at_return, [("theirs", there)], "the other caller runs its own task, and only that");
   });
   executor.execute(inside).unwrap();
-  assert_eq!(trail.ran()[1..], [("mine", context_id())], "the task that waited runs on its own caller");
+  assert_eq!(trail.ran()[1..], [("mine", effective_context_id(None))], "the task that waited runs on its own caller");
   assert_eq!(listed(&executor), 0);
 }
 
@@ -193,10 +193,10 @@ fn a_panic_of_the_context_does_not_strand_the_tasks_behind_it() {
   });
   let failure = catch_unwind(|| executor.execute(inside)).expect_err("the panic reaches the outermost caller");
   assert_eq!(failure.downcast_ref::<&str>(), Some(&"the first panic"));
-  assert_eq!(trail.ran(), [("behind them", context_id())]);
+  assert_eq!(trail.ran(), [("behind them", effective_context_id(None))]);
   assert_eq!(listed(&executor), 0);
   executor.execute(trail.task("the next one")).unwrap();
-  assert_eq!(trail.ran()[1..], [("the next one", context_id())]);
+  assert_eq!(trail.ran()[1..], [("the next one", effective_context_id(None))]);
 }
 
 /// Runs `test` on a host that catches nothing, as those of builds without the
@@ -227,10 +227,10 @@ fn a_panic_that_the_host_does_not_catch_strands_no_task_behind_it() {
     });
     let failure = panic::catch_unwind(AssertUnwindSafe(|| executor.execute(inside))).expect_err("nobody caught it");
     assert_eq!(failure.downcast_ref::<&str>(), Some(&"the context panics"));
-    assert_eq!(trail.ran(), [("behind it", context_id()), ("from inside", context_id())]);
+    assert_eq!(trail.ran(), [("behind it", effective_context_id(None)), ("from inside", effective_context_id(None))]);
     assert_eq!(listed(&executor), 0, "the unwind took the caller off the list");
     executor.execute(trail.task("the next one")).unwrap();
-    assert_eq!(trail.ran()[2..], [("the next one", context_id())], "it ran before `execute` returned");
+    assert_eq!(trail.ran()[2..], [("the next one", effective_context_id(None))], "it ran before `execute` returned");
     assert_eq!(listed(&executor), 0);
   });
 }
@@ -356,7 +356,7 @@ fn a_refusal_of_the_context_comes_back_with_the_task() {
   assert_eq!(listed(&executor), 0);
 
   executor.execute(refused.into_task()).unwrap();
-  assert_eq!(trail.ran(), [("mine", context_id())]);
+  assert_eq!(trail.ran(), [("mine", effective_context_id(None))]);
 }
 
 /// The call that submitted a waiting task has returned, so nobody else tries it again.

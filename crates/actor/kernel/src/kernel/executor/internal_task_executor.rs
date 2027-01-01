@@ -33,13 +33,9 @@ use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_context::PendingWork;
-use crate::kernel::execution_host::{catch_unwind, context_id};
+use crate::kernel::execution_host::{catch_unwind, effective_context_id};
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, LockCell, Weak};
-
-/// Sentinel context ID meaning no context can be identified, matching
-/// `GatedExecutor::NO_HOLDER`.
-const NO_CONTEXT: usize = usize::MAX;
 
 /// Clears the inline-execution flag when `pool.execute_internal` returns or
 /// unwinds.
@@ -165,11 +161,9 @@ impl InternalTaskExecutor {
     Arc::new_cyclic(|this| Self { this: this.clone(), state, boundary, manual, failures, reservations })
   }
 
-  /// Resolves the current execution context identically to
-  /// `GatedExecutor::declared_context`, falling back to
-  /// `ShardBoundary::reentry_context_id()` on `no_std` hosts.
+  /// Names the calling context (`execution_host::effective_context_id`).
   fn effective_context(&self) -> Option<usize> {
-    context_id().or_else(|| self.boundary.reentry_context_id()).filter(|context| *context != NO_CONTEXT)
+    effective_context_id(Some(&*self.boundary))
   }
 
   /// Returns whether at least one queued task awaits draining.
@@ -329,7 +323,7 @@ impl InternalTaskExecutor {
       let this = self.this.clone();
       let ticket = Runnable::new(move || {
         let manual = ticket_manual.upgrade();
-        let ticket_context = context_id().or_else(|| ticket_boundary.reentry_context_id()).filter(|c| *c != NO_CONTEXT);
+        let ticket_context = effective_context_id(Some(&*ticket_boundary));
         let same_call = (ticket_in_execute.load(Ordering::Acquire)
           && (submitter.is_none() || ticket_context == submitter))
           || manual

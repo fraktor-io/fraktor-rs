@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use crate::kernel::execution_host::context_id;
+use crate::kernel::execution_host::effective_context_id;
 
 use super::WaitDeadline;
 use crate::kernel::actor::actor_system::WeakActorSystem;
@@ -93,5 +93,5 @@ impl WaitDrivers {
 
 /// The name of the calling context.
 fn current_context() -> usize {
-  context_id().unwrap_or(NO_CONTEXT)
+  effective_context_id(None).unwrap_or(NO_CONTEXT)
 }

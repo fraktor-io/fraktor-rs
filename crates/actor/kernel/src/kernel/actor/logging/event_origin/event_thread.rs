@@ -19,7 +19,7 @@
 use alloc::format;
 use alloc::string::String;
 
-use crate::kernel::execution_host::{context_id, current_thread_name};
+use crate::kernel::execution_host::{current_thread_name, effective_context_id};
 
 /// The thread a log event records when it is made.
 ///
@@ -39,7 +39,7 @@ impl EventThread {
   /// no name for the thread. `None` when the host can tell neither.
   #[must_use]
   pub fn current() -> Option<Self> {
-    current_thread_name().map(Self::Named).or_else(|| context_id().map(Self::Context))
+    current_thread_name().map(Self::Named).or_else(|| effective_context_id(None).map(Self::Context))
   }
 
   /// Returns the text that stands where Pekko writes the name of the thread:

@@ -21,7 +21,7 @@ use core::mem;
 
 use super::submission::{submit, SubmitFailure};
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::execution_host::context_id;
+use crate::kernel::execution_host::effective_context_id;
 use crate::kernel::sync::{Arc, StaticLockCell};
 
 #[cfg(test)]
@@ -83,7 +83,7 @@ struct Ticket<T>(Arc<HandOver<T>>);
 impl<T> Ticket<T> {
   /// Runs the task, but not on the stack of the call that hands it over.
   fn run(self) {
-    let here = self.0.context == context_id();
+    let here = self.0.context == effective_context_id(None);
     let task = self.0.place.with(|place| match mem::replace(place, Place::Gone) {
       | Place::Offered(task) if here => {
         *place = Place::RanHere(task);
@@ -130,11 +130,11 @@ impl<T> Drop for Ticket<T> {
 /// so it does from an executor that drops or refuses it at once. Nothing unwinds into the
 /// caller: a failure of an executor that did its part is only reported to it.
 ///
-/// A host that cannot tell its contexts apart ([`context_id`] is `None`) may also give
+/// A host that cannot tell its contexts apart ([`effective_context_id`] is `None`) may also give
 /// back a task that another thread began before `execute` returned.
 pub(crate) fn offer<T: Send + 'static>(executor: &Arc<dyn TaskExecutor>, task: T, run: fn(T)) -> Offer<T> {
   let place = StaticLockCell::new_static("HandOver::place", Place::Offered(task));
-  let hand_over = Arc::new(HandOver { context: context_id(), run, place });
+  let hand_over = Arc::new(HandOver { context: effective_context_id(None), run, place });
   let ticket = Ticket(Arc::clone(&hand_over));
   let failure = submit(executor, Box::new(move || ticket.run())).err();
   match (hand_over.end(failure.is_none()), failure) {

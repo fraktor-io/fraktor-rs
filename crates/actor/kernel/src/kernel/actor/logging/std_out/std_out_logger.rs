@@ -140,7 +140,7 @@ fn line(level: &str, timestamp: &str, event: &dyn LogEvent) -> String {
 fn thread_label(event: &dyn LogEvent) -> Cow<'_, str> {
   match event.thread_name() {
     | Some(name) => Cow::Borrowed(name),
-    | None => Cow::Owned(event.context_id().map_or_else(String::new, context_tag)),
+    | None => Cow::Owned(LogEvent::context_id(event).map_or_else(String::new, context_tag)),
   }
 }
 

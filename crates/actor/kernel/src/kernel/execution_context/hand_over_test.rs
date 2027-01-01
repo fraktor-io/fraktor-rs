@@ -27,7 +27,7 @@ use spin::Mutex;
 
 use super::{offer, Offer};
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::execution_host::context_id;
+use crate::kernel::execution_host::effective_context_id;
 use crate::kernel::sync::Arc;
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -71,7 +71,7 @@ struct Task(Arc<Trail>);
 
 impl Task {
   fn run(self) {
-    self.0.ran.lock().push(context_id());
+    self.0.ran.lock().push(effective_context_id(None));
   }
 }
 
@@ -109,7 +109,7 @@ fn a_task_that_the_executor_keeps_runs_with_it() {
 
   // The stack is another one, although the thread is the same.
   kept(&executor)();
-  assert_eq!((trail.ran(), trail.dropped()), (Vec::from([context_id()]), 1));
+  assert_eq!((trail.ran(), trail.dropped()), (Vec::from([effective_context_id(None)]), 1));
 
   let (executor, trail, _) = offered(keep);
   drop(kept(&executor));
@@ -129,7 +129,7 @@ fn a_task_may_run_on_another_thread_before_execute_returns() {
   let (_, trail, offer) = offered(run_elsewhere);
   assert!(matches!(offer, Offer::Taken));
   assert_eq!((trail.ran().len(), trail.dropped()), (1, 1));
-  assert_ne!(trail.ran(), [context_id()]);
+  assert_ne!(trail.ran(), [effective_context_id(None)]);
 }
 
 #[test]
