@@ -55,7 +55,9 @@ pub(crate) fn run_mbt<D: ReplayDriver>(spec: &str, run: &QuintRun<'_>, driver: i
 impl QuintRun<'_> {
   /// Runs Quint, and returns every walk as a trace of its own.
   fn generate(&self, spec: &str) -> Vec<Vec<u8>> {
-    let dir = env::temp_dir().join(format!("fraktor-stream-testkit-{}-{}", process::id(), self.step));
+    // The specs of one test binary share the names of their steps, but not of their entries.
+    let dir =
+      env::temp_dir().join(format!("fraktor-stream-testkit-{}-{}", process::id(), self.entry.replace('/', "-")));
     fs::create_dir(&dir).unwrap_or_else(|error| panic!("create {}: {error}", dir.display()));
     let dir = TraceDir(dir);
     let output = Command::new(if cfg!(windows) { "quint.cmd" } else { "quint" })

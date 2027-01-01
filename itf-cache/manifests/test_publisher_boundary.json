@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "test_publisher_boundary/init": {
+      "spec": "crates/stream-testkit/bundle/specs/boundary/test_publisher_boundary.qnt",
+      "trace": "itf-cache/traces/test_publisher_boundary/init.itf.json",
+      "kind": "run",
+      "step": "step",
+      "seed": "0x1267",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "26ad2c9407f12c40aa8c40910f2117909efea7ae9e78dbf50d4f13820f838395",
+      "itf_json_hash": "aa4425c9f79ea930bfbec1c442e4413e0562b0df144f7ec28f026af7c8ad6e07"
+    },
+    "test_publisher_boundary/mutantAcceptRequestStep": {
+      "spec": "crates/stream-testkit/bundle/specs/boundary/test_publisher_boundary.qnt",
+      "trace": "itf-cache/traces/test_publisher_boundary/mutantAcceptRequestStep.itf.json",
+      "kind": "run",
+      "step": "mutantAcceptRequestStep",
+      "seed": "0x1267",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "26ad2c9407f12c40aa8c40910f2117909efea7ae9e78dbf50d4f13820f838395",
+      "itf_json_hash": "9f4d615f58feae5f9aacc34f8ba8adf0ffecb1b95045a0ae4e2b672d84d9119a"
+    },
+    "test_publisher_boundary/mutantLoseCompletionStep": {
+      "spec": "crates/stream-testkit/bundle/specs/boundary/test_publisher_boundary.qnt",
+      "trace": "itf-cache/traces/test_publisher_boundary/mutantLoseCompletionStep.itf.json",
+      "kind": "run",
+      "step": "mutantLoseCompletionStep",
+      "seed": "0x1267",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "26ad2c9407f12c40aa8c40910f2117909efea7ae9e78dbf50d4f13820f838395",
+      "itf_json_hash": "b00f73dbc4c3981bca3ecc1e4e089e4b8f6ca9035bdd51e94555b72b147252a8"
+    },
+    "test_publisher_boundary/mutantOvertakeStep": {
+      "spec": "crates/stream-testkit/bundle/specs/boundary/test_publisher_boundary.qnt",
+      "trace": "itf-cache/traces/test_publisher_boundary/mutantOvertakeStep.itf.json",
+      "kind": "run",
+      "step": "mutantOvertakeStep",
+      "seed": "0x1267",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "26ad2c9407f12c40aa8c40910f2117909efea7ae9e78dbf50d4f13820f838395",
+      "itf_json_hash": "8c1b8fefa6c71ddf12a18d50d5345aaf17fadb54bfbe06f358e883fc25cdbf47"
+    }
+  }
+}

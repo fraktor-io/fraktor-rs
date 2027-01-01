@@ -8808,6 +8808,17 @@
     "exclude": "pending-issue:#79",
     "reason": "The TCP replays do not queue Aborted or ErrorClosed on the connection port."
   },
+  "stream-test-publisher-manual-probes": {
+    "mbt": [
+      "stream-test-publisher-manual-probes"
+    ],
+    "quint": [
+      "crates/stream-testkit/bundle/specs/boundary/test_publisher_boundary.qnt#everySignalIsKept",
+      "crates/stream-testkit/bundle/specs/boundary/test_publisher_boundary.qnt#invariant",
+      "crates/stream-testkit/bundle/specs/boundary/test_publisher_boundary.qnt#nothingFollowsTheEnd"
+    ],
+    "scope": "A manual TestPublisher connected directly to a manual TestSubscriber. Requests, a cancellation, elements and one terminal signal cross between them. Each expect call takes the oldest signal of its probe, expect_subscription rejects and consumes a signal that is no subscription, and expect_event_within times out only without a signal. An error arrives as the instance that was sent. When a pair ends, both probes must hold exactly the signals that no call took. Negative controls let a cancellation overtake, lose a completion and accept a request as the subscription. Convenience probes, sends before a subscription or after a terminal signal, and waits that another thread ends are not covered."
+  },
   "stream-test-publisher-probe": {
     "mbt": [
       "stream-test-publisher-probe"
