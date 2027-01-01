@@ -303,6 +303,29 @@ fn a_message_made_from_a_dead_letter_reads_as_itself_and_is_refused_as_the_dead_
 }
 
 #[test]
+fn a_message_that_is_sent_anew_loses_the_mark_of_the_routing_head_and_no_other() {
+  let nobody = ActorRef::ignore().no_sender();
+  let plain = Message::from_envelope(CustomEnvelope(7));
+  assert!(plain.clone().without_routing_head().is_same_object(&plain));
+  let twice = plain.clone().for_routing_head().for_routing_head();
+  assert!(twice.without_routing_head().is_same_object(&plain));
+
+  let letter = Message::new(DeadLetter::new("undelivered", nobody.clone(), nobody.clone()));
+  let made = || plain.clone().made_from(Some(letter.clone()));
+  let inside = plain.clone().for_routing_head().made_from(Some(letter.clone()));
+  for marked in [made(), made().for_routing_head(), inside] {
+    let sent = marked.without_routing_head();
+    assert!(!sent.is_for_routing_head());
+    assert_eq!(sent.downcast_ref::<CustomEnvelope>(), Some(&CustomEnvelope(7)));
+    assert!(sent.into_refused(&nobody).is_same_object(&letter));
+  }
+
+  // The mark leaves no handle behind, so the message can still be taken out.
+  let alone = Message::from_envelope(CustomEnvelope(8)).for_routing_head().without_routing_head();
+  assert_eq!(alone.try_into_inner::<CustomEnvelope>().ok(), Some(CustomEnvelope(8)));
+}
+
+#[test]
 fn a_message_made_from_any_other_event_is_refused_as_itself() {
   let nobody = ActorRef::ignore();
   let event = Message::new("an event");

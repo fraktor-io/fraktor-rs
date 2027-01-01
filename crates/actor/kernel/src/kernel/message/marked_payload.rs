@@ -30,7 +30,8 @@ pub(super) enum Mark {
   /// The check of a management message read it back, and it is no management message itself.
   ///
   /// Only the router asks for it: `RoutedActorCell.sendMessage` classifies the message before the
-  /// cell of the head reads it back (`routing/RoutedActorCell.scala:145-150`).
+  /// cell of the head reads it back (`routing/RoutedActorCell.scala:145-150`). It holds for that one
+  /// send, and [the next one](Message::without_routing_head) takes it off (#3738).
   RoutingHead,
   /// It was made from this dead letter, the event that its subscriber listens to.
   ///
@@ -54,6 +55,16 @@ impl MarkedPayload {
 impl Payload for MarkedPayload {
   fn is_for_routing_head(&self) -> bool {
     matches!(self.mark, Mark::RoutingHead) || self.message.is_for_routing_head()
+  }
+
+  fn without_routing_head(&self) -> Option<Message> {
+    match &self.mark {
+      | Mark::RoutingHead => Some(self.message.clone().without_routing_head()),
+      | Mark::DeadLetterEvent(event) => {
+        let message = self.message.payload.without_routing_head()?;
+        Some(message.marked(Mark::DeadLetterEvent(event.clone())))
+      },
+    }
   }
 
   fn dead_letter_event(&self) -> Option<&Message> {
