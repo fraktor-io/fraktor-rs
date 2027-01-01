@@ -3795,8 +3795,8 @@ pub enum fraktor_stream_port::tls::TlsEngineStatus	stream-io-tls
 pub enum fraktor_stream_port::tls::TlsHandshakeStatus	stream-io-tls
 pub enum fraktor_stream_port::zstd::ZstdEndDirective	stream-compression-port
 pub enum fraktor_stream_testkit::testkit::ProbeSignal<T>	gap-testkit-state
-pub enum fraktor_stream_testkit::testkit::PublisherEvent	gap-testkit-state
-pub enum fraktor_stream_testkit::testkit::SubscriberEvent<T>	gap-testkit-state
+pub enum fraktor_stream_testkit::testkit::PublisherEvent	stream-test-publisher-manual-probes
+pub enum fraktor_stream_testkit::testkit::SubscriberEvent<T>	stream-test-publisher-manual-probes
 pub enum fraktor_stream_testkit::testkit::UpstreamSignal	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal<T>	data-value
 pub enum fraktor_stream_testkit::testkit::graph::InterpreterTestEvent	data-value
@@ -9324,23 +9324,23 @@ pub fn fraktor_stream_testkit::testkit::TestPromise::future(&self) -> TestPromis
 pub fn fraktor_stream_testkit::testkit::TestPromise::is_completed(&self) -> bool	stream-future-test-harness
 pub fn fraktor_stream_testkit::testkit::TestPromise::new() -> Self	stream-future-test-harness
 pub fn fraktor_stream_testkit::testkit::TestPromise::success(&self, element: T)	stream-future-test-harness
-pub fn fraktor_stream_testkit::testkit::TestPublisher::expect_event(&self) -> PublisherEvent	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestPublisher::expect_event(&self) -> PublisherEvent	stream-test-publisher-manual-probes
 pub fn fraktor_stream_testkit::testkit::TestPublisher::expect_event_pf<R>(&self, pf: impl FnOnce(&PublisherEvent) -> Option<R>) -> R	stream-test-publisher-probe
 pub fn fraktor_stream_testkit::testkit::TestPublisher::expect_request(&self) -> i64	stream-test-publisher-probe
-pub fn fraktor_stream_testkit::testkit::TestPublisher::expect_subscription(&self)	gap-testkit-state
-pub fn fraktor_stream_testkit::testkit::TestPublisher::manual_probe() -> Arc<Self>	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestPublisher::expect_subscription(&self)	stream-test-publisher-manual-probes
+pub fn fraktor_stream_testkit::testkit::TestPublisher::manual_probe() -> Arc<Self>	stream-test-publisher-manual-probes
 pub fn fraktor_stream_testkit::testkit::TestPublisher::pending_request(&self) -> i64	stream-test-publisher-probe
 pub fn fraktor_stream_testkit::testkit::TestPublisher::probe() -> Arc<Self>	stream-test-publisher-probe
 pub fn fraktor_stream_testkit::testkit::TestPublisher::receive_within(&self, max: Duration) -> Vec<PublisherEvent>	stream-test-publisher-probe
-pub fn fraktor_stream_testkit::testkit::TestPublisher::send_complete(&self)	gap-testkit-state
-pub fn fraktor_stream_testkit::testkit::TestPublisher::send_error(&self, error: StreamError)	gap-testkit-state
-pub fn fraktor_stream_testkit::testkit::TestPublisher::send_next(&self, element: T)	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestPublisher::send_complete(&self)	stream-test-publisher-manual-probes
+pub fn fraktor_stream_testkit::testkit::TestPublisher::send_error(&self, error: StreamError)	stream-test-publisher-manual-probes
+pub fn fraktor_stream_testkit::testkit::TestPublisher::send_next(&self, element: T)	stream-test-publisher-manual-probes
 pub fn fraktor_stream_testkit::testkit::TestSink::probe<T: Send + 'static>() -> Sink<T, Arc<TestSubscriber<T>>>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::cancel(&self) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_complete(&self) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_error(&self) -> StreamError	gap-testkit-state
-pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_event(&self) -> SubscriberEvent<T>	gap-testkit-state
-pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_event_within(&self, timeout: Duration) -> SubscriberEvent<T>	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_event(&self) -> SubscriberEvent<T>	stream-test-publisher-manual-probes
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_event_within(&self, timeout: Duration) -> SubscriberEvent<T>	stream-test-publisher-manual-probes
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next(&self, expected: T) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_chaining_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> &Self	stream-test-sink-probe
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_chaining_with_timeout_pf<R>(&self, max: Duration, pf: impl FnOnce(&T) -> Option<R>) -> &Self	stream-test-sink-probe
@@ -9351,8 +9351,8 @@ pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_or_error(&se
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> R	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_next_with_timeout_pf<R>(&self, max: Duration, pf: impl FnOnce(&T) -> Option<R>) -> R	stream-test-sink-probe
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_no_message(&self)	gap-testkit-state
-pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_subscription(&self) -> Arc<dyn Subscription>	gap-testkit-state
-pub fn fraktor_stream_testkit::testkit::TestSubscriber::manual_probe() -> Arc<Self>	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::expect_subscription(&self) -> Arc<dyn Subscription>	stream-test-publisher-manual-probes
+pub fn fraktor_stream_testkit::testkit::TestSubscriber::manual_probe() -> Arc<Self>	stream-test-publisher-manual-probes
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::probe() -> Arc<Self>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::receive_within(&self, max: Duration) -> Vec<SubscriberEvent<T>>	stream-test-sink-probe
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::request(&self, n: i64) -> &Self	gap-testkit-state
@@ -13369,13 +13369,13 @@ pub fraktor_stream_port::zstd::progress::ZstdDecompressProgress::produced: usize
 pub fraktor_stream_testkit::testkit::ProbeSignal::Complete	gap-testkit-state
 pub fraktor_stream_testkit::testkit::ProbeSignal::Error(StreamError)	gap-testkit-state
 pub fraktor_stream_testkit::testkit::ProbeSignal::Next(T)	gap-testkit-state
-pub fraktor_stream_testkit::testkit::PublisherEvent::CancelSubscription	gap-testkit-state
-pub fraktor_stream_testkit::testkit::PublisherEvent::RequestMore(i64)	gap-testkit-state
-pub fraktor_stream_testkit::testkit::PublisherEvent::Subscribe	gap-testkit-state
-pub fraktor_stream_testkit::testkit::SubscriberEvent::OnComplete	gap-testkit-state
-pub fraktor_stream_testkit::testkit::SubscriberEvent::OnError(StreamError)	gap-testkit-state
-pub fraktor_stream_testkit::testkit::SubscriberEvent::OnNext(T)	gap-testkit-state
-pub fraktor_stream_testkit::testkit::SubscriberEvent::OnSubscribe(Arc<dyn Subscription>)	gap-testkit-state
+pub fraktor_stream_testkit::testkit::PublisherEvent::CancelSubscription	stream-test-publisher-manual-probes
+pub fraktor_stream_testkit::testkit::PublisherEvent::RequestMore(i64)	stream-test-publisher-manual-probes
+pub fraktor_stream_testkit::testkit::PublisherEvent::Subscribe	stream-test-publisher-manual-probes
+pub fraktor_stream_testkit::testkit::SubscriberEvent::OnComplete	stream-test-publisher-manual-probes
+pub fraktor_stream_testkit::testkit::SubscriberEvent::OnError(StreamError)	stream-test-publisher-manual-probes
+pub fraktor_stream_testkit::testkit::SubscriberEvent::OnNext(T)	stream-test-publisher-manual-probes
+pub fraktor_stream_testkit::testkit::SubscriberEvent::OnSubscribe(Arc<dyn Subscription>)	stream-test-publisher-manual-probes
 pub fraktor_stream_testkit::testkit::UpstreamSignal::Cancel(Option<StreamError>)	gap-testkit-state
 pub fraktor_stream_testkit::testkit::UpstreamSignal::Request	gap-testkit-state
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Complete	data-value
@@ -15502,9 +15502,9 @@ pub struct fraktor_stream_testkit::testkit::ScriptRunner<In, Out>	stream-scripte
 pub struct fraktor_stream_testkit::testkit::StreamTestKit	stream-all-stages-stopped-test-harness
 pub struct fraktor_stream_testkit::testkit::TestPromise<T>	stream-future-test-harness
 pub struct fraktor_stream_testkit::testkit::TestPromiseFuture<T>	stream-future-test-harness
-pub struct fraktor_stream_testkit::testkit::TestPublisher<T>	gap-testkit-state
+pub struct fraktor_stream_testkit::testkit::TestPublisher<T>	stream-test-publisher-manual-probes
 pub struct fraktor_stream_testkit::testkit::TestSink	gap-testkit-state
-pub struct fraktor_stream_testkit::testkit::TestSubscriber<T>	gap-testkit-state
+pub struct fraktor_stream_testkit::testkit::TestSubscriber<T>	stream-test-publisher-manual-probes
 pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeChain	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe<S, T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit	stream-graph-kit-boundary-probes

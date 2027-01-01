@@ -14,11 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Quint replay of the publisher probe (#677).
+//! Quint replays of the publisher probe (#677) and of a pair of manual probes (#1267).
 
 extern crate fraktor_actor;
 
 mod test_publisher_probe {
+  mod manual_replay;
   mod mbt_support_test;
   mod replay;
 }

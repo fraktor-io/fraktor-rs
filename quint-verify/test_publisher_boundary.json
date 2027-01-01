@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream-testkit/bundle/specs/boundary/test_publisher_boundary.qnt",
+  "main": "test_publisher_boundary",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 45,
+  "full_max_steps": 7,
+  "full_timeout_sec": 120
+}

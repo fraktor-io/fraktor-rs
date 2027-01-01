@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream-testkit/bundle/specs/boundary/test_publisher_boundary.qnt",
+  "source": "crates/stream-testkit/bundle/tests/test_publisher_probe/manual_replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-testkit",
+  "target": "test_publisher_probe_mbt_test",
+  "job": "quint",
+  "step": "Stream testkit MBT",
+  "role": "negative",
+  "test": "test_publisher_probe::manual_replay::manual_probes_reject_each_mutant"
+}
