@@ -1915,7 +1915,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                     "no-std-reentry": {"result": "success"},
                     "schedule-gate": {"result": "success", "outputs": {"defer": "false"}},
                     "matrix-plan": {"result": "success"},
-                    "check-tests-workspace-gate": {"result": "success"},
+                    "check-tests-workspace": {"result": "success"},
                     "check-loom": {"result": "success"},
                 },
                 "vars": {} if mode is None else {"PR_CI_HOSTED_PLATFORM_CHECKS_MODE": mode},

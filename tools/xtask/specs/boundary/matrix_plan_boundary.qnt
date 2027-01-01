@@ -8,8 +8,8 @@
 // The job `matrix-plan` reads the repository variable of the matrix. It refuses every value but 1,
 // 2, 4, 8 and 16. Without a variable the weights of the parts give the number, and a Ready pull
 // request never takes more than its share of the runners. The parts go to the shards one after the
-// other. The job `<matrix>-gate` turns the results of the shards into the one result that later
-// jobs read.
+// other. The gate turns the results of the shards into the one result that later jobs read. It is
+// the job `<matrix>-gate`, or for `check-tests-workspace` the first check of `check-tests`.
 //
 // Pekko: no counterpart.
 module matrix_plan_rules {

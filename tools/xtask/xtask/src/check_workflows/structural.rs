@@ -130,15 +130,47 @@ pub(super) fn check_loom_structural(job: &Value) -> bool {
   keys == BTreeSet::from(["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
     && job["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
     && job["if"] == SELECT
-    && job["permissions"] == json!({"contents":"read"})
+    && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
     && steps.iter().all(|step| step.get("continue-on-error").is_none())
+    && runs_pull_request_checks(steps)
     && job_uses_cargo_build_jobs("check-loom", job, None, None)
+}
+
+/// The checks of a pull request that need no test shard, each as its name, its condition and the
+/// line that decides. They stand in `check-loom`, which runs beside the shards.
+const PULL_REQUEST_CHECKS: [(&str, Option<&str>, &str); 3] = [
+  (
+    "Verify PR test merge parents",
+    Some("${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}"),
+    "bash scripts/verify_pr_test_merge.sh \"$GITHUB_SHA\" \"$GITHUB_BASE_REF\" \"$BASE_SHA\" \"$HEAD_SHA\"",
+  ),
+  (
+    "Ignored tests name no issue this PR closes (#1557)",
+    Some("${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}"),
+    "python3 scripts/check_ignored_tests.py --annotate \"${args[@]}\"",
+  ),
+  ("Report Quint and MBT gaps", None, "python3 scripts/report_qnt_gaps_test.py"),
+];
+
+fn runs_pull_request_checks(steps: &[Value]) -> bool {
+  for (name, condition, line) in PULL_REQUEST_CHECKS {
+    let runs = steps.iter().any(|step| {
+      step["name"] == name
+        && step["if"].as_str() == condition
+        && step["run"].as_str().is_some_and(|run| run.lines().any(|found| found == line))
+    });
+    if !runs {
+      eprintln!("expected reviewed step: {name}");
+      return false;
+    }
+  }
+  true
 }
 
 /// `check-tests` aggregates only when every shard of `check-tests-workspace` and `check-loom`
 /// succeeded. Otherwise it is skipped, and `check` accepts no result but success from it.
 const CHECK_TESTS_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && \
-                              needs.check-tests-workspace-gate.result == 'success' && needs.check-loom.result == \
+                              needs.check-tests-workspace.result == 'success' && needs.check-loom.result == \
                               'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
                               inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && \
                               !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}";
@@ -162,9 +194,9 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
     eprintln!("expected reviewed step: MBT replays are selected (--scope product)");
     return false;
   }
-  job["needs"] == json!(["pr-ci-jobs", "matrix-plan", "check-tests-workspace-gate", "check-loom"])
+  job["needs"] == json!(["pr-ci-jobs", "matrix-plan", "check-tests-workspace", "check-loom"])
     && job["if"] == CHECK_TESTS_IF
-    && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
+    && job["permissions"] == json!({"contents":"read"})
     && job["timeout-minutes"] == 54
     && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
     && job["env"]["CARGO_PROFILE_TEST_DEBUG"] == "line-tables-only"
