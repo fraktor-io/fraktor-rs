@@ -339,6 +339,11 @@ pub(crate) fn restarting() -> Attributes {
   Attributes::supervision_strategy(SupervisionDecider::restarting()).and(&unlogged())
 }
 
+/// A decider that fails too.
+pub(crate) fn undecided() -> Attributes {
+  Attributes::supervision_strategy(SupervisionDecider::new(|_| panic!("the decider"))).and(&unlogged())
+}
+
 /// The error of the user with the value `number`.
 pub(crate) fn error(seats: &Seats, number: u32) -> StreamError {
   StreamError::from_error(seats.failure(number))

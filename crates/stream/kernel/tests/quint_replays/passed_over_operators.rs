@@ -42,7 +42,7 @@ use fraktor_stream_kernel::kernel::{
     sink::ForeachSink,
     stateful_map_concat::{StatefulMapConcatAccumulator, StatefulMapConcatElements, StatefulMapConcatStage},
     windowing::GroupedAdjacentByWeightedStage,
-    BatchStage, SinkStage,
+    BatchStage, MapStage, SinkStage,
   },
   stage::{CreateContext, StageLogic},
   substream::{source::SubSource, SplitStage},
@@ -339,22 +339,55 @@ fn sink(site: Site, seats: &Seats, journal: &Journal) -> Option<End> {
   Some(Box::new(move || line.hear_behind(PLAIN)))
 }
 
-/// The elements with which a `wireTap` calls its function, which fails for the first one with the first value.
-pub(crate) fn calls_of_a_tap(seats: &Seats, journal: &Journal, attributes: Attributes) -> Vec<u32> {
+/// A function that fails for the number 0 with the first value: it `throws` the error, or returns it.
+fn failing(seats: &Seats, throws: bool) -> impl Fn(u32) -> Result<u32, MarkedFailure> + Send + Sync + 'static {
+  let held = seats.clone();
+  move |number| match number {
+    | 0 if throws => panic_any(error(&held, 0)),
+    | 0 => Err(held.failure(0)),
+    | _ => Ok(number),
+  }
+}
+
+/// The elements with which a `wireTap` calls its [`failing`] function. The stream goes on behind the failure.
+pub(crate) fn calls_of_a_tap(seats: &Seats, journal: &Journal, attributes: Attributes, throws: bool) -> Vec<u32> {
   let calls = Arc::new(Mutex::new(Vec::new()));
-  let (held, called) = (seats.clone(), calls.clone());
+  let (fails, called) = (failing(seats, throws), calls.clone());
   let tap = move |number: u32| {
     called.lock().expect("calls").push(number);
-    if number == 0 {
-      panic_any(error(&held, 0));
-    }
+    fails(number).map(drop)
   };
-  let mut line = Line::asking(journal, numbers().wire_tap_foreach(tap), attributes);
+  let flow = if throws {
+    numbers().wire_tap_foreach(move |number| tap(number).expect("it throws its error"))
+  } else {
+    numbers().try_wire_tap_foreach(tap)
+  };
+  let mut line = Line::asking(journal, flow, attributes);
   line.send(0);
   line.ask();
   line.send(PLAIN);
+  assert_eq!(line.receiver.sight().got, 2, "the stream goes on");
   let calls = calls.lock().expect("calls");
   calls.clone()
+}
+
+/// The failure that the receiver hears behind a `map` with a [`failing`] function.
+pub(crate) fn failure_of_a_map(
+  seats: &Seats,
+  journal: &Journal,
+  attributes: Attributes,
+  throws: bool,
+) -> Option<String> {
+  let fails = failing(seats, throws);
+  let stage = if throws {
+    MapStage::new(move |number| fails(number).expect("it throws its error"))
+  } else {
+    MapStage::try_new(fails)
+  };
+  let mut line = Line::asking(journal, numbers().via_stage(stage), attributes);
+  line.send(0);
+  let sight = line.receiver.sight();
+  sight.failure.as_ref().map(ToString::to_string)
 }
 
 /// An element whose first clone fails, if it has seats.

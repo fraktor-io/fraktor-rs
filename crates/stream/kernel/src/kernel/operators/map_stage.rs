@@ -131,14 +131,19 @@ impl<In: Send + 'static, Out: Send + 'static> InOutHandler for MapHandler<In, Ou
     };
     match mapped {
       | Ok(value) => cx.push(OUT, value).map_err(StreamError::from_protocol),
-      | Err(error) => match self.decider.resolve_outcome(&error) {
-        | SupervisionOutcome::FailStage => {
+      // Caught here, because a panic that unwinds drops the error, whose destructor may panic too.
+      | Err(error) => match StreamError::catching(|| self.decider.resolve_outcome(&error)) {
+        | Ok(SupervisionOutcome::FailStage) => {
           cx.fail_stage(error);
           Ok(())
         },
-        | SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull => {
+        | Ok(SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull) => {
           release(error);
           cx.pull(IN).map_err(StreamError::from_protocol)
+        },
+        | Err(decider_panic) => {
+          release(error);
+          Err(decider_panic)
         },
       },
     }
