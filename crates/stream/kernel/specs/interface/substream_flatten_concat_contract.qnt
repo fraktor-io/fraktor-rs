@@ -1,46 +1,81 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// Clean-room Quint specification of FlattenMerge (flatMapMerge / flatMapConcat),
-// FlattenConcat (flatMapConcat with parallelism), concatAllLazy, and mergeAll:
-// explicit 2-slot FIFO queue (head ordering preserved across F1->F2->S3),
-// Success(null) empty FutureSource fast path, pull suppression & resume,
-// distinct unexecuted Drop vs normal stop cleanup, real demand-checked callback push,
-// and Rust 3-perspective abnormal transitions
-// (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
+// spec-version: 0.2.0
 //
-// Sources:
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:49-265
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:39-340
-//   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2802-2863, 3521-3532, 3718-3735
+// What the users around `flatMapMerge`, `mergeAll` and `flatMapConcat` with a parallelism see of their two slots:
+// the main stream, the receiver, and the inner sources. A source that shows what it has is read in its turn and
+// never runs. Any other one runs, and gives an element only when a step tells it to. `Source.empty` is dropped.
 //
-// Deliberate difference from Pekko: none in when an inner source is asked. The model does not have the
-// value-presented sources that Pekko reads without materializing them.
-module substream_flatten_concat {
-  // The action that led to this state. The replay reads its name, because `quint test` records no
-  // action for a run.
+// A merge emits what arrived first. A source that shows more than one element goes behind the others after each of
+// them. A concatenation drains its first source, and a source behind it says nothing before its turn, not even that
+// it failed.
+//
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:49-265, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:39-346, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/InflightSources.scala:43-180, stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:396-443, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1703-1757, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2802-2863
+// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:230-416, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala:58-230
+// Differences: none.
+//
+// A source of a future that is not there yet has a slot of its own kind (`Pending`), because it can end without an
+// element when its turn has come.
+module substream_flatten_concat_contract {
+  // fraktor-added: the breadth, or the parallelism, of the model.
+  pure val CAPACITY = 2
+
+  // fraktor-added: bound of the elements behind which no source gives another one.
+  pure val MAX_EMITTED = 3
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:49-51
+  type Mode = Merge | Concat
+
+  // A place for an inner source: free, one that runs, a future that is not there yet, one that ended or failed
+  // behind the first source of a concatenation, or one that shows one or two more elements.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:39-346
+  type Slot = Free | Runs | Pending | Ended | FailedInside | ShowsOne | ShowsTwo
+
+  // `slot0` is the head, and `slot1` the source behind it. `requested0` and `requested1` say that a source was
+  // asked and has not answered. `headHeld` and `tailHeld` say that an element of it is ready while the receiver
+  // wants none, and `tailFirst` that the one of `slot1` came first. `headPromoted` says that the head of a
+  // concatenation came from behind and has emitted nothing yet. `attachedCount` counts the sources that show
+  // nothing, and `ranCount` those that the stage ran. `endedLeftEarly`, `servedOutOfTurn`, `emittedAfterFail` and
+  // the counters other than `emittedCount` stay as they are unless a rule is broken.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:58-72
+  type State = {
+    mode: Mode, slot0: Slot, slot1: Slot, extraOverflowSlots: int, upstreamPulled: bool, upstreamClosed: bool,
+    downstreamAvailable: bool, stageCompleted: bool, stageFailed: bool, droppedBeforeExecution: bool,
+    emittedCount: int, outOfOrderEmitCount: int, nullPushCount: int, pushWithoutDemandCount: int,
+    requested0: bool, requested1: bool, headPromoted: bool, endedLeftEarly: bool, headHeld: bool, tailHeld: bool,
+    tailFirst: bool, servedOutOfTurn: bool, emittedAfterFail: bool, attachedCount: int, ranCount: int,
+  }
+
+  // fraktor-added: the step that a replay plays.
   type Action =
     | Init
     | SelectConcatOrderMode
     | DownstreamPull
     | AttachSubSinkSource
     | AddPendingFutureSource
+    | AddEmptySource
+    | AddWrappedEmptySource
+    | AddSingleSource
+    | AddIterableSource
+    | AddFailedSource
     | InflightFutureSuccessNullCompletesSlot
     | EmitFromActiveSource
+    | EmitAndKeepSource
+    | WaitingSourceEnds
+    | WaitingSourceFails
     | OnUpstreamFinish
     | StopOrFailCancelsAllInflight
     | DropQueuedInflightOnCancel
-    | Idle
     | HeadHoldsElement
     | TailHoldsElement
     | HeadFailsWhileHoldingElement
+    | Idle
     | BugExceedCapacity
     | BugConcatEmitsOutOfOrder
     | BugPushNullOnFutureNull
     | BugStopLeaksInflight
     | BugReentrantDoublePush
-    | EmitAndKeepSource
-    | WaitingSourceEnds
-    | WaitingSourceFails
     | BugConcatReadsAhead
     | BugConcatAsksWaitingSource
     | BugConcatReleasesEndedSourceEarly
@@ -48,712 +83,394 @@ module substream_flatten_concat {
     | BugConcatForgetsPromotedSource
     | BugFailAfterEmittingHeldElement
     | BugMergeServesTheFirstSlot
+    | BugShownSourceRuns
+    | BugEmittedSingleKeepsItsSlot
+    | BugMergeQueuesAShownFailure
+    | BugConcatFailsForAShownFailureBehindAnother
+    | BugMergeDrainsAShownSource
 
-  pure val CAPACITY = 2
+  // fraktor-added: the one state variable.
+  var state: State
 
-  // Explicit FIFO slot states:
-  // 0 = Empty, 1 = SubSinkReady, 2 = PendingFuture,
-  // 3 = ended and 4 = failed while it waited behind the head of FlattenConcat
-  pure val SLOT_EMPTY = 0
-  pure val SLOT_SUBSINK = 1
-  pure val SLOT_PENDING_FUTURE = 2
-  pure val SLOT_ENDED = 3
-  pure val SLOT_FAILED = 4
-
-  // FlattenConcat.scala:87-115, 300-340 — the slots after a possible removal. A source that ended
-  // while it waited leaves only when downstream requests, together with one that ended behind it.
-  pure def releaseEnded(s0: int, s1: int, available: bool): (int, int) =
-    if (not(available) or s0 != SLOT_ENDED) (s0, s1)
-    else if (s1 != SLOT_ENDED) (s1, SLOT_EMPTY)
-    else (SLOT_EMPTY, SLOT_EMPTY)
-
-  // FlattenConcat.scala:117-122, 235-241 — a failure that waited counts when downstream requests and
-  // no other source is left before it.
-  pure def failureReached(s0: int, s1: int, available: bool): bool =
-    available and (s0 == SLOT_FAILED or (s0 == SLOT_ENDED and s1 == SLOT_FAILED))
-
-  // Only a source that is still running can be asked for an element.
-  pure def canBeAsked(slot: int): bool = slot == SLOT_SUBSINK or slot == SLOT_PENDING_FUTURE
-
-  // Pure domain decisions (FlattenMerge / FlattenConcat):
-  // StreamOfStreams.scala:51, 63, 110, 234-245 & FlattenConcat.scala:41, 75, 80
-  pure def isValidBreadth(b: int): bool = b >= 1
-
-  pure def totalActiveSources(subSinks: int, pendingSingle: int, pendingInflight: int): int =
-    subSinks + pendingSingle + pendingInflight
-
-  pure def slotOccupancy(s0: int, s1: int): int =
-    (if (s0 != SLOT_EMPTY) 1 else 0) + (if (s1 != SLOT_EMPTY) 1 else 0)
-
-  pure def shouldResumePullAfterRemove(activeBeforeRemove: int, cap: int): bool =
-    activeBeforeRemove == cap
-
-  pure def shouldCompleteOnDrain(upstreamClosed: bool, activeAfterRemove: int): bool =
-    upstreamClosed and (activeAfterRemove == 0)
-
-  // Mode: 0 = FlattenMerge (breadth=CAPACITY), 1 = FlattenConcat (parallelism=CAPACITY, FIFO head order)
-  var concatOrderMode: int
-  // Explicit 2-slot FIFO queue: slot0 is head, slot1 is tail
-  var slot0: int
-  var slot1: int
-  var extraOverflowSlots: int
-
-  var upstreamPulled: bool
-  var upstreamClosed: bool
-  var downstreamAvailable: bool
-  var stageCompleted: bool
-  var stageFailed: bool
-  var droppedBeforeExecution: bool
-  var emittedCount: int
-
-  // Real observation counters (no dummy booleans)
-  var outOfOrderEmitCount: int
-  var nullPushCount: int
-  var pushWithoutDemandCount: int
-
-  // The stage has asked this source for an element, and none has arrived yet.
-  var requested0: bool
-  var requested1: bool
-  // The head of FlattenConcat came from behind and has not emitted yet.
-  var headPromoted: bool
-  // A source that ended while it waited was removed without a request from downstream.
-  var endedLeftEarly: bool
-  // The head SubSinkInlet holds an element delivered without downstream demand.
-  var headHeld: bool
-  // The second source of FlattenMerge holds an element delivered without downstream demand, and that
-  // element arrived before the one that the first source holds, if any.
-  var tailHeld: bool
-  var tailFirst: bool
-  // FlattenMerge emitted a held element before one that had arrived earlier.
-  var servedOutOfTurn: bool
-  // Bug flag: a held element was emitted even though the head source failed before downstream pulled.
-  var emittedAfterFail: bool
+  // fraktor-added: names the step for the replay.
   var lastAction: Action
 
-  action init: bool = all {
-    concatOrderMode' = 0,
-    slot0' = SLOT_EMPTY,
-    slot1' = SLOT_EMPTY,
-    extraOverflowSlots' = 0,
-    upstreamPulled' = false,
-    upstreamClosed' = false,
-    downstreamAvailable' = false,
-    stageCompleted' = false,
-    stageFailed' = false,
-    droppedBeforeExecution' = false,
-    emittedCount' = 0,
-    outOfOrderEmitCount' = 0,
-    nullPushCount' = 0,
-    pushWithoutDemandCount' = 0,
-    requested0' = false,
-    requested1' = false,
-    headPromoted' = false,
-    endedLeftEarly' = false,
-    headHeld' = false,
-    tailHeld' = false,
-    tailFirst' = false,
-    servedOutOfTurn' = false,
-    emittedAfterFail' = false,
-    lastAction' = Init,
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:58-72
+  pure val initial: State = {
+    mode: Merge, slot0: Free, slot1: Free, extraOverflowSlots: 0, upstreamPulled: false, upstreamClosed: false,
+    downstreamAvailable: false, stageCompleted: false, stageFailed: false, droppedBeforeExecution: false,
+    emittedCount: 0, outOfOrderEmitCount: 0, nullPushCount: 0, pushWithoutDemandCount: 0,
+    requested0: false, requested1: false, headPromoted: false, endedLeftEarly: false, headHeld: false,
+    tailHeld: false, tailFirst: false, servedOutOfTurn: false, emittedAfterFail: false, attachedCount: 0, ranCount: 0,
   }
 
-  // Select FlattenConcat ordered mode before processing
+  // fraktor-added: whether the stage is not over.
+  pure def isOpen(s: State): bool = not(s.stageCompleted) and not(s.stageFailed)
+
+  // `activeSources`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:61-63
+  pure def occupied(s: State): int =
+    (if (s.slot0 == Free) 0 else 1) + (if (s.slot1 == Free) 0 else 1)
+
+  // Only a source that runs on can be asked for an element.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:253-253
+  pure def canBeAsked(slot: Slot): bool = Set(Runs, Pending).contains(slot)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/InflightSources.scala:43-71
+  pure def isShown(slot: Slot): bool = Set(ShowsOne, ShowsTwo).contains(slot)
+
+  // `queue.nonEmpty`. The queue of a merge has the sources with an element, and the one of a concatenation has all.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:65-67
+  pure def waits(s: State): bool = if (s.mode == Merge) s.headHeld or s.tailHeld else s.slot0 != Free
+
+  // `if (activeSources < breadth) tryPull(in)`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:107-111
+  pure def asksUpstream(s: State): State =
+    { ...s, upstreamPulled: s.upstreamPulled or (not(s.upstreamClosed) and occupied(s) < CAPACITY) }
+
+  // `push(out, elem)`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:89-93
+  pure def emitted(s: State): State = { ...s, emittedCount: s.emittedCount + 1, downstreamAvailable: false }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:113-113
+  pure def completed(s: State): State =
+    { ...s, stageCompleted: true, downstreamAvailable: false, upstreamPulled: false }
+
+  // Whatever ends the stage, no source keeps its slot.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:248-259
+  pure def emptied(s: State): State = {
+    ...s, slot0: Free, slot1: Free, extraOverflowSlots: 0, upstreamPulled: false, upstreamClosed: true,
+    downstreamAvailable: false, requested0: false, requested1: false, headPromoted: false, headHeld: false,
+    tailHeld: false, tailFirst: false,
+  }
+
+  // `failStage(ex)`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:82-85
+  pure def failed(s: State): State = { ...emptied(s), stageFailed: true }
+
+  // `onDownstreamFinish`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:124-137
+  pure def cancelled(s: State): State = { ...emptied(s), stageCompleted: true, droppedBeforeExecution: true }
+
+  // The head leaves, and the source behind it takes its place.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:233-246
+  pure def withoutHead(s: State): State = {
+    val rest = {
+      ...s, slot0: s.slot1, slot1: Free, requested0: s.requested1, requested1: false, headHeld: s.tailHeld,
+      tailHeld: false, tailFirst: false, headPromoted: s.mode == Concat and s.slot1 != Free,
+    }
+    asksUpstream(rest)
+  }
+
+  // The source behind the head leaves. That happens in a merge only.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:233-246
+  pure def withoutTail(s: State): State = {
+    val rest = { ...s, slot1: Free, requested1: false, tailHeld: false, tailFirst: false }
+    asksUpstream(rest)
+  }
+
+  // `if (activeSources == 0 && isClosed(in)) completeStage()`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:245-245
+  pure def completedIfDrained(s: State): State =
+    if (s.upstreamClosed and occupied(s) == 0) completed(s) else s
+
+  // The receiver wants nothing, so the new head of a concatenation is asked at most.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:318-343
+  pure def promoted(s: State): State =
+    if (s.mode == Concat and canBeAsked(s.slot0)) { ...s, requested0: true } else completedIfDrained(s)
+
+  // A source that ended behind the head leaves as soon as the receiver wants an element.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:301-343
+  pure def endedHeadLeaves(s: State): State = if (s.slot0 == Ended) withoutHead(s) else s
+
+  // The receiver wants an element, and no source that ended is before the head.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:87-122
+  pure def headTurn(s: State): State = {
+    val behind = {
+      val given = emitted(s)
+      withoutHead(given)
+    }
+    match s.slot0 {
+      | Free => if (s.upstreamClosed) completed(s) else asksUpstream(s)
+      | FailedInside => failed(s)
+      | ShowsOne => promoted(behind)
+      | ShowsTwo => { ...emitted(s), slot0: ShowsOne, headPromoted: false }
+      | _ => if (s.headHeld) { ...emitted(s), headHeld: false, headPromoted: false } else { ...s, requested0: true }
+    }
+  }
+
+  // The turn of a concatenation goes past the sources that ended.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:301-343
+  pure def concatTurn(s: State): State = {
+    val first = endedHeadLeaves(s)
+    val last = endedHeadLeaves(first)
+    headTurn(last)
+  }
+
+  // `pushOut` for the element of `slot0`: the source is asked again, or goes behind the others, or leaves.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:89-105
+  pure def headServed(s: State): State = {
+    val given = emitted(s)
+    val rest = withoutHead(given)
+    match s.slot0 {
+      | ShowsTwo => { ...given, slot0: ShowsOne, tailFirst: s.tailHeld }
+      | ShowsOne => completedIfDrained(rest)
+      | _ => { ...given, headHeld: false, tailFirst: s.tailHeld, requested0: true }
+    }
+  }
+
+  // `pushOut` for the element of `slot1`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:89-105
+  pure def tailServed(s: State): State = {
+    val given = emitted(s)
+    val rest = withoutTail(given)
+    match s.slot1 {
+      | ShowsTwo => { ...given, slot1: ShowsOne, tailFirst: not(s.headHeld) }
+      | ShowsOne => completedIfDrained(rest)
+      | _ => { ...given, tailHeld: false, tailFirst: false, requested1: true }
+    }
+  }
+
+  // A merge emits the element of `slot1` if `second`, and the one of `slot0` otherwise.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:89-105
+  pure def served(s: State, second: bool): State = {
+    val outOfTurn = s.headHeld and s.tailHeld and s.tailFirst != second
+    { ...(if (second) tailServed(s) else headServed(s)), servedOutOfTurn: s.servedOutOfTurn or outOfTurn }
+  }
+
+  // The element that arrived first.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:114-123
+  pure def mergeTurn(s: State): State =
+    if (waits(s)) served(s, s.tailHeld and (not(s.headHeld) or s.tailFirst)) else asksUpstream(s)
+
+  // `onPull`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:87-102
+  pure def pulled(s: State): State = {
+    val asked = { ...s, downstreamAvailable: true }
+    if (s.mode == Merge) mergeTurn(asked) else concatTurn(asked)
+  }
+
+  // Whether the main stream may give a source.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:107-111
+  pure def takesSource(s: State): bool = and {
+    isOpen(s), not(s.upstreamClosed), s.upstreamPulled, occupied(s) < CAPACITY,
+  }
+
+  // `queue.enqueue(source)`. What a source shows is ready at once in a merge.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:152-172
+  pure def enqueued(s: State, slot: Slot): State = {
+    val ready = s.mode == Merge and isShown(slot)
+    val placed =
+      if (s.slot0 == Free) { ...s, slot0: slot, headHeld: ready, upstreamPulled: false }
+      else { ...s, slot1: slot, tailHeld: ready, tailFirst: ready and not(s.headHeld), upstreamPulled: false }
+    asksUpstream(placed)
+  }
+
+  // `attachAndMaterializeSource`. A merge asks the source at once, a concatenation only a head that is wanted.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:214-231
+  pure def attached(s: State, slot: Slot): State = {
+    val placed = enqueued(s, slot)
+    if (s.slot0 == Free) { ...placed, requested0: s.mode == Merge or s.downstreamAvailable }
+    else { ...placed, requested1: s.mode == Merge }
+  }
+
+  // The source runs as a stream of its own.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:214-231
+  pure def running(s: State): State =
+    { ...attached(s, Runs), attachedCount: s.attachedCount + 1, ranCount: s.ranCount + 1 }
+
+  // A source that shows one element. It takes no slot if the element is emitted at once.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:152-159
+  pure def singleAdded(s: State): State =
+    if (s.downstreamAvailable and not(waits(s))) emitted(s) else enqueued(s, ShowsOne)
+
+  // A source that shows two elements.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:161-175
+  pure def iterableAdded(s: State): State = {
+    val given = emitted(s)
+    if (s.downstreamAvailable and not(waits(s))) enqueued(given, ShowsOne) else enqueued(s, ShowsTwo)
+  }
+
+  // A source that shows a failure. Only a concatenation lets the sources before it go first.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:195-216
+  pure def failureAdded(s: State): State =
+    if (s.mode == Merge or (s.downstreamAvailable and not(waits(s)))) failed(s) else enqueued(s, FailedInside)
+
+  // `Success(null)` of a future that was not there: the source is over without an element.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:57-70
+  pure def nullArrived(s: State): State = {
+    val behindHead = withoutHead(s)
+    val beforeTail = withoutTail(s)
+    if (s.slot0 != Pending or s.headHeld) completedIfDrained(beforeTail)
+    else if (s.mode == Concat and s.downstreamAvailable) concatTurn(behindHead)
+    else promoted(behindHead)
+  }
+
+  // The source whose element a step brings. A merge does not wait for the future of its head.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:74-87
+  pure def tailEmits(s: State): bool = s.mode == Merge and s.slot0 == Pending and s.slot1 == Runs
+
+  // A source gives its last element.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:214-246
+  pure def lastElementGiven(s: State): State = {
+    val given = emitted(s)
+    val beforeTail = withoutTail(given)
+    val behindHead = withoutHead(given)
+    if (tailEmits(s)) completedIfDrained(beforeTail) else promoted(behindHead)
+  }
+
+  // The main stream ends.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:113-113
+  pure def upstreamEnded(s: State): State = {
+    val ended = { ...s, upstreamPulled: false, upstreamClosed: true }
+    completedIfDrained(ended)
+  }
+
+  // fraktor-added: the step to `target`, named `name`.
+  action moves(target: State, name: Action): bool = all { state' = target, lastAction' = name }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:58-72
+  action init: bool = moves(initial, Init)
+
+  // The stage is a concatenation.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:39-44
   action selectConcatOrderMode: bool = all {
-    concatOrderMode == 0,
-    not(upstreamPulled),
-    not(upstreamClosed),
-    slotOccupancy(slot0, slot1) == 0,
-    not(stageCompleted),
-    not(stageFailed),
-    concatOrderMode' = 1,
-    slot0' = slot0,
-    slot1' = slot1,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = downstreamAvailable,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = requested0,
-    requested1' = requested1,
-    headPromoted' = headPromoted,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = SelectConcatOrderMode,
+    isOpen(state), state.mode == Merge, not(state.upstreamPulled), not(state.upstreamClosed), occupied(state) == 0,
+    moves({ ...state, mode: Concat }, SelectConcatOrderMode),
   }
 
-  // Downstream requests an element. A held element is emitted at once, in FlattenMerge the one that
-  // arrived first (StreamOfStreams.scala:89-93, 118-121), whose source is then asked again.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:114-123
   action downstreamPull: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(downstreamAvailable),
-    val holds = headHeld or tailHeld
-    val servesTail = tailHeld and (not(headHeld) or tailFirst)
-    val fails = not(holds) and failureReached(slot0, slot1, true)
-    val slots =
-      if (holds) (slot0, slot1)
-      else if (fails) (SLOT_EMPTY, SLOT_EMPTY)
-      else releaseEnded(slot0, slot1, true)
-    val active = slotOccupancy(slots._1, slots._2)
-    val released = not(holds) and active < slotOccupancy(slot0, slot1)
-    val done = not(holds) and not(fails) and released and shouldCompleteOnDrain(upstreamClosed, active)
-    all {
-      concatOrderMode' = concatOrderMode,
-      slot0' = slots._1,
-      slot1' = slots._2,
-      extraOverflowSlots' = extraOverflowSlots,
-      upstreamPulled' = (not(fails) and (upstreamPulled or (not(upstreamClosed) and active < CAPACITY))),
-      upstreamClosed' = (upstreamClosed or fails),
-      downstreamAvailable' = (not(holds) and not(done or fails)),
-      stageCompleted' = done,
-      stageFailed' = fails,
-      droppedBeforeExecution' = droppedBeforeExecution,
-      emittedCount' = if (holds) (emittedCount + 1) else emittedCount,
-      outOfOrderEmitCount' = outOfOrderEmitCount,
-      nullPushCount' = nullPushCount,
-      pushWithoutDemandCount' = pushWithoutDemandCount,
-      requested0' =
-        if (servesTail) requested0
-        else if (headHeld) (concatOrderMode == 0 and canBeAsked(slots._1))
-        else (requested0 or canBeAsked(slots._1)),
-      requested1' = (servesTail or (requested1 and canBeAsked(slots._2))),
-      headPromoted' = (not(holds) and active > 0 and (headPromoted or released)),
-      endedLeftEarly' = endedLeftEarly,
-      headHeld' = (headHeld and servesTail),
-      tailHeld' = (tailHeld and not(servesTail)),
-      tailFirst' = (tailHeld and not(servesTail)),
-      servedOutOfTurn' = (servedOutOfTurn or (headHeld and tailHeld and tailFirst != servesTail)),
-      emittedAfterFail' = emittedAfterFail,
-      lastAction' = DownstreamPull,
-    }
+    isOpen(state), not(state.downstreamAvailable), moves(pulled(state), DownstreamPull),
   }
 
-  // StreamOfStreams.scala:107-111, 214-231 — enqueue SubSinkInlet into FIFO tail within capacity.
-  // FlattenMerge asks the new source at once (:227). FlattenConcat asks it only when nothing waits
-  // before it and downstream has requested (FlattenConcat.scala:253-258).
+  // A source that shows nothing is run.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:391-416
   action attachSubSinkSource: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(upstreamClosed),
-    upstreamPulled,
-    slotOccupancy(slot0, slot1) < CAPACITY,
-    val nextS0 = if (slot0 == SLOT_EMPTY) SLOT_SUBSINK else slot0
-    val nextS1 = if (slot0 == SLOT_EMPTY) slot1 else SLOT_SUBSINK
-    val nextTotal = slotOccupancy(nextS0, nextS1)
-    all {
-      concatOrderMode' = concatOrderMode,
-      slot0' = nextS0,
-      slot1' = nextS1,
-      extraOverflowSlots' = extraOverflowSlots,
-      upstreamPulled' = (nextTotal < CAPACITY),
-      upstreamClosed' = upstreamClosed,
-      downstreamAvailable' = downstreamAvailable,
-      stageCompleted' = stageCompleted,
-      stageFailed' = stageFailed,
-      droppedBeforeExecution' = droppedBeforeExecution,
-      emittedCount' = emittedCount,
-      outOfOrderEmitCount' = outOfOrderEmitCount,
-      nullPushCount' = nullPushCount,
-      pushWithoutDemandCount' = pushWithoutDemandCount,
-      requested0' = (requested0 or (slot0 == SLOT_EMPTY and (concatOrderMode == 0 or downstreamAvailable))),
-      requested1' = (requested1 or (slot0 != SLOT_EMPTY and concatOrderMode == 0)),
-      headPromoted' = headPromoted,
-      endedLeftEarly' = endedLeftEarly,
-      headHeld' = headHeld,
-      tailHeld' = tailHeld,
-      tailFirst' = tailFirst,
-      servedOutOfTurn' = servedOutOfTurn,
-      emittedAfterFail' = emittedAfterFail,
-      lastAction' = AttachSubSinkSource,
-    }
+    takesSource(state), moves(running(state), AttachSubSinkSource),
   }
 
-  // Perspective 1: StreamOfStreams.scala:207-212 — enqueue pending FutureSource into FIFO tail
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:207-212
   action addPendingFutureSource: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(upstreamClosed),
-    upstreamPulled,
-    slotOccupancy(slot0, slot1) < CAPACITY,
-    val nextS0 = if (slot0 == SLOT_EMPTY) SLOT_PENDING_FUTURE else slot0
-    val nextS1 = if (slot0 == SLOT_EMPTY) slot1 else SLOT_PENDING_FUTURE
-    val nextTotal = slotOccupancy(nextS0, nextS1)
-    all {
-      concatOrderMode' = concatOrderMode,
-      slot0' = nextS0,
-      slot1' = nextS1,
-      extraOverflowSlots' = extraOverflowSlots,
-      upstreamPulled' = (nextTotal < CAPACITY),
-      upstreamClosed' = upstreamClosed,
-      downstreamAvailable' = downstreamAvailable,
-      stageCompleted' = stageCompleted,
-      stageFailed' = stageFailed,
-      droppedBeforeExecution' = droppedBeforeExecution,
-      emittedCount' = emittedCount,
-      outOfOrderEmitCount' = outOfOrderEmitCount,
-      nullPushCount' = nullPushCount,
-      pushWithoutDemandCount' = pushWithoutDemandCount,
-      requested0' = (requested0 or (slot0 == SLOT_EMPTY and (concatOrderMode == 0 or downstreamAvailable))),
-      requested1' = (requested1 or (slot0 != SLOT_EMPTY and concatOrderMode == 0)),
-      headPromoted' = headPromoted,
-      endedLeftEarly' = endedLeftEarly,
-      headHeld' = headHeld,
-      tailHeld' = tailHeld,
-      tailFirst' = tailFirst,
-      servedOutOfTurn' = servedOutOfTurn,
-      emittedAfterFail' = emittedAfterFail,
-      lastAction' = AddPendingFutureSource,
-    }
+    takesSource(state), moves(attached(state, Pending), AddPendingFutureSource),
   }
 
-  // StreamOfStreams.scala:188-196 & FlattenConcat.scala:57-68 —
-  // PendingFuture completes with Success(null):
-  // - Head slot0 pops and shifts slot1 -> slot0 (preserving F2 head order in Concat)
-  // - In Merge mode (concatOrderMode == 0), tail slot1 PendingFuture can also complete independently
+  // `Source.empty` is dropped, and the next source is asked for.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:145-145
+  action addEmptySource: bool = all { takesSource(state), moves(state, AddEmptySource) }
+
+  // `Source.empty` with attributes of its own is the same stage.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:403-443
+  action addWrappedEmptySource: bool = all { takesSource(state), moves(state, AddWrappedEmptySource) }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:152-159
+  action addSingleSource: bool = all {
+    takesSource(state), state.emittedCount < MAX_EMITTED, moves(singleAdded(state), AddSingleSource),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:161-175
+  action addIterableSource: bool = all {
+    takesSource(state), state.emittedCount < MAX_EMITTED, moves(iterableAdded(state), AddIterableSource),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:144-205
+  action addFailedSource: bool = all { takesSource(state), moves(failureAdded(state), AddFailedSource) }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:57-70
   action inflightFutureSuccessNullCompletesSlot: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(headHeld or tailHeld),
-    (slot0 == SLOT_PENDING_FUTURE or (concatOrderMode == 0 and slot1 == SLOT_PENDING_FUTURE)),
-    val clearHead = (slot0 == SLOT_PENDING_FUTURE)
-    val activeBefore = slotOccupancy(slot0, slot1)
-    val follower = if (clearHead) slot1 else slot0
-    val fails = failureReached(follower, SLOT_EMPTY, downstreamAvailable)
-    val slots = if (fails) (SLOT_EMPTY, SLOT_EMPTY) else releaseEnded(follower, SLOT_EMPTY, downstreamAvailable)
-    val nextS0 = slots._1
-    val nextS1 = slots._2
-    val activeAfter = slotOccupancy(nextS0, nextS1)
-    val resumePull = not(upstreamClosed) and shouldResumePullAfterRemove(activeBefore, CAPACITY)
-    val done = not(fails) and shouldCompleteOnDrain(upstreamClosed, activeAfter)
-    all {
-      concatOrderMode' = concatOrderMode,
-      slot0' = nextS0,
-      slot1' = nextS1,
-      extraOverflowSlots' = extraOverflowSlots,
-      upstreamPulled' = (not(fails) and (upstreamPulled or resumePull)),
-      upstreamClosed' = (upstreamClosed or fails),
-      downstreamAvailable' = (downstreamAvailable and not(done or fails)),
-      stageCompleted' = done,
-      stageFailed' = fails,
-      droppedBeforeExecution' = droppedBeforeExecution,
-      emittedCount' = emittedCount,
-      outOfOrderEmitCount' = outOfOrderEmitCount,
-      nullPushCount' = nullPushCount,
-      pushWithoutDemandCount' = pushWithoutDemandCount,
-      requested0' = canBeAsked(nextS0),
-      requested1' = false,
-      headPromoted' = (concatOrderMode == 1 and activeAfter > 0),
-      endedLeftEarly' =
-        (endedLeftEarly or (not(downstreamAvailable) and follower == SLOT_ENDED and nextS0 != SLOT_ENDED)),
-      headHeld' = headHeld,
-      tailHeld' = tailHeld,
-      tailFirst' = tailFirst,
-      servedOutOfTurn' = servedOutOfTurn,
-      emittedAfterFail' = emittedAfterFail,
-      lastAction' = InflightFutureSuccessNullCompletesSlot,
-    }
+    isOpen(state),
+    or {
+      state.slot0 == Pending and not(state.headHeld),
+      state.mode == Merge and state.slot1 == Pending and not(state.tailHeld),
+    },
+    moves(nullArrived(state), InflightFutureSuccessNullCompletesSlot),
   }
 
-  // StreamOfStreams.scala:74-86, 217-224 & FlattenConcat.scala:57-70 —
-  // emit element:
-  // - In Concat mode (concatOrderMode == 1), strictly head slot0 (slot1 never overtakes slot0)
-  // - In Merge mode (concatOrderMode == 0), if slot0 is pending Future and slot1 is ready SubSink,
-  //   slot1 can emit immediately while slot0 remains pending
-  // The source ends with this element, so the slot is freed. FlattenConcat then asks the next source
-  // even without a request from downstream (FlattenConcat.scala:334-337).
-  // Perspective 3: requires downstreamAvailable and clears it immediately so re-entry cannot double-push
+  // A source emits and is over with that element.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:214-246
   action emitFromActiveSource: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    downstreamAvailable,
-    emittedCount < 3,
-    canBeAsked(slot0),
-    val emitSlot =
-      if (concatOrderMode == 1) 0
-      else if (slot0 == SLOT_PENDING_FUTURE and slot1 == SLOT_SUBSINK) 1
-      else 0
-    val activeBefore = slotOccupancy(slot0, slot1)
-    val follower = if (emitSlot == 0) slot1 else slot0
-    val slots = releaseEnded(follower, SLOT_EMPTY, false)
-    val nextS0 = slots._1
-    val nextS1 = slots._2
-    val activeAfter = slotOccupancy(nextS0, nextS1)
-    val resumePull = not(upstreamClosed) and shouldResumePullAfterRemove(activeBefore, CAPACITY)
-    val done = shouldCompleteOnDrain(upstreamClosed, activeAfter)
-    val violatedOrder = (concatOrderMode == 1 and emitSlot != 0 and slot0 != SLOT_EMPTY)
-    all {
-      concatOrderMode' = concatOrderMode,
-      slot0' = nextS0,
-      slot1' = nextS1,
-      extraOverflowSlots' = extraOverflowSlots,
-      upstreamPulled' = (upstreamPulled or resumePull),
-      upstreamClosed' = upstreamClosed,
-      downstreamAvailable' = false,
-      stageCompleted' = done,
-      stageFailed' = stageFailed,
-      droppedBeforeExecution' = droppedBeforeExecution,
-      emittedCount' = emittedCount + 1,
-      outOfOrderEmitCount' = if (violatedOrder) (outOfOrderEmitCount + 1) else outOfOrderEmitCount,
-      nullPushCount' = nullPushCount,
-      pushWithoutDemandCount' = pushWithoutDemandCount,
-      requested0' = canBeAsked(nextS0),
-      requested1' = false,
-      headPromoted' = (concatOrderMode == 1 and activeAfter > 0),
-      endedLeftEarly' = (endedLeftEarly or (follower == SLOT_ENDED and nextS0 != SLOT_ENDED)),
-      headHeld' = headHeld,
-      tailHeld' = tailHeld,
-      tailFirst' = tailFirst,
-      servedOutOfTurn' = servedOutOfTurn,
-      emittedAfterFail' = emittedAfterFail,
-      lastAction' = EmitFromActiveSource,
-    }
+    isOpen(state), state.downstreamAvailable, state.emittedCount < MAX_EMITTED, canBeAsked(state.slot0),
+    moves(lastElementGiven(state), EmitFromActiveSource),
   }
 
-  // StreamOfStreams.scala:216-221 & FlattenConcat.scala:229-233 — a source emits and goes on.
-  // FlattenMerge asks it again at once. FlattenConcat waits for the next request from downstream.
+  // A source emits and goes on. A merge asks it again at once, and a concatenation with the next demand.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:216-224
   action emitAndKeepSource: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    downstreamAvailable,
-    emittedCount < 3,
-    slot0 == SLOT_SUBSINK or (concatOrderMode == 0 and slot1 == SLOT_SUBSINK),
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = slot1,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = false,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount + 1,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = (requested0 and concatOrderMode == 0),
-    requested1' = requested1,
-    headPromoted' = false,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = EmitAndKeepSource,
+    isOpen(state), state.downstreamAvailable, state.emittedCount < MAX_EMITTED,
+    state.slot0 == Runs or tailEmits(state),
+    moves(
+      { ...emitted(state), requested0: state.requested0 and state.mode == Merge, headPromoted: false },
+      EmitAndKeepSource
+    ),
   }
 
-  // FlattenConcat.scala:235, 286-291 — a source that waits behind the head ends. It keeps its slot.
+  // A source behind the head of a concatenation ends. It keeps its slot.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:234-299
   action waitingSourceEnds: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    concatOrderMode == 1,
-    canBeAsked(slot1),
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = SLOT_ENDED,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = downstreamAvailable,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = requested0,
-    requested1' = requested1,
-    headPromoted' = headPromoted,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = WaitingSourceEnds,
+    isOpen(state), state.mode == Concat, canBeAsked(state.slot1),
+    moves({ ...state, slot1: Ended }, WaitingSourceEnds),
   }
 
-  // FlattenConcat.scala:235-241 — the failure of a waiting source is only recorded.
+  // The failure of a source behind the head is only noted.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:235-242
   action waitingSourceFails: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    concatOrderMode == 1,
-    canBeAsked(slot1),
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = SLOT_FAILED,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = downstreamAvailable,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = requested0,
-    requested1' = requested1,
-    headPromoted' = headPromoted,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = WaitingSourceFails,
+    isOpen(state), state.mode == Concat, canBeAsked(state.slot1),
+    moves({ ...state, slot1: FailedInside }, WaitingSourceFails),
   }
 
-  // StreamOfStreams.scala:113 & FlattenConcat.scala:80 — upstream finish completes only when queue empty
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:113-113
   action onUpstreamFinish: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(upstreamClosed),
-    val active = slotOccupancy(slot0, slot1)
-    all {
-      concatOrderMode' = concatOrderMode,
-      slot0' = slot0,
-      slot1' = slot1,
-      extraOverflowSlots' = extraOverflowSlots,
-      upstreamPulled' = false,
-      upstreamClosed' = true,
-      downstreamAvailable' = (downstreamAvailable and not(shouldCompleteOnDrain(true, active))),
-      stageCompleted' = shouldCompleteOnDrain(true, active),
-      stageFailed' = stageFailed,
-      droppedBeforeExecution' = droppedBeforeExecution,
-      emittedCount' = emittedCount,
-      outOfOrderEmitCount' = outOfOrderEmitCount,
-      nullPushCount' = nullPushCount,
-      pushWithoutDemandCount' = pushWithoutDemandCount,
-      requested0' = requested0,
-      requested1' = requested1,
-      headPromoted' = headPromoted,
-      endedLeftEarly' = endedLeftEarly,
-      headHeld' = headHeld,
-      tailHeld' = tailHeld,
-      tailFirst' = tailFirst,
-      servedOutOfTurn' = servedOutOfTurn,
-      emittedAfterFail' = emittedAfterFail,
-      lastAction' = OnUpstreamFinish,
-    }
+    isOpen(state), not(state.upstreamClosed), moves(upstreamEnded(state), OnUpstreamFinish),
   }
 
-  // Perspective 2a: normal failure (upstream/substream failure) cancels all active & queued sources
+  // The main stream fails, or the head does.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:82-85
   action stopOrFailCancelsAllInflight: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    // The outer source fails, or the first source does. A waiting source cannot fail the stage
-    // (FlattenConcat.scala:235-241), see waitingSourceFails.
-    not(upstreamClosed) or canBeAsked(slot0),
-    concatOrderMode' = concatOrderMode,
-    slot0' = SLOT_EMPTY,
-    slot1' = SLOT_EMPTY,
-    extraOverflowSlots' = 0,
-    upstreamPulled' = false,
-    upstreamClosed' = true,
-    downstreamAvailable' = false,
-    stageCompleted' = false,
-    stageFailed' = true,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = false,
-    requested1' = false,
-    headPromoted' = false,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = false,
-    tailHeld' = false,
-    tailFirst' = false,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = StopOrFailCancelsAllInflight,
+    isOpen(state), not(state.upstreamClosed) or canBeAsked(state.slot0),
+    moves(failed(state), StopOrFailCancelsAllInflight),
   }
 
-  // Perspective 2b: unexecuted Drop (downstream cancel / postStop while queued sources never executed)
-  // StreamOfStreams.scala:248-259 — cancels every queued InflightSource & SubSinkInlet cleanly
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:248-259
   action dropQueuedInflightOnCancel: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    slotOccupancy(slot0, slot1) > 0,
-    concatOrderMode' = concatOrderMode,
-    slot0' = SLOT_EMPTY,
-    slot1' = SLOT_EMPTY,
-    extraOverflowSlots' = 0,
-    upstreamPulled' = false,
-    upstreamClosed' = true,
-    downstreamAvailable' = false,
-    stageCompleted' = true,
-    stageFailed' = false,
-    droppedBeforeExecution' = true,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = false,
-    requested1' = false,
-    headPromoted' = false,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = false,
-    tailHeld' = false,
-    tailFirst' = false,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = DropQueuedInflightOnCancel,
+    isOpen(state), occupied(state) > 0, moves(cancelled(state), DropQueuedInflightOnCancel),
   }
 
-  // FlattenConcat.scala:226-233, GraphStage.scala:1722-1725 — head SubSinkInlet receives an element
-  // while downstream has no demand and holds it in the inlet.
+  // The element of the head comes while the receiver wants none, and stays in the `SubSinkInlet`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1714-1717
   action headHoldsElement: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(downstreamAvailable),
-    requested0,
-    canBeAsked(slot0),
-    not(headHeld),
-    emittedCount < 3,
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = slot1,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = false,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = false,
-    requested1' = requested1,
-    headPromoted' = false,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = true,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = HeadHoldsElement,
+    isOpen(state), not(state.downstreamAvailable), state.requested0, canBeAsked(state.slot0), not(state.headHeld),
+    state.emittedCount < MAX_EMITTED,
+    moves({ ...state, requested0: false, headPromoted: false, headHeld: true }, HeadHoldsElement),
   }
 
-  // StreamOfStreams.scala:216-224 — the second source of FlattenMerge gets an element while downstream
-  // has no demand. The source goes to the end of the queue.
+  // The same for the second source of a merge, which goes to the end of the queue.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:216-224
   action tailHoldsElement: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    not(downstreamAvailable),
-    concatOrderMode == 0,
-    requested1,
-    canBeAsked(slot1),
-    not(tailHeld),
-    emittedCount < 3,
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = slot1,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = false,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = requested0,
-    requested1' = false,
-    headPromoted' = false,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = true,
-    tailFirst' = not(headHeld),
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = TailHoldsElement,
+    isOpen(state), not(state.downstreamAvailable), state.mode == Merge, state.requested1, canBeAsked(state.slot1),
+    not(state.tailHeld), state.emittedCount < MAX_EMITTED,
+    moves({ ...state, requested1: false, tailHeld: true, tailFirst: not(state.headHeld) }, TailHoldsElement),
   }
 
-  // FlattenConcat.scala:235-241, GraphStage.scala:1722-1725 — head SubSinkInlet fails while holding
-  // an element: the stage fails at once without emitting the held element.
+  // The element that waits is lost.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1722-1725
   action headFailsWhileHoldingElement: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    headHeld,
-    canBeAsked(slot0),
-    concatOrderMode' = concatOrderMode,
-    slot0' = SLOT_EMPTY,
-    slot1' = SLOT_EMPTY,
-    extraOverflowSlots' = 0,
-    upstreamPulled' = false,
-    upstreamClosed' = true,
-    downstreamAvailable' = false,
-    stageCompleted' = false,
-    stageFailed' = true,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = false,
-    requested1' = false,
-    headPromoted' = false,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = false,
-    tailHeld' = false,
-    tailFirst' = false,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = HeadFailsWhileHoldingElement,
+    isOpen(state), state.headHeld, canBeAsked(state.slot0), moves(failed(state), HeadFailsWhileHoldingElement),
   }
 
-  action idle: bool = all {
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = slot1,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = downstreamAvailable,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = requested0,
-    requested1' = requested1,
-    headPromoted' = headPromoted,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = Idle,
-  }
+  // fraktor-added: nothing happens.
+  action idle: bool = moves(state, Idle)
 
+  // fraktor-added: next-state relation of the model.
   action step: bool = any {
     selectConcatOrderMode,
     downstreamPull,
     attachSubSinkSource,
     addPendingFutureSource,
+    addEmptySource,
+    addWrappedEmptySource,
+    addSingleSource,
+    addIterableSource,
+    addFailedSource,
     inflightFutureSuccessNullCompletesSlot,
     emitFromActiveSource,
     emitAndKeepSource,
@@ -768,56 +485,207 @@ module substream_flatten_concat {
     idle,
   }
 
-  // --- Invariants (all derived from real FIFO slots & counters) ---
-  val activeSourcesWithinCapacity =
-    (slotOccupancy(slot0, slot1) + extraOverflowSlots) <= CAPACITY
+  // fraktor-added: a source is taken although no slot is free.
+  action bugExceedCapacity: bool = all {
+    occupied(state) == CAPACITY,
+    moves({ ...state, extraOverflowSlots: state.extraOverflowSlots + 1 }, BugExceedCapacity),
+  }
 
-  val concatPreservesHeadOrder =
-    outOfOrderEmitCount == 0
+  // fraktor-added: a concatenation emits an element of the second source while the first one waits for its future.
+  action bugConcatEmitsOutOfOrder: bool = all {
+    state.mode == Concat, state.slot0 == Pending, state.slot1 == Runs, state.downstreamAvailable,
+    moves(
+      { ...emitted(state), slot1: Free, outOfOrderEmitCount: state.outOfOrderEmitCount + 1 }, BugConcatEmitsOutOfOrder
+    ),
+  }
 
-  val noNullEmittedFromFutureSource =
-    nullPushCount == 0
+  // fraktor-added: the `null` of a future goes downstream.
+  action bugPushNullOnFutureNull: bool = all {
+    state.slot0 == Pending, state.downstreamAvailable,
+    moves(
+      {
+        ...emitted(state), slot0: state.slot1, slot1: Free, requested0: canBeAsked(state.slot1), requested1: false,
+        nullPushCount: state.nullPushCount + 1,
+      },
+      BugPushNullOnFutureNull
+    ),
+  }
 
-  val stopDrainsAllInflightSources =
-    (stageCompleted or stageFailed or droppedBeforeExecution) implies (slotOccupancy(slot0, slot1) == 0)
+  // fraktor-added: a cancellation does not reach the inner sources.
+  action bugStopLeaksInflight: bool = all {
+    isOpen(state), occupied(state) > 0,
+    moves(
+      { ...completed(state), upstreamClosed: true, droppedBeforeExecution: true }, BugStopLeaksInflight
+    ),
+  }
 
-  val noReentrantDoublePush =
-    pushWithoutDemandCount == 0
+  // fraktor-added: an element goes downstream although nobody asked for it.
+  action bugReentrantDoublePush: bool = all {
+    not(state.downstreamAvailable), occupied(state) > 0,
+    moves(
+      { ...emitted(state), pushWithoutDemandCount: state.pushWithoutDemandCount + 1 }, BugReentrantDoublePush
+    ),
+  }
 
-  // The one source that FlattenConcat may ask is the head.
-  val concatAsksOnlyTheHead =
-    concatOrderMode == 1 implies not(requested1)
+  // fraktor-added: a concatenation asks its source again right after an element, as a merge does.
+  action bugConcatReadsAhead: bool = all {
+    state.mode == Concat, state.slot0 == Runs, state.downstreamAvailable,
+    moves({ ...emitted(state), requested0: true, headPromoted: false }, BugConcatReadsAhead),
+  }
 
-  // FlattenConcat asks for a request from downstream, or once for a source that became the head.
-  val concatAsksOnRequestOrPromotion =
-    (concatOrderMode == 1 and requested0) implies (downstreamAvailable or headPromoted)
+  // fraktor-added: a concatenation asks a source on arrival although another one is before it.
+  action bugConcatAsksWaitingSource: bool = all {
+    state.mode == Concat, state.slot0 != Free, state.slot1 == Free, state.upstreamPulled,
+    moves({ ...running(state), requested1: true }, BugConcatAsksWaitingSource),
+  }
 
-  // A request from downstream always reaches a running source, so the stage cannot stall.
-  val requestReachesTheHead =
-    (downstreamAvailable and canBeAsked(slot0)) implies requested0
+  // fraktor-added: a source that ended behind the head leaves together with it.
+  action bugConcatReleasesEndedSourceEarly: bool = all {
+    state.mode == Concat, canBeAsked(state.slot0), state.slot1 == Ended, not(state.upstreamClosed),
+    state.downstreamAvailable,
+    moves({ ...withoutHead(withoutHead(emitted(state))), endedLeftEarly: true }, BugConcatReleasesEndedSourceEarly),
+  }
 
-  val endedSourceWaitsOnlyWithoutRequest =
-    (slot0 == SLOT_ENDED or slot0 == SLOT_FAILED) implies not(downstreamAvailable)
+  // fraktor-added: a concatenation fails as soon as a source behind the head does.
+  action bugConcatFailsForWaitingSource: bool = all {
+    state.mode == Concat, canBeAsked(state.slot0), canBeAsked(state.slot1),
+    moves({ ...failed(state), endedLeftEarly: true }, BugConcatFailsForWaitingSource),
+  }
 
-  val endedSourceLeavesOnRequest = not(endedLeftEarly)
+  // fraktor-added: the next source becomes the head of a concatenation, and nobody asks it.
+  action bugConcatForgetsPromotedSource: bool = all {
+    isOpen(state), state.mode == Concat, canBeAsked(state.slot0), canBeAsked(state.slot1), state.downstreamAvailable,
+    moves({ ...withoutHead(emitted(state)), requested0: false }, BugConcatForgetsPromotedSource),
+  }
 
-  // FlattenConcat.scala:334-337 — also without a request from downstream.
-  val promotedSourceIsAsked =
-    (headPromoted and canBeAsked(slot0)) implies requested0
+  // fraktor-added: the element that waits is emitted before the failure of its source counts.
+  action bugFailAfterEmittingHeldElement: bool = all {
+    isOpen(state), state.headHeld, canBeAsked(state.slot0),
+    moves(
+      { ...failed(state), emittedCount: state.emittedCount + 1, emittedAfterFail: true },
+      BugFailAfterEmittingHeldElement
+    ),
+  }
 
-  // GraphStage.scala:1722-1725 — a held element is never emitted once its source failed.
-  val noEmitAfterHeadFailure = not(emittedAfterFail)
+  // fraktor-added: a merge looks for an element from its first slot on, so a fast source starves the other one.
+  action bugMergeServesTheFirstSlot: bool = all {
+    state.headHeld, state.tailHeld, state.tailFirst,
+    moves(served({ ...state, downstreamAvailable: true }, false), BugMergeServesTheFirstSlot),
+  }
 
-  val headHeldConsistent =
-    headHeld implies (canBeAsked(slot0) and not(downstreamAvailable))
+  // fraktor-added: a source that shows its element is run all the same.
+  action bugShownSourceRuns: bool = all {
+    takesSource(state), moves({ ...singleAdded(state), ranCount: state.ranCount + 1 }, BugShownSourceRuns),
+  }
 
-  val tailHeldConsistent =
-    tailHeld implies (concatOrderMode == 0 and canBeAsked(slot1) and not(downstreamAvailable) and not(requested1))
+  // fraktor-added: a merge has emitted the only element of a source at once, and the source keeps a slot.
+  action bugEmittedSingleKeepsItsSlot: bool = all {
+    takesSource(state), state.mode == Merge, state.downstreamAvailable, not(waits(state)),
+    moves(enqueued(emitted(state), Ended), BugEmittedSingleKeepsItsSlot),
+  }
 
-  // StreamOfStreams.scala:67, 89-93 — the queue of FlattenMerge is first in, first out.
-  val mergeServesArrivalOrder = not(servedOutOfTurn)
+  // fraktor-added: a merge lets the other sources go before a failure that it knows.
+  action bugMergeQueuesAShownFailure: bool = all {
+    takesSource(state), state.mode == Merge, moves(enqueued(state, FailedInside), BugMergeQueuesAShownFailure),
+  }
 
-  val invariant = and {
+  // fraktor-added: a concatenation fails at once for a source that shows its failure behind another one.
+  action bugConcatFailsForAShownFailureBehindAnother: bool = all {
+    takesSource(state), state.mode == Concat, state.slot0 != Free,
+    moves({ ...failed(state), endedLeftEarly: true }, BugConcatFailsForAShownFailureBehindAnother),
+  }
+
+  // fraktor-added: a merge takes all elements that a source shows before it turns to the next one.
+  action bugMergeDrainsAShownSource: bool = all {
+    state.headHeld, state.tailHeld, state.tailFirst, isShown(state.slot0),
+    moves(served({ ...state, downstreamAvailable: true }, false), BugMergeDrainsAShownSource),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:75-84
+  val activeSourcesWithinCapacity: bool = occupied(state) + state.extraOverflowSlots <= CAPACITY
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:229-233
+  val concatPreservesHeadOrder: bool = state.outOfOrderEmitCount == 0
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:354-368
+  val noNullEmittedFromFutureSource: bool = state.nullPushCount == 0
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:248-259
+  val stopDrainsAllInflightSources: bool =
+    (not(isOpen(state)) or state.droppedBeforeExecution) implies occupied(state) == 0
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:114-123
+  val noReentrantDoublePush: bool = state.pushWithoutDemandCount == 0
+
+  // The one source that a concatenation may ask is the head.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:254-258
+  val concatAsksOnlyTheHead: bool = state.mode == Concat implies not(state.requested1)
+
+  // A concatenation asks for a demand of the receiver, or once for a source that became the head.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:104-115
+  val concatAsksOnRequestOrPromotion: bool =
+    (state.mode == Concat and state.requested0) implies (state.downstreamAvailable or state.headPromoted)
+
+  // A demand of the receiver reaches a source that runs, so the stage cannot stall.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:104-115
+  val requestReachesTheHead: bool =
+    (state.downstreamAvailable and canBeAsked(state.slot0)) implies state.requested0
+
+  // A demand of the receiver never waits at a head that has something to say without being asked.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:318-343
+  val requestNeverWaitsAtAHeadThatIsReady: bool =
+    state.downstreamAvailable implies or { state.slot0 == Free, canBeAsked(state.slot0) }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:235-242
+  val endedSourceLeavesOnRequest: bool = not(state.endedLeftEarly)
+
+  // Also without a demand of the receiver.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:318-343
+  val promotedSourceIsAsked: bool =
+    (state.headPromoted and canBeAsked(state.slot0)) implies state.requested0
+
+  // An element that waits is never emitted once its source failed.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1722-1725
+  val noEmitAfterHeadFailure: bool = not(state.emittedAfterFail)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1714-1717
+  val headHeldConsistent: bool = state.headHeld implies and {
+    canBeAsked(state.slot0) or isShown(state.slot0), not(state.downstreamAvailable), not(state.requested0),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:216-224
+  val tailHeldConsistent: bool = state.tailHeld implies and {
+    state.mode == Merge, canBeAsked(state.slot1) or isShown(state.slot1), not(state.downstreamAvailable),
+    not(state.requested1),
+  }
+
+  // The queue of a merge is first in, first out.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:65-105
+  val mergeServesArrivalOrder: bool = not(state.servedOutOfTurn)
+
+  // Only the sources that show nothing are materialized.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:371-416
+  val onlySourcesThatShowNothingRun: bool = state.ranCount == state.attachedCount
+
+  // What a source shows is ready as soon as a merge has the source.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:152-172
+  val shownSourceOfAMergeIsReady: bool = state.mode == Merge implies and {
+    isShown(state.slot0) implies state.headHeld, isShown(state.slot1) implies state.tailHeld,
+  }
+
+  // Nobody asks a source for what it shows.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/InflightSources.scala:49-57
+  val shownSourceIsNotAsked: bool = and {
+    isShown(state.slot0) implies not(state.requested0), isShown(state.slot1) implies not(state.requested1),
+  }
+
+  // A merge has no slot for a source that is over, be it with a failure or without.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:144-205
+  val mergeKeepsNoSourceThatIsOver: bool =
+    state.mode == Merge implies not(Set(state.slot0, state.slot1).exists(s => Set(Ended, FailedInside).contains(s)))
+
+  // fraktor-added: the safety property, which joins the rules above.
+  val invariant: bool = and {
     activeSourcesWithinCapacity,
     concatPreservesHeadOrder,
     noNullEmittedFromFutureSource,
@@ -826,683 +694,369 @@ module substream_flatten_concat {
     concatAsksOnlyTheHead,
     concatAsksOnRequestOrPromotion,
     requestReachesTheHead,
-    endedSourceWaitsOnlyWithoutRequest,
+    requestNeverWaitsAtAHeadThatIsReady,
     endedSourceLeavesOnRequest,
     promotedSourceIsAsked,
     noEmitAfterHeadFailure,
     headHeldConsistent,
     tailHeldConsistent,
     mergeServesArrivalOrder,
+    onlySourcesThatShowNothingRun,
+    shownSourceOfAMergeIsReady,
+    shownSourceIsNotAsked,
+    mergeKeepsNoSourceThatIsOver,
   }
 
-  // --- Negative-control bug actions ---
-  // Bug 1: attach source ignoring breadth/parallelism capacity
-  action bugExceedCapacity: bool = all {
-    slotOccupancy(slot0, slot1) == CAPACITY,
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = slot1,
-    extraOverflowSlots' = extraOverflowSlots + 1,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = downstreamAvailable,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = requested0,
-    requested1' = requested1,
-    headPromoted' = headPromoted,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = BugExceedCapacity,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:60-65
+  run flattenMergeBreadthAndDrainTest = init
+    .then(downstreamPull)
+    .then(attachSubSinkSource)
+    .then(attachSubSinkSource)
+    .expect(invariant and not(state.upstreamPulled) and state.ranCount == 2)
+    .then(onUpstreamFinish)
+    .then(emitFromActiveSource)
+    .then(downstreamPull)
+    .then(emitFromActiveSource)
+    .expect(invariant and state.stageCompleted and state.emittedCount == 2)
 
-  // Bug 2 (Perspective 1): FlattenConcat emits slot1 (SubSink) while slot0 (PendingFuture) is still pending
-  action bugConcatEmitsOutOfOrder: bool = all {
-    concatOrderMode == 1,
-    slot0 == SLOT_PENDING_FUTURE,
-    slot1 == SLOT_SUBSINK,
-    downstreamAvailable,
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = SLOT_EMPTY,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = false,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount + 1,
-    outOfOrderEmitCount' = outOfOrderEmitCount + 1,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = requested0,
-    requested1' = requested1,
-    headPromoted' = headPromoted,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = BugConcatEmitsOutOfOrder,
-  }
+  // The future of the first source is `null`, so the second one becomes the head and keeps its place before the third.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala:152-166
+  run flattenConcatNullFutureAndOrderTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(addPendingFutureSource)
+    .then(addPendingFutureSource)
+    .then(inflightFutureSuccessNullCompletesSlot)
+    .then(attachSubSinkSource)
+    .expect(invariant and state.slot0 == Pending and state.slot1 == Runs)
+    .then(inflightFutureSuccessNullCompletesSlot)
+    .then(emitFromActiveSource)
+    .then(onUpstreamFinish)
+    .expect(invariant and state.stageCompleted and state.emittedCount == 1)
 
-  // Bug 3: push null on FutureSource Success(null) instead of completing slot
-  action bugPushNullOnFutureNull: bool = all {
-    slot0 == SLOT_PENDING_FUTURE,
-    downstreamAvailable,
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot1,
-    slot1' = SLOT_EMPTY,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = false,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount + 1,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount + 1,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = canBeAsked(slot1),
-    requested1' = false,
-    headPromoted' = headPromoted,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = BugPushNullOnFutureNull,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:132-158
+  run stopCancelsAllInflightTest = init
+    .then(downstreamPull)
+    .then(addPendingFutureSource)
+    .then(attachSubSinkSource)
+    .then(stopOrFailCancelsAllInflight)
+    .then(idle)
+    .expect(invariant and state.stageFailed and occupied(state) == 0)
 
-  // Bug 4 (Perspective 2 - Drop leak): unexecuted Drop leaves queued FutureSource uncancelled
-  action bugStopLeaksInflight: bool = all {
-    slotOccupancy(slot0, slot1) > 0,
-    not(stageCompleted),
-    not(stageFailed),
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = slot1,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = false,
-    upstreamClosed' = true,
-    downstreamAvailable' = false,
-    stageCompleted' = true,
-    stageFailed' = false,
-    droppedBeforeExecution' = true,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = requested0,
-    requested1' = requested1,
-    headPromoted' = headPromoted,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = BugStopLeaksInflight,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:180-191
+  run dropQueuedInflightOnCancelTest = init
+    .then(downstreamPull)
+    .then(addPendingFutureSource)
+    .then(attachSubSinkSource)
+    .then(dropQueuedInflightOnCancel)
+    .then(idle)
+    .expect(invariant and state.droppedBeforeExecution and state.stageCompleted)
 
-  // Bug 5 (Perspective 3 - Re-entry): callback pushes while downstreamAvailable == false
-  action bugReentrantDoublePush: bool = all {
-    not(downstreamAvailable),
-    slotOccupancy(slot0, slot1) > 0,
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = slot1,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = false,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount + 1,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount + 1,
-    requested0' = requested0,
-    requested1' = requested1,
-    headPromoted' = headPromoted,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = BugReentrantDoublePush,
-  }
+  // Each source is asked once for each demand, and the second one as soon as it becomes the head.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:87-122
+  run flattenConcatAsksOnRequestTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(attachSubSinkSource)
+    .then(attachSubSinkSource)
+    .expect(invariant and state.requested0 and not(state.requested1))
+    .then(emitAndKeepSource)
+    .expect(invariant and not(state.requested0) and state.slot0 == Runs)
+    .then(downstreamPull)
+    .expect(state.requested0)
+    .then(emitFromActiveSource)
+    .expect(invariant and state.requested0 and not(state.downstreamAvailable) and state.slot1 == Free)
 
-  // Bug 6: FlattenConcat asks its source again right after an element, like FlattenMerge
-  action bugConcatReadsAhead: bool = all {
-    concatOrderMode == 1,
-    slot0 == SLOT_SUBSINK,
-    downstreamAvailable,
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = slot1,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = false,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount + 1,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = true,
-    requested1' = requested1,
-    headPromoted' = false,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = BugConcatReadsAhead,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:216-224
+  run flattenMergeAsksAgainTest = init
+    .then(downstreamPull)
+    .then(attachSubSinkSource)
+    .then(attachSubSinkSource)
+    .then(emitAndKeepSource)
+    .expect(invariant and state.requested0 and state.requested1 and not(state.downstreamAvailable))
 
-  // Bug 7: FlattenConcat asks a source on arrival although another one is before it
-  action bugConcatAsksWaitingSource: bool = all {
-    concatOrderMode == 1,
-    slot0 != SLOT_EMPTY,
-    slot1 == SLOT_EMPTY,
-    upstreamPulled,
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = SLOT_SUBSINK,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = false,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = downstreamAvailable,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = requested0,
-    requested1' = true,
-    headPromoted' = headPromoted,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = BugConcatAsksWaitingSource,
-  }
+  // Both sources have an element, and the one of the second source came first. Each demand takes the older element,
+  // and only the source that it came from is asked again.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:89-123
+  run flattenMergeEmitsInArrivalOrderTest = init
+    .then(downstreamPull)
+    .then(attachSubSinkSource)
+    .then(attachSubSinkSource)
+    .then(emitAndKeepSource)
+    .then(tailHoldsElement)
+    .then(headHoldsElement)
+    .expect(invariant and state.headHeld and state.tailHeld and not(state.requested0) and not(state.requested1))
+    .then(downstreamPull)
+    .expect(invariant and state.headHeld and not(state.tailHeld) and state.requested1 and state.emittedCount == 2)
+    .then(downstreamPull)
+    .expect(invariant and not(state.headHeld) and state.requested0 and state.emittedCount == 3)
 
-  // Bug 8: the head ends with its element, and a source that ended behind it leaves with it
-  action bugConcatReleasesEndedSourceEarly: bool = all {
-    concatOrderMode == 1,
-    canBeAsked(slot0),
-    slot1 == SLOT_ENDED,
-    not(upstreamClosed),
-    downstreamAvailable,
-    concatOrderMode' = concatOrderMode,
-    slot0' = SLOT_EMPTY,
-    slot1' = SLOT_EMPTY,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = true,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = false,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount + 1,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = false,
-    requested1' = false,
-    headPromoted' = false,
-    endedLeftEarly' = true,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = BugConcatReleasesEndedSourceEarly,
-  }
+  // The end of a source behind the head counts only with the next demand.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:293-343
+  run flattenConcatEndedWaitingSourceTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(attachSubSinkSource)
+    .then(attachSubSinkSource)
+    .then(waitingSourceEnds)
+    .then(onUpstreamFinish)
+    .then(emitFromActiveSource)
+    .expect(invariant and state.slot0 == Ended and not(state.stageCompleted))
+    .then(downstreamPull)
+    .expect(invariant and state.stageCompleted and state.emittedCount == 1)
 
-  // The failure of a waiting source ends the stage at once, as in FlattenMerge.
-  action bugConcatFailsForWaitingSource: bool = all {
-    concatOrderMode == 1,
-    canBeAsked(slot0),
-    canBeAsked(slot1),
-    concatOrderMode' = concatOrderMode,
-    slot0' = SLOT_EMPTY,
-    slot1' = SLOT_EMPTY,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = false,
-    upstreamClosed' = true,
-    downstreamAvailable' = false,
-    stageCompleted' = stageCompleted,
-    stageFailed' = true,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = false,
-    requested1' = false,
-    headPromoted' = false,
-    endedLeftEarly' = true,
-    headHeld' = headHeld,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = BugConcatFailsForWaitingSource,
-  }
+  // A failure behind the head counts only with the next demand.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:117-122
+  run flattenConcatFailedWaitingSourceTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(attachSubSinkSource)
+    .then(attachSubSinkSource)
+    .then(waitingSourceFails)
+    .then(emitFromActiveSource)
+    .expect(invariant and state.slot0 == FailedInside and not(state.stageFailed))
+    .then(downstreamPull)
+    .expect(invariant and state.stageFailed and state.emittedCount == 1)
 
-  // The next source becomes the first and is not asked before downstream requests.
-  action bugConcatForgetsPromotedSource: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    concatOrderMode == 1,
-    canBeAsked(slot1),
-    downstreamAvailable,
-    emittedCount < 3,
-    canBeAsked(slot0),
-    val emitSlot =
-      if (concatOrderMode == 1) 0
-      else if (slot0 == SLOT_PENDING_FUTURE and slot1 == SLOT_SUBSINK) 1
-      else 0
-    val activeBefore = slotOccupancy(slot0, slot1)
-    val follower = if (emitSlot == 0) slot1 else slot0
-    val slots = releaseEnded(follower, SLOT_EMPTY, false)
-    val nextS0 = slots._1
-    val nextS1 = slots._2
-    val activeAfter = slotOccupancy(nextS0, nextS1)
-    val resumePull = not(upstreamClosed) and shouldResumePullAfterRemove(activeBefore, CAPACITY)
-    val done = shouldCompleteOnDrain(upstreamClosed, activeAfter)
-    val violatedOrder = (concatOrderMode == 1 and emitSlot != 0 and slot0 != SLOT_EMPTY)
-    all {
-      concatOrderMode' = concatOrderMode,
-      slot0' = nextS0,
-      slot1' = nextS1,
-      extraOverflowSlots' = extraOverflowSlots,
-      upstreamPulled' = (upstreamPulled or resumePull),
-      upstreamClosed' = upstreamClosed,
-      downstreamAvailable' = false,
-      stageCompleted' = done,
-      stageFailed' = stageFailed,
-      droppedBeforeExecution' = droppedBeforeExecution,
-      emittedCount' = emittedCount + 1,
-      outOfOrderEmitCount' = if (violatedOrder) (outOfOrderEmitCount + 1) else outOfOrderEmitCount,
-      nullPushCount' = nullPushCount,
-      pushWithoutDemandCount' = pushWithoutDemandCount,
-      requested0' = false,
-      requested1' = false,
-      headPromoted' = (concatOrderMode == 1 and activeAfter > 0),
-      endedLeftEarly' = (endedLeftEarly or (follower == SLOT_ENDED and nextS0 != SLOT_ENDED)),
-      headHeld' = headHeld,
-      tailHeld' = tailHeld,
-      tailFirst' = tailFirst,
-      servedOutOfTurn' = servedOutOfTurn,
-      emittedAfterFail' = emittedAfterFail,
-      lastAction' = BugConcatForgetsPromotedSource,
-    }
-  }
+  // The main stream has ended and so has the only source, so nothing can fail the stage.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:235-242
+  run flattenConcatCannotFailBehindEndedSourceTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(attachSubSinkSource)
+    .then(attachSubSinkSource)
+    .then(waitingSourceEnds)
+    .then(onUpstreamFinish)
+    .then(emitFromActiveSource)
+    .expect(invariant and state.slot0 == Ended and state.slot1 == Free and state.upstreamClosed and isOpen(state))
+    .then(stopOrFailCancelsAllInflight)
+    .fail()
 
-  // Bug: head fails while holding an element, yet the stage emits the held element instead of failing at once.
-  action bugFailAfterEmittingHeldElement: bool = all {
-    not(stageCompleted),
-    not(stageFailed),
-    headHeld,
-    canBeAsked(slot0),
-    concatOrderMode' = concatOrderMode,
-    slot0' = SLOT_EMPTY,
-    slot1' = SLOT_EMPTY,
-    extraOverflowSlots' = 0,
-    upstreamPulled' = false,
-    upstreamClosed' = true,
-    downstreamAvailable' = false,
-    stageCompleted' = false,
-    stageFailed' = true,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount + 1,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = false,
-    requested1' = false,
-    headPromoted' = false,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = false,
-    tailHeld' = false,
-    tailFirst' = false,
-    servedOutOfTurn' = servedOutOfTurn,
-    emittedAfterFail' = true,
-    lastAction' = BugFailAfterEmittingHeldElement,
-  }
+  // The element of a source waits for the receiver, and the source fails: the element is lost.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1722-1725
+  run flattenConcatHeadFailsWhileHoldingElementTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(attachSubSinkSource)
+    .then(attachSubSinkSource)
+    .then(emitFromActiveSource)
+    .then(headHoldsElement)
+    .expect(invariant and state.headHeld and state.emittedCount == 1)
+    .then(headFailsWhileHoldingElement)
+    .expect(invariant and state.stageFailed and state.emittedCount == 1)
 
-  // Bug: FlattenMerge looks for a held element from its first slot on, so a fast first source starves
-  // the second one.
-  action bugMergeServesTheFirstSlot: bool = all {
-    headHeld,
-    tailHeld,
-    tailFirst,
-    concatOrderMode' = concatOrderMode,
-    slot0' = slot0,
-    slot1' = slot1,
-    extraOverflowSlots' = extraOverflowSlots,
-    upstreamPulled' = upstreamPulled,
-    upstreamClosed' = upstreamClosed,
-    downstreamAvailable' = downstreamAvailable,
-    stageCompleted' = stageCompleted,
-    stageFailed' = stageFailed,
-    droppedBeforeExecution' = droppedBeforeExecution,
-    emittedCount' = emittedCount + 1,
-    outOfOrderEmitCount' = outOfOrderEmitCount,
-    nullPushCount' = nullPushCount,
-    pushWithoutDemandCount' = pushWithoutDemandCount,
-    requested0' = canBeAsked(slot0),
-    requested1' = requested1,
-    headPromoted' = headPromoted,
-    endedLeftEarly' = endedLeftEarly,
-    headHeld' = false,
-    tailHeld' = tailHeld,
-    tailFirst' = tailFirst,
-    servedOutOfTurn' = true,
-    emittedAfterFail' = emittedAfterFail,
-    lastAction' = BugMergeServesTheFirstSlot,
-  }
+  // Nothing runs, and a source that is over with its first element takes no slot.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:294-309
+  run flattenReadsShownSourcesTest = init
+    .then(downstreamPull)
+    .then(addEmptySource)
+    .then(addWrappedEmptySource)
+    .then(addSingleSource)
+    .expect(invariant and state.emittedCount == 1 and occupied(state) == 0 and state.upstreamPulled)
+    .then(addSingleSource)
+    .then(addIterableSource)
+    .expect(invariant and state.slot0 == ShowsOne and state.slot1 == ShowsTwo and not(state.upstreamPulled))
+    .then(onUpstreamFinish)
+    .then(downstreamPull)
+    .then(downstreamPull)
+    .then(downstreamPull)
+    .expect(invariant and state.stageCompleted and state.emittedCount == 4 and state.ranCount == 0)
 
-  action mutantStep: bool = any { step, bugStopLeaksInflight }
+  // A source that shows more elements goes behind the other one after each of them.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:89-105
+  run flattenMergeRotatesShownSourcesTest = init
+    .then(downstreamPull)
+    .then(addSingleSource)
+    .then(addIterableSource)
+    .then(addIterableSource)
+    .then(downstreamPull)
+    .expect(invariant and state.slot0 == ShowsOne and state.slot1 == ShowsTwo and state.tailFirst)
+    .then(downstreamPull)
+    .expect(invariant and state.slot0 == ShowsOne and state.slot1 == ShowsOne and not(state.tailFirst))
+    .then(downstreamPull)
+    .expect(invariant and state.slot0 == ShowsOne and state.slot1 == Free and state.upstreamPulled)
 
-  // --- Positive witness runs ---
-  run flattenMergeBreadthAndDrainTest =
-    init
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(onUpstreamFinish)
-      .then(emitFromActiveSource)
-      .then(downstreamPull)
-      .then(emitFromActiveSource)
-      .expect(and {
-        invariant,
-        isValidBreadth(2),
-        not(isValidBreadth(0)),
-        totalActiveSources(1, 0, 1) == 2,
-        shouldResumePullAfterRemove(2, 2),
-        shouldCompleteOnDrain(true, 0),
-        stageCompleted,
-        emittedCount == 2,
-      })
+  // A concatenation takes all that its first source shows.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:87-115
+  run flattenConcatDrainsShownSourcesTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(addIterableSource)
+    .expect(invariant and state.slot0 == ShowsOne and state.emittedCount == 1)
+    .then(addIterableSource)
+    .then(downstreamPull)
+    .expect(invariant and state.slot0 == ShowsTwo and state.slot1 == Free and state.upstreamPulled)
+    .then(onUpstreamFinish)
+    .then(downstreamPull)
+    .then(downstreamPull)
+    .expect(invariant and state.stageCompleted and state.emittedCount == 4 and state.ranCount == 0)
 
-  // Explicitly exercises F1 -> F2 -> F1 Success(null) (slot0 stays F2!) -> S3 attaches at slot1 -> F2 completes -> S3 emits
-  run flattenConcatNullFutureAndOrderTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(addPendingFutureSource)
-      .then(addPendingFutureSource)
-      .then(inflightFutureSuccessNullCompletesSlot)
-      .then(attachSubSinkSource)
-      .expect(and {
-        invariant,
-        slot0 == SLOT_PENDING_FUTURE,
-        slot1 == SLOT_SUBSINK,
-      })
-      .then(inflightFutureSuccessNullCompletesSlot)
-      .then(emitFromActiveSource)
-      .then(onUpstreamFinish)
-      .expect(and {
-        invariant,
-        stageCompleted,
-        emittedCount == 1,
-        slotOccupancy(slot0, slot1) == 0,
-      })
+  // Sources that run and sources that show their elements stand in one queue.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala:391-416
+  run flattenMergeMixesShownAndRunningSourcesTest = init
+    .then(downstreamPull)
+    .then(attachSubSinkSource)
+    .then(addSingleSource)
+    .expect(invariant and state.slot0 == Runs and state.slot1 == Free and state.emittedCount == 1)
+    .then(addSingleSource)
+    .then(headHoldsElement)
+    .then(downstreamPull)
+    .expect(invariant and state.headHeld and state.slot1 == Free and state.emittedCount == 2)
+    .then(downstreamPull)
+    .expect(invariant and state.requested0 and state.emittedCount == 3 and state.ranCount == 1)
 
-  run stopCancelsAllInflightTest =
-    init
-      .then(downstreamPull)
-      .then(addPendingFutureSource)
-      .then(attachSubSinkSource)
-      .then(stopOrFailCancelsAllInflight)
-      .then(idle)
-      .expect(and {
-        invariant,
-        stageFailed,
-        slotOccupancy(slot0, slot1) == 0,
-      })
+  // The source behind a shown one is asked as soon as it becomes the head.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:301-343
+  run flattenConcatAsksTheSourceBehindAShownOneTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(addSingleSource)
+    .then(addSingleSource)
+    .then(attachSubSinkSource)
+    .expect(invariant and state.slot0 == ShowsOne and not(state.requested1))
+    .then(downstreamPull)
+    .expect(invariant and state.slot0 == Runs and state.requested0 and state.headPromoted)
 
-  run dropQueuedInflightOnCancelTest =
-    init
-      .then(downstreamPull)
-      .then(addPendingFutureSource)
-      .then(attachSubSinkSource)
-      .then(dropQueuedInflightOnCancel)
-      .then(idle)
-      .expect(and {
-        invariant,
-        droppedBeforeExecution,
-        stageCompleted,
-        slotOccupancy(slot0, slot1) == 0,
-      })
+  // A merge fails before the sources that came earlier are over.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:188-205
+  run flattenMergeFailsAtOnceForAShownFailureTest = init
+    .then(downstreamPull)
+    .then(attachSubSinkSource)
+    .then(addFailedSource)
+    .expect(invariant and state.stageFailed and state.emittedCount == 0)
 
-  // One source, then the next one: each is asked once for each request, and the second one as soon
-  // as it becomes the head.
-  run flattenConcatAsksOnRequestTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .expect(and { invariant, requested0, not(requested1) })
-      .then(emitAndKeepSource)
-      .expect(and { invariant, not(requested0), slot0 == SLOT_SUBSINK })
-      .then(downstreamPull)
-      .expect(requested0)
-      .then(emitFromActiveSource)
-      .expect(and { invariant, requested0, not(downstreamAvailable), slot1 == SLOT_EMPTY })
+  // A concatenation lets the sources before the failure go first.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala:136-150
+  run flattenConcatQueuesAShownFailureTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(attachSubSinkSource)
+    .then(addFailedSource)
+    .then(emitFromActiveSource)
+    .expect(invariant and state.slot0 == FailedInside and not(state.stageFailed))
+    .then(downstreamPull)
+    .expect(invariant and state.stageFailed and state.emittedCount == 1)
 
-  run flattenMergeAsksAgainTest =
-    init
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(emitAndKeepSource)
-      .expect(and { invariant, requested0, requested1, not(downstreamAvailable) })
+  // The demand is still there when the failure becomes the head.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala:168-183
+  run flattenConcatShownFailureBehindANullFutureTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(addPendingFutureSource)
+    .then(addFailedSource)
+    .expect(invariant and isOpen(state))
+    .then(inflightFutureSuccessNullCompletesSlot)
+    .expect(invariant and state.stageFailed and state.emittedCount == 0)
 
-  // Both sources hold an element, and the one of the second source came first. Each request emits the
-  // older element, and only the source that it came from is asked again.
-  run flattenMergeEmitsInArrivalOrderTest =
-    init
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(emitAndKeepSource)
-      .then(tailHoldsElement)
-      .then(headHoldsElement)
-      .expect(and { invariant, headHeld, tailHeld, not(requested0), not(requested1) })
-      .then(downstreamPull)
-      .expect(and { invariant, headHeld, not(tailHeld), not(requested0), requested1, emittedCount == 2 })
-      .then(downstreamPull)
-      .expect(and { invariant, not(headHeld), requested0, requested1, emittedCount == 3 })
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala:185-197
+  run flattenConcatShownElementBehindANullFutureTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(addPendingFutureSource)
+    .then(addSingleSource)
+    .then(onUpstreamFinish)
+    .then(inflightFutureSuccessNullCompletesSlot)
+    .expect(invariant and state.stageCompleted and state.emittedCount == 1)
 
-  // The end of a waiting source counts only when downstream requests again.
-  run flattenConcatEndedWaitingSourceTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(waitingSourceEnds)
-      .then(onUpstreamFinish)
-      .then(emitFromActiveSource)
-      .expect(and { invariant, slot0 == SLOT_ENDED, not(stageCompleted) })
-      .then(downstreamPull)
-      .expect(and { invariant, stageCompleted, emittedCount == 1 })
+  // With nothing before it, the failure ends a concatenation at once.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:210-215
+  run flattenConcatFailsAtOnceForTheOnlySourceTest = init
+    .then(selectConcatOrderMode)
+    .then(downstreamPull)
+    .then(addFailedSource)
+    .expect(invariant and state.stageFailed)
 
-  // A failure counts only when downstream requests again, also behind a source that ended.
-  run flattenConcatFailedWaitingSourceTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(waitingSourceFails)
-      .then(emitFromActiveSource)
-      .expect(and { invariant, slot0 == SLOT_FAILED, not(stageFailed) })
-      .then(downstreamPull)
-      .expect(and { invariant, stageFailed, emittedCount == 1 })
+  // fraktor-added: the negative control breaks the limit of the slots.
+  run bugExceedCapacityTest = init
+    .then(downstreamPull).then(attachSubSinkSource).then(attachSubSinkSource).then(bugExceedCapacity)
+    .expect(not(activeSourcesWithinCapacity) and not(invariant))
 
-  // With the outer source closed and the first one ended, nothing can fail the stage.
-  run flattenConcatCannotFailBehindEndedSourceTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(waitingSourceEnds)
-      .then(onUpstreamFinish)
-      .then(emitFromActiveSource)
-      .expect(and { invariant, slot0 == SLOT_ENDED, slot1 == SLOT_EMPTY, upstreamClosed, not(stageCompleted), not(stageFailed) })
-      .then(stopOrFailCancelsAllInflight)
-      .fail()
+  // fraktor-added: the negative control breaks the order of a concatenation.
+  run bugConcatEmitsOutOfOrderTest = init
+    .then(selectConcatOrderMode).then(downstreamPull).then(addPendingFutureSource).then(addPendingFutureSource)
+    .then(inflightFutureSuccessNullCompletesSlot).then(attachSubSinkSource).then(bugConcatEmitsOutOfOrder)
+    .expect(not(concatPreservesHeadOrder) and not(invariant))
 
-  // --- Negative-control runs ---
-  run bugExceedCapacityTest =
-    init
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(bugExceedCapacity)
-      .expect(not(activeSourcesWithinCapacity) and not(invariant))
+  // fraktor-added: the negative control emits `null`.
+  run bugPushNullOnFutureNullTest = init
+    .then(downstreamPull).then(addPendingFutureSource).then(bugPushNullOnFutureNull)
+    .expect(not(noNullEmittedFromFutureSource) and not(invariant))
 
-  run bugConcatEmitsOutOfOrderTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(addPendingFutureSource)
-      .then(addPendingFutureSource)
-      .then(inflightFutureSuccessNullCompletesSlot)
-      .then(attachSubSinkSource)
-      .then(bugConcatEmitsOutOfOrder)
-      .expect(not(concatPreservesHeadOrder) and not(invariant))
+  // fraktor-added: the negative control leaves a source behind.
+  run bugStopLeaksInflightTest = init
+    .then(downstreamPull).then(addPendingFutureSource).then(bugStopLeaksInflight)
+    .expect(not(stopDrainsAllInflightSources) and not(invariant))
 
-  run bugPushNullOnFutureNullTest =
-    init
-      .then(downstreamPull)
-      .then(addPendingFutureSource)
-      .then(bugPushNullOnFutureNull)
-      .expect(not(noNullEmittedFromFutureSource) and not(invariant))
+  // fraktor-added: the negative control emits without a demand.
+  run bugReentrantDoublePushTest = init
+    .then(downstreamPull).then(attachSubSinkSource).then(attachSubSinkSource).then(emitFromActiveSource)
+    .then(bugReentrantDoublePush)
+    .expect(not(noReentrantDoublePush) and not(invariant))
 
-  run bugStopLeaksInflightTest =
-    init
-      .then(downstreamPull)
-      .then(addPendingFutureSource)
-      .then(bugStopLeaksInflight)
-      .expect(not(stopDrainsAllInflightSources) and not(invariant))
+  // fraktor-added: the negative control asks without a demand.
+  run bugConcatReadsAheadTest = init
+    .then(selectConcatOrderMode).then(downstreamPull).then(attachSubSinkSource).then(bugConcatReadsAhead)
+    .expect(not(concatAsksOnRequestOrPromotion) and not(invariant))
 
-  run bugReentrantDoublePushTest =
-    init
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(emitFromActiveSource)
-      .then(bugReentrantDoublePush)
-      .expect(not(noReentrantDoublePush) and not(invariant))
+  // fraktor-added: the negative control asks a source that is not the head.
+  run bugConcatAsksWaitingSourceTest = init
+    .then(selectConcatOrderMode).then(downstreamPull).then(attachSubSinkSource).then(bugConcatAsksWaitingSource)
+    .expect(not(concatAsksOnlyTheHead) and not(invariant))
 
-  run bugConcatReadsAheadTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(bugConcatReadsAhead)
-      .expect(not(concatAsksOnRequestOrPromotion) and not(invariant))
+  // fraktor-added: the negative control lets a source go before its turn.
+  run bugConcatReleasesEndedSourceEarlyTest = init
+    .then(selectConcatOrderMode).then(downstreamPull).then(attachSubSinkSource).then(attachSubSinkSource)
+    .then(waitingSourceEnds).then(bugConcatReleasesEndedSourceEarly)
+    .expect(not(endedSourceLeavesOnRequest) and not(invariant))
 
-  run bugConcatAsksWaitingSourceTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(bugConcatAsksWaitingSource)
-      .expect(not(concatAsksOnlyTheHead) and not(invariant))
+  // fraktor-added: the negative control fails before the turn of the source.
+  run bugConcatFailsForWaitingSourceTest = init
+    .then(selectConcatOrderMode).then(downstreamPull).then(attachSubSinkSource).then(attachSubSinkSource)
+    .then(bugConcatFailsForWaitingSource)
+    .expect(not(endedSourceLeavesOnRequest) and not(invariant))
 
-  run bugConcatReleasesEndedSourceEarlyTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(waitingSourceEnds)
-      .then(bugConcatReleasesEndedSourceEarly)
-      .expect(not(endedSourceLeavesOnRequest) and not(invariant))
+  // fraktor-added: the negative control does not ask the new head.
+  run bugConcatForgetsPromotedSourceTest = init
+    .then(selectConcatOrderMode).then(downstreamPull).then(attachSubSinkSource).then(attachSubSinkSource)
+    .then(bugConcatForgetsPromotedSource)
+    .expect(not(promotedSourceIsAsked) and not(invariant))
 
-  run bugConcatFailsForWaitingSourceTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(bugConcatFailsForWaitingSource)
-      .expect(not(endedSourceLeavesOnRequest) and not(invariant))
+  // fraktor-added: the negative control serves the younger element.
+  run bugMergeServesTheFirstSlotTest = init
+    .then(downstreamPull).then(attachSubSinkSource).then(attachSubSinkSource).then(emitAndKeepSource)
+    .then(tailHoldsElement).then(headHoldsElement).then(bugMergeServesTheFirstSlot)
+    .expect(not(mergeServesArrivalOrder) and not(invariant))
 
-  run bugConcatForgetsPromotedSourceTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(bugConcatForgetsPromotedSource)
-      .expect(not(promotedSourceIsAsked) and not(invariant))
+  // fraktor-added: the negative control emits an element of a source that failed.
+  run bugFailAfterEmittingHeldElementTest = init
+    .then(selectConcatOrderMode).then(downstreamPull).then(attachSubSinkSource).then(attachSubSinkSource)
+    .then(emitFromActiveSource).then(headHoldsElement).then(bugFailAfterEmittingHeldElement)
+    .expect(not(noEmitAfterHeadFailure) and not(invariant))
 
-  // Head source holds an element without downstream demand and fails: stage fails at once without emitting.
-  run flattenConcatHeadFailsWhileHoldingElementTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(emitFromActiveSource)
-      .then(headHoldsElement)
-      .expect(and { invariant, headHeld, not(downstreamAvailable), emittedCount == 1 })
-      .then(headFailsWhileHoldingElement)
-      .expect(and { invariant, stageFailed, not(headHeld), emittedCount == 1, slotOccupancy(slot0, slot1) == 0 })
+  // fraktor-added: the negative control materializes a source that shows its element.
+  run bugShownSourceRunsTest = init
+    .then(downstreamPull).then(bugShownSourceRuns)
+    .expect(not(onlySourcesThatShowNothingRun) and not(invariant))
 
-  run bugMergeServesTheFirstSlotTest =
-    init
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(emitAndKeepSource)
-      .then(tailHoldsElement)
-      .then(headHoldsElement)
-      .then(bugMergeServesTheFirstSlot)
-      .expect(not(mergeServesArrivalOrder) and not(invariant))
+  // fraktor-added: the negative control keeps the slot of a source that is over.
+  run bugEmittedSingleKeepsItsSlotTest = init
+    .then(downstreamPull).then(bugEmittedSingleKeepsItsSlot)
+    .expect(not(mergeKeepsNoSourceThatIsOver) and not(invariant))
 
-  run bugFailAfterEmittingHeldElementTest =
-    init
-      .then(selectConcatOrderMode)
-      .then(downstreamPull)
-      .then(attachSubSinkSource)
-      .then(attachSubSinkSource)
-      .then(emitFromActiveSource)
-      .then(headHoldsElement)
-      .then(bugFailAfterEmittingHeldElement)
-      .expect(not(noEmitAfterHeadFailure) and not(invariant))
+  // fraktor-added: the negative control lets a merge go on behind a failure.
+  run bugMergeQueuesAShownFailureTest = init
+    .then(downstreamPull).then(attachSubSinkSource).then(bugMergeQueuesAShownFailure)
+    .expect(not(mergeKeepsNoSourceThatIsOver) and not(invariant))
+
+  // fraktor-added: the negative control does not let the first source of a concatenation go on.
+  run bugConcatFailsForAShownFailureBehindAnotherTest = init
+    .then(selectConcatOrderMode).then(downstreamPull).then(attachSubSinkSource)
+    .then(bugConcatFailsForAShownFailureBehindAnother)
+    .expect(not(endedSourceLeavesOnRequest) and not(invariant))
+
+  // fraktor-added: the negative control takes two elements in a row from one of two sources.
+  run bugMergeDrainsAShownSourceTest = init
+    .then(downstreamPull).then(addSingleSource).then(addIterableSource).then(addIterableSource).then(downstreamPull)
+    .then(bugMergeDrainsAShownSource)
+    .expect(not(mergeServesArrivalOrder) and not(invariant))
 }

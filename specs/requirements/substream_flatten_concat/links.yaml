@@ -113,7 +113,7 @@ scenarios:
     - flattenConcatHeadFailsWhileHoldingElementTest
     - bugFailAfterEmittingHeldElementTest
     quint_invariants:
-    - endedSourceWaitsOnlyWithoutRequest
+    - requestNeverWaitsAtAHeadThatIsReady
     - endedSourceLeavesOnRequest
     - headHeldConsistent
     - noEmitAfterHeadFailure
@@ -145,6 +145,50 @@ scenarios:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:89-93
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:216-224
+  SCN-SFC-008:
+    quint_runs:
+    - flattenReadsShownSourcesTest
+    - flattenMergeRotatesShownSourcesTest
+    - flattenConcatDrainsShownSourcesTest
+    - flattenMergeMixesShownAndRunningSourcesTest
+    - flattenConcatAsksTheSourceBehindAShownOneTest
+    - flattenConcatShownElementBehindANullFutureTest
+    quint_invariants:
+    - onlySourcesThatShowNothingRun
+    - shownSourceOfAMergeIsReady
+    - shownSourceIsNotAsked
+    - mergeKeepsNoSourceThatIsOver
+    - mergeServesArrivalOrder
+    quint_actions:
+    - addEmptySource
+    - addWrappedEmptySource
+    - addSingleSource
+    - addIterableSource
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat.json, mbt-replays/stream-substream-flatten-concat-walks.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::flatten_runs_replay_on_stage
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::flatten_walks_replay_on_stage
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:127-186
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:139-216
+  SCN-SFC-009:
+    quint_runs:
+    - flattenMergeFailsAtOnceForAShownFailureTest
+    - flattenConcatQueuesAShownFailureTest
+    - flattenConcatShownFailureBehindANullFutureTest
+    - flattenConcatFailsAtOnceForTheOnlySourceTest
+    quint_invariants:
+    - mergeKeepsNoSourceThatIsOver
+    - endedSourceLeavesOnRequest
+    quint_actions:
+    - addFailedSource
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat.json, mbt-replays/stream-substream-flatten-concat-walks.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::flatten_runs_replay_on_stage
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::flatten_walks_replay_on_stage
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:188-205
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:210-215
 negative_control_runs:
   bugExceedCapacityTest:
     ears_ids:
@@ -211,6 +255,36 @@ negative_control_runs:
     - EARS-SFC-008
     breaks:
     - mergeServesArrivalOrder
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugShownSourceRunsTest:
+    ears_ids:
+    - EARS-SFC-009
+    breaks:
+    - onlySourcesThatShowNothingRun
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugEmittedSingleKeepsItsSlotTest:
+    ears_ids:
+    - EARS-SFC-009
+    breaks:
+    - mergeKeepsNoSourceThatIsOver
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugMergeDrainsAShownSourceTest:
+    ears_ids:
+    - EARS-SFC-009
+    breaks:
+    - mergeServesArrivalOrder
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugMergeQueuesAShownFailureTest:
+    ears_ids:
+    - EARS-SFC-010
+    breaks:
+    - mergeKeepsNoSourceThatIsOver
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugConcatFailsForAShownFailureBehindAnotherTest:
+    ears_ids:
+    - EARS-SFC-010
+    breaks:
+    - endedSourceLeavesOnRequest
     mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
@@ -457,31 +531,31 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
   case: work with optimized Source.single when slow demand
   scenarios:
-  - SCN-SFC-001
+  - SCN-SFC-008
   gaps:
   - GAP-SFC-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
   case: work with mix of Source.single and other sources when slow demand
   scenarios:
-  - SCN-SFC-001
+  - SCN-SFC-008
   gaps:
   - GAP-SFC-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
   case: 'work with value presented sources with breadth: $b'
   scenarios:
-  - SCN-SFC-001
+  - SCN-SFC-008
   gaps:
   - GAP-SFC-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
   case: 'work with generated value presented sources with breadth: $b '
   scenarios:
-  - SCN-SFC-001
+  - SCN-SFC-008
   gaps:
   - GAP-SFC-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
   case: work with value presented failed sources
   scenarios:
-  - SCN-SFC-003
+  - SCN-SFC-009
   gaps:
   - GAP-SFC-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
@@ -493,13 +567,13 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
   case: avoid pre-materialization for value-presented sources, breadth = $breadth
   scenarios:
-  - SCN-SFC-001
+  - SCN-SFC-008
   gaps:
   - GAP-SFC-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
   case: only materialize non-value-presented inner sources, breadth = $breadth
   scenarios:
-  - SCN-SFC-001
+  - SCN-SFC-008
   gaps:
   - GAP-SFC-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala

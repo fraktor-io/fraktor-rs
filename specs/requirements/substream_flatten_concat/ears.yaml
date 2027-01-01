@@ -68,3 +68,19 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:89-93
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:216-224
+- id: EARS-SFC-009
+  parent: SRS-SFC-001
+  pattern: event_driven
+  text: 実行せずに要素が分かるソース（空・単一・反復可能）が届いたとき、ステージは当該ソースを実体化せずに要素を直接読み、下流の要求があり待機中のソースが無ければ直ちに送出し、要素を出し切ったソースにはスロットを割り当てないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:127-186
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:139-216
+- id: EARS-SFC-010
+  parent: SRS-SFC-001
+  pattern: event_driven
+  text: 実行せずに失敗が分かるソースが届いたとき、FlattenMerge は直ちに失敗し、FlattenConcat は先行するソースがあればそれらの要素を送出した後に失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:188-205
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:210-215
