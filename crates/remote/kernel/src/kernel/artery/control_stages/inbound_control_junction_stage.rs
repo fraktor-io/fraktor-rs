@@ -19,6 +19,7 @@
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 use core::{marker::PhantomData, mem};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::sync::{Arc, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_domain::artery_control_stage::{route_inbound_control, InboundControlAction as Route};
@@ -57,7 +58,7 @@ impl<M> InboundControlJunctionStage<M> {
 
 struct Subject<M> {
   junction: InboundControlJunction,
-  observers: BTreeMap<u64, ControlMessageObserver<M>>,
+  observers: DropOneByOne<BTreeMap<u64, ControlMessageObserver<M>>>,
 }
 
 struct Junction<M>(Arc<LockCell<Subject<M>>>);
@@ -111,7 +112,7 @@ impl<M: Send + 'static> FlowStage for InboundControlJunctionStage<M> {
     logic.set_attributes(cx.inherited());
 
     logic.set_label("InboundControlJunction");
-    let subject = Subject { junction: InboundControlJunction::new(), observers: BTreeMap::new() };
+    let subject = Subject { junction: InboundControlJunction::new(), observers: DropOneByOne::default() };
     let state = Arc::new(LockCell::new(SpinLockFactory.new_lock(), subject));
     let add = state.clone();
     let attach = logic.async_callback(move |_, (observer, ready): Registration<M>| {
@@ -140,7 +141,7 @@ impl<M: Send + 'static> FlowStage for InboundControlJunctionStage<M> {
         s.junction.stop();
         mem::take(&mut s.observers)
       });
-      for observer in observers.into_values() {
+      for (_, observer) in observers {
         observer(None);
       }
     });

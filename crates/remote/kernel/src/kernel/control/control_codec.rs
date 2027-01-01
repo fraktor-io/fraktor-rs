@@ -252,7 +252,7 @@ impl ControlCodec {
     let (from, origin_uid, version, entries) =
       ArteryMessageSerializer::decode_compression_advertisement(payload, max_entries, |text| Arc::from(text))
         .map_err(|_| EnvelopeError::InvalidControlPayload)?;
-    let table = CompressionTable::new(origin_uid, Self::table_version(version)?, entries);
+    let table = CompressionTable::new(origin_uid, Self::table_version(version)?, entries.into_inner());
     Ok(CompressionMessage::Advertisement { kind, from, table })
   }
 

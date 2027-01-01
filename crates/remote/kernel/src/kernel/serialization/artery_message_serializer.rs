@@ -20,6 +20,7 @@
 use alloc::{borrow::Cow, format, string::String, vec::Vec};
 
 use fraktor_actor_domain::actor::Address;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::WeakActorSystem},
   message::Message,
@@ -50,7 +51,7 @@ use crate::kernel::{
   envelope::EnvelopeError,
 };
 
-type DecodedAdvertisement<T> = (UniqueAddress, u64, i8, Vec<(T, u32)>);
+type DecodedAdvertisement<T> = (UniqueAddress, u64, i8, DropOneByOne<Vec<(T, u32)>>);
 
 /// Wire serializer for Artery control messages (`serializer id = 17`).
 ///
@@ -301,7 +302,7 @@ impl ArteryMessageSerializer {
     let (keys, values) = Self::collect_compression_entries(&payload)?;
     Self::validate_compression_counts(keys.len(), values.len(), max_entries)?;
     let entries = keys.into_iter().zip(values).map(|(k, v)| (key_deserializer(&k), v)).collect();
-    Ok((from, origin_uid, version, entries))
+    Ok((from, origin_uid, version, DropOneByOne(entries)))
   }
 
   fn collect_compression_entries<'a>(
@@ -571,7 +572,7 @@ impl ArteryMessageSerializer {
           self.deserialize_actor_ref(text)
         })
         .map(|(from, origin_uid, version, entries)| {
-          Message::new(ActorRefCompressionAdvertisement::new(from, origin_uid, version, entries))
+          Message::new(ActorRefCompressionAdvertisement::new(from, origin_uid, version, entries.into_inner()))
         }),
       ),
       | Self::ACTOR_REF_COMPRESSION_ADVERTISEMENT_ACK_MANIFEST => Some(
@@ -583,7 +584,7 @@ impl ArteryMessageSerializer {
           String::from(text)
         })
         .map(|(from, origin_uid, version, entries)| {
-          Message::new(ClassManifestCompressionAdvertisement::new(from, origin_uid, version, entries))
+          Message::new(ClassManifestCompressionAdvertisement::new(from, origin_uid, version, entries.into_inner()))
         }),
       ),
       | Self::CLASS_MANIFEST_COMPRESSION_ADVERTISEMENT_ACK_MANIFEST => Some(

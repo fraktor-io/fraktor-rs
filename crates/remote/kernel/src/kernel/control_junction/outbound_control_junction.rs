@@ -19,12 +19,13 @@
 use alloc::{collections::VecDeque, vec::Vec};
 
 use super::{JunctionMessage, OutboundControlAction};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
 /// Injects side-channel control messages into the outbound stream with bounded control buffering.
 #[derive(Debug)]
 pub struct OutboundControlJunction<M> {
   max_control_buffer_size: usize,
-  buffer: VecDeque<JunctionMessage<M>>,
+  buffer: DropOneByOne<VecDeque<JunctionMessage<M>>>,
   demand: usize,
   upstream_pulled: bool,
   stopped: bool,
@@ -37,7 +38,7 @@ impl<M> OutboundControlJunction<M> {
   pub const fn new(max_control_buffer_size: usize) -> Self {
     Self {
       max_control_buffer_size,
-      buffer: VecDeque::new(),
+      buffer: DropOneByOne(VecDeque::new()),
       demand: 0,
       upstream_pulled: false,
       stopped: false,

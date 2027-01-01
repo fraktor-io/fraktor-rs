@@ -16,7 +16,7 @@
 
 //! The registry that several threads share (`DefaultFailureDetectorRegistry.scala:21-99`).
 
-use alloc::{collections::BTreeMap, string::String};
+use alloc::string::String;
 
 use fraktor_actor_kernel::kernel::sync::{switch::Switch, Arc};
 
@@ -61,7 +61,7 @@ where
   #[must_use]
   pub fn new(detector_factory: F, resource_name: fn(&K) -> String) -> Self {
     Self {
-      resource_to_failure_detector: AtomicReference::new(BTreeMap::new()),
+      resource_to_failure_detector: AtomicReference::new(Table::default()),
       creation_lock: Switch::new(false),
       leftovers: CreationLeftovers::new(),
       detector_factory,
@@ -133,7 +133,7 @@ where
   pub fn reset(&self) {
     loop {
       let old_table = self.resource_to_failure_detector.get();
-      if self.resource_to_failure_detector.compare_and_set(&old_table, BTreeMap::new()) {
+      if self.resource_to_failure_detector.compare_and_set(&old_table, Table::default()) {
         self.leftovers.release(old_table);
         return;
       }

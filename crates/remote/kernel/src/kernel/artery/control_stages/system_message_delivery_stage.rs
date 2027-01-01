@@ -23,6 +23,7 @@ mod tests;
 use alloc::{boxed::Box, format, vec::Vec};
 use core::time::Duration;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::sync::{Arc, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_domain::{
@@ -92,7 +93,7 @@ impl<M> State<M> {
   /// Notes the `current` incarnation before a message is numbered. Like the three functions below, it
   /// returns the payloads for the dead letters and frees the entries it lets go of after the section.
   fn observe_incarnation(cell: &LockCell<Self>, current: u32) -> Vec<Arc<M>> {
-    let mut released = Vec::new();
+    let mut released = DropOneByOne::default();
     cell.with(|s| {
       s.delivery.observe_incarnation_into(current, &mut released);
       s.delivery.take_dead_letters()
@@ -101,7 +102,7 @@ impl<M> State<M> {
 
   /// Handles a clear notice for the incarnation `notice`.
   fn clear(cell: &LockCell<Self>, notice: u32, current: u32) -> Vec<Arc<M>> {
-    let mut released = Vec::new();
+    let mut released = DropOneByOne::default();
     cell.with(|s| {
       s.delivery.clear_into(notice, current, &mut released);
       s.delivery.take_dead_letters()
@@ -110,13 +111,13 @@ impl<M> State<M> {
 
   /// Takes the next entry to resend.
   fn resend(cell: &LockCell<Self>, current: u32) -> (Option<DeliveryItem<Arc<M>>>, Vec<Arc<M>>) {
-    let mut released = Vec::new();
+    let mut released = DropOneByOne::default();
     cell.with(|s| (s.delivery.resend_into(current, &mut released), s.delivery.take_dead_letters()))
   }
 
   /// Stops the delivery.
   fn stop(cell: &LockCell<Self>) -> Vec<Arc<M>> {
-    let mut released = Vec::new();
+    let mut released = DropOneByOne::default();
     cell.with(|s| {
       s.delivery.stop_into(&mut released);
       s.delivery.take_dead_letters()
@@ -125,7 +126,7 @@ impl<M> State<M> {
 
   /// Applies `reply` and returns whether the window is empty and whether the stage stopped.
   fn apply_reply(cell: &LockCell<Self>, reply: SystemMessageReply, now: i64) -> (bool, bool) {
-    let mut released = Vec::new();
+    let mut released = DropOneByOne::default();
     cell.with(|s| {
       let d = &mut s.delivery;
       if reply.kind() == ReplyKind::Ack || reply.seq_no().is_at_most(d.window().highest()) {
@@ -138,7 +139,7 @@ impl<M> State<M> {
 
   /// Notes the end of the upstream and returns whether the stage stopped.
   fn finish(cell: &LockCell<Self>) -> bool {
-    let mut released = Vec::new();
+    let mut released = DropOneByOne::default();
     cell.with(|s| {
       s.delivery.upstream_finished_into(&mut released);
       s.delivery.phase().is_stopped()

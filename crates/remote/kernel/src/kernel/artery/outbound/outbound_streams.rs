@@ -19,6 +19,7 @@
 use alloc::{boxed::Box, format, vec::Vec};
 use core::{future::poll_fn, mem::replace, time::Duration};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::{
   actor::scheduler::{Scheduler, TaskExecutor},
   bytes::byte_string::ByteString,
@@ -66,7 +67,7 @@ mod tests;
 type Encoder<T> = dyn Fn(StreamId) -> Flow<T, ByteString, NotUsed> + Send + Sync;
 
 /// The queue of the first lane of a run, the ones of the other lanes, and the end of the run.
-type RunningLanes<T> = (SendQueueHandle<T>, Vec<SendQueueHandle<T>>, RunCompletion);
+type RunningLanes<T> = (SendQueueHandle<T>, DropOneByOne<Vec<SendQueueHandle<T>>>, RunCompletion);
 
 /// What happens to a message that is offered to a lane.
 enum Offered<T> {
@@ -374,7 +375,7 @@ impl<T: Send + 'static> OutboundStreams<T> {
     lane.renew_later_queues();
     let (running, later, completed) = if lane.has_one_queue() {
       let (running, completed) = source.to_mat(self.transport.sink(stream), Keep::both).run(materializer)?;
-      (running, Vec::new(), RunCompletion::new(Vec::new(), completed))
+      (running, DropOneByOne::default(), RunCompletion::new(Vec::new(), completed))
     } else {
       self.run_lanes(lane, source, &kill_switch, materializer).inspect_err(|error| kill_switch.abort(error.clone()))?
     };
@@ -461,7 +462,7 @@ impl<T: Send + 'static> OutboundStreams<T> {
     let (later, later_ends): (Vec<_>, Vec<_>) = later.into_iter().unzip();
     let completed = RunCompletion::new([first_end].into_iter().chain(later_ends).collect(), transport);
     completed.tear_down_together(kill_switch, &self.executor);
-    Ok((first, later, completed))
+    Ok((first, DropOneByOne(later), completed))
   }
 
   /// Hands the messages of `queue` to the listener.

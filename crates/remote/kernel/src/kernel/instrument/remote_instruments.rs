@@ -20,6 +20,7 @@ use alloc::{boxed::Box, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_remote_domain::{
   envelope_header::LeWord,
   framing::FrameLimits,
@@ -41,7 +42,7 @@ type Clock = Box<dyn Fn() -> u64 + Send>;
 
 /// The instruments of an encoder or decoder, sorted by identifier.
 pub struct RemoteInstruments<M> {
-  instruments: Vec<Box<dyn RemoteInstrument<M>>>,
+  instruments: DropOneByOne<Vec<Box<dyn RemoteInstrument<M>>>>,
   log: DiagnosticLog,
   clock: Clock,
   times_serialization: bool,
@@ -56,9 +57,12 @@ impl<M> RemoteInstruments<M> {
     clock: impl RemoteClockPort + Send + 'static,
     log: impl FnMut(InstrumentDiagnostic<'_>) + Send + 'static,
   ) -> Self {
-    instruments.sort_by_key(|instrument| instrument.identifier());
-    let times_serialization = instruments.iter().any(|instrument| instrument.serialization_timing_enabled());
-    Self { instruments, log: Box::new(log), clock: Box::new(move || clock.now_nanos()), times_serialization }
+    // An instrument may panic when it is asked, and the others then drop while that panic unwinds.
+    let mut sorted = DropOneByOne(Vec::new());
+    sorted.append(&mut instruments);
+    sorted.sort_by_key(|instrument| instrument.identifier());
+    let times_serialization = sorted.iter().any(|instrument| instrument.serialization_timing_enabled());
+    Self { instruments: sorted, log: Box::new(log), clock: Box::new(move || clock.now_nanos()), times_serialization }
   }
 
   /// The `configured` instruments and, when `log-frame-size-exceeding` is on in `settings`, a
@@ -86,7 +90,12 @@ impl<M> RemoteInstruments<M> {
   /// No instruments, which a connection has until it is given some.
   #[must_use]
   pub(crate) fn none() -> Self {
-    Self { instruments: Vec::new(), log: Box::new(|_| {}), clock: Box::new(|| 0), times_serialization: false }
+    Self {
+      instruments: DropOneByOne::default(),
+      log: Box::new(|_| {}),
+      clock: Box::new(|| 0),
+      times_serialization: false,
+    }
   }
 
   /// When the serialization starts, or 0 when no instrument wants its time (`Codecs.scala:153,676`).
@@ -106,7 +115,7 @@ impl<M> RemoteInstruments<M> {
   /// Whether there is no instrument.
   #[must_use]
   pub const fn is_empty(&self) -> bool {
-    self.instruments.is_empty()
+    self.instruments.0.is_empty()
   }
 
   /// Whether an instrument wants the time of serialization (`timeSerialization`).
@@ -123,7 +132,7 @@ impl<M> RemoteInstruments<M> {
   #[must_use]
   pub fn serialize(&mut self, message: &InstrumentedMessage<'_, M>, room: usize) -> Option<Vec<u8>> {
     let mut section = Vec::new();
-    for instrument in &mut self.instruments {
+    for instrument in self.instruments.iter_mut() {
       let start = section.len();
       if let Err(error) = Self::write_entry(instrument.as_mut(), message, &mut section, room - start) {
         section.truncate(start);
@@ -190,7 +199,7 @@ impl<M> RemoteInstruments<M> {
 
   /// One pass over the entries and the instruments; `None` when an entry runs past the frame.
   fn read_entries(&mut self, message: &InstrumentedMessage<'_, M>, entries: &mut MetadataEntries<'_>) -> Option<()> {
-    for local in &mut self.instruments {
+    for local in self.instruments.iter_mut() {
       let id = local.identifier();
       loop {
         if entries.is_finished() {
@@ -218,7 +227,7 @@ impl<M> RemoteInstruments<M> {
 
   /// Tells every instrument that `message` goes onto the wire with `size` bytes.
   pub fn message_sent(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration) {
-    for instrument in &mut self.instruments {
+    for instrument in self.instruments.iter_mut() {
       if let Err(error) = instrument.message_sent(message, size, time) {
         (self.log)(InstrumentDiagnostic::SentFailed(instrument.identifier(), error));
       }
@@ -227,7 +236,7 @@ impl<M> RemoteInstruments<M> {
 
   /// Tells every instrument that `message` of `size` bytes was deserialized.
   pub fn message_received(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration) {
-    for instrument in &mut self.instruments {
+    for instrument in self.instruments.iter_mut() {
       if let Err(error) = instrument.message_received(message, size, time) {
         (self.log)(InstrumentDiagnostic::ReceivedFailed(instrument.identifier(), error));
       }

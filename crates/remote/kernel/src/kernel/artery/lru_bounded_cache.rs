@@ -28,6 +28,7 @@ pub use lru_bounded_cache_error::LruBoundedCacheError;
 pub use lru_cache_policy::LruCachePolicy;
 
 use alloc::{vec, vec::Vec};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
 /// Bounded Robin-Hood hash cache that evicts stale entries instead of resizing.
 #[derive(Debug)]
@@ -36,8 +37,8 @@ pub struct LruBoundedCache<K, V, P> {
   mask: usize,
   evict_age_threshold: i32,
   epoch: i32,
-  keys: Vec<Option<K>>,
-  values: Vec<Option<V>>,
+  keys: DropOneByOne<Vec<Option<K>>>,
+  values: DropOneByOne<Vec<Option<V>>>,
   hashes: Vec<i32>,
   epochs: Vec<i32>,
   policy: P,
@@ -70,8 +71,8 @@ where
       mask: capacity - 1,
       evict_age_threshold: threshold,
       epoch,
-      keys: (0..capacity).map(|_| None).collect(),
-      values: (0..capacity).map(|_| None).collect(),
+      keys: empty_slots(capacity),
+      values: empty_slots(capacity),
       hashes: vec![0; capacity],
       epochs: vec![epoch.wrapping_sub(threshold); capacity],
       policy,
@@ -198,4 +199,10 @@ where
       pos = (pos + 1) & self.mask;
     }
   }
+}
+
+fn empty_slots<T>(capacity: usize) -> DropOneByOne<Vec<Option<T>>> {
+  let mut slots = DropOneByOne(Vec::with_capacity(capacity));
+  slots.resize_with(capacity, || None);
+  slots
 }

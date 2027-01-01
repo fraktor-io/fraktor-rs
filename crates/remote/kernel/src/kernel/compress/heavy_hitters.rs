@@ -21,6 +21,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::borrow::Borrow;
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_remote_domain::compression_table::HeavyHitterCapacity;
 
 use super::heavy_hitters_error::HeavyHittersError;
@@ -34,7 +35,7 @@ use super::sketch_hashable::SketchHashable;
 pub(crate) struct HeavyHitters<T> {
   capacity: HeavyHitterCapacity,
   hashes: Vec<i32>,
-  items: Vec<Option<T>>,
+  items: DropOneByOne<Vec<Option<T>>>,
   heap_index: Vec<Option<usize>>,
   weights: Vec<i64>,
   heap: Vec<Option<usize>>,
@@ -45,7 +46,7 @@ impl<T: Eq + SketchHashable> HeavyHitters<T> {
   pub(crate) fn with_capacity(capacity: HeavyHitterCapacity) -> Self {
     let table_cap = capacity.table_capacity() as usize;
     let heap_cap = capacity.adjusted_max() as usize;
-    let mut items = Vec::with_capacity(table_cap);
+    let mut items = DropOneByOne(Vec::with_capacity(table_cap));
     items.resize_with(table_cap, || None);
     Self {
       capacity,

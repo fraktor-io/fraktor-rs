@@ -95,7 +95,7 @@ impl DaemonCore {
       if early.is_empty() {
         break;
       }
-      for (sender, message) in &early {
+      for (sender, message) in early.iter() {
         steps.run(|| self.handle(sender.as_ref(), message, this));
       }
     }

@@ -23,6 +23,7 @@ use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::{mem::take, time::Duration};
 
 use fraktor_actor_domain::actor::Address;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_remote_domain::{
   association_state::{InboundDeliveryDecision, UidRegistrationDecision},
   handshake::{HandshakeAcceptance, HandshakeKind, HandshakePhase},
@@ -51,7 +52,7 @@ pub struct AssociationRegistry<M> {
   settings: HandshakeSettings,
   artery_settings: Option<ArterySettings>,
   next_id: u32,
-  associations: BTreeMap<u32, RemoteAssociation<M>>,
+  associations: DropOneByOne<BTreeMap<u32, RemoteAssociation<M>>>,
   address_to_id: BTreeMap<Address, u32>,
   endpoint_ids: BTreeMap<EndpointKey, Vec<u32>>,
   uid_owners: BTreeMap<u64, u32>,
@@ -69,7 +70,7 @@ impl<M> AssociationRegistry<M> {
       settings,
       artery_settings: None,
       next_id: 1,
-      associations: BTreeMap::new(),
+      associations: DropOneByOne(BTreeMap::new()),
       address_to_id: BTreeMap::new(),
       endpoint_ids: BTreeMap::new(),
       uid_owners: BTreeMap::new(),
@@ -336,7 +337,7 @@ impl<M> AssociationRegistry<M> {
     let (removed, kept) = take(&mut self.associations)
       .into_iter()
       .partition::<BTreeMap<_, _>, _>(|(_, association)| association.is_unused(now_nanos, after_nanos));
-    self.associations = kept;
+    self.associations = DropOneByOne(kept);
     self.address_to_id.retain(|_, id| !removed.contains_key(id));
     self.uid_owners.retain(|_, id| !removed.contains_key(id));
     self.endpoint_ids.retain(|_, ids| {

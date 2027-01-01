@@ -23,6 +23,7 @@ use alloc::{
 };
 
 use fraktor_actor_domain::actor::Address;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::{ActorRef, WeakActorRef},
   message::Message,
@@ -39,7 +40,7 @@ pub(super) struct DaemonTable {
   /// The reference of the daemon, once it is registered.
   pub(super) this: Option<WeakActorRef>,
   /// What has come before the daemon knew its reference, with the senders.
-  pub(super) early: Vec<(Option<ActorRef>, Message)>,
+  pub(super) early: DropOneByOne<Vec<(Option<ActorRef>, Message)>>,
   /// The current child of each name (`children` of Pekko's `VirtualPathContainer`).
   names: BTreeMap<String, RemoteActorRefId>,
   /// Every child of a supervisor, also one whose name has gone to another child (`parent2children`).

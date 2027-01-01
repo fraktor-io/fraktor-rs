@@ -18,6 +18,7 @@
 
 use alloc::{collections::BTreeSet, string::String, vec::Vec};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::{
   actor::{deploy::Deploy, error::ConfigurationError, Props},
   message::Message,
@@ -30,12 +31,17 @@ use fraktor_actor_kernel::kernel::{
 pub struct RemoteProps {
   class_name: String,
   canonical_name: String,
-  args: Vec<Message>,
+  args: DropOneByOne<Vec<Message>>,
   props: Props,
 }
 
 impl RemoteProps {
-  pub(super) const fn new(class_name: String, canonical_name: String, args: Vec<Message>, props: Props) -> Self {
+  pub(super) const fn new(
+    class_name: String,
+    canonical_name: String,
+    args: DropOneByOne<Vec<Message>>,
+    props: Props,
+  ) -> Self {
     Self { class_name, canonical_name, args, props }
   }
 

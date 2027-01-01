@@ -23,6 +23,7 @@ use core::{
   task::{Poll, Waker},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_domain::framing::StreamId;
@@ -78,7 +79,7 @@ pub(crate) struct OutboundLane<T> {
   pub(crate) capacity: usize,
   pub(crate) queue: LockCell<LaneQueue<T>>,
   /// The queues of the second lane and the ones after it.
-  more: Vec<LockCell<LaneQueue<T>>>,
+  more: DropOneByOne<Vec<LockCell<LaneQueue<T>>>>,
   pub(crate) run: LockCell<Option<OutboundRun>>,
   /// Taken inside of `queue`, never around it.
   starts: LockCell<StartsInFlight>,
@@ -117,7 +118,7 @@ impl<T> OutboundLane<T> {
       stream,
       capacity,
       queue: LockCell::new(SpinLockFactory.new_lock(), queue),
-      more,
+      more: DropOneByOne(more),
       run: LockCell::new(SpinLockFactory.new_lock(), None),
       starts: LockCell::new(SpinLockFactory.new_lock(), StartsInFlight::default()),
     }
@@ -125,17 +126,17 @@ impl<T> OutboundLane<T> {
 
   /// The queues in the order of their lanes.
   pub(crate) fn queues(&self) -> impl Iterator<Item = &LockCell<LaneQueue<T>>> {
-    iter::once(&self.queue).chain(&self.more)
+    iter::once(&self.queue).chain(self.more.iter())
   }
 
   pub(crate) const fn has_one_queue(&self) -> bool {
-    self.more.is_empty()
+    self.more.0.is_empty()
   }
 
   /// Gives the later lanes new queues in place of the ones of an ended run (`getOrCreateQueueWrapper`,
   /// `Association.scala:871-876`).
   pub(crate) fn renew_later_queues(&self) {
-    for queue in &self.more {
+    for queue in self.more.iter() {
       let fresh = LaneQueue::Waiting(SendQueueBuffer::new(self.capacity));
       let unused = queue.with(|queue| match queue {
         | LaneQueue::Running(_) => replace(queue, fresh),

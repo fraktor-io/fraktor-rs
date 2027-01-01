@@ -26,6 +26,7 @@ use alloc::{
 use core::time::Duration;
 
 use fraktor_actor_domain::actor::Address;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_remote_domain::{
   association_state::{
     AssociationIncarnation, IncarnationTransition, OutboundMessageKind, OutboundSendDecision, RemoteUidState,
@@ -73,7 +74,7 @@ pub struct RemoteAssociation<M> {
   quarantined: BTreeSet<u64>,
   harmless_quarantined: BTreeSet<u64>,
   phase: HandshakePhase,
-  outbound_queue: VecDeque<M>,
+  outbound_queue: DropOneByOne<VecDeque<M>>,
   router: LargeMessageRouter<M>,
   outbound_control: OutboundControlJunction<M>,
   inbound_control: InboundControlJunction,
@@ -93,7 +94,7 @@ impl<M> RemoteAssociation<M> {
       quarantined: BTreeSet::new(),
       harmless_quarantined: BTreeSet::new(),
       phase: HandshakePhase::Start,
-      outbound_queue: VecDeque::new(),
+      outbound_queue: DropOneByOne::default(),
       router: LargeMessageRouter::with_defaults(),
       outbound_control: OutboundControlJunction::new(DEFAULT_CONTROL_BUFFER_SIZE),
       inbound_control: InboundControlJunction::new(),
