@@ -194,9 +194,20 @@ impl Watch {
     if self.is_ending.swap(false, Ordering::SeqCst) {
       let is_left_open = self.sockets.lock().expect("no test panics with it").iter().any(|is_open| is_open());
       let address = *self.listener.lock().expect("no test panics with it");
-      let is_listening = address.is_some_and(|address| TcpListener::bind(address).is_err());
+      let is_listening = address.is_some_and(is_listening);
       self.is_left_open.store(is_left_open || is_listening, Ordering::SeqCst);
     }
+  }
+}
+
+/// Whether a socket listens on `address`. The host refuses a connect to an address that only connections have, also
+/// while it keeps a closed one for its peer. A bind may find such an address in use. A listener whose queue is full
+/// may not answer, so only a refusal tells that there is none.
+fn is_listening(address: SocketAddr) -> bool {
+  match TcpStream::connect_timeout(&address, limit()).map(Side) {
+    // Without a listener the host may give this port to the socket, which connects to itself then.
+    | Ok(side) => side.0.local_addr().ok() != Some(address),
+    | Err(error) => error.kind() != ErrorKind::ConnectionRefused,
   }
 }
 

@@ -17,13 +17,14 @@
 //! Replays `std_io_selector_boundary.qnt` on real sockets of the loopback, and its broken models.
 
 use std::collections::BTreeSet;
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::rc::Rc;
 
 use fraktor_actor_port::io::ids::ChannelKey;
 use fraktor_actor_port::io::IoEvent;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayMode};
 use quint_connect::runner::{run_test, Config, RunConfig};
+use socket2::SockRef;
 
 use super::{Opened, RealSelector, Server, Watch, ANY, SELECTOR};
 use crate::support::Differences;
@@ -172,6 +173,29 @@ fn notices_a_listener_that_is_open_when_the_end_is_told() {
   watch.expects_the_end();
   watch.hears(&closed);
   assert!(!watch.take_left_open(), "the listener is closed");
+}
+
+/// A connection keeps the address of its listener when that is closed, and the host keeps it for a peer that stays.
+#[test]
+fn takes_no_connection_for_a_listener_that_is_open() {
+  let watch = Watch::default();
+  let listener = TcpListener::bind(ANY).expect("a free port");
+  let address = listener.local_addr().expect("a bound socket");
+  let _peer = TcpStream::connect(address).expect("the address listens");
+  let (connection, _) = listener.accept().expect("the connection is there");
+  // Linux finds the address in use now when a socket binds to it, for as long as it keeps the connection.
+  SockRef::from(&connection).set_reuse_address(false).expect("an open socket");
+  watch.listens(Some(address));
+  let is_left_open = || {
+    watch.expects_the_end();
+    watch.hears(&IoEvent::Closed { key: ChannelKey::new(SELECTOR, 0, 0) });
+    watch.take_left_open()
+  };
+  assert!(is_left_open(), "the listener is open");
+  drop(listener);
+  assert!(!is_left_open(), "only the connection is open");
+  drop(connection);
+  assert!(!is_left_open(), "the peer has not closed its side");
 }
 
 fn mode_of_the_run() -> ReplayMode {
