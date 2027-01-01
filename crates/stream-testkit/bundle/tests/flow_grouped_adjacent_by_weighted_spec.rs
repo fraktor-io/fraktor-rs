@@ -25,10 +25,9 @@
 //! `Flow` has neither operator yet, so [`grouped_adjacent_by`] and [`grouped_adjacent_by_weighted`] run the stage
 //! as `Flow.scala:1880-1881,1903-1904` does.
 //!
-//! The three cases that expect the error of a user function (`:99-107`, `:109-116`, `:141-149`) are open. Upstream
-//! compares the error by identity. A port of such a case returns the error from a `try_*` constructor
-//! (`docs/design/stream-port-plan.md`), which the stage does not have, and a panic keeps only its message. The tests
-//! of these cases check that message and do not count. See `ledger/nodes.yaml`.
+//! Three cases expect the very error of a user function (`:99-107`, `:109-116`, `:141-149`). Their functions return it
+//! to `GroupedAdjacentByWeightedStage::try_new` (`docs/design/stream-port-plan.md`), because a panic with a text keeps
+//! only that text.
 
 extern crate fraktor_actor;
 
@@ -37,6 +36,7 @@ use std::fmt::Debug;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::{Flow, Source},
+  error::StreamError,
   operators::windowing::GroupedAdjacentByWeightedStage,
   supervision::SupervisionDecider,
   traversal::NotUsed,
@@ -66,6 +66,20 @@ fn grouped_adjacent_by<T: Send + 'static, K: PartialEq + Send + 'static>(
   key: impl Fn(&T) -> K + Send + Sync + 'static,
 ) -> Flow<T, Vec<T>, NotUsed> {
   grouped_adjacent_by_weighted(key, LONG_MAX, |_| 1)
+}
+
+/// `groupedAdjacentByWeighted(_ => "k", 2)(elem => if (elem == 2) throw ex else 1L)`.
+fn cost_raises_on_two(ex: &StreamError) -> Flow<i32, Vec<i32>, NotUsed> {
+  let ex = ex.clone();
+  let cost = move |elem: &i32| if *elem == 2 { Err(ex.clone()) } else { Ok(1) };
+  typed(GroupedAdjacentByWeightedStage::try_new(|_: &i32| Ok("k"), 2, cost))
+}
+
+/// `groupedAdjacentBy(elem => if (elem == 2) throw ex else elem)`, with an `Err` for `throw`.
+fn key_raises_on_two(ex: &StreamError) -> Flow<i32, Vec<i32>, NotUsed> {
+  let ex = ex.clone();
+  let key = move |elem: &i32| if *elem == 2 { Err(ex.clone()) } else { Ok(*elem) };
+  typed(GroupedAdjacentByWeightedStage::try_new(key, LONG_MAX, |_: &i32| Ok(1)))
 }
 
 fn words(elements: &[&'static str]) -> Source<&'static str> {
@@ -112,11 +126,12 @@ where
   StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
-/// `source.runWith(TestSink()).request(10).expectError(ex)`, which here compares only the message of `ex`.
-fn expect_failure(source: &Source<Vec<i32>>, message: &str) {
+/// `source.runWith(TestSink()).request(10).expectError(ex)`.
+fn expect_failure(source: &Source<Vec<i32>>, ex: &StreamError) {
   let mat = stream_system();
   let probe = source.run_with(&TestSink::probe(), &mat).expect("the stream runs");
-  assert_eq!(probe.request(10).expect_error().to_string(), message);
+  let error = probe.request(10).expect_error();
+  assert!(error.same_instance(ex), "expected the instance that was raised, got another one: {error:?}");
   StreamTestKit::assert_all_stages_stopped(&mat, || ());
 }
 
@@ -173,15 +188,17 @@ fn be_able_to_handle_single_heavy_weighted_element() {
 /// (`FlowGroupedAdjacentByWeightedSpec.scala:99-107`).
 #[test]
 fn fail_when_cost_fn_throws_and_supervision_decides_to_stop() {
-  let source = Source::from_vec(vec![1, 2, 3]).via(cost_fails_on(2));
-  expect_failure(&supervised(source, SupervisionDecider::stopping()), "cost boom");
+  let ex = StreamError::from_message("cost boom");
+  let source = Source::from_vec(vec![1, 2, 3]).via(cost_raises_on_two(&ex));
+  expect_failure(&supervised(source, SupervisionDecider::stopping()), &ex);
 }
 
 /// A GroupedAdjacentByWeighted must: fail when costFn throws with default supervision strategy
 /// (`FlowGroupedAdjacentByWeightedSpec.scala:109-116`).
 #[test]
 fn fail_when_cost_fn_throws_with_default_supervision_strategy() {
-  expect_failure(&Source::from_vec(vec![1, 2, 3]).via(cost_fails_on(2)), "cost boom");
+  let ex = StreamError::from_message("cost boom");
+  expect_failure(&Source::from_vec(vec![1, 2, 3]).via(cost_raises_on_two(&ex)), &ex);
 }
 
 /// A GroupedAdjacentByWeighted must: resume when costFn throws and keep surrounding groups
@@ -204,8 +221,9 @@ fn restart_when_cost_fn_throws_and_drop_current_in_progress_group() {
 /// (`FlowGroupedAdjacentByWeightedSpec.scala:141-149`).
 #[test]
 fn fail_when_grouped_adjacent_by_key_function_throws_and_supervision_decides_to_stop() {
-  let source = Source::from_vec(vec![1, 1, 2, 3]).via(key_fails_on_two());
-  expect_failure(&supervised(source, SupervisionDecider::stopping()), "key boom");
+  let ex = StreamError::from_message("key boom");
+  let source = Source::from_vec(vec![1, 1, 2, 3]).via(key_raises_on_two(&ex));
+  expect_failure(&supervised(source, SupervisionDecider::stopping()), &ex);
 }
 
 /// A GroupedAdjacentByWeighted must: resume when groupedAdjacentBy key function throws and skip offending elements

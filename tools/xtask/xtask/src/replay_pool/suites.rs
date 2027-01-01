@@ -135,6 +135,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "graph_dsl_topology_mbt_test",
       "--test",
+      "grouped_adjacent_errors_mbt_test",
+      "--test",
       "map_async_slot_pool_mbt_test",
       "--test",
       "pending_islands_timer_pruning_mbt_test",

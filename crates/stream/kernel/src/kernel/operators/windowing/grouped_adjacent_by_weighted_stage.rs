@@ -17,6 +17,7 @@
 //! `groupedAdjacentByWeighted` operator (`GroupedAdjacentByWeighted.scala:35-191`).
 
 use alloc::{boxed::Box, vec, vec::Vec};
+use core::error::Error;
 
 use crate::kernel::{
   buffer::{release, release_each, ElementBuffer},
@@ -29,8 +30,8 @@ use crate::kernel::{
   traversal::NotUsed,
 };
 
-type KeyFn<T, K> = Arc<dyn Fn(&T) -> K + Send + Sync>;
-type CostFn<T> = Arc<dyn Fn(&T) -> u64 + Send + Sync>;
+type KeyFn<T, K> = dyn Fn(&T) -> Result<K, StreamError> + Send + Sync;
+type CostFn<T> = dyn Fn(&T) -> Result<u64, StreamError> + Send + Sync;
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -38,13 +39,14 @@ const OUT: OutletId = OutletId::new(0);
 /// Groups adjacent elements with equal keys while their weights stay within `max_weight`.
 ///
 /// A key change or a weight overflow emits the current group. An element at least `max_weight`
-/// heavy arriving with no open group is emitted alone. A panic in the key or cost function goes
-/// through the supervision decider: `Resume` skips the element, `Restart` also drops the open
-/// group. The supervision strategy comes from the inherited attributes.
+/// heavy arriving with no open group is emitted alone. A failure of the key or cost function, a
+/// panic or an `Err` of [`try_new`](Self::try_new), goes through the supervision decider: `Resume`
+/// skips the element, `Restart` also drops the open group, and `Stop` fails the stage with that
+/// failure. The supervision strategy comes from the inherited attributes.
 pub struct GroupedAdjacentByWeightedStage<T, K> {
-  key: KeyFn<T, K>,
+  key: Arc<KeyFn<T, K>>,
   max_weight: u64,
-  cost: CostFn<T>,
+  cost: Arc<CostFn<T>>,
 }
 
 impl<T, K> Clone for GroupedAdjacentByWeightedStage<T, K> {
@@ -65,12 +67,36 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> GroupedAdjacentByWeighted
     max_weight: u64,
     cost: impl Fn(&T) -> u64 + Send + Sync + 'static,
   ) -> Self {
-    assert!(max_weight > 0, "maxWeight must be greater than 0");
-    Self {
-      key: Arc::from(Box::new(key) as Box<dyn Fn(&T) -> K + Send + Sync>),
+    Self::from_functions(Box::new(move |elem| Ok(key(elem))), max_weight, Box::new(move |elem| Ok(cost(elem))))
+  }
+
+  /// Like [`new`](Self::new); an `Err` of `key` or `cost` is supervised like a thrown exception on
+  /// every host.
+  ///
+  /// The decider gets the error itself, and so does the downstream when the decider stops the stage.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `max_weight` is zero (`require(maxWeight > 0)`).
+  #[must_use]
+  pub fn try_new<E>(
+    key: impl Fn(&T) -> Result<K, E> + Send + Sync + 'static,
+    max_weight: u64,
+    cost: impl Fn(&T) -> Result<u64, E> + Send + Sync + 'static,
+  ) -> Self
+  where
+    E: Error + Send + Sync + 'static,
+  {
+    Self::from_functions(
+      Box::new(move |elem| key(elem).map_err(StreamError::from_error)),
       max_weight,
-      cost: Arc::from(Box::new(cost) as Box<dyn Fn(&T) -> u64 + Send + Sync>),
-    }
+      Box::new(move |elem| cost(elem).map_err(StreamError::from_error)),
+    )
+  }
+
+  fn from_functions(key: Box<KeyFn<T, K>>, max_weight: u64, cost: Box<CostFn<T>>) -> Self {
+    assert!(max_weight > 0, "maxWeight must be greater than 0");
+    Self { key: Arc::from(key), max_weight, cost: Arc::from(cost) }
   }
 }
 
@@ -112,14 +138,14 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> GroupedAdjacentInHandler<
 impl<T: Send + 'static, K: PartialEq + Send + 'static> InHandler for GroupedAdjacentInHandler<T, K> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(IN)?;
-    let cost = match StreamError::catching(|| (self.stage.cost)(&elem)) {
+    let cost = match StreamError::catching(|| (self.stage.cost)(&elem)).unwrap_or_else(Err) {
       | Ok(cost) => cost,
       | Err(error) => {
         release(elem);
         return self.supervise(cx, error);
       },
     };
-    let key = match StreamError::catching(|| (self.stage.key)(&elem)) {
+    let key = match StreamError::catching(|| (self.stage.key)(&elem)).unwrap_or_else(Err) {
       | Ok(key) => key,
       | Err(error) => {
         release(elem);

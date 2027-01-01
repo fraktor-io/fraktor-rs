@@ -53,3 +53,20 @@ requirements:
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:757-797
+- id: EARS-SWL-008
+  parent: SRS-SWL-001
+  pattern: unwanted
+  text: もし GroupedAdjacentByWeighted の重み関数またはキー関数が失敗した場合、ステージは起きたエラーそのものを監督の判定へ渡し、判定が Stop なら同じエラーでストリームを失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:66-67
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:79-80
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:96-97
+- id: EARS-SWL-009
+  parent: SRS-SWL-001
+  pattern: unwanted
+  text: もし GroupedAdjacentByWeighted の関数の失敗に対する判定が Resume または Restart の場合、ステージはその要素を読み飛ばして次の要素を要求し、Restart のときだけ積みかけのグループを捨てなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:98-99
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:134-139

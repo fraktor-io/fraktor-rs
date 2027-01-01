@@ -83,6 +83,31 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:353-406
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:757-797
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:855-890
+  SCN-SWL-004:
+    quint_runs:
+    - adjacentCostErrorStopsTest
+    - adjacentCostErrorResumesTest
+    - adjacentCostErrorRestartsTest
+    - adjacentKeyErrorStopsTest
+    - adjacentKeyErrorResumesTest
+    - adjacentKeyErrorOfTheLastElementTest
+    - adjacentKeyErrorRestartsTest
+    - adjacentSecondErrorStopsTest
+    quint_invariants:
+    - adjacentDeciderGetsTheRaisedError
+    - adjacentStopDeliversTheRaisedError
+    - adjacentOnlyResumeKeepsTheGroup
+    - adjacentGroupsAreCounted
+    quint_actions:
+    - gaAnyFunctionFails
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors.json]
+    rust_tests:
+    - crates/stream/kernel/tests/grouped_adjacent_errors_mbt_test.rs::grouped_adjacent_errors_replay_the_runs
+    - crates/stream-testkit/bundle/tests/flow_grouped_adjacent_by_weighted_spec.rs::fail_when_cost_fn_throws_and_supervision_decides_to_stop
+    - crates/stream-testkit/bundle/tests/flow_grouped_adjacent_by_weighted_spec.rs::fail_when_cost_fn_throws_with_default_supervision_strategy
+    - crates/stream-testkit/bundle/tests/flow_grouped_adjacent_by_weighted_spec.rs::fail_when_grouped_adjacent_by_key_function_throws_and_supervision_decides_to_stop
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:61-100
 negative_control_runs:
   bugAcceptZeroConfigTest:
     ears_ids:
@@ -126,6 +151,48 @@ negative_control_runs:
     breaks:
     - intersperseExactCount
     mbt_replays: [mbt-replays/stream-window-limit-ops-mutants.json]
+  bugAdjacentStopSubstitutesTheErrorTest:
+    ears_ids:
+    - EARS-SWL-008
+    breaks:
+    - adjacentStopDeliversTheRaisedError
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
+  bugAdjacentStopGoesOnTest:
+    ears_ids:
+    - EARS-SWL-008
+    breaks:
+    - adjacentStopDeliversTheRaisedError
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
+  bugAdjacentErrorSkipsTheDeciderTest:
+    ears_ids:
+    - EARS-SWL-008
+    breaks:
+    - adjacentDeciderGetsTheRaisedError
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
+  bugAdjacentKeyRunsBeforeTheCostTest:
+    ears_ids:
+    - EARS-SWL-008
+    breaks:
+    - adjacentDeciderGetsTheRaisedError
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
+  bugAdjacentResumeDropsTheGroupTest:
+    ears_ids:
+    - EARS-SWL-009
+    breaks:
+    - adjacentOnlyResumeKeepsTheGroup
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
+  bugAdjacentResumeKeepsTheElementTest:
+    ears_ids:
+    - EARS-SWL-009
+    breaks:
+    - adjacentOnlyResumeKeepsTheGroup
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
+  bugAdjacentRestartKeepsTheGroupTest:
+    ears_ids:
+    - EARS-SWL-009
+    breaks:
+    - adjacentOnlyResumeKeepsTheGroup
+    mbt_replays: [mbt-replays/stream-grouped-adjacent-errors-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedSpec.scala
   case: group evenly
@@ -201,37 +268,37 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
   case: fail when costFn throws and supervision decides to stop
   scenarios:
-  - SCN-SWL-001
+  - SCN-SWL-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
   case: fail when costFn throws with default supervision strategy
   scenarios:
-  - SCN-SWL-001
+  - SCN-SWL-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
   case: resume when costFn throws and keep surrounding groups
   scenarios:
-  - SCN-SWL-001
+  - SCN-SWL-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
   case: restart when costFn throws and drop current in-progress group
   scenarios:
-  - SCN-SWL-001
+  - SCN-SWL-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
   case: fail when groupedAdjacentBy key function throws and supervision decides to
     stop
   scenarios:
-  - SCN-SWL-001
+  - SCN-SWL-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
   case: resume when groupedAdjacentBy key function throws and skip offending elements
   scenarios:
-  - SCN-SWL-001
+  - SCN-SWL-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
   case: resume when the key function throws on the last element and flush the kept
     group at completion
   scenarios:
-  - SCN-SWL-001
+  - SCN-SWL-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
   case: restart when groupedAdjacentBy key function throws and drop current group
   scenarios:
-  - SCN-SWL-001
+  - SCN-SWL-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSlidingSpec.scala
   case: behave just like collections sliding with step < window
   scenarios:
