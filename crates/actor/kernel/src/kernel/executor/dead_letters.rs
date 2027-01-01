@@ -188,17 +188,18 @@ impl SharedTables {
   /// A `message` that is a dead letter, or was made from one, is dropped when the mailbox is
   /// closed: `cleanUp` gives what a stopped actor leaves to the mailbox of the dead letters,
   /// which drops it (`dispatch/Mailbox.scala:422-428`, `dispatch/Mailboxes.scala:69-72`). A full
-  /// mailbox does not look at what it refuses (`dispatch/Mailbox.scala:642-650`).
+  /// mailbox does not look at what it refuses (`dispatch/Mailbox.scala:642-650`). A panic of that
+  /// drop stays inside, so the messages behind it still reach the dead letters.
   pub(super) fn publish_dead_letter(&self, message: Message, sender: ActorRef, recipient: &ActorRef, refusal: Refusal) {
     #[cfg(feature = "test-support")]
     if message.is::<ActorControl>() {
       return;
     }
-    let message = message.into_refused();
-    if refusal == Refusal::Closed && message.is::<DeadLetter>() {
-      return;
-    }
     let dead_letters = self.dead_letters();
+    let message = message.into_refused(&dead_letters);
+    if refusal == Refusal::Closed && message.is::<DeadLetter>() {
+      return Self::drop_untaken(message, || dead_letters.system_tables());
+    }
     let sender = sender.or_dead_letters(|| dead_letters.clone());
     let wrapped = DeadLetter::from_message(message, sender.clone(), recipient.clone());
     dead_letters.send_message(Message::new(wrapped), sender);

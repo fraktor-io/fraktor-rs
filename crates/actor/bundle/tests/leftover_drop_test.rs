@@ -34,7 +34,7 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetterLogLimit, DeadLetterSettings};
+use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings};
 use fraktor_actor_kernel::kernel::actor::fsm::{Fsm, FsmState};
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
@@ -42,6 +42,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
@@ -109,6 +110,8 @@ fn panic_of(name: &str) -> String {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Place {
   Mailbox,
+  /// The same, each in a dead letter, with an ordinary message behind them.
+  MailboxOfDeadLetters,
   /// The same, and `post_stop` panics.
   MailboxBehindFailingHook,
   /// The mailbox has no room for the stash that comes back.
@@ -133,8 +136,14 @@ impl Target {
           let watched = context.actor_of(Props::new(|| Idle), held.name).expect("the name is free");
           context.watch_with_any(&watched, held).expect("it is a new watch");
         },
+        | Place::MailboxOfDeadLetters => {
+          own.tell(DeadLetter::new(held, own.no_sender(), own.clone()), own.no_sender());
+        },
         | _ => own.tell(held, own.no_sender()),
       }
+    }
+    if self.place == Place::MailboxOfDeadLetters {
+      own.tell("behind", own.no_sender());
     }
   }
 }
@@ -265,6 +274,25 @@ fn messages_in_the_mailbox_of_a_stopping_actor() {
     let mut stage = Stage::with_pool(Place::Mailbox);
     stage.order("leave");
     stage.assert_the_target_has_ended();
+    drop(stage.system.terminate_and_run());
+  });
+}
+
+/// The mailbox of a stopped actor drops a dead letter (`dispatch/Mailboxes.scala:69-72`), which
+/// cannot fail in Pekko, so the message behind it still becomes a dead letter of its own.
+#[test]
+fn dead_letters_in_the_mailbox_of_a_stopping_actor() {
+  in_a_child_process("dead_letters_in_the_mailbox_of_a_stopping_actor", || {
+    let mut stage = Stage::with_pool(Place::MailboxOfDeadLetters);
+    let (tell, published) = mpsc::channel();
+    let reader = stage.system.function_ref("reader", move |_: Option<&ActorRef>, message: Message| {
+      let letter = message.downcast_ref::<DeadLetter>().expect("it has subscribed to nothing else");
+      tell.send(letter.message().downcast_ref::<&str>().copied()).expect("the test listens");
+    });
+    assert!(stage.system.event_stream().subscribe(Some(reader), EventClass::of::<DeadLetter>()), "it is new");
+    stage.order("leave");
+    stage.assert_the_target_has_ended();
+    assert_eq!(published.recv_timeout(limit()), Ok(Some("behind")), "only the last message is published");
     drop(stage.system.terminate_and_run());
   });
 }

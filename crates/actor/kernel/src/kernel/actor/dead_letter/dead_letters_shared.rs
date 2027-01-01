@@ -216,7 +216,7 @@ impl DeadLettersShared {
     refusal: Refusal,
     dead_letters: &ActorRef,
   ) {
-    let message = message.into_refused();
+    let message = message.into_refused(dead_letters);
     let sender = sender.or_dead_letters(|| dead_letters.clone());
     // The mailbox of dead letters tells the dead letters handle a
     // `DeadLetter`, whose selection the handle unwraps (`Mailboxes.scala:71`,
@@ -278,7 +278,7 @@ impl DeadLettersShared {
   /// The envelope of a remote provider is opened first, whether it comes as it is or in a `DeadLetter`
   /// (`RemoteActorRefProvider.scala:134-148`).
   pub(crate) fn route_at_dead_letters(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
-    let message = message.into_refused();
+    let message = message.into_refused(dead_letters);
     let carried = message.downcast_ref::<DeadLetter>().map_or(&message, DeadLetter::message);
     let unwrapped = self.unwrapper.get().and_then(|unwrapper| unwrapper.unwrap(carried, dead_letters));
     let message = unwrapped.map_or(message, Message::new);
@@ -380,7 +380,7 @@ impl DeadLettersShared {
   /// published when it is an `Identify`, a selection or a suppressed payload.
   /// Each event names `empty` as the recipient.
   pub(crate) fn route_at_empty(&self, message: Message, sender: ActorRef, empty: ActorRef, dead_letters: &ActorRef) {
-    let message = message.into_refused();
+    let message = message.into_refused(dead_letters);
     let sender = sender.or_dead_letters(|| dead_letters.clone());
     let dead = message.downcast_ref::<DeadLetter>().map(|dead| (dead.message().clone(), dead.sender().clone()));
     let in_dead_letter = dead.is_some();
