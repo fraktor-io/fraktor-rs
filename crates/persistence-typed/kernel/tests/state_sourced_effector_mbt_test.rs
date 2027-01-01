@@ -18,7 +18,7 @@ mod effector {
     persistence_setup, run_until_idle, test_kit_with_setup, Answer, HeldJournal, TestKit,
   };
   pub(crate) use four_phase_host::{Host, PATIENCE};
-  pub(crate) use mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant, ReplayDriver};
+  pub(crate) use mbt_support_test::{assert_rejects_mutants, pick, replay_cached, replay_mbt, Mutant, ReplayDriver};
   pub(crate) use threadless_boundary::ThreadlessBoundary;
 }
 
@@ -30,11 +30,12 @@ mod state_sourced_effector {
   mod held_store;
   mod replay;
 
-  pub(crate) use held_store::{HeldStore, InStore};
+  pub(crate) use held_store::{now, HeldStore, InStore};
 }
 
 mod leftover_drop {
   mod child_process_test;
+  mod held_snapshots;
   mod replay;
   mod stage;
 }

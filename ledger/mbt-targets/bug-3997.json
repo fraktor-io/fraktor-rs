@@ -1,0 +1,18 @@
+{
+  "issue": 3997,
+  "behavior": "The state that a confirmed write replaces is dropped on its own, so a panic in its drop does not skip the callback of the write, the snapshot, the unstashes or the waiting commands, and does not restart the actor. A reader that is the last owner of that state gets its answer. The same holds for the state that a deletion replaces, for the initial state that a recovery replaces, for the state of a write that the effector refuses, and for the initial state of an actor that fails to start. A panic in the user's code during a write stays the only failure. Pekko only replaces a reference and goes on with the side effects, the snapshot and the internal stash (Pekko v2.0.0 internal/Running.scala:548,810-839,900-905,976-980, state/internal/Running.scala:264-266,288-296,321-332,339-350, state/internal/DurableStateStoreInteractions.scala:69-90, internal/ReplayingSnapshot.scala:163-197, state/internal/Recovering.scala:155-205, internal/BehaviorSetup.scala:83-88, state/internal/BehaviorSetup.scala:60-64)",
+  "spec": "crates/persistence-typed/kernel/specs/boundary/persistent_leftover_drop_boundary.qnt",
+  "module": "persistent_leftover_drop_boundary",
+  "run": "eventGoesOnAfterWriteTest",
+  "replay": "persistent-leftover-drop",
+  "evidence": {
+    "operation": "Every state of an event-sourced and a state-sourced actor panics as it is dropped. The store confirms an open write while up to two commands and two unstashes wait, with and without a snapshot after it, and with and without a reader of the state. The store confirms a deletion in the same way. The store gives back a stored state. The user's code fails after it has made the state for a write. A signal handler asks for a second write during an open one. The store of the actor does not exist",
+    "observation": "Each state is dropped once. After a confirmed write the callback runs once, the snapshot store is asked when the predicate says so, the unstashes and the waiting commands follow, the reader gets its answer, and the actor does not restart. A refused write restarts the actor once, a second write changes nothing, and a failed start is told to the parent and the watcher. No Error tells of a drop. The fifteen broken models of these steps differ at their own step, action and field",
+    "pending": {
+      "quint": "Locally, quint test passes all 40 runs, the invariant holds in 20,000 random walks, and quint verify finds no violation within 6 steps. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, the_values_of_an_aggregate_follow_the_cached_walks passes at time factors 1 and 3 on the registered traces. The URL of the CI job of the live replay is filled in after the merge.",
+      "rust": "Locally, the_values_of_an_aggregate_reject_the_cached_broken_walks names the step, the action and the field of each broken model. The URL of the CI job of the live replay is filled in after the merge.",
+      "before_fix": "Locally, on the code before the fix, 15 of the 40 cached walks fail, each at the step where the state goes. eventGoesOnAfterWriteTest fails with `step 5 ConfirmWrite.asksStore: expected false, got true`, because the actor restarts and asks the store again. Both walks of a refused write end with SIGABRT. The 12 new child processes of leftover_drop::child_process_test fail as well. The URL of a CI job is not available for that state."
+    }
+  }
+}

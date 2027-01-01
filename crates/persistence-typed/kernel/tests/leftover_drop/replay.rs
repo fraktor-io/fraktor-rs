@@ -15,19 +15,20 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `specs/boundary/persistent_leftover_drop_boundary.qnt` against real persistent actors whose
-//! values all panic as they are dropped (#3933, #3906).
+//! values all panic as they are dropped (#3933, #3906), or whose states do when a write or a recovery
+//! replaces or refuses them (#3997).
 
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as ReplayResult, State, Step};
 use serde::{Deserialize, Serialize};
 
-use super::stage::{Kind, Owner, Stage};
-use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant, ReplayDriver};
+use super::stage::{Kind, Owner, Stage, Write};
+use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_cached, replay_mbt, Mutant, ReplayDriver};
 
 const SPEC: &str = "specs/boundary/persistent_leftover_drop_boundary.qnt";
 
 /// The runs, each with its number of states.
-const RUNS: [(&str, usize); 24] = [
+const RUNS: [(&str, usize); 40] = [
   ("eventRestartsAndStopsTest", 8),
   ("eventHandlerFailsTest", 8),
   ("eventStopsInWriteTest", 6),
@@ -40,6 +41,13 @@ const RUNS: [(&str, usize); 24] = [
   ("stateRestartsInWriteTest", 7),
   ("stateStopsInBackoffTest", 6),
   ("stateWriteFailsIntoBackoffTest", 7),
+  ("eventGoesOnAfterWriteTest", 7),
+  ("eventSavesSnapshotAfterWriteTest", 7),
+  ("eventStopsInSnapshotTest", 8),
+  ("eventLoadsSnapshotTest", 6),
+  ("stateGoesOnAfterWriteTest", 7),
+  ("stateLoadsStoredStateTest", 6),
+  ("stateStopsBeforeLoadTest", 5),
   ("eventStopsWithUnstashesTest", 6),
   ("eventRestartsWithUnstashesTest", 7),
   ("eventBacksOffWithUnstashesTest", 7),
@@ -52,6 +60,15 @@ const RUNS: [(&str, usize); 24] = [
   ("stateLeavesUnstashesUnhandledTest", 6),
   ("stateQuitsWithUnstashesTest", 3),
   ("stateQuitsWithClearedStashTest", 3),
+  ("eventGoesOnWithUnstashesTest", 7),
+  ("stateGoesOnWithUnstashesTest", 7),
+  ("eventGoesOnDuringReadTest", 6),
+  ("eventRestartsAfterRefusedWriteTest", 5),
+  ("stateRestartsAfterRefusedWriteTest", 5),
+  ("stateRefusesSecondWriteTest", 7),
+  ("eventFailsToStartTest", 2),
+  ("stateFailsToStartTest", 2),
+  ("stateGoesOnAfterDeleteTest", 7),
 ];
 
 /// What the store, the drops, the signals and the watchers have shown so far. The fields have the
@@ -59,6 +76,10 @@ const RUNS: [(&str, usize); 24] = [
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Seen {
+  continued: usize,
+  handled: usize,
+  asks_snapshot: bool,
+  answered_reads: usize,
   dropped_commands: usize,
   dropped_writes: usize,
   dropped_tallies: usize,
@@ -74,6 +95,10 @@ struct Seen {
 
 impl Seen {
   const NOTHING: Self = Self {
+    continued: 0,
+    handled: 0,
+    asks_snapshot: false,
+    answered_reads: 0,
     dropped_commands: 0,
     dropped_writes: 0,
     dropped_tallies: 0,
@@ -89,6 +114,10 @@ impl Seen {
 
   fn of(stage: &Stage) -> Self {
     Self {
+      continued: stage.continued(),
+      handled: stage.handled(),
+      asks_snapshot: stage.asks_snapshot(),
+      answered_reads: stage.answered_reads(),
       dropped_commands: stage.notes.dropped(Owner::Command),
       dropped_writes: stage.notes.dropped(Owner::Write),
       dropped_tallies: stage.notes.dropped(Owner::State),
@@ -131,12 +160,30 @@ impl ItfReplayDriver for Aggregate {
   fn step(&mut self, step: &dyn StepView) -> ReplayResult {
     match step.action_taken() {
       | "Init" => self.0 = None,
-      | "Start" => self.0 = Some(Stage::new(pick::<Kind>(step, "kind"), pick(step, "keepsCommands"))),
+      | "Start" => {
+        let kind = pick::<Kind>(step, "kind");
+        self.0 = Some(if pick(step, "isStored") {
+          Stage::stored(kind)
+        } else {
+          Stage::new(kind, pick(step, "keepsCommands"))
+        });
+      },
+      | "FailStart" => self.0 = Some(Stage::without_store(pick::<Kind>(step, "kind"))),
       | "Keep" => self.stage().keep_command(),
       | "FailNext" => self.stage().crash_later(),
-      | "BeginWrite" => self.stage().begin_write(pick(step, "usesUnstashes")),
+      | "BeginWrite" => self.stage().begin_write(Write {
+        takes_snapshot: pick(step, "takesSnapshot"),
+        uses_unstashes: pick(step, "usesUnstashes"),
+        deletes: pick(step, "deletes"),
+      }),
+      | "RefuseWrite" => self.stage().refuse_write(),
+      | "WriteAgain" => self.stage().write_again(),
       | "Ask" => self.stage().ask_for_unstashes(pick(step, "isHandled")),
       | "Quit" => self.armed().quit(pick(step, "clearsStash")),
+      | "Load" => self.stage().load(),
+      | "ConfirmWrite" if pick(step, "isRead") => self.stage().confirm_write_during_a_read(),
+      | "ConfirmWrite" => self.stage().confirm_write(),
+      | "SaveSnapshot" => self.stage().save_snapshot(),
       | "Answer" => self.armed().succeed(),
       | "FailStore" => self.armed().fail(),
       | "Stop" => self.armed().stop(),
@@ -170,12 +217,12 @@ impl State<Aggregate> for Seen {
   }
 }
 
-const MUTANTS: [Mutant<'static>; 17] = [
+const MUTANTS: [Mutant<'static>; 32] = [
   Mutant {
     name: "BugSecondPanicAbortsRestart",
     run: "eventRestartsAndStopsTest",
     edits: &[("{ ...cleared, phase: Recovering,", "{ ...cleared, othersRun: s.waiting < 2, phase: Recovering,")],
-    violates: ("systemGoesOnNow", "failStore"),
+    violates: ("systemGoesOnNow", "answer"),
     diverges: "eventRestartsAndStopsTest step 4 FailStore.othersRun: expected false, got true",
   },
   Mutant {
@@ -206,7 +253,7 @@ const MUTANTS: [Mutant<'static>; 17] = [
       "{ ...cleared, phase: Recovering,",
       "{ ...cleared, watcherTold: if (s.waiting > 0) 1 else 0, phase: Recovering,",
     )],
-    violates: ("endIsToldNow", "answer"),
+    violates: ("endIsToldNow", "failStore"),
     diverges: "stateHandlerFailsTest step 5 Answer.watcherTold: expected 1, got 0",
   },
   Mutant {
@@ -220,14 +267,14 @@ const MUTANTS: [Mutant<'static>; 17] = [
     name: "BugPanicLeavesEvents",
     run: "eventRestartsInWriteTest",
     edits: &[("s.droppedWrites + valuesOfWrite(s.kind)", "s.droppedWrites + 1")],
-    violates: ("everyWriteGoesWholeNow", "failStore"),
+    violates: ("everyWriteGoesWholeNow", "confirmAnyWrite"),
     diverges: "eventRestartsInWriteTest step 5 FailStore.droppedWrites: expected 1, got 3",
   },
   Mutant {
     name: "BugPanicLeavesState",
     run: "stateWriteFailsIntoBackoffTest",
-    edits: &[("s.droppedTallies + STATES_OF_WRITE", "s.droppedTallies + 1")],
-    violates: ("bothStatesGoNow", "failStore"),
+    edits: &[("| Writing => STATES_OF_WRITE", "| Writing => 1")],
+    violates: ("bothStatesGoNow", "stop"),
     diverges: "stateWriteFailsIntoBackoffTest step 5 FailStore.droppedTallies: expected 1, got 2",
   },
   Mutant {
@@ -241,8 +288,63 @@ const MUTANTS: [Mutant<'static>; 17] = [
     name: "BugPanicHidesFailure",
     run: "stateRestartsInWriteTest",
     edits: &[("preRestarts: s.preRestarts + 1 }", "preRestarts: s.preRestarts + (if (s.waiting > 0) 0 else 1) }")],
-    violates: ("everyFailureIsSeenNow", "answer"),
+    violates: ("everyFailureIsSeenNow", "failStore"),
     diverges: "stateRestartsInWriteTest step 5 FailStore.preRestarts: expected 0, got 1",
+  },
+  Mutant {
+    name: "BugPanicSkipsCallback",
+    run: "eventGoesOnAfterWriteTest",
+    edits: &[("continued: s.continued + 1", "continued: s.continued")],
+    violates: ("callbackRunsOnceNow", "confirmAnyWrite"),
+    diverges: "eventGoesOnAfterWriteTest step 5 ConfirmWrite.continued: expected 0, got 1",
+  },
+  Mutant {
+    name: "BugPanicSkipsStateCallback",
+    run: "stateGoesOnAfterWriteTest",
+    edits: &[("continued: s.continued + 1", "continued: s.continued + (if (s.kind == EventSourced) 1 else 0)")],
+    violates: ("callbackRunsOnceNow", "confirmAnyWrite"),
+    diverges: "stateGoesOnAfterWriteTest step 5 ConfirmWrite.continued: expected 0, got 1",
+  },
+  Mutant {
+    name: "BugPanicSkipsDeleteCallback",
+    run: "stateGoesOnAfterDeleteTest",
+    edits: &[("continued: s.continued + 1", "continued: s.continued + (if (s.deletes) 0 else 1)")],
+    violates: ("callbackRunsOnceNow", "confirmAnyWrite"),
+    diverges: "stateGoesOnAfterDeleteTest step 5 ConfirmWrite.continued: expected 0, got 1",
+  },
+  Mutant {
+    name: "BugPanicSkipsSnapshot",
+    run: "eventSavesSnapshotAfterWriteTest",
+    edits: &[("phase: Saving, asksSnapshot: true", "phase: Saving, asksSnapshot: false")],
+    violates: ("snapshotIsAskedNow", "confirmAnyWrite"),
+    diverges: "eventSavesSnapshotAfterWriteTest step 4 ConfirmWrite.asksSnapshot: expected false, got true",
+  },
+  Mutant {
+    name: "BugPanicSkipsWaitingCommands",
+    run: "eventGoesOnAfterWriteTest",
+    edits: &[("handled: s.handled + s.waiting,", "handled: s.handled,")],
+    violates: ("waitingCommandsFollowNow", "load"),
+    diverges: "eventGoesOnAfterWriteTest step 5 ConfirmWrite.handled: expected 0, got 2",
+  },
+  Mutant {
+    name: "BugPanicFailsConfirmedWrite",
+    run: "stateGoesOnAfterWriteTest",
+    edits: &[(
+      "isConfirmed: true, reads: reads,",
+      "isConfirmed: true, preRestarts: state.preRestarts + 1, reads: reads,",
+    )],
+    violates: ("everyFailureIsSeenNow", "confirmAnyWrite"),
+    diverges: "stateGoesOnAfterWriteTest step 5 ConfirmWrite.preRestarts: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugPanicFailsRecovery",
+    run: "eventLoadsSnapshotTest",
+    edits: &[(
+      "{ ...stateReplaced(state), hasLoaded: true }",
+      "{ ...stateReplaced(state), hasLoaded: true, preRestarts: state.preRestarts + 1 }",
+    )],
+    violates: ("everyFailureIsSeenNow", "load"),
+    diverges: "eventLoadsSnapshotTest step 4 Load.preRestarts: expected 1, got 0",
   },
   Mutant {
     name: "BugSecondUnstashAbortsStop",
@@ -258,7 +360,7 @@ const MUTANTS: [Mutant<'static>; 17] = [
       "droppedUnstashes: s.droppedUnstashes + s.pending",
       "droppedUnstashes: s.droppedUnstashes + (if (s.pending > 0) 1 else 0)",
     )],
-    violates: ("everyUnstashGoesOnceNow", "failStore"),
+    violates: ("everyUnstashGoesOnceNow", "stop"),
     diverges: "eventRestartsWithUnstashesTest step 5 FailStore.droppedUnstashes: expected 3, got 4",
   },
   Mutant {
@@ -278,7 +380,7 @@ const MUTANTS: [Mutant<'static>; 17] = [
       "droppedUnstashes: s.droppedUnstashes + s.pending",
       "droppedUnstashes: s.droppedUnstashes + s.pending, errors: s.pending",
     )],
-    violates: ("noPanicIsAnErrorNow", "failStore"),
+    violates: ("noPanicIsAnErrorNow", "stop"),
     diverges: "eventStopsWithUnstashesTest step 5 Stop.errors: expected 2, got 0",
   },
   Mutant {
@@ -311,6 +413,74 @@ const MUTANTS: [Mutant<'static>; 17] = [
     violates: ("endIsToldNow", "quitAny"),
     diverges: "stateQuitsWithClearedStashTest step 2 Quit.parentTold: expected 0, got 1",
   },
+  Mutant {
+    name: "BugPanicFailsStateRecovery",
+    run: "stateLoadsStoredStateTest",
+    edits: &[(
+      "{ ...stateReplaced(state), hasLoaded: true }",
+      "{ ...stateReplaced(state), hasLoaded: true, preRestarts: if (state.kind == StateSourced) 1 else 0 }",
+    )],
+    violates: ("everyFailureIsSeenNow", "load"),
+    diverges: "stateLoadsStoredStateTest step 4 Load.preRestarts: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugPanicSkipsUnstashes",
+    run: "eventGoesOnWithUnstashesTest",
+    edits: &[("...unstashesDropped(valuesDropped(s)), continued", "...valuesDropped(s), continued")],
+    violates: ("everyUnstashGoesOnceNow", "confirmAnyWrite"),
+    diverges: "eventGoesOnWithUnstashesTest step 5 ConfirmWrite.droppedUnstashes: expected 0, got 2",
+  },
+  Mutant {
+    name: "BugPanicEndsRead",
+    run: "eventGoesOnDuringReadTest",
+    edits: &[("answeredReads: reads }", "answeredReads: 0 }")],
+    violates: ("everyReadIsAnsweredNow", "confirmAnyWrite"),
+    diverges: "eventGoesOnDuringReadTest step 4 ConfirmWrite.answeredReads: expected 0, got 1",
+  },
+  Mutant {
+    name: "BugRefusedWriteAborts",
+    run: "eventRestartsAfterRefusedWriteTest",
+    edits: &[(
+      "take(RefuseWrite, restarted(stateRefused(state))),",
+      "take(RefuseWrite, { ...restarted(stateRefused(state)), othersRun: state.kind != EventSourced }),",
+    )],
+    violates: ("systemGoesOnNow", "refuseWrite"),
+    diverges: "eventRestartsAfterRefusedWriteTest step 2 RefuseWrite.othersRun: expected false, got true",
+  },
+  Mutant {
+    name: "BugRefusedStateWriteAborts",
+    run: "stateRestartsAfterRefusedWriteTest",
+    edits: &[(
+      "take(RefuseWrite, restarted(stateRefused(state))),",
+      "take(RefuseWrite, { ...restarted(stateRefused(state)), othersRun: state.kind != StateSourced }),",
+    )],
+    violates: ("systemGoesOnNow", "refuseWrite"),
+    diverges: "stateRestartsAfterRefusedWriteTest step 2 RefuseWrite.othersRun: expected false, got true",
+  },
+  Mutant {
+    name: "BugPanicFailsSecondWrite",
+    run: "stateRefusesSecondWriteTest",
+    edits: &[(
+      "take(WriteAgain, stateRefused(state)),",
+      "take(WriteAgain, { ...stateRefused(state), preRestarts: 1 }),",
+    )],
+    violates: ("everyFailureIsSeenNow", "writeAgain"),
+    diverges: "stateRefusesSecondWriteTest step 3 WriteAgain.preRestarts: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugPanicHidesFailedStart",
+    run: "eventFailsToStartTest",
+    edits: &[("failedToStart: true,", "failedToStart: true, errors: if (kind == EventSourced) 1 else 0,")],
+    violates: ("noPanicIsAnErrorNow", "failAnyStart"),
+    diverges: "eventFailsToStartTest step 1 FailStart.errors: expected 1, got 0",
+  },
+  Mutant {
+    name: "BugPanicHidesFailedStateStart",
+    run: "stateFailsToStartTest",
+    edits: &[("failedToStart: true,", "failedToStart: true, errors: if (kind == StateSourced) 1 else 0,")],
+    violates: ("noPanicIsAnErrorNow", "failAnyStart"),
+    diverges: "stateFailsToStartTest step 1 FailStart.errors: expected 1, got 0",
+  },
 ];
 
 #[test]
@@ -323,4 +493,21 @@ fn the_ends_of_an_aggregate_follow_the_spec() {
 #[ignore = "requires Quint or the registered trace cache"]
 fn the_ends_of_an_aggregate_reject_broken_specs() {
   assert_rejects_mutants(SPEC, &MUTANTS, Aggregate::default);
+}
+
+/// The registered traces, which need no Quint.
+#[test]
+fn the_values_of_an_aggregate_follow_the_cached_walks() {
+  for (run, states) in RUNS {
+    assert_eq!(replay_cached(SPEC, run, Aggregate::default()), Ok(states), "{run}");
+  }
+}
+
+#[test]
+fn the_values_of_an_aggregate_reject_the_cached_broken_walks() {
+  for Mutant { name, run, diverges, .. } in &MUTANTS {
+    let divergence = diverges.strip_prefix(run).expect("the divergence starts with the run");
+    let rejected = replay_cached(SPEC, &format!("mutant/{name}"), Aggregate::default());
+    assert_eq!(rejected, Err(format!("mutant/{name}{divergence}")), "{name}");
+  }
 }
