@@ -867,10 +867,9 @@ impl Executor {
       }
       let log_owner = weak_shared.clone();
       if let Some(wheel) = scheduler.wheel() {
-        wheel.set_timer_task_log(Arc::from(Box::new(move |event| {
-          if let Some(shared) = log_owner.upgrade() {
-            shared.publish_scheduler_event(event);
-          }
+        wheel.set_timer_task_log(Arc::from(Box::new(move |event| match log_owner.upgrade() {
+          | Some(shared) => shared.publish_scheduler_event(event),
+          | None => drop(DropOneByOne(Some(event))),
         }) as Box<dyn Fn(SchedulerLogEvent) + Send + Sync>));
       }
       let mut state = state;
@@ -2849,7 +2848,9 @@ impl SharedTables {
     reply: &LockCell<SyncSetStateReply>,
   ) -> Result<Option<Duration>, String> {
     let frame_stopped = sync_frame.finish();
-    if let RunOutcome::Failed { message, .. } = outcome {
+    if let RunOutcome::Failed { message, payload, .. } = outcome {
+      // The caller gets the text.
+      drop(DropOneByOne(payload));
       return Err(message.unwrap_or_default());
     }
     let reply = reply.with(|reply| reply.clone());
@@ -3533,7 +3534,7 @@ impl SharedTables {
     if !cell.is_created() {
       // The failure takes the place of what the mailbox threw, which a restart
       // would raise otherwise.
-      drop(cell.take_creation_failure());
+      drop(DropOneByOne(cell.take_creation_failure()));
       cell.record_start_failure();
     }
     let failure = Failure::new(cell.self_ref(), ActorError::from(failure));
@@ -3829,7 +3830,8 @@ impl SharedTables {
       if let Some(catcher) = catcher {
         let outcome = catcher.run(step);
         if matches!(outcome, RunOutcome::Failed { .. }) {
-          deferred_failure = Some(outcome);
+          // The later failure takes the place of the earlier one, as in a `finally` block.
+          drop(DropOneByOne(deferred_failure.replace(outcome)));
         }
       } else {
         step();
@@ -5200,10 +5202,8 @@ impl SharedTables {
     match self.failure_catcher() {
       | Some(catcher) => {
         let mut taken = None;
-        match catcher.run(&mut || taken = cell.probe_snapshot()) {
-          | RunOutcome::Completed => taken,
-          | RunOutcome::Failed { .. } => None,
-        }
+        drop(DropOneByOne(Some(catcher.run(&mut || taken = cell.probe_snapshot()))));
+        taken
       },
       | None => cell.probe_snapshot(),
     }
@@ -5549,7 +5549,9 @@ impl SharedTables {
         RunOutcome::Completed
       },
     };
-    if let RunOutcome::Failed { message, .. } = outcome {
+    if let RunOutcome::Failed { message, payload, .. } = outcome {
+      // The log gets the text.
+      drop(DropOneByOne(payload));
       let error = match message {
         | Some(message) => format!("the shard boundary failed to close: {message}"),
         | None => String::from("the shard boundary failed to close"),

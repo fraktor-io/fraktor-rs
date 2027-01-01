@@ -109,6 +109,8 @@ mod tick_duration_warning_test;
 mod unnamed_child_names_test;
 #[cfg(feature = "test-support")]
 mod unreported_failure_drop_test;
+#[cfg(feature = "test-support")]
+mod unreported_panic_sites_test;
 mod unstarted_abort_unwind_mbt_test;
 mod user_guardian_watch_test;
 mod waiting_run_test;

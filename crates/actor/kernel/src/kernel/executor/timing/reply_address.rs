@@ -27,6 +27,7 @@ use alloc::{boxed::Box, vec::Vec};
 use core::{mem, time::Duration};
 
 use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::executor::executor_value::SharedTables;
 use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::sync::Arc;
@@ -107,7 +108,8 @@ impl SharedTables {
         }
       };
       match catcher {
-        | Some(catcher) => drop(catcher.run(&mut run)),
+        // Nobody hears of an expiry that fails at the end, and the others still run.
+        | Some(catcher) => drop(DropOneByOne(Some(catcher.run(&mut run)))),
         | None => run(),
       }
     }

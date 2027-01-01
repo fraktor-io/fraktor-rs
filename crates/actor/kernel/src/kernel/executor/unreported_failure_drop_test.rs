@@ -42,6 +42,7 @@ use serde::Deserialize;
 
 use super::pooled_ticket_test::{executor_not_started, HeldPool};
 use super::supervised_failure_drop_test;
+use super::unreported_panic_sites_test;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{
@@ -109,6 +110,32 @@ pub(super) enum Site {
   DetourProbe,
   /// The handler of refusals has lost its system.
   RegistrationBehindSystem,
+  /// The interceptor of a dispatcher fails at `register`, and then at the `unregister` behind it.
+  UnregisterBehindRegister,
+  /// An expiry fails as the system ends, and another one waits.
+  DeadlineAtEnd,
+  /// A watcher of a scatter-gather reply address fails at its notice, and another one waits.
+  GatherNotice,
+  /// The same at the reply address of a tail-chopping router.
+  TailChopNotice,
+  /// The log fails as it hears that the thread of the scheduler has failed.
+  DriverLog,
+  /// A task of a closing scheduler fails that has no log, and another one waits.
+  CloseTaskWithoutLog,
+  /// The same where the system that logs is gone.
+  CloseTaskBehindSystem,
+  /// The boundary fails as it closes. The log gets the text of it.
+  BoundaryClose,
+  /// The resizer of a pool fails as the pool gives back what it holds.
+  HeldMessages,
+  /// The queue of an actor fails, and `Create` carries another failure.
+  CreationReplaced,
+  /// One step of the stop of an actor fails, and then a later one.
+  StopFailureReplaced,
+  /// An actor fails as a test reads its snapshot.
+  Snapshot,
+  /// A machine fails as a test sets its state. The test gets the text of it.
+  SetState,
   /// An actor panics, and its restart is the last one that has the value.
   RestartedByPanic,
   /// The same for an error that the actor returns.
@@ -498,6 +525,19 @@ impl Site {
       Self::LostMailbox,
       Self::DetourProbe,
       Self::RegistrationBehindSystem,
+      Self::UnregisterBehindRegister,
+      Self::DeadlineAtEnd,
+      Self::GatherNotice,
+      Self::TailChopNotice,
+      Self::DriverLog,
+      Self::CloseTaskWithoutLog,
+      Self::CloseTaskBehindSystem,
+      Self::BoundaryClose,
+      Self::HeldMessages,
+      Self::CreationReplaced,
+      Self::StopFailureReplaced,
+      Self::Snapshot,
+      Self::SetState,
       Self::RestartedByPanic,
       Self::RestartedByError,
       Self::RestartedBehindChild,
@@ -560,6 +600,19 @@ impl Site {
         assert!(!Detour::new(None, true, Weak::new()).outlives_system(&executor), "the executor takes no task");
       },
       | Self::RegistrationBehindSystem => register_behind_system(faults),
+      | Self::UnregisterBehindRegister => unreported_panic_sites_test::unregister_behind_register(faults),
+      | Self::DeadlineAtEnd => unreported_panic_sites_test::end_deadlines(faults),
+      | Self::GatherNotice => unreported_panic_sites_test::end_gathered_reply(faults),
+      | Self::TailChopNotice => unreported_panic_sites_test::end_tail_reply(faults),
+      | Self::DriverLog => unreported_panic_sites_test::log_failed_driver(faults),
+      | Self::CloseTaskWithoutLog => unreported_panic_sites_test::close_scheduler_without_log(faults),
+      | Self::CloseTaskBehindSystem => unreported_panic_sites_test::close_scheduler_behind_system(faults),
+      | Self::BoundaryClose => unreported_panic_sites_test::close_boundary(faults),
+      | Self::HeldMessages => unreported_panic_sites_test::return_held_messages(faults),
+      | Self::CreationReplaced => unreported_panic_sites_test::replace_creation_failure(faults),
+      | Self::StopFailureReplaced => unreported_panic_sites_test::replace_stop_failure(faults),
+      | Self::Snapshot => unreported_panic_sites_test::take_snapshot(faults),
+      | Self::SetState => unreported_panic_sites_test::set_state(faults),
       | Self::RestartedByPanic => supervised_failure_drop_test::restart_by_panic(faults),
       | Self::RestartedByError => supervised_failure_drop_test::restart_by_error(faults),
       | Self::RestartedBehindChild => supervised_failure_drop_test::restart_behind_child(faults),
@@ -686,6 +739,26 @@ fn a_failure_of_an_executor_that_nobody_hears_of_fails_nobody() {
     (Site::LostMailbox, contained(1, 0)),
     (Site::DetourProbe, contained(1, 0)),
     (Site::RegistrationBehindSystem, contained(1, 0)),
+  ]);
+}
+
+/// A panic of the user that the kernel has caught, and that nobody hears of.
+#[test]
+fn a_caught_panic_that_nobody_hears_of_fails_nobody() {
+  assert_contained([
+    (Site::UnregisterBehindRegister, contained(1, 0)),
+    (Site::DeadlineAtEnd, contained(1, 1)),
+    (Site::GatherNotice, contained(1, 1)),
+    (Site::TailChopNotice, contained(1, 1)),
+    (Site::DriverLog, contained(1, 1)),
+    (Site::CloseTaskWithoutLog, contained(1, 1)),
+    (Site::CloseTaskBehindSystem, contained(1, 1)),
+    (Site::BoundaryClose, contained(1, 0)),
+    (Site::HeldMessages, contained(1, 1)),
+    (Site::CreationReplaced, contained(1, 0)),
+    (Site::StopFailureReplaced, contained(1, 0)),
+    (Site::Snapshot, contained(1, 0)),
+    (Site::SetState, contained(1, 0)),
   ]);
 }
 

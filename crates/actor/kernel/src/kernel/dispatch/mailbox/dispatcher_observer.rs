@@ -65,9 +65,7 @@ impl DispatcherObserver {
     }
     execution_host::settle_unwind(
       || self.report(|interceptor, actor| interceptor.register(actor)),
-      || {
-        drop(execution_host::catch_unwind(|| self.finish_register()));
-      },
+      || execution_host::ignore_unwind(|| self.finish_register()),
     );
     self.finish_register();
   }
