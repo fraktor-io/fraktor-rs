@@ -1,0 +1,21 @@
+category: Temporary (to be brought back to upstream)
+topic: The order in which the stages of a linear graph are created
+pekko_source: >-
+  `stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:958,1107-1119`,
+  `stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:739-748`
+current_behavior: >-
+  In Pekko, `via` and `to` append to a `LinearTraversalBuilder`, which puts the traversal of the
+  appended module in front. The materializer therefore creates the last stage of the line first:
+  `source.via(flow1).via(flow2).to(sink)` creates the sink, `flow2`, `flow1` and the source, and the
+  connection to the sink gets slot 0.
+  In fraktor, `Source`, `Flow` and `Sink` add their modules to `GraphDsl` from the upstream to the
+  downstream, and the materializer creates them in that order: the source first and the sink last.
+  A stage that acts while its logic is created shows the order, and every connection slot is
+  another one. The connections and the attributes of each stage are the same.
+  Twenty-two cases of `LinearTraversalBuilderSpec` observe the order and are not counted as ported.
+issue: '#4174'
+resolution_plan: >-
+  Let the linear composition of `Source`, `Flow` and `Sink` put the traversal of the appended module
+  in front, as `LinearTraversalBuilder.append` does. The same change moves the 22 cases from
+  `tests_not_counted` to the exact assertions and deletes this entry.
+status: open
