@@ -40,7 +40,7 @@ use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Identify;
 use crate::kernel::executor::ActorTree;
 use crate::kernel::executor::BoundaryGate;
-use crate::kernel::message::Message;
+use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
 use fraktor_actor_domain::actor::{ActorPathUid, SelectionElementVerdict};
@@ -272,25 +272,28 @@ impl ActorSelection {
   }
 
   fn deliver(&self, message: Message, sender: ActorRef) -> Result<(), InvalidSelectionElementError> {
-    self.start(&self.inner.elements, message, sender, SelectionWalk::TOLD)
+    let system = || self.inner.gate.system_tables();
+    self.start(&self.inner.elements, UntakenMessage::new(message, &system), sender, SelectionWalk::TOLD)
   }
 
   /// Delivers `message` to what `elements` select from this selection's anchor,
   /// which can be a reference without a cell or of a system that is gone.
+  ///
+  /// The walk may end without a receiver. What it drops then goes as an [`UntakenMessage`] does.
   fn start(
     &self,
     elements: &[SelectionPathElement],
-    message: Message,
+    message: UntakenMessage<'_>,
     sender: ActorRef,
     walk: SelectionWalk,
   ) -> Result<(), InvalidSelectionElementError> {
     if elements.is_empty() {
-      self.anchor().send_message(message, sender);
+      message.send_to(self.anchor(), sender);
       return Ok(());
     }
     if self.anchor().is_empty_local() && !self.anchor().is_dead_letters() {
       // Behind a pattern nobody answers for an empty reference (`ActorRef.scala:676-679`).
-      if walk.fanned_out && message.is::<Identify>() {
+      if walk.fanned_out && message.downcast_ref::<Identify>().is_some() {
         return Ok(());
       }
       return self.post_unresolved(&self.anchor().path(), &[], message, sender, walk);
@@ -322,9 +325,10 @@ impl ActorSelection {
     selection: &ActorSelectionMessage,
     sender: ActorRef,
   ) -> Result<(), InvalidSelectionElementError> {
-    let (elements, message) = (selection.elements(), selection.message().clone());
+    let system = || self.inner.gate.system_tables();
+    let message = UntakenMessage::new(selection.message().clone(), &system);
     let walk = SelectionWalk::received(selection.wildcard_fan_out());
-    self.walk(actors, self.anchor().clone(), elements, message, sender, walk)
+    self.walk(actors, self.anchor().clone(), selection.elements(), message, sender, walk)
   }
 
   /// Goes on from `anchor` with `selection`, which arrived from another
@@ -347,7 +351,8 @@ impl ActorSelection {
   ) -> Result<(), InvalidSelectionElementError> {
     let walk = SelectionWalk::received(selection.wildcard_fan_out());
     let anchored = Self::from_elements::<_, &str>(anchor.clone(), []);
-    anchored.start(selection.elements(), selection.message().clone(), sender, walk)
+    let system = || anchored.inner.gate.system_tables();
+    anchored.start(selection.elements(), UntakenMessage::new(selection.message().clone(), &system), sender, walk)
   }
 
   fn walk(
@@ -355,12 +360,12 @@ impl ActorSelection {
     actors: &ActorTree,
     anchor: ActorRef,
     elements: &[SelectionPathElement],
-    message: Message,
+    message: UntakenMessage<'_>,
     sender: ActorRef,
     walk: SelectionWalk,
   ) -> Result<(), InvalidSelectionElementError> {
     if elements.is_empty() {
-      anchor.send_message(message, sender);
+      message.send_to(&anchor, sender);
       return Ok(());
     }
 
@@ -380,7 +385,7 @@ impl ActorSelection {
             return Ok(());
           };
           if is_last {
-            parent.send_message(message, sender);
+            message.send_to(&parent, sender);
             return Ok(());
           }
           current = parent;
@@ -398,7 +403,7 @@ impl ActorSelection {
             return Ok(());
           };
           if is_last {
-            child.send_message(message, sender);
+            message.send_to(&child, sender);
             return Ok(());
           }
           current = child;
@@ -414,14 +419,14 @@ impl ActorSelection {
           }
           if is_last {
             for child in matching {
-              child.send_message(message.clone(), sender.clone());
+              message.share().send_to(&child, sender.clone());
             }
             return Ok(());
           }
           let remaining = &elements[index + 1..];
           let next_walk = walk.after_pattern(matching.len());
           for child in matching {
-            self.walk(actors, child, remaining, message.clone(), sender.clone(), next_walk)?;
+            self.walk(actors, child, remaining, message.share(), sender.clone(), next_walk)?;
           }
           return Ok(());
         },
@@ -443,7 +448,7 @@ impl ActorSelection {
     actors: &ActorTree,
     root: &ActorRef,
     elements: &[SelectionPathElement],
-    message: Message,
+    message: UntakenMessage<'_>,
     sender: ActorRef,
     walk: SelectionWalk,
   ) -> Result<(), InvalidSelectionElementError> {
@@ -455,14 +460,14 @@ impl ActorSelection {
       | SelectionPathElement::Parent | SelectionPathElement::ChildPattern(_) => None,
     };
     match child {
-      | Some(child) if elements.len() == 1 => child.send_message(message, sender),
+      | Some(child) if elements.len() == 1 => message.send_to(&child, sender),
       | _ if walk.fanned_out => {},
       | _ => {
         // The container tells the empty reference the message itself and not
         // the selection (`ActorRef.scala:761-769`).
         if let Some(tables) = self.inner.gate.system_tables() {
           let path = build_empty_path(&root.path().with_child(TEMP_CONTAINER), elements, walk.received)?;
-          tables.empty_ref(path).send_message(message, sender);
+          message.send_to(&tables.empty_ref(path), sender);
         }
       },
     }
@@ -480,12 +485,14 @@ impl ActorSelection {
   fn hand_over(
     target: &ActorRef,
     remaining: &[SelectionPathElement],
-    message: Message,
+    message: UntakenMessage<'_>,
     sender: ActorRef,
     wildcard_fan_out: bool,
   ) {
-    let selection = ActorSelectionMessage::new(message, remaining.to_vec(), wildcard_fan_out);
-    target.send_message(Message::new(selection), sender);
+    message.give_to(|message| {
+      let selection = ActorSelectionMessage::new(message, remaining.to_vec(), wildcard_fan_out);
+      target.send_message(Message::new(selection), sender);
+    });
   }
 
   /// Hands a selection that matched no actor to the dead letter rules, on
@@ -504,7 +511,7 @@ impl ActorSelection {
     &self,
     anchor_path: &ActorPath,
     elements: &[SelectionPathElement],
-    message: Message,
+    message: UntakenMessage<'_>,
     sender: ActorRef,
     walk: SelectionWalk,
   ) -> Result<(), InvalidSelectionElementError> {
@@ -515,7 +522,8 @@ impl ActorSelection {
     if let Some(identify) = message.downcast_ref::<Identify>() {
       DeadLettersShared::reply_identity(identify, &sender, &self.inner.carrier);
     } else if let Some(tables) = self.inner.gate.system_tables() {
-      tables.route_unresolved_selection(path?, message, sender);
+      let path = path?;
+      message.give_to(|message| tables.route_unresolved_selection(path, message, sender));
     }
     Ok(())
   }

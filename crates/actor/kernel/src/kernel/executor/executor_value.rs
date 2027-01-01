@@ -676,7 +676,7 @@ pub(crate) struct SharedTables {
   pub(super) unstarted_push_timeout: Duration,
   /// The check of `pekko.actor.serialize-messages`, when that is on.
   pub(super) serialization_check: Option<SerializationCheck>,
-  failure_descriptions: FailureDescriptions,
+  pub(super) failure_descriptions: FailureDescriptions,
   /// The `Terminated` notices already queued for a local watcher, counted so
   /// the system termination can deliver them before the next branch stops.
   queued_notices: AtomicUsize,

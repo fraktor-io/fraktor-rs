@@ -25,6 +25,7 @@ mod message_cast;
 mod message_envelope;
 mod message_kind;
 mod message_transport;
+mod untaken_message;
 
 pub(crate) use auto_received_kind::AutoReceivedKind;
 pub use envelope::Envelope;
@@ -33,6 +34,7 @@ pub use message_cast::MessageCast;
 pub use message_envelope::MessageEnvelope;
 pub(crate) use message_kind::MessageKind;
 pub use message_transport::MessageTransport;
+pub(crate) use untaken_message::UntakenMessage;
 
 use alloc::boxed::Box;
 use alloc::format;
