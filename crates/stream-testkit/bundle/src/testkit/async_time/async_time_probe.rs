@@ -44,6 +44,9 @@ const SINGLE_EXPECT_DEFAULT: Duration = Duration::from_secs(3);
 
 type Shared<T> = Arc<Mutex<T>>;
 
+/// What a source still has to send. The test may drop it as it fails.
+type Items<S> = DropOneByOne<VecDeque<Result<S, StreamError>>>;
+
 fn lock<T>(shared: &Shared<T>) -> MutexGuard<'_, T> {
   shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -56,11 +59,11 @@ enum UpstreamEnd {
 
 struct UpstreamState<S> {
   // `Source(elements)`: answers each pull from the script.
-  script: Option<VecDeque<Result<S, StreamError>>>,
+  script: Option<Items<S>>,
   // `Source(elements) ++ TestPublisher.probe`: the script is followed by the manual probe.
   then_manual: bool,
   // `TestPublisher.probe` behind an input buffer: elements sent ahead of demand wait here.
-  buffer: VecDeque<S>,
+  buffer: DropOneByOne<VecDeque<S>>,
   buffer_size: usize,
   pulled: bool,
   end: UpstreamEnd,
@@ -78,7 +81,7 @@ enum UpstreamStep<S> {
 impl<S> UpstreamState<S> {
   fn on_pull(&mut self) -> UpstreamStep<S> {
     self.requests += 1;
-    if self.then_manual && self.script.as_ref().is_some_and(VecDeque::is_empty) {
+    if self.then_manual && self.script.as_ref().is_some_and(|items| items.is_empty()) {
       self.script = None;
     }
     if let Some(script) = self.script.as_mut() {
@@ -149,7 +152,7 @@ impl<S: Send + 'static> OutHandler for UpstreamOut<S> {
 }
 
 struct DownstreamIn<T> {
-  signals: Shared<VecDeque<AsyncTimeSignal<T>>>,
+  signals: Shared<DropOneByOne<VecDeque<AsyncTimeSignal<T>>>>,
   demand: Shared<u64>,
 }
 
@@ -187,7 +190,7 @@ fn upstream_logic<S: Send + 'static>(state: &Shared<UpstreamState<S>>, out_conn:
 }
 
 fn downstream_logic<T: Send + 'static>(
-  signals: &Shared<VecDeque<AsyncTimeSignal<T>>>,
+  signals: &Shared<DropOneByOne<VecDeque<AsyncTimeSignal<T>>>>,
   demand: &Shared<u64>,
   in_conn: usize,
 ) -> StageLogic {
@@ -202,12 +205,12 @@ struct Ends<S, T> {
   clock: Arc<ManualClock>,
   registry: StageTimerRegistry,
   upstream: Shared<UpstreamState<S>>,
-  signals: Shared<VecDeque<AsyncTimeSignal<T>>>,
+  signals: Shared<DropOneByOne<VecDeque<AsyncTimeSignal<T>>>>,
   demand: Shared<u64>,
 }
 
 impl<S, T> Ends<S, T> {
-  fn new(script: Option<VecDeque<Result<S, StreamError>>>, then_manual: bool, buffer_size: usize) -> Self {
+  fn new(script: Option<Items<S>>, then_manual: bool, buffer_size: usize) -> Self {
     let clock = Arc::new(ManualClock::new(START));
     Self {
       registry: StageTimerRegistry::new(SharedClock::new(clock.clone())),
@@ -215,14 +218,14 @@ impl<S, T> Ends<S, T> {
       upstream: Arc::new(Mutex::new(UpstreamState {
         script,
         then_manual,
-        buffer: VecDeque::new(),
+        buffer: DropOneByOne::default(),
         buffer_size,
         pulled: false,
         end: UpstreamEnd::Open,
         requests: 0,
         cancelled: None,
       })),
-      signals: Arc::new(Mutex::new(VecDeque::new())),
+      signals: Shared::default(),
       demand: Arc::new(Mutex::new(0)),
     }
   }
@@ -239,7 +242,7 @@ pub struct AsyncTimeProbe<S, T> {
   registry: StageTimerRegistry,
   clock: Arc<ManualClock>,
   upstream: Shared<UpstreamState<S>>,
-  signals: Shared<VecDeque<AsyncTimeSignal<T>>>,
+  signals: Shared<DropOneByOne<VecDeque<AsyncTimeSignal<T>>>>,
   demand: Shared<u64>,
   downstream_stage: usize,
 }
@@ -282,7 +285,13 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     buffer_size: usize,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    Self::build(Some(elements.into_iter().map(Ok).collect()), true, buffer_size, Duration::ZERO, operators)
+    Self::build(
+      Some(DropOneByOne(elements.into_iter().map(Ok).collect())),
+      true,
+      buffer_size,
+      Duration::ZERO,
+      operators,
+    )
   }
 
   /// `Source(elements) ~> operators ~> TestSink.probe`; an `Err` fails the source there.
@@ -291,7 +300,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     elements: Vec<Result<S, StreamError>>,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    Self::build(Some(elements.into_iter().collect()), false, 0, Duration::ZERO, operators)
+    Self::build(Some(DropOneByOne(elements.into())), false, 0, Duration::ZERO, operators)
   }
 
   /// `TestSource.probe ~> flow ~> TestSink.probe`; elements may run `buffer_size` ahead of demand.
@@ -311,11 +320,11 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   /// Panics when `flow` is not composed correctly, spans several islands or cannot be materialized.
   #[must_use]
   pub fn from_elements_via<Mat: Send + 'static>(elements: Vec<Result<S, StreamError>>, flow: &Flow<S, T, Mat>) -> Self {
-    Self::build_via(Some(elements.into_iter().collect()), 0, flow)
+    Self::build_via(Some(DropOneByOne(elements.into())), 0, flow)
   }
 
   fn build(
-    script: Option<VecDeque<Result<S, StreamError>>>,
+    script: Option<Items<S>>,
     then_manual: bool,
     buffer_size: usize,
     start_delay: Duration,
@@ -329,11 +338,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     Self::start(ends, GraphInterpreter::new(stages, connections), downstream_stage, start_delay)
   }
 
-  fn build_via<Mat: Send + 'static>(
-    script: Option<VecDeque<Result<S, StreamError>>>,
-    buffer_size: usize,
-    flow: &Flow<S, T, Mat>,
-  ) -> Self {
+  fn build_via<Mat: Send + 'static>(script: Option<Items<S>>, buffer_size: usize, flow: &Flow<S, T, Mat>) -> Self {
     let ends = Ends::<S, T>::new(script, false, buffer_size);
     let mut builder = GraphDsl::new();
     let upstream = ends.upstream.clone();

@@ -39,7 +39,7 @@ use super::{time_factor::dilated, SubscriberEvent};
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
 
 struct ProbeState<T> {
-  events: VecDeque<SubscriberEvent<T>>,
+  events: DropOneByOne<VecDeque<SubscriberEvent<T>>>,
   subscription: Option<Arc<dyn Subscription>>,
 }
 
@@ -54,7 +54,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
   #[must_use]
   pub fn manual_probe() -> Arc<Self> {
     Arc::new(Self {
-      state: Mutex::new(ProbeState { events: VecDeque::new(), subscription: None }),
+      state: Mutex::new(ProbeState { events: DropOneByOne(VecDeque::new()), subscription: None }),
       notify: Condvar::new(),
     })
   }

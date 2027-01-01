@@ -34,12 +34,15 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   boundary::{Publisher, Subscriber},
   error::StreamError,
+  graph_ops::GraphDsl,
   operators::sink::ForeachSink,
+  stage::MaterializationEnv,
   sync::Arc,
 };
 use fraktor_stream_testkit::testkit::{
-  async_time::AsyncTimeProbe, graph::GraphInterpreterSpecKit, LinearStreamProbe, Script, ScriptRunner, TestPromise,
-  TestPublisher, TestSubscriber,
+  async_time::AsyncTimeProbe,
+  graph::{harness::GraphSeqResult, GraphInterpreterSpecKit, GraphSeqSink, GraphVecSource},
+  LinearStreamProbe, Script, ScriptRunner, TestPromise, TestPublisher, TestSubscriber,
 };
 
 const IN_CHILD: &str = "FRAKTOR_STREAM_PANICKING_DROP_CHILD";
@@ -159,6 +162,18 @@ fn timed(elements: impl IntoIterator<Item = Held>, end: Option<StreamError>) -> 
   let mut probe = AsyncTimeProbe::from_elements(items, |operators| operators);
   probe.request(10);
   probe
+}
+
+/// The elements that a sink of a graph has collected.
+fn collected(elements: impl IntoIterator<Item = Held>) -> GraphSeqResult<Held> {
+  let mut graph = GraphDsl::new();
+  let source = graph.add(GraphVecSource::new(elements));
+  let (inlet, mat) = graph.add_mat(GraphSeqSink::new());
+  graph.connect(source, inlet).expect("the ports are open");
+  let graph = graph.build(mat).expect("every port is wired");
+  let (interpreter, result) = graph.materialize(&MaterializationEnv::empty()).expect("one island");
+  GraphInterpreterSpecKit::from_interpreter(interpreter, Arc::default()).step_all();
+  result
 }
 
 /// A probe of one interpreter whose upstream has seen a cancellation with a hostile cause.
@@ -290,4 +305,44 @@ failing_calls! {
   script_runner_output: (), |_state| {
       ScriptRunner::run_script(Script::new([(vec![calm(1)], vec![hostile(2)])]), Vec::new());
     } => "assertion `left == right` failed: unexpected output\n  left: 1\n right: 2\nSteps leading to failure:";
+}
+
+// The test drops the probe or the fixture as it fails, with what it still holds.
+failing_calls! {
+  subscriber_queue: (), |_state| {
+      let probe = subscriber([calm(1), hostile(2)], None);
+      probe.expect_next(calm(3));
+    } => "assertion `left == right` failed: expected OnNext(3), got OnNext(1)";
+  linear_queue: (), |_state| {
+      let mut probe = linear([calm(1), hostile(2)], None);
+      probe.expect_next(calm(3));
+    } => "assertion `left == right` failed\n  left: 1\n right: 3";
+  linear_script: (), |_state| {
+      let mut probe = LinearStreamProbe::<Held, Held>::from_elements(vec![hostile(1), hostile(2)], Vec::new());
+      probe.expect_next(calm(3));
+    } => "expected onNext(3), got None";
+  linear_upstream_log: (), |_state| {
+      let mut probe = cancelled();
+      probe.expect_next(calm(3));
+    } => "expected onNext(3), got None";
+  timed_queue: (), |_state| {
+      let mut probe = timed([calm(1), hostile(2)], None);
+      probe.expect_next(calm(3));
+    } => "assertion `left == right` failed: unexpected element\n  left: 1\n right: 3";
+  timed_script: (), |_state| {
+      let mut probe = AsyncTimeProbe::<Held, Held>::from_elements(vec![Ok(hostile(1))], |operators| operators);
+      probe.expect_next(calm(3));
+    } => "expected element 3, got None";
+  timed_buffer: (), |_state| {
+      let mut probe = AsyncTimeProbe::<Held, Held>::manual(|operators| operators);
+      probe.send_next(hostile(1)).expect_next(calm(3));
+    } => "expected element 3, got None";
+  graph_elements_of_a_source: (), |_state| {
+      let _source = GraphVecSource::new([hostile(1)]);
+      panic!("the test fails")
+    } => "the test fails";
+  graph_elements_of_a_sink: Some(collected([hostile(1)])), |result| {
+      let _result = result.take();
+      panic!("the test fails")
+    } => "the test fails";
 }

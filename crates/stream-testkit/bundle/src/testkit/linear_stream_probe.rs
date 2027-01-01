@@ -42,13 +42,16 @@ const ASYNC_INPUT_LIMIT: usize = 100_000;
 
 type Shared<T> = Arc<Mutex<T>>;
 
+/// What a source still has to send. The test may drop it as it fails.
+type Items<S> = DropOneByOne<VecDeque<Result<S, StreamError>>>;
+
 fn lock<T>(shared: &Shared<T>) -> MutexGuard<'_, T> {
   shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 struct UpstreamOutHandler<S> {
-  script: Option<VecDeque<Result<S, StreamError>>>,
-  log: Shared<VecDeque<UpstreamSignal>>,
+  script: Option<Items<S>>,
+  log: Shared<DropOneByOne<VecDeque<UpstreamSignal>>>,
   cancelled: Shared<bool>,
 }
 
@@ -90,7 +93,7 @@ impl<S: Send + 'static> OutHandler for UpstreamOutHandler<S> {
 }
 
 struct DownstreamInHandler<T> {
-  signals: Shared<VecDeque<ProbeSignal<T>>>,
+  signals: Shared<DropOneByOne<VecDeque<ProbeSignal<T>>>>,
   demand: Shared<u64>,
 }
 
@@ -124,9 +127,9 @@ impl<T: Send + 'static> InHandler for DownstreamInHandler<T> {
 /// `TestPublisher` / `TestSubscriber` style expectations.
 pub struct LinearStreamProbe<S, T> {
   interpreter: GraphInterpreter,
-  upstream_log: Shared<VecDeque<UpstreamSignal>>,
+  upstream_log: Shared<DropOneByOne<VecDeque<UpstreamSignal>>>,
   upstream_cancelled: Shared<bool>,
-  signals: Shared<VecDeque<ProbeSignal<T>>>,
+  signals: Shared<DropOneByOne<VecDeque<ProbeSignal<T>>>>,
   demand: Shared<u64>,
   downstream_stage: Option<usize>,
   _source: PhantomData<fn(S)>,
@@ -146,7 +149,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
     operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
     attributes: &Attributes,
   ) -> Self {
-    Self::build_parts(None, Some(items.into_iter().collect()), operators, None, attributes)
+    Self::build_parts(None, Some(DropOneByOne(items.into())), operators, None, attributes)
   }
 
   /// `Source(elements) ~> operators ~> TestSink.probe`.
@@ -180,10 +183,11 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
     flow: &F,
     attributes: &Attributes,
   ) -> (Self, F::Mat) {
+    let items = DropOneByOne(items.into());
     let env = MaterializationEnv::empty();
     let cx = CreateContext::new(attributes, &env);
     let (logic, mat) = flow.create_logic_and_materialized_value(0, 1, &cx).expect("flow materialization");
-    let probe = Self::build_with_logics(None, Some(items.into_iter().collect()), vec![logic], None, attributes);
+    let probe = Self::build_with_logics(None, Some(items), vec![logic], None, attributes);
     (probe, mat)
   }
 
@@ -258,17 +262,18 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
     sink: &Snk,
     attributes: &Attributes,
   ) -> (Self, Snk::Mat) {
+    let items = DropOneByOne(items.into());
     let env = MaterializationEnv::empty();
     let cx = CreateContext::new(attributes, &env);
     let last_conn = operators.len();
     let (sink_logic, mat) = sink.create_logic_and_materialized_value(last_conn, &cx).expect("sink materialization");
-    let probe = Self::build_parts(None, Some(items.into_iter().collect()), operators, Some(sink_logic), attributes);
+    let probe = Self::build_parts(None, Some(items), operators, Some(sink_logic), attributes);
     (probe, mat)
   }
 
   fn build_parts(
     source_logic: Option<StageLogic>,
-    script: Option<VecDeque<Result<S, StreamError>>>,
+    script: Option<Items<S>>,
     operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
     sink_logic: Option<StageLogic>,
     attributes: &Attributes,
@@ -287,14 +292,14 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
 
   fn build_with_logics(
     source_logic: Option<StageLogic>,
-    script: Option<VecDeque<Result<S, StreamError>>>,
+    script: Option<Items<S>>,
     operator_logics: Vec<StageLogic>,
     sink_logic: Option<StageLogic>,
     attributes: &Attributes,
   ) -> Self {
-    let upstream_log = Arc::new(Mutex::new(VecDeque::new()));
+    let upstream_log = Shared::default();
     let upstream_cancelled = Arc::new(Mutex::new(false));
-    let signals = Arc::new(Mutex::new(VecDeque::new()));
+    let signals = Shared::default();
     let demand = Arc::new(Mutex::new(0));
     let mut stages = Vec::with_capacity(operator_logics.len() + 2);
     let mut connections = Vec::with_capacity(operator_logics.len() + 1);
@@ -312,7 +317,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
             Ok(())
           }),
           | Some((false, true)) => {
-            if let Some(Err(error)) = script.as_mut().and_then(VecDeque::pop_front) {
+            if let Some(Err(error)) = script.as_mut().and_then(|items| items.pop_front()) {
               source.set_pre_start(move |cx| {
                 cx.fail(OutletId::new(0), error);
                 Ok(())

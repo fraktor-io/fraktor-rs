@@ -88,8 +88,3 @@ drop-isolated-field crates/stream/kernel/src/kernel/stage/read_n.rs 1 #4091
 drop-isolated-field crates/stream/kernel/src/kernel/stage_actor/stage_actor_mailbox_state.rs 1 #4091
 drop-isolated-field crates/stream/kernel/src/kernel/substream/group_by_stage.rs 3 #4091
 drop-isolated-field crates/stream/kernel/src/kernel/traversal/mat_value_stack.rs 1 #4091
-drop-isolated-field crates/stream-testkit/bundle/src/testkit/async_time/async_time_probe.rs 5 #4091
-drop-isolated-field crates/stream-testkit/bundle/src/testkit/graph/graph_vec_source.rs 2 #4091
-drop-isolated-field crates/stream-testkit/bundle/src/testkit/graph/harness/graph_seq_result.rs 1 #4091
-drop-isolated-field crates/stream-testkit/bundle/src/testkit/linear_stream_probe.rs 3 #4091
-drop-isolated-field crates/stream-testkit/bundle/src/testkit/test_subscriber.rs 1 #4091
