@@ -287,10 +287,13 @@ fn matches_the_spec(mode: ReplayMode) {
 
 type ExpectedDiff = (&'static str, &'static str, &'static str);
 
-/// Every walk leaves the model after the mutant, and only in `expected`. The walks take `taken`.
+/// Every walk leaves the model after the mutant, and only in one of the fields of `expected`. Each
+/// of them is the only one that differs in some walk. The walks take `taken`.
 fn rejects(mode: ReplayMode, mutant: &str, expected: &[ExpectedDiff], taken: &Taken) {
   let (differences, found) = replay(mode, &format!("mutantStep{mutant}"), WALKS_WITH_A_MUTANT);
-  assert_eq!(differences, differences_after(&format!("mutant{mutant}"), expected), "walks with mutant{mutant}");
+  let action = format!("mutant{mutant}");
+  let expected: Differences = expected.iter().flat_map(|field| differences_after(&action, &[*field])).collect();
+  assert_eq!(differences, expected, "walks with mutant{mutant}");
   assert_eq!(found, *taken, "the containers that walks with mutant{mutant} empty");
 }
 
